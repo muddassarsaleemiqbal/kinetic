@@ -1,16 +1,18 @@
 //! The machines lab (`--lab machines`, `machines.md` §6.2; plan 1.19): the machines' benches and their monster scenes
-//! without traction, in the game, to watch them and to time them.
+//! in the game, to watch them and to time them.
 //!
 //! - **Benches** (`1` to `6`): a 4.5 L diesel's cold start off its batteries at −18 °C, the intake's air from the
 //!   atmosphere; two gensets on one bus taking block loads, synchronising and sharing; a 15 kW motor started four ways
-//!   and an e-axle off its pack; a tractor's powershift stepping under load on an inertia dyno; an EV pack's cell lab,
-//!   a cold-crank rig and two tank wagons braking; and one of the monster scenes M1, M3, M4 and M5. The traction parts
-//!   of bench 4 and the scenes wait for plan 1.14 (`docs/decisions.md` §305).
+//!   and an e-axle off its pack; a tractor's powershift stepping under load on an inertia dyno, a stalled axle on a
+//!   split-μ road and a PTO spinning up a baler; an EV pack's cell lab, a cold-crank rig and two tank wagons braking;
+//!   and one of the monster scenes M1, M3, M4 (its machines on the ground) and M5 (its wagons on rails).
 //! - **Keys:** on bench 1, `[` and `]` the day's temperature, `B` one or two batteries, `C` their charge, `G` the glow
 //!   plugs; on bench 2, `-` and `=` a load block off or on, `Enter` synchronise the second set, `O` open its breaker,
 //!   `H` droop or the load-share line; on bench 3, `Tab` the next station (direct on line, star–delta, soft starter,
 //!   VFD, e-axle), `Enter` start the motor, `P` lose a phase, `-` and `=` the e-axle's accelerator, `U` unplug its
-//!   pack; on bench 4, `-` and `=` the dyno's load, the up and down arrows a group step under load; on bench 5, `Tab`
+//!   pack; on bench 4, `Tab` the next station (dyno, split-μ axle, PTO), `-` and `=` the dyno's load, the up and down
+//!   arrows a group step under load or the axle's next differential, `Enter` engage or brake the PTO, `J` jam the
+//!   baler; on bench 5, `Tab`
 //!   the next station (cells, crank rig, wagons), `Enter` the cells' next duty or the rig's crank, `K` a weak cell, `N`
 //!   a nail, `F` fire barriers, `P` the coolant pump, `X` reset the BMS, `-` and `=` the rig's rate or the wagons'
 //!   braking, `[` and `]` the rig's bath, `T` the time warp; on bench 6, `Tab` the next scene and `[` and `]` its

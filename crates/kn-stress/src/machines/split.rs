@@ -7,7 +7,9 @@
 //! against its own grip, as a stalled vehicle does; its two 205/55R16 tyres stand on the road through
 //! `kn_couple_traction::Tyre`'s rows, 5 kN each (DT-05's Coulomb rig's load, `kn-couple-machines`' `tests/diff.rs`).
 //! The road's grip on each side is the tyre's own peak friction scaled to the side's `μ`, so each tyre's patch holds
-//! `μ F_z` at its peak. The carrier is driven by a torque rising at 500 N·m/s until a wheel breaks away.
+//! `μ F_z` at its peak. The carrier is driven by a torque rising at 500 N·m/s until a wheel breaks away (spins at
+//! [`SPUN`]); then it falls at the same rate to none, rests for [`SETTLE`] and rises again, round and round, so the
+//! lab's station shows breakaway after breakaway.
 
 use kn_couple_machines::DrivelineLink;
 use kn_couple_traction::{ASPHALT_MODULUS, ASPHALT_POISSON, Road, RoadPoint, Tyre};
@@ -20,7 +22,7 @@ use kn_physics::{
 };
 use kn_tyre::brush::Savkoor;
 use kn_tyre::size::{Designation, Generated};
-use kn_units::{KilogramMetersSquared, Kilograms, NewtonSecondsPerMeter, Newtons, Pascals, Seconds};
+use kn_units::{KilogramMetersSquared, Kilograms, NewtonMeters, NewtonSecondsPerMeter, Newtons, Pascals, Seconds};
 
 const DT: f64 = 1.0 / 240.0;
 /// Each tyre's load, N.
@@ -31,6 +33,12 @@ pub const MU: [f64; 2] = [0.8, 0.1];
 pub const RISE: f64 = 500.0;
 /// The weight settles on the tyres for this long before the carrier is driven, s.
 pub const SETTLE: f64 = 1.0;
+/// A wheel has broken away once it spins this fast, rad/s: the housing stands still, so any spin is slip (an
+/// estimate, about 0.16 m/s at the rim, well past the brush tyre's peak).
+pub const SPUN: f64 = 0.5;
+/// The differentials the lab's station steps round: DT-05's open, helical (TBR 3) and clutch pack (50 N·m preload,
+/// ramps 0.3), and the open one locked.
+pub const STATIONS: [&str; 4] = ["open", "helical, TBR 3", "clutch pack, 50 N·m and 0.3", "locked"];
 /// The track, m.
 const TRACK: f64 = 1.5;
 /// A wheel's mass (kg) and its polar moment (kg·m²): a 16-inch steel wheel and its tyre (the traction cases' car's).
@@ -87,6 +95,10 @@ pub struct SplitAxle {
     tyres: [Tyre; 2],
     road: Split,
     time: f64,
+    /// The carrier's torque, N·m, whether it is falling, and when it may next rise, s.
+    applied: f64,
+    falling: bool,
+    rest: f64,
     reading: AxleReading,
 }
 
@@ -158,8 +170,24 @@ impl SplitAxle {
             tyres: tyres.try_into().ok()?,
             road: Split { grip },
             time: 0.0,
+            applied: 0.0,
+            falling: false,
+            rest: SETTLE,
             reading: AxleReading::default(),
         })
+    }
+
+    /// The axle with the lab station's differential `k` (of [`STATIONS`]). `None` past the last, or if a part cannot be
+    /// built.
+    #[must_use]
+    pub fn station(k: usize) -> Option<Self> {
+        match k {
+            0 => Self::new(Bias::Open, false),
+            1 => Self::new(Bias::Helical { tbr: 3.0 }, false),
+            2 => Self::new(Bias::ClutchPack { preload: NewtonMeters::new(50.0), ramp: 0.3 }, false),
+            3 => Self::new(Bias::Open, true),
+            _ => None,
+        }
     }
 
     /// The step, s.
@@ -195,7 +223,16 @@ impl SplitAxle {
         if self.link.is_none() {
             self.link = DrivelineLink::new(&mut self.world, &mut self.line, &self.joints).ok();
         }
-        let applied = RISE * (self.time + DT - SETTLE).max(0.0);
+        if self.falling {
+            self.applied = (self.applied - RISE * DT).max(0.0);
+            if self.applied <= 0.0 {
+                self.falling = false;
+                self.rest = self.time + SETTLE;
+            }
+        } else if self.time + DT > self.rest {
+            self.applied += RISE * DT;
+        }
+        let applied = self.applied;
         self.line.apply(self.carrier, applied, 0.0);
         for t in &mut self.tyres {
             t.prepare(&mut self.world, &self.road);
@@ -221,6 +258,9 @@ impl SplitAxle {
             loads: self.tyres.each_ref().map(|t| t.load().value()),
             spins: [self.spin(1), self.spin(2)],
         };
+        if !self.falling && self.reading.spins.iter().any(|w| w.abs() > SPUN) {
+            self.falling = true;
+        }
     }
 }
 

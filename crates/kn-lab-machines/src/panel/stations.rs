@@ -1,10 +1,12 @@
-//! The panel's lines for benches 3 and 5.
+//! The panel's lines for benches 3 and 5, and bench 4's split-μ axle and PTO.
 
 use kn_couple_machines::{Loss, PowerBalance};
 use kn_storage::pack::Contactors;
 use kn_stress::machines::axle::{Axle, Region};
 use kn_stress::machines::cells::CellLab;
 use kn_stress::machines::crank::{CRANK_SECONDS, CrankRig, Load};
+use kn_stress::machines::pto::PtoRig;
+use kn_stress::machines::split::{self, MU, SPUN, SplitAxle};
 use kn_stress::machines::starter::{MotorStart, Run};
 use kn_stress::machines::wagon::Pair;
 
@@ -185,4 +187,62 @@ pub(super) fn wagon_lines(p: &Pair) -> Vec<(String, Tone)> {
         ));
     }
     out
+}
+
+/// Bench 4's split-μ axle: the carrier's torque rises until a wheel spins, falls, rests and rises again.
+pub(super) fn split_lines(a: &SplitAxle, diff: usize) -> Vec<(String, Tone)> {
+    let r = a.reading();
+    let name = split::STATIONS.get(diff).copied().unwrap_or("?");
+    let spun = r.spins.iter().any(|w| w.abs() > SPUN);
+    let ([left, right], [high, low], [grip_l, grip_r], [spin_l, spin_r]) = (r.wheels, MU, r.traction, r.spins);
+    vec![
+        (
+            format!("bench 4, a stalled axle on split μ ({high:.1} left, {low:.1} right): {name} differential"),
+            Tone::Plain,
+        ),
+        (
+            format!("carrier {:.0} N·m driven ({:.0} at the differential), {:.1} s", r.applied, r.carrier, r.time),
+            if spun { Tone::Bad } else { Tone::Busy },
+        ),
+        (
+            format!(
+                "half-shafts {left:.0} and {right:.0} N·m; grip {grip_l:.0} and {grip_r:.0} N; wheels {spin_l:.2} and \
+                 {spin_r:.2} rad/s"
+            ),
+            if spun { Tone::Bad } else { Tone::Plain },
+        ),
+    ]
+}
+
+/// Bench 4's PTO and baler.
+pub(super) fn pto_lines(p: &PtoRig) -> Vec<(String, Tone)> {
+    let r = p.reading();
+    let (state, tone) = match (r.engaged, r.locked) {
+        (false, _) => ("braked", Tone::Plain),
+        (true, false) => ("soft-starting", Tone::Busy),
+        (true, true) => ("engaged", Tone::Good),
+    };
+    vec![
+        (format!("bench 4, 540 PTO into a 40 kg·m² baler: {state} at {:.1} s", r.time), tone),
+        (
+            format!(
+                "engine {:.0} rpm, {:.0} N·m; stub {:.0} rpm; rotor {:.0} rpm{}",
+                r.engine_rpm,
+                r.engine_torque,
+                r.stub_rpm,
+                r.rotor_rpm,
+                if r.driving { "" } else { ", overrunning" }
+            ),
+            Tone::Plain,
+        ),
+        (
+            format!(
+                "shear bolt peak {:.0} of 1,500 N·m{}{}",
+                r.bolt_peak,
+                if r.sheared { ", sheared" } else { "" },
+                if r.jammed { "; rotor jammed" } else { "" }
+            ),
+            if r.sheared { Tone::Bad } else { Tone::Plain },
+        ),
+    ]
 }

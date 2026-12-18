@@ -1,9 +1,12 @@
-//! Benches 3 and 5, each a row of stations: bench 3's motor started four ways and the e-axle; bench 5's cell lab,
-//! crank rig and tank wagons. What their keys do and how a frame steps them.
+//! Benches 3, 4 and 5, each a row of stations: bench 3's motor started four ways and the e-axle; bench 4's powershift
+//! dyno (built in `sim`), split-μ axle and PTO; bench 5's cell lab, crank rig and tank wagons. What their keys do and
+//! how a frame steps them.
 
 use kn_stress::machines::axle::Axle;
 use kn_stress::machines::cells::{self, CellLab, Duty};
 use kn_stress::machines::crank::{CrankRig, Load, RATES};
+use kn_stress::machines::pto::PtoRig;
+use kn_stress::machines::split::{self, SplitAxle};
 use kn_stress::machines::starter::{Method, MotorStart};
 use kn_stress::machines::wagon::Pair;
 
@@ -11,6 +14,8 @@ use super::{Act, Lab, Rig, STEPS};
 
 /// Bench 3's stations: the four starts, then the e-axle.
 pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 1;
+/// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO.
+pub(crate) const DRIVE_STATIONS: usize = 3;
 /// Bench 5's stations: the cell lab, the crank rig, the wagons.
 pub(crate) const STORAGE_STATIONS: usize = 3;
 /// The time warps of the cell lab and the crank rig: real time, a minute a second, ten minutes a second.
@@ -29,6 +34,15 @@ pub(crate) fn build_motor(station: usize, demand: i8) -> Option<Rig> {
             a.set_demand(f64::from(demand) / 10.0);
             Rig::Axle(Box::new(a))
         }),
+    }
+}
+
+/// Bench 4's station `k` past the dyno: the split-μ axle with differential `diff`, or the PTO.
+pub(crate) fn build_drive(station: usize, diff: usize) -> Option<Rig> {
+    if station == 1 {
+        SplitAxle::station(diff).map(|a| Rig::Split(Box::new(a)))
+    } else {
+        PtoRig::new().map(|p| Rig::Pto(Box::new(p)))
     }
 }
 
@@ -57,7 +71,7 @@ fn next_rate(load: Load, up: bool) -> Load {
 }
 
 impl Lab {
-    /// Does what a key asks on benches 3 and 5; returns whether the bench must be built again.
+    /// Does what a key asks on benches 3, 4 and 5; returns whether the bench must be built again.
     pub(crate) fn act_station(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
             (Act::NextStation, Rig::Motor(_) | Rig::Axle(_)) => {
@@ -146,6 +160,30 @@ impl Lab {
                 };
                 was != self.braking
             }
+            _ => self.act_drive(act),
+        }
+    }
+
+    /// Does what a key asks on bench 4's stations; returns whether the bench must be built again.
+    fn act_drive(&mut self, act: Act) -> bool {
+        match (act, &mut self.rig) {
+            (Act::NextStation, Rig::Tractor(_) | Rig::Split(_) | Rig::Pto(_)) => {
+                self.drive_station = (self.drive_station + 1) % DRIVE_STATIONS;
+                true
+            }
+            (Act::ShiftUp | Act::ShiftDown, Rig::Split(_)) => {
+                let n = split::STATIONS.len();
+                self.diff = if act == Act::ShiftUp { (self.diff + 1) % n } else { (self.diff + n - 1) % n };
+                true
+            }
+            (Act::Start, Rig::Pto(p)) => {
+                p.toggle();
+                false
+            }
+            (Act::Jam, Rig::Pto(p)) => {
+                p.jam();
+                false
+            }
             _ => false,
         }
     }
@@ -156,7 +194,7 @@ impl Lab {
     }
 }
 
-/// One frame's four steps of a bench 3 or 5 station; `false` if the rig is not one.
+/// One frame's four steps of a bench 3, 4 or 5 station; `false` if the rig is not one.
 pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
     let dt = cells::DT * warp;
     for _ in 0..STEPS {
@@ -166,6 +204,8 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Cells(c) => c.step(dt),
             Rig::Crank(r) => r.step(dt),
             Rig::Wagons(p) => p.step(),
+            Rig::Split(a) => a.step(),
+            Rig::Pto(p) => p.step(),
             _ => return false,
         }
     }

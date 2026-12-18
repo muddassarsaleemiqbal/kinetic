@@ -7,6 +7,7 @@ use kn_shell::camera::Flyer;
 use kn_stress::machines::axle::Region;
 use kn_stress::machines::cold::Phase;
 use kn_stress::machines::scenes::MachineScene;
+use kn_stress::machines::split::SPUN;
 use kn_stress::machines::starter::Run;
 
 use crate::palette::{self, Tone};
@@ -104,6 +105,25 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
             let r = t.reading();
             out.push(Dial { rpm: r.engine_rpm, tone: if r.shifting { Tone::Busy } else { Tone::Good } });
             out.push(Dial { rpm: r.output_rpm, tone: Tone::Plain });
+        }
+        Rig::Split(a) => {
+            let r = a.reading();
+            for w in r.spins {
+                let tone = if w.abs() > SPUN { Tone::Bad } else { Tone::Good };
+                out.push(Dial { rpm: w * 30.0 / core::f64::consts::PI, tone });
+            }
+        }
+        Rig::Pto(p) => {
+            let r = p.reading();
+            let rotor = if r.sheared || r.jammed {
+                Tone::Bad
+            } else if r.engaged && !r.locked {
+                Tone::Busy
+            } else {
+                Tone::Good
+            };
+            out.push(Dial { rpm: r.engine_rpm, tone: Tone::Good });
+            out.push(Dial { rpm: r.rotor_rpm, tone: rotor });
         }
         Rig::Scene(s) => scene_dials(s, &mut out),
         Rig::Broken => {}

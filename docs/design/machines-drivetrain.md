@@ -374,6 +374,17 @@ Every PTO branches off its exact physical shaft in the tree — zero implied pow
 the pull read as the hitch spring's force. Up a group at 15.5 kN it keeps 99.9 % of the pull, down 93.1 %, the
 engine above 2147 rpm.
 
+**As built (decision §392, plan 1.19).** DT-05 is also checked on tyres: `kn_stress::machines::split` stands a
+stalled axle's two 205/55R16s on a road of μ 0.8 and 0.1. The open differential breaks away at 1,026 N of axle
+force against 1,001 (2.5 %), the helical splits 2.99:1, the clutch pack's difference is 227.6 N·m against 228.2, and
+the locked one turns its wheels as one to 5e-10 rad/s.
+
+**As built (decision §395, plan 1.19).** DT-07 is also checked behind MECH-05's cycle-resolved engine on its
+governor (`kn_stress::machines::pto`, bench 4's PTO station): the soft start locks without shearing the bolt at
+twelve engagement phases (peak 1,453 N·m), the jam shears it at 1,500.0 N·m, and the braked rotor coasts on its
+drag to 1e-4. At the governor's 8 % no-load speed the rotor runs at 583 rpm; set for 540, the engine's firing
+pulses at lock-up shear the bolt on about one start in five.
+
 ### 6.3 Edge cases
 
 - **Zero-inertia or disconnected output shaft:** Neutral gear leaves the output shaft free (tiny bearing drag only)

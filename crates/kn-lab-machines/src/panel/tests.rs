@@ -51,11 +51,21 @@ fn a_scene_within_its_budget_is_green_and_past_it_red() {
 }
 
 #[test]
-fn benches_three_and_five_show_each_station() {
+fn benches_three_four_and_five_show_each_station() {
     let mut lab = run(3, 2);
     for _ in 0..5 {
         let text: Vec<String> = lines(&lab).into_iter().map(|(t, _)| t).collect();
         assert!(text.first().is_some_and(|t| t.starts_with("bench 3")), "{text:?}");
+        assert!(text.len() <= LINES, "{text:?}");
+        lab.act(Act::NextStation);
+        lab.build();
+        lab.frame();
+    }
+    let mut lab = run(4, 2);
+    for want in ["powershift", "split μ", "PTO"] {
+        let text: Vec<String> = lines(&lab).into_iter().map(|(t, _)| t).collect();
+        assert!(text.first().is_some_and(|t| t.starts_with("bench 4") && t.contains(want)), "{want}: {text:?}");
+        assert!(text.iter().any(|t| t.contains("Tab station")), "{text:?}");
         assert!(text.len() <= LINES, "{text:?}");
         lab.act(Act::NextStation);
         lab.build();

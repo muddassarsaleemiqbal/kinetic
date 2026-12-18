@@ -16581,3 +16581,35 @@ packs) with the 80 wheelsets' rail rows. Nothing here was optimised (§201 holds
 load, every crank between 2151 and 2282 rpm after 3 s, the slowest machine at 1.02 m/s and pulls from 6.3 kN (a
 loader) to 16.6 kN (a tractor); M5 at two of each for 20 s brings both wagons to rest with braking surges of 9.2 kN
 bare and 0.35 kN baffled.
+
+## 395. Bench 4's split-μ axle and PTO, the PTO behind MECH-05's engine (plan 1.19, ground part 5) (2026-12-18)
+
+**Context.** `machines.md` §6.2's bench 4 is the tractor's drivetrain: the powershift on the dyno (built), a
+split-μ differential and the PTO into a baler. The machines' scenes decision left the last two "on ground" for after
+plan 1.14. DT-05 on tyres is now `split::SplitAxle` (§392); DT-07 was checked only behind a droop line.
+
+**Decision.**
+- **Bench 4 is three stations** (Tab): the dyno, the split-μ axle, the PTO. The axle's station steps round open,
+  helical (TBR 3), clutch pack (50 N·m, 0.3) and locked with the arrows; the carrier's torque now rises at
+  500 N·m/s until a wheel spins past 0.5 rad/s, falls at the same rate, rests 1 s and rises again, so the station
+  shows breakaway after breakaway (the DT-05 tests stop at the first, their numbers unchanged to the last digit).
+- **The PTO station** (`pto::PtoRig`) is DT-07's driveline (its packs, gear, M8 8.8 shear bolt, freewheel, 40 kg·m²
+  rotor and 12 s soft start) behind MECH-05's 4.5 L diesel on its PI governor, cycle-resolved, on a stand. Enter
+  engages it or brakes it; J jams the rotor. The baler stays on the stand: the PTO's behaviour does not depend on the
+  tractor rolling, and a tractor on the ground runs under 30 m (§391).
+- **The governor's no-load speed is DT-07's droop line's, 8 % over 2,000 rpm**, so the light rotor runs at 583 rpm.
+  Set to run it at 540 (2–3 % over), the soft start sheared the bolt on 5 of 24 engagements 11 ms apart: the clutch
+  has ramped to about 1,290 N·m at the stub when it locks, and the engine's firing pulses, which pass whole into a
+  rigid driveline, add up to 210 N·m at lock-up depending on the crank's phase (DT-07's smooth droop-line engine
+  adds none). At 8 %, 0 of 24 sheared, the highest peak 1,453 N·m. DT-07's soft start leaves only 14 % between the
+  clutch at lock and the bolt; a real driveline's torsional compliance would take the pulses, which this stand,
+  like DT-07's, does not model. Recorded, not changed: DT-07's numbers are `kn-couple-machines`' case's.
+- The engine's torque is shown through a 0.25 s first-order filter: the instantaneous one swings by hundreds of N·m
+  over a firing cycle.
+
+**Checked** (release; `pto/tests.rs`): engaged at twelve moments 11 ms apart, the clutch locks every time, the bolt
+holds (peaks 1,181–1,453 N·m), the engine stays above 2,034 rpm (95 % of 2,000 is 1,900) and the rotor runs at
+583.1–583.5 rpm; jammed, the bolt shears at 1,500.0 N·m (within 1 %) with the engine above 2,153 rpm and the clutch
+held; braked, the stub stops in 8 ms and the rotor coasts on its own drag, 527.98 rpm after 2 s against
+`ω₀ e^(−ct/J)`'s 527.97, the overrunning clutch carrying nothing throughout. The lab's tests run the axle through
+two breakaways in 5 s and the PTO up, then jammed to a sheared bolt.

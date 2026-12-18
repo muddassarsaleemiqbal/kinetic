@@ -12,10 +12,12 @@
 //! - [`wagon`]: bench 5's tank wagon (and M5's): ST-06's barrel sloshing in a braked wagon.
 //! - [`tanker`]: ST-06 on rails: tank wagons, bare and baffled, braked by plan 1.14's air brake on its rails.
 //! - [`field`]: DT-04 on soil: the tractor ploughing loam on its tyres through a mounted plough's hitch.
-//! - [`split`]: DT-05 on tyres: an axle on a split-μ road through each kind of differential.
+//! - [`split`]: DT-05 on tyres: an axle on a split-μ road through each kind of differential (bench 4's second station).
+//! - [`pto`]: bench 4's PTO station: DT-07's PTO, shear bolt and baler behind the 4.5 L diesel on its governor.
 //! - [`tractor`]: bench 4's powershift stepping under load behind the 4.5 L diesel on an inertia dyno ([`stand`],
 //!   [`unit`]).
-//! - [`scenes`]: the monster scenes M1, M3, M4 and M5 without traction, timed against their budgets.
+//! - [`scenes`]: the monster scenes M1, M3, M4 and M5, timed against their budgets; M4's machines on the ground and M5's
+//!   wagons on rails.
 
 pub mod axle;
 pub mod cells;
@@ -23,6 +25,7 @@ pub mod cold;
 pub mod crank;
 pub mod farm;
 pub mod field;
+pub mod pto;
 pub mod scenes;
 pub mod specs;
 pub mod split;

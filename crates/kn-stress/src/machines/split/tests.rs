@@ -4,9 +4,6 @@ use kn_units::NewtonMeters;
 
 use super::*;
 
-/// A wheel has broken away once it spins this fast, rad/s: the housing stands still, so any spin is slip.
-const SPUN: f64 = 0.5;
-
 /// What happened when a wheel broke away.
 #[derive(Debug)]
 struct Breakaway {

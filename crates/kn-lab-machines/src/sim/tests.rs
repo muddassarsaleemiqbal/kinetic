@@ -181,6 +181,53 @@ fn bench_four_steps_a_group_under_load() {
 }
 
 #[test]
+fn bench_four_turns_the_split_axle_round_its_differentials_and_runs_the_pto() {
+    let mut lab = on(4);
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    let Rig::Split(_) = &lab.rig else { panic!("the second station is the split-μ axle") };
+    // The carrier's torque reaches the open differential's breakaway (about 370 N·m) in under 2 s, 120 frames, then
+    // falls to none, rests and rises to it again: two breakaways in 5 s.
+    let (mut breakaways, mut was) = (0, false);
+    for _ in 0..300 {
+        lab.frame();
+        let Rig::Split(a) = &lab.rig else { unreachable!() };
+        let spun = a.reading().spins.iter().any(|w| w.abs() > kn_stress::machines::split::SPUN);
+        if spun && !was {
+            breakaways += 1;
+        }
+        was = spun;
+    }
+    assert_eq!(breakaways, 2);
+    assert_eq!(lab.angles.len(), 2);
+    assert!(lab.act(Act::ShiftDown), "down from the first is the last");
+    assert_eq!(lab.diff, 3);
+    lab.build();
+    assert!(lab.act(Act::ShiftUp));
+    assert_eq!(lab.diff, 0);
+    // The PTO: engaged, its rotor is up in 8 s (480 frames); jammed, the bolt shears.
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    let Rig::Pto(_) = &lab.rig else { panic!("the third station is the PTO") };
+    assert!(!lab.act(Act::Start));
+    for _ in 0..480 {
+        lab.frame();
+    }
+    let Rig::Pto(p) = &lab.rig else { unreachable!() };
+    let r = p.reading();
+    assert!(r.locked && r.rotor_rpm > 540.0 && !r.sheared, "{r:?}");
+    assert!(!lab.act(Act::Jam));
+    for _ in 0..30 {
+        lab.frame();
+    }
+    let Rig::Pto(p) = &lab.rig else { unreachable!() };
+    assert!(p.reading().sheared, "{:?}", p.reading());
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    assert!(matches!(lab.rig, Rig::Tractor(_)), "round to the dyno");
+}
+
+#[test]
 fn bench_six_steps_round_its_scenes_and_scales() {
     let mut lab = on(6);
     assert_eq!(lab.scene, (MachineKind::Gensets, 1));

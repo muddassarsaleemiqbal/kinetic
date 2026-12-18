@@ -11,7 +11,9 @@ use kn_stress::machines::cells::CellLab;
 use kn_stress::machines::cold::{ColdSettings, ColdStart};
 use kn_stress::machines::crank::CrankRig;
 use kn_stress::machines::farm::{Farm, Sharing};
+use kn_stress::machines::pto::PtoRig;
 use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
+use kn_stress::machines::split::SplitAxle;
 use kn_stress::machines::starter::MotorStart;
 use kn_stress::machines::tractor::Tractor;
 use kn_stress::machines::wagon::Pair;
@@ -57,10 +59,12 @@ pub(crate) enum Act {
     /// A group step up or down under load (bench 4).
     ShiftUp,
     ShiftDown,
-    /// The next station (benches 3 and 5).
+    /// The next station (benches 3, 4 and 5).
     NextStation,
-    /// Start the motor (bench 3); the cell lab's next duty, the rig's crank (bench 5).
+    /// Start the motor (bench 3); engage or brake the PTO (bench 4); the cell lab's next duty, the rig's crank (bench 5).
     Start,
+    /// Jam the baler's rotor, or free it (bench 4).
+    Jam,
     /// Lose a phase (bench 3).
     LosePhase,
     /// Disconnect the e-axle's pack (bench 3).
@@ -91,8 +95,12 @@ pub(crate) enum Rig {
     Motor(Box<MotorStart>),
     /// Bench 3's e-axle.
     Axle(Box<Axle>),
-    /// Bench 4.
+    /// Bench 4's powershift on the dyno.
     Tractor(Box<Tractor>),
+    /// Bench 4's split-μ axle.
+    Split(Box<SplitAxle>),
+    /// Bench 4's PTO and baler.
+    Pto(Box<PtoRig>),
     /// Bench 5's cell lab.
     Cells(Box<CellLab>),
     /// Bench 5's crank rig.
@@ -119,6 +127,9 @@ pub(crate) struct Lab {
     /// Bench 3's station (the four starts, then the e-axle) and its accelerator, tenths (−10 to 10).
     pub(crate) motor_station: usize,
     pub(crate) demand: i8,
+    /// Bench 4's station (the dyno, the split-μ axle, the PTO) and the axle's differential (of `split::STATIONS`).
+    pub(crate) drive_station: usize,
+    pub(crate) diff: usize,
     /// Bench 5's station (cells, crank, wagons), its time warp's index, the rig's bath cold, and the wagons'
     /// braking, quarters of a m/s².
     pub(crate) storage_station: usize,
@@ -151,6 +162,8 @@ impl Lab {
             scene: (MachineKind::Gensets, 1),
             motor_station: 0,
             demand: 10,
+            drive_station: 0,
+            diff: 0,
             storage_station: 0,
             warp: 0,
             crank_cold: true,
@@ -176,7 +189,10 @@ impl Lab {
                 Rig::Farm(Box::new(f))
             }),
             3 => stations::build_motor(self.motor_station, self.demand),
-            4 => Tractor::new(PLOUGH * f64::from(self.dyno_load) / 10.0).map(|t| Rig::Tractor(Box::new(t))),
+            4 => match self.drive_station {
+                0 => Tractor::new(PLOUGH * f64::from(self.dyno_load) / 10.0).map(|t| Rig::Tractor(Box::new(t))),
+                n => stations::build_drive(n, self.diff),
+            },
             5 => stations::build_storage(self.storage_station, self.crank_cold, self.braking),
             _ => self.scene.0.build(self.scene.1).map(|s| Rig::Scene(Box::new(s))),
         }
@@ -350,6 +366,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         (KeyCode::Enter, if bench == 2 { Act::Synchronise } else { Act::Start }),
         (KeyCode::KeyP, if bench == 3 { Act::LosePhase } else { Act::Pump }),
         (KeyCode::KeyU, Act::Unplug),
+        (KeyCode::KeyJ, Act::Jam),
         (KeyCode::KeyK, Act::Weaken),
         (KeyCode::KeyN, Act::Nail),
         (KeyCode::KeyF, Act::Barrier),
