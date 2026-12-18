@@ -7,10 +7,11 @@
 //! balance law ([`Person::standing_posture`]) is in charge. Falling and lying, every drive keeps the machine's share
 //! of its standing stiffness (15 %) at its damping ratio (0.7), and the protective reflex reaches both arms down and
 //! ahead along the fall, 45° below the horizontal, so the hands meet the ground first (Hsiao & Robinovitch 1998).
-//! Getting up is not driven yet: once the body lies still the machine is held there, the body braced.
+//! Once the body lies still the machine goes on to get up: face down, the push-up onto hands and feet
+//! ([`crate::getup`]); the rise from there, and the roll of a body lying face up, are not driven yet (§401).
 
 use kn_math::{DMat3, DQuat, DVec3, det};
-use kn_person_balance::fall::{Fall, Mode, Sense, State};
+use kn_person_balance::fall::{Fall, Mode, Sense, Stage, State};
 use kn_person_balance::lipm::Stance;
 use kn_person_body::{Joint, Segment};
 use kn_physics::{BodyId, World};
@@ -40,15 +41,26 @@ impl Person {
     #[must_use]
     pub fn balance_posture(&mut self, world: &World, heading: DVec3) -> Posture {
         let sense = self.sense(world, heading);
-        // Getting up is not driven yet: once lying still, the machine stays there and the body holds its brace.
-        let mode =
-            if matches!(self.fall.state(), State::Lying { .. }) { self.fall_mode } else { self.fall.step(&sense) };
+        let mode = self.fall.step(&sense);
         self.fall_mode = mode;
         match mode.state {
             State::Standing | State::Airborne | State::Landing => self.standing_posture(world, heading),
-            State::Falling | State::Lying { .. } | State::GettingUp(_) => {
+            // Face up, the roll is not driven yet: the body holds its brace (§401).
+            State::Falling | State::Lying { .. } | State::GettingUp(Stage::Roll) => {
                 self.gait = Gait::Standing;
+                self.getup = None;
                 self.braced(world, &mode)
+            }
+            // Face down, the push-up (`crate::getup`); the rise is not driven yet, and the body holds the push's
+            // posture on its hands and feet (§401).
+            State::GettingUp(stage) => {
+                self.gait = Gait::Standing;
+                let dt = world.settings().step.value();
+                let t = self.getup.map_or(0.0, |t| t + dt);
+                self.getup = Some(t);
+                let t = if stage == Stage::Rise { det::max(t, crate::getup::PLACING) } else { t };
+                let (ahead, left) = self.lying_frame(world);
+                self.pushing_up(world, t, ahead, left)
             }
         }
     }
@@ -155,6 +167,18 @@ impl Person {
                 _ => Some((b, p)),
             })
             .map(|(b, _)| b)
+    }
+
+    /// The way the head lies from the hips on the ground plane, and the trunk's left side, world.
+    fn lying_frame(&self, world: &World) -> (DVec3, DVec3) {
+        let (Some(pose), Some(spawned)) =
+            (self.body(Segment::Torso).and_then(|b| world.pose(b)), self.spawned.get(Segment::Torso.index()))
+        else {
+            return (self.upright * DVec3::X, DVec3::NEG_Z);
+        };
+        let turn = pose.rotation * spawned.inverse();
+        let ahead = crate::step::flat(turn * DVec3::Y).normalize_or(self.upright * DVec3::X);
+        (ahead, turn * (self.upright * DVec3::NEG_Z))
     }
 
     /// The trunk's forward axis dotted with up: positive face up.

@@ -85,6 +85,8 @@ pub struct Person {
     pub(crate) sink: f64,
     /// Each ankle's stop at the end of its dorsiflexion, and its axis as last set ([`crate::stop`]).
     pub(crate) stops: [Option<(ExternalRowId, DVec3)>; 2],
+    /// The time since the push-up began, s ([`crate::getup`]).
+    pub(crate) getup: Option<f64>,
 }
 
 /// A drive row as last set: its axis (world), its kind's parts, and the error it was set from.
@@ -197,6 +199,7 @@ impl Person {
             rise: None,
             sink: 0.0,
             stops: [None; 2],
+            getup: None,
         };
         person.add_stops(world);
         Ok(person)

@@ -16746,3 +16746,41 @@ over the front knee while the rear foot only rests (§378), and the closing step
 5 m/s, spins the body past the fall machine's 5 rad/s tumble threshold. A rear foot that presses and shares the
 weight in the lunge, and a closing step whose pace the drives follow rather than outrun, are the next steps; both
 touch PER-02 (b)'s and PER-03 (a)'s tuning. The 100 N·s push at four substeps wants the same.
+
+## 401. PER-02 (c): the get-up's push-up in the world; the rise and the roll not driven yet (plan 1.33, part 22) (2026-12-18)
+
+**Context.** PER-02 (c) asks for a protective fall, settling, and "full physical `GettingUp` within 3.5 s"; §4.4
+gives the stages (roll if face up 0.4–0.6 s, push-up 0.5–0.7 s, half-kneel and stand 0.6–0.9 s). The coupling held
+the machine in `Lying`. Holding joint poses at full stiffness had brought the pelvis to 0.37 m, but the arms never
+lifted the torso: lying along the sides under a chest pressed onto them, the shoulders stayed 40–70° off their aim
+at their 95 N·m and the hands never moved.
+
+**Decision.** The machine now runs on from `Lying` (`fall.rs`); `getup.rs` drives the push-up of a body lying face
+down. Read with the 3.5 s as the get-up's own time, from entering `GettingUp`.
+- *Place the hands first* (0.4 s, estimate). Each wrist is aimed 0.12 m out from its shoulder, 0.05 m back toward
+  the feet and 0.04 m over the ground (estimates), the elbow bent out and up: a two-link solve by the cosine rule,
+  the upper arm turned from its spawn so its long axis lies along the solve and the elbow's axis across its plane,
+  the elbow flexed by the solve's angle. The hands slide up beside the chest (in the world, from beside the hips
+  to beside the shoulders in about 0.3 s).
+- *Then push*: the upper arms straight down and the elbows straight, the thighs straight down, the shanks back
+  along the ground. Every drive is clamped to `kn-person-body`'s strengths (shoulder 95 N·m, elbow 70 N·m, hip
+  170/240 N·m), so the push stays within them by construction.
+- The rise and the roll are not driven: in `Rise` the body holds the push's posture on its hands and feet, and in
+  `Roll` (face up) it holds its brace; after 3 s without progress the machine's stuck guard raises §4.4's
+  stand-clear prompt.
+
+**Checked.** After the 200 N·s push the body lies still, face down, at 1.225 s; the push-up begins at 1.229 s and
+reaches the machine's `Rise` (centre of mass past 0.40 of its standing height) at 1.904 s, 0.675 s later, inside
+§4.4's 0.5–0.7 s (`per02c_push_up_onto_hands_and_feet`). It then holds on hands and feet, the hips high, through 8 s
+without falling. `per02c_full_get_up` (standing again within 3.5 s of starting) stays ignored. §377's lying still
+on a moving deck and §375's braced fall are unchanged.
+
+**Tried and dropped.** Lifting the chest by extending the lumbar first (a "cobra") lifted the pelvis instead, the
+chest pinned on the arms. From hands and feet: a tall kneel (hips and lumbar at rest, the shanks back) let the
+body fall flat, since the push leaves the knees 0.3 m off the ground, not under the hips; a squat (thighs ahead and
+down, shanks down and back, lumbar flexed 30°, hands still pushing) slid the hips down and the body flat in 0.6 s.
+
+**Left.** The rise: from hands and feet the centre of mass has to come back over the feet before the hands leave
+the ground, which wants the hands walked back toward the feet (or the knees brought under the hips for §4.4's
+half-kneel) with the centre of pressure watched, then the standing law handed a crouched body. The roll of a body
+lying face up. Both, with the push-up, then meet the 3.5 s.

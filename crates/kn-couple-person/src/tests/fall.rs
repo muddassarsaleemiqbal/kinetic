@@ -1,7 +1,7 @@
 //! PER-02 (c) in the world: a push the person cannot step out of, a braced fall, and lying still.
 
 use kn_math::DVec3;
-use kn_person_balance::fall::State;
+use kn_person_balance::fall::{Stage, State};
 use kn_person_body::Segment;
 use kn_physics::Settings;
 
@@ -82,4 +82,28 @@ fn per02_no_fall_short_of_200() {
         let fell = push_and_watch(impulse, 3.0, substeps);
         assert_eq!(fell.states.len(), 1, "{impulse} N·s: {fell:?}");
     }
+}
+
+/// PER-02 (c), the get-up's push-up: once the 200 N·s fall lies still, face down, the machine gets up, and the arms
+/// push the body onto its hands and feet, the centre of mass past 0.40 of its standing height, within §4.4's push-up
+/// time of 0.5–0.7 s (with a step's grace), the trunk off the ground.
+#[test]
+fn per02c_push_up_onto_hands_and_feet() {
+    let fell = push_and_watch(200.0, 4.0, Settings::default().substeps);
+    eprintln!("200 N·s, getting up: {fell:?}");
+    let pushing = entered(&fell, |s| s == State::GettingUp(Stage::PushUp)).expect("a push-up");
+    let rising = entered(&fell, |s| s == State::GettingUp(Stage::Rise)).expect("on hands and feet");
+    assert!(rising - pushing <= 0.7 + 1.0 / 240.0, "{fell:?}");
+}
+
+/// PER-02 (c), the whole get-up: standing again, physically, within 3.5 s of starting to get up.
+///
+/// Ignored: the rise from hands and feet is not driven (`docs/decisions.md` §401).
+#[test]
+#[ignore = "the rise from hands and feet is not driven yet (§401)"]
+fn per02c_full_get_up() {
+    let fell = push_and_watch(200.0, 8.0, Settings::default().substeps);
+    let getting = entered(&fell, |s| matches!(s, State::GettingUp(_))).expect("getting up");
+    let stood = fell.states.iter().find(|(s, t)| *s == State::Standing && *t > getting).map(|(_, t)| *t);
+    assert!(stood.is_some_and(|t| t - getting <= 3.5), "{fell:?}");
 }
