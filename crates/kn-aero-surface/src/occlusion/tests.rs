@@ -31,7 +31,7 @@ fn shell_with_parts() -> Shape {
 /// The share of the force carried by everything but the shell: the whole shape against the bare shell alone.
 fn inner_share(shape: &Shape, occlusion: Option<&Occlusion>, flow: &Flow) -> f64 {
     let whole = shape.loads(flow, occlusion).force;
-    let shell = Shape { panels: shape.panels.iter().take(6).copied().collect(), cylinders: Vec::new() };
+    let shell = Shape { panels: shape.panels.iter().take(6).copied().collect(), ..Shape::default() };
     (whole - shell.loads(flow, None).force).length() / whole.length()
 }
 

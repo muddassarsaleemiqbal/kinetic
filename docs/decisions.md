@@ -13010,3 +13010,22 @@ lab's (plan 1.24), on `RotorMount` (§279).
 torque, through-flow from the vortex ring curve): at the descent this gives, 1.846 `v_h`, the model's thrust is within
 0.016 % and its shaft torque within 0.25 % of the profile torque from zero. Deep in the ring the thrust's rms swing is
 the chosen one within 0.7 %; at 1.65 `v_h`, outside the core, the thrust is steady.
+
+## 281. A square bar is its own shape element with Parkinson & Smith's cross force, so a sprung square boom gallops (plan 1.21, AERO-14) (2026-12-18)
+
+**Context.** §6.1 keeps the negative part of the air's Jacobian explicit so galloping survives, and AERO-14 asks for a
+square section on a spring to gallop from Den Hartog's wind. But the flat-panel skin (§1.2) gives a square in
+cross-flow a lift slope of about `−C_D`, so `dC_L/dα + C_D ≈ 0` and it never gallops: the windward and base pressures
+have no word for the flow that separates at the front corners and acts on the side faces.
+
+**Decision.** `kn-aero-surface` gains `Prism`, a long sharp-edged square bar beside `Cylinder` in a `Shape`: drag 2.0
+on the side at every angle, and the cross force Parkinson & Smith measured (`A₁…A₇` = 2.69, 168, 6270, 59 900) turned
+into lift on the relative flow to 13.5°, then taken in a straight line to zero at 45° (a choice), wrapped by the
+square's 90° symmetry, quasi-steady and with no moment. Choosing a prism for a long square member, rather than
+panels, is the shape builder's, as it already is for a cylinder. Rounded edges and other rectangles wait.
+`AeroBody` counts rods and bars in the size its damping is scaled by.
+
+**Effect.** AERO-14: a 2 kg, 0.1 m × 1 m bar on a 2 Hz slider with 5 % damping dies away in still air at `ζω` within
+0.4 %, and the wind where its swing turns from dying to growing is Den Hartog's 15.254 m/s within 0.1 % (band 10 %),
+with the negative damping explicit and the drag's implicit. Below 13.5° a square boom in a steady wind now gallops
+into a limit cycle; nothing else's loads change.

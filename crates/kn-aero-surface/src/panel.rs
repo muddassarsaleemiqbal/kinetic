@@ -1,6 +1,6 @@
-//! A built shape's drag from its own surfaces (§1.2): flat panels for its skin and analytic cylinders for its rods,
-//! poles and booms, each loaded by the air it meets, so a body's drag, side force and moments come from what was
-//! built in every direction the air comes from.
+//! A built shape's drag from its own surfaces (§1.2): flat panels for its skin, analytic cylinders for its rods and
+//! poles and square prisms for its square booms, each loaded by the air it meets, so a body's drag, side force and
+//! moments come from what was built in every direction the air comes from.
 //!
 //! For a panel of area `A`, outward normal `n̂`, in air of relative velocity `v` (`q = ½ ρ V²`, `c_n = −v̂·n̂`):
 //!
@@ -21,6 +21,7 @@
 //! one from downstream; 1 when there is no table. The frontal width counts only what the air reaches.
 
 mod bluff;
+mod prism;
 
 use kn_math::{DVec3, det};
 use kn_units::{KilogramsPerCubicMeter, Meters, PascalSeconds, SquareMeters};
@@ -28,6 +29,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, PascalSeconds, SquareMeters};
 use crate::Occlusion;
 
 pub use bluff::Cylinder;
+pub use prism::Prism;
 
 /// The face-averaged windward pressure of a sharp-edged face.
 const SHARP: f64 = 0.80;
@@ -105,8 +107,10 @@ pub struct Wrench {
 pub struct Shape {
     /// The skin.
     pub panels: Vec<Panel>,
-    /// The rods, poles, booms and slung pipes.
+    /// The rods, poles, round booms and slung pipes.
     pub cylinders: Vec<Cylinder>,
+    /// The long square bars: booms, posts and masts that can gallop.
+    pub prisms: Vec<Prism>,
 }
 
 impl Shape {
@@ -114,7 +118,7 @@ impl Shape {
     #[must_use]
     pub fn cuboid(size: DVec3, edge: Meters) -> Self {
         let half = size / 2.0;
-        Self { panels: box_panels(DVec3::ZERO, half, edge), cylinders: Vec::new() }
+        Self { panels: box_panels(DVec3::ZERO, half, edge), cylinders: Vec::new(), prisms: Vec::new() }
     }
 
     /// The air's force and moment on the shape, each panel's area scaled by its exposure in `occlusion` (all exposed
@@ -122,14 +126,14 @@ impl Shape {
     pub fn loads(&self, flow: &Flow, occlusion: Option<&Occlusion>) -> Wrench {
         let speed2 = flow.air.length_squared();
         if speed2 <= STILL {
-            return self.cylinder_loads(flow);
+            return self.rod_loads(flow);
         }
         let along = flow.air / det::sqrt(speed2);
         let (length, width) = self.extent(along, occlusion);
         let base = base_pressure(length / width.max(1e-9));
         let reynolds = flow.density.value() * det::sqrt(speed2) * length / flow.viscosity.value().max(1e-12);
         let friction = skin_friction(reynolds);
-        let mut total = self.cylinder_loads(flow);
+        let mut total = self.rod_loads(flow);
         for (i, p) in self.panels.iter().enumerate() {
             let v = flow.air - flow.spin.cross(p.centroid);
             let v2 = v.length_squared();
@@ -172,12 +176,11 @@ impl Shape {
         (hi - lo, det::sqrt(frontal))
     }
 
-    /// The rods' share.
-    fn cylinder_loads(&self, flow: &Flow) -> Wrench {
-        self.cylinders.iter().fold(Wrench::default(), |sum, c| {
-            let w = c.loads(flow);
-            Wrench { force: sum.force + w.force, moment: sum.moment + w.moment }
-        })
+    /// The rods' and square bars' share.
+    fn rod_loads(&self, flow: &Flow) -> Wrench {
+        let rods = self.cylinders.iter().map(|c| c.loads(flow));
+        rods.chain(self.prisms.iter().map(|p| p.loads(flow)))
+            .fold(Wrench::default(), |sum, w| Wrench { force: sum.force + w.force, moment: sum.moment + w.moment })
     }
 }
 

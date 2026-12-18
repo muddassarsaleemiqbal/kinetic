@@ -3,7 +3,7 @@
 use kn_math::DVec3;
 use kn_units::{KilogramsPerCubicMeter, Meters, PascalSeconds};
 
-use crate::panel::{Cylinder, Flow, Shape};
+use crate::panel::{Cylinder, Flow, Prism, Shape};
 
 /// Sea-level air: ρ = 1.225 kg/m³, μ = 1.789e-5 Pa·s (ISO 2533).
 fn air(velocity: DVec3) -> Flow {
@@ -40,7 +40,7 @@ fn aero_02_the_cube() {
 #[test]
 fn aero_02_the_cylinders_drag_crisis() {
     let rod = Cylinder { centre: DVec3::ZERO, axis: DVec3::Y, length: Meters::new(4.0), diameter: Meters::new(0.2) };
-    let shape = Shape { panels: Vec::new(), cylinders: vec![rod] };
+    let shape = Shape { panels: Vec::new(), cylinders: vec![rod], prisms: Vec::new() };
     for (re, expected) in [(1.0e5, 1.17), (5.0e5, 0.35)] {
         let speed = re * 1.789e-5 / (1.225 * 0.2);
         let w = shape.loads(&air(DVec3::new(speed, 0.0, 0.0)), None);
@@ -70,4 +70,33 @@ fn aero_02_the_box_truck_head_on_and_in_a_crosswind() {
     assert!((0.9..=1.2).contains(&cy), "side C_Dy {cy}");
     assert!((cy - 0.970).abs() < 0.002, "side C_Dy {cy} against 0.970 by hand");
     assert!(side.force.x.abs() < 1e-9 && side.force.y.abs() < 1e-9, "{side:?}");
+}
+
+/// A 0.1 m square bar 2 m long along z, its faces along x and y, in a 20 m/s wind.
+fn bar() -> Shape {
+    let prism =
+        Prism { centre: DVec3::ZERO, axis: DVec3::Z, face: DVec3::X, length: Meters::new(2.0), side: Meters::new(0.1) };
+    Shape { panels: Vec::new(), cylinders: Vec::new(), prisms: vec![prism] }
+}
+
+/// The square bar (AERO-14's section): face-on its drag on the side is 2.0 with no cross force, and the same turned
+/// 90°; with the flow on a corner (45°) its force is along the flow alone. Moving across a 20 m/s wind at
+/// `ẏ/U = 0.05`, its cross force on the wind's dynamic pressure is Parkinson & Smith's
+/// `2.69 × 0.05 − 168 × 0.05³ + 6270 × 0.05⁵ − 59 900 × 0.05⁷ = 0.115413` by hand, along its motion (to 1e-9).
+#[test]
+fn the_square_bar_drags_2_face_on_and_its_cross_force_is_parkinsons() {
+    let (bar, area) = (bar(), 0.1 * 2.0);
+    let head = bar.loads(&air(DVec3::new(20.0, 0.0, 0.0)), None);
+    assert!((coefficient(head.force.x, 20.0, area) - 2.0).abs() < 1e-12 && head.force.y.abs() < 1e-12, "{head:?}");
+    let turned = bar.loads(&air(DVec3::new(0.0, 20.0, 0.0)), None);
+    assert!((turned.force.y - head.force.x).abs() < 1e-9 && turned.force.x.abs() < 1e-9, "{turned:?}");
+    let corner = bar.loads(&air(DVec3::new(20.0, 20.0, 0.0)), None);
+    assert!((corner.force.x - corner.force.y).abs() < 1e-9, "{corner:?}");
+    let moving = bar.loads(&air(DVec3::new(20.0, -20.0 * 0.05, 0.0)), None);
+    let cross = coefficient(moving.force.y, 20.0, area);
+    assert!((cross - 0.115_413).abs() < 1e-6, "C_Fy {cross}");
+    let slope = (Prism::coefficients(kn_units::Radians::new(1e-6)).lift
+        - Prism::coefficients(kn_units::Radians::new(-1e-6)).lift)
+        / 2e-6;
+    assert!((slope + 2.69 + 2.0).abs() < 1e-6, "dC_L/dα {slope}");
 }

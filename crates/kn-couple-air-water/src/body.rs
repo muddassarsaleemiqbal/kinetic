@@ -76,7 +76,10 @@ impl AeroBody {
     /// Changes the shape (a door opened, a panel torn off) and builds its occlusion table again.
     pub fn reshape(&mut self, shape: Shape) {
         self.occlusion = Occlusion::build(&shape);
-        let reach = shape.panels.iter().map(|p| p.centroid.length()).fold(0.0, f64::max);
+        let panels = shape.panels.iter().map(|p| p.centroid.length());
+        let rods = shape.cylinders.iter().map(|c| c.centre.length() + c.length.value() / 2.0);
+        let bars = shape.prisms.iter().map(|p| p.centre.length() + p.length.value() / 2.0);
+        let reach = panels.chain(rods).chain(bars).fold(0.0, f64::max);
         self.length = kn_math::det::max(reach * 2.0, 0.1);
         self.shape = shape;
     }

@@ -1,10 +1,12 @@
 //! A body in the air: its terminal speed, and a light plate a stiff wind would throw past its speed if the damping
 //! were explicit.
 
-use kn_aero_surface::Shape as Skin;
-use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds};
+use kn_aero_surface::{Prism, Shape as Skin};
+use kn_math::{DQuat, DVec3, det};
+use kn_physics::{BodyDesc, Compliance, JointDesc, JointKind, Material, Pose, Settings, Shape, World};
+use kn_units::{
+    KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonSecondsPerMeter, NewtonsPerMeter, PascalSeconds,
+};
 
 use crate::{AeroBody, Medium};
 
@@ -65,4 +67,73 @@ fn a_light_plate_in_a_stiff_wind_never_passes_the_wind() {
         last = v;
     }
     assert!(last > 19.8, "{last}");
+}
+
+/// The sprung bar: 2 kg, 0.1 m square and 1 m long along z, on a slider across the wind (y) with a 2 Hz spring and
+/// 5 % of critical damping, its faces along x and y.
+const BAR: (f64, f64, f64, f64, f64) = (2.0, 0.1, 1.0, 2.0, 0.05);
+
+/// The sprung bar in a wind of `speed` along x, started moving across it at 0.05 m/s: the rate its swing's amplitude
+/// grows at, 1/s (negative when it dies away), from its peaks after the first second over `seconds`.
+fn swing_rate(speed: f64, seconds: f64) -> f64 {
+    let (mass, side, length, hertz, zeta) = BAR;
+    let omega = 2.0 * core::f64::consts::PI * hertz;
+    let mut world = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let size = DVec3::new(side, side, length);
+    let density = KilogramsPerCubicMeter::new(mass / (side * side * length));
+    let post = BodyDesc::fixed(Shape::cuboid(DVec3::ONE), Material::WOOD, Pose::new(DVec3::Z * -5.0, DQuat::IDENTITY));
+    let post = world.add_body(&post).unwrap();
+    let mut desc = BodyDesc::dynamic(Shape::cuboid(size), Material { density, ..Material::WOOD }, Pose::IDENTITY);
+    desc.velocity = DVec3::Y * 0.05;
+    let bar = world.add_body(&desc).unwrap();
+    let mut slider = JointDesc::new(JointKind::Slider { limits: None }, DVec3::Z * 5.0, DVec3::ZERO, DVec3::Y);
+    slider.compliance = Compliance {
+        linear_stiffness: NewtonsPerMeter::new(mass * omega * omega),
+        linear_damping: NewtonSecondsPerMeter::new(2.0 * mass * zeta * omega),
+        ..Compliance::default()
+    };
+    world.add_joint(post, bar, &slider).unwrap();
+    let prism = Prism {
+        centre: DVec3::ZERO,
+        axis: DVec3::Z,
+        face: DVec3::X,
+        length: Meters::new(length),
+        side: Meters::new(side),
+    };
+    let mut aero = AeroBody::new(bar, Skin { prisms: vec![prism], ..Skin::default() }, Vec::new());
+    let medium = air(DVec3::X * speed);
+    let dt = world.settings().step.value();
+    let (mut t, mut last, mut rising, mut peaks) = (0.0, 0.0, true, Vec::new());
+    while t < seconds {
+        assert!(aero.load(&mut world, &medium));
+        world.step();
+        t += dt;
+        let y = world.pose(bar).unwrap().position.y.abs();
+        if rising && y < last && t > 1.0 {
+            peaks.push((t - dt, last));
+        }
+        rising = y >= last;
+        last = y;
+    }
+    let (Some(&(t0, a0)), Some(&(t1, a1))) = (peaks.first(), peaks.last()) else { return f64::NAN };
+    det::ln(a1 / a0) / (t1 - t0)
+}
+
+/// AERO-14, galloping: the sprung square bar's lift slope plus drag is `−A₁ = −2.69` (`kn-aero-surface`'s
+/// [`Prism`]), so Den Hartog's criterion puts the wind where its swing stops dying away at
+/// `U_c = 4 m ζ ω / (ρ h L A₁)` = 15.254 m/s by hand. In still air the swing dies at `ζ ω` = 0.6283/s within 1 %
+/// (the spring's own damping, with nothing added by the step); at 0.9 and 1.1 `U_c` it dies and grows, and the wind
+/// where the rate crosses zero, between the two in a straight line, is `U_c` within 1 % (AERO-14's band is 10 %).
+#[test]
+fn aero_14_a_sprung_square_bar_gallops_from_den_hartogs_wind() {
+    let (mass, side, length, hertz, zeta) = BAR;
+    let omega = 2.0 * core::f64::consts::PI * hertz;
+    let onset = 4.0 * mass * zeta * omega / (1.225 * side * length * 2.69);
+    assert!((onset - 15.254).abs() < 1e-3, "by hand {onset}");
+    let still = swing_rate(0.0, 12.0);
+    assert!((still / (-zeta * omega) - 1.0).abs() < 0.01, "still air {still}");
+    let (below, above) = (swing_rate(0.9 * onset, 12.0), swing_rate(1.1 * onset, 12.0));
+    assert!(below < 0.0 && above > 0.0, "{below} {above}");
+    let crossing = 0.9 + 0.2 * below / (below - above);
+    assert!((crossing - 1.0).abs() < 0.01, "onset at {crossing} U_c");
 }

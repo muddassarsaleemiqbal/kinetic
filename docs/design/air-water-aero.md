@@ -594,6 +594,11 @@ negative eigenvalues dropped (Higham 1988), and hands it to `kn-physics` as `Bod
 change. The moment goes on as a couple. If the world refuses the damping, `F₀` alone is applied. `CoolingPath` sets
 each core's air from the duct's operating point, the cores in series one step lagged.
 
+**As built (decision §281, AERO-14).** The flat panels give a square in cross-flow `dC_L/dα + C_D ≈ 0`, so it could
+not gallop. A long sharp-edged square bar is its own element, `Prism`, beside `Cylinder`: drag 2.0 on the side and
+Parkinson & Smith's (1964) measured cross force as lift to 13.5°, `dC_L/dα + C_D = −2.69`. A sprung bar's swing turns
+from dying to growing at Den Hartog's wind within 0.1 %.
+
 ### 6.2 Cache-friendly SoA layout
 
 - `AeroPanelSoA`: packed `f64` arrays (`centroid`, `normal`, `area`, `c_p_stag`, `c_p_base`, `roughness`,
@@ -682,6 +687,8 @@ each core's air from the duct's operating point, the cores in series one step la
 - Wieselsberger, C. (1921). Wing resistance near the ground. *NACA TM-77*.
 - Caradonna, F. X., & Tung, C. (1981). Experimental and analytical studies of a model helicopter rotor in hover. NASA TM-81232; also 6th European Rotorcraft Forum (1980), paper 25.
 - Den Hartog, J. P. (1956). *Mechanical Vibrations* (4th ed.). McGraw-Hill.
+- Parkinson, G. V., & Smith, J. D. (1964). The square prism as an aeroelastic non-linear oscillator. *Quarterly
+  Journal of Mechanics and Applied Mathematics*, 17.
 - Hayden, J. S. (1976). The effect of the ground on helicopter hovering power required. *AHS 32nd Annual Forum*.
 - ISO 4302:2016. *Cranes — Wind load assessment*. EN 13001-2:2014. *Crane safety — General design — Part 2: Load actions*.
 
