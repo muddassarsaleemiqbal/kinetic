@@ -3,7 +3,9 @@ use kn_terrain_soil::{SoilKind, wetted};
 use kn_terrain_world::{CellPos, GRAVITY, MacroCell, MacroMap, MacroTile, RegionKey, Strata, World};
 use kn_units::{Meters, Pascals, Seconds};
 
-use crate::{Commit, Terrain, Weather, rut_edits, sample};
+use kn_math::DVec3;
+
+use crate::{Commit, Edit, Terrain, Weather, plane_rut_edits, remembered_on, rut_edits, sample, virgin};
 
 /// Units in a metre: 1 m / 40 µm.
 const PER_METER: i64 = 25_000;
@@ -155,5 +157,62 @@ fn a_rut_splits_its_soil_by_the_berm_bias() {
         } else {
             panic!("{edit:?}");
         }
+    }
+}
+
+/// TR-06's ground (`tracks.md` §8): a hillside rising 1804 units (72.16 mm) a cell eastward, `tan 30.0°`, read by a
+/// track station's patch (0.5 m long, 0.6 m wide, sixteen points at the centres of its quarters) whose centre lies off
+/// the cells' grid. Its virgin datum and floor lie on the hill, within a unit of the plane through its cells' centres,
+/// its normal is the hill's, and a rut pressed at that floor lying on that plane presses no cell more than a unit and
+/// leaves each the memory of no deeper press: the patch reads the hill and not its cells' steps, and its rut and the
+/// rut's memory follow the hill (decisions §358).
+#[test]
+fn a_patch_on_a_hillside_reads_the_hill_and_its_rut_lies_along_it() {
+    let rise: i32 = 1804;
+    let mut world = World::new(loam());
+    for z in -16..16 {
+        for x in -16..16 {
+            world.set_bank(CellPos::new(x, z), rise * i32::try_from(x).unwrap());
+        }
+    }
+    let (length, width) = (0.5, 0.6);
+    let mut q = query(0.0);
+    q.centre = [Meters::new(0.31), Meters::new(0.0), Meters::new(0.2)];
+    q.length = Meters::new(length);
+    q.width = Meters::new(width);
+    let quarters = [-0.375, -0.125, 0.125, 0.375];
+    let grid = quarters.iter().flat_map(|&f| quarters.iter().map(move |&r| (f, r)));
+    for (o, (f, r)) in q.sample_offsets.iter_mut().zip(grid) {
+        *o = (Meters::new(f * length), Meters::new(r * width));
+    }
+    q.sample_count = 16;
+    let found = sample(&world, &q);
+    let ground = virgin(&world, &q, &found, Meters::new(width));
+    let unit = 40e-6;
+    let grade = f64::from(rise) * unit / 0.125;
+    // The plane through the cells' centres: height `grade (x − 0.0625)`, the first cell's centre 62.5 mm east.
+    let hill = grade * (0.31 - 0.0625);
+    for (name, got) in [("datum", ground.datum.value()), ("floor", ground.floor.value())] {
+        assert!((got - hill).abs() < unit, "{name} {got} against the hill's {hill}");
+    }
+    let len = grade.hypot(1.0);
+    for (got, want) in ground.normal.iter().zip([-grade / len, 1.0 / len, 0.0]) {
+        assert!((got - want).abs() < 1e-9, "{:?}", ground.normal);
+    }
+    let mut c = commit(ground.floor.value(), 50e3);
+    c.centre = [Meters::new(0.31), ground.floor, Meters::new(0.2)];
+    c.length = q.length;
+    c.width = q.width;
+    // Each cell remembers the pressure at its own depth under the datum over it: none here, a unit at most.
+    let datum = (DVec3::new(0.31, ground.datum.value(), 0.2), ground.normal);
+    let law = wetted(SoilKind::Loam, 0.0);
+    let most = law.pressure(Meters::new(width), Meters::new(2.0 * unit)).value();
+    let edits = remembered_on(&world, plane_rut_edits(&c, ground.normal), datum, Meters::new(width), Pascals::new(1e6));
+    assert!(!edits.is_empty());
+    for edit in edits {
+        let Edit::Press { cell, floor, pressure, .. } = edit else { panic!("{edit:?}") };
+        let bank = world.solid_units(cell);
+        assert!(floor >= bank - 1, "cell {cell:?} pressed from {bank} to {floor}");
+        assert!(pressure.value() <= most, "cell {cell:?} remembers {pressure:?}");
     }
 }

@@ -3,7 +3,7 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
-use kn_terrain::{compaction_ahead, ground_ahead, sample, virgin};
+use kn_terrain::{compaction_ahead, ground_ahead, plane_height, sample, virgin};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_world::{CELL, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
@@ -163,9 +163,11 @@ impl GroundTyre {
         let datum = ground_is.datum.value();
         let (cap, resist) = if soil.is_some() && self.under_soil(&found, floor) {
             let ahead = low + forward * (self.way * (0.5 * length + 0.5 * CELL.value()));
+            // The floor runs on along the ground's slope to the ground ahead.
+            let under = plane_height((point, ground_is.normal), ahead);
             let onto = ground_ahead(ground, (ahead, right), tread);
             let law = &found.bekker.law;
-            let resist = compaction_ahead(ground, law, &onto, tread, Meters::new(floor)).value();
+            let resist = compaction_ahead(ground, law, &onto, tread, under).value();
             (carried(&found, &soft(&size, pressure), datum - floor), resist)
         } else {
             (f64::INFINITY, 0.0)

@@ -20,11 +20,16 @@ const IDLE_SHEAR: Shear = Shear { stiffness: 0.0, tread: 0.0, cap: 0.0 };
 /// A station footprint's stiffness on the ground's elastic half-space, normal and tangential, N/m: a rigid flat punch
 /// of radius `a`, the circle of the footprint's `area`. Normal `2 a E / (1 − ν²)` (Johnson, *Contact Mechanics*, 1985,
 /// §3.8); tangential with no slip `8 a G / (2 − ν)`, `G = E / (2 (1 + ν))` (Mindlin 1949; Johnson 1985, §7.2).
-fn punch(road: &RoadPoint, area: f64) -> [f64; 2] {
+pub(super) fn punch(road: &RoadPoint, area: f64) -> [f64; 2] {
     let (young, nu) = (road.young.value(), road.poisson);
     let a = libm::sqrt(area.max(0.0) / PI);
     let shear = young / (2.0 * (1.0 + nu));
     [2.0 * a * young / (1.0 - nu * nu), 8.0 * a * shear / (2.0 - nu)]
+}
+
+/// A station footprint's normal stiffness on soil of elasticity `e`, N/m: [`punch`]'s, at the soil's modulus.
+pub(super) fn soil_punch(road: &RoadPoint, e: Elastic, area: f64) -> f64 {
+    punch(&RoadPoint { young: e.young, poisson: e.poisson, ..*road }, area)[0]
 }
 
 /// Standard gravity (CGPM 1901), to read a soil's density from its unit weight.
@@ -54,9 +59,10 @@ pub(super) struct Footing {
     pub soil: Option<Yield>,
 }
 
-/// The soil's support under a station on the terrain's ground (`super::ground`): rigid until it yields at `cap`
-/// newtons, with `stroke` metres of soil left over the bedrock, the station's edge `sunk` metres under the virgin
-/// ground, and the soil's elastic constants for the waves its shoes' shear sends into it, where they are cited.
+/// The soil's support under a station on the terrain's ground (`super::ground`): elastic, where the soil's elastic
+/// constants are cited, or rigid, until it yields at `cap` newtons, with `stroke` metres of soil left over the bedrock,
+/// the station's edge `sunk` metres under the virgin ground. The same constants damp the waves its shoes' shear sends
+/// into the soil.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Yield {
     pub cap: f64,
@@ -136,18 +142,23 @@ impl Track {
         };
         let at = |force: DVec3, moment: DVec3| RowSide::Body { body: self.gear.frame, force, point, moment };
         let gap = (point - g.point).dot(n);
-        // On the terrain's soil the shoes stand rigid until the soil yields (`super::ground`); elsewhere they press the
-        // surface elastically.
-        let normal = footing.soil.map_or(
-            ExternalKind::Compliant {
-                stiffness: normal_k,
-                damping: normal_c,
-                position: gap,
-                least: 0.0,
-                most: f64::INFINITY,
+        // On the terrain's soil the shoes press it elastically, at its own elasticity, until it yields; where its
+        // elasticity is not cited they stand rigid until it yields (`super::ground`). Elsewhere they press the surface
+        // elastically.
+        let pressed = |stiffness: f64, most: f64| ExternalKind::Compliant {
+            stiffness,
+            damping: normal_c,
+            position: gap,
+            least: 0.0,
+            most,
+        };
+        let normal = match footing.soil {
+            None => pressed(normal_k, f64::INFINITY),
+            Some(y) => match y.elastic {
+                Some(e) => pressed(soil_punch(&g, e, area), y.cap.max(0.0)),
+                None => ExternalKind::Crush { gap, cap: y.cap.max(0.0), stroke: y.stroke.max(0.0) },
             },
-            |y| ExternalKind::Crush { gap, cap: y.cap.max(0.0), stroke: y.stroke.max(0.0) },
-        );
+        };
         // On soil the shoes shear it (`soil`); on a rigid surface they hold by its elasticity up to the shoes'
         // Coulomb coefficient on the reference surface, scaled as a tyre's by the surface's grip.
         let sunk = footing.soil.map_or_else(|| (-gap).max(0.0), |y| y.sunk.max(0.0));
@@ -186,8 +197,8 @@ impl Track {
 impl Track {
     /// Brings fresh shoes under the stations as the belt runs over a step `h`: each shoe touches down unsheared at the
     /// front of the run (rear, running backward) and carries its shear and sheared travel rearward with the belt
-    /// (`kn_track::shoe::Belt`; Janosi & Hanamoto 1961, the shear `j = i x` grown along the run). A station's shoes are its cell's, so in a step
-    /// the belt runs `s` a share `s / l` of them comes from the cell ahead, upwind.
+    /// (`kn_track::shoe::Belt`; Janosi & Hanamoto 1961, the shear `j = i x` grown along the run). A station's shoes are
+    /// its cell's, so in a step the belt runs `s` a share `s / l` of them comes from the cell ahead, upwind.
     fn renew(&mut self, h: f64) {
         let share = (self.speed.abs() * h / self.cell).clamp(0.0, 1.0);
         if share.is_nan() || share <= 0.0 {

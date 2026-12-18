@@ -15306,3 +15306,58 @@ a Deardorff force-restore asphalt road froze before a lumped 0.2 m concrete deck
 spin-ups and with the subsoil held at 6–12 °C, because the lumped deck holds four to seven times the road skin's heat.
 Part 2 gives the deck layers or an underside view of the sky and either makes the case hold or records why not.
 
+
+## 358. TR-06 on the terrain: slope-true ground, elastic soil under the yield, friction at its limit (2026-12-18)
+
+TR-06 on the terrain (`tracks.md` §8): the braked 20 t test crawler parked on 30° of the soil table's sandy loam, the
+terrain's own ground under it. A hand under the frame lets the weight down by a half cosine over 10 s, it settles 20 s
+and holds 60 s. The first run drifted 1.03 mm, held 1.3 kN of the slope's 98 kN pull on its shoes, and sank 70-130 mm:
+the ground under a track read the hill as terraces. Five fixes, each with a test where it is the ground's:
+
+- **A cell's height stands at its centre.** The terrain's fine cells are 0.125 m, so 30° rises 72 mm a cell.
+  `kn_terrain::virgin` fitted the least-squares datum to the heights at the patch's sample points, which lie off the
+  cells' centres, so its floor sat a terrace below the hill; it now places each height at its cell's centre, for the
+  fit and for the floor.
+- **The rut lies along the slope.** `rut_edits` pressed every cell under a patch to one level floor, cutting a step
+  into the hill; `plane_rut_edits` presses each cell to the plane through the commit's centre along the ground's
+  normal (tyres and tracks).
+- **The memory reads each cell from the datum over it.** `remembered` measured every cell's depth from the datum at
+  the patch's centre, so the downhill cells remembered a pressure a terrace too deep; `remembered_on` measures each
+  from the datum plane over its own centre.
+- **Compaction's floor and the rut's test follow the slope.** The ground ahead is pressed to the floor's plane there
+  (`plane_height`), not to a level floor; whether any cell stands over the floor is asked of the tilted floor
+  (`standing`), where "highest above a level floor" was always true on a slope.
+- **The track's soil is elastic under its yield, where Das gives it.** With the ground right, the rigid-plastic crush
+  rows of §349 left the stations' loads on the rigid frame statically indeterminate: any split under the caps holds,
+  and the solve picked one where stations 2 and 4 carried nothing beside 25 kN neighbours. A station now stands on the
+  elastic punch of its footprint at the soil's `E`, `ν` (Johnson 1985, §3.8; Das 2010 as §349), a compliant row
+  capped at `b l min(p(z), q_u)` with `z` the whole depth reached, the elastic press included, so the station sinks
+  exactly as far as Bekker's curve says (the reason §349 gave for rigid, a spring in series sinking it twice, does
+  not arise). The elasticity is what shares a frame's load among its supports. What springs back is that press, the
+  load over the stiffness: the rut is the rest, and compaction is paid to the rut's floor, so a station in its leader's
+  rut reloads it elastically and pays nothing. This takes, for the four soils with Das's constants, an elastic
+  half-space's unloading in place of §349's rigid limit (issue #109) until a soil has Wong's measured `k_u`; soils
+  without them (silt, peat, snow, crushed rock) keep the crush row.
+
+**The solver: a friction pair at its limit.** With the loads determinate the minute took 146 s of solving in release
+(6.8 ms a step): `kn_constraint::series::within_ellipses` ran each block to its 64-pass cap, 58.7 passes a call. Two
+pairs, the downhill stations of the two tracks, cycled with period four: let stick, their force left the ellipse;
+returned and turned against their slip, the proximal step fell back inside. They stand where sticking meets sliding,
+where the slip vanishes and Coulomb's law (Moreau 1988) puts the force on the ellipse in the stuck force's direction.
+A pair let stick that leaves its ellipse again is now held there for the rest of the solve. The minute's solving fell
+to 4.65 s (31 times), the whole test to 16 s in release and 24 s for the four ground tests in the debug build.
+Every crate's tests pass unchanged (132 groups, release).
+
+**Measured.** TR-06 on 30° loam: drift under 0.01 µm in the minute (TR-06: < 0.5 mm); the shoes carry 92.8 kN along
+the slope and the compaction row 6.1 kN along the level, together 98,073 N against `W sin θ` = 98,066 N (+0.007 %);
+the stations sink 13.4 mm downhill to 2.9 mm uphill. The row's share is real: the ground ahead of a sunk machine must
+be pressed before it moves. TR-01 on flat loam: sinkage 6.763 mm against Wong's 6.610 mm, +2.3 % (6.843 mm before);
+compaction 174.4 N against 174.4 N for the ruts the tracks leave, which are now shallower than the loaded sinkage by
+the springback, so the drag falls from 267 N to 174 N.
+
+**Rejected.** Keeping the rigid soil with the faster solver: TR-06 holds (0.17 mm) but the sinkage stays the solve's
+arbitrary split (18.3 mm to 1.4 mm along a track), and the ground tests take 79 s in release against 16 s.
+
+**Open.** Compaction now counts the plastic rut as the work done; the energy the soil returns is half the press times
+the springback, so the true drag lies between this and Wong's at the loaded sinkage (issue to follow). Depths are read
+vertically, not along the slope's normal (about 13 % on 30°). `kn-couple-terrain`'s shoes still leave a level rut.

@@ -2,14 +2,14 @@
 
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_terrain::{compaction_ahead, ground_ahead, sample, virgin};
+use kn_terrain::{compaction_ahead, ground_ahead, plane_height, sample, virgin};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_world::{CELL, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
 use kn_units::{Meters, Newtons};
 
 use super::super::Track;
-use super::super::prepare::{Footing, Yield};
+use super::super::prepare::{Footing, Yield, soil_punch};
 use crate::{ASPHALT_MODULUS, ASPHALT_POISSON, RoadPoint, Soil};
 
 /// What the ground answered one station for the coming step.
@@ -23,6 +23,9 @@ pub(super) struct Found {
     pub road: RoadPoint,
     /// The virgin datum's height under the station.
     pub datum: f64,
+    /// The station's normal stiffness on the soil's elasticity, N/m, below its yield; infinite where the soil stands
+    /// rigid until it yields.
+    pub stiffness: f64,
 }
 
 /// A crawler track on the terrain's ground.
@@ -116,28 +119,32 @@ impl GroundTrack {
             let road = road_on(&found, DVec3::new(point.x, floor, point.z), ground_is.normal);
             let datum = ground_is.datum.value();
             let rock = found.surface_height.value() - found.bedrock_clearance.value();
+            let area = cell * width.value();
+            let stiffness = found.bearing.elastic.map_or(f64::INFINITY, |e| soil_punch(&road, e, area));
             let soil = (road.soil.is_some() && floor - rock > UNIT.value()).then(|| {
                 let law = &found.bekker.law;
-                let z = Meters::new((datum - floor).max(0.0));
-                let p = law.pressure(width, z).value().min(found.bearing.ultimate.value());
+                // The soil yields at Bekker's pressure at the depth the station has reached, its floor's and its own
+                // elastic press of it together: on the elastic soil its bottom stands under its floor.
                 let sunk = (datum - point.y).max(0.0);
-                Yield {
-                    cap: cell * width.value() * p.max(0.0),
-                    stroke: floor - rock,
-                    sunk,
-                    elastic: found.bearing.elastic,
-                }
+                let reached = if stiffness.is_finite() { sunk.max(datum - floor) } else { datum - floor };
+                let z = Meters::new(reached.max(0.0));
+                let p = law.pressure(width, z).value().min(found.bearing.ultimate.value());
+                Yield { cap: area * p.max(0.0), stroke: floor - rock, sunk, elastic: found.bearing.elastic }
             });
             if soil.is_some() && station.state.load > 0.0 {
-                let ahead = DVec3::new(point.x, floor, point.z) + forward * (self.way * 0.5 * (cell + CELL.value()));
+                // The floor runs on along the ground's slope to the ground ahead. The station pays for the ground it
+                // presses for good, to its floor: what its elastic press adds the soil gives back behind it.
+                let under = DVec3::new(point.x, floor, point.z);
+                let ahead = under + forward * (self.way * 0.5 * (cell + CELL.value()));
+                let low = plane_height((under, ground_is.normal), ahead);
                 let onto = ground_ahead(ground, (ahead, right), width);
-                let r = compaction_ahead(ground, &found.bekker.law, &onto, width, Meters::new(floor)).value();
+                let r = compaction_ahead(ground, &found.bekker.law, &onto, width, low).value();
                 drag += r;
                 moment += point * r;
             }
             grounds.push(Some(Footing { road, soil }));
             if let Some(slot) = self.found.get_mut(k) {
-                *slot = Some(Found { sample: found, query, road, datum });
+                *slot = Some(Found { sample: found, query, road, datum, stiffness });
             }
         }
         // The drag acts where the stations that pay it stand, weighted by their shares.

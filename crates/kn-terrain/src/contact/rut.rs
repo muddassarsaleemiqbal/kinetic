@@ -1,7 +1,8 @@
 //! The rut a contact leaves (`terrain.md` §3.3, §5.2): every cell whose centre lies under the patch is pressed to the
 //! patch's floor, its centre's height rounded up to a whole 40 µm unit (under a rigid wheel, the rim's height over the
-//! cell), and what stood above goes into the berms just outside the patch's width, split by the commit's lateral bias. Each cell is one [`Edit::Press`], so ruts go through the terrain step in the
-//! same sorted order as every other change and land the same whichever order they arrive in.
+//! cell), and what stood above goes into the berms just outside the patch's width, split by the commit's lateral bias.
+//! Each cell is one [`Edit::Press`], so ruts go through the terrain step in the same sorted order as every other change
+//! and land the same whichever order they arrive in.
 
 use kn_math::DVec3;
 use kn_terrain_contact::PatchCommit;
@@ -10,20 +11,43 @@ use kn_units::Meters;
 
 use crate::Edit;
 
-/// The edits of `commit`'s rut, in cell order.
+/// The edits of `commit`'s rut, in cell order: its floor level ([`plane_rut_edits`] under a level plane).
 #[must_use]
 pub fn rut_edits(commit: &PatchCommit) -> Vec<Edit> {
-    let floor = floor_units(commit.centre[1].value());
-    edits(commit, |_| floor)
+    plane_rut_edits(commit, [0.0, 1.0, 0.0])
+}
+
+/// The edits of the rut a flat contact leaves lying on a plane through `commit`'s centre whose unit normal is
+/// `normal`, in cell order: each cell pressed to the plane's height over its centre, rounded up to a whole unit. A
+/// track's shoes on a hillside lie along the hill, and so does the floor they press; cut level at the patch centre's
+/// height, a rut on a 30° slope was a terrace, cut a cell's rise deep at its upper end and left standing at its lower
+/// (decisions §358).
+#[must_use]
+pub fn plane_rut_edits(commit: &PatchCommit, normal: [f64; 3]) -> Vec<Edit> {
+    let centre = DVec3::new(commit.centre[0].value(), commit.centre[1].value(), commit.centre[2].value());
+    let n = DVec3::from_array(normal);
+    edits(commit, |c| floor_units(centre.y + rise(n, c - centre)))
+}
+
+/// The height over `at` (its `x` and `z`) of the plane through `plane`'s point whose unit normal is its second.
+#[must_use]
+pub fn plane_height((point, normal): (DVec3, [f64; 3]), at: DVec3) -> Meters {
+    Meters::new(point.y + rise(DVec3::from_array(normal), at - point))
+}
+
+/// How far a plane of unit normal `n` rises over the level offset `d` (its `x` and `z`): `−(n_x d_x + n_z d_z) / n_y`,
+/// nothing for a plane standing on edge.
+pub(super) fn rise(n: DVec3, d: DVec3) -> f64 {
+    if n.y > 1e-6 { -(n.x * d.x + n.z * d.z) / n.y } else { 0.0 }
 }
 
 /// The edits of the rut a rigid wheel of `radius` leaves under `commit`'s patch, its lowest point at `lowest`: each
 /// cell is pressed to the wheel's rim over its centre, `lowest.y + r − √(r² − x²)` at `x` along the patch's forward
-/// axis from the lowest point, not to the lowest point's own height. The soil under a rigid wheel's front arc is pressed
-/// to the arc (Bekker 1969; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §4.1, fig. 4.1: the soil meets the rim
-/// from the entry angle down to the bottom dead centre), so a cell the arc has only begun to press is cut no deeper
-/// than the rim stands over it. Cut flat to the lowest point, the cells ahead of a wheel climbing out of a deeper rut
-/// were cut as deep as the wheel then stood, and it fell back into them at each one (issue #127).
+/// axis from the lowest point, not to the lowest point's own height. The soil under a rigid wheel's front arc is
+/// pressed to the arc (Bekker 1969; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §4.1, fig. 4.1: the soil meets
+/// the rim from the entry angle down to the bottom dead centre), so a cell the arc has only begun to press is cut no
+/// deeper than the rim stands over it. Cut flat to the lowest point, the cells ahead of a wheel climbing out of a
+/// deeper rut were cut as deep as the wheel then stood, and it fell back into them at each one (issue #127).
 #[must_use]
 pub fn rim_rut_edits(commit: &PatchCommit, (lowest, radius): (DVec3, Meters)) -> Vec<Edit> {
     let r = radius.value().max(0.0);
@@ -105,6 +129,6 @@ fn whole(v: f64) -> i64 {
 }
 
 /// `n` as an `f64` (exact for any cell index here).
-fn f64_of(n: i64) -> f64 {
+pub(super) fn f64_of(n: i64) -> f64 {
     i32::try_from(n).map_or(0.0, f64::from)
 }

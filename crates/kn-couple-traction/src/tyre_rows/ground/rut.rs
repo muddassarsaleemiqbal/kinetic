@@ -1,7 +1,8 @@
 //! The rut a tyre leaves where the soil yielded under it (`tyres.md` §5.2 item 4).
 
+use kn_math::DVec3;
 use kn_physics::World;
-use kn_terrain::{Commit, remembered, rut_edits};
+use kn_terrain::{Commit, plane_rut_edits, remembered_on, standing};
 use kn_terrain_contact::{PatchCommit, SurfaceClass};
 use kn_terrain_world::{UNIT, World as Ground};
 use kn_tyre::patch::half_length;
@@ -16,8 +17,8 @@ impl GroundTyre {
     /// The tyre stands `δ` past the floor of the step's road, its geometric deflection; its carcass carries the load
     /// `F` the solve found with `δ_c(F)` of it (`kn_tyre::gas::VerticalSpring::deflection`), so the soil gave way by
     /// the rest, `δ − δ_c`, and the patch `2a` at `δ_c` is pressed that much under the floor, no deeper than the
-    /// bedrock. Each cell remembers the virgin pressure at the depth its floor reached ([`kn_terrain::remembered`]), no
-    /// more than the soil's bearing capacity.
+    /// bedrock. Each cell remembers the virgin pressure at the depth its floor reached ([`kn_terrain::remembered_on`],
+    /// the datum lying along the ground's slope), no more than the soil's bearing capacity.
     #[must_use]
     pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         let Some(found) =
@@ -35,8 +36,9 @@ impl GroundTyre {
         let road = found.plane.road.point.y;
         let floor = (road - give).max(rock);
         // Nothing to press where the soil held and no ground under the patch stands over the floor.
-        let highest = found.sample.point_heights.iter().map(|h| h.value()).fold(f64::NEG_INFINITY, f64::max);
-        if road - floor < UNIT.value() && highest - floor < UNIT.value() {
+        let tilt = found.plane.road.normal.to_array();
+        let highest = standing(&found.query, &found.sample, Meters::new(floor), tilt).value();
+        if road - floor < UNIT.value() && highest < UNIT.value() {
             return Vec::new();
         }
         let half = half_length(size.free, carcass, size.construction).value();
@@ -60,7 +62,8 @@ impl GroundTyre {
             slip_displacement: [Meters::new(0.0); 2],
             lateral_berm_bias: 0.0,
         };
-        remembered(ground, rut_edits(&commit), Meters::new(found.datum), width, most)
+        let datum = (DVec3::new(q.centre[0].value(), found.datum, q.centre[2].value()), tilt);
+        remembered_on(ground, plane_rut_edits(&commit, tilt), datum, width, most)
             .into_iter()
             .map(|edit| {
                 self.sub = self.sub.wrapping_add(1);

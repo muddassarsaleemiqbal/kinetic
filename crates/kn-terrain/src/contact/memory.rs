@@ -6,11 +6,11 @@
 use kn_math::DVec3;
 use kn_terrain_contact::{MAX_SAMPLES, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
-use kn_terrain_world::{CellPos, UNIT, World};
+use kn_terrain_world::{CELL, CellPos, UNIT, World};
 use kn_units::{Meters, Newtons, Pascals};
 
 use super::law::bank_law;
-use super::rut::rut_height;
+use super::rut::{f64_of, plane_height, rise, rut_height};
 use super::sample::slopes;
 use crate::Edit;
 
@@ -77,9 +77,14 @@ pub struct Virgin {
 
 /// The virgin ground under the patch `q` that `found` answered: at each sample point the bank's height (the surface
 /// less its loose soil) plus the depth Bekker's virgin curve reaches at `width` under the pressure that cell remembers
-/// ([`pressed_depth`]), and the least-squares plane through those points. Where a rut has been pressed it is the
-/// ground as it stood before (Bekker 1969; Holm 1969), so a contact half on its own rut and half on fresh ground reads
-/// the ground's own slope, not a step up the length of its patch, and measures its sinkage from the ground it pressed.
+/// ([`pressed_depth`]), and the least-squares plane through those heights, each placed at the centre of the cell it was
+/// read from. Where a rut has been pressed it is the ground as it stood before (Bekker 1969; Holm 1969), so a contact
+/// half on its own rut and half on fresh ground reads the ground's own slope, not a step up the length of its patch,
+/// and measures its sinkage from the ground it pressed.
+///
+/// A cell's height is its centre's: placed at the sample point instead, a hillside read as its cells' steps, every
+/// cell a sample point's offset from its centre too high or too low, and the patch's floor a step under the hill
+/// (decisions §358).
 #[must_use]
 pub fn virgin(world: &World, q: &PatchQuery, found: &PatchSample, width: Meters) -> Virgin {
     let centre = DVec3::new(q.centre[0].value(), 0.0, q.centre[2].value());
@@ -94,8 +99,9 @@ pub fn virgin(world: &World, q: &PatchQuery, found: &PatchSample, width: Meters)
         .map(|(&(f, r), (h, l))| {
             let p = centre + forward * f.value() + right * r.value();
             let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
+            let at = middle(cell) - centre;
             let datum = h.value() - l.value() + pressed_depth(world, cell, width).value();
-            (f.value(), r.value(), datum, h.value())
+            (at.dot(forward), at.dot(right), datum, h.value())
         })
         .collect();
     let n = f64::from(u32::try_from(points.len()).unwrap_or(0));
@@ -114,20 +120,60 @@ pub fn virgin(world: &World, q: &PatchQuery, found: &PatchSample, width: Meters)
     Virgin { datum: Meters::new(datum), normal: normal.to_array(), floor: Meters::new(datum + below) }
 }
 
+/// The most the ground of any cell `found` read under the patch `q` stands over the plane through the patch's centre
+/// at `floor` whose unit normal is `normal`, each cell's height at its centre: what a flat contact lying on that plane
+/// would press ([`super::rut::plane_rut_edits`]). Nothing stands over it where this is under a unit.
+#[must_use]
+pub fn standing(q: &PatchQuery, found: &PatchSample, floor: Meters, normal: [f64; 3]) -> Meters {
+    let centre = DVec3::new(q.centre[0].value(), 0.0, q.centre[2].value());
+    let level = |v: [f64; 3]| DVec3::new(v[0], 0.0, v[2]).normalize_or_zero();
+    let (forward, right) = (level(q.forward), level(q.right));
+    let n = DVec3::from_array(normal);
+    let count = usize::from(q.sample_count).min(MAX_SAMPLES);
+    let most =
+        q.sample_offsets.iter().zip(&found.point_heights).take(count).fold(f64::NEG_INFINITY, |most, (&(f, r), h)| {
+            let p = centre + forward * f.value() + right * r.value();
+            let at = middle(CellPos::under(Meters::new(p.x), Meters::new(p.z))) - centre;
+            most.max(h.value() - floor.value() - rise(n, at))
+        });
+    Meters::new(most)
+}
+
+/// A cell's centre, level at height 0.
+fn middle(cell: CellPos) -> DVec3 {
+    DVec3::new((f64_of(cell.x) + 0.5) * CELL.value(), 0.0, (f64_of(cell.z) + 0.5) * CELL.value())
+}
+
 /// `edits` of a rut pressed from the virgin datum `datum`, each cell's press remembering the pressure the soil carried
 /// where it yielded to: Bekker's virgin pressure at `width` at the depth of the cell's own floor under the datum, read
 /// through the law of the soil left at that floor ([`bank_law`], the law it is read back through), no more than the
 /// soil's bearing capacity `most` (Bekker 1969; Wong 2008, §2.2; Holm 1969, multi-pass). The soil carried that pressure
 /// where the contact stopped, not the step's mean force, which met the soil at the step's start and would leave the
-/// memory a step's travel behind the rut. Other edits pass through.
+/// memory a step's travel behind the rut. Other edits pass through. A level datum: [`remembered_on`] for a sloped one.
 #[must_use]
 pub fn remembered(world: &World, edits: Vec<Edit>, datum: Meters, width: Meters, most: Pascals) -> Vec<Edit> {
+    remembered_on(world, edits, (DVec3::new(0.0, datum.value(), 0.0), [0.0, 1.0, 0.0]), width, most)
+}
+
+/// [`remembered`] under a virgin datum that is the plane through `datum`'s point whose unit normal is its second: each
+/// cell's depth measured from the datum over the cell's own centre. Measured from the datum's height at the patch's
+/// centre, a hillside's lower cells remembered the pressure of a rut a cell's fall deeper than they were pressed, and
+/// the next pass read the ground as already sunk that far (decisions §358).
+#[must_use]
+pub fn remembered_on(
+    world: &World,
+    edits: Vec<Edit>,
+    datum: (DVec3, [f64; 3]),
+    width: Meters,
+    most: Pascals,
+) -> Vec<Edit> {
     edits
         .into_iter()
         .map(|edit| match edit {
             Edit::Press { cell, floor, berms, right, .. } => {
                 let law = bank_law(world, cell, floor);
-                let reached = Meters::new((datum.value() - rut_height(floor).value()).max(0.0));
+                let over = plane_height(datum, middle(cell)).value();
+                let reached = Meters::new((over - rut_height(floor).value()).max(0.0));
                 let pressure = Pascals::new(law.pressure(width, reached).value().min(most.value()).max(0.0));
                 Edit::Press { cell, floor, pressure, berms, right }
             }

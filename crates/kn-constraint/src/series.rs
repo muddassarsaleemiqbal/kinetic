@@ -14,12 +14,12 @@
 //! relaxation length `σ = C / k` of a carcass spring in series with the slip's damper). `γ` is positive whatever the
 //! coefficients, so the row is unconditionally stable. With `1 / c_s` zero the tread sticks and the carcass alone
 //! holds: compliant, so a vehicle's wheels share its weight uniquely and none fights another (§3.2). With no carcass
-//! (`k` and `c` both zero) the carcass is rigid and the row is the tread's damper alone, a rail wheel's creep
-//! (`c_s = G a b C₁₁ / V`). A tread that slips on its own at `d` with the rim still (a cambered tyre's thrust as
-//! equivalent slip, `d = V_r k_γ sin γ`) adds `−d` to `b`. The free motion's curvature along the row, a move of the rim point its rates never carry
-//! (`Scene::free_motion`), is added to the carcass's deflection at the substep's start: read from the rates alone, a
-//! parked car's tyres held their carcasses still while the free motion of its sprung, damped corners carried the
-//! wheels on uphill, 0.17 mm a minute on 20° (`kn-couple-traction`, VH-05).
+//! (`k` and `c` both zero) the carcass is rigid and the row is the tread's damper alone, a rail wheel's creep (`c_s = G
+//! a b C₁₁ / V`). A tread that slips on its own at `d` with the rim still (a cambered tyre's thrust as equivalent slip,
+//! `d = V_r k_γ sin γ`) adds `−d` to `b`. The free motion's curvature along the row, a move of the rim point its rates
+//! never carry (`Scene::free_motion`), is added to the carcass's deflection at the substep's start: read from the rates
+//! alone, a parked car's tyres held their carcasses still while the free motion of its sprung, damped corners carried
+//! the wheels on uphill, 0.17 mm a minute on 20° (`kn-couple-traction`, VH-05).
 //!
 //! **The carried deflection.** While the tread holds, the carcass is carried on by the rim point's travel as the
 //! positions move it, less the tread's slip, `u₁ = u₀ + Δx + λ / c_s` ([`carry`]): what holds a stuck patch to its
@@ -168,6 +168,12 @@ pub(crate) fn pairs(rows: &[Row], block_rows: &[usize]) -> Vec<(usize, usize)> {
 /// `λ = −(a² w_x, b² w_y) / √(a² w_x² + b² w_y²)`. So each sliding pair's force is turned against the slip the solve
 /// leaves it, and the block solved again, until none moves (a fixed point, as a projected Gauss–Seidel sweep's
 /// friction is: Jean, *Comput. Methods Appl. Mech. Engrg.* 177, 1999).
+///
+/// **A pair at the limit.** A pair let stick that then leaves its ellipse again stands where sticking and sliding meet:
+/// its proximal step falls inside the ellipse and its stuck trial outside, and turned against a slip that vanishes
+/// there it swung between the two to the last pass (the braked crawler parked on 30°, `docs/decisions.md` §358). Its
+/// slip is zero, so Coulomb's law puts its force on the ellipse in the stuck force's direction, the limit of both, and
+/// it is held there for the rest of the solve.
 pub(crate) fn within_ellipses(
     terms: &[Terms],
     pairs: &[(usize, usize)],
@@ -198,12 +204,20 @@ pub(crate) fn within_ellipses(
         }
     };
     let mut x = solve(&trial);
+    // Each pair's history this solve: whether it was let stick after sliding, and whether it then left its ellipse
+    // again and so stands at the limit, held on its stuck trial's ray.
+    let mut released = vec![false; round.len()];
+    let mut limit = vec![false; round.len()];
     for _ in 0..MAX_SLIDES {
+        kn_body::profile::count("slides: rounds", 1);
         let w = if round.iter().any(|&(i, ..)| held(&trial, i)) { residual(&x) } else { Vec::new() };
         let at = |v: &[f64], k: usize| v.get(k).copied().unwrap_or(0.0);
         let mut moved: f64 = 0.0;
-        for &(i, j, a, b) in &round {
+        for (r, &(i, j, a, b)) in round.iter().enumerate() {
             let (xi, xj) = (at(&x, i), at(&x, j));
+            if limit.get(r).copied().unwrap_or(false) {
+                continue;
+            }
             if !held(&trial, i) {
                 // A stuck pair whose force leaves its ellipse slides: returned onto it along its ray.
                 let n = kn_math::det::hypot(xi / a, xj / b);
@@ -211,6 +225,13 @@ pub(crate) fn within_ellipses(
                     hold(&mut trial, i, xi / n);
                     hold(&mut trial, j, xj / n);
                     moved = 1.0;
+                    // Let stick, it left its ellipse again: it stands at the limit between sticking and sliding,
+                    // where its slip vanishes and the stuck force's direction is the one both call for.
+                    if released.get(r).copied().unwrap_or(false)
+                        && let Some(l) = limit.get_mut(r)
+                    {
+                        *l = true;
+                    }
                 }
                 continue;
             }
@@ -224,6 +245,9 @@ pub(crate) fn within_ellipses(
             if kn_math::det::hypot(step(i, xi, wi) / a, step(j, xj, wj) / b) <= 1.0 {
                 free(&mut trial, i);
                 free(&mut trial, j);
+                if let Some(f) = released.get_mut(r) {
+                    *f = true;
+                }
                 moved = 1.0;
                 continue;
             }

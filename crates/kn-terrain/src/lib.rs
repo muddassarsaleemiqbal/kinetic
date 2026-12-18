@@ -6,8 +6,9 @@ mod step;
 mod weather;
 
 pub use contact::{
-    SURFACE_TEMPERATURE, Virgin, bank_law, compaction_ahead, ground_ahead, pressed_depth, remembered, rim_rut_edits,
-    rut_edits, rut_floor, rut_height, sample, virgin,
+    SURFACE_TEMPERATURE, Virgin, bank_law, compaction_ahead, ground_ahead, plane_height, plane_rut_edits,
+    pressed_depth, remembered, remembered_on, rim_rut_edits, rut_edits, rut_floor, rut_height, sample, standing,
+    virgin,
 };
 pub use kn_terrain_soil as soil;
 pub use kn_terrain_world as world;

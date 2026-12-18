@@ -202,6 +202,11 @@ row is static friction by itself and a parked machine holds on 30° (TR-06).
   one plate `b` wide), presses its rut with the pressure it carried, and pays the compaction of the ground ahead through
   one bounded row; the shear rows' radiation damping takes the soil's own elasticity where Das gives it. TR-01 on sandy
   loam: sinkage within 3.5 % of Wong's uniform-pressure `z₀`, compaction within 1.4 % of the rut's.
+- **On the terrain's slope (decisions §358):** where Das gives the soil's elasticity a station stands on its elastic
+  punch under the yield, Bekker's pressure read at the whole depth it reached, and the rut it leaves is what yielded;
+  the ground's heights, ruts and memory lie along the slope. TR-06 on 30° of the terrain's loam: drift under 0.01 µm
+  in the minute, the shoes and the compaction row holding `W sin θ` within 0.01 %. TR-01: sinkage +2.3 %, compaction
+  that of the rut left.
 
 - **Grouser traction enhancement (Bekker 1956; Wong 2008, eqs. 2.41–2.44):**
   On deformable soil, each grouser of height `h_g` (`0.025–0.075 m` for single/double/triple steel grousers, `0` for flat

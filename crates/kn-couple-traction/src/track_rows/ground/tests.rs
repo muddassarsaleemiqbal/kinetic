@@ -6,25 +6,43 @@ use kn_math::DVec3;
 use kn_physics::{ExternalKind, RowSide};
 use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::{SoilKind, wetted};
-use kn_terrain_world::{MacroMap, Strata};
-use kn_units::{Meters, Radians, Seconds};
+use kn_terrain_world::{MACRO_CELLS_PER_TILE, MacroCell, MacroMap, MacroTile, Strata};
+use kn_units::{Meters, NewtonMeters, Radians, Seconds};
 
 use super::GroundTrack;
-use crate::track_rows::tests::crawler::{MASS, RUN, crawler};
+use crate::track_rows::tests::crawler::{Crawler, MASS, RUN, crawler};
+
+/// Five metres of the soil table's sandy loam over rock, in 40 µm units.
+const LOAM: [(SoilKind, i64); 1] = [(SoilKind::Loam, 125_000)];
+
+/// One step of the crawler on the terrain: each track's rows set from the ground under it, the world stepped, the
+/// tracks read back and their ruts committed to the ground.
+fn step(c: &mut Crawler, tracks: &mut [GroundTrack], terrain: &mut Terrain) {
+    for t in tracks.iter_mut() {
+        assert!(t.prepare(&mut c.world, terrain.world()));
+    }
+    c.world.step();
+    let mut commits = Vec::new();
+    for t in tracks.iter_mut() {
+        t.finish(&c.world);
+        commits.extend(t.commits(&c.world, terrain.world()));
+    }
+    let _ = terrain.step(commits, &Weather::default(), Seconds::new(c.world.settings().step.value()));
+}
 
 /// The speed the frame is drawn at, m/s, and the steps it is brought up to it over: 0.5 s, so its acceleration
-/// (2 m/s²) pitches it little on the rigid-plastic soil, which keeps any pitch it is pressed to.
+/// (2 m/s²) pitches it little on the soil, which keeps any pitch it is pressed to past its elastic press.
 const SPEED: f64 = 1.0;
 const SPEED_UP: u32 = 120;
 
 /// The crawler set down on flat loam over `lower` steps, a hand under its frame letting go by a half cosine so the
-/// shoes come to their depth without the overshoot a sudden load would press into rigid-plastic soil, then drawn
+/// shoes come to their depth without the overshoot a sudden load would press into the soil for good, then drawn
 /// along `+x` at [`SPEED`] by a bar at its frame's centre, its sprockets free. Returns the stations' mean sinkage, the
 /// tracks' summed compaction resistance and Bekker's for the ruts they leave ([`compaction`] at each track's deepest
 /// station's sinkage), means over the last 60 steps.
 fn drawn(lower: u32, draw: u32) -> (f64, f64, f64) {
     let mut c = crawler(Radians::new(0.0));
-    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&LOAM)));
     let mut tracks: Vec<GroundTrack> =
         c.tracks.drain(..).zip(1..).map(|(t, id)| GroundTrack::new(&mut c.world, t, id).unwrap()).collect();
     let width = tracks[0].track().plate.width.value();
@@ -33,7 +51,6 @@ fn drawn(lower: u32, draw: u32) -> (f64, f64, f64) {
     let hand = c.world.add_external_row(&[up], ExternalKind::Bounded { cap: weight, slope: 0.0, rate: 0.0 }).unwrap();
     let (mut sunk, mut drag, mut wong, mut n) = (0.0, 0.0, 0.0, 0.0);
     let mut pull = None;
-    let step = Seconds::new(c.world.settings().step.value());
     for k in 0..lower + draw {
         if k < lower {
             let ease = 0.5 + 0.5 * libm::cos(core::f64::consts::PI * f64::from(k) / f64::from(lower));
@@ -51,15 +68,7 @@ fn drawn(lower: u32, draw: u32) -> (f64, f64, f64) {
             let rate = SPEED * (f64::from(k - lower) / f64::from(SPEED_UP)).min(1.0);
             assert!(c.world.set_external_row(bar, ExternalKind::Bounded { cap: 1.0e9, slope: 0.0, rate }));
         }
-        for t in &mut tracks {
-            assert!(t.prepare(&mut c.world, terrain.world()));
-        }
-        c.world.step();
-        let mut commits = Vec::new();
-        for t in &mut tracks {
-            t.finish(&c.world);
-            commits.extend(t.commits(&c.world, terrain.world()));
-        }
+        step(&mut c, &mut tracks, &mut terrain);
         if k >= lower + draw - 60 {
             let pose = c.world.pose(c.frame).unwrap();
             let bottoms: Vec<f64> = tracks
@@ -72,7 +81,6 @@ fn drawn(lower: u32, draw: u32) -> (f64, f64, f64) {
             wong += tracks.iter().map(|t| compaction(width, rut(t))).sum::<f64>();
             n += 1.0;
         }
-        let _ = terrain.step(commits, &Weather::default(), step);
     }
     (sunk / n, drag / n, wong / n)
 }
@@ -101,4 +109,69 @@ fn tr01_drawn_over_loam_tracks_sink_and_compact_as_wong_has_it() {
     eprintln!("sank {:.3} mm against {:.3} mm; compaction {drag:.1} N against {resist:.1} N", sunk * 1e3, want * 1e3);
     assert!((sunk - want).abs() < 0.05 * want, "sank {sunk} against {want}");
     assert!((drag - resist).abs() < 0.05 * resist, "compaction {drag} against {resist}");
+}
+
+/// Sandy loam rising toward `+x` at `angle` through the origin: every macro node of the four tiles about the origin at
+/// its height on the plane, to the millimetre, so the bilinear ground between them is the plane.
+#[expect(clippy::as_conversions, reason = "test arithmetic: a node's height, rounded to whole millimetres")]
+fn slope(angle: f64) -> MacroMap {
+    let mut map = MacroMap::flat(0, Strata::new(&LOAM));
+    let rise = 2000.0 * libm::tan(angle);
+    let side = MACRO_CELLS_PER_TILE;
+    for (tx, tz) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
+        let mut tile = MacroTile::filled(MacroCell::default());
+        for (i, j) in (0..side).flat_map(|i| (0..side).map(move |j| (i, j))) {
+            let node = (tx * side + i) as f64;
+            tile.cell_mut(i, j).unwrap().elevation_mm = libm::round(rise * node) as i32;
+        }
+        map.set_tile(tx, tz, tile);
+    }
+    map
+}
+
+/// TR-06 on the terrain (`tracks.md` §8): the braked 20 t crawler parked on 30° of the soil table's sandy loam, a
+/// brittle soil, standing on the terrain's own ground. A hand under its frame takes its weight and lets go by a half
+/// cosine over 10 s, so its stations sink to their depth and the slope's pull comes onto its shoes slowly, as a machine
+/// driven there and stopped would have pressed and sheared its soil; it settles for 20 s, then holds for 60 s,
+/// drifting under 0.5 mm in all, its shoes carrying the slope's pull `W sin θ` (within 1 %, the rest the compaction
+/// row's static share).
+#[test]
+#[expect(clippy::as_conversions, reason = "test arithmetic: whole counts of steps from seconds")]
+fn tr06_braked_crawler_holds_on_30_degrees_of_the_terrains_loam_for_a_minute() {
+    let angle = 30f64.to_radians();
+    let mut c = crawler(Radians::new(angle));
+    let mut terrain = Terrain::new(slope(angle));
+    let mut tracks: Vec<GroundTrack> =
+        c.tracks.drain(..).zip(1..).map(|(t, id)| GroundTrack::new(&mut c.world, t, id).unwrap()).collect();
+    for t in &mut tracks {
+        t.track_mut().set_brake(NewtonMeters::new(50_000.0));
+    }
+    let per = |s: f64| libm::round(s / c.world.settings().step.value()) as u32;
+    let (ease, settle, hold) = (per(10.0), per(20.0), per(60.0));
+    let weight = MASS * c.world.settings().gravity.length();
+    let up = RowSide::Body { body: c.frame, force: DVec3::Y, point: c.at(), moment: DVec3::ZERO };
+    let hand = c.world.add_external_row(&[up], ExternalKind::Bounded { cap: weight, slope: 0.0, rate: 0.0 }).unwrap();
+    for k in 0..ease {
+        let cap = weight * (0.5 + 0.5 * libm::cos(core::f64::consts::PI * f64::from(k) / f64::from(ease)));
+        assert!(c.world.set_external_row(hand, ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 }));
+        step(&mut c, &mut tracks, &mut terrain);
+    }
+    assert!(c.world.remove_external_row(hand));
+    for _ in 0..settle {
+        step(&mut c, &mut tracks, &mut terrain);
+    }
+    let start = c.at();
+    for _ in 0..hold {
+        step(&mut c, &mut tracks, &mut terrain);
+    }
+    let drift = (c.at() - start).length();
+    let pull = weight * libm::sin(angle);
+    let shoes: f64 = tracks.iter().flat_map(|t| t.track().forces()).map(|f| f[0].value()).sum();
+    let ahead: f64 = tracks.iter().map(|t| t.compaction(&c.world).unwrap().value()).sum();
+    eprintln!("shoes {shoes:.0} N, compaction {ahead:.0} N along the level");
+    let held = shoes.abs() + ahead.abs() * libm::cos(angle);
+    let sunk: Vec<f64> = tracks.iter().flat_map(|t| t.sinkage()).map(|z| z.value() * 1e3).collect();
+    eprintln!("drift {:.5} mm; held {held:.0} N of {pull:.0} N; sinkage {sunk:.2?} mm", drift * 1e3);
+    assert!(drift < 0.5e-3, "drift {drift}");
+    assert!((held.abs() - pull).abs() < 0.01 * pull, "held {held} against {pull}");
 }
