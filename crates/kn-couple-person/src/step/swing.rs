@@ -46,6 +46,9 @@ const SINK: f64 = 0.12;
 const SINK_RATE: f64 = 0.5;
 /// When the foot is lowered at the latest, over the planned swing (estimate, §361).
 const LATE: f64 = 1.5;
+/// The longest the free foot stays tucked, waiting to clear the ground, before the knee reaches out anyway, over the
+/// planned swing (estimate, `docs/decisions.md` §403).
+const TUCK_LONGEST: f64 = 1.25;
 /// How far short of the capture point a step back lands, m: a straight leg's touchdown takes about this much of the
 /// capture point's lead away, which the point-mass pendulum does not have (estimate, §361).
 const SHORT: f64 = 0.10;
@@ -142,7 +145,12 @@ impl Person {
             .ankle(world, leg.ankle)
             .is_some_and(|a| a.y - level >= CLEAR * CLEARANCE * self.layout.build.stature().value());
         let phase = match sw.phase {
-            Phase::Tuck if (near(|b| b.hip) && clear) || sw.t >= swing => Phase::Reach,
+            // The planned swing over, the knee reaches out only once the foot is clear, or at the latest at
+            // [`TUCK_LONGEST`]: reached out at once, a foot skimming the ground under a body thrown forward hard
+            // touched down short, at 5 m/s, and slid past its target (§403).
+            Phase::Tuck if (near(|b| b.hip) || sw.t >= swing) && (clear || sw.t >= TUCK_LONGEST * swing) => {
+                Phase::Reach
+            }
             Phase::Reach if (near(|b| b.knee) && over) || past || sw.t >= LATE * swing => Phase::Lower,
             p => p,
         };

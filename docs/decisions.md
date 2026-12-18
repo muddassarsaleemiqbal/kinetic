@@ -16814,3 +16814,36 @@ law handed the crouched body. A check that the joints' work (knees 2 × 210 N·m
 2 × 140 N·m over their ranges, about 1.3 kJ) covers the drop's 1.2 kJ plus the crouch's descent, so the landing
 reaches a deep squat at the isometric strengths. Separately, the machine reads the stiff-landed body, standing
 still, as lying (its energy under 0.15 J/kg for 350 ms) and starts the roll; a height check on `Lying` would stop it.
+
+## 403. PER-02 (b): the free foot waits to clear the ground before reaching out; 100 N·s at four substeps recovers again (plan 1.33, part 24) (2026-12-18)
+
+**Context.** Since §400 the 100 N·s push at four substeps fell (2 steps, pelvis down to 0.26 of standing;
+`per02b_hundred_four_substeps`, ignored), and so did 100 N·s at two substeps (2 steps, not standing at 3 s), which
+no test covered. On main both recovered in one step. Traced at four substeps: the capture step's planned swing
+(`Stance::swing`) ran out at 0.20 s with the free ankle still only 3 cm over its standing height, under the 4.4 cm
+(§378's `CLEAR` of the clearance) the tuck waits for while the hip is still swinging; the knee reached out at once,
+the foot touched down at 0.225 s 0.06 m short of its target at 5.35 m/s and slid 0.16 m past it. With the capture
+point only just ahead of the front foot, the closing step (flung at 6 m/s) landed level with it, the body came to
+rest 0.03 m behind both ankles, rocked back, and the step back, held at the stance foot by §400's "never flips",
+went nowhere. Every other push's swing lasts 0.38–0.40 s; this one's 0.23–0.27 s.
+
+**Decision.** Once the planned swing is over, the knee reaches out only when the foot is clear, as it already did
+before the swing ran out, or at the latest at 1.25 times the planned swing (`TUCK_LONGEST`, estimate). §400's three
+changes (the shortfall of 0.055 m ahead, no flipped step, the closing step not aimed past its target) stay: the
+step that broke was the swing's timing, not its aim.
+
+**Checked.** Every push of 60 to 100 N·s by 5 at 1, 2 and 4 substeps (27 cases) takes one step, never leaves
+`Standing`, and stands still on both feet within 3 s; the pelvis's lowest is 0.78–0.91 of standing. 100 N·s now
+swings 0.39 s and lands 0.09 m short of the capture point (not checked: PER-02 (b)'s ±0.05 m is for 80 N·s, which
+lands 0.044–0.048 m short, as before). `per02b_hundred_four_substeps` is no longer ignored, and 100 N·s is added to
+the two-substep sweep. Swept: any limit from 1.02 to 1.5 passes all 27; 1.6 fails 100 N·s at every substep count and
+1.7 also 95 N·s (the foot held tucked too long lands late). 1.25 is the middle. PER-03 (a) and (b) and §400's lean
+still pass. The released lean (`per02e_largest_single_step_recovery`, still ignored): 10–16° released (actual
+11.0–17.1°) recover still on both feet; 18 and 20° step once and stay up, not still at 3 s; 22° falls; 24° (25.2°)
+recovers; 26° and up fall. So the test reads 25.2°, an island above a fall at 23.2°; the run of recoveries still
+ends at 17.1°.
+
+**Tried and dropped.** Putting §400's shortfall ahead back to 0.10 m also passes 100 N·s at every substep count,
+but lands 80 N·s 0.06–0.08 m short, outside PER-02 (b)'s ±0.05 m (§400). 0.065–0.08 pass the sweep but land 80 N·s
+0.055–0.076 m short at some substep count; 0.06 fails 100 N·s at two and four substeps. Restoring the flipped step
+or the closing step's aim alone does not help (100 N·s still falls at two and four substeps).

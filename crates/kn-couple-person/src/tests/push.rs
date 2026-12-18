@@ -182,10 +182,11 @@ fn per02b_sweep_one_substep() {
     sweep(&[60.0, 65.0, 70.0, 75.0, 80.0, 85.0, 90.0, 95.0, 100.0], 1);
 }
 
-/// The sweep at two substeps, between the one-substep pushes' tens.
+/// The sweep at two substeps, between the one-substep pushes' tens, and its top push, which fell after the ankles'
+/// stops until the free foot waited to clear the ground (`docs/decisions.md` §403).
 #[test]
 fn per02b_sweep_two_substeps() {
-    sweep(&[65.0, 75.0, 85.0, 95.0], 2);
+    sweep(&[65.0, 75.0, 85.0, 95.0, 100.0], 2);
 }
 
 /// The sweep at four substeps, at the tens (80 N·s is [`per02b_one_capture_step_four_substeps`]); 100 N·s is
@@ -197,11 +198,11 @@ fn per02b_sweep_four_substeps() {
 
 /// The sweep's top push at four substeps.
 ///
-/// Ignored since the ankles' stops (`docs/decisions.md` §400): the capture step lands, the rear foot closes up, and
-/// the body comes to rest 0.07–0.08 m behind the closed ankles; rocking back, it steps back too short and falls
-/// (measured: 2 steps, fell, pelvis down to 0.26 of standing). At one substep the same push recovers in one step.
+/// Since the ankles' stops (`docs/decisions.md` §400) the free foot, still skimming the ground when its planned
+/// swing ran out, reached out, touched down at 0.225 s at 5 m/s and slid past its target; the closing step left the
+/// body behind the closed feet and it fell back (2 steps, pelvis down to 0.26 of standing). The foot now waits to
+/// clear the ground (§403).
 #[test]
-#[ignore = "falls after the closing step since the ankles' stops (§400)"]
 fn per02b_hundred_four_substeps() {
     sweep(&[100.0], 4);
 }
