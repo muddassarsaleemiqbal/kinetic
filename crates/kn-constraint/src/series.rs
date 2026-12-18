@@ -18,10 +18,18 @@
 //! (`c_s = G a b C₁₁ / V`). The free motion's curvature along the row, a move of the rim point its rates never carry
 //! (`Scene::free_motion`), is added to the carcass's deflection at the substep's start: read from the rates alone, a
 //! parked car's tyres held their carcasses still while the free motion of its sprung, damped corners carried the
-//! wheels on uphill, 0.17 mm a minute on 20° (`kn-couple-traction`, VH-05). The rate the solve reads is the row's true rate while biased and `J v` while relaxing, as
-//! every external row's (`external.rs`); while biased the row gives half its impulse, the end force's, so that the
-//! positions move as under a steady force by the mean of the substep's start and end rates (Newmark's `β = 1/2`,
-//! `γ = 1`, as a compliant row's), and the relaxing pass gives the rest.
+//! wheels on uphill, 0.17 mm a minute on 20° (`kn-couple-traction`, VH-05).
+//!
+//! **The carried deflection.** While the tread holds, the carcass is carried on by the rim point's travel as the
+//! positions move it, less the tread's slip, `u₁ = u₀ + Δx + λ / c_s` ([`carry`]): what holds a stuck patch to its
+//! ground spot is where the rim has gone, so the patch cannot drift. Read from the force the solve gave instead, `u₁ =
+//! (c u₀ − λ) / (h k + c)`, it is the same only where the row's equation is met exactly; in a car's coupled blocks it
+//! was not, and a rocked car's locked rear wheels walked down the slope, 0.17 mm a minute, their carcasses never seeing
+//! it (`docs/decisions.md` §282). Once the row, or its pair, stands on its friction ellipse the tread slides and the
+//! force alone says how far the carcass is bent. The rate the solve reads is the row's true rate while biased and `J v`
+//! while relaxing, as every external row's (`external.rs`); while biased the row gives half its impulse, the end
+//! force's, so that the positions move as under a steady force by the mean of the substep's start and end rates
+//! (Newmark's `β = 1/2`, `γ = 1`, as a compliant row's), and the relaxing pass gives the rest.
 //!
 //! **The ellipse.** A paired longitudinal and lateral row share one friction ellipse, `(F_x / a)² + (F_y / b)² ≤ 1`,
 //! its semi-axes their caps. It is met by a return mapping (Simo and Hughes, *Computational Inelasticity*, 1998,
@@ -68,6 +76,47 @@ pub(crate) fn terms(carcass: Carcass, at: At, h: f64, v: f64, relaxing: bool) ->
     // rate and `u₀` the rate at the substep's start: `(2 u − u₀) + 2 γ λ_b + b = 0`, halved.
     let true_rate = v + (at.c - at.start) / h;
     Terms { r: true_rate + 0.5 * (b - at.was), lo: -0.5 * most, hi: 0.5 * most, soft }
+}
+
+/// What a series row's carcass is carried on by, read as the positions are about to move (`Scene::move_externals`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Carried {
+    /// The row, by its index among the externals.
+    pub(crate) row: usize,
+    /// The impulse of the end force the positions move under, twice the biased pass's.
+    pub(crate) end: f64,
+    /// The free motion's curvature along the row (`At::curve`).
+    pub(crate) curve: f64,
+    /// The rim point's travel along the row over the substep, as the positions move it.
+    pub(crate) travel: f64,
+}
+
+/// Carries each series row's carcass deflection over a substep `h` (module documentation): by the rim point's travel
+/// less the tread's slip while the tread holds, `u₁ = u₀ + Δx + λ / c_s`; by the end force alone once the row, or its
+/// pair, stands on its friction ellipse and the tread slides, `u₁ = (c (u₀ + δ) − λ) / (h k + c)`.
+pub(crate) fn carry(externals: &mut [kn_articulation::ExternalEntry], carried: &[Carried], h: f64) {
+    let entry = |row: usize| carried.iter().find(|c| c.row == row);
+    let cap = |externals: &[kn_articulation::ExternalEntry], row: usize| match externals.get(row).map(|e| e.kind) {
+        Some(kn_articulation::ExternalKind::Series { cap, .. }) => h * kn_math::det::max(cap, 0.0),
+        _ => 0.0,
+    };
+    let share = |end: f64, most: f64| if most > 0.0 { end / most } else { 0.0 };
+    for c in carried {
+        let most = cap(externals, c.row);
+        let partner = externals.get(c.row).and_then(|e| e.partner);
+        let other = partner.and_then(|p| entry(p).map(|o| share(o.end, cap(externals, p))));
+        let used = kn_math::det::hypot(share(c.end, most), other.unwrap_or(0.0));
+        let slides = most > 0.0 && used >= 1.0 - 1e-9;
+        let Some(e) = externals.get_mut(c.row) else { continue };
+        if let kn_articulation::ExternalKind::Series { stiffness, damping, deflection, tread, .. } = &mut e.kind {
+            let s = h * *stiffness + *damping;
+            *deflection = if slides || s <= 0.0 {
+                deflected(*stiffness, *damping, *deflection + c.curve, c.end, h)
+            } else {
+                *deflection + c.travel + kn_math::det::max(*tread, 0.0) * c.end
+            };
+        }
+    }
 }
 
 /// A carcass's deflection after a substep `h` that carried the impulse `lambda`: `u₁ = (c u₀ − λ) / (h k + c)`; 0 for

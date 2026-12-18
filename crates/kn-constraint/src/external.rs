@@ -107,7 +107,7 @@ impl Scene<'_> {
     ///
     /// The curvature is the free motion's own: its joints' springs and dampers push it along a path the solve then
     /// takes it off, and it moves the positions without ever being a rate (`Tree::integrate_positions`). A series row
-    /// reads it into its carcass, whose deflection otherwise follows only its rates (`series.rs`).
+    /// whose tread slides reads it into its carcass; one whose tread holds is carried by its travel (`series::carry`).
     pub(crate) fn free_motion(&self, row: &Row, h: f64) -> (f64, f64, f64) {
         let link = |tree: usize, link: usize| self.trees.get(tree).and_then(|t| t.links.get(link));
         let rate = if h > 0.0 { 1.0 / h } else { 0.0 };
@@ -228,11 +228,6 @@ impl Scene<'_> {
                 _ => 0.0,
             };
             e.saturated = most > 0.0 && row.lambda.abs() >= most * (1.0 - 1e-9);
-            // A series row's carcass follows the force it carried, and the free motion's curvature (`series.rs`).
-            let curve = if let Kind::External { curve, .. } = row.kind { curve } else { 0.0 };
-            if let ExternalKind::Series { stiffness, damping, deflection, .. } = &mut e.kind {
-                *deflection = crate::series::deflected(*stiffness, *damping, *deflection + curve, row.lambda, h);
-            }
         }
     }
 
@@ -240,17 +235,27 @@ impl Scene<'_> {
     /// positions are about to be moved with (after the biased pass), with the free motion's drift in `c` (`drift.rs`),
     /// so it follows its sides as the joints' coordinates do. Read from `h J v` alone, a free body's spring missed the
     /// free motion's own travel and held a 62.8 kg cube 16 mm short of its `m g / k`.
-    /// The row keeps that end for the relaxing pass.
+    /// The row keeps that end for the relaxing pass. Each series row's carcass is carried on with it (`series::carry`).
     ///
     /// A rigid row on joints' coordinates alone that bound its sides here is held there by the projection too
     /// (`holds_in_projection`).
     pub(crate) fn move_externals(&mut self, rows: &mut [Vec<Row>], h: f64) {
+        let mut carried = Vec::new();
         for row in rows.iter_mut().flatten() {
             if let Owner::External(ei) = row.owner {
                 let rate = self.external_rate(row, Some(h));
                 let on_coordinates = self.coordinate_travel(row).is_some();
                 if let Some(e) = self.externals.get_mut(ei) {
                     e.moved += h * rate;
+                    if matches!(e.kind, ExternalKind::Series { .. }) {
+                        let curve = if let Kind::External { curve, .. } = row.kind { curve } else { 0.0 };
+                        carried.push(crate::series::Carried {
+                            row: ei,
+                            end: 2.0 * row.lambda,
+                            curve,
+                            travel: h * rate,
+                        });
+                    }
                     let at_end = base(e.kind) + e.moved;
                     if let Kind::External { kind, start, was, curve, end, saturated, hold, .. } = &mut row.kind {
                         *end = Some(at_end);
@@ -262,6 +267,7 @@ impl Scene<'_> {
                 }
             }
         }
+        crate::series::carry(self.externals, &carried, h);
     }
 
     /// Reads each external row on joints' coordinates alone where the substep's projection left its joints (a

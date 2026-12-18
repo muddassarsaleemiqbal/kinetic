@@ -13029,3 +13029,28 @@ panels, is the shape builder's, as it already is for a cylinder. Rounded edges a
 0.4 %, and the wind where its swing turns from dying to growing is Den Hartog's 15.254 m/s within 0.1 % (band 10 %),
 with the negative damping explicit and the drag's implicit. Below 13.5° a square boom in a steady wind now gallops
 into a limit cycle; nothing else's loads change.
+
+## 282. A stuck tyre's carcass is carried by where the rim has gone, not read back from the force (plan 1.14, part 8) (2026-12-18)
+
+**What was wrong.** With §278 in, a braked sedan on 20° that is kept awake and rocked (VH-05; `tyres.md` L3: 1.5 kN·m
+pitch at 1.3 Hz and 800 N along the slope at 2.1 Hz) still crept down the slope at 0.17 mm a minute with its rear
+brakes alone, past the 0.05 the bench allows. The rear patch's material point moved 28 µm every 10 s while its carcass
+deflection stayed the same to 1e-7 m: the tread was not sliding (the friction ellipse at 0.86 of its limit, no side
+force), and the relaxation was not the cause either (switching it off gave the same creep). The carcass was simply not
+seeing a move the rim made. Its deflection was read back from the force the solve gave, `u₁ = (c u₀ − λ) / (h k + c)`,
+which is the rim's travel only where the row's own equation is met exactly; inside a car's coupled blocks, solved
+iteratively, it is met only to the solver's tolerance, and the remainder walked the wheel.
+
+**What changed.** While the tread holds, the carcass is now carried by the rim point's travel as the positions move it,
+less the tread's slip: `u₁ = u₀ + Δx + λ / c_s` (`kn-constraint` `series.rs`, `carry`, called from `move_externals`
+once the positions' end is known). This is the brush model's own statement: an element that adheres stays on the
+ground point it landed on, so its deflection is the base's travel from that point (Pacejka, *Tire and Vehicle
+Dynamics*, 3rd ed., 2012, §3.2). Once the row, or its pair, stands on its friction ellipse the tread slides and the
+force alone fixes the deflection, as before.
+
+**Tried and measured.** Reading the deflection from twice the biased pass's impulse (the end force) only: 0.12 mm a
+minute. Carried by travel: 0.0056 mm a minute with the rear brakes alone and 0.0022 with all four, total movement
+0.13 mm and 0.06 mm after the first settle.
+
+**Effect.** Every test in the workspace passes unchanged, among them the series row's own and §278's sprung block.
+Only tyres use series rows today.
