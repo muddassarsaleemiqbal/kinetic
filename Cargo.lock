@@ -3476,6 +3476,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "kn-agent-host",
+ "kn-lab-machines",
  "kn-lab-networks",
  "kn-lab-physics",
  "kn-lab-stress",
@@ -3763,6 +3764,16 @@ dependencies = [
  "rayon",
  "serde",
  "wide",
+]
+
+[[package]]
+name = "kn-lab-machines"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-shell",
+ "kn-stress",
+ "libm",
 ]
 
 [[package]]

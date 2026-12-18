@@ -19,6 +19,8 @@ enum Lab {
     Stress,
     /// The deformable ground's benches and its monster scenes T1–T6.
     Terrain,
+    /// The machines' benches (a cold start, gensets, a powershift under load) and their scenes without traction.
+    Machines,
 }
 
 impl Lab {
@@ -31,6 +33,7 @@ impl Lab {
                     Some("networks") => Some(Self::Networks),
                     Some("stress") => Some(Self::Stress),
                     Some("terrain") => Some(Self::Terrain),
+                    Some("machines") => Some(Self::Machines),
                     _ => None,
                 };
             }
@@ -56,6 +59,7 @@ fn main() -> AppExit {
         Some(Lab::Networks) => app.add_plugins(kn_lab_networks::NetworksLabPlugin),
         Some(Lab::Stress) => app.add_plugins(kn_lab_stress::StressLabPlugin),
         Some(Lab::Terrain) => app.add_plugins(kn_lab_terrain::TerrainLabPlugin),
+        Some(Lab::Machines) => app.add_plugins(kn_lab_machines::MachinesLabPlugin),
         None => app.add_plugins(kn_shell::ScenePlugin),
     };
     if let Some(link) = agent {

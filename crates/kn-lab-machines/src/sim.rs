@@ -1,0 +1,335 @@
+//! The lab's bench: picked and set by keys, built, and stepped for one frame's four steps every frame, each frame's
+//! time kept for the panel. What a key does is [`Lab::act`], a plain function the tests drive.
+
+use std::time::Instant;
+
+use bevy::camera::Exposure;
+use bevy::prelude::*;
+use kn_shell::camera::Flyer;
+use kn_stress::machines::cold::{ColdSettings, ColdStart};
+use kn_stress::machines::farm::{Farm, Sharing};
+use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
+use kn_stress::machines::tractor::Tractor;
+
+use crate::look::Drawn;
+use crate::palette;
+
+#[cfg(test)]
+mod tests;
+
+/// Frames the panel's averages and worsts run over.
+const WINDOW: usize = 120;
+/// Steps a 60 fps frame: four at 240 Hz.
+const STEPS: usize = 4;
+/// Bench 4's dyno load at the box's output, N·m, and its step: about 380 N·m of engine torque in group 3, range 2,
+/// stepped by a tenth.
+const PLOUGH: f64 = 380.0 * 1.51 * 2.4;
+/// The largest scale a scene is built at here: M1 at 1× is already far over a frame (§311).
+const LARGEST: usize = 8;
+
+/// What a key asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Act {
+    /// A bench by its number.
+    Bench(u8),
+    /// The day a step colder or warmer (bench 1).
+    Colder,
+    Warmer,
+    /// One battery or two (bench 1).
+    Batteries,
+    /// The batteries' charge round 100, 75, 50 and 30 % (bench 1).
+    Charge,
+    /// Glow plugs on or off (bench 1).
+    Glow,
+    /// A load step off or on (benches 2 and 4).
+    LoadDown,
+    LoadUp,
+    /// Synchronise the second set; open its breaker; droop or the load-share line (bench 2).
+    Synchronise,
+    Open,
+    Sharing,
+    /// A group step up or down under load (bench 4).
+    ShiftUp,
+    ShiftDown,
+    /// The next scene; its scale halved or doubled (bench 6).
+    NextScene,
+    Smaller,
+    Larger,
+    /// The bench started again.
+    Rebuild,
+}
+
+/// The bench on the stand.
+pub(crate) enum Rig {
+    /// Bench 1.
+    Cold(Box<ColdStart>),
+    /// Bench 2.
+    Farm(Box<Farm>),
+    /// Bench 4.
+    Tractor(Box<Tractor>),
+    /// Bench 6.
+    Scene(Box<MachineScene>),
+    /// Nothing could be built: the panel says why.
+    Broken,
+}
+
+/// The lab's state.
+#[derive(Resource)]
+pub(crate) struct Lab {
+    /// The bench's number: 1, 2, 4 or 6.
+    pub(crate) bench: u8,
+    pub(crate) cold: ColdSettings,
+    pub(crate) sharing: Sharing,
+    /// Bench 2's load, tenths of a set's rating; bench 4's, tenths of the plough's.
+    pub(crate) farm_load: u8,
+    pub(crate) dyno_load: u8,
+    pub(crate) scene: (MachineKind, usize),
+    pub(crate) rig: Rig,
+    /// The last frames' times, ms, oldest first.
+    pub(crate) frames: Vec<Split>,
+    /// The drawn flywheels' angles, rad.
+    pub(crate) angles: Vec<f64>,
+    /// A line on what the last key did, for the panel.
+    pub(crate) note: String,
+    rebuild: bool,
+    pub(crate) drawn: bool,
+}
+
+/// The charges bench 1 steps round.
+const CHARGES: [f64; 4] = [1.0, 0.75, 0.5, 0.3];
+
+impl Lab {
+    /// The lab on bench 1, the cold start at −18 °C.
+    pub(crate) fn new() -> Self {
+        let mut lab = Self {
+            bench: 1,
+            cold: ColdSettings::default(),
+            sharing: Sharing::Droop,
+            farm_load: 0,
+            dyno_load: 10,
+            scene: (MachineKind::Gensets, 1),
+            rig: Rig::Broken,
+            frames: Vec::new(),
+            angles: Vec::new(),
+            note: String::new(),
+            rebuild: false,
+            drawn: false,
+        };
+        lab.build();
+        lab
+    }
+
+    /// Builds the bench afresh from its settings.
+    pub(crate) fn build(&mut self) {
+        self.rig = match self.bench {
+            1 => ColdStart::new(self.cold).map(|c| Rig::Cold(Box::new(c))),
+            2 => Farm::pair().map(|mut f| {
+                f.set_sharing(self.sharing);
+                f.set_load(f64::from(self.farm_load) / 10.0);
+                Rig::Farm(Box::new(f))
+            }),
+            4 => Tractor::new(PLOUGH * f64::from(self.dyno_load) / 10.0).map(|t| Rig::Tractor(Box::new(t))),
+            _ => self.scene.0.build(self.scene.1).map(|s| Rig::Scene(Box::new(s))),
+        }
+        .unwrap_or(Rig::Broken);
+        self.frames.clear();
+        self.angles.clear();
+        self.drawn = false;
+    }
+
+    /// Does what a key asks; returns whether the bench must be built again.
+    pub(crate) fn act(&mut self, act: Act) -> bool {
+        self.note.clear();
+        match (act, &mut self.rig) {
+            (Act::Bench(n @ (1 | 2 | 4 | 6)), _) => {
+                self.bench = n;
+                true
+            }
+            (Act::Bench(n), _) => {
+                self.note = format!("bench {n} is not built yet (next pass, §305)");
+                false
+            }
+            (Act::Rebuild, _) => true,
+            (Act::Colder | Act::Warmer, Rig::Cold(_)) => {
+                let by = if act == Act::Colder { -6.0 } else { 6.0 };
+                self.cold.celsius = (self.cold.celsius + by).clamp(-36.0, 30.0);
+                true
+            }
+            (Act::Batteries, Rig::Cold(_)) => {
+                self.cold.batteries = if self.cold.batteries == 1 { 2 } else { 1 };
+                true
+            }
+            (Act::Charge, Rig::Cold(_)) => {
+                let at = CHARGES.iter().position(|c| (*c - self.cold.charge).abs() < 1e-9).unwrap_or(0);
+                self.cold.charge = CHARGES.get(at + 1).copied().unwrap_or(1.0);
+                true
+            }
+            (Act::Glow, Rig::Cold(_)) => {
+                self.cold.glow = !self.cold.glow;
+                true
+            }
+            (Act::LoadDown | Act::LoadUp, Rig::Farm(f)) => {
+                self.farm_load = step_tenths(self.farm_load, act == Act::LoadUp);
+                f.set_load(f64::from(self.farm_load) / 10.0);
+                false
+            }
+            (Act::Synchronise, Rig::Farm(f)) => {
+                f.synchronise(1);
+                if f.synchronising().is_none() {
+                    "the second set is already on the bus".clone_into(&mut self.note);
+                }
+                false
+            }
+            (Act::Open, Rig::Farm(f)) => {
+                f.open(1);
+                false
+            }
+            (Act::Sharing, Rig::Farm(f)) => {
+                self.sharing = if self.sharing == Sharing::Droop { Sharing::Line } else { Sharing::Droop };
+                f.set_sharing(self.sharing);
+                false
+            }
+            (Act::LoadDown | Act::LoadUp, Rig::Tractor(t)) => {
+                self.dyno_load = step_tenths(self.dyno_load, act == Act::LoadUp).max(1);
+                t.set_load(PLOUGH * f64::from(self.dyno_load) / 10.0);
+                false
+            }
+            (Act::ShiftUp | Act::ShiftDown, Rig::Tractor(t)) => {
+                if t.reading().shifting {
+                    "the box is still shifting".clone_into(&mut self.note);
+                } else {
+                    t.shift(if act == Act::ShiftUp { 1 } else { -1 });
+                }
+                false
+            }
+            (Act::NextScene, Rig::Scene(_)) => {
+                let all = MachineKind::ALL;
+                let at = all.iter().position(|k| *k == self.scene.0).unwrap_or(0);
+                self.scene.0 = all.get(at + 1).or(all.first()).copied().unwrap_or(MachineKind::Gensets);
+                true
+            }
+            (Act::Smaller, Rig::Scene(_)) if self.scene.1 > 1 => {
+                self.scene.1 /= 2;
+                true
+            }
+            (Act::Larger, Rig::Scene(_)) if self.scene.1 < LARGEST => {
+                self.scene.1 *= 2;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// One frame's four steps, timed, the flywheels turned.
+    pub(crate) fn frame(&mut self) {
+        let start = Instant::now();
+        let split = match &mut self.rig {
+            Rig::Cold(c) => {
+                for _ in 0..STEPS {
+                    c.step();
+                }
+                None
+            }
+            Rig::Farm(f) => {
+                for _ in 0..STEPS {
+                    f.step();
+                }
+                None
+            }
+            Rig::Tractor(t) => {
+                for _ in 0..STEPS {
+                    t.step();
+                }
+                None
+            }
+            Rig::Scene(s) => Some(s.frame()),
+            Rig::Broken => None,
+        };
+        let total = start.elapsed().as_secs_f64() * 1e3;
+        self.frames.push(split.unwrap_or(Split { machines: total, total }));
+        if self.frames.len() > WINDOW {
+            self.frames.remove(0);
+        }
+        let rpms = crate::look::speeds(self);
+        self.angles.resize(rpms.len(), 0.0);
+        let frame = 1.0 / 60.0;
+        for (a, rpm) in self.angles.iter_mut().zip(rpms) {
+            // The flywheel turns at a fiftieth of the crank's speed, so the eye can follow it.
+            *a = (*a + rpm * core::f64::consts::PI / 30.0 * frame / 50.0).rem_euclid(core::f64::consts::TAU);
+        }
+    }
+}
+
+/// A tenth up or down, inside 0 to 10.
+fn step_tenths(tenths: u8, up: bool) -> u8 {
+    if up { tenths.saturating_add(1).min(10) } else { tenths.saturating_sub(1) }
+}
+
+/// The sun, the sky's fill light and a sky.
+pub(crate) fn spawn_light(mut commands: Commands) {
+    commands.insert_resource(ClearColor(Color::srgb(0.55, 0.68, 0.82)));
+    commands.insert_resource(GlobalAmbientLight { brightness: palette::ambient(), ..default() });
+    commands.spawn((
+        DirectionalLight { illuminance: palette::SUN, shadow_maps_enabled: false, ..default() },
+        Transform::from_translation(palette::SUN_FROM).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+}
+
+/// Sets the camera's exposure for the sun (`palette::exposure`), once it is spawned.
+pub(crate) fn expose(mut commands: Commands, camera: Query<Entity, With<Flyer>>) {
+    for entity in &camera {
+        commands.entity(entity).insert(Exposure { ev100: palette::exposure() });
+    }
+}
+
+/// The keys, each as an [`Act`].
+pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
+    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
+    let mut acts: Vec<Act> =
+        (1..).zip(digits).filter(|(_, k)| keys.just_pressed(*k)).map(|(n, _)| Act::Bench(n)).collect();
+    let scene = lab.bench == 6;
+    for (key, act) in [
+        (KeyCode::BracketLeft, if scene { Act::Smaller } else { Act::Colder }),
+        (KeyCode::BracketRight, if scene { Act::Larger } else { Act::Warmer }),
+        (KeyCode::KeyB, Act::Batteries),
+        (KeyCode::KeyC, Act::Charge),
+        (KeyCode::KeyG, Act::Glow),
+        (KeyCode::Minus, Act::LoadDown),
+        (KeyCode::Equal, Act::LoadUp),
+        (KeyCode::Enter, Act::Synchronise),
+        (KeyCode::KeyO, Act::Open),
+        (KeyCode::KeyH, Act::Sharing),
+        (KeyCode::ArrowUp, Act::ShiftUp),
+        (KeyCode::ArrowDown, Act::ShiftDown),
+        (KeyCode::Tab, Act::NextScene),
+        (KeyCode::KeyR, Act::Rebuild),
+    ] {
+        if keys.just_pressed(key) {
+            acts.push(act);
+        }
+    }
+    for act in acts {
+        if lab.act(act) {
+            lab.rebuild = true;
+        }
+    }
+}
+
+/// Builds the bench again when asked, clearing what was drawn.
+pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query<Entity, With<Drawn>>) {
+    if !lab.rebuild {
+        return;
+    }
+    for entity in &drawn {
+        commands.entity(entity).despawn();
+    }
+    lab.build();
+    lab.rebuild = false;
+}
+
+/// One frame's four steps, once the bench is drawn.
+pub(crate) fn step(mut lab: ResMut<Lab>) {
+    if lab.drawn {
+        lab.frame();
+    }
+}

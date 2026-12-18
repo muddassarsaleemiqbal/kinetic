@@ -1,0 +1,278 @@
+//! The panel (F3): what the bench shows, the frame's time, a scene's budget in green or red, and the keys. Its lines
+//! are [`lines`], a plain function of the lab the tests read.
+
+use bevy::prelude::*;
+use bevy::text::FontSize;
+use kn_stress::machines::cold::{ColdStart, Phase};
+use kn_stress::machines::farm::{Farm, Sharing};
+use kn_stress::machines::scenes::{MachineKind, MachineScene};
+use kn_stress::machines::tractor::Tractor;
+
+use crate::palette::{self, Tone};
+use crate::sim::{Lab, Rig};
+
+#[cfg(test)]
+mod tests;
+
+/// Lines the panel holds.
+const LINES: usize = 14;
+
+/// The panel.
+#[derive(Component)]
+pub(crate) struct Panel;
+
+/// One of its lines.
+#[derive(Component)]
+pub(crate) struct PanelLine(usize);
+
+pub(crate) fn spawn(mut commands: Commands) {
+    let plain = palette::colour(palette::text(Tone::Plain));
+    commands
+        .spawn((
+            Panel,
+            Text::new(""),
+            TextFont { font_size: FontSize::Px(14.0), ..default() },
+            TextColor(plain),
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.88)),
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(8.0),
+                right: px(8.0),
+                padding: UiRect::all(px(6.0)),
+                ..default()
+            },
+        ))
+        .with_children(|p| {
+            for i in 0..LINES {
+                p.spawn((
+                    PanelLine(i),
+                    TextSpan::new(""),
+                    TextFont { font_size: FontSize::Px(14.0), ..default() },
+                    TextColor(plain),
+                ));
+            }
+        });
+}
+
+/// Average and worst of `xs`.
+fn avg_worst(xs: impl Iterator<Item = f64> + Clone) -> (f64, f64) {
+    let n = xs.clone().count().max(1);
+    let sum: f64 = xs.clone().sum();
+    (sum / f64::from(u32::try_from(n).unwrap_or(u32::MAX)), xs.fold(0.0, f64::max))
+}
+
+/// A scene's budget at a scale, ms: the machines' average, and at 1× the machines' worst and the whole's average and
+/// worst.
+fn budget(kind: MachineKind, scale: usize) -> (f64, Option<(f64, f64, f64)>) {
+    let b = kind.budget();
+    match scale {
+        1 => (b.machines.0, Some((b.machines.1, b.total.0, b.total.1))),
+        2 => (b.scaled[0], None),
+        4 => (b.scaled[1], None),
+        _ => (b.scaled[2], None),
+    }
+}
+
+/// Bench 1's lines.
+fn cold_lines(c: &ColdStart) -> Vec<(String, Tone)> {
+    let (s, r) = (c.settings(), c.reading());
+    let (word, tone) = match r.phase {
+        Phase::Glowing => ("glowing", Tone::Busy),
+        Phase::Cranking => ("cranking", Tone::Busy),
+        Phase::Running => ("running", Tone::Good),
+        Phase::Failed => ("failed to start", Tone::Bad),
+    };
+    vec![
+        (
+            format!(
+                "bench 1, cold start: {:.0} °C, {} batter{} at {:.0} %, glow plugs {}",
+                s.celsius,
+                s.batteries,
+                if s.batteries == 1 { "y" } else { "ies" },
+                100.0 * s.charge,
+                if s.glow { "on" } else { "off" }
+            ),
+            Tone::Plain,
+        ),
+        (format!("{word} at {:.1} s: {:.0} rpm, rack {:.2}", r.time, r.rpm, r.rack), tone),
+        (
+            format!(
+                "battery {:.2} V (least {:.2} V cranking), {:.0} A; starter {:.0} A, {:.0} N·m on the crank",
+                r.volts, r.least_volts, r.amps, r.starter_amps, r.starter_torque
+            ),
+            Tone::Plain,
+        ),
+        (format!("intake air {:.1} K from the atmosphere", r.intake), Tone::Plain),
+    ]
+}
+
+/// Bench 2's lines.
+fn farm_lines(f: &Farm, sharing: Sharing) -> Vec<(String, Tone)> {
+    let r = f.reading();
+    let sharing = if sharing == Sharing::Droop { "on droop" } else { "over the load-share line" };
+    let mut out = vec![(
+        format!(
+            "bench 2, gensets {sharing}: bus {:.3} Hz, {:.3} pu, load {:.0} % of a set",
+            r.hertz,
+            r.volts,
+            100.0 * r.load
+        ),
+        Tone::Plain,
+    )];
+    for (k, s) in f.sets().iter().enumerate() {
+        let s = s.reading();
+        out.push((
+            format!(
+                "set {}: {} {:.0} rpm, {:.1} kW, {:.1} kvar, field {:.2}, rack {:.2}, boost {:.2} bar",
+                k + 1,
+                if s.closed { "on the bus," } else { "off the bus," },
+                s.rpm,
+                s.power / 1e3,
+                s.reactive / 1e3,
+                s.field,
+                s.rack,
+                s.boost
+            ),
+            if s.closed { Tone::Good } else { Tone::Plain },
+        ));
+    }
+    if let Some((k, scope)) = r.scope {
+        out.push((
+            format!(
+                "synchroscope, set {}: {:.1}°, slip {:.3} Hz, voltage {:+.2} %",
+                k + 1,
+                scope.angle.value().to_degrees(),
+                scope.slip.value(),
+                100.0 * scope.voltage
+            ),
+            Tone::Busy,
+        ));
+    }
+    out
+}
+
+/// Bench 4's lines.
+fn tractor_lines(t: &Tractor, dyno_load: u8) -> Vec<(String, Tone)> {
+    let r = t.reading();
+    vec![
+        (
+            format!(
+                "bench 4, powershift on the dyno: group {} range {}, {:.2}:1{}",
+                r.group,
+                r.range,
+                r.ratio,
+                if r.shifting { ", shifting under load" } else { "" }
+            ),
+            if r.shifting { Tone::Busy } else { Tone::Plain },
+        ),
+        (
+            format!(
+                "engine {:.0} rpm, {:.0} N·m, rack {:.2}, boost {:.2} bar",
+                r.engine_rpm, r.engine_torque, r.rack, r.boost
+            ),
+            Tone::Good,
+        ),
+        (
+            format!(
+                "output {:.0} rpm, {:.0} N·m against the dyno's {:.0} % of the plough",
+                r.output_rpm,
+                r.output_torque,
+                10.0 * f64::from(dyno_load)
+            ),
+            Tone::Plain,
+        ),
+    ]
+}
+
+/// The bench's own lines.
+fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
+    match &lab.rig {
+        Rig::Cold(c) => cold_lines(c),
+        Rig::Farm(f) => farm_lines(f, lab.sharing),
+        Rig::Tractor(t) => tractor_lines(t, lab.dyno_load),
+        Rig::Scene(s) => scene_lines(lab, s),
+        Rig::Broken => vec![("the bench could not be built".to_owned(), Tone::Bad)],
+    }
+}
+
+/// Bench 6's lines: the scene, what it holds, and its time against its budget.
+fn scene_lines(lab: &Lab, scene: &MachineScene) -> Vec<(String, Tone)> {
+    let (kind, scale) = lab.scene;
+    let mut out = vec![(format!("bench 6, scene {} ×{scale}", kind.name()), Tone::Plain)];
+    match scene {
+        MachineScene::Fleet(f) => {
+            let r = f.reading();
+            out.push((
+                format!("cranks {:.0} to {:.0} rpm, {} group steps under load", r.rpm.0, r.rpm.1, r.shifts),
+                if r.finite { Tone::Good } else { Tone::Bad },
+            ));
+        }
+        MachineScene::Gensets(g) => {
+            let r = g.farm().reading();
+            out.push((format!("bus {:.3} Hz, {:.3} pu, load {:.0} %", r.hertz, r.volts, 100.0 * r.load), Tone::Good));
+        }
+        MachineScene::Yard(y) => {
+            let r = y.reading();
+            out.push((
+                format!(
+                    "EV cells {:.3} to {:.3} V; cold-crank least {:.2} V; {} wagons rolling",
+                    r.cells.0, r.cells.1, r.cranking, r.rolling
+                ),
+                Tone::Good,
+            ));
+        }
+    }
+    let machines = avg_worst(lab.frames.iter().map(|f| f.machines));
+    let total = avg_worst(lab.frames.iter().map(|f| f.total));
+    let (average, at_one) = budget(kind, scale);
+    let pass = |ok: bool| if ok { Tone::Good } else { Tone::Bad };
+    out.push((format!("machines average {:.2} ms of {average:.2}", machines.0), pass(machines.0 <= average)));
+    if let Some((worst, whole, whole_worst)) = at_one {
+        out.push((format!("machines worst   {:.2} ms of {worst:.2}", machines.1), pass(machines.1 <= worst)));
+        out.push((
+            format!("whole {:.2} ms of {whole:.2}, worst {:.2} of {whole_worst:.2}", total.0, total.1),
+            pass(total.0 <= whole && total.1 <= whole_worst),
+        ));
+    }
+    out
+}
+
+/// The panel's lines.
+pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
+    let mut out = bench_lines(lab);
+    if !matches!(lab.rig, Rig::Scene(_)) {
+        let total = avg_worst(lab.frames.iter().map(|f| f.total));
+        out.push((format!("frame {:.2} ms, worst {:.2} ({} frames)", total.0, total.1, lab.frames.len()), Tone::Plain));
+    }
+    if !lab.note.is_empty() {
+        out.push((lab.note.clone(), Tone::Busy));
+    }
+    let keys = match lab.bench {
+        1 => "[ ] temperature  B batteries  C charge  G glow",
+        2 => "- = load  Enter synchronise  O open  H sharing",
+        4 => "- = load  Up Down shift",
+        _ => "Tab scene  [ ] scale",
+    };
+    out.push((format!("1 2 4 6 bench  {keys}  R again  F3 panel"), Tone::Plain));
+    out
+}
+
+/// Rewrites the panel; F3 shows and hides it.
+pub(crate) fn refresh(
+    keys: Res<ButtonInput<KeyCode>>,
+    lab: Res<Lab>,
+    mut panel: Query<&mut Visibility, With<Panel>>,
+    mut spans: Query<(&PanelLine, &mut TextSpan, &mut TextColor)>,
+) {
+    if keys.just_pressed(KeyCode::F3) {
+        for mut v in &mut panel {
+            *v = if *v == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
+        }
+    }
+    let out = lines(&lab);
+    for (line, mut span, mut colour) in &mut spans {
+        let (text, tone) = out.get(line.0).cloned().unwrap_or((String::new(), Tone::Plain));
+        span.0 = if line.0 + 1 < out.len() { format!("{text}\n") } else { text };
+        colour.0 = palette::colour(palette::text(tone));
+    }
+}

@@ -1,0 +1,226 @@
+//! How the bench is drawn: each engine (or alternator, or box output) as a block coloured by its state with a
+//! flywheel beside it turning at its shaft's speed scaled down fifty times, in a row on a bed. Which machines are
+//! drawn, their speeds and their states are plain functions of the lab ([`dials`]); the rest is Bevy.
+
+use bevy::prelude::*;
+use kn_shell::camera::Flyer;
+use kn_stress::machines::cold::Phase;
+use kn_stress::machines::scenes::MachineScene;
+
+use crate::palette::{self, Tone};
+use crate::sim::{Lab, Rig};
+
+/// Machines drawn at most (a scene's first ones).
+const MOST: usize = 20;
+/// Their spacing along the row, m.
+const PITCH: f32 = 2.5;
+
+/// One drawn machine: its shaft's speed, rpm, and its state.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Dial {
+    pub(crate) rpm: f64,
+    pub(crate) tone: Tone,
+}
+
+/// The machines the bench shows, in a row.
+pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
+    let mut out = Vec::new();
+    match &lab.rig {
+        Rig::Cold(c) => {
+            let r = c.reading();
+            let tone = match r.phase {
+                Phase::Glowing | Phase::Cranking => Tone::Busy,
+                Phase::Running => Tone::Good,
+                Phase::Failed => Tone::Bad,
+            };
+            out.push(Dial { rpm: r.rpm, tone });
+        }
+        Rig::Farm(f) => {
+            for (k, s) in f.sets().iter().enumerate() {
+                let r = s.reading();
+                let tone = if r.closed {
+                    Tone::Good
+                } else if f.synchronising() == Some(k) {
+                    Tone::Busy
+                } else {
+                    Tone::Plain
+                };
+                out.push(Dial { rpm: r.rpm, tone });
+            }
+        }
+        Rig::Tractor(t) => {
+            let r = t.reading();
+            out.push(Dial { rpm: r.engine_rpm, tone: if r.shifting { Tone::Busy } else { Tone::Good } });
+            out.push(Dial { rpm: r.output_rpm, tone: Tone::Plain });
+        }
+        Rig::Scene(s) => match s.as_ref() {
+            MachineScene::Fleet(f) => {
+                let (stand, units) = f.parts();
+                for u in units.iter().take(MOST) {
+                    let rpm = stand.motion(u.ends().0).1 * 30.0 / core::f64::consts::PI;
+                    out.push(Dial { rpm, tone: Tone::Good });
+                }
+            }
+            MachineScene::Gensets(g) => {
+                for s in g.farm().sets().iter().take(MOST) {
+                    let r = s.reading();
+                    out.push(Dial { rpm: r.rpm, tone: if r.closed { Tone::Good } else { Tone::Plain } });
+                }
+            }
+            MachineScene::Yard(_) => {}
+        },
+        Rig::Broken => {}
+    }
+    out
+}
+
+/// The drawn machines' speeds, rpm.
+pub(crate) fn speeds(lab: &Lab) -> Vec<f64> {
+    dials(lab).iter().map(|d| d.rpm).collect()
+}
+
+/// A drawn block, its place in the row.
+#[derive(Component)]
+pub(crate) struct Block(usize);
+
+/// A drawn flywheel, its place in the row.
+#[derive(Component)]
+pub(crate) struct Flywheel(usize);
+
+/// Something drawn for the bench, cleared with it.
+#[derive(Component)]
+pub(crate) struct Drawn;
+
+/// The meshes and materials, made once.
+#[derive(Resource, Default)]
+pub(crate) struct Looks {
+    made: Option<Made>,
+}
+
+struct Made {
+    block: Handle<Mesh>,
+    wheel: Handle<Mesh>,
+    mark: Handle<Mesh>,
+    bed: Handle<Mesh>,
+    tones: [Handle<StandardMaterial>; 4],
+    steel: Handle<StandardMaterial>,
+    dark: Handle<StandardMaterial>,
+    floor: Handle<StandardMaterial>,
+}
+
+impl Made {
+    /// A tone's block material.
+    const fn tone(&self, tone: Tone) -> &Handle<StandardMaterial> {
+        let [plain, good, busy, bad] = &self.tones;
+        match tone {
+            Tone::Plain => plain,
+            Tone::Good => good,
+            Tone::Busy => busy,
+            Tone::Bad => bad,
+        }
+    }
+}
+
+fn paint(materials: &mut Assets<StandardMaterial>, srgb: [f32; 3], metal: bool) -> Handle<StandardMaterial> {
+    materials.add(StandardMaterial {
+        base_color: palette::colour(srgb),
+        perceptual_roughness: if metal { 0.4 } else { 0.8 },
+        metallic: if metal { 0.6 } else { 0.0 },
+        ..default()
+    })
+}
+
+/// Where the `k`th of `n` machines stands along the row, m.
+fn place(k: usize, n: usize) -> f32 {
+    let at = |x: usize| u16::try_from(x).map_or(f32::MAX, f32::from);
+    (at(k) - 0.5 * (at(n) - 1.0)) * PITCH
+}
+
+/// Draws a bench just built: the bed, and each machine's block and flywheel, and frames the row.
+pub(crate) fn draw(
+    mut commands: Commands,
+    mut lab: ResMut<Lab>,
+    mut looks: ResMut<Looks>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut camera: Query<(&mut Flyer, &mut Transform)>,
+) {
+    if lab.drawn {
+        return;
+    }
+    let made = looks.made.get_or_insert_with(|| Made {
+        block: meshes.add(Cuboid::new(1.2, 0.9, 0.8)),
+        wheel: meshes.add(Cylinder::new(0.45, 0.12)),
+        mark: meshes.add(Cuboid::new(0.14, 0.13, 0.3)),
+        bed: meshes.add(Cuboid::new(1.0, 0.1, 1.0)),
+        tones: [Tone::Plain, Tone::Good, Tone::Busy, Tone::Bad]
+            .map(|t| paint(&mut materials, palette::block(t), false)),
+        steel: paint(&mut materials, palette::STEEL, true),
+        dark: paint(&mut materials, palette::MARK, false),
+        floor: paint(&mut materials, palette::BED, false),
+    });
+    let dials = dials(&lab);
+    let n = dials.len().max(1);
+    let width = place(n, n) + PITCH;
+    commands.spawn((
+        Drawn,
+        Mesh3d(made.bed.clone()),
+        MeshMaterial3d(made.floor.clone()),
+        Transform::from_xyz(0.0, -0.05, 0.0).with_scale(Vec3::new(width, 1.0, 3.0)),
+    ));
+    for (k, d) in dials.iter().enumerate() {
+        let x = place(k, n);
+        commands.spawn((
+            Drawn,
+            Block(k),
+            Mesh3d(made.block.clone()),
+            MeshMaterial3d(made.tone(d.tone).clone()),
+            Transform::from_xyz(x, 0.45, -0.3),
+        ));
+        // The flywheel stands across the row in front of its block, turning about the row's normal (z).
+        commands
+            .spawn((
+                Drawn,
+                Flywheel(k),
+                Mesh3d(made.wheel.clone()),
+                MeshMaterial3d(made.steel.clone()),
+                Transform::from_xyz(x, 0.55, 0.25).with_rotation(Quat::from_rotation_x(core::f32::consts::FRAC_PI_2)),
+            ))
+            .with_child((
+                Mesh3d(made.mark.clone()),
+                MeshMaterial3d(made.dark.clone()),
+                Transform::from_xyz(0.0, 0.0, 0.3),
+            ));
+    }
+    if let Ok((mut flyer, mut t)) = camera.single_mut() {
+        let span = width.clamp(4.0, 60.0);
+        flyer.aim(&mut t, Vec3::new(0.0, 0.45 * span, 0.9 * span), Vec3::new(0.0, 0.4, 0.0));
+    }
+    lab.drawn = true;
+}
+
+/// Turns each flywheel to its angle and colours each block by its state.
+pub(crate) fn sync(
+    lab: Res<Lab>,
+    looks: Res<Looks>,
+    mut wheels: Query<(&Flywheel, &mut Transform)>,
+    mut blocks: Query<(&Block, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    let Some(made) = &looks.made else { return };
+    let dials = dials(&lab);
+    for (w, mut t) in &mut wheels {
+        if let Some(a) = lab.angles.get(w.0) {
+            // The wheel's own axis is its local y, laid along the world's z; turn it about that.
+            let turn = bevy::math::DVec2::splat(*a).as_vec2().x;
+            t.rotation = Quat::from_rotation_x(core::f32::consts::FRAC_PI_2) * Quat::from_rotation_y(-turn);
+        }
+    }
+    for (b, mut m) in &mut blocks {
+        if let Some(d) = dials.get(b.0) {
+            let want = made.tone(d.tone);
+            if m.0 != *want {
+                m.0 = want.clone();
+            }
+        }
+    }
+}

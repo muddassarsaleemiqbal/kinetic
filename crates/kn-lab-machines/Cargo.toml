@@ -1,0 +1,17 @@
+[package]
+name = "kn-lab-machines"
+version = "0.1.0"
+description = "The machines lab: a diesel's cold start, gensets on one bus, a powershift under load, and the machine-only monster scenes, in the game."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+kn-shell.workspace = true
+kn-stress.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

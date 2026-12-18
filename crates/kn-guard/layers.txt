@@ -97,6 +97,7 @@ kn-lab-physics game 32
 kn-lab-networks game 32
 kn-lab-stress game 32
 kn-lab-terrain game 32
+kn-lab-machines game 32
 
 kn-platform-mac app 38
 kn-loadbench app 39

@@ -76,7 +76,7 @@ place, and `just ci` fails on any edge that breaks it.
 | game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers. |
 | | `kn-agent-host` | The agent player's link, offscreen picture and input injection. |
 | | `kn-flowview` | The flow view's material, shader and tubes. |
-| | `kn-lab-physics`, `kn-lab-networks`, `kn-lab-stress`, `kn-lab-terrain` | The labs. |
+| | `kn-lab-physics`, `kn-lab-networks`, `kn-lab-stress`, `kn-lab-terrain`, `kn-lab-machines` | The labs. |
 | app | `kinetic` | `main.rs` and the build stamp. |
 | tools | `kn-play`, `kn-guard` | The agent player's client; the structural checks. |
 

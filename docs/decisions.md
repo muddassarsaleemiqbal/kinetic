@@ -13957,3 +13957,35 @@ both wagons at rest.
 **Estimates (no public source):** the EV pack (96 NMC 50 Ah cells, 900 J/K a cell, 2 W/K cooling, its 2C duty cycle);
 the wagon's 25 t tare and 1 m/s² braking; the loader's rated speed and its use of DT-04's box; the load cycles' levels
 and periods.
+
+## 312. `--lab machines`: the terrain lab's shape over `kn-stress::machines`, its logic in plain functions, flywheels drawn at a fiftieth of their speed (plan 1.19, part 8) (2026-12-18)
+
+**Chosen** (`crates/kn-lab-machines`, game 32). The crate copies `kn-lab-terrain`'s shape: `plugin` (the same
+system order: fly, keys, rebuild, draw, step, sync, panel), `sim` (the bench as a resource, four 240 Hz steps a
+60 fps frame, each frame timed), `panel` (F3) and `palette` (sRGB colours, the camera's exposure from the sun's
+illuminance as §267 sets it, with its test that a lit white reads 1.0). Everything the owner can do is a key
+mapped to an `Act` and done by `Lab::act`, and the panel's text is `panel::lines`, both plain functions with tests;
+Bevy only reads keys and draws. The benches are `kn-stress`'s (§310, §311), so the lab adds no physics.
+- **Bench 1**, the cold start: `[` and `]` step the day by 6 °C (−36 to +30), `B` one battery or two, `C` the charge
+  round 100, 75, 50 and 30 %, `G` the glow plugs; each builds the start afresh. The panel shows the phase, the crank's
+  speed, the battery's voltage (and its least while cranking), its current, the starter's current and torque, and the
+  intake air's temperature from the atmosphere.
+- **Bench 2**, two gensets: `-` and `=` a load block, `Enter` synchronise the second set, `O` open its breaker, `H`
+  droop or the load-share line. The panel shows the bus, each set's speed, power, vars, field, rack and boost, and the
+  synchroscope while synchronising.
+- **Bench 4**, the powershift dyno: `-` and `=` the dyno's load by tenths of the plough's, the arrows a group step
+  under load (refused, and said so, while the box is still shifting); the panel shows the gear, ratio, both shafts' speeds and torques, the rack and the boost.
+- **Bench 6**, the scenes: `Tab` M1, M3, M4, M5; `[` and `]` the scale (1× to 8×). The panel shows each scene's state
+  and the machines' share and the whole against §5.2's budget, green within and red past.
+- Benches 3 and 5 say they are not built yet (§305).
+
+**Drawing.** Each machine is a block coloured by its state (grey at rest or off the bus, green running, amber while
+glowing, cranking, synchronising or shifting, red failed) with a flywheel in front of it turning at its shaft's speed
+over fifty, in a row on a bed; a tractor shows its engine and the box's output. At 60 fps a wheel at 800–2,400 rpm
+turns 80–240° a frame and would seem to stand or run backwards (the wagon-wheel effect); at a fiftieth it turns
+1.6–4.8° a frame, which the eye follows, and its speed still reads against its neighbours'. A scene draws its first
+twenty machines; M5's packs and wagons are on the panel only. The four states are at least ΔE76 20 apart on blocks
+and text (tested), so they are told apart across the row.
+
+**Not run here.** The lab builds and its tests run against the stub window, sound and input libraries
+(this Linux build machine has none); it was not opened on a display. On the owner's Mac: `--lab machines`.
