@@ -17,7 +17,7 @@ impl GroundTrack {
     /// springs back once it has passed, and by what yielded (`super`): its cell is pressed that much under the floor,
     /// along the ground's slope, no deeper than the bedrock, and each of its ground's cells remembers the virgin
     /// pressure at the depth its floor reached ([`kn_terrain::remembered_on`], the datum lying along the ground's
-    /// slope), no more than the soil's bearing capacity.
+    /// slope), no more than the soil's bearing capacity at the depth it stands under its rut's walls.
     #[must_use]
     pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         let Some(pose) = world.pose(self.track.gear.frame) else { return Vec::new() };
@@ -47,7 +47,7 @@ impl GroundTrack {
             let q = found.query;
             let mut centre = q.centre;
             centre[1] = Meters::new(floor);
-            let most = found.sample.bearing.ultimate;
+            let most = found.sample.bearing.embedded;
             let reached = Meters::new((found.datum - floor).max(0.0));
             let peak = found.sample.bekker.law.pressure(width, reached).value().min(most.value()).max(0.0);
             let commit = PatchCommit {

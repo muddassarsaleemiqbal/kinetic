@@ -216,3 +216,30 @@ fn a_patch_on_a_hillside_reads_the_hill_and_its_rut_lies_along_it() {
         assert!(pressure.value() <= most, "cell {cell:?} remembers {pressure:?}");
     }
 }
+
+/// A footing stood in a rut 0.1 m deep carries more than one on the surface: the soil beside it is a surcharge
+/// `q = γ D` its failure wedges must lift (Terzaghi, *Theoretical Soil Mechanics*, 1943; Vesić 1973; Das, *Principles
+/// of Foundation Engineering*, 7th ed., 2010, ch. 3). By hand, for the 0.5 m square patch: `q_u(D) = q_u(0) + γ D N_q
+/// s_q`, `N_q = e^(π tan φ) tan²(45° + φ / 2)` and `s_q = 1 + tan φ` for a square (De Beer 1970). On the surface,
+/// and where the rut's lower wall stands under the floor, the depth is none.
+#[test]
+fn a_footing_in_its_rut_carries_the_weight_of_the_soil_beside_it() {
+    let mut world = World::new(loam());
+    let on_top = sample(&world, &query(0.0)).bearing.ultimate.value();
+    // The rut: the sixteen cells under the patch, x and z in 2..=5, lowered 2500 units (0.1 m).
+    for z in 2..=5 {
+        for x in 2..=5 {
+            world.set_bank(CellPos::new(x, z), -2500);
+        }
+    }
+    let s = sample(&world, &query(-0.1));
+    assert!((s.side_rut_left.value() - 0.1).abs() < 1e-12 && (s.side_rut_right.value() - 0.1).abs() < 1e-12);
+    let soil = SoilKind::Loam.params();
+    let t = libm::tan(soil.friction.value());
+    let n_q = libm::exp(std::f64::consts::PI * t)
+        * libm::pow(libm::tan(std::f64::consts::FRAC_PI_4 + 0.5 * soil.friction.value()), 2.0);
+    let want = on_top + soil.bank_density.value() * GRAVITY * 0.1 * n_q * (1.0 + t);
+    let got = s.bearing.embedded.value();
+    assert!((got - want).abs() < 1e-6 * want, "q_u in the rut {got} against {want} by hand, {on_top} on top");
+    assert!((s.bearing.ultimate.value() - on_top).abs() < 1e-9 * on_top, "the surface's q_u moved");
+}

@@ -15816,3 +15816,41 @@ them. A storm of 2400 J/kg over 20 °C ground strikes at Price & Rind's rate ove
 the weather, and a day skipped in two parts on a sub-step equals one skip; after a skip the ground is close to the
 stepped one, not bit for bit. Twenty days of seeded weather lay up to 163 kg/m² of snow and a 0.54 kg/m² film with
 nothing undefined. A skip now fills the grid at each 600 s; its cost waits for the speed pass.
+
+## 372. A track's station carries the soil beside it: the bearing capacity at the depth of its rut (2026-12-18)
+
+**Found by** the C2 dozer (plan 1.14, `tyres-tracks-rail.md` §6). A 40 t dozer on two tracks of eight stations turned on
+the spot on flat loam. In 10 s its hull fell from 1.12 m to 0.17 m, and then it was thrown.
+
+**Why.** A station carries `b l min(p(z), q_u)` (§358), and `kn_terrain::sample` read `q_u` at depth 0: 220 kPa, 53 kN a
+station. Turning, the stations' loads swung up to that cap and they sank. Sunk in its rut, a station carried no more
+than on the surface. Its memory saturated too: the rut remembers the pressure it carried, no more than `q_u`. Bekker's
+law reads that pressure back as at most 63 mm, so the virgin datum followed the floor down and the station never found
+itself deeper.
+
+**Decision.** A footing's capacity grows with the soil beside it, a surcharge `q = γ D` its failure wedges must lift:
+`q_u(D) = c N_c s_c + γ D N_q s_q + ½ γ B N_γ s_γ` (Terzaghi, *Theoretical Soil Mechanics*, 1943; Vesić 1973; Das,
+*Principles of Foundation Engineering*, 7th ed., 2010, ch. 3). `kn_terrain::sample` now also gives
+`BearingLocal::embedded`, `q_u` at `D`, the lower of the patch's two rut walls over its floor. That wall is the side the
+soil fails out on. A wall under the floor, as on a hillside, gives none. `D` is held to the footing's width, the range
+of Terzaghi's shallow footing (Das 2010, §3.2). A track's station caps its load at `embedded`, and its rut remembers no
+more than that. `ultimate` stays the surface value.
+
+**Test** (`kn-terrain`, `a_footing_in_its_rut_carries_the_weight_of_the_soil_beside_it`): a 0.5 m square patch in a 0.1
+m rut reads `q_u(0) + γ D N_q s_q` within 1e-6, against `N_q = e^(π tan φ) tan²(45° + φ / 2)` and `s_q = 1 + tan φ`
+worked by hand. Before the fix it read 245.6 kPa, the surface's, against 284.3 kPa.
+
+**Measured.** The C2 turn on flat loam now settles at about 120 mm and drives on. TR-01: sinkage 6.763 mm and compaction
+174.4 N, unchanged. TR-06: held 98,072 N of 98,066 N, unchanged. Every test of `kn-terrain`, `kn-terrain-contact`,
+`kn-couple-terrain`, `kn-couple-traction`, `kn-tyre` and `kn-stress` passes unchanged.
+
+**Not yet moved over** (issue #137). Wheels, flat shoes, pads and tyres still read `ultimate`. Moving them over removes
+the scenario of `a_rigid_wheel_past_the_bearing_capacity_sinks_until_its_chord_carries_the_load`: on loam, Bekker's
+curve does not pass `q_u(D)` at its load. That test needs a soil and load chosen anew by hand calculation.
+
+**Open** (issue #138). On T3's rolling loam C2 is still thrown, at 18 s, after 11 s pivoting in place. An end station
+half over a pit beside a loose pile fits a plane 70° to 80° from level and is pushed out sideways along it. Pushing each
+station back along its shoe's face (Johnson 1985, §5.2; Wong 2008, ch. 4) brought the sideways force on a crawler over a
+22.6° cross-slope from 13.8 kN to 0.2 kN, with TR-01 and TR-06 holding. But C2 was then thrown at 7 s: a vertical push
+through a steep plane measured a deep penetration, and the station pressed its rut that deep in one step. Reverted. The
+floor rule and the push direction have to be settled together.

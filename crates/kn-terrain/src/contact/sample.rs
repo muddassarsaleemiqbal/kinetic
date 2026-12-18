@@ -69,14 +69,16 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     } else {
         SurfaceClass::Deformable
     };
+    let (left, right_wall) =
+        (edge(centre - right * (0.5 * q.width.value() + half)), edge(centre + right * (0.5 * q.width.value() + half)));
     PatchSample {
         surface_height: Meters::new(floor),
         surface_normal: normal.to_array(),
         point_heights: heights,
         point_loose: loose,
         ahead_step: edge(centre + forward * (0.5 * q.length.value() + half)),
-        side_rut_left: edge(centre - right * (0.5 * q.width.value() + half)),
-        side_rut_right: edge(centre + right * (0.5 * q.width.value() + half)),
+        side_rut_left: left,
+        side_rut_right: right_wall,
         bedrock_clearance: Meters::new(units_m(clearance.max(0))),
         water_depth: Meters::new(water),
         snow_depth: Meters::new(snow),
@@ -100,11 +102,29 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
         },
         bearing: BearingLocal {
             ultimate: capacity(&footing, Meters::new(0.0), soil.cohesion, soil.friction, unit_weight),
+            embedded: capacity(
+                &footing,
+                embedment(&footing, left, right_wall),
+                soil.cohesion,
+                soil.friction,
+                unit_weight,
+            ),
             unit_weight,
             elastic: soil.elastic,
         },
         slip_sinkage_k: slip_sinkage_k(kind).unwrap_or(0.0),
     }
+}
+
+/// How deep a footing stands under the ground beside it, the walls of its rut `left` and `right` over its floor: the
+/// lower wall, as the soil fails out on its weaker side, and none where that wall stands under the floor, as on a
+/// hillside. The soil beside the footing is a surcharge `q = γ D` that its failure wedges must lift, so the bearing
+/// capacity grows with it by `γ D N_q s_q` (Terzaghi, *Theoretical Soil Mechanics*, 1943; Vesić 1973; Das, *Principles
+/// of Foundation Engineering*, 7th ed., 2010, ch. 3): read at depth 0, a track's station that sank in its own rut never
+/// carried more, and a crawler turning on its spot sank on and on (decisions §372). Terzaghi's theory is that of a
+/// shallow footing, `D` no more than its width `B` (Das 2010, §3.2), so the depth is held to that.
+fn embedment(footing: &Footing, left: Meters, right: Meters) -> Meters {
+    Meters::new(left.value().min(right.value()).clamp(0.0, footing.width.value()))
 }
 
 /// The soil a contact meets at `cell`: the loose kind it holds most of, or the bank's kind at its surface.

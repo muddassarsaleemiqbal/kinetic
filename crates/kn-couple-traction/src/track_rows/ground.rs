@@ -6,10 +6,11 @@
 //! cell long and the shoes wide, and stands on it through the track's rows ([`super::Track`]):
 //! - **Normal**: on soil the soil's own elasticity under its yield: a compliant row at the punch stiffness of the
 //!   station's footprint on the soil's elastic half-space, `2 a E / (1 − ν²)` (Johnson, *Contact Mechanics*, 1985,
-//!   §3.8; the soil's `E`, `ν` from Das, `kn_terrain_soil::SoilParams::elastic`), carrying no more than the soil
-//!   yields at, `b l min(p(z), q_u)`: the station's cell `l` long of the track's plate `b` wide, `p(z) = (k_c / b +
-//!   k_φ) zⁿ` Bekker's pressure–sinkage law at the depth `z` the station has reached under the virgin ground
-//!   ([`kn_terrain::virgin`]) and `q_u` the soil's bearing capacity (Bekker, *Introduction to Terrain-Vehicle Systems*,
+//!   §3.8; the soil's `E`, `ν` from Das, `kn_terrain_soil::SoilParams::elastic`), carrying no more than the soil yields
+//!   at, `b l min(p(z), q_u)`: the station's cell `l` long of the track's plate `b` wide, `p(z) = (k_c / b + k_φ) zⁿ`
+//!   Bekker's pressure–sinkage law at the depth `z` the station has reached under the virgin ground
+//!   ([`kn_terrain::virgin`]) and `q_u` the soil's bearing capacity at the depth the station stands under the walls of
+//!   its rut, Terzaghi's surcharge `γ D N_q s_q` (decisions §372) (Bekker, *Introduction to Terrain-Vehicle Systems*,
 //!   1969; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §4.1, the track as one plate `b` wide). The yield is read
 //!   at the whole depth reached, the elastic press included, so the station sinks as far as Bekker's curve has it and
 //!   no further. The elasticity sets each station's share of the frame's load; rigid until the soil yields, the shares

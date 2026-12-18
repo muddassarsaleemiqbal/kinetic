@@ -90,8 +90,12 @@ pub struct ShearLocal {
 /// The local bearing capacity.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BearingLocal {
-    /// The ultimate bearing pressure `q_u` for this patch's footprint.
+    /// The ultimate bearing pressure `q_u` for this patch's footprint on the surface.
     pub ultimate: Pascals,
+    /// The ultimate bearing pressure `q_u` for this patch's footprint at the depth it stands under the ground beside
+    /// it, the walls of its rut: the soil beside a footing is a surcharge its failure wedges must lift (Terzaghi
+    /// 1943; Vesić 1973; Das 2010, ch. 3).
+    pub embedded: Pascals,
     /// The soil's unit weight `γ`.
     pub unit_weight: PascalsPerMeter,
     /// The soil's elastic constants under a footing, where cited (`kn_terrain_soil::SoilParams::elastic`).

@@ -128,7 +128,7 @@ impl GroundTrack {
                 let sunk = (datum - point.y).max(0.0);
                 let reached = if stiffness.is_finite() { sunk.max(datum - floor) } else { datum - floor };
                 let z = Meters::new(reached.max(0.0));
-                let p = law.pressure(width, z).value().min(found.bearing.ultimate.value());
+                let p = law.pressure(width, z).value().min(found.bearing.embedded.value());
                 Yield { cap: area * p.max(0.0), stroke: floor - rock, sunk, elastic: found.bearing.elastic }
             });
             if soil.is_some() && station.state.load > 0.0 {
