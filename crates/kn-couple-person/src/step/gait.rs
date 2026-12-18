@@ -57,6 +57,8 @@ pub(crate) struct Swing {
     pub(crate) sole: DQuat,
     /// A capture step (aimed at the capture point), or the closing step (beside the stance foot).
     pub(crate) capture: bool,
+    /// A walking step's planned swing, lift-off to footfall, ankle to ankle ([`crate::walk`]).
+    pub(crate) plan: Option<kn_person_motion::gait::SwingPath>,
 }
 
 /// The stance knee's return to straight after a capture step's landing: the leg that landed is bent by the
@@ -184,6 +186,7 @@ impl Person {
             aloft: false,
             sole,
             capture,
+            plan: None,
         });
     }
 
@@ -195,6 +198,9 @@ impl Person {
             self.pike = (0.0, 0.0);
             self.rise = None;
             return;
+        }
+        if swing.plan.is_some() {
+            self.walk_landed();
         }
         let leg = Leg::of(swing.side);
         let ankle = self.ankle(world, leg.ankle).map_or(DVec3::ZERO, flat);
@@ -219,6 +225,7 @@ impl Person {
             aloft: false,
             sole: swing.sole,
             capture: false,
+            plan: None,
         });
     }
 }

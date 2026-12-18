@@ -32,5 +32,5 @@ mod gait;
 mod swing;
 
 pub use gait::Landing;
-pub(crate) use gait::{Gait, Rise, flat};
+pub(crate) use gait::{Gait, Phase, Rise, Swing, flat};
 pub(crate) use swing::minimum_jerk;

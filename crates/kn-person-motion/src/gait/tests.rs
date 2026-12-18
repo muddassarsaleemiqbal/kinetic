@@ -20,6 +20,7 @@ fn free_walk_cadence() {
     assert!((per_minute - 110.3).abs() < 1.0, "{per_minute}");
     assert!((c.length.value() - 0.706).abs() < 0.01);
     assert!((c.length.value() * per_minute / 60.0 - 1.3).abs() < 1e-9);
+    assert!((c.swing.value() + c.double.value() - c.time.value()).abs() < 1e-12);
     let fastest = Cadence::fastest(Meters::new(1.755)).value();
     assert!((fastest - 2.14).abs() < 0.02, "{fastest}");
 }

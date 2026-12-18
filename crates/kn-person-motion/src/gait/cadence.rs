@@ -11,6 +11,9 @@ pub const WALK_RATIO: f64 = 0.0064 / 1.755;
 /// The share of a step time the swing foot is in the air: swing is about 40 % of the gait cycle and a step half the
 /// cycle (Perry & Burnfield, *Gait Analysis*, 2nd ed., 2010).
 const SWING_SHARE: f64 = 0.8;
+/// The longest swing, s: a swing's time changes little with speed, the stance taking up a slower cadence (Perry &
+/// Burnfield 2010's free walk: 40 % of a 1.1 s cycle; estimate, `docs/decisions.md` §416).
+const LONGEST_SWING: f64 = 0.44;
 /// The highest walking Froude number `v² / (g l)`: people change to a run near 0.5 (Alexander, "Optimization and
 /// gaits in the locomotion of vertebrates", *Physiol. Rev.* 69, 1989).
 const FROUDE: f64 = 0.5;
@@ -32,6 +35,8 @@ pub struct Cadence {
     pub time: Seconds,
     /// The swing foot's time in the air.
     pub swing: Seconds,
+    /// The time both feet are down, the rest of the step.
+    pub double: Seconds,
 }
 
 impl Cadence {
@@ -54,7 +59,8 @@ impl Cadence {
             speed: MetersPerSecond::new(v),
             length: Meters::new(ratio * per_minute),
             time: Seconds::new(time),
-            swing: Seconds::new(SWING_SHARE * time),
+            swing: Seconds::new(det::min(SWING_SHARE * time, LONGEST_SWING)),
+            double: Seconds::new(time - det::min(SWING_SHARE * time, LONGEST_SWING)),
         }
     }
 }

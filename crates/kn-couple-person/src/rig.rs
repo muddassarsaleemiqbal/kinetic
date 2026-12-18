@@ -89,6 +89,10 @@ pub struct Person {
     pub(crate) getup: Option<f64>,
     /// A drop's landing under way ([`crate::land`]).
     pub(crate) drop: Option<crate::land::Phase>,
+    /// A walk under way ([`crate::walk`]).
+    pub(crate) walk: Option<crate::walk::Walk>,
+    /// How far ahead of the quiet-stance point the standing law leans the capture point, m: a walk's launch.
+    pub(crate) lean: f64,
 }
 
 /// A drive row as last set: its axis (world), its kind's parts, and the error it was set from.
@@ -203,6 +207,8 @@ impl Person {
             stops: [None; 2],
             getup: None,
             drop: None,
+            walk: None,
+            lean: 0.0,
         };
         person.add_stops(world);
         Ok(person)

@@ -86,6 +86,9 @@ impl Person {
         // The foot's place at lift-off rides with the support, so a rear foot left where it stood stays there on a
         // moving deck.
         let sw = Swing { from: sw.from + self.support.velocity * dt, ..sw };
+        if sw.plan.is_some() && sw.phase != Phase::Shift {
+            return self.walk_swing(world, &sw, heading);
+        }
         let (leg, other) = (Leg::of(sw.side), Leg::of(1 - sw.side));
         let Some(st) = self.ankle(world, other.ankle) else {
             return Posture::default();
@@ -109,6 +112,9 @@ impl Person {
         let posture = self.swung(world, &sw, (target, cop), st, &stance, back);
         let touching = self.ground_under(world, leg.foot).is_some();
         let aloft = sw.aloft || !touching;
+        if sw.phase == Phase::Shift && self.walk_on(world, &sw, heading) {
+            return posture;
+        }
         if sw.phase == Phase::Shift {
             let (xi, _) = self.whole_capture(world, sw.ground);
             if sw.t < SETTLE
@@ -177,7 +183,10 @@ impl Person {
     /// step lands [`SHORT`] of the capture point carried to touchdown about the stance foot's edge; the closing step
     /// lands beside the stance foot, and while the weight shifts the rear foot stays where it is, the stance foot's
     /// centre of pressure holding the capture point to its quiet-stance point.
-    fn aim(&self, world: &World, sw: &Swing, st: DVec3, heading: DVec3, stance: &Stance) -> (DVec3, DVec3) {
+    pub(crate) fn aim(&self, world: &World, sw: &Swing, st: DVec3, heading: DVec3, stance: &Stance) -> (DVec3, DVec3) {
+        if let Some(aimed) = self.walk_aim(world, sw, st, heading, stance) {
+            return aimed;
+        }
         let (xi, w) = self.whole_capture(world, sw.ground);
         let base = flat(st);
         // Across the heading, the stance foot's centre of pressure holds the capture point over its ankle within the
@@ -227,7 +236,7 @@ impl Person {
 
     /// The posture: the free leg's hip and knee by the swing's phase, its foot level; the stance hip holding the
     /// pelvis upright; the stance foot carrying the weight through `cop`.
-    fn swung(
+    pub(crate) fn swung(
         &mut self,
         world: &World,
         sw: &Swing,

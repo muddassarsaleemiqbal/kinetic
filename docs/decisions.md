@@ -17177,3 +17177,56 @@ nose stays out of the ground and clears it by 6 cm at the probes.
 **Estimates (no public source in hand):** the elbow's pole (down, 0.3 back, 0.4 out) and the knee's (forward, 0.1
 out); the palm's grip point halfway along the hand; the walk ratio scaled with stature (0.0064 m·min at 1.755 m, the
 figure itself from memory); the slowest walk 0.3 m/s; the 2 cm-in-1 cm edge; the 1 cm kept from a level's edges.
+
+## 416. Walking in the world: planned footfalls, the swing on its path in time, the stance foot steering the capture point (plan 1.34, part 2) (2026-12-18)
+
+**Context.** §415 gives a parametric gait and a footfall plan; plan 1.34's first item is a walk in physics on the
+fifteen-body tree of §345, the standing law and capture steps of §361–§378 working underneath.
+
+**Decision.** `Person::walking_posture(world, heading, speed, ground)` (`kn-couple-person`'s `walk`), the ground a
+height function from the caller (the world has no ray query, and `kn-physics` is not edited):
+- **Launch.** From standing the standing law's quiet-stance point is moved 0.15 m ahead and the legs press the first
+  swing foot, as a capture step's reaction; the right foot lifts once the capture point is 0.10 m past the ankles
+  (at most 1 s), for half a step.
+- **Each step** is a swing to a footfall the plan gives, a step's length ahead of the stance ankle. The free ankle
+  follows `kn-person-motion`'s swing path in time (`s = t / T_swing`), placed in the world by §361's leg solution,
+  the foot level; a touch counts as the footfall only past half the swing, and once the path ends the ankle is
+  aimed 2 cm into the ground over 0.1 s. The phased swing of a capture step, tried first, threw the foot up to
+  0.46 m (its hip swinging at strength with the knee reaching out) and came down late.
+- **The stance foot steers the capture point** to a goal at the footfall's planned time: `p = (ξ* − ξ e^{ωt}) /
+  (1 − e^{ωt})`, clamped to the sole (Englsberger et al. 2015). The goal lies past the footfall by the periodic
+  offset `vT / (e^{ωT} − 1)` (`kn-person-balance`'s `walk_offset`) plus 0.10 m that the touchdown's collision takes
+  (§361's measured 0.09–0.15 m).
+- **Across the heading the foot is placed by the capture point** (Hof 2008): where it will be at touchdown plus the
+  periodic margin `w / (e^{ωT} + 1)`, between 0.08 and 0.40 m from the stance foot, decided over the first half of
+  the swing and then held. With the plan's fixed width alone the feet drifted 0.2 m to one side in 6 s and crossed;
+  re-aimed to the end, the steep late extrapolation swung the foot from side to side at speed.
+- **Double support.** At touchdown the weight goes to the new foot, the rear foot resting where it is for the rest of
+  the step time, its centre of pressure already steering for the next step; then it lifts. The swing is held to at
+  most 0.44 s and the double support takes the rest of a slower cadence (swing time changes little with speed; Perry
+  & Burnfield 2010): with the swing at 0.8 of the step, walks under 0.7 m/s fell.
+- **Stopping and refusals.** At speed zero no further step is planned; the step under way lands and the rear foot
+  closes up as after a capture step. The plan looks one step past the one it plans: a step after it that the
+  envelope refuses (a mantle, a drop, a face) stops the walk now, and the refusal holds until the command is let go,
+  so a held command does not walk on into the face.
+
+**Checked** (240 Hz, one substep, level concrete, 8 s from standing): 0.5 m/s walks at 0.52 m/s, 1.0 at 0.92, 1.3
+at 1.04, the pelvis never below 0.91 of its standing height; every command from 0.4 to 1.4 m/s walks 8 s without
+falling, the speed reached levelling at about 1.05 m/s from 1.2 m/s up (the swing lands late, about 0.6 s a step
+where 0.5 is planned); 1.5 m/s and over fall. Stopping from 1.0 m/s: still within 3 s, 0.41 m past the command.
+PER-05's 480 mm block 2 m ahead at 1.0 m/s: the plan refuses it as a mantle, and the person stops 1 m short and
+stands still.
+
+**Left.**
+- **Slopes.** At ±5° and ±10° the walk falls within 3 s: uphill the body stalls over the stance foot and falls back
+  (no push-off from the trailing leg supplies the climb's work; 0.10 to 0.20 m of collision lead changes nothing),
+  downhill it runs on and falls forward. `walks_on_slopes` is ignored with these numbers.
+- **Stairs (PER-05's climb).** Up 180 mm stairs at 0.6 m/s the person falls at the first riser (centre of mass at
+  (0.80, 0.23) m after 8 s); `per05_climbs_180_stairs` is ignored. The plan's half of PER-05 (one tread a step, the
+  0.400 m boundary) is §415's.
+- Speeds past 1.1 m/s are not reached, and the double support carries no weight on the rear foot (it rests while
+  the front foot alone steers): a shared double support and a push-off are what the slope and the stairs need.
+
+**Estimates (no public source in hand):** the launch's 0.15 m and 0.10 m, its 1 s and half step; the least double
+support 0.10 s; the 0.10 m collision lead; the lateral 0.08–0.40 m and the hold from half the swing; the swing's
+longest 0.44 s; the 2 cm press over 0.1 s; a touch counting from half the swing.

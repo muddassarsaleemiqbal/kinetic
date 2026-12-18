@@ -6,6 +6,7 @@ mod jump;
 mod lean;
 mod push;
 mod stand;
+mod walk;
 mod water;
 
 use kn_math::DVec3;

@@ -1,0 +1,80 @@
+//! A walking step's swing: the free ankle along its planned path in time, the stance foot steering the capture point.
+
+use kn_math::{DVec3, det};
+use kn_person_balance::lipm::Stance;
+use kn_physics::World;
+
+use crate::hold::Posture;
+use crate::leg::Leg;
+use crate::rig::Person;
+use crate::step::{Gait, Phase, Swing, minimum_jerk};
+
+/// How far below the ground the ankle is aimed once the path has ended, so the foot meets it, m (as a capture
+/// step's, §361).
+const PRESS: f64 = 0.02;
+/// How long the press takes to come in once the path has ended, s.
+const PRESSING: f64 = 0.1;
+/// The share of the swing before which a touch is a scuff, not a footfall.
+const LANDS_FROM: f64 = 0.5;
+/// The share of the swing after which the foot's placement across the heading is held (estimate, §416).
+const HOLD_FROM: f64 = 0.5;
+/// The longest a walking swing may last, over its planned time, before it is counted down.
+const LONGEST: f64 = 3.0;
+
+impl Person {
+    /// The posture of a walking swing, and the swing moved on by a step of the world: the free leg placed in the
+    /// world on the ankle's planned path at its time (`kn-person-motion`'s swing path), the foot level; the stance
+    /// foot as a capture step's, its centre of pressure from [`Self::walk_aim`]. It lands at the free foot's first
+    /// touch past half its time.
+    pub(crate) fn walk_swing(&mut self, world: &World, sw: &Swing, heading: DVec3) -> Posture {
+        let (Some(path), Some(walk)) = (sw.plan, self.walk) else {
+            return Posture::default();
+        };
+        let stance = Stance::of(&self.layout);
+        let dt = world.settings().step.value();
+        let (leg, other) = (Leg::of(sw.side), Leg::of(1 - sw.side));
+        let Some(st) = self.ankle(world, other.ankle) else {
+            return Posture::default();
+        };
+        let time = det::max(walk.cadence.swing.value(), dt);
+        let s = sw.t / time;
+        let phase = if s < LANDS_FROM { Phase::Tuck } else { Phase::Lower };
+        let sw = Swing { phase, ..*sw };
+        let (target, cop) = self.aim(world, &sw, st, heading, &stance);
+        // The placement across is decided by the first part of the swing and then held, so the capture point's
+        // extrapolation, steep late in a swing, does not swing the foot from side to side as it comes down.
+        let across = DVec3::Y.cross(heading);
+        let base = DVec3::new(st.x, 0.0, st.z);
+        let (target, aside) = if s < HOLD_FROM {
+            (target, across * (target - base).dot(across))
+        } else {
+            (target + across * (sw.aside - across * (target - base).dot(across)).dot(across), sw.aside)
+        };
+        let sw = Swing { aside, ..sw };
+        let mut posture = self.swung(world, &sw, (target, cop), st, &stance, false);
+        // The plan's footfall moved across to where the capture point places it, the move shared along the path.
+        let shift = target - DVec3::new(path.to.x, 0.0, path.to.z);
+        let ankle = if s < 1.0 {
+            path.at(s) + shift * minimum_jerk(s)
+        } else {
+            path.to + shift - DVec3::Y * (PRESS * minimum_jerk((sw.t - time) / PRESSING))
+        };
+        if let Some((hip, knee)) = self.bend_to(world, leg, ankle).and_then(|b| self.bend_offsets(world, leg, b)) {
+            if let Some(o) = posture.offsets.get_mut(leg.hip.index()) {
+                *o = hip;
+            }
+            if let Some(o) = posture.offsets.get_mut(leg.knee.index()) {
+                *o = knee;
+            }
+        }
+        let touching = self.ground_under(world, leg.foot).is_some();
+        let aloft = sw.aloft || !touching;
+        let next = Swing { t: sw.t + dt, aloft, ..sw };
+        if (aloft && phase == Phase::Lower && touching) || s > LONGEST {
+            self.touch_down(world, &next);
+        } else {
+            self.gait = Gait::Swinging(next);
+        }
+        posture
+    }
+}

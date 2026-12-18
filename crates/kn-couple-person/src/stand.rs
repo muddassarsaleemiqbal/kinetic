@@ -121,7 +121,7 @@ impl Person {
         let shift = self.support.feed.dot(heading) / (omega * omega);
         let rate = if dt > 0.0 { (shift - self.support.shift) / dt } else { 0.0 };
         self.support.shift = shift;
-        let target = stance.lead.value() + shift;
+        let target = stance.lead.value() + shift + self.lean;
         let p = det::clamp(xi - shift - rate / omega + GAIN * (xi - target), heel, toe);
         let (shares, offsets) = self.across_feet(world, heading, (ankles, com, rel, omega));
         let weight = stance.mass.value() * G;
