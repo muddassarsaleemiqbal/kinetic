@@ -1,0 +1,196 @@
+//! Stepping a rotor: sub-intervals, the blades' flap and the inflow, and the averaged wrench on the hub.
+
+use core::f64::consts::{PI, TAU};
+
+use kn_aero_surface::Wrench;
+use kn_math::{DVec3, det};
+use kn_units::Seconds;
+
+use super::element::{Air, Loads};
+use super::{Controls, Flap, Hub, Motion, Rotor, State};
+use crate::{Propagator, ground};
+
+/// The most azimuth a sub-interval may cover, rad.
+const PIECE: f64 = 0.30;
+
+/// The flap's linear part and what the rest of its equation needs.
+struct Flapping {
+    propagator: Propagator,
+    damping: f64,
+    stiffness: f64,
+    inertia: f64,
+    spring: f64,
+    stop: f64,
+    rate: DVec3,
+    acceleration: DVec3,
+    spin: f64,
+}
+
+impl Flapping {
+    /// The flap's acceleration from the loads, less the hub's inertial terms and the spring, then the part the
+    /// propagator does not take exactly: `g = β̈ + c β̇ + ω² β`.
+    fn forcing(&self, loads: &Loads, psi: f64, beta: f64, flap: Flap) -> f64 {
+        let (sin_psi, cos_psi) = det::sin_cos(psi);
+        let radial = DVec3::new(cos_psi, sin_psi, 0.0);
+        let axis = DVec3::new(sin_psi, -cos_psi, 0.0);
+        let (sin_beta, cos_beta) = det::sin_cos(beta);
+        let along = radial * cos_beta + DVec3::Z * sin_beta;
+        let normal = DVec3::Z * cos_beta - radial * sin_beta;
+        let total = self.rate + DVec3::Z * self.spin;
+        let inertial =
+            self.acceleration.dot(axis) + self.rate.dot(total.cross(axis)) + total.dot(along) * total.dot(normal);
+        let accel = loads.hinge / self.inertia - inertial - self.spring * flap.angle;
+        accel + self.damping * flap.rate + self.stiffness * flap.angle
+    }
+
+    /// One flap degree of freedom over the sub-interval, held at its stops.
+    fn advance(&self, flap: Flap, forcing: f64) -> Flap {
+        let (angle, rate) = self.propagator.apply(flap.angle, flap.rate, forcing);
+        if angle > self.stop {
+            Flap { angle: self.stop, rate: det::min(rate, 0.0) }
+        } else if angle < -self.stop {
+            Flap { angle: -self.stop, rate: det::max(rate, 0.0) }
+        } else {
+            Flap { angle, rate }
+        }
+    }
+}
+
+impl State {
+    /// Steps the rotor by `dt` and returns the air's mean wrench on the hub over it, in hub axes about the hub centre.
+    /// The moment's `z` is the air's torque on the shaft (negative while the rotor is driven).
+    pub fn step(&mut self, rotor: &Rotor, motion: &Motion, controls: &Controls, dt: Seconds) -> Wrench {
+        let radius = rotor.blade.radius.value();
+        let spin = det::max(motion.spin.value(), 0.0);
+        let scale = det::max(spin * radius, 1.0);
+        let ratio = self.scale / scale;
+        self.inflow.states = self.inflow.states.map(|s| s * ratio);
+        self.scale = scale;
+        let pieces = det::max(1.0, (spin * dt.value() / PIECE).ceil());
+        let h = dt.value() / pieces;
+        let flapping = flapping(rotor, motion, h);
+        let mut total = Wrench::default();
+        let mut done = 0.0;
+        while done < pieces - 0.5 {
+            let wrench = self.piece(rotor, motion, controls, &flapping, h);
+            total.force += wrench.force / pieces;
+            total.moment += wrench.moment / pieces;
+            done += 1.0;
+        }
+        self.azimuth = kn_units::Radians::new(self.azimuth.value().rem_euclid(TAU));
+        total
+    }
+
+    /// One sub-interval of `h` seconds.
+    fn piece(&mut self, rotor: &Rotor, motion: &Motion, controls: &Controls, flapping: &Flapping, h: f64) -> Wrench {
+        let mid = self.azimuth.value() + 0.5 * flapping.spin * h;
+        let (mu, climb) = self.wind(motion);
+        let mut inflow = self.inflow;
+        inflow.step(self.forcing, mu, climb, 0.5 * self.scale * h / rotor.blade.radius.value());
+        let air = Air {
+            rotor,
+            controls,
+            section: rotor.blade.effective(),
+            air: motion.air,
+            rate: motion.rate,
+            spin: flapping.spin,
+            density: motion.density.value(),
+            sound: motion.sound.value(),
+            inflow,
+            scale: self.scale * self.ground(rotor, motion),
+            wind: det::atan2(motion.air.y, motion.air.x),
+        };
+        let precone = rotor.precone.value();
+        let count = rotor.blade.count;
+        let spacing = TAU / f64::from(count.max(1));
+        let mut sum = Loads::default();
+        let mut add = |loads: &Loads, psi: f64, hinged: bool| {
+            let axis = DVec3::new(det::sin(psi), -det::cos(psi), 0.0);
+            sum.force += loads.force;
+            sum.moment += if hinged { loads.moment - axis * loads.moment.dot(axis) } else { loads.moment };
+            sum.thrust += loads.thrust;
+            sum.sine += loads.sine;
+            sum.cosine += loads.cosine;
+        };
+        match rotor.hub {
+            Hub::Rigid => {
+                for b in 0..count {
+                    let psi = mid + spacing * f64::from(b);
+                    add(&air.blade(psi, precone, 0.0), psi, false);
+                }
+            }
+            Hub::Articulated => {
+                let mut b = 0.0;
+                for flap in &mut self.flaps {
+                    let psi = mid + spacing * b;
+                    let half = Flap { angle: flap.angle + 0.5 * h * flap.rate, rate: flap.rate };
+                    let loads = air.blade(psi, precone + half.angle, half.rate);
+                    let forcing = flapping.forcing(&loads, psi, precone + half.angle, half);
+                    *flap = flapping.advance(*flap, forcing);
+                    add(&loads, psi, true);
+                    b += 1.0;
+                }
+            }
+            Hub::Teetering => {
+                if let Some(flap) = self.flaps.first_mut() {
+                    let half = Flap { angle: flap.angle + 0.5 * h * flap.rate, rate: flap.rate };
+                    let mirror = Flap { angle: -half.angle, rate: -half.rate };
+                    let one = air.blade(mid, precone + half.angle, half.rate);
+                    let two = air.blade(mid + PI, precone + mirror.angle, mirror.rate);
+                    let g1 = flapping.forcing(&one, mid, precone + half.angle, half);
+                    let g2 = flapping.forcing(&two, mid + PI, precone + mirror.angle, mirror);
+                    *flap = flapping.advance(*flap, 0.5 * (g1 - g2));
+                    add(&one, mid, true);
+                    add(&two, mid + PI, true);
+                }
+            }
+        }
+        self.advance_inflow(rotor, motion, &sum, inflow.states[0], h);
+        self.azimuth = kn_units::Radians::new(self.azimuth.value() + flapping.spin * h);
+        Wrench { force: sum.force, moment: sum.moment }
+    }
+
+    /// Cheeseman and Bennett's factor on the induced inflow near the ground.
+    fn ground(&self, rotor: &Rotor, motion: &Motion) -> f64 {
+        motion.height.map_or(1.0, |height| {
+            let induced = det::max(self.inflow.states[0] * self.scale, 1.0e-3);
+            let forward = det::hypot(motion.air.x, motion.air.y) / induced;
+            ground::induced_ratio(height.value() / rotor.blade.radius.value(), forward)
+        })
+    }
+
+    /// The inflow over the sub-interval, forced by the blades' thrust and its first moments, its mass flow read at
+    /// the midpoint's mean inflow `about`.
+    fn advance_inflow(&mut self, rotor: &Rotor, motion: &Motion, sum: &Loads, about: f64, h: f64) {
+        let norm = motion.density.value() * rotor.blade.disc() * self.scale * self.scale;
+        self.forcing = if norm > 0.0 { [sum.thrust / norm, sum.sine / norm, sum.cosine / norm] } else { [0.0; 3] };
+        let (mu, climb) = self.wind(motion);
+        self.inflow.step_about(about, self.forcing, mu, climb, self.scale * h / rotor.blade.radius.value());
+    }
+
+    /// The advance ratio and the climb inflow, over the inflow's scale.
+    fn wind(&self, motion: &Motion) -> (f64, f64) {
+        (det::hypot(motion.air.x, motion.air.y) / self.scale, -motion.air.z / self.scale)
+    }
+}
+
+/// The flap's linear coefficients over a sub-interval of `h` seconds.
+fn flapping(rotor: &Rotor, motion: &Motion, h: f64) -> Flapping {
+    let spin = det::max(motion.spin.value(), 0.0);
+    let lock = rotor.lock(motion.density);
+    let inertia = det::max(rotor.inertia.value(), 1.0e-9);
+    let spring = rotor.spring.value() / inertia;
+    let damping = lock * spin / 8.0;
+    let stiffness = spin * spin * (1.0 + lock * rotor.pitch_flap / 8.0) + spring;
+    Flapping {
+        propagator: Propagator::new(damping, stiffness, h),
+        damping,
+        stiffness,
+        inertia,
+        spring,
+        stop: rotor.stop.value(),
+        rate: motion.rate,
+        acceleration: motion.acceleration,
+        spin,
+    }
+}

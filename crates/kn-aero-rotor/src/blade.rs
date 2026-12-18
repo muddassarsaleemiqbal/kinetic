@@ -88,7 +88,18 @@ impl Blade {
     /// The stations the blade is read at: `(r, weight)` with the radius as a fraction of `R` and the weights summing
     /// to the lifting span `1 − r₀`, eight Gauss–Legendre points (§4.2's `N_r = 8`).
     pub(crate) fn stations(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
-        let half = 0.5 * (1.0 - self.root);
-        GAUSS.iter().map(move |&(x, w)| (self.root + half * (x + 1.0), half * w))
+        span(&GAUSS, self.root, 1.0)
     }
+}
+
+/// Two-point Gauss–Legendre nodes and weights on `[−1, 1]`, `±1/√3` (Abramowitz and Stegun 1964, table 25.4).
+pub(crate) const GAUSS_2: [(f64, f64); 2] = [(-0.577_350_269_189_625_8, 1.0), (0.577_350_269_189_625_8, 1.0)];
+
+/// The eight-point rule.
+pub(crate) const GAUSS_8: &[(f64, f64)] = &GAUSS;
+
+/// A Gauss–Legendre `rule` mapped onto `[from, to]`: `(r, weight)` with the weights summing to `to − from`.
+pub(crate) fn span(rule: &[(f64, f64)], from: f64, to: f64) -> impl Iterator<Item = (f64, f64)> + '_ {
+    let half = 0.5 * (to - from);
+    rule.iter().map(move |&(x, w)| (from + half * (x + 1.0), half * w))
 }

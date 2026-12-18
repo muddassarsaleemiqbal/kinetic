@@ -1,0 +1,235 @@
+//! The rotor stepped in time against hand calculations: uniform inflow in hover, a free disc that stays put in space
+//! while its hub pitches, and AERO-06's inflow lag and flapping phase.
+
+use core::f64::consts::{PI, TAU};
+
+use kn_aero_surface::Section;
+use kn_math::DVec3;
+use kn_units::{KilogramMetersSquared, KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMetersPerRadian};
+use kn_units::{Radians, RadiansPerSecond, Seconds};
+
+use super::{Controls, Hub, Motion, Rotor, State};
+use crate::{Blade, MASS_MEAN, MEASURED_SLOPE, Twist};
+
+const RATE: f64 = 1.0 / 240.0;
+
+/// NACA 0012 as AERO-04 flies it (see the hover checks).
+fn naca_0012() -> Section {
+    Section {
+        lift_slope: 5.73,
+        zero_lift: Radians::new(0.0),
+        lift_max: 1.4,
+        lift_min: -1.4,
+        drag_min: 0.01,
+        drag_lift: 0.0,
+        moment: 0.0,
+        thickness: 0.12,
+        aspect: 1.0e3,
+    }
+}
+
+/// AERO-04's rotor: two blades of R 3.85 m and c 0.18 m, −8° twist, with a Lock number of 8.
+fn light(hub: Hub) -> Rotor {
+    let blade = Blade {
+        radius: Meters::new(3.85),
+        chord: Meters::new(0.18),
+        count: 2,
+        root: 0.1,
+        twist: Twist::Linear(Radians::new(-8.0_f64.to_radians())),
+        section: naca_0012(),
+        slope: MEASURED_SLOPE,
+    };
+    let mut rotor = Rotor {
+        blade,
+        hub,
+        inertia: KilogramMetersSquared::new(1.0),
+        spring: NewtonMetersPerRadian::new(0.0),
+        precone: Radians::new(0.0),
+        pitch_flap: 0.0,
+        stop: Radians::new(0.3),
+        tip: super::tip_factor(2, 0.0035),
+    };
+    rotor.inertia = KilogramMetersSquared::new(rotor.lock(KilogramsPerCubicMeter::new(1.225)) / 8.0);
+    rotor
+}
+
+fn hover(spin: f64) -> Motion {
+    Motion {
+        air: DVec3::ZERO,
+        rate: DVec3::ZERO,
+        acceleration: DVec3::ZERO,
+        spin: RadiansPerSecond::new(spin),
+        density: KilogramsPerCubicMeter::new(1.225),
+        sound: MetersPerSecond::new(340.3),
+        height: None,
+    }
+}
+
+fn collective(theta: f64) -> Controls {
+    Controls { collective: Radians::new(theta), ..Controls::default() }
+}
+
+/// Steps for `time` seconds at 240 Hz, handing each step's wrench and state to `each`.
+fn run(
+    state: &mut State,
+    rotor: &Rotor,
+    motion: &Motion,
+    controls: &Controls,
+    time: f64,
+    mut each: impl FnMut(f64, &State, DVec3),
+) {
+    let mut t = 0.0;
+    while t < time - 0.5 * RATE {
+        let wrench = state.step(rotor, motion, controls, Seconds::new(RATE));
+        t += RATE;
+        each(t, state, wrench.force);
+    }
+}
+
+/// The thrust coefficient with the inflow frozen at its present value (a step too short to move it).
+fn frozen(state: &State, rotor: &Rotor, motion: &Motion, controls: &Controls, lambda: f64) -> f64 {
+    let mut probe = state.clone();
+    probe.inflow.states[0] = lambda;
+    let force = probe.step(rotor, motion, controls, Seconds::new(1.0e-9)).force;
+    let scale = probe.scale();
+    force.z / (motion.density.value() * rotor.blade.disc() * scale * scale)
+}
+
+/// The inflow's time constant after a collective step from `from` to `to`, measured from the slope of `ln |λ₀ − λ_end|`
+/// while the gap closes from 30 % to 3 %, and the linear formula's at the end state, both in seconds.
+fn lag(from: f64, to: f64) -> (f64, f64) {
+    let rotor = light(Hub::Rigid);
+    let motion = hover(55.5);
+    let mut state = State::new(&rotor);
+    run(&mut state, &rotor, &motion, &collective(from), 4.0, |_, _, _| {});
+    let start = state.inflow.states[0];
+    let mut settled = state.clone();
+    run(&mut settled, &rotor, &motion, &collective(to), 6.0, |_, _, _| {});
+    let end = settled.inflow.states[0];
+    let epsilon = 1.0e-5;
+    let thrust = |lambda| frozen(&settled, &rotor, &motion, &collective(to), lambda);
+    let slope = (thrust(end + epsilon) - thrust(end - epsilon)) / (2.0 * epsilon);
+    let expected = MASS_MEAN / ((4.0 * end - slope) * 55.5);
+    let (mut n, mut st, mut sl, mut stt, mut stl) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    run(&mut state, &rotor, &motion, &collective(to), 1.0, |t, s, _| {
+        let gap = (end - s.inflow.states[0]) / (end - start);
+        if (0.03..=0.3).contains(&gap) {
+            let l = gap.ln();
+            (n, st, sl, stt, stl) = (n + 1.0, st + t, sl + l, stt + t * t, stl + t * l);
+        }
+    });
+    let fitted = (n * stl - st * sl) / (n * stt - st * st);
+    (-1.0 / fitted, expected)
+}
+
+/// Four rigid blades of ideal twist with no tip loss in hover: uniform inflow, so by hand (small angles)
+/// `C_T = (σ a / 4)(θ_t − λ)(1 − r₀²)` and Pitt and Peters's steady `C_T = 2 λ²`; with `σ` = 0.05, `a = 2π`, `θ_t` =
+/// 0.05 and `r₀` = 0.15, `λ` = 0.028 543 and `C_T` = 0.001 629 4. Within 0.5 %, as the hover checks' small angles.
+#[test]
+fn hover_by_hand() {
+    let count = 4;
+    let blade = Blade {
+        radius: Meters::new(1.0),
+        chord: Meters::new(0.05 * PI / f64::from(count)),
+        count,
+        root: 0.15,
+        twist: Twist::Ideal,
+        section: Section { lift_max: 9.0, lift_min: -9.0, ..Section::thin(0.01) },
+        slope: 1.0,
+    };
+    let rotor = Rotor { blade, tip: 1.0, ..light(Hub::Rigid) };
+    let motion = Motion { sound: MetersPerSecond::new(1.0e9), ..hover(10.0) };
+    let mut state = State::new(&rotor);
+    let mut thrust = 0.0;
+    run(&mut state, &rotor, &motion, &collective(0.05 / 0.75), 5.0, |_, _, f| thrust = f.z);
+    let k = 0.05 * 2.0 * PI * (1.0 - 0.15 * 0.15) / 4.0;
+    let lambda = (-k + (k * k + 8.0 * k * 0.05).sqrt()) / 4.0;
+    let expected = 2.0 * lambda * lambda;
+    let measured = thrust / (1.225 * PI * 100.0);
+    assert!((measured / expected - 1.0).abs() < 5.0e-3, "C_T {measured}, by hand {expected}");
+    assert!((state.inflow.states[0] / lambda - 1.0).abs() < 5.0e-3, "{:?}, λ {lambda}", state.inflow);
+}
+
+/// In a vacuum a disc hinged at its centre is a free gyroscope: while its hub pitches nose-up at `q` it stays put in
+/// space, so relative to the hub it tilts the other way. To first order the flap equation is then
+/// `β̈ + Ω² β = −2 q Ω sin ψ`, forced at resonance, and from rest `β = q t cos ψ − (q / Ω) cos ψ₀ sin Ω t` (rotating
+/// the disc by `−q t` about `y` lifts the blade at `ψ = 0`). At `q` = 0.01 rad/s, Ω = 30 rad/s and `t` = 2 s the tilt
+/// is 0.02 rad; the terms left out are of its cube, so within 1e-4. (At five times the tilt the gap grows 125 times.)
+#[test]
+fn a_free_disc_holds_its_plane() {
+    let (q, spin, time) = (0.01, 30.0, 2.0);
+    let rotor = Rotor { blade: Blade { count: 3, ..light(Hub::Articulated).blade }, ..light(Hub::Articulated) };
+    let motion = Motion { rate: DVec3::new(0.0, q, 0.0), density: KilogramsPerCubicMeter::new(0.0), ..hover(spin) };
+    let mut state = State::new(&rotor);
+    run(&mut state, &rotor, &motion, &Controls::default(), time, |_, _, _| {});
+    for b in 0..3 {
+        let start = TAU * f64::from(b) / 3.0;
+        let psi = state.azimuth.value() + start;
+        let expected = q * time * psi.cos() - q / spin * start.cos() * (spin * time).sin();
+        let flap = state.flap(&rotor, b);
+        assert!((flap - expected).abs() < 1.0e-4, "blade {b}: {flap} against {expected}");
+    }
+}
+
+/// AERO-06, collective: after a 2° step from 9°, λ₀ closes on its new value at Pitt and Peters's time constant with
+/// the blades' own feedback, `τ = M₁₁ / ((4 λ₀ − ∂C_T/∂λ₀) Ω)` (Peters and HaQuang 1988; Leishman 2006 §10.4), with
+/// `∂C_T/∂λ₀` the model's own at the new state (about `−σ a / 4`). Measured from the tail's exponential, within 3 %.
+#[test]
+fn aero_06_inflow_time_constant() {
+    for step in [0.1_f64, 2.0] {
+        let (measured, expected) = lag(0.157, 0.157 + step.to_radians());
+        assert!((measured / expected - 1.0).abs() < 0.03, "{step}°: τ {measured} s against {expected} s");
+    }
+}
+
+/// AERO-06, cyclic: with a free hinge at the shaft the flap answers 1/rev pitch at resonance, so the tip path plane
+/// lags the pitch by 90°: `θ_1s` = 2° (pitch highest at ψ = 90°) puts the highest flap at ψ = 180°. Fitted over 20
+/// revolutions at 240 Hz, within ±3°.
+#[test]
+fn aero_06_flap_lags_pitch_by_a_quarter_turn() {
+    let rotor = light(Hub::Articulated);
+    let motion = hover(55.5);
+    let controls = Controls { sine: Radians::new(2.0_f64.to_radians()), ..collective(0.157) };
+    let mut state = State::new(&rotor);
+    run(&mut state, &rotor, &motion, &controls, 3.0, |_, _, _| {});
+    // Least squares of β = b₀ + b_c cos ψ + b_s sin ψ over (ψ, β) samples of the first blade.
+    let mut normal = [[0.0; 3]; 3];
+    let mut right = [0.0; 3];
+    run(&mut state, &rotor, &motion, &controls, 20.0 * TAU / 55.5, |_, s, _| {
+        let psi = s.azimuth.value();
+        let basis = [1.0, psi.cos(), psi.sin()];
+        let beta = s.flap(&rotor, 0);
+        for (row, &bi) in normal.iter_mut().zip(&basis) {
+            for (cell, &bj) in row.iter_mut().zip(&basis) {
+                *cell += bi * bj;
+            }
+        }
+        for (cell, &bi) in right.iter_mut().zip(&basis) {
+            *cell += bi * beta;
+        }
+    });
+    let [b0, bc, bs] = solve(normal, right);
+    let highest = bs.atan2(bc).to_degrees().rem_euclid(360.0);
+    assert!((highest - 180.0).abs() < 3.0, "highest flap at {highest}° (coning {b0}, b_c {bc}, b_s {bs})");
+    // About 2° of tilt for 2° of cyclic: the free hinge gives equal and opposite tilt, `b_c = −θ_1s`.
+    assert!((bc.hypot(bs).to_degrees() - 2.0).abs() < 0.2, "tilt {}°", bc.hypot(bs).to_degrees());
+}
+
+/// A 3×3 linear solve by Cramer's rule.
+fn solve(m: [[f64; 3]; 3], r: [f64; 3]) -> [f64; 3] {
+    let det = |a: [[f64; 3]; 3]| {
+        let [[a, b, c], [d, e, f], [g, h, i]] = a;
+        a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+    };
+    let whole = det(m);
+    let column = |k: usize| {
+        let mut a = m;
+        for (row, &value) in a.iter_mut().zip(&r) {
+            if let Some(cell) = row.get_mut(k) {
+                *cell = value;
+            }
+        }
+        det(a) / whole
+    };
+    [column(0), column(1), column(2)]
+}

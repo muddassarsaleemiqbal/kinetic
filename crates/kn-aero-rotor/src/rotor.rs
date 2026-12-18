@@ -1,0 +1,179 @@
+//! A whole rotor stepped in time: each blade's elements in the hub's own axes, the blades' flap, Pitt and Peters's
+//! inflow, and the wrench the air puts on the hub (§4.3, §4.4).
+//!
+//! - **Hub axes:** `x` aft, `y` to starboard, `z` up the shaft; the rotor turns anticlockwise seen from above, and the
+//!   azimuth `ψ` is measured from `x`, so `ψ = 0` points downstream in forward flight and the advancing blade is at
+//!   `ψ = 90°`. A rotor that turns the other way is the same rotor in a mirrored frame.
+//! - **The blade:** a rigid rod hinged on the shaft (no hinge offset), flapping by `β` about `a = −e_T`; its element
+//!   at `r R` sits at `p = r R s` with `s = cos β e_R + sin β z`, and its normal is `n = −sin β e_R + cos β z`. The
+//!   air at the element is the hub's air, less the induced inflow, `ω_h × p`, `Ω z × p` and the flap's `r R β̇ n`
+//!   (Johnson 2013 ch. 5's kinematics, taken whole rather than to small angles).
+//! - **The flap equation,** a rod's exact rotation about its hinge in a hub turning at `ω_h`:
+//!   `I (β̈ + ω̇_h · a + ω_h · ((ω_h + Ω z) × a) + (ω · s)(ω · n)) = M_a − K (β − β_p)`, `ω = ω_h + Ω z`. With the hub
+//!   at rest the last term is the centrifugal stiffness `Ω² sin β cos β`; with it pitching it holds the gyroscopic
+//!   moments that tilt the disc. It is stepped by [`crate::Propagator`] with the aerodynamic damping `γ Ω / 8` and the
+//!   stiffness `Ω² (1 + γ K_p / 8) + K / I` taken exactly and the rest held at the sub-interval's midpoint.
+//! - **The hub:** [`Hub::Rigid`] holds every blade at the precone; [`Hub::Articulated`] flaps each on its own;
+//!   [`Hub::Teetering`] is two blades on one beam, `β₁ = β_p + β_t` and `β₂ = β_p − β_t`, with `β̈_t` the mean of the
+//!   two blades' own accelerations taken with opposite signs. A hinge carries no moment about its own axis, so that
+//!   part of the blades' moment does not reach the hub.
+//! - **Tip loss:** inside `B R` the elements lift and drag; outside it they only drag (Leishman 2006 §3.3.3).
+//! - **Sub-intervals:** a step is cut into `⌈Ω h / 0.3⌉` pieces, each read at its midpoint: the azimuth, each flap
+//!   carried half a piece at its rate, and the inflow carried half a piece under the last piece's forcing. The blades'
+//!   loads there force the whole piece.
+
+#[cfg(test)]
+mod tests;
+
+mod element;
+mod step;
+
+use kn_math::DVec3;
+use kn_math::det;
+use kn_units::{KilogramMetersSquared, KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMetersPerRadian};
+use kn_units::{Radians, RadiansPerSecond};
+
+use crate::{Blade, Inflow};
+
+/// How the blades are held on the shaft.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hub {
+    /// No flapping: every blade stays at the precone (a propeller, a stiff tail rotor).
+    Rigid,
+    /// Each blade flaps on its own hinge at the shaft.
+    Articulated,
+    /// Two blades on one beam, teetering about the shaft.
+    Teetering,
+}
+
+/// A rotor: its blades and how they are held.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rotor {
+    /// The blades.
+    pub blade: Blade,
+    /// The hub.
+    pub hub: Hub,
+    /// One blade's moment of inertia about its flap hinge.
+    pub inertia: KilogramMetersSquared,
+    /// Each blade's flap spring (zero for a free hinge).
+    pub spring: NewtonMetersPerRadian,
+    /// The angle the blades are set up at, and the spring's rest angle.
+    pub precone: Radians,
+    /// Pitch–flap coupling `K_p = tan δ₃`: pitch falls by `K_p` for each radian of flap.
+    pub pitch_flap: f64,
+    /// How far a blade (or the teetering beam) can flap either way from the precone before it meets its stop.
+    pub stop: Radians,
+    /// The tip-loss factor `B`: outside `B R` the blades only drag. See [`tip_factor`].
+    pub tip: f64,
+}
+
+/// Leishman's (2006, eq. 3.82) tip-loss factor `B = 1 − √(2 C_T) / N_b` for a rotor designed to `thrust_coefficient`.
+#[must_use]
+pub fn tip_factor(count: u32, thrust_coefficient: f64) -> f64 {
+    1.0 - det::sqrt(2.0 * det::max(thrust_coefficient, 0.0)) / f64::from(count.max(1))
+}
+
+impl Rotor {
+    /// The Lock number `γ = ρ a c R⁴ / I`, the ratio of the blade's aerodynamic to its inertial flap moments.
+    #[must_use]
+    pub fn lock(&self, density: KilogramsPerCubicMeter) -> f64 {
+        let slope = self.blade.effective().lift_slope;
+        let r = self.blade.radius.value();
+        density.value() * slope * self.blade.chord.value() * r * r * r * r / det::max(self.inertia.value(), 1.0e-9)
+    }
+}
+
+/// The air and the hub's motion a rotor is stepped in, all in hub axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Motion {
+    /// The air's velocity relative to the hub, m/s (a hub climbing at 5 m/s sees `z = −5`).
+    pub air: DVec3,
+    /// The hub's angular velocity, rad/s.
+    pub rate: DVec3,
+    /// The hub's angular acceleration, rad/s².
+    pub acceleration: DVec3,
+    /// The shaft's speed `Ω`, anticlockwise from above; a negative speed is read as stopped.
+    pub spin: RadiansPerSecond,
+    /// The air's density.
+    pub density: KilogramsPerCubicMeter,
+    /// The speed of sound.
+    pub sound: MetersPerSecond,
+    /// The hub's height above the ground or water, if near it (Cheeseman and Bennett, [`crate::ground`]).
+    pub height: Option<Meters>,
+}
+
+/// The swashplate's pitch: `θ = θ₀ + θ_1c cos ψ + θ_1s sin ψ` at 0.75 R, with `ψ` the blade's azimuth in hub axes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Controls {
+    /// `θ₀`.
+    pub collective: Radians,
+    /// `θ_1c`.
+    pub cosine: Radians,
+    /// `θ_1s`.
+    pub sine: Radians,
+}
+
+/// One flap degree of freedom: a blade's, or the teetering beam's.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Flap {
+    /// The angle from the precone, rad.
+    pub angle: f64,
+    /// Its rate, rad/s.
+    pub rate: f64,
+}
+
+/// A rotor's state: where the blades are, how they flap and the inflow through the disc.
+#[derive(Clone, Debug, PartialEq)]
+pub struct State {
+    /// The first blade's azimuth, in `[0, 2π)`.
+    pub azimuth: Radians,
+    /// One per blade on an articulated hub, one for a teetering beam, none on a rigid hub.
+    pub flaps: Vec<Flap>,
+    /// The inflow, over [`State::scale`].
+    pub inflow: Inflow,
+    /// The speed the inflow is over, m/s: `Ω R`, but never below 1 m/s so a stopped rotor stays finite.
+    scale: f64,
+    /// The inflow's last forcing, which carries it to each sub-interval's midpoint before the blades read it.
+    forcing: [f64; 3],
+}
+
+impl State {
+    /// A rotor at rest: blades at the precone and no inflow.
+    #[must_use]
+    pub fn new(rotor: &Rotor) -> Self {
+        let count = match rotor.hub {
+            Hub::Rigid => 0,
+            Hub::Articulated => rotor.blade.count,
+            Hub::Teetering => 1,
+        };
+        Self {
+            azimuth: Radians::new(0.0),
+            flaps: (0..count).map(|_| Flap::default()).collect(),
+            inflow: Inflow::default(),
+            scale: 1.0,
+            forcing: [0.0; 3],
+        }
+    }
+
+    /// The speed the inflow states are over, m/s.
+    #[must_use]
+    pub fn scale(&self) -> f64 {
+        self.scale
+    }
+
+    /// Blade `index`'s flap from the shaft's normal plane (precone included), rad, for drawing and for the checks.
+    #[must_use]
+    pub fn flap(&self, rotor: &Rotor, index: u32) -> f64 {
+        let precone = rotor.precone.value();
+        match rotor.hub {
+            Hub::Rigid => precone,
+            Hub::Articulated => {
+                self.flaps.get(usize::try_from(index).unwrap_or(usize::MAX)).map_or(precone, |f| precone + f.angle)
+            }
+            Hub::Teetering => {
+                let teeter = self.flaps.first().map_or(0.0, |f| f.angle);
+                if index.is_multiple_of(2) { precone + teeter } else { precone - teeter }
+            }
+        }
+    }
+}

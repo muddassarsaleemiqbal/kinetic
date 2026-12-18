@@ -12881,3 +12881,40 @@ AERO-04b: inside 10 % at 8° and 12°. AERO-05: 1.0667 and 1.3333 exactly, finit
 1.814 at −1 (Leishman 1.816), continuous at both joins, ideal autorotation at −1.772. An ideally twisted rotor matches
 the uniform-inflow hand result within 0.5 %. AERO-04c (measured hover power) waits for a published `C_P`–`C_T` set to be
 checked against its original.
+
+## 276. Rotors in time: Pitt–Peters with its mass flow read at the midpoint, an exact flap step in a moving hub, and the blades in hub axes with a tip-loss factor (plan 1.22, part 2, AERO-06) (2026-12-18)
+
+**Context.** §4.3 asks for Pitt and Peters's inflow by backward Euler at 240 Hz, §4.4 for each blade's linearised flap
+equation by an implicit midpoint rule. AERO-06 states its time constant, 47.8 ms, with the section's slope `a` = 5.73,
+not the 0.70 of it the blades now fly (§275). The rotor spike found the off-diagonal signs, the `V L⁻¹` form and the
+reversed-flow fade (`docs/research/spikes/rotor-RESULTS.md`).
+
+**Decision.**
+- **Inflow by Crank–Nicolson, with `V_T`, `V_m` and `χ` read at the sub-interval's midpoint.** The blades read the
+  inflow carried half a sub-interval under the last forcing, and the same mean inflow sets the mass flow. Read at the
+  start, the delayed half of the feedback makes AERO-06's time constant 2 % short at 240 Hz; at the midpoint it is
+  within 0.1 %. Backward Euler would add a first-order lag of its own.
+- **The vortex-ring curve sets the mean row's mass flow only in descent**, faded in over the first 0.25 `λ_h` of
+  descent and out between 2 and 2.25 `λ_h`, where the curve and momentum agree. In hover and climb momentum's own
+  `V_T = λ` moves with the inflow, which is what gives `4 λ₀` and not `2 λ₀` in the time constant.
+- **The flap equation is a rigid rod's exact rotation about a hinge on the shaft in a hub turning and accelerating
+  at any rate**, not §4.4's small-angle form: large coning, fast hub rates and the gyroscopic terms are all kept.
+  The hinge sits at the shaft (`ν_β = 1`); an offset hub's 1.03 waits for a part that has one. Its linear part,
+  damping `γ Ω / 8` and stiffness `Ω² (1 + γ K_p / 8) + K / I`, is stepped exactly (the damped oscillator's closed form,
+  a Taylor series when `ω² h²` is below 1e-4); the rest is held at the midpoint. A stop clamps the angle and kills the
+  rate into it.
+- **Each element in hub axes, by vectors:** the hub's air, the induced inflow, `ω_h × p`, `Ω z × p` and the flap rate
+  `r R β̇ n`; the section's coefficients at the element's own Mach number. Tip loss is Leishman's factor `B`, a rotor
+  parameter (`tip_factor` gives `1 − √(2 C_T) / N_b`): eight stations lift and drag inside `B R`, two only drag
+  outside it. Prandtl's form needs an inflow per annulus, which a three-state model does not have.
+- **The hub's wrench is the air's alone,** less each hinge's moment about its own axis; the blades' inertial loads
+  belong to the hub's leaf body (§4.1). A step is cut into `⌈Ω h / 0.3⌉` pieces.
+- **AERO-06 is checked against the model's own `∂C_T/∂λ₀`** at the new state, from the exponential tail of λ₀ after
+  the step (30 % to 3 % of the gap), where the response is linear; a 2° step's 63 % time is not the linear constant.
+
+**Effect.** Inflow: hover `√(C_T/2)`, Glauert's `λ_1c = (15π/32) tan(χ/2) λ₀`, both time constants, the ring curve
+in descent and the fade, by hand. Flap step: undamped, under-, critically and over-damped decay, forcing and the
+Taylor branch, by closed form to 1e-12. Rotor: four ideally twisted blades match the uniform-inflow hand result to
+0.05 %; a free disc in a pitching hub holds its plane to 3e-5 rad at 0.02 rad of tilt (the gap is cubic in the tilt);
+AERO-06's time constant +0.06 % after a 0.1° step and +0.5 % after 2° (55.2 ms against 54.9 ms; 47.8 ms with the
+uncorrected slope); 2° of cyclic tilts the disc 1.98° with the highest flap 92° after the highest pitch.

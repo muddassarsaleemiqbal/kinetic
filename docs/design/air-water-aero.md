@@ -383,6 +383,14 @@ Sources: D. H. Gaonkar and D. A. Peters, "A Review of Dynamic Inflow and Its Eff
 NASA (NTRS 19860005823), 1986; R. T. N. Chen, "A Survey of Nonuniform Inflow Models for Rotorcraft Flight Dynamics
 and Control Applications", NASA TM-102219, 1989 (*Vertica* 14(2), 1990).
 
+**As built (decision §276, plan 1.22).** `kn-aero-rotor::Inflow`, by Crank–Nicolson rather than backward Euler,
+with `V_T`, `V_m` and `χ` read at the sub-interval's midpoint so the mass flow's own feedback is not a step late
+(AERO-06 is 2 % short without it). The forcing's moments are the thrust's first moments in wind axes,
+`Σ dC_T r sin ψ_w` and `Σ dC_T r cos ψ_w`. In descent the mean row's mass flow follows §4.5's curve (faded in over
+0.25 `λ_h`, out at the windmill brake, handed back to momentum by an advance ratio of 0.7 `λ_h`); in hover and climb it
+is momentum's own. AERO-06's time constant is checked against the model's own `∂C_T/∂λ₀`: with the blades' slope at
+0.70 of the section's it is 54.9 ms, not 47.8.
+
 ### 4.4 Blade flapping, gyroscopic precession and mast bumping
 
 - **Individual blade flapping ($\beta_b$), main rotors:** Each blade integrates its 2nd-order flapping ODE at 240 Hz
@@ -403,6 +411,13 @@ and Control Applications", NASA TM-102219, 1989 (*Vertica* 14(2), 1990).
   `kn-structure` bending stress, severing the mast if abused!
 - **Visual truth (PLAN §14.1):** Each rendered blade mesh reads its exact simulated $(\psi_b, \beta_b, \theta_b)$ directly
   from the solver every frame.
+
+**As built (decision §276, plan 1.22).** `kn-aero-rotor::Rotor` and `State`. The flap equation is the exact one for a
+rigid rod hinged on the shaft in a hub turning at `ω_h`, `I (β̈ + ω̇_h · a + ω_h · ((ω_h + Ω z) × a) + (ω · s)(ω · n))
+= M_a − K (β − β_p)`, which reduces to the form above for small angles and a hinge at the shaft (`ν_β = 1`; no offset
+yet). Its linear part is stepped exactly by `Propagator`, the rest held at the midpoint, so `Ω h` is not limited by
+stability. Teetering is one beam state, `β̈_t = (β̈₁ − β̈₂)/2`. Tip loss is the factor `B`. A stop clamps the angle;
+mast bumping's loads come with the rig. The hub's wrench is the air's, less each hinge's moment about its own axis.
 
 ### 4.5 Vortex Ring State (VRS) and Autorotation
 
