@@ -1,0 +1,202 @@
+//! One genset: MECH-06's engine, its alternator through the Norton handoff, its AVR, and the shaft they share.
+
+use kn_couple_machines::{EngineMeter, GeneratorLink, MachineMeter, PowerBalance, Terminal};
+use kn_electric_machine::synchronous::{Avr, SyncMachine};
+use kn_engine::engine::{Engine, Inputs};
+use kn_math::Complex;
+use kn_net::ac::Breaker;
+use kn_net::{Domain, Handle, Network, Node};
+use kn_units::{Amps, Radians, RadiansPerSecond, Seconds};
+
+use crate::machines::specs::{GENSET_INERTIA, OMEGA_50, SET_SPEED, alternator, genset_engine, regulator};
+
+/// The balance's window, s.
+const WINDOW: f64 = 1.0;
+
+/// A set's reading.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SetReading {
+    /// Its shaft's speed, rpm.
+    pub rpm: f64,
+    /// Its electrical frequency, Hz.
+    pub hertz: f64,
+    /// Its terminal voltage, per unit of rated (forward sequence).
+    pub volts: f64,
+    /// Its active output, W.
+    pub power: f64,
+    /// Its reactive output, var.
+    pub reactive: f64,
+    /// Its field voltage, per unit.
+    pub field: f64,
+    /// Its rack, 0 to 1.
+    pub rack: f64,
+    /// Its boost, bar gauge.
+    pub boost: f64,
+    /// Its last cycle's `λ`.
+    pub lambda: f64,
+    /// Its rotor angle against its frame, degrees.
+    pub delta: f64,
+    /// Whether its breaker is closed.
+    pub closed: bool,
+}
+
+/// One genset on a farm.
+pub struct Set {
+    pub(super) engine: Engine,
+    pub(super) machine: SyncMachine,
+    pub(super) avr: Avr,
+    pub(super) link: GeneratorLink,
+    pub(super) breaker: Handle<Breaker>,
+    /// Its shaft.
+    pub(super) theta: f64,
+    pub(super) omega: f64,
+    /// Its own frame, while its breaker is open: angle and electrical frequency.
+    pub(super) own: (f64, f64),
+    pub(super) terminal: Terminal,
+    engine_meter: EngineMeter,
+    machine_meter: MachineMeter,
+    pub(super) balances: (PowerBalance, PowerBalance),
+    pub(super) reading: SetReading,
+}
+
+impl Set {
+    /// A set at `rpm` on `bus` through its own breaker, its governor's droop `droop`; `None` if its engine cannot be
+    /// built.
+    pub(super) fn new(net: &mut Network<Complex>, bus: [Node; 3], rpm: f64, droop: f64, closed: bool) -> Option<Self> {
+        let mut spec = genset_engine(droop)?;
+        let omega = rpm * core::f64::consts::PI / 30.0;
+        if let Some(g) = spec.governor.as_mut() {
+            g.setpoint = omega;
+        }
+        let engine = Engine::new(spec, 0.0, 101_325.0, 298.15, 363.15).ok()?;
+        let own: [Node; 3] = core::array::from_fn(|_| net.node(Domain::Electric));
+        let link = GeneratorLink::new(net, [own[0], own[1], own[2], Node::REFERENCE]);
+        // A 250 A moulded-case breaker (the set's 144 A rated current, one size up), its instantaneous release at 10 In.
+        let mut breaker = Breaker::moulded_case(
+            [own[0], own[1], own[2], bus[0], bus[1], bus[2]],
+            Amps::new(250.0),
+            Amps::new(2500.0),
+        );
+        if !closed {
+            breaker.open();
+        }
+        let breaker = net.add(breaker);
+        let books = engine.books;
+        Some(Self {
+            engine,
+            machine: SyncMachine::new(alternator(), 1.0),
+            avr: Avr::new(regulator(0.0), 1.0),
+            link,
+            breaker,
+            theta: 0.0,
+            omega,
+            own: (0.0, 2.0 * omega),
+            terminal: Terminal {
+                voltages: [Complex::ZERO; 3],
+                currents: [Complex::ZERO; 3],
+                sensitivity: Complex::ZERO,
+            },
+            engine_meter: EngineMeter::new(&books),
+            machine_meter: MachineMeter::new(),
+            balances: (PowerBalance::default(), PowerBalance::default()),
+            reading: SetReading::default(),
+        })
+    }
+
+    /// Its electrical speed, rad/s.
+    pub(super) fn electrical(&self) -> f64 {
+        f64::from(self.machine.params().poles) / 2.0 * self.omega
+    }
+
+    /// Sets its motion against `frame` (angle, electrical frequency) and stamps it.
+    pub(super) fn stamp(&mut self, net: &mut Network<Complex>, frame: (f64, f64)) {
+        self.machine.set_motion(
+            Radians::new(self.theta),
+            RadiansPerSecond::new(self.omega),
+            Radians::new(frame.0),
+            RadiansPerSecond::new(frame.1),
+        );
+        self.link.before(net, &self.machine);
+    }
+
+    /// After the network's step: the machine, the AVR, the engine and the shaft over `dt`, against `frame`.
+    pub(super) fn advance(&mut self, net: &Network<Complex>, frame: (f64, f64), dt: f64) {
+        let p = *self.machine.params();
+        let efd = self.avr.efd();
+        let h = Seconds::new(dt);
+        self.terminal = self.link.after(net, &mut self.machine, efd, h);
+        let (active, reactive) = self.terminal.power();
+        let v = self.terminal.voltage() / p.phase_voltage();
+        let nu = self.electrical() / p.rated.value();
+        self.avr.step(v, reactive / p.rating.value(), nu, h);
+        let rate = RadiansPerSecond::new(self.omega);
+        self.machine_meter.record(&self.machine, &self.terminal, rate, RadiansPerSecond::new(frame.1), h);
+        let out = self.engine.step(&Inputs::warm(self.theta, self.omega, dt, 0.0));
+        self.engine_meter.record(&out, rate, h);
+        let drive = self.machine.drive();
+        let j = GENSET_INERTIA;
+        let w = (j * self.omega + dt * (out.torque + drive.torque.value()))
+            / (j + dt * (out.damping + drive.damping.value()));
+        self.omega = if w.is_finite() { w.max(0.0) } else { 0.0 };
+        self.theta += self.omega * dt;
+        if self.engine_meter.time().value() >= WINDOW - 0.5 * dt {
+            let books = self.engine.books;
+            self.balances = (self.engine_meter.balance(&books), self.machine_meter.balance());
+            self.engine_meter = EngineMeter::new(&books);
+            self.machine_meter = MachineMeter::new();
+        }
+        let closed = net.get(self.breaker).is_some_and(Breaker::closed);
+        self.reading = SetReading {
+            rpm: self.omega * 30.0 / core::f64::consts::PI,
+            hertz: self.electrical() / (2.0 * core::f64::consts::PI),
+            volts: v,
+            power: active,
+            reactive,
+            field: self.avr.efd(),
+            rack: self.engine.rack,
+            boost: (self.engine.air.p_boost - 101_325.0) / 1e5,
+            lambda: self.engine.lambda,
+            delta: self.machine.delta().value().to_degrees(),
+            closed,
+        };
+    }
+
+    /// Its last reading.
+    #[must_use]
+    pub const fn reading(&self) -> SetReading {
+        self.reading
+    }
+
+    /// Its engine's and its alternator's balances over the last whole second.
+    #[must_use]
+    pub const fn balances(&self) -> (PowerBalance, PowerBalance) {
+        self.balances
+    }
+
+    /// Its governor's set speed, rad/s.
+    #[must_use]
+    pub fn setpoint(&self) -> f64 {
+        self.engine.governor.map_or(SET_SPEED, |g| g.setpoint)
+    }
+
+    /// Moves its governor's set speed to `omega` (rad/s).
+    pub fn set_setpoint(&mut self, omega: f64) {
+        if let Some(g) = self.engine.governor.as_mut() {
+            g.setpoint = omega;
+        }
+    }
+
+    /// Its AVR's voltage set point, per unit.
+    pub fn set_voltage(&mut self, set: f64) {
+        self.avr.settings_mut().set = set;
+    }
+
+    /// Its phase A terminal voltage phasor in its frame.
+    #[must_use]
+    pub fn phasor(&self) -> Complex {
+        self.terminal.voltages.first().copied().unwrap_or(Complex::ZERO)
+    }
+}
+
+/// The nominal electrical frequency, rad/s.
+pub(super) const NOMINAL: f64 = OMEGA_50;

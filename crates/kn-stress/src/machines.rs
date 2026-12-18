@@ -1,0 +1,14 @@
+//! The machines' benches and monster scenes (plan 1.19; `docs/design/machines.md` §5, §6.2), as plain stepped code
+//! that `kn-lab-machines` draws and the tests check. Nothing here is in [`crate::Kind::ALL`]: the core gate's
+//! scenes and their fingerprints are unchanged.
+//!
+//! - [`specs`]: the reference machines, copies of the validated cases'.
+//! - [`cold`]: bench 1's cold start (battery, starter and the 4.5 L diesel; the intake's air from `kn-atmo`).
+//! - [`farm`]: bench 2's gensets: block loads, synchronising and load sharing on `kn-net-ac`.
+//! - [`tractor`]: bench 4's powershift stepping under load behind the 4.5 L diesel on an inertia dyno ([`stand`]).
+
+pub mod cold;
+pub mod farm;
+pub mod specs;
+pub mod stand;
+pub mod tractor;

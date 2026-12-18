@@ -9,13 +9,19 @@ publish.workspace = true
 
 [dependencies]
 kn-save.workspace = true
+kn-atmo.workspace = true
 kn-couple.workspace = true
 kn-couple-lod.workspace = true
+kn-couple-machines.workspace = true
 kn-couple-terrain.workspace = true
+kn-drivetrain.workspace = true
+kn-electric-machine.workspace = true
+kn-engine.workspace = true
 kn-implicit.workspace = true
 kn-math.workspace = true
 kn-net.workspace = true
 kn-physics.workspace = true
+kn-storage.workspace = true
 kn-structure.workspace = true
 kn-terrain.workspace = true
 kn-terrain-soil.workspace = true

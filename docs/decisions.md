@@ -13833,3 +13833,58 @@ exhaust 64.6, blow-by 1.4, unburnt 2.4 kW, unaccounted under 0.005 % (MECH-05's 
 set on a 0.8 PF load through `GeneratorLink`: 91.67 kW in, 89.16 kW out (what the load took), 2.51 kW copper,
 unaccounted 7e-12 W; slipping a pole at 1 % over synchronous speed, the damper takes 2.02 kW and it still closes to
 5e-11 W.
+
+## 310. Three benches in `kn-stress::machines`: a diesel's cold start, a farm of gensets on one bus, and a powershift behind the real engine (plan 1.19, part 6) (2026-12-18)
+
+**Chosen.** The benches are plain, tested structs in `kn-stress/src/machines/` that the lab drives and the scenes
+reuse (`kn-stress` may use the couplings, machines and networks; the lab only draws):
+- **Bench 1, cold start** (`cold.rs`): MECH-06's 4.5 L diesel (governed at 800 rpm idle), soaked with its oil and
+  coolant at the day's temperature, takes its intake air from `kn-atmo` through `intake_air` (§306) and is cranked by
+  a series starter (`kn-net-dc`'s `DcMachine` with brushes) off one or two 90 Ah, 760 CCA lead-acid packs in parallel
+  through `PackLink` (§308). Glow plugs pre-heat for a set time on the same battery, then crank; the starter lets go
+  at 500 rpm. The starter's torque on the crank goes through the pinion ratio as a shaft drive; a 15 s crank with no
+  start fails.
+- **Bench 2, gensets** (`farm.rs`, `farm/set.rs`): each set is MECH-06's engine on a 1,500 rpm droop governor, AC-08's
+  100 kVA alternator with its AVR, and `GeneratorLink` (§308) behind a moulded-case breaker onto one three-phase bus
+  carrying `kn-net-ac`'s star load in ten 10 % blocks. An incoming set runs on its own frame until the IEEE 1547
+  synchroscope (`SyncCheck::IEEE_1547`: 3 % voltage, 0.1 Hz, 10°) permits closing; its synchroniser trims speed to a
+  0.05 Hz slip and voltage to the bus. Two sharing modes: plain droop, and a load-share line (each set's speed bias
+  by `sharing::share_bias`, as an isochronous load-share module would).
+- **Bench 4, tractor on a stand** (`tractor.rs`): MECH-05's engine family as a 2,200 rpm tractor engine on a 7.5 %
+  droop governor drives DT-04's 18F/6R powershift (§211) on a `Driveline` stand whose output an absorber loads. The
+  box's controller is told the engine's torque as an ECU knows it: the engine's brake torque low-passed over 0.1 s,
+  since one 240 Hz sample of a six's gas torque swings by its firing.
+
+**Why the stand and not the tractor.** The tractor's drawbar pull is the tyres' and the soil's; both wait for 1.14
+(§305). The stand shows what is the box's and the engine's: no torque hole, no stall, and the governor's reply.
+
+**Why the pull is read over 0.1 s.** On the stiff stand each firing swings the box's output torque from 712 to
+2,071 N·m around a 1,359 N·m mean (110 Hz at rated). DT-04's ≥ 70 % is a drawbar-pull figure (Renius ch. 6); the
+pull at a drawbar has passed the tyres' and the hitch's compliance, which take out a 110 Hz ripple. A step's sample
+would fail the box for the engine's firing. The window is one engine cycle and a bit (55 ms a cycle at rated).
+
+**Checked:**
+- Bench 1: at −18 °C with two full batteries and 5 s of glow, the diesel fires 1.1 s into the crank (6.13 s), idles
+  at 773–813 rpm, and the battery's least is 10.16 V; one full battery starts it at 6.56 s with a least of 8.33 V; at
+  20 °C it starts 0.51 s into the crank at a least of 12.17 V. One battery at half charge at −18 °C does not start it
+  (least 6.44 V, under the starter's useful voltage); two at 30 % charge read 0 V (the electrolyte freezes: a frozen
+  cell opens the pack, ST-02's freezing, Linden & Reddy §23.3). At −30 °C it fails with or without plugs: the oil is too stiff for this
+  starter, which is what block heaters are for (Bosch Automotive Handbook, cold-start aids).
+- Bench 2, one set from no load: a 40 % block dips the frequency 3.57 % and returns within ±2 % in 0.18 s, the voltage
+  dips 7.9 %, and it settles at 50.008 Hz, 1.0002 pu after 15 s; a 60 % block dips 5.23 %, back in 0.68 s, voltage
+  −11.0 %, settling at 49.706 Hz, 0.9944 pu: inside MECH-06's G2 frequency gate (ISO 8528-5 Table 4 as §244 reads it:
+  a dip within 10 %, back inside ±2 % within 5 s), as the stand-in load's −4.4 % / 0.22 s and −7.7 % / 0.75 s were.
+  The voltage dips are reported, not gated against a class.
+- Bench 2, two sets: the incoming set closes at 6.37 s at −8.75°, 0.077 Hz slip and −0.09 % voltage (inside 10°,
+  0.1 Hz, 3 %); on plain droop with unequal no-load settings the sets share [43,405, 5,239] W at 48.949 Hz; on the
+  load-share line [23,783, 24,224] W at 50.008 Hz.
+- Bench 4 (DT-04 behind the real engine): ploughing at 384 N·m (1,359 N·m out) at 2,193 rpm, the step from group 3 to
+  4 takes 0.55 s, the pull's least over the window is 0.980 of before, the engine's least 2,097 rpm (95 % of rated),
+  and the box ends in group 4, range 2 at its ratio.
+
+**Estimates (no public source):** the starter's copper (4 mΩ armature, 3 mΩ field: half EM-01's car starter, for a
+heavy-duty unit), its pinion ratio (16:1, about 9 teeth on a 144-tooth ring) and 0.002 kg·m² armature; its 15 s duty
+limit; the glow plugs' 0.23 Ω (about 12 A each, hot); two batteries for this 4.5 L diesel; the battery's thermal
+figures (§308); the breakers' 250 A rating and 2,500 A instantaneous trip; the synchroniser's 0.05 Hz target slip and
+its trim gain 0.5, and the load-share gain 0.5; the tractor governor's 7.5 % droop (2,376 rpm no-load), its 3.0 kg·m²
+crank and flywheel, and DT-04's box figures (§211's estimates).

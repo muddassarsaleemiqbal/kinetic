@@ -4026,14 +4026,20 @@ dependencies = [
 name = "kn-stress"
 version = "0.1.0"
 dependencies = [
+ "kn-atmo",
  "kn-couple",
  "kn-couple-lod",
+ "kn-couple-machines",
  "kn-couple-terrain",
+ "kn-drivetrain",
+ "kn-electric-machine",
+ "kn-engine",
  "kn-implicit",
  "kn-math",
  "kn-net",
  "kn-physics",
  "kn-save",
+ "kn-storage",
  "kn-structure",
  "kn-terrain",
  "kn-terrain-soil",

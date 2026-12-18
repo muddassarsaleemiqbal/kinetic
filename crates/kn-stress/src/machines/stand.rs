@@ -1,0 +1,72 @@
+//! A test stand for drivelines: shafts as leaf hinges on one fixed housing, in no gravity, each a body of a given
+//! inertia about its axis (`machines-drivetrain.md` §1.1), and a driveline on them through `DrivelineLink`
+//! (`kn-couple-machines`' own test bench, as content for the benches and scenes).
+
+use kn_couple_machines::DrivelineLink;
+use kn_drivetrain::{Driveline, Shaft};
+use kn_math::DVec3;
+use kn_physics::{BodyDesc, BodyId, JointDesc, JointId, JointKind, JointMotion, MassProperties, Material, Pose};
+use kn_physics::{Settings, Shape, World};
+use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, Seconds};
+
+/// A stand.
+pub struct Stand {
+    /// The world the shafts turn in.
+    pub world: World,
+    /// The driveline on them.
+    pub line: Driveline,
+    link: Option<DrivelineLink>,
+    joints: Vec<JointId>,
+    housing: BodyId,
+}
+
+impl Stand {
+    /// An empty stand stepping `step` seconds. `None` if the world will not take its housing.
+    #[must_use]
+    pub fn new(step: f64) -> Option<Self> {
+        let settings = Settings { gravity: DVec3::ZERO, step: Seconds::new(step), ..Settings::default() };
+        let mut world = World::new(settings);
+        let housing = BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(DVec3::ZERO));
+        let housing = world.add_body(&housing).ok()?;
+        Some(Self { world, line: Driveline::new(), link: None, joints: Vec::new(), housing })
+    }
+
+    /// A shaft of `inertia` kg·m² about its axis, turning at `rate` rad/s. `None` if the world will not take it.
+    pub fn shaft(&mut self, inertia: f64, rate: f64) -> Option<Shaft> {
+        let k = f64::from(u32::try_from(self.joints.len()).unwrap_or(u32::MAX));
+        let at = DVec3::new(0.0, 2.0 + k, 0.0);
+        let mass = MassProperties {
+            mass: Kilograms::new(1.0),
+            inertia: [inertia, 0.5 * inertia + 0.01, 0.5 * inertia + 0.01].map(KilogramMetersSquared::new),
+            volume: CubicMeters::new(1e-3),
+        };
+        let shape = Shape::Sphere { radius: Meters::new(0.05) };
+        let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at)).with_mass(mass);
+        desc.angular_velocity = DVec3::X * rate;
+        let body = self.world.add_body(&desc).ok()?;
+        let mut joint = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::X);
+        joint.anchor_parent = at;
+        let j = self.world.add_joint(self.housing, body, &joint).ok()?;
+        self.joints.push(j);
+        Some(self.line.shaft())
+    }
+
+    /// One step: links the driveline first if it is not yet, or syncs rows made since.
+    pub fn step(&mut self) {
+        if self.link.is_none() {
+            self.link = DrivelineLink::new(&mut self.world, &mut self.line, &self.joints).ok();
+        }
+        if let Some(l) = &mut self.link {
+            l.step(&mut self.world, &mut self.line);
+        }
+    }
+
+    /// A shaft's angle and rate.
+    #[must_use]
+    pub fn motion(&self, s: Shaft) -> (f64, f64) {
+        match self.joints.get(s.index()).and_then(|&j| self.world.joint_motion(j)) {
+            Some(JointMotion::Turning { angle, rate }) => (angle.value(), rate.value()),
+            _ => (0.0, 0.0),
+        }
+    }
+}

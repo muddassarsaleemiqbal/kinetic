@@ -7,6 +7,7 @@
 //! - [`bench`]: a scene measured against its budget, its memory and its hashes (`just stress`).
 //! - [`fuzz`]: seeded random cases and their invariants (`just fuzz`).
 //! - [`save`]: a scene saved part way through and read back goes on bit for bit (plan 1.06).
+//! - [`machines`]: the machines' benches and monster scenes M1 to M5 (plan 1.19), outside the core gate's scenes.
 //!
 //! A layer of its own above the coupling (plan, section 19.2): it uses the physics and networks layers and
 //! `kn-couple`, and no Bevy, so the bench, the fuzzer and the game's stress lab share it.
@@ -21,6 +22,7 @@ mod hash;
 pub mod implicit;
 pub mod islands;
 pub mod lattice;
+pub mod machines;
 pub mod rig;
 mod rng;
 pub mod save;

@@ -1,0 +1,319 @@
+//! Bench 1's cold start (`machines.md` §6.2; ENG-02, EM-01, ST-02 together): MECH-05's 4.5 L diesel, cold-soaked, on
+//! a shaft with its starter through the ring gear; the starter a series DC machine on a DC network fed by a lead-acid
+//! battery through the Norton handoff; the engine breathing the air `kn-atmo` gives at its intake. The glow plugs
+//! draw from the same battery before and during the crank, so the battery's sag is the starter's and the plugs' load.
+//!
+//! Each step, in the five-phase order (machines.md §2.2): the battery stamps its Thevenin line; the network solves at
+//! the shaft's motion and hands the starter's drive; the engine steps on the intake's air; the shaft takes both
+//! drives implicitly (with the engine's breakaway hold at rest, as `kn-engine`'s rig); the network commits at the new
+//! motion and the battery advances with the current it carried.
+
+use core::f64::consts::PI;
+
+use kn_atmo::{Air, Cloud, SurfaceWeather};
+use kn_couple_machines::{IntakeAir, IntakeMouth, PackLink, intake_air};
+use kn_engine::engine::{Engine, Inputs};
+use kn_engine::governor::Governor;
+use kn_math::DVec3;
+use kn_net::dc::{DcMachine, Resistor, Switch};
+use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
+use kn_storage::pack::Pack;
+use kn_units::{DeltaKelvin, Meters, MetersPerSecond, Ohms, Pascals, Radians, RadiansPerSecond, Seconds};
+
+use super::specs::{STARTER_INERTIA, STARTER_RATIO, four_five, starter, starting_battery};
+
+const DT: f64 = 1.0 / 240.0;
+/// The starter lets go above this crank speed (rad/s): 500 rpm.
+const RELEASE: f64 = 500.0 * PI / 30.0;
+/// The longest crank before the starter is let go (a starter's 15 s duty limit; an estimate of a common rating).
+const CRANK_LIMIT: f64 = 15.0;
+/// Four glow plugs' resistance in parallel, Ω: about 12 A each at 11 V (an estimate of a sheathed plug's hot current).
+const GLOW_PLUGS: f64 = 0.23;
+
+/// How the cold start is set up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColdSettings {
+    /// The day's temperature, °C: the air, the engine and the battery soaked at it.
+    pub celsius: f64,
+    /// The battery's state of charge, 0 to 1.
+    pub charge: f64,
+    /// Whether the glow plugs are used: a pre-glow before the crank and on through it.
+    pub glow: bool,
+    /// The pre-glow's length, s.
+    pub pre_glow: f64,
+    /// Starting batteries in parallel (a diesel of this size in a cold climate carries two).
+    pub batteries: usize,
+}
+
+impl Default for ColdSettings {
+    /// −18 °C (SAE J537's cranking temperature), two full batteries, 5 s of pre-glow.
+    fn default() -> Self {
+        Self { celsius: -18.0, charge: 1.0, glow: true, pre_glow: 5.0, batteries: 2 }
+    }
+}
+
+/// Where the start stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// The plugs heating before the crank.
+    Glowing,
+    /// The starter turning the engine.
+    Cranking,
+    /// Started: the starter let go above 500 rpm.
+    Running,
+    /// The starter let go at its duty limit without a start.
+    Failed,
+}
+
+/// What the bench shows each step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColdReading {
+    /// Time since the bench started, s.
+    pub time: f64,
+    /// Crank speed, rpm.
+    pub rpm: f64,
+    /// The batteries' terminal voltage.
+    pub volts: f64,
+    /// The batteries' current, A (discharge positive).
+    pub amps: f64,
+    /// The starter's current, A.
+    pub starter_amps: f64,
+    /// The starter's torque at the crank, N·m.
+    pub starter_torque: f64,
+    /// The lowest battery voltage since the crank began.
+    pub least_volts: f64,
+    /// The intake air's temperature, K.
+    pub intake: f64,
+    /// Where the start stands.
+    pub phase: Phase,
+    /// The rack, 0 to 1.
+    pub rack: f64,
+}
+
+/// The cold-start bench.
+pub struct ColdStart {
+    settings: ColdSettings,
+    engine: Engine,
+    packs: Vec<(Pack, PackLink)>,
+    net: Network<f64>,
+    solenoid: Handle<Switch>,
+    glow: Handle<Switch>,
+    starter: Handle<DcMachine>,
+    air: Air<'static>,
+    mouth: IntakeMouth,
+    theta: f64,
+    omega: f64,
+    time: f64,
+    crank_from: f64,
+    phase: Phase,
+    reading: ColdReading,
+}
+
+/// A calm day at `celsius` at sea level: the weather's temperature offset from ISA's 15 °C (`kn-atmo`).
+fn day(celsius: f64) -> Air<'static> {
+    Air {
+        weather: SurfaceWeather {
+            pressure_offset: Pascals::ZERO,
+            temperature_offset: DeltaKelvin::new(celsius - 15.0),
+        },
+        humidity: 0.6,
+        wind10: DVec3::ZERO,
+        roughness: Meters::new(0.03),
+        high_sigma: MetersPerSecond::new(0.0),
+        cloud: Cloud::default(),
+        shelters: &[],
+        gusts: &[],
+        field: None,
+        emitters: &[],
+        vortices: &[],
+    }
+}
+
+impl ColdStart {
+    /// The bench, everything soaked at `settings.celsius`. `None` if the engine or the battery cannot be built.
+    #[must_use]
+    pub fn new(settings: ColdSettings) -> Option<Self> {
+        let air = day(settings.celsius);
+        let mouth = IntakeMouth::still(DVec3::new(0.0, 1.5, 0.0), DVec3::Y, Meters::ZERO);
+        let sampled = intake_air(&air, &mouth, Seconds::ZERO);
+        let t = sampled.temperature.value();
+        // The ENG-02 governor: 800 rpm idle, isochronous, placed on the crank's inertia.
+        let spec = four_five(Some(Governor::placed(800.0 * PI / 30.0, 0.0, 1.6, 600.0, 6.0)))?;
+        let theta = 0.3;
+        let engine = Engine::new(spec, theta, sampled.pressure.value(), t, t).ok()?;
+        let mut net = Network::<f64>::default();
+        let battery = net.node(Domain::Electric);
+        let motor = net.node(Domain::Electric);
+        let plugs = net.node(Domain::Electric);
+        let charge = settings.charge.clamp(0.0, 1.0);
+        let mut packs = Vec::with_capacity(settings.batteries.max(1));
+        for _ in 0..settings.batteries.max(1) {
+            let mut pack = starting_battery(settings.celsius)?;
+            let pack_spec = pack.spec().clone();
+            for cell in pack.cells_mut() {
+                cell.set_state_of_charge(&pack_spec, charge);
+            }
+            packs.push((pack, PackLink::new(&mut net, battery, Node::REFERENCE)));
+        }
+        let solenoid = net.add(Switch::new(battery, motor));
+        let starter = net.add(starter(motor));
+        let glow = net.add(Switch::new(battery, plugs));
+        net.add(Resistor::new(plugs, Node::REFERENCE, Ohms::new(GLOW_PLUGS)));
+        let phase = if settings.glow && settings.pre_glow > 0.0 { Phase::Glowing } else { Phase::Cranking };
+        let reading = ColdReading {
+            time: 0.0,
+            rpm: 0.0,
+            volts: 0.0,
+            amps: 0.0,
+            starter_amps: 0.0,
+            starter_torque: 0.0,
+            least_volts: f64::INFINITY,
+            intake: t,
+            phase,
+            rack: 0.0,
+        };
+        Some(Self {
+            settings,
+            engine,
+            packs,
+            net,
+            solenoid,
+            glow,
+            starter,
+            air,
+            mouth,
+            theta,
+            omega: 0.0,
+            time: 0.0,
+            crank_from: if phase == Phase::Glowing { settings.pre_glow } else { 0.0 },
+            phase,
+            reading,
+        })
+    }
+
+    /// The settings it was built with.
+    #[must_use]
+    pub const fn settings(&self) -> ColdSettings {
+        self.settings
+    }
+
+    /// The last step's reading.
+    #[must_use]
+    pub const fn reading(&self) -> ColdReading {
+        self.reading
+    }
+
+    /// The engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
+    /// The batteries, to read.
+    pub fn batteries(&self) -> impl Iterator<Item = &Pack> {
+        self.packs.iter().map(|(p, _)| p)
+    }
+
+    /// The step, s.
+    #[must_use]
+    pub const fn dt() -> f64 {
+        DT
+    }
+
+    fn engaged(&self) -> bool {
+        self.phase == Phase::Cranking
+    }
+
+    /// One 240 Hz step.
+    pub fn step(&mut self) {
+        let dt = Seconds::new(DT);
+        if self.phase == Phase::Glowing && self.time >= self.crank_from {
+            self.phase = Phase::Cranking;
+        }
+        let engaged = self.engaged();
+        let glowing = self.settings.glow && matches!(self.phase, Phase::Glowing | Phase::Cranking);
+        if let Some(s) = self.net.get_mut(self.solenoid) {
+            s.closed = engaged;
+        }
+        if let Some(s) = self.net.get_mut(self.glow) {
+            s.closed = glowing;
+        }
+        for (pack, link) in &self.packs {
+            link.before(&mut self.net, pack, dt);
+        }
+        let n = if engaged { STARTER_RATIO } else { 0.0 };
+        self.move_starter(n * self.theta, n * self.omega);
+        let solved = self.net.solve(dt).is_ok();
+        let (tau, damping) = match self.net.drive(self.starter) {
+            Some(PortDrive::Torque { torque, damping }) if solved && engaged => {
+                (n * torque.value(), n * n * damping.value())
+            }
+            _ => (0.0, 0.0),
+        };
+        let air: IntakeAir = intake_air(&self.air, &self.mouth, Seconds::new(self.time));
+        let mut inputs = Inputs::warm(self.theta, self.omega, DT, 0.0);
+        air.apply(&mut inputs);
+        let soak = self.settings.celsius + 273.15;
+        (inputs.t_coolant, inputs.t_oil, inputs.glow) = (soak, soak, glowing);
+        let out = self.engine.step(&inputs);
+        let j = self.engine.spec.inertia + if engaged { n * n * STARTER_INERTIA } else { 0.0 };
+        let w0 = self.omega;
+        let mut w1 = (j * w0 + DT * (out.torque + tau)) / (j + DT * (out.damping + damping));
+        // The hold at or through rest (`kn-engine`'s rig): breakaway friction holds the gas, inertia and starter torque.
+        if (w0 * w1 <= 0.0 || w1.abs() < 0.05) && w1.abs() < 1.0 && (out.gas + out.inertia + tau).abs() <= out.hold {
+            w1 = 0.0;
+        }
+        if !w1.is_finite() {
+            w1 = 0.0;
+        }
+        self.omega = w1;
+        self.theta += w1 * DT;
+        self.move_starter(n * self.theta, n * self.omega);
+        if solved {
+            self.net.commit();
+        }
+        let (mut volts, mut amps) = (0.0, 0.0);
+        for (pack, link) in &mut self.packs {
+            let b = link.after(&self.net, pack, dt);
+            (volts, amps) = (b.voltage.value(), amps + b.current.value());
+        }
+        self.time += DT;
+        if engaged {
+            if self.omega > RELEASE {
+                self.phase = Phase::Running;
+            } else if self.time - self.crank_from > CRANK_LIMIT {
+                self.phase = Phase::Failed;
+            }
+        }
+        let motor = self.net.get(self.starter);
+        let r = &mut self.reading;
+        r.time = self.time;
+        r.rpm = self.omega * 30.0 / PI;
+        r.volts = volts;
+        r.amps = amps;
+        r.starter_amps = motor.map_or(0.0, |m| m.current().value());
+        r.starter_torque = if engaged { STARTER_RATIO * motor.map_or(0.0, |m| m.torque().value()) } else { 0.0 };
+        if engaged {
+            r.least_volts = r.least_volts.min(r.volts);
+        }
+        r.intake = air.temperature.value();
+        r.phase = self.phase;
+        r.rack = self.engine.rack;
+    }
+
+    fn move_starter(&mut self, angle: f64, rate: f64) {
+        let motion = PortMotion::Turning { angle: Radians::new(angle), rate: RadiansPerSecond::new(rate) };
+        self.net.set_motion(self.starter, motion);
+    }
+
+    /// Runs `seconds` more.
+    pub fn run(&mut self, seconds: f64) {
+        let end = self.time + seconds;
+        while self.time < end - 0.5 * DT {
+            self.step();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

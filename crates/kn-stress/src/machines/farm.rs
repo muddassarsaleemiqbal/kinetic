@@ -1,0 +1,301 @@
+//! Bench 2's genset farm (`machines.md` §6.2; MECH-06, AC-08, AC-09, EM-04 through the coupling): MECH-06's sets, each
+//! its engine, its alternator on `kn-net-ac` through the Norton handoff and its AVR, on one 400 V bus through their own
+//! breakers, with the load in switchable blocks.
+//!
+//! - **Frames.** The sets on the bus share its frame, at their centre of inertia (`sharing::reference`); a set whose
+//!   breaker is open turns in its own (Kundur §13.1; `docs/decisions.md` §199). The synchroscope compares the two.
+//! - **Synchronising** (`machines-electric.md` §4.3): an auto-synchroniser trims the incoming set's governor to a slip of
+//!   +0.05 Hz over the bus and its AVR to the bus's voltage, and closes its breaker the step the sync-check relay
+//!   permits (IEEE 1547's 3 %, 0.1 Hz, 10°).
+//! - **Sharing.** On their droop lines alone, or over a load-share line: each closed set's governor trims its set speed
+//!   toward the mean per-unit load and the bus back to 50 Hz (an isochronous load-sharing controller; the gains are
+//!   estimates).
+
+mod set;
+
+use kn_electric_machine::synchronous::sharing::{Rotor, reference};
+use kn_electric_machine::synchronous::synchroscope::{Reading, Side, SyncCheck, read};
+use kn_math::Complex;
+use kn_net::ac::{Breaker, Load};
+use kn_net::{Domain, Handle, Network, Node};
+use kn_units::{Hertz, KilogramMetersSquared, Radians, RadiansPerSecond, Seconds, Volts, Watts};
+
+use set::NOMINAL;
+pub use set::{Set, SetReading};
+
+use crate::machines::specs::{GENSET_INERTIA, SET_SPEED, alternator};
+
+const DT: f64 = 1.0 / 240.0;
+/// Load blocks: ten, each a tenth of a set's 100 kVA at 0.8 PF lagging.
+const BLOCKS: usize = 10;
+/// The synchroniser's slip over the bus, Hz: the incoming set a little fast, so it takes load as it closes.
+const SLIP: f64 = 0.05;
+
+/// How closed sets share the load.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sharing {
+    /// Each on its governor's droop line alone.
+    Droop,
+    /// Over a load-share line, the frequency restored to 50 Hz.
+    Line,
+}
+
+/// The farm's reading.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FarmReading {
+    /// Time, s.
+    pub time: f64,
+    /// The bus's frequency, Hz.
+    pub hertz: f64,
+    /// The bus's voltage, per unit.
+    pub volts: f64,
+    /// The load switched in, a fraction of one set's rating.
+    pub load: f64,
+    /// The synchroscope on the set being synchronised, if any.
+    pub scope: Option<(usize, Reading)>,
+}
+
+/// A farm of gensets on one bus.
+pub struct Farm {
+    net: Network<Complex>,
+    bus: [Node; 3],
+    sets: Vec<Set>,
+    blocks: Vec<Handle<Load>>,
+    frame: (f64, f64),
+    time: f64,
+    sharing: Sharing,
+    synchronising: Option<usize>,
+    check: SyncCheck,
+    load: f64,
+    reading: FarmReading,
+}
+
+impl Farm {
+    /// A farm of sets at `rpms` with governor droop `droop`, the first `closed` of them on the bus. `None` if an engine
+    /// cannot be built.
+    #[must_use]
+    pub fn new(rpms: &[f64], droop: f64, closed: usize) -> Option<Self> {
+        let mut net = Network::<Complex>::default();
+        net.set_frequency(RadiansPerSecond::new(NOMINAL));
+        let bus: [Node; 3] = core::array::from_fn(|_| net.node(Domain::Electric));
+        let mut sets = Vec::with_capacity(rpms.len());
+        for (k, &rpm) in rpms.iter().enumerate() {
+            sets.push(Set::new(&mut net, bus, rpm, droop, k < closed)?);
+        }
+        let phase = alternator().phase_voltage();
+        let block = Watts::new(0.8 * alternator().rating.value() / f64::from(10_u8) / 3.0);
+        let blocks = (0..BLOCKS)
+            .map(|_| {
+                let mut load =
+                    Load::star([bus[0], bus[1], bus[2], Node::REFERENCE], [block; 3], 0.8, Volts::new(phase), NOMINAL);
+                load.on = [false; 3];
+                net.add(load)
+            })
+            .collect();
+        let reading = FarmReading { time: 0.0, hertz: 50.0, volts: 0.0, load: 0.0, scope: None };
+        Some(Self {
+            net,
+            bus,
+            sets,
+            blocks,
+            frame: (0.0, NOMINAL),
+            time: 0.0,
+            sharing: Sharing::Droop,
+            synchronising: None,
+            check: SyncCheck::IEEE_1547,
+            load: 0.0,
+            reading,
+        })
+    }
+
+    /// One isochronous set on the bus: MECH-06's block-load bench.
+    #[must_use]
+    pub fn single() -> Option<Self> {
+        Self::new(&[1500.0], 0.0, 1)
+    }
+
+    /// Two sets on 4 % droop, the second off the bus and turning at 1,485 rpm: the synchronising bench.
+    #[must_use]
+    pub fn pair() -> Option<Self> {
+        Self::new(&[1500.0, 1485.0], 0.04, 1)
+    }
+
+    /// The step, s.
+    #[must_use]
+    pub const fn dt() -> f64 {
+        DT
+    }
+
+    /// The sets.
+    #[must_use]
+    pub fn sets(&self) -> &[Set] {
+        &self.sets
+    }
+
+    /// The sets, to command.
+    pub fn sets_mut(&mut self) -> &mut [Set] {
+        &mut self.sets
+    }
+
+    /// The last reading.
+    #[must_use]
+    pub const fn reading(&self) -> FarmReading {
+        self.reading
+    }
+
+    /// How closed sets share.
+    pub fn set_sharing(&mut self, sharing: Sharing) {
+        self.sharing = sharing;
+    }
+
+    /// Switches in the load blocks nearest `fraction` of one set's rating (0 to 1, in tenths).
+    pub fn set_load(&mut self, fraction: f64) {
+        let on = fraction.clamp(0.0, 1.0) * 10.0;
+        for (k, &b) in self.blocks.iter().enumerate() {
+            let lit = f64::from(u8::try_from(k).unwrap_or(u8::MAX)) + 0.5 < on;
+            if let Some(l) = self.net.get_mut(b) {
+                l.on = [lit; 3];
+            }
+        }
+        self.load =
+            count((0..BLOCKS).filter(|&k| f64::from(u8::try_from(k).unwrap_or(u8::MAX)) + 0.5 < on).count()) / 10.0;
+    }
+
+    /// Starts synchronising set `k` onto the bus.
+    pub fn synchronise(&mut self, k: usize) {
+        if self.sets.get(k).is_some_and(|s| !s.reading().closed) {
+            self.synchronising = Some(k);
+        }
+    }
+
+    /// Opens set `k`'s breaker.
+    pub fn open(&mut self, k: usize) {
+        if let Some(b) = self.sets.get(k).map(|s| s.breaker)
+            && let Some(b) = self.net.get_mut(b)
+        {
+            b.open();
+        }
+    }
+
+    fn closed(&self, k: usize) -> bool {
+        self.sets.get(k).and_then(|s| self.net.get(s.breaker)).is_some_and(Breaker::closed)
+    }
+
+    /// One 240 Hz step.
+    pub fn step(&mut self) {
+        let on: Vec<bool> = (0..self.sets.len()).map(|k| self.closed(k)).collect();
+        let rotors: Vec<Rotor> = self
+            .sets
+            .iter()
+            .zip(&on)
+            .filter(|(_, c)| **c)
+            .map(|(s, _)| Rotor {
+                inertia: KilogramMetersSquared::new(GENSET_INERTIA),
+                poles: alternator().poles,
+                speed: RadiansPerSecond::new(s.omega),
+            })
+            .collect();
+        self.frame.1 = reference(&rotors).map_or(self.frame.1, |w| w.value());
+        self.net.set_frequency(RadiansPerSecond::new(self.frame.1));
+        let frames: Vec<(f64, f64)> =
+            self.sets.iter().zip(&on).map(|(s, &c)| if c { self.frame } else { s.own }).collect();
+        for (s, &f) in self.sets.iter_mut().zip(&frames) {
+            s.stamp(&mut self.net, f);
+        }
+        let _ = self.net.step(Seconds::new(DT));
+        for (s, &f) in self.sets.iter_mut().zip(&frames) {
+            s.advance(&self.net, f, DT);
+        }
+        let scope = self.synchronise_step();
+        if self.sharing == Sharing::Line {
+            self.share(&on);
+        }
+        self.frame.0 += DT * self.frame.1;
+        for s in &mut self.sets {
+            s.own = (s.own.0 + DT * s.electrical(), s.electrical());
+        }
+        self.time += DT;
+        let [a, _, _] = self.bus;
+        let v = self.net.potential(a);
+        self.reading = FarmReading {
+            time: self.time,
+            hertz: self.frame.1 / (2.0 * core::f64::consts::PI),
+            volts: v.abs() / alternator().phase_voltage(),
+            load: self.load,
+            scope,
+        };
+    }
+
+    /// The auto-synchroniser's step: reads the scope, trims the incoming set, closes when the relay permits.
+    fn synchronise_step(&mut self) -> Option<(usize, Reading)> {
+        let k = self.synchronising?;
+        let [a, _, _] = self.bus;
+        let bus = Side {
+            voltage: self.net.potential(a),
+            frame: Radians::new(self.frame.0),
+            frequency: RadiansPerSecond::new(self.frame.1),
+        };
+        let set = self.sets.get_mut(k)?;
+        let gen_side =
+            Side { voltage: set.phasor(), frame: Radians::new(set.own.0), frequency: RadiansPerSecond::new(set.own.1) };
+        let r = read(gen_side, bus);
+        let target = self.frame.1 + 2.0 * core::f64::consts::PI * SLIP;
+        let p = f64::from(alternator().poles) / 2.0;
+        let trim = 0.5 * (target - set.electrical()) / p;
+        set.set_setpoint(set.setpoint() + DT * trim);
+        set.set_voltage(bus.voltage.abs() / alternator().phase_voltage());
+        if bus.voltage.abs() > 0.0 && self.check.permits(&r) {
+            if let Some(b) = self.net.get_mut(set.breaker) {
+                b.close();
+            }
+            set.set_voltage(1.0);
+            self.synchronising = None;
+        }
+        Some((k, r))
+    }
+
+    /// The load-share line: each closed set's set speed moves toward the mean per-unit load and the bus toward 50 Hz.
+    fn share(&mut self, on: &[bool]) {
+        let rated = 0.8 * alternator().rating.value();
+        let closed: Vec<f64> =
+            self.sets.iter().zip(on).filter(|(_, c)| **c).map(|(s, _)| s.reading().power / rated).collect();
+        if closed.is_empty() {
+            return;
+        }
+        let mean = closed.iter().sum::<f64>() / count(closed.len());
+        let restore = (NOMINAL - self.frame.1) / NOMINAL;
+        for (s, _) in self.sets.iter_mut().zip(on).filter(|(_, c)| **c) {
+            let own = s.reading().power / rated;
+            let trim = (0.5 * (mean - own) + 0.5 * restore) * SET_SPEED;
+            s.set_setpoint(s.setpoint() + DT * trim);
+        }
+    }
+
+    /// Runs `seconds` more.
+    pub fn run(&mut self, seconds: f64) {
+        let end = self.time + seconds;
+        while self.time < end - 0.5 * DT {
+            self.step();
+        }
+    }
+
+    /// The synchroniser's set, while one is synchronising.
+    #[must_use]
+    pub const fn synchronising(&self) -> Option<usize> {
+        self.synchronising
+    }
+
+    /// The bus frequency, Hz.
+    #[must_use]
+    pub fn hertz(&self) -> Hertz {
+        Hertz::new(self.reading.hertz)
+    }
+}
+
+/// A count as a float.
+fn count(n: usize) -> f64 {
+    f64::from(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+#[cfg(test)]
+mod tests;
