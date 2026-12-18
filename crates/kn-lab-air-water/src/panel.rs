@@ -1,0 +1,127 @@
+//! The budget panel (F3): the scene, the air and water's own time over the last frames against its budget
+//! (`air-water.md` §5.2) in green or red, the physics' and the re-split's time, the sea, what the craft did, and the
+//! keys.
+
+use bevy::prelude::*;
+use bevy::text::FontSize;
+use kn_stress::air_water::AirWaterScene;
+
+use crate::sim::Lab;
+
+/// Lines the panel holds.
+const LINES: usize = 9;
+const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
+const RED: Color = Color::srgb(1.0, 0.4, 0.35);
+const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
+
+/// The panel.
+#[derive(Component)]
+pub(crate) struct Panel;
+
+/// One of its lines.
+#[derive(Component)]
+pub(crate) struct PanelLine(usize);
+
+pub(crate) fn spawn(mut commands: Commands) {
+    commands
+        .spawn((
+            Panel,
+            Text::new(""),
+            TextFont { font_size: FontSize::Px(14.0), ..default() },
+            TextColor(PLAIN),
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.88)),
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(8.0),
+                right: px(8.0),
+                padding: UiRect::all(px(6.0)),
+                ..default()
+            },
+        ))
+        .with_children(|p| {
+            for i in 0..LINES {
+                p.spawn((
+                    PanelLine(i),
+                    TextSpan::new(""),
+                    TextFont { font_size: FontSize::Px(14.0), ..default() },
+                    TextColor(PLAIN),
+                ));
+            }
+        });
+}
+
+/// Average and worst of `xs`.
+fn avg_worst(xs: impl Iterator<Item = f64> + Clone) -> [f64; 2] {
+    let n = xs.clone().count().max(1);
+    let sum: f64 = xs.clone().sum();
+    [sum / f64::from(u32::try_from(n).unwrap_or(u32::MAX)), xs.fold(0.0, kn_math::det::max)]
+}
+
+/// A line in green within `allowed` and red past it.
+fn against(what: &str, (value, allowed): (f64, Option<f64>)) -> (String, Color) {
+    match allowed {
+        Some(limit) => {
+            let colour = if value <= limit { GREEN } else { RED };
+            (format!("{what} {value:.2} ms (budget {limit:.2})\n"), colour)
+        }
+        None => (format!("{what} {value:.2} ms\n"), PLAIN),
+    }
+}
+
+/// Rewrites the panel from the last frames; F3 shows and hides it.
+pub(crate) fn refresh(
+    keys: Res<ButtonInput<KeyCode>>,
+    lab: Res<Lab>,
+    mut panel: Query<&mut Visibility, With<Panel>>,
+    mut lines: Query<(&PanelLine, &mut TextSpan, &mut TextColor)>,
+) {
+    if keys.just_pressed(KeyCode::F3) {
+        for mut v in &mut panel {
+            *v = if *v == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
+        }
+    }
+    let frames = &lab.frames;
+    let budget = lab.kind.budget();
+    let [water, worst] = avg_worst(frames.iter().map(|f| f.water));
+    let [physics, _] = avg_worst(frames.iter().map(|f| f.physics));
+    let [_, edit] = avg_worst(frames.iter().map(|f| f.edit));
+    let allowed = match lab.scale {
+        1 => Some(budget.average),
+        2 => budget.scaled.first().copied(),
+        4 => budget.scaled.get(1).copied(),
+        8 => budget.scaled.get(2).copied(),
+        _ => None,
+    };
+    let bodies = lab.scene.world().bodies().count();
+    let paused = if lab.paused { ", paused" } else { "" };
+    let mut out: Vec<(String, Color)> = vec![(
+        format!("{} x{}: {bodies} bodies ({} frames{paused})\n", lab.kind.name(), lab.scale, frames.len()),
+        PLAIN,
+    )];
+    if frames.is_empty() {
+        out.push(("air and water: no frames timed yet\n".to_owned(), PLAIN));
+    } else {
+        out.push(against("air and water, average", (water, allowed)));
+        out.push(against("air and water, worst frame", (worst, (lab.scale == 1).then_some(budget.worst))));
+        out.push((format!("physics {physics:.2} ms, re-split {edit:.2} ms at worst\n"), PLAIN));
+    }
+    let height = lab.scene.significant_height().value();
+    if lab.scene.sea().is_some() {
+        out.push((format!("sea: significant wave height {height:.2} m\n"), PLAIN));
+    }
+    let tally = lab.scene.tally();
+    out.push((
+        format!(
+            "craft: mean speed ahead {:.2} m/s, water aboard {:.1} m3, awash, down or stopped {}\n",
+            tally.speed, tally.flooded, tally.awash
+        ),
+        PLAIN,
+    ));
+    out.push(("the budget is for the Mac at High; this machine's time is shown as it is\n".to_owned(), PLAIN));
+    out.push(("1-6 scene  [ ] scale  R rebuild  Space pause  F3 panel".to_owned(), PLAIN));
+    for (line, mut span, mut colour) in &mut lines {
+        let (text, c) = out.get(line.0).cloned().unwrap_or_default();
+        span.0 = kn_shell::text::ascii(&text);
+        colour.0 = c;
+    }
+}

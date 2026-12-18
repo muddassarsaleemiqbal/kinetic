@@ -25,6 +25,9 @@ enum Lab {
     /// The weather's benches (the island's map and its time skip, the sky, mud under rain, a boom tip's wind, a town
     /// under lightning) and its monster scenes W1–W5.
     Weather,
+    /// The air and water's monster scenes AW1–AW6: boats in a storm, the 100,000-part ship, helicopters, trucks in
+    /// wind and water, aircraft and their wakes, and the storm coast with all of them at once.
+    AirWater,
 }
 
 impl Lab {
@@ -39,6 +42,7 @@ impl Lab {
                     Some("terrain") => Some(Self::Terrain),
                     Some("machines") => Some(Self::Machines),
                     Some("weather") => Some(Self::Weather),
+                    Some("air-water") => Some(Self::AirWater),
                     _ => None,
                 };
             }
@@ -66,6 +70,7 @@ fn main() -> AppExit {
         Some(Lab::Terrain) => app.add_plugins(kn_lab_terrain::TerrainLabPlugin),
         Some(Lab::Machines) => app.add_plugins(kn_lab_machines::MachinesLabPlugin),
         Some(Lab::Weather) => app.add_plugins(kn_lab_weather::WeatherLabPlugin),
+        Some(Lab::AirWater) => app.add_plugins(kn_lab_air_water::AirWaterLabPlugin),
         None => app.add_plugins(kn_shell::ScenePlugin),
     };
     if let Some(link) = agent {

@@ -1,0 +1,196 @@
+//! What every air-and-water scene is made of (`air-water.md` §5.1, §6.5): crews of craft that put their loads on one
+//! shared world each step, under one sea and its wind. AW1–AW5 are one crew each; AW6, the storm coast, is all five
+//! crews in the same world, so a boat can strike the ship and every body takes the same physics step.
+//!
+//! Each 240 Hz step, in §6.5's order: each 60 Hz frame the ocean's bands; then every crew's air and water loads (and
+//! any edits it makes to its welds); then the one physics step.
+
+use std::time::Instant;
+
+use kn_math::{DVec3, det};
+use kn_physics::{Settings, World};
+use kn_units::{Meters, Seconds};
+use kn_water_surface::{Ocean, OceanFrame};
+
+use super::boat::GRAVITY;
+use super::fleet::{PER_FRAME, SEED, STEPS, storm};
+use super::scene::{AirWaterScene, FleetSplit, Tally};
+use crate::hash::Hasher;
+
+/// The sea every crew on it shares: the ocean, its surface at the last 60 Hz frame, the peak waves' wavenumber and
+/// the storm's wind over it.
+pub struct Sea {
+    ocean: Ocean,
+    frame: OceanFrame,
+    wavenumber: f64,
+    wind: DVec3,
+}
+
+impl Sea {
+    /// The Force 8 storm of §5.1 ([`storm`]).
+    #[must_use]
+    pub fn storm() -> Self {
+        let sea = storm();
+        let ocean = Ocean::new(SEED, &sea, None);
+        let frame = ocean.frame(Seconds::new(0.0));
+        let peak = sea.peak().value();
+        let (heading, speed) = (sea.heading.value(), sea.wind.value());
+        let wind = DVec3::new(det::cos(heading), 0.0, det::sin(heading)) * speed;
+        Self { ocean, frame, wavenumber: peak * peak / GRAVITY, wind }
+    }
+
+    /// Its surface at the last 60 Hz frame.
+    #[must_use]
+    pub const fn frame(&self) -> &OceanFrame {
+        &self.frame
+    }
+
+    /// The peak waves' wavenumber, rad/m.
+    #[must_use]
+    pub const fn wavenumber(&self) -> f64 {
+        self.wavenumber
+    }
+
+    /// The storm's wind, world axes, m/s.
+    #[must_use]
+    pub const fn wind(&self) -> DVec3 {
+        self.wind
+    }
+
+    /// Its significant wave height.
+    #[must_use]
+    pub fn significant_height(&self) -> Meters {
+        self.ocean.significant_height()
+    }
+}
+
+/// The step a crew loads for.
+pub struct Step<'a> {
+    /// Its number from the start.
+    pub number: u64,
+    /// Its time.
+    pub now: Seconds,
+    /// The sea, if the scene has one.
+    pub sea: Option<&'a Sea>,
+}
+
+/// What a scene's craft did, summed over its crews.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Count {
+    /// The sum of their speeds ahead, m/s.
+    pub speed: f64,
+    /// How many were counted.
+    pub craft: f64,
+    /// The water in their compartments, m³.
+    pub flooded: f64,
+    /// Those awash, down or stopped (each crew says which).
+    pub awash: usize,
+}
+
+/// A crew of craft in a shared world.
+pub trait Crew: Send + Sync {
+    /// Puts its air and water loads (and any edits) on `world` for the coming step; returns their times. Its
+    /// `physics` is any of its work that belongs with the physics (a truck's road), done before the world steps.
+    fn load(&mut self, world: &mut World, step: &Step<'_>) -> FleetSplit;
+    /// Adds its state to `h` after the world's.
+    fn hash(&self, world: &World, h: &mut Hasher);
+    /// Adds what its craft did to `out`.
+    fn count(&self, world: &World, out: &mut Count);
+}
+
+/// A scene: one world, maybe a sea, and its crews.
+pub struct Scene {
+    world: World,
+    sea: Option<Sea>,
+    crews: Vec<Box<dyn Crew>>,
+    steps: u64,
+}
+
+impl Scene {
+    /// An empty world under `sea`.
+    #[must_use]
+    pub fn new(sea: Option<Sea>) -> Self {
+        let world = World::new(Settings { gravity: DVec3::Y * -GRAVITY, ..Settings::default() });
+        Self { world, sea, crews: Vec::new(), steps: 0 }
+    }
+
+    /// The world, to build crews in.
+    pub const fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+
+    /// The world.
+    #[must_use]
+    pub const fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// The sea, if it has one.
+    #[must_use]
+    pub const fn sea(&self) -> Option<&Sea> {
+        self.sea.as_ref()
+    }
+
+    /// Adds a crew; crews load in the order they were added.
+    pub fn add(&mut self, crew: Box<dyn Crew>) {
+        self.crews.push(crew);
+    }
+
+    /// The simulation's time.
+    #[must_use]
+    pub fn now(&self) -> Seconds {
+        Seconds::new(f64::from(u32::try_from(self.steps).unwrap_or(u32::MAX)) / f64::from(STEPS))
+    }
+
+    /// One 240 Hz step.
+    pub fn step(&mut self) -> FleetSplit {
+        let now = self.now();
+        let started = Instant::now();
+        if self.steps.is_multiple_of(u64::from(PER_FRAME))
+            && let Some(sea) = &mut self.sea
+        {
+            sea.frame = sea.ocean.frame(now);
+        }
+        let mut split = FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() };
+        let step = Step { number: self.steps, now, sea: self.sea.as_ref() };
+        for crew in &mut self.crews {
+            split.add(crew.load(&mut self.world, &step));
+        }
+        let started = Instant::now();
+        self.world.step();
+        self.steps += 1;
+        split.physics += started.elapsed().as_secs_f64() * 1e3;
+        split
+    }
+}
+
+impl AirWaterScene for Scene {
+    fn frame(&mut self) -> FleetSplit {
+        let mut sum = FleetSplit::default();
+        for _ in 0..PER_FRAME {
+            sum.add(self.step());
+        }
+        sum
+    }
+
+    fn hash(&self) -> u64 {
+        let mut h = Hasher::default();
+        h.world(&self.world);
+        for crew in &self.crews {
+            crew.hash(&self.world, &mut h);
+        }
+        h.finish()
+    }
+
+    fn tally(&self) -> Tally {
+        let mut count = Count::default();
+        for crew in &self.crews {
+            crew.count(&self.world, &mut count);
+        }
+        Tally { speed: count.speed / count.craft.max(1.0), flooded: count.flooded, awash: count.awash }
+    }
+
+    fn significant_height(&self) -> Meters {
+        self.sea.as_ref().map_or(Meters::new(0.0), Sea::significant_height)
+    }
+}

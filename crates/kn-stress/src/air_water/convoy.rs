@@ -11,16 +11,16 @@ use kn_atmo::turbulence::{DrydenState, scales};
 use kn_atmo::wind::{ShelterBox, shelter};
 use kn_couple_air_water::Medium;
 use kn_math::DVec3;
-use kn_physics::{Settings, World};
+use kn_physics::World;
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds};
 
-use super::boat::GRAVITY;
-use super::fleet::{PER_FRAME, SEED};
-use super::scene::{AirWaterScene, FleetSplit, Tally};
+use super::crew::{Count, Crew, Scene, Step};
+use super::fleet::SEED;
+use super::scene::FleetSplit;
 use super::truck::{CRUISE, Truck};
 use crate::hash::Hasher;
 
-/// The crosswind, m/s, along z.
+/// AW4's crosswind, m/s, along z.
 const CROSSWIND: f64 = 25.0;
 /// The turbulence's intensity aloft, m/s.
 const ALOFT: f64 = 2.5;
@@ -30,6 +30,14 @@ const LANES: (f64, f64) = (7.0, 90.0);
 const RIVER: ([f64; 2], f64, f64) = ([300.0, 340.0], 1.0, 1.0);
 /// The puddles' spans along the road, m, and their depth, m.
 const PUDDLES: ([[f64; 2]; 2], f64) = ([[262.0, 272.0], [372.0, 382.0]], 0.15);
+/// The road's waters from its origin: each one's span along x, m, and its depth, m (the ford, then the puddles).
+#[must_use]
+pub fn waters() -> Vec<([f64; 2], f64)> {
+    let mut out = vec![(RIVER.0, RIVER.1)];
+    out.extend(PUDDLES.0.iter().map(|&span| (span, PUDDLES.1)));
+    out
+}
+
 /// No water: a surface under the ground.
 const DRY: f64 = -1.0;
 
@@ -45,34 +53,42 @@ fn water(p: DVec3) -> (f64, DVec3) {
     }
 }
 
-/// AW4 at a scale: a hundred trucks a scale.
+/// Trucks in a shared world on a road with puddles and a ford, behind their windbreaks.
 pub struct Convoy {
-    world: World,
     trucks: Vec<(Truck, DrydenState)>,
     shelters: Vec<ShelterBox>,
     medium: Medium,
-    steps: u64,
+    origin: DVec3,
+}
+
+/// AW4 at `scale`: 100 × `scale` trucks in a 25 m/s crosswind.
+#[must_use]
+pub fn aw4(scale: u32) -> Scene {
+    let mut scene = Scene::new(None);
+    let convoy = Convoy::add(scene.world_mut(), 100 * scale.max(1), DVec3::ZERO, DVec3::Z * CROSSWIND);
+    scene.add(Box::new(convoy));
+    scene
 }
 
 impl Convoy {
-    /// AW4 at `scale`: 100 × `scale` trucks, each hundred in ten lanes of ten behind its own row of buildings.
+    /// `count` trucks, each hundred in ten lanes of ten behind its own row of buildings, the road, its puddles and
+    /// its ford laid from `origin`, in `wind`.
     #[must_use]
-    pub fn aw4(scale: u32) -> Self {
-        let mut world = World::new(Settings { gravity: DVec3::Y * -GRAVITY, ..Settings::default() });
+    pub fn add(world: &mut World, count: u32, origin: DVec3, wind: DVec3) -> Self {
         let mut trucks = Vec::new();
         let mut shelters = Vec::new();
-        for i in 0..100 * scale.max(1) {
+        for i in 0..count {
             let (block, lane, row) = (i / 100, i % 10, (i / 10) % 10);
             let z = LANES.0 * f64::from(lane) + LANES.1 * f64::from(block);
             let x = 240.0 + 18.0 * f64::from(row) + 5.0 * f64::from(lane % 3);
             let at = DVec3::new(x, 0.0, z);
             let speed = if water(at).0 > 0.3 { CRUISE.1 } else { CRUISE.0 };
-            if let Some(t) = Truck::add(&mut world, at, speed, i % 2 == 1, i + 1) {
+            if let Some(t) = Truck::add(world, origin + at, speed, i % 2 == 1, i + 1) {
                 trucks.push((t, DrydenState::REST));
             }
             if i % 100 == 0 {
                 shelters.push(ShelterBox {
-                    base: DVec3::new(420.0, 0.0, LANES.1 * f64::from(block) - 13.0),
+                    base: origin + DVec3::new(420.0, 0.0, LANES.1 * f64::from(block) - 13.0),
                     half_length: Meters::new(40.0),
                     half_width: Meters::new(3.0),
                     height: Meters::new(8.0),
@@ -83,94 +99,68 @@ impl Convoy {
             }
         }
         let medium = Medium {
-            wind: DVec3::Z * CROSSWIND,
+            wind,
             density: KilogramsPerCubicMeter::new(1.225),
             viscosity: PascalSeconds::new(1.789_4e-5),
             sound: MetersPerSecond::new(340.3),
         };
-        Self { world, trucks, shelters, medium, steps: 0 }
+        Self { trucks, shelters, medium, origin }
     }
 
     /// The trucks.
     pub fn trucks(&self) -> impl Iterator<Item = &Truck> {
         self.trucks.iter().map(|(t, _)| t)
     }
+}
 
-    /// The world they drive in.
-    #[must_use]
-    pub const fn world(&self) -> &World {
-        &self.world
-    }
-
-    /// One 240 Hz step.
-    pub fn step(&mut self) -> FleetSplit {
+impl Crew for Convoy {
+    fn load(&mut self, world: &mut World, step: &Step<'_>) -> FleetSplit {
         let started = Instant::now();
-        let dt = self.world.settings().step;
+        let dt = world.settings().step;
         let along = self.medium.wind.normalize_or_zero();
         let across = DVec3::Y.cross(along);
-        let scale = scales(Meters::new(2.0), MetersPerSecond::new(CROSSWIND), MetersPerSecond::new(ALOFT));
+        let mean = MetersPerSecond::new(self.medium.wind.length());
+        let scale = scales(Meters::new(2.0), mean, MetersPerSecond::new(ALOFT));
+        let origin = self.origin;
+        let here = |p: DVec3| water(p - origin);
         for (index, (truck, dryden)) in self.trucks.iter_mut().enumerate() {
-            let Some((pose, (v, _))) = self.world.pose(truck.chassis).zip(self.world.velocity(truck.chassis)) else {
+            let Some((pose, (v, _))) = world.pose(truck.chassis).zip(world.velocity(truck.chassis)) else {
                 continue;
             };
             let speed = MetersPerSecond::new((self.medium.wind - v).length());
-            let key = (SEED, u64::try_from(index).unwrap_or(u64::MAX), self.steps);
+            let key = (SEED, u64::try_from(index).unwrap_or(u64::MAX), step.number);
             let [u, side, up] = dryden.step(key, &scale, speed, Meters::new(5.2), dt).linear;
             let lee = shelter(&self.shelters, pose.position, Meters::new(pose.position.y), self.medium.wind);
             let wind = (self.medium.wind + along * u + across * side + DVec3::Y * up) * lee;
-            truck.air(&mut self.world, &Medium { wind, ..self.medium }, dt.value());
-            truck.wade(&mut self.world, &water);
+            truck.air(world, &Medium { wind, ..self.medium }, dt.value());
+            truck.wade(world, &here);
         }
         let air = started.elapsed().as_secs_f64() * 1e3;
         let started = Instant::now();
         for (truck, _) in &mut self.trucks {
-            truck.drive(&mut self.world, &water);
+            truck.drive(world, &here);
         }
-        self.world.step();
-        self.steps += 1;
         FleetSplit { water: air, physics: started.elapsed().as_secs_f64() * 1e3, edit: 0.0 }
     }
-}
 
-impl AirWaterScene for Convoy {
-    fn frame(&mut self) -> FleetSplit {
-        let mut sum = FleetSplit::default();
-        for _ in 0..PER_FRAME {
-            sum.add(self.step());
-        }
-        sum
-    }
-
-    fn hash(&self) -> u64 {
-        let mut h = Hasher::default();
-        h.world(&self.world);
+    fn hash(&self, _: &World, h: &mut Hasher) {
         for (truck, _) in &self.trucks {
             h.f64(truck.cooling.coolant);
             h.f64(truck.cooling.fan_speed);
         }
-        h.finish()
     }
 
-    fn tally(&self) -> Tally {
-        let mut out = Tally::default();
-        let mut count = 0.0;
+    fn count(&self, world: &World, out: &mut Count) {
         for (truck, _) in &self.trucks {
-            let (Some(pose), Some((v, _))) = (self.world.pose(truck.chassis), self.world.velocity(truck.chassis))
-            else {
+            let (Some(pose), Some((v, _))) = (world.pose(truck.chassis), world.velocity(truck.chassis)) else {
                 continue;
             };
             out.speed += v.dot(pose.rotation * DVec3::X);
-            count += 1.0;
+            out.craft += 1.0;
             out.flooded += truck.drowned();
             if !truck.running() {
                 out.awash += 1;
             }
         }
-        out.speed /= f64::max(count, 1.0);
-        out
-    }
-
-    fn significant_height(&self) -> Meters {
-        Meters::new(0.0)
     }
 }

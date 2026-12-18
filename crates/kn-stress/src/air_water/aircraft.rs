@@ -17,9 +17,10 @@ use kn_units::{
 };
 
 use super::airframe::{FUSELAGE, PROPELLER, Parts, WING};
+use super::boat::GRAVITY;
 use super::pilot::{Pilot, Reading, Sortie};
+use super::ridge::Ridge;
 use super::wake::{Shedding, Wake, induced, tips};
-use super::{boat::GRAVITY, ridge};
 
 /// The servos' stiffness, N·m/rad, and damping, N·m·s/rad.
 const SERVO: (f64, f64) = (6_000.0, 110.0);
@@ -116,15 +117,16 @@ impl Aircraft {
         strips.map(|s| s.ice.mass * (s.end - s.start).length()).sum::<f64>() * GRAVITY
     }
 
-    /// Flies the coming step at time `now`, s, through `wakes` (other aircraft's segments near it), shedding its
-    /// own wake if `shed`.
-    pub fn fly(&mut self, world: &mut World, now: f64, wakes: &[VortexSegment], shed: bool) {
+    /// Flies the coming step at time `now`, s, over `ridge` and through `wakes` (other aircraft's segments near it),
+    /// shedding its own wake if `shed`.
+    pub fn fly(&mut self, world: &mut World, (now, ridge): (f64, &Ridge), wakes: &[VortexSegment], shed: bool) {
         let body = self.body();
         let (Some(pose), Some((velocity, spin))) = (world.pose(body), world.velocity(body)) else { return };
         let dt = world.settings().step.value();
-        let wind = ridge::wind(pose.position);
+        let wind = ridge.wind(pose.position);
         let medium = air(wind);
-        let reading = Reading { pose, velocity, spin, wind };
+        let ground = ridge.ground(pose.position.x);
+        let reading = Reading { pose, velocity, spin, wind, ground };
         let commands = self.pilot.command(&reading, dt);
         // The servos, the air's hinge moments of the last step on each hinge.
         for (k, ((_, joint), wanted)) in self.surfaces.iter().zip(commands.surfaces).enumerate() {
@@ -146,7 +148,6 @@ impl Aircraft {
             world.set_joint_drive(*joint, drive);
         }
         // Ground effect on the main wing and the tailplane.
-        let ground = ridge::ground(pose.position.x);
         for m in self.aero.wings.iter_mut().take(2) {
             let height = pose.transform_point(m.origin).y - ground;
             m.wing.set_ground((height < WING.0).then(|| Meters::new(height.max(0.1))));

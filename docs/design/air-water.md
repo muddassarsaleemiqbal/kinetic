@@ -304,6 +304,19 @@ Measured on the 4-thread container: air 40.5 ms a frame at ×1 against 1.2 (wors
 the main wing, the propeller's own wake as segments, landings to touchdown (the scene has no ground body), the air's
 density and temperature with height, and turbulence on the wakes' decay.
 
+**As built (AW6 and the lab, 2026-12-18, `decisions.md` §398).** Every scene is now crews of craft in one shared
+world (`kn_stress::air_water::Scene`, `Crew`): each 240 Hz step the sea's surface once each 60 Hz frame, every crew's
+air and water loads, then one physics step. AW1–AW5 are one crew each, and their hashes are the same as before the
+change. AW6 lays the five crews along a storm coast in the same world under AW1's Force 8 sea and its 20 m/s wind:
+25 boats, the breached ship 1.5 km west of them, 10 helicopters to the south, 25 trucks on the coast road with its
+puddles and ford to the north, and 5 aircraft over the ridge beyond, the ridge's flow carrying the storm's wind.
+Measured on the 4-thread container: air and water 82.5 ms a frame at ×1 against 3.8 (worst 108 against 6.0), physics
+8.3 ms, re-split 9.2 ms at the breach, 604 ms at ×8 (ratio 7.3 against 8.6); the hashes match on 1 and 10 threads.
+Not yet: the land and the sea as one surface (the trucks' road and the ridge are each their own ground), craft that
+cross from one domain into another (a helicopter landing on a boat), and the helicopters over the waves rather than
+a flat sea. `--lab air-water` (`kn-lab-air-water`) shows AW1–AW6 live with the sea's surface, the ridge and the
+road drawn, and its panel times the air and water against these budgets.
+
 ---
 
 ## 6. Strict determinism rules

@@ -86,6 +86,7 @@ kn-lab-networks = { path = "crates/kn-lab-networks" }
 kn-lab-stress = { path = "crates/kn-lab-stress" }
 kn-lab-terrain = { path = "crates/kn-lab-terrain" }
 kn-lab-weather = { path = "crates/kn-lab-weather" }
+kn-lab-air-water = { path = "crates/kn-lab-air-water" }
 kn-lab-machines = { path = "crates/kn-lab-machines" }
 glam = { version = "0.33", default-features = false, features = ["std", "f64", "libm", "serde"] }
 libm = "0.2"

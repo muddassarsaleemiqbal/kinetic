@@ -1,12 +1,14 @@
 //! The air-and-water scenes and their budgets (`air-water.md` §5.1, §5.2): the air and water's own time a 60 fps
 //! frame at ×1, its worst frame, and the scaling targets, the machines left out as the design's table does.
 
-use super::airfield::Airfield;
-use super::convoy::Convoy;
-use super::fleet::Fleet;
-use super::rotorcraft::Rotorcraft;
+use super::airfield::aw5;
+use super::coast::aw6;
+use super::convoy::aw4;
+use super::crew::Scene;
+use super::fleet::aw1;
+use super::rotorcraft::aw3;
 use super::scene::AirWaterScene;
-use super::ship::Ships;
+use super::ship::aw2;
 
 /// A scene's air-and-water budget.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,16 +82,22 @@ impl AirWaterKind {
         AirWaterBudget { average, worst, scaled, ratio }
     }
 
-    /// The scene at `scale`, for those built so far.
+    /// The scene at `scale`, as the bench drives it.
     #[must_use]
     pub fn build(self, scale: u32) -> Option<Box<dyn AirWaterScene>> {
+        Some(Box::new(self.scene(scale)))
+    }
+
+    /// The scene at `scale`, its world and sea open to look at.
+    #[must_use]
+    pub fn scene(self, scale: u32) -> Scene {
         match self {
-            Self::Boats => Some(Box::new(Fleet::aw1(scale))),
-            Self::Ship => Some(Box::new(Ships::aw2(scale))),
-            Self::Helicopters => Some(Box::new(Rotorcraft::aw3(scale))),
-            Self::Vehicles => Some(Box::new(Convoy::aw4(scale))),
-            Self::Aircraft => Some(Box::new(Airfield::aw5(scale))),
-            Self::Coast => None,
+            Self::Boats => aw1(scale),
+            Self::Ship => aw2(scale),
+            Self::Helicopters => aw3(scale),
+            Self::Vehicles => aw4(scale),
+            Self::Aircraft => aw5(scale),
+            Self::Coast => aw6(scale),
         }
     }
 }

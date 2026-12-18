@@ -8,16 +8,16 @@ use std::time::Instant;
 
 use kn_atmo::wake::{VortexSegment, effective_span, initial_circulation, sink_speed};
 use kn_math::{DQuat, DVec3};
-use kn_physics::{Pose, Settings, World};
+use kn_physics::{Pose, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons};
 
 use super::aircraft::{Aircraft, shedding};
 use super::airframe::{FUSELAGE, Parts, WING};
 use super::boat::GRAVITY;
-use super::fleet::PER_FRAME;
+use super::crew::{Count, Crew, Scene, Step};
 use super::pilot::{Course, Pilot, Sortie};
-use super::ridge;
-use super::scene::{AirWaterScene, FleetSplit, Tally};
+use super::ridge::{self, Ridge};
+use super::scene::FleetSplit;
 use super::wake::tips;
 use crate::hash::Hasher;
 
@@ -32,12 +32,20 @@ const SHED_STEPS: u64 = 60;
 /// Each group of five's spacing across the wind, m.
 const SPACING: f64 = 400.0;
 
-/// AW5 at a scale: twenty aircraft a scale.
+/// Aircraft in a shared world by a ridge, each reading the others' wakes.
 pub struct Airfield {
-    world: World,
     craft: Vec<Aircraft>,
-    steps: u64,
+    ridge: Ridge,
     near: Vec<VortexSegment>,
+}
+
+/// AW5 at `scale`: 20 × `scale` aircraft in a 12 m/s wind across the ridge.
+#[must_use]
+pub fn aw5(scale: u32) -> Scene {
+    let mut scene = Scene::new(None);
+    let field = Airfield::add(scene.world_mut(), 20 * scale.max(1), DVec3::ZERO, DVec3::X * ridge::WIND);
+    scene.add(Box::new(field));
+    scene
 }
 
 /// A level pose at `at` heading along `along` (level, unit), nose up by `pitch`.
@@ -46,20 +54,21 @@ fn level(at: DVec3, along: DVec3, pitch: f64) -> Pose {
     Pose::new(at, DQuat::from_rotation_y(-heading) * DQuat::from_rotation_z(pitch))
 }
 
-/// Aircraft `i`'s sortie and where it starts, given where its leader (aircraft `i − 1`) started.
-fn sortie(i: u32, leader: DVec3) -> (Sortie, DVec3, DVec3) {
+/// Aircraft `i`'s sortie and where it starts by `ridge`, given where its leader (aircraft `i − 1`) started.
+fn sortie(i: u32, leader: DVec3, ridge: &Ridge) -> (Sortie, DVec3, DVec3) {
     let group = f64::from(i / 5);
-    let z = SPACING * group;
+    let o = ridge.origin;
+    let z = o.z + SPACING * group;
     let east = DVec3::X;
     let course = |at: DVec3, along: DVec3| Course { at, along };
     match i % 5 {
         0 => {
-            let centre = DVec3::new(-800.0, 0.0, z);
-            let height = 300.0 + 20.0 * group;
-            (Sortie::Circuit { centre, radius: 900.0, height }, DVec3::new(-800.0, height, z - 900.0), east)
+            let centre = DVec3::new(o.x - 800.0, 0.0, z);
+            let height = o.y + 300.0 + 20.0 * group;
+            (Sortie::Circuit { centre, radius: 900.0, height }, DVec3::new(o.x - 800.0, height, z - 900.0), east)
         }
         1 => {
-            let at = DVec3::new(-1_000.0, 250.0, z + 120.0);
+            let at = DVec3::new(o.x - 1_000.0, o.y + 250.0, z + 120.0);
             (Sortie::Lead { course: course(at, east), height: at.y }, at, east)
         }
         2 => {
@@ -74,48 +83,48 @@ fn sortie(i: u32, leader: DVec3) -> (Sortie, DVec3, DVec3) {
         }
         3 => {
             let start = 12.0;
-            let at = DVec3::new(-200.0, ridge::ground(-200.0) + start, z + 200.0);
+            let at = DVec3::new(o.x - 200.0, ridge.ground(o.x - 200.0) + start, z + 200.0);
             (Sortie::Landing { course: course(at, east), start }, at, east)
         }
         _ if (i / 5).is_multiple_of(2) => {
-            let x = ridge::RIDGE.0 - 450.0;
-            let at = DVec3::new(x, ridge::ground(x) + 70.0, z - 600.0);
+            let x = o.x + ridge::RIDGE.0 - 450.0;
+            let at = DVec3::new(x, ridge.ground(x) + 70.0, z - 600.0);
             (Sortie::Ridge { course: course(at, DVec3::Z), height: at.y }, at, DVec3::Z)
         }
         _ => {
-            let at = DVec3::new(-600.0, 900.0, z + 300.0);
+            let at = DVec3::new(o.x - 600.0, o.y + 900.0, z + 300.0);
             (Sortie::Icing { course: course(at, east), height: at.y }, at, east)
         }
     }
 }
 
 impl Airfield {
-    /// AW5 at `scale`: 20 × `scale` aircraft.
+    /// `count` aircraft by a ridge laid from `origin`, in `wind` (level) far upwind of it.
     #[must_use]
-    pub fn aw5(scale: u32) -> Self {
-        let mut world = World::new(Settings { gravity: DVec3::Y * -GRAVITY, ..Settings::default() });
+    pub fn add(world: &mut World, count: u32, origin: DVec3, wind: DVec3) -> Self {
+        let ridge = Ridge { origin, wind };
         let mut craft = Vec::new();
         let mut leader = DVec3::ZERO;
-        for i in 0..20 * scale.max(1) {
-            let (sortie, at, along) = sortie(i, leader);
+        for i in 0..count {
+            let (sortie, at, along) = sortie(i, leader, &ridge);
             if matches!(sortie, Sortie::Lead { .. }) {
                 leader = at;
             }
             let pilot = Pilot::new(sortie);
             let pose = level(at, along, 0.03);
-            let wind = ridge::wind(at);
-            let ground_velocity = along * pilot.speed() + wind;
-            let Some(parts) = Parts::add(&mut world, pose, ground_velocity, i + 1) else { continue };
+            let air = ridge.wind(at);
+            let ground_velocity = along * pilot.speed() + air;
+            let Some(parts) = Parts::add(world, pose, ground_velocity, i + 1) else { continue };
             let mut aircraft = Aircraft::new(parts, pilot);
             if matches!(sortie, Sortie::Lead { .. }) {
                 let wing = pose.transform_point(WING.3);
-                let from = shedding(MASS * GRAVITY, pilot.speed(), wind);
+                let from = shedding(MASS * GRAVITY, pilot.speed(), air);
                 let ends = tips(wing, pose.rotation * DVec3::Z, Meters::new(WING.0));
                 aircraft.wake.seed(0.0, ends, ground_velocity, WAKE.0, &from);
             }
             craft.push(aircraft);
         }
-        Self { world, craft, steps: 0, near: Vec::new() }
+        Self { craft, ridge, near: Vec::new() }
     }
 
     /// The aircraft.
@@ -123,22 +132,17 @@ impl Airfield {
     pub fn aircraft(&self) -> &[Aircraft] {
         &self.craft
     }
+}
 
-    /// The world they fly in.
-    #[must_use]
-    pub const fn world(&self) -> &World {
-        &self.world
-    }
-
-    /// One 240 Hz step.
-    pub fn step(&mut self) -> FleetSplit {
+impl Crew for Airfield {
+    fn load(&mut self, world: &mut World, step: &Step<'_>) -> FleetSplit {
         let started = Instant::now();
-        let dt = self.world.settings().step.value();
-        let now = f64::from(u32::try_from(self.steps).unwrap_or(u32::MAX)) * dt;
-        let shed = self.steps.is_multiple_of(SHED_STEPS);
+        let dt = world.settings().step.value();
+        let now = f64::from(u32::try_from(step.number).unwrap_or(u32::MAX)) * dt;
+        let shed = step.number.is_multiple_of(SHED_STEPS);
         for k in 0..self.craft.len() {
             self.near.clear();
-            let Some(centre) = self.craft.get(k).and_then(|a| self.world.pose(a.body())).map(|p| p.position) else {
+            let Some(centre) = self.craft.get(k).and_then(|a| world.pose(a.body())).map(|p| p.position) else {
                 continue;
             };
             for (j, other) in self.craft.iter().enumerate() {
@@ -147,54 +151,29 @@ impl Airfield {
                 }
             }
             if let Some(aircraft) = self.craft.get_mut(k) {
-                aircraft.fly(&mut self.world, now, &self.near, shed);
+                aircraft.fly(world, (now, &self.ridge), &self.near, shed);
             }
         }
-        let water = started.elapsed().as_secs_f64() * 1e3;
-        let started = Instant::now();
-        self.world.step();
-        self.steps += 1;
-        FleetSplit { water, physics: started.elapsed().as_secs_f64() * 1e3, edit: 0.0 }
-    }
-}
-
-impl AirWaterScene for Airfield {
-    fn frame(&mut self) -> FleetSplit {
-        let mut sum = FleetSplit::default();
-        for _ in 0..PER_FRAME {
-            sum.add(self.step());
-        }
-        sum
+        FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() }
     }
 
-    fn hash(&self) -> u64 {
-        let mut h = Hasher::default();
-        h.world(&self.world);
+    fn hash(&self, _: &World, h: &mut Hasher) {
         for craft in &self.craft {
             h.f64(craft.pitch);
             h.u64(u64::try_from(craft.wake.len()).unwrap_or(u64::MAX));
         }
-        h.finish()
     }
 
-    fn tally(&self) -> Tally {
-        let mut out = Tally::default();
-        let mut count = 0.0;
+    fn count(&self, world: &World, out: &mut Count) {
         for craft in &self.craft {
-            let (Some(pose), Some((v, _))) = (self.world.pose(craft.body()), self.world.velocity(craft.body())) else {
+            let (Some(pose), Some((v, _))) = (world.pose(craft.body()), world.velocity(craft.body())) else {
                 continue;
             };
             out.speed += v.dot(pose.rotation * DVec3::X);
-            count += 1.0;
-            if pose.position.y < ridge::ground(pose.position.x) {
+            out.craft += 1.0;
+            if pose.position.y < self.ridge.ground(pose.position.x) {
                 out.awash += 1;
             }
         }
-        out.speed /= f64::max(count, 1.0);
-        out
-    }
-
-    fn significant_height(&self) -> Meters {
-        Meters::new(0.0)
     }
 }

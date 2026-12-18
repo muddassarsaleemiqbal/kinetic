@@ -1,0 +1,33 @@
+//! The air-and-water lab's plugin: its scene, camera, light and panel, and the order its systems run in.
+
+use bevy::prelude::*;
+use kn_shell::camera;
+
+use crate::{look, panel, scenery, sim};
+
+/// The air-and-water lab.
+pub struct AirWaterLabPlugin;
+
+impl Plugin for AirWaterLabPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(sim::Lab::new())
+            .init_resource::<look::Looks>()
+            .init_resource::<scenery::Sea>()
+            .add_systems(Startup, (camera::spawn, panel::spawn, sim::spawn_light))
+            .add_systems(
+                Update,
+                (
+                    camera::fly,
+                    sim::keys,
+                    sim::rebuild,
+                    look::draw,
+                    scenery::lay,
+                    sim::step,
+                    look::sync,
+                    scenery::waves,
+                    panel::refresh,
+                )
+                    .chain(),
+            );
+    }
+}

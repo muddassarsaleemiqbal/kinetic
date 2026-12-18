@@ -16655,3 +16655,22 @@ against 8.8); hashes match on 1 and 10 threads. The cost is the aero body's 13 w
 central-difference Jacobian) over three lifting lines and the propeller's blade elements, and the wake search: both
 are for the speed pass at the end, as the owner set. Not built: the tail's downwash, landings to touchdown, density
 with height.
+
+## 398. AW6, the storm coast, every scene's crews in one world; and the air-and-water lab (plan 1.24 part 6) (2026-12-18)
+
+**Context.** `air-water.md` §5.1's AW6 puts boats, the breached ship, helicopters, aircraft and wading trucks on one
+storm coast, "coupled": one physics, one sea, one wind. AW1–AW5 each owned its own world and stepped it itself, so
+none could share a step with another. Plan 1.24 also asks for an air-and-water lab.
+
+**Decision.** A scene is now crews of craft in one shared world (`kn_stress::air_water::Scene` and the `Crew`
+trait): the scene steps the sea's surface once each 60 Hz frame, asks every crew for its air and water loads (and
+any weld edits), then takes one physics step. Each former scene is a crew built from an origin (and, where it has
+one, a wind); `aw1`–`aw6` build the scenes. AW1–AW5 hash exactly as before (checked at ×1 over 8 frames and on 1 and
+10 threads). AW6 lays the five crews apart along the coast in one world under AW1's storm and its wind, the ridge's
+flow carrying it. A new game crate, `kn-lab-air-water` (rank 32), opens with `--lab air-water`.
+
+**Effect.** AW6 at ×1: air and water 82.5 ms a frame against 3.8 ms, 604 ms at ×8 (ratio 7.3 against 8.6); hashes
+match on 1 and 10 threads. With AW1–AW6 built, plan 1.24's scenes exist and run; every one is over its budget, which
+is for the speed pass at the end, as the owner set. The lab compiles and is wired in, but this container has no GPU,
+so it has not been looked at yet: that is for the agent player or the owner on the Mac. Gaps kept in the as-built
+note: one surface for land and sea, craft crossing between domains, helicopters over the waves.

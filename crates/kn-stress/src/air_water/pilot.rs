@@ -7,8 +7,6 @@
 use kn_math::{DVec3, det};
 use kn_physics::Pose;
 
-use super::ridge;
-
 /// The gravity the bank's feed-forward uses, m/s².
 const G: f64 = 9.806_65;
 /// The glide slope of a landing, rad (3°).
@@ -79,7 +77,8 @@ pub struct Pilot {
     power: f64,
 }
 
-/// What the autopilot reads: the airframe's pose, its velocity and spin (world axes), and the wind at it.
+/// What the autopilot reads: the airframe's pose, its velocity and spin (world axes), the wind at it and the ground's
+/// height under it.
 #[derive(Clone, Copy, Debug)]
 pub struct Reading {
     /// The pose.
@@ -90,6 +89,8 @@ pub struct Reading {
     pub spin: DVec3,
     /// The wind.
     pub wind: DVec3,
+    /// The ground's height under it, m.
+    pub ground: f64,
 }
 
 impl Pilot {
@@ -117,8 +118,7 @@ impl Pilot {
     }
 
     /// The climb rate it wants and the bank and course it steers by, from where it is.
-    fn wants(&self, position: DVec3, speed: f64) -> (f64, f64, f64) {
-        let ground = ridge::ground(position.x);
+    fn wants(&self, position: DVec3, speed: f64, ground: f64) -> (f64, f64, f64) {
         let hold = |height: f64| det::clamp(0.25 * (height - position.y), -4.0, 4.0);
         match self.sortie {
             Sortie::Circuit { centre, radius, height } => {
@@ -147,7 +147,7 @@ impl Pilot {
         let air = back * (now.wind - now.velocity);
         let speed = det::max(air.length(), 1.0);
         let spin = back * now.spin;
-        let (climb, feed, course) = self.wants(now.pose.position, speed);
+        let (climb, feed, course) = self.wants(now.pose.position, speed, now.ground);
         // Longitudinal: pitch on the climb rate, throttle on the airspeed.
         let climb_error = climb - now.velocity.y;
         self.trim = det::clamp(self.trim + 0.01 * climb_error * dt, -0.15, 0.3);
