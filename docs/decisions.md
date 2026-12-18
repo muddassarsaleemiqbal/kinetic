@@ -16259,3 +16259,49 @@ calm water a workboat settles at 3.4 m/s and a trawler reaches 4.1 m/s after 16 
 back by the sea. Not built: rudders, Savitsky planing, Wagner slamming, engines and drivetrains, second screws, the
 wake felt anywhere but at each hull's centre; the "awash" count compares the deck with the mean sea. Next: AW2 to AW6,
 then `--lab air-water`.
+
+## 385. C2's excavator: T1's dig from a 20 t crawler on its own tracks; C2 timed whole (2026-12-18)
+
+**Decision.** C2's second half (`tyres-tracks-rail.md` §6.1) is in `kn-stress` (`traction::excavator`): a 20 t
+crawler excavator on two `GroundTrack`s of nine stations each (3.65 m on the ground, 0.6 m shoes, about 45 kPa, Wong
+2008 ch. 5) digs T1's trench, T1's bucket and pit unchanged. Where T1's bucket was driven by ideal rows against the
+world, its six drive rows now push against the excavator's hull: the bucket's drag and weight go through the arm into
+the hull and down its tracks. To share this, T1's excavator is generalized over a `Carrier` (T1's own ideal carrier
+gives the same hash as before, 69737a608dbb4d53), and the dozer and the excavator now share one undercarriage
+(`traction::crawler`). Three things make the carrier real rather than ideal:
+
+- The arm accelerates at most 2 m/s² (a hydraulic arm's, not an ideal drive's step in speed, which put a 380 kN
+  impulse through a 7 m lever into the hull), and the lip counts as at its target within 1 mm on a carrier that moves
+  under it (1 µm on T1's, which stands still).
+- The bucket's rows follow the hull's own motion, so the bucket is held to its way in the world while the hull
+  rocks, as its operator steers it.
+- A hand under the hull lets each machine down over its first second by a half cosine and holds it level meanwhile,
+  as TR-01 sets its crawler down, then lets go. Set down at once, the stations overshoot and press that overshoot into
+  the plastic loam for good; and with the bucket out, the hull tips onto its rear before its tracks bear, and keeps
+  the deeper rear ruts. The dozer is set down the same way, so its hash changes (its test still passes).
+
+**Why.** C2 asks for both machines (`tyres-tracks-rail.md` §6.1): the excavator loads its tracks unevenly, from a
+long lever, while it digs. Reusing T1 unchanged keeps whatever C2 measures beyond T1 the tracks'.
+
+**Test** (`c2_excavator_stands_as_statics_and_bekker_have_it_and_holds_its_ground_as_it_digs`, hand calculations):
+- Statics, once let go (frames 80–99): the stations' loads sum to the machine less its bucket plus the arm's pull on
+  the hull within 0.5 %, and their pitch moment about the tracks' middle balances the sprockets' weight and the arm's
+  force and moment within 2 %. Measured: 0.05 % and 0.4 %.
+- Bekker (1956; Wong 2008 §2.2): each station carrying more than 5 kN sits within 3 % of `(p / k)^(1 / n)` while its
+  load is its greatest so far, and otherwise between that depth for its load now and for its greatest (the loam is
+  rigid-plastic, so a station the hull rocks off keeps its rut, Wong §2.4).
+- Then it digs its first pass: the hull stays within 1 cm of where it stands and under 1° of tilt (the grousers can
+  shear `A c + W tan φ` ≈ 126 kN), the bucket loads, the soil ledger balances, and the hash is the same on one thread
+  and on the pool.
+It runs 5.6 s in a debug build. `kn-couple-traction` gains `tr01_standing_on_loam_tracks_sink_as_bekker_has_it`:
+TR-01's crawler set down on loam sinks 6.70 mm against Bekker's 6.61 mm.
+
+**Measured** (this 4-core cloud machine, release, `examples/c2.rs`, 60 frames after 10; not the owner's Mac): C2 at
+1× (one dozer and one excavator, each frame's times summed over the two sites) costs 6.32 ms of traction on average
+and 9.91 ms at worst against 0.3 and 0.8 ms, and 73.9 ms and 116 ms in all against 3.5 and 6.5 ms. Both are about
+21× over; most of the whole is the terrain's blade, heap and bucket (T3 alone was 43.7 ms here). No budget was
+changed; this waits for the speed phase the owner set last. Hashes match on one thread and on the pool for both
+sites.
+
+**Still to do in C2.** The excavator's slew (T1's bucket digs along its trench; it does not swing to a spoil pile),
+and the hydraulics coupled to the tracks' motors (plan 1.19).

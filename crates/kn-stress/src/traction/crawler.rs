@@ -1,0 +1,259 @@
+//! A crawler's undercarriage, shared by C2's machines: two tracks of road-wheel stations under a hull, each on the
+//! terrain's ground (`kn_couple_traction::GroundTrack`), each driven at its rear sprocket by a stiff hydrostatic motor
+//! toward the speed its operator asks; the machine steers by skidding, the inner track slower. And the hull set down
+//! on the ground's map, its stations just clear of it.
+
+use kn_couple_traction::{Gear, GroundTrack, Run, Track};
+use kn_math::{DQuat, DVec3};
+use kn_physics::{
+    BodyDesc, BodyId, Drive, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, MassProperties, Material,
+    Pose, RowSide, Shape, World,
+};
+use kn_terrain::Commit;
+use kn_terrain_world::{CellPos, MacroMap, UNIT, World as Ground};
+use kn_track::shoe::Plate;
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters};
+
+use crate::terrain::dozer::f64_of;
+
+/// An undercarriage's make.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spec {
+    /// Road-wheel stations a track.
+    pub stations: u32,
+    /// Each track's length on the ground, m.
+    pub run: f64,
+    /// The sprocket's pitch radius, m.
+    pub radius: f64,
+    /// Each sprocket's mass, kg.
+    pub sprocket: f64,
+    /// How far the stations stand under the hull's bottom, m.
+    pub drop: f64,
+    /// The tracks' centres either side of the hull's middle, m.
+    pub gauge: f64,
+    /// The shoes.
+    pub plate: Plate,
+    /// The sprocket motors' stiffness, N m s/rad: a hydrostatic drive holding its speed.
+    pub motor: f64,
+}
+
+impl Spec {
+    /// Where the stations stand in the frame of a hull `height` tall: left track (−z) then right, rear to front.
+    #[must_use]
+    pub fn feet(&self, height: f64) -> Vec<DVec3> {
+        let bottom = -0.5 * height - self.drop;
+        let cell = self.run / f64::from(self.stations.max(1));
+        let (run, stations) = (self.run, self.stations);
+        [-self.gauge, self.gauge]
+            .into_iter()
+            .flat_map(|z| (0..stations).map(move |i| DVec3::new(-0.5 * run + (f64::from(i) + 0.5) * cell, bottom, z)))
+            .collect()
+    }
+}
+
+/// The steps a machine is set down over: 1 s at 240 Hz.
+const LOWER: u32 = 240;
+
+/// Two tracks under a hull, and their sprockets' hinges.
+pub struct Undercarriage {
+    spec: Spec,
+    /// Left (−z) then right.
+    tracks: Vec<GroundTrack>,
+    hubs: Vec<JointId>,
+    /// The hull, and its stations' bottoms in its frame.
+    hull: BodyId,
+    feet: Vec<DVec3>,
+    /// The hand that sets the machine down (its lift, then its holds against pitch and roll), the machine's weight,
+    /// N, and the steps it has let go over.
+    hand: Option<[ExternalRowId; 3]>,
+    weight: f64,
+    lowered: u32,
+}
+
+impl Undercarriage {
+    /// The tracks of `spec` under `hull`, which stands at `pose` and is `height` tall, in collision group `group`;
+    /// their ground ids `id * 10 + 1` and `+ 2`. A hand under the hull holds the machine's `weight`, N, level, and
+    /// lets go over its first second by a half cosine, so its stations come to their depth without the overshoot a
+    /// sudden load would press into the soil for good (as TR-01 sets its crawler down, `kn-couple-traction`'s
+    /// tests).
+    pub fn new(
+        world: &mut World,
+        (hull, pose, height): (BodyId, Pose, f64),
+        (spec, weight): (Spec, f64),
+        id: u32,
+    ) -> Option<Self> {
+        let bottom = -0.5 * height - spec.drop;
+        let (mut tracks, mut hubs) = (Vec::new(), Vec::new());
+        let feet = spec.feet(height);
+        let each = usize::try_from(spec.stations.max(1)).ok()?;
+        for ((k, z), feet) in (1u32..).zip([-spec.gauge, spec.gauge]).zip(feet.chunks(each)) {
+            let local = DVec3::new(-0.5 * spec.run, bottom + spec.radius, z);
+            let spin = 0.5 * spec.sprocket * spec.radius * spec.radius;
+            let at = Pose::new(pose.transform_point(local), pose.rotation);
+            let sprocket = body(world, (spec.sprocket, DVec3::new(0.8, 0.8, 0.3)), [spin; 3], at, id)?;
+            let hinge = JointDesc::new(JointKind::Hinge { limits: None }, local, DVec3::ZERO, DVec3::Z);
+            let hub = world.add_joint(hull, sprocket, &hinge).ok()?;
+            let radius = Meters::new(spec.radius);
+            let gear = Gear { frame: hull, heading: DVec3::X, sprocket, hub, axle: DVec3::Z, radius };
+            let stations = feet.to_vec();
+            let run = Run { stations, length: Meters::new(spec.run), plate: spec.plate };
+            let track = Track::new(world, gear, &run).ok()?;
+            tracks.push(GroundTrack::new(world, track, id * 10 + k).ok()?);
+            hubs.push(hub);
+        }
+        let mut row = |force: DVec3, moment: DVec3, cap: f64| {
+            let side = RowSide::Body { body: hull, force, point: pose.position, moment };
+            world.add_external_row(&[side], ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 }).ok()
+        };
+        let tip = weight * spec.run;
+        let hand =
+            [row(DVec3::Y, DVec3::ZERO, weight)?, row(DVec3::ZERO, DVec3::X, tip)?, row(DVec3::ZERO, DVec3::Z, tip)?];
+        Some(Self { spec, tracks, hubs, hull, feet, hand: Some(hand), weight, lowered: 0 })
+    }
+
+    /// Sets each sprocket's motor toward the hull's `speed` along its heading, m/s, and its `yaw` rate, rad/s.
+    pub fn steer(&self, world: &mut World, speed: f64, yaw: f64) {
+        for (hub, z) in self.hubs.iter().zip([-self.spec.gauge, self.spec.gauge]) {
+            // The belt under a track at `z` runs back at the hull's speed there, `v + ω z`; the sprocket turns
+            // against it.
+            let rate = -(speed + yaw * z) / self.spec.radius;
+            let drive = Drive::Torque {
+                torque: NewtonMeters::new(self.spec.motor * rate),
+                damping: NewtonMeterSecondsPerRadian::new(self.spec.motor),
+            };
+            world.set_joint_drive(*hub, drive);
+        }
+    }
+
+    /// Phase 1: the hand let go a little more, and the tracks' rows set from the ground.
+    pub fn prepare(&mut self, world: &mut World, ground: &Ground) {
+        if let Some(hand) = self.hand {
+            self.lowered += 1;
+            if self.lowered >= LOWER {
+                for row in hand {
+                    let _ = world.remove_external_row(row);
+                }
+                self.hand = None;
+            } else {
+                let ease = 0.5 + 0.5 * libm::cos(core::f64::consts::PI * f64::from(self.lowered) / f64::from(LOWER));
+                for (row, cap) in hand.into_iter().zip([1.0, self.spec.run, self.spec.run]) {
+                    let kind = ExternalKind::Bounded { cap: self.weight * cap * ease, slope: 0.0, rate: 0.0 };
+                    let _ = world.set_external_row(row, kind);
+                }
+            }
+        }
+        for t in &mut self.tracks {
+            let _ = t.prepare(world, ground);
+        }
+    }
+
+    /// Phase 3: the tracks' step finished, and their ruts as the terrain's commits.
+    pub fn commits(&mut self, world: &World, ground: &Ground, out: &mut Vec<Commit>) {
+        for t in &mut self.tracks {
+            t.finish(world);
+            out.extend(t.commits(world, ground));
+        }
+    }
+
+    /// Each station's sinkage under the virgin ground, m: the left track's rear to front, then the right's.
+    #[must_use]
+    pub fn each(&self) -> Vec<f64> {
+        self.tracks.iter().flat_map(GroundTrack::sinkage).map(Meters::value).collect()
+    }
+
+    /// Each station's bottom's height, m, as the hull stands now: the left track's rear to front, then the right's.
+    #[must_use]
+    pub fn bottoms(&self, world: &World) -> Vec<f64> {
+        let Some(pose) = world.pose(self.hull) else { return Vec::new() };
+        self.feet.iter().map(|f| pose.transform_point(*f).y).collect()
+    }
+
+    /// Each station's load, N, over the last step: the left track's rear to front, then the right's.
+    #[must_use]
+    pub fn loads(&self) -> Vec<f64> {
+        self.tracks.iter().flat_map(|t| t.track().loads()).map(|n| n.value()).collect()
+    }
+
+    /// Each station's bottom in the hull's frame, in the order of [`Self::loads`].
+    #[must_use]
+    pub fn feet(&self) -> &[DVec3] {
+        &self.feet
+    }
+
+    /// Whether the hand has let go.
+    #[must_use]
+    pub const fn down(&self) -> bool {
+        self.hand.is_none()
+    }
+
+    /// The stations' mean sinkage under the virgin ground, m.
+    #[must_use]
+    pub fn sinkage(&self) -> f64 {
+        let sunk: Vec<f64> = self.tracks.iter().flat_map(GroundTrack::sinkage).map(Meters::value).collect();
+        let n = f64::from(u32::try_from(sunk.len()).unwrap_or(1).max(1));
+        sunk.iter().sum::<f64>() / n
+    }
+}
+
+/// A body of `mass` and `size` with `inertia` about its centre at `pose`, in collision group `group`.
+pub fn body(
+    world: &mut World,
+    (mass, size): (f64, DVec3),
+    inertia: [f64; 3],
+    pose: Pose,
+    group: u32,
+) -> Option<BodyId> {
+    let shape = Shape::cuboid(size);
+    let props = MassProperties {
+        mass: Kilograms::new(mass),
+        inertia: inertia.map(KilogramMetersSquared::new),
+        volume: shape.volume(),
+    };
+    let id = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose).with_mass(props)).ok()?;
+    world.set_group(id, group);
+    Some(id)
+}
+
+/// A uniform box's principal moments of inertia, kg m², for `mass` kg and `size` m (`m (b² + c²) / 12`).
+#[must_use]
+pub fn box_inertia(mass: f64, size: DVec3) -> [f64; 3] {
+    let (l, h, w) = (size.x, size.y, size.z);
+    [mass * (h * h + w * w) / 12.0, mass * (l * l + w * w) / 12.0, mass * (l * l + h * h) / 12.0]
+}
+
+/// The hull's pose with its centre over (`x`, `line`) that sets the stations at `feet` (in the hull's frame) down on
+/// `map`'s ground: tilted to the least-squares plane through the ground's heights under them, and raised until the
+/// highest ground under them just touches its station, so the hand that sets it down lowers it onto the ground from
+/// rest rather than letting it fall onto it.
+#[must_use]
+pub fn set_down(map: &MacroMap, (x, line): (f64, f64), feet: &[DVec3]) -> Option<Pose> {
+    let height = |x: f64, z: f64| {
+        let c = CellPos::under(Meters::new(x), Meters::new(z));
+        f64_of(map.height_units(c)) * UNIT.value()
+    };
+    let n = f64::from(u32::try_from(feet.len()).ok()?.max(1));
+    let samples: Vec<(f64, f64, f64)> = feet.iter().map(|f| (f.x, f.z, height(x + f.x, line + f.z))).collect();
+    let (mx, mz, mh) = samples.iter().fold((0.0, 0.0, 0.0), |s, p| (s.0 + p.0 / n, s.1 + p.1 / n, s.2 + p.2 / n));
+    let moment = |pick: fn(&(f64, f64, f64)) -> f64, mean: f64| {
+        let (num, den) = samples.iter().fold((0.0, 0.0), |(a, b), p| {
+            let d = pick(p) - mean;
+            (a + d * (p.2 - mh), b + d * d)
+        });
+        if den > 0.0 { num / den } else { 0.0 }
+    };
+    // The stations stand on a grid, so the plane's two slopes are fitted apart.
+    let (slope_x, slope_z) = (moment(|p| p.0, mx), moment(|p| p.1, mz));
+    let normal = DVec3::new(-slope_x, 1.0, -slope_z).normalize_or(DVec3::Y);
+    let rotation = DQuat::from_rotation_arc(DVec3::Y, normal);
+    let under = DVec3::new(x, mh - mx * slope_x - mz * slope_z, line);
+    let mut pose = Pose::new(under - rotation * DVec3::new(0.0, feet.first()?.y, 0.0), rotation);
+    let lift = feet
+        .iter()
+        .map(|f| {
+            let p = pose.transform_point(*f);
+            height(p.x, p.z) - p.y
+        })
+        .fold(f64::NEG_INFINITY, f64::max);
+    pose.position.y += lift;
+    Some(pose)
+}

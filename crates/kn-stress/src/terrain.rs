@@ -16,7 +16,7 @@ mod roads;
 mod site;
 mod steering;
 mod tillage;
-mod trench;
+pub(crate) mod trench;
 
 pub use budget::{TerrainBudget, TerrainKind};
 pub use site::{Machine, Site, SiteSplit};

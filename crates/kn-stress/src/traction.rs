@@ -2,11 +2,16 @@
 //! budgets: the traction's own share (the wheel, shoe and coupler rows and the brakes' rigging) and the whole
 //! simulation.
 //!
-//! - **C2**, its dozer ([`dozer`]): T3's 40 t dozer pushing its heap, standing and driving on its own tracks on the
-//!   terrain's ground, steered by its tracks' speeds. The excavator is to come.
+//! - **C2** ([`c2`]): its dozer ([`dozer`]), T3's 40 t dozer pushing its heap, standing and driving on its own tracks
+//!   on the terrain's ground, steered by its tracks' speeds; and its excavator ([`excavator`]), a 20 t crawler
+//!   digging T1's trench from its own tracks, the arm's loads carried into its hull. Both ride on [`crawler`]'s
+//!   undercarriage.
 //! - **C3**, a freight train through a yard ladder ([`train`]): two six-axle locomotives and forty four-axle wagons
 //!   on bogies, coupled by AAR knuckles, their brake pipe charged, running at 60 km/h through six turnouts and onto a
 //!   1.5 % grade, where the pipe is vented and the train stops on its air brakes and holds.
 
+pub mod c2;
+pub mod crawler;
 pub mod dozer;
+pub mod excavator;
 pub mod train;

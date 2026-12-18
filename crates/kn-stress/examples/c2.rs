@@ -1,11 +1,11 @@
-//! The C2 stress bench's dozer half (`tyres-tracks-rail.md` §6), timed against its budget, or run through its cycle.
+//! The C2 stress bench (`tyres-tracks-rail.md` §6), timed against its budget, or its dozer run through its cycle.
 //!
-//! - `cargo run --release -p kn-stress --example c2 -- [dozers] [frames] [warm-up frames]`: `dozers` dozers (1 by
-//!   default) timed over `frames` frames (60) after the warm-up (10), the traction's share and the whole against
-//!   §6.2, and the state's hash on one thread and on the pool's.
+//! - `cargo run --release -p kn-stress --example c2 -- [k] [frames] [warm-up frames]`: `k` dozers and `k`
+//!   excavators (1 by default) timed over `frames` frames (60) after the warm-up (10), the traction's share and the
+//!   whole against §6.2, and each site's hash on one thread and on the pool's.
 //! - `... --example c2 -- run [seconds]`: one dozer through its cycle for `seconds` (120), read every 2 s.
 
-use kn_stress::traction::dozer::measure::{BUDGET, determinism, measure};
+use kn_stress::traction::c2::{BUDGET, determinism, measure};
 use kn_stress::traction::dozer::scene;
 
 fn main() {
@@ -18,12 +18,12 @@ fn main() {
     let frames: u32 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(60);
     let warm: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10);
     let Some(m) = measure(k, warm, frames) else {
-        println!("C2 with {k} dozers could not be built");
+        println!("C2 at {k}x could not be built");
         return;
     };
     let pass = |x: f64, limit: f64| if x <= limit { "PASS" } else { "over" };
     println!(
-        "C2, {k} dozers, {frames} frames after {warm}: traction avg {:.3} ms ({}), worst {:.3} ms ({}); total avg \
+        "C2 at {k}x, {frames} frames after {warm}: traction avg {:.3} ms ({}), worst {:.3} ms ({}); total avg \
          {:.3} ms ({}), worst {:.3} ms ({})",
         m.traction.0,
         pass(m.traction.0, BUDGET.traction.0),
@@ -34,8 +34,10 @@ fn main() {
         m.total.1,
         pass(m.total.1, BUDGET.total.1),
     );
-    let (wide, one) = determinism(k, 4);
-    println!("hash on the pool {wide:x?}, on one thread {one:x?}: {}", if wide == one { "same" } else { "DIFFER" });
+    for (site, (wide, one)) in ["dozers", "excavators"].into_iter().zip(determinism(k, 4)) {
+        let same = if wide == one { "same" } else { "DIFFER" };
+        println!("{site}: hash on the pool {wide:x?}, on one thread {one:x?}: {same}");
+    }
 }
 
 fn run(seconds: u32) {

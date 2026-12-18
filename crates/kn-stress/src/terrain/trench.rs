@@ -14,12 +14,14 @@
 //! pit dug out at the start, its soil dropped on the spoil line.
 
 use kn_math::DVec3;
-use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, RowSide, Settings, Shape, World};
+use kn_physics::{
+    BodyDesc, BodyId, ExternalKind, ExternalRowId, MassProperties, Material, Pose, RowSide, Settings, Shape, World,
+};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
 use kn_terrain_tool::circular_discharge;
 use kn_terrain_world::{CellPos, MacroMap, Strata, World as Ground};
-use kn_units::{Kilograms, Meters, MetersPerSecondSquared, Radians};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, Radians};
 
 use super::{Machine, Site};
 use crate::Hasher;
@@ -46,6 +48,10 @@ const SPOIL: f64 = 3.5;
 const HIGH: f64 = 3.0;
 /// Trenches apart at scale `k`, m.
 const SPACING: f64 = 12.0;
+/// Where the carrier stands ahead of the face, m along the trench.
+const AHEAD: f64 = 4.0;
+/// Where it stands at the start: ahead of the first segment's face.
+pub(crate) const STAND: f64 = SEGMENT + AHEAD;
 /// The bucket's mouth as a circular opening for Beverloo's law: 0.8 m across (`docs/decisions.md` §137).
 const MOUTH: f64 = 0.8;
 /// The rows' caps: far above any draft or load, so the drives are ideal.
@@ -56,16 +62,15 @@ const BUCKET: DVec3 = DVec3::new(1.0, 0.6, 1.0);
 const LIP: DVec3 = DVec3::new(0.5, -0.3, 0.0);
 
 /// One excavator.
-pub(super) struct Excavator {
+pub(crate) struct Excavator {
     /// Its trench's middle line, z.
     line: f64,
     bucket: Bucket,
     body: BodyId,
     /// The bucket's drive rows: x, y, z, then turning about x, y, z.
     drive: [ExternalRowId; 6],
-    carrier: BodyId,
-    rest: Rest,
-    travel: ExternalRowId,
+    /// What carries it.
+    carrier: Box<dyn Carrier>,
     /// The pass under way, and its leg.
     pass: u32,
     leg: u32,
@@ -128,31 +133,37 @@ impl Excavator {
     }
 
     /// Sets the bucket's drive rows to move its lip toward `target` at up to `speed`, square.
-    fn drive(&self, world: &mut World, target: DVec3, speed: f64) -> bool {
+    fn drive(&mut self, world: &mut World, target: DVec3, speed: f64) -> bool {
         let Some(pose) = world.pose(self.body) else { return false };
         let lip = pose.transform_point(LIP);
         let h = world.settings().step.value();
         let to = target - lip;
-        let v = to.normalize_or_zero() * speed.min(to.length() / h);
+        let v = self.carrier.arm(to, speed, h);
+        // A holder's own motion at the bucket, which the rows' relative rates leave out: the bucket is held to its
+        // way and square in the world, as its operator steers it, whatever the machine under it does.
+        let (held, spin) = self
+            .carrier
+            .holds()
+            .and_then(|c| Some((world.pose(c)?, world.velocity(c)?)))
+            .map_or((DVec3::ZERO, DVec3::ZERO), |(c, (lin, ang))| (lin + ang.cross(pose.position - c.position), ang));
         let axes = [DVec3::X, DVec3::Y, DVec3::Z];
         let mut ok = true;
         for (i, (row, axis)) in self.drive.iter().zip(axes.iter().chain(&axes)).enumerate() {
-            let (force, moment, rate) =
-                if i < 3 { (*axis, DVec3::ZERO, v.dot(*axis)) } else { (DVec3::ZERO, *axis, 0.0) };
-            let side = [RowSide::Body { body: self.body, force, point: pose.position, moment }];
-            ok &= world.set_external_row_sides(*row, &side)
+            let (force, moment, rate) = if i < 3 {
+                (*axis, DVec3::ZERO, (v - held).dot(*axis))
+            } else {
+                (DVec3::ZERO, *axis, -spin.dot(*axis))
+            };
+            let side = RowSide::Body { body: self.body, force, point: pose.position, moment };
+            let sides = self.carrier.holds().map(|c| side_on(c, side));
+            let sides: &[RowSide] = match &sides {
+                Some(both) => both,
+                None => core::slice::from_ref(&side),
+            };
+            ok &= world.set_external_row_sides(*row, sides)
                 && world.set_external_row(*row, ExternalKind::Bounded { cap: DRIVE, slope: 0.0, rate });
         }
         ok
-    }
-
-    /// Drives the carrier toward standing 4 m ahead of the face, at up to 0.5 m/s.
-    fn travel(&self, world: &mut World) -> bool {
-        let Some(pose) = world.pose(self.carrier) else { return false };
-        let rate = ((self.face() + 4.0 - pose.position.x) * 2.0).clamp(-0.5, 0.5);
-        let side = [RowSide::Body { body: self.carrier, force: DVec3::X, point: pose.position, moment: DVec3::ZERO }];
-        world.set_external_row_sides(self.travel, &side)
-            && world.set_external_row(self.travel, ExternalKind::Bounded { cap: DRIVE, slope: 0.0, rate })
     }
 
     /// The ticks to pour this step: Beverloo's flow through the mouth, of the kind the load holds most of.
@@ -174,7 +185,7 @@ impl Machine for Excavator {
         let lip = world.pose(self.body).map(|p| p.transform_point(LIP));
         if let (Some((target, speed)), Some(lip)) = (self.target(), lip) {
             let pouring = self.leg >= 5;
-            if !pouring && (target - lip).length() < 1e-6 {
+            if !pouring && (target - lip).length() < self.carrier.reach() {
                 self.leg += 1;
                 if self.leg == 4 {
                     self.into = self.ready;
@@ -185,17 +196,17 @@ impl Machine for Excavator {
         } else if let Some(lip) = lip {
             let _ = self.drive(world, lip, 0.0);
         }
-        let _ = self.travel(world);
-        let _ = self.rest.prepare(world, ground);
+        self.carrier.prepare(world, ground, self.face() + AHEAD);
         let _ = self.bucket.prepare(world, ground);
     }
 
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
         out.extend(self.bucket.commits(world, ground));
+        self.carrier.commits(world, ground, out);
         let reached = self
             .target()
             .zip(world.pose(self.body))
-            .is_some_and(|((t, _), p)| (t - p.transform_point(LIP)).length() < 1e-6);
+            .is_some_and(|((t, _), p)| (t - p.transform_point(LIP)).length() < self.carrier.reach());
         if self.leg >= 4 && (self.leg > 4 || reached) {
             self.leg = 5;
             let ticks = self.pour_ticks(world);
@@ -233,53 +244,160 @@ impl Machine for Excavator {
         h.u64(u64::from(self.leg));
         h.f64(self.spare);
         h.u64(u64::from(self.into));
+        self.carrier.hash(h);
     }
 }
 
 /// The ground: 0.5 m of loam over 1 m of clay over 1 m of sand on bedrock.
-pub(super) fn ground() -> MacroMap {
+pub(crate) fn ground() -> MacroMap {
     let m = |x: i64| x * PER_METER;
     MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, m(1) / 2), (SoilKind::Clay, m(1)), (SoilKind::Sand, m(1))]))
 }
 
-/// One excavator on the trench along `line`, numbered `id`.
+/// One excavator on the trench along `line`, numbered `id`: its carrier resting on the ground's columns, driven by
+/// an ideal row along the trench, and its bucket's drives pushing against the world.
 pub(super) fn excavator(world: &mut World, id: u32, line: f64) -> Option<Excavator> {
+    let (body, bucket, at) = bucket(world, id, line, None)?;
+    let drive = rows(world, (body, at), None)?;
+    let carrier = Box::new(Ideal::new(world, line)?);
+    Some(Excavator::new(line, (bucket, body, drive), carrier))
+}
+
+/// One excavator on the trench along `line`, numbered `id`, its bucket `mass` kg, on the carrier `carrier` builds,
+/// against which its bucket's drives push: as a hydraulic arm, massless here, carries the bucket's load and the
+/// soil's draft into the machine that holds it.
+pub(crate) fn carried(
+    world: &mut World,
+    (id, line, mass): (u32, f64, f64),
+    carrier: impl FnOnce(&mut World) -> Option<Box<dyn Carrier>>,
+) -> Option<Excavator> {
+    let (body, bucket, at) = bucket(world, id, line, Some(mass))?;
+    let mut carrier = carrier(world)?;
+    let drive = rows(world, (body, at), carrier.holds())?;
+    carrier.carry(body, drive);
+    Some(Excavator::new(line, (bucket, body, drive), carrier))
+}
+
+impl Excavator {
+    fn new(line: f64, (bucket, body, drive): (Bucket, BodyId, [ExternalRowId; 6]), carrier: Box<dyn Carrier>) -> Self {
+        let (ready, into, tipped) = (false, false, Ledger::default());
+        Self { line, bucket, body, drive, carrier, pass: 0, leg: 0, spare: 0.0, ready, into, tipped }
+    }
+}
+
+/// The bucket at its start above the pit behind the trench along `line`, its tool numbered `id`, of `mass` kg (a solid
+/// steel box where `None`); with where its centre starts.
+fn bucket(world: &mut World, id: u32, line: f64, mass: Option<f64>) -> Option<(BodyId, Bucket, DVec3)> {
     let lip = DVec3::new(-0.5, SWING, line - 0.5);
     let shape = Shape::cuboid(BUCKET);
-    let body = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(lip - LIP))).ok()?;
+    let at = lip - LIP;
+    let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at));
+    if let Some(m) = mass {
+        let (l, h, w) = (BUCKET.x, BUCKET.y, BUCKET.z);
+        let inertia = [m * (h * h + w * w) / 12.0, m * (l * l + w * w) / 12.0, m * (l * l + h * h) / 12.0];
+        let inertia = inertia.map(KilogramMetersSquared::new);
+        desc = desc.with_mass(MassProperties { mass: Kilograms::new(m), inertia, volume: shape.volume() });
+    }
+    let body = world.add_body(&desc).ok()?;
     let ends = [LIP - DVec3::Z * 0.5, LIP + DVec3::Z * 0.5];
     let floor = (DVec3::new(0.0, -0.3, 0.0), Meters::new(1.0), Meters::new(1.0));
     let bucket = Bucket::new(world, (body, id), ends, Radians::new(60f64.to_radians()), floor).ok()?;
-    let at = lip - LIP;
-    let drive = [
-        row(world, body, at, DVec3::X, DVec3::ZERO)?,
-        row(world, body, at, DVec3::Y, DVec3::ZERO)?,
-        row(world, body, at, DVec3::Z, DVec3::ZERO)?,
-        row(world, body, at, DVec3::ZERO, DVec3::X)?,
-        row(world, body, at, DVec3::ZERO, DVec3::Y)?,
-        row(world, body, at, DVec3::ZERO, DVec3::Z)?,
-    ];
-    let hull = Shape::cuboid(DVec3::new(4.0, 1.0, 3.0));
-    let stand = DVec3::new(SEGMENT + 4.0, 0.5, line);
-    let carrier = world.add_body(&BodyDesc::dynamic(hull, Material::STEEL, Pose::at(stand))).ok()?;
-    let travel = row(world, carrier, stand, DVec3::X, DVec3::ZERO)?;
-    let rest = Rest::new(carrier, hull, 0.6)?;
-    let (ready, into, tipped) = (false, false, Ledger::default());
-    Some(Excavator {
-        line,
-        bucket,
-        body,
-        drive,
-        carrier,
-        rest,
-        travel,
-        pass: 0,
-        leg: 0,
-        spare: 0.0,
-        ready,
-        into,
-        tipped,
-    })
+    Some((body, bucket, at))
+}
+
+/// The bucket's six drive rows through `at`, against `holder` where it has one and the world where not.
+fn rows(world: &mut World, (body, at): (BodyId, DVec3), holder: Option<BodyId>) -> Option<[ExternalRowId; 6]> {
+    let row = |world: &mut World, force: DVec3, moment: DVec3| {
+        let side = RowSide::Body { body, force, point: at, moment };
+        let kind = ExternalKind::Bounded { cap: DRIVE, slope: 0.0, rate: 0.0 };
+        match holder {
+            Some(c) => world.add_external_row(&side_on(c, side), kind).ok(),
+            None => world.add_external_row(&[side], kind).ok(),
+        }
+    };
+    Some([
+        row(world, DVec3::X, DVec3::ZERO)?,
+        row(world, DVec3::Y, DVec3::ZERO)?,
+        row(world, DVec3::Z, DVec3::ZERO)?,
+        row(world, DVec3::ZERO, DVec3::X)?,
+        row(world, DVec3::ZERO, DVec3::Y)?,
+        row(world, DVec3::ZERO, DVec3::Z)?,
+    ])
+}
+
+/// A row's side on the bucket and its reaction on `holder` through the same point: the row's rate the bucket's
+/// motion relative to the holder's there.
+fn side_on(holder: BodyId, side: RowSide) -> [RowSide; 2] {
+    let reaction = match side {
+        RowSide::Body { force, point, moment, .. } => RowSide::Body { body: holder, force, point, moment }.reversed(),
+        other => other.reversed(),
+    };
+    [side, reaction]
+}
+
+/// What carries an excavator's bucket and stands it beside its trench.
+pub(crate) trait Carrier: Send + Sync {
+    /// Phase 1: drives it toward standing with its centre at `x` along the trench, and sets its rows from the ground.
+    fn prepare(&mut self, world: &mut World, ground: &Ground, x: f64);
+    /// Phase 3: what it did to the ground over the step.
+    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>);
+    /// The body the bucket's drives push against; `None` where they push against the world.
+    fn holds(&self) -> Option<BodyId>;
+    /// Told the bucket's body it carries, and the bucket's drive rows: forces along x, y and z through its centre,
+    /// then moments about them.
+    fn carry(&mut self, _bucket: BodyId, _drive: [ExternalRowId; 6]) {}
+    /// The lip's velocity for the coming step `h` long, `to` short of its target at up to `speed`: for an ideal
+    /// carrier, straight there at that speed and arriving within the step, as an ideal drive moves it.
+    fn arm(&mut self, to: DVec3, speed: f64, h: f64) -> DVec3 {
+        to.normalize_or_zero() * speed.min(to.length() / h)
+    }
+    /// How near its target, m, the bucket's lip counts as there: a micrometre on an ideal carrier that stands still,
+    /// where the drives put it there exactly.
+    fn reach(&self) -> f64 {
+        1e-6
+    }
+    /// Adds its controls' state to a hash.
+    fn hash(&self, h: &mut Hasher);
+}
+
+/// T1's carrier: a 4 m by 1 m by 3 m steel box resting on the ground's columns (`kn_couple_terrain::Rest`), driven
+/// along the trench by an ideal row at up to 0.5 m/s.
+struct Ideal {
+    body: BodyId,
+    rest: Rest,
+    travel: ExternalRowId,
+}
+
+impl Ideal {
+    fn new(world: &mut World, line: f64) -> Option<Self> {
+        let hull = Shape::cuboid(DVec3::new(4.0, 1.0, 3.0));
+        let stand = DVec3::new(STAND, 0.5, line);
+        let body = world.add_body(&BodyDesc::dynamic(hull, Material::STEEL, Pose::at(stand))).ok()?;
+        let travel = row(world, body, stand, DVec3::X, DVec3::ZERO)?;
+        let rest = Rest::new(body, hull, 0.6)?;
+        Some(Self { body, rest, travel })
+    }
+}
+
+impl Carrier for Ideal {
+    fn prepare(&mut self, world: &mut World, ground: &Ground, x: f64) {
+        if let Some(pose) = world.pose(self.body) {
+            let rate = ((x - pose.position.x) * 2.0).clamp(-0.5, 0.5);
+            let point = pose.position;
+            let side = [RowSide::Body { body: self.body, force: DVec3::X, point, moment: DVec3::ZERO }];
+            let _ = world.set_external_row_sides(self.travel, &side)
+                && world.set_external_row(self.travel, ExternalKind::Bounded { cap: DRIVE, slope: 0.0, rate });
+        }
+        let _ = self.rest.prepare(world, ground);
+    }
+
+    fn commits(&mut self, _world: &mut World, _ground: &Ground, _out: &mut Vec<Commit>) {}
+
+    fn holds(&self) -> Option<BodyId> {
+        None
+    }
+
+    fn hash(&self, _h: &mut Hasher) {}
 }
 
 /// An ideal drive's row on `body` through `at`: a force along `force` or a moment about `moment`, held still for now.
@@ -289,7 +407,7 @@ fn row(world: &mut World, body: BodyId, at: DVec3, force: DVec3, moment: DVec3) 
 }
 
 /// The starting pit behind each trench, to bedrock, and its soil spread along the spoil line beside it.
-pub(super) fn pit(terrain: &mut Terrain, lines: &[f64]) {
+pub(crate) fn pit(terrain: &mut Terrain, lines: &[f64]) {
     let cell = |m: f64| (0i64..).take(4096).find(|&i| f64_of(i) * 0.125 >= m).unwrap_or(0);
     let mut cuts = Vec::new();
     for (body, line) in (0u32..).zip(lines) {

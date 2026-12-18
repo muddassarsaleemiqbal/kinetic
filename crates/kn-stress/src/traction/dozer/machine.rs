@@ -5,21 +5,19 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use kn_couple_terrain::Blade;
-use kn_couple_traction::{Gear, GroundTrack, Run, Track};
-use kn_math::{DQuat, DVec3};
-use kn_physics::{
-    BodyDesc, BodyId, Drive, JointDesc, JointId, JointKind, MassProperties, Material, Pose, Settings, Shape, World,
-};
+use kn_math::DVec3;
+use kn_physics::{BodyId, Settings, World};
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::Ledger;
-use kn_terrain_world::{CellPos, MacroMap, UNIT, World as Ground};
+use kn_terrain_world::{MacroMap, World as Ground};
 use kn_track::shoe::Plate;
-use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters, Radians};
+use kn_units::{Meters, Radians};
 
 use super::route::Route;
 use crate::Hasher;
-use crate::terrain::dozer::{GAUGE, HEIGHT, HULL, RAKE, SPACING, WIDTH, f64_of, ground, heap};
+use crate::terrain::dozer::{GAUGE, HEIGHT, HULL, RAKE, SPACING, WIDTH, ground, heap};
 use crate::terrain::{Machine, Site};
+use crate::traction::crawler::{Spec, Undercarriage, body, box_inertia, set_down};
 
 /// The machine's mass, kg, and each sprocket's: a 40 t crawler dozer, T3's.
 const MASS: f64 = 40_000.0;
@@ -36,6 +34,17 @@ const PLATE: Plate =
     Plate { width: Meters::new(0.6), pitch: Meters::new(0.2), grouser: Meters::new(0.065), rigid_friction: 0.5 };
 /// The sprocket motors' stiffness, N m s/rad: a hydrostatic drive holding its speed.
 const MOTOR: f64 = 2.0e6;
+/// The undercarriage they make.
+const SPEC: Spec = Spec {
+    stations: STATIONS,
+    run: RUN,
+    radius: RADIUS,
+    sprocket: SPROCKET,
+    drop: DROP,
+    gauge: GAUGE,
+    plate: PLATE,
+    motor: MOTOR,
+};
 /// The blade's edge 0.6 m ahead of the hull, carried 15 cm above the stations' bottom: over the tracks' sinkage, the
 /// height an operator carries a blade at to push a heap over firm ground rather than cut it.
 const EDGE: DVec3 = DVec3::new(3.1, -0.5 * HULL.y - DROP + 0.15, 0.0);
@@ -44,9 +53,8 @@ const EDGE: DVec3 = DVec3::new(3.1, -0.5 * HULL.y - DROP + 0.15, 0.0);
 pub struct Dozer {
     body: BodyId,
     blade: Blade,
-    /// Its tracks, left (−z) then right.
-    tracks: Vec<GroundTrack>,
-    hubs: Vec<JointId>,
+    /// Its tracks.
+    tracks: Undercarriage,
     route: Route,
     /// What it shows the scene's reader.
     gauge: Arc<Gauge>,
@@ -95,13 +103,11 @@ pub struct Reading {
 impl Dozer {
     /// What it is doing now.
     fn reading(&self, world: &World) -> Reading {
-        let sunk: Vec<f64> = self.tracks.iter().flat_map(GroundTrack::sinkage).map(Meters::value).collect();
-        let n = f64::from(u32::try_from(sunk.len()).unwrap_or(1).max(1));
         Reading {
             leg: self.route.leg,
             at: world.pose(self.body).map_or(DVec3::ZERO, |p| p.position),
             push: self.blade.push(),
-            sinkage: sunk.iter().sum::<f64>() / n,
+            sinkage: self.tracks.sinkage(),
         }
     }
 
@@ -111,16 +117,7 @@ impl Dozer {
         let f = pose.transform_point(DVec3::X) - pose.position;
         let heading = libm::atan2(-f.z, f.x);
         let ask = self.route.ask(pose.position, heading, world.settings().step.value());
-        for (hub, z) in self.hubs.iter().zip([-GAUGE, GAUGE]) {
-            // The belt under a track at `z` runs back at the hull's speed there, `v + ω z`; the sprocket turns
-            // against it.
-            let rate = -(ask.speed + ask.yaw * z) / RADIUS;
-            let drive = Drive::Torque {
-                torque: NewtonMeters::new(MOTOR * rate),
-                damping: NewtonMeterSecondsPerRadian::new(MOTOR),
-            };
-            world.set_joint_drive(*hub, drive);
-        }
+        self.tracks.steer(world, ask.speed, ask.yaw);
     }
 }
 
@@ -128,9 +125,7 @@ impl Machine for Dozer {
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
         self.steer(world);
         let start = Instant::now();
-        for t in &mut self.tracks {
-            let _ = t.prepare(world, ground);
-        }
+        self.tracks.prepare(world, ground);
         self.gauge.add(start);
         let _ = if self.route.pushing() { self.blade.prepare(world, ground) } else { self.blade.raise(world) };
     }
@@ -139,10 +134,7 @@ impl Machine for Dozer {
         out.extend(self.blade.commits(world, ground));
         let mut ruts = Vec::new();
         let start = Instant::now();
-        for t in &mut self.tracks {
-            t.finish(world);
-            ruts.extend(t.commits(world, ground));
-        }
+        self.tracks.commits(world, ground, &mut ruts);
         self.gauge.add(start);
         out.extend(ruts);
         let reading = self.reading(world);
@@ -170,33 +162,13 @@ impl Machine for Dozer {
     }
 }
 
-/// A body of `mass` and `size` with `inertia` about its centre at `pose`, in collision group `group`.
-fn body(world: &mut World, (mass, size): (f64, DVec3), inertia: [f64; 3], pose: Pose, group: u32) -> Option<BodyId> {
-    let shape = Shape::cuboid(size);
-    let props = MassProperties {
-        mass: Kilograms::new(mass),
-        inertia: inertia.map(KilogramMetersSquared::new),
-        volume: shape.volume(),
-    };
-    let id = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose).with_mass(props)).ok()?;
-    world.set_group(id, group);
-    Some(id)
-}
-
 /// One dozer in the lane along `line`, numbered `id`, its hull's centre at x = 0, set down on `map`'s ground as it
 /// lies under its stations (the plane fitted to the ground under them, its stations just clear of it); and the gauge
 /// it shows its reader.
 fn dozer(world: &mut World, map: &MacroMap, id: u32, line: f64) -> Option<(Dozer, Arc<Gauge>)> {
-    let bottom = -0.5 * HULL.y - DROP;
-    let cell_length = RUN / f64::from(STATIONS);
-    let along = |i: u32| -0.5 * RUN + (f64::from(i) + 0.5) * cell_length;
-    let feet: Vec<DVec3> =
-        [-GAUGE, GAUGE].into_iter().flat_map(|z| (0..STATIONS).map(move |i| DVec3::new(along(i), bottom, z))).collect();
-    let (pose, _) = set_down(map, line, &feet)?;
+    let pose = set_down(map, (0.0, line), &SPEC.feet(HULL.y))?;
     let m = MASS - 2.0 * SPROCKET;
-    let (l, h, w) = (HULL.x, HULL.y, HULL.z);
-    let inertia = [m * (h * h + w * w) / 12.0, m * (l * l + w * w) / 12.0, m * (l * l + h * h) / 12.0];
-    let hull = body(world, (m, HULL), inertia, pose, id)?;
+    let hull = body(world, (m, HULL), box_inertia(m, HULL), pose, id)?;
     let half = DVec3::Z * (0.5 * WIDTH);
     let blade = Blade::new(
         world,
@@ -206,64 +178,10 @@ fn dozer(world: &mut World, map: &MacroMap, id: u32, line: f64) -> Option<(Dozer
         Meters::new(HEIGHT),
     )
     .ok()?;
-    let (mut tracks, mut hubs) = (Vec::new(), Vec::new());
-    for (k, z) in (1u32..).zip([-GAUGE, GAUGE]) {
-        let local = DVec3::new(-0.5 * RUN, bottom + RADIUS, z);
-        let spin = 0.5 * SPROCKET * RADIUS * RADIUS;
-        let sprocket = body(
-            world,
-            (SPROCKET, DVec3::new(0.8, 0.8, 0.3)),
-            [spin; 3],
-            Pose::new(pose.transform_point(local), pose.rotation),
-            id,
-        )?;
-        let hinge = JointDesc::new(JointKind::Hinge { limits: None }, local, DVec3::ZERO, DVec3::Z);
-        let hub = world.add_joint(hull, sprocket, &hinge).ok()?;
-        let gear = Gear { frame: hull, heading: DVec3::X, sprocket, hub, axle: DVec3::Z, radius: Meters::new(RADIUS) };
-        let stations = (0..STATIONS).map(|i| DVec3::new(along(i), bottom, z)).collect();
-        let run = Run { stations, length: Meters::new(RUN), plate: PLATE };
-        let track = Track::new(world, gear, &run).ok()?;
-        tracks.push(GroundTrack::new(world, track, id * 10 + k).ok()?);
-        hubs.push(hub);
-    }
+    let tracks = Undercarriage::new(world, (hull, pose, HULL.y), (SPEC, weight(world)), id)?;
     let gauge = Arc::new(Gauge::default());
-    let dozer = Dozer { body: hull, blade, tracks, hubs, route: Route::new(line), gauge: Arc::clone(&gauge) };
+    let dozer = Dozer { body: hull, blade, tracks, route: Route::new(line), gauge: Arc::clone(&gauge) };
     Some((dozer, gauge))
-}
-
-/// The hull's pose at x = 0 in the lane along `line` that sets the stations at `feet` (in the hull's frame) down on
-/// `map`'s ground: tilted to the least-squares plane through the ground's heights under them, and raised until the
-/// lowest clears the ground by 2 cm; with that plane's unit normal.
-fn set_down(map: &MacroMap, line: f64, feet: &[DVec3]) -> Option<(Pose, DVec3)> {
-    let height = |x: f64, z: f64| {
-        let c = CellPos::under(Meters::new(x), Meters::new(z));
-        f64_of(map.height_units(c)) * UNIT.value()
-    };
-    let n = f64::from(u32::try_from(feet.len()).ok()?.max(1));
-    let samples: Vec<(f64, f64, f64)> = feet.iter().map(|f| (f.x, f.z, height(f.x, line + f.z))).collect();
-    let (mx, mz, mh) = samples.iter().fold((0.0, 0.0, 0.0), |s, p| (s.0 + p.0 / n, s.1 + p.1 / n, s.2 + p.2 / n));
-    let moment = |pick: fn(&(f64, f64, f64)) -> f64, mean: f64| {
-        let (num, den) = samples.iter().fold((0.0, 0.0), |(a, b), p| {
-            let d = pick(p) - mean;
-            (a + d * (p.2 - mh), b + d * d)
-        });
-        if den > 0.0 { num / den } else { 0.0 }
-    };
-    // The stations stand on a grid, so the plane's two slopes are fitted apart.
-    let (slope_x, slope_z) = (moment(|p| p.0, mx), moment(|p| p.1, mz));
-    let normal = DVec3::new(-slope_x, 1.0, -slope_z).normalize_or(DVec3::Y);
-    let rotation = DQuat::from_rotation_arc(DVec3::Y, normal);
-    let under = DVec3::new(0.0, mh - mx * slope_x - mz * slope_z, line);
-    let mut pose = Pose::new(under - rotation * DVec3::new(0.0, feet.first()?.y, 0.0), rotation);
-    let lift = feet
-        .iter()
-        .map(|f| {
-            let p = pose.transform_point(*f);
-            height(p.x, p.z) - p.y
-        })
-        .fold(f64::NEG_INFINITY, f64::max);
-    pose.position.y += lift + 0.02;
-    Some((pose, normal))
 }
 
 /// C2's dozers at scale `k` on T3's ground and heaps, as a terrain site, with the gauges they show.
@@ -319,4 +237,9 @@ pub fn scene(k: u32) -> Option<Scene> {
 /// Nanoseconds as milliseconds.
 fn ns_ms(ns: u64) -> f64 {
     u32::try_from(ns / 1000).map_or(f64::MAX, f64::from) / 1e3
+}
+
+/// The machine's weight, N.
+fn weight(world: &World) -> f64 {
+    MASS * world.settings().gravity.length()
 }

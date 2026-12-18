@@ -40,7 +40,7 @@ const SPEED_UP: u32 = 120;
 /// along `+x` at [`SPEED`] by a bar at its frame's centre, its sprockets free. Returns the stations' mean sinkage, the
 /// tracks' summed compaction resistance and Bekker's for the ruts they leave ([`compaction`] at each track's deepest
 /// station's sinkage), means over the last 60 steps.
-fn drawn(lower: u32, draw: u32) -> (f64, f64, f64) {
+fn drawn(lower: u32, draw: u32, speed: f64) -> (f64, f64, f64) {
     let mut c = crawler(Radians::new(0.0));
     let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&LOAM)));
     let mut tracks: Vec<GroundTrack> =
@@ -65,7 +65,7 @@ fn drawn(lower: u32, draw: u32) -> (f64, f64, f64) {
             );
         }
         if let Some(bar) = pull {
-            let rate = SPEED * (f64::from(k - lower) / f64::from(SPEED_UP)).min(1.0);
+            let rate = speed * (f64::from(k - lower) / f64::from(SPEED_UP)).min(1.0);
             assert!(c.world.set_external_row(bar, ExternalKind::Bounded { cap: 1.0e9, slope: 0.0, rate }));
         }
         step(&mut c, &mut tracks, &mut terrain);
@@ -100,7 +100,7 @@ fn compaction(b: f64, z: f64) -> f64 {
 /// is their depth.
 #[test]
 fn tr01_drawn_over_loam_tracks_sink_and_compact_as_wong_has_it() {
-    let (sunk, drag, resist) = drawn(240, 360);
+    let (sunk, drag, resist) = drawn(240, 360, SPEED);
     let law = wetted(SoilKind::Loam, 0.0);
     let b = 0.6;
     let k = law.modulus(Meters::new(b));
@@ -109,6 +109,19 @@ fn tr01_drawn_over_loam_tracks_sink_and_compact_as_wong_has_it() {
     eprintln!("sank {:.3} mm against {:.3} mm; compaction {drag:.1} N against {resist:.1} N", sunk * 1e3, want * 1e3);
     assert!((sunk - want).abs() < 0.05 * want, "sank {sunk} against {want}");
     assert!((drag - resist).abs() < 0.05 * resist, "compaction {drag} against {resist}");
+}
+
+/// TR-01's crawler set down on the same loam and held where it stands: standing, its stations press the ground as one
+/// plate under uniform pressure, and sink Bekker's `z₀ = (p / k)^(1 / n)` (Bekker 1956; Wong 2008, §4.1), within 5 %,
+/// as drawn.
+#[test]
+fn tr01_standing_on_loam_tracks_sink_as_bekker_has_it() {
+    let (sunk, _, _) = drawn(240, 360, 0.0);
+    let law = wetted(SoilKind::Loam, 0.0);
+    let pressure = MASS * 9.806_65 / (2.0 * 0.6 * RUN);
+    let want = libm::pow(pressure / law.modulus(Meters::new(0.6)), 1.0 / law.n);
+    eprintln!("standing sank {:.3} mm against {:.3} mm", sunk * 1e3, want * 1e3);
+    assert!((sunk - want).abs() < 0.05 * want, "sank {sunk} against {want}");
 }
 
 /// Sandy loam rising toward `+x` at `angle` through the origin: every macro node of the four tiles about the origin at
