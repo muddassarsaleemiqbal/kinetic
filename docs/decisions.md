@@ -14500,3 +14500,22 @@ PNE-01 (isothermal 189.5 s and adiabatic 135.4 s fills, and the adiabatic gas's 
 and 15.562 g/s) pass within their tolerances, and a choked isothermal blowdown follows its exponential to 1 % with the
 vented mass equal to the receiver's loss. Left: the compressible hose (PNE-03), the cylinder (PNE-04), condensation
 (PNE-05) and the brake timing gate (PNE-06); the train's brake pipe is built on these next.
+
+## 331. The gas pipe: the isothermal compressible pipe equation with the column's inertia (2026-12-18)
+
+- **What:** `kn-net-fluid` gains `Pipe`, a gas line between two pneumatic nodes. Each step it solves
+  `p₁ − p₂ = (L/A) dṁ/dt + (ṁ|ṁ| f L/(2d) + ṁ² ln(p₁/p₂)) / (ρ̄ A²)` for the flow, backward Euler in the inertia,
+  Newton's method inside a bracket, with the friction factor the liquid hose already uses (laminar, Haaland, the
+  blend between). Air gains its viscosity, 1.81e-5 Pa·s (White, table A.2). The line holds no gas: its volume goes
+  at its nodes as receivers.
+- **Why the inertia:** steady, the equation is exactly the isothermal compressible pipe equation (White §9.7, Crane
+  TP-410 §1.3), which PNE-03 checks. But a brake pipe is a wave: a train's brakes apply as the pressure drop travels
+  down it at about the speed of sound. A line with friction alone turns that into slow diffusion. With the column's
+  inertia, a chain of lines and receivers is a lumped transmission line and carries the drop at `√(R T)`
+  (Beater, *Pneumatic Drives*, §2.4).
+- **Checks:** PNE-03, the hose's drop, 27,800 Pa within 5 % (a step long against the column's time, so the flow is
+  steady); the slopes against central differences within 1e-5 in both turbulent directions and laminar; a 280 m line
+  of twenty 32 mm × 14 m lines, vented at its head, falls 0.1 bar at its tail within 5 % of 0.965 s (280 m over
+  290.1 m/s), stepped at 1 ms and at 4 ms. UIC 540 asks a brake pipe for at least 250 m/s; the line gives about
+  290 m/s, the isothermal speed, since its receivers are held at the air's temperature.
+- **Next:** each wagon's distributor and the driver's brake valve, then the pipe on the train's wheels (plan 1.14).

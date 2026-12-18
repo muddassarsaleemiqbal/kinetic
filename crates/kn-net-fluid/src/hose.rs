@@ -19,11 +19,11 @@ use kn_net_core::stamp::{at, between};
 use kn_net_core::{Ctx, Element, Node};
 
 /// A hose's absolute roughness: drawn tubing (White, table 6.1), m.
-const ROUGHNESS: f64 = 1.5e-6;
+pub(crate) const ROUGHNESS: f64 = 1.5e-6;
 /// The Reynolds numbers between which the flow goes from laminar to turbulent (White, section 6.5).
-const TRANSITION: [f64; 2] = [2_300.0, 4_000.0];
+pub(crate) const TRANSITION: [f64; 2] = [2_300.0, 4_000.0];
 /// Newton's iterations on the Reynolds number, at most.
-const ITERATIONS: usize = 60;
+pub(crate) const ITERATIONS: usize = 60;
 
 /// A hose or pipe.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -64,7 +64,7 @@ fn friction(re: f64, rough: f64) -> (f64, f64) {
 }
 
 /// `φ = f Re²` and its derivative.
-fn phi(re: f64, rough: f64) -> (f64, f64) {
+pub(crate) fn phi(re: f64, rough: f64) -> (f64, f64) {
     if re <= TRANSITION[0] {
         return (64.0 * re, 64.0);
     }

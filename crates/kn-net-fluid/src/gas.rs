@@ -4,11 +4,13 @@
 //! Drives*, Springer 2007, ch. 2).
 
 mod air;
+mod pipe;
 mod receiver;
 mod supply;
 mod valve;
 
 pub use air::{AIR, ATMOSPHERE, Gas, REFERENCE_DENSITY, REFERENCE_TEMPERATURE};
+pub use pipe::Pipe;
 pub use receiver::{Receiver, Walls};
 pub use supply::Supply;
 pub use valve::Valve;

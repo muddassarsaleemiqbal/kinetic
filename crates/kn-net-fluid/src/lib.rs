@@ -27,7 +27,7 @@ pub use accumulator::Accumulator;
 pub use burner::Burner;
 pub use counterbalance::Counterbalance;
 pub use cylinder::Cylinder;
-pub use gas::{AIR, ATMOSPHERE, Gas, REFERENCE_DENSITY, REFERENCE_TEMPERATURE, Receiver, Supply, Valve, Walls};
+pub use gas::{AIR, ATMOSPHERE, Gas, Pipe, REFERENCE_DENSITY, REFERENCE_TEMPERATURE, Receiver, Supply, Valve, Walls};
 pub use hose::Hose;
 pub use liquid::{COOLANT, DIESEL, Fluid, HYDRAULIC_OIL};
 pub use motor::HydraulicMotor;
