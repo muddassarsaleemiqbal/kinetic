@@ -14478,3 +14478,25 @@ steel. No coupler model can meet "within 5 %" at that step; it needs a less damp
 change measured against every scene (issue #129). **Decided:** the tests hold the rows to the wave solution at the
 steps that resolve it, and RL-06's peak criterion stays open on #129. Real gears' friction and slack damp these waves
 far more than the step does (AAR M-901E), so the 40-wagon run in C3 is not held back for it.
+
+## 330. The gas domain: gauge pressure and mass flow, receivers by the first law, valves by ISO 6358 (2026-12-18)
+
+The brake pipe (plan 1.14) and PNE-01 to PNE-06 (plan 1.04) need compressed air, and `kn-net-fluid` had only
+liquids. **Decided:** a new network domain, `Domain::Pneumatic`, whose potential is the gauge pressure (the reference
+node is the atmosphere, as for oil) and whose flow is the mass flow, so the solver's conservation at a node is the
+conservation of mass however the gas is squeezed; volume flow would not be conserved. Its elements, in
+`kn-net-fluid`'s `gas` folder, work in absolute pressure inside (`ATMOSPHERE`, 101 325 Pa):
+
+- `Receiver`: a rigid volume with mass and temperature as its state; the open-volume first law,
+  `V/(γ − 1) dp/dt = c_p T_s ṁ + U A (T_a − T)` (Moran and Shapiro §4.11), the source temperature the supply's
+  filling and its own emptying, the walls isothermal, insulated or conducting. Each step is linear in the pressure.
+- `Valve`: ISO 6358-1's sonic conductance and critical ratio, choked and subsonic, the upstream temperature set by
+  the caller (the network carries no temperature). The ellipse's infinite slope at `r = 1` is replaced past
+  `r = 0.999` by a linear (laminar) end, continuous, so Newton's method has a finite slope there: our choice, noted
+  in the doc comment.
+- `Supply`: a compressor's free air delivery as a steady mass flow (ISO 1217).
+
+PNE-01 (isothermal 189.5 s and adiabatic 135.4 s fills, and the adiabatic gas's 392.7 K) and PNE-02 (16.590, 12.311
+and 15.562 g/s) pass within their tolerances, and a choked isothermal blowdown follows its exponential to 1 % with the
+vented mass equal to the receiver's loss. Left: the compressible hose (PNE-03), the cylinder (PNE-04), condensation
+(PNE-05) and the brake timing gate (PNE-06); the train's brake pipe is built on these next.

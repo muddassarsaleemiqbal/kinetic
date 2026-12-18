@@ -47,6 +47,8 @@ pub enum Domain {
     Coolant,
     /// Heat: kelvin and watts.
     Thermal,
+    /// Compressed air (any ideal gas): pascals (gauge, the reference is the atmosphere) and kg/s of mass flow.
+    Pneumatic,
 }
 
 impl Domain {
@@ -54,7 +56,7 @@ impl Domain {
     pub(crate) const fn potential_tolerance(self) -> f64 {
         match self {
             Self::Electric => 1e-7,
-            Self::Hydraulic | Self::Fuel | Self::Coolant => 1e-2,
+            Self::Hydraulic | Self::Fuel | Self::Coolant | Self::Pneumatic => 1e-2,
             Self::Thermal => 1e-7,
         }
     }
@@ -65,7 +67,7 @@ impl Domain {
     pub(crate) const fn gmin(self) -> f64 {
         match self {
             Self::Electric => 1e-12,
-            Self::Hydraulic | Self::Fuel | Self::Coolant => 1e-20,
+            Self::Hydraulic | Self::Fuel | Self::Coolant | Self::Pneumatic => 1e-20,
             Self::Thermal => 1e-9,
         }
     }
@@ -79,7 +81,7 @@ impl Domain {
     pub(crate) const fn shunt_per_diagonal(self) -> f64 {
         match self {
             Self::Electric => 1e-13,
-            Self::Hydraulic | Self::Fuel | Self::Coolant | Self::Thermal => 1e-10,
+            Self::Hydraulic | Self::Fuel | Self::Coolant | Self::Thermal | Self::Pneumatic => 1e-10,
         }
     }
 
@@ -96,7 +98,7 @@ impl Domain {
     pub(crate) const fn flow_tolerance(self) -> f64 {
         match self {
             Self::Electric => 1e-6,
-            Self::Hydraulic | Self::Fuel | Self::Coolant => 1e-10,
+            Self::Hydraulic | Self::Fuel | Self::Coolant | Self::Pneumatic => 1e-10,
             Self::Thermal => 1e-4,
         }
     }
@@ -105,7 +107,7 @@ impl Domain {
     pub(crate) const fn inv_flow_tolerance(self) -> f64 {
         match self {
             Self::Electric => 1e6,
-            Self::Hydraulic | Self::Fuel | Self::Coolant => 1e10,
+            Self::Hydraulic | Self::Fuel | Self::Coolant | Self::Pneumatic => 1e10,
             Self::Thermal => 1e4,
         }
     }

@@ -3,6 +3,7 @@
 
 mod counterbalance;
 mod elements;
+mod gas;
 mod group;
 mod hydraulic;
 mod invariants;

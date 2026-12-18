@@ -144,6 +144,11 @@ quantity!(
     PascalsPerMeter, "Pa/m"
 );
 quantity!(
+    /// A pneumatic valve's sonic conductance in cubic metres per second per pascal (m³/(s·Pa)): its choked flow, at
+    /// the reference density, per pascal of upstream absolute pressure (ISO 6358-1).
+    CubicMetersPerSecondPascal, "m³/(s·Pa)"
+);
+quantity!(
     /// Linear damping in newton seconds per metre (N·s/m): a damper's force per unit of velocity.
     NewtonSecondsPerMeter, "N·s/m"
 );

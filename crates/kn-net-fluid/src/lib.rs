@@ -1,5 +1,6 @@
 //! Fluid elements: gauge pressure (Pa, the reference is the atmosphere) and volume flow (m³/s) on `Network<f64>`.
-//! Hydraulic oil, fuel and coolant are the same elements with different [`Fluid`]s.
+//! Hydraulic oil, fuel and coolant are the same elements with different [`Fluid`]s. Compressed air is the gas domain's
+//! own elements, at gauge pressure and mass flow (`gas`).
 //!
 //! Part of the networks layer (plan, section 19.2). It depends only on `kn-net-core`, `kn-units`, `kn-math` and
 //! `libm`. No Bevy.
@@ -9,6 +10,7 @@ mod burner;
 mod compress;
 mod counterbalance;
 mod cylinder;
+mod gas;
 mod hose;
 mod liquid;
 mod motor;
@@ -25,6 +27,7 @@ pub use accumulator::Accumulator;
 pub use burner::Burner;
 pub use counterbalance::Counterbalance;
 pub use cylinder::Cylinder;
+pub use gas::{AIR, ATMOSPHERE, Gas, REFERENCE_DENSITY, REFERENCE_TEMPERATURE, Receiver, Supply, Valve, Walls};
 pub use hose::Hose;
 pub use liquid::{COOLANT, DIESEL, Fluid, HYDRAULIC_OIL};
 pub use motor::HydraulicMotor;
