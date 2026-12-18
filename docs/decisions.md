@@ -13730,3 +13730,25 @@ balance (`flow`); `kn-net-core` gains the `NortonEquivalent` that `consistency.m
 scenes are plain stepped code in `kn-stress` (as the terrain lab's are, §228), tested there; `kn-lab-machines` is the
 Bevy shell over them. Nothing in `kn-couple-terrain`, `kn-tyre`, `kn-track`, `kn-rail`, `kn-physics`' wheel code,
 `kn-aero-*`, `kn-atmo`'s internals or `kn-constraint` is touched.
+
+
+## 306. The intake's air: `sample_atmo` at the mouth, a ram recovered at a share the build states, no compressibility (plan 1.19, part 2) (2026-12-18)
+
+**Chosen** (`kn-couple-machines/src/intake.rs`). An engine's ambient (`Inputs::p_ambient`, `t_ambient`) is the air at
+its intake's mouth: one `kn-atmo::sample_atmo` query at the mouth's world position, the ground under it filled by the
+caller, plus the ram of the air flowing into it. The air's velocity relative to the mouth, `u = v_wind − v_mouth`,
+has a part into the mouth `u_n = max(−u · n, 0)` (`n` its outward normal); the mouth recovers a share `η` of its
+dynamic pressure, `Δp = η ½ ρ u_n²` (Bernoulli), and the temperature rises by `η u_n² / 2c_p` (steady-flow energy).
+`η` is the build's: 1 for a pitot-like scoop, about 0 for a mouth whose filter box wastes it; a mouth facing aft or
+across the motion sees the static air. The incompressible form is kept: under Mach 0.2 it is within 1 % of the
+isentropic rise, and no machine's intake goes faster.
+
+**Not built here:** water at the mouth (`WaterSample`, `kn-couple-air-water`'s, plan 1.23), and the intake's own
+pressure losses (the engine's air filter is its `AirPath::filter`). `kn-atmo`'s public query is all that is called.
+
+**Checked:** ISO 2533 by hand at 0, 2,000 and 4,500 m (1e-6); a −18 °C day (offset −33 K, the troposphere's lapse then
+running to the standard tropopause, `kn-atmo` §1.2) reads 255.14 K at 1.5 m and 1.384 kg/m³ at 60 % humidity; 30 m/s
+into a full-recovery mouth adds 549.4 Pa, exactly `½ ρ u²`. A naturally aspirated 2.0 L petrol four (an estimate of the
+class) at 3,000 rpm and full throttle makes 0.8210 of its sea-level indicated work at 2,000 m against the density ratio's
+0.8217 (the model traps `η_v p V / R T`, §222), and 0.8015 of its brake work, since friction does not thin with the
+air; SAE J1349's correction, which carries real intakes' heat transfer, would give 0.803.
