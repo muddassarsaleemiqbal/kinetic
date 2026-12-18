@@ -503,6 +503,11 @@ Stacked cores (A/C condenser → intercooler → main radiator) pass downstream 
 $T_{\text{air,out}} = T_{\text{air,in}} + \dot{Q} / C_{\text{air}}$ to the next core in series — so running A/C hard in
 slow traffic genuinely warms the air entering the engine radiator!
 
+**As built (decision §272, plan 1.21).** `kn-net-heat`'s `CrossFlowExchanger` takes the liquid's inlet and outlet
+heat nodes and carries the liquid between them as `Transport` does (upwind), less `Q`; `ε` is frozen over a step at the
+flows set, so the element stays linear. The duct sets the air's mass flow and inlet temperature and reads `air_out()`
+for the next core. With no air flow, or `UA = 0`, it moves no heat; with `C_r → 0` it uses `1 − exp(−NTU)`.
+
 ---
 
 ## 6. Data layout, implicit coupling and performance budget

@@ -3837,6 +3837,7 @@ dependencies = [
 name = "kn-net-heat"
 version = "0.1.0"
 dependencies = [
+ "kn-math",
  "kn-net-core",
  "kn-units",
  "serde",

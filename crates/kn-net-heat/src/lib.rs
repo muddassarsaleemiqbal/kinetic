@@ -3,14 +3,18 @@
 //!
 //! A heat node holds a [`HeatCapacity`]; [`Conductance`]s join nodes; [`Convection`] loses heat to the air
 //! (`h A ΔT`, a radiator's `UA ΔT`); a [`HeatSource`] puts heat in (a burner's flame); a [`Transport`] carries heat
-//! with a flowing coolant from one node to the next (upwind, `ṁ c_p T`). Cables put their I²R into their own heat
-//! node (`kn-net-dc`'s `Cable`). The reference node is absolute zero, which no element touches.
+//! with a flowing coolant from one node to the next (upwind, `ṁ c_p T`); a [`CrossFlowExchanger`] carries it through
+//! a radiator's core and gives the air its ε-NTU share. Cables put their I²R into their own heat node (`kn-net-dc`'s
+//! `Cable`). The reference node is absolute zero, which no element touches.
 //!
-//! Part of the networks layer (plan, section 19.2). It depends only on `kn-net-core` and `kn-units`. No Bevy.
+//! Part of the networks layer (plan, section 19.2). It depends only on `kn-net-core`, `kn-math` and `kn-units`.
+//! No Bevy.
 
 mod elements;
+mod exchanger;
 
 pub use elements::{Conductance, Convection, HeatCapacity, HeatSource, Transport};
+pub use exchanger::CrossFlowExchanger;
 
 #[cfg(test)]
 mod tests;

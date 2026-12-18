@@ -12779,3 +12779,24 @@ edge.
 
 **Not verified here** (no screen): the vehicle in view through T5's 20 s, and the ground under it, wants a look on
 the Mac.
+
+## 272. The radiator is a two-node cross-flow ε-NTU element in the heat network, its air side set by the caller (plan 1.21, part 5, THM-01) (2026-12-18)
+
+**Context.** THM-01 and §5.2 of `air-water-aero.md` ask for an unmixed–unmixed cross-flow radiator by Incropera's
+eq. 11.32 in `kn-net-heat`, replacing the single-node `Convection` radiator, and stacked cores passing their air on.
+The heat network solves temperatures only; the air's flow is the duct's (§5.1).
+
+**Decision.**
+- **One element, `CrossFlowExchanger`, between the liquid's inlet and outlet nodes.** It carries the liquid's heat
+  from one to the other as `Transport` does, upwind (`ṁ c_p T` of the inlet), less `Q = ε C_min (T_in − T_air,in)`.
+  In a coolant loop it takes the place of the transport through the radiator; a reversed flow enters by the second
+  node.
+- **The air is not a node.** The caller sets the air's mass flow and inlet temperature each step and reads
+  `air_out() = T_air,in + Q / C_air` for the next core downstream, so stacked cores chain through the duct, in order.
+- **`ε` is frozen over a step** at the flows and `UA` set for it: the element is linear in the temperatures, its stamp
+  exact, and its commit a function of the temperatures (it may skip with the latent parts).
+- `C_r → 0` (below 1e-9) uses the limit `1 − exp(−NTU)`; no air flow or `UA = 0` moves no heat.
+- `kn-net-heat` now depends on `kn-math` for its deterministic `exp` and `pow`, as `kn-net-fluid` does.
+
+**Effect.** THM-01 green: 77.04 kW, coolant out 71.92 °C, air out 67.59 °C, measured within 1 % and 0.3 °C. The
+lab's coolant loop keeps its `Convection` radiator until a duct feeds it air (plan 1.21's coupling part).
