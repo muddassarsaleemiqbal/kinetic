@@ -15283,3 +15283,26 @@ no tool nothing is found; the meter finds the fuse, the gauges the hose and filt
 Quick Service fits the fuse, the filter element and the pads, lists the hose and the crack bit for bit unchanged, and
 the lamp lights again. A cracked weld stands in for the bent wing until panels deform (1.27); the bay, tools held in
 the hands and billing arrive with the game. 1.28's crates are all in.
+
+## 357. The sun and the sky as pure functions in `kn-weather-radiation`; the road–bridge freeze case waits for part 2 (plan 1.30, part 1) (2026-12-18)
+
+**Context.** Plan 1.30 builds the weather's radiation, its moving systems and a facade. The design
+(`weather-radiation.md`) asks for a NOAA/Meeus sun, Ineichen–Perez clear sky, cloud layers, tilted planes, Brutsaert
+longwave and a force-restore surface grid, checked by WTH-07 to 11. The owner asked for decisions to be made without
+waiting.
+
+**Decision.** Part 1 is a new crate, `kn-weather-radiation` (weather group, rank 10), of pure functions with no grid:
+the sun's place, air mass, clear-sky and cloudy light, light on a plane, moist-air saturation, the sky's longwave
+glow and one surface's heat balance. The choices the design left open: saturation pressure follows Alduchov and
+Eskridge (1996), which gives the design's 2333.4 Pa at 20 °C where Bolton gives 2336.9; refraction is Sæmundsson's,
+scaled by pressure and temperature, with the altitude floored at −1° so it stays finite below the horizon; ΔT
+(about 70 s) is ignored, which moves the sun by well under its own width; total cloud is random overlap,
+1 − Π(1 − c); the longwave cloud share is 1 − Π(1 − w·c) with weights 1, 0.7 and 0.3 for low, middle and high cloud;
+WTH-11b checks the top-of-air daily total against Duffie and Beckman's closed form (eq. 1.10.3). The outside film
+stays a given conductance; its wind dependence comes with the grid.
+
+**Effect.** WTH-07 to 10 and WTH-11b pass in the crate. WTH-11a (the bridge freezes before the road) moves to part 2:
+a Deardorff force-restore asphalt road froze before a lumped 0.2 m concrete deck from equal starts, after multi-day
+spin-ups and with the subsoil held at 6–12 °C, because the lumped deck holds four to seven times the road skin's heat.
+Part 2 gives the deck layers or an underside view of the sky and either makes the case hold or records why not.
+

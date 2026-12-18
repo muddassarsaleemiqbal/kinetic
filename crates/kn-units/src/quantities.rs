@@ -422,6 +422,20 @@ quantity!(
     /// circle.
     RadiansPerMeter, "rad/m"
 );
+quantity!(
+    /// Irradiance or heat flux in watts per square metre (W/m²): sunlight on a surface, sky longwave, a surface's
+    /// net radiation.
+    WattsPerSquareMeter, "W/m²"
+);
+quantity!(
+    /// A heat transfer coefficient in watts per square metre kelvin (W/(m²·K)): the convective flux per kelvin of
+    /// difference between a surface and its air.
+    WattsPerSquareMeterKelvin, "W/(m²·K)"
+);
+quantity!(
+    /// Mass per area in kilograms per square metre (kg/m²): a cloud's liquid water path, dew or frost on a surface.
+    KilogramsPerSquareMeter, "kg/m²"
+);
 
 impl CubicMetersPerRadian {
     /// From a displacement per revolution in cubic centimetres (cc/rev), the catalogue unit.

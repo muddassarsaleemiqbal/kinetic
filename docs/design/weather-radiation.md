@@ -286,6 +286,18 @@ pub struct RadiationSample {
 
 Total `kn-weather-radiation` RAM: **`≤ 1.7 MB`**.
 
+**As built (2026-12-18, plan 1.30 part 1; `docs/decisions.md` §357).** `kn-weather-radiation` (weather group, rank 10)
+holds the sun and the sky as pure functions with no grid yet: `Sun::at(clock, &Place)` (Meeus 25 and 28.3 from a
+2026-01-01 epoch, Sæmundsson refraction scaled by pressure and temperature, ΔT ignored), `air::air_mass`
+(Kasten–Young) and `air::extraterrestrial` (Spencer), `clear::clear_sky` (Ineichen–Perez), `CloudLayer` and
+`cloud::through` (random-overlap cover, beam thinned by each layer's optical depth), `Plane` with `isotropic` and
+`hdkr`, `moist` (Alduchov–Eskridge saturation over water and ice), `sky` (Brutsaert clear-sky emissivity raised by
+the three layers weighted 1, 0.7 and 0.3) and `Exposure::equilibrium` for a surface in sun, sky and air. WTH-07 to 10
+and WTH-11b pass; WTH-11b checks the daily top-of-air total against Duffie and Beckman's closed form (eq. 1.10.3).
+Not yet built: the moon, the 256 × 256 force-restore grid, dew and hoarfrost, the wind-dependent outside film, and
+WTH-11a (part 2): a lumped 0.2 m deck did not freeze before a force-restore road in any spin-up tried, so the deck
+needs layers or an underside sky view before that case can hold.
+
 ---
 
 ## 5. Validation cases and edge cases

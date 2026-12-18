@@ -55,6 +55,8 @@ kn-corrosion damage 12
 kn-wear damage 12
 kn-fault damage 13
 
+kn-weather-radiation weather 10
+
 kn-net-core networks 10
 kn-net-protection networks 10
 kn-net-heat networks 11
