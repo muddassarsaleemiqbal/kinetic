@@ -326,6 +326,10 @@ equals the blades' thrust, Prandtl's tip loss only (the root cut-out stands for 
 section with its compressibility. The 3-D factor on the lift slope is 0.70, fitted to Caradonna and Tung's 8° and 12°
 cases with compressibility on (+3.6 %, +1.6 %; their 5° case stays +16 %). `Blade::trim` bisects the collective.
 
+**As built (decision §277, plan 1.22).** There is no multiblade form. Every rotor, main, tail or propeller, is read
+blade by blade in `⌈Ω h / 0.25⌉` sub-intervals, each at its midpoint azimuth: a tail rotor at 240 Hz takes five.
+AERO-11's mean thrust is 1.4 % above the 48 kHz reference; the error is second order in the sub-interval.
+
 ### 4.3 Pitt–Peters 3-state dynamic inflow
 
 Uniform static momentum inflow misses pitch/roll cross-coupling and transient collective response. Each rotor integrates

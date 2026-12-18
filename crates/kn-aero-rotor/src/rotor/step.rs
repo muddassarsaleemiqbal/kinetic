@@ -11,7 +11,7 @@ use super::{Controls, Flap, Hub, Motion, Rotor, State};
 use crate::{Propagator, ground};
 
 /// The most azimuth a sub-interval may cover, rad.
-const PIECE: f64 = 0.30;
+const PIECE: f64 = 0.25;
 
 /// The flap's linear part and what the rest of its equation needs.
 struct Flapping {

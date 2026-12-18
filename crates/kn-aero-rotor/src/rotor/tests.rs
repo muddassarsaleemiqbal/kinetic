@@ -233,3 +233,69 @@ fn solve(m: [[f64; 3]; 3], r: [f64; 3]) -> [f64; 3] {
     };
     [column(0), column(1), column(2)]
 }
+
+/// A propeller in axial flight: four rigid blades of ideal twist with no tip loss, climbing at `λ_c` = 0.02. By hand
+/// (uniform inflow, small angles), `C_T = (σ a / 4)(θ_t − λ_c − λ_i)(1 − r₀²) = 2 λ_i (λ_c + λ_i)`; with `σ` = 0.05,
+/// `a = 2π`, `θ_t` = 0.08 and `r₀` = 0.15, `λ_i` = 0.030 98 and `C_T` = 0.003 158. Within 0.5 %.
+#[test]
+fn a_propeller_climbing_by_hand() {
+    let count = 4;
+    let blade = Blade {
+        radius: Meters::new(1.0),
+        chord: Meters::new(0.05 * PI / f64::from(count)),
+        count,
+        root: 0.15,
+        twist: Twist::Ideal,
+        section: Section { lift_max: 9.0, lift_min: -9.0, ..Section::thin(0.01) },
+        slope: 1.0,
+    };
+    let rotor = Rotor { blade, tip: 1.0, ..light(Hub::Rigid) };
+    let climb = 0.02;
+    let motion = Motion { air: DVec3::new(0.0, 0.0, -climb * 10.0), sound: MetersPerSecond::new(1.0e9), ..hover(10.0) };
+    let mut state = State::new(&rotor);
+    let mut thrust = 0.0;
+    run(&mut state, &rotor, &motion, &collective(0.08 / 0.75), 5.0, |_, _, f| thrust = f.z);
+    let k = 0.05 * 2.0 * PI * (1.0 - 0.15 * 0.15) / 4.0;
+    // 2λ² + (2λ_c + k) λ − k (θ_t − λ_c) = 0.
+    let b = 2.0 * climb + k;
+    let lambda = (-b + (b * b + 8.0 * k * (0.08 - climb)).sqrt()) / 4.0;
+    let expected = 2.0 * lambda * (climb + lambda);
+    let measured = thrust / (1.225 * PI * 100.0);
+    assert!((measured / expected - 1.0).abs() < 5.0e-3, "C_T {measured}, by hand {expected}");
+}
+
+/// AERO-11: a two-bladed teetering tail rotor (R 0.535 m, c 0.101 m, `δ₃` = 45°, Lock number 4) at 267 rad/s in
+/// edgewise flow at `μ` = 0.25, 8° collective. At 240 Hz its step sweeps 64° of azimuth; cut into sub-intervals it
+/// gives a mean thrust within 2 % of the same model at 48 kHz, averaged over 40 revolutions after 0.5 s.
+#[test]
+fn aero_11_tail_rotor_in_edgewise_flow() {
+    let blade = Blade {
+        radius: Meters::new(0.535),
+        chord: Meters::new(0.101),
+        count: 2,
+        root: 0.15,
+        twist: Twist::Linear(Radians::new(0.0)),
+        section: naca_0012(),
+        slope: MEASURED_SLOPE,
+    };
+    let base = light(Hub::Teetering);
+    let mut rotor = Rotor { blade, pitch_flap: 1.0, stop: Radians::new(0.15), tip: super::tip_factor(2, 0.01), ..base };
+    rotor.inertia = KilogramMetersSquared::new(rotor.lock(KilogramsPerCubicMeter::new(1.225)) / 4.0);
+    let spin = 267.0;
+    let motion = Motion { air: DVec3::new(0.25 * spin * 0.535, 0.0, 0.0), ..hover(spin) };
+    let controls = collective(8.0_f64.to_radians());
+    let mean = |rate: f64| {
+        let mut state = State::new(&rotor);
+        let (mut t, mut sum, mut n) = (0.0, 0.0, 0.0);
+        while t < 0.5 + 40.0 * TAU / spin {
+            let force = state.step(&rotor, &motion, &controls, Seconds::new(1.0 / rate)).force;
+            t += 1.0 / rate;
+            if t > 0.5 {
+                (sum, n) = (sum + force.z, n + 1.0);
+            }
+        }
+        sum / n
+    };
+    let (coarse, fine) = (mean(240.0), mean(48_000.0));
+    assert!((coarse / fine - 1.0).abs() < 0.02, "{coarse} N at 240 Hz against {fine} N at 48 kHz");
+}

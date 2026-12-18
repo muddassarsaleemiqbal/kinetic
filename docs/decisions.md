@@ -12918,3 +12918,21 @@ Taylor branch, by closed form to 1e-12. Rotor: four ideally twisted blades match
 0.05 %; a free disc in a pitching hub holds its plane to 3e-5 rad at 0.02 rad of tilt (the gap is cubic in the tilt);
 AERO-06's time constant +0.06 % after a 0.1° step and +0.5 % after 2° (55.2 ms against 54.9 ms; 47.8 ms with the
 uncorrected slope); 2° of cyclic tilts the disc 1.98° with the highest flap 92° after the highest pitch.
+
+## 277. Fast rotors are stepped blade by blade in sub-intervals of a quarter radian, not in multiblade coordinates (plan 1.22, part 3, AERO-11) (2026-12-18)
+
+**Context.** §4.2 says a rotor whose step sweeps more than 0.5 rad (tail rotors and propellers, about 1.1 rad at
+240 Hz) cannot be read blade by blade at the mid-step azimuth, and asks for multiblade coordinates: 4–8 virtual
+azimuths with quasi-steady flapping harmonics. §276 already cuts each step into sub-intervals.
+
+**Decision.** No multiblade form. Every rotor is read blade by blade in `⌈Ω h / 0.25⌉` sub-intervals (0.30 in §276):
+the same model at every speed, with its flapping dynamic rather than quasi-steady, at about the cost §4.2 estimated
+(a two-bladed tail rotor at 240 Hz is 5 sub-intervals × 2 blades × 10 stations, against 8 azimuths × 6 stations).
+The error is second order in the sub-interval: for AERO-11's teetering tail rotor the mean thrust is 2.2 % high at
+0.28 rad, 1.4 % at 0.22 rad and 0.5 % at 0.14 rad against 48 kHz. A main rotor at 240 Hz (0.23 rad) stays at one.
+Carrying the flap to the midpoint by its exact step under the last forcing, instead of by its rate, was tried and was
+worse (4 %): the forcing changes fast near the flap's resonance. A propeller is a rotor on a rigid hub; §4.7's governor
+is the part's.
+
+**Effect.** AERO-11: 175.2 N at 240 Hz against 172.8 N at 48 kHz (+1.4 %). Its in-plane forces are within 15 % only;
+a tail rotor's are small beside its thrust. A climbing propeller matches the uniform-inflow hand result within 0.5 %.

@@ -18,7 +18,7 @@
 //!   two blades' own accelerations taken with opposite signs. A hinge carries no moment about its own axis, so that
 //!   part of the blades' moment does not reach the hub.
 //! - **Tip loss:** inside `B R` the elements lift and drag; outside it they only drag (Leishman 2006 §3.3.3).
-//! - **Sub-intervals:** a step is cut into `⌈Ω h / 0.3⌉` pieces, each read at its midpoint: the azimuth, each flap
+//! - **Sub-intervals:** a step is cut into `⌈Ω h / 0.25⌉` pieces, each read at its midpoint: the azimuth, each flap
 //!   carried half a piece at its rate, and the inflow carried half a piece under the last piece's forcing. The blades'
 //!   loads there force the whole piece.
 
