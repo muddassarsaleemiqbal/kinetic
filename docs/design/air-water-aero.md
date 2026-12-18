@@ -487,6 +487,12 @@ parallel low-Mach airflow circuit solved at **60 Hz** (every 4th physics step; f
      band ($75\text{–}90\,^\circ\text{C}$): cold engines barely roar; climbing a hill in summer locks the fan in with a
      real roar and $5\text{–}15\text{ kW}$ parasitic load!
 
+**As built (decision §273, plan 1.21).** `kn-aero-duct`. `ψ(φ) = ψ₀ (1 − φ|φ|/φ_max²)` and `λ(φ) = λ₀ + φψ/η`
+(`φψη` when the air drives the fan), so every term of the balance is `c − a Q|Q|` and the operating point is closed
+form, a stopped fan is its blades' resistance and ram air past free delivery drives it. The torque is eased to zero
+below 1 rad/s. A shutter is a thin orifice (Idelchik's `(1/(εn) − 1)²`, 1 % leakage shut); `C_ram` is 0.6 by default.
+The clutch's drag rises tenfold across its band by a smoothstep, linear in the slip so the caller can make it implicit.
+
 ### 5.2 Feeding `kn-net-heat` ($\varepsilon$-NTU cross-flow radiator)
 
 Each step, `kn-aero-duct` passes $(\dot{m}_{\text{air}},\; T_{\text{air,in}})$ directly into `kn-net-heat`'s cross-flow

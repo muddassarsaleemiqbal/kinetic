@@ -12800,3 +12800,30 @@ The heat network solves temperatures only; the air's flow is the duct's (§5.1).
 
 **Effect.** THM-01 green: 77.04 kW, coolant out 71.92 °C, air out 67.59 °C, measured within 1 % and 0.3 °C. The
 lab's coolant loop keeps its `Convection` radiator until a duct feeds it air (plan 1.21's coupling part).
+
+## 273. The cooling path's airflow is closed form: a parabolic fan curve, quadratic losses, ram pressure; Idelchik's orifice for shutters (plan 1.21, part 6, AERO-09's airflow) (2026-12-18)
+
+**Context.** §5.1 asks for the fan's operating point "in 2–3 iterations" from a "smooth cubic/piecewise" `ψ(φ)`, the
+fan's shaft torque `Q Δp / (η ω)` plus windage, ram pressure, a shutter loss `K_shutter(θ)` and a viscous clutch
+ramping tenfold across 75–90 °C. It gives no curve, no `C_ram` and no shutter law. AERO-09 asks 1.80 kg/s at
+2,200 rpm and the affinity ratios within 1 %.
+
+**Decision.**
+- **`ψ(φ) = ψ₀ (1 − φ|φ|/φ_max²)`**, the single-point parabolic fan curve. Written out, every term of
+  `Δp_fan + Δp_ram = Δp_loss` is `c − a Q|Q|`, so `Q = sgn(c) √(|c|/a)`: closed form, no iteration, and a stopped fan
+  is the resistance its blades make. Past free delivery the fan's rise turns negative (ram air drives it).
+- **Power `ρ ω³ D⁵ (λ₀ + φψ/η)`**, or `φψη` when the air does the work, so the torque goes exactly as `ω²` at one `φ`.
+  Torque is `P ω / (ω² + 1 rad²/s²)`: a stopped fan in a ram flow feels none rather than an unbounded torque; above a
+  few rad/s it is `P/ω` to 1e-4.
+- **A shutter is a thin orifice** of open fraction `n`: `K = (1/(ε n) − 1)²`, `ε = 0.57 + 0.043/(1.1 − n)` (Idelchik
+  diagram 4-9, after Altshul); shut, it leaves 1 % open.
+- **`C_ram = 0.6` by default**, mid-range of the 0.5–0.8 that cooling texts give; the builder's inlet sets it. The ram
+  pressure counts only air arriving along the core's through-direction.
+- **The clutch:** drag `c_cold (1 + 9 s)`, `s` a smoothstep across the band, temperature from the air leaving the core;
+  linear in the slip so the coupling can apply it implicitly. The bimetal's own lag is left out.
+- **AERO-09's fixture is chosen, not measured:** a 550 mm fan with `ψ₀ = 0.017`, `φ_max = 0.06`, `η = 0.6`,
+  `λ₀ = 0.002` and a 0.35 m² path whose `K = 16.29` puts it at 1.80 kg/s at 2,200 rpm in 25 °C air (closed form). The
+  heat half (77.04 kW) is the coupling crate's, since this crate may not depend on `kn-net-heat`.
+
+**Effect.** New crate `kn-aero-duct` (`airwater`, rank 10). AERO-09's airflow green: 1.80 kg/s, 181.9 Pa, 8.33 N·m
+by hand; half speed gives half the flow and a quarter of the torque.

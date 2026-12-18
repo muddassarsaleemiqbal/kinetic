@@ -76,6 +76,7 @@ kn-engine machines 12
 kn-atmo airwater 10
 kn-water-surface airwater 10
 kn-aero-surface airwater 10
+kn-aero-duct airwater 10
 
 kn-couple couple 20
 kn-couple-terrain couple 21

@@ -57,6 +57,7 @@ kn-engine = { path = "crates/kn-engine" }
 kn-atmo = { path = "crates/kn-atmo" }
 kn-water-surface = { path = "crates/kn-water-surface" }
 kn-aero-surface = { path = "crates/kn-aero-surface" }
+kn-aero-duct = { path = "crates/kn-aero-duct" }
 kn-stress = { path = "crates/kn-stress" }
 kn-shell = { path = "crates/kn-shell" }
 kn-agent-host = { path = "crates/kn-agent-host" }
