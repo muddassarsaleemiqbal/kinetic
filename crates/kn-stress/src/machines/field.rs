@@ -27,7 +27,6 @@ use kn_terrain_world::{MacroMap, Strata};
 use kn_units::Seconds;
 
 pub mod build;
-mod hysteresis;
 pub mod machine;
 #[cfg(test)]
 mod tests;

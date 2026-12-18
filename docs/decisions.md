@@ -16674,3 +16674,19 @@ match on 1 and 10 threads. With AW1–AW6 built, plan 1.24's scenes exist and ru
 is for the speed pass at the end, as the owner set. The lab compiles and is wired in, but this container has no GPU,
 so it has not been looked at yet: that is for the agent player or the owner on the Mac. Gaps kept in the as-built
 note: one surface for land and sea, craft crossing between domains, helicopters over the waves.
+
+## 399. The field machines drop their own tyre damper now that the tyre carries one, and M4 on the ground is set aside (plan 1.19, issue #140) (2026-12-18)
+
+**Context.** §391 gave each field machine's wheel a stand-in radial damper (`kn-stress` `machines/field/hysteresis.rs`,
+10 % of critical, an estimate), because `kn_couple_traction`'s tyre then carried its load on its spring alone. §388
+(f9a640f, the terrain thread) gave agricultural tyres their own published damping, 0.07 of critical (Wong, Table 1.9).
+Both together damp the same bounce twice.
+
+**Decision 1: the stand-in is removed.** The tyre's own damping is the published one; ours had no source. DT-04,
+DT-05, ST-06, M5 and bench 4's tests pass unchanged without it (kn-stress `machines::` 30 passed, kn-lab-machines 16).
+
+**Decision 2: M4 on the ground is ignored until #140 is fixed.** On today's main, with or without the stand-in, the
+loaders' light front tyres (about 2.3 kN) lift clear of the soil at about 3.4 s, land back at 3.6 s, and within 0.3 s
+a front reads 2273 kN and a rear 869 mm of sinkage; the loader is thrown at −23 m/s. With f9a640f reverted the test
+passes, so the cause is in the tyre's rows on soil (another thread's crate), filed as #140 with the trace. The test
+keeps its criteria and a note of the numbers; it comes back when #140 closes.

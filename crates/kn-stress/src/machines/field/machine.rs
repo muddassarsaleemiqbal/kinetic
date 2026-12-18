@@ -21,7 +21,6 @@ use kn_units::{NewtonMeters, Pascals};
 use super::super::specs::four_five;
 use super::super::tractor::box_spec;
 use super::build::{self, Frame};
-use super::hysteresis::Hysteresis;
 use super::{FieldReading, Plough};
 
 /// The final drive, the box's output over the differential's carrier: a bevel pair and the hubs' planetaries (an
@@ -71,7 +70,6 @@ pub struct Machine {
     converter: Option<Handle<Converter>>,
     diff: Handle<Differential>,
     tyres: Vec<GroundTyre>,
-    damping: Vec<Hysteresis>,
     frame: Frame,
     plough: Plough,
     rear_radius: f64,
@@ -128,12 +126,10 @@ impl Machine {
         let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
         let pressure = Pascals::new(PRESSURE);
         let mut tyres = Vec::with_capacity(4);
-        let mut damping = Vec::with_capacity(4);
         for (k, (&wheel, &hub)) in frame.wheels.iter().zip(&frame.hubs).enumerate() {
             let s = if k < 2 { rear } else { front };
             let n = id.checked_add(u32::try_from(k).ok()?)?;
             tyres.push(GroundTyre::new(world, (wheel, hub, n), DVec3::Z, s, pressure).ok()?);
-            damping.push(Hysteresis::new(world, wheel, &s, pressure)?);
         }
         Some(Self {
             line,
@@ -145,7 +141,6 @@ impl Machine {
             converter,
             diff,
             tyres,
-            damping,
             frame,
             plough: kind.plough,
             rear_radius: r0,
@@ -240,10 +235,8 @@ impl Machine {
         if let Some(pose) = world.pose(self.frame.plough) {
             world.apply_force(self.frame.plough, pose.rotation * DVec3::X * -self.draft, pose.position);
         }
-        for (t, d) in self.tyres.iter_mut().zip(&mut self.damping) {
+        for t in &mut self.tyres {
             t.prepare(world, ground);
-            let load = t.tyre().touching().then(|| t.tyre().load().value().max(0.0));
-            d.prepare(world, load);
         }
         if let Some(l) = &mut self.link {
             l.before(world, &mut self.line);
