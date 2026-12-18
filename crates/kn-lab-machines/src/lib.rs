@@ -18,7 +18,8 @@
 //! - **Stepping:** every frame runs the bench's four 240 Hz steps for one 60 fps frame in full, so the frame rate shows
 //!   what the bench costs; the cell lab and the crank rig can warp time sixty or six hundred times, in longer steps.
 //! - **Panel** (F3): what the bench shows (speeds, volts, amps, frequency, the synchroscope, the box's gear), the
-//!   frame's time, and on bench 6 the machines' share and the whole against the scene's budget, green or red.
+//!   frame's time, and on bench 6 the machines' share and the whole against the scene's budget, green or red, and the
+//!   process's resident memory beside the scene's own budget for it.
 //! - **Drawing:** each engine as a block coloured by its state and its flywheel turning at the crank's speed (scaled
 //!   down to be seen), the box's output beside a tractor's; colours picked in sRGB and the camera exposed for the sun
 //!   (`palette`, `docs/decisions.md` §267).

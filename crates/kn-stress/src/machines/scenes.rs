@@ -48,6 +48,8 @@ pub struct Budget {
     pub total: (f64, f64),
     /// Machines core, average at 2×, 4× and 8×.
     pub scaled: [f64; 3],
+    /// The process's peak resident memory at 1× and 8×, MB.
+    pub ram: (f64, f64),
 }
 
 impl MachineKind {
@@ -75,10 +77,18 @@ impl MachineKind {
     #[must_use]
     pub const fn budget(self) -> Budget {
         match self {
-            Self::Engines => Budget { machines: (1.2, 2.2), total: (5.5, 9.0), scaled: [2.4, 4.9, 9.8] },
-            Self::Gensets => Budget { machines: (0.4, 0.9), total: (2.5, 5.0), scaled: [0.8, 1.7, 3.5] },
-            Self::Machines => Budget { machines: (0.8, 1.6), total: (5.0, 8.5), scaled: [1.6, 3.3, 6.7] },
-            Self::Yard => Budget { machines: (0.5, 1.0), total: (3.0, 5.5), scaled: [1.0, 2.1, 4.3] },
+            Self::Engines => {
+                Budget { machines: (1.2, 2.2), total: (5.5, 9.0), scaled: [2.4, 4.9, 9.8], ram: (140.0, 900.0) }
+            }
+            Self::Gensets => {
+                Budget { machines: (0.4, 0.9), total: (2.5, 5.0), scaled: [0.8, 1.7, 3.5], ram: (60.0, 350.0) }
+            }
+            Self::Machines => {
+                Budget { machines: (0.8, 1.6), total: (5.0, 8.5), scaled: [1.6, 3.3, 6.7], ram: (110.0, 750.0) }
+            }
+            Self::Yard => {
+                Budget { machines: (0.5, 1.0), total: (3.0, 5.5), scaled: [1.0, 2.1, 4.3], ram: (80.0, 500.0) }
+            }
         }
     }
 

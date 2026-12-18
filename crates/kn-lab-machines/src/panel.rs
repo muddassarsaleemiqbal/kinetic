@@ -3,6 +3,7 @@
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
+use kn_stress::bench::resident_mb;
 use kn_stress::machines::cold::{ColdStart, Phase};
 use kn_stress::machines::farm::{Farm, Sharing};
 use kn_stress::machines::scenes::{MachineKind, MachineScene};
@@ -240,7 +241,20 @@ fn scene_lines(lab: &Lab, scene: &MachineScene) -> Vec<(String, Tone)> {
             pass(total.0 <= whole && total.1 <= whole_worst),
         ));
     }
+    out.push((ram_line(kind, scale, resident_mb()), Tone::Plain));
     out
+}
+
+/// The process's resident memory, MB, against the scene's own budget where §5.2 gives one (1× and 8×). The lab's
+/// renderer is in the figure and not in the budget, so the line is information, not a verdict.
+fn ram_line(kind: MachineKind, scale: usize, now: f64) -> String {
+    let ram = kind.budget().ram;
+    let budget = match scale {
+        1 => format!(", the scene's budget alone {:.0} MB", ram.0),
+        8 => format!(", the scene's budget alone {:.0} MB", ram.1),
+        _ => String::new(),
+    };
+    format!("RAM {now:.0} MB resident, the renderer included{budget}")
 }
 
 /// The panel's lines.

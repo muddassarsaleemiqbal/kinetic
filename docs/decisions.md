@@ -14396,3 +14396,19 @@ one); `RESTING`, 0.01 A; the crank rig's bath (25 W/K a cell); the wagon's 10 m/
 within 2 s, the axle's accelerator steps and its pack unplugs, the cell lab takes its duty and faults at ×60 (four
 frames are 4 s), the rig changes bath and rate and cranks, the wagons' braking steps and both flywheels turn; every
 bench's panel fits its 14 lines and names its keys.
+
+## 326. Bench 6's live RAM: the process's resident memory beside the scene's budget, as information (plan 1.19, part 14) (2026-12-18)
+
+**Context.** `machines.md` §6.2's bench 6 asks for a live RAM readout and a 1-vs-10-thread determinism hash check
+beside the budget lines; §312 built the budget lines only.
+
+**Decision.** `MachineKind::budget` gains §5.2's peak process RAM (1× and 8×), and bench 6's panel shows the process's
+resident memory now (`kn_stress::bench::resident_mb`, the stress gate's own reading, on every platform
+`memory_stats` supports) beside the scene's budget at 1× and 8× (none is given at 2× and 4×). The line is plain, not
+green or red: the lab's process holds Bevy's renderer, which the budget (for the scene's own process, as `just
+stress-machines` measures it, §311) does not.
+
+**Left.** The 1-vs-10-thread hash. The machine scenes' stands' worlds (`kn-physics`) and networks (`kn-net-core`)
+already run on rayon's pool, as the gate's scenes do, so the check is `bench::determinism`'s two runs; what is missing
+is a `hash()` over each scene's state (every engine's, box's, cell's and tank's, not only the world's bodies), a
+larger piece than this pass. Recorded with the speed work held for the end of phase 1 (§201, §311).

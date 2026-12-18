@@ -2,7 +2,9 @@
 
 use kn_stress::machines::scenes::Split;
 
-use super::{LINES, lines};
+use kn_stress::machines::scenes::MachineKind;
+
+use super::{LINES, lines, ram_line};
 use crate::palette::Tone;
 use crate::sim::{Act, Lab};
 
@@ -68,4 +70,19 @@ fn benches_three_and_five_show_each_station() {
         lab.build();
         lab.frame();
     }
+}
+
+#[test]
+fn a_scene_shows_the_ram_beside_its_budget_at_one_and_eight_times() {
+    let lab = run(6, 1);
+    assert!(lines(&lab).iter().any(|(t, _)| t.starts_with("RAM ")), "{:?}", lines(&lab));
+    assert_eq!(
+        ram_line(MachineKind::Yard, 1, 412.4),
+        "RAM 412 MB resident, the renderer included, the scene's budget alone 80 MB"
+    );
+    assert_eq!(
+        ram_line(MachineKind::Engines, 8, 1000.0),
+        "RAM 1000 MB resident, the renderer included, the scene's budget alone 900 MB"
+    );
+    assert_eq!(ram_line(MachineKind::Gensets, 2, 90.0), "RAM 90 MB resident, the renderer included");
 }
