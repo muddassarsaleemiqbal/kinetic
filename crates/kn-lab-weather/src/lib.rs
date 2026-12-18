@@ -1,0 +1,36 @@
+//! The weather lab (`--lab weather`, `weather.md` §8.2; plan 1.32): the weather's six benches in the game, to watch
+//! the island's weather and to time it.
+//!
+//! - **Benches** (`1` to `6`): the 128 km island's weather as a map, skipped ahead by the hour or the day; the sun
+//!   and the sky over the map's centre; T2's mud site under the weather; a 45 m boom tip's and a 10 m mast's wind;
+//!   Scene D's town under lightning; and one of the monster scenes W1–W5.
+//! - **Keys:** `C` steps benches 1 to 5 through clear weather, a storm front, a blizzard, freezing rain and a
+//!   thunderstorm (the design's `W` flies the camera); `Tab` steps bench 6 through W1–W5 and `[` and `]` halve and
+//!   double its scale (1 to 8 times, W1 and W5 to 2, as they carry T5); `T` skips an hour and `Shift+T` a day; `Space`
+//!   pauses, and on W4 skips its day; `H` runs bench 6 on one thread and on ten and compares their hashes; `V` colours
+//!   the map by pressure, by temperature under the cloud, by the ground's water, ice and snow, or by the rain and the
+//!   storms; `R` builds the bench again. The camera flies as in the other labs (WASD, the right mouse button held to
+//!   look, Q and E, Shift).
+//! - **Stepping:** every frame runs the bench's four 240 Hz steps for one 60 fps frame in full, so the frame rate
+//!   shows what it costs; nothing is skipped to keep up. W4 skips a day only when asked, as a day's skip takes
+//!   minutes until the speed pass.
+//! - **Panel** (F3): the frame's time by side (the weather, the site's solve and terrain, the town's grid), a monster
+//!   scene's weather budget (§5.2) in green or red, the weather at the map's centre, and each bench's own readings:
+//!   the sun and the light, the ground's water, ice and snow, the boom tip's and the mast's wind against the crane's
+//!   limit, what lightning did to the town and the thunder's delay. What a bench is still to carry is named there.
+//! - **Drawing:** the map's 500 m cells as a relief a thousandth of its size (a lab unit is a kilometre), its height
+//!   four times over, each cell coloured by the overlay and made again each second; the cranes' gauges as red posts;
+//!   and each strike as a yellow bolt for half a second.
+//!
+//! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, the weather's
+//! facade, synoptic and lightning crates, `kn-units` and `kn-math`.
+
+mod map;
+mod marks;
+mod overlay;
+mod panel;
+mod plugin;
+mod readings;
+mod sim;
+
+pub use plugin::WeatherLabPlugin;

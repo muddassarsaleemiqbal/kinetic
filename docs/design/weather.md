@@ -234,20 +234,20 @@ accepted additions; `terrain.md` §10.2 Q7).
   `kn-weather-surface` `1.3 MB` + `kn-weather-lightning` `2.0 MB` + double-buffered GPU/audio snapshots `≈ 1.5 MB`, two `256 KiB` textures twice plus the rest) is
   **`≤ 13 MB`** at 1× — leaving `> 5.5 GB` free in the 6 GB game budget (and `< 3.0 GB` even at 8× W5 stress!).
 
-**As built (2026-12-18, plan 1.32 part 3; `docs/decisions.md` §380).** `kn_stress::weather` builds W1–W5 on the
-256 × 256 island (a 1400 m mountain in the middle, sea 6 km in from every edge), each started from one seeded system
-at its own day and hour: W1 a 976 hPa low over T5's streamed roads; W2 a blizzard over T6's site with 10 boom-tip
-gauges 45 m up; W3 a summer thunderstorm over Scene D's town (its 100 feeders laid as 5,000 spans of 30 m over 16 km,
-every other feeder guarded by an arrester, 10 cranes beside them) with the storms' pace at 16, so the town takes about
-20 strikes a minute; W4 a 24 h skip read at 1.1 million points; W5 W1's roads, W3's town and W2's gauges at once.
-`cargo run --release -p kn-stress --example weather` times each against the table above and checks the hash on one
-thread and ten. Differences from the text: W1 and W5 carry T5's 10 vehicles, not 100, and W5 has no boats,
-helicopters or mountain blizzard, as those crates do not exist yet; W2's blizzard peaks at 8 mm/h and −11 °C, not 15
-mm/h and −14 °C, the deepest this driver makes; the terrain's rain is read at one point per site; Scene D's 400 V
-network carries 11 kV line insulation; W4 has no parked vehicles, PV or ruts yet. First timings here (4 threads, not
-the owner's Mac): every scene repeats bit for bit; the weather takes 1.0 to 1.5 ms a frame in W2, W3 and W5; a 24 h
-skip takes 216 s, by count most of it the road film's 5 s sub-steps in every cell; the terrain's own cost is
-unchanged by the weather. All wait for the speed pass, as does the 4 h W5 soak.
+**As built (2026-12-18, plan 1.32 part 3; `docs/decisions.md` §382).** `kn_stress::weather` builds W1–W5 on the 256 ×
+256 island (a 1400 m mountain in the middle, sea 6 km in from every edge), each started from one seeded system at its
+own day and hour: W1 a 976 hPa low over T5's streamed roads; W2 a blizzard over T6's site with 10 boom-tip gauges 45 m
+up; W3 a summer thunderstorm over Scene D's town (its 100 feeders laid as 5,000 spans of 30 m over 16 km, every other
+feeder guarded by an arrester, 10 cranes beside them) with the storms' pace at 16, so the town takes about 20 strikes a
+minute; W4 a 24 h skip read at 1,100 points (100 parked vehicles and 1,000 rutted patches); W5 W1's roads, W3's town and
+W2's gauges at once. `cargo run --release -p kn-stress --example weather` times each against the table above and checks
+the hash on one thread and ten. Differences from the text: W1 and W5 carry T5's 10 vehicles, not 100, and W5 has no
+boats, helicopters or mountain blizzard, as those crates do not exist yet; W2's blizzard peaks at 8 mm/h and −11 °C, not
+15 mm/h and −14 °C, the deepest this driver makes; the terrain's rain is read at one point per site; Scene D's 400 V
+network carries 11 kV line insulation; W4 has no parked vehicles, PV or ruts yet. First timings here (4 threads, not the
+owner's Mac): every scene repeats bit for bit; the weather takes 1.0 to 1.5 ms a frame in W2, W3 and W5; a 24 h skip
+takes 216 s, by count most of it the road film's 5 s sub-steps in every cell; the terrain's own cost is unchanged by the
+weather. All wait for the speed pass, as does the 4 h W5 soak.
 
 ---
 
@@ -377,6 +377,18 @@ irradiance/surface temp → water film/black ice → lightning rolling-sphere pr
    triggering live strikes with visible rolling-sphere zones, breaker trips, and distance-delayed thunder!
 6. **Bench 6 — Monster Stress Preview (W1–W5):** Live selector across W1–W5 at `1×–8×` with F3 budgets, RAM readout and
    1-vs-10-thread determinism hash check.
+
+**As built (2026-12-18, plan 1.32 part 2; `docs/decisions.md` §383).** `kn-lab-weather` opens the six benches on
+`kn_stress::weather`'s island, drawn as one relief mesh coloured by `V`'s four overlays (pressure, temperature under the
+cloud, the ground's water, ice and snow, the rain and the storms), with the boom and mast gauges as red posts and each
+strike as a yellow bolt. The panel gives the clock, the frame's time split by side, the centre's weather and the bench's
+own readings: the sun and the light on bench 2, the road film, ice and snow on a mud plot on bench 3, the gauges and
+their alarm above 9.8 m/s at 20 m and higher on bench 4, the strikes, flashovers, arresters, trips and the last strike's
+thunder delay over Scene D's town and its cranes on bench 5, and on bench 6 the budgets against §5.2 and the hash check.
+`C` steps benches 1 to 5 through the five kinds of weather, as `W` flies the camera; `T` and `Shift+T` skip an hour and
+a day. Not built yet, each named on its bench: the 72 h forecast and the +30 d skip, the PV rig, the parked pickups and
+the bridge, the braking lane and the plough, the cold-start stand, the 11 kV line, the earth rods and the mast, the
+rolling-sphere zones and the RAM readout; their parts have no crates yet.
 
 ### 8.3 Phased implementation plan
 

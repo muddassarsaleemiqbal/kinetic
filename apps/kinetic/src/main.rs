@@ -22,6 +22,9 @@ enum Lab {
     /// The machines' benches (a cold start, gensets, motor starts and an e-axle, a powershift under load, a cell lab,
     /// a crank rig and tank wagons) and their scenes without traction.
     Machines,
+    /// The weather's benches (the island's map and its time skip, the sky, mud under rain, a boom tip's wind, a town
+    /// under lightning) and its monster scenes W1–W5.
+    Weather,
 }
 
 impl Lab {
@@ -35,6 +38,7 @@ impl Lab {
                     Some("stress") => Some(Self::Stress),
                     Some("terrain") => Some(Self::Terrain),
                     Some("machines") => Some(Self::Machines),
+                    Some("weather") => Some(Self::Weather),
                     _ => None,
                 };
             }
@@ -61,6 +65,7 @@ fn main() -> AppExit {
         Some(Lab::Stress) => app.add_plugins(kn_lab_stress::StressLabPlugin),
         Some(Lab::Terrain) => app.add_plugins(kn_lab_terrain::TerrainLabPlugin),
         Some(Lab::Machines) => app.add_plugins(kn_lab_machines::MachinesLabPlugin),
+        Some(Lab::Weather) => app.add_plugins(kn_lab_weather::WeatherLabPlugin),
         None => app.add_plugins(kn_shell::ScenePlugin),
     };
     if let Some(link) = agent {

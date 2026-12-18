@@ -1,0 +1,153 @@
+//! The panel (F3): the bench and its weather, the frame's time by side over the last frames, a monster scene's
+//! weather budget in green or red, the weather at the map's centre, the bench's own readings and the keys.
+
+use bevy::prelude::*;
+use bevy::text::FontSize;
+use kn_stress::weather::WeatherKind;
+
+use crate::map::MapLook;
+use crate::readings;
+use crate::sim::Lab;
+
+/// Lines the panel holds.
+const LINES: usize = 16;
+const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
+const RED: Color = Color::srgb(1.0, 0.4, 0.35);
+const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
+
+/// The panel.
+#[derive(Component)]
+pub(crate) struct Panel;
+
+/// One of its lines.
+#[derive(Component)]
+pub(crate) struct PanelLine(usize);
+
+pub(crate) fn spawn(mut commands: Commands) {
+    commands
+        .spawn((
+            Panel,
+            Text::new(""),
+            TextFont { font_size: FontSize::Px(14.0), ..default() },
+            TextColor(PLAIN),
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.88)),
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(8.0),
+                right: px(8.0),
+                padding: UiRect::all(px(6.0)),
+                ..default()
+            },
+        ))
+        .with_children(|p| {
+            for i in 0..LINES {
+                p.spawn((
+                    PanelLine(i),
+                    TextSpan::new(""),
+                    TextFont { font_size: FontSize::Px(14.0), ..default() },
+                    TextColor(PLAIN),
+                ));
+            }
+        });
+}
+
+/// Average and worst of `xs`.
+fn avg_worst(xs: impl Iterator<Item = f64> + Clone) -> [f64; 2] {
+    let n = xs.clone().count().max(1);
+    let sum: f64 = xs.clone().sum();
+    [sum / f64::from(u32::try_from(n).unwrap_or(u32::MAX)), xs.fold(0.0, kn_math::det::max)]
+}
+
+/// The bench's title: its number, its name and its weather.
+fn title(lab: &Lab) -> String {
+    let n = lab.bench.number();
+    match lab.monster() {
+        Some((kind, k)) => format!("bench {n}, {} ×{k}", kind.name()),
+        None => format!("bench {n}, {}, under {}", lab.bench.name(), lab.scenario.name()),
+    }
+}
+
+/// Bench 6's weather budget lines, each green within it and red past it, and its hash check.
+fn budget_lines(lab: &Lab, weather: [f64; 2]) -> Vec<(String, Color)> {
+    let Some((kind, k)) = lab.monster() else { return Vec::new() };
+    let b = kind.budget();
+    let scaled = |i: usize| b.scaled.get(i).copied().unwrap_or(b.average);
+    let average = match k {
+        1 => b.average,
+        2 => scaled(0),
+        4 => scaled(1),
+        _ => scaled(2),
+    };
+    let pass = |ok: bool| if ok { GREEN } else { RED };
+    let mut out = Vec::new();
+    if kind == WeatherKind::Skip {
+        let took = lab.skipped.map_or(0.0, |(_, s)| s * 1e3);
+        out.push((format!("a day's skip {took:.0} ms of {average:.0} (Space skips a day)\n"), pass(took <= average)));
+    } else {
+        out.push((format!("weather average {:.2} ms of {average:.2}\n", weather[0]), pass(weather[0] <= average)));
+        if k == 1 {
+            out.push((
+                format!("weather worst   {:.2} ms of {:.2}\n", weather[1], b.worst),
+                pass(weather[1] <= b.worst),
+            ));
+        }
+    }
+    let check = match lab.hashes {
+        Some([Some(one), Some(ten)]) if one == ten => (format!("1 and 10 threads agree: {one:016x}\n"), GREEN),
+        Some(h) => (format!("1 and 10 threads differ: {h:016x?}\n"), RED),
+        None => ("H checks 1 thread against 10\n".to_owned(), PLAIN),
+    };
+    out.push(check);
+    out
+}
+
+/// Rewrites the panel from the last frames; F3 shows and hides it.
+pub(crate) fn refresh(
+    keys: Res<ButtonInput<KeyCode>>,
+    lab: Res<Lab>,
+    look: Res<MapLook>,
+    mut panel: Query<&mut Visibility, With<Panel>>,
+    mut lines: Query<(&PanelLine, &mut TextSpan, &mut TextColor)>,
+) {
+    if keys.just_pressed(KeyCode::F3) {
+        for mut v in &mut panel {
+            *v = if *v == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
+        }
+    }
+    let frames = &lab.frames;
+    let total = avg_worst(frames.iter().map(|f| f.total));
+    let weather = avg_worst(frames.iter().map(|f| f.split.weather));
+    let side = |pick: fn(&crate::sim::Frame) -> f64| avg_worst(frames.iter().map(pick))[0];
+    let (physics, terrain, grid) = (side(|f| f.split.physics), side(|f| f.split.terrain), side(|f| f.split.grid));
+    let paused = if lab.paused { ", paused" } else { "" };
+    let mut out: Vec<(String, Color)> = vec![
+        (format!("{}{paused}\n", title(&lab)), PLAIN),
+        (format!("{}, coloured by {}\n", readings::clock(&lab.storm), look.overlay.name()), PLAIN),
+        (format!("frame {:.2} ms, worst {:.2} ({} frames)\n", total[0], total[1], frames.len()), PLAIN),
+        (
+            format!(
+                "by side: weather {:.2}, site physics {physics:.2}, terrain {terrain:.2}, town grid {grid:.2} ms\n",
+                weather[0]
+            ),
+            PLAIN,
+        ),
+    ];
+    out.extend(budget_lines(&lab, weather));
+    if let Some((by, took)) = lab.skipped {
+        out.push((format!("skipped {:.0} h in {took:.1} s\n", by / 3_600.0), PLAIN));
+    }
+    out.push((format!("{}\n", readings::centre(&lab.storm)), PLAIN));
+    for line in readings::bench(&lab.storm, lab.bench, lab.last.as_ref()) {
+        out.push((format!("{line}\n"), PLAIN));
+    }
+    out.push((
+        "1-6 bench  C weather  Tab W1-W5  [ ] scale  T skip  Space pause  H hashes  V colours  R rebuild  F3"
+            .to_owned(),
+        PLAIN,
+    ));
+    for (line, mut span, mut colour) in &mut lines {
+        let (text, c) = out.get(line.0).cloned().unwrap_or_default();
+        span.0 = text;
+        colour.0 = c;
+    }
+}

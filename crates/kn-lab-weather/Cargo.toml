@@ -1,0 +1,21 @@
+[package]
+name = "kn-lab-weather"
+version = "0.1.0"
+description = "The weather lab: the weather's six benches, and its monster scenes W1-W5, in the game."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+kn-math.workspace = true
+kn-shell.workspace = true
+kn-stress.workspace = true
+kn-units.workspace = true
+kn-weather.workspace = true
+kn-weather-lightning.workspace = true
+kn-weather-synoptic.workspace = true
+
+[lints]
+workspace = true

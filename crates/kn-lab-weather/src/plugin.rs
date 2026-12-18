@@ -1,0 +1,31 @@
+//! The weather lab's plugin: its bench, camera, light and panel, and the order its systems run in.
+
+use bevy::prelude::*;
+use kn_shell::camera;
+
+use crate::{map, marks, panel, sim};
+
+/// The weather lab.
+pub struct WeatherLabPlugin;
+
+impl Plugin for WeatherLabPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(sim::Lab::new())
+            .init_resource::<map::MapLook>()
+            .add_systems(Startup, ((camera::spawn, sim::aim).chain(), panel::spawn, sim::spawn_light))
+            .add_systems(
+                Update,
+                (
+                    camera::fly,
+                    sim::keys,
+                    sim::rebuild,
+                    sim::step,
+                    map::draw,
+                    marks::gauges,
+                    marks::flashes,
+                    panel::refresh,
+                )
+                    .chain(),
+            );
+    }
+}

@@ -122,17 +122,17 @@ fn roads(k: u32, width: f64, middle: (Meters, Meters)) -> Grounded {
 
 /// The town's width at scale `k`: 16 km at ×1, so its 1.5 km feeders keep a gap between them, as far apart at every
 /// scale.
-fn town_width(k: u32) -> f64 {
+pub(super) fn town_width(k: u32) -> f64 {
     16_000.0 * kn_math::det::sqrt(f64::from(k))
 }
 
 /// Scene D's town at scale `k` round `middle`.
-fn town(k: u32, middle: (Meters, Meters)) -> (Town, Vec<kn_weather_lightning::Target>) {
+pub(super) fn town(k: u32, middle: (Meters, Meters)) -> (Town, Vec<kn_weather_lightning::Target>) {
     Town::new(k, 0x5EED, middle, Meters::new(town_width(k)))
 }
 
 /// [`CRANES`] `k` cranes' boom tips in a line `across` m long through `middle`, a third of a pitch north of it.
-fn cranes(k: u32, middle: (Meters, Meters), across: f64) -> Vec<Gauge> {
+pub(super) fn cranes(k: u32, middle: (Meters, Meters), across: f64) -> Vec<Gauge> {
     let n = CRANES.saturating_mul(k);
     (0..n)
         .map(|c| {

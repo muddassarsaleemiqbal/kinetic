@@ -3481,6 +3481,7 @@ dependencies = [
  "kn-lab-physics",
  "kn-lab-stress",
  "kn-lab-terrain",
+ "kn-lab-weather",
  "kn-shell",
 ]
 
@@ -3909,6 +3910,20 @@ dependencies = [
  "kn-terrain-world",
  "kn-units",
  "libm",
+]
+
+[[package]]
+name = "kn-lab-weather"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-math",
+ "kn-shell",
+ "kn-stress",
+ "kn-units",
+ "kn-weather",
+ "kn-weather-lightning",
+ "kn-weather-synoptic",
 ]
 
 [[package]]

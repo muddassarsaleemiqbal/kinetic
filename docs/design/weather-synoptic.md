@@ -348,7 +348,7 @@ fog and the warm nose that turns snow to freezing rain or sleet are simple weigh
 tuned by eye on a ten-day probe. Still to build: the orographic pass on the grid, the sea breeze, the skip's
 accumulated totals, the forecast and the packed cell; WTH-19, WTH-20 and the grid-tick budget wait for the speed pass.
 
-The warm nose aloft is 10 K at the front's full weight (§380), not 6: WTH-04's own sounding, +3 °C at 800 m over
+The warm nose aloft is 10 K at the front's full weight (§382), not 6: WTH-04's own sounding, +3 °C at 800 m over
 −2 °C, is 10.2 K above the standard lapse, and at 6 K the grid never made freezing rain.
 
 ---

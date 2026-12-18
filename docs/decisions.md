@@ -16184,26 +16184,26 @@ speed-phase work.
 
 **Still to build.** C2's second half, the 20 t crawler excavator on 18 stations digging and slewing (T1's).
 
-## 380. The weather's monster scenes W1–W5, a storm pace for the town, and a deeper warm nose (plan 1.32, part 3) (2026-12-18)
+## 382. The weather's monster scenes W1–W5, a storm pace for the town, and a deeper warm nose (plan 1.32, part 3) (2026-12-18)
 
 **Context.** Plan 1.32 asks for the weather's five stress scenes (`weather.md` §5.1) in `kn-stress`, timed against
 §5.2's weather-only budgets, before the weather lab. They need a map, weather that makes each scene's extreme at a
 known moment, a town for the lightning and the ground the roads run on.
 
-**Decision.** `kn_stress::weather` builds every scene on a 256 × 256 island of 500 m cells (128 km; a 1400 m
-mountain of 16 km spread in the middle, the coast 6 km in from each edge) whose weather starts from one seeded
-system placed by hand and spun up to the scene's day and hour, so no other system is born before it: a 976 hPa low on
-day 95 for W1, a blizzard on midwinter's day 9 for W2, freezing rain on day 24, and a summer thunderstorm on day 66
-for W3 and W5. W1 lays the weather on T5's streamed roads, W2 on T6's site with 10 boom-tip gauges 45 m up, W3 puts
-Scene D's grid under the storm as a town (its own faults off, its 100 feeders laid as rows of 30 m spans over 16 km,
-each span a 10 m line target over its ground whose flashover faults its feeder, every other feeder guarded by a 30 kV
-arrester, and 10 cranes), W4 skips 24 h and reads the weather at 1.1 million points, and W5 runs W1's roads, W3's
-town and W2's gauges together. The town's storms run at a new `WeatherWorld::set_storm_pace` of 16 (1 in play, not
-saved, like the targets): the town is a sixty-fourth of the map, so it then takes about 20 strikes a minute, §5.1's
-accelerated storm. The synoptic grid's warm nose aloft at full weight is 10 K, not 6: WTH-04's own sounding, +3 °C at
-800 m over −2 °C at the ground, is 10.2 K above the standard lapse, and at 6 K no cell anywhere ever made freezing
-rain. Scene D's grid gained a quiet mode and its faults for the town, and the terrain stress site a door to its
-terrain and weather, both additive.
+**Decision.** `kn_stress::weather` builds every scene on a 256 × 256 island of 500 m cells (128 km; a 1400 m mountain of
+16 km spread in the middle, the coast 6 km in from each edge) whose weather starts from one seeded system placed by hand
+and spun up to the scene's day and hour, so no other system is born before it: a 976 hPa low on day 95 for W1, a
+blizzard on midwinter's day 9 for W2, freezing rain on day 24, and a summer thunderstorm on day 66 for W3 and W5. W1
+lays the weather on T5's streamed roads, W2 on T6's site with 10 boom-tip gauges 45 m up, W3 puts Scene D's grid under
+the storm as a town (its own faults off, its 100 feeders laid as rows of 30 m spans over 16 km, each span a 10 m line
+target over its ground whose flashover faults its feeder, every other feeder guarded by a 30 kV arrester, and 10
+cranes), W4 skips 24 h and reads the ground at 1,100 points (100 parked vehicles and 1,000 rutted patches), and W5 runs
+W1's roads, W3's town and W2's gauges together. The town's storms run at a new `WeatherWorld::set_storm_pace` of 16 (1
+in play, not saved, like the targets): the town is a sixty-fourth of the map, so it then takes about 20 strikes a
+minute, §5.1's accelerated storm. The synoptic grid's warm nose aloft at full weight is 10 K, not 6: WTH-04's own
+sounding, +3 °C at 800 m over −2 °C at the ground, is 10.2 K above the standard lapse, and at 6 K no cell anywhere ever
+made freezing rain. Scene D's grid gained a quiet mode and its faults for the town, and the terrain stress site a door
+to its terrain and weather, both additive.
 
 **Effect.** All five build and repeat bit for bit on one thread and ten. First timings here (4 threads, not the
 owner's Mac): the weather takes 1.0 to 1.5 ms a frame in W2, W3 and W5 against 0.27 to 0.40 ms, the worst frame of W3
@@ -16215,3 +16215,24 @@ under each. Not built: W1's 100 vehicles (T5 has 10), W5's boats, helicopters an
 W4's parked vehicles, PV and ruts; W2's blizzard peaks at 8 mm/h and −11 °C, not 15 mm/h and −14 °C; the terrain reads
 its rain at one point per site; the town is a 400 V network with 11 kV insulation. The budgets, WTH-19 and the 4 h
 W5 soak wait for the speed pass. Next: the weather lab (`--lab weather`, part 2).
+
+## 383. The weather lab, `--lab weather`, on the stress scenes' island (plan 1.32, part 2) (2026-12-18)
+
+**Context.** Plan 1.32's second part is the weather lab, `--lab weather` (`weather.md` §8.2): six benches the agent
+player can play, built on part 3's scenes. Most of §8.2's props (a PV rig, pickups, a braking lane, a cold-start stand,
+an 11 kV line with earth rods and a mast) need crates that do not exist yet.
+
+**Decision.** A new game crate, `kn-lab-weather` (rank 32 with the other labs), draws `kn_stress::weather`'s island as a
+relief mesh with four colour overlays, marks the gauges and the strikes, and shows a panel per bench; each bench builds
+a `Storm` from a new `kn_stress::weather::WeatherBench`. Benches 1 to 5 show what the weather crates already compute
+(the map, the sky, the road film and snow on a mud plot, two gauges and the crane alarm, Scene D's town and cranes under
+lightning) and say on the panel what is not built yet; bench 6 runs W1–W5 at 1 to 8 times with the budgets and a
+one-thread against ten-thread hash check. The design's `W` key is `C`, since `W` flies the camera in every lab. W4 never
+steps by itself, as a day's skip takes minutes until the speed pass; `Space` runs it. `Storm` gained `skip_by` and the
+frame's strikes (`struck`) for the lab, additively. The 1.1 million probe points in §382's text and `weather.md` §5 were
+1,100, and are corrected.
+
+**Effect.** `kinetic --lab weather` builds and passes the lints and tests here, but this machine has no display, so it
+has not been played: the agent player plays it on the owner's Mac. The +30 d skip, the 72 h forecast, the RAM readout
+and §8.2's props wait for their crates or the speed pass. Part 3's decision went in as a second §380 beside PER-07's and
+is now §382. Next: the next unclaimed Phase 1 step.

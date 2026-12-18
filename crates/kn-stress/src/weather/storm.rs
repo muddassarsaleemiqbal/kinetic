@@ -11,6 +11,7 @@ use kn_couple_weather::{Feed, air_weather, cup_wind, terrain_weather};
 use kn_math::DVec3;
 use kn_units::{Meters, MetersPerSecond, Seconds};
 use kn_weather::WeatherWorld;
+use kn_weather_lightning::LightningStrikeEvent;
 
 use super::scenario::{real, whole};
 use super::town::Town;
@@ -81,6 +82,8 @@ pub struct Storm {
     read: (f64, f64),
     /// How long each frame skips, for a time-skip scene (W4).
     skip: Option<Seconds>,
+    /// The last frame's strikes, oldest first.
+    struck: Vec<LightningStrikeEvent>,
 }
 
 impl Storm {
@@ -98,6 +101,7 @@ impl Storm {
             probes: Vec::new(),
             read: (0.0, 0.0),
             skip: None,
+            struck: Vec::new(),
         }
     }
 
@@ -179,15 +183,27 @@ impl Storm {
         self.read
     }
 
+    /// The last frame's strikes, oldest first.
+    #[must_use]
+    pub fn struck(&self) -> &[LightningStrikeEvent] {
+        &self.struck
+    }
+
+    /// Skips the weather `by` ahead at once, its rows over every thread: the site and the town stand still.
+    pub fn skip_by(&mut self, by: Seconds) {
+        let to = Seconds::new(self.now().value() + by.value());
+        self.weather.skip(to, rayon::current_num_threads());
+        self.steps = self.steps.saturating_add(whole(by.value() * f64::from(STEPS)));
+        self.probe();
+    }
+
     /// One 60 fps frame: four 240 Hz steps, or for a time-skip scene one skip.
     pub fn frame(&mut self) -> StormSplit {
         let mut sum = StormSplit::default();
+        self.struck.clear();
         if let Some(skip) = self.skip {
             let started = Instant::now();
-            let to = Seconds::new(self.now().value() + skip.value());
-            self.weather.skip(to, rayon::current_num_threads());
-            self.steps = self.steps.saturating_add(whole(skip.value() * f64::from(STEPS)));
-            self.probe();
+            self.skip_by(skip);
             sum.weather = started.elapsed().as_secs_f64() * 1e3;
             return sum;
         }
@@ -215,6 +231,7 @@ impl Storm {
         if let Some(town) = &mut self.town {
             town.strike(&strikes);
         }
+        self.struck.extend(strikes);
         let mut split = StormSplit { weather: started.elapsed().as_secs_f64() * 1e3, ..StormSplit::default() };
         if let Some(g) = &mut self.site {
             let s = g.site.step();

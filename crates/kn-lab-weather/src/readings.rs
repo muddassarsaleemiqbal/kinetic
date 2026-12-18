@@ -1,0 +1,146 @@
+//! What the panel reads off the bench: the weather at the map's centre, and each bench's own readings, with what the
+//! bench is still to carry named.
+
+use kn_stress::weather::{Storm, WeatherBench};
+use kn_units::Meters;
+use kn_weather_lightning::{LightningStrikeEvent, TargetKind};
+
+/// The test crane's in-service wind limit at the boom tip, m/s (WTH-18: its load chart's `v_i`, EN 13000).
+const CRANE_LIMIT: f64 = 9.8;
+/// Sound's speed in air near 15 °C, m/s (ISO 2533's standard atmosphere at sea level, 340.3).
+const SOUND: f64 = 340.3;
+/// The short year, days (`kn_weather_synoptic::Calendar`'s default).
+const YEAR: f64 = 112.0;
+
+/// The map's middle, m east and north.
+fn middle(storm: &Storm) -> (Meters, Meters) {
+    let grid = storm.weather().grid();
+    let half = Meters::new(0.5 * crate::map::real(grid.size()) * grid.spacing().value());
+    (half, half)
+}
+
+/// The day of the short year and the time of day, from the storm's clock.
+pub(crate) fn clock(storm: &Storm) -> String {
+    let now = storm.now().value();
+    let day = (now / 86_400.0).floor().rem_euclid(YEAR);
+    let minutes = (now.rem_euclid(86_400.0) / 60.0).floor();
+    format!("day {day:.0} of the short year, {:02.0}:{:02.0}", (minutes / 60.0).floor(), minutes.rem_euclid(60.0))
+}
+
+/// The weather at the map's centre.
+pub(crate) fn centre(storm: &Storm) -> String {
+    let (east, north) = middle(storm);
+    let Some(w) = storm.weather().weather(east, north) else { return "no weather at the centre".to_owned() };
+    let cloud = w.cloud.iter().copied().fold(0.0, kn_math::det::max);
+    format!(
+        "centre: {:.1} hPa, {:.1} °C, wind {:.1} m/s, {:?} {:.1} mm/h, cloud {:.0} %, sight {:.1} km, storm {:.0} J/kg",
+        w.pressure.value() / 100.0,
+        w.temperature.value() - 273.15,
+        w.wind.speed().value(),
+        w.kind,
+        w.rate.value() * 3_600.0,
+        cloud * 100.0,
+        w.visibility.value() / 1_000.0,
+        w.energy.value(),
+    )
+}
+
+/// The bench's own readings, line by line; `last` is the last strike seen.
+pub(crate) fn bench(storm: &Storm, bench: WeatherBench, last: Option<&LightningStrikeEvent>) -> Vec<String> {
+    match bench {
+        WeatherBench::Map => vec!["T +1 h, Shift+T +24 h; +30 d waits for the speed pass".to_owned()],
+        WeatherBench::Sky => sky(storm),
+        WeatherBench::Ground => ground(storm),
+        WeatherBench::Wind => wind(storm),
+        WeatherBench::Lightning => lightning(storm, last),
+        WeatherBench::Monster(..) => {
+            let mut out = lightning(storm, last);
+            out.extend(wind(storm).into_iter().take(1));
+            out
+        }
+    }
+}
+
+/// The sun and the light over the map's centre.
+fn sky(storm: &Storm) -> Vec<String> {
+    let (east, north) = middle(storm);
+    let Some(light) = storm.weather().light(storm.now(), east, north, Meters::new(0.0)) else {
+        return vec!["no light at the centre".to_owned()];
+    };
+    let height = 90.0 - light.sun.zenith.value().to_degrees();
+    vec![
+        format!("sun {height:.1}° up, {:.0}° from north", light.sun.azimuth.value().to_degrees()),
+        format!(
+            "sunlight {:.0} W/m² ({:.0} direct, {:.0} diffuse), the sky's longwave {:.0} W/m²",
+            light.sunlight.global.value(),
+            light.sunlight.direct.value(),
+            light.sunlight.diffuse.value(),
+            light.longwave.value(),
+        ),
+        "not built yet: the solar rig, the parked pickups, the hangar and the bridge deck".to_owned(),
+    ]
+}
+
+/// The ground's water, ice and snow at the site.
+fn ground(storm: &Storm) -> Vec<String> {
+    let (east, north) = middle(storm);
+    let Some(cover) = storm.weather().cover(east, north) else { return vec!["no ground at the site".to_owned()] };
+    vec![
+        format!(
+            "site's road film {:.2} mm water, {:.2} mm ice; snow {:.1} mm water",
+            cover.film.water.value(),
+            cover.film.ice.value() / 0.917,
+            cover.snow.water.value(),
+        ),
+        "the mud site takes this rain each second: watch it with the terrain lab's colours".to_owned(),
+        "not built yet: the braking lanes and the snowplough".to_owned(),
+    ]
+}
+
+/// The gauges: the first on a boom tip against the crane's limit, the second on a mast.
+fn wind(storm: &Storm) -> Vec<String> {
+    let mut out: Vec<String> = storm
+        .gauges()
+        .take(2)
+        .map(|(gauge, reading)| {
+            let v = reading.value();
+            let alarm = if gauge.height.value() > 20.0 && v > CRANE_LIMIT { ", over the crane's limit" } else { "" };
+            format!("gauge {:.0} m up: {v:.1} m/s{alarm}", gauge.height.value())
+        })
+        .collect();
+    if out.is_empty() {
+        out.push("no gauges on this bench".to_owned());
+    }
+    out.push("not built yet: the cold-start stand".to_owned());
+    out
+}
+
+/// What lightning did to the town, and the `last` strike's thunder at the map's centre.
+fn lightning(storm: &Storm, last: Option<&LightningStrikeEvent>) -> Vec<String> {
+    let Some(town) = storm.town() else { return vec!["no town on this bench".to_owned()] };
+    let t = town.tally();
+    let (trips, arcs, guarded) = town.state();
+    let (spans, feeders) = town.size();
+    let mut out = vec![
+        format!("town: {spans} spans on {feeders} feeders, {guarded} spans behind arresters"),
+        format!(
+            "strikes {} (lines {}, cranes {}): {} flashovers, {} clamped, {} arresters failed; {trips} trips, \
+             {arcs} arcs",
+            t.strikes, t.on_lines, t.on_cranes, t.flashovers, t.clamped, t.failed
+        ),
+    ];
+    let (east, north) = middle(storm);
+    if let Some(last) = last {
+        let far =
+            kn_math::det::hypot(last.landed.east.value() - east.value(), last.landed.north.value() - north.value());
+        let what = match last.target {
+            Some((TargetKind::Line, _)) => "a line",
+            Some((TargetKind::Machine, _)) => "a crane",
+            Some(_) => "a tall thing",
+            None => "open ground",
+        };
+        out.push(format!("last strike on {what}, {:.1} km off: thunder {:.0} s later", far / 1e3, far / SOUND));
+    }
+    out.push("not built yet: the mast, the earth rods and the thunder's sound".to_owned());
+    out
+}
