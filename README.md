@@ -60,7 +60,7 @@ place, and `just ci` fails on any edge that breaks it.
 | airwater | `kn-aero-surface` | The air's forces on built shapes: airfoil sections to 360° (Viterna–Corrigan, Prandtl–Glauert, Korn wave drag) and wings as Prandtl's nonlinear lifting line solved by Newton each step; flaps and icing; panel, rod and square-bar drag from the built shape (the bar gallops), with the 26-direction occlusion table. |
 | airwater | `kn-aero-duct` | Cooling air: fan curves by the affinity laws, ram air, grille, shutter and core losses in closed form, and the viscous fan clutch. |
 | airwater | `kn-aero-rotor` | Rotors and propellers: blade-element momentum with Prandtl's tip loss, trim to a thrust, ground effect and the vortex ring state's inflow. |
-| airwater | `kn-hydro` | Hydrodynamics of built hulls: a closed triangle shell clipped at the free surface each step with its hydrostatic pressure integrated exactly, for buoyancy, the righting moment, the displaced volume and the wetted area. |
+| airwater | `kn-hydro` | Hydrodynamics of built hulls: a closed triangle shell clipped at the free surface each step with its hydrostatic pressure integrated exactly, for buoyancy, the righting moment, the displaced volume and the wetted area; calm-water resistance from ITTC 1957 friction and Holtrop & Mennen's wave-making hump. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
 | | `kn-couple-terrain` | Soft ground under the multibody world: elastoplastic support rows that sink a load onto Bekker's curve and spring back. |
 | | `kn-couple-traction` | Tyres on the multibody world: each wheel's gas-spring normal row, its paired series rows on the friction ellipse, its rolling resistance and its brake, set from the road under it each step. |

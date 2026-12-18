@@ -4,6 +4,8 @@
 //! - [`mesh`]: a closed, outward-wound triangle shell in body axes, the hull as the water sees it.
 //! - [`wet`]: the shell clipped at the free surface each step, its hydrostatic pressure integrated exactly over the
 //!   wetted triangles: buoyancy, the righting moment, the displaced volume and its centre, and the wetted area.
+//! - [`resist`]: a displacement hull's calm-water resistance from its particulars: ITTC 1957 friction and Holtrop &
+//!   Mennen's form factor and wave-making hump.
 //!
 //! The crate is the water's forces alone: no bodies, no world (`airwater` group). A caller gives the shell's pose and
 //! the water's surface height and density, and gets forces and moments back.
@@ -12,7 +14,9 @@
 //! validation cases are tests beside the models they check.
 
 pub mod mesh;
+pub mod resist;
 pub mod wet;
 
 pub use mesh::{HydroMesh, MeshError};
+pub use resist::{Hull, Water};
 pub use wet::{Wetted, wet};

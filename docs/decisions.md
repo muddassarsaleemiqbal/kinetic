@@ -13175,3 +13175,23 @@ from the brush at the axle's lateral force (Gillespie, *Fundamentals of Vehicle 
   property of a vehicle's suspension (compliance steer, roll steer, roll stiffness split), which this rigid test car
   has none of: its `K` is 0.88°/g by the small-slip formula, and VH-02's band belongs to the traction lab's built
   sedan, not to this test.
+
+## 288. A displacement hull's resistance is the ITTC 1957 line with Holtrop & Mennen's 1982 form factor and wave-making regression, read from its particulars (plan 1.23, part 3, HYDW-04) (2026-12-18)
+
+**Context.** §4.2 names ITTC 1957 friction and a Holtrop & Mennen wave-making term, and HYDW-04 asks for the
+friction at the design's figures to 0.1 % and a wave resistance that rises sharply past `Fn = 0.40`. The design writes
+the exponent's second coefficient as `m₄`, the name in Holtrop's 1984 revision, while it cites the 1982 paper.
+
+**Decision.** `kn-hydro` gets a `resist` module: `friction_line` (ITTC 1957, `Re` floored at 10⁴) and `viscous`
+(`(1 + k) ½ ρ V² S (C_F + ΔC_F)`), and `form_factor` and `wave_making` from Holtrop & Mennen (1982) as published,
+with `m₂` its cosine coefficient. A built hull has no bulbous bow, so `c₂ = 1`; the immersed transom's `c₅` is kept.
+The regression is not switched off above its fitted range (`Fn` up to about 0.45): planing lift (§4.3, part 4) takes
+the hull out of the displacement regime instead. Water is given by its dynamic viscosity, as `kn-units` has no
+kinematic-viscosity type, and `Re = ρ V L / μ`. The particulars are a plain `Hull` struct here; measuring them from the
+wetted shell, so a builder's hull needs nothing typed in (R1), is the next part.
+
+**Effect.** HYDW-04 passes: at 6 m/s on 12 m and 35 m², `Re = 6.0606 × 10⁷`, `C_F = 0.0022430`, `R_F = 1448.41 N`
+(design 1448.4). On a 12 m hull (`C_P` 0.6) `R_W` is below the friction at `Fn = 0.25`, over three times it at 0.40,
+and grows faster than `V⁴` from 0.40 to 0.45; the form factor and both `R_W` values match a hand evaluation of the
+paper's equations to 10⁻⁹. Nothing else changes.
+

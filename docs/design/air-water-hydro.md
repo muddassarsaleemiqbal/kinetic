@@ -339,6 +339,15 @@ Cummins memory come next. HYDW-03: heave period within 0.07 %, swing held.
    Each submerged triangle also computes normal quadratic form drag $F_n = \frac{1}{2}\rho_w A_t C_{Dn} (\mathbf{v}_{\text{rel}} \cdot \hat{\mathbf{n}}_t)|\mathbf{v}_{\text{rel}} \cdot \hat{\mathbf{n}}_t|$ (providing natural yaw damping,
    roll bilge-keel damping, and drift resistance).
 
+**As built (decision §288, plan 1.23 part 3).** `kn-hydro`'s `resist` takes a `Hull` of principal particulars
+(waterline length, beam, draft, volume, wetted surface, `C_P`, `C_M`, `C_WP`, `lcb`, transom area) and a `Water`
+(density, dynamic viscosity `μ = ρν`, gravity). `friction_line` is item 1's ITTC line and `viscous` its `R_V`, with the
+form factor and roughness allowance passed in. `form_factor` and `wave_making` are Holtrop & Mennen's 1982
+regression for `1 + k₁` and item 2's `R_W` in the displacement regime, with no bulbous bow (`c₂ = 1`) and the
+paper's piecewise coefficients for slender and full hulls. Above `Fn ≈ 0.45` the same regression is kept until §4.3's
+planing lift takes over. Measuring the particulars from the wetted shell is the next part. Items 3 and 4 (squat,
+cross-flow drag) are not built yet.
+
 ### 4.3 Planing hydrodynamics, spray drag and wave slamming
 
 1. **Planing lift & dynamic trim (Savitsky 1964; Morabito 2014):**
