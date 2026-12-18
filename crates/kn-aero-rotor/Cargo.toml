@@ -1,0 +1,16 @@
+[package]
+name = "kn-aero-rotor"
+version = "0.1.0"
+description = "Rotors and propellers: blade-element momentum with Prandtl's tip loss, trim, ground effect and the vortex-ring inflow curve."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-math.workspace = true
+kn-aero-surface.workspace = true
+
+[lints]
+workspace = true

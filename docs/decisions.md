@@ -12850,3 +12850,34 @@ half (77.04 kW at 2,200 rpm) needs the duct's airflow in the radiator element, w
 terminal speed, to 0.1 %; a 20 g plate in a 20 m/s wind never passes the wind (explicit would reach 29.8 m/s in one
 step). AERO-09 green: 77.04 kW at 2,200 rpm and 52.32 kW at 1,100 rpm within 1 %. AERO-14 (galloping) waits for the
 iced-cable fixture.
+
+## 275. Rotors in hover and climb by annular blade-element momentum with a refitted 3-D lift slope; ground effect held below half a radius; the vortex-ring quartic joined to momentum (plan 1.22, part 1, AERO-04, 04b, 05, 07) (2026-12-18)
+
+**Context.** §4.2 asks for blade-element momentum with Prandtl's loss in the momentum balance and "a 3-D correction to
+the lift slope, fitted once to the measured cases". The rotor spike (`docs/research/spikes/rotor-RESULTS.md`) used
+0.77 of the section slope, but its section had no compressibility; with `kn-aero-surface`'s section (Prandtl–Glauert
+on the lift slope) 0.77 leaves Caradonna and Tung's 8° case at +9.7 %, at the edge of AERO-04b's 10 %. §4.6 asks for
+Hayden's fit at low heights with Cheeseman and Bennett as AERO-05's reference above `z/R = 0.5`. §4.5's quartic does
+not meet momentum at `V_c/v_h = −2`.
+
+**Decision.**
+- **New crate `kn-aero-rotor`** (`airwater`, rank 11, on `kn-aero-surface`). `Blade` carries the radius, chord,
+  count, root cut-out, twist (linear or ideal) and section; eight Gauss–Legendre stations.
+- **Annular BEMT, inflow by bisection** (60 halvings of `|λ_i| ≤ 0.5`): no iteration count to tune, the same answer
+  every time, one root because the blades' thrust falls and the momentum's rises with `λ_i`. Prandtl's tip loss only.
+- **The 3-D slope factor is 0.70**, refitted with compressibility on: Caradonna and Tung +3.6 % at 8°, +1.6 % at 12°.
+  The 5° case stays +16 %: near zero thrust a collective offset fits better than a slope, and in flight the collective
+  is trimmed to thrust anyway. Hover power barely moves with it (69.0–69.3 kW for factors 0.68–0.77).
+- **NACA 0012 for the cases:** `a₀` 5.73 per radian, `c_l,max` 1.4 (Abbott and von Doenhoff, appendix IV) and
+  Leishman's `C_d0` 0.01; a catalogue of sections is content.
+- **Ground effect is Cheeseman and Bennett, held below `z/R = 0.5`:** Hayden's fit, joined there, would jump from
+  0.75 to 0.63; above, it misses AERO-05 by 2.5 %. Low hovers are therefore a little short of measured ground effect;
+  a better low-height fit is a content question once measured data is at hand.
+- **The vortex-ring quartic with `κ = 1` and `k₄` lowered by 0.026/16** so it meets the windmill brake at −2; the
+  depth of the ring state is a smoothstep tent on −1.5 to −0.5, faded by forward speed between 0.25 and 0.5 `v_h`.
+
+**Effect.** AERO-04: trim 9.0°, 69.2 kW, figure of merit 0.641 (bands 66–78 kW, 0.58–0.68); ideal 44.38 kW by hand.
+AERO-04b: inside 10 % at 8° and 12°. AERO-05: 1.0667 and 1.3333 exactly, finite to the ground. AERO-07's curve:
+1.814 at −1 (Leishman 1.816), continuous at both joins, ideal autorotation at −1.772. An ideally twisted rotor matches
+the uniform-inflow hand result within 0.5 %. AERO-04c (measured hover power) waits for a published `C_P`–`C_T` set to be
+checked against its original.

@@ -59,6 +59,7 @@ place, and `just ci` fails on any edge that breaks it.
 | airwater | `kn-water-surface` | Open water: linear dispersion at any depth (wavenumber, phase and group speed), the Pierson–Moskowitz and JONSWAP spectra with cos-2s spreading, the two-band Tessendorf FFT ocean with its depth-limited height and Airy surface motion, and one water query over lakes, rivers by Manning, the tidal sea and puddles. |
 | airwater | `kn-aero-surface` | The air's forces on built shapes: airfoil sections to 360° (Viterna–Corrigan, Prandtl–Glauert, Korn wave drag) and wings as Prandtl's nonlinear lifting line solved by Newton each step; flaps and icing; panel and rod drag from the built shape, with the 26-direction occlusion table. |
 | airwater | `kn-aero-duct` | Cooling air: fan curves by the affinity laws, ram air, grille, shutter and core losses in closed form, and the viscous fan clutch. |
+| airwater | `kn-aero-rotor` | Rotors and propellers: blade-element momentum with Prandtl's tip loss, trim to a thrust, ground effect and the vortex ring state's inflow. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
 | | `kn-couple-terrain` | Soft ground under the multibody world: elastoplastic support rows that sink a load onto Bekker's curve and spring back. |
 | | `kn-couple-machines` | The machines on the multibody world: for now a driveline's rows, couplings and shaft drives on a world's hinges. |

@@ -320,6 +320,12 @@ weighted by Gauss–Legendre or equal-annulus quadrature; $N_r = 10$ for enginee
      mast joint via `Drive`), in-plane **H-force** (aft drag) and **Y-force** (side force), aerodynamic flap moment
      $M_{\beta,b}$ per blade, and rolling/pitching hub moments $(M_x, M_y)$.
 
+**As built (decision §275, plan 1.22).** `kn-aero-rotor`'s `Blade::axial` is annular BEMT in hover and climb: eight
+Gauss–Legendre stations on the lifting span, the inflow at each found by bisection so that `4 F r λ_i |λ_c + λ_i|`
+equals the blades' thrust, Prandtl's tip loss only (the root cut-out stands for the root loss), and `kn-aero-surface`'s
+section with its compressibility. The 3-D factor on the lift slope is 0.70, fitted to Caradonna and Tung's 8° and 12°
+cases with compressibility on (+3.6 %, +1.6 %; their 5° case stays +16 %). `Blade::trim` bisects the collective.
+
 ### 4.3 Pitt–Peters 3-state dynamic inflow
 
 Uniform static momentum inflow misses pitch/roll cross-coupling and transient collective response. Each rotor integrates
@@ -427,6 +433,12 @@ Inside the VRS core ($-1.5 < V_c/v_h < -0.5$ and $\mu_{\text{bar}} < 0.5$):
   The freewheel decouples the dead engine, rotor inertia stores kinetic energy, and flaring near the ground uses that
   rotational kinetic energy to cushion touchdown — 100% emergent from BEMT + $360^\circ$ polars + freewheel!
 
+**As built (decision §275, plan 1.22).** `kn-aero-rotor::wake`. Leishman's coefficients are as quoted above. As
+published the quartic gives 1.026 at `V_c/v_h = −2`, not momentum's 1, so `k₄` is lowered by 0.026/16 to join it (0.09 %
+at −1); ideal autorotation then falls at −1.772. The ring state's depth is a smoothstep tent, full at −1, zero outside
+−1.5 to −0.5, faded out between forward speeds of 0.25 and 0.5 `v_h`. Forward flight's effect on the mean inflow is
+Pitt–Peters's, not this curve's.
+
 ### 4.6 Rotor ground effect (Cheeseman–Bennett)
 
 Near ground or water ($z / R < 4$), induced velocity is scaled by **Cheeseman & Bennett (1955)** (Leishman 2006 §5.11):
@@ -442,6 +454,10 @@ the helicopter climbs or accelerates into translational lift.
 slope, a deck or in a hover taxi). Use Hayden's (1976) fit, which also matches measured ground effect better at low
 heights, with the Cheeseman–Bennett form kept as the AERO-05 reference above `z/R = 0.5`; below its range the factor is
 clamped at its value at the lowest fitted height.
+
+**As built (decision §275, plan 1.22).** `kn-aero-rotor::ground` is Cheeseman and Bennett's form for `z/R ≥ 0.5`, held
+at its value there below. Hayden's fit is not used: joined at 0.5 it would jump from 0.75 to 0.63, and read above 0.5 it
+would miss AERO-05's 1 % against Cheeseman and Bennett (2.5 % high at `z/R = 1`).
 
 ### 4.7 Aircraft propellers (fixed-pitch & constant-speed)
 
