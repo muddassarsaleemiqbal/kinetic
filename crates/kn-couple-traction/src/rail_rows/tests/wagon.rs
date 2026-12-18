@@ -63,7 +63,13 @@ pub fn table() -> ContactTable {
     ContactTable::new(&pair).unwrap()
 }
 
-fn body(w: &mut World, (mass, size): (f64, DVec3), inertia: [f64; 3], pose: Pose, velocity: (DVec3, DVec3)) -> BodyId {
+pub fn body(
+    w: &mut World,
+    (mass, size): (f64, DVec3),
+    inertia: [f64; 3],
+    pose: Pose,
+    velocity: (DVec3, DVec3),
+) -> BodyId {
     let shape = Shape::cuboid(size);
     let props = MassProperties {
         mass: Kilograms::new(mass),

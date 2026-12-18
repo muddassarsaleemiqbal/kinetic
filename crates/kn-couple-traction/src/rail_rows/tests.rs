@@ -4,4 +4,5 @@
 mod brake;
 mod climb;
 mod hold;
+mod hunt;
 mod wagon;
