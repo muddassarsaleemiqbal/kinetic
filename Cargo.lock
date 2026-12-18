@@ -3671,6 +3671,7 @@ dependencies = [
  "kn-align",
  "kn-math",
  "kn-net-core",
+ "kn-net-fluid",
  "kn-net-heat",
  "kn-physics",
  "kn-rail",

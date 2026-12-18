@@ -36,6 +36,8 @@ pub struct Pipe {
     /// Haaland's roughness term, `(ε/d / 3.7)^1.11`.
     rough: f64,
     flow: f64,
+    /// Cut through (a hose parted): it carries nothing.
+    severed: bool,
 }
 
 /// The pressures a line sees, absolute, and what the flow's residual needs of them.
@@ -64,7 +66,20 @@ impl Pipe {
             per_re: mu * area / d,
             rough: libm::pow(ROUGHNESS / d / 3.7, 1.11),
             flow: 0.0,
+            severed: false,
         }
+    }
+
+    /// Cuts it through, as a parted hose is, or joins it again; either way the gas in it comes to rest.
+    pub fn set_severed(&mut self, severed: bool) {
+        self.severed = severed;
+        self.flow = 0.0;
+    }
+
+    /// Whether it is cut through.
+    #[must_use]
+    pub const fn severed(&self) -> bool {
+        self.severed
     }
 
     /// The mass flow from its first end to its second at the last commit.
@@ -135,7 +150,7 @@ impl Pipe {
     /// slopes in each.
     fn law(&self, a: f64, b: f64, dt: f64) -> (f64, f64, f64) {
         let (p1, p2) = (a + ATMOSPHERE.value(), b + ATMOSPHERE.value());
-        if p1 <= 0.0 || p2 <= 0.0 || dt <= 0.0 {
+        if self.severed || p1 <= 0.0 || p2 <= 0.0 || dt <= 0.0 {
             return (0.0, 0.0, 0.0);
         }
         let sum = p1 + p2;

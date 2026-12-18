@@ -26,7 +26,7 @@ mod hitch;
 mod link;
 mod screw;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use hitch::Coupler;
 pub use link::Hitch;

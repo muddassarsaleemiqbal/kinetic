@@ -27,7 +27,7 @@ pub(super) fn vehicle(w: &mut World, x: f64, v: f64) -> BodyId {
 }
 
 /// A world stepped at `step`, and the first vehicle moving at `v` toward the second at rest.
-pub(super) fn pair(v: f64, step: f64) -> (World, [BodyId; 2]) {
+pub(crate) fn pair(v: f64, step: f64) -> (World, [BodyId; 2]) {
     let mut w = World::new(Settings { gravity: DVec3::ZERO, step: Seconds::new(step), ..Settings::default() });
     let a = vehicle(&mut w, 0.0, v);
     let b = vehicle(&mut w, APART, 0.0);

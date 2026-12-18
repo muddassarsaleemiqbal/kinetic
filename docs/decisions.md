@@ -14540,3 +14540,22 @@ vented mass equal to the receiver's loss. Left: the compressible hose (PNE-03), 
   emergency fill to 95 % in 4.03 s (P: 3 to 5 s) and release to 0.4 bar in 17.9 s (P: 15 to 20 s).
 - **Next:** the brake pipe on the train: a pipe and a distributor per wagon, the cylinder's force through the rigging
   onto the wheels, and a parted train venting both halves.
+
+## 333. The train's air brake on its wheels, and parting with its coupler (2026-12-18)
+
+- **What:** `kn-couple-traction` gains `brake_rows`, and depends on `kn-net-fluid`, as `consistency.md`'s crate table and
+  `tyres-tracks-rail.md` already list. `Rigging` turns a cylinder's gauge pressure into each wheelset's brake torque:
+  `p A − F_spring` through the levers, shared over the blocks, each block's friction its lining's: cast iron by
+  Karwatzki's formula, falling with speed and block force (0.316 at a standstill, a third of it at 100 km/h for a
+  1.8 t block), or a steady lining (`rail.md` §7's K-blocks 0.25, LL-blocks 0.15, discs 0.35). `Hose` is the hoses
+  between two wagons: a gas pipe with a shut vent at each end; when the knuckle shears it cuts the pipe and opens both
+  ends. `Pipe` gains `set_severed` for it, since a network cannot remove an element.
+- **Why a vent per end, not a removed pipe:** a parted hose leaves two open ends, each venting its own half; a cut
+  pipe and two open nozzles are exactly that, and the network keeps its elements and their order (determinism).
+- **Checks:** the rigging against a hand calculation within 1e-3 (10,325 N·m still, 3,442 N·m at 100 km/h cast iron;
+  8,167 N·m on K-blocks; nothing under the spring's 0.296 bar). Two coupled wagons with their brake equipment,
+  struck at 5 m/s: the knuckle shears, the hoses part through open 32 mm ends (an ideal nozzle's conductance), and
+  both cylinders reach 3.800 bar, 95 % of it 4.0 s after the break (UIC 540's P limit 5 s). Struck at 3 m/s the
+  knuckle holds, the hoses stay joined and neither wagon brakes.
+- **Left for the train:** a whole consist's brake pipe from the locomotive's driver's valve, its emergency
+  propagating wagon to wagon and its rigging stopping the train, belongs to C3's train and the traction lab.

@@ -261,7 +261,8 @@ Two mechanical families from [`docs/catalogue/rail.md`](../catalogue/rail.md) co
   - **Geometric latching & failure:** Two open knuckles touching above `0.25 m/s` closing speed within `±80 mm` alignment
     latch automatically; sustained longitudinal force above `2.2 MN` (Type E) / `3.8 MN` (Type F) shears the knuckle
     cleanly — splitting the train and rupturing the brake pipe (triggering an instant emergency air-brake application on
-    both halves via `kn-net-fluid`!).
+    both halves via `kn-net-fluid`!). As built (§333): `kn-couple-traction`'s `Hose` cuts the gas pipe between the
+    wagons and opens both ends once the knuckle has sheared, and each wagon's distributor applies in full.
 
 ---
 
@@ -337,7 +338,8 @@ Carbody (root rigid body, 6 DOF)
   incrementally each 240 Hz step via one Newton projection onto the spline (`< 20 ns`), crossing `TrackNode`s cleanly.
 - **Brake rigging (`catalogue/rail.md` & UIC 541-4):** Air-brake cylinder pressure from `kn-net-fluid` multiplies
   rigging leverage (and empty-load changeover ratio `0.5×` when wagon tare load is detected) to set the normal clamping
-  force on a `kn-constraint` bounded friction row on the wheelset spin joint. Block friction follows UIC 541-4:
+  force on a `kn-constraint` bounded friction row on the wheelset spin joint (as built, §333: `Rigging` in
+  `kn-couple-traction`, its torque given to the wheelset's brake each step). Block friction follows UIC 541-4:
   - **Cast-iron blocks:** `μ_block(v)` falls sharply with speed (`~0.28` at standstill → `~0.10` at 100 km/h, giving real
     freight-train low-speed grab!);
   - **Composite K-blocks / LL-blocks:** nearly speed-independent (`μ ≈ 0.25` / `0.15`), quiet smooth tread;
