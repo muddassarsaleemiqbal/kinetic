@@ -311,6 +311,11 @@ pumps energy in) and sets the added inertia given at the floating draft, held wh
 wetted and faded to nothing as the hull leaves the water. The strip-theory estimate from the hull's sections and the
 Cummins memory come next. HYDW-03: heave period within 0.07 %, swing held.
 
+*As built (plan 1.23, part 12, `decisions.md` §299):* `kn-hydro::strip` gives `M_A(∞)` from 10 stations of the
+upright shell, each section's beam, draft and area sliced from its triangles and fitted with Lewis's closed form; heave,
+sway, pitch, yaw and their couplings, with surge, roll and sway–roll left at nothing. `HullBody::estimated` sets it.
+HYDW-03's box gets 11 484 kg against the 12 t typed in, and bobs at its own period within 3 %.
+
 ### 4.2 Hull resistance: ITTC 1957 friction, wave-making, squat and spray drag
 
 1. **ITTC 1957 model-ship correlation friction line (ITTC 1957; Molland, Turnock & Hudson 2017 §4.3):**

@@ -12,7 +12,7 @@
 //! (`World::set_added_inertia`), which takes it implicitly inside the articulated pass, so an added mass above the
 //! hull's own (a box's heave, §4.1) stays stable at any step. It is held whole while at least half the floating
 //! displacement is wetted and taken down in a straight line to nothing as the hull leaves the water. That hold and
-//! fade are a choice; the estimate from the hull's own sections comes with the radiation damping.
+//! fade are a choice. [`HullBody::estimated`] takes the added inertia from the hull's own sections by strip theory.
 
 use kn_hydro::{HydroMesh, Wetted, wet};
 use kn_math::DQuat;
@@ -20,6 +20,9 @@ use kn_physics::{AddedInertia, BodyId, World};
 use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared};
 
 use crate::body::apply;
+
+/// The stations strip theory cuts a hull at (§4.1).
+const STATIONS: u32 = 10;
 
 /// The fraction of the floating displacement from which the added inertia is held whole.
 const HELD_FROM: f64 = 0.5;
@@ -44,6 +47,16 @@ impl HullBody {
     #[must_use]
     pub fn new(body: BodyId, shell: HydroMesh, added: AddedInertia, floating: CubicMeters) -> Self {
         Self { body, shell, added, floating, last: Wetted::default(), set: AddedInertia::NONE }
+    }
+
+    /// `body` with `shell` displacing `floating` in water of `density`, carrying the infinite-frequency added mass
+    /// that strip theory gives from the shell's own sections at that draft ([`kn_hydro::added_mass`], ten stations).
+    #[must_use]
+    pub fn estimated(body: BodyId, shell: HydroMesh, floating: CubicMeters, density: KilogramsPerCubicMeter) -> Self {
+        let level = kn_hydro::waterline(&shell, floating);
+        let strips = kn_hydro::added_mass(&shell, level, STATIONS, density);
+        let added = AddedInertia { mass: strips.mass, coupling: strips.coupling, inertia: strips.inertia };
+        Self::new(body, shell, added, floating)
     }
 
     /// What the water did at the last step, world axes, the moment about the centre of mass.

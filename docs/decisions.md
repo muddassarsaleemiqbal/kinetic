@@ -13428,3 +13428,23 @@ in 0.103 s, and the next stroke at 7/60 s draws 264 mL against the 2.8 L diesel'
 1 s. The snorkel takes nothing in a minute. 100 mL stops the piston 28.71° before top dead centre with the cylinder's
 volume equal to the water's to 1e-15 m³, and the rod's force matches virtual work to 1e-6. The airbox's volume and its
 not draining are chosen; the stroke-by-stroke draw follows the coupling's valve timing.
+
+## 299. A hull's infinite-frequency added mass comes from its own sections by strip theory on Lewis forms; surge and roll stay at nothing (plan 1.23, part 12) (2026-12-18)
+
+**Context.** `docs/design/air-water-hydro.md` §4.1 asks for the added mass at infinite frequency estimated when the
+hull is built, from 10 stations with Lewis's sectional coefficients, so no boat has its added mass typed in. Part 2
+(§286) set it on the body as given; HYDW-03's box carried 12 t by hand.
+
+**Decision.** `kn-hydro::strip` cuts the upright shell at 10 stations (the midpoint rule) and takes each submerged
+section's waterline beam, draft and area by slicing its triangles and summing the shoelace with heights from the
+waterline, so the waterline that closes the section adds nothing. Lewis's map is fitted to the beam-to-draft ratio and
+area coefficient by the closed form in Journée and Massie (2001); heave and sway per length are half the double body's,
+`(π/8) ρ B² C_v` and `(π/2) ρ T² C_h`, and integrate to heave, sway, pitch, yaw and the heave–pitch and sway–yaw
+couplings about the body's origin. Surge, roll and the sway–roll coupling stay at nothing: strip theory gives none for
+surge, and roll needs Lewis's roll coefficient. Outside the range of Lewis forms the root is taken at zero.
+`waterline` finds the draft for a volume by halving; `HullBody::estimated` builds a hull's added inertia this way.
+
+**Effect.** A half-immersed 64-gon carries 0.16 % under `½ ρ π R²` both ways (its corners); a box with beam twice its
+draft gets `C_v = C_h = 1.4332`, against the 1.51 DNV-RP-C205 tabulates for a square in unbounded water. HYDW-03's box
+gets 11 484 kg in heave from its own shape, 4.3 % under the case's 12 t, and bobs at the 2.905 s that gives, within
+3 %. The pitch block less what heave takes of it stays positive, so the physics' check passes.
