@@ -16892,3 +16892,34 @@ backward as the knees straightened (the body left drifting back 0.3 m/s at the e
 point's term on the lean fixed it. A deeper crouch in the air (0.09–0.12 m) bottomed out and fell.
 
 **Left.** The 2 m drop's late fall. No eccentric strength: the drives' caps are the isometric strengths.
+
+## 405. PER-02 (e) and (c): what was measured and tried after §403 and §404, nothing adopted (plan 1.33, part 26) (2026-12-18)
+
+**PER-02 (e), the released lean.** After §403 the releases read: 10–16° (actual 11.0–17.1°) recover in one step,
+still; 18 and 20° (19.1°, 21.2°) step once and stay up but are not still at 3 s; 22° (23.2°) falls; 24° (25.2°)
+recovers; 26° and up fall. `per02e_largest_single_step_recovery` therefore reads 25.2°, but the run of recoveries
+still ends at 17.1°. Traced at 20° and 22°: the body sinks over the stance toe during the swing (the centre of mass
+from 0.91–0.95 m to 0.79–0.81 m), so the capture step lands short (0.57–0.63 m ahead) on a knee already bent 84–92°; the
+capture point runs on past the front foot after touchdown (0.65 to 0.76 m), the rear foot is carried off the ground
+(its ankle up to 0.2 m over its standing height, out of the leg's reach), and at 20° the weight never shifts
+(§375's 1 s runs out). The closing
+step then swings at 4–6 m/s, the whole body turning at up to 4.8 rad/s, lands up to 0.13 m past the stance foot, and
+the step back after it fails. Tried, with the push sweeps not yet run on them since neither helped enough:
+- *A closing step paced along a straight line at 1.0, 1.5, 2.0 and 3.0 m/s:* 19.1° then recovers at every pace;
+  21.2° and 23.2° still fall at every pace; 25.2° still recovers; 26.9° recovers at 2.0 and 3.0 m/s; 28.9° and up
+  still fall.
+- *The rear foot pressed into the ground while the weight shifts* (lowered all the way rather than resting): 19.1°
+  recovers, 21.2°, 23.2° and from 26.9° up fall, 25.2° recovers as before; lowered 0.9 of the way, 19.1° no longer
+  recovers.
+Neither is adopted: neither extends the run of recoveries past 19.1°, and the mechanism that ends it, the lunge's
+deep front knee and the rear foot lifted clear, is untouched. **Left:** a capture step that lands at full length
+before the body has sunk (a swing that starts sooner, or a stance knee and ankle that hold the body up over the toe
+during the swing), and a lunge whose front knee holds near 30–40°.
+
+**PER-02 (c), the rise.** The pose the push-up leaves (§401), measured after the 200 N·s fall, steady from about
+2.6 s: the centre of mass 0.35 m up, 0.62 m ahead of the feet and 0.70 m behind the hands; the pelvis 0.57 m up; the
+hips flexed 129°, the knees 87°, the ankles near neutral; the forearms and upper arms, not straight arms, on the
+ground with the hands and feet. Standing needs the centre of mass 0.6 m further back over the feet, more than walking
+the hands back can give while the weight bears on them; walking the feet in toward the hands (a four-limbed gait the
+crate has no law for) or a pose from the push-up with the knees under the hips is what is left. Not attempted
+further here.

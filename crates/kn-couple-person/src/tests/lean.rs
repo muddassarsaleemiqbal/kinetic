@@ -143,7 +143,7 @@ const LEANS: [f64; 12] = [10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 
 /// PER-02 (e): the largest lean released from that a single step recovers, the person back on both feet, still,
 /// within 3 s, is 32.5° ± 3° (Thelen et al. 1997, young men).
 ///
-/// Ignored: see the measured numbers in `docs/decisions.md` §400.
+/// Ignored: see the measured numbers in `docs/decisions.md` §400, §403 and §405.
 #[test]
 #[ignore = "the physical single-step limit falls well short of the 32.5° ± 3° asked (§400)"]
 fn per02e_largest_single_step_recovery() {

@@ -98,7 +98,7 @@ fn per02c_push_up_onto_hands_and_feet() {
 
 /// PER-02 (c), the whole get-up: standing again, physically, within 3.5 s of starting to get up.
 ///
-/// Ignored: the rise from hands and feet is not driven (`docs/decisions.md` §401).
+/// Ignored: the rise from hands and feet is not driven (`docs/decisions.md` §401; the pose it starts from, §405).
 #[test]
 #[ignore = "the rise from hands and feet is not driven yet (§401)"]
 fn per02c_full_get_up() {
