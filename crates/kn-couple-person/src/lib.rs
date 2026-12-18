@@ -7,6 +7,7 @@
 //! - [`ground`]: the boot's sinkage in soft soil and snow, by `kn-terrain-soil`'s Bekker–Reece law.
 //! - [`hold`]: a posture held through those rows: each joint's target, or the shanks' world rotation for the ankles;
 //!   a standing ankle's balance torque passed from the shank to the ground.
+//! - [`land`]: landing a drop: crouched in the air, the knees giving under a set ground force, standing back up.
 //! - [`lean`]: leaning into a support that holds the body up, the ankles slack.
 //! - [`fall`]: falling braced and lying still, the fall machine fed from the bodies (§4.1, §4.2).
 //! - `support`: the support under the feet as it moves, its velocity and its gated acceleration (§2.2).
@@ -24,6 +25,7 @@ pub mod fall;
 pub mod getup;
 pub mod ground;
 pub mod hold;
+pub mod land;
 pub mod lean;
 mod leg;
 pub mod rig;

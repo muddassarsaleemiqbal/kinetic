@@ -106,7 +106,7 @@ impl Person {
     /// `lead` ahead of the ankles, along `heading`, clamped to the soles' reach; each foot carries half the weight
     /// through it, so its ankle's torque is `(m g / 2) ŷ × (p − a)` on the flexion axis. The capture point then
     /// returns to `ξ_ref` at `ω k` per second, and the body stands still over it.
-    fn both_feet(&mut self, world: &World, heading: DVec3) -> (Posture, f64, f64, f64) {
+    pub(crate) fn both_feet(&mut self, world: &World, heading: DVec3) -> (Posture, f64, f64, f64) {
         let stance = Stance::of(&self.layout);
         let (Some(ankles), (com, vel)) = (self.ankles(world), self.centre_above_ankles(world)) else {
             return (Posture::default(), 0.0, 0.0, 0.0);

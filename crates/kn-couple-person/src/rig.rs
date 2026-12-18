@@ -87,6 +87,8 @@ pub struct Person {
     pub(crate) stops: [Option<(ExternalRowId, DVec3)>; 2],
     /// The time since the push-up began, s ([`crate::getup`]).
     pub(crate) getup: Option<f64>,
+    /// A drop's landing under way ([`crate::land`]).
+    pub(crate) drop: Option<crate::land::Phase>,
 }
 
 /// A drive row as last set: its axis (world), its kind's parts, and the error it was set from.
@@ -200,6 +202,7 @@ impl Person {
             sink: 0.0,
             stops: [None; 2],
             getup: None,
+            drop: None,
         };
         person.add_stops(world);
         Ok(person)

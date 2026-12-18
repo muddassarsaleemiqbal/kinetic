@@ -4,7 +4,8 @@
 //! Each step the person's state is sensed from the bodies ([`Person::sense`]) and the machine moves on. The body's
 //! kinetic energy is read over the ground it bears on, so a person lying on a moving deck lies still on it; a knock
 //! and the vertical speeds stay in the world (`docs/decisions.md` §377). Standing, the
-//! balance law ([`Person::standing_posture`]) is in charge. Falling and lying, every drive keeps the machine's share
+//! balance law ([`Person::standing_posture`]) is in charge, and a drop's landing ([`crate::land`]) from the moment
+//! the feet leave the ground until the body stands straight again. Falling and lying, every drive keeps the machine's share
 //! of its standing stiffness (15 %) at its damping ratio (0.7), and the protective reflex reaches both arms down and
 //! ahead along the fall, 45° below the horizontal, so the hands meet the ground first (Hsiao & Robinovitch 1998).
 //! Once the body lies still the machine goes on to get up: face down, the push-up onto hands and feet
@@ -43,6 +44,9 @@ impl Person {
         let sense = self.sense(world, heading);
         let mode = self.fall.step(&sense);
         self.fall_mode = mode;
+        if let Some(posture) = self.landing_posture(world, heading, mode.state) {
+            return posture;
+        }
         match mode.state {
             State::Standing | State::Airborne | State::Landing => self.standing_posture(world, heading),
             // Face up, the roll is not driven yet: the body holds its brace (§401).
@@ -119,7 +123,7 @@ impl Person {
             facing_up: self.facing_up(world),
             height: if standing > 0.0 { (com.y - ground) / standing } else { 1.0 },
             captured: feet.iter().all(|f| *f) && along >= heel && along <= toe,
-            crouched: false,
+            crouched: self.crouched(world),
         }
     }
 

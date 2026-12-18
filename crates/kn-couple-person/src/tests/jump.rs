@@ -30,9 +30,11 @@ pub(super) fn drop_from(height: f64, seconds: f64, substeps: usize, trace: bool)
     let mut person = Person::spawn(&mut world, layout, Pose::at(DVec3::ZERO), DVec3::Y, 1).expect("spawn");
     let lift = person.layout().joint(Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y);
     let ankles = person.ankles(&world).expect("ankles");
+    let ground = ankles.y - lift - height;
     floor(&mut world, ankles - DVec3::Y * (lift + height), DVec3::Y);
     let pelvis = person.body(Segment::Pelvis).expect("pelvis");
-    let standing = world.pose(pelvis).expect("pose").position.y - height;
+    // The pelvis's height over the floor when standing on it.
+    let standing = world.pose(pelvis).expect("pose").position.y - height - ground;
     let rate = 1.0 / world.settings().step.value();
     let mut out =
         Dropped { states: vec![(person.fall_state(), 0.0)], impact: 0.0, lowest: 1.0, knees: 0.0, touched: false };
@@ -52,7 +54,7 @@ pub(super) fn drop_from(height: f64, seconds: f64, substeps: usize, trace: bool)
         }
         down |= feet;
         if down {
-            let p = world.pose(pelvis).expect("pose").position.y;
+            let p = world.pose(pelvis).expect("pose").position.y - ground;
             out.lowest = out.lowest.min(p / standing);
             let k = [Joint::KneeLeft, Joint::KneeRight]
                 .map(|j| person.neutral_flexion(&world, j).unwrap_or(0.0).to_degrees());
@@ -63,7 +65,11 @@ pub(super) fn drop_from(height: f64, seconds: f64, substeps: usize, trace: bool)
                 }
                 let mut v = Vec::new();
                 world.touches(person.body(s).expect("segment"), &mut v);
-                out.touched |= v.iter().any(|c| !Segment::ALL.iter().any(|g| person.body(*g) == Some(c.other)));
+                let hit = v.iter().any(|c| !Segment::ALL.iter().any(|g| person.body(*g) == Some(c.other)));
+                if trace && hit && !out.touched {
+                    eprintln!("t {t:.3} {s:?} touches the ground");
+                }
+                out.touched |= hit;
             }
             if trace && n % 6 == 0 {
                 let a = [Joint::AnkleLeft, Joint::KneeLeft, Joint::HipLeft]
@@ -89,11 +95,9 @@ pub(super) fn drop_from(height: f64, seconds: f64, substeps: usize, trace: bool)
 /// machine never leaves standing for a fall, the knees bend past 30° (estimate of a flexed landing), and nothing but
 /// the feet touches the ground.
 ///
-/// Ignored (`docs/decisions.md` §402): measured, the body lands stiff-legged, the knees bending 1.4° at most, the
-/// fall machine goes from airborne (0.467 s) to falling at touchdown (0.554 s), the impact past its 3.8 m/s for a
-/// stiff landing.
+/// Landed by [`crate::land`] (`docs/decisions.md` §404): crouched in the air, the knees bent at touchdown, then
+/// giving under a ground force of a few body weights.
 #[test]
-#[ignore = "the landing is not driven: stiff-legged, it falls (§402)"]
 fn per06a_landing_a_one_and_a_half_metre_drop() {
     let r = drop_from(1.5, 3.0, Settings::default().substeps, false);
     eprintln!("1.5 m: {r:?}");

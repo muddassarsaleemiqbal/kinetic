@@ -187,8 +187,14 @@ impl Fall {
             }
             State::Falling => {
                 self.still = if sense.kinetic < STILL { self.still + 1 } else { 0 };
+                // Still at standing height on its feet, the body never went down: it stands, not lies
+                // (`docs/decisions.md` §404).
                 if self.still >= self.steps(STILL_TIME) {
-                    self.enter(State::Lying { supine: sense.facing_up > 0.0 });
+                    self.enter(if sense.height >= RISEN && sense.captured {
+                        State::Standing
+                    } else {
+                        State::Lying { supine: sense.facing_up > 0.0 }
+                    });
                 }
             }
             State::Lying { supine } => {

@@ -90,6 +90,21 @@ fn settle_and_get_up() {
     assert_eq!((m.state, m.stiffness), (State::Standing, 1.0));
 }
 
+/// A body that falls but comes to rest still at its standing height on its feet, the capture point held (a stiff
+/// landing, `docs/decisions.md` §404), stands again rather than lying; one still lower down lies.
+#[test]
+fn still_but_standing_is_not_lying() {
+    let mut f = Fall::new(RATE);
+    f.step(&Sense { knock: 3.0, ..standing() });
+    let up = Sense { kinetic: 0.1, ..standing() };
+    assert_eq!(run(&mut f, &up, 83).state, State::Falling);
+    assert_eq!(f.step(&up).state, State::Standing);
+    let mut f = Fall::new(RATE);
+    f.step(&Sense { knock: 3.0, ..standing() });
+    let low = Sense { height: 0.8, ..up };
+    assert_eq!(run(&mut f, &low, 84).state, State::Lying { supine: false });
+}
+
 /// Face down, the roll is skipped; a stage that runs its longest without its goal starts again.
 #[test]
 fn prone_and_retries() {

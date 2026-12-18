@@ -349,7 +349,7 @@ pub(crate) fn edge(stance: &Stance, ankle: DVec3, xi: DVec3, heading: DVec3) -> 
 
 /// The minimum-jerk path's share at `x` of its time (clamped to 0 to 1), `x³ (10 − 15 x + 6 x²)` (Flash & Hogan,
 /// *J. Neurosci.* 5, 1985).
-fn minimum_jerk(x: f64) -> f64 {
+pub(crate) fn minimum_jerk(x: f64) -> f64 {
     let x = det::clamp(x, 0.0, 1.0);
     x * x * x * (10.0 - 15.0 * x + 6.0 * x * x)
 }

@@ -16847,3 +16847,48 @@ ends at 17.1°.
 but lands 80 N·s 0.06–0.08 m short, outside PER-02 (b)'s ±0.05 m (§400). 0.065–0.08 pass the sweep but land 80 N·s
 0.055–0.076 m short at some substep count; 0.06 fails 100 N·s at two and four substeps. Restoring the flipped step
 or the closing step's aim alone does not help (100 N·s still falls at two and four substeps).
+
+## 404. PER-06 (a): a landing law, and a height check before the fall machine calls a body lying (plan 1.33, part 25) (2026-12-18)
+
+**Context.** §402 measured the 1.5 m drop landing stiff-legged and left the landing law for later: the crouch begun
+when the feet leave the ground, the knees aimed deep on touchdown with their torques limited to a ground force of a
+few body weights, the standing law handed the crouched body, and a height check on `Lying`. §402's harness also read
+the pelvis's height from the world's origin rather than the floor 1.5 m below it, so its "0.97 of standing" was the
+wrong way up; it now reads from the floor.
+
+**Decision.** `land.rs`, ahead of the standing law in `balance_posture` while the machine stands, is airborne or
+lands:
+- *In the air*, from the moment neither foot touches anything and the centre of mass falls faster than 1.0 m/s
+  (about 5 cm of free fall, estimate): each ankle under its hip, the hip 0.06 m nearer it (the knees about 40°,
+  estimate), the feet level. The machine's `crouched` is now read from the knees (both past 20°, estimate), so a
+  landing on bent knees is judged against §4.1's 6.5 m/s, not the stiff 3.8.
+- *Absorbing*, from the first touch: the knees' targets follow the knees, so their springs only damp, and the feet's
+  supports ask the static torques for six body weights (estimate), with the standing law's centre of pressure under
+  the same force at the ankles: the legs give under the drop at what the drives' strengths allow. The hips hold the
+  pelvis leaning ahead by half the knees' bend, plus 4 rad per metre the capture point lies behind the quiet-stance
+  point, at most 0.8 rad (all estimates).
+- *Rising*, once the centre of mass stops going down: the knees come back straight from where they stopped along a
+  minimum-jerk path over 0.8 s (estimate), the feet carrying the body's weight; then the standing law.
+- *The machine* (`kn-person-balance`): a falling body still for §4.2's 350 ms at 0.85 of its standing height or
+  more, its capture point inside its feet, goes back to `Standing`; below that, or not captured, it lies as before.
+
+The energy check §402 asked for, estimated: the drop brings 1.1 kJ to the ground, and each metre of the crouch's
+descent adds about 0.74 kJ. At their isometric strengths, two knees at 210 N·m over 1.6 rad, two hips at 240 N·m
+over about 1.4 rad and two ankles at 140 N·m over about 0.4 rad give about 1.4 kJ, so a body that stops within
+about 0.4 m of descent is within reach; the force asked (six body weights) is above what the knees can give once
+bent, so in practice the drives' caps set it.
+
+**Checked.** `per06a_landing_a_one_and_a_half_metre_drop` passes and is no longer ignored: 5.43 m/s at touchdown, the
+machine airborne at 0.467 s, landing at 0.563 s and standing again at 0.863 s, never falling; the knees bend to 110°,
+the pelvis comes down to 0.60 of its standing height, and nothing but the feet touches. Swept: four, six and eight
+body weights at one and four substeps all pass (knees 108–118°, pelvis 0.50–0.61); a lean cap of 0.7–1.0 rad and a
+gain of 2–6 rad/m all pass. Drops of 0.3, 0.6 and 1.0 m land without leaving `Standing` (knees 33°, 53°, 77°); 2 m
+(6.25 m/s) lands but falls back 1.1 s later. Every other test still passes, PER-02 (b)'s 27 pushes included.
+
+**Tried and dropped.** The same law with the ankles' torques left at the body's weight: the trunk folded onto the
+thighs (hips past 125°) and the hands met the ground at 1.03 s, the pelvis down to 0.10. A lean of a fixed half the
+knees' bend, capped at 0.5 rad, with the ankles scaled: four, six, seven and eight body weights passed, five fell
+backward as the knees straightened (the body left drifting back 0.3 m/s at the end of the absorption); the capture
+point's term on the lean fixed it. A deeper crouch in the air (0.09–0.12 m) bottomed out and fell.
+
+**Left.** The 2 m drop's late fall. No eccentric strength: the drives' caps are the isometric strengths.
