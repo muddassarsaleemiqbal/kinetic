@@ -1,7 +1,7 @@
 [package]
 name = "kn-couple-person"
 version = "0.1.0"
-description = "The person in the world: the fifteen segments as a kn-physics tree, joint drives as implicit rows clamped to a person's strength, and the balance controller's standing, stepping, falling and getting up on ground, slopes, decks and water."
+description = "The person in the world: the fifteen segments as a kn-physics tree, joint drives as implicit rows clamped to a person's strength, the balance controller standing and taking pushes with ankles and hips, and the boot's sinkage in soft soil and snow."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -14,6 +14,7 @@ kn-geom.workspace = true
 kn-physics.workspace = true
 kn-person-body.workspace = true
 kn-person-balance.workspace = true
+kn-terrain-soil.workspace = true
 
 [lints]
 workspace = true

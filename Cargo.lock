@@ -3658,6 +3658,7 @@ dependencies = [
  "kn-person-balance",
  "kn-person-body",
  "kn-physics",
+ "kn-terrain-soil",
  "kn-units",
 ]
 

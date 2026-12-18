@@ -3,6 +3,7 @@
 //! - [`rig`]: the fifteen segments of `kn-person-body` as one `kn-physics` tree rooted at the pelvis, spawned at
 //!   rest, standing on level or sloping ground, each joint driven by implicit spring-and-damper rows clamped to a
 //!   person's strength (§1.4), its segments in one collision group.
+//! - [`ground`]: the boot's sinkage in soft soil and snow, by `kn-terrain-soil`'s Bekker–Reece law.
 //! - [`hold`]: a posture held through those rows: each joint's target, or the shanks' world rotation for the ankles;
 //!   a standing ankle's balance torque passed from the shank to the ground.
 //! - [`statics`]: each joint's static torque against gravity and the feet's support, fed forward to the drives.
@@ -11,6 +12,7 @@
 //!
 //! The balance laws are `kn-person-balance`'s; this crate senses the bodies, asks the laws, and sets the rows.
 
+pub mod ground;
 pub mod hold;
 pub mod rig;
 pub mod stand;

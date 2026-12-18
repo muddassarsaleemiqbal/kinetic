@@ -14957,7 +14957,7 @@ on level ground and on a 20° slope with under 1 mm of motion in 1 s and under 1
 the boot's friction 0.7 and clothing's 0.5; the 8 Hz smoothing; the 5 % cap, 0.01 rad turn and 1 mrad stray
 thresholds; the stops' 3° margin.
 
-## 346. Pushes in the world: the ankles, then a timed hip pike; what the feet do under a push (plan 1.33, part 7) (2026-12-18)
+## 346. Pushes in the world: the ankles, then a timed hip pike; what the feet do under a push; the boot in snow (plan 1.33, parts 7 and 8) (2026-12-18)
 
 **Context.** PER-02 asks the person to take 25 N·s at the pelvis without a step, and to take at most Δv
 0.45–0.55 m/s with the feet in place, ankles and hips together; §2.1 models the hips as Pratt et al.'s flywheel, a
@@ -14984,3 +14984,10 @@ substeps cut the 25 N·s slide to 1.2 mm, more contact sweeps change nothing, an
 still on a 20° slope. It is reported, not worked around.
 
 **Estimates (no public source in hand):** the 60° pike and its 0.25 s, past §2.1's low end of 40°.
+
+**The boot in snow (part 8).** A boot's sinkage is `kn-terrain-soil`'s Bekker law with Reece's width correction,
+the sole a plate of its own width (0.105 m for the reference build, §343's sole) carrying the foot's load over its
+area: one boot of the reference person in fresh snow (`SoilKind::Snow`, Wong 2008 Table 2.3's middle) sinks
+0.2205 m, PER-04 (b)'s 0.218 m within 1.2 %; two boots, 2^(−2/3) as far (0.139 m). It lives in the coupling crate,
+because the person's own crates may not depend on the terrain's. The footprint's `PatchCommit` into a terrain
+world, and mud's walking drag (PER-04 (c)), are not done here.
