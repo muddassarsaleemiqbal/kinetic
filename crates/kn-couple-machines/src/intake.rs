@@ -106,4 +106,4 @@ pub fn intake_air(air: &Air<'_>, mouth: &IntakeMouth, now: Seconds) -> IntakeAir
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

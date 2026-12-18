@@ -13807,3 +13807,29 @@ Norton element keeps one stamping path for every device the network cannot stamp
 
 **Estimates:** the test battery's cell heat capacity (3.8 kJ/K) and cooling (0.5 W/K), and the sets' H = 1 s (as in
 `kn-electric-machine`'s AC-09 tests); none changes a checked number.
+
+## 309. `PowerBalance`: in, out, losses by kind and the stored rate, each from the machine's own terms; the residual shown, never a guessed efficiency (plan 1.19, part 5) (2026-12-18)
+
+**Chosen** (`kn-couple-machines/src/flow.rs`). `flow-view.md` §3.3 asks for a `PowerBalance` per machine and
+`flow-view-energy-engineering.md` §1.1 says a converter's residual is shown as "unaccounted", never hidden. One
+struct: `input`, `output`, `stored` and a fixed array of losses by `Loss` kind (friction, wall heat, exhaust, blow-by,
+unburnt, copper, damper; a fixed order, so iteration is deterministic), with `unaccounted()` = in − out − losses −
+stored. Two meters fill it over a window:
+- `EngineMeter`: the window's difference of the engine's own `Books` (fuel heat in; friction, wall, exhaust, blow-by,
+  unburnt) and the brake work it handed the shaft, `(τ − c ω) ω` step by step (what the driveline took). The crank's
+  kinetic energy belongs to the shaft, whose `(θ, ω, τ, P)` the coupling already keeps (machines.md §2.4), so the
+  engine's stored rate is zero.
+- `MachineMeter`: the shaft's power in, `−τ ω_m` of the air-gap torque plus the amortisseur's slip power `c (ω_m −
+  ω_ref/p) ω_m`; out, `Re Σ V I*`; copper `Σ |I|² R_a`; the damper's slip power. The EMF behind `X″` stores nothing the
+  model keeps, so its stored rate is zero.
+
+**Not built:** a pack's balance. Its cells' heat and equilibrium voltage are inside `kn-storage` (`Step::heat`, not
+kept by `Pack`), and a balance built as "in = out + heat" from them would close by construction and show nothing; it
+waits for the pack to keep its chemistry's power (`E_oc I`) and its heat per step, a small change for `kn-storage` that
+1.19 does not need.
+
+**Checked:** the 2.0 L petrol four at 3,000 rpm WOT over 2 s: 159.3 kW in, 57.2 kW brake, friction 8.2, wall 25.6,
+exhaust 64.6, blow-by 1.4, unburnt 2.4 kW, unaccounted under 0.005 % (MECH-05's first law is 1 %). AC-08's 100 kVA
+set on a 0.8 PF load through `GeneratorLink`: 91.67 kW in, 89.16 kW out (what the load took), 2.51 kW copper,
+unaccounted 7e-12 W; slipping a pole at 1 % over synchronous speed, the damper takes 2.02 kW and it still closes to
+5e-11 W.

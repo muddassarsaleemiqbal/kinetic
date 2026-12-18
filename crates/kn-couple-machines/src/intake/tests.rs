@@ -99,7 +99,7 @@ fn a_mouth_facing_its_motion_gains_the_dynamic_pressure_it_recovers_and_one_faci
 
 /// A 2.0 L naturally aspirated port-injected petrol four at `λ` 1 and wide-open throttle, no knock control (an
 /// estimate of the class, as decisions §224's boosted four, without its turbocharger).
-fn petrol_four() -> EngineSpec {
+pub(crate) fn petrol_four() -> EngineSpec {
     let geometry =
         Geometry::new(Meters::new(0.086), Meters::new(0.086), Meters::new(0.145), 10.0, 4, Cycle::FourStroke).unwrap();
     EngineSpec {
