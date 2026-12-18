@@ -383,6 +383,12 @@ A box and a V-section prism give their hand values to 10⁻⁹.
    `kn-structure` plate bending stress — so launching a flat-bottomed skiff off a 4 m storm wave can genuinely crack its
    hull plates, while a deep-V hull ($\beta = 22^\circ$) slices cleanly!
 
+**As built (decision §290, plan 1.23 part 5).** `kn-hydro`'s `planing` gives item 1's Savitsky equations for a
+prismatic bottom (`Planing`: chine beam and deadrise): `lift_coefficient`, `pressure_centre` and `bottom_speed`, and
+`equilibrium`, the running trim, wetted length and resistance of a hull whose weight, thrust and friction pass through
+its centre of gravity. The bottom friction uses §4.2's ITTC line at the mean bottom speed. Applying the lift to a
+moving hull, with `τ`, `λ` and `β` read from its wetted shell, and the spray drag of item 2 are not built yet.
+
 ### 4.4 Kelvin wakes acting on other boats (plan §17.6a)
 
 To let boats genuinely rock and surf each other's wakes without a 128 km 2D shallow-water PDE grid:

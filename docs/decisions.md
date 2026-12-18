@@ -13214,3 +13214,24 @@ and a raked or canoe stern that leaves the water has none. A dry shell, or trave
 forward. A V-section prism gives `C_M = 0.5` and its waterline beam to 10⁻⁹. The hull coupling can now feed §288's
 resistance with no figures typed in.
 
+## 290. Planing is Savitsky's 1964 prismatic-hull equations, with the steady trim found by bisection (plan 1.23, part 5, HYDW-05) (2026-12-18)
+
+**Context.** §4.3 gives Savitsky's lift, deadrise and centre-of-pressure equations, and HYDW-05 asks for a 6 m hull,
+2.1 m beam, 15° deadrise, 1400 kg at 16 m/s, to run at a trim between 2.5° and 4.5° with its wetted length and
+resistance as Savitsky's equations give them, to 3 %. The case gives no centre of gravity, and the steady trim depends
+on it.
+
+**Decision.** `kn-hydro` gets a `planing` module with Savitsky's (1964) lift coefficient, centre of pressure and mean
+bottom velocity, and an `equilibrium` for the case where weight, thrust and friction all pass through the centre of
+gravity (Savitsky's short form). The lift carrying the weight fixes `C_L0`, and with it `λ` for each trim. The trim
+is the one that puts the centre of pressure under the centre of gravity. Both are found by bisection, with trim
+searched from 0.5° to 20°, and none is given when nothing in that range balances. The resistance is
+`Δ tan τ + D_f / cos τ`, with `D_f` from §288's ITTC line at the mean bottom speed. HYDW-05's centre of gravity is
+taken 1.5 m forward of the transom (25 % of the length, inside the usual range for fast planing boats). With it, the
+trim falls inside the case's range, and a centre of gravity at 2.4 m runs at 2.1°.
+
+**Effect.** HYDW-05 passes: `τ = 2.754°`, `λ = 0.9706`, `D_f = 1442.3 N` and `R = 2104.7 N`, against a hand solution
+of the same equations to 10⁻⁶. The lift equals the weight and the centre of pressure sits 1.5 m forward of the
+transom, both to 10⁻⁹. Applying planing lift to a moving hull from its wetted shell comes with the hull coupling's
+next part.
+
