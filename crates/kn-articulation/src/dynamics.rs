@@ -304,7 +304,13 @@ fn velocity(
 ) {
     let (tau, armature) = match link.joint {
         Some((_, desc)) => {
-            let (tau, armature) = compliance(&desc, link.q, link.qd, (h, spring), pf);
+            // The joint's own damper, as a drive's below, reads the Runge-Kutta step's start rate: read at each stage's
+            // own rate, with its armature `h c`, the stages' growth was taken a second time, and the damper weighed
+            // as `m + 3/2 h c` against the `m + h c` the solve's impulses meet. A 25 kg block on a 21 kN/m, 1.7 kN·s/m
+            // slider standing on a spring row then rested 9 % high, moving at 0.5 mm/s in a still position
+            // (`kn-physics` test `a_spring_row_on_a_damped_sprung_slider_settles_under_its_weight`).
+            let damped = if h > 0.0 { link.rk.qd0 } else { link.qd };
+            let (tau, armature) = compliance(&desc, link.q, damped, (h, spring), pf);
             // A drive's damping, like a damper's, is moved onto the left-hand side: one-axis joints only.
             let c = if desc.dofs() == 1 { link.dyn_.drive_damping } else { 0.0 };
             // The geometric stiffness's armature, constant (`stiff.rs`), in any stepped pass.

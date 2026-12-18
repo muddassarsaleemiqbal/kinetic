@@ -15,7 +15,10 @@
 //! coefficients, so the row is unconditionally stable. With `1 / c_s` zero the tread sticks and the carcass alone
 //! holds: compliant, so a vehicle's wheels share its weight uniquely and none fights another (§3.2). With no carcass
 //! (`k` and `c` both zero) the carcass is rigid and the row is the tread's damper alone, a rail wheel's creep
-//! (`c_s = G a b C₁₁ / V`). The rate the solve reads is the row's true rate while biased and `J v` while relaxing, as
+//! (`c_s = G a b C₁₁ / V`). The free motion's curvature along the row, a move of the rim point its rates never carry
+//! (`Scene::free_motion`), is added to the carcass's deflection at the substep's start: read from the rates alone, a
+//! parked car's tyres held their carcasses still while the free motion of its sprung, damped corners carried the
+//! wheels on uphill, 0.17 mm a minute on 20° (`kn-couple-traction`, VH-05). The rate the solve reads is the row's true rate while biased and `J v` while relaxing, as
 //! every external row's (`external.rs`); while biased the row gives half its impulse, the end force's, so that the
 //! positions move as under a steady force by the mean of the substep's start and end rates (Newmark's `β = 1/2`,
 //! `γ = 1`, as a compliant row's), and the relaxing pass gives the rest.
@@ -53,7 +56,10 @@ pub(crate) fn terms(carcass: Carcass, at: At, h: f64, v: f64, relaxing: bool) ->
         return Terms { r: v, lo: 0.0, hi: 0.0, soft: 0.0 };
     }
     let s = h * stiffness + damping;
-    let (carcass_soft, b) = if s > 0.0 { (1.0 / (h * s), stiffness * deflection / s) } else { (0.0, 0.0) };
+    // The free motion's curvature moved the rim point without a rate (`At::curve`): the carcass takes it, as the
+    // positions did.
+    let moved = deflection + at.curve;
+    let (carcass_soft, b) = if s > 0.0 { (1.0 / (h * s), stiffness * moved / s) } else { (0.0, 0.0) };
     let soft = carcass_soft + kn_math::det::max(tread, 0.0) / h;
     if relaxing {
         return Terms { r: v + b, lo: -most, hi: most, soft };

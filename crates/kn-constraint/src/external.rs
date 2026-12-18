@@ -65,6 +65,7 @@ impl Scene<'_> {
                 kind: e.kind,
                 start: c,
                 was: 0.0,
+                curve: 0.0,
                 end: None,
                 saturated,
                 partner: e.partner,
@@ -78,7 +79,7 @@ impl Scene<'_> {
             lambda,
             held,
         };
-        let (travel, was) = self.free_motion(&row, h);
+        let (travel, was, bend) = self.free_motion(&row, h);
         // Its position is kept from the substep's start, but a row on a tree that holds forces is built where that
         // tree's free motion has already taken it (`drift.rs`), so its sides' free travel is added; the drift then takes
         // it to `c + h J v` at the substep's end. A row on lone bodies alone is built at the substep's start, and gets
@@ -89,27 +90,32 @@ impl Scene<'_> {
         } else {
             row.c += self.row_drift(&row, h);
         }
-        if let Kind::External { was: w, .. } = &mut row.kind {
+        if let Kind::External { was: w, curve, .. } = &mut row.kind {
             *w = was;
+            *curve = bend;
         }
         rows.push(row);
     }
 
-    /// A row's free motion this substep: how far its sides on trees that hold forces moved along it (the first), and
-    /// its rate at the substep's start (the second). A joint's travel is its change in coordinate from the substep's
-    /// start, exact for a hinge or a slider, and its start rate the one that travel and its free rate average to; a
-    /// body's travel is by the trapezoid rule on its velocities at the substep's start and the free motion's end
-    /// (exact under a steady push, as a round contact's slip is read, `rows.rs`); a ball joint's travel is by its
-    /// free rate. A lone body's travel is its drift instead, added apart (`external_rows`).
-    pub(crate) fn free_motion(&self, row: &Row, h: f64) -> (f64, f64) {
+    /// A row's free motion this substep: how far its sides on trees that hold forces moved along it (the first), its
+    /// rate at the substep's start that, with its free rate, averages to that travel (the second), and how far that
+    /// travel went beyond the trapezoid on its true rates at the start and the free motion's end, the free motion's
+    /// curvature (the third). A joint's travel is its change in coordinate from the substep's start, exact for a hinge
+    /// or a slider; a body's is read from its link's poses at the substep's start and the free motion's end
+    /// (`body_travel`); a ball joint's travel is by its free rate, with no curvature. A lone body's travel is its drift
+    /// instead, added apart (`external_rows`), and its start rate its velocity then.
+    ///
+    /// The curvature is the free motion's own: its joints' springs and dampers push it along a path the solve then
+    /// takes it off, and it moves the positions without ever being a rate (`Tree::integrate_positions`). A series row
+    /// reads it into its carcass, whose deflection otherwise follows only its rates (`series.rs`).
+    pub(crate) fn free_motion(&self, row: &Row, h: f64) -> (f64, f64, f64) {
         let link = |tree: usize, link: usize| self.trees.get(tree).and_then(|t| t.links.get(link));
         let rate = if h > 0.0 { 1.0 / h } else { 0.0 };
-        row.sides.iter().fold((0.0, 0.0), |(travel, was), s| {
-            let (dx, u) = match *s {
-                Side::Body { tree, link: l, j, .. } if self.holds(tree) => link(tree, l).map_or((0.0, 0.0), |k| {
-                    let u = k.rk.v_start.dot(j);
-                    (0.5 * h * (u + k.v.dot(j)), u)
-                }),
+        row.sides.iter().fold((0.0, 0.0, 0.0), |(travel, was, curve), s| {
+            let (dx, u, bend) = match *s {
+                Side::Body { tree, link: l, j, .. } if self.holds(tree) => {
+                    link(tree, l).map_or((0.0, 0.0, 0.0), |k| body_travel(k, j, h))
+                }
                 Side::Body { tree, j, .. } => (
                     0.0,
                     self.lone
@@ -118,21 +124,22 @@ impl Scene<'_> {
                         .filter(|&&i| i != STILL)
                         .and_then(|&i| self.lone.body_start(i))
                         .map_or(0.0, |v| v.dot(j)),
+                    0.0,
                 ),
-                Side::Dof { tree, link: l, j } if self.holds(tree) => link(tree, l).map_or((0.0, 0.0), |k| {
+                Side::Dof { tree, link: l, j } if self.holds(tree) => link(tree, l).map_or((0.0, 0.0, 0.0), |k| {
                     let free = k.rk.qd_free.dot(j);
                     match (k.q, k.rk.start) {
                         (JointPos::Angle(q), Some(JointPos::Angle(s)))
                         | (JointPos::Travel(q), Some(JointPos::Travel(s))) => {
                             let dq = (q - s) * j.x;
-                            (dq, 2.0 * dq * rate - free)
+                            (dq, 2.0 * dq * rate - free, dq - 0.5 * h * (k.rk.qd_start.dot(j) + free))
                         }
-                        _ => (h * free, free),
+                        _ => (h * free, free, 0.0),
                     }
                 }),
-                Side::Dof { .. } | Side::Still => (0.0, 0.0),
+                Side::Dof { .. } | Side::Still => (0.0, 0.0, 0.0),
             };
-            (travel + dx, was + u)
+            (travel + dx, was + u, curve + bend)
         })
     }
 
@@ -221,9 +228,10 @@ impl Scene<'_> {
                 _ => 0.0,
             };
             e.saturated = most > 0.0 && row.lambda.abs() >= most * (1.0 - 1e-9);
-            // A series row's carcass follows the force it carried (`series.rs`).
+            // A series row's carcass follows the force it carried, and the free motion's curvature (`series.rs`).
+            let curve = if let Kind::External { curve, .. } = row.kind { curve } else { 0.0 };
             if let ExternalKind::Series { stiffness, damping, deflection, .. } = &mut e.kind {
-                *deflection = crate::series::deflected(*stiffness, *damping, *deflection, row.lambda, h);
+                *deflection = crate::series::deflected(*stiffness, *damping, *deflection + curve, row.lambda, h);
             }
         }
     }
@@ -244,9 +252,10 @@ impl Scene<'_> {
                 if let Some(e) = self.externals.get_mut(ei) {
                     e.moved += h * rate;
                     let at_end = base(e.kind) + e.moved;
-                    if let Kind::External { kind, start, was, end, saturated, hold, .. } = &mut row.kind {
+                    if let Kind::External { kind, start, was, curve, end, saturated, hold, .. } = &mut row.kind {
                         *end = Some(at_end);
-                        let at = At { c: row.c, start: *start, was: *was, end: None, saturated: *saturated };
+                        let at =
+                            At { c: row.c, start: *start, was: *was, curve: *curve, end: None, saturated: *saturated };
                         let v = if h > 0.0 { rate - (row.c - *start) / h } else { rate };
                         *hold = on_coordinates && holds_in_projection(*kind, at, row.lambda, h, v);
                     }
@@ -421,13 +430,14 @@ fn holds_in_projection(kind: ExternalKind, at: At, lambda: f64, h: f64, v: f64) 
 }
 
 /// Where an external row stands for its terms: its position with the drift, `c`; at the substep's start, `start`, and
-/// its rate then, `was`; relaxing, where the biased pass's move left it, `end`; and whether a bounded or a resisting
+/// its rate then, `was`; the free motion's curvature along it, `curve` (`Scene::free_motion`); relaxing, where the biased pass's move left it, `end`; and whether a bounded or a resisting
 /// row was held at its cap over the last substep, or is new, `saturated` (`Kind::External`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct At {
     pub(crate) c: f64,
     pub(crate) start: f64,
     pub(crate) was: f64,
+    pub(crate) curve: f64,
     pub(crate) end: Option<f64>,
     pub(crate) saturated: bool,
 }
@@ -442,4 +452,25 @@ fn base(kind: ExternalKind) -> f64 {
         | ExternalKind::Resist { .. }
         | ExternalKind::Series { .. } => 0.0,
     }
+}
+
+/// How far a row `j` on link `k` of a tree that holds forces moved through the free motion of a substep `h`, read from
+/// the link's poses at the substep's start and the free motion's end: the travel of the link's material point at the
+/// row's reference point along the row's force, and its turn (the rotation vector between the two orientations) along
+/// its moment. With it, the start rate that travel and the free motion's end rate average to, as a joint's
+/// (`free_motion`), and the travel's curvature beyond the trapezoid on the link's true rates.
+///
+/// Read by the trapezoid rule on the start and end velocities instead, it missed the free motion's curvature, which a
+/// damped joint gives as its damper takes up the rate: a block on a damped, sprung slider, standing still on a spring
+/// row, was read as moving 2.1 µm a substep, and the row drifted 3.7 mm from it in 10 s (`kn-physics` test
+/// `a_spring_row_on_a_damped_sprung_slider_settles_under_its_weight`).
+fn body_travel(k: &kn_articulation::Link, j: kn_body::Sv, h: f64) -> (f64, f64, f64) {
+    let (now, then) = (k.pose, k.rk.pose_start);
+    let at = k.dyn_.at;
+    let was_at = then.transform_point(now.inverse().transform_point(at));
+    let turn = kn_math::rotation_vector(now.rotation * then.rotation.inverse());
+    let travel = j.lin.dot(at - was_at) + j.ang.dot(turn);
+    let (start, free) = (k.rk.v_start.dot(j), k.v.dot(j));
+    let was = if h > 0.0 { 2.0 * travel / h - free } else { start };
+    (travel, was, travel - 0.5 * h * (start + free))
 }

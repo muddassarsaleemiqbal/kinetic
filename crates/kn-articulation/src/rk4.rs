@@ -249,6 +249,8 @@ impl Tree {
             l.rk.start = Some(l.q);
             l.rk.v_start = l.v;
             l.rk.start_at = l.dyn_.at;
+            l.rk.pose_start = l.pose;
+            l.rk.qd_start = l.qd;
             if let Some(s) = l.slide.as_deref_mut() {
                 s.rate_start = s.rate;
             }

@@ -12936,3 +12936,36 @@ is the part's.
 
 **Effect.** AERO-11: 175.2 N at 240 Hz against 172.8 N at 48 kHz (+1.4 %). Its in-plane forces are within 15 % only;
 a tail rotor's are small beside its thrust. A climbing propeller matches the uniform-inflow hand result within 0.5 %.
+
+## 278. A row's travel through the free motion is read from the link's poses, a joint's own damper at the step's start rate, and a series carcass carries the free motion's curvature (plan 1.14, part 7, the parked-car creep) (2026-12-18)
+
+**What was wrong.** A braked car parked on 20° crept uphill at 0.17 mm a minute, kept awake, past the 0.05 mm a
+minute of VH-05 (`tyres-tracks-rail.md` §5.1; `tyres.md` L3). The test car without its sprung corners held still, so
+the fault was where an external row meets a tree that holds forces (joint springs and dampers, integrated by
+Runge-Kutta through the free motion). Three faults, each found by a failing test in `kn-physics`
+(`tests/external_sprung.rs`, a 25 kg block on a sprung, damped slider held by a row):
+1. **The row's travel.** A row's travel through the free motion was taken as the trapezoid of its start and end
+   rates, `h (v₀ + v₁) / 2`. Runge-Kutta's path is curved, so positions moved 2.1 µm a substep past what the row
+   believed; a row set once drifted 3.7 mm in 10 s. The travel is now read from the link's own poses: where the row's
+   point stood at the substep's start (kept as `Stage::pose_start`) and where it stands at the free motion's end, with
+   the rotation between them (`kn-constraint` `external.rs`, `body_travel`). A joint-side row reads its coordinate's
+   own change.
+2. **A joint's own damper.** Joint compliance read its damper at each Runge-Kutta stage's rate and also put `h c` into
+   the armature the impulses meet, so the block weighed itself against `m + 1.5 h c` where impulses met `m + h c`: it
+   rested 9 % high with a phantom 5e-4 m/s. The damper now reads the step's start rate (`rk.qd0`), as a drive's damping
+   already did (`kn-articulation` `dynamics.rs`).
+3. **The series carcass.** A series row's carcass deflection followed rates only. A joint spring read along the free
+   path leaves a curvature `δ = travel − h (v₀ + v₁) / 2` in the free motion that positions carry and no rate does, so
+   the carcass never saw it: the block crept through its stuck tread, 64 µm from 5 s to 10 s. The external row now
+   keeps `δ` (`Kind::External::curve`), and a series row's bias and its carried deflection add it
+   (`kn-constraint` `series.rs`).
+
+**What is left, and why it is bounded.** A joint spring is read on the free path, not on the end positions the impulse
+gives, an operator split of order `h²`. On the test block it leaves the rest `k_s h² a / 6 / (k_r + k_s)` high
+(1.4 µm, 0.16 %) and a rate of `h² k_s a / m'` (1.4e-5 m/s) that the impulse does not see; both are bounded by that
+hand calculation in the test, and neither grows. Building the suspension as compliant rows instead of joint compliance
+gave no creep at all in the test car, but the game's suspensions are joint compliance, so the core was fixed.
+
+**Effect.** The parked car's creep fell from 0.17 to 0.0075 mm a minute. Every test in the workspace passes unchanged.
+The new state (`pose_start`, `qd_start`) is set afresh at every substep's start, is left out of the state hash, and
+defaults when an older save lacks it.

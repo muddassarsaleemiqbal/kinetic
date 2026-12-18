@@ -21,6 +21,7 @@ mod drive_sleep;
 mod edit;
 mod external;
 mod external_coupled;
+mod external_sprung;
 mod found;
 mod fourbar;
 mod friction;

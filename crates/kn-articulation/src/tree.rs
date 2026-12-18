@@ -113,6 +113,16 @@ pub struct Stage {
     pub v_start: Sv,
     /// The reference point `v_start` is about.
     pub start_at: DVec3,
+    /// The link's pose at the substep's start: with its pose at the free motion's end it gives how far a point of the
+    /// link moved through the free motion (`kn-constraint`, `Scene::free_motion`). Left out of the state's printout,
+    /// which the substep's start already gives (`start`).
+    #[serde(default)]
+    pub pose_start: Pose,
+    /// The joint's rate at the substep's start, beside `pose_start`: with the free motion's end rate and its travel it
+    /// gives how far that travel curved from the trapezoid's (`kn-constraint`, `Scene::free_motion`). Left out of the
+    /// state's printout as `pose_start` is.
+    #[serde(default)]
+    pub qd_start: DVec3,
     /// The link's rotation at the free motion's end, where the constraint solver leaves its velocity (for
     /// [`Tree::keep_momenta`]).
     pub rot_free: DQuat,

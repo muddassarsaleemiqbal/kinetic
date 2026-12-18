@@ -79,8 +79,12 @@ pub(crate) enum Kind {
         /// Its position at the substep's start, so `c - start` is how far the free motion and its drift move it beyond
         /// `h J v` (0 where nothing but the solve acts): its true rate is `J v + (c - start) / h`.
         start: f64,
-        /// Its rate `J v` at the substep's start.
+        /// Its rate at the substep's start that, with its rate at the free motion's end, averages to the free motion's
+        /// travel along it (`Scene::free_motion`).
         was: f64,
+        /// How far the free motion's travel along it went beyond the trapezoid on its true rates at the substep's start
+        /// and the free motion's end: the free motion's curvature, a move its rates never carry (`series.rs`).
+        curve: f64,
         /// Where the biased pass's move left it, `c + h J v` (`Scene::move_externals`), and once the positions are
         /// projected where they left it, read from its joints' coordinates (`Scene::measure_externals`): the position a
         /// spring's force is read at while relaxing; `None` until the move.

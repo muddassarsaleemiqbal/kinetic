@@ -61,7 +61,7 @@ impl Scene<'_> {
             // Where `C` stood at the substep's start: a side on a tree that holds forces is built where its free motion
             // has already taken it (`drift.rs`), so that motion's travel along the span is taken back, as an external
             // row's is (`external.rs`, `free_motion`). A lone side is built at the substep's start.
-            let (travel, _) = self.free_motion(&row, h);
+            let (travel, _, _) = self.free_motion(&row, h);
             if let Kind::Rope { start, .. } = &mut row.kind {
                 *start = c - travel;
             }
