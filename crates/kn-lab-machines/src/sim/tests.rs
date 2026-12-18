@@ -1,8 +1,12 @@
 //! What the keys do to the bench, and that a frame steps it.
 
+use kn_stress::machines::cells::Duty;
+use kn_stress::machines::crank::{Load, RATES};
 use kn_stress::machines::farm::Sharing;
 use kn_stress::machines::scenes::MachineKind;
+use kn_stress::machines::starter::Run;
 
+use super::stations::MOTOR_STATIONS;
 use super::{Act, Lab, Rig};
 
 /// A lab on bench `n`, built.
@@ -27,13 +31,92 @@ fn the_lab_opens_on_the_cold_start_and_a_frame_is_four_steps() {
 }
 
 #[test]
-fn benches_three_and_five_are_not_built_and_say_so() {
-    let mut lab = Lab::new();
-    for n in [3, 5] {
-        assert!(!lab.act(Act::Bench(n)));
-        assert!(lab.note.contains("not built yet"), "{}", lab.note);
-        assert_eq!(lab.bench, 1);
+fn bench_three_starts_the_motor_four_ways_then_drives_the_axle() {
+    let mut lab = on(3);
+    let mut names = Vec::new();
+    for _ in 0..MOTOR_STATIONS {
+        match &lab.rig {
+            Rig::Motor(m) => names.push(m.method().name()),
+            Rig::Axle(_) => names.push("e-axle"),
+            _ => panic!("bench 3 holds a motor or the axle"),
+        }
+        assert!(lab.act(Act::NextStation));
+        lab.build();
     }
+    assert_eq!(names.len(), 5);
+    assert_eq!(names.last(), Some(&"e-axle"));
+    assert!(matches!(lab.rig, Rig::Motor(_)), "round to the first start");
+    // Started direct on line, the motor is up in well under a second (120 frames, 2 s).
+    assert!(!lab.act(Act::Start));
+    for _ in 0..120 {
+        lab.frame();
+    }
+    let Rig::Motor(m) = &lab.rig else { unreachable!() };
+    assert_eq!(m.reading().run, Run::Running);
+    assert!(!lab.act(Act::LosePhase));
+    assert!(lab.note.is_empty(), "{}", lab.note);
+    // The axle at the default full accelerator; down two steps, and unplugged.
+    for _ in 0..4 {
+        lab.act(Act::NextStation);
+    }
+    lab.build();
+    let Rig::Axle(_) = &lab.rig else { panic!("the fifth station is the axle") };
+    for _ in 0..60 {
+        lab.frame();
+    }
+    assert!(!lab.act(Act::LoadDown) && !lab.act(Act::LoadDown));
+    assert_eq!(lab.demand, 6);
+    lab.act(Act::Unplug);
+    lab.frame();
+    let Rig::Axle(a) = &lab.rig else { unreachable!() };
+    assert!((a.demand() - 0.6).abs() < 1e-12 && !a.reading().connected);
+}
+
+#[test]
+fn bench_five_runs_the_cells_the_crank_and_the_wagons() {
+    let mut lab = on(5);
+    let Rig::Cells(_) = &lab.rig else { panic!("bench 5 opens on the cell lab") };
+    lab.act(Act::Start);
+    lab.act(Act::Weaken);
+    lab.act(Act::Barrier);
+    lab.act(Act::Pump);
+    lab.act(Act::Warp);
+    assert!((lab.warp() - 60.0).abs() < 1e-12);
+    for _ in 0..4 {
+        lab.frame();
+    }
+    let Rig::Cells(c) = &lab.rig else { unreachable!() };
+    let setup = c.setup();
+    assert!(setup.weak && setup.barrier && !setup.pump && !setup.nailed);
+    assert_eq!(c.duty(), Duty::Discharge);
+    // Four frames of four steps, each 60 times the bench's 240 Hz step: 4 s.
+    assert!((c.reading().time - 16.0 * 60.0 / 240.0).abs() < 1e-9, "{}", c.reading().time);
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    let Rig::Crank(r) = &lab.rig else { panic!("the second station is the crank rig") };
+    assert!((r.celsius() + 18.0).abs() < 1e-12);
+    assert!(lab.act(Act::Warmer) && !lab.act(Act::Warmer));
+    lab.build();
+    lab.act(Act::LoadUp);
+    lab.act(Act::LoadUp);
+    let Rig::Crank(r) = &lab.rig else { unreachable!() };
+    assert!((r.celsius() - 25.0).abs() < 1e-12);
+    assert_eq!(r.load(), Load::Draw(RATES[1]));
+    lab.act(Act::Start);
+    let Rig::Crank(r) = &lab.rig else { unreachable!() };
+    assert_eq!(r.load(), Load::Crank);
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    assert!(lab.act(Act::LoadUp));
+    lab.build();
+    for _ in 0..60 {
+        lab.frame();
+    }
+    let Rig::Wagons(p) = &lab.rig else { panic!("the third station is the wagons") };
+    assert!((p.braking() - 1.25).abs() < 1e-12);
+    assert_eq!(lab.angles.len(), 2);
+    assert!(lab.act(Act::NextStation));
+    assert_eq!(lab.storage_station, 0);
 }
 
 #[test]

@@ -14369,3 +14369,30 @@ capacity should be measured; not changed here (`kn-storage`'s fit and M5's figur
 **Estimates (no public source):** the cell lab's conductances (3 W/K between bare cells, 0.2 W/K through a barrier,
 0.3 W/K to still air with the pump stopped), its charger (4.2 V a cell behind 2 Ω), its suspect cell (the middle
 one); `RESTING`, 0.01 A; the crank rig's bath (25 W/K a cell); the wagon's 10 m/s and 1 m/s² (M5's, §311).
+
+## 325. Benches 3 and 5 in the machines lab: stations on one bench, their keys, and a time warp for the slow ones (plan 1.19, part 13) (2026-12-18)
+
+**Context.** `--lab machines` (§312) drew benches 1, 2, 4 and 6 and said "not built yet" for 3 and 5. Parts 11 and
+12 (§323, §324) built them in `kn-stress`; this adds them to the lab.
+
+**Decision.**
+- **Each is a row of stations**, `Tab` to the next, built afresh: bench 3's four starts (direct on line, star–delta,
+  soft starter, VFD) and the e-axle; bench 5's cell lab, crank rig and the pair of tank wagons (bare and three
+  baffles, braked together: `wagon::Pair`). `Tab` stays the next scene on bench 6, `Enter` the synchronise on bench 2.
+- **Keys avoid the camera's W, A, S, D, Q and E.** Bench 3: `Enter` start, `P` lose a phase, `-` and `=` the
+  accelerator in fifths (full regeneration to full drive), `U` unplug the pack. Bench 5: `Enter` the cells' next duty
+  (rest, 1 C discharge, charge) or the rig's crank; `K` weak cell, `N` nail, `F` barriers, `P` pump, `X` reset the
+  BMS; `-` and `=` the rig's rate (rest, C/20, C/5, C/1, 3C) or the wagons' braking in quarters of a m/s²; `[` and
+  `]` the rig's bath (−18 or 25 °C); `T` the time warp.
+- **The time warp** (×1, ×60, ×600) is for the cell lab and the crank rig alone, whose stories take hours (balancing,
+  a 20-hour discharge). It lengthens each of the frame's four steps rather than adding steps, so the frame's cost
+  stays the bench's; both are checked at steps that long (§324: balancing at 1 s, Peukert at 0.5 and 2 s; ×600 is
+  2.5 s). The motor, the axle and the wagons are fast and stay at real time.
+- **The panel** shows each station's figures and, for the axle and the cells, the pack's books (§322) over the last
+  second. The lab now also depends on `kn-storage` and `kn-couple-machines` for the types its panel reads (both in
+  lower groups; `kn-guard` passes).
+
+**Checked:** the lab's tests (14) drive every station's keys through `Lab::act` and frames: a direct start runs up
+within 2 s, the axle's accelerator steps and its pack unplugs, the cell lab takes its duty and faults at ×60 (four
+frames are 4 s), the rig changes bath and rate and cranks, the wagons' braking steps and both flywheels turn; every
+bench's panel fits its 14 lines and names its keys.

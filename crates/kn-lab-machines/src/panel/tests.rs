@@ -19,7 +19,7 @@ fn run(n: u8, frames: usize) -> Lab {
 
 #[test]
 fn every_bench_fits_the_panel_and_names_its_keys() {
-    for n in [1, 2, 4, 6] {
+    for n in 1..=6 {
         let lab = run(n, 2);
         let l = lines(&lab);
         assert!(l.len() <= LINES, "bench {n}: {} lines", l.len());
@@ -46,4 +46,26 @@ fn a_scene_within_its_budget_is_green_and_past_it_red() {
     let red = lines(&lab);
     assert!(red.iter().any(|(t, tone)| t.starts_with("machines average") && *tone == Tone::Bad), "{red:?}");
     assert!(red.iter().any(|(t, tone)| t.starts_with("whole") && *tone == Tone::Bad), "{red:?}");
+}
+
+#[test]
+fn benches_three_and_five_show_each_station() {
+    let mut lab = run(3, 2);
+    for _ in 0..5 {
+        let text: Vec<String> = lines(&lab).into_iter().map(|(t, _)| t).collect();
+        assert!(text.first().is_some_and(|t| t.starts_with("bench 3")), "{text:?}");
+        assert!(text.len() <= LINES, "{text:?}");
+        lab.act(Act::NextStation);
+        lab.build();
+        lab.frame();
+    }
+    let mut lab = run(5, 2);
+    for want in ["cell lab", "crank rig", "tank wagons"] {
+        let text: Vec<String> = lines(&lab).into_iter().map(|(t, _)| t).collect();
+        assert!(text.first().is_some_and(|t| t.contains(want)), "{want}: {text:?}");
+        assert!(text.iter().any(|t| t.contains("Tab station")), "{text:?}");
+        lab.act(Act::NextStation);
+        lab.build();
+        lab.frame();
+    }
 }

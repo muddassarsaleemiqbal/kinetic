@@ -1,11 +1,13 @@
-//! How the bench is drawn: each engine (or alternator, or box output) as a block coloured by its state with a
+//! How the bench is drawn: each engine (or alternator, motor, box output, battery or wagon) as a block coloured by its state with a
 //! flywheel beside it turning at its shaft's speed scaled down fifty times, in a row on a bed. Which machines are
 //! drawn, their speeds and their states are plain functions of the lab ([`dials`]); the rest is Bevy.
 
 use bevy::prelude::*;
 use kn_shell::camera::Flyer;
+use kn_stress::machines::axle::Region;
 use kn_stress::machines::cold::Phase;
 use kn_stress::machines::scenes::MachineScene;
+use kn_stress::machines::starter::Run;
 
 use crate::palette::{self, Tone};
 use crate::sim::{Lab, Rig};
@@ -14,6 +16,8 @@ use crate::sim::{Lab, Rig};
 const MOST: usize = 20;
 /// Their spacing along the row, m.
 const PITCH: f32 = 2.5;
+/// A tank wagon's wheel radius, m, to turn its flywheel at its wheels' speed.
+const WAGON_WHEEL: f64 = 0.46;
 
 /// One drawn machine: its shaft's speed, rpm, and its state.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,6 +50,54 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
                     Tone::Plain
                 };
                 out.push(Dial { rpm: r.rpm, tone });
+            }
+        }
+        Rig::Motor(m) => {
+            let r = m.reading();
+            let tone = match r.run {
+                Run::Stopped => Tone::Plain,
+                Run::Starting => Tone::Busy,
+                Run::Running => Tone::Good,
+                Run::Tripped => Tone::Bad,
+            };
+            out.push(Dial { rpm: r.rpm, tone });
+        }
+        Rig::Axle(a) => {
+            let r = a.reading();
+            let tone = match r.region {
+                Region::Idle => Tone::Plain,
+                Region::Mtpa => Tone::Good,
+                Region::FieldWeakening | Region::Mtpv => Tone::Busy,
+                Region::Tripped => Tone::Bad,
+            };
+            out.push(Dial { rpm: r.rpm, tone });
+        }
+        Rig::Cells(c) => {
+            let r = c.reading();
+            let tone = if r.runaway > 0 || c.bms().1.is_some() {
+                Tone::Bad
+            } else if r.bleeding > 0 || r.amps.abs() > 1.0 {
+                Tone::Busy
+            } else {
+                Tone::Good
+            };
+            out.push(Dial { rpm: 0.0, tone });
+        }
+        Rig::Crank(c) => {
+            let r = c.reading();
+            let tone = if r.spent.is_some() {
+                Tone::Bad
+            } else if r.amps > 0.0 {
+                Tone::Busy
+            } else {
+                Tone::Good
+            };
+            out.push(Dial { rpm: 0.0, tone });
+        }
+        Rig::Wagons(p) => {
+            for w in p.wagons() {
+                let rpm = w.speed() / WAGON_WHEEL * 30.0 / core::f64::consts::PI;
+                out.push(Dial { rpm, tone: if w.speed() > 0.0 { Tone::Busy } else { Tone::Good } });
             }
         }
         Rig::Tractor(t) => {

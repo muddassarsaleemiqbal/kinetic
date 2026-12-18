@@ -1,0 +1,190 @@
+//! Benches 3 and 5, each a row of stations: bench 3's motor started four ways and the e-axle; bench 5's cell lab,
+//! crank rig and tank wagons. What their keys do and how a frame steps them.
+
+use kn_stress::machines::axle::Axle;
+use kn_stress::machines::cells::{self, CellLab, Duty};
+use kn_stress::machines::crank::{CrankRig, Load, RATES};
+use kn_stress::machines::starter::{Method, MotorStart};
+use kn_stress::machines::wagon::Pair;
+
+use super::{Act, Lab, Rig, STEPS};
+
+/// Bench 3's stations: the four starts, then the e-axle.
+pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 1;
+/// Bench 5's stations: the cell lab, the crank rig, the wagons.
+pub(crate) const STORAGE_STATIONS: usize = 3;
+/// The time warps of the cell lab and the crank rig: real time, a minute a second, ten minutes a second.
+pub(crate) const WARPS: [f64; 3] = [1.0, 60.0, 600.0];
+/// The rig's two baths, °C.
+const BATHS: (f64, f64) = (25.0, -18.0);
+/// The e-axle's accelerator steps, tenths, and the wagons' braking steps, quarters of a m/s².
+const DEMAND_STEP: i8 = 2;
+const BRAKING_MOST: u8 = 8;
+
+/// Bench 3's station `k`.
+pub(crate) fn build_motor(station: usize, demand: i8) -> Option<Rig> {
+    match Method::ALL.get(station) {
+        Some(m) => Some(Rig::Motor(Box::new(MotorStart::new(*m)))),
+        None => Axle::new().map(|mut a| {
+            a.set_demand(f64::from(demand) / 10.0);
+            Rig::Axle(Box::new(a))
+        }),
+    }
+}
+
+/// Bench 5's station `k`.
+pub(crate) fn build_storage(station: usize, cold: bool, braking: u8) -> Option<Rig> {
+    match station {
+        0 => CellLab::new().map(|c| Rig::Cells(Box::new(c))),
+        1 => CrankRig::new(if cold { BATHS.1 } else { BATHS.0 }).map(|r| Rig::Crank(Box::new(r))),
+        _ => Some(Rig::Wagons(Box::new(Pair::new(0.25 * f64::from(braking))))),
+    }
+}
+
+/// The next of the rates the crank rig draws at, up or down from what it does now: down from the least is rest.
+fn next_rate(load: Load, up: bool) -> Load {
+    let at = match load {
+        Load::Draw(a) => RATES.iter().position(|r| (r - a).abs() < 1e-9),
+        Load::Rest | Load::Crank => None,
+    };
+    let to = match (at, up) {
+        (None, true) => Some(0),
+        (None, false) | (Some(0), false) => None,
+        (Some(k), true) => Some((k + 1).min(RATES.len() - 1)),
+        (Some(k), false) => Some(k - 1),
+    };
+    to.and_then(|k| RATES.get(k)).map_or(Load::Rest, |a| Load::Draw(*a))
+}
+
+impl Lab {
+    /// Does what a key asks on benches 3 and 5; returns whether the bench must be built again.
+    pub(crate) fn act_station(&mut self, act: Act) -> bool {
+        match (act, &mut self.rig) {
+            (Act::NextStation, Rig::Motor(_) | Rig::Axle(_)) => {
+                self.motor_station = (self.motor_station + 1) % MOTOR_STATIONS;
+                true
+            }
+            (Act::NextStation, Rig::Cells(_) | Rig::Crank(_) | Rig::Wagons(_)) => {
+                self.storage_station = (self.storage_station + 1) % STORAGE_STATIONS;
+                true
+            }
+            (Act::Start, Rig::Motor(m)) => {
+                m.start();
+                false
+            }
+            (Act::LosePhase, Rig::Motor(m)) => {
+                if !m.lose_phase() {
+                    "the drive's rectifier runs on two phases: nothing to show".clone_into(&mut self.note);
+                }
+                false
+            }
+            (Act::LoadDown | Act::LoadUp, Rig::Axle(a)) => {
+                let by = if act == Act::LoadUp { DEMAND_STEP } else { -DEMAND_STEP };
+                self.demand = (self.demand + by).clamp(-10, 10);
+                a.set_demand(f64::from(self.demand) / 10.0);
+                false
+            }
+            (Act::Unplug, Rig::Axle(a)) => {
+                a.disconnect();
+                false
+            }
+            (Act::Start, Rig::Cells(c)) => {
+                c.set_duty(match c.duty() {
+                    Duty::Rest => Duty::Discharge,
+                    Duty::Discharge => Duty::Charge,
+                    Duty::Charge => Duty::Rest,
+                });
+                false
+            }
+            (Act::Weaken, Rig::Cells(c)) => {
+                c.weaken();
+                false
+            }
+            (Act::Nail, Rig::Cells(c)) => {
+                c.nail();
+                false
+            }
+            (Act::Barrier, Rig::Cells(c)) => {
+                let on = !c.setup().barrier;
+                c.set_barrier(on);
+                false
+            }
+            (Act::Pump, Rig::Cells(c)) => {
+                let on = !c.setup().pump;
+                c.set_pump(on);
+                false
+            }
+            (Act::Reset, Rig::Cells(c)) => {
+                c.reset();
+                false
+            }
+            (Act::Warp, Rig::Cells(_) | Rig::Crank(_)) => {
+                self.warp = (self.warp + 1) % WARPS.len();
+                false
+            }
+            (Act::Start, Rig::Crank(r)) => {
+                r.set_load(Load::Crank);
+                false
+            }
+            (Act::LoadDown | Act::LoadUp, Rig::Crank(r)) => {
+                let load = next_rate(r.load(), act == Act::LoadUp);
+                r.set_load(load);
+                false
+            }
+            (Act::Colder | Act::Warmer, Rig::Crank(_)) => {
+                let cold = act == Act::Colder;
+                let again = cold != self.crank_cold;
+                self.crank_cold = cold;
+                again
+            }
+            (Act::LoadDown | Act::LoadUp, Rig::Wagons(_)) => {
+                let was = self.braking;
+                self.braking = if act == Act::LoadUp {
+                    (self.braking + 1).min(BRAKING_MOST)
+                } else {
+                    self.braking.saturating_sub(1).max(1)
+                };
+                was != self.braking
+            }
+            _ => false,
+        }
+    }
+
+    /// The time warp, a multiple of real time.
+    pub(crate) fn warp(&self) -> f64 {
+        WARPS.get(self.warp).copied().unwrap_or(1.0)
+    }
+}
+
+/// One frame's four steps of a bench 3 or 5 station; `false` if the rig is not one.
+pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
+    let dt = cells::DT * warp;
+    for _ in 0..STEPS {
+        match rig {
+            Rig::Motor(m) => m.step(),
+            Rig::Axle(a) => a.step(),
+            Rig::Cells(c) => c.step(dt),
+            Rig::Crank(r) => r.step(dt),
+            Rig::Wagons(p) => p.step(),
+            _ => return false,
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use kn_stress::machines::crank::{Load, RATES};
+
+    use super::next_rate;
+
+    #[test]
+    fn the_rig_steps_up_and_down_its_rates() {
+        let (low, top) = (RATES[0], RATES[RATES.len() - 1]);
+        assert_eq!(next_rate(Load::Rest, true), Load::Draw(low));
+        assert_eq!(next_rate(Load::Crank, true), Load::Draw(low));
+        assert_eq!(next_rate(Load::Draw(low), false), Load::Rest);
+        assert_eq!(next_rate(Load::Draw(top), true), Load::Draw(top));
+        assert_eq!(next_rate(Load::Draw(RATES[1]), true), Load::Draw(RATES[2]));
+    }
+}

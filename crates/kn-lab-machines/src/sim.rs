@@ -6,21 +6,27 @@ use std::time::Instant;
 use bevy::camera::Exposure;
 use bevy::prelude::*;
 use kn_shell::camera::Flyer;
+use kn_stress::machines::axle::Axle;
+use kn_stress::machines::cells::CellLab;
 use kn_stress::machines::cold::{ColdSettings, ColdStart};
+use kn_stress::machines::crank::CrankRig;
 use kn_stress::machines::farm::{Farm, Sharing};
 use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
+use kn_stress::machines::starter::MotorStart;
 use kn_stress::machines::tractor::Tractor;
+use kn_stress::machines::wagon::Pair;
 
 use crate::look::Drawn;
 use crate::palette;
 
+mod stations;
 #[cfg(test)]
 mod tests;
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;
 /// Steps a 60 fps frame: four at 240 Hz.
-const STEPS: usize = 4;
+pub(crate) const STEPS: usize = 4;
 /// Bench 4's dyno load at the box's output, N·m, and its step: about 380 N·m of engine torque in group 3, range 2,
 /// stepped by a tenth.
 const PLOUGH: f64 = 380.0 * 1.51 * 2.4;
@@ -51,6 +57,22 @@ pub(crate) enum Act {
     /// A group step up or down under load (bench 4).
     ShiftUp,
     ShiftDown,
+    /// The next station (benches 3 and 5).
+    NextStation,
+    /// Start the motor (bench 3); the cell lab's next duty, the rig's crank (bench 5).
+    Start,
+    /// Lose a phase (bench 3).
+    LosePhase,
+    /// Disconnect the e-axle's pack (bench 3).
+    Unplug,
+    /// The cell lab's weak cell, nail, fire barriers, coolant pump and BMS reset (bench 5).
+    Weaken,
+    Nail,
+    Barrier,
+    Pump,
+    Reset,
+    /// The next time warp (bench 5).
+    Warp,
     /// The next scene; its scale halved or doubled (bench 6).
     NextScene,
     Smaller,
@@ -65,8 +87,18 @@ pub(crate) enum Rig {
     Cold(Box<ColdStart>),
     /// Bench 2.
     Farm(Box<Farm>),
+    /// Bench 3's motor starts.
+    Motor(Box<MotorStart>),
+    /// Bench 3's e-axle.
+    Axle(Box<Axle>),
     /// Bench 4.
     Tractor(Box<Tractor>),
+    /// Bench 5's cell lab.
+    Cells(Box<CellLab>),
+    /// Bench 5's crank rig.
+    Crank(Box<CrankRig>),
+    /// Bench 5's tank wagons.
+    Wagons(Box<Pair>),
     /// Bench 6.
     Scene(Box<MachineScene>),
     /// Nothing could be built: the panel says why.
@@ -76,7 +108,7 @@ pub(crate) enum Rig {
 /// The lab's state.
 #[derive(Resource)]
 pub(crate) struct Lab {
-    /// The bench's number: 1, 2, 4 or 6.
+    /// The bench's number, 1 to 6.
     pub(crate) bench: u8,
     pub(crate) cold: ColdSettings,
     pub(crate) sharing: Sharing,
@@ -84,6 +116,15 @@ pub(crate) struct Lab {
     pub(crate) farm_load: u8,
     pub(crate) dyno_load: u8,
     pub(crate) scene: (MachineKind, usize),
+    /// Bench 3's station (the four starts, then the e-axle) and its accelerator, tenths (−10 to 10).
+    pub(crate) motor_station: usize,
+    pub(crate) demand: i8,
+    /// Bench 5's station (cells, crank, wagons), its time warp's index, the rig's bath cold, and the wagons'
+    /// braking, quarters of a m/s².
+    pub(crate) storage_station: usize,
+    pub(crate) warp: usize,
+    pub(crate) crank_cold: bool,
+    pub(crate) braking: u8,
     pub(crate) rig: Rig,
     /// The last frames' times, ms, oldest first.
     pub(crate) frames: Vec<Split>,
@@ -108,6 +149,12 @@ impl Lab {
             farm_load: 0,
             dyno_load: 10,
             scene: (MachineKind::Gensets, 1),
+            motor_station: 0,
+            demand: 10,
+            storage_station: 0,
+            warp: 0,
+            crank_cold: true,
+            braking: 4,
             rig: Rig::Broken,
             frames: Vec::new(),
             angles: Vec::new(),
@@ -128,7 +175,9 @@ impl Lab {
                 f.set_load(f64::from(self.farm_load) / 10.0);
                 Rig::Farm(Box::new(f))
             }),
+            3 => stations::build_motor(self.motor_station, self.demand),
             4 => Tractor::new(PLOUGH * f64::from(self.dyno_load) / 10.0).map(|t| Rig::Tractor(Box::new(t))),
+            5 => stations::build_storage(self.storage_station, self.crank_cold, self.braking),
             _ => self.scene.0.build(self.scene.1).map(|s| Rig::Scene(Box::new(s))),
         }
         .unwrap_or(Rig::Broken);
@@ -141,14 +190,11 @@ impl Lab {
     pub(crate) fn act(&mut self, act: Act) -> bool {
         self.note.clear();
         match (act, &mut self.rig) {
-            (Act::Bench(n @ (1 | 2 | 4 | 6)), _) => {
+            (Act::Bench(n @ 1..=6), _) => {
                 self.bench = n;
                 true
             }
-            (Act::Bench(n), _) => {
-                self.note = format!("bench {n} is not built yet (next pass, §305)");
-                false
-            }
+            (Act::Bench(_), _) => false,
             (Act::Rebuild, _) => true,
             (Act::Colder | Act::Warmer, Rig::Cold(_)) => {
                 let by = if act == Act::Colder { -6.0 } else { 6.0 };
@@ -216,13 +262,14 @@ impl Lab {
                 self.scene.1 *= 2;
                 true
             }
-            _ => false,
+            _ => self.act_station(act),
         }
     }
 
     /// One frame's four steps, timed, the flywheels turned.
     pub(crate) fn frame(&mut self) {
         let start = Instant::now();
+        let warp = self.warp();
         let split = match &mut self.rig {
             Rig::Cold(c) => {
                 for _ in 0..STEPS {
@@ -243,7 +290,10 @@ impl Lab {
                 None
             }
             Rig::Scene(s) => Some(s.frame()),
-            Rig::Broken => None,
+            rig => {
+                stations::step_station(rig, warp);
+                None
+            }
         };
         let total = start.elapsed().as_secs_f64() * 1e3;
         self.frames.push(split.unwrap_or(Split { machines: total, total }));
@@ -288,6 +338,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     let mut acts: Vec<Act> =
         (1..).zip(digits).filter(|(_, k)| keys.just_pressed(*k)).map(|(n, _)| Act::Bench(n)).collect();
     let scene = lab.bench == 6;
+    let bench = lab.bench;
     for (key, act) in [
         (KeyCode::BracketLeft, if scene { Act::Smaller } else { Act::Colder }),
         (KeyCode::BracketRight, if scene { Act::Larger } else { Act::Warmer }),
@@ -296,12 +347,19 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         (KeyCode::KeyG, Act::Glow),
         (KeyCode::Minus, Act::LoadDown),
         (KeyCode::Equal, Act::LoadUp),
-        (KeyCode::Enter, Act::Synchronise),
+        (KeyCode::Enter, if bench == 2 { Act::Synchronise } else { Act::Start }),
+        (KeyCode::KeyP, if bench == 3 { Act::LosePhase } else { Act::Pump }),
+        (KeyCode::KeyU, Act::Unplug),
+        (KeyCode::KeyK, Act::Weaken),
+        (KeyCode::KeyN, Act::Nail),
+        (KeyCode::KeyF, Act::Barrier),
+        (KeyCode::KeyX, Act::Reset),
+        (KeyCode::KeyT, Act::Warp),
         (KeyCode::KeyO, Act::Open),
         (KeyCode::KeyH, Act::Sharing),
         (KeyCode::ArrowUp, Act::ShiftUp),
         (KeyCode::ArrowDown, Act::ShiftDown),
-        (KeyCode::Tab, Act::NextScene),
+        (KeyCode::Tab, if scene { Act::NextScene } else { Act::NextStation }),
         (KeyCode::KeyR, Act::Rebuild),
     ] {
         if keys.just_pressed(key) {

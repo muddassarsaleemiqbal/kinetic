@@ -1,6 +1,6 @@
 //! Bench 5's tank wagon against ST-06, coupled: the slosh's push on a braked wagon, bare and with three baffles.
 
-use super::Wagon;
+use super::{Pair, Wagon};
 
 const DT: f64 = 1.0 / 240.0;
 
@@ -46,4 +46,17 @@ fn three_baffles_cut_a_braked_wagons_surge() {
         assert!((t - 11.0).abs() < 1.5, "stopped at {t} s");
     }
     assert!(bare_after > baffled_after, "stopped, the push {bare_after} bare, {baffled_after} baffled");
+}
+
+/// The bench's pair brakes both wagons alike: the bare one's peak push is the larger, and both come to rest.
+#[test]
+fn the_pair_brakes_together() {
+    let mut p = Pair::new(1.0);
+    for _ in 0..(20 * 240) {
+        p.step();
+    }
+    let [bare, baffled] = p.peaks();
+    assert!(bare > baffled && baffled > 0.0, "peaks {bare} N, {baffled} N");
+    assert!(p.wagons().iter().all(|w| w.speed() == 0.0), "both stopped by 20 s");
+    assert!((p.braking() - 1.0).abs() < 1e-12 && (p.time() - 20.0).abs() < 1e-9);
 }

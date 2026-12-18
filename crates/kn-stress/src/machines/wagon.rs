@@ -88,5 +88,58 @@ impl Wagon {
     }
 }
 
+/// Bench 5's two wagons side by side, bare and with three baffles, rolling at 10 m/s and braked together from 1 s.
+pub struct Pair {
+    wagons: [Wagon; 2],
+    time: f64,
+    /// The largest push each has felt, N.
+    peaks: [f64; 2],
+}
+
+/// The pair's step, s.
+const DT: f64 = 1.0 / 240.0;
+
+impl Pair {
+    /// The pair braking at `braking`, m/s².
+    #[must_use]
+    pub fn new(braking: f64) -> Self {
+        let wagon = |baffles| Wagon::new(baffles, 10.0, 1.0, braking);
+        Self { wagons: [wagon(0), wagon(3)], time: 0.0, peaks: [0.0; 2] }
+    }
+
+    /// One 240 Hz step.
+    pub fn step(&mut self) {
+        for (w, peak) in self.wagons.iter_mut().zip(&mut self.peaks) {
+            *peak = peak.max(w.step(self.time, DT).abs());
+        }
+        self.time += DT;
+    }
+
+    /// The wagons: bare, then with three baffles.
+    #[must_use]
+    pub const fn wagons(&self) -> &[Wagon; 2] {
+        &self.wagons
+    }
+
+    /// The largest push each has felt, N.
+    #[must_use]
+    pub const fn peaks(&self) -> [f64; 2] {
+        self.peaks
+    }
+
+    /// Time, s.
+    #[must_use]
+    pub const fn time(&self) -> f64 {
+        self.time
+    }
+
+    /// The brakes' deceleration, m/s².
+    #[must_use]
+    pub const fn braking(&self) -> f64 {
+        let [bare, _] = &self.wagons;
+        bare.braking
+    }
+}
+
 #[cfg(test)]
 mod tests;

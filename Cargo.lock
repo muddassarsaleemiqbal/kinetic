@@ -3771,7 +3771,9 @@ name = "kn-lab-machines"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "kn-couple-machines",
  "kn-shell",
+ "kn-storage",
  "kn-stress",
  "libm",
 ]

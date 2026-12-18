@@ -19,7 +19,8 @@ enum Lab {
     Stress,
     /// The deformable ground's benches and its monster scenes T1–T6.
     Terrain,
-    /// The machines' benches (a cold start, gensets, a powershift under load) and their scenes without traction.
+    /// The machines' benches (a cold start, gensets, motor starts and an e-axle, a powershift under load, a cell lab,
+    /// a crank rig and tank wagons) and their scenes without traction.
     Machines,
 }
 

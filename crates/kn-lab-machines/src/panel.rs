@@ -11,6 +11,7 @@ use kn_stress::machines::tractor::Tractor;
 use crate::palette::{self, Tone};
 use crate::sim::{Lab, Rig};
 
+mod stations;
 #[cfg(test)]
 mod tests;
 
@@ -189,7 +190,12 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
     match &lab.rig {
         Rig::Cold(c) => cold_lines(c),
         Rig::Farm(f) => farm_lines(f, lab.sharing),
+        Rig::Motor(m) => stations::motor_lines(m),
+        Rig::Axle(a) => stations::axle_lines(a),
         Rig::Tractor(t) => tractor_lines(t, lab.dyno_load),
+        Rig::Cells(c) => stations::cell_lines(c, lab.warp()),
+        Rig::Crank(c) => stations::crank_lines(c, lab.warp()),
+        Rig::Wagons(p) => stations::wagon_lines(p),
         Rig::Scene(s) => scene_lines(lab, s),
         Rig::Broken => vec![("the bench could not be built".to_owned(), Tone::Bad)],
     }
@@ -247,13 +253,18 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     if !lab.note.is_empty() {
         out.push((lab.note.clone(), Tone::Busy));
     }
-    let keys = match lab.bench {
-        1 => "[ ] temperature  B batteries  C charge  G glow",
-        2 => "- = load  Enter synchronise  O open  H sharing",
-        4 => "- = load  Up Down shift",
-        _ => "Tab scene  [ ] scale",
+    let keys = match &lab.rig {
+        Rig::Cold(_) => "[ ] temperature  B batteries  C charge  G glow",
+        Rig::Farm(_) => "- = load  Enter synchronise  O open  H sharing",
+        Rig::Motor(_) => "Tab station  Enter start  P lose a phase",
+        Rig::Axle(_) => "Tab station  - = accelerator  U unplug the pack",
+        Rig::Tractor(_) => "- = load  Up Down shift",
+        Rig::Cells(_) => "Tab station  Enter duty  K weak  N nail  F barriers  P pump  X reset  T warp",
+        Rig::Crank(_) => "Tab station  Enter crank  - = rate  [ ] bath  T warp",
+        Rig::Wagons(_) => "Tab station  - = braking",
+        Rig::Scene(_) | Rig::Broken => "Tab scene  [ ] scale",
     };
-    out.push((format!("1 2 4 6 bench  {keys}  R again  F3 panel"), Tone::Plain));
+    out.push((format!("1–6 bench  {keys}  R again  F3 panel"), Tone::Plain));
     out
 }
 

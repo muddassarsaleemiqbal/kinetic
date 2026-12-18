@@ -1,0 +1,188 @@
+//! The panel's lines for benches 3 and 5.
+
+use kn_couple_machines::{Loss, PowerBalance};
+use kn_storage::pack::Contactors;
+use kn_stress::machines::axle::{Axle, Region};
+use kn_stress::machines::cells::CellLab;
+use kn_stress::machines::crank::{CRANK_SECONDS, CrankRig, Load};
+use kn_stress::machines::starter::{MotorStart, Run};
+use kn_stress::machines::wagon::Pair;
+
+use crate::palette::Tone;
+
+/// A pack's balance in one line, kW.
+fn books(b: &PowerBalance) -> String {
+    format!(
+        "pack books: in {:.2} kW, out {:.2} kW, cell heat {:.2} kW, stored {:+.2} kW, unaccounted {:.1e} W",
+        b.input.value() / 1e3,
+        b.output.value() / 1e3,
+        (b.loss(Loss::Cell) + b.loss(Loss::Copper) + b.loss(Loss::Side)).value() / 1e3,
+        b.stored.value() / 1e3,
+        b.unaccounted().value()
+    )
+}
+
+/// Bench 3's motor start.
+pub(super) fn motor_lines(m: &MotorStart) -> Vec<(String, Tone)> {
+    let r = m.reading();
+    let (word, tone) = match r.run {
+        Run::Stopped => ("stopped", Tone::Plain),
+        Run::Starting => ("starting", Tone::Busy),
+        Run::Running => ("running", Tone::Good),
+        Run::Tripped => ("tripped", Tone::Bad),
+    };
+    let up = r.started.map_or_else(String::new, |t| format!(", up in {t:.2} s"));
+    vec![
+        (format!("bench 3, 15 kW motor on its fan, {}: {word} at {:.1} s{up}", m.method().name(), r.time), tone),
+        (
+            format!(
+                "{:.0} rpm, slip {:.4}, {:.0} N·m; {:.1} A (peak {:.1} A)",
+                r.rpm, r.slip, r.torque, r.amps, r.peak
+            ),
+            Tone::Plain,
+        ),
+        (
+            format!(
+                "motor {:.0} V at {:.1} Hz; relay at {:.0} % of its trip{}",
+                r.line,
+                r.hertz,
+                100.0 * r.relay,
+                if r.single_phased { ", single-phased" } else { "" }
+            ),
+            if r.single_phased { Tone::Bad } else { Tone::Plain },
+        ),
+    ]
+}
+
+/// Bench 3's e-axle.
+pub(super) fn axle_lines(a: &Axle) -> Vec<(String, Tone)> {
+    let r = a.reading();
+    let tone = match r.region {
+        Region::Idle => Tone::Plain,
+        Region::Mtpa => Tone::Good,
+        Region::FieldWeakening | Region::Mtpv => Tone::Busy,
+        Region::Tripped => Tone::Bad,
+    };
+    vec![
+        (format!("bench 3, e-axle off the EV pack: {}, accelerator {:+.0} %", r.region.name(), 100.0 * r.demand), tone),
+        (
+            format!(
+                "{:.0} rpm, {:.1} km/h, {:.0} N·m; i_d {:.0} A, i_q {:.0} A",
+                r.rpm, r.kmh, r.torque, r.current.id, r.current.iq
+            ),
+            Tone::Plain,
+        ),
+        (
+            format!(
+                "link {:.1} V, {:.1} kW; pack {:.0} A, charge {:.1}–{:.1} %{}",
+                r.link,
+                r.dc_power / 1e3,
+                r.amps,
+                100.0 * r.charge.0,
+                100.0 * r.charge.1,
+                if r.connected { "" } else { ", disconnected" }
+            ),
+            if r.connected { Tone::Plain } else { Tone::Bad },
+        ),
+        (books(&a.balance()), Tone::Plain),
+    ]
+}
+
+/// Bench 5's cell lab.
+pub(super) fn cell_lines(c: &CellLab, warp: f64) -> Vec<(String, Tone)> {
+    let (r, s) = (c.reading(), c.setup());
+    let mut faults = Vec::new();
+    for (on, word) in [(s.weak, "weak cell"), (s.nailed, "nailed cell"), (s.barrier, "barriers")] {
+        if on {
+            faults.push(word);
+        }
+    }
+    faults.push(if s.pump { "pump running" } else { "pump stopped" });
+    let (contactors, fault) = c.bms();
+    let bms = match (contactors, fault) {
+        (_, Some(f)) => (format!("BMS open: {f:?}"), Tone::Bad),
+        (Contactors::Closed, None) => ("BMS closed".to_owned(), Tone::Good),
+        (k, None) => (format!("BMS {k:?}"), Tone::Busy),
+    };
+    vec![
+        (
+            format!("bench 5, cell lab: {}, {}; ×{warp:.0}, {:.0} s", c.duty().name(), faults.join(", "), r.time),
+            Tone::Plain,
+        ),
+        (
+            format!(
+                "pack {:.1} V, {:+.1} A, {:+.2} Ah given; cells {:.3}–{:.3} V, {:.1}–{:.1} %",
+                r.volts,
+                r.amps,
+                r.amp_hours,
+                r.cells.0,
+                r.cells.1,
+                100.0 * r.charge.0,
+                100.0 * r.charge.1
+            ),
+            Tone::Plain,
+        ),
+        (
+            format!(
+                "hottest {:.1} °C (cell {}), {} run away, {} bleeding; {}",
+                r.hottest.0,
+                r.hottest.1 + 1,
+                r.runaway,
+                r.bleeding,
+                bms.0
+            ),
+            if r.runaway > 0 { Tone::Bad } else { bms.1 },
+        ),
+        (books(&c.balance()), Tone::Plain),
+    ]
+}
+
+/// Bench 5's crank rig.
+pub(super) fn crank_lines(c: &CrankRig, warp: f64) -> Vec<(String, Tone)> {
+    let r = c.reading();
+    let load = match c.load() {
+        Load::Rest => "resting".to_owned(),
+        Load::Crank => format!("cranking, {CRANK_SECONDS:.0} s at 760 A"),
+        Load::Draw(a) => format!("drawing {a:.1} A"),
+    };
+    let mut out = vec![
+        (format!("bench 5, crank rig in a {:.0} °C bath: {load}; ×{warp:.0}", c.celsius()), Tone::Plain),
+        (
+            format!("{:.3} V, {:.1} A at {:.0} s; {:.2} Ah delivered", r.volts, r.amps, r.time, r.delivered),
+            if r.amps > 0.0 { Tone::Busy } else { Tone::Plain },
+        ),
+    ];
+    if let Some(v) = r.at_thirty {
+        out.push((format!("30 s: {v:.3} V (SAE J537 asks 7.2 V)"), if v >= 7.2 { Tone::Good } else { Tone::Bad }));
+    }
+    if let Load::Draw(a) = c.load() {
+        let want = c.peukert(a) / 3600.0;
+        let line = r.spent.map_or_else(
+            || format!("Peukert's time at 1.25: {want:.3} h"),
+            |t| format!("spent at {:.3} h; Peukert's time at 1.25: {want:.3} h", t / 3600.0),
+        );
+        out.push((line, if r.spent.is_some() { Tone::Good } else { Tone::Plain }));
+    }
+    out
+}
+
+/// Bench 5's tank wagons.
+pub(super) fn wagon_lines(p: &Pair) -> Vec<(String, Tone)> {
+    let mut out = vec![(
+        format!("bench 5, two tank wagons half full braked at {:.2} m/s²: {:.1} s", p.braking(), p.time()),
+        Tone::Plain,
+    )];
+    for (w, (name, peak)) in p.wagons().iter().zip(["bare", "3 baffles"].into_iter().zip(p.peaks())) {
+        out.push((
+            format!(
+                "{name}: {:.2} m/s, {:.1} m; the slosh pushes {:+.1} kN (peak {:.1} kN)",
+                w.speed(),
+                w.distance(),
+                w.push() / 1e3,
+                peak / 1e3
+            ),
+            if w.speed() > 0.0 { Tone::Busy } else { Tone::Good },
+        ));
+    }
+    out
+}
