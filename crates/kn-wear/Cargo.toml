@@ -1,0 +1,15 @@
+[package]
+name = "kn-wear"
+version = "0.1.0"
+description = "Wear from physical work, never a timer: Archard brake pads with thermal fade, ISO 281 rolling bearings, plain bushes, Rabinowicz cutting edges and IEC 60085 insulation ageing."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-math.workspace = true
+
+[lints]
+workspace = true

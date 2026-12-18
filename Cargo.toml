@@ -30,6 +30,7 @@ kn-body = { path = "crates/kn-body" }
 kn-structure = { path = "crates/kn-structure" }
 kn-fatigue = { path = "crates/kn-fatigue" }
 kn-corrosion = { path = "crates/kn-corrosion" }
+kn-wear = { path = "crates/kn-wear" }
 kn-articulation = { path = "crates/kn-articulation" }
 kn-implicit = { path = "crates/kn-implicit" }
 kn-contact = { path = "crates/kn-contact" }

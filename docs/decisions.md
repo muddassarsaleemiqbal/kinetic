@@ -15202,3 +15202,20 @@ own is checked. The part's section, its fasteners and its surface layers move wi
 **Effect.** WR-10: 216.73 µm in C4 and 500.14 µm in C5 over ten years, by 100 s ticks and by one skip, equal within
 1e-9. WR-14: the seasonal skip gives 179.524 µm, as the ticks do, within 1e-6, and the mean-rate skip's 175.049 µm
 is shown short. Paint, chipping, a zinc coat and a galvanic 5083 plate match their hand power laws within 1e-9.
+
+## 353. Wear of moving parts in its own crate: pads, ball bearings, bushes, edges and insulation (plan 1.28, part 2) (2026-12-18)
+
+**Context.** Plan 1.28 asks for wear in every moving part with real laws and no timers. The design (§2) names the
+laws but leaves several constants open, and some of its cases (fluids, hoses, filters, oil) need the fluid networks.
+
+**Decision.** A new crate `kn-wear` (damage, rank 12) takes the mechanisms that need nothing but loads, motion and
+temperature: Archard brake pads, ISO 281 radial ball bearings, pressure-and-sliding bushes, Rabinowicz tool edges and
+IEC 60085 insulation. Chosen constants, each set by hand against the research figures: the pad's thermal term
+c_T 0.05 with ΔT_w 25 K above a 300 °C fade point (wear ×21 at 450 °C), friction 0.40 falling to 0.30 over 150 K
+(SAE J866 code E when hot) and 0.18 on the backing; a dry, dusty bush wears 15 times a greased one; insulation
+resistance falls as 500 MΩ × (1/500)^D. Only radial ball bearings get a_ISO for now; roller bearings, disc wear and
+other pad compounds wait until a part needs them.
+
+**Effect.** WR-01, 03, 04, 07, 09 and 15 pass against hand values within their stated tolerances. The fluid-side
+cases (WR-02, 05, 06, 08, 11, 12), `kn-fault` and the coupling to damage follow in later parts of 1.28.
+

@@ -289,6 +289,17 @@ fraction `PatchSample.abrasiveness` from [`terrain.md` §4](terrain.md#4-tools-i
 
 ---
 
+**As built (plan 1.28, `decisions.md` §353).** `kn-wear` (damage, rank 12) holds five of §2's mechanisms, each a
+small state with a `tick`-style call: `Pad` (Archard, k(T) = k₀[1 + c_T e^((T − T_fade)/ΔT_w)], friction fading
+linearly to its hot value over 150 K above `fade`, 0.18 on the backing plate once the lining is gone; `Pad::organic`
+k₀ 1.5 × 10⁻¹⁴, c_T 0.05, ΔT_w 25 K, fade 300 °C, μ 0.40 → 0.30), `Bearing` (radial ball bearings only: ISO 281
+L₁₀ and a_ISO from κ, e_c and C_u/P, damage by revolutions over L₁₀ₘ, spalling from 0.8 and seized at 1),
+`Bush` (pressure × sliding, a dry joint ×15, clearance grows by the depth), `Edge` (Rabinowicz with a quartz
+fraction, the tip rounding from sharp to blunt) and `Insulation` (IEC 60085 Arrhenius life from the class, halving
+every 10 K, consumed fraction D, resistance 500 MΩ × (1/500)^D, breakdown at D = 1). Tests WR-01, 03, 04, 07, 09 and
+15. Brake fluid, hoses, filters, contacts, clutches and oil (WR-02, 05, 06, 08, 11, 12), disc wear and other pad
+compounds come next.
+
 ## 3. Corrosion and weathering (`kn-corrosion`)
 
 Corrosion and weathering are slow physical processes driven by `kn-weather` (humidity, temperature, rain, winter road
