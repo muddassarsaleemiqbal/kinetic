@@ -14667,3 +14667,20 @@ the mean of the brush's two coefficients and Savkoor's fall, as the other rows h
 axis through its patch: it twists and slips at 203.4 N·m against the hand value's 203.4 N·m (§168 estimated 190–205),
 holds 203.1 N·m while it stands, and steered back meets 203.4 N·m the other way. On dense sand it slips at 145.2 N·m
 against the disc's 145.2 N·m. L6's rack-force part waits for a steered car (a steering rack is the machines session's).
+
+## 337. Agricultural tyres on concrete: VH-04 stays open, issue #131 (2026-12-18)
+
+**Decision.** The generated agricultural tyre's class constants (μ 0.76, the lug void factor 0.72 on the slip
+stiffness) stay as they are for now, and VH-04's concrete half is left open as a bug, issue #131, rather than met by a
+refit from too little data.
+
+**Why.** Evaluated at the design's own constants, a `650/65R38` at its placard gives a traction ratio of 0.362, 0.588
+and 0.701 (after rolling resistance 0.016) at 5, 10 and 15 % slip, below VH-04's 0.75–0.88. The published OECD Code 2
+tests run on the Nebraska Tractor Test Laboratory's concrete course sit higher still: Test 1782 (2000, front drive
+engaged, 18.4R46 and 14.9R34) reached a pull of 0.784 of its ballasted weight at 4.9 % slip and 0.936 at 9.95 %;
+Test 1627 (1989, 18.4R38 duals) 0.99 of its weight at 14 %. So both the slip stiffness and the friction look low on
+concrete, and VH-04's own top of 0.88 is below a published test. Two tractors on other sizes are not enough to set a
+class's constants without guessing, and the brush's parabolic rise may not take the published shape at any μ and
+stiffness; a fix needs several Code 2 reports on radial agricultural tyres and then the constants, `tyres.md` §6.2 and
+VH-04's range set from them with the reports cited. The loam half of VH-04 needs sinkage and belongs to the traction
+lab. Nothing in the code changed.
