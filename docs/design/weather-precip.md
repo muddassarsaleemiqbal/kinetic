@@ -300,6 +300,15 @@ Total `kn-weather-surface` + `kn-weather-lightning` RAM: **`≤ 3.3 MB`**.
 
 ---
 
+**As built (2026-12-18, plan 1.31; `docs/decisions.md` §371).** `kn-weather-surface` (weather rank 12) holds the
+film (Gallaway's depth, drained by Gallaway read backwards and kept to half the texture depth), Penman's drying, salt's
+freezing point (0.66 K per percent, at most 10 K), the film's freeze and thaw on its skin, Jones's glaze, the snowpack
+(Hedstrom–Pomeroy, Anderson settling, melt after the cold content), a Nash runoff basin and wind chill.
+`kn-weather-lightning` (rank 10) holds Price & Rind's rates from counter noise, CIGRE's stroke currents, the rolling
+sphere, a line's surge against its insulation and arresters, a struck mast's ground rise, thunder's delay and
+`LightningStrikeEvent`. `kn-weather` runs phases C and D with phase B's rows and queues strikes for `take_strikes`.
+The breaker trip, the road columns per cell, grip and the snowplough's drift come with plan 1.32.
+
 ## 7. References
 
 - Anderson, E. A. (1976). *A Point Energy and Mass Balance Model of a Snow Cover*. NOAA Technical Report NWS 19.

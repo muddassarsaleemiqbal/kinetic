@@ -55,9 +55,11 @@ kn-corrosion damage 12
 kn-wear damage 12
 kn-fault damage 13
 
+kn-weather-lightning weather 10
 kn-weather-radiation weather 10
 kn-weather-synoptic weather 11
-kn-weather weather 12
+kn-weather-surface weather 12
+kn-weather weather 13
 
 kn-net-core networks 10
 kn-net-protection networks 10

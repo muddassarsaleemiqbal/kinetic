@@ -4269,8 +4269,18 @@ version = "0.1.0"
 dependencies = [
  "kn-math",
  "kn-units",
+ "kn-weather-lightning",
  "kn-weather-radiation",
+ "kn-weather-surface",
  "kn-weather-synoptic",
+]
+
+[[package]]
+name = "kn-weather-lightning"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
 ]
 
 [[package]]
@@ -4280,6 +4290,15 @@ dependencies = [
  "kn-math",
  "kn-units",
  "libm",
+]
+
+[[package]]
+name = "kn-weather-surface"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
+ "kn-weather-synoptic",
 ]
 
 [[package]]

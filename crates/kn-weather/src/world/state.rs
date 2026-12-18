@@ -1,12 +1,16 @@
-//! The world's weather and its cadence (`weather.md` §6, phases A, B and E; C and D come with the surface and
-//! lightning crates, plan 1.31). Phase A takes the driver's 600 s sub-steps as the clock passes them; phase B spreads
-//! each second's grid tick over that second's physics steps, a fixed slice of rows a step, all read at the tick's own
-//! time so the grid never mixes two moments; a skip takes the same sub-steps and then fills the whole grid at once.
+//! The world's weather and its cadence (`weather.md` §6, phases A to E; C and D are in [`super::phases`]). Phase A
+//! takes the driver's 600 s sub-steps as the clock passes them; phase B spreads each second's grid tick over that
+//! second's physics steps, a fixed slice of rows a step, all read at the tick's own time so the grid never mixes two
+//! moments; a skip takes the same sub-steps, filling the grid at each, and last at its end.
 
 use kn_units::{Meters, Radians, Seconds};
+use kn_weather_lightning::{LightningStrikeEvent, Target};
+use kn_weather_surface::Road;
 use kn_weather_synoptic::{Grid, Ground, Sample, Settings, SynopticDriver};
 
 use super::light::{Light, light};
+use super::phases::Pass;
+use crate::ground::Cover;
 
 /// Where the map lies on the Earth.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,8 +34,17 @@ pub struct WeatherWorld {
     pub(crate) grid: Grid,
     pub(crate) globe: Globe,
     /// The second whose tick the grid is filling, and the next row to fill.
-    tick: Seconds,
-    row: usize,
+    pub(crate) tick: Seconds,
+    pub(crate) row: usize,
+    /// The ground under each cell, row by row from the south-west, and the time it has been stepped to.
+    pub(crate) covers: Vec<Cover>,
+    pub(crate) covered: Seconds,
+    /// The road the films drain as.
+    pub(crate) road: Road,
+    /// What lightning can strike.
+    pub(crate) targets: Vec<Target>,
+    /// Strikes not yet taken.
+    pub(crate) strikes: Vec<LightningStrikeEvent>,
 }
 
 impl WeatherWorld {
@@ -57,7 +70,19 @@ impl WeatherWorld {
         if tick.value() > driver.time().value() {
             grid.evaluate(&driver, tick, 1);
         }
-        Self { driver, grid, globe, tick, row: size }
+        let covers = vec![Cover::default(); size.saturating_mul(size)];
+        Self {
+            driver,
+            grid,
+            globe,
+            tick,
+            row: size,
+            covers,
+            covered: time,
+            road: Road::default(),
+            targets: Vec::new(),
+            strikes: Vec::new(),
+        }
     }
 
     /// The time of the grid's last whole tick.
@@ -78,7 +103,7 @@ impl WeatherWorld {
         &self.grid
     }
 
-    /// One physics step ending at `time`, of `steps` a second: phase A, then this step's slice of phase B.
+    /// One physics step ending at `time`, of `steps` a second: phase A, then this step's slice of phases B, C and D.
     pub fn step(&mut self, time: Seconds, steps: u32) {
         self.driver.advance_to(time);
         let second = Seconds::new(time.value().floor());
@@ -91,16 +116,11 @@ impl WeatherWorld {
         let end = self.row.saturating_add(share).min(size);
         if self.row < end {
             self.grid.evaluate_rows(&self.driver, self.tick, self.row, end);
+            let pass = Pass { rows: (self.row, end), dt: Seconds::new(1.0), strike: true };
+            self.ground_pass(self.tick, &pass);
             self.row = end;
         }
-    }
-
-    /// Skips to `time`: the driver's sub-steps one by one, then the whole grid at `time`, its rows over `threads`.
-    pub fn skip(&mut self, time: Seconds, threads: usize) {
-        self.driver.advance_to(time);
-        self.grid.evaluate(&self.driver, time, threads);
-        self.tick = Seconds::new(time.value().floor());
-        self.row = self.grid.size();
+        self.covered = Seconds::new(self.covered.value().max(time.value()));
     }
 
     /// The weather at (`east`, `north`) on the map, from the grid.

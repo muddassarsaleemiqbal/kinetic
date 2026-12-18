@@ -15780,3 +15780,39 @@ grid and driver bit for bit as a skip to that second does, and a world saved at 
 same weather a day later. A day's probe at 50° N in early May gives a noon sun 31.5° from the zenith and 870 W/m²
 under thin cloud. The grid tick's 0.12 ms budget, WTH-19 and WTH-20 wait for the end-of-project speed pass, as the
 owner ordered.
+
+## 371. Wet roads, snow, ice and lightning: two closed-form crates and phases C and D in the facade (plan 1.31) (2026-12-18)
+
+**Context.** Plan 1.31 asks for `kn-weather-surface` (road water film, evaporation, runoff, snow and melt, black ice,
+glaze) and `kn-weather-lightning` (rolling sphere, arresters and flashover, `LightningStrikeEvent` with its channel
+seed), done when WTH-12 to 16 are green. `weather-precip.md` gives the laws and the hand values but leaves open how a
+film drains below its texture, how salt lowers the freezing point, the arrester's charge, the noise behind each draw,
+and how the grid feeds both. The weather group may use only the foundation, so the AC grid's breaker cannot be
+reached from either crate. The owner asked for decisions to be made without waiting, and for speed last.
+
+**Decision.** `kn-weather-surface` (weather rank 12) holds closed-form laws in feature files: the film's steady depth
+is Gallaway's (SI factor 0.014867 from the published 0.00338), and it drains by Gallaway read backwards above the
+texture and a straight line to nothing at half the texture's depth, which a road keeps until it dries; Penman (FAO-56
+γ, Tetens e_s) dries it; salt lowers the freezing point 0.66 K per percent brine, at most 10 K; the film's freeze and
+thaw is an energy balance on its skin; glaze on a wire is Jones (1998) with ice at 900 kg/m³; fresh snow is
+Hedstrom–Pomeroy, settling is Anderson (1976) and melt takes the pack's cold content first; runoff is a two-store Nash
+basin (2.5 h quick, 48 h slow, 0.6 quick share); wind chill is Osczevski–Bluestein. Grip (μ) belongs to `kn-tyre`,
+which reads the film. `kn-weather-lightning` (rank 10) draws each cell's ground flashes by Price & Rind (1992, 1993)
+from SplitMix counter noise keyed by seed, second, cell and flash, so replays strike alike; the stroke's peak is
+CIGRE's log-normal (31.1 kA, σ 0.484, 5 to 200 kA, one in ten positive); the rolling sphere settles ties on the lower
+id; a struck line's surge is I·Z/2 against its insulation, an arrester's charge I·T₂/ln 2 with T₂ 50 µs negative and
+230 µs positive; thunder waits on ISO 2533's sound speed. `kn-units` gains J/(m²·K) and A²·s. In `kn-weather`, now rank
+13, a cell storms above 400 J/kg with rain falling, its top rising from 6 to 12 km by 2400 J/kg, its cold cloud above
+the 0 °C level at 6.5 K/km, and it takes its share of a 100 km² storm by area; leaders start 1.5 km up. Each row the
+grid fills gives its ground a second of its weather and strikes; strikes queue for `take_strikes`, against the targets
+the game sets. A skip steps the ground in stretches ending on the driver's sub-steps and strikes nothing. Until plan
+1.32 couples the road columns and the AC grid, a road's skin is the air's temperature with 2 cm of asphalt's heat, the
+sky is the one at the map's centre, and the breaker trip and the flashover's bus are left to 1.32. Drift and
+sublimation wait for the snowplough (plan 1.32).
+
+**Effect.** WTH-12, 13, 14 (freeze state and Jones's radius), 15 (r_s, the 6.20 MV surge and the 73.8 kJ arrester) and
+16 are green against their hand values; the grip and the breaker trip in WTH-14 and 15 are checked when 1.32 couples
+them. A storm of 2400 J/kg over 20 °C ground strikes at Price & Rind's rate over ten hours. The ground is saved with
+the weather, and a day skipped in two parts on a sub-step equals one skip; after a skip the ground is close to the
+stepped one, not bit for bit. Twenty days of seeded weather lay up to 163 kg/m² of snow and a 0.54 kg/m² film with
+nothing undefined. A skip now fills the grid at each 600 s; its cost waits for the speed pass.

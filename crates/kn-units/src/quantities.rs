@@ -457,6 +457,16 @@ quantity!(
     /// Illuminance in lux (lm/m²).
     Lux, "lx"
 );
+quantity!(
+    /// A heat capacity per area in joules per square metre kelvin (J/(m²·K)): the heat a surface layer stores per
+    /// kelvin.
+    JoulesPerSquareMeterKelvin, "J/(m²·K)"
+);
+quantity!(
+    /// An action integral in ampere-squared seconds (A²·s), the specific energy a current pulse puts into each ohm it
+    /// passes through (J/Ω).
+    AmpsSquaredSeconds, "A²·s"
+);
 
 impl CubicMetersPerRadian {
     /// From a displacement per revolution in cubic centimetres (cc/rev), the catalogue unit.

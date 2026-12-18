@@ -332,7 +332,9 @@ sub-steps) and phase B (each second's grid tick spread over that second's physic
 read at the tick's own time); `skip` fills the whole grid at once and agrees with the stepped grid bit for bit at each
 whole second. `light` gives the sun, the moon, sunlight under the three decks (0.2, 0.1 and 0.02 kg/m² of water at
 full cover, Linke 3), moonlight dimmed the same way and the sky's longwave; `snapshot` is phase E. `Saved` holds the
-driver's settings, sub-step count and live systems and the grid's last tick. Phases C and D come with plan 1.31.
+driver's settings, sub-step count and live systems and the grid's last tick. Since plan 1.31 (§371, rank 13) each
+row the grid fills also steps its ground's film and snow a second and lets its storms strike; a skip steps the ground
+in 600 s stretches and strikes nothing, and `Saved` holds the ground too.
 
 ### 8.2 `--lab weather` for the agent player
 

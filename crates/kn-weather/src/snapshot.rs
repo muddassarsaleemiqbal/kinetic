@@ -1,10 +1,11 @@
-//! What drawing and sound read each frame (`weather.md` §6, phase E): one copy of the sky and the air at the camera,
-//! taken from the world without holding it.
+//! What drawing and sound read each frame (`weather.md` §6, phase E): one copy of the sky, the air and the ground at
+//! the camera, taken from the world without holding it.
 
 use kn_math::det;
 use kn_units::{Meters, Seconds};
 use kn_weather_synoptic::Sample;
 
+use crate::ground::Cover;
 use crate::world::{Light, WeatherWorld};
 
 /// The weather to draw and hear at one place and moment.
@@ -20,6 +21,8 @@ pub struct Snapshot {
     pub sun: [f64; 3],
     /// The unit vector to the moon, the same axes.
     pub moon: [f64; 3],
+    /// The water, ice and snow on the ground there.
+    pub cover: Cover,
 }
 
 impl WeatherWorld {
@@ -33,6 +36,7 @@ impl WeatherWorld {
             let (sin_a, cos_a) = det::sin_cos(light.moon.azimuth.value());
             [sin_z * sin_a, cos_z, -sin_z * cos_a]
         };
-        Some(Snapshot { time, weather, light, sun: light.sun.direction(), moon })
+        let cover = self.cover(east, north).unwrap_or_default();
+        Some(Snapshot { time, weather, light, sun: light.sun.direction(), moon, cover })
     }
 }

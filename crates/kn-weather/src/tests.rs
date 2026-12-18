@@ -61,4 +61,20 @@ fn save_and_restore_round_trip() {
     second.skip(Seconds::new(2.0 * 86_400.0), 3);
     assert_eq!(second.grid().digest(), first.grid().digest());
     assert_eq!(second.driver().digest(), first.driver().digest());
+    assert_eq!(second.covers(), first.covers());
+}
+
+/// A skip steps the ground in stretches that end on the driver's 600 s sub-steps, so a day skipped in two parts split
+/// on a sub-step equals one skip; a skip strikes nothing, and the snapshot carries the cover under the viewer.
+#[test]
+fn skips_step_the_ground_alike() {
+    let mut once = world(9);
+    once.skip(Seconds::new(86_400.0), 2);
+    let mut twice = world(9);
+    twice.skip(Seconds::new(39_600.0), 2);
+    twice.skip(Seconds::new(86_400.0), 4);
+    assert_eq!(once.covers(), twice.covers());
+    assert!(once.take_strikes().is_empty());
+    let snapshot = once.snapshot(Seconds::new(86_400.0), Meters::new(1.0), Meters::new(1.0), Meters::new(0.0));
+    assert_eq!(snapshot.unwrap().cover, once.covers()[0]);
 }

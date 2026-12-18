@@ -1,0 +1,20 @@
+//! Weather on the ground (`docs/design/weather-precip.md` §1, §2 and §4; plan 1.31).
+//!
+//! - [`film`]: the water film on a road, Gallaway's depth and its drainage.
+//! - [`evaporation`]: Penman's drying of a wet surface.
+//! - [`ice`]: black ice under road salt, freezing rain, and Jones's glaze on a wire.
+//! - [`snow`]: fresh snow's density, the pack settling, and melt by its energy balance.
+//! - [`runoff`]: a catchment's quick and slow flow to its river, and rut healing.
+//! - [`comfort`]: the wind chill.
+
+pub mod comfort;
+pub mod evaporation;
+pub mod film;
+pub mod ice;
+pub mod runoff;
+pub mod snow;
+
+pub use evaporation::{Drying, penman};
+pub use film::{Film, Road};
+pub use runoff::{Basin, Reservoir};
+pub use snow::Snowpack;

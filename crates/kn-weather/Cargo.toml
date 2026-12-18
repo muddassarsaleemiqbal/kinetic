@@ -10,7 +10,9 @@ publish.workspace = true
 [dependencies]
 kn-math.workspace = true
 kn-units.workspace = true
+kn-weather-lightning.workspace = true
 kn-weather-radiation.workspace = true
+kn-weather-surface.workspace = true
 kn-weather-synoptic.workspace = true
 
 [lints]

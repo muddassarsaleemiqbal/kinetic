@@ -43,6 +43,18 @@ impl Grid {
         &self.cells
     }
 
+    /// The ground under each cell, row by row from the south-west.
+    #[must_use]
+    pub fn grounds(&self) -> &[Ground] {
+        &self.grounds
+    }
+
+    /// The distance between cell centres.
+    #[must_use]
+    pub fn spacing(&self) -> Meters {
+        self.spacing
+    }
+
     /// The centre of cell (`column`, `row`).
     fn centre(&self, column: usize, row: usize) -> (Meters, Meters) {
         let at = |index: usize| {

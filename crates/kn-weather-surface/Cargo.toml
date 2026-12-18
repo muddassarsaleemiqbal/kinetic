@@ -1,0 +1,16 @@
+[package]
+name = "kn-weather-surface"
+version = "0.1.0"
+description = "Weather on the ground: Gallaway road water films, Penman evaporation, black ice under road salt, freezing-rain glaze on roads and wires (Jones), Hedstrom–Pomeroy fresh snow, compaction and energy-balance melt, Nash catchment runoff and wind chill."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-units.workspace = true
+kn-weather-synoptic.workspace = true
+
+[lints]
+workspace = true

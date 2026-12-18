@@ -1,7 +1,9 @@
-//! The world's weather: its cadence and the light at a place.
+//! The world's weather: its cadence, the light at a place, and the ground and the storms under it.
 
 pub mod light;
+pub mod phases;
 pub mod state;
+pub mod storms;
 
 pub use light::{Light, light, sky_clock};
 pub use state::{Globe, WeatherWorld};
