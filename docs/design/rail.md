@@ -334,6 +334,8 @@ Carbody (root rigid body, 6 DOF)
   are likely **5–6 ms a frame serial** before any rows, against `tyres-tracks-rail.md` §6.2's 4.0 ms total. **Measure
   C3 on the Ω core before building `kn-rail`**, then either re-budget it or split the train (for example at couplers
   in slack, where the joint carries no load).
+  *As measured (§347, issue #133):* C3 is built (`kn-stress` `traction::train`); the train is one solver block of
+  about 2,300 rows, about 1 s a world step and 807 MB, so it is re-built, not split, in the speed phase (#133).
 - **Contact tracking:** Each `RailBound` wheelset caches its current `(EdgeId, s)` (~16 bytes) and advances `s`
   incrementally each 240 Hz step via one Newton projection onto the spline (`< 20 ns`), crossing `TrackNode`s cleanly.
 - **Brake rigging (`catalogue/rail.md` & UIC 541-4):** Air-brake cylinder pressure from `kn-net-fluid` multiplies
@@ -363,6 +365,7 @@ Carbody (root rigid body, 6 DOF)
 | | *As built (§328)* | | A short train in the tests: four wagons through a crossover's S of two 190 m curves at 40 km/h; five hanging on the leading wagon's brakes on 2 %, couplers at `(N − k) M g sin θ` within 1 %, no creep. The 40-wagon consist is C3's. Coupler peaks match the wave solution at steps that resolve the chain (within 1.1 % at 24 kHz on stroking gears), not at 240 Hz, where the solver's compliant row damps the wave (§329, issue #129) | |
 | **RL-L1** | **Braked to a stop on a grade, held** | Static equilibrium | A wheelset braked to a stop on a 2 % grade, then held awake and disturbed | No stiction hand-off; creep as `tyres.md` L3 (`≤ 0.05 mm/min` after 10 s) |
 | **RL-C3** | **C3 on the Ω core** | Stress bench | The 42-vehicle train's step time and its wheelset contact cost | Measured before `kn-rail` is built; a wheelset `≤ 3 µs` a step |
+| | *As measured (§347)* | | 4.1 s a frame at 40 wagons, 30.8 ms at 4: the train is one dense block (issue #133); a wheelset about 37 µs a step with its rows | |
 
 ---
 

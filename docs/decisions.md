@@ -14991,3 +14991,54 @@ area: one boot of the reference person in fresh snow (`SoilKind::Snow`, Wong 200
 0.2205 m, PER-04 (b)'s 0.218 m within 1.2 %; two boots, 2^(−2/3) as far (0.139 m). It lives in the coupling crate,
 because the person's own crates may not depend on the terrain's. The footprint's `PatchCommit` into a terrain
 world, and mud's walking drag (PER-04 (c)), are not done here.
+
+## 347. Traction stress scene C3 is built; the train is one dense solver block (2026-12-18)
+
+C3 (`tyres-tracks-rail.md` §6.1) is in `kn-stress` as `traction::train`, with its bench (`examples/traction.rs`).
+
+**The track.** A level 700 m approach, then six turnouts 50 m apart, each with a 1:9 lead (190 m for 30 m) into a
+siding. Every turnout is set for the straight route: at 60 km/h a 190 m curve with no cant asks 1.46 m/s², and RL-06
+takes such a route at 40 km/h. Then a run-out that falls into a 1.5 % grade over a 300 m vertical curve, so there is no
+kink in the grade.
+
+**The vehicles.**
+- Two Co'Co' locomotives of 135 t, 22 m long.
+- Forty four-axle wagons of 90 t (22.5 t an axle, EN 15528's category D), 15 m long.
+- Each vehicle is a carbody on two bogie frames turning on centre pins, its wheelsets in the frames' axle boxes, with
+  no suspension springs (as the RL-04 to RL-06 test wagons ride).
+- The masses of wheelsets and frames are estimates for vehicles of their kind.
+- Couplers and draft gear are RL-06's.
+
+**The brake.** One pneumatic network for the whole train:
+- each vehicle carries its pipe, a P distributor, a 150 L auxiliary and a 9 L control reservoir, and 16 L of cylinder;
+- hoses join the vehicles and part with their knuckle;
+- the emergency valve is a 32 mm opening at the front;
+- each bogie has a rigging with 17.8 kN on each of four cast-iron blocks a wheelset at 3.8 bar, the same block force as
+  the rigging case's hand values.
+
+The emergency opens once the last wheelset is past the vertical curve.
+
+**What a short run does.** With 4 wagons the train runs through the ladder at 60 km/h. Its emergency opens 42 s in, and
+it stops 59 s later on the grade (cast iron at speed against the grade's 0.147 m/s²). Every cylinder ends at 3.8 bar.
+The largest coupler forces are 111 kN pulling and 106 kN pushing, no knuckle shears, and no wheelset leaves the straight
+route. Standing on its brakes, it creeps 0.026 mm in 10 s (RL-06's limit is 0.5 mm). The hashes agree on one thread and
+on many, at 4 wagons and at 40.
+
+**What it costs.**
+
+| Train | Traction share | Whole frame | Peak memory |
+| --- | --- | --- | --- |
+| 40 wagons (1×) | 27.6 ms | 4,141 ms | 807 MB |
+| 4 wagons | 4.1 ms | 30.8 ms | not measured |
+
+The budget is 0.5 ms for traction, 4.0 ms for the whole frame and 3 MB. The cause is the one `rail.md` §7 foresaw. The
+couplers join every vehicle's rows into one dense block: 369 rows at 4 wagons, 793 at 12, about 2,300 at 40. Assembling
+that block keeps a whole `n × n` part per tree, and solving it grows as `n³`.
+
+**The decision.** The train is not split and the budget is not loosened. Splitting at couplers in slack would change
+the physics whenever a coupler is loaded, which "everything real" (ADR 0177) forbids. Issue #133 records the measurement
+and the exact remedy: a solve that uses the train's block-tridiagonal structure. It is for the speed phase the owner set,
+after the remaining plan work.
+
+**Not done yet.** C3's 2×, 4× and 8× tiers would be several trains on parallel tracks, and they wait for #133. So does
+C3's full 40-wagon run to the stop, which takes about ten hours at today's cost.

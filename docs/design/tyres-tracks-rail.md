@@ -345,6 +345,10 @@ solver rows each contact adds, so they were 2–9× optimistic:
   is 1.0 ms a step, so C3's bodies are likely **5–6 ms a frame serial** before any rows, against the 4.0 ms total
   budget. **Measure C3 on the Ω core before building `kn-rail`**, then re-budget it or plan to split the train
   (`rail.md` §7).
+  *As measured (2026-12-18, `docs/decisions.md` §347):* C3 built in `kn-stress` (`traction::train`, bench
+  `examples/traction.rs`): **4.1 s a frame** and 807 MB at 1×, 30.8 ms with 4 wagons; the train is one dense solver
+  block of about 2,300 rows (issue #133), and a wheelset is about 37 µs a step with its rows. Hashes agree on one
+  thread and many.
 
 The tyre, track and rail budget in `consistency.md` §3.1 (0.40 ms average, 0.70 ms worst) therefore holds **only with
 LOD** (about ten vehicles at full detail near the player, LOD1 single-sample contacts at 60 Hz for the rest) **and a

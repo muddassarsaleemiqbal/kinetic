@@ -8,6 +8,7 @@
 //! - [`fuzz`]: seeded random cases and their invariants (`just fuzz`).
 //! - [`save`]: a scene saved part way through and read back goes on bit for bit (plan 1.06).
 //! - [`machines`]: the machines' benches and monster scenes M1 to M5 (plan 1.19), outside the core gate's scenes.
+//! - [`traction`]: the traction monster scenes (`tyres-tracks-rail.md` §6, plan 1.14), outside the core gate's scenes.
 //!
 //! A layer of its own above the coupling (plan, section 19.2): it uses the physics and networks layers and
 //! `kn-couple`, and no Bevy, so the bench, the fuzzer and the game's stress lab share it.
@@ -30,6 +31,7 @@ mod scene;
 mod scenes;
 mod stage;
 pub mod terrain;
+pub mod traction;
 
 pub use composite::{Composite, Part};
 pub use couple::{Coupled, Grouped};
