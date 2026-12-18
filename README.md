@@ -71,6 +71,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-couple-machines` | The machines on the world: a driveline's rows, couplings and shaft drives on a world's hinges; an engine's intake air from the atmosphere. |
 | | `kn-couple-machines` | The machines on the world: a driveline's rows, couplings and shaft drives on a world's hinges; an engine's intake air from the atmosphere; a pack and a synchronous machine on a network by the Norton handoff. |
 | | `kn-couple-machines` | The machines on the world: a driveline's rows, couplings and shaft drives on a world's hinges; an engine's intake air from the atmosphere; a pack and a synchronous machine on a network by the Norton handoff; each machine's power balance for the flow view. |
+| | `kn-couple-air-water` | The air on the multibody world: each body's aero wrench, its stiff part as implicit damping, the cooling path's air through the radiators, and rotors on their spinning shafts with a freewheel. |
 | | `kn-couple-lod` | The one 240 Hz step driver: the world and its coupled domains in their fixed phases. |
 | stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`); the terrain's and the machines' benches and scenes. |
 | game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers. |
