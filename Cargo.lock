@@ -4264,6 +4264,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-weather"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
+ "kn-weather-radiation",
+ "kn-weather-synoptic",
+]
+
+[[package]]
 name = "kn-weather-radiation"
 version = "0.1.0"
 dependencies = [

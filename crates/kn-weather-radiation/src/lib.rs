@@ -1,6 +1,8 @@
 //! Sun, sky and radiation (`docs/design/weather-radiation.md`; plan 1.30).
 //!
 //! - [`sun`]: the sun's position from the simulation clock and the place (Meeus 1998, ch. 25 and 28).
+//! - [`moon`]: the moon's position, phase and light (the Astronomical Almanac's low-precision series; Krisciunas &
+//!   Schaefer 1991).
 //! - [`air`]: the sunlight above the air and the air mass it crosses (Spencer 1971; Kasten & Young 1989).
 //! - [`clear`] and [`cloud`]: global, direct and diffuse sunlight under a clear sky (Ineichen & Perez 2002) and
 //!   through three cloud layers (Stephens 1978; Kasten & Czeplak 1980).
@@ -15,6 +17,7 @@ pub mod clear;
 pub mod cloud;
 pub mod ground;
 pub mod moist;
+pub mod moon;
 pub mod plane;
 pub mod sky;
 pub mod sun;
@@ -23,6 +26,7 @@ pub mod surface;
 pub use clear::Irradiance;
 pub use cloud::CloudLayer;
 pub use ground::{Column, Surroundings, Wetness};
+pub use moon::Moon;
 pub use plane::Plane;
 pub use sun::{Place, Sun};
 pub use surface::Exposure;

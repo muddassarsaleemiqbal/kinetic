@@ -1,0 +1,119 @@
+//! The world's weather and its cadence (`weather.md` §6, phases A, B and E; C and D come with the surface and
+//! lightning crates, plan 1.31). Phase A takes the driver's 600 s sub-steps as the clock passes them; phase B spreads
+//! each second's grid tick over that second's physics steps, a fixed slice of rows a step, all read at the tick's own
+//! time so the grid never mixes two moments; a skip takes the same sub-steps and then fills the whole grid at once.
+
+use kn_units::{Meters, Radians, Seconds};
+use kn_weather_synoptic::{Grid, Ground, Sample, Settings, SynopticDriver};
+
+use super::light::{Light, light};
+
+/// Where the map lies on the Earth.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Globe {
+    /// The map's latitude.
+    pub latitude: Radians,
+    /// The map's longitude.
+    pub longitude: Radians,
+}
+
+impl Default for Globe {
+    fn default() -> Self {
+        Self { latitude: Radians::new(50.0_f64.to_radians()), longitude: Radians::new(0.0) }
+    }
+}
+
+/// The weather over one world.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WeatherWorld {
+    pub(crate) driver: SynopticDriver,
+    pub(crate) grid: Grid,
+    pub(crate) globe: Globe,
+    /// The second whose tick the grid is filling, and the next row to fill.
+    tick: Seconds,
+    row: usize,
+}
+
+impl WeatherWorld {
+    /// A world's weather at time 0: a driver from `settings`, and a grid of `size` × `size` cells `spacing` apart
+    /// over `grounds` (row by row from the south-west), filled.
+    #[must_use]
+    pub fn new(settings: Settings, globe: Globe, size: usize, spacing: Meters, grounds: Vec<Ground>) -> Self {
+        let driver = SynopticDriver::new(settings);
+        Self::from_driver(driver, globe, Seconds::new(0.0), (size, spacing, grounds))
+    }
+
+    /// A world's weather from a driver at `time` (its grid's last whole tick), the grid of `size` × `size` cells
+    /// `spacing` apart over `grounds` filled at that tick.
+    #[must_use]
+    pub fn from_driver(
+        driver: SynopticDriver,
+        globe: Globe,
+        time: Seconds,
+        (size, spacing, grounds): (usize, Meters, Vec<Ground>),
+    ) -> Self {
+        let mut grid = Grid::new(size, spacing, grounds, &driver);
+        let tick = Seconds::new(time.value().floor());
+        if tick.value() > driver.time().value() {
+            grid.evaluate(&driver, tick, 1);
+        }
+        Self { driver, grid, globe, tick, row: size }
+    }
+
+    /// The time of the grid's last whole tick.
+    #[must_use]
+    pub fn tick(&self) -> Seconds {
+        self.tick
+    }
+
+    /// The driver.
+    #[must_use]
+    pub fn driver(&self) -> &SynopticDriver {
+        &self.driver
+    }
+
+    /// The grid.
+    #[must_use]
+    pub fn grid(&self) -> &Grid {
+        &self.grid
+    }
+
+    /// One physics step ending at `time`, of `steps` a second: phase A, then this step's slice of phase B.
+    pub fn step(&mut self, time: Seconds, steps: u32) {
+        self.driver.advance_to(time);
+        let second = Seconds::new(time.value().floor());
+        if second.value() > self.tick.value() {
+            self.tick = second;
+            self.row = 0;
+        }
+        let size = self.grid.size();
+        let share = size.div_ceil(usize::try_from(steps.max(1)).unwrap_or(1));
+        let end = self.row.saturating_add(share).min(size);
+        if self.row < end {
+            self.grid.evaluate_rows(&self.driver, self.tick, self.row, end);
+            self.row = end;
+        }
+    }
+
+    /// Skips to `time`: the driver's sub-steps one by one, then the whole grid at `time`, its rows over `threads`.
+    pub fn skip(&mut self, time: Seconds, threads: usize) {
+        self.driver.advance_to(time);
+        self.grid.evaluate(&self.driver, time, threads);
+        self.tick = Seconds::new(time.value().floor());
+        self.row = self.grid.size();
+    }
+
+    /// The weather at (`east`, `north`) on the map, from the grid.
+    #[must_use]
+    pub fn weather(&self, east: Meters, north: Meters) -> Option<Sample> {
+        self.grid.at(east, north)
+    }
+
+    /// The light at (`east`, `north`) and `height` at `time`, under the grid's weather there.
+    #[must_use]
+    pub fn light(&self, time: Seconds, east: Meters, north: Meters, height: Meters) -> Option<Light> {
+        let weather = self.weather(east, north)?;
+        let calendar = &self.driver.settings().calendar;
+        Some(light(calendar, time, self.globe.latitude, self.globe.longitude, height, &weather))
+    }
+}

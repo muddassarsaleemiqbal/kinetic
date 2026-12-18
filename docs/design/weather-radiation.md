@@ -310,6 +310,12 @@ clear October days on a 10 °C subsoil the bridge crosses 0 °C at 8.5 h into th
 deck with no asphalt can freeze after the road. A ten-minute step lands within 0.1 K of one-minute steps. Water skin
 and the 256 × 256 grid come with the moving weather (part 3).
 
+**As built (2026-12-18, plan 1.30 part 4; `docs/decisions.md` §370).** `moon::Moon::at` gives the moon's zenith,
+azimuth, phase angle, lit fraction, distance and illuminance at the ground from the Astronomical Almanac's
+low-precision series (within 0.3° of Meeus example 47.a), Meeus ch. 48 for the phase and Krisciunas & Schaefer (1991)
+for its brightness, with 0.172 mag of extinction per air mass; illuminance is the new `kn_units::Lux`. The facade
+reads the sun on the calendar's day of the real year at the game's hour, and the moon on the game clock.
+
 ---
 
 ## 5. Validation cases and edge cases

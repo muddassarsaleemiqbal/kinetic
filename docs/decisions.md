@@ -15752,3 +15752,31 @@ half a day to a day, and dry spells under highs. Not yet built, and recorded as 
 for any wind, the sea breeze, the skip's accumulated totals, the forecast and the packed f32 cell (the grid holds f64
 samples, 256² of them about 7 MB, as narrowing needs a checked helper). The grid-tick budget, WTH-19 and WTH-20 wait
 for the end-of-project speed pass, as the owner ordered.
+
+## 370. The weather's front door and the moon: the sun on the season's clock, the moon on the game's (plan 1.30, part 4) (2026-12-18)
+
+**Context.** `weather.md` §8.1 asks for a thin `kn-weather` facade with a five-phase scheduler, save and restore,
+air and light queries and a snapshot for drawing and sound, and `weather-radiation.md` asks for the moon among the
+sky's lights. The game's year is 112 days by default, so a sun read on the game's own clock would run through the
+seasons four times too slowly, and a moon read on a clock that jumps a real-year day at each game midnight would leap
+a twelfth of its cycle every night. The owner asked for decisions to be made without waiting, and for speed last.
+
+**Decision.** The moon follows the Astronomical Almanac's low-precision series for its place (within 0.3° of
+Meeus example 47.a), Meeus ch. 48 for its phase, and Krisciunas & Schaefer (1991) for its light at the ground, with
+0.172 mag of extinction per air mass; `kn-units` gains `Lux`. The sun is read on a sky clock of the calendar's day of
+the real year and the game's hour, so the sky keeps the short year's season and its noon; the moon runs on the game
+clock day for day, so it waxes smoothly. The two can disagree on where the moon stands from the sun, which a player
+cannot check against a calendar in the world. The grid's three decks carry 0.2, 0.1 and 0.02 kg/m² of water at full
+cover (the middle of each deck's range), the air a Linke turbidity of 3 (Ineichen & Perez 2002, clean temperate air),
+and moonlight is dimmed by the share of unit sunlight the same decks let through. `WeatherWorld` runs phase A (the
+driver's 600 s sub-steps as the clock passes them), phase B (each second's grid tick spread over that second's physics
+steps, a fixed slice of rows a step, all read at the tick's own time) and phase E (`snapshot`); phases C and D come
+with the surface and lightning crates (plan 1.31). Its saved state is the driver's settings, sub-step count, live
+systems and the grid's last whole tick, as the grid is a pure function of those and the ground. Building it found the
+driver's spin-up one sub-step long (it had already taken the step that starts at 600 s at time 0); that is fixed.
+
+**Effect.** WTH-01 to 11 are green and the 24 h skip matches the ticks: stepping at 60 Hz for three seconds leaves the
+grid and driver bit for bit as a skip to that second does, and a world saved at an odd time and restored runs to the
+same weather a day later. A day's probe at 50° N in early May gives a noon sun 31.5° from the zenith and 870 W/m²
+under thin cloud. The grid tick's 0.12 ms budget, WTH-19 and WTH-20 wait for the end-of-project speed pass, as the
+owner ordered.

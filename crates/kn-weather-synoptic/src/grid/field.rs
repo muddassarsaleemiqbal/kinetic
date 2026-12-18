@@ -85,6 +85,24 @@ impl Grid {
         self.cells = cells;
     }
 
+    /// Fills rows `first` up to (not including) `end` for `time`, on this thread: one share of a tick spread over
+    /// the physics steps.
+    pub fn evaluate_rows(&mut self, driver: &SynopticDriver, time: Seconds, first: usize, end: usize) {
+        let size = self.size;
+        if self.cells.len() != self.grounds.len() {
+            self.cells.resize(self.grounds.len(), Sample::default());
+        }
+        for row in first..end.min(size) {
+            for column in 0..size {
+                let index = row * size + column;
+                let (east, north) = self.centre(column, row);
+                if let (Some(ground), Some(cell)) = (self.grounds.get(index).copied(), self.cells.get_mut(index)) {
+                    *cell = sample(driver, time, east, north, ground);
+                }
+            }
+        }
+    }
+
     /// The weather at (`east`, `north`), blended from the four nearest cell centres (the kind from the nearest),
     /// clamped to the grid's edge.
     #[must_use]

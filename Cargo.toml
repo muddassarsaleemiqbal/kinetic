@@ -32,6 +32,7 @@ kn-fatigue = { path = "crates/kn-fatigue" }
 kn-corrosion = { path = "crates/kn-corrosion" }
 kn-wear = { path = "crates/kn-wear" }
 kn-fault = { path = "crates/kn-fault" }
+kn-weather = { path = "crates/kn-weather" }
 kn-weather-radiation = { path = "crates/kn-weather-radiation" }
 kn-weather-synoptic = { path = "crates/kn-weather-synoptic" }
 kn-couple-damage = { path = "crates/kn-couple-damage" }

@@ -59,12 +59,12 @@ pub struct SynopticDriver {
 }
 
 impl SynopticDriver {
-    /// A driver at the game's time 0, after three days of spin-up.
+    /// A driver at the game's time 0, after ten days of spin-up (its last sub-step starts at time 0).
     #[must_use]
     pub fn new(settings: Settings) -> Self {
         let mut driver = Self { settings, steps: 0, systems: Vec::new() };
         driver.step();
-        while driver.steps <= SPIN_UP {
+        while driver.steps < SPIN_UP {
             driver.step();
         }
         driver
@@ -76,6 +76,21 @@ impl SynopticDriver {
         let mut systems = systems;
         systems.truncate(MAX_SYSTEMS);
         Self { settings, steps: SPIN_UP, systems }
+    }
+
+    /// A driver from its saved parts: what it was built from, the sub-steps it had taken since its spin-up began, and
+    /// its live systems.
+    #[must_use]
+    pub fn from_parts(settings: Settings, steps: u64, systems: Vec<PressureSystem>) -> Self {
+        let mut systems = systems;
+        systems.truncate(MAX_SYSTEMS);
+        Self { settings, steps, systems }
+    }
+
+    /// The sub-steps taken since the spin-up began, for saving.
+    #[must_use]
+    pub fn steps(&self) -> u64 {
+        self.steps
     }
 
     /// What it was built from.

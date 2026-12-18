@@ -453,6 +453,10 @@ quantity!(
     /// An attenuation or extinction coefficient in reciprocal metres (1/m).
     PerMeter, "1/m"
 );
+quantity!(
+    /// Illuminance in lux (lm/m²).
+    Lux, "lx"
+);
 
 impl CubicMetersPerRadian {
     /// From a displacement per revolution in cubic centimetres (cc/rev), the catalogue unit.

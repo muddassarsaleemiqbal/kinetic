@@ -1,0 +1,17 @@
+[package]
+name = "kn-weather"
+version = "0.1.0"
+description = "The weather's front door: the world's weather stepped in its phases, queries for the air and the light at a place, a snapshot for drawing and sound, and save and restore."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-units.workspace = true
+kn-weather-radiation.workspace = true
+kn-weather-synoptic.workspace = true
+
+[lints]
+workspace = true

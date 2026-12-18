@@ -326,6 +326,14 @@ depend on one another — editing lightning surge clamping never rebuilds solar 
 | `kn-couple-weather` | Connects `kn-weather` to `kn-atmo`, `kn-water-surface`, `kn-terrain`, `kn-tyre`/`kn-rail`, `kn-net-*` (AC faults, heat, DC ingress, PV), `kn-engine`/`kn-storage`, `damage-wear` and `sensor_air_data`. | `atmo_link/`, `terrain_link/`, `net_link/`, `vehicle_link/`, `lightning_link/` |
 | `kn-lab-weather` | Bevy `--lab weather` interactive benches, live synoptic map, sky/cloud/rain/lightning preview, point-and-read inspector & F3 budget panel. | `benches/`, `overlay/`, `hud/`, `sim/` |
 
+**As built (2026-12-18, plan 1.30 part 4; `docs/decisions.md` §370).** `kn-weather` is weather rank 12, above
+`kn-weather-synoptic` (11) and `kn-weather-radiation` (10). `WeatherWorld` runs phase A (the driver's 600 s
+sub-steps) and phase B (each second's grid tick spread over that second's physics steps, a fixed slice of rows a step,
+read at the tick's own time); `skip` fills the whole grid at once and agrees with the stepped grid bit for bit at each
+whole second. `light` gives the sun, the moon, sunlight under the three decks (0.2, 0.1 and 0.02 kg/m² of water at
+full cover, Linke 3), moonlight dimmed the same way and the sky's longwave; `snapshot` is phase E. `Saved` holds the
+driver's settings, sub-step count and live systems and the grid's last tick. Phases C and D come with plan 1.31.
+
 ### 8.2 `--lab weather` for the agent player
 
 `kinetic --lab weather` opens six interactive benches (`1`–`6`, `[`/`]` scale, `R` reset, `T` scrubs time of day/season,

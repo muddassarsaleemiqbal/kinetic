@@ -1,7 +1,7 @@
 [package]
 name = "kn-weather-radiation"
 version = "0.1.0"
-description = "Sun and sky: the Meeus solar position, Kasten–Young air mass, Ineichen–Perez clear sky, cloud attenuation, HDKR irradiance on tilted surfaces, Brutsaert sky longwave, moist air, surface energy balance, and soil, road and bridge columns with dew, frost and ice."
+description = "Sun and sky: the Meeus solar position, Kasten–Young air mass, Ineichen–Perez clear sky, cloud attenuation, HDKR irradiance on tilted surfaces, Brutsaert sky longwave, moist air, surface energy balance, soil, road and bridge columns with dew, frost and ice, and the moon's place, phase and light."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
