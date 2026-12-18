@@ -23,6 +23,14 @@ pub struct Step {
     pub current: f64,
     /// The heat it made, W, over the step.
     pub heat: f64,
+    /// Its equilibrium (open-circuit, without hysteresis) voltage over the step, V: `E_oc`, so `E_oc · current` is the
+    /// power its chemistry gave.
+    pub equilibrium: f64,
+    /// Of `heat`, the reversible (entropic) part `−I T dU/dT`, W.
+    pub reversible: f64,
+    /// The rate its charge fell, A: the current through its chemistry less what a charge loses to side reactions
+    /// (its charge efficiency), plus its self-discharge.
+    pub drained: f64,
 }
 
 /// One cell's state.
@@ -128,20 +136,22 @@ impl Cell {
     /// Advances it over `dt` seconds carrying `current` at its terminals (discharge positive).
     pub fn advance(&mut self, spec: &CellSpec, current: f64, dt: f64) -> Step {
         if self.frozen {
-            return Step { terminal: 0.0, current: 0.0, heat: 0.0 };
+            return Step { terminal: 0.0, current: 0.0, heat: 0.0, equilibrium: 0.0, reversible: 0.0, drained: 0.0 };
         }
         let (e_t, r_t) = self.companion(spec, dt);
         let terminal = e_t - r_t * current;
         let i = current + terminal * self.short;
         let t = self.temperature;
         let u = self.equilibrium(spec);
-        let heat = i * (u - terminal) - i * t * spec.ocv.entropic(t) + terminal * terminal * self.short;
+        let reversible = -i * t * spec.ocv.entropic(t);
+        let heat = i * (u - terminal) + reversible + terminal * terminal * self.short;
         let z = spec.impedance(t, self.resistance_scale * self.growth);
         let a1 = kn_math::det::exp(-dt / z.tau1);
         let a2 = kn_math::det::exp(-dt / z.tau2);
         self.v1 = a1 * self.v1 + z.r1 * (1.0 - a1) * i;
         self.v2 = a2 * self.v2 + z.r2 * (1.0 - a2) * i;
         let q = self.capacity(spec);
+        let mut drained = 0.0;
         if q > 0.0 {
             let stored = if i < 0.0 { i * spec.charge_efficiency } else { i };
             let leak = spec.self_discharge
@@ -149,6 +159,7 @@ impl Cell {
                 * kn_math::det::max(self.wells.total(), 0.0);
             let reference = spec.capacity.value() * self.capacity_scale;
             self.wells.advance(spec.wells.as_ref(), stored / q + leak, i / reference, dt);
+            drained = stored + leak * q;
         }
         let rate = kn_math::det::max(spec.hysteresis_rate * i.abs() / kn_math::det::max(q, f64::MIN_POSITIVE), 0.0);
         let s = if i > 0.0 {
@@ -159,7 +170,7 @@ impl Cell {
             0.0
         };
         self.h = s + (self.h - s) * kn_math::det::exp(-rate * dt);
-        Step { terminal, current: i, heat }
+        Step { terminal, current: i, heat, equilibrium: u, reversible, drained }
     }
 
     /// Its temperature, K.

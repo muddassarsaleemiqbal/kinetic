@@ -36,6 +36,8 @@ pub struct PackReading {
     pub current: Amps,
     /// Its terminal voltage at the step's end, as the pack reports it.
     pub voltage: Volts,
+    /// Its terminal voltage at the step's end, as the network solved it (positive terminal less negative).
+    pub network: Volts,
 }
 
 impl PackLink {
@@ -63,10 +65,15 @@ impl PackLink {
 
     /// After the network's step: advances the pack over `dt` with the current the network gave it.
     pub fn after(&self, net: &Network<f64>, pack: &mut Pack, dt: Seconds) -> PackReading {
-        let current = net.get(self.handle).and_then(|n| n.currents().first().copied()).unwrap_or(0.0);
+        let element = net.get(self.handle);
+        let current = element.and_then(|n| n.currents().first().copied()).unwrap_or(0.0);
         let current = if current.is_finite() { current } else { 0.0 };
+        let network = element.map_or(0.0, |n| {
+            let v = n.potentials();
+            v.first().copied().unwrap_or(0.0) - v.get(1).copied().unwrap_or(0.0)
+        });
         let voltage = pack.advance(Amps::new(current), dt);
-        PackReading { current: Amps::new(current), voltage }
+        PackReading { current: Amps::new(current), voltage, network: Volts::new(network) }
     }
 }
 

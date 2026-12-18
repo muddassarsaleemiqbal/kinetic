@@ -16,7 +16,7 @@ pub mod grid;
 pub mod intake;
 
 pub use drivetrain_link::DrivelineLink;
-pub use flow::{EngineMeter, Loss, MachineMeter, PowerBalance};
+pub use flow::{EngineMeter, Loss, MachineMeter, PackMeter, PowerBalance};
 pub use grid::{GeneratorLink, PackLink, PackReading, Terminal};
 pub use intake::{IntakeAir, IntakeMouth, intake_air};
 

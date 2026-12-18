@@ -14201,3 +14201,41 @@ could only push a wheelset that is already guided by its own flange.
 **Decision.** No check-rail row for now. It comes together with the crossing's gap (the running rail breaking over the
 frog's throat and the nose beyond it) and the wheelset's back-to-back distance, so that it guards against a fall that
 can happen. Tracked as issue #128; the turnout test (§319) runs over a switch with continuous rails.
+
+## 322. A pack's `PowerBalance`: `kn-storage` keeps its books each step, the meter reads them against the network's terminals (plan 1.19, part 10) (2026-12-18)
+
+**Chosen** (`kn-storage/src/pack/power.rs`, `cell/state.rs`; `kn-couple-machines/src/flow/pack.rs`). §309 left a
+pack's balance open until the pack kept its chemistry's power and its heat. Each step `Pack::advance` now keeps a
+`Power`: the chemistry's `Σ E_oc,k i_k` (each cell's equilibrium voltage, Bernardi et al. 1985's `U`, times the current
+through its chemistry, a short's and a bleed's included); the charge lost to side reactions and self-discharge at
+`E_oc` (`Σ E_oc (i_drained − i)`: a charge's `1 − η` and the leak); the cells' heat, and of it the reversible
+`−i T dU/dT` and the decomposition reactions'; the bleed resistors' heat; the pre-charge resistor's `R I²`; and the
+terminals' `V I`. `Step` carries the three new terms its cell already computed (`equilibrium`, `reversible`,
+`drained`). `PackMeter` puts them in the flow view's terms: in and out, `V I` with the voltage **the network solved**
+across the pack's link (`PackReading::network`, new), split by the current's sign; losses `Loss::Cell` (new), the bleed
+and pre-charge resistors as `Loss::Copper`, the side reactions as `Loss::Side` (new); stored, the chemistry's energy's
+rate, `−(Σ E_oc i + side + reversible + reactions)` (the reaction's enthalpy, so the reversible heat has its source).
+
+**Why the stored rate is the chemistry's, not the state's change.** Counting the store by its state (`∫ U dq` of the
+wells) would also catch what the model loses without heat, but needs the OCV table integrated per cell per step; the
+current-based rate is exact to the model's own terms and costs four multiplies a cell. What it does not see is
+recorded below.
+
+**What the residual checks.** Bernardi's balance closes cell by cell by construction; what is left is the network's
+terminal voltage against the pack's own and any heat the books miss. Writing the meter found one: the pack read its
+pre-charge resistor **after** the BMS checked the step, so on the step pre-charge finished (or a fault opened the
+contactors from pre-charge) it reported its terminal without the resistor's drop the network had been stamped with.
+`advance` now reads the resistor the step was stamped with. No validated case moves (they read the cells, not that
+step's terminal).
+
+**Not in the books** (the model's own gaps, shown here so the flow view does not hide them): the side reactions' and
+self-discharge's energy leaves the chemistry but does not heat the cells; a lead-acid charge pushed past full is
+gassed away by the wells' clamp, and a counted cell's charge below its over-discharge floor stops, neither counted.
+
+**Checked:** in `kn-storage`, a six-cell NMC pack that pre-charges, bleeds two cells, carries a 10 Ω short and is
+discharged then charged at 1 C closes every step to 1e-9 of its chemistry's power; charging at 1 C its side loss is
+`E_oc ((1 − η)|I| + s q z)` a cell by hand to 1e-6. Through the network (`kn-couple-machines`): a full six-cell pack
+charging one at 85 % (BMS, pre-charge, two bleeding cells, a 20 Ω short) over a 50 mΩ cable for 20 s; the full pack
+gives 115.72 W (cell heat 0.55, side 0.003, stored −116.28), the other takes 114.62 W (cell heat 2.99, copper 1.03, side
+0.56, stored 110.03), unaccounted 2e-13 and 3e-13 W, and the first's output is the second's input and the cable's `I² R`
+to 1e-9. The engine meter's tolerance is 1 % (MECH-05's); the pack's residual is ten orders under it.

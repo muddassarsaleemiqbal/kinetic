@@ -7,12 +7,14 @@
 //! (`thermal`); a lithium-ion pack's cells can run away (`lithium::runaway`).
 
 mod bms;
+mod power;
 mod spread;
 #[cfg(test)]
 mod tests;
 mod thermal;
 
 pub use bms::{Bms, Contactors, Fault};
+pub use power::Power;
 pub use spread::SplitMix64;
 pub use thermal::Thermal;
 
@@ -38,6 +40,8 @@ pub struct Pack {
     bms: Option<Bms>,
     current: f64,
     to_coolant: f64,
+    #[serde(default)]
+    power: Power,
     #[serde(skip)]
     scratch: Vec<(f64, f64)>,
 }
@@ -62,6 +66,7 @@ impl Pack {
             bms: None,
             current: 0.0,
             to_coolant: 0.0,
+            power: Power::default(),
             scratch: Vec::with_capacity(count),
             spec,
         }
@@ -118,9 +123,13 @@ impl Pack {
         let open = self.companion(Seconds::new(dt)).is_none();
         let i = if open { 0.0 } else { current.value() };
         let bleed = self.bms.as_ref().map_or(f64::INFINITY, |b| b.bleed);
+        // The pre-charge resistor the step was stamped with (`companion`), read before the BMS may finish pre-charge.
+        let extra =
+            self.bms.as_ref().map_or(0.0, |b| if b.contactors == Contactors::Precharge { b.precharge } else { 0.0 });
         let lithium = self.spec.chemistry != Chemistry::LeadAcid;
         let ah = self.spec.capacity.to_amp_hours();
         let mut total = 0.0;
+        let mut power = Power::default();
         for (((((cell, v), q), r), &bleeding), aged) in self
             .cells
             .iter_mut()
@@ -135,7 +144,9 @@ impl Pack {
             *v = step.terminal;
             *q = step.heat;
             if lithium {
-                *q += r.advance(&GRAPHITE, ah, cell.temperature(), dt);
+                let reactions = r.advance(&GRAPHITE, ah, cell.temperature(), dt);
+                *q += reactions;
+                power.reactions += reactions;
             }
             if let Some(law) = &self.ageing
                 && aged.gather(law, ah, cell.temperature(), step.current, dt)
@@ -144,6 +155,11 @@ impl Pack {
                 cell.set_ageing(fade, growth);
             }
             total += step.terminal;
+            power.chemical += step.equilibrium * step.current;
+            power.side += step.equilibrium * (step.drained - step.current);
+            power.heat += *q;
+            power.reversible += step.reversible;
+            power.bleed += step.terminal * b;
         }
         self.to_coolant = self.thermal.step(&mut self.temperatures, &self.heat, dt, &mut self.scratch);
         for (cell, &t) in self.cells.iter_mut().zip(&self.temperatures) {
@@ -154,9 +170,17 @@ impl Pack {
             b.balance(&self.volts, i, &mut self.bleeding);
         }
         self.current = i;
-        let extra =
-            self.bms.as_ref().map_or(0.0, |b| if b.contactors == Contactors::Precharge { b.precharge } else { 0.0 });
-        Volts::new(total - extra * i)
+        let terminal = total - extra * i;
+        power.precharge = extra * i * i;
+        power.terminal = terminal * i;
+        self.power = power;
+        Volts::new(terminal)
+    }
+
+    /// Its books over the last step: what its chemistry gave, its heat and where else its energy went.
+    #[must_use]
+    pub const fn power(&self) -> Power {
+        self.power
     }
 
     /// The cells' spec.

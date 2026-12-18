@@ -11,6 +11,13 @@
 //!   rate; out, `Re Σ V I*` at its terminals; lost, the stator's copper `Σ |I|² R_a` and the slip power its amortisseur
 //!   takes, `D (ω_e − ω_ref)` per unit times `ω_m` (its damping). Its flux linkages' stored energy is not a state of the
 //!   model (the classical EMF behind `X″`), so its rate is zero.
+//! - **A pack** ([`PackMeter`]): in and out, `V I` at its terminals as the network solved them; lost, its cells' heat,
+//!   its bleed and pre-charge resistors (copper) and the charge its cells lost to side reactions; the stored rate, its
+//!   chemistry's from its own books (`kn_storage::pack::Power`).
+
+mod pack;
+
+pub use pack::PackMeter;
 
 use kn_electric_machine::synchronous::SyncMachine;
 use kn_engine::engine::{Books, Outputs};
@@ -35,12 +42,25 @@ pub enum Loss {
     Copper,
     /// Slip power in an amortisseur's bars.
     Damper,
+    /// A cell's heat: Joule, polarisation, hysteresis, reversible, a short's and its decomposition reactions'.
+    Cell,
+    /// Charge lost to side reactions and self-discharge.
+    Side,
 }
 
 impl Loss {
     /// Every kind, in the order a balance keeps them.
-    pub const ALL: [Self; 7] =
-        [Self::Friction, Self::Wall, Self::Exhaust, Self::Blowby, Self::Unburnt, Self::Copper, Self::Damper];
+    pub const ALL: [Self; 9] = [
+        Self::Friction,
+        Self::Wall,
+        Self::Exhaust,
+        Self::Blowby,
+        Self::Unburnt,
+        Self::Copper,
+        Self::Damper,
+        Self::Cell,
+        Self::Side,
+    ];
 
     /// Its name on a panel.
     #[must_use]
@@ -53,6 +73,8 @@ impl Loss {
             Self::Unburnt => "unburnt",
             Self::Copper => "copper",
             Self::Damper => "damper",
+            Self::Cell => "cell heat",
+            Self::Side => "side reactions",
         }
     }
 
@@ -65,6 +87,8 @@ impl Loss {
             Self::Unburnt => 4,
             Self::Copper => 5,
             Self::Damper => 6,
+            Self::Cell => 7,
+            Self::Side => 8,
         }
     }
 }
@@ -78,7 +102,7 @@ pub struct PowerBalance {
     pub output: Watts,
     /// The rate its stored energy rose.
     pub stored: Watts,
-    losses: [Watts; 7],
+    losses: [Watts; 9],
 }
 
 impl PowerBalance {

@@ -158,3 +158,66 @@ fn st04_runaway_spreads_without_a_barrier_and_is_arrested_with_one() {
         b1 - 273.15
     );
 }
+
+/// The books close (`power`): over every step of a pack that pre-charges, balances, carries a 10 Ω short in one cell
+/// and is discharged and charged, its chemistry's `Σ E_oc i`, reversible and reactions' heat equal its terminals' `V I`,
+/// its cells' heat, its bleed and its pre-charge resistor (to 1e-9 of the chemistry's), as Bernardi's balance gives
+/// them term by term.
+#[test]
+fn the_books_close_through_precharge_balancing_and_a_short() {
+    let mut pack = Pack::new(cell(Chemistry::Nmc, 5.0), 6, thermal(1.0)).with_bms(bms());
+    let spec = pack.spec().clone();
+    for (k, c) in pack.cells_mut().iter_mut().enumerate() {
+        c.set_state_of_charge(&spec, 0.6 + 0.01 * k as f64);
+    }
+    pack.cells_mut()[2].set_short(10.0);
+    pack.bms_mut().unwrap().close();
+    let dt = Seconds::new(1.0 / 240.0);
+    let (mut bled, mut precharged, mut reversible) = (0.0, 0.0, 0.0_f64);
+    for k in 0..2_400 {
+        let amps = match k {
+            0..=9 => 0.01,
+            10..=1199 => 5.0,
+            _ => -5.0,
+        };
+        pack.advance(Amps::new(amps), dt);
+        let p = pack.power();
+        let closes = p.chemical + p.reversible + p.reactions - p.terminal - p.heat - p.bleed - p.precharge;
+        assert!(closes.abs() < 1e-9 * p.chemical.abs().max(1.0), "step {k}: {closes} W of {p:?}");
+        bled += p.bleed;
+        precharged += p.precharge;
+        reversible = reversible.max(p.reversible.abs());
+    }
+    assert!(bled > 0.0 && precharged > 0.0 && reversible > 0.0, "{bled} {precharged} {reversible}");
+}
+
+/// Charging at 1 C at 25 °C, the charge lost to side reactions is, by hand, `E_oc ((1 − η) |I| + s q z)` a cell (its
+/// charge efficiency and its self-discharge `s` of its charge `q z`): to 1e-6. Its stored energy rises by the
+/// chemistry's draw less that.
+#[test]
+fn a_charge_loses_its_inefficiency_to_side_reactions() {
+    let mut pack = Pack::new(cell(Chemistry::Nmc, 5.0), 4, thermal(1.0));
+    let spec = pack.spec().clone();
+    for c in pack.cells_mut() {
+        c.set_state_of_charge(&spec, 0.5);
+    }
+    pack.thermal_mut().cooling = WattsPerKelvin::new(1.0e6);
+    let dt = Seconds::new(1.0 / 240.0);
+    for _ in 0..240 {
+        pack.advance(Amps::new(-5.0), dt);
+    }
+    let before: Vec<(f64, f64)> = pack
+        .cells()
+        .iter()
+        .map(|c| (c.open_circuit(&spec) - spec.hysteresis.value() * c.hysteresis(), c.state_of_charge()))
+        .collect();
+    pack.advance(Amps::new(-5.0), dt);
+    let p = pack.power();
+    let want: f64 = before
+        .iter()
+        .map(|&(u, z)| u * ((1.0 - spec.charge_efficiency) * 5.0 + spec.self_discharge * spec.capacity.value() * z))
+        .sum();
+    assert!((p.side / want - 1.0).abs() < 1e-6, "side {} W, by hand {want} W", p.side);
+    assert!((p.stored() + p.chemical + p.side + p.reversible + p.reactions).abs() < 1e-9 * p.chemical.abs());
+    assert!(p.stored() > 0.0 && p.side > 0.0);
+}
