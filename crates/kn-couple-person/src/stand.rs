@@ -120,6 +120,7 @@ impl Person {
         let mut out = [None; 2];
         for ((o, last), a) in out.iter_mut().zip(self.ankle_torques.iter_mut()).zip(asked) {
             if let Some(a) = a {
+                let last = last.get_or_insert(a);
                 *last += (a - *last) * k;
                 *o = Some(*last);
             }

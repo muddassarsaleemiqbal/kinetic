@@ -59,8 +59,9 @@ pub struct Person {
     pub(crate) landing: Option<Landing>,
     /// What each drive row was last set to, so it is set again only when that changes ([`crate::hold`]).
     pub(crate) set: [[Option<RowSet>; 3]; 14],
-    /// The ankles' torques as last asked, low-passed ([`crate::stand`]).
-    pub(crate) ankle_torques: [DVec3; 2],
+    /// The ankles' torques as last asked, low-passed ([`crate::stand`]); none before the first ask, which is taken
+    /// whole, so a body spawned at rest carries its weight from its first step (`docs/decisions.md` §367).
+    pub(crate) ankle_torques: [Option<DVec3>; 2],
     /// The hip strategy's pike: its direction along the heading and the time left of its hold and return, s.
     pub(crate) pike: (f64, f64),
     /// The pelvis's world rotation at the spawn: upright in quiet stance, facing the spawn's heading.
@@ -177,7 +178,7 @@ impl Person {
             steps: 0,
             landing: None,
             set: [[None; 3]; 14],
-            ankle_torques: [DVec3::ZERO; 2],
+            ankle_torques: [None; 2],
             pike: (0.0, 0.0),
             upright: poses.first().map_or(DQuat::IDENTITY, |p| p.rotation),
             spawned: poses.map(|p| p.rotation),

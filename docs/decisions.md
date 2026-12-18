@@ -15661,3 +15661,48 @@ more times; with the place alone 80 N·s at four substeps steps twice.
   the swing now taking 0.38 s; PER-02 (b) reads the capture point after the touchdown, as §361 set out.
 
 **Estimates (no public source in hand):** the 0.1 s the foot takes to come down.
+
+## 367. Standing from the spawn: the ankles carry the weight from the first step, the standing foot's weight taken at its ankle (plan 1.33, part 15) (2026-12-18)
+
+**Context.** After §360 the standing person's PER-04 (a) motion read 0.89 mm at 1 s on level ground and 0.94 mm on
+the 20° slope, against 1 mm. The test read only where each segment stood at 1 s. Traced step by step, the head ran
+1.47 mm forward by 0.35 s and came back to 0.81 mm, so the design's "under 1 mm of motion in 1 s" was not met.
+
+**Cause.** Two things, both in this crate.
+- **The ankles began at no torque.** Their torques are low-passed at 8 Hz (§345), and the filter started at zero, so
+  in the first 50 ms the ankles carried far less than the 31 N·m that the 4 cm lean asks. The body tipped forward
+  (the pelvis at 4.7 mm/s at 0.05 s) until the law caught it, and overshot. The old solve's disagreement had damped
+  this.
+- **The static torques missed the feet's own moment.** The hips and knees are fed the torque that holds the body
+  still (§345). For a standing leg it took each foot's weight at the foot's centre, 6.3 cm ahead of the ankle. But a
+  standing foot's moment about its ankle is the ground's to carry: the ankle's pitch drive is slack and the balance
+  torque passes from the ground to the shank, so the leg feels the foot's weight only as a load through the ankle.
+  The drives gave −3.25 N·m at the hip and 8.39 N·m at the knee where −2.22 and 7.36 were fed forward, and the
+  springs took up the difference by sagging (the hip 0.45 mrad, the knee 0.17 mrad).
+
+**Decision.**
+- **The ankles' low-pass starts at its first ask** (both feet standing, or one in a swing), so a body spawned at rest
+  carries its weight from its first step.
+- **A standing foot's weight acts at its ankle** in the static torques. The fed and given torques now agree within
+  3 mN·m (hip −3.221 against −3.219 N·m, knee 8.368 against 8.367).
+- **PER-04 (a) is read as the design words it:** the largest distance any segment strays from its spawn at any step
+  of the first second, not only at its end. The creep is read as before, over the 9 s that follow.
+
+**Checked.** Level: 0.61 mm at most in the first second (the head, settling without overshoot), creep 0.024 mm.
+Slope: 0.63 mm, creep 0.008 mm. Every other case in the crate is as §366 left it within its tolerance: PER-02 (b)
+0.040 and 0.035 m from the capture point, (a) feet 0.3 mm, (d) 36 N·s recovered and 44 N·s not, the 200 N·s fall
+lying still at 1.23 s; PER-03's spike 0.141 m/s, the crane sway no step; PER-07 (b) still swept (3.05 m, was 3.84).
+
+**Left, and a change tried and not made.** The 0.6 mm left is the ankle law's own lean, 0.30 mrad. The law's torque
+is the whole weight times the centre of pressure's distance (§2.1), but what the ankles balance is the body above
+them, 3.3 kg lighter (the feet). So it rests with that body's centre 39.2 mm ahead of the ankles, not at its 40.0 mm
+target, and the spawn, leaned by the whole body's centre of mass, puts it at 38.9 mm. Tried: the law's torque from
+the weight above the ankles, the spawn leaned so that body stands exactly 40.0 mm ahead, and the sole's reach for
+that load widened by the foot's own weight. PER-04 (a) then reads 0.011 mm level and 0.028 mm on the slope. But the
+ankles then push 1.5 % less at the toe than now. That 1.5 % is exactly what the present law overstates, by the
+foot's moment, over what the soles can carry. With it, the feet-in-place limit fell from between 36 and 38 N·s to
+between 34 and 36 N·s, below PER-02 (d)'s 0.45 m/s (36 N·s). PER-02 (d)'s band is the design's. Not made: the limit
+is set by the hip strategy's second pike, which slides the feet 5 cm at 38 N·s now. That is the place to look before
+the ankle law is made exact.
+
+**Estimates:** none new.

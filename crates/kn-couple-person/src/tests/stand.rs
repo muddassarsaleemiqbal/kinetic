@@ -21,14 +21,24 @@ fn positions(world: &kn_physics::World, person: &crate::Person) -> Vec<DVec3> {
         .collect()
 }
 
-/// PER-04 (a), level: spawned standing, every segment moves under 1 mm in 1 s and creeps under 1 mm over 10 s.
+/// The largest distance any segment strays from where it spawned over the first second standing, and the positions
+/// at its end.
+fn first_second(world: &mut kn_physics::World, person: &mut crate::Person) -> (f64, Vec<DVec3>) {
+    let start = positions(world, person);
+    let mut most = 0.0f64;
+    for _ in 0..240 {
+        stand(world, person, 1);
+        most = most.max(moved(world, person, &start));
+    }
+    (most, positions(world, person))
+}
+
+/// PER-04 (a), level: spawned standing, no segment moves 1 mm at any time in the first second, and none creeps 1 mm
+/// over the 9 s after.
 #[test]
 fn per04a_level() {
     let (mut world, mut person) = standing_on(DVec3::Y);
-    let start = positions(&world, &person);
-    stand(&mut world, &mut person, 240);
-    let one = moved(&world, &person, &start);
-    let at_one = positions(&world, &person);
+    let (one, at_one) = first_second(&mut world, &mut person);
     stand(&mut world, &mut person, 2160);
     let creep = moved(&world, &person, &at_one);
     eprintln!("level: {one} in 1 s, {creep} creep");
@@ -42,10 +52,7 @@ fn per04a_slope() {
     let a = 20f64.to_radians();
     let normal = DVec3::new(-a.sin(), a.cos(), 0.0);
     let (mut world, mut person) = standing_on(normal);
-    let start = positions(&world, &person);
-    stand(&mut world, &mut person, 240);
-    let one = moved(&world, &person, &start);
-    let at_one = positions(&world, &person);
+    let (one, at_one) = first_second(&mut world, &mut person);
     stand(&mut world, &mut person, 2160);
     let creep = moved(&world, &person, &at_one);
     eprintln!("slope: {one} in 1 s, {creep} creep");

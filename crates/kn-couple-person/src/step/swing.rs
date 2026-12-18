@@ -213,6 +213,7 @@ impl Person {
         let asked = (at - st).cross(DVec3::Y * weight);
         let k = 1.0 - det::exp(-core::f64::consts::TAU * crate::stand::SMOOTHING * world.settings().step.value());
         if let Some(last) = self.ankle_torques.get_mut(1 - sw.side) {
+            let last = last.get_or_insert(asked);
             *last += (asked - *last) * k;
             if let Some(slot) = posture.ankle_torques.get_mut(1 - sw.side) {
                 *slot = Some(*last);

@@ -3,7 +3,10 @@
 //!
 //! For a joint whose child's subtree hangs free (the trunk, the head, an arm, a swinging leg), the torque on the child
 //! is minus gravity's moment on that subtree about the joint. For a leg joint whose foot stands, the ground's push
-//! on that foot (its share of the weight, through its centre of pressure) is added to the subtree's loads.
+//! on that foot (its share of the weight, through its centre of pressure) is added to the subtree's loads, and the
+//! foot's own weight is taken at its ankle: the ground under the foot carries the foot's moment about the ankle, the
+//! ankle's pitch drive being slack and the balance torque passing from the ground to the shank ([`crate::hold`]), so
+//! the leg feels the foot's weight only as a load through the ankle.
 
 use kn_math::DVec3;
 use kn_person_body::{Joint, Segment};
@@ -33,10 +36,20 @@ impl Person {
             let Some(a) = self.anchor(world, *joint) else { continue };
             let mut moment = DVec3::ZERO;
             for (s, c) in Segment::ALL.iter().zip(&centres) {
-                if let (Some(c), Some(body)) = (c, self.layout.segment(*s))
+                // A standing foot's weight is a load at its ankle (§367).
+                let at = match s {
+                    Segment::FootLeft if feet.first().is_some_and(Option::is_some) => {
+                        self.ankle(world, Joint::AnkleLeft)
+                    }
+                    Segment::FootRight if feet.get(1).is_some_and(Option::is_some) => {
+                        self.ankle(world, Joint::AnkleRight)
+                    }
+                    _ => *c,
+                };
+                if let (Some(c), Some(body)) = (at, self.layout.segment(*s))
                     && beyond(*s, *joint)
                 {
-                    moment += (*c - a).cross(g * body.mass.value());
+                    moment += (c - a).cross(g * body.mass.value());
                 }
             }
             for (foot, support) in [Segment::FootLeft, Segment::FootRight].iter().zip(feet) {
