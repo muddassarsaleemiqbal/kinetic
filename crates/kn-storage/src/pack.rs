@@ -13,7 +13,7 @@ mod spread;
 mod tests;
 mod thermal;
 
-pub use bms::{Bms, Contactors, Fault};
+pub use bms::{Bms, Contactors, Fault, RESTING};
 pub use power::Power;
 pub use spread::SplitMix64;
 pub use thermal::Thermal;

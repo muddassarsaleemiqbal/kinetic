@@ -6,6 +6,10 @@
 //! past its limit, a cell past its over-temperature, or a charge into a cell below its cold-charge limit (lithium
 //! plates on graphite below about 0 °C), and latches the fault until it is reset.
 
+/// A pack's current below which its BMS counts it as resting and balances, A (an estimate: a current sensor's offset
+/// is of this order, and a cell's bleed is a few times it).
+pub const RESTING: f64 = 0.01;
+
 /// Where the main contactors stand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Contactors {
@@ -153,11 +157,12 @@ impl Bms {
         (discharge, charge)
     }
 
-    /// Which cells bleed: those more than the window above the lowest, while the pack charges or rests.
+    /// Which cells bleed: those more than the window above the lowest, while the pack charges or rests. It rests
+    /// below [`RESTING`] either way: a network's solve leaves an open pack a current of rounding, not zero.
     pub fn balance(&self, volts: &[f64], current: f64, bleeding: &mut [bool]) {
         let low = volts.iter().copied().fold(f64::INFINITY, kn_math::det::min);
         for (b, &v) in bleeding.iter_mut().zip(volts) {
-            *b = current <= 0.0 && v - low > self.balance_window;
+            *b = current <= RESTING && v - low > self.balance_window;
         }
     }
 }

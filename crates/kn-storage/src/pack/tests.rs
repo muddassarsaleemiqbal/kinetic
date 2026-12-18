@@ -83,6 +83,20 @@ fn st03_balancing_narrows_the_spread() {
     assert!(spread(&pack) < 0.010, "after balancing {} V", spread(&pack));
 }
 
+/// A pack left on a network rests with a current of the solve's rounding, not zero: it balances all the same, and
+/// stops at a real discharge.
+#[test]
+fn a_rounding_current_still_balances() {
+    let mut pack = closed(2);
+    let spec = pack.spec().clone();
+    pack.cells_mut()[0].set_state_of_charge(&spec, 0.9);
+    pack.cells_mut()[1].set_state_of_charge(&spec, 0.98);
+    pack.advance(Amps::new(1e-9), Seconds::new(1.0));
+    assert_eq!(pack.bleeding(), &[false, true]);
+    pack.advance(Amps::new(super::RESTING * 2.0), Seconds::new(1.0));
+    assert_eq!(pack.bleeding(), &[false, false]);
+}
+
 /// ST-03's cold-charge lockout: at −5 °C the BMS allows no charge current, and a charge pushed in anyway opens it.
 #[test]
 fn st03_no_charge_below_freezing() {

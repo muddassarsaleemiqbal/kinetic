@@ -7,12 +7,17 @@
 //! - [`farm`]: bench 2's gensets: block loads, synchronising and load sharing on `kn-net-ac`.
 //! - [`axle`]: bench 3's e-axle: EM-05's machine and inverter off the EV pack on an inertia dyno.
 //! - [`starter`]: bench 3's motor starts (direct on line, star–delta, soft starter, VFD) and a lost phase.
+//! - [`cells`]: bench 5's cell lab: the EV pack with a weak or nailed cell, balancing and fire barriers.
+//! - [`crank`]: bench 5's cold-crank rig: ST-02's battery cranked at −18 °C or run down against Peukert's law.
+//! - [`wagon`]: bench 5's tank wagon (and M5's): ST-06's barrel sloshing in a braked wagon.
 //! - [`tractor`]: bench 4's powershift stepping under load behind the 4.5 L diesel on an inertia dyno ([`stand`],
 //!   [`unit`]).
 //! - [`scenes`]: the monster scenes M1, M3, M4 and M5 without traction, timed against their budgets.
 
 pub mod axle;
+pub mod cells;
 pub mod cold;
+pub mod crank;
 pub mod farm;
 pub mod scenes;
 pub mod specs;
@@ -20,3 +25,4 @@ pub mod stand;
 pub mod starter;
 pub mod tractor;
 pub mod unit;
+pub mod wagon;

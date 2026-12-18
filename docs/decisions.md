@@ -14301,3 +14301,71 @@ star–delta's 80 % changeover speed and 50 ms dead time; the motor and fan iner
 an 80 kW class machine (its own estimates); `machines.md` §6.2's bench names a 120 kW e-axle, which no validated
 machine in the repository is. The EV pack is small for this machine (105 kW from 18 kWh is about 6 C), so its sag and
 heat are a small car's worst, not a typical one's.
+
+## 324. Bench 5: M5's EV pack in a cell lab, ST-02's battery on a crank and Peukert rig, ST-06's barrel in a braked wagon (plan 1.19, part 12) (2026-12-18)
+
+**Context.** `machines.md` §6.2's bench 5 is a 96S lithium-ion pack with an injectable weak cell, passive balancing
+and a fire-barrier runaway test; a 12 V lead-acid −18 °C Peukert and crank rig (DC-06, DC-07); and a half-full 95 m³
+tank wagon braking with 0 or 3 baffles (ST-01 to ST-06). §311 already runs all three, many at once, in M5's yard; the
+bench is each alone, with its switches, against its cases' own criteria. Like bench 3 (§323) it is stepped code in
+`kn-stress::machines` (`cells`, `crank`, `wagon`) for the lab to drive.
+
+**Decision.**
+- **The cell lab** is M5's EV pack (96 NMC 50 Ah cells behind their BMS, `specs::ev_pack`, shared now with M5 and
+  bench 3) on a `kn-net-dc` network through `PackLink`: resting, at 1 C into a resistor, or from a constant-voltage
+  charger, 4.2 V a cell behind 2 Ω (a Norton element: `kn-net` now re-exports `Norton` and `NortonEquivalent`, which
+  `kn-net-core` already made public). The middle cell can be made weak (ST-03's 15 % less capacity) or nailed
+  (ST-04's 5 mΩ); the row can be fenced with fire barriers and the coolant pump stopped. The pack's balance (§322)
+  is kept over each second. The bench takes any step, so the lab can warp hours of balancing into minutes.
+- **The runaway's thermal setting is the bench's own**, not M5's 1 W/K row. A lumped 50 Ah cell is not ST-04's 5 Ah
+  one: a nailed cell heats the whole of its 900 J/K, not a spot, so whether it runs away and whether its neighbours
+  follow turns on the conductances, and not monotonically. Measured over an hour after the nail: with the pump
+  running (2 W/K a cell to the cold plate), the nailed cell runs away and its neighbours stay below onset at any
+  conductance between them from 0.2 to 5 W/K; at 10 W/K the row draws so much of its heat that the nailed cell itself
+  stops short of runaway (179 °C, a fifth of its reactants spent). With the pump stopped (0.3 W/K a cell to still
+  air), a row at 3 W/K carries the runaway on (23 cells in the hour), at 10 W/K it does not, and 0.02–0.2 W/K
+  barriers arrest it at the one cell. The bench takes 3 W/K bare and 0.2 W/K barriers, so the lab shows both ST-04's
+  outcomes, and the pump as the third switch: a cold plate alone arrests this runaway. Which conductance a real
+  module has is a measurement; a hot-spot (sub-cell) runaway model would be better than any choice here, and is not
+  for this plan.
+- **A resting pack on a network balances.** The network's solve leaves an open pack a current of rounding (about
+  1e-9 A), and the BMS bled only at `current <= 0`, so M5's and the bench's resting packs never balanced. It now
+  counts below `RESTING`, 0.01 A either way, as rest (a current sensor's offset is of that order).
+- **The crank rig** is ST-02's 90 Ah, 760 CCA battery in a water bath at 25 °C or −18 °C (25 W/K a cell, as EN
+  50342-1 tests one), on an electronic load that draws a set current: SAE J537's crank (760 A for 30 s, then rest),
+  or a constant rate (C/20, C/5, C/1, 3C) until a cell is spent, when the load lets go for good. Peukert's time at
+  its 1.25 is shown beside it, scaled by the cold table at −18 °C.
+- **The bath is the rig's**: without it, at 25 °C and C/5 the battery's own reversible cooling on discharge (lead-acid
+  discharges endothermically at low rates) took it a degree or two below 25 °C, and the cold table cut its time 2 %
+  short of Peukert's. Peukert's law is stated at a held temperature, so the rig holds it.
+- **The wagon** is M5's (`wagon::Wagon`, moved out of the yard): ST-06's barrel half full of diesel on a 25 t
+  one-dimensional body braked by a force that decelerates it at a set rate, the slosh's push fed back each step; the
+  bench brakes two side by side, bare and with three baffles. Rails and the brake's own law are plan 1.14's.
+
+**Finding for issue #113.** ST-02's battery (`cranking_cell`, §183) is fitted isothermally: held at −18 °C (an
+infinite heat capacity) it holds 7.198 V after J537's 30 s at 760 A, but with its 3.8 kJ/K a cell (§308's estimate)
+its own heat warms it 4.0 K in the crank and it holds 7.81 V. A real battery tested to J537 warms too, so its rating
+already includes the warming; fitting it isothermally overstates every battery's cold cranking by about 0.6 V at its
+rating (M5's least 7.95 V in §311 is the same effect). The fit should take the battery's heat capacity, or the heat
+capacity should be measured; not changed here (`kn-storage`'s fit and M5's figures would move).
+
+**Checked** (release tests):
+- ST-03: from 50 % at 1 C, the weak cell reaches 2.8 V first and the BMS opens on it after 27 min, the pack having
+  given 21.30 Ah against the weak cell's own 21.25 (0.85 × 25 Ah; 3 %), where a healthy pack runs on. The middle cell
+  left 3 % fuller stands 29.1 mV above the rest and bleeds alone; resting at a one-second step it is within the 5 mV
+  window (under ST-03's 10 mV) in 9 h.
+- ST-04: nailed, the cell passes 150 °C and runs away (peaks 437–613 °C) and the BMS opens on its temperature; pump
+  stopped, 23 cells run away along the bare row in an hour and one behind barriers; pump running, one.
+- The pack's balance against the network closes to 1e-9 of its power each second, discharging (17.4 kW out, 168.6 W
+  of cell heat), charging (7.66 kW in, 108.5 W) and resting.
+- ST-02: 7.809 V at 30 s of 760 A at −18 °C, warmed 4.0 K (7.198 V held at −18 °C, the fit's 7.2 to 0.01 V); 12.28 V
+  10 s after. DC-06: at 25 °C, C/20 runs 19.99 h (Peukert 20.00), C/5 3.534 h (3.536), C/1 0.470 h (0.473), each to
+  1 % at a 0.5 s step; 3C runs 0.140 h, past Peukert's 0.120 h, as the wells' fit holds its last exchange rate there
+  (`Kibam::fit`). DC-07: at −18 °C C/20 runs 10.03 h, 0.501 of 20 h (0.525, 5 %).
+- ST-06 in the wagon: braked from 10 m/s at 1 m/s², the bare barrel's liquid overshoots its steady push by 0.52 of
+  `m a` and still rocks the held wagon at 0.58 of it 30 s after the stop; three baffles never overshoot. Both stop
+  in 60 m (10 + 50), the bare one at 11.56 s and the baffled one at 11.00 s.
+
+**Estimates (no public source):** the cell lab's conductances (3 W/K between bare cells, 0.2 W/K through a barrier,
+0.3 W/K to still air with the pump stopped), its charger (4.2 V a cell behind 2 Ω), its suspect cell (the middle
+one); `RESTING`, 0.01 A; the crank rig's bath (25 W/K a cell); the wagon's 10 m/s and 1 m/s² (M5's, §311).

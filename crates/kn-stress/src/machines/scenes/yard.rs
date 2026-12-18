@@ -6,24 +6,21 @@
 use std::time::Instant;
 
 use kn_couple_machines::PackLink;
-use kn_math::DVec3;
 use kn_net::dc::{Resistor, Switch};
 use kn_net::{Domain, Handle, Network, Node};
 use kn_storage::pack::Pack;
-use kn_storage::tank::{Tank, TankSpec};
-use kn_units::{CubicMeters, Ohms, Seconds};
+use kn_units::{Ohms, Seconds};
 
 use super::Split;
 use crate::machines::specs::{EV_AMP_HOURS, ev_pack, starting_battery};
+use crate::machines::wagon::Wagon;
 
 const DT: f64 = 1.0 / 240.0;
-const G: f64 = 9.81;
 /// The EV pack's burst load: 2C at its nominal voltage.
 const BURST: f64 = 3.7 * 96.0 / (2.0 * EV_AMP_HOURS);
 /// The cold-crank rig's load, Ω (ST-02's, §308: about 760 A).
 const CRANK: f64 = 0.01;
-/// A wagon's tare, kg, and its brake's deceleration of the laden wagon, m/s² (estimates).
-const TARE: f64 = 25_000.0;
+/// A wagon's brake's deceleration of the laden wagon, m/s² (an estimate).
 const BRAKING: f64 = 1.0;
 
 /// A pack or a battery on the network, switched into its load.
@@ -35,16 +32,6 @@ struct Loaded {
     at: f64,
     on: f64,
     period: f64,
-}
-
-/// A tank wagon along its track.
-struct Wagon {
-    tank: Tank,
-    speed: f64,
-    /// The slosh's push on the wagon last step, N.
-    push: f64,
-    /// When its brake goes on, s.
-    brake_at: f64,
 }
 
 /// The yard's state for the tests and the lab.
@@ -87,15 +74,6 @@ fn load(net: &mut Network<f64>, pack: Pack, ohms: f64, (at, on, period): (f64, f
     Loaded { pack, link, switch, at, on, period }
 }
 
-/// A 95 m³ wagon barrel (ST-06's: 14 × 2.6 × 2.6 m of diesel) half full, with `baffles`, settled at rest.
-fn wagon(baffles: u16, brake_at: f64) -> Wagon {
-    let spec =
-        TankSpec { size: DVec3::new(14.0, 2.6, 2.6), density: 840.0, baffles, pickup: DVec3::new(0.0, -1.28, 0.0) };
-    let mut tank = Tank::new(spec, CubicMeters::new(0.5 * 14.0 * 2.6 * 2.6));
-    tank.settle(DVec3::new(0.0, G, 0.0));
-    Wagon { tank, speed: 10.0, push: 0.0, brake_at }
-}
-
 impl Yard {
     /// `packs` EV packs, `rigs` cold-crank rigs and `wagons` wagons. `None` if a battery cannot be built.
     #[must_use]
@@ -109,7 +87,9 @@ impl Yard {
         for k in 0..rigs {
             r.push(load(&mut net, starting_battery(-18.0)?, CRANK, (60.0 * share(k, rigs), 30.0, 60.0)));
         }
-        let w = (0..wagons).map(|k| wagon(if k % 2 == 0 { 0 } else { 3 }, 1.0 + 4.0 * share(k, wagons))).collect();
+        let w = (0..wagons)
+            .map(|k| Wagon::new(if k % 2 == 0 { 0 } else { 3 }, 10.0, 1.0 + 4.0 * share(k, wagons), BRAKING))
+            .collect();
         Some(Self { net, packs: p, rigs: r, wagons: w, time: 0.0, reading: YardReading::default() })
     }
 
@@ -149,17 +129,10 @@ impl Yard {
         let mut r = self.reading;
         r.rolling = 0;
         for (k, w) in self.wagons.iter_mut().enumerate() {
-            let mass = TARE + w.tank.payload().0.value();
-            let braking = self.time >= w.brake_at && w.speed > 0.0;
-            let force = if braking { -BRAKING * mass } else { 0.0 };
-            // Stopped, its brake holds it.
-            let a = if w.speed > 0.0 { (force + w.push) / mass } else { 0.0 };
-            w.speed = (w.speed + a * DT).max(0.0);
-            let [along, _] = w.tank.advance(DVec3::new(a, G, 0.0), DT);
-            w.push = along.0.x;
+            let push = w.step(self.time, DT);
             let surge = if k % 2 == 0 { &mut r.surge.0 } else { &mut r.surge.1 };
-            *surge = surge.max(w.push.abs());
-            r.rolling += usize::from(w.speed > 0.0);
+            *surge = surge.max(push.abs());
+            r.rolling += usize::from(w.speed() > 0.0);
         }
         let end = Instant::now();
         models += mark.duration_since(start).as_secs_f64() + end.duration_since(solved).as_secs_f64();
