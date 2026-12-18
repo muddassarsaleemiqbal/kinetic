@@ -8,7 +8,8 @@
 //! Walking on it costs the work of pressing each footprint down: Bekker's compaction resistance (Wong 2008, eq. 2.49,
 //! `kn-terrain-soil`'s [`compaction_resistance`]) is that work per metre of a plate's travel, so a sole of length `l`
 //! pays `R_c l` per step, `R_c l / s` per metre walked at steps of `s` (PER-04 (c); `docs/decisions.md` §379). A rigid
-//! surface does not give, and costs none.
+//! surface does not give, and costs none. In the world a walk pays it as a force against its heading at the pelvis
+//! ([`crate::Person::drag_underfoot`]).
 //!
 //! The sunk boot leaves its footprint as a `kn-terrain-contact` [`PatchCommit`]: the sole's rectangle, its floor at
 //! the sinkage, its pressure the sole's mean. `kn-terrain`'s `rut_edits` turn it into the terrain step's presses, which
@@ -58,6 +59,26 @@ pub fn walking_drag(sole: &BootSole, ground: Underfoot<'_>, load: f64, step: Met
     let reload = Reload { k_0: PascalsPerMeter::new(0.0), a_u: 0.0 };
     let work = compaction_resistance(law, &reload, &Rut::new(), b, sunk);
     Newtons::new(work.value() * kn_math::det::max(sole.length, sole.width) / step.value())
+}
+
+impl crate::Person {
+    /// While a walk is under way on `ground`, the drag of walking there (`walking_drag`, each footprint pressed under
+    /// the whole weight at the walk's step length) applied for this step of the world against the heading
+    /// `heading` at the pelvis, the body's motion paying the soil's compaction work (PER-04 (c)); the force applied,
+    /// N (none standing, or on rigid ground).
+    pub fn drag_underfoot(&self, world: &mut kn_physics::World, ground: Underfoot<'_>, heading: DVec3) -> Newtons {
+        let Some(walk) = self.walk else { return Newtons::new(0.0) };
+        let sole = BootSole::of(&self.layout);
+        let weight = self.layout.build.mass().value() * kn_person_balance::lipm::G;
+        let drag = walking_drag(&sole, ground, weight, walk.cadence.length);
+        let along = DVec3::new(heading.x, 0.0, heading.z).normalize_or(DVec3::ZERO);
+        if let Some((pelvis, at)) =
+            self.body(kn_person_body::Segment::Pelvis).and_then(|b| Some((b, world.pose(b)?.position)))
+        {
+            world.apply_force(pelvis, -along * drag.value(), at);
+        }
+        drag
+    }
 }
 
 /// The footprint of a boot of sole `sole` carrying `load` N, sunk `sunk` into the ground: `at` is the sole's centre

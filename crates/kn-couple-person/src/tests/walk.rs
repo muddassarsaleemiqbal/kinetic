@@ -19,7 +19,7 @@ pub(crate) struct Walked {
     pub(crate) speed: f64,
 }
 
-/// Walks the standing person at `speed` over `ground` for `seconds`, then stops and stands for `settle` s.
+/// Walks the standing person at `speed` over `ground` for `seconds`.
 pub(crate) fn walk(
     world: &mut kn_physics::World,
     person: &mut Person,
@@ -27,6 +27,19 @@ pub(crate) fn walk(
     seconds: f64,
     ground: &impl Fn(f64, f64) -> f64,
 ) -> Walked {
+    walk_on(world, person, speed, seconds, ground, None).0
+}
+
+/// [`walk`] with the drag of soil `soil` underfoot ([`Person::drag_underfoot`]), and the drag's impulse, N·s.
+pub(crate) fn walk_on(
+    world: &mut kn_physics::World,
+    person: &mut Person,
+    speed: f64,
+    seconds: f64,
+    ground: &impl Fn(f64, f64) -> f64,
+    soil: Option<crate::ground::Underfoot<'_>>,
+) -> (Walked, f64) {
+    let mut impulse = 0.0;
     let pelvis = person.body(Segment::Pelvis).expect("pelvis");
     let height = world.pose(pelvis).expect("pose").position.y;
     let start = person.centre_of_mass(world).0;
@@ -40,18 +53,22 @@ pub(crate) fn walk(
         }
         let posture = person.walking_posture(world, DVec3::X, MetersPerSecond::new(speed), ground);
         person.hold(world, &posture);
+        if let Some(soil) = soil {
+            impulse += person.drag_underfoot(world, soil, DVec3::X).value() * dt;
+        }
         world.step();
         let y = world.pose(pelvis).expect("pose").position.y;
         let at = world.pose(pelvis).expect("pose").position;
         lowest = lowest.min((y - ground(at.x, at.z)) / height);
     }
     let end = person.centre_of_mass(world).0;
-    Walked {
+    let walked = Walked {
         footfalls: person.footfalls(),
         distance: end.x - start.x,
         lowest,
         speed: (end.x - half.x) / (seconds - f64::from(n / 2) * dt),
-    }
+    };
+    (walked, impulse)
 }
 
 /// Walking on level concrete from standing for 8 s at 0.5, 1.0 and 1.3 m/s: steady steps, the pelvis never below
@@ -187,4 +204,31 @@ fn per05_climbs_180_stairs() {
     let (c, _) = person.centre_of_mass(&world);
     eprintln!("footfalls {}, centre at ({:.2}, {:.2}), pelvis down to {:.2}", w.footfalls, c.x, c.y, w.lowest);
     assert!(c.y > 6.0 * 0.18 + 0.8 && w.lowest > 0.8, "{c:?}");
+}
+
+/// PER-04 (c) in the world: walking 6 s at 1.0 m/s on asphalt and in 40 % moisture clay mud, each footprint's
+/// compaction work paid by the walk (`docs/decisions.md` §379, §417): mud drags more than asphalt, and the walk
+/// carries on through it.
+#[test]
+fn per04c_walking_drag_in_the_world() {
+    use kn_terrain_soil::{RigidSurface, SoilKind, wetted};
+    let mud = wetted(SoilKind::Clay, 0.88);
+    let mut out = Vec::new();
+    for (name, soil) in [
+        ("asphalt", crate::ground::Underfoot::Rigid(RigidSurface::Asphalt)),
+        ("mud", crate::ground::Underfoot::Soil(&mud)),
+    ] {
+        let (mut world, mut person) = standing_on(DVec3::Y);
+        stand(&mut world, &mut person, 240);
+        let (w, impulse) = walk_on(&mut world, &mut person, 1.0, 6.0, &|_, _| 0.0, Some(soil));
+        eprintln!(
+            "{name}: drag impulse {impulse:.3} N·s, distance {:.3} m, pelvis down to {:.2}",
+            w.distance, w.lowest
+        );
+        out.push((impulse, w));
+    }
+    let [(asphalt, on_asphalt), (mud, in_mud)] = [&out[0], &out[1]];
+    assert!(*asphalt == 0.0 && *mud > *asphalt);
+    assert!(in_mud.lowest > 0.85 && on_asphalt.lowest > 0.85);
+    assert!(in_mud.distance > 4.0, "{}", in_mud.distance);
 }

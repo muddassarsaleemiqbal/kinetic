@@ -17230,3 +17230,21 @@ stands still.
 **Estimates (no public source in hand):** the launch's 0.15 m and 0.10 m, its 1 s and half step; the least double
 support 0.10 s; the 0.10 m collision lead; the lateral 0.08–0.40 m and the hold from half the swing; the swing's
 longest 0.44 s; the 2 cm press over 0.1 s; a touch counting from half the swing.
+
+## 417. PER-04 (c) in the world: the walk pays each footprint's compaction work (plan 1.34, part 3) (2026-12-18)
+
+**Context.** §379 put mud's walking drag at function level (`ground::walking_drag`: each footprint's compaction work
+over the step), the gait it waited for being §416's.
+
+**Decision.** `Person::drag_underfoot(world, ground, heading)`: while a walk is under way, that drag, at the walk's
+own step length and the whole weight (single support, as §379), is applied for the step of the world against the
+heading at the pelvis, so the body's motion pays the soil's work. Rigid ground (asphalt) costs none.
+
+**Checked** (1.0 m/s for 6 s from standing, level): asphalt 0 N·s of drag, 5.04 m walked; Wong's 40 % clay mud
+2.40 N·s (0.40 N at the walk's 0.62 m steps), 4.93 m walked, the pelvis no lower than on asphalt (0.91 of standing).
+
+**Left.** Fresh snow's drag at these steps (111 N, §379's 98.8 N at 0.7 m) stops and topples the walk within the
+6 s; it is not in the test. As §379 says, what makes real mud heavy (adhesion on lift-off, the boot's slip) is not in
+`kn-terrain-soil`, so mud's drag in the world is as small as its sinkage.
+
+**Estimates:** none new.
