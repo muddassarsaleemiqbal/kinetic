@@ -13305,3 +13305,21 @@ to carry a slip of the tread's own, so a leaning wheel gave no thrust.
 - **Not here yet.** The camber spin moment (`c_Mγ F_z a sin γ`) and the other aligning moments are not applied: the
   rows act at the patch's centre with no moment about its normal. They belong with the steering's feel (the lab's
   steering bench), not with the forces the vehicle benches check.
+
+## 294. Brake heat goes into a heat network's node through a source the coupling sets each step (2026-12-18)
+
+Plan 1.14 lists "brake heat into `kn-net-heat`". A slipping brake turns its torque's work against the hub's turn
+into heat, `P = |τ ω|` (Shigley, *Mechanical Engineering Design*, 9th ed., §16-11); held, it makes none.
+
+- **How.** After each step the tyre reads its brake row's force and rate (the last substep's) and keeps `|τ ω|`,
+  in the air too, where a braked wheel still turns against its brake. `BrakeHeat` holds a `HeatSource` at the disc's
+  node and sets its power for the network's coming step. The disc's heat capacity, its conduction to the hub and
+  its cooling to the air are the network's, for the vehicle's builder to join; `kn-couple-traction` now depends on
+  `kn-net-core` and `kn-net-heat`, as `consistency.md` already planned.
+- **The test.** The test sedan braked from 20 m/s at 400 N·m a wheel (3.6 m/s², short of locking), each brake heating
+  a 4.6 kJ/K disc that loses nothing. The discs hold exactly what the brakes made (to 1e-9). Of the 300.1 kJ of
+  motion the car and its wheels lost, the brakes took 284.3 kJ; by hand, taking out each tyre's longitudinal slip
+  work `F_x κ d` (the brush's `κ` at its force and load) and its rolling resistance over the stop (`f_rr F_z r_l / r`
+  a metre, `F_z` with the steady pitch transfer), they take 284.7 kJ: 0.14 % of the motion apart, held to 0.5 %.
+- **Not here yet.** The pad's friction does not yet fall with the disc's heat (SAE J866 fade), and the disc's
+  temperature does not yet feed back into the brake's torque: that is `kn-wear`'s and the brake parts' (machines).

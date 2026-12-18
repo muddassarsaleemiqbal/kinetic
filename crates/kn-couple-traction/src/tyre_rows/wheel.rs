@@ -4,7 +4,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
 use kn_tyre::relax::{CarcassStiffness, Transport};
 use kn_tyre::size::Generated;
-use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeters, Newtons, Pascals};
+use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeters, Newtons, Pascals, Watts};
 
 /// The carcass temperature the rolling resistance is read at until the tyre's heat is coupled: 50 °C, the
 /// temperature its coefficient is quoted at (`kn_tyre::load::RollingResistance`).
@@ -33,6 +33,8 @@ pub(super) struct State {
     pub slip: f64,
     /// The normal force on the wheel.
     pub load: f64,
+    /// The heat the brake made over the step, watts: its torque times the hub's turning rate against it.
+    pub heat: f64,
     /// Whether the tyre touched its road this step.
     pub touching: bool,
 }
@@ -147,6 +149,12 @@ impl Tyre {
     #[must_use]
     pub const fn force(&self) -> [Newtons; 2] {
         [Newtons::new(self.state.force[0]), Newtons::new(self.state.force[1])]
+    }
+
+    /// The heat the brake made over the last step, slipping: `|τ ω|` (`BrakeHeat`).
+    #[must_use]
+    pub const fn brake_heat(&self) -> Watts {
+        Watts::new(self.state.heat)
     }
 
     /// The contact point's slip speed over the road over the last step.

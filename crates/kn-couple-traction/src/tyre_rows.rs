@@ -9,18 +9,21 @@
 //!   paired on the friction ellipse `μ_s / μ_0 · μ_i F_z` (Savkoor's sliding fall at the last step's slip speed).
 //! - **Rolling resistance**: a bounded row on the wheel's spin, its cap `f_rr F_z r_l` (SAE J2452; Wong, *Theory of
 //!   Ground Vehicles*, 4th ed., 2008, §1.2), so it opposes rolling and holds nothing past it.
-//! - **Brake**: a bounded row on the hub joint, its cap the brake's torque.
+//! - **Brake**: a bounded row on the hub joint, its cap the brake's torque; the heat it makes slipping goes to its
+//!   disc's node in a heat network ([`BrakeHeat`]).
 //!
 //! The rows act through the wheel's centre with the moment about it of the point the patch's rolling radius below it,
 //! toward the contact point (K5; `State::radius`). After the step, the series rows' forces and carried deflections and
 //! the slip speed are read back as the next step's state.
 
 mod finish;
+mod heat;
 mod prepare;
 mod road;
 #[cfg(test)]
 mod tests;
 mod wheel;
 
+pub use heat::BrakeHeat;
 pub use road::{Plane, Road, RoadPoint};
 pub use wheel::Tyre;

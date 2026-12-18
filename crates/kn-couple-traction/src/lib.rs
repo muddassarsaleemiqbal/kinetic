@@ -9,4 +9,4 @@
 
 pub mod tyre_rows;
 
-pub use tyre_rows::{Plane, Road, RoadPoint, Tyre};
+pub use tyre_rows::{BrakeHeat, Plane, Road, RoadPoint, Tyre};

@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 kn-math.workspace = true
+kn-net-core.workspace = true
+kn-net-heat.workspace = true
 kn-physics.workspace = true
 kn-tyre.workspace = true
 kn-units.workspace = true

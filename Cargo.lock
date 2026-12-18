@@ -3661,6 +3661,8 @@ name = "kn-couple-traction"
 version = "0.1.0"
 dependencies = [
  "kn-math",
+ "kn-net-core",
+ "kn-net-heat",
  "kn-physics",
  "kn-tyre",
  "kn-units",
