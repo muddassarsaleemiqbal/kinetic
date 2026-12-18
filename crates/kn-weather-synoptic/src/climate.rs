@@ -1,0 +1,115 @@
+//! The career's short year and the climate it sets (`weather-synoptic.md` §2.1; `PLAN.md` §25). The short year spreads
+//! its phase over the real one, so a 28-day season spans a quarter of it while each day stays 24 h long. The climate is
+//! a temperate coast at 50° N whose seasons lag the solstices by 28 days (Wallace & Hobbs 2006, ch. 10) and grow wider
+//! inland.
+
+use kn_math::det;
+use kn_units::{DeltaKelvin, Kelvin, Meters, Seconds};
+
+/// Seconds in a day.
+pub const DAY: f64 = 86_400.0;
+
+/// Days in the real year the short year maps onto.
+const YEAR_DAYS: f64 = 365.25;
+
+/// The seasons' lag behind the solstices, days.
+const LAG_DAYS: f64 = 28.0;
+
+/// The hour of the warmest air, past local noon.
+const WARMEST_HOUR: f64 = 15.0;
+
+/// How far cloud cover C damps the day's swing: by 1 − 0.72 C.
+const CLOUD_DAMPING: f64 = 0.72;
+
+/// The career's short year.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Calendar {
+    /// Game days in each of the four seasons (at least one).
+    pub season_days: f64,
+}
+
+impl Default for Calendar {
+    fn default() -> Self {
+        Self { season_days: 28.0 }
+    }
+}
+
+impl Calendar {
+    /// The short year's length.
+    #[must_use]
+    pub fn year(&self) -> Seconds {
+        Seconds::new(4.0 * self.season_days.max(1.0) * DAY)
+    }
+
+    /// The day of the real year that `time` maps onto, 0 on 1 January and below 365.25.
+    #[must_use]
+    pub fn day_of_year(&self, time: Seconds) -> f64 {
+        (time.value() / self.year().value()).rem_euclid(1.0) * YEAR_DAYS
+    }
+
+    /// Hours past local midnight at `time`.
+    #[must_use]
+    pub fn hour(&self, time: Seconds) -> f64 {
+        time.value().rem_euclid(DAY) / 3_600.0
+    }
+
+    /// The season at `time`: −1 in mid-winter, +1 in mid-summer, −cos(2π (d − 28) / 365.25).
+    #[must_use]
+    pub fn season(&self, time: Seconds) -> f64 {
+        -det::cos(2.0 * core::f64::consts::PI * (self.day_of_year(time) - LAG_DAYS) / YEAR_DAYS)
+    }
+}
+
+/// The climate of the launch region.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Climate {
+    /// The year's mean sea-level air temperature.
+    pub mean: Kelvin,
+    /// The seasonal half-swing on the coast.
+    pub maritime: DeltaKelvin,
+    /// What the seasonal half-swing gains well inland.
+    pub continental: DeltaKelvin,
+    /// The daily half-swing under clear sky on the coast.
+    pub daily_maritime: DeltaKelvin,
+    /// What the daily half-swing gains well inland.
+    pub daily_continental: DeltaKelvin,
+    /// The distance inland over which the sea's hold on the air fades by 1/e.
+    pub inland_scale: Meters,
+}
+
+impl Default for Climate {
+    fn default() -> Self {
+        Self {
+            mean: Kelvin::from_celsius(10.5).unwrap_or(Kelvin::STANDARD_AMBIENT),
+            maritime: DeltaKelvin::new(6.5),
+            continental: DeltaKelvin::new(5.0),
+            daily_maritime: DeltaKelvin::new(2.5),
+            daily_continental: DeltaKelvin::new(4.5),
+            inland_scale: Meters::new(35_000.0),
+        }
+    }
+}
+
+impl Climate {
+    /// How continental the air is `coast` inland: 1 − exp(−d / 35 km), 0 on the coast and at sea.
+    #[must_use]
+    pub fn continentality(&self, coast: Meters) -> f64 {
+        1.0 - det::exp(-coast.value().max(0.0) / self.inland_scale.value().max(1.0))
+    }
+
+    /// The sea-level mean air temperature in `season` (−1 to +1) with `continentality`.
+    #[must_use]
+    pub fn temperature(&self, season: f64, continentality: f64) -> Kelvin {
+        let swing = self.maritime.value() + self.continental.value() * continentality;
+        self.mean + DeltaKelvin::new(swing * season)
+    }
+
+    /// The daily swing about the mean at `hour` under `cloud` cover (0 to 1): warmest at 15:00, damped by cloud and
+    /// a fifth smaller in winter than in summer.
+    #[must_use]
+    pub fn daily(&self, hour: f64, cloud: f64, season: f64, continentality: f64) -> DeltaKelvin {
+        let swing = self.daily_maritime.value() + self.daily_continental.value() * continentality;
+        let damped = swing * (1.0 - CLOUD_DAMPING * cloud.clamp(0.0, 1.0)) * (0.9 + 0.1 * season);
+        DeltaKelvin::new(damped * det::cos(2.0 * core::f64::consts::PI * (hour - WARMEST_HOUR) / 24.0))
+    }
+}

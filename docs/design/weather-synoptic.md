@@ -336,6 +336,18 @@ in the share RH of the column, and the föhn is (Γ_d − Γ_m) times the satura
 that fell. Haze and blowing snow give no extinction yet, as this text gives them no coefficient. Next (part 3b): the
 seeded driver, the grid, the time skip and WTH-06.
 
+**As built (2026-12-18, plan 1.30 part 3b; `docs/decisions.md` §369).** `driver` holds the seeded lows and highs
+(`SynopticDriver`, stepped in exact 600 s sub-steps after a ten-day spin-up, `advance_to` the same in play and in a
+skip), `climate` the short year and the coast's seasons, and `grid` the air at a place (`sample`) and over the map
+(`Grid`, rows split over threads, read between centres). Differences from the text above: scale radii are 300 to
+700 km for lows and 800 to 1400 km for highs, and never less than what keeps the steepest gradient at 5 hPa per
+100 km round a low (2.5 under the mild cap) and 1.5 round a high, since the 90 to 260 km above gave geostrophic winds
+of up to 270 m/s; there is no fixed 512 km domain, as lows are born three radii and highs two west of the map and die
+as far east; a 5 m/s westerly slope sits under them; the mild cap holds lows to 22 hPa. Fronts, clouds, showers,
+fog and the warm nose that turns snow to freezing rain or sleet are simple weights round each low (`driver::fronts`),
+tuned by eye on a ten-day probe. Still to build: the orographic pass on the grid, the sea breeze, the skip's
+accumulated totals, the forecast and the packed cell; WTH-19, WTH-20 and the grid-tick budget wait for the speed pass.
+
 ---
 
 ## 7. Validation cases and edge cases

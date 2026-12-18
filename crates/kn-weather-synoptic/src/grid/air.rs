@@ -1,0 +1,198 @@
+//! The air at one place (`weather-synoptic.md` §2 to §4): sea-level pressure and its wind from the driver, the air
+//! mass from the climate, the fronts and the highs, the day's swing kept at constant vapour so nights grow damp, three
+//! cloud decks, the rain or snow and its kind, and the visibility through it.
+
+use kn_math::det;
+use kn_units::{
+    DeltaKelvin, JoulesPerKilogram, Kelvin, KilogramsPerCubicMeter, KilogramsPerSquareMeterSecond, Meters, Pascals,
+    Radians, Seconds,
+};
+use kn_weather_radiation::moist::{dew_point, saturation, vapour};
+
+use crate::driver::{FrontWeights, SynopticDriver, fronts};
+use crate::phase::{Level, PrecipKind, classify};
+use crate::visibility::{CLEAN_AIR, fog, rain, range, snow};
+use crate::wind::{Wind, geostrophic, gradient_wind, surface};
+
+/// The standard lapse rate, K/m.
+const LAPSE: f64 = 0.006_5;
+
+/// Dry air's gas constant, J/(kg K).
+const DRY_GAS: f64 = 287.04;
+
+/// Relative humidity above which low cloud forms (Sundqvist, Berge and Kristjánsson 1989).
+const CLOUD_HUMIDITY: f64 = 0.8;
+
+/// Rain rates under full bands, mm/h: the warm front's, the cold front's and the low's centre's.
+const WARM_RAIN: f64 = 1.8;
+const COLD_RAIN: f64 = 6.0;
+const CENTRE_RAIN: f64 = 2.0;
+
+/// The warm sector's lift above the climate, the cold air's drop and the warm nose aloft, K.
+const WARM_SECTOR: f64 = 3.5;
+const COLD_SECTOR: f64 = 2.5;
+const NOSE: f64 = 6.0;
+
+/// The ground under a place.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ground {
+    /// Its height above the sea.
+    pub height: Meters,
+    /// Its distance inland from open sea, zero or less at sea.
+    pub coast: Meters,
+}
+
+/// The weather at one place and moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sample {
+    /// Sea-level pressure.
+    pub pressure: Pascals,
+    /// The air's temperature near the ground.
+    pub temperature: Kelvin,
+    /// Its dew point.
+    pub dew_point: Kelvin,
+    /// Its relative humidity, 0 to 1.
+    pub humidity: f64,
+    /// The 10 m wind over open ground.
+    pub wind: Wind,
+    /// How gusty the storm is, 0 to 1.
+    pub gust: f64,
+    /// Cover of the low, middle and high decks, 0 to 1.
+    pub cloud: [f64; 3],
+    /// What falls, liquid equivalent.
+    pub rate: KilogramsPerSquareMeterSecond,
+    /// What kind it is.
+    pub kind: PrecipKind,
+    /// How far one can see.
+    pub visibility: Meters,
+    /// The convective available potential energy, a proxy.
+    pub energy: JoulesPerKilogram,
+}
+
+/// The fronts of every low at a place, each weight the strongest of any low's, and how much high there is (0 to 1).
+fn air_masses(driver: &SynopticDriver, time: Seconds, east: f64, north: f64) -> (FrontWeights, f64) {
+    let (mut weights, mut high) = (FrontWeights::default(), 0.0);
+    for system in driver.systems() {
+        let placed = system.at(time);
+        if system.is_low() {
+            weights = weights.max(fronts::weights(system, &placed, east, north));
+        } else {
+            let (dx, dy) = (east - placed.east, north - placed.north);
+            let r2 = dx * dx + dy * dy;
+            let radius = system.radius.value().max(1.0);
+            high += placed.depth / 3_200.0 * det::exp(-r2 / (2.0 * radius * radius));
+        }
+    }
+    (weights, high.clamp(0.0, 1.0))
+}
+
+/// The gradient wind's isobar radius at a place: the distance to the system that pushes hardest on the gradient there,
+/// positive round a low and negative round a high.
+fn curvature(driver: &SynopticDriver, time: Seconds, east: f64, north: f64) -> Meters {
+    let mut best = (0.0, f64::INFINITY);
+    for system in driver.systems() {
+        let (_, slope) = system.pressure(time, east, north);
+        let push = det::hypot(slope.east.value(), slope.north.value());
+        if push > best.0 {
+            let placed = system.at(time);
+            let distance = det::hypot(east - placed.east, north - placed.north).max(20_000.0);
+            best = (push, if system.is_low() { distance } else { -distance });
+        }
+    }
+    Meters::new(best.1)
+}
+
+/// The weather at (`east`, `north`) over `ground` at `time` (no earlier than the driver's last sub-step).
+#[must_use]
+pub fn sample(driver: &SynopticDriver, time: Seconds, east: Meters, north: Meters, ground: Ground) -> Sample {
+    let settings = driver.settings();
+    let (season, hour) = (settings.calendar.season(time), settings.calendar.hour(time));
+    let climate = crate::climate::Climate::default();
+    let inland = climate.continentality(ground.coast);
+    let (weights, high) = air_masses(driver, time, east.value(), north.value());
+    let rain_band = weights.warm_rain.max(weights.cold_rain).max(weights.centre);
+    let base = 0.72 - 0.12 * inland;
+    let humid = (base + (0.98 - base) * rain_band.max(0.6 * weights.warm_sector) - 0.18 * high).clamp(0.2, 1.0);
+    let mass = WARM_SECTOR * weights.warm_sector - COLD_SECTOR * weights.cold_sector + 3.0 * season * high;
+    let mean = climate.temperature(season, inland) + DeltaKelvin::new(mass - LAPSE * ground.height.value());
+    let low = if humid > CLOUD_HUMIDITY { 1.0 - det::sqrt((1.0 - humid) / (1.0 - CLOUD_HUMIDITY)) } else { 0.0 };
+    let daytime = det::max(0.0, det::cos(2.0 * core::f64::consts::PI * (hour - 15.0) / 24.0));
+    let summer = season.max(0.0);
+    let showers = weights.warm_sector * summer * daytime;
+    let cloud = [
+        low.max(rain_band).max(0.7 * showers).clamp(0.0, 1.0),
+        weights.warm_rain.max(0.8 * weights.cold_rain).max(weights.centre).max(0.6 * weights.shield),
+        weights.shield.max(0.8 * weights.warm_rain),
+    ];
+    let cover = cloud[0].max(0.8 * cloud[1]).max(0.3 * cloud[2]);
+    let dew = dew_point(vapour(mean, humid)).value().min(mean.value());
+    let temperature = mean + climate.daily(hour, cover, season, inland);
+    let dew_point = Kelvin::new(dew.min(temperature.value())).unwrap_or(temperature);
+    let humidity = (saturation(dew_point).value() / saturation(temperature).value().max(1e-9)).clamp(0.0, 1.0);
+    let (pressure, slope) = driver.pressure(time, east, north);
+    let latitude = Radians::new(50.0_f64.to_radians());
+    let density = KilogramsPerCubicMeter::new(pressure.value() / (DRY_GAS * temperature.value().max(150.0)));
+    let aloft = geostrophic(slope, density, latitude);
+    let speed = aloft.speed().value();
+    let turned = gradient_wind(aloft.speed(), curvature(driver, time, east.value(), north.value()), latitude);
+    let scale = if speed > 1e-9 { turned.value() / speed } else { 1.0 };
+    let wind = surface(aloft.turned(Radians::new(0.0), scale), 1.0 - inland, latitude);
+    let storms = 1.5 * showers;
+    let total = WARM_RAIN * weights.warm_rain + COLD_RAIN * weights.cold_rain + CENTRE_RAIN * weights.centre + storms;
+    let convective = COLD_RAIN * weights.cold_rain * (0.3 + 0.7 * summer) + storms;
+    let energy = 1_600.0 * weights.warm_sector * summer * daytime + 400.0 * weights.cold_rain;
+    let rate = KilogramsPerSquareMeterSecond::new(total / 3_600.0);
+    let kind = precipitation(rate, convective, energy, temperature, NOSE * weights.nose, humidity);
+    let visibility = seen(rate, kind, humidity, wind.speed().value());
+    let gust = (wind.speed().value() / 25.0 + 0.5 * weights.cold_rain).clamp(0.0, 1.0);
+    Sample {
+        pressure,
+        temperature,
+        dew_point,
+        humidity,
+        wind,
+        gust,
+        cloud,
+        rate,
+        kind,
+        visibility,
+        energy: JoulesPerKilogram::new(energy),
+    }
+}
+
+/// What falls at `rate` through a standard sounding over the ground's `temperature` with `nose` of warm air laid
+/// 800 m to 1.6 km up.
+fn precipitation(
+    rate: KilogramsPerSquareMeterSecond,
+    convective: f64,
+    energy: f64,
+    temperature: Kelvin,
+    nose: f64,
+    humidity: f64,
+) -> PrecipKind {
+    let level = |height: f64, warmer: f64| Level {
+        height: Meters::new(height),
+        temperature: temperature + DeltaKelvin::new(warmer - LAPSE * height),
+    };
+    let sounding = [level(0.0, 0.0), level(800.0, nose), level(1_600.0, 0.6 * nose), level(3_000.0, 0.0)];
+    let convective = KilogramsPerSquareMeterSecond::new(convective / 3_600.0);
+    classify(rate, convective, JoulesPerKilogram::new(energy), &sounding, humidity)
+}
+
+/// Fog's water, kg/m³: radiation fog in near-saturated calm air, up to 0.2 g/m³.
+fn fog_water(humidity: f64, wind: f64) -> f64 {
+    let wet = ((humidity - 0.97) / 0.03).clamp(0.0, 1.0);
+    let calm = (1.0 - wind / 3.0).clamp(0.0, 1.0);
+    2.0e-4 * wet * calm
+}
+
+/// How far one can see through clean air, what falls and fog.
+fn seen(rate: KilogramsPerSquareMeterSecond, kind: PrecipKind, humidity: f64, wind: f64) -> Meters {
+    let falling = match kind {
+        PrecipKind::None => 0.0,
+        PrecipKind::DrySnow | PrecipKind::WetSnow => snow(rate).value(),
+        _ => rain(rate).value(),
+    };
+    let mist = fog(KilogramsPerCubicMeter::new(fog_water(humidity, wind))).value();
+    range(CLEAN_AIR + kn_units::PerMeter::new(falling + mist))
+}

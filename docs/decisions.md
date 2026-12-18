@@ -15725,3 +15725,30 @@ heat of the share of the condensate that fell, (Γ_d − Γ_m) times the saturat
 **Effect.** WTH-01 to 05 pass. Haze and blowing snow add no extinction until a coefficient is chosen. The line pass
 suits a wind along the grid's rows or columns; part 3b decides how the grid runs it for any wind.
 
+
+## 369. The weather driver: seeded lows and highs a few radii wide, stepped in exact 600 s sub-steps (plan 1.30, part 3b) (2026-12-18)
+
+**Context.** `weather-synoptic.md` §2.2 gives lows of −8 to −55 hPa and highs of +6 to +32 hPa with scale radii of
+90 to 260 km on a 512 km padded domain. Built that way, the first ten-day run put 270 m/s of geostrophic wind round a
+deep low and 40 to 66 m/s under ordinary highs, and systems that crossed the domain in 10 h rose and vanished over the
+map rather than passing it. The owner asked for decisions to be made without waiting, and for speed work to come last.
+
+**Decision.** Each system's radius is at least what keeps its steepest gradient, Δp e^(−1/2) / R, at 5 hPa per
+100 km round a low (a severe storm, about 37 m/s geostrophic), 2.5 under the mild cap and 1.5 round a high (where the
+gradient wind stays real only for weak gradients, Holton & Hakim 2013 §3.2.5); otherwise lows draw 300 to 700 km and
+highs 800 to 1400 km. Lows are born three radii west of the map and highs two, die as far east, and deepen and fill
+along sin² of their age, so each is deepest over the map and the field never jumps. Births are a seeded Poisson
+process on counter noise keyed by the seed and the sub-step: lows 1.5 a day in mid-winter to 0.5 in mid-summer, highs
+0.1 to 0.3. The mild cap holds lows to 22 hPa. A prevailing 5 m/s westerly slope sits under the systems. The driver
+steps exactly 600 s at a time, in play and in a skip alike, after a ten-day spin-up before time 0; between steps
+everything is closed form. Fronts follow the Norwegian model as tanh weights round each low deeper than 10 hPa. The
+grid samples each cell as a pure function of the driver, the time and its ground, so any split over threads is bit
+for bit the same. The short year maps its phase onto the real one (28-day seasons by default). The daily half-swing is
+2.5 K on the coast and 7 K well inland under clear sky (the design names these amplitudes but gives no values).
+
+**Effect.** WTH-06 passes: 24 h of ticks and one skip leave the same driver digest, and a grid on one thread and ten
+the same grid digest. A ten-day probe gives 956 to 1049 hPa, winds to about 21 m/s, fronts of rain or snow lasting
+half a day to a day, and dry spells under highs. Not yet built, and recorded as next: the orographic pass on the grid
+for any wind, the sea breeze, the skip's accumulated totals, the forecast and the packed f32 cell (the grid holds f64
+samples, 256² of them about 7 MB, as narrowing needs a checked helper). The grid-tick budget, WTH-19 and WTH-20 wait
+for the end-of-project speed pass, as the owner ordered.

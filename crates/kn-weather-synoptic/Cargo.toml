@@ -1,7 +1,7 @@
 [package]
 name = "kn-weather-synoptic"
 version = "0.1.0"
-description = "The weather's air: geostrophic and surface wind, the lifting condensation level and wet-bulb temperature, Koschmieder visibility in rain, snow and fog, precipitation phase from the temperature profile, and orographic rain with its föhn."
+description = "The weather's air: geostrophic and surface wind, the lifting condensation level and wet-bulb temperature, Koschmieder visibility in rain, snow and fog, precipitation phase from the temperature profile, and orographic rain with its föhn; the seeded driver of lows, highs and fronts, the short year's climate and the weather grid."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

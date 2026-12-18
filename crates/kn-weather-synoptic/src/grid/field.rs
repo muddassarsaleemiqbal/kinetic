@@ -1,0 +1,171 @@
+//! The weather grid over the playable map (`weather-synoptic.md` §1, §6): one [`Sample`] per cell centre, every cell
+//! a pure function of the driver, the time and its own ground, so any split of the rows over threads gives the same
+//! bits. Reads between centres blend the four nearest.
+
+use kn_units::{DeltaKelvin, Kelvin, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, Pascals, Seconds};
+
+use super::air::{Ground, Sample, sample};
+use crate::driver::{Fnv, SynopticDriver};
+use crate::wind::Wind;
+
+/// A square grid of weather samples.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grid {
+    size: usize,
+    spacing: Meters,
+    grounds: Vec<Ground>,
+    cells: Vec<Sample>,
+}
+
+impl Grid {
+    /// A grid of `size` × `size` cells `spacing` apart over `grounds`, row by row from the south-west corner; missing
+    /// grounds are open sea at sea level. Its cells are filled at the driver's time.
+    #[must_use]
+    pub fn new(size: usize, spacing: Meters, grounds: Vec<Ground>, driver: &SynopticDriver) -> Self {
+        let sea = Ground { height: Meters::new(0.0), coast: Meters::new(0.0) };
+        let count = size.saturating_mul(size);
+        let mut grounds = grounds;
+        grounds.resize(count, sea);
+        let mut grid = Self { size, spacing, grounds, cells: Vec::new() };
+        grid.evaluate(driver, driver.time(), 1);
+        grid
+    }
+
+    /// The cells across.
+    #[must_use]
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
+    /// The cells, row by row from the south-west.
+    #[must_use]
+    pub fn cells(&self) -> &[Sample] {
+        &self.cells
+    }
+
+    /// The centre of cell (`column`, `row`).
+    fn centre(&self, column: usize, row: usize) -> (Meters, Meters) {
+        let at = |index: usize| {
+            let index = f64::from(u32::try_from(index).unwrap_or(u32::MAX));
+            Meters::new((index + 0.5) * self.spacing.value())
+        };
+        (at(column), at(row))
+    }
+
+    /// Fills every cell for `time` (no earlier than the driver's last sub-step), the rows split over `threads`.
+    pub fn evaluate(&mut self, driver: &SynopticDriver, time: Seconds, threads: usize) {
+        let size = self.size.max(1);
+        let rows_each = size.div_ceil(threads.clamp(1, size));
+        let mut cells = Vec::with_capacity(self.grounds.len());
+        let parts: Vec<Vec<Sample>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = self
+                .grounds
+                .chunks(rows_each.saturating_mul(size))
+                .enumerate()
+                .map(|(part, grounds)| {
+                    let this = &*self;
+                    scope.spawn(move || {
+                        grounds
+                            .iter()
+                            .enumerate()
+                            .map(|(index, ground)| {
+                                let cell = part * rows_each * size + index;
+                                let (east, north) = this.centre(cell % size, cell / size);
+                                sample(driver, time, east, north, *ground)
+                            })
+                            .collect()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|handle| handle.join().unwrap_or_default()).collect()
+        });
+        for part in parts {
+            cells.extend(part);
+        }
+        self.cells = cells;
+    }
+
+    /// The weather at (`east`, `north`), blended from the four nearest cell centres (the kind from the nearest),
+    /// clamped to the grid's edge.
+    #[must_use]
+    pub fn at(&self, east: Meters, north: Meters) -> Option<Sample> {
+        let last = self.size.checked_sub(1)?;
+        let top = f64::from(u32::try_from(last).ok()?);
+        let x = (east.value() / self.spacing.value() - 0.5).clamp(0.0, top);
+        let y = (north.value() / self.spacing.value() - 0.5).clamp(0.0, top);
+        let (column, row) = (whole(x.floor())?, whole(y.floor())?);
+        let (right, up) = ((column + 1).min(last), (row + 1).min(last));
+        let (fx, fy) = (x - x.floor(), y - y.floor());
+        let cell = |c: usize, r: usize| self.cells.get(r * self.size + c).copied();
+        let south = blend(cell(column, row)?, cell(right, row)?, fx);
+        let northern = blend(cell(column, up)?, cell(right, up)?, fx);
+        Some(blend(south, northern, fy))
+    }
+
+    /// A hash of every bit of every cell, for checking that two runs agree exactly.
+    #[must_use]
+    pub fn digest(&self) -> u64 {
+        let mut hash = Fnv::default();
+        for cell in &self.cells {
+            for value in [cell.pressure.value(), cell.temperature.value(), cell.dew_point.value(), cell.humidity] {
+                hash.add(value.to_bits());
+            }
+            for value in [cell.wind.east.value(), cell.wind.north.value(), cell.gust, cell.rate.value()] {
+                hash.add(value.to_bits());
+            }
+            for value in [cell.cloud[0], cell.cloud[1], cell.cloud[2], cell.visibility.value(), cell.energy.value()] {
+                hash.add(value.to_bits());
+            }
+        }
+        hash.0
+    }
+}
+
+impl Default for Sample {
+    fn default() -> Self {
+        Self {
+            pressure: Pascals::new(101_325.0),
+            temperature: Kelvin::STANDARD_AMBIENT,
+            dew_point: Kelvin::STANDARD_AMBIENT,
+            humidity: 1.0,
+            wind: Wind::default(),
+            gust: 0.0,
+            cloud: [0.0; 3],
+            rate: KilogramsPerSquareMeterSecond::new(0.0),
+            kind: crate::PrecipKind::None,
+            visibility: Meters::new(0.0),
+            energy: kn_units::JoulesPerKilogram::new(0.0),
+        }
+    }
+}
+
+/// A whole number below 2⁵² as an index: added to 2⁵², its value is its mantissa's bits.
+fn whole(value: f64) -> Option<usize> {
+    const TWO52: f64 = 4_503_599_627_370_496.0;
+    if value.is_nan() || !(0.0..TWO52).contains(&value) {
+        return None;
+    }
+    usize::try_from((value + TWO52).to_bits() - TWO52.to_bits()).ok()
+}
+
+/// `a` and `b` blended with `share` of `b`; the kind of whichever is nearer.
+fn blend(a: Sample, b: Sample, share: f64) -> Sample {
+    let mix = |x: f64, y: f64| x + (y - x) * share;
+    let kelvin = |x: Kelvin, y: Kelvin| x + DeltaKelvin::new(share * (y - x).value());
+    Sample {
+        pressure: Pascals::new(mix(a.pressure.value(), b.pressure.value())),
+        temperature: kelvin(a.temperature, b.temperature),
+        dew_point: kelvin(a.dew_point, b.dew_point),
+        humidity: mix(a.humidity, b.humidity),
+        wind: Wind {
+            east: MetersPerSecond::new(mix(a.wind.east.value(), b.wind.east.value())),
+            north: MetersPerSecond::new(mix(a.wind.north.value(), b.wind.north.value())),
+        },
+        gust: mix(a.gust, b.gust),
+        cloud: [mix(a.cloud[0], b.cloud[0]), mix(a.cloud[1], b.cloud[1]), mix(a.cloud[2], b.cloud[2])],
+        rate: KilogramsPerSquareMeterSecond::new(mix(a.rate.value(), b.rate.value())),
+        kind: if share < 0.5 { a.kind } else { b.kind },
+        visibility: Meters::new(mix(a.visibility.value(), b.visibility.value())),
+        energy: kn_units::JoulesPerKilogram::new(mix(a.energy.value(), b.energy.value())),
+    }
+}
