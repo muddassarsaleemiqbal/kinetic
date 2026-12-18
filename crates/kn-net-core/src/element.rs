@@ -332,6 +332,13 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + ElementSave 
         let _ = contents;
     }
 
+    /// Whether it asks the network for its sensitivity after each solve ([`crate::Network::response`]): its part is
+    /// then solved by the general solver with its factorisation kept at the answer, never by the radial elimination.
+    /// The default, `false`, leaves the part to be solved however is fastest.
+    fn sensitive(&self) -> bool {
+        false
+    }
+
     /// Its mechanical port, if it has one.
     fn port(&self) -> Option<PortKind> {
         None

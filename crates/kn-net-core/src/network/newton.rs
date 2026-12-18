@@ -122,6 +122,14 @@ impl<S: Scalar> Network<S> {
                 c.ports = true;
             }
         }
+        // A device that asks for its sensitivity (`Network::response`) keeps its part's factorisation at the answer.
+        for (g, e) in self.elements.iter().enumerate() {
+            if e.sensitive()
+                && let Some(c) = self.owner.get(g).and_then(|&c| self.components.get_mut(c))
+            {
+                c.ports = true;
+            }
+        }
         self.store_elements.clear();
         for (g, e) in self.elements.iter().enumerate() {
             if let Some(super::Store(s)) = e.store() {

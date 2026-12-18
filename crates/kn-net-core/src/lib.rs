@@ -12,6 +12,9 @@
 //!   `Network<Complex>` for three-phase AC phasors ([`kn_math::Complex`]).
 //! - **Coupled to the multibody solver without magic:** motors, pumps, generators and cylinders have mechanical
 //!   ports whose effort and its fall with rate drive real joints (`network::ports`).
+//! - **The Norton handoff:** a device the network cannot stamp itself hands it a per-step multi-port Norton
+//!   equivalent ([`NortonEquivalent`], on the network as a [`Norton`] element) and reads its potentials back; its
+//!   sensitivity to its own currents is [`Network::response`].
 //! - **Deterministic:** no hash-map iteration, `libm` for transcendental functions, no wall clock.
 //!
 //! Part of the networks layer (plan, section 19.2), below every domain crate (`kn-net-dc`, `kn-net-ac`,
@@ -19,6 +22,7 @@
 
 mod element;
 mod network;
+mod norton;
 pub mod stamp;
 
 pub use element::{
@@ -27,3 +31,4 @@ pub use element::{
 };
 pub use kn_sparse::{Scalar, SolveError};
 pub use network::{Network, PortGroup, Report, Settings};
+pub use norton::{Norton, NortonEquivalent};

@@ -13752,3 +13752,26 @@ into a full-recovery mouth adds 549.4 Pa, exactly `½ ρ u²`. A naturally aspir
 class) at 3,000 rpm and full throttle makes 0.8210 of its sea-level indicated work at 2,000 m against the density ratio's
 0.8217 (the model traps `η_v p V / R T`, §222), and 0.8015 of its brake work, since friction does not thin with the
 air; SAE J1349's correction, which carries real intakes' heat transfer, would give 0.803.
+
+
+## 307. The Norton handoff: one `NortonEquivalent` in `kn-net-core`, a `Norton` element that stamps it, and `Network::response` for a device's sensitivity to its own current (plan 1.19, part 3) (2026-12-18)
+
+**Chosen** (`kn-net-core/src/norton.rs`, `network/response.rs`). `consistency.md` §2 puts one `NortonEquivalent` in
+`kn-net-core` for every port kind (DC, AC phasor, hydraulic, thermal), shared by `kn-couple-machines` and the future
+`kn-lod-net`. It is a multi-port `f = Y v − I` (flows into the device), `Y` row-major and `I` the current its sources
+push out of each terminal, with constructors for a Thevenin line and a two-terminal branch. `Norton<S>` is the element
+that stamps it exactly (linear over the step: its Jacobian is `Y`); the device's model sets the equivalent before each
+solve and reads its terminal potentials and currents after the commit. A two-terminal equivalent of a real admittance
+declares itself a branch, so a pack on a radial harness keeps the radial solve.
+
+**The sensitivity.** A device that holds its step's end's current implicitly (the synchronous machine, §199) needs
+`∂I/∂E`, the change of its current with its own EMF, the rest of the network held. `Network::response` gives the
+change of an element's terminal potentials when it pushes more current out of them, `Δv = G⁻¹ Δi`, with the step's own
+factorisation along its terminals' paths in the elimination tree (`Lu::solve_at`, the same solve a port's line makes,
+`ports.rs`), so `∂I/∂E = Y (1 − Z Y)` without a second solve. The factorisation must be the one at the answer: a new
+`Element::sensitive` (default `false`, so no existing element or scene changes) marks the element's part as one with
+ports, which the general solver then solves with its factorisation kept and the radial elimination skips (it keeps
+none). An element that is not sensitive gets `false` and zeros.
+
+**Checked by hand:** a 12.6 V, 20 mΩ Thevenin line into 0.5 Ω divides exactly and its response to one ampere is the
+two in parallel (1e-12); the same for a phasor source into an R–L load; a three-terminal equivalent's flows.
