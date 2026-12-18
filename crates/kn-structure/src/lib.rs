@@ -6,7 +6,7 @@
 //!
 //! The strength of steel members and their joints (plan 1.25): rolled and hollow [`Profile`]s and their
 //! [`Properties`]; a [`Column`]'s buckling (Euler, Johnson, EN 1993-1-1); a [`Twisted`] member's warping torsion;
-//! a plastic [`Hinge`] that keeps its bend; [`Bolt`]s to VDI 2230 and [`Fillet`] welds to EN 1993-1-8.
+//! a plastic [`Hinge`] that keeps its bend; [`Bolt`]s to VDI 2230, and [`Fillet`] welds and all-round [`Seam`]s to EN 1993-1-8.
 //!
 //! It depends only on `kn-units`, `kn-math`, `kn-body` (for materials) and `kn-sparse` (the frame's solve). No Bevy.
 
@@ -22,7 +22,7 @@ mod warping;
 
 pub use buckling::{Column, Curve};
 pub use check::{SIXTY_HERTZ, Schedule, Watch};
-pub use fastening::{Bolt, Bolted, Clamp, Fillet, Throat};
+pub use fastening::{Bolt, Bolted, Clamp, Fillet, Outline, Seam, Throat};
 pub use frame::{Beam, DAMPING, Frame, Impact, Load, Mode, Node, Relief, Response, Scratch};
 pub use hinge::Hinge;
 pub use influence::{Check, Coefficients, Common, CutError, GUARD, Influence, InfluenceError, PointLoad, Verdict};

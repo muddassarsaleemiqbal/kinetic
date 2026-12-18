@@ -24,6 +24,7 @@ mod external_coupled;
 mod external_sprung;
 mod found;
 mod fourbar;
+mod fracture;
 mod friction;
 mod fuzzed;
 mod landing;

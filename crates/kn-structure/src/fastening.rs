@@ -10,6 +10,13 @@
 //! directional method): a force across the weld, square to its plate, puts `σ⊥ = τ⊥ = F / (√2 a L)` on the throat
 //! at 45°, a force along it `τ∥ = F / (a L)`, and the throat is judged by `σ_eq = √(σ⊥² + 3 (τ⊥² + τ∥²))` against
 //! `f_u / β_w`, which here is the break.
+//!
+//! **A seam** is a fillet laid all round a member's end, a box's or a tube's, where it is welded to the next part. It
+//! carries the joint's load as a weld group of lines (Blodgett, *Design of Welded Structures*, 1966, §7.4): the axial
+//! force and the bending moments put a force per length across the weld, `|N|/L + |M_y|/W_y + |M_z|/W_z` with the
+//! group's line moduli (a box `b d + d²/3`, a ring `π d² / 4`), and the shear and the twist one along it, each shear
+//! by the sides that lie along it and the twist by Bredt's `T / 2A`. Both are taken at the worst corner at once, on the
+//! safe side.
 
 use kn_math::det;
 use kn_units::{Meters, NewtonMeters, Newtons, Pascals, SquareMeters};
@@ -149,6 +156,76 @@ impl Fillet {
     pub fn breaking_force(&self) -> Newtons {
         let unit = self.throat(Newtons::new(1.0), Newtons::new(0.0)).utilisation;
         Newtons::new(if unit > 0.0 { 1.0 / unit } else { f64::INFINITY })
+    }
+}
+
+/// A seam's outline: a box's sizes along the joint frame's local y and z, or a tube's diameter.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Outline {
+    /// A rectangle all round.
+    Box {
+        /// Size along local y.
+        y: Meters,
+        /// Size along local z.
+        z: Meters,
+    },
+    /// A circle all round.
+    Round {
+        /// Its diameter.
+        diameter: Meters,
+    },
+}
+
+/// A fillet laid all round a member's end.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Seam {
+    /// Throat thickness `a`.
+    pub throat: Meters,
+    /// The outline it follows.
+    pub outline: Outline,
+    /// The parent metal's ultimate strength `f_u`.
+    pub ultimate: Pascals,
+    /// EN 1993-1-8's correlation factor `β_w`.
+    pub correlation: f64,
+}
+
+impl Seam {
+    /// The throat's stresses at its worst place under the joint `load` (joint frame, x along the member).
+    #[must_use]
+    pub fn throat(&self, load: &crate::JointLoad) -> Throat {
+        let a = self.throat.value();
+        let (n, fy, fz) = (load.force.x.abs(), load.force.y.abs(), load.force.z.abs());
+        let (t, my, mz) = (load.moment.x.abs(), load.moment.y.abs(), load.moment.z.abs());
+        let (across, along) = match self.outline {
+            Outline::Box { y, z } => {
+                let (y, z) = (y.value(), z.value());
+                let length = 2.0 * (y + z);
+                // About y the depth is along z, about z along y.
+                let (wy, wz) = (y * z + z * z / 3.0, z * y + y * y / 3.0);
+                let share = |f: f64, side: f64| if side > 0.0 { f / (2.0 * side) } else { 0.0 };
+                let twist = if y * z > 0.0 { t / (2.0 * y * z) } else { 0.0 };
+                (n / length + my / wy + mz / wz, share(fy, y) + share(fz, z) + twist)
+            }
+            Outline::Round { diameter } => {
+                let d = diameter.value();
+                let pi = core::f64::consts::PI;
+                let (length, w) = (pi * d, pi * d * d / 4.0);
+                (n / length + det::hypot(my, mz) / w, 2.0 * det::hypot(fy, fz) / length + 2.0 * t / (pi * d * d))
+            }
+        };
+        if a <= 0.0 {
+            return Throat::default();
+        }
+        let (s, l) = (across / (core::f64::consts::SQRT_2 * a), along / a);
+        let equivalent = det::sqrt(4.0 * s * s + 3.0 * l * l);
+        let limit = self.ultimate.value() / self.correlation;
+        Throat {
+            normal: Pascals::new(s),
+            across: Pascals::new(s),
+            along: Pascals::new(l),
+            equivalent: Pascals::new(equivalent),
+            utilisation: if limit > 0.0 { equivalent / limit } else { f64::INFINITY },
+        }
     }
 }
 

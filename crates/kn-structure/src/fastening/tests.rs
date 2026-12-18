@@ -44,3 +44,37 @@ fn str_05_a_fillet_welds_throat() {
     assert!(near(t.equivalent.value(), 282.84e6, 2e-3), "σ_eq {}", t.equivalent.value());
     assert!(near(weld.breaking_force().value(), 221.56e3, 2e-3), "F_u {}", weld.breaking_force().value());
 }
+
+/// STR-11: a sharp SHS 100 × 100 × 5 S355 cantilever, 1 m, welded all round at its root by a fillet of throat 3, 4, 5
+/// or 6 mm (β_w 0.9, f_u 470 MPa), loaded at its tip. The design's research breaks the weld at 14.72, 19.63, 24.54 and
+/// 29.45 kN; within 0.5 %. The member first yields at 20.35 kN and is a hinge at 24.05 kN, so the 3 and 4 mm welds
+/// break before it yields and the 5 mm weld after its hinge.
+#[test]
+fn str_11_a_root_seam_against_the_members_yield() {
+    use super::{Outline, Seam};
+    use crate::{JointLoad, Profile};
+    let q = Profile::Box {
+        height: Meters::new(0.1),
+        width: Meters::new(0.1),
+        wall: Meters::new(0.005),
+        corner: Meters::new(0.0),
+    }
+    .properties();
+    let (first_yield, hinge) = (q.major.elastic.value() * 355e6, q.major.plastic.value() * 355e6);
+    let expected = [14.72e3, 19.63e3, 24.54e3, 29.45e3];
+    for (throat, breaks) in [3e-3, 4e-3, 5e-3, 6e-3].into_iter().zip(expected) {
+        let seam = Seam {
+            throat: Meters::new(throat),
+            outline: Outline::Box { y: Meters::new(0.1), z: Meters::new(0.1) },
+            ultimate: Pascals::new(470e6),
+            correlation: 0.9,
+        };
+        // A tip load P on a 1 m arm: shear P along y and the moment P about z at the root.
+        let unit = seam.throat(&JointLoad { force: kn_math::DVec3::Y, moment: kn_math::DVec3::Z }).utilisation;
+        let p = 1.0 / unit;
+        assert!(near(p, breaks, 5e-3), "{throat} m throat breaks at {p} N, not {breaks}");
+        let order = (p < first_yield, p > hinge);
+        let wanted = if throat < 4.5e-3 { (true, false) } else { (false, true) };
+        assert_eq!(order, wanted, "{throat} m throat at {p} N");
+    }
+}

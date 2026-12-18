@@ -16941,3 +16941,21 @@ match the steel tables within 0.3 %.
 
 **Effect.** STR-01 to 05 and STR-08 pass. Not yet: the frame's welds as seams (STR-11), the hinge inside the frame by
 Woodbury (STR-12), event-to-event breaking (STR-14), the split's conservation (STR-09) and lugs.
+
+## 407. A split keeps its group's motion; a spike breaks one weld; a root seam against its member (plan 1.25 part 2) (2026-12-18)
+
+**Context.** STR-09, STR-11 and STR-14 (`damage-wear-structure.md` §8.1): a welded group split in flight must keep
+its mass, momentum and energy to 1e-12; a weld seam all round a member's end must break where EN 1993-1-8 says and
+in the right order against the member's yield and hinge; a chain spiked far past its root's ultimate must lose that
+one weld only.
+
+**Decision.** `kn-structure` gains the `Seam` (a fillet all round a box or a tube, carried as Blodgett's weld group
+of lines, its normal and along-weld forces per length taken at the worst corner together). `kn-physics`'s new
+`tests/fracture.rs` holds STR-09 (ten bars flying at 10 m/s and spinning at 5 rad/s, the middle weld too weak for
+the spin's pull) and STR-14 (ten welded bars from a wall struck at three times the root's ultimate). No solver
+change was needed: both pass as the world stands.
+
+**Effect.** STR-09, STR-11 and STR-14 pass. STR-12 (a plastic hinge inside a frame by Woodbury) waits: the `Frame`
+holds only its node 0, so it cannot yet carry a propped cantilever's second support, and a pin-ended prop has no
+section; supports for the frame come first. The world still breaks welds by their member's section; checking them
+by their seam needs `Member` to carry a seam, and that waits for the builder's weld (Phase 2).
