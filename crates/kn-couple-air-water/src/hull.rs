@@ -12,9 +12,12 @@
 //! (`World::set_added_inertia`), which takes it implicitly inside the articulated pass, so an added mass above the
 //! hull's own (a box's heave, §4.1) stays stable at any step. It is held whole while at least half the floating
 //! displacement is wetted and taken down in a straight line to nothing as the hull leaves the water. That hold and
-//! fade are a choice. [`HullBody::estimated`] takes the added inertia from the hull's own sections by strip theory.
+//! fade are a choice. [`HullBody::estimated`] takes the added inertia from the hull's own sections by strip theory,
+//! and their wave radiation damping as Cummins memory ([`kn_hydro::radiation`]): each step the heave and pitch
+//! filters take the body's own vertical speed and pitch rate and give back the force and moment of the waves it has
+//! made, faded with the added inertia.
 
-use kn_hydro::{HydroMesh, Wetted, wet};
+use kn_hydro::{HydroMesh, Memory, Radiation, Wetted, wet};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{AddedInertia, BodyId, World};
 use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared};
@@ -38,25 +41,52 @@ pub struct HullBody {
     pub added: AddedInertia,
     /// The volume it displaces floating.
     pub floating: CubicMeters,
+    /// Its wave radiation memory, none for a hull given only its added inertia.
+    pub radiation: Radiation,
     last: Wetted,
     set: AddedInertia,
+    heave: Memory,
+    pitch: Memory,
 }
 
 impl HullBody {
     /// `body` with `shell`, carrying `added` when it displaces `floating`.
     #[must_use]
     pub fn new(body: BodyId, shell: HydroMesh, added: AddedInertia, floating: CubicMeters) -> Self {
-        Self { body, shell, added, floating, last: Wetted::default(), set: AddedInertia::NONE }
+        Self {
+            body,
+            shell,
+            added,
+            floating,
+            radiation: Radiation::NONE,
+            last: Wetted::default(),
+            set: AddedInertia::NONE,
+            heave: Memory::default(),
+            pitch: Memory::default(),
+        }
     }
 
-    /// `body` with `shell` displacing `floating` in water of `density`, carrying the infinite-frequency added mass
-    /// that strip theory gives from the shell's own sections at that draft ([`kn_hydro::added_mass`], ten stations).
+    /// `body` with `shell` displacing `floating` in water of `density` under `gravity`, carrying the
+    /// infinite-frequency added mass and the radiation memory that strip theory gives from the shell's own sections
+    /// at that draft ([`kn_hydro::added_mass`], [`kn_hydro::radiation`], ten stations).
     #[must_use]
-    pub fn estimated(body: BodyId, shell: HydroMesh, floating: CubicMeters, density: KilogramsPerCubicMeter) -> Self {
+    pub fn estimated(
+        body: BodyId,
+        shell: HydroMesh,
+        floating: CubicMeters,
+        water: (KilogramsPerCubicMeter, MetersPerSecondSquared),
+    ) -> Self {
         let level = kn_hydro::waterline(&shell, floating);
-        let strips = kn_hydro::added_mass(&shell, level, STATIONS, density);
+        let strips = kn_hydro::added_mass(&shell, level, STATIONS, water.0);
         let added = AddedInertia { mass: strips.mass, coupling: strips.coupling, inertia: strips.inertia };
-        Self::new(body, shell, added, floating)
+        let radiation = kn_hydro::radiation(&shell, level, STATIONS, water);
+        Self { radiation, ..Self::new(body, shell, added, floating) }
+    }
+
+    /// Forgets the waves the hull has made, for a body put somewhere new (§9.2).
+    pub fn forget(&mut self) {
+        self.heave.clear();
+        self.pitch.clear();
     }
 
     /// What the water did at the last step, world axes, the moment about the centre of mass.
@@ -96,6 +126,12 @@ impl HullBody {
         wetted.moment += (wetted.centre - position).cross(push);
         let share =
             kn_math::det::clamp(wetted.volume.value() / (HELD_FROM * self.floating.value().max(1e-12)), 0.0, 1.0);
+        let (speed, turn) = (pose.rotation.inverse() * v, pose.rotation.inverse() * w);
+        let step = world.settings().step.value();
+        let heave = self.heave.push(self.radiation.heave, speed.y, step) * share;
+        let pitch = self.pitch.push(self.radiation.pitch, turn.z, step) * share;
+        wetted.force -= pose.rotation * (DVec3::Y * heave);
+        wetted.moment -= pose.rotation * (DVec3::Z * pitch);
         let added = AddedInertia {
             mass: self.added.mass * share,
             coupling: self.added.coupling * share,

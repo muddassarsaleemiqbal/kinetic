@@ -14072,3 +14072,24 @@ sampling, wait for the ocean's horizontal accelerations and the speed work.
 
 **Effect.** The 10 t box under a 1 cm crest of a 125.7 m swell feels `ρ g A η (1 − k (T + η) e^{−k (T + η)/2})` more
 than in calm water, to 1e-9, which is linear theory's `ρ g A η e^{−kT}` within 0.1 %.
+
+## 316. A hull's Cummins memory is one second-order filter each for heave and pitch, fitted by area and peak to the radiation damping its sections give in closed form (plan 1.23, part 15, HYDW-03) (2026-12-18)
+
+**Context.** `docs/design/air-water-hydro.md` §4.1 asks for the radiation memory `∫ K(t − τ) ν(τ) dτ` as a
+second-order state-space filter per motion, matching strip theory's damping. Part 12 (§299) gives the hull's sections
+and their infinite-frequency added mass; it needs each section's damping `B(ω)` and a way to fit a filter to it.
+
+**Decision.** `kn-hydro::radiation` takes a section's heave damping from its waves' energy flux, `ρ g² Ā²/ω³`, with
+Jensen, Mansour and Olsen's 2004 closed form `Ā = 2 sin(k B/2) e^{−k T}` at zero speed, sums it over the ten stations
+for heave and, times `x²`, for pitch, and fits `K(s) = K₀ s/(s² + 2ζ ω_p s + ω_p²)` to each curve: `K₀` from its area,
+Ogilvie's exact `K(0) = (2/π) ∫ B dω` (Simpson, 4096 intervals up to `ω² T/g = 15`), `ω_p` and `ζ` from its peak
+(the highest sample and a parabola), so the filter keeps the curve's total and its top and is passive. `Memory` steps
+it by the trapezoid rule with the body's speed held over the step. `HullBody::estimated` (now given gravity too) sets
+it; each step the heave filter takes the body's vertical speed and the pitch filter its pitch rate, in its own axes,
+faded with the added inertia; `HullBody::new` keeps no memory, and `forget` clears it for a teleport. The heave–pitch
+cross term, sway and roll wait for a closed form of their own.
+
+**Effect.** HYDW-03's box, its added mass and memory from its own sections, bobs at 2.5646 s, the root of its
+filtered heave equation by hand, within 3 %, each swing 0.5404 of the last within 3 %: its waves leave it lighter at
+its own frequency than at infinite frequency, 12 % quicker than the 2.9048 s of `M_A(∞)` alone, as a box's
+strip-theory curves dip there. The case typed in with 12 t and no memory still bobs at 2.9395 s within 3 %.

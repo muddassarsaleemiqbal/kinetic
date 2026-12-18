@@ -72,16 +72,8 @@ pub struct AddedMass {
 /// `stations` sections spaced evenly over its length (the midpoint rule), in water of `density`.
 #[must_use]
 pub fn added_mass(shell: &HydroMesh, level: Meters, stations: u32, density: KilogramsPerCubicMeter) -> AddedMass {
-    let (low, high) =
-        shell.vertices().iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(v.x), h.max(v.x)));
-    let none = AddedMass { mass: DMat3::ZERO, coupling: DMat3::ZERO, inertia: DMat3::ZERO };
-    if stations == 0 || high <= low {
-        return none;
-    }
-    let width = (high - low) / f64::from(stations);
     let (mut heave, mut sway) = (DVec3::ZERO, DVec3::ZERO);
-    for i in 0..stations {
-        let x = low + (f64::from(i) + 0.5) * width;
+    for (x, width) in spaced(shell, stations) {
         let (a33, a22) = sectional(&Section::cut(shell, x, level.value()), density.value());
         heave += DVec3::new(a33, a33 * x, a33 * x * x) * width;
         sway += DVec3::new(a22, a22 * x, a22 * x * x) * width;
@@ -91,6 +83,15 @@ pub fn added_mass(shell: &HydroMesh, level: Meters, stations: u32, density: Kilo
         coupling: DMat3::from_cols(DVec3::ZERO, DVec3::new(0.0, 0.0, -sway.y), DVec3::new(0.0, heave.y, 0.0)),
         inertia: DMat3::from_diagonal(DVec3::new(0.0, sway.z, heave.z)),
     }
+}
+
+/// The midpoints of `count` stations spaced evenly over `shell`'s length (body `x`), each with its width; none for a
+/// shell with no length.
+pub(crate) fn spaced(shell: &HydroMesh, count: u32) -> impl Iterator<Item = (f64, f64)> {
+    let (low, high) =
+        shell.vertices().iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(v.x), h.max(v.x)));
+    let (count, width) = if count == 0 || high <= low { (0, 0.0) } else { (count, (high - low) / f64::from(count)) };
+    (0..count).map(move |i| (low + (f64::from(i) + 0.5) * width, width))
 }
 
 /// The height in its own axes at which `shell`, upright, displaces `volume`: halved 60 times between its lowest and
