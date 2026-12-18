@@ -36,16 +36,22 @@
 //! its semi-axes their caps. It is met by a return mapping (Simo and Hughes, *Computational Inelasticity*, 1998,
 //! §1.2 and §2.4; for friction regularised by an elastic tangential spring, as the carcass is here: Wriggers,
 //! *Computational Contact Mechanics*, 2nd ed. 2006, §5.2): the pair is first solved as if it stuck, with no bound, and
-//! a trial force outside the ellipse is returned onto it along the ray from its centre, then held there while the
-//! rest of the block is solved again.
+//! a trial force outside the ellipse is returned onto it along the ray from its centre. Then each sliding pair is
+//! turned against its own slip and the block solved again, and a pair whose proximal step falls back inside the
+//! ellipse is let stick, until nothing moves ([`within_ellipses`]): on a body several pairs hold, the stuck trial's ray
+//! is the force that would stop the whole body, not each contact's Coulomb force (`docs/decisions.md`, the sliding
+//! friction's entry).
 
 use crate::block::Terms;
 use crate::external::At;
 use crate::rows::{Kind, Owner, Row};
 
-/// How many times a block's pairs are returned onto their ellipses before its answer is kept: one return a pair is
-/// enough unless returning one pair changes another's trial.
-const MAX_RETURNS: usize = 4;
+/// How many times a block's pairs are returned onto their ellipses, released to stick or turned against their slips
+/// before its answer is kept.
+const MAX_SLIDES: usize = 64;
+
+/// A sliding pair's force is settled once no pair's force moves by more than this share of its ellipse in a pass.
+const SLIDE_SETTLED: f64 = 1e-12;
 
 /// A series row's coefficients (`ExternalKind::Series`).
 #[derive(Clone, Copy, Debug)]
@@ -153,10 +159,20 @@ pub(crate) fn pairs(rows: &[Row], block_rows: &[usize]) -> Vec<(usize, usize)> {
 
 /// Solves a block with `solve` (its impulses for its rows' terms), each pair of `pairs` within its friction ellipse,
 /// the semi-axes the pair's bounds in `terms` (module documentation). A pair with a zero semi-axis keeps its box.
+///
+/// **A sliding pair opposes its own slip.** The radial return finds which pairs slide, but the direction it returns
+/// along is the stuck trial's, which on a body several pairs hold is the force that would stop the whole body, not
+/// the one each contact's slip calls for. Coulomb's law with maximum dissipation (Moreau, *Unilateral contact and dry
+/// friction in finite freedom dynamics*, 1988; Stewart, *SIAM Review* 42(1), 2000) puts a sliding pair's force where
+/// it does most work against the pair's slip `w`, its residual `w = r + M x` (`residual`): on the ellipse,
+/// `λ = −(a² w_x, b² w_y) / √(a² w_x² + b² w_y²)`. So each sliding pair's force is turned against the slip the solve
+/// leaves it, and the block solved again, until none moves (a fixed point, as a projected Gauss–Seidel sweep's
+/// friction is: Jean, *Comput. Methods Appl. Mech. Engrg.* 177, 1999).
 pub(crate) fn within_ellipses(
     terms: &[Terms],
     pairs: &[(usize, usize)],
     mut solve: impl FnMut(&[Terms]) -> Vec<f64>,
+    (residual, diag): (impl Fn(&[f64]) -> Vec<f64>, &[f64]),
 ) -> Vec<f64> {
     let axis = |k: usize| terms.get(k).map_or(0.0, |t| t.hi);
     let round: Vec<(usize, usize, f64, f64)> =
@@ -165,36 +181,70 @@ pub(crate) fn within_ellipses(
         return solve(terms);
     }
     let mut trial = terms.to_vec();
-    for &(i, j, _, _) in &round {
-        for k in [i, j] {
-            if let Some(t) = trial.get_mut(k) {
-                t.lo = f64::NEG_INFINITY;
-                t.hi = f64::INFINITY;
-            }
+    let free = |trial: &mut [Terms], k: usize| {
+        if let Some(t) = trial.get_mut(k) {
+            t.lo = f64::NEG_INFINITY;
+            t.hi = f64::INFINITY;
         }
+    };
+    for &(i, j, _, _) in &round {
+        free(&mut trial, i);
+        free(&mut trial, j);
     }
+    let hold = |trial: &mut [Terms], k: usize, value: f64| {
+        if let Some(t) = trial.get_mut(k) {
+            t.lo = value;
+            t.hi = value;
+        }
+    };
     let mut x = solve(&trial);
-    for _ in 0..MAX_RETURNS {
-        let mut returned = false;
+    for _ in 0..MAX_SLIDES {
+        let w = if round.iter().any(|&(i, ..)| held(&trial, i)) { residual(&x) } else { Vec::new() };
+        let at = |v: &[f64], k: usize| v.get(k).copied().unwrap_or(0.0);
+        let mut moved: f64 = 0.0;
         for &(i, j, a, b) in &round {
-            let held = trial.get(i).is_some_and(|t| t.lo == t.hi);
-            let (xi, xj) = (x.get(i).copied().unwrap_or(0.0), x.get(j).copied().unwrap_or(0.0));
-            let n = kn_math::det::hypot(xi / a, xj / b);
-            if held || n <= 1.0 {
+            let (xi, xj) = (at(&x, i), at(&x, j));
+            if !held(&trial, i) {
+                // A stuck pair whose force leaves its ellipse slides: returned onto it along its ray.
+                let n = kn_math::det::hypot(xi / a, xj / b);
+                if n > 1.0 {
+                    hold(&mut trial, i, xi / n);
+                    hold(&mut trial, j, xj / n);
+                    moved = 1.0;
+                }
                 continue;
             }
-            for (k, value) in [(i, xi / n), (j, xj / n)] {
-                if let Some(t) = trial.get_mut(k) {
-                    t.lo = value;
-                    t.hi = value;
-                }
+            let (wi, wj) = (at(&w, i), at(&w, j));
+            // The proximal step `λ − ρ w` (`ρ` the row's own compliance to its impulse): inside the ellipse, the pair
+            // would stick; outside, it slides and its force turns to do most work against its slip.
+            let step = |k: usize, l: f64, wk: f64| {
+                let d = at(diag, k);
+                if d > 0.0 { l - wk / d } else { l }
+            };
+            if kn_math::det::hypot(step(i, xi, wi) / a, step(j, xj, wj) / b) <= 1.0 {
+                free(&mut trial, i);
+                free(&mut trial, j);
+                moved = 1.0;
+                continue;
             }
-            returned = true;
+            let d = kn_math::det::hypot(a * wi, b * wj);
+            if d.is_nan() || d <= 0.0 {
+                continue;
+            }
+            let (li, lj) = (-a * a * wi / d, -b * b * wj / d);
+            moved = moved.max((li - xi).abs() / a).max((lj - xj).abs() / b);
+            hold(&mut trial, i, li);
+            hold(&mut trial, j, lj);
         }
-        if !returned {
+        if moved <= SLIDE_SETTLED {
             break;
         }
         x = solve(&trial);
     }
     x
+}
+
+/// Whether a row is held at one value (a pair returned onto its ellipse).
+fn held(trial: &[Terms], k: usize) -> bool {
+    trial.get(k).is_some_and(|t| t.lo == t.hi)
 }

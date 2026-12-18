@@ -269,3 +269,51 @@ fn a_braked_car_falls_asleep_on_its_tyres_and_wakes_when_its_brakes_let_go() {
     let rolled = parked.x - w.pose(chassis).unwrap().position.x;
     assert!(rolled > 0.1, "with its brakes let go the car moved {rolled} m down the slope in 2 s");
 }
+
+/// Three sliding contacts on one body: a 2 × 0.4 × 2 m steel slab with no gravity, moving at 1 m/s along `x` and
+/// turning at 2 rad/s about `y`, held at three points of its underside's plane by stiff series pairs, each capped at
+/// 50 N. Every contact slides, so each pair's force is Coulomb's, `−50 û` against its point's slip `u = v + ω × r`,
+/// whatever the others do (maximum dissipation: Moreau 1988; Stewart, *SIAM Review* 42(1), 2000). The first step's
+/// change of the slab's velocity and turn is `h ΣF / m` and `h ΣM / I` with the slips at the step's end (backward
+/// Euler), found here by fixed-point iteration on the hand calculation. To 1e-6 of the change.
+#[test]
+fn sliding_contacts_on_one_body_each_oppose_their_own_slip() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let shape = Shape::cuboid(DVec3::new(2.0, 0.4, 2.0));
+    let props = crate::MassProperties::of(&shape, &Material::STEEL);
+    let (m, iy) = (props.mass.value(), props.inertia[1].value());
+    let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::ZERO));
+    let (v0, w0) = (DVec3::X, DVec3::Y * 2.0);
+    desc.velocity = v0;
+    desc.angular_velocity = w0;
+    let body = w.add_body(&desc).unwrap();
+    let points = [DVec3::new(0.5, 0.0, 0.3), DVec3::new(-0.4, 0.0, 0.5), DVec3::new(-0.2, 0.0, -0.6)];
+    let cap = 50.0;
+    let kind = ExternalKind::Series { stiffness: 1e9, damping: 0.0, deflection: 0.0, tread: 0.0, drift: 0.0, cap };
+    for p in points {
+        let side = |axis: DVec3| [RowSide::Body { body, force: axis, point: p, moment: DVec3::ZERO }];
+        let a = w.add_external_row(&side(DVec3::X), kind).unwrap();
+        let b = w.add_external_row(&side(DVec3::Z), kind).unwrap();
+        assert!(w.pair_external_rows(a, b));
+    }
+    let h = w.settings().step.value();
+    // Backward Euler: the forces oppose the slips at the step's end, which they make.
+    let (mut v1, mut w1) = (v0, w0);
+    for _ in 0..200 {
+        let (mut f, mut t) = (DVec3::ZERO, DVec3::ZERO);
+        for r in points {
+            let u = v1 + w1.cross(r);
+            let force = -u.normalize() * cap;
+            f += force;
+            t += r.cross(force);
+        }
+        v1 = v0 + f * (h / m);
+        w1 = w0 + DVec3::Y * (t.y * h / iy);
+    }
+    w.step();
+    let (v, spin) = w.velocity(body).unwrap();
+    let (dv, dw) = (v - v0, spin.y - w0.y);
+    let (hv, hw) = (v1 - v0, w1.y - w0.y);
+    assert!((dv - hv).length() < 1e-6 * hv.length(), "Δv {dv} against {hv}");
+    assert!((dw - hw).abs() < 1e-6 * hw.abs(), "Δω {dw} against {hw}");
+}

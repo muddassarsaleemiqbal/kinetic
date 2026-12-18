@@ -13448,3 +13448,34 @@ surge, and roll needs Lewis's roll coefficient. Outside the range of Lewis forms
 draft gets `C_v = C_h = 1.4332`, against the 1.51 DNV-RP-C205 tabulates for a square in unbounded water. HYDW-03's box
 gets 11 484 kg in heave from its own shape, 4.3 % under the case's 12 t, and bobs at the 2.905 s that gives, within
 3 %. The pitch block less what heave takes of it stays positive, so the physics' check passes.
+
+## 300. A sliding friction pair opposes its own slip, not the stuck trial's push (2026-12-18)
+
+**Found** while building a crawler's track rows (plan 1.14): a machine pivoting on 14 sliding stations turned at
+0.336 rad/s where Coulomb's law with its own measured loads and belt speeds gives 0.270, and about a turning centre
+0.7 m from the one the force balance needs. Every station's force sat on its friction circle, but pointed up to 60°
+away from its own slip.
+
+**Cause.** `kn-constraint`'s ellipse (`series.rs`, §241) solved every pair as if it stuck, returned each trial force
+that left its ellipse back onto it along its own ray, and held it there. For one contact alone that ray is the right
+one. On a body several pairs hold, the stuck trial is the force that stops the *whole body* in one substep, shared
+among the contacts by their stiffness, so each returned force pointed where stopping the body needed it, not against
+that contact's slip. Coulomb's law with maximum dissipation (Moreau 1988; Stewart, *SIAM Review* 42(1), 2000) puts a
+sliding contact's force where it does most work against its own slip.
+
+**Reproduced first** in the core: `kn-physics` `sliding_contacts_on_one_body_each_oppose_their_own_slip`, a free slab
+moving at 1 m/s and turning at 2 rad/s on three stiff series pairs capped at 50 N. The first step's change of velocity
+came out at half the hand calculation's and in another direction.
+
+**Fix.** After the radial return, the block is iterated to a fixed point. Each sliding pair is turned to
+`λ = −(a² w_x, b² w_y) / √(a² w_x² + b² w_y²)`, its residual slip `w = base + M x` after the solve, the point of its
+ellipse that does most work against `w`. A sliding pair whose proximal step `λ − w / M_ii` falls back inside its
+ellipse is let stick again (the Alart–Curnier / Jean form of the friction law: Jean, *CMAME* 177, 1999). The block is
+solved again until no pair's force moves by 1e-12 of its ellipse, or 64 passes. A pair that never left its ellipse is
+untouched, so holding is exactly as before.
+
+**Effect.** The slab now matches its hand calculation to 1e-6. Every existing test passes unchanged, the tyre cases
+included (VH-02, VH-03, VH-05, camber, brake heat), and 1-thread and 10-thread hashes stay identical. A car's tyres
+rarely slide together on one body, which is why the tyres never showed it. The crawler's pivot turn now matches
+Coulomb's law to five digits (§301). The cost is extra dense solves for blocks with sliding pairs; it is for
+the speed phase.

@@ -282,8 +282,9 @@ impl Part<'_> {
             // With x the new impulses: w = r + A (x − previous) = (r − A previous) + M x, M = A regularised (not
             // needed where the reduction solves the block).
             let ties = self.ties(rows, block, &previous);
-            let reduced = ties.is_empty() && block.reduced.is_some();
-            let mut m = if reduced { Vec::new() } else { block.a.clone() };
+            // The full matrix, for the active-set solve where the reduction does not solve the block and for a sliding
+            // pair's residual (`series::within_ellipses`) in every block.
+            let mut m = block.a.clone();
             // A compliant coupling's compliance across its rows (none where the block has none, and then the reduction
             // may solve it: `Reduced::new`), and its rows marked soft for the dense solves (`dense.rs`, `SOFT`).
             let across = self.compliance_across(rows, block, h);
@@ -317,18 +318,24 @@ impl Part<'_> {
             }
             // Its paired series rows each within their friction ellipse (`series.rs`); a block with none is solved once.
             let pairs = crate::series::pairs(rows, &block.rows);
+            let diag: Vec<f64> = (0..n).map(|i| m.get(i * n + i).copied().unwrap_or(0.0)).collect();
             let x = kn_body::profile::phase("blk.dense", || {
-                crate::series::within_ellipses(&terms, &pairs, |terms| {
-                    if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
-                        r.solve(&block.a, &base, (terms, &alone), &previous)
-                    } else if ties.is_empty() {
-                        active_set(&m, &base, (terms, &alone), &previous, n)
-                    } else {
-                        let tied = tie::tied(&m, &base, (terms, &alone), &previous, n, &ties);
-                        tie::record_slides(rows, block, (&m, &base), &tied, &ties);
-                        tied.x
-                    }
-                })
+                crate::series::within_ellipses(
+                    &terms,
+                    &pairs,
+                    |terms| {
+                        if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
+                            r.solve(&block.a, &base, (terms, &alone), &previous)
+                        } else if ties.is_empty() {
+                            active_set(&m, &base, (terms, &alone), &previous, n)
+                        } else {
+                            let tied = tie::tied(&m, &base, (terms, &alone), &previous, n, &ties);
+                            tie::record_slides(rows, block, (&m, &base), &tied, &ties);
+                            tied.x
+                        }
+                    },
+                    (|x: &[f64]| residual(&m, &base, n, x), &diag),
+                )
             });
             for (k, &ri) in block.rows.iter().enumerate() {
                 let new = x.get(k).copied().unwrap_or(0.0);
@@ -349,6 +356,15 @@ impl Part<'_> {
             }
         }
     }
+}
+
+/// A block's residuals `w = base + M x` at impulses `x`: each row's rate as the solve leaves it (a sliding pair's slip,
+/// `series::within_ellipses`).
+fn residual(m: &[f64], base: &[f64], n: usize, x: &[f64]) -> Vec<f64> {
+    base.iter()
+        .zip(m.chunks_exact(n.max(1)))
+        .map(|(b, row)| b + row.iter().zip(x).map(|(a, y)| a * y).sum::<f64>())
+        .collect()
 }
 
 /// Whether a row is a contact's normal on a lone body a rope holds, solved in its rope's block.
