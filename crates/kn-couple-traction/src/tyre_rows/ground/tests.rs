@@ -6,9 +6,9 @@ use kn_physics::{
     BodyDesc, BodyId, Compliance, ExternalKind, JointDesc, JointKind, MassProperties, Material, Pose, RowSide,
     Settings, Shape, World,
 };
-use kn_terrain::{Terrain, Weather};
+use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{SoilKind, wetted};
-use kn_terrain_world::{MacroMap, Strata};
+use kn_terrain_world::{CellPos, MacroMap, Strata};
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonSecondsPerMeter, Pascals, Seconds};
 
@@ -40,8 +40,15 @@ fn body(w: &mut World, mass: f64, pose: Pose) -> BodyId {
 /// a sudden load would press into rigid-plastic soil. Returns the tyre's mean sinkage, from its centre's height and its
 /// carcass's deflection under its load, and its compaction resistance's mean force, over the last quarter second.
 fn rolled(bar: f64, steps: u32) -> (f64, f64, GroundTyre) {
+    let (sunk, drag, tyre, _) = rolled_on(bar, steps, Vec::new());
+    (sunk, drag, tyre)
+}
+
+/// [`rolled`] over the loam with `edits` made to it first, and the most load the tyre carried once its load was on.
+fn rolled_on(bar: f64, steps: u32, edits: Vec<Commit>) -> (f64, f64, GroundTyre, f64) {
     let mut w = World::new(Settings::default());
     let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    let _ = terrain.step(edits, &Weather::default(), Seconds::new(w.settings().step.value()));
     let size = Generated::from(&Designation::parse("LT265/75R16 123S").unwrap(), None).unwrap();
     let pressure = Pascals::from_bar(bar);
     let free = size.free.value();
@@ -67,7 +74,7 @@ fn rolled(bar: f64, steps: u32) -> (f64, f64, GroundTyre) {
     let side = [RowSide::Body { body: sled, force: DVec3::X, point: centre, moment: DVec3::ZERO }];
     w.add_external_row(&side, ExternalKind::Bounded { cap: 1e7, slope: 0.0, rate: SPEED }).unwrap();
     let weight = (FORK + WHEEL) * -w.settings().gravity.y;
-    let (mut sunk, mut drag, mut n) = (0.0, 0.0, 0.0);
+    let (mut sunk, mut drag, mut n, mut most) = (0.0, 0.0, 0.0, 0.0_f64);
     for k in 0..steps {
         let ramp = 0.5 - 0.5 * libm::cos(core::f64::consts::PI * (f64::from(k) / 240.0).min(1.0));
         let on = w.pose(fork).unwrap().position;
@@ -76,6 +83,9 @@ fn rolled(bar: f64, steps: u32) -> (f64, f64, GroundTyre) {
         w.step();
         tyre.finish(&w);
         let commits = tyre.commits(&w, terrain.world());
+        if k >= 240 {
+            most = most.max(tyre.tyre().load().value());
+        }
         if k >= steps - 60 {
             let load = tyre.tyre().load();
             let carcass = size.spring.deflection(load, pressure).value();
@@ -85,7 +95,7 @@ fn rolled(bar: f64, steps: u32) -> (f64, f64, GroundTyre) {
         }
         let _ = terrain.step(commits, &Weather::default(), Seconds::new(w.settings().step.value()));
     }
-    (sunk / n, drag / n, tyre)
+    (sunk / n, drag / n, tyre, most)
 }
 
 /// Bekker's compaction resistance of the tread `b` at sinkage `z` in dry loam: `b k z^(n+1) / (n + 1)` (Bekker 1956;
@@ -132,4 +142,37 @@ fn ty06_aired_down_a_tyre_flattens_on_loam_and_sinks_less() {
     assert!((drag - resist).abs() < 0.02 * resist, "compaction {drag} against {resist}");
     let (placard, _, _) = rolled(3.5, 720);
     assert!(sunk < 0.9 * placard, "aired down it sank {sunk}, at its placard {placard}");
+}
+
+/// Bekker's rigid wheel of radius `r` and width `b` under `load` sinks in dry loam to `z = (3 W / ((3 − n) b k √(2
+/// r)))^(2 / (2n + 1))` (Wong 2008, eq. 2.54).
+fn rigid(load: f64, b: f64, r: f64) -> f64 {
+    let law = wetted(SoilKind::Loam, 0.0);
+    let k = law.modulus(Meters::new(b));
+    libm::pow(3.0 * load / ((3.0 - law.n) * b * k * libm::sqrt(2.0 * r)), 2.0 / (2.0 * law.n + 1.0))
+}
+
+/// A tyre rolling along the edge of a furrow 0.11 m deep, half its tread over it (as a tractor's wheel runs beside the
+/// last furrow), rides on the ground beside it: it sinks into that ground at least as deep as a rigid wheel of its
+/// whole tread would and no deeper than one of half its tread, which is all the ground left under it (Wong 2008, eq.
+/// 2.54, within TY-06's 3 %), and its load stays its own. A floor read at the furrow's bottom across the whole tread
+/// dropped it in and pressed the ground beside the furrow down with it: in scene C4 a tractor's front tyre so dug a
+/// pit 0.47 m deep and took a 2 MN blow.
+#[test]
+fn a_tyre_half_over_a_furrow_rides_on_the_ground_beside_it() {
+    // Cells of 0.125 m: x from −0.25 m to 5.125 m, ahead of all its travel, and z from 0.5 m, its centre line, to
+    // 1 m, past its tread's edge.
+    let furrow: Vec<Commit> = (-2..=40)
+        .flat_map(|x| (4..=7).map(move |z| CellPos::new(x, z)))
+        .zip(0u32..)
+        .map(|(cell, sub)| Commit { body: 9, sub, edit: Edit::Bank { cell, units: -2750 } })
+        .collect();
+    let (sunk, _, tyre, most) = rolled_on(3.5, 720, furrow);
+    let size = tyre.tyre().size();
+    let (r, b) = (size.free.value(), size.tread.value());
+    let load = tyre.tyre().load().value();
+    let (whole, half) = (rigid(load, b, r), rigid(load, 0.5 * b, r));
+    eprintln!("sank {sunk} m: {whole} m on its whole tread, {half} m on half; carried {load} N, at most {most} N");
+    assert!(sunk > 0.97 * whole && sunk < 1.03 * half, "sank {sunk} m: {whole} m on its whole tread, {half} on half");
+    assert!(most < 1.5 * LOAD, "carried {most} N");
 }

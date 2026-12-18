@@ -16988,3 +16988,25 @@ it; 5 cm between cells across read as a slope of 50, the ground stood on end, an
 **Fix.** A slope is fitted along an axis only where the points spread along it by a quarter of a cell or more, root
 mean square, as two rows of cells do; otherwise that axis is level and the other is fitted alone. The tyre's lanes use
 the same rule. kn-terrain's 15, kn-couple-terrain's 25 and kn-couple-traction's 48 tests pass.
+
+## 410. A tyre rests on the lanes of ground that stand highest across its tread (2026-12-18)
+
+**Bug.** A `GroundTyre`'s floor was the lowest ground anywhere under its patch. Half over a furrow it fell to the
+furrow's floor and pressed the ground beside it down with it; the plane fitted through the step leaned 40° across
+the tread. In C4 a front tyre so dug a pit 0.47 m deep and took a 2 MN blow.
+
+**Failing test first** (`a_tyre_half_over_a_furrow_rides_on_the_ground_beside_it`, TY-06's tyre at 3.5 bar under
+3.8 kN along a 0.11 m furrow under half its tread): it took 1.9 MN and was thrown. It must sink no less than Bekker's
+rigid wheel of its whole tread and no more than one of half (Wong 2008, eq. 2.54, ±3 %), carrying under 1.5 × its
+load.
+
+**Fix** (`tyre_rows/ground/lanes.rs`): along each of the query's four lanes the floor is the lane's lowest ground (its
+own rut, as before); across them the belted tread is a stiff beam on its axle's line and rests on the lanes within
+its lugs' height or its carcass's deflection of the highest (Schmeitz, Delft 2004, ch. 4, the multi-rib tyre). Their
+virgin ground runs along through their own datums and across on the tread's line. Where every lane bears nothing
+changes, so TY-06 and the other 47 tests are untouched. Now: 33.92 mm (the whole tread's 33.90), 3.80 kN at most.
+
+**Not done, and why.** The soil is still read as carrying the whole tread's load at the bearing lanes' sinkage,
+up to twice what their width carries. Carried on their share alone, the half-tread tyre sank past the loam's bearing
+capacity, whose remembered pressure no longer gives back the virgin datum, and the datum's slope along a two-cell
+patch ran away. Recorded; it wants the memory past bearing capacity fixed first.

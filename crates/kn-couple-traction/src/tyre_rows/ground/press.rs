@@ -3,7 +3,7 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
-use kn_terrain::{compaction_ahead, ground_ahead, plane_height, sample, virgin};
+use kn_terrain::{compaction_ahead, ground_ahead, ground_points, plane_height, sample, virgin};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_world::{CELL, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
@@ -15,6 +15,7 @@ use kn_tyre::wet::grip;
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
 
 use super::super::{ASPHALT_MODULUS, ASPHALT_POISSON, Plane, Road, RoadPoint, Soil, Tyre};
+use super::lanes::rested;
 use super::support::{carried, soft};
 
 /// The tread the rows take until they carry its wear: a car tyre's 8 mm, new (`kn_tyre::wet`).
@@ -147,6 +148,10 @@ impl GroundTyre {
         let found = sample(ground, &query);
         let tread = size.tread;
         let ground_is = virgin(ground, &query, &found, tread);
+        let points = ground_points(ground, &query, &found, tread);
+        let reach = size.lugs.value().max(deflection.value());
+        let across = axle.y / axle.dot(right).abs().max(1e-6) * axle.dot(right).signum();
+        let ground_is = rested(&points, (forward, right), (across, reach), ground_is).unwrap_or(ground_is);
         let floor = ground_is.floor.value();
         let point = DVec3::new(centre.x, floor, centre.z);
         let soil = (found.surface_class != SurfaceClass::Rigid).then_some(Soil {
