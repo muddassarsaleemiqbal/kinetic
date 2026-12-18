@@ -14433,3 +14433,24 @@ opening chord is aimed at the free length from the pair's whole stretch as it st
 returned line, the vehicle rests with the knuckle carrying `m a`, 4,000 N, to 1e-3 every step, still to a micrometre,
 the gear unstroked (it bounced for ever before). The coupler tests hold: the 1 m/s buff impact closes the gear to
 0.021900 m and parts at 0.55329 m/s at 240 Hz as before; the screw hook's snatch is unchanged.
+
+## 328. RL-06 on a short train in the tests (2026-12-18)
+
+**Context.** RL-06 (`rail.md` §8) runs a 40-wagon consist through a 1:9 turnout ladder at 40 km/h, holds it on a 2 %
+grade for 60 s, and checks its coupler peaks against longitudinal wave theory. Forty wagons for a minute is far past
+the tests' time (`CLAUDE.md`: `just ci` under 2 minutes); the 42-vehicle train is scene C3's.
+
+**Decision.** The tests run RL-06's physics on a short train of the test wagons coupled by AAR knuckles with §5.2's gear:
+- four wagons coasting at 40 km/h off straight track through a crossover, a 1:9 turnout's 190 m reverse curve, 15 m
+  straight and the mate's curve back, with no easement: every wheelset follows the route, each wheel's 2 m mean `Y/Q`
+  stays under Nadal's limit (§319), none rides past its flange, no knuckle shears;
+- five wagons on a 2 % grade with only the leading wagon's brakes on: each coupler carries the grade's pull on the
+  wagons behind it, `(N − k) M g sin θ`, within 1 %, and no wagon creeps 0.5 mm in 60 s.
+The 40-wagon run belongs to C3 and the traction lab. The coupler peaks against wave theory are not checked yet: at the
+240 Hz step the shank's steel (about 90 Hz on a 20 t wagon) is not resolved, so a peak would be the step's, not the
+wave's; the check waits for a case the step resolves, and RL-06 is not met until it passes.
+
+**Effect.** Crossover: 2 m mean `Y/Q` 0.942 against Nadal's 1.222 (instantaneous peaks up to 15, short strikes on a
+wheel nearly unloaded where the curves begin), widest shift 8.1 mm against the flange's touch at 7.7 mm, 10.61 m/s at the
+end from 11.11. Grade: the four couplers carry 17,726.9, 13,295.2, 8,863.4 and 4,431.7 N, each equal to the hand value
+to 0.1 N; the most any wagon moved in the 60 s was under 0.1 µm.
