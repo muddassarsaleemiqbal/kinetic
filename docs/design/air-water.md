@@ -263,6 +263,18 @@ and the groups are found again by union-find. Measured on the 4-thread container
 ×8 (ratio 4.5); the hashes match on 1 and 10 threads. Not built yet: the rudders, the four deck cranes, the bilge pumps
 and gensets, and moving the hull body's centre of mass when the superstructure goes.
 
+**As built (AW3, 2026-12-18, `decisions.md` §387).** Fifty generic helicopters, 40 m apart in rows of ten: a
+1,700 kg 8 × 2 × 2 m box fuselage with its panels in the wind, a three-blade 5 m articulated main rotor at 42 rad/s
+and a two-blade 0.9 m tail rotor at 210 rad/s, each on a shaft with a proportional governor, each rotor `kn-aero-rotor`
+on a `RotorMount`, with the ground effect under 2R. Two in five fly at 150 m toward 20 m/s, one hovers at 5 m, one
+descends at 7 m/s from 300 m and one has its engine cut at 1 s at 400 m and autorotates, all in a 15 m/s crosswind
+with Dryden gusts per craft. A small autopilot holds climb rate, attitude toward the role's speed and heading; it
+flies 20 s with the main rotor between 40 and 48 rad/s and the autorotating craft coming down at about 10 m/s.
+Measured on the 4-thread container: the rotors and the air 3.5 ms a frame at ×1 against 2.5 (worst 7.4 against 4),
+physics 6.1 ms, 28 ms at ×8 (ratio 7.9); the hashes match on 1 and 10 threads. Not built yet: the rotors' downwash on
+each other, the ground wall-jet, engine models, swashplate dynamics, vortex-ring checks and the tail rotor geared to
+the main one (it slows when the engine is cut).
+
 ---
 
 ## 6. Strict determinism rules

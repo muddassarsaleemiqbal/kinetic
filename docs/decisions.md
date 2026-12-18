@@ -16328,3 +16328,21 @@ re-split 8.6 ms against 2, physics 0.7 ms, 37 ms at ×8; one-thread and ten-thre
 about ±1.5 m, rolls under 0.1 rad, gathers 2.7 m/s against the sea and takes on 84 m³; the superstructure rides on the
 deck after the break. Not built: rudders, the deck cranes, pumps and gensets, the hull's centre of mass moving when the
 superstructure goes. The speed work waits for the speed pass. Next: AW3, the helicopters.
+
+## 387. AW3, the fifty helicopters, in `kn-stress` (plan 1.24, part 3) (2026-12-18)
+
+**Context.** AW3 (`air-water.md` §5.1) is 50 helicopters flying formation, hovering in ground effect, descending and
+autorotating in a turbulent crosswind, timing their 100 rotors. There is no builder helicopter to load (R1) and no
+flight control system in the game crates; the swashplate's sign convention on a mounted rotor is not written down.
+
+**Decision.** `kn_stress::air_water` gains a generic helicopter (`heli.rs`): a box fuselage with its panels in the
+wind, a main and a tail rotor from `kn-aero-rotor` on `kn-couple-air-water`'s `RotorMount`, each shaft on a
+proportional governor (none once the engine is cut), the ground effect given below 2R, Dryden gusts from `kn-atmo` per
+craft, and a small proportional-derivative autopilot per role. The cyclic's and the pedal's signs were found by flying
+it, all three flipped from the first guess; it now flies 20 s steady in every role. `Rotorcraft::aw3` places 50 × scale
+craft and puts them through the bench's `AirWaterScene`.
+
+**Effect.** On the 4-thread container: rotors and air 3.5 ms a frame at ×1 against 2.5 (worst 7.4 against 4.0),
+physics 6.1 ms, 28 ms at ×8 (ratio 7.9 against 8.7); one-thread and ten-thread hashes match. Not built: mutual
+downwash, the ground wall-jet, engines, swashplate dynamics, vortex-ring checks, a geared tail rotor. The speed work
+waits for the speed pass. Next: AW4, the vehicles in crosswind and water.

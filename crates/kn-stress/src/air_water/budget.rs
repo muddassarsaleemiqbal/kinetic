@@ -2,6 +2,7 @@
 //! frame at ×1, its worst frame, and the scaling targets, the machines left out as the design's table does.
 
 use super::fleet::Fleet;
+use super::rotorcraft::Rotorcraft;
 use super::scene::AirWaterScene;
 use super::ship::Ships;
 
@@ -83,7 +84,8 @@ impl AirWaterKind {
         match self {
             Self::Boats => Some(Box::new(Fleet::aw1(scale))),
             Self::Ship => Some(Box::new(Ships::aw2(scale))),
-            Self::Helicopters | Self::Vehicles | Self::Aircraft | Self::Coast => None,
+            Self::Helicopters => Some(Box::new(Rotorcraft::aw3(scale))),
+            Self::Vehicles | Self::Aircraft | Self::Coast => None,
         }
     }
 }

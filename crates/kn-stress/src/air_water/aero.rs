@@ -50,14 +50,20 @@ pub fn superstructure(centre: DVec3, size: DVec3) -> Shape {
 /// Puts `wind` (world frame, m/s) on `shape`, carried by `body` with its centre of mass at its origin: the air
 /// relative to the body in its own axes, the load back in the world's.
 pub fn blow(world: &mut World, body: BodyId, shape: &Shape, wind: DVec3) {
+    let air = (KilogramsPerCubicMeter::new(AIR), PascalSeconds::new(AIR_VISCOSITY));
+    blow_in(world, body, shape, (wind, air.0, air.1));
+}
+
+/// [`blow`] in air of the given density and viscosity.
+pub fn blow_in(
+    world: &mut World,
+    body: BodyId,
+    shape: &Shape,
+    (wind, density, viscosity): (DVec3, KilogramsPerCubicMeter, PascalSeconds),
+) {
     let (Some(pose), Some((v, w))) = (world.pose(body), world.velocity(body)) else { return };
     let back = pose.rotation.inverse();
-    let flow = Flow {
-        air: back * (wind - v),
-        spin: back * w,
-        density: KilogramsPerCubicMeter::new(AIR),
-        viscosity: PascalSeconds::new(AIR_VISCOSITY),
-    };
+    let flow = Flow { air: back * (wind - v), spin: back * w, density, viscosity };
     let load = shape.loads(&flow, None);
     apply(world, body, (pose.position, pose.rotation), load);
 }
