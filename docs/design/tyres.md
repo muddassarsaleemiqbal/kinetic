@@ -168,6 +168,11 @@ memory; verify), and published dry-asphalt ratios of about 0.7–0.85 (to be ver
 use). At 0.89, VH-03's "ABS 12–18 % shorter than locked" is at risk. So `μ_∞/μ_0` is **calibrated from published
 locked-wheel data**, expected near 0.65–0.75 dry.
 
+As built (2026-12-18, `docs/decisions.md` §284): 0.73, from NHTSA's tyre on dry asphalt locked at 40 km/h, "about 680
+lbs." against a 910 lb peak (Snyder, Jones, Grygier and Garrott, *NHTSA Light Vehicle ABS Performance Test
+Development*, DOT HS 809 747, 2005, Fig. 4.2 and 4.7), through the velocity law at the 11.1 m/s it slides at. The
+test sedan then stops from 100 km/h in 52.7 m locked and, by hand, 39.2 m held at the peak, inside VH-03's ABS band.
+
 **Fit against the Magic Formula reference** (prototype, fitted by cornering stiffness and peak; the reference values
 are from memory, so verify before using them as an oracle): lateral RMS error over 0–12° is 2.2 %, 3.8 % and 6.4 % of
 the peak at 2, 4 and 6 kN. The brush peaks earlier at low load (6.9° against 9.4°) and later at high load (12.1°

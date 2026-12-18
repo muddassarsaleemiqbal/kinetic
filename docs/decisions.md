@@ -13082,3 +13082,26 @@ with all four brakes and with the rear pair alone, creep at most 0.05 mm a minut
    spring `k_c = C / σ`, with `σ` the middle of each class's range (`tyres.md` §2.4, after Pacejka 2012, §7.2.2 and
    Fig. 7.12), and no carcass damper, as the relaxation equation has none (Pacejka 2012, eq. 7.11). `Brush::secant`
    gives the secant slip stiffness the tread's damper reads.
+
+## 284. Dry sliding friction from NHTSA's locked-wheel figure, and VH-03's locked stop (plan 1.14, part 10) (2026-12-18)
+
+**The calibration.** Savkoor's dry residual `μ_∞ / μ_0` was 0.70, the middle of the design's expected 0.65–0.75,
+until published locked-wheel data was in hand (§166; `tyres.md` §2.3). NHTSA measured a passenger car's tyre on dry
+asphalt at 40 km/h under 1035 lb: locked, "about 680 lbs." against a 910 lb peak, "nearly 75 percent" (Snyder, Jones,
+Grygier and Garrott, *NHTSA Light Vehicle ABS Performance Test Development*, DOT HS 809 747, 2005, Fig. 4.2 and 4.7).
+Locked at 40 km/h the patch slides at 11.1 m/s, where the velocity law gives `r + (1 − r) e^(−(11.1/3)^0.75)`; solved
+in closed form for the measured 0.747, `r = 0.73` (`kn-tyre` `brush/savkoor.rs`). A test checks the law against the
+figure. The same report's table 4.6 gives the asphalt's peak friction as about 1.0 at 64 km/h, the generated
+passenger tyre's own `μ_0` (`kn-tyre` `size/generate.rs`).
+
+**VH-03.** The bench gives 36–41 m from 100 km/h with ABS, and "ABS stops 12–18 % shorter than locked wheels". With a
+locked tyre at three quarters of its peak, no ABS stop could be only 12–18 % shorter than a locked one; the 12–18 %
+matches NHTSA's measured ABS benefit over a driver's best stop with ABS switched off, 11.9–19.5 % (SAE 1999-01-1287),
+not over locked wheels. The design's row now says so (`tyres-tracks-rail.md` §5.1). ABS itself waits for its
+tone-ring loop; the traction coupling's test (`kn-couple-traction` `tyre_rows/tests/brake.rs`) stops the test sedan
+from 100 km/h with its wheels locked, 52.7 m, against 52.8 m by hand (the load law and the velocity law with steady
+load transfer, integrated over speed); and by hand, held at the peak, the shortest stop any ABS could make is 39.2 m,
+inside the bench's 36–41 m. An ABS that uses at least 75 % of the adhesion, as the rule the same NHTSA report cites asks,
+can then stop within the bench.
+
+**Effect.** Only the dry sliding law changed. The slope-hold tests (§283) do not slide and pass unchanged.

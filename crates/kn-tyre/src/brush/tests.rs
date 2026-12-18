@@ -170,8 +170,17 @@ fn savkoor_falls_from_one_to_its_residual() {
     let s = Savkoor::DRY;
     assert!((s.ratio(kn_units::MetersPerSecond::new(0.0)) - 1.0).abs() < 1e-15);
     let at_vm = s.ratio(kn_units::MetersPerSecond::new(3.0));
-    assert!((at_vm - (0.7 + 0.3 * libm::exp(-1.0))).abs() < 1e-15);
-    assert!((s.ratio(kn_units::MetersPerSecond::new(1e4)) - 0.7).abs() < 1e-9);
+    let r = s.residual;
+    assert!((at_vm - (r + (1.0 - r) * libm::exp(-1.0))).abs() < 1e-15);
+    assert!((s.ratio(kn_units::MetersPerSecond::new(1e4)) - r).abs() < 1e-9);
+}
+
+/// The dry law against its source: a tyre locked at 40 km/h on dry asphalt, "about 680 lbs." of a 910 lb peak (NHTSA,
+/// DOT HS 809 747, 2005, Fig. 4.2 and 4.7), read to the figure's precision.
+#[test]
+fn the_dry_law_locked_at_forty_gives_nhtsas_three_quarters_of_the_peak() {
+    let locked = Savkoor::DRY.ratio(kn_units::MetersPerSecond::new(40.0 / 3.6));
+    assert!((locked - 680.0 / 910.0).abs() < 0.005, "{locked}");
 }
 
 /// TY-01 against the Bakker 1987 Magic Formula at 2, 4 and 6 kN: the brush given the reference's cornering stiffness
