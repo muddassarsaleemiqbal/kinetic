@@ -198,27 +198,18 @@ fn truck(t: f64) -> f64 {
 }
 
 /// PER-03 (a), dry deck (μ 0.75), facing forward: the person leans 11.5° ± 1.5° into the acceleration, takes at most
-/// one capture step and does not fall.
-///
-/// Not met yet (plan 1.33, part 11, §363). Measured on the agreeing solve (§360) with the step of §366 and the
-/// stance of §367: with 1 substep, the centre of mass is 0.120 m ahead of the ankles at 0.5 s (0.23 m wanted, the
-/// centre of pressure at the heel's 3.5 cm), a step is called at 0.55 s, and it lands at 0.69 s 7 cm behind the
-/// stance foot but 9 cm ahead of the capture point, which runs back over the deck faster than the swing reaches it.
-/// A second step follows at 2.21 s and the person falls at 2.32 s. Result: steps 2, fell, lean 67.9°. With 4
-/// substeps: 0.107 m at 0.5 s, the step called at 0.49 s lands at 0.62 s 6 cm behind the stance foot and 11 cm ahead
-/// of the capture point, and the person falls at 1.75 s (steps 1). After §375's knee return and sideways law: steps 1,
-/// fell, lean −83° (the body down). After §376 (unchanged facing forward): the centre of pressure, the stance rows'
-/// torques counted, reaches the heel 0.1 s into the ramp and the step is called at 0.55 s with the capture point 7 cm
-/// behind the ankles; the foot, aimed 10 cm short of it, swings past at 0.78 s and cannot reach the deck from a
-/// straight stance leg, hovers 7 cm up until 1.25 s and lands 12 cm short; steps 1, fell, lean −83°.
+/// one capture step and does not fall, at 1, 2 and 4 substeps. The ramp puts the centre of pressure at the heel
+/// 0.1 s in and the capture point runs back off the feet: the one step is back, and the closing step after it lands
+/// out at the capture point's side (§378).
 #[test]
-#[ignore = "PER-03 (a) facing forward: the capture step on an accelerating deck is not met yet (§363)"]
 fn per03a_truck_bed_dry_facing_forward() {
-    let r = ride(0.75, DVec3::X, truck, 4.0);
-    eprintln!("dry, facing forward: {r:?}");
-    assert!((r.lean - 11.5).abs() <= 1.5, "{r:?}");
-    assert!(r.steps <= 1, "{r:?}");
-    assert!(!r.fell, "{r:?}");
+    for substeps in [1, 2, 4] {
+        let r = ride_n(0.75, DVec3::X, None, truck, 4.0, substeps);
+        eprintln!("dry, facing forward, {substeps} substeps: {r:?}");
+        assert!((r.lean - 11.5).abs() <= 1.5, "{substeps}: {r:?}");
+        assert!(r.steps <= 1, "{substeps}: {r:?}");
+        assert!(!r.fell, "{substeps}: {r:?}");
+    }
 }
 
 /// PER-03 (a), dry deck, side-on with the feet 0.30 m apart: the person leans 11.5° ± 1.5° into the acceleration

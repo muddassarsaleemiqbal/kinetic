@@ -15,6 +15,8 @@ use crate::statics::Support;
 /// How high the raised foot's ankle is aimed over its height standing, over the stature: 9 cm at 1.755 m
 /// (estimate, `docs/decisions.md` §361).
 const CLEARANCE: f64 = 0.05;
+/// The share of its clearance the raised foot must reach before the knee reaches out (estimate, §378).
+const CLEAR: f64 = 0.5;
 /// How far below its standing height the ankle is aimed as the foot comes down, so it meets the ground, m
 /// (estimate, §361).
 const PRESS: f64 = 0.02;
@@ -37,6 +39,11 @@ const SETTLED_RISE: f64 = 0.1;
 /// How far toward the closing foot, over the stance sole's sideways reach, the capture point is held while it
 /// closes up (estimate, §375).
 const INWARD: f64 = 0.75;
+/// The most the stance knee bends to bring the hip down for a capture step's foot to reach the ground, m of the
+/// hip's height (estimate, §378).
+const SINK: f64 = 0.12;
+/// How fast the hip is brought down or let back up for it, m/s (estimate, §378).
+const SINK_RATE: f64 = 0.5;
 /// When the foot is lowered at the latest, over the planned swing (estimate, §361).
 const LATE: f64 = 1.5;
 /// How far short of the capture point a step lands, m: a straight leg's touchdown takes about this much of the
@@ -78,7 +85,22 @@ impl Person {
             return Posture::default();
         };
         let (target, cop) = self.aim(world, &sw, st, heading, &stance);
-        let posture = self.swung(world, &sw, (target, cop), st, &stance);
+        // A step back's foot carried past its target, away from the stance foot, is lowered where it will come down
+        // rather than pulled back: landing beyond the capture point leaves it between the feet. A step ahead keeps
+        // §361's aim, which the push sweeps hold to (§378).
+        let ahead = self
+            .ankle(world, leg.ankle)
+            .zip(self.ankle_velocity(world, leg.ankle))
+            .map(|(a, v)| flat(a + (v - self.support.velocity) * LOWERING));
+        let out = (target - flat(st)).normalize_or(DVec3::ZERO);
+        let back = (target - flat(st)).dot(heading) < 0.0;
+        let past = back && sw.capture && sw.phase != Phase::Tuck && ahead.is_some_and(|p| (p - target).dot(out) > 0.0);
+        let here = self.ankle(world, leg.ankle).map(flat);
+        let target = match here {
+            Some(p) if past && sw.phase == Phase::Lower => p,
+            _ => target,
+        };
+        let posture = self.swung(world, &sw, (target, cop), st, &stance, back);
         let touching = self.ground_under(world, leg.foot).is_some();
         let aloft = sw.aloft || !touching;
         if sw.phase == Phase::Shift {
@@ -110,9 +132,15 @@ impl Person {
             .ankle(world, leg.ankle)
             .zip(self.ankle_velocity(world, leg.ankle))
             .is_some_and(|(a, v)| (flat(a + (v - self.support.velocity) * LOWERING) - target).length() < OVER);
+        // Clear of the ground before the knee reaches out: a foot that starts ahead of its target (closing up behind
+        // a step back) has its hip near its aim at once, and reached out at once it scuffs the ground (§378).
+        let level = sw.ground + self.layout.joint(Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y);
+        let clear = self
+            .ankle(world, leg.ankle)
+            .is_some_and(|a| a.y - level >= CLEAR * CLEARANCE * self.layout.build.stature().value());
         let phase = match sw.phase {
-            Phase::Tuck if near(|b| b.hip) || sw.t >= swing => Phase::Reach,
-            Phase::Reach if (near(|b| b.knee) && over) || sw.t >= LATE * swing => Phase::Lower,
+            Phase::Tuck if (near(|b| b.hip) && clear) || sw.t >= swing => Phase::Reach,
+            Phase::Reach if (near(|b| b.knee) && over) || past || sw.t >= LATE * swing => Phase::Lower,
             p => p,
         };
         let lowering = if sw.phase == Phase::Lower { sw.lowering + dt } else { 0.0 };
@@ -168,7 +196,11 @@ impl Person {
         let lead = stance.lead.value();
         let along = (xi - base).dot(heading);
         let p = det::clamp(along + GAIN * (along - lead), -stance.foot.behind.value(), stance.foot.ahead.value());
-        let target = if sw.phase == Phase::Shift { flat(sw.from) } else { base + sw.aside };
+        // The closing foot lands beside the stance foot, but no nearer it across the heading than the capture point,
+        // so a body already falling toward it is caught rather than carried past it (§378).
+        let out = sw.aside.normalize_or(DVec3::ZERO);
+        let wide = det::clamp((xi - base).dot(out), sw.aside.length(), stance.longest_step.value());
+        let target = if sw.phase == Phase::Shift { flat(sw.from) } else { base + out * wide };
         (target, base + heading * p + aside)
     }
 
@@ -189,6 +221,7 @@ impl Person {
         (target, cop): (DVec3, DVec3),
         st: DVec3,
         stance: &Stance,
+        back: bool,
     ) -> Posture {
         let (leg, other) = (Leg::of(sw.side), Leg::of(1 - sw.side));
         let mut posture = Posture { free: [sw.side == 0, sw.side == 1], ..Posture::default() };
@@ -207,7 +240,12 @@ impl Person {
             }
             Phase::Reach => self.over(world, leg, aim, sw.ground, 0.0),
             Phase::Lower => self.over(world, leg, aim, sw.ground, minimum_jerk(sw.lowering / LOWERING)),
-            Phase::Shift => self.over(world, leg, aim, sw.ground, 1.0),
+            // Resting on the ground, not pressed into it: pressed, the foot that closes up carries the weight, and
+            // ahead of the stance foot after a step back it holds the body falling back over the heel (§378).
+            Phase::Shift => {
+                let raised = CLEARANCE * self.layout.build.stature().value();
+                self.over(world, leg, aim, sw.ground, raised / (raised + PRESS))
+            }
         };
         let mut set = |j: Joint, q: Option<DQuat>| {
             if let (Some(o), Some(q)) = (posture.offsets.get_mut(j.index()), q) {
@@ -224,6 +262,21 @@ impl Person {
         }
         set(other.hip, self.pelvis_upright(world, other.hip));
         set(other.knee, self.knee_return(world, 1 - sw.side));
+        // A capture step whose target lies beyond the free leg's reach from the hip where it stands: the stance knee
+        // bends to bring the hip down until it reaches, as far as [`SINK`]; only for a step back, which a straight
+        // stance leg may leave the free foot short of the ground behind it (§378).
+        let want = if back && sw.capture && matches!(sw.phase, Phase::Reach | Phase::Lower) {
+            let level = sw.ground + self.layout.joint(Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y) - PRESS;
+            let short = self.anchor(world, leg.hip).map_or(0.0, |h| self.shortfall(leg, h, target + DVec3::Y * level));
+            det::min(short + self.sink, SINK)
+        } else {
+            0.0
+        };
+        let most = SINK_RATE * world.settings().step.value();
+        self.sink = if sw.capture { det::clamp(want, self.sink - most, self.sink + most) } else { 0.0 };
+        if self.sink > 0.0 {
+            set(other.knee, self.knee_offset(other, self.bend_for(other, self.sink)));
+        }
         let weight = stance.mass.value() * G;
         let at = cop + DVec3::Y * st.y;
         let asked = (at - st).cross(DVec3::Y * weight);

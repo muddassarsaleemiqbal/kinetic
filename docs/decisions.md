@@ -16061,3 +16061,62 @@ decks here move level.
 second, and pushes 200 N·s at the pelvis: the person lies still 1.18 s after the push (on still ground, 1.23 s);
 with the world's energy the machine never leaves Falling in 3 s. PER-02 (c), the deck rides and the sweep are
 unchanged.
+
+## 378. Facing forward on an accelerating deck: a step back reaches the deck, and the closing step lands at the capture point's side (plan 1.33, part 19) (2026-12-18)
+
+**Context.** PER-03 (a) facing forward with the feet together (the hips' spacing): the truck's ramp (5 m/s³ to
+2 m/s²) puts the centre of pressure at the heel 0.1 s in, and the capture point runs back off the feet, so the one
+step the case allows is a step back. Four things failed in turn (traced at 1 substep):
+
+1. The free foot, aimed 10 cm short of the capture point (§361's `SHORT`), swung past its target at 0.78 s and was
+   pulled back toward it rather than lowered.
+2. From a straight stance leg the deck 0.3 m behind was out of reach (the hip 0.909 m up): the foot hovered 7 cm up
+   until 1.25 s and landed 12 cm short. Steps 1, fell, lean −83°.
+3. With the foot landed on the capture point (0.93 s, −0.232 m against the capture point's −0.249 m), the weight
+   stayed on the foot that closes up, which §361 presses 2 cm into the ground while the weight shifts. After a step
+   back that foot is ahead of the stance foot, and carrying 800 N it held the body falling back: it fell.
+4. Resting that foot on the ground, the weight went over the rear foot, but across the heading the centre of mass
+   sat 0.1 m inside the new stance foot. The closing step, aimed beside the stance foot at the feet's old spacing,
+   landed 0.06 m from the midline while the capture point was 0.11 m out; standing again with all the weight on that
+   foot, the person fell sideways over it at 2.8 s. (The closing step's tuck also let the knee reach out before the
+   foot was clear: a foot closing up from ahead of its target has its hip near its aim at once.)
+
+**Decision.**
+
+- *A step back's overshoot.* A capture step whose target lies behind the stance foot, once past its tuck, is
+  lowered where its ankle will come down (its ankle carried on at its speed over the support for `LOWERING`) if
+  that lies beyond the target away from the stance foot. Landing beyond the capture point leaves the capture point
+  between the feet, which is what a step is for.
+- *The hip brought down for a step back.* While such a step reaches and is lowered, the stance knee bends to bring
+  the hip down by the leg's shortfall to the target (the hip's drop the law of cosines needs for the ankle to reach
+  it), at most `SINK` = 0.12 m (estimate) at `SINK_RATE` = 0.5 m/s (estimate). §375's knee return straightens it
+  after the landing.
+- *Both only for a step back.* Applied to steps ahead, both broke the push sweep (a forward step landed and the
+  body fell, 60 to 80 N·s): there the stance foot's toe-off carries the foot and §361's aim is what the sweep is
+  tuned to.
+- *The closing foot rests, not pressed, while the weight shifts.* It is held at its ankle's standing height over
+  the ground, so the stance foot's law carries the weight. Pressed, it carries the weight whichever way that throws
+  the body.
+- *The closing step lands at the capture point's side.* Across the heading it lands no nearer the stance foot than
+  the capture point, and no farther than the longest step; along the heading, beside the stance foot as before.
+- *Clear before reaching out.* The swing leaves its tuck once the hip is near its aim and the ankle is at least
+  `CLEAR` = 0.5 (estimate) of the clearance above the ground, or at the planned swing's end as before.
+
+**Checked.** Facing forward on the dry deck (μ 0.75), 4 s:
+
+| Substeps | Before | After |
+|---|---|---|
+| 1 | steps 1, fell, lean −83° | steps 1, stands, lean 11.58° |
+| 2 | — | steps 1, stands, lean 11.39° |
+| 4 | steps 1, fell | steps 1, stands, lean 11.38° |
+
+The test is no longer ignored and runs all three. The one step lands at 0.99 s at −0.275 m (the capture point
+−0.27 m) and the closing step at 1.8 s. The push sweep and PER-02 (b) are as before: landed 0.762 m and 0.767 m
+against the capture point's 0.802 m and 0.804 m, one step at every impulse from 60 to 100 N·s. The settling times
+move by up to 0.08 s with the resting closing foot, at 2.39 to 2.81 s. Side-on, the sways, the spike, ice,
+PER-04 (a), PER-07 and §377's deck are unchanged.
+
+**Left.** After the closing step the feet stand 0.2 m apart across the heading and one sole slid about 0.15 m
+sideways on the deck while the other came down; the stance holds, but a two-foot law for the centre of pressure in
+a staggered stance (the standing law takes the feet as side by side) would settle it sooner. Not needed for any
+case here.

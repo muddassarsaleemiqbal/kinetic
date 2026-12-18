@@ -108,6 +108,35 @@ impl Person {
         Some((hip, knee))
     }
 
+    /// The knee offset that bends `leg`'s knee by `bend` rad, the shank turning back.
+    pub(crate) fn knee_offset(&self, leg: Leg, bend: f64) -> Option<DQuat> {
+        let axis = self.axes.get(leg.knee.index())?.first().copied()?;
+        let thigh = self.layout.segment(leg.hip.child())?.rotation;
+        let (down, forward) = (thigh.inverse() * DVec3::NEG_Y, thigh.inverse() * DVec3::X);
+        let sign = if axis.cross(down).dot(forward) <= 0.0 { 1.0 } else { -1.0 };
+        Some(DQuat::from_axis_angle(axis, bend * sign))
+    }
+
+    /// How far below its straight height `leg`'s hip must come for the ankle to reach `ankle` (world) from the hip
+    /// `hip` (world), m: none while the leg's length reaches it.
+    pub(crate) fn shortfall(&self, leg: Leg, hip: DVec3, ankle: DVec3) -> f64 {
+        let Some((l1, l2)) = self.leg_lengths(leg) else { return 0.0 };
+        let reach = l1 + l2 - SLACK;
+        let d = ankle - hip;
+        let across = det::hypot(d.x, d.z);
+        if across >= reach {
+            return 0.0;
+        }
+        det::max(-d.y - det::sqrt(reach * reach - across * across), 0.0)
+    }
+
+    /// The knee bend that brings `leg`'s ankle `lower` m nearer its hip than straight, rad (the law of cosines).
+    pub(crate) fn bend_for(&self, leg: Leg, lower: f64) -> f64 {
+        let Some((l1, l2)) = self.leg_lengths(leg) else { return 0.0 };
+        let r = det::clamp(l1 + l2 - lower, SHORTEST * (l1 + l2), l1 + l2);
+        core::f64::consts::PI - det::acos(det::clamp((l1 * l1 + l2 * l2 - r * r) / (2.0 * l1 * l2), -1.0, 1.0))
+    }
+
     /// The ankle's offset that sets `leg`'s foot at the world rotation `foot`, with its shank as it stands now.
     pub(crate) fn foot_offset(&self, world: &World, leg: Leg, foot: DQuat) -> Option<DQuat> {
         let shank = world.pose(self.body(leg.knee.child())?)?;

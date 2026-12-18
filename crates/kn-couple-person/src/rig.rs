@@ -81,6 +81,8 @@ pub struct Person {
     pub(crate) stance_rows: [Option<(ExternalRowId, BodyId)>; 2],
     /// The stance knee's return from the dip a capture step's landing leaves it in ([`crate::step`]).
     pub(crate) rise: Option<crate::step::Rise>,
+    /// How far the stance knee has brought the hip down for a capture step's foot to reach the ground, m.
+    pub(crate) sink: f64,
 }
 
 /// A drive row as last set: its axis (world), its kind's parts, and the error it was set from.
@@ -191,6 +193,7 @@ impl Person {
             anchors,
             stance_rows: [None; 2],
             rise: None,
+            sink: 0.0,
         })
     }
 
