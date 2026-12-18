@@ -19,6 +19,8 @@ impl Tyre {
         }
         let bend = |row| world.external_row_position(row).unwrap_or(0.0);
         self.state.load = read(normal);
+        // The row's force is `−k (x + h J v) − c J v`: its spring's part is the force plus the damper's `c J v`.
+        self.state.spring = self.state.load + self.state.damper * rate(normal);
         self.state.force = [read(along), read(across)];
         self.state.bend = [bend(along), bend(across)];
         self.state.twist = bend(turn);

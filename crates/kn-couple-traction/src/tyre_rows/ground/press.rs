@@ -139,7 +139,7 @@ impl GroundTyre {
         }
         let size = self.tyre.size;
         let pressure = Pascals::new(self.tyre.pressure);
-        let deflection = size.spring.deflection(Newtons::new(self.tyre.state.load), pressure);
+        let deflection = size.spring.deflection(Newtons::new(self.tyre.state.spring), pressure);
         let half = half_length(size.free, deflection, size.construction).value();
         let length = (2.0 * half).max(CELL.value());
         let low = centre - DVec3::Y * (size.free.value() - deflection.value());

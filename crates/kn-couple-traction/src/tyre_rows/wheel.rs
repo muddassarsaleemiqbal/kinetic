@@ -40,6 +40,10 @@ pub(super) struct State {
     pub ahead: f64,
     /// The normal force on the wheel.
     pub load: f64,
+    /// The part of it the carcass's spring carries, its damper's taken out: what its deflection answers to.
+    pub spring: f64,
+    /// The carcass's radial damper this step, N·s/m (`kn_tyre::size::Class::radial_damping_ratio`).
+    pub damper: f64,
     /// The heat the brake made over the step, watts: its torque times the hub's turning rate against it.
     pub heat: f64,
     /// Whether the tyre touched its road this step.

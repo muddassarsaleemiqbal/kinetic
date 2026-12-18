@@ -1,0 +1,100 @@
+//! A tractor's drive tyre rolling on loam with nothing but its own carcass to damp it (`kn_tyre::size::Class::
+//! radial_damping_ratio`, Wong 2008, Table 1.9): it settles where Wong's modes put it and leaves the rut that depth
+//! makes, however it bounced on the way.
+
+use kn_math::DVec3;
+use kn_physics::{BodyDesc, BodyId, ExternalKind, JointDesc, JointKind, MassProperties, Material, Pose, RowSide};
+use kn_physics::{Settings, Shape, World};
+use kn_terrain::{Terrain, Weather};
+use kn_terrain_soil::{SoilKind, wetted};
+use kn_terrain_world::{MacroMap, Strata};
+use kn_tyre::size::{Designation, Generated};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, Seconds};
+
+use super::GroundTyre;
+
+/// The load on the tyre, newtons: a tractor's rear tyre's share of its weight (about 30 kN on each 650/65R38 of a
+/// 10 t tractor), as a mass hung on the wheel's fork.
+const LOAD: f64 = 30_000.0;
+/// The wheel's mass, kg: its rim, centre and tyre, and its liquid ballast.
+const WHEEL: f64 = 950.0;
+/// The speed it is drawn at, m/s: a plough's.
+const SPEED: f64 = 2.5;
+
+fn body(w: &mut World, mass: f64, pose: Pose) -> BodyId {
+    let shape = Shape::cuboid(DVec3::new(1.8, 1.8, 0.6));
+    let props = MassProperties {
+        mass: Kilograms::new(mass),
+        inertia: [KilogramMetersSquared::new(0.3 * mass); 3],
+        volume: shape.volume(),
+    };
+    let id = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose).with_mass(props)).unwrap();
+    w.set_group(id, 1);
+    id
+}
+
+/// The tyre of size `650/65R38 157D` at its placard pressure under [`LOAD`], its fork sliding up and down a sled drawn
+/// along `x` at [`SPEED`] over flat loam with no damper of its own, let down by a hand easing off over the first
+/// second. Returns the tyre and its sinkage, from its centre's height and its carcass's deflection under the load, at
+/// each step.
+fn rolled(steps: u32) -> (GroundTyre, Vec<f64>) {
+    let mut w = World::new(Settings::default());
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    let size = Generated::from(&Designation::parse("650/65R38 157D").unwrap(), None).unwrap();
+    let pressure = size.placard;
+    let free = size.free.value();
+    let centre = DVec3::new(0.0, free, 0.5);
+    let at = Pose { position: centre, ..Pose::IDENTITY };
+    let base = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::IDENTITY)).unwrap();
+    w.set_group(base, 1);
+    let g = -w.settings().gravity.y;
+    let fork_mass = LOAD / g - WHEEL;
+    let (sled, fork, wheel) = (body(&mut w, 10.0, at), body(&mut w, fork_mass, at), body(&mut w, WHEEL, at));
+    let joint = |kind, axis| JointDesc::new(kind, DVec3::ZERO, DVec3::ZERO, axis);
+    let slide = JointKind::Slider { limits: None };
+    w.add_joint(base, sled, &JointDesc { anchor_parent: centre, ..joint(slide, DVec3::X) }).unwrap();
+    w.add_joint(sled, fork, &joint(slide, DVec3::Y)).unwrap();
+    let hub = w.add_joint(fork, wheel, &joint(JointKind::Hinge { limits: None }, DVec3::Z)).unwrap();
+    let mut tyre = GroundTyre::new(&mut w, (wheel, hub, 1), DVec3::Z, size, pressure).unwrap();
+    let side = [RowSide::Body { body: sled, force: DVec3::X, point: centre, moment: DVec3::ZERO }];
+    w.add_external_row(&side, ExternalKind::Bounded { cap: 1e7, slope: 0.0, rate: SPEED }).unwrap();
+    let mut sunk = Vec::new();
+    for k in 0..steps {
+        let ramp = 0.5 - 0.5 * libm::cos(core::f64::consts::PI * (f64::from(k) / 240.0).min(1.0));
+        let on = w.pose(fork).unwrap().position;
+        w.apply_force(fork, DVec3::Y * (1.0 - ramp) * LOAD, on);
+        assert!(tyre.prepare(&mut w, terrain.world()));
+        w.step();
+        tyre.finish(&w);
+        let commits = tyre.commits(&w, terrain.world());
+        let carcass = size.spring.deflection(tyre.tyre().load(), pressure);
+        sunk.push(free - carcass.value() - w.pose(wheel).unwrap().position.y);
+        let _ = terrain.step(commits, &Weather::default(), Seconds::new(w.settings().step.value()));
+    }
+    (tyre, sunk)
+}
+
+/// Rolling on its own damping, the tyre sinks to the depth Wong's modes give for its load (Wong 2008, §2.5.2: the
+/// rigid wheel's `z = (3 W / ((3 − n) b k √(2 r₀)))^(2 / (2n + 1))`, eq. 2.54, where the loam carries less than its
+/// ground pressure `p_g` there, else the elastic mode's `z₀ = (p_g / k)^(1 / n)`), within TY-06's 3 %, and once there
+/// digs no deeper: its sinkage over its fourth second within 0.1 mm (two and a half of the ground's 40 µm units) of its
+/// third's.
+#[test]
+fn a_damped_tractor_tyre_settles_at_wongs_sinkage_and_digs_no_deeper() {
+    let (tyre, sunk) = rolled(960);
+    let mean = |from: usize, to: usize| sunk.get(from..to).unwrap().iter().sum::<f64>() / 240.0;
+    let (third, fourth) = (mean(480, 720), mean(720, 960));
+    let size = tyre.tyre().size();
+    let (r, b) = (size.free.value(), size.tread.value());
+    let law = wetted(SoilKind::Loam, 0.0);
+    let k = law.modulus(Meters::new(b));
+    let rigid = libm::pow(3.0 * LOAD / ((3.0 - law.n) * b * k * libm::sqrt(2.0 * r)), 2.0 / (2.0 * law.n + 1.0));
+    let ground = super::support::soft(size, size.placard).ground.value();
+    let want = if law.pressure(Meters::new(b), Meters::new(rigid)).value() < ground {
+        rigid
+    } else {
+        libm::pow(ground / k, 1.0 / law.n)
+    };
+    assert!((fourth - want).abs() < 0.03 * want, "sank {fourth} against {want}");
+    assert!((fourth - third).abs() < 1e-4, "sank {third} in its third second and {fourth} in its fourth");
+}

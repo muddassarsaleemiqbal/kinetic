@@ -16346,3 +16346,40 @@ craft and puts them through the bench's `AirWaterScene`.
 physics 6.1 ms, 28 ms at ×8 (ratio 7.9 against 8.7); one-thread and ten-thread hashes match. Not built: mutual
 downwash, the ground wall-jet, engines, swashplate dynamics, vortex-ring checks, a geared tail rotor. The speed work
 waits for the speed pass. Next: AW4, the vehicles in crosswind and water.
+
+## 388. A tractor's tyre damps its own bounce, and a tyre on soil remembers its rut from each cell's own ground (plan 1.14) (2026-12-18)
+
+**Found by** C4's first tractor, a 10 t 4WD on 650/65R38 and 540/65R28 tyres. On its undamped tyres it bounced
+without end, its rear loads swinging 24–35 kN. Damped, it dug itself a pit within 2 s and was thrown.
+
+**Decision 1: agricultural tyres carry their published radial damping.** Wong, *Theory of Ground Vehicles*, 4th ed.,
+2008, Table 1.9 (after Matthews and Talamo, *J. Agric. Eng. Res.* 10(2), 1965) gives an 11-36 rear tractor tyre
+2.1–3.4 kN·s/m on 379–438 kN/m of non-rolling dynamic stiffness, at 83 and 110 kPa and 6.7–9.3 kN: 0.06–0.09 of
+critical on the load it carries, 0.07 on the mean of its six rows. `kn_tyre::size::Class::radial_damping_ratio` gives
+the agricultural class that share, `c_z = 2 ζ √(K_z F_z / g)`, and every other class none, as §283 left them (no
+figure found; the suspension's damper carries their wheel hop). It is a bias-ply tyre's figure carried to the class's
+radials by its ratio: an estimate. The normal row's damper is set from it each step.
+
+**Bug 1, found with it: the rut read the damper as the soil's give.** The rut takes the soil's give as the tyre's
+geometric deflection less the carcass's under the load the solve found. With a damper that load is the spring's force
+plus the damper's: as the tyre sprang back the carcass read less deflection than it had, and the soil "gave" the
+rest, every step. The pit followed. The carcass's spring now carries its own part, the row's force plus `c J v`
+(`State::spring`), and the rut and the patch read that.
+
+**Bug 2, older: a rolling tyre crept deeper on fresh ground.** A rut's cells remembered their pressure from a plane
+fitted through the patch's datums, which ran through the tyre's own rut. A cell's datum there, rounded to the ground's
+40 µm units, stood 50–60 µm high; each press measured from that, kept the offset, and tilted the plane forward
+(0.00025), so each cell ahead was pressed a little under the last. The 650/65R38 at 30 kN on virgin loam sank 0.53 mm
+a second at 2.5 m/s, with or without the damper, and would have sunk about 21 mm deeper over a 100 m pass. The tyre's rut
+now remembers each cell's pressure from that cell's own virgin datum, as a track's station's does
+(`kn_terrain::remembered_each`, §374). The fitted plane is no longer consulted for it.
+
+**The failing test first** (`a_damped_tractor_tyre_settles_at_wongs_sinkage_and_digs_no_deeper`): the 650/65R38 at
+its placard pressure under 30 kN, on its own damping alone, drawn over virgin loam at 2.5 m/s for 4 s. Wong's modes
+(§2.5.2) put it at 45.6 mm, within TY-06's 3 %, and its fourth second must sink within 0.1 mm of its third.
+- With the damper and the old rut: thrown at 2 s, its sinkage 214 mm, its load 2.6 MN.
+- With the spring's part, before bug 2's fix: 47.9 mm (5 % deep), creeping 0.8 mm from the third second to the fourth.
+- Both fixed: 46.5 mm (2.0 %), the same to the micrometre in both seconds; the bounce dies in about a second.
+
+**Effect on what stands.** TY-06 unchanged: 33.921 mm and 599.5 N at 3.5 bar; 26.761 mm and 400.6 N aired down. All
+47 traction-coupling tests and kn-tyre's 61 pass. No other scene runs a terrain-coupled tyre yet.

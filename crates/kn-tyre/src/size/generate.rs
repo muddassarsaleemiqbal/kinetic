@@ -63,6 +63,21 @@ impl Class {
             Self::Passenger
         }
     }
+
+    /// The carcass's radial damping as a share `ζ` of critical on the load it carries, `c_z = 2 ζ √(K_z F_z / g)`.
+    ///
+    /// Agricultural: 0.07, the mean of the six rows for the 11-36 rear tractor tyre at 83 and 110 kPa and 6.7–9.3 kN
+    /// in Wong, *Theory of Ground Vehicles*, 4th ed., Wiley 2008, Table 1.9 (after Matthews and Talamo, *J. Agric.
+    /// Eng. Res.* 10(2), 1965): 2.1–3.4 kN·s/m on 379–438 kN/m of non-rolling dynamic stiffness, `ζ` 0.06–0.09. It is
+    /// a bias-ply tyre's figure carried to the radials of the class by its ratio, an estimate (`docs/decisions.md`
+    /// §388). Every other class: 0, no published figure (the suspension's damper carries the wheel hop).
+    #[must_use]
+    pub const fn radial_damping_ratio(self) -> f64 {
+        match self {
+            Self::Agricultural => 0.07,
+            Self::Passenger | Self::LightTruck | Self::Truck | Self::EarthMover | Self::Aircraft => 0.0,
+        }
+    }
 }
 
 /// A generated tyre.

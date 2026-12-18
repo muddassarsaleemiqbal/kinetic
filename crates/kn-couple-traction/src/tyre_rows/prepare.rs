@@ -12,6 +12,9 @@ use super::soil::sheared;
 use super::wheel::{IDLE_NORMAL, IDLE_SERIES, State, Tyre};
 use super::{Road, RoadPoint};
 
+/// Standard gravity, m/s² (ISO 80000-3), to read the load the tyre carries as a mass.
+const GRAVITY: f64 = 9.806_65;
+
 /// Where the tyre meets its road this step.
 pub(super) struct Contact {
     /// The wheel's centre, where every row acts.
@@ -79,11 +82,14 @@ impl Tyre {
         let load = size.spring.force(deflection, pressure).value();
         let tangent =
             size.spring.stiffness(pressure) + if size.spring.bottomed(deflection) { size.spring.rim } else { 0.0 };
-        // No radial damping: no published figure for this size was found to set it from, and the suspension's damper
-        // carries the wheel hop (`docs/decisions.md`, the traction rows' entry).
+        // The carcass's radial damping on the load it carries, where its class has a published figure
+        // (`kn_tyre::size::Class::radial_damping_ratio`); elsewhere none, and the suspension's damper carries the wheel
+        // hop (`docs/decisions.md`, the traction rows' entry).
+        let carried = libm::sqrt(size.spring.stiffness(pressure) * load.max(0.0) / GRAVITY);
+        self.state.damper = 2.0 * size.class.radial_damping_ratio() * carried;
         let normal = ExternalKind::Compliant {
             stiffness: tangent,
-            damping: 0.0,
+            damping: self.state.damper,
             position: -load / tangent,
             least: 0.0,
             most: most.max(0.0),

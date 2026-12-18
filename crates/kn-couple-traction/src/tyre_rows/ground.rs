@@ -25,6 +25,8 @@
 //! the next step stands the tyre on its rut's floor, and the next tyre in the rut finds the floor and its memory (Holm
 //! 1969, multi-pass).
 
+#[cfg(test)]
+mod damped;
 mod press;
 mod rut;
 mod support;
