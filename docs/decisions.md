@@ -16613,3 +16613,21 @@ holds (peaks 1,181–1,453 N·m), the engine stays above 2,034 rpm (95 % of 2,00
 held; braked, the stub stops in 8 ms and the rotor coasts on its own drag, 527.98 rpm after 2 s against
 `ω₀ e^(−ct/J)`'s 527.97, the overrunning clutch carrying nothing throughout. The lab's tests run the axle through
 two breakaways in 5 s and the PTO up, then jammed to a sheared bolt.
+
+## 396. T1 and T6's re-runs, the steered car and the slewing excavator are left (plan 1.19, ground part 6) (2026-12-18)
+
+**Context.** Plan 1.19 (`roadmap/phase-1.md`) builds "T1 and T6 re-run with real engines and hydraulics"; plan 1.10's
+seam note says T1 and T6's excavators, dozers and tractors are rigs with ideal drives until then. The terrain thread
+also named two machines as 1.19's: a steered car for VH-01 (ISO 3888's lane change) and a built excavator whose
+slewing house rocks a parked machine on its tracks (TR-06).
+
+**Decision.**
+- **VH-01 and TR-06 are not 1.19's.** Both are in `tyres-tracks-rail.md` §5.1's full-vehicle and track benchmarks,
+  which plan 1.14's "Done when" holds ("the published handling, braking and agricultural benchmarks of §5.1"); plan
+  1.19 names neither, nor a car. Nothing is built for them here.
+- **T1 and T6's re-runs are 1.19's and are left.** The scenes are `kn-stress::terrain`'s (`trench.rs`,
+  `everything.rs`, `hauler.rs`), the terrain thread's code, and their excavators drive the bucket through six ideal
+  rows capped at 1e8 N: a real one needs a boom, stick and bucket linkage on cylinders fed by an engine-driven pump,
+  and a slewing house, which is a machine of its own. The tractor in T6 could be §391's `field::Kind::tractor`, but
+  its rear tyres dig in past about 30 m (§391), shorter than T6's runs. Both wait for the excavator and for the rut's
+  ratchet to be fixed in the traction or terrain crates.
