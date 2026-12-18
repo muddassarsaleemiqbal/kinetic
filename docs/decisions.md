@@ -13649,6 +13649,23 @@ friction row slips at its cap towards its own rate and the drive's force balance
 between `h v` at the step's start and its end. It failed on main at the first step (−53 m/s). Every existing test in
 `kn-constraint`, `kn-physics`, `kn-articulation` and `kn-stress` passes unchanged.
 
-**Effect on the scenes.** None: all eleven scenes' hashes after 1,200 steps (`hash -- all 1 1200`), on the pool and on
-one thread, are the same before and after, so none of their blocks took the new path to another answer. Fuzz
-(`fuzz -- 5 100000`, seeds 100000 to 100050): 50 runs, 0 failed, before and after.
+**Effect on the scenes.** Scenes A–I: none. All eleven scenes' hashes after 1,200 steps (`hash -- all 1 1200`), on
+the pool and on one thread, are the same before and after, so none of their blocks took the new path to another answer.
+Fuzz (`fuzz -- 5 100000`, seeds 100000 to 100050): 50 runs, 0 failed, before and after.
+
+T2 does change: its hash after 300 frames goes from 01c6608e0bd01fa0 to 12d8651cce855d7b, so some of its vehicles'
+blocks did not settle and now answer differently. Its physics is no worse. Over those 300 frames it dug 401.60 t
+before and 401.66 t after, and the ledger balanced exactly both times. Its physics took 11.8 ms a step on average
+before and 12.3 ms after. Its terrain took about 1,359 ms either way, which was over budget before this change too.
+One lane of T2 (ten vehicles on `ground(1)`) ran for 2,400 steps before and after the change:
+
+| | before | after |
+| --- | --- | --- |
+| worst tilt | 8.139° | 8.146° |
+| worst turn beyond what ω carries in a step | 1.252e-4 rad | 1.252e-4 rad |
+| faults | 0 | 0 |
+| ledger balanced | yes | yes |
+| largest kinetic energy | 252,818.5 J | 252,818.5 J |
+
+The end tilts agree to within 0.01°. The only difference is in the last digits, which is where the unsettled
+solves now answer differently.
