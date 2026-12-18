@@ -15482,3 +15482,35 @@ person steps twice more and falls; that test is ignored on #132, the four-subste
 into the ground, 50° tuck, 0.1 rad phase nearness, 3 cm lowering nearness and 1.5 × latest lowering; the 30° most
 the leg is turned out; the 1.5 × lean; the 0.10 m short landing; the 0.05 s collision; the shift's 0.2 s, 2 cm and
 1 s; the 6 Hz swing gains; the 1 cm side choice.
+
+## 362. Falling in the world: the fall machine fed from the bodies, the body's tumble rather than the trunk's, the arms braced ahead, lying still held (plan 1.33, part 10) (2026-12-18)
+
+**Context.** PER-02 (c): a 200 N·s push at the pelvis ends in a protective fall that settles, then a full physical
+get-up within 3.5 s. §344's machine decides; the coupling must sense and drive.
+
+**Decision.**
+- **`Person::balance_posture`** senses the bodies each step, steps the machine, and gives the standing law's
+  posture while it stands (airborne and landing too, for now) and the braced posture once it falls.
+- **The senses.** Contact: a foot or a hand touching anything not the person's own. The escape: the capture point's
+  distance past the longest step from the nearer ankle. The knock: the centre of mass's change of velocity in a step
+  less gravity's, so a push's whole Δv (2.5 m/s for 200 N·s on 80 kg) and not a joint's whip. The spin: **the whole
+  body's rate of turn about its centre of mass, `I⁻¹ L`**, not the torso segment's: an 80 N·s push at the pelvis
+  whips the torso back against its own joint at 6.9 rad/s, past §4.1's 5 rad/s, while the body as a whole does not
+  tumble; on the segment's rate every capture-step push fell. Kinetic energy per kilogram, the trunk's facing from
+  its spawn forward axis, the centre of mass's height over its standing height above the ground first sensed, and
+  the capture point held when both feet stand and it lies within the soles' reach.
+- **The braced posture.** Every drive at the machine's 15 % stiffness and 0.7 damping ratio, held at rest, and both
+  upper arms turned from hanging toward the fall's horizontal direction 45° below the horizontal (Hsiao &
+  Robinovitch 1998's arrest with the arms; the 45° is an estimate). The chin tuck of §4.2 is not done.
+- **Getting up is not driven.** Once the machine reaches `Lying` the coupling stops stepping it and the body holds its
+  brace: the machine would go on to `GettingUp` and, with nothing driving the stages, time them out and, at the
+  stages' full stiffness, snap the lying body toward its standing rest and read the jolt as a new fall.
+
+**Checked (240 Hz, one substep):** 200 N·s: `Falling` on the push's step (knock 2.5 m/s); a hand down at 0.44 s, the
+head at 0.57 s; lying still face down at 1.20 s. 25 N·s (one substep) and 80 N·s (four substeps, issue #132) never
+leave `Standing`.
+
+**Left:** the physical get-up (roll, push-up, half-kneel and stand within 3.5 s, §4.4) and the chin tuck;
+PER-02 (c)'s get-up and PER-02 (e)'s lean-and-release are not checked.
+
+**Estimates (no public source in hand):** the arms' 45° below the horizontal.

@@ -149,7 +149,7 @@ impl Person {
 
     /// How far behind and ahead of the ankles' midpoint, along `heading`, the soles' functional reach goes: the
     /// nearer of the two feet each way.
-    fn reach_along(&self, world: &World, heading: DVec3) -> (f64, f64) {
+    pub(crate) fn reach_along(&self, world: &World, heading: DVec3) -> (f64, f64) {
         let stance = Stance::of(&self.layout);
         let mid = self.ankles(world).unwrap_or(DVec3::ZERO);
         let (mut heel, mut toe) = (f64::NEG_INFINITY, f64::INFINITY);

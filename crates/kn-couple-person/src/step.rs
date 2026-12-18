@@ -28,5 +28,5 @@
 mod gait;
 mod swing;
 
-pub(crate) use gait::Gait;
 pub use gait::Landing;
+pub(crate) use gait::{Gait, flat};

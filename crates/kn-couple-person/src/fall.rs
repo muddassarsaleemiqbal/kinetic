@@ -1,0 +1,193 @@
+//! Falling and lying still in the world (§4.1, §4.2): `kn-person-balance`'s [`Fall`] machine fed from the bodies,
+//! and the braced posture it asks for.
+//!
+//! Each step the person's state is sensed from the bodies ([`Person::sense`]) and the machine moves on. Standing, the
+//! balance law ([`Person::standing_posture`]) is in charge. Falling and lying, every drive keeps the machine's share
+//! of its standing stiffness (15 %) at its damping ratio (0.7), and the protective reflex reaches both arms down and
+//! ahead along the fall, 45° below the horizontal, so the hands meet the ground first (Hsiao & Robinovitch 1998).
+//! Getting up is not driven yet: once the body lies still the machine is held there, the body braced.
+
+use kn_math::{DMat3, DQuat, DVec3, det};
+use kn_person_balance::fall::{Fall, Mode, Sense, State};
+use kn_person_balance::lipm::Stance;
+use kn_person_body::{Joint, Segment};
+use kn_physics::World;
+
+use crate::hold::Posture;
+use crate::leg::Leg;
+use crate::rig::Person;
+use crate::step::Gait;
+
+/// What the senses keep from one step to the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Senses {
+    /// The centre of mass's velocity last step.
+    velocity: Option<DVec3>,
+    /// The centre of mass's height when the last contact was lost.
+    lost_at: Option<f64>,
+    /// The downward speed while off the ground, for the landing's impact.
+    falling: f64,
+    /// The ground's height and the centre of mass's height over it, standing.
+    standing: Option<(f64, f64)>,
+}
+
+impl Person {
+    /// The posture that keeps the person up, or braces their fall: [`Person::standing_posture`] while the machine
+    /// stands, the braced posture once it falls. Moves the machine on by one step of the world. `heading` is a
+    /// horizontal unit vector, world.
+    #[must_use]
+    pub fn balance_posture(&mut self, world: &World, heading: DVec3) -> Posture {
+        let sense = self.sense(world, heading);
+        // Getting up is not driven yet: once lying still, the machine stays there and the body holds its brace.
+        let mode =
+            if matches!(self.fall.state(), State::Lying { .. }) { self.fall_mode } else { self.fall.step(&sense) };
+        self.fall_mode = mode;
+        match mode.state {
+            State::Standing | State::Airborne | State::Landing => self.standing_posture(world, heading),
+            State::Falling | State::Lying { .. } | State::GettingUp(_) => {
+                self.gait = Gait::Standing;
+                self.braced(world, &mode)
+            }
+        }
+    }
+
+    /// The fall machine's state.
+    #[must_use]
+    pub fn fall_state(&self) -> State {
+        self.fall.state()
+    }
+
+    /// What the machine reads this step, from the bodies.
+    fn sense(&mut self, world: &World, heading: DVec3) -> Sense {
+        let (com, v) = self.centre_of_mass(world);
+        let dt = world.settings().step.value();
+        let feet = [0, 1].map(|s| self.ground_under(world, Leg::of(s).foot).is_some());
+        let hands = [Segment::HandLeft, Segment::HandRight].map(|h| self.touches_ground(world, h));
+        let touching = feet.iter().chain(&hands).any(|t| *t);
+        let first = self.senses.standing.is_none().then(|| {
+            let g = self.ground_height(world, 0);
+            (g, com.y - g)
+        });
+        let (ground, standing) = *self.senses.standing.get_or_insert(first.unwrap_or_default());
+        let knock = self.senses.velocity.map_or(0.0, |last| (v - last - world.settings().gravity * dt).length());
+        self.senses.velocity = Some(v);
+        let landed = self.senses.lost_at.is_some() && touching;
+        let impact = if landed { self.senses.falling } else { 0.0 };
+        if touching {
+            self.senses.lost_at = None;
+        } else if self.senses.lost_at.is_none() {
+            self.senses.lost_at = Some(com.y);
+        }
+        self.senses.falling = det::max(-v.y, 0.0);
+        let stance = Stance::of(&self.layout);
+        let (xi, _) = self.whole_capture(world, ground);
+        let escape = [Joint::AnkleLeft, Joint::AnkleRight]
+            .iter()
+            .filter_map(|j| self.ankle(world, *j))
+            .map(|a| {
+                let to = xi - crate::step::flat(a);
+                (to - to.clamp_length_max(stance.longest_step.value())).length()
+            })
+            .fold(f64::INFINITY, det::min);
+        let spin = self.tumble(world).length();
+        let (heel, toe) = self.reach_along(world, heading);
+        let mid = self.ankles(world).unwrap_or(com);
+        let along = (xi - crate::step::flat(mid)).dot(heading);
+        Sense {
+            touching,
+            escape: if escape.is_finite() { escape } else { 0.0 },
+            drop: self.senses.lost_at.map_or(0.0, |h| det::max(h - com.y, 0.0)),
+            down_speed: det::max(-v.y, 0.0),
+            impact_speed: impact,
+            knock,
+            spin,
+            kinetic: self.kinetic_per_kg(world),
+            facing_up: self.facing_up(world),
+            height: if standing > 0.0 { (com.y - ground) / standing } else { 1.0 },
+            captured: feet.iter().all(|f| *f) && along >= heel && along <= toe,
+            crouched: false,
+        }
+    }
+
+    /// The whole body's rate of turn about its centre of mass, world, rad/s: its angular momentum about the centre
+    /// over its inertia there, `ω = I⁻¹ L`. §4.1's tumble is the body's; a push at the pelvis whips the torso back
+    /// against its own joint at 7 rad/s under 80 N·s while the body as a whole turns at a fraction of that.
+    #[must_use]
+    pub fn tumble(&self, world: &World) -> DVec3 {
+        let (c, vc) = self.centre_of_mass(world);
+        let (mut l, mut inertia) = (DVec3::ZERO, DMat3::ZERO);
+        for (s, &b) in self.layout.segments.iter().zip(&self.bodies) {
+            let (Some(p), Some((v, w))) = (world.pose(b), world.velocity(b)) else { continue };
+            let m = s.mass.value();
+            let r = DMat3::from_quat(p.rotation);
+            let [a, b2, c2] = s.inertia.map(|x| x.value());
+            let own = r * DMat3::from_diagonal(DVec3::new(a, b2, c2)) * r.transpose();
+            let d = p.position - c;
+            // The parallel axis: m (|d|² 1 − d dᵀ).
+            let shift = DMat3::from_diagonal(DVec3::splat(d.length_squared())) - outer(d, d);
+            inertia += own + shift * m;
+            l += d.cross(v - vc) * m + own * w;
+        }
+        if inertia.determinant().abs() > 1e-12 { inertia.inverse() * l } else { DVec3::ZERO }
+    }
+
+    /// The trunk's forward axis dotted with up: positive face up.
+    fn facing_up(&self, world: &World) -> f64 {
+        let (Some(pose), Some(spawned)) =
+            (self.body(Segment::Torso).and_then(|b| world.pose(b)), self.spawned.get(Segment::Torso.index()))
+        else {
+            return 0.0;
+        };
+        // The trunk faced along the spawn's forward axis standing; its forward now, dotted with up.
+        let forward = self.upright * DVec3::X;
+        (pose.rotation * (spawned.inverse() * forward)).y
+    }
+
+    /// Whether `segment` touches anything that is not the person's own.
+    fn touches_ground(&self, world: &World, segment: Segment) -> bool {
+        let Some(body) = self.body(segment) else { return false };
+        let mut touches = Vec::new();
+        world.touches(body, &mut touches);
+        touches.iter().any(|t| !self.bodies.contains(&t.other))
+    }
+
+    /// The braced posture: every joint held at rest at the machine's stiffness share and damping ratio, the arms
+    /// reaching down and ahead along the fall.
+    fn braced(&mut self, world: &World, mode: &Mode) -> Posture {
+        let mut posture =
+            Posture { stiffness: mode.stiffness, damping_ratio: mode.damping_ratio, ..Posture::default() };
+        let (_, v) = self.centre_of_mass(world);
+        let ahead = DVec3::new(v.x, 0.0, v.z).normalize_or(self.upright * DVec3::X);
+        let reach = (ahead - DVec3::Y).normalize_or(DVec3::NEG_Y);
+        for shoulder in [Joint::ShoulderLeft, Joint::ShoulderRight] {
+            if let (Some(o), Some(q)) =
+                (posture.offsets.get_mut(shoulder.index()), self.arm_toward(world, shoulder, reach))
+            {
+                *o = q;
+            }
+        }
+        posture
+    }
+
+    /// The shoulder's offset that points its upper arm along `toward` (world), turned from the way it hung at the
+    /// spawn by the shortest arc: the target `R_torso · offset · rest` is that rotation.
+    fn arm_toward(&self, world: &World, shoulder: Joint, toward: DVec3) -> Option<DQuat> {
+        let torso = world.pose(self.body(shoulder.parent())?)?.rotation;
+        let spawned = *self.spawned.get(shoulder.child().index())?;
+        let rest = *self.rest.get(shoulder.index())?;
+        let want = DQuat::from_rotation_arc(DVec3::NEG_Y, toward) * spawned;
+        Some(torso.inverse() * want * rest.inverse())
+    }
+}
+
+/// `a bᵀ`.
+fn outer(a: DVec3, b: DVec3) -> DMat3 {
+    DMat3::from_cols(a * b.x, a * b.y, a * b.z)
+}
+
+/// A new fall machine stepped at the world's rate.
+pub(crate) fn machine(world: &World) -> Fall {
+    let dt = world.settings().step.value();
+    let rate = (1_u32..=100_000).find(|n| f64::from(*n) * dt >= 1.0 - 1e-9).unwrap_or(240);
+    Fall::new(rate)
+}

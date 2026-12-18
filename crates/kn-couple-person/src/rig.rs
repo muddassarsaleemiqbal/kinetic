@@ -13,7 +13,9 @@ use kn_units::{CubicMeters, Radians};
 
 pub use gains::Gain;
 
+use crate::fall::Senses;
 use crate::step::{Gait, Landing};
+use kn_person_balance::fall::{Fall, Mode, State};
 
 /// A boot's sole on a dry hard floor: its own friction coefficient, so that with a floor of 0.7 the pair is 0.7
 /// (`kn-physics` takes the geometric mean): estimate (`docs/decisions.md` §345).
@@ -63,6 +65,13 @@ pub struct Person {
     pub(crate) pike: (f64, f64),
     /// The pelvis's world rotation at the spawn: upright in quiet stance, facing the spawn's heading.
     pub(crate) upright: DQuat,
+    /// Each segment's world rotation at the spawn.
+    pub(crate) spawned: [DQuat; 15],
+    /// The fall machine ([`crate::fall`]) and what its senses keep between steps.
+    pub(crate) fall: Fall,
+    pub(crate) senses: Senses,
+    /// The machine's last answer.
+    pub(crate) fall_mode: Mode,
     /// Each joint's anchor in its parent's frame.
     pub(crate) anchors: [DVec3; 14],
     /// Each foot's stance row, shank against the ground it stands on, and that ground ([`crate::hold`]).
@@ -169,6 +178,10 @@ impl Person {
             ankle_torques: [DVec3::ZERO; 2],
             pike: (0.0, 0.0),
             upright: poses.first().map_or(DQuat::IDENTITY, |p| p.rotation),
+            spawned: poses.map(|p| p.rotation),
+            fall: crate::fall::machine(world),
+            senses: Senses::default(),
+            fall_mode: Mode { state: State::Standing, stiffness: 1.0, damping_ratio: 1.0, stuck: false },
             anchors,
             stance_rows: [None; 2],
         })

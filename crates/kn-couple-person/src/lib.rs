@@ -6,6 +6,7 @@
 //! - [`ground`]: the boot's sinkage in soft soil and snow, by `kn-terrain-soil`'s Bekker–Reece law.
 //! - [`hold`]: a posture held through those rows: each joint's target, or the shanks' world rotation for the ankles;
 //!   a standing ankle's balance torque passed from the shank to the ground.
+//! - [`fall`]: falling braced and lying still, the fall machine fed from the bodies (§4.1, §4.2).
 //! - [`statics`]: each joint's static torque against gravity and the feet's support, fed forward to the drives.
 //! - [`stand`]: standing still, the ankles' torques from the capture point (§2.1) holding the centre of mass over the
 //!   quiet-stance point, and the hip strategy's pike past the soles' reach.
@@ -14,6 +15,7 @@
 //!
 //! The balance laws are `kn-person-balance`'s; this crate senses the bodies, asks the laws, and sets the rows.
 
+pub mod fall;
 pub mod ground;
 pub mod hold;
 mod leg;
