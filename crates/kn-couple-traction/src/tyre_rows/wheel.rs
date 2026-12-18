@@ -62,7 +62,7 @@ pub(super) const IDLE_NORMAL: ExternalKind =
 
 /// A series row that carries nothing.
 pub(super) const IDLE_SERIES: ExternalKind =
-    ExternalKind::Series { stiffness: 0.0, damping: 0.0, deflection: 0.0, tread: 0.0, cap: 0.0 };
+    ExternalKind::Series { stiffness: 0.0, damping: 0.0, deflection: 0.0, tread: 0.0, drift: 0.0, cap: 0.0 };
 
 impl Tyre {
     /// A tyre of `size` at gauge pressure `pressure` on `wheel`, which spins about `axle` (its own frame) on the hinge

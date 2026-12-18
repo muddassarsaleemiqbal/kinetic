@@ -25,7 +25,7 @@ fn on(w: &mut World, body: BodyId, axis: DVec3, kind: ExternalKind) -> ExternalR
 
 /// A series row of carcass `k` and a critical damper for the cube's mass `m`, its tread stuck, capped at `cap`.
 fn carcass(k: f64, m: f64, cap: f64) -> ExternalKind {
-    ExternalKind::Series { stiffness: k, damping: 2.0 * (k * m).sqrt(), deflection: 0.0, tread: 0.0, cap }
+    ExternalKind::Series { stiffness: k, damping: 2.0 * (k * m).sqrt(), deflection: 0.0, tread: 0.0, drift: 0.0, cap }
 }
 
 /// The tread's damper alone (no carcass: a rail wheel's creep, `c = G a b C₁₁ / V`) of `c` = `25 m / h` slows the cube
@@ -35,7 +35,8 @@ fn a_tread_damper_alone_slows_by_backward_euler() {
     let (mut w, body, m) = cube(DVec3::ZERO, DVec3::X * 3.0);
     let h = w.settings().step.value();
     let c = 25.0 * m / h;
-    let kind = ExternalKind::Series { stiffness: 0.0, damping: 0.0, deflection: 0.0, tread: 1.0 / c, cap: 1e12 };
+    let kind =
+        ExternalKind::Series { stiffness: 0.0, damping: 0.0, deflection: 0.0, tread: 1.0 / c, drift: 0.0, cap: 1e12 };
     let row = on(&mut w, body, DVec3::X, kind);
     let mut v = 3.0;
     for k in 0..5 {
@@ -59,7 +60,7 @@ fn a_carcass_holds_without_creep_and_a_tread_creeps_at_its_slip() {
         let g = 9.81;
         let k = 1e6;
         let ExternalKind::Series { stiffness, damping, deflection, cap, .. } = carcass(k, m, 1e9) else { return };
-        let kind = ExternalKind::Series { stiffness, damping, deflection, tread: tau, cap };
+        let kind = ExternalKind::Series { stiffness, damping, deflection, tread: tau, drift: 0.0, cap };
         let row = on(&mut w, body, DVec3::Y, kind);
         for _ in 0..480 {
             w.step();

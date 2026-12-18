@@ -29,6 +29,15 @@ impl Camber {
     /// Bias-ply, aircraft and kart: `k_γ = 0.315`, `c_Mγ = 0.045`.
     pub const BIAS: Self = Self { thrust: 0.315, spin: 0.045 };
 
+    /// The coefficients of a tyre built as `construction`.
+    #[must_use]
+    pub const fn of(construction: crate::patch::Construction) -> Self {
+        match construction {
+            crate::patch::Construction::Radial => Self::RADIAL,
+            crate::patch::Construction::Bias => Self::BIAS,
+        }
+    }
+
     /// The lateral slip camber `camber` stands for: `tan α_γ = k_γ sin γ`, positive camber (the top leaning left) giving
     /// a force to the left.
     #[must_use]

@@ -322,8 +322,10 @@ fn valid(kind: ExternalKind) -> bool {
         ExternalKind::Crush { gap, cap, stroke } => {
             gap.is_finite() && cap.is_finite() && stroke.is_finite() && cap >= 0.0 && stroke >= 0.0
         }
-        ExternalKind::Series { stiffness, damping, deflection, tread, cap } => {
-            [stiffness, damping, tread, cap].iter().all(|x| x.is_finite() && *x >= 0.0) && deflection.is_finite()
+        ExternalKind::Series { stiffness, damping, deflection, tread, drift, cap } => {
+            [stiffness, damping, tread, cap].iter().all(|x| x.is_finite() && *x >= 0.0)
+                && deflection.is_finite()
+                && drift.is_finite()
         }
     }
 }

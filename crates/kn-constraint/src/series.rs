@@ -15,7 +15,8 @@
 //! coefficients, so the row is unconditionally stable. With `1 / c_s` zero the tread sticks and the carcass alone
 //! holds: compliant, so a vehicle's wheels share its weight uniquely and none fights another (§3.2). With no carcass
 //! (`k` and `c` both zero) the carcass is rigid and the row is the tread's damper alone, a rail wheel's creep
-//! (`c_s = G a b C₁₁ / V`). The free motion's curvature along the row, a move of the rim point its rates never carry
+//! (`c_s = G a b C₁₁ / V`). A tread that slips on its own at `d` with the rim still (a cambered tyre's thrust as
+//! equivalent slip, `d = V_r k_γ sin γ`) adds `−d` to `b`. The free motion's curvature along the row, a move of the rim point its rates never carry
 //! (`Scene::free_motion`), is added to the carcass's deflection at the substep's start: read from the rates alone, a
 //! parked car's tyres held their carcasses still while the free motion of its sprung, damped corners carried the
 //! wheels on uphill, 0.17 mm a minute on 20° (`kn-couple-traction`, VH-05).
@@ -53,12 +54,13 @@ pub(crate) struct Carcass {
     pub(crate) damping: f64,
     pub(crate) deflection: f64,
     pub(crate) tread: f64,
+    pub(crate) drift: f64,
     pub(crate) cap: f64,
 }
 
 /// A series row's terms (`block.rs`, `Terms`) at its velocity `v`, over a substep `h`, biased or `relaxing`.
 pub(crate) fn terms(carcass: Carcass, at: At, h: f64, v: f64, relaxing: bool) -> Terms {
-    let Carcass { stiffness, damping, deflection, tread, cap } = carcass;
+    let Carcass { stiffness, damping, deflection, tread, drift, cap } = carcass;
     let most = h * kn_math::det::max(cap, 0.0);
     if h <= 0.0 {
         return Terms { r: v, lo: 0.0, hi: 0.0, soft: 0.0 };
@@ -67,7 +69,9 @@ pub(crate) fn terms(carcass: Carcass, at: At, h: f64, v: f64, relaxing: bool) ->
     // The free motion's curvature moved the rim point without a rate (`At::curve`): the carcass takes it, as the
     // positions did.
     let moved = deflection + at.curve;
-    let (carcass_soft, b) = if s > 0.0 { (1.0 / (h * s), stiffness * moved / s) } else { (0.0, 0.0) };
+    let (carcass_soft, carcass_b) = if s > 0.0 { (1.0 / (h * s), stiffness * moved / s) } else { (0.0, 0.0) };
+    // The tread's own slip: with the rim still it slips at `drift`, so the force it carries is `c_s` times that.
+    let b = carcass_b - drift;
     let soft = carcass_soft + kn_math::det::max(tread, 0.0) / h;
     if relaxing {
         return Terms { r: v + b, lo: -most, hi: most, soft };
@@ -92,7 +96,8 @@ pub(crate) struct Carried {
 }
 
 /// Carries each series row's carcass deflection over a substep `h` (module documentation): by the rim point's travel
-/// less the tread's slip while the tread holds, `u₁ = u₀ + Δx + λ / c_s`; by the end force alone once the row, or its
+/// less the tread's slip while the tread holds, `u₁ = u₀ + Δx + λ / c_s − d h` (`d` its own slip rate, `drift`); by the
+/// end force alone once the row, or its
 /// pair, stands on its friction ellipse and the tread slides, `u₁ = (c (u₀ + δ) − λ) / (h k + c)`.
 pub(crate) fn carry(externals: &mut [kn_articulation::ExternalEntry], carried: &[Carried], h: f64) {
     let entry = |row: usize| carried.iter().find(|c| c.row == row);
@@ -108,12 +113,13 @@ pub(crate) fn carry(externals: &mut [kn_articulation::ExternalEntry], carried: &
         let used = kn_math::det::hypot(share(c.end, most), other.unwrap_or(0.0));
         let slides = most > 0.0 && used >= 1.0 - 1e-9;
         let Some(e) = externals.get_mut(c.row) else { continue };
-        if let kn_articulation::ExternalKind::Series { stiffness, damping, deflection, tread, .. } = &mut e.kind {
+        if let kn_articulation::ExternalKind::Series { stiffness, damping, deflection, tread, drift, .. } = &mut e.kind
+        {
             let s = h * *stiffness + *damping;
             *deflection = if slides || s <= 0.0 {
                 deflected(*stiffness, *damping, *deflection + c.curve, c.end, h)
             } else {
-                *deflection + c.travel + kn_math::det::max(*tread, 0.0) * c.end
+                *deflection + c.travel + kn_math::det::max(*tread, 0.0) * c.end - *drift * h
             };
         }
     }

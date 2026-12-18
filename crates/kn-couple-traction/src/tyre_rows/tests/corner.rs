@@ -13,6 +13,7 @@ use kn_physics::Drive;
 use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters, Newtons, Pascals, Radians};
 
 use kn_tyre::brush::Slip;
+use kn_tyre::load::Camber;
 
 use super::car::{KNUCKLE, Layout, MASS, TRACK, WHEEL, WHEELBASE, build};
 use crate::Plane;
@@ -35,6 +36,9 @@ struct Run {
     height: f64,
     /// The front and rear axles' lateral forces, each along its own wheels' across direction, newtons.
     axles: [f64; 2],
+    /// The front and rear axles' camber thrust as equivalent slip, `k_γ sin γ` along the same directions, their two
+    /// wheels' mean: the body's roll leans both axles out, and its static pitch leans the steered wheels a little more.
+    cambers: [f64; 2],
 }
 
 /// The bodies' masses and centre: the sprung body, then each corner's knuckle and wheel.
@@ -51,13 +55,14 @@ fn centre(car: &super::car::Car) -> DVec3 {
 /// The axles' lateral forces the steady turn needs, by hand: the whole car's centripetal force `m Ω × v` across it and
 /// no yaw moment about its centre (Gillespie 1992, §6), with each tyre's longitudinal force (its rolling resistance,
 /// and the rear drive that holds the speed) taken as the run left it, at the point its rows act.
-fn axle_forces(car: &super::car::Car) -> [f64; 2] {
+fn axle_forces(car: &super::car::Car) -> ([f64; 2], [f64; 2]) {
     let cg = centre(car);
     let (_, spin) = car.world.velocity(car.body).unwrap();
     let yaw = DVec3::Y * spin.dot(DVec3::Y);
     let mut momentum = car.world.velocity(car.body).unwrap().0 * (MASS - 4.0 * (WHEEL + KNUCKLE));
     let mut across = [DVec3::ZERO; 2];
     let mut at = [DVec3::ZERO; 2];
+    let mut cambers = [0.0; 2];
     let (mut lateral, mut moment) = (0.0, 0.0);
     let side = car.world.pose(car.body).unwrap().rotation * DVec3::Z;
     for (i, t) in car.tyres.iter().enumerate() {
@@ -73,19 +78,21 @@ fn axle_forces(car: &super::car::Car) -> [f64; 2] {
         let a = i / 2;
         *across.get_mut(a).unwrap() = forward.cross(DVec3::Y);
         *at.get_mut(a).unwrap() += point / 2.0;
+        let lean = Radians::new(libm::asin(-axle.dot(DVec3::Y)));
+        *cambers.get_mut(a).unwrap() += Camber::of(t.size().construction).slip(lean) / 2.0;
     }
     lateral += yaw.cross(momentum).dot(side);
     // `f_f c_f + f_r c_r = lateral`, `f_f m_f + f_r m_r = moment`: Cramer's rule.
     let c = across.map(|d| d.dot(side));
     let m = [0, 1].map(|a| (at[a] - cg).cross(across[a]).y);
     let det = c[0] * m[1] - c[1] * m[0];
-    [(lateral * m[1] - c[1] * moment) / det, (c[0] * moment - lateral * m[0]) / det]
+    ([(lateral * m[1] - c[1] * moment) / det, (c[0] * moment - lateral * m[0]) / det], cambers)
 }
 
 /// The car driven round at `speed`.
 fn round(speed: f64) -> Run {
     let road = Plane::slope(Radians::new(0.0));
-    let mut car = build(Radians::new(0.0), speed, Layout { front: FRONT, steer: STEER });
+    let mut car = build(Radians::new(0.0), speed, Layout { front: FRONT, steer: STEER, camber: 0.0 });
     let (mut v, mut yaw, mut n) = (0.0, 0.0, 0.0);
     for k in 0..steps(10.0) {
         // The rear wheels driven as through an open differential: the same torque on each, set from the speed's error
@@ -104,13 +111,21 @@ fn round(speed: f64) -> Run {
             n += 1.0;
         }
     }
-    Run { speed: v / n, yaw: yaw / n, height: centre(&car).y, axles: axle_forces(&car) }
+    let (axles, cambers) = axle_forces(&car);
+    Run { speed: v / n, yaw: yaw / n, height: centre(&car).y, axles, cambers }
 }
 
 /// The slip angle at which an axle's two tyres, carrying `share` of the weight with `transfer` moved from the inner
 /// to the outer, give the lateral force `force` between them (each tyre's own brush, `law` at `pressure`), found by
-/// bisection on the brush's force.
-fn axle_slip(law: &kn_tyre::load::LoadLaw, pressure: Pascals, share: f64, force: f64, transfer: f64) -> f64 {
+/// bisection on the brush's force, less the camber thrust's equivalent slip `camber` along the force's line.
+fn axle_slip(
+    law: &kn_tyre::load::LoadLaw,
+    pressure: Pascals,
+    share: f64,
+    force: f64,
+    transfer: f64,
+    camber: f64,
+) -> f64 {
     let load = MASS * share * G / 2.0;
     let lateral = |tan: f64, fz: f64| {
         let brush = law.brush(Newtons::new(fz), pressure, kn_units::Meters::new(0.05), 1.0);
@@ -121,23 +136,26 @@ fn axle_slip(law: &kn_tyre::load::LoadLaw, pressure: Pascals, share: f64, force:
         let mid = (lo + hi) / 2.0;
         if lateral(mid, load + transfer) + lateral(mid, load - transfer) < force.abs() { lo = mid } else { hi = mid }
     }
-    libm::atan((lo + hi) / 2.0)
+    // The brush's slip along the force is the slip angle's plus the camber's: `tan α = σ + k_γ sin γ` with both read
+    // along the force's own line (`force` and `camber` share a sign where the lean pushes with the force).
+    libm::atan((lo + hi) / 2.0 - camber * force.signum())
 }
 
 #[test]
 fn a_sedan_cornering_steady_needs_the_steer_the_bicycle_model_gives() {
-    let size = *build(Radians::new(0.0), 0.0, Layout { front: FRONT, steer: 0.0 }).tyres[0].size();
+    let size = *build(Radians::new(0.0), 0.0, Layout { front: FRONT, steer: 0.0, camber: 0.0 }).tyres[0].size();
     let pressure = Pascals::new(size.placard.value());
     let mut points = Vec::new();
     for speed in [5.0, 8.0, 11.0] {
-        let Run { speed: v, yaw, height, axles: [front_force, rear_force] } = round(speed);
+        let Run { speed: v, yaw, height, axles: [front_force, rear_force], cambers: [front_camber, rear_camber] } =
+            round(speed);
         let ay = v * yaw;
         let extra = STEER - WHEELBASE * yaw / v;
         // The load moved across, on each side: the roll moment `m a_y h` over the track, shared by the axles as their
         // springs are (each corner sprung in proportion to its load, so the front takes `FRONT` of it).
         let moved = MASS * ay * height / TRACK;
-        let front = axle_slip(&size.load, pressure, FRONT, front_force, FRONT * moved);
-        let rear = axle_slip(&size.load, pressure, 1.0 - FRONT, rear_force, (1.0 - FRONT) * moved);
+        let front = axle_slip(&size.load, pressure, FRONT, front_force, FRONT * moved, front_camber);
+        let rear = axle_slip(&size.load, pressure, 1.0 - FRONT, rear_force, (1.0 - FRONT) * moved, rear_camber);
         let hand = front - rear;
         println!(
             "VH-02 at {v:.3} m/s: radius {:.2} m, a_y {:.4} g, steer beyond Ackermann {:.4} deg, by hand {:.4} deg",

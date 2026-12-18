@@ -13278,3 +13278,30 @@ polynomials evaluated by hand to 10⁻¹². Carmichael's fit gives the notes' ow
 less thrust than 20 rev/s. A 0.25 m nozzle at a 25 m/s jet and 12 m/s gives 16352.2 N. Wake fraction, thrust
 deduction, the shaft coupling and cavitation noise come with the hull coupling.
 
+
+## 293. Camber thrust in the tyre rows: the tread's own slip rate on the series row (2026-12-18)
+
+Plan 1.14, the traction rows; `tyres-tracks-rail.md` §4.2 lists "camber as slip" for the lateral row. A tyre leaning by
+`γ` pushes toward the side its top leans to as if it slipped at `tan α_γ = k_γ sin γ` (Gillespie, *Fundamentals of
+Vehicle Dynamics*, 1992, ch. 10; `kn_tyre::load::Camber`, `k_γ` 0.11 radial, 0.315 bias). The series row had no way
+to carry a slip of the tread's own, so a leaning wheel gave no thrust.
+
+- **The solver row.** `ExternalKind::Series` gains `drift`, the tread's own slip rate along the row with the rim
+  still: `J v + γ λ + b − drift = 0`, and while the tread holds the carried deflection is `u₁ = u₀ + Δx + λ / c_s −
+  drift h`. A brush tyre's is `V_r k_γ sin γ`, so the steady force is `c_s` times it, the brush's force at the
+  camber's equivalent slip, and it vanishes at rest (camber thrust needs rolling, as `kn_tyre::relax`'s rows already
+  said). With `drift` 0 every expression is bitwise what it was (`x − 0.0 = x`), so no other row changes; `drift`
+  is `#[serde(default)]` for saved worlds. This is the `offset` that `kn_tyre::relax::SeriesRows` already had.
+- **The coupling.** `γ` is read from the wheel's axle against the road's normal, `sin γ = −n · a`, positive with the
+  top leaning toward the row's `across`; `Camber::of` picks the coefficients from the tyre's construction.
+- **The test.** The test sedan with every wheel's top leaning out 2°, rolling straight at 20 m/s: each wheel's thrust
+  is the brush's force at its load and the camber's slip plus its own slip angle, to 0.05 % (held to 0.2 %). The
+  wheel's own slip angle is not zero: the body stands pitched 0.26° nose down (the front tyres and springs carry more
+  and compress more), and a pitched axle leaning 2° heads `θ sin γ` = 0.009° off the motion, which is 4 % of the
+  thrust. That is geometry, not error: a real car's camber couples with its pitch the same way.
+- **VH-02 again.** The cornering car rolls 0.9° at 0.15 g, and its static pitch with the 2° steer leans the front
+  wheels a little more, so the hand sum (§287) now takes each axle's measured camber as slip too. It agrees to 0.6 %,
+  0.1 % and 0.5 % at the three speeds, inside its 1 %.
+- **Not here yet.** The camber spin moment (`c_Mγ F_z a sin γ`) and the other aligning moments are not applied: the
+  rows act at the patch's centre with no moment about its normal. They belong with the steering's feel (the lab's
+  steering bench), not with the forces the vehicle benches check.

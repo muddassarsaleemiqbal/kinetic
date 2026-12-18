@@ -380,8 +380,8 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
                 rigid(v + one_sided(c + stroke), 0.0, f64::INFINITY)
             }
         }
-        ExternalKind::Series { stiffness, damping, deflection, tread, cap } => crate::series::terms(
-            crate::series::Carcass { stiffness, damping, deflection, tread, cap },
+        ExternalKind::Series { stiffness, damping, deflection, tread, drift, cap } => crate::series::terms(
+            crate::series::Carcass { stiffness, damping, deflection, tread, drift, cap },
             at,
             h,
             v,

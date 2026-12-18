@@ -128,7 +128,7 @@ fn a_spring_row_on_a_damped_sprung_slider_settles_under_its_weight() {
 /// `kn-couple-traction`'s VH-05 crept uphill so, 0.17 mm a minute on 20°).
 #[test]
 fn a_series_row_on_a_damped_sprung_slider_holds_without_creep() {
-    let tyre = ExternalKind::Series { stiffness: K_R, damping: 0.0, deflection: 0.0, tread: 0.0, cap: 1e9 };
+    let tyre = ExternalKind::Series { stiffness: K_R, damping: 0.0, deflection: 0.0, tread: 0.0, drift: 0.0, cap: 1e9 };
     let (mut w, block, start, _, row) = hung(tyre);
     run(&mut w, block, 1200);
     let halfway = w.pose(block).unwrap().position.y;

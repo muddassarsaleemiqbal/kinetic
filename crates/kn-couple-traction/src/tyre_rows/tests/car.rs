@@ -50,7 +50,7 @@ pub fn sedan(slope: Radians) -> Car {
 
 /// The sedan as [`sedan`], moving forward at `speed` m/s with its wheels rolling at their free radius.
 pub fn sedan_at(slope: Radians, speed: f64) -> Car {
-    build(slope, speed, Layout { front: 0.5, steer: 0.0 })
+    build(slope, speed, Layout { front: 0.5, steer: 0.0, camber: 0.0 })
 }
 
 /// Where the sedan's weight sits and how its front wheels are set.
@@ -60,6 +60,8 @@ pub struct Layout {
     pub front: f64,
     /// The front wheels' steer, radians to the left (about `+y`), both the same (parallel steer).
     pub steer: f64,
+    /// Every wheel's static camber, radians, its top leaning outward (about the heading).
+    pub camber: f64,
 }
 
 /// The sedan laid out as `layout`, each corner sprung for 1.2 Hz on the weight it carries.
@@ -91,7 +93,9 @@ pub fn build(slope: Radians, speed: f64, layout: Layout) -> Car {
             linear_damping: NewtonSecondsPerMeter::new(2.0 * 0.3 * libm::sqrt(k * corner)),
             ..Compliance::default()
         };
-        let steer = if x > 0.0 { DQuat::from_rotation_y(layout.steer) } else { DQuat::IDENTITY };
+        let turn = if x > 0.0 { DQuat::from_rotation_y(layout.steer) } else { DQuat::IDENTITY };
+        // The top toward `+z` on the right, `−z` on the left: about the heading by `±camber`.
+        let steer = turn * DQuat::from_rotation_x(z * layout.camber);
         let hub = DVec3::new(x * WHEELBASE / 2.0, r0, z * TRACK / 2.0);
         let turned = Pose { position: tilt * hub, rotation: tilt * steer };
         let rolling = [ahead[0], tilt * steer * DVec3::Z * (-speed / r0)];
@@ -100,7 +104,7 @@ pub fn build(slope: Radians, speed: f64, layout: Layout) -> Car {
         let slide = JointKind::Slider { limits: Some([Meters::new(-0.3), Meters::new(0.3)]) };
         let mut joint =
             JointDesc::new(slide, hub - DVec3::new(forward, CG, 0.0), DVec3::ZERO, DVec3::Y).with_compliance(spring);
-        // The knuckle stands turned by the steer in the body: its own frame turned back by it.
+        // The knuckle stands turned by the steer and camber in the body: its own frame turned back by them.
         joint.frame_child = steer.inverse() * joint.frame_child;
         world.add_joint(chassis, knuckle, &joint).unwrap();
         let hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::Z);

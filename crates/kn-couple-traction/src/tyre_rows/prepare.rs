@@ -2,9 +2,10 @@
 
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, RowSide, World};
+use kn_tyre::load::Camber;
 use kn_tyre::patch::{half_length, rolling_radius};
 use kn_tyre::relax::transport;
-use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, Seconds};
+use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, Radians, Seconds};
 
 use super::wheel::{IDLE_NORMAL, IDLE_SERIES, State, Tyre};
 use super::{Road, RoadPoint};
@@ -17,6 +18,8 @@ struct Contact {
     point: DVec3,
     /// The road's normal, the heading along it and the axle's line across it.
     frame: [DVec3; 3],
+    /// The camber's sine, the wheel's top leaning toward `across` positive.
+    camber: f64,
     /// The radial deflection, the loaded radius.
     deflection: f64,
     loaded: f64,
@@ -47,7 +50,9 @@ impl Tyre {
         let point = centre - in_plane * (loaded / share);
         let forward = n.cross(axle).try_normalize()?;
         let across = forward.cross(n);
-        Some(Contact { centre, point, frame: [n, forward, across], deflection, loaded, road: found })
+        // The in-plane normal `n − a (n · a)` leans toward `across` by `−n · a` of its length `cos γ`.
+        let camber = -n.dot(axle);
+        Some(Contact { centre, point, frame: [n, forward, across], camber, deflection, loaded, road: found })
     }
 
     /// Sets the rows for the coming step from `road` under the wheel: all idle where it stands clear. False where the
@@ -90,11 +95,15 @@ impl Tyre {
         let brush = size.load.brush(fz, pressure, half, c.road.grip);
         let secant = brush.secant(self.state.force.map(Newtons::new), fz);
         let ratio = c.road.sliding.ratio(MetersPerSecond::new(self.state.slip));
+        // Camber thrust as the tread's own lateral slip `k_γ sin γ`, which it carries as it rolls (`kn_tyre::load`).
+        let thrust = Camber::of(size.construction).slip(Radians::new(libm::asin(c.camber.clamp(-1.0, 1.0))));
+        let own = [0.0, speed.value() * thrust];
         let series = |i: usize| ExternalKind::Series {
             stiffness: self.stiffness.spring.get(i).copied().unwrap_or(0.0),
             damping: self.stiffness.damper.get(i).copied().unwrap_or(0.0),
             deflection: self.state.bend.get(i).copied().unwrap_or(0.0),
             tread: speed.value() * secant.get(i).copied().unwrap_or(0.0),
+            drift: own.get(i).copied().unwrap_or(0.0),
             cap: ratio * brush.friction.get(i).copied().unwrap_or(0.0) * load,
         };
         let resist = size.rolling.force(fz, pressure, MetersPerSecond::new(rolling), self.carcass).value() * c.loaded;

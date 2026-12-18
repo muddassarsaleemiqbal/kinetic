@@ -97,8 +97,9 @@ pub enum ExternalKind {
     },
     /// A tangential contact's series row (`tyres-tracks-rail.md` §4.2): a carcass spring `k` and damper `c` in
     /// series with the tread's damper `c_s`, whose compliance `1 / c_s` is `tread` (a brush tyre's `V_r / C_sec`,
-    /// a rail wheel's `V / (G a b C₁₁)`), the force bounded by `±cap`. Over a substep `h`, by backward Euler on the
-    /// carcass, `J v + γ λ + b = 0` with `γ = 1 / (h (h k + c)) + tread / h` and `b = k u₀ / (h k + c)`, `u₀` the
+    /// a rail wheel's `V / (G a b C₁₁)`), the force bounded by `±cap`, its tread slipping on its own at `drift` with
+    /// the rim still. Over a substep `h`, by backward Euler on the carcass, `J v + γ λ + b − drift = 0` with
+    /// `γ = 1 / (h (h k + c)) + tread / h` and `b = k u₀ / (h k + c)`, `u₀` the
     /// carcass's deflection, which the solver carries on from the force it solves, `u₁ = (c u₀ − λ) / (h k + c)`. With
     /// neither spring nor damper the carcass is rigid and the row is the tread's damper alone (rail creep); with
     /// `tread` 0 the tread sticks, and the row holds by the carcass alone, without creep. Two series rows may be paired
@@ -112,6 +113,11 @@ pub enum ExternalKind {
         deflection: f64,
         /// The tread damper's compliance `1 / c_s`, per unit of force and rate.
         tread: f64,
+        /// The tread's own slip rate along `J`, at which it carries force with the rim point still: a brush tyre's
+        /// equivalent slip `s₀` (camber thrust, ply-steer, conicity) times its rolling speed, `V_r s₀` (Pacejka, *Tire
+        /// and Vehicle Dynamics*, 3rd ed. 2012, §3.2.4; Gillespie, *Fundamentals of Vehicle Dynamics*, 1992, ch. 10).
+        #[serde(default)]
+        drift: f64,
         /// The greatest force either way.
         cap: f64,
     },
