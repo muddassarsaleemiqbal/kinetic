@@ -8,6 +8,8 @@
 //!   from an engine's shaft (plan 1.22).
 //! - [`hull`]: a hull's shell in the water, its hydrostatic pressure applied each step and the water it carries set
 //!   as added inertia (plan 1.23).
+//! - [`wading`]: an engine's intake on a wading machine, the water it breathes drawn into its cylinders and a locked
+//!   cylinder stopping its crank (plan 1.23).
 //! - [`cooling`]: a cooling path's air fed through its stacked radiator cores in the heat network.
 
 pub mod body;
@@ -15,9 +17,11 @@ pub mod cooling;
 pub mod hull;
 pub mod rotor;
 pub mod split;
+pub mod wading;
 
 pub use body::{AeroBody, Jet, Medium, Mounted};
 pub use cooling::CoolingPath;
 pub use hull::{HullBody, Swell};
 pub use rotor::{RotorMount, freewheel};
 pub use split::Split;
+pub use wading::{EngineIntake, Lock};

@@ -15136,3 +15136,24 @@ the pitch, and only three stations of seven carried; brought to speed over 0.5 s
 
 **Not done yet.** The sunk contour's slip-sinkage; the bulldozing at a deep track's front; TR-06 parked on the terrain's
 slope; tracks and the full link chain (TR-07, TR-08).
+
+## 350. A wading engine's intake water locks its crank with a one-sided row on the crank's hinge (plan 1.23, part 16, HYDW-10) (2026-12-18)
+
+**Context.** Plan 1.23 builds "intake water sampled by `kn-couple-air-water` for `kn-engine`", and
+`docs/design/air-water-hydro.md` §7 asks that water past a cylinder's clearance volume stop the crank with a hard piston
+stop and bend the rod past its buckling load. Part 11 (§298) gives the intake's inflow, the water held in its path, the
+lock, the stop angle and the rod's force in `kn-flood::hydrolock`; nothing yet put them on a machine.
+
+**Decision.** `kn-couple-air-water::wading::EngineIntake` holds an intake on a body, the crank's hinge and the engine's
+cylinder and count. Each step it samples the surface at the mouth's world position, fills the intake path, and reads
+the hinge's angle: a four-stroke fired evenly, cylinder `i` ends its intake stroke at `4π i/n − π` (the first cylinder
+at top dead centre of compression at angle 0), and each pass draws all the water waiting. A cylinder that locks puts an
+`ExternalKind::Unilateral` row on the hinge, gap to the angle `π − θ_s` on where its piston meets the water, so the
+solver holds whatever the crank brings, the impact at speed included. Each step after, the row's torque gives the rod's
+force at `θ_s`, and passing the rod's buckling load latches it bent. `drain` frees the crank. The engine's torque
+stays the caller's, through the hinge's drive, so nothing in `kn-engine` or `kn-couple-machines` changes; buoyancy on
+the tyres and the wading run are 1.24's lab.
+
+**Effect.** HYDW-10 on a crank: a 20 mm mouth 0.2 m under a river locks a four-cylinder's third cylinder on its first
+intake stroke, the crank stops at `2π − θ_s` within 1 mrad and holds, the held rod force matches the hand value
+within 1 %, and the impact at 36 rad/s bends a 67.7 kN steel rod. A snorkel 1 m above the water takes in nothing.

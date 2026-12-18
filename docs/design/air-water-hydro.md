@@ -630,6 +630,12 @@ breathing. The duct and airbox hold a set volume first; past it each intake stro
 water beyond the clearance volume locks that cylinder. The piston's stop angle and the rod's force are exact; the hard
 stop, the bent rod and the wading run with buoyancy on the tyres are the coupling's and 1.24's lab.
 
+*As built (plan 1.23, part 16, `decisions.md` §350):* `kn-couple-air-water::wading::EngineIntake` samples the surface
+at the mouth each step, draws the waiting water into each cylinder as the crank's hinge passes the end of its intake
+stroke (a four-stroke fired evenly), and on a lock puts a one-sided row on the hinge at the angle where the piston meets
+the water. The row's torque gives the rod's force, latched bent past its buckling load. The engine's torque stays on the
+hinge's drive; buoyancy on the tyres and the wading run are 1.24's lab.
+
 ---
 
 ## 8. Data layout, implicit coupling and performance budget
