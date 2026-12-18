@@ -146,6 +146,25 @@ fn the_inverse_returns_the_slip_and_its_slope_is_the_derivative() {
     assert!((at_rest[0][0] - 1.0 / 100e3).abs() < 1e-15 && (at_rest[1][1] - 1.0 / 65e3).abs() < 1e-15);
 }
 
+/// The secant times the force is the slip the force needs, per axis, wherever the force has a part on that axis (to
+/// 1e-8), and at no force it is `1 / C_i` (Pacejka's linear range, `F = C σ`).
+#[test]
+fn the_secant_times_the_force_is_the_slip() {
+    let load = Newtons::new(4500.0);
+    let b = brush([100e3, 65e3], [1.02, 0.94], 0.08);
+    for &(sx, sy) in &[(1e-6, 1e-7), (0.01, 0.02), (-0.05, 0.03), (0.02, -0.11), (0.001, 0.0005)] {
+        let s = Slip { x: sx, y: sy };
+        let f = b.force(s, load, 1.0).force;
+        let secant = b.secant(f, load);
+        for (i, want) in [sx, sy].into_iter().enumerate() {
+            let got = secant[i] * f[i].value();
+            assert!((got - want).abs() < 1e-8 * (1.0 + want.abs()), "({sx}, {sy}) axis {i}: {got} against {want}");
+        }
+    }
+    let at_rest = b.secant([Newtons::new(0.0); 2], load);
+    assert!((at_rest[0] - 1.0 / 100e3).abs() < 1e-15 && (at_rest[1] - 1.0 / 65e3).abs() < 1e-15);
+}
+
 #[test]
 fn savkoor_falls_from_one_to_its_residual() {
     let s = Savkoor::DRY;

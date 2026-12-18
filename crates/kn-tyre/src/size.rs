@@ -5,6 +5,7 @@
 mod generate;
 mod index;
 mod parse;
+mod relax;
 #[cfg(test)]
 mod tests;
 

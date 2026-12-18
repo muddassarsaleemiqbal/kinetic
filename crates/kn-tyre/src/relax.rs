@@ -16,6 +16,6 @@ mod tests;
 mod turn;
 
 pub use carcass::{Carcass, CarcassStiffness};
-pub use gate::transport;
+pub use gate::{Transport, transport};
 pub use row::{Ellipse, SeriesRows, zero_order_hold};
 pub use turn::{TurnRow, bore_torque, spin_stiffness};

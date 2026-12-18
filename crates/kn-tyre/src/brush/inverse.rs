@@ -66,6 +66,25 @@ impl Brush {
         Slip { x: gain[0] * gr * phi[0] * scale, y: gain[1] * gr * phi[1] * scale }
     }
 
+    /// The secant `σ_i / F_i` of [`Self::slip_for`] per axis at `force` under `load`, per newton: `3 g(r) / C_i`, so
+    /// `1 / C_i` at no force. The series row's tread damper is `C_sec / V_r` with this secant, not the tangent, so the
+    /// relaxation length `C_sec / k_c` shrinks as the slip grows, as measured tyres' does (`tyres.md` §2.4; Pacejka,
+    /// *Tire and Vehicle Dynamics*, 3rd ed., 2012, §7.2.2). A force at or past the friction ellipse is read at
+    /// `r = 1 − 10⁻⁴`, as [`Self::slip_for`] reads it. Zero where the brush carries nothing.
+    #[must_use]
+    pub fn secant(&self, force: [Newtons; 2], load: Newtons) -> [f64; 2] {
+        let Some((phi, gain, fz)) = self.normalise(force, load) else {
+            return [0.0; 2];
+        };
+        let r = libm::hypot(phi[0], phi[1]);
+        if !r.is_finite() {
+            return [0.0; 2];
+        }
+        let (gr, _) = g(r.min(R_MAX));
+        let [mx, my] = self.friction;
+        [gain[0] * gr / (mx * fz), gain[1] * gr / (my * fz)]
+    }
+
     /// The slope `∂σ / ∂F` of [`Self::slip_for`] at `force` under `load`, per newton: symmetric up to the axes' gains,
     /// positive definite. At no force it is `diag(1 / C_κ, 1 / C_α)`.
     #[must_use]

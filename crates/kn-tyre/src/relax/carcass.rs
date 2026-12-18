@@ -2,6 +2,8 @@
 
 use kn_units::{Meters, MetersPerSecond, NewtonMeters, Newtons, Radians};
 
+use super::Transport;
+
 /// The carcass's stiffness and damping, along, across and in twist about the patch normal.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarcassStiffness {
@@ -22,8 +24,8 @@ pub struct Carcass {
     pub deflection: [Meters; 2],
     /// The tangential force the last step solved, on the wheel from the ground.
     pub force: [Newtons; 2],
-    /// The net rolling transport over the last contact length, `s = clamp(∫ ω r_e dt, ±2a)`.
-    pub transport: Meters,
+    /// The stretch of ground the patch has touched, and where the rim stands on it (the transport gate).
+    pub transport: Transport,
     /// The tread base's twist from the rim about the patch normal.
     pub twist: Radians,
     /// The torque about the normal the last step solved.
@@ -37,14 +39,6 @@ impl Carcass {
     /// tyre put on a rolling wheel does not start as a stiff spring against its rolling slip; `tyre-RESULTS.md`).
     #[must_use]
     pub fn on(rolling: MetersPerSecond, half_length: Meters) -> Self {
-        let r = rolling.value();
-        let s = if r > 0.0 {
-            2.0 * half_length.value()
-        } else if r < 0.0 {
-            -2.0 * half_length.value()
-        } else {
-            0.0
-        };
-        Self { transport: Meters::new(s), ..Self::default() }
+        Self { transport: Transport::rolled(rolling, half_length), ..Self::default() }
     }
 }
