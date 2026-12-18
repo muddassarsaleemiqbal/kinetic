@@ -5,6 +5,11 @@
 //! `z₀ = (W / (A (k_c / b + k_φ (b / b_ref)^{1−n})))^{1/n}` in virgin ground (Bekker 1969; Reece 1965; Wong 2008,
 //! §2.4).
 //!
+//! Walking on it costs the work of pressing each footprint down: Bekker's compaction resistance (Wong 2008, eq. 2.49,
+//! `kn-terrain-soil`'s [`compaction_resistance`]) is that work per metre of a plate's travel, so a sole of length `l`
+//! pays `R_c l` per step, `R_c l / s` per metre walked at steps of `s` (PER-04 (c); `docs/decisions.md` §379). A rigid
+//! surface does not give, and costs none.
+//!
 //! The sunk boot leaves its footprint as a `kn-terrain-contact` [`PatchCommit`]: the sole's rectangle, its floor at
 //! the sinkage, its pressure the sole's mean. `kn-terrain`'s `rut_edits` turn it into the terrain step's presses, which
 //! move what stood above the floor to the berms, so the ground's soil is conserved to the tick.
@@ -12,8 +17,8 @@
 use kn_math::DVec3;
 use kn_person_balance::sole::BootSole;
 use kn_terrain_contact::{ContactOwner, PatchCommit};
-use kn_terrain_soil::{Bekker, SoilParams};
-use kn_units::{Meters, Pascals};
+use kn_terrain_soil::{Bekker, Reload, RigidSurface, Rut, SoilParams, compaction_resistance};
+use kn_units::{Meters, Newtons, Pascals, PascalsPerMeter};
 
 /// How far a boot of sole `sole` carrying `load` N sinks into virgin `soil`, m.
 #[must_use]
@@ -26,6 +31,33 @@ pub fn sinkage(sole: &BootSole, soil: &SoilParams, load: f64) -> Meters {
 pub fn sinkage_in(sole: &BootSole, law: &Bekker, load: f64) -> Meters {
     let b = kn_math::det::min(sole.width, sole.length);
     law.sinkage(Meters::new(b), Pascals::new(sole.pressure(load)))
+}
+
+/// What a boot walks on: a rigid surface, or soil under its pressure–sinkage law.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Underfoot<'a> {
+    /// A surface that does not give.
+    Rigid(RigidSurface),
+    /// Soil under its pressure–sinkage law.
+    Soil(&'a Bekker),
+}
+
+/// The drag of walking at steps of `step` on `ground` in boots of sole `sole`, each footprint pressed into virgin
+/// ground by the whole of `load` N (single support): each step's compaction work over the step, N.
+#[must_use]
+pub fn walking_drag(sole: &BootSole, ground: Underfoot<'_>, load: f64, step: Meters) -> Newtons {
+    let Underfoot::Soil(law) = ground else {
+        return Newtons::new(0.0);
+    };
+    if step.value() <= 0.0 {
+        return Newtons::new(0.0);
+    }
+    let b = Meters::new(kn_math::det::min(sole.width, sole.length));
+    let sunk = sinkage_in(sole, law, load);
+    // Virgin ground: the reloading line is never reached, so its stiffness does not enter.
+    let reload = Reload { k_0: PascalsPerMeter::new(0.0), a_u: 0.0 };
+    let work = compaction_resistance(law, &reload, &Rut::new(), b, sunk);
+    Newtons::new(work.value() * kn_math::det::max(sole.length, sole.width) / step.value())
 }
 
 /// The footprint of a boot of sole `sole` carrying `load` N, sunk `sunk` into the ground: `at` is the sole's centre
@@ -70,7 +102,9 @@ mod tests {
     use kn_terrain_soil::SoilKind;
     use kn_units::{Meters, Seconds};
 
-    use super::{footprint, sinkage};
+    use kn_terrain_soil::{RigidSurface, wetted};
+
+    use super::{Underfoot, footprint, sinkage, walking_drag};
 
     /// PER-04 (b): the reference person on one boot in fresh snow (`terrain.md` §3.5, b = 0.105 m) sinks
     /// 0.218 m ± 5 %; on both, by `2^{−1/n}` as far.
@@ -117,5 +151,27 @@ mod tests {
         let dug = world.dug().expect("dug");
         assert_eq!(world.total(), dug);
         assert!(dug.ticks(SoilKind::Snow) > 0);
+    }
+
+    /// PER-04 (c): walking in 40 % moisture clay mud (Wong's Table 2.3 row, saturation 0.88) drags more than on
+    /// asphalt, and more than on the same clay at 25 %. The steps are 0.7 m (estimate, §379).
+    #[test]
+    fn per04c_mud_drags_more_than_asphalt() {
+        let layout = Layout::standing(Build::REFERENCE);
+        let sole = BootSole::of(&layout);
+        let weight = layout.build.mass().value() * G;
+        let step = Meters::new(0.7);
+        let mud = wetted(SoilKind::Clay, 0.88);
+        let firm = wetted(SoilKind::Clay, 0.55);
+        let in_mud = walking_drag(&sole, Underfoot::Soil(&mud), weight, step).value();
+        let on_clay = walking_drag(&sole, Underfoot::Soil(&firm), weight, step).value();
+        let on_asphalt = walking_drag(&sole, Underfoot::Rigid(RigidSurface::Asphalt), weight, step).value();
+        let snow = walking_drag(&sole, Underfoot::Soil(&SoilKind::Snow.params().sinkage), weight, step).value();
+        eprintln!(
+            "walking drag: mud {in_mud:.4} N, clay at 25 % {on_clay:.3e} N, asphalt {on_asphalt} N, snow {snow:.1} N"
+        );
+        assert!(on_asphalt == 0.0);
+        assert!(in_mud > on_asphalt && in_mud > on_clay, "{in_mud} {on_clay}");
+        assert!(snow > in_mud, "{snow} {in_mud}");
     }
 }

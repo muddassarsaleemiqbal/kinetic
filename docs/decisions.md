@@ -16120,3 +16120,35 @@ PER-04 (a), PER-07 and §377's deck are unchanged.
 sideways on the deck while the other came down; the stance holds, but a two-foot law for the centre of pressure in
 a staggered stance (the standing law takes the feet as side by side) would settle it sooner. Not needed for any
 case here.
+
+## 379. PER-04 (c): walking drag in mud is the work of pressing each footprint (plan 1.33, part 20) (2026-12-18)
+
+**Context.** PER-04 (c) asks for more walking drag in 40 % moisture clay mud than on asphalt, through
+`kn-terrain-soil`'s public API. The person has no walking gait yet (`kn-person-motion` is plan 1.34), so the drag
+cannot be read off a walk in the world. PER-04 (b) is checked at the same level, the boot's sinkage under its
+pressure–sinkage law.
+
+**Decision.** `kn_couple_person::ground::walking_drag`: each step presses a fresh footprint into virgin ground under
+the whole weight (single support), to the sinkage `ground::sinkage_in` gives. Bekker's compaction resistance
+(`kn_terrain_soil::compaction_resistance`, Wong 2008 eq. 2.49) is the work per metre of a plate's travel, so a sole
+of length `l` pays `R_c · l` per step and `R_c · l / s` per metre walked at steps of `s`. A rigid surface
+(`RigidSurface`, asphalt among them) does not give, and costs none. The test walks 0.7 m steps (estimate: about
+0.4 of the stature, a comfortable step; no source was checked).
+
+**Checked.** The reference person (80 kg, sole 0.275 × 0.105 m): mud (clay at saturation 0.88, Wong's 40 % row)
+0.354 N, the same clay at 25 % 3 × 10⁻⁹ N, asphalt 0 N, fresh snow 98.8 N.
+
+**Left.** Wong's 40 % clay row (n 0.11) sinks the boot only 0.35 mm, so the drag is small: what makes mud heavy to
+walk in is mostly its adhesion on lift-off (§2.4's sticky `c_a`) and the foot's slip, neither of which
+`kn-terrain-soil` gives yet. The walk itself, and the drag acting on it in the world, wait for plan 1.34's gait.
+
+## 380. PER-07 (c): the life jacket's criterion is the design's, the head above the water (plan 1.33, part 20) (2026-12-18)
+
+**Context.** PER-07 (c) asks that a 150 N life jacket keep the head above the waterline at zero swim effort. In the
+world (`tests/water.rs`) it holds the mouth 0.016 m above still fresh water, lowest over the last 5 s of 10, and the
+head's centre 0.072 m below it; without the jacket the mouth sinks 1.97 m. A freeboard of about 100 mm for the
+mouth, sometimes quoted from EN ISO 12402-3's performance tests, was not verified against the standard's text.
+
+**Decision.** The test keeps the design's criterion: the mouth above the water, the reference face up, no swimming.
+No freeboard figure is added until the standard's own clause is read; when it is, the test takes its figure, and
+the jacket's place and the body's float posture are the parts to revisit. Nothing in the code changes.
