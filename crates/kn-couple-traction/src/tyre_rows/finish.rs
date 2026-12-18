@@ -22,5 +22,6 @@ impl Tyre {
         self.state.force = [read(along), read(across)];
         self.state.bend = [bend(along), bend(across)];
         self.state.slip = libm::hypot(rate(along), rate(across));
+        self.state.ahead = rate(along);
     }
 }

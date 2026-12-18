@@ -14605,3 +14605,41 @@ are no longer the elastic footprint on a rigid surface but the shoes' shear of t
 (*Principles of Foundation Engineering*, 7th ed., 2010): dense sand 34.5–55.2 MPa, 0.30–0.45. They only set the
 stations' elastic sinkage, which no test checks; the soil's own support and sinkage under the shoes remain
 `kn-couple-terrain`'s, joined in the lab.
+
+## 335. Tyres on soil: Janosi's thrust–slip curve as the tread's secant in the series rows (2026-12-18)
+
+Plan 1.14's tyres now shear soil. Where the road under a tyre carries a soil that is not classed rigid, its along and
+across series rows keep the carcass's spring and damper but take the soil's shear in place of the brush's friction
+(`kn-couple-traction` `tyre_rows/soil.rs`).
+
+- **The law.** Janosi and Hanamoto along the contact (Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §2.5,
+  eq. 2.56), integrated by `kn_tyre::soft::thrust` over the tyre's own flat contact `2a` under its mean pressure.
+- **In the row.** The tread damper's compliance is the curve's secant `U i / F(i)` at the last step's resultant slip
+  `i = |a| / U`, so a steady slip gives exactly `F(i)`, as the brush's `V_r σ / F` does on a road. `U`, the speed
+  the soil passes through the contact, is the larger of the rolling speed and the ground's speed: Wong's driven
+  `i = 1 − V / (r ω)` and skidding `i_s = 1 − r ω / V`. Without it a locked wheel (no rolling speed) would stick to
+  its cap, the full strength, and brake twice as hard on peat as the soil allows. Both rows share the compliance, so
+  the force lies against the slip velocity, as the tracks' rows (§334). The cap is the strength.
+- **Strength and lugs.** `b l (c + σ tan φ)` plus the lugs' side walls, both mobilised in the tread's share
+  `F_tread(i) / (b l τ_max)`: the walls are sheared by the same displacement. Taken rigid-plastic, as
+  `kn_tyre::soft::thrust` adds them, they would make the secant vanish at small slip and the tyre would stick to
+  its cap with no thrust–slip curve.
+- **What it leaves out, and where it goes.** The soil's sinkage, the entry arc and compaction resistance (Bekker,
+  `kn_tyre::soft::contact`) are the normal support's, in `kn-couple-terrain` (§175); this crate sits at the same
+  rank, so the two meet in the traction lab. Camber thrust is a tread's deformation on a road that holds it, so it
+  is zero on soil. A parked tyre has no slip, so it holds to the full strength: a stationary hump, as #130 needs for
+  tracks, has no state here yet.
+
+**Measured.** The sedan's four driven tyres on flat dense sand, the body drawn at 0.5 m/s: at 3.2 % slip each pushes
+238 N and at 18.3 % 1035 N, matching the closed form `b l τ_max [1 − K/(i l)(1 − e^{−i l/K})]` to 0.01 %; the match
+is the law by construction once the rows reach their steady state, which is what this checks. Locked on 35° of the same
+sand, which 31° cannot hold, each tyre skids at its strength times `1 − K/l (1 − e^{−l/K})` within 0.08 %, and the car
+speeds down at 1.471 m/s² against 1.474 by hand. Parked with its brakes on 20° (probe, not kept as a test), it crept
+0.003 mm in two minutes on sand, 0.005 mm on loam and clay; on peat (16°) its strength is short of the pull and it
+slides, as it should. The rigid-road rows are untouched, and every earlier test passes.
+
+**A lever that failed on #130 (tracks on brittle loam).** Reading the tracks' hump on the largest bristle
+deflection's backbone travel, `j = −K ln(1 − z_peak / K)` (the Masing idea that unloading and reloading follow the
+backbone, Kramer, *Geotechnical Earthquake Engineering*, 1996, §6.4.3), in place of the total travel: the parked
+machine on 30° loam then slid 2.0 m at 37 mm/s with a 0.5 Hz oscillation, the bristle held at 0.4–0.6 `K`, against
+15 mm before. Reverted; the issue stays open with the measurements on it.

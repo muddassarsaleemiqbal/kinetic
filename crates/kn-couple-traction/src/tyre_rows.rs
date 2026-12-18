@@ -7,6 +7,8 @@
 //! - **Along** and **across**: series rows, the carcass spring `k_c = C / σ` in series with the tread's damper of
 //!   compliance `V_r σ(F₀) / F₀` (the brush's secant at the last solved force, `V_r` the gated rolling transport),
 //!   paired on the friction ellipse `μ_s / μ_0 · μ_i F_z` (Savkoor's sliding fall at the last step's slip speed).
+//!   On soil the tread's compliance is instead the secant of Janosi's thrust–slip curve at the last step's slip, and
+//!   the cap the contact's Mohr–Coulomb strength with its lugs' walls (`soil`).
 //! - **Rolling resistance**: a bounded row on the wheel's spin, its cap `f_rr F_z r_l` (SAE J2452; Wong, *Theory of
 //!   Ground Vehicles*, 4th ed., 2008, §1.2), so it opposes rolling and holds nothing past it.
 //! - **Brake**: a bounded row on the hub joint, its cap the brake's torque; the heat it makes slipping goes to its
@@ -20,6 +22,7 @@ mod finish;
 mod heat;
 mod prepare;
 mod road;
+mod soil;
 #[cfg(test)]
 mod tests;
 mod wheel;

@@ -449,6 +449,12 @@ When `PatchSample.surface_class` is `Deformable`, `SnowOverSoil`, or `Submerged`
    **The slip-sinkage law needs a cited form:** the design defers to terrain's `slip_sinkage_k`, and `terrain.md` §3.3's
    expression is not taken from a stated equation. Pick a published one (Lyasko 2010, or Ding et al., *J.
    Terramechanics* 48(1), 2011), verify its form from the paper, and validate it before tyres and tracks use it.
+5. **As built (2026-12-18, `docs/decisions.md` §335):** in the rows (`kn-couple-traction`'s `tyre_rows/soil.rs`) the
+   tread's along and across compliance on soil is the secant of Janosi's thrust–slip curve over the tyre's own flat
+   `2a`, at the last step's resultant slip over the soil's speed through the contact (the larger of the rolling and
+   the ground speed, so a locked wheel skids at `i_s = 1`), with the cap the contact's Mohr–Coulomb strength and its
+   lugs' walls, mobilised in the tread's share. Sinkage, the entry arc and compaction resistance join from
+   `kn-couple-terrain` in the traction lab.
 
 ---
 

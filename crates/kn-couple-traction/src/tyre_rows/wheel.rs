@@ -31,6 +31,9 @@ pub(super) struct State {
     pub radius: f64,
     /// The contact point's slip speed over the road.
     pub slip: f64,
+    /// The contact point's slip velocity along the heading, positive forward: the ground's speed past the patch is
+    /// the rolling speed plus it.
+    pub ahead: f64,
     /// The normal force on the wheel.
     pub load: f64,
     /// The heat the brake made over the step, watts: its torque times the hub's turning rate against it.

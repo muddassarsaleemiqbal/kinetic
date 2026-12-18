@@ -2,11 +2,13 @@
 
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, RowSide, World};
+use kn_terrain_contact::SurfaceClass;
 use kn_tyre::load::Camber;
 use kn_tyre::patch::{half_length, rolling_radius};
 use kn_tyre::relax::transport;
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, Radians, Seconds};
 
+use super::soil::sheared;
 use super::wheel::{IDLE_NORMAL, IDLE_SERIES, State, Tyre};
 use super::{Road, RoadPoint};
 
@@ -97,14 +99,22 @@ impl Tyre {
         let ratio = c.road.sliding.ratio(MetersPerSecond::new(self.state.slip));
         // Camber thrust as the tread's own lateral slip `k_γ sin γ`, which it carries as it rolls (`kn_tyre::load`).
         let thrust = Camber::of(size.construction).slip(Radians::new(libm::asin(c.camber.clamp(-1.0, 1.0))));
-        let own = [0.0, speed.value() * thrust];
+        let mut own = [0.0, speed.value() * thrust];
+        let mut tread = secant.map(|s| speed.value() * s);
+        let mut cap = brush.friction.map(|f| ratio * f * load);
+        // On soil the tread shears the soil by Janosi's law in place of the brush's friction (`super::soil`).
+        if let Some(soil) = c.road.soil.filter(|s| s.class != SurfaceClass::Rigid) {
+            let ground = speed.value() + self.state.ahead;
+            let shear = sheared(&size, &soil, half, load, (speed.value().abs().max(ground.abs()), self.state.slip));
+            (own, tread, cap) = ([0.0; 2], [shear.tread; 2], [shear.cap; 2]);
+        }
         let series = |i: usize| ExternalKind::Series {
             stiffness: self.stiffness.spring.get(i).copied().unwrap_or(0.0),
             damping: self.stiffness.damper.get(i).copied().unwrap_or(0.0),
             deflection: self.state.bend.get(i).copied().unwrap_or(0.0),
-            tread: speed.value() * secant.get(i).copied().unwrap_or(0.0),
+            tread: tread.get(i).copied().unwrap_or(0.0),
             drift: own.get(i).copied().unwrap_or(0.0),
-            cap: ratio * brush.friction.get(i).copied().unwrap_or(0.0) * load,
+            cap: cap.get(i).copied().unwrap_or(0.0),
         };
         let resist = size.rolling.force(fz, pressure, MetersPerSecond::new(rolling), self.carcass).value() * c.loaded;
         // Every row acts at the patch's rolling radius below the centre, so a stuck patch moves the hub `r dθ` for each
