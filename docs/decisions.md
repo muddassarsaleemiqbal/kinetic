@@ -14777,3 +14777,38 @@ Concrete at 5.4 m/s peaks at 323 g in 5.4 ms; snow at 28 g.
 
 **Estimates:** all four reference HICs (steel or concrete 4,162, compacted soil 1,006, turf 355, mud or snow 106 at
 5.4 m/s), to be calibrated against ASTM F1292 / EN 1177 drop data.
+
+## 341. The capture point on a reduced model: the ankle, the hip as a flywheel, and recovery steps' timing (plan 1.33, part 2) (2026-12-18)
+
+**Context.** PER-02 (`person-body-balance.md` §7.1) asks for no step at 25 N·s, one capture step at 80 N·s, a fall at
+200 N·s, a feet-in-place limit of Δv 0.45–0.55 m/s, and lean-and-release within 3° of the published means (32.5°
+men, Thelen et al. 1997; 30.7° women, Wojcik et al. 1999). §7.1 says the research prototype's reaction and swing
+times are to be re-examined before (e) is set.
+
+**Decision.**
+- **`kn-person-balance::lipm`** holds the laws (ω₀, `ξ`, the exact pendulum step, the support polygon by monotone
+  chain with index tie-breaks, the ZMP law of §2.1 clamped into it, the capture step) and two reduced models that
+  check them: a sagittal pendulum pushed at the pelvis, and a rigid pendulum leaned and released. The full body in
+  the world uses the same laws (part 7).
+- **The hip is Pratt's flywheel**: `Δr = τ/(m g) (1 − e^{−ω t₁})²`, `t₁ = √(θ I / τ)`. `I` is the upper body's own
+  inertia plus its reduced mass against the legs times its centre's height over the hips squared (the two-body
+  centroidal inertia of a trunk swung about the hips), 4.93 kg·m² for the reference build. At §2.1's low end, 150 N·m
+  and 40°, `Δr` is 2.8 cm (the research's 2.6 cm).
+- **A step is taken instead of the hip** once the capture point is past the toe plus the hip's margin; during the
+  swing the centre of pressure stays at the toe, so the step lands where the capture point will be.
+- **The periodic walking offset** is `b = −v T / (e^{ωT} − 1)`, the exact periodic solution with footfalls `v T`
+  apart. §2.1's `−v/ω · (1 − e^{−ωT})⁻¹` does not stay periodic (with `v = 0` both are zero).
+- **One timing for both tests**: a recovery step lifts 0.10 s after the disturbance and swings for 0.20 s, at most
+  0.49 H long (0.86 m at 1.755 m). Lean-and-release counts the step good when the capture point at touchdown (`ξ` at
+  the height the fall has reached) lies within the longest step plus the toe's reach.
+
+**Checked (PER-02 on the reduced model):** ω₀ 3.1585 rad/s at 0.983 m; the capture point grows as `e^{ωt}` to 1e-12.
+(a) 25 N·s: no step, still at 1.13 s. (b) 80 N·s: one step, landing on the capture point to 3e-15 m (the full body's
+±0.05 m is part 7's), still at 1.61 s; one step holds to 104 N·s, the research's figure. (c) 200 N·s: a fall.
+(d) ankle and hip, feet in place: Δv 0.497 m/s, and 0.01 m/s more takes a step. (e) 32.1° for the reference build and
+30.9° for ANSUR II's mean woman (1.63 m, 62 kg): both within 3°.
+
+**Estimates (no public source in hand):** the sole's functional reach (85 % to the heel, 80 % to the toe); quiet
+stance's centre of mass 0.0228 H ahead of the ankles (4 cm); the recovery step's 0.10 s reaction, 0.20 s swing and
+0.49 H longest step, chosen together so lean-and-release meets the published means: (e) is a calibration of these,
+not an independent check.

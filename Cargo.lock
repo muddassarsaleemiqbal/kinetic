@@ -3943,6 +3943,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-person-balance"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-person-body",
+ "kn-units",
+]
+
+[[package]]
 name = "kn-person-body"
 version = "0.1.0"
 dependencies = [
