@@ -13563,3 +13563,23 @@ needs a slide-protection controller, a brake part for 1.19.
 
 **Not yet:** two-point contact (the flange's second normal), spin creep, check rails, gauge widening, couplers in
 rows, curving and RL-06's train.
+
+## 303. A rudder is a wing on its own body in the water, and a screw's slipstream is a jet its strips sit in, from momentum theory written to hold at no way on (plan 1.23, part 13) (2026-12-18)
+
+**Context.** `docs/design/air-water-hydro.md` §5.2 has a rudder use `kn-aero-surface`'s lifting surface in water, fed
+by the screw's slipstream `V_A √(1 + C_T)` with `C_T` floored at `V_A² = 0.01`, weighted by the share of its area in the
+jet, so a boat steers on its wash with no way on and feels the stock's torque. Written so, the slipstream is nothing at
+`V_A = 0`, the case it is there for.
+
+**Decision.** `kn-hydro::propeller::slipstream` gives the far jet by momentum theory as `√(V_A² + 2T/(ρ A))`, the same
+as `V_A √(1 + C_T)` with way on and the bollard wash `√(2T/(ρ A))` without, and its radius from the flow through the
+disc at the mean of the two speeds. `kn-couple-air-water` gives `AeroBody` jets (`load_in`): a cylinder from a start
+along an axis, in which the medium moves faster by a gain. Each wing strip whose control point is inside feels it, so
+the share of the rudder in the jet is the share of its strips, and the lifting line sees the jump in inflow across its
+span. A rudder is an `AeroBody` with the water as its medium and its blade as a wing on the rudder's own body, turned on
+its stock by a joint, so the stock's torque is the wing's moment about that joint. The jet is taken fully narrowed, as
+far behind the disc; the rudder's section (and its stall) is content, given by whoever builds it.
+
+**Effect.** A 0.6 m screw giving 10 kN washes at 8.307 m/s with no way on and 9.696 m/s at 5 m/s, with the disc's flow
+kept to 1e-12. A rudder in a wash over all of it feels what a current at that speed gives, to 1e-9; partly in it, less
+but not nothing; a jet that starts behind it, nothing.

@@ -478,6 +478,11 @@ authority at zero boat speed** when bursting throttle forward, authentic rudder 
 and real hydrodynamic stock torque $M_{\text{stock}}$ fed back to the `rudder`'s `M-BEARING` joint (so a player feels
 heavy helm loads or needs a hydraulic helm cylinder on large boats!).
 
+*As built (plan 1.23, part 13, `decisions.md` §303):* the slipstream is `√(V_A² + 2T/(ρ A))` (equal to the line above
+with way on, and the bollard wash without), its radius from the disc's flow, taken fully narrowed. `AeroBody::load_in`
+puts a wing in jets; a strip feels the jet where its control point is inside, so the area share is the strips' share.
+A rudder is an `AeroBody` in the water on its own body, its stock's torque the wing's moment about its joint.
+
 ### 5.3 Waterjets and tunnel thrusters
 
 - **Waterjet (`waterjet`, Carlton 2018 ch. 15; ITTC 2005 Waterjet Procedures):**

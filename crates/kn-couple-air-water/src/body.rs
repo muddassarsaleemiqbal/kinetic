@@ -32,6 +32,30 @@ pub struct Medium {
     pub sound: MetersPerSecond,
 }
 
+/// A jet of faster water or air, such as a screw's slipstream, that a body's wings may sit in (`air-water-hydro.md`
+/// §5.2): a cylinder from `start` along `axis` (unit, world axes) of `radius`, in which the medium moves `gain`
+/// faster along the axis than around it. Only wings feel it; a wing's strip feels it where its control point is inside.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Jet {
+    /// Where it starts, world axes.
+    pub start: DVec3,
+    /// Its direction, unit, world axes.
+    pub axis: DVec3,
+    /// Its radius.
+    pub radius: f64,
+    /// Its speed over the medium around it, m/s.
+    pub gain: f64,
+}
+
+impl Jet {
+    /// What it adds to the medium's velocity at `point`, both in the same axes.
+    fn at(&self, point: DVec3) -> DVec3 {
+        let along = (point - self.start).dot(self.axis);
+        let across = (point - self.start - self.axis * along).length_squared();
+        if along >= 0.0 && across <= self.radius * self.radius { self.axis * self.gain } else { DVec3::ZERO }
+    }
+}
+
 /// A wing on a body: a point `p` of the wing's axes is `origin + turn · p` in the body's.
 #[derive(Clone, Debug)]
 pub struct Mounted {
@@ -93,9 +117,17 @@ impl AeroBody {
     /// Works out the air's wrench and its damping and puts both on the body for the coming step. Returns `false`,
     /// doing nothing, for a body the world does not move.
     pub fn load(&mut self, world: &mut World, medium: &Medium) -> bool {
+        self.load_in(world, medium, &[])
+    }
+
+    /// [`AeroBody::load`] with its wings in `jets` as well: a rudder in a screw's slipstream.
+    pub fn load_in(&mut self, world: &mut World, medium: &Medium, jets: &[Jet]) -> bool {
         let (Some(pose), Some((v, w))) = (world.pose(self.body), world.velocity(self.body)) else { return false };
         let back = pose.rotation.inverse();
         let (wind, v, w) = (back * medium.wind, back * v, back * w);
+        let jets: Vec<Jet> =
+            jets.iter().map(|j| Jet { start: back * (j.start - pose.position), axis: back * j.axis, ..*j }).collect();
+        let medium = &Moving { medium, jets: &jets };
         let mut wings = self.wings.clone();
         let applied = self.wrench(&mut wings, medium, wind - v, w);
         let dv = PROBE * kn_math::det::max((wind - v).length(), 10.0);
@@ -130,13 +162,21 @@ impl AeroBody {
 
     /// The wrench, body axes about the centre, with the air at `air` relative to the centre and the body turning at
     /// `spin`.
-    fn wrench(&self, wings: &mut [Mounted], medium: &Medium, air: DVec3, spin: DVec3) -> Wrench {
+    fn wrench(&self, wings: &mut [Mounted], moving: &Moving<'_>, air: DVec3, spin: DVec3) -> Wrench {
+        let medium = moving.medium;
         let flow = Flow { air, spin, density: medium.density, viscosity: medium.viscosity };
         let mut total = self.shape.loads(&flow, Some(&self.occlusion));
         for m in wings.iter_mut() {
             let back = m.turn.inverse();
-            let local: Vec<DVec3> =
-                m.wing.control_points().map(|p| back * (air - spin.cross(m.origin + m.turn * p))).collect();
+            let local: Vec<DVec3> = m
+                .wing
+                .control_points()
+                .map(|p| {
+                    let at = m.origin + m.turn * p;
+                    let jet: DVec3 = moving.jets.iter().map(|j| j.at(at)).sum();
+                    back * (air + jet - spin.cross(at))
+                })
+                .collect();
             let loads = m.wing.solve(&local, medium.density, medium.sound);
             let force = m.turn * loads.force;
             total.force += force;
@@ -144,6 +184,12 @@ impl AeroBody {
         }
         total
     }
+}
+
+/// The medium and the jets in it, the body's axes.
+struct Moving<'a> {
+    medium: &'a Medium,
+    jets: &'a [Jet],
 }
 
 /// The unit vector along axis `k`.

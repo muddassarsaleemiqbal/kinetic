@@ -6,14 +6,17 @@
 //! - [`cavitation`]: the cavitation number and thrust loading at 0.7 R, the back-cavitation extent they give on
 //!   Burrill's diagram, and the thrust kept.
 //! - [`ventilation`]: the share of the disc under the water.
+//! - [`slipstream`]: the jet behind the disc by momentum theory, which a rudder sits in.
 
 pub mod cavitation;
 pub mod series;
+pub mod slipstream;
 pub mod table;
 pub mod ventilation;
 
 pub use cavitation::{Immersion, back_cavitation, cavitation_number, thrust_kept};
 pub use series::{BSeries, Loads};
+pub use slipstream::{Slipstream, slipstream};
 pub use ventilation::submerged_share;
 
 #[cfg(test)]

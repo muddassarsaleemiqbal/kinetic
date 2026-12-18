@@ -1,14 +1,14 @@
 //! A body in the air: its terminal speed, and a light plate a stiff wind would throw past its speed if the damping
 //! were explicit.
 
-use kn_aero_surface::{Prism, Shape as Skin};
+use kn_aero_surface::{Prism, Section, Shape as Skin, Wing};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyDesc, Compliance, JointDesc, JointKind, Material, Pose, Settings, Shape, World};
 use kn_units::{
     KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonSecondsPerMeter, NewtonsPerMeter, PascalSeconds,
 };
 
-use crate::{AeroBody, Medium};
+use crate::{AeroBody, Jet, Medium, Mounted};
 
 /// Still sea-level air, or wind `wind` (ISO 2533: 1.225 kg/m³, 1.789e-5 Pa·s, 340.3 m/s).
 fn air(wind: DVec3) -> Medium {
@@ -136,4 +136,57 @@ fn aero_14_a_sprung_square_bar_gallops_from_den_hartogs_wind() {
     assert!(below < 0.0 && above > 0.0, "{below} {above}");
     let crossing = 0.9 + 0.2 * below / (below - above);
     assert!((crossing - 1.0).abs() < 0.01, "onset at {crossing} U_c");
+}
+
+/// Still sea water, or a current `current` (1025 kg/m³, 1.08e-3 Pa·s, 1500 m/s).
+fn sea(current: DVec3) -> Medium {
+    Medium {
+        wind: current,
+        density: KilogramsPerCubicMeter::new(1025.0),
+        viscosity: PascalSeconds::new(1.08e-3),
+        sound: MetersPerSecond::new(1500.0),
+    }
+}
+
+/// A rudder: a 1 m by 0.5 m thin blade in ten strips, alone on a 10 kg body at rest 1000 m up with no gravity.
+fn rudder() -> (World, AeroBody) {
+    let (world, body) = boxed(DVec3::ZERO, DVec3::splat(0.1), 10_000.0);
+    let wing = Wing::rectangular(Meters::new(1.0), Meters::new(0.5), 10, Section::thin(0.01));
+    let mounted = Mounted { wing, origin: DVec3::ZERO, turn: DQuat::IDENTITY };
+    (world, AeroBody::new(body.body, Skin::default(), vec![mounted]))
+}
+
+/// A rudder with no way on and its screw's wash over all of it feels what it would in a current of the wash's
+/// speed, to 1e-9; with the wash over some of its strips it feels less but not nothing, and a jet that starts
+/// behind it does nothing (§5.2's steering with no way on).
+#[test]
+fn a_rudder_in_a_screws_wash_steers_with_no_way_on() {
+    let axis = DVec3::new(1.0, 0.0, 0.35).normalize();
+    let centre = DVec3::Y * 1_000.0;
+    let wash = Jet { start: centre - axis * 10.0, axis, radius: 100.0, gain: 8.3 };
+    let (mut world, mut washed) = rudder();
+    assert!(washed.load_in(&mut world, &sea(DVec3::ZERO), &[wash]));
+    let (mut world, mut current) = rudder();
+    assert!(current.load(&mut world, &sea(axis * 8.3)));
+    let (a, b) = (washed.last(), current.last());
+    assert!(b.force.length() > 100.0, "{:?}", b.force);
+    assert!((a.force - b.force).length() < 1e-9 * b.force.length(), "{:?} against {:?}", a.force, b.force);
+    assert!((a.moment - b.moment).length() < 1e-9 * b.moment.length().max(1.0));
+
+    let points: Vec<DVec3> = washed.wings.first().map(|m| m.wing.control_points().collect()).unwrap_or_default();
+    let (Some(&first), Some(&last)) = (points.first(), points.last()) else { panic!("no strips") };
+    let reach = (last - first - axis * (last - first).dot(axis)).length();
+    let some = Jet { start: centre + first - axis * 10.0, radius: 0.5 * reach, ..wash };
+    let off = |p: DVec3| p + centre - some.start;
+    let inside = points.iter().filter(|&&p| (off(p) - axis * off(p).dot(axis)).length() <= some.radius).count();
+    assert!(inside > 0 && inside < points.len(), "{inside} of {}", points.len());
+    let (mut world, mut partly) = rudder();
+    assert!(partly.load_in(&mut world, &sea(DVec3::ZERO), &[some]));
+    let side = partly.last().force.length();
+    assert!(side > 0.1 * b.force.length() && side < 0.9 * b.force.length(), "{side}");
+
+    let behind = Jet { start: centre + axis * 10.0, ..wash };
+    let (mut world, mut aft) = rudder();
+    assert!(aft.load_in(&mut world, &sea(DVec3::ZERO), &[behind]));
+    assert!(aft.last().force.length() < 1e-9, "{:?}", aft.last().force);
 }

@@ -1,9 +1,11 @@
 //! HYDW-07 (`docs/design/air-water-hydro.md` §9.1): a B4-70 screw against the published polynomials, its thrust falling
 //! past Burrill's back-cavitation limit, and its disc breaking the surface.
 
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, Pascals, RadiansPerSecond};
+use kn_units::{
+    KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, Newtons, Pascals, RadiansPerSecond,
+};
 
-use super::{BSeries, Immersion, back_cavitation, submerged_share};
+use super::{BSeries, Immersion, back_cavitation, slipstream, submerged_share};
 
 const SEA: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(1025.0);
 
@@ -73,4 +75,22 @@ fn a_disc_half_out_of_the_water_grips_with_half_its_area() {
     // A quarter of the diameter down: (acos(−½) + ½ · √¾) / π = 0.8045.
     let quarter = (core::f64::consts::FRAC_PI_3 * 2.0 + 0.5 * 0.75_f64.sqrt()) / core::f64::consts::PI;
     assert!((submerged_share(Meters::new(0.15), d) - quarter).abs() < 1e-12);
+}
+
+/// The slipstream of a 0.6 m screw giving 10 kN in sea water: at bollard pull `√(2T/(ρ A))` = 8.3073 m/s, narrowed to
+/// `R/√2`; at 5 m/s of advance 9.6959 m/s and 0.261162 m. Either way the flow through the disc at the mean speed is
+/// the jet's, `A (V_A + V_s)/2 = π r² V_s`, to 1e-12; with no thrust the water passes as it came.
+#[test]
+fn the_slipstream_keeps_its_flow_and_speeds_the_water_by_momentum_theory() {
+    let (diameter, rho) = (Meters::new(0.6), KilogramsPerCubicMeter::new(1025.0));
+    let disc = core::f64::consts::FRAC_PI_4 * 0.36;
+    for (advance, speed, radius) in [(0.0, 8.307_3, 0.3 / core::f64::consts::SQRT_2), (5.0, 9.695_9, 0.261_162)] {
+        let jet = slipstream(Newtons::new(10_000.0), MetersPerSecond::new(advance), diameter, rho);
+        let (vs, r) = (jet.speed.value(), jet.radius.value());
+        assert!((vs - speed).abs() < 1e-4 && (r - radius).abs() < 1e-5, "{vs} {r}");
+        let through = disc * 0.5 * (advance + vs);
+        assert!((through - core::f64::consts::PI * r * r * vs).abs() < 1e-12, "{through}");
+    }
+    let idle = slipstream(Newtons::new(0.0), MetersPerSecond::new(3.0), diameter, rho);
+    assert_eq!((idle.speed.value(), idle.radius.value()), (3.0, 0.3));
 }
