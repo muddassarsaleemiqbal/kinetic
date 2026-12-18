@@ -15157,3 +15157,30 @@ the tyres and the wading run are 1.24's lab.
 **Effect.** HYDW-10 on a crank: a 20 mm mouth 0.2 m under a river locks a four-cylinder's third cylinder on its first
 intake stroke, the crank stops at `2π − θ_s` within 1 mrad and holds, the held rod force matches the hand value
 within 1 %, and the impact at 36 rad/s bends a 67.7 kN steel rod. A snorkel 1 m above the water takes in nothing.
+
+## 351. Fatigue in its own crate: S–N curves, a streaming rainflow in `f64`, and skips at the duty rate (plan 1.26) (2026-12-18)
+
+**Context.** Plan 1.26 builds `kn-fatigue`: S–N curves, Goodman, streaming rainflow (ASTM E1049), crack growth and
+`advance_calendar`, done when STR-06, 07 and 10 are green and the one-year crane bench is deterministic and under
+12 s headless. The design (`damage-wear-structure.md` §5) asks for a 32-slot `f32` stack (144 B a hot-spot), but the
+workspace forbids `as` casts, and `f64` turning points make the stream agree with an offline count exactly until the
+stack sheds. `consistency.md` fixes `advance_calendar(dt, env_segments)` with `(duration, rate)` segments; for
+fatigue the rate needs a meaning. STR-10 also holds a lattice jib's buckling collapse, which needs 1.25's buckling,
+and its crane needs the modal response (§7.2) that will feed hot-spots in play, which is not built.
+
+**Decision.** `kn-fatigue` sits in the damage group at rank 12 and depends only on `kn-units` and `kn-math`. Its
+stack is `[f64; 32]` (280 B a hot-spot). A hot-spot's rainflow gate is a quarter of its detail's cut-off; the
+extreme reached since the last turning point counts in the residue, as the last point of an offline count does.
+Three mean-stress corrections: as welded (full range), relieved (EN 1993-1-9 §7.2.1(2), compressive part at 60 %)
+and modified Goodman. A skip's segment is a duration and the share of it spent running the recorded duty; the rate is
+the damage of the last whole duty cycle over its length, kept by `end_duty_cycle`. The skip stops at fracture and
+returns when the crack showed and when the hot-spot broke. STR-10's fatigue year is a test in `kn-fatigue`: 64 welds
+of eight categories through a hand-built lift history, 20 lifts live and the rest of 25,000 skipped, on 1 and 10
+threads. The lattice jib half of STR-10 goes with 1.25; hot-spots read the modal response once §7.2 is built.
+
+**Effect.** STR-06: a category 80 weld breaks within 0.1 % of 1,778,921 cycles into the second block, by the curve
+and by the stream. STR-07: ASTM E1049's example counts exactly; 1,000 cycles of 120 MPa sum to 1000 / 592,593 within
+1e-6; on 400,000 narrow-band samples (the stack fills and sheds) and wide-band ones, gated or not, the stream matches
+ASTM's three-point offline count within 1e-4. The crane year cracks and breaks the category 36 boss welds within
+0.5 % of the hand lifts, ends the others at D = 25,000 / N, and runs bit for bit alike on 1 and 10 threads in
+about 0.05 s.

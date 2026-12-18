@@ -1,0 +1,15 @@
+[package]
+name = "kn-fatigue"
+version = "0.1.0"
+description = "Fatigue of built members: EN 1993-1-9 and EN 1999-1-3 S–N curves with mean-stress corrections, a streaming four-point rainflow count, the Palmgren–Miner sum, the visible crack and duty-rate time skips."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-math.workspace = true
+
+[lints]
+workspace = true

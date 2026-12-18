@@ -50,6 +50,8 @@ kn-implicit physics 12
 kn-constraint physics 13
 kn-physics physics 14
 
+kn-fatigue damage 12
+
 kn-net-core networks 10
 kn-net-protection networks 10
 kn-net-heat networks 11

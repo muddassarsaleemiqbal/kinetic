@@ -372,6 +372,16 @@ Instead of an invisible counter snapping suddenly at $D = 1.0$:
      snap under a normal working lift!
 - **$D \ge 1.0$:** Fatigue fracture triggers immediate member/weld separation.
 
+**As built (plan 1.26, `decisions.md` §351).** `kn-fatigue` (damage, rank 12) holds the S–N curves (`Curve::steel`,
+`shear`, `aluminium`), the three mean-stress corrections (`Mean::Welded`, `Relieved` at EN 1993-1-9 §7.2.1(2)'s 60 %
+compressive share, `Goodman`), the streaming four-point `Rainflow` gated at a quarter of the cut-off, the `HotSpot`
+with its `f64` Miner sum, its duty rate and `advance_calendar(elapsed, segments)`, and the crack `Stage` of §5.3. The
+stack holds `f64` turning points, not `f32` (280 B a hot-spot): the workspace forbids `as` casts, and in `f64` the
+stream matches the offline count exactly until the stack sheds. A segment of a skip is a duration and the share of it
+spent on the recorded duty; Miner's sum is linear in cycles, so the skip is exact in any order, stops at fracture and
+reports when the crack showed and when the hot-spot broke. STR-06, STR-07 and STR-10's fatigue year run in its tests;
+the year is a hand-built lift history, since the modal response that will feed hot-spots in play (§7.2) is not built.
+
 ---
 
 ## 6. Hitch-free fracture and rigid-group re-splitting
