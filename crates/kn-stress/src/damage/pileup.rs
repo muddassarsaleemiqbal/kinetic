@@ -1,16 +1,16 @@
 //! DW2, a hundred-vehicle pile-up (`damage-wear.md` §5.1): at ×1, four lanes of 25 cars at 25 m/s, 22 m apart. Each
 //! lane's first car meets a stopped obstacle 30 m ahead; each car behind starts to brake a second after the one in
 //! front of it, at 0.8 g, too late. Each car is a 1500 kg body on its lane (a slider from the road, so no ground
-//! contact needs solving), with a front crush zone (an 80 × 80 × 2 mm crash box, then a 100 × 100 × 3 mm rail) and a rear one
-//! (a 70 × 70 × 1.5 mm box); a laminated windscreen and four toughened side windows; a radiator and a starter cable in
-//! its own coolant and electric networks; and, for the sixteen nearest the camera, a bonnet's deform cage.
+//! contact needs solving), with a front crush zone (an 80 × 80 × 2 mm crash box, then a 100 × 100 × 3 mm rail) and a
+//! rear one (a 70 × 70 × 1.5 mm box); a laminated windscreen and four toughened side windows; a radiator and a starter
+//! cable in its own coolant and electric networks; and, for the sixteen nearest the camera, a bonnet's deform cage.
 //!
-//! Each follower's front zone and its leader's rear zone fold in series ([`Pair`]); the first car's front zone folds on
-//! the obstacle ([`Zone`] against a [`Barrier`]). As a front zone folds past 0.15 m it holes the radiator, past 0.35 m
-//! it pinches the cable to earth and blows the fuse, and past 0.5 m it is into the cabin: a twentieth of each further
-//! joule strikes the windscreen. A twentieth of the front's crush work dents the bonnet's cage. A rear zone struck
-//! past 0.2 m dices the side windows with the jolt. The cages dent but do not yet move the collider (`decisions.md`
-//! §423); every car keeps its crush rows.
+//! Each follower's front zone and its leader's rear zone fold in series ([`Pair`]); the first car's front zone folds
+//! on the obstacle ([`Zone`] against a [`Barrier`]). As a front zone folds past 0.15 m it holes the radiator, past
+//! 0.35 m it pinches the cable to earth and blows the fuse, and past 0.5 m it is into the cabin: a twentieth of each
+//! further joule strikes the windscreen. A twentieth of the front's crush work dents the bonnet's cage. A rear zone
+//! struck past 0.2 m dices the side windows with the jolt. The cages dent but do not yet move the collider
+//! (`decisions.md` §423); every car keeps its crush rows.
 
 use kn_couple_impact::{Barrier, Intrusion, Pair, Stage, Zone};
 use kn_impact::{Cage, Character, Glazing, Kind, Panel, RateLaw, Tube};
