@@ -17723,3 +17723,27 @@ leaves 19 visible cracks and one fracture on the hardest-worked quay cranes, who
 of corrosion on the coast. Live, its damage time is 0.21 ms at ×1 (allowed 1.2), worst 1.15 ms (2.2), and its hash is
 the same on one thread and ten. Its ×8/×1 ratio is 25 against 8.7 (5.2 ms at ×8, inside its 10.4), the hot-spots'
 samples losing the cache as they grow: speed work at the end of Phase 1.
+
+## 434. Two crush zones in series, and DW2: a hundred-car pile-up (plan 1.29 part 4) (2026-12-19)
+
+**Context.** DW2 (`damage-wear.md` §5.1) is a hundred vehicles piling up at 25 m/s: crush compliance between
+vehicles, glass shattering, radiators holed and cables shorted to real fuses, the nearest sixteen denting their
+panels. §414's zone folds only against a rigid barrier; between two bodies the design (§2.1) caps a crush at the
+weaker zone, which folds first.
+
+**Decision.** `kn-couple-impact` gains `Pair`: a follower's front zone and a leader's rear zone on one crush row
+across the two bodies, its rate their tips' separation along the lane, capped at the weaker zone's force while it
+has stroke (then the other's), its stroke what both have left; its work counted as a zone's, and the depth folded
+each step given to the zone that folded. `Intrusion::reach` strikes by a folded depth alone. `kn-stress` gains DW2:
+four lanes of 25 cars on sliders from the road, 22 m apart; each lane's first car meets an obstacle 30 m ahead, and
+each driver brakes at 0.8 g a second after the car ahead. Each car's front holes its radiator past 0.15 m and pinches
+its cable past 0.35 m (a 60 A fuse); past 0.5 m a twentieth of each further joule strikes its laminated windscreen; a
+rear struck past 0.2 m dices its four toughened side windows; and a twentieth of the front's work dents the bonnet
+cage of the sixteen cars nearest the camera. The cages do not yet move the collider (§423).
+
+**Effect.** A pair passes by hand: a 1500 kg car at 15 m/s into a 1000 kg one, the weaker rear box folding first,
+both ending at 9 m/s, momentum kept to 1e-9 and the reduced mass's 67.5 kJ accounted within 1 %. DW2 piles up: every
+car's zones fold, 24 bottom out, every fuse blows, most glass breaks and all sixteen bonnets dent. Its damage time is
+0.21 ms at ×1 (allowed 2.8), worst 0.36 ms (6.0), 3.4 ms at ×8 (24.5), and its hash is the same on one thread and
+ten. Its ratio is 16 against 8.8, and its physics, 14 ms at ×1 with the chained crush rows joining each lane into one
+island, is far over the scene's total: both for the speed work at the end of Phase 1.

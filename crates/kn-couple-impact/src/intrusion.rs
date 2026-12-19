@@ -54,7 +54,12 @@ impl Intrusion {
 
     /// Strikes it in `net` if `zone` has folded to it. Gives whether it was struck now.
     pub fn check(&mut self, zone: &Zone, net: &mut Network<f64>) -> bool {
-        if self.hit || zone.crushed < self.depth {
+        self.reach(zone.crushed, net)
+    }
+
+    /// Strikes it in `net` if a zone has folded `folded` m, to it or past. Gives whether it was struck now.
+    pub fn reach(&mut self, folded: f64, net: &mut Network<f64>) -> bool {
+        if self.hit || folded < self.depth {
             return false;
         }
         self.hit = true;

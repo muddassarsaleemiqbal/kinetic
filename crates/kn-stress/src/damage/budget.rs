@@ -5,6 +5,7 @@ use super::cranes::dw3;
 use super::crew::Scene;
 use super::fires::dw5;
 use super::fleet::dw4;
+use super::pileup::dw2;
 
 /// A scene's damage-and-wear budget.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,10 +82,11 @@ impl DamageKind {
     #[must_use]
     pub fn scene(self, scale: u32) -> Option<Scene> {
         match self {
+            Self::PileUp => Some(dw2(scale)),
             Self::Fatigue => Some(dw3(scale)),
             Self::Wear => Some(dw4(scale)),
             Self::Fire => Some(dw5(scale)),
-            Self::Collapse | Self::PileUp | Self::Everything => None,
+            Self::Collapse | Self::Everything => None,
         }
     }
 }

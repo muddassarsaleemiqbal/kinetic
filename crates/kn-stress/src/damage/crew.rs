@@ -72,7 +72,7 @@ impl DamageSplit {
 pub struct Count {
     /// Fires burning.
     pub burning: usize,
-    /// Welds broken.
+    /// Welds broken, or panes of glass broken.
     pub broken: usize,
     /// Lines leaking or burst.
     pub leaking: usize,
@@ -96,6 +96,14 @@ pub struct Count {
     pub corroded: f64,
     /// The highest Miner sum of any hot-spot.
     pub miner: f64,
+    /// Crush zones that have folded.
+    pub crushed: usize,
+    /// Crush zones folded to the end, so a rigid stop took the rest.
+    pub bottomed: usize,
+    /// Fuses blown.
+    pub fuses: usize,
+    /// Panels dented.
+    pub dented: usize,
 }
 
 /// A crew of damaged or wearing things in a shared world.
