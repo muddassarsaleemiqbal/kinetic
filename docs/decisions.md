@@ -17472,3 +17472,42 @@ and spread, the fought fires go out (some powder ones light again off frames sti
 left burning soften their frames until the welds give way about three minutes in, past 620 °C. Its damage time is
 0.045 ms at ×1 (allowed 0.6), worst 0.10 ms (1.5), 0.28 ms at ×8 (5.5), a ratio of 6.3 (9.2), and its hash is the
 same on one thread and ten.
+
+## 426. A tyre reads its ground behind it, on the field's own slopes (2026-12-19)
+
+**Bug (#141).** In C4's third pass a front tyre rolling onto the start of an earlier furrow dug itself in and the
+tractor reared. A `GroundTyre`'s floor was the lowest ground under its whole patch, read on a plane fitted through the
+virgin datums of all of it: with the furrow under its leading half the plane tipped forward and its floor dropped to
+the furrow's, a quarter of a patch before its centre reached the edge; each rut it pressed there lowered the datums it
+fitted next, and it ran away (reproduced in `a_front_tyre_rolls_on_beside_a_furrow_it_meets`: a 540/65R28 under
+17 kN meeting a 0.1 m furrow under the outer half of its tread pressed itself 1.4 m down under 3.3 MN).
+
+**Fix** (`tyre_rows/ground/lanes.rs`), every tyre on every ground:
+- **Behind, not ahead.** Each lane's floor is the lowest bank under the patch's trailing half, which it stands on; the
+  ground ahead lower than that carries nothing until the tyre rolls over its edge.
+- **On the field's own slopes.** Heights are compared on the slope the ground had before any tool or wheel cut or
+  pressed it (`World::original_units`, a cell either side), so neither a furrow ahead nor one beside the tread tilts
+  the ground they are read on.
+- **The stiff tread rests on the lanes within its carcass's deflection of the highest** (Schmeitz 2004, ch. 4, as
+  §410), and its floor is the lowest bank of their trailing points under the plane fitted through their datums.
+- **Banks, not the loose soil on them**, which carries nothing (Wong 2008, §2.4).
+
+**Measured.** The furrow test: deepest 0.046 m (bounds: Bekker's rigid wheel at half tread 0.083 m), most load
+18.4 kN on 17 kN. C4: three passes and three headland turns steady (2.50 m/s, slips 3–5 %, the third pass's furrow
+start crossed at 2.50 m/s); its first pass's loads within 1 % of before.
+
+**Levers tried and dropped.**
+- *The tread's line across from its axle (§410's):* a tractor leaning on its plough's side draft pressed its low
+  side's ruts deeper and leaned further; it lifted a front wheel and broke up in its first pass, 26 m in.
+- *Lanes only where not every lane bears, else the whole patch's ground (§410's):* the two readings differ by up to
+  5 cm, and an unloaded front tyre pivoting at full lock, its reach near nothing, jumped between them and broke the
+  first headland turn.
+- *The lugs' height as the reach:* the furrow 0.1 m below a 4.5 cm rut stands 5.5 cm under it, within 55 mm lugs, so
+  the furrow's lanes bore and the plane through them tipped 0.2 across; it ran away again.
+- *Lanes read on virgin datums:* the datum under a rut pressed past the soil's capacity is no longer virgin; ran away.
+- *The surface over the loose soil:* the furrow test ran away.
+- *The floor taken on the field's slope while the plane was fitted through the datums:* the two planes differed under
+  a sloped patch and the tyres dropped 1–8 cm through their ruts; the floor is now read on the plane it is held on.
+
+**Open.** In C4's fourth pass, as its plough goes in at about 156 s, both left tyres, running where the second pass's
+plough came in, sink together and the tractor breaks up; filed separately.

@@ -5,7 +5,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
 use kn_terrain::{compaction_ahead, ground_ahead, ground_points, plane_height, sample, virgin};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
-use kn_terrain_world::{CELL, UNIT, World as Ground};
+use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
 use kn_tyre::patch::half_length;
 use kn_tyre::road::road_grip;
@@ -149,9 +149,13 @@ impl GroundTyre {
         let tread = size.tread;
         let ground_is = virgin(ground, &query, &found, tread);
         let points = ground_points(ground, &query, &found, tread);
-        let reach = size.lugs.value().max(deflection.value());
-        let across = axle.y / axle.dot(right).abs().max(1e-6) * axle.dot(right).signum();
-        let ground_is = rested(&points, (forward, right), (across, reach), ground_is).unwrap_or(ground_is);
+        let reach = deflection.value();
+        let ground_is = rested(
+            (&points, &found.point_loose),
+            (forward, right, self.way),
+            (field(ground, low, forward), field(ground, low, right), reach),
+        )
+        .unwrap_or(ground_is);
         let floor = ground_is.floor.value();
         let point = DVec3::new(centre.x, floor, centre.z);
         let soil = (found.surface_class != SurfaceClass::Rigid).then_some(Soil {
@@ -235,4 +239,15 @@ impl GroundTyre {
             sample_count: u8::try_from(MAX_SAMPLES).unwrap_or(u8::MAX),
         }
     }
+}
+
+/// The field's own slope along the level direction `toward` at `at`: the ground as it lay before any tool or wheel cut
+/// or pressed it, read a cell either side, so it spans two cells.
+fn field(ground: &Ground, at: DVec3, toward: DVec3) -> f64 {
+    let height = |p: DVec3| {
+        let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
+        i32::try_from(ground.original_units(cell)).map_or(0.0, f64::from) * UNIT.value()
+    };
+    let step = toward * CELL.value();
+    (height(at + step) - height(at - step)) / (2.0 * CELL.value())
 }

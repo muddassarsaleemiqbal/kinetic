@@ -2,61 +2,80 @@
 
 use kn_math::DVec3;
 use kn_terrain::{GroundPoint, Virgin};
-use kn_terrain_world::CELL;
+use kn_terrain_world::{CELL, UNIT};
 use kn_units::Meters;
 
 /// The lanes across the tread: the query's four columns (`GroundTyre`'s 4 × 4 grid, along its length then across).
 const LANES: usize = 4;
 
-/// The ground a tread rests on where it does not rest on all of it, as [`kn_terrain::virgin`] reads the ground under
-/// the whole patch: `points` in the query's order, the patch's level `forward` and `right`, the slope `across` of the
-/// tread's own line along `right` (its axle's), and `whole`, the virgin ground under the whole patch. Along each of the
-/// four lanes across the tread its floor is the lowest ground, the lane's own rut, which its front presses on down to;
-/// across them the belted tread is stiff, a beam across its ribs on its axle's line, and rests on the lanes whose
-/// floors stand within `reach` (its lugs' height or its carcass's deflection) of the highest, over a lower lane beside
-/// them (the multi-rib tyre on an uneven road: Schmeitz, "A semi-empirical three-dimensional model of the pneumatic
-/// tyre rolling over arbitrarily uneven road surfaces", Delft 2004, ch. 4). Their virgin ground runs along through
-/// their own points' virgin datums, in least squares, and across on the tread's line. None where every lane bears: the
-/// whole patch's ground is the ground it rests on.
+/// The ground a tread rests on: `points` in the query's order (its 4 × 4 grid, along its length then across) with the
+/// `loose` soil lying on each, the patch's level `forward` and `right`, the `way` it rolls along `forward` (±1), the
+/// field's own slopes `along` and `across` it (the ground as it lay before any tool or wheel cut or pressed it), and
+/// how far its carcass is deflected (`reach`). Heights are compared on the field's own slopes, so neither a furrow
+/// beside the tread nor one ahead of it tilts the ground they are read on, and its bank, under the loose soil a tool
+/// left on it, which carries nothing (Bekker's sinkage is the firm ground's, Wong 2008, §2.4). None where it reads no
+/// ground.
+///
+/// Along each of the four lanes across the tread its floor is the lowest bank under the patch's trailing half, the
+/// lane's own rut, on which the tyre stands while its leading half presses the ground ahead down to it: ground ahead
+/// lower than that, a hole or a furrow's start, carries nothing until the tyre rolls over its edge (a wheel stays on
+/// its step until its centre passes the edge). Across the lanes the belted tread is stiff, a beam across its ribs, and
+/// rests on the lanes whose floors stand within its carcass's deflection of the highest, over a lower lane beside them
+/// (the multi-rib tyre on an uneven road: Schmeitz, "A semi-empirical three-dimensional model of the pneumatic tyre
+/// rolling over arbitrarily uneven road surfaces", Delft 2004, ch. 4). The ground it rests on runs along through the
+/// virgin datums of the points that bear, in least squares where they spread along, else on the field's slope, and
+/// across on the field's slope; its floor is the lowest bank of their trailing points under that plane.
+///
+/// Read across the whole tread, a tyre half over a furrow found the furrow's floor and fell to it, and pressed the
+/// ground beside the furrow down with it; and the plane fitted through the furrow's step leaned 40° across the tread.
+/// Read along its whole length, a tyre rolling toward a furrow's start fell into it from a quarter of a patch away, and
+/// pressed itself 1.4 m down under 3.3 MN (#141). Laid across on its axle's line, a tractor leaning on its plough's
+/// side draft pressed its low side's ruts deeper and leaned further, until it lifted a front wheel in its first pass
+/// (`docs/decisions.md` §410 and §426).
 ///
 /// The soil under them is still read as carrying the whole tread's load at their sinkage, up to twice what their own
 /// width carries (Bekker's rigid wheel's load grows with its width, Wong 2008, eq. 2.54): carried on their share alone,
 /// a tread half over a furrow sank past the loam's bearing capacity, whose remembered pressure no longer gives back the
 /// virgin datum, and on a patch two cells long the datum's slope ran away (`docs/decisions.md` §410).
-///
-/// Read across the whole tread, a tyre half over a furrow found the furrow's floor and fell to it, and pressed the
-/// ground beside the furrow down with it; and the plane fitted through the furrow's step leaned 40° across the tread.
 pub(super) fn rested(
-    points: &[GroundPoint],
-    (forward, right): (DVec3, DVec3),
-    (across, reach): (f64, f64),
-    whole: Virgin,
+    (points, loose): (&[GroundPoint], &[Meters]),
+    (forward, right, way): (DVec3, DVec3, f64),
+    (along, across, reach): (f64, f64, f64),
 ) -> Option<Virgin> {
-    let n = DVec3::from_array(whole.normal);
-    let rise = |g: &GroundPoint, along: f64| along * g.at.dot(forward) + across * g.at.dot(right);
-    let along = -n.dot(forward) / n.y.max(1e-6);
+    let rise = |g: &GroundPoint, (along, across): (f64, f64)| along * g.at.dot(forward) + across * g.at.dot(right);
+    let bank = |(i, g): (usize, &GroundPoint)| {
+        g.surface.value() - loose.get(i).map_or(0.0, |l| l.value()) - rise(g, (along, across))
+    };
+    let trailing = |i: usize| (i / LANES < LANES / 2) == (way > 0.0);
     let mut floors = [f64::INFINITY; LANES];
-    for (i, g) in points.iter().enumerate() {
+    for (i, g) in points.iter().enumerate().filter(|(i, _)| trailing(*i)) {
         if let Some(lane) = floors.get_mut(i % LANES) {
-            *lane = lane.min(g.surface.value() - rise(g, along));
+            *lane = lane.min(bank((i, g)));
         }
     }
     let highest = floors.iter().copied().filter(|h| h.is_finite()).fold(f64::NEG_INFINITY, f64::max);
-    let bears = |i: usize| floors.get(i % LANES).is_some_and(|h| *h >= highest - reach);
-    if !highest.is_finite() || (0..LANES).all(bears) {
+    if !highest.is_finite() {
         return None;
     }
-    let bearing: Vec<&GroundPoint> = points.iter().enumerate().filter(|(i, _)| bears(*i)).map(|(_, g)| g).collect();
-    let along = slope(&bearing, (forward, right), across)?;
-    let count = f64::from(u32::try_from(bearing.len()).ok()?);
-    let datum = bearing.iter().map(|g| g.datum.value() - rise(g, along)).sum::<f64>() / count;
-    let below = bearing.iter().map(|g| g.surface.value() - rise(g, along) - datum).fold(f64::INFINITY, f64::min);
-    let normal = (DVec3::Y - forward * along - right * across).normalize_or(DVec3::Y);
+    let lane = |i: usize| floors.get(i % LANES).is_some_and(|h| *h >= highest - reach);
+    let floor = floors.iter().copied().filter(|h| *h >= highest - reach).fold(f64::INFINITY, f64::min);
+    let bears = |(i, g): (usize, &GroundPoint)| lane(i) && bank((i, g)) >= floor - UNIT.value();
+    let grounds: Vec<&GroundPoint> = points.iter().enumerate().filter(|&p| bears(p)).map(|(_, g)| g).collect();
+    let slopes = (slope(&grounds, (forward, right), across).unwrap_or(along), across);
+    let count = f64::from(u32::try_from(grounds.len()).ok()?);
+    let datum = grounds.iter().map(|g| g.datum.value() - rise(g, slopes)).sum::<f64>() / count;
+    let below = points
+        .iter()
+        .enumerate()
+        .filter(|&(i, g)| trailing(i) && bears((i, g)))
+        .map(|(i, g)| g.surface.value() - loose.get(i).map_or(0.0, |l| l.value()) - rise(g, slopes) - datum)
+        .fold(f64::INFINITY, f64::min);
+    let normal = (DVec3::Y - forward * slopes.0 - right * slopes.1).normalize_or(DVec3::Y);
     Some(Virgin { datum: Meters::new(datum), normal: normal.to_array(), floor: Meters::new(datum + below) })
 }
 
 /// The least-squares slope along `forward` through the virgin datums of `points`, each lowered by its rise `across`
-/// along `right`: level where they do not spread along.
+/// along `right`: none where they do not spread along.
 fn slope(points: &[&GroundPoint], (forward, right): (DVec3, DVec3), across: f64) -> Option<f64> {
     let n = f64::from(u32::try_from(points.len()).ok()?);
     if n < 1.0 {
@@ -70,5 +89,5 @@ fn slope(points: &[&GroundPoint], (forward, right): (DVec3, DVec3), across: f64)
     // Resolved only where they spread along by a quarter of a cell, root mean square, as two rows of cells do
     // (`kn_terrain`'s own fit).
     let least = n * (0.25 * CELL.value()) * (0.25 * CELL.value());
-    Some(if ff >= least { fd / ff } else { 0.0 })
+    (ff >= least).then(|| fd / ff)
 }
