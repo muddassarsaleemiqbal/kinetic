@@ -17405,3 +17405,24 @@ probe 0.23 mm).
 not driven in the world; the wheel is turned within one grip.
 
 **Estimates:** none new.
+
+## 423. A panel's deform cage, and what waits for its collider (plan 1.27 part 4) (2026-12-19)
+
+**Context.** Plan 1.27 asks for panels whose dents show and whose colliders dent with them (`DeformCage`,
+`update_sub_collider`; design §4.1–4.3). §412 gave the dent law at one point; nothing yet spread it over a panel.
+
+**Decision.** `kn-impact` gains `Cage`: a coarse triangle net over a panel in the panel's own frame, pinned at its
+frame, each vertex holding its plastic depth inward along its normal and its clearance to what stands behind it. A
+strike asks the panel's own law for the dent at the point (starting from the depth already there) and lays it on as
+the bell `w (1 − (r/R)²)²` over the panel's reach, each vertex keeping its deepest, never past its clearance, pinned
+vertices never moving. Triangles tear where a vertex's membrane strain `½ (w/R)²` passes the ductility, where a
+brittle panel splinters (within half its reach), or under a spike past its shear-plug force (nearest first until
+their area covers the plug); the hole is the torn triangles' area. A render point hangs on the triangle under it by
+barycentric weights and an offset along its normal. The collider is told to take the cage again once a vertex has
+moved 2 mm.
+
+**Effect.** The cage's dent matches IMP-03's law at the struck vertex exactly and the bell by hand; a 10 mm backing
+stops it at 10 mm; an over-deep dent and IMP-04's spike tear the right triangles. The collider itself does not
+follow yet: `Shape` holds only primitives and the narrow phase's fixes read the shape to interpret parry's manifold,
+so a panel's dented collider needs a convex patch kind in `kn-geom` that the narrow phase knows, a change to the
+solver core left for a session of its own. Vehicles still crush by their crush rows meanwhile.

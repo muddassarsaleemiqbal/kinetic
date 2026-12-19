@@ -5,15 +5,19 @@
 //!   Abramowicz; Abramowicz and Jones), stronger at speed by Cowper and Symonds's law.
 //! - [`dent`]: a panel's dent from the plastic work put into it, by its yield lines and membrane stretch, its tearing
 //!   past its ductility, and a sharp punch's hole by shear plugging.
+//! - [`cage`]: a panel's coarse deform cage that its dents, tears and holes are laid onto, which the render mesh
+//!   hangs on and the collider follows.
 //! - [`glazing`]: toughened glass that dices whole and laminated glass that cracks and holds until its interlayer
 //!   tears (UN ECE R43).
 //!
 //! It depends only on `kn-units` and `kn-math`.
 
+pub mod cage;
 pub mod crush;
 pub mod dent;
 pub mod glazing;
 
+pub use cage::{Binding, Cage};
 pub use crush::{RateLaw, Tube};
-pub use dent::{Character, Panel, Punch};
+pub use dent::{Character, Dent, Panel, Punch};
 pub use glazing::{Glazing, Kind, Pane};
