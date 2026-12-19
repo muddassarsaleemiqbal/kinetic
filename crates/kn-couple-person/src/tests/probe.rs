@@ -1,4 +1,5 @@
-//! PER-14 in the world: a multimeter's probe on a live lamp circuit's terminal.
+//! PER-14 in the world: a multimeter's probe on a live lamp circuit's terminal, and a pressure gauge's coupler on a
+//! hydraulic test point (`docs/decisions.md` §420, §431).
 
 use kn_math::{DQuat, DVec3};
 use kn_net_core::{Domain, Network, Node};
@@ -81,4 +82,59 @@ fn per14_meter_on_a_live_terminal() {
     // Lit, the terminal sags by the lamp's current through the battery's own resistance, and the meter reads that.
     assert!(lit < off && (off - lit) > 0.03, "{off} {lit}");
     assert!(probe(DVec3::new(1.5, 1.25, 0.2)).is_none());
+}
+
+/// A 150 bar test point (`docs/decisions.md` §431): `kn-net-fluid`'s HYD-03 pump, 10 cc/rev at 1,500 rpm (15 L/min),
+/// into a line whose relief valve cracks at 142.5 bar and passes 30 L/min 15 bar over that, so it holds the line at
+/// `142.5 + 15 × 15 / 30` = 150.0 bar; the line's 2 m of 10 mm hose as its oil. The network and the test point's node.
+fn test_point() -> (Network<f64>, Node) {
+    use kn_net_core::PortMotion;
+    use kn_net_fluid::{HYDRAULIC_OIL, Hose, Pump, Relief, Tank, Volume};
+    use kn_units::{CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Meters, Pascals, RadiansPerSecond};
+    let oil = HYDRAULIC_OIL;
+    let mut net = Network::<f64>::default();
+    let (tank, inlet, line) = (net.node(Domain::Hydraulic), net.node(Domain::Hydraulic), net.node(Domain::Hydraulic));
+    let floor = kn_units::SquareMeters::new(0.25);
+    net.add(Tank::new(tank, floor, CubicMeters::new(0.1), CubicMeters::new(0.05), oil));
+    net.add(Hose::new(tank, inlet, Meters::new(0.025), Meters::new(0.5), oil));
+    let speed = 50.0 * core::f64::consts::PI;
+    let d = CubicMetersPerRadian::from_cc_per_rev(10.0);
+    let pump = net.add(Pump::new(inlet, line, d, 0.9, 0.0, Pascals::from_bar(150.0), speed));
+    let rated = CubicMetersPerSecond::from_liters_per_minute(30.0);
+    net.add(Relief::new(line, tank, Pascals::from_bar(142.5), rated));
+    net.add(Volume::new(line, CubicMeters::new(2.0 * core::f64::consts::PI * 0.01 * 0.01 / 4.0), oil));
+    net.set_motion(pump, PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(speed) });
+    (net, line)
+}
+
+/// PER-14: the standing person couples a pressure gauge to the test point 0.5 m ahead, the coupler on the port within
+/// 3 mm; once mated, the gauge's 1.5 m micro-bore hose (2 mm) and its 2 mL of oil join the line, and the gauge reads
+/// the network's pressure at its end: 150.0 bar ± 0.5 %. A test point 1.5 m away is out of reach and nothing is read.
+#[test]
+fn per14_gauge_on_a_test_point() {
+    use kn_net_fluid::{HYDRAULIC_OIL, Hose, Volume};
+    use kn_units::{CubicMeters, Meters};
+    let port = DVec3::new(0.45, 1.1, 0.25);
+    let tip = probe(port).expect("the test point is within reach");
+    let (mut net, line) = test_point();
+    let dt = Seconds::new(1.0 / 240.0);
+    for _ in 0..240 {
+        net.step(dt).expect("step");
+    }
+    let held = net.potential(line) / 1e5;
+    // Mated: the coupler opens the test point onto the gauge's hose.
+    let gauge = net.node(Domain::Hydraulic);
+    net.add(Hose::new(line, gauge, Meters::new(0.002), Meters::new(1.5), HYDRAULIC_OIL));
+    let face = net.add(Volume::new(gauge, CubicMeters::new(2e-6), HYDRAULIC_OIL));
+    for _ in 0..480 {
+        net.step(dt).expect("step");
+    }
+    let read = net.get(face).expect("gauge").pressure().to_bar();
+    eprintln!(
+        "coupler on the port within {:.2} mm; the line at {held:.3} bar, the gauge reads {read:.3} bar",
+        tip * 1e3
+    );
+    assert!(tip < 3e-3, "{tip}");
+    assert!((read / 150.0 - 1.0).abs() < 5e-3, "{read}");
+    assert!(probe(DVec3::new(1.5, 1.1, 0.25)).is_none());
 }

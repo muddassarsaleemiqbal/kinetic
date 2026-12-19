@@ -17646,3 +17646,23 @@ A reach the arm refuses (a grip low and across the body) is still refused, not l
 
 **Estimates (no public source in hand):** the loop's 2 and 4/s, its 3 cm and 5 cm; the 40 N fingertip; the test
 button's travel and spring.
+
+## 431. PER-14's pressure gauge on a `kn-net-fluid` test point (plan 1.34, part 13) (2026-12-19)
+
+**Context.** §420 did PER-14's meter on `kn-net-dc`'s DC-01. The other half is a `test_gauge_kit` on a 150 bar
+hydraulic test point (HYD-03), read within 0.5 %.
+
+**Decision.** The test point is HYD-03's pump (10 cc/rev at 1,500 rpm, 15 L/min) feeding a line whose relief cracks at
+142.5 bar and passes 30 L/min 15 bar over that. It holds the line at `142.5 + 15 × 15 / 30` = 150.0 bar by hand, the
+level HYD-03 asks. The person couples the gauge as §420's probe is put on a terminal: the hand reaches the port and
+mates through a grasp on its post. Once mated, the gauge's hose (1.5 m of 2 mm micro-bore, `kn-net-fluid`'s `Hose`)
+and its 2 mL of oil (`Volume`) are added to the network from the test point. The gauge reads the network's pressure at
+its own end after 2 s, its own small fill taken from the line (§3.4). `kn-net-fluid` is a dev-dependency of
+`kn-couple-person`, as `kn-net-dc` is. No `test_gauge_kit` part exists yet.
+
+**Checked** (240 Hz). The coupler on the port within 0.28 mm; the line at 149.636 bar before the gauge joins (the relief's
+own curve puts it 0.24 % under the hand figure), and the gauge reads 149.636 bar, 0.24 % from 150 bar. A test point
+1.5 m away is out of reach and nothing is read.
+
+**Estimates (no public source in hand):** the gauge hose's size and the gauge's 2 mL; the relief's 142.5 bar setting is
+chosen to put the line at 150 bar.

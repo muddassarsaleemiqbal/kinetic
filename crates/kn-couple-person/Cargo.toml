@@ -22,6 +22,7 @@ kn-terrain-contact.workspace = true
 [dev-dependencies]
 kn-net-core.workspace = true
 kn-net-dc.workspace = true
+kn-net-fluid.workspace = true
 kn-terrain.workspace = true
 
 [lints]

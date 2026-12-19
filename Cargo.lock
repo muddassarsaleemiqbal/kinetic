@@ -3709,6 +3709,7 @@ dependencies = [
  "kn-math",
  "kn-net-core",
  "kn-net-dc",
+ "kn-net-fluid",
  "kn-person-balance",
  "kn-person-body",
  "kn-person-interact",
