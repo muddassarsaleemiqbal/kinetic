@@ -1,6 +1,7 @@
 //! The person in a world: standing on level ground and on a slope (PER-04 (a)), and pushed (PER-02).
 
 mod belt;
+mod button;
 mod carry;
 mod deck;
 mod fall;

@@ -14,6 +14,9 @@ pub const LEVER: Newtons = Newtons::new(150.0);
 pub const RIM: Newtons = Newtons::new(100.0);
 /// One hand's pull-off strength on a dry rung or rail: the middle of §3.2's 450–650 N.
 pub const PULL_OFF: Newtons = Newtons::new(550.0);
+/// One index fingertip's push on a button, fresh (estimate, `docs/decisions.md` §430: the design gives no band; a
+/// push button resists 2.8–11 N under the fingertip (MIL-STD-1472H, push buttons), and this is a few times the most).
+pub const INDEX_PUSH: Newtons = Newtons::new(40.0);
 /// The most a wet or icy hold takes off the pull-off strength (§3.2's 45 %).
 pub const WET_LOSS: f64 = 0.45;
 /// The climb assist's raised cap (§3.2's "for example 1.5×").

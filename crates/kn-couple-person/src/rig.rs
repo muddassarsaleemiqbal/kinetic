@@ -96,6 +96,8 @@ pub struct Person {
     pub(crate) walk: Option<crate::walk::Walk>,
     /// How far ahead of the quiet-stance point the standing law leans the capture point, m: a walk's launch.
     pub(crate) lean: f64,
+    /// Each hand's reach trim, world, left then right, and the grip it was last asked for ([`crate::hands`]).
+    pub(crate) reach_trim: [(DVec3, Option<DVec3>); 2],
 }
 
 /// A drive row as last set: its axis (world), its kind's parts, and the error it was set from.
@@ -213,6 +215,7 @@ impl Person {
             walk: None,
             lean: 0.0,
             carried: None,
+            reach_trim: [(DVec3::ZERO, None); 2],
         };
         person.add_stops(world);
         Ok(person)

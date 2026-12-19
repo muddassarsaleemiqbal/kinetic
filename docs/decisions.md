@@ -17613,3 +17613,36 @@ arms' 2.5 Hz drives, as in §422), no step.
 `steering_wheel` exists in the machines crates.
 
 **Estimates:** none new (the 1 rad/s turn is the test's).
+
+## 430. A free hand reaches within 3 mm; a fingertip presses a button (plan 1.34, part 12) (2026-12-19)
+
+**Context.** §420 left a hand reaching free, before it grasps, about 17 mm off its grip. Plan 1.34 asks hands to track
+buttons as well as wheels, levers and probes within 3 mm (`person-motion-interaction.md` §5.1). A button is pressed by a
+free hand, and nothing holds the fingertip to it as a grasp holds a hand to a lever.
+
+**Decision** (`kn-couple-person`'s `hands`).
+- **A free reach is corrected by its miss.** `Person::free_reach_posture` solves the arm, as `reach_posture` does,
+  for a grip moved by the hand's miss of it. The grip is moved by twice the miss now plus the miss integrated at 4/s,
+  each part at most 5 cm: a proportional and integral loop on the hand's place in the world. It works only once the
+  hand is within 3 cm, so the swing up from the side is not wound into the integral and overshot. A grip that jumps
+  more than 5 cm in a step starts the integral again. The integral alone (at 4, 8 or 12/s) swung the hand 15–35 mm
+  about its grip. The drives' lag and the body's sway are too quick for it. Applied to a hand in a grasp, the loop fought
+  the grasp's rows: the lever's grip slid 9.7 mm and the handwheel's 3.3 mm. So `reach_posture` stays as it was for a
+  hand on a control.
+- **A press** (`Person::press`) is one row from the fingertip (the palm's grip point) to the button's face along the
+  press. It pushes only (its force between 0 and the cap) and is stiff as a grasp's row. The fingertip's cap is 40 N
+  (`kn-person-interact`'s `INDEX_PUSH`, an estimate: the design gives no band, and a push button resists 2.8–11 N under
+  a fingertip, MIL-STD-1472H). No catalogue `push_button` exists yet, so the test stands in a 2 cm cap on a slider with a
+  4 mm travel (§2.2's press depth is 2–8 mm) against a 5 N return spring.
+
+**Checked** (240 Hz). A free hand held 3 s at four grips, three for the right hand and one for the left, its largest
+miss over the last 1.5 s: 1.25–1.90 mm, where the untrimmed reach misses by 13–21 mm. The button: the fingertip reaches
+2 cm short of its face, is driven 1 mm past the travel's end over 0.3 s, holds 0.5 s and is taken back. The button goes
+in its full 4.00 mm at a peak push of 17.3 N and comes back out to 0.00 mm. The fingertip stays within 2.25 mm of the
+pressed point while it holds the button in. No step.
+
+**Left.** The fingertip is the palm's grip point: the rendered hand's index pose (§419's five bytes) is not tied to it.
+A reach the arm refuses (a grip low and across the body) is still refused, not leaned or stepped to.
+
+**Estimates (no public source in hand):** the loop's 2 and 4/s, its 3 cm and 5 cm; the 40 N fingertip; the test
+button's travel and spring.
