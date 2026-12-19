@@ -13,6 +13,7 @@ mod stand;
 mod uneven;
 mod walk;
 mod water;
+mod wheel;
 
 use kn_math::DVec3;
 use kn_person_body::{Build, Layout};

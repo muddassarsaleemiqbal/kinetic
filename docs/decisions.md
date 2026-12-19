@@ -17591,3 +17591,25 @@ knee or hip extension that tracks the body's height over the slope is the next t
 
 **Estimates (no public source in hand):** the 0.7 share and the 0.3–0.5 blend of the step's length, its 0.6–1.4 bounds
 and its hold from 0.75; the uphill step's `1 − 2 k`; the 0.1 m/s rise the knee's return waits for.
+
+## 429. PER-10 (c) in the world: a handwheel turned hand over hand (plan 1.34, part 11) (2026-12-19)
+
+**Context.** §419 checked `kn-person-interact`'s hand-over-hand law on its own (PER-10 (c)), and §422 turned a
+handwheel 90° in the world within one grip. A full turn needs the hands to let go and take the rim again.
+
+**Decision.** The test turns §422's handwheel (a 0.38 m rim 0.42 m ahead of the standing person at 1.15 m, free on its
+hinge) a full turn each way at 1 rad/s and holds it 1 s. The law runs on the asked angle and says which hand holds
+and where. A hand that lets go drops its grasp rows and reaches for its home on the rim. When the law grips again, a
+new grasp (§420's three capped rows, 100 N each) takes the rim at home on the wheel as it stands. The wheel lags the
+asked angle by the arms' drives, so the law's record of that hand's grip is moved to where the hand actually took
+the rim, `on = home − θ_wheel`. The arm then leads the wheel by the turn asked since the grip. Taking the law's own
+record instead made the lag grow by the lag at each re-grip: the wheel reached 305.7° of 360°.
+
+**Checked** (240 Hz). +360° and −360°: one hand always on the rim, 8 re-grips each way, each grip within 0.67 mm and
+0.63 mm of the rim while it held (after its 0.1 s close), the wheel at 352.9° and −352.3° at the end of the hold (the
+arms' 2.5 Hz drives, as in §422), no step.
+
+**Left.** The driver of the hands is the test's: a steering wheel in a cab will want it as `kn-couple-person` code once
+`steering_wheel` exists in the machines crates.
+
+**Estimates:** none new (the 1 rad/s turn is the test's).
