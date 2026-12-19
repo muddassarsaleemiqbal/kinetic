@@ -3648,6 +3648,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-couple-fire"
+version = "0.1.0"
+dependencies = [
+ "kn-fire",
+ "kn-math",
+ "kn-net-core",
+ "kn-net-heat",
+ "kn-physics",
+ "kn-units",
+]
+
+[[package]]
 name = "kn-couple-impact"
 version = "0.1.0"
 dependencies = [

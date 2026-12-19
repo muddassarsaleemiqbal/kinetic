@@ -109,3 +109,24 @@ fn str_14_a_chain_spiked_to_three_times_ultimate_loses_one_weld() {
     let all: Vec<usize> = (0..joints.len()).filter(|&k| w.is_broken(joints[k])).collect();
     assert_eq!((first, all), (1, vec![0]), "breaks at the spike, then in all");
 }
+
+/// A weld given a weaker member while it carries its load (steel softened in a fire): two bars spinning at 5 rad/s
+/// hold on a 30 mm weld (their pull is about 10 N); given a 0.1 mm weld (about 5 N at 470 MPa) it breaks on the next
+/// step; a member of no strength, or a broken joint, is refused and counted.
+#[test]
+fn a_weld_softened_under_load_breaks_on_the_next_step() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let (_, joints) = chain(&mut w, 2, DVec3::X * -0.2, (DVec3::ZERO, DVec3::Y * 5.0), &|_| weld(0.03));
+    let joint = joints[0];
+    w.step();
+    assert!(!w.is_broken(joint));
+    let mut limp = weld(0.03);
+    limp.material.ultimate_strength = kn_units::Pascals::new(0.0);
+    let refused = w.refused();
+    assert!(!w.set_joint_member(joint, limp));
+    assert_eq!(w.refused(), refused + 1);
+    assert!(w.set_joint_member(joint, weld(0.000_1)));
+    w.step();
+    assert!(w.is_broken(joint));
+    assert!(!w.set_joint_member(joint, weld(0.03)));
+}

@@ -17426,3 +17426,27 @@ stops it at 10 mm; an over-deep dent and IMP-04's spike tear the right triangles
 follow yet: `Shape` holds only primitives and the narrow phase's fixes read the shape to interpret parry's manifold,
 so a panel's dented collider needs a convex patch kind in `kn-geom` that the narrow phase knows, a change to the
 solver core left for a session of its own. Vehicles still crush by their crush rows meanwhile.
+
+## 424. Fire in the world: ignition, suppression, the plume's heat and steel softening under load (plan 1.27 part 5) (2026-12-19)
+
+**Context.** §413 put the fire's laws in `kn-fire` alone; IMP-07's gate wants the steel over the fire to soften and
+give way in the world, and the design (§7.1–7.2) wants fires lit only by the fire triangle, fought by powder and
+foam, and heating the parts around them.
+
+**Decision.** `kn-fire` gains ignition: a fuel carries its autoignition temperature and flash point (diesel 210 °C
+and 55 °C, petrol 280 °C and −43 °C, the design's values) and lights only above the limiting 14 % oxygen, from a
+surface at its autoignition, a spark of at least 0.25 mJ (NFPA 77) into liquid at its flash point, or lightning. A new
+crate `kn-couple-fire` (couple, rank 21, no Bevy): a `Fire` knocked down by powder while it is sprayed and lit again
+by a surface still past autoignition once it stops, burning on the share foam leaves bare; Heskestad's flame height
+and plume give the gas over the pool (the continuous flame taken at 900 K over ambient, where the plume law runs
+away), and Modak's point source puts `χ_r` 0.30 of the heat onto a nearby part as a real heat source in its heat
+network; a `SteelJoint` heats its steel in that gas and gives the world its weld with the yield and ultimate scaled
+by `k_y,θ` and the modulus by `k_E,θ`. `kn-physics` gains `World::set_joint_member`, so a member can lose strength
+while it carries its load.
+
+**Effect.** IMP-07 passes in the world: a 2 m steel cantilever welded 2 m over the 623 kW diesel pool breaks the
+second its steel passes the temperature where `k_y,θ` falls to its weld's cold utilisation, by hand from Table 3.1,
+and not before; with §413 the heat release, the CO₂ flood and the steel's own heating are covered too. The plume's
+temperature, Modak's flux into a heat network, ignition by each source and powder's re-ignition pass by hand. The
+flame spreading from part to part, a wind-tilted plume, and water mist's cooling and earth faults wait for a scene
+that needs them.

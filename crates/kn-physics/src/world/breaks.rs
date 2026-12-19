@@ -11,6 +11,31 @@ use super::World;
 pub(crate) const BREAKS_A_STEP: usize = 8;
 
 impl World {
+    /// Gives a joint that carries a member a new one in its place, its section or its material changed (steel
+    /// softened in a fire, `damage-wear-impacts.md` §7.2): it is checked against its new strength from the next step
+    /// and breaks there if it is now past its ultimate. Returns `false`, changing nothing, for a joint not in this
+    /// world, one that is broken or carries no member, or a member whose strength is not finite and positive; that
+    /// refusal is counted ([`World::refused`]).
+    pub fn set_joint_member(&mut self, joint: super::JointId, member: kn_structure::Member) -> bool {
+        let strong = |p: kn_units::Pascals| p.value().is_finite() && p.value() > 0.0;
+        let valid = strong(member.material.yield_strength) && strong(member.material.ultimate_strength);
+        let Some(j) = self.joints.get_mut(joint.0).filter(|j| j.place != JointPlace::Broken && j.desc.member.is_some())
+        else {
+            self.refused += 1;
+            return false;
+        };
+        if !valid {
+            self.refused += 1;
+            return false;
+        }
+        if j.desc.member == Some(member) {
+            return true;
+        }
+        j.desc.member = Some(member);
+        self.wake_joint(joint.0);
+        true
+    }
+
     /// Stresses for joints holding members; of the members past their ultimate strength, the worst of each load path
     /// breaks, and the rest of that path wait for the next step's solve, which carries the loads by the paths left.
     /// Breaking every member past ultimate at once broke those whose load path the first break had already cut: a

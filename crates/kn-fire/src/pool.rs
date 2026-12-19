@@ -12,7 +12,7 @@
 use core::f64::consts::PI;
 
 use kn_math::det;
-use kn_units::{SquareMeters, Watts};
+use kn_units::{Kelvin, SquareMeters, Watts};
 
 /// A fuel's burning constants.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,14 +25,40 @@ pub struct Fuel {
     pub heat: f64,
     /// The burning's efficiency `χ`.
     pub efficiency: f64,
+    /// Its autoignition temperature: a surface this hot lights it with no spark.
+    pub autoignition: Kelvin,
+    /// Its flash point: below it the liquid gives off too little vapour for a spark to light.
+    pub flash_point: Kelvin,
+}
+
+/// A temperature in °C, for the constants.
+const fn celsius(c: f64) -> Kelvin {
+    match Kelvin::from_celsius(c) {
+        Some(k) => k,
+        None => Kelvin::ABSOLUTE_ZERO,
+    }
 }
 
 impl Fuel {
     /// Diesel: ṁ″_∞ 0.045 kg/(m²·s), kβ 2.1 1/m (Babrauskas 1983, table 1), ΔH_c 42.6 MJ/kg and χ 0.80 (the design's
-    /// §7.2).
-    pub const DIESEL: Self = Self { rate: 0.045, k_beta: 2.1, heat: 42.6e6, efficiency: 0.80 };
-    /// Petrol: ṁ″_∞ 0.055, kβ 2.1, ΔH_c 43.7 MJ/kg, χ 0.85.
-    pub const PETROL: Self = Self { rate: 0.055, k_beta: 2.1, heat: 43.7e6, efficiency: 0.85 };
+    /// §7.2); it lights by itself on a surface at 210 °C and gives off enough vapour for a spark above 55 °C (§7.1).
+    pub const DIESEL: Self = Self {
+        rate: 0.045,
+        k_beta: 2.1,
+        heat: 42.6e6,
+        efficiency: 0.80,
+        autoignition: celsius(210.0),
+        flash_point: celsius(55.0),
+    };
+    /// Petrol: ṁ″_∞ 0.055, kβ 2.1, ΔH_c 43.7 MJ/kg, χ 0.85; autoignition 280 °C, flash point −43 °C.
+    pub const PETROL: Self = Self {
+        rate: 0.055,
+        k_beta: 2.1,
+        heat: 43.7e6,
+        efficiency: 0.85,
+        autoignition: celsius(280.0),
+        flash_point: celsius(-43.0),
+    };
 }
 
 /// A burning pool.

@@ -1,0 +1,19 @@
+[package]
+name = "kn-couple-fire"
+version = "0.1.0"
+description = "Fire made real in the world: a burning pool lit by a hot surface, a spark or lightning and knocked down by powder or foam, its plume's gas temperature and its radiant heat into neighbouring parts' heat networks, and the steel above it softening until its welds break."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-fire.workspace = true
+kn-math.workspace = true
+kn-net-core.workspace = true
+kn-net-heat.workspace = true
+kn-physics.workspace = true
+kn-units.workspace = true
+
+[lints]
+workspace = true
