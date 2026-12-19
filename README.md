@@ -88,7 +88,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-couple-fire` | Fire made real in the world: a pool lit only when fuel, oxygen and a hot surface, a spark or lightning meet, knocked down by powder and lit again by a surface still past autoignition, smothered by foam; Heskestad's plume and Modak's radiant heat into nearby parts' heat networks; and a welded steel joint over the fire softening by EN 1993-1-2 until the world breaks it. |
 | | `kn-couple-weather` | The weather on the world: the air engines and sensors breathe, rain and drying for the terrain's puddles, snow and the road's water and ice laid into its patches, lightning's flashovers as faults the breakers clear, and a cup anemometer anywhere. |
 | | `kn-couple-lod` | The one 240 Hz step driver: the world and its coupled domains in their fixed phases. |
-| stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`); the terrain's, the machines', the weather's and the air-and-water benches and scenes. |
+| stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`); the terrain's, the machines', the weather's, the air-and-water and the damage-and-wear benches and scenes. |
 | game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers. |
 | | `kn-agent-host` | The agent player's link, offscreen picture and input injection. |
 | | `kn-flowview` | The flow view's material, shader and tubes. |

@@ -10,6 +10,7 @@
 //! - [`machines`]: the machines' benches and monster scenes M1 to M5 (plan 1.19), outside the core gate's scenes.
 //! - [`traction`]: the traction monster scenes (`tyres-tracks-rail.md` §6, plan 1.14), outside the core gate's scenes.
 //! - [`air_water`]: the air-and-water monster scenes AW1 to AW6 (`air-water.md` §5, plan 1.24).
+//! - [`damage`]: the damage-and-wear monster scenes DW1 to DW6 (`damage-wear.md` §5, plan 1.29).
 //!
 //! A layer of its own above the coupling (plan, section 19.2): it uses the physics and networks layers and
 //! `kn-couple`, and no Bevy, so the bench, the fuzzer and the game's stress lab share it.
@@ -19,6 +20,7 @@ pub mod archipelago;
 pub mod bench;
 mod composite;
 mod couple;
+pub mod damage;
 pub mod fuzz;
 pub mod gate;
 mod hash;

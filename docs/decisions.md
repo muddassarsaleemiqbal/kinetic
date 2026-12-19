@@ -17450,3 +17450,25 @@ and not before; with §413 the heat release, the CO₂ flood and the steel's own
 temperature, Modak's flux into a heat network, ignition by each source and powder's re-ignition pass by hand. The
 flame spreading from part to part, a wind-tilted plume, and water mist's cooling and earth faults wait for a scene
 that needs them.
+
+## 425. The damage scenes' frame, and DW5: fires under loaded steel (plan 1.29 part 1) (2026-12-19)
+
+**Context.** Plan 1.29 asks for the damage-and-wear monster scenes DW1–DW6 (`damage-wear.md` §5), each timed against
+its damage-and-wear budget and hashed on one thread and ten, and their lab. The air-and-water scenes (§397–§398) set
+the pattern: crews in one shared world.
+
+**Decision.** `kn-stress` gains `damage::`: a `Scene` of `Crew`s in one world under gravity. Each 240 Hz step every
+crew loads (and on a 60 Hz frame's first step runs its damage, on a second's its wear), the world steps, and every
+crew reads back; the damage crews' time and the physics' are kept apart. `DamageKind` holds §5.2's budgets; the bench
+(`examples/damage.rs`) measures ×1–×8 and the two hashes. DW5 is ten sites at ×1, each a footing, two 3 m columns, a
+4.4 m beam and a 2 t block welded together, the welds sized so the frame stands cold at a third to two fifths of
+their strength; under each a 0.5–1.25 m² diesel or petrol pool lit by a 400 °C surface, a 200 bar braided hose
+1.5 m up, and two twelve-cell NMC racks with a shorted cell each. A minute in, a third get foam, a third powder for
+ten seconds, and the enclosed ones (every fifth) a 34 % CO₂ flood. The plume stands upright: §5.1's gusts wait for
+a wind-tilted plume.
+
+**Effect.** DW5 runs as the design means: the hoses in the flames age and split within seconds, the cells run away
+and spread, the fought fires go out (some powder ones light again off frames still past autoignition), and those
+left burning soften their frames until the welds give way about three minutes in, past 620 °C. Its damage time is
+0.045 ms at ×1 (allowed 0.6), worst 0.10 ms (1.5), 0.28 ms at ×8 (5.5), a ratio of 6.3 (9.2), and its hash is the
+same on one thread and ten.

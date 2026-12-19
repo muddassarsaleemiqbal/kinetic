@@ -1,0 +1,181 @@
+//! What every damage scene is made of (`damage-wear.md` §5): crews of damaged and wearing things in one shared world.
+//! Each 240 Hz step every crew puts its loads and rows on the world (crush rows, a burst line's jet), the world steps,
+//! and each crew reads back what happened; each 60 Hz frame, before its first step, every crew runs its damage
+//! (fires, steel heating, structure checks, impacts); once a second its wear.
+
+use std::time::Instant;
+
+use kn_math::DVec3;
+use kn_physics::{Settings, World};
+use kn_units::Seconds;
+
+use crate::hash::Hasher;
+
+/// Physics steps a second.
+pub const STEPS: u32 = 240;
+/// Physics steps a 60 fps frame.
+pub const PER_FRAME: u32 = 4;
+/// Standard gravity, m/s².
+pub const GRAVITY: f64 = 9.80665;
+
+/// The step a crew works for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Step {
+    /// Its number from the start.
+    pub number: u64,
+    /// Its time.
+    pub now: Seconds,
+}
+
+impl Step {
+    /// Whether this step begins a 60 Hz frame.
+    #[must_use]
+    pub fn frame(&self) -> bool {
+        self.number.is_multiple_of(u64::from(PER_FRAME))
+    }
+
+    /// Whether this step begins a second.
+    #[must_use]
+    pub fn second(&self) -> bool {
+        self.number.is_multiple_of(u64::from(STEPS))
+    }
+}
+
+/// A step's or a frame's time by solver, ms.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DamageSplit {
+    /// The damage and wear crates' own work.
+    pub damage: f64,
+    /// The physics world's step.
+    pub physics: f64,
+}
+
+impl DamageSplit {
+    /// Adds `other`.
+    pub fn add(&mut self, other: Self) {
+        self.damage += other.damage;
+        self.physics += other.physics;
+    }
+}
+
+/// What a scene's things did, summed over its crews.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Count {
+    /// Fires burning.
+    pub burning: usize,
+    /// Welds broken.
+    pub broken: usize,
+    /// Lines leaking or burst.
+    pub leaking: usize,
+    /// Cells run away.
+    pub runaway: usize,
+    /// The hottest steel, °C.
+    pub hottest: f64,
+}
+
+/// A crew of damaged or wearing things in a shared world.
+pub trait Crew: Send + Sync {
+    /// Its damage for the coming 60 Hz frame (`step.frame()`), its wear once a second (`step.second()`), and its loads
+    /// and rows for the coming step.
+    fn load(&mut self, world: &mut World, step: &Step);
+    /// Reads back what the world did over the step.
+    fn settle(&mut self, world: &World, step: &Step);
+    /// Adds its state to `h` after the world's.
+    fn hash(&self, world: &World, h: &mut Hasher);
+    /// Adds what its things did to `out`.
+    fn count(&self, world: &World, out: &mut Count);
+}
+
+/// A scene: one world and its crews.
+pub struct Scene {
+    world: World,
+    crews: Vec<Box<dyn Crew>>,
+    steps: u64,
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Scene {
+    /// An empty world under gravity.
+    #[must_use]
+    pub fn new() -> Self {
+        let world = World::new(Settings { gravity: DVec3::Y * -GRAVITY, ..Settings::default() });
+        Self { world, crews: Vec::new(), steps: 0 }
+    }
+
+    /// The world, to build crews in.
+    pub const fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+
+    /// The world.
+    #[must_use]
+    pub const fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// Adds a crew; crews work in the order they were added.
+    pub fn add(&mut self, crew: Box<dyn Crew>) {
+        self.crews.push(crew);
+    }
+
+    /// The simulation's time.
+    #[must_use]
+    pub fn now(&self) -> Seconds {
+        Seconds::new(crate::time_of(self.steps, 1.0 / f64::from(STEPS)))
+    }
+
+    /// One 240 Hz step.
+    pub fn step(&mut self) -> DamageSplit {
+        let step = Step { number: self.steps, now: self.now() };
+        let started = Instant::now();
+        for crew in &mut self.crews {
+            crew.load(&mut self.world, &step);
+        }
+        let mut split = DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0 };
+        let started = Instant::now();
+        self.world.step();
+        split.physics = started.elapsed().as_secs_f64() * 1e3;
+        let started = Instant::now();
+        for crew in &mut self.crews {
+            crew.settle(&self.world, &step);
+        }
+        split.damage += started.elapsed().as_secs_f64() * 1e3;
+        self.steps += 1;
+        split
+    }
+
+    /// One 60 fps frame: its four steps.
+    pub fn frame(&mut self) -> DamageSplit {
+        let mut sum = DamageSplit::default();
+        for _ in 0..PER_FRAME {
+            sum.add(self.step());
+        }
+        sum
+    }
+
+    /// Its state's hash: the world, then each crew.
+    #[must_use]
+    pub fn hash(&self) -> u64 {
+        let mut h = Hasher::default();
+        h.world(&self.world);
+        for crew in &self.crews {
+            crew.hash(&self.world, &mut h);
+        }
+        h.finish()
+    }
+
+    /// What its things did.
+    #[must_use]
+    pub fn count(&self) -> Count {
+        let mut out = Count::default();
+        for crew in &self.crews {
+            crew.count(&self.world, &mut out);
+        }
+        out
+    }
+}
