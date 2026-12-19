@@ -13,10 +13,7 @@ fn watch(kind: DamageKind, scale: u32, seconds: u32) {
         }
         if second % 10 == 0 {
             let c = scene.count();
-            println!(
-                "{second:>4} s: {} burning, {} welds broken, {} lines leaking, {} cells run away, steel {:.0} °C",
-                c.burning, c.broken, c.leaking, c.runaway, c.hottest
-            );
+            println!("{second:>4} s: {c:?}");
         }
     }
 }
@@ -42,15 +39,16 @@ fn main() {
         let allowed = if i == 0 { budget.average } else { budget.scaled.get(i - 1).copied().unwrap_or(f64::NAN) };
         first.get_or_insert(m.average);
         println!(
-            "{} ×{scale}: damage {:.3} ms (allowed {allowed}), worst {:.3} (at ×1 {}), physics {:.3}, total worst {:.3}; {:?}",
+            "{} ×{scale}: damage {:.3} ms ({allowed}), worst {:.3} (×1: {}), physics {:.3}, nets {:.3}, all {:.3}",
             kind.name(),
             m.average,
             m.worst,
             budget.worst,
             m.physics,
-            m.total_worst,
-            m.count
+            m.networks,
+            m.total_worst
         );
+        println!("  {:?}", m.count);
         if scale == 8 {
             let ratio = m.average / first.unwrap_or(m.average).max(1e-9);
             println!("ratio ×8/×1 {ratio:.2} (allowed {})", budget.ratio);

@@ -417,3 +417,22 @@ fn the_numerical_leak_is_far_below_any_protection() {
     assert!(used.abs() > 0.3, "the load draws {used} A");
     assert!((given.abs() - used.abs()).abs() < 1e-6, "the battery gives {given} A, the load takes {used} A");
 }
+
+/// A resistor's value changed in place (an insulation ageing): 12 V across 1 kΩ passes 12 mA, then across 100 Ω
+/// 120 mA, with no new element; a value that is not positive is ignored.
+#[test]
+fn a_resistor_changed_in_place_carries_its_new_current() {
+    let mut net = Network::<f64>::default();
+    let pos = net.node(Domain::Electric);
+    net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(1e-6), Coulombs::from_amp_hours(60.0)));
+    let leak = net.add(Resistor::new(pos, Node::REFERENCE, Ohms::new(1000.0)));
+    net.step(DT).unwrap();
+    let volts = net.get(leak).unwrap().voltage().value();
+    assert!(close(net.get(leak).unwrap().current().value(), volts / 1000.0, 1e-9));
+    net.get_mut(leak).unwrap().set_resistance(Ohms::new(100.0));
+    net.get_mut(leak).unwrap().set_resistance(Ohms::new(-1.0));
+    net.step(DT).unwrap();
+    let volts = net.get(leak).unwrap().voltage().value();
+    assert!(close(net.get(leak).unwrap().current().value(), volts / 100.0, 1e-9));
+    assert!((net.get(leak).unwrap().resistance().value() - 100.0).abs() < 1e-12);
+}

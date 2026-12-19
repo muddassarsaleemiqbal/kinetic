@@ -32,6 +32,20 @@ impl Resistor {
     pub fn voltage(&self) -> Volts {
         self.voltage
     }
+
+    /// Its resistance.
+    #[must_use]
+    pub fn resistance(&self) -> Ohms {
+        self.resistance
+    }
+
+    /// Changes its resistance in place, its terminals kept, so the network's topology stands: an ageing insulation's
+    /// leakage or a corroding joint's rise. Not a number, or not positive, is ignored.
+    pub fn set_resistance(&mut self, resistance: Ohms) {
+        if resistance.value().is_finite() && resistance.value() > 0.0 {
+            self.resistance = resistance;
+        }
+    }
 }
 
 impl Element<f64> for Resistor {

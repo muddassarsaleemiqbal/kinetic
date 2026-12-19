@@ -17511,3 +17511,25 @@ start crossed at 2.50 m/s); its first pass's loads within 1 % of before.
 
 **Open.** In C4's fourth pass, as its plough goes in at about 156 s, both left tyres, running where the second pass's
 plough came in, sink together and the tractor breaks up; filed separately.
+
+## 427. DW4: a hundred vehicles wearing on a hill road; a resistor changed in place (plan 1.29 part 2) (2026-12-19)
+
+**Context.** DW4 (`damage-wear.md` §5.1) is a hundred working vehicles whose brakes fade, clutches slip, bearings,
+filters, hoses and cables wear, live in the world and the networks, with no network changing its topology. Nothing in
+`kn-net-dc` let an insulation's falling resistance reach its network without adding an element.
+
+**Decision.** `kn-net-dc`'s `Resistor` gains `set_resistance`, its terminals kept. `kn-stress` gains DW4: each vehicle a
+2.5 t body on a slider down a 10 % hill, 80 s down at 12 m/s on a row capped at its four organic pads' friction at
+their discs' temperatures (so fade lowers the cap and a fully faded vehicle runs away), 120 s up on its drive, its
+clutch slipping each start; six bearings, four filters with bypasses, 85 braided hoses as real leak orifices on five
+200 bar lines held by a pressure-compensated supply (`damage::Supply`, a stand-in for the pump and its shaft), and 128
+cables whose summed insulation leakage is set in place on one resistor in its electrics. Every part starts part way
+through its life from a fixed seed. The wear commits once a second, each vehicle on its own frame of the second, so
+the fleet's 1 Hz work spreads over the frames as §5.2 means; the networks' steps are counted apart from the damage
+(`DamageSplit::networks`), a crew's `load` returning their time.
+
+**Effect.** DW4 runs: the hottest discs fade, about 14 % of hoses weep on their lines, the worn bearings spall and the
+oldest insulation breaks down. Its damage time is 0.073 ms at ×1 (allowed 0.8), worst 0.13 ms (1.8), 0.99 ms at ×8
+(7.2), and its hash is the same on one thread and ten. Its ×8/×1 ratio is 13.5 against 9, on small numbers; the
+physics of a hundred sliding vehicles (2.8 ms at ×1) and their networks (0.67 ms) are the larger costs. Both wait
+for the speed work at the end of Phase 1.

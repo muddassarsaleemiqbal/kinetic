@@ -15,6 +15,8 @@ pub struct DamageMeasure {
     pub worst: f64,
     /// The physics' average frame, ms.
     pub physics: f64,
+    /// The networks' average frame, ms.
+    pub networks: f64,
     /// The worst frame of both together, ms.
     pub total_worst: f64,
     /// What happened, at the end.
@@ -31,16 +33,17 @@ pub fn measure(kind: DamageKind, scale: u32, warm: u32, frames: u32) -> Option<D
         let _ = scene.frame();
     }
     let mut out = DamageMeasure { frames, ..DamageMeasure::default() };
-    let (mut damage, mut physics) = (0.0, 0.0);
+    let (mut damage, mut physics, mut networks) = (0.0, 0.0, 0.0);
     for _ in 0..frames {
         let s = scene.frame();
         damage += s.damage;
         physics += s.physics;
+        networks += s.networks;
         out.worst = out.worst.max(s.damage);
-        out.total_worst = out.total_worst.max(s.damage + s.physics);
+        out.total_worst = out.total_worst.max(s.damage + s.physics + s.networks);
     }
     let n = f64::from(frames.max(1));
-    (out.average, out.physics) = (damage / n, physics / n);
+    (out.average, out.physics, out.networks) = (damage / n, physics / n, networks / n);
     out.count = scene.count();
     out.hash = scene.hash();
     Some(out)

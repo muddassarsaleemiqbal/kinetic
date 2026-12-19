@@ -39,6 +39,12 @@ impl Step {
     pub fn second(&self) -> bool {
         self.number.is_multiple_of(u64::from(STEPS))
     }
+
+    /// Which of the second's sixty frames this step begins, if it begins one: a crew spreads its 1 Hz wear over them.
+    #[must_use]
+    pub fn frame_in_second(&self) -> Option<u64> {
+        self.frame().then(|| (self.number % u64::from(STEPS)) / u64::from(PER_FRAME))
+    }
 }
 
 /// A step's or a frame's time by solver, ms.
@@ -48,6 +54,8 @@ pub struct DamageSplit {
     pub damage: f64,
     /// The physics world's step.
     pub physics: f64,
+    /// The crews' networks' steps.
+    pub networks: f64,
 }
 
 impl DamageSplit {
@@ -55,6 +63,7 @@ impl DamageSplit {
     pub fn add(&mut self, other: Self) {
         self.damage += other.damage;
         self.physics += other.physics;
+        self.networks += other.networks;
     }
 }
 
@@ -67,17 +76,26 @@ pub struct Count {
     pub broken: usize,
     /// Lines leaking or burst.
     pub leaking: usize,
-    /// Cells run away.
+    /// Cells run away, or vehicles run away down a hill.
     pub runaway: usize,
-    /// The hottest steel, °C.
+    /// The hottest steel or brake disc, °C.
     pub hottest: f64,
+    /// Brakes past their fade.
+    pub faded: usize,
+    /// Filters mostly bypassed.
+    pub bypassed: usize,
+    /// Bearings spalling or seized.
+    pub failing: usize,
+    /// Cables whose insulation has broken down.
+    pub insulation: usize,
 }
 
 /// A crew of damaged or wearing things in a shared world.
 pub trait Crew: Send + Sync {
-    /// Its damage for the coming 60 Hz frame (`step.frame()`), its wear once a second (`step.second()`), and its loads
-    /// and rows for the coming step.
-    fn load(&mut self, world: &mut World, step: &Step);
+    /// Its damage for the coming 60 Hz frame (`step.frame()`), its wear once a second (`step.second()`, or spread
+    /// over the second's frames), and its loads and rows for the coming step. Returns the time it spent stepping its
+    /// networks, ms, which the scene counts apart from the damage.
+    fn load(&mut self, world: &mut World, step: &Step) -> f64;
     /// Reads back what the world did over the step.
     fn settle(&mut self, world: &World, step: &Step);
     /// Adds its state to `h` after the world's.
@@ -133,10 +151,12 @@ impl Scene {
     pub fn step(&mut self) -> DamageSplit {
         let step = Step { number: self.steps, now: self.now() };
         let started = Instant::now();
+        let mut networks = 0.0;
         for crew in &mut self.crews {
-            crew.load(&mut self.world, &step);
+            networks += crew.load(&mut self.world, &step);
         }
-        let mut split = DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0 };
+        let damage = started.elapsed().as_secs_f64() * 1e3 - networks;
+        let mut split = DamageSplit { damage, physics: 0.0, networks };
         let started = Instant::now();
         self.world.step();
         split.physics = started.elapsed().as_secs_f64() * 1e3;

@@ -175,9 +175,9 @@ impl Site {
 }
 
 impl Crew for Fires {
-    fn load(&mut self, world: &mut World, step: &Step) {
+    fn load(&mut self, world: &mut World, step: &Step) -> f64 {
         if !step.frame() {
-            return;
+            return 0.0;
         }
         let now = step.now.value();
         for site in &mut self.sites {
@@ -186,6 +186,7 @@ impl Crew for Fires {
         for rack in &mut self.racks {
             rack.advance(Amps::ZERO, Seconds::new(FRAME));
         }
+        0.0
     }
 
     fn settle(&mut self, _: &World, _: &Step) {}
