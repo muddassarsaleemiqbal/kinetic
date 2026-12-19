@@ -47,3 +47,20 @@ fn reaches_leans_and_refuses() {
     let away = Grip { point: t.shoulder + DVec3::new(1.5, 0.0, 0.0), hand: ahead };
     assert!(matches!(reach(&arm, Side::Right, &t, &away, Radians::new(3.2)), Err(Refusal::OutOfReach { .. })));
 }
+
+/// A grip just past the arm's reach, low and across, is reached by a small lean.
+#[test]
+fn reaches_just_past_the_arm() {
+    let layout = Layout::standing(Build::REFERENCE);
+    let arm = Limb::arm(&layout);
+    let t = torso(&layout);
+    let hand = DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2);
+    let dir = DVec3::new(0.42, -0.48, -0.18).normalize();
+    for extra in [0.0005, 0.005, 0.05] {
+        let wrist = t.shoulder + dir * (arm.reach() + extra);
+        let grip = Grip { point: wrist + hand * arm.tip, hand };
+        let r = reach(&arm, Side::Right, &t, &grip, Radians::new(0.3));
+        eprintln!("{extra}: {:?}", r.map(|r| kn_math::rotation_vector(r.lean).length().to_degrees()));
+        assert!(r.is_ok());
+    }
+}

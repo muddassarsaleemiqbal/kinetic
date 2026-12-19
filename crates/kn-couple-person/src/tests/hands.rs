@@ -129,3 +129,78 @@ fn per10_hand_on_a_lever() {
     assert!(seized.finite);
     assert!(seized.pull <= 150.0 + 1e-6 && seized.pull > 149.0, "{}", seized.pull);
 }
+
+/// A handwheel's centre, its rim's radius, and the turn asked of it.
+const HUB: DVec3 = DVec3::new(0.42, 1.15, 0.0);
+const RIM: f64 = 0.19;
+const TURN: f64 = 90.0 * core::f64::consts::PI / 180.0;
+
+/// The rim's point at `a` from 3 o'clock, the wheel turned by `turn` about its axis (+x, toward the person's front).
+fn rim(a: f64, turn: f64) -> DVec3 {
+    HUB + DQuat::from_rotation_x(turn) * DVec3::new(0.0, a.sin() * RIM, a.cos() * RIM)
+}
+
+/// Hands on a handwheel: both grasp the rim at 9 and 3 o'clock and turn it 90° over 2 s, hold it 1 s and turn it back,
+/// the arms reaching along the rim; the most either grip slips on the rim once closed, the wheel's turn at the end of
+/// the hold, and the steps.
+fn turn_wheel() -> (f64, f64, u32) {
+    let (mut world, mut person) = standing_on(DVec3::Y);
+    stand(&mut world, &mut person, 240);
+    let material = Material { friction: 0.7, ..Material::STEEL };
+    let post = world
+        .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.04)), material, Pose::at(HUB + DVec3::X * 0.1)))
+        .expect("post");
+    let wheel = world
+        .add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::new(0.02, 2.0 * RIM, 2.0 * RIM)), material, Pose::at(HUB)))
+        .expect("wheel");
+    world.set_group(wheel, 1);
+    world.set_group(post, 1);
+    let desc = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::NEG_X * 0.1, DVec3::ZERO, DVec3::X);
+    world.add_joint(post, wheel, &desc).expect("hinge");
+    let sides = [(Side::Left, core::f64::consts::PI), (Side::Right, 0.0)];
+    let step = |world: &mut World, person: &mut Person, turn: f64| {
+        let mut posture = person.standing_posture(world, DVec3::X);
+        for (side, at) in sides {
+            let grip = Grip { point: rim(at, turn), hand: hand() };
+            let _ = person.reach_posture(world, side, &grip, Radians::new(0.3), &mut posture);
+        }
+        person.hold(world, &posture);
+        world.step();
+    };
+    for _ in 0..240 {
+        step(&mut world, &mut person, 0.0);
+    }
+    let grasps =
+        sides.map(|(side, at)| person.grasp(&mut world, side, wheel, rim(at, 0.0), [100.0; 3]).expect("grasp"));
+    let (mut slip, mut far) = (0.0_f64, 0.0_f64);
+    for k in 0..1200 {
+        // Up over 2 s, held 1 s, back over 2 s.
+        let s = f64::from(k) / 480.0;
+        let ramp = |x: f64| {
+            let x = x.clamp(0.0, 1.0);
+            x * x * x * (10.0 - 15.0 * x + 6.0 * x * x)
+        };
+        let turn = TURN * (ramp(s) - ramp(s - 1.5));
+        step(&mut world, &mut person, turn);
+        if k >= CLOSING {
+            slip = slip.max(grasps.iter().map(|g| g.slip(&world)).fold(0.0, f64::max));
+        }
+        if k == 719 {
+            let r = world.pose(wheel).expect("wheel").rotation * DVec3::Y;
+            far = r.z.atan2(r.y);
+        }
+    }
+    (slip, far, person.steps_taken())
+}
+
+/// Hands track a handwheel: turned 90° and back with both hands on its rim, each grip within 3 mm of the rim once
+/// closed; the arms, reaching low and across at the far end, bring the wheel past 75° (`docs/decisions.md` §422:
+/// 80.7°).
+#[test]
+fn hands_track_a_wheel() {
+    let (slip, turn, steps) = turn_wheel();
+    eprintln!("wheel: slip {:.2} mm, turned {:.1}°, steps {steps}", slip * 1e3, turn.to_degrees());
+    assert!(slip < 3e-3, "{slip}");
+    assert!(turn.abs() > 75_f64.to_radians(), "{}", turn.to_degrees());
+    assert_eq!(steps, 0);
+}

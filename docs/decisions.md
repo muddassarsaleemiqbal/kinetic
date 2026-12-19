@@ -17284,7 +17284,7 @@ caps, the steering wheel's hand-over-hand, cab entry, three-point climbing, carr
 - **Reach.** The arm is `kn-person-motion`'s limb solved from the shoulder in the torso's frame. A grip up to 0.28 m
   past its reach leans the torso about the lumbar joint by damped least squares on the lumbar's rotation (Buss 2004,
   `λ = 0.08`), clamped to the lumbar's range and to a belt's slack, aiming the shoulder to 0.995 of the arm's reach of
-  the wrist. §2.2 says two iterations; four are used, the clamp undoing part of each (a 0.15 m lean reached in four).
+  the wrist. §2.2 says two iterations; more are used (four here, twelve from §422), the clamp undoing part of each.
   Past 0.28 m, or not reached, the grip is refused.
 - **The hand's caps** are the middle of the design's bands: 150 N for one hand's lever pull seated (120–180), 100 N
   tangential on a rim per hand (80–120), 550 N pull-off on a rung (450–650), wet or icy holds 45 % less, the assist
@@ -17316,8 +17316,8 @@ sliding at 78.45 N on ice. A 12.72 V source read within 0.1 %.
 **Left.** The climb in the world (the fifteen-body tree on rungs through grip rows) is not done; PER-12 is checked on
 the reduced climber only. The design's "0.05–0.28 m" lean band is read as up to 0.28 m.
 
-**Estimates (no public source in hand):** the band middles above (the bands are the design's); the four DLS steps and
-0.995 aim; the wheel's 70° stagger and 0.25 s re-grip; the climber's 0.15 s move, 1.25 margin, 0.25 m hang, 1.4 m
+**Estimates (no public source in hand):** the band middles above (the bands are the design's); the DLS steps' count and
+the 0.995 aim; the wheel's 70° stagger and 0.25 s re-grip; the climber's 0.15 s move, 1.25 margin, 0.25 m hang, 1.4 m
 hand height and 1.0 m gust height; the gust's 0.7 m² drag area.
 
 ## 420. The hands in the world: the arm set by the reach, a grasp of three capped rows, carried weight in the balance (plan 1.34, part 6) (2026-12-18)
@@ -17382,3 +17382,26 @@ event above 0.45 g is not done), so the head's own acceleration is the body's; H
 
 **Estimates (no public source in hand):** the 1.2 m webbing and its 1 kN·s/m damping; the seat's 0.5 friction; the
 limiter and stretch as the middles of the design's bands.
+
+## 422. Hands track a handwheel; the lean's damped least squares takes twelve steps (plan 1.34, part 8) (2026-12-18)
+
+**Context.** Plan 1.34 asks the hands to track wheels, levers, buttons and probes within 3 mm. §420 covered the lever
+and the probe; a wheel turned in both hands is the case where each arm's grip moves round a circle.
+
+**Decision.** The test stands a handwheel (a 0.38 m rim on a hinge, its axis toward the person) 0.42 m ahead of the
+standing person at 1.15 m, both hands grasping the rim at 9 and 3 o'clock (caps 100 N, §2.2's rim force), the arms'
+reaches following the rim as the wheel is asked 90° over 2 s, held 1 s, and back. Turned 90°, the right hand reaches
+low and across, a little past the arm alone: §419's four damped least-squares steps of the lumbar's lean left such
+grips refused by under a millimetre (a turn about the lumbar brings the shoulder down only slowly), and the arm was
+left hanging. Twelve steps reach them (a grip 5 cm past the arm, low and across: a 10.9° lean); the step count is
+`kn-person-interact`'s `ITERATIONS`.
+
+**Checked.** Both grips within 1.76 mm of the rim throughout once closed; the wheel at 80.7° at the end of the hold
+(the arms' drives lag the asked 90°: their 2.5 Hz gains, §345), no step. A grip 0.5 mm, 5 mm and 5 cm past the arm,
+low and across, is reached by a 0.7°, 1.7° and 10.9° lean. Every other case as before (PER-10's lever 0.40 mm, PER-14's
+probe 0.23 mm).
+
+**Left.** Hand over hand in the world (re-gripping past 140°, `kn-person-interact`'s `wheel`) and a button's press are
+not driven in the world; the wheel is turned within one grip.
+
+**Estimates:** none new.

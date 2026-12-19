@@ -19,9 +19,9 @@ use kn_units::{Meters, Radians};
 pub const LEAN_REACH: f64 = 0.28;
 /// The damping (§2.2's `λ = 0.08`, Buss 2004).
 const LAMBDA: f64 = 0.08;
-/// The damped least-squares steps (§2.2 gives 2; estimate, `docs/decisions.md` §419: 4, the lumbar's clamp
-/// undoing some of each).
-const ITERATIONS: u32 = 4;
+/// The damped least-squares steps (§2.2 gives 2; estimate, `docs/decisions.md` §419, §422: 12, a grip low and across
+/// needing the shoulder brought down, which a turn about the lumbar does only slowly).
+const ITERATIONS: u32 = 12;
 /// How far inside its reach the arm is aimed after a lean, as a share (estimate, §419).
 const INSIDE: f64 = 0.995;
 
