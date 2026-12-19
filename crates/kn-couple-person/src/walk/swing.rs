@@ -18,6 +18,8 @@ const PRESSING: f64 = 0.1;
 const LANDS_FROM: f64 = 0.5;
 /// The share of the swing after which the foot's placement across the heading is held (estimate, §416).
 const HOLD_FROM: f64 = 0.5;
+/// The share of the swing after which the foot's placement along the heading is held (estimate, §428).
+const HOLD_ALONG: f64 = 0.75;
 /// The longest a walking swing may last, over its planned time, before it is counted down.
 const LONGEST: f64 = 3.0;
 
@@ -45,12 +47,16 @@ impl Person {
         // extrapolation, steep late in a swing, does not swing the foot from side to side as it comes down.
         let across = DVec3::Y.cross(heading);
         let base = DVec3::new(st.x, 0.0, st.z);
-        let (target, aside) = if s < HOLD_FROM {
-            (target, across * (target - base).dot(across))
-        } else {
-            (target + across * (sw.aside - across * (target - base).dot(across)).dot(across), sw.aside)
+        // Across, held from [`HOLD_FROM`]; along, from [`HOLD_ALONG`].
+        let target = match walk.placed {
+            Some(held) if s >= HOLD_ALONG => held,
+            Some(held) if s >= HOLD_FROM => held + heading * (target - held).dot(heading),
+            _ => target,
         };
-        let sw = Swing { aside, ..sw };
+        if let Some(w) = self.walk.as_mut() {
+            w.placed = Some(target);
+        }
+        let sw = Swing { aside: across * (target - base).dot(across), ..sw };
         let mut posture = self.swung(world, &sw, (target, cop), st, &stance, false);
         // The plan's footfall moved across to where the capture point places it, the move shared along the path.
         let shift = target - DVec3::new(path.to.x, 0.0, path.to.z);

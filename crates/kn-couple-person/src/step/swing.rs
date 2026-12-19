@@ -33,6 +33,9 @@ const LOWERING: f64 = 0.1;
 /// How long the stance knee takes to come back straight from the dip a capture step's landing leaves it in, s
 /// (estimate, `docs/decisions.md` §375).
 const RISE: f64 = 0.4;
+/// The centre of mass's rise over its support past which the stance knee's return to straight waits, m/s (estimate,
+/// `docs/decisions.md` §428).
+const RISING: f64 = 0.1;
 /// The centre of mass's vertical speed under which the body counts as settled on the stance leg, m/s (estimate,
 /// §375).
 const SETTLED_RISE: f64 = 0.1;
@@ -88,6 +91,12 @@ impl Person {
         let sw = Swing { from: sw.from + self.support.velocity * dt, ..sw };
         if sw.plan.is_some() && sw.phase != Phase::Shift {
             return self.walk_swing(world, &sw, heading);
+        }
+        if sw.phase == Phase::Shift
+            && let Some(posture) = self.walk_double(world, &sw, heading)
+            && self.walk_on(world, &sw, heading)
+        {
+            return posture;
         }
         let (leg, other) = (Leg::of(sw.side), Leg::of(1 - sw.side));
         let Some(st) = self.ankle(world, other.ankle) else {
@@ -328,10 +337,14 @@ impl Person {
     }
 
     /// The stance knee's offset on its way back to straight after a capture step's landing (`Rise`), straight once
-    /// [`RISE`] has passed, and the return moved on by a step; none for the other leg or with no landing.
-    fn knee_return(&mut self, world: &World, side: usize) -> Option<DQuat> {
+    /// [`RISE`] has passed, and the return moved on by a step (in a walk, not while the body rises faster than
+    /// [`RISING`]); none for the other leg or with no landing.
+    pub(crate) fn knee_return(&mut self, world: &World, side: usize) -> Option<DQuat> {
         let rise = self.rise.filter(|r| r.side == side)?;
-        let dt = world.settings().step.value();
+        // In a walk the return waits while the body still rises faster than [`RISING`], so a knee landed deep is not
+        // straightened under a body already on its way up, launching it off the foot.
+        let rising = self.centre_of_mass(world).1.y - self.support.velocity.y;
+        let dt = if self.walk.is_some() && rising > RISING { 0.0 } else { world.settings().step.value() };
         self.rise = Some(super::Rise { t: rise.t + dt, ..rise });
         let left = 1.0 - minimum_jerk(rise.t / RISE);
         let axis = self.axes.get(Leg::of(side).knee.index())?.first().copied()?;

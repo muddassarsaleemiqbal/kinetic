@@ -1,4 +1,4 @@
-//! Walking in the world: level ground.
+//! Walking in the world: level ground, slopes and stairs.
 
 use kn_math::DVec3;
 use kn_person_body::Segment;
@@ -72,8 +72,8 @@ pub(crate) fn walk_on(
 }
 
 /// Walking on level concrete from standing for 8 s at 0.5, 1.0 and 1.3 m/s: steady steps, the pelvis never below
-/// 0.85 of its standing height; the speed over the last half within 10 % of the command up to 1.0 m/s (the fastest
-/// walks reach about 1.05 m/s, `docs/decisions.md` §416).
+/// 0.85 of its standing height; the speed over the last half within 10 % of the command up to 1.0 m/s (1.3 m/s reaches
+/// about 1.17 m/s, `docs/decisions.md` §428).
 #[test]
 fn walks_on_level_ground() {
     for speed in [0.5, 1.0, 1.3] {
@@ -115,24 +115,40 @@ fn stops_from_a_walk() {
     assert!(stop.lowest > 0.85);
 }
 
-/// Walking at 1.0 m/s up and down 5° and 10° slopes. Measured (`docs/decisions.md` §416): every case falls within
-/// 3 s, uphill backwards (the body stalls over the stance foot: no push-off from the trailing leg replaces the work
-/// of the climb), downhill forwards.
+/// Walks the standing person at 1.0 m/s for 8 s over a slope of `deg` degrees along +x (uphill for positive).
+fn on_slope(deg: f64) -> Walked {
+    let a = deg.to_radians();
+    let (mut world, mut person) = standing_on(DVec3::new(-a.sin(), a.cos(), 0.0));
+    stand(&mut world, &mut person, 240);
+    let ground = move |x: f64, _z: f64| x * a.tan();
+    let w = walk(&mut world, &mut person, 1.0, 8.0, &ground);
+    eprintln!(
+        "{deg}°: footfalls {}, distance {:.2} m, speed {:.2} m/s, pelvis down to {:.2}",
+        w.footfalls, w.distance, w.speed, w.lowest
+    );
+    w
+}
+
+/// Walking at 1.0 m/s for 8 s down 10° and 5° slopes and up 5° (`docs/decisions.md` §428): the double support's
+/// combined centre of pressure (the trailing leg's push-off), the slope's pull in the capture point's law, and the
+/// step's length following the capture point. The speed over the last half above 0.8 m/s and the pelvis never below
+/// 0.8 of its standing height over the ground under it. Measured: −10° 0.93 m/s, pelvis 0.87; −5° 0.89, 0.94; +5° 0.87,
+/// 0.82.
 #[test]
-#[ignore = "the walk does not hold on slopes yet: docs/decisions.md §416"]
 fn walks_on_slopes() {
-    for deg in [-10.0_f64, -5.0, 5.0, 10.0] {
-        let a = deg.to_radians();
-        let (mut world, mut person) = standing_on(DVec3::new(-a.sin(), a.cos(), 0.0));
-        stand(&mut world, &mut person, 240);
-        let ground = move |x: f64, _z: f64| x * a.tan();
-        let w = walk(&mut world, &mut person, 1.0, 8.0, &ground);
-        eprintln!(
-            "{deg}°: footfalls {}, distance {:.2} m, speed {:.2} m/s, pelvis down to {:.2}",
-            w.footfalls, w.distance, w.speed, w.lowest
-        );
+    for deg in [-10.0_f64, -5.0, 5.0] {
+        let w = on_slope(deg);
         assert!(w.lowest > 0.8 && w.speed > 0.8, "{deg}°");
     }
+}
+
+/// Walking at 1.0 m/s up 10°. Measured (`docs/decisions.md` §428): the body sinks a little more each step (the centre
+/// of mass from 0.89 to 0.73 m over the ground in five steps, the stance knee left bent) and falls at 3.8 s, 2.5 m up.
+#[test]
+#[ignore = "the walk sinks and falls up 10°: docs/decisions.md §428"]
+fn walks_up_10_degrees() {
+    let w = on_slope(10.0);
+    assert!(w.lowest > 0.8 && w.speed > 0.8);
 }
 
 /// A fixed box of `size` (full extents) with its near face at `x`, standing on the floor at height 0.
@@ -193,8 +209,9 @@ fn flight(
     }
 }
 
-/// PER-05 in the world: up 180 mm stairs on 280 mm treads at 0.6 m/s. Measured (`docs/decisions.md` §416): the
-/// person falls at the first riser, the centre of mass at (0.80, 0.23) m after 8 s, the pelvis down to 0.21 of standing.
+/// PER-05 in the world: up 180 mm stairs on 280 mm treads at 0.6 m/s. Measured (`docs/decisions.md` §416, §428): the
+/// person falls at the first riser, the centre of mass at (−0.01, 0.23) m after 8 s, the pelvis down to 0.14 of
+/// standing.
 #[test]
 #[ignore = "the walk does not climb yet: docs/decisions.md §416"]
 fn per05_climbs_180_stairs() {

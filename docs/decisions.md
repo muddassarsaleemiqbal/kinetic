@@ -17533,3 +17533,61 @@ oldest insulation breaks down. Its damage time is 0.073 ms at ×1 (allowed 0.8),
 (7.2), and its hash is the same on one thread and ten. Its ×8/×1 ratio is 13.5 against 9, on small numbers; the
 physics of a hundred sliding vehicles (2.8 ms at ×1) and their networks (0.67 ms) are the larger costs. Both wait
 for the speed work at the end of Phase 1.
+
+## 428. Walking on slopes: a shared double support, the slope's pull in the capture point's law, the step's length from the capture point (plan 1.34, part 10) (2026-12-19)
+
+**Context.** §416 left the walk falling within 3 s on every slope of ±5° and ±10°. Uphill the body stalled over the
+stance foot and fell back; downhill it ran on and fell forward. The double support carried no weight on the rear foot,
+so nothing pushed off, and each step's length was the plan's whatever the body did.
+
+**Decision** (`kn-couple-person`'s `walk`).
+- **The double support is shared.** From touchdown until the rear foot lifts, the combined centre of pressure the
+  capture point's law asks for may lie anywhere from the rear foot's toe to the front foot's toe, not only under the
+  front sole. Behind the front heel it stands for the rear foot's share at its toe: the trailing leg's push-off
+  (Winter 2009, §7.2; Kuo, Donelan & Ruina 2005). The ground's whole moment about the front ankle, the weight through
+  that point, goes to the front shank through its stance row. While both feet stand, that moment acts on the body the
+  same way whichever foot carries which share. Turning the rear foot toe down by 20° as well (Perry & Burnfield's
+  plantarflexion at toe-off), tried first, made every case a little worse and is not done. Giving the rear foot its own
+  share through its own ankle row did not push at all. A torque from the ground at the rear toe tips that shank back,
+  and a leg leaning forward over its ankle and tipped back pushes the hip back, not on.
+- **The slope's pull.** The body vaults over a straight stance leg as on level ground. It does not hold one height over
+  the slope, which is the case where the linear pendulum walks a slope as it walks the level (Kajita et al. 2001). So the
+  slope takes `g k` of its speed along the heading each second. The law adds this as a centre of pressure `g k / ω²`
+  further back uphill and further forward downhill. `k` is the pitch from the stance ankle to the next footfall.
+- **The step's length follows the capture point.** From 0.3 to 0.5 of the swing the footfall along the heading moves
+  toward the capture point at touchdown, less the goal's lead (the same law as across, Hof 2008). It moves 0.7 of the
+  way, between 0.6 and 1.4 of the planned step, and is held from 0.75 of the swing. Taking the whole difference from
+  the swing's start predicted far too short a step: early in a swing the vault runs the capture point ahead much slower
+  than the linear pendulum. Taking the whole difference later stepped long and short by turns.
+- **Uphill steps are shorter.** A step is planned `1 − 2 k` of its length (`k` the rise over a step's run, up to 0.25).
+  A straight leg holds the body lower over a slope the further it is carried past its foot.
+- **The landing knee's return waits.** In a walk, the stance knee's return to straight after a landing (§375) waits
+  while the body rises faster than 0.1 m/s. Up 10° it straightened a knee landed at 63° under a body already rising at
+  0.5 m/s. That threw the body off its foot, and the foot slid 0.34 m back. Capture steps outside a walk keep §375's
+  return as it was (PER-02 (b) and PER-03 hold only so).
+
+**Also tried.** Holding the stance hip over the line between the footholds as a straight leg holds it over level ground
+(the knee bent where the line falls away under the hip) let the body down downhill and failed up. Holding it at a fixed
+height over the line made every slope worse, as the stash's 0.95 had made the level walk worse.
+
+**Checked** (240 Hz, 8 s at 1.0 m/s from standing, the speed over the last half, the pelvis's lowest height over the
+ground under it over its standing height):
+
+| ground | before (§416) | after |
+|---|---|---|
+| level | 0.92 m/s, 0.91 | 0.99 m/s, 0.90 |
+| level at 1.3 m/s | 1.04 m/s | 1.17 m/s |
+| −10° | fell within 3 s | 0.93 m/s, 0.87 |
+| −5° | fell within 3 s | 0.89 m/s, 0.94 |
+| +5° | fell within 3 s | 0.87 m/s, 0.82 |
+| +10° | fell within 3 s | falls at 3.8 s, 2.5 m up |
+
+Every other person test as before: stopping, the 480 mm block refused, mud's drag, PER-02 and PER-03.
+
+**Left.** Up 10° the body sinks a little more each step: its centre of mass goes from 0.89 to 0.73 m over the ground in
+five steps, the stance knee left bent, and it falls at 3.8 s (`walks_up_10_degrees`, ignored). The stance leg does
+none of the climb's work: the knee lands bent and only straightens back, and no stance phase pushes the hip up. A
+knee or hip extension that tracks the body's height over the slope is the next thing to try.
+
+**Estimates (no public source in hand):** the 0.7 share and the 0.3–0.5 blend of the step's length, its 0.6–1.4 bounds
+and its hold from 0.75; the uphill step's `1 − 2 k`; the 0.1 m/s rise the knee's return waits for.

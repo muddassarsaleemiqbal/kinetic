@@ -13,8 +13,11 @@
 //!   periodic gait's offset (`kn-person-balance`'s `walk_offset`) plus what the touchdown's collision takes
 //!   (`docs/decisions.md` §361), and across the heading between the feet, at the periodic lateral solution
 //!   `(e^{ωT} − 1) / (e^{ωT} + 1)` of the way out to the new foot.
-//! - **Double support.** At touchdown the weight goes to the new foot, the rear foot resting where it is for a short
-//!   double support, its centre of pressure already steering toward the next step; then the rear foot lifts for it.
+//! - **Double support.** From touchdown until the rear foot lifts, the combined centre of pressure steers the capture
+//!   point toward the next step, anywhere from the rear toe to the front toe: the trailing leg's push-off
+//!   ([`double`]).
+//! - **Slopes** ([`pitch`]). The capture point's law takes the slope's pull along the heading; an uphill step is
+//!   shortened, and from the middle of a swing the step's length follows the capture point.
 //! - **Stopping.** At speed zero (or where the plan refuses a step: a mantle, a drop or a face) no further step is
 //!   planned: the step under way lands, and the rear foot closes up beside it as after a capture step.
 
@@ -29,6 +32,8 @@ use crate::leg::Leg;
 use crate::rig::Person;
 use crate::step::{Gait, flat};
 
+mod double;
+mod pitch;
 mod swing;
 
 /// How far past the ankles' midpoint the capture point runs before the first foot lifts, m (estimate,
@@ -49,6 +54,22 @@ const COLLISION: f64 = 0.10;
 const NARROWEST: f64 = 0.08;
 /// The farthest, m (estimate, §416).
 const WIDEST: f64 = 0.40;
+/// The shortest a walking step is placed, over its planned length (estimate, `docs/decisions.md` §428).
+const SHORTEST: f64 = 0.6;
+/// The longest, over its planned length (estimate, §428).
+const LONGEST: f64 = 1.4;
+/// The share of the swing from which its placement along the heading follows the capture point (estimate, §428).
+const ALONG_FROM: f64 = 0.3;
+/// The share from which it follows it at [`ALONG_GAIN`] (estimate, §428).
+const ALONG_FULL: f64 = 0.5;
+/// The share of the capture point's call on the step's length that is taken (estimate, §428).
+const ALONG_GAIN: f64 = 0.7;
+/// How much shorter an uphill step is planned, over the ground's rise over its run (estimate, §428).
+const UPHILL_SHORTER: f64 = 2.0;
+/// The steepest rise the shortening follows (estimate, §428).
+const STEEPEST_SHORTENED: f64 = 0.25;
+/// The least run over which the ground's rise ahead is read, m.
+const LEAST_RUN: f64 = 0.1;
 /// The least time left the law steers over, s, so it never divides by nothing as a swing runs late.
 const LEAST_LEFT: f64 = 0.05;
 
@@ -65,6 +86,8 @@ pub(crate) struct Walk {
     pub(crate) footfalls: u32,
     /// Whether the speed is still commanded: off, no step is planned and the walk ends once the feet close up.
     pub(crate) going: bool,
+    /// The swing's footfall as the capture point last placed it, on the ground plane, world ([`swing`]).
+    pub(crate) placed: Option<DVec3>,
 }
 
 impl Person {
@@ -85,7 +108,7 @@ impl Person {
         let going = asked && self.walk.is_none_or(|w| w.refused.is_none());
         if self.walk.is_none() && going && self.gait == Gait::Standing {
             let cadence = Cadence::at(speed, self.layout.build.stature());
-            self.walk = Some(Walk { cadence, next: None, refused: None, footfalls: 0, going });
+            self.walk = Some(Walk { cadence, next: None, refused: None, footfalls: 0, going, placed: None });
         }
         let Some(mut walk) = self.walk else {
             return self.standing_posture(world, heading);
@@ -155,7 +178,12 @@ impl Person {
         let width = self.layout.stance_width().value();
         let sole = self.sole_plan();
         let from = DVec3::new(st.x, ground.height(st.x, st.z), st.z);
-        let length = Meters::new(walk.cadence.length.value() * share);
+        // Uphill the step is shortened, [`UPHILL_SHORTER`] of the rise over a step's run, so the body is not carried
+        // as far past its stance foot, below which a straight leg holds it lower than on level ground.
+        let full = walk.cadence.length.value();
+        let ahead = from + heading * full;
+        let rise = (ground.height(ahead.x, ahead.z) - from.y) / det::max(full, LEAST_RUN);
+        let length = Meters::new(full * share * (1.0 - UPHILL_SHORTER * det::clamp(rise, 0.0, STEEPEST_SHORTENED)));
         let step = plan::next(from, across * (out * width), heading, length, &sole, &Envelope::PERSON, ground);
         // A step the walk could not take after this one stops the walk now: a walk takes most of a step to stop
         // (the step under way and the closing step), so it looks a step further ahead than it goes.
@@ -215,6 +243,7 @@ impl Person {
         }
         if let Some(w) = self.walk.as_mut() {
             w.next = None;
+            w.placed = None;
         }
     }
 
@@ -263,7 +292,10 @@ impl Person {
         let base = flat(st);
         let goal = goal(base, target, heading, w, &walk.cadence);
         let e = det::exp(w * det::max(left, LEAST_LEFT));
-        let p = (goal - xi * e) / (1.0 - e);
+        // Over a slope, the centre of pressure further back uphill, ahead downhill ([`pitch`]).
+        let to = if rest.is_some() { walk.next.map(|n| n.to) } else { sw.plan.map(|p| p.to) };
+        let uphill = to.map_or(0.0, |to| pitch::pitch(st, to, heading));
+        let p = (goal - xi * e) / (1.0 - e) - heading * pitch::slope_shift(uphill, w);
         let across = DVec3::Y.cross(heading);
         let side = crate::stand::SIDE_REACH * stance.sole_width.value();
         let along = det::clamp((p - base).dot(heading), -stance.foot.behind.value(), stance.foot.ahead.value());
@@ -282,7 +314,19 @@ impl Person {
         let lat = |v: DVec3| (v - base).dot(across);
         let predicted = aside + (lat(xi) - aside) * e;
         let placed = out * det::clamp(out * (predicted + out * width / (e_step + 1.0)), NARROWEST, WIDEST);
-        Some((target + across * (placed - lat(target)), cop))
+        // Along it the same way, once the swing is far enough on for the pendulum's prediction to hold (early in a
+        // swing the body's vault runs the capture point ahead slower than the linear pendulum does): the capture point at
+        // touchdown less the goal's lead, blended in from [`ALONG_FROM`] to [`ALONG_FULL`] of the swing at
+        // [`ALONG_GAIN`] of the difference from the plan (the whole of it, tried first, stepped long and short by turns),
+        // between [`SHORTEST`] and [`LONGEST`] of the planned step.
+        let fwd = |v: DVec3| (v - base).dot(heading);
+        let planned = fwd(target);
+        let reach = along + (fwd(xi) - along) * e - (fwd(goal) - planned);
+        let reach = if planned > 0.0 { det::clamp(reach, SHORTEST * planned, LONGEST * planned) } else { planned };
+        let s = sw.t / det::max(swing, LEAST_LEFT);
+        let blend = det::clamp((s - ALONG_FROM) / (ALONG_FULL - ALONG_FROM), 0.0, 1.0);
+        let longer = (reach - planned) * blend * ALONG_GAIN;
+        Some((target + across * (placed - lat(target)) + heading * longer, cop))
     }
 }
 
