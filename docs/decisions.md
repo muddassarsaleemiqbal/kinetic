@@ -17700,3 +17700,26 @@ and the person stepped and fell.
 on ice held at the law's 78 N without sliding is not checked.
 
 **Estimates (no public source in hand):** the brace's 2 Hz and 0.35 m; the pickup's box.
+
+## 433. DW3: cranes and excavators over a year, by duty rate and closed-form skip (plan 1.29 part 3) (2026-12-19)
+
+**Context.** DW3 (`damage-wear.md` §5.1) runs twenty cranes and twenty excavators through a year of work: 16,000
+hot-spots, 2,400 bearings, 800 hoses and filters, corrosion on the coast. §5.2 says the year comes by duty-rate
+extrapolation, not by simulation (a year at 240 Hz is 7.6 × 10⁹ steps), in under 12 s headless, the skip itself under
+1 ms.
+
+**Decision.** `kn-stress` gains DW3 and a time-skip hook on every crew (`Crew::skip`, nothing by default;
+`Scene::skip`). Each machine's boom luffs live on a row on its root hinge, its hook load at its tip; each 60 Hz frame
+its 400 hot-spots (EN 1993-1-9 categories 71–112, as welded) read the root's bending, the row's moment over the root's
+section modulus, falling along the boom as a cantilever's and raised by a stress concentration of 1 to 2.5. Each duty
+cycle's end keeps each hot-spot's damage rate, counts the hoses' pressure spike and turns the bearings. The skip
+advances, in closed form over twelve monthly segments at the working share (inland 8 h a day on weekdays; on the
+quay three shifts every day), the Miner sums, the bearings, the hoses' heat ageing, the filters' loading and the paint
+and steel's corrosion (C5 on the quay, C4 inland). Hose impulses are counted live only. A hot-spot that breaks through
+lets its boom go: its root is given no strength and the world breaks it.
+
+**Effect.** Two minutes live and a year skipped take about 9 s; the skip about 1.0–1.5 ms (target 1 ms). A year
+leaves 19 visible cracks and one fracture on the hardest-worked quay cranes, whose boom then falls, and about 0.15 mm
+of corrosion on the coast. Live, its damage time is 0.21 ms at ×1 (allowed 1.2), worst 1.15 ms (2.2), and its hash is
+the same on one thread and ten. Its ×8/×1 ratio is 25 against 8.7 (5.2 ms at ×8, inside its 10.4), the hot-spots'
+samples losing the cache as they grow: speed work at the end of Phase 1.

@@ -88,6 +88,14 @@ pub struct Count {
     pub failing: usize,
     /// Cables whose insulation has broken down.
     pub insulation: usize,
+    /// Fatigue hot-spots with a visible crack.
+    pub cracked: usize,
+    /// Fatigue hot-spots broken through.
+    pub fractured: usize,
+    /// The deepest corrosion loss, mm.
+    pub corroded: f64,
+    /// The highest Miner sum of any hot-spot.
+    pub miner: f64,
 }
 
 /// A crew of damaged or wearing things in a shared world.
@@ -98,6 +106,10 @@ pub trait Crew: Send + Sync {
     fn load(&mut self, world: &mut World, step: &Step) -> f64;
     /// Reads back what the world did over the step.
     fn settle(&mut self, world: &World, step: &Step);
+    /// Skips `elapsed` of calendar time in closed form (a fatigue or corrosion time skip); nothing by default.
+    fn skip(&mut self, elapsed: Seconds) {
+        let _ = elapsed;
+    }
     /// Adds its state to `h` after the world's.
     fn hash(&self, world: &World, h: &mut Hasher);
     /// Adds what its things did to `out`.
@@ -167,6 +179,15 @@ impl Scene {
         split.damage += started.elapsed().as_secs_f64() * 1e3;
         self.steps += 1;
         split
+    }
+
+    /// Skips `elapsed` of calendar time for every crew; gives the time it took, ms.
+    pub fn skip(&mut self, elapsed: Seconds) -> f64 {
+        let started = Instant::now();
+        for crew in &mut self.crews {
+            crew.skip(elapsed);
+        }
+        started.elapsed().as_secs_f64() * 1e3
     }
 
     /// One 60 fps frame: its four steps.

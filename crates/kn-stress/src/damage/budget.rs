@@ -1,6 +1,7 @@
 //! The damage-and-wear scenes and their budgets (`damage-wear.md` §5.1, §5.2): the damage and wear crates' own time a
 //! 60 fps frame at ×1, its worst frame, and the scaling targets.
 
+use super::cranes::dw3;
 use super::crew::Scene;
 use super::fires::dw5;
 use super::fleet::dw4;
@@ -80,9 +81,10 @@ impl DamageKind {
     #[must_use]
     pub fn scene(self, scale: u32) -> Option<Scene> {
         match self {
+            Self::Fatigue => Some(dw3(scale)),
             Self::Wear => Some(dw4(scale)),
             Self::Fire => Some(dw5(scale)),
-            Self::Collapse | Self::PileUp | Self::Fatigue | Self::Everything => None,
+            Self::Collapse | Self::PileUp | Self::Everything => None,
         }
     }
 }

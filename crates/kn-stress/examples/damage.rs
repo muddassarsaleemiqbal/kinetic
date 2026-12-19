@@ -1,8 +1,27 @@
 //! The damage-and-wear scenes (`damage-wear.md` §5): `cargo run --release -p kn-stress --example damage -- dw5`
 //! measures a scene at ×1, 2, 4 and 8 against its budget and checks its hash on one thread and ten; `-- dw5 watch 1
-//! 300` (scale, seconds) prints what happens every ten seconds instead.
+//! 300` (scale, seconds) prints what happens every ten seconds instead, and `-- dw3 year 1 120` runs it live for two
+//! minutes, then skips a year.
 
-use kn_stress::damage::{DamageKind, bench};
+use kn_stress::damage::{DamageKind, YEAR, bench};
+use kn_units::Seconds;
+
+/// Runs `kind` at `scale` live for `seconds`, then skips a year in closed form, and prints what each left.
+fn year(kind: DamageKind, scale: u32, seconds: u32) {
+    let Some(mut scene) = kind.scene(scale) else { return };
+    let started = std::time::Instant::now();
+    for _ in 0..seconds * 60 {
+        let _ = scene.frame();
+    }
+    let live = started.elapsed().as_secs_f64();
+    println!("live {seconds} s in {live:.2} s: {:?}", scene.count());
+    let skip = scene.skip(Seconds::new(YEAR));
+    println!("a year skipped in {skip:.3} ms ({:.2} s in all): {:?}", live + skip / 1e3, scene.count());
+    for _ in 0..60 {
+        let _ = scene.frame();
+    }
+    println!("a second after: {:?}", scene.count());
+}
 
 /// Prints what happens in `kind` at `scale` every ten seconds for `seconds`.
 fn watch(kind: DamageKind, scale: u32, seconds: u32) {
@@ -24,6 +43,11 @@ fn main() {
         eprintln!("usage: damage <dw1..dw6> [watch <scale> <seconds>]");
         return;
     };
+    if args.get(2).map(String::as_str) == Some("year") {
+        let scale = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
+        year(kind, scale, args.get(4).and_then(|s| s.parse().ok()).unwrap_or(120));
+        return;
+    }
     if args.get(2).map(String::as_str) == Some("watch") {
         let scale = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
         watch(kind, scale, args.get(4).and_then(|s| s.parse().ok()).unwrap_or(60));
