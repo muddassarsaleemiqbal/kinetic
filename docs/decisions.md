@@ -17666,3 +17666,37 @@ own curve puts it 0.24 % under the hand figure), and the gauge reads 149.636 bar
 
 **Estimates (no public source in hand):** the gauge hose's size and the gauge's 2 mL; the relief's 142.5 bar setting is
 chosen to put the line at 150 bar.
+
+## 432. PER-13 (b) in the world: pushing a rolling pickup on concrete and on ice (plan 1.34, part 14) (2026-12-19)
+
+**Context.** §419 put PER-13 (b) at law level (`kn-person-interact`'s `push`: the lesser of the muscles' 250 N
+sustained and the boots' `μ N`). In the world the person must lean into the push. Otherwise the hands' reaction tips
+the body back.
+
+**Decision** (`kn-couple-person`'s `brace`).
+- **The push's equilibrium.** Standing still and pushing at height `h` with force `F`, the weight and the ground's push
+  turn the other way about the centre of pressure: `W (x − p) = F h`. `Person::brace` moves the standing law's
+  equilibrium `F h / W` ahead, as an accelerating support's is moved (§342). The law's centre of pressure is taken from
+  `ξ − shift`, its quiet-stance point moves `shift` on, and a step is called only past the soles' reach from the moved
+  equilibrium. The move follows the push asked, low-passed at 2 Hz, up to 0.35 m.
+- **The lean leads, the push follows.** Each hand pushes half of what the lean the body has reached holds,
+  `W (x − x_q) / h` (`x_q` the quiet-stance point), up to its half of the push asked. The arms' drives are fed that push
+  back on the palm (`Posture::hands`), so they drive the palm in with it. Each palm is a press (§430's one push-only row)
+  capped at half the asked push. A push asked over a second, the lean following it, tipped the body back off its toes:
+  at 143 N the centre of mass had moved only 9 cm and the boots slid. Feeding the arms the presses' own measured force
+  made the push come and go once a second.
+- **The pickup** is a 1,500 kg body on a slider from a fixed rail, held from rolling by a row that sticks up to its
+  rolling resistance and slips at it once pushed harder: `C_rr m g` = 191 N with `C_rr` = 0.013 (Wong 2008, §1.2, a
+  car's tyres on concrete). No rolling-pickup rig is built from `kn-couple-machines` here. The floor's friction is set
+  so that the boot pair's (the geometric mean, §345) is 0.80 or 0.10.
+
+**Checked** (240 Hz; the person 0.45 m behind the tailgate, the palms at 1.0 m, 0.4 m apart; asked the muscles' 250 N
+over 1 s and held 3 s). Concrete: the push 250.0 N over the last 2 s, the pickup rolled 0.286 m, the boots did not
+slide, no step. Ice, asked the same: the boots slid once the ground's push on them reached its friction limit (77.58 N
+against `μ N` = 77.59 N), the hands then pushing 59.5 N (the body leaning in took the rest). The pickup did not move,
+and the person stepped and fell.
+
+**Left.** The person does not walk after the pickup: the arms and the lean carry the 0.29 m it rolled in 3 s. A push
+on ice held at the law's 78 N without sliding is not checked.
+
+**Estimates (no public source in hand):** the brace's 2 Hz and 0.35 m; the pickup's box.

@@ -307,6 +307,14 @@ impl Press {
         world.external_row_force(self.row).unwrap_or(0.0)
     }
 
+    /// The press's reaction on the hand, at the fingertip, world: what the hand's drives must hold
+    /// ([`crate::hold::Posture::hands`]).
+    #[must_use]
+    pub fn load(&self, world: &World) -> Option<(DVec3, DVec3)> {
+        let at = world.pose(self.hand)?.transform_point(self.on_hand);
+        Some((at, -self.into * self.force(world)))
+    }
+
     /// Takes the finger away.
     pub fn release(&self, world: &mut World) {
         world.remove_external_row(self.row);

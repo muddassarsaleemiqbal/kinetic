@@ -11,6 +11,7 @@ mod lean;
 mod probe;
 mod push;
 mod stand;
+mod truck;
 mod uneven;
 mod walk;
 mod water;

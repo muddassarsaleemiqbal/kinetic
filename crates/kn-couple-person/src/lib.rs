@@ -4,6 +4,7 @@
 //!   rest, standing on level or sloping ground, each joint driven by implicit spring-and-damper rows clamped to a
 //!   person's strength (§1.4), its segments in one collision group.
 //! - [`belt`]: the seat belt's two webbing rows on a seated occupant, one-sided and load-limited.
+//! - [`brace`]: leaning into a push the hands give, the boots' friction taking it.
 //! - [`getup`]: getting up from lying face down onto hands and feet, through the drives alone (§4.4).
 //! - [`ground`]: the boot's sinkage in soft soil and snow, by `kn-terrain-soil`'s Bekker–Reece law.
 //! - [`hands`]: an arm reaching a grip by `kn-person-interact`'s reach, and a grasp holding the hand to a control
@@ -28,6 +29,7 @@
 //! The balance laws are `kn-person-balance`'s; this crate senses the bodies, asks the laws, and sets the rows.
 
 pub mod belt;
+pub mod brace;
 pub mod fall;
 pub mod getup;
 pub mod ground;

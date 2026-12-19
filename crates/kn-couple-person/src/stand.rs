@@ -118,7 +118,8 @@ impl Person {
         // On a support that accelerates, the lean over the resting centre of pressure: `ξ* = x_rest + a_ff / ω²`,
         // and the law `p = ξ − a_ff/ω² − ξ̇*/ω + k (ξ − ξ*)` (§342).
         let dt = world.settings().step.value();
-        let shift = self.support.feed.dot(heading) / (omega * omega);
+        // A push the hands brace against moves the equilibrium as a support's acceleration does ([`crate::brace`]).
+        let shift = self.support.feed.dot(heading) / (omega * omega) + self.brace;
         let rate = if dt > 0.0 { (shift - self.support.shift) / dt } else { 0.0 };
         self.support.shift = shift;
         let target = stance.lead.value() + shift + self.lean;
