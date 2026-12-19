@@ -15,10 +15,13 @@ kn-physics.workspace = true
 kn-person-body.workspace = true
 kn-person-balance.workspace = true
 kn-person-motion.workspace = true
+kn-person-interact.workspace = true
 kn-terrain-soil.workspace = true
 kn-terrain-contact.workspace = true
 
 [dev-dependencies]
+kn-net-core.workspace = true
+kn-net-dc.workspace = true
 kn-terrain.workspace = true
 
 [lints]

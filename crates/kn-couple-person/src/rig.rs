@@ -89,6 +89,9 @@ pub struct Person {
     pub(crate) getup: Option<f64>,
     /// A drop's landing under way ([`crate::land`]).
     pub(crate) drop: Option<crate::land::Phase>,
+    /// An item carried in the hands and its mass, kg, counted in the centre of mass the balance laws hold
+    /// ([`Person::carry`]).
+    pub(crate) carried: Option<(BodyId, f64)>,
     /// A walk under way ([`crate::walk`]).
     pub(crate) walk: Option<crate::walk::Walk>,
     /// How far ahead of the quiet-stance point the standing law leans the capture point, m: a walk's launch.
@@ -209,6 +212,7 @@ impl Person {
             drop: None,
             walk: None,
             lean: 0.0,
+            carried: None,
         };
         person.add_stops(world);
         Ok(person)
@@ -232,7 +236,7 @@ impl Person {
         self.joints.get(joint.index()).copied()
     }
 
-    /// The whole body's centre of mass and its velocity, world.
+    /// The whole body's centre of mass and its velocity, world, with what it carries.
     #[must_use]
     pub fn centre_of_mass(&self, world: &World) -> (DVec3, DVec3) {
         self.centre_of(world, |_| true)
@@ -255,7 +259,26 @@ impl Person {
                 m += mass;
             }
         }
+        if let Some((b, mass)) = self.carried
+            && let (Some(p), Some((lin, _))) = (world.pose(b), world.velocity(b))
+        {
+            x += p.position * mass;
+            v += lin * mass;
+            m += mass;
+        }
         if m > 0.0 { (x / m, v / m) } else { (DVec3::ZERO, DVec3::ZERO) }
+    }
+
+    /// Counts `item` (a body and its mass) as carried: its mass joins the centre of mass the balance laws hold and
+    /// the weight the feet carry (`person-motion-interaction.md` §3.3); none puts it down.
+    pub fn carry(&mut self, item: Option<(BodyId, kn_units::Kilograms)>) {
+        self.carried = item.map(|(b, m)| (b, m.value()));
+    }
+
+    /// The carried item's mass, kg (0 carrying nothing).
+    #[must_use]
+    pub fn carried_mass(&self) -> f64 {
+        self.carried.map_or(0.0, |(_, m)| m)
     }
 
     /// The whole body's kinetic energy per kilogram, J/kg.

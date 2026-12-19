@@ -1,0 +1,202 @@
+//! The hands on real controls (`person-motion-interaction.md` §2.2, §3.3): an arm reaching a grip by
+//! `kn-person-interact`'s reach, and a grasp holding the hand to the control through bounded rows.
+//!
+//! - **Reaching.** The arm's seven joints are set to `kn-person-interact`'s solution for the grip (the torso leaning
+//!   past the arm's reach), each joint's drive offset taken from the solved segments' rotations from their rest:
+//!   `offset = R_p,spawn⁻¹ · (P⁻¹ C) · R_p,spawn`, `P` and `C` the parent's and child's rotations from rest in the
+//!   body's frame. The drives then carry the hand there at their strength.
+//! - **Grasping.** Three two-sided spring rows along the world's axes hold the palm's grip point to the control's
+//!   point, stiff and critically damped, each capped: the hand gives at most its cap along each axis, and past it the
+//!   grip slides (a seized lever is pulled at the hand's limit and no harder, never broken). Their reaction is on
+//!   the hand, so what the hand does to the control the control does to the person.
+
+use kn_math::{DQuat, DVec3};
+use kn_person_body::skeleton::Side;
+use kn_person_body::{Joint, Segment};
+use kn_person_interact::reach::{Grip, Reached, Torso, reach};
+use kn_person_motion::limb::{Limb, Refusal};
+use kn_physics::{BodyId, ExternalKind, ExternalRowId, RowSide, World};
+use kn_units::Radians;
+
+use crate::hold::Posture;
+use crate::rig::{Person, SpawnError};
+
+/// A grasp's stiffness along each axis, N/m (estimate, `docs/decisions.md` §420): a hand's grip on a bar a few
+/// millimetres under a hundred newtons.
+const STIFFNESS: f64 = 4.0e4;
+/// Its damping, N·s/m: about critical on the hand's mass.
+const DAMPING: f64 = 4.0e2;
+
+/// A hand holding a control.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grasp {
+    /// The rows along world x, y and z.
+    pub rows: [ExternalRowId; 3],
+    /// The hand.
+    pub hand: BodyId,
+    /// The control.
+    pub control: BodyId,
+    /// The grip point in the hand's frame.
+    pub on_hand: DVec3,
+    /// The held point in the control's frame.
+    pub on_control: DVec3,
+}
+
+/// The arm's joints and segments on a side: shoulder, elbow and wrist; torso, upper arm, forearm and hand.
+fn arm_of(side: Side) -> ([Joint; 3], [Segment; 4]) {
+    match side {
+        Side::Right => (
+            [Joint::ShoulderRight, Joint::ElbowRight, Joint::WristRight],
+            [Segment::Torso, Segment::UpperArmRight, Segment::ForearmRight, Segment::HandRight],
+        ),
+        Side::Left => (
+            [Joint::ShoulderLeft, Joint::ElbowLeft, Joint::WristLeft],
+            [Segment::Torso, Segment::UpperArmLeft, Segment::ForearmLeft, Segment::HandLeft],
+        ),
+    }
+}
+
+impl Person {
+    /// The palm's grip point on `side`, world.
+    #[must_use]
+    pub fn grip_point(&self, world: &World, side: Side) -> Option<DVec3> {
+        let (joints, segments) = arm_of(side);
+        let [_, _, wrist] = joints;
+        let [.., hand] = segments;
+        let pose = world.pose(self.body(hand)?)?;
+        let at = self.anchor(world, wrist)?;
+        let rest = self.spawned.get(hand.index())?;
+        let tip = Limb::arm(&self.layout).tip_of(side);
+        Some(at + pose.rotation * (rest.inverse() * tip))
+    }
+
+    /// The torso the `side` arm reaches from, as `kn-person-interact` takes it: its rotation since the spawn, the
+    /// lumbar joint and the shoulder, world.
+    #[must_use]
+    pub fn torso(&self, world: &World, side: Side) -> Option<Torso> {
+        let (joints, _) = arm_of(side);
+        let [shoulder, ..] = joints;
+        let now = world.pose(self.body(Segment::Torso)?)?.rotation;
+        let spawn = *self.spawned.get(Segment::Torso.index())?;
+        Some(Torso {
+            rotation: now * spawn.inverse(),
+            lumbar: self.anchor(world, Joint::Lumbar)?,
+            shoulder: self.anchor(world, shoulder)?,
+        })
+    }
+
+    /// Sets the `side` arm's joints in `posture` to reach `grip` (world), leaning the torso by at most `most_lean`
+    /// rad past the arm's reach.
+    ///
+    /// # Errors
+    ///
+    /// A grip out of reach, too near, or past the arm's ranges: the posture is left as it was.
+    pub fn reach_posture(
+        &self,
+        world: &World,
+        side: Side,
+        grip: &Grip,
+        most_lean: Radians,
+        posture: &mut Posture,
+    ) -> Result<Reached, Refusal> {
+        let torso = self.torso(world, side).ok_or(Refusal::Limits { excess: Radians::new(f64::INFINITY) })?;
+        let arm = Limb::arm(&self.layout);
+        let reached = reach(&arm, side, &torso, grip, most_lean)?;
+        let (joints, segments) = arm_of(side);
+        let rotations = [DQuat::IDENTITY, reached.arm.upper, reached.arm.lower, reached.arm.end_rotation];
+        for (k, joint) in joints.iter().enumerate() {
+            let (Some(parent), Some(p), Some(c)) =
+                (segments.get(k), rotations.get(k).copied(), rotations.get(k + 1).copied())
+            else {
+                continue;
+            };
+            let Some(spawn) = self.spawned.get(parent.index()).copied() else { continue };
+            if let Some(o) = posture.offsets.get_mut(joint.index()) {
+                *o = spawn.inverse() * (p.inverse() * c) * spawn;
+            }
+        }
+        if reached.lean != DQuat::IDENTITY
+            && let (Some(spawn), Some(o)) =
+                (self.spawned.get(Segment::Pelvis.index()).copied(), posture.offsets.get_mut(Joint::Lumbar.index()))
+        {
+            *o = spawn.inverse() * reached.lean * spawn;
+        }
+        Ok(reached)
+    }
+
+    /// Grasps `control` at the world point `at` with the `side` hand, each world axis's row capped at `caps` (N).
+    ///
+    /// # Errors
+    ///
+    /// A hand or control the world does not have.
+    pub fn grasp(
+        &self,
+        world: &mut World,
+        side: Side,
+        control: BodyId,
+        at: DVec3,
+        caps: [f64; 3],
+    ) -> Result<Grasp, SpawnError> {
+        let (_, [.., hand]) = arm_of(side);
+        let hand = self.body(hand).ok_or(SpawnError::Body)?;
+        let grip = self.grip_point(world, side).ok_or(SpawnError::Body)?;
+        let (ph, pc) = (world.pose(hand).ok_or(SpawnError::Body)?, world.pose(control).ok_or(SpawnError::Body)?);
+        let mut rows = Vec::with_capacity(3);
+        for (axis, cap) in [DVec3::X, DVec3::Y, DVec3::Z].into_iter().zip(caps) {
+            let sides = [
+                RowSide::Body { body: hand, force: axis, point: grip, moment: DVec3::ZERO },
+                RowSide::Body { body: control, force: -axis, point: at, moment: DVec3::ZERO },
+            ];
+            let kind = ExternalKind::Compliant {
+                stiffness: STIFFNESS,
+                damping: DAMPING,
+                position: (grip - at).dot(axis),
+                least: -cap,
+                most: cap,
+            };
+            rows.push(world.add_external_row(&sides, kind).map_err(|_| SpawnError::Joint)?);
+        }
+        let rows: [ExternalRowId; 3] = rows.try_into().map_err(|_| SpawnError::Joint)?;
+        Ok(Grasp {
+            rows,
+            hand,
+            control,
+            on_hand: ph.inverse().transform_point(grip),
+            on_control: pc.inverse().transform_point(at),
+        })
+    }
+}
+
+impl Grasp {
+    /// How far the grip point has slid from the held point, m.
+    #[must_use]
+    pub fn slip(&self, world: &World) -> f64 {
+        match (world.pose(self.hand), world.pose(self.control)) {
+            (Some(h), Some(c)) => (h.transform_point(self.on_hand) - c.transform_point(self.on_control)).length(),
+            _ => f64::INFINITY,
+        }
+    }
+
+    /// The rows' forces on the hand, world, N.
+    #[must_use]
+    pub fn force(&self, world: &World) -> DVec3 {
+        let [x, y, z] = self.rows.map(|r| world.external_row_force(r).unwrap_or(0.0));
+        DVec3::new(x, y, z)
+    }
+
+    /// A carried weight's share `weight` (N) on the hand at its grip point, world, for the drives' static torques
+    /// ([`crate::hold::Posture::hands`]): the weight the carrier knows it holds, not the rows' force this step, which
+    /// fed back into the drives pushed the load away (`docs/decisions.md` §420).
+    #[must_use]
+    pub fn load(&self, world: &World, weight: f64) -> Option<(DVec3, DVec3)> {
+        let at = world.pose(self.hand)?.transform_point(self.on_hand);
+        Some((at, DVec3::NEG_Y * weight))
+    }
+
+    /// Lets go.
+    pub fn release(&self, world: &mut World) {
+        for r in self.rows {
+            world.remove_external_row(r);
+        }
+    }
+}

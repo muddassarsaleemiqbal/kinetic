@@ -4,7 +4,7 @@
 //! For a joint whose child's subtree hangs free (the trunk, the head, an arm, a swinging leg), the torque on the child
 //! is minus gravity's moment on that subtree about the joint. For a leg joint whose foot stands, the ground's push
 //! on that foot (its share of the weight, through its centre of pressure) is added to the subtree's loads, and the
-//! foot's own weight is taken at its ankle: the ground under the foot carries the foot's moment about the ankle, the
+//! foot's own weight is taken at its ankle (and a load a hand holds, at its grip): the ground under the foot carries the foot's moment about the ankle, the
 //! ankle's pitch drive being slack and the balance torque passing from the ground to the shank ([`crate::hold`]), so
 //! the leg feels the foot's weight only as a load through the ankle.
 
@@ -28,6 +28,18 @@ impl Person {
     /// feet's supports `feet` (left, right) where they stand.
     #[must_use]
     pub fn static_torques(&self, world: &World, feet: &[Option<Support>; 2]) -> [DVec3; 14] {
+        self.static_torques_with(world, feet, &[None; 2])
+    }
+
+    /// [`Person::static_torques`] with a load on each hand (left, right): its point and its force on the hand,
+    /// world.
+    #[must_use]
+    pub fn static_torques_with(
+        &self,
+        world: &World,
+        feet: &[Option<Support>; 2],
+        hands: &[Option<(DVec3, DVec3)>; 2],
+    ) -> [DVec3; 14] {
         let g = world.settings().gravity;
         let mut out = [DVec3::ZERO; 14];
         let centres: Vec<Option<DVec3>> =
@@ -57,6 +69,13 @@ impl Person {
                     && beyond(*foot, *joint)
                 {
                     moment += (sp.at - a).cross(DVec3::Y * sp.load);
+                }
+            }
+            for (hand, load) in [Segment::HandLeft, Segment::HandRight].iter().zip(hands) {
+                if let Some((at, force)) = load
+                    && beyond(*hand, *joint)
+                {
+                    moment += (*at - a).cross(*force);
                 }
             }
             *slot = -moment;

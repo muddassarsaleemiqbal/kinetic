@@ -5,6 +5,8 @@
 //!   person's strength (§1.4), its segments in one collision group.
 //! - [`getup`]: getting up from lying face down onto hands and feet, through the drives alone (§4.4).
 //! - [`ground`]: the boot's sinkage in soft soil and snow, by `kn-terrain-soil`'s Bekker–Reece law.
+//! - [`hands`]: an arm reaching a grip by `kn-person-interact`'s reach, and a grasp holding the hand to a control
+//!   through capped rows.
 //! - [`hold`]: a posture held through those rows: each joint's target, or the shanks' world rotation for the ankles;
 //!   a standing ankle's balance torque passed from the shank to the ground.
 //! - [`land`]: landing a drop: crouched in the air, the knees giving under a set ground force, standing back up.
@@ -27,6 +29,7 @@
 pub mod fall;
 pub mod getup;
 pub mod ground;
+pub mod hands;
 pub mod hold;
 pub mod land;
 pub mod lean;

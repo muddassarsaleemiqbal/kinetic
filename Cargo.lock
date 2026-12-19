@@ -3695,8 +3695,11 @@ version = "0.1.0"
 dependencies = [
  "kn-geom",
  "kn-math",
+ "kn-net-core",
+ "kn-net-dc",
  "kn-person-balance",
  "kn-person-body",
+ "kn-person-interact",
  "kn-person-motion",
  "kn-physics",
  "kn-terrain",

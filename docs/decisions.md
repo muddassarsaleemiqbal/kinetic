@@ -17319,3 +17319,42 @@ the reduced climber only. The design's "0.05–0.28 m" lean band is read as up t
 **Estimates (no public source in hand):** the band middles above (the bands are the design's); the four DLS steps and
 0.995 aim; the wheel's 70° stagger and 0.25 s re-grip; the climber's 0.15 s move, 1.25 margin, 0.25 m hang, 1.4 m
 hand height and 1.0 m gust height; the gust's 0.7 m² drag area.
+
+## 420. The hands in the world: the arm set by the reach, a grasp of three capped rows, carried weight in the balance (plan 1.34, part 6) (2026-12-18)
+
+**Context.** PER-10, PER-13 (a) and PER-14 ask for hands on real things in the world: a lever drawn through its
+stroke with the hand locked to the knob and a seized one pulled at the hand's limit, a crate's weight on the feet,
+a meter's probe on a live terminal; plan 1.34 asks the hands to track controls within 3 mm. No catalogue control
+(`lever`, `steering_wheel`, `push_button`) exists in the machines crates yet, and `kn-couple-machines` has no handle
+a hand can take, so the tests stand in a hinged bar on a post and a fixed terminal post (recorded here as the
+task asks).
+
+**Decision** (`kn-couple-person`'s `hands`).
+- **Reaching.** `Person::reach_posture` sets the arm's three joints, and a leaned lumbar, to `kn-person-interact`'s
+  solution: each drive's offset is `R_p,spawn⁻¹ (P⁻¹ C) R_p,spawn`, `P` and `C` the solved parent's and child's
+  rotations from rest in the body's frame, the torso's rotation since the spawn as its frame. The drives then carry the
+  hand there at their own gains and strength: from standing, within about 17 mm (the 2.5 Hz drives of §345).
+- **Grasping.** `Person::grasp` holds the palm's grip point to a point on the control by three two-sided spring rows
+  along the world's axes (40 kN/m, 400 N·s/m: a few millimetres under a hundred newtons), each capped (the hand's
+  pull along the pull, the pull-off strength across). The rows start from the hand's actual offset, so the hand closes
+  on the grip over about 0.1 s. Their reaction is on the hand.
+- **Carrying.** `Person::carry` counts a carried body's mass in the centre of mass the balance laws hold and in the
+  weight the ankles' law shares: without it the crate's moment tipped the person into a capture step. The arms' drives
+  are fed forward the carried weight at each grip (`Posture::hands`, through the static torques); fed the rows' own
+  measured force instead, the drives pushed the crate away.
+
+**Checked.**
+- PER-10 (a): a 1 kg lever on a 20 N return spring, its knob 0.45 m ahead of the right shoulder, drawn through 40° over
+  2 s: the grip within 0.40 mm of the knob once closed, the lever at 39.5° (its stop 40°), no step. (b) The same lever
+  welded: the pull's row at 150.00 N, its cap, and no more; everything finite; the person steps once, pulled forward.
+- PER-13 (a): a 25 kg crate taken in both hands off a stand and held: the feet's load from 784.5 N to 1030.6 N, up
+  246.1 N against `m g` = 245.2 N (+0.4 %), no step.
+- PER-14: the probe's tip on a terminal 0.5 m ahead within 0.23 mm once mated; across `kn-net-dc`'s DC-01 battery
+  the 10 MΩ meter reads 12.7200 V with the lamp off and 12.6726 V lit (the battery's own resistance); a terminal
+  1.5 m away is refused and nothing is read.
+
+**Left.** A hand reaching free (before it grasps) is about 17 mm off its target: the 3 mm holds for a hand on a control,
+through the grasp. The steering wheel and buttons in the world, the gauge on `kn-net-fluid`'s test point (HYD-03),
+PER-13 (b)'s push on a rolling truck and PER-11's seat loads and PER-06 (b)'s belt in the world are not done.
+
+**Estimates (no public source in hand):** the grasp's stiffness and damping; the 0.1 s the hand takes to close.

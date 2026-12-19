@@ -38,6 +38,10 @@ pub struct Posture {
     /// Each foot's support, left then right, where it stands: its share of the weight through its centre of
     /// pressure, for the drives' static torques ([`crate::statics`]).
     pub feet: [Option<Support>; 2],
+    /// A load on each hand, left then right, where one is held: the point it acts at and its force on the hand,
+    /// world, N (a grasped control's or a carried item's, [`crate::hands::Grasp::load`]), fed forward to the arms'
+    /// and the trunk's drives with gravity ([`crate::statics`]).
+    pub hands: [Option<(DVec3, DVec3)>; 2],
     /// Whether each leg swings free, left then right: its hip, knee and ankle then move the leg alone, on the
     /// swing's gains ([`crate::Gain::swinging`]).
     pub free: [bool; 2],
@@ -56,6 +60,7 @@ impl Default for Posture {
             soles: [None; 2],
             ankle_torques: [None; 2],
             feet: [None; 2],
+            hands: [None; 2],
             free: [false; 2],
             stiffness: 1.0,
             damping_ratio: 1.0,
@@ -79,7 +84,7 @@ impl Person {
     /// caps change, its axis has turned with the parent, or the position it carries has strayed from the error:
     /// setting a row restarts its solve, and setting all of them every step kept a standing body creeping.
     pub fn hold(&mut self, world: &mut World, posture: &Posture) {
-        let statics = self.static_torques(world, &posture.feet);
+        let statics = self.static_torques_with(world, &posture.feet, &posture.hands);
         for (joint, torque) in Joint::ALL.iter().zip(statics) {
             self.hold_joint(world, *joint, posture, torque);
         }

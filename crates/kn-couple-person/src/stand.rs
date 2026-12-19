@@ -124,7 +124,7 @@ impl Person {
         let target = stance.lead.value() + shift + self.lean;
         let p = det::clamp(xi - shift - rate / omega + GAIN * (xi - target), heel, toe);
         let (shares, offsets) = self.across_feet(world, heading, (ankles, com, rel, omega));
-        let weight = stance.mass.value() * G;
+        let weight = (stance.mass.value() + self.carried_mass()) * G;
         let ankle = [self.ankle(world, Joint::AnkleLeft), self.ankle(world, Joint::AnkleRight)];
         let across = DVec3::Y.cross(heading);
         // Each foot's centre of pressure: `p` along the heading from the ankles' midpoint, and across, under its own
