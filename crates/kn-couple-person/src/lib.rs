@@ -3,6 +3,7 @@
 //! - [`rig`]: the fifteen segments of `kn-person-body` as one `kn-physics` tree rooted at the pelvis, spawned at
 //!   rest, standing on level or sloping ground, each joint driven by implicit spring-and-damper rows clamped to a
 //!   person's strength (§1.4), its segments in one collision group.
+//! - [`belt`]: the seat belt's two webbing rows on a seated occupant, one-sided and load-limited.
 //! - [`getup`]: getting up from lying face down onto hands and feet, through the drives alone (§4.4).
 //! - [`ground`]: the boot's sinkage in soft soil and snow, by `kn-terrain-soil`'s Bekker–Reece law.
 //! - [`hands`]: an arm reaching a grip by `kn-person-interact`'s reach, and a grasp holding the hand to a control
@@ -26,6 +27,7 @@
 //!
 //! The balance laws are `kn-person-balance`'s; this crate senses the bodies, asks the laws, and sets the rows.
 
+pub mod belt;
 pub mod fall;
 pub mod getup;
 pub mod ground;

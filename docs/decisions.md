@@ -17358,3 +17358,27 @@ through the grasp. The steering wheel and buttons in the world, the gauge on `kn
 PER-13 (b)'s push on a rolling truck and PER-11's seat loads and PER-06 (b)'s belt in the world are not done.
 
 **Estimates (no public source in hand):** the grasp's stiffness and damping; the 0.1 s the hand takes to close.
+
+## 421. PER-06 (b): the seat belt as two one-sided, load-limited webbing rows on the reduced seated body (plan 1.34, part 7) (2026-12-18)
+
+**Context.** PER-06 (b) asks a 36 km/h (10 m/s) stop at 20 g over 50 ms: belted (UN ECE R16) the occupant stays in
+the seat with HIC₁₅ under 300, unbelted it slides forward into the dash. §3.1 (step 6) makes a seated person one
+rigid body with the occupant's mass, held by the belt's unilateral rows; step 4 gives the webbing's 8–12 %
+elongation at a 2–6 kN load limiter.
+
+**Decision** (`kn-couple-person`'s `belt`). `buckle` adds a lap row and a diagonal's row from points on the occupant
+to the cab, along the cab's forward axis: each a spring and damper on the occupant's forward travel in the cab, its
+force within [−4 kN, 0] (pulling back only, at most the limiter's middle 4 kN), its stiffness the limiter's force over
+10 % of a 1.2 m webbing (33 kN/m). The retractor's lock (above 0.45 g) is taken as locked from the buckle on. The
+seated occupant in the test is a box of the reference person's mass (80 kg) on a seat cushion, its back on a backrest,
+the dash 0.46 m ahead of its front.
+
+**Checked** (240 Hz): a 1,490 kg cab, seat, backrest and dash welded, at 10 m/s, stopped at 20 g over 50 ms. Belted:
+the occupant goes 0.267 m forward in the cab and stops short of the dash, both webbings at the limiter's 4 kN, HIC₁₅
+24, peak 35.9 g. Unbelted: it slides 0.486 m into the dash, HIC₁₅ 728, peak 166.5 g.
+
+**Left.** The occupant is a box, not the fifteen-body tree seated (the design's promotion to the full body on a belt
+event above 0.45 g is not done), so the head's own acceleration is the body's; HIC₁₅ is read from it.
+
+**Estimates (no public source in hand):** the 1.2 m webbing and its 1 kN·s/m damping; the seat's 0.5 friction; the
+limiter and stretch as the middles of the design's bands.
