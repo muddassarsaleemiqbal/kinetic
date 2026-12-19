@@ -1,0 +1,20 @@
+[package]
+name = "kn-couple-impact"
+version = "0.1.0"
+description = "Impacts made real in the world: a crush zone's folding tubes as a crush row on its body against what it strikes, its cap the tubes' rate-strengthened mean force stage by stage, and the work it takes counted."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-impact.workspace = true
+kn-math.workspace = true
+kn-net-core.workspace = true
+kn-net-dc.workspace = true
+kn-net-fluid.workspace = true
+kn-physics.workspace = true
+kn-units.workspace = true
+
+[lints]
+workspace = true

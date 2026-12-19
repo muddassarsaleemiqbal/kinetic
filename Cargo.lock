@@ -3648,6 +3648,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-couple-impact"
+version = "0.1.0"
+dependencies = [
+ "kn-impact",
+ "kn-math",
+ "kn-net-core",
+ "kn-net-dc",
+ "kn-net-fluid",
+ "kn-physics",
+ "kn-units",
+]
+
+[[package]]
 name = "kn-couple-lod"
 version = "0.1.0"
 dependencies = [

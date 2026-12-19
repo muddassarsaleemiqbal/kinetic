@@ -17097,3 +17097,30 @@ temperature-dependent specific heat. IMP-07 is checked against the hand value fr
 (about 133 s in 40 m³) and a 34 % CO₂ flood at 60 s putting it out within 30 s. The beam's sag in the world, the
 plume's heat into neighbouring parts and ignition from hot surfaces and sparks wait for the fire's coupling into the
 world.
+
+## 414. A crush zone in the world: the crush row, its energy audit, and what it folds into (plan 1.27 part 3) (2026-12-19)
+
+**Context.** Plan 1.27 asks for a 56 km/h barrier crash that conserves energy within 1 % (IMP-02) and for a rail that
+folds through the radiator and the starter cable to blow a real fuse and drain real coolant (IMP-06). The solver
+already has a crush row (`ExternalKind::Crush`, capped while stroke is left, rigid after); nothing yet set it from a
+vehicle's tubes.
+
+**Decision.** A new crate `kn-couple-impact` (couple, rank 21, no Bevy). A `Zone` is a tip on a body and a list of
+stages, each a `kn-impact` tube of a length (a crash box, then the rail behind it). Before each step it sets its row
+against a rigid `Barrier`: touching once the tip, less the depth already folded, reaches it; capped at the current
+stage's mean force at the tip's closing speed by Cowper–Symonds; with the stroke left in all stages. After the step
+it adds the row's work as its impulse times the mean of the tip's closing speeds before and after (exact for one
+row, §2.1 of the design), the cap's share within the stroke that was left to the crush and the rest to the rigid
+stop, so a stop inside one step is counted too. An `Intrusion` sits a depth behind the tip: struck once the zone has
+folded that far, a cable closes a switch to earth in its DC network and a core opens a sharp-edged orifice to the
+atmosphere in its fluid network. The tubes fold at their mean force; the first fold's 1.65× peak is left out until a
+scene needs it.
+
+**Effect.** IMP-02 passes: a 1500 kg car on two 80 × 80 × 2 mm boxes and 100 × 100 × 3 mm rails takes 75.0 kJ at
+10 m/s and 182.5 kJ at 56 km/h into its tubes, the work and what is left moving adding to the start within 0.1 %; at
+56 km/h the pulse lasts 67 ms and peaks at 33 g, inside Campbell's band; at 25 m/s the tubes bottom out and the stop
+takes the rest, still within 1 %. IMP-06 passes as a causal chain: core holed at 50 mm, cable pinched at 100 mm, the
+fuse blowing only after, the coolant draining and its head falling. How fast it drains is the network's: under
+0.2 bar the orifice's fixed laminar transition leaks about a quarter of the square-root law (issue #142). The dented
+collider (`DeformCage`, `update_sub_collider`), a crush between two bodies, and the fire's coupling into the world
+(plume heat, a heated beam's sag, ignition from hot surfaces, sparks and lightning) are the rest of 1.27.
