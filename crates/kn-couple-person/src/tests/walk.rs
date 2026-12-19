@@ -193,7 +193,8 @@ fn flight(
     }
 }
 
-/// PER-05 in the world: up 180 mm stairs on 280 mm treads at 0.6 m/s.
+/// PER-05 in the world: up 180 mm stairs on 280 mm treads at 0.6 m/s. Measured (`docs/decisions.md` §416): the
+/// person falls at the first riser, the centre of mass at (0.80, 0.23) m after 8 s, the pelvis down to 0.21 of standing.
 #[test]
 #[ignore = "the walk does not climb yet: docs/decisions.md §416"]
 fn per05_climbs_180_stairs() {
