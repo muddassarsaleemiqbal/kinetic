@@ -4,9 +4,9 @@
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
-use kn_stress::damage::Count;
+use kn_stress::damage::{Count, Fighting, FireBay, Scene};
 
-use crate::sim::Lab;
+use crate::sim::{Lab, Rig};
 
 /// Lines the panel holds.
 const LINES: usize = 10;
@@ -89,8 +89,8 @@ fn allowed(lab: &Lab) -> f64 {
     }
 }
 
-/// The panel's lines.
-fn lines(lab: &Lab) -> Vec<(String, Color)> {
+/// Bench 6's lines.
+fn scene_lines(lab: &Lab, scene: &Scene) -> Vec<(String, Color)> {
     let frames = &lab.frames;
     let [damage, worst] = avg_worst(frames.iter().map(|f| f.damage));
     let [physics, _] = avg_worst(frames.iter().map(|f| f.physics));
@@ -98,7 +98,7 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
     let budget = lab.kind.budget();
     let (average, most) = (allowed(lab), budget.worst);
     let tone = |pass: bool| if pass { GREEN } else { RED };
-    let world = lab.scene.world();
+    let world = scene.world();
     let mut out = vec![
         (
             format!(
@@ -106,7 +106,7 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
                 lab.kind.name(),
                 lab.scale,
                 world.bodies().count(),
-                lab.scene.now().value(),
+                scene.now().value(),
                 frames.len()
             ),
             PLAIN,
@@ -120,7 +120,7 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
         out.push((format!("damage worst   {worst:.3} ms\n"), PLAIN));
     }
     out.push((format!("physics {physics:.3} ms, networks {networks:.3} ms\n"), PLAIN));
-    out.push((format!("{}\n", happened(&lab.scene.count())), PLAIN));
+    out.push((format!("{}\n", happened(&scene.count())), PLAIN));
     if let Some((took, days)) = lab.skipped {
         out.push((format!("skipped {days:.0} days in {took:.1} ms\n"), PLAIN));
     }
@@ -129,8 +129,37 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
         let text = format!("{} x{scale}: hash on 1 thread {one:x?}, on 10 {ten:x?}\n", kind.name());
         out.push((text, tone(same)));
     }
-    out.push(("Tab scene  [ ] scale  R rebuild  T 30 days  Y year  H check  F3 panel".to_owned(), PLAIN));
+    out.push(("5 fire bay  Tab scene  [ ] scale  R rebuild  T 30 days  Y year  H check  F3".to_owned(), PLAIN));
     out
+}
+
+/// Bench 5's lines.
+fn fire_lines(lab: &Lab, bay: &FireBay) -> Vec<(String, Color)> {
+    let r = bay.reading();
+    let [frame, worst] = avg_worst(lab.frames.iter().map(|f| f.physics));
+    let fighting = match bay.fighting {
+        Fighting::None => "not fought",
+        Fighting::Powder => "powder on it",
+        Fighting::Carbon => "room flooded with CO2",
+        Fighting::Foam => "foam over the pool",
+    };
+    let fire = if r.burning { format!("burning, {:.2} MW", r.heat) } else { "out".to_owned() };
+    vec![
+        ("Bench 5, fire bay: 1 m2 diesel pool under a loaded portal, 120 m3 room\n".to_owned(), PLAIN),
+        (format!("fire {fire}, {fighting}; oxygen {:.1} %\n", r.oxygen * 100.0), PLAIN),
+        (format!("hottest steel holding {:.0} C, keeps {:.0} % of its yield\n", r.steel, r.strength * 100.0), PLAIN),
+        (format!("welds broken {}, block dropped {:.0} mm, hose split {}\n", r.broken, r.sag, r.leaking), PLAIN),
+        (format!("frame {frame:.3} ms, worst {worst:.3} ms\n"), PLAIN),
+        ("6 monsters  L light  P powder (hold)  C CO2  F foam  R rebuild  F3 panel".to_owned(), PLAIN),
+    ]
+}
+
+/// The panel's lines.
+fn lines(lab: &Lab) -> Vec<(String, Color)> {
+    match &lab.rig {
+        Rig::Fire(bay) => fire_lines(lab, bay),
+        Rig::Scene(scene) => scene_lines(lab, scene),
+    }
 }
 
 /// Rewrites the panel from the last frames; F3 shows and hides it.

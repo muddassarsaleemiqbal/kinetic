@@ -1,8 +1,11 @@
-//! The lab's scene: picked and scaled by keys, built, and stepped for one frame's four steps every frame, each frame's
+//! The lab's bench: picked and set by keys, built, and stepped for one frame's four steps every frame, each frame's
 //! time kept for the panel.
 
+use std::time::Instant;
+
 use bevy::prelude::*;
-use kn_stress::damage::{DamageKind, DamageSplit, Scene, YEAR, bench};
+use kn_physics::World;
+use kn_stress::damage::{DamageKind, DamageSplit, Fighting, FireBay, Scene, YEAR, bench};
 use kn_units::Seconds;
 
 use crate::look::Drawn;
@@ -14,10 +17,31 @@ const LARGEST: u32 = 8;
 /// Frames the determinism check runs: two seconds.
 const CHECKED: u32 = 120;
 
+/// The bench on the stand.
+pub(crate) enum Rig {
+    /// Bench 5, the fire bay.
+    Fire(Box<FireBay>),
+    /// Bench 6, a monster scene.
+    Scene(Box<Scene>),
+}
+
+impl Rig {
+    /// Its world, to draw.
+    pub(crate) fn world(&self) -> &World {
+        match self {
+            Self::Fire(bay) => bay.world(),
+            Self::Scene(scene) => scene.world(),
+        }
+    }
+}
+
 /// The lab's state.
 #[derive(Resource)]
 pub(crate) struct Lab {
-    pub(crate) scene: Scene,
+    /// The bench's number: 5 or 6 (1 to 4 follow).
+    pub(crate) bench: u8,
+    pub(crate) rig: Rig,
+    /// Bench 6's scene and scale.
     pub(crate) kind: DamageKind,
     pub(crate) scale: u32,
     /// The last frames' times, oldest first.
@@ -26,18 +50,20 @@ pub(crate) struct Lab {
     pub(crate) skipped: Option<(f64, f64)>,
     /// The last determinism check: its scene and scale, and its hashes on one thread and ten.
     pub(crate) checked: Option<(DamageKind, u32, [Option<u64>; 2])>,
-    /// Asked to build the scene again.
+    /// Asked to build the bench again.
     rebuild: bool,
     /// Its bodies are drawn.
     pub(crate) drawn: bool,
 }
 
 impl Lab {
-    /// The lab on DW5, the fires, at ×1: the lightest scene to open on.
+    /// The lab on bench 6 with DW5, the fires, at ×1: the lightest scene to open on.
     pub(crate) fn new() -> Self {
+        let kind = DamageKind::Fire;
         Self {
-            scene: build(DamageKind::Fire, 1),
-            kind: DamageKind::Fire,
+            bench: 6,
+            rig: Rig::Scene(Box::new(scene(kind, 1))),
+            kind,
             scale: 1,
             frames: Vec::new(),
             skipped: None,
@@ -49,7 +75,7 @@ impl Lab {
 }
 
 /// `kind` at `scale`; an empty scene for one not built.
-fn build(kind: DamageKind, scale: u32) -> Scene {
+fn scene(kind: DamageKind, scale: u32) -> Scene {
     kind.scene(scale).unwrap_or_default()
 }
 
@@ -69,8 +95,42 @@ fn next(kind: DamageKind) -> DamageKind {
     all.get(at).or_else(|| all.first()).copied().unwrap_or(kind)
 }
 
-/// The keys: the next scene, the scale halved or doubled, the scene built again, a calendar skip, the check.
+/// The keys: the bench, then what each bench takes.
 pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
+    for (key, bench) in [(KeyCode::Digit5, 5), (KeyCode::Digit6, 6)] {
+        if keys.just_pressed(key) && lab.bench != bench {
+            lab.bench = bench;
+            lab.rebuild = true;
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyR) {
+        lab.rebuild = true;
+    }
+    match &mut lab.rig {
+        Rig::Fire(bay) => fire_keys(&keys, bay),
+        Rig::Scene(_) => scene_keys(&keys, &mut lab),
+    }
+}
+
+/// Bench 5's keys: light the pool, fight it with powder (held), CO₂ or foam, or stop.
+fn fire_keys(keys: &ButtonInput<KeyCode>, bay: &mut FireBay) {
+    if keys.just_pressed(KeyCode::KeyL) {
+        bay.light();
+    }
+    for (key, fighting) in [(KeyCode::KeyC, Fighting::Carbon), (KeyCode::KeyF, Fighting::Foam)] {
+        if keys.just_pressed(key) {
+            bay.fighting = if bay.fighting == fighting { Fighting::None } else { fighting };
+        }
+    }
+    if keys.pressed(KeyCode::KeyP) {
+        bay.fighting = Fighting::Powder;
+    } else if bay.fighting == Fighting::Powder {
+        bay.fighting = Fighting::None;
+    }
+}
+
+/// Bench 6's keys: the next scene, the scale halved or doubled, a calendar skip, the determinism check.
+fn scene_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
     if keys.just_pressed(KeyCode::Tab) {
         lab.kind = next(lab.kind);
         lab.rebuild = true;
@@ -83,12 +143,11 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         lab.scale *= 2;
         lab.rebuild = true;
     }
-    if keys.just_pressed(KeyCode::KeyR) {
-        lab.rebuild = true;
-    }
     for (key, span) in [(KeyCode::KeyT, YEAR * 30.0 / 365.0), (KeyCode::KeyY, YEAR)] {
-        if keys.just_pressed(key) {
-            let took = lab.scene.skip(Seconds::new(span));
+        if keys.just_pressed(key)
+            && let Rig::Scene(scene) = &mut lab.rig
+        {
+            let took = scene.skip(Seconds::new(span));
             lab.skipped = Some((took, span / 86_400.0));
         }
     }
@@ -98,7 +157,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     }
 }
 
-/// Builds the scene again when asked, clearing what was drawn.
+/// Builds the bench again when asked, clearing what was drawn.
 pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query<Entity, With<Drawn>>) {
     if !lab.rebuild {
         return;
@@ -106,8 +165,10 @@ pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query
     for entity in &drawn {
         commands.entity(entity).despawn();
     }
-    let (kind, scale) = (lab.kind, lab.scale);
-    lab.scene = build(kind, scale);
+    lab.rig = match lab.bench {
+        5 => Rig::Fire(Box::new(FireBay::new())),
+        _ => Rig::Scene(Box::new(scene(lab.kind, lab.scale))),
+    };
     lab.frames.clear();
     lab.skipped = None;
     lab.rebuild = false;
@@ -119,7 +180,14 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
     if !lab.drawn {
         return;
     }
-    let frame = lab.scene.frame();
+    let frame = match &mut lab.rig {
+        Rig::Scene(scene) => scene.frame(),
+        Rig::Fire(bay) => {
+            let started = Instant::now();
+            bay.frame();
+            DamageSplit { damage: 0.0, physics: started.elapsed().as_secs_f64() * 1e3, networks: 0.0 }
+        }
+    };
     lab.frames.push(frame);
     if lab.frames.len() > WINDOW {
         lab.frames.remove(0);

@@ -17832,3 +17832,21 @@ follow as part 2 and later parts.
 
 **Effect.** `kinetic --lab damage` boots into the preview. The cloud machine has no display, so the lab is built and
 linted here and waits for the agent player's first look on the Mac; its timings are the benches' own (§425 to §437).
+
+## 439. The damage lab, part 2: the fire bay (plan 1.29) (2026-12-20)
+
+**Context.** Bench 5 of `--lab damage` (`damage-wear.md` §8.2) is a fire bay: a diesel pool under a loaded steel
+beam in an enclosure, its heat release read live, the steel's EN 1993-1-2 softening and sag, and powder, CO₂ and foam
+to fight it with. DW5's sites already burn a pool under a loaded portal frame and fight it on a timetable.
+
+**Decision.** `kn_stress::damage::FireBay` is one of DW5's sites, a 1 m² diesel pool under the same portal frame in
+a 120 m³ room, fought by hand instead of by the clock: DW5's site now takes its agent and whether its room is
+flooded as arguments, and DW5 keeps its timetable in its crew. `L` lights the pool, `P` held sprays powder, `C` floods
+the room with CO₂ and `F` covers the pool with foam. The panel reads the heat release, the room's oxygen, the hottest
+steel still holding and the share of its yield it keeps (`k_y`), the welds broken, the block's drop and whether the
+hose has split.
+
+**Effect.** Lit and left alone, the pool starts at 1.4 MW and dims as it uses up the room's oxygen. The steel passes
+600 °C and keeps about 40 % of its yield after 160 s, two welds break and the block falls a metre. The fire goes out
+at 180 s, when the oxygen reaches the 14 % limit; the hose split at 20 s. Like part 1, the lab is built and linted
+here and waits for the agent player's first look on the Mac.

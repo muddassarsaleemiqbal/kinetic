@@ -85,7 +85,7 @@ pub(crate) fn draw(
     if lab.drawn {
         return;
     }
-    let world = lab.scene.world();
+    let world = lab.rig.world();
     let bodies: Vec<(BodyId, Shape, Material, Pose)> =
         world.bodies().filter_map(|b| Some((b, world.shape(b)?, world.material(b)?, world.pose(b)?))).collect();
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
@@ -114,7 +114,7 @@ pub(crate) fn draw(
 
 /// Moves every drawn body to where the solver has it, and hides one the world no longer holds.
 pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Transform, &mut Visibility)>) {
-    let world = lab.scene.world();
+    let world = lab.rig.world();
     for (d, mut t, mut v) in &mut drawn {
         match world.pose(d.0) {
             Some(p) => *t = transform(&p),

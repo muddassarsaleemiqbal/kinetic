@@ -34,21 +34,21 @@ const LINE: f64 = 200e5;
 const FRAME: f64 = 1.0 / 60.0;
 
 /// One site: a portal frame over a pool.
-struct Site {
+pub(super) struct Site {
     /// The fire.
-    fire: Fire,
+    pub(super) fire: Fire,
     /// The pool's centre, world.
-    pool: DVec3,
+    pub(super) pool: DVec3,
     /// Its room, if it is enclosed.
-    room: Option<Room>,
+    pub(super) room: Option<Room>,
     /// How it is fought.
-    agent: Option<Agent>,
+    pub(super) agent: Option<Agent>,
     /// Its welds and their heights over the pool, m.
-    welds: Vec<(SteelJoint, f64)>,
+    pub(super) welds: Vec<(SteelJoint, f64)>,
     /// Its hose and its height, m.
-    hose: (Hose, f64),
+    pub(super) hose: (Hose, f64),
     /// The heat its fire released over the last frame, W.
-    heat: f64,
+    pub(super) heat: f64,
 }
 
 /// DW5's crew.
@@ -70,8 +70,8 @@ fn steel(factor: f64) -> kn_fire::Member {
 /// The k-th site's portal frame at `at` in `world`: a footing, two 3 m columns 4 m apart welded to it, a 4.4 m beam
 /// welded across their tops and a 2 t steel block welded on the beam's middle. The welds are sized to carry the
 /// frame cold at about a third to two fifths of their strength, so they give way once the steel keeps less than that,
-/// past about 620 °C. Gives its welds with their heights.
-fn portal(world: &mut World, at: DVec3) -> Option<Vec<(SteelJoint, f64)>> {
+/// past about 620 °C. Gives its welds with their heights, and the block.
+pub(super) fn portal(world: &mut World, at: DVec3) -> Option<(Vec<(SteelJoint, f64)>, BodyId)> {
     let fixed =
         |size: DVec3, centre: DVec3| BodyDesc::fixed(Shape::cuboid(size), Material::STEEL, Pose::at(at + centre));
     let free =
@@ -95,7 +95,7 @@ fn portal(world: &mut World, at: DVec3) -> Option<Vec<(SteelJoint, f64)>> {
     join(left, beam, (DVec3::Y * 1.5, DVec3::new(-2.0, -0.151, 0.0)), weld(0.14), 3.0)?;
     join(right, beam, (DVec3::Y * 1.5, DVec3::new(2.0, -0.151, 0.0)), weld(0.14), 3.0)?;
     join(beam, load, (DVec3::Y * 0.15, DVec3::Y * -0.2), weld(0.05), 3.3)?;
-    Some(welds)
+    Some((welds, load))
 }
 
 /// A battery rack: twelve 50 Ah NMC cells in a row, its first shorted (an internal fault).
@@ -126,7 +126,7 @@ impl Fires {
         for k in 0..sites {
             let n = u32::try_from(k).unwrap_or(0);
             let at = origin + DVec3::new(f64::from(n % 10) * 12.0, 0.0, f64::from(n / 10) * 12.0);
-            let Some(welds) = portal(world, at) else { continue };
+            let Some((welds, _)) = portal(world, at) else { continue };
             let fuel = if k.is_multiple_of(2) { Fuel::DIESEL } else { Fuel::PETROL };
             let area = 0.5 + 0.25 * f64::from(n % 4);
             let mut fire = Fire::unlit(Pool { fuel, area: SquareMeters::new(area) });
@@ -145,16 +145,15 @@ impl Fires {
 }
 
 impl Site {
-    /// One 60 Hz frame at `now`.
-    fn frame(&mut self, world: &mut World, now: f64) {
-        let powder_done = matches!(self.agent, Some(Agent::Powder)) && now >= FOUGHT + POWDER;
-        let agent = if now < FOUGHT || powder_done { None } else { self.agent };
+    /// One 60 Hz frame at `now`, fought with `agent` and its room, if any, flooded with CO₂ or not.
+    pub(super) fn frame(&mut self, world: &mut World, now: f64, (agent, flood): (Option<Agent>, bool)) {
         let hottest = self.welds.iter().map(|(w, _)| w.steel.temperature.value()).fold(293.15, f64::max);
         let surface = Kelvin::new(hottest).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let (oxygen, factor) = self.room.map_or((0.2095, 1.0), |r| (r.oxygen, r.oxygen_factor()));
         let heat = self.fire.step(agent, surface, oxygen, factor);
         if let Some(room) = &mut self.room {
-            let flood = if now >= FOUGHT { -room.volume.value() * libm::log(0.66) / 60.0 } else { 0.0 };
+            // CO₂ at the rate that leaves two thirds air after a minute, about 34 % CO₂ (dilution, §413).
+            let flood = if flood { -room.volume.value() * libm::log(0.66) / 60.0 } else { 0.0 };
             room.step(&self.fire.pool, CubicMetersPerSecond::new(flood), Seconds::new(FRAME));
             if !room.burning {
                 self.fire.burning = false;
@@ -181,7 +180,9 @@ impl Crew for Fires {
         }
         let now = step.now.value();
         for site in &mut self.sites {
-            site.frame(world, now);
+            let powder_done = matches!(site.agent, Some(Agent::Powder)) && now >= FOUGHT + POWDER;
+            let agent = if now < FOUGHT || powder_done { None } else { site.agent };
+            site.frame(world, now, (agent, now >= FOUGHT));
         }
         for rack in &mut self.racks {
             rack.advance(Amps::ZERO, Seconds::new(FRAME));

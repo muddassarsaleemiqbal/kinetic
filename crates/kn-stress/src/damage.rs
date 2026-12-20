@@ -10,7 +10,10 @@
 //!   faulting.
 //! - DW5 ([`dw5`]): ten fires under loaded steel frames, hoses and battery racks, fought a minute in.
 //! - DW6 ([`dw6`]): a part of each of the others at once, in one world.
+//!
+//! The damage lab's benches (`damage-wear.md` §8.2) stand here too: [`FireBay`], bench 5.
 
+mod bay;
 pub mod bench;
 mod budget;
 mod collapse;
@@ -22,6 +25,7 @@ mod fleet;
 mod pileup;
 mod supply;
 
+pub use bay::{Fighting, FireBay, Reading};
 pub use budget::{DamageBudget, DamageKind};
 pub use collapse::{Structure, dw1};
 pub use cranes::{Cranes, YEAR, dw3};
