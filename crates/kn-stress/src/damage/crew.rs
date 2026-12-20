@@ -104,6 +104,10 @@ pub struct Count {
     pub fuses: usize,
     /// Panels dented.
     pub dented: usize,
+    /// Columns buckled.
+    pub buckled: usize,
+    /// Parts of a structure fallen from where they stood.
+    pub fallen: usize,
 }
 
 /// A crew of damaged or wearing things in a shared world.

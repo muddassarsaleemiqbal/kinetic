@@ -23,14 +23,14 @@ fn year(kind: DamageKind, scale: u32, seconds: u32) {
     println!("a second after: {:?}", scene.count());
 }
 
-/// Prints what happens in `kind` at `scale` every ten seconds for `seconds`.
+/// Prints what happens in `kind` at `scale` for `seconds`: every second for a short run, every ten for a long one.
 fn watch(kind: DamageKind, scale: u32, seconds: u32) {
     let Some(mut scene) = kind.scene(scale) else { return };
     for second in 1..=seconds {
         for _ in 0..60 {
             let _ = scene.frame();
         }
-        if second % 10 == 0 {
+        if seconds <= 20 || second % 10 == 0 {
             let c = scene.count();
             println!("{second:>4} s: {c:?}");
         }

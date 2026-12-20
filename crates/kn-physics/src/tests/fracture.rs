@@ -130,3 +130,40 @@ fn a_weld_softened_under_load_breaks_on_the_next_step() {
     assert!(w.is_broken(joint));
     assert!(!w.set_joint_member(joint, weld(0.03)));
 }
+
+/// A weld that closes a loop broken by hand: a bar welded to two walls hangs from both; broken at one wall it hangs
+/// from the other, broken there too it falls free; a second break of the same weld is refused.
+#[test]
+fn a_loop_weld_broken_by_hand_lets_its_body_go() {
+    let mut w = World::new(Settings::default());
+    let wall = |x: f64, w: &mut World| {
+        let d = BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::new(x, 1.0, 0.0)));
+        w.add_body(&d).unwrap()
+    };
+    let (left, right) = (wall(-0.15, &mut w), wall(0.15, &mut w));
+    let bar = w.add_body(&BodyDesc::dynamic(Shape::cuboid(BAR), Material::STEEL, Pose::at(DVec3::Y))).unwrap();
+    let half = DVec3::X * (BAR.x / 2.0);
+    let at = DVec3::X * 0.05;
+    let a =
+        w.add_joint(left, bar, &JointDesc::new(JointKind::Fixed, at, -half, DVec3::X).with_member(weld(0.03))).unwrap();
+    let b = w
+        .add_joint(right, bar, &JointDesc::new(JointKind::Fixed, -at, half, DVec3::X).with_member(weld(0.03)))
+        .unwrap();
+    for _ in 0..60 {
+        w.step();
+    }
+    assert!(w.pose(bar).unwrap().position.y > 0.999);
+    assert!(w.break_joint_now(b) && w.is_broken(b));
+    assert!(!w.break_joint_now(b));
+    for _ in 0..60 {
+        w.step();
+    }
+    assert!(w.pose(bar).unwrap().position.y > 0.99, "fell with one weld left");
+    assert!(w.break_joint_now(a));
+    for _ in 0..60 {
+        w.step();
+    }
+    // A quarter of a second of free fall: ½ g t² = 0.31 m.
+    let y = w.pose(bar).unwrap().position.y;
+    assert!((1.0 - y - 0.5 * 9.80665 * 0.0625).abs() < 0.02, "fell to {y}");
+}

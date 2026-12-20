@@ -11,6 +11,21 @@ use super::World;
 pub(crate) const BREAKS_A_STEP: usize = 8;
 
 impl World {
+    /// Breaks a joint now, as a member past its ultimate breaks (`break_members`), its bodies parted the same way:
+    /// for a joint whose load the caller judges itself, such as a weld closing a loop, whose share of the load the
+    /// world's rigid-body solve cannot tell (`docs/decisions.md` §436, #144). Both its trees are woken, so that what
+    /// it held falls. Returns `false`, changing nothing, for a joint not in this world or already broken.
+    pub fn break_joint_now(&mut self, joint: super::JointId) -> bool {
+        if self.joints.get(joint.0).is_none_or(|j| j.place == JointPlace::Broken) {
+            return false;
+        }
+        // Woken first: a settled tree split by hand keeps its sleep, and would hang where it was.
+        self.wake_joint(joint.0);
+        self.break_member(joint.0);
+        self.wake_joint(joint.0);
+        true
+    }
+
     /// Gives a joint that carries a member a new one in its place, its section or its material changed (steel
     /// softened in a fire, `damage-wear-impacts.md` §7.2): it is checked against its new strength from the next step
     /// and breaks there if it is now past its ultimate. Returns `false`, changing nothing, for a joint not in this

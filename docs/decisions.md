@@ -17771,3 +17771,27 @@ solve's linearisation, not yield (no measured change in C4).
 
 **Open.** About 4 s later the tractor drifts 1.8 m onto the second pass's ploughed land, its plough digs to 30 kN of
 draft and it stalls (#143, still open).
+
+## 436. DW1 collapse: welds judged by each line's frame, broken by hand (plan 1.29) (2026-12-20)
+
+**Context.** DW1 needs a 100,000-part structure to collapse step by step. Built as rigid welded bodies, each girder line
+closes loops to the ground (every column's base and cap, every splice), and the world's rigid-body solve gives a weld
+that closes a loop no load at all: any split of the load satisfies a rigid frame's equilibrium, and the solver settles
+on the one with the loop weld idle. Such a weld never breaks, however heavy the load (#144, a solver bug, left for
+the solver's own fix). Blasting two columns out left every line standing in the air.
+
+**Decision.** Until #144 is fixed, DW1 judges its welds itself. Each line keeps a `kn_structure::Frame` of its
+columns, base plates, caps, girder halves and splices, each column's base tied to its own ground anchor and the
+anchors joined by stiff, massive beams so that the frame's inertia relief is nil. It is solved again only after
+something has given way. Each 60 Hz frame only the worst member past its limit gives way: a weld at utilisation 1, or
+a column whose push passes its EN 1993-1-1 curve-b buckling resistance. A buckled or blasted column is taken out of
+the world, its remains not modelled. A weld is broken through a new `World::break_joint_now`, which parts the bodies
+as `break_members` does and wakes both trees, so what the weld held falls; it is tested against a hand ½ g t² fall.
+The spans stand 0.1 m apart, an expansion joint the splice plates bridge: with no gap, the cut spans' ends bore on
+their neighbours as they turned and held up as an arch.
+
+**Effect.** After the blast each line loses the two columns beside the blasted pair and four of its ten spans, and
+the collapse stops at the third column out, in five frames. DW1's damage time is 0.19 ms at ×1 (allowed 3.5) and
+1.2 ms at ×8 (30.5); its ratio is 6.3 (8.7) and its hash is the same on one thread and ten. Its worst frame, 26 ms at
+×1 against 8, is the blast's frame of world splits and removals: for the speed work at the end of Phase 1, with the
+groups' re-split into their parts, which the scene leaves whole.
