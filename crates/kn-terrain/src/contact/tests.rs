@@ -5,7 +5,10 @@ use kn_units::{Meters, Pascals, Seconds};
 
 use kn_math::DVec3;
 
-use crate::{Commit, Edit, Terrain, Weather, plane_rut_edits, remembered_on, rut_edits, sample, virgin};
+use crate::{
+    Commit, Edit, Terrain, Weather, plane_rut_edits, pressed_depth, remembered_each, remembered_on, rut_edits, sample,
+    virgin, within_capacity,
+};
 
 /// Units in a metre: 1 m / 40 µm.
 const PER_METER: i64 = 25_000;
@@ -275,4 +278,36 @@ fn points_in_one_row_of_cells_show_no_slope_along_it() {
     let (along, across) = super::sample::slopes(&points);
     assert!(along.abs() < 1e-9, "along {along}");
     assert!((across - 0.2).abs() < 1e-9, "across {across}");
+}
+
+/// Loam pressed to 200 kPa, a field's traffic, is pressed again 0.3 m down by a contact that did not carry its
+/// ground's bearing capacity: Bekker's virgin curve reaches no deeper under that capacity, so the press stops there and
+/// each cell's virgin datum, its bank plus the depth its memory holds, stays where it was. Pressed all the way, the
+/// bank fell 0.3 m with its memory capped at the capacity, its datum 0.23 m with it, and a tyre read its own rut as
+/// sunk ground and pressed on down into it (C4, #143).
+#[test]
+#[expect(clippy::as_conversions, reason = "unit counts as metres in a test")]
+fn a_press_short_of_the_soils_capacity_leaves_its_virgin_datum_where_it_was() {
+    let mut terrain = Terrain::new(loam());
+    let (width, field) = (Meters::new(0.5), 200e3);
+    let law = wetted(SoilKind::Loam, 0.0);
+    let depth = law.sinkage(width, Pascals::new(field)).value();
+    let commits = |edits: Vec<Edit>| edits.into_iter().zip(0u32..).map(|(edit, sub)| Commit { body: 1, sub, edit });
+    let _ = terrain.step(commits(rut_edits(&commit(-depth, field))).collect(), &Weather::default(), DT);
+    let datum = |world: &World, cell| {
+        world.solid_units(cell) as f64 / PER_METER as f64 + pressed_depth(world, cell, width).value()
+    };
+    let cells: Vec<CellPos> = (2..=5).flat_map(|z| (2..=5).map(move |x| CellPos::new(x, z))).collect();
+    let before: Vec<f64> = cells.iter().map(|&c| datum(terrain.world(), c)).collect();
+    let most = sample(terrain.world(), &query(-depth)).bearing.ultimate;
+    let edits = remembered_each(terrain.world(), rut_edits(&commit(-0.3, 0.0)), width, most);
+    let edits = within_capacity(terrain.world(), edits, width, most);
+    let _ = terrain.step(commits(edits).collect(), &Weather::default(), DT);
+    let reach = law.sinkage(width, most).value();
+    for (&cell, was) in cells.iter().zip(before) {
+        let now = datum(terrain.world(), cell);
+        assert!((now - was).abs() < 2.0 / PER_METER as f64, "{cell:?}: datum {was} became {now}");
+        let bank = terrain.world().solid_units(cell) as f64 / PER_METER as f64;
+        assert!(bank > was - reach - 2.0 / PER_METER as f64, "{cell:?}: bank {bank} under {}", was - reach);
+    }
 }

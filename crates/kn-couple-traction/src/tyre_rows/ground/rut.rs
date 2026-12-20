@@ -1,13 +1,17 @@
 //! The rut a tyre leaves where the soil yielded under it (`tyres.md` §5.2 item 4).
 
 use kn_physics::World;
-use kn_terrain::{Commit, plane_rut_edits, remembered_each, standing};
+use kn_terrain::{Commit, plane_rut_edits, remembered_each, standing, within_capacity};
 use kn_terrain_contact::{PatchCommit, SurfaceClass};
 use kn_terrain_world::{UNIT, World as Ground};
 use kn_tyre::patch::half_length;
 use kn_units::{Meters, Newtons, Pascals};
 
 use super::press::GroundTyre;
+
+/// How near its cap the ground's row must carry for the soil to have yielded under it: the solve's own tolerance on a
+/// capped row, a thousandth.
+const YIELDED: f64 = 1e-3;
 
 impl GroundTyre {
     /// After the step ([`Self::finish`]): the rut its patch leaves on `ground` where the soil yielded, as the terrain's
@@ -34,7 +38,8 @@ impl GroundTyre {
         let carcass = size.spring.deflection(Newtons::new(self.tyre.state.spring), Pascals::new(self.tyre.pressure));
         let n = contact.frame[0];
         // The soil's give along the road's normal, as a drop of the floor.
-        let give = (contact.deflection - carcass.value()).max(0.0) / n.y.max(1e-6);
+        let yielded = self.tyre.state.load >= found.cap * (1.0 - YIELDED);
+        let give = if yielded { (contact.deflection - carcass.value()).max(0.0) / n.y.max(1e-6) } else { 0.0 };
         let rock = found.sample.surface_height.value() - found.sample.bedrock_clearance.value();
         let road = found.plane.road.point.y;
         let floor = (road - give).max(rock);
@@ -65,7 +70,9 @@ impl GroundTyre {
             slip_displacement: [Meters::new(0.0); 2],
             lateral_berm_bias: 0.0,
         };
-        remembered_each(ground, plane_rut_edits(&commit, tilt), width, most)
+        let edits = remembered_each(ground, plane_rut_edits(&commit, tilt), width, most);
+        let edits = if yielded { edits } else { within_capacity(ground, edits, width, most) };
+        edits
             .into_iter()
             .map(|edit| {
                 self.sub = self.sub.wrapping_add(1);

@@ -10,7 +10,7 @@ use kn_terrain_world::{CELL, CellPos, UNIT, World};
 use kn_units::{Meters, Newtons, Pascals};
 
 use super::law::bank_law;
-use super::rut::{f64_of, plane_height, rise, rut_height};
+use super::rut::{f64_of, floor_units, plane_height, rise, rut_height};
 use super::sample::slopes;
 use crate::Edit;
 
@@ -217,6 +217,27 @@ pub fn remembered_each(world: &World, edits: Vec<Edit>, width: Meters, most: Pas
                 let reached = Meters::new((datum - rut_height(floor).value()).max(0.0));
                 let pressure = Pascals::new(law.pressure(width, reached).value().min(most.value()).max(0.0));
                 Edit::Press { cell, floor, pressure, berms, right }
+            }
+            other => other,
+        })
+        .collect()
+}
+
+/// `edits` with each press no deeper under its cell's own virgin datum (as [`remembered_each`] reads it) than `most`
+/// presses it at `width`: Bekker's virgin curve reaches no further under the soil's bearing capacity (Wong 2008, §2.4);
+/// what lies past it the soil does not compress but gives way, which a contact that did not carry its ground's whole
+/// capacity has not made it do. Pressed past it, a cell's bank fell under its memory's depth and its virgin datum fell
+/// with it, so the next step read the contact's own rut as sunk ground (`docs/decisions.md` §435).
+#[must_use]
+pub fn within_capacity(world: &World, edits: Vec<Edit>, width: Meters, most: Pascals) -> Vec<Edit> {
+    edits
+        .into_iter()
+        .map(|edit| match edit {
+            Edit::Press { cell, floor, pressure, berms, right } => {
+                let solid = world.solid_units(cell);
+                let datum = units_m(solid) + pressed_depth(world, cell, width).value();
+                let deepest = datum - bank_law(world, cell, solid).sinkage(width, most).value();
+                Edit::Press { cell, floor: floor.max(floor_units(deepest)), pressure, berms, right }
             }
             other => other,
         })

@@ -17747,3 +17747,27 @@ car's zones fold, 24 bottom out, every fuse blows, most glass breaks and all six
 0.21 ms at ×1 (allowed 2.8), worst 0.36 ms (6.0), 3.4 ms at ×8 (24.5), and its hash is the same on one thread and
 ten. Its ratio is 16 against 8.8, and its physics, 14 ms at ×1 with the chained crush rows joining each lane into one
 island, is far over the scene's total: both for the speed work at the end of Phase 1.
+
+## 435. A tyre short of its ground's capacity presses no deeper than that capacity compresses (2026-12-20)
+
+**Bug (#143, first part).** In C4's fourth pass, as the plough went in on the headland, the left front tyre's rut
+deepened about 1 cm every few steps while the tyre carried 0 to 10 kN, then the left rear dug a hole 0.85 m deep
+and the tractor broke up. The headland is pressed to 200 kPa, near loam's bearing capacity (about 219 kPa here). Each
+step the tyre pressed the ground under its patch down to its plane, which the bouncing tyre's jitter tilted by up to
+0.27; the cells it pressed remembered no more than the capacity, so their banks fell further than their memory's depth
+and their virgin datums (bank plus that depth) fell with them; the next step fitted its plane through those sunk
+datums and pressed deeper (reproduced in `kn_terrain`'s
+`a_press_short_of_the_soils_capacity_leaves_its_virgin_datum_where_it_was`: a 0.3 m press on loam at 200 kPa sank the
+datum 0.23 m).
+
+**Fix.** `kn_terrain::within_capacity`: a press goes no deeper under its cell's virgin datum than Bekker's virgin curve
+reaches at the soil's bearing capacity (Wong 2008, §2.4); past that the soil does not compress but gives way, which a
+contact that did not carry its ground's whole capacity has not made it do. A `GroundTyre` applies it unless its ground
+row carried its cap (to a thousandth, the solve's tolerance on a capped row). Its soil's give is likewise counted only
+where the row carried its cap: below it the soil held and the gap between the tyre's deflection and its spring's is the
+solve's linearisation, not yield (no measured change in C4).
+
+**Measured.** The fourth pass's plough goes in with even loads (37, 39, 11, 11 kN); passes 1 to 3 unchanged.
+
+**Open.** About 4 s later the tractor drifts 1.8 m onto the second pass's ploughed land, its plough digs to 30 kN of
+draft and it stalls (#143, still open).

@@ -109,7 +109,7 @@ pub fn rut_floor(height: Meters) -> Meters {
 }
 
 /// [`rut_floor`] in whole units.
-fn floor_units(height: f64) -> i64 {
+pub(crate) fn floor_units(height: f64) -> i64 {
     whole(libm::ceil(height / UNIT.value()))
 }
 
