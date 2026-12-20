@@ -17814,3 +17814,21 @@ Damage takes 0.56 ms at ×1 (allowed 3.8), 1.2, 2.3 and 4.7 ms at ×2, ×4 and �
 and the hash is the same on one thread and ten. Its worst frame, 7.2 ms against 7.0, is the structure's blast; its
 physics, 11 ms at ×1, and the fleet's networks, 4.1 ms, are over the scene's total: all three for the speed work at
 the end of Phase 1.
+
+## 438. The damage lab, part 1: the monster preview (plan 1.29) (2026-12-20)
+
+**Context.** `damage-wear.md` §8.2 asks for `--lab damage` with six benches: a structural testing machine, a crash and
+glazing rig, a fatigue and corrosion rig, a workshop bay, a fire bay and a preview of the monster scenes DW1–DW6. The
+six scenes now stand in `kn-stress` (§425 to §437).
+
+**Decision.** A new game-layer crate, `kn-lab-damage` (rank 32 with the other labs), opens with the design's bench 6:
+`Tab` steps through DW1 to DW6, `[` and `]` set the scale from ×1 to ×8, `R` rebuilds, `T` and `Y` skip thirty days
+or a year of calendar time for the scene's wear and fatigue, and `H` runs the scene's one-thread and ten-thread hash
+check. The F3 panel shows the damage and wear crates' average frame against the scale's budget and, at ×1, the worst
+frame against its own, in green or red, with the physics' and the networks' time, what has happened in the scene,
+the last skip and the last check. Every body is drawn from the shape the solver uses, as in the stress lab, and one
+taken out of the world, such as a buckled column, is hidden. It opens on DW5, the lightest scene. Benches 1 to 5
+follow as part 2 and later parts.
+
+**Effect.** `kinetic --lab damage` boots into the preview. The cloud machine has no display, so the lab is built and
+linted here and waits for the agent player's first look on the Mac; its timings are the benches' own (§425 to §437).

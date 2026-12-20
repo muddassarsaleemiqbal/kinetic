@@ -123,6 +123,7 @@ kn-lab-terrain game 32
 kn-lab-machines game 32
 kn-lab-weather game 32
 kn-lab-air-water game 32
+kn-lab-damage game 32
 
 kn-platform-mac app 38
 kn-loadbench app 39

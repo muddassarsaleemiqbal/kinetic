@@ -28,6 +28,9 @@ enum Lab {
     /// The air and water's monster scenes AW1–AW6: boats in a storm, the 100,000-part ship, helicopters, trucks in
     /// wind and water, aircraft and their wakes, and the storm coast with all of them at once.
     AirWater,
+    /// The damage-and-wear monster scenes DW1–DW6: a collapse, a pile-up, a crane yard's year, a fleet wearing, fires,
+    /// and all of them at once.
+    Damage,
 }
 
 impl Lab {
@@ -43,6 +46,7 @@ impl Lab {
                     Some("machines") => Some(Self::Machines),
                     Some("weather") => Some(Self::Weather),
                     Some("air-water") => Some(Self::AirWater),
+                    Some("damage") => Some(Self::Damage),
                     _ => None,
                 };
             }
@@ -71,6 +75,7 @@ fn main() -> AppExit {
         Some(Lab::Machines) => app.add_plugins(kn_lab_machines::MachinesLabPlugin),
         Some(Lab::Weather) => app.add_plugins(kn_lab_weather::WeatherLabPlugin),
         Some(Lab::AirWater) => app.add_plugins(kn_lab_air_water::AirWaterLabPlugin),
+        Some(Lab::Damage) => app.add_plugins(kn_lab_damage::DamageLabPlugin),
         None => app.add_plugins(kn_shell::ScenePlugin),
     };
     if let Some(link) = agent {

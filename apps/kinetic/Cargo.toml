@@ -17,6 +17,7 @@ kn-lab-machines.workspace = true
 kn-lab-physics.workspace = true
 kn-lab-weather.workspace = true
 kn-lab-air-water.workspace = true
+kn-lab-damage.workspace = true
 kn-shell.workspace = true
 
 [features]
