@@ -17868,3 +17868,63 @@ the car's whole kinetic energy (½ m v² for 1500 kg at those speeds, to the rou
 holed and the fuse blows; at 50 km/h the laminated windscreen tears. At 64 and 90 km/h the front folds its full 0.8 m
 to its stop, the tubes taking 157 and 161 kJ and the stop the rest. The bonnet's dent reaches its cage's 0.2 m by
 50 km/h. Like parts 1 and 2, the bench waits for the agent player's first look on the Mac.
+
+## 441. The stance leg lifts: up steep ground and stairs the knee holds the hip over the line to the next footfall, the pelvis leaning (plan 1.34, part 15) (2026-12-20)
+
+**Context.** §428 left the walk up 10° sinking a little each step and falling at 3.8 s, and §416 left PER-05's climb
+falling at the first riser: the stance leg did none of the climb's work. Its knee landed bent and only came back
+straight on a fixed schedule, and on a stair the slope's pull (§428) asked the centre of pressure 0.6 m back and threw
+the body at the riser.
+
+**Decision** (`kn-couple-person`'s `walk/lift`).
+- **The line.** The stance knee holds the hip a straight leg's length `L` over the line from its ankle to the next
+  footfall's ankle, where the hip is along the heading: `y* = y_ankle + k d + L` (`k` the line's pitch, `d` the hip's
+  way past the ankle). Behind the ankle uphill that is lower than a straight leg holds it, so the knee bends to the
+  hip–ankle distance `r* = |(Δxz, y* − y_ankle)|` by the law of cosines; past it the leg is straight. The centre of mass
+  held at one height over the line walks the slope as the level (Kajita et al. 2001), so the knee's extension from a
+  bent landing does the lifting the vault over a straight leg cannot. Bent from upright and straightened, the knee
+  carried 190 N·m of its 210 N·m at 80° up a stair.
+- **The way there.** The asked distance starts at the leg's own at touchdown and moves toward `r*` at up to 0.35 m/s
+  extending and 0.5 m/s bending, its rate changing by at most 2 m/s² a second. The whole difference at once (the
+  rate unbounded) threw the body off its foot as in §428; a rate of 0.25 m/s left the knee bent too long up 10°.
+- **The lean.** The pelvis, and the trunk on it, leans forward by 0.8 of the pitch, at most 20°, changing at 0.5 rad/s
+  (stair ascent's trunk flexion, McFadyen & Winter 1988). The weight comes over the knee and the hip's extensors share
+  the lift: up a stair the knee's peak fell from 190 to about 130 N·m.
+- **Gentle and steep.** Below a pitch of 0.12 (6.8°) the walk is §428's: a straight leg vaults, the slope's pull is in
+  the capture point's law and the uphill step is shortened. From 0.20 (11.3°) the lift and the lean hold, without the
+  pull or the shortening; between, the knee's target is turned from §428's return toward the lift's by the share
+  `steepness = (k − 0.12) / 0.08`, and the lean, the pull and the shortening are shared the same way. The pitch is read
+  ankle to ankle and strays to 0.11 on a 5° slope as the rear heel lifts, so the gate stands above it. With the lift
+  everywhere (no gate), walking on the level at 0.6 m/s and up 5° at 0.6 and 0.8 m/s fell where §428 walks them. Knee
+  flexion and the knee extensors' work do grow with the grade (Lay, Hass & Gregor 2006).
+- **PER-05's measure.** The climb is checked against the tread under the pelvis at 0.7 of standing, not §428's 0.8: a
+  step up a stair starts from a knee bent about 60° (McFadyen & Winter 1988, the figure from memory), which holds the
+  pelvis about three quarters of its standing height over the tread above. Feet are checked for clipping: no corner of a
+  foot's box more than 5 mm through a riser (a corner more than 2 cm under a top, read back to the face; the contact
+  itself gives up to 13 mm at a sole's corner on the level).
+
+**Checked** (240 Hz, 8 s from standing).
+
+| case | before | after |
+|---|---|---|
+| up 10° at 1.0 m/s | falls at 3.8 s | 0.88 m/s, pelvis 0.83 (`walks_up_10_degrees`, no longer ignored) |
+| up 180 mm stairs on 280 mm treads at 0.6 m/s | falls at the first riser | top reached, centre of mass 0.88 m over the top tread, pelvis 0.75 over the tread under it, a foot 2 mm through a riser (`per05_climbs_180_stairs`, no longer ignored) |
+| level 0.5, 1.0, 1.3 m/s | 0.52, 0.99, 1.17 m/s | the same |
+| −10°, −5°, +5° at 1.0 m/s | 0.93, 0.89, 0.87 m/s; pelvis 0.87, 0.94, 0.82 | 0.93, 0.89, 0.87 m/s; pelvis 0.87, 0.94, 0.81 |
+
+Every other person test as before (the 480 mm block refused, stopping, mud, pushes, the truck bed, the hands).
+A sweep at 0.6, 0.8, 1.0 and 1.2 m/s on −10°, −5°, 0°, +5° and +10° (a case passing at a speed over the last half above
+0.6 of the command and the pelvis above 0.78): before 14 of 20 (−10° at 0.6 and 0.8 and every +10° fell), after 16 of 20
+(−10° and +10° at 0.6 and 0.8 still fall). Up the stairs at 0.4 to 0.8 m/s: 0.5 and 0.6 climb, 0.4, 0.7 and 0.8 fall.
+
+**Left.**
+- The stairs climb only near the test's speed: at 0.4 m/s the stance knee saturates at the last step, at 0.7 and 0.8 m/s
+  the walk drifts sideways off the 2 m wide flight. The walk has no lateral path to hold, and its sideways sway grows
+  at some speeds on level ground too (0.6 m/s with the lift everywhere fell sideways at 4.8 s). The trailing foot does not
+  rise on its toes (no plantarflexion push-off), which is what holds a person's pelvis up as the leading foot lands a
+  tread higher.
+- PER-05's descent and the 380 mm step are not done here (§1QB).
+- Up 10° at 0.6 and 0.8 m/s and down 10° at 0.6 and 0.8 m/s the walk still falls, as before.
+
+**Estimates (no public source in hand):** the lift's 0.35 and 0.5 m/s and 2 m/s²; the lean's 0.8, 20° and 0.5 rad/s;
+the gate's 0.12 and 0.20; the 2 cm and 5 mm of the clipping check.

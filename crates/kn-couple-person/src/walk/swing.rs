@@ -73,6 +73,17 @@ impl Person {
                 *o = knee;
             }
         }
+        // Up steep ground the stance knee lifts the hip over the line to the footfall and the pelvis leans
+        // ([`super::lift`]).
+        let gentle = posture.offsets.get(other.knee.index()).copied().unwrap_or_default();
+        for (joint, offset) in [
+            (other.hip, self.pelvis_lean(world, other.hip, (st, path.to), heading)),
+            (other.knee, self.stance_lift(world, 1 - sw.side, (path.to, heading), gentle)),
+        ] {
+            if let (Some(o), Some(q)) = (posture.offsets.get_mut(joint.index()), offset) {
+                *o = q;
+            }
+        }
         let touching = self.ground_under(world, leg.foot).is_some();
         let aloft = sw.aloft || !touching;
         let next = Swing { t: sw.t + dt, aloft, ..sw };

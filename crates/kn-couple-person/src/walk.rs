@@ -16,8 +16,10 @@
 //! - **Double support.** From touchdown until the rear foot lifts, the combined centre of pressure steers the capture
 //!   point toward the next step, anywhere from the rear toe to the front toe: the trailing leg's push-off
 //!   ([`double`]).
-//! - **Slopes** ([`pitch`]). The capture point's law takes the slope's pull along the heading; an uphill step is
-//!   shortened, and from the middle of a swing the step's length follows the capture point.
+//! - **Slopes and stairs** ([`pitch`], [`lift`]). The capture point's law takes the slope's pull along the heading, and
+//!   an uphill step is shortened; up steep ground and stairs the stance knee lifts the hip over the line to the next
+//!   footfall instead, the pelvis leaning forward. From the middle of a swing the step's length follows the capture
+//!   point.
 //! - **Stopping.** At speed zero (or where the plan refuses a step: a mantle, a drop or a face) no further step is
 //!   planned: the step under way lands, and the rear foot closes up beside it as after a capture step.
 
@@ -33,6 +35,7 @@ use crate::rig::Person;
 use crate::step::{Gait, flat};
 
 mod double;
+mod lift;
 mod pitch;
 mod swing;
 
@@ -88,6 +91,10 @@ pub(crate) struct Walk {
     pub(crate) going: bool,
     /// The swing's footfall as the capture point last placed it, on the ground plane, world ([`swing`]).
     pub(crate) placed: Option<DVec3>,
+    /// The stance knee's lift under way ([`lift`]).
+    pub(crate) lift: Option<lift::Lift>,
+    /// The pelvis's forward lean, rad ([`lift`]).
+    pub(crate) lean: f64,
 }
 
 impl Person {
@@ -108,7 +115,16 @@ impl Person {
         let going = asked && self.walk.is_none_or(|w| w.refused.is_none());
         if self.walk.is_none() && going && self.gait == Gait::Standing {
             let cadence = Cadence::at(speed, self.layout.build.stature());
-            self.walk = Some(Walk { cadence, next: None, refused: None, footfalls: 0, going, placed: None });
+            self.walk = Some(Walk {
+                cadence,
+                next: None,
+                refused: None,
+                footfalls: 0,
+                going,
+                placed: None,
+                lift: None,
+                lean: 0.0,
+            });
         }
         let Some(mut walk) = self.walk else {
             return self.standing_posture(world, heading);
@@ -178,12 +194,15 @@ impl Person {
         let width = self.layout.stance_width().value();
         let sole = self.sole_plan();
         let from = DVec3::new(st.x, ground.height(st.x, st.z), st.z);
-        // Uphill the step is shortened, [`UPHILL_SHORTER`] of the rise over a step's run, so the body is not carried
-        // as far past its stance foot, below which a straight leg holds it lower than on level ground.
+        // Up gentle ground the step is shortened, [`UPHILL_SHORTER`] of the rise over a step's run, so the body is not
+        // carried as far past its stance foot, below which a straight leg holds it lower than on level ground; up steep
+        // ground the stance knee lifts it instead ([`lift`]).
         let full = walk.cadence.length.value();
         let ahead = from + heading * full;
         let rise = (ground.height(ahead.x, ahead.z) - from.y) / det::max(full, LEAST_RUN);
-        let length = Meters::new(full * share * (1.0 - UPHILL_SHORTER * det::clamp(rise, 0.0, STEEPEST_SHORTENED)));
+        let gentle = 1.0 - lift::steepness(rise);
+        let length =
+            Meters::new(full * share * (1.0 - UPHILL_SHORTER * gentle * det::clamp(rise, 0.0, STEEPEST_SHORTENED)));
         let step = plan::next(from, across * (out * width), heading, length, &sole, &Envelope::PERSON, ground);
         // A step the walk could not take after this one stops the walk now: a walk takes most of a step to stop
         // (the step under way and the closing step), so it looks a step further ahead than it goes.
@@ -292,10 +311,10 @@ impl Person {
         let base = flat(st);
         let goal = goal(base, target, heading, w, &walk.cadence);
         let e = det::exp(w * det::max(left, LEAST_LEFT));
-        // Over a slope, the centre of pressure further back uphill, ahead downhill ([`pitch`]).
+        // Over a slope, the centre of pressure further back uphill, ahead downhill ([`pitch`]); up steep ground the
+        // stance leg lifts instead ([`lift`]).
         let to = if rest.is_some() { walk.next.map(|n| n.to) } else { sw.plan.map(|p| p.to) };
-        let uphill = to.map_or(0.0, |to| pitch::pitch(st, to, heading));
-        let p = (goal - xi * e) / (1.0 - e) - heading * pitch::slope_shift(uphill, w);
+        let p = (goal - xi * e) / (1.0 - e) - heading * to.map_or(0.0, |to| pitch::pull(st, to, heading, w));
         let across = DVec3::Y.cross(heading);
         let side = crate::stand::SIDE_REACH * stance.sole_width.value();
         let along = det::clamp((p - base).dot(heading), -stance.foot.behind.value(), stance.foot.ahead.value());

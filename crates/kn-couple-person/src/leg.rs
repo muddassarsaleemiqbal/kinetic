@@ -55,7 +55,7 @@ pub(crate) struct Bend {
 
 impl Person {
     /// The leg's thigh and shank lengths, hip to knee and knee to ankle, m.
-    fn leg_lengths(&self, leg: Leg) -> Option<(f64, f64)> {
+    pub(crate) fn leg_lengths(&self, leg: Leg) -> Option<(f64, f64)> {
         let hip = self.layout.joint(leg.hip)?.anchor;
         let knee = self.layout.joint(leg.knee)?.anchor;
         let ankle = self.layout.joint(leg.ankle)?.anchor;

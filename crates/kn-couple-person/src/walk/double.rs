@@ -37,7 +37,7 @@ impl Person {
         let base = flat(st);
         let goal = goal(base, flat(next.to), heading, w, &walk.cadence);
         let e = det::exp(w * det::max(left, LEAST_LEFT));
-        let p = (goal - xi * e) / (1.0 - e) - heading * pitch::slope_shift(pitch::pitch(st, next.to, heading), w);
+        let p = (goal - xi * e) / (1.0 - e) - heading * pitch::pull(st, next.to, heading, w);
         let across = DVec3::Y.cross(heading);
         // Along the heading, from the front ankle: from the rear foot's toe (or the front heel, if nearer) to the front
         // toe; across it, within the front sole's reach.
@@ -68,6 +68,17 @@ impl Person {
             (front.hip, self.pelvis_upright(world, front.hip)),
             (rear.hip, self.pelvis_upright(world, rear.hip)),
             (front.knee, self.knee_return(world, fi)),
+        ] {
+            if let (Some(o), Some(q)) = (posture.offsets.get_mut(joint.index()), offset) {
+                *o = q;
+            }
+        }
+        // Up steep ground the front knee lifts and the pelvis leans ([`super::lift`]).
+        let gentle = posture.offsets.get(front.knee.index()).copied().unwrap_or_default();
+        for (joint, offset) in [
+            (front.hip, self.pelvis_lean(world, front.hip, (st, next.to), heading)),
+            (rear.hip, self.pelvis_lean(world, rear.hip, (st, next.to), heading)),
+            (front.knee, self.stance_lift(world, fi, (next.to, heading), gentle)),
         ] {
             if let (Some(o), Some(q)) = (posture.offsets.get_mut(joint.index()), offset) {
                 *o = q;

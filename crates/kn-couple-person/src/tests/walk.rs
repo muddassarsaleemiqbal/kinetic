@@ -1,4 +1,4 @@
-//! Walking in the world: level ground, slopes and stairs.
+//! Walking in the world: level ground and slopes.
 
 use kn_math::DVec3;
 use kn_person_body::Segment;
@@ -17,6 +17,8 @@ pub(crate) struct Walked {
     pub(crate) lowest: f64,
     /// The mean speed over the walk's last half, m/s.
     pub(crate) speed: f64,
+    /// The farthest a corner of a foot's box went through a face of the ground, a riser's or a block's, m.
+    pub(crate) clip: f64,
 }
 
 /// Walks the standing person at `speed` over `ground` for `seconds`.
@@ -27,16 +29,17 @@ pub(crate) fn walk(
     seconds: f64,
     ground: &impl Fn(f64, f64) -> f64,
 ) -> Walked {
-    walk_on(world, person, speed, seconds, ground, None).0
+    walk_on(world, person, speed, seconds, (ground, ground), None).0
 }
 
-/// [`walk`] with the drag of soil `soil` underfoot ([`Person::drag_underfoot`]), and the drag's impulse, N·s.
+/// [`walk`] over `ground` with the pelvis's height measured over `under`, and with the drag of soil `soil` underfoot
+/// ([`Person::drag_underfoot`]); and the drag's impulse, N·s.
 pub(crate) fn walk_on(
     world: &mut kn_physics::World,
     person: &mut Person,
     speed: f64,
     seconds: f64,
-    ground: &impl Fn(f64, f64) -> f64,
+    (ground, under): (&impl Fn(f64, f64) -> f64, &impl Fn(f64, f64) -> f64),
     soil: Option<crate::ground::Underfoot<'_>>,
 ) -> (Walked, f64) {
     let mut impulse = 0.0;
@@ -47,6 +50,12 @@ pub(crate) fn walk_on(
     let n = (1..).find(|k| f64::from(*k) * dt >= seconds).unwrap_or(1);
     let mut lowest = f64::INFINITY;
     let mut half = start;
+    let mut clip = 0.0_f64;
+    let feet = [Segment::FootLeft, Segment::FootRight].map(|s| person.body(s).expect("foot"));
+    let box_half = match person.layout().segment(Segment::FootLeft).expect("foot").shape {
+        kn_geom::Shape::Box { half_extents } => half_extents,
+        _ => DVec3::ZERO,
+    };
     for k in 0..n {
         if k == n / 2 {
             half = person.centre_of_mass(world).0;
@@ -57,9 +66,16 @@ pub(crate) fn walk_on(
             impulse += person.drag_underfoot(world, soil, DVec3::X).value() * dt;
         }
         world.step();
-        let y = world.pose(pelvis).expect("pose").position.y;
         let at = world.pose(pelvis).expect("pose").position;
-        lowest = lowest.min((y - ground(at.x, at.z)) / height);
+        lowest = lowest.min((at.y - under(at.x, at.z)) / height);
+        for f in feet {
+            let pose = world.pose(f).expect("pose");
+            for corner in 0..8 {
+                let sign = |bit: u32| if corner & bit == 0 { -1.0 } else { 1.0 };
+                let p = pose.transform_point(box_half * DVec3::new(sign(1), sign(2), sign(4)));
+                clip = clip.max(through_face(ground, p));
+            }
+        }
     }
     let end = person.centre_of_mass(world).0;
     let walked = Walked {
@@ -67,9 +83,24 @@ pub(crate) fn walk_on(
         distance: end.x - start.x,
         lowest,
         speed: (end.x - half.x) / (seconds - f64::from(n / 2) * dt),
+        clip,
     };
     (walked, impulse)
 }
+
+/// How far point `p` lies through a face of the ground, m: for a point more than [`GIVE`] under the ground's top
+/// (deeper than a contact gives on a top: 13 mm at a sole's corner walking on the level), its distance along ±x back
+/// to where the ground lies no more than [`GIVE`] over it, read 1 mm at a time up to 5 cm; none otherwise.
+fn through_face(ground: &impl Fn(f64, f64) -> f64, p: DVec3) -> f64 {
+    if ground(p.x, p.z) - p.y <= GIVE {
+        return 0.0;
+    }
+    let out = |d: &f64| ground(p.x - d, p.z) <= p.y + GIVE || ground(p.x + d, p.z) <= p.y + GIVE;
+    (1..=50).map(|k| 1e-3 * f64::from(k)).find(out).unwrap_or(0.05)
+}
+
+/// How far under a ground's top a point may lie before it counts as through a face, m.
+const GIVE: f64 = 0.02;
 
 /// Walking on level concrete from standing for 8 s at 0.5, 1.0 and 1.3 m/s: steady steps, the pelvis never below
 /// 0.85 of its standing height; the speed over the last half within 10 % of the command up to 1.0 m/s (1.3 m/s reaches
@@ -142,86 +173,13 @@ fn walks_on_slopes() {
     }
 }
 
-/// Walking at 1.0 m/s up 10°. Measured (`docs/decisions.md` §428): the body sinks a little more each step (the centre
-/// of mass from 0.89 to 0.73 m over the ground in five steps, the stance knee left bent) and falls at 3.8 s, 2.5 m up.
+/// Walking at 1.0 m/s up 10°, the stance knee lifting the hip over the line to the next footfall and the pelvis leaning
+/// forward (`docs/decisions.md` §441): the speed over the last half above 0.8 m/s and the pelvis never below 0.8 of its
+/// standing height over the ground under it. Measured 0.88 m/s, the pelvis down to 0.83 (§428: fell at 3.8 s).
 #[test]
-#[ignore = "the walk sinks and falls up 10°: docs/decisions.md §428"]
 fn walks_up_10_degrees() {
     let w = on_slope(10.0);
     assert!(w.lowest > 0.8 && w.speed > 0.8);
-}
-
-/// A fixed box of `size` (full extents) with its near face at `x`, standing on the floor at height 0.
-fn block(world: &mut kn_physics::World, x: f64, size: DVec3) {
-    use kn_physics::{BodyDesc, Material, Pose, Shape};
-    let material = Material { friction: 0.7, ..Material::CONCRETE };
-    let at = DVec3::new(x + 0.5 * size.x, 0.5 * size.y, 0.0);
-    world.add_body(&BodyDesc::fixed(Shape::cuboid(size), material, Pose::at(at))).expect("block");
-}
-
-/// PER-05 in the world: walking at 1.0 m/s toward a 480 mm block, the plan refuses the step up (a mantle, not a
-/// walk), so the person stops short of it and stands, the face never touched.
-#[test]
-fn per05_refuses_the_480_block() {
-    let (mut world, mut person) = standing_on(DVec3::Y);
-    stand(&mut world, &mut person, 240);
-    let (x0, rise) = (2.0, 0.48);
-    block(&mut world, x0, DVec3::new(1.0, rise, 2.0));
-    let ground = move |x: f64, z: f64| if x >= x0 && x < x0 + 1.0 && z.abs() < 1.0 { rise } else { 0.0 };
-    let w = walk(&mut world, &mut person, 1.0, 5.0, &ground);
-    let refused = person.refused_step();
-    let settle = walk(&mut world, &mut person, 0.0, 2.0, &ground);
-    let (c, v) = person.centre_of_mass(&world);
-    let toes = [Segment::FootLeft, Segment::FootRight]
-        .map(|s| world.pose(person.body(s).expect("foot")).expect("pose").position.x)
-        .into_iter()
-        .fold(f64::NEG_INFINITY, f64::max);
-    eprintln!(
-        "walked {:.2} m, refused {refused:?}, centre at {:.2}, foot centres to {:.2}, speed {:.3}",
-        w.distance,
-        c.x,
-        toes,
-        v.length()
-    );
-    assert!(matches!(refused, Some(kn_person_motion::Step::Mantle(f)) if (f.rise.value() - rise).abs() < 1e-9));
-    assert!(person.is_standing() && v.length() < 0.05, "{}", v.length());
-    assert!(c.x < x0 && toes < x0, "{} {}", c.x, toes);
-    assert!(settle.lowest > 0.85);
-}
-
-/// A flight of `steps` stairs of `rise` on `tread`, its first riser at `x0`, as fixed boxes, and its ground.
-fn flight(
-    world: &mut kn_physics::World,
-    x0: f64,
-    rise: f64,
-    tread: f64,
-    steps: u32,
-) -> impl Fn(f64, f64) -> f64 + use<> {
-    for k in 1..=steps {
-        let x = x0 + tread * f64::from(k - 1);
-        block(world, x, DVec3::new(tread * f64::from(steps - k + 1) + 2.0, rise * f64::from(k), 2.0));
-    }
-    move |x: f64, z: f64| {
-        if x < x0 || z.abs() >= 1.0 {
-            return 0.0;
-        }
-        rise * (((x - x0) / tread).floor() + 1.0).min(f64::from(steps))
-    }
-}
-
-/// PER-05 in the world: up 180 mm stairs on 280 mm treads at 0.6 m/s. Measured (`docs/decisions.md` §416, §428): the
-/// person falls at the first riser, the centre of mass at (−0.01, 0.23) m after 8 s, the pelvis down to 0.14 of
-/// standing.
-#[test]
-#[ignore = "the walk does not climb yet: docs/decisions.md §416"]
-fn per05_climbs_180_stairs() {
-    let (mut world, mut person) = standing_on(DVec3::Y);
-    stand(&mut world, &mut person, 240);
-    let ground = flight(&mut world, 1.0, 0.18, 0.28, 6);
-    let w = walk(&mut world, &mut person, 0.6, 8.0, &ground);
-    let (c, _) = person.centre_of_mass(&world);
-    eprintln!("footfalls {}, centre at ({:.2}, {:.2}), pelvis down to {:.2}", w.footfalls, c.x, c.y, w.lowest);
-    assert!(c.y > 6.0 * 0.18 + 0.8 && w.lowest > 0.8, "{c:?}");
 }
 
 /// PER-04 (c) in the world: walking 6 s at 1.0 m/s on asphalt and in 40 % moisture clay mud, each footprint's
@@ -238,7 +196,8 @@ fn per04c_walking_drag_in_the_world() {
     ] {
         let (mut world, mut person) = standing_on(DVec3::Y);
         stand(&mut world, &mut person, 240);
-        let (w, impulse) = walk_on(&mut world, &mut person, 1.0, 6.0, &|_, _| 0.0, Some(soil));
+        let flat = |_: f64, _: f64| 0.0;
+        let (w, impulse) = walk_on(&mut world, &mut person, 1.0, 6.0, (&flat, &flat), Some(soil));
         eprintln!(
             "{name}: drag impulse {impulse:.3} N·s, distance {:.3} m, pelvis down to {:.2}",
             w.distance, w.lowest

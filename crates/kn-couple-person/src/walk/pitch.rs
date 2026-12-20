@@ -6,6 +6,11 @@
 //! slope: its straight stance leg vaults it over each foot as on level ground, so the slope takes `g k` of its speed
 //! along the heading each second, the pull of gravity along the incline. The capture point's law asks for its centre of
 //! pressure that much further back (uphill) or forward (downhill): `ẍ = ω² (x − p) − g k = ω² (x − (p + g k / ω²))`.
+//!
+//! Up steep ground the stance knee does the climb's work instead (`docs/decisions.md` §441, [`super::lift`]): it holds
+//! the hip over the line to the next footfall, the case where the pendulum walks the slope as the level, so the pull is
+//! taken only by the share of gentleness ([`super::lift::steepness`]). Taken whole, up a stair's 0.64 pitch it asked the
+//! centre of pressure 0.6 m back and threw the body at the riser.
 
 use kn_math::{DVec3, det};
 
@@ -19,6 +24,13 @@ const LEAST_RUN: f64 = 0.05;
 pub(crate) fn pitch(from: DVec3, to: DVec3, heading: DVec3) -> f64 {
     let run = (to - from).dot(heading);
     if run.abs() < LEAST_RUN { 0.0 } else { det::clamp((to.y - from.y) / run, -STEEPEST, STEEPEST) }
+}
+
+/// How far back the centre of pressure is moved, m, walking from ankle `from` to ankle `to` along `heading` for a
+/// pendulum of `omega`: `g k / ω²` over the pitch `k`, uphill only by its share of gentleness.
+pub(crate) fn pull(from: DVec3, to: DVec3, heading: DVec3, omega: f64) -> f64 {
+    let k = pitch(from, to, heading);
+    slope_shift(k, omega) * if k > 0.0 { 1.0 - super::lift::steepness(k) } else { 1.0 }
 }
 
 /// How far back the centre of pressure is moved over ground of pitch `pitch` for a pendulum of `omega`, m: `g k / ω²`.
@@ -38,5 +50,12 @@ mod tests {
         let shift = slope_shift(k, 3.16);
         assert!((shift - 9.80665 * 0.1 / (3.16 * 3.16)).abs() < 1e-12, "{shift}");
         assert_eq!(pitch(DVec3::ZERO, DVec3::new(0.02, 0.3, 0.0), DVec3::X), 0.0);
+        let ahead = pull(DVec3::new(1.0, 0.0, 0.0), DVec3::new(1.6, -0.06, 0.0), DVec3::X, 3.16);
+        assert!((ahead + 9.80665 * 0.1 / (3.16 * 3.16)).abs() < 1e-12, "{ahead}");
+        // Uphill, by the share of gentleness: whole at 0.1, half at 0.16, none up a stair.
+        let up = |rise: f64| pull(DVec3::ZERO, DVec3::new(1.0, rise, 0.0), DVec3::X, 3.16);
+        assert!((up(0.1) - slope_shift(0.1, 3.16)).abs() < 1e-12);
+        assert!((up(0.16) - 0.5 * slope_shift(0.16, 3.16)).abs() < 1e-12);
+        assert_eq!(pull(DVec3::ZERO, DVec3::new(0.28, 0.18, 0.0), DVec3::X, 3.16), 0.0);
     }
 }

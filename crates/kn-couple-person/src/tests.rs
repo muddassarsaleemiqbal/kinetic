@@ -10,6 +10,7 @@ mod jump;
 mod lean;
 mod probe;
 mod push;
+mod stairs;
 mod stand;
 mod truck;
 mod uneven;
