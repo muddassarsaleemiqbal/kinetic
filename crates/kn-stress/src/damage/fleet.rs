@@ -91,10 +91,10 @@ fn spent(rng: &mut Rng) -> f64 {
 }
 
 impl Vehicle {
-    /// The `k`-th vehicle, its parts aged from `rng`.
-    fn new(world: &mut World, road: BodyId, k: u32, rng: &mut Rng) -> Option<Self> {
+    /// The `k`-th vehicle, from `origin`, its parts aged from `rng`.
+    fn new(world: &mut World, road: BodyId, (origin, k): (DVec3, u32), rng: &mut Rng) -> Option<Self> {
         let down = DVec3::new(1.0, -GRADE, 0.0).normalize();
-        let at = DVec3::new(0.0, 200.0, 8.0 * f64::from(k));
+        let at = origin + DVec3::new(0.0, 200.0, 8.0 * f64::from(k));
         let density = MASS / 16.0;
         let material = Material { density: KilogramsPerCubicMeter::new(density), ..Material::STEEL };
         let mut rig = Rig::new(world, 1);
@@ -259,14 +259,14 @@ fn kelvin(t: f64) -> kn_units::Kelvin {
 }
 
 impl Fleet {
-    /// `n` vehicles side by side on the hill, their parts aged from seed `seed`.
+    /// `n` vehicles side by side on the hill from `origin`, their parts aged from seed `seed`.
     #[must_use]
-    pub fn new(world: &mut World, n: u32, seed: u64) -> Self {
+    pub fn new(world: &mut World, (n, seed): (u32, u64), origin: DVec3) -> Self {
         let road = world.add_body(&BodyDesc::fixed(cuboid(1.0, 1.0, 1.0), Material::STEEL, Pose::at(DVec3::Y * -50.0)));
         let mut rng = Rng::new(seed);
         let vehicles = road.map_or_else(
             |_| Vec::new(),
-            |road| (0..n).filter_map(|k| Vehicle::new(world, road, k, &mut rng)).collect(),
+            |road| (0..n).filter_map(|k| Vehicle::new(world, road, (origin, k), &mut rng)).collect(),
         );
         Self { vehicles }
     }
@@ -330,7 +330,7 @@ impl Crew for Fleet {
 #[must_use]
 pub fn dw4(scale: u32) -> Scene {
     let mut scene = Scene::new();
-    let fleet = Fleet::new(scene.world_mut(), 100 * scale.max(1), 0xD4);
+    let fleet = Fleet::new(scene.world_mut(), (100 * scale.max(1), 0xD4), DVec3::ZERO);
     scene.add(Box::new(fleet));
     scene
 }

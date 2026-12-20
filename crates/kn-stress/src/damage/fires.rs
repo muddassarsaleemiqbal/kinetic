@@ -119,13 +119,13 @@ impl Fires {
         self.sites.iter().map(|s| (s.pool, s.heat, s.fire.burning))
     }
 
-    /// `sites` fires and `racks` racks, laid out on a 12 m grid from the origin.
+    /// `sites` fires and `racks` racks, laid out on a 12 m grid from `origin`.
     #[must_use]
-    pub fn new(world: &mut World, sites: usize, racks: usize) -> Self {
+    pub fn new(world: &mut World, (sites, racks): (usize, usize), origin: DVec3) -> Self {
         let mut out = Vec::with_capacity(sites);
         for k in 0..sites {
             let n = u32::try_from(k).unwrap_or(0);
-            let at = DVec3::new(f64::from(n % 10) * 12.0, 0.0, f64::from(n / 10) * 12.0);
+            let at = origin + DVec3::new(f64::from(n % 10) * 12.0, 0.0, f64::from(n / 10) * 12.0);
             let Some(welds) = portal(world, at) else { continue };
             let fuel = if k.is_multiple_of(2) { Fuel::DIESEL } else { Fuel::PETROL };
             let area = 0.5 + 0.25 * f64::from(n % 4);
@@ -229,7 +229,7 @@ impl Crew for Fires {
 pub fn dw5(scale: u32) -> Scene {
     let mut scene = Scene::new();
     let n = usize::try_from(scale).unwrap_or(1);
-    let fires = Fires::new(scene.world_mut(), 10 * n, 2 * n);
+    let fires = Fires::new(scene.world_mut(), (10 * n, 2 * n), DVec3::ZERO);
     scene.add(Box::new(fires));
     scene
 }

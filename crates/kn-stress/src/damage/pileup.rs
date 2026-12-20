@@ -147,9 +147,9 @@ pub struct PileUp {
 }
 
 impl PileUp {
-    /// `lanes` lanes of [`IN_LANE`] cars.
+    /// `lanes` lanes of [`IN_LANE`] cars, 4 m apart, the first lane's leader at `origin`.
     #[must_use]
-    pub fn new(world: &mut World, lanes: u32) -> Self {
+    pub fn new(world: &mut World, lanes: u32, origin: DVec3) -> Self {
         let mut out = Self { cars: Vec::new(), places: Vec::new(), heads: Vec::new(), pairs: Vec::new() };
         let Ok(road) =
             world.add_body(&BodyDesc::fixed(cuboid(1.0, 1.0, 1.0), Material::STEEL, Pose::at(DVec3::Y * -50.0)))
@@ -160,7 +160,7 @@ impl PileUp {
             let z = 4.0 * f64::from(lane);
             let mut ahead: Option<(usize, Zone)> = None;
             for k in 0..IN_LANE {
-                let at = DVec3::new(-TRAFFIC.1 * f64::from(k), 2.0, z);
+                let at = origin + DVec3::new(-TRAFFIC.1 * f64::from(k), 2.0, z);
                 let near = out.cars.len() < NEAR;
                 let Some((car, front, rear)) = Car::new(world, road, at, REACTION * f64::from(k), near) else {
                     continue;
@@ -169,7 +169,7 @@ impl PileUp {
                 out.cars.push(car);
                 let place = match ahead.take() {
                     None => {
-                        let barrier = Barrier { point: DVec3::new(at.x + 2.7 + 30.0, 2.0, z), normal: -DVec3::X };
+                        let barrier = Barrier { point: at + DVec3::X * (2.7 + 30.0), normal: -DVec3::X };
                         out.heads.push((front, barrier));
                         Front::Head(out.heads.len() - 1)
                     }
@@ -293,7 +293,7 @@ impl Crew for PileUp {
 #[must_use]
 pub fn dw2(scale: u32) -> Scene {
     let mut scene = Scene::new();
-    let pileup = PileUp::new(scene.world_mut(), 4 * scale.max(1));
+    let pileup = PileUp::new(scene.world_mut(), 4 * scale.max(1), DVec3::ZERO);
     scene.add(Box::new(pileup));
     scene
 }

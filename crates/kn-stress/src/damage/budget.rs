@@ -4,6 +4,7 @@
 use super::collapse::dw1;
 use super::cranes::dw3;
 use super::crew::Scene;
+use super::everything::dw6;
 use super::fires::dw5;
 use super::fleet::dw4;
 use super::pileup::dw2;
@@ -88,7 +89,7 @@ impl DamageKind {
             Self::Fatigue => Some(dw3(scale)),
             Self::Wear => Some(dw4(scale)),
             Self::Fire => Some(dw5(scale)),
-            Self::Everything => None,
+            Self::Everything => Some(dw6(scale)),
         }
     }
 }

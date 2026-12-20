@@ -238,14 +238,14 @@ pub struct Cranes {
 }
 
 impl Cranes {
-    /// `n` cranes and `n` excavators in rows, their details from seed `seed`.
+    /// `n` cranes and `n` excavators in rows from `origin`, their details from seed `seed`.
     #[must_use]
-    pub fn new(world: &mut World, n: u32, seed: u64) -> Self {
+    pub fn new(world: &mut World, (n, seed): (u32, u64), origin: DVec3) -> Self {
         let mut rng = Rng::new(seed);
         let mut machines = Vec::new();
         for k in 0..n {
             for (row, make) in [(0.0, CRANE), (40.0, EXCAVATOR)] {
-                let at = DVec3::new(row, 0.0, 30.0 * f64::from(k));
+                let at = origin + DVec3::new(row, 0.0, 30.0 * f64::from(k));
                 machines.extend(Machine::new(world, make, at, &mut rng));
             }
         }
@@ -307,7 +307,7 @@ impl Crew for Cranes {
 #[must_use]
 pub fn dw3(scale: u32) -> Scene {
     let mut scene = Scene::new();
-    let cranes = Cranes::new(scene.world_mut(), 20 * scale.max(1), 0xD3);
+    let cranes = Cranes::new(scene.world_mut(), (20 * scale.max(1), 0xD3), DVec3::ZERO);
     scene.add(Box::new(cranes));
     scene
 }

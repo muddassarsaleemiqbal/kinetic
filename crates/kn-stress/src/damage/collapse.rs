@@ -106,6 +106,8 @@ struct Girder {
     frame: Line,
     dirty: bool,
     buckled: usize,
+    /// The height its columns stand on, m.
+    floor: f64,
 }
 
 /// DW1's crew.
@@ -115,8 +117,8 @@ pub struct Structure {
 }
 
 impl Girder {
-    /// A line at `z` from `ground` (centred at `centre`).
-    fn new(world: &mut World, ground: (BodyId, DVec3), z: f64) -> Self {
+    /// A line whose first column stands at `at`, from `ground` (centred at `centre`).
+    fn new(world: &mut World, ground: (BodyId, DVec3), at: DVec3) -> Self {
         let mut out = Self {
             spans: Vec::new(),
             columns: Vec::new(),
@@ -126,17 +128,22 @@ impl Girder {
             frame: Line::new(usize::try_from(SPANS).unwrap_or(0), (plate(0.5), plate(0.5), plate(0.4))),
             dirty: true,
             buckled: 0,
+            floor: at.y,
         };
         let deck = COLUMN_HEIGHT + 0.01 + SPAN.y / 2.0;
         let half = DVec3::X * (PITCH / 2.0);
         let top = COLUMN_HEIGHT / 2.0 + 0.005;
         for c in 0..SPANS {
-            let x = PITCH * f64::from(c);
-            let span = group(world, SPAN, (SPAN_MASS, SPAN_PARTS), DVec3::new(x, deck, z));
-            let column =
-                group(world, DVec3::new(0.25, COLUMN_HEIGHT, 0.25), (COLUMN_MASS, COLUMN_PARTS), DVec3::new(x, top, z));
+            let foot_at = at + DVec3::X * (PITCH * f64::from(c));
+            let span = group(world, SPAN, (SPAN_MASS, SPAN_PARTS), foot_at + DVec3::Y * deck);
+            let column = group(
+                world,
+                DVec3::new(0.25, COLUMN_HEIGHT, 0.25),
+                (COLUMN_MASS, COLUMN_PARTS),
+                foot_at + DVec3::Y * top,
+            );
             let (Some(span), Some(column)) = (span, column) else { continue };
-            let foot = JointDesc::new(JointKind::Fixed, DVec3::new(x, 0.0, z) - ground.1, DVec3::Y * -top, DVec3::Y);
+            let foot = JointDesc::new(JointKind::Fixed, foot_at - ground.1, DVec3::Y * -top, DVec3::Y);
             let head = JointDesc::new(JointKind::Fixed, DVec3::Y * top, DVec3::Y * -(SPAN.y / 2.0), DVec3::Y);
             if let Ok(j) = world.add_joint(ground.0, column, &foot.with_member(held(0.5, 1e18))) {
                 out.bases.push(j);
@@ -224,16 +231,16 @@ impl Girder {
 }
 
 impl Structure {
-    /// `lines` girder lines side by side.
+    /// `lines` girder lines side by side, 6 m apart, the first line's first column standing at `origin`.
     #[must_use]
-    pub fn new(world: &mut World, lines: u32) -> Self {
+    pub fn new(world: &mut World, lines: u32, origin: DVec3) -> Self {
         let mut out = Self { lines: Vec::new(), resistance: buckling() };
         let width = 6.0 * f64::from(lines);
-        let centre = DVec3::new(120.0, -0.5, width / 2.0);
+        let centre = origin + DVec3::new(120.0, -0.5, width / 2.0);
         let ground = BodyDesc::fixed(cuboid(400.0, 1.0, width + 40.0), Material::STEEL, Pose::at(centre));
         let Ok(ground) = world.add_body(&ground) else { return out };
         for line in 0..lines {
-            out.lines.push(Girder::new(world, (ground, centre), 6.0 * f64::from(line)));
+            out.lines.push(Girder::new(world, (ground, centre), origin + DVec3::Z * (6.0 * f64::from(line))));
         }
         out
     }
@@ -267,7 +274,7 @@ impl Crew for Structure {
             out.fallen += line
                 .spans
                 .iter()
-                .filter(|&&b| world.pose(b).is_some_and(|p| p.position.y < COLUMN_HEIGHT - 1.0))
+                .filter(|&&b| world.pose(b).is_some_and(|p| p.position.y < line.floor + COLUMN_HEIGHT - 1.0))
                 .count();
         }
     }
@@ -277,7 +284,7 @@ impl Crew for Structure {
 #[must_use]
 pub fn dw1(scale: u32) -> Scene {
     let mut scene = Scene::new();
-    let structure = Structure::new(scene.world_mut(), 20 * scale.max(1));
+    let structure = Structure::new(scene.world_mut(), 20 * scale.max(1), DVec3::ZERO);
     scene.add(Box::new(structure));
     scene
 }

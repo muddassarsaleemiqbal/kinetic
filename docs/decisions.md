@@ -17795,3 +17795,22 @@ the collapse stops at the third column out, in five frames. DW1's damage time is
 1.2 ms at ×8 (30.5); its ratio is 6.3 (8.7) and its hash is the same on one thread and ten. Its worst frame, 26 ms at
 ×1 against 8, is the blast's frame of world splits and removals: for the speed work at the end of Phase 1, with the
 groups' re-split into their parts, which the scene leaves whole.
+
+## 437. DW6: every damage scene's kind at once, in one world (plan 1.29) (2026-12-20)
+
+**Context.** DW6 is the last of the damage-and-wear scenes (`damage-wear.md` §5.1): at ×1 a 25,000-part collapsing
+structure, 25 crashing vehicles (16 at full detail), 20 fatiguing cranes and excavators, 50 wearing machines and 4
+fires, all in one world. DW1 to DW5 each built their crew at the world's origin.
+
+**Decision.** Each damage crew's constructor takes an origin, and DW6 builds a part of each scene with the crews far
+enough apart that nothing of one reaches another: five of DW1's girder lines, one of DW2's lanes, ten cranes and ten
+excavators, fifty fleet vehicles and four fires with one battery rack, each part `scale` times over. The design also
+couples DW6 to the terrain and the water; here each crew keeps the ground its own scene stands on, as the terrain's
+and the water's costs are measured in their own scenes, so DW6 measures the damage and wear crates' time with all
+their kinds running together.
+
+**Effect.** At ×1 the line collapses as in DW1, the cars pile up, the fires burn and are fought, and the fleet wears.
+Damage takes 0.56 ms at ×1 (allowed 3.8), 1.2, 2.3 and 4.7 ms at ×2, ×4 and ×8 (7.8, 16, 33), a ratio of 8.3 (8.7),
+and the hash is the same on one thread and ten. Its worst frame, 7.2 ms against 7.0, is the structure's blast; its
+physics, 11 ms at ×1, and the fleet's networks, 4.1 ms, are over the scene's total: all three for the speed work at
+the end of Phase 1.
