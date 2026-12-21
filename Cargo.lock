@@ -4037,7 +4037,10 @@ name = "kn-lod-net"
 version = "0.1.0"
 dependencies = [
  "kn-math",
+ "kn-net-core",
+ "kn-net-fluid",
  "kn-sparse",
+ "kn-units",
 ]
 
 [[package]]

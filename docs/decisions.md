@@ -18260,3 +18260,21 @@ loops, twenty fed nodes) loses 82.5 % of its nodes to the reduction, and every n
 and the interior's restored, is within 7.5 × 10⁻¹⁴ of the unreduced solution, with the I²R loss within 2.0 × 10⁻¹³;
 a 100-bus complex feeder (lines of 0.01 to 0.5 Ω and 0.01 to 0.8 Ω reactance, ten loops, fifteen fed buses) loses 82 %,
 every bus within 4.6 × 10⁻¹⁵ and the complex power within 5.7 × 10⁻¹⁵, both far inside the design's 1e-10.
+
+## 454. A network's step cadence at a coarser tier (plan 1.39 part 2, LOD-11's catch-up) (2026-12-21)
+
+**Context.** `lod-networks.md` §5 steps reduced networks at 60, 30 or 10 Hz, staggered over the master 240 Hz ticks
+by their cluster's id, each step covering exactly the time since the last, with an exact catch-up when promoted, and
+§7.2 asks for it as a component's cadence inside `kn-net-core`. In the game each vehicle owns its networks (DW4's
+fleet, the machines' scenes), so a whole network's cadence covers them; a component inside a shared network needs a
+hook in `kn-net-core`'s solve that its latency, radial path and ports all touch.
+
+**Decision.** `kn_lod_net::Cadence` is a whole network's: it steps on the ticks where `tick % divisor == id %
+divisor`, each step covering the ticks since its last, and a change to a finer divisor gives the ticks to catch up at
+once, before the first step at the new rate. The component cadence and the Kron block's attach and detach inside
+`kn-net-core` wait for that hook, which plan 1.39's next part builds with LOD-08's fault wake.
+
+**Effect.** A twin of two 0.25 m² oil tanks joined by an orifice, stepped at 60 Hz on phase 3 until the orifice
+opens at tick 101, mid-frame, then caught up and promoted: every one of 480 ticks is covered once, the oil held is
+kept within 1e-10 m³ at every tick, and the twin's first tank, which passes about 14 cc, ends within 1 % of the
+240 Hz network's (0.26 % here).
