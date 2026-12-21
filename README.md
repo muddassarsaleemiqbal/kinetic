@@ -99,6 +99,7 @@ place, and `just ci` fails on any edge that breaks it.
 | game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers. |
 | | `kn-agent-host` | The agent player's link, offscreen picture and input injection. |
 | | `kn-flowview` | The flow view's material, shader and tubes. |
+| | `kn-camera` | The person's first-person camera: the eye on the balance plan with the head's own motion scaled and clamped as feel, the horizon held (Horizon Lock), no spin in a fall, the field of view and the inspect zoom. |
 | | `kn-lab-physics`, `kn-lab-networks`, `kn-lab-stress`, `kn-lab-terrain`, `kn-lab-machines`, `kn-lab-weather`, `kn-lab-air-water`, `kn-lab-damage` | The labs. |
 | app | `kinetic` | `main.rs` and the build stamp. |
 | tools | `kn-play`, `kn-guard`, `kn-forge` | The agent player's client; the structural checks; the forge, the game's command line headless (every stress scene against its budget). |

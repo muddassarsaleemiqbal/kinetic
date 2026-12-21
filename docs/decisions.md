@@ -18603,3 +18603,36 @@ stopping, over a crowd of 2,000, gives the same hash on 1 and 8 threads and run 
 carried on matches the straight run bit for bit.
 
 **Estimates (no public source in hand):** the crouch's 0.7 m/s cap; walk as the default pace.
+
+## 466. `kn-camera`: first person on foot, the plan as the low band, the head's motion as clamped feel (plan 1.35, part 6) (2026-12-21)
+
+**Context.** `PLAN.md` §25 keeps the camera on foot first person (12.3). `person-physiology-camera.md` §2.1 splits the
+eye into the balance plan's path (the low band, no lag, no leaked bob) and the solved head less the plan (the feel,
+scaled by a head-motion scale of 0.18 and clamped), holds the horizon to 0.8° of roll and 1.0° of pitch (none with
+Horizon Lock), never spins in a fall and blends back over 0.35 s, and fixes the field of view at 65–105° with a
+15° inspect zoom over 0.2 s. `person.md` §8.1 and `consistency.md` place `kn-camera` in the game group, rank 31.
+
+**Decision: the layer.** `kn-camera` is game rank 31 on `kn-person` (for the `Look`), with no Bevy dependency
+yet: Bevy cannot build on the agents' Linux machine, and the camera's law needs none, so it builds and is tested
+headless. The `Camera3d` system that writes a `View`'s transform and projection comes with the person lab (1.36),
+the first place that draws a person. Third person, the vehicle chase and orbit, and click-and-drag manipulation
+(§2.2, §2.3) are not built: §25 makes first person the camera on foot, and they wait for the lab.
+
+**Decision: the filter.** Every clamp is a smooth saturation, `c tanh(x / c)`, never past its limit and with no
+corner a hard clamp would put in the view. The feel is the head less the plan, scaled, split into vertical (18 mm
+walking, 28 mm sprinting), sideways (10 mm) and fore and aft (10 mm, which §2.1 does not name). The head's roll and
+pitch less the support's slow attitude (level on foot, the cab's planned attitude seated) pass a first-order high
+pass at 0.3 Hz (§2.1's "high-pass rejected": a lean held steady is the gaze's to cancel), are scaled by the same
+0.18 and clamped to 0.8° and 1.0°; the support's attitude itself is not a disturbance, so the view tilts with a cab
+on a side slope. Horizon Lock zeroes both and holds the horizon level to the world. The cab's tremor (the seat's
+high-band displacement) is clamped to 1.5 mm. In a fall the eye follows the head on a critically damped spring of
+10 rad/s, the tilt soft to 8°, the yaw the look's alone; once up it blends back by a smoothstep over 0.35 s. The eye
+is nudged off the cab's nearest interior point to keep 6 cm from it, by at most 3 cm; the near plane is 0.03 m.
+
+**Checked (PER-18 (a), PER-19 (c)'s camera).** 10 s of sprinting (45 mm bob, 30 mm sway, ±6° roll, ±5° pitch) then
+10 s in a rough cab (±10° roll, ±8° pitch, 40 mm): roll at most 0.781°, pitch 0.889°, the bob 7.9 mm; with Horizon
+Lock 0.000° and 0.000°, exactly. A fall with the head turning a full roll: the yaw the look's every frame, roll at
+most 8.00°, the largest frame-to-frame move 41 mm, back on the eye in 21 frames (0.35 s). Walking at 1.9 Hz the 45 mm
+bob shows 7.59 mm and the 30 mm sway 4.93 mm; a 0.38 m step-up in the plan reaches the eye the same frame.
+
+**Estimates (no public source in hand):** the 0.3 Hz high pass; the fall's 10 rad/s spring; the fore-and-aft clamp.

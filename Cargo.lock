@@ -3570,6 +3570,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-camera"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-person",
+ "kn-units",
+]
+
+[[package]]
 name = "kn-constraint"
 version = "0.1.0"
 dependencies = [

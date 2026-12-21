@@ -1,0 +1,16 @@
+[package]
+name = "kn-camera"
+version = "0.1.0"
+description = "The person's first-person camera: the eye on the balance plan with the head's motion scaled and clamped as feel, the horizon held by a vestibular filter, no spin in a fall, the field of view and the inspect zoom."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-units.workspace = true
+kn-person.workspace = true
+
+[lints]
+workspace = true
