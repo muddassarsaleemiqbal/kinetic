@@ -47,7 +47,7 @@ fn solid(m: f64, s: DVec3) -> MassProperties {
 }
 
 /// A cab and its operator.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Cab {
     /// The vehicle.
     pub deck: Deck,

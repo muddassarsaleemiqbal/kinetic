@@ -21,7 +21,7 @@ const FREQUENCY: f64 = 2.5 * core::f64::consts::TAU;
 const SWING_FREQUENCY: f64 = 6.0 * core::f64::consts::TAU;
 
 /// One joint's drive.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Gain {
     /// N·m/rad.
     pub stiffness: f64,

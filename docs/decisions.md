@@ -19933,3 +19933,16 @@ Handling's balance is right and grip is low: every band that asks for the tyre's
 bites before the brush peaks. That is the tyre's to mend, next, not the bench's, so the bands are not asserted. Worn
 treads stop 1.48 times as far as new ones in the wet (ADAC, 1.5). All four stand on 20° with under 0.04 mm of drift in
 a minute (0.5 allowed). The bench found the solver fault of §510.
+
+## 512. The person's scenes save whole (plan 1.36; `person.md` §6.7) (2026-12-21)
+
+**Decision.** `Site::save` and `load` (`kn-stress` `person/site/keep.rs`) write the world's own save and, whole, the
+person world (physiology and crowd), every worker's body and task, the near crowd's bodies and the level changes.
+Every kept type of the person crates and of `kn-couple-person` is plain data and serde for it; a `Person` holds only
+ids into its world and numbers, so nothing is worked out again on the way back. `kn-forge save` covers P1 to P5, so
+every scene of every design built so far now has a save the forge checks into a copy never stepped (§494, §495); the
+core's A to I alone still step both.
+
+**Effect.** 70 frames, then 30 more, bit for bit with whole states equal: P1 (9.3 MB), P2 (1.8), P3 (5.7, bodies
+handed over at their levels), P4 (1.0) and P5 (9.9). In CI a site with a crate carrier and a walker a third of a second
+into their walk, a rider, a cab, a driver sitting down, a climber on the ladder and ten crowd people.

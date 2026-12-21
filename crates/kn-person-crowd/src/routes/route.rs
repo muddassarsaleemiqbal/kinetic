@@ -3,7 +3,7 @@
 use kn_math::{DVec3, det};
 
 /// A polyline of waypoints on the ground plane (y ignored), with each waypoint's arc length from the first.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Route {
     points: Vec<DVec3>,
     arc: Vec<f64>,

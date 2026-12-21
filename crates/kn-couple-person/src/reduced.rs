@@ -64,7 +64,7 @@ pub fn whole(layout: &Layout) -> (f64, DVec3, [f64; 3]) {
 }
 
 /// A person at LOD1 in the world.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Reduced {
     /// The body.
     pub body: BodyId,

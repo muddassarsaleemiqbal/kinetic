@@ -1,7 +1,7 @@
 //! Which level a person is simulated at, from their distance to the player.
 
 /// A level of detail.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Lod {
     /// LOD0: the fifteen-segment body (`kn-couple-person`), the player and the nearest few.
     Full,
@@ -14,7 +14,7 @@ pub enum Lod {
 }
 
 /// The distance bands, each crossed only past a ±5 m hysteresis so a person on a boundary never thrashes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LodPolicy {
     /// Up to here a person may be full, if among the [`LodPolicy::full_count`] nearest, m.
     pub full: f64,

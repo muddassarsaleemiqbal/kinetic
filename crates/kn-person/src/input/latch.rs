@@ -59,7 +59,7 @@ pub struct PersonInput {
 const PITCH_LIMIT: f64 = FRAC_PI_2 - core::f64::consts::PI / 180.0;
 
 /// Where the person looks: yaw about +y from +x (towards +z, the body's right, positive) and pitch up positive.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Look {
     /// The yaw, radians, wrapped into (−π, π].
     pub yaw: f64,

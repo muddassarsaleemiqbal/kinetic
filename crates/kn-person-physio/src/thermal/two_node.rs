@@ -63,7 +63,7 @@ pub struct Exchange {
 }
 
 /// The core's and the skin's temperatures and the regulation's state.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TwoNode {
     core: f64,
     skin: f64,

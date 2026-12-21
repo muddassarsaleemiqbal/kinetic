@@ -4,7 +4,7 @@ use kn_math::det;
 use kn_units::{Kelvin, Kilograms, Meters, MetersPerSecond, SquareMeters};
 
 /// What the body is in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Medium {
     /// Air: convection by the wind and the body's own motion, radiation, sweat evaporating.
     Air,
@@ -14,7 +14,7 @@ pub enum Medium {
 
 /// The surroundings of the body: outdoors from the weather (`ComfortEnvironment`, `weather.md`), in a cab from its
 /// `kn-net-heat` air node.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Surroundings {
     /// Air or water.
     pub medium: Medium,
@@ -46,7 +46,7 @@ impl Surroundings {
 const SOAKED_CUT: f64 = 0.45;
 
 /// The clothing worn.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Clothing {
     /// The dry insulation, clo (1 clo = 0.155 m²·K/W): 0.8 for workwear, 1.6 for winter gear (§1.2).
     pub insulation: f64,

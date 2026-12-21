@@ -7,7 +7,7 @@ use super::{Buttons, Look, PersonInput};
 
 /// The paces (§2.3): slow 0.7 m/s for precision, walk 1.4 m/s, jog 2.4 m/s; `Shift` sprints at 5.2 m/s whatever
 /// the pace.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Pace {
     /// Slow and precise, 0.7 m/s.
     Slow,
@@ -49,7 +49,7 @@ impl Pace {
 
 /// What one step's input asks of the body: the balance controller's commanded velocity (§2.3: updated on the very
 /// next 240 Hz step), the posture's switches and the hands' actions.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Intent {
     /// The commanded velocity over the ground.
     pub velocity: DVec3,

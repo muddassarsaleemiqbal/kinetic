@@ -27,7 +27,7 @@ const SHELF_K: (f64, f64, f64) = (70.4, 4.51, 0.585);
 const SHELF_D: (f64, f64, f64) = (85.8, 7.07, 0.423);
 
 /// One weighting as a chain of five biquads.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WeightingFilter {
     sections: [Biquad; 5],
 }

@@ -7,7 +7,7 @@ use super::{Route, Schedule};
 
 /// Everything that fixes where a citizen is at any time: which route, its schedule, which side of the way, and
 /// the stature their gait scales with.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Plan {
     /// The route's index in the crowd's routes.
     pub route: usize,

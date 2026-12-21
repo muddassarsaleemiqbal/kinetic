@@ -22,7 +22,7 @@ const BREATH_FROM: f64 = 120.0;
 const BREATH_TO: f64 = 1_900.0;
 
 /// How fatigue limits the body, from the exertion `f = 1 − W′_rem / W′_max`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Effects {
     /// The fastest the person can move.
     pub top_speed: MetersPerSecond,

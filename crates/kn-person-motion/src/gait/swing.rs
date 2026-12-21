@@ -27,7 +27,7 @@ pub const HIGH_FACE: f64 = 0.25;
 const STEP_UP: f64 = 0.02;
 
 /// A swing from one ankle place to another.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SwingPath {
     /// The ankle at lift-off.
     pub from: DVec3,

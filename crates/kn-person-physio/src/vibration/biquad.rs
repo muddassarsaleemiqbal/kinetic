@@ -4,7 +4,7 @@ use kn_math::{Complex, det};
 
 /// A biquad `H(z) = (b0 + b1 z⁻¹ + b2 z⁻²) / (1 + a1 z⁻¹ + a2 z⁻²)` with its two state values, run in transposed
 /// direct form II.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Biquad {
     b: [f64; 3],
     a: [f64; 2],

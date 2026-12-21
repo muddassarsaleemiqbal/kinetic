@@ -39,7 +39,7 @@ pub enum Refusal {
 
 /// A solved limb: each joint's angles and the rotations and places they give, in the limb's own frame (the left
 /// limb's unmirrored).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LimbPose {
     /// The root ball's angles.
     pub root: Angles,

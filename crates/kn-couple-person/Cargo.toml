@@ -19,6 +19,7 @@ kn-person-interact.workspace = true
 kn-person-crowd.workspace = true
 kn-terrain-soil.workspace = true
 kn-terrain-contact.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 kn-net-core.workspace = true

@@ -16,6 +16,7 @@ kn-person-motion.workspace = true
 kn-person-interact.workspace = true
 kn-person-physio.workspace = true
 kn-person-crowd.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 rayon.workspace = true

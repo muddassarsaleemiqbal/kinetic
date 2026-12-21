@@ -3,6 +3,10 @@
 //! controllers set the drives, the world steps, the tasks move on, and the person world counts the step (the crowd
 //! at 30 Hz, physiology at 1 Hz).
 
+mod keep;
+
+pub use keep::round_trip;
+
 use std::time::Instant;
 
 use kn_couple_person::lod::Near;
@@ -87,7 +91,7 @@ pub struct Site {
 }
 
 /// Where the camera is, which the crowd's levels are reckoned from.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Observer {
     /// Still at a point.
     At(DVec3),

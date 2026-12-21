@@ -5,7 +5,7 @@ use kn_math::det;
 /// A citizen's day along a route of length `L`: out from the start at `speed` (taking `T = L / v`), a dwell of
 /// `away` at the far end, back, and home until the period ends; shifted by `offset` so a population is spread through
 /// its day. A short period with short dwells is a patrol.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Schedule {
     /// The walking speed, m/s.
     pub speed: f64,

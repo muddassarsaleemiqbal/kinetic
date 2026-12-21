@@ -15,12 +15,12 @@ pub(crate) const DRIFT: f64 = 20.0;
 const STANDING: f64 = 0.1;
 
 /// A person's dense index in the crowd, fixed for the crowd's life.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct AgentId(pub u32);
 
 /// What crosses a level boundary: the ground point under the body's centre of mass, its velocity on the ground, the
 /// heading (radians about +y from +x) and the gait's phase in [0, 1).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Handoff {
     /// The ground point under the centre of mass.
     pub position: DVec3,
@@ -33,7 +33,7 @@ pub struct Handoff {
 }
 
 /// A change of level, with the state either side of it at the same instant: equal, for a seamless crossing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Transition {
     /// Who.
     pub id: AgentId,
@@ -49,7 +49,7 @@ pub struct Transition {
 
 /// A statistical citizen's offset from their schedule, dying away critically damped: `d(τ) = (a + b τ) e^(−τ/T)`,
 /// so at demotion both the position and the velocity carry on from the kinematic tier.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Drift {
     a: DVec3,
     b: DVec3,
@@ -75,7 +75,7 @@ impl Drift {
 }
 
 /// One person: their plan, level, and the state their level keeps.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Agent {
     pub plan: Plan,
     pub lod: Lod,

@@ -36,7 +36,7 @@ const FASTEST: f64 = 1.3;
 const STANDING: f64 = 0.1;
 
 /// A near person's body.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Body {
     /// LOD0: the fifteen segments.
     Full(Box<Person>),
@@ -45,7 +45,7 @@ pub enum Body {
 }
 
 /// A near person: who, their body, and what the seam carries for them.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Embodied {
     /// The crowd's id.
     pub id: AgentId,
@@ -62,7 +62,7 @@ pub struct Embodied {
 }
 
 /// The worst seam over every crossing so far: in the ground point's position, m, the velocity, m/s, and the phase.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Seam {
     /// Crossings into or out of a body.
     pub crossings: u32,
@@ -87,7 +87,7 @@ impl Seam {
 }
 
 /// The near people: their bodies, in id order.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Near {
     people: Vec<Embodied>,
     seam: Seam,

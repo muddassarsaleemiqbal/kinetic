@@ -4,7 +4,7 @@ use kn_math::DVec3;
 
 /// A grid of square cells over the ground plane: each member's `(cell x, cell z, slot)`, sorted, so the members of a
 /// cell are a contiguous run in ascending slot order and a query visits them in an order fixed by the data alone.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Grid {
     size: f64,
     entries: Vec<(i64, i64, usize)>,

@@ -27,7 +27,7 @@ pub const RIVER_SPEED: f64 = 0.5;
 const FLOOR: Material = Material { friction: 0.7, ..Material::CONCRETE };
 
 /// What a lane is made of.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum LaneKind {
     /// Level concrete.
     Level,
@@ -72,7 +72,7 @@ impl LaneKind {
 }
 
 /// A lane: its kind, where it starts along x, and its centre line across, at a floor height.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Lane {
     /// What it is.
     pub kind: LaneKind,

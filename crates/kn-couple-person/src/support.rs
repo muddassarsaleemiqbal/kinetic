@@ -15,7 +15,7 @@ use kn_units::Seconds;
 use crate::rig::Person;
 
 /// The support's motion as the person last read it.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Support {
     /// The body under the feet and its velocity under the ankles last step.
     last: Option<(BodyId, DVec3)>,

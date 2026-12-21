@@ -24,7 +24,7 @@ pub struct SeatAcceleration {
 /// The weighted acceleration on a seat: `W_d` on x and y, `W_k` on z, each squared into an exponential running mean
 /// with a 10 s time constant (ISO 2631-1 §6.3.1's running RMS, its exponential form), sampled at 240 Hz. A mean square
 /// is one number a axis, so the meter is the 15 biquads' state and three numbers.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RideMeter {
     x: WeightingFilter,
     y: WeightingFilter,

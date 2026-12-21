@@ -25,7 +25,7 @@ const SLOWEST: f64 = 0.3;
 const G: f64 = 9.806_65;
 
 /// A steady walk's step.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cadence {
     /// The speed it walks at, after the walking limit.
     pub speed: MetersPerSecond,

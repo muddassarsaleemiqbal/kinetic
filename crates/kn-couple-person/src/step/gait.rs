@@ -9,7 +9,7 @@ use crate::leg::Leg;
 use crate::rig::Person;
 
 /// Where the person is in a step.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[expect(
     clippy::large_enum_variant,
     reason = "one per person, copied in place each step; boxing the swing would allocate at every lift-off"
@@ -24,7 +24,7 @@ pub(crate) enum Gait {
 }
 
 /// A swing's phase.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Phase {
     /// The hip swings, the knee tucked.
     Tuck,
@@ -38,7 +38,7 @@ pub(crate) enum Phase {
 }
 
 /// A foot in the air.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Swing {
     /// The foot that swings: 0 left, 1 right.
     pub(crate) side: usize,
@@ -68,7 +68,7 @@ pub(crate) struct Swing {
 /// The stance knee's return to straight after a capture step's landing: the leg that landed is bent by the
 /// collision, and a spring on a straight target sends the body up at a metre a second, which lifts it off the foot
 /// (`docs/decisions.md` §375). The target instead comes back to straight along a minimum-jerk path.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Rise {
     /// The leg that landed: 0 left, 1 right.
     pub(crate) side: usize,
@@ -79,7 +79,7 @@ pub(crate) struct Rise {
 }
 
 /// A capture step's landing, world, on the ground plane.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Landing {
     /// The capture point at touchdown as predicted at lift-off.
     pub predicted: DVec3,

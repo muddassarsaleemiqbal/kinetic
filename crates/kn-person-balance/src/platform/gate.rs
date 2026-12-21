@@ -12,7 +12,7 @@ const CORNER: f64 = 4.0;
 ///
 /// Each axis passes the smallest magnitude it has held over the window when it kept one sign throughout, and nothing
 /// otherwise: what persisted. The ring buffer is indexed by the step number, so the same steps give the same bits.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Gate {
     ring: [DVec3; WINDOW],
     filled: usize,

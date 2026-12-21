@@ -12,6 +12,7 @@ kn-math.workspace = true
 kn-units.workspace = true
 kn-person-body.workspace = true
 kn-person-motion.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

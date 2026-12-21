@@ -22,7 +22,7 @@ const STAND_BACK: f64 = 0.2;
 const REACH: u32 = 240;
 
 /// A climber and their ladder.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Climber {
     /// The body.
     pub person: Person,

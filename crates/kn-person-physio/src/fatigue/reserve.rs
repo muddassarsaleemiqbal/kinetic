@@ -15,7 +15,7 @@ const HEAT_FROM: f64 = 28.0;
 const HEAT_FULL: f64 = 32.0;
 
 /// A person's aerobic and anaerobic capacity, as metabolic power and energy.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Capacity {
     /// Critical power, the highest metabolic rate sustained without drawing on the reserve.
     pub critical: Watts,
@@ -39,7 +39,7 @@ impl Capacity {
 }
 
 /// The anaerobic reserve W′ still in hand.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Reserve {
     remaining: Joules,
 }

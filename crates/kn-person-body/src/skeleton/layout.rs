@@ -55,7 +55,7 @@ impl Side {
 }
 
 /// One segment as a rigid body, standing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SegmentBody {
     /// Which segment.
     pub segment: Segment,
@@ -74,7 +74,7 @@ pub struct SegmentBody {
 }
 
 /// One joint, standing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct JointPlace {
     /// Which joint.
     pub joint: Joint,
@@ -87,7 +87,7 @@ pub struct JointPlace {
 }
 
 /// The whole body laid out standing.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Layout {
     /// The build it was made from.
     pub build: Build,

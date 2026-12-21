@@ -8,7 +8,7 @@ use kn_units::Radians;
 /// Ry(−twist)`: flexion turns the segment forward about the medio-lateral axis, abduction out to the side about the
 /// forward axis, and twist (external rotation positive) about the segment's own long axis. This is the convention
 /// the ranges of motion are checked in; its middle angle, the abduction, lies within ±90°.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Angles {
     /// About the medio-lateral axis, forward positive.
     pub flexion: Radians,

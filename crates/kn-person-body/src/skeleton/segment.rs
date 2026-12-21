@@ -1,7 +1,7 @@
 //! The fifteen segments.
 
 /// A rigid segment of the body, numbered as `person-body-balance.md` §1.2 numbers them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Segment {
     /// The lower trunk, from the hip joints' line to the omphalion: the tree's root.
     Pelvis,

@@ -47,7 +47,7 @@ pub struct Grip {
 }
 
 /// A grip reached.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Reached {
     /// The lean added at the lumbar joint, world (identity when the arm alone reaches).
     pub lean: DQuat,

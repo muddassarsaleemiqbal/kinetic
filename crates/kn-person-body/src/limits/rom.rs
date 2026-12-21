@@ -6,7 +6,7 @@ use crate::skeleton::Joint;
 
 /// A joint's range of motion: flexion (positive) and extension, abduction and adduction, and twist, each the lowest
 /// and highest angle. A hinge uses its flexion range alone.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Range {
     /// Flexion: about the medio-lateral axis.
     pub flexion: [Radians; 2],

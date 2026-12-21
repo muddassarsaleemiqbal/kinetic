@@ -32,7 +32,7 @@ const STOP: u32 = 1_200;
 const WAIT: u32 = 240;
 
 /// Where a worker is in a lap.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Phase {
     /// Standing at the start, this many steps to go.
     Waiting(u32),
@@ -45,14 +45,14 @@ enum Phase {
 }
 
 /// A carried crate: its body and the two grasps.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Carried {
     body: BodyId,
     grasps: [Option<Grasp>; 2],
 }
 
 /// A worker on a lane.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Walker {
     /// The body.
     pub person: Person,

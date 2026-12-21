@@ -31,5 +31,5 @@ pub use climber::Climber;
 pub use deck::{Deck, Motion, Rider};
 pub use driver::Driver;
 pub use lane::{Lane, LaneKind};
-pub use site::{Observer, STEPS_PER_FRAME, Site, SiteSplit, Tally};
+pub use site::{Observer, STEPS_PER_FRAME, Site, SiteSplit, Tally, round_trip};
 pub use walker::{SiteError, Walker};

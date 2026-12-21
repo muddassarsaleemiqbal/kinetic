@@ -40,7 +40,7 @@ const STAND: u32 = 240;
 const SIT: u32 = 480;
 
 /// A worker at a cab's seat and wheel.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Driver {
     /// The body.
     pub person: Person,

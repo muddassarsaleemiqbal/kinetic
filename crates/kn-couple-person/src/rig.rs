@@ -36,7 +36,7 @@ pub enum SpawnError {
 }
 
 /// A person in the world.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Person {
     pub(crate) layout: Layout,
     pub(crate) bodies: [BodyId; 15],
@@ -105,7 +105,7 @@ pub struct Person {
 }
 
 /// A drive row as last set: its axis (world), its kind's parts, and the error it was set from.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct RowSet {
     pub(crate) axis: DVec3,
     pub(crate) stiffness: f64,

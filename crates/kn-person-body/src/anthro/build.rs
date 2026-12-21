@@ -24,7 +24,7 @@ pub enum BuildError {
 }
 
 /// A person's size: the inputs every segment scales from.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Build {
     stature: Meters,
     mass: Kilograms,

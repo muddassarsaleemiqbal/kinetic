@@ -12,6 +12,7 @@ kn-math.workspace = true
 kn-units.workspace = true
 kn-geom.workspace = true
 kn-limits.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

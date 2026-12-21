@@ -107,7 +107,7 @@ const PACE_LEVEL: f64 = 0.02;
 const LEAST_LEFT: f64 = 0.05;
 
 /// A walk under way.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Walk {
     /// The commanded speed's step.
     pub(crate) cadence: Cadence,

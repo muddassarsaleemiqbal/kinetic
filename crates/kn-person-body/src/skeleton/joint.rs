@@ -3,7 +3,7 @@
 use super::Segment;
 
 /// How a joint moves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum JointKind {
     /// Three rotations about one point.
     Ball,
@@ -12,7 +12,7 @@ pub enum JointKind {
 }
 
 /// A joint of the tree, named for the anatomy it stands for. Joint `j` carries segment `j + 1`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Joint {
     /// L4/L5: pelvis to torso.
     Lumbar,

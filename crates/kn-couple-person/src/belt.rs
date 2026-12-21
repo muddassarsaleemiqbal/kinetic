@@ -23,7 +23,7 @@ pub const WEBBING: Meters = Meters::new(1.2);
 const DAMPING: f64 = 1.0e3;
 
 /// A buckled belt: the lap row and the diagonal's.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Belt {
     /// The lap belt's and the diagonal's rows.
     pub rows: [ExternalRowId; 2],

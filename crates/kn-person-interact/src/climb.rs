@@ -33,7 +33,7 @@ const REACH_RUNGS: u32 = 5;
 const GUST_HEIGHT: f64 = 1.0;
 
 /// A ladder's conditions.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Conditions {
     /// The climber's weight, with what is strapped on.
     pub weight: Newtons,
@@ -46,7 +46,7 @@ pub struct Conditions {
 }
 
 /// A climber on a ladder.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Climber {
     /// The rung pitch.
     pub pitch: Meters,

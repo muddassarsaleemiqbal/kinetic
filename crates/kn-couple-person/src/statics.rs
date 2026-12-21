@@ -15,7 +15,7 @@ use kn_physics::World;
 use crate::rig::Person;
 
 /// A foot's support: where the ground's push acts (world) and how hard, N, straight up.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Support {
     /// The centre of pressure.
     pub at: DVec3,

@@ -3,7 +3,7 @@
 use kn_math::{DVec3, det};
 
 /// The model's constants.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Params {
     /// The relaxation time of the drive, s.
     pub relaxation: f64,

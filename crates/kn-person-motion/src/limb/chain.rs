@@ -6,7 +6,7 @@ use kn_person_body::{Joint, Layout, Segment};
 use kn_units::{Meters, Radians};
 
 /// Which way the middle hinge bends the lower segment from hanging straight.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Hinge {
     /// Forward, about +z: the elbow.
     Forward,
@@ -26,7 +26,7 @@ impl Hinge {
 }
 
 /// A seven-joint limb, as the right one, in its own frame (`crate::limb`'s).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Limb {
     /// Root joint to middle joint: the upper arm or the thigh.
     pub upper: Meters,

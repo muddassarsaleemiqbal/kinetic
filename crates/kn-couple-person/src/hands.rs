@@ -43,7 +43,7 @@ const TRIM_MOST: f64 = 0.05;
 const NEW_REACH: f64 = 0.05;
 
 /// A hand holding a control.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Grasp {
     /// The rows along world x, y and z.
     pub rows: [ExternalRowId; 3],

@@ -49,7 +49,7 @@ impl Envelope {
 }
 
 /// Where a foot lands.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Footfall {
     /// The ankle's place on the ground plane, its height the ground's under the sole.
     pub at: DVec3,
@@ -58,7 +58,7 @@ pub struct Footfall {
 }
 
 /// What the next step is.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Step {
     /// A walking step.
     Walk(Footfall),

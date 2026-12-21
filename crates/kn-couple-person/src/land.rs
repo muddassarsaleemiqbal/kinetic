@@ -51,7 +51,7 @@ const RISE: f64 = 0.8;
 const CROUCHED: f64 = 0.35;
 
 /// Where a landing stands.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Phase {
     /// Off the ground, crouched for the landing.
     Air,

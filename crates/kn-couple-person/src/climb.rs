@@ -61,7 +61,7 @@ const ARRIVED: f64 = 0.10;
 const LATEST: f64 = 0.5;
 
 /// A ladder in the world: its rungs, 0 the lowest.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Ladder {
     /// The rungs' bodies.
     pub rungs: Vec<BodyId>,
@@ -118,7 +118,7 @@ fn foot_of(limb: usize) -> Segment {
 }
 
 /// A limb on its way to a new rung.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Move {
     limb: usize,
     from: DVec3,
@@ -129,7 +129,7 @@ struct Move {
 }
 
 /// A climb under way: the ladder, the reduced climber driving it, and the holds in the world.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Climbing {
     /// The ladder.
     pub ladder: Ladder,

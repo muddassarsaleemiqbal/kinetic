@@ -51,7 +51,7 @@ const GENTLE: f64 = 0.12;
 const STEEP: f64 = 0.20;
 
 /// The stance knee's lift under way: the leg, the hip–ankle distance asked and its rate.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Lift {
     side: usize,
     reach: f64,

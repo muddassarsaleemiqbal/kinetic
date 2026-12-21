@@ -16,7 +16,7 @@ const MIST_BELOW: f64 = 6.0;
 const SKIP_SETTLE: f64 = 3_600.0;
 
 /// What the person did over the last second.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Activity {
     /// Seated or on the feet.
     pub posture: Posture,
@@ -59,7 +59,7 @@ impl Activity {
 }
 
 /// What physiology shows: the plain game's cues and the engineering view's numbers (§1.4).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Readout {
     /// The whole metabolic rate, shivering included.
     pub metabolic: Watts,
@@ -85,7 +85,7 @@ pub struct Readout {
 
 /// One person's physiology: the reserve, the two-node body, the clothes and the seat's vibration meter. No hunger,
 /// no thirst (`PLAN.md` §12.3).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Physio {
     mass: Kilograms,
     area: SquareMeters,

@@ -1,7 +1,7 @@
 //! The fall and get-up state machine.
 
 /// Where a person's balance stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum State {
     /// On their feet, the balance controller in charge.
     Standing,
@@ -21,7 +21,7 @@ pub enum State {
 }
 
 /// A stage of getting up (§4.4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Stage {
     /// Rolling from face up to face down.
     Roll,
@@ -61,7 +61,7 @@ pub struct Sense {
 }
 
 /// What the machine asks of the body this step.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Mode {
     /// The state.
     pub state: State,
@@ -110,7 +110,7 @@ const PROGRESS: f64 = 0.02;
 const FACE: f64 = 0.5;
 
 /// The machine.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Fall {
     state: State,
     /// Steps per second.

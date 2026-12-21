@@ -20,7 +20,7 @@ const RESTING_VO2: f64 = 3.5;
 const ISOMETRIC_PER_NM: f64 = 0.4;
 
 /// How the person rests while not walking: what the body costs doing nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Posture {
     /// Seated, in a cab or on a bench: about 85 W.
     Seated,

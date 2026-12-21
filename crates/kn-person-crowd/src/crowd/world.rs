@@ -23,7 +23,7 @@ const SLOPE_SPAN: f64 = 0.5;
 
 /// Everyone in the crowd. Agents are dense by [`AgentId`]; every loop runs in id order, and the kinematic tier's
 /// forces are summed per walker in the grid's fixed order, so the result is the same on any number of threads.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Crowd {
     routes: Vec<Route>,
     agents: Vec<Agent>,

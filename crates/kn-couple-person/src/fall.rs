@@ -23,7 +23,7 @@ use crate::rig::Person;
 use crate::step::Gait;
 
 /// What the senses keep from one step to the next.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Senses {
     /// The centre of mass's velocity last step.
     velocity: Option<DVec3>,

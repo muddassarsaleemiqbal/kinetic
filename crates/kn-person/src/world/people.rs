@@ -22,11 +22,11 @@ const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0100_0000_01b3;
 
 /// A person's dense index in the world: the player first, then the full and reduced bodies `kn-couple-person` adds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct PersonId(pub u32);
 
 /// One person the world steps.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Person {
     physio: Physio,
     look: Look,
@@ -39,7 +39,7 @@ struct Person {
 }
 
 /// The people with bodies and the crowd around them, stepped on the fixed schedule.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PersonWorld {
     step: u64,
     people: Vec<Person>,

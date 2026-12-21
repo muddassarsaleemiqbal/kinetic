@@ -41,7 +41,7 @@ const LIE: u32 = 1_200;
 const FALLEN: f64 = 0.55;
 
 /// How a deck moves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Motion {
     /// A truck bed: off at ±3 m/s² (P2's) to 6 m/s, braking at 3 m/s² to rest, then the same in reverse; 22.4 s a
     /// cycle.
@@ -142,7 +142,7 @@ fn truck(t: f64, accel: f64) -> f64 {
 }
 
 /// A deck and its servo.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Deck {
     /// The slab.
     pub body: BodyId,
@@ -195,7 +195,7 @@ impl Deck {
 }
 
 /// A worker standing on a deck.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Rider {
     /// The body.
     pub person: Person,

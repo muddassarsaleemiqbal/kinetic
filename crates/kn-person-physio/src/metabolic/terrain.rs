@@ -6,7 +6,7 @@ use kn_units::Meters;
 const SNOW_CAP: f64 = 3.5;
 
 /// The ground a person walks on, as Pandolf's terrain classes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Surface {
     /// Asphalt, concrete, a deck or a floor: `η = 1.0` (Pandolf et al. 1977's blacktop).
     Paved,
