@@ -118,8 +118,7 @@ impl Bucket {
         if depth.is_nan() || depth <= 0.0 {
             return None;
         }
-        let below = ground.original_units(cell) - whole(ahead.y / UNIT.value());
-        let kind = ground.strata(cell)?.kind_at(below.max(0))?;
+        let kind = ground.kind_at(cell, whole(ahead.y / UNIT.value()))?;
         let soil = kind.params();
         let density = soil.bank_density.value();
         let gravity = world.settings().gravity.length();

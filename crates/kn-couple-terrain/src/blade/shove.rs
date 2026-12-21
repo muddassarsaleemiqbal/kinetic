@@ -140,8 +140,7 @@ impl Blade {
         let edge = self.cutter.ahead(world)?;
         let cell = CellPos::under(Meters::new(edge.x), Meters::new(edge.z));
         let depth = f64_of(ground.solid_units(cell)) * UNIT.value() - edge.y;
-        let below = ground.original_units(cell) - whole(edge.y / UNIT.value());
-        let kind = ground.strata(cell).and_then(|s| s.kind_at(below.max(0))).unwrap_or(SoilKind::Loam);
+        let kind = ground.kind_at(cell, whole(edge.y / UNIT.value())).unwrap_or(SoilKind::Loam);
         let soil = kind.params();
         let density = soil.bank_density.value();
         let surcharge = if pile.base.value() > 0.0 { pile.mass.value() * g / pile.base.value() } else { 0.0 };

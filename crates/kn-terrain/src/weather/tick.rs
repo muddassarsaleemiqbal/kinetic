@@ -52,7 +52,7 @@ const fn conductivity(kind: SoilKind) -> Option<f64> {
     }
 }
 
-/// The soil at the surface of `cell`: the loose kind with the most ticks there, or the bank's own kind at its depth.
+/// The soil at the surface of `cell`: the loose kind with the most ticks there, or the ground's own kind at its top.
 fn surface_kind(world: &World, cell: CellPos) -> Option<SoilKind> {
     let loose = world.loose_ticks(cell);
     let top = SoilKind::ALL
@@ -63,8 +63,7 @@ fn surface_kind(world: &World, cell: CellPos) -> Option<SoilKind> {
     if let Some((k, _)) = top {
         return Some(*k);
     }
-    let depth = (world.original_units(cell) - world.solid_units(cell)).max(0);
-    world.strata(cell).and_then(|s| s.kind_at(depth))
+    world.kind_at(cell, world.solid_units(cell))
 }
 
 /// Nanometres of water in `rate` over `dt`, rounded to the nearest nanometre (bounded to the puddle's range, so

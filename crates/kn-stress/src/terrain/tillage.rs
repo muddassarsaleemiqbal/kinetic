@@ -11,7 +11,8 @@
 //! a drive pushes it along its heading and turns it at the yaw rate the same rule asks of its heading, as its tracks'
 //! speeds would; its shoes' grip holds it across. Its tines (`kn_couple_terrain::Tine`,
 //! §148) resist at the plough's or the shank's failure load, break the ground they pass, which forgets its compaction,
-//! and lay it back loose: turned a furrow over by the ploughs, in place by the rippers.
+//! and lay it back loose, tilled ground once it lies still: turned a furrow over by the ploughs, in place by the
+//! rippers.
 //!
 //! The field is split in six strips, a machine to each. Each works its strip from the middle out, in laps: along one
 //! side of the middle with its tines in the ground, round the headland with them raised, back along the other side,

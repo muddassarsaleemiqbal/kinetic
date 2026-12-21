@@ -38,14 +38,11 @@ pub fn cave_pass(world: &mut World) -> u64 {
     };
     let mut caved = 0u64;
     for cave in plans.iter().flatten() {
-        if let Some(p) = world.patches.get_mut(PatchKey::of(cave.cell)) {
-            p.set_bank(cave.cell, cave.bank);
-        }
+        world.set_bank(cave.cell, cave.bank);
         for (k, &n) in SoilKind::ALL.iter().zip(&cave.ticks) {
             caved = caved.saturating_add(n);
             world.deposit_wide(cave.cell, *k, n);
         }
-        world.shaken(cave.cell);
     }
     caved
 }
@@ -84,10 +81,7 @@ fn plan_patch(world: &World, key: PatchKey, holds: &Holds) -> Vec<Cave> {
 /// Whether the crest at `cell` fails, and by how much.
 fn plan_cell(world: &World, cell: CellPos, holds: &Holds) -> Option<Cave> {
     let bank = world.solid_units(cell);
-    let original = world.original_units(cell);
-    let strata = world.strata(cell)?;
-    let depth = original - bank;
-    let kind = strata.kind_at(depth.max(0))?;
+    let kind = world.kind_at(cell, bank)?;
     let table = holds.get(kind.index())?;
     let top = exact(bank)?;
     let mut drop = 0.0f64;
@@ -108,11 +102,7 @@ fn plan_cell(world: &World, cell: CellPos, holds: &Holds) -> Option<Cave> {
     }
     // Whole units, rounded up so the crest ends at or below the height it holds, and never into bedrock.
     let whole = i64::try_from(floor_u64(drop)?).ok()? + 1;
-    let units = whole.min(bank - (original - strata.soil_depth()));
-    if units <= 0 {
-        return None;
-    }
-    let ticks = strata.ticks(depth, units)?;
+    let (units, ticks) = world.cut_ticks(cell, whole)?;
     Some(Cave { cell, bank: i32::try_from(bank - units).ok()?, ticks })
 }
 

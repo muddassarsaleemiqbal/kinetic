@@ -19303,3 +19303,36 @@ Nadal leaves out. On the leaves the wheels spin at 0.017 of adhesion; sanded the
 its bogies, the points put two wheelsets on each route, all four derail, and the wagon stops upright. The leaves
 station runs 3 to 5 times slower than real time in this build, C3's solver block (#133), left for the speed phase.
 Both parts of the lab were looked at on a screen here, under a software renderer; the frame rate there means nothing.
+
+## 493. Ploughed soil is ground again: the fill layer (issue #146; `terrain.md` §2.4, §3.7) (2026-12-21)
+
+**Context.** A plough's slice and a shank's broken strip lay in the loose ledger (§148), and loose soil carries nothing
+under a wheel (§426), so a tyre on ploughed land fell to the furrow's floor. Read as ground, the loose ledger lifts a
+tyre onto its own berms, which are loose too (§452). The design keeps broken soil as ground of its own (`κ = 0`, at its
+swelled height), which waited on the fill layer.
+
+**Decision.** A cell now holds soil laid on its native bank as ground: up to eight layers (`kn_terrain_world::Layer`),
+each a kind, its exact ticks and its thickness, kept only for the cells that have any. `World::solid_units` is the
+fill's top, so every contact stands on it with no change of its own; `World::kind_at` gives the soil at a height, fill
+or strata; a cut takes the fill first, to the tick; `World::total` counts it with the soil moved, so it still equals what
+the native bank lost; saves and regions put away keep it.
+- **Tilled where it lies still.** A tine's soil falls loose and slides to rest as before. One second later, sixty ticks
+  of the relaxation, `Edit::Till` makes the loose soil on the cells it was laid on ground, at its loose density, the
+  surface unmoved and with no memory of a load. Laid straight into the fill it would stand under the lip that cut it.
+- **Squeezed before it is pushed.** A press first compacts the fill under it, down to its bank density, every tick
+  staying in the cell; only what the rut is deeper than that goes to the berms. A fifth of a tilled loam layer's
+  thickness can go this way.
+- **Berms, spoil heaps and tipped soil stay loose** and carry nothing under a tyre, as before.
+
+Not built: tilled soil has its kind's own Bekker law and cohesion, as no source gives its loose values (#109), so a tyre
+sinks into it as into fresh ground, not deeper; wheels do not consolidate loose soil into the fill; Proctor's
+moisture is not read. A tilled cell does not slump at its repose angle: it holds a face as its kind's bank does.
+
+**Test.** `a_tyre_on_ploughed_land_stands_on_the_soil_the_plough_turned`: a light truck's tyre rolling over loam tilled
+0.25 m deep sinks as Bekker's rigid wheel does into fresh loam (3.4 cm, within 3 %), carries its load and pushes nothing
+out of its rut; left loose, the same soil let it down 28 cm. In `kn-terrain-world`, soil dug, tilled, pressed, cut, saved
+and put away keeps every tick.
+
+**Measured.** T4's ledger stays exact and its hash is the same on one thread and ten, its time a frame is unchanged
+(126 against 124 ms on this machine), and C4's first three passes run at 2.50 m/s as before. C4's laps past the fourth
+pass, where #146 was found, wait on #153: its fourth pass stalls since §484, with or without this change.

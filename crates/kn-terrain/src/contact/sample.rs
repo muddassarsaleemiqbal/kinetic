@@ -146,10 +146,9 @@ fn kind_under(world: &World, cell: CellPos) -> SoilKind {
     if let Some((kind, _)) = SoilKind::ALL.into_iter().zip(loose).filter(|&(_, n)| n > 0).max_by_key(|&(_, n)| n) {
         return kind;
     }
-    let depth = (world.original_units(cell) - world.solid_units(cell)).max(0);
     world
-        .strata(cell)
-        .and_then(|s| s.kind_at(depth).or_else(|| s.layers().last().map(|l| l.0)))
+        .kind_at(cell, world.solid_units(cell))
+        .or_else(|| world.strata(cell).and_then(|s| s.layers().last().map(|l| l.0)))
         .unwrap_or(SoilKind::Loam)
 }
 

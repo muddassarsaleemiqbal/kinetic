@@ -63,6 +63,12 @@ pub enum Edit {
         /// The cell.
         cell: CellPos,
     },
+    /// Makes ground of the loose soil lying on `cell`, tilled, at its loose density ([`World::till`]): what a tool
+    /// broke and laid down, once it lies still.
+    Till {
+        /// The cell.
+        cell: CellPos,
+    },
     /// Drops loose soil on `cell`.
     Deposit {
         /// The cell.
@@ -94,6 +100,7 @@ impl Edit {
             | Self::Shift { cell, .. }
             | Self::Press { cell, .. }
             | Self::Loosen { cell }
+            | Self::Till { cell }
             | Self::Deposit { cell, .. } => *cell,
             Self::Launch { position: [x, _, z], .. } => CellPos::under(*x, *z),
         }
@@ -240,6 +247,7 @@ impl Terrain {
                 }
             }
             Edit::Loosen { cell } => self.world.forget(cell),
+            Edit::Till { cell } => self.world.till(cell),
             Edit::Deposit { cell, kind, ticks } => self.world.deposit_wide(cell, kind, u64::from(ticks)),
             Edit::Launch { kind, ticks, position, velocity } => {
                 let _ = self.world.launch(kind, ticks, position, velocity);

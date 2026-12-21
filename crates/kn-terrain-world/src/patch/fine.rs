@@ -2,6 +2,7 @@
 
 use super::road::RoadFilm;
 use crate::coord::{CellPos, PATCH_CELLS, PatchKey};
+use crate::fill::Fill;
 use crate::macro_tile::MacroMap;
 
 /// The deepest standing water a cell holds: 255 mm (`terrain.md` §2.4's range), in nanometres.
@@ -17,6 +18,8 @@ pub struct FinePatch {
     pub(crate) original: Vec<i32>,
     /// The ground in place now, in 40 µm units.
     pub(crate) bank: Vec<i32>,
+    /// Soil laid on the native bank and standing as ground, its top the `bank`'s (`terrain.md` §2.4).
+    pub(crate) fill: Fill,
     /// Pre-consolidation state, on the log scale of `terrain.md` §2.4.
     pub(crate) compaction: Vec<u16>,
     /// Moisture in the high byte, frozen depth in centimetres in the low byte.
@@ -56,6 +59,7 @@ impl FinePatch {
         Self {
             bank: original.clone(),
             original,
+            fill: Fill::default(),
             compaction: vec![0; PATCH_AREA],
             moisture_frost,
             snow_mm: vec![0; PATCH_AREA],
@@ -66,7 +70,7 @@ impl FinePatch {
         }
     }
 
-    /// The bank's height at `cell` (in this patch), in 40 µm units.
+    /// The height of the ground in place at `cell` (in this patch), its fill's top where it has any, in 40 µm units.
     #[must_use]
     pub fn bank(&self, cell: CellPos) -> Option<i32> {
         self.bank.get(cell.in_patch()).copied()
@@ -89,6 +93,7 @@ impl FinePatch {
     #[must_use]
     pub fn untouched(&self, made: &Self) -> bool {
         self.bank == self.original
+            && self.fill.is_empty()
             && self.strata == made.strata
             && self.moisture_frost == made.moisture_frost
             && [&self.compaction, &self.snow_mm].iter().all(|v| v.iter().all(|&x| x == 0))

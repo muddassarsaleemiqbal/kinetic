@@ -81,7 +81,7 @@ impl World {
         self.active.len()
     }
 
-    /// The solid ground's height at `cell`, in 40 µm units: the patch's bank where one is made, the macro ground
+    /// The solid ground's height at `cell`, its fill's top where it has any, in 40 µm units: the patch's bank where one is made, the macro ground
     /// otherwise (the two agree until the ground is changed).
     #[must_use]
     pub fn solid_units(&self, cell: CellPos) -> i64 {
@@ -141,10 +141,16 @@ impl World {
         self.unstable.len()
     }
 
-    /// Sets the bank at `cell` to `units` (a tool's cut or fill; the tool keeps the soil's mass), and marks the
-    /// faces around it for a caving check and the loose soil on it to settle.
+    /// Sets the bank at `cell` to `units` (a tool's cut or fill; the tool keeps the soil's mass, as
+    /// [`Self::cut_ticks`] counts it), and marks the faces around it for a caving check and the loose soil on it to
+    /// settle. Lowered, it loses its fill first; raised, its native bank rises under its fill.
     pub fn set_bank(&mut self, cell: CellPos, units: i32) {
         self.make_near(cell);
+        let lower = self.solid_units(cell) - i64::from(units);
+        if lower > 0 && !self.fill(cell).is_empty() {
+            let (_, left) = self.fill_cut(cell, lower);
+            self.set_fill(cell, left);
+        }
         if let Some(p) = self.patches.get_mut(PatchKey::of(cell)) {
             p.set_bank(cell, units);
         }
@@ -152,20 +158,28 @@ impl World {
     }
 
     /// What a cut of up to `units` at `cell` would take: how far the bank can go down before bedrock, and the ticks of
-    /// each kind that come out (a unit of bank at a whole density `ρ` weighs exactly `ρ` ticks; `terrain.md` §2.4).
+    /// each kind that come out, the fill's first (a unit of bank at a whole density `ρ` weighs exactly `ρ` ticks;
+    /// `terrain.md` §2.4).
     /// `None` where nothing would come out: no strata, bedrock reached, or a count past an integer.
     #[must_use]
     pub fn cut_ticks(&self, cell: CellPos, units: i64) -> Option<(i64, [u64; 8])> {
         let strata = self.strata(cell)?;
-        let depth = self.original_units(cell) - self.solid_units(cell);
-        let lower = units.min(strata.soil_depth() - depth).max(0);
+        let fill = self.fill_units(cell);
+        let depth = self.original_units(cell) - (self.solid_units(cell) - fill);
+        let lower = units.min(fill + strata.soil_depth() - depth).max(0);
         if lower == 0 {
             return None;
         }
-        Some((lower, strata.ticks(depth, lower)?))
+        let mut ticks = strata.ticks(depth, lower - fill.min(lower))?;
+        if fill > 0 {
+            for (t, n) in ticks.iter_mut().zip(self.fill_cut(cell, lower).0) {
+                *t = t.checked_add(n)?;
+            }
+        }
+        Some((lower, ticks))
     }
 
-    /// The bank dug out below the macro ground, over every made patch and every region put away, by kind, to the
+    /// The native bank dug out below the macro ground, over every made patch and every region put away, by kind, to the
     /// tick: what the ground has lost to cuts and caving, worked out from the ground itself. A cell raised above the
     /// macro ground counts nothing.
     /// `None` where a count passes an integer.
@@ -199,15 +213,15 @@ impl World {
         self.loose.get(BlockKey::of(cell)).map_or([0; 8], |b| b.cell(cell.in_block()))
     }
 
-    /// All the loose soil, on the ground (in the regions put away too) and in the air, with any that could not be
-    /// stored.
+    /// All the soil moved from where it lay: loose on the ground (in the regions put away too) and in the air, laid as
+    /// fill, and any that could not be stored.
     #[must_use]
     pub fn total(&self) -> Ledger {
         let mut sum = self.overflow;
         for p in &self.parcels {
             let _ = sum.add(p.kind, u64::from(p.ticks));
         }
-        let _ = sum.absorb(&mut self.loose_in(None));
+        let _ = sum.absorb(&mut self.moved_in(None));
         let (_, mut away) = self.stowed_soil();
         let _ = sum.absorb(&mut away);
         sum

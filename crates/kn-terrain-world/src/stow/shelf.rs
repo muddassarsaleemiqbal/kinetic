@@ -6,8 +6,8 @@ use crate::coord::{CellPos, PATCH_CELLS, PatchKey};
 use crate::save::{RegionKey, SaveError};
 use crate::world::World;
 
-/// A region put away: its delta as [`World::save_region`] writes it, the soil it held (what its bank had lost and
-/// its loose soil, to the tick), and the caller's count of weather ticks when it was put away, so the ticks it
+/// A region put away: its delta as [`World::save_region`] writes it, the soil it held (what its bank had lost, and
+/// its loose soil and fill, to the tick), and the caller's count of weather ticks when it was put away, so the ticks it
 /// missed can be run on it when it comes back.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stowed {
@@ -47,7 +47,7 @@ impl World {
         if bytes.is_empty() {
             return Ok(false);
         }
-        let (Some(dug), loose) = (self.dug_in(Some(region)), self.loose_in(Some(region))) else {
+        let (Some(dug), loose) = (self.dug_in(Some(region)), self.moved_in(Some(region))) else {
             return Ok(false);
         };
         self.patches.retain(|k, _| RegionKey::of_patch(k) != region);
@@ -119,7 +119,7 @@ impl World {
             })
     }
 
-    /// The bank dug out below the macro ground over the made patches in `region` (every region for `None`), by kind,
+    /// The native bank dug out below the macro ground over the made patches in `region` (every region for `None`), by kind,
     /// to the tick; `None` where a count passes an integer.
     pub(crate) fn dug_in(&self, region: Option<RegionKey>) -> Option<Ledger> {
         let mut sum = Ledger::default();
@@ -129,7 +129,8 @@ impl World {
                 for x in 0..PATCH_CELLS {
                     let cell = CellPos::new(origin.x + x, origin.z + z);
                     let (Some(bank), Some(original)) = (patch.bank(cell), patch.original(cell)) else { continue };
-                    let depth = i64::from(original) - i64::from(bank);
+                    let native = i64::from(bank) - self.fill_units(cell);
+                    let depth = i64::from(original) - native;
                     if depth <= 0 {
                         continue;
                     }
@@ -141,6 +142,13 @@ impl World {
             }
         }
         Some(sum)
+    }
+
+    /// The loose soil and the fill in `region` (every region for `None`), by kind.
+    pub(crate) fn moved_in(&self, region: Option<RegionKey>) -> Ledger {
+        let mut sum = self.loose_in(region);
+        let _ = sum.absorb(&mut self.fill_in(region));
+        sum
     }
 
     /// The loose soil on the ground in `region` (every region for `None`), by kind.
@@ -156,7 +164,7 @@ impl World {
         sum
     }
 
-    /// The soil in the regions away: what their banks had lost, and their loose soil.
+    /// The soil in the regions away: what their banks had lost, and their loose soil and fill.
     pub(crate) fn stowed_soil(&self) -> (Ledger, Ledger) {
         let (mut dug, mut loose) = (Ledger::default(), Ledger::default());
         for (_, s) in self.stowed.iter() {

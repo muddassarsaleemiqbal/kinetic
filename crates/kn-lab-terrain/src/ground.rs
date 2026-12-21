@@ -81,8 +81,7 @@ fn top_soil(ground: &Ground, cell: CellPos) -> Option<SoilKind> {
     if let Some((kind, _)) = most {
         return Some(*kind);
     }
-    let cut = (ground.original_units(cell) - ground.solid_units(cell)).max(0);
-    ground.strata(cell).and_then(|s| s.kind_at(cut))
+    ground.kind_at(cell, ground.solid_units(cell))
 }
 
 /// The height field over the square, shaded by `shade`; round `focus` where what the bench shows is wider than the

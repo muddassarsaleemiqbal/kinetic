@@ -3,6 +3,7 @@
 use std::io::Read;
 
 use crate::coord::{BlockKey, PatchKey};
+use crate::fill::Fill;
 use crate::loose::LooseBlock;
 use crate::patch::{FinePatch, PATCH_AREA};
 use crate::save::rle::{decode, encode};
@@ -39,6 +40,7 @@ pub enum SaveError {
 struct PatchDelta {
     local: u16,
     bank: Vec<(u16, i32)>,
+    fill: Fill,
     compaction: Vec<(u16, u16)>,
     moisture_frost: Vec<(u16, u16)>,
     snow_mm: Vec<(u16, u16)>,
@@ -92,6 +94,7 @@ impl World {
                     bank: encode(
                         &patch.bank.iter().zip(&patch.original).map(|(b, o)| b.wrapping_sub(*o)).collect::<Vec<_>>(),
                     ),
+                    fill: patch.fill.clone(),
                     compaction: encode(&patch.compaction),
                     moisture_frost: encode(&patch.moisture_frost),
                     snow_mm: encode(&patch.snow_mm),
@@ -128,11 +131,12 @@ impl World {
             kn_save::from_bytes::<RegionDelta>(&raw).map_err(SaveError::Form)?
         };
         let mut patches = Vec::new();
-        for d in &delta.patches {
+        for d in delta.patches {
             let key = patch_at(region, d.local);
             let mut p = FinePatch::from_macro(key, &self.ground);
             let diffs: Vec<i32> = decode(&d.bank, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.bank = p.original.iter().zip(diffs).map(|(o, d)| o.wrapping_add(d)).collect();
+            p.fill = d.fill;
             p.compaction = decode(&d.compaction, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.moisture_frost = decode(&d.moisture_frost, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.snow_mm = decode(&d.snow_mm, PATCH_AREA).ok_or(SaveError::Patch)?;

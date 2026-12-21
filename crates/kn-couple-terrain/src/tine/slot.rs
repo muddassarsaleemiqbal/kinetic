@@ -15,9 +15,9 @@
 //! takes that share of the cell's column; [`Stroke`]), and forget the pressure they carried, `κ → 0`. The soil cut
 //! comes back from the terrain to the tine's ledger and is laid down again the step after, every tick of it, on the
 //! cells it came from in proportion to what each gave: in place for a shank ([`Throw::InPlace`]), the fractured strip
-//! standing swelled where it was; thrown one furrow's width aside for a plough ([`Throw::Turned`]). It lies as loose
-//! soil, at its loose density, and the design's lighter form, swelled bank at `κ = 0`, waits on the fill layer
-//! (`docs/decisions.md` §148).
+//! standing swelled where it was; thrown one furrow's width aside for a plough ([`Throw::Turned`]). It falls as loose
+//! soil and slides to rest; [`REST`] later, the lip gone on, it is ground again: tilled, at its loose density, with no
+//! memory of a load (`κ = 0`, `terrain.md` §3.7; `docs/decisions.md` §148, §493), so the next wheel stands on it.
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, JointError, World};
@@ -32,6 +32,10 @@ use crate::cutter::{centre, f64_of, forward, whole};
 
 /// Below this speed the tine is taken as still.
 const STILL: f64 = 1e-6;
+
+/// How long the soil laid on a cell lies loose before it is ground, s: sixty ticks of the relaxation that brings it to
+/// rest (`terrain.md` §4.3), and the lip far enough on not to cut what it laid.
+const REST: f64 = 1.0;
 
 /// Where a tine lays the ground it broke.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +70,8 @@ pub struct Tine {
     cut: Ledger,
     /// The cells it cut last step and the units each gave: where that soil goes back.
     from: Vec<(CellPos, i64)>,
+    /// The cells soil was laid on, in order, each with how long until it is ground, s.
+    resting: Vec<(CellPos, f64)>,
     sub: u32,
 }
 
@@ -95,6 +101,7 @@ impl Tine {
             before: None,
             cut: Ledger::default(),
             from: Vec::new(),
+            resting: Vec::new(),
             sub: 0,
         })
     }
@@ -155,8 +162,7 @@ impl Tine {
         if depth.is_nan() || depth <= 0.0 {
             return None;
         }
-        let below = ground.original_units(cell) - whole(tip.y / UNIT.value());
-        let kind = ground.strata(cell).and_then(|s| s.kind_at(below.max(0))).unwrap_or(SoilKind::Loam);
+        let kind = ground.kind_at(cell, whole(tip.y / UNIT.value())).unwrap_or(SoilKind::Loam);
         let soil = kind.params();
         let density = soil.bank_density.value();
         let g = world.settings().gravity.length();
@@ -186,9 +192,11 @@ impl Tine {
         })
     }
 
-    /// Phase 3: the lip's cuts, the cells it broke forgetting their load, and the soil cut last step laid back.
+    /// Phase 3: the lip's cuts, the cells it broke forgetting their load, the soil cut last step laid back, and what
+    /// has lain long enough made ground.
     pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
-        let mut out = self.lay_back();
+        let mut out = self.rested(world.settings().step.value());
+        out.extend(self.lay_back());
         if let (Some(from), Some(to)) = (self.before.take(), self.ends_now(world)) {
             let flat = |p: DVec3| [Meters::new(p.x), Meters::new(p.z)];
             let lip = whole(0.5 * (to[0].y + to[1].y) / UNIT.value());
@@ -213,6 +221,20 @@ impl Tine {
             .collect()
     }
 
+    /// A step of `dt` seconds passes over the soil laid down: the cells whose soil has lain for [`REST`] are ground.
+    fn rested(&mut self, dt: f64) -> Vec<Edit> {
+        let mut out = Vec::new();
+        self.resting.retain_mut(|(cell, left)| {
+            *left -= dt;
+            let done = *left <= 0.0;
+            if done {
+                out.push(Edit::Till { cell: *cell });
+            }
+            !done
+        });
+        out
+    }
+
     /// The soil held, laid on the cells it came from (shifted by the throw), each in proportion to the units it gave,
     /// every tick.
     fn lay_back(&mut self) -> Vec<Edit> {
@@ -223,6 +245,16 @@ impl Tine {
             return out;
         }
         let held = self.cut.take(self.cut.total());
+        for &(cell, _) in &from {
+            match self.resting.binary_search_by_key(&cell, |(c, _)| *c) {
+                Ok(at) => {
+                    if let Some((_, left)) = self.resting.get_mut(at) {
+                        *left = REST;
+                    }
+                }
+                Err(at) => self.resting.insert(at, (cell, REST)),
+            }
+        }
         for kind in SoilKind::ALL {
             let mut ticks = u128::from(held.ticks(kind));
             let mut left = u128::try_from(total).unwrap_or(1);

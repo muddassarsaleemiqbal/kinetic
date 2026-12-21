@@ -3,8 +3,8 @@
 use kn_terrain_soil::{Bekker, SoilKind, wetted};
 use kn_terrain_world::{CellPos, World};
 
-/// The sinkage law of the bank soil at `cell` with its solid surface at `solid` (40 µm units): the kind its strata
-/// hold at that depth under the cell's original surface (the top kind where the bank stands at or above it), wetted
+/// The sinkage law of the bank soil at `cell` with its solid surface at `solid` (40 µm units): its fill's kind
+/// there or its strata's under the cell's original surface (`World::kind_at`; the top kind at or over the ground), wetted
 /// to the cell's moisture (`kn_terrain_soil::wetted`). Loose soil over the bank does not count: the memory is the
 /// bank's.
 ///
@@ -17,10 +17,9 @@ use kn_terrain_world::{CellPos, World};
 /// through a wet sandy loam's `n = 0.2`, is 17 m).
 #[must_use]
 pub fn bank_law(world: &World, cell: CellPos, solid: i64) -> Bekker {
-    let depth = (world.original_units(cell) - solid).max(0);
     let kind = world
-        .strata(cell)
-        .and_then(|s| s.kind_at(depth).or_else(|| s.layers().last().map(|l| l.0)))
+        .kind_at(cell, solid)
+        .or_else(|| world.strata(cell).and_then(|s| s.layers().last().map(|l| l.0)))
         .unwrap_or(SoilKind::Loam);
     wetted(kind, f64::from(world.moisture(cell)) / 255.0)
 }
