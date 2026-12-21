@@ -2,8 +2,7 @@
 //! ([`crate::machines::field`]), half tractors ploughing and stepping their groups under load, half loaders through
 //! their converters dragging a blade.
 //!
-//! A field is ploughed in passes. A pass here is 12 s, 24 m at ploughing speed, inside the 30 m a run on soil stays
-//! under (`docs/decisions.md` §391); at its end the scene lays a fresh field, between frames, so a frame's time never
+//! A field is ploughed in passes. A pass here is 12 s, 24 m at ploughing speed; at its end the scene lays a fresh field, between frames, so a frame's time never
 //! holds the rebuild. The tractors step up a group 3 s into a pass plus their stagger, and back down 2 s later, every
 //! 4 s, as the stand's fleet does every 2 s ([`super::fleet`]).
 

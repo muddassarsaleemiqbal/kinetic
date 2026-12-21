@@ -11,9 +11,6 @@
 //! pull's window.
 //!
 //! A field holds any number of machines side by side on one terrain, each its own tree in one world.
-//!
-//! **A run stays under about 30 m.** A 650/65R38 at its load deepens its rut about 0.3 mm a metre on virgin loam and
-//! digs in at about 70 mm (`docs/decisions.md` §391), in the tyre's and the terrain's crates, not here.
 
 use core::f64::consts::PI;
 use std::time::Instant;

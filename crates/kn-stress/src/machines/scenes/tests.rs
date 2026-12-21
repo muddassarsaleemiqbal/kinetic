@@ -50,11 +50,7 @@ fn m4_tractors_shift_under_load_and_loaders_run_through_converters() {
 /// M4 on the ground at two tractors and two loaders for 8 s: the tractors plough and step their groups up and down
 /// under load, the loaders drag their blades through their converters, and every machine keeps moving forward with its
 /// engine between 1,700 and 2,600 rpm.
-///
-/// Set aside: since §388 (f9a640f) a loader's light front tyres lift off the soil at about 3.4 s and, on landing back,
-/// the machine is thrown (a front reads 2273 kN, a rear 869 mm of sinkage, the loader −23 m/s at 4.1 s). Issue #140.
 #[test]
-#[ignore = "issue #140: a tyre that lifts off soil and lands back blows the loader up since §388"]
 fn m4_on_the_ground_tractors_plough_and_shift_while_loaders_push() {
     let mut g = Ground::new(2, 2).unwrap();
     let (mut least, mut most, mut slowest) = (f64::INFINITY, 0.0_f64, f64::INFINITY);
