@@ -102,3 +102,21 @@ fn ty_04_rolling_resistance_follows_j2452s_pressure_and_load_laws() {
     let wave = at(4000.0, 220e3, 1.5 * vc, warm) / (0.0105 * speed_law);
     assert!((wave - 4.0).abs() < 1e-9);
 }
+
+/// Standing waves run in a carcass its air holds out: as a tyre goes down their onset stops at a tenth of its placard
+/// pressure, as its rolling resistance's pressure term does, so the last of the air leaving moves neither.
+#[test]
+fn a_flat_tyre_rolls_no_harder_as_the_last_of_its_air_goes() {
+    use crate::size::{Designation, Generated};
+    use kn_units::{Kelvin, MetersPerSecond, Newtons, Pascals};
+    let size = Generated::from(&Designation::parse("205/55R16 91V").unwrap(), None).unwrap();
+    let at = |p: f64| {
+        let (load, v, t) = (Newtons::new(4_413.0), MetersPerSecond::new(5.0), Kelvin::new(293.15).unwrap());
+        size.rolling.force(load, Pascals::new(p), v, t).value()
+    };
+    let low = at(0.1 * size.placard.value());
+    assert!(low < 0.05 * 4_413.0, "{low} N");
+    for p in [1e3, 1.0, 1e-6, 0.0] {
+        assert!((at(p) - low).abs() < 1e-9 * low, "{} N at {p} Pa against {low}", at(p));
+    }
+}

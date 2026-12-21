@@ -14,7 +14,7 @@ use kn_units::{Meters, Newtons, Pascals, SquareMeters};
 pub const BEAD_GAP: SquareMeters = SquareMeters::new(400e-6);
 
 /// A bead's hold on its rim.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Bead {
     /// The gauge pressure below which it may unseat, `p_unseat`.
     pub unseat: Pascals,

@@ -6,7 +6,9 @@ use kn_tyre::relax::{CarcassStiffness, Transport};
 use kn_tyre::size::Generated;
 use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeters, Newtons, Pascals, Watts};
 
-/// The carcass temperature the rolling resistance is read at until the tyre's heat is coupled: 50 °C, the
+use super::life::Life;
+
+/// The carcass temperature the rolling resistance is read at on a tyre with no life of its own: 50 °C, the
 /// temperature its coefficient is quoted at (`kn_tyre::load::RollingResistance`).
 const WARM: f64 = 323.15;
 
@@ -46,6 +48,10 @@ pub(super) struct State {
     pub damper: f64,
     /// The heat the brake made over the step, watts: its torque times the hub's turning rate against it.
     pub heat: f64,
+    /// Whether what it stands on shears before its rubber does (soil), and how that ground wears its tread over asphalt
+    /// (`super::life`).
+    pub soft: bool,
+    pub abrasive: f64,
     /// Whether the tyre touched its road this step.
     pub touching: bool,
 }
@@ -67,6 +73,8 @@ pub struct Tyre {
     /// The carcass's temperature.
     pub(super) carcass: Kelvin,
     pub(super) state: State,
+    /// Its air, heat and tread, where it has its own ([`Tyre::live`]).
+    pub(super) life: Option<Life>,
 }
 
 /// A normal row that touches nothing: no force either way.
@@ -118,6 +126,7 @@ impl Tyre {
             brake: 0.0,
             carcass: Kelvin::new(WARM).unwrap_or(Kelvin::STANDARD_AMBIENT),
             state: State::default(),
+            life: None,
         })
     }
 
@@ -129,7 +138,7 @@ impl Tyre {
         }
     }
 
-    /// Sets the carcass's temperature, which the rolling resistance follows.
+    /// Sets the carcass's temperature, which the rolling resistance follows, on a tyre with no life of its own.
     pub fn set_carcass_temperature(&mut self, temperature: Kelvin) {
         self.carcass = temperature;
     }

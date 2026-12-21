@@ -1,0 +1,251 @@
+//! A tyre with a life of its own (issue #148): a holed one goes down as its orifice says and sits lower, a rolling one
+//! warms by what it loses, a dragged one wears by its sliding work, and a worn one keeps less of a wet road.
+//!
+//! One 205/55R16 on a wheel in a fork that slides up and down a sled, 450 kg on it, on the flat reference road.
+
+use kn_math::DVec3;
+use kn_physics::{
+    BodyDesc, BodyId, Compliance, ExternalKind, JointDesc, JointId, JointKind, MassProperties, Material, Pose, RowSide,
+    Settings, Shape, World,
+};
+use kn_terrain::{Commit, Edit, Terrain, Weather};
+use kn_terrain_world::{CellPos, MacroMap, RoadFilm, Strata};
+use kn_tyre::gas::{ATMOSPHERE, DISCHARGE, GAMMA, R_AIR};
+use kn_tyre::size::{Designation, Generated};
+use kn_tyre::thermal::{ABRADABILITY, Tread};
+use kn_tyre::wet::wet_grip;
+use kn_units::{
+    Kelvin, KilogramMetersSquared, Kilograms, Meters, NewtonMeters, NewtonSecondsPerMeter, Newtons, Pascals, Radians,
+    Seconds, SquareMeters,
+};
+
+use crate::{GroundTyre, Life, Plane, Tyre};
+
+const STEP: f64 = 1.0 / 240.0;
+/// The mass on the wheel, kg.
+const LOADED: f64 = 450.0;
+/// The cold gauge pressure, Pa, and the temperature it was filled at, K.
+const FILLED: f64 = 2.2e5;
+const COLD: f64 = 293.15;
+
+struct Rig {
+    world: World,
+    sled: BodyId,
+    hub: JointId,
+    wheel: BodyId,
+    tyre: Tyre,
+    road: Plane,
+}
+
+fn body(w: &mut World, mass: f64, pose: Pose) -> BodyId {
+    let shape = Shape::cuboid(DVec3::splat(0.4));
+    let props = MassProperties {
+        mass: Kilograms::new(mass),
+        inertia: [KilogramMetersSquared::new(1.0); 3],
+        volume: shape.volume(),
+    };
+    let id = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose).with_mass(props)).unwrap();
+    w.set_group(id, 1);
+    id
+}
+
+/// The rig drawn along `x` at `speed` and settled for a second, its tyre living from the first step.
+fn rig(speed: f64) -> Rig {
+    steered(speed, Radians::new(0.0))
+}
+
+/// [`rig`], its wheel steered by `angle` from the way it is drawn.
+fn steered(speed: f64, angle: Radians) -> Rig {
+    let axle = DVec3::new(libm::sin(angle.value()), 0.0, libm::cos(angle.value()));
+    let mut w = World::new(Settings::default());
+    let size = Generated::from(&Designation::parse("205/55R16 91V").unwrap(), None).unwrap();
+    let centre = DVec3::new(0.0, size.free.value() - 0.02, 0.0);
+    let at = Pose { position: centre, ..Pose::IDENTITY };
+    let base = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::IDENTITY)).unwrap();
+    w.set_group(base, 1);
+    let (sled, fork, wheel) = (body(&mut w, 10.0, at), body(&mut w, LOADED - 20.0, at), body(&mut w, 20.0, at));
+    let joint = |kind, axis| JointDesc::new(kind, DVec3::ZERO, DVec3::ZERO, axis);
+    let slide = JointKind::Slider { limits: None };
+    w.add_joint(base, sled, &JointDesc { anchor_parent: centre, ..joint(slide, DVec3::X) }).unwrap();
+    let damper = Compliance { linear_damping: NewtonSecondsPerMeter::new(6_000.0), ..Compliance::default() };
+    w.add_joint(sled, fork, &joint(slide, DVec3::Y).with_compliance(damper)).unwrap();
+    let hub = w.add_joint(fork, wheel, &joint(JointKind::Hinge { limits: None }, axle)).unwrap();
+    let mut tyre = Tyre::new(&mut w, (wheel, hub), axle, size, Pascals::new(FILLED)).unwrap();
+    tyre.live(Life::new(&size, Pascals::new(FILLED), Kelvin::new(COLD).unwrap()));
+    let side = [RowSide::Body { body: sled, force: DVec3::X, point: centre, moment: DVec3::ZERO }];
+    w.add_external_row(&side, ExternalKind::Bounded { cap: 1e7, slope: 0.0, rate: speed }).unwrap();
+    let mut rig = Rig { world: w, sled, hub, wheel, tyre, road: Plane::slope(Radians::new(0.0)) };
+    rig.run(1.0);
+    rig
+}
+
+impl Rig {
+    fn step(&mut self) {
+        assert!(self.tyre.prepare(&mut self.world, &self.road));
+        self.world.step();
+        self.tyre.finish(&self.world);
+    }
+
+    #[expect(clippy::as_conversions, reason = "test arithmetic: a whole count of steps from seconds")]
+    fn run(&mut self, seconds: f64) {
+        for _ in 0..libm::round(seconds / STEP) as u32 {
+            self.step();
+        }
+    }
+
+    fn life(&self) -> &Life {
+        self.tyre.life().unwrap()
+    }
+
+    fn height(&self) -> f64 {
+        self.world.pose(self.wheel).unwrap().position.y
+    }
+}
+
+/// Holed by a 6 mm nail (28.3 mm²), the standing tyre's absolute pressure falls as a choked orifice empties a bottle, `p
+/// = p₀ e^(−t / τ)`, `τ = V / (C_d A √γ (2 / (γ + 1))^((γ + 1) / (2 (γ − 1))) √(R T))` (ISO 6358-1:2013), within 1 %
+/// while it is choked, and the wheel sits down to the load's deflection at the pressure left (Rhyne 2005), within 1 %.
+/// Empty, it stands on its carcass, no lower than its rim.
+#[test]
+fn a_holed_tyre_goes_down_as_its_orifice_says_and_the_wheel_with_it() {
+    let mut r = rig(0.0);
+    let size = *r.tyre.size();
+    let load = LOADED * 9.806_65;
+    let hole = core::f64::consts::PI * 0.003 * 0.003;
+    let from = r.tyre.pressure().value();
+    assert!(from > FILLED && from < 1.03 * FILLED, "loaded it stands at {from} Pa");
+    r.tyre.life_mut().unwrap().puncture(SquareMeters::new(hole));
+    let volume = r.life().air().value() * R_AIR * COLD / (from + ATMOSPHERE.value());
+    let choked = libm::sqrt(GAMMA) * libm::pow(2.0 / (GAMMA + 1.0), (GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)));
+    let tau = volume / (DISCHARGE * hole * choked * libm::sqrt(R_AIR * COLD));
+    let seconds = 0.4 * tau;
+    r.run(seconds);
+    let want = (from + ATMOSPHERE.value()) * libm::exp(-seconds / tau);
+    let got = r.tyre.pressure().value() + ATMOSPHERE.value();
+    println!("after {seconds:.2} s: {got:.0} Pa against {want:.0}; wheel at {:.4} m", r.height());
+    assert!(want * 0.5283 > ATMOSPHERE.value(), "no longer choked");
+    assert!((got - want).abs() < 0.01 * want, "{got} Pa against {want}");
+    let sits = size.free.value() - size.spring.deflection(Newtons::new(load), r.tyre.pressure()).value();
+    let down = size.free.value() - r.height();
+    assert!((r.height() - sits).abs() < 0.01 * down + 1e-3 * 0.2, "wheel at {} against {sits}", r.height());
+    r.run(20.0);
+    let flat = size.free.value() - r.height();
+    println!(
+        "empty: {:.0} Pa, {flat:.4} m down of {:.4} to its rim",
+        r.tyre.pressure().value(),
+        size.spring.rim_travel.value()
+    );
+    assert!(r.tyre.pressure().value() < 0.02 * FILLED);
+    assert!(flat > 1.5 * down && flat < size.spring.rim_travel.value() + 0.01, "{flat} m down");
+}
+
+/// Rolling free at 30 m/s for 10 s, the tyre's rubber and air take up what its rolling resistance loses, less what the
+/// air and the road carry off: warmed from cold, that is little at first, so by hand its carcass has gained at most, and
+/// more than half of, `F_rr v t / C_c`; the gas follows the carcass and its pressure the gas, `p ∝ T_g` (the ideal gas),
+/// within 0.1 %.
+#[test]
+fn a_rolling_tyre_warms_by_its_rolling_loss_and_its_pressure_by_its_gas() {
+    let speed = 30.0;
+    let mut r = rig(speed);
+    let size = *r.tyre.size();
+    let (cold, before) = (*r.life().temperatures(), r.tyre.pressure().value() + ATMOSPHERE.value());
+    let (seconds, half) = (10.0, 0.5);
+    let rolling = size
+        .rolling
+        .force(r.tyre.load(), r.tyre.pressure(), kn_units::MetersPerSecond::new(speed), cold.carcass)
+        .value();
+    r.run(seconds);
+    let warm = *r.life().temperatures();
+    let network =
+        kn_tyre::thermal::ThermalNetwork::of(size.width, size.free, size.rim, size.tread, r.life().air().value());
+    let most = rolling * speed * seconds / network.capacity[1];
+    let gained = warm.carcass.value() - cold.carcass.value();
+    println!("carcass +{gained:.3} K of {most:.3}, gas +{:.3} K", warm.gas.value() - cold.gas.value());
+    assert!(gained > half * most && gained <= 1.02 * most, "{gained} K against {most}");
+    assert!(warm.gas.value() > cold.gas.value());
+    let after = r.tyre.pressure().value() + ATMOSPHERE.value();
+    let ratio = (after / before) / (warm.gas.value() / cold.gas.value());
+    assert!((ratio - 1.0).abs() < 1e-3, "pressure rose {} for {ratio}", after / before);
+}
+
+/// Dragged locked at 5 m/s for 2 s, the tread loses `k_w E / (b 2 π r₀)` (Schallamach and Turner 1960), `E` its friction
+/// over the distance it slid, within 2 %, and its surface heats by the share of that work it keeps, hotter than its
+/// carcass.
+#[test]
+fn a_locked_tyre_wears_by_its_sliding_work() {
+    let speed = 5.0;
+    let mut r = rig(speed);
+    r.tyre.set_brake(NewtonMeters::new(1e5));
+    r.run(0.5);
+    let size = *r.tyre.size();
+    let (new, start) = (r.life().tread().depth.value(), r.world.pose(r.sled).unwrap().position.x);
+    let (mut drag, mut n) = (0.0, 0.0);
+    for _ in 0..480 {
+        r.step();
+        drag += r.tyre.force()[0].value().abs();
+        n += 1.0;
+    }
+    let slid = r.world.pose(r.sled).unwrap().position.x - start;
+    let work = drag / n * slid;
+    let want = ABRADABILITY * work / (size.tread.value() * 2.0 * core::f64::consts::PI * size.free.value());
+    let lost = new - r.life().tread().depth.value();
+    let t = r.life().temperatures();
+    println!(
+        "lost {:.4} µm against {:.4}; surface {:.1} K, carcass {:.1} K",
+        lost * 1e6,
+        want * 1e6,
+        t.surface.value(),
+        t.carcass.value()
+    );
+    assert!((lost - want).abs() < 0.02 * want, "lost {lost} m against {want}");
+    assert!(t.surface.value() > t.carcass.value() + 1.0);
+}
+
+/// Steered 10° from the way it is drawn at 5 m/s, a nearly empty tyre, its bead holding `k (p + p_fit) 2a` (`tyres.md`
+/// §3.2), comes off its rim, and the open bead, 400 mm², empties it within two seconds; at its placard pressure the
+/// same corner leaves it seated.
+#[test]
+fn a_soft_tyre_pushed_sideways_comes_off_its_bead() {
+    for (gauge, off) in [(FILLED, false), (5.0e3, true)] {
+        let mut r = steered(5.0, Radians::new(0.1745));
+        let size = *r.tyre.size();
+        r.tyre.live(Life::new(&size, Pascals::new(gauge), Kelvin::new(COLD).unwrap()));
+        r.run(2.0);
+        println!("filled to {gauge}: side {:.0} N, unseated {}", r.tyre.force()[1].value(), r.life().unseated());
+        assert_eq!(r.life().unseated(), off, "filled to {gauge}, {:.0} N across", r.tyre.force()[1].value());
+        if off {
+            assert!(r.tyre.pressure().value() < 1e3);
+            // Off its bead it still rolls: on its rim, at half its grip.
+            let spin = r.world.velocity(r.wheel).unwrap().1.length();
+            assert!(spin > 0.4 * 5.0 / size.free.value(), "turning at {spin} rad/s");
+        }
+    }
+}
+
+/// On a hard road under 1 mm of water a tyre worn to the legal 1.6 mm keeps the share of a new one's grip its own tread
+/// gives it (`kn_tyre::wet`, TY-05), as the terrain's ground reads it.
+#[test]
+fn a_worn_tyre_keeps_less_of_a_wet_road() {
+    let film = RoadFilm { water_nm: 1_000_000, ice_nm: 0, temperature_ck: 28_815 };
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[])));
+    let made = Commit { body: 0, sub: 0, edit: Edit::Bank { cell: CellPos::new(0, 0), units: 0 } };
+    let _ = terrain.step(vec![made], &Weather::default(), Seconds::new(STEP));
+    terrain.lay_weather(|_, patch| patch.set_road(film));
+    let grip = |depth: Option<f64>| {
+        let mut r = rig(0.0);
+        let size = *r.tyre.size();
+        let hub = r.hub;
+        let mut tyre = GroundTyre::new(&mut r.world, (r.wheel, hub, 1), DVec3::Z, size, size.placard).unwrap();
+        let life = Life::new(&size, Pascals::new(FILLED), Kelvin::new(COLD).unwrap());
+        let tread = *life.tread();
+        let worn = depth.map_or(tread, |d| Tread { depth: Meters::new(d), ..tread });
+        tyre.tyre_mut().live(life.with_tread(worn));
+        assert!(tyre.prepare(&mut r.world, terrain.world()));
+        assert!(tyre.tyre().life().unwrap().around().wet);
+        (tyre.road_grip().unwrap(), wet_grip(&worn, Meters::new(1e-3)))
+    };
+    let ((new, by_new), (bald, by_bald)) = (grip(None), grip(Some(1.6e-3)));
+    println!("wet grip {new:.4} new, {bald:.4} worn");
+    assert!((new - by_new).abs() < 1e-9 && (bald - by_bald).abs() < 1e-9);
+    assert!(bald < 0.9 * new);
+}

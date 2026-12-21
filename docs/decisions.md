@@ -19794,3 +19794,46 @@ as `roadmap.md` has it: the first code on the card before Phase 2.
 7 µm two hours in, under crests of 4 m, against the 1 mm allowed; the displacement likewise. Run here on Mesa's software
 Vulkan; the Mac's Metal has not run it yet. A machine with no graphics card at all prints that it checked nothing.
 `G` in the lab does the same on the scene's sea as it stands and shows the gap on the panel.
+
+## 508. A tyre's own air, heat and tread in the world's rows (#148) (2026-12-21)
+
+**Before.** `kn-tyre` had the gas, the leak, the heat and the wear (§171, §172), but the world's rows stood every tyre at
+the pressure it was built with, its carcass at 50 °C and a new 8 mm tread on it. Nothing could go flat.
+
+**Now.** `Tyre::live(Life)` gives a tyre a life (`kn-couple-traction` `tyre_rows/life.rs`):
+- **Pressure** is its air's every step, `m R T_g / V(δ)` less the atmosphere. Every row that read the built pressure
+  (spring, patch, stiffness, rolling loss, soil) reads this one.
+- **Heat, wear and leak** tick at 60 Hz on the work the rows themselves did: force times slip on the tread, the rolling
+  resistance and the radial damper in the carcass. On soil the soil shears, so the tread is not heated and wears at 0.25
+  of asphalt's rate, on snow 0.05 (`tyres.md` §4.2).
+- **Bead.** Under its unseating pressure a side load past its hold takes it off its rim, and the 400 mm² gap empties it.
+- **Flat.** With the rim down on its sidewalls it keeps half its grip and rolls at four times its resistance (`tyres.md`
+  §3.1).
+- **Wet road.** `GroundTyre` reads the film with the tyre's own tread, and tells it the road's temperature and whether
+  water over 0.5 mm stands on it.
+
+**Off unless asked for.** A tyre without a life behaves exactly as before, so no scene's numbers moved. The published
+runs the scenes are held to (flat-track rigs, VH, DT, NRMM) state a pressure, a warm carcass and a new tread; a tyre that
+warms through the run would test something else. Play turns it on per vehicle, and a scene that needs a puncture does too.
+
+**A fault found on the way.** The rolling resistance held a flat tyre at a tenth of its placard pressure in its pressure
+term, but its standing-wave onset `1.2 v_rated √(p / p₀)` still went to zero with the air. As the last of the air left, a
+wheel rolling at 5 m/s passed the onset and locked solid (464 N of drag to 1,717 N in one step). Both now stop at a tenth,
+and a tyre on its rim has no standing wave: the wave runs in a carcass the air holds out.
+
+**Checks** (`tyre_rows/tests/life.rs`, one 205/55R16 under 450 kg, hand figures from the same cited laws):
+
+| Case | Got | By hand |
+|---|---|---|
+| 6 mm nail hole, 3.1 s, gauge + atmosphere | 217.1 kPa | 216.2 kPa (ISO 6358-1, choked) |
+| Empty: wheel down | 91.0 mm | 90.2 mm to the rim, then the rim's own spring |
+| 30 m/s for 10 s, carcass | +1.44 K | at most 1.58 K |
+| Locked at 5 m/s for 2 s, tread lost | 2.173 µm | 2.173 µm (Schallamach and Turner) |
+| 1 mm of water, 8 mm and 1.6 mm of tread, grip | 0.661, 0.441 | the wet law's own |
+| 10° of steer at 5 m/s, filled to 5 kPa, 220 kPa | off its bead, seated | |
+
+**Left.** Loose-bead rim slip and a flat's rim cutting the ground (`tyres.md` §3.2), quarry rock's 2.2 abrasion (the
+ground does not say what rock it is), and brake heat into the rim (`Life::set_around` takes the rim's temperature; no
+vehicle passes it yet).
+
+**Estimates (no public source in hand):** the 0.5 mm of standing water that cools a tread as a wet road does.

@@ -15,9 +15,10 @@ use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
 
 use super::index::load_index;
 use super::parse::{Designation, Prefix};
-use crate::gas::VerticalSpring;
+use crate::gas::{Bead, VerticalSpring};
 use crate::load::{GILLESPIE_SPEED, LoadLaw, RollingResistance};
 use crate::patch::Construction;
+use crate::thermal::GripWindow;
 
 const INCH: f64 = 0.0254;
 const G: f64 = 9.806_65;
@@ -61,6 +62,27 @@ impl Class {
             Self::Agricultural
         } else {
             Self::Passenger
+        }
+    }
+
+    /// The bead its tyres have (`tyres.md` §3.2).
+    #[must_use]
+    pub const fn bead(self) -> Bead {
+        match self {
+            Self::Truck | Self::EarthMover | Self::Aircraft => Bead::TRUCK,
+            Self::Agricultural => Bead::AGRICULTURAL,
+            Self::Passenger | Self::LightTruck => Bead::CAR,
+        }
+    }
+
+    /// The compound its tyres are made of: its grip window and its abradability over the road tyre's (`tyres.md` §4).
+    #[must_use]
+    pub const fn compound(self) -> (GripWindow, f64) {
+        match self {
+            Self::Passenger | Self::Aircraft => (GripWindow::SUMMER, 1.0),
+            Self::LightTruck => (GripWindow::ALL_SEASON, 1.0),
+            Self::Truck => (GripWindow::ALL_SEASON, 0.8),
+            Self::Agricultural | Self::EarthMover => (GripWindow::OTR, 0.6),
         }
     }
 

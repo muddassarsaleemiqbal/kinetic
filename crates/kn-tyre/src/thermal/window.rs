@@ -12,7 +12,7 @@
 use kn_units::Kelvin;
 
 /// A compound's grip window.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GripWindow {
     /// The window's lower edge, °C.
     pub low: f64,

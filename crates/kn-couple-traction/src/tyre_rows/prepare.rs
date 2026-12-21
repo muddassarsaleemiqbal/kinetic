@@ -8,12 +8,18 @@ use kn_tyre::patch::{half_length, rolling_radius};
 use kn_tyre::relax::transport;
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, Radians, Seconds};
 
+use super::life::FLAT_ROLLING;
 use super::soil::sheared;
 use super::wheel::{IDLE_NORMAL, IDLE_SERIES, State, Tyre};
 use super::{Road, RoadPoint};
 
 /// Standard gravity, m/s² (ISO 80000-3), to read the load the tyre carries as a mass.
 const GRAVITY: f64 = 9.806_65;
+
+/// How soil and snow wear a tread, over asphalt (`tyres.md` §4.2: 0.25 on wet clay and mud, 0.05 on snow; sharp quarry
+/// rock wears it 2.2 times as fast, which the ground does not tell yet).
+const SOIL_ABRASION: f64 = 0.25;
+const SNOW_ABRASION: f64 = 0.05;
 
 /// Where the tyre meets its road this step.
 pub(super) struct Contact {
@@ -106,7 +112,11 @@ impl Tyre {
         let radius = if self.state.radius > 0.0 { self.state.radius } else { effective };
         self.state.radius = radius + (effective - radius) * fresh;
         let fz = Newtons::new(load);
-        let brush = size.load.brush(fz, pressure, half, c.road.grip);
+        // A living tyre's rubber grips by its heat, and one whose rim is down on its sidewalls half as well
+        // (`super::life`).
+        let bottomed = size.spring.bottomed(deflection);
+        let grip = c.road.grip * self.life.as_ref().map_or(1.0, |l| l.grip(bottomed));
+        let brush = size.load.brush(fz, pressure, half, grip);
         let secant = brush.secant(self.state.force.map(Newtons::new), fz);
         let ratio = c.road.sliding.ratio(MetersPerSecond::new(self.state.slip));
         // Camber thrust as the tread's own lateral slip `k_γ sin γ`, which it carries as it rolls (`kn_tyre::load`).
@@ -133,7 +143,14 @@ impl Tyre {
             drift: own.get(i).copied().unwrap_or(0.0),
             cap: cap.get(i).copied().unwrap_or(0.0),
         };
-        let resist = size.rolling.force(fz, pressure, MetersPerSecond::new(rolling), self.carcass).value() * c.loaded;
+        // On its rim it has no standing wave, which runs in a carcass its air holds out.
+        let (flat, fastest) = if self.life.is_some() && bottomed {
+            (FLAT_ROLLING, size.rolling.critical_speed(pressure).value())
+        } else {
+            (1.0, f64::INFINITY)
+        };
+        let turning = MetersPerSecond::new(rolling.abs().min(fastest));
+        let resist = flat * size.rolling.force(fz, pressure, turning, self.carcass).value() * c.loaded;
         // Every row acts at the patch's rolling radius below the centre, so a stuck patch moves the hub `r dθ` for each
         // turn `dθ` whatever the load does meanwhile (`State::radius`).
         let lever = (c.point - c.centre) * (self.state.radius / c.loaded);
@@ -148,6 +165,11 @@ impl Tyre {
         let [r_normal, r_along, r_across, r_rolling, r_brake, r_turn] = self.rows;
         let held = |cap: f64| ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 };
         self.state.touching = true;
+        (self.state.soft, self.state.abrasive) = match c.road.soil.map(|s| s.class) {
+            None | Some(SurfaceClass::Rigid) => (false, 1.0),
+            Some(SurfaceClass::SnowOverSoil) => (true, SNOW_ABRASION),
+            Some(_) => (true, SOIL_ABRASION),
+        };
         world.set_external_row_sides(r_normal, &side(n))
             && world.set_external_row_sides(r_along, &side(forward))
             && world.set_external_row_sides(r_across, &side(across))

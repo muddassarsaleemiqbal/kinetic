@@ -35,7 +35,7 @@ const BEAD_SEAT: f64 = 0.02;
 const ROAD_EFFUSIVITY: f64 = 526.0;
 
 /// The three temperatures.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Temperatures {
     /// The tread surface, `T_s`.
     pub surface: Kelvin,
@@ -81,7 +81,7 @@ impl Heat {
 }
 
 /// What lies around the tyre.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Surroundings {
     /// The air.
     pub air: Kelvin,
@@ -100,7 +100,7 @@ pub struct Surroundings {
 }
 
 /// A tyre's thermal network.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ThermalNetwork {
     /// The capacities `[C_s, C_c, C_g]`, J/K.
     pub capacity: [f64; 3],

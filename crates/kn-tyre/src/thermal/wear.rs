@@ -17,7 +17,7 @@ pub const ABRADABILITY: f64 = 2.1e-11;
 pub const LEGAL_DEPTH: Meters = Meters::new(1.6e-3);
 
 /// A tyre's tread.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Tread {
     /// Its depth when new, `h₀`.
     pub new: Meters,

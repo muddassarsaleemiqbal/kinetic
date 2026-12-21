@@ -23,4 +23,6 @@ pub use brake_rows::{Hose, Lining, Rigging};
 pub use coupler_rows::{Buffered, Buffers, Coupler, Hitch};
 pub use rail_rows::{Axle, Rails, Wheelset};
 pub use track_rows::{Gear, GroundTrack, Run, Track};
-pub use tyre_rows::{ASPHALT_MODULUS, ASPHALT_POISSON, BrakeHeat, GroundTyre, Plane, Road, RoadPoint, Soil, Tyre};
+pub use tyre_rows::{
+    ASPHALT_MODULUS, ASPHALT_POISSON, Around, BrakeHeat, GroundTyre, Life, Plane, Road, RoadPoint, Soil, Tyre,
+};

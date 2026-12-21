@@ -41,24 +41,27 @@ pub struct RollingResistance {
 }
 
 impl RollingResistance {
+    /// `p / p₀`, no less than a tenth: below it the rim's bottoming carries the tyre, not its air (`tyres.md` §3.1).
+    fn inflation(&self, pressure: Pascals) -> f64 {
+        let p0 = self.nominal_pressure.value();
+        if p0 > 0.0 { (pressure.value() / p0).max(0.1) } else { 1.0 }
+    }
+
     /// The standing-wave onset `1.20 v_rated √(p / p₀)` at gauge pressure `pressure`.
     #[must_use]
     pub fn critical_speed(&self, pressure: Pascals) -> MetersPerSecond {
-        let p0 = self.nominal_pressure.value();
-        let r = if p0 > 0.0 { (pressure.value() / p0).max(0.0) } else { 1.0 };
-        MetersPerSecond::new(1.2 * self.rated.value() * libm::sqrt(r))
+        MetersPerSecond::new(1.2 * self.rated.value() * libm::sqrt(self.inflation(pressure)))
     }
 
     /// The coefficient `f_rr` under `load` at `pressure`, rolling at `speed`, the carcass at `carcass`.
     #[must_use]
     pub fn coefficient_at(&self, load: Newtons, pressure: Pascals, speed: MetersPerSecond, carcass: Kelvin) -> f64 {
         let (fz0, p0) = (self.nominal_load.value(), self.nominal_pressure.value());
-        let (fz, p, v) = (load.value(), pressure.value(), speed.value().abs());
+        let (fz, v) = (load.value(), speed.value().abs());
         if !(fz > 0.0 && fz0 > 0.0 && p0 > 0.0) {
             return 0.0;
         }
-        // A flat tyre is held at a tenth of its placard pressure here; the rim's bottoming carries it (§3.1).
-        let pr = libm::pow((p / p0).max(0.1), self.pressure_exponent);
+        let pr = libm::pow(self.inflation(pressure), self.pressure_exponent);
         let fr = libm::pow(fz / fz0, self.load_exponent - 1.0);
         let sp = 1.0 + self.speed[0] * v + self.speed[1] * v * v;
         let k_t = libm::log(1.3) / 50.0;

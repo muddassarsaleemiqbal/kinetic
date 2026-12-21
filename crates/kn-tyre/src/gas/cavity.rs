@@ -27,7 +27,7 @@ const DEFLECTION_SHARE: f64 = 0.35;
 const LEAST: f64 = 1e-6;
 
 /// A tyre's cavity.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cavity {
     /// The torus's volume `V_torus`.
     pub torus: CubicMeters,
