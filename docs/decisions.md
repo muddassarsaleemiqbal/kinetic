@@ -17948,3 +17948,18 @@ members, as DW1's spans do for their re-split.
 116.5 kN (χ = 0.465 at λ̄ = 1.31 on curve a, against 116.7 kN by hand) and carries 54 kN at an 84 mm bow. The bolt is
 tightened to 92.6 N·m for 47.2 kN of preload, slips at 14.2 kN (μ 0.3) and shears off at 40.5 kN. The weld breaks at
 154.0 kN, `√2 a L f_u / 2 β_w`. The bench waits for the agent player's first look on the Mac.
+
+## 443. Zinc corrodes at its own ISO 9223 rate and ISO 9224 exponent (plan 1.28, #145) (2026-12-21)
+
+**Context.** `kn-corrosion` took a galvanised coat's zinc at 8 % of carbon steel's rate in the same air, with steel's
+time exponent (§352, from `damage-wear-wear-faults.md` §3.2). Building the fatigue rig showed 12 µm of zinc lost in a
+C5 year, above ISO 9223:2012 table 2's band for zinc in C5 (4.2 to 8.4 µm); 8 % lands above the zinc band in C3 and C4
+too (#145). With steel's exponent it then slowed so sharply that an 85 µm coat lasted 42 years on the coast, where
+zinc's own law gives about 25.
+
+**Decision.** Each class gives zinc's own first-year loss, the middle of ISO 9223's band for zinc (C1 0.05, C2 0.4,
+C3 1.4, C4 3.15, C5 6.3, CX 16.7 µm), and a zinc layer grows by ISO 9224's exponent for zinc, B = 0.813. The design's
+§3.2 is changed to match.
+
+**Effect.** 85 µm of zinc in C5 loses 6.3 µm the first year, against 12 before, and lasts 24.5 years, against 42. The unit
+test's 10 µm coat in C4 lasts (10 / 3.15)^(1/0.813) = 4.14 years, checked to 1e-3.

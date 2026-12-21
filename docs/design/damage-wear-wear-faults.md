@@ -345,9 +345,9 @@ Each exposed vehicle/structure updates an environmental corrosivity index `r_cor
 1. **Coating barrier life (`docs/catalogue/README.md` finishes):**
    Intact paint / powder coat / e-coat blocks steel corrosion (`0.02×` underfilm crawl) until **mechanically chipped or
    scratched** by gravel abrasion, impact dents (`DeformCage` strain > 0.02), or UV/weathering chalking over years.
-   Hot-dip galvanising (`85 µm` zinc) protects steel sacrificially (`r_Zn ≈ 0.08 · r_steel`) until zinc is locally
-   depleted; stainless `1.4404` resists seawater while `1.4301` pits slowly in C5 chloride; bare steel rusts immediately
-   when wet.
+   Hot-dip galvanising (`85 µm` zinc) protects steel sacrificially at zinc's own ISO 9223 rate for the class (C5
+   6.3 µm/yr) until zinc is locally depleted; stainless `1.4404` resists seawater while `1.4301` pits slowly in C5
+   chloride; bare steel rusts immediately when wet.
 2. **ISO 9224 power-law wall loss (exact closed-form across time skips!):**
    For cumulative equivalent wet-exposure age $t_{\text{eff}}$ (years):
    ```text
@@ -367,9 +367,10 @@ Each exposed vehicle/structure updates an environmental corrosivity index `r_cor
 **As built (plan 1.28, `decisions.md` §352).** `kn-corrosion` (damage, rank 12): `Class` C1–CX with the table's
 first-year steel losses (C5 at 150 µm, CX at 350), a `Layer` that grows ISO 9224's power law by equivalent age, and a
 `Surface` of a metal (carbon steel, or aluminium 6061 or 5083 at the table's share) under a finish (bare; paint at 2 %
-until chipped; a zinc coat at 8 % of steel's rate, with the steel untouched until it is gone), four times faster as
+until chipped; a zinc coat at zinc's own ISO 9223 rate, with the steel untouched until it is gone), four times faster as
 the anode of a galvanic pair wet with salt (C5, CX). A live `tick` and `advance_calendar(elapsed, segments)` with one
-class a segment give the same wall, WR-10 and WR-14 within 1e-6. Zinc keeps steel's exponent B = 0.523 for now.
+class a segment give the same wall, WR-10 and WR-14 within 1e-6. Zinc has its own ISO 9224 exponent, B = 0.813
+(`decisions.md` §443).
 Section thinning, seized fasteners and surface dirt are the coupling's (`kn-couple-damage`).
 
 ---

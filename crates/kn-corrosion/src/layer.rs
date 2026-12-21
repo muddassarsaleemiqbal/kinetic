@@ -11,6 +11,9 @@ use kn_units::Meters;
 /// ISO 9224's time exponent for carbon steel, B₁.
 pub const STEEL_EXPONENT: f64 = 0.523;
 
+/// ISO 9224's time exponent for zinc, B₁.
+pub const ZINC_EXPONENT: f64 = 0.813;
+
 /// A Julian year, in seconds: the time unit of ISO 9223 and 9224.
 pub const YEAR: f64 = 31_557_600.0;
 

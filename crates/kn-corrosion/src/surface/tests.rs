@@ -90,8 +90,9 @@ fn finishes_and_galvanic_contact_change_the_rate_as_the_design_says() {
     assert!(near(after, 65.0 * det::pow(det::pow(0.02, 1.0 / b) * 5.0 + 5.0, b)));
 
     let galvanised = Surface::new(Metal::CarbonSteel, Finish::Galvanised(Meters::new(10e-6)));
-    let gone = det::pow(10.0 / 5.2, 1.0 / b);
-    assert!((gone - 3.491).abs() < 1e-3);
+    // ISO 9223's C4 zinc, 3.15 µm a year, with ISO 9224's zinc exponent 0.813: 10 µm lasts (10 / 3.15)^(1/0.813).
+    let gone = det::pow(10.0 / 3.15, 1.0 / 0.813);
+    assert!((gone - 4.141).abs() < 1e-3);
     let mut coat = galvanised;
     coat.advance_calendar(
         Seconds::new(3.0 * YEAR),

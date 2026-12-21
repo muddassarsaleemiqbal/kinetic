@@ -45,6 +45,22 @@ impl Class {
         )
     }
 
+    /// Zinc's loss in its first year here, the middle of ISO 9223:2012 table 2's band for the class (C1 under
+    /// 0.1 µm, C2 0.1 to 0.7, C3 0.7 to 2.1, C4 2.1 to 4.2, C5 4.2 to 8.4, CX 8.4 to 25).
+    #[must_use]
+    pub const fn zinc_rate(self) -> Meters {
+        Meters::new(
+            match self {
+                Self::C1 => 0.05,
+                Self::C2 => 0.4,
+                Self::C3 => 1.4,
+                Self::C4 => 3.15,
+                Self::C5 => 6.3,
+                Self::CX => 16.7,
+            } * 1e-6,
+        )
+    }
+
     /// Whether salt water wets the surface, so that dissimilar metals in contact corrode galvanically.
     #[must_use]
     pub const fn salt_wet(self) -> bool {

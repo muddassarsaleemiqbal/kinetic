@@ -1,20 +1,18 @@
 //! A part's exposed surface: its metal under its finish, losing wall by ISO 9224 at the atmosphere's class.
 //!
-//! Intact paint lets 2 % of the bare rate through as underfilm creep until something chips it. Hot-dip
-//! galvanising corrodes sacrificially at 8 % of steel's rate until its zinc is gone, and only then does the steel
-//! beneath lose wall (`damage-wear-wear-faults.md` §3.2). A part in contact with a dissimilar metal and wet with
-//! salt water loses four times its own rate, its share of a galvanic couple (ASTM G82-98's galvanic series).
+//! Intact paint lets 2 % of the bare rate through as underfilm creep until something chips it. Hot-dip galvanising
+//! corrodes sacrificially at zinc's own rate in the air (ISO 9223's band for zinc, its exponent ISO 9224's for zinc)
+//! until its zinc is gone, and only then does the steel beneath lose wall (`damage-wear-wear-faults.md` §3.2). A part
+//! in contact with a dissimilar metal and wet with salt water loses four times its own rate, its share of a galvanic
+//! couple (ASTM G82-98's galvanic series).
 
 use kn_units::{Meters, Seconds};
 
 use crate::class::{Alloy, Class};
-use crate::layer::{Layer, STEEL_EXPONENT, YEAR};
+use crate::layer::{Layer, STEEL_EXPONENT, YEAR, ZINC_EXPONENT};
 
 /// What underfilm creep lets through intact paint, as a share of the bare rate.
 const UNDER_PAINT: f64 = 0.02;
-
-/// Zinc's rate as a share of carbon steel's in the same air.
-const ZINC_SHARE: f64 = 0.08;
 
 /// How much faster the anodic side of a wet galvanic couple corrodes.
 const GALVANIC: f64 = 4.0;
@@ -74,7 +72,7 @@ impl Surface {
             finish,
             galvanic: false,
             chipped: false,
-            zinc: Layer::new(STEEL_EXPONENT),
+            zinc: Layer::new(ZINC_EXPONENT),
             base: Layer::new(STEEL_EXPONENT),
         }
     }
@@ -115,7 +113,7 @@ impl Surface {
         match self.finish {
             Finish::Painted if !self.chipped => self.base.grow(years, bare * UNDER_PAINT),
             Finish::Galvanised(coat) => {
-                let zinc = class.steel_rate().value() * ZINC_SHARE;
+                let zinc = class.zinc_rate().value();
                 let spent = self.zinc.years_to(coat.value(), zinc).min(years);
                 self.zinc.grow(spent, zinc);
                 years -= spent;
