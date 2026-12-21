@@ -168,6 +168,10 @@ pub struct ExternalEntry {
     /// solve, and the cap in its kind stands only where that row is not solved with it.
     #[serde(default)]
     pub coulomb: Option<Coulomb>,
+    /// Whether, a compliant row, its force is its mean over the substep, which takes no energy from what it springs,
+    /// in place of the one at its end, which damps it (`kn-constraint`, `external.rs`).
+    #[serde(default)]
+    pub mean: bool,
 }
 
 impl ExternalEntry {
@@ -185,6 +189,7 @@ impl ExternalEntry {
             saturated: false,
             partner: None,
             coulomb: None,
+            mean: false,
         }
     }
 }

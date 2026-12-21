@@ -7,7 +7,7 @@ use kn_physics::{ExternalKind, JointError, World};
 use kn_rail::coupler::{Draft, Screw};
 use kn_units::{Meters, Newtons, NewtonsPerMeter};
 
-use super::gear::{Gear, IDLE, Ways};
+use super::gear::{Gear, IDLE, Set, Ways};
 use super::link::{Hitch, Link};
 
 /// A screw coupling and its two pairs of buffers.
@@ -61,17 +61,18 @@ impl Buffered {
         let kind = if self.broken {
             IDLE
         } else {
-            ExternalKind::Compliant {
+            let kind = ExternalKind::Compliant {
                 stiffness: self.screw.stiffness.value(),
                 damping: 0.0,
                 position: along.x - self.screw.slack.value(),
                 least: f64::NEG_INFINITY,
                 most: 0.0,
-            }
+            };
+            Set { kind, sprung: true }
         };
         let mut set = self.hook.set(world, &along.sides, kind);
         let h = world.settings().step.value();
-        for (link, gear) in &self.buffers {
+        for (link, gear) in &mut self.buffers {
             let Some(along) = link.along(world, e) else { return false };
             set &= link.set(world, &along.sides, gear.kind(along.x, along.rate, h));
         }

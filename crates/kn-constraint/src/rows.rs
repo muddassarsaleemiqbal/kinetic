@@ -92,6 +92,8 @@ pub(crate) enum Kind {
         /// A bounded row held at its cap over the last substep (its load then its cap's), and so taken to be a steady
         /// force through this one (`external.rs`, `external_terms`).
         saturated: bool,
+        /// Whether a compliant row's force is its mean over the substep (`ExternalEntry::mean`).
+        mean: bool,
         /// A series row's partner, by external index, whose force shares its friction ellipse (`series.rs`).
         partner: Option<usize>,
         /// A bounded or series row's Coulomb law on another row (`block/coulomb.rs`).

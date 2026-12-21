@@ -1,12 +1,11 @@
 //! Two 20 t vehicles joined by a screw coupling between EN 15551 side buffers (`rail.md` §5.1): a buff impact on the
 //! buffers gives back their returned share, a snatch on the hook its spring's whole work, and a hard snatch breaks it.
 
-use core::f64::consts::PI;
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_rail::coupler::{Draft, Screw};
 use kn_units::{Meters, Newtons, NewtonsPerMeter};
-use libm::{exp, sqrt};
+use libm::sqrt;
 
 use super::vehicles::{MASS, closing, pair, separation};
 use crate::{Buffered, Buffers, Hitch};
@@ -100,10 +99,9 @@ fn buffers_give_back_their_share() {
 }
 
 /// Snatched apart at 0.5 m/s, the hook stretches past its slack by `v √(μ / k)` (`μ` half a vehicle) and returns the
-/// pair at the speed it parted with, its spring having no loss of its own, less only the solver's step: its compliant
-/// rows are Newmark's with `γ = 1`, whose algorithmic damping ratio is `(γ − ½) Ω / 2 = Ω / 4` at `Ω = ω h` (Hughes,
-/// *The Finite Element Method*, 2000, §9.3), so a quarter swing keeps `exp(−ξ π / 2)` of its reach and a half swing
-/// `exp(−ξ π)` of its speed.
+/// pair at the speed it parted with, its spring having no loss of its own: nor has the step, whose force is the spring's
+/// mean over it (`World::average_external_row`, issue #129). It is seen only as each step ends, so its furthest point may
+/// be missed by half a step, `(ω h)² / 8` of it.
 #[test]
 fn a_snatch_on_the_hook_is_elastic() {
     let omega = sqrt(DRAW / (MASS / 2.0));
@@ -122,15 +120,15 @@ fn a_snatch_on_the_hook_is_elastic() {
             }
             pulled |= !free;
         };
-        let xi = omega * step / 4.0;
-        let (reach, back) = (stretch * exp(-xi * PI / 2.0), 0.5 * exp(-xi * PI));
+        let (reach, back) = (stretch, 0.5);
+        let seen = (omega * step) * (omega * step) / 8.0 + 1e-6;
         let over = furthest - SLACK;
         eprintln!(
             "at {:.0} Hz: stretch {over:.6} m against {reach:.6}; back at {returning:.5} m/s against {back:.5}",
             1.0 / step
         );
-        assert!((over - reach).abs() < 0.01 * reach, "stretch {over} against {reach}");
-        assert!((returning - back).abs() < 0.01 * back, "back at {returning} against {back}");
+        assert!((over - reach).abs() < seen * reach, "stretch {over} against {reach}");
+        assert!((returning - back).abs() < 1e-6 * back, "back at {returning} against {back}");
         assert!(!c.broken());
     }
 }

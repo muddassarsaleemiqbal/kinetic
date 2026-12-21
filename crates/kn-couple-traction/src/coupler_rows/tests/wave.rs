@@ -117,12 +117,15 @@ fn converges(case: Case, steps: &[f64], tolerance: f64) {
     assert!(last < tolerance, "{last} at the finest step");
 }
 
-/// A blow carried by gears that stroke (the chain's fastest mode `2 ω₀` at 11 Hz): every coupler's peak within 2 % of
-/// the wave solution's once the step is 24 kHz. At the game's 240 Hz the compliant rows' implicit step (Newmark,
-/// `γ = 1`) spreads the blow: 3 % at the head, 45 % at the tail (decisions §329).
+/// A blow carried by gears that stroke (the chain's fastest mode `2 ω₀` at 11 Hz): every coupler's peak within RL-06's
+/// 5 % of the wave solution's at the game's 240 Hz, and nearer as the step shortens, within 0.02 % at 4.8 kHz. With the
+/// gears' force read at the step's end (Newmark, `γ = 1`) the step spread the blow: 3 % at the head, 45 % at the tail
+/// (decisions §329; issue #129).
 #[test]
 fn a_struck_string_on_stroking_gears_carries_the_wave_solutions_peaks() {
-    converges(elastic(), &[1.0 / 240.0, 1.0 / 960.0, 1.0 / 4800.0, 1.0 / 24000.0], 0.02);
+    converges(elastic(), &[1.0 / 240.0, 1.0 / 960.0, 1.0 / 4800.0], 0.0002);
+    let game = worst(elastic(), 1.0 / 240.0);
+    assert!(game < 0.05, "{game} at the game's step");
 }
 
 /// A blow under the gears' preload, carried by the shanks' steel alone (the fastest mode at 179 Hz): within 5 % of the

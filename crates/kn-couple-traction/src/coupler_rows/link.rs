@@ -1,7 +1,9 @@
 //! Two hitch points joined by one row along a line: where they are, how far apart and how fast they part.
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
+use kn_physics::{BodyId, ExternalRowId, JointError, RowSide, World};
+
+use super::gear::Set;
 
 /// Where a coupler or a buffer is fixed to a vehicle.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -29,11 +31,11 @@ pub(super) struct Along {
 }
 
 impl Link {
-    /// `ends` joined along `e` (from the first toward the second), at rest as they stand, their row of `kind` added to
+    /// `ends` joined along `e` (from the first toward the second), at rest as they stand, their row set as `set` added to
     /// `world`.
-    pub(super) fn new(world: &mut World, ends: [Hitch; 2], e: DVec3, kind: ExternalKind) -> Result<Self, JointError> {
+    pub(super) fn new(world: &mut World, ends: [Hitch; 2], e: DVec3, set: Set) -> Result<Self, JointError> {
         let along = measure(world, ends, 0.0, e).ok_or(JointError::NoSuchBody)?;
-        let row = world.add_external_row(&along.sides, kind)?;
+        let row = world.add_external_row(&along.sides, set.kind)?;
         Ok(Self { ends, rest: along.x, row })
     }
 
@@ -47,14 +49,18 @@ impl Link {
         measure(world, self.ends, self.rest, e)
     }
 
-    /// Sets the row on `sides` as `kind` for the coming step. False where the world refused it.
-    pub(super) fn set(&self, world: &mut World, sides: &[RowSide; 2], kind: ExternalKind) -> bool {
-        world.set_external_row_sides(self.row, sides) && world.set_external_row(self.row, kind)
+    /// Sets the row on `sides` as `kind` for the coming step, its force its mean over the step where `sprung`
+    /// (`gear.rs`, [`Set`]). False where the world refused it.
+    pub(super) fn set(&self, world: &mut World, sides: &[RowSide; 2], Set { kind, sprung }: Set) -> bool {
+        world.set_external_row_sides(self.row, sides)
+            && world.set_external_row(self.row, kind)
+            && world.average_external_row(self.row, sprung)
     }
 
-    /// The row's force over the last step, positive pushing the ends apart.
+    /// The force the row's spring stands at after the last step, positive pushing the ends apart: what the gear's
+    /// closure is read from, with the hitches where they stand.
     pub(super) fn force(&self, world: &World) -> f64 {
-        world.external_row_force(self.row).unwrap_or(0.0)
+        world.compliant_row_force_now(self.row).unwrap_or(0.0)
     }
 }
 

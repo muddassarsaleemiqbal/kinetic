@@ -19946,3 +19946,45 @@ core's A to I alone still step both.
 **Effect.** 70 frames, then 30 more, bit for bit with whole states equal: P1 (9.3 MB), P2 (1.8), P3 (5.7, bodies
 handed over at their levels), P4 (1.0) and P5 (9.9). In CI a site with a crate carrier and a walker a third of a second
 into their walk, a rider, a cab, a driver sitting down, a climber on the ladder and ten crowd people.
+
+## 513. A spring row that takes no energy, and RL-06's coupler peaks at the game's step (#129) (2026-12-21)
+
+**What was wrong.** A compliant row reads its force at the step's end (Newmark `γ = 1`), which damps a mode of `ω` by
+`ω h / 4` of critical. At 240 Hz a blow run down ten vehicles on stroking gears lost 45 % of its peak at the tail, so
+RL-06's "within ±5 % of longitudinal wave theory" (`rail.md` §8) could not be met (§329).
+
+**Decided: a rule the row asks for, not a new default.** `World::average_external_row(row, true)` gives a compliant row its
+mean force over the substep. The end's force stays the default: tyres, drive shafts, soil and the hands' grips have
+modes the step does not follow, which must die out, and none of their numbers move.
+
+**The rule** (`kn-constraint` `external.rs`, `averaged`). `λ = h F̄`, `F̄` the held force averaged over the path from the
+substep's start to its end, so `F̄ ΔC` is exactly the spring's energy given up (the discrete gradient: Gonzalez, *Journal of
+Nonlinear Science* 6, 1996). On a spring within its bounds that is Newmark's average acceleration. The plain mean of the
+two ends' forces was tried first: where a spring came free within a step it pushed for the whole of it, and a hook's snatch
+came back at 0.50009 m/s from 0.5, a gain nothing bounds. `F̄` is taken linear about
+where the row stands at each solve, which leaves a 20 Hz spring 0.02 % of speed out in the step it comes free.
+
+**Couplers.** A draft gear or a buffer on its lines and a hook's drawgear ask for it. The steel alone (in the slack, between
+the lines, past the solid stop) does not: its 90 to 179 Hz is past what 240 Hz can follow, and undamped a vehicle hanging
+under its preload rang for ever. Two faults of the pick-up showed once the damping was gone:
+- The step in which a gear left its slack held at most the preload while the ends moved up to 4 mm, and the gear then
+  read that travel as closure it had never been worked through: energy from nothing, 2 % at the head. `Gear::take_up` gives
+  it the closure that step's work buys, and keeps the rest as slack taken up late until the gear is free again.
+- A gear with next to no preload (a buffer) now leaves its slack on its loading line within the step.
+
+The gear's force and closure are read from the spring where it stands (`World::compliant_row_force_now`), not from the
+step's mean.
+
+**Checks.**
+
+| Case | Before | Now |
+|---|---|---|
+| Ten vehicles, gears stroking, 240 Hz: worst coupler peak against the wave solution | 45 % | 4.6 % (the last; the others within 0.6 %) |
+| The same at 960 Hz | 24 % | 0.2 % |
+| 1 m/s impact on knuckles at 240 Hz: closure, parting speed, against the hand's energy balance | −2.9 %, −10.2 % | 0.03 %, 1.0 % |
+| The same on side buffers | −4.0 %, −7.2 % | 0.15 %, 0.3 % |
+| Hook's snatch at 0.5 m/s, speed back at 240 Hz | 0.473 m/s | 0.500 m/s |
+| A cube on an 8 Hz spring for a minute, energy | a quarter gone in 0.17 s | kept to 1e-9 |
+
+**Left.** The steel alone still needs a finer step than the game's (179 Hz). C3's 40 wagons are not held to a wave solution:
+with real gears' friction and slack there is none to hold them to.

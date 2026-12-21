@@ -123,6 +123,23 @@ impl World {
         true
     }
 
+    /// Sets whether a compliant row's force is its mean over each substep in place of the one at its end: a spring
+    /// that then takes no energy from what it moves, for one whose waves or swing the step resolves (a train's
+    /// couplers). At its end's, the default, it damps every mode, the faster the more, which is what a spring far
+    /// stiffer than the step needs: at the mean one rings for ever at the step's own rate. Holds for whatever
+    /// compliant kind the row is set to. False, and counted ([`World::refused`]), for a row not in this world.
+    pub fn average_external_row(&mut self, row: ExternalRowId, mean: bool) -> bool {
+        let Some(e) = self.externals.get_mut(row.0).filter(|e| e.sides.iter().any(Option::is_some)) else {
+            self.refused += 1;
+            return false;
+        };
+        if e.mean != mean {
+            e.mean = mean;
+            self.wake_external(row.0);
+        }
+        true
+    }
+
     /// Moves an external row onto `sides`: the same bodies and joints, in the same order, along new directions or
     /// through new points (a tool's lip turning as it cuts, its row along the way it now moves). Its kind and its kept
     /// impulse stay, to start the next solve from, and its gap or position is measured afresh from now, as
@@ -230,6 +247,15 @@ impl World {
     #[must_use]
     pub fn external_row_rate(&self, row: ExternalRowId) -> Option<f64> {
         self.externals.get(row.0).map(|e| e.rate)
+    }
+
+    /// The force a compliant row's spring and damper stand at now, at the end of the last substep, within its bounds:
+    /// [`World::external_row_force`] is what the row gave over the whole of it. `None` for any other row.
+    #[must_use]
+    pub fn compliant_row_force_now(&self, row: ExternalRowId) -> Option<f64> {
+        let e = self.externals.get(row.0)?;
+        let ExternalKind::Compliant { stiffness, damping, position, least, most } = e.kind else { return None };
+        Some(kn_math::det::clamp(-stiffness * (position + e.moved) - damping * e.rate, least, most))
     }
 
     /// Where an external row's gap or position stands now: as set, plus its motion since; a series row's carcass

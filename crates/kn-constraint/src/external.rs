@@ -23,7 +23,9 @@
 //!   for structural dynamics", Journal of the Engineering Mechanics Division 85 (3), 1959; unconditionally stable).
 //!   The biased pass moves the positions with half the substep's impulse, the relaxing pass gives the rest (`At`), so
 //!   a cube on a spring under gravity rests at `m g / k`, still. With `k` 0, `λ = −h c u₁`, a damper's force on the
-//!   rate it leaves. Bounded to `[h least, h most]`.
+//!   rate it leaves. Bounded to `[h least, h most]`. Reading the force at the end damps a
+//!   mode of frequency `ω` by `ω h / 4` of critical (Hughes, *The Finite Element Method*, 1987, §9.1); a row that asks
+//!   for it (`ExternalEntry::mean`) reads its mean over the substep instead, which damps nothing (`averaged`).
 //! - **Crush**: one-sided as Unilateral, capped at `h cap` while the overlap is within the stroke: a crush zone
 //!   folding at its plateau force (Gibson and Ashby, "Cellular Solids", 2nd ed. 1997, §5.3: a honeycomb's or foam's
 //!   plateau stress, flat until densification). What it has crushed stays crushed: within the stroke the row pushes
@@ -68,6 +70,7 @@ impl Scene<'_> {
                 curve: 0.0,
                 end: None,
                 saturated,
+                mean: e.mean,
                 partner: e.partner,
                 coulomb: e.coulomb,
                 hold: false,
@@ -267,10 +270,17 @@ impl Scene<'_> {
                         });
                     }
                     let at_end = base(e.kind) + e.moved;
-                    if let Kind::External { kind, start, was, curve, end, saturated, hold, .. } = &mut row.kind {
+                    if let Kind::External { kind, start, was, curve, end, saturated, mean, hold, .. } = &mut row.kind {
                         *end = Some(at_end);
-                        let at =
-                            At { c: row.c, start: *start, was: *was, curve: *curve, end: None, saturated: *saturated };
+                        let at = At {
+                            c: row.c,
+                            start: *start,
+                            was: *was,
+                            curve: *curve,
+                            end: None,
+                            saturated: *saturated,
+                            mean: *mean,
+                        };
                         let v = if h > 0.0 { rate - (row.c - *start) / h } else { rate };
                         *hold = on_coordinates && holds_in_projection(*kind, at, row.lambda, h, v);
                     }
@@ -403,6 +413,9 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
                 // Neither a spring nor a damper (the world refuses one): no force.
                 return rigid(v, 0.0, 0.0);
             }
+            if at.mean {
+                return averaged((stiffness, damping), (least, most), at, h, (v, true_rate));
+            }
             if let Some(end) = at.end {
                 // Relaxing, where the move left it: `F = −k C₁ − c J v`, the spring's part known.
                 if damping > 0.0 {
@@ -428,6 +441,54 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
             }
         }
     }
+}
+
+/// A compliant row's terms where its force is the mean over the substep, so its spring takes no energy from what it
+/// moves and gives it none: `λ = h (F̄ − c u)`, `F̄` its force `F(C) = −k C` within its bounds averaged over the path from
+/// `C₀` to `C₁ = C₀ + h u`, the discrete gradient of its energy, `F̄ (C₁ − C₀) = V(C₀) − V(C₁)` (Gonzalez, "Time
+/// integration and discrete Hamiltonian systems", *Journal of Nonlinear Science* 6, 1996). On a spring that stays
+/// within its bounds it is the mean of its ends' forces, Newmark's average acceleration (`β = 1/4`, `γ = 1/2`; Hughes,
+/// *The Finite Element Method*, 1987, §9.1); on one that comes free within the substep, the mean of the ends' would
+/// push it off with up to its force's half over the whole of it, and gain.
+///
+/// The biased pass moves the positions with half the impulse as before, `F̄` taken linear about the rate `rate` it stands
+/// at; the relaxing pass gives the rest over the path the move took.
+fn averaged((k, c): (f64, f64), (least, most): (f64, f64), at: At, h: f64, (v, rate): (f64, f64)) -> Terms {
+    if let Some(end) = at.end {
+        let (force, _) = path_mean((-k * at.start, -k * end), (least, most));
+        if c > 0.0 {
+            return Terms { r: v + at.was - 2.0 * force / c, lo: h * least, hi: h * most, soft: 2.0 / (h * c) };
+        }
+        return Terms { r: v, lo: h * force, hi: h * force, soft: 0.0 };
+    }
+    let (force, share) = path_mean((-k * at.start, -k * (at.start + h * rate)), (least, most));
+    let s = h * k * share + c;
+    if s <= 0.0 {
+        return Terms { r: rate, lo: 0.5 * h * force, hi: 0.5 * h * force, soft: 0.0 };
+    }
+    Terms { r: (c * rate - force) / s, lo: 0.5 * h * least, hi: 0.5 * h * most, soft: 2.0 / (h * s) }
+}
+
+/// The mean of a force held within `least` and `most` as its unheld value goes evenly from `a` to `b`, and that mean's
+/// rate of change with `b`.
+fn path_mean((a, b): (f64, f64), (least, most): (f64, f64)) -> (f64, f64) {
+    let held = |f: f64| kn_math::det::clamp(f, least, most);
+    let (low, high) = if a <= b { (a, b) } else { (b, a) };
+    let span = high - low;
+    if span <= f64::EPSILON * (a.abs() + b.abs()) {
+        let inside = least < a && a < most;
+        return (held(a), if inside { 0.5 } else { 0.0 });
+    }
+    let (from, to) = (held(low), held(high));
+    let mut sum = 0.5 * (from + to) * (kn_math::det::clamp(to, low, high) - kn_math::det::clamp(from, low, high));
+    if from > low {
+        sum += least * (kn_math::det::clamp(least, low, high) - low);
+    }
+    if to < high {
+        sum += most * (high - kn_math::det::clamp(most, low, high));
+    }
+    let mean = sum / span;
+    (mean, kn_math::det::clamp((held(b) - mean) / (b - a), 0.0, 1.0))
 }
 
 /// Whether an external row of kind `kind`, standing `at`, with impulse `lambda` after the biased pass at the velocity
@@ -456,6 +517,8 @@ pub(crate) struct At {
     pub(crate) curve: f64,
     pub(crate) end: Option<f64>,
     pub(crate) saturated: bool,
+    /// Whether a compliant row's force is its mean over the substep (`averaged`).
+    pub(crate) mean: bool,
 }
 
 /// A kind's gap or position as set (0 for one that holds neither).

@@ -77,23 +77,22 @@ fn impact(v: f64, step: f64) -> (f64, f64) {
     (deepest, parting.unwrap_or(0.0))
 }
 
-/// At 1 m/s: free through the slack, then the gear closes to the hand's depth and the pair parts at its speed, as the
-/// step shortens; at the game's 240 Hz the implicit step loses a little of the gear's stiffer lines.
+/// At 1 m/s: free through the slack, then the gear closes to the hand's depth within 0.1 % at any step, the game's
+/// 240 Hz too, taking exactly the blow's work (`World::average_external_row`, issue #129); the pair parts at the hand's
+/// speed within 1.5 %, and within 0.5 % at the finest step: what differs is the step in which the shank lets the force
+/// down from one line to the other.
 #[test]
 fn buff_impact_closes_the_gear_and_returns_its_share() {
     let (g, v) = hand(1.0);
-    let mut errors = [f64::INFINITY; 2];
-    for step in [1.0 / 240.0, 1.0 / 960.0, 1.0 / 4800.0] {
+    for (step, part) in [(1.0 / 240.0, 0.015), (1.0 / 960.0, 0.015), (1.0 / 4800.0, 0.005)] {
         let (deepest, parting) = impact(1.0, step);
         eprintln!(
             "at {:.0} Hz: closure {deepest:.6} m against {g:.6}; parting {parting:.5} m/s against {v:.5}",
             1.0 / step
         );
-        let now = [(deepest - g).abs() / g, (parting - v).abs() / v];
-        assert!(now[0] < errors[0] && now[1] < errors[1], "no nearer at {step}: {now:?} after {errors:?}");
-        errors = now;
+        assert!((deepest - g).abs() < 1e-3 * g, "closed {deepest} m against {g}");
+        assert!((parting - v).abs() < part * v, "parted at {parting} m/s against {v}");
     }
-    assert!(errors[0] < 0.01 && errors[1] < 0.015, "{errors:?}");
     // The gear is the same either way: snatched apart at 1 m/s, the pair closes it as deep and parts as fast.
     let [buff, draft] = [1.0, -1.0].map(|v| impact(v, 1.0 / 240.0));
     assert!((buff.0 - draft.0).abs() < 1e-9 && (buff.1 - draft.1).abs() < 1e-9, "{buff:?} against {draft:?}");

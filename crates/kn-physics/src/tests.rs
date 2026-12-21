@@ -8,6 +8,7 @@ use crate::*;
 mod absorb;
 mod active;
 mod added;
+mod averaged;
 mod blocked;
 mod branches;
 mod breaks;
