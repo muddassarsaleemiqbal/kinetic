@@ -18301,3 +18301,32 @@ corner: 19 of 35 mesh nodes are eliminated, and for five steps the boundary's po
 (21.08 A) match the unreduced twin's within 1e-9. A 50 mΩ fault on the far corner, seen through the equivalent, pulls
 it from 8.50 V to 1.56 V, matching the twin, and leaves a 2 % band; detached, every mesh node's potential is the
 twin's within 1e-9, before and after the next step.
+
+## 456. Far circuits' Ward equivalents (plan 1.39; lod-networks.md §4, §6.2, LOD-09, LOD-10) (2026-12-21)
+
+**Context.** At LOD2 a far vehicle's whole electrical or hydraulic network stands behind a few ports, stepped at
+30 Hz, while its reservoirs (a battery's coulombs, a tank's and an accumulator's oil) keep counting exactly. The
+design derives the equivalent from probes of the component's factorisation; §455's `Reduction` already linearises
+each element and Kron-reduces the result, which gives the same equivalent and returns the interior exactly.
+
+**Decision.** `kn_lod_net::Ward` joins a `Reduction` and a `Cadence`: `demote` parks every element but the
+reservoirs and active ports (which the caller names), `tick` steps the network when its cadence is due and, if the
+operating point has left a band, returns the interior and takes the equivalent again there, and `promote` catches up
+the ticks since its last step under the equivalent, then restores the interior. The band now also watches the drop
+across each parked element between the nodes it keeps, not only the ports' potentials: a check valve switches on a
+small difference of large pressures. A parked element's own state waits (a filament's heat, a poppet's lag), so a
+circuit is demoted once settled; a valve mid-stroke would keep passing what it passed then. Two readings of §8: LOD-09
+is run on the battery model the game has (Linden's linear rest voltage behind its resistance; the KiBaM and 2-RC
+battery is not built yet), and LOD-10's 1e-10 m³ is read as "no more drift than the unreduced network", since the
+network at LOD0 itself drifts 9e-10 m³ over 45 s at its Newton tolerance. LOD-10 uses one boom cylinder with an
+accumulator, not the two cylinders the table names.
+
+**Effect.** LOD-09: a 12 V battery, alternator, fuse, two 55 W lamps and a fan run LOD0 → LOD1 → LOD2 → LOD1 → LOD0
+over 120 s with the engine started at 75 s, inside LOD2. The equivalent is taken twice (at demotion and when the
+alternator lifts the bus out of the 2 % band); the battery's charge ends 0.28 C from its twin's after giving
+1,392 C (0.02 %), the bus within 0.1 mV, the lamp's current on return within 1.7 %, no fuse blown. LOD-10: a boom held
+on a counterbalance valve and accumulator, a seal leaking 0.2 L/min, runs LOD0 → LOD2 → LOD0 over 60 s: 0.1496 L
+leaked in both, the cap end's pressure on return 136.92 bar against the twin's within 0.3 Pa, oil drift 2.9e-10 m³
+against the twin's 9.1e-10. Set the system relief above the counterbalance valve's setting, the valve relieves
+during the demotion, its poppet freezes open and the leak is 64 % too high: that is the settled-circuit rule above.
+LOD-12 (Scene I's 31,299-node promotion) is a gate on the Mac.

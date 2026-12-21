@@ -25,6 +25,8 @@ pub struct Reduction<S: Scalar> {
     norton: usize,
     /// The boundary's potentials when it was made.
     made_at: Vec<S>,
+    /// Across each parked element, the drop between its first kept terminal and each other one, when it was made.
+    across: Vec<(Node, Node, S)>,
 }
 
 impl<S: Scalar> Reduction<S>
@@ -101,7 +103,17 @@ where
             net.park(g, true);
         }
         let made_at = terminals.iter().take(m).map(|&t| net.potential(t)).collect();
-        Ok(Self { block, nodes, injections, elements, norton, made_at })
+        let kept = |n: &Node| n.index() == 0 || terminals.contains(n);
+        let mut across = Vec::new();
+        for &g in &elements {
+            let mut ends = net.terminals(g).iter().copied().filter(|n| kept(n));
+            if let Some(first) = ends.next() {
+                for other in ends.filter(|&n| n != first) {
+                    across.push((first, other, net.potential(first) - net.potential(other)));
+                }
+            }
+        }
+        Ok(Self { block, nodes, injections, elements, norton, made_at, across })
     }
 
     /// The nodes eliminated.
@@ -110,16 +122,21 @@ where
         self.block.interior().len()
     }
 
-    /// Whether every boundary potential is still within `share` of where it was when the reduction was made (a
-    /// node near nought within `share` of the largest): outside, a fault or a thrown load has moved it, and the
-    /// interior should return (`lod-networks.md` §3.3's validity band).
+    /// Whether every boundary potential, and the drop across each parked element between the nodes it keeps, is
+    /// still within `share` of what it was when the reduction was made (one near nought within `share` of a
+    /// thousandth of the largest potential): outside, a fault, a thrown load or a valve coming off its seat has moved
+    /// it, and the interior should return (`lod-networks.md` §3.3's validity band). The drops matter for an element
+    /// that switches on a small difference of large potentials, as a check valve does.
     #[must_use]
     pub fn holds(&self, net: &Network<S>, share: f64) -> bool {
         let scale = self.made_at.iter().map(|v| v.magnitude()).fold(0.0, f64::max);
-        self.block.boundary().iter().zip(&self.made_at).all(|(&k, &was)| {
-            let now = self.nodes.get(k).map_or(S::ZERO, |&n| net.potential(n));
-            (now - was).magnitude() <= share * was.magnitude().max(scale * 1e-3)
-        })
+        let within = |now: S, was: S| (now - was).magnitude() <= share * was.magnitude().max(scale * 1e-3);
+        self.block
+            .boundary()
+            .iter()
+            .zip(&self.made_at)
+            .all(|(&k, &was)| within(self.nodes.get(k).map_or(S::ZERO, |&n| net.potential(n)), was))
+            && self.across.iter().all(|&(a, b, was)| within(net.potential(a) - net.potential(b), was))
     }
 
     /// Returns the interior: its potentials restored exactly from the boundary's, its elements back in the solve and
