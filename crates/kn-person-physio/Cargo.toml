@@ -1,0 +1,16 @@
+[package]
+name = "kn-person-physio"
+version = "0.1.0"
+description = "The person's light physiology: metabolic rate by Pandolf and ACSM, the W′ reserve above critical power, cold and heat by Gagge's two-node model, and ISO 2631-1's ride-comfort weighting. No hunger or thirst."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-units.workspace = true
+kn-person-body.workspace = true
+
+[lints]
+workspace = true

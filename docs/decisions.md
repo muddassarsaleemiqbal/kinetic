@@ -18414,3 +18414,50 @@ leader settles at the IDM's equilibrium gap, 17.22 m, to 1 %, live and skipped; 
 stop where the hand figure says, to 0.5 %; 100 vehicles over half an hour of hills agree live and skipped to 0.05 %
 in fuel and distance, the same hash twice. Cost, measured in the container, not gated: 10,000 vehicles take
 0.47 ms a frame (the gate on the Mac is 0.15) and a minute skipped takes 0.27 s; both wait for the speed work.
+
+## 460. Plan 1.35, effort, comfort, crowds and the camera: its crates and layers, and the metabolic rate (plan 1.35, part 1) (2026-12-21)
+
+**Context.** Plan 1.35 builds `kn-person-physio`, `kn-person-crowd`, `kn-person` and `kn-camera`, done when PER-08
+and PER-15 to 18 are green and 1,000 crowd people with 10,000 statistical ones run seamless and deterministic
+(`person-physiology-camera.md` §1–§4, `person-body-balance.md` §5, `person.md` §8.1). As for 1.33 and 1.34
+(§339, §415), the `person` group uses the foundation alone: these crates are laws on plain numbers, and
+`kn-couple-person` reads the world into them.
+
+**Decision: the layers.** `kn-person-physio` is person rank 11, on the foundation and `kn-person-body` (the build's
+mass and stature) alone, as `person.md` §8.1 places it. The crowd, the facade and the camera follow in later parts.
+
+**Decision: the metabolic rate.** Pandolf, Givoni & Goldman (1977) up to 2.2 m/s, the ACSM running equation above
+it at 5 kcal a litre of oxygen, as §1.1 asks; no blend at 2.2 m/s, a walk and a run of the same speed costing
+differently (at 2.2 m/s an 80 kg person walks at 701 W and runs at 834 W). The grade is a fraction (Pandolf's `G`
+is its percent). A downhill grade counts as level in both equations: Pandolf's is fitted on level and uphill
+ground and its negative `G` would make going down cheaper than standing (Santee et al.'s downhill correction is
+left for later). Running takes a carried load as more body and multiplies its moving terms by the terrain factor
+as Pandolf's does. Arm work adds through muscle's 25 % efficiency to the larger of rest and locomotion,
+`M = max(M_basal, M_walk) + (P_mech + P_iso) / 0.25`: §1.1's `max` over the whole sum would make seated work below
+21 W mechanical free.
+
+**Checked (PER-15 (a), (b)).** 348.50 W on the flat and 1,277.30 W up the 10 % muddy slope, the design's figures to
+rounding. Jog at 2.4 m/s 901.0 W and sprint at 5.2 m/s 1,838.2 W by ACSM (the design: about 900 and 1,836 W).
+
+**Estimates (no public source in hand):** the holding cost of 0.4 W per N·m of joint torque; the load and the
+terrain factor in the running equation; a downhill grade taken as level.
+
+## 461. Fatigue: W′ balance in metabolic watts, Skiba's recovery in mechanical ones, and heat's cut (plan 1.35, part 1) (2026-12-21)
+
+**Decision.** The reserve follows §1.1 with the reference worker's 820 W of critical power and 64 kJ of W′, both
+metabolic. It drains at `M − CP` and refills by the exact solution of `dW′/dt = (W′_max − W′)/τ` over each step, so
+the 1 Hz step and a time skip agree. Skiba et al.'s `τ = 546 e^(−0.01 D) + 316` s was fitted with `D` in mechanical
+watts on a cycle ergometer, so `D` is taken as `0.25 (CP − M)`; §1.1's formula with metabolic watts would make the
+exponent four times steeper. Resting (seated or standing idle) the constant is mapped linearly from Skiba's 316–862 s
+onto the design's 25–45 s, `τ = 25 + 20 e^(−0.01 D)` (the departure `docs/fidelity.md` C17 accepts). Heat cuts
+critical power linearly from WBGT 28 °C to 15 % at 32 °C and holds it there (§1.2 names only the 32 °C point).
+Past half the reserve a smoothstep tapers the top speed from the 5.2 m/s sprint to a 1.6 m/s walk and the strength
+to 65 %; breathing runs from 12 to 45 breaths a minute between 120 W and 1,900 W.
+
+**Checked (PER-15).** (a) W′ untouched by 600 s of the jerrycan on the flat; (b) the muddy slope drains 457.30 W
+(1,277.3 − 820), empty after 140 s, and seated it refills monotonically, past 95 % within 90 s; (c) the jog lasts
+13.2 min (at least 10 asked), the sprint 63 s (45–90 asked). One 10 s recovery step and ten 1 s steps agree within
+1e-8 J.
+
+**Estimates (no public source in hand):** the heat cut's start at 28 °C and its linear shape; the breathing curve;
+the smoothstep shape of the taper.

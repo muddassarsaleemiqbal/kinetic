@@ -81,6 +81,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-lod-net` | Network level of detail: degree-bounded exact Kron reduction of a network's linear interior, its interior restored exactly. |
 | | `kn-lod-systems` | Subsystem level of detail and the statistical world: far driven vehicles along their routes with their fuel, charge, heat and wear kept. |
 | | `kn-lod-manager` | The level-of-detail manager: integer priority, banded tiers with hysteresis and dwell, the deterministic work-unit budget, the transition queue and the off-thread preparation pool taken up at fixed ticks. |
+| | `kn-person-physio` | The person's light physiology, no hunger or thirst: metabolic rate by Pandolf's load carriage and the ACSM running equation, the W′ reserve above critical power, cold and heat by Gagge's two-node model, and ISO 2631-1's weighted seat vibration. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
 | | `kn-couple-terrain` | Soft ground under the multibody world: elastoplastic support rows that sink a load onto Bekker's curve and spring back. |
 | | `kn-couple-traction` | Tyres on the multibody world: each wheel's gas-spring normal row, its paired series rows on the friction ellipse, its rolling resistance and its brake, set from the road under it each step. |

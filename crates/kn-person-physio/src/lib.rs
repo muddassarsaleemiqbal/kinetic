@@ -1,0 +1,13 @@
+//! The person's light physiology (`docs/design/person-physiology-camera.md` §1; plan 1.35): only where effort or the
+//! weather shapes the work. There is no hunger and no thirst (`PLAN.md` §12.3).
+//!
+//! - [`metabolic`]: the metabolic rate of walking with a load by Pandolf, Givoni & Goldman (1977), of running by the
+//!   ACSM equation, with Pandolf's terrain factors, and of arm work through muscle's efficiency.
+//! - [`fatigue`]: the anaerobic reserve W′ above critical power (Skiba et al. 2012), and what an emptying reserve
+//!   does to speed and strength.
+//!
+//! The crate is on the foundation and the body alone (`person` group, rank 11): plain numbers in, plain numbers out.
+//! `kn-couple-person` reads the body's speed and work, the weather and the cab into it.
+
+pub mod fatigue;
+pub mod metabolic;
