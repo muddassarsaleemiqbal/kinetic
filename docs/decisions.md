@@ -19653,3 +19653,70 @@ fast command keeps §428's shortfall (1.2 m/s up 5° walks at 0.97 m/s).
 
 **Estimates (no public source in hand):** the 1 s low-pass, the 1 s read and the second footfall; the gain of 3; the
 1.4 share and the 1.45 m/s ceiling; the 2 % grade.
+
+## 504. PER-05's 380 mm step after §468: a mount after the lead footfall, measured and not kept; PER-12's felt pull and PER-02 (e) traced (plan 1.34, part 23) (2026-12-21)
+
+**Context.** §468 left the 380 mm step with the lead foot landed whole on the platform and the body falling back at
+about 3.2 s: the rear foot lifts 0.61 m behind the lead ankle with the centre of mass 0.46 m behind it. Its "Left"
+named a rear-toe push-off with the trunk leaned, or a three-point mount on a grab handle (ISO 2867's handholds at
+access steps), which PER-11 (a)'s step-in needs too. Neither is in the code after this part; what was built and measured
+is recorded here so the next attempt starts from it. Nothing in this part changes a test or the code.
+
+**What was built and tried** (each traced at 240 Hz from §468's landing; none kept).
+- **A mount state after a high step's footfall.** The walk's touchdown on a high step (§468's `SwingPath::high`) went
+  to a new gait state instead of the double support: a load (the hips carried forward toward the lead foot over 1–1.2 s,
+  the pelvis leaned 0.5 rad and the trunk 0.3 rad more at the lumbar, the rear heel lifting), then a rise (the rear foot
+  swung up beside the lead foot along a `SwingPath` over the nose, the lead knee straightened at §441's rates, the lean
+  let out), then standing on the platform with the walk relaunched there.
+- **Balance by the ankles, legs by length (the walk's way).** The combined centre of pressure from rear heel to lead toe
+  carried the capture point to the lead foot's quiet-stance point; the lead knee held the hips' height over the hips as
+  they stood. The hips sank from 0.91 to 0.47 m within 0.8 s: the rear leg, straight, tipped forward over its ankle
+  like a pendulum, and the lead leg, 0.6 m ahead and 0.45 m down, pushed back along itself as it straightened; its
+  foot slid 0.24 m forward off its friction (the leg's thrust 0.6 back for 0.45 up, past the floor's 0.7).
+- **Both legs placed from one hips' path (the ladder's way, §447), each ball held along the ground by rows capped at
+  0.7 of the weight (its friction).** The feet no longer slid, but at the drives' own stiffness the body would not even
+  hold still: with every target fixed, the hips sank from 0.91 to 0.20 m in 1 s, the ankles' drives (§345: 1.5 times
+  gravity's stiffness for both ankles together) far too soft for one ankle to hold the body tipped over it. At four
+  times the stiffness (5 Hz) it held still.
+- **A stand-in grab handle** (a fixed block 0.1 m past the riser, 0.95 m over the platform, 0.3 m to the right): the right
+  hand reaches it over 0.5 s (§420's reach), takes it at 3 cm with three rows capped at 400 N, bears 0.2 of the weight on
+  the bearing gains (§447) and lets go once the person stands. The grip held (8 mm). It did not move the hips either.
+- **What stopped the hips.** At four times the stiffness, held to the grip and the balls, the hips stayed within 5 cm of
+  where they landed (0.43 m along, against an asked 0.79–0.92) while the asked place moved 0.4–0.5 m forward over
+  1.2 s. The lead knee's error grew to 22–30° (it did not fold as the hips' path asked), the lead foot turned toes up
+  50–60° about its heel, and the pelvis tipped back from 20° forward to upright, against the 29° asked; the rear foot
+  stayed flat (its heel never rose, 5° toes down against 40° asked) and its leg's joints stayed within 4° of their
+  targets. Freeing the lead leg (swing gains) or adding 100–200 N forward to the hand's static load changed none of it.
+  Nothing pulled the centre of mass (0.57 m along, behind the rear ball at 0.59) ahead of the rear foot, and a rear
+  heel does not rise under a body whose weight acts behind its ball.
+- **The geometry that bounds any mount from §468's stance.** With the rear ankle 0.61 m behind the lead ankle and the
+  lead ankle 0.38 m up, the rear leg on its toes (40°) reaches a hip at most about 0.88 m up 0.15 m behind the lead
+  ankle; there the lead knee is bent about 118° and its shank leans 27° forward, past the ankle's 25° of dorsiflexion,
+  so the plan itself jams on the ankle's stop. Keeping the lead shank within 20° puts the hips 0.27 m behind the lead
+  ankle at 0.89 m, the centre of mass then about 0.08 m behind the lead heel even with the trunk leaned 0.8 rad (by the segments'
+  masses, not measured): the
+  rise must then be carried by a hand on a handle, or by the rear foot's push with the body moving, never quasi-statically
+  on the legs alone. The knee's 210 N·m extension (§1.4) carries about 0.25 m of lever under the whole weight.
+
+**PER-12's lone hand on ice.** Feeding the reduced climber the hands' pull felt in the world (their rows' forces
+together, the largest along one axis, low-passed over 0.1 s), so a hand lets go only when the other would carry that
+with the margin: the icy slip stayed 86 mm (84.7 before), the dry climb slowed to 15.4 s (past PER-12's 14 s) and the
+broken rung found the left hand already moving (two holds). Not kept. The slide happens during the other hand's move,
+as the body swings out (§447), not before it lets go.
+
+**PER-02 (e).** Traced at 20° and 30° released: at 30° the capture step lands 0.73 m ahead at 0.43 s with the centre of
+mass already down from 0.85 to 0.65 m (falling 1.0 m/s), the front knee landing at 93° and folding to 121° under the
+weight, the body down to 0.2 m by 1.3 s: the pendulum over the stance toe takes the lean from 30° to about 49° in the
+swing's 0.33 s, and a knee landed at 93° carries more than its 210 N·m. At 20° the step recovers, but after the closing step
+the centre of mass sinks at 2.4–3 s with both knees straight and the right foot rising 0.2 m, a fall to the side read
+from the feet (the trace did not log the sideways place). Unchanged: 25.2° the largest released lean recovered, against 32.5° ± 3°.
+
+**Left.**
+- PER-05's 380 mm step: the next attempt should first get the centre of mass ahead of the rear ball (a forward
+  momentum kept from the walk into the double support, or a pull that acts, not a static load fed to drives that follow
+  the hand) and plan the hips' path within the lead ankle's dorsiflexion from the start. A shorter last step before the
+  riser, with the lead knee lifted higher (hip flexion past 90°) so its shank clears the nose from nearer, would shrink
+  the 0.61 m stride that makes every later stage hard. PER-11 (a)'s step-in waits on it.
+- PER-02 (c)'s rise and (e)'s 32.5° as in §405.
+
+**Estimates (no public source in hand):** none kept.
