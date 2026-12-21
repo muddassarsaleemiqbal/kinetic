@@ -17963,3 +17963,21 @@ C3 1.4, C4 3.15, C5 6.3, CX 16.7 µm), and a zinc layer grows by ISO 9224's expo
 
 **Effect.** 85 µm of zinc in C5 loses 6.3 µm the first year, against 12 before, and lasts 24.5 years, against 42. The unit
 test's 10 µm coat in C4 lasts (10 / 3.15)^(1/0.813) = 4.14 years, checked to 1e-3.
+
+## 444. The damage lab, part 5: the fatigue and corrosion rig (plan 1.29) (2026-12-21)
+
+**Context.** Bench 3 of `--lab damage` (`damage-wear.md` §8.2) cycles an excavator boom and a crane jib at a hundred
+times their duty, showing their rainflow counts and weld-toe cracks growing to fracture, and ages painted, chipped and
+galvanised plates over ten coastal C5 years with `T`.
+
+**Decision.** `kn_stress::damage::FatigueRig` is one weld toe, an EN 1993-1-9 category-71 detail on an excavator boom
+whose hot-spot stress swings 100 MPa about 60 MPa in a twenty-second duty, run a cycle in a fifth of a second and
+counted by rainflow into a `HotSpot`; each cycle closes as a twenty-second duty cycle, so the spot keeps the real
+duty's damage rate, and `T` skips a calendar year at it (8 h a day, 5 days a week). Three plates, painted, chipped and
+galvanised with 85 µm of zinc, age by the same skips in C5. One weld toe stands for the boom and the jib: DW3 already
+cycles four hundred hot-spots on each of forty booms.
+
+**Effect.** Live, 49 closed cycles give D = 6.85 × 10⁻⁵, 49 × 1/715,822 by hand (`N = 2 × 10⁶ (71/100)³`). A skipped
+year adds 0.5245, 375,429 duty cycles of 1/715,822, and the toe breaks through in the second year. After ten C5
+years the painted plate has lost 10 µm, the chipped one 500 µm (150 × 10^0.523) and the galvanised one none, its zinc
+down to 44 µm (§443). The bench waits for the agent player's first look on the Mac.

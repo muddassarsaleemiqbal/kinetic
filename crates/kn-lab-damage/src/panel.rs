@@ -4,8 +4,9 @@
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
+use kn_fatigue::Stage;
 use kn_impact::Pane;
-use kn_stress::damage::{Count, CrashRig, Fighting, FireBay, Gauge, Scene, TestingMachine};
+use kn_stress::damage::{Count, CrashRig, FatigueRig, Fighting, FireBay, Gauge, Scene, TestingMachine};
 use kn_structure::Bolted;
 
 use crate::sim::{Lab, Rig};
@@ -212,6 +213,28 @@ fn crash_lines(lab: &Lab, rig: &CrashRig) -> Vec<(String, Color)> {
     out
 }
 
+/// Bench 3's lines.
+fn fatigue_lines(rig: &FatigueRig) -> Vec<(String, Color)> {
+    let r = rig.reading();
+    let crack = match r.stage {
+        Stage::Initiating { remaining } => format!("no crack to see, {:.0} % of its life left", remaining * 100.0),
+        Stage::Growing { ratio } => format!("a crack {:.0} % of the way to breaking", ratio * 100.0),
+        Stage::Fractured => "broken through".to_owned(),
+    };
+    let [painted, chipped, galvanised] = r.loss;
+    vec![
+        ("Bench 3, fatigue rig: a boom's weld toe at 100x its duty, plates on the coast (C5)\n".to_owned(), PLAIN),
+        (format!("{} cycles live, {} years skipped\n", r.cycles, r.years), PLAIN),
+        (format!("weld toe's Miner sum {:.4}: {crack}\n", r.damage), PLAIN),
+        (
+            format!("steel lost: painted {painted:.0} um, chipped {chipped:.0} um, galvanised {galvanised:.0} um\n"),
+            PLAIN,
+        ),
+        (format!("galvanised plate's zinc left {:.0} um of 85\n", r.zinc), PLAIN),
+        ("T skip a year  R again  1 2 5 6 benches  F3 panel".to_owned(), PLAIN),
+    ]
+}
+
 /// Bench 5's lines.
 fn fire_lines(lab: &Lab, bay: &FireBay) -> Vec<(String, Color)> {
     let r = bay.reading();
@@ -241,6 +264,7 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
     match &lab.rig {
         Rig::Machine(machine) => machine_lines(machine),
         Rig::Crash(rig) => crash_lines(lab, rig),
+        Rig::Fatigue(rig) => fatigue_lines(rig),
         Rig::Fire(bay) => fire_lines(lab, bay),
         Rig::Scene(scene) => scene_lines(lab, scene),
     }

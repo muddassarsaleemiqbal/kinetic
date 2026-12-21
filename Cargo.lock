@@ -3912,6 +3912,7 @@ name = "kn-lab-damage"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "kn-fatigue",
  "kn-impact",
  "kn-math",
  "kn-physics",

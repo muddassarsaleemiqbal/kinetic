@@ -12,7 +12,8 @@
 //! - DW6 ([`dw6`]): a part of each of the others at once, in one world.
 //!
 //! The damage lab's benches (`damage-wear.md` §8.2) stand here too:
-//! [`TestingMachine`], bench 1, [`CrashRig`], bench 2, and [`FireBay`], bench 5.
+//! [`TestingMachine`], bench 1, [`CrashRig`], bench 2, [`FatigueRig`], bench 3, and [`FireBay`], bench
+//! 5.
 
 mod bay;
 pub mod bench;
@@ -22,6 +23,7 @@ mod cranes;
 mod crash;
 mod crew;
 mod everything;
+mod fatigue;
 mod fires;
 mod fleet;
 mod machine;
@@ -35,6 +37,7 @@ pub use cranes::{Cranes, YEAR, dw3};
 pub use crash::{CrashRig, Impact};
 pub use crew::{Count, Crew, DamageSplit, GRAVITY, PER_FRAME, STEPS, Scene, Step};
 pub use everything::dw6;
+pub use fatigue::{FatigueRig, Wearing};
 pub use fires::{Fires, dw5};
 pub use fleet::{Fleet, dw4};
 pub use machine::{Gauge, Station, TestingMachine};
