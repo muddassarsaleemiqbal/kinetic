@@ -151,8 +151,8 @@ const TABLE: [Row; 8] = [
         1.6,
         465.0,
         [135.0, 170.0],
-        [220.0, 270.0],
-        0.76,
+        [408.0, 697.0],
+        0.835,
         0.016,
         55.0,
     ),
@@ -181,6 +181,27 @@ fn a_car_tyre_locked_at_forty_keeps_nhtsas_three_quarters_of_its_peak() {
     let (peak, locked) = braked(&g, 40.0);
     println!("peak {peak:.3}, locked {locked:.3}: {:.3}", locked / peak);
     assert!((locked / peak - 680.0 / 910.0).abs() < 0.01);
+}
+
+/// Radial tractor tyres on Nebraska's concrete course (OECD Code 2 with the front drive engaged): the drawbar pull over
+/// the tractor's weight, plus the class's rolling resistance of 0.016, in eight runs of four tractors, ballasted and
+/// not: tests 1782 (White 8610), 1818 (John Deere 7520), 1912 (Case IH Magnum 275) and summary 468 (Massey Ferguson
+/// 6490), Nebraska Tractor Test Laboratory, University of Nebraska–Lincoln. At each slip, the least and the most of them.
+#[test]
+fn a_tractor_tyre_pulls_on_concrete_as_four_tractors_did() {
+    let g = Generated::from(&Designation::parse("650/65R38 157D").unwrap(), None).unwrap();
+    let (mu, fz) = (g.load.friction[0], g.load.nominal_load);
+    let c = g.load.slip_stiffness(fz, g.placard).value() / fz.value();
+    for (slip, least, most) in
+        [(0.02, 0.32, 0.50), (0.03, 0.413, 0.658), (0.04, 0.499, 0.750), (0.08, 0.896, 0.945), (0.10, 0.885, 0.969)]
+    {
+        // Driven at 5 km/h, the slip is the theoretical slip, and the tread slides at `v s / (1 − s)`.
+        let psi = (c * slip / (3.0 * mu)).min(1.0);
+        let slide = Savkoor::DRY.ratio(MetersPerSecond::new(5.0 / 3.6 * slip / (1.0 - slip)));
+        let pull = mu * (1.0 - (1.0 - psi).powi(3)).min(slide);
+        println!("{slip}: {pull:.3} of its load, measured {least}–{most}");
+        assert!((least..=most).contains(&pull));
+    }
 }
 
 #[test]

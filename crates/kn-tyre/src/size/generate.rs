@@ -226,11 +226,12 @@ fn constants(class: Class, d: &Designation) -> Constants {
             band: 0.90,
             ..base
         },
+        // The slip stiffness and the friction from four tractors' drawbar tests on concrete (`tests.rs`, §515).
         Class::Agricultural => Constants {
             cornering: 8.7,
-            slip: 13.65,
+            slip: 32.1,
             void: 0.72,
-            friction: 0.76,
+            friction: 0.835,
             rolling: 0.016,
             fall: 0.07,
             lugs: 55.0,

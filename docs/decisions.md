@@ -20023,3 +20023,24 @@ The pickup is in both its bands. The sedan's and the coupe's cornering is still 
 that lean with the body, 4.6° at the sedan's limit, and the camber thrust works against the turn, where a real strut
 takes back about half. That is the bench's suspension, not the tyre. Locked stops hardly move (VH-03 51.4 m, 51.5 by
 hand, was 52.7). Held at the peak the test sedan would stop in 39.2 m by hand, inside VH-03's 36–41 m.
+
+## 515. Agricultural tyres grip concrete as four Nebraska tests measured (#131, closes §337; `tyres.md` §6.2, VH-04) (2026-12-21)
+
+**Context.** §337 left the class's grip on concrete open: two published tests lay well over it, too few to set it by.
+A 650/65R38 pulled 0.59 of its load at 10 % slip.
+
+**Data.** Four tractors on radials on the Nebraska Tractor Test Laboratory's concrete, front drive engaged, each run
+ballasted and not, 95 points of pull against slip: tests 1782 (White 8610, 18.4R46 and 14.9R34), 1818 (John Deere
+7520, 480/80R42 and 380/85R30), 1912 (Case IH Magnum 275, 520/85R42 and 420/90R30) and summary 468 (Massey Ferguson
+6490, 620/70R42 and 540/65R30). Pull over weight plus the class's rolling resistance is what a tyre carries over its
+load. The eight curves lie close: 0.32–0.50 of the load at 2 % slip, 0.90–0.95 at 8 %, 0.96–1.01 at 15 %.
+
+**Decision.** The rows' own curve fits each run by itself at 15.5–26.5 loads a unit slip and a static friction of
+0.98–1.04, and all eight together at 22 and 0.99, to 0.06 of the load. So the class takes 22 for the 650/65R38 (its
+slip constant 32.1, from 13.65), and a peak of 0.835 at the 64 km/h every class is given at (§514), from 0.76. The lugs'
+void factor stays on the cornering, which these tests do not show. VH-04's concrete band is now the tests' own:
+0.87–0.99 of the weight at 10–15 % slip. The tests' tyres are 0.36–0.62 m wide with aspects of 65 to 90, so the
+fit covers the class, not one size. Earthmovers' tyres keep their constants: no such tests of them are in hand.
+
+**Effect.** A 650/65R38 at 5 km/h carries 0.38 of its load at 2 % slip, 0.64 at 4 %, 0.91 at 8 % and 0.93 at 10 %, each
+inside the tests' spread; past 12 % it is 2 to 4 % under them. On soil nothing moves, where the soil's shear sets it.
