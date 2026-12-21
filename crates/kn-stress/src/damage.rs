@@ -11,7 +11,8 @@
 //! - DW5 ([`dw5`]): ten fires under loaded steel frames, hoses and battery racks, fought a minute in.
 //! - DW6 ([`dw6`]): a part of each of the others at once, in one world.
 //!
-//! The damage lab's benches (`damage-wear.md` §8.2) stand here too: [`CrashRig`], bench 2, and [`FireBay`], bench 5.
+//! The damage lab's benches (`damage-wear.md` §8.2) stand here too:
+//! [`TestingMachine`], bench 1, [`CrashRig`], bench 2, and [`FireBay`], bench 5.
 
 mod bay;
 pub mod bench;
@@ -23,6 +24,7 @@ mod crew;
 mod everything;
 mod fires;
 mod fleet;
+mod machine;
 mod pileup;
 mod supply;
 
@@ -35,5 +37,6 @@ pub use crew::{Count, Crew, DamageSplit, GRAVITY, PER_FRAME, STEPS, Scene, Step}
 pub use everything::dw6;
 pub use fires::{Fires, dw5};
 pub use fleet::{Fleet, dw4};
+pub use machine::{Gauge, Station, TestingMachine};
 pub use pileup::{PileUp, dw2};
 pub use supply::Supply;

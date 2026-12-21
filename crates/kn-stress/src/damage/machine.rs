@@ -1,0 +1,291 @@
+//! The structural testing machine (`damage-wear.md` §8.2, bench 1): four stations, each a specimen loaded by a ram at a
+//! steady rate until it gives, its load and response read as it goes.
+//!
+//! - **Bend:** a 1 m cantilever of SHS 100 × 100 × 5 mm in S355, its tip pushed down 20 mm a second to 150 mm and let
+//!   go. Its root is a plastic hinge ([`Hinge`]) of plastic moment `W_pl f_y` and elastic stiffness `3 E I / L` (the
+//!   tip load `P` bends a cantilever `P L³ / 3 E I`, so the chord turns `M L / 3 E I` under the root moment `M = P L`;
+//!   Timoshenko and Gere, *Mechanics of Materials*, 1997, app. G), hardening at 1 % of it; let go, it keeps its bend.
+//! - **Press:** a 2 m pin-ended column of CHS 60.3 × 4 mm in S355, hot finished, pressed 5 kN a second until it reaches
+//!   its EN 1993-1-1 curve-a buckling resistance; then its middle bows 5 mm a second and it carries its central hinge's
+//!   plastic moment over the bow ([`Column::after_buckling`]).
+//! - **Bolt:** an M12 class 8.8 bolt tightened to EN 1993-1-8's preload `0.7 f_ub A_s` (its torque by VDI 2230), its
+//!   lap joint sheared 2 kN a second: friction holds it, it slips into bearing, and it shears off through its threads.
+//! - **Weld:** a 4 mm fillet 100 mm long in S355, pulled across 10 kN a second until its throat breaks (EN 1993-1-8's
+//!   directional method).
+//!
+//! The specimens stand in the world to be seen; their response is read, not drawn. The design's twelve-bay Warren jib
+//! collapsing waits for a lattice of welded members.
+
+use kn_math::DVec3;
+use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
+use kn_structure::{Bolt, Bolted, Clamp, Column, Curve, Fillet, Hinge, Profile};
+use kn_units::{Meters, NewtonMeters, NewtonMetersPerRadian, Newtons, Pascals, Radians, SquareMeters};
+
+/// A frame, s.
+const FRAME: f64 = 1.0 / 60.0;
+/// Young's modulus, Pa, and S355's yield and ultimate strength, Pa (EN 10025-2, up to 16 mm thick).
+const E: f64 = 210e9;
+const YIELD: f64 = 355e6;
+const ULTIMATE: f64 = 490e6;
+/// The cantilever's length, m; its tip's rate, m/s, and how far it is pushed, m.
+const ARM: f64 = 1.0;
+const BEND: (f64, f64) = (0.02, 0.15);
+
+/// A station of the machine.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Station {
+    /// The cantilever bend.
+    #[default]
+    Bend,
+    /// The column press.
+    Press,
+    /// The bolt's slip and shear.
+    Bolt,
+    /// The fillet weld's shear.
+    Weld,
+}
+
+impl Station {
+    /// The station after this one, back to the first after the last.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Bend => Self::Press,
+            Self::Press => Self::Bolt,
+            Self::Bolt => Self::Weld,
+            Self::Weld => Self::Bend,
+        }
+    }
+}
+
+/// What the machine reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Gauge {
+    /// The bend.
+    Bend {
+        /// The ram's force at the tip, N.
+        force: f64,
+        /// The tip's travel, m.
+        tip: f64,
+        /// The root's plastic turn, rad.
+        plastic: f64,
+        /// Whether the hinge has formed.
+        hinged: bool,
+        /// Whether it has been let go.
+        released: bool,
+    },
+    /// The press.
+    Press {
+        /// The ram's force, N.
+        force: f64,
+        /// The buckling resistance, N.
+        resistance: f64,
+        /// The bow at its middle, m, once it has buckled.
+        bow: Option<f64>,
+    },
+    /// The bolt.
+    Bolt {
+        /// Its preload, N.
+        preload: f64,
+        /// The torque that tightened it, N·m.
+        torque: f64,
+        /// The shear on the joint, N.
+        shear: f64,
+        /// The joint's state.
+        state: Bolted,
+    },
+    /// The weld.
+    Weld {
+        /// The force across it, N.
+        force: f64,
+        /// Its throat's utilisation.
+        utilisation: f64,
+        /// The force across it that breaks it, N.
+        breaks: f64,
+    },
+}
+
+/// One station's specimen and where its test stands.
+enum Test {
+    Bend { hinge: Hinge, tip: f64, moment: f64, released: bool },
+    Press { column: Column, force: f64, bow: Option<f64> },
+    Bolt { clamp: Clamp, shear: f64 },
+    Weld { fillet: Fillet, force: f64 },
+}
+
+/// The testing machine.
+pub struct TestingMachine {
+    world: World,
+    test: Test,
+    /// The station on the machine.
+    pub station: Station,
+}
+
+/// An SHS 100 × 100 × 5 mm's properties.
+fn shs() -> kn_structure::Properties {
+    let m = Meters::new;
+    Profile::Box { height: m(0.1), width: m(0.1), wall: m(0.005), corner: m(0.0075) }.properties()
+}
+
+/// An M12 class 8.8 bolt: pitch 1.75 mm, pitch diameter 10.863 mm and stress area 84.3 mm² (ISO 724, ISO 898-1), the
+/// head's mean friction radius 7.75 mm (18 mm across flats over a 13 mm hole), friction 0.12 in thread and head.
+const M12: Bolt = Bolt {
+    pitch: Meters::new(0.00175),
+    pitch_diameter: Meters::new(0.010_863),
+    stress_area: SquareMeters::new(84.3e-6),
+    head_radius: Meters::new(0.007_75),
+    thread_friction: 0.12,
+    head_friction: 0.12,
+    ultimate: Pascals::new(800e6),
+    shear_factor: 0.6,
+};
+
+impl Test {
+    /// A fresh specimen for `station`.
+    fn new(station: Station) -> Self {
+        match station {
+            Station::Bend => {
+                let p = shs();
+                let stiffness = NewtonMetersPerRadian::new(3.0 * E * p.major.second_moment.value() / ARM);
+                let plastic = NewtonMeters::new(p.major.plastic.value() * YIELD);
+                Self::Bend { hinge: Hinge::new(stiffness, plastic, 0.01), tip: 0.0, moment: 0.0, released: false }
+            }
+            Station::Press => {
+                let section = Profile::Tube { diameter: Meters::new(0.0603), wall: Meters::new(0.004) }.properties();
+                let column = Column {
+                    section,
+                    modulus: Pascals::new(E),
+                    yield_strength: Pascals::new(YIELD),
+                    length: Meters::new(2.0),
+                };
+                Self::Press { column, force: 0.0, bow: None }
+            }
+            Station::Bolt => {
+                let preload = Newtons::new(0.7 * M12.ultimate.value() * M12.stress_area.value());
+                let clamp = Clamp { bolt: M12, preload, faying_friction: 0.3, surfaces: 1 };
+                Self::Bolt { clamp, shear: 0.0 }
+            }
+            Station::Weld => {
+                let fillet = Fillet {
+                    throat: Meters::new(0.004),
+                    length: Meters::new(0.1),
+                    ultimate: Pascals::new(ULTIMATE),
+                    correlation: 0.9,
+                };
+                Self::Weld { fillet, force: 0.0 }
+            }
+        }
+    }
+
+    /// One frame of the ram.
+    fn frame(&mut self) {
+        match self {
+            Self::Bend { hinge, tip, moment, released } => {
+                if *released {
+                    return;
+                }
+                *tip += BEND.0 * FRAME;
+                *moment = hinge.turn(Radians::new(*tip / ARM)).value();
+                if *tip >= BEND.1 {
+                    // Let go: the moment falls to nothing elastically and the tip springs back to its plastic set.
+                    *moment = 0.0;
+                    *tip = hinge.load(NewtonMeters::new(0.0)).value() * ARM;
+                    *released = true;
+                }
+            }
+            Self::Press { column, force, bow } => match bow {
+                None => {
+                    *force += 5e3 * FRAME;
+                    let resistance = column.resistance(Curve::A).value();
+                    if *force >= resistance {
+                        *force = resistance;
+                        *bow = Some(0.0);
+                    }
+                }
+                Some(b) if *b < 0.2 => {
+                    *b += 0.005 * FRAME;
+                    let buckled = Newtons::new(column.resistance(Curve::A).value());
+                    *force = column.after_buckling(Meters::new(*b), buckled).value();
+                }
+                Some(_) => {}
+            },
+            Self::Bolt { clamp, shear } => {
+                if clamp.state(Newtons::new(*shear)) != Bolted::Broken {
+                    *shear += 2e3 * FRAME;
+                }
+            }
+            Self::Weld { fillet, force } => {
+                if fillet.throat(Newtons::new(*force), Newtons::new(0.0)).utilisation < 1.0 {
+                    *force += 10e3 * FRAME;
+                }
+            }
+        }
+    }
+
+    /// What it reads.
+    fn gauge(&self) -> Gauge {
+        match self {
+            Self::Bend { hinge, tip, moment, released } => Gauge::Bend {
+                force: moment / ARM,
+                tip: *tip,
+                plastic: hinge.plastic.value(),
+                hinged: hinge.plastic.value().abs() > 0.0,
+                released: *released,
+            },
+            Self::Press { column, force, bow } => {
+                Gauge::Press { force: *force, resistance: column.resistance(Curve::A).value(), bow: *bow }
+            }
+            Self::Bolt { clamp, shear } => Gauge::Bolt {
+                preload: clamp.preload.value(),
+                torque: clamp.bolt.torque(clamp.preload).value(),
+                shear: *shear,
+                state: clamp.state(Newtons::new(*shear)),
+            },
+            Self::Weld { fillet, force } => Gauge::Weld {
+                force: *force,
+                utilisation: fillet.throat(Newtons::new(*force), Newtons::new(0.0)).utilisation,
+                breaks: fillet.breaking_force().value(),
+            },
+        }
+    }
+}
+
+impl TestingMachine {
+    /// The machine with a fresh specimen at `station`.
+    #[must_use]
+    pub fn new(station: Station) -> Self {
+        let mut world = World::new(Settings::default());
+        let fixed = |size: DVec3, at: DVec3| BodyDesc::fixed(Shape::cuboid(size), Material::STEEL, Pose::at(at));
+        // The machine's bed and its frame's two posts and crosshead, and the specimen between them.
+        let _ = world.add_body(&fixed(DVec3::new(3.0, 0.3, 1.0), DVec3::Y * 0.15));
+        for x in [-1.2, 1.2] {
+            let _ = world.add_body(&fixed(DVec3::new(0.2, 2.6, 0.2), DVec3::new(x, 1.6, 0.0)));
+        }
+        let _ = world.add_body(&fixed(DVec3::new(2.6, 0.3, 0.4), DVec3::Y * 3.05));
+        let specimen = match station {
+            Station::Bend => (DVec3::new(ARM, 0.1, 0.1), DVec3::new(-0.6 + ARM / 2.0, 1.5, 0.0)),
+            Station::Press => (DVec3::new(0.0603, 2.0, 0.0603), DVec3::Y * 1.3),
+            Station::Bolt => (DVec3::new(0.4, 0.02, 0.1), DVec3::Y * 1.5),
+            Station::Weld => (DVec3::new(0.2, 0.1, 0.1), DVec3::Y * 1.5),
+        };
+        let _ = world.add_body(&fixed(specimen.0, specimen.1));
+        Self { world, test: Test::new(station), station }
+    }
+
+    /// The world, to draw.
+    #[must_use]
+    pub const fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// One 60 fps frame of the ram.
+    pub fn frame(&mut self) {
+        self.test.frame();
+    }
+
+    /// What the machine reads.
+    #[must_use]
+    pub fn gauge(&self) -> Gauge {
+        self.test.gauge()
+    }
+}

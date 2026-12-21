@@ -5,7 +5,8 @@
 use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_impact::Pane;
-use kn_stress::damage::{Count, CrashRig, Fighting, FireBay, Scene};
+use kn_stress::damage::{Count, CrashRig, Fighting, FireBay, Gauge, Scene, TestingMachine};
+use kn_structure::Bolted;
 
 use crate::sim::{Lab, Rig};
 
@@ -130,7 +131,59 @@ fn scene_lines(lab: &Lab, scene: &Scene) -> Vec<(String, Color)> {
         let text = format!("{} x{scale}: hash on 1 thread {one:x?}, on 10 {ten:x?}\n", kind.name());
         out.push((text, tone(same)));
     }
-    out.push(("2 crash  5 fire  Tab scene  [ ] scale  R rebuild  T 30 days  Y year  H check  F3".to_owned(), PLAIN));
+    out.push(("1 2 5 benches  Tab scene  [ ] scale  R rebuild  T 30 days  Y year  H check  F3".to_owned(), PLAIN));
+    out
+}
+
+/// Bench 1's lines.
+fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
+    let (title, lines): (&str, Vec<String>) = match machine.gauge() {
+        Gauge::Bend { force, tip, plastic, hinged, released } => {
+            let state = if released {
+                format!("let go: it keeps a {:.0} mm bend", tip * 1e3)
+            } else if hinged {
+                "the root's plastic hinge has formed".to_owned()
+            } else {
+                "elastic".to_owned()
+            };
+            let lines = vec![
+                format!("tip force {:.1} kN, tip down {:.0} mm\n", force / 1e3, tip * 1e3),
+                format!("root's plastic turn {:.1} degrees; {state}\n", plastic.to_degrees()),
+            ];
+            ("bend: a 1 m SHS 100x5 cantilever, its tip pushed down", lines)
+        }
+        Gauge::Press { force, resistance, bow } => {
+            let state = bow.map_or_else(|| "straight".to_owned(), |b| format!("buckled, bowed {:.0} mm", b * 1e3));
+            let lines = vec![
+                format!("ram {:.1} kN of its buckling resistance {:.1} kN\n", force / 1e3, resistance / 1e3),
+                format!("{state}\n"),
+            ];
+            ("press: a 2 m CHS 60.3x4 column, pin-ended", lines)
+        }
+        Gauge::Bolt { preload, torque, shear, state } => {
+            let state = match state {
+                Bolted::Held => "friction holds it",
+                Bolted::Slipped => "slipped into bearing on the shank",
+                Bolted::Broken => "sheared off",
+            };
+            let lines = vec![
+                format!("tightened to {torque:.0} N m for a {:.1} kN preload\n", preload / 1e3),
+                format!("shear {:.1} kN: {state}\n", shear / 1e3),
+            ];
+            ("bolt: an M12 class 8.8 lap joint in shear", lines)
+        }
+        Gauge::Weld { force, utilisation, breaks } => {
+            let state = if utilisation >= 1.0 { "its throat has broken" } else { "holding" };
+            let lines = vec![
+                format!("pull {:.1} kN of the {:.1} kN that breaks it\n", force / 1e3, breaks / 1e3),
+                format!("throat at {:.0} % of its strength: {state}\n", utilisation * 100.0),
+            ];
+            ("weld: a 4 mm fillet, 100 mm long, pulled across", lines)
+        }
+    };
+    let mut out = vec![(format!("Bench 1, testing machine; {title}\n"), PLAIN)];
+    out.extend(lines.into_iter().map(|l| (l, PLAIN)));
+    out.push(("Tab station  R again  2 crash  5 fire  6 monsters  F3 panel".to_owned(), PLAIN));
     out
 }
 
@@ -155,7 +208,7 @@ fn crash_lines(lab: &Lab, rig: &CrashRig) -> Vec<(String, Color)> {
     }
     let [frame, _] = avg_worst(lab.frames.iter().map(|f| f.physics));
     out.push((format!("frame {frame:.3} ms\n"), PLAIN));
-    out.push(("5 fire bay  6 monsters  [ ] speed  R again  F3 panel".to_owned(), PLAIN));
+    out.push(("1 machine  5 fire  6 monsters  [ ] speed  R again  F3 panel".to_owned(), PLAIN));
     out
 }
 
@@ -176,13 +229,17 @@ fn fire_lines(lab: &Lab, bay: &FireBay) -> Vec<(String, Color)> {
         (format!("hottest steel holding {:.0} C, keeps {:.0} % of its yield\n", r.steel, r.strength * 100.0), PLAIN),
         (format!("welds broken {}, block dropped {:.0} mm, hose split {}\n", r.broken, r.sag, r.leaking), PLAIN),
         (format!("frame {frame:.3} ms, worst {worst:.3} ms\n"), PLAIN),
-        ("2 crash  6 monsters  L light  P powder (hold)  C CO2  F foam  R rebuild  F3 panel".to_owned(), PLAIN),
+        (
+            "1 machine  2 crash  6 monsters  L light  P powder (hold)  C CO2  F foam  R rebuild  F3 panel".to_owned(),
+            PLAIN,
+        ),
     ]
 }
 
 /// The panel's lines.
 fn lines(lab: &Lab) -> Vec<(String, Color)> {
     match &lab.rig {
+        Rig::Machine(machine) => machine_lines(machine),
         Rig::Crash(rig) => crash_lines(lab, rig),
         Rig::Fire(bay) => fire_lines(lab, bay),
         Rig::Scene(scene) => scene_lines(lab, scene),

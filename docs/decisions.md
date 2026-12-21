@@ -17928,3 +17928,23 @@ A sweep at 0.6, 0.8, 1.0 and 1.2 m/s on −10°, −5°, 0°, +5° and +10° (a 
 
 **Estimates (no public source in hand):** the lift's 0.35 and 0.5 m/s and 2 m/s²; the lean's 0.8, 20° and 0.5 rad/s;
 the gate's 0.12 and 0.20; the 2 cm and 5 mm of the clipping check.
+
+## 442. The damage lab, part 4: the structural testing machine (plan 1.29) (2026-12-21)
+
+**Context.** Bench 1 of `--lab damage` (`damage-wear.md` §8.2) is a structural testing machine: a cantilever bent
+past its plastic hinge, a CHS 60.3 column pressed until it buckles, an M12 bolt rig and a fillet-weld shear rig, and a
+twelve-bay Warren jib collapsing. `kn-structure` already holds the hinge, the column, the bolt and the fillet.
+
+**Decision.** `kn_stress::damage::TestingMachine` has four stations, `Tab` stepping through them, each a specimen
+loaded by a ram at a steady rate: a 1 m SHS 100 × 5 cantilever in S355 whose root is a `Hinge` of elastic stiffness
+`3 E I / L`, its tip pushed to 150 mm and let go; a 2 m pin-ended CHS 60.3 × 4 column pressed to its curve-a
+resistance and then bowed; an M12 8.8 bolt at `0.7 f_ub A_s` preload sheared through slip to shear-off; a 4 × 100 mm
+fillet pulled across until its throat breaks. The panel reads each one's load, response and state. The specimens
+stand in the world to be seen; their response is read, not drawn. The Warren jib waits for a lattice of welded
+members, as DW1's spans do for their re-split.
+
+**Effect.** Each station matches its hand figure. The cantilever's hinge forms at about 23 kN at the tip
+(`W_pl f_y` = 65.7 cm³ × 355 MPa over 1 m), and let go from 150 mm it keeps a 135 mm bend. The column buckles at
+116.5 kN (χ = 0.465 at λ̄ = 1.31 on curve a, against 116.7 kN by hand) and carries 54 kN at an 84 mm bow. The bolt is
+tightened to 92.6 N·m for 47.2 kN of preload, slips at 14.2 kN (μ 0.3) and shears off at 40.5 kN. The weld breaks at
+154.0 kN, `√2 a L f_u / 2 β_w`. The bench waits for the agent player's first look on the Mac.
