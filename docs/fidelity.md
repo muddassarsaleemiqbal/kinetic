@@ -101,7 +101,6 @@ mechanical LOD (1.38, after the speed work) and the rest of subsystem LOD (1.40)
 | A hand reaches by distance only: no test for a wall or the vehicle between, though `reach.rs` promises it | People on foot | #147 |
 | The tyre's own state is not in the world's rows: gauge pressure fixed when built, carcass held at 50 °C, a fixed new tread, no leak or puncture | Tyres | #148 |
 | The statistical tier charges batteries at a fixed rate with no torque or fuel cost, drops charge past capacity, and cuts speed after the step's fuel is burned | Far away is simpler | #150 |
-| No earth-leakage (residual-current) device element | Protection | #152 |
 
 **Scenes, not vehicles.** Several stress scenes stand in for parts the builder has not made yet: T1, T2 and T6 drive
 wheels with ideal rows, C2's sprockets hold a speed, scene I breaks a wagon's welds at a set time, DW1 removes blasted

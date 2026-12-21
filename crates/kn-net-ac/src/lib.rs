@@ -5,34 +5,42 @@
 //! (`X = ω L`). Phase A is the reference; B lags it by 120° and C by 240°.
 //!
 //! Part of the networks layer (plan, section 19.2). It depends only on `kn-net-core`, `kn-net-protection` (the
-//! breaker's laws), `kn-units`, `kn-math` and `libm`. No Bevy.
+//! breakers' and the residual-current device's laws), `kn-units`, `kn-math` and `libm`. No Bevy.
 
 mod breaker;
+mod capacitor;
 mod contactor;
 mod fault;
 mod generator;
 mod line;
 mod load;
+mod monitor;
 mod motor;
 mod phase;
+mod rcd;
 mod soft_starter;
 mod source;
 mod transformer;
 
 pub use breaker::{Breaker, Trip};
+pub use capacitor::CapacitorStar;
 pub use contactor::{CLASS_10, Contactor};
 pub use fault::{Fault, FaultKind};
 pub use generator::Generator;
 pub use line::Line;
 pub use load::Load;
+pub use monitor::InsulationMonitor;
 pub use motor::{InductionMotor, MotorCircuit};
 use phase::phase;
+pub use rcd::ResidualCurrentDevice;
 pub use soft_starter::SoftStarter;
 pub use source::Source;
 pub use transformer::Transformer;
 
 #[cfg(test)]
 mod cost_tests;
+#[cfg(test)]
+mod earth_tests;
 #[cfg(test)]
 mod motor_tests;
 #[cfg(test)]

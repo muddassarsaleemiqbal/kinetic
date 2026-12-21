@@ -6,14 +6,15 @@
 //! trip at 120 % of its setting and not at 80 % (section 8.3.3). This model's thermal law is
 //! [`MCCB_THERMAL`] (`k` = 1.17 between the two, `τ` = 200 s) and its instantaneous release trips at its setting,
 //! which a thermal-magnetic MCCB makes adjustable over about 5 to 10 times its rating. (IEC 60898-1's B, C and D
-//! curves are for miniature breakers up to 125 A, not these.)
+//! curves are for miniature breakers up to 125 A, not these.) A miniature breaker ([`Breaker::miniature`],
+//! IEC 60898-1) has [`MCB_THERMAL`] and its curve's magnetic release ([`Curve::magnetic`]).
 
 use kn_math::Complex;
 use kn_units::{Amps, Ohms, Seconds};
 
 use kn_net_core::stamp::{at, between};
 use kn_net_core::{Ctx, Element, Node};
-use kn_net_protection::{InverseTime, MCCB_THERMAL};
+use kn_net_protection::{Curve, InverseTime, MCB_THERMAL, MCCB_THERMAL};
 
 /// What opened a breaker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -56,6 +57,14 @@ impl Breaker {
             over: Seconds::ZERO,
             trip: None,
         }
+    }
+
+    /// A miniature breaker (IEC 60898-1) of `rating` and magnetic `curve`, closed: [`MCB_THERMAL`], and a magnetic
+    /// release at the middle of the curve's band (a 16 A type B at 64 A).
+    #[must_use]
+    pub fn miniature(terminals: [Node; 6], rating: Amps, curve: Curve) -> Self {
+        let instantaneous = Amps::new(curve.magnetic() * rating.value());
+        Self { law: MCB_THERMAL, ..Self::moulded_case(terminals, rating, instantaneous) }
     }
 
     /// Whether it is closed.

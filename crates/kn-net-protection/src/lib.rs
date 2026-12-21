@@ -16,12 +16,16 @@
 //!   and at 6 In in 8 s, inside a thermal-magnetic frame's published long-time band.
 //! - Magnetic releases trip at once above a multiple of In in their curve's band (IEC 60898-1, Table 7: B 3-5,
 //!   C 5-10, D 10-20 In), here the band's middle ([`Curve::magnetic`]).
+//! - [`Residual`]: a residual-current device's operating band and break times (IEC 61008-1, Table 1), general type
+//!   and type S.
 //!
 //! These laws and constants are carried over from the first game's validated protection models.
 //!
 //! Part of the networks layer (plan, section 19.2). It depends only on `kn-units`, `kn-math` and `libm`; the DC
-//! fuse (`kn-net-dc`) and the AC breaker (`kn-net-ac`) use it. No Bevy.
+//! fuse (`kn-net-dc`) and the AC breaker and residual-current device (`kn-net-ac`) use it. No Bevy.
 
 mod law;
+mod residual;
 
 pub use law::{BLADE_FUSE, Curve, InverseTime, MCB_THERMAL, MCCB_THERMAL};
+pub use residual::{Delay, PICKUP, Residual};

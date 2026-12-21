@@ -19155,3 +19155,31 @@ simulation thread is in no pool, or for a pool of more than one.
 **Effect.** Three tests (the size read inside a pool of one; the three places; `wide` in a chosen pool and in its own).
 The determinism checks now compare one thread against many as they say; kn-physics and kn-stress tests are green and
 the fuzzer's and determinism tests took the same time as before on a 4-core machine (167 s against 169 s).
+
+## 488. A residual-current device, a capacitor star and an insulation monitor; AC-12 in all three earthing systems (issue #152) (2026-12-21)
+
+**Context.** The fidelity contract's Protection row lists earth faults among the trips, and validation AC-12 asks for
+a 230 V final circuit's earth fault in TN-S, TT and IT behind a 16 A type B breaker and a 30 mA RCD. Faults to earth
+were solved and cleared by overcurrent, but nothing tripped on residual current, there was no miniature breaker (only
+the three-pole moulded-case one) and nothing to carry an unearthed system's capacitance to earth.
+
+**Decision.**
+- `kn-net-protection` `Residual`: IEC 61008-1's law. It operates at 0.75 `IΔn`, the middle of the standard's 0.5 to
+  1 band, as the magnetic releases sit at theirs; a general-type device breaks 20 ms after its residual passes that
+  (Table 1: within 0.3, 0.15 and 0.04 s at 1, 2 and 5 `IΔn`), a type S in 0.2, 0.1 or 0.08 s (between Table 1's
+  minimum non-actuating and maximum break times). A phasor network's residual is always a sinusoid, so the waveform
+  types (AC, A, F, B) are one law.
+- `kn-net-ac` `ResidualCurrentDevice`: two to four poles through one core; it reads their phasor sum and opens every
+  pole after the law's time. `Breaker::miniature` (IEC 60898-1: `MCB_THERMAL` and the curve's magnetic band middle).
+  `CapacitorStar`: three capacitors to a common point, for a cable's capacitance to earth (and a correction bank,
+  AC-13).
+- `InsulationMonitor`: its measuring impedance from the star point to earth, alarming on the star point's displacement.
+  A real monitor (IEC 61557-8) reads insulation resistance from a DC test signal that a phasor network cannot carry;
+  the fundamental's displacement is what that network shows of a first fault, so the alarm is a voltage setting, said
+  so in its docs, not a resistance.
+
+**Effect.** AC-12 green within 1 %: TN-S 287.5 A, the breaker open in the fault's step; TT 4.554 A and 182.2 V touch,
+the breaker holding and the RCD clearing within 0.04 s at a 60 Hz step and a 1 ms one, with no residual under a
+balanced 2 kW-a-phase load; IT 43.4 mA and 0.87 V on the first fault with the supply live and the monitor alarming, 500
+A and the breaker open on the second. The law's band and Table 1's times are tested in `kn-net-protection`. #152 closed;
+its row leaves the fidelity contract's gaps.
