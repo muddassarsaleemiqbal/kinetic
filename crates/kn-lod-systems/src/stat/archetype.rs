@@ -3,7 +3,8 @@
 //! them from what was built. Nothing here is typed in for a class of vehicle.
 
 use kn_units::{
-    Amps, Coulombs, Kelvin, KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, Seconds, SquareMeters,
+    Amps, Coulombs, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms, Meters,
+    MetersPerSecondSquared, SquareMeters, Volts, WattsPerKelvin,
 };
 
 use super::{Driver, EngineMap};
@@ -33,16 +34,28 @@ pub struct Archetype {
     pub braking: MetersPerSecondSquared,
     /// Its length, bumper to bumper.
     pub length: Meters,
-    /// Its alternator's output while the engine runs.
+    /// Its fuel's lower heating value.
+    pub heat_value: JoulesPerKilogram,
+    /// Its alternator's most output while the engine runs; its regulator gives no more than the load and what the
+    /// battery takes.
     pub charging: Amps,
+    /// Its alternator's efficiency, electrical out over shaft in.
+    pub alternator: f64,
+    /// Its electrical system's voltage while charging.
+    pub bus: Volts,
     /// Its electrical load.
     pub drawn: Amps,
     /// Its battery's capacity.
     pub capacity: Coulombs,
-    /// Its engine's running temperature.
-    pub running_at: Kelvin,
-    /// Its engine's warming and cooling time constant.
-    pub warming: Seconds,
+    /// Its engine's and coolant's lumped heat capacity.
+    pub heating: JoulesPerKelvin,
+    /// The share of the fuel's heat that reaches the coolant.
+    pub to_coolant: f64,
+    /// What its cooling passes to the air per kelvin over ambient with the thermostat shut, and with the radiator
+    /// fully open.
+    pub cooling: (WattsPerKelvin, WattsPerKelvin),
+    /// Where its thermostat opens.
+    pub thermostat: Kelvin,
     /// Its driver.
     pub driver: Driver,
 }

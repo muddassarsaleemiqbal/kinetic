@@ -3,8 +3,9 @@
 mod view;
 
 use kn_units::{
-    Amps, Coulombs, Kelvin, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, KilogramsPerSecond, Meters,
-    MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Radians, RadiansPerSecond, Seconds, SquareMeters,
+    Amps, Coulombs, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
+    KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Radians,
+    RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
 };
 
 use crate::{Archetype, Driver, EngineMap, Ring, StatAgent, StatWorld, Stranded};
@@ -49,11 +50,16 @@ fn vehicle(heavy: bool) -> Archetype {
         engine: willans(if heavy { 2_000.0 } else { 500.0 }),
         braking: MetersPerSecondSquared::new(6.0),
         length: Meters::new(if heavy { 16.0 } else { 5.5 }),
+        heat_value: JoulesPerKilogram::new(LHV),
         charging: Amps::new(60.0),
+        alternator: 0.55,
+        bus: Volts::new(14.0),
         drawn: Amps::new(25.0),
         capacity: Coulombs::from_amp_hours(70.0),
-        running_at: Kelvin::new(363.15).unwrap(),
-        warming: Seconds::new(300.0),
+        heating: JoulesPerKelvin::new(120e3),
+        to_coolant: 0.3,
+        cooling: (WattsPerKelvin::new(50.0), WattsPerKelvin::new(1_500.0)),
+        thermostat: Kelvin::new(363.15).unwrap(),
         driver: Driver {
             desired: MetersPerSecond::new(if heavy { 22.0 } else { 25.0 }),
             headway: Seconds::new(1.5),
@@ -103,40 +109,54 @@ fn seconds(tick: u64) -> f64 {
     f64::from(u32::try_from(tick).unwrap()) / 240.0
 }
 
-/// The pickup alone on a flat 10 km ring at its 25 m/s for ten minutes. By hand it needs
-/// `C_rr M g + ½ ρ C_D A v²` = 294.2 + 382.8 = 677.0 N, in top gear (ratio 2.574, engine at 169.3 rad/s) a torque
-/// of 108.7 N·m, so it burns `ω (τ + 30) / (0.42 × 42.8 MJ/kg)` = 1.3060 g/s, 0.7835 kg over the 599.92 s its last step
-/// reaches, and 15 km. Its battery gains 35 A, and its engine warms toward 90 °C with its 300 s constant:
-/// 20 + 70 (1 − e^(−t/300)) °C.
-/// Tolerances 1e-6 relative (the steps are exact at steady speed).
+/// Two pickups on a flat 10 km ring at their 25 m/s for ten minutes, one with its battery half charged and one full.
+/// By hand each needs `C_rr M g + ½ ρ C_D A v²` = 294.2 + 382.8 = 677.0 N, in top gear (ratio 2.574, engine at
+/// 169.3 rad/s) 108.65 N·m at the wheels' side. The half-charged one's alternator gives its 60 A (25 A load, 35 A
+/// into the battery) at 14 V and 55 %, 1,527 W from the shaft, 9.02 N·m more; the full one's regulator gives the 25 A
+/// load alone, 3.76 N·m. Each burns `ω (τ + 30) / (0.42 × 42.8 MJ/kg)` over the 599.92 s its last step reaches.
+/// The half-charged battery gains 35 A, the full one stays full. Each engine warms on 30 % of its fuel's heat
+/// (17.9 kW) through its shut thermostat (50 W/K) toward 645 K, reaching its 90 °C thermostat after
+/// `(C/UA) ln((T_∞ − T₀)/(T_∞ − 363.15))` = 532 s, and is held there. Tolerances 1e-6 relative.
 #[test]
-fn a_pickup_cruising_burns_what_its_road_load_asks() {
+fn a_pickup_cruising_burns_what_its_road_load_and_alternator_ask() {
     let mut w = world(flat(10));
     w.add(agent(5, (0, 0), 0.0, 25.0, 50.0));
+    let mut full = agent(6, (0, 1), 0.0, 25.0, 50.0);
+    full.charge = Coulombs::from_amp_hours(70.0);
+    w.add(full);
+    let mut warming = None;
     for now in 1..=600 * 240 {
         w.tick(now);
+        let a = w.agents()[0];
+        if warming.is_none() && a.last >= 300 * 240 {
+            warming = Some((seconds(a.last), a.engine.value()));
+        }
     }
-    let a = w.agents()[0];
-    // Its phase (5 of 24) leaves its last step at tick 143,981: the time its state stands at.
-    let t = seconds(a.last);
-    assert!((t - 599.920_833).abs() < 1e-6);
     let force = 0.012 * 2_500.0 * G + 0.5 * AIR * 1.0 * 625.0;
     let ratio = 0.69 * 3.73;
     let omega = 25.0 * ratio / 0.38;
     let torque = force * 0.38 / (ratio * 0.92);
-    let fuel = burn(omega, torque) * t;
-    assert!(
-        ((50.0 - a.fuel.value()) - fuel).abs() <= 1e-6 * fuel,
-        "burnt {} kg, by hand {fuel}",
-        50.0 - a.fuel.value()
-    );
-    assert!((a.odometer.value() - 25.0 * t).abs() <= 1e-6 * 15_000.0, "ran {} m", a.odometer.value());
-    assert_eq!(a.gear, 5);
-    let charge = Coulombs::from_amp_hours(35.0).value() + 35.0 * t;
-    assert!((a.charge.value() - charge).abs() <= 1e-6 * charge);
-    let warm = 293.15 + 70.0 * (1.0 - libm::exp(-t / 300.0));
-    assert!((a.engine.value() - warm).abs() <= 1e-6 * warm);
-    println!("pickup: {fuel:.4} kg in 600 s, {torque:.1} N·m at {omega:.1} rad/s");
+    let alternator = |amps: f64| 14.0 * amps / 0.55 / omega;
+    for (a, amps, gain) in [(w.agents()[0], 60.0, 35.0), (w.agents()[1], 25.0, 0.0)] {
+        // Its phase leaves its last step short of 600 s: the time its state stands at.
+        let t = seconds(a.last);
+        let fuel = burn(omega, torque + alternator(amps)) * t;
+        let burnt = 50.0 - a.fuel.value();
+        assert!((burnt - fuel).abs() <= 1e-6 * fuel, "burnt {burnt} kg, by hand {fuel}");
+        assert!((a.odometer.value() - 25.0 * t).abs() <= 1e-6 * 15_000.0, "ran {} m", a.odometer.value());
+        assert_eq!(a.gear, 5);
+        let start = if gain > 0.0 { Coulombs::from_amp_hours(35.0) } else { Coulombs::from_amp_hours(70.0) };
+        let charge = start.value() + gain * t;
+        assert!((a.charge.value() - charge).abs() <= 1e-6 * charge, "charge {} C, by hand {charge}", a.charge.value());
+        assert!((a.engine.value() - 363.15).abs() <= 1e-6 * 363.15, "engine at {} K", a.engine.value());
+    }
+    let q = 0.3 * burn(omega, torque + alternator(60.0)) * LHV;
+    let settle = 288.15 + q / 50.0;
+    let (t, at) = warming.unwrap();
+    let want = settle + (293.15 - settle) * libm::exp(-50.0 * t / 120e3);
+    assert!((at - want).abs() <= 1e-6 * want, "warming {at} K at {t} s, by hand {want}");
+    let reach = 120e3 / 50.0 * libm::log((settle - 293.15) / (settle - 363.15));
+    println!("pickup: {torque:.2} + {:.2} N·m at {omega:.1} rad/s; thermostat after {reach:.0} s", alternator(60.0));
 }
 
 /// A hilly 12 km ring: a profile of rolling hills (heights 30 sin(2πs/3 km) + 12 sin(2πs/800 m), m, every 100 m;
@@ -254,10 +274,10 @@ fn a_queue_settles_at_its_drivers_gap() {
     }
 }
 
-/// A pickup at 25 m/s on the flat with 50 g of fuel: it burns 1.306 g/s (as above), so it runs dry after 38.28 s and
-/// 957 m, then its driver lets it roll to a stop at its comfortable 1.5 m/s², 25²/3 = 208.3 m on: it stands stranded
-/// 1,165 m from where it was, its engine's hours stopped and its engine cooling. Tolerance 0.5 % (the step it runs dry
-/// in).
+/// A pickup at 25 m/s on the flat with 50 g of fuel: it burns 1.391 g/s (as above, charging), so it runs dry after
+/// 35.94 s and 899 m, then its driver lets it roll to a stop at its comfortable 1.5 m/s², 25²/3 = 208.3 m on: it
+/// stands stranded 1,107 m from where it was, its engine's hours stopped and its engine cooling. Tolerance 0.5 % (the
+/// step it runs dry in).
 #[test]
 fn a_pickup_that_runs_dry_rolls_to_a_stop() {
     let mut w = world(flat(10));
@@ -266,7 +286,9 @@ fn a_pickup_that_runs_dry_rolls_to_a_stop() {
         w.tick(now);
     }
     let a = w.agents()[0];
-    let dry = 0.05 / 1.306_02e-3;
+    let (ratio, force) = (0.69 * 3.73, 0.012 * 2_500.0 * G + 0.5 * AIR * 625.0);
+    let omega = 25.0 * ratio / 0.38;
+    let dry = 0.05 / burn(omega, force * 0.38 / (ratio * 0.92) + 14.0 * 60.0 / 0.55 / omega);
     let want = 25.0 * dry + 25.0 * 25.0 / 3.0;
     assert_eq!((a.stranded, a.speed.value(), a.fuel.value()), (Stranded::NoFuel, 0.0, 0.0));
     assert!((a.at.value() - want).abs() <= 0.005 * want, "stopped at {} m, by hand {want}", a.at.value());

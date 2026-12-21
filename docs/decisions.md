@@ -19092,3 +19092,23 @@ carrying their load. Standing, silt and peat bear at their capacity, 7.6 and 19.
 51 and 37 cm, past Bekker's sixth of a diameter: left open. Deep snow (Wong's, 5 m of it) takes the tyre past its axle
 (Bekker's sinkage alone is 57 cm, more than its radius), outside the rigid wheel's model; C1's snow lies 15 cm deep
 over loam. Every existing test of `kn-couple-traction` (50) and `kn-stress` (90) passes, C4's among them.
+
+## 485. A far vehicle's energy books balance (issue #150; plan 1.40, lod-systems.md §3.1) (2026-12-21)
+
+**Context.** The fidelity audit (§473) found §459's statistical step charging the battery for nothing, dropping
+charge past capacity, relaxing the engine's heat to a fixed temperature and cutting speed for the vehicle ahead after
+the step's fuel was counted.
+
+**Decision.** The alternator's output is shaft power, `V I / η_alt`, that the engine burns fuel for and that comes
+off its most torque; its regulator gives no more than the load and what the battery has room for, and a stopped
+engine's battery gives the load until flat. The engine's heat is a share of its fuel's heat into a lumped capacity,
+leaving by its shut thermostat's conductance below its opening and held there by the thermostat up to its radiator's
+whole, each stretch an exact exponential. The room to the vehicle ahead caps the force before the fuel is counted.
+The archetype gains the fuel's heating value, the alternator's efficiency and bus voltage, the heat capacity, the
+share to the coolant, the two cooling conductances and the thermostat, in place of a running temperature and a time
+constant.
+
+**Effect.** A pickup cruising at 25 m/s pays 9.02 N·m for its 60 A (35 A into the battery) and a full-batteried one
+3.76 N·m for its load alone, each matching its hand fuel, charge and the thermostat's hold to 1e-6; the warm-up
+matches its exponential to 1e-6 and reaches 90 °C after 532 s. The other statistical tests still pass; half an hour
+live and skipped agree to 0.05 %.
