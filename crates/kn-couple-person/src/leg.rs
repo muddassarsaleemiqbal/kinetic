@@ -66,9 +66,14 @@ impl Person {
     /// pelvis standing upright (as it spawned): the leg is placed in the world, whatever the pelvis's own tilt or turn,
     /// which [`Self::bend_offsets`] takes out.
     pub(crate) fn bend_to(&self, world: &World, leg: Leg, ankle: DVec3) -> Option<Bend> {
+        self.bend_between(leg, self.anchor(world, leg.hip)?, ankle)
+    }
+
+    /// The flexions that put `leg`'s ankle at `ankle` from its hip at `hip` (both world), in the frame of the pelvis
+    /// standing upright.
+    pub(crate) fn bend_between(&self, leg: Leg, hip: DVec3, ankle: DVec3) -> Option<Bend> {
         let (l1, l2) = self.leg_lengths(leg)?;
         let rest = self.layout.segment(Segment::Pelvis)?.rotation;
-        let hip = self.anchor(world, leg.hip)?;
         // The rest leg's down and the forward axis, in the pelvis's frame.
         let (down, forward) = (rest.inverse() * DVec3::NEG_Y, rest.inverse() * DVec3::X);
         let d = self.upright.inverse() * (ankle - hip);
@@ -87,6 +92,13 @@ impl Person {
     /// its own (turning the shank back), each in its parent's frame, signed by the layout so either sign of axis
     /// works.
     pub(crate) fn bend_offsets(&self, world: &World, leg: Leg, bend: Bend) -> Option<(DQuat, DQuat)> {
+        let now = world.pose(self.body(Segment::Pelvis)?)?.rotation;
+        self.bend_offsets_from(leg, bend, now)
+    }
+
+    /// [`Self::bend_offsets`] for the pelvis at the world rotation `pelvis`: with the pelvis upright the offsets are
+    /// the bend alone, so the drives hold the legs to the pelvis whatever it does.
+    pub(crate) fn bend_offsets_from(&self, leg: Leg, bend: Bend, pelvis_now: DQuat) -> Option<(DQuat, DQuat)> {
         let hip_axis = self.axes.get(leg.hip.index())?.first().copied()?;
         let knee_axis = self.axes.get(leg.knee.index())?.first().copied()?;
         let pelvis = self.layout.segment(Segment::Pelvis)?.rotation;
@@ -99,8 +111,7 @@ impl Person {
         let forward = pelvis.inverse() * DVec3::X;
         // Bent from the upright pelvis, the thigh is `upright · bent · rest`; the drive's target is
         // `R_pelvis · offset · rest`, so the offset carries the pelvis's turn from upright back out.
-        let now = world.pose(self.body(Segment::Pelvis)?)?.rotation;
-        let hip = now.inverse()
+        let hip = pelvis_now.inverse()
             * self.upright
             * DQuat::from_axis_angle(forward, bend.out)
             * DQuat::from_axis_angle(hip_axis, bend.hip * turns(hip_axis, pelvis, 1.0));
@@ -135,6 +146,21 @@ impl Person {
         let Some((l1, l2)) = self.leg_lengths(leg) else { return 0.0 };
         let r = det::clamp(l1 + l2 - lower, SHORTEST * (l1 + l2), l1 + l2);
         core::f64::consts::PI - det::acos(det::clamp((l1 * l1 + l2 * l2 - r * r) / (2.0 * l1 * l2), -1.0, 1.0))
+    }
+
+    /// The ankle's offset that sets `leg`'s foot at the world rotation `foot` with the pelvis at `pelvis` and the hip's
+    /// and knee's offsets `hip` and `knee`: the shank where those put it, not where it stands now.
+    pub(crate) fn foot_offset_from(
+        &self,
+        leg: Leg,
+        pelvis: DQuat,
+        hip: DQuat,
+        knee: DQuat,
+        foot: DQuat,
+    ) -> Option<DQuat> {
+        let thigh = pelvis * hip * *self.rest.get(leg.hip.index())?;
+        let shank = thigh * knee * *self.rest.get(leg.knee.index())?;
+        Some(shank.inverse() * foot * self.rest.get(leg.ankle.index())?.inverse())
     }
 
     /// The ankle's offset that sets `leg`'s foot at the world rotation `foot`, with its shank as it stands now.

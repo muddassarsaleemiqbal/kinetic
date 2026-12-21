@@ -58,7 +58,7 @@ pub struct Grasp {
 }
 
 /// The arm's joints and segments on a side: shoulder, elbow and wrist; torso, upper arm, forearm and hand.
-fn arm_of(side: Side) -> ([Joint; 3], [Segment; 4]) {
+pub(crate) fn arm_of(side: Side) -> ([Joint; 3], [Segment; 4]) {
     match side {
         Side::Right => (
             [Joint::ShoulderRight, Joint::ElbowRight, Joint::WristRight],
@@ -164,7 +164,7 @@ impl Person {
     }
 
     /// Sets the `side` arm's joints, and the lumbar's lean, in `posture` to `reached`.
-    fn set_arm(&self, side: Side, reached: &Reached, posture: &mut Posture) {
+    pub(crate) fn set_arm(&self, side: Side, reached: &Reached, posture: &mut Posture) {
         let (joints, segments) = arm_of(side);
         let rotations = [DQuat::IDENTITY, reached.arm.upper, reached.arm.lower, reached.arm.end_rotation];
         for (k, joint) in joints.iter().enumerate() {
@@ -202,31 +202,46 @@ impl Person {
         let (_, [.., hand]) = arm_of(side);
         let hand = self.body(hand).ok_or(SpawnError::Body)?;
         let grip = self.grip_point(world, side).ok_or(SpawnError::Body)?;
-        let (ph, pc) = (world.pose(hand).ok_or(SpawnError::Body)?, world.pose(control).ok_or(SpawnError::Body)?);
-        let mut rows = Vec::with_capacity(3);
-        for (axis, cap) in [DVec3::X, DVec3::Y, DVec3::Z].into_iter().zip(caps) {
-            let sides = [
-                RowSide::Body { body: hand, force: axis, point: grip, moment: DVec3::ZERO },
-                RowSide::Body { body: control, force: -axis, point: at, moment: DVec3::ZERO },
-            ];
-            let kind = ExternalKind::Compliant {
-                stiffness: STIFFNESS,
-                damping: DAMPING,
-                position: (grip - at).dot(axis),
-                least: -cap,
-                most: cap,
-            };
-            rows.push(world.add_external_row(&sides, kind).map_err(|_| SpawnError::Joint)?);
-        }
-        let rows: [ExternalRowId; 3] = rows.try_into().map_err(|_| SpawnError::Joint)?;
-        Ok(Grasp {
-            rows,
-            hand,
-            control,
-            on_hand: ph.inverse().transform_point(grip),
-            on_control: pc.inverse().transform_point(at),
-        })
+        held(world, (hand, grip), (control, at), caps)
     }
+}
+
+/// Holds the world point `point` on `body` to the world point `at` on `control` by three capped rows along the world's
+/// axes, each starting from the points' offset now: a hand's grasp, or a foot's hold on a rung ([`crate::climb`]).
+///
+/// # Errors
+///
+/// A body the world does not have.
+pub(crate) fn held(
+    world: &mut World,
+    (body, point): (BodyId, DVec3),
+    (control, at): (BodyId, DVec3),
+    caps: [f64; 3],
+) -> Result<Grasp, SpawnError> {
+    let (ph, pc) = (world.pose(body).ok_or(SpawnError::Body)?, world.pose(control).ok_or(SpawnError::Body)?);
+    let mut rows = Vec::with_capacity(3);
+    for (axis, cap) in [DVec3::X, DVec3::Y, DVec3::Z].into_iter().zip(caps) {
+        let sides = [
+            RowSide::Body { body, force: axis, point, moment: DVec3::ZERO },
+            RowSide::Body { body: control, force: -axis, point: at, moment: DVec3::ZERO },
+        ];
+        let kind = ExternalKind::Compliant {
+            stiffness: STIFFNESS,
+            damping: DAMPING,
+            position: (point - at).dot(axis),
+            least: -cap,
+            most: cap,
+        };
+        rows.push(world.add_external_row(&sides, kind).map_err(|_| SpawnError::Joint)?);
+    }
+    let rows: [ExternalRowId; 3] = rows.try_into().map_err(|_| SpawnError::Joint)?;
+    Ok(Grasp {
+        rows,
+        hand: body,
+        control,
+        on_hand: ph.inverse().transform_point(point),
+        on_control: pc.inverse().transform_point(at),
+    })
 }
 
 /// A fingertip pressing a control.

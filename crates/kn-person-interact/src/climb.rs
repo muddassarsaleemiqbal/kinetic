@@ -8,8 +8,9 @@
 //! the climber waits, and the nearer the pull is to the cap the slower each limb moves. A rung that breaks releases
 //! the limb on it at once; with the assist on, the limb grips the nearest whole rung within reach again.
 //!
-//! This is the reduced climber: the limbs' holds as states over time and the grips' loads by statics. Driving the
-//! fifteen-body tree up a ladder in the world is left (`docs/decisions.md` §419).
+//! This is the reduced climber: the limbs' holds as states over time and the grips' loads by statics.
+//! `kn-couple-person`'s `climb` drives the fifteen-body tree up a ladder in the world by it (`docs/decisions.md`
+//! §447).
 
 use kn_units::{Meters, Newtons, Seconds};
 
@@ -21,7 +22,7 @@ pub const ORDER: [usize; 4] = [0, 1, 2, 3];
 const HANDS: [usize; 2] = [0, 2];
 /// A limb's move at ease, s: a 4 m ladder's 14 rungs in about 8.4 s, a rung every 0.6 s (§3.2's 8–14 s and
 /// 0.5–0.7 s a rung, from memory there; estimate, `docs/decisions.md` §419).
-const MOVE: f64 = 0.15;
+pub const MOVE: f64 = 0.15;
 /// The margin a lone hand keeps on its cap before the other lets go (estimate, §419).
 const MARGIN: f64 = 1.25;
 /// How far the body's weight hangs out from the rungs, m (estimate, §419).
@@ -59,6 +60,8 @@ pub struct Climber {
     pub next: usize,
     /// The highest pull a lone hand has carried, N.
     pub worst_pull: f64,
+    /// Whether the climber is still stepping onto the lowest rung from the ground ([`Climber::mounting`]).
+    pub mounting: bool,
 }
 
 impl Climber {
@@ -73,6 +76,18 @@ impl Climber {
             moving: None,
             next: 0,
             worst_pull: 0.0,
+            mounting: false,
+        }
+    }
+
+    /// A climber standing on the ground at the foot of a ladder, its hands on the rungs [`REACH_RUNGS`] up: each foot
+    /// in turn, right then left, steps onto the lowest rung, and then the climb goes on as from [`Climber::at_foot`].
+    #[must_use]
+    pub fn mounting(pitch: Meters, rungs: u32) -> Self {
+        Self {
+            holds: [Some(REACH_RUNGS), None, Some(REACH_RUNGS), None],
+            mounting: true,
+            ..Self::at_foot(pitch, rungs)
         }
     }
 
@@ -122,6 +137,15 @@ impl Climber {
             if let Some(h) = self.holds.get_mut(limb) {
                 *h = Some(to);
             }
+        }
+        if self.mounting {
+            // The feet step on one at a time, the hands holding; then the climb starts with the right hand.
+            if let Some(limb) = [1, 3].into_iter().find(|l| self.holds.get(*l).is_some_and(Option::is_none)) {
+                self.moving = Some((limb, MOVE, 0));
+                return;
+            }
+            self.mounting = false;
+            self.next = 0;
         }
         let top = u32::try_from(self.rungs.len()).unwrap_or(0).saturating_sub(1);
         if self.feet().is_some_and(|f| f + REACH_RUNGS >= top) || self.holding() < 4 {
@@ -209,5 +233,28 @@ mod tests {
         assert_eq!([broken.holds[1], broken.holds[2], broken.holds[3]], others);
         regrip.break_rung(rung, &assisted);
         assert_eq!(regrip.holds[0], Some(rung - 1));
+    }
+
+    /// From the ground the right foot steps onto the lowest rung, then the left, the hands holding throughout; then
+    /// the right hand moves first, as from the foot.
+    #[test]
+    fn mounts_from_the_ground() {
+        let c = Conditions { weight: Newtons::new(784.5), wet: 0.0, gust: Newtons::new(0.0), assist: false };
+        let mut climber = Climber::mounting(Meters::new(0.28), 20);
+        let dt = Seconds::new(1.0 / 240.0);
+        climber.step(dt, &c);
+        assert_eq!(climber.moving.map(|m| (m.0, m.2)), Some((1, 0)));
+        let mut seen = Vec::new();
+        for _ in 0..240 {
+            climber.step(dt, &c);
+            assert!(climber.holds[0].is_some() || climber.holds[2].is_some());
+            if let Some((limb, _, _)) = climber.moving
+                && seen.last() != Some(&limb)
+            {
+                seen.push(limb);
+            }
+        }
+        assert!(!climber.mounting);
+        assert_eq!(seen.get(..3), Some(&[1, 3, 0][..]));
     }
 }

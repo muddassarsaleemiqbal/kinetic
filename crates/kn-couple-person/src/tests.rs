@@ -3,6 +3,7 @@
 mod belt;
 mod button;
 mod carry;
+mod climb;
 mod deck;
 mod fall;
 mod hands;

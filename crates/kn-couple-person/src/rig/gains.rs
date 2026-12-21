@@ -72,6 +72,24 @@ impl Gain {
         Self { stiffness: w * w * i, damping: 2.0 * w * i, ..standing }
     }
 
+    /// `joint`'s drive while a hand bears the body, as on a ladder's rung: an arm joint's load is the rest of the body
+    /// beyond its hand, the lumbar's the whole body, at the standing drives' frequency (a hanging arm's muscles set
+    /// to the load they carry, as a stance leg's are). Other joints keep [`Gain::of`]; the torque caps are the joint's
+    /// own.
+    #[must_use]
+    pub fn bearing(layout: &Layout, joint: Joint) -> Self {
+        let standing = Self::of(layout, joint);
+        let arm = is_arm(joint);
+        if !arm && joint != Joint::Lumbar {
+            return standing;
+        }
+        let anchor = layout.joint(joint).map_or(DVec3::ZERO, |p| p.anchor);
+        let i: f64 =
+            layout.segments.iter().filter(|s| !arm || !beyond(s.segment, joint)).map(|s| own_inertia(s, anchor)).sum();
+        let w = FREQUENCY;
+        Self { stiffness: w * w * i, damping: 2.0 * w * i, ..standing }
+    }
+
     /// The least and greatest torque on drive axis `k` (0 flexion, 1 abduction, 2 twist).
     #[must_use]
     pub fn caps(&self, k: usize) -> (f64, f64) {
@@ -114,6 +132,19 @@ fn own_inertia(s: &kn_person_body::SegmentBody, anchor: DVec3) -> f64 {
     let r = s.centre - anchor;
     let [long, trans, sag] = s.inertia.map(|x| x.value());
     s.mass.value() * r.length_squared() + det::max(long, det::max(trans, sag))
+}
+
+/// Whether `joint` is a shoulder, elbow or wrist.
+pub(crate) fn is_arm(joint: Joint) -> bool {
+    matches!(
+        joint,
+        Joint::ShoulderLeft
+            | Joint::ShoulderRight
+            | Joint::ElbowLeft
+            | Joint::ElbowRight
+            | Joint::WristLeft
+            | Joint::WristRight
+    )
 }
 
 /// Whether `joint` is a hip, knee or ankle.

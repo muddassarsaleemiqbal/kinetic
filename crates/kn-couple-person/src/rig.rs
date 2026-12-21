@@ -50,6 +50,8 @@ pub struct Person {
     pub(crate) gains: [Gain; 14],
     /// Each joint's drive while its leg swings free ([`Gain::swinging`]).
     pub(crate) swing_gains: [Gain; 14],
+    /// Each joint's drive while its arm bears the body ([`Gain::bearing`]).
+    pub(crate) bearing_gains: [Gain; 14],
     /// Where the person is in a step ([`crate::step`]).
     pub(crate) gait: Gait,
     /// Whether the person steps when the ankles and hips cannot hold the capture point.
@@ -168,6 +170,7 @@ impl Person {
         let bodies: [BodyId; 15] = bodies.try_into().map_err(|_| SpawnError::Body)?;
         let gains = Joint::ALL.map(|j| Gain::of(&layout, j));
         let swing_gains = Joint::ALL.map(|j| Gain::swinging(&layout, j));
+        let bearing_gains = Joint::ALL.map(|j| Gain::bearing(&layout, j));
         let mut joints = Vec::with_capacity(14);
         let (mut rows, mut rest, mut axes) = ([[None; 3]; 14], [DQuat::IDENTITY; 14], [[DVec3::ZERO; 3]; 14]);
         let mut anchors = [DVec3::ZERO; 14];
@@ -194,6 +197,7 @@ impl Person {
             axes,
             gains,
             swing_gains,
+            bearing_gains,
             gait: Gait::Standing,
             stepping: true,
             steps: 0,

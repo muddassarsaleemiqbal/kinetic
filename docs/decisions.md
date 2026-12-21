@@ -17923,7 +17923,7 @@ A sweep at 0.6, 0.8, 1.0 and 1.2 m/s on −10°, −5°, 0°, +5° and +10° (a 
   at some speeds on level ground too (0.6 m/s with the lift everywhere fell sideways at 4.8 s). The trailing foot does not
   rise on its toes (no plantarflexion push-off), which is what holds a person's pelvis up as the leading foot lands a
   tread higher.
-- PER-05's descent and the 380 mm step are not done here (§1QB).
+- PER-05's descent and the 380 mm step are not done here (§448).
 - Up 10° at 0.6 and 0.8 m/s and down 10° at 0.6 and 0.8 m/s the walk still falls, as before.
 
 **Estimates (no public source in hand):** the lift's 0.35 and 0.5 m/s and 2 m/s²; the lean's 0.8, 20° and 0.5 rad/s;
@@ -18033,3 +18033,74 @@ headland turn; the first three passes unchanged. The furrow tests pass as before
 - *Without the per-lane slope:* the fourth pass failed 25 m sooner.
 
 **Open.** At the fifth pass's plough-in, about 205 s, the left front loads to 64 kN and the tractor breaks up (#143).
+
+## 447. PER-12 in the world: the fifteen-body person climbs rungs by the reduced climber's law (plan 1.34, part 16) (2026-12-21)
+
+**Context.** §419 checked PER-12 on `kn-person-interact`'s reduced climber alone (the limbs' holds as states, the
+grips' loads by statics) and left the climb in the world: the fifteen-body tree on rungs through grip rows
+(`person-motion-interaction.md` §3.2). PER-12 asks (a) at least three holds at every 240 Hz step on a 4 m ladder of
+280 mm rungs, dry; (b) icy rungs in a 15 m/s gust, slower, the reduced grip tested; (c) a broken rung released cleanly,
+nothing NaN. §3.2 gives the climb's time as 8–14 s for 4 m (from memory there).
+
+**Decision** (`kn-couple-person`'s `climb`, its body in `climb/body`).
+- **The law leads, the world follows.** The reduced climber says which limb holds which rung and which moves. A
+  holding hand is a grasp (§420's three capped rows) at the hand's pull-off cap for the rungs' conditions; a holding
+  foot the same rows from the ball of the foot to the rung's top, capped at 1,200 N across and 2,400 N up. A moving
+  limb follows a minimum-jerk path (Flash & Hogan 1985) bowed 8 cm off the ladder, over at least 0.25 s for a hand and
+  0.2 s for a foot, as much longer as the law slows its own move near a hand's cap. The law's move ends only once the
+  limb is within 10 cm of its rung (20 cm after a 0.5 s wait; past that it starts its path again from where it is).
+  Moving hands use §430's corrected free reach.
+- **Stepping on.** The person stands on the ground behind the ladder, takes rung 5 in both hands, and each foot in turn
+  steps onto rung 0 (`Climber::mounting`, new): standing at the foot with the balls of the feet on rung 0 put the
+  rungs through the torso.
+- **One place for the body.** The hips' middle hangs 0.15 m out from the rungs' line, 0.95 of a leg's length over the
+  lower holding foot (over the mean, the lower leg could not reach), rising at most 0.6 m/s; the pelvis upright, the
+  torso leaned back 0.25 rad. Every holding limb is solved from this place, so arms and legs ask for one shape.
+- **Legs held to the pelvis, ankles to the planned shank.** §418's legs are set in the world (the thigh's target
+  turns with the pelvis), and a foot's ankle holds the foot level in the world: with the feet held only at points,
+  nothing then held the body's turn about the rungs. Climbing turned 0.6 rad as one hand moved, and once the legs
+  alone were held to the pelvis the body turned right round. Here a holding leg's hip and knee are the bend from an
+  upright pelvis and its ankle is set against the shank that bend gives, so the legs and feet turn the body back. A
+  foot stays level unless its leg cannot reach it so, then stands on its toes (2° steps, at most the ankle's 45°):
+  levelled regardless, the lower foot's ankle pulled its ball 500–600 N off its rung.
+- **Arms that carry the body** (`Gain::bearing`, new; `Posture::bearing`). An arm's drives are tuned for the arm
+  beyond it (§345), far too soft to hold a body hanging from its hand: with the legs already held to the pelvis, the
+  climb reached 1.6 m in 30 s. While a hand holds, its shoulder, elbow and wrist, and the lumbar, are tuned for the
+  rest of the body at the same 2.5 Hz (a hanging arm's muscles set to its load, as a stance leg's are), and the same
+  climb reached the top in 22.8 s (before the paths were shortened). The torque caps stay the joints' own. A holding arm reaches its rung from the torso in
+  its place but at the height the body has: the legs lift it.
+- **The trunk leans back.** With the shoulders as near the rungs as the hips, a rung at shoulder height lay 0.18 m from
+  the shoulder and the arm's ranges refused it about 6,000 times in a climb (the arm then kept its last solution).
+  Placing the torso by its own offset from the lumbar, upright, cut that to about 600; leaned back 0.15 rad or more,
+  none were refused.
+- **Statics.** The holding feet share the weight; the hands pull the body to the ladder by the law's
+  `(W d + F h_F) / h_H`, with `d` and `h_H` read from the bodies, fed to the drives' static torques.
+
+**Checked** (240 Hz; a 20-rung ladder, rung 0 on the floor, the person 0.2 m behind it; the top is the feet on rung 14,
+3.93 m; times from both feet on rung 0).
+
+| case | result |
+|---|---|
+| (a) dry | top in 13.68 s; three or four holds at every step; the most a holding limb slid on its rung once closed, 31 mm (a foot under 1.2 kN); the hands' rows at their 550 N cap 9.0 % of the steps, each time a hand closing on its rung from up to 10 cm |
+| (b) icy, 96 N gust | top in 21.0 s (dry 13.68 s); three or four holds at every step; no row past its icy cap (302.5 N); a hand's row at that cap 32.7 % of the steps, the lone hand sliding up to 85 mm while the other moves |
+| (c) the right hand's rung broken at 6 s | its rows released that step; the other three hold (rows held 3), the most slip 31 mm, every body finite to 9 s |
+
+Across sweeps of the hang (0.10–0.30 m) and lean (0–0.35 rad) the dry climb always reached the top; the icy one fell
+in every case tried at a hang of 0.24 m or more. At a 0.20 m hang, the torso upright, the icy climb reached the top
+with the gust at 84, 90 and 107 N in 19.6, 20.6 and 23.1 s from the start: the more gust, the slower. The reduced climber's own test is unchanged; `mounts_from_the_ground` checks the new start.
+
+**Left.**
+- Under ice the lone hand reaches its cap and slides while the other hand moves: the body swings out about the line
+  from the holding hand to the feet (the centre of mass goes from 0.15 to 0.38 m off the rungs). The law decides by
+  its own statics (209 N against 302.5 N with the margin) and does not see the world's peak; feeding it the world's
+  pull, or holding the body's swing, is the next thing to try.
+- A hand closes on its rung from up to 10 cm at its cap for about 0.08 s. Requiring 5 cm made the dry climb 18 s.
+- The assist's re-grip of the rung below is checked on the law only; in the world it would close from 0.28 m at the
+  assisted cap.
+- The rungs are in the person's collision group (no contact): the knees, bent toward the ladder at a 0.15 m hang, pass
+  the rungs' line. A ladder's stiles, a cage and the ladder on a moving machine are not done.
+
+**Estimates (no public source in hand):** the hang 0.15 m, lean 0.25 rad, 0.95 of the leg and 0.6 m/s rise; the hands
+0.15 m and feet 0.10 m from the ladder's middle; the ball at 0.6 of the sole ahead of the ankle; the foot's 1,200 N and
+2,400 N caps; the paths' 0.25 s and 0.2 s, 8 cm bow, 10 cm and 20 cm arrivals and 0.5 s wait; the tiptoe's 0.98 reach;
+the person 0.2 m behind the ladder at the start.

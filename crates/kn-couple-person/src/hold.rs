@@ -45,6 +45,9 @@ pub struct Posture {
     /// Whether each leg swings free, left then right: its hip, knee and ankle then move the leg alone, on the
     /// swing's gains ([`crate::Gain::swinging`]).
     pub free: [bool; 2],
+    /// Whether each arm bears the body, left then right: its shoulder, elbow and wrist, and the lumbar with either,
+    /// then hold on the bearing gains ([`crate::Gain::bearing`]).
+    pub bearing: [bool; 2],
     /// The drives' stiffness share of their own (1 standing; a braced fall's sixth).
     pub stiffness: f64,
     /// The drives' damping ratio.
@@ -62,6 +65,7 @@ impl Default for Posture {
             feet: [None; 2],
             hands: [None; 2],
             free: [false; 2],
+            bearing: [false; 2],
             stiffness: 1.0,
             damping_ratio: 1.0,
         }
@@ -111,14 +115,36 @@ impl Person {
         })
     }
 
-    fn hold_joint(&mut self, world: &mut World, joint: Joint, posture: &Posture, statics: DVec3) {
-        let i = joint.index();
+    /// The drives `joint` holds on: a free leg's swing gains, a bearing arm's (and the lumbar with one) bearing gains,
+    /// else the standing ones.
+    fn gains_for(&self, joint: Joint, posture: &Posture) -> &[crate::Gain; 14] {
         let free = match joint {
             Joint::HipLeft | Joint::KneeLeft | Joint::AnkleLeft => posture.free.first().copied().unwrap_or(false),
             Joint::HipRight | Joint::KneeRight | Joint::AnkleRight => posture.free.get(1).copied().unwrap_or(false),
             _ => false,
         };
-        let gains = if free { &self.swing_gains } else { &self.gains };
+        let bearing = match joint {
+            Joint::ShoulderLeft | Joint::ElbowLeft | Joint::WristLeft => {
+                posture.bearing.first().copied().unwrap_or(false)
+            }
+            Joint::ShoulderRight | Joint::ElbowRight | Joint::WristRight => {
+                posture.bearing.get(1).copied().unwrap_or(false)
+            }
+            Joint::Lumbar => posture.bearing.iter().any(|b| *b),
+            _ => false,
+        };
+        if free {
+            &self.swing_gains
+        } else if bearing {
+            &self.bearing_gains
+        } else {
+            &self.gains
+        }
+    }
+
+    fn hold_joint(&mut self, world: &mut World, joint: Joint, posture: &Posture, statics: DVec3) {
+        let i = joint.index();
+        let gains = self.gains_for(joint, posture);
         let (Some(e), Some(rows), Some(axes), Some(gain), Some(&id), Some(&parent)) = (
             self.error(world, joint, posture),
             self.rows.get(i).copied(),
