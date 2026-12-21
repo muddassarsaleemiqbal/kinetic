@@ -76,6 +76,64 @@ pub fn determinism(kind: PersonKind, scale: u32, frames: u32) -> [Option<u64>; 2
     })
 }
 
+/// One sample of a soak.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SoakSample {
+    /// The scene's time, s.
+    pub seconds: u32,
+    /// The process's resident memory, MB.
+    pub resident: Option<f64>,
+    /// The bodies in the world (taken-out ones counted: their slots stay).
+    pub bodies: usize,
+    /// The laps and falls so far.
+    pub laps: u32,
+    /// Falls.
+    pub falls: u32,
+    /// Whether every body is finite.
+    pub finite: bool,
+    /// The person's average frame since the last sample, ms.
+    pub frame: f64,
+}
+
+/// Soaks `kind` at `scale` for `seconds` of the scene's time, taking a sample every `every` seconds of it, each
+/// handed to `on` as it is taken; stops early at the first body that is not finite. The samples, and the hash at the
+/// end.
+pub fn soak(
+    kind: PersonKind,
+    scale: u32,
+    seconds: u32,
+    every: u32,
+    mut on: impl FnMut(&SoakSample),
+) -> Option<(Vec<SoakSample>, u64)> {
+    let mut site = kind.build(scale).ok()?;
+    let mut out = Vec::new();
+    let frames = every.max(1).saturating_mul(60);
+    let mut t = 0;
+    while t < seconds {
+        let mut sum = 0.0;
+        for _ in 0..frames {
+            sum += site.frame().person();
+        }
+        t += every.max(1);
+        let tally = site.tally();
+        let sample = SoakSample {
+            seconds: t,
+            resident: resident(),
+            bodies: site.world().bodies().count(),
+            laps: tally.laps,
+            falls: tally.falls,
+            finite: site.finite(),
+            frame: sum / f64::from(frames),
+        };
+        on(&sample);
+        out.push(sample);
+        if !sample.finite {
+            break;
+        }
+    }
+    Some((out, site.hash()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::determinism;
@@ -88,5 +146,13 @@ mod tests {
         let [one, ten] = determinism(PersonKind::Site, 1, 4);
         eprintln!("1 thread {one:016x?}, 10 threads {ten:016x?}");
         assert!(one.is_some() && one == ten);
+    }
+
+    /// A soak takes its samples and stays finite (two seconds of P4, a sample a second).
+    #[test]
+    fn a_short_soak() {
+        let (samples, _) = super::soak(PersonKind::Cabs, 1, 2, 1, |_| {}).expect("built");
+        assert_eq!(samples.iter().map(|s| s.seconds).collect::<Vec<_>>(), [1, 2]);
+        assert!(samples.iter().all(|s| s.finite && s.bodies > 0));
     }
 }

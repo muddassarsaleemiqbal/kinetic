@@ -19587,3 +19587,24 @@ each measured by `kn_stress::person::bench::measure` against §5.2's person aver
 crowd by level, the memory and the hash as notes; a body gone non-finite is a fault. Its hash check is the scene's on
 one thread and ten. A person frame costs tens to hundreds of ms on the agents' machine before the speed phase, so a
 run's default is short: 120 frames after 240 (four seconds, the workers set off).
+
+## 502. The four-hour P5 soak, and what a short one shows (plan 1.36, part 6) (2026-12-21)
+
+**Decision.** `kn_stress::person::bench::soak` steps a person scene for a span of its own time, sampling every so many
+seconds the process's resident memory, the bodies in the world, laps and falls, whether every body is finite, and the
+frame's average since the last sample; it stops at the first body that is not finite. The example `person_soak` runs
+it (by default P5 at ×1 for 240 minutes of the scene's time, the design's four hours, a sample a minute) and calls the
+run clean when no body went non-finite and the memory grew less than 10 % from the first sample to the last (an
+estimate standing in for §6.7's "flat RAM").
+
+**Short run here** (30 s of P5's time, a sample every 5 s, this VM, 600 s of wall): every body finite; 45 laps, 22
+falls (the ramps' and the riders', §497, §499); 330 ms a frame; resident memory 28.2 MB at 5 s, 30.1 at 10 s, 30.2 at
+15 s, 31.9 at 20 s, 33.1 at 25 s, 33.7 at 30 s: +19 %, so **not clean** by the rule, and too short to say whether it
+levels off. What can grow: each fallen worker replaced puts fifteen new bodies and their rows in the world, whose
+taken-out ones keep their slots (`World::remove_body`, `remove_external_row`: ids never reused), and each stance row
+remade on new ground (a stair, a ramp) is a new row; at 22 falls in 30 s that alone would be most of the growth. The
+four-hour soak itself is not run: at 330 ms a frame four hours of P5 take about 79 hours of wall here (estimate); it
+waits for the gate machine and, realistically, the speed phase.
+
+**Left.** Reusing a fallen worker's bodies (standing them up needs the rise, §401) or a world that reuses removed
+slots; the falls themselves (§497, §499).
