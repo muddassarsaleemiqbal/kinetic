@@ -18803,3 +18803,22 @@ shift keeps the model to the profiles in use: the nose's line is the broken rail
 41 mm flangeway check rail its wheelsets hold at 3.502 mm (the hand figure 3.5 mm) and no wheel picks the nose;
 without the check rail the flange (7.7 mm out on this profile) passes the nose and the wagon leaves the rails; with
 the check rail and wheelsets 1,372 mm back to back they shift 9.5 mm and pick it.
+## 473. The fidelity contract held against Phase 1 as built, for CP-3 (plan 1.42) (2026-12-21)
+
+**Context.** Plan 1.42 asks for the fidelity contract (`docs/fidelity.md`) "brought into line with the designs", for
+the owner to sign at CP-3. The signed table was written before any system was built; Phase 1 then made several
+hundred decisions, some of which use a shallower or different model than a row says, and a few of which leave a
+row's "Never faked" or one of the two rules unmet.
+
+**Decision.** The signed text stays as signed. A new section, "Phase 1 as built, for the owner's sign-off at CP-3",
+holds each row against what was built: departures proposed for acceptance (each with its decisions), the systems the
+plan leaves to later phases, and the gaps, each filed as an issue to be fixed before its system is built on: a reach
+with no wall test (#147), tyres' pressure, heat, wear and punctures not carried by the world's rows (#148), rail
+adhesion not set by the weather (#149), the statistical world's energy books (#150), engine oil from a 0–1 supply
+rather than a placed circuit (#151), and no residual-current device (#152). Two proposals wait for the owner: the
+flow view's electric pulse speed (a display scale the solver does not have) as an accepted addition, and a rule that
+a stress or lab scene may stand in for a part not yet built (a driven row, a timed break), named in its decision,
+where a vehicle never may. The audit read the designs, the decisions and the crates; each gap was checked in the
+code before it was filed.
+
+**Effect.** `docs/fidelity.md` gains the section; six issues filed. Nothing in the core changes.

@@ -58,3 +58,54 @@ departure from real behaviour, or a default the designs were written with, that 
 | People on foot | **Faster stamina recovery only while resting:** while the person is seated or idle, the reserve of hard effort (W′) refills with a time constant of about 25–45 s, against the published 316–862 s, so waiting never drags. **Never during play:** while moving, working or climbing, recovery follows the published model, so heavy bursts still matter. (There is no play-scaled *injury* recovery: severe accidents fade to the clinic, light falls are a tumble and a dust-off; plan §25, `design/person.md` §9.3 Q1.) | A departure from the published model (Skiba et al. 2012), limited to rest | `design/person-physiology-camera.md` §1.1 (recovery) |
 | Ground and water | **Time skips heal ruts with the weather, but carve no new creeks:** a skip (sleep, fast-forward) runs the macro water routing, sets pool levels by volume balance and heals ruts by the catch-up rule; run-time erosion runs only in simulated real time | A default, accepted | `design/terrain.md` §3.8 ("Time skips") and §10.2 Q7; `design/air-water-hydro.md` §2.4 item 8 |
 | People on foot | **On-foot feel, real but responsive:** real acceleration (about 0.85–1.1 s to walking speed), with an instant visible start (the first centre-of-pressure shift and torso lean on the next step, the swing foot off within 0.10 s), an instant camera response (no added lag) and a stop within one step. No assisting force | A default, accepted | `design/person-physiology-camera.md` §2.3 ("Real but responsive"); `design/person.md` §9.3 Q5; test PER-19 |
+
+---
+
+## Phase 1 as built, for the owner's sign-off at CP-3 (plan 1.42; decisions §473)
+
+**Nothing above this line is changed.** This section holds the signed rows against what Phase 1 built: where the core
+is shallower or uses a different model than a row says, each with the decision that made it, and the gaps against a
+row's "Never faked" or the two rules, each with the issue that closes it. The owner signs or changes it at CP-3. A
+departure listed here as accepted stands until then; a gap is a bug, fixed before the system is built on.
+
+### Departures, proposed for acceptance
+
+| System | As built | Departure from the row | Decisions |
+|---|---|---|---|
+| Bodies and joints | Featherstone tree (`kn-articulation`), one constraint solver for contacts, loops and rows (`kn-constraint`), `kn-physics::World` | A machine's own parts may sit 1 mm inside each other. `kn-implicit`, a second (maximal-coordinate) solver, exists only as the P3 spike in `kn-stress`, never in the game's world | §85, §156 |
+| Structure | `kn-structure`: axial, bending, torsion and shear per member; buckling, VDI 2230 bolts, welds, plastic hinges | An impact is read as an energy-equivalent static load with three elastic modes; a weld is judged by its member's section until the builder places seams (Phase 2); one plastic hinge at a time | §105, §109, §407, §408 |
+| Damage | `kn-impact` (crush, dents, glazing, the cage), `kn-couple-impact`, `kn-fire` | No soft-body solver: energy-based crush rows plus a local plastic shell cage (the design's choice); the dented collider waits for a non-primitive shape | §412, §414, §423, §451 |
+| Wear | `kn-wear`, `kn-corrosion`, `kn-fault`, tyre wear in `kn-tyre` | Brake fluid takes up water by elapsed time with a fixed time constant (no humidity input yet); many rates are estimates awaiting sources | §353, §354 |
+| Ground | `kn-terrain*`: Bekker–Reece sinkage, Janosi–Hanamoto/Wong shear, ruts, digging, snow | Moisture only through the published wet rows for clay and loam; rigid unloading; frost's law built but left out of the tick until frozen soils' numbers are cited | §129, §130, §175 |
+| Tyres | `kn-tyre`: brush model, gas spring with leak and puncture, three-node heat, wear, hydroplaning | Pressure acts through deflection and hydroplaning, not on the stiffnesses (no cited value) | §165, §170, §172 |
+| Tracks and rails | Analytic belt (one station a road wheel) with Dahl grouser shear; rail by Hertz and Polach on Kalker, flange and spin creep | Track links on rollers (TR-07, TR-08) not yet built; no track compliance, so stiffer than real; leaves and sanded adhesion fitted | §230, §238, §301, §349 |
+| Engines | `kn-engine`: per-cylinder cycles at crank angle, Wolfer delay, Woschni heat, turbo map with deep surge, cold start, PI governor | Greitzer's large-B surge (no mild surge); rocking couples not computed; several constants estimates | §215, §217, §218, §245, §246 |
+| Drivetrain | `kn-drivetrain` linked to the solver: hinges, backlash as one-sided springs, clutches, converter, Hooke joint, differentials | Gears and planets are ratio couplings, not bodies; mesh loss a step late; gearbox oil churning not modelled (only a wet clutch's drag) | §203, §207 |
+| Networks | One solver (`kn-net-core`): DC, phasor AC, hydraulics, fuel, coolant, heat, pneumatics | Past r = 0.999 a valve's law turns laminar; spools keep a fixed 0.2 bar transition; the network's battery is a linear rest voltage behind a resistance (KiBaM lives in `kn-storage`) | §330, §456, §458 |
+| Protection | Fuses and breakers on their standards' inverse-time laws, magnetic releases, overload relays, relay contacts, relief valves | Magnetic trips at the middle of each standard band; class 10 relay constants fitted | §195, §355 |
+| Air | `kn-atmo`, lifting-line wings, BEMT rotors with Pitt–Peters inflow, ducts, icing, ground effect | Rotor ground effect held below z/R = 0.5; vortex-ring roughness chosen, added to the rotor's forces; icing saturation fitted | §263, §275, §280, §397 |
+| Water | Clipped-mesh buoyancy, Froude–Krylov, ITTC/Holtrop, planing, slamming, B-series propellers, rudders as wings, flooding | Propellers first quadrant only (astern is reversed first-quadrant thrust); cavitation falloff chosen; surge and roll added mass zero | §292, §299, §315 |
+| Weather | Synoptic lows crossing the map, radiation, wet and icy roads into tyre grip, snow into terrain, lightning into the grid | Wet grip read at a new 8 mm tread; haze has no extinction; the warm layer deepened to 10 K for freezing rain | §368, §369, §373, §382 |
+| People on foot | 15-body person, balance, motion, reach and grip, physiology, crowds, camera | The three accepted additions above are built; the climb assist is a setting, and its default is not yet set by any game setting | §419, §461, §465, §466 |
+| Flows seen | `kn-flowview` | Electric pulses move at 0.1 m/s per ampere (at most 4 m/s), a display scale since electron drift is too slow to see: a speed the solver does not have, proposed as an accepted addition | §5 |
+| Far away is simpler | The LOD manager, exact Kron reduction, Ward equivalents, the statistical world | LOD-10's 1e-10 m³ read as "no more drift than the unreduced network"; only settled circuits demoted | §451–§456, §459 |
+
+Not built in Phase 1, by the plan: Computers (Phase 2–3), Sound (Phase 2–4), Parts and Bodies and hulls (the
+builder, Phase 2), Moving parts drawn at tooth phase (Phase 2), the world's traffic and utilities (Phase 2–4),
+mechanical LOD (1.38, after the speed work) and the rest of subsystem LOD (1.40).
+
+### Gaps against "Never faked" or the two rules
+
+| Gap | Row or rule | Issue |
+|---|---|---|
+| A hand reaches by distance only: no test for a wall or the vehicle between, though `reach.rs` promises it | People on foot | #147 |
+| An engine's oil pressure comes from a 0–1 "supply" number, not a placed lubrication circuit in the network solver | Networks; nothing is implied | #151 |
+| The tyre's own state is not in the world's rows: gauge pressure fixed when built, carcass held at 50 °C, a fixed new tread, no leak or puncture | Tyres | #148 |
+| Weather does not set rail adhesion; the caller does | Weather; Tracks and rails | #149 |
+| The statistical tier charges batteries at a fixed rate with no torque or fuel cost, drops charge past capacity, and cuts speed after the step's fuel is burned | Far away is simpler | #150 |
+| No earth-leakage (residual-current) device element | Protection | #152 |
+
+**Scenes, not vehicles.** Several stress scenes stand in for parts the builder has not made yet: T1, T2 and T6 drive
+wheels with ideal rows, C2's sprockets hold a speed, scene I breaks a wagon's welds at a set time, DW1 removes blasted
+columns and DW2 sends a set share of crash work to the windscreen and bonnet. Proposed rule, for the owner's sign-off:
+**a stress or lab scene may stand in for a part not yet built, named in its decision; a vehicle never may.**
