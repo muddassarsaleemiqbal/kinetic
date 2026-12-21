@@ -23,6 +23,7 @@ kn-person-balance = { path = "crates/kn-person-balance" }
 kn-person-motion = { path = "crates/kn-person-motion" }
 kn-person-interact = { path = "crates/kn-person-interact" }
 kn-person-physio = { path = "crates/kn-person-physio" }
+kn-person-crowd = { path = "crates/kn-person-crowd" }
 kn-couple-person = { path = "crates/kn-couple-person" }
 kn-save = { path = "crates/kn-save" }
 kn-physics = { path = "crates/kn-physics" }

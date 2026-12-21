@@ -99,6 +99,7 @@ kn-person-balance person 11
 kn-person-motion person 12
 kn-person-interact person 13
 kn-person-physio person 11
+kn-person-crowd person 13
 
 kn-lod-core lod 15
 kn-lod-net lod 16

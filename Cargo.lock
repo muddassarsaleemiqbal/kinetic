@@ -4175,6 +4175,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-person-crowd"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-person-motion",
+ "kn-units",
+ "rayon",
+]
+
+[[package]]
 name = "kn-person-interact"
 version = "0.1.0"
 dependencies = [

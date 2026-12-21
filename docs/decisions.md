@@ -18524,3 +18524,53 @@ mount reads 0.856 m/s² and an air seat (1.5 Hz, 30 % damping) 0.261 m/s².
 **Estimates (no public source in hand):** the air seat's 1.5 Hz and 30 % damping, and the rough floor's spectrum,
 used only in the test. Table 3's values below 40 Hz and above are from memory, to verify; `W_d` at 10 Hz is taken
 as 202 where memory gave 212.
+
+## 464. Crowds: the kinematic and statistical tiers, their hand-offs, and the same result on any thread count (plan 1.35, part 4) (2026-12-21)
+
+**Context.** `person-body-balance.md` §5 gives four levels: LOD0 the full body and LOD1 the reduced one (both
+`kn-couple-person`'s, in the physics world), LOD2 a kinematic crowd stepped by Helbing & Molnár's social force at
+30 Hz, LOD3 a statistical citizen advanced along a daily route, with a ±5 m hysteresis and state conserved across
+each change (PER-08: under 5 mm, and no bit difference between 1 and 10 threads).
+
+**Decision: the layers.** `kn-person-crowd` is person rank 13, on the foundation, `kn-person-motion` (its walk
+ratio's cadence, so a crowd's gait phase runs at the full body's rate, and its `Ground`) and `rayon`. `person.md`
+§8.1's rank 11 predates §415 putting motion at 12.
+
+**Decision: the levels.** `LodPolicy::DESIGN`: full for the nearest 6 within 25 m (kept to 30 m, gained inside 20 m;
+ties by id), reduced to 80 m, kinematic to 300 m, statistical beyond, each boundary crossed outward past +5 m and
+inward inside −5 m. Kinematic, reduced and full people are checked every tick, the statistical a thirtieth each
+tick, so each once a second (the design's amortised 1 Hz). The full and reduced bodies are not simulated here:
+a promotion hands the state to `kn-couple-person` as a `Handoff` (the ground point under the centre of mass, its
+velocity, heading and gait phase) and the coupling reports the body back each tick; the crowd still decides their
+level and still pushes kinematic walkers off them.
+
+**Decision: the kinematic tier.** Each walker's drive aims at their schedule's velocity, slowed on slopes by
+Tobler's hiking function over its flat value, plus a catch-up of 0.5 /s towards the scheduled point, capped at
+1.3 times the schedule's speed (Helbing & Molnár's `v_max`), with `τ = 0.5 s`. The repulsion is their elliptical
+potential, `V⁰ = 2.1 m²/s²`, `σ = 0.3 m`, `Δt = 2 s`, a 200° field of view with `c = 0.5` behind, ignored past
+1.5 m. Forces are read from a snapshot in parallel (rayon) and each walker's are summed over a grid of 1.5 m cells
+whose members are sorted by cell and then id, so the order of every sum is fixed by the data: any thread count gives
+the same bits. A semi-implicit step at 1/30 s, the height from the ground, the gait phase advanced at the walk
+ratio's cadence (held below 0.1 m/s).
+
+**Decision: the statistical tier.** A route is a polyline; a schedule goes out along it at its speed, dwells, comes
+back and dwells at home, repeating each period: the arc length, its rate and the time walked between any two
+moments are closed-form, so a citizen's position and gait phase at any time cost a few operations and a time skip
+needs nothing. A walker demoted from the kinematic tier keeps their offset from the schedule as a critically damped
+decay `d(τ) = (a + b τ) e^(−τ/20 s)` with `a` and `b` chosen so the position and the velocity both carry on, and
+their phase carries on by the time walked since. A promotion takes the analytic state as it stands.
+
+**Checked (PER-08's crowd part).** 1,000 people on six rings of 70–270 m about the start and 10,000 on two hundred
+streets 0.5–5 km out, the player walking at 3 m/s for a minute over rolling ground: 1,698 crossings between every
+pair of adjacent levels (833 statistical to kinematic, 266 back, 139 kinematic to reduced, 175 back, 62 reduced to
+full, 56 back, 167 statistical straight to reduced), the worst seam 0 m in position, 1.4e-17 m/s in velocity and 0 in
+phase; never more than 6 full. The same hash after 20 s on 1, 4 and 10 threads; another seed a different one. A
+lone walker holds their schedule to 0.000 m at 1.145 m/s; two walkers head-on 0.1 m off line pass 0.513 m apart.
+About 0.9 ms a tick for the whole crowd on this machine's 4 threads, the speed work left for the end (the owner's order of 2026-12-16).
+
+**Left.** The 100 full bodies at 1 and 10 threads, and the LOD0 ↔ LOD1 seam, are `kn-couple-person`'s; vehicles and
+static obstacles as repulsors, and the weather's pace, wait for the coupling to pass them in.
+
+**Estimates (no public source in hand):** the 0.5 /s catch-up; the 20 s drift; the scattered schedules' ranges
+(1.1–1.5 m/s, dwells of 0–60 s, 0.2–1.0 m to a side, cycles of up to 120 s more than the walk), which stand in for
+the world's timetables.
