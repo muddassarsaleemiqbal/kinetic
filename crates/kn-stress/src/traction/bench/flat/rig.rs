@@ -11,7 +11,7 @@ use kn_tyre::thermal::{GripWindow, Heat, Surroundings, Temperatures, ThermalNetw
 use kn_tyre::wet;
 use kn_units::{Joules, Kelvin, Kilograms, Meters, MetersPerSecond, Newtons, Pascals, Seconds, SquareMeters, Watts};
 
-use super::setting::{Ground, PAN, Specimen, Sweep, bead, compound, mud};
+use super::setting::{Ground, PAN, Specimen, Sweep, mud};
 
 /// A frame, s: also the thermal network's own step.
 const FRAME: f64 = 1.0 / 60.0;
@@ -140,7 +140,7 @@ impl FlatTrack {
     #[must_use]
     pub fn new(specimen: Specimen, ground: Ground, sweep: Sweep) -> Option<Self> {
         let tyre = specimen.tyre()?;
-        let (window, abradability) = compound(tyre.class);
+        let (window, abradability) = tyre.class.compound();
         // The tractor's rear tyre three quarters full of liquid, as the lab's other tractors run.
         let ballast = if specimen == Specimen::Tractor { 0.75 } else { 0.0 };
         let cavity = Cavity::of(tyre.free, tyre.rim, tyre.width, ballast);
@@ -177,7 +177,7 @@ impl FlatTrack {
             sweep,
             kmh: 60.0,
             tyre,
-            bead: bead(tyre.class),
+            bead: tyre.class.bead(),
             window,
             cavity,
             network,

@@ -24,7 +24,7 @@ pub struct LoadLaw {
     pub nominal_load: Newtons,
     /// The nominal (placard) gauge pressure `p₀`.
     pub nominal_pressure: Pascals,
-    /// The friction at the nominal load `(μ_x, μ_y)`.
+    /// The static friction at the nominal load `(μ_x, μ_y)`; a tyre's measured peak is less ([`Brush::peak`]).
     pub friction: [f64; 2],
     /// The friction's fall with load `λ_μ`.
     pub friction_fall: f64,
@@ -46,7 +46,7 @@ impl LoadLaw {
         (fz0, dfz, dp)
     }
 
-    /// The friction `(μ_x, μ_y)` under `load`.
+    /// The static friction `(μ_x, μ_y)` under `load`.
     #[must_use]
     pub fn friction_at(&self, load: Newtons) -> [f64; 2] {
         let fz0 = self.nominal_load.value();

@@ -10,14 +10,15 @@
 //! steady transfer leaves out; at 0.3 of critical its overshoot is `e^(−0.3π/√(1−0.09))` = 37 % of a load change that
 //! moves the summed friction by under 1 % (the load law's fall over this transfer), so the two agree to 2 %.
 //!
-//! The bench: held at the peak (`r = 1`), the hand calculation gives the shortest stop any ABS could make. NHTSA's ABS
+//! The bench: held at the tyres' own peak at each speed (`kn_tyre::brush::Brush::peak`), the hand calculation gives the shortest stop any ABS could make. NHTSA's ABS
 //! rule asks an ABS to use at least 75 % of the adhesion (Snyder et al., DOT HS 809 747, 2005), so a stop in
 //! the bench's 36–41 m needs the peak stop between `0.75 × 36` = 27 m and 41 m; and the locked stop, at about three
 //! quarters of the peak, must be longer than any ABS stop in the bench.
 
 use kn_math::DVec3;
-use kn_tyre::brush::Savkoor;
-use kn_units::{MetersPerSecond, NewtonMeters, Newtons, Radians};
+use kn_tyre::brush::{Axis, Savkoor};
+use kn_tyre::size::Generated;
+use kn_units::{Meters, MetersPerSecond, NewtonMeters, Newtons, Radians};
 
 use super::car::{CG, KNUCKLE, MASS, WHEEL, WHEELBASE, sedan_at};
 use crate::Plane;
@@ -35,14 +36,13 @@ fn steps(seconds: f64) -> u32 {
 }
 
 /// The hand calculation's stopping distance from `speed` for a car of the sedan's mass and wheelbase with its centre
-/// of mass `height` above the road, its tyres' load law `law`, on `sliding`.
-fn by_hand(speed: f64, height: f64, law: &kn_tyre::load::LoadLaw, sliding: Savkoor) -> f64 {
+/// of mass `height` above the road, `friction` its tyres' at a load and a speed.
+fn by_hand(speed: f64, height: f64, friction: impl Fn(f64, f64) -> f64) -> f64 {
     let decel = |v: f64| {
-        let r = sliding.ratio(MetersPerSecond::new(v));
         let mut a = G;
         for _ in 0..100 {
             let shift = MASS * a * height / WHEELBASE / 2.0;
-            let wheel = |load: f64| law.friction_at(Newtons::new(load))[0] * r * load;
+            let wheel = |load: f64| friction(load, v) * load;
             let front = MASS * G / 4.0 + shift;
             let rear = MASS * G / 4.0 - shift;
             a = 2.0 * (wheel(front) + wheel(rear)) / MASS;
@@ -58,6 +58,20 @@ fn by_hand(speed: f64, height: f64, law: &kn_tyre::load::LoadLaw, sliding: Savko
             vm / decel(vm) * dv
         })
         .sum()
+}
+
+/// The friction of a tyre of size `size` at a load and a speed, its wheel locked.
+fn locked(size: &Generated) -> impl Fn(f64, f64) -> f64 {
+    |load, v| size.load.friction_at(Newtons::new(load))[0] * Savkoor::DRY.ratio(MetersPerSecond::new(v))
+}
+
+/// The friction of a tyre of size `size` at a load and a speed, held at its peak.
+fn peak(size: &Generated) -> impl Fn(f64, f64) -> f64 {
+    |load, v| {
+        let load = Newtons::new(load);
+        let brush = size.load.brush(load, size.placard, Meters::new(0.07), 1.0);
+        brush.peak(load, &Savkoor::DRY, MetersPerSecond::new(v), Axis::Along)
+    }
 }
 
 #[test]
@@ -87,10 +101,10 @@ fn a_sedan_locked_from_a_hundred_stops_where_its_tyres_say_and_its_peak_allows_t
     // From the speed it braked at (rolling resistance slowed it a little over the settle) to 100 km/h, at the same
     // friction: distance as the square of the speed.
     let distance = travelled * (START / speed) * (START / speed);
-    let law = car.tyres[0].size().load;
+    let size = *car.tyres[0].size();
     let scale = (START / speed) * (START / speed);
-    let hand = by_hand(speed, height, &law, Savkoor::DRY) * scale;
-    let peak = by_hand(speed, height, &law, Savkoor::NONE) * scale;
+    let hand = by_hand(speed, height, locked(&size)) * scale;
+    let peak = by_hand(speed, height, peak(&size)) * scale;
     println!(
         "VH-03 braked at {speed:.3} m/s, stopped in {travelled:.2} m ({time:.2} s), {distance:.2} m from 100 km/h; by \
          hand {hand:.2} m locked, {peak:.2} m held at the peak; centre {height:.3} m up"

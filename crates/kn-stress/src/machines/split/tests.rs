@@ -31,15 +31,19 @@ fn run(bias: Bias, locked: bool) -> Breakaway {
     panic!("no wheel broke away");
 }
 
-/// The share of a tyre's load its road force reaches at its last grip, against its side's `μ`: the brush tyre peaks
-/// at a slip of a few per cent, so its force at breakaway is within 3 % of `μ F_z`.
+/// The share of a tyre's load its road force reaches at its last grip, against its side's `μ`: at breakaway the
+/// tread slides at up to [`SPUN`]'s 0.16 m/s, where Savkoor's dry law leaves 0.961 of the static friction, so the force is
+/// within 4.5 % of `μ F_z`.
 fn share(r: &AxleReading, k: usize) -> f64 {
     r.traction[k] / (MU[k] * r.loads[k])
 }
 
+/// How near `μ F_z` that force is.
+const NEAR: f64 = 0.045;
+
 /// Open, helical (`TBR = 3`) and a clutch pack of 50 N·m preload and `k_ramp = 0.3`: the low (μ 0.1) wheel breaks
-/// away first, its tyre at `0.1 F_z` within 3 %; the open differential splits 50:50 so the axle's traction is twice
-/// that, within 3 %; the helical one's high wheel carries three times the low one's torque, and the clutch pack's
+/// away first, its tyre at `0.1 F_z` within 4.5 %; the open differential splits 50:50 so the axle's traction is twice
+/// that, within the same; the helical one's high wheel carries three times the low one's torque, and the clutch pack's
 /// `τ_h − τ_l = 50 + 0.3 (τ_h + τ_l)`, each within 1 % (Gillespie ch. 2; Naunheimer ch. 7).
 #[test]
 fn dt05_on_tyres_open_helical_and_clutch_pack_split_on_split_mu() {
@@ -50,13 +54,13 @@ fn dt05_on_tyres_open_helical_and_clutch_pack_split_on_split_mu() {
     for (name, b) in [("open", &open), ("helical", &helical), ("clutch pack", &clutch)] {
         println!("{name}: {b:?}; high over low {:.4}", b.last.wheels[0] / low(b));
         assert_eq!(b.first, 1, "{name}: the low wheel spins first");
-        assert!((share(&b.last, 1) - 1.0).abs() < 0.03, "{name}: the low tyre at {} of 0.1 F_z", share(&b.last, 1));
+        assert!((share(&b.last, 1) - 1.0).abs() < NEAR, "{name}: the low tyre at {} of 0.1 F_z", share(&b.last, 1));
     }
     let [l, r] = open.last.wheels;
     assert!((l / r - 1.0).abs() < 1e-6, "open: {l} against {r}");
     let axle = open.last.traction[0] + open.last.traction[1];
     let limit = 2.0 * MU[1] * open.last.loads[1];
-    assert!((axle / limit - 1.0).abs() < 0.03, "open: the axle draws {axle} N against {limit}");
+    assert!((axle / limit - 1.0).abs() < NEAR, "open: the axle draws {axle} N against {limit}");
     let ratio = helical.last.wheels[0] / low(&helical);
     assert!((ratio / 3.0 - 1.0).abs() < 0.01, "helical: {ratio}");
     let [h, l] = clutch.last.wheels;
@@ -65,7 +69,7 @@ fn dt05_on_tyres_open_helical_and_clutch_pack_split_on_split_mu() {
 }
 
 /// Locked: the wheels turn as one, their speeds equal to 1e-9 rad/s until they break away together, and the axle
-/// draws both sides' grip, `(0.8 + 0.1) F_z` within 3 %.
+/// draws both sides' grip, `(0.8 + 0.1) F_z` within 4.5 %.
 #[test]
 fn dt05_on_tyres_a_locked_differential_turns_its_wheels_as_one() {
     let b = run(Bias::Open, true);
@@ -73,5 +77,5 @@ fn dt05_on_tyres_a_locked_differential_turns_its_wheels_as_one() {
     assert!(b.spread < 1e-9, "spread {} rad/s", b.spread);
     let axle = b.last.traction[0] + b.last.traction[1];
     let limit = (MU[0] + MU[1]) * b.last.loads[0];
-    assert!((axle / limit - 1.0).abs() < 0.03, "locked: the axle draws {axle} N against {limit}");
+    assert!((axle / limit - 1.0).abs() < NEAR, "locked: the axle draws {axle} N against {limit}");
 }

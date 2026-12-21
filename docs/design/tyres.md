@@ -118,7 +118,10 @@ speed. The `v_low` and `1 + κ` guards above are for **telemetry only**, such as
 Let `C_κ(F_z, p, T)` and `C_α(F_z, p, T)` be the current longitudinal slip stiffness (N) and cornering stiffness
 (N/rad), corresponding to bristle stiffnesses per unit length `c_px = C_κ / (2 a²)` and `c_py = C_α / (2 a²)`. Let
 `μ_x = μ_0(F_z, p, T)` and `μ_y = r_lat · μ_x` (`r_lat ≈ 0.90–0.96` for road tyres, `0.85–0.92` for knobby/ag tyres) be
-the directional static/peak friction coefficients.
+the directional static friction coefficients. A tyre test's peak lies below them: by the slip where the brush would
+reach `μ` the tread already slides at a few metres a second. So a class's published peak, braked at 64 km/h, sets its
+static friction, `μ_0 = μ_peak / r(v_s)` at the `ψ` where the brush's rise `1 − (1 − ψ)³` meets the sliding law's fall
+(`kn_tyre::brush::static_friction`; `docs/decisions.md` §514).
 
 Define the dimensionless anisotropic slip vector `ψ = (ψ_x, ψ_y)`:
 
@@ -166,7 +169,8 @@ row 5) the prototype's locked-to-peak ratio was
 0.89, against 0.68–0.70 for the Magic Formula reference (Bakker, Nyborg & Pacejka 1987, coefficients reproduced from
 memory; verify), and published dry-asphalt ratios of about 0.7–0.85 (to be verified from locked-wheel test data before
 use). At 0.89, VH-03's "ABS 12–18 % shorter than locked" is at risk. So `μ_∞/μ_0` is **calibrated from published
-locked-wheel data**, expected near 0.65–0.75 dry.
+locked-wheel data**, expected near 0.65–0.75 dry. Done: `μ_∞/μ_0 = 0.63`, 0.74 of the peak, leaves a
+car's tyre locked at 40 km/h at NHTSA's 0.747 of its own peak (§514).
 
 As built (2026-12-18, `docs/decisions.md` §284): 0.73, from NHTSA's tyre on dry asphalt locked at 40 km/h, "about 680
 lbs." against a 910 lb peak (Snyder, Jones, Grygier and Garrott, *NHTSA Light Vehicle ABS Performance Test

@@ -5,14 +5,13 @@
 //! μ_s(v_s) = μ_∞ + (μ_0 − μ_∞) · exp(−(v_s / v_m)^h)
 //! ```
 //!
-//! given here as the ratio `μ_s / μ_0`. `tyres.md` §2.3 asks for `μ_∞ / μ_0` calibrated from published
-//! locked-wheel data, expected at 0.65–0.75 on dry asphalt, with `v_m = 3 m/s` and `h = 0.75` from the design. The
-//! data: a passenger car's tyre on dry asphalt at 40 km/h under 1035 lb, locked, gave "about 680 lbs." against a
-//! peak of 910, "nearly 75 percent" (Snyder, Jones, Grygier and Garrott, *NHTSA Light Vehicle ABS Performance Test
-//! Development*, DOT HS 809 747, NHTSA, 2005, Fig. 4.2 and 4.7). Locked
-//! at 40 km/h the slip speed is 11.1 m/s, where the law above gives `r + (1 − r) e^(−(11.1/3)^0.75)`, so the 0.747
-//! measured sets `r = (0.747 − 0.069) / (1 − 0.069) = 0.73` (`docs/decisions.md` §284). It was 0.70, the range's middle,
-//! until that data was in hand (§166).
+//! given here as the ratio `μ_s / μ_0`, with `v_m = 3 m/s` and `h = 0.75` from the design (`tyres.md` §2.3). `μ_∞ /
+//! μ_0` is calibrated from published locked-wheel data: a passenger car's tyre on dry asphalt at 40 km/h under 1035 lb,
+//! locked, gave "about 680 lbs." against a peak of 910, "nearly 75 percent" (Snyder, Jones, Grygier and Garrott, *NHTSA
+//! Light Vehicle ABS Performance Test Development*, DOT HS 809 747, NHTSA, 2005, Fig. 4.2 and 4.7). The peak a tyre
+//! reaches is below its static friction ([`super::Brush::peak`]), so the ratio that leaves a locked tyre at 0.747 of
+//! its own peak at 40 km/h is `μ_∞ / μ_0 = 0.63`, which is 0.74 of the peak and inside the design's expected 0.65–0.75
+//! (`docs/decisions.md` §514).
 
 use kn_units::MetersPerSecond;
 
@@ -28,9 +27,9 @@ pub struct Savkoor {
 }
 
 impl Savkoor {
-    /// Dry asphalt: `μ_∞ / μ_0 = 0.73` (NHTSA's locked-to-peak ratio, module documentation), `v_m = 3 m/s`,
+    /// Dry asphalt: `μ_∞ / μ_0 = 0.63` (from NHTSA's locked-to-peak ratio, module documentation), `v_m = 3 m/s`,
     /// `h_v = 0.75`.
-    pub const DRY: Self = Self { residual: 0.73, speed: MetersPerSecond::new(3.0), exponent: 0.75 };
+    pub const DRY: Self = Self { residual: 0.63, speed: MetersPerSecond::new(3.0), exponent: 0.75 };
 
     /// No fall: the sliding friction is the static friction at every speed.
     pub const NONE: Self = Self { residual: 1.0, speed: MetersPerSecond::new(1.0), exponent: 1.0 };

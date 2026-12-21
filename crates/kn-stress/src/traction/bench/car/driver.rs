@@ -70,9 +70,9 @@ pub(super) fn turned(now: f64, asked: f64, dt: f64) -> f64 {
     now + (asked.clamp(-LOCK, LOCK) - now).clamp(-step, step)
 }
 
-/// The slip ratio an anti-lock channel holds a front and a rear wheel at: the rear short of its peak, so that it keeps
-/// the side force that holds the vehicle straight.
-const SLIPS: [f64; 2] = [0.10, 0.08];
+/// The slip ratio an anti-lock channel holds a front and a rear wheel at: a front tyre's peak, and the rear short
+/// of its own, so that it keeps the side force that holds the vehicle straight.
+const SLIPS: [f64; 2] = [0.08, 0.065];
 /// How hard it answers a slip off that, shares of the brake a second for each unit of slip, and the fastest it takes a
 /// brake off and puts it back on: a modulator dumps in tens of milliseconds and builds several times slower.
 const ANSWER: f64 = 150.0;

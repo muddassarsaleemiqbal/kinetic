@@ -43,6 +43,9 @@ pub(super) struct Design {
     pub steering: [f64; 2],
     /// The front brakes' share of the braking.
     pub brakes: f64,
+    /// The time constant its brakes come on with, s: air has to fill a truck's chambers, 0.6 s to three quarters of
+    /// their pressure at most (UNECE R13, annex 6), `0.6 / ln 4`. A car's hydraulics take under a tenth, left out.
+    pub filling: f64,
     /// Whether the front wheels are driven, or else the rear.
     pub front_driven: bool,
     /// The most power at the wheels, W.
@@ -97,6 +100,7 @@ impl Kind {
                 bars: [30e3, 12e3],
                 steering: [8e3, 0.025],
                 brakes: 0.72,
+                filling: 0.0,
                 front_driven: true,
                 power: 110e3,
             },
@@ -113,6 +117,7 @@ impl Kind {
                 bars: [50e3, 12e3],
                 steering: [16e3, 0.025],
                 brakes: 0.62,
+                filling: 0.0,
                 front_driven: false,
                 power: 400e3,
             },
@@ -129,6 +134,7 @@ impl Kind {
                 bars: [40e3, 8e3],
                 steering: [14e3, 0.03],
                 brakes: 0.68,
+                filling: 0.0,
                 front_driven: false,
                 power: 250e3,
             },
@@ -145,6 +151,7 @@ impl Kind {
                 bars: [500e3, 900e3],
                 steering: [120e3, 0.05],
                 brakes: 0.55,
+                filling: 0.433,
                 front_driven: false,
                 power: 240e3,
             },

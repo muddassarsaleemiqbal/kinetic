@@ -111,6 +111,8 @@ pub struct Cars {
     clock: f64,
     steer: f64,
     channels: [Channel; 4],
+    /// The share of a full pedal the brakes have come to.
+    filled: f64,
     learnt: Bicycle,
     lanes: [Lane; 3],
     struck: Vec<usize>,
@@ -150,6 +152,7 @@ impl Cars {
             clock: 0.0,
             steer: 0.0,
             channels: [Channel(1.0); 4],
+            filled: 0.0,
             learnt,
             lanes: lanes(design.size[2], kind == Kind::Truck),
             struck: Vec::new(),
@@ -257,6 +260,9 @@ impl Cars {
                 (self.hands.throttle * way * mass * G, self.hands.brake)
             }
         };
+        let filling = self.car.design.filling;
+        self.filled += (brake - self.filled) * if filling > 0.0 { -libm::expm1(-dt / filling) } else { 1.0 };
+        let brake = self.filled;
         let power = self.car.design.power / speed.abs().max(1.0);
         // No more than its engine gives, and no more than half its weight.
         let push = push.clamp(-power, power).clamp(-0.5 * mass * G, 0.5 * mass * G);

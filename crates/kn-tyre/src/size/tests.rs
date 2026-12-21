@@ -1,8 +1,9 @@
 //! The load-index and speed tables, the parser, and the generator against `tyres.md` §6.2's table.
 
-use kn_units::{Newtons, Pascals};
+use kn_units::{MetersPerSecond, Newtons, Pascals};
 
 use super::{Class, Designation, Generated, Prefix, load_index, speed_symbol};
+use crate::brush::Savkoor;
 use crate::patch::Construction;
 use crate::reference::bakker_c_alpha;
 
@@ -158,6 +159,30 @@ const TABLE: [Row; 8] = [
     ("6.00-6 6PR", Class::Aircraft, 0.222, 0.160, 7.78, 2.9, 235.0, [48.0, 60.0], [65.0, 82.0], 0.88, 0.020, 0.0),
 ];
 
+/// The highest friction of `g` braked at its nominal load from `kmh`, by trying slips from 0.1 % to 100 %, and the
+/// friction with the wheel locked: the brush's cubic (Pacejka 2012, eq. 3.11) held to Savkoor's sliding friction.
+fn braked(g: &Generated, kmh: f64) -> (f64, f64) {
+    let (mu, fz) = (g.load.friction[0], g.load.nominal_load);
+    let c = g.load.slip_stiffness(fz, g.placard).value() / fz.value();
+    let at = |kappa: f64| {
+        let sigma = if kappa < 1.0 { kappa / (1.0 - kappa) } else { f64::INFINITY };
+        let psi = (c * sigma / (3.0 * mu)).min(1.0);
+        let slide = Savkoor::DRY.ratio(MetersPerSecond::new(kmh / 3.6 * kappa));
+        mu * (1.0 - (1.0 - psi).powi(3)).min(slide)
+    };
+    ((1..=1000).map(|i| at(f64::from(i) * 1e-3)).fold(0.0, f64::max), at(1.0))
+}
+
+/// NHTSA's tyre on dry asphalt at 40 km/h: "about 680 lbs." locked of a 910 lb peak (DOT HS 809 747, 2005, Fig. 4.2 and
+/// 4.7), to 1 %.
+#[test]
+fn a_car_tyre_locked_at_forty_keeps_nhtsas_three_quarters_of_its_peak() {
+    let g = Generated::from(&Designation::parse("205/55R16 91V").unwrap(), None).unwrap();
+    let (peak, locked) = braked(&g, 40.0);
+    println!("peak {peak:.3}, locked {locked:.3}: {:.3}", locked / peak);
+    assert!((locked / peak - 680.0 / 910.0).abs() < 0.01);
+}
+
 #[test]
 fn the_generator_reproduces_the_designs_table() {
     for (name, class, r0, w, fmax, p0, kz, ca, ck, mu, frr, hg) in TABLE {
@@ -191,7 +216,9 @@ fn the_generator_reproduces_the_designs_table() {
         assert!((k - kz).abs() <= 0.15 * kz, "{name} K_z");
         assert!(c_a >= 0.98 * ca[0] && c_a <= 1.02 * ca[1], "{name} C_α {c_a}");
         assert!(c_k >= 0.98 * ck[0] && c_k <= 1.02 * ck[1], "{name} C_κ {c_k}");
-        assert!((g.load.friction[0] - mu).abs() < 1e-12 && (g.rolling.coefficient - frr).abs() < 1e-12);
+        let (peak, _) = braked(&g, 64.0);
+        assert!((peak - mu).abs() < 2e-3 * mu, "{name} peak μ {peak}");
+        assert!((g.rolling.coefficient - frr).abs() < 1e-12);
         assert!((g.lugs.value() * 1e3 - hg).abs() < 1e-9, "{name} h_g");
     }
 }

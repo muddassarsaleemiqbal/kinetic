@@ -2,9 +2,7 @@
 
 use kn_terrain_contact::ShearLocal;
 use kn_terrain_soil::{Bekker, SoilKind, TABLE_2_3};
-use kn_tyre::gas::Bead;
-use kn_tyre::size::{Class, Designation, Generated};
-use kn_tyre::thermal::GripWindow;
+use kn_tyre::size::{Designation, Generated};
 use kn_units::Meters;
 
 /// The slip ratio a sweep reaches either way, and the slip angle, degrees.
@@ -51,25 +49,6 @@ impl Specimen {
     /// The tyre its designation gives.
     pub(super) fn tyre(self) -> Option<Generated> {
         Generated::from(&Designation::parse(self.designation())?, None)
-    }
-}
-
-/// The bead a class's tyre has.
-pub(super) const fn bead(class: Class) -> Bead {
-    match class {
-        Class::Truck | Class::EarthMover | Class::Aircraft => Bead::TRUCK,
-        Class::Agricultural => Bead::AGRICULTURAL,
-        Class::Passenger | Class::LightTruck => Bead::CAR,
-    }
-}
-
-/// The compound a class's tyre is made of: its grip window and its abradability over the road tyre's.
-pub(super) const fn compound(class: Class) -> (GripWindow, f64) {
-    match class {
-        Class::Passenger | Class::Aircraft => (GripWindow::SUMMER, 1.0),
-        Class::LightTruck => (GripWindow::ALL_SEASON, 1.0),
-        Class::Truck => (GripWindow::ALL_SEASON, 0.8),
-        Class::Agricultural | Class::EarthMover => (GripWindow::OTR, 0.6),
     }
 }
 

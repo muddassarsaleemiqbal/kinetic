@@ -9,11 +9,13 @@
 
 mod inverse;
 mod law;
+mod peak;
 mod savkoor;
 mod slip;
 #[cfg(test)]
 mod tests;
 
 pub use law::{Brush, BrushForce};
+pub use peak::{Axis, static_friction};
 pub use savkoor::Savkoor;
 pub use slip::Slip;

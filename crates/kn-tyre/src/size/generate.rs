@@ -10,15 +10,26 @@
 //! C_κ(F_z0) / F_z0 = k_class (0.55 / aspect)^0.30 · void
 //! K_z = Rhyne (2005), with the carcass's share f_c
 //! ```
+//!
+//! A class's friction is the peak a test of it reports, braked at 64 km/h (NHTSA's dry asphalt gave a car's tyre about
+//! 1.0 there: Snyder et al., DOT HS 809 747, 2005, Table 4.6), and 0.93 of that steered. The rubber's static friction
+//! follows from it, the tyre's stiffness and the sliding law ([`crate::brush::static_friction`]).
 
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
 
 use super::index::load_index;
 use super::parse::{Designation, Prefix};
+use crate::brush::{Axis, Savkoor, static_friction};
 use crate::gas::{Bead, VerticalSpring};
 use crate::load::{GILLESPIE_SPEED, LoadLaw, RollingResistance};
 use crate::patch::Construction;
 use crate::thermal::GripWindow;
+
+/// The speed the classes' peak frictions are measured at: 64 km/h, 40 mph.
+const TEST_SPEED: MetersPerSecond = MetersPerSecond::new(64.0 / 3.6);
+
+/// The peak steered over the peak braked (`tyres.md` §2.3 gives 0.90–0.96).
+const ACROSS: f64 = 0.93;
 
 const INCH: f64 = 0.0254;
 const G: f64 = 9.806_65;
@@ -325,7 +336,10 @@ impl Generated {
         let load = LoadLaw {
             nominal_load: Newtons::new(fz0),
             nominal_pressure: p0,
-            friction: [c.friction, 0.93 * c.friction],
+            friction: [
+                static_friction(c.friction, n_kappa, &Savkoor::DRY, TEST_SPEED, Axis::Along),
+                static_friction(ACROSS * c.friction, n_alpha, &Savkoor::DRY, TEST_SPEED, Axis::Across),
+            ],
             friction_fall: c.fall,
             cornering: [c1, c.peak],
             slip: [n_kappa, 0.1],

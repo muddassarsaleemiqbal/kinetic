@@ -28,7 +28,7 @@ pub struct Brush {
     pub slip_stiffness: Newtons,
     /// The cornering stiffness `C_α`: force per unit `tan α`.
     pub cornering_stiffness: Newtons,
-    /// The static (peak) friction `(μ_x, μ_y)`, along and across.
+    /// The static friction `(μ_x, μ_y)`, along and across.
     pub friction: [f64; 2],
     /// The patch's half-length `a`.
     pub half_length: Meters,

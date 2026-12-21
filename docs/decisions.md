@@ -19988,3 +19988,38 @@ step's mean.
 
 **Left.** The steel alone still needs a finer step than the game's (179 Hz). C3's 40 wagons are not held to a wave solution:
 with real gears' friction and slack there is none to hold them to.
+
+## 514. A class's friction is the peak its tyres are measured at; their static friction follows (`kn-tyre`, plan 1.11, `tyres.md` §2.3) (2026-12-21)
+
+**Context.** The lab's vehicles (the traction lab's bench 2) stopped and cornered 10 to 20 % short of every band. A
+205/55R16 at its rated load held at most 0.86 of its load at 100 km/h, where its class has 1.0. The generator gave the
+class's friction to the brush as its static friction, but a tyre never reaches that while it rolls: by the slip where
+the brush would, the tread slides at a metre or two a second and Savkoor's law has fallen. NHTSA's 1.0, which §284 set
+the passenger class by, is a *peak*, braked at 64 km/h. The same slip made the locked tyre keep 0.83 of its own peak
+at 40 km/h, where NHTSA measured 0.747: §284 fitted the residual to the static friction as if that were the peak.
+
+**Decision.**
+- **The class's friction is its measured peak** at 64 km/h, braked; steered, 0.93 of it at the same speed. The
+  generator finds the static friction that gives it (`kn_tyre::brush::static_friction`): in the rows a tyre's force
+  rises as `1 − (1 − ψ)³` until it meets the sliding law's fall, and one bisection finds the meeting. Car 1.18 of the
+  peak, truck 1.20, tractor and earthmover 1.24.
+- **Savkoor's dry residual is 0.63** of the static friction, 0.74 of the peak: a car's tyre locked at 40 km/h then keeps
+  0.745 of its own peak there.
+- **`Brush::peak`** reads any brush's peak at a load and a speed, for an anti-lock's target or a readout.
+- **The lab's truck** fills its brake chambers with a time constant of 0.43 s, the slowest UNECE R13 (annex 6) allows
+  (three quarters of the pressure in 0.6 s); its stop was short of its band without. The anti-lock holds the front
+  wheels at 8 % slip and the rear at 6.5 %, where the tyres now peak.
+
+**Effect.**
+
+| | dry stop, m (locked) | wet stop, m (1.6 mm) | most to the side, g |
+| --- | --- | --- | --- |
+| Sedan | 43.2, was 47.9 (51.8); band 36–41 | 40.3 (60.0) | 0.71, was 0.67; band 0.80–0.92 |
+| Coupe | 36.7, was 41.0 (44.7) | 34.5 (51.7) | 0.92, was 0.84; band 0.95–1.08 |
+| Pickup | 44.5, was 49.3 (53.1); band 42–48 | 40.7 (60.7) | 0.74, was 0.68; band 0.70–0.80 |
+| Truck | 57.2, was 59.2 (66.1); band 58–68 | 49.7 (74.2) | |
+
+The pickup is in both its bands. The sedan's and the coupe's cornering is still short: their wheels stand on pillars
+that lean with the body, 4.6° at the sedan's limit, and the camber thrust works against the turn, where a real strut
+takes back about half. That is the bench's suspension, not the tyre. Locked stops hardly move (VH-03 51.4 m, 51.5 by
+hand, was 52.7). Held at the peak the test sedan would stop in 39.2 m by hand, inside VH-03's 36–41 m.
