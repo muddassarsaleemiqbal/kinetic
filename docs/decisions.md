@@ -18238,3 +18238,25 @@ tyre's own rut berms are loose soil too, and it climbed onto them; the damped-ty
 **Decision.** Loose soil that carries is terrain.md §3.7's consolidation under heavy wheels, which needs the §2.4 fill
 layer (not built, §140). Filed as #146 (terrain); C4 is measured over its first four passes until then, which its test
 (760 frames) and bench already are.
+
+## 453. Exact Kron reduction of a network's linear interior (plan 1.39 part 1, LOD-07) (2026-12-21)
+
+**Context.** Plan 1.39 builds network LOD (`docs/design/lod-networks.md`). Its exact core, Kron reduction of linear
+interiors (§3), changes no answer and applies at every tier, so it lands first; the rate cadence, the attach and
+detach in `kn-net-core` and the far circuits' Ward equivalents build on it. Plan 1.38, mechanical LOD, waits: its
+phased plan (`lod.md` §7.3) starts it after #40, which is speed work, left to the end of Phase 1 at the owner's ask.
+
+**Decision.** `kn-sparse` gains `Schur`: given a matrix's entries and its interior and boundary unknowns, it
+factorises `Y_ii`, forms `Y_red = Y_bb − Y_bi Y_ii⁻¹ Y_ib` a boundary column at a time, and keeps `Y_ib` and `Y_bi`,
+so the boundary's injection `I_b − Y_bi Y_ii⁻¹ I_i` and the interior's values `Y_ii⁻¹ (I_i − Y_ib x_b)` follow
+exactly. A new crate `kn-lod-net` (lod, rank 16) gives `KronBlock`: from the candidate nodes (touched only by linear,
+time-invariant elements, with no port, switch, near-tripping protection or probe), it eliminates, fewest neighbours
+first and lowest index on a tie, each node while it has at most four neighbours as the elimination goes, joining its
+neighbours as its elimination does (Tinney and Walker 1967), so chains, tees and four-way manifolds go and busbars
+stay. It works over real and complex scalars alike.
+
+**Effect.** LOD-07, as two tests against the unreduced network: a 200-node DC harness (cables of 1 to 100 S, twenty
+loops, twenty fed nodes) loses 82.5 % of its nodes to the reduction, and every node's potential, the boundary's solved
+and the interior's restored, is within 7.5 × 10⁻¹⁴ of the unreduced solution, with the I²R loss within 2.0 × 10⁻¹³;
+a 100-bus complex feeder (lines of 0.01 to 0.5 Ω and 0.01 to 0.8 Ω reactance, ten loops, fifteen fed buses) loses 82 %,
+every bus within 4.6 × 10⁻¹⁵ and the complex power within 5.7 × 10⁻¹⁵, both far inside the design's 1e-10.

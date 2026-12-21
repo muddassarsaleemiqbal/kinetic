@@ -96,6 +96,7 @@ kn-lab-air-water = { path = "crates/kn-lab-air-water" }
 kn-lab-damage = { path = "crates/kn-lab-damage" }
 kn-lod-core = { path = "crates/kn-lod-core" }
 kn-lod-manager = { path = "crates/kn-lod-manager" }
+kn-lod-net = { path = "crates/kn-lod-net" }
 kn-lab-machines = { path = "crates/kn-lab-machines" }
 glam = { version = "0.33", default-features = false, features = ["std", "f64", "libm", "serde"] }
 libm = "0.2"

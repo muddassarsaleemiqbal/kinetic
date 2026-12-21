@@ -4033,6 +4033,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-lod-net"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-sparse",
+]
+
+[[package]]
 name = "kn-math"
 version = "0.1.0"
 dependencies = [

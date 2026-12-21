@@ -1,0 +1,17 @@
+[package]
+name = "kn-lod-net"
+version = "0.1.0"
+description = "Network level of detail: degree-bounded exact Kron reduction of a network's linear interior, with its interior restored exactly."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-sparse.workspace = true
+
+[dev-dependencies]
+kn-math.workspace = true
+
+[lints]
+workspace = true
