@@ -18803,6 +18803,7 @@ shift keeps the model to the profiles in use: the nose's line is the broken rail
 41 mm flangeway check rail its wheelsets hold at 3.502 mm (the hand figure 3.5 mm) and no wheel picks the nose;
 without the check rail the flange (7.7 mm out on this profile) passes the nose and the wagon leaves the rails; with
 the check rail and wheelsets 1,372 mm back to back they shift 9.5 mm and pick it.
+
 ## 473. The fidelity contract held against Phase 1 as built, for CP-3 (plan 1.42) (2026-12-21)
 
 **Context.** Plan 1.42 asks for the fidelity contract (`docs/fidelity.md`) "brought into line with the designs", for
