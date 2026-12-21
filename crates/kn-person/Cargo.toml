@@ -1,0 +1,24 @@
+[package]
+name = "kn-person"
+version = "0.1.0"
+description = "The person facade: the keyboard-and-mouse PersonInput both the player and the agent player send, the intent it asks of the body, and the person world's fixed-rate schedule of physiology and crowds, with its snapshot and state hash."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-units.workspace = true
+kn-person-body.workspace = true
+kn-person-balance.workspace = true
+kn-person-motion.workspace = true
+kn-person-interact.workspace = true
+kn-person-physio.workspace = true
+kn-person-crowd.workspace = true
+
+[dev-dependencies]
+rayon.workspace = true
+
+[lints]
+workspace = true

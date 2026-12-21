@@ -18574,3 +18574,32 @@ static obstacles as repulsors, and the weather's pace, wait for the coupling to 
 **Estimates (no public source in hand):** the 0.5 /s catch-up; the 20 s drift; the scattered schedules' ranges
 (1.1–1.5 m/s, dwells of 0–60 s, 0.2–1.0 m to a side, cycles of up to 120 s more than the walk), which stand in for
 the world's timetables.
+
+## 465. `kn-person`: the input, the intent, and the person world's schedule (plan 1.35, part 5) (2026-12-21)
+
+**Decision: the layer.** `kn-person` is person rank 14, above every person crate (`person.md` §8.1's rank 12
+predates motion at 12 and interact at 13, §415). It re-exports them as `body`, `balance`, `motion`, `interact`,
+`physio` and `crowd`. It is headless and holds no physics: §6's phases 1–4 (the body, its drives and rows) are
+`kn-couple-person`'s; this crate is phase 1's latch and phase 5's schedule.
+
+**Decision: the input.** `PersonInput` is §2.4's struct: movement axes, the mouse's motion in radians (1:1, no
+curve), a bitmask (sprint, crouch, jump, interact, primary, secondary, belt, camera), the wheel's notches and a
+drag. Latching it turns the `Look` (right towards +z, down looks down, pitch held within ±89°, yaw wrapped) and
+steps the `Pace` (slow 0.7, walk 1.4, jog 2.4 m/s; §2.3 names both "jog default" and "walk default"; walk is the
+default here, one wheel notch up jogs). The `Intent` is the movement axes turned by the yaw, held to unit length, at
+the pace's speed or `Shift`'s 5.2 m/s sprint, crouched at most the slow pace with the eye at 1.02 m, and never past
+fatigue's top speed from the last physiology step. It is ready on the step it was latched (§2.3's next-step
+response).
+
+**Decision: the schedule.** `PersonWorld::step` counts the step and, from the integer count alone, ticks the crowd
+every eighth step (30 Hz) with the player as the observer and steps each person's physiology one second every 240th,
+in `PersonId` order, from what the coupling last exposed (activity, surroundings, WBGT). The snapshot carries each
+person's look, intent and physiology, and the kinematic walkers as instances (position, heading, gait phase). The
+world is plain data and `Clone`: the in-memory save; the versioned binary save waits for `kn-save`'s person
+section.
+
+**Checked (PER-18 (b), the facade's part).** A 30 s script of walking, turning, sprinting, crouching, the wheel and
+stopping, over a crowd of 2,000, gives the same hash on 1 and 8 threads and run twice; a copy taken at 12 s and
+carried on matches the straight run bit for bit.
+
+**Estimates (no public source in hand):** the crouch's 0.7 m/s cap; walk as the default pace.

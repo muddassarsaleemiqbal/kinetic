@@ -83,6 +83,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-lod-manager` | The level-of-detail manager: integer priority, banded tiers with hysteresis and dwell, the deterministic work-unit budget, the transition queue and the off-thread preparation pool taken up at fixed ticks. |
 | | `kn-person-physio` | The person's light physiology, no hunger or thirst: metabolic rate by Pandolf's load carriage and the ACSM running equation, the W′ reserve above critical power, cold and heat by Gagge's two-node model, and ISO 2631-1's weighted seat vibration. |
 | | `kn-person-crowd` | Crowds: the four levels of detail and their distance bands with hysteresis, the kinematic tier's Helbing–Molnár social forces on a deterministic grid at 30 Hz, the statistical tier's daily routes in closed form, and hand-offs continuous in position, velocity and gait phase. |
+| | `kn-person` | The person facade: the keyboard-and-mouse input the player and the agent player both send, the intent it asks of the body, and the person world's fixed-rate schedule of physiology and crowds, its read-only snapshot and state hash. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
 | | `kn-couple-terrain` | Soft ground under the multibody world: elastoplastic support rows that sink a load onto Bekker's curve and spring back. |
 | | `kn-couple-traction` | Tyres on the multibody world: each wheel's gas-spring normal row, its paired series rows on the friction ellipse, its rolling resistance and its brake, set from the road under it each step. |
