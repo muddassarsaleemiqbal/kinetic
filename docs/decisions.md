@@ -18164,3 +18164,29 @@ seat is fixed: the seat's suspension and the reduced seated body of §3.1 (step 
 
 **Estimates (no public source in hand):** the 0.5 rad lean; the arms' 30° and 60°; the feet's fed load (shank, foot,
 half thigh); the stand-in seat's sizes and 10° recline.
+
+## 450. PER-11's cab door in the world: pulled open by its handle, or pulled at the hand's limit when locked (plan 1.34, part 19) (2026-12-21)
+
+**Context.** PER-11 (a) begins with the hand pulling the door's handle and the door swinging open; (b) asks a locked
+or blocked door to refuse entry physically (`person-motion-interaction.md` §3.1, step 1: "it physically stops").
+`kn-person-interact`'s `cab` refuses a locked door at law level (§419). No catalogue `closure_panel`,
+`closure_hinge` or `handle_lock` exists yet.
+
+**Decision.** The test stands in a cab door: a 25 kg panel, 0.8 m wide and 1.0 m tall, on a hinge about the vertical
+from a fixed post 0.5 m ahead of the standing person and 0.6 m to the right, opening toward the person up to 70°, its
+handle 0.6 m from the hinge at 1.0 m. The right hand reaches the handle (§420's reach) for 1 s and grasps it (§420's
+three rows, each capped at 150 N, the hand's lever pull, §419), and the reach then follows the handle's arc 30° open
+over 2 s (a quintic in time) and holds 0.5 s. Unlatched, the door is free on its hinge (the latch taken as released
+by the handle); locked, a stiff spring holds the hinge shut. The step in, a cab floor a step up, waits for §448's
+step.
+
+**Checked** (240 Hz). Unlatched: the door 32.3° open at the end (asked 30°: the arm's drives carry it on), the grip
+within 0.96 mm of the handle once closed, the hand pulling at most 10.8 N, no step. Locked: the door stays shut (0.00°),
+the hand's rows at 150.0 N and no more, everything finite; the person takes one capture step, pulled toward the door,
+as with PER-10's seized lever (§420).
+
+**Left.** The handle's own travel and the latch it releases are not modelled; the step in and the sit (§449) are not
+joined to the door; a door blocked by a wall outside is the locked case's physics (the panel stopped) and is not
+tested apart.
+
+**Estimates (no public source in hand):** the door's mass and sizes; the 30° opening over 2 s.
