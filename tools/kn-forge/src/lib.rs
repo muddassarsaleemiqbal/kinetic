@@ -21,4 +21,4 @@ pub use family::{FAMILIES, Family, Opts};
 
 /// The build the forge was made from (`build.rs`), as the game's stamp.
 pub const STAMP: &str = env!("KINETIC_STAMP");
-pub use report::{Check, Line, Report};
+pub use report::{Check, Line, Report, Trip};

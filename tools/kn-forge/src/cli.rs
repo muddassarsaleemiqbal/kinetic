@@ -22,8 +22,9 @@ pub fn main(args: Vec<String>) -> ExitCode {
             list();
             ExitCode::SUCCESS
         }
-        Ok(Command::Run(ask)) => finish(&ask, run(&ask, false)),
-        Ok(Command::Hash(ask)) => finish(&ask, run(&ask, true)),
+        Ok(Command::Run(ask)) => finish(&ask, run(&ask, Mode::Measure)),
+        Ok(Command::Hash(ask)) => finish(&ask, run(&ask, Mode::Hash)),
+        Ok(Command::Save(ask)) => finish(&ask, run(&ask, Mode::Save)),
         Err(why) => {
             eprintln!("kn-forge: {why}\n\n{}", args::USAGE);
             ExitCode::from(2)
@@ -38,8 +39,19 @@ fn list() {
     }
 }
 
-/// Every scene the ask names, each at each scale: measured (or, for `hash_only`, its hashes checked), contained.
-fn run(ask: &Ask, hash_only: bool) -> Result<Vec<Report>, String> {
+/// What a run does with a scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    /// Measures it against its budget (and, with `--check`, checks its hash on one thread and several).
+    Measure,
+    /// Checks its hash on one thread and several.
+    Hash,
+    /// Saves it part way through and checks the copy read back goes on bit for bit.
+    Save,
+}
+
+/// Every scene the ask names, each at each scale, as `mode` says, contained.
+fn run(ask: &Ask, mode: Mode) -> Result<Vec<Report>, String> {
     let mut scenes: Vec<(&'static Family, &'static str)> = Vec::new();
     for pick in &ask.picks {
         for found in resolve(pick)? {
@@ -54,7 +66,7 @@ fn run(ask: &Ask, hash_only: bool) -> Result<Vec<Report>, String> {
     for (family, scene) in scenes {
         let first = out.len();
         for &scale in &ask.scales {
-            let report = one(family, scene, scale, ask, hash_only);
+            let report = one(family, scene, scale, ask, mode);
             println!("{}", report.text());
             out.push(report);
         }
@@ -64,7 +76,7 @@ fn run(ask: &Ask, hash_only: bool) -> Result<Vec<Report>, String> {
 }
 
 /// One scene at one scale.
-fn one(family: &Family, scene: &str, scale: u32, ask: &Ask, hash_only: bool) -> Report {
+fn one(family: &Family, scene: &str, scale: u32, ask: &Ask, mode: Mode) -> Report {
     let (frames, warm) = (family.defaults)(scene);
     let o = Opts {
         scale,
@@ -74,8 +86,10 @@ fn one(family: &Family, scene: &str, scale: u32, ask: &Ask, hash_only: bool) -> 
         cap_s: ask.cap_s,
     };
     let start = Instant::now();
-    let measured = if hash_only {
-        Ok(Some(Report { family: family.name, scene: scene.to_owned(), scale, frames: o.frames, ..Report::default() }))
+    let measured = if mode != Mode::Measure {
+        let bare =
+            Report { family: family.name, scene: scene.to_owned(), scale, frames: o.frames, ..Report::default() };
+        Ok(Some(Report { warm: if mode == Mode::Save { o.warm } else { 0 }, ..bare }))
     } else {
         contained(|| {
             let r = (family.measure)(scene, &o);
@@ -90,7 +104,15 @@ fn one(family: &Family, scene: &str, scale: u32, ask: &Ask, hash_only: bool) -> 
         Ok(None) => Report::failed(family.name, scene, scale, "could not be built".to_owned()),
         Err(why) => Report::failed(family.name, scene, scale, why),
     };
-    if report.fault.is_none() && (hash_only || ask.check) {
+    if report.fault.is_none() && mode == Mode::Save {
+        match contained(|| (family.save)(scene, scale, [o.warm, o.frames])) {
+            Ok(Some(Ok(trip))) => report.trip = Some(trip),
+            Ok(Some(Err(why))) => report.fault = Some(format!("save: {why}")),
+            Ok(None) => report.notes.push(("save".to_owned(), "this design's scenes do not save yet".to_owned())),
+            Err(why) => report.fault = Some(format!("save {why}")),
+        }
+    }
+    if report.fault.is_none() && (mode == Mode::Hash || (mode == Mode::Measure && ask.check)) {
         // On a thread of its own too, so the pool's hash is taken on the whole pool.
         match contained(|| (family.hashes)(scene, scale, o.frames)) {
             Ok(checks) if checks.is_empty() => {
@@ -176,7 +198,7 @@ mod tests {
 
     #[test]
     fn a_scene_that_cannot_be_named_is_refused_and_one_that_panics_is_a_contained_fault() {
-        assert!(run(&Ask { picks: vec!["nothing-here".to_owned()], ..Ask::default() }, false).is_err());
+        assert!(run(&Ask { picks: vec!["nothing-here".to_owned()], ..Ask::default() }, Mode::Measure).is_err());
         let family = Family {
             name: "test",
             about: "",
@@ -185,10 +207,11 @@ mod tests {
             defaults: |_| (1, 0),
             measure: |_, _| -> Option<Report> { panic!("the scene broke") },
             hashes: |_, _, _| Vec::new(),
+            save: |_, _, _| None,
         };
         let silent = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
-        let r = one(&family, "X", 1, &Ask::default(), false);
+        let r = one(&family, "X", 1, &Ask::default(), Mode::Measure);
         std::panic::set_hook(silent);
         assert!(r.faulted());
         assert_eq!(r.fault.as_deref(), Some("panicked: the scene broke"));

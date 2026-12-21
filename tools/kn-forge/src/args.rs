@@ -9,6 +9,8 @@ pub enum Command {
     Run(Ask),
     /// Check scenes' hashes on one thread and several.
     Hash(Ask),
+    /// Save scenes part way through, read them back, and check they go on bit for bit.
+    Save(Ask),
     /// Print how to use it.
     Help,
 }
@@ -66,6 +68,8 @@ kn-forge, the game's command line, headless (plan 1.42)
       differs), and with --strict on a budget over too
   kn-forge hash <scene | design | all>... [--scale K] [--frames N]
       each scene's hash after N frames on one thread and on several
+  kn-forge save <scene | design | all>... [--scale K] [--warm N] [--frames M]
+      each scene saved after N frames, read back into a copy, and both run M more: bit for bit, or a fault
 
 options:
   --scale 1,2,4,8   scales (default 1)
@@ -94,6 +98,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "help" | "--help" | "-h" => Ok(Command::Help),
         "run" => ask(rest).map(Command::Run),
         "hash" => ask(rest).map(Command::Hash),
+        "save" => ask(rest).map(Command::Save),
         other => Err(format!("unknown command {other:?}")),
     }
 }

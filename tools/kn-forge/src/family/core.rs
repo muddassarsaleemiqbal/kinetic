@@ -5,7 +5,7 @@ use kn_stress::Kind;
 use kn_stress::bench::{Run, determinism, measure, verdict};
 
 use super::{Family, Opts};
-use crate::report::{Check, Line, Measure, Report};
+use crate::report::{Check, Line, Measure, Report, Trip};
 
 /// The core gate's family.
 pub const FAMILY: Family = Family {
@@ -16,6 +16,7 @@ pub const FAMILY: Family = Family {
     defaults: |_| (600, 0),
     measure: run,
     hashes,
+    save,
 };
 
 /// World steps in a 60 fps frame at the coupled step (240 Hz), for the thread check's length.
@@ -78,4 +79,14 @@ fn hashes(name: &str, scale: u32, frames: u32) -> Vec<Check> {
         let hex = |s: &str| u64::from_str_radix(s, 16).ok();
         vec![Check::new(kind.name(), &[(1, one.as_deref().and_then(hex)), (threads, hex(&wide))])]
     })
+}
+
+fn save(name: &str, scale: u32, [before, after]: [u32; 2]) -> super::Saved {
+    let kind = Kind::by_name(name)?;
+    let steps = |frames: u32| frames.saturating_mul(STEPS_PER_FRAME);
+    // The core gate's save check (plan 1.06), from seed 1 as its bench's.
+    Some(
+        kn_stress::save::round_trip(kind, scale, 1, steps(before), steps(after))
+            .map(|r| Trip::new(r.bytes, [before, after], r.saved, r.after)),
+    )
 }

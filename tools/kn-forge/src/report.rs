@@ -76,6 +76,33 @@ impl Check {
     }
 }
 
+/// A save round trip: the scene saved part way through, read back into a copy, and both stepped on alike.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Trip {
+    /// Bytes saved.
+    pub bytes: usize,
+    /// The frames run before the save, and after it.
+    pub frames: [u32; 2],
+    /// The hash when saved, hex.
+    pub saved: String,
+    /// The hashes of the scene stepped on and of its restored copy stepped on alike, hex.
+    pub after: [String; 2],
+}
+
+impl Trip {
+    /// A trip from its figures.
+    #[must_use]
+    pub fn new(bytes: usize, frames: [u32; 2], saved: u64, after: [u64; 2]) -> Self {
+        Self { bytes, frames, saved: format!("{saved:016x}"), after: after.map(|h| format!("{h:016x}")) }
+    }
+
+    /// Whether the restored copy went on bit for bit.
+    #[must_use]
+    pub fn same(&self) -> bool {
+        self.after[0] == self.after[1]
+    }
+}
+
 /// One scene at one scale, run.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Report {
@@ -101,6 +128,8 @@ pub struct Report {
     pub ratio: Option<f64>,
     /// The thread checks, if asked for.
     pub checks: Vec<Check>,
+    /// The save round trip, if asked for and the design saves.
+    pub trip: Option<Trip>,
     /// Why the run did not finish: the scene could not be built, or it panicked (contained).
     pub fault: Option<String>,
     /// Resident memory at the end, MB.
@@ -122,6 +151,7 @@ impl Report {
         self.fault.is_some()
             || self.lines.iter().any(|l| l.measure == Measure::Faults && !l.pass())
             || self.checks.iter().any(|c| !c.same())
+            || self.trip.as_ref().is_some_and(|t| !t.same())
     }
 
     /// Whether every budget line passes.
@@ -168,6 +198,19 @@ impl Report {
             let verdict = if c.same() { "same" } else { "DIFFER" };
             let _ = write!(out, "\n  {} hash {}: {verdict}", c.what, each.join(", "));
         }
+        if let Some(t) = &self.trip {
+            let verdict = if t.same() { "bit for bit" } else { "DIFFERS" };
+            let _ = write!(
+                out,
+                "\n  saved after {} frames ({} KB, hash {}), {} more frames: {} and {}, {verdict}",
+                t.frames[0],
+                t.bytes / 1024,
+                t.saved,
+                t.frames[1],
+                t.after[0],
+                t.after[1]
+            );
+        }
         out
     }
 }
@@ -189,5 +232,10 @@ mod tests {
         assert!(!r.faulted());
         r.checks = vec![Check::new("scene", &[(1, None), (10, None)])];
         assert!(r.faulted(), "a check with no hash is not a pass");
+        r.checks.clear();
+        r.trip = Some(Trip::new(10, [1, 1], 3, [4, 5]));
+        assert!(r.faulted(), "a restored copy that parts is a fault");
+        r.trip = Some(Trip::new(10, [1, 1], 3, [4, 4]));
+        assert!(!r.faulted());
     }
 }

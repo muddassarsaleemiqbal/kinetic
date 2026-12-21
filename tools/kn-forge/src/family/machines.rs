@@ -15,6 +15,7 @@ pub const FAMILY: Family = Family {
     defaults: |_| (300, 60),
     measure: run,
     hashes: |_, _, _| Vec::new(),
+    save: |_, _, _| None,
 };
 
 fn run(name: &str, o: &Opts) -> Option<Report> {

@@ -11,7 +11,7 @@ mod terrain;
 mod traction;
 mod weather;
 
-use crate::report::{Check, Report};
+use crate::report::{Check, Report, Trip};
 
 /// How a scene is run.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,7 +45,13 @@ pub struct Family {
     pub measure: fn(&str, &Opts) -> Option<Report>,
     /// A scene's hash after a number of frames on one thread and on several, at a scale.
     pub hashes: fn(&str, u32, u32) -> Vec<Check>,
+    /// A scene at a scale saved after a number of frames, read back, and stepped on a number more beside the
+    /// original; `None` where the design's scenes do not save yet.
+    pub save: fn(&str, u32, [u32; 2]) -> Saved,
 }
+
+/// A save round trip's outcome: `None` where the design does not save yet, else the trip or why it failed.
+pub type Saved = Option<Result<Trip, String>>;
 
 /// Every design's scenes, in the order the plan built them.
 pub const FAMILIES: [Family; 7] = [

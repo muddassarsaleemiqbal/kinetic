@@ -16,6 +16,7 @@ pub const FAMILY: Family = Family {
     defaults: |name| if name == PLOUGH { (60, 700) } else { (60, 10) },
     measure: run,
     hashes,
+    save: |_, _, _| None,
 };
 
 const DIG: &str = "C2-dig";

@@ -6,7 +6,7 @@ use kn_stress::terrain::bench::{determinism, measure};
 
 use super::budget::Shape;
 use super::{Family, Opts};
-use crate::report::{Check, Line, Report};
+use crate::report::{Check, Line, Report, Trip};
 
 /// The terrain family.
 pub const FAMILY: Family = Family {
@@ -17,6 +17,7 @@ pub const FAMILY: Family = Family {
     defaults: |_| (600, 60),
     measure: run,
     hashes,
+    save,
 };
 
 fn budget(kind: TerrainKind) -> Shape {
@@ -53,4 +54,12 @@ fn hashes(name: &str, scale: u32, frames: u32) -> Vec<Check> {
         let [one, ten] = determinism(kind, scale, frames);
         vec![Check::new(kind.name(), &[(1, one), (10, ten)])]
     })
+}
+
+fn save(name: &str, scale: u32, [before, after]: [u32; 2]) -> super::Saved {
+    let kind = TerrainKind::by_name(name)?;
+    Some(
+        kn_stress::terrain::keep::round_trip(kind, scale, before, after)
+            .map(|r| Trip::new(r.bytes, [before, after], r.saved, r.after)),
+    )
 }

@@ -18933,3 +18933,18 @@ it within one step, and a block set down on a sleeping hopper never loaded the r
 playing): 41 % of ultimate empty (194 MPa by hand), yielded with the twelfth block (about eleven by hand), broke with
 the nineteenth at 22.8 s (about nineteen by hand). Not looked at on screen yet (no display here): the agent player or
 the owner, please.
+
+## 479. The forge's save check: every scene saved part way, read back, and stepped on beside itself (plan 1.42, 1.41) (2026-12-21)
+
+**Context.** The whole-core gate (plan 1.41) asks "save and restore and 1-versus-10 hashes identical everywhere", and
+1.24, 1.29 and 1.32 each ask it of their scenes. The core gate's scenes (`kn_stress::save::round_trip`, plan 1.06)
+and terrain's (`terrain::keep::round_trip`) had a round trip, each behind its own example; the others had none.
+
+**Decision.** `kn-forge save <scenes> [--warm N] [--frames M]` runs each scene's design's round trip, contained: the
+scene saved after N frames, read back into a second copy, and both run M more frames; the run faults unless the two
+hashes are the same. A design whose scenes do not save yet says so on its report, so the forge shows where the gate
+stands: today the core gate's scenes and terrain's save, and machines', traction's, air and water's, damage's and
+weather's do not.
+
+**Effect.** `kn-forge save a t1 dw5 --warm 3 --frames 3`: A and T1 bit for bit (2.5 MB and 25 KB saved), DW5 "does
+not save yet". `Report::faulted` counts a parted trip as a fault (its test).

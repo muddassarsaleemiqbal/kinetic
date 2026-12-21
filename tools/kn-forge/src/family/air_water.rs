@@ -17,6 +17,7 @@ pub const FAMILY: Family = Family {
     defaults: |_| (600, 60),
     measure: run,
     hashes,
+    save: |_, _, _| None,
 };
 
 fn run(name: &str, o: &Opts) -> Option<Report> {
