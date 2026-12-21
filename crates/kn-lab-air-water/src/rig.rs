@@ -1,0 +1,194 @@
+//! The bench on show: which of `kn-stress`'s benches stands, its station, its one act, its frame, and what the lab
+//! draws of it beside its world's bodies: loose parts as boxes, a hull's own shell, the water around it and the camera's
+//! place.
+
+use bevy::prelude::*;
+use kn_math::DVec3;
+use kn_physics::{Pose, World};
+use kn_stress::air_water::{
+    AirWaterKind, FORD, Ford, Helipad, Inclining, JetBoat, Lane, Model, Runabout, Scene, ScrewStand, Tow, Tunnel,
+    Twins, Wakes, riverbed,
+};
+
+/// How many stations each bench has; the sixth's are the monster scenes.
+pub(crate) const STATIONS: [u8; 6] = [5, 3, 4, 3, 1, 6];
+
+/// The bench on show.
+pub(crate) enum Rig {
+    /// Bench 1, the wind tunnel.
+    Tunnel(Box<Tunnel>),
+    /// Bench 2, the helicopter.
+    Helipad(Box<Helipad>),
+    /// Bench 3, the tilt test.
+    Tilt(Box<Inclining>),
+    /// Bench 3, the towing tank.
+    Tow(Box<Tow>),
+    /// Bench 3, the planing boat.
+    Plane(Box<Runabout>),
+    /// Bench 3, the passing boat's wake.
+    Wakes(Box<Wakes>),
+    /// Bench 4, the screw and the rudder in its wash.
+    Screw(Box<ScrewStand>),
+    /// Bench 4, the waterjet and its bucket.
+    Jet(Box<JetBoat>),
+    /// Bench 4, the holed barges.
+    Barges(Box<Twins>),
+    /// Bench 5, the ford.
+    Ford(Box<Ford>),
+    /// Bench 6, a monster scene.
+    Scene(Box<Scene>),
+}
+
+/// Bench 1's model at `station`.
+const fn model(station: u8) -> Model {
+    match station {
+        0 => Model::Cube,
+        1 => Model::Pole,
+        2 => Model::Pickup,
+        3 => Model::Wing,
+        _ => Model::Radiator,
+    }
+}
+
+impl Rig {
+    /// Bench `bench` (1 to 6) at `station`, the wind tunnel in `wind` m/s, the sixth's scene `kind` at `scale`.
+    pub(crate) fn build((bench, station): (u8, u8), wind: f64, (kind, scale): (AirWaterKind, u32)) -> Self {
+        match (bench, station) {
+            (1, _) => Self::Tunnel(Box::new(Tunnel::new(model(station), wind))),
+            (2, 0) => Self::Helipad(Box::new(Helipad::new(Lane::Hover))),
+            (2, 1) => Self::Helipad(Box::new(Helipad::new(Lane::Descent))),
+            (2, _) => Self::Helipad(Box::new(Helipad::new(Lane::EngineOut))),
+            (3, 0) => Self::Tilt(Box::default()),
+            (3, 1) => Self::Tow(Box::default()),
+            (3, 2) => Self::Plane(Box::default()),
+            (3, _) => Self::Wakes(Box::default()),
+            (4, 0) => Self::Screw(Box::default()),
+            (4, 1) => Self::Jet(Box::default()),
+            (4, _) => Self::Barges(Box::default()),
+            (5, _) => Self::Ford(Box::default()),
+            _ => Self::Scene(Box::new(kind.scene(scale))),
+        }
+    }
+
+    /// The bench's one act.
+    pub(crate) fn act(&mut self) {
+        match self {
+            Self::Tunnel(rig) => rig.act(),
+            Self::Helipad(rig) => rig.act(),
+            Self::Tilt(rig) => rig.act(),
+            Self::Tow(rig) => rig.act(),
+            Self::Plane(rig) => rig.act(),
+            Self::Wakes(rig) => rig.act(),
+            Self::Screw(rig) => rig.act(),
+            Self::Jet(rig) => rig.act(),
+            Self::Barges(_) | Self::Ford(_) | Self::Scene(_) => {}
+        }
+    }
+
+    /// Whether its act changes what stands in its world, so that it is drawn again.
+    pub(crate) const fn restands(&self) -> bool {
+        matches!(self, Self::Tunnel(_) | Self::Wakes(_))
+    }
+
+    /// One 60 fps frame of a bench; the monster scenes are stepped by the lab, which keeps their times.
+    pub(crate) fn frame(&mut self) {
+        match self {
+            Self::Tunnel(rig) => rig.frame(),
+            Self::Helipad(rig) => rig.frame(),
+            Self::Tilt(rig) => rig.frame(),
+            Self::Tow(rig) => rig.frame(),
+            Self::Plane(rig) => rig.frame(),
+            Self::Wakes(rig) => rig.frame(),
+            Self::Screw(rig) => rig.frame(),
+            Self::Jet(rig) => rig.frame(),
+            Self::Barges(rig) => rig.frame(),
+            Self::Ford(rig) => rig.frame(),
+            Self::Scene(_) => {}
+        }
+    }
+
+    /// Its world, whose bodies are drawn; none where its hull is drawn from its own shell or parts, the collider
+    /// being a smaller box, or where it has no world.
+    pub(crate) fn world(&self) -> Option<&World> {
+        match self {
+            Self::Tunnel(rig) => Some(rig.world()),
+            Self::Helipad(rig) => rig.world(),
+            Self::Wakes(rig) => Some(rig.world()),
+            Self::Jet(rig) => Some(rig.world()),
+            Self::Ford(rig) => Some(rig.world()),
+            Self::Scene(rig) => Some(rig.world()),
+            Self::Tilt(_) | Self::Tow(_) | Self::Plane(_) | Self::Screw(_) | Self::Barges(_) => None,
+        }
+    }
+
+    /// What its world does not show, as boxes: size, m, and place.
+    pub(crate) fn parts(&self) -> Vec<(DVec3, Pose)> {
+        match self {
+            Self::Helipad(rig) => rig.parts(),
+            Self::Tilt(rig) => rig.parts(),
+            Self::Screw(rig) => rig.parts(),
+            Self::Barges(rig) => rig.parts(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Its hull's own shell where it is, as triangles.
+    pub(crate) fn hull(&self) -> Vec<[DVec3; 3]> {
+        match self {
+            Self::Tow(rig) => rig.hull(),
+            Self::Plane(rig) => rig.hull(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The water's height at `(x, z)`, m, on a bench with water.
+    pub(crate) fn water(&self, x: f64, z: f64) -> Option<f64> {
+        match self {
+            Self::Plane(rig) => Some(rig.surface(x)),
+            Self::Wakes(rig) => Some(rig.rise(x, z)),
+            Self::Tilt(_) | Self::Tow(_) | Self::Screw(_) | Self::Jet(_) | Self::Barges(_) => Some(0.0),
+            Self::Ford(_) => {
+                let under = riverbed(DVec3::new(x, 0.0, z));
+                // Under the road where the river is not, so that only the river shows.
+                Some(if under.level > under.bed { under.level } else { -0.05 })
+            }
+            Self::Tunnel(_) | Self::Helipad(_) | Self::Scene(_) => None,
+        }
+    }
+
+    /// The ground's height at `(x, z)`, m, where the lab draws it: the ford's road and riverbed.
+    pub(crate) fn ground(&self, x: f64, z: f64) -> Option<f64> {
+        matches!(self, Self::Ford(_)).then(|| riverbed(DVec3::new(x, 0.0, z)).bed)
+    }
+
+    /// Where the craft the camera goes along with is.
+    pub(crate) fn followed(&self) -> Option<Vec3> {
+        let place = match self {
+            Self::Helipad(rig) => rig.place(),
+            Self::Tow(rig) => rig.place(),
+            Self::Plane(rig) => rig.place(),
+            Self::Jet(rig) => rig.place(),
+            _ => None,
+        };
+        place.map(|p| p.as_vec3())
+    }
+
+    /// Where the camera looks and how far back it stands, m; none on the monster scenes, framed by their bodies.
+    pub(crate) fn view(&self) -> Option<(Vec3, f32)> {
+        let at = self.followed().unwrap_or(Vec3::ZERO);
+        let ([near, far], ..) = FORD;
+        Some(match self {
+            Self::Tunnel(_) => (Vec3::new(1.0, 1.5, 0.0), 9.0),
+            Self::Helipad(_) => (at, 16.0),
+            Self::Tilt(_) => (Vec3::new(0.0, 0.5, 0.0), 11.0),
+            Self::Tow(_) => (at, 30.0),
+            Self::Plane(_) => (at, 13.0),
+            Self::Wakes(_) => (Vec3::new(0.0, 0.0, 6.0), 34.0),
+            Self::Screw(_) => (Vec3::new(-0.2, -0.8, 0.0), 4.0),
+            Self::Jet(_) => (at, 18.0),
+            Self::Barges(_) => (Vec3::ZERO, 22.0),
+            Self::Ford(_) => (Vec3::new(kn_shell::draw::f32_of(0.5 * (near + far)), 0.0, 0.0), 34.0),
+            Self::Scene(_) => return None,
+        })
+    }
+}

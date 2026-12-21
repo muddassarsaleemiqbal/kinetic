@@ -38,6 +38,6 @@ pub use propeller::{BSeries, Immersion, Loads};
 pub use radiation::{Kernel, Memory, Radiation, radiation};
 pub use resist::{Hull, Water};
 pub use slam::{Impact, Slamming};
-pub use strip::{AddedMass, added_mass, waterline};
+pub use strip::{AddedMass, End, added_mass, ends, waterline};
 pub use wake::{Wake, WakeSample};
 pub use wet::{Wetted, wet};

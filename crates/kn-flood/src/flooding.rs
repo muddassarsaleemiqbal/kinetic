@@ -43,6 +43,14 @@ impl Flooding {
         &mut self.openings
     }
 
+    /// Pumps up to `volume` out of compartment `room` and overboard; what it moved. A room the hull lacks gives nothing.
+    pub fn pump(&mut self, room: usize, volume: CubicMeters) -> CubicMeters {
+        let Some(compartment) = self.compartments.get_mut(room) else { return CubicMeters::new(0.0) };
+        let moved = CubicMeters::new(volume.value().max(0.0).min(compartment.water().value()));
+        compartment.fill(CubicMeters::new(-moved.value()));
+        moved
+    }
+
     /// All the water inside.
     #[must_use]
     pub fn water(&self) -> CubicMeters {

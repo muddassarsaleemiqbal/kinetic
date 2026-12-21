@@ -117,3 +117,57 @@ fn under_a_crest_the_water_lifts_a_hull_less_than_still_water_would() {
     assert!((more / linear - 1.0).abs() < 1e-3, "{more} against {linear}");
     assert!(more < SEA * G * 10.0 * eta);
 }
+
+/// A box of `size` and `mass` afloat on calm sea, its bow up by `pitch`, moving at `velocity`, and its hull.
+fn afloat(size: DVec3, mass: f64, (velocity, pitch): (DVec3, f64)) -> (World, HullBody) {
+    let volume = size.x * size.y * size.z;
+    let material = Material { density: KilogramsPerCubicMeter::new(mass / volume), ..Material::WOOD };
+    let draft = mass / (SEA * size.x * size.z);
+    let mut world = World::new(Settings { gravity: DVec3::Y * -G, ..Settings::default() });
+    let place = Pose::new(DVec3::Y * (0.5 * size.y - draft), DQuat::from_rotation_z(pitch));
+    let mut desc = BodyDesc::dynamic(Shape::cuboid(size), material, place);
+    desc.velocity = velocity;
+    let body = world.add_body(&desc).unwrap();
+    let water = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(G));
+    let hull = HullBody::estimated(body, HydroMesh::cuboid(size), CubicMeters::new(mass / SEA), water);
+    (world, hull)
+}
+
+/// The box of HYDW-03 going ahead at 4 m/s while it rises at 0.5 m/s: its transom's section carries 11 484 kg / 5 m of
+/// water a metre, so it leaves `U a w` = 4 · 2 297 · 0.5 N behind, 2.5 m aft (Salvesen, Tuck and Faltinsen 1970).
+#[test]
+fn the_transom_leaves_the_water_it_moved_behind() {
+    let level = |_: DVec3| Meters::new(0.0);
+    let density = KilogramsPerCubicMeter::new(SEA);
+    let (mut world, mut hull) = afloat(DVec3::new(5.0, 2.0, 2.0), 10_000.0, (DVec3::new(4.0, 0.5, 0.0), 0.0));
+    let mut closed = HullBody { ends: Default::default(), ..hull.clone() };
+    assert!(closed.load(&mut world, density, &level) && hull.load(&mut world, density, &level));
+    let (force, moment) = (hull.last().force - closed.last().force, hull.last().moment - closed.last().moment);
+    let by_hand = -4.0 * 11_484.0 / 5.0 * 0.5;
+    assert!((force.y / by_hand - 1.0).abs() < 1e-3 && force.x.abs() < 1e-9, "{force} against {by_hand}");
+    assert!((moment.z / (-2.5 * by_hand) - 1.0).abs() < 1e-3, "{moment}");
+}
+
+/// A 10 m, 8 t boat driven at 8 m/s, its bow 0.03 rad down to start, keeps its bow within 6° of level. Without what its transom leaves behind, the
+/// Munk moment of the water it carries stands it on its nose.
+#[test]
+fn a_boat_driven_hard_keeps_its_bow_up() {
+    let level = |_: DVec3| Meters::new(0.0);
+    let most = |open: bool| {
+        let (mut world, mut hull) = afloat(DVec3::new(10.0, 1.8, 3.2), 8_000.0, (DVec3::X * 8.0, -0.03));
+        if !open {
+            hull.ends = Default::default();
+        }
+        let mut most = 0.0_f64;
+        for _ in 0..240 * 10 {
+            assert!(hull.load(&mut world, KilogramsPerCubicMeter::new(SEA), &level));
+            let (Some(at), Some((v, _))) = (world.pose(hull.body), world.velocity(hull.body)) else { panic!("gone") };
+            world.apply_force(hull.body, DVec3::X * (16_000.0 * (8.0 - v.x)), at.position);
+            world.step();
+            most = most.max((at.rotation * DVec3::X).y.abs());
+        }
+        most
+    };
+    let (open, closed) = (most(true), most(false));
+    assert!(open < 0.1 && closed > 0.5, "{open} with its transom's wake, {closed} without");
+}

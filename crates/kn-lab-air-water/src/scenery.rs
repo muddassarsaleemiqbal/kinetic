@@ -1,4 +1,4 @@
-//! What the scenes stand on, drawn: the sea's surface, its heights set again every frame from the scene's own ocean
+//! What the monster scenes stand on, drawn (the benches' water and ground are [`crate::props`]'s): the sea's surface, its heights set again every frame from the scene's own ocean
 //! (the scene's surface at its last 60 Hz frame); the ridge the aircraft fly over; and the trucks' road with its
 //! ford and puddles. Only for looking: the craft feel the scene's own water and ground, never these meshes.
 
@@ -9,10 +9,11 @@ use kn_math::DVec3;
 use kn_shell::draw::f32_of;
 use kn_stress::air_water::{AirWaterKind, COAST, Ridge, waters};
 
+use crate::rig::Rig;
 use crate::sim::Lab;
 
 /// The sea's grid: points on a side.
-const GRID: u32 = 80;
+pub(crate) const GRID: u32 = 80;
 /// How far the sea and the ridge reach past the bodies, m.
 const MARGIN: f32 = 300.0;
 /// The sea's colours, trough and crest.
@@ -31,7 +32,7 @@ pub(crate) struct Sea {
 }
 
 /// A grid of `GRID` points a side from `corner` by `step`, its heights `height(x, z)`: positions and indices.
-fn grid(corner: Vec2, step: Vec2, height: &dyn Fn(f64, f64) -> f64) -> (Vec<[f32; 3]>, Vec<u32>) {
+pub(crate) fn grid(corner: Vec2, step: Vec2, height: &dyn Fn(f64, f64) -> f64) -> (Vec<[f32; 3]>, Vec<u32>) {
     let mut positions = Vec::new();
     for j in 0..GRID {
         for i in 0..GRID {
@@ -50,7 +51,7 @@ fn grid(corner: Vec2, step: Vec2, height: &dyn Fn(f64, f64) -> f64) -> (Vec<[f32
 }
 
 /// Each point's colour between `low` and `high` by its height over `range` (m).
-fn shades(positions: &[[f32; 3]], (low, high): ([f32; 3], [f32; 3]), range: (f32, f32)) -> Vec<[f32; 4]> {
+pub(crate) fn shades(positions: &[[f32; 3]], (low, high): ([f32; 3], [f32; 3]), range: (f32, f32)) -> Vec<[f32; 4]> {
     positions
         .iter()
         .map(|p| {
@@ -61,7 +62,7 @@ fn shades(positions: &[[f32; 3]], (low, high): ([f32; 3], [f32; 3]), range: (f32
 }
 
 /// An unlit mesh of `positions`, `indices` and `colours`, laid as scenery.
-fn spawn_mesh(
+pub(crate) fn spawn_mesh(
     commands: &mut Commands,
     (meshes, materials): (&mut Assets<Mesh>, &mut Assets<StandardMaterial>),
     (positions, indices, colours): (Vec<[f32; 3]>, Vec<u32>, Vec<[f32; 4]>),
@@ -109,10 +110,12 @@ pub(crate) fn lay(
     if !lab.drawn || lab.laid {
         return;
     }
-    let (lo, hi) = lab.span;
-    let coast = lab.kind == AirWaterKind::Coast;
+    lab.laid = true;
     sea.mesh = None;
-    if let Some(ocean) = lab.scene.sea() {
+    let (lo, hi) = lab.span;
+    let Rig::Scene(scene) = &lab.rig else { return };
+    let coast = lab.kind == AirWaterKind::Coast;
+    if let Some(ocean) = scene.sea() {
         // On the coast the sea is under the boats, the ship and the helicopters, south of the road.
         let top = if coast { f32_of(COAST[3].z) - 50.0 } else { hi.z + MARGIN };
         let (corner, far) = (Vec2::new(lo.x - MARGIN, lo.z - MARGIN), Vec2::new(hi.x + MARGIN, top));
@@ -143,12 +146,12 @@ pub(crate) fn lay(
             slab(&mut commands, (&mut meshes, &mut materials), span, Color::srgb(0.25, 0.38, 0.5));
         }
     }
-    lab.laid = true;
 }
 
 /// Sets the sea's heights from the scene's ocean every frame.
 pub(crate) fn waves(lab: Res<Lab>, sea: Res<Sea>, mut meshes: ResMut<Assets<Mesh>>) {
-    let (Some(ocean), Some(handle)) = (lab.scene.sea(), sea.mesh.as_ref()) else { return };
+    let (Rig::Scene(scene), Some(handle)) = (&lab.rig, sea.mesh.as_ref()) else { return };
+    let Some(ocean) = scene.sea() else { return };
     let Some(mut mesh) = meshes.get_mut(handle) else { return };
     let frame = ocean.frame();
     let (positions, _) = grid(sea.corner, sea.step, &|x, z| frame.surface(x, z).height);

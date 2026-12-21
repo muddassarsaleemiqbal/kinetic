@@ -17,7 +17,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds};
 use super::crew::{Count, Crew, Scene, Step};
 use super::fleet::SEED;
 use super::scene::FleetSplit;
-use super::truck::{CRUISE, Truck};
+use super::truck::{CRUISE, Truck, Underfoot};
 use crate::hash::Hasher;
 use crate::save::part;
 
@@ -39,18 +39,15 @@ pub fn waters() -> Vec<([f64; 2], f64)> {
     out
 }
 
-/// No water: a surface under the ground.
-const DRY: f64 = -1.0;
-
-/// The water at a point: the river's surface and flow, a puddle's, or none.
-fn water(p: DVec3) -> (f64, DVec3) {
+/// The road at a point, level, with the river's surface and flow on it, a puddle's, or none.
+fn road(p: DVec3) -> Underfoot {
     let within = |[a, b]: [f64; 2]| p.x >= a && p.x <= b;
     if within(RIVER.0) {
-        (RIVER.1, DVec3::Z * RIVER.2)
+        Underfoot { level: RIVER.1, flow: DVec3::Z * RIVER.2, ..Underfoot::ROAD }
     } else if PUDDLES.0.iter().any(|&span| within(span)) {
-        (PUDDLES.1, DVec3::ZERO)
+        Underfoot { level: PUDDLES.1, ..Underfoot::ROAD }
     } else {
-        (DRY, DVec3::ZERO)
+        Underfoot::ROAD
     }
 }
 
@@ -83,7 +80,7 @@ impl Convoy {
             let z = LANES.0 * f64::from(lane) + LANES.1 * f64::from(block);
             let x = 240.0 + 18.0 * f64::from(row) + 5.0 * f64::from(lane % 3);
             let at = DVec3::new(x, 0.0, z);
-            let speed = if water(at).0 > 0.3 { CRUISE.1 } else { CRUISE.0 };
+            let speed = if road(at).depth() > 0.3 { CRUISE.1 } else { CRUISE.0 };
             if let Some(t) = Truck::add(world, origin + at, speed, i % 2 == 1, i + 1) {
                 trucks.push((t, DrydenState::REST));
             }
@@ -123,7 +120,7 @@ impl Crew for Convoy {
         let mean = MetersPerSecond::new(self.medium.wind.length());
         let scale = scales(Meters::new(2.0), mean, MetersPerSecond::new(ALOFT));
         let origin = self.origin;
-        let here = |p: DVec3| water(p - origin);
+        let here = |p: DVec3| road(p - origin);
         for (index, (truck, dryden)) in self.trucks.iter_mut().enumerate() {
             let Some((pose, (v, _))) = world.pose(truck.chassis).zip(world.velocity(truck.chassis)) else {
                 continue;

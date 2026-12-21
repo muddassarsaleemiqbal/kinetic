@@ -327,6 +327,10 @@ pitch, and fits each curve's filter by its area (Ogilvie's `K(0)`) and its peak.
 filters by the trapezoid rule on the body's own heave speed and pitch rate. HYDW-03's box then bobs at 2.5646 s and
 loses 46 % a swing, the roots of its filtered equation within 3 %. Sway, roll and the heave–pitch cross term wait.
 
+*As built (`decisions.md` §505):* a hull under way also leaves the water its transom's section set moving behind, `−U a w`
+on its trailing end (Salvesen, Tuck and Faltinsen 1970), against the Munk moment that Kirchhoff's equations give a body the
+water closes behind: without it a 10 m boat stood on its nose past 6 m/s.
+
 ### 4.2 Hull resistance: ITTC 1957 friction, wave-making, squat and spray drag
 
 1. **ITTC 1957 model-ship correlation friction line (ITTC 1957; Molland, Turnock & Hudson 2017 §4.3):**

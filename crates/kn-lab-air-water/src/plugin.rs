@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use kn_shell::camera;
 
-use crate::{look, panel, scenery, sim};
+use crate::{look, panel, props, scenery, sim};
 
 /// The air-and-water lab.
 pub struct AirWaterLabPlugin;
@@ -21,9 +21,12 @@ impl Plugin for AirWaterLabPlugin {
                     sim::keys,
                     sim::rebuild,
                     look::draw,
+                    props::lay,
                     scenery::lay,
                     sim::step,
                     look::sync,
+                    look::follow,
+                    props::sync,
                     scenery::waves,
                     panel::refresh,
                 )

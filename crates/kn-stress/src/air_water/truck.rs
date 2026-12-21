@@ -56,9 +56,32 @@ const VACUUM: f64 = 20_000.0;
 /// The road's peak friction, dry and wet.
 const GRIP: [f64; 2] = [0.9, 0.5];
 
-/// What the truck finds under it at a point: the water's surface height and its flow (world, m/s), the ground at
-/// height 0; a surface below the ground is dry.
-pub type Water<'a> = &'a dyn Fn(DVec3) -> (f64, DVec3);
+/// What the truck finds under it at a point, world axes: dry where the water's surface is not above the ground.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Underfoot {
+    /// The water's surface height, m.
+    pub level: f64,
+    /// Its flow, m/s.
+    pub flow: DVec3,
+    /// The ground's height, m.
+    pub bed: f64,
+    /// The ground's upward unit normal.
+    pub normal: DVec3,
+}
+
+impl Underfoot {
+    /// Dry level ground at height 0.
+    pub const ROAD: Self = Self { level: -1.0, flow: DVec3::ZERO, bed: 0.0, normal: DVec3::Y };
+
+    /// The water's depth, m, none on dry ground.
+    #[must_use]
+    pub fn depth(&self) -> f64 {
+        det::max(self.level - self.bed, 0.0)
+    }
+}
+
+/// The ground and its water by place.
+pub type Course<'a> = &'a dyn Fn(DVec3) -> Underfoot;
 
 /// A truck.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -175,6 +198,12 @@ impl Truck {
         self.intake.lock().map_or(0.0, |l| l.water.value())
     }
 
+    /// The share of its weight the water carried at the last step.
+    #[must_use]
+    pub fn floating(&self) -> f64 {
+        self.hull.last().force.y / (CHASSIS.1 * WATER.1)
+    }
+
     /// The air for the coming step: the wind on its panels in `medium` (its gust and shelter already in the wind) and
     /// the cooling loop stepped `dt` s.
     pub fn air(&mut self, world: &mut World, medium: &Medium, dt: f64) {
@@ -190,36 +219,37 @@ impl Truck {
     }
 
     /// The water for the coming step: the sealed underbody's lift, the drag on what is under, and the intake.
-    pub fn wade(&mut self, world: &mut World, water: Water<'_>) {
+    pub fn wade(&mut self, world: &mut World, course: Course<'_>) {
         let density = KilogramsPerCubicMeter::new(WATER.0);
-        let _ = self.hull.load(world, density, &|p| Meters::new(water(p).0));
+        let _ = self.hull.load(world, density, &|p| Meters::new(course(p).level));
         let _ = self.intake.sample(
             world,
-            &|p| Meters::new(water(p).0),
+            &|p| Meters::new(course(p).level),
             Pascals::new(VACUUM),
             (density, MetersPerSecondSquared::new(WATER.1)),
         );
         let (Some(pose), Some((v, _))) = (world.pose(self.chassis), world.velocity(self.chassis)) else { return };
-        let (level, flow) = water(pose.position);
-        if level <= 0.0 {
+        let here = course(pose.position);
+        let depth = here.depth();
+        if depth <= 0.0 {
             return;
         }
-        let relative = DVec3::new(flow.x - v.x, 0.0, flow.z - v.z);
+        let relative = DVec3::new(here.flow.x - v.x, 0.0, here.flow.z - v.z);
         let speed = relative.length();
         if speed <= 0.0 {
             return;
         }
         // What is under: the wheels and axles to 0.5 m, half solid, then the body's side.
-        let under = 0.5 * det::min(level, 0.5) + det::clamp(level - 0.5, 0.0, CHASSIS.0.y);
+        let under = 0.5 * det::min(depth, 0.5) + det::clamp(depth - 0.5, 0.0, CHASSIS.0.y);
         let along = pose.rotation.inverse() * relative / speed;
         let area = under * (along.x.abs() * CHASSIS.0.z + along.z.abs() * CHASSIS.0.x);
         let force = relative * (0.5 * WATER.0 * WADING_DRAG * area * speed);
-        world.apply_force(self.chassis, force, DVec3::new(pose.position.x, 0.5 * level, pose.position.z));
+        world.apply_force(self.chassis, force, DVec3::new(pose.position.x, here.bed + 0.5 * depth, pose.position.z));
     }
 
     /// The driver and the road for the coming step: the governor on the crank, the steering toward its lane, and
-    /// each wheel's spring, tyre and drive, the road wet where `water` stands on it.
-    pub fn drive(&mut self, world: &mut World, water: Water<'_>) {
+    /// each wheel's spring, tyre and drive on `course`'s ground, wet where water stands on it.
+    pub fn drive(&mut self, world: &mut World, course: Course<'_>) {
         let running = self.running();
         let torque = match world.joint_motion(self.crank) {
             Some(JointMotion::Turning { rate, .. }) if running => {
@@ -233,7 +263,7 @@ impl Truck {
         let ahead = pose.rotation * DVec3::X;
         let speed = v.dot(ahead);
         let mass = CHASSIS.1;
-        let deep = water(pose.position).0 > DEEP.0 || water(pose.position + ahead * DEEP.1).0 > DEEP.0;
+        let deep = course(pose.position).depth() > DEEP.0 || course(pose.position + ahead * DEEP.1).depth() > DEEP.0;
         let cruise = if deep { CRUISE.1 } else { CRUISE.0 };
         self.drive = if running {
             det::clamp(mass * 1.5 * (cruise - speed), -3.0 * mass, POWER / det::max(speed, 3.0))
@@ -243,8 +273,14 @@ impl Truck {
         let steer = det::clamp(0.02 * (pose.position.z - self.lane) + 1.0 * ahead.z + 0.05 * v.z, -0.4, 0.4);
         for wheel in self.wheels {
             let at = pose.position + pose.rotation * wheel.mount;
-            let mu = if water(at).0 > 0.0 { GRIP[1] } else { GRIP[0] };
-            let _ = wheel.press(world, (self.chassis, pose, (v, w)), 0.0, (steer, 0.25 * self.drive, mu));
+            let under = course(at);
+            let mu = if under.depth() > 0.0 { GRIP[1] } else { GRIP[0] };
+            let _ = wheel.press(
+                world,
+                (self.chassis, pose, (v, w)),
+                (under.bed, under.normal),
+                (steer, 0.25 * self.drive, mu),
+            );
         }
     }
 }

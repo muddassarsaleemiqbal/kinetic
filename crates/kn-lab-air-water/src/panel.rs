@@ -1,18 +1,20 @@
-//! The budget panel (F3): the scene, the air and water's own time over the last frames against its budget
-//! (`air-water.md` §5.2) in green or red, the physics' and the re-split's time, the sea, what the craft did, and the
-//! keys.
+//! The panel (F3): on benches 1 to 5 the bench's own readouts ([`crate::readouts`]); on bench 6 the scene, the air and
+//! water's own time over the last frames against its budget (`air-water.md` §5.2) in green or red, the physics' and the
+//! re-split's time, the sea, and what the craft did; and the keys.
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
-use kn_stress::air_water::AirWaterScene;
+use kn_stress::air_water::{AirWaterScene, Scene};
 
+use crate::readouts;
+use crate::rig::Rig;
 use crate::sim::Lab;
 
 /// Lines the panel holds.
 const LINES: usize = 9;
-const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
-const RED: Color = Color::srgb(1.0, 0.4, 0.35);
-const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
+pub(crate) const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
+pub(crate) const RED: Color = Color::srgb(1.0, 0.4, 0.35);
+pub(crate) const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
 
 /// The panel.
 #[derive(Component)]
@@ -68,18 +70,8 @@ fn against(what: &str, (value, allowed): (f64, Option<f64>)) -> (String, Color) 
     }
 }
 
-/// Rewrites the panel from the last frames; F3 shows and hides it.
-pub(crate) fn refresh(
-    keys: Res<ButtonInput<KeyCode>>,
-    lab: Res<Lab>,
-    mut panel: Query<&mut Visibility, With<Panel>>,
-    mut lines: Query<(&PanelLine, &mut TextSpan, &mut TextColor)>,
-) {
-    if keys.just_pressed(KeyCode::F3) {
-        for mut v in &mut panel {
-            *v = if *v == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
-        }
-    }
+/// Bench 6's lines.
+fn scene_lines(lab: &Lab, scene: &Scene) -> Vec<(String, Color)> {
     let frames = &lab.frames;
     let budget = lab.kind.budget();
     let [water, worst] = avg_worst(frames.iter().map(|f| f.water));
@@ -92,12 +84,9 @@ pub(crate) fn refresh(
         8 => budget.scaled.get(2).copied(),
         _ => None,
     };
-    let bodies = lab.scene.world().bodies().count();
-    let paused = if lab.paused { ", paused" } else { "" };
-    let mut out: Vec<(String, Color)> = vec![(
-        format!("{} x{}: {bodies} bodies ({} frames{paused})\n", lab.kind.name(), lab.scale, frames.len()),
-        PLAIN,
-    )];
+    let bodies = scene.world().bodies().count();
+    let mut out: Vec<(String, Color)> =
+        vec![(format!("{} x{}: {bodies} bodies ({} frames)\n", lab.kind.name(), lab.scale, frames.len()), PLAIN)];
     if frames.is_empty() {
         out.push(("air and water: no frames timed yet\n".to_owned(), PLAIN));
     } else {
@@ -105,11 +94,11 @@ pub(crate) fn refresh(
         out.push(against("air and water, worst frame", (worst, (lab.scale == 1).then_some(budget.worst))));
         out.push((format!("physics {physics:.2} ms, re-split {edit:.2} ms at worst\n"), PLAIN));
     }
-    let height = lab.scene.significant_height().value();
-    if lab.scene.sea().is_some() {
+    let height = scene.significant_height().value();
+    if scene.sea().is_some() {
         out.push((format!("sea: significant wave height {height:.2} m\n"), PLAIN));
     }
-    let tally = lab.scene.tally();
+    let tally = scene.tally();
     out.push((
         format!(
             "craft: mean speed ahead {:.2} m/s, water aboard {:.1} m3, awash, down or stopped {}\n",
@@ -118,7 +107,32 @@ pub(crate) fn refresh(
         PLAIN,
     ));
     out.push(("the budget is for the Mac at High; this machine's time is shown as it is\n".to_owned(), PLAIN));
-    out.push(("1-6 scene  [ ] scale  R rebuild  Space pause  F3 panel".to_owned(), PLAIN));
+    out
+}
+
+/// Rewrites the panel from the bench and the last frames; F3 shows and hides it.
+pub(crate) fn refresh(
+    keys: Res<ButtonInput<KeyCode>>,
+    lab: Res<Lab>,
+    mut panel: Query<&mut Visibility, With<Panel>>,
+    mut lines: Query<(&PanelLine, &mut TextSpan, &mut TextColor)>,
+) {
+    if keys.just_pressed(KeyCode::F3) {
+        for mut v in &mut panel {
+            *v = if *v == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
+        }
+    }
+    let mut out = match &lab.rig {
+        Rig::Scene(scene) => scene_lines(&lab, scene),
+        rig => readouts::lines(rig, lab.wind),
+    };
+    let own = match lab.bench {
+        1 => "[ ] wind  ",
+        6 => "[ ] scale  ",
+        _ => "",
+    };
+    let paused = if lab.paused { "  (paused)" } else { "" };
+    out.push((format!("1-6 bench  Tab station  {own}R again  Space pause  F3 panel{paused}"), PLAIN));
     for (line, mut span, mut colour) in &mut lines {
         let (text, c) = out.get(line.0).cloned().unwrap_or_default();
         span.0 = kn_shell::text::ascii(&text);

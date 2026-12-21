@@ -447,6 +447,12 @@ overlays, `W` cycles calm / Force 5 / Force 8 storm, `F3` budget panel, hover po
    100 wind/wading vehicles, 20 aircraft, and Storm Coast All-at-Once at `1×..8×` with F3 budgets and 1-vs-10-thread
    determinism indicator.
 
+*As built (plan 1.24, `decisions.md` §506):* all six benches stand, each with stations (`Tab`) and one act (`Enter`):
+the tunnel's cube, pole, pickup, wing and radiator; the light helicopter's hover, vortex-ring descent and engine-out
+lanes; the tilt test, a Wigley hull on the tow line, the planing boat and the passing boat's wake; the screw with its
+rudder, the waterjet with its bucket and the twin barges; the ford; and AW1–AW6. The flow-view overlays, the sea-state
+key, point-and-read, spray and the lab's own determinism check wait.
+
 ### 8.3 Phased implementation plan (inside Phase 1f)
 
 Each sub-step lands with its CI validation cases green and zero open bugs before the next begins (`PLAN.md` R19):

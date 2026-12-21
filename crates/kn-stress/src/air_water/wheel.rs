@@ -31,13 +31,13 @@ pub struct Wheel {
 
 impl Wheel {
     /// Puts the wheel's spring and tyre on `chassis` at `pose` moving at `(v, w)` for the coming step, over ground
-    /// at height `ground`: `steer` rad to the left if it steers, `drive` N along it, `mu` the road's peak friction.
+    /// at height `ground` with upward normal `normal`: `steer` rad to the left if it steers, `drive` N along it, `mu` the road's peak friction.
     /// Returns the wheel's load, N.
     pub fn press(
         &self,
         world: &mut World,
         (chassis, pose, (v, w)): (BodyId, Pose, (DVec3, DVec3)),
-        ground: f64,
+        (ground, normal): (f64, DVec3),
         (steer, drive, mu): (f64, f64, f64),
     ) -> f64 {
         let at = pose.position + pose.rotation * self.mount;
@@ -65,7 +65,7 @@ impl Wheel {
         let total = det::hypot(along, across);
         let share = if total > most && total > 0.0 { most / total } else { 1.0 };
         let patch = DVec3::new(at.x, ground, at.z);
-        world.apply_force(chassis, DVec3::Y * load + (ahead * along + left * across) * share, patch);
+        world.apply_force(chassis, normal * load + (ahead * along + left * across) * share, patch);
         load
     }
 }

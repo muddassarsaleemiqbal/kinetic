@@ -1,12 +1,11 @@
-//! AERO-08, a light piston helicopter's engine failure (`air-water-aero.md` §7.1; plan 1.22): 620 kg on AERO-04's
-//! two-bladed teetering rotor, cruising at 62 kt at 150 m when its engine stops. Its freewheel lets the rotor overrun
-//! the dead engine, the pilot ([`pilot`]) lowers the collective and glides on the air alone, flares at 15 m and
-//! cushions the touchdown with what the rotor has stored.
+//! A light piston helicopter flown by a scripted pilot ([`pilot`]), for the lab's helicopter bench
+//! (`air-water.md` §8.2, bench 2) and for AERO-08, its engine failure (`air-water-aero.md` §7.1; plan 1.22): 620 kg on
+//! AERO-04's two-bladed teetering rotor.
 //!
-//! Nothing here knows the word autorotation. The world holds a fuselage and three spinning leaves (the main rotor, the
-//! engine's flywheel and the tail rotor); the engine drives the main rotor through one freewheel row, the tail rotor is
-//! geared to the main rotor by another, so it turns on after the engine stops; and the air's loads are
-//! `kn_couple_air_water::RotorMount`'s blade elements and the wind on the fuselage's skin.
+//! Nothing here knows the words hover, vortex ring or autorotation. The world holds a fuselage and three spinning leaves
+//! (the main rotor, the engine's flywheel and the tail rotor); the engine drives the main rotor through one freewheel
+//! row, the tail rotor is geared to the main rotor by another, so it turns on after the engine stops; and the air's
+//! loads are `kn_couple_air_water::RotorMount`'s blade elements and the wind on the fuselage's skin.
 //!
 //! The helicopter is generic (R1). Its rotor is AERO-04's (`R` 3.85 m, `c` 0.18 m, NACA 0012, −8° twist, 55.5 rad/s),
 //! its tail rotor AERO-11's, and its rotor's profile drag Bailey's polar for NACA 0012 (NACA Report 716, 1941:
@@ -37,13 +36,15 @@ use super::heli::hinge;
 
 /// The rotor's nominal speed, rad/s (AERO-04).
 pub const NOMINAL: f64 = 55.5;
-/// The cruise and glide airspeed, m/s: 62 kt, inside AERO-08's 60–65 kt.
+/// The cruise and glide speed, m/s: 62 kt, inside AERO-08's 60–65 kt.
 pub const SPEED: f64 = 32.0;
 /// The fuselage: its skin's box (length, height, width), m, its mass, kg, and its moments about x, y and z with the
 /// tail boom, kg·m².
 const FUSELAGE: (DVec3, f64, [f64; 3]) = (DVec3::new(2.4, 1.3, 1.2), 526.0, [230.0, 700.0, 700.0]);
 /// The skids' depth under the fuselage's centre, m.
 const SKIDS: f64 = 1.3;
+/// The ground's box, m.
+const GROUND: DVec3 = DVec3::new(4_000.0, 1.0, 200.0);
 /// The main rotor's hub on the fuselage, its spinning leaf's mass, kg, and one blade's inertia about the hub, kg·m².
 const MAIN: (DVec3, f64, f64) = (DVec3::new(0.0, 1.3, 0.0), 35.0, 35.0);
 /// The engine's flywheel on the fuselage: its place, mass, kg, and polar moment, kg·m² (its crank geared to the
@@ -51,9 +52,13 @@ const MAIN: (DVec3, f64, f64) = (DVec3::new(0.0, 1.3, 0.0), 35.0, 35.0);
 const ENGINE: (DVec3, f64, f64) = (DVec3::new(0.0, 0.3, 0.0), 55.0, 0.6);
 /// The tail rotor's hub on the fuselage, its leaf's mass, kg, and its speed over the main rotor's (267 rad/s, AERO-11).
 const TAIL: (DVec3, f64, f64) = (DVec3::new(-4.4, 0.5, 0.0), 4.0, 267.0 / NOMINAL);
-/// The engine governor's droop, N·m per rad/s, and the dead engine's drag, N·m per rad/s.
+/// The engine governor's droop, N·m per rad/s, the most torque the engine gives at the rotor's speed, N·m (92 kW), and
+/// the dead engine's drag, N·m per rad/s.
 const GOVERNOR: f64 = 1_000.0;
+const MOST: f64 = 92_000.0 / NOMINAL;
 const DRAG: f64 = 0.3;
+/// The speed the governor droops from, over the nominal, so that it holds near the nominal in cruise.
+const SET: f64 = 1.02;
 /// The most torque the tail rotor's gears pass, N·m: more than the tail rotor ever takes.
 const GEARS: f64 = 5_000.0;
 
@@ -64,18 +69,22 @@ pub struct Reading {
     pub height: f64,
     /// Its climb rate, m/s (sinking is negative).
     pub climb: f64,
-    /// Its speed over the ground (the air is still), m/s.
+    /// Its speed ahead over the ground (the air is still), m/s.
     pub speed: f64,
     /// Its nose's angle above the horizon, rad.
     pub pitch: f64,
-    /// The main rotor's and the engine's speeds over the nominal.
+    /// The main rotor's speed over the nominal.
     pub rotor: f64,
     /// The engine's speed over the nominal.
     pub engine: f64,
+    /// The power the main rotor takes from its shaft, W (negative while the air drives it).
+    pub power: f64,
+    /// How deep the main rotor sits in the vortex ring state, 0 to 1 (`kn_aero_rotor::wake::depth`).
+    pub ring: f64,
 }
 
 /// The helicopter in its own world.
-pub struct Autorotation {
+pub struct LightHelicopter {
     /// The world.
     pub world: World,
     /// Its main rotor.
@@ -129,13 +138,13 @@ fn rotor((radius, chord): (f64, f64), twist: f64, inertia: f64, tip: f64) -> Rot
     }
 }
 
-/// A body of `shape` at `pose` with `mass` and principal moments `inertia`, flying ahead at [`SPEED`] and spinning at
+/// A body of `shape` at `pose` with `mass` and principal moments `inertia`, moving at `velocity` and spinning at
 /// `spin`; the helicopter's bodies are one group and never touch each other.
 fn body(
     world: &mut World,
     (shape, pose): (Shape, Pose),
     (mass, inertia): (f64, [f64; 3]),
-    spin: DVec3,
+    (velocity, spin): (DVec3, DVec3),
 ) -> Option<BodyId> {
     let mut desc = BodyDesc::dynamic(shape, Material::ALUMINIUM, pose);
     desc.mass = Some(MassProperties {
@@ -143,14 +152,15 @@ fn body(
         inertia: inertia.map(KilogramMetersSquared::new),
         volume: shape.volume(),
     });
-    desc.velocity = DVec3::X * SPEED;
+    desc.velocity = velocity;
     desc.angular_velocity = spin;
     let id = world.add_body(&desc).ok()?;
     world.set_group(id, 1);
     Some(id)
 }
 
-/// A leaf of `(mass, polar moment)` spinning at `spin` about `axis` (world) through `at`, hinged to `carrier`.
+/// A leaf of `(mass, polar moment)` spinning at `spin` about `axis` (world) through `at`, hinged to `carrier` and moving
+/// with it.
 fn leaf(
     world: &mut World,
     carrier: BodyId,
@@ -160,7 +170,8 @@ fn leaf(
 ) -> Option<(BodyId, JointId)> {
     let shape = Shape::Cylinder { half_length: Meters::new(0.02), radius: Meters::new(0.2) };
     let pose = Pose::new(at, DQuat::from_rotation_arc(DVec3::X, axis));
-    let id = body(world, (shape, pose), (mass, [polar, polar / 2.0, polar / 2.0]), axis * spin)?;
+    let velocity = world.velocity(carrier)?.0;
+    let id = body(world, (shape, pose), (mass, [polar, polar / 2.0, polar / 2.0]), (velocity, axis * spin))?;
     Some((id, hinge(world, (carrier, id), at, axis)?))
 }
 
@@ -169,15 +180,19 @@ const fn drive(torque: f64, damping: f64) -> Drive {
     Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(damping) }
 }
 
-impl Autorotation {
-    /// The helicopter in cruise in still air at sea level's density, its skids `height` m up and its engine running.
-    /// `None` only if the world refuses a part.
+impl LightHelicopter {
+    /// The helicopter flying ahead (+x) at `speed` in still air at sea level's density, its skids `height` m above flat
+    /// ground at y 0, its engine running and its rotors at speed. `None` only if the world refuses a part.
     #[must_use]
-    pub fn new(height: f64) -> Option<Self> {
+    pub fn new(height: f64, speed: f64) -> Option<Self> {
         let mut world = World::new(Settings { gravity: DVec3::Y * -GRAVITY, ..Settings::default() });
+        // The ground meets the fuselage's box when the skids would meet y 0.
+        let ground = Pose::at(DVec3::new(GROUND.x / 2.0 - 100.0, SKIDS - FUSELAGE.0.y / 2.0 - GROUND.y / 2.0, 0.0));
+        world.add_body(&BodyDesc::fixed(Shape::cuboid(GROUND), Material::CONCRETE, ground)).ok()?;
         let (size, mass, moments) = FUSELAGE;
         let at = DVec3::Y * (height + SKIDS);
-        let fuselage = body(&mut world, (Shape::cuboid(size), Pose::at(at)), (mass, moments), DVec3::ZERO)?;
+        let ahead = (DVec3::X * speed, DVec3::ZERO);
+        let fuselage = body(&mut world, (Shape::cuboid(size), Pose::at(at)), (mass, moments), ahead)?;
         let (place, mass, inertia) = MAIN;
         let (disc, shaft) = leaf(&mut world, fuselage, (at + place, DVec3::Y), (mass, 2.0 * inertia), NOMINAL)?;
         // Hub axes: x aft (the fuselage's −x), z up the mast (its +y).
@@ -207,7 +222,7 @@ impl Autorotation {
             sound: MetersPerSecond::new(340.3),
         };
         let skin = AeroShape::cuboid(size, Meters::new(0.3));
-        Some(Self { world, main, tail, engine, pilot: Pilot::cruising(height), skin, medium })
+        Some(Self { world, main, tail, engine, pilot: Pilot::holding(height, speed), skin, medium })
     }
 
     /// A shaft's speed relative to the fuselage, over the nominal.
@@ -223,13 +238,17 @@ impl Autorotation {
     pub fn reading(&self) -> Option<Reading> {
         let pose = self.world.pose(self.main.carrier)?;
         let (v, _) = self.world.velocity(self.main.carrier)?;
+        let ahead = pose.rotation * DVec3::X;
+        let rotor = self.turning(self.main.shaft);
         Some(Reading {
             height: pose.position.y - SKIDS,
             climb: v.y,
-            speed: DVec3::new(v.x, 0.0, v.z).length(),
-            pitch: kn_math::det::asin((pose.rotation * DVec3::X).y.clamp(-1.0, 1.0)),
-            rotor: self.turning(self.main.shaft),
+            speed: v.dot((ahead - DVec3::Y * ahead.y).normalize_or_zero()),
+            pitch: kn_math::det::asin(ahead.y.clamp(-1.0, 1.0)),
+            rotor,
             engine: self.turning(self.engine),
+            power: -self.main.last().moment.z * rotor * NOMINAL,
+            ring: self.main.ring(),
         })
     }
 
@@ -239,10 +258,12 @@ impl Autorotation {
         let pose = self.world.pose(self.main.carrier)?;
         let motion = self.world.velocity(self.main.carrier)?;
         let (main, pedal) = self.pilot.fly(&now, pose, motion, self.world.settings().step.value());
-        let engine = if self.pilot.phase == Phase::Cruise {
-            drive(GOVERNOR * 1.02 * NOMINAL, GOVERNOR)
-        } else {
+        let engine = if !self.pilot.powered() {
             drive(0.0, DRAG)
+        } else if GOVERNOR * (SET - now.engine) * NOMINAL > MOST {
+            drive(MOST, 0.0)
+        } else {
+            drive(GOVERNOR * SET * NOMINAL, GOVERNOR)
         };
         self.world.set_joint_drive(self.engine, engine);
         let hub = now.height + SKIDS + MAIN.0.y;

@@ -19720,3 +19720,55 @@ from the feet (the trace did not log the sideways place). Unchanged: 25.2° the 
 - PER-02 (c)'s rise and (e)'s 32.5° as in §405.
 
 **Estimates (no public source in hand):** none kept.
+
+## 505. The water a transom moved goes off into the wake, and steadies a hull under way (plan 1.23, `air-water-hydro.md` §4.1) (2026-12-21)
+
+**Context.** AW1's 10 m workboat towed on calm water stood on its nose above 6 m/s: -28° in six seconds at 6 m/s, -90°
+at 8. Its added inertia carries Kirchhoff's whole equations (`World::set_added_inertia`), so 49 t of heaving water in a
+stream at 6 m/s gives a Munk moment that grows as the square of the speed and passes the boat's own righting moment.
+Those equations are for a body the water closes behind. A hull with a transom leaves the water its last section set
+moving in its wake, and strip theory carries terms for exactly that (Salvesen, Tuck and Faltinsen 1970).
+
+**Decision.** `kn_hydro::ends` gives a hull's aft and fore end sections' heave and sway added mass a metre, `a`, and
+`HullBody` puts `-U a w` on the trailing end, `U` the speed along the hull and `w` that end's own heave or sway speed,
+faded with the added inertia. In a steady trim it takes half the Munk moment back, and it damps heave, pitch, sway and
+yaw. A pointed stern's `a` is next to nothing, so it keeps Kirchhoff's equations. Going astern the bow trails. A hull
+given only its added inertia (`HullBody::new`) has no ends.
+
+**Effect.** By hand: HYDW-03's box at 4 m/s rising at 0.5 m/s feels -4.59 kN at its transom, within 0.1 %. The
+workboat driven at 8 m/s from 0.03 rad bow-down keeps within 6° of level; without the term it is on its nose. AW1's, AW2's
+and AW6's fingerprints move. Lift that carries a planing hull out of the water stays the planing bench's (§506).
+
+## 506. The air-and-water lab's benches 1 to 5 (plan 1.24, `air-water.md` §8.2) (2026-12-21)
+
+**Context.** `--lab air-water` showed AW1 to AW6 only. §8.2 asks for a bench each on built-shape aero, rotors, hulls,
+propulsion with flooding, and fording, each a thing to watch with its numbers beside it.
+
+**Decision.** The benches live in `kn_stress::air_water` with their tests, as the damage lab's do, and the lab only
+picks, steps, draws and reads them: `1` to `6` a bench, `Tab` its next station, `Enter` its one act. Choices:
+- **Bench 2** is AERO-08's helicopter with a pilot who can also hold a hover or a sink rate, not a rotor on a stand. The
+  vortex-ring lane holds 7 m/s of sink, the hover's own induced speed: at a held collective it fell straight through the
+  ring into the windmill state. The engine gives 92 kW and the pilot lets the collective down when the rotor droops.
+- **Bench 3's towed hull** is Wigley's parabolic hull at a trawler's size (24 × 6 × 2.8 m, `C_P` 0.67). AW1's box
+  trawler, `C_P` near one, is outside Holtrop and Mennen's regression and gave 694 kN of waves at `Fn` 0.36.
+- **Bench 3's planing boat** rides Savitsky's lift at its trim and wetted length from moment to moment. That alone
+  porpoised: his equations are for steady running, and putting the lift from heaving and pitching at any one point
+  drove the two against each other. That part is slender-body theory's instead (Martin 1976): `-V ∂(m w)/∂x` along the
+  bottom, `m` from Savitsky's own lift slope, so nothing new is typed in. The water never pulls the bottom down. The
+  water's added inertia is left out, so it settles faster than a real boat.
+- **Bench 4's barges** carry their cargo high (centre of mass 1.65 m up, metacentric height 0.20 m). At 1.5 m the
+  undivided one only lolled to 27°, its breach lifting clear. The water runs twenty times real time, since a 10 cm hole
+  takes half an hour. The pump is 60 m³/h; the undivided barge has none.
+- **A waterjet's reversing bucket** turns the jet and keeps its speed: `T = ṁ (v_j cos θ - V)` (`kn_hydro::waterjet`).
+- **Bench 5's road** dips into the river up 10 % banks (`Underfoot` gives AW4's trucks a ground with a height and
+  slope). A river standing as a wall of water at the road's edge pushed the drowned truck back out.
+
+Left out, for the lab's next pass: the flow-view overlays (`V`), a key for the sea state, hover point-and-read, spray,
+and AW6's determinism check from the lab. The CPU-GPU ocean check is its own step.
+
+**Effect.** Each bench's tests are its §9 case seen whole: the tilt test finds the barge's `GM` within 5 %; the tow line
+pulls the hull's viscous and wave resistance and turns up steeply past 6.1 m/s, its hull speed; the planing boat settles
+at Savitsky's trim to 0.006° and slams at up to 180 kPa in 0.4 m head waves; a workboat passing 12 m off rocks a still
+one after it has gone by; the holed undivided barge capsizes within seven minutes and its twin floats level with 5 m³ in one
+room; the stock truck locks its crank in the river and the one with the snorkel drives out. Seen on screen through the
+agent player with a software renderer.

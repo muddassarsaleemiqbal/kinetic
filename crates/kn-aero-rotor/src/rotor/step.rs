@@ -91,9 +91,19 @@ impl State {
         if hover <= 0.0 {
             return (DVec3::ZERO, DVec3::ZERO);
         }
+        rough::roughness(self.clock + 0.5 * dt, self.ring(motion), thrust, rotor.blade.radius.value())
+    }
+
+    /// How deep the rotor sits in the vortex ring state, 0 to 1 ([`crate::wake::depth`]), in `motion` at the thrust it
+    /// last gave.
+    #[must_use]
+    pub fn ring(&self, motion: &Motion) -> f64 {
+        let hover = det::sqrt(0.5 * det::max(self.forcing[0], 0.0));
+        if hover <= 0.0 {
+            return 0.0;
+        }
         let (mu, climb) = self.wind(motion);
-        let depth = crate::wake::depth(climb / hover, mu / hover);
-        rough::roughness(self.clock + 0.5 * dt, depth, thrust, rotor.blade.radius.value())
+        crate::wake::depth(climb / hover, mu / hover)
     }
 
     /// One sub-interval of `h` seconds.

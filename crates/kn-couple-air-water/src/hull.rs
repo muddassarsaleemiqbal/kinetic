@@ -16,8 +16,14 @@
 //! and their wave radiation damping as Cummins memory ([`kn_hydro::radiation`]): each step the heave and pitch
 //! filters take the body's own vertical speed and pitch rate and give back the force and moment of the waves it has
 //! made, faded with the added inertia.
+//!
+//! The physics gives the added inertia Kirchhoff's whole equations, the Munk moment with them, as for a body the water
+//! closes behind. Under way, the water a transom's section has set moving goes off into the wake instead, and takes
+//! `U a` of momentum a second for each metre a second that section heaves or sways: a drag on the hull's trailing end
+//! that steadies its pitch and yaw (Salvesen, Tuck and Faltinsen 1970, the transom terms of their speed-dependent
+//! coefficients; [`kn_hydro::ends`]).
 
-use kn_hydro::{HydroMesh, Memory, Radiation, Wetted, wet};
+use kn_hydro::{End, HydroMesh, Memory, Radiation, Wetted, wet};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{AddedInertia, BodyId, World};
 use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared};
@@ -43,6 +49,8 @@ pub struct HullBody {
     pub floating: CubicMeters,
     /// Its wave radiation memory, none for a hull given only its added inertia.
     pub radiation: Radiation,
+    /// Its aft and fore end sections' added mass, nothing for a hull given only its added inertia.
+    pub ends: [End; 2],
     last: Wetted,
     set: AddedInertia,
     heave: Memory,
@@ -59,6 +67,7 @@ impl HullBody {
             added,
             floating,
             radiation: Radiation::NONE,
+            ends: [End::default(); 2],
             last: Wetted::default(),
             set: AddedInertia::NONE,
             heave: Memory::default(),
@@ -80,7 +89,8 @@ impl HullBody {
         let strips = kn_hydro::added_mass(&shell, level, STATIONS, water.0);
         let added = AddedInertia { mass: strips.mass, coupling: strips.coupling, inertia: strips.inertia };
         let radiation = kn_hydro::radiation(&shell, level, STATIONS, water);
-        Self { radiation, ..Self::new(body, shell, added, floating) }
+        let ends = kn_hydro::ends(&shell, level, water.0);
+        Self { radiation, ends, ..Self::new(body, shell, added, floating) }
     }
 
     /// Forgets the waves the hull has made, for a body put somewhere new (§9.2).
@@ -132,6 +142,14 @@ impl HullBody {
         let pitch = self.pitch.push(self.radiation.pitch, turn.z, step) * share;
         wetted.force -= pose.rotation * (DVec3::Y * heave);
         wetted.moment -= pose.rotation * (DVec3::Z * pitch);
+        // What the trailing end's section leaves in the wake.
+        let [aft, fore] = self.ends;
+        let end = if speed.x >= 0.0 { aft } else { fore };
+        let left = speed.x.abs() * share;
+        let drag =
+            DVec3::new(0.0, -end.heave * (speed.y + turn.z * end.at), -end.sway * (speed.z - turn.y * end.at)) * left;
+        wetted.force += pose.rotation * drag;
+        wetted.moment += pose.rotation * (DVec3::X * end.at).cross(drag);
         let added = AddedInertia {
             mass: self.added.mass * share,
             coupling: self.added.coupling * share,

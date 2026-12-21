@@ -98,6 +98,8 @@ pub struct Boat {
     pub flooding: Option<Flooding>,
     /// The other boats' wakes at its centre, read each 60 Hz frame: the rise and the water's velocity.
     pub felt: (f64, DVec3),
+    /// Its shaft's speed, rad/s: its class's from the launch.
+    pub shaft: f64,
     /// The screw's last thrust, N.
     pub thrust: f64,
 }
@@ -144,7 +146,7 @@ impl Boat {
         let rest = DVec3::Y * (0.5 * size.y - draft);
         let particulars = kn_hydro::resist::measure(&hull_shell, (rest, DQuat::IDENTITY), &level, DVec3::X);
         let flooding = breached.then(|| breach(class));
-        Ok(Self { class, hull, particulars, flooding, felt: (0.0, DVec3::ZERO), thrust: 0.0 })
+        Ok(Self { class, hull, particulars, flooding, felt: (0.0, DVec3::ZERO), shaft: class.shaft(), thrust: 0.0 })
     }
 
     /// Its body.
@@ -174,19 +176,13 @@ impl Boat {
             gravity: MetersPerSecondSquared::new(GRAVITY),
         };
         let inflow = MetersPerSecond::new(v.dot(ahead));
-        let turning = RadiansPerSecond::new(self.class.shaft());
+        let turning = RadiansPerSecond::new(self.shaft);
         let loads = self.class.screw().loads(density, turning, inflow, &immersion);
         self.thrust = if depth > 0.0 { loads.thrust.value() } else { 0.0 };
         world.apply_force(self.body(), ahead * self.thrust, stern);
         let along = v.dot(ahead);
-        if let Some(hull) = &self.particulars {
-            let speed = MetersPerSecond::new(along.abs());
-            let w = water();
-            let form = kn_hydro::resist::form_factor(hull);
-            let drag = kn_hydro::resist::viscous(hull, &w, speed, form, 0.0).value()
-                + kn_hydro::resist::wave_making(hull, &w, speed).value();
-            world.apply_force(self.body(), -ahead * (drag * along.signum()), pose.position);
-        }
+        let [viscous, wave] = self.resistance(along.abs());
+        world.apply_force(self.body(), -ahead * ((viscous + wave) * along.signum()), pose.position);
         let body = self.body();
         if let Some(flooding) = &mut self.flooding {
             let placed = (pose.position, pose.rotation);
@@ -202,11 +198,25 @@ impl Boat {
         true
     }
 
+    /// Its calm-water resistance at `speed` m/s, viscous and wave-making, N.
+    #[must_use]
+    pub fn resistance(&self, speed: f64) -> [f64; 2] {
+        self.particulars.as_ref().map_or([0.0; 2], |hull| calm(hull, speed))
+    }
+
     /// The water in its compartments, m³.
     #[must_use]
     pub fn flooded(&self) -> f64 {
         self.flooding.as_ref().map_or(0.0, |f| f.water().value())
     }
+}
+
+/// The calm-water resistance of `hull` at `speed` m/s, viscous and wave-making, N.
+pub(super) fn calm(hull: &Hull, speed: f64) -> [f64; 2] {
+    let (speed, w) = (MetersPerSecond::new(speed), water());
+    let form = kn_hydro::resist::form_factor(hull);
+    let viscous = kn_hydro::resist::viscous(hull, &w, speed, form, 0.0).value();
+    [viscous, kn_hydro::resist::wave_making(hull, &w, speed).value()]
 }
 
 /// `class`'s compartments, dry, with a breach to the sea low in the foremost.

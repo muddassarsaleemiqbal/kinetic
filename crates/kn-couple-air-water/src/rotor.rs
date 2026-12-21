@@ -53,6 +53,7 @@ pub struct RotorMount {
     pub phase: Radians,
     last_rate: Option<DVec3>,
     last: Wrench,
+    ring: f64,
 }
 
 impl RotorMount {
@@ -60,13 +61,19 @@ impl RotorMount {
     #[must_use]
     pub fn new(rotor: Rotor, carrier: BodyId, leaf: BodyId, shaft: JointId, hub: Pose, phase: Radians) -> Self {
         let state = State::new(&rotor);
-        Self { rotor, state, carrier, leaf, shaft, hub, phase, last_rate: None, last: Wrench::default() }
+        Self { rotor, state, carrier, leaf, shaft, hub, phase, last_rate: None, last: Wrench::default(), ring: 0.0 }
     }
 
     /// The wrench put on at the last step, hub axes about the hub's centre.
     #[must_use]
     pub fn last(&self) -> Wrench {
         self.last
+    }
+
+    /// How deep it sat in the vortex ring state at the last step, 0 to 1 (`kn_aero_rotor::wake::depth`).
+    #[must_use]
+    pub const fn ring(&self) -> f64 {
+        self.ring
     }
 
     /// Steps the rotor over the world's coming step at the carrier's motion, with `controls` and the hub `height` above
@@ -106,6 +113,7 @@ impl RotorMount {
         let precession = middle.cross(DVec3::Z * (hinged * rate.value()));
         apply(world, self.leaf, hub.position, hub.rotation * wrench.force, hub.rotation * (wrench.moment + precession));
         self.last = wrench;
+        self.ring = self.state.ring(&motion);
         true
     }
 }

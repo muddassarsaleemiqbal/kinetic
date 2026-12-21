@@ -1,7 +1,7 @@
 [package]
 name = "kn-lab-air-water"
 version = "0.1.0"
-description = "The air-and-water lab: the monster scenes AW1-AW6 in the game, each against its budget live."
+description = "The air-and-water lab: benches for the air, rotors, hulls, screws and fords, and the monster scenes AW1-AW6 against their budget live."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

@@ -1,0 +1,170 @@
+//! The helicopter bench (`air-water.md` §8.2, bench 2): [`super::light`]'s helicopter down four lanes, a hover near
+//! the ground and one clear of it, a straight descent into its own wake and the way out, and an engine failure.
+//!
+//! A hand does one thing on each lane ([`Helipad::act`]): on the hovers it moves the helicopter between near the ground
+//! and clear of it, on the descent it flies ahead out of the ring, on the last it stops the engine.
+
+use kn_math::{DQuat, DVec3, det};
+use kn_physics::{Pose, World};
+
+use super::fleet::PER_FRAME;
+use super::light::{LightHelicopter, Phase, Reading, SPEED};
+
+/// The bench's lanes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lane {
+    /// Hovering near the ground, then clear of it.
+    #[default]
+    Hover,
+    /// Sinking straight down into its own wake.
+    Descent,
+    /// Cruising at 150 m until its engine stops.
+    EngineOut,
+}
+
+impl Lane {
+    /// The next lane, back to the first after the last.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Hover => Self::Descent,
+            Self::Descent => Self::EngineOut,
+            Self::EngineOut => Self::Hover,
+        }
+    }
+}
+
+/// The heights the hover lane holds, m: the skids 1 m up, the hub 0.94 radii above the ground, and clear of it.
+const HOVERS: [f64; 2] = [1.0, 30.0];
+/// The rate the descent sinks at and the speed ahead it flies out at, m/s.
+const SINK: (f64, f64) = (7.0, 12.0);
+
+/// The helicopter on its lane.
+pub struct Helipad {
+    /// The lane.
+    pub lane: Lane,
+    craft: Option<LightHelicopter>,
+    /// Whether the lane's one act has been done.
+    acted: bool,
+}
+
+/// What the bench's readouts show.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Instruments {
+    /// The helicopter's motion, rotor and power.
+    pub reading: Reading,
+    /// The main rotor's thrust, N.
+    pub thrust: f64,
+    /// The mean induced inflow through the disc, m/s.
+    pub inflow: f64,
+    /// The first blade's flap from the shaft's normal plane, rad.
+    pub flap: f64,
+    /// The swashplate: collective, and its tilt fore-and-aft and sideways, rad.
+    pub swashplate: [f64; 3],
+    /// What the pilot is doing.
+    pub phase: Phase,
+}
+
+impl Helipad {
+    /// The helicopter at the start of `lane`.
+    #[must_use]
+    pub fn new(lane: Lane) -> Self {
+        let craft = match lane {
+            Lane::Hover => LightHelicopter::new(HOVERS[0], 0.0),
+            Lane::Descent => LightHelicopter::new(300.0, 0.0),
+            Lane::EngineOut => LightHelicopter::new(150.0, SPEED),
+        };
+        let mut out = Self { lane, craft, acted: false };
+        if lane == Lane::Descent
+            && let Some(craft) = &mut out.craft
+        {
+            craft.pilot.sink(SINK.0);
+        }
+        out
+    }
+
+    /// The world, to draw; `None` only if it could not be built.
+    #[must_use]
+    pub fn world(&self) -> Option<&World> {
+        self.craft.as_ref().map(|c| &c.world)
+    }
+
+    /// The lane's one act: between the hovers, out of the ring (and back into it), the engine stopped.
+    pub fn act(&mut self) {
+        let Some(craft) = &mut self.craft else { return };
+        self.acted = !self.acted;
+        match self.lane {
+            Lane::Hover => craft.pilot.hold(if self.acted { HOVERS[1] } else { HOVERS[0] }, 0.0),
+            Lane::Descent if self.acted => {
+                let height = craft.reading().map_or(0.0, |r| r.height);
+                craft.pilot.hold(height, SINK.1);
+            }
+            Lane::Descent => craft.pilot.sink(SINK.0),
+            Lane::EngineOut => craft.pilot.cut(),
+        }
+    }
+
+    /// One 60 fps frame: four steps.
+    pub fn frame(&mut self) {
+        let Some(craft) = &mut self.craft else { return };
+        for _ in 0..PER_FRAME {
+            let _ = craft.step();
+        }
+    }
+
+    /// What the readouts show.
+    #[must_use]
+    pub fn instruments(&self) -> Option<Instruments> {
+        let craft = self.craft.as_ref()?;
+        let state = &craft.main.state;
+        let set = craft.pilot.controls();
+        Some(Instruments {
+            reading: craft.reading()?,
+            thrust: craft.main.last().force.z,
+            inflow: state.inflow.states[0] * state.scale(),
+            flap: state.flap(&craft.main.rotor, 0),
+            swashplate: [set.collective.value(), set.sine.value(), set.cosine.value()],
+            phase: craft.pilot.phase(),
+        })
+    }
+
+    /// Where the helicopter is, for the camera to follow.
+    #[must_use]
+    pub fn place(&self) -> Option<DVec3> {
+        let craft = self.craft.as_ref()?;
+        Some(craft.world.pose(craft.main.carrier)?.position)
+    }
+
+    /// What the world's bodies do not show, as boxes (size, m, and place): the main and tail rotors' blades at their
+    /// flap, and the swashplate under the main rotor, raised by the collective and tilted by the cyclic.
+    #[must_use]
+    pub fn parts(&self) -> Vec<(DVec3, Pose)> {
+        let Some(craft) = &self.craft else { return Vec::new() };
+        let mut out = Vec::new();
+        for mount in [&craft.main, &craft.tail] {
+            let Some(carrier) = craft.world.pose(mount.carrier) else { continue };
+            let hub = carrier.compose(&mount.hub);
+            let blade = &mount.rotor.blade;
+            let (radius, chord) = (blade.radius.value(), blade.chord.value());
+            for b in 0..blade.count {
+                let psi =
+                    mount.state.azimuth.value() + core::f64::consts::TAU * f64::from(b) / f64::from(blade.count.max(1));
+                let flap = mount.state.flap(&mount.rotor, b);
+                // Out along the blade, up by its flap about the axis −e_T.
+                let turn = DQuat::from_rotation_z(psi) * DQuat::from_rotation_y(-flap);
+                let place = Pose::new(turn * (DVec3::X * (radius / 2.0)), turn);
+                out.push((DVec3::new(radius, chord, 0.02), hub.compose(&place)));
+            }
+        }
+        if let Some(carrier) = craft.world.pose(craft.main.carrier) {
+            let set = craft.pilot.controls();
+            // A blade's pitch is the ring's height at its azimuth over a 0.1 m arm: up at ψ = 90° for the sine.
+            let normal = DVec3::new(-set.cosine.value(), -set.sine.value(), 1.0).normalize();
+            let tilt = DQuat::from_rotation_arc(DVec3::Z, normal);
+            let up = 0.1 * det::sin(set.collective.value()) - 0.3;
+            let hub = carrier.compose(&craft.main.hub);
+            out.push((DVec3::new(0.35, 0.35, 0.03), hub.compose(&Pose::new(DVec3::Z * up, tilt))));
+        }
+        out
+    }
+}

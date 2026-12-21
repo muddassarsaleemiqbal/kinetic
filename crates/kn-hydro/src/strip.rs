@@ -13,6 +13,10 @@
 //! "Ship motions and sea loads", *SNAME Transactions* 78, 1970) they give heave, sway, pitch and yaw and the
 //! heave–pitch and sway–yaw couplings about the body's origin.
 //!
+//! A hull under way leaves behind the water its last section set moving: where it ends in a transom, that section's
+//! added mass carries momentum off into the wake, Salvesen, Tuck and Faltinsen's transom terms, for which [`ends`] gives
+//! the hull's end sections.
+//!
 //! Surge, roll and the sway–roll coupling are left at nothing: strip theory gives none for surge, and a section's
 //! roll added inertia needs the Lewis roll coefficient, which waits. Lewis forms cannot fit every `(H, σ)`; outside
 //! their range the root is taken at zero, the nearest form.
@@ -83,6 +87,33 @@ pub fn added_mass(shell: &HydroMesh, level: Meters, stations: u32, density: Kilo
         coupling: DMat3::from_cols(DVec3::ZERO, DVec3::new(0.0, 0.0, -sway.y), DVec3::new(0.0, heave.y, 0.0)),
         inertia: DMat3::from_diagonal(DVec3::new(0.0, sway.z, heave.z)),
     }
+}
+
+/// One end of a hull: its place along the hull and the heave and sway added mass per unit length of its section there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct End {
+    /// Along the body's `x`, m.
+    pub at: f64,
+    /// Heave, kg/m.
+    pub heave: f64,
+    /// Sway, kg/m.
+    pub sway: f64,
+}
+
+/// The aft and the fore end of `shell`, upright and floating with its waterline at height `level` in its own axes, in
+/// water of `density`: their sections cut a thousandth of the length inside. A pointed end's are next to nothing.
+#[must_use]
+pub fn ends(shell: &HydroMesh, level: Meters, density: KilogramsPerCubicMeter) -> [End; 2] {
+    let (low, high) =
+        shell.vertices().iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| (l.min(v.x), h.max(v.x)));
+    if high <= low {
+        return [End::default(); 2];
+    }
+    let inside = 1e-3 * (high - low);
+    [(low, low + inside), (high, high - inside)].map(|(at, cut)| {
+        let (heave, sway) = sectional(&Section::cut(shell, cut, level.value()), density.value());
+        End { at, heave, sway }
+    })
 }
 
 /// The midpoints of `count` stations spaced evenly over `shell`'s length (body `x`), each with its width; none for a
