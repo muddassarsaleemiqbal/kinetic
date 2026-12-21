@@ -18223,3 +18223,18 @@ entities against a 25,000 cap with the farthest demoted at once to a total of 23
 a promotion waiting for its build and a second one kept out by the 90 % fill; and builds on four workers that each
 sleep up to 30 ms, taken up at the same ticks with the same results as builds run where they were asked, none before
 its tick.
+
+## 452. C4 past its fourth pass waits on loose soil that carries (#146) (2026-12-21)
+
+**Found.** C4's laps start again on the first line after four passes, so the tractor's wheels run on the first pass's
+ploughed land: about 10 cm of loose soil over the cut bank. A `GroundTyre` reads loose soil as carrying nothing (§426)
+and `World::press` pushes loose soil above a rut's floor to the berms (§140), so at the fifth pass's plough-in a front
+tyre read its floor 10.7 cm under the ground it stood on, carried nothing and fell through; the tractor rolled, both
+fronts unloaded and it broke up (frame ~10240, 213 s).
+
+**Lever tried and dropped.** *Loose soil read as fresh soil of its own kind (its surface as its virgin datum):* the
+tyre's own rut berms are loose soil too, and it climbed onto them; the damped-tyre test rose 16 m.
+
+**Decision.** Loose soil that carries is terrain.md §3.7's consolidation under heavy wheels, which needs the §2.4 fill
+layer (not built, §140). Filed as #146 (terrain); C4 is measured over its first four passes until then, which its test
+(760 frames) and bench already are.
