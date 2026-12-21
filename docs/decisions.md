@@ -17850,3 +17850,21 @@ hose has split.
 600 °C and keeps about 40 % of its yield after 160 s, two welds break and the block falls a metre. The fire goes out
 at 180 s, when the oxygen reaches the 14 % limit; the hose split at 20 s. Like part 1, the lab is built and linted
 here and waits for the agent player's first look on the Mac.
+
+## 440. The damage lab, part 3: the crash rig (plan 1.29) (2026-12-20)
+
+**Context.** Bench 2 of `--lab damage` (`damage-wear.md` §8.2) drives a car into a rigid wall and an offset bollard at
+15 to 90 km/h and shows its crush boxes folding, its panels denting, its glass breaking, its radiator punctured and a
+pinched cable blowing its fuse. DW2's cars already carry all of these.
+
+**Decision.** `kn_stress::damage::CrashRig` is one of DW2's cars, with its bonnet's cage, 2 m short of a rigid wall
+and not braking, built by a new `PileUp::single`; DW2's car now takes its speed. `[` and `]` set the speed in 15 km/h
+steps and drive the car in again. The panel reads the car's speed, its front's fold and the work its tubes took, the
+radiator, the fuse, the windscreen and side windows, and the bonnet's deepest dent. The offset bollard waits for a
+barrier of finite width; the wall is a plane.
+
+**Effect.** At 15, 30 and 50 km/h the front folds 0.12, 0.37 and 0.76 m and its tubes take 13.0, 52.1 and 144.7 kJ,
+the car's whole kinetic energy (½ m v² for 1500 kg at those speeds, to the rounding shown). At 30 km/h the radiator is
+holed and the fuse blows; at 50 km/h the laminated windscreen tears. At 64 and 90 km/h the front folds its full 0.8 m
+to its stop, the tubes taking 157 and 161 kJ and the stop the rest. The bonnet's dent reaches its cage's 0.2 m by
+50 km/h. Like parts 1 and 2, the bench waits for the agent player's first look on the Mac.

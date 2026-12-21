@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use kn_physics::World;
-use kn_stress::damage::{DamageKind, DamageSplit, Fighting, FireBay, Scene, YEAR, bench};
+use kn_stress::damage::{CrashRig, DamageKind, DamageSplit, Fighting, FireBay, Scene, YEAR, bench};
 use kn_units::Seconds;
 
 use crate::look::Drawn;
@@ -17,8 +17,13 @@ const LARGEST: u32 = 8;
 /// Frames the determinism check runs: two seconds.
 const CHECKED: u32 = 120;
 
+/// The crash rig's speeds, km/h: from 15 to 90 in steps of 15.
+const SPEEDS: (f64, f64, f64) = (15.0, 90.0, 15.0);
+
 /// The bench on the stand.
 pub(crate) enum Rig {
+    /// Bench 2, the crash rig.
+    Crash(Box<CrashRig>),
     /// Bench 5, the fire bay.
     Fire(Box<FireBay>),
     /// Bench 6, a monster scene.
@@ -29,6 +34,7 @@ impl Rig {
     /// Its world, to draw.
     pub(crate) fn world(&self) -> &World {
         match self {
+            Self::Crash(rig) => rig.world(),
             Self::Fire(bay) => bay.world(),
             Self::Scene(scene) => scene.world(),
         }
@@ -38,9 +44,11 @@ impl Rig {
 /// The lab's state.
 #[derive(Resource)]
 pub(crate) struct Lab {
-    /// The bench's number: 5 or 6 (1 to 4 follow).
+    /// The bench's number: 2, 5 or 6 (1, 3 and 4 follow).
     pub(crate) bench: u8,
     pub(crate) rig: Rig,
+    /// Bench 2's speed, km/h.
+    pub(crate) speed: f64,
     /// Bench 6's scene and scale.
     pub(crate) kind: DamageKind,
     pub(crate) scale: u32,
@@ -63,6 +71,7 @@ impl Lab {
         Self {
             bench: 6,
             rig: Rig::Scene(Box::new(scene(kind, 1))),
+            speed: 50.0,
             kind,
             scale: 1,
             frames: Vec::new(),
@@ -97,7 +106,7 @@ fn next(kind: DamageKind) -> DamageKind {
 
 /// The keys: the bench, then what each bench takes.
 pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
-    for (key, bench) in [(KeyCode::Digit5, 5), (KeyCode::Digit6, 6)] {
+    for (key, bench) in [(KeyCode::Digit2, 2), (KeyCode::Digit5, 5), (KeyCode::Digit6, 6)] {
         if keys.just_pressed(key) && lab.bench != bench {
             lab.bench = bench;
             lab.rebuild = true;
@@ -107,8 +116,22 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         lab.rebuild = true;
     }
     match &mut lab.rig {
+        Rig::Crash(_) => crash_keys(&keys, &mut lab),
         Rig::Fire(bay) => fire_keys(&keys, bay),
         Rig::Scene(_) => scene_keys(&keys, &mut lab),
+    }
+}
+
+/// Bench 2's keys: the speed a step slower or faster, the car driven in again at it.
+fn crash_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
+    let (slowest, fastest, step) = SPEEDS;
+    if keys.just_pressed(KeyCode::BracketLeft) && lab.speed > slowest {
+        lab.speed -= step;
+        lab.rebuild = true;
+    }
+    if keys.just_pressed(KeyCode::BracketRight) && lab.speed < fastest {
+        lab.speed += step;
+        lab.rebuild = true;
     }
 }
 
@@ -166,6 +189,7 @@ pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query
         commands.entity(entity).despawn();
     }
     lab.rig = match lab.bench {
+        2 => Rig::Crash(Box::new(CrashRig::new(lab.speed))),
         5 => Rig::Fire(Box::new(FireBay::new())),
         _ => Rig::Scene(Box::new(scene(lab.kind, lab.scale))),
     };
@@ -182,6 +206,11 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
     }
     let frame = match &mut lab.rig {
         Rig::Scene(scene) => scene.frame(),
+        Rig::Crash(rig) => {
+            let started = Instant::now();
+            rig.frame();
+            DamageSplit { damage: 0.0, physics: started.elapsed().as_secs_f64() * 1e3, networks: 0.0 }
+        }
         Rig::Fire(bay) => {
             let started = Instant::now();
             bay.frame();

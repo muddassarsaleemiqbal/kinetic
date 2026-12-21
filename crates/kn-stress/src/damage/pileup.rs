@@ -78,13 +78,18 @@ struct Car {
 }
 
 impl Car {
-    /// A car at `at` on a lane from `road`, braking at `brakes_at`, with a bonnet cage when `near`.
-    fn new(world: &mut World, road: BodyId, at: DVec3, brakes_at: f64, near: bool) -> Option<(Self, Zone, Zone)> {
+    /// A car at `at` on a lane from `road` at `speed`, m/s, braking at `brakes_at`, with a bonnet cage when `near`.
+    fn new(
+        world: &mut World,
+        (road, at, speed): (BodyId, DVec3, f64),
+        brakes_at: f64,
+        near: bool,
+    ) -> Option<(Self, Zone, Zone)> {
         let size = DVec3::new(4.2, 1.6, 1.4);
         let density = KilogramsPerCubicMeter::new(MASS / (size.x * size.y * size.z));
         let mut desc =
             BodyDesc::dynamic(cuboid(size.x, size.y, size.z), Material { density, ..Material::STEEL }, Pose::at(at));
-        desc.velocity = DVec3::X * TRAFFIC.0;
+        desc.velocity = DVec3::X * speed;
         let body = world.add_body(&desc).ok()?;
         let mut rig = Rig::new(world, 2);
         let slide = rig.joint(JointKind::Slider { limits: None }, road, body, at, DVec3::X)?;
@@ -128,6 +133,19 @@ impl Car {
     }
 }
 
+/// What happened to a struck car (see [`PileUp::first`]).
+pub(super) struct Struck {
+    pub(super) body: BodyId,
+    pub(super) crushed: f64,
+    pub(super) work: f64,
+    pub(super) bottomed: bool,
+    pub(super) radiator: bool,
+    pub(super) fuse: bool,
+    pub(super) windscreen: kn_impact::Pane,
+    pub(super) sides: usize,
+    pub(super) dent: f64,
+}
+
 /// Where a car's front zone is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Front {
@@ -162,7 +180,8 @@ impl PileUp {
             for k in 0..IN_LANE {
                 let at = origin + DVec3::new(-TRAFFIC.1 * f64::from(k), 2.0, z);
                 let near = out.cars.len() < NEAR;
-                let Some((car, front, rear)) = Car::new(world, road, at, REACTION * f64::from(k), near) else {
+                let Some((car, front, rear)) = Car::new(world, (road, at, TRAFFIC.0), REACTION * f64::from(k), near)
+                else {
                     continue;
                 };
                 let index = out.cars.len();
@@ -186,6 +205,41 @@ impl PileUp {
             }
         }
         out
+    }
+
+    /// One car with its bonnet's cage at `speed`, m/s, `gap` m short of a rigid wall, not braking: the crash rig.
+    pub(super) fn single(world: &mut World, speed: f64, gap: f64) -> Self {
+        let mut out = Self { cars: Vec::new(), places: Vec::new(), heads: Vec::new(), pairs: Vec::new() };
+        let Ok(road) =
+            world.add_body(&BodyDesc::fixed(cuboid(1.0, 1.0, 1.0), Material::STEEL, Pose::at(DVec3::Y * -50.0)))
+        else {
+            return out;
+        };
+        let at = DVec3::Y * 2.0;
+        if let Some((car, front, _)) = Car::new(world, (road, at, speed), f64::INFINITY, true) {
+            out.cars.push(car);
+            out.heads.push((front, Barrier { point: at + DVec3::X * (2.7 + gap), normal: -DVec3::X }));
+            out.places.push((Front::Head(0), None));
+        }
+        out
+    }
+
+    /// The first car: its body, its front zone's folded depth and crush work, J, and whether it bottomed out; its
+    /// radiator holed, its fuse blown, its windscreen and side windows, and its bonnet's deepest dent, m.
+    pub(super) fn first(&self) -> Option<Struck> {
+        let car = self.cars.first()?;
+        let (zone, _) = self.heads.first()?;
+        Some(Struck {
+            body: car.body,
+            crushed: zone.crushed,
+            work: zone.crush_work,
+            bottomed: zone.stop_work > 0.0,
+            radiator: car.radiator.hit,
+            fuse: car.electrics.get(car.fuse).is_some_and(Fuse::blown),
+            windscreen: car.windscreen.pane,
+            sides: car.sides.iter().filter(|g| g.pane != kn_impact::Pane::Intact).count(),
+            dent: car.bonnet.as_ref().map_or(0.0, |c| c.depths().iter().copied().fold(0.0, kn_math::det::max)),
+        })
     }
 
     /// A car's front zone's folded depth and the crush work at its front, J.
