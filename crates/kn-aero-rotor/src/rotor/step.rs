@@ -119,10 +119,15 @@ impl State {
         let count = rotor.blade.count;
         let spacing = TAU / f64::from(count.max(1));
         let mut sum = Loads::default();
-        let mut add = |loads: &Loads, psi: f64, hinged: bool| {
+        let spring = rotor.spring.value();
+        // `flap` is a hinged blade's angle from its spring's rest: the hinge passes on the spring's moment alone.
+        let mut add = |loads: &Loads, psi: f64, flap: Option<f64>| {
             let axis = DVec3::new(det::sin(psi), -det::cos(psi), 0.0);
             sum.force += loads.force;
-            sum.moment += if hinged { loads.moment - axis * loads.moment.dot(axis) } else { loads.moment };
+            sum.moment += loads.moment;
+            if let Some(angle) = flap {
+                sum.moment += axis * (spring * angle - loads.moment.dot(axis));
+            }
             sum.thrust += loads.thrust;
             sum.sine += loads.sine;
             sum.cosine += loads.cosine;
@@ -131,7 +136,7 @@ impl State {
             Hub::Rigid => {
                 for b in 0..count {
                     let psi = mid + spacing * f64::from(b);
-                    add(&air.blade(psi, precone, 0.0), psi, false);
+                    add(&air.blade(psi, precone, 0.0), psi, None);
                 }
             }
             Hub::Articulated => {
@@ -142,7 +147,7 @@ impl State {
                     let loads = air.blade(psi, precone + half.angle, half.rate);
                     let forcing = flapping.forcing(&loads, psi, precone + half.angle, half);
                     *flap = flapping.advance(*flap, forcing);
-                    add(&loads, psi, true);
+                    add(&loads, psi, Some(half.angle));
                     b += 1.0;
                 }
             }
@@ -155,8 +160,8 @@ impl State {
                     let g1 = flapping.forcing(&one, mid, precone + half.angle, half);
                     let g2 = flapping.forcing(&two, mid + PI, precone + mirror.angle, mirror);
                     *flap = flapping.advance(*flap, 0.5 * (g1 - g2));
-                    add(&one, mid, true);
-                    add(&two, mid + PI, true);
+                    add(&one, mid, Some(half.angle));
+                    add(&two, mid + PI, Some(mirror.angle));
                 }
             }
         }

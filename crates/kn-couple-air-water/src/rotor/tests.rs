@@ -205,6 +205,43 @@ fn a_freewheel_drives_the_rotor_and_lets_it_overrun() {
     assert!(expected < 0.0 && (change / expected - 1.0).abs() < 0.01, "{change} rad/s, expected {expected}");
 }
 
+/// Hinged blades hand the hub no gyroscopic moment, since the flap and teeter hinges carry none, and blades fixed to
+/// the hub do. In air too thin to load them (1e-9 kg/m³), a 30 N·m couple about x for half a second on a 400 kg box
+/// under a rotor at 50 rad/s: with articulated blades it turns about x alone, at `τ t / I_x` of the two bodies about
+/// their common centre within 0.1 %, and across by less than 0.1 % of that; with the same blades rigid the rotor's
+/// `N I_b Ω` holds it back, turning at under a tenth of that.
+#[test]
+fn hinged_blades_pass_no_gyroscopic_moment_to_the_hub() {
+    let side = CARRIER / 6.0;
+    let turned = |hub: Hub| {
+        let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+        let carrier = body(&mut w, Shape::cuboid(DVec3::ONE), Pose::at(DVec3::ZERO), CARRIER, [side; 3], DVec3::ZERO);
+        let leaf = disc(&mut w, DVec3::Y, DVec3::Y, ROTOR, (2.0, 0.01), 50.0);
+        let shaft = hinge(&mut w, carrier, leaf, DVec3::Y, DVec3::Y);
+        let mut blades = rotor(3.85, 0.18, -8.0, hub);
+        blades.inertia = KilogramMetersSquared::new(ROTOR.1 / 2.0);
+        let turn = DQuat::from_mat3(&DMat3::from_cols(DVec3::Z, DVec3::X, DVec3::Y));
+        let mut mount = RotorMount::new(blades, carrier, leaf, shaft, Pose::new(DVec3::Y, turn), Radians::new(0.0));
+        let thin = Medium { density: KilogramsPerCubicMeter::new(1e-9), ..air() };
+        for _ in 0..120 {
+            let at = w.pose(carrier).unwrap().position;
+            w.apply_force(carrier, DVec3::NEG_Z * 15.0, at - DVec3::Y);
+            w.apply_force(carrier, DVec3::Z * 15.0, at + DVec3::Y);
+            assert!(mount.load(&mut w, &thin, &collective(0.0), None));
+            w.step();
+        }
+        w.velocity(carrier).unwrap().1
+    };
+    // The two bodies' reduced mass 1 m apart, and each one's own moment about x.
+    let inertia = CARRIER * ROTOR.0 / (CARRIER + ROTOR.0) + side + ROTOR.1 / 2.0;
+    let expected = 30.0 * 0.5 / inertia;
+    let hinged = turned(Hub::Articulated);
+    assert!((hinged.x / expected - 1.0).abs() < 1e-3, "turns at {hinged}, by hand {expected}");
+    assert!(hinged.z.abs() < 1e-3 * expected, "across at {hinged}");
+    let rigid = turned(Hub::Rigid);
+    assert!(rigid.length() < 0.1 * expected, "a rigid rotor is a gyroscope: {rigid}");
+}
+
 /// AERO-12: a main rotor at 50 rad/s (0.21 rad a step) on its freewheeled engine and a propeller at 250 rad/s (1.04 rad
 /// a step) on the same body, both loaded every step and driven, in gravity, keep the world at one substep a step over
 /// 2 s at 240 Hz: each is one axisymmetric leaf that nothing reads.

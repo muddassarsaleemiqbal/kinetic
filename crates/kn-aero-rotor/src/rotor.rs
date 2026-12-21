@@ -16,7 +16,7 @@
 //! - **The hub:** [`Hub::Rigid`] holds every blade at the precone; [`Hub::Articulated`] flaps each on its own;
 //!   [`Hub::Teetering`] is two blades on one beam, `β₁ = β_p + β_t` and `β₂ = β_p − β_t`, with `β̈_t` the mean of the
 //!   two blades' own accelerations taken with opposite signs. A hinge carries no moment about its own axis, so that
-//!   part of the blades' moment does not reach the hub.
+//!   part of the blades' moment does not reach the hub; a flap spring's `K (β − β_p) a` does.
 //! - **Tip loss:** inside `B R` the elements lift and drag; outside it they only drag (Leishman 2006 §3.3.3).
 //! - **The vortex ring's roughness:** deep in the ring the thrust and the hub's moments shake at 1–3 Hz ([`rough`]).
 //! - **Sub-intervals:** a step is cut into `⌈Ω h / 0.25⌉` pieces, each read at its midpoint: the azimuth, each flap

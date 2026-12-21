@@ -19236,3 +19236,31 @@ their stations load and unload elastically, and their gates (TR-06, C2) hold wit
 curve no longer passes `q_u(D)` below 10 cm, to dry silt, loaded for Bekker's 6 cm (10.9 kN): it rests at 8.96 cm, steady
 to a 40 µm unit over 60 steps, its chord carrying the load at `q_u(D)` worked from Terzaghi's equation within 2 %, on
 fresh ground and on ground pressed flat at 80 kPa.
+
+## 491. A hinged rotor's blades are no gyroscope on the mast; AERO-08's helicopter glides and flares after an engine failure (plan 1.22) (2026-12-21)
+
+**Context.** §280 left the whole-helicopter AERO-08 case open. Built, its helicopter would not hold a cruise: the nose
+swung ±15° in a slowly growing 10 s wander. The rotor's leaf is one rigid body (§279) carrying the blades' polar
+inertia, so a pitching fuselage had to swing the blades' whole spin, 3,900 N·m·s, round with it through the hinge.
+Blades on flap or teeter hinges ask nothing of the kind: the hinges pass no moment, and the air swings the disc
+round by the blades' flapping, whose equation already holds that term. The moment was counted twice, once in the flap
+and once on the airframe. AW3's helicopters carried the same fault behind stronger damping.
+
+**Decision.**
+- For an articulated or teetering hub, `RotorMount` puts `ω × N_b I_b Ω z` on the leaf as the air's load, so the
+  hinge has nothing to add. It reads `ω` at the coming step's middle (the last step's change carried on half a step),
+  where the core reads its own gyroscopic term; at the step's start the two missed by half a step, a cross-axis
+  rate of 5 % in the new test. A rigid rotor's blades stay a gyroscope, as they are.
+- A flap spring's moment `K (β − β_p)` now reaches the hub. It was left out with the rest of the hinge-axis moment; no
+  scene's rotor has a spring yet, so nothing else changes.
+- `kn_stress::air_water::Autorotation` is AERO-08: 620 kg on AERO-04's rotor (teetering, Bailey's NACA 0012 drag polar,
+  35 kg·m² a blade), an engine's flywheel through the freewheel, AERO-11's tail rotor geared to the main rotor, and a
+  scripted pilot. The case's 2° of collective is where the pilot puts it when the engine stops. Held there the rotor
+  would settle near 125 % by hand, so from then on the pilot holds the rotor's speed with it, as a real one does.
+
+**Effect.** A couple on a body under a turning articulated rotor turns it about the couple's axis alone, at the hand
+rate within 0.1 %, and a rigid rotor holds it back tenfold. AERO-08: cruise at 62 kt is steady; the engine cut at
+150 m, the freewheel lets it stop; the rotor falls to 88 %, and from 6 s on holds 102–105 % while the helicopter sinks
+at 9.3 m/s (band 7.5–10.5); the flare from 15 m and the collective put the skids down at 1.1 m/s (limit 2), still
+moving ahead at 22 m/s, a run-on landing. The rotor peaks at 116 % in the flare. One substep a step throughout. AW3's five roles fly as
+before over 25 s; its fingerprint moves.

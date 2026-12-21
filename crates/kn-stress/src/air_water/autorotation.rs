@@ -1,0 +1,258 @@
+//! AERO-08, a light piston helicopter's engine failure (`air-water-aero.md` §7.1; plan 1.22): 620 kg on AERO-04's
+//! two-bladed teetering rotor, cruising at 62 kt at 150 m when its engine stops. Its freewheel lets the rotor overrun
+//! the dead engine, the pilot ([`pilot`]) lowers the collective and glides on the air alone, flares at 15 m and
+//! cushions the touchdown with what the rotor has stored.
+//!
+//! Nothing here knows the word autorotation. The world holds a fuselage and three spinning leaves (the main rotor, the
+//! engine's flywheel and the tail rotor); the engine drives the main rotor through one freewheel row, the tail rotor is
+//! geared to the main rotor by another, so it turns on after the engine stops; and the air's loads are
+//! `kn_couple_air_water::RotorMount`'s blade elements and the wind on the fuselage's skin.
+//!
+//! The helicopter is generic (R1). Its rotor is AERO-04's (`R` 3.85 m, `c` 0.18 m, NACA 0012, −8° twist, 55.5 rad/s),
+//! its tail rotor AERO-11's, and its rotor's profile drag Bailey's polar for NACA 0012 (NACA Report 716, 1941:
+//! `0.0087 − 0.0216 α + 0.4 α²`, kept to its even part).
+
+mod pilot;
+#[cfg(test)]
+mod tests;
+
+use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_SLOPE, Rotor, Twist, tip_factor};
+use kn_aero_surface::{Section, Shape as AeroShape};
+use kn_couple_air_water::{Medium, RotorMount, freewheel};
+use kn_math::{DMat3, DQuat, DVec3};
+use kn_physics::{
+    BodyDesc, BodyId, Drive, ExternalKind, JointId, JointMotion, MassProperties, Material, Pose, RowSide, Settings,
+    Shape, World,
+};
+use kn_units::{
+    KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian,
+    NewtonMeters, NewtonMetersPerRadian, PascalSeconds, Radians,
+};
+
+pub use pilot::{Phase, Pilot};
+
+use super::aero::blow_in;
+use super::boat::GRAVITY;
+use super::heli::hinge;
+
+/// The rotor's nominal speed, rad/s (AERO-04).
+pub const NOMINAL: f64 = 55.5;
+/// The cruise and glide airspeed, m/s: 62 kt, inside AERO-08's 60–65 kt.
+pub const SPEED: f64 = 32.0;
+/// The fuselage: its skin's box (length, height, width), m, its mass, kg, and its moments about x, y and z with the
+/// tail boom, kg·m².
+const FUSELAGE: (DVec3, f64, [f64; 3]) = (DVec3::new(2.4, 1.3, 1.2), 526.0, [230.0, 700.0, 700.0]);
+/// The skids' depth under the fuselage's centre, m.
+const SKIDS: f64 = 1.3;
+/// The main rotor's hub on the fuselage, its spinning leaf's mass, kg, and one blade's inertia about the hub, kg·m².
+const MAIN: (DVec3, f64, f64) = (DVec3::new(0.0, 1.3, 0.0), 35.0, 35.0);
+/// The engine's flywheel on the fuselage: its place, mass, kg, and polar moment, kg·m² (its crank geared to the
+/// rotor's speed).
+const ENGINE: (DVec3, f64, f64) = (DVec3::new(0.0, 0.3, 0.0), 55.0, 0.6);
+/// The tail rotor's hub on the fuselage, its leaf's mass, kg, and its speed over the main rotor's (267 rad/s, AERO-11).
+const TAIL: (DVec3, f64, f64) = (DVec3::new(-4.4, 0.5, 0.0), 4.0, 267.0 / NOMINAL);
+/// The engine governor's droop, N·m per rad/s, and the dead engine's drag, N·m per rad/s.
+const GOVERNOR: f64 = 1_000.0;
+const DRAG: f64 = 0.3;
+/// The most torque the tail rotor's gears pass, N·m: more than the tail rotor ever takes.
+const GEARS: f64 = 5_000.0;
+
+/// What a step left the helicopter doing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reading {
+    /// The skids' height above the ground, m.
+    pub height: f64,
+    /// Its climb rate, m/s (sinking is negative).
+    pub climb: f64,
+    /// Its speed over the ground (the air is still), m/s.
+    pub speed: f64,
+    /// Its nose's angle above the horizon, rad.
+    pub pitch: f64,
+    /// The main rotor's and the engine's speeds over the nominal.
+    pub rotor: f64,
+    /// The engine's speed over the nominal.
+    pub engine: f64,
+}
+
+/// The helicopter in its own world.
+pub struct Autorotation {
+    /// The world.
+    pub world: World,
+    /// Its main rotor.
+    pub main: RotorMount,
+    /// Its tail rotor.
+    pub tail: RotorMount,
+    /// Its engine's shaft.
+    pub engine: JointId,
+    /// Its pilot.
+    pub pilot: Pilot,
+    skin: AeroShape,
+    medium: Medium,
+}
+
+/// NACA 0012 with Bailey's drag polar over `c_l = 5.73 α`.
+const fn naca_0012() -> Section {
+    Section {
+        lift_slope: 5.73,
+        zero_lift: Radians::new(0.0),
+        lift_max: 1.4,
+        lift_min: -1.4,
+        drag_min: 0.008_7,
+        drag_lift: 0.4 / (5.73 * 5.73),
+        moment: 0.0,
+        thickness: 0.12,
+        aspect: 1.0e3,
+    }
+}
+
+/// A two-bladed teetering rotor of `radius` and `chord`, twisted by `twist` degrees, each blade of `inertia` about the
+/// hub.
+fn rotor((radius, chord): (f64, f64), twist: f64, inertia: f64, tip: f64) -> Rotor {
+    let blade = Blade {
+        radius: Meters::new(radius),
+        chord: Meters::new(chord),
+        count: 2,
+        root: 0.15,
+        twist: Twist::Linear(Radians::new(twist.to_radians())),
+        section: naca_0012(),
+        slope: MEASURED_SLOPE,
+    };
+    Rotor {
+        blade,
+        hub: Hub::Teetering,
+        inertia: KilogramMetersSquared::new(inertia),
+        spring: NewtonMetersPerRadian::new(0.0),
+        precone: Radians::new(0.0),
+        pitch_flap: 0.0,
+        stop: Radians::new(0.2),
+        tip: tip_factor(2, tip),
+    }
+}
+
+/// A body of `shape` at `pose` with `mass` and principal moments `inertia`, flying ahead at [`SPEED`] and spinning at
+/// `spin`; the helicopter's bodies are one group and never touch each other.
+fn body(
+    world: &mut World,
+    (shape, pose): (Shape, Pose),
+    (mass, inertia): (f64, [f64; 3]),
+    spin: DVec3,
+) -> Option<BodyId> {
+    let mut desc = BodyDesc::dynamic(shape, Material::ALUMINIUM, pose);
+    desc.mass = Some(MassProperties {
+        mass: Kilograms::new(mass),
+        inertia: inertia.map(KilogramMetersSquared::new),
+        volume: shape.volume(),
+    });
+    desc.velocity = DVec3::X * SPEED;
+    desc.angular_velocity = spin;
+    let id = world.add_body(&desc).ok()?;
+    world.set_group(id, 1);
+    Some(id)
+}
+
+/// A leaf of `(mass, polar moment)` spinning at `spin` about `axis` (world) through `at`, hinged to `carrier`.
+fn leaf(
+    world: &mut World,
+    carrier: BodyId,
+    (at, axis): (DVec3, DVec3),
+    (mass, polar): (f64, f64),
+    spin: f64,
+) -> Option<(BodyId, JointId)> {
+    let shape = Shape::Cylinder { half_length: Meters::new(0.02), radius: Meters::new(0.2) };
+    let pose = Pose::new(at, DQuat::from_rotation_arc(DVec3::X, axis));
+    let id = body(world, (shape, pose), (mass, [polar, polar / 2.0, polar / 2.0]), axis * spin)?;
+    Some((id, hinge(world, (carrier, id), at, axis)?))
+}
+
+/// The torque `torque` on a shaft, with `damping` taken implicitly.
+const fn drive(torque: f64, damping: f64) -> Drive {
+    Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(damping) }
+}
+
+impl Autorotation {
+    /// The helicopter in cruise in still air at sea level's density, its skids `height` m up and its engine running.
+    /// `None` only if the world refuses a part.
+    #[must_use]
+    pub fn new(height: f64) -> Option<Self> {
+        let mut world = World::new(Settings { gravity: DVec3::Y * -GRAVITY, ..Settings::default() });
+        let (size, mass, moments) = FUSELAGE;
+        let at = DVec3::Y * (height + SKIDS);
+        let fuselage = body(&mut world, (Shape::cuboid(size), Pose::at(at)), (mass, moments), DVec3::ZERO)?;
+        let (place, mass, inertia) = MAIN;
+        let (disc, shaft) = leaf(&mut world, fuselage, (at + place, DVec3::Y), (mass, 2.0 * inertia), NOMINAL)?;
+        // Hub axes: x aft (the fuselage's −x), z up the mast (its +y).
+        let up = DQuat::from_mat3(&DMat3::from_cols(-DVec3::X, DVec3::Z, DVec3::Y));
+        let blades = rotor((3.85, 0.18), -8.0, inertia, 0.002_4);
+        let main = RotorMount::new(blades, fuselage, disc, shaft, Pose::new(place, up), Radians::new(0.0));
+        let (place, mass, polar) = ENGINE;
+        let (_, engine) = leaf(&mut world, fuselage, (at + place, DVec3::Y), (mass, polar), NOMINAL)?;
+        freewheel(&mut world, engine, shaft).ok()?;
+        let (place, mass, ratio) = TAIL;
+        let mut blades = Rotor { pitch_flap: 1.0, ..rotor((0.535, 0.101), 0.0, 1.0, 0.01) };
+        // Lock number 4 (AERO-11).
+        blades.inertia = KilogramMetersSquared::new(blades.lock(KilogramsPerCubicMeter::new(1.225)) / 4.0);
+        let polar = 2.0 * blades.inertia.value();
+        let (disc, tail_shaft) = leaf(&mut world, fuselage, (at + place, DVec3::Z), (mass, polar), ratio * NOMINAL)?;
+        // The gears: the tail rotor's rate held at `ratio` of the main rotor's.
+        let sides =
+            [RowSide::Joint { joint: shaft, j: DVec3::X * ratio }, RowSide::Joint { joint: tail_shaft, j: -DVec3::X }];
+        world.add_external_row(&sides, ExternalKind::Bounded { cap: GEARS, slope: 0.0, rate: 0.0 }).ok()?;
+        // Hub axes: z to starboard along the shaft, x aft.
+        let side = DQuat::from_mat3(&DMat3::from_cols(-DVec3::X, -DVec3::Y, DVec3::Z));
+        let tail = RotorMount::new(blades, fuselage, disc, tail_shaft, Pose::new(place, side), Radians::new(0.0));
+        let medium = Medium {
+            wind: DVec3::ZERO,
+            density: KilogramsPerCubicMeter::new(1.225),
+            viscosity: PascalSeconds::new(1.789_4e-5),
+            sound: MetersPerSecond::new(340.3),
+        };
+        let skin = AeroShape::cuboid(size, Meters::new(0.3));
+        Some(Self { world, main, tail, engine, pilot: Pilot::cruising(height), skin, medium })
+    }
+
+    /// A shaft's speed relative to the fuselage, over the nominal.
+    fn turning(&self, shaft: JointId) -> f64 {
+        match self.world.joint_motion(shaft) {
+            Some(JointMotion::Turning { rate, .. }) => rate.value() / NOMINAL,
+            _ => 0.0,
+        }
+    }
+
+    /// What it is doing now; `None` only if its fuselage has left the world.
+    #[must_use]
+    pub fn reading(&self) -> Option<Reading> {
+        let pose = self.world.pose(self.main.carrier)?;
+        let (v, _) = self.world.velocity(self.main.carrier)?;
+        Some(Reading {
+            height: pose.position.y - SKIDS,
+            climb: v.y,
+            speed: DVec3::new(v.x, 0.0, v.z).length(),
+            pitch: kn_math::det::asin((pose.rotation * DVec3::X).y.clamp(-1.0, 1.0)),
+            rotor: self.turning(self.main.shaft),
+            engine: self.turning(self.engine),
+        })
+    }
+
+    /// One 240 Hz step: the pilot's controls, the engine's torque, the air's loads and the world's step.
+    pub fn step(&mut self) -> Option<Reading> {
+        let now = self.reading()?;
+        let pose = self.world.pose(self.main.carrier)?;
+        let motion = self.world.velocity(self.main.carrier)?;
+        let (main, pedal) = self.pilot.fly(&now, pose, motion, self.world.settings().step.value());
+        let engine = if self.pilot.phase == Phase::Cruise {
+            drive(GOVERNOR * 1.02 * NOMINAL, GOVERNOR)
+        } else {
+            drive(0.0, DRAG)
+        };
+        self.world.set_joint_drive(self.engine, engine);
+        let hub = now.height + SKIDS + MAIN.0.y;
+        let near = (hub < 4.0 * self.main.rotor.blade.radius.value()).then_some(Meters::new(hub.max(0.5)));
+        let _ = self.main.load(&mut self.world, &self.medium, &main, near);
+        let pedal = Controls { collective: pedal, ..Controls::default() };
+        let _ = self.tail.load(&mut self.world, &self.medium, &pedal, None);
+        let air = (self.medium.wind, self.medium.density, self.medium.viscosity);
+        blow_in(&mut self.world, self.main.carrier, &self.skin, air);
+        self.world.step();
+        self.reading()
+    }
+}

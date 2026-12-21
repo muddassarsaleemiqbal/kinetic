@@ -281,7 +281,9 @@ No rotor thrust is ever faked from stick inputs (`docs/catalogue/aero.md`, plan 
   As built (2026-12-18, `docs/decisions.md` §279): the core needed no change. `kn-couple-air-water`'s `RotorMount`
   steps the rotor at the carrier's motion in hub axes that ride on the carrier, reads the first blade's azimuth from
   the shaft hinge's angle each step, and puts the wrench on the leaf at the hub's centre, its moment as a couple; the
-  freewheel is one `OneWay` row on the engine's and the rotor's hinge rates. The pitch links and the non-rotating ring
+  freewheel is one `OneWay` row on the engine's and the rotor's hinge rates. A hinged rotor's blades are not a
+  gyroscope on the mast: the leaf is given `ω × N_b I_b Ω z` as the air's load, since the air swings the disc round
+  through the flapping (§491). The pitch links and the non-rotating ring
   are still to come with the swashplate part.
 
 ### 4.2 Blade Element Momentum Theory (BEMT)
@@ -468,6 +470,10 @@ Pitt–Peters's, not this curve's.
 thrust's centre wandering by up to 3 % of the radius at full depth, each axis the mean of three sines between 1.07 and
 2.91 Hz, added to the wrench and not to the inflow; the AERO-08 Gate judges them. Steady vertical autorotation matches
 the hand balance of induced and profile torque within 0.25 % of the profile torque, at 1.846 `v_h`.
+
+**As built (decision §491): AERO-08.** `kn_stress::air_water::Autorotation`, a CI test (0.7 s): at 62 kt it sinks at
+9.3 m/s with the rotor at 102–105 %, and touches down at 1.1 m/s. The pilot sets 2° of collective at the cut and then
+holds the rotor's speed with it.
 
 ### 4.6 Rotor ground effect (Cheeseman–Bennett)
 

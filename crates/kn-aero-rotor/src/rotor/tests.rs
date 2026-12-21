@@ -393,3 +393,17 @@ fn the_vortex_ring_shakes_the_thrust_and_only_there() {
     let (mean, rms, x) = shake(2.2 * 2.85);
     assert!(rms < 1.0e-6 * mean, "{rms} N at {x}");
 }
+
+/// A flap spring pushes back on the hub (Newton's third law): a still articulated rotor with its first blade, at the
+/// hub's aft, held 0.1 rad up against 2 kN·m/rad and no air to speak of, lifts the hub's aft side with 200 N·m, less
+/// the 0.03 % the blade has sprung back by the middle of a 0.1 ms step.
+#[test]
+fn a_flap_spring_pushes_on_the_hub() {
+    let base = light(Hub::Articulated);
+    let rotor = Rotor { spring: NewtonMetersPerRadian::new(2_000.0), precone: Radians::new(0.0), ..base };
+    let mut state = State::new(&rotor);
+    state.flaps[0].angle = 0.1;
+    let motion = Motion { density: KilogramsPerCubicMeter::new(1e-12), ..hover(0.0) };
+    let moment = state.step(&rotor, &motion, &collective(0.0), Seconds::new(1e-4)).moment;
+    assert!((moment - DVec3::NEG_Y * 200.0).length() < 0.2, "{moment}");
+}

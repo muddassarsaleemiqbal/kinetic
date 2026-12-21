@@ -14,10 +14,17 @@
 //! air's torque on the shaft thus slows the leaf alone, and the hub's forces and moments reach the carrier through
 //! the hinge.
 //!
+//! A hinged rotor's blades hand the hub no gyroscopic moment. When the carrier pitches at `ω`, a leaf rigid on its shaft
+//! needs `ω × N_b I_b Ω` to swing its spin round with it, and takes it from the carrier; blades on flap or teeter
+//! hinges take it from the air, by flapping (their equation carries that very term, `kn_aero_rotor`), and hinges pass
+//! no moment on. So for [`Hub::Articulated`] and [`Hub::Teetering`] the leaf is given the blades' share as a load of
+//! the air's, read at the coming step's middle, where the core reads the leaf's own; a rigid rotor's blades stay a
+//! gyroscope.
+//!
 //! A freewheel ([`freewheel`]) joins an engine's shaft to the rotor's as one row on the two hinges' rates, which
 //! reads neither's angle: the engine drives the rotor, and the rotor overruns it once the engine slows or stops.
 
-use kn_aero_rotor::{Controls, Motion, Rotor, State};
+use kn_aero_rotor::{Controls, Hub, Motion, Rotor, State};
 use kn_aero_surface::Wrench;
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, JointMotion, Pose, RowSide, World};
@@ -91,7 +98,13 @@ impl RotorMount {
         };
         self.state.azimuth = Radians::new((angle.value() + self.phase.value()).rem_euclid(core::f64::consts::TAU));
         let wrench = self.state.step(&self.rotor, &motion, controls, dt);
-        apply(world, self.leaf, hub.position, hub.rotation * wrench.force, hub.rotation * wrench.moment);
+        let hinged = match self.rotor.hub {
+            Hub::Rigid => 0.0,
+            Hub::Articulated | Hub::Teetering => f64::from(self.rotor.blade.count) * self.rotor.inertia.value(),
+        };
+        let middle = turning + acceleration * (0.5 * dt.value());
+        let precession = middle.cross(DVec3::Z * (hinged * rate.value()));
+        apply(world, self.leaf, hub.position, hub.rotation * wrench.force, hub.rotation * (wrench.moment + precession));
         self.last = wrench;
         true
     }

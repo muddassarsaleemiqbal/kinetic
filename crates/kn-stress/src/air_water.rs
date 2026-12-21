@@ -8,6 +8,7 @@ mod aero;
 mod aircraft;
 mod airfield;
 mod airframe;
+mod autorotation;
 pub mod bench;
 mod boat;
 mod budget;
@@ -31,6 +32,7 @@ mod wheel;
 
 pub use aircraft::Aircraft;
 pub use airfield::{Airfield, aw5};
+pub use autorotation::Autorotation;
 pub use boat::{Boat, Class};
 pub use budget::{AirWaterBudget, AirWaterKind};
 pub use coast::{COAST, aw6};
