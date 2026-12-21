@@ -19772,3 +19772,25 @@ at Savitsky's trim to 0.006° and slams at up to 180 kPa in 0.4 m head waves; a 
 one after it has gone by; the holed undivided barge capsizes within seven minutes and its twin floats level with 5 m³ in one
 room; the stock truck locks its crank in the river and the one with the snorkel drives out. Seen on screen through the
 agent player with a software renderer.
+
+## 507. The sea on the graphics card is the sea the boats float on, within 10 µm (plan 1.24, `air-water-hydro.md` §1.2) (2026-12-21)
+
+**Context.** The renderer will draw the ocean from its own transform on the graphics card, in f32. A transposed axis, a
+flipped sign of `ωt` or a lost conjugate would float every boat off the drawn waves, so `air-water.md` §9.1 asks for a
+frame computed on the card, read back and compared, before the renderer is built on it.
+
+**Decision.** The check is a compute pass kept inside the air-and-water lab (`kn-lab-air-water`'s `gpu` and `ocean.wgsl`),
+as `roadmap.md` has it: the first code on the card before Phase 2.
+- **Amplitudes are handed over, not drawn again.** The design has both sides draw `h₀` from the same counter noise. The
+  card has no f64 and WGSL promises little of its logarithm and sine, so a second Gaussian draw would differ in its last
+  digits. `Band::waves` gives the simulation's own numbers, 64 KB a band.
+- **The phase starts from a base time.** An hour in, `ωt` is some 10⁴ rad and f32 keeps three decimals of it. The
+  simulation turns `h₀` to a base time in f64, every 64 s of its own time, and the card adds only the time since.
+- **One transform gives three fields:** the elevation and the x displacement as one complex grid's real and imaginary
+  parts, the z displacement in a second, side by side in a `vec4`. Rows and columns are radix-2 in workgroup memory, up
+  to 256 long, with the turns uploaded: WGSL's own sine is promised to only 2⁻¹¹.
+
+**Effect.** `test_ocean_parity`, the Force 8 storm on both 64 × 64 bands: 1 µm apart at the start, 10 µm at 64 s and
+7 µm two hours in, under crests of 4 m, against the 1 mm allowed; the displacement likewise. Run here on Mesa's software
+Vulkan; the Mac's Metal has not run it yet. A machine with no graphics card at all prints that it checked nothing.
+`G` in the lab does the same on the scene's sea as it stands and shows the gap on the panel.

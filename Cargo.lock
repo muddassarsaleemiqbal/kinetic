@@ -3964,6 +3964,8 @@ dependencies = [
  "kn-physics",
  "kn-shell",
  "kn-stress",
+ "kn-units",
+ "kn-water-surface",
 ]
 
 [[package]]

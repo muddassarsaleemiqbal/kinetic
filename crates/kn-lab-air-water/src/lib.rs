@@ -16,6 +16,8 @@
 //! - **Bench 6, the monster scenes** (`6`, where the lab opens, on the aircraft): `Tab` the next (the boats, the ship,
 //!   the helicopters, the trucks, the aircraft, the coast); `[` and `]` halve and double its scale (1 to 8 times; the
 //!   ship, the trucks and the coast to 2).
+//!   `G`, over a scene with a sea, works the same sea out on the graphics card and shows how far it lies from the one
+//!   the boats float on ([`gpu`]).
 //! - `R` builds the bench again; `Space` pauses. The camera flies as in the other labs (WASD, the right mouse button
 //!   held to look, Q and E, Shift) and goes along with a craft under way.
 //! - **Stepping:** every frame runs one 60 fps frame of the bench in full (four steps at 240 Hz), so the frame rate
@@ -27,9 +29,10 @@
 //!   colour, shared; a bench's loose parts, a hull's own shell and the water around it from where the bench has them;
 //!   the monster scenes' sea each frame, the ridge the aircraft fly over and the trucks' road with its ford and puddles.
 //!
-//! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, `kn-physics` and
-//! `kn-math`.
+//! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, `kn-physics`,
+//! `kn-math`, `kn-units` and, for the ocean's own amplitudes, `kn-water-surface`.
 
+mod gpu;
 mod look;
 mod panel;
 mod plugin;

@@ -13,6 +13,8 @@ kn-math.workspace = true
 kn-physics.workspace = true
 kn-shell.workspace = true
 kn-stress.workspace = true
+kn-units.workspace = true
+kn-water-surface.workspace = true
 
 [lints]
 workspace = true

@@ -26,7 +26,40 @@ pub struct Band {
     depth: Option<f64>,
 }
 
+/// One bin's wave as the renderer's graphics card takes it ([`Band::waves`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wave {
+    /// `h₀(k) e^(iωT)` at the base time `T`: the part running along `−k̂`.
+    pub along: Complex,
+    /// `conj(h₀(−k)) e^(−iωT)`: the part running along `+k̂`.
+    pub against: Complex,
+    /// `coth(kh) k̂`: the horizontal displacement is `i coth(kh) k̂ h`.
+    pub tilt: [f64; 2],
+    /// `ω`, rad/s.
+    pub omega: f64,
+}
+
 impl Band {
+    /// Every bin's wave at the base time `base`, first axis fastest, for the renderer to carry on from in f32 (§1.2's
+    /// shared contract): `h(k, base + s) = along e^(iωs) + against e^(−iωs)`, whose un-normalised inverse transform is
+    /// the surface.
+    #[must_use]
+    pub fn waves(&self, base: Seconds) -> Vec<Wave> {
+        let n = self.cells;
+        (0..n * n)
+            .map(|b| {
+                let (own, other, bin) = self.bin(b);
+                let omega = self.omega.get(b).copied().unwrap_or(0.0);
+                Wave {
+                    along: own * Complex::polar(1.0, omega * base.value()),
+                    against: other.conj() * Complex::polar(1.0, -omega * base.value()),
+                    tilt: bin.unit.map(|u| u * bin.lift),
+                    omega,
+                }
+            })
+            .collect()
+    }
+
     /// The band numbered `index`, keeping wavenumbers in `(keep.0, keep.1]`, its amplitudes keyed by `seed`.
     #[must_use]
     pub fn new(

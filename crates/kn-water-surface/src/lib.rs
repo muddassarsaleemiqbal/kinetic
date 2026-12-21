@@ -16,6 +16,6 @@ pub mod spectrum;
 pub mod water;
 
 pub use dispersion::{frequency, group_speed, wavenumber};
-pub use ocean::{Band, Frame, Ocean, OceanFrame, Surface};
+pub use ocean::{Band, Frame, Ocean, OceanFrame, Surface, Wave};
 pub use spectrum::{SeaState, pierson_moskowitz, pierson_moskowitz_peak, spreading};
 pub use water::{Lake, Reach, Station, Tide, Water, WaterKind, WaterQuery, WaterSample, manning, sample_water};

@@ -4,8 +4,10 @@
 use std::time::Instant;
 
 use bevy::prelude::*;
+use bevy::render::renderer::{RenderDevice, RenderQueue};
 use kn_stress::air_water::{AirWaterKind, AirWaterScene, FleetSplit};
 
+use crate::gpu::{self, Gap};
 use crate::look::Drawn;
 use crate::rig::{Rig, STATIONS};
 use crate::scenery::Scenery;
@@ -27,6 +29,8 @@ pub(crate) struct Lab {
     pub(crate) scale: u32,
     /// The last frames' times, oldest first.
     pub(crate) frames: Vec<FleetSplit>,
+    /// The last check of the sea on the graphics card: the time it was made at, s, and what it found.
+    pub(crate) parity: Option<(f64, Result<Gap, String>)>,
     /// Asked to build the bench again.
     rebuild: bool,
     /// Its bodies are drawn.
@@ -56,6 +60,7 @@ impl Lab {
             kind,
             scale: 1,
             frames: Vec::new(),
+            parity: None,
             rebuild: false,
             drawn: false,
             laid: false,
@@ -148,6 +153,7 @@ pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Clear
     }
     lab.rig = Rig::build((lab.bench, lab.station), lab.wind, (lab.kind, lab.scale));
     lab.frames.clear();
+    lab.parity = None;
     lab.rebuild = false;
     lab.drawn = false;
     lab.laid = false;
@@ -168,5 +174,27 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
     lab.frames.push(split);
     if lab.frames.len() > WINDOW {
         lab.frames.remove(0);
+    }
+}
+
+/// `G`: the scene's sea at this moment worked out on the graphics card and set against the simulation's.
+pub(crate) fn check_sea(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut lab: ResMut<Lab>,
+    device: Res<RenderDevice>,
+    queue: Res<RenderQueue>,
+) {
+    if !keys.just_pressed(KeyCode::KeyG) {
+        return;
+    }
+    let found = match &lab.rig {
+        Rig::Scene(scene) => scene.sea().map(|sea| {
+            let now = scene.now();
+            (now.value(), gpu::compare((&device, &queue), sea.ocean(), now))
+        }),
+        _ => None,
+    };
+    if found.is_some() {
+        lab.parity = found;
     }
 }

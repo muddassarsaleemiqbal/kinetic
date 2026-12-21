@@ -474,7 +474,8 @@ Each sub-step lands with its CI validation cases green and zero open bugs before
 1. **CPU–GPU ocean FFT phase or indexing mismatch:** A transposed axis, swapped sign in $\omega t$, or different
    conjugate-symmetry convention between Rust `kn-water-surface` and WGSL compute shaders would make boats bob out of
    phase with rendered waves. *Mitigation:* Share one spectral test vector (`test_ocean_parity`) that reads back a GPU
-   frame in `--lab air-water` and asserts `max |η_CPU - η_GPU| < 1e-3 m` across all 4,096 Band-0/Band-1 texels.
+   frame in `--lab air-water` and asserts `max |η_CPU - η_GPU| < 1e-3 m` across all 4,096 Band-0/Band-1 texels. *Built
+   (`decisions.md` §507): 10 µm at most; `G` in the lab runs it on the scene's own sea.*
 2. **Stiff added-mass + contact coupling (grounded ship in waves):** When a hull carries large `AddedInertia` while
    simultaneously grounding on rocky seabed contacts in `kn-physics`, contact rows must read the combined articulated
    inertia $\mathbf{I}^A + \mathbf{M}_A(\infty)$ consistently so seabed impacts do not inject energy. *Mitigation:*

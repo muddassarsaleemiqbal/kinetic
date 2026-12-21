@@ -6,12 +6,13 @@ use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_stress::air_water::{AirWaterScene, Scene};
 
+use crate::gpu;
 use crate::readouts;
 use crate::rig::Rig;
 use crate::sim::Lab;
 
 /// Lines the panel holds.
-const LINES: usize = 9;
+const LINES: usize = 10;
 pub(crate) const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
 pub(crate) const RED: Color = Color::srgb(1.0, 0.4, 0.35);
 pub(crate) const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
@@ -96,7 +97,17 @@ fn scene_lines(lab: &Lab, scene: &Scene) -> Vec<(String, Color)> {
     }
     let height = scene.significant_height().value();
     if scene.sea().is_some() {
-        out.push((format!("sea: significant wave height {height:.2} m\n"), PLAIN));
+        out.push((format!("sea: significant wave height {height:.2} m (G checks it on the graphics card)\n"), PLAIN));
+    }
+    if let Some((at, found)) = &lab.parity {
+        out.push(match found {
+            Ok(gap) => {
+                let (height, shift) = (1e6 * gap.height, 1e6 * gap.shift);
+                let text = format!("at {at:.1} s the card's sea is within {height:.1} um up, {shift:.1} um across\n");
+                (text, if gap.height.max(gap.shift) <= gpu::ALLOWED { GREEN } else { RED })
+            }
+            Err(e) => (format!("the card's sea: {e}\n"), RED),
+        });
     }
     let tally = scene.tally();
     out.push((

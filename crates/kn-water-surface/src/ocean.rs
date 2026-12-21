@@ -16,7 +16,7 @@
 mod band;
 mod frame;
 
-pub use band::{Band, Frame};
+pub use band::{Band, Frame, Wave};
 pub use frame::{OceanFrame, Surface};
 
 use kn_math::Complex;

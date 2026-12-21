@@ -19,6 +19,7 @@ impl Plugin for AirWaterLabPlugin {
                 (
                     camera::fly,
                     sim::keys,
+                    sim::check_sea,
                     sim::rebuild,
                     look::draw,
                     props::lay,

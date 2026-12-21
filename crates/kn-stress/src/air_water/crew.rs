@@ -39,6 +39,12 @@ impl Sea {
         Self { ocean, frame, wavenumber: peak * peak / GRAVITY, wind }
     }
 
+    /// Its ocean.
+    #[must_use]
+    pub const fn ocean(&self) -> &Ocean {
+        &self.ocean
+    }
+
     /// Its surface at the last 60 Hz frame.
     #[must_use]
     pub const fn frame(&self) -> &OceanFrame {

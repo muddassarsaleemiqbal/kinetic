@@ -36,19 +36,10 @@ impl Band {
     #[must_use]
     pub fn frame(&self, t: Seconds) -> Frame {
         let n = self.cells;
-        let dk = 2.0 * core::f64::consts::PI / self.size;
         let mut spectra: [Vec<Complex>; 7] = core::array::from_fn(|_| Vec::with_capacity(n * n));
         for b in 0..n * n {
-            let (i, j) = (b % n, b / n);
-            let mirror = (n - i) % n + n * ((n - j) % n);
-            let own = self.amplitude.get(b).copied().unwrap_or(Complex::ZERO);
-            let other = self.amplitude.get(mirror).copied().unwrap_or(Complex::ZERO);
+            let (own, other, bin) = self.bin(b);
             let omega = self.omega.get(b).copied().unwrap_or(0.0);
-            let k = match (wave(i, n), wave(j, n)) {
-                (Some(a), Some(c)) => [a * dk, c * dk],
-                _ => [0.0; 2],
-            };
-            let bin = Bin::new(k, self.depth);
             let a = own * Complex::polar(1.0, omega * t.value());
             let c = other.conj() * Complex::polar(1.0, -omega * t.value());
             let h = a + c;
@@ -72,14 +63,29 @@ impl Band {
         });
         Frame { size: self.size, cells: n, height, shift: [sx, sz], rise, flow: [fx, fz], lift }
     }
+
+    /// Bin `b`'s own `h₀(k)`, its mirror's `h₀(−k)`, and its direction and depth factor.
+    pub(super) fn bin(&self, b: usize) -> (Complex, Complex, Bin) {
+        let n = self.cells;
+        let dk = 2.0 * core::f64::consts::PI / self.size;
+        let (i, j) = (b % n, b / n);
+        let mirror = (n - i) % n + n * ((n - j) % n);
+        let own = self.amplitude.get(b).copied().unwrap_or(Complex::ZERO);
+        let other = self.amplitude.get(mirror).copied().unwrap_or(Complex::ZERO);
+        let k = match (wave(i, n), wave(j, n)) {
+            (Some(a), Some(c)) => [a * dk, c * dk],
+            _ => [0.0; 2],
+        };
+        (own, other, Bin::new(k, self.depth))
+    }
 }
 
 /// A bin's direction and depth factor.
-struct Bin {
+pub(super) struct Bin {
     /// `k̂`, zero for the mean.
-    unit: [f64; 2],
+    pub(super) unit: [f64; 2],
     /// `coth(kh)`, 1 in deep water, 0 for the mean.
-    lift: f64,
+    pub(super) lift: f64,
 }
 
 impl Bin {

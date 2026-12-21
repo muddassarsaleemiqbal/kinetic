@@ -59,6 +59,10 @@ desync floating boats from the drawn surface. Kinetic solves this with a **two-b
 - **Exact agreement:** Both CPU and GPU derive identical initial Fourier amplitudes $\tilde{h}_0(\mathbf{k})$ from the
   same `(world_seed, U_10, fetch, wind_dir, swell_params)` using an explicit deterministic counter PRNG (`Philox`) and
   advance phase strictly by $\omega(k) \cdot t_{\text{sim}}$ (never wall-clock time!).
+  *As built (plan 1.24, `decisions.md` §507):* `Band::waves` hands the card each bin's `h₀` turned to a base time in f64
+  and its `ω` and tilt; `--lab air-water`'s compute pass (`ocean.wgsl`) evolves and transforms both 64 × 64 bands in f32
+  and lies within 10 µm of the CPU's surface two hours in. Bands of 256 × 256 and the ripples are the renderer's, with
+  Phase 2.
 - **CPU cost (M4):** Two $64 \times 64$ real-output 2D radix-2 Cooley–Tukey IFFTs (plus horizontal Gerstner
   displacement $(D_x, D_z)$, surface velocity $(\dot{\eta}, u_w, w_w)$ and vertical orbital acceleration $\ddot{\eta}$)
   run at **60 Hz** (every 4th physics step, with Hermite temporal interpolation at 240 Hz using exact $(\eta, \dot{\eta}, \ddot{\eta})$!).
