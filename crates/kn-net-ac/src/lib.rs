@@ -18,6 +18,7 @@ mod monitor;
 mod motor;
 mod phase;
 mod rcd;
+mod rectifier;
 mod soft_starter;
 mod source;
 mod transformer;
@@ -33,6 +34,7 @@ pub use monitor::InsulationMonitor;
 pub use motor::{InductionMotor, MotorCircuit};
 use phase::phase;
 pub use rcd::ResidualCurrentDevice;
+pub use rectifier::Rectifier;
 pub use soft_starter::SoftStarter;
 pub use source::Source;
 pub use transformer::Transformer;
@@ -41,6 +43,8 @@ pub use transformer::Transformer;
 mod cost_tests;
 #[cfg(test)]
 mod earth_tests;
+#[cfg(test)]
+mod flux_tests;
 #[cfg(test)]
 mod motor_tests;
 #[cfg(test)]

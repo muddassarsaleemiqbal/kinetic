@@ -19,13 +19,18 @@
 //! - **The shaft:** a mechanical port. At a fixed slip the motor is linear in its terminal voltages, so it stamps
 //!   exactly and the network's own port linearisation gives its damping `−∂τ/∂ω` with the supply's answer in it.
 //!
-//! Not modelled: deep-bar or double-cage rotors (`R₂'` and `X₂'` fixed), saturation, and the rotor flux's transient
-//! (the third-order model `machines-electric.md` §3.1 asks for above about 5 kW, EM-06; plan 1.19's).
+//! - **The rotor's flux** follows its circuit at once, or, for a motor above about 5 kW, is a state of its own
+//!   ([`InductionMotor::with_rotor_flux`], `motor/flux.rs`; EM-06).
+//!
+//! Not modelled: deep-bar or double-cage rotors (`R₂'` and `X₂'` fixed), saturation, the stator's own transient.
+
+mod flux;
 
 use kn_math::Complex;
 use kn_units::{Amps, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, Watts};
 
 use super::phase;
+use flux::Flux;
 use kn_net_core::stamp::{add, at};
 use kn_net_core::{Ctx, Element, Node, PortKind};
 
@@ -100,6 +105,8 @@ pub struct InductionMotor {
     copper: f64,
     rotor_copper: f64,
     core: f64,
+    /// Its rotor's flux, if it is a state.
+    flux: Option<Flux>,
 }
 
 impl InductionMotor {
@@ -119,6 +126,7 @@ impl InductionMotor {
             copper: 0.0,
             rotor_copper: 0.0,
             core: 0.0,
+            flux: None,
         }
     }
 
@@ -177,10 +185,23 @@ impl InductionMotor {
         (self.zero(omega), self.sequence(s, omega), self.sequence(2.0 - s, omega))
     }
 
-    /// The circulant's three entries: `Y_abc[j][k] = c[(j − k) mod 3]`.
-    fn circulant(&self, omega: f64) -> [Complex; 3] {
-        let (y0, f, b) = self.sequences(omega);
-        core::array::from_fn(|d| (y0 + f.y * phase(d) + b.y * phase(d).conj()).scale(1.0 / 3.0))
+    /// The windings' line: the admittance circulant's three entries, `Y_abc[j][k] = c[(j − k) mod 3]`, and the
+    /// currents its rotor's flux drives by itself, from each winding's start to its end.
+    fn line(&self, ctx: &Ctx) -> ([Complex; 3], [Complex; 3]) {
+        let omega = ctx.omega.value();
+        let circulant = |y0: Complex, f: Complex, b: Complex| {
+            core::array::from_fn(|d| (y0 + f * phase(d) + b * phase(d).conj()).scale(1.0 / 3.0))
+        };
+        let Some(flux) = self.flux else {
+            let (y0, f, b) = self.sequences(omega);
+            return (circulant(y0, f.y, b.y), [Complex::ZERO; 3]);
+        };
+        let [f, b] = self.laws(ctx);
+        let [from_f, from_b] = flux.parts();
+        let y = |law: &flux::Law| law.carry(Complex::ZERO, Complex::ONE).stator;
+        let (jf, jb) = (f.carry(from_f, Complex::ZERO).stator, b.carry(from_b, Complex::ZERO).stator);
+        let driven = core::array::from_fn(|k| jf * phase(k) + jb * phase(k).conj());
+        (circulant(self.zero(omega), y(&f), y(&b)), driven)
     }
 
     /// The winding voltages `U_k = v_k − v_{k+3}`.
@@ -196,12 +217,36 @@ impl InductionMotor {
         (f, r)
     }
 
-    /// The air-gap torque at winding voltages `u`.
-    fn torque_at(&self, omega: f64, u: &[Complex; 3]) -> f64 {
-        let (_, f, b) = self.sequences(omega);
+    /// The air-gap torque at winding voltages `u` (over the step, its mean).
+    fn torque_at(&self, ctx: &Ctx, u: &[Complex; 3]) -> f64 {
         let (uf, ub) = Self::components(u);
+        if let Some(flux) = self.flux {
+            let ([f, b], [from_f, from_b]) = (self.laws(ctx), flux.parts());
+            return 3.0 * self.pole_pairs() * (f.torque(from_f, uf) - b.torque(from_b, ub));
+        }
+        let omega = ctx.omega.value();
+        let (_, f, b) = self.sequences(omega);
         let gap = |seq: &Sequence, u: Complex| (u * seq.gap).norm_sqr() * seq.rotor.re;
         3.0 * self.pole_pairs() / kn_math::det::max(omega.abs(), OMEGA_FLOOR) * (gap(&f, uf) - gap(&b, ub))
+    }
+
+    /// Commits the rotor's flux at winding voltages `u`, or finds its circuit's: the rotor copper's and the core's
+    /// loss.
+    fn turn_flux(&mut self, ctx: &Ctx, u: &[Complex; 3]) -> (f64, f64) {
+        let (uf, ub) = Self::components(u);
+        let (rotor, gap) = if let Some(flux) = self.flux {
+            let ([f, b], [from_f, from_b]) = (self.laws(ctx), flux.parts());
+            let (f, b) = (f.carry(from_f, uf), b.carry(from_b, ub));
+            self.flux = Some(Flux::of([f.flux, b.flux]));
+            ([f.rotor, b.rotor], [f.gap, b.gap])
+        } else {
+            let (_, f, b) = self.sequences(ctx.omega.value());
+            let (ef, eb) = (uf * f.gap, ub * b.gap);
+            ([ef * f.rotor, eb * b.rotor], [ef, eb])
+        };
+        let square = |[f, b]: [Complex; 2]| 3.0 * (f.norm_sqr() + b.norm_sqr());
+        let core = self.circuit.rc.map_or(0.0, |r| 1.0 / r.value());
+        (square(rotor) * self.circuit.r2.value(), square(gap) * core)
     }
 
     /// Each winding's current (RMS), from its start to its end.
@@ -246,9 +291,9 @@ impl InductionMotor {
         RadiansPerSecond::new(self.rate)
     }
 
-    fn currents_at(&self, omega: f64, u: &[Complex; 3]) -> [Complex; 3] {
-        let c = self.circulant(omega);
-        core::array::from_fn(|j| (0..3).fold(Complex::ZERO, |s, k| s + at(&c, (j + 3 - k) % 3) * at(u.as_slice(), k)))
+    fn currents_at(&self, ctx: &Ctx, u: &[Complex; 3]) -> [Complex; 3] {
+        let (c, driven) = self.line(ctx);
+        core::array::from_fn(|j| (0..3).fold(at(&driven, j), |s, k| s + at(&c, (j + 3 - k) % 3) * at(u.as_slice(), k)))
     }
 }
 
@@ -258,11 +303,10 @@ impl Element<Complex> for InductionMotor {
     }
 
     fn eval(&self, ctx: &Ctx, v: &[Complex], flows: &mut [Complex], jac: &mut [Complex]) {
-        let omega = ctx.omega.value();
-        let c = self.circulant(omega);
+        let (c, driven) = self.line(ctx);
         let u = Self::windings(v);
         for j in 0..3 {
-            let mut i = Complex::ZERO;
+            let mut i = at(&driven, j);
             for k in 0..3 {
                 let y = at(&c, (j + 3 - k) % 3);
                 i += y * at(u.as_slice(), k);
@@ -277,34 +321,26 @@ impl Element<Complex> for InductionMotor {
         }
     }
 
-    // Its commit is a function of its potentials, its rate and the step alone.
+    // Its commit is a function of its potentials, its rate and the step alone, unless its flux is a state.
     fn steady(&self) -> bool {
-        true
+        self.flux.is_none()
     }
 
-    // Exact latency: its stamp reads its rate; its circuit is fixed between temperature changes.
+    // Exact latency: its stamp reads its rate, and its flux if that is a state; its circuit is fixed between
+    // temperature changes.
     fn stamp_key(&self) -> Option<u64> {
-        Some(self.rate.to_bits() ^ self.hot.to_bits().rotate_left(17))
+        self.flux.is_none().then(|| self.rate.to_bits() ^ self.hot.to_bits().rotate_left(17))
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[Complex]) {
-        let omega = ctx.omega.value();
         let u = Self::windings(v);
-        self.currents = self.currents_at(omega, &u);
-        self.torque = self.torque_at(omega, &u);
-        self.slip = self.slip_at(omega);
+        self.currents = self.currents_at(ctx, &u);
+        self.torque = self.torque_at(ctx, &u);
+        self.slip = self.slip_at(ctx.omega.value());
         self.input = u.iter().zip(&self.currents).fold(Complex::ZERO, |s, (&u, &i)| s + u * i.conj());
-        let (_, f, b) = self.sequences(omega);
-        let (uf, ub) = Self::components(&u);
         let r1 = self.circuit.r1.value() * self.hot;
         self.copper = self.currents.iter().map(|i| i.norm_sqr() * r1).sum();
-        let rotor = |seq: &Sequence, u: Complex| {
-            let e = u * seq.gap;
-            3.0 * (e * seq.rotor).norm_sqr() * self.circuit.r2.value()
-        };
-        self.rotor_copper = rotor(&f, uf) + rotor(&b, ub);
-        let rc = self.circuit.rc.map_or(0.0, |r| 1.0 / r.value());
-        self.core = 3.0 * rc * ((uf * f.gap).norm_sqr() + (ub * b.gap).norm_sqr());
+        (self.rotor_copper, self.core) = self.turn_flux(ctx, &u);
     }
 
     fn port(&self) -> Option<PortKind> {
@@ -321,6 +357,6 @@ impl Element<Complex> for InductionMotor {
     }
 
     fn effort(&self, ctx: &Ctx, v: &[Complex]) -> f64 {
-        self.torque_at(ctx.omega.value(), &Self::windings(v))
+        self.torque_at(ctx, &Self::windings(v))
     }
 }

@@ -14,6 +14,16 @@
 //! The field is fed from the bus through the regulator, whose duty is proportional to its error from
 //! `V_reg = 14.4 V − 24 mV/K (T − 25 °C)` (12 V: −4 mV/K a cell, the design's) and is sampled once a step; the field
 //! winding moves by its exact RL step. The shaft feels `−k Φ I` (the converted power `E I` over `ω`).
+//!
+//! **A failed diode** ([`DiodeFault`]) is stated against the six-diode bridge switched in time (the machine's star
+//! behind its resistance and reactance, a 14.4 V bus, 1,000 to 6,000 rpm; `docs/decisions.md`):
+//! - *Open:* the phase gives only its other half-wave. The share of its current left is
+//!   `1 − ½ e^(−(e − 1)/1.4)` of the healthy one's, `e` the EMF over the bus and two drops, within 3 points: a third
+//!   lost at a fast idle, little at speed, where the reactance keeps the other phases conducting.
+//! - *Shorted:* the phase is tied to B+, so the other two short through it every turn: about a seventh of the output
+//!   is left, and the short's current `E/Z` heats the stator and the good diodes, and drags the shaft, whatever the
+//!   bus takes. Stopped, the battery feeds the field back through it (the bridge's field diodes and the regulator),
+//!   a few amperes that flatten it overnight.
 
 use kn_units::{Amps, Henries, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, VoltSecondsPerRadian, Volts};
 
@@ -24,6 +34,18 @@ use crate::machine::{Saturation, zoh};
 
 /// The smoothing of the bridge's cut-off, A.
 const SMOOTH: f64 = 0.01;
+
+/// What is left of the output with a diode shorted.
+const SHORTED: f64 = 0.15;
+
+/// A diode of the bridge failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum DiodeFault {
+    /// Burnt open.
+    Open,
+    /// Failed short.
+    Shorted,
+}
 
 /// A vehicle alternator.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -48,6 +70,12 @@ pub struct Alternator {
     field_current: f64,
     duty: f64,
     current: f64,
+    fault: Option<DiodeFault>,
+    /// The bus's voltage and the bridge's current at the last commit.
+    bus: f64,
+    given: f64,
+    /// What it takes from the battery through a shorted diode, stopped, A.
+    drain: f64,
 }
 
 impl Alternator {
@@ -77,7 +105,22 @@ impl Alternator {
             field_current: 0.0,
             duty: 0.0,
             current: 0.0,
+            fault: None,
+            bus: 14.4,
+            given: 0.0,
+            drain: 0.0,
         }
+    }
+
+    /// Fails one of its bridge's diodes, or puts in a sound bridge.
+    pub fn set_diode_fault(&mut self, fault: Option<DiodeFault>) {
+        self.fault = fault;
+    }
+
+    /// Its bridge's failed diode, if one has.
+    #[must_use]
+    pub const fn diode_fault(&self) -> Option<DiodeFault> {
+        self.fault
     }
 
     /// Sets the regulator's temperature (its set point follows).
@@ -98,16 +141,40 @@ impl Alternator {
         Volts::new(self.k.value() * phi * self.rate.abs() - 2.0 * self.diode.value())
     }
 
-    /// Its output current at bus voltage `v`, and the current's slope in `v` (negative).
-    fn output(&self, v: f64) -> (f64, f64) {
+    /// The stator's impedance as the bus sees it, Ω.
+    fn impedance(&self) -> f64 {
         let (r, l) = (self.stator.0.value(), self.stator.1.value());
         let x = self.poles * self.rate * l;
-        let z = kn_math::det::sqrt(r * r + x * x);
-        let (i, slope) = soft_positive((self.rectified().value() - v) / z, SMOOTH);
-        (i, -slope / z)
+        kn_math::det::sqrt(r * r + x * x)
     }
 
-    /// Its output current.
+    /// Its output current at bus voltage `v`, and the current's slope in `v` (negative).
+    fn output(&self, v: f64) -> (f64, f64) {
+        let z = self.impedance();
+        let (i, slope) = soft_positive((self.rectified().value() - v) / z, SMOOTH);
+        // A failed diode's share is taken at the bus's last voltage.
+        let share = match self.fault {
+            None => 1.0,
+            Some(DiodeFault::Shorted) => SHORTED,
+            Some(DiodeFault::Open) => {
+                let drops = 2.0 * self.diode.value();
+                let e = (self.rectified().value() + drops) / kn_math::det::max(self.bus + drops, 1e-3);
+                1.0 - 0.5 * kn_math::det::exp(-kn_math::det::max(e - 1.0, 0.0) / 1.4)
+            }
+        };
+        (share * i, -share * slope / z)
+    }
+
+    /// The power a shorted diode's loop burns in the stator and the good diodes, W: `I² R + 2 V_d I` at `I = E/Z`.
+    fn short_loss(&self) -> f64 {
+        if self.fault != Some(DiodeFault::Shorted) {
+            return 0.0;
+        }
+        let i = kn_math::det::max(self.rectified().value(), 0.0) / self.impedance();
+        i * (i * self.stator.0.value() + 2.0 * self.diode.value())
+    }
+
+    /// The current it gives the bus, less what a shorted diode takes back with it stopped (then negative).
     #[must_use]
     pub const fn current(&self) -> Amps {
         Amps::new(self.current)
@@ -128,7 +195,7 @@ impl Alternator {
     /// The torque its shaft feels (against its rotation).
     #[must_use]
     pub fn torque(&self) -> NewtonMeters {
-        NewtonMeters::new(self.drag(self.current))
+        NewtonMeters::new(self.drag(self.given))
     }
 
     /// Its shaft speed.
@@ -140,7 +207,8 @@ impl Alternator {
     fn drag(&self, current: f64) -> f64 {
         let (phi, _) = self.field.2.flux(self.field_current);
         let sign = if self.rate < 0.0 { -1.0 } else { 1.0 };
-        -sign * self.k.value() * phi * current
+        let short = self.short_loss() / kn_math::det::max(self.rate.abs(), 1.0);
+        -sign * (self.k.value() * phi * current + short)
     }
 }
 
@@ -160,12 +228,15 @@ impl Element<f64> for Alternator {
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         // It drives current out of B+: the flow into it there is −I, rising with the bus voltage.
         let (i, di) = self.output(at(v, 0) - at(v, 1));
-        between(flows, jac, 2, (0, 1), -i, -di);
+        between(flows, jac, 2, (0, 1), self.drain - i, -di);
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
         let bus = at(v, 0) - at(v, 1);
-        self.current = self.output(bus).0;
+        let given = self.output(bus).0;
+        self.given = given;
+        self.current = given - self.drain;
+        self.bus = bus;
         let error = self.set_point().value() - bus;
         let (kp, ki) = self.gain;
         // The integral is held where the duty saturates (anti-windup).
@@ -174,6 +245,8 @@ impl Element<f64> for Alternator {
         let (r, l, _) = self.field;
         let volts = self.duty * kn_math::det::max(bus, 0.0);
         self.field_current = zoh(self.field_current, r.value(), l.value(), ctx.dt.value(), volts).0;
+        let stopped = self.rectified().value() < bus;
+        self.drain = if self.fault == Some(DiodeFault::Shorted) && stopped { self.field_current } else { 0.0 };
     }
 
     fn port(&self) -> Option<PortKind> {

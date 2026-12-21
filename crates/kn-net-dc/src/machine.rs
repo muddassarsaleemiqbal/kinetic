@@ -1,5 +1,5 @@
-//! Brushed DC machines with wound or permanent fields (`machines-electric.md` §2.1): permanent-magnet, series and
-//! shunt, with saturation, brush drop, winding temperature and exact exponential (zero-order-hold) RL steps.
+//! Brushed DC machines with wound or permanent fields (`machines-electric.md` §2.1): permanent-magnet, series, shunt
+//! and compound, with saturation, brush drop, winding temperature and exact exponential (zero-order-hold) RL steps.
 //!
 //! The armature loop (Hughes & Drury, *Electric Motors and Drives*, 5th ed., ch. 3; Fitzgerald, Kingsley & Umans,
 //! *Electric Machinery*, 6th ed., ch. 7):
@@ -10,7 +10,9 @@
 //! ```
 //!
 //! A series machine's field carries the armature current (`R` and `L` are both windings'); a shunt machine's field
-//! has terminals of its own. Over a step each RL loop moves exactly as it would under its end-of-step driving voltage
+//! has terminals of its own; a compound machine has both, on one pole: `Φ(i_sh ± (N_se/N_sh) i_a)`, the series turns
+//! helping the shunt's (cumulative: the flux and the torque rise with load and the speed sags) or fighting them
+//! (differential: the speed holds or rises, until more current makes no more torque). Over a step each RL loop moves exactly as it would under its end-of-step driving voltage
 //! held (Franklin, Powell & Workman, *Digital Control of Dynamic Systems*, §4.3): `i' = α i + (1 − α) V / R` with
 //! `α = e^(−R Δt / L)`, so an armature whose `L/R` is under a step (a starter's, about 2 ms) takes its first step's
 //! current whole, where backward Euler lags it by up to a half (`validation.md` DC-05). The brush drop and the
@@ -72,6 +74,19 @@ pub enum Field {
         /// Its flux curve.
         saturation: Saturation,
     },
+    /// A shunt field on terminals of its own and a series field carrying the armature current, on the same poles.
+    Compound {
+        /// The shunt field's resistance at 20 °C.
+        resistance: Ohms,
+        /// The shunt field's inductance.
+        inductance: Henries,
+        /// The series field's resistance at 20 °C and its inductance.
+        series: (Ohms, Henries),
+        /// The series field's turns over the shunt's, positive cumulative, negative differential.
+        turns: f64,
+        /// Its flux curve, against the shunt field's current.
+        saturation: Saturation,
+    },
 }
 
 /// The current through a resistance and inductance after `dt` under `volts` held, from `i`, and its slope in `volts`.
@@ -129,8 +144,8 @@ impl DcMachine {
         Self::with([positive, negative, Node::REFERENCE, Node::REFERENCE], 2, field, k, r, l)
     }
 
-    /// A shunt (or separately excited) machine: armature terminals, field terminals, and `field` (a
-    /// [`Field::Shunt`]).
+    /// A shunt (or separately excited) or compound machine: armature terminals, shunt field terminals, and `field` (a
+    /// [`Field::Shunt`] or [`Field::Compound`]).
     #[must_use]
     pub fn shunt(
         armature: (Node, Node),
@@ -162,37 +177,57 @@ impl DcMachine {
     /// The field current at the step's end under field voltage `volts` (a shunt field), and its slope.
     fn field_at(&self, ctx: &Ctx, volts: f64) -> (f64, f64) {
         match self.field {
-            Field::Shunt { resistance, inductance, .. } => {
+            Field::Shunt { resistance, inductance, .. } | Field::Compound { resistance, inductance, .. } => {
                 zoh(self.field_current, resistance.value() * self.copper(), inductance.value(), ctx.dt.value(), volts)
             }
             Field::Permanent | Field::Series { .. } => (0.0, 0.0),
         }
     }
 
-    /// The flux and its slope in its own field current `i_f`, or in the armature's for a series field.
-    fn flux(&self, i: f64) -> (f64, f64) {
+    /// The flux at armature current `i` and shunt field current `i_f`, and its slopes in each.
+    fn flux(&self, i: f64, i_f: f64) -> (f64, f64, f64) {
         match self.field {
-            Field::Permanent => (1.0, 0.0),
-            Field::Series { saturation, .. } | Field::Shunt { saturation, .. } => saturation.flux(i),
+            Field::Permanent => (1.0, 0.0, 0.0),
+            Field::Series { saturation, .. } => {
+                let (phi, slope) = saturation.flux(i);
+                (phi, slope, 0.0)
+            }
+            Field::Shunt { saturation, .. } => {
+                let (phi, slope) = saturation.flux(i_f);
+                (phi, 0.0, slope)
+            }
+            Field::Compound { saturation, turns, .. } => {
+                let (phi, slope) = saturation.flux(i_f + turns * i);
+                (phi, slope * turns, slope)
+            }
         }
     }
 
-    /// The armature current at the step's end under armature voltage `va` (with field current `i_f` for a shunt
-    /// field), and its slopes in `va` and in `i_f`.
-    fn armature(&self, ctx: &Ctx, va: f64, i_f: f64) -> (f64, f64, f64) {
-        let c = self.copper();
-        let (r, l, series) = match self.field {
-            Field::Series { resistance, inductance, .. } => {
-                ((self.resistance.value() + resistance.value()) * c, self.inductance.value() + inductance.value(), true)
-            }
-            Field::Permanent | Field::Shunt { .. } => (self.resistance.value() * c, self.inductance.value(), false),
+    /// The resistance (at 20 °C) and inductance in the armature's loop.
+    fn loop_of(&self) -> (f64, f64) {
+        let (r, l) = match self.field {
+            Field::Series { resistance, inductance, .. } => (resistance, inductance),
+            Field::Compound { series, .. } => series,
+            Field::Permanent | Field::Shunt { .. } => (Ohms::ZERO, Henries::ZERO),
         };
-        let (i0, g) = zoh(self.current, r, l, ctx.dt.value(), 0.0);
+        (self.resistance.value() + r.value(), self.inductance.value() + l.value())
+    }
+
+    /// The armature current at the step's end under armature voltage `va` with shunt field current `i_f`, and its
+    /// slopes in `va` and in `i_f`.
+    ///
+    /// Where more current means less back-EMF (a differential field, or a series machine turned backwards) the step
+    /// could have more than one answer, so there the flux is taken at the last step's armature current: the machine
+    /// still runs away as its loop gain says, a step at a time.
+    fn armature(&self, ctx: &Ctx, va: f64, i_f: f64) -> (f64, f64, f64) {
+        let (r, l) = self.loop_of();
+        let (i0, g) = zoh(self.current, r * self.copper(), l, ctx.dt.value(), 0.0);
         let (k, w) = (self.k.value(), self.rate);
         let (drop, knee) = self.brushes;
-        let (phi_f, dphi_f) = if series { (0.0, 0.0) } else { self.flux(i_f) };
+        let held = self.flux(self.current, i_f);
+        let explicit = held.1 * w < 0.0;
         let solve_at = |i: f64| {
-            let (phi, dphi) = if series { self.flux(i) } else { (phi_f, 0.0) };
+            let (phi, dphi, _) = if explicit { (held.0, 0.0, 0.0) } else { self.flux(i, i_f) };
             let t = kn_math::det::tanh(i / knee);
             let f = i - i0 - g * (va - drop * t - k * phi * w);
             let df = 1.0 + g * (drop * (1.0 - t * t) / knee + k * dphi * w);
@@ -208,15 +243,8 @@ impl DcMachine {
             }
         }
         let (_, df) = solve_at(i);
-        (i, g / df, -g * k * dphi_f * w / df)
-    }
-
-    /// The flux at the step's end for armature current `i` and field current `i_f`.
-    fn flux_now(&self, i: f64, i_f: f64) -> f64 {
-        match self.field {
-            Field::Series { .. } => self.flux(i).0,
-            Field::Permanent | Field::Shunt { .. } => self.flux(i_f).0,
-        }
+        let shunt = if explicit { held.2 } else { self.flux(i, i_f).2 };
+        (i, g / df, -g * k * shunt * w / df)
     }
 
     /// The armature and field currents at terminal potentials `v`.
@@ -231,12 +259,12 @@ impl DcMachine {
         Amps::new(self.current)
     }
 
-    /// The field current (the armature's, for a series field; zero with magnets).
+    /// The field current (the armature's, for a series field; the shunt's, for a compound; zero with magnets).
     #[must_use]
     pub const fn field_current(&self) -> Amps {
         match self.field {
             Field::Series { .. } => Amps::new(self.current),
-            Field::Shunt { .. } => Amps::new(self.field_current),
+            Field::Shunt { .. } | Field::Compound { .. } => Amps::new(self.field_current),
             Field::Permanent => Amps::ZERO,
         }
     }
@@ -244,13 +272,13 @@ impl DcMachine {
     /// The torque on its shaft, `k Φ i_a`.
     #[must_use]
     pub fn torque(&self) -> NewtonMeters {
-        NewtonMeters::new(self.k.value() * self.flux_now(self.current, self.field_current) * self.current)
+        NewtonMeters::new(self.k.value() * self.flux(self.current, self.field_current).0 * self.current)
     }
 
     /// Its back-EMF.
     #[must_use]
     pub fn back_emf(&self) -> Volts {
-        Volts::new(self.k.value() * self.flux_now(self.current, self.field_current) * self.rate)
+        Volts::new(self.k.value() * self.flux(self.current, self.field_current).0 * self.rate)
     }
 
     /// Its shaft speed.
@@ -316,6 +344,6 @@ impl Element<f64> for DcMachine {
 
     fn effort(&self, ctx: &Ctx, v: &[f64]) -> f64 {
         let (i, i_f) = self.currents(ctx, v);
-        self.k.value() * self.flux_now(i, i_f) * i
+        self.k.value() * self.flux(i, i_f).0 * i
     }
 }

@@ -16,7 +16,7 @@ mod motor;
 mod relay;
 mod resistor;
 
-pub use alternator::Alternator;
+pub use alternator::{Alternator, DiodeFault};
 pub use battery::Battery;
 pub use cable::Cable;
 pub use chopper::Chopper;

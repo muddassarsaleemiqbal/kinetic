@@ -12,7 +12,7 @@ const DT: Seconds = Seconds::new(1.0 / 240.0);
 
 /// Turns `machine`'s shaft, a flywheel of `j` kg·m² against a load `τ₀ + c ω` (N·m, N·m·s/rad), for `steps` steps,
 /// the drive applied implicitly as the multibody solver does; calls `each` with the speed after every step.
-fn spin<T: Element<f64>>(
+pub(super) fn spin<T: Element<f64>>(
     net: &mut Network<f64>,
     machine: Handle<T>,
     (j, load, c): (f64, f64, f64),

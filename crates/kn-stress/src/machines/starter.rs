@@ -1,6 +1,8 @@
 //! Bench 3's motor starts (`machines.md` §6.2; AC-04 to AC-07 and EM-02 together): AC-04's 15 kW four-pole motor on a
 //! fan, started direct on line, star–delta, by a soft starter or by a VFD from a stiff 400 V, 50 Hz supply, behind a
-//! contactor whose class 10 overload relay is set to its full-load current; a phase can be lost while it runs.
+//! contactor whose class 10 overload relay is set to its full-load current; a phase can be lost while it runs. Its
+//! rotor's flux is a state (EM-06), as `machines-electric.md` §3.1 asks of a motor this size, except behind the VFD,
+//! whose low frequencies that model does not hold for.
 //!
 //! Each step is `kn-net-ac`'s own tests' coupled step (`starter_tests.rs`): the port's line from the solve, the shaft
 //! (rotor and fan, 0.12 kg·m²) stepped implicitly on it, then the network committed at the step's mean rate.
@@ -10,15 +12,15 @@
 //!   later (an open transition's dead time).
 //! - **Soft starter** (AC-06): from half voltage to full over 5 s, then bypassed.
 //! - **VFD** (AC-07): the motor on the drive's own output, its frequency ramped from 2 to 50 Hz over 5 s on a
-//!   constant `V/f` law with a 20 V boost (`drive::vf`), the drive's DC link fed by a six-pulse rectifier from the line
-//!   (`drive::dc_link`). The drive protects the motor itself, so its line has no contactor here.
+//!   constant `V/f` law with a 20 V boost (`drive::vf`), the drive's DC link (`drive::dc_link`) fed by a six-pulse
+//!   rectifier that draws from the line on a network of its own (`kn_net::ac::Rectifier`). The drive protects the motor itself, so its line has no contactor here.
 
 use core::f64::consts::PI;
 
 use kn_electric_machine::drive::dc_link::{DcLink, Feed};
 use kn_electric_machine::drive::vf::VfLaw;
 use kn_math::Complex;
-use kn_net::ac::{CLASS_10, Contactor, InductionMotor, SoftStarter, Source};
+use kn_net::ac::{CLASS_10, Contactor, InductionMotor, Rectifier, SoftStarter, Source};
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
 use kn_units::{Amps, Farads, Henries, Hertz, Ohms, Radians, RadiansPerSecond, Seconds, Volts, Watts};
 
@@ -109,6 +111,8 @@ pub struct StarterReading {
     pub torque: f64,
     /// The power taken from the line, W (for the VFD, its rectifier's).
     pub line: f64,
+    /// The largest line current off the supply, A RMS (for the VFD, its rectifier's with its harmonics).
+    pub line_amps: f64,
     /// The supply frequency the motor sees, Hz.
     pub hertz: f64,
     /// The relay's hottest pole as a share of its trip.
@@ -124,7 +128,42 @@ enum Wiring {
     Direct,
     StarDelta { star: Handle<Contactor>, delta: Handle<Contactor>, dead: Option<u32> },
     Soft(Handle<SoftStarter>),
-    Drive { link: Box<DcLink>, law: VfLaw },
+    Drive { link: Box<DcLink>, law: VfLaw, front: Box<Front> },
+}
+
+/// The VFD's supply side: the 400 V line and the rectifier that draws from it.
+struct Front {
+    net: Network<Complex>,
+    rectifier: Handle<Rectifier>,
+}
+
+impl Front {
+    fn new() -> Self {
+        let mut net = Network::<Complex>::default();
+        let [a, b, c] = [0; 3].map(|_| net.node(Domain::Electric));
+        let supply = [a, b, c, Node::REFERENCE];
+        net.add(Source::balanced(supply, Volts::new(PHASE), 0.0, Ohms::new(1e-6), Henries::new(1e-9)));
+        net.set_frequency(RadiansPerSecond::new(OMEGA_50));
+        let rectifier = net.add(Rectifier::new([a, b, c], Volts::new(400.0)));
+        Self { net, rectifier }
+    }
+
+    /// Steps `link` drawing `power`, fed from the supply's voltage now, and the supply giving what the link took.
+    /// Returns the power and the largest line current it drew.
+    fn step(&mut self, link: &mut DcLink, power: f64) -> (f64, f64) {
+        let dt = Seconds::new(DT);
+        if let Some(r) = self.net.get(self.rectifier) {
+            link.feed = Feed::Rectifier(r.line_voltage(), Ohms::new(RECTIFIER));
+        }
+        link.step(Watts::new(power), dt);
+        if let Some(r) = self.net.get_mut(self.rectifier) {
+            r.set_power(link.fed());
+        }
+        if self.net.step(dt).is_err() {
+            return (0.0, 0.0);
+        }
+        self.net.get(self.rectifier).map_or((0.0, 0.0), |r| (r.input().re, r.line_current().value()))
+    }
 }
 
 /// The motor-start bench.
@@ -169,8 +208,10 @@ impl MotorStart {
         let (supply, motor, wiring) = match method {
             Method::Direct | Method::Drive => {
                 let [a, b, c, n] = [0; 4].map(|_| net.node(Domain::Electric));
-                let motor = net.add(InductionMotor::star([a, b, c, n], ac04()));
-                if method == Method::Direct {
+                let motor = InductionMotor::star([a, b, c, n], ac04());
+                let direct = method == Method::Direct;
+                let motor = net.add(if direct { motor.with_rotor_flux() } else { motor });
+                if direct {
                     let k = net.add(relay(Contactor::new([l1, l2, l3, a, b, c])));
                     (Some(k), motor, Wiring::Direct)
                 } else {
@@ -186,12 +227,13 @@ impl MotorStart {
                         Volts::new(800.0),
                         Volts::new(1.35 * 400.0),
                     );
-                    (None, motor, Wiring::Drive { link: Box::new(link), law })
+                    (None, motor, Wiring::Drive { link: Box::new(link), law, front: Box::new(Front::new()) })
                 }
             }
             Method::StarDelta => {
                 let [u1, v1, w1, u2, v2, w2, star] = [0; 7].map(|_| net.node(Domain::Electric));
-                let motor = net.add(InductionMotor::new([u1, v1, w1, u2, v2, w2], ac04().delta_from_star()));
+                let motor =
+                    net.add(InductionMotor::new([u1, v1, w1, u2, v2, w2], ac04().delta_from_star()).with_rotor_flux());
                 let k = net.add(relay(Contactor::new([l1, l2, l3, u1, v1, w1])));
                 let star = net.add(Contactor::new([u2, v2, w2, star, star, star]));
                 let delta = net.add(Contactor::new([u2, v2, w2, v1, w1, u1]));
@@ -199,7 +241,7 @@ impl MotorStart {
             }
             Method::Soft => {
                 let [x, y, z, a, b, c, n] = [0; 7].map(|_| net.node(Domain::Electric));
-                let motor = net.add(InductionMotor::star([a, b, c, n], ac04()));
+                let motor = net.add(InductionMotor::star([a, b, c, n], ac04()).with_rotor_flux());
                 let k = net.add(relay(Contactor::new([l1, l2, l3, x, y, z])));
                 let soft = net.add(SoftStarter::new([x, y, z, a, b, c], 0.5, Seconds::new(RAMP)));
                 (Some(k), motor, Wiring::Soft(soft))
@@ -214,6 +256,7 @@ impl MotorStart {
             peak: 0.0,
             torque: 0.0,
             line: 0.0,
+            line_amps: 0.0,
             hertz: 50.0,
             relay: 0.0,
             started: None,
@@ -347,12 +390,9 @@ impl MotorStart {
             Some(k) => k.currents().iter().fold(0.0_f64, |a, i| a.max(i.value())),
             None => motor.map_or(0.0, |m| m.currents().iter().fold(0.0_f64, |a, i| a.max(i.value()))),
         };
-        let line = match &mut self.wiring {
-            Wiring::Drive { link, .. } => {
-                link.step(Watts::new(power / DRIVE_EFFICIENCY), Seconds::new(DT));
-                link.fed().value()
-            }
-            _ => power,
+        let (line, line_amps) = match &mut self.wiring {
+            Wiring::Drive { link, front, .. } => front.step(link, power / DRIVE_EFFICIENCY),
+            _ => (power, amps),
         };
         let r = &mut self.reading;
         r.time = self.time;
@@ -361,6 +401,7 @@ impl MotorStart {
         r.amps = amps;
         r.torque = motor.map_or(0.0, |m| m.torque().value());
         r.line = line;
+        r.line_amps = line_amps;
         r.hertz = hertz;
         r.relay = contactor.map_or(0.0, Contactor::heat);
         if self.from.is_some() {

@@ -19382,7 +19382,7 @@ traction scenes C2-C4 and the machines' M1, M3-M5 could not be saved at all, and
   machine solver saving its clock's readings (`kn_implicit::Stats`, seconds spent): they are in no save now, so two
   runs alike save the same bytes.
 
-**Effect.** `kn-forge save` on a 4-core VM, bit for bit with whole states equal: T1-T6, W1, W2, W3 and W5, C2, C3 and
+**Effect.** `kn-forge save` on a 4-core VM, bit for bit with whole states equal: T1-T6, W1-W5 (W4 one day-long skip on), C2, C3 and
 C4, M1, M3, M4 and M5, beside §494's twelve. The same scenes' hashes agree on one thread and ten. Small copies of the
 train, a ploughing tractor and the machine scenes are tested so in CI.
 
@@ -19837,3 +19837,39 @@ ground does not say what rock it is), and brake heat into the rim (`Life::set_ar
 vehicle passes it yet).
 
 **Estimates (no public source in hand):** the 0.5 mm of standing water that cools a tread as a wet road does.
+
+## 509. The electric machines' unbuilt parts: rotor flux as a state (EM-06), compound fields, failed diodes, a drive's supply side, an over-excitation limiter (issue #115; `machines-electric.md` §2–§4) (2026-12-21)
+
+**Context.** #115 lists what plans 1.15 and 1.16 left out of the electric machines. These were buildable from the design
+and public sources; what stays out is at the end.
+
+**Decision.**
+- **A motor's rotor flux** (`kn-net-ac` `motor/flux.rs`, `InductionMotor::with_rotor_flux`): Kundur's third-order model
+  in each sequence, the step exact in `e^(−A h)` with the terminal voltage held, so it is a Norton element at 240 Hz and
+  its rest is Steinmetz's circuit to the last digit. Its torque is the step's mean in closed form, since from rest the
+  flux turns 75° a step. A motor asks for it; the 10,000 small ones do not pay for it.
+- **Not on a VFD's low frequencies.** On a constant `V/f` from 2 Hz the model swung bench 3's shaft between rest and
+  twice its synchronous speed at 4 to 9 Hz. RK4 at 24 kHz does the same, so it is the model and not the step; the
+  fifth-order equations, with the stator's own transient, hunt about 6 rad/s. Below about 15 Hz the stator's
+  transient (`L'/R₁`, 15 ms) can't be left out. Bench 3's motor carries its flux on the line-fed starts only.
+- **Compound fields** (`Field::Compound`): `Φ(i_sh ± (N_se/N_sh) i_a)`. Where more current means less back-EMF (a
+  differential field, a series machine turned backwards) one step could have several answers, so the flux is then taken
+  at the last step's current.
+- **A failed diode** (`Alternator::set_diode_fault`), fitted to a switched six-diode bridge run offline (star behind
+  25 mΩ and 0.17 mH, 0.9 V diodes, the test alternator's EMF). Open: the share of the current left is 0.55, 0.61, 0.67,
+  0.80, 0.91 and 0.98 at an EMF of 1.06, 1.4, 1.6, 2.1, 3.2 and 4.5 times the bus and drops; the law gives 0.52 to 0.96.
+  The design's flat "33 %" holds at a fast idle and is too much at speed. Shorted: 0.13 to 0.20 of the output is left
+  (0.15 taken; 0.04 on a 30 V bus), and the shaft carries the short's `I² R + 2 V_d I`, within 30 % of the bridge's.
+  Stopped, a shorted diode feeds the field from the battery. The ripple is not modelled.
+- **A drive's supply side** (`kn-net-ac` `Rectifier`): a balanced constant-power load at a displacement factor of 0.95,
+  its admittance from the last step's voltage, never giving power back, its harmonics (31 % choked) a number beside
+  it. Bench 3's VFD now draws through one, and the lab's panel says what it takes; it had printed those watts as volts.
+- **An over-excitation limiter** (`Avr::with_limiter`): IEEE C50.13's field overload curve, `33.75 s / (e² − 1)`.
+
+**Effect.** EM-06, against the book's equations by RK4 at 24 kHz: run up direct on line in 0.1502 s (0.1510), speed
+within 0.5 % and current within 0.8 % through the start and a 30 % dip of 150 ms, 56 A on its return where
+Steinmetz's circuit has 37 A; as a 100 kVA set's block load, the motor within 0.7 % and the set within 0.2 %. Direct on
+line, bench 3's motor now takes 134.6 A on its first step (its transient impedance, 135.0 A), not the locked rotor's 128.8 A.
+
+**Still not built:** saturation in the synchronous and induction machines (no magnetisation curve in the specs),
+deep-bar rotors, flux-vector VFD control, the smart alternator's LIN trim, struct-of-arrays banks (speed).

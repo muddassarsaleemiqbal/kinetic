@@ -8,29 +8,37 @@ fn close(got: f64, want: f64, tolerance: f64) -> bool {
     (got - want).abs() <= tolerance * want.abs()
 }
 
-/// Each method from rest on the fan: its largest line current over the first three steps (the soft starter's
-/// thyristors fire from its second) against the hand figure at standstill (DOL's locked-rotor 128.79 A; a third in
-/// star; half at the soft starter's half voltage; AC-04 to AC-06, 1 %: the rotor has begun to turn), then run up within
-/// 12 s and settled at AC-04's full-load point (22.05 A at `s` = 0.028, 0.5 %), the relay never tripping.
+/// Each method from rest on the fan, its line current against the hand figure at standstill. Direct on line and in
+/// star the first three steps' largest, with no flux yet in the rotor: `V / |R₁ + j (X₁ + X_m X₂' / (X_m + X₂'))|` =
+/// 134.96 A and a third of it (1 %: the flux has begun to grow). The soft starter fires from its second step and finds
+/// the motor's impedance by the last step's, so its current rings with the flux for some 40 ms; its mean over the 50 ms
+/// after that is half the locked rotor's 128.79 A (2 %: the rotor has begun to turn). Then each runs up within 12 s and
+/// settles at AC-04's full-load point (22.05 A at `s` = 0.028, 0.5 %), the relay never tripping.
 #[test]
 fn every_method_starts_the_motor_and_settles_at_full_load() {
     for (method, first) in [
-        (Method::Direct, Some(128.789)),
-        (Method::StarDelta, Some(128.789 / 3.0)),
-        (Method::Soft, Some(128.789 / 2.0)),
+        (Method::Direct, Some(134.957)),
+        (Method::StarDelta, Some(134.957 / 3.0)),
+        (Method::Soft, None),
         (Method::Drive, None),
     ] {
         let mut b = MotorStart::new(method);
         b.run(0.5);
         assert_eq!(b.reading().run, Run::Stopped);
         b.start();
-        let mut most = 0.0_f64;
-        for _ in 0..3 {
-            b.step();
-            most = most.max(b.reading().amps);
-        }
+        let amps: Vec<f64> = (0..24)
+            .map(|_| {
+                b.step();
+                b.reading().amps
+            })
+            .collect();
         if let Some(want) = first {
+            let most = amps[..3].iter().fold(0.0_f64, |a, i| a.max(*i));
             assert!(close(most, want, 0.01), "{}: {most} A at standstill, want {want}", method.name());
+        }
+        if method == Method::Soft {
+            let mean = amps[12..].iter().sum::<f64>() / 12.0;
+            assert!(close(mean, 128.789 / 2.0, 0.02), "{mean} A at half voltage");
         }
         b.run(12.0);
         let r = b.reading();
@@ -61,6 +69,9 @@ fn the_vfd_starts_on_little_more_than_full_load_current() {
     assert!(r.peak < 1.5 * 22.05, "peak {} A", r.peak);
     let up = r.started.unwrap_or(f64::INFINITY);
     assert!((4.5..6.5).contains(&up), "up in {up} s");
+    // Off the supply it draws its power at its rectifier's 0.95 and 31 % of harmonics, whatever the motor's own factor.
+    let want = r.line / (3.0_f64.sqrt() * 400.0 * 0.95) * 1.047;
+    assert!(close(r.line_amps, want, 1e-3), "{} A off the line, want {want}", r.line_amps);
     assert!(r.line > 0.0 && r.line < 1.1 * 82.367 * r.rpm * core::f64::consts::PI / 30.0 / 0.85, "{} W", r.line);
 }
 
