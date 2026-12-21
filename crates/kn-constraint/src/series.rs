@@ -40,11 +40,14 @@
 //! turned against its own slip and the block solved again, and a pair whose proximal step falls back inside the
 //! ellipse is let stick, until nothing moves ([`within_ellipses`]): on a body several pairs hold, the stuck trial's ray
 //! is the force that would stop the whole body, not each contact's Coulomb force (`docs/decisions.md`, the sliding
-//! friction's entry).
+//! friction's entry). Where that turning does not settle, proximal steps take the pairs on ([`stepped`]).
 
 use crate::block::Terms;
 use crate::external::At;
 use crate::rows::{Kind, Owner, Row};
+
+#[cfg(test)]
+mod tests;
 
 /// How many times a block's pairs are returned onto their ellipses, released to stick or turned against their slips
 /// before its answer is kept.
@@ -261,9 +264,69 @@ pub(crate) fn within_ellipses(
             hold(&mut trial, j, lj);
         }
         if moved <= SLIDE_SETTLED {
-            break;
+            return x;
         }
         x = solve(&trial);
+    }
+    stepped(&round, (terms, x), solve, (residual, diag))
+}
+
+/// How many proximal steps [`stepped`] takes at most.
+const MAX_STEPS: usize = 256;
+
+/// The pairs of `round` (their rows and semi-axes) carried on from the impulses `x` where turning them against their
+/// slips does not settle. Just past the start of a slide a pair's slip `w = r + M λ` is small beside the part its own
+/// force makes, and turned straight against it the force swings from one side to the other for ever (a braked tyre's
+/// whole grip thrown sideways, first left, then right). Here each force takes the proximal step `λ − ρ w` and is
+/// returned to the nearest point of its ellipse, in the axes that make the ellipse a circle: projected gradient steps
+/// on the block's convex energy, whose rest point is the same Coulomb's law (Jean and Moreau's projection form,
+/// *Comput. Methods Appl. Mech. Engrg.* 177, 1999; Parikh and Boyd, *Proximal Algorithms*, 2014, §4.2). `ρ` starts at
+/// one over the pair's own diagonal, enough where no other pair shares its body, and is halved whenever the forces move
+/// further than the step before.
+fn stepped(
+    round: &[(usize, usize, f64, f64)],
+    (terms, mut x): (&[Terms], Vec<f64>),
+    mut solve: impl FnMut(&[Terms]) -> Vec<f64>,
+    (residual, diag): (impl Fn(&[f64]) -> Vec<f64>, &[f64]),
+) -> Vec<f64> {
+    let at = |v: &[f64], k: usize| v.get(k).copied().unwrap_or(0.0);
+    // Each pair's force as a share of its semi-axes, inside the unit circle.
+    let within = |[p, q]: [f64; 2]| {
+        let n = kn_math::det::hypot(p, q);
+        if n > 1.0 { [p / n, q / n] } else { [p, q] }
+    };
+    let mut trial = terms.to_vec();
+    let mut force: Vec<[f64; 2]> = round.iter().map(|&(i, j, a, b)| within([at(&x, i) / a, at(&x, j) / b])).collect();
+    let (mut share, mut last) = (1.0, f64::INFINITY);
+    for _ in 0..MAX_STEPS {
+        kn_body::profile::count("slides: steps", 1);
+        for (&(i, j, a, b), f) in round.iter().zip(&force) {
+            for (k, value) in [(i, a * f[0]), (j, b * f[1])] {
+                if let Some(t) = trial.get_mut(k) {
+                    (t.lo, t.hi) = (value, value);
+                }
+            }
+        }
+        x = solve(&trial);
+        let w = residual(&x);
+        let mut moved: f64 = 0.0;
+        for (&(i, j, a, b), f) in round.iter().zip(force.iter_mut()) {
+            let stiff = (a * a * at(diag, i)).max(b * b * at(diag, j));
+            if stiff.is_nan() || stiff <= 0.0 {
+                continue;
+            }
+            let rho = share / stiff;
+            let next = within([f[0] - rho * a * at(&w, i), f[1] - rho * b * at(&w, j)]);
+            moved = moved.max((next[0] - f[0]).abs()).max((next[1] - f[1]).abs());
+            *f = next;
+        }
+        if moved <= SLIDE_SETTLED {
+            break;
+        }
+        if moved > last {
+            share *= 0.5;
+        }
+        last = moved;
     }
     x
 }

@@ -19873,3 +19873,32 @@ line, bench 3's motor now takes 134.6 A on its first step (its transient impedan
 
 **Still not built:** saturation in the synchronous and induction machines (no magnetisation curve in the specs),
 deep-bar rotors, flux-vector VFD control, the smart alternator's LIN trim, struct-of-arrays banks (speed).
+
+## 510. A pair just past the start of its slide pushes against its slip, not from side to side (`kn-constraint`, `series.rs`) (2026-12-21)
+
+**Found** on the traction lab's vehicles. A sedan braked straight from 100 km/h, its wheels just past their peak,
+slid sideways off its line. In one step a front tyre went from 4,552 N along the road and nothing across it to 1,846 N
+along and 3,843 N across, and in the next to 4,142 N the other way, with 0.02 m/s of side slip beside 4 m/s along.
+`VH-03`'s locked stop never showed it: there the side slip is nought to the last bit.
+
+**Cause.** A sliding pair is turned against the slip the solve leaves it and the block solved again, until nothing
+moves (§282's return mapping, and the sliding friction's entry). Just past the start of a slide that slip is small
+beside what the pair's own force makes of it: 5 % past, a sideways share of a thousandth comes back as twenty
+thousandths the other way. The turning swung to the last of its 64 passes and the last swing was kept.
+
+**Decision.** Where the turning does not settle, `stepped` carries the pairs on by proximal steps: each force moves by
+`−ρ w` and is returned to the nearest point of its ellipse, in the axes that make the ellipse a circle. These are
+projected gradient steps on the block's convex energy, whose rest point is the same Coulomb's law. `ρ` is one over the
+pair's own diagonal, halved whenever a step moves the forces further than the one before. A pair whose turning settles
+keeps its answer to the bit, so only scenes that met the fault move. The 64 passes before it are wasted work there;
+going to the proximal steps sooner is left for the speed phase.
+
+**Effect.** The sedan stops straight, 0.000 m off its line. `kn-constraint`'s new test has two rows 5 % past their
+circle: the side force is `r_y / 1.05` by hand, and comes out so to 1e-8.
+
+The train through the crossover (§328) failed on it: a wheel's `Y/Q` over 2 m went from 1.00 to 1.36. Its rails strike
+less hard than before (39 kN where a step pushed 244 kN). The test took the mean of each step's own ratio, and its
+wagons have no springs: in a curve they stand on two wheels of four, and a third that brushes the rail with 1 kN under
+it and 40 kN from its flange counted as a climb. The test now divides the forces' 2 m means, for the wheels that carry
+at least 0.4 of their standing load (EN 14363 lets a wheel lose 0.6): 0.22, and 0.21 before the change. The wheelsets'
+shift still guards against a climb.

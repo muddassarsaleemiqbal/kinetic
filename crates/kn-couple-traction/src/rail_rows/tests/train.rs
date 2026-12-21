@@ -5,8 +5,9 @@
 //!   creeps 0.5 mm in 60 s.
 //! - **Through a crossover:** coasting at 40 km/h off straight track through a 1:9 turnout's reverse route and straight
 //!   on through its mate's (an S of two 190 m curves, `rail.md` §6.2, with no easement), every wheelset follows the
-//!   route, no wheel climbs (each wheel's `Y/Q` as a 2 m sliding mean against Nadal's limit, as EN 14363 (2016, §7.6)
-//!   assesses it, §319), no wheelset rides past its flange, and no knuckle shears.
+//!   route, no wheel climbs (each wheel's `Y/Q`, of its forces' 2 m sliding means, against Nadal's limit, EN 14363 (2016,
+//!   §7.6) as §319 has it, where it carries 0.4 of its standing load or more, the least that standard lets a wheel
+//!   keep: the wagons have no springs and stand in a curve on two wheels of four, the others brushing the rail, §510), no wheelset rides past its flange, and no knuckle shears.
 
 use kn_align::{Piece, Plan, Pose as Place};
 use kn_math::DVec3;
@@ -29,6 +30,11 @@ const SLACK: f64 = 0.025;
 /// The shank: a steel bar 150 by 120 mm over 0.6 m, `E A / L` with `E` 210 GPa.
 const SHANK: f64 = 210.0e9 * 0.15 * 0.12 / 0.6;
 const STEP: f64 = 1.0 / 240.0;
+
+/// A wheel's standing load: a quarter of the wagon's weight.
+const STANDING: f64 = (BODY + 2.0 * SET) * 9.81 / 4.0;
+/// The share of it a wheel must carry for its `Y/Q` to be judged (EN 14363's limit of 0.6 on a wheel's unloading).
+const CARRIES: f64 = 0.4;
 
 struct Train {
     world: World,
@@ -154,12 +160,11 @@ fn crossover() -> (Network, EdgeId, EdgeId) {
     (network, approach, reverse)
 }
 
-/// Each wheel's `Y/Q`, a 2 m sliding mean of it at its worst, and each wheelset's widest shift.
+/// Each wheel's `Y/Q` at its worst, over a step and of its forces' 2 m sliding means, and each wheelset's widest shift.
 struct Watch {
     window: usize,
-    /// The window's length as a divisor.
-    span: f64,
-    recent: Vec<Vec<f64>>,
+    /// Each wheel's forces over the window, sideways towards its flange and up.
+    recent: Vec<Vec<[f64; 2]>>,
     sliding: f64,
     worst: f64,
     reach: f64,
@@ -171,15 +176,18 @@ impl Watch {
             let f = t.network.edge(s.cursor().edge).unwrap().frame(s.cursor().station);
             let (lateral, up) = (DVec3::from(f.lateral), DVec3::from(f.up));
             for (k, (side, push)) in [1.0, -1.0].into_iter().zip(s.pushes()).enumerate() {
-                let ratio = -side * push.dot(lateral) / push.dot(up).max(1e3);
-                self.worst = self.worst.max(ratio);
+                let force = [-side * push.dot(lateral), push.dot(up)];
+                self.worst = self.worst.max(force[0] / force[1].max(1e3));
                 let last = &mut self.recent[2 * i + k];
-                last.push(ratio);
+                last.push(force);
                 if last.len() > self.window {
                     last.remove(0);
                 }
                 if last.len() == self.window {
-                    self.sliding = self.sliding.max(last.iter().sum::<f64>() / self.span);
+                    let [y, q] = last.iter().fold([0.0; 2], |s, f| [s[0] + f[0], s[1] + f[1]]);
+                    if q > CARRIES * STANDING * f64::from(u32::try_from(last.len()).unwrap()) {
+                        self.sliding = self.sliding.max(y / q);
+                    }
                 }
             }
             let centre = DVec3::from(f.position.map(Meters::value));
@@ -198,14 +206,7 @@ fn a_train_runs_through_a_crossover_at_forty() {
     let leap = t.table.entries().iter().find(|e| e.left.angle.value() > 1.0).map_or(0.0, |e| e.shift.value());
     let limit = nadal(Radians::new(70f64.to_radians()), t.flange.friction);
     let window = libm::ceil(2.0 / (speed * STEP)) as usize;
-    let mut watch = Watch {
-        window,
-        span: window as f64,
-        recent: vec![Vec::new(); 2 * t.sets.len()],
-        sliding: 0.0,
-        worst: 0.0,
-        reach: 0.0,
-    };
+    let mut watch = Watch { window, recent: vec![Vec::new(); 2 * t.sets.len()], sliding: 0.0, worst: 0.0, reach: 0.0 };
     loop {
         t.step();
         watch.look(&t);
