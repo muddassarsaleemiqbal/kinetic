@@ -61,20 +61,25 @@ fn stand_uneven(low: f64, ik: bool) -> Stood {
     }
 }
 
-/// With the right foot over ground 6 cm lower than the left's, the foot IK sets each leg to its own ground and lowers
-/// the pelvis: both feet bear on the ground, no step, the pelvis within 3° of upright and turned less than 5°, and the body still. Without it
-/// the right foot hangs.
+/// With the right foot over ground 6 cm, and 12 cm, lower than the left's, the foot IK sets each leg to its own ground
+/// and lowers the pelvis: both feet bear on the ground, no step, the pelvis within 3° of upright and turned less than
+/// 5°, and the body still. Without it the right foot hangs at 6 cm. Measured with the hips turning the pelvis back
+/// toward the heading (`docs/decisions.md` §469): turned 0.7° at 6 cm and 2.4° at 12 cm (§418: 3.4° at 6 cm; 6.2° at
+/// 12 cm without the turn back).
 #[test]
 fn stands_on_uneven_ground() {
     let off = stand_uneven(0.06, false);
-    let on = stand_uneven(0.06, true);
-    eprintln!(
-        "IK off: both feet {}, tilt {:.3} rad, steps {}, speed {:.3}, pelvis {:.3}; on: both feet {}, tilt {:.4} rad, turn {:.3} rad, steps {}, speed {:.3}, pelvis {:.3}",
-        off.both, off.tilt, off.steps, off.speed, off.pelvis, on.both, on.tilt, on.turn, on.steps, on.speed, on.pelvis
-    );
-    assert!(on.both && on.steps == 0, "{} {}", on.both, on.steps);
-    assert!(on.tilt < 3_f64.to_radians(), "{}", on.tilt);
-    assert!(on.turn < 5_f64.to_radians(), "{}", on.turn);
-    assert!(on.speed < 0.02, "{}", on.speed);
     assert!(!off.both);
+    for low in [0.06, 0.12] {
+        let on = stand_uneven(low, true);
+        eprintln!(
+            "{low} m: IK off: both feet {}, tilt {:.3} rad, steps {}; on: both feet {}, tilt {:.4} rad, turn {:.3} rad, \
+             steps {}, speed {:.3}, pelvis {:.3}",
+            off.both, off.tilt, off.steps, on.both, on.tilt, on.turn, on.steps, on.speed, on.pelvis
+        );
+        assert!(on.both && on.steps == 0, "{} {}", on.both, on.steps);
+        assert!(on.tilt < 3_f64.to_radians(), "{}", on.tilt);
+        assert!(on.turn < 5_f64.to_radians(), "{}", on.turn);
+        assert!(on.speed < 0.02, "{}", on.speed);
+    }
 }

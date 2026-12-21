@@ -5,9 +5,10 @@
 //! other, that foot hangs and the body leans over the other. On uneven ground the hips and knees are instead set by
 //! the leg's two-link solution (`crate::leg`) to put each ankle at its own ground's height, from hips as they would
 //! stand with the higher leg straight, lowered by `kn-person-motion`'s pelvis drop, so neither leg stretches past
-//! its reach and both feet keep their contact. The ankles' balance law is unchanged.
+//! its reach and both feet keep their contact. The ankles' balance law is unchanged. The hips' targets are set from the
+//! pelvis turned on by part of its turn from the heading, so the hips turn it back (`docs/decisions.md` §469).
 
-use kn_math::{DVec3, det};
+use kn_math::{DQuat, DVec3, det};
 use kn_person_body::Joint;
 use kn_person_motion::foot::pelvis_drop;
 use kn_person_motion::gait::plan::Ground;
@@ -17,11 +18,15 @@ use kn_units::Meters;
 use crate::hold::Posture;
 use crate::leg::Leg;
 use crate::rig::Person;
-use crate::step::Gait;
+use crate::step::{Gait, flat};
 
 /// The difference in the feet's grounds under which the ground counts as level, m (estimate, `docs/decisions.md`
 /// §417).
 const LEVEL: f64 = 0.005;
+/// The share of the pelvis's turn about the vertical from the heading by which the hips' targets are set further on
+/// (estimate, `docs/decisions.md` §469): 0.3, 0.5 and 0.75 held 6–12 cm within 4.2°, 0.75 with the most margin; 1.0
+/// turned 21–23° at 10 and 12 cm, and the other sign doubled the turn.
+const TURN_ON: f64 = 0.75;
 /// The share of the leg's length the straighter leg is held to, so neither knee locks (estimate, §417).
 const STRAIGHT: f64 = 0.995;
 
@@ -60,6 +65,12 @@ impl Person {
         else {
             return posture;
         };
+        // The hips' targets are set from the pelvis turned on about the vertical by [`TURN_ON`] of its turn from the
+        // heading: the hips, holding the thighs to that frame over feet the ground holds, turn the pelvis back toward
+        // the heading (§469).
+        let forward = flat(now_pelvis * (self.upright.inverse() * heading));
+        let turn = det::atan2(heading.cross(forward).y, forward.dot(heading));
+        let now_pelvis = DQuat::from_rotation_y(TURN_ON * turn) * now_pelvis;
         let targets = [DVec3::new(a0.x, g0 + lift, a0.z), DVec3::new(a1.x, g1 + lift, a1.z)];
         // The hips as they would stand with the higher leg straight, lowered so neither leg stretches past its reach.
         let nominal = [h0, h1].map(|h| DVec3::new(h.x, high + lift + reach, h.z));

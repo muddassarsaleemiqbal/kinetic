@@ -18719,3 +18719,25 @@ PER-11 (a)'s step-in too. The descent of a high step is not asked (§448).
 **Estimates (no public source in hand):** the 0.25 m high face; the 2 cm face and step-up thresholds; the 1.4 m/s mean
 rise; the 4 cm hold over the nose; the 0.6 m hold-back, its 0.1 m shortest step and the 5 cm level; the hold at 0.6 of
 the toe's reach.
+
+## 469. Standing on uneven ground to 12 cm: the hips turn the pelvis back toward the heading (plan 1.34, part 21) (2026-12-21)
+
+**Context.** §418's foot IK stood the person with one foot 6 cm lower, the pelvis turned 3.4° in 3 s. Swept here
+(spawned with the right foot over ground that much lower, held 3 s): 8, 10 and 12 cm hold both feet down with no step
+and the pelvis upright, but the pelvis turns about the vertical 4.0°, 4.8° and 6.2°; 15 cm 10.6°; 18 cm steps and falls
+(§418's "Left"). The hips' targets are held from the pelvis as it stands, which ties its turn to the legs but does not
+bring it back; held in the world it turned freely (§418).
+
+**Decision** (`kn-couple-person`'s `uneven`). The hips' targets are set from the pelvis turned on about the vertical by
+0.75 of its turn from the heading: holding the thighs to that frame over feet the ground holds, the hips turn the pelvis
+back. Swept: 0.3 and 0.5 held 6–12 cm within 4.2°; 0.75 within 2.6°; 1.0 turned 21–23° at 10 and 12 cm; the other sign
+doubled the turn (11.7° at 6 cm, 42° at 12 cm).
+
+**Checked** (240 Hz, 3 s). 6 cm: turned 0.7° (was 3.4°), tilted 0.1°, still (7 mm/s). 8 cm 0.1°; 10 cm 2.6°; 12 cm
+2.4° (was 6.2°), tilted 0.2°, 8 mm/s, the pelvis 0.848 m up. `stands_on_uneven_ground` now asks 6 and 12 cm. 15 cm:
+both feet down, no step, but turned 10.0°; 18 cm still steps and falls.
+
+**Left.** 15 cm turns past 5°, and 18 cm falls: the pelvis cannot come down 18 cm before the weight goes over the
+hanging side (§418). Walking over uneven ground is not done beyond the stairs and the 380 mm step (§468).
+
+**Estimates (no public source in hand):** the 0.75 share.
