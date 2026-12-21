@@ -5,9 +5,12 @@
 //!   ACSM equation, with Pandolf's terrain factors, and of arm work through muscle's efficiency.
 //! - [`fatigue`]: the anaerobic reserve W′ above critical power (Skiba et al. 2012), and what an emptying reserve
 //!   does to speed and strength.
+//! - [`thermal`]: cold and heat by Gagge's two-node model of core and skin (ASHRAE Fundamentals ch. 9), in air or
+//!   in water, with wet clothing.
 //!
 //! The crate is on the foundation and the body alone (`person` group, rank 11): plain numbers in, plain numbers out.
 //! `kn-couple-person` reads the body's speed and work, the weather and the cab into it.
 
 pub mod fatigue;
 pub mod metabolic;
+pub mod thermal;

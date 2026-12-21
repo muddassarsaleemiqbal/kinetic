@@ -18461,3 +18461,33 @@ to 65 %; breathing runs from 12 to 45 breaths a minute between 120 W and 1,900 W
 
 **Estimates (no public source in hand):** the heat cut's start at 28 °C and its linear shape; the breathing curve;
 the smoothstep shape of the taper.
+
+## 462. Cold and heat: ASHRAE's two-node model as published, wind chill left with the weather (plan 1.35, part 2) (2026-12-21)
+
+**Decision.** `kn-person-physio`'s `thermal` is Gagge's two-node model with ASHRAE Fundamentals' (ch. 9)
+regulation, as published: set points 33.7 °C skin and 36.8 °C core; skin blood flow `(6.3 + 120 W_core)/(1 + 0.5
+C_skin)` L/(h·m²) within 0.5–90; sweat `170 W_body e^(W_skin/10.7)` g/(h·m²) at 0.68 W·h/g; shivering
+`19.4 C_skin C_core` W/m²; the skin's share of the mass `0.0418 + 0.745/(SKBF + 0.585)`; convection
+`max(3.0, 8.6 v^0.53)` or the body's own motion's `5.66 (met − 0.85)^0.39`; radiation 4.7 W/(m²·K); clothing's
+`R = 0.155 clo` and `f_cl = 1 + 0.15 clo`, moisture permeability 0.45 and the Lewis ratio 16.5 K/kPa; breathing
+`0.0014 M (34 − T_a) + 0.0173 M (5.87 − p_a)`. It steps explicitly at most 1 s at a time (the skin's time constant in
+cold water is about 25 s), so the design's 1 Hz call is one step. Water swaps convection for §4.2's 600 W/(m²·K)
+with no radiation and no evaporation. Soaked clothing loses 45 % of its insulation in proportion to its wetness.
+The wind chill `T_wc` is `kn-weather-surface`'s (WTH-16a pins −20.30 °C at −10 °C and 10 m/s), not repeated here:
+the person group cannot see the weather, and `kn-couple-person` carries the reading. ISO 7243's WBGT is given as a
+formula over its three readings for the coupling to use.
+
+**Checked (PER-16).** DuBois area 1.956 m² for 80 kg and 1.755 m. The first second in the gale matches the hand
+calculation to 1e-9 (dry loss 290.6 W/m²). Standing in −10 °C and 10 m/s in 0.8 clo the skin falls below 30 °C
+after 457 s (the cold cue), 29.28 °C at 10 min; in a +20 °C cab it then rises every second, past 30 °C after
+57 min. An hour in a 22 °C room holds 33.57 °C skin and 36.84 °C core. 20 min of 600 W in 33 °C, humid sun lifts the
+core to 38.22 °C with 284 W evaporating.
+
+**Not adopted.** §1.2's "warms the skin back to comfort within 30–60 s" in a heated cab is not what the model it
+cites gives: a vasoconstricted shell holds up to 73 % of the body's mass and rewarms over most of an hour. A
+play-scaled cue (as C17 scales W′ at rest) would be a new fidelity departure; it is left for the owner, the
+physics staying as published. Likewise Gagge's shivering needs a cold core as well as a cold skin, so ten minutes in
+the gale leave no shivering heat (the hands' visual shiver is the skin's cold cue, not this heat).
+
+**Estimates (no public source in hand):** water's 600 W/(m²·K) (the design's); the clothing's soaking cut applied in
+water as in rain.
