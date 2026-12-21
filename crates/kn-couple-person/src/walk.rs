@@ -23,6 +23,8 @@
 //! - **High steps** (`docs/decisions.md` §468). A face higher than a stair's riser is swung up slower than the cadence,
 //!   the foot held over its nose until the heel is past it and its touch counted only there; the footfall before it is
 //!   held back from the nose and the body over that foot while the lead foot swings up.
+//! - **Pace** (`docs/decisions.md` §503). On level ground the cadence is set for a little more than the speed asked
+//!   while the walk's own speed falls short of it, so a fast walk reaches its speed.
 //! - **Stopping.** At speed zero (or where the plan refuses a step: a mantle, a drop or a face) no further step is
 //!   planned: the step under way lands, and the rear foot closes up beside it as after a capture step.
 
@@ -87,6 +89,20 @@ const HOLD: f64 = 0.6;
 const LEVEL: f64 = 0.05;
 /// The shortest step taken to hold a footfall back from a high step, m (estimate, §468).
 const LEAST_APPROACH: f64 = 0.1;
+/// The footfalls after which the walk's own speed is read for its pace (estimate, §503).
+const PACE_FROM: u32 = 2;
+/// The time over which the walk's own speed is low-passed, s: about two steps (estimate, §503).
+const PACE_TIME: f64 = 1.0;
+/// How much faster the cadence is set than asked, over the shortfall of the walk's own speed (estimate, §503).
+const PACE_GAIN: f64 = 3.0;
+/// The fastest the cadence is set, over the speed asked (estimate, §503).
+const PACE_MOST: f64 = 1.4;
+/// The fastest the cadence is set by the pace, m/s (estimate, §503): past it the boost tipped the walk over (asked
+/// 1.5 m/s, the cadence at 1.1 of it, fell; with no boost the walk reaches 1.31 m/s there and stands).
+const PACE_FASTEST: f64 = 1.45;
+/// The ground's grade, rise over run over a step ahead, under which the cadence follows the pace: level ground only
+/// (estimate, §503).
+const PACE_LEVEL: f64 = 0.02;
 /// The least time left the law steers over, s, so it never divides by nothing as a swing runs late.
 const LEAST_LEFT: f64 = 0.05;
 
@@ -109,6 +125,9 @@ pub(crate) struct Walk {
     pub(crate) lift: Option<lift::Lift>,
     /// The pelvis's forward lean, rad ([`lift`]).
     pub(crate) lean: f64,
+    /// The walk's own speed along the heading, low-passed, and how long it has been read over level ground, s
+    /// ([`Person::paced`]).
+    pub(crate) pace: Option<(f64, f64)>,
 }
 
 impl Person {
@@ -138,6 +157,7 @@ impl Person {
                 placed: None,
                 lift: None,
                 lean: 0.0,
+                pace: None,
             });
         }
         let Some(mut walk) = self.walk else {
@@ -145,7 +165,8 @@ impl Person {
         };
         walk.going = going;
         if going {
-            walk.cadence = Cadence::at(speed, self.layout.build.stature());
+            let paced = self.paced(world, &mut walk, (heading, speed), ground);
+            walk.cadence = Cadence::at(paced, self.layout.build.stature());
         } else {
             walk.next = None;
         }
@@ -173,6 +194,43 @@ impl Person {
             _ => {}
         }
         self.standing_posture(world, heading)
+    }
+
+    /// The speed the cadence is set for (`docs/decisions.md` §503): on level ground, once the walk is under way, the
+    /// speed asked plus [`PACE_GAIN`] of what the walk's own speed (the centre of mass's along the heading, low-passed
+    /// over [`PACE_TIME`]) falls short of it, at most [`PACE_MOST`] of it and [`PACE_FASTEST`]; elsewhere, and until the
+    /// pace has been read over level ground for [`PACE_TIME`], the speed asked. The pace is read over level ground only,
+    /// and moved on by a step of the world.
+    fn paced(
+        &self,
+        world: &kn_physics::World,
+        walk: &mut Walk,
+        (heading, speed): (DVec3, MetersPerSecond),
+        ground: &impl Ground,
+    ) -> MetersPerSecond {
+        let (c, v) = self.centre_of_mass(world);
+        let along = (v - self.support.velocity).dot(heading);
+        // Level a step behind and a step ahead of the centre of mass.
+        let run = det::max(walk.cadence.length.value(), LEAST_RUN);
+        let height = |d: f64| {
+            let p = c + heading * d;
+            ground.height(p.x, p.z)
+        };
+        let level = [-run, run].iter().all(|d| (height(*d) - height(0.0)).abs() < PACE_LEVEL * run);
+        if walk.footfalls < PACE_FROM || !level {
+            walk.pace = None;
+            return speed;
+        }
+        let dt = world.settings().step.value();
+        let k = 1.0 - det::exp(-dt / PACE_TIME);
+        let (pace, read) = walk.pace.map_or((along, 0.0), |(p, t)| (p + (along - p) * k, t + dt));
+        walk.pace = Some((pace, read));
+        if read < PACE_TIME {
+            return speed;
+        }
+        let asked = speed.value();
+        let most = det::max(asked, det::min(PACE_MOST * asked, PACE_FASTEST));
+        MetersPerSecond::new(det::clamp(asked + PACE_GAIN * (asked - pace), asked, most))
     }
 
     /// The footfalls a walk has landed (none standing).

@@ -103,8 +103,8 @@ fn through_face(ground: &impl Fn(f64, f64) -> f64, p: DVec3) -> f64 {
 const GIVE: f64 = 0.02;
 
 /// Walking on level concrete from standing for 8 s at 0.5, 1.0 and 1.3 m/s: steady steps, the pelvis never below
-/// 0.85 of its standing height; the speed over the last half within 10 % of the command up to 1.0 m/s (1.3 m/s reaches
-/// about 1.17 m/s, `docs/decisions.md` §428).
+/// 0.85 of its standing height; the speed over the last half within 10 % of the command up to 1.0 m/s, and within 5 %
+/// at 1.3 m/s, the cadence set by the walk's own pace (`docs/decisions.md` §503; measured 1.26 m/s, §428's 1.17).
 #[test]
 fn walks_on_level_ground() {
     for speed in [0.5, 1.0, 1.3] {
@@ -120,7 +120,7 @@ fn walks_on_level_ground() {
         if speed <= 1.0 {
             assert!((w.speed - speed).abs() < 0.1 * speed, "{}", w.speed);
         } else {
-            assert!(w.speed > 1.0, "{}", w.speed);
+            assert!((w.speed - speed).abs() < 0.05 * speed, "{}", w.speed);
         }
     }
 }

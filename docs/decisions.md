@@ -19608,3 +19608,48 @@ waits for the gate machine and, realistically, the speed phase.
 
 **Left.** Reusing a fallen worker's bodies (standing them up needs the rise, §401) or a world that reuses removed
 slots; the falls themselves (§497, §499).
+
+## 503. A fast walk's cadence follows its own pace on level ground (plan 1.34, part 22) (2026-12-21)
+
+**Context.** The walk sets its step length and cadence from the speed asked (§415's walk ratio) and steers the capture
+point by the periodic gait's offset for that speed (§416). On level ground it falls short of a fast command: 1.2 m/s
+reached 1.11 m/s and 1.3 m/s reached 1.17 m/s over the last half of 8 s (§428). A cadence feedback tried in an earlier
+session reached 1.30 m/s but dropped §441's slope sweep (0.6, 0.8, 1.0 and 1.2 m/s on −10°, −5°, 0°, +5° and +10°) from
+16 to 14 of 20 cases; it was not kept and its code is not in hand.
+
+**Decision** (`kn-couple-person`'s `walk`).
+- **The pace.** From the second footfall the walk reads its own speed, the centre of mass's along the heading over the
+  support, low-passed over 1 s (about two steps).
+- **The cadence follows it.** The cadence (step length, step time and the capture point's offset with them) is set for
+  the speed asked plus three times what the pace falls short of it, never less than the speed asked, at most 1.4 of it
+  and at most 1.45 m/s.
+- **Level ground only.** The pace is read, and followed, only where the ground a step behind and a step ahead of the
+  centre of mass lies within 2 % of a step's run of the ground under it, and only once it has been read there for 1 s.
+  Slopes and stairs walk exactly as before, which keeps the slope sweep whole. Read on the stairs too, the slow climb's
+  pace boosted the cadence the moment the top landing was level, and the 180 mm climb ended with the centre of mass
+  0.72 m over the top tread (asked 0.8); reset off the level, it climbs as before (pelvis down to 0.75, a foot 1 mm
+  through a riser).
+- **A ceiling.** Past 1.45 m/s the boost tipped the walk over: asked 1.5 m/s with the cadence at up to 1.1 of it, it fell;
+  asked 1.6 m/s it fell even so. Unboosted, 1.5 and 1.6 m/s walk at 1.31 and 1.37 m/s and stand. The ceiling holds the
+  boost to the speeds where it was seen to walk.
+
+**Checked** (240 Hz, 8 s from standing on level concrete, the speed over the last half; gains 1, 2, 3, 5 and 8 swept,
+8 fell at 1.3 m/s):
+
+| asked | before | after |
+|---|---|---|
+| 1.1 m/s | 1.08 | 1.08 |
+| 1.2 m/s | 1.11 | 1.16 |
+| 1.3 m/s | 1.17 | 1.27 (`walks_on_level_ground` now asks within 5 %) |
+| 1.4 m/s | 1.27 | 1.29 |
+| 1.5, 1.6 m/s | 1.31, 1.37 | the same |
+
+The slope sweep: 16 of 20 before and after, every case's speed and pelvis the same to the hundredth (−10° and +10° at
+0.6 and 0.8 m/s still fall). The pelvis stays at 0.90 of its standing height at 1.3 m/s. Every other person test as
+before.
+
+**Left.** The walk still reaches only about 0.97 of a fast command, and nothing past 1.45 m/s is boosted; on slopes a
+fast command keeps §428's shortfall (1.2 m/s up 5° walks at 0.97 m/s).
+
+**Estimates (no public source in hand):** the 1 s low-pass, the 1 s read and the second footfall; the gain of 3; the
+1.4 share and the 1.45 m/s ceiling; the 2 % grade.
