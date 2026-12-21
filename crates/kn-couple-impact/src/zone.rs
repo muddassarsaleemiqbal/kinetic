@@ -17,7 +17,7 @@ use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World
 use kn_units::{Meters, MetersPerSecond, Pascals};
 
 /// A rigid barrier: a plane through `point`, its `normal` pointing out of it, towards what strikes it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Barrier {
     /// A point on its face, world.
     pub point: DVec3,
@@ -26,7 +26,7 @@ pub struct Barrier {
 }
 
 /// One stage of a crush zone: a tube of a length and flow stress.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stage {
     /// The tube.
     pub tube: Tube,
@@ -45,7 +45,7 @@ impl Stage {
 }
 
 /// A crush zone on a body.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Zone {
     /// The body.
     pub body: BodyId,

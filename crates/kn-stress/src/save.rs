@@ -7,6 +7,8 @@
 //! ([`kn_net::Network::load`]). A save that lost anything the next steps read (a kept impulse, a
 //! sleep timer, an element's state) shows as the two copies' hashes parting.
 
+pub(crate) mod part;
+
 use kn_physics::World;
 
 use crate::{Kind, Scene, Stage, build};
@@ -120,6 +122,57 @@ pub fn round_trip(kind: Kind, scale: u32, seed: u64, before: u32, after: u32) ->
     advance(a.as_mut(), after);
     advance(b.as_mut(), after);
     Ok(RoundTrip { bytes: saves.iter().map(Vec::len).sum(), saved, after: [a.hash(), b.hash()] })
+}
+
+/// A scene of any design that saves its whole state as bytes, as [`go_on`] drives it.
+pub trait Whole {
+    /// One 60 fps frame.
+    fn frame(&mut self);
+    /// Its state's hash.
+    fn hash(&self) -> u64;
+    /// Its save.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    fn save(&self) -> Result<Vec<u8>, String>;
+    /// Reads a save back into a scene built the same way.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not this scene's save.
+    fn load(&mut self, bytes: &[u8]) -> Result<(), String>;
+}
+
+/// Runs `a` `before` frames, reads `b`, a second copy as built, back from its save, checks that it saves the same
+/// bytes and hashes the same, and runs both `after` more frames; where their hashes then agree their whole saves must
+/// too, since a hash reads only a part of a scene's state.
+///
+/// # Errors
+///
+/// A save that cannot be written or read, or a restored copy that saves or hashes otherwise than its original.
+pub fn go_on<T: Whole>(mut a: T, mut b: T, before: u32, after: u32) -> Result<RoundTrip, String> {
+    for _ in 0..before {
+        a.frame();
+    }
+    let saved = a.hash();
+    let bytes = a.save()?;
+    b.load(&bytes)?;
+    if b.save()? != bytes {
+        return Err("the restored copy saves differently".to_owned());
+    }
+    if b.hash() != saved {
+        return Err("the restored copy's hash differs from the saved scene's".to_owned());
+    }
+    for _ in 0..after {
+        a.frame();
+        b.frame();
+    }
+    let hashes = [a.hash(), b.hash()];
+    if hashes[0] == hashes[1] && a.save()? != b.save()? {
+        return Err("the restored copy parts from its original in state its hash does not read".to_owned());
+    }
+    Ok(RoundTrip { bytes: bytes.len(), saved, after: hashes })
 }
 
 #[cfg(test)]

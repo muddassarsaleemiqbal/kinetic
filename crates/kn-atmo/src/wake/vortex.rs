@@ -57,7 +57,7 @@ pub fn sink_speed(gamma: f64, span: Meters) -> MetersPerSecond {
 }
 
 /// One straight piece of a trailing vortex, its circulation's sense from `from` to `to` (right-handed).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct VortexSegment {
     /// Where it starts.
     pub from: DVec3,

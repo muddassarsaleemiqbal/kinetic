@@ -12,7 +12,7 @@ use core::f64::consts::PI;
 const INTERVALS: u32 = 4096;
 
 /// A memory filter (`K₀` in the curve's units per second, `ω_p` rad/s, `ζ`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Kernel {
     /// `K₀`, the impulse response at its start.
     pub gain: f64,
@@ -80,7 +80,7 @@ impl Kernel {
 }
 
 /// A filter's two states: the companion form `ż₁ = z₂`, `ż₂ = −ω_p² z₁ − 2ζ ω_p z₂ + ν`, `μ = K₀ z₂`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Memory {
     first: f64,
     second: f64,

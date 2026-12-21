@@ -46,7 +46,7 @@ const RING_SPEED: f64 = 0.7;
 const FADE: (f64, f64) = (0.8, 1.2);
 
 /// The three inflow states `[λ₀, λ_1s, λ_1c]`, in wind axes.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Inflow {
     /// `[λ₀, λ_1s, λ_1c]`.
     pub states: [f64; 3],

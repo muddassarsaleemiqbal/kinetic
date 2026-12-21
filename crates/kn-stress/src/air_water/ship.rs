@@ -14,6 +14,7 @@ use super::crew::{Count, Crew, Scene, Sea, Step};
 use super::scene::FleetSplit;
 use super::vessel::{SIZE, Ship};
 use crate::hash::Hasher;
+use crate::save::part;
 
 /// The ships' spacing across the sea, m.
 const SPACING: f64 = 400.0;
@@ -81,6 +82,14 @@ impl Crew for Ships {
             h.f64(ship.flooded());
             h.u64(u64::try_from(ship.groups()).unwrap_or(u64::MAX));
         }
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(&self.ships, "the ships")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        part::over(bytes, &mut self.ships, "the ships")
     }
 
     fn count(&self, world: &World, out: &mut Count) {

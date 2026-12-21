@@ -124,15 +124,27 @@ pub trait Crew: Send + Sync {
     }
     /// Adds its state to `h` after the world's.
     fn hash(&self, world: &World, h: &mut Hasher);
+    /// Its state as bytes, all the coming steps read of it (the world saves its own).
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    fn save_state(&self) -> Result<Vec<u8>, String>;
+    /// Reads [`Crew::save_state`]'s bytes back into a crew built the same way.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a crew's save; the crew is then part read, and is not to be stepped.
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String>;
     /// Adds what its things did to `out`.
     fn count(&self, world: &World, out: &mut Count);
 }
 
 /// A scene: one world and its crews.
 pub struct Scene {
-    world: World,
-    crews: Vec<Box<dyn Crew>>,
-    steps: u64,
+    pub(super) world: World,
+    pub(super) crews: Vec<Box<dyn Crew>>,
+    pub(super) steps: u64,
 }
 
 impl Default for Scene {

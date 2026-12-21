@@ -19,7 +19,7 @@ use crate::dent::{Panel, Punch};
 pub const SYNC: f64 = 0.002;
 
 /// Where a render vertex hangs on the cage: a triangle and its barycentric weights.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Binding {
     /// The triangle.
     pub triangle: usize,
@@ -30,7 +30,7 @@ pub struct Binding {
 }
 
 /// A panel's deform cage.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cage {
     /// The vertices at rest, the panel's own frame.
     rest: Vec<DVec3>,

@@ -30,7 +30,7 @@ pub const SMOTHERED: f64 = 0.11;
 pub const AIR_OXYGEN: f64 = 0.2095;
 
 /// A closed room with one fire.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Room {
     /// Its free volume.
     pub volume: CubicMeters,

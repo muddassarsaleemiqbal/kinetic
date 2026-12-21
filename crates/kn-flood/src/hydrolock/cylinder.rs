@@ -13,7 +13,7 @@ use kn_math::det;
 use kn_units::{CubicMeters, Meters, MetersToFourth, NewtonMeters, Newtons, Pascals, Radians};
 
 /// A cylinder's bore, stroke, rod length between centres and compression ratio.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cylinder {
     /// The bore.
     pub bore: Meters,

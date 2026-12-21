@@ -17,7 +17,7 @@ pub enum MeshError {
 }
 
 /// A closed triangle shell, wound counter-clockwise seen from outside, in body axes.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HydroMesh {
     vertices: Vec<DVec3>,
     triangles: Vec<[usize; 3]>,

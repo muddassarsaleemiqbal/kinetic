@@ -17,6 +17,7 @@ use super::boat::{Boat, Class, GRAVITY, SEA, water};
 use super::crew::{Count, Crew, Scene, Sea, Step};
 use super::scene::FleetSplit;
 use crate::hash::Hasher;
+use crate::save::part;
 
 /// Steps a second.
 pub const STEPS: u32 = 240;
@@ -135,6 +136,18 @@ impl Crew for Fleet {
             h.f64(boat.flooded());
             h.f64(boat.felt.0);
         }
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(&(&self.boats, &self.wakes), "the boats")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (boats, wakes): (Vec<Boat>, Vec<Wake>) = part::read(bytes, "the boats")?;
+        part::same("the boats", boats.len(), self.boats.len())?;
+        part::same("the boats' wakes", wakes.len(), self.wakes.len())?;
+        (self.boats, self.wakes) = (boats, wakes);
+        Ok(())
     }
 
     fn count(&self, world: &World, out: &mut Count) {

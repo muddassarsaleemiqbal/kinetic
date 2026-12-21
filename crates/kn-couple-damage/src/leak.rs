@@ -9,7 +9,7 @@ use kn_wear::Hose;
 use kn_wear::hose::GATE;
 
 /// A hose on a line, with its leak to the atmosphere.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Leak {
     /// The hose's wear.
     pub hose: Hose,

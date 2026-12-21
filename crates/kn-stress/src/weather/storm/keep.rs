@@ -8,6 +8,7 @@ use kn_units::MetersPerSecond;
 use kn_weather::{Saved, WeatherWorld};
 
 use super::{PACE, Storm};
+use crate::save::{RoundTrip, Whole, go_on};
 use crate::weather::WeatherKind;
 
 /// A storm's save, as written: the weather, the steps, the site and its feed, the town, the gauges' readings and the
@@ -76,41 +77,35 @@ impl Storm {
     }
 }
 
-/// What a weather scene's round trip found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StormTrip {
-    /// Bytes saved.
-    pub bytes: usize,
-    /// The scene's hash when it was saved.
-    pub saved: u64,
-    /// The hashes of the scene run on and of its restored copy run on alike.
-    pub after: [u64; 2],
+impl Whole for Storm {
+    fn frame(&mut self) {
+        let _ = Self::frame(self);
+    }
+
+    fn hash(&self) -> u64 {
+        Self::hash(self)
+    }
+
+    fn save(&self) -> Result<Vec<u8>, String> {
+        Self::save(self)
+    }
+
+    fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        Self::load(self, bytes)
+    }
 }
 
-/// Builds `kind` at `k` twice, runs both `before` frames, reads the second back from the first's save, checks that it
-/// saves the same bytes and hashes the same, and runs both `after` more frames.
+/// [`crate::save::go_on`] for `kind` at `k`: saved after `before` frames and run `after` more. The second copy is run
+/// `before` frames too before it is read back: a terrain site's machines and a town's switching are rigs built in
+/// code whose place in their cycles no save holds yet ([`crate::terrain::Site::save`]).
 ///
 /// # Errors
 ///
 /// A save that cannot be written or read, or a restored copy that saves or hashes otherwise than its original.
-pub fn round_trip(kind: WeatherKind, k: u32, before: u32, after: u32) -> Result<StormTrip, String> {
-    let (mut a, mut b) = (kind.build(k), kind.build(k));
+pub fn round_trip(kind: WeatherKind, k: u32, before: u32, after: u32) -> Result<RoundTrip, String> {
+    let mut copy = kind.build(k);
     for _ in 0..before {
-        let _ = a.frame();
-        let _ = b.frame();
+        let _ = copy.frame();
     }
-    let saved = a.hash();
-    let bytes = a.save()?;
-    b.load(&bytes)?;
-    if b.save()? != bytes {
-        return Err(format!("{}: the restored copy saves differently", kind.name()));
-    }
-    if b.hash() != saved {
-        return Err(format!("{}: the restored copy's hash differs from the saved scene's", kind.name()));
-    }
-    for _ in 0..after {
-        let _ = a.frame();
-        let _ = b.frame();
-    }
-    Ok(StormTrip { bytes: bytes.len(), saved, after: [a.hash(), b.hash()] })
+    go_on(kind.build(k), copy, before, after).map_err(|e| format!("{}: {e}", kind.name()))
 }

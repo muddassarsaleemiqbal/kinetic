@@ -29,7 +29,7 @@ pub const GRAVITY: f64 = 9.806_65;
 const BREACH: f64 = 0.15;
 
 /// The two kinds of boat AW1 carries (`air-water.md` §5.1): their size, mass and screw.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Class {
     /// A 10 m workboat of 8 t, one 0.6 m three-bladed screw at 30 rev/s, four compartments.
     Workboat,
@@ -86,7 +86,7 @@ impl Class {
 }
 
 /// One boat.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Boat {
     /// Its kind.
     pub class: Class,

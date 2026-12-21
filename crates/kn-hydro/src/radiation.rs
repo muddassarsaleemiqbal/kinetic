@@ -39,7 +39,7 @@ pub fn damping(beam: f64, draft: f64, omega: f64, density: f64, gravity: f64) ->
 
 /// A hull's radiation memory: its heave filter for the vertical speed of its body's origin, and its pitch filter for
 /// the turn about its body's `z` (across), both in its own axes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Radiation {
     /// Heave, force for speed.
     pub heave: Kernel,

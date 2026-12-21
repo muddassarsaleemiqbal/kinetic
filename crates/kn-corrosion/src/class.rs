@@ -4,7 +4,7 @@
 use kn_units::Meters;
 
 /// An atmosphere's corrosivity class.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Class {
     /// A dry, heated workshop.
     C1,
@@ -21,7 +21,7 @@ pub enum Class {
 }
 
 /// An aluminium alloy, for its pitting relative to carbon steel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Alloy {
     /// 6061, a general wrought structural alloy.
     Wrought6061,

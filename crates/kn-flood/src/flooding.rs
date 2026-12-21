@@ -13,7 +13,7 @@ use crate::sounding::Compartment;
 use crate::transfer::{Side, transfer};
 
 /// A hull's watertight compartments and the openings into and between them.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Flooding {
     compartments: Vec<Compartment>,
     openings: Vec<Opening>,

@@ -18,7 +18,7 @@ pub const ZINC_EXPONENT: f64 = 0.813;
 pub const YEAR: f64 = 31_557_600.0;
 
 /// One corroding layer.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Layer {
     /// The power law's time exponent.
     pub exponent: f64,

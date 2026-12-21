@@ -34,7 +34,7 @@ use crate::Medium;
 use crate::body::apply;
 
 /// A rotor's hub on a body, its shaft a hinge to the spinning leaf.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RotorMount {
     /// The rotor.
     pub rotor: Rotor,

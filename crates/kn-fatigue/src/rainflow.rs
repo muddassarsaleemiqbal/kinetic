@@ -14,7 +14,7 @@ use kn_units::Pascals;
 pub const DEPTH: usize = 32;
 
 /// One counted cycle or half cycle.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cycle {
     /// Its stress range, from trough to peak.
     pub range: Pascals,
@@ -32,7 +32,7 @@ impl Cycle {
 }
 
 /// Which way the history is heading from its last turning point.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Heading {
     /// Not yet past the gate from the first point.
     Unknown,
@@ -43,7 +43,7 @@ enum Heading {
 }
 
 /// A streaming rainflow counter.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rainflow {
     /// The turning points not yet closed into cycles, oldest first.
     stack: [f64; DEPTH],

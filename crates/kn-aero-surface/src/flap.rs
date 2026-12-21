@@ -25,7 +25,7 @@ use kn_units::Radians;
 use crate::Section;
 
 /// A plain flap on a strip.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Flap {
     /// Flap chord over the section's chord, `E`.
     pub chord_ratio: f64,

@@ -23,7 +23,7 @@ const AIR_HEAT: f64 = 1_005.0;
 pub const AMBIENT: f64 = 300.0;
 
 /// A truck's cooling: its path, fan and clutch, and their state.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cooling {
     duct: Duct,
     fan: Fan,

@@ -43,7 +43,7 @@ const BASE: [f64; 3] = [-0.37, -0.25, -0.20];
 const STILL: f64 = 1e-12;
 
 /// One flat piece of a built shape's skin, in body axes: a parallelogram `centroid ± half[0] ± half[1]`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Panel {
     /// Its centre, where its force acts.
     pub centroid: DVec3,
@@ -94,7 +94,7 @@ pub struct Flow {
 }
 
 /// A force and its moment about the body's origin.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Wrench {
     /// Force, N.
     pub force: DVec3,
@@ -103,7 +103,7 @@ pub struct Wrench {
 }
 
 /// A built shape's skin panels and rods.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Shape {
     /// The skin.
     pub panels: Vec<Panel>,

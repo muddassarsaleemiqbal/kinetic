@@ -19,7 +19,7 @@ const SATURATION: f64 = 0.04;
 const YEAR: f64 = 31_557_600.0;
 
 /// A brake fluid grade's FMVSS 116 boiling points, in °C.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Grade {
     /// DOT 3: 205 °C dry, 140 °C wet.
     Dot3,
@@ -41,7 +41,7 @@ impl Grade {
 }
 
 /// The fluid in one brake circuit.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BrakeFluid {
     /// The grade.
     pub grade: Grade,

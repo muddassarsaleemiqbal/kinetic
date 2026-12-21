@@ -20,8 +20,8 @@ use crate::hash::Hasher;
 /// The sea every crew on it shares: the ocean, its surface at the last 60 Hz frame, the peak waves' wavenumber and
 /// the storm's wind over it.
 pub struct Sea {
-    ocean: Ocean,
-    frame: OceanFrame,
+    pub(super) ocean: Ocean,
+    pub(super) frame: OceanFrame,
     wavenumber: f64,
     wind: DVec3,
 }
@@ -74,6 +74,11 @@ pub struct Step<'a> {
     pub sea: Option<&'a Sea>,
 }
 
+/// The time at step `steps`.
+pub(super) fn time(steps: u64) -> Seconds {
+    Seconds::new(f64::from(u32::try_from(steps).unwrap_or(u32::MAX)) / f64::from(STEPS))
+}
+
 /// What a scene's craft did, summed over its crews.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Count {
@@ -94,16 +99,28 @@ pub trait Crew: Send + Sync {
     fn load(&mut self, world: &mut World, step: &Step<'_>) -> FleetSplit;
     /// Adds its state to `h` after the world's.
     fn hash(&self, world: &World, h: &mut Hasher);
+    /// Its state as bytes, all the coming steps read of it (the world saves its own).
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    fn save_state(&self) -> Result<Vec<u8>, String>;
+    /// Reads [`Crew::save_state`]'s bytes back into a crew built the same way.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a crew's save; the crew is then part read, and is not to be stepped.
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String>;
     /// Adds what its craft did to `out`.
     fn count(&self, world: &World, out: &mut Count);
 }
 
 /// A scene: one world, maybe a sea, and its crews.
 pub struct Scene {
-    world: World,
-    sea: Option<Sea>,
-    crews: Vec<Box<dyn Crew>>,
-    steps: u64,
+    pub(super) world: World,
+    pub(super) sea: Option<Sea>,
+    pub(super) crews: Vec<Box<dyn Crew>>,
+    pub(super) steps: u64,
 }
 
 impl Scene {
@@ -139,7 +156,7 @@ impl Scene {
     /// The simulation's time.
     #[must_use]
     pub fn now(&self) -> Seconds {
-        Seconds::new(f64::from(u32::try_from(self.steps).unwrap_or(u32::MAX)) / f64::from(STEPS))
+        time(self.steps)
     }
 
     /// One 240 Hz step.

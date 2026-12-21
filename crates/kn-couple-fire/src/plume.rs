@@ -30,7 +30,7 @@ pub const FLAME_EXCESS: f64 = 900.0;
 const AMBIENT: f64 = 293.15;
 
 /// A pool fire's plume.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Plume {
     /// The fire's heat release.
     pub heat: Watts,

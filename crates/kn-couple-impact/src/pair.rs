@@ -14,7 +14,7 @@ use kn_physics::{ExternalKind, ExternalRowId, JointError, RowSide, World};
 use crate::zone::Zone;
 
 /// A follower's front zone and a leader's rear zone on one lane.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Pair {
     /// The follower's front zone.
     pub front: Zone,

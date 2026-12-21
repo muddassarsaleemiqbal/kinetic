@@ -58,7 +58,7 @@ pub struct LeadingEdge {
 }
 
 /// The ice on one strip's leading edge.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Ice {
     /// Thickness at the leading edge.
     pub thickness: Meters,

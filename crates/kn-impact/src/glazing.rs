@@ -9,7 +9,7 @@
 const BREACH: f64 = 0.01;
 
 /// What kind of glazing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     /// Toughened (tempered): dices whole past `dice` joules.
     Toughened {
@@ -26,7 +26,7 @@ pub enum Kind {
 }
 
 /// A pane's state.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Pane {
     /// Whole.
     Intact,
@@ -45,7 +45,7 @@ pub enum Pane {
 }
 
 /// A pane of glazing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Glazing {
     /// Its kind.
     pub kind: Kind,

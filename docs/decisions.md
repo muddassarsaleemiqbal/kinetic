@@ -19336,3 +19336,28 @@ and put away keeps every tick.
 **Measured.** T4's ledger stays exact and its hash is the same on one thread and ten, its time a frame is unchanged
 (126 against 124 ms on this machine), and C4's first three passes run at 2.50 m/s as before. C4's laps past the fourth
 pass, where #146 was found, wait on #153: its fourth pass stalls since §484, with or without this change.
+
+## 494. Damage's and air and water's scenes save and restore bit for bit, into a copy fresh from the builder (plans 1.29, 1.24, gate 1.41) (2026-12-21)
+
+**Context.** DW1-DW6 and AW1-AW6 could not be saved, so their designs' save gates (`damage-wear.md` §6,
+`air-water.md` §6) were unmet and `kn-forge save` said "does not save yet". The stress scenes', the terrain's and the
+weather's gates step both copies alike before the second is read back from the first, and compare hashes: state that
+no save holds, but that both copies reached on their own, passes them unseen.
+
+**Decision.**
+- Every kept type of fatigue, wear, corrosion, fire, impact, hydrodynamics, flooding, wings, rotors, ducts, wakes and
+  gusts, and of their couplings, is plain data and serde, and so are `kn_net_core::Handle` (its element's index),
+  `BodyId` and `ExternalRowId`. A crew saves its things whole (`Crew::save_state`, `load_state`), not a chosen part of
+  them: nothing has to be remembered when a thing gains a field. Networks save on their own over the copy's own
+  elements, as before.
+- The sea is not saved: its waves are its seed's, and its surface at the last 60 Hz frame is worked out again.
+- One gate, `kn_stress::save::go_on`, for these and the weather: the second copy is read back as built, never stepped,
+  and after both have run on their whole saves must be the same bytes, not only their hashes, since a hash reads only
+  part of a scene's state.
+- The weather's scenes still step their second copy first: read back into a fresh one, W1, W2 and W5 part at once,
+  because a terrain site's machines (`terrain::Machine`) keep their place in their cycles in code that no save holds.
+  The stress and terrain scenes' gates have the same blind spot. That is the next piece of work.
+
+**Effect.** `kn-forge save` (125 frames, then 90 more; release build on a 4-core VM): AW1-AW6 and DW1-DW6 go on bit
+for bit, whole states equal, AW2's superstructure breaking away and DW1's blast after the reload; 0.2 to 10 MB saved.
+Two tests hold it, a few of each crew's things in one world, the damage one saved inside a car's crash.

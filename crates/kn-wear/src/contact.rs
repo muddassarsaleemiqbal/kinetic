@@ -17,7 +17,7 @@ const HOLM: f64 = 1.6;
 const INDUCTIVE: f64 = 3.0;
 
 /// What a contact switches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Load {
     /// Lamps, heaters: the arc dies with the current.
     Resistive,
@@ -26,7 +26,7 @@ pub enum Load {
 }
 
 /// One set of switching contacts.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Contact {
     /// The rated current.
     pub rating: Amps,

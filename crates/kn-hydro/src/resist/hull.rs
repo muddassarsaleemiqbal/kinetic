@@ -7,7 +7,7 @@ use kn_units::{
 
 /// A displacement hull's particulars at its present draft, in the naval architect's usual definitions (Molland,
 /// Turnock & Hudson, *Ship Resistance and Propulsion*, 2nd ed., 2017, ch. 3).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hull {
     /// Waterline length `L`.
     pub length: Meters,

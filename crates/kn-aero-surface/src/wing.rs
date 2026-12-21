@@ -41,7 +41,7 @@ const STILL: f64 = 1e-12;
 const SLOPE_STEP: f64 = 1e-6;
 
 /// One spanwise strip of a lifting surface, in the wing's own axes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Strip {
     /// The quarter-chord line's start (inboard end of the bound vortex on a right wing, the port end of a whole span).
     pub start: DVec3,
@@ -71,7 +71,7 @@ pub struct WingLoads {
 }
 
 /// A lifting surface: its strips, their mutual influence and the circulation last solved.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Wing {
     strips: Vec<Strip>,
     frames: Vec<Frame>,
@@ -86,7 +86,7 @@ pub struct Wing {
 }
 
 /// A strip's control point and section axes.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Frame {
     point: DVec3,
     span: DVec3,

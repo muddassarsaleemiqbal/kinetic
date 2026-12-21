@@ -17,7 +17,7 @@ const FLOAT: f64 = 4.0;
 const CLOSE: f64 = 250.0;
 
 /// What an aircraft is out to do.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Sortie {
     /// A right-hand circle about `centre` (x, z) of `radius` at height `height`.
     Circuit { centre: DVec3, radius: f64, height: f64 },
@@ -34,7 +34,7 @@ pub enum Sortie {
 }
 
 /// A straight course over the ground: a point on it and its direction (unit, level).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Course {
     /// A point on it.
     pub at: DVec3,
@@ -67,7 +67,7 @@ pub struct Commands {
 }
 
 /// The autopilot of one aircraft.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Pilot {
     /// Its sortie.
     pub sortie: Sortie,

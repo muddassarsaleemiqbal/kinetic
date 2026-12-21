@@ -18,7 +18,7 @@ use kn_math::det;
 use kn_units::{Joules, Meters, Newtons, Pascals, SquareMeters};
 
 /// How a panel's material gives way.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Character {
     /// Steel or aluminium: dents and creases, tears past its fracture strain.
     Ductile,
@@ -32,7 +32,7 @@ pub enum Character {
 }
 
 /// A panel where it was struck.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Panel {
     /// Thickness `t`.
     pub thickness: Meters,
@@ -51,7 +51,7 @@ pub struct Panel {
 }
 
 /// What a blow left.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Dent {
     /// The permanent depth.
     pub depth: Meters,

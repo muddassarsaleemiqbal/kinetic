@@ -19,6 +19,7 @@ use super::fleet::SEED;
 use super::scene::FleetSplit;
 use super::truck::{CRUISE, Truck};
 use crate::hash::Hasher;
+use crate::save::part;
 
 /// AW4's crosswind, m/s, along z.
 const CROSSWIND: f64 = 25.0;
@@ -148,6 +149,14 @@ impl Crew for Convoy {
             h.f64(truck.cooling.coolant);
             h.f64(truck.cooling.fan_speed);
         }
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(&self.trucks, "the trucks")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        part::over(bytes, &mut self.trucks, "the trucks")
     }
 
     fn count(&self, world: &World, out: &mut Count) {

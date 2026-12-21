@@ -9,7 +9,7 @@
 use kn_math::{DVec3, UnionFind};
 
 /// A part: its centre in the hull's frame, m, and its mass, kg.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Part {
     /// Its centre.
     pub at: DVec3,
@@ -18,7 +18,7 @@ pub struct Part {
 }
 
 /// A weld between two parts, by their indices, and whether it is broken.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Weld {
     /// One part.
     pub a: usize,
@@ -42,7 +42,7 @@ pub struct Group {
 }
 
 /// Parts and the welds between them.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Weldment {
     /// The parts.
     pub parts: Vec<Part>,

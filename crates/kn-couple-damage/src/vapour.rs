@@ -25,7 +25,7 @@ const GAS: f64 = 8.314_462_618;
 const ATMOSPHERE: f64 = 101_325.0;
 
 /// The fluid in one caliper.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct VapourLock {
     /// The fluid's water and grade.
     pub fluid: BrakeFluid,

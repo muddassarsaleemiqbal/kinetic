@@ -21,7 +21,7 @@ const SLIDING: f64 = 0.8;
 const LOW: f64 = 2.0;
 
 /// A wheel on a truck's chassis.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Wheel {
     /// Where its spring meets the chassis, in the chassis's axes.
     pub mount: DVec3,

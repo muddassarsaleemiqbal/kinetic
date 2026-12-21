@@ -23,7 +23,7 @@ use kn_units::{
 const CYCLE: f64 = 4.0 * core::f64::consts::PI;
 
 /// An engine's intake on a wading machine, and the crank its cylinders turn.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct EngineIntake {
     /// The body the mouth is on.
     pub body: BodyId,
@@ -44,7 +44,7 @@ pub struct EngineIntake {
 }
 
 /// A cylinder locked by water.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Lock {
     /// Which cylinder, from 0.
     pub cylinder: u32,

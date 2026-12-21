@@ -18,6 +18,7 @@ kn-net-core.workspace = true
 kn-net-heat.workspace = true
 kn-physics.workspace = true
 kn-units.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

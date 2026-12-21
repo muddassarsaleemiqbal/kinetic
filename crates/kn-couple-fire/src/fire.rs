@@ -11,7 +11,7 @@ use kn_fire::{Pool, Source, ignites};
 use kn_units::{Kelvin, Watts};
 
 /// What is being sprayed on a fire.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Agent {
     /// Dry powder.
     Powder,
@@ -23,7 +23,7 @@ pub enum Agent {
 }
 
 /// A pool that may be burning.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Fire {
     /// The pool.
     pub pool: Pool,

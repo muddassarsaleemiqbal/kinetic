@@ -9,7 +9,7 @@ use kn_units::Amps;
 use kn_wear::{Contact, Load};
 
 /// A relay with its contacts' wear.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RelayWear {
     /// The contacts' wear.
     pub contact: Contact,

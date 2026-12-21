@@ -43,7 +43,7 @@ const BLEND: f64 = 1.5 * PI / 180.0;
 const STILL: f64 = 1e-12;
 
 /// A straight sharp-edged square bar in body axes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Prism {
     /// Its centre, where its force acts.
     pub centre: DVec3,

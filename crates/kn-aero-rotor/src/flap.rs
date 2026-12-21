@@ -29,7 +29,7 @@ const ORDER: u32 = 24;
 const PIECE: f64 = 0.5;
 
 /// The exact step of `ẍ + c ẋ + ω² x = g` over a fixed time, as an affine map of `(x, ẋ, g)`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Propagator {
     xx: f64,
     xv: f64,

@@ -23,6 +23,7 @@ use kn_wear::Hose;
 
 use super::crew::{Count, Crew, Scene, Step};
 use crate::hash::Hasher;
+use crate::save::part;
 
 /// When the fires are fought, s.
 const FOUGHT: f64 = 60.0;
@@ -34,6 +35,7 @@ const LINE: f64 = 200e5;
 const FRAME: f64 = 1.0 / 60.0;
 
 /// One site: a portal frame over a pool.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Site {
     /// The fire.
     pub(super) fire: Fire,
@@ -208,6 +210,18 @@ impl Crew for Fires {
                 h.f64(t);
             }
         }
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(&(&self.sites, &self.racks), "the fires")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (sites, racks): (Vec<Site>, Vec<Pack>) = part::read(bytes, "the fires")?;
+        part::same("the fires", sites.len(), self.sites.len())?;
+        part::same("the racks", racks.len(), self.racks.len())?;
+        (self.sites, self.racks) = (sites, racks);
+        Ok(())
     }
 
     fn count(&self, world: &World, out: &mut Count) {

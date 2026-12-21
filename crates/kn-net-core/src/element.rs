@@ -371,8 +371,9 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + ElementSave 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Store(pub(crate) usize);
 
-/// A typed handle to an element in a network.
-#[derive(Debug)]
+/// A typed handle to an element in a network, saved as the element's index.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound = "")]
 pub struct Handle<T> {
     pub(crate) index: usize,
     kind: PhantomData<fn() -> T>,

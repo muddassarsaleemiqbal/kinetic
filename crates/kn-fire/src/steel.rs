@@ -109,7 +109,7 @@ impl Exposure {
 }
 
 /// An unprotected steel member heating in a fire.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Member {
     /// Its section factor `A_m/V`, the heated surface over the volume, 1/m.
     pub section_factor: f64,

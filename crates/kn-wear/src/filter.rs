@@ -15,7 +15,7 @@ use kn_units::{CubicMetersPerSecond, Kilograms, KilogramsPerCubicMeter, PascalSe
 const CAKE: f64 = 3.5;
 
 /// A filter element in its housing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Filter {
     /// The multipass ratio β at the element's rating.
     pub beta: f64,

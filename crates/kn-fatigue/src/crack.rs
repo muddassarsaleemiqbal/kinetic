@@ -17,7 +17,7 @@ const STIFFNESS_LOSS: f64 = 0.5;
 const STRENGTH_LOSS: f64 = 0.65;
 
 /// Where a hot-spot's fatigue stands.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Stage {
     /// No visible crack yet; the life left is 1 − D.
     Initiating {

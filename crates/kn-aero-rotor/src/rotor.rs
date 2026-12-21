@@ -38,7 +38,7 @@ use kn_units::{Radians, RadiansPerSecond};
 use crate::{Blade, Inflow};
 
 /// How the blades are held on the shaft.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Hub {
     /// No flapping: every blade stays at the precone (a propeller, a stiff tail rotor).
     Rigid,
@@ -49,7 +49,7 @@ pub enum Hub {
 }
 
 /// A rotor: its blades and how they are held.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rotor {
     /// The blades.
     pub blade: Blade,
@@ -105,7 +105,7 @@ pub struct Motion {
 }
 
 /// The swashplate's pitch: `θ = θ₀ + θ_1c cos ψ + θ_1s sin ψ` at 0.75 R, with `ψ` the blade's azimuth in hub axes.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Controls {
     /// `θ₀`.
     pub collective: Radians,
@@ -116,7 +116,7 @@ pub struct Controls {
 }
 
 /// One flap degree of freedom: a blade's, or the teetering beam's.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Flap {
     /// The angle from the precone, rad.
     pub angle: f64,
@@ -125,7 +125,7 @@ pub struct Flap {
 }
 
 /// A rotor's state: where the blades are, how they flap and the inflow through the disc.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct State {
     /// The first blade's azimuth, in `[0, 2π)`.
     pub azimuth: Radians,

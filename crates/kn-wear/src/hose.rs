@@ -27,7 +27,7 @@ const SLOPE: f64 = 5.0;
 const WEEPS: f64 = 0.8;
 
 /// A hose elastomer and its temperature limit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Elastomer {
     /// Nitrile (NBR), to 100 °C.
     Nitrile,
@@ -54,7 +54,7 @@ impl Elastomer {
 }
 
 /// A hydraulic or coolant hose.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hose {
     /// The rated working pressure.
     pub working: Pascals,

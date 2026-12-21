@@ -18,7 +18,7 @@ const UNDER_PAINT: f64 = 0.02;
 const GALVANIC: f64 = 4.0;
 
 /// The base metal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Metal {
     /// Plain carbon steel.
     CarbonSteel,
@@ -27,7 +27,7 @@ pub enum Metal {
 }
 
 /// The protective finish over the base metal.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Finish {
     /// None.
     Bare,
@@ -47,7 +47,7 @@ pub struct Segment {
 }
 
 /// A corroding surface.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Surface {
     /// The base metal.
     pub metal: Metal,

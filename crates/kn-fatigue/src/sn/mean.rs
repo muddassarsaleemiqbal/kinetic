@@ -6,7 +6,7 @@ use kn_units::Pascals;
 use super::Curve;
 
 /// How a detail's mean stress changes the range it counts.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Mean {
     /// An as-welded joint: tensile residual stress near yield makes every cycle count at its full range, whatever
     /// its mean (EN 1993-1-9 §7.2.1(1)).
@@ -51,7 +51,7 @@ impl Mean {
 }
 
 /// A fatigue hot-spot's detail: its S–N curve and how its mean stress counts.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Detail {
     /// The S–N curve.
     pub curve: Curve,

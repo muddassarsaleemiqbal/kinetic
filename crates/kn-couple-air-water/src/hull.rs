@@ -31,7 +31,7 @@ const STATIONS: u32 = 10;
 const HELD_FROM: f64 = 0.5;
 
 /// A body's hull.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct HullBody {
     /// The body.
     pub body: BodyId,

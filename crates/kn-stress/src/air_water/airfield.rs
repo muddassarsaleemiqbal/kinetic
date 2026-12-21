@@ -20,6 +20,7 @@ use super::ridge::{self, Ridge};
 use super::scene::FleetSplit;
 use super::wake::tips;
 use crate::hash::Hasher;
+use crate::save::part;
 
 /// The aircraft's whole mass, kg: airframe, five surfaces and the propeller.
 const MASS: f64 = FUSELAGE.1 + 50.0 + 25.0;
@@ -162,6 +163,14 @@ impl Crew for Airfield {
             h.f64(craft.pitch);
             h.u64(u64::try_from(craft.wake.len()).unwrap_or(u64::MAX));
         }
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(&self.craft, "the aircraft")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        part::over(bytes, &mut self.craft, "the aircraft")
     }
 
     fn count(&self, world: &World, out: &mut Count) {

@@ -9,7 +9,7 @@ use kn_units::{Meters, Newtons, Pascals, SquareMeters};
 const BRINELL: f64 = 9.806_65e6;
 
 /// A cutting edge or tooth.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Edge {
     /// The edge's contact area with the soil.
     pub area: SquareMeters,

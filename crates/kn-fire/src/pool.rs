@@ -15,7 +15,7 @@ use kn_math::det;
 use kn_units::{Kelvin, SquareMeters, Watts};
 
 /// A fuel's burning constants.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Fuel {
     /// The large-pool mass burning rate `ṁ″_∞`, kg/(m²·s).
     pub rate: f64,
@@ -62,7 +62,7 @@ impl Fuel {
 }
 
 /// A burning pool.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Pool {
     /// Its fuel.
     pub fuel: Fuel,

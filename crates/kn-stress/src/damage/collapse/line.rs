@@ -17,7 +17,7 @@ use crate::damage::crew::GRAVITY;
 const GROUND: f64 = 1e15;
 
 /// What a beam of the line's frame stands for in the world.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Role {
     /// The k-th column's base plate.
     Base(usize),
@@ -42,6 +42,7 @@ fn node(at: DVec3, mass: f64) -> Node {
 }
 
 /// A line's frame: its nodes, its beams and what each stands for, which still stand.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Line {
     nodes: Vec<Node>,
     beams: Vec<(Beam, Role)>,

@@ -33,7 +33,7 @@ const GOVERNOR: [(f64, f64); 2] = [(3_000.0, 16_000.0), (60.0, 1_200.0)];
 const TRIM: [f64; 2] = [0.16, 0.10];
 
 /// What a helicopter is doing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Role {
     /// Flying forward in formation.
     Formation,
@@ -46,7 +46,7 @@ pub enum Role {
 }
 
 /// One helicopter.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Helicopter {
     /// What it is doing.
     pub role: Role,

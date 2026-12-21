@@ -24,8 +24,10 @@ use kn_units::{
 };
 
 use super::crew::{Count, Crew, GRAVITY, Scene, Step};
+use super::keep;
 use crate::hash::Hasher;
 use crate::rig::{Rig, cuboid};
+use crate::save::part;
 
 /// Cars in a lane.
 const IN_LANE: u32 = 25;
@@ -59,7 +61,8 @@ const BONNET: Panel = Panel {
     character: Character::Ductile,
 };
 
-/// One car.
+/// One car. Its networks save on their own (`PileUp::save_state`).
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Car {
     body: BodyId,
     brake: ExternalRowId,
@@ -69,7 +72,9 @@ struct Car {
     sides: [Glazing; 4],
     radiator: Intrusion,
     cable: Intrusion,
+    #[serde(skip)]
     coolant: Network<f64>,
+    #[serde(skip)]
     electrics: Network<f64>,
     fuse: kn_net_core::Handle<Fuse>,
     bonnet: Option<Cage>,
@@ -147,7 +152,7 @@ pub(super) struct Struck {
 }
 
 /// Where a car's front zone is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Front {
     /// The lane's first car, against its obstacle (an index into the heads).
     Head(usize),
@@ -163,6 +168,9 @@ pub struct PileUp {
     heads: Vec<(Zone, Barrier)>,
     pairs: Vec<Pair>,
 }
+
+/// A pile-up's save: its cars, their networks, their places, and the zones that fold.
+type Kept = (Vec<Car>, Vec<keep::Networks>, Vec<(Front, Option<usize>)>, Vec<(Zone, Barrier)>, Vec<Pair>);
 
 impl PileUp {
     /// `lanes` lanes of [`IN_LANE`] cars, 4 m apart, the first lane's leader at `origin`.
@@ -326,6 +334,24 @@ impl Crew for PileUp {
             h.u64(u64::from(car.electrics.get(car.fuse).is_some_and(Fuse::blown)));
             h.f64(car.bonnet.as_ref().map_or(0.0, |c| c.depths().iter().sum()));
         }
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        let nets = self.cars.iter().map(|c| keep::networks([&c.coolant, &c.electrics]));
+        let nets = nets.collect::<Result<Vec<_>, _>>()?;
+        part::write(&(&self.cars, nets, &self.places, &self.heads, &self.pairs), "the cars")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (cars, nets, places, heads, pairs): Kept = part::read(bytes, "the cars")?;
+        part::same("the cars", cars.len(), self.cars.len())?;
+        part::same("the cars' networks", nets.len(), self.cars.len())?;
+        for ((here, mut car), nets) in self.cars.iter_mut().zip(cars).zip(&nets) {
+            [car.coolant, car.electrics] = keep::reload([&mut here.coolant, &mut here.electrics], nets)?;
+            *here = car;
+        }
+        (self.places, self.heads, self.pairs) = (places, heads, pairs);
+        Ok(())
     }
 
     fn count(&self, _: &World, out: &mut Count) {

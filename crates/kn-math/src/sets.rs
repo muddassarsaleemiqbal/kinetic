@@ -4,7 +4,7 @@
 /// whatever order the joins come in, and a pass over them in index order is deterministic. Finding halves the path
 /// as it goes (Tarjan & van Leeuwen, "Worst-case analysis of set union algorithms", *J. ACM* 31(2), 1984). An index
 /// out of range is a set of its own, and joining it changes nothing.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct UnionFind {
     parent: Vec<usize>,
 }

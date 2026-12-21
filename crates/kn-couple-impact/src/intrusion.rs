@@ -15,7 +15,7 @@ use kn_units::{CubicMetersPerSecond, SquareMeters};
 use crate::zone::Zone;
 
 /// What a struck part does.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Struck {
     /// A cable pinched to earth.
     Pinch(Handle<Switch>),
@@ -29,7 +29,7 @@ pub enum Struck {
 }
 
 /// A part a depth behind a crush zone's tip.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Intrusion {
     /// How far behind the tip it sits, m.
     pub depth: f64,

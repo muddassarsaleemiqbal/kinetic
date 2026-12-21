@@ -29,6 +29,7 @@ use super::crew::{Count, Crew, GRAVITY, Scene, Step};
 use crate::hash::Hasher;
 use crate::rig::{Rig, cuboid};
 use crate::rng::Rng;
+use crate::save::part;
 
 /// Hot-spots on a boom.
 const SPOTS: usize = 400;
@@ -48,7 +49,7 @@ const QUAY: f64 = 18.0 / 24.0;
 const LUFF: f64 = 0.3;
 
 /// A machine's make: its boom's length, mass and root section, its hook load and its cycle.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Make {
     length: f64,
     mass: f64,
@@ -63,6 +64,7 @@ const CRANE: Make = Make { length: 20.0, mass: 6000.0, root: 0.5, load: 12_000.0
 const EXCAVATOR: Make = Make { length: 6.0, mass: 2000.0, root: 0.3, load: 3000.0, cycle: 20.0 };
 
 /// One machine.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Machine {
     make: Make,
     boom: BodyId,
@@ -283,6 +285,14 @@ impl Crew for Cranes {
             }
             h.f64(m.surface.loss().value());
         }
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(&self.machines, "the cranes")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        part::over(bytes, &mut self.machines, "the cranes")
     }
 
     fn count(&self, world: &World, out: &mut Count) {

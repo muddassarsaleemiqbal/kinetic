@@ -30,7 +30,7 @@ const LOW: f64 = 313.15;
 const HIGH: f64 = 373.15;
 
 /// The oil in one sump or reservoir.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Oil {
     /// The kinematic viscosity at 40 °C, new.
     pub cold: SquareMetersPerSecond,

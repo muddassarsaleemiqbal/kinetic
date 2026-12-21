@@ -8,7 +8,7 @@ use kn_units::{Meters, Newtons, Radians};
 const DRY: f64 = 15.0;
 
 /// A plain bush on a pin.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Bush {
     /// The pin's diameter.
     pub diameter: Meters,

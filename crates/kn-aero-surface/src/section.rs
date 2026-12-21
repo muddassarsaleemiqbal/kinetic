@@ -37,7 +37,7 @@ const KORN: f64 = 0.87;
 const WAVE: f64 = 20.0;
 
 /// An airfoil section's shape, as numbers: its lift slope, stall and drag polar.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Section {
     /// Lift slope `a₀`, per radian (2π for a thin airfoil).
     pub lift_slope: f64,

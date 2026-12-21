@@ -45,6 +45,7 @@ const fn air(wind: DVec3) -> Medium {
 }
 
 /// One aircraft.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Aircraft {
     /// Its airframe's aerodynamics.
     pub aero: AeroBody,

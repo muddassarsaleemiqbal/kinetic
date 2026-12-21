@@ -18,7 +18,7 @@ use kn_units::{Meters, Radians};
 pub const MEASURED_SLOPE: f64 = 0.70;
 
 /// The blades' built-in twist, as pitch along the span.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Twist {
     /// Pitch changes linearly from root to tip by this much over the whole radius (negative: washout).
     Linear(Radians),
@@ -27,7 +27,7 @@ pub enum Twist {
 }
 
 /// A rotor's blades, all alike: rectangular in plan, with the section the same along the span.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Blade {
     /// Radius from the shaft to the tip.
     pub radius: Meters,

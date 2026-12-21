@@ -27,7 +27,7 @@ use crate::Member;
 
 /// A part of a frame: where its centre is in the group's frame (m), its mass and its own principal inertia along
 /// the group's axes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Node {
     /// Its centre, group frame (m).
     pub at: DVec3,
@@ -40,7 +40,7 @@ pub struct Node {
 /// A weld between nodes `a` and `b`: a straight beam between their centres, of `member`'s section and material.
 /// Its frame's x runs from `a` to `b`; its section's y and z are that frame's (`DQuat::from_rotation_arc` from the
 /// group's x).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Beam {
     /// The node at its start.
     pub a: usize,

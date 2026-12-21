@@ -31,7 +31,7 @@ pub const LIFETIME: f64 = 16.0;
 pub const LEAST_SPEED: f64 = 1.0;
 
 /// One packet node: where the hull was, its heading and speed then, when, and the wave's amplitude.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Node {
     position: DVec3,
     heading: DVec3,
@@ -41,7 +41,7 @@ struct Node {
 }
 
 /// One hull's wake.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Wake {
     emitter: u32,
     nodes: Vec<Node>,

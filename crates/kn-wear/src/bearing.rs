@@ -21,7 +21,7 @@ pub enum BearingStage {
 }
 
 /// A radial ball bearing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Bearing {
     /// The basic dynamic load rating, C.
     pub dynamic: Newtons,

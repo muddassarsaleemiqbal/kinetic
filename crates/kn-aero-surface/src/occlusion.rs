@@ -29,7 +29,7 @@ const TOUCHING: f64 = 1e-7;
 const OFFSET: f64 = 1e-4;
 
 /// Each panel's exposure from each of the 26 directions, one byte each (0 to 255).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Occlusion {
     /// `exposed[i · 26 + k]`.
     exposed: Vec<u8>,
@@ -116,7 +116,7 @@ fn to_byte(e: f64) -> u8 {
 }
 
 /// The plane across a direction: the direction and two unit vectors across it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Frame {
     d: DVec3,
     e1: DVec3,

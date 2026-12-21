@@ -20,7 +20,7 @@ use crate::Split;
 const PROBE: f64 = 1e-4;
 
 /// The air a body is in, at its centre.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Medium {
     /// The wind, world axes, m/s.
     pub wind: DVec3,
@@ -35,7 +35,7 @@ pub struct Medium {
 /// A jet of faster water or air, such as a screw's slipstream, that a body's wings may sit in (`air-water-hydro.md`
 /// §5.2): a cylinder from `start` along `axis` (unit, world axes) of `radius`, in which the medium moves `gain`
 /// faster along the axis than around it. Only wings feel it; a wing's strip feels it where its control point is inside.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Jet {
     /// Where it starts, world axes.
     pub start: DVec3,
@@ -57,7 +57,7 @@ impl Jet {
 }
 
 /// A wing on a body: a point `p` of the wing's axes is `origin + turn · p` in the body's.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Mounted {
     /// The wing.
     pub wing: Wing,
@@ -68,7 +68,7 @@ pub struct Mounted {
 }
 
 /// A body's aerodynamics.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct AeroBody {
     /// The body.
     pub body: BodyId,

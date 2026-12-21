@@ -9,7 +9,7 @@
 use kn_units::{Kelvin, NewtonMeterSecondsPerRadian, NewtonMeters, RadiansPerSecond};
 
 /// A viscous fan clutch.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ViscousClutch {
     /// Its drag coefficient with the chamber drained (cold).
     pub cold: NewtonMeterSecondsPerRadian,

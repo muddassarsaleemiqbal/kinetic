@@ -17,7 +17,7 @@ use super::{BodyId, World};
 /// A body's added inertia in its own axes, about its centre of mass, in the order of the marine literature (Fossen
 /// 2011, eq. 6.7): the linear-linear block, the linear-angular block and the angular-angular block of
 /// `M_A = [[A₁₁, A₁₂], [A₁₂ᵀ, A₂₂]]`, together symmetric and positive semidefinite.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AddedInertia {
     /// `A₁₁`, kg: force along the body's axes for its centre's acceleration.
     pub mass: DMat3,

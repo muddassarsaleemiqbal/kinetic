@@ -20,7 +20,7 @@ use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecondSquar
 use crate::HydroMesh;
 
 /// What the water does to a shell at one instant, world axes.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Wetted {
     /// The pressure's force, N.
     pub force: DVec3,

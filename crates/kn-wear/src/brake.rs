@@ -16,7 +16,7 @@ const FADE_SPAN: f64 = 150.0;
 const BACKING_PLATE: f64 = 0.18;
 
 /// A brake pad or block's friction material.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Pad {
     /// The rubbing face's area.
     pub area: SquareMeters,

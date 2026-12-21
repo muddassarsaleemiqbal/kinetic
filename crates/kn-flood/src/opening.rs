@@ -19,7 +19,7 @@ use kn_units::{CubicMetersPerSecond, Meters, MetersPerSecondSquared, SquareMeter
 pub const SHARP: f64 = 0.62;
 
 /// One side of an opening.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Room {
     /// The sea outside the hull.
     Sea,
@@ -28,7 +28,7 @@ pub enum Room {
 }
 
 /// An opening between two rooms.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Opening {
     /// Its centre, the hull's body axes.
     pub centre: DVec3,

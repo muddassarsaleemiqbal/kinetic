@@ -16,7 +16,7 @@ const NEW: f64 = 500e6;
 const SPENT: f64 = 1e6;
 
 /// Insulation of one thermal class.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Insulation {
     /// The thermal class's temperature.
     pub class: Kelvin,

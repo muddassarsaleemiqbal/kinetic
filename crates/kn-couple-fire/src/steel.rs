@@ -9,7 +9,7 @@ use kn_physics::{JointId, Member, World};
 use kn_units::{Pascals, Seconds};
 
 /// A welded joint over a fire.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SteelJoint {
     /// The joint.
     pub joint: JointId,

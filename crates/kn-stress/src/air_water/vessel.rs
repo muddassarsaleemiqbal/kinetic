@@ -54,14 +54,14 @@ const THRUSTER: (BSeries, f64, DVec3) = (
 const HOLD: [f64; 2] = [80.0, 400.0];
 
 /// The superstructure after it has broken away: a floating box on its own body.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Wreck {
     hull: HullBody,
     aero: AeroShape,
 }
 
 /// One ship.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Ship {
     parts: Weldment,
     houses: core::ops::Range<usize>,

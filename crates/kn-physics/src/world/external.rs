@@ -18,7 +18,7 @@ use kn_units::Newtons;
 use super::{BodyId, JointError, JointId, World};
 
 /// An external row in a [`World`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ExternalRowId(pub(crate) usize);
 
 /// One side of an external row.

@@ -19,7 +19,7 @@ const CRISIS: (f64, f64) = (2.0e5, 4.0e5);
 const STILL: f64 = 1e-12;
 
 /// A straight round rod in body axes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cylinder {
     /// Its centre, where its force acts.
     pub centre: DVec3,

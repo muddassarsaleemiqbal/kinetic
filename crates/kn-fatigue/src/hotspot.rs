@@ -35,7 +35,7 @@ pub struct Skip {
 }
 
 /// A fatigue hot-spot.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HotSpot {
     /// Its detail: the S–N curve and the mean-stress correction.
     pub detail: Detail,

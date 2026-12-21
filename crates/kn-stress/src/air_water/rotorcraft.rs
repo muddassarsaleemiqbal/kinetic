@@ -17,6 +17,7 @@ use super::fleet::SEED;
 use super::heli::{Helicopter, Role};
 use super::scene::FleetSplit;
 use crate::hash::Hasher;
+use crate::save::part;
 
 /// AW3's crosswind, m/s, along z.
 const CROSSWIND: f64 = 15.0;
@@ -108,6 +109,14 @@ impl Crew for Rotorcraft {
         for (craft, _) in &self.craft {
             h.f64(craft.main.state.inflow.at(0.75, 0.0));
         }
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(&self.craft, "the helicopters")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        part::over(bytes, &mut self.craft, "the helicopters")
     }
 
     fn count(&self, world: &World, out: &mut Count) {

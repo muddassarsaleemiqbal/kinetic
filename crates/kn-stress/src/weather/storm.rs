@@ -19,7 +19,7 @@ use crate::Hasher;
 use crate::terrain::Site;
 
 mod keep;
-pub use keep::{StormTrip, round_trip};
+pub use keep::round_trip;
 
 /// The town's storm flashes this many times as often as the weather's own: a sixty-fourth of the map, it then takes
 /// about 20 strikes a minute, `weather.md` §5.1's accelerated storm over Scene D.

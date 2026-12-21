@@ -61,6 +61,7 @@ const GRIP: [f64; 2] = [0.9, 0.5];
 pub type Water<'a> = &'a dyn Fn(DVec3) -> (f64, DVec3);
 
 /// A truck.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Truck {
     /// Its chassis's body.
     pub chassis: BodyId,

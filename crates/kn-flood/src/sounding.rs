@@ -129,7 +129,7 @@ impl Sum {
 }
 
 /// A watertight compartment: its closed shell in the hull's body axes and the water in it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Compartment {
     shell: HydroMesh,
     water: CubicMeters,

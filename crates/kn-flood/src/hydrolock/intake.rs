@@ -15,7 +15,7 @@ use kn_units::{
 use crate::opening::{Opening, Regime, Room};
 
 /// An engine's air intake: where its mouth is on the machine and how wide it is.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Intake {
     mouth: Opening,
 }
@@ -71,7 +71,7 @@ impl Intake {
 
 /// The water in an engine's intake path: what its duct and airbox hold before any reaches the ports, and what has
 /// gathered past them for the next intake stroke.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Induction {
     trap: CubicMeters,
     held: CubicMeters,

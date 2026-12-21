@@ -22,7 +22,7 @@ const KNEE_CYCLES: f64 = 5e6;
 const CUTOFF_CYCLES: f64 = 1e8;
 
 /// A two-slope S–N curve with a cut-off.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Curve {
     /// The detail category: the stress range at 2 × 10⁶ cycles.
     pub category: Pascals,

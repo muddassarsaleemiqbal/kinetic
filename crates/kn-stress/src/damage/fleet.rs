@@ -24,10 +24,12 @@ use kn_units::{
 use kn_wear::{Bearing, BearingStage, Clutch, Filter, Hose, Insulation, Pad};
 
 use super::crew::{Count, Crew, GRAVITY, Scene, Step};
+use super::keep;
 use super::supply::Supply;
 use crate::hash::Hasher;
 use crate::rig::{Rig, cuboid};
 use crate::rng::Rng;
+use crate::save::part;
 
 /// The hill's grade.
 const GRADE: f64 = 0.1;
@@ -54,7 +56,8 @@ const HOSES: usize = 17;
 /// Cables on a vehicle.
 const CABLES: usize = 128;
 
-/// One working vehicle.
+/// One working vehicle. Its networks save on their own (`Fleet::save_state`).
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Vehicle {
     body: BodyId,
     slide: kn_physics::JointId,
@@ -71,10 +74,12 @@ struct Vehicle {
     filters: [Filter; 4],
     /// Whether each filter sent some of its flow round its element at the last commit.
     bypassing: [bool; 4],
+    #[serde(skip)]
     hydraulics: Network<f64>,
     lines: [Node; 5],
     leaks: Vec<Leak>,
     cables: Vec<(Insulation, f64)>,
+    #[serde(skip)]
     electrics: Network<f64>,
     leakage: Handle<Resistor>,
 }
@@ -311,6 +316,22 @@ impl Crew for Fleet {
             }
             h.f64(v.electrics.get(v.leakage).map_or(0.0, |r| r.current().value()));
         }
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        let nets = self.vehicles.iter().map(|v| keep::networks([&v.hydraulics, &v.electrics]));
+        part::write(&(&self.vehicles, nets.collect::<Result<Vec<_>, _>>()?), "the vehicles")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (saved, nets): (Vec<Vehicle>, Vec<keep::Networks>) = part::read(bytes, "the vehicles")?;
+        part::same("the vehicles", saved.len(), self.vehicles.len())?;
+        part::same("the vehicles' networks", nets.len(), self.vehicles.len())?;
+        for ((here, mut v), nets) in self.vehicles.iter_mut().zip(saved).zip(&nets) {
+            [v.hydraulics, v.electrics] = keep::reload([&mut here.hydraulics, &mut here.electrics], nets)?;
+            *here = v;
+        }
+        Ok(())
     }
 
     fn count(&self, world: &World, out: &mut Count) {

@@ -96,7 +96,7 @@ pub struct Gusts {
 }
 
 /// One body's Dryden filters' memory (§4.2): two numbers a filter.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DrydenState {
     memory: [[f64; 2]; 6],
 }

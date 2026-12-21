@@ -21,7 +21,7 @@ const GLAZED: f64 = 0.7;
 const OIL_MAX: f64 = 0.6;
 
 /// How the cover takes up wear.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Cover {
     /// A plain diaphragm cover, keeping its clamp for this much wear.
     Diaphragm(Meters),
@@ -30,7 +30,7 @@ pub enum Cover {
 }
 
 /// A single- or twin-plate dry clutch.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Clutch {
     /// The facings' outer radius.
     pub outer: Meters,

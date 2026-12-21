@@ -30,7 +30,7 @@ pub struct Shedding {
 }
 
 /// One aircraft's wake.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Wake {
     /// Each segment and the velocity it drifts at (wind and sink), world axes.
     segments: Vec<(VortexSegment, DVec3)>,

@@ -32,6 +32,7 @@ use super::crew::{Count, Crew, Scene, Step};
 use crate::air_water::Weldment;
 use crate::hash::Hasher;
 use crate::rig::cuboid;
+use crate::save::part;
 
 /// Spans (and columns) in a line.
 const SPANS: u32 = 10;
@@ -97,6 +98,7 @@ fn buckling() -> f64 {
 }
 
 /// One line: its world joints by column, its frame, and whether the frame must be solved again.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Girder {
     spans: Vec<BodyId>,
     columns: Vec<BodyId>,
@@ -265,6 +267,14 @@ impl Crew for Structure {
             }
             h.u64(u64::try_from(line.buckled).unwrap_or(0));
         }
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(&self.lines, "the girder lines")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        part::over(bytes, &mut self.lines, "the girder lines")
     }
 
     fn count(&self, world: &World, out: &mut Count) {

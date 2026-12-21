@@ -7,7 +7,7 @@ use kn_contact::{Broad, ContactSet, Now};
 use kn_math::DVec3;
 
 /// A body in a [`World`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct BodyId(pub(crate) usize);
 
 /// A joint in a [`World`].

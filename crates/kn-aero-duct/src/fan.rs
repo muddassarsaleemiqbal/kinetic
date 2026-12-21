@@ -22,7 +22,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, NewtonMeters, Pascals, RadiansPer
 const CREEP: f64 = 1.0;
 
 /// A fan.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Fan {
     /// Its diameter.
     pub diameter: Meters,

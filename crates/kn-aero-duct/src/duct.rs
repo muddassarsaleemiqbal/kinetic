@@ -24,7 +24,7 @@ use crate::Fan;
 const LEAK: f64 = 0.01;
 
 /// A cooling path.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Duct {
     /// The core's face area.
     pub area: SquareMeters,

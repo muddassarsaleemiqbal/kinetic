@@ -17,7 +17,7 @@ use kn_math::det;
 use kn_units::{Joules, Meters, MetersPerSecond, Newtons, Pascals};
 
 /// Cowper and Symonds's constants for a metal: `D`, 1/s, and `q`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RateLaw {
     /// `D`, 1/s.
     pub d: f64,
@@ -40,7 +40,7 @@ impl RateLaw {
 }
 
 /// A thin-walled tube's section.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Tube {
     /// A square or rectangular tube: its two sides (as Abramowicz and Jones measured them) and its wall.
     Box {
