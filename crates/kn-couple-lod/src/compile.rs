@@ -2,8 +2,10 @@
 //! read in place of the full models, swept from them, never typed in.
 
 mod engine;
+mod shape;
 
 pub use engine::{EngineSweep, engine_map};
+pub use shape::{aero_polar, hull_table};
 
 #[cfg(test)]
 mod tests;

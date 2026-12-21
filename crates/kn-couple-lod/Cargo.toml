@@ -8,18 +8,18 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+kn-aero-surface.workspace = true
 kn-couple.workspace = true
 kn-engine.workspace = true
+kn-hydro.workspace = true
 kn-lod-core.workspace = true
 kn-lod-manager.workspace = true
 kn-lod-systems.workspace = true
+kn-math.workspace = true
 kn-units.workspace = true
 libm.workspace = true
 kn-physics.workspace = true
 rayon.workspace = true
-
-[dev-dependencies]
-kn-math.workspace = true
 
 [lints]
 workspace = true

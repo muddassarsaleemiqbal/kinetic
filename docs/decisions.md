@@ -18948,3 +18948,25 @@ weather's do not.
 
 **Effect.** `kn-forge save a t1 dw5 --warm 3 --frames 3`: A and T1 bit for bit (2.5 MB and 25 KB saved), DW5 "does
 not save yet". `Report::faulted` counts a parted trip as a fault (its test).
+
+## 480. A far vehicle's aerodynamic polar and hull table (plan 1.40 part 3; lod-systems.md §2.2, LOD-14) (2026-12-21)
+
+**Context.** At LOD2 a vehicle's 512 panels and its clipped hull give way to tables swept from them at load time, so
+a sleek body keeps its low drag at distance and a far ship floats at its own waterline and stability.
+
+**Decision.** `kn_lod_systems::AeroPolar` holds the force and moment over dynamic pressure (m², m³) on a grid of yaw
+all round by pitch, read bilinearly; `kn_couple_lod::aero_polar` sweeps the shape's own `Shape::loads` with its
+occlusion at one speed. The design's 128-byte six-direction polar is replaced by this grid (36 yaws by 7 pitches,
+about 24 KB a vehicle): the six-direction form missed the van's crosswind force by more than LOD-14's 3 % between its
+directions. `HullTable` holds, at even drafts, the displaced volume, the waterplane's area, the centre of buoyancy and
+the waterplane's second moments; `afloat` finds the draft where the mass displaces its volume (the volume and its
+first moment as cubics whose slopes are the waterplane's area and moment) and `GM = KB + I/∇ − KG` with the moments
+as the cubic through the four nearest drafts. `hull_table` clips the shell with `kn-hydro`'s exact integration, the
+waterplane's area from the volume's change with draft, its moments from how far the centre of buoyancy moves in the
+hull's axes for a small heel or trim about the waterplane's centre. LOD-14's floodwater conservation stays with
+`kn-flood`, which runs at every tier; it is not part of the table.
+
+**Effect.** A 6 × 2.6 × 2.4 m van: the polar gives its panels' force within 0.22 % in a 20 m/s crosswind at 25 m/s
+and within 1.65 % at three other winds between the samples. A 30 × 10 × 4 m barge of 600 t floats at 2.0000 m with
+`GM_T` 2.1667 m and `GM_L` 35.5 m, exact; a V-sectioned pontoon of 120 t at 2.0000 m, `KB` 1.3333 m, `GM_T`
+1.1667 m and `GM_L` 74.833 m, all as by hand, with both drafts between the table's eight.

@@ -1,5 +1,7 @@
 //! LOD-13 (`lod-systems.md` §6), on a dynamometer: the far engine's compiled map against the engine's own model.
 
+mod shape;
+
 use core::f64::consts::PI;
 
 use kn_engine::air::{AirPath, Compressor, Rotor, Turbine, Turbo};

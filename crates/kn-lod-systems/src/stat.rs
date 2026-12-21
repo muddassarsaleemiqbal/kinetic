@@ -13,4 +13,5 @@ pub use archetype::Archetype;
 pub use driver::Driver;
 pub use map::EngineMap;
 pub use ring::Ring;
+pub(crate) use ring::{count, index};
 pub use world::StatWorld;
