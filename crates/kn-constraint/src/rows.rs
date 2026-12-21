@@ -94,6 +94,8 @@ pub(crate) enum Kind {
         saturated: bool,
         /// A series row's partner, by external index, whose force shares its friction ellipse (`series.rs`).
         partner: Option<usize>,
+        /// A bounded or series row's Coulomb law on another row (`block/coulomb.rs`).
+        coulomb: Option<kn_articulation::Coulomb>,
         /// Whether the projection holds it at `end` (`external.rs`, `holds_in_projection`): a rigid row on joints'
         /// coordinates alone that bound its sides in the biased pass, so the projection of the rows it shares a block
         /// with (a coupling, a stop) moves its joints together and not across it.

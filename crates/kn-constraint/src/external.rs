@@ -69,6 +69,7 @@ impl Scene<'_> {
                 end: None,
                 saturated,
                 partner: e.partner,
+                coulomb: e.coulomb,
                 hold: false,
             },
             owner: Owner::External(ei),
@@ -215,6 +216,14 @@ impl Scene<'_> {
     /// Keeps an external row's impulse, its force and its rate, `J v` at the velocities kept (`store_impulses`).
     pub(crate) fn store_external(&mut self, ei: usize, row: &Row, h: f64) {
         let rate = self.external_rate(row, None);
+        // A Coulomb row's cap is its normal's push (`block/coulomb.rs`), as its normal's impulse stands kept.
+        let coulomb = self.externals.get(ei).and_then(|e| e.coulomb).map(|c| {
+            let push = self
+                .externals
+                .get(c.normal)
+                .map_or(0.0, |n| if n.lambda_step > 0.0 { n.lambda * h / n.lambda_step } else { 0.0 });
+            h * c.cohesion + c.mu * kn_math::det::max(push, 0.0)
+        });
         if let Some(e) = self.externals.get_mut(ei) {
             e.lambda = row.lambda;
             e.lambda_step = h;
@@ -223,6 +232,7 @@ impl Scene<'_> {
             // At its cap, to the rounding of the impulses: the cap it was solved with, before the next substep's kind
             // may move it (a cutter's bank deepening as it cuts).
             let most = match e.kind {
+                ExternalKind::Bounded { slope: 0.0, .. } if coulomb.is_some() => coulomb.unwrap_or(0.0),
                 ExternalKind::Bounded { cap, slope: 0.0, .. } => h * cap,
                 ExternalKind::Resist { cap, .. } => h * cap,
                 _ => 0.0,

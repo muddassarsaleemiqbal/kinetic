@@ -123,6 +123,20 @@ pub enum ExternalKind {
     },
 }
 
+/// Coulomb's law for a bounded or series row: its cap is `cohesion + mu N`, `N` the force another row of the world
+/// carries as the solve stands, so a wheel's or a shoe's grip follows its load within the step rather than the load
+/// of the step before (Mohr–Coulomb with the cohesion term for soil: Wong, *Theory of Ground Vehicles*, 4th ed. 2008,
+/// §2.4; the friction cone of projected Gauss–Seidel: Catto, *Iterative Dynamics with Temporal Coherence*, 2005).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Coulomb {
+    /// The row whose force is `N`, by index; only its push counts (a pull gives no grip).
+    pub normal: usize,
+    /// The friction coefficient.
+    pub mu: f64,
+    /// The cohesion's force, `A c`.
+    pub cohesion: f64,
+}
+
 /// An external row as a world keeps it.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExternalEntry {
@@ -150,6 +164,10 @@ pub struct ExternalEntry {
     /// index; `None` for an unpaired row.
     #[serde(default)]
     pub partner: Option<usize>,
+    /// A bounded or series row's Coulomb law ([`Coulomb`]): its cap then follows another row's force within the
+    /// solve, and the cap in its kind stands only where that row is not solved with it.
+    #[serde(default)]
+    pub coulomb: Option<Coulomb>,
 }
 
 impl ExternalEntry {
@@ -166,6 +184,7 @@ impl ExternalEntry {
             rate: 0.0,
             saturated: false,
             partner: None,
+            coulomb: None,
         }
     }
 }

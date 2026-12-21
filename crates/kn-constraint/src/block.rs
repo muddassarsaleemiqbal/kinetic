@@ -14,6 +14,7 @@ use crate::solve::{Soft, speculative};
 use crate::view::View;
 
 mod branch;
+mod coulomb;
 mod fallback;
 mod path;
 mod reduce;
@@ -323,38 +324,50 @@ impl Part<'_> {
             // Its paired series rows each within their friction ellipse (`series.rs`); a block with none is solved once.
             let pairs = crate::series::pairs(rows, &block.rows);
             let diag: Vec<f64> = (0..n).map(|i| m.get(i * n + i).copied().unwrap_or(0.0)).collect();
+            let couples = coulomb::couples(rows, &block.rows, relaxing);
             let x = kn_body::profile::phase("blk.dense", || {
-                crate::series::within_ellipses(
-                    &terms,
-                    &pairs,
-                    |terms| {
-                        if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
-                            r.solve(&block.a, &base, (terms, &alone), &previous)
-                        } else if ties.is_empty() {
-                            active_set(&m, &base, (terms, &alone), &previous, n)
-                        } else {
-                            let tied = tie::tied(&m, &base, (terms, &alone), &previous, n, &ties);
-                            tie::record_slides(rows, block, (&m, &base), &tied, &ties);
-                            tied.x
-                        }
-                    },
-                    (|x: &[f64]| residual(&m, &base, n, x), &diag),
-                )
-            });
-            for (k, &ri) in block.rows.iter().enumerate() {
-                let new = x.get(k).copied().unwrap_or(0.0);
-                let Some(row) = rows.get_mut(ri) else { continue };
-                let delta = new - row.lambda;
-                row.lambda = new;
-                changed = kn_math::det::max(changed, delta.abs() * at(&block.a, n, k, k));
-                let copy = *row;
-                if delta != 0.0 {
-                    self.apply_row(&copy, delta);
-                    if let Some(touched) = touched.as_deref_mut() {
-                        for t in row_trees(&copy).into_iter().flatten() {
-                            if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
-                                *slot = true;
+                coulomb::solve(&terms, &couples, (&previous, h), |terms| {
+                    crate::series::within_ellipses(
+                        terms,
+                        &pairs,
+                        |terms| {
+                            if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
+                                r.solve(&block.a, &base, (terms, &alone), &previous)
+                            } else if ties.is_empty() {
+                                active_set(&m, &base, (terms, &alone), &previous, n)
+                            } else {
+                                let tied = tie::tied(&m, &base, (terms, &alone), &previous, n, &ties);
+                                tie::record_slides(rows, block, (&m, &base), &tied, &ties);
+                                tied.x
                             }
+                        },
+                        (|x: &[f64]| residual(&m, &base, n, x), &diag),
+                    )
+                })
+            });
+            changed = kn_math::det::max(changed, self.apply_block(rows, block, &x, touched.as_deref_mut()));
+        }
+        changed
+    }
+
+    /// Gives a block's rows their new impulses `x` and applies each change, marking the trees it moves in `touched`.
+    /// Returns the largest change of a row's own velocity by its change of impulse, `|Δλ| A_ii`.
+    fn apply_block(&mut self, rows: &mut [Row], block: &Block, x: &[f64], mut touched: Option<&mut [bool]>) -> f64 {
+        let n = block.rows.len();
+        let mut changed = 0.0_f64;
+        for (k, &ri) in block.rows.iter().enumerate() {
+            let new = x.get(k).copied().unwrap_or(0.0);
+            let Some(row) = rows.get_mut(ri) else { continue };
+            let delta = new - row.lambda;
+            row.lambda = new;
+            changed = kn_math::det::max(changed, delta.abs() * at(&block.a, n, k, k));
+            let copy = *row;
+            if delta != 0.0 {
+                self.apply_row(&copy, delta);
+                if let Some(touched) = touched.as_deref_mut() {
+                    for t in row_trees(&copy).into_iter().flatten() {
+                        if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
+                            *slot = true;
                         }
                     }
                 }

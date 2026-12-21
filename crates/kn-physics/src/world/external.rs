@@ -13,6 +13,7 @@
 use kn_articulation::{ExternalEntry, ExternalKind, ExternalSide, JointPlace};
 use kn_body::Place;
 use kn_math::DVec3;
+use kn_units::Newtons;
 
 use super::{BodyId, JointError, JointId, World};
 
@@ -175,6 +176,33 @@ impl World {
             }
         }
         self.wake_external(a.0);
+        true
+    }
+
+    /// Gives bounded or series row `row` Coulomb's law on row `normal`: from the next step its cap is
+    /// `cohesion + mu N`, `N` the push `normal` carries as the solve stands, where the two are solved together (rows
+    /// on one body or one tree are); elsewhere its own cap stands (#112). `mu` 0 and `cohesion` 0 hold nothing.
+    /// Returns `false`, changing nothing, for a row that is not bounded or series, the same row twice, a row not in
+    /// this world, or a coefficient that is not finite and zero or more; that refusal is counted
+    /// ([`World::refused`]).
+    pub fn tie_friction(&mut self, row: ExternalRowId, normal: ExternalRowId, mu: f64, cohesion: Newtons) -> bool {
+        let live = |r: ExternalRowId| self.externals.get(r.0).is_some_and(|e| e.sides.iter().any(Option::is_some));
+        let capped = self
+            .externals
+            .get(row.0)
+            .is_some_and(|e| matches!(e.kind, ExternalKind::Bounded { .. } | ExternalKind::Series { .. }));
+        let c = cohesion.value();
+        let valid = mu.is_finite() && mu >= 0.0 && c.is_finite() && c >= 0.0;
+        if row == normal || !live(row) || !live(normal) || !capped || !valid {
+            self.refused += 1;
+            return false;
+        }
+        let law = Some(kn_articulation::Coulomb { normal: normal.0, mu, cohesion: c });
+        // Set again unchanged each step by a contact whose ground is the same, it leaves a sleeping body asleep.
+        if let Some(e) = self.externals.get_mut(row.0).filter(|e| e.coulomb != law) {
+            e.coulomb = law;
+            self.wake_external(row.0);
+        }
         true
     }
 

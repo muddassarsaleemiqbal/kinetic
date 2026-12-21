@@ -18873,3 +18873,27 @@ restore, waits for the materialisation part; this part is its dynamometer half.
 most at 2,200 rpm and 218.1 g/kWh at 450 N·m (MECH-05's 215 ± 3 %). Over a five-minute haul on the dynamometer
 (1,400 to 2,200 rpm, 200 to 430 N·m), the map read at the full engine's speed and mean torque burns 1.3336 kg
 against the engine's 1.3238 kg, 0.74 %, inside LOD-13's 1.5 %; read at the pulsing torque it burnt 13 % too little.
+
+## 476. A grip whose cap follows its load within the solve (issue #112) (2026-12-21)
+
+**Context.** A wheel's or a track shoe's sideways grip on the ground is a bounded row whose cap, `A c + N tan φ`, was
+set before the step from the support's force of the step before. When the load moved quickly between the wheels of
+one body (a plough's pull unloading the fronts, a dozer lowered while turning), the grip and the load chased each
+other a step apart, and a row new this step had no grip at all for its first step.
+
+**Decision.** An external row may carry Coulomb's law on another row (`kn_articulation::Coulomb`, set with
+`World::tie_friction(row, normal, μ, cohesion)`): a bounded or series row's cap is then `cohesion + μ N`, `N` the
+normal row's push (its impulse, never below zero) as the solve stands. Where the two rows are solved in one block
+(rows on one body or one tree are), the block is solved with the caps its normals' last impulses give, then again
+with the caps its own answer gives, until no cap moves by more than 1e-9 of the largest, at most 16 times: the
+friction cone of projected Gauss–Seidel taken as a fixed point of the exact block solve (Catto 2005; Jean 1999). A
+bounded row held at its cap keeps its half impulse while biased, as any bounded row does, and its saturation is read
+against its Coulomb cap. Where the normal row is solved in another block, the cap in the row's kind stands, set as
+before from the step before. The terrain shoe's shear row is tied to its support (`tan φ` and `A c` of the ground under
+it), its lagged strength kept as that fallback. Setting the same law again leaves a sleeping body asleep.
+
+**Effect.** A 100 kg block held on a slope by a one-sided normal row and a tied friction row: just below `μ` (`tan θ`
+0.45, `μ` 0.5) it holds from the first step (0 m/s to 1e-9), where with its cap from the step before it slipped
+0.017 m/s at once and 4.0 m/s in a second; just above (0.55) it slides at `g (sin θ − μ cos θ)` within 0.5 %; and
+cohesion of 20 % of the normal force holds it at 0.45 with `μ` 0.3, 10 % lets it slide at the hand rate within 0.5 %.
+The terrain and traction crates' tests and their stress scenes' tests pass.

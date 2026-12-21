@@ -15,6 +15,7 @@ mod bushing;
 mod cargo;
 mod compliant;
 mod composite;
+mod coulomb;
 mod damping;
 mod detect;
 mod drive_sleep;

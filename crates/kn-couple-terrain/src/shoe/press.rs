@@ -12,7 +12,7 @@
 //!   `k_u → ∞` of Wong's unloading line is taken). Its stroke is the soil left over bedrock, where it stops dead.
 //! - **Shear**, level across the contact at its lowest point: holds its sideways slip at zero up to the soil's
 //!   Mohr–Coulomb strength over the patch, `A c + N tan φ` (Coulomb 1776; Wong 2008, §2.5), `N` the support's force
-//!   the step before.
+//!   as the step is solved (`World::tie_friction`, #112).
 //! - **Resistance**, level along the contact: holds its travel up to the compaction resistance of the ground it rolls
 //!   onto, `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49), `s` the depth that ground has
 //!   already yielded (so a wheel in a rut pays only for what it presses deeper). A drive past it moves on against it.
@@ -325,9 +325,13 @@ impl Shoe {
             && world.set_external_row_sides(sideways, &side(right, (low - at).cross(right)))
             && world.set_external_row_sides(along, &side(forward, DVec3::ZERO));
         let hold = |cap: f64| ExternalKind::Bounded { cap: cap.max(0.0), slope: 0.0, rate: 0.0 };
+        // The shear's cap is Mohr–Coulomb's on the support's force as the step is solved (#112); `strength`, on the
+        // load it carried the step before, stands only where the two are not solved together.
+        let law = (libm::tan(shear.friction.value()), Newtons::new(area * shear.cohesion.value()));
         moved
             && world.set_external_row(support, ExternalKind::Crush { gap, cap: load, stroke })
             && world.set_external_row(sideways, hold(strength))
+            && world.tie_friction(sideways, support, law.0, law.1)
             && world.set_external_row(along, hold(resist))
     }
 
