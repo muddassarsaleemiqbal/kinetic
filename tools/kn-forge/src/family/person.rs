@@ -19,7 +19,13 @@ pub const FAMILY: Family = Family {
     defaults: |_| (120, 240),
     measure: run,
     hashes,
+    save,
 };
+
+/// The person's scenes do not save yet (§502's "Left"): no round trip.
+const fn save(_: &str, _: u32, _: [u32; 2]) -> super::Saved {
+    None
+}
 
 fn run(name: &str, o: &Opts) -> Option<Report> {
     let kind = PersonKind::by_name(name)?;
