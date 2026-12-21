@@ -11,6 +11,7 @@ publish.workspace = true
 kn-aero-surface.workspace = true
 kn-couple.workspace = true
 kn-engine.workspace = true
+kn-fatigue.workspace = true
 kn-hydro.workspace = true
 kn-lod-core.workspace = true
 kn-lod-manager.workspace = true

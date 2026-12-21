@@ -1,5 +1,7 @@
 //! The statistical tier against hand calculations, and its long time-skip against its live 10 Hz run.
 
+mod view;
+
 use kn_units::{
     Amps, Coulombs, Kelvin, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, KilogramsPerSecond, Meters,
     MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Radians, RadiansPerSecond, Seconds, SquareMeters,

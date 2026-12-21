@@ -3690,6 +3690,7 @@ dependencies = [
  "kn-aero-surface",
  "kn-couple",
  "kn-engine",
+ "kn-fatigue",
  "kn-hydro",
  "kn-lod-core",
  "kn-lod-manager",

@@ -18993,3 +18993,25 @@ counterbalance's check uses (issue #49), zero below the setting.
 3.01 bar against the law's 3.00; at 4,000 rpm and with oil five times as thick it holds at its 5 bar relief (4.86 and
 4.82 bar); a filter 98 % clogged leaves 1.10 bar, a 20 mm² cut 1.30 bar and drains the sump. An engine given no gallery
 pressure from 2 s at rated load seizes its bearings within ENG-05's 15–45 s, as a cut supply does.
+
+## 482. Fatigue across the tiers, and what a far vehicle shows (plan 1.40 parts 4, 5; lod-systems.md §2.3, §4) (2026-12-21)
+
+**Context.** Below LOD0 a hot-spot's rainflow is fed from the reduced model's own member loads or frozen, never by a
+rate on a timer, and the step a tier changes on must not count (its load is the jump between two models). Between a
+coarse tier's steps the renderer still draws at 60 Hz from the simulation's own state.
+
+**Decision.** `kn_couple_lod::TieredSpot` wraps a `kn-fatigue` `HotSpot`: at LOD0 to LOD2 it counts the stress its
+tier's model gives (or nothing, frozen, where that model has no member stress), at LOD3 and asleep it is frozen, the
+sample of the step a tier changes on is dropped, and the rainflow stack is kept throughout. It lives in the couple
+layer because the `lod` group may not use `damage`. `kn_lod_systems::Track` keeps a vehicle's last two steps
+(`Keyframe`: position, velocity, rotation, spin, wheel angles and rates): between them it draws the cubic Hermite of
+the position, of the rotation vector (in the first step's axes, the spins as slopes) and of each wheel's angle; past
+the last it carries on with the velocity, the acceleration the two imply, the spin and the wheel rates. A dented
+`DeformCage` is not touched by any tier, so it needs no hand-over; LOD-17's smoke rate comes with the engine map's
+soot when the engine model gives one.
+
+**Effect.** LOD-15: a welded category-71 boom root cycled 500 times, held at its dead load at LOD2 for ten minutes
+between two 300 MPa model jumps, then cycled 500 more, ends with the uninterrupted thousand cycles' Miner sum to 1e-12;
+counted, the jumps would have added 9 %. LOD-17: a vehicle round a 200 m curve at 15 ± 0.5 m/s, its tier stepping
+LOD0, LOD1, LOD2 (on phase 5), LOD1 and LOD0 over a minute, is drawn within 0.0016 mm, 0.0004 mrad and 0.0002 rad of
+its true pose and wheel angle at every 60 Hz frame, so no frame jumps against the true motion.
