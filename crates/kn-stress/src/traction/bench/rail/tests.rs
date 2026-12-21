@@ -1,0 +1,102 @@
+//! The four stations against hand figures: Klingel's wavelength, the films' friction, Nadal's limit and the parted
+//! bogies.
+
+use super::{Climb, Leaves, Sway, Turnout};
+use kn_rail::creep::Railhead;
+
+/// The physics steps a second.
+const RATE: u32 = 240;
+
+#[test]
+fn a_wheelset_sways_at_klingels_wavelength() {
+    // 2π √(0.46 × 0.75 / 0.025) = 23.34 m on the new 1:40 tread, and 11.67 m on the worn 1:10.
+    for (worn, hand) in [(false, 23.34), (true, 11.67)] {
+        let mut s = Sway::new(5.0, worn).unwrap();
+        while s.reading().wave.is_none() {
+            assert!(!s.step());
+        }
+        let wave = s.reading().wave.unwrap();
+        println!("worn {worn}: {wave:.2} m against {hand} m");
+        assert!((wave / hand - 1.0).abs() < 0.03, "{wave} against {hand}");
+    }
+}
+
+#[test]
+fn a_worn_wheelset_derails_at_speed_and_runs_on_the_bed() {
+    let mut s = Sway::new(40.0, true).unwrap();
+    let mut left = 0;
+    while left < 2 * RATE {
+        assert!(!s.step());
+        left += u32::from(s.reading().derailed);
+    }
+    // Its axle a flange's tip and a rail's height lower than on the rails, 0.46 + 0.028 − 0.172 m, less the bed's give.
+    let high = s.front().y;
+    println!("on the bed at {high:.4} m");
+    assert!((0.310..0.320).contains(&high), "{high}");
+}
+
+#[test]
+fn a_wheelset_climbs_a_little_past_nadal() {
+    for greased in [false, true] {
+        let mut s = Climb::new().unwrap();
+        if greased {
+            s.grease();
+        }
+        let (mut worst, mut k) = (0.0_f64, 0);
+        while !s.reading().derailed {
+            s.step();
+            k += 1;
+            // Harder by 20 kN every half second, once it runs steadily in the curve.
+            if k > 12 * RATE && k % (RATE / 2) == 0 {
+                s.set_push(true);
+            }
+            if k > 12 * RATE {
+                worst = worst.max(s.reading().mean);
+            }
+            assert!(k < 40 * RATE, "never climbed: {:?}", s.reading());
+        }
+        let nadal = s.reading().nadal;
+        println!("greased {greased}: climbed at {worst:.3} against {nadal:.3}, pushed {:.0} N", s.reading().push);
+        assert!((1.0..1.25).contains(&(worst / nadal)), "{worst} against {nadal}");
+    }
+}
+
+#[test]
+fn thrown_under_the_wagon_the_blades_part_its_bogies() {
+    let mut s = Turnout::new(true).unwrap();
+    while !s.step() {}
+    assert_eq!((s.reading().routes, s.reading().derailed), ([0, 4], 0));
+
+    let mut s = Turnout::new(false).unwrap();
+    while s.reading().routes[0] < 2 {
+        assert!(!s.step());
+    }
+    s.throw();
+    while !s.reading().split() {
+        assert!(!s.step());
+    }
+    while !s.step() {}
+    println!("{:?}", s.reading());
+    assert_eq!((s.reading().routes, s.reading().derailed), ([2, 2], 4));
+}
+
+#[test]
+fn leaves_spin_the_wheels_and_sand_bites() {
+    // The locomotive alone: its wheels are asked for the same as with its wagons.
+    let mut s = Leaves::with(0).unwrap();
+    // Its six wheelsets lie over 17 m; the leaves begin at 250 m.
+    while s.reading().along < 270.0 {
+        assert!(!s.step());
+    }
+    let spinning = s.reading();
+    s.sanding = true;
+    while s.reading().slip > 0.5 {
+        assert!(!s.step());
+    }
+    let sanded = s.reading();
+    println!("{spinning:?}\n{sanded:?}");
+    // The film gives no more than its friction, 0.05 of the weight; the sand holds the 200 kN asked again, 0.15 of it.
+    assert_eq!((spinning.head, sanded.head), (Railhead::Leaves, Railhead::Sanded));
+    assert!(spinning.adhesion < 0.05 && spinning.slip > 5.0);
+    assert!((sanded.adhesion / 0.151 - 1.0).abs() < 0.15, "{}", sanded.adhesion);
+}

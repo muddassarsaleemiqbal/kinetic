@@ -4031,6 +4031,7 @@ dependencies = [
  "bevy",
  "kn-math",
  "kn-physics",
+ "kn-rail",
  "kn-rail-network",
  "kn-shell",
  "kn-stress",

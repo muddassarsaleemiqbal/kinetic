@@ -14,6 +14,14 @@ fn every_bench_and_ground_fits_the_panel_and_names_its_keys() {
         assert!(l.last().is_some_and(|(t, _)| t.contains("F3 panel")));
         lab.act(Act::Ground);
     }
+    lab.act(Act::Bench(5));
+    for _ in 0..4 {
+        lab.build();
+        lab.frame();
+        let l = lines(&lab);
+        assert!(l.len() <= LINES && l.first().is_some_and(|(t, _)| t.starts_with("bench 5")), "{l:?}");
+        lab.act(Act::Next);
+    }
     lab.act(Act::Bench(6));
     for kind in [Kind::Crawlers, Kind::Train, Kind::Plough] {
         lab.scene = (kind, 0);

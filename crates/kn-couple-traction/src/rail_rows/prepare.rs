@@ -1,7 +1,7 @@
 //! Setting a wheelset's rows for the coming step from its rails and its last state.
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, ExternalKind, RowSide, World};
+use kn_physics::{BodyId, ExternalKind, Pose, RowSide, World};
 use kn_rail::creep::{Adhesion, Creepage, Rolling, STEEL_SHEAR, force, kalker};
 use kn_rail::hertz::{contact_modulus, patch};
 use kn_rail_network::Heading;
@@ -39,11 +39,11 @@ struct Touch {
 }
 
 /// The track's frame under the wheelset: the centreline point, tangent, lateral and up.
-struct Under {
-    point: DVec3,
-    tangent: DVec3,
-    lateral: DVec3,
-    up: DVec3,
+pub(super) struct Under {
+    pub point: DVec3,
+    pub tangent: DVec3,
+    pub lateral: DVec3,
+    pub up: DVec3,
 }
 
 fn dvec(v: [f64; 3]) -> DVec3 {
@@ -84,10 +84,10 @@ impl Wheelset {
     /// seat's rigid height against the body's own height and roll give each place's approach (`rail.md` §1.1), the
     /// first place touching in the rigid pose and the second standing its gap clear of it. Each wheel's places come
     /// shallower first: its tread's, then its flange's.
-    fn touches(&mut self, world: &World, rails: &Rails<'_>) -> Option<[[Option<Touch>; 2]; 2]> {
-        let pose = world.pose(self.axle.body)?;
+    ///
+    /// `None` where a wheel is past its flange's crest: the wheelset has derailed.
+    fn touches(&self, pose: &Pose, u: &Under, rails: &Rails<'_>) -> Option<[[Option<Touch>; 2]; 2]> {
         let centre = pose.position;
-        let u = self.under(rails, centre)?;
         let axle = pose.rotation * self.axle.axis;
         let toward_left = if axle.dot(u.lateral) >= 0.0 { axle } else { -axle };
         let roll = asin(toward_left.dot(u.up).clamp(-1.0, 1.0));
@@ -126,9 +126,15 @@ impl Wheelset {
         // wheel). Read from the wheelset's rolled equilibrium instead, a flange's steep geometry would leave the
         // approach out of step with the rows' own motion along their normals, and the flange would gain energy at
         // each touch.
-        let wheel = |side: f64| {
+        let offset = |side: f64| {
             let near = rails.table.seat(Meters::new(side * shift));
-            let offset = side * (shift + near.contact.radius.value() * roll);
+            side * (shift + near.contact.radius.value() * roll)
+        };
+        let offsets = [1.0, -1.0].map(offset);
+        if Self::past_crest(rails, offsets) {
+            return None;
+        }
+        let wheel = |side: f64, offset: f64| {
             let seat = rails.table.seat(Meters::new(offset));
             let (lift, c) = (seat.lift.value(), seat.contact);
             let first = touch(side, offset, lift, (c.across.value(), c.angle.value(), c.radius.value(), c.curvature));
@@ -141,7 +147,8 @@ impl Wheelset {
                 _ => [Some(first), second],
             }
         };
-        Some([wheel(1.0), wheel(-1.0)])
+        let [left, right] = offsets;
+        Some([wheel(1.0, left), wheel(-1.0, right)])
     }
 
     /// Sets the rows for the coming step from `rails` under the wheelset. False where the body is gone, the cursor's
@@ -151,8 +158,13 @@ impl Wheelset {
         if !world.set_external_row(self.hinge, held) {
             return false;
         }
-        let Some(mut touches) = self.touches(world, rails) else { return false };
         let Some(pose) = world.pose(self.axle.body) else { return false };
+        let Some(under) = self.under(rails, pose.position) else { return false };
+        let touches = if self.derailed { None } else { self.touches(&pose, &under, rails) };
+        let Some(mut touches) = touches else {
+            self.derailed = true;
+            return world.set_external_row(self.check, IDLE_NORMAL) && self.prepare_derailed(world, rails, &under);
+        };
         let Some(track) = self.track(rails) else { return false };
         // Across a crossing's gap, the broken rail's wheel has no gauge face to flange on (`crossing.rs`).
         if let Some(side) = self.gap_side(rails) {
@@ -272,7 +284,7 @@ fn set(
 }
 
 /// A patch with no contact this step: its rows carry nothing and it forgets.
-fn idle(world: &mut World, wheel: &mut Patch) -> bool {
+pub(super) fn idle(world: &mut World, wheel: &mut Patch) -> bool {
     wheel.state = State::default();
     let [r_normal, r_along, r_across] = wheel.rows;
     world.set_external_row(r_normal, IDLE_NORMAL)

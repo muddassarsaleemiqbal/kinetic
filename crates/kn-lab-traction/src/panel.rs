@@ -160,6 +160,12 @@ fn check_line(lab: &Lab) -> Option<(String, Tone)> {
 pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let mut out = match &lab.rig {
         Rig::Tyre(rig) => tyre_lines(rig),
+        Rig::Railway(rig) => {
+            let mut out = rig.lines();
+            let (average, worst) = avg_worst(lab.frames.iter().map(|f| f.total));
+            out.push((format!("frame {average:.2} ms, worst {worst:.2}"), Tone::Plain));
+            out
+        }
         Rig::Monster(scene) => {
             let mut out = scene_lines(lab, scene);
             out.extend(check_line(lab));
@@ -168,10 +174,11 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Broken => vec![("the bench could not be built".to_owned(), Tone::Bad)],
     };
     let keys = match &lab.rig {
-        Rig::Tyre(_) => "Tab tyre  G ground  T sweep  [ ] speed  - = air  P nail  L tread",
-        Rig::Monster(_) | Rig::Broken => "Tab scene  [ ] size  H check  F follow",
+        Rig::Tyre(_) => "Tab tyre  G ground  T sweep  [ ] speed  - = air  P nail  L tread".to_owned(),
+        Rig::Railway(_) => format!("Tab station  {}  F follow", lab.railway.station.keys()),
+        Rig::Monster(_) | Rig::Broken => "Tab scene  [ ] size  H check  F follow".to_owned(),
     };
-    out.push((format!("1 6 bench  {keys}  R again  F3 panel"), Tone::Plain));
+    out.push((format!("1 5 6 bench  {keys}  R again  F3 panel"), Tone::Plain));
     out
 }
 

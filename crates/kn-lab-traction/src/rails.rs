@@ -1,10 +1,10 @@
 //! The rails a scene runs on, drawn along the network's own centrelines: two rail heads and a ballast bed under them,
-//! laid once when the bench is built.
+//! laid once when the bench is built; and on bench 5 the level land about them, and the leaves on their heads.
 
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_rail_network::{Edge, EdgeId, Network};
-use kn_shell::draw::flat_mesh;
+use kn_shell::draw::{f32_of, flat_mesh};
 use kn_units::Meters;
 
 use crate::look::{Drawn, Looks};
@@ -15,6 +15,8 @@ const PITCH: f64 = 4.0;
 /// A rail head's width and height, and half the bed's width, m.
 const RAIL: (f64, f64) = (0.07, 0.16);
 const BED: f64 = 1.6;
+/// The level land's side, m.
+const LAND: f32 = 14e3;
 
 /// A strip's points: at each cross-section, `from` and `to` across the track and `height` over the rails' top.
 fn strip(edge: &Edge, (from, to): (f64, f64), height: f64) -> (Vec<[f32; 3]>, Vec<u32>) {
@@ -66,8 +68,7 @@ pub(crate) fn draw(
     if lab.drawn {
         return;
     }
-    let Rig::Monster(m) = &lab.rig else { return };
-    let Some(network) = m.rails() else { return };
+    let Some(network) = lab.rig.rails() else { return };
     // Both faces are drawn: a strip has no thickness.
     let mut both = |rgb: [u8; 3]| {
         let h = looks.material(&mut materials, rgb);
@@ -81,5 +82,25 @@ pub(crate) fn draw(
     for (rail, points, triangles) in strips(network) {
         let material = if rail { steel.clone() } else { stone.clone() };
         commands.spawn((Drawn(None), Mesh3d(meshes.add(flat_mesh(points, triangles))), MeshMaterial3d(material)));
+    }
+    let Rig::Railway(railway) = &lab.rig else { return };
+    let land = looks.material(&mut materials, [112, 128, 84]);
+    commands.spawn((
+        Drawn(None),
+        Mesh3d(meshes.add(Cuboid::new(LAND, 0.02, LAND))),
+        MeshMaterial3d(land),
+        Transform::from_xyz(0.0, -f32_of(RAIL.1) - 0.02, 0.0),
+    ));
+    let Some([from, to]) = railway.leaves() else { return };
+    // Their track is straight along `x` from the origin.
+    let (film, half) = (looks.material(&mut materials, [58, 40, 26]), 0.5 * 1.435 + 0.5 * RAIL.0);
+    let size = Vec3::new(f32_of(to - from), 0.004, f32_of(RAIL.0));
+    for side in [half, -half] {
+        commands.spawn((
+            Drawn(None),
+            Mesh3d(meshes.add(Cuboid::from_size(size))),
+            MeshMaterial3d(film.clone()),
+            Transform::from_xyz(f32_of(0.5 * (from + to)), 0.004, f32_of(side)),
+        ));
     }
 }

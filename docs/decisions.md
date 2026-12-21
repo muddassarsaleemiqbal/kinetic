@@ -19264,3 +19264,42 @@ rate within 0.1 %, and a rigid rotor holds it back tenfold. AERO-08: cruise at 6
 at 9.3 m/s (band 7.5–10.5); the flare from 15 m and the collective put the skids down at 1.1 m/s (limit 2), still
 moving ahead at 22 m/s, a run-on landing. The rotor peaks at 116 % in the flare. One substep a step throughout. AW3's five roles fly as
 before over 25 s; its fingerprint moves.
+
+## 492. A derailed wheelset runs on the sleepers, and the traction lab's bench 5 (plan 1.14, `rail.md` §4.1, `tyres-tracks-rail.md` §8.2) (2026-12-21)
+
+**Context.** A wheel could climb its flange but not leave its rail: past the contact table's end its row held it at
+the table's last place. Bench 5 asks for hunting, leaves with sand, a wheel climbing its flange off the rail, and a
+split switch.
+
+**Decision, the derailment** (`kn_couple_traction`, `rail_rows/derail.rs`).
+- `ContactTable::crest` is the offset at which one wheel's flange tops its rail, the table's 30 mm end where the
+  flange's rounded tip is still rising over the crown there; a tread with no flange has none and never derails. A
+  wheel past it derails its wheelset for good.
+- A derailed wheelset's flange tips run on a flat bed a rail's height (172 mm) under the rails' top: a one-sided
+  spring of the ballast's 25.5 MN/m, friction 0.5, and the wheels still turn. §4.1 has the body collide with the
+  sleepers instead; a wheelset's body is a box or a cylinder standing for its mass, not its rims.
+- The bed is damped critically. The first try stood the tips on Hertz's steel contact, which lands 8 mm deep in one
+  step and threw a 90 t wagon 70 m up; and the track's own damping of 40 kN·s/m would bounce it for seconds, where a
+  real flange breaks into the sleeper and stays.
+- Left out: the ballast ploughed up, whose drag I found no figure for, so a derailed vehicle runs on further than a
+  real one.
+- C3's wheel profile gains S1002's 12 mm flange tip. It is touched only above 14 mm of climb, so C3 runs as before.
+
+**Decision, the bench** (`kn_stress::traction::bench::rail`).
+- **Sway:** a lone wheelset, new 1:40 or worn 1:10 treads.
+- **Leaves:** a 3.2 MW locomotive and four wagons, notched, through 600 m of film, with sand.
+- **Climb:** the leading wheelset of a loaded wagon alone, held at a bogie's `a / R` angle of attack (12 mrad) and
+  pushed at the rail heads' height. A whole wagon would not show Nadal's limit: C3's ride rigidly on their wheelsets,
+  so a tenth of a millimetre moves 100 kN from wheel to wheel. Pushed at the axle instead, it tips over before a
+  greased flange climbs.
+- **Turnout:** a wagon at 40 km/h whose blades are thrown under it.
+- Wheelsets are drawn as wheels on an axle, C3's too, in place of their boxes.
+
+**Effect.** The sway is 23.34 m long on new treads and 11.52 m on worn, against Klingel's 23.34 and 11.67 m. The worn
+wheelset derails at 144 km/h and runs with its axle at 0.317 m, against 0.316 m by hand (0.46 + 0.028 − 0.172) less
+a millimetre of give. The climb comes at `Y/Q` 1.46 dry and 2.16 greased, 20 and 9 % past Nadal's 1.22 and 1.98: the
+last held push is one 20 kN step below, and at 12 mrad part of the flange's friction still goes along the rail, which
+Nadal leaves out. On the leaves the wheels spin at 0.017 of adhesion; sanded they hold the 0.14 asked. Thrown between
+its bogies, the points put two wheelsets on each route, all four derail, and the wagon stops upright. The leaves
+station runs 3 to 5 times slower than real time in this build, C3's solver block (#133), left for the speed phase.
+Both parts of the lab were looked at on a screen here, under a software renderer; the frame rate there means nothing.

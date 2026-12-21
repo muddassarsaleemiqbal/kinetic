@@ -7,7 +7,8 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, Shape};
 use kn_shell::camera::Flyer;
-use kn_shell::draw::shape_mesh;
+use kn_shell::draw::{f32_of, shape_mesh};
+use kn_stress::traction::train::profile::RADIUS;
 
 use crate::palette;
 use crate::sim::{Lab, Rig};
@@ -16,6 +17,10 @@ use crate::sim::{Lab, Rig};
 const DRAWN: f64 = 1e5;
 /// How far a machine is framed from: back and up, m.
 const FRAME: Vec3 = Vec3::new(4.0, 7.0, 16.0);
+/// How far bench 5's lone wheelset is framed from, m.
+const NEAR: Vec3 = Vec3::new(3.2, 1.6, 3.4);
+/// Worn wheel steel.
+const WHEELS: [u8; 3] = [92, 88, 86];
 
 /// A drawn thing, cleared with the bench: a body of one of its worlds, or something else.
 #[derive(Component)]
@@ -93,6 +98,30 @@ fn transform(pose: &Pose, aside: DVec3) -> Transform {
     Transform::from_translation((pose.position + aside).as_vec3()).with_rotation(pose.rotation.as_quat())
 }
 
+/// A wheelset's wheels on their axle, along its own `z`: each a tread of the rolling radius with its flange inside it,
+/// and a bar across either face, so that its turning shows.
+fn wheelset_mesh() -> Mesh {
+    let lie = Quat::from_rotation_x(core::f32::consts::FRAC_PI_2);
+    let drum = |radius: f32, wide: f32, at: f32| {
+        Cylinder::new(radius, wide).mesh().resolution(40).build().rotated_by(lie).translated_by(Vec3::Z * at)
+    };
+    let (tread, flange) = (f32_of(RADIUS), f32_of(RADIUS) + 0.028);
+    let mut mesh = drum(0.09, 1.5, 0.0);
+    for side in [1.0, -1.0] {
+        // S1002's 135 mm rim, its 33 mm flange on the inside, 1,360 mm back to back.
+        let parts = [
+            drum(tread, 0.102, side * (0.68 + 0.084)),
+            drum(flange, 0.033, side * (0.68 + 0.0165)),
+            Mesh::from(Cuboid::new(1.6 * tread, 0.1, 0.03)).translated_by(Vec3::Z * side * 0.83),
+        ];
+        for part in parts {
+            // The same attributes in each: they always join.
+            let _ = mesh.merge(&part);
+        }
+    }
+    mesh
+}
+
 /// Draws every body of a bench just built, and frames it.
 pub(crate) fn draw(
     mut commands: Commands,
@@ -106,6 +135,8 @@ pub(crate) fn draw(
     if lab.drawn {
         return;
     }
+    let axles = lab.rig.axles();
+    let wheels = (!axles.is_empty()).then(|| meshes.add(wheelset_mesh()));
     for (n, view) in lab.rig.views().iter().enumerate() {
         let world = view.world;
         for body in world.bodies() {
@@ -113,23 +144,30 @@ pub(crate) fn draw(
             else {
                 continue;
             };
-            if shape.volume().value() > DRAWN {
+            // A lone wheelset is seen without the load on its boxes, which would hide it.
+            if shape.volume().value() > DRAWN || (axles.len() == 1 && !axles.contains(&body)) {
                 continue;
             }
+            let wheels = wheels.as_ref().filter(|_| axles.contains(&body));
+            let (mesh, rgb) = wheels.map_or_else(
+                || (looks.mesh(&mut meshes, shape), palette::body(material.density.value())),
+                |w| (w.clone(), WHEELS),
+            );
             commands.spawn((
                 Drawn(Some((n, body))),
-                Mesh3d(looks.mesh(&mut meshes, shape)),
-                MeshMaterial3d(looks.material(&mut materials, palette::body(material.density.value()))),
+                Mesh3d(mesh),
+                MeshMaterial3d(looks.material(&mut materials, rgb)),
                 transform(&pose, view.aside),
             ));
         }
     }
     if let Ok((mut flyer, mut t)) = camera.single_mut() {
         if let Rig::Tyre(rig) = &lab.rig {
-            let r = kn_shell::draw::f32_of(rig.wheel().size[0]);
+            let r = f32_of(rig.wheel().size[0]);
             flyer.aim(&mut t, Vec3::new(3.0 + r, 1.0 + 2.0 * r, 2.2 + 3.0 * r), Vec3::new(0.0, r, 0.0));
         } else if let Some(p) = lab.rig.subject() {
-            flyer.aim(&mut t, p.as_vec3() + FRAME, p.as_vec3());
+            let from = if axles.len() == 1 { NEAR } else { FRAME };
+            flyer.aim(&mut t, p.as_vec3() + from, p.as_vec3());
         }
     }
     follow.last = None;

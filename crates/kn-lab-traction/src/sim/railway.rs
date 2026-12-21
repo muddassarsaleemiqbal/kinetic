@@ -1,0 +1,299 @@
+//! Bench 5's four stations: what a key does to each, its frame, and what it shows.
+
+use kn_math::DVec3;
+use kn_physics::{BodyId, World};
+use kn_rail::creep::Railhead;
+use kn_rail_network::Network;
+use kn_stress::traction::bench::rail::{Climb, Leaves, Sway, Turnout};
+
+use super::{Act, View};
+use crate::palette::Tone;
+
+/// Steps a 60 fps frame.
+const STEPS: u32 = 4;
+/// Frames a lone wheelset is watched on the sleepers before its run starts again: five seconds.
+const DERAILED: u32 = 300;
+
+/// Which station.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Station {
+    /// The lone wheelset swaying.
+    Sway,
+    /// The train through the leaves.
+    Leaves,
+    /// The wheelset pushed up its flange.
+    Climb,
+    /// The wagon through the turnout.
+    Turnout,
+}
+
+impl Station {
+    /// The next one round.
+    pub(crate) const fn next(self) -> Self {
+        match self {
+            Self::Sway => Self::Leaves,
+            Self::Leaves => Self::Climb,
+            Self::Climb => Self::Turnout,
+            Self::Turnout => Self::Sway,
+        }
+    }
+
+    /// Its keys.
+    pub(crate) const fn keys(self) -> &'static str {
+        match self {
+            Self::Sway => "[ ] speed  L tread",
+            Self::Leaves => "[ ] notch  G sand",
+            Self::Climb => "[ ] push  G grease",
+            Self::Turnout => "T throw the blades",
+        }
+    }
+}
+
+/// What the stations are built with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Setting {
+    pub(crate) station: Station,
+    /// The lone wheelset's speed, m/s, and whether its treads are worn.
+    pub(crate) sway: (f64, bool),
+    /// Whether the turnout starts set for its diverging route.
+    pub(crate) diverging: bool,
+}
+
+impl Default for Setting {
+    fn default() -> Self {
+        Self { station: Station::Sway, sway: (20.0, false), diverging: true }
+    }
+}
+
+enum Run {
+    Sway(Sway),
+    Leaves(Leaves),
+    Climb(Climb),
+    Turnout(Turnout),
+}
+
+/// A station on bench 5.
+pub(crate) struct Railway {
+    run: Run,
+    /// Frames since the lone wheelset derailed.
+    lying: u32,
+}
+
+impl Railway {
+    /// The station `setting` names. `None` if it cannot be built.
+    pub(crate) fn new(setting: &Setting) -> Option<Self> {
+        let run = match setting.station {
+            Station::Sway => Run::Sway(Sway::new(setting.sway.0, setting.sway.1)?),
+            Station::Leaves => Run::Leaves(Leaves::new()?),
+            Station::Climb => Run::Climb(Climb::new()?),
+            Station::Turnout => Run::Turnout(Turnout::new(setting.diverging)?),
+        };
+        Some(Self { run, lying: 0 })
+    }
+
+    /// Does what a key asks, `setting` changed with it; returns whether the station must be built again.
+    pub(super) fn act(&mut self, act: Act, setting: &mut Setting) -> bool {
+        match (act, &mut self.run) {
+            (Act::Next, _) => {
+                setting.station = setting.station.next();
+                true
+            }
+            (Act::Less | Act::More, Run::Sway(_)) => {
+                let new = Sway::step_speed(setting.sway.0, act == Act::More);
+                let changed = (new - setting.sway.0).abs() > 0.0;
+                setting.sway.0 = new;
+                changed
+            }
+            (Act::Wear, Run::Sway(_)) => {
+                setting.sway.1 = !setting.sway.1;
+                true
+            }
+            (_, Run::Leaves(s)) => {
+                match act {
+                    Act::Less | Act::More => s.set_notch(act == Act::More),
+                    Act::Ground => s.sanding = !s.sanding,
+                    _ => {}
+                }
+                false
+            }
+            (_, Run::Climb(s)) => {
+                match act {
+                    Act::Less | Act::More => s.set_push(act == Act::More),
+                    Act::Ground => s.grease(),
+                    _ => {}
+                }
+                false
+            }
+            (Act::Sweep, Run::Turnout(s)) => {
+                s.throw();
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// One 60 fps frame. True once the run is over and must start again.
+    pub(super) fn frame(&mut self) -> bool {
+        let mut over = false;
+        for _ in 0..STEPS {
+            over |= match &mut self.run {
+                Run::Sway(s) => s.step(),
+                Run::Leaves(s) => s.step(),
+                Run::Climb(s) => {
+                    s.step();
+                    false
+                }
+                Run::Turnout(s) => s.step(),
+            };
+        }
+        let lying = match &self.run {
+            Run::Sway(s) => s.reading().derailed,
+            Run::Climb(s) => s.reading().derailed,
+            Run::Leaves(_) | Run::Turnout(_) => false,
+        };
+        self.lying += u32::from(lying);
+        over || self.lying > DERAILED
+    }
+
+    fn world(&self) -> &World {
+        match &self.run {
+            Run::Sway(s) => s.world(),
+            Run::Leaves(s) => s.world(),
+            Run::Climb(s) => s.world(),
+            Run::Turnout(s) => s.world(),
+        }
+    }
+
+    /// Its world, to draw.
+    pub(super) fn view(&self) -> View<'_> {
+        View { world: self.world(), aside: DVec3::ZERO, soil: None }
+    }
+
+    /// The rails it runs on, to draw.
+    pub(super) fn rails(&self) -> &Network {
+        match &self.run {
+            Run::Sway(s) => s.network(),
+            Run::Leaves(s) => s.network(),
+            Run::Climb(s) => s.network(),
+            Run::Turnout(s) => s.network(),
+        }
+    }
+
+    /// Its wheelsets' bodies.
+    pub(super) fn axles(&self) -> Vec<BodyId> {
+        match &self.run {
+            Run::Sway(s) => s.axles(),
+            Run::Leaves(s) => s.axles(),
+            Run::Climb(s) => s.axles(),
+            Run::Turnout(s) => s.axles(),
+        }
+    }
+
+    /// Where the leaves lie along its straight track, m.
+    pub(crate) const fn leaves(&self) -> Option<[f64; 2]> {
+        match &self.run {
+            Run::Leaves(_) => Some(Leaves::lying()),
+            Run::Sway(_) | Run::Climb(_) | Run::Turnout(_) => None,
+        }
+    }
+
+    /// Where its first vehicle is.
+    pub(super) fn subject(&self) -> DVec3 {
+        match &self.run {
+            Run::Sway(s) => s.front(),
+            Run::Leaves(s) => s.front(),
+            Run::Climb(s) => s.front(),
+            Run::Turnout(s) => s.front(),
+        }
+    }
+
+    /// What it is doing.
+    pub(crate) fn lines(&self) -> Vec<(String, Tone)> {
+        match &self.run {
+            Run::Sway(s) => sway_lines(s),
+            Run::Leaves(s) => leaves_lines(s),
+            Run::Climb(s) => climb_lines(s),
+            Run::Turnout(s) => turnout_lines(s),
+        }
+    }
+}
+
+fn sway_lines(s: &Sway) -> Vec<(String, Tone)> {
+    let r = s.reading();
+    let (asked, worn) = s.setting();
+    let tread = if worn { "worn 1:10" } else { "new 1:40" };
+    let m = |x: Option<f64>| x.map_or_else(|| "no".to_owned(), |x| format!("{x:.1} m"));
+    let state = if r.derailed {
+        ("derailed, running on the sleepers", Tone::Bad)
+    } else if r.flanging {
+        ("a flange strikes its rail", Tone::Busy)
+    } else {
+        ("on its treads", Tone::Good)
+    };
+    vec![
+        (format!("bench 5, a lone wheelset, 5 t on it, at {:.0} km/h on {tread} treads", asked * 3.6), Tone::Plain),
+        (format!("{:+.1} mm off the centre, swinging {:.1} mm", r.shift * 1e3, r.swing * 1e3), Tone::Plain),
+        (format!("{} wavelength, Klingel's {}", m(r.wave), m(r.klingel)), Tone::Plain),
+        (state.0.to_owned(), state.1),
+    ]
+}
+
+fn leaves_lines(s: &Leaves) -> Vec<(String, Tone)> {
+    let r = s.reading();
+    let head = match r.head {
+        Railhead::Leaves => "crushed leaves",
+        Railhead::Sanded => "sanded leaves",
+        _ => "dry steel",
+    };
+    let sand = if r.sanding { "sanding" } else { "no sand" };
+    let spin = if r.slip > 1.0 { Tone::Bad } else { Tone::Good };
+    vec![
+        (format!("bench 5, a locomotive and four wagons at {:.0} km/h", r.speed * 3.6), Tone::Plain),
+        (format!("{:.0} m along, on {head}, {sand}", r.along), Tone::Plain),
+        (
+            format!("notch {}: {:.0} kN at the motors, {:.0} kN on the rail", s.notch(), r.asked / 1e3, r.got / 1e3),
+            Tone::Plain,
+        ),
+        (format!("adhesion used {:.3} of the locomotive's weight", r.adhesion), Tone::Plain),
+        (format!("fastest wheel's rim {:.1} m/s over the train", r.slip), spin),
+    ]
+}
+
+fn climb_lines(s: &Climb) -> Vec<(String, Tone)> {
+    let r = s.reading();
+    let face = if r.greased { "greased" } else { "dry" };
+    let mut out = vec![
+        (
+            format!("bench 5, a wagon's leading wheelset, 21 t on it, round 150 m at {:.0} km/h", r.speed * 3.6),
+            Tone::Plain,
+        ),
+        (format!("pushed outward {:.0} kN, {:.1} mrad across the rails", r.push / 1e3, r.attack * 1e3), Tone::Plain),
+    ];
+    if r.derailed {
+        out.push(("climbed its flange: derailed, on the sleepers".to_owned(), Tone::Bad));
+        return out;
+    }
+    let (y, q) = r.wheel;
+    let tone = if r.mean > r.nadal { Tone::Bad } else { Tone::Good };
+    out.push((format!("outer wheel: {:.0} kN across, {:.0} kN down", y / 1e3, q / 1e3), Tone::Plain));
+    out.push((format!("Y/Q {:.2} over 2 m, Nadal's limit {:.2} on a {face} flange", r.mean, r.nadal), tone));
+    out
+}
+
+fn turnout_lines(s: &Turnout) -> Vec<(String, Tone)> {
+    let r = s.reading();
+    let [straight, aside] = r.routes;
+    let blades = if r.diverging { "diverging" } else { "straight" };
+    let state = if r.derailed > 0 {
+        (format!("{} of its 4 wheelsets derailed", r.derailed), Tone::Bad)
+    } else if r.split() {
+        ("split: its bogies are on two routes".to_owned(), Tone::Bad)
+    } else {
+        ("every wheelset on its rails".to_owned(), Tone::Good)
+    };
+    vec![
+        (format!("bench 5, a wagon through a 1:9 turnout at {:.0} km/h", r.speed * 3.6), Tone::Plain),
+        (format!("blades set {blades}; past them {straight} wheelsets straight, {aside} diverging"), Tone::Plain),
+        state,
+    ]
+}

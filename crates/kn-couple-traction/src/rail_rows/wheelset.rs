@@ -95,6 +95,8 @@ pub struct Wheelset {
     pub(super) back_to_back: f64,
     /// Whether a wheel of it has picked a crossing's nose.
     pub(super) picked: bool,
+    /// Whether it has left its rails (`derail.rs`).
+    pub(super) derailed: bool,
 }
 
 /// A normal row that touches nothing.
@@ -141,6 +143,7 @@ impl Wheelset {
             check,
             back_to_back: super::crossing::BACK_TO_BACK,
             picked: false,
+            derailed: false,
         })
     }
 

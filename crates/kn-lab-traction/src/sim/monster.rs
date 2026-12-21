@@ -1,6 +1,7 @@
 //! Bench 6's monster scenes C2 to C4 at their sizes, and what each shows.
 
 use kn_math::DVec3;
+use kn_physics::BodyId;
 use kn_rail_network::Network;
 use kn_stress::traction::c2::Budget;
 use kn_stress::traction::train::measure as train_measure;
@@ -160,10 +161,18 @@ impl Monster {
     }
 
     /// The rails it runs on, to draw.
-    pub(crate) fn rails(&self) -> Option<&Network> {
+    pub(super) fn rails(&self) -> Option<&Network> {
         match self {
             Self::Train(train) => Some(train.network()),
             Self::Crawlers(..) | Self::Plough(_) => None,
+        }
+    }
+
+    /// The bodies of it that are a train's wheelsets.
+    pub(super) fn axles(&self) -> Vec<BodyId> {
+        match self {
+            Self::Train(train) => train.axles(),
+            Self::Crawlers(..) | Self::Plough(_) => Vec::new(),
         }
     }
 

@@ -1,5 +1,5 @@
 //! The wheel and rail profiles every wheelset runs on, and their contact table: `kn_rail`'s flanged wheel (a 1:40
-//! tread from 60 mm out of its taping line, a 15 mm root and a 70° flange 20 mm long) on its crowned rail head (a
+//! tread from 60 mm out of its taping line, a 15 mm root and a 70° flange 20 mm long, its tip rounded at S1002's 12 mm) on its crowned rail head (a
 //! 300 mm crown and 13 mm corners down to 1:20 faces), the rails inclined 1:40 and their taping lines 0.75 m either
 //! side of the track's centre, as `kn-rail`'s table tests and `kn-couple-traction`'s RL-04 and RL-06 cases lay them
 //! (`rail.md` §2.1). The flange's 70° and Nadal's limit on it are those cases' too.
@@ -28,16 +28,18 @@ fn section(start: (f64, f64, f64), pieces: &[Piece]) -> Option<Section> {
     Section::new(&Plan::new(pose, pieces)?, m(SAMPLE))
 }
 
-/// The flanged wheel.
-fn flanged() -> Option<Section> {
-    let tread = atan(1.0 / 40.0);
+/// The flanged wheel, its tread a cone of `cone`.
+fn flanged(cone: f64) -> Option<Section> {
+    let tread = atan(cone);
     let flange = 70f64.to_radians();
     section(
-        (0.06, RADIUS - 0.06 / 40.0, PI - tread),
+        (0.06, RADIUS - 0.06 * cone, PI - tread),
         &[
-            Piece::Line { length: m(0.0898 * sqrt(1.0 + 1.0 / 1600.0)) },
+            Piece::Line { length: m(0.0898 * sqrt(1.0 + cone * cone)) },
             Piece::Arc { length: m(0.015 * (flange - tread)), curvature: RadiansPerMeter::new(-1.0 / 0.015) },
             Piece::Line { length: m(0.02) },
+            // The tip, round to the flange's level lowest and a little up its back (EN 13715's 12 mm).
+            Piece::Arc { length: m(0.012 * (flange + 0.5)), curvature: RadiansPerMeter::new(1.0 / 0.012) },
         ],
     )
 }
@@ -61,8 +63,15 @@ fn crowned() -> Option<Section> {
 /// The pair's contact table. `None` if a profile or the table cannot be built.
 #[must_use]
 pub fn table() -> Option<ContactTable> {
+    table_of(1.0 / 40.0)
+}
+
+/// The contact table of wheels whose treads are cones of `cone`, on the same rails: more than the new 1:40, a worn
+/// tread's hollow stood for by its conicity. `None` if a profile or the table cannot be built.
+#[must_use]
+pub fn table_of(cone: f64) -> Option<ContactTable> {
     let pair = Pair {
-        wheel: flanged()?,
+        wheel: flanged(cone)?,
         rail: crowned()?,
         taping: m(TAPING),
         rail_at: m(TAPING),

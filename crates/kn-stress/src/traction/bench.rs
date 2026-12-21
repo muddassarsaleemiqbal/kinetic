@@ -2,5 +2,8 @@
 //! time and read, with nothing of the game in it: `kn-lab-traction` draws them and shows their readings.
 //!
 //! - **Bench 1** ([`flat`]): the flat-track tyre rig, one loaded wheel swept through slip on a moving belt.
+//! - **Bench 5** ([`rail`]): a wheelset swaying on its cones, a train pulling through leaves, a flange climbing in a
+//!   curve and a turnout thrown under a wagon.
 
 pub mod flat;
+pub mod rail;

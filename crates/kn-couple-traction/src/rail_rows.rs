@@ -17,11 +17,14 @@
 //! - **Crossings and check rails:** across a crossing's gap the broken rail's wheel has no flange contact, a wheel
 //!   whose flange passes the nose's gauge line there picks the nose ([`Wheelset::picked_nose`]), and a check rail
 //!   holds the back of the other wheel's flange as a one-sided row (`crossing.rs`; `rail.md` §6.2).
+//! - **Derailment:** a wheel past its flange's crest leaves its rails for good, and its wheelset runs on the sleepers
+//!   ([`Wheelset::derailed`], `derail.rs`; `rail.md` §4.1).
 //!
 //! Not yet: the second contact of two-point contact at the flange, spin creep and the gauge's widening;
 //! the table's one contact a wheel climbs onto the flange with, its normal steepening as it does.
 
 mod crossing;
+mod derail;
 mod finish;
 mod prepare;
 #[cfg(test)]

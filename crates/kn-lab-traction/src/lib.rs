@@ -6,16 +6,21 @@
 //!   50 mm kerb, mud), `T` the next sweep (slip angle, slip ratio, both, rolling free), `[` and `]` the belt's speed,
 //!   `-` and `=` air out and in, `P` a nail, `L` the tread worn to its legal limit or new again. On the belt stand the
 //!   friction ellipse and the force in it, a metre of arrow for the wheel's whole load.
+//! - **Bench 5, the railway** (`5`): `Tab` the next station. A lone wheelset swaying on its cones at Klingel's
+//!   wavelength, `[` `]` its speed and `L` its treads worn or new; a locomotive and four wagons through 600 m of
+//!   crushed leaves, `[` `]` the driver's notch and `G` the sand; a wagon's leading wheelset round a 150 m curve,
+//!   `[` `]` the push on it and `G` the grease on its flange, up to Nadal's limit and off the rails; and a wagon
+//!   through a 1:9 turnout, `T` its blades thrown, under it too. A run that is over starts again by itself.
 //! - **Bench 6, the monster preview** (`6`): `Tab` the next scene, C2 (the dozer pushing and the excavator digging, on
 //!   their own tracks), C3 (the freight train through its yard ladder and onto its grade) and C4 (the tractors
 //!   ploughing); `[` and `]` its size, 1 to 8 times, or 4 to 40 wagons; `H` runs its determinism check, its hash after
 //!   half a second on one thread and on the pool's (the frame waits for it). C1 joins when it is built; so do benches 2
-//!   to 5.
+//!   to 4.
 //! - `F` carries the camera with the scene's first machine or lets it go, `R` builds the bench again. The camera flies
 //!   as in the other labs.
 //! - **Stepping:** every frame runs the bench's four 240 Hz steps for one 60 fps frame in full, so the frame rate shows
 //!   what it costs; nothing is skipped to keep up. The rig of bench 1 answers a frame at a time, at steady slip.
-//! - **Panel** (F3): on bench 1 the slip, the forces and the moment, the trail, the peak grip, the pressure, the three
+//! - **Panel** (F3): on bench 5 each station's figures beside the hand formula's; on bench 1 the slip, the forces and the moment, the trail, the peak grip, the pressure, the three
 //!   temperatures, the tread and what the ground does; on bench 6 the traction's average and worst frame over the last
 //!   120 frames against the scene's budget (§6.2), green within it and red past it, the whole simulation's, what the
 //!   scene's machines are doing and the last determinism check. The train is measured against its budget at the forty

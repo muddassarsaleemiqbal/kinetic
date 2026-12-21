@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use kn_couple_traction::{Coupler, Hitch, Rails, Wheelset};
 use kn_math::DVec3;
-use kn_physics::{Settings, World};
+use kn_physics::{BodyId, Settings, World};
 use kn_rail::coupler::{Draft, Knuckle, TYPE_E};
 use kn_rail::creep::{Adhesion, Railhead};
 use kn_rail::table::ContactTable;
@@ -190,6 +190,12 @@ impl Train {
         &self.world
     }
 
+    /// Its wheelsets' bodies, to draw their wheels.
+    #[must_use]
+    pub fn axles(&self) -> Vec<BodyId> {
+        self.vehicles.iter().flat_map(|v| &v.sets).map(|s| s.axle().body).collect()
+    }
+
     /// The track it runs on, to draw.
     #[must_use]
     pub const fn network(&self) -> &Network {
@@ -221,7 +227,7 @@ impl Train {
 }
 
 /// AAR knuckles between neighbouring vehicles, front first, with `rail.md` §5.2's draft gear.
-fn couple(world: &mut World, vehicles: &[Vehicle], designs: &[Design]) -> Option<Vec<Coupler>> {
+pub(crate) fn couple(world: &mut World, vehicles: &[Vehicle], designs: &[Design]) -> Option<Vec<Coupler>> {
     let gear =
         Draft { preload: Newtons::new(100e3), solid: Newtons::new(2.0e6), stroke: Meters::new(0.082), returned: 0.30 };
     let knuckle = Knuckle { slack: Meters::new(SLACK), gear, shear: TYPE_E };

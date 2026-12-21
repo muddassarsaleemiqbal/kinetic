@@ -26,6 +26,8 @@ const PERIOD: f64 = 256.0;
 pub struct ContactTable {
     entries: Vec<Entry>,
     seats: Vec<Seat>,
+    /// Where one wheel's flange tops its rail, where it has a flange.
+    crest: Option<Meters>,
 }
 
 impl ContactTable {
@@ -45,7 +47,16 @@ impl ContactTable {
             seats.push(sides.alone(-SEATS + 2.0 * SEATS * i / SEAT_INTERVALS));
             i += 1.0;
         }
-        Some(ContactTable { entries, seats })
+        let crest = crest(&seats);
+        Some(ContactTable { entries, seats, crest })
+    }
+
+    /// The offset outward at which a wheel's flange stands on its rail's crown, its highest: past it the wheel comes
+    /// down the rail's far side (`rail.md` §4.1's `y_crown`). The widest offset tabulated, 30 mm, where its tip is
+    /// still rising over the crown there. `None` for a wheel with no flange, which never climbs.
+    #[must_use]
+    pub const fn crest(&self) -> Option<Meters> {
+        self.crest
     }
 
     /// One wheel alone, unrolled, at `offset` outward from its place centred on the track: the axle's height at which
@@ -161,4 +172,15 @@ impl ContactTable {
         }
         Some(sum / PERIOD / a)
     }
+}
+
+/// Outward from its centred place, the first offset at which the wheel stands as high as it ever does; `None` where it
+/// never rises steeper than one in one, a tread with no flange.
+fn crest(seats: &[Seat]) -> Option<Meters> {
+    let outward = || seats.iter().filter(|s| s.offset.value() > 0.0);
+    let steep = outward()
+        .zip(outward().skip(1))
+        .any(|(a, b)| b.lift.value() - a.lift.value() > b.offset.value() - a.offset.value());
+    let top = outward().map(|s| s.lift.value()).fold(f64::NEG_INFINITY, f64::max);
+    outward().find(|s| steep && s.lift.value() >= top).map(|s| s.offset)
 }

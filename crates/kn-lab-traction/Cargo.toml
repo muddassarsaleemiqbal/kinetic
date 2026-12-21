@@ -1,7 +1,7 @@
 [package]
 name = "kn-lab-traction"
 version = "0.1.0"
-description = "The traction lab: a flat-track tyre rig and the traction monster scenes C2-C4, against their budgets live, in the game."
+description = "The traction lab: a flat-track tyre rig, the railway stations and the traction monster scenes C2-C4, against their budgets live, in the game."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,6 +11,7 @@ publish.workspace = true
 bevy.workspace = true
 kn-math.workspace = true
 kn-physics.workspace = true
+kn-rail.workspace = true
 kn-rail-network.workspace = true
 kn-shell.workspace = true
 kn-stress.workspace = true

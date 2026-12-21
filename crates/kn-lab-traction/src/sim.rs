@@ -5,17 +5,22 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::World;
+use kn_physics::{BodyId, World};
+use kn_rail_network::Network;
 use kn_stress::traction::bench::flat::{FlatTrack, Ground, Specimen, Sweep};
 use kn_terrain_world::World as Soil;
 
 use crate::look::Drawn;
 
 mod monster;
+mod railway;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use monster::{Kind, Limits, Monster};
+#[cfg(test)]
+pub(crate) use railway::Station;
+pub(crate) use railway::{Railway, Setting};
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;
@@ -27,18 +32,19 @@ const CHECKED: u32 = 30;
 pub(crate) enum Act {
     /// A bench by its number.
     Bench(u8),
-    /// The next tyre (bench 1) or scene (bench 6).
+    /// The next tyre (bench 1), station (bench 5) or scene (bench 6).
     Next,
-    /// The belt slower or faster (bench 1); the scene smaller or larger (bench 6).
+    /// The belt slower or faster (bench 1); less or more speed, push or tractive effort (bench 5); the scene smaller
+    /// or larger (bench 6).
     Less,
     More,
-    /// The next ground, the next sweep (bench 1).
+    /// The next ground, the next sweep (bench 1); the sand or the grease, the turnout's blades (bench 5).
     Ground,
     Sweep,
     /// Air out of the tyre, or in (bench 1).
     Deflate,
     Inflate,
-    /// A nail, a worn tread (bench 1).
+    /// A nail, a worn tread (bench 1, and bench 5's treads).
     Puncture,
     Wear,
     /// The determinism check (bench 6).
@@ -51,6 +57,8 @@ pub(crate) enum Act {
 pub(crate) enum Rig {
     /// Bench 1.
     Tyre(Box<FlatTrack>),
+    /// Bench 5.
+    Railway(Box<Railway>),
     /// Bench 6.
     Monster(Box<Monster>),
     /// Nothing could be built: the panel says so.
@@ -68,6 +76,7 @@ impl Rig {
     /// Its worlds, to draw.
     pub(crate) fn views(&self) -> Vec<View<'_>> {
         match self {
+            Self::Railway(r) => vec![r.view()],
             Self::Monster(m) => m.views(),
             Self::Tyre(_) | Self::Broken => Vec::new(),
         }
@@ -76,8 +85,27 @@ impl Rig {
     /// Where its first machine is, for the camera.
     pub(crate) fn subject(&self) -> Option<DVec3> {
         match self {
+            Self::Railway(r) => Some(r.subject()),
             Self::Monster(m) => m.subject(),
             Self::Tyre(_) | Self::Broken => None,
+        }
+    }
+
+    /// The rails its vehicles run on, to draw.
+    pub(crate) fn rails(&self) -> Option<&Network> {
+        match self {
+            Self::Railway(r) => Some(r.rails()),
+            Self::Monster(m) => m.rails(),
+            Self::Tyre(_) | Self::Broken => None,
+        }
+    }
+
+    /// The bodies that are wheelsets, drawn as their wheels.
+    pub(crate) fn axles(&self) -> Vec<BodyId> {
+        match self {
+            Self::Railway(r) => r.axles(),
+            Self::Monster(m) => m.axles(),
+            Self::Tyre(_) | Self::Broken => Vec::new(),
         }
     }
 }
@@ -102,13 +130,15 @@ pub(crate) struct Lab {
     pub(crate) bench: u8,
     /// Bench 1's setting.
     pub(crate) tyre: (Specimen, Ground, Sweep),
+    /// Bench 5's setting.
+    pub(crate) railway: Setting,
     /// Bench 6's scene, and its size as a step of its sizes.
     pub(crate) scene: (Kind, usize),
     pub(crate) rig: Rig,
     /// The last frames' times, oldest first.
     pub(crate) frames: Vec<Frame>,
     pub(crate) checked: Option<Checked>,
-    rebuild: bool,
+    pub(crate) rebuild: bool,
     /// Its bodies are drawn.
     pub(crate) drawn: bool,
 }
@@ -119,6 +149,7 @@ impl Lab {
         let mut lab = Self {
             bench: 1,
             tyre: Default::default(),
+            railway: Setting::default(),
             scene: (Kind::Crawlers, 0),
             rig: Rig::Broken,
             frames: Vec::new(),
@@ -133,10 +164,10 @@ impl Lab {
     /// Builds the bench afresh from its settings.
     pub(crate) fn build(&mut self) {
         let (specimen, ground, sweep) = self.tyre;
-        self.rig = if self.bench == 1 {
-            FlatTrack::new(specimen, ground, sweep).map(|r| Rig::Tyre(Box::new(r)))
-        } else {
-            Monster::new(self.scene.0, self.scene.1).map(|m| Rig::Monster(Box::new(m)))
+        self.rig = match self.bench {
+            1 => FlatTrack::new(specimen, ground, sweep).map(|r| Rig::Tyre(Box::new(r))),
+            5 => Railway::new(&self.railway).map(|r| Rig::Railway(Box::new(r))),
+            _ => Monster::new(self.scene.0, self.scene.1).map(|m| Rig::Monster(Box::new(m))),
         }
         .unwrap_or(Rig::Broken);
         self.frames.clear();
@@ -146,7 +177,7 @@ impl Lab {
     /// Does what a key asks; returns whether the bench must be built again.
     pub(crate) fn act(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
-            (Act::Bench(n @ (1 | 6)), _) => {
+            (Act::Bench(n @ (1 | 5 | 6)), _) => {
                 let new = self.bench != n;
                 self.bench = n;
                 new
@@ -174,6 +205,7 @@ impl Lab {
                 }
                 false
             }
+            (_, Rig::Railway(rig)) => rig.act(act, &mut self.railway),
             (Act::Next, Rig::Monster(_)) => {
                 self.scene = (self.scene.0.next(), 0);
                 true
@@ -195,12 +227,17 @@ impl Lab {
         }
     }
 
-    /// One frame, timed.
+    /// One frame, timed. A run on bench 5 that is over is asked to be built again.
     pub(crate) fn frame(&mut self) {
         let start = Instant::now();
         let frame = match &mut self.rig {
             Rig::Tyre(rig) => {
                 rig.frame();
+                let ms = start.elapsed().as_secs_f64() * 1e3;
+                Frame { traction: ms, total: ms }
+            }
+            Rig::Railway(rig) => {
+                self.rebuild |= rig.frame();
                 let ms = start.elapsed().as_secs_f64() * 1e3;
                 Frame { traction: ms, total: ms }
             }
@@ -218,6 +255,7 @@ impl Lab {
 pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     for (key, act) in [
         (KeyCode::Digit1, Act::Bench(1)),
+        (KeyCode::Digit5, Act::Bench(5)),
         (KeyCode::Digit6, Act::Bench(6)),
         (KeyCode::Tab, Act::Next),
         (KeyCode::BracketLeft, Act::Less),

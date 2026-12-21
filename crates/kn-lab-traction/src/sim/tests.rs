@@ -2,7 +2,7 @@
 
 use kn_stress::traction::bench::flat::Specimen;
 
-use super::{Act, Kind, Lab, Monster, Rig};
+use super::{Act, Kind, Lab, Monster, Rig, Station};
 use crate::{ground, props, rails};
 
 #[test]
@@ -46,6 +46,33 @@ fn bench_six_steps_through_its_scenes_and_sizes() {
         assert!(lab.act(Act::Next));
     }
     assert_eq!(lab.scene.0, Kind::Crawlers);
+}
+
+#[test]
+fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
+    let mut lab = Lab::new();
+    assert!(lab.act(Act::Bench(5)));
+    for station in [Station::Sway, Station::Leaves, Station::Climb, Station::Turnout] {
+        lab.build();
+        assert_eq!(lab.railway.station, station);
+        lab.frame();
+        assert_eq!(lab.rig.views().len(), 1);
+        assert!(lab.rig.rails().is_some() && !lab.rig.axles().is_empty() && !lab.rebuild);
+        // The lone wheelset is built again at its new speed or tread; the others take their keys as they run.
+        let built = [Act::More, Act::Ground, Act::Sweep, Act::Wear].map(|a| lab.act(a));
+        assert_eq!(built, [station == Station::Sway, false, false, station == Station::Sway]);
+        assert!(lab.act(Act::Next));
+    }
+    // Worn and at 90 km/h or more, it derails; five seconds on the sleepers and it starts again.
+    lab.railway.sway = (40.0, true);
+    lab.build();
+    let mut frames = 0;
+    while !lab.rebuild {
+        lab.frame();
+        frames += 1;
+        assert!(frames < 1200);
+    }
+    assert!(frames > 300);
 }
 
 #[test]
