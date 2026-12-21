@@ -9,7 +9,7 @@
 use kn_units::{CubicMetersPerSecond, Kelvin, Pascals, Seconds, SquareMeters};
 
 use super::Fluid;
-use super::orifice::orifice_flow;
+use super::orifice::{orifice_flow, round_transition};
 use kn_net_core::stamp::{at, between, soft_positive};
 use kn_net_core::{Ctx, Element, Node};
 
@@ -194,6 +194,13 @@ impl Thermostat {
     fn open_area(&self) -> f64 {
         self.area.value() * (self.opening() + 1e-3)
     }
+
+    /// Its flow at pressure drop `dp` and the flow's slope: a coolant valve works at a fraction of a bar, so its
+    /// laminar transition is a round hole's of its open area (issue #142).
+    fn law(&self, dp: f64) -> (f64, f64) {
+        let area = self.open_area();
+        orifice_flow(area, dp, self.fluid.density.value(), round_transition(area, &self.fluid))
+    }
 }
 
 impl Element<f64> for Thermostat {
@@ -206,13 +213,13 @@ impl Element<f64> for Thermostat {
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
-        let (q, g) = orifice_flow(self.open_area(), at(v, 0) - at(v, 1), self.fluid.density.value());
+        let (q, g) = self.law(at(v, 0) - at(v, 1));
         between(flows, jac, 2, (0, 1), q, g);
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
         let dp = at(v, 0) - at(v, 1);
-        self.flow = CubicMetersPerSecond::new(orifice_flow(self.open_area(), dp, self.fluid.density.value()).0);
+        self.flow = CubicMetersPerSecond::new(self.law(dp).0);
         // First-order lag, exact for a constant coolant temperature over the step.
         let k = libm::exp(-ctx.dt.value() / self.lag.value());
         self.wax = self.coolant + (self.wax - self.coolant) * k;

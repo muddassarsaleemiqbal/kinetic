@@ -25,7 +25,7 @@
 use kn_units::{CubicMetersPerSecond, Pascals, SquareMeters};
 
 use super::Fluid;
-use super::orifice::orifice_flow;
+use super::orifice::{VALVE_TRANSITION, orifice_flow};
 use kn_net_core::stamp::{add, at, between};
 use kn_net_core::{Ctx, Element, Limit, Node};
 
@@ -129,7 +129,7 @@ impl Counterbalance {
         let (a, da) = self.opening(dt, pl, px);
         let (drop, d_drop) = knee(pl - pv);
         // The orifice law is linear in its area.
-        let (unit, g_unit) = orifice_flow(1.0, drop, self.fluid.density.value());
+        let (unit, g_unit) = orifice_flow(1.0, drop, self.fluid.density.value(), VALVE_TRANSITION);
         let q = a * unit + SEAT_LEAKAGE * (pl - pv);
         let g = a * g_unit * d_drop + SEAT_LEAKAGE;
         (q, [-g, g + da * unit, self.ratio * da * unit])

@@ -23,7 +23,7 @@
 use kn_units::{CubicMetersPerSecond, SquareMeters};
 
 use super::Fluid;
-use super::orifice::orifice_flow;
+use super::orifice::{VALVE_TRANSITION, orifice_flow};
 use kn_net_core::stamp::{at, between};
 use kn_net_core::{Ctx, Element, Node};
 
@@ -106,7 +106,7 @@ impl Element<f64> for SectionalValve {
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let rho = self.fluid.density.value();
         for (&(p, q), area) in PATHS.iter().zip(self.openings()) {
-            let (f, g) = orifice_flow(area, at(v, p) - at(v, q), rho);
+            let (f, g) = orifice_flow(area, at(v, p) - at(v, q), rho, VALVE_TRANSITION);
             between(flows, jac, 6, (p, q), f, g);
         }
     }
@@ -114,7 +114,7 @@ impl Element<f64> for SectionalValve {
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
         let rho = self.fluid.density.value();
         for ((&(p, q), area), out) in PATHS.iter().zip(self.openings()).zip(&mut self.flows) {
-            *out = orifice_flow(area, at(v, p) - at(v, q), rho).0;
+            *out = orifice_flow(area, at(v, p) - at(v, q), rho, VALVE_TRANSITION).0;
         }
         let target = kn_math::det::max(kn_math::det::min(self.command, 1.0), -1.0);
         let most = ctx.dt.value() / STROKE;

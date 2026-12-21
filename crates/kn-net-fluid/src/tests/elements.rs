@@ -74,3 +74,32 @@ fn a_hose_loses_hagen_poiseuille_laminar_and_haaland_turbulent() {
     let turbulent = pass(&fuel, 0.943_619e5);
     assert!(close(turbulent, 30.0, 5e-3), "turbulent {turbulent} L/min");
 }
+
+/// A round orifice's laminar transition follows its own size and the fluid (issue #142; Merritt, *Hydraulic Control
+/// Systems*, section 3.2, `δ` = 0.2 after Wuest):
+/// - turbulent at low pressure: 50 mm² holed in a radiator under 0.16 m of coolant (1,632 Pa) passes
+///   `Cd A √(2 Δp / ρ)` = 0.61 × 50e-6 × √(2 × 1632 / 1040) = 54.04 mL/s (its Reynolds number is about 14,000);
+/// - laminar: oil (0.026 Pa·s) through 0.1 mm² (`d` = 0.357 mm) at 7 Pa, a hundredth of its 709 Pa transition,
+///   passes `2 δ² d A Δp / μ` = 2 × 0.04 × 3.568e-4 × 1e-7 × 7 / 0.026 = 0.7685 nL/s.
+///
+/// Tolerances 0.5 % (the smoothing is 4e-5 at the first drop and 3e-5 at the second).
+#[test]
+fn a_round_orifice_is_turbulent_under_a_radiator_head_and_laminar_when_tiny() {
+    use crate::{COOLANT, HYDRAULIC_OIL, Orifice};
+    use kn_units::SquareMeters;
+    let flow = |area: f64, fluid, dp: f64| {
+        let o = Orifice::new(Node::REFERENCE, Node::REFERENCE, SquareMeters::new(area), fluid);
+        let (mut flows, mut jac) = ([0.0; 2], [0.0; 4]);
+        o.eval(&CTX, &[dp, 0.0], &mut flows, &mut jac);
+        assert!(jac[0] > 0.0, "slope {}", jac[0]);
+        flows[0]
+    };
+    let head = 1040.0 * 9.81 * 0.16;
+    let turbulent = 0.61 * 50e-6 * libm::sqrt(2.0 * head / 1040.0);
+    let q = flow(50e-6, COOLANT, head);
+    assert!(close(q, turbulent, 5e-3), "radiator hole {q} against {turbulent}");
+    let d = libm::sqrt(4.0 * 1e-7 / core::f64::consts::PI);
+    let laminar = 2.0 * 0.04 * d * 1e-7 * 7.0 / 0.026;
+    let q = flow(1e-7, HYDRAULIC_OIL, 7.0);
+    assert!(close(q, laminar, 5e-3), "pin hole {q} against {laminar}");
+}

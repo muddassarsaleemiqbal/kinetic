@@ -18366,3 +18366,25 @@ vehicle never takes the game down) and the crash report are plan 1.42's next par
 profile, 2–5 frames: `run t1 w1 dw5 --check` reports T1 over (5.3 ms against 0.6), W1 and DW5 within, all three
 hashes the same on 1 and 10 threads; `run a m3 c3 --check` reports A's verdict as `just stress` does and C3's hash the
 same on 1 and 4 threads; in its test a panicking scene is reported as `panicked: …` and faults the run.
+
+## 458. A round orifice's laminar transition from its own size and the fluid (issue #142) (2026-12-21)
+
+**Context.** `kn-net-fluid`'s orifice smoothed its square-root law near zero with a fixed laminar transition of
+0.2 bar, chosen for hydraulics at tens of bar. A low-pressure circuit lives entirely under it: IMP-06's punctured
+radiator, a 50 mm² hole under 1.6 kPa of coolant, leaked about a quarter of the square-root law, although the hole is
+turbulent (a Reynolds number of about 14,000).
+
+**Decision.** A round hole (`Orifice`, a burner's nozzle, a thermostat's opening) takes its transition from its
+equivalent diameter and the fluid's viscosity, where the laminar law `Q = 2 δ² d A Δp / μ` (Merritt, *Hydraulic
+Control Systems*, section 3.2, `δ` = 0.2 after Wuest) meets the square-root law: `p_t = (ρ/2) (Re_t μ / (Cd ρ d))²`,
+`Re_t = (Cd/δ)²` ≈ 9.3. The smooth law `Q = Cd A √(2/ρ) Δp / (Δp² + p_t²)^¼` is then exactly Merritt's laminar line
+near zero, so the smoothing is physics, not a numerical guess; it is computed scaled by `p_t` so a pin hole's large
+transition cannot overflow, and a shut hole passes nothing. Metering lands (the directional and sectional valves'
+spools, the counterbalance's poppet) keep the fixed 0.2 bar: their opening is a thin annulus whose hydraulic diameter
+the valve does not carry, and they work far above it. The tank's outlet fitting (a linear 1e-7 m³/(s·Pa)) is left as
+it is: under a 1.6 kPa head it takes about 0.5 kPa, which IMP-06 now reads from the core's pressure.
+
+**Effect.** 50 mm² under 0.16 m of coolant passes 54.04 mL/s by the hand law in the element test, and IMP-06's hole
+passes the square-root law at the core's pressure within 1 % (46 mL/s, against 14 mL/s before). A 0.1 mm² hole
+passing oil at 7 Pa follows the laminar law within 0.5 %. Every `kn-net-fluid` test and its users' tests pass
+unchanged.

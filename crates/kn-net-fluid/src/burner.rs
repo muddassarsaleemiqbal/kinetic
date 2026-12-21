@@ -5,7 +5,7 @@
 use kn_units::{CubicMetersPerSecond, SquareMeters, Watts};
 
 use super::Fluid;
-use super::orifice::{CD, orifice_flow};
+use super::orifice::{CD, orifice_flow, round_transition};
 use kn_net_core::stamp::{at, shunt};
 use kn_net_core::{Ctx, Element, Node};
 
@@ -37,6 +37,12 @@ impl Burner {
         self.flow
     }
 
+    /// Its nozzle's flow at pressure `p` over the chamber and the flow's slope.
+    fn law(&self, p: f64) -> (f64, f64) {
+        let area = self.area.value();
+        orifice_flow(area, p, self.fluid.density.value(), round_transition(area, &self.fluid))
+    }
+
     /// The heat it gives.
     #[must_use]
     pub fn heat(&self) -> Watts {
@@ -55,11 +61,11 @@ impl Element<f64> for Burner {
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
-        let (q, g) = orifice_flow(self.area.value(), at(v, 0), self.fluid.density.value());
+        let (q, g) = self.law(at(v, 0));
         shunt(flows, jac, 1, 0, q, g);
     }
 
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
-        self.flow = CubicMetersPerSecond::new(orifice_flow(self.area.value(), at(v, 0), self.fluid.density.value()).0);
+        self.flow = CubicMetersPerSecond::new(self.law(at(v, 0)).0);
     }
 }

@@ -22,8 +22,9 @@ fn stage(side: f64, wall: f64, length: f64) -> Stage {
 /// feeds the cable (0.01 Ω) through a 30 A fuse; its radiator holds 8 L of coolant over 0.05 m². The chain, exactly
 /// in this order and with no chance in it: the zone folds past 50 mm and the core is holed (50 mm²), then past
 /// 100 mm and the cable is pinched to earth; the fault current, about 600 A, blows the fuse by its own law; the hole
-/// drains the coolant and its head falls. (How fast is the network orifice's own business: under its 0.2 bar laminar
-/// transition it leaks about a quarter of the square-root law, issue #142.)
+/// drains the coolant and its head falls, by the square-root law: `Cd A √(2 p / ρ)` at the core's pressure (the hole
+/// is about 8 mm across, its Reynolds number about 14,000, issue #142; about 46 mL/s here, the tank's stiff outlet
+/// fitting taking 0.5 kPa of the 1.6 kPa head). Tolerance 1 % (the orifice's laminar smoothing is 1e-5 here).
 #[test]
 fn imp_06_a_rail_folding_through_the_front_blows_the_fuse_and_drains_the_radiator() {
     let mut world = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
@@ -56,6 +57,7 @@ fn imp_06_a_rail_folding_through_the_front_blows_the_fuse_and_drains_the_radiato
     let (mut holed, mut pinched, mut blown) = (None, None, None);
     let mut head = 0.0;
     let mut start_flow = None;
+    let mut start_pressure = 0.0;
     for k in 0..2400_u32 {
         let t = f64::from(k) * h;
         if t < 0.5 {
@@ -83,11 +85,13 @@ fn imp_06_a_rail_folding_through_the_front_blows_the_fuse_and_drains_the_radiato
         }
         if holed.is_some() && start_flow.is_none() {
             start_flow = Some(hole.leak(&wet).value());
+            start_pressure = wet.potential(core);
         }
     }
     assert!(holed.is_some() && pinched.is_some() && blown.is_some(), "{holed:?} {pinched:?} {blown:?}");
     let flow = start_flow.unwrap_or(0.0);
-    assert!(flow > 0.0, "the hole leaks nothing");
+    let law = 0.61 * 50e-6 * (2.0 * start_pressure / 1040.0).sqrt();
+    assert!((flow - law).abs() <= 0.01 * law, "the hole leaks {flow} m³/s against {law} at {start_pressure} Pa");
     let left = wet.get(tank).map_or(0.0, |tank| tank.contents().value());
     assert!(left < 0.008 - flow * 5.0, "{left} m³ left of 8 L after 10 s");
     assert!(wet.potential(core) < head, "the head did not fall");
