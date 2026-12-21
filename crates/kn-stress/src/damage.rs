@@ -12,8 +12,8 @@
 //! - DW6 ([`dw6`]): a part of each of the others at once, in one world.
 //!
 //! The damage lab's benches (`damage-wear.md` §8.2) stand here too:
-//! [`TestingMachine`], bench 1, [`CrashRig`], bench 2, [`FatigueRig`], bench 3, and [`FireBay`], bench
-//! 5.
+//! [`TestingMachine`], bench 1, [`CrashRig`], bench 2, [`FatigueRig`], bench 3, [`Workshop`], bench
+//! 4, and [`FireBay`], bench 5.
 
 mod bay;
 pub mod bench;
@@ -29,6 +29,7 @@ mod fleet;
 mod machine;
 mod pileup;
 mod supply;
+mod workshop;
 
 pub use bay::{Fighting, FireBay, Reading};
 pub use budget::{DamageBudget, DamageKind};
@@ -43,3 +44,4 @@ pub use fleet::{Fleet, dw4};
 pub use machine::{Gauge, Station, TestingMachine};
 pub use pileup::{PileUp, dw2};
 pub use supply::Supply;
+pub use workshop::{Instruments, Stand, Workshop};

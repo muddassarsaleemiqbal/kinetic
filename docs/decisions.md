@@ -17981,3 +17981,24 @@ cycles four hundred hot-spots on each of forty booms.
 year adds 0.5245, 375,429 duty cycles of 1/715,822, and the toe breaks through in the second year. After ten C5
 years the painted plate has lost 10 µm, the chipped one 500 µm (150 × 10^0.523) and the galvanised one none, its zinc
 down to 44 µm (§443). The bench waits for the agent player's first look on the Mac.
+
+## 445. The damage lab, part 6: the workshop bay, and the lab whole (plan 1.29) (2026-12-21)
+
+**Context.** Bench 4 of `--lab damage` (`damage-wear.md` §8.2) is a workshop bay: a vehicle on stands with a brake
+fade dyno, a clogging filter feeding a 6208 bearing (clean against bypassed `L₁₀ₘ`), a weeping hydraulic hose and an
+aged motor winding on a 1 kV tester, with the on-foot instruments and a quick service.
+
+**Decision.** `kn_stress::damage::Workshop` has four stands, `Tab` stepping through them, each run faster than real
+time until it fails, read by its instrument: the brake dyno at ten times real time, one of DW4's organic pads holding
+a quarter of a 2.5 t vehicle's 12 m/s on a 10 % grade (7.4 kW) on DW4's disc; the filter at ten minutes a frame, its
+oil's contamination factor for the bearing falling from ISO 281's clean 0.6 toward severe 0.1 with the share it
+bypasses; the hose at ten hours a frame in 120 °C oil; the winding, class F at a 175 °C hot spot, at ten hours a frame
+under a 1 kV tester. `Q` renews the pad, the element and the hose. The on-foot multimeter and gauge kit wait for the
+player on foot; the panel stands in for them. With bench 4 all six benches stand.
+
+**Effect.** The disc rises toward `T_air + P/h` = 510 °C with its 245 s time constant (507 °C after 1200 s) and the pad
+fades from 0.40 to 0.30 past 300 °C. The bearing's `L₁₀ₘ`, 180,500 h on clean oil at 3 kN and 1500 rpm (`a_ISO` 12.8
+on `L₁₀` = (32.5/3)³ Mrev, 14,124 h), falls to 15,100 h once the loaded element bypasses all but a fraction of a
+percent. The hose's elastomer, living 2500 h at 120 °C, weeps and its burst pressure falls from 1100 to 275 bar; the
+winding, 5000 h at 175 °C, falls from 500 MΩ (2 µA on the tester) to breakdown. The bench waits for the agent
+player's first look on the Mac.

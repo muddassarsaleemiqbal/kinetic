@@ -1,5 +1,5 @@
 //! The damage lab (`--lab damage`, `damage-wear.md` §8.2; plan 1.29): the damage-and-wear benches and monster scenes in
-//! the game, to watch them and to time them. Benches 1, 2, 3, 5 and 6 stand so far; bench 4, the workshop bay, follows.
+//! the game, to watch them and to time them. Its six benches are picked with `1` to `6`.
 //!
 //! - **Bench 1, the testing machine** (`1`): `Tab` the next station, a cantilever bent past its plastic hinge and let
 //!   go, a column pressed until it buckles, a bolted lap joint slipping and shearing off, a fillet weld pulled apart.
@@ -7,6 +7,8 @@
 //!   driven unbraked into a rigid wall; `[` and `]` its speed, 15 to 90 km/h, and it is driven in again.
 //! - **Bench 3, the fatigue rig** (`3`): an excavator boom's weld toe cycled at a hundred times its duty, and three
 //!   steel plates on the coast, painted, chipped and galvanised; `T` skips a year for both.
+//! - **Bench 4, the workshop bay** (`4`): `Tab` the next stand, a brake dyno, a filter feeding a bearing, a hose in hot
+//!   oil and a motor winding under an insulation tester, each run faster than real time; `Q` the quick service.
 //! - **Bench 5, the fire bay** (`5`): a diesel pool under a loaded steel portal frame in a closed room. `L` lights it,
 //!   `P` held sprays powder, `C` floods the room with CO₂, `F` covers the pool with foam (`C` and `F` again stop).
 //! - **Bench 6, the monster preview** (`6`, where the lab opens): `Tab` the next scene (DW1 the collapse, DW2 the
@@ -18,11 +20,11 @@
 //!   what it costs; nothing is skipped to keep up.
 //! - **Panel** (F3): on bench 1 the station's load and response and its state; on bench 2 the car's speed, how far its
 //!   front folded and the work it took, the radiator, the fuse, the glass and the bonnet's dent; on bench 3 the weld
-//!   toe's Miner sum and crack and the plates' loss; on bench 5 the fire's heat release, the room's oxygen, the hottest
-//!   steel and the share of its strength it keeps, the welds broken and the block's drop; on bench 6 the damage and
-//!   wear crates' average and worst frame over the last 120 frames against the scene's budget (`damage-wear.md` §5.2),
-//!   green within it and red past it, the physics' and the networks' share, what has happened in the scene and the last
-//!   determinism check.
+//!   toe's Miner sum and crack and the plates' loss; on bench 4 the stand's instruments; on bench 5 the fire's heat
+//!   release, the room's oxygen, the hottest steel and the share of its strength it keeps, the welds broken and the
+//!   block's drop; on bench 6 the damage and wear crates' average and worst frame over the last 120 frames against the
+//!   scene's budget (`damage-wear.md` §5.2), green within it and red past it, the physics' and the networks' share,
+//!   what has happened in the scene and the last determinism check.
 //! - **Drawing:** every body from the shape the solver collides and weighs, one mesh and one material per shape and
 //!   colour, shared, so Bevy draws each kind instanced; a body taken out of the world (a blasted or buckled column) is
 //!   hidden.

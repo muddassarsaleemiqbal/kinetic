@@ -6,7 +6,9 @@ use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_fatigue::Stage;
 use kn_impact::Pane;
-use kn_stress::damage::{Count, CrashRig, FatigueRig, Fighting, FireBay, Gauge, Scene, TestingMachine};
+use kn_stress::damage::{
+    Count, CrashRig, FatigueRig, Fighting, FireBay, Gauge, Instruments, Scene, TestingMachine, Workshop,
+};
 use kn_structure::Bolted;
 
 use crate::sim::{Lab, Rig};
@@ -132,7 +134,7 @@ fn scene_lines(lab: &Lab, scene: &Scene) -> Vec<(String, Color)> {
         let text = format!("{} x{scale}: hash on 1 thread {one:x?}, on 10 {ten:x?}\n", kind.name());
         out.push((text, tone(same)));
     }
-    out.push(("1 2 5 benches  Tab scene  [ ] scale  R rebuild  T 30 days  Y year  H check  F3".to_owned(), PLAIN));
+    out.push(("1-5 benches  Tab scene  [ ] scale  R rebuild  T 30 days  Y year  H check  F3".to_owned(), PLAIN));
     out
 }
 
@@ -184,7 +186,7 @@ fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
     };
     let mut out = vec![(format!("Bench 1, testing machine; {title}\n"), PLAIN)];
     out.extend(lines.into_iter().map(|l| (l, PLAIN)));
-    out.push(("Tab station  R again  2 crash  5 fire  6 monsters  F3 panel".to_owned(), PLAIN));
+    out.push(("Tab station  R again  1-6 benches  F3 panel".to_owned(), PLAIN));
     out
 }
 
@@ -209,7 +211,7 @@ fn crash_lines(lab: &Lab, rig: &CrashRig) -> Vec<(String, Color)> {
     }
     let [frame, _] = avg_worst(lab.frames.iter().map(|f| f.physics));
     out.push((format!("frame {frame:.3} ms\n"), PLAIN));
-    out.push(("1 machine  5 fire  6 monsters  [ ] speed  R again  F3 panel".to_owned(), PLAIN));
+    out.push(("[ ] speed  R again  1-6 benches  F3 panel".to_owned(), PLAIN));
     out
 }
 
@@ -231,8 +233,50 @@ fn fatigue_lines(rig: &FatigueRig) -> Vec<(String, Color)> {
             PLAIN,
         ),
         (format!("galvanised plate's zinc left {:.0} um of 85\n", r.zinc), PLAIN),
-        ("T skip a year  R again  1 2 5 6 benches  F3 panel".to_owned(), PLAIN),
+        ("T skip a year  R again  1-6 benches  F3 panel".to_owned(), PLAIN),
     ]
+}
+
+/// Bench 4's lines.
+fn workshop_lines(bay: &Workshop) -> Vec<(String, Color)> {
+    let hours = bay.run / 3600.0;
+    let (title, lines): (&str, Vec<String>) = match bay.instruments() {
+        Instruments::Brakes { disc, friction, worn } => (
+            "brake dyno at 10x: a pad holding 7.4 kW on its disc",
+            vec![
+                format!("disc {disc:.0} C, pad friction {friction:.2} (0.40 cold), lining worn {worn:.2} mm\n"),
+                format!("run {:.0} s\n", bay.run),
+            ],
+        ),
+        Instruments::Filter { drop, bypassed, dirt, life } => (
+            "filter feeding a 6208 bearing, 10 min a frame",
+            vec![
+                format!("drop {drop:.2} bar, {dirt:.0} g held, {:.0} % of the flow round it\n", bypassed * 100.0),
+                format!("bearing life {:.0} h now, {:.0} h on clean oil ({hours:.0} h run)\n", life[0], life[1]),
+            ],
+        ),
+        Instruments::Hose { age, burst, leak } => (
+            "a 275 bar hose in 120 C oil, 10 h a frame",
+            vec![
+                format!("elastomer aged {:.0} %, bursts at {burst:.0} bar\n", age * 100.0),
+                format!("leak {leak:.3} mm2 ({hours:.0} h run)\n"),
+            ],
+        ),
+        Instruments::Winding { consumed, resistance, leakage, broken } => {
+            let state = if broken { "broken down" } else { "sound" };
+            (
+                "a class F winding at a 175 C hot spot, 10 h a frame",
+                vec![
+                    format!("1 kV tester: {resistance:.1} Mohm, {leakage:.1} uA; {state}\n"),
+                    format!("life used {:.0} % ({hours:.0} h run)\n", consumed * 100.0),
+                ],
+            )
+        }
+    };
+    let mut out = vec![(format!("Bench 4, workshop bay; {title}\n"), PLAIN)];
+    out.extend(lines.into_iter().map(|l| (l, PLAIN)));
+    out.push(("Tab stand  Q quick service  R new parts  1-6 benches  F3 panel".to_owned(), PLAIN));
+    out
 }
 
 /// Bench 5's lines.
@@ -252,10 +296,7 @@ fn fire_lines(lab: &Lab, bay: &FireBay) -> Vec<(String, Color)> {
         (format!("hottest steel holding {:.0} C, keeps {:.0} % of its yield\n", r.steel, r.strength * 100.0), PLAIN),
         (format!("welds broken {}, block dropped {:.0} mm, hose split {}\n", r.broken, r.sag, r.leaking), PLAIN),
         (format!("frame {frame:.3} ms, worst {worst:.3} ms\n"), PLAIN),
-        (
-            "1 machine  2 crash  6 monsters  L light  P powder (hold)  C CO2  F foam  R rebuild  F3 panel".to_owned(),
-            PLAIN,
-        ),
+        ("L light  P powder (hold)  C CO2  F foam  R rebuild  1-6 benches  F3 panel".to_owned(), PLAIN),
     ]
 }
 
@@ -265,6 +306,7 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
         Rig::Machine(machine) => machine_lines(machine),
         Rig::Crash(rig) => crash_lines(lab, rig),
         Rig::Fatigue(rig) => fatigue_lines(rig),
+        Rig::Workshop(bay) => workshop_lines(bay),
         Rig::Fire(bay) => fire_lines(lab, bay),
         Rig::Scene(scene) => scene_lines(lab, scene),
     }

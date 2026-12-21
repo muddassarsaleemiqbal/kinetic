@@ -6,7 +6,8 @@ use std::time::Instant;
 use bevy::prelude::*;
 use kn_physics::World;
 use kn_stress::damage::{
-    CrashRig, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, Scene, Station, TestingMachine, YEAR, bench,
+    CrashRig, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, Scene, Stand, Station, TestingMachine, Workshop,
+    YEAR, bench,
 };
 use kn_units::Seconds;
 
@@ -30,6 +31,8 @@ pub(crate) enum Rig {
     Crash(Box<CrashRig>),
     /// Bench 3, the fatigue and corrosion rig.
     Fatigue(Box<FatigueRig>),
+    /// Bench 4, the workshop bay.
+    Workshop(Box<Workshop>),
     /// Bench 5, the fire bay.
     Fire(Box<FireBay>),
     /// Bench 6, a monster scene.
@@ -43,6 +46,7 @@ impl Rig {
             Self::Machine(machine) => machine.world(),
             Self::Crash(rig) => rig.world(),
             Self::Fatigue(rig) => rig.world(),
+            Self::Workshop(bay) => bay.world(),
             Self::Fire(bay) => bay.world(),
             Self::Scene(scene) => scene.world(),
         }
@@ -52,7 +56,7 @@ impl Rig {
 /// The lab's state.
 #[derive(Resource)]
 pub(crate) struct Lab {
-    /// The bench's number: 1, 2, 3, 5 or 6 (4 follows).
+    /// The bench's number, 1 to 6.
     pub(crate) bench: u8,
     pub(crate) rig: Rig,
     /// Bench 1's station.
@@ -117,9 +121,14 @@ fn next(kind: DamageKind) -> DamageKind {
 
 /// The keys: the bench, then what each bench takes.
 pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
-    for (key, bench) in
-        [(KeyCode::Digit1, 1), (KeyCode::Digit2, 2), (KeyCode::Digit3, 3), (KeyCode::Digit5, 5), (KeyCode::Digit6, 6)]
-    {
+    for (key, bench) in [
+        (KeyCode::Digit1, 1),
+        (KeyCode::Digit2, 2),
+        (KeyCode::Digit3, 3),
+        (KeyCode::Digit4, 4),
+        (KeyCode::Digit5, 5),
+        (KeyCode::Digit6, 6),
+    ] {
         if keys.just_pressed(key) && lab.bench != bench {
             lab.bench = bench;
             lab.rebuild = true;
@@ -139,6 +148,15 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         Rig::Fatigue(rig) => {
             if keys.just_pressed(KeyCode::KeyT) {
                 rig.skip_year();
+            }
+        }
+        Rig::Workshop(bay) => {
+            if keys.just_pressed(KeyCode::Tab) {
+                bay.stand = bay.stand.next();
+                bay.run = 0.0;
+            }
+            if keys.just_pressed(KeyCode::KeyQ) {
+                bay.service();
             }
         }
         Rig::Fire(bay) => fire_keys(&keys, bay),
@@ -216,6 +234,7 @@ pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query
         1 => Rig::Machine(Box::new(TestingMachine::new(lab.station))),
         2 => Rig::Crash(Box::new(CrashRig::new(lab.speed))),
         3 => Rig::Fatigue(Box::new(FatigueRig::new())),
+        4 => Rig::Workshop(Box::new(Workshop::new(Stand::Brakes))),
         5 => Rig::Fire(Box::new(FireBay::new())),
         _ => Rig::Scene(Box::new(scene(lab.kind, lab.scale))),
     };
@@ -245,6 +264,11 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
         Rig::Fatigue(rig) => {
             let started = Instant::now();
             rig.frame();
+            DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0, networks: 0.0 }
+        }
+        Rig::Workshop(bay) => {
+            let started = Instant::now();
+            bay.frame();
             DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0, networks: 0.0 }
         }
         Rig::Fire(bay) => {
