@@ -18002,3 +18002,34 @@ on `L₁₀` = (32.5/3)³ Mrev, 14,124 h), falls to 15,100 h once the loaded ele
 percent. The hose's elastomer, living 2500 h at 120 °C, weeps and its burst pressure falls from 1100 to 275 bar; the
 winding, 5000 h at 175 °C, falls from 500 MΩ (2 µA on the tester) to breakdown. The bench waits for the agent
 player's first look on the Mac.
+
+## 446. A tread bears where its outline reaches, no further below the highest lane than it deflects (2026-12-21)
+
+**Bug (#143, second part).** In C4's fourth pass the left rear tyre runs with a quarter of its tread over the second
+pass's ploughed land, 8 to 12 cm lower. It flipped between 17 and 57 kN on alternate steps and dragged 10 to 19 kN of
+compaction resistance; the light front tyres could not hold the line, the tractor drifted onto the ploughed land and
+stalled 4 s into the pass. A lane bore when its floor stood within the carcass's deflection of the highest lane (§426):
+a jolt deflected the carcass 12.6 cm, the low lane bore, the floor dropped to it, the tyre's measured deflection and its
+load fell with it, the low lane no longer bore and the floor came back up 8.6 cm.
+
+**Fix** (`tyre_rows/ground/lanes.rs`):
+- **A lane bears where the tyre's undeformed outline reaches it**, its centre less its free radius: a position, which
+  moves continuously, not a deflection, which the floor itself sets. A lane that comes to bear carries nothing until
+  the tyre presses into it (the contact of a rigid outline with stepped ground; Schmeitz 2004, ch. 4).
+- **And none further below the highest lane than the carcass deflects under its rated load**: the belted tread bridges
+  a lower lane beside its ribs no further than it can bend (Schmeitz 2004, ch. 4). Without this the tyre, once a low
+  lane bore, read the floor there and sank past the firm lane beside it unsupported.
+- **The slope along is fitted within each lane about its own level** and pooled: fitted through all the lanes about one
+  mean, a lower lane bearing in some rows only tipped the plane 0.2 to 0.4 along.
+
+**Measured.** C4 ploughs its fourth pass whole at 2.50 m/s, the left rear's drag 4 to 6 kN, and makes its fourth
+headland turn; the first three passes unchanged. The furrow tests pass as before.
+
+**Levers tried and dropped.**
+- *The reach capped at the rated deflection, still the carcass's:* the fourth pass ran 33 m and the flip came back as
+  the tread crossed further onto the ploughed land.
+- *The undeformed outline alone:* no flip, but once a ploughed lane bore the tyre read its floor 12 cm under the firm
+  lane and sank into it unsupported; the right front unloaded and it stalled 25 m in.
+- *Without the per-lane slope:* the fourth pass failed 25 m sooner.
+
+**Open.** At the fifth pass's plough-in, about 205 s, the left front loads to 64 kN and the tractor breaks up (#143).

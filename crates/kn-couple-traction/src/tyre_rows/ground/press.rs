@@ -149,11 +149,12 @@ impl GroundTyre {
         let tread = size.tread;
         let ground_is = virgin(ground, &query, &found, tread);
         let points = ground_points(ground, &query, &found, tread);
-        let reach = deflection.value();
+        let lowest = centre.y - size.free.value();
+        let wrap = size.spring.deflection(size.rated, pressure).value();
         let ground_is = rested(
             (&points, &found.point_loose),
             (forward, right, self.way),
-            (field(ground, low, forward), field(ground, low, right), reach),
+            (field(ground, low, forward), field(ground, low, right), (lowest, wrap)),
         )
         .unwrap_or(ground_is);
         let floor = ground_is.floor.value();
