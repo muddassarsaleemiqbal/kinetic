@@ -1,0 +1,33 @@
+//! The person lab (`--lab person`, `person.md` §8.2; plan 1.36): the person's benches and monster scenes in the game,
+//! to watch them, to try them and to time them. Its six benches are picked with `1` to `6`.
+//!
+//! - **Bench 1, balance** (`1`, where the lab opens): a worker standing to be pushed (`P`, 60 N·s at the pelvis,
+//!   PER-02's), and walkers up 180 mm stairs, through mud and snow and up a 10° ramp, lap after lap.
+//! - **Bench 2, moving ground and water** (`2`): riders on truck beds braking at ±2 and ±3 m/s², a crane walkway
+//!   swaying, a boat deck heaving, a walker wading into a river 0.6 m deep (who falls: walking in water is not done
+//!   yet, `docs/decisions.md` §499) and one standing in it.
+//! - **Bench 3, the cab** (`3`): a worker sits down onto a cab's seat and takes the wheel with both hands; `←` and `→`
+//!   turn it a tenth of a turn, the hands following on the rim; beside it a belted operator in a cab stopping hard.
+//! - **Bench 4, the ladder** (`4`): a worker climbs a 4 m ladder, three points always holding; `I` makes the rungs wet
+//!   and climbs again; beside it a worker carries a 20 kg crate.
+//! - **Bench 5, comfort** (`5`): a worker in a −10 °C, 10 m/s gale, one in a heated cab's air, one walking up a 10°
+//!   ramp, and an operator riding a cab: their skin and core, metabolic rate, reserve and the seat's ISO 2631-1 value.
+//! - **Bench 6, the monster scenes** (`6`): `Tab` the next of P1–P5, `[` and `]` halve and double its scale, 1 to 8
+//!   times; `H` runs its determinism check (its hash after two seconds on one thread and on ten; the frame waits).
+//! - `R` builds the bench again; `V` looks through the first person's eyes (`kn-camera`'s first-person camera) and
+//!   back to the flying camera; `O` cycles the overlays (balance: each body's centre of mass and capture point on the
+//!   ground; reach: the hands' lines; comfort: physiology in the panel); `F3` hides and shows the panel.
+//! - **Stepping:** every frame runs the bench's four 240 Hz steps in full, so the frame rate shows what it costs.
+//! - **Drawing:** every body from the shape the solver collides and weighs, one mesh and material per shape and
+//!   colour, shared; a body taken out of the world (a fallen worker replaced) is hidden.
+//!
+//! Part of the game layer (plan, section 19.2). The benches and scenes are `kn-stress`'s (`person`), built and
+//! stepped headless the same way by the forge.
+
+mod look;
+mod panel;
+mod plugin;
+mod sim;
+mod view;
+
+pub use plugin::PersonLabPlugin;

@@ -1,0 +1,215 @@
+//! The panel (F3): the bench and what it shows; on bench 6 the person's average and worst frame over the last 120
+//! frames against the scene's budget (`person.md` §5.2), green within it and red past it, the parts (controllers,
+//! the bodies' step, the crowd), what has happened, and the last determinism check; the keys.
+
+use bevy::prelude::*;
+use bevy::text::FontSize;
+use kn_stress::person::{PersonBench, Site};
+
+use crate::sim::{Lab, LabRes, Overlay, WINDOW};
+
+#[cfg(test)]
+mod tests;
+
+/// Lines the panel holds.
+pub(crate) const LINES: usize = 10;
+
+/// A line's tone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Tone {
+    /// Plain.
+    #[default]
+    Plain,
+    /// Within its budget.
+    Good,
+    /// Past it.
+    Bad,
+}
+
+impl Tone {
+    fn colour(self) -> Color {
+        match self {
+            Self::Plain => Color::srgb(0.95, 0.95, 0.9),
+            Self::Good => Color::srgb(0.45, 0.95, 0.45),
+            Self::Bad => Color::srgb(1.0, 0.4, 0.35),
+        }
+    }
+}
+
+/// The panel.
+#[derive(Component)]
+pub(crate) struct Panel;
+
+/// One of its lines.
+#[derive(Component)]
+pub(crate) struct PanelLine(usize);
+
+/// Average and worst of `xs`.
+fn avg_worst(xs: impl Iterator<Item = f64> + Clone) -> [f64; 2] {
+    let n = xs.clone().count().max(1);
+    let sum: f64 = xs.clone().sum();
+    [sum / f64::from(u32::try_from(n).unwrap_or(u32::MAX)), xs.fold(0.0, kn_math::det::max)]
+}
+
+/// The people's state: workers walking and down, riders up, drivers seated, climbers' rungs.
+fn people(site: &Site) -> String {
+    let t = site.tally();
+    let mut parts = vec![format!("{} full bodies, {} laps, {} falls", t.full, t.laps, t.falls)];
+    if t.seated > 0 {
+        parts.push(format!("{} seated operators", t.seated));
+    }
+    for d in site.drivers() {
+        let hands = d.hands.iter().filter(|h| **h).count();
+        let seat = if d.seated() { "seated" } else { "sitting down" };
+        parts.push(format!("driver {seat}, {hands} hands on the rim, wheel {:.2} rad", d.wheel_angle(site.world())));
+    }
+    for c in site.climbers() {
+        let rung = c.rung().map_or_else(|| "reaching".to_owned(), |r| format!("feet on rung {r}"));
+        parts.push(format!("climber {rung}, {} limbs holding{}", c.holding(), if c.wet { ", wet" } else { "" }));
+    }
+    parts.join("; ")
+}
+
+/// The comfort lines: each person's core and skin, metabolic rate, reserve and the seat's comfort value.
+fn comfort(site: &Site) -> Vec<(String, Tone)> {
+    let snapshot = site.people().snapshot(&|_: f64, _: f64| 0.0);
+    snapshot
+        .people
+        .iter()
+        .take(4)
+        .enumerate()
+        .map(|(i, p)| {
+            let r = p.readout;
+            (
+                format!(
+                    "person {i}: core {:.2} °C, skin {:.2} °C{}, {:.0} W, reserve {:.0} kJ, seat a_w {:.2} m/s²",
+                    r.core.to_celsius(),
+                    r.skin.to_celsius(),
+                    if r.cold { " (cold)" } else { "" },
+                    r.metabolic.value(),
+                    r.reserve.value() / 1e3,
+                    r.ride.value()
+                ),
+                Tone::Plain,
+            )
+        })
+        .collect()
+}
+
+/// The scale's budget for the average, ms.
+fn allowed(lab: &Lab) -> f64 {
+    let b = lab.kind.budget();
+    match lab.scale {
+        1 => b.average,
+        2 => b.scaled[0],
+        4 => b.scaled[1],
+        _ => b.scaled[2],
+    }
+}
+
+/// The panel's lines.
+pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
+    let site = &lab.site;
+    let frames = &lab.frames;
+    let [person, worst] = avg_worst(frames.iter().map(kn_stress::person::SiteSplit::person));
+    let [control, _] = avg_worst(frames.iter().map(|f| f.control));
+    let [physics, _] = avg_worst(frames.iter().map(|f| f.physics));
+    let [crowd, _] = avg_worst(frames.iter().map(|f| f.crowd));
+    let seconds = kn_stress::time_of(site.steps(), kn_stress::DT_COUPLED);
+    let title = PersonBench::ALL
+        .get(usize::from(lab.bench.saturating_sub(1)))
+        .map_or_else(|| format!("{} x{}", lab.kind.name(), lab.scale), |b| b.name().to_owned());
+    let mut out = vec![(
+        format!(
+            "bench {}: {title}, {} bodies, {seconds:.0} s ({} of {WINDOW} frames)",
+            lab.bench,
+            site.world().bodies().count(),
+            frames.len()
+        ),
+        Tone::Plain,
+    )];
+    if lab.bench == 6 {
+        let (average, most) = (allowed(lab), lab.kind.budget().worst);
+        let tone = |pass: bool| if pass { Tone::Good } else { Tone::Bad };
+        out.push((format!("person average {person:.3} ms (allowed {average})"), tone(person <= average)));
+        out.push((format!("person worst {worst:.3} ms (allowed {most} at x1)"), tone(worst <= most)));
+    } else {
+        out.push((format!("person average {person:.3} ms, worst {worst:.3} ms"), Tone::Plain));
+    }
+    out.push((format!("controllers {control:.3}, bodies' step {physics:.3}, crowd {crowd:.3} ms"), Tone::Plain));
+    out.push((people(site), Tone::Plain));
+    if !site.people().crowd().is_empty() {
+        let [f, r, k, s] = site.people().crowd().counts();
+        let seam = site.near().seam();
+        out.push((
+            format!("crowd {f} full, {r} reduced, {k} kinematic, {s} statistical; seam worst {:.1e} m", seam.position),
+            Tone::Plain,
+        ));
+    }
+    if lab.overlay == Overlay::Comfort {
+        out.extend(comfort(site));
+    }
+    if let Some((kind, scale, [one, ten])) = lab.checked {
+        let same = one.is_some() && one == ten;
+        out.push((
+            format!("{} x{scale} hash 1 thread {one:016x?}, 10 threads {ten:016x?}", kind.name()),
+            if same { Tone::Good } else { Tone::Bad },
+        ));
+    }
+    if !lab.note.is_empty() {
+        out.push((lab.note.clone(), Tone::Bad));
+    }
+    out.truncate(LINES - 1);
+    out.push((
+        "keys: 1-6 bench, R reset, P push, arrows steer, I wet rungs, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
+         F3 panel"
+            .to_owned(),
+        Tone::Plain,
+    ));
+    out
+}
+
+pub(crate) fn spawn(mut commands: Commands) {
+    commands
+        .spawn((
+            Panel,
+            Text::new(""),
+            TextFont { font_size: FontSize::Px(14.0), ..default() },
+            TextColor(Tone::Plain.colour()),
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.88)),
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(8.0),
+                right: px(8.0),
+                padding: UiRect::all(px(6.0)),
+                ..default()
+            },
+        ))
+        .with_children(|p| {
+            for i in 0..LINES {
+                p.spawn((
+                    PanelLine(i),
+                    TextSpan::new(""),
+                    TextFont { font_size: FontSize::Px(14.0), ..default() },
+                    TextColor(Tone::Plain.colour()),
+                ));
+            }
+        });
+}
+
+/// Writes the lines into the panel, and shows or hides it.
+pub(crate) fn refresh(
+    lab: Res<LabRes>,
+    mut panel: Query<&mut Visibility, With<Panel>>,
+    mut spans: Query<(&PanelLine, &mut TextSpan, &mut TextColor)>,
+) {
+    if let Ok(mut v) = panel.single_mut() {
+        *v = if lab.0.panel { Visibility::Inherited } else { Visibility::Hidden };
+    }
+    let l = lines(&lab.0);
+    for (line, mut span, mut colour) in &mut spans {
+        let (text, tone) = l.get(line.0).cloned().unwrap_or_default();
+        **span = if text.is_empty() { String::new() } else { format!("{text}\n") };
+        colour.0 = tone.colour();
+    }
+}

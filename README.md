@@ -103,6 +103,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-flowview` | The flow view's material, shader and tubes. |
 | | `kn-camera` | The person's first-person camera: the eye on the balance plan with the head's own motion scaled and clamped as feel, the horizon held (Horizon Lock), no spin in a fall, the field of view and the inspect zoom. |
 | | `kn-lab-physics`, `kn-lab-networks`, `kn-lab-stress`, `kn-lab-terrain`, `kn-lab-machines`, `kn-lab-weather`, `kn-lab-air-water`, `kn-lab-damage`, `kn-lab-traction` | The labs. |
+| | `kn-lab-physics`, `kn-lab-networks`, `kn-lab-stress`, `kn-lab-terrain`, `kn-lab-machines`, `kn-lab-weather`, `kn-lab-air-water`, `kn-lab-damage`, `kn-lab-person` | The labs. |
 | app | `kinetic` | `main.rs` and the build stamp. |
 | tools | `kn-play`, `kn-guard`, `kn-forge` | The agent player's client; the structural checks; the forge, the game's command line headless (every stress scene against its budget). |
 

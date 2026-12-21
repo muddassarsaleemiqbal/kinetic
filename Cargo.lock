@@ -3481,6 +3481,7 @@ dependencies = [
  "kn-lab-damage",
  "kn-lab-machines",
  "kn-lab-networks",
+ "kn-lab-person",
  "kn-lab-physics",
  "kn-lab-stress",
  "kn-lab-terrain",
@@ -4005,6 +4006,20 @@ dependencies = [
  "kn-shell",
  "kn-units",
  "libm",
+]
+
+[[package]]
+name = "kn-lab-person"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-camera",
+ "kn-couple-person",
+ "kn-math",
+ "kn-person",
+ "kn-physics",
+ "kn-shell",
+ "kn-stress",
 ]
 
 [[package]]

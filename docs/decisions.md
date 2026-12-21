@@ -19552,3 +19552,28 @@ straight on (§498); the weather, the atmosphere and the networks in P5.
 
 **Estimates (no public source in hand):** the camera's swing; the town's layout (§464's test town, moved); the cab's
 wheel position for the seated driver (a truck's wheel over the knees).
+
+## 500. The person lab, `--lab person` (plan 1.36, part 4) (2026-12-21)
+
+**Decision.** A new game crate `kn-lab-person` (game rank 32, on `kn-stress`, `kn-couple-person`, `kn-camera`,
+`kn-person`, `kn-physics` and `kn-shell`), wired additively into `apps/kinetic` as `--lab person`. Its state is
+Bevy-free (`Lab`: the bench, bench 6's scene and scale, the wet rungs, the site, the last 120 frames, the last
+determinism check, the view and the overlay), moved by `Act`s the keys are read into, so its keys, frames, panel lines
+and view are tested headless, as `kn-lab-machines` does. Benches 1–5 are §499's sites, bench 6 the scenes P1–P5; every
+frame runs four 240 Hz steps in full. The keys are §8.2's (`1`–`6`, `[` `]`, `R`, `V`, `O`, `F3`) with `P` the push,
+the arrows the wheel (not A and D, which fly the camera), `I` the wet rungs, `Tab` the next scene and `H` the hash on
+one thread and ten. Bodies are drawn from their solver shapes as in the damage lab, with bodies put in later (a
+replacement, a crowd person promoted) drawn as they come. The overlays: the balance's centre of mass and capture point
+(`x + v/ω`) on the ground for each full body, the arms' lines, and physiology in the panel.
+
+**Decision: the first-person camera** (`V`). `kn-camera`'s filter, fed from the bench's first full body: the plan's eye
+the centre of mass raised by 0.39 of the stature (the eye at 0.94 of it, the centre of mass at 0.55, de Leva's and
+ISO 7250's proportions rounded), the head's eye 8 cm ahead of and 6 cm above the head and neck's centre (estimate), the
+head's roll and pitch from its axes, the fall from the fall machine. Its view sets the Bevy camera's transform and its
+field of view (made vertical at the window's aspect) and near plane; §466's `Camera3d` system.
+
+**Checked (headless).** The lab opens on bench 1, a frame is four steps, the keys pick benches, scenes and scales within
+×1–×8, the wheel answers only on bench 3, every bench's panel fits its ten lines and ends with the keys, a scene within
+budget shows green and past it red, the comfort overlay shows physiology, and through the eyes of bench 1's worker the
+eye stands 1.5–1.8 m up looking along +x. There is no display here: the lab has not been looked at. It needs the owner
+or the agent player on the Mac to play it clean (plan 1.36's last criterion).

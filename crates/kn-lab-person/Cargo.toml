@@ -1,0 +1,21 @@
+[package]
+name = "kn-lab-person"
+version = "0.1.0"
+description = "The person lab: the person's six benches and its monster scenes P1-P5 in the game, against their budgets live."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+kn-camera.workspace = true
+kn-couple-person.workspace = true
+kn-math.workspace = true
+kn-person.workspace = true
+kn-physics.workspace = true
+kn-shell.workspace = true
+kn-stress.workspace = true
+
+[lints]
+workspace = true

@@ -134,6 +134,7 @@ kn-lab-weather game 32
 kn-lab-air-water game 32
 kn-lab-damage game 32
 kn-lab-traction game 32
+kn-lab-person game 32
 
 kn-platform-mac app 38
 kn-loadbench app 39

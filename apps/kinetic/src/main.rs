@@ -34,6 +34,9 @@ enum Lab {
     /// The tyres', tracks' and rails' benches (a flat-track tyre rig) and the traction monster scenes C2–C4: a dozer
     /// and an excavator on their tracks, a freight train through its yard and tractors ploughing.
     Traction,
+    /// The person's benches (balance and stairs, moving ground and water, a cab's seat and wheel, a ladder, comfort)
+    /// and the monster scenes P1–P5.
+    Person,
 }
 
 impl Lab {
@@ -51,6 +54,7 @@ impl Lab {
                     Some("air-water") => Some(Self::AirWater),
                     Some("damage") => Some(Self::Damage),
                     Some("traction") => Some(Self::Traction),
+                    Some("person") => Some(Self::Person),
                     _ => None,
                 };
             }
@@ -83,6 +87,7 @@ fn main() -> AppExit {
         Some(Lab::AirWater) => app.add_plugins(kn_lab_air_water::AirWaterLabPlugin),
         Some(Lab::Damage) => app.add_plugins(kn_lab_damage::DamageLabPlugin),
         Some(Lab::Traction) => app.add_plugins(kn_lab_traction::TractionLabPlugin),
+        Some(Lab::Person) => app.add_plugins(kn_lab_person::PersonLabPlugin),
         None => app.add_plugins(kn_shell::ScenePlugin),
     };
     if let Some(link) = agent {
