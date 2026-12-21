@@ -19133,3 +19133,25 @@ the scene, as the weather's save asks. `weather::round_trip` and `kn-forge save`
 the same at every step (it fails without the cells). `kn-forge save weather --warm 70 --frames 120` (dev build on
 this VM): W1 bit for bit, 10.9 MB saved; W3 bit for bit in a scratch run of the same check; W2, W4 and W5 not yet
 run to the end here.
+
+## 487. A step keeps the pool its caller chose, and the global pool's size is read outside every pool (2026-12-21)
+
+**Context.** Session 4 found (plan 1.42 part 1) that `kn-physics`'s `world/pool.rs` could leave determinism runs on
+one thread. Two faults, not one. The global pool's size was read once, on the first step, with
+`rayon::current_num_threads`; when that first step ran inside a pool of one (a test's or a bench's "one thread"
+run), every step after it, in every world of the process, was sized for one thread and ran on the calling thread.
+And a step inside a pool of one that the caller chose was taken out of it, to the pool of half the threads, once its
+world had 128 trees or more, because a pool of one looked the same as the calling thread's own pool of one (where a
+tiny world's step leaves it, and from which a larger world's step must be taken out): the "one thread" half of
+`one_thread_and_many_give_the_same_bits`, of the fuzzer's checks and of the stress benches' hash checks ran on
+several threads, so they compared many threads against many.
+
+**Decision.** The pool code tells three places apart: outside every pool, the thread's own pool of one (known by
+having been made: rayon keeps that thread registered for good), and a pool the caller chose. In a chosen pool, of any
+size, a step and `wide` run there: a caller that asks for one thread gets one. The global pool's size is read on
+the calling thread when it is outside every pool, and on a new thread otherwise. Nothing changes for the game, whose
+simulation thread is in no pool, or for a pool of more than one.
+
+**Effect.** Three tests (the size read inside a pool of one; the three places; `wide` in a chosen pool and in its own).
+The determinism checks now compare one thread against many as they say; kn-physics and kn-stress tests are green and
+the fuzzer's and determinism tests took the same time as before on a 4-core machine (167 s against 169 s).

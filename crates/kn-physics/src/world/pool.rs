@@ -5,8 +5,9 @@
 //! 1,000-box pile, landed: 0.93 ms a step on the ten threads of the owner's Mac, 0.65-0.80 ms on four or five; at
 //! 5,000 boxes the two are even). A tiny world's step runs on the calling thread itself, made the one thread of a
 //! pool of its own, so nothing is handed to another thread: when other work holds the cores, a thread handed a
-//! step can wait a whole time slice for one. The results never depend on the pool
-//! (`tests::one_thread_and_many_give_the_same_bits`).
+//! step can wait a whole time slice for one. A step called from inside a pool the caller chose (not that one-thread
+//! pool of its own) runs there, whatever its size: a caller that asks for one thread gets one (decisions §487). The
+//! results never depend on the pool (`tests::one_thread_and_many_give_the_same_bits`).
 
 use std::cell::OnceCell;
 use std::sync::OnceLock;
@@ -19,7 +20,7 @@ const SMALL: usize = 4_000;
 /// Below this many trees in all a step runs on the calling thread.
 const TINY: usize = 128;
 
-/// The global pool's threads, read once from outside any pool (a thread made a pool of its own reads 1).
+/// The global pool's threads, read once ([`global_threads`]).
 static THREADS: OnceLock<usize> = OnceLock::new();
 
 /// The pools a step is handed to: half the threads, and all of them (for a caller that is a pool of its own, which
@@ -58,14 +59,50 @@ fn pool(threads: usize) -> Option<rayon::ThreadPool> {
         .flatten()
 }
 
+/// Where the calling thread is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// In no pool.
+    Outside,
+    /// The one thread of its own pool ([`here`]), where an earlier tiny world's step left it.
+    Own,
+    /// In a pool the caller chose, of this many threads.
+    Chosen(usize),
+}
+
+/// Where the calling thread is. A thread is its own pool's thread for good once it is made one (rayon keeps it
+/// registered), and it can be no other pool's thread then, so its own pool is known by having been made.
+fn place() -> Place {
+    if rayon::current_thread_index().is_none() {
+        return Place::Outside;
+    }
+    if OWN.with(|cell| cell.get().is_some_and(Option::is_some)) {
+        return Place::Own;
+    }
+    Place::Chosen(rayon::current_num_threads())
+}
+
+/// The global pool's threads, read once. Read on a thread of a pool (a caller's, or its own of one thread) that
+/// pool's size would be read instead, and every step after it, in every world, would be sized by it: the global
+/// pool's size is read on a new thread outside every pool then (1 if it cannot be made).
+fn global_threads() -> usize {
+    *THREADS.get_or_init(|| {
+        if rayon::current_thread_index().is_none() {
+            return rayon::current_num_threads();
+        }
+        std::thread::spawn(rayon::current_num_threads).join().unwrap_or(1)
+    })
+}
+
 /// Runs a step of a world with `trees` trees, about `awake` links of them awake, on the threads that suit it, and
 /// returns what it returns.
 pub(super) fn run<R: Send>(awake: usize, trees: usize, step: impl FnOnce() -> R + Send) -> R {
-    let on_pool = rayon::current_thread_index().is_some();
-    if on_pool && rayon::current_num_threads() > 1 {
-        return step();
-    }
-    let threads = *THREADS.get_or_init(rayon::current_num_threads);
+    let on_pool = match place() {
+        Place::Chosen(_) => return step(),
+        Place::Own => true,
+        Place::Outside => false,
+    };
+    let threads = global_threads();
     if trees < TINY || threads < 2 {
         return here(on_pool, step);
     }
@@ -83,19 +120,19 @@ pub(super) fn run<R: Send>(awake: usize, trees: usize, step: impl FnOnce() -> R 
     }
 }
 
-/// Runs `work` on all the global pool's threads, whatever pool the calling thread is part of, and returns its
-/// result. A tiny world's step makes the calling thread the one thread of a pool of its own and leaves it there
-/// (see [`run`]), so later parallel work on that thread (the networks coupled to the world) ran alone: scene C's
-/// 44 harnesses were solved one after another, 4.2 ms a step instead of the pool's share of it.
+/// Runs `work` on all the global pool's threads, unless the caller chose a pool for it, and returns its result. A
+/// tiny world's step makes the calling thread the one thread of a pool of its own and leaves it there (see [`run`]),
+/// so later parallel work on that thread (the networks coupled to the world) ran alone: scene C's 44 harnesses were
+/// solved one after another, 4.2 ms a step instead of the pool's share of it. In a pool the caller chose, of any
+/// size, `work` runs there, as a step does.
 pub fn wide<R: Send>(work: impl FnOnce() -> R + Send) -> R {
-    if rayon::current_thread_index().is_none() {
+    match place() {
         // Handed to the global pool whole, so its loops are split there rather than each handed over and waited on.
-        return rayon::join(work, || ()).0;
+        Place::Outside => return rayon::join(work, || ()).0,
+        Place::Chosen(_) => return work(),
+        Place::Own => {}
     }
-    if rayon::current_num_threads() > 1 {
-        return work();
-    }
-    let threads = *THREADS.get_or_init(rayon::current_num_threads);
+    let threads = global_threads();
     match FULL.get_or_init(|| pool(threads)) {
         Some(full) => full.install(work),
         None => work(),
@@ -113,3 +150,6 @@ fn here<R: Send>(on_pool: bool, step: impl FnOnce() -> R + Send) -> R {
         None => step(),
     })
 }
+
+#[cfg(test)]
+mod tests;
