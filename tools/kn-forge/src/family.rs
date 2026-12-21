@@ -7,6 +7,7 @@ mod budget;
 mod core;
 mod damage;
 mod machines;
+mod person;
 mod terrain;
 mod traction;
 mod weather;
@@ -54,7 +55,7 @@ pub struct Family {
 pub type Saved = Option<Result<Trip, String>>;
 
 /// Every design's scenes, in the order the plan built them.
-pub const FAMILIES: [Family; 7] = [
+pub const FAMILIES: [Family; 8] = [
     core::FAMILY,
     terrain::FAMILY,
     traction::FAMILY,
@@ -62,6 +63,7 @@ pub const FAMILIES: [Family; 7] = [
     air_water::FAMILY,
     damage::FAMILY,
     weather::FAMILY,
+    person::FAMILY,
 ];
 
 /// A design by its short name.
@@ -123,6 +125,8 @@ mod tests {
         assert_eq!(resolve("t1").unwrap()[0].1, "T1-trench");
         assert_eq!(resolve("dw3").unwrap()[0].1, "DW3-fatigue");
         assert_eq!(resolve("c3").unwrap()[0].1, "C3-train");
+        assert_eq!(resolve("p3").unwrap()[0].1, "P3-crowd");
+        assert_eq!(resolve("person").unwrap().len(), 5);
         assert_eq!(resolve("terrain").unwrap().len(), 6);
         let all = resolve("all").unwrap().len();
         assert_eq!(all, FAMILIES.iter().map(|f| (f.scenes)().len()).sum::<usize>());

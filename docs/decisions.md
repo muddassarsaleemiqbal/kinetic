@@ -19577,3 +19577,13 @@ field of view (made vertical at the window's aspect) and near plane; §466's `Ca
 budget shows green and past it red, the comfort overlay shows physiology, and through the eyes of bench 1's worker the
 eye stands 1.5–1.8 m up looking along +x. There is no display here: the lab has not been looked at. It needs the owner
 or the agent player on the Mac to play it clean (plan 1.36's last criterion).
+
+## 501. The forge runs the person's scenes (plan 1.36, part 5) (2026-12-21)
+
+**Decision.** The forge gains an eighth design, `person` (`kn_forge::family::person`), added as the others are: its
+scenes P1–P5 by full name, number or word (`P3-crowd`, `p3`, `crowd`; `everything` stays refused as several designs'),
+each measured by `kn_stress::person::bench::measure` against §5.2's person average and worst at ×1 and averages at ×2,
+×4 and ×8, with the controllers', the bodies' step's and the crowd's averages, the bodies by kind, laps and falls, the
+crowd by level, the memory and the hash as notes; a body gone non-finite is a fault. Its hash check is the scene's on
+one thread and ten. A person frame costs tens to hundreds of ms on the agents' machine before the speed phase, so a
+run's default is short: 120 frames after 240 (four seconds, the workers set off).
