@@ -3,7 +3,7 @@
 use kn_physics::World;
 use kn_terrain::{Commit, plane_rut_edits, remembered_each, standing, within_capacity};
 use kn_terrain_contact::{PatchCommit, SurfaceClass};
-use kn_terrain_world::{UNIT, World as Ground};
+use kn_terrain_world::{PRESSURE_HIGH, UNIT, World as Ground};
 use kn_tyre::patch::half_length;
 use kn_units::{Meters, Newtons, Pascals};
 
@@ -23,9 +23,16 @@ impl GroundTyre {
     /// the rest, `δ − δ_c`, and the patch `2a` at `δ_c` is pressed that much under the floor, no deeper than the
     /// bedrock. Each cell remembers the virgin pressure at the depth its floor reached under its own virgin datum, its
     /// bank plus the depth its memory already holds ([`kn_terrain::remembered_each`], as a track's station's,
-    /// `docs/decisions.md` §374), no more than the soil's bearing capacity. A plane through the patch is not consulted:
-    /// fitted through the tyre's own rut and the fresh ground ahead, it carried a cell's rounding into the next press,
-    /// tilted forward, and the tyre crept deeper as it rolled.
+    /// `docs/decisions.md` §374), past the soil's bearing capacity too: the memory is the record of how deep the ground
+    /// was pressed, from which its virgin datum is read back, and what the soil carries is held to its capacity where
+    /// it is read ([`super::support::carried`]). Held to the capacity, a cell pressed past it read its virgin datum
+    /// back at the bank plus the capacity's depth, so the datum followed the tyre down, its sinkage stayed at that
+    /// depth, and a light truck's tyre whose load needed more sank on through dry sand and silt (C1, §484). A press the
+    /// soil did not yield to is held to that depth first ([`kn_terrain::within_capacity`]) and remembered as held:
+    /// remembered first, a press held short remembered the depth it was not pressed to, and the next step read the
+    /// ground 4 cm higher than it was. A plane through the patch is not consulted: fitted through the tyre's own rut
+    /// and the fresh ground ahead, it carried a cell's rounding into the next press, tilted forward, and the tyre crept
+    /// deeper as it rolled.
     #[must_use]
     pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         let Some(found) =
@@ -54,7 +61,7 @@ impl GroundTyre {
         let mut centre = q.centre;
         centre[1] = Meters::new(floor);
         let width = size.tread;
-        let most = found.sample.bearing.ultimate;
+        let most = found.sample.bearing.embedded;
         let reached = Meters::new((found.datum - floor).max(0.0));
         let peak = found.sample.bekker.law.pressure(width, reached).value().min(most.value()).max(0.0);
         let commit = PatchCommit {
@@ -70,8 +77,9 @@ impl GroundTyre {
             slip_displacement: [Meters::new(0.0); 2],
             lateral_berm_bias: 0.0,
         };
-        let edits = remembered_each(ground, plane_rut_edits(&commit, tilt), width, most);
+        let edits = plane_rut_edits(&commit, tilt);
         let edits = if yielded { edits } else { within_capacity(ground, edits, width, most) };
+        let edits = remembered_each(ground, edits, width, PRESSURE_HIGH);
         edits
             .into_iter()
             .map(|edit| {

@@ -221,11 +221,18 @@ impl GroundTyre {
     /// centres of its quarters, across the tread.
     fn query(&self, low: DVec3, (forward, right): (DVec3, DVec3), length: f64) -> PatchQuery {
         let width = self.tyre.size.tread.value();
+        // The lanes across stand where the rut the tread presses will reach: the terrain presses a cell whose centre
+        // lies under the tread (`kn_terrain::plane_rut_edits`), so a lane at most half a cell inside the tread's edge
+        // reads a cell the tread presses. Read at three eighths of a tread spanning two cells and a part of a third,
+        // the outer lanes fell in cells the rut never reached, on which its berms lay; the tread rested on them at no
+        // sinkage, carried nothing and fell through the soil (C1, `docs/decisions.md` §484). Wider treads keep their
+        // lanes at three eighths of their width, already inside.
+        let lanes = width.min((width - CELL.value()).max(0.0) / 0.75);
         let mut sample_offsets = [(Meters::new(0.0), Meters::new(0.0)); MAX_SAMPLES];
         let quarters = [-0.375, -0.125, 0.125, 0.375];
         let grid = quarters.iter().flat_map(|&f| quarters.iter().map(move |&r| (f, r)));
         for (o, (f, r)) in sample_offsets.iter_mut().zip(grid) {
-            *o = (Meters::new(f * length), Meters::new(r * width));
+            *o = (Meters::new(f * length), Meters::new(r * lanes));
         }
         PatchQuery {
             owner: ContactOwner(u64::from(self.id)),

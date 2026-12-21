@@ -26,11 +26,16 @@ pub(super) fn soft(size: &Generated, pressure: Pascals) -> SoftTyre {
 /// soil's bearing capacity `q_u` (Terzaghi; Wong 2008, §2.4), as the rigid wheel's is. Where the soil carries `p_g`
 /// (`p(z)` and `q_u` both reach it) the tyre is the softer and flattens on it at `p_g`, at the sinkage `z(p_g)` of the
 /// elastic mode, whatever its load.
+///
+/// `q_u` is the capacity at the depth the tread stands in its own rut, the ground beside it a surcharge its failure
+/// wedges must lift (`γ D N_q s_q`, Terzaghi 1943; Das, *Principles of Foundation Engineering*, 7th ed., 2010, ch. 3), as
+/// a track's station's is (`docs/decisions.md` §372). Read at the surface, a light truck's 0.265 m tread on dense gravel
+/// carried 68 kPa however deep it went, and sank through the gravel (C1, §484).
 pub(super) fn carried(found: &PatchSample, tyre: &SoftTyre, z: f64) -> f64 {
     let law = &found.bekker.law;
     let (r, b, z) = (tyre.free.value(), tyre.tread, z.max(0.0));
     let p = law.pressure(b, Meters::new(z)).value();
-    let most = found.bearing.ultimate.value();
+    let most = found.bearing.embedded.value();
     if p.min(most) >= tyre.ground.value() {
         return f64::INFINITY;
     }

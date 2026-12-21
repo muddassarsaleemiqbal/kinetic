@@ -19048,3 +19048,47 @@ reflected-inertia acceleration within 0.2 %, and low to high waits in neutral fo
 6.5° cone gives 30.9 N·m, the dog goes home within two steps of the slip's predicted closing, and the cone's heat is
 the shafts' lost energy within 1 %. DCT: from first to second the output gains speed every step through the 0.2 s
 overlap.
+
+## 484. A light truck's tyre stands on soil that gives way under it (2026-12-21)
+
+**Found by** C1's pickups (plan 1.14, `tyres-tracks-rail.md` §6.1) on their LT265/75R16 tyres, 5.4 kN each: every
+pickup that drove off the asphalt fell through the gravel, the wet clay and the snow. Rolled alone at a plough's speed
+under the same load, the tyre fell metres through dry sand, silt, peat and gravel. The tractor's wide tyres (C4) carry
+their loads within what the soil bears and never met it.
+
+**Why.** Three faults, each found by tracing one soil and each shown needed by putting it back (the light truck's tyre at
+2.5 m/s, with the other two fixes in):
+- *Its outer lanes read ground its rut never reached.* The tyre reads the ground at four lanes across its tread, at three
+  eighths of its width either side; the terrain presses a cell only where its centre lies under the tread. A 0.265 m
+  tread spans two cells and part of a third, so the outer lanes fell in cells never pressed, where the berms lay. The
+  tread rested on them (§446's rule bears on the highest lanes), at no sinkage, carried nothing and fell (C1's clay;
+  put back, the tyre sinks 21.8 cm in sand against Wong's 10.7 and falls through the gravel).
+- *Read at the surface, the soil's bearing capacity never grew.* `carried` held the tread's mean pressure to `q_u` at
+  depth 0: 68 kPa for that tread on dense gravel, however deep it sank (put back: 53 cm in sand, through the gravel).
+- *Its memory stopped at the capacity.* Each pressed cell remembered no more than `q_u`, so past `z(q_u)` its virgin
+  datum, read back from that memory, followed the tyre down: the sinkage stayed at `z(q_u)`, the load carried stayed
+  where it was, and the tyre sank on (put back: through sand, silt, peat, gravel and snow).
+
+**Decision.**
+- The lanes across stand at most half a cell inside the tread's edge: `min(b, (b − cell) / 0.75)` across for the four
+  lanes at three eighths and one eighth. Treads over 0.5 m keep their lanes, so C4 is unchanged.
+- The tyre's bearing capacity is the embedded one, `γ D N_q s_q` added for the depth it stands in its own rut
+  (Terzaghi 1943; Das 2010, ch. 3), as a track's station's is (§372), in what it carries and in the press it holds to
+  capacity.
+- A tyre's rut remembers the pressure at the depth it reached past the capacity too (up to the memory's 10 MPa): the
+  memory is the record of how deep the ground was pressed. What the soil carries is held to its capacity where it is
+  read. A press the soil did not yield to is held to `z(q_u)` before it is remembered (§435), not after; the other
+  way round a press held short remembered the depth it was not pressed to, and the next step read the ground 4 cm high.
+  Tracks, shoes and feet still remember no more than the capacity; whether they need the same is left open.
+
+**Tried and dropped.** Reading the rim's chord from the ground ahead (the deeper of the datum's sinkage and the depth
+under the ground the rim meets): with the memory uncapped it changed nothing measured, so it is not kept. Requiring the
+lanes' points to spread half a cell along before a slope is fitted through them: no help, reverted.
+
+**Measured.** The new test (`a_light_truck_tyre_settles_in_sand_at_wongs_sinkage`) failed before, the tyre 7.3 m down
+through the sand carrying nothing; it now sinks 10.87 cm against Wong's 10.74 cm (eq. 2.54), carrying 5,401 N of
+5,400 N. Under the same load at 2.5 m/s: loam 4.91 cm (Wong 4.54), gravel 3.97 (3.85), crushed rock 3.44 (3.27), all
+carrying their load. Standing, silt and peat bear at their capacity, 7.6 and 19.2 cm. Rolling at 2.5 m/s they sink to
+51 and 37 cm, past Bekker's sixth of a diameter: left open. Deep snow (Wong's, 5 m of it) takes the tyre past its axle
+(Bekker's sinkage alone is 57 cm, more than its radius), outside the rigid wheel's model; C1's snow lies 15 cm deep
+over loam. Every existing test of `kn-couple-traction` (50) and `kn-stress` (90) passes, C4's among them.
