@@ -129,7 +129,8 @@ impl Machine for Press {
     }
 
     /// Its pressure and sinkage beside Bekker's for its width on its virgin soil (Wong 2008, eq. 2.5;
-    /// `kn_terrain_soil::wetted`), and the pressure at which the soil fails in bearing (`q_u`). Pressed by load, the
+    /// `kn_terrain_soil::wetted`), and the pressure at which the soil fails in bearing
+    /// at its depth (`q_u`). Pressed by load, the
     /// sinkage Bekker's equation gives at its pressure; pressed by depth, the pressure it gives at its sinkage, no more
     /// than `q_u`. The two agree while it presses soil it has not pressed before, and part when it is drawn back,
     /// where the soil keeps its rut.
@@ -138,7 +139,7 @@ impl Machine for Press {
         let p = self.support / area;
         let width = Meters::new(self.size[0].min(self.size[1]));
         let law = wetted(self.kind, self.saturation);
-        let most = self.shoe.found().map_or(0.0, |f| f.bearing.ultimate.value());
+        let most = self.shoe.capacity().value();
         let (kpa, cm) = (p / 1e3, 100.0 * self.sunk);
         match self.control {
             Control::Load(_) => {

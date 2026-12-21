@@ -117,13 +117,6 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     }
 }
 
-/// How deep a footing stands under the ground beside it, the walls of its rut `left` and `right` over its floor: the
-/// lower wall, as the soil fails out on its weaker side, and none where that wall stands under the floor, as on a
-/// hillside. The soil beside the footing is a surcharge `q = γ D` that its failure wedges must lift, so the bearing
-/// capacity grows with it by `γ D N_q s_q` (Terzaghi, *Theoretical Soil Mechanics*, 1943; Vesić 1973; Das, *Principles
-/// of Foundation Engineering*, 7th ed., 2010, ch. 3): read at depth 0, a track's station that sank in its own rut never
-/// carried more, and a crawler turning on its spot sank on and on (decisions §372). Terzaghi's theory is that of a
-/// shallow footing, `D` no more than its width `B` (Das 2010, §3.2), so the depth is held to that.
 /// The weather's film on the patch (`kn-couple-weather`): its water and ice, m, lie on hard ground only; its
 /// temperature on all ground, the standard surface temperature where the weather has written none.
 fn weather_film(patch: Option<&FinePatch>, class: SurfaceClass) -> (f64, f64, Kelvin) {
@@ -136,6 +129,13 @@ fn weather_film(patch: Option<&FinePatch>, class: SurfaceClass) -> (f64, f64, Ke
     (film(road.water_nm), film(road.ice_nm), temperature)
 }
 
+/// How deep a footing stands under the ground beside it, the walls of its rut `left` and `right` over its floor: the
+/// lower wall, as the soil fails out on its weaker side, and none where that wall stands under the floor, as on a
+/// hillside. The soil beside the footing is a surcharge `q = γ D` that its failure wedges must lift, so the bearing
+/// capacity grows with it by `γ D N_q s_q` (Terzaghi, *Theoretical Soil Mechanics*, 1943; Vesić 1973; Das, *Principles
+/// of Foundation Engineering*, 7th ed., 2010, ch. 3): read at depth 0, a track's station that sank in its own rut never
+/// carried more, and a crawler turning on its spot sank on and on (decisions §372). Terzaghi's theory is that of a
+/// shallow footing, `D` no more than its width `B` (Das 2010, §3.2), so the depth is held to that.
 fn embedment(footing: &Footing, left: Meters, right: Meters) -> Meters {
     Meters::new(left.value().min(right.value()).clamp(0.0, footing.width.value()))
 }
@@ -190,11 +190,11 @@ pub(super) fn slopes(points: &[(f64, f64, f64)]) -> (f64, f64) {
 }
 
 /// A direction along the ground, level and of unit length.
-fn level(v: [f64; 3]) -> DVec3 {
+pub(super) fn level(v: [f64; 3]) -> DVec3 {
     DVec3::new(v[0], 0.0, v[2]).normalize_or_zero()
 }
 
 /// Whole 40 µm units as metres.
-fn units_m(n: i64) -> f64 {
+pub(super) fn units_m(n: i64) -> f64 {
     i32::try_from(n).map_or(0.0, f64::from) * UNIT.value()
 }

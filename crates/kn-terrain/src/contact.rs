@@ -2,6 +2,7 @@
 //! or foot's [`PatchQuery`](kn_terrain_contact::PatchQuery), and the rut its
 //! [`PatchCommit`](kn_terrain_contact::PatchCommit) leaves, as the terrain step's sorted edits.
 
+mod bearing;
 mod law;
 mod memory;
 mod rut;
@@ -10,6 +11,7 @@ mod sample;
 #[cfg(test)]
 mod tests;
 
+pub use bearing::{capacity_at, firm_beside};
 pub use law::bank_law;
 pub use memory::{
     GroundPoint, Virgin, compaction_ahead, ground_ahead, ground_points, pressed_depth, remembered, remembered_each,

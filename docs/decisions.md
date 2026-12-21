@@ -19213,3 +19213,26 @@ C1 is under way in the main build's session. The lab is a new crate, so it can b
 within 0.1 %, its trail within 1 %, the planing speed within 3 % of Horne and Dreher's 94 km/h at 2.2 bar, a 5 mm nail's
 blowdown within 10 % over 2 s, a 50 mm kerb's rise exact and its pushes up and down equal. Benches 2 to 5 follow; C1
 joins the preview when it lands.
+
+## 490. Rigid wheels and shoes carry the firm soil beside them (issue #137) (2026-12-21)
+
+**Context.** §372 gave a footing's bearing capacity its surcharge, `γ D N_q s_q`, for tracks; rigid wheels, shoes and
+pads still read `q_u` at depth 0, so Bekker's curve crossed it too early. Read as §372 reads it, from the surface of the
+cells beside the patch over the patch's mean surface, a 0.3 m wheel on silt never came to rest: it swung between 7.9
+and 8.5 cm. Every fourth step the loose soil slides to rest (`RELAX_EVERY`), and the berms the wheel had pushed up ran
+back into its rut: the walls over the floor fell from 0.13 m to 0.07 m and the capacity by a tenth, then grew again.
+
+**Decision.** Terzaghi's `D` runs from the footing's base to the ground around it, over the few footing widths its
+failure wedges reach (Terzaghi 1943; Das 2010, §3.3). So a contact that knows its own depth measures `D` itself:
+`kn_terrain::firm_beside` gives the bank's height beside the patch, without the loose soil on it, the mean of four
+points along each side and the lower side of the two; `kn_terrain::capacity_at` gives `q_u` at a depth, held to the
+footing's width as in §372. A shoe's `D` is its base's depth under that ground. A wheel's is its front arc's mean depth,
+a third of its sinkage less than its lowest point's: `q_u` is linear in `D`, so this is `q_u` averaged round the arc, as
+Bekker averages his plate pressure (Wong 2008, eq. 4.4). The rut remembers no more than `q_u` at the lowest point. A
+narrow berm's own weight on the wedges is left out, on the safe side. Tracks and tyres keep `BearingLocal::embedded`:
+their stations load and unload elastically, and their gates (TR-06, C2) hold with it.
+
+**Test.** `a_rigid_wheel_past_the_bearing_capacity_sinks_until_its_chord_carries_the_load` moves from loam, where the
+curve no longer passes `q_u(D)` below 10 cm, to dry silt, loaded for Bekker's 6 cm (10.9 kN): it rests at 8.96 cm, steady
+to a 40 µm unit over 60 steps, its chord carrying the load at `q_u(D)` worked from Terzaghi's equation within 2 %, on
+fresh ground and on ground pressed flat at 80 kPa.

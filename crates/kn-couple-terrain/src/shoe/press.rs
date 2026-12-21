@@ -28,13 +28,15 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_terrain::{Commit, compaction_ahead, ground_ahead, remembered, rim_rut_edits, rut_edits, rut_floor, sample};
+use kn_terrain::{
+    Commit, compaction_ahead, firm_beside, ground_ahead, remembered, rim_rut_edits, rut_edits, rut_floor, sample,
+};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, Newtons, Pascals, Radians};
 
-use super::soil::{Patch, bedrock, carried_load, climb, datum_of, level, settled};
+use super::soil::{Face, Patch, bedrock, carried_load, climb, datum_of, level, settled};
 
 /// A support row's gap when it has nothing under it: far past any step's motion.
 const IDLE: f64 = 1e6;
@@ -61,6 +63,10 @@ pub struct Shoe {
     ground: Option<([CellPos; MAX_SAMPLES], f64)>,
     /// The height of the datum the contact's depth was measured from this step.
     datum: f64,
+    /// How high the firm ground beside the patch stood over the datum this step ([`Face::beside`]).
+    beside: f64,
+    /// The mean pressure the soil bore at most under the contact this step, its bearing capacity at its depth, Pa.
+    capacity: f64,
     /// The depth the contact stood at under the datum last step.
     depth: f64,
     /// Which way along its heading it rolls: `1` or `-1`.
@@ -133,6 +139,8 @@ impl Shoe {
             found: None,
             ground: None,
             datum: 0.0,
+            beside: 0.0,
+            capacity: 0.0,
             depth: 0.0,
             way: 1.0,
             steer: 0.0,
@@ -168,6 +176,12 @@ impl Shoe {
     #[must_use]
     pub fn found(&self) -> Option<&PatchSample> {
         self.found.as_ref().map(|(s, _)| s)
+    }
+
+    /// The mean pressure at which the soil under it fails, `q_u` at the depth it stood at over the last step.
+    #[must_use]
+    pub const fn capacity(&self) -> Pascals {
+        Pascals::new(self.capacity)
     }
 
     /// The contact's lowest point and the point its support acts at (a shoe's patch centre, a wheel's axle), its
@@ -300,12 +314,15 @@ impl Shoe {
         self.datum = datum;
         let z = (datum - low.y).max(0.0);
         self.depth = z;
-        let (load, area) = carried_load(&found, self.wheel.then_some(self.length), patch.length, self.width, z);
+        self.beside = firm_beside(ground, &query).value() - datum;
+        let face = self.face(patch);
+        let (load, area) = carried_load(&found, &face, z);
+        self.capacity = face.bears(&found, z);
         // A rolling wheel on its floor deeper than its load presses the ground ahead rides up onto that ground (issue
         // #127): the support is asked to lift it by the climb, no further than the depth at which the soil carries the
         // load the wheel last put on it, and lifts it only while the soil carries more.
         let gap = if self.wheel && stroke > 0.0 && gap <= 0.0 && load > carried {
-            let needs = |d: f64| carried_load(&found, Some(self.length), patch.length, self.width, d).0;
+            let needs = |d: f64| carried_load(&found, &face, d).0;
             let travel = self.travel(world, low, forward) * world.settings().step.value();
             -climb(ground, &onto, self.length, travel, low.y).min(z - settled(needs, carried, z))
         } else {
@@ -349,6 +366,12 @@ impl Shoe {
             && world.set_external_row(along, none)
     }
 
+    /// The contact's face on `patch`.
+    fn face(&self, patch: Patch) -> Face {
+        let radius = self.wheel.then_some(self.length);
+        Face { radius, length: patch.length, width: self.width, beside: self.beside }
+    }
+
     /// The width the soil's law is read at: the patch's lesser side on a shoe, the wheel's width on a wheel (Wong 2008,
     /// §4.1).
     fn contact_width(&self, patch: Patch) -> f64 {
@@ -372,7 +395,8 @@ impl Shoe {
         let datum = self.datum;
         let floor = rut_floor(Meters::new(low.y)).value();
         let width = Meters::new(self.contact_width(*patch));
-        let most = found.bearing.ultimate.value();
+        // Read at the contact's lowest point: under a wheel's arc the soil there stands deepest beside its walls.
+        let most = self.face(*patch).capacity(found, self.beside + datum - floor);
         let carried = |law: &Bekker, floor: f64| {
             let reached = Meters::new((datum - floor).max(0.0));
             Pascals::new(law.pressure(width, reached).value().min(most).max(0.0))

@@ -1,7 +1,7 @@
 //! What the soil under a contact carries and resists, from the ground's own cells (`docs/decisions.md` §142, §144).
 
 use kn_math::DVec3;
-use kn_terrain::pressed_depth;
+use kn_terrain::{capacity_at, pressed_depth};
 use kn_terrain_contact::{MAX_SAMPLES, PatchSample};
 use kn_terrain_world::{CellPos, UNIT, World as Ground};
 use kn_units::Meters;
@@ -27,14 +27,43 @@ pub(super) fn datum_of(ground: &Ground, found: &PatchSample, cells: &[CellPos; M
     sum / f64::from(u32::try_from(MAX_SAMPLES).unwrap_or(1))
 }
 
+/// A contact's face on the ground for one step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Face {
+    /// A wheel's radius; none on a flat shoe.
+    pub radius: Option<f64>,
+    /// The patch's length along the contact.
+    pub length: f64,
+    pub width: f64,
+    /// How high the firm ground beside the patch stands over the virgin datum its depth is measured from.
+    pub beside: f64,
+}
+
+impl Face {
+    /// The mean pressure the soil `found` bears at most with the face `z` under the datum: Terzaghi's `q_u` at the depth
+    /// `D` its base stands under the firm ground beside it ([`kn_terrain::capacity_at`]), on a flat patch its whole
+    /// depth. Under a wheel's front arc the base rises by `x² / 2r` from its lowest point to the ground it meets, so its
+    /// mean depth over the chord is a third of `z` less, and `q_u`, linear in `D`, averaged round the arc as Bekker
+    /// averages his plate pressure, is `q_u` at that mean depth.
+    pub(super) fn bears(&self, found: &PatchSample, z: f64) -> f64 {
+        self.capacity(found, self.beside + if self.radius.is_some() { z - z / 3.0 } else { z })
+    }
+
+    /// What the soil `found` carries with the face's base `depth` under the firm ground beside it.
+    pub(super) fn capacity(&self, found: &PatchSample, depth: f64) -> f64 {
+        capacity_at(found, [self.width, self.length].map(Meters::new), Meters::new(depth)).value()
+    }
+}
+
 /// The load the soil carries at depth `z` under the datum, and the area it bears on. On a flat patch `length × width`,
 /// `A · min(p_virgin(z), q_u)` (Bekker 1969; Wong 2008, §2.2). Under a rigid wheel of radius `r` and width `b`,
 /// rolling, Bekker's `W = b √(2 r z) (3 − n) p_virgin(z) / 3` over the chord `√(2 r z)`, its pressure integrated round
 /// the front arc (Bekker, *Theory of Land Locomotion*, 1956; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §4.1,
-/// eq. 4.4), its mean pressure no more than `q_u`.
-pub(super) fn carried_load(found: &PatchSample, radius: Option<f64>, length: f64, width: f64, z: f64) -> (f64, f64) {
+/// eq. 4.4), its mean pressure no more than `q_u` ([`Face::bears`]).
+pub(super) fn carried_load(found: &PatchSample, face: &Face, z: f64) -> (f64, f64) {
     let law = &found.bekker.law;
-    let most = found.bearing.ultimate.value();
+    let Face { radius, length, width, .. } = *face;
+    let most = face.bears(found, z);
     let (area, mean) = match radius {
         Some(r) => {
             let chord = libm::sqrt(2.0 * r * z.max(0.0));

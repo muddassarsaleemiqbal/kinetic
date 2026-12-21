@@ -3,9 +3,9 @@
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, RowSide, Settings, Shape, World};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
-use kn_terrain_soil::{SoilKind, wetted};
-use kn_terrain_world::{CellPos, MacroMap, Strata, UNIT};
-use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, Radians, Seconds};
+use kn_terrain_soil::{Footing, SoilKind, capacity, wetted};
+use kn_terrain_world::{CellPos, GRAVITY, MacroMap, Strata, UNIT};
+use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, PascalsPerMeter, Radians, Seconds};
 
 use super::Shoe;
 
@@ -42,7 +42,12 @@ fn rig_along(w: &mut World, x: f64, id: u32, heading: DVec3) -> Rig {
 
 /// Bekker's load for a rolling rigid wheel sunk `z`: `W = b √(2 r z) (3 − n) k z^n / 3` (Wong 2008, eq. 4.4).
 fn load(z: f64) -> f64 {
-    let law = wetted(SoilKind::Loam, 0.0);
+    load_on(SoilKind::Loam, z)
+}
+
+/// [`load`] on dry `kind`.
+fn load_on(kind: SoilKind, z: f64) -> f64 {
+    let law = wetted(kind, 0.0);
     let b = Meters::new(WIDTH);
     WIDTH * libm::sqrt(2.0 * RADIUS * z) * (3.0 - law.n) / 3.0 * law.pressure(b, Meters::new(z)).value()
 }
@@ -121,29 +126,33 @@ fn a_steered_wheel_rolls_along_its_own_heading() {
 }
 
 /// A rigid wheel loaded past what the soil carries at Bekker's sinkage, where the virgin pressure `(3 − n) p(z) / 3`
-/// passes the bearing capacity `q_u`, sinks until its chord carries the load at `q_u`, `b √(2 r z) q_u = W` (Bekker
-/// 1956; Wong 2008, §4.1, eq. 4.4, its mean pressure capped by Terzaghi's `q_u`, Das 2010, ch. 3), and stops there:
-/// on fresh ground, and on ground pressed flat at 200 kPa, where the depth is measured from the datum that pressure
-/// leaves. Its depth is steady to a 40 µm unit over the last 60 steps.
+/// passes the bearing capacity `q_u(D)`, sinks until its chord carries the load at `q_u`, `b √(2 r z) q_u(D) = W`
+/// (Bekker 1956; Wong 2008, §4.1, eq. 4.4, its mean pressure capped by Terzaghi's `q_u`, Das 2010, ch. 3), and stops
+/// there: on fresh ground, and on ground pressed flat at 80 kPa, where Bekker's depth is measured from the datum that
+/// pressure leaves and Terzaghi's from the ground beside. `D` is the mean depth of the wheel's front arc under that
+/// ground, a third of `z` over its lowest point (issue #137), so the soil must be one whose plate pressure outgrows the
+/// surcharge `γ D N_q s_q`: on dry silt (`n` = 0.55) the virgin pressure passes `q_u(D)` within a few centimetres,
+/// where on loam it would not until 10 cm. Loaded for Bekker's 6 cm, `W` = 10.9 kN, it sinks to about 9 cm. Its depth
+/// is steady to a 40 µm unit over the last 60 steps, though the berms it pushes up slide back into its rut.
 #[test]
 fn a_rigid_wheel_past_the_bearing_capacity_sinks_until_its_chord_carries_the_load() {
     for pressed in [false, true] {
         let mut w = World::new(Settings::default());
-        let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
-        let at = Pascals::new(200e3);
+        let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Silt, 125_000)])));
+        let at = Pascals::new(80e3);
         let datum = if pressed {
             let cells = (-4..12).flat_map(|z| (-20..40).map(move |x| CellPos::new(x, z)));
             let edits = cells.map(|cell| Edit::Press { cell, floor: 0, pressure: at, berms: [cell, cell], right: 0 });
             let commits =
                 edits.enumerate().map(|(n, edit)| Commit { body: 0, sub: u32::try_from(n).unwrap(), edit }).collect();
             let _ = terrain.step(commits, &Weather::default(), Seconds::new(w.settings().step.value()));
-            wetted(SoilKind::Loam, 0.0).sinkage(Meters::new(WIDTH), at).value()
+            wetted(SoilKind::Silt, 0.0).sinkage(Meters::new(WIDTH), at).value()
         } else {
             0.0
         };
         let mut rigs = [rig(&mut w, 0.0, 1)];
         let weight = 100.0 * 0.027 * -w.settings().gravity.y;
-        let heavy = load(0.10);
+        let heavy = load_on(SoilKind::Silt, 0.06);
         let mut depths = Vec::new();
         for k in 0..480u32 {
             let ramp = 0.5 - 0.5 * libm::cos(core::f64::consts::PI * (f64::from(k) / 240.0).min(1.0));
@@ -160,9 +169,12 @@ fn a_rigid_wheel_past_the_bearing_capacity_sinks_until_its_chord_carries_the_loa
         }
         let (lo, hi) = depths.iter().fold((f64::MAX, f64::MIN), |(a, b), &d| (a.min(d), b.max(d)));
         assert!(hi - lo < 4e-5, "still sinking, pressed {pressed}: {lo} to {hi}");
-        let found = rigs[0].wheel.found().unwrap();
-        let q_u = found.bearing.ultimate.value();
-        let law = wetted(SoilKind::Loam, 0.0);
+        let soil = SoilKind::Silt.params();
+        let footing = Footing::new(Meters::new(WIDTH), Meters::new(libm::sqrt(2.0 * RADIUS * hi)));
+        let gamma = PascalsPerMeter::new(soil.bank_density.value() * GRAVITY);
+        let under = Meters::new(hi - hi / 3.0 - datum);
+        let q_u = capacity(&footing, under, soil.cohesion, soil.friction, gamma).value();
+        let law = wetted(SoilKind::Silt, 0.0);
         let virgin = (3.0 - law.n) / 3.0 * law.pressure(Meters::new(WIDTH), Meters::new(hi)).value();
         assert!(virgin > q_u, "not past the bearing capacity: {virgin} against {q_u}");
         let carried = WIDTH * libm::sqrt(2.0 * RADIUS * hi) * q_u;
