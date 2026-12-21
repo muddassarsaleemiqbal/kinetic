@@ -19410,3 +19410,66 @@ vertical for every contact, and tyres and tracks still read theirs vertically (#
 **Test** (`shoe/hill.rs`, one in ten). The wheel, up and down the hill at 1 m/s, sinks 3 cm along the normal within 3 %
 and meets Bekker's compaction resistance within 5 %. The shoe sinks 3 cm within 3 %, its sixteen cells cut alike within
 0.1 mm and remembering one pressure within 2 %.
+
+## 497. The person scenes P1, P2 and P4: their worlds, laps and measures, and what they found (plan 1.36, part 1) (2026-12-21)
+
+**Context.** Plan 1.36 asks the person's monster scenes P1–P5 (`person.md` §5.1) timed against §5.2's budgets, as
+`kn-stress` scenes the forge and the lab share. Over budget is expected: the owner holds all speed work for the end
+(2026-12-16), so the numbers are recorded and nothing is optimised.
+
+**Decision: the scene.** `kn_stress::person::Site` is one `kn-physics` world holding every body, a `kn-person`
+`PersonWorld` holding each person's physiology and the crowd, and each worker's task. A 240 Hz step runs §6.6's order:
+the platforms' servos and the controllers set the drives (phases 1–3), the world steps, each task moves on, and the
+person world counts the step (the crowd at 30 Hz, physiology at 1 Hz from what each did over the last second). A
+frame is four steps. Its time is split into the controllers (balance, walking, reaching, setting rows), the bodies'
+step and the crowd; the person's time is their sum, since the world holds nothing but the people and their platforms.
+The hash is every body's state and everything the world carries (`Hasher::world`), the person world's, and the laps
+and falls. A scene at ×k has k times ×1's people.
+
+**Decision: P1.** 100 workers, each on a lane of their own 2 m apart, ten lane kinds in turn: level concrete twice,
+carrying a 20 kg crate in both hands twice (PER-13 (a)'s grasp, the crate held 0.4 m ahead of the pelvis), 40 %
+moisture clay mud and snow (their compaction drag, PER-04 (c)), a 5° and a 10° ramp, and PER-05's 180 mm stairs on
+280 mm treads twice. A lap is: stand a second (the starts staggered 0.1 s), walk 12 m (1.0 m/s; 0.6 up stairs), stop,
+and be moved back whole to the start standing (`World::teleport` of the pelvis's tree, the crate with it). A ramp is
+the whole lane at its grade, as the walk's slope tests have it: a lane that turned from level to a slope and back had
+its walkers fall at the creases (observed at both, 5° and 10°), which no test walks yet. A worker whose pelvis drops
+below 0.55 of its standing height over the ground counts as fallen, lies braced 5 s (the fall machine) and is replaced
+by a fresh one at the start: the rise from the ground is not driven (§401), and a fallen body cannot be stood up by
+moving it, so the world gains a person's fifteen bodies and rows at each replacement.
+
+**Decision: P2.** 20 riders, each standing on a deck of their own: a 20 t slab on a slider servoed to a speed profile
+(PER-03's rig). 8 truck beds driven off at §5.1's ±3 m/s² (jerk 5 m/s³) to 6 m/s, braking at 3 m/s², then back,
+half the riders facing forward and half side-on with the feet 0.30 m apart; 6 crane walkways swaying ±0.1 m at
+0.4 Hz across (PER-03 (b)); 6 boat decks heaving ±0.75 m over 6 s (estimate for a Force 6 swell; a deck that pitches
+needs a hinged deck, left). The riders join their deck's island: §5's one-way staggered coupling is not built.
+
+**Decision: P4.** 50 cabs, each a 20 t vehicle on a servoed slider driving off at 2.5 m/s² to 10 m/s and stopping at
+8 m/s² (an emergency stop, about 0.8 g), with a welded seat (PER-11 (a)'s cushion and backrest) and a steering wheel
+on a hinge. The operator is §3.1's reduced seated body: one 80 kg block on the cushion, buckled by
+`kn_couple_person::belt`'s two webbing rows; the hands' bounded drive turns the wheel ±1.5 rad at 0.2 Hz (at most
+38 N·m, two hands' 100 N on a 0.19 m rim: estimates); the arms are solved onto the rim by `kn-person-interact`'s
+seven-joint reach at 60 Hz for the picture. The seat's acceleration feeds the ISO 2631-1 meter each step. At rest the
+engine's cargo merging carries the seated block as part of the vehicle's tree; braking past the cushion's friction
+splits it off and the belt takes it: at 8 m/s² the webbing pulls 234 N and the block slides 3.9 mm (test).
+
+**Measured** (this 4-core Linux VM, not the gate machine; release; 60 frames after 30; the riders and walkers still
+standing at the start). P1 ×1: person 349 ms a frame (budget 1.4), worst 445 ms; the bodies' step 335 ms of it, the
+controllers 14 ms; ×2 834 ms. P2 ×1: 84.4 ms (budget 0.5), worst 96.0; bodies 82.3. P4 ×1: 4.65 ms (budget 1.0),
+worst 10.2; bodies 4.57, controllers 0.075. Hashes the same on 1 and 10 threads (P2, P4). About 0.8 ms of the world's
+step a person-step on this VM against the design's 27–31 µs estimate: the profile puts it in the dense block solves of
+each person's 30 drive rows (`sub.biased`, `sub.relax`: about 16 block solves a person a step). This is the core's
+speed, which plan 1.36 already says P1 hangs on (1.01); held for the speed phase.
+
+**Found** (traced at ×1). Snow's compaction drag at 1.0 m/s is 112 N at the pelvis, and every snow walker falls about
+2 s into the walk, the walk not leaning into a steady drag; mud's is under 1 N. Riders on P2's ±3 m/s² truck beds fall
+within 2 s of each change of speed (PER-03 (a) is tested at 2.0 m/s²), the swaying walkways' and the boats' riders
+stay up. Walking up a ramp falls now and then (once in about 30 s for each grade). Level, carrying and mud walkers
+lap cleanly.
+
+**Left.** The one-way staggered coupling, wind on the riders (20 m/s gusts), ladders on the crane (the lab's bench 4
+has the ladder), pitching boat decks; P4's doors, boarding steps, pedals and probes (the lab's bench 3 and 4); the
+footprints' `PatchCommit`s into a `kn-terrain` world (the lanes are fixed boxes); the full body's turning, so a lap
+ends by moving the walker back.
+
+**Estimates (no public source in hand):** the boat's heave; the steering profile, the hands' 100 N each and the
+wheel's damping; the seated block's size; the lap's 12 m and 5 s stop; the fall's 0.55 share and 5 s lie.

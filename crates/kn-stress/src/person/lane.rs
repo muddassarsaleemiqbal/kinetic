@@ -1,0 +1,174 @@
+//! A walker's lane on the site: a strip of ground along +x, level, a ramp, a flight of stairs, or soft soil, built
+//! of fixed boxes in the world, with the ground's height the walk plans its footfalls over.
+
+use kn_math::{DQuat, DVec3, det};
+use kn_person::motion::gait::Ground;
+use kn_physics::{BodyDesc, Material, Pose, Shape, World};
+use kn_terrain_soil::{Bekker, SoilKind, wetted};
+
+/// A lane's half width across, m.
+pub const HALF_WIDTH: f64 = 0.8;
+/// How far a lane runs from its start before the walker stops, m.
+pub const RUN: f64 = 12.0;
+/// Where a flight's first riser stands after the lane's start, m: PER-05's 1 m.
+const LEAD_IN: f64 = 1.0;
+/// The stairs' rise and tread, m: PER-05's 180 mm on 280 mm, and their count.
+pub const RISE: f64 = 0.18;
+/// The stairs' tread, m.
+pub const TREAD: f64 = 0.28;
+/// The stairs' count.
+pub const STAIRS: u32 = 6;
+/// The ford's depth, m, and its current against the walker, m/s: PER-07 (b)'s river that leaves a person wading
+/// (`h v` 0.3 m²/s, under Abt et al.'s 0.7–1.2).
+pub const RIVER_DEPTH: f64 = 0.6;
+/// The ford's current, m/s.
+pub const RIVER_SPEED: f64 = 0.5;
+/// The floor's friction against a boot's 0.7: the pair's 0.7, dry concrete (§2.4).
+const FLOOR: Material = Material { friction: 0.7, ..Material::CONCRETE };
+
+/// What a lane is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LaneKind {
+    /// Level concrete.
+    Level,
+    /// Level, carrying a 20 kg crate in both hands.
+    Carrying,
+    /// 40 % moisture clay mud (saturation 0.88, as PER-04 (c)): its footprints' compaction work paid by the walk.
+    Mud,
+    /// Snow, likewise.
+    Snow,
+    /// A ramp of this many degrees, up for positive, the whole lane at its grade (as the walk's slope tests: the
+    /// crease where a slope meets the level is not walked yet, `docs/decisions.md` §497).
+    Ramp(f64),
+    /// A flight of [`STAIRS`] stairs of [`RISE`] on [`TREAD`].
+    Stairs,
+    /// A ford: from [`LEAD_IN`] on, a river [`RIVER_DEPTH`] deep flowing at [`RIVER_SPEED`] against the walker, over
+    /// a level bed (PER-07 (b)'s wading river).
+    River,
+}
+
+impl LaneKind {
+    /// The speed walked on it, m/s: 1.0 on the level and ramps (the walk's tested speed, `docs/decisions.md` §428),
+    /// 0.6 up stairs (PER-05's, §441) and through the ford.
+    #[must_use]
+    pub fn speed(self) -> f64 {
+        match self {
+            Self::Stairs | Self::River => 0.6,
+            _ => 1.0,
+        }
+    }
+
+    /// Its soil's pressure–sinkage law, for soft ground.
+    #[must_use]
+    pub fn soil(self) -> Option<Bekker> {
+        match self {
+            Self::Mud => Some(wetted(SoilKind::Clay, 0.88)),
+            Self::Snow => Some(SoilKind::Snow.params().sinkage),
+            _ => None,
+        }
+    }
+}
+
+/// A lane: its kind, where it starts along x, and its centre line across, at a floor height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lane {
+    /// What it is.
+    pub kind: LaneKind,
+    /// Its start along x, m.
+    pub start: f64,
+    /// Its centre line along z, m.
+    pub z: f64,
+    /// The floor's height, m.
+    pub floor: f64,
+}
+
+impl Lane {
+    /// The ground's height under `x` along the lane, m.
+    #[must_use]
+    pub fn height_at(&self, x: f64) -> f64 {
+        let along = x - self.start - LEAD_IN;
+        let over = match self.kind {
+            LaneKind::Ramp(deg) => det::tan(deg.to_radians()) * (x - self.start),
+            LaneKind::Stairs => {
+                if along < 0.0 {
+                    0.0
+                } else {
+                    RISE * ((along / TREAD).floor() + 1.0).min(f64::from(STAIRS))
+                }
+            }
+            _ => 0.0,
+        };
+        self.floor + over
+    }
+
+    /// The river at `x` along the lane, if the ford has begun there.
+    #[must_use]
+    pub fn water_at(&self, x: f64) -> Option<kn_couple_person::water::Water> {
+        (self.kind == LaneKind::River && x >= self.start + LEAD_IN).then(|| kn_couple_person::water::Water {
+            level: self.floor + RIVER_DEPTH,
+            density: kn_person::balance::water::FRESH_WATER,
+            current: DVec3::new(-RIVER_SPEED, 0.0, 0.0),
+            jacket: 0.0,
+        })
+    }
+
+    /// The ground's normal at the start, world.
+    #[must_use]
+    pub fn normal(&self) -> DVec3 {
+        match self.kind {
+            LaneKind::Ramp(deg) => {
+                let a = deg.to_radians();
+                DVec3::new(-det::sin(a), det::cos(a), 0.0)
+            }
+            _ => DVec3::Y,
+        }
+    }
+
+    /// Builds its ground in `world`: a floor strip from 2 m before its start to 4 m past its run (tilted, for a
+    /// ramp), and its stairs on it.
+    ///
+    /// # Errors
+    ///
+    /// A box the world refuses.
+    pub fn build(&self, world: &mut World) -> Result<(), kn_physics::BodyError> {
+        let length = RUN + 6.0;
+        let rotation = DQuat::from_rotation_arc(DVec3::Y, self.normal());
+        let middle = DVec3::new(self.start - 2.0 + 0.5 * length, 0.0, self.z);
+        let top = DVec3::new(middle.x, self.height_at(middle.x), self.z);
+        let centre = top - self.normal() * 0.5;
+        let strip = Shape::cuboid(DVec3::new(length / self.normal().y, 1.0, 2.0 * HALF_WIDTH + 0.4));
+        world.add_body(&BodyDesc::fixed(strip, FLOOR, Pose { position: centre, rotation }))?;
+        if self.kind == LaneKind::Stairs {
+            let x0 = self.start + LEAD_IN;
+            for k in 1..=STAIRS {
+                let x = x0 + TREAD * f64::from(k - 1);
+                let rise = RISE * f64::from(k);
+                let size = DVec3::new(TREAD * f64::from(STAIRS - k + 1) + 4.0, rise, 2.0 * HALF_WIDTH);
+                let at = DVec3::new(x + 0.5 * size.x, self.floor + 0.5 * rise, self.z);
+                world.add_body(&BodyDesc::fixed(Shape::cuboid(size), FLOOR, Pose::at(at)))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Ground for Lane {
+    fn height(&self, x: f64, _z: f64) -> f64 {
+        self.height_at(x)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Lane, LaneKind, RISE, STAIRS};
+
+    /// The stairs rise a riser a tread from their foot and stop at the top; a ramp's height is its grade's.
+    #[test]
+    fn heights() {
+        let stairs = Lane { kind: LaneKind::Stairs, start: 0.0, z: 0.0, floor: 0.0 };
+        assert!(stairs.height_at(0.9) == 0.0 && (stairs.height_at(1.01) - RISE).abs() < 1e-12);
+        assert!((stairs.height_at(30.0) - RISE * f64::from(STAIRS)).abs() < 1e-12);
+        let ramp = Lane { kind: LaneKind::Ramp(5.0), start: 0.0, z: 0.0, floor: 1.0 };
+        assert!((ramp.height_at(4.0) - 1.0 - 4.0 * 5.0_f64.to_radians().tan()).abs() < 1e-12);
+    }
+}

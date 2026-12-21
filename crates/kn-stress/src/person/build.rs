@@ -1,0 +1,104 @@
+//! Each scene built at a scale.
+
+use kn_math::DVec3;
+
+use super::cab::Cab;
+use super::deck::{Deck, Motion, Rider};
+use super::lane::{HALF_WIDTH, Lane, LaneKind};
+use super::{PersonKind, Site, SiteError, Walker};
+
+/// P1's lanes, ten to a block: level twice, carrying a crate twice, mud, snow, a 5° and a 10° ramp, and stairs
+/// twice.
+const SITE_LANES: [LaneKind; 10] = [
+    LaneKind::Level,
+    LaneKind::Carrying,
+    LaneKind::Mud,
+    LaneKind::Ramp(5.0),
+    LaneKind::Stairs,
+    LaneKind::Level,
+    LaneKind::Carrying,
+    LaneKind::Snow,
+    LaneKind::Ramp(10.0),
+    LaneKind::Stairs,
+];
+
+/// The decks' and cabs' pitch across, m: a 6 m deck and a gap.
+const DECK_PITCH: f64 = 8.0;
+
+/// The lanes' pitch across, m.
+const PITCH: f64 = 2.0 * HALF_WIDTH + 0.4;
+
+impl PersonKind {
+    /// The scene at `scale` (1, 2, 4 or 8 times ×1's people).
+    ///
+    /// # Errors
+    ///
+    /// A body the world refuses.
+    pub fn build(self, scale: u32) -> Result<Site, SiteError> {
+        let k = scale.max(1);
+        let mut site = Site::new();
+        match self {
+            Self::Site => walkers(&mut site, &SITE_LANES, 100 * k, 0.0)?,
+            Self::Platforms => riders(&mut site, k, 0.0, Motion::Truck)?,
+            Self::Cabs => cabs(&mut site, 50 * k, 0.0)?,
+            // P3 and P5 need the crowd's seam with the bodies (plan 1.36, parts 2 and 3).
+            Self::Crowd | Self::Everything => return Err(SiteError),
+        }
+        Ok(site)
+    }
+}
+
+/// `n` workers on `lanes` in turn from `z0` across, each lane built, their starts staggered a tenth of a second
+/// apart.
+fn walkers(site: &mut Site, lanes: &[LaneKind], n: u32, z0: f64) -> Result<(), SiteError> {
+    let count = u32::try_from(lanes.len()).unwrap_or(1).max(1);
+    for i in 0..n {
+        let kind = lanes.get(usize::try_from(i % count).unwrap_or(0)).copied().unwrap_or(LaneKind::Level);
+        let lane = Lane { kind, start: 0.0, z: z0 + PITCH * f64::from(i), floor: 0.0 };
+        lane.build(site.world_mut()).map_err(|_| SiteError)?;
+        let g = group(site);
+        let walker = Walker::new(site.world_mut(), lane, g, 24 * (i % 10))?;
+        site.add_walker(walker);
+    }
+    Ok(())
+}
+
+/// A collision group of its own for the next person.
+fn group(site: &Site) -> u32 {
+    1 + u32::try_from(site.world().bodies().count()).unwrap_or(0)
+}
+
+/// P2's riders at scale `k`, from `z0` across: 8 on truck beds driven by `truck` (half facing forward, half side-on
+/// with the feet 0.30 m apart), 6 on crane walkways swaying across (half facing along, half side-on), 6 on heaving boat
+/// decks; each on a deck of their own.
+fn riders(site: &mut Site, k: u32, z0: f64, truck: Motion) -> Result<(), SiteError> {
+    let mut row = 0_u32;
+    for _ in 0..k {
+        for (motion, count) in [(truck, 8_u32), (Motion::Sway, 6), (Motion::Heave, 6)] {
+            for i in 0..count {
+                let centre = DVec3::new(0.0, 0.0, z0 + DECK_PITCH * f64::from(row));
+                row += 1;
+                let deck = Deck::new(site.world_mut(), centre, 1.0, motion)?;
+                site.add_deck(deck);
+                let side_on = i % 2 == 1;
+                let facing = if side_on { DVec3::Z } else { DVec3::X };
+                let wide = side_on && motion == truck;
+                let g = group(site);
+                let rider = Rider::new(site.world_mut(), deck, DVec3::ZERO, facing, wide, g)?;
+                site.add_rider(rider);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `n` cabs from `z0` across, each with its seated operator.
+fn cabs(site: &mut Site, n: u32, z0: f64) -> Result<(), SiteError> {
+    for i in 0..n {
+        let centre = DVec3::new(0.0, 0.0, z0 + DECK_PITCH * f64::from(i));
+        let g = group(site);
+        let cab = Cab::new(site.world_mut(), centre, g)?;
+        site.add_cab(cab);
+    }
+    Ok(())
+}

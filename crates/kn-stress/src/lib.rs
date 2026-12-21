@@ -11,6 +11,7 @@
 //! - [`traction`]: the traction monster scenes (`tyres-tracks-rail.md` §6, plan 1.14), outside the core gate's scenes.
 //! - [`air_water`]: the air-and-water monster scenes AW1 to AW6 (`air-water.md` §5, plan 1.24).
 //! - [`damage`]: the damage-and-wear monster scenes DW1 to DW6 (`damage-wear.md` §5, plan 1.29).
+//! - [`person`]: the person monster scenes P1 to P5 (`person.md` §5, plan 1.36).
 //!
 //! A layer of its own above the coupling (plan, section 19.2): it uses the physics and networks layers and
 //! `kn-couple`, and no Bevy, so the bench, the fuzzer and the game's stress lab share it.
@@ -28,6 +29,7 @@ pub mod implicit;
 pub mod islands;
 pub mod lattice;
 pub mod machines;
+pub mod person;
 pub mod rig;
 mod rng;
 pub mod save;
