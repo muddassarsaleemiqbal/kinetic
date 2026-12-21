@@ -32,10 +32,11 @@ impl Person {
         let fi = 1 - sw.side;
         let st = self.ankle(world, front.ankle)?;
         let ra = self.ankle(world, rear.ankle)?;
-        let left = det::max(walk.cadence.double.value(), DOUBLE) - sw.t + walk.cadence.swing.value();
+        let left = det::max(walk.cadence.double.value(), DOUBLE) - sw.t + next.time(walk.cadence.swing.value());
         let (xi, w) = self.whole_capture(world, sw.ground);
         let base = flat(st);
-        let goal = goal(base, flat(next.to), heading, w, &walk.cadence);
+        let high = super::high_step(&next).map(|_| base + heading * stance.lead.value());
+        let goal = goal(base, flat(next.to), heading, w, &walk.cadence, high);
         let e = det::exp(w * det::max(left, LEAST_LEFT));
         let p = (goal - xi * e) / (1.0 - e) - heading * pitch::pull(st, next.to, heading, w);
         let across = DVec3::Y.cross(heading);

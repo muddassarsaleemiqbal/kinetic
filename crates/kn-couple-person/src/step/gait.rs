@@ -10,6 +10,10 @@ use crate::rig::Person;
 
 /// Where the person is in a step.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one per person, copied in place each step; boxing the swing would allocate at every lift-off"
+)]
 pub(crate) enum Gait {
     /// On both feet, the ankles' and hips' law in charge.
     Standing,

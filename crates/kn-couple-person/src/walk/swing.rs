@@ -22,6 +22,9 @@ const HOLD_FROM: f64 = 0.5;
 const HOLD_ALONG: f64 = 0.75;
 /// The longest a walking swing may last, over its planned time, before it is counted down.
 const LONGEST: f64 = 3.0;
+/// How far over a step up's level the foot is held from the toe's coming this near its nose until the heel is past
+/// it, m (estimate, `docs/decisions.md` §468).
+const NOSE_CLEAR: f64 = 0.04;
 
 impl Person {
     /// The posture of a walking swing, and the swing moved on by a step of the world: the free leg placed in the
@@ -38,7 +41,7 @@ impl Person {
         let Some(st) = self.ankle(world, other.ankle) else {
             return Posture::default();
         };
-        let time = det::max(walk.cadence.swing.value(), dt);
+        let time = det::max(path.time(walk.cadence.swing.value()), dt);
         let s = sw.t / time;
         let phase = if s < LANDS_FROM { Phase::Tuck } else { Phase::Lower };
         let sw = Swing { phase, ..*sw };
@@ -53,6 +56,15 @@ impl Person {
             Some(held) if s >= HOLD_FROM => held + heading * (target - held).dot(heading),
             _ => target,
         };
+        // Never short of a step up's nose by its heel: the foot lands whole on the level it steps up to (§468).
+        let target = match path.nose {
+            Some((at, ..)) => {
+                let way = (path.to - path.from).with_y(0.0).normalize_or(heading);
+                let short = (at - target).dot(way) + self.sole_plan().heel.value();
+                target + way * det::max(short, 0.0)
+            }
+            None => target,
+        };
         if let Some(w) = self.walk.as_mut() {
             w.placed = Some(target);
         }
@@ -64,6 +76,13 @@ impl Person {
             path.at(s) + shift * minimum_jerk(s)
         } else {
             path.to + shift - DVec3::Y * (PRESS * minimum_jerk((sw.t - time) / PRESSING))
+        };
+        // Over a step up's nose the foot is held over the level it steps up to, wherever it lags its path (§468).
+        let sole = self.sole_plan();
+        let here = self.ankle(world, leg.ankle);
+        let ankle = match here.and_then(|a| path.over_nose(a, &sole, NOSE_CLEAR)) {
+            Some(least) => ankle.with_y(det::max(ankle.y, least)),
+            None => ankle,
         };
         if let Some((hip, knee)) = self.bend_to(world, leg, ankle).and_then(|b| self.bend_offsets(world, leg, b)) {
             if let Some(o) = posture.offsets.get_mut(leg.hip.index()) {
@@ -84,8 +103,12 @@ impl Person {
                 *o = q;
             }
         }
+        // A touch counts as the footfall only with the foot over the level it steps to: a toe on a step's nose is not
+        // one (§468).
         let touching = self.ground_under(world, leg.foot).is_some();
+        let over = here.is_some_and(|a| path.past_nose(a, &sole));
         let aloft = sw.aloft || !touching;
+        let touching = touching && over;
         let next = Swing { t: sw.t + dt, aloft, ..sw };
         if (aloft && phase == Phase::Lower && touching) || s > LONGEST {
             self.touch_down(world, &next);

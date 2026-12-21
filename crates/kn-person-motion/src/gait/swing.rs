@@ -16,6 +16,15 @@ pub const CLEARANCE: f64 = 0.06;
 const PROBES: [f64; 3] = [0.25, 0.5, 0.75];
 /// The spacing of the ground's samples under a probe, m.
 const SPACING: f64 = 0.01;
+/// The fastest the ankle rises, on average, from lift-off to its apex over the first half of a high step's swing, m/s
+/// (estimate, `docs/decisions.md` §468).
+pub const RISE_SPEED: f64 = 1.4;
+/// The highest face a swing steps up at its cadence's pace, m (estimate, §468): a stair's riser (150–200 mm) is
+/// stepped in stride; a truck's access step (up to ISO 2867's 400 mm) is a high step, taken slower.
+pub const HIGH_FACE: f64 = 0.25;
+/// How far the footfall's level must stand over the lift-off's for the swing to step up onto it, and how far the
+/// ground must drop from one sample to the next to count as a face, m (estimate, `docs/decisions.md` §468).
+const STEP_UP: f64 = 0.02;
 
 /// A swing from one ankle place to another.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,12 +35,45 @@ pub struct SwingPath {
     pub to: DVec3,
     /// The ankle's highest point.
     pub apex: f64,
+    /// A step up's nose: where, on the ground plane, the last face below the footfall's level stands on the way to it,
+    /// that level's height, and the face's height; none when the footfall is not a step up.
+    pub nose: Option<(DVec3, f64, f64)>,
 }
 
 /// The cubic Hermite rise with level ends, `3t² − 2t³`.
 fn rise(t: f64) -> f64 {
     let t = det::clamp(t, 0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// `v` on the ground plane.
+fn flat_of(v: DVec3) -> DVec3 {
+    DVec3::new(v.x, 0.0, v.z)
+}
+
+/// A step up's nose on the way from ankle `from` to ankle `to`: walking back from the footfall toward the lift-off, the
+/// first face, where the ground drops by more than [`STEP_UP`] from one sample to the next, below the footfall's
+/// level, that level and the face's height; none when the footfall stands less than [`STEP_UP`] over the lift-off or the way rises
+/// without a face (a slope).
+fn nose(from: DVec3, to: DVec3, sole: &Sole, ground: &impl Ground) -> Option<(DVec3, f64, f64)> {
+    let level = to.y - sole.ankle.value();
+    if level - (from.y - sole.ankle.value()) < STEP_UP {
+        return None;
+    }
+    let (a, b) = (flat_of(from), flat_of(to));
+    let n = (b - a).length() / SPACING;
+    let mut k = 1.0;
+    let mut last = b;
+    while k <= n + 1e-9 {
+        let p = b + (a - b) * (k / det::max(n, 1.0));
+        let (h, above) = (ground.height(p.x, p.z), ground.height(last.x, last.z));
+        if above - h > STEP_UP && h < level - STEP_UP {
+            return Some((last, level, above - h));
+        }
+        last = p;
+        k += 1.0;
+    }
+    None
 }
 
 /// The minimum-jerk share at `t`.
@@ -70,7 +112,41 @@ impl SwingPath {
                 apex = det::max(apex, end + (top + ankle + CLEARANCE - end) / w);
             }
         }
-        Self { from, to, apex }
+        Self { from, to, apex, nose: nose(from, to, sole, ground) }
+    }
+
+    /// Whether the swing steps up a face higher than [`HIGH_FACE`].
+    #[must_use]
+    pub fn high(&self) -> bool {
+        self.nose.is_some_and(|(_, _, face)| face > HIGH_FACE)
+    }
+
+    /// The swing's time, s: `least` (the cadence's), or for a high step long enough that the ankle rises to its apex
+    /// in half the swing at no more than [`RISE_SPEED`] on average.
+    #[must_use]
+    pub fn time(&self, least: f64) -> f64 {
+        if self.high() { det::max(least, 2.0 * (self.apex - self.from.y) / RISE_SPEED) } else { least }
+    }
+
+    /// How high foot `ankle` (world) must stand to clear the nose on its way: from its toe's coming within `margin` of
+    /// the nose until its heel is past it, the ankle at least `margin` over the level as the sole stands; none clear of it.
+    #[must_use]
+    pub fn over_nose(&self, ankle: DVec3, sole: &Sole, margin: f64) -> Option<f64> {
+        let (at, level, _) = self.nose?;
+        let way = flat_of(self.to - self.from).normalize_or(DVec3::X);
+        let along = flat_of(ankle - at).dot(way);
+        let under = along + sole.toe.value() + margin >= 0.0 && along - sole.heel.value() < 0.0;
+        under.then_some(level + sole.ankle.value() + margin)
+    }
+
+    /// Whether foot `ankle` (world) stands over the footfall's level: past a step up's nose by its heel, or anywhere
+    /// when the footfall is not a step up.
+    #[must_use]
+    pub fn past_nose(&self, ankle: DVec3, sole: &Sole) -> bool {
+        self.nose.is_none_or(|(at, _, _)| {
+            let way = flat_of(self.to - self.from).normalize_or(DVec3::X);
+            flat_of(ankle - at).dot(way) >= sole.heel.value()
+        })
     }
 
     /// The ankle at `s` of the way through the swing (0 to 1).

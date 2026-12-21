@@ -18660,3 +18660,62 @@ it is awake; caching the factor while its welds stand is speed work for the spee
 the beam's weight, and each foot 9,545 N, with or without composites (before: 6,774 N and 0 on the caps); the loop's
 foot reads the same utilisation as the tree's within 1e-12. Every `kn-physics` and `kn-structure` test passes
 unchanged.
+
+## 468. PER-05's 380 mm step: the lead foot swung slower, held over the nose and counted only over the level; the weight's transfer left (plan 1.34, part 20) (2026-12-21)
+
+**Context.** §448 left PER-05's 380 mm step falling: the lead foot touched the riser's edge with its ankle 9 cm short
+of it, pitched toe down (−56° at the touch, traced here), the knee bent 125°, and that touch counted as the footfall.
+§448's "Left" asked for a touch counted only over the planned level and a stance knee that lifts 0.38 m from a deep
+bend.
+
+**Decision** (`kn-person-motion`'s `gait/swing`, `kn-couple-person`'s `walk`).
+- **A step up's nose** (`SwingPath::nose`). Walking back from the footfall to the lift-off, the first face where the
+  ground drops more than 2 cm from one 1 cm sample to the next, below the footfall's level: its place, the level and
+  the face's height. A slope has none. A face higher than 0.25 m (`HIGH_FACE`; a stair's 150–200 mm riser is stepped in
+  stride, ISO 2867 lets a machine's access step reach 400 mm) makes the swing a **high step**.
+- **Counted only over the level.** A walking swing's touch lands it only once its ankle is past the nose by the heel:
+  a toe on the nose or the riser is a scuff, and the swing goes on. The placement along the heading is never short of
+  the nose by the heel.
+- **Held over the nose.** From the toe's coming within 4 cm of the nose until the heel is past it, the ankle is aimed
+  at least 4 cm over the level as the sole stands, wherever the foot lags its path.
+- **Slower.** A high step's swing takes long enough that the ankle rises to its apex in half the swing at 1.4 m/s on
+  average (at least 0.63 s for the 380 mm step, whose ankle rises 0.44 m or more, against the cadence's 0.44 s at
+  0.6 m/s); the capture point's law steers over that time.
+- **The hip held back.** Traced, the lead leg came up in a heel kick: with the hip over or past the riser as the toe
+  reached the nose, the shank lay back 60–90° from upright, past the ankle's dorsiflexion, and the foot met the nose
+  toe down. For the hip to stand about 0.2 m behind the ankle as the toe passes the nose, the footfall before a high
+  step is held back to 0.6 m short of the nose (no shorter a step than 0.1 m), and while the lead foot swings up the
+  capture point's goal along the heading is held over the stance foot, 0.6 of its toe's reach ahead of the ankle
+  (in the double support before it, the stance foot's quiet-stance point); the capture point no longer lengthens a
+  high step.
+
+**Checked** (240 Hz, from standing 1 m short of the step, 0.6 m/s). The lead foot now lands on the platform 7.4 cm past
+the riser, its ankle 0.457 m up (0.45 standing there), the foot pitched 5.2° (`per05_380_lead_foot_lands_on_the_platform`,
+new). PER-05 itself still fails (`per05_climbs_the_380_step`, ignored): the rear foot lifts with the centre of mass
+0.46 m behind the lead ankle, and the body falls back off the step at about 3.2 s (before: forward onto the platform at
+about 3 s). The 180 mm stairs, the 480 mm refusal, the walks, slopes and every other person test as before.
+
+**Tried and dropped** (none kept; each traced at 0.6 m/s).
+- The capture point's goal at the nose during the lead swing (no hold-back): the hip came over the riser before the
+  foot and the lead leg heel-kicked onto the nose.
+- The stance knee lifting over the line from the rear ankle to the lead ankle (§441's lift with the pitch of the step
+  just taken), the rear foot waiting for the knee: with the hip 0.4 m behind the lead ankle the knee's extension pushed
+  the body back, and the lead foot slid forward on the platform.
+- The rear ankle carrying the moment, the centre of pressure allowed back to the rear heel, the lead ankle slack or
+  holding its shank 15° forward: the body drifted back, or sank as the slack lead ankle let the shank tip.
+- A quasi-static way over: the hips' midpoint on a minimum-jerk path from where they stood to 0.95 of a leg over the
+  lead ankle over 0.8–2 s, both legs solved from the hips on the path to their ankles and held to the pelvis (as
+  §449's seated legs), the weight shared by the centre of mass's place: the joints tracked within 10°, but the lead
+  foot rolled onto its toe and the body sank and fell back.
+- The geometry says why: with the hips over the rear ankle the rear leg is straight, any forward travel lowers the
+  hips, and with the centre of mass over the lead heel the hips stand about 0.3 m over the lead ankle, a knee bent
+  past the 120° the leg can carry from. A person takes this step with the trailing foot rising onto its toes
+  (plantarflexion pushing the hip up and forward), the trunk leaned well forward, and usually a hand on a rail.
+
+**Left.** The weight's transfer onto the lead foot: the rear foot's push-off onto its toes with the trunk leaned, or a
+three-point mount with a hand on a grab handle (§447's grasps; ISO 2867 asks handholds at access steps), which is
+PER-11 (a)'s step-in too. The descent of a high step is not asked (§448).
+
+**Estimates (no public source in hand):** the 0.25 m high face; the 2 cm face and step-up thresholds; the 1.4 m/s mean
+rise; the 4 cm hold over the nose; the 0.6 m hold-back, its 0.1 m shortest step and the 5 cm level; the hold at 0.6 of
+the toe's reach.

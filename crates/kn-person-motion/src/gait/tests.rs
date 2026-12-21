@@ -131,3 +131,41 @@ fn swing_clears_the_nose() {
     assert!(probes.iter().all(|c| *c >= super::swing::CLEARANCE - 1e-9), "{probes:?}");
     assert!((path.at(0.0) - from).length() < 1e-12 && (path.at(1.0) - to).length() < 1e-12);
 }
+
+/// A swing up a 380 mm step finds the riser's nose, asks a foot reaching it to stand over its level until the heel
+/// is past it, and counts the foot over the level only then; a level swing has no nose.
+#[test]
+fn swing_finds_a_step_up_nose() {
+    let step = |x: f64, _z: f64| if x >= 0.30 { 0.38 } else { 0.0 };
+    let ankle = SOLE.ankle.value();
+    let path =
+        SwingPath::over(DVec3::new(-0.2, ankle, 0.0), DVec3::new(0.6, 0.38 + ankle, 0.0), DVec3::X, &SOLE, &step);
+    let (at, level, face) = path.nose.expect("a nose");
+    assert!((face - 0.38).abs() < 1e-12 && path.high(), "{face}");
+    assert!((at.x - 0.30).abs() <= 0.011 && (level - 0.38).abs() < 1e-12, "{at:?} {level}");
+    // Toe short of the nose by more than the margin: free; reaching it: held over the level; heel past: free again.
+    let toe = SOLE.toe.value();
+    let heel = SOLE.heel.value();
+    assert!(path.over_nose(DVec3::new(0.30 - toe - 0.06, ankle, 0.0), &SOLE, 0.03).is_none());
+    let held = path.over_nose(DVec3::new(0.30 - toe - 0.02, ankle, 0.0), &SOLE, 0.03).expect("held");
+    assert!((held - (0.38 + ankle + 0.03)).abs() < 1e-12, "{held}");
+    assert!(!path.past_nose(DVec3::new(0.30, 0.38 + ankle, 0.0), &SOLE));
+    assert!(path.past_nose(DVec3::new(0.32 + heel, 0.38 + ankle, 0.0), &SOLE));
+    assert!(path.over_nose(DVec3::new(0.32 + heel, 0.38 + ankle, 0.0), &SOLE, 0.03).is_none());
+    let flat = |_x: f64, _z: f64| 0.0;
+    let level = SwingPath::over(DVec3::new(-0.2, ankle, 0.0), DVec3::new(0.6, ankle, 0.0), DVec3::X, &SOLE, &flat);
+    assert!(level.nose.is_none() && level.past_nose(DVec3::ZERO, &SOLE));
+    // The level swing keeps its cadence's time; the step up's foot rises 0.44 m or more, so it takes longer.
+    assert!((level.time(0.44) - 0.44).abs() < 1e-12);
+    let rise = path.apex - path.from.y;
+    assert!(rise > 0.44 && (path.time(0.44) - 2.0 * rise / super::swing::RISE_SPEED).abs() < 1e-12, "{rise}");
+    // Up a 10° slope there is no face, so no nose.
+    let slope = |x: f64, _z: f64| 0.176 * x;
+    let up = SwingPath::over(DVec3::new(0.0, ankle, 0.0), DVec3::new(0.6, 0.106 + ankle, 0.0), DVec3::X, &SOLE, &slope);
+    assert!(up.nose.is_none());
+    // A 180 mm stair's riser is no high step: its swing keeps the cadence's time.
+    let stair = |x: f64, _z: f64| if x >= 0.30 { 0.18 } else { 0.0 };
+    let tread =
+        SwingPath::over(DVec3::new(-0.2, ankle, 0.0), DVec3::new(0.5, 0.18 + ankle, 0.0), DVec3::X, &SOLE, &stair);
+    assert!(tread.nose.is_some() && !tread.high() && (tread.time(0.44) - 0.44).abs() < 1e-12);
+}

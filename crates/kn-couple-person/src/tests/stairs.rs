@@ -93,11 +93,12 @@ fn per05_climbs_180_stairs() {
 
 /// PER-05 in the world: walking at 0.6 m/s onto a 380 mm step (a truck's `step`; ISO 2867's limit is 400 mm) and a 2 m
 /// platform. The plan takes it as a walked step (§415); the person should come up onto the platform with the pelvis
-/// as on the stairs and no foot through the riser. Ignored (`docs/decisions.md` §448): the leading foot lands on the
-/// riser's edge, its ankle 9 cm short of it and the knee bent 125°, slides back off it, and the body falls on the
-/// platform at about 3 s; at 0.4, 0.5 and 0.8 m/s it falls too.
+/// as on the stairs and no foot through the riser. Ignored (`docs/decisions.md` §448, §468): the lead foot now lands
+/// whole and level on the platform, but the body, held over the rear foot while it swung, is not carried over the lead
+/// foot: the rear foot lifts with the centre of mass 0.46 m behind the lead ankle and the body falls back off the step
+/// at about 3.2 s.
 #[test]
-#[ignore = "PER-05's 380 mm step falls: the foot lands on the riser's edge (§448)"]
+#[ignore = "PER-05's 380 mm step: the lead foot lands, the body is not carried over it (§468)"]
 fn per05_climbs_the_380_step() {
     let (mut world, mut person) = standing_on(DVec3::Y);
     stand(&mut world, &mut person, 240);
@@ -118,4 +119,41 @@ fn per05_climbs_the_380_step() {
     assert!(person.refused_step().is_none());
     assert!(c.x > x0 + 0.3 && c.y - rise > 0.8, "{c:?}");
     assert!(w.lowest > 0.7 && w.clip < 0.005, "{} {}", w.lowest, w.clip);
+}
+
+/// PER-05's 380 mm step: the lead foot's touch counts as its footfall only once it stands over the platform, and its
+/// swing, slower than the cadence's and held over the nose, lands it whole on the platform, the foot within 10° of level
+/// (`docs/decisions.md` §468; measured 7.4 cm past the riser, pitched 5.2°;
+/// §448: it landed on the riser's edge, its ankle 9 cm short of the riser, the foot pitched toe down).
+#[test]
+fn per05_380_lead_foot_lands_on_the_platform() {
+    use kn_units::MetersPerSecond;
+    let (mut world, mut person) = standing_on(DVec3::Y);
+    stand(&mut world, &mut person, 240);
+    let (x0, rise) = (1.0, 0.38);
+    block(&mut world, x0, DVec3::new(2.0, rise, 2.0));
+    let ground = move |x: f64, z: f64| if x >= x0 && x < x0 + 2.0 && z.abs() < 1.0 { rise } else { 0.0 };
+    let heel = person.layout().heel_behind_ankle().value();
+    let feet = [Segment::FootLeft, Segment::FootRight].map(|s| person.body(s).expect("foot"));
+    let ankles = [kn_person_body::Joint::AnkleLeft, kn_person_body::Joint::AnkleRight];
+    let mut landed = None;
+    for _ in 0..(4 * 240) {
+        let before = person.footfalls();
+        let posture = person.walking_posture(&world, DVec3::X, MetersPerSecond::new(0.6), &ground);
+        person.hold(&mut world, &posture);
+        world.step();
+        if person.footfalls() > before {
+            // The foot that landed is the one higher than its standing height over the floor.
+            let up = (0..2).find(|i| person.ankle(&world, ankles[*i]).expect("ankle").y > rise);
+            if let Some(i) = up {
+                let at = person.ankle(&world, ankles[i]).expect("ankle");
+                let q = world.pose(feet[i]).expect("pose").rotation;
+                landed = Some((at, (q * DVec3::X).y.asin().to_degrees()));
+                break;
+            }
+        }
+    }
+    let (at, pitch) = landed.expect("a footfall on the platform");
+    eprintln!("lead ankle at ({:.3}, {:.3}), {:.3} m past the riser, foot pitched {pitch:.1}°", at.x, at.y, at.x - x0);
+    assert!(at.x - x0 >= heel && pitch.abs() < 10.0, "{at:?} {pitch}");
 }
