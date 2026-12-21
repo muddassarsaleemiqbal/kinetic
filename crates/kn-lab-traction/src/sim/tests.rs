@@ -3,7 +3,7 @@
 use kn_stress::traction::bench::flat::Specimen;
 
 use super::{Act, Kind, Lab, Monster, Rig, Station};
-use crate::{ground, props, rails};
+use crate::{cars, ground, props, rails};
 
 #[test]
 fn bench_one_takes_its_keys_and_draws_the_same_things_whatever_it_shows() {
@@ -49,6 +49,27 @@ fn bench_six_steps_through_its_scenes_and_sizes() {
 }
 
 #[test]
+fn bench_two_takes_its_vehicles_through_their_tests() {
+    let mut lab = Lab::new();
+    assert!(lab.act(Act::Bench(2)));
+    // Each test's own keys build it again, the others leave it: speed, wet, worn, ABS.
+    for keys in [[true, false, false, false], [false; 4], [false, true, true, true], [false; 4], [false; 4]] {
+        lab.build();
+        lab.frame();
+        assert!(!lab.rebuild && lab.rig.round().len() == 4 && lab.rig.rails().is_none());
+        let Rig::Cars(cars) = &lab.rig else { unreachable!() };
+        let (marks, cones) = cars::layout(cars);
+        assert!(marks.len() > 40);
+        // ISO 3888-2's lanes of 12, 11 and 12 m have a cone every 3 m or so on either side.
+        assert_eq!(cones.len(), if keys[0] { 2 * (5 + 5 + 5) } else { 0 });
+        assert_eq!([Act::More, Act::Ground, Act::Wear, Act::Puncture].map(|a| lab.act(a)), keys);
+        assert!(lab.act(Act::Sweep));
+    }
+    let kind = lab.garage.kind;
+    assert!(lab.act(Act::Next) && lab.garage.kind != kind);
+}
+
+#[test]
 fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
     let mut lab = Lab::new();
     assert!(lab.act(Act::Bench(5)));
@@ -57,7 +78,7 @@ fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
         assert_eq!(lab.railway.station, station);
         lab.frame();
         assert_eq!(lab.rig.views().len(), 1);
-        assert!(lab.rig.rails().is_some() && !lab.rig.axles().is_empty() && !lab.rebuild);
+        assert!(lab.rig.rails().is_some() && !lab.rig.round().is_empty() && !lab.rebuild);
         // The lone wheelset is built again at its new speed or tread; the others take their keys as they run.
         let built = [Act::More, Act::Ground, Act::Sweep, Act::Wear].map(|a| lab.act(a));
         assert_eq!(built, [station == Station::Sway, false, false, station == Station::Sway]);

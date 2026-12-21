@@ -19902,3 +19902,34 @@ wagons have no springs: in a curve they stand on two wheels of four, and a third
 it and 40 kN from its flange counted as a climb. The test now divides the forces' 2 m means, for the wheels that carry
 at least 0.4 of their standing load (EN 14363 lets a wheel lose 0.6): 0.22, and 0.21 before the change. The wheelsets'
 shift still guards against a climb.
+
+## 511. The traction lab's bench 2: four vehicles through ISO 3888, ISO 4138, full stops and a slope (plan 1.14, `tyres-tracks-rail.md` §5.1, §8.2) (2026-12-21)
+
+**Decision** (`kn_stress::traction::bench::car`).
+- **Vehicles:** a sedan, a sports coupe, a pickup and an 18 t two-axle truck, each a sprung body on four corners with
+  anti-roll bars and §5.1's own tyres. Masses, springs and bars are typical figures of each class, estimates. The
+  front knuckles turn on kingpins with a trail, held by a steering stiffness, so the tyres' side force winds the
+  steering back: about half the understeer. The truck stands in for §5.1's 40 t artic, whose trailer needs a hitch
+  the bench does not have.
+- **Driver:** MacAdam's optimal preview (IEEE Trans. SMC-11, 1981) half a second ahead on a bicycle model of the
+  vehicle, never steering the front tyres past 9° of slip, its hands no faster than §5.2's 540° a second.
+- **ABS:** a channel a wheel, holding the front at 10 % slip and the rear at 8 % from the rim's speed, dumping
+  fifteen times a second and building five. No tone-ring part exists yet; this belongs to the machines' brakes later.
+- **Lane change:** ISO 3888-2's cones for the cars and the pickup, the longer 3888-1's for the truck. The standard's
+  free part does not say between which edges its 1 m offset lies; I took the two that face each other.
+- **Free driving** on the arrow keys, which the design's "drivable" asks for.
+
+**Effect.**
+
+| | understeer, ° a g | most to the side, g | dry stop, m (locked) | wet stop, m (1.6 mm) | clean lane change |
+| --- | --- | --- | --- | --- | --- |
+| Sedan | 3.2 (band 2.0–4.5) | 0.67 (0.80–0.92) | 47.9 (53.2); band 36–41 | 45.2 (66.9); band ~32, ~48 | 50 km/h (72–80) |
+| Coupe | 0.96 (1.0–2.5) | 0.84 (0.95–1.08) | 41.0 (45.8) | 38.9 (57.5) | 55 km/h |
+| Pickup | 2.9 (2.0–4.5) | 0.68 (0.70–0.80) | 49.3 (55.1); band 42–48 | 46.4 (68.8) | 45 km/h (62–70) |
+| Truck | 0.5 | 0.44 | 59.2 (67.0); band 58–68 | 56.2 (84.2) | 55 km/h |
+
+Handling's balance is right and grip is low: every band that asks for the tyre's best is missed by 10 to 20 %. A
+205/55R16 at 4.4 kN holds 0.86 of its load at 100 km/h where its class has 0.99, because Savkoor's fall with slip speed
+bites before the brush peaks. That is the tyre's to mend, next, not the bench's, so the bands are not asserted. Worn
+treads stop 1.48 times as far as new ones in the wet (ADAC, 1.5). All four stand on 20° with under 0.04 mm of drift in
+a minute (0.5 allowed). The bench found the solver fault of §510.

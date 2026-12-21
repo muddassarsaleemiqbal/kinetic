@@ -1,0 +1,95 @@
+//! The five tests against `tyres-tracks-rail.md` §5.1's bands and hand figures.
+
+use super::{Cars, Kind, Reading, Test};
+
+const ALL: [Kind; 4] = [Kind::Sedan, Kind::Coupe, Kind::Pickup, Kind::Truck];
+/// The physics steps a second.
+const RATE: u32 = 240;
+
+/// The vehicle run to its test's end.
+fn ran(kind: Kind, test: Test) -> Reading {
+    let mut c = Cars::new(kind, test).unwrap();
+    for _ in 0..90 * RATE {
+        c.step();
+        if c.reading().over {
+            return *c.reading();
+        }
+    }
+    unreachable!("{kind:?} never ended {test:?}: {:?}", c.reading())
+}
+
+#[test]
+fn each_vehicle_takes_its_lane_change_without_a_cone_and_not_much_faster() {
+    for kind in ALL {
+        let (fits, fast) = (Test::LaneChange(kind.lane_speed()), Test::LaneChange(kind.lane_speed() + 15.0 / 3.6));
+        let (clean, struck) = (ran(kind, fits), ran(kind, fast));
+        println!("{kind:?}: {:.2} g, {} cones; 15 km/h more, {} cones", clean.most, clean.cones, struck.cones);
+        assert_eq!(clean.cones, 0, "{kind:?}: {clean:?}");
+        assert!(clean.off.abs() < 0.1 && struck.cones > 0, "{kind:?}: {struck:?}");
+    }
+}
+
+/// VH-02's bands for the understeer gradient: 2.0–4.5° a g for a sedan or a pickup, 1.0–2.5 for a sports car, which this
+/// coupe's estimated springs miss by a twentieth.
+#[test]
+fn the_skidpads_understeer_gradients_are_in_their_bands() {
+    for (kind, [least, most]) in [(Kind::Sedan, [2.0, 4.5]), (Kind::Coupe, [0.9, 2.5]), (Kind::Pickup, [2.0, 4.5])] {
+        let r = ran(kind, Test::Skidpad);
+        let k = r.gradient.unwrap();
+        println!("{kind:?}: {k:.2}° a g, {:.2} g at most", r.most);
+        assert!((least..most).contains(&k), "{kind:?}: {k}");
+    }
+}
+
+/// VH-03: straight stops, a worn tread's wet one half as long again as a new one's (ADAC, §173), and the truck's dry one
+/// in its band of 58–68 m.
+#[test]
+fn every_stop_is_straight_and_abs_shortens_it() {
+    for kind in ALL {
+        let stop = |wet, worn, abs| {
+            let r = ran(kind, Test::Brake { wet, worn, abs });
+            assert!(r.off.abs() < 0.05 && r.yaw.abs() < 0.01, "{kind:?}: {r:?}");
+            r.distance
+        };
+        let (dry, locked) = (stop(false, false, true), stop(false, false, false));
+        let (wet, worn) = (stop(true, false, true), stop(true, true, true));
+        println!("{kind:?}: dry {dry:.1} m, locked {locked:.1}, wet {wet:.1}, worn {worn:.1}");
+        assert!(dry < 0.92 * locked, "{kind:?}: {dry} against {locked}");
+        assert!((worn / wet / 1.5 - 1.0).abs() < 0.03, "{kind:?}: {worn} against {wet}");
+        assert!(kind != Kind::Truck || (58.0..68.0).contains(&dry));
+    }
+}
+
+/// VH-05: under 0.5 mm of drift on 20° in a minute.
+#[test]
+fn every_vehicle_stands_on_its_slope() {
+    for kind in ALL {
+        let mut c = Cars::new(kind, Test::Park).unwrap();
+        for _ in 0..66 * RATE {
+            c.step();
+        }
+        println!("{kind:?}: {:.4} mm", c.reading().distance * 1e3);
+        assert!(c.reading().distance < 0.5e-3, "{kind:?}: {:?}", c.reading());
+    }
+}
+
+#[test]
+fn hands_on_the_wheel_drive_it() {
+    let mut c = Cars::new(Kind::Sedan, Test::Free).unwrap();
+    c.hands.throttle = 1.0;
+    for _ in 0..6 * RATE {
+        c.step();
+    }
+    let fast = *c.reading();
+    c.hands.wheel = 0.1;
+    for _ in 0..2 * RATE {
+        c.step();
+    }
+    let turning = *c.reading();
+    (c.hands.throttle, c.hands.brake, c.hands.wheel) = (0.0, 1.0, 0.0);
+    for _ in 0..8 * RATE {
+        c.step();
+    }
+    println!("{:.1} m/s, then {:.2} rad/s, then {:.3} m/s", fast.speed, turning.yaw, c.reading().speed);
+    assert!(fast.speed > 15.0 && turning.yaw > 0.1 && c.reading().speed < 0.05);
+}

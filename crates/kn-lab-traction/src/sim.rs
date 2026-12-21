@@ -7,16 +7,19 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_rail_network::Network;
+use kn_stress::traction::bench::car::Cars;
 use kn_stress::traction::bench::flat::{FlatTrack, Ground, Specimen, Sweep};
 use kn_terrain_world::World as Soil;
 
 use crate::look::Drawn;
 
+mod cars;
 mod monster;
 mod railway;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use cars::{Garage, lines as car_lines};
 pub(crate) use monster::{Kind, Limits, Monster};
 #[cfg(test)]
 pub(crate) use railway::Station;
@@ -32,19 +35,19 @@ const CHECKED: u32 = 30;
 pub(crate) enum Act {
     /// A bench by its number.
     Bench(u8),
-    /// The next tyre (bench 1), station (bench 5) or scene (bench 6).
+    /// The next tyre (bench 1), vehicle (bench 2), station (bench 5) or scene (bench 6).
     Next,
-    /// The belt slower or faster (bench 1); less or more speed, push or tractive effort (bench 5); the scene smaller
+    /// The belt slower or faster (bench 1); the lane change's speed (bench 2); less or more speed, push or tractive effort (bench 5); the scene smaller
     /// or larger (bench 6).
     Less,
     More,
-    /// The next ground, the next sweep (bench 1); the sand or the grease, the turnout's blades (bench 5).
+    /// The next ground, the next sweep (bench 1); a wet road, the next test (bench 2); the sand or the grease, the turnout's blades (bench 5).
     Ground,
     Sweep,
     /// Air out of the tyre, or in (bench 1).
     Deflate,
     Inflate,
-    /// A nail, a worn tread (bench 1, and bench 5's treads).
+    /// A nail, a worn tread (bench 1, and bench 5's treads); ABS and worn treads (bench 2).
     Puncture,
     Wear,
     /// The determinism check (bench 6).
@@ -53,10 +56,21 @@ pub(crate) enum Act {
     Rebuild,
 }
 
+/// What a round body is drawn as.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Round {
+    /// A rail wheelset on its axle.
+    Wheelset,
+    /// A tyre on its rim: its free radius and its width, m.
+    Tyre([f64; 2]),
+}
+
 /// The bench on the stand.
 pub(crate) enum Rig {
     /// Bench 1.
     Tyre(Box<FlatTrack>),
+    /// Bench 2.
+    Cars(Box<Cars>),
     /// Bench 5.
     Railway(Box<Railway>),
     /// Bench 6.
@@ -76,6 +90,7 @@ impl Rig {
     /// Its worlds, to draw.
     pub(crate) fn views(&self) -> Vec<View<'_>> {
         match self {
+            Self::Cars(c) => vec![View { world: c.world(), aside: DVec3::ZERO, soil: None }],
             Self::Railway(r) => vec![r.view()],
             Self::Monster(m) => m.views(),
             Self::Tyre(_) | Self::Broken => Vec::new(),
@@ -85,6 +100,7 @@ impl Rig {
     /// Where its first machine is, for the camera.
     pub(crate) fn subject(&self) -> Option<DVec3> {
         match self {
+            Self::Cars(c) => Some(c.at()),
             Self::Railway(r) => Some(r.subject()),
             Self::Monster(m) => m.subject(),
             Self::Tyre(_) | Self::Broken => None,
@@ -96,15 +112,17 @@ impl Rig {
         match self {
             Self::Railway(r) => Some(r.rails()),
             Self::Monster(m) => m.rails(),
-            Self::Tyre(_) | Self::Broken => None,
+            Self::Tyre(_) | Self::Cars(_) | Self::Broken => None,
         }
     }
 
-    /// The bodies that are wheelsets, drawn as their wheels.
-    pub(crate) fn axles(&self) -> Vec<BodyId> {
+    /// The bodies that are wheels, each drawn as what it is.
+    pub(crate) fn round(&self) -> Vec<(BodyId, Round)> {
+        let sets = |axles: Vec<BodyId>| axles.into_iter().map(|b| (b, Round::Wheelset)).collect();
         match self {
-            Self::Railway(r) => r.axles(),
-            Self::Monster(m) => m.axles(),
+            Self::Cars(c) => c.wheels().into_iter().map(|(b, size)| (b, Round::Tyre(size))).collect(),
+            Self::Railway(r) => sets(r.axles()),
+            Self::Monster(m) => sets(m.axles()),
             Self::Tyre(_) | Self::Broken => Vec::new(),
         }
     }
@@ -130,6 +148,8 @@ pub(crate) struct Lab {
     pub(crate) bench: u8,
     /// Bench 1's setting.
     pub(crate) tyre: (Specimen, Ground, Sweep),
+    /// Bench 2's setting.
+    pub(crate) garage: Garage,
     /// Bench 5's setting.
     pub(crate) railway: Setting,
     /// Bench 6's scene, and its size as a step of its sizes.
@@ -149,6 +169,7 @@ impl Lab {
         let mut lab = Self {
             bench: 1,
             tyre: Default::default(),
+            garage: Garage::default(),
             railway: Setting::default(),
             scene: (Kind::Crawlers, 0),
             rig: Rig::Broken,
@@ -166,6 +187,7 @@ impl Lab {
         let (specimen, ground, sweep) = self.tyre;
         self.rig = match self.bench {
             1 => FlatTrack::new(specimen, ground, sweep).map(|r| Rig::Tyre(Box::new(r))),
+            2 => self.garage.build().map(|c| Rig::Cars(Box::new(c))),
             5 => Railway::new(&self.railway).map(|r| Rig::Railway(Box::new(r))),
             _ => Monster::new(self.scene.0, self.scene.1).map(|m| Rig::Monster(Box::new(m))),
         }
@@ -177,7 +199,7 @@ impl Lab {
     /// Does what a key asks; returns whether the bench must be built again.
     pub(crate) fn act(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
-            (Act::Bench(n @ (1 | 5 | 6)), _) => {
+            (Act::Bench(n @ (1 | 2 | 5 | 6)), _) => {
                 let new = self.bench != n;
                 self.bench = n;
                 new
@@ -205,6 +227,7 @@ impl Lab {
                 }
                 false
             }
+            (_, Rig::Cars(_)) => self.garage.act(act),
             (_, Rig::Railway(rig)) => rig.act(act, &mut self.railway),
             (Act::Next, Rig::Monster(_)) => {
                 self.scene = (self.scene.0.next(), 0);
@@ -227,12 +250,17 @@ impl Lab {
         }
     }
 
-    /// One frame, timed. A run on bench 5 that is over is asked to be built again.
+    /// One frame, timed. A run on bench 2 or 5 that is over is asked to be built again.
     pub(crate) fn frame(&mut self) {
         let start = Instant::now();
         let frame = match &mut self.rig {
             Rig::Tyre(rig) => {
                 rig.frame();
+                let ms = start.elapsed().as_secs_f64() * 1e3;
+                Frame { traction: ms, total: ms }
+            }
+            Rig::Cars(cars) => {
+                self.rebuild |= cars::frame(cars);
                 let ms = start.elapsed().as_secs_f64() * 1e3;
                 Frame { traction: ms, total: ms }
             }
@@ -255,6 +283,7 @@ impl Lab {
 pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     for (key, act) in [
         (KeyCode::Digit1, Act::Bench(1)),
+        (KeyCode::Digit2, Act::Bench(2)),
         (KeyCode::Digit5, Act::Bench(5)),
         (KeyCode::Digit6, Act::Bench(6)),
         (KeyCode::Tab, Act::Next),
@@ -272,6 +301,14 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         if keys.just_pressed(key) && lab.act(act) {
             lab.rebuild = true;
         }
+    }
+}
+
+/// The arrow keys held, as the hands that drive bench 2's vehicle.
+pub(crate) fn drive(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
+    if let Rig::Cars(cars) = &mut lab.rig {
+        let held = [KeyCode::ArrowLeft, KeyCode::ArrowRight, KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::KeyB];
+        cars.hands = cars::hands(held.map(|k| keys.pressed(k)));
     }
 }
 

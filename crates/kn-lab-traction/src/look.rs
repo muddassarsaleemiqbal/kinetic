@@ -11,7 +11,7 @@ use kn_shell::draw::{f32_of, shape_mesh};
 use kn_stress::traction::train::profile::RADIUS;
 
 use crate::palette;
-use crate::sim::{Lab, Rig};
+use crate::sim::{Lab, Rig, Round};
 
 /// The largest body drawn, m³: grounds and roads are left out.
 const DRAWN: f64 = 1e5;
@@ -19,8 +19,12 @@ const DRAWN: f64 = 1e5;
 const FRAME: Vec3 = Vec3::new(4.0, 7.0, 16.0);
 /// How far bench 5's lone wheelset is framed from, m.
 const NEAR: Vec3 = Vec3::new(3.2, 1.6, 3.4);
+/// How far bench 2's vehicle is framed from, m.
+const BESIDE: Vec3 = Vec3::new(-7.0, 4.5, 9.0);
 /// Worn wheel steel.
 const WHEELS: [u8; 3] = [92, 88, 86];
+/// A tyre's.
+const RUBBER: [u8; 3] = [44, 44, 48];
 
 /// A drawn thing, cleared with the bench: a body of one of its worlds, or something else.
 #[derive(Component)]
@@ -122,6 +126,17 @@ fn wheelset_mesh() -> Mesh {
     mesh
 }
 
+/// A tyre `radius` and `wide` on its rim, about its own `z`, a bar across either face so that its turning shows.
+fn tyre_mesh([radius, wide]: [f32; 2]) -> Mesh {
+    let lie = Quat::from_rotation_x(core::f32::consts::FRAC_PI_2);
+    let mut mesh = Cylinder::new(radius, wide).mesh().resolution(40).build().rotated_by(lie);
+    for side in [1.0, -1.0] {
+        let bar = Cuboid::new(1.3 * radius, 0.2 * radius, 0.03);
+        let _ = mesh.merge(&Mesh::from(bar).translated_by(Vec3::Z * side * 0.5 * wide));
+    }
+    mesh
+}
+
 /// Draws every body of a bench just built, and frames it.
 pub(crate) fn draw(
     mut commands: Commands,
@@ -135,8 +150,9 @@ pub(crate) fn draw(
     if lab.drawn {
         return;
     }
-    let axles = lab.rig.axles();
-    let wheels = (!axles.is_empty()).then(|| meshes.add(wheelset_mesh()));
+    let round = lab.rig.round();
+    let alone = matches!(round.as_slice(), [(_, Round::Wheelset)]);
+    let mut wheels: Vec<(Round, Handle<Mesh>)> = Vec::new();
     for (n, view) in lab.rig.views().iter().enumerate() {
         let world = view.world;
         for body in world.bodies() {
@@ -145,14 +161,25 @@ pub(crate) fn draw(
                 continue;
             };
             // A lone wheelset is seen without the load on its boxes, which would hide it.
-            if shape.volume().value() > DRAWN || (axles.len() == 1 && !axles.contains(&body)) {
+            if shape.volume().value() > DRAWN || (alone && !round.iter().any(|(b, _)| *b == body)) {
                 continue;
             }
-            let wheels = wheels.as_ref().filter(|_| axles.contains(&body));
-            let (mesh, rgb) = wheels.map_or_else(
-                || (looks.mesh(&mut meshes, shape), palette::body(material.density.value())),
-                |w| (w.clone(), WHEELS),
-            );
+            let kind = round.iter().find(|(b, _)| *b == body).map(|(_, kind)| *kind);
+            let (mesh, rgb) = match kind {
+                None => (looks.mesh(&mut meshes, shape), palette::body(material.density.value())),
+                Some(kind) => {
+                    let made = wheels.iter().find(|(k, _)| *k == kind).map(|(_, h)| h.clone());
+                    let mesh = made.unwrap_or_else(|| {
+                        let h = meshes.add(match kind {
+                            Round::Wheelset => wheelset_mesh(),
+                            Round::Tyre(size) => tyre_mesh(size.map(f32_of)),
+                        });
+                        wheels.push((kind, h.clone()));
+                        h
+                    });
+                    (mesh, if kind == Round::Wheelset { WHEELS } else { RUBBER })
+                }
+            };
             commands.spawn((
                 Drawn(Some((n, body))),
                 Mesh3d(mesh),
@@ -166,7 +193,11 @@ pub(crate) fn draw(
             let r = f32_of(rig.wheel().size[0]);
             flyer.aim(&mut t, Vec3::new(3.0 + r, 1.0 + 2.0 * r, 2.2 + 3.0 * r), Vec3::new(0.0, r, 0.0));
         } else if let Some(p) = lab.rig.subject() {
-            let from = if axles.len() == 1 { NEAR } else { FRAME };
+            let from = match lab.rig {
+                Rig::Cars(_) => BESIDE,
+                _ if alone => NEAR,
+                _ => FRAME,
+            };
             flyer.aim(&mut t, p.as_vec3() + from, p.as_vec3());
         }
     }

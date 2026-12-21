@@ -1,0 +1,463 @@
+//! The five tests run and read.
+
+use kn_couple_traction::{Plane, Tyre};
+use kn_math::DVec3;
+use kn_physics::{BodyId, Pose, World};
+use kn_tyre::thermal::{LEGAL_DEPTH, Tread};
+use kn_tyre::wet;
+use kn_units::{Meters, MetersPerSecond, NewtonMeters, Pascals, Radians};
+
+use super::build::Car;
+use super::course::{Lane, RADIUS, lanes, line};
+use super::design::Kind;
+use super::driver::{Bicycle, Channel, LOCK, turned};
+
+const G: f64 = 9.806_65;
+/// How long a test rolls or stands before it begins, s: a vehicle set down has settled on its springs.
+const SETTLE: f64 = 1.5;
+/// The skidpad: its speed at the start, m/s, how fast that rises, m/s², and how far off the circle ends it, m.
+const PAD: (f64, f64, f64) = (6.0, 0.25, 1.5);
+/// The band of side acceleration its understeer gradient is read over, g: the straight part of ISO 4138's curve.
+const LINEAR: [f64; 2] = [0.1, 0.4];
+/// How long after its test is over a vehicle is left before it must be started again, s.
+const AFTER: f64 = 3.0;
+/// The water on a wet road, m.
+const WATER: f64 = 0.001;
+/// Each brake's torque at a full pedal: this many times what would lock its wheel at rest.
+const STRONG: f64 = 1.6;
+/// A held speed's pull, N a kg for each m/s off it.
+const HOLD: f64 = 1.5;
+/// A body leaning this far has rolled over, rad.
+const OVER: f64 = 0.8;
+/// The park's slope, rad.
+const SLOPE: f64 = 20.0 * core::f64::consts::PI / 180.0;
+
+/// A test.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Test {
+    /// ISO 3888-2's lane change, entered at so many m/s.
+    LaneChange(f64),
+    /// ISO 4138's circle.
+    #[default]
+    Skidpad,
+    /// A full stop.
+    Brake {
+        /// From 80 km/h on a wet road, or from 100 on a dry one.
+        wet: bool,
+        /// On treads at the legal limit, or new ones.
+        worn: bool,
+        /// With ABS, or its wheels left to lock.
+        abs: bool,
+    },
+    /// Standing braked on 20°.
+    Park,
+    /// Driven by hand.
+    Free,
+}
+
+/// The driver's hands and feet in free driving, each 0 to 1, and the wheel −1 (right) to 1 (left).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hands {
+    /// The wheel.
+    pub wheel: f64,
+    /// The throttle.
+    pub throttle: f64,
+    /// The brake.
+    pub brake: f64,
+    /// Whether the throttle drives it backward.
+    pub back: bool,
+}
+
+/// What a vehicle shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Reading {
+    /// Seconds since its test began, nothing while it settles.
+    pub time: f64,
+    /// Its speed, m/s.
+    pub speed: f64,
+    /// The front wheels' steer asked, rad to the left.
+    pub steer: f64,
+    /// Its side acceleration, g, to the left.
+    pub lateral: f64,
+    /// The most so far, whichever way.
+    pub most: f64,
+    /// Its yaw rate, rad/s to the left.
+    pub yaw: f64,
+    /// The angle between its heading and its centre's path, rad.
+    pub slide: f64,
+    /// Its body's lean, rad, positive to the right.
+    pub roll: f64,
+    /// Each tyre's load, N.
+    pub loads: [f64; 4],
+    /// Each wheel's slip ratio, braking positive.
+    pub slips: [f64; 4],
+    /// The cones struck.
+    pub cones: usize,
+    /// How far it is off its line, m.
+    pub off: f64,
+    /// How far it has come along its test, m; on the slope, how far it has crept, m.
+    pub distance: f64,
+    /// The understeer gradient, degrees a g, once the circle's straight part has been driven.
+    pub gradient: Option<f64>,
+    /// Whether its test is over.
+    pub over: bool,
+}
+
+/// A vehicle at its test.
+pub struct Cars {
+    kind: Kind,
+    test: Test,
+    car: Car,
+    clock: f64,
+    steer: f64,
+    channels: [Channel; 4],
+    learnt: Bicycle,
+    lanes: [Lane; 3],
+    struck: Vec<usize>,
+    /// The driver's hands in free driving.
+    pub hands: Hands,
+    start: DVec3,
+    /// The circle's sums for its gradient's line: count, a, δ, a², aδ.
+    sums: [f64; 5],
+    ended: Option<f64>,
+    reading: Reading,
+}
+
+impl Cars {
+    /// `kind` set to begin `test`. `None` if it cannot be built.
+    #[must_use]
+    pub fn new(kind: Kind, test: Test) -> Option<Self> {
+        let speed = match test {
+            Test::LaneChange(v) => v,
+            Test::Skidpad => PAD.0,
+            Test::Brake { wet, .. } => {
+                if wet {
+                    80.0 / 3.6
+                } else {
+                    100.0 / 3.6
+                }
+            }
+            Test::Park | Test::Free => 0.0,
+        };
+        let design = kind.design();
+        let car = Car::new(design, if test == Test::Park { SLOPE } else { 0.0 }, speed)?;
+        let learnt = car.learnt();
+        Some(Self {
+            kind,
+            test,
+            start: car.pose().position,
+            car,
+            clock: 0.0,
+            steer: 0.0,
+            channels: [Channel(1.0); 4],
+            learnt,
+            lanes: lanes(design.size[2], kind == Kind::Truck),
+            struck: Vec::new(),
+            hands: Hands::default(),
+            sums: [0.0; 5],
+            ended: None,
+            reading: Reading::default(),
+        })
+    }
+
+    /// The vehicle and its test.
+    #[must_use]
+    pub const fn setting(&self) -> (Kind, Test) {
+        (self.kind, self.test)
+    }
+
+    /// The vehicle's middle where the lane change's `x` is nought: it rolls up to it while it settles.
+    fn run_up(&self) -> f64 {
+        match self.test {
+            Test::LaneChange(v) => v * SETTLE,
+            _ => 0.0,
+        }
+    }
+
+    /// One 240 Hz step. True once its test has been over long enough to be started again.
+    pub fn step(&mut self) -> bool {
+        let dt = self.car.world.settings().step.value();
+        let begun = self.clock >= SETTLE;
+        self.clock += dt;
+        // Set down on a slope, a vehicle rocks on its springs for longer before it stands where it is to stay.
+        let stood = self.test == Test::Park && self.clock < 2.0 * SETTLE + AFTER;
+        if (self.clock >= SETTLE && !begun) || stood {
+            self.start = self.car.pose().position;
+        }
+        let (pose, [v, _]) = (self.car.pose(), self.car.motion());
+        let speed = v.dot(pose.rotation * DVec3::X);
+        self.steer(&pose, speed, dt);
+        self.pedals(speed, begun, dt);
+        let (wet, worn) = match self.test {
+            Test::Brake { wet, worn, .. } => (wet, worn),
+            _ => (false, false),
+        };
+        let slope = if self.test == Test::Park { SLOPE } else { 0.0 };
+        let _ = self.car.step(|t| road(t, (wet, worn), speed, slope));
+        self.read(begun, dt);
+        self.ended.is_some_and(|at| self.clock - at > AFTER)
+    }
+
+    /// Turns the wheel: a driver's towards the line of the test, or the hands' that hold it.
+    fn steer(&mut self, pose: &Pose, speed: f64, dt: f64) {
+        let asked = match self.test {
+            Test::Free => self.hands.wheel * LOCK,
+            Test::Park => 0.0,
+            Test::LaneChange(_) | Test::Skidpad | Test::Brake { .. } => self.preview(pose, speed),
+        };
+        self.steer = turned(self.steer, asked, dt);
+        self.car.steer(self.steer);
+    }
+
+    /// The steer that follows the test's line.
+    fn preview(&self, pose: &Pose, speed: f64) -> f64 {
+        let (ahead, left) = (pose.rotation * DVec3::X, pose.rotation * -DVec3::Z);
+        let [v, w] = self.car.motion();
+        let at = pose.position;
+        let width = (self.car.design.size[2], self.kind == Kind::Truck);
+        // The line's point about `d` on, seen from the vehicle: how far to its left.
+        let line = |d: f64| {
+            let to = match self.test {
+                Test::Skidpad => {
+                    // The circle's centre is a radius to the start's left.
+                    let centre = DVec3::new(0.0, 0.0, -RADIUS);
+                    let out = at - centre;
+                    let round = libm::atan2(-out.z, out.x) + d / RADIUS;
+                    centre + DVec3::new(libm::cos(round), 0.0, -libm::sin(round)) * RADIUS
+                }
+                Test::LaneChange(_) => {
+                    let x = at.x + d * ahead.x;
+                    DVec3::new(x, 0.0, line(&self.lanes, width, x - self.run_up()))
+                }
+                _ => DVec3::new(at.x + d * ahead.x, 0.0, 0.0),
+            };
+            (to - at).dot(left)
+        };
+        self.learnt.preview(speed, [v.dot(left), w.dot(DVec3::Y)], line)
+    }
+
+    /// Works the pedals.
+    fn pedals(&mut self, speed: f64, begun: bool, dt: f64) {
+        let mass = self.car.design.mass;
+        let hold = |asked: f64| HOLD * mass * (asked - speed);
+        let (push, brake) = match self.test {
+            Test::LaneChange(v) => (if begun { 0.0 } else { hold(v) }, 0.0),
+            Test::Skidpad if self.ended.is_some() => (0.0, 0.0),
+            Test::Skidpad => (hold(PAD.0 + PAD.1 * (self.clock - SETTLE).max(0.0)), 0.0),
+            Test::Brake { wet, .. } => {
+                if begun {
+                    (0.0, 1.0)
+                } else {
+                    (hold(if wet { 80.0 / 3.6 } else { 100.0 / 3.6 }), 0.0)
+                }
+            }
+            Test::Park => (0.0, 1.0),
+            Test::Free => {
+                let way = if self.hands.back { -0.3 } else { 1.0 };
+                (self.hands.throttle * way * mass * G, self.hands.brake)
+            }
+        };
+        let power = self.car.design.power / speed.abs().max(1.0);
+        // No more than its engine gives, and no more than half its weight.
+        let push = push.clamp(-power, power).clamp(-0.5 * mass * G, 0.5 * mass * G);
+        let radius = self.car.corners.get(2).map_or(0.3, |c| c.tyre.size().free.value());
+        self.car.drive(push * radius);
+        let abs = !matches!(self.test, Test::Brake { abs: false, .. } | Test::Park);
+        for n in 0..self.car.corners.len() {
+            let rim = self.car.rim(n);
+            let front = self.car.design.brakes;
+            let share = if n < 2 { front } else { 1.0 - front };
+            let (Some(c), Some(channel)) = (self.car.corners.get_mut(n), self.channels.get_mut(n)) else { continue };
+            let full = STRONG * 0.5 * share * mass * G * c.tyre.size().free.value();
+            let pass = if abs && brake > 0.0 { channel.pass(n < 2, [rim, speed], dt) } else { 1.0 };
+            c.tyre.set_brake(NewtonMeters::new(full * brake * pass));
+        }
+    }
+
+    /// Reads the vehicle after its step.
+    fn read(&mut self, begun: bool, dt: f64) {
+        let (pose, [v, w]) = (self.car.pose(), self.car.motion());
+        let ahead = pose.rotation * DVec3::X;
+        let left = pose.rotation * -DVec3::Z;
+        let speed = v.length();
+        let yaw = w.dot(DVec3::Y);
+        let force: f64 = self.car.corners.iter().map(|c| across(&c.tyre, &self.car.world, left)).sum();
+        let lateral = force / (self.car.design.mass * G);
+        let r = &mut self.reading;
+        r.time = (self.clock - SETTLE).max(0.0);
+        r.speed = speed;
+        r.steer = self.steer;
+        r.lateral += (lateral - r.lateral) * (dt / 0.1);
+        if begun {
+            r.most = r.most.max(r.lateral.abs());
+        }
+        r.yaw = yaw;
+        r.slide = if speed > 1.0 { libm::atan2(v.dot(left), v.dot(ahead)) } else { 0.0 };
+        r.roll = -libm::asin((pose.rotation * DVec3::Z).y.clamp(-1.0, 1.0));
+        for (n, c) in self.car.corners.iter().enumerate() {
+            if let (Some(load), Some(slip)) = (r.loads.get_mut(n), r.slips.get_mut(n)) {
+                *load = c.tyre.load().value();
+                *slip = if speed > 1.0 { 1.0 - self.car.rim(n) / v.dot(ahead) } else { 0.0 };
+            }
+        }
+        if begun && self.ended.is_none() {
+            self.follow(&pose, speed);
+        }
+    }
+
+    /// Follows the test: how far, how near its line, and whether it is over.
+    fn follow(&mut self, pose: &Pose, speed: f64) {
+        let gone = pose.position - self.start;
+        let over = match self.test {
+            Test::LaneChange(_) => {
+                self.cones(pose);
+                let x = pose.position.x - self.run_up();
+                self.reading.off =
+                    pose.position.z - line(&self.lanes, (self.car.design.size[2], self.kind == Kind::Truck), x);
+                self.reading.distance = x;
+                self.lanes.last().is_some_and(|l| x > l.along[1] + self.car.design.size[0])
+            }
+            Test::Skidpad => {
+                let out = pose.position - DVec3::new(0.0, 0.0, -RADIUS);
+                self.reading.off = libm::hypot(out.x, out.z) - RADIUS;
+                self.reading.distance += speed * self.car.world.settings().step.value();
+                self.gradient(speed);
+                self.reading.off.abs() > PAD.2 && self.reading.time > 2.0
+            }
+            Test::Brake { .. } => {
+                self.reading.distance = gone.length();
+                self.reading.off = pose.position.z;
+                speed < 0.05
+            }
+            Test::Park => {
+                self.reading.distance = gone.length();
+                false
+            }
+            Test::Free => {
+                self.reading.distance = gone.length();
+                false
+            }
+        };
+        let over = over || self.reading.roll.abs() > OVER;
+        if over {
+            self.ended = Some(self.clock);
+        }
+        self.reading.over = over;
+    }
+
+    /// Adds this step to the circle's line of steer beyond Ackermann against side acceleration, and reads its slope.
+    fn gradient(&mut self, speed: f64) {
+        let d = self.car.design;
+        let r = &mut self.reading;
+        let a = r.yaw * speed / G;
+        let extra = r.steer - if speed > 0.1 { d.wheelbase * r.yaw / speed } else { 0.0 };
+        if (LINEAR[0]..LINEAR[1]).contains(&a) {
+            for (sum, add) in self.sums.iter_mut().zip([1.0, a, extra, a * a, a * extra]) {
+                *sum += add;
+            }
+        } else if a >= LINEAR[1] && r.gradient.is_none() {
+            let [n, x, y, xx, xy] = self.sums;
+            let spread = n * xx - x * x;
+            if spread > 0.0 {
+                r.gradient = Some(((n * xy - x * y) / spread).to_degrees());
+            }
+        }
+    }
+
+    /// Counts the cones the body's sides have crossed.
+    fn cones(&mut self, pose: &Pose) {
+        let [l, _, w] = self.car.design.size;
+        let up = self.run_up();
+        let middle = DVec3::new(-(self.car.design.front - 0.5) * self.car.design.wheelbase, 0.0, 0.0);
+        let mut n = 0;
+        for lane in &self.lanes {
+            for [x, z] in lane.cones() {
+                // The cone in the body's own frame.
+                let at = pose.rotation.inverse() * (DVec3::new(x + up, pose.position.y, z) - pose.position) - middle;
+                if at.x.abs() < 0.5 * l && at.z.abs() < 0.5 * w && !self.struck.contains(&n) {
+                    self.struck.push(n);
+                }
+                n += 1;
+            }
+        }
+        // A corner that has gone round the end of a row and is outside its lane has taken it too.
+        for x in [-0.5, 0.5] {
+            for z in [-0.5, 0.5] {
+                let corner = pose.position + pose.rotation * (middle + DVec3::new(x * l, 0.0, z * w));
+                let at = [corner.x - up, corner.z];
+                if self.lanes.iter().any(|lane| lane.outside(at)) && self.struck.is_empty() {
+                    self.struck.push(usize::MAX);
+                }
+            }
+        }
+        self.reading.cones = self.struck.len();
+    }
+
+    /// What it shows.
+    #[must_use]
+    pub const fn reading(&self) -> &Reading {
+        &self.reading
+    }
+
+    /// The world, to draw.
+    #[must_use]
+    pub const fn world(&self) -> &World {
+        &self.car.world
+    }
+
+    /// Its wheels' bodies with each tyre's free radius and width, to draw them.
+    #[must_use]
+    pub fn wheels(&self) -> Vec<(BodyId, [f64; 2])> {
+        let size = |t: &Tyre| [t.size().free.value(), t.size().width.value()];
+        self.car.corners.iter().map(|c| (c.tyre.wheel(), size(&c.tyre))).collect()
+    }
+
+    /// The lane change's lanes and how far along `x` they are moved; nothing in another test.
+    #[must_use]
+    pub fn cones_at(&self) -> Option<([Lane; 3], f64)> {
+        matches!(self.test, Test::LaneChange(_)).then(|| (self.lanes, self.run_up()))
+    }
+
+    /// The skidpad's radius, its centre that far to the start's left; nothing in another test.
+    #[must_use]
+    pub fn circle(&self) -> Option<f64> {
+        (self.test == Test::Skidpad).then_some(RADIUS)
+    }
+
+    /// The road's slope, rad, rising toward `+x`.
+    #[must_use]
+    pub fn slope(&self) -> f64 {
+        if self.test == Test::Park { SLOPE } else { 0.0 }
+    }
+
+    /// Where it is.
+    #[must_use]
+    pub fn at(&self) -> DVec3 {
+        self.car.pose().position
+    }
+}
+
+/// The road's side force on a tyre, along `left`, N.
+fn across(tyre: &Tyre, world: &World, left: DVec3) -> f64 {
+    let Some(pose) = world.pose(tyre.wheel()) else { return 0.0 };
+    // The wheel's axle is its own z; ahead is up × axle, and its rows run along ahead and across `ahead × up`.
+    let axle = pose.rotation * DVec3::Z;
+    let ahead = DVec3::Y.cross(axle).try_normalize().unwrap_or(DVec3::X);
+    let [fx, fy] = tyre.force().map(|f| f.value());
+    (ahead * fx + ahead.cross(DVec3::Y) * fy).dot(left)
+}
+
+/// The road under a tyre at `speed`: dry asphalt, or wet, as its tread and pressure leave it.
+fn road(tyre: &Tyre, (wet, worn): (bool, bool), speed: f64, slope: f64) -> Plane {
+    let mut plane = Plane::slope(Radians::new(slope));
+    if wet {
+        let size = tyre.size();
+        let mut tread = Tread::new(size.tread_depth, 0.0);
+        if worn {
+            tread.depth = LEGAL_DEPTH;
+        }
+        let gauge = Pascals::new(size.placard.value());
+        plane.road.grip = wet::grip(&tread, Meters::new(WATER), gauge, MetersPerSecond::new(speed));
+    }
+    plane
+}

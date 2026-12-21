@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use kn_shell::camera;
 
-use crate::{ground, look, panel, props, rails, sim};
+use crate::{cars, ground, look, panel, props, rails, sim};
 
 /// The traction lab.
 pub struct TractionLabPlugin;
@@ -20,8 +20,9 @@ impl Plugin for TractionLabPlugin {
                 (
                     camera::fly,
                     sim::keys,
+                    sim::drive,
                     sim::rebuild,
-                    (rails::draw, props::draw, look::draw).chain(),
+                    (cars::draw, rails::draw, props::draw, look::draw).chain(),
                     sim::step,
                     look::sync,
                     props::sync,

@@ -1,0 +1,20 @@
+//! Bench 2, vehicles (`tyres-tracks-rail.md` §8.2; the cases of §5.1): a sedan, a sports coupe, a pickup and a loaded
+//! truck, each four of its own tyres under a sprung body ([`Kind`]), driven through five tests ([`Test`]):
+//!
+//! - **Lane change** (VH-01, ISO 3888-2): in at speed, foot off, through three coned lanes.
+//! - **Skidpad** (VH-02, ISO 4138): round 50 m, ever faster, until it no longer holds the circle.
+//! - **Braking** (VH-03): from 100 km/h dry or 80 km/h on wet asphalt, on new or worn treads, with ABS or locked.
+//! - **Park** (VH-05): braked on a 20° slope.
+//! - **Free driving**: the pedals and the wheel are whoever's holding the keys.
+
+mod build;
+mod course;
+mod design;
+mod driver;
+mod run;
+#[cfg(test)]
+mod tests;
+
+pub use course::{Lane, lanes};
+pub use design::Kind;
+pub use run::{Cars, Hands, Reading, Test};

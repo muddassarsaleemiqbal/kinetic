@@ -1,0 +1,178 @@
+//! Bench 2's vehicles and tests: what a key does to each, its frame, and what it shows.
+
+use kn_stress::traction::bench::car::{Cars, Hands, Kind, Test};
+
+use super::Act;
+use crate::palette::Tone;
+
+/// Steps a 60 fps frame.
+const STEPS: u32 = 4;
+/// A key's step of the lane change's speed, and its least and most, km/h.
+const SPEEDS: (f64, f64, f64) = (5.0, 30.0, 110.0);
+
+/// The test on the bench, by its place in the round of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Which {
+    /// The first shown.
+    #[default]
+    Lane,
+    Pad,
+    Brake,
+    Park,
+    Free,
+}
+
+/// What the bench is built with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Garage {
+    pub(crate) kind: Kind,
+    which: Which,
+    /// The lane change's speed, km/h, where a key has set it.
+    speed: Option<f64>,
+    wet: bool,
+    worn: bool,
+    abs: bool,
+}
+
+impl Default for Garage {
+    fn default() -> Self {
+        Self { kind: Kind::Sedan, which: Which::Lane, speed: None, wet: false, worn: false, abs: true }
+    }
+}
+
+impl Garage {
+    fn speed(&self) -> f64 {
+        self.speed.unwrap_or(self.kind.lane_speed() * 3.6)
+    }
+
+    fn test(&self) -> Test {
+        match self.which {
+            Which::Lane => Test::LaneChange(self.speed() / 3.6),
+            Which::Pad => Test::Skidpad,
+            Which::Brake => Test::Brake { wet: self.wet, worn: self.worn, abs: self.abs },
+            Which::Park => Test::Park,
+            Which::Free => Test::Free,
+        }
+    }
+
+    /// The vehicle at its test. `None` if it cannot be built.
+    pub(super) fn build(&self) -> Option<Cars> {
+        Cars::new(self.kind, self.test())
+    }
+
+    /// Does what a key asks; returns whether the bench must be built again.
+    pub(super) fn act(&mut self, act: Act) -> bool {
+        let before = *self;
+        match act {
+            Act::Next => {
+                self.kind = self.kind.next();
+                self.speed = None;
+            }
+            Act::Sweep => {
+                self.which = match self.which {
+                    Which::Lane => Which::Pad,
+                    Which::Pad => Which::Brake,
+                    Which::Brake => Which::Park,
+                    Which::Park => Which::Free,
+                    Which::Free => Which::Lane,
+                };
+            }
+            Act::Less | Act::More if self.which == Which::Lane => {
+                let (step, least, most) = SPEEDS;
+                let by = if act == Act::More { step } else { -step };
+                self.speed = Some((libm::round(self.speed() + by)).clamp(least, most));
+            }
+            Act::Ground if self.which == Which::Brake => self.wet = !self.wet,
+            Act::Wear if self.which == Which::Brake => self.worn = !self.worn,
+            Act::Puncture if self.which == Which::Brake => self.abs = !self.abs,
+            _ => {}
+        }
+        *self != before
+    }
+
+    /// The test's keys.
+    pub(crate) const fn keys(&self) -> &'static str {
+        match self.which {
+            Which::Lane => "[ ] speed",
+            Which::Pad | Which::Park => "",
+            Which::Brake => "G wet  L worn  P ABS",
+            Which::Free => "arrows drive  B back",
+        }
+    }
+}
+
+/// One 60 fps frame. True once the test is over and must start again.
+pub(super) fn frame(cars: &mut Cars) -> bool {
+    (0..STEPS).fold(false, |over, _| cars.step() || over)
+}
+
+/// The hands on the keys: the wheel, the pedals and whether it backs.
+pub(super) fn hands([left, right, up, down, back]: [bool; 5]) -> Hands {
+    let on = |b: bool| f64::from(u8::from(b));
+    // Half a lock is as much as a held key asks; the driver's own rate brings it there.
+    Hands { wheel: 0.5 * (on(left) - on(right)), throttle: 0.5 * on(up), brake: on(down), back }
+}
+
+/// What the vehicle is doing.
+pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
+    let (kind, test) = cars.setting();
+    let r = cars.reading();
+    let km = r.speed * 3.6;
+    let mut out = vec![(format!("bench 2, {}: {}", kind.name(), title(test)), Tone::Plain)];
+    out.push((
+        format!(
+            "{km:.0} km/h, {:.2} g to the side ({:.2} at most), leaning {:.1}°, sliding {:.1}°",
+            r.lateral.abs(),
+            r.most,
+            r.roll.abs().to_degrees(),
+            r.slide.abs().to_degrees()
+        ),
+        Tone::Plain,
+    ));
+    out.push(match test {
+        Test::LaneChange(_) if r.cones == 0 => ("no cone touched".to_owned(), Tone::Good),
+        Test::LaneChange(_) => (format!("{} cones struck", r.cones), Tone::Bad),
+        Test::Skidpad => {
+            let k = r.gradient.map_or_else(
+                || "its understeer is read from 0.1 to 0.4 g".to_owned(),
+                |k| format!("understeers {k:.1}° a g"),
+            );
+            let tone = if r.over { Tone::Bad } else { Tone::Plain };
+            (format!("{:.1} m off its circle; {k}", r.off), tone)
+        }
+        Test::Brake { .. } => {
+            let tone = if r.over { Tone::Good } else { Tone::Plain };
+            (format!("{:.1} m in {:.1} s, {:.2} m off its line", r.distance, r.time, r.off.abs()), tone)
+        }
+        Test::Park => {
+            let mm = r.distance * 1e3;
+            (format!("crept {mm:.3} mm (0.5 allowed)"), if mm < 0.5 { Tone::Good } else { Tone::Bad })
+        }
+        Test::Free => (format!("wheels turned {:.0}°", r.steer.to_degrees()), Tone::Plain),
+    });
+    let each = |xs: [f64; 4], by: f64| xs.map(|x| format!("{:.0}", x * by)).join(" ");
+    out.push((format!("loads {} kN, slips {} %", each_tenth(r.loads), each(r.slips, 100.0)), Tone::Plain));
+    out
+}
+
+/// The loads in kN, a decimal each.
+fn each_tenth(loads: [f64; 4]) -> String {
+    loads.map(|x| format!("{:.1}", x / 1e3)).join(" ")
+}
+
+/// A test's name.
+fn title(test: Test) -> String {
+    match test {
+        Test::LaneChange(v) => format!("lane change (ISO 3888), in at {:.0} km/h, foot off", v * 3.6),
+        Test::Skidpad => "round 50 m, ever faster (ISO 4138)".to_owned(),
+        Test::Brake { wet, worn, abs } => format!(
+            "stop from {} on {} asphalt, {} treads, {}",
+            if wet { "80 km/h" } else { "100 km/h" },
+            if wet { "wet" } else { "dry" },
+            if worn { "1.6 mm" } else { "new" },
+            if abs { "ABS" } else { "wheels locked" }
+        ),
+        Test::Park => "braked on a 20° slope".to_owned(),
+        Test::Free => "yours to drive".to_owned(),
+    }
+}

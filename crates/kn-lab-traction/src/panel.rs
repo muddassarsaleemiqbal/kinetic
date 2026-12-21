@@ -6,7 +6,7 @@ use bevy::text::FontSize;
 use kn_stress::traction::bench::flat::FlatTrack;
 
 use crate::palette::{self, Tone};
-use crate::sim::{Lab, Limits, Monster, Rig};
+use crate::sim::{Lab, Limits, Monster, Rig, car_lines};
 
 #[cfg(test)]
 mod tests;
@@ -160,8 +160,12 @@ fn check_line(lab: &Lab) -> Option<(String, Tone)> {
 pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let mut out = match &lab.rig {
         Rig::Tyre(rig) => tyre_lines(rig),
-        Rig::Railway(rig) => {
-            let mut out = rig.lines();
+        Rig::Cars(_) | Rig::Railway(_) => {
+            let mut out = match &lab.rig {
+                Rig::Cars(cars) => car_lines(cars),
+                Rig::Railway(rig) => rig.lines(),
+                _ => Vec::new(),
+            };
             let (average, worst) = avg_worst(lab.frames.iter().map(|f| f.total));
             out.push((format!("frame {average:.2} ms, worst {worst:.2}"), Tone::Plain));
             out
@@ -175,10 +179,11 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     };
     let keys = match &lab.rig {
         Rig::Tyre(_) => "Tab tyre  G ground  T sweep  [ ] speed  - = air  P nail  L tread".to_owned(),
+        Rig::Cars(_) => format!("Tab vehicle  T test  {}  F follow", lab.garage.keys()),
         Rig::Railway(_) => format!("Tab station  {}  F follow", lab.railway.station.keys()),
         Rig::Monster(_) | Rig::Broken => "Tab scene  [ ] size  H check  F follow".to_owned(),
     };
-    out.push((format!("1 5 6 bench  {keys}  R again  F3 panel"), Tone::Plain));
+    out.push((format!("1 2 5 6 bench  {keys}  R again  F3 panel"), Tone::Plain));
     out
 }
 
