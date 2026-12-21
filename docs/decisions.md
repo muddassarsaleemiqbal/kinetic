@@ -18278,3 +18278,26 @@ once, before the first step at the new rate. The component cadence and the Kron 
 opens at tick 101, mid-frame, then caught up and promoted: every one of 480 ticks is covered once, the oil held is
 kept within 1e-10 m³ at every tick, and the twin's first tank, which passes about 14 cc, ends within 1 % of the
 240 Hz network's (0.26 % here).
+
+## 455. A network's interior reduced in place and returned exactly (plan 1.39; lod-networks.md §6.1, §7.2) (2026-12-21)
+
+**Context.** The Kron block (§453) reduces a matrix; a game network still has to drop the interior's elements out of
+its own solve while the reduction stands, and get every interior potential back, exact, when a promotion or a fault
+calls the interior back.
+
+**Decision.** `kn-net-core` gains four hooks: `park` (a parked element is left out of the parts found, the stores
+owned and the commit, so its state waits), `is_parked`, `element_linearisation` (an element's flows and Jacobian at
+the present potentials) and `set_potential`. `kn_lod_net::Reduction::attach` stamps each chosen element's
+linearisation `f ≈ J v − I` into a local matrix, eliminates the nodes no other element touches (degree bounded at
+four), adds one Norton element holding the reduced admittance and injection on the kept nodes and the reference, and
+parks the elements. `holds` is the validity band: every kept node within a share of where it stood when the reduction
+was made. `detach` restores the interior from the boundary's present potentials, returns the elements and parks the
+Norton. A reduction is for linear, time-invariant elements (cables, resistors, laminar pipes, conduction): it is exact
+for them, and an element that holds state waits while parked, so it is not offered one. Network LOD's far circuits'
+Ward equivalents are the next part.
+
+**Effect.** A 12 V battery feeding a six-by-six mesh of 0.1 Ω links shunted by 20 Ω, with a 2 Ω load on the far
+corner: 19 of 35 mesh nodes are eliminated, and for five steps the boundary's potentials and the battery's current
+(21.08 A) match the unreduced twin's within 1e-9. A 50 mΩ fault on the far corner, seen through the equivalent, pulls
+it from 8.50 V to 1.56 V, matching the twin, and leaves a 2 % band; detached, every mesh node's potential is the
+twin's within 1e-9, before and after the next step.

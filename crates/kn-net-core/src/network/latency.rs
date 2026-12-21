@@ -271,9 +271,14 @@ impl<S: Scalar> Network<S> {
             if any_track { (0..self.components.len()).map(|_| AtomicBool::new(false)).collect() } else { Vec::new() };
         let (ctx, x, owner, components) = (self.ctx, &self.x, &self.owner, &self.components);
         let (touched, steady, changed_ref) = (&self.touched, &self.steady, &changed);
+        let parked = &self.parked;
         let (linear, x_start) = (self.settings.linear, &self.x_start);
         let commit_one = |(v_vec, from_vec, before, after): &mut (Vec<S>, Vec<S>, Stamp<S>, Stamp<S>),
                           (g, e): (usize, &mut Box<dyn Element<S>>)| {
+            // A parked element stands outside the solve: its state waits for it to return.
+            if parked.get(g).copied().unwrap_or(false) {
+                return;
+            }
             let part = owner.get(g).copied().unwrap_or(usize::MAX);
             let c = components.get(part);
             if latency {

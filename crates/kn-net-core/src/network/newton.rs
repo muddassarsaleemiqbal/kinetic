@@ -66,7 +66,8 @@ impl<S: Scalar> Network<S> {
         }
         let count = self.domains.len();
         let mut sets = kn_math::UnionFind::new(count);
-        for e in &self.elements {
+        let parked = |g: usize| self.parked.get(g).copied().unwrap_or(false);
+        for (_, e) in self.elements.iter().enumerate().filter(|(g, _)| !parked(*g)) {
             let mut terminals = e.terminals().iter().filter(|t| t.0 != 0);
             if let Some(first) = terminals.next() {
                 for t in terminals {
@@ -104,6 +105,9 @@ impl<S: Scalar> Network<S> {
             .iter()
             .enumerate()
             .map(|(g, e)| {
+                if parked(g) {
+                    return usize::MAX;
+                }
                 let first = e.terminals().iter().find(|t| t.0 != 0);
                 let c = first.and_then(|t| index.get(sets.find(t.0)).copied()).unwrap_or(usize::MAX);
                 if let Some(list) = elements.get_mut(c) {
@@ -132,7 +136,7 @@ impl<S: Scalar> Network<S> {
         }
         self.store_elements.clear();
         for (g, e) in self.elements.iter().enumerate() {
-            if let Some(super::Store(s)) = e.store() {
+            if let Some(super::Store(s)) = e.store().filter(|_| !parked(g)) {
                 self.store_elements.push((g, s));
             }
         }

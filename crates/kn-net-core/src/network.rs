@@ -253,6 +253,10 @@ pub struct Network<S: Scalar> {
     pub(crate) in_solve: bool,
     /// Parts the latency check found changed when they were to be skipped ([`Settings::check`]).
     pub(crate) misses: u64,
+    /// Elements parked out of the solve and the commit, by index: a reduced interior's, stood in for by its Kron
+    /// block's Norton equivalent (`kn-lod-net`).
+    #[serde(default)]
+    pub(crate) parked: Vec<bool>,
 }
 
 impl<S: Scalar> Default for Network<S> {
@@ -301,6 +305,7 @@ impl<S: Scalar> Network<S> {
             last_points: Vec::new(),
             in_solve: false,
             misses: 0,
+            parked: Vec::new(),
         }
     }
 
@@ -485,6 +490,52 @@ impl<S: Scalar> Network<S> {
         out.resize(t.len(), S::ZERO);
         let mut jac = vec![S::ZERO; t.len() * t.len()];
         e.eval(&self.ctx, &v, out, &mut jac);
+    }
+
+    /// Element `index`'s flows into it from its terminals and their Jacobian (`jac[i · n + j]`, `n` terminals), at the
+    /// present potentials and the last step's context: its linearisation there (empty if there is no such element).
+    pub fn element_linearisation(&self, index: usize, flows: &mut Vec<S>, jac: &mut Vec<S>) {
+        flows.clear();
+        jac.clear();
+        let Some(e) = self.elements.get(index) else { return };
+        let t = e.terminals();
+        let v: Vec<S> = t.iter().map(|k| self.x.get(k.index()).copied().unwrap_or(S::ZERO)).collect();
+        flows.resize(t.len(), S::ZERO);
+        jac.resize(t.len() * t.len(), S::ZERO);
+        e.eval(&self.ctx, &v, flows, jac);
+    }
+
+    /// Parks element `index` out of the solve and the commit, or brings it back: a reduced interior's elements, while
+    /// a Kron block's equivalent stands in for them (`docs/design/lod-networks.md` §7.2). The parts are found again
+    /// at the next solve.
+    pub fn park(&mut self, index: usize, parked: bool) {
+        if index >= self.elements.len() {
+            return;
+        }
+        self.parked.resize(self.elements.len(), false);
+        if let Some(p) = self.parked.get_mut(index) {
+            if *p != parked {
+                self.built = false;
+            }
+            *p = parked;
+        }
+    }
+
+    /// Whether element `index` is parked.
+    #[must_use]
+    pub fn is_parked(&self, index: usize) -> bool {
+        self.parked.get(index).copied().unwrap_or(false)
+    }
+
+    /// Sets a node's potential, as a reduced interior's restored values are put back before its elements return to
+    /// the solve; the parts are found again at the next solve, so no part keeps a solve made before it.
+    pub fn set_potential(&mut self, node: Node, value: S) {
+        if node.index() != 0
+            && let Some(x) = self.x.get_mut(node.index())
+        {
+            *x = value;
+            self.built = false;
+        }
     }
 
     /// Element `index`'s terminals (empty if there is no such element).

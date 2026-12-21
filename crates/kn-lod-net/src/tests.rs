@@ -1,5 +1,7 @@
 //! LOD-07 (`lod-networks.md` §8): Kron reduction against the unreduced network, DC and three-phase-style AC.
 
+mod reduction;
+
 use kn_math::Complex;
 use kn_sparse::{Lu, Scalar};
 

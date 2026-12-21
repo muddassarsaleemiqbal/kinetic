@@ -8,11 +8,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+kn-net-core.workspace = true
 kn-sparse.workspace = true
 
 [dev-dependencies]
 kn-math.workspace = true
-kn-net-core.workspace = true
+kn-net-dc.workspace = true
 kn-net-fluid.workspace = true
 kn-units.workspace = true
 

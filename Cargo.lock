@@ -4038,6 +4038,7 @@ version = "0.1.0"
 dependencies = [
  "kn-math",
  "kn-net-core",
+ "kn-net-dc",
  "kn-net-fluid",
  "kn-sparse",
  "kn-units",
