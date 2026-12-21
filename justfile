@@ -44,6 +44,13 @@ stress-terrain *args:
 stress-machines *args:
     cargo run --release -p kn-stress --example machines -- {{args}}
 
+# The forge (tool 40, plan 1.42), optimised: any stress scene of any design, a design's, or all, against its budget,
+# with its hash, as text and JSON (`just forge list`; `just forge run t1 dw3 --scale 1,8 --check --json f.json`;
+# `just forge hash all --frames 60`). Each run is contained: a scene that panics is reported and the rest go on.
+# Not part of `ci`.
+forge *args:
+    cargo run --release -p kn-forge -- {{args}}
+
 # The fuzzer, optimised, for `minutes` (seeded and deterministic; prints each failure's seed). Not part of `ci`.
 fuzz minutes first="1":
     cargo run --release -p kn-stress --example fuzz -- {{minutes}} {{first}}

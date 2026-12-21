@@ -1,0 +1,184 @@
+//! The forge's commands: list the scenes, run them against their budgets, check their hashes; each run contained,
+//! each report printed as it finishes, and every report written as JSON when asked.
+
+use std::process::ExitCode;
+use std::time::Instant;
+
+use crate::args::{self, Ask, Command};
+use crate::contain::contained;
+use crate::family::{FAMILIES, Family, Opts, resolve};
+use crate::report::{Line, Measure, Report};
+
+/// Runs a command line (without the program's name): 0 if every run finished clean, 1 if one faulted (or, with
+/// `--strict`, went over its budget), 2 if the command line could not be read.
+#[must_use]
+pub fn main(args: Vec<String>) -> ExitCode {
+    match args::parse(&args) {
+        Ok(Command::Help) => {
+            println!("{}", args::USAGE);
+            ExitCode::SUCCESS
+        }
+        Ok(Command::List) => {
+            list();
+            ExitCode::SUCCESS
+        }
+        Ok(Command::Run(ask)) => finish(&ask, run(&ask, false)),
+        Ok(Command::Hash(ask)) => finish(&ask, run(&ask, true)),
+        Err(why) => {
+            eprintln!("kn-forge: {why}\n\n{}", args::USAGE);
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn list() {
+    for f in &FAMILIES {
+        println!("{:<10} {}", f.name, f.about);
+        println!("           {}", (f.scenes)().join("  "));
+    }
+}
+
+/// Every scene the ask names, each at each scale: measured (or, for `hash_only`, its hashes checked), contained.
+fn run(ask: &Ask, hash_only: bool) -> Result<Vec<Report>, String> {
+    let mut scenes: Vec<(&'static Family, &'static str)> = Vec::new();
+    for pick in &ask.picks {
+        for found in resolve(pick)? {
+            if !scenes.iter().any(|(f, s)| f.name == found.0.name && *s == found.1) {
+                scenes.push(found);
+            }
+        }
+    }
+    let threads = rayon::current_num_threads();
+    println!("kn-forge: {} scene(s) at x{:?}, {threads} threads", scenes.len(), ask.scales);
+    let mut out = Vec::new();
+    for (family, scene) in scenes {
+        let first = out.len();
+        for &scale in &ask.scales {
+            let report = one(family, scene, scale, ask, hash_only);
+            println!("{}", report.text());
+            out.push(report);
+        }
+        ratio(out.get_mut(first..).unwrap_or_default());
+    }
+    Ok(out)
+}
+
+/// One scene at one scale.
+fn one(family: &Family, scene: &str, scale: u32, ask: &Ask, hash_only: bool) -> Report {
+    let (frames, warm) = (family.defaults)(scene);
+    let o = Opts {
+        scale,
+        frames: ask.frames.unwrap_or(frames),
+        warm: ask.warm.unwrap_or(warm),
+        seed: ask.seed,
+        cap_s: ask.cap_s,
+    };
+    let start = Instant::now();
+    let measured = if hash_only {
+        Ok(Some(Report { family: family.name, scene: scene.to_owned(), scale, frames: o.frames, ..Report::default() }))
+    } else {
+        contained(|| (family.measure)(scene, &o))
+    };
+    let mut report = match measured {
+        Ok(Some(r)) => r,
+        Ok(None) => Report::failed(family.name, scene, scale, "could not be built".to_owned()),
+        Err(why) => Report::failed(family.name, scene, scale, why),
+    };
+    if report.fault.is_none() && (hash_only || ask.check) {
+        // On a thread of its own too, so the pool's hash is taken on the whole pool.
+        match contained(|| (family.hashes)(scene, scale, o.frames)) {
+            Ok(checks) if checks.is_empty() => {
+                report.notes.push(("thread check".to_owned(), "this design's scenes give no hash yet".to_owned()));
+            }
+            Ok(checks) => {
+                report.checks = checks
+                    .into_iter()
+                    .map(|mut c| {
+                        c.what = format!("{} after {} frames", c.what, o.frames);
+                        c
+                    })
+                    .collect();
+            }
+            Err(why) => report.fault = Some(format!("thread check {why}")),
+        }
+    }
+    report.wall_s = start.elapsed().as_secs_f64();
+    report.memory_mb = kn_stress::bench::resident_mb();
+    report
+}
+
+/// Adds to a scene's ×8 run its average over its ×1 run's, against the design's limit on that ratio.
+fn ratio(runs: &mut [Report]) {
+    let base = runs.iter().find(|r| r.scale == 1).and_then(|r| r.average);
+    let Some(base) = base.filter(|b| *b > 0.0) else { return };
+    for r in runs.iter_mut().filter(|r| r.scale == 8) {
+        if let Some(avg) = r.average {
+            r.lines.push(Line {
+                what: "x8 over x1".to_owned(),
+                value: avg / base,
+                limit: r.ratio,
+                measure: Measure::Ratio,
+            });
+        }
+    }
+}
+
+fn finish(ask: &Ask, runs: Result<Vec<Report>, String>) -> ExitCode {
+    let runs = match runs {
+        Ok(runs) => runs,
+        Err(why) => {
+            eprintln!("kn-forge: {why}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Some(path) = &ask.json {
+        let json = serde_json::json!({ "threads": rayon::current_num_threads(), "runs": runs });
+        match serde_json::to_string_pretty(&json)
+            .map_err(|e| e.to_string())
+            .and_then(|text| std::fs::write(path, text).map_err(|e| e.to_string()))
+        {
+            Ok(()) => println!("written {path}"),
+            Err(why) => eprintln!("kn-forge: could not write {path}: {why}"),
+        }
+    }
+    let faulted = runs.iter().filter(|r| r.faulted()).count();
+    let over = runs.iter().filter(|r| !r.within()).count();
+    println!("kn-forge: {} run(s), {faulted} faulted, {over} over budget", runs.len());
+    if faulted > 0 || (ask.strict && over > 0) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_x8_run_is_held_to_the_design_ratio_over_the_x1_run() {
+        let at = |scale, average| Report { scale, average: Some(average), ratio: Some(9.0), ..Report::default() };
+        let mut runs = vec![at(1, 1.0), at(2, 2.0), at(8, 9.5)];
+        ratio(&mut runs);
+        assert!(runs[0].lines.is_empty() && runs[1].lines.is_empty());
+        let line = &runs[2].lines[0];
+        assert!((line.value - 9.5).abs() < 1e-12);
+        assert!(!line.pass());
+    }
+
+    #[test]
+    fn a_scene_that_cannot_be_named_is_refused_and_one_that_panics_is_a_contained_fault() {
+        assert!(run(&Ask { picks: vec!["nothing-here".to_owned()], ..Ask::default() }, false).is_err());
+        let family = Family {
+            name: "test",
+            about: "",
+            scenes: || vec!["X"],
+            find: |_| Some("X"),
+            defaults: |_| (1, 0),
+            measure: |_, _| -> Option<Report> { panic!("the scene broke") },
+            hashes: |_, _, _| Vec::new(),
+        };
+        let silent = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let r = one(&family, "X", 1, &Ask::default(), false);
+        std::panic::set_hook(silent);
+        assert!(r.faulted());
+        assert_eq!(r.fault.as_deref(), Some("panicked: the scene broke"));
+    }
+}

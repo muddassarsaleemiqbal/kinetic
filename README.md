@@ -97,7 +97,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-flowview` | The flow view's material, shader and tubes. |
 | | `kn-lab-physics`, `kn-lab-networks`, `kn-lab-stress`, `kn-lab-terrain`, `kn-lab-machines`, `kn-lab-weather`, `kn-lab-air-water`, `kn-lab-damage` | The labs. |
 | app | `kinetic` | `main.rs` and the build stamp. |
-| tools | `kn-play`, `kn-guard` | The agent player's client; the structural checks. |
+| tools | `kn-play`, `kn-guard`, `kn-forge` | The agent player's client; the structural checks; the forge, the game's command line headless (every stress scene against its budget). |
 
 Inside a crate: feature folders, `foo.rs` beside `foo/`, roots that only index, tests in `foo/tests.rs`, files
 under 800 lines.

@@ -18330,3 +18330,39 @@ leaked in both, the cap end's pressure on return 136.92 bar against the twin's w
 against the twin's 9.1e-10. Set the system relief above the counterbalance valve's setting, the valve relieves
 during the demotion, its poppet freezes open and the leak is 64 % too high: that is the settled-circuit rule above.
 LOD-12 (Scene I's 31,299-node promotion) is a gate on the Mac.
+
+## 457. The forge v0: one headless command for every design's stress scenes (plan 1.42, tool 40) (2026-12-21)
+
+**Context.** Plan 1.42 asks for `kn-forge` v0, the game's command line, headless: run any lab bench or stress scene
+and report it, with the same hashes as the game, and with faults contained. Each design grew its own bench example
+in `kn-stress` (`stress`, `terrain`, `machines`, `traction`, `c2`, `c4`, `air_water`, `damage`, `weather`), each with
+its own arguments, defaults and output, and the machines and traction ones give no JSON.
+
+**Decision.** A new tool crate `tools/kn-forge` (tool 40, `consistency.md` §1.3) with three commands: `list` (every
+design and its scenes), `run` (each named scene, design or `all`, at each scale, against its budget) and `hash` (each
+scene's hash after N frames on one thread and on several). Each design sits behind one table of functions
+(`kn_forge::Family`: names, how a typed name is read, default frames, measure, hashes) that calls the design's own
+`kn-stress` measure and determinism functions, so the forge builds and steps exactly what the benches and the game's
+labs build, and every run is reported in one form (`Report`: budget lines, notes, hash, thread checks), as text and,
+with `--json`, as JSON. Budgets are the designs' own: an average and a worst at ×1, an average at ×2, ×4 and ×8, and
+the ×8 over ×1 ratio when both are run; the core gate's lines are its own `verdict`. A scene's name is read in full
+(`T1-trench`), by number (`t1`) or by word (`trench`); a word two designs share (`everything`) is refused with the
+candidates. Exit 0 when every run finished clean, 1 on a fault (a panic, a fault count such as an unbalanced ledger,
+a thread check that differs), and with `--strict` on a budget over too; 2 for a command line it cannot read. Budgets
+over are reported, not failed, by default, because the speed work comes last (the owner's order of 2026-12-16).
+
+Each run, and each thread check, goes on a fresh thread of its own (`kn_forge::contain`): a panic is that run's
+reported fault and the forge goes on to the next. A fresh thread is needed for the timings too: a tiny world's step
+leaves the thread that stepped it as the one thread of a pool of its own (`kn_physics::world::pool`), so in one
+process a second scene stepped on the same thread ran alone, and a "pool" hash was taken on one thread (seen: C4's
+check read 1 thread against 1). The pool's size is read before a scene runs for the same reason.
+
+Not in v0: the game's lab benches, which live in Bevy game crates a tool may not use; they join as headless benches
+in `kn-stress` (or a lab's Bevy-free core) are added. The machine scenes give no hash yet, so they have no thread
+check (reported as such). Traction's C1 joins its table when it lands. Contained faults in the game (a fault in one
+vehicle never takes the game down) and the crash report are plan 1.42's next part.
+
+**Effect.** `just forge list` lists 41 scenes in 7 designs. On this 4-core Linux VM (not the gate machine), dev
+profile, 2–5 frames: `run t1 w1 dw5 --check` reports T1 over (5.3 ms against 0.6), W1 and DW5 within, all three
+hashes the same on 1 and 10 threads; `run a m3 c3 --check` reports A's verdict as `just stress` does and C3's hash the
+same on 1 and 4 threads; in its test a panicking scene is reported as `panicked: …` and faults the run.

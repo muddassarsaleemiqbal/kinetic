@@ -134,3 +134,4 @@ kinetic app 40
 
 kn-play tool 40
 kn-guard tool 40
+kn-forge tool 40
