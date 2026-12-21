@@ -18770,3 +18770,13 @@ counters above already give.
 **Effect.** `kn-forge run m3 dw5 --inject-panic` (this VM): two runs, two faults, two reports in `KINETIC_REPORTS`,
 exit 1; a report reads back field for field (`kn-crash` tests), and the hook's own test panics a named thread and
 finds its report.
+
+## 471. PER-09's 2 µs solve budget is held by the speed phase, not by a unit test on a shared machine (plan 1.34) (2026-12-21)
+
+**Context.** `per09_limbs_exact_inside_ranges` asserted an arm solve under 2 µs. On this shared 4-core machine, with
+other sessions building, it measured 1.8–2.2 µs and failed now and then, though the solver had not changed (§468's
+report).
+
+**Decision.** The unit test keeps its accuracy checks whole and asserts the time within ten times the budget (20 µs),
+which still catches a solver gone wrong. The 2 µs budget itself is a speed budget like the scenes' and is checked in
+the speed phase on the gate machine, as the owner ordered all speed work for the end (Dec 16).
