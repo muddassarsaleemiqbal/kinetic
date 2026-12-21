@@ -1,0 +1,203 @@
+//! The person lab's benches 1–5 (`person.md` §8.2), each a [`Site`] built here so the lab (`--lab person`) and the
+//! forge build and step the very same thing. Bench 6 is the monster scenes P1–P5 themselves.
+
+use kn_math::DVec3;
+use kn_person::physio::thermal::{Medium, Surroundings};
+use kn_physics::{BodyDesc, Material, Pose, Shape};
+use kn_units::{Kelvin, MetersPerSecond};
+
+use super::cab::Cab;
+use super::climber::Climber;
+use super::deck::{Deck, Motion, Rider};
+use super::driver::Driver;
+use super::lane::{Lane, LaneKind};
+use super::{Site, SiteError, Walker};
+
+/// A bench of the person lab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PersonBench {
+    /// Bench 1: balance, a push, stairs and soft ground: a worker standing to be pushed, and walkers up 180 mm stairs,
+    /// through mud and snow and up a 10° ramp.
+    Balance,
+    /// Bench 2: moving ground and water: riders on truck beds at ±2 and ±3 m/s², a swaying crane walkway and a
+    /// heaving boat deck, a walker wading into a river and one standing in it.
+    Platforms,
+    /// Bench 3: the cab: a worker sitting down and taking the wheel, and a belted operator in a cab stopping hard.
+    Cab,
+    /// Bench 4: climbing and carrying: a worker climbing a 4 m ladder (dry, or wet with `wet`), one carrying a 20 kg
+    /// crate.
+    Climb,
+    /// Bench 5: comfort: a worker in a −10 °C, 10 m/s gale, one in a +20 °C cab's air, one walking up a 10° ramp
+    /// (Pandolf and W′), and an operator riding the cab (ISO 2631-1).
+    Comfort,
+}
+
+impl PersonBench {
+    /// Every bench, in order.
+    pub const ALL: [Self; 5] = [Self::Balance, Self::Platforms, Self::Cab, Self::Climb, Self::Comfort];
+
+    /// Its name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Balance => "balance, push, stairs and soft ground",
+            Self::Platforms => "moving ground and water",
+            Self::Cab => "cab seat, wheel and belt",
+            Self::Climb => "ladder and carrying",
+            Self::Comfort => "comfort chamber",
+        }
+    }
+
+    /// The bench built, its ladder wet when `wet`.
+    ///
+    /// # Errors
+    ///
+    /// A body the world refuses.
+    pub fn build(self, wet: bool) -> Result<Site, SiteError> {
+        let mut site = Site::new();
+        let mut g = 1_u32;
+        let mut group = || {
+            g += 1;
+            g
+        };
+        match self {
+            Self::Balance => {
+                for (i, kind) in
+                    [LaneKind::Level, LaneKind::Stairs, LaneKind::Mud, LaneKind::Snow, LaneKind::Ramp(10.0)]
+                        .into_iter()
+                        .enumerate()
+                {
+                    let lane = Lane { kind, start: 0.0, z: 3.0 * f64::from(u32::try_from(i).unwrap_or(0)), floor: 0.0 };
+                    lane.build(site.world_mut()).map_err(|_| SiteError)?;
+                    // The first stands to be pushed: it never sets off.
+                    let wait = if i == 0 { u32::MAX / 2 } else { 0 };
+                    let w = Walker::new(site.world_mut(), lane, group(), wait)?;
+                    site.add_walker(w);
+                }
+            }
+            Self::Platforms => {
+                for (i, motion) in
+                    [Motion::TruckCalm, Motion::Truck, Motion::Sway, Motion::Heave].into_iter().enumerate()
+                {
+                    let centre = DVec3::new(0.0, 0.0, 8.0 * f64::from(u32::try_from(i).unwrap_or(0)));
+                    let deck = Deck::new(site.world_mut(), centre, 1.0, motion)?;
+                    site.add_deck(deck);
+                    let r = Rider::new(site.world_mut(), deck, DVec3::ZERO, DVec3::X, false, group())?;
+                    site.add_rider(r);
+                }
+                for (kind, z, wait) in [(LaneKind::River, -6.0, 0), (LaneKind::Ford, -9.0, u32::MAX / 2)] {
+                    let lane = Lane { kind, start: -6.0, z, floor: 0.0 };
+                    lane.build(site.world_mut()).map_err(|_| SiteError)?;
+                    let w = Walker::new(site.world_mut(), lane, group(), wait)?;
+                    site.add_walker(w);
+                }
+            }
+            Self::Cab => {
+                floor(&mut site, DVec3::ZERO, 10.0)?;
+                let d = Driver::new(site.world_mut(), DVec3::ZERO, group())?;
+                site.add_driver(d);
+                let c = Cab::new(site.world_mut(), DVec3::new(0.0, 0.0, 8.0), group())?;
+                site.add_cab(c);
+            }
+            Self::Climb => {
+                floor(&mut site, DVec3::ZERO, 10.0)?;
+                let c = Climber::new(site.world_mut(), DVec3::ZERO, wet, group())?;
+                site.add_climber(c);
+                let lane = Lane { kind: LaneKind::Carrying, start: -2.0, z: 4.0, floor: 0.0 };
+                lane.build(site.world_mut()).map_err(|_| SiteError)?;
+                let w = Walker::new(site.world_mut(), lane, group(), 0)?;
+                site.add_walker(w);
+            }
+            Self::Comfort => {
+                let gale = Surroundings {
+                    medium: Medium::Air,
+                    temperature: Kelvin::from_celsius(-10.0).unwrap_or(Kelvin::STANDARD_AMBIENT),
+                    radiant: Kelvin::from_celsius(-10.0).unwrap_or(Kelvin::STANDARD_AMBIENT),
+                    air_speed: MetersPerSecond::new(10.0),
+                    humidity: 0.7,
+                };
+                let warm = Surroundings::still_air(Kelvin::STANDARD_AMBIENT);
+                for (i, (kind, around)) in
+                    [(LaneKind::Level, Some(gale)), (LaneKind::Level, Some(warm)), (LaneKind::Ramp(10.0), None)]
+                        .into_iter()
+                        .enumerate()
+                {
+                    let lane = Lane { kind, start: 0.0, z: 3.0 * f64::from(u32::try_from(i).unwrap_or(0)), floor: 0.0 };
+                    lane.build(site.world_mut()).map_err(|_| SiteError)?;
+                    let wait = if around.is_some() { u32::MAX / 2 } else { 0 };
+                    let w = Walker::new(site.world_mut(), lane, group(), wait)?;
+                    site.add_walker(w);
+                    if let Some(a) = around {
+                        site.set_climate(i, a);
+                    }
+                }
+                let c = Cab::new(site.world_mut(), DVec3::new(0.0, 0.0, 12.0), group())?;
+                site.add_cab(c);
+            }
+        }
+        Ok(site)
+    }
+}
+
+/// A level concrete floor `half` m each way about `at`, its top at `at`'s height.
+fn floor(site: &mut Site, at: DVec3, half: f64) -> Result<(), SiteError> {
+    let material = Material { friction: 0.7, ..Material::CONCRETE };
+    let shape = Shape::cuboid(DVec3::new(2.0 * half, 1.0, 2.0 * half));
+    site.world_mut()
+        .add_body(&BodyDesc::fixed(shape, material, Pose::at(at - DVec3::Y * 0.5)))
+        .map_err(|_| SiteError)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PersonBench;
+
+    /// Every bench builds and steps.
+    #[test]
+    fn every_bench_builds_and_steps() {
+        for bench in PersonBench::ALL {
+            let mut site = bench.build(false).expect("built");
+            for _ in 0..5 {
+                let _ = site.frame();
+            }
+            assert!(site.finite(), "{}", bench.name());
+        }
+    }
+
+    /// Bench 3: the worker sits down and takes the wheel within 4 s, and the wheel turned half a radian, the hands
+    /// follow it on the rim.
+    #[test]
+    fn bench3_takes_the_seat_and_the_wheel() {
+        let mut site = PersonBench::Cab.build(false).expect("built");
+        for _ in 0..240 {
+            let _ = site.frame();
+        }
+        site.steer(0.5);
+        for _ in 0..120 {
+            let _ = site.frame();
+        }
+        let d = site.drivers().next().expect("driver");
+        let angle = d.wheel_angle(site.world());
+        let pelvis = d.person.pelvis(site.world()).expect("pelvis");
+        eprintln!("seated {}, hands {:?}, wheel {angle:.3} rad, pelvis {pelvis:?}", d.seated(), d.hands);
+        assert!(d.seated() && d.hands == [true, true] && (angle - 0.5).abs() < 0.05, "{:?} {angle}", d.hands);
+        assert!((0.4..0.7).contains(&pelvis.y), "{pelvis:?}");
+    }
+
+    /// Bench 4: the worker takes hold of the ladder and climbs, three points or four holding throughout.
+    #[test]
+    fn bench4_climbs_the_ladder() {
+        let mut site = PersonBench::Climb.build(false).expect("built");
+        let mut least = 4;
+        for k in 0..600 {
+            let _ = site.frame();
+            if k > 120 {
+                least = site.climbers().map(crate::person::Climber::holding).min().unwrap_or(0).min(least);
+            }
+        }
+        let c = site.climbers().next().expect("climber");
+        eprintln!("feet on rung {:?}, holding at least {least}", c.rung());
+        assert!(c.rung().is_some_and(|r| r >= 4) && least >= 3, "{:?} {least}", c.rung());
+    }
+}

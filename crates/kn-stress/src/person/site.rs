@@ -5,8 +5,9 @@
 
 use std::time::Instant;
 
+use kn_couple_person::lod::Near;
 use kn_math::DVec3;
-use kn_person::crowd::{Crowd, LodPolicy, Transition};
+use kn_person::crowd::{AgentId, Crowd, LodPolicy, Transition};
 use kn_person::physio::Activity;
 use kn_person::physio::metabolic::Surface;
 use kn_person::physio::thermal::Surroundings;
@@ -15,7 +16,9 @@ use kn_physics::World;
 use kn_units::{Kelvin, Kilograms, MetersPerSecond};
 
 use super::cab::Cab;
+use super::climber::Climber;
 use super::deck::{Deck, Rider};
+use super::driver::Driver;
 use super::lane::LaneKind;
 use super::walker::{CRATE, Walker};
 use crate::Hasher;
@@ -53,8 +56,12 @@ pub struct Tally {
     pub falls: u32,
     /// People with a full body.
     pub full: usize,
+    /// Crowd people in the reduced body.
+    pub reduced: usize,
     /// Seated operators (the reduced seated body).
     pub seated: usize,
+    /// The crowd by level: full, reduced, kinematic, statistical.
+    pub crowd: [usize; 4],
     /// The crowd's level changes.
     pub changes: usize,
 }
@@ -68,9 +75,47 @@ pub struct Site {
     decks: Vec<Deck>,
     riders: Vec<(Rider, PersonId)>,
     cabs: Vec<(Cab, PersonId)>,
+    drivers: Vec<(Driver, PersonId)>,
+    climbers: Vec<(Climber, PersonId)>,
+    climate: Vec<(usize, Surroundings)>,
+    push: Option<(usize, DVec3)>,
+    near: Near,
+    observer: Observer,
     changes: Vec<Transition>,
     changed: usize,
     steps: u64,
+}
+
+/// Where the camera is, which the crowd's levels are reckoned from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Observer {
+    /// Still at a point.
+    At(DVec3),
+    /// Swinging along x through the origin, `±amplitude` m over `period` s.
+    Swinging {
+        /// The swing's half width, m.
+        amplitude: f64,
+        /// Its period, s.
+        period: f64,
+    },
+}
+
+impl Observer {
+    /// Where it is at time `t`.
+    #[must_use]
+    pub fn at(&self, t: f64) -> DVec3 {
+        match *self {
+            Self::At(p) => p,
+            Self::Swinging { amplitude, period } => {
+                DVec3::new(amplitude * kn_math::det::sin(core::f64::consts::TAU * t / period), 0.0, 0.0)
+            }
+        }
+    }
+}
+
+/// The collision group of a crowd person's body: one of their own.
+fn crowd_group(id: AgentId) -> u32 {
+    1_000_000_u32.saturating_add(id.0)
 }
 
 /// The ground for the crowd and the observer, where nothing else gives it: level.
@@ -90,10 +135,35 @@ impl Site {
             decks: Vec::new(),
             riders: Vec::new(),
             cabs: Vec::new(),
+            drivers: Vec::new(),
+            climbers: Vec::new(),
+            climate: Vec::new(),
+            push: None,
+            near: Near::new(),
+            observer: Observer::At(DVec3::ZERO),
             changes: Vec::new(),
             changed: 0,
             steps: 0,
         }
+    }
+
+    /// Puts `crowd` on the site, its levels reckoned from `observer`: before anyone else is added, whose physiology
+    /// the person world it replaces would hold.
+    pub fn set_crowd(&mut self, crowd: Crowd, observer: Observer) {
+        self.people = PersonWorld::new(crowd);
+        self.observer = observer;
+    }
+
+    /// The crowd's people in bodies here.
+    #[must_use]
+    pub fn near(&self) -> &Near {
+        &self.near
+    }
+
+    /// The camera's place now.
+    #[must_use]
+    pub fn observer(&self) -> DVec3 {
+        self.observer.at(crate::time_of(self.steps, crate::DT_COUPLED))
     }
 
     /// The world, to build in.
@@ -128,6 +198,64 @@ impl Site {
     pub fn add_cab(&mut self, cab: Cab) {
         let id = self.people.add(kn_person::body::Build::REFERENCE);
         self.cabs.push((cab, id));
+    }
+
+    /// Adds a worker at a cab's seat and wheel.
+    pub fn add_driver(&mut self, driver: Driver) {
+        let id = self.people.add(driver.person.layout().build);
+        self.drivers.push((driver, id));
+    }
+
+    /// Adds a climber.
+    pub fn add_climber(&mut self, climber: Climber) {
+        let id = self.people.add(climber.person.layout().build);
+        self.climbers.push((climber, id));
+    }
+
+    /// Puts worker `walker` (by the order added) in `around` instead of still air at 20 °C, for their physiology.
+    pub fn set_climate(&mut self, walker: usize, around: Surroundings) {
+        self.climate.retain(|(w, _)| *w != walker);
+        self.climate.push((walker, around));
+    }
+
+    /// Pushes worker `walker`'s pelvis with `impulse` (N·s, world) over the next step (PER-02's push).
+    pub fn push(&mut self, walker: usize, impulse: DVec3) {
+        self.push = Some((walker, impulse));
+    }
+
+    /// Asks every driver's wheel to turn by `by` rad.
+    pub fn steer(&mut self, by: f64) {
+        for (d, _) in &mut self.drivers {
+            d.steer += by;
+        }
+    }
+
+    /// The drivers.
+    pub fn drivers(&self) -> impl Iterator<Item = &Driver> {
+        self.drivers.iter().map(|(d, _)| d)
+    }
+
+    /// The climbers.
+    pub fn climbers(&self) -> impl Iterator<Item = &Climber> {
+        self.climbers.iter().map(|(c, _)| c)
+    }
+
+    /// The first full body on the site, for the first-person camera: a worker, a rider, a driver or a climber, or a
+    /// crowd person in a full body.
+    #[must_use]
+    pub fn first_person(&self) -> Option<&kn_couple_person::Person> {
+        self.walkers
+            .first()
+            .map(|(w, _)| &w.person)
+            .or_else(|| self.riders.first().map(|(r, _)| &r.person))
+            .or_else(|| self.drivers.first().map(|(d, _)| &d.person))
+            .or_else(|| self.climbers.first().map(|(c, _)| &c.person))
+            .or_else(|| {
+                self.near.people().find_map(|e| match &e.body {
+                    kn_couple_person::lod::Body::Full(p) => Some(p.as_ref()),
+                    kn_couple_person::lod::Body::Reduced(_) => None,
+                })
+            })
     }
 
     /// The riders.
@@ -173,6 +301,21 @@ impl Site {
         for (r, _) in &mut self.riders {
             r.control(&mut self.world);
         }
+        for (d, _) in &mut self.drivers {
+            d.control(&mut self.world);
+        }
+        for (c, _) in &mut self.climbers {
+            c.control(&mut self.world);
+        }
+        if let Some((i, impulse)) = self.push.take()
+            && let Some((w, _)) = self.walkers.get(i)
+            && let Some(pelvis) = w.person.body(kn_person::body::Segment::Pelvis)
+            && let Some(at) = self.world.pose(pelvis).map(|p| p.position)
+        {
+            let dt = self.world.settings().step.value();
+            self.world.apply_force(pelvis, impulse / dt, at);
+        }
+        self.near.control(&mut self.world, &level);
         let t1 = Instant::now();
         self.world.step();
         let t2 = Instant::now();
@@ -197,9 +340,16 @@ impl Site {
             self.expose();
         }
         let t3 = Instant::now();
+        // The bodies report to the crowd before its tick, which comes on every eighth step.
+        if (self.people.step_index() + 1).is_multiple_of(8) {
+            self.near.report(&self.world, &level, self.people.crowd_mut());
+        }
         self.changes.clear();
-        self.people.step(DVec3::ZERO, &level, &mut self.changes);
+        let observer = self.observer.at(crate::time_of(self.steps, crate::DT_COUPLED));
+        self.people.step(observer, &level, &mut self.changes);
         self.changed += self.changes.len();
+        // A body the world refuses leaves that person without one until their next change.
+        let _ = self.near.apply(&mut self.world, &self.changes, &level, crowd_group);
         let t4 = Instant::now();
         split.control += ms(t1 - t0) + ms(t3 - t2);
         split.physics += ms(t2 - t1);
@@ -218,7 +368,9 @@ impl Site {
     /// What each worker did over the last second, for their physiology.
     fn expose(&mut self) {
         let air = Kelvin::STANDARD_AMBIENT;
-        for (w, id) in &self.walkers {
+        for (i, (w, id)) in self.walkers.iter().enumerate() {
+            let around =
+                self.climate.iter().find(|(k, _)| *k == i).map_or_else(|| Surroundings::still_air(air), |(_, a)| *a);
             let speed = w.speed();
             let surface = match w.lane.kind {
                 LaneKind::Mud => Surface::Bog,
@@ -235,13 +387,15 @@ impl Site {
             } else {
                 Activity::STANDING
             };
-            self.people.expose(*id, activity, Surroundings::still_air(air), air);
+            self.people.expose(*id, activity, around, around.temperature);
         }
-        for (_, id) in &self.riders {
-            self.people.expose(*id, Activity::STANDING, Surroundings::still_air(air), air);
-        }
-        for (_, id) in &self.cabs {
-            self.people.expose(*id, Activity::SEATED, Surroundings::still_air(air), air);
+        let standing = self.riders.iter().map(|(_, id)| *id).chain(self.climbers.iter().map(|(_, id)| *id));
+        let seated = self.cabs.iter().map(|(_, id)| *id).chain(self.drivers.iter().map(|(_, id)| *id));
+        let still = Surroundings::still_air(air);
+        let all: Vec<(PersonId, Activity)> =
+            standing.map(|id| (id, Activity::STANDING)).chain(seated.map(|id| (id, Activity::SEATED))).collect();
+        for (id, activity) in all {
+            self.people.expose(id, activity, still, air);
         }
     }
 
@@ -254,12 +408,15 @@ impl Site {
             falls += w.falls;
         }
         falls += self.riders().map(|r| r.falls).sum::<u32>();
+        let [full, reduced] = self.near.counts();
         Tally {
             laps,
             falls,
-            full: self.walkers.len() + self.riders.len(),
+            full: self.walkers.len() + self.riders.len() + full,
+            reduced,
             seated: self.cabs.len(),
             changes: self.changed,
+            crowd: self.people.crowd().counts(),
         }
     }
 
@@ -279,6 +436,15 @@ impl Site {
                 arms += c.arms.iter().flatten().count();
             }
             out.push_str(&format!("cabs: belts to {belt:.0} N, slid to {:.0} mm, {arms} hands on rims; ", 1e3 * slide));
+        }
+        if !self.people.crowd().is_empty() {
+            let [f, r, k, st] = self.people.crowd().counts();
+            let seam = self.near.seam();
+            out.push_str(&format!(
+                "crowd: {f} full, {r} reduced, {k} kinematic, {st} statistical; seam {} crossings ({} body to body), \
+                 worst {:.1e} m, {:.1e} m/s, {:.1e} of a cycle; ",
+                seam.crossings, seam.between, seam.position, seam.velocity, seam.phase
+            ));
         }
         let mut kinds: Vec<String> = Vec::new();
         for w in self.walkers() {
@@ -314,6 +480,11 @@ impl Site {
         for r in self.riders() {
             h.u64(u64::from(r.falls));
         }
+        let seam = self.near.seam();
+        h.u64(u64::from(seam.crossings));
+        h.f64(seam.position);
+        h.f64(seam.velocity);
+        h.f64(seam.phase);
         h.finish()
     }
 

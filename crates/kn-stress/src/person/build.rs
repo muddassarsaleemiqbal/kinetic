@@ -4,7 +4,11 @@ use kn_math::DVec3;
 
 use super::cab::Cab;
 use super::deck::{Deck, Motion, Rider};
+use kn_physics::{BodyDesc, Material, Pose, Shape};
+
 use super::lane::{HALF_WIDTH, Lane, LaneKind};
+use super::site::Observer;
+use super::town;
 use super::{PersonKind, Site, SiteError, Walker};
 
 /// P1's lanes, ten to a block: level twice, carrying a crate twice, mud, snow, a 5° and a 10° ramp, and stairs
@@ -18,6 +22,20 @@ const SITE_LANES: [LaneKind; 10] = [
     LaneKind::Level,
     LaneKind::Carrying,
     LaneKind::Snow,
+    LaneKind::Ramp(10.0),
+    LaneKind::Stairs,
+];
+
+/// P5's site workers' lanes: P1's without the snow, whose drag knocks a walker over (`docs/decisions.md` §497).
+const EVERYTHING_LANES: [LaneKind; 10] = [
+    LaneKind::Level,
+    LaneKind::Carrying,
+    LaneKind::Mud,
+    LaneKind::Ramp(5.0),
+    LaneKind::Stairs,
+    LaneKind::Level,
+    LaneKind::Carrying,
+    LaneKind::Mud,
     LaneKind::Ramp(10.0),
     LaneKind::Stairs,
 ];
@@ -41,8 +59,25 @@ impl PersonKind {
             Self::Site => walkers(&mut site, &SITE_LANES, 100 * k, 0.0)?,
             Self::Platforms => riders(&mut site, k, 0.0, Motion::Truck)?,
             Self::Cabs => cabs(&mut site, 50 * k, 0.0)?,
-            // P3 and P5 need the crowd's seam with the bodies (plan 1.36, parts 2 and 3).
-            Self::Crowd | Self::Everything => return Err(SiteError),
+            Self::Crowd => {
+                let floor = BodyDesc::fixed(
+                    Shape::cuboid(DVec3::new(1_200.0, 1.0, 1_200.0)),
+                    Material { friction: 0.7, ..Material::CONCRETE },
+                    Pose::at(DVec3::NEG_Y * 0.5),
+                );
+                site.world_mut().add_body(&floor).map_err(|_| SiteError)?;
+                let swing = Observer::Swinging { amplitude: 150.0, period: 200.0 };
+                site.set_crowd(town::crowd(DVec3::ZERO, k, 100, town::ACTIVE), swing);
+            }
+            Self::Everything => {
+                // The crowd's town 1 km off the site, its levels reckoned from the town's centre.
+                let town = DVec3::new(0.0, 0.0, -1_000.0);
+                site.set_crowd(town::crowd(town, k, 0, town::DISTANT), Observer::At(town));
+                walkers(&mut site, &EVERYTHING_LANES, 50 * k, 0.0)?;
+                waders(&mut site, 10 * k, -200.0)?;
+                riders(&mut site, k, 400.0, Motion::TruckCalm)?;
+                cabs(&mut site, 20 * k, 600.0)?;
+            }
         }
         Ok(site)
     }
@@ -58,6 +93,19 @@ fn walkers(site: &mut Site, lanes: &[LaneKind], n: u32, z0: f64) -> Result<(), S
         lane.build(site.world_mut()).map_err(|_| SiteError)?;
         let g = group(site);
         let walker = Walker::new(site.world_mut(), lane, g, 24 * (i % 10))?;
+        site.add_walker(walker);
+    }
+    Ok(())
+}
+
+/// `n` waders standing in a river 0.6 m deep flowing at 0.5 m/s against them, from `z0` across: they never set off
+/// (walking into water falls, `docs/decisions.md` §499).
+fn waders(site: &mut Site, n: u32, z0: f64) -> Result<(), SiteError> {
+    for i in 0..n {
+        let lane = Lane { kind: LaneKind::Ford, start: 0.0, z: z0 + PITCH * f64::from(i), floor: 0.0 };
+        lane.build(site.world_mut()).map_err(|_| SiteError)?;
+        let g = group(site);
+        let walker = Walker::new(site.world_mut(), lane, g, u32::MAX / 2)?;
         site.add_walker(walker);
     }
     Ok(())

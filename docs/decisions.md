@@ -19512,3 +19512,43 @@ only setting its cadence).
 
 **Estimates (no public source in hand):** the capsule's radius; the tilt rows' stiffness share, cap and the turn's
 damping.
+
+## 499. The person scenes P3 and P5, and the lab's benches as `kn-stress` sites (plan 1.36, part 3) (2026-12-21)
+
+**Decision: P3.** The crowd of §464 on a level 1.2 km floor, its levels reckoned from a camera swinging ±150 m along x
+over 200 s: 100 site workers on eight walkways 10–40 m about the centre, 1,000 townspeople on six streets 120–320 m out
+and 10,000 citizens on 200 streets 0.5–5 km out (`kn-person-crowd`'s `scatter`), at the design's bands with the
+nearest 25 full instead of 6 (P3's 25 at LOD0). The crowd's promotions to the reduced and the full body and back go
+through §498's seam each tick (`Near` in the `Site`): the bodies report to the crowd before its tick, and the tick's
+changes are carried out after it, each body in a collision group of its own.
+
+**Decision: P5.** 50 site workers on P1's lanes without the snow (its drag knocks every walker over, §497), 20 riders
+on P2's decks with the truck beds at PER-03 (a)'s ±2 m/s², 20 cabs, 10 waders standing in a river 0.6 m deep flowing
+at 0.5 m/s against them (PER-07 (b)'s stance), and the crowd's 1,000 kinematic and 10,000 statistical people about a
+town 1 km off (no one embodied: P5's crowd is LOD2 and LOD3). The coupling to `kn-atmo`, `kn-weather` and `kn-net` that
+§5.1 names is not built here: the people stand in still air at 20 °C, the waders' river is a level plane.
+
+**Decision: the lab's benches** (`PersonBench`, `person.md` §8.2's benches 1–5), built as `Site`s in `kn-stress` so the
+lab draws and steps the same thing the forge can: bench 1 a worker standing to be pushed and walkers up stairs, through
+mud and snow and up a 10° ramp; bench 2 riders at ±2 and ±3 m/s², the sway and the heave, a walker wading into the
+river and one standing in it; bench 3 a worker sitting down onto PER-11 (a)'s seat and taking a steering wheel with
+both hands (`Driver`: the hands reached onto the rim at nine and three o'clock, following it as its bounded drive turns
+it toward the asked angle; no grasp rows, a turned wheel by grasp being PER-10 (c)'s), and a belted operator in a cab
+stopping hard; bench 4 PER-12's ladder climbed (`Climber`) and a crate carried; bench 5 a worker in a −10 °C, 10 m/s
+gale, one in still 20 °C air, one walking up a 10° ramp, and an operator riding a cab, their physiology read each
+second.
+
+**Checked.** P3 traced 31 s at ×1: 25 full and 75 reduced bodies at the start; 380 crossings into or out of a body
+(116 body to body), the worst 7.1e-14 m in position, 5.0e-16 m/s in velocity and 0 in phase; the crowd 0.65–0.91 ms a
+frame. Bench 3: seated and both hands on the rim within 4 s, the wheel turned to 0.500 rad with them (test). Bench 4:
+the feet on rung 8 after 10 s, three limbs or four holding throughout (test).
+
+**Found.** Walking into the river falls: the walk does not lean into the water's drag and lift, so the lab's wader falls
+and P5's waders stand. P5's riders on ±2 m/s² truck beds fall now and then (4 of 8 within 5 s at ×1), where PER-03 (a)
+holds a steady 2 m/s² from rest: the falls come as the acceleration ends or reverses.
+
+**Left.** The bodies' falls in P3 are not counted (the crowd's bodies have no fall tally yet); the crowd's bodies walk
+straight on (§498); the weather, the atmosphere and the networks in P5.
+
+**Estimates (no public source in hand):** the camera's swing; the town's layout (§464's test town, moved); the cab's
+wheel position for the seated driver (a truck's wheel over the knees).

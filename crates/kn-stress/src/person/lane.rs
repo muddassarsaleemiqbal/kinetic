@@ -45,6 +45,8 @@ pub enum LaneKind {
     /// A ford: from [`LEAD_IN`] on, a river [`RIVER_DEPTH`] deep flowing at [`RIVER_SPEED`] against the walker, over
     /// a level bed (PER-07 (b)'s wading river).
     River,
+    /// The same river over the whole lane: a wader standing in it from the start (PER-07 (b)'s stance).
+    Ford,
 }
 
 impl LaneKind {
@@ -53,7 +55,7 @@ impl LaneKind {
     #[must_use]
     pub fn speed(self) -> f64 {
         match self {
-            Self::Stairs | Self::River => 0.6,
+            Self::Stairs | Self::River | Self::Ford => 0.6,
             _ => 1.0,
         }
     }
@@ -104,7 +106,12 @@ impl Lane {
     /// The river at `x` along the lane, if the ford has begun there.
     #[must_use]
     pub fn water_at(&self, x: f64) -> Option<kn_couple_person::water::Water> {
-        (self.kind == LaneKind::River && x >= self.start + LEAD_IN).then(|| kn_couple_person::water::Water {
+        let wet = match self.kind {
+            LaneKind::River => x >= self.start + LEAD_IN,
+            LaneKind::Ford => true,
+            _ => false,
+        };
+        wet.then(|| kn_couple_person::water::Water {
             level: self.floor + RIVER_DEPTH,
             density: kn_person::balance::water::FRESH_WATER,
             current: DVec3::new(-RIVER_SPEED, 0.0, 0.0),
