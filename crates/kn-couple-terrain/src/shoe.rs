@@ -2,6 +2,9 @@
 //! §6.2 item 2), rigid-plastic on Bekker's virgin curve, leaving its rut in the ground. The rigid wheel is the lab's
 //! Bekker test wheel (plan 1.10) until the brush tyre of 1d.
 
+#[cfg(test)]
+mod hill;
+mod lie;
 mod press;
 #[cfg(test)]
 mod rolling;

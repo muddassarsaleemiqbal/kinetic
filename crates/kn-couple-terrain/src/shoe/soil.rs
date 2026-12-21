@@ -3,8 +3,10 @@
 use kn_math::DVec3;
 use kn_terrain::{capacity_at, pressed_depth};
 use kn_terrain_contact::{MAX_SAMPLES, PatchSample};
-use kn_terrain_world::{CellPos, UNIT, World as Ground};
+use kn_terrain_world::{CellPos, World as Ground};
 use kn_units::Meters;
+
+use super::lie::{Lie, middle, units_m};
 
 /// The ground patch a contact asks about for one step: its centre on the ground and its length along the contact.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -13,16 +15,26 @@ pub(super) struct Patch {
     pub length: f64,
 }
 
-/// The height of the ground's virgin datum under the patch: the mean over its sample points of the bank's height
+/// The height of the ground's virgin datum at `at` under the patch, on the hill `lie`: the mean over its sample points of the bank's height
 /// (the surface less its loose soil) plus the depth Bekker's virgin curve reaches at the pressure that cell remembers
 /// carrying, at the contact's `width`, through the law of the soil that carried it ([`kn_terrain::bank_law`]). On
 /// ground nothing has pressed it is the bank; in a rut it is where the bank stood
 /// before the rut was pressed. Averaged point by point, not from the patch's mean memory, which a patch half on its own
-/// rut and half on fresh ground would read too shallow (the depth grows faster than the pressure).
-pub(super) fn datum_of(ground: &Ground, found: &PatchSample, cells: &[CellPos; MAX_SAMPLES], width: f64) -> f64 {
+/// rut and half on fresh ground would read too shallow (the depth grows faster than the pressure). Each point is
+/// brought to `at` along the hill from its cell's centre, whose height a cell's is.
+pub(super) fn datum_of(
+    ground: &Ground,
+    found: &PatchSample,
+    cells: &[CellPos; MAX_SAMPLES],
+    width: f64,
+    (at, lie): (DVec3, &Lie),
+) -> f64 {
     let points = found.point_heights.iter().zip(&found.point_loose).zip(cells);
     let sum: f64 = points
-        .map(|((h, l), &cell)| h.value() - l.value() + pressed_depth(ground, cell, Meters::new(width)).value())
+        .map(|((h, l), &cell)| {
+            let stood = h.value() - l.value() + pressed_depth(ground, cell, Meters::new(width)).value();
+            stood - lie.rise(middle(cell) - at)
+        })
         .sum();
     sum / f64::from(u32::try_from(MAX_SAMPLES).unwrap_or(1))
 }
@@ -75,16 +87,15 @@ pub(super) fn carried_load(found: &PatchSample, face: &Face, z: f64) -> (f64, f6
     ((area * mean.min(most)).max(0.0), area)
 }
 
-/// How far a rigid wheel of `radius` rolling `travel` onto the ground `entry` ([`kn_terrain::ground_ahead`]) climbs
-/// onto it, its lowest point at `low`. The ground ahead stands `h` over the wheel's lowest point, and yields only as
+/// How far a rigid wheel of `radius` rolling `travel` onto the ground ahead climbs onto it. That ground stands `over`
+/// (`h`) over the wheel's lowest point, as that point's height runs on along the hill, and yields only as
 /// far as the load presses it, so a wheel deeper than its load needs rides up its front arc onto it: by at most the
 /// arc's slope where it meets that ground, `x / (r − h)` with `x = √(2 r h − h²)`, for each metre rolled, and no higher
 /// than the ground itself (Bekker 1969; Wong 2008, §4.1: a rolling wheel's sinkage is set by its load on the ground it
 /// meets). How far it truly climbs is the support row's to say, at the load the soil carries; over its own rut (`h`
 /// nothing) it climbs nothing, and standing still it climbs nothing: rigid unloading.
-pub(super) fn climb(ground: &Ground, entry: &[(CellPos, Meters); 4], radius: f64, travel: f64, low: f64) -> f64 {
-    let surface = entry.iter().map(|&(cell, _)| units_m(ground.solid_units(cell))).sum::<f64>() / 4.0;
-    let h = (surface - low).clamp(0.0, radius);
+pub(super) fn climb(over: f64, radius: f64, travel: f64) -> f64 {
+    let h = over.clamp(0.0, radius);
     let rest = radius - h;
     if h <= 0.0 || rest <= 0.0 {
         return h;
@@ -104,21 +115,19 @@ pub(super) fn settled(carries: impl Fn(f64) -> f64, load: f64, deepest: f64) -> 
     hi
 }
 
-/// The height of the highest bedrock under `cells`: each cell's first surface less its soil's depth (the strata's
+/// The height of the highest bedrock under `cells`, each brought to `at` along the hill `lie`: each cell's first surface less its soil's depth (the strata's
 /// soil over bedrock); minus infinity under ground with no strata.
-pub(super) fn bedrock(ground: &Ground, cells: &[CellPos; MAX_SAMPLES]) -> f64 {
+pub(super) fn bedrock(ground: &Ground, cells: &[CellPos; MAX_SAMPLES], (at, lie): (DVec3, &Lie)) -> f64 {
     cells
         .iter()
-        .filter_map(|&cell| ground.strata(cell).map(|s| units_m(ground.original_units(cell) - s.soil_depth())))
+        .filter_map(|&cell| {
+            let rock = ground.strata(cell).map(|s| units_m(ground.original_units(cell) - s.soil_depth()))?;
+            Some(rock - lie.rise(middle(cell) - at))
+        })
         .fold(f64::NEG_INFINITY, f64::max)
 }
 
 /// A direction along the ground, level and of unit length.
 pub(super) fn level(v: DVec3) -> DVec3 {
     DVec3::new(v.x, 0.0, v.z).normalize_or_zero()
-}
-
-/// `n` units as metres.
-fn units_m(n: i64) -> f64 {
-    i32::try_from(n).map_or(0.0, f64::from) * UNIT.value()
 }

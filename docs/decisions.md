@@ -19385,3 +19385,28 @@ traction scenes C2-C4 and the machines' M1, M3-M5 could not be saved at all, and
 **Effect.** `kn-forge save` on a 4-core VM, bit for bit with whole states equal: T1-T6, W1, W2, W3 and W5, C2, C3 and
 C4, M1, M3, M4 and M5, beside §494's twelve. The same scenes' hashes agree on one thread and ten. Small copies of the
 train, a ploughing tractor and the machine scenes are tested so in CI.
+
+## 496. Rigid shoes and wheels lie along the hill they stand on (issue #136, part of #135) (2026-12-21)
+
+**Bug.** §358 laid the tyre's and the track's ruts along the ground's slope; `kn-couple-terrain`'s rigid shoes and
+wheels still worked level. On a hill rising one in ten a 0.5 m shoe pressed by Bekker's load for 3 cm cut its downhill
+cells 1.1 cm deep and its uphill ones 4.8 cm, a terrace, and a rigid wheel rolling uphill under its load for 3 cm sank
+1.0 cm: its depth was read under the ground a chord ahead, which stands higher.
+
+**Decision** (`shoe/lie.rs`). A contact reads how the hill lies under it from the ground as it stood before any tool or
+wheel cut it, a cell either side, as a tyre does (§426), so on level ground nothing changes, to the bit of its slope.
+- Its support acts along the hill's normal, its shear and its resistance in the hill's plane, and its depth is along the
+  normal, as Bekker's plates are pressed (Bekker 1969; Wong 2008, §2.2).
+- Every height read elsewhere (its sample points', the ground ahead's, the bedrock's) is brought to its lowest point
+  along the hill, from the centre of the cell it was read in, whose height a cell's is.
+- A wheel's lowest point is the point of its rim nearest the hill. Across a hill it stands upright and its rim cuts
+  level over its width, so its ground is taken level across.
+- A shoe's rut is the plane through its centre along the hill, and each cell remembers its own depth under the datum's
+  plane (`plane_rut_edits`, `remembered_on`).
+
+Left: on a slope a tool cut (a ramp dug in level ground) the hill reads level, as for a tyre. The memory's depths stay
+vertical for every contact, and tyres and tracks still read theirs vertically (#135).
+
+**Test** (`shoe/hill.rs`, one in ten). The wheel, up and down the hill at 1 m/s, sinks 3 cm along the normal within 3 %
+and meets Bekker's compaction resistance within 5 %. The shoe sinks 3 cm within 3 %, its sixteen cells cut alike within
+0.1 mm and remembering one pressure within 2 %.

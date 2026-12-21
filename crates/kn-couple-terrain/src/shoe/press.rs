@@ -17,6 +17,10 @@
 //!   onto, `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49), `s` the depth that ground has
 //!   already yielded (so a wheel in a rut pays only for what it presses deeper). A drive past it moves on against it.
 //!
+//! On a hill the rows lie along it ([`super::lie`]): the support along its normal, the shear and the resistance in its
+//! plane; the depth `z` is along the normal, as Bekker's plates were pressed, a wheel's lowest point is the point of its
+//! rim nearest the hill, and a shoe's rut lies along the hill (issue #136).
+//!
 //! A shoe's rows act at its patch's centre; a free-rolling wheel's support and resistance act at its axle, through
 //! which a rigid wheel's ground force passes. One contact carries no moment: a body stands on several.
 //!
@@ -29,13 +33,15 @@
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
 use kn_terrain::{
-    Commit, compaction_ahead, firm_beside, ground_ahead, remembered, rim_rut_edits, rut_edits, rut_floor, sample,
+    Commit, compaction_ahead, firm_beside, ground_ahead, plane_rut_edits, remembered_on, rim_rut_edits, rut_floor,
+    sample,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, Newtons, Pascals, Radians};
 
+use super::lie::{Lie, middle, units_m};
 use super::soil::{Face, Patch, bedrock, carried_load, climb, datum_of, level, settled};
 
 /// A support row's gap when it has nothing under it: far past any step's motion.
@@ -58,10 +64,12 @@ pub struct Shoe {
     rows: [ExternalRowId; 3],
     /// What the ground answered for the coming step, and the patch it was asked for.
     found: Option<(PatchSample, Patch)>,
-    /// The ground the patch stands on, its sample points' cells, and the height of that ground's virgin datum. See
+    /// The ground the patch stands on, its sample points' cells, and a point on that ground's virgin datum. See
     /// [`super::soil::datum_of`].
-    ground: Option<([CellPos; MAX_SAMPLES], f64)>,
-    /// The height of the datum the contact's depth was measured from this step.
+    ground: Option<([CellPos; MAX_SAMPLES], DVec3)>,
+    /// The hill it stands on this step.
+    lie: Lie,
+    /// The height of the datum the contact's depth was measured from this step, over its lowest point.
     datum: f64,
     /// How high the firm ground beside the patch stood over the datum this step ([`Face::beside`]).
     beside: f64,
@@ -138,6 +146,7 @@ impl Shoe {
             rows,
             found: None,
             ground: None,
+            lie: Lie::LEVEL,
             datum: 0.0,
             beside: 0.0,
             capacity: 0.0,
@@ -184,15 +193,20 @@ impl Shoe {
         Pascals::new(self.capacity)
     }
 
-    /// The contact's lowest point and the point its support acts at (a shoe's patch centre, a wheel's axle), its
-    /// heading and its lateral axis now (world), level.
-    fn frame(&self, world: &World) -> Option<[DVec3; 4]> {
+    /// The point its support acts at (a shoe's patch centre, a wheel's axle), its heading and its lateral axis now
+    /// (world), level.
+    fn frame(&self, world: &World) -> Option<[DVec3; 3]> {
         let pose = world.pose(self.body)?;
         let at = pose.transform_point(self.local);
-        let low = if self.wheel { at - DVec3::Y * self.length } else { at };
         let (sin, cos) = (libm::sin(self.steer), libm::cos(self.steer));
         let (forward, right) = (DVec3::new(cos, 0.0, -sin), DVec3::new(sin, 0.0, cos));
-        Some([low, at, level(pose.rotation * forward), level(pose.rotation * right)])
+        Some([at, level(pose.rotation * forward), level(pose.rotation * right)])
+    }
+
+    /// The contact's lowest point into the hill it stands on: a shoe's own centre, the point of a wheel's rim nearest
+    /// the hill.
+    fn lowest(&self, at: DVec3) -> DVec3 {
+        if self.wheel { at - self.lie.normal() * self.length } else { at }
     }
 
     /// Turns a wheel about the body's `y` by `angle` from the body's `x`, as a steering axle turns it: it rolls, and
@@ -206,12 +220,12 @@ impl Shoe {
 
     /// The patch for the coming step: a shoe's own; a wheel's chord `√(2 r z)` from its lowest point toward its travel
     /// at last step's depth `z`, sampled and rutted over at least a cell (the ground's own resolution).
-    fn patch(&self, [low, _, forward, _]: [DVec3; 4]) -> Patch {
+    fn patch(&self, low: DVec3) -> Patch {
         if !self.wheel {
             return Patch { centre: low, length: self.length };
         }
         let chord = libm::sqrt(2.0 * self.length * self.depth.max(0.0));
-        Patch { centre: low + forward * (0.5 * self.way * chord), length: chord.max(CELL.value()) }
+        Patch { centre: low + self.lie.heading() * (0.5 * self.way * chord), length: chord.max(CELL.value()) }
     }
 
     /// Which way along `forward` the contact rolls: it turns about only when its lowest point moves at least a 40 µm
@@ -269,10 +283,12 @@ impl Shoe {
     /// the world refused a row.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
         let carried = self.force(world).map_or(0.0, |f| f.value().max(0.0));
-        let Some(frame) = self.frame(world) else { return false };
-        let [low, at, forward, right] = frame;
-        self.roll(world, low, forward);
-        let patch = self.patch(frame);
+        let Some([at, forward, right]) = self.frame(world) else { return false };
+        self.lie = Lie::of(ground, at, (forward, right), self.wheel);
+        let (lie, n) = (self.lie, self.lie.normal());
+        let low = self.lowest(at);
+        self.roll(world, low, lie.heading());
+        let patch = self.patch(low);
         let query = self.query(patch, forward, right);
         let found = sample(ground, &query);
         // Under the surface the contact has pressed in (the rut's floor is rounded up to a whole unit over it): the
@@ -285,36 +301,42 @@ impl Shoe {
         // that overlap, pushed out as a rigid contact's is. Measured from the surface alone, the overlap was forgiven
         // every step and a contact pressed past
         // the soil's bearing capacity punched through the bedrock (a pad on 4 m of wet clay fell 70 m in 5 s).
-        let surface = found.surface_height.value();
-        let rock = bedrock(ground, &Self::cells(&query)).min(surface);
+        // Both are read at the lowest point along the hill, and the ways between them along its normal.
+        let cells = Self::cells(&query);
+        let surface = found.surface_height.value() - mean(cells.iter().map(|&c| lie.rise(middle(c) - low)));
+        let rock = bedrock(ground, &cells, (low, &lie)).min(surface);
         let left = low.y.min(surface) - rock;
-        let (gap, stroke) = if left < 0.0 { (left, 0.0) } else { ((low.y - surface).max(0.0), left) };
+        let (gap, stroke) = if left < 0.0 { (left * n.y, 0.0) } else { ((low.y - surface).max(0.0) * n.y, left * n.y) };
         let ahead = patch.centre + forward * (self.way * (0.5 * patch.length + 0.5 * CELL.value()));
         let onto = ground_ahead(ground, (ahead, right), Meters::new(self.width));
+        // Where the hill at the lowest point's height runs on to under the ground ahead.
+        let under = low.y + mean(onto.iter().map(|&(c, _)| lie.rise(middle(c) - low)));
         let datum = if self.wheel {
             // A rolling wheel's depth is Bekker's sinkage under the ground its front arc meets, ahead of the rut it
             // presses. Read over its own rut, the datum is the rut's floor plus the depth the remembered pressure
             // reaches, and where the soil failed (the pressure capped at `q_u`) that falls short of the depth the
             // wheel reached: each time the patch came onto cells it had pressed, the depth was read too shallow, the
             // load too light, and the wheel sank on to bedrock (issue #111).
-            onto.iter().map(|&(_, d)| d.value()).sum::<f64>() / 4.0
+            mean(onto.iter().map(|&(c, d)| d.value() - lie.rise(middle(c) - low)))
         } else {
             // A shoe's datum is read from the ground under it when it comes onto it and kept while it stays on the same
             // cells. Read afresh every step, it would carry the memory's rounding (up to 0.021 % of the pressure, the
             // remembered pressure never under the one applied) into the next step's depth each time the rut deepened,
             // and a shoe standing on one spot would stall short of its sinkage by a share that grows with depth.
-            let cells = Self::cells(&query);
-            let datum = match self.ground {
-                Some((under, datum)) if under == cells => datum,
-                _ => datum_of(ground, &found, &cells, self.contact_width(patch)),
+            let on = match self.ground {
+                Some((under, on)) if under == cells => on,
+                _ => {
+                    let datum = datum_of(ground, &found, &cells, self.contact_width(patch), (low, &lie));
+                    DVec3::new(low.x, datum, low.z)
+                }
             };
-            self.ground = Some((cells, datum));
-            datum
+            self.ground = Some((cells, on));
+            on.y + lie.rise(low - on)
         };
         self.datum = datum;
-        let z = (datum - low.y).max(0.0);
+        let z = ((datum - low.y) * n.y).max(0.0);
         self.depth = z;
-        self.beside = firm_beside(ground, &query).value() - datum;
+        self.beside = firm_beside(ground, &query).value() - lie.rise(patch.centre - low) - datum;
         let face = self.face(patch);
         let (load, area) = carried_load(&found, &face, z);
         self.capacity = face.bears(&found, z);
@@ -323,24 +345,27 @@ impl Shoe {
         // load the wheel last put on it, and lifts it only while the soil carries more.
         let gap = if self.wheel && stroke > 0.0 && gap <= 0.0 && load > carried {
             let needs = |d: f64| carried_load(&found, &face, d).0;
-            let travel = self.travel(world, low, forward) * world.settings().step.value();
-            -climb(ground, &onto, self.length, travel, low.y).min(z - settled(needs, carried, z))
+            let travel = self.travel(world, low, lie.heading()) * world.settings().step.value();
+            let over = mean(onto.iter().map(|&(c, _)| units_m(ground.solid_units(c)))) - under;
+            -climb(over * n.y, self.length, travel).min(z - settled(needs, carried, z))
         } else {
             gap
         };
         let shear = &found.shear;
         let strength = area * shear.cohesion.value() + carried * libm::tan(shear.friction.value());
-        let resist =
-            compaction_ahead(ground, &found.bekker.law, &onto, Meters::new(self.width), Meters::new(low.y)).value();
+        // The ground ahead is pressed from its own datum to the hill at the lowest point's depth, along the normal.
+        let stood = mean(onto.iter().map(|&(_, d)| d.value()));
+        let to = Meters::new(stood - (stood - under) * n.y);
+        let resist = compaction_ahead(ground, &found.bekker.law, &onto, Meters::new(self.width), to).value();
         self.found = Some((found, patch));
         let side = |force: DVec3, moment: DVec3| [RowSide::Body { body: self.body, force, point: at, moment }];
         let [support, sideways, along] = self.rows;
         // The shear acts at the contact's lowest point, given as the same force through the axle and its lever's
         // moment, in world axes: the same row, which a wheel's spin does not turn, so a fast wheel's turn is not read
         // and splits no step (`tyres-tracks-rail.md` §4.2, K5).
-        let moved = world.set_external_row_sides(support, &side(DVec3::Y, DVec3::ZERO))
-            && world.set_external_row_sides(sideways, &side(right, (low - at).cross(right)))
-            && world.set_external_row_sides(along, &side(forward, DVec3::ZERO));
+        let moved = world.set_external_row_sides(support, &side(n, DVec3::ZERO))
+            && world.set_external_row_sides(sideways, &side(lie.aside(), (low - at).cross(lie.aside())))
+            && world.set_external_row_sides(along, &side(lie.heading(), DVec3::ZERO));
         let hold = |cap: f64| ExternalKind::Bounded { cap: cap.max(0.0), slope: 0.0, rate: 0.0 };
         // The shear's cap is Mohr–Coulomb's on the support's force as the step is solved (#112); `strength`, on the
         // load it carried the step before, stands only where the two are not solved together.
@@ -383,9 +408,10 @@ impl Shoe {
     /// floor ([`remembered`]), the law it is read back through.
     #[must_use]
     pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
-        let (Some(force), Some([low, _, forward, right])) = (self.force(world), self.frame(world)) else {
+        let (Some(force), Some([at, forward, right])) = (self.force(world), self.frame(world)) else {
             return Vec::new();
         };
+        let low = self.lowest(at);
         let Some((found, patch)) = self.found.as_ref().filter(|_| force.value() > 0.0) else { return Vec::new() };
         // The soil under it yielded to the depth the contact reached, and carried the virgin pressure there: that is
         // what the ground remembers, not the step's mean force, which met the soil at the step's start and would
@@ -402,7 +428,7 @@ impl Shoe {
             Pascals::new(law.pressure(width, reached).value().min(most).max(0.0))
         };
         let pressure = carried(&found.bekker.law, floor).value();
-        let centre = DVec3::new(patch.centre.x, low.y, patch.centre.z);
+        let centre = DVec3::new(patch.centre.x, low.y + self.lie.rise(patch.centre - low), patch.centre.z);
         let commit = PatchCommit {
             owner: ContactOwner(u64::from(self.id)),
             sub_id: 0,
@@ -418,9 +444,14 @@ impl Shoe {
         };
         // A wheel cuts each cell to its rim over it, and each cell remembers the pressure at its own floor, through the
         // law of the soil left there.
-        let edits =
-            if self.wheel { rim_rut_edits(&commit, (low, Meters::new(self.length))) } else { rut_edits(&commit) };
-        remembered(ground, edits, Meters::new(datum), width, Pascals::new(most))
+        let normal = self.lie.normal().to_array();
+        let edits = if self.wheel {
+            rim_rut_edits(&commit, (at - DVec3::Y * self.length, Meters::new(self.length)))
+        } else {
+            plane_rut_edits(&commit, normal)
+        };
+        let on = DVec3::new(low.x, datum, low.z);
+        remembered_on(ground, edits, (on, normal), width, Pascals::new(most))
             .into_iter()
             .map(|edit| {
                 self.sub = self.sub.wrapping_add(1);
@@ -428,4 +459,10 @@ impl Shoe {
             })
             .collect()
     }
+}
+
+/// The mean of `of`: none of nothing.
+fn mean(of: impl Iterator<Item = f64>) -> f64 {
+    let (sum, n) = of.fold((0.0, 0.0), |(s, n), v| (s + v, n + 1.0));
+    if n > 0.0 { sum / n } else { 0.0 }
 }
