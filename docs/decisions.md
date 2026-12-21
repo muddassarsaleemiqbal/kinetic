@@ -18104,3 +18104,29 @@ with the gust at 84, 90 and 107 N in 19.6, 20.6 and 23.1 s from the start: the m
 0.15 m and feet 0.10 m from the ladder's middle; the ball at 0.6 of the sole ahead of the ankle; the foot's 1,200 N and
 2,400 N caps; the paths' 0.25 s and 0.2 s, 8 cm bow, 10 cm and 20 cm arrivals and 0.5 s wait; the tiptoe's 0.98 reach;
 the person 0.2 m behind the ladder at the start.
+
+## 448. PER-05's remainder: what the design asks, and the 380 mm step in the world (plan 1.34, part 17) (2026-12-21)
+
+**Context.** §441 left "PER-05's descent and the 380 mm step" open. PER-05 (`person-body-balance.md`'s validation
+table) asks the person to climb 180 mm stairs and a 380 mm truck `step` smoothly with no foot clipping, and to refuse a
+480 mm block as a walked step. It does not ask for a descent: the plan's descent of 180 mm stairs (one tread a step, no
+sole into a higher level) is §415's, at plan level, and stays there. The 180 mm climb (§441) and the 480 mm refusal
+(§416) are checked in the world; the 380 mm step was not.
+
+**Decision.** `per05_climbs_the_380_step` walks the person at 0.6 m/s from 1 m short of a 380 mm step onto a 2 m
+platform and asks what PER-05 asks of the stairs: the centre of mass more than 0.8 m over the platform past its edge,
+the pelvis never under 0.7 of its standing height over the ground under it, no foot corner more than 5 mm through the
+riser. It is ignored, with the failure recorded, until the walk can take it.
+
+**Checked.** The plan takes the 380 mm rise as a walked step (nothing refused). In the world the person falls: the
+leading (right) foot touches the platform past half its swing with its ankle 9 cm short of the riser and the knee
+bent 125°, the touch counting as the footfall; the stance knee then extends from 125° at the lift's 0.35 m/s, the
+foot slides back to 18 cm short of the edge, and the body falls on the platform at about 3 s (centre of mass at
+(1.90, 0.67) m after 6 s, pelvis down to 0.12). At 0.4, 0.5 and 0.8 m/s it falls too.
+
+**Left.** The 380 mm step: a touch counted as the footfall only once the ankle is over the planned level (the swing
+does not see the ground's height function, so this needs it passed in), and a stance knee that can lift 0.38 m from a
+deep bend before the next swing lands. ISO 2867 access steps come with handholds; a three-point mount with a hand on a
+grab handle (§447's grasps) may be how this step is taken. Not done here.
+
+**Estimates:** none new.

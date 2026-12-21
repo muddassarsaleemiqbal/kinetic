@@ -90,3 +90,32 @@ fn per05_climbs_180_stairs() {
     assert!(c.y - top > 0.8 && c.x > x0 + tread * f64::from(steps), "{c:?}");
     assert!(w.lowest > 0.7 && w.clip < 0.005, "{} {}", w.lowest, w.clip);
 }
+
+/// PER-05 in the world: walking at 0.6 m/s onto a 380 mm step (a truck's `step`; ISO 2867's limit is 400 mm) and a 2 m
+/// platform. The plan takes it as a walked step (§415); the person should come up onto the platform with the pelvis
+/// as on the stairs and no foot through the riser. Ignored (`docs/decisions.md` §448): the leading foot lands on the
+/// riser's edge, its ankle 9 cm short of it and the knee bent 125°, slides back off it, and the body falls on the
+/// platform at about 3 s; at 0.4, 0.5 and 0.8 m/s it falls too.
+#[test]
+#[ignore = "PER-05's 380 mm step falls: the foot lands on the riser's edge (§448)"]
+fn per05_climbs_the_380_step() {
+    let (mut world, mut person) = standing_on(DVec3::Y);
+    stand(&mut world, &mut person, 240);
+    let (x0, rise) = (1.0, 0.38);
+    block(&mut world, x0, DVec3::new(2.0, rise, 2.0));
+    let ground = move |x: f64, z: f64| if x >= x0 && x < x0 + 2.0 && z.abs() < 1.0 { rise } else { 0.0 };
+    let w = walk(&mut world, &mut person, 0.6, 6.0, &ground);
+    let (c, _) = person.centre_of_mass(&world);
+    eprintln!(
+        "footfalls {}, centre at ({:.2}, {:.2}), pelvis down to {:.2}, feet {:.1} mm through the riser, refused {:?}",
+        w.footfalls,
+        c.x,
+        c.y,
+        w.lowest,
+        1e3 * w.clip,
+        person.refused_step()
+    );
+    assert!(person.refused_step().is_none());
+    assert!(c.x > x0 + 0.3 && c.y - rise > 0.8, "{c:?}");
+    assert!(w.lowest > 0.7 && w.clip < 0.005, "{} {}", w.lowest, w.clip);
+}
