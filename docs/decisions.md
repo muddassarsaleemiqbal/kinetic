@@ -18491,3 +18491,36 @@ the gale leave no shivering heat (the hands' visual shiver is the skin's cold cu
 
 **Estimates (no public source in hand):** water's 600 W/(m²·K) (the design's); the clothing's soaking cut applied in
 water as in rain.
+
+## 463. ISO 2631-1 at 240 Hz: per-section pre-warping and a fitted high shelf; the person's physiology whole (plan 1.35, part 3) (2026-12-21)
+
+**Context.** §1.3 asks `W_k` and `W_d` as four biquads a axis, pre-warped for 240 Hz, within ±0.5 dB of ISO
+2631-1:1997 Table 3 (PER-17). Annex A defines each weighting as analogue sections: band limiting (Butterworth high
+pass at 0.4 Hz, low pass at 100 Hz), the acceleration–velocity transition (`W_k`: 12.5 Hz, `Q` 0.63; `W_d`: 2 Hz)
+and, for `W_k`, the upward step (2.37 and 3.35 Hz, `Q` 0.91). Annex A's step goes from `(f5/f6)²` to 1, not from 1
+up, as its table shows.
+
+**Decision.** Each section is taken to digital by the bilinear transform pre-warped at its own corner (0.4, 100,
+the transition's and, for the step, 3 Hz). That alone falls 2.8 dB short at 80 Hz, the transform squeezing the
+response to zero at 120 Hz; pre-warping elsewhere or matched-z sections were tried and either sagged or overshot by
+more than 0.5 dB. A fifth section, a high shelf (Bristow-Johnson's Audio EQ Cookbook), restores it: corner 70.4 Hz,
++4.51 dB, slope 0.585 for `W_k`; 85.8 Hz, +7.07 dB, slope 0.423 for `W_d`, its three numbers fitted once by
+minimising the worst error against Annex A over the one-third-octave centres 0.1–80 Hz. The running RMS is ISO
+2631-1 §6.3.1's exponential form with §1.3's 10 s, one mean square a axis. The comfort value is the root sum of
+squares with unit factors (§8.2.3); the health value the largest axis with 1.4 on the horizontal ones (§7.2.2), what
+Directive 2002/44/EC's 1.15 m/s² limits.
+
+**Decision: the whole.** `Physio` holds one person's reserve, two-node body, clothing and ride meter. Each second
+the metabolic rate comes from the activity (locomotion zero while seated), shivering's heat is added to it and the
+reserve steps against critical power cut by the WBGT given; the meter is sampled at 240 Hz while seated. Breath
+mists in air below 6 °C. A time skip refills the reserve, dries the clothes indoors and simulates at most one hour
+of the body at rest in the shelter. Nothing tracks hunger or thirst.
+
+**Checked (PER-17).** Against Table 3 (0.5–80 Hz) the worst band is 0.121 dB off; against Annex A (0.1–80 Hz)
+0.070 dB. `W_k` peaks in the 6.3 Hz band; at 40 Hz it is −10.12 dB against the table's −10.05. 1.0 m/s² RMS at
+6 Hz reads `a_w` 1.0559 against the filter's 1.0558. Over a rough floor (twenty sines 1–20 Hz, 1 m/s² RMS) a rigid
+mount reads 0.856 m/s² and an air seat (1.5 Hz, 30 % damping) 0.261 m/s².
+
+**Estimates (no public source in hand):** the air seat's 1.5 Hz and 30 % damping, and the rough floor's spectrum,
+used only in the test. Table 3's values below 40 Hz and above are from memory, to verify; `W_d` at 10 Hz is taken
+as 202 where memory gave 212.

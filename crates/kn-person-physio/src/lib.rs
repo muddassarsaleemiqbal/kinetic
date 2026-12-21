@@ -7,10 +7,17 @@
 //!   does to speed and strength.
 //! - [`thermal`]: cold and heat by Gagge's two-node model of core and skin (ASHRAE Fundamentals ch. 9), in air or
 //!   in water, with wet clothing.
+//! - [`vibration`]: ISO 2631-1's frequency weightings `W_k` and `W_d` as biquads at 240 Hz, and the seat's running
+//!   weighted acceleration.
+//! - [`Physio`]: one person's state, stepped from what they do and where they are.
 //!
 //! The crate is on the foundation and the body alone (`person` group, rank 11): plain numbers in, plain numbers out.
 //! `kn-couple-person` reads the body's speed and work, the weather and the cab into it.
 
 pub mod fatigue;
 pub mod metabolic;
+mod physio;
 pub mod thermal;
+pub mod vibration;
+
+pub use physio::{Activity, Physio, Readout};
