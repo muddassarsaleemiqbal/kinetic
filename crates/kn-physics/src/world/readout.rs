@@ -68,7 +68,9 @@ impl World {
                     j.load = tree_joint_load(t, link, h);
                 }
             }
-            JointPlace::Loop => {
+            // A loop joint on a sleeping tree keeps its load as a tree joint does: a welded frame's loop shares
+            // (`shares.rs`) are solved only while it is awake.
+            JointPlace::Loop if awake(bodies, trees, j.parent) && awake(bodies, trees, j.child) => {
                 j.load = loop_joint_load(j, bodies, statics, trees, h);
             }
             _ => {}
@@ -81,6 +83,14 @@ impl World {
         for c in &mut self.couplings {
             c.load = c.lambda / h;
         }
+    }
+}
+
+/// Whether a body is on an awake tree, or is not on a tree (a static body).
+fn awake(bodies: &[kn_body::BodyEntry], trees: &[Tree], body: usize) -> bool {
+    match bodies.get(body).map(|b| b.place) {
+        Some(kn_body::Place::Link { tree, .. }) => trees.get(tree).is_some_and(|t| !t.asleep),
+        _ => true,
     }
 }
 

@@ -358,6 +358,8 @@ impl World {
         super::readout::general_awake(&mut self.trees, &self.lone.general_trees)
             .into_par_iter()
             .for_each(|t| t.sync_velocities(statics));
+        // Loop welds' shares by their frames' stiffness (#144), before the members are judged.
+        self.share_loops();
         self.break_members();
     }
 

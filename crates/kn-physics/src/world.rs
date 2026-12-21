@@ -40,6 +40,7 @@ mod reload;
 mod rope_nodes;
 mod ropes;
 mod save;
+mod shares;
 mod sleep;
 mod state;
 mod step;

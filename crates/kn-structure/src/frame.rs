@@ -394,10 +394,12 @@ fn outer(a: DVec3, b: DVec3) -> DMat3 {
     DMat3::from_cols(a * b.x, a * b.y, a * b.z)
 }
 
+mod held;
 mod impact;
 mod modes;
 mod plastic;
 mod solve;
+pub use held::{EndLoad, held_end_loads};
 pub use impact::Impact;
 pub use modes::{DAMPING, Mode, Response};
 pub use plastic::{End, Yielded};

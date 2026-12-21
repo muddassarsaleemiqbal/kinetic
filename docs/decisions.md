@@ -18636,3 +18636,27 @@ most 8.00°, the largest frame-to-frame move 41 mm, back on the eye in 21 frames
 bob shows 7.59 mm and the 30 mm sway 4.93 mm; a 0.38 m step-up in the plan reaches the eye the same frame.
 
 **Estimates (no public source in hand):** the 0.3 Hz high pass; the fall's 10 rad/s spring; the fore-and-aft clamp.
+
+## 467. Loop welds share their frame's load by their stiffness (issue #144) (2026-12-21)
+
+**Context.** The world's rigid-body solve holds a welded frame whose welds close a loop (a beam welded to the tops of
+two columns welded to the ground) with any split of the load that balances it, and settles on its spanning tree's:
+the loop's weld idle at utilisation 0, so it never broke however heavy the load, and progressive collapse of any
+looped structure was wrong. DW1 worked round it with its own per-line frame statics (§436).
+
+**Decision.** After the loads are read and before the members are judged, every frame of moving bodies joined by
+welds that holds a loop weld and a member is solved again as a space frame held at its supports
+(`kn_structure::held_end_loads`, the direct stiffness method of McGuire, Gallagher & Ziemian, chapters 4 and 5): each
+body a node at its origin; each weld with a member a beam of its section between its two bodies' nodes, as the welds
+inside a composite are (`Frame`); a weld to a static body a beam to a held node at the weld; a weld with no member
+rigid (its bodies one node, held if one is static). Each node's load is what the rigid solve's welds balanced on its
+bodies, read back from the welds' own loads (tree, composite and loop alike), so gravity, contacts, inertia and every
+other joint's pull are in it with no new bookkeeping, and a determinate frame's loads come back unchanged. The beams'
+end loads replace the welds' loads. A frame any of whose trees sleeps keeps the loads it had, and a loop joint on a
+sleeping tree now keeps its load as a tree joint does, so the shares survive sleep. A frame is factorised every step
+it is awake; caching the factor while its welds stand is speed work for the speed phase.
+
+**Effect.** A portal of two 2 m steel columns and a 2.2 m beam, every weld 50 mm square: each cap carries 3,387 N, half
+the beam's weight, and each foot 9,545 N, with or without composites (before: 6,774 N and 0 on the caps); the loop's
+foot reads the same utilisation as the tree's within 1e-12. Every `kn-physics` and `kn-structure` test passes
+unchanged.

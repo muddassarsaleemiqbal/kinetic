@@ -263,3 +263,37 @@ fn an_impact_on_a_massless_spring_stores_all_its_energy() {
     let force = Impact { stiffness: k, ..Impact::default() }.load(m, v);
     assert!((force * force / (2.0 * k) - m * v * v / 2.0).abs() < 1e-9 * m * v * v, "{force}");
 }
+
+/// A held frame's determinate part passes its load whole: a weld from a held node to a part loaded with 1 kN down and
+/// 50 N·m puts exactly their opposite on the part (statics).
+#[test]
+fn a_held_cantilever_holds_its_load_exactly() {
+    let points = [DVec3::ZERO, DVec3::new(0.5, 0.0, 0.0)];
+    let load = Load { node: 1, force: DVec3::new(0.0, -1000.0, 0.0), moment: DVec3::new(0.0, 0.0, 50.0) };
+    let out = super::held_end_loads(&points, &[true, false], &[weld(0, 1)], &[load]).unwrap();
+    assert!((out[0].force + load.force).length() < 1e-9, "{:?}", out[0]);
+    assert!((out[0].moment + load.moment).length() < 1e-9, "{:?}", out[0]);
+}
+
+/// A portal: two columns 2 m high held at their feet 2 m apart, a beam welded to their tops, 1 kN down at the beam's
+/// middle (issue #144). Each cap weld carries half the load, 500 N, by symmetry, and the two thrust alike; the rigid
+/// solve's spanning tree put all of it on one side.
+#[test]
+fn a_held_portal_shares_its_load_between_its_columns() {
+    let points = [
+        DVec3::ZERO,
+        DVec3::new(0.0, 1.0, 0.0),
+        DVec3::new(1.0, 2.0, 0.0),
+        DVec3::new(2.0, 1.0, 0.0),
+        DVec3::new(2.0, 0.0, 0.0),
+    ];
+    let held = [true, false, false, false, true];
+    let beams = [weld(0, 1), weld(1, 2), weld(2, 3), weld(3, 4)];
+    let load = Load { node: 2, force: DVec3::new(0.0, -1000.0, 0.0), moment: DVec3::ZERO };
+    let out = super::held_end_loads(&points, &held, &beams, &[load]).unwrap();
+    // On the beam's node from the left cap; on the right column's node from the right cap (the beam pushes down).
+    let (left, right) = (out[1].force, out[2].force);
+    assert!((left.y - 500.0).abs() < 1e-6 && (right.y + 500.0).abs() < 1e-6, "{left:?} {right:?}");
+    assert!((left.x - right.x).abs() < 1e-6, "thrust {left:?} {right:?}");
+    assert!(left.x.abs() > 1.0, "a fixed portal's feet thrust: {left:?}");
+}
