@@ -18854,3 +18854,22 @@ F_S 67.4 kN, gaping at 76.75 kN, interaction 0.78214 at 20 kN shear and 40 kN te
 and 90.521 kN inside on a 10 mm S355 plate; a 50 mm pin lug that breaks beyond its hole at 563.49 kN against
 629.65, 656.87 and 639.0 kN for its other states; a rivet that shears at 4.705 kN in single shear and tears its sheet
 at 6.144 kN in double; a spot weld and a bond at 0.58310 and 0.78102.
+
+## 475. A far engine's map swept from its own model (plan 1.40 part 2; lod-systems.md §2.1, LOD-13) (2026-12-21)
+
+**Context.** The statistical tier (§459) reads an `EngineMap`; it must come from the vehicle's own engine, never be
+typed in, so a player's bore, stroke, turbocharger or clogged filter changes the far engine as it changes the near.
+
+**Decision.** `kn_couple_lod::engine_map` sweeps the engine's own event-resolved model on a dynamometer: at each
+speed of a grid from idle to the top its rack is stepped from shut to full, each setting held until the turbocharger
+has settled, then its mean brake torque and fuel flow measured. Each speed's most torque is its full-rack torque; its
+fuel flow at even shares of that torque is read off the rack sweep between the settings either side. The far tiers
+read the map at the mean torque over the last cycles: they have no crank pulses, and read at a pulsing torque the map
+clips the peaks. The sweep lives in `kn-couple-lod` (couple, which may use machines); the map type stays in
+`kn-lod-systems`. LOD-13's twin cycling LOD0 → LOD3 → LOD0 on a whole pickup, with coolant temperature and the
+restore, waits for the materialisation part; this part is its dynamometer half.
+
+**Effect.** MECH-05's 4.5 L four, six speeds by six racks held 3 s and measured 1 s, compiles in 0.17 s here: 532 N·m
+most at 2,200 rpm and 218.1 g/kWh at 450 N·m (MECH-05's 215 ± 3 %). Over a five-minute haul on the dynamometer
+(1,400 to 2,200 rpm, 200 to 430 N·m), the map read at the full engine's speed and mean torque burns 1.3336 kg
+against the engine's 1.3238 kg, 0.74 %, inside LOD-13's 1.5 %; read at the pulsing torque it burnt 13 % too little.

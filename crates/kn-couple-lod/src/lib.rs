@@ -9,14 +9,19 @@
 //! level-of-detail parts (which rate each island and network steps at) in 1j (`docs/design/lod.md` §7). The LOD
 //! manager joins it at each 60 Hz frame boundary ([`Levels`], plan 1.37).
 //!
-//! It depends on `kn-couple`, `kn-physics`, `kn-lod-core` and `kn-lod-manager`, and no Bevy.
+//! It also compiles the far tiers' tables from each vehicle's own models at load time ([`engine_map`]; plan 1.40).
+//!
+//! It depends on `kn-couple`, `kn-physics`, `kn-engine`, `kn-lod-core`, `kn-lod-manager` and `kn-lod-systems`, and no
+//! Bevy.
 
+mod compile;
 mod domain;
 mod levels;
 mod phase;
 mod split;
 mod step;
 
+pub use compile::{EngineSweep, engine_map};
 pub use domain::Domain;
 pub use levels::{Boundary, Levels};
 pub use phase::Phase;
