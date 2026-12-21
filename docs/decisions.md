@@ -18970,3 +18970,26 @@ hull's axes for a small heel or trim about the waterplane's centre. LOD-14's flo
 and within 1.65 % at three other winds between the samples. A 30 × 10 × 4 m barge of 600 t floats at 2.0000 m with
 `GM_T` 2.1667 m and `GM_L` 35.5 m, exact; a V-sectioned pontoon of 120 t at 2.0000 m, `KB` 1.3333 m, `GM_T`
 1.1667 m and `GM_L` 74.833 m, all as by hand, with both drafts between the table's eight.
+
+## 481. An engine's oil pressure from a placed lubrication circuit (issue #151) (2026-12-21)
+
+**Context.** `kn-engine`'s oil pump (§216) was a formula inside the engine, `p = gain ω μ/μ_warm`, capped by its
+relief and scaled by a 0–1 supply, so nothing in the network solver could lower it: a blocked filter or a cut hose
+reached the bearings only as the caller's guess at the supply. `machines-engines.md` §5 asks for the circuit itself.
+
+**Decision.** `kn_couple_machines::Lubrication` lays an engine's oil circuit in a `kn-net-fluid` network: the sump
+(a tank), a fixed-displacement pump on the crank, a relief at its outlet back to the sump, the filter's media and the
+bearings' clearances as laminar leaks (`kn_net_fluid::Leak`, new: `Q = G Δp`, `G` falling as the oil thickens and as
+a filter clogs; Hagen–Poiseuille and Darcy), the gallery's oil as a volume, and a shut orifice to the atmosphere that a
+cut opens. The bearings' conductance is sized as `D / gain`, so warm oil gives the engine's own law at every speed
+below the relief, and the circuit departs from the formula only where the formula cannot see: a filter, a cut, the
+relief. The engine takes the gallery's pressure as `Inputs::oil_pressure` (`None`, the default, keeps the formula for
+an engine with no circuit), and `Engine::viscosity` is public so the coupling can thicken the circuit's oil with the
+engine's own grade. Laying it showed the relief and check valves' hyperbolic smoothing leaking: a relief 2 bar under
+its setting passed `k²/4|x|` of its rated slope, 4.6 % of the pump's delivery; both now use the exact knee the
+counterbalance's check uses (issue #49), zero below the setting.
+
+**Effect.** A 15 cc/rev pump through a filter dropping 0.3 bar clean to a 0.5 L gallery: warm at 1,500 rpm it gives
+3.01 bar against the law's 3.00; at 4,000 rpm and with oil five times as thick it holds at its 5 bar relief (4.86 and
+4.82 bar); a filter 98 % clogged leaves 1.10 bar, a 20 mm² cut 1.30 bar and drains the sump. An engine given no gallery
+pressure from 2 s at rated load seizes its bearings within ENG-05's 15–45 s, as a cut supply does.

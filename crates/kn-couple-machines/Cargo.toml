@@ -14,6 +14,7 @@ kn-electric-machine.workspace = true
 kn-engine.workspace = true
 kn-math.workspace = true
 kn-net-core.workspace = true
+kn-net-fluid.workspace = true
 kn-physics.workspace = true
 kn-storage.workspace = true
 kn-units.workspace = true
@@ -23,7 +24,6 @@ kn-units.workspace = true
 kn-couple.workspace = true
 kn-net-ac.workspace = true
 kn-net-dc.workspace = true
-kn-net-fluid.workspace = true
 libm.workspace = true
 
 [lints]

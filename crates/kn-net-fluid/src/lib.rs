@@ -12,6 +12,7 @@ mod counterbalance;
 mod cylinder;
 mod gas;
 mod hose;
+mod leak;
 mod liquid;
 mod motor;
 mod orifice;
@@ -32,6 +33,7 @@ pub use gas::{
     Supply, Valve, Walls,
 };
 pub use hose::Hose;
+pub use leak::Leak;
 pub use liquid::{COOLANT, DIESEL, Fluid, HYDRAULIC_OIL};
 pub use motor::HydraulicMotor;
 pub use orifice::Orifice;

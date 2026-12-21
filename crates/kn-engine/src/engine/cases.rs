@@ -72,6 +72,28 @@ fn eng_05_a_cut_oil_line_seizes_the_bearings_under_load() {
     assert!((15.0..=45.0).contains(&t), "{t} s");
 }
 
+#[test]
+fn a_placed_oil_circuits_pressure_is_what_the_bearings_run_on() {
+    // Issue #151: an engine whose lubrication is a placed circuit runs on the gallery pressure it is given; given none
+    // at rated load from 2 s on, as a cut line in that circuit leaves it, its bearings seize as ENG-05's do.
+    let omega = 2200.0 * PI / 30.0;
+    let mut e = Engine::new(four_five(), 0.0, 101_325.0, 293.15, 363.15).unwrap();
+    let mut theta = 0.0;
+    let mut seized = None;
+    for k in 0..240 * 60 {
+        let mut i = Inputs::warm(theta, omega, DT, 0.8);
+        i.oil_pressure = Some(if k < 480 { 3.5e5 } else { 0.0 });
+        let out = e.step(&i);
+        theta += omega * DT;
+        assert_eq!(out.oil_pressure, if k < 480 { 3.5e5 } else { 0.0 });
+        if seized.is_none() && e.bearings.seized() {
+            seized = Some(f64::from(u32::try_from(k - 480).unwrap()) * DT);
+        }
+    }
+    let t = seized.expect("seizes");
+    assert!((15.0..=45.0).contains(&t), "{t} s");
+}
+
 /// A cold start at `t` (K) with or without the glow plugs: a starter of 600 N·m at rest at 20 °C (its battery gives
 /// 75 % of that at −20 °C) falling to none at 400 rpm,
 /// cut out at 500 rpm; the governor at 800 rpm. Returns the speed after 15 s, rpm.

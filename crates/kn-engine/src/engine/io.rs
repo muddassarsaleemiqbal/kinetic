@@ -23,6 +23,9 @@ pub struct Inputs {
     pub t_oil: f64,
     /// Oil supply to the pump, `[0, 1]` (0 a cut line).
     pub oil_supply: f64,
+    /// The gallery's pressure (gauge, Pa) where the lubrication is a placed network (`kn-couple-machines`, `lube`):
+    /// it then stands for the internal pump's, whose formula is kept for an engine without one (issue #151).
+    pub oil_pressure: Option<f64>,
     /// Rack (diesel) or throttle (spark), `[0, 1]`, when no governor is fitted.
     pub demand: f64,
     /// EGR valve, `[0, 1]`.
@@ -48,6 +51,7 @@ impl Inputs {
             t_coolant: WARM,
             t_oil: WARM,
             oil_supply: 1.0,
+            oil_pressure: None,
             demand,
             egr: 0.0,
             fuel_on: true,

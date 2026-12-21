@@ -10,11 +10,25 @@ use kn_units::{CubicMetersPerSecond, Kelvin, Pascals, Seconds, SquareMeters};
 
 use super::Fluid;
 use super::orifice::{orifice_flow, round_transition};
-use kn_net_core::stamp::{at, between, soft_positive};
+use kn_net_core::stamp::{at, between};
 use kn_net_core::{Ctx, Element, Node};
 
 /// The opening knee's width, Pa.
 const KNEE: f64 = 2e4;
+/// `max(x, 0)` rounded over the knee, with its slope: exactly zero below it, `x²/2k` across it and `x − k/2` above. A
+/// shut relief or check passes nothing but its leakage: rounded by a hyperbola, a relief 2 bar under its setting
+/// passed `k²/4|x|`, half a kilopascal's worth of its rated slope, a twentieth of an engine oil pump's delivery (issue
+/// #151), and a check held shut against 100 bar passed oil forward (as the counterbalance's check did, issue #49).
+fn knee(x: f64) -> (f64, f64) {
+    if x <= 0.0 {
+        (0.0, 0.0)
+    } else if x < KNEE {
+        (x * x / (2.0 * KNEE), x / KNEE)
+    } else {
+        (x - KNEE / 2.0, 1.0)
+    }
+}
+
 /// A closed valve's leakage conductance, m³/(s·Pa).
 const LEAKAGE: f64 = 1e-14;
 
@@ -37,7 +51,7 @@ impl Relief {
     }
 
     fn law(&self, dp: f64) -> (f64, f64) {
-        let (open, d) = soft_positive(dp - self.cracking.value(), KNEE);
+        let (open, d) = knee(dp - self.cracking.value());
         (self.slope * open + LEAKAGE * dp, self.slope * d + LEAKAGE)
     }
 
@@ -96,7 +110,7 @@ impl Check {
     }
 
     fn law(&self, dp: f64) -> (f64, f64) {
-        let (open, d) = soft_positive(dp - self.cracking.value(), KNEE);
+        let (open, d) = knee(dp - self.cracking.value());
         (self.slope * open + LEAKAGE * dp, self.slope * d + LEAKAGE)
     }
 

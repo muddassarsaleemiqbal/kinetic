@@ -153,8 +153,9 @@ impl Engine {
         self.spec.breathing * self.spec.geometry.swept() * self.spec.geometry.count() / (R * self.table.period)
     }
 
-    /// The oil's viscosity over its warm value.
-    fn viscosity(&self, t_oil: f64) -> f64 {
+    /// The oil's viscosity over its warm value at `t_oil` (K): what a placed lubrication circuit's bearings leak by.
+    #[must_use]
+    pub fn viscosity(&self, t_oil: f64) -> f64 {
         self.spec.oil.dynamic(t_oil) / self.spec.oil.dynamic(WARM).max(1e-9)
     }
 
@@ -180,7 +181,7 @@ impl Engine {
         let (gas, stale) = self.gas(a, b, i.p_ambient, if w.abs() < REST { dt } else { 0.0 });
         self.books.wall += stale * span.abs();
         let inertia = self.balance.torque(a, b, w);
-        let oil_pressure = self.spec.pump.pressure(w.abs(), mu, i.oil_supply);
+        let oil_pressure = i.oil_pressure.unwrap_or_else(|| self.spec.pump.pressure(w.abs(), mu, i.oil_supply));
         // Below a fast idle the shells run on the films the last run left and the cranking squeeze: they are starved
         // only when the oil itself is cut, not because the pump turns too slowly to make its pressure.
         let film = if i.oil_supply > 0.0 && w.abs() < FILMED { oil_pressure.max(STARVED) } else { oil_pressure };
