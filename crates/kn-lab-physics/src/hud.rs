@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_physics::{Effort, JointId, World};
 
-use super::demos::{Train, motor_torque, speed};
+use super::demos::{Feeder, Train, motor_torque, speed};
 use super::sim::Lab;
 
 /// The readout panel.
@@ -39,6 +39,11 @@ pub(super) fn refresh(lab: Res<Lab>, mut hud: Query<(&mut Text, &mut Visibility)
     }
     for (n, &joint) in lab.readouts.breakers.iter().enumerate() {
         boom(&mut out, &lab.world, n + 1, joint, "Break beam");
+    }
+    for (n, f) in lab.readouts.feeders.iter().enumerate() {
+        boom(&mut out, &lab.world, n + 1, f.root, "Boom to failure");
+        let kg = f64::from(f.dropped) * Feeder::block_kg();
+        let _ = writeln!(out, "  {} blocks dropped into the hopper, {kg:.0} kg", f.dropped);
     }
     for (n, train) in lab.readouts.trains.iter().enumerate() {
         gears(&mut out, &lab.world, n + 1, train);

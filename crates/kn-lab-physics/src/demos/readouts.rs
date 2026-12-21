@@ -3,7 +3,7 @@
 use kn_physics::{JointId, JointMotion, World};
 use kn_units::NewtonMeters;
 
-use super::Train;
+use super::{Feeder, Train};
 
 /// The joints and trains the HUD reads.
 #[derive(Default)]
@@ -12,6 +12,8 @@ pub(crate) struct Readouts {
     pub(crate) booms: Vec<JointId>,
     /// Each break demo's root joint.
     pub(crate) breakers: Vec<JointId>,
+    /// Each boom being loaded to failure.
+    pub(crate) feeders: Vec<Feeder>,
     /// Each gear train.
     pub(crate) trains: Vec<Train>,
 }

@@ -1,4 +1,5 @@
-//! Jointed structures: a rope bridge, a hinged door, a pendulum, a loaded boom and a beam that breaks.
+//! Jointed structures: a rope bridge, a hinged door, a pendulum, a loaded boom and a beam that breaks (and the
+//! cantilever that `failure` loads until it breaks).
 
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDesc, BodyId, JointDesc, JointFriction, JointKind, Material, Member, Pose, Section, Shape};
@@ -102,16 +103,20 @@ pub(super) fn pendulum(lab: &mut Lab, at: DVec3) {
 
 /// A cantilever beam welded to a post, with a block welded to its tip; its root joint holds the beam as a member,
 /// so the solver reports its stress.
-struct Cantilever {
-    length: f64,
-    section: [f64; 2],
-    material: Material,
-    tip: f64,
+pub(super) struct Cantilever {
+    /// Its length, m.
+    pub(super) length: f64,
+    /// Its section's width and depth, m.
+    pub(super) section: [f64; 2],
+    /// What it is made of.
+    pub(super) material: Material,
+    /// The side of the steel block welded to its tip, m.
+    pub(super) tip: f64,
 }
 
 impl Cantilever {
-    /// Builds it at `at`; returns the root joint and the beam's tip in the world.
-    fn build(&self, lab: &mut Lab, at: DVec3) -> Option<(kn_physics::JointId, DVec3)> {
+    /// Builds it at `at`; returns the root joint, the beam and the beam's tip in the world.
+    pub(super) fn build(&self, lab: &mut Lab, at: DVec3) -> Option<(kn_physics::JointId, BodyId, DVec3)> {
         let height = 2.6;
         let wall = post(lab, DVec3::new(0.6, height + 0.4, 0.6), Material::CONCRETE, at + DVec3::new(0.0, 1.5, 0.0))?;
         let [w, h] = self.section;
@@ -134,7 +139,7 @@ impl Cantilever {
         )?;
         let weld = JointDesc::new(JointKind::Fixed, DVec3::new(self.length / 2.0, 0.0, 0.0), DVec3::ZERO, DVec3::X);
         lab.world.add_joint(beam, block, &weld).ok()?;
-        Some((root, tip_at))
+        Some((root, beam, tip_at))
     }
 }
 
@@ -142,7 +147,7 @@ impl Cantilever {
 /// 53 MPa at the root by M c / I.
 pub(super) fn boom(lab: &mut Lab, at: DVec3) {
     let beam = Cantilever { length: 3.0, section: [0.1, 0.15], material: Material::STEEL, tip: 0.4 };
-    if let Some((root, _)) = beam.build(lab, at) {
+    if let Some((root, _, _)) = beam.build(lab, at) {
         lab.readouts.booms.push(root);
     }
 }
@@ -151,7 +156,7 @@ pub(super) fn boom(lab: &mut Lab, at: DVec3) {
 /// breaks it), and a 0.25 m steel ball (514 kg) dropped onto its tip from four metres.
 pub(super) fn breaking(lab: &mut Lab, at: DVec3) {
     let beam = Cantilever { length: 2.5, section: [0.05, 0.1], material: Material::WOOD, tip: 0.2 };
-    if let Some((root, tip)) = beam.build(lab, at) {
+    if let Some((root, _, tip)) = beam.build(lab, at) {
         lab.readouts.breakers.push(root);
         let ball = Shape::Sphere { radius: Meters::new(0.25) };
         lab.add(BodyDesc::dynamic(ball, Material::STEEL, Pose::at(tip + DVec3::new(0.0, 4.0, 0.0))), Look::Plain);

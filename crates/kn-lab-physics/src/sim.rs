@@ -171,6 +171,7 @@ pub(super) fn step(
         let start = Instant::now();
         lab.world.step();
         let ms = start.elapsed().as_secs_f64() * 1e3;
+        super::demos::feed(lab);
         spent += ms;
         lab.step_ms = if lab.step_ms == 0.0 { ms } else { 0.9 * lab.step_ms + 0.1 * ms };
         if lab.world.counts().1 > 0 {

@@ -18915,3 +18915,21 @@ calls it for the cell its wheels are in, as the road film is read per patch.
 **Effect.** A rail head rained on at 2 mm/h for a minute holds 13.5 µm of water and reads wet, as do 5 µm of dew, ice
 and snow; a train braked at the adhesion peak from 80 km/h stops in 108 m on it (a mean adhesion in RL-05's wet range,
 0.18 to 0.24) against 61 m on the dry head.
+
+## 478. The physics lab's boom to failure: blocks set down, not dropped (plan 1.25, the owner's check) (2026-12-21)
+
+**Context.** Plan 1.25's check for the owner is "`--lab physics`: a boom loaded until a weld yields and breaks". The
+lab had a loaded boom that holds and a pine beam broken by a dropped ball, but nothing loaded until it gave.
+
+**Decision.** A new demo, "Boom to failure" (key M): a 3 m steel cantilever (80 × 50 mm, S355) whose root weld is held
+as a member, with a 0.8 m hopper welded to its tip, and a steel block (0.15 m, 26.5 kg) set down in the hopper every
+1.2 s, on a 4 × 4 grid a layer at a time, until the root breaks; the HUD shows the root's stress, its share of the
+ultimate strength, YIELDED past yield, BROKEN, and the blocks and kilograms in the hopper. Each block is set down at
+rest and the hopper woken: a block dropped 0.45 m broke the boom with the first block, since a rigid contact stops
+it within one step, and a block set down on a sleeping hopper never loaded the root. The weld is judged as its member
+(§407): a seam in the world waits for the builder.
+
+**Effect.** Stepped headless on the world (a scratch run, not kept as a test, since lab content is checked by
+playing): 41 % of ultimate empty (194 MPa by hand), yielded with the twelfth block (about eleven by hand), broke with
+the nineteenth at 22.8 s (about nineteen by hand). Not looked at on screen yet (no display here): the agent player or
+the owner, please.
