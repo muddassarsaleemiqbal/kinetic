@@ -11,12 +11,25 @@
 //! at 45°, a force along it `τ∥ = F / (a L)`, and the throat is judged by `σ_eq = √(σ⊥² + 3 (τ⊥² + τ∥²))` against
 //! `f_u / β_w`, which here is the break.
 //!
+//! Beside them, in this folder: a bolt under tension as well as shear and the plate it bears on ([`Bearing`]), pin
+//! lugs ([`Lug`]), rivets ([`Rivet`]), and the joints that give to peel and shear together ([`SpotWeld`], [`Bond`]).
+//!
 //! **A seam** is a fillet laid all round a member's end, a box's or a tube's, where it is welded to the next part. It
 //! carries the joint's load as a weld group of lines (Blodgett, *Design of Welded Structures*, 1966, §7.4): the axial
 //! force and the bending moments put a force per length across the weld, `|N|/L + |M_y|/W_y + |M_z|/W_z` with the
 //! group's line moduli (a box `b d + d²/3`, a ring `π d² / 4`), and the shear and the twist one along it, each shear
 //! by the sides that lie along it and the twist by Bredt's `T / 2A`. Both are taken at the worst corner at once, on the
 //! safe side.
+
+mod axial;
+mod lug;
+mod peel;
+mod rivet;
+
+pub use axial::{Across, Along, Bearing};
+pub use lug::{Lug, LugStrength};
+pub use peel::{Bond, SpotWeld};
+pub use rivet::Rivet;
 
 use kn_math::det;
 use kn_units::{Meters, NewtonMeters, Newtons, Pascals, SquareMeters};
@@ -231,3 +244,6 @@ impl Seam {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod joints;

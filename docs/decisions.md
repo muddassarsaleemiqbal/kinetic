@@ -18823,3 +18823,34 @@ where a vehicle never may. The audit read the designs, the decisions and the cra
 code before it was filed.
 
 **Effect.** `docs/fidelity.md` gains the section; six issues filed. Nothing in the core changes.
+
+## 474. The rest of §4's joints: a bolt in tension, bearing, pin lugs, rivets, spot welds and bonds (plan 1.25) (2026-12-21)
+
+**Context.** Plan 1.25 built bolts in shear (VDI 2230 torque, friction slip, shear-off; STR-04), fillet welds and
+seams (STR-05, STR-11). `damage-wear-structure.md` §4 also asks for a bolted joint's load sharing and gaping under
+tension, tension with shear, bearing on the plate, Junker loosening, aluminium welds' heat-affected zone, spot welds,
+pin lugs, rivets and adhesive bonds. None was built.
+
+**Decision.** In `kn-structure`'s `fastening` folder, each as the design gives it, at the real (unfactored) breaking
+strengths as every other check here:
+- `Clamp::clamping`, `bolt_force`, `gaping`, `slip_under`: VDI 2230 §5.2 with the joint's load factor `Φ_n`, the
+  friction holding only what stays clamped; `tensile_break` (`A_s f_ub`) and `interaction`, EN 1993-1-8 table 3.4's
+  `F_v/F_v,u + F_t/(1.4 F_t,u)`;
+- `Bearing`: EN 1993-1-8 table 3.4's `k₁ α_b f_u d t` for end, edge and inner bolts;
+- `Lug`: ASME BTH-1 §3-3.3's four limit states at nominal strength (the `1.20 N_d` design factor left out), with the
+  bearing at the design's `1.8 f_y D_p t` (AISC 360 §J7);
+- `Rivet`: shear on its planes against the sheet's bearing;
+- `SpotWeld` and `Bond`: the quadratic peel-and-shear criterion (Lin et al. 2002), as a utilisation so that 1 breaks
+  it at any mix; a push across the joint takes no peel.
+
+Left, each for a citable number: Junker loosening (the design's rate is not dimensionally a force and its constant
+has no source; the preload loss per slip cycle waits for one), aluminium's HAZ factors (EN 1999-1-1 table 3.2b, not
+in hand), an adhesive's softening above its glass transition, and a spot weld's strengths from its nugget. These
+joints are laws in the crate, as the bolts and fillets were: they reach the world when the builder places a bolt
+group, a lug, a rivet line or a bond (Phase 2), as seams waited for members to carry one (§407).
+
+**Effect.** Five tests by hand, exact to 1e-6 or better: STR-04's bolt at 30 kN tension and Φ_n 0.2 (F_K 37.4 kN,
+F_S 67.4 kN, gaping at 76.75 kN, interaction 0.78214 at 20 kN shear and 40 kN tension); bearing 90.385 kN at an end
+and 90.521 kN inside on a 10 mm S355 plate; a 50 mm pin lug that breaks beyond its hole at 563.49 kN against
+629.65, 656.87 and 639.0 kN for its other states; a rivet that shears at 4.705 kN in single shear and tears its sheet
+at 6.144 kN in double; a spot weld and a bond at 0.58310 and 0.78102.
