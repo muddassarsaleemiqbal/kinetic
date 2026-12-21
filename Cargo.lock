@@ -3796,6 +3796,7 @@ dependencies = [
  "kn-weather-surface",
  "kn-weather-synoptic",
  "libm",
+ "serde",
 ]
 
 [[package]]
@@ -4528,6 +4529,7 @@ dependencies = [
  "kn-weather-radiation",
  "kn-weather-surface",
  "kn-weather-synoptic",
+ "serde",
 ]
 
 [[package]]
@@ -4554,6 +4556,7 @@ dependencies = [
  "kn-math",
  "kn-units",
  "kn-weather-synoptic",
+ "serde",
 ]
 
 [[package]]
@@ -4563,6 +4566,7 @@ dependencies = [
  "kn-math",
  "kn-units",
  "kn-weather-radiation",
+ "serde",
 ]
 
 [[package]]

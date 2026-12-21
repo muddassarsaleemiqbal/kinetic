@@ -33,7 +33,7 @@ pub const BOOM: f64 = 45.0;
 const CRANE_IDS: u32 = 1_000_000;
 
 /// What lightning has done to the town.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Tally {
     /// Strikes on the map.
     pub strikes: u64,
@@ -128,6 +128,37 @@ impl Town {
             self.taps.quench(&mut c.net);
         }
         started.elapsed().as_secs_f64() * 1e3
+    }
+
+    /// The town's save: its stage's world and networks (as the stress scenes save theirs, `crate::save`), its lines'
+    /// arresters and arcs, its steps and its tally. Its grid's controls are a rig built in code, as every stress
+    /// scene's.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let mut stage = Vec::new();
+        crate::save::save_stage(&self.stage, &mut stage)?;
+        kn_save::to_bytes(&(stage, self.taps.save(), self.steps, self.tally))
+            .map_err(|e| format!("saving the town: {e}"))
+    }
+
+    /// Reads [`Town::save`]'s bytes back into a town built the same way.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not a town's save, or a save of another town.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (stage, taps, steps, tally): (Vec<Vec<u8>>, kn_couple_weather::TapsSaved, u64, Tally) =
+            kn_save::from_bytes(bytes).map_err(|e| format!("reading the town: {e}"))?;
+        let mut reader = stage.iter();
+        crate::save::load_stage(&mut self.stage, &mut reader)?;
+        if !self.taps.load(&taps) {
+            return Err("the town's save names a line this town does not have".to_owned());
+        }
+        (self.steps, self.tally) = (steps, tally);
+        Ok(())
     }
 
     /// What lightning has done so far.

@@ -13,7 +13,7 @@ use super::phases::Pass;
 use crate::ground::Cover;
 
 /// Where the map lies on the Earth.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Globe {
     /// The map's latitude.
     pub latitude: Radians,

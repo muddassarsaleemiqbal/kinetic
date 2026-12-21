@@ -35,7 +35,7 @@ const DRIZZLE_WET_BULB: f64 = 0.5;
 const DRY_SNOW: f64 = -0.5;
 
 /// What is falling.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PrecipKind {
     /// Nothing, or a trace.
     #[default]

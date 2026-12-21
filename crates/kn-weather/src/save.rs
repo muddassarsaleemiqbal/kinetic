@@ -1,7 +1,9 @@
-//! Saving and restoring the weather (`weather.md` §8.1): the driver, the grid's tick and the ground's cover are state;
-//! the grid is a pure function of the driver, the tick and the ground, so a restored world fills its grid again at that
-//! tick. A world saved part way through a second's rows restores with every row at the last whole tick, and from the
-//! next second on the two agree bit for bit. The road, the lightning's targets, the storms' pace and strikes not yet
+//! Saving and restoring the weather (`weather.md` §8.1): the driver, the grid's tick and the ground's cover are state,
+//! and so are the grid's cells and the row it is filling: part way through a second the rows below that row hold the
+//! new tick and the rest the last one, and the ground under each row has taken its pass or not. A save without them
+//! (refilling the whole grid at the tick, as the first save did) parted from its original for good, since the cover
+//! took a different second's weather in the rows not yet filled (decisions §486). A restored world goes on bit for
+//! bit. The road, the lightning's targets, the storms' pace and strikes not yet
 //! taken belong to the game, which sets them again.
 
 use kn_units::{Meters, Seconds};
@@ -12,7 +14,7 @@ use crate::ground::Cover;
 use crate::world::{Globe, WeatherWorld};
 
 /// The weather's saved state.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Saved {
     /// What the driver was built from.
     pub settings: Settings,
@@ -28,6 +30,10 @@ pub struct Saved {
     pub covers: Vec<Cover>,
     /// The time the cover has been stepped to.
     pub covered: Seconds,
+    /// The next row of the grid to fill this second.
+    pub row: usize,
+    /// The grid's cells as they stand, row by row from the south-west.
+    pub cells: Vec<kn_weather_synoptic::Sample>,
 }
 
 impl WeatherWorld {
@@ -42,6 +48,8 @@ impl WeatherWorld {
             tick: self.tick(),
             covers: self.covers().to_vec(),
             covered: self.covered,
+            row: self.row,
+            cells: self.grid.cells().to_vec(),
         }
     }
 
@@ -54,6 +62,9 @@ impl WeatherWorld {
         if saved.covers.len() == world.covers.len() {
             world.covers = saved.covers;
             world.covered = saved.covered;
+        }
+        if world.grid.set_cells(saved.cells) {
+            world.row = saved.row.min(world.grid.size());
         }
         world
     }

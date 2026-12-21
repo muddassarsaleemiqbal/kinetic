@@ -45,7 +45,7 @@ impl Default for Sky {
 }
 
 /// The weather's mark on one cell of ground.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cover {
     /// The water, ice and salt on its roads.
     pub film: Film,

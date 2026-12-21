@@ -31,7 +31,7 @@ const SPIN_UP: u64 = 1_440;
 const WESTERLY: f64 = -6.7e-4;
 
 /// What the driver is built from.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     /// The world's seed.
     pub seed: u64,

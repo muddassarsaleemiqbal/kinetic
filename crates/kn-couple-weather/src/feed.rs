@@ -17,7 +17,7 @@ use kn_weather_surface::Road;
 use crate::terrain::{road_film, whole};
 
 /// Lays the weather's snow and road film into the terrain.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Feed {
     /// The terrain's x and z of the weather map's south-west corner.
     corner: (Meters, Meters),

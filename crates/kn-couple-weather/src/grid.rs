@@ -37,6 +37,16 @@ struct Arc {
     stepped: bool,
 }
 
+/// What of a [`Taps`] changes in play, to save: the taps (by their place in the list) with no arrester standing
+/// (never fitted, or failed), and the arcs burning, by the tap they burn on and whether the network has stepped since.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TapsSaved {
+    /// The taps with no arrester standing.
+    pub unguarded: Vec<u32>,
+    /// The arcs burning: their tap, and whether the network has stepped since it struck.
+    pub arcs: Vec<(u32, bool)>,
+}
+
 /// The lines lightning can strike, and the arcs burning on them.
 #[derive(Clone, Debug, Default)]
 pub struct Taps {
@@ -55,6 +65,38 @@ impl Taps {
     #[must_use]
     pub fn taps(&self) -> &[LineTap] {
         &self.taps
+    }
+
+    /// What changes in play, to save ([`TapsSaved`]); the lines themselves are built, as the grid is.
+    #[must_use]
+    pub fn save(&self) -> TapsSaved {
+        let index = |i: usize| u32::try_from(i).unwrap_or(u32::MAX);
+        let unguarded =
+            self.taps.iter().enumerate().filter(|(_, t)| t.arrester.is_none()).map(|(i, _)| index(i)).collect();
+        let arcs = (self.arcs.iter())
+            .filter_map(|arc| self.taps.iter().position(|t| t.fault == arc.fault).map(|i| (index(i), arc.stepped)))
+            .collect();
+        TapsSaved { unguarded, arcs }
+    }
+
+    /// Reads [`Taps::save`] back into taps built the same way: the arresters that had failed taken off, the arcs lit
+    /// again.
+    /// Returns `false`, changing nothing, if it names a tap these taps do not have.
+    pub fn load(&mut self, saved: &TapsSaved) -> bool {
+        let count = self.taps.len();
+        let tap = move |i: u32| usize::try_from(i).ok().filter(|&i| i < count);
+        if saved.unguarded.iter().chain(saved.arcs.iter().map(|(i, _)| i)).any(|&i| tap(i).is_none()) {
+            return false;
+        }
+        for &i in &saved.unguarded {
+            if let Some(t) = tap(i).and_then(|i| self.taps.get_mut(i)) {
+                t.arrester = None;
+            }
+        }
+        self.arcs = (saved.arcs.iter())
+            .filter_map(|&(i, stepped)| tap(i).and_then(|i| self.taps.get(i)).map(|t| Arc { fault: t.fault, stepped }))
+            .collect();
+        true
     }
 
     /// The number of arcs burning.

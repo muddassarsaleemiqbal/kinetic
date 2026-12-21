@@ -19112,3 +19112,24 @@ constant.
 3.76 N·m for its load alone, each matching its hand fuel, charge and the thermostat's hold to 1e-6; the warm-up
 matches its exponential to 1e-6 and reaches 90 °C after 532 s. The other statistical tests still pass; half an hour
 live and skipped agree to 0.05 %.
+
+## 486. Weather scenes save and restore bit for bit; the weather's save keeps its grid's cells (plan 1.32, 1.41) (2026-12-21)
+
+**Context.** Plan 1.32 asks that W1–W5 save and restore with identical hashes, and the forge's save check (§479)
+showed weather's scenes did not save. `kn_weather::Saved` was an in-memory struct with no serde, and its restore
+refilled the whole grid at the last whole tick, which its docs said agreed "from the next second on". It did not:
+saved part way through a second, the rows not yet filled held the last tick in the original and the new tick in the
+copy, the ground under those rows took different weather, and the cover parted for good (W1, W3: the cover and the
+town differed from the first frame after the restore).
+
+**Decision.** `Saved` also keeps the row the grid is filling and the grid's cells (`Grid::set_cells` puts them back),
+and every type in it, with `kn-couple-weather`'s `Feed`, is serde. `Taps::save`/`load` keep which lines' arresters
+stand and the arcs burning (by tap, since a fault's handle is not data). `Town::save`/`load` and `Storm::save`/`load`
+in `kn-stress` save the weather, the steps, the site and its feed, the town's stage (as the stress scenes save
+theirs), taps and tally, and the gauges' readings; the lightning's targets and the storms' pace are set again from
+the scene, as the weather's save asks. `weather::round_trip` and `kn-forge save` run it.
+
+**Effect.** A new `kn-weather` test saves a world four steps into a second and steps both 480 more: grid and cover
+the same at every step (it fails without the cells). `kn-forge save weather --warm 70 --frames 120` (dev build on
+this VM): W1 bit for bit, 10.9 MB saved; W3 bit for bit in a scratch run of the same check; W2, W4 and W5 not yet
+run to the end here.

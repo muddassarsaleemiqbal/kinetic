@@ -64,6 +64,28 @@ fn save_and_restore_round_trip() {
     assert_eq!(second.covers(), first.covers());
 }
 
+/// A world saved part way through a second, its grid half filled, goes on bit for bit after its restore: grid, cover
+/// and driver, step by step (decisions §486; the first save refilled the grid at its tick, and the cover parted).
+#[test]
+fn a_save_part_way_through_a_second_goes_on_bit_for_bit() {
+    let mut first = world(7);
+    first.skip(Seconds::new(3600.0), 2);
+    let start = first.tick().value();
+    let at = |k: u32| Seconds::new(start + f64::from(k) / 240.0);
+    for k in 1..=241 + 3 {
+        first.step(at(k), 240);
+    }
+    let mut second = WeatherWorld::restore(first.save(), SIZE, Meters::new(8000.0), ground());
+    assert_eq!(second.grid().digest(), first.grid().digest());
+    for k in 245..=245 + 480 {
+        first.step(at(k), 240);
+        second.step(at(k), 240);
+        assert_eq!(second.grid().digest(), first.grid().digest(), "step {k}");
+        assert_eq!(second.covers(), first.covers(), "step {k}");
+    }
+    assert_eq!(second.driver().digest(), first.driver().digest());
+}
+
 /// A skip steps the ground in stretches that end on the driver's 600 s sub-steps, so a day skipped in two parts split
 /// on a sub-step equals one skip; a skip strikes nothing, and the snapshot carries the cover under the viewer.
 #[test]

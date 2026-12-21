@@ -20,7 +20,7 @@ const FLATTEST: f64 = 0.001;
 const SUB_STEP: f64 = 5.0;
 
 /// A hard surface's drainage.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Road {
     /// The mean texture depth: 0.6 mm worn asphalt, 1.2 mm chip seal, 1.8 mm porous asphalt.
     pub texture: Meters,
@@ -71,7 +71,7 @@ impl Road {
 }
 
 /// The water, ice and salt on a hard surface, per area.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Film {
     /// Liquid water, in the texture and above it (1 kg/m² is 1 mm).
     pub water: KilogramsPerSquareMeter,

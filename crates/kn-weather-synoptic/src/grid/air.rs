@@ -43,7 +43,7 @@ pub struct Ground {
 }
 
 /// The weather at one place and moment.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Sample {
     /// Sea-level pressure.
     pub pressure: Pascals,

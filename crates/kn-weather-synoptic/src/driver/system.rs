@@ -8,7 +8,7 @@ use kn_units::{Meters, MetersPerSecond, Pascals, PascalsPerMeter, Seconds};
 use crate::wind::Gradient;
 
 /// A low or a high.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PressureSystem {
     /// Where it was born, east of the playable map's south-west corner.
     pub east: Meters,

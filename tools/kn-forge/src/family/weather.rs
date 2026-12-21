@@ -6,7 +6,7 @@ use kn_stress::weather::bench::{determinism, measure};
 
 use super::budget::Shape;
 use super::{Family, Opts};
-use crate::report::{Check, Report};
+use crate::report::{Check, Report, Trip};
 
 /// The weather family.
 pub const FAMILY: Family = Family {
@@ -17,7 +17,7 @@ pub const FAMILY: Family = Family {
     defaults: |_| (600, 60),
     measure: run,
     hashes,
-    save: |_, _, _| None,
+    save,
 };
 
 fn run(name: &str, o: &Opts) -> Option<Report> {
@@ -53,4 +53,12 @@ fn hashes(name: &str, scale: u32, frames: u32) -> Vec<Check> {
         let [one, ten] = determinism(kind, scale, frames);
         vec![Check::new(kind.name(), &[(1, one), (10, ten)])]
     })
+}
+
+fn save(name: &str, scale: u32, [before, after]: [u32; 2]) -> super::Saved {
+    let kind = WeatherKind::by_name(name)?;
+    Some(
+        kn_stress::weather::round_trip(kind, scale, before, after)
+            .map(|r| Trip::new(r.bytes, [before, after], r.saved, r.after)),
+    )
 }

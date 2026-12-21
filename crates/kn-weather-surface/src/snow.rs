@@ -39,7 +39,7 @@ pub fn rain_heat(rate: KilogramsPerSquareMeterSecond, temperature: Kelvin) -> Wa
 }
 
 /// A snowpack, per area.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Snowpack {
     /// Its water equivalent.
     pub water: KilogramsPerSquareMeter,

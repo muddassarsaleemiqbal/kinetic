@@ -13,5 +13,5 @@ mod town;
 pub use benches::WeatherBench;
 pub use budget::{WeatherBudget, WeatherKind};
 pub use scenario::Scenario;
-pub use storm::{Gauge, Grounded, Storm, StormSplit};
+pub use storm::{Gauge, Grounded, Storm, StormSplit, StormTrip, round_trip};
 pub use town::{Tally, Town};

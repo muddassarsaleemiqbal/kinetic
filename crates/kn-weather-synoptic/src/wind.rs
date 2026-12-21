@@ -17,7 +17,7 @@ const SEA: (f64, f64) = (0.78, 12.0);
 const LAND: (f64, f64) = (0.55, 25.0);
 
 /// A horizontal wind.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Wind {
     /// Toward the east.
     pub east: MetersPerSecond,

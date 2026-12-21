@@ -43,6 +43,16 @@ impl Grid {
         &self.cells
     }
 
+    /// Puts back cells read from [`Grid::cells`] of a grid of this size (a save's): `false`, changing nothing, if
+    /// there are not as many.
+    pub fn set_cells(&mut self, cells: Vec<Sample>) -> bool {
+        if cells.len() != self.cells.len() {
+            return false;
+        }
+        self.cells = cells;
+        true
+    }
+
     /// The ground under each cell, row by row from the south-west.
     #[must_use]
     pub fn grounds(&self) -> &[Ground] {

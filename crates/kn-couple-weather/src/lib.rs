@@ -23,6 +23,6 @@ mod testing;
 pub use air::{AirWeather, air_weather};
 pub use anemometer::cup_wind;
 pub use feed::Feed;
-pub use grid::{LineTap, Taps};
+pub use grid::{LineTap, Taps, TapsSaved};
 pub use rail::{Line, rail_head};
 pub use terrain::{road_film, terrain_weather};

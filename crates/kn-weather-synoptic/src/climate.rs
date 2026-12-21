@@ -22,7 +22,7 @@ const WARMEST_HOUR: f64 = 15.0;
 const CLOUD_DAMPING: f64 = 0.72;
 
 /// The career's short year.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Calendar {
     /// Game days in each of the four seasons (at least one).
     pub season_days: f64,
