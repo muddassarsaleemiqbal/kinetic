@@ -33,7 +33,7 @@ use crate::cutter::{centre, f64_of, forward, whole};
 const STILL: f64 = 1e-6;
 
 /// A blade on a body.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Blade {
     id: u32,
     body: BodyId,

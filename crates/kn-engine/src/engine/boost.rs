@@ -17,7 +17,7 @@
 //! stored opening into its next load step.
 
 /// The boost controller.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Boost {
     /// The boost limit, Pa absolute.
     pub limit: f64,

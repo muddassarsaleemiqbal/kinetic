@@ -3,7 +3,7 @@
 use kn_units::{Meters, MetersPerSecond, Newtons};
 
 /// A friction spring: a buffer, or a draft gear.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Draft {
     /// The force at the start of its stroke.
     pub preload: Newtons,

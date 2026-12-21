@@ -23,6 +23,7 @@ use kn_units::{
 
 use super::profile::RADIUS;
 use super::vehicle::Design;
+use crate::save::part;
 
 /// The brake pipe's bore.
 const BORE: f64 = 0.032;
@@ -140,6 +141,19 @@ impl Air {
             let torque = b.rigging.torque(pressure, speed);
             set.set_brake(NewtonMeters::new(torque.value()));
         }
+    }
+
+    /// Its state: the network's save, and the hoses. The rest is its design, the same in every train of these vehicles.
+    pub(crate) fn save(&self) -> Result<(Vec<u8>, &[Hose]), String> {
+        Ok((self.net.save().map_err(|e| format!("saving the brake network: {e}"))?, &self.hoses))
+    }
+
+    /// Reads [`Air::save`]'s back into the brake of a train of the same vehicles.
+    pub(crate) fn load(&mut self, net: &[u8], hoses: Vec<Hose>) -> Result<(), String> {
+        part::same("the hoses", hoses.len(), self.hoses.len())?;
+        self.net.load(net).map_err(|e| format!("reading the brake network: {e}"))?;
+        self.hoses = hoses;
+        Ok(())
     }
 
     /// Vehicle `k`'s brake pipe and cylinder pressures, Pa over the atmosphere.

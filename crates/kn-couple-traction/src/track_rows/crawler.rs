@@ -6,7 +6,7 @@ use kn_track::shoe::Plate;
 use kn_units::{Meters, NewtonMeters, Newtons};
 
 /// The frame a track hangs on and the sprocket that drives its belt.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Gear {
     /// The track frame (or the machine's body, where the track hangs on it).
     pub frame: BodyId,
@@ -34,7 +34,7 @@ pub struct Run {
 }
 
 /// What one step's solve left a station with, for the next.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct State {
     /// The ground's normal force on the station.
     pub load: f64,
@@ -50,7 +50,7 @@ pub(super) struct State {
 }
 
 /// One road wheel's station.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Station {
     /// The shoe's middle, in the frame's frame.
     pub local: DVec3,
@@ -60,7 +60,7 @@ pub(super) struct Station {
 }
 
 /// A crawler track on its frame, in the analytic belt's tier on firm ground.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Track {
     pub(super) gear: Gear,
     pub(super) stations: Vec<Station>,

@@ -13,7 +13,7 @@ use super::plate::{Clutch, ClutchSpec};
 use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
 
 /// A wet clutch's make.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WetSpec {
     /// The plates.
     pub plates: ClutchSpec,
@@ -42,7 +42,7 @@ impl WetSpec {
 }
 
 /// A wet multi-plate clutch, or a brake when it has no output shaft.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct WetClutch {
     spec: WetSpec,
     plates: Clutch,

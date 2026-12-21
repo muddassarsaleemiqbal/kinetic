@@ -42,7 +42,7 @@ use super::soil::{Face, Patch, bedrock, carried_load, climb, datum_of, level, se
 const IDLE: f64 = 1e6;
 
 /// A shoe or a rigid wheel on a body.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Shoe {
     id: u32,
     body: BodyId,

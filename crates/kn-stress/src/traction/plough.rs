@@ -13,7 +13,7 @@ mod hitch;
 pub mod scene;
 mod tractor;
 
-pub use scene::{BUDGET, Reading, Scene, determinism, measure, scene};
+pub use scene::{BUDGET, Reading, Scene, determinism, measure, round_trip, scene};
 pub use tractor::Tractor;
 
 #[cfg(test)]

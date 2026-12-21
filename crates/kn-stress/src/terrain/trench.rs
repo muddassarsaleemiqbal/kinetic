@@ -25,6 +25,7 @@ use kn_units::{KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared,
 
 use super::{Machine, Site};
 use crate::Hasher;
+use crate::save::part;
 use kn_couple_terrain::{Bucket, Rest};
 
 /// 40 µm units in a metre.
@@ -62,6 +63,7 @@ const BUCKET: DVec3 = DVec3::new(1.0, 0.6, 1.0);
 const LIP: DVec3 = DVec3::new(0.5, -0.3, 0.0);
 
 /// One excavator.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Excavator {
     /// Its trench's middle line, z.
     line: f64,
@@ -70,6 +72,7 @@ pub(crate) struct Excavator {
     /// The bucket's drive rows: x, y, z, then turning about x, y, z.
     drive: [ExternalRowId; 6],
     /// What carries it.
+    #[serde(skip, default = "nothing")]
     carrier: Box<dyn Carrier>,
     /// The pass under way, and its leg.
     pass: u32,
@@ -239,6 +242,18 @@ impl Machine for Excavator {
         format!("pass {} leg {} load {:.0} kg", self.pass, self.leg, self.bucket.load().soil().mass().value())
     }
 
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(&(self, self.carrier.save_state()?), "an excavator")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (saved, carrier): (Self, Vec<u8>) = part::read(bytes, "an excavator")?;
+        self.carrier.load_state(&carrier)?;
+        let carrier = core::mem::replace(&mut self.carrier, nothing());
+        *self = Self { carrier, ..saved };
+        Ok(())
+    }
+
     fn hash(&self, h: &mut Hasher) {
         h.u64(u64::from(self.pass));
         h.u64(u64::from(self.leg));
@@ -356,12 +371,25 @@ pub(crate) trait Carrier: Send + Sync {
     fn reach(&self) -> f64 {
         1e-6
     }
+    /// Its state as bytes ([`Machine::save_state`]).
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    fn save_state(&self) -> Result<Vec<u8>, String>;
+    /// Reads [`Carrier::save_state`]'s bytes back into a carrier built the same way.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a carrier's save.
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String>;
     /// Adds its controls' state to a hash.
     fn hash(&self, h: &mut Hasher);
 }
 
 /// T1's carrier: a 4 m by 1 m by 3 m steel box resting on the ground's columns (`kn_couple_terrain::Rest`), driven
 /// along the trench by an ideal row at up to 0.5 m/s.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Ideal {
     body: BodyId,
     rest: Rest,
@@ -377,6 +405,34 @@ impl Ideal {
         let rest = Rest::new(body, hull, 0.6)?;
         Some(Self { body, rest, travel })
     }
+}
+
+/// No carrier: what an excavator's save reads back in its carrier's place, before it is given its own again.
+struct Nothing;
+
+/// [`Nothing`], boxed.
+fn nothing() -> Box<dyn Carrier> {
+    Box::new(Nothing)
+}
+
+impl Carrier for Nothing {
+    fn prepare(&mut self, _world: &mut World, _ground: &Ground, _x: f64) {}
+
+    fn commits(&mut self, _world: &mut World, _ground: &Ground, _out: &mut Vec<Commit>) {}
+
+    fn holds(&self) -> Option<BodyId> {
+        None
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        Ok(Vec::new())
+    }
+
+    fn load_state(&mut self, _bytes: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn hash(&self, _h: &mut Hasher) {}
 }
 
 impl Carrier for Ideal {
@@ -395,6 +451,15 @@ impl Carrier for Ideal {
 
     fn holds(&self) -> Option<BodyId> {
         None
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(self, "an excavator's carrier")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        *self = part::read(bytes, "an excavator's carrier")?;
+        Ok(())
     }
 
     fn hash(&self, _h: &mut Hasher) {}

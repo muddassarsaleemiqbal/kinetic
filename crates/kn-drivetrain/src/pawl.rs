@@ -15,7 +15,7 @@ use kn_units::{NewtonMeters, RadiansPerSecond};
 use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
 
 /// A parking pawl on a shaft.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ParkingPawl {
     shaft: Shaft,
     row: RowId,

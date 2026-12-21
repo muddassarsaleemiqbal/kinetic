@@ -22,7 +22,7 @@ pub struct Rails<'a> {
 }
 
 /// A wheelset body and the hinge it turns on.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Axle {
     /// The wheelset: both wheels and their axle, one rigid body, its centre of mass on the axle midway between the
     /// wheels' taping lines.
@@ -34,7 +34,7 @@ pub struct Axle {
 }
 
 /// What one step's solve left a wheel with, for the next.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct State {
     /// The rail's normal force on the wheel.
     pub load: f64,
@@ -51,7 +51,7 @@ pub(super) struct State {
 }
 
 /// One place a wheel meets its rail: its normal, along and across rows.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Patch {
     pub rows: [ExternalRowId; 3],
     pub state: State,
@@ -68,13 +68,13 @@ impl Patch {
 
 /// One wheel: its tread's patch, then its flange's. Each takes whichever of the wheel's two places of contact is the
 /// shallower and the steeper (`kn_rail::table`), so a wheel in two-point contact bears on both.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Wheel {
     pub patches: [Patch; 2],
 }
 
 /// A wheelset on a rail network.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Wheelset {
     pub(super) axle: Axle,
     /// Its place on the network, kept under its centre.

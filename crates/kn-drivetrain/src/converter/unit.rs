@@ -19,7 +19,7 @@ use super::law::ConverterLaw;
 use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
 
 /// A torque converter.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Converter {
     law: ConverterLaw,
     pump: Shaft,

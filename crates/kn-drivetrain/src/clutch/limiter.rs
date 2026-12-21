@@ -12,7 +12,7 @@ use super::plate::stuck;
 use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
 
 /// A shear-bolt coupling between two shafts.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ShearBolt {
     row: RowId,
     strength: f64,

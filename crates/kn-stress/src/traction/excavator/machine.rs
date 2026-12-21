@@ -12,6 +12,7 @@ use kn_track::shoe::Plate;
 use kn_units::Meters;
 
 use crate::Hasher;
+use crate::save::part;
 use crate::terrain::dozer::wrap;
 use crate::terrain::trench::{Carrier, STAND, carried, ground, pit};
 use crate::terrain::{Machine, Site};
@@ -101,9 +102,11 @@ impl Gauge {
 }
 
 /// The carrier on its own tracks.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Tracked {
     hull: BodyId,
     tracks: Undercarriage,
+    #[serde(skip)]
     gauge: Arc<Gauge>,
     /// The lip's velocity asked last step.
     lip: DVec3,
@@ -184,6 +187,16 @@ impl Carrier for Tracked {
 
     fn reach(&self) -> f64 {
         REACH
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(self, "an excavator's tracked carrier")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let gauge = Arc::clone(&self.gauge);
+        *self = Self { gauge, ..part::read(bytes, "an excavator's tracked carrier")? };
+        Ok(())
     }
 
     fn hash(&self, h: &mut Hasher) {

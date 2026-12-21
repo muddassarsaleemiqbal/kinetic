@@ -31,6 +31,7 @@ mod tests;
 pub use machine::{FINAL, Kind, Machine};
 
 use super::tractor::RATED;
+use crate::save::part;
 
 const DT: f64 = 1.0 / 240.0;
 /// ASABE D497.7's mouldboard plough: `A`, `C` and `F_i` for a medium texture.
@@ -78,7 +79,7 @@ pub struct FieldReading {
 }
 
 /// A mounted mouldboard plough: its width (m) and depth (cm).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Plough {
     /// Its width, m.
     pub width: f64,
@@ -237,5 +238,35 @@ impl Field {
         while self.time < end - 0.5 * DT {
             self.step();
         }
+    }
+
+    /// Its save: its world's, its terrain's, each machine's and its time.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let world = self.world.save().map_err(|e| format!("saving the field's world: {e}"))?;
+        let terrain = self.terrain.save().map_err(|e| format!("saving the field's terrain: {e:?}"))?;
+        let machines = self.machines.iter().map(Machine::save).collect::<Result<Vec<_>, _>>()?;
+        part::write(&(world, terrain, machines, self.time), "the field")
+    }
+
+    /// Reads [`Self::save`]'s bytes back into a field of the same machines.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a save; what was read before the error is then kept, and it is not to be stepped.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (world, terrain, machines, time): (Vec<u8>, Vec<u8>, Vec<Vec<u8>>, f64) = part::read(bytes, "the field")?;
+        part::same("the machines", machines.len(), self.machines.len())?;
+        self.world = World::restore(&world).map_err(|e| format!("reading the field's world: {e}"))?;
+        let ground = self.terrain.world().ground().clone();
+        self.terrain = Terrain::restore(ground, &terrain).map_err(|e| format!("reading the field's terrain: {e:?}"))?;
+        for (m, bytes) in self.machines.iter_mut().zip(&machines) {
+            m.load(bytes)?;
+        }
+        self.time = time;
+        Ok(())
     }
 }

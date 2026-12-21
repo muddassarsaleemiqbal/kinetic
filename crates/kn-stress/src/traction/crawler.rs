@@ -17,7 +17,7 @@ use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRa
 use crate::terrain::dozer::f64_of;
 
 /// An undercarriage's make.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Spec {
     /// Road-wheel stations a track.
     pub stations: u32,
@@ -55,6 +55,7 @@ impl Spec {
 const LOWER: u32 = 240;
 
 /// Two tracks under a hull, and their sprockets' hinges.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Undercarriage {
     spec: Spec,
     /// Left (−z) then right.

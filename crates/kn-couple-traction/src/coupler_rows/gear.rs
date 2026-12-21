@@ -4,7 +4,7 @@ use kn_physics::ExternalKind;
 use kn_rail::coupler::Draft;
 
 /// Which way a spring can be loaded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Ways {
     /// Pulled and pushed: a knuckle's draft gear.
     Both,
@@ -13,7 +13,7 @@ pub(super) enum Ways {
 }
 
 /// Which line of its loop the spring is on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Branch {
     /// In the slack: the spring is not loaded, and holds rigid up to its preload.
     #[default]
@@ -27,7 +27,7 @@ enum Branch {
 }
 
 /// A friction spring behind free slack, in series with the steel that carries it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Gear {
     draft: Draft,
     /// The free travel before it is loaded, each way.

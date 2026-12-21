@@ -5,7 +5,7 @@
 use kn_stress::traction::{c2, plough, train};
 
 use super::{Family, Opts};
-use crate::report::{Check, Line, Report};
+use crate::report::{Check, Line, Report, Trip};
 
 /// The traction family.
 pub const FAMILY: Family = Family {
@@ -16,7 +16,7 @@ pub const FAMILY: Family = Family {
     defaults: |name| if name == PLOUGH { (60, 700) } else { (60, 10) },
     measure: run,
     hashes,
-    save: |_, _, _| None,
+    save,
 };
 
 const DIG: &str = "C2-dig";
@@ -89,4 +89,15 @@ fn hashes(name: &str, scale: u32, frames: u32) -> Vec<Check> {
         Some(PLOUGH) => vec![pair(PLOUGH, plough::determinism(k, frames))],
         _ => Vec::new(),
     }
+}
+
+fn save(name: &str, scale: u32, [before, after]: [u32; 2]) -> super::Saved {
+    let k = scale.max(1);
+    let trip = match find(name)? {
+        DIG => c2::round_trip(k, before, after),
+        TRAIN => train::measure::round_trip(WAGONS.saturating_mul(k), before, after),
+        PLOUGH => plough::round_trip(k, before, after),
+        _ => None,
+    };
+    trip.map(|r| r.map(|r| Trip::new(r.bytes, [before, after], r.saved, r.after)))
 }

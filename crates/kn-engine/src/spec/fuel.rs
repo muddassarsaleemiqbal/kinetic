@@ -6,7 +6,7 @@
 //!   14.6).
 
 /// How the charge ignites.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Ignition {
     /// Spark ignition, premixed charge, with the fuel's research octane number.
     Spark {
@@ -21,7 +21,7 @@ pub enum Ignition {
 }
 
 /// A fuel.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Fuel {
     /// Lower heating value, J/kg.
     pub lhv: f64,

@@ -31,7 +31,7 @@ pub struct Wrench {
 }
 
 /// One engine's reciprocating parts and balance.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Balance {
     /// Reciprocating mass per cylinder (piston, pin, rings and a third of the rod), kg.
     pub mass: f64,

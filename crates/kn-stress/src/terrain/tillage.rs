@@ -30,6 +30,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, Radians, Seconds};
 
 use super::{Machine, Site};
 use crate::Hasher;
+use crate::save::part;
 use kn_couple_terrain::{Shoe, Throw, Tine};
 
 /// 40 µm units in a metre.
@@ -126,7 +127,7 @@ pub(super) fn dozer() -> Kind {
 
 /// A strip's path: laps about the line `z = middle`, from `WORKED` widened by `reach` (so the last tine leaves the
 /// worked ground before the turn), each lap a swath wider, back to the innermost after `laps`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Path {
     /// The innermost lap's half width, m.
     pub(crate) inner: f64,
@@ -174,6 +175,7 @@ impl Path {
 }
 
 /// One machine.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Rig {
     path: Path,
     body: BodyId,
@@ -343,6 +345,15 @@ impl Machine for Rig {
     fn describe(&self) -> String {
         let state = if self.working { "working" } else { "turning" };
         format!("lap {} {state} sunk {:.1} cm draft {:.1} kN", self.lap, self.sunk * 100.0, self.draft / 1e3)
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(self, "a tillage machine")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        *self = part::read(bytes, "a tillage machine")?;
+        Ok(())
     }
 
     fn hash(&self, h: &mut Hasher) {

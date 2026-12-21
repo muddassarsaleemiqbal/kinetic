@@ -120,3 +120,21 @@ fn m5_the_yard_runs_its_packs_rigs_and_wagons() {
     assert!(r.surge.0 > r.surge.1, "bare {} baffled {}", r.surge.0, r.surge.1);
     assert_eq!(r.rolling, 0);
 }
+
+/// A few of each scene's machines saved part way through and read back into a scene never stepped go on bit for bit:
+/// a tractor's and a loader's engines and drivelines on a stand and on the ground, two gensets sharing a load, and a
+/// yard's packs, cranked battery and tank wagons under their brakes.
+#[test]
+fn machines_go_on_bit_for_bit_from_a_save() {
+    let build: [fn() -> Option<MachineScene>; 4] = [
+        || Some(MachineScene::Fleet(Box::new(Fleet::new(Mix::Machines, 2)?))),
+        || Some(MachineScene::Ground(Box::new(Ground::new(1, 1)?))),
+        || Some(MachineScene::Gensets(Box::new(Gensets::new(2)?))),
+        || Some(MachineScene::Yard(Box::new(Yard::new(1, 1, 2)?))),
+    ];
+    for make in build {
+        let r = crate::save::go_on(make().unwrap(), make().unwrap(), 6, 6).unwrap();
+        assert_eq!(r.after[0], r.after[1], "{r:?}");
+        assert_ne!(r.saved, r.after[0]);
+    }
+}

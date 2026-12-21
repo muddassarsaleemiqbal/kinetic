@@ -15,7 +15,7 @@ use kn_math::det;
 use kn_units::{CubicMeters, Meters, MetersPerSecond, RadiansPerSecond};
 
 /// Two-stroke or four-stroke.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Cycle {
     /// One revolution a cycle (`n_R = 1`).
     TwoStroke,
@@ -56,7 +56,7 @@ pub enum SpecError {
 }
 
 /// One cylinder's slider-crank and the engine's cylinder count and cycle.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Geometry {
     /// Bore `B`, m.
     pub bore: f64,

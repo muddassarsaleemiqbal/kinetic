@@ -23,7 +23,7 @@ pub struct Side {
 }
 
 /// What a synchroscope reads.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Reading {
     /// The incoming side's phase over the bus's, wrapped to (−π, π].
     pub angle: Radians,

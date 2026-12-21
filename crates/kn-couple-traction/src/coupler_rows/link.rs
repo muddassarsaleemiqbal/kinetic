@@ -4,7 +4,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
 
 /// Where a coupler or a buffer is fixed to a vehicle.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hitch {
     /// The vehicle.
     pub body: BodyId,
@@ -13,7 +13,7 @@ pub struct Hitch {
 }
 
 /// Two hitches and their row.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Link {
     ends: [Hitch; 2],
     /// Their separation along the line at rest.

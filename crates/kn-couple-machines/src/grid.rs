@@ -24,7 +24,7 @@ use kn_storage::pack::Pack;
 use kn_units::{Amps, Seconds, Volts};
 
 /// A pack on a DC network between two nodes.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PackLink {
     handle: Handle<Norton<f64>>,
 }
@@ -78,7 +78,7 @@ impl PackLink {
 }
 
 /// A synchronous machine's stator on a three-phase network: terminals a, b, c and its star point.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct GeneratorLink {
     handle: Handle<Norton<Complex>>,
     /// Each phase's admittance `1 / (R_a + j ω L″)` at the last stamp.
@@ -86,7 +86,7 @@ pub struct GeneratorLink {
 }
 
 /// What a machine's terminals carried over a step (RMS phasors in the network's frame).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Terminal {
     /// Each phase's voltage to the star point.
     pub voltages: [Complex; 3],

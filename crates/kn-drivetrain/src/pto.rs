@@ -11,7 +11,7 @@ use crate::clutch::{WetClutch, WetSpec};
 use crate::line::{Driveline, Motion, Part, Plan, Shaft, Solved};
 
 /// What the operator has asked of the PTO.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum State {
     /// Clutch open, brake on.
     Off,
@@ -20,7 +20,7 @@ enum State {
 }
 
 /// An independent PTO.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TractorPto {
     clutch: WetClutch,
     brake: WetClutch,

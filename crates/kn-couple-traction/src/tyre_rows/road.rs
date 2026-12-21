@@ -15,7 +15,7 @@ pub const ASPHALT_MODULUS: f64 = 3.103e9;
 pub const ASPHALT_POISSON: f64 = 0.35;
 
 /// The road under a point.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RoadPoint {
     /// A point on its surface, world.
     pub point: DVec3,
@@ -35,7 +35,7 @@ pub struct RoadPoint {
 
 /// A soil surface as a shoe's shear sees it: its strength and shear law, its class and its weight
 /// (`kn_terrain_contact::PatchSample`'s `shear`, `surface_class` and `bearing.unit_weight`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Soil {
     /// Its Mohr–Coulomb strength and its Janosi–Hanamoto (or, brittle, Wong–Preston-Thomas) shear law.
     pub shear: ShearLocal,
@@ -52,7 +52,7 @@ pub trait Road {
 }
 
 /// A flat road, endless.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Plane {
     /// The road at every point.
     pub road: RoadPoint,

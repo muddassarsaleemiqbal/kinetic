@@ -31,7 +31,7 @@ struct Carried {
 }
 
 /// A body resting on the ground's columns.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rest {
     body: BodyId,
     shape: Shape,

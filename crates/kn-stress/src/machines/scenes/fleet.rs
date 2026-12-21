@@ -6,6 +6,7 @@ use std::time::Instant;
 use super::Split;
 use crate::machines::stand::Stand;
 use crate::machines::unit::{Unit, UnitSpec};
+use crate::save::part;
 
 const DT: f64 = 1.0 / 240.0;
 /// The engine torque a unit's load is a share of, N·m (about full load for this engine near rated).
@@ -26,7 +27,7 @@ pub enum Mix {
 }
 
 /// A fleet's state for the tests and the lab.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FleetReading {
     /// Time, s.
     pub time: f64,
@@ -141,5 +142,27 @@ impl Fleet {
             split.total += total * 1e3;
         }
         split
+    }
+
+    /// Its save: its stand's, its units and where it is in its schedule.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        part::write(&(self.stand.save()?, &self.units, (self.time, self.shifts), self.reading), "the fleet")
+    }
+
+    /// Reads [`Self::save`]'s bytes back into a fleet of the same mix and size.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a save; what was read before the error is then kept, and it is not to be stepped.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (stand, units, at, reading): (Vec<u8>, _, _, _) = part::read(bytes, "the fleet")?;
+        self.stand.load(&stand)?;
+        self.units = units;
+        ((self.time, self.shifts), self.reading) = (at, reading);
+        Ok(())
     }
 }

@@ -8,18 +8,21 @@
 
 mod part;
 mod row;
+mod save;
 
 use core::marker::PhantomData;
 
 pub use part::{Motion, Part, Plan, ShaftDrive, Solved};
 pub use row::{Coupling, CouplingId, Row, RowId, RowKind, Shaft};
+pub use save::PartSave;
 
 /// A rigid row's cap, N·m: far above any shaft's strength, so the row never slips, but finite, as the solver takes
 /// only finite caps (`docs/decisions.md` §203).
 pub const RIGID: f64 = 1e12;
 
-/// A typed handle on a part in a driveline.
-#[derive(Debug)]
+/// A typed handle on a part in a driveline, saved as the part's index.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound = "")]
 pub struct Handle<T> {
     index: usize,
     kind: PhantomData<fn() -> T>,

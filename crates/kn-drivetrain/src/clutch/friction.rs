@@ -6,7 +6,7 @@
 use kn_units::RadiansPerSecond;
 
 /// A Stribeck friction curve.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stribeck {
     /// The coefficient at no slip.
     pub stuck: f64,

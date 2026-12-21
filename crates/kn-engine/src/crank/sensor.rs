@@ -6,7 +6,7 @@
 const TIMEOUT: f64 = 0.5;
 
 /// A tooth-period sensor.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ToothSensor {
     /// The angle between edges (the firing interval), rad.
     pub interval: f64,

@@ -13,7 +13,7 @@ use super::planetary::Planetary;
 use crate::line::{Driveline, Motion, Part, Plan, RIGID, RowId, RowKind, Shaft, Solved};
 
 /// A power split.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PowerSplit {
     set: Planetary,
     sun: Shaft,

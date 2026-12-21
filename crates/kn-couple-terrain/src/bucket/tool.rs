@@ -29,7 +29,7 @@ use crate::{Cutter, Load};
 const STILL: f64 = 1e-6;
 
 /// A tool with a lip that cuts and a floor that carries what it cut.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Bucket {
     /// Its number in the terrain's commits.
     id: u32,

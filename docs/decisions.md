@@ -19356,8 +19356,32 @@ no save holds, but that both copies reached on their own, passes them unseen.
   part of a scene's state.
 - The weather's scenes still step their second copy first: read back into a fresh one, W1, W2 and W5 part at once,
   because a terrain site's machines (`terrain::Machine`) keep their place in their cycles in code that no save holds.
-  The stress and terrain scenes' gates have the same blind spot. That is the next piece of work.
 
 **Effect.** `kn-forge save` (125 frames, then 90 more; release build on a 4-core VM): AW1-AW6 and DW1-DW6 go on bit
 for bit, whole states equal, AW2's superstructure breaking away and DW1's blast after the reload; 0.2 to 10 MB saved.
 Two tests hold it, a few of each crew's things in one world, the damage one saved inside a car's crash.
+
+## 495. Every design's scenes save whole and read back into a copy never stepped: terrain, weather, traction, machines (plans 1.10, 1.14, 1.19, 1.32) (2026-12-21)
+
+**Context.** §494's gate showed that a terrain site's save left its machines out, so a site read back into a fresh
+copy parted at once; the save gates of plans 1.10 and 1.32 had stepped both copies alike and could not see it. The
+traction scenes C2-C4 and the machines' M1, M3-M5 could not be saved at all, and M1-M5 gave no hash.
+
+**Decision.**
+- `terrain::Machine` and an excavator's `Carrier` save and load their state, whole: their rows' ids, tools, tyres and
+  tracks and their controls' place in their work. `Site`'s save holds them, the soil laid when it was built and what
+  streaming has done. The terrain's and the weather's gates are now §494's `go_on`, their copies never stepped.
+- `kn-drivetrain` `Driveline::save` and `load`, as a network's (§124): each part's state on its own (`PartSave`), read
+  over the same part of a driveline the builder made, since parts register themselves and no list of their types
+  exists. An engine, its governor and turbocharger, a generator's link and meters and a pack's link are plain data.
+- The traction and machine scenes save on those: a train its vehicles' wheelsets, couplers and brake pipe; a stand
+  or a field its drivelines; a farm its network and sets. A machine scene's hash is its whole save's, so
+  `kn-forge hash` now checks M1, M3, M4 and M5 on one thread and ten.
+- The core stress scenes A to I keep stepping both copies (`save.rs`): what their saves leave out is a bench rig's
+  schedule, in none of the designs' scenes. They too now compare whole saves after both have run on, which found the
+  machine solver saving its clock's readings (`kn_implicit::Stats`, seconds spent): they are in no save now, so two
+  runs alike save the same bytes.
+
+**Effect.** `kn-forge save` on a 4-core VM, bit for bit with whole states equal: T1-T6, W1, W2, W3 and W5, C2, C3 and
+C4, M1, M3, M4 and M5, beside §494's twelve. The same scenes' hashes agree on one thread and ten. Small copies of the
+train, a ploughing tractor and the machine scenes are tested so in CI.

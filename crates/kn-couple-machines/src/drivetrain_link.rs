@@ -17,7 +17,7 @@ use kn_physics::{
 use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters};
 
 /// A driveline's shafts, rows and couplings in a world.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct DrivelineLink {
     joints: Vec<JointId>,
     rows: Vec<ExternalRowId>,

@@ -20,7 +20,7 @@ const CREEP: f64 = 0.05;
 const STALL: f64 = 1.0;
 
 /// Where the operator is in the cycle.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Route {
     /// The lane's middle line, z.
     pub line: f64,

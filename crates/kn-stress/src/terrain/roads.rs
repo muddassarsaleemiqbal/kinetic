@@ -25,6 +25,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals};
 
 use super::{Machine, Site};
 use crate::Hasher;
+use crate::save::part;
 use kn_couple_terrain::Shoe;
 
 /// 40 µm units in a metre.
@@ -55,6 +56,7 @@ const REGION: f64 = 1_024.0;
 const DRY: u8 = 64;
 
 /// One vehicle, driving east along `z`.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Vehicle {
     z: f64,
     body: BodyId,
@@ -120,6 +122,15 @@ impl Machine for Vehicle {
 
     fn describe(&self) -> String {
         format!("at {:.0} m sunk {:.1} cm", self.x, self.sunk * 100.0)
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(self, "a vehicle")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        *self = part::read(bytes, "a vehicle")?;
+        Ok(())
     }
 
     fn hash(&self, h: &mut Hasher) {

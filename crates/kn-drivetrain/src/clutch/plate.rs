@@ -26,7 +26,7 @@ pub(crate) fn stuck(slip: f64, fastest: f64) -> bool {
 }
 
 /// A friction clutch's make.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ClutchSpec {
     /// Friction faces (two for a single dry disc).
     pub faces: f64,
@@ -51,7 +51,7 @@ impl ClutchSpec {
 }
 
 /// A friction clutch, or a brake when it has no output shaft.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Clutch {
     spec: ClutchSpec,
     input: Shaft,

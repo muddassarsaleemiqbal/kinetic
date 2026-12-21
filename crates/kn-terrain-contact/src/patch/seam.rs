@@ -8,11 +8,11 @@ use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radian
 pub const MAX_SAMPLES: usize = 16;
 
 /// Who owns a contact: an opaque number the coupling maps to a body.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ContactOwner(pub u64);
 
 /// A wheel's, track shoe's, pad's or foot's question to the ground.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PatchQuery {
     /// Its owner.
     pub owner: ContactOwner,
@@ -37,7 +37,7 @@ pub struct PatchQuery {
 }
 
 /// What the surface under a patch is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SurfaceClass {
     /// Rock, paving or a deck.
     Rigid,
@@ -51,7 +51,7 @@ pub enum SurfaceClass {
 }
 
 /// A rigid surface's texture, for the tyre's own friction model (the tyre owns μ, `terrain.md` §5.1).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SurfaceTexture {
     /// The macrotexture depth.
     pub macro_depth: Meters,
@@ -60,7 +60,7 @@ pub struct SurfaceTexture {
 }
 
 /// The local pressure–sinkage law, with the ground's memory of earlier passes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BekkerLocal {
     /// The virgin law at the local moisture and state.
     pub law: Bekker,
@@ -73,7 +73,7 @@ pub struct BekkerLocal {
 }
 
 /// The local shear law (Janosi–Hanamoto, or Wong's hump for a brittle soil).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ShearLocal {
     /// Cohesion `c`.
     pub cohesion: Pascals,
@@ -88,7 +88,7 @@ pub struct ShearLocal {
 }
 
 /// The local bearing capacity.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BearingLocal {
     /// The ultimate bearing pressure `q_u` for this patch's footprint on the surface.
     pub ultimate: Pascals,
@@ -103,7 +103,7 @@ pub struct BearingLocal {
 }
 
 /// The ground's answer to a [`PatchQuery`].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PatchSample {
     /// The mean surface height under the patch.
     pub surface_height: Meters,

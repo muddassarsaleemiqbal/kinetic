@@ -21,7 +21,7 @@ pub const BRING: Meters = Meters::new(512.0);
 pub const STOW: Meters = Meters::new(768.0);
 
 /// What one streaming call did.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Streamed {
     /// Regions brought back.
     pub brought: usize,

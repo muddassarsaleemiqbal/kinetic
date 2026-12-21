@@ -14,7 +14,7 @@ use kn_units::{NewtonMeters, Pascals, RadiansPerSecond};
 use crate::line::{Driveline, Motion, Part, Plan, RIGID, RowId, RowKind, Shaft, Solved};
 
 /// A compound box's make.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CompoundSpec {
     /// The splitter's two ratios, input over main shaft.
     pub split: [f64; 2],
@@ -43,7 +43,7 @@ impl CompoundSpec {
 }
 
 /// A compound box.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CompoundBox {
     spec: CompoundSpec,
     input: Shaft,

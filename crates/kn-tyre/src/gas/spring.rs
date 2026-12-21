@@ -13,7 +13,7 @@
 use kn_units::{Meters, Newtons, Pascals};
 
 /// A tyre's vertical spring.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct VerticalSpring {
     /// Rhyne's `a_R · √(W · 2 r₀)`, in metres: the stiffness per pascal of gauge pressure.
     pub per_pascal: f64,

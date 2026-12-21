@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use kn_couple_traction::{Coupler, Hitch, Rails, Wheelset};
+use kn_couple_traction::{Coupler, Hitch, Hose, Rails, Wheelset};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_rail::coupler::{Draft, Knuckle, TYPE_E};
@@ -16,6 +16,7 @@ use super::profile::table;
 use super::vehicle::{Design, LOCOMOTIVE, Laid, Vehicle, WAGON, add};
 use super::yard::{APPROACH, CREST, Yard};
 use crate::Hasher;
+use crate::save::{Whole, part};
 
 /// The speed it runs through the ladder at, m/s: 60 km/h.
 pub const SPEED: f64 = 60.0 / 3.6;
@@ -37,7 +38,7 @@ pub struct Split {
 }
 
 /// Where the train stands.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Reading {
     /// Time since the start, s.
     pub time: f64,
@@ -223,6 +224,36 @@ impl Train {
         h.world(&self.world);
         h.network(self.air.net());
         h.finish()
+    }
+}
+
+/// A train's save as read back: its world's bytes, its vehicles and couplers, its brake network's bytes and hoses, and
+/// its reading.
+type Kept = (Vec<u8>, Vec<Vehicle>, Vec<Coupler>, (Vec<u8>, Vec<Hose>), Reading);
+
+impl Whole for Train {
+    fn frame(&mut self) {
+        let _ = Self::frame(self);
+    }
+
+    fn hash(&self) -> u64 {
+        Self::hash(self)
+    }
+
+    /// The train's save: its track, its wheels' contact table and its rails' heads are its design's.
+    fn save(&self) -> Result<Vec<u8>, String> {
+        let world = self.world.save().map_err(|e| format!("saving the world: {e}"))?;
+        part::write(&(world, &self.vehicles, &self.couplers, self.air.save()?, self.reading), "the train")
+    }
+
+    fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (world, vehicles, couplers, (net, hoses), reading): Kept = part::read(bytes, "the train")?;
+        part::same("the vehicles", vehicles.len(), self.vehicles.len())?;
+        part::same("the couplers", couplers.len(), self.couplers.len())?;
+        self.world = World::restore(&world).map_err(|e| format!("reading the world: {e}"))?;
+        self.air.load(&net, hoses)?;
+        (self.vehicles, self.couplers, self.reading) = (vehicles, couplers, reading);
+        Ok(())
     }
 }
 

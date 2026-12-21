@@ -89,6 +89,7 @@ impl Design {
 }
 
 /// A vehicle on the track.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Vehicle {
     /// Its carbody.
     pub body: BodyId,

@@ -8,7 +8,7 @@ use super::gear::{Gear, IDLE, Ways};
 use super::link::{Hitch, Link};
 
 /// Two vehicles' knuckles coupled.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Coupler {
     link: Link,
     knuckle: Knuckle,

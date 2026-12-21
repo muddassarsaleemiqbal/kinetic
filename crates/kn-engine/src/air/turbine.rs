@@ -21,7 +21,7 @@ use crate::gas::{self, CP_EXHAUST, GAMMA_EXHAUST};
 const SPIN: f64 = 50.0;
 
 /// A turbine stage.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Turbine {
     /// Wheel diameter, m.
     pub diameter: f64,
@@ -75,7 +75,7 @@ impl Turbine {
 }
 
 /// The rotor's inertia and bearing loss.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rotor {
     /// Polar inertia, kg·m².
     pub inertia: f64,

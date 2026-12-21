@@ -9,7 +9,7 @@
 use kn_units::Meters;
 
 /// How a tyre's carcass is laid.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Construction {
     /// Radial plies under a belt.
     #[default]

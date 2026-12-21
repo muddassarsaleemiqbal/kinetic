@@ -13,7 +13,7 @@ use crate::Coupler;
 const NOZZLE: f64 = 0.528_3;
 
 /// The hoses between two wagons.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Hose {
     pipe: Handle<Pipe>,
     vents: [Handle<Valve>; 2],

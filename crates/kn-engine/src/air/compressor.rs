@@ -28,7 +28,7 @@ use crate::gas::{CP_AIR, GAMMA_AIR, R};
 const SLOW_TIP: f64 = 5.0;
 
 /// A compressor stage.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Compressor {
     /// Exducer diameter, m.
     pub diameter: f64,

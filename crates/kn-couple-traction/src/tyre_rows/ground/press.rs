@@ -22,7 +22,7 @@ use super::support::{carried, soft};
 const NEW_TREAD: Tread = Tread::new(Meters::new(0.008), 1.0);
 
 /// What the ground answered a tyre for the coming step.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Found {
     /// The sample under the patch.
     pub sample: PatchSample,
@@ -37,7 +37,7 @@ pub(super) struct Found {
 }
 
 /// A pneumatic tyre on a wheel, standing on the terrain's ground.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GroundTyre {
     pub(super) tyre: Tyre,
     /// Its number in the terrain's commits.

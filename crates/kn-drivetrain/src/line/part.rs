@@ -2,10 +2,11 @@
 //! torques it sets, and the solved forces after.
 
 use super::row::{Coupling, CouplingId, Row, RowId, RowKind, Shaft};
+use super::save::PartSave;
 
 /// A part of a driveline (a clutch, a converter, a gearbox): it owns rows and couplings it made on the driveline, sets
 /// them and its shafts' torques before each step, and reads what the solver did with them after.
-pub trait Part: core::any::Any + Send + Sync {
+pub trait Part: core::any::Any + Send + Sync + PartSave {
     /// Before the step: sets its rows' kinds and adds its torques, from the shafts' motion at the step's start.
     fn prepare(&mut self, motion: &Motion<'_>, plan: &mut Plan<'_>);
 
@@ -56,7 +57,7 @@ impl Motion<'_> {
 
 /// A shaft's drive for a step: a torque that falls straight with its rate, `τ = effort − damping ω`, solved
 /// implicitly by the solver (`kn-physics` `Drive::Torque`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ShaftDrive {
     /// The torque at zero rate, N·m.
     pub effort: f64,

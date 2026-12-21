@@ -17,7 +17,7 @@ use kn_math::det;
 pub const WARM: f64 = 363.15;
 
 /// An oil grade's Walther fit.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OilGrade {
     /// Walther's `A`.
     a: f64,
@@ -70,7 +70,7 @@ impl OilGrade {
 }
 
 /// The internal oil pump and its gallery.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OilPump {
     /// Gallery pressure per crank speed per viscosity ratio, Pa/(rad/s): `D μ_ref / G`.
     pub gain: f64,

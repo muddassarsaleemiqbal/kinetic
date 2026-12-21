@@ -15,6 +15,7 @@ use kn_units::{Meters, Radians};
 
 use super::route::Route;
 use crate::Hasher;
+use crate::save::part;
 use crate::terrain::dozer::{GAUGE, HEIGHT, HULL, RAKE, SPACING, WIDTH, ground, heap};
 use crate::terrain::{Machine, Site};
 use crate::traction::crawler::{Spec, Undercarriage, body, box_inertia, set_down};
@@ -50,6 +51,7 @@ const SPEC: Spec = Spec {
 const EDGE: DVec3 = DVec3::new(3.1, -0.5 * HULL.y - DROP + 0.15, 0.0);
 
 /// One dozer.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Dozer {
     body: BodyId,
     blade: Blade,
@@ -57,6 +59,7 @@ pub struct Dozer {
     tracks: Undercarriage,
     route: Route,
     /// What it shows the scene's reader.
+    #[serde(skip)]
     gauge: Arc<Gauge>,
 }
 
@@ -151,6 +154,16 @@ impl Machine for Dozer {
 
     fn describe(&self) -> String {
         format!("leg {} way {:+.0} push {:.0} kN", self.route.leg, self.route.way, self.blade.push() / 1e3)
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(self, "a dozer")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let gauge = Arc::clone(&self.gauge);
+        *self = Self { gauge, ..part::read(bytes, "a dozer")? };
+        Ok(())
     }
 
     fn hash(&self, h: &mut Hasher) {

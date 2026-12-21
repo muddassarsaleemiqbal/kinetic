@@ -14,7 +14,7 @@ use kn_units::{NewtonMeters, RadiansPerSecond};
 use crate::line::{Driveline, Motion, Part, Plan, RIGID, RowId, RowKind, Shaft, Solved};
 
 /// A transfer case's range.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Range {
     /// Direct drive.
     High,
@@ -25,7 +25,7 @@ pub enum Range {
 }
 
 /// A part-time transfer case.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TransferCase {
     input: Shaft,
     rear: Shaft,

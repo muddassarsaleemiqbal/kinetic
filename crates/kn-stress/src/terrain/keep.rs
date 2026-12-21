@@ -1,59 +1,39 @@
 //! The terrain scenes' save gate (plan 1.10, `terrain.md` §8 test 13): a site saved part way through and read back
 //! is bit for bit the one it was saved from, and goes on bit for bit as it would have.
 //!
-//! As the stress scenes' gate does (plan 1.06, `crate::save`), two copies of a scene are built and stepped alike;
-//! the second is then read back from the first's save ([`Site::save`], [`Site::load`]): its multibody world and its
-//! terrain made afresh from the bytes. A save that lost anything the next steps read (a held impulse, a parcel in
-//! flight, a cell's kept pressure, a region put away, the weather it missed) shows as the two copies' hashes parting.
+//! The copy the save is read into is fresh from the builder, never stepped ([`crate::save::go_on`]): its multibody
+//! world, its terrain and each machine's state come from the bytes. A save that lost anything the next steps read (a
+//! held impulse, a parcel in flight, a cell's kept pressure, a machine's place in its cycle, a region put away, the
+//! weather it missed) shows as the two copies parting.
 
 use super::{Site, TerrainKind};
+use crate::save::{RoundTrip, Whole, go_on};
 
-/// What the save gate found for one scene.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SiteTrip {
-    /// The save's size, bytes.
-    pub bytes: usize,
-    /// The scene's hash when it was saved.
-    pub saved: u64,
-    /// The hashes of the scene stepped on and of its restored copy stepped on alike.
-    pub after: [u64; 2],
-}
+impl Whole for Site {
+    fn frame(&mut self) {
+        let _ = Self::frame(self);
+    }
 
-/// Steps `site` `frames` frames.
-fn run(site: &mut Site, frames: u32) {
-    for _ in 0..frames {
-        let _ = site.frame();
+    fn hash(&self) -> u64 {
+        Self::hash(self)
+    }
+
+    fn save(&self) -> Result<Vec<u8>, String> {
+        Self::save(self)
+    }
+
+    fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        Self::load(self, bytes)
     }
 }
 
-/// Builds `kind` at scale `k` twice, steps both `before` frames, reads the second back from the first's save, checks
-/// that the restored copy saves the same bytes and hashes the same, and steps both `after` more.
+/// [`crate::save::go_on`] for `kind` at scale `k`: saved after `before` frames and run `after` more.
 ///
 /// # Errors
 ///
-/// A save that cannot be written or read, a restored copy that saves or hashes differently, or a scene whose two
-/// copies differ before the save.
-pub fn round_trip(kind: TerrainKind, k: u32, before: u32, after: u32) -> Result<SiteTrip, String> {
-    let name = kind.name();
-    let mut a = kind.build(k);
-    let mut b = kind.build(k);
-    run(&mut a, before);
-    run(&mut b, before);
-    let saved = a.hash();
-    if b.hash() != saved {
-        return Err(format!("{name}: its two copies differ before the save"));
-    }
-    let bytes = a.save().map_err(|e| format!("{name}: {e}"))?;
-    b.load(&bytes).map_err(|e| format!("{name}: {e}"))?;
-    if b.save().map_err(|e| format!("{name}: {e}"))? != bytes {
-        return Err(format!("{name}: the restored copy saves differently"));
-    }
-    if b.hash() != saved {
-        return Err(format!("{name}: the restored copy's hash differs from the saved site's"));
-    }
-    run(&mut a, after);
-    run(&mut b, after);
-    Ok(SiteTrip { bytes: bytes.len(), saved, after: [a.hash(), b.hash()] })
+/// A save that cannot be written or read, or a restored copy that saves or hashes otherwise than its original.
+pub fn round_trip(kind: TerrainKind, k: u32, before: u32, after: u32) -> Result<RoundTrip, String> {
+    go_on(kind.build(k), kind.build(k), before, after).map_err(|e| format!("{}: {e}", kind.name()))
 }
 
 #[cfg(test)]

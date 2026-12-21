@@ -27,7 +27,7 @@ const VISCOSITY_EXPONENT: f64 = 0.30;
 pub const REFERENCE_BORE: f64 = 0.085;
 
 /// Chen–Flynn's coefficients, in SI.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ChenFlynn {
     /// Constant term, Pa.
     pub c0: f64,

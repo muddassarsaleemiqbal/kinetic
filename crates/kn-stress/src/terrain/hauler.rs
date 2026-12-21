@@ -25,6 +25,7 @@ use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, Meter
 use super::Machine;
 use super::trench::Excavator;
 use crate::Hasher;
+use crate::save::part;
 use kn_couple_terrain::{Load, Shoe};
 
 /// The truck: a 6 m by 1.2 m by 2.4 m body of 12 t, its bed's floor on top, 4 m by 2.2 m.
@@ -56,7 +57,7 @@ const TAILGATE: f64 = 1.0;
 const DRIVE: f64 = 1e8;
 
 /// Where a truck is in its round.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Round {
     /// Going to, or standing at, its excavator's chute.
     Loading,
@@ -67,6 +68,7 @@ enum Round {
 }
 
 /// A dump truck, facing west, its tailgate east.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Truck {
     id: u32,
     z: f64,
@@ -240,6 +242,17 @@ impl Machine for Crew {
             self.truck.at,
             self.truck.trips
         )
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        let Self { dig, truck, there } = self;
+        part::write(&(dig.save_state()?, truck, there), "an excavator's crew")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (dig, truck, there): (Vec<u8>, _, _) = part::read(bytes, "an excavator's crew")?;
+        (self.truck, self.there) = (truck, there);
+        self.dig.load_state(&dig)
     }
 
     fn hash(&self, h: &mut Hasher) {

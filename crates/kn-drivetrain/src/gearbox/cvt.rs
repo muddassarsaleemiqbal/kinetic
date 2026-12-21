@@ -12,7 +12,7 @@ use crate::clutch::stuck;
 use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
 
 /// A CVT's make.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CvtSpec {
     /// The least and greatest ratio.
     pub range: [f64; 2],
@@ -25,7 +25,7 @@ pub struct CvtSpec {
 }
 
 /// A CVT.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Cvt {
     spec: CvtSpec,
     input: Shaft,

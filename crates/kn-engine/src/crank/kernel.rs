@@ -10,7 +10,7 @@
 use crate::combustion::{POINTS, Table};
 
 /// One cycle's pressure and cumulative work at the table's points.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Trace {
     /// The cycle index.
     pub cycle: i64,
@@ -47,7 +47,7 @@ impl Trace {
 }
 
 /// A cylinder's two held cycles.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Traces {
     /// The two slots, by cycle parity.
     pub slots: [Trace; 2],

@@ -7,7 +7,7 @@ use kn_terrain_world::{CellPos, UNIT, World as Ground};
 use kn_units::Meters;
 
 /// The ground patch a contact asks about for one step: its centre on the ground and its length along the contact.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Patch {
     pub centre: DVec3,
     pub length: f64,

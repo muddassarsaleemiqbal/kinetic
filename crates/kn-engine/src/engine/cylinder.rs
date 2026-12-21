@@ -45,7 +45,7 @@ pub(super) struct Finished {
 }
 
 /// A cylinder.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Cylinder {
     /// Absolute crank angle of cycle 0's IVC, rad.
     pub start: f64,

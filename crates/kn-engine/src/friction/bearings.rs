@@ -35,7 +35,7 @@ const SEIZE: f64 = 523.15;
 const SEIZED_FMEP: f64 = 40e5;
 
 /// The bearings' thermal state.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Bearings {
     /// Temperature, K.
     pub temperature: f64,

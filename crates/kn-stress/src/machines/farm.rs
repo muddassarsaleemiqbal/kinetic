@@ -24,6 +24,7 @@ use set::NOMINAL;
 pub use set::{Set, SetReading};
 
 use crate::machines::specs::{GENSET_INERTIA, SET_SPEED, alternator};
+use crate::save::part;
 
 const DT: f64 = 1.0 / 240.0;
 /// Load blocks: ten, each a tenth of a set's 100 kVA at 0.8 PF lagging.
@@ -32,7 +33,7 @@ const BLOCKS: usize = 10;
 const SLIP: f64 = 0.05;
 
 /// How closed sets share the load.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Sharing {
     /// Each on its governor's droop line alone.
     Droop,
@@ -41,7 +42,7 @@ pub enum Sharing {
 }
 
 /// The farm's reading.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FarmReading {
     /// Time, s.
     pub time: f64,
@@ -312,6 +313,31 @@ impl Farm {
     #[must_use]
     pub fn hertz(&self) -> Hertz {
         Hertz::new(self.reading.hertz)
+    }
+
+    /// Its save: its network's, its sets and its controls.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let net = self.net.save().map_err(|e| format!("saving the farm's network: {e}"))?;
+        let at = (self.frame, self.time, self.sharing, self.synchronising, self.load);
+        part::write(&(net, &self.sets, at, self.reading), "the farm")
+    }
+
+    /// Reads [`Self::save`]'s bytes back into a farm of the same sets.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a save; what was read before the error is then kept, and it is not to be stepped.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (net, sets, at, reading): (Vec<u8>, Vec<Set>, _, _) = part::read(bytes, "the farm")?;
+        part::same("the sets", sets.len(), self.sets.len())?;
+        self.net.load(&net).map_err(|e| format!("reading the farm's network: {e}"))?;
+        (self.frame, self.time, self.sharing, self.synchronising, self.load) = at;
+        (self.sets, self.reading) = (sets, reading);
+        Ok(())
     }
 }
 

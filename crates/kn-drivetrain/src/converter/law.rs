@@ -16,7 +16,7 @@
 //! refuses curves whose straight line rises past it (`TR₀² SR_c / (4 (TR₀ − 1)) > 1`).
 
 /// A converter's dimensionless curves and size.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ConverterLaw {
     /// The torus diameter, m.
     pub diameter: f64,

@@ -14,7 +14,7 @@ use super::rest::{bear, resting};
 use crate::{ASPHALT_MODULUS, ASPHALT_POISSON, RoadPoint, Soil};
 
 /// What the ground answered one station for the coming step.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Found {
     /// The sample under the station's cell.
     pub sample: PatchSample,
@@ -33,7 +33,7 @@ pub(super) struct Found {
 }
 
 /// A crawler track on the terrain's ground.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GroundTrack {
     pub(super) track: Track,
     /// Its number in the terrain's commits; its stations are its sub-contacts.

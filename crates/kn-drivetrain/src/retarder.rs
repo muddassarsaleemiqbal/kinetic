@@ -21,7 +21,7 @@ use kn_units::{Joules, NewtonMeters, RadiansPerSecond, Watts};
 use crate::line::{Motion, Part, Plan, Shaft, Solved};
 
 /// How a retarder makes its torque.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum RetarderLaw {
     /// A hydrodynamic retarder: `τ = −u k ω |ω|` up to `cap`, `k = ρ c D⁵` (N·m·s²).
     Hydrodynamic {
@@ -71,7 +71,7 @@ impl RetarderLaw {
 }
 
 /// A retarder on a shaft, reacting on the housing.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Retarder {
     law: RetarderLaw,
     rotor: Shaft,

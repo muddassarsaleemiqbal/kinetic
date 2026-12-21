@@ -23,6 +23,7 @@ kn-track.workspace = true
 kn-tyre.workspace = true
 kn-units.workspace = true
 libm.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 kn-align.workspace = true

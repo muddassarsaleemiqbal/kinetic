@@ -29,6 +29,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, Radians};
 use super::steering::{Aim, ackermann, level, stanley};
 use super::{Machine, Site};
 use crate::Hasher;
+use crate::save::part;
 use kn_couple_terrain::Shoe;
 
 /// 40 µm units in a metre.
@@ -62,7 +63,7 @@ const DRIVE: f64 = 1e8;
 
 /// A closed loop: two straights along x at `z ± radius` from `ends[0]` to `ends[1]`, joined by half circles. T2's
 /// run from `ENDS[0]` to `ENDS[1]` round `RADIUS`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Lane {
     z: f64,
     ends: [f64; 2],
@@ -97,6 +98,7 @@ impl Lane {
 }
 
 /// One vehicle.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Vehicle {
     /// What it is called on a bench, if anything.
     label: String,
@@ -193,6 +195,15 @@ impl Machine for Vehicle {
     fn describe(&self) -> String {
         let (lap, sunk, kn) = (self.s / self.lane.length(), self.sunk * 100.0, self.resisted / 1e3);
         format!("{}lap {lap:.2} sunk {sunk:.1} cm resisted {kn:.2} kN", self.label)
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(self, "a vehicle")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        *self = part::read(bytes, "a vehicle")?;
+        Ok(())
     }
 
     fn hash(&self, h: &mut Hasher) {

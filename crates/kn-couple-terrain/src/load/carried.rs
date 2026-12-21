@@ -14,7 +14,7 @@ use kn_terrain_soil::{Ledger, SoilKind};
 use kn_units::{Kilograms, Meters};
 
 /// The soil a body carries on a floor of its own.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Load {
     body: BodyId,
     floor: DVec3,

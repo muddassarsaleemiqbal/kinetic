@@ -17,7 +17,7 @@
 use kn_units::MetersPerSecond;
 
 /// The sliding friction's fall with slip speed.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Savkoor {
     /// `μ_∞ / μ_0`: what is left at high sliding speed.
     pub residual: f64,

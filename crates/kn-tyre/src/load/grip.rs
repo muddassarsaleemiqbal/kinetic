@@ -18,7 +18,7 @@ use crate::brush::Brush;
 const LEAST_SLIP_SHARE: f64 = 0.2;
 
 /// A tyre's load and pressure laws.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LoadLaw {
     /// The nominal load `F_z0`.
     pub nominal_load: Newtons,

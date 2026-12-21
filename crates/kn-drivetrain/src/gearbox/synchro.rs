@@ -13,7 +13,7 @@ use kn_units::{Joules, Meters, NewtonMeters, Newtons, Radians, RadiansPerSecond}
 use crate::line::{Driveline, Motion, Part, Plan, RIGID, RowId, RowKind, Shaft, Solved};
 
 /// A synchromesh box's make.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SynchroSpec {
     /// Each gear's ratio, `ω_in / ω_out`.
     pub gears: Vec<f64>,
@@ -38,7 +38,7 @@ impl SynchroSpec {
 }
 
 /// Where a synchromesh box stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Synchro {
     /// No gear asked.
     Neutral,
@@ -49,7 +49,7 @@ pub enum Synchro {
 }
 
 /// A manual synchromesh gearbox.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SynchroBox {
     spec: SynchroSpec,
     input: Shaft,

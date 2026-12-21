@@ -22,7 +22,7 @@
 use kn_units::{Meters, MetersPerSecond, Seconds};
 
 /// The stretch of ground the patch has touched since it last renewed, and where the rim stands on it.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Transport {
     /// Where the rim stands, from the stretch's back end: `0 ≤ at ≤ width`.
     pub at: Meters,

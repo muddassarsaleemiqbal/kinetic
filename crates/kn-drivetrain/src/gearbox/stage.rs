@@ -17,7 +17,7 @@ pub enum Mesh {
 }
 
 /// A fixed stage.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct GearStage {
     input: Shaft,
     output: Shaft,

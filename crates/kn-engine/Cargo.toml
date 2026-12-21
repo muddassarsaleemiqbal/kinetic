@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 kn-units.workspace = true
 kn-math.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

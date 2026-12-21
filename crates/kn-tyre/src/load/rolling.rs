@@ -22,7 +22,7 @@ pub const GILLESPIE_SPEED: f64 = 1.0 / (160.0 * 0.447_04);
 const WARM: f64 = 323.15;
 
 /// A tyre's rolling resistance law.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RollingResistance {
     /// `f_rr0` at the nominal load and pressure, warm, at rest.
     pub coefficient: f64,

@@ -95,17 +95,11 @@ impl Whole for Storm {
     }
 }
 
-/// [`crate::save::go_on`] for `kind` at `k`: saved after `before` frames and run `after` more. The second copy is run
-/// `before` frames too before it is read back: a terrain site's machines and a town's switching are rigs built in
-/// code whose place in their cycles no save holds yet ([`crate::terrain::Site::save`]).
+/// [`crate::save::go_on`] for `kind` at `k`: saved after `before` frames and run `after` more.
 ///
 /// # Errors
 ///
 /// A save that cannot be written or read, or a restored copy that saves or hashes otherwise than its original.
 pub fn round_trip(kind: WeatherKind, k: u32, before: u32, after: u32) -> Result<RoundTrip, String> {
-    let mut copy = kind.build(k);
-    for _ in 0..before {
-        let _ = copy.frame();
-    }
-    go_on(kind.build(k), copy, before, after).map_err(|e| format!("{}: {e}", kind.name()))
+    go_on(kind.build(k), kind.build(k), before, after).map_err(|e| format!("{}: {e}", kind.name()))
 }

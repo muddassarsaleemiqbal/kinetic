@@ -3,7 +3,7 @@
 
 /// A shaft of a driveline: one hinge's rate in the solver that steps it (a leaf hinge on its housing,
 /// `machines-drivetrain.md` §1.1). Its index in the driveline's shafts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Shaft(pub(crate) usize);
 
 impl Shaft {
@@ -15,7 +15,7 @@ impl Shaft {
 }
 
 /// A row of a driveline, its index in the driveline's rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct RowId(pub(crate) usize);
 
 impl RowId {
@@ -27,7 +27,7 @@ impl RowId {
 }
 
 /// A ratio coupling of a driveline, its index in the driveline's couplings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct CouplingId(pub(crate) usize);
 
 impl CouplingId {
@@ -40,7 +40,7 @@ impl CouplingId {
 
 /// What a row holds, the solver's external row kinds (`docs/decisions.md` §123) on the row's rate
 /// `J ω = Σ ratioₖ ωₖ` and its generalized force `λ` (N·m on hinges), which puts `ratioₖ λ` on shaft `k`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum RowKind {
     /// Dry friction: `J ω = rate` while `|λ| ≤ max(0, cap + slope |J ω|)`, the cap read at the solve's iterate (a
     /// clutch, a brake, a synchroniser cone, a dog held to its teeth's strength).
@@ -109,7 +109,7 @@ impl RowKind {
 }
 
 /// A row: its terms (one shaft, or two whose ratio-weighted rates add) and its kind.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Row {
     /// The first term: a shaft and its ratio.
     pub first: (Shaft, f64),
@@ -131,7 +131,7 @@ pub struct Row {
 
 /// A ratio coupling: `Σ ratioₖ ωₖ = 0` held exactly, for good (an always-meshed gear pair, a planetary set's Willis
 /// equation, an open differential).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Coupling {
     /// Its terms, two or three: a shaft and its ratio.
     pub terms: Vec<(Shaft, f64)>,

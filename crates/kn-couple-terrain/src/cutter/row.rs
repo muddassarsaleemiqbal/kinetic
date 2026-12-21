@@ -28,7 +28,7 @@ use kn_terrain_tool::Cut;
 use kn_units::Newtons;
 
 /// A tool's lip and its cutting row.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cutter {
     body: BodyId,
     /// The lip's middle, in the body's frame.

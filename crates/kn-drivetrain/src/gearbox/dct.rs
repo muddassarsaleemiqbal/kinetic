@@ -31,7 +31,7 @@ pub struct DctSpec {
 }
 
 /// A dual-clutch transmission.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Dct {
     clutches: [Clutch; 2],
     boxes: [SynchroBox; 2],

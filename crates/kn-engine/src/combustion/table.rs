@@ -30,7 +30,7 @@ pub const POINTS: usize = EVO + EXCHANGE + 1;
 const MOTORED_EXPONENT: f64 = 1.35;
 
 /// Valve or port timing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Timing {
     /// Intake close after BDC, rad.
     pub ivc_after_bdc: f64,
@@ -53,7 +53,7 @@ impl Timing {
 }
 
 /// One engine's table, shared by its cylinders.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Table {
     /// Angle from firing TDC, rad, rising from IVC to the next IVC (`θ_IVC + cycle`).
     pub theta: Vec<f64>,

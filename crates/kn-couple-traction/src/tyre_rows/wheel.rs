@@ -11,7 +11,7 @@ use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeters, Newtons, Pascals, 
 const WARM: f64 = 323.15;
 
 /// What one step's solve left a tyre with, for the next.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct State {
     /// The along and across rows' carcass deflections, as the solver carried them on (each row's own sign).
     pub bend: [f64; 2],
@@ -51,7 +51,7 @@ pub(super) struct State {
 }
 
 /// A pneumatic tyre on a wheel body, the wheel's centre at the body's origin.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Tyre {
     pub(super) wheel: BodyId,
     /// The spin axis in the wheel's frame, a unit vector.

@@ -18,6 +18,7 @@ kn-net-fluid.workspace = true
 kn-physics.workspace = true
 kn-storage.workspace = true
 kn-units.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 # MECH-07's winch: its oil network and the ports that couple it to the world (`docs/decisions.md` §247).

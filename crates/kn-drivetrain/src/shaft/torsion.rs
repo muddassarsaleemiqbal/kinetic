@@ -18,7 +18,7 @@ use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters, NewtonMetersPerRadian,
 use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
 
 /// A compliant shaft's make.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TorsionSpec {
     /// The torsional stiffness, `None` for a rigid shaft (its deadband only).
     pub stiffness: Option<NewtonMetersPerRadian>,
@@ -45,7 +45,7 @@ impl TorsionSpec {
 }
 
 /// A compliant shaft between two shafts' hinges (its twist `rₐ θₐ + r_b θ_b`; ratios `1, −1` for a plain shaft).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Torsion {
     spec: TorsionSpec,
     terms: [(Shaft, f64); 2],

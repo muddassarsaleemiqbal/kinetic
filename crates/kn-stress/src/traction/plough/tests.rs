@@ -40,3 +40,12 @@ fn c4_a_tractor_pulls_its_plough_steadily_against_its_draft() {
     let (wide, one) = determinism(1, 8);
     assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
 }
+
+/// A tractor saved as it is let down goes on bit for bit from its save, read back into one never stepped: its tyres on
+/// the ground, its steering, its hitch and its plough.
+#[test]
+fn c4_a_tractor_goes_on_bit_for_bit_from_a_save() {
+    let site = || Scene::with(1, &[0]).unwrap().site;
+    let r = crate::save::go_on(site(), site(), 6, 6).unwrap();
+    assert_eq!(r.after[0], r.after[1], "{r:?}");
+}

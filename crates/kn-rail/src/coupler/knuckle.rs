@@ -14,7 +14,7 @@ const LATCH_SPEED: f64 = 0.25;
 const LATCH_OFFSET: f64 = 0.08;
 
 /// A coupled pair of knuckles and their draft gear.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Knuckle {
     /// The pair's total free slack, 12 to 38 mm each way (4 mm for tightlock).
     pub slack: Meters,

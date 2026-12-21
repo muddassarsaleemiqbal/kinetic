@@ -12,6 +12,7 @@ kn-units.workspace = true
 kn-terrain-soil.workspace = true
 kn-terrain-contact.workspace = true
 libm.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

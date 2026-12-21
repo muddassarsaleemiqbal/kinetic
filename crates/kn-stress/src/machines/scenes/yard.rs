@@ -15,6 +15,7 @@ use kn_units::{Ohms, Seconds};
 use super::Split;
 use crate::machines::specs::{EV_AMP_HOURS, ev_pack, starting_battery};
 use crate::machines::tanker::Siding;
+use crate::save::part;
 
 const DT: f64 = 1.0 / 240.0;
 /// The EV pack's burst load: 2C at its nominal voltage.
@@ -25,6 +26,7 @@ const CRANK: f64 = 0.01;
 const SPEED: f64 = 10.0;
 
 /// A pack or a battery on the network, switched into its load.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Loaded {
     pack: Pack,
     link: PackLink,
@@ -36,7 +38,7 @@ struct Loaded {
 }
 
 /// The yard's state for the tests and the lab.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct YardReading {
     /// Time, s.
     pub time: f64,
@@ -162,5 +164,33 @@ impl Yard {
             split.total += total * 1e3;
         }
         split
+    }
+
+    /// Its save: its network's, its packs, its wagons' and where it is in its schedule.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let net = self.net.save().map_err(|e| format!("saving the yard's network: {e}"))?;
+        let at = (self.time, self.reading);
+        part::write(&(net, &self.packs, &self.rigs, self.wagons.save()?, at), "the yard")
+    }
+
+    /// Reads [`Self::save`]'s bytes back into a yard of the same packs, rigs and wagons.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a save; what was read before the error is then kept, and it is not to be stepped.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (net, packs, rigs, wagons, at): (Vec<u8>, Vec<Loaded>, Vec<Loaded>, Vec<u8>, _) =
+            part::read(bytes, "the yard")?;
+        part::same("the packs", packs.len(), self.packs.len())?;
+        part::same("the rigs", rigs.len(), self.rigs.len())?;
+        self.net.load(&net).map_err(|e| format!("reading the yard's network: {e}"))?;
+        self.wagons.load(&wagons)?;
+        (self.packs, self.rigs) = (packs, rigs);
+        (self.time, self.reading) = at;
+        Ok(())
     }
 }

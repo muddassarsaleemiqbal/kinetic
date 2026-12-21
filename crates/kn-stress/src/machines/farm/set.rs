@@ -14,7 +14,7 @@ use crate::machines::specs::{GENSET_INERTIA, OMEGA_50, SET_SPEED, alternator, ge
 const WINDOW: f64 = 1.0;
 
 /// A set's reading.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SetReading {
     /// Its shaft's speed, rpm.
     pub rpm: f64,
@@ -41,6 +41,7 @@ pub struct SetReading {
 }
 
 /// One genset on a farm.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Set {
     pub(super) engine: Engine,
     pub(super) machine: SyncMachine,

@@ -23,7 +23,7 @@ const INCH: f64 = 0.0254;
 const G: f64 = 9.806_65;
 
 /// A tyre's class.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Class {
     /// Passenger car and performance.
     Passenger,
@@ -81,7 +81,7 @@ impl Class {
 }
 
 /// A generated tyre.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Generated {
     /// Its class.
     pub class: Class,

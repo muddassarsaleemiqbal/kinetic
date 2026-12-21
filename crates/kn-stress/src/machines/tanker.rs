@@ -15,7 +15,7 @@
 use std::time::Instant;
 
 use kn_align::{Piece, Plan, Pose};
-use kn_couple_traction::{Rails, Wheelset};
+use kn_couple_traction::{Hose, Rails, Wheelset};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_rail::creep::{Adhesion, Railhead};
@@ -24,6 +24,7 @@ use kn_rail_network::{Edge, EdgeId, Network};
 use kn_storage::tank::{Tank, TankSpec};
 use kn_units::{CubicMeters, Meters, Radians};
 
+use crate::save::part;
 use crate::traction::train::brake::Air;
 use crate::traction::train::profile::table;
 use crate::traction::train::vehicle::{Design, Laid, WAGON, add};
@@ -92,6 +93,32 @@ pub struct TankerReading {
     pub stopped: Option<f64>,
     /// Its brake cylinder's pressure, Pa over the atmosphere.
     pub cylinder: f64,
+}
+
+/// A tank wagon's save as read back: its wheelsets and barrel, its brake's network and hoses, its motion and the push
+/// on it, its brake's times and its readings.
+type Kept = (Vec<Wheelset>, Tank, (Vec<u8>, Vec<Hose>), (DVec3, (DVec3, DVec3)), [Option<f64>; 2], [f64; 4]);
+
+impl Tanker {
+    fn save(&self) -> Result<Vec<u8>, String> {
+        // Every field, so one added later cannot be left out of the save unseen; the body is the world's to keep.
+        let Self { body: _, sets, tank, air, velocity, push, braked, acceleration, surge, held, stopped, from } = self;
+        let motion = (velocity, push);
+        part::write(
+            &(sets, tank, air.save()?, motion, [braked, stopped], [acceleration, surge, held, from]),
+            "a tank wagon",
+        )
+    }
+
+    fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (sets, tank, (net, hoses), (velocity, push), [braked, stopped], [acceleration, surge, held, from]): Kept =
+            part::read(bytes, "a tank wagon")?;
+        self.air.load(&net, hoses)?;
+        (self.sets, self.tank, self.velocity, self.push) = (sets, tank, velocity, push);
+        (self.braked, self.stopped) = (braked, stopped);
+        (self.acceleration, self.surge, self.held, self.from) = (acceleration, surge, held, from);
+        Ok(())
+    }
 }
 
 /// Tank wagons on parallel lanes.
@@ -279,6 +306,34 @@ impl Siding {
     #[must_use]
     pub fn tank(&self, k: usize) -> Option<&Tank> {
         self.wagons.get(k).map(|w| &w.tank)
+    }
+
+    /// Its save: its world's, each wagon's and its time; its lanes, its wheels' contact table and its rails' heads are
+    /// its design's.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let world = self.world.save().map_err(|e| format!("saving the siding's world: {e}"))?;
+        let wagons = self.wagons.iter().map(Tanker::save).collect::<Result<Vec<_>, _>>()?;
+        part::write(&(world, wagons, self.time, self.fault), "the siding")
+    }
+
+    /// Reads [`Self::save`]'s bytes back into a siding of the same wagons.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a save; what was read before the error is then kept, and it is not to be stepped.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (world, wagons, time, fault): (Vec<u8>, Vec<Vec<u8>>, f64, bool) = part::read(bytes, "the siding")?;
+        part::same("the wagons", wagons.len(), self.wagons.len())?;
+        self.world = World::restore(&world).map_err(|e| format!("reading the siding's world: {e}"))?;
+        for (wagon, bytes) in self.wagons.iter_mut().zip(&wagons) {
+            wagon.load(bytes)?;
+        }
+        (self.time, self.fault) = (time, fault);
+        Ok(())
     }
 }
 

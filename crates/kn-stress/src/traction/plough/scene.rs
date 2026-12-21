@@ -13,6 +13,7 @@ use kn_terrain_world::{MacroMap, Strata};
 
 use super::Tractor;
 use super::tractor::inner;
+use crate::save::{RoundTrip, go_on};
 use crate::terrain::tillage::{FIELD, STRIP, STRIPS, path, press_fields, tractor};
 use crate::terrain::{Machine, Site};
 use crate::traction::c2::{Budget, Measured};
@@ -164,6 +165,13 @@ pub fn measure(k: u32, warm: u32, frames: u32) -> Option<Measured> {
     let n = f64::from(frames.max(1));
     (m.traction.0, m.total.0) = (m.traction.0 / n, m.total.0 / n);
     Some(m)
+}
+
+/// C4 saved after `before` frames and read back into a fresh scene, then run `after` more ([`crate::save::go_on`]).
+/// `None` if the scene cannot be built.
+#[must_use]
+pub fn round_trip(k: u32, before: u32, after: u32) -> Option<Result<RoundTrip, String>> {
+    Some(go_on(Scene::new(k)?.site, Scene::new(k)?.site, before, after))
 }
 
 /// The site's hash after `frames` frames of `k` fields on the pool's threads, and on a pool of one thread.

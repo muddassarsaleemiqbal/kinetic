@@ -50,6 +50,7 @@ const FLOW: f64 = 0.35;
 const RESET: f64 = 2.0;
 
 /// The hitch and its plough.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Hitch {
     pub(super) plough: BodyId,
     joint: JointId,

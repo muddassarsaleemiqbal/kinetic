@@ -17,6 +17,7 @@ kn-terrain-tool.workspace = true
 kn-terrain-world.workspace = true
 kn-units.workspace = true
 libm.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

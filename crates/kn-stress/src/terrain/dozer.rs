@@ -22,6 +22,7 @@ use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, Radians, Seconds};
 
 use super::{Machine, Site};
 use crate::Hasher;
+use crate::save::part;
 use kn_couple_terrain::{Blade, Shoe};
 
 /// 40 µm units in a metre.
@@ -61,6 +62,7 @@ const HEAP_VOLUME: f64 = 50.0;
 const DRIVE: f64 = 1e8;
 
 /// One dozer.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Dozer {
     /// Its lane's middle line, z.
     line: f64,
@@ -151,6 +153,15 @@ impl Machine for Dozer {
 
     fn describe(&self) -> String {
         format!("leg {} way {:+.0} push {:.0} kN", self.leg, self.way, self.blade.push() / 1e3)
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(self, "a dozer")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        *self = part::read(bytes, "a dozer")?;
+        Ok(())
     }
 
     fn hash(&self, h: &mut Hasher) {

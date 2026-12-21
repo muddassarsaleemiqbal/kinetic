@@ -16,7 +16,7 @@ use crate::clutch::{WetClutch, WetSpec};
 use crate::line::{Driveline, Motion, Part, Plan, Shaft, Solved};
 
 /// A powershift's make.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PowershiftSpec {
     /// The shuttle's forward and reverse ratios (reverse negative).
     pub shuttle: [f64; 2],
@@ -40,7 +40,7 @@ pub struct PowershiftSpec {
 }
 
 /// A group step under way.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Step {
     from: usize,
     since: f64,
@@ -48,7 +48,7 @@ struct Step {
 }
 
 /// A powershift.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Powershift {
     spec: PowershiftSpec,
     shuttle: Vec<WetClutch>,

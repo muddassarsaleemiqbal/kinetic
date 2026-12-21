@@ -15,7 +15,7 @@ use kn_terrain_contact::{ShearLocal, SurfaceClass, bulldozing, grouser_side_shea
 use kn_units::{Meters, Newtons, Pascals, PascalsPerMeter};
 
 /// A shoe's plate: its width across the track, its pitch along it and its grousers' height.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Plate {
     /// The width `b`.
     pub width: Meters,

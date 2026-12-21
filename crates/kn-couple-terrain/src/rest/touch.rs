@@ -12,7 +12,7 @@ use kn_terrain_world::{CELL, CellPos, World};
 use kn_units::Meters;
 
 /// One place a body touches or nearly touches the ground.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Touch {
     /// The point on the body, world.
     pub point: DVec3,

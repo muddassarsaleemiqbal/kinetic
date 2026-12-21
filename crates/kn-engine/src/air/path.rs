@@ -28,7 +28,7 @@ use crate::gas::{self, GAMMA_AIR, GAMMA_EXHAUST, R};
 const PROBE: f64 = 10.0;
 
 /// A turbocharger.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Turbo {
     /// The compressor.
     pub compressor: Compressor,
@@ -39,7 +39,7 @@ pub struct Turbo {
 }
 
 /// The compiled air path's parameters.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AirPath {
     /// Air filter, `Δp = k ṁ^1.75`, Pa/(kg/s)^1.75.
     pub filter: f64,
@@ -101,7 +101,7 @@ pub struct AirInputs {
 }
 
 /// The air path's state and its last step's flows.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AirState {
     /// Compressor duct flow, kg/s.
     pub flow: f64,

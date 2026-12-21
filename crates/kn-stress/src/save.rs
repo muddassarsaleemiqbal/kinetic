@@ -4,7 +4,9 @@
 //! Two copies of a scene are built from one seed and stepped alike. The second is then read back from the first's
 //! save ([`Scene::save`], [`Scene::load`]): every world made afresh from its bytes ([`World::restore`]), every
 //! machine solver too (`kn_implicit::Solver::restore`), every network read back over its own elements
-//! ([`kn_net::Network::load`]). A save that lost anything the next steps read (a kept impulse, a
+//! ([`kn_net::Network::load`]). The scenes' controls (a valve's schedule, a switching stream's place) are a bench rig's,
+//! built in code and in no save, which is why both copies are stepped alike; the designs' scenes save theirs too, and
+//! are read back into a copy never stepped ([`go_on`]). A save that lost anything the next steps read (a kept impulse, a
 //! sleep timer, an element's state) shows as the two copies' hashes parting.
 
 pub(crate) mod part;
@@ -121,7 +123,11 @@ pub fn round_trip(kind: Kind, scale: u32, seed: u64, before: u32, after: u32) ->
     }
     advance(a.as_mut(), after);
     advance(b.as_mut(), after);
-    Ok(RoundTrip { bytes: saves.iter().map(Vec::len).sum(), saved, after: [a.hash(), b.hash()] })
+    let hashes = [a.hash(), b.hash()];
+    if hashes[0] == hashes[1] && a.save()? != b.save()? {
+        return Err(format!("{kind:?}: the restored copy parts from its original where its hash does not read"));
+    }
+    Ok(RoundTrip { bytes: saves.iter().map(Vec::len).sum(), saved, after: hashes })
 }
 
 /// A scene of any design that saves its whole state as bytes, as [`go_on`] drives it.

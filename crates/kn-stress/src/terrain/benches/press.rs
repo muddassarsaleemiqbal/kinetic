@@ -22,6 +22,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, Pascals};
 
 use super::super::Machine;
 use crate::Hasher;
+use crate::save::part;
 use kn_couple_terrain::Shoe;
 
 /// The ram's top speed, m/s, and how fast it closes on its set depth, per second: slow enough that the pad's own
@@ -39,6 +40,7 @@ const THICK: f64 = 0.1;
 pub(super) type Schedule = Vec<(f64, f64)>;
 
 /// How the pad is pressed: by a load over time, N, or to a depth over time, m.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) enum Control {
     Load(Schedule),
     Depth(Schedule),
@@ -58,6 +60,7 @@ fn value_at(schedule: &Schedule, t: f64) -> f64 {
 }
 
 /// A pressed pad.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Press {
     label: String,
     kind: SoilKind,
@@ -159,6 +162,15 @@ impl Machine for Press {
                 )
             }
         }
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(self, "a press")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        *self = part::read(bytes, "a press")?;
+        Ok(())
     }
 
     fn hash(&self, h: &mut Hasher) {

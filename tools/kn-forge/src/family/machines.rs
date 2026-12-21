@@ -1,10 +1,10 @@
 //! Machines' scenes M1, M3, M4 and M5 (`machines.md` §5, plan 1.19): the machines' share of a frame and the whole,
-//! against their budgets. The machine scenes give no hash yet, so they have no thread check.
+//! against their budgets.
 
-use kn_stress::machines::scenes::{MachineKind, measure};
+use kn_stress::machines::scenes::{MachineKind, determinism, measure, round_trip};
 
 use super::{Family, Opts};
-use crate::report::{Line, Report};
+use crate::report::{Check, Line, Report, Trip};
 
 /// The machines family.
 pub const FAMILY: Family = Family {
@@ -14,8 +14,8 @@ pub const FAMILY: Family = Family {
     find: |s| MachineKind::by_name(s).map(MachineKind::name),
     defaults: |_| (300, 60),
     measure: run,
-    hashes: |_, _, _| Vec::new(),
-    save: |_, _, _| None,
+    hashes,
+    save,
 };
 
 fn run(name: &str, o: &Opts) -> Option<Report> {
@@ -50,4 +50,16 @@ fn run(name: &str, o: &Opts) -> Option<Report> {
         notes,
         ..Report::default()
     })
+}
+
+fn hashes(name: &str, scale: u32, frames: u32) -> Vec<Check> {
+    let (Some(kind), Ok(scale)) = (MachineKind::by_name(name), usize::try_from(scale)) else { return Vec::new() };
+    let [one, ten] = determinism(kind, scale, frames);
+    vec![Check::new(kind.name(), &[(1, one), (10, ten)])]
+}
+
+fn save(name: &str, scale: u32, [before, after]: [u32; 2]) -> super::Saved {
+    let kind = MachineKind::by_name(name)?;
+    let r = round_trip(kind, usize::try_from(scale).ok()?, before, after)?;
+    Some(r.map(|r| Trip::new(r.bytes, [before, after], r.saved, r.after)))
 }

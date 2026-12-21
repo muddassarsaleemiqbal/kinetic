@@ -17,7 +17,7 @@ use core::f64::consts::PI;
 use super::{Cycle, SpecError};
 
 /// How the cylinders are arranged.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Layout {
     /// One bank, upright.
     Inline,
@@ -28,7 +28,7 @@ pub enum Layout {
 }
 
 /// One cylinder's place and phase.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cylinder {
     /// The crank angle of this cylinder's firing TDC, rad, in `[0, cycle angle)`.
     pub fire: f64,

@@ -9,7 +9,7 @@ use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
 
 /// A freewheel from `input` to `output`, or a one-way brake on `input` (a converter's stator against its housing)
 /// when it has no output.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Freewheel {
     row: RowId,
     torque: f64,

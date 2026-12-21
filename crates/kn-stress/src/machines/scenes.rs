@@ -27,7 +27,9 @@ use fleet::{Fleet, Mix};
 use ground::Ground;
 use yard::Yard;
 
+use crate::Hasher;
 use crate::machines::farm::{Farm, Sharing};
+use crate::save::{RoundTrip, Whole, go_on, part};
 
 /// The machine scenes built here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,6 +162,27 @@ impl Gensets {
         }
         split
     }
+
+    /// Its save: its farm's and its steps.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        part::write(&(self.farm.save()?, self.steps), "the gensets")
+    }
+
+    /// Reads [`Self::save`]'s bytes back into a scene of as many sets.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a save; what was read before the error is then kept, and it is not to be stepped.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (farm, steps): (Vec<u8>, u32) = part::read(bytes, "the gensets")?;
+        self.farm.load(&farm)?;
+        self.steps = steps;
+        Ok(())
+    }
 }
 
 /// A built scene.
@@ -184,6 +207,62 @@ impl MachineScene {
             Self::Yard(y) => y.frame(),
         }
     }
+}
+
+impl Whole for MachineScene {
+    fn frame(&mut self) {
+        let _ = Self::frame(self);
+    }
+
+    /// The hash of its whole save: every bit of its state.
+    fn hash(&self) -> u64 {
+        let mut h = Hasher::default();
+        match self.save() {
+            Ok(bytes) => h.bytes(&bytes),
+            Err(e) => h.text(&e),
+        }
+        h.finish()
+    }
+
+    fn save(&self) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Fleet(f) => f.save(),
+            Self::Ground(g) => g.save(),
+            Self::Gensets(g) => g.save(),
+            Self::Yard(y) => y.save(),
+        }
+    }
+
+    fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        match self {
+            Self::Fleet(f) => f.load(bytes),
+            Self::Ground(g) => g.load(bytes),
+            Self::Gensets(g) => g.load(bytes),
+            Self::Yard(y) => y.load(bytes),
+        }
+    }
+}
+
+/// [`crate::save::go_on`] for `kind` at `scale`: saved after `before` frames and run `after` more; `None` if it cannot
+/// be built.
+#[must_use]
+pub fn round_trip(kind: MachineKind, scale: usize, before: u32, after: u32) -> Option<Result<RoundTrip, String>> {
+    Some(go_on(kind.build(scale)?, kind.build(scale)?, before, after).map_err(|e| format!("{}: {e}", kind.name())))
+}
+
+/// The scene's hash after `frames` frames on one thread and on ten.
+#[must_use]
+pub fn determinism(kind: MachineKind, scale: usize, frames: u32) -> [Option<u64>; 2] {
+    [1, 10].map(|threads| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
+        pool.install(|| {
+            let mut scene = kind.build(scale)?;
+            for _ in 0..frames {
+                let _ = scene.frame();
+            }
+            Some(Whole::hash(&scene))
+        })
+    })
 }
 
 /// What a run measured, ms a frame.

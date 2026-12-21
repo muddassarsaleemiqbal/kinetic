@@ -10,7 +10,7 @@ use super::mesh::MeshLoss;
 use crate::line::{CouplingId, Driveline, Motion, Part, Plan, Shaft, Solved};
 
 /// A planetary set.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Planetary {
     sun: Option<Shaft>,
     ratio: f64,

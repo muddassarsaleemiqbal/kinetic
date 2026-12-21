@@ -18,7 +18,7 @@ use kn_units::NewtonMeters;
 use crate::line::{CouplingId, Driveline, Motion, Part, Plan, RIGID, RowId, RowKind, Shaft, Solved};
 
 /// How a differential biases its torque.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Bias {
     /// None: 50:50.
     Open,
@@ -42,7 +42,7 @@ pub enum Bias {
 }
 
 /// A differential between a carrier and two half-shafts.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Differential {
     shafts: [Shaft; 3],
     bias: Bias,

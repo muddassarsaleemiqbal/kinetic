@@ -13,7 +13,7 @@ use crate::governor::Governor;
 use crate::spec::{Fuel, Geometry, Layout};
 
 /// The diesel fuel system.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Injection {
     /// Fuel per cylinder per cycle at full rack, kg.
     pub full: f64,
@@ -37,7 +37,7 @@ impl Injection {
 }
 
 /// The spark engine's ignition and its ECU.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Spark {
     /// Base spark advance, rad before TDC (positive).
     pub advance: f64,
@@ -69,7 +69,7 @@ impl Spark {
 }
 
 /// The walls' thermal masses and their paths to the coolant and the oil.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Thermal {
     /// Wall heat capacity per litre of displacement, J/K.
     pub capacity: f64,
@@ -88,7 +88,7 @@ impl Default for Thermal {
 }
 
 /// An engine's whole build.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EngineSpec {
     /// The cylinders' geometry.
     pub geometry: Geometry,

@@ -2,6 +2,7 @@
 //! memory, and the state's hash on one thread and on the pool's.
 
 use super::Train;
+use crate::save::{RoundTrip, go_on};
 
 /// C3's budget at 1×, ms a 60 fps frame of four steps: the traction's share and the whole, average and worst.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,6 +59,13 @@ pub fn determinism(wagons: u32, frames: u32) -> (Option<u64>, Option<u64>) {
     let wide = run();
     let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().ok().and_then(|pool| pool.install(run));
     (wide, one)
+}
+
+/// A train of `wagons` wagons saved after `before` frames and read back into a fresh one, then run `after` more
+/// ([`crate::save::go_on`]). `None` if it cannot be built.
+#[must_use]
+pub fn round_trip(wagons: u32, before: u32, after: u32) -> Option<Result<RoundTrip, String>> {
+    Some(go_on(Train::new(wagons)?, Train::new(wagons)?, before, after))
 }
 
 /// The process's peak resident set, MB, from `/proc/self/status` (Linux); `None` elsewhere.

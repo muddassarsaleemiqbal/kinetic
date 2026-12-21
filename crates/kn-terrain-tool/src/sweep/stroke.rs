@@ -11,7 +11,7 @@ use kn_units::Meters;
 use super::clip::area_in_square;
 
 /// A cell of the ground's grid.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct CellIndex {
     /// East.
     pub x: i64,
@@ -20,7 +20,7 @@ pub struct CellIndex {
 }
 
 /// One cell's part in the stroke.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Swept {
     /// The area swept, as a fraction of the cell, up to 1.
     fraction: f64,
@@ -31,7 +31,7 @@ struct Swept {
 }
 
 /// A tool lip's stroke through the ground: the cells it has touched, in cell order.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stroke {
     cell: f64,
     touched: Vec<(CellIndex, Swept)>,

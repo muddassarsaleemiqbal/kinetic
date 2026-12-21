@@ -12,6 +12,7 @@ use kn_drivetrain::differential::Bias;
 
 use super::Split;
 use crate::machines::field::{Field, Kind, Plough};
+use crate::save::part;
 
 /// A pass, s.
 const PASS: f64 = 12.0;
@@ -21,7 +22,7 @@ const FIRST: f64 = 3.0;
 const HALF: f64 = 2.0;
 
 /// The field's state for the tests and the lab.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GroundReading {
     /// Time since the scene began, s.
     pub time: f64,
@@ -164,5 +165,26 @@ impl Ground {
             split.total += total * 1e3;
         }
         split
+    }
+
+    /// Its save: its field's and where it is in its schedule.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        part::write(&(self.field.save()?, (self.time, self.shifts, self.passes), self.reading), "the ground")
+    }
+
+    /// Reads [`Self::save`]'s bytes back into a scene of the same machines.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a save; what was read before the error is then kept, and it is not to be stepped.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (field, at, reading): (Vec<u8>, _, _) = part::read(bytes, "the ground")?;
+        self.field.load(&field)?;
+        ((self.time, self.shifts, self.passes), self.reading) = (at, reading);
+        Ok(())
     }
 }

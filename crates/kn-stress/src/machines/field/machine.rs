@@ -22,6 +22,7 @@ use super::super::specs::four_five;
 use super::super::tractor::box_spec;
 use super::build::{self, Frame};
 use super::{FieldReading, Plough};
+use crate::save::part;
 
 /// The final drive, the box's output over the differential's carrier: a bevel pair and the hubs' planetaries (an
 /// estimate of the class, putting group 3, range 2 at 8 km/h at rated speed before slip).
@@ -60,7 +61,10 @@ fn law() -> Option<ConverterLaw> {
 }
 
 /// A field machine.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Machine {
+    /// Its driveline, saved on its own ([`Machine::save`]).
+    #[serde(skip)]
     line: Driveline,
     link: Option<DrivelineLink>,
     joints: Vec<JointId>,
@@ -304,5 +308,28 @@ impl Machine {
             sinkage,
             lateral: world.pose(self.frame.chassis).map_or(0.0, |p| p.position.z),
         }
+    }
+
+    /// Its save: its own state and its driveline's.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let line = self.line.save().map_err(|e| format!("saving a driveline: {e}"))?;
+        part::write(&(self, line), "a field machine")
+    }
+
+    /// Reads [`Self::save`]'s bytes back into a machine of the same kind.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a save; what was read before the error is then kept, and it is not to be stepped.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (saved, line): (Self, Vec<u8>) = part::read(bytes, "a field machine")?;
+        self.line.load(&line).map_err(|e| format!("reading a driveline: {e}"))?;
+        let line = core::mem::take(&mut self.line);
+        *self = Self { line, ..saved };
+        Ok(())
     }
 }

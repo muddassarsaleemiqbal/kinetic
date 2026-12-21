@@ -38,7 +38,7 @@ const STILL: f64 = 1e-6;
 const REST: f64 = 1.0;
 
 /// Where a tine lays the ground it broke.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Throw {
     /// Back where it was: a ripper's shank, which fractures the ground and lifts it, swelled, in place.
     InPlace,
@@ -53,7 +53,7 @@ pub enum Throw {
 }
 
 /// A tine on a body.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Tine {
     id: u32,
     body: BodyId,

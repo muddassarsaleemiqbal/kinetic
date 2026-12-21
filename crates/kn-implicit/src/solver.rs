@@ -49,7 +49,7 @@ pub(crate) struct Coupling {
     pub rest: f64,
 }
 
-/// Work and time of the steps so far.
+/// Work and time of the steps so far. The times are the machine's clock, in no save: two runs alike save the same bytes.
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Stats {
     /// Steps taken.
@@ -63,10 +63,13 @@ pub struct Stats {
     /// Pivots raised to the floor, summed.
     pub raised: u64,
     /// Seconds spent building rows and blocks.
+    #[serde(skip)]
     pub assemble: f64,
     /// Seconds spent factorising.
+    #[serde(skip)]
     pub factor: f64,
     /// Seconds spent in solves and the rest of a step.
+    #[serde(skip)]
     pub rest: f64,
 }
 

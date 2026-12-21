@@ -47,6 +47,17 @@ impl Hasher {
         }
     }
 
+    /// Adds some bytes, eight at a time.
+    pub fn bytes(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut word = [0_u8; 8];
+            for (w, b) in word.iter_mut().zip(chunk) {
+                *w = *b;
+            }
+            self.u64(u64::from_le_bytes(word));
+        }
+    }
+
     /// Adds every body's pose and velocity, and everything else the world carries between steps.
     pub fn world(&mut self, world: &World) {
         for b in world.bodies() {

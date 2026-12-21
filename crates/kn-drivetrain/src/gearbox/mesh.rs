@@ -11,7 +11,7 @@
 use crate::line::{Driveline, Plan, RowId, RowKind, Shaft};
 
 /// A mesh's loss row on one shaft.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MeshLoss {
     row: Option<RowId>,
     efficiency: f64,

@@ -5,7 +5,7 @@ use kn_units::{Meters, MetersPerSecond, NewtonMeters, Newtons, Radians};
 use super::Transport;
 
 /// The carcass's stiffness and damping, along, across and in twist about the patch normal.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CarcassStiffness {
     /// The spring `k_c` along and across, N/m. The relaxation length is `σ = C / k_c` (Pacejka 2012, §7.2).
     pub spring: [f64; 2],

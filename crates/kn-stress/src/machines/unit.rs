@@ -53,6 +53,7 @@ impl UnitSpec {
 }
 
 /// One engine and its driveline on a stand.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Unit {
     engine: Engine,
     crank: Shaft,

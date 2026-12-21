@@ -93,7 +93,7 @@ pub enum Burn {
 }
 
 /// A cycle in progress, and its books at EVO.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Closed {
     /// The point reached.
     pub index: usize,

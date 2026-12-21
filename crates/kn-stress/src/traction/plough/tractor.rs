@@ -18,6 +18,7 @@ use super::drive::Wheel;
 use super::hitch::{CENTRE, Hitch, PLOUGH};
 use super::scene::{Gauge, Reading};
 use crate::Hasher;
+use crate::save::part;
 use crate::terrain::Machine;
 use crate::terrain::tillage::{LOCK, Path, WORKED};
 use crate::traction::crawler::{body, box_inertia};
@@ -60,6 +61,7 @@ const KNUCKLE: f64 = 60.0;
 pub(super) const STEER: f64 = 3.0e4;
 
 /// A tractor.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Tractor {
     pub(super) path: Path,
     pub(super) frame: BodyId,
@@ -83,6 +85,7 @@ pub struct Tractor {
     /// Whether it is on a straight with its plough in, and the plough's draft over the last step, N.
     pub(super) working: bool,
     pub(super) draft: f64,
+    #[serde(skip)]
     pub(super) gauge: Arc<Gauge>,
 }
 
@@ -230,6 +233,16 @@ impl Machine for Tractor {
     fn describe(&self) -> String {
         let state = if self.working { "ploughing" } else { "turning" };
         format!("lap {} {state} draft {:.1} kN", self.lap, self.draft / 1e3)
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(self, "a tractor")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let gauge = Arc::clone(&self.gauge);
+        *self = Self { gauge, ..part::read(bytes, "a tractor")? };
+        Ok(())
     }
 
     fn hash(&self, h: &mut Hasher) {

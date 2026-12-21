@@ -10,7 +10,7 @@
 //! ```
 
 /// A PI speed governor.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Governor {
     /// Speed set point, rad/s.
     pub setpoint: f64,

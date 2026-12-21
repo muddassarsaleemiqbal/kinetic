@@ -9,6 +9,8 @@ use kn_physics::{BodyDesc, BodyId, JointDesc, JointId, JointKind, JointMotion, M
 use kn_physics::{Settings, Shape, World};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, Seconds};
 
+use crate::save::part;
+
 /// A stand.
 pub struct Stand {
     /// The world the shafts turn in.
@@ -68,5 +70,29 @@ impl Stand {
             Some(JointMotion::Turning { angle, rate }) => (angle.value(), rate.value()),
             _ => (0.0, 0.0),
         }
+    }
+
+    /// Its save: its world's, its driveline's and their link.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let world = self.world.save().map_err(|e| format!("saving the stand's world: {e}"))?;
+        let line = self.line.save().map_err(|e| format!("saving the stand's driveline: {e}"))?;
+        part::write(&(world, line, &self.link), "the stand")
+    }
+
+    /// Reads [`Self::save`]'s bytes back into a stand with the same shafts and parts.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a save; what was read before the error is then kept, and it is not to be stepped.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (world, line, link): (Vec<u8>, Vec<u8>, Option<DrivelineLink>) = part::read(bytes, "the stand")?;
+        self.world = World::restore(&world).map_err(|e| format!("reading the stand's world: {e}"))?;
+        self.line.load(&line).map_err(|e| format!("reading the stand's driveline: {e}"))?;
+        self.link = link;
+        Ok(())
     }
 }

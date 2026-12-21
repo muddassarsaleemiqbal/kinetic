@@ -34,7 +34,7 @@ const LEAK_DOWN: f64 = 0.5;
 const EXHAUST_LAG: f64 = 0.03;
 
 /// A running engine.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Engine {
     /// Its build.
     pub spec: EngineSpec,

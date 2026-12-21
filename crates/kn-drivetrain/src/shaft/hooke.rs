@@ -14,7 +14,7 @@ use kn_units::{NewtonMeters, Radians};
 use crate::line::{Driveline, Motion, Part, Plan, RIGID, RowId, RowKind, Shaft, Solved};
 
 /// A Hooke's joint from `input` to `output`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct HookeJoint {
     input: Shaft,
     output: Shaft,

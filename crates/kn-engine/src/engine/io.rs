@@ -95,7 +95,7 @@ pub struct Outputs {
 }
 
 /// The engine's energy books since it was built, J (and kg of fuel).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Books {
     /// Fuel injected, kg.
     pub fuel: f64,

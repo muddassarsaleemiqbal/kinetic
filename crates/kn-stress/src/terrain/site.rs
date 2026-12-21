@@ -11,9 +11,11 @@ use kn_terrain_world::World as Ground;
 use kn_units::{Meters, Seconds};
 
 use crate::Hasher;
+use crate::save::part;
 
-/// A site's save as read back: its world's bytes, its terrain's, its weather and the soil no machine took.
-type Kept = (Vec<u8>, Vec<u8>, Weather, Ledger);
+/// A site's save as read back: its world's bytes, its terrain's, each machine's, its weather, the soil no machine took
+/// and the soil laid when it was built, and what streaming has done.
+type Kept = (Vec<u8>, Vec<u8>, Vec<Vec<u8>>, Weather, [Ledger; 2], Streamed);
 
 /// A machine working the ground: a rig's bodies, rows and controls. Shared between threads (`Sync`) so a site can be
 /// a resource of the terrain lab (`kn-lab-terrain`).
@@ -29,6 +31,19 @@ pub trait Machine: Send + Sync {
     fn carried(&self) -> Ledger;
     /// Where it is in its work, for a person reading the bench.
     fn describe(&self) -> String;
+    /// Its state as bytes, all the coming steps read of it: its rows, its tools and its controls' place in their
+    /// cycle (the world and the terrain save their own).
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    fn save_state(&self) -> Result<Vec<u8>, String>;
+    /// Reads [`Machine::save_state`]'s bytes back into a machine built the same way.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a machine's save.
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String>;
     /// Adds its own state (its controls' place in their cycle) to a hash.
     fn hash(&self, h: &mut Hasher);
     /// Where it is on the ground (east, south), for a site that streams its ground (`terrain.md` §2.5); `None` for a
@@ -225,9 +240,8 @@ impl Site {
     }
 
     /// The site's save: its multibody world's, its terrain's (the ground, the soil in flight, the cut not yet taken,
-    /// the regions put away and the weather they missed), its weather and the soil no machine took (`terrain.md`
-    /// §8 test 13). The machines' controls are not in it: like the stress scenes' (plan 1.06, `save.rs`), they are
-    /// rigs built in code, and a copy built and stepped alike holds them already.
+    /// the regions put away and the weather they missed), its weather, the soil no machine took and
+    /// each machine's state (`terrain.md` §8 test 13).
     ///
     /// # Errors
     ///
@@ -235,7 +249,11 @@ impl Site {
     pub fn save(&self) -> Result<Vec<u8>, String> {
         let world = self.world.save().map_err(|e| format!("saving the world: {e}"))?;
         let terrain = self.terrain.save().map_err(|e| format!("saving the terrain: {e:?}"))?;
-        kn_save::to_bytes(&(&world, &terrain, &self.weather, &self.held)).map_err(|e| format!("saving the site: {e}"))
+        let machines = self.machines.iter().map(|m| m.save_state()).collect::<Result<Vec<_>, _>>()?;
+        part::write(
+            &(&world, &terrain, &machines, &self.weather, [&self.held, &self.placed], &self.streamed),
+            "the site",
+        )
     }
 
     /// Reads [`Site::save`]'s bytes back into a site built the same way: its world and terrain made afresh from them,
@@ -245,13 +263,15 @@ impl Site {
     ///
     /// Bytes that are not a site's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (world, terrain, weather, held): Kept =
-            kn_save::from_bytes(bytes).map_err(|e| format!("reading the site: {e}"))?;
+        let (world, terrain, machines, weather, [held, placed], streamed): Kept = part::read(bytes, "the site")?;
+        part::same("the machines", machines.len(), self.machines.len())?;
         self.world = World::restore(&world).map_err(|e| format!("reading the world: {e}"))?;
         let ground = self.terrain.world().ground().clone();
         self.terrain = Terrain::restore(ground, &terrain).map_err(|e| format!("reading the terrain: {e:?}"))?;
-        self.weather = weather;
-        self.held = held;
+        for (machine, bytes) in self.machines.iter_mut().zip(&machines) {
+            machine.load_state(bytes)?;
+        }
+        (self.weather, self.held, self.placed, self.streamed) = (weather, held, placed, streamed);
         Ok(())
     }
 
@@ -261,15 +281,7 @@ impl Site {
         let mut h = Hasher::default();
         h.world(&self.world);
         match self.terrain.save() {
-            Ok(bytes) => {
-                for chunk in bytes.chunks(8) {
-                    let mut word = [0u8; 8];
-                    for (w, b) in word.iter_mut().zip(chunk) {
-                        *w = *b;
-                    }
-                    h.u64(u64::from_le_bytes(word));
-                }
-            }
+            Ok(bytes) => h.bytes(&bytes),
             Err(_) => h.text("unsaved"),
         }
         for m in &self.machines {

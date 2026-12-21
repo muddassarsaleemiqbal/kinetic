@@ -22,7 +22,7 @@ const SLEW: f64 = 0.6;
 const PULL_AWAY: f64 = 5.0;
 
 /// A wheel: its body, its hub, where its centre stands in the tractor's frame and its tyre's free radius.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Wheel {
     pub(super) body: BodyId,
     pub(super) hub: JointId,

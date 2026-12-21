@@ -38,6 +38,7 @@ const HITCH_STIFFNESS: f64 = 2.0e6;
 const HITCH_DAMPING: f64 = 0.5;
 
 /// The bodies and joints of a field tractor.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Frame {
     /// The chassis.
     pub chassis: BodyId,

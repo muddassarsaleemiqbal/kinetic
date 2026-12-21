@@ -40,7 +40,7 @@ pub fn nox_index(t_max: f64) -> f64 {
 }
 
 /// The engine's exhaust over a step: flows in kg/s.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Emissions {
     /// Exhaust mass flow.
     pub flow: f64,

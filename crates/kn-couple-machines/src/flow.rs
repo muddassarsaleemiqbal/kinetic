@@ -94,7 +94,7 @@ impl Loss {
 }
 
 /// A machine's power balance over a window: mean powers.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PowerBalance {
     /// What it took in (fuel's heat, shaft power, electrical power).
     pub input: Watts,
@@ -140,7 +140,7 @@ impl PowerBalance {
 }
 
 /// An engine's balance over a window, from its books and the brake work it gave its shaft.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EngineMeter {
     start: Books,
     brake: f64,
@@ -191,7 +191,7 @@ impl EngineMeter {
 }
 
 /// A synchronous machine's balance over a window, step by step.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MachineMeter {
     input: f64,
     output: f64,
