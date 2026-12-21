@@ -204,13 +204,27 @@ pub fn body(
     pose: Pose,
     group: u32,
 ) -> Option<BodyId> {
+    body_moving(world, (mass, size), inertia, pose, group, (DVec3::ZERO, DVec3::ZERO))
+}
+
+/// [`body`] set off at a velocity, m/s, and a turning rate, rad/s, world.
+pub(crate) fn body_moving(
+    world: &mut World,
+    (mass, size): (f64, DVec3),
+    inertia: [f64; 3],
+    pose: Pose,
+    group: u32,
+    (velocity, angular_velocity): (DVec3, DVec3),
+) -> Option<BodyId> {
     let shape = Shape::cuboid(size);
     let props = MassProperties {
         mass: Kilograms::new(mass),
         inertia: inertia.map(KilogramMetersSquared::new),
         volume: shape.volume(),
     };
-    let id = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose).with_mass(props)).ok()?;
+    let desc =
+        BodyDesc { velocity, angular_velocity, ..BodyDesc::dynamic(shape, Material::STEEL, pose).with_mass(props) };
+    let id = world.add_body(&desc).ok()?;
     world.set_group(id, group);
     Some(id)
 }

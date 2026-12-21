@@ -38,6 +38,8 @@ impl GroundTyre {
         let Some(found) =
             self.found.filter(|f| f.sample.surface_class != SurfaceClass::Rigid && self.tyre.state.touching)
         else {
+            // Clear of the soil it climbs from nothing: it comes down on the ground as it finds it.
+            self.stood = None;
             return Vec::new();
         };
         let Some(contact) = self.tyre.contact(world, &found.plane) else { return Vec::new() };
@@ -50,6 +52,7 @@ impl GroundTyre {
         let rock = found.sample.surface_height.value() - found.sample.bedrock_clearance.value();
         let road = found.plane.road.point.y;
         let floor = (road - give).max(rock);
+        self.stood = self.stood.map(|_| found.datum - floor);
         // Nothing to press where the soil held and no ground under the patch stands over the floor.
         let tilt = found.plane.road.normal.to_array();
         let highest = standing(&found.query, &found.sample, Meters::new(floor), tilt).value();

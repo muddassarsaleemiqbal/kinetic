@@ -47,38 +47,41 @@ const WHEEL: [f64; 2] = [0.5, 0.4];
 const AXLES: [f64; 2] = [-1.4, 1.4];
 const TRACK: f64 = 0.8;
 /// The speed along the path, m/s, and the time it takes to reach it, s.
-const SPEED: f64 = 5.0;
+pub(crate) const SPEED: f64 = 5.0;
 const START: f64 = 2.0;
 /// A field: 200 m square, ten lanes 20 m apart, each a loop whose half circles of radius 8 m are centred 18 m in
 /// from the field's ends; ten vehicles a lane.
-const FIELD: f64 = 200.0;
-const LANES: u32 = 10;
-const PER_LANE: u32 = 10;
-const RADIUS: f64 = 8.0;
-const ENDS: [f64; 2] = [18.0, 182.0];
+pub(crate) const FIELD: f64 = 200.0;
+pub(crate) const LANES: u32 = 10;
+pub(crate) const PER_LANE: u32 = 10;
+pub(crate) const RADIUS: f64 = 8.0;
+pub(crate) const ENDS: [f64; 2] = [18.0, 182.0];
 /// The mud: the macro ground's moisture byte, saturation 0.88.
-pub(super) const MUD: u8 = 225;
+pub(crate) const MUD: u8 = 225;
 /// The rows' caps: far above any drive, so the drives are ideal.
 const DRIVE: f64 = 1e8;
 
 /// A closed loop: two straights along x at `z ± radius` from `ends[0]` to `ends[1]`, joined by half circles. T2's
 /// run from `ENDS[0]` to `ENDS[1]` round `RADIUS`.
-#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
-struct Lane {
-    z: f64,
-    ends: [f64; 2],
-    radius: f64,
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Lane {
+    /// Its middle line across the field.
+    pub(crate) z: f64,
+    /// Where its straights start and end along x.
+    pub(crate) ends: [f64; 2],
+    /// Its half circles' radius.
+    pub(crate) radius: f64,
 }
 
 impl Lane {
     /// Its length, m.
-    fn length(self) -> f64 {
+    pub(crate) fn length(self) -> f64 {
         2.0 * (self.ends[1] - self.ends[0]) + core::f64::consts::TAU * self.radius
     }
 
     /// The point `s` metres round it (x, z), its heading there (forward is `(cos θ, 0, -sin θ)`), and the heading's
     /// rate per metre.
-    fn at(self, s: f64) -> (f64, f64, f64, f64) {
+    pub(crate) fn at(self, s: f64) -> (f64, f64, f64, f64) {
         let pi = core::f64::consts::PI;
         let ([a, b], r, z) = (self.ends, self.radius, self.z);
         let straight = b - a;

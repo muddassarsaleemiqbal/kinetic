@@ -356,7 +356,7 @@ impl Shoe {
         // The ground ahead is pressed from its own datum to the hill at the lowest point's depth, along the normal.
         let stood = mean(onto.iter().map(|&(_, d)| d.value()));
         let to = Meters::new(stood - (stood - under) * n.y);
-        let resist = compaction_ahead(ground, &found.bekker.law, &onto, Meters::new(self.width), to).value();
+        let resist = compaction_ahead(ground, &onto, Meters::new(self.width), to).value();
         self.found = Some((found, patch));
         let side = |force: DVec3, moment: DVec3| [RowSide::Body { body: self.body, force, point: at, moment }];
         let [support, sideways, along] = self.rows;

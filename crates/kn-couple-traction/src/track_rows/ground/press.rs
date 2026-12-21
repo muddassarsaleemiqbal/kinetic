@@ -2,7 +2,7 @@
 
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_terrain::{compaction_ahead, ground_ahead, ground_points, plane_height, sample, virgin};
+use kn_terrain::{compaction_ahead, ground_ahead, ground_points, plane_height, sample, virgin, virgin_pressure};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_world::{CELL, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
@@ -129,9 +129,10 @@ impl GroundTrack {
             let area = cell * width.value();
             let bearing = (road.soil.is_some() && floor - rock > UNIT.value()).then(|| {
                 let elastic = found.bearing.elastic.is_some();
-                let law = &found.bekker.law;
                 let most = found.bearing.embedded.value();
-                bear(&points, (point, n, highest), elastic, |z| law.pressure(width, Meters::new(z)).value().min(most))
+                bear(&points, (point, n, highest), elastic, |cell, datum, low| {
+                    virgin_pressure(ground, cell, (datum, low), width).value().min(most)
+                })
             });
             let share = bearing.map_or(1.0, |b| b.share);
             // The virgin ground over the station: as deep over its face as the ground it presses stands, on the mean.
@@ -153,7 +154,7 @@ impl GroundTrack {
                 let ahead = under + forward * (self.way * 0.5 * (cell + CELL.value()));
                 let low = plane_height((under, ground_is.normal), ahead);
                 let onto = ground_ahead(ground, (ahead, right), width);
-                let r = compaction_ahead(ground, &found.bekker.law, &onto, width, low).value();
+                let r = compaction_ahead(ground, &onto, width, low).value();
                 drag += r;
                 moment += point * r;
             }

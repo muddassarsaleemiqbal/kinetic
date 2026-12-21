@@ -2,6 +2,9 @@
 //! budgets: the traction's own share (the wheel, shoe and coupler rows and the brakes' rigging) and the whole
 //! simulation.
 //!
+//! - **C1** ([`mixed`]): T2's field laid in bands of asphalt with raised crossings, gravel, mud and snow, and its
+//!   hundred vehicles now 4×4 pickups on their own sprung arms, steered knuckles, tyres and brakes, stopping once a
+//!   lap.
 //! - **C2** ([`c2`]): its dozer ([`dozer`]), T3's 40 t dozer pushing its heap, standing and driving on its own tracks
 //!   on the terrain's ground, steered by its tracks' speeds; and its excavator ([`excavator`]), a 20 t crawler
 //!   digging T1's trench from its own tracks, the arm's loads carried into its hull. Both ride on [`crawler`]'s
@@ -19,5 +22,6 @@ pub mod c2;
 pub mod crawler;
 pub mod dozer;
 pub mod excavator;
+pub mod mixed;
 pub mod plough;
 pub mod train;

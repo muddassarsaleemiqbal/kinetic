@@ -7,7 +7,7 @@
 
 use kn_math::DVec3;
 use kn_terrain::GroundPoint;
-use kn_terrain_world::UNIT;
+use kn_terrain_world::{CellPos, UNIT};
 
 /// How far the highest ground under a station stands over its shoes' face, along the face's unit normal `n`, the face
 /// through the station's `point`: positive where the ground stands over it. None with no ground under it.
@@ -31,8 +31,8 @@ pub(super) struct Bearing {
 }
 
 /// What the soil under a station's face carries: at each of the face's ground `points` that the face presses, the
-/// pressure the soil yields at, `pressure(z)` at the depth `z` the face has reached under that point's virgin datum
-/// (Bekker's `p = k zⁿ`, Bekker 1969; Wong 2008, §2.2, read point by point over the plate). The face lies through the
+/// pressure the soil yields at, `pressure(cell, datum, low)` where the face has reached `low` under that point's virgin
+/// `datum` (Bekker's `p = k zⁿ`, Bekker 1969; Wong 2008, §2.2, read point by point over the plate). The face lies through the
 /// station's `point` square to `n`, its floor `highest` over it along `n` ([`resting`]); on elastic soil the face
 /// stands under its floor by its elastic press and the depth is read at the deeper of the two, on soil rigid until it
 /// yields at the floor's. A point is pressed where its ground reaches the face. Points the face clears, over a pit,
@@ -41,7 +41,7 @@ pub(super) fn bear(
     points: &[GroundPoint],
     (point, n, highest): (DVec3, DVec3, f64),
     elastic: bool,
-    pressure: impl Fn(f64) -> f64,
+    pressure: impl Fn(CellPos, f64, f64) -> f64,
 ) -> Bearing {
     let up = n.y.max(1e-6);
     let (mut sum, mut pressed, mut sunk, mut depth) = (0.0, 0.0, 0.0_f64, 0.0);
@@ -52,7 +52,7 @@ pub(super) fn bear(
         if g.surface.value() < low - UNIT.value() {
             continue;
         }
-        sum += pressure((g.datum.value() - low).max(0.0)).max(0.0);
+        sum += pressure(g.cell, g.datum.value(), low).max(0.0);
         pressed += 1.0;
         sunk = sunk.max(g.datum.value() - face);
         depth += g.datum.value() - face;

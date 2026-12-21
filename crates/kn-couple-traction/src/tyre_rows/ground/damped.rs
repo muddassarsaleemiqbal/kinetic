@@ -20,6 +20,8 @@ const LOAD: f64 = 30_000.0;
 const WHEEL: f64 = 950.0;
 /// The speed it is drawn at, m/s: a plough's.
 const SPEED: f64 = 2.5;
+/// Let down over `x = 0` and drawn at [`SPEED`].
+const DRAWN: (f64, f64) = (0.0, SPEED);
 
 fn body(w: &mut World, mass: f64, pose: Pose) -> BodyId {
     let shape = Shape::cuboid(DVec3::new(1.8, 1.8, 0.6));
@@ -44,24 +46,26 @@ fn rolled(steps: u32) -> (GroundTyre, Vec<f64>) {
 
 /// [`rolled`] for the tyre `name` under `load`, over the loam with `edits` made to it first; and its load at each step.
 fn rolled_over(name: &str, load: f64, steps: u32, edits: Vec<Commit>) -> (GroundTyre, Vec<f64>, Vec<f64>) {
-    rolled_on((SoilKind::Loam, WHEEL), name, load, steps, edits)
+    let (tyre, sunk, loads, _) = rolled_on((&[(SoilKind::Loam, 125_000)], WHEEL, DRAWN), name, load, steps, edits);
+    (tyre, sunk, loads)
 }
 
-/// [`rolled_over`] on 5 m of `soil`, its wheel of `wheel` kg.
+/// [`rolled_over`] on `soil`, its layers from the top each so many 40 µm units thick, its wheel of `wheel` kg, let down
+/// at `from` m along `x` and drawn at `speed`; and its compaction resistance at each step.
 fn rolled_on(
-    (soil, wheel): (SoilKind, f64),
+    (soil, wheel, (from, speed)): (&[(SoilKind, i64)], f64, (f64, f64)),
     name: &str,
     load: f64,
     steps: u32,
     edits: Vec<Commit>,
-) -> (GroundTyre, Vec<f64>, Vec<f64>) {
+) -> (GroundTyre, Vec<f64>, Vec<f64>, Vec<f64>) {
     let mut w = World::new(Settings::default());
-    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(soil, 125_000)])));
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(soil)));
     let _ = terrain.step(edits, &Weather::default(), Seconds::new(w.settings().step.value()));
     let size = Generated::from(&Designation::parse(name).unwrap(), None).unwrap();
     let pressure = size.placard;
     let free = size.free.value();
-    let centre = DVec3::new(0.0, free, 0.5);
+    let centre = DVec3::new(from, free, 0.5);
     let at = Pose { position: centre, ..Pose::IDENTITY };
     let base = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::IDENTITY)).unwrap();
     w.set_group(base, 1);
@@ -75,8 +79,8 @@ fn rolled_on(
     let hub = w.add_joint(fork, wheel, &joint(JointKind::Hinge { limits: None }, DVec3::Z)).unwrap();
     let mut tyre = GroundTyre::new(&mut w, (wheel, hub, 1), DVec3::Z, size, pressure).unwrap();
     let side = [RowSide::Body { body: sled, force: DVec3::X, point: centre, moment: DVec3::ZERO }];
-    w.add_external_row(&side, ExternalKind::Bounded { cap: 1e7, slope: 0.0, rate: SPEED }).unwrap();
-    let (mut sunk, mut loads) = (Vec::new(), Vec::new());
+    w.add_external_row(&side, ExternalKind::Bounded { cap: 1e7, slope: 0.0, rate: speed }).unwrap();
+    let (mut sunk, mut loads, mut drags) = (Vec::new(), Vec::new(), Vec::new());
     for k in 0..steps {
         let ramp = 0.5 - 0.5 * libm::cos(core::f64::consts::PI * (f64::from(k) / 240.0).min(1.0));
         let on = w.pose(fork).unwrap().position;
@@ -88,9 +92,10 @@ fn rolled_on(
         let carcass = size.spring.deflection(tyre.tyre().load(), pressure);
         sunk.push(free - carcass.value() - w.pose(wheel).unwrap().position.y);
         loads.push(tyre.tyre().load().value());
+        drags.push(tyre.compaction(&w).unwrap().value().abs());
         let _ = terrain.step(commits, &Weather::default(), Seconds::new(w.settings().step.value()));
     }
-    (tyre, sunk, loads)
+    (tyre, sunk, loads, drags)
 }
 
 /// Rolling on its own damping, the tyre sinks to the depth Wong's modes give for its load (Wong 2008, §2.5.2: the
@@ -158,7 +163,8 @@ fn a_front_tyre_rolls_on_beside_a_furrow_it_meets() {
 #[test]
 fn a_light_truck_tyre_settles_in_sand_at_wongs_sinkage() {
     let load = 5_400.0;
-    let (tyre, sunk, loads) = rolled_on((SoilKind::Sand, 45.0), "LT265/75R16 123S", load, 960, Vec::new());
+    let (tyre, sunk, loads, _) =
+        rolled_on((&[(SoilKind::Sand, 125_000)], 45.0, DRAWN), "LT265/75R16 123S", load, 960, Vec::new());
     let mean = |v: &[f64]| v.get(720..960).unwrap().iter().sum::<f64>() / 240.0;
     let (fourth, carried) = (mean(&sunk), mean(&loads));
     let size = tyre.tyre().size();
@@ -175,4 +181,61 @@ fn a_light_truck_tyre_settles_in_sand_at_wongs_sinkage() {
     eprintln!("sank {fourth} m against {want} m, carrying {carried} N");
     assert!((carried - load).abs() < 0.03 * load, "carried {carried} N");
     assert!((fourth - want).abs() < 0.03 * want, "sank {fourth} against {want}");
+}
+
+/// The same light truck's tyre rolled over 15 cm of snow lying on loam presses the snow out from under it and stands
+/// in the loam at the depth where the two layers carry its load: each bears on the arc of the rim that lies in it,
+/// Bekker's rigid wheel (Wong 2008, eq. 2.54) laid over the layers, the loam met from its own top (Wong 2008, §2.4),
+/// within 3 %; and it pays the work of pressing each layer (Bekker 1956; Wong 2008, eq. 2.49), within 5 %. Read
+/// through the loam's law from the snow's surface, the ground ahead held C1's pickups back as a wall of loam
+/// (`docs/decisions.md` §518).
+#[test]
+fn a_light_truck_tyre_rolls_through_snow_onto_the_loam_under_it() {
+    let (load, snow) = (5_400.0, 0.15);
+    let layers = [(SoilKind::Snow, 3_750), (SoilKind::Loam, 125_000)];
+    let (tyre, sunk, loads, drags) = rolled_on((&layers, 45.0, DRAWN), "LT265/75R16 123S", load, 960, Vec::new());
+    let mean = |v: &[f64]| v.get(720..960).unwrap().iter().sum::<f64>() / 240.0;
+    let (fourth, carried, drag) = (mean(&sunk), mean(&loads), mean(&drags));
+    let size = tyre.tyre().size();
+    let (r, b) = (size.free.value(), size.tread.value());
+    let (top, under) = (wetted(SoilKind::Snow, 0.0), wetted(SoilKind::Loam, 0.0));
+    let (k1, k2) = (top.modulus(Meters::new(b)), under.modulus(Meters::new(b)));
+    let carries = |z: f64| {
+        let (whole, inner) = (libm::sqrt(2.0 * r * z), libm::sqrt(2.0 * r * (z - snow)));
+        let snowy = (whole - inner) * (3.0 - top.n) / 3.0 * k1 * libm::pow(snow, top.n);
+        b * (snowy + inner * (3.0 - under.n) / 3.0 * k2 * libm::pow(z - snow, under.n))
+    };
+    let (mut lo, mut hi) = (snow, snow + 0.2);
+    for _ in 0..60 {
+        let z = 0.5 * (lo + hi);
+        if carries(z) < load { lo = z } else { hi = z }
+    }
+    let work = |k: f64, n: f64, z: f64| b * k * libm::pow(z, n + 1.0) / (n + 1.0);
+    let resist = work(k1, top.n, snow) + work(k2, under.n, lo - snow);
+    eprintln!("sank {fourth} m against {lo} m, carrying {carried} N, drag {drag} N against {resist} N");
+    assert!((carried - load).abs() < 0.03 * load, "carried {carried} N");
+    assert!((fourth - lo).abs() < 0.03 * lo, "sank {fourth} against {lo}");
+    assert!((drag - resist).abs() < 0.05 * resist, "drag {drag} N against {resist} N");
+}
+
+/// Let down on dense gravel and left standing, its middle in the front half of a cell so that the ground a quarter of
+/// its short patch behind is the next cell's, the light truck's tyre rests where the gravel under it carries its load
+/// as Bekker's rigid wheel (Wong 2008, eq. 2.54), no more than a tenth deeper: standing, it keeps the deepest its ride
+/// on the way down pressed. It read its floor off the cell behind, which its patch
+/// never pressed, carried nothing and fell through 30 cm of gravel (`docs/decisions.md` §518).
+#[test]
+fn a_light_truck_tyre_let_down_on_gravel_stands_on_it() {
+    let load = 5_400.0;
+    let gravel = [(SoilKind::Gravel, 7_500), (SoilKind::Loam, 125_000)];
+    let (tyre, sunk, loads, _) = rolled_on((&gravel, 45.0, (0.01, 0.0)), "LT265/75R16 123S", load, 720, Vec::new());
+    let mean = |v: &[f64]| v.get(480..720).unwrap().iter().sum::<f64>() / 240.0;
+    let (depth, carried) = (mean(&sunk), mean(&loads));
+    let size = tyre.tyre().size();
+    let (r, b) = (size.free.value(), size.tread.value());
+    let law = wetted(SoilKind::Gravel, 0.0);
+    let k = law.modulus(Meters::new(b));
+    let rigid = libm::pow(3.0 * load / ((3.0 - law.n) * b * k * libm::sqrt(2.0 * r)), 2.0 / (2.0 * law.n + 1.0));
+    eprintln!("stands {depth} m deep against {rigid} m, carrying {carried} N");
+    assert!((carried - load).abs() < 0.03 * load, "carried {carried} N");
+    assert!(depth > 0.97 * rigid && depth < 1.1 * rigid, "stands {depth} m deep against {rigid}");
 }

@@ -1,8 +1,8 @@
-//! Traction's scenes (`tyres-tracks-rail.md` §6, plan 1.14): C2 (dozers and excavators), C3 (a train over a yard and a
-//! grade) and C4 (tractors ploughing), the traction's share of a frame and the whole against §6.2's budgets, which
-//! are set at ×1. C1 joins here when it lands.
+//! Traction's scenes (`tyres-tracks-rail.md` §6, plan 1.14): C1 (a hundred pickups on mixed ground), C2 (dozers and
+//! excavators), C3 (a train over a yard and a grade) and C4 (tractors ploughing), the traction's share of a frame and
+//! the whole against §6.2's budgets, which are set at ×1. C1's hash is one lane's ten pickups.
 
-use kn_stress::traction::{c2, plough, train};
+use kn_stress::traction::{c2, mixed, plough, train};
 
 use super::{Family, Opts};
 use crate::report::{Check, Line, Report, Trip};
@@ -10,7 +10,7 @@ use crate::report::{Check, Line, Report, Trip};
 /// The traction family.
 pub const FAMILY: Family = Family {
     name: "traction",
-    about: "traction's scenes C2-C4: dozers and excavators, a train, tractors ploughing",
+    about: "traction's scenes C1-C4: pickups on mixed ground, dozers and excavators, a train, tractors ploughing",
     scenes: || SCENES.to_vec(),
     find,
     defaults: |name| if name == PLOUGH { (60, 700) } else { (60, 10) },
@@ -19,10 +19,11 @@ pub const FAMILY: Family = Family {
     save,
 };
 
+const MIXED: &str = "C1-mixed";
 const DIG: &str = "C2-dig";
 const TRAIN: &str = "C3-train";
 const PLOUGH: &str = "C4-plough";
-const SCENES: [&str; 3] = [DIG, TRAIN, PLOUGH];
+const SCENES: [&str; 4] = [MIXED, DIG, TRAIN, PLOUGH];
 
 /// C3's wagons at ×1 (its bench's default).
 const WAGONS: u32 = 40;
@@ -41,6 +42,8 @@ type Times = ((f64, f64), (f64, f64), ((f64, f64), (f64, f64)));
 fn times(name: &str, o: &Opts) -> Option<Times> {
     let k = o.scale.max(1);
     match name {
+        MIXED => mixed::measure(k, o.warm, o.frames)
+            .map(|m| (m.traction, m.total, (mixed::BUDGET.traction, mixed::BUDGET.total))),
         DIG => c2::measure(k, o.warm, o.frames).map(|m| (m.traction, m.total, (c2::BUDGET.traction, c2::BUDGET.total))),
         TRAIN => train::measure::measure(WAGONS.saturating_mul(k), o.warm, o.frames)
             .map(|m| (m.traction, m.total, (train::measure::BUDGET.traction, train::measure::BUDGET.total))),
@@ -81,6 +84,7 @@ fn hashes(name: &str, scale: u32, frames: u32) -> Vec<Check> {
     let threads = rayon::current_num_threads();
     let pair = |what: &str, (wide, one): (Option<u64>, Option<u64>)| Check::new(what, &[(1, one), (threads, wide)]);
     match find(name) {
+        Some(MIXED) => vec![pair(MIXED, mixed::determinism(&[0], 10, frames))],
         Some(DIG) => {
             let [dozers, diggers] = c2::determinism(k, frames);
             vec![pair("dozers", dozers), pair("excavators", diggers)]
@@ -94,6 +98,7 @@ fn hashes(name: &str, scale: u32, frames: u32) -> Vec<Check> {
 fn save(name: &str, scale: u32, [before, after]: [u32; 2]) -> super::Saved {
     let k = scale.max(1);
     let trip = match find(name)? {
+        MIXED => mixed::round_trip(k, before, after),
         DIG => c2::round_trip(k, before, after),
         TRAIN => train::measure::round_trip(WAGONS.saturating_mul(k), before, after),
         PLOUGH => plough::round_trip(k, before, after),

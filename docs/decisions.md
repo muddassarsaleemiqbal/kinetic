@@ -20105,3 +20105,61 @@ world saved with its hole goes on bit for bit, and a sleeping crate drops when t
 bodies without a skin go the way they did. **Left:** the implicit solver's copy of a world takes a dented body as its
 whole box; a blow that tears the sheet is still stopped by it once; a slow press dents nothing (a crush row carries one);
 and choosing the sixteen nearest vehicles to deform is 1.38's.
+
+## 518. C1, a hundred pickups on mixed ground, and a tyre on ground in layers (plan 1.14, tyres-tracks-rail.md §6.1) (2026-12-21)
+
+**Context.** C1 is a hundred 4×4 vehicles over T2's field, its ground mixed. It was the last of traction's stress
+scenes. Driving it found four faults in how a tyre meets the ground.
+
+**The scene.** `kn_stress::traction::mixed`: T2's ten lanes, laid in bands along x: asphalt, 0.3 m of gravel over loam,
+T2's clay at 40 % moisture, 0.15 m of snow over loam, and asphalt again, 40 % of a lap on asphalt and 20 % on each of
+the others. Each asphalt end has raised crossings behind 100 mm kerbs. Each vehicle is a 2.2 t pickup on four sprung
+trailing arms, steered knuckles, LT265/75R16 tyres and brakes; it stops once a lap at 3.4 m/s² (AASHTO), holds on its
+brakes and pulls away. Three choices in it:
+- The pickups are let down already rolling. Let down standing on the wet clay they sink about 20 cm under their whole
+  weight and bog when they pull away, all four wheels spinning, as a pickup left standing in deep mud does.
+- A driver's place on his lane waits for him half a metre ahead. Run on by the clock, it asked a pickup that had lost
+  time in the mud for 9 m/s to catch up.
+- The snow thins over its last four metres to the asphalt, as a ploughed road's edge does, so the step out of its ruts
+  is a kerb's and not 19 cm square.
+
+**The faults, and what was decided.**
+- *Ground in layers was read through the lower layer's law as if that layer reached the surface.* A wheel 5 cm into the
+  loam under 15 cm of snow met the pressure and the drag of loam 20 cm deep, and every pickup stopped dead at the snow.
+  `kn_terrain::crossed` now gives the layers between a contact's datum and its floor, each met from its own top (Wong
+  2008, §2.4); the compaction resistance sums the work of each layer of the ground ahead, a flat contact's pressure is
+  the layer's its floor lies in and no less than what it took to press through those above (Meyerhof and Hanna 1978),
+  and a tyre bears on each layer over the arc of its rim that lies in it. A cell's memory reads back through all the
+  layers it was pressed through. Soil tilled onto a cell (§493) is met first, then the bank under it. In one layer
+  nothing changes.
+- *A tyre never came up out of a rut deeper than its load needs.* It kept the deepest sinkage any jolt had given it, and
+  its drag: C1's left and right wheels stood 17 and 23 cm deep in the same clay under the same load. It now climbs its
+  front arc onto the ground ahead as it rolls, `kn-couple-terrain`'s rule for rigid wheels (#127), at the slope at which
+  the arc still pressed bears its load, `(1 − W / W(z)) (3 − n)/3 √(2 r z) / r`.
+- *A tyre let down with its patch still a cell long read its floor off the cell behind it*, which its patch never
+  pressed, and fell through 30 cm of gravel at no load. The trailing half's nearer row of points now stands under the
+  wheel's middle.
+- *Paving remembered the pressure of a tyre that overlapped its edge and was read as sunk*, through loam's law, 10 cm at
+  320 kPa. The virgin datum tilted there and each passing tyre dug the gravel at the asphalt's edge deeper, 4, 11, 22
+  and 130 cm over four passes. Ground standing on its bedrock now has no pressed depth.
+
+**Tried and dropped.** Climbing at the front arc's own slope whatever the load (the rigid wheel's rule as it stood):
+the tyre got back on the way up all it had put into the soil on the way down, and bounced ever higher on snow. Points
+along the patch drawn half a cell inside its edges, as the lanes across are: the light truck's tyre then sank 3.1 % past
+Wong in sand and TY-06 failed.
+
+**Not told apart.** A cell dug to the very top of a layer and then pressed reads as one pressed through to it, since the
+memory is one pressure: its datum stands too high, what it carries is right.
+
+**Measured.** Over 15 cm of snow on loam under 5.4 kN the light truck's tyre settles within 3 % of the depth, and pays
+within 5 % of the drag, that the two layers' hand calculation gives; let down on gravel it stands within a tenth of
+Bekker's depth. In the scene a pickup holds 5.00 m/s on gravel and on snow, its thrust the sum of its compaction
+resistances within 5 %, and stands on its brakes with its weight on its tyres within 2 %. Ten pickups ran one lane for
+100 s, each more than a lap in the others' ruts, and none left its lane or lost its speed; all hundred ran 7 s. The
+soil's ledger balanced throughout, and the hash is the same on one thread and on the pool. At ×1 on this 4-core cloud
+machine a frame takes 822 ms and the tyres 112 ms against budgets of 7 and 0.8: for the speed phase, and to be timed on
+the gate Mac.
+
+**C4 with it.** The tractor ploughs its fourth pass at 2.50 m/s to 144 s, where the run ended, its tyres' slips at most
+0.052 (issue #153: since §484 it had dug its furrow-side wheels in and stalled at 140 s). Its wheels now climb out of a
+rut deeper than their load needs, and read the furrow's soil in its layers.

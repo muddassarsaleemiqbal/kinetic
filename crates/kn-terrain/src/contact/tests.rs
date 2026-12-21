@@ -6,8 +6,8 @@ use kn_units::{Meters, Pascals, Seconds};
 use kn_math::DVec3;
 
 use crate::{
-    Commit, Edit, Terrain, Weather, plane_rut_edits, pressed_depth, remembered_each, remembered_on, rut_edits, sample,
-    virgin, within_capacity,
+    Commit, Edit, Terrain, Weather, compaction_ahead, crossed, ground_ahead, plane_rut_edits, pressed_depth,
+    remembered_each, remembered_on, rut_edits, sample, virgin, virgin_pressure, within_capacity, yields_to,
 };
 
 /// Units in a metre: 1 m / 40 µm.
@@ -309,5 +309,77 @@ fn a_press_short_of_the_soils_capacity_leaves_its_virgin_datum_where_it_was() {
         assert!((now - was).abs() < 2.0 / PER_METER as f64, "{cell:?}: datum {was} became {now}");
         let bank = terrain.world().solid_units(cell) as f64 / PER_METER as f64;
         assert!(bank > was - reach - 2.0 / PER_METER as f64, "{cell:?}: bank {bank} under {}", was - reach);
+    }
+}
+
+/// 15 cm of snow on loam, pressed 5 cm into the loam: each layer is met from its own top (`docs/decisions.md` §518).
+#[test]
+fn ground_in_layers_is_pressed_layer_by_layer() {
+    let map = MacroMap::flat(0, Strata::new(&[(SoilKind::Snow, 3_750), (SoilKind::Loam, 5 * PER_METER)]));
+    let (cell, width) = (CellPos::new(3, 3), Meters::new(0.25));
+    let (snow, loam) = (wetted(SoilKind::Snow, 0.0), wetted(SoilKind::Loam, 0.0));
+    let mut terrain = Terrain::new(map);
+    let close = |a: f64, b: f64, by: f64| assert!((a - b).abs() <= by * b.abs(), "{a} against {b}");
+    let met: Vec<(f64, f64)> = crossed(terrain.world(), cell, 0.0, -0.2).map(|c| (c.top, c.bottom)).collect();
+    assert_eq!(met.len(), 2);
+    for (got, want) in met.iter().zip([(0.0, 0.15), (0.15, 0.2)]) {
+        assert!((got.0 - want.0).abs() < 1e-9 && (got.1 - want.1).abs() < 1e-9, "{met:?}");
+    }
+    // 5 cm into the loam the loam's own 5 cm bears, not 20 cm of it; and that pressure presses the ground there.
+    let five = loam.pressure(width, Meters::new(0.05));
+    close(virgin_pressure(terrain.world(), cell, (0.0, -0.2), width).value(), five.value(), 1e-9);
+    close(yields_to(terrain.world(), cell, 0.0, width, five), -0.2, 1e-9);
+    // The work of pressing it: the snow's whole 15 cm and the loam's 5 (Bekker 1956; Wong 2008, eq. 2.49).
+    let work =
+        |law: kn_terrain_soil::Bekker, z: f64| 0.25 * law.modulus(width) * libm::pow(z, law.n + 1.0) / (law.n + 1.0);
+    let ahead = (DVec3::new(0.4375, 0.0, 0.4375), DVec3::Z);
+    let resist = |t: &Terrain| {
+        let onto = ground_ahead(t.world(), ahead, Meters::new(0.1));
+        (onto, compaction_ahead(t.world(), &onto, width, Meters::new(-0.2)).value())
+    };
+    close(resist(&terrain).1, work(snow, 0.15) + work(loam, 0.05), 1e-9);
+    // Pressed there, the cell remembers it: its datum is the snow's surface still, and pressing it as deep again is no
+    // work.
+    let edits = remembered_each(terrain.world(), rut_edits(&commit(-0.2, 0.0)), width, Pascals::new(1e9));
+    let commits = edits.into_iter().zip(0u32..).map(|(edit, sub)| Commit { body: 1, sub, edit }).collect();
+    let _ = terrain.step(commits, &Weather::default(), DT);
+    close(pressed_depth(terrain.world(), cell, width).value(), 0.2, 1e-9);
+    let (onto, again) = resist(&terrain);
+    assert!(onto.iter().all(|(_, datum)| datum.value().abs() < 1e-9), "{onto:?}");
+    assert!(again < 1e-3 * work(loam, 0.05), "{again} N");
+}
+
+/// Paving pressed by a tyre over its edge remembers the pressure and has not sunk: its datum is its surface.
+#[test]
+fn paving_has_no_depth_whatever_pressed_it() {
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[])));
+    let commits = rut_edits(&commit(-0.05, 320e3)).into_iter().zip(0u32..);
+    let _ = terrain.step(commits.map(|(edit, sub)| Commit { body: 1, sub, edit }).collect(), &Weather::default(), DT);
+    let cell = CellPos::new(3, 3);
+    assert_eq!(terrain.world().solid_units(cell), 0);
+    assert_eq!(pressed_depth(terrain.world(), cell, Meters::new(0.25)).value(), 0.0);
+}
+
+/// Loam dug 10 cm deep to the clay under it and laid back tilled, `1 / 0.8` as thick: a contact meets the tilled loam
+/// from its own top, and the clay under it from the cut's floor.
+#[test]
+fn ploughed_ground_is_met_as_its_fill_and_then_the_bank_under_it() {
+    let map = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 2_500), (SoilKind::Clay, 5 * PER_METER)]));
+    let cell = CellPos::new(3, 3);
+    let edits = [
+        Edit::Bank { cell, units: -2_500 },
+        Edit::Deposit { cell, kind: SoilKind::Loam, ticks: 3_125 * 1_400 },
+        Edit::Till { cell },
+    ];
+    let mut terrain = Terrain::new(map);
+    let commits = edits.into_iter().zip(0u32..).map(|(edit, sub)| Commit { body: 1, sub, edit }).collect();
+    let _ = terrain.step(commits, &Weather::default(), DT);
+    assert_eq!(terrain.world().solid_units(cell), 625);
+    let met: Vec<_> = crossed(terrain.world(), cell, 0.025, -0.15).collect();
+    let want = [(SoilKind::Loam, 0.0, 0.125), (SoilKind::Clay, 0.125, 0.175)];
+    assert_eq!(met.len(), want.len());
+    for (got, (kind, top, bottom)) in met.iter().zip(want) {
+        assert_eq!(got.law, wetted(kind, 0.0));
+        assert!((got.top - top).abs() < 1e-9 && (got.bottom - bottom).abs() < 1e-9, "{met:?}");
     }
 }

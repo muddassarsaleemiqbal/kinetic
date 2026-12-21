@@ -17,7 +17,7 @@ const LOCK: f64 = 50.0;
 /// Where the path wants a rig's front axle: the point on it (x, z), the path's heading there (forward is
 /// `(cos θ, 0, -sin θ)`) and its turn, the heading's rate per metre.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Aim {
+pub(crate) struct Aim {
     pub x: f64,
     pub z: f64,
     pub heading: f64,
@@ -30,7 +30,7 @@ pub(super) struct Aim {
 /// path's plus `atan(k e / (v + v_s))` for the front axle's miss `e` across the path, plus the path's own turn
 /// `atan(L κ)` for wheelbase `L`, within the steering lock; and the drive's rate along its heading, the speed plus the
 /// gain times the front axle's miss along the path.
-pub(super) fn stanley(pose: Pose, [rear, front]: [f64; 2], aim: Aim, speed: f64) -> (f64, f64) {
+pub(crate) fn stanley(pose: Pose, [rear, front]: [f64; 2], aim: Aim, speed: f64) -> (f64, f64) {
     let base = front - rear;
     let (sin, cos) = (libm::sin(aim.heading), libm::cos(aim.heading));
     let axle = pose.transform_point(DVec3::X * front);
@@ -44,7 +44,7 @@ pub(super) fn stanley(pose: Pose, [rear, front]: [f64; 2], aim: Aim, speed: f64)
 
 /// A front wheel `across` the body from its middle line, turned about the one centre the front axle's `angle` names
 /// (Ackermann's geometry, `tan δ_w = L tan δ / (L + z_w tan δ)` for wheelbase `L`).
-pub(super) fn ackermann(base: f64, angle: f64, across: f64) -> f64 {
+pub(crate) fn ackermann(base: f64, angle: f64, across: f64) -> f64 {
     let tan = libm::tan(angle);
     libm::atan(base * tan / (base + across * tan))
 }

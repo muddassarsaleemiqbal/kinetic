@@ -3,7 +3,7 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
-use kn_terrain::{compaction_ahead, ground_ahead, ground_points, plane_height, sample, virgin};
+use kn_terrain::{compaction_ahead, crossed, ground_ahead, ground_points, plane_height, sample, virgin};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
@@ -15,6 +15,7 @@ use kn_tyre::wet::grip;
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
 
 use super::super::{ASPHALT_MODULUS, ASPHALT_POISSON, Around, Life, Plane, Road, RoadPoint, Soil, Tyre};
+use super::climb::climbed;
 use super::lanes::rested;
 use super::support::{carried, soft};
 
@@ -52,6 +53,8 @@ pub struct GroundTyre {
     /// Which way along its heading it rolls: `1` or `-1`.
     way: f64,
     pub(super) found: Option<Found>,
+    /// How deep under the virgin ground it stood after the last step, where it stood on soil: what it climbs from.
+    pub(super) stood: Option<f64>,
 }
 
 /// A road that is nowhere: the tyre's rows idle on it.
@@ -82,7 +85,7 @@ impl GroundTyre {
         let pose = world.pose(wheel).ok_or(JointError::NoSuchBody)?;
         let side = RowSide::Body { body: wheel, force: DVec3::X, point: pose.position, moment: DVec3::ZERO };
         let resist = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
-        Ok(Self { tyre, id, sub: 0, resist, way: 1.0, found: None })
+        Ok(Self { tyre, id, sub: 0, resist, way: 1.0, found: None, stood: None })
     }
 
     /// The tyre.
@@ -139,7 +142,7 @@ impl GroundTyre {
         let forward = DVec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
         let hold = |cap: f64| ExternalKind::Bounded { cap: cap.max(0.0), slope: 0.0, rate: 0.0 };
         if forward == DVec3::ZERO {
-            self.found = None;
+            (self.found, self.stood) = (None, None);
             return world.set_external_row(self.resist, hold(0.0)) && self.tyre.prepare(world, &Clear);
         }
         let right = forward.cross(DVec3::Y);
@@ -172,7 +175,25 @@ impl GroundTyre {
             (field(ground, low, forward), field(ground, low, right), (lowest, wrap)),
         )
         .unwrap_or(ground_is);
-        let floor = ground_is.floor.value();
+        let datum = ground_is.datum.value();
+        let on_soil = found.surface_class != SurfaceClass::Rigid && self.under_soil(&found, ground_is.floor.value());
+        let layers =
+            |z: f64| crossed(ground, CellPos::under(Meters::new(centre.x), Meters::new(centre.z)), datum, datum - z);
+        let (soft, most) = (soft(&size, pressure), found.bearing.embedded);
+        let ahead = low + forward * (self.way * (0.5 * length + 0.5 * CELL.value()));
+        let onto = on_soil.then(|| ground_ahead(ground, (ahead, right), tread));
+        // It stands on its rut's floor, or over it where it has climbed out of it onto the ground ahead.
+        let mut depth = datum - ground_is.floor.value();
+        if let (Some(onto), Some(stood)) = (&onto, self.stood) {
+            let over = |cell: CellPos| i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
+            let surface = onto.iter().map(|&(cell, _)| over(cell)).sum::<f64>() / 4.0;
+            let virgin = plane_height((DVec3::new(centre.x, datum, centre.z), ground_is.normal), ahead).value();
+            let carries = |z: f64| carried(layers(z), &soft, most);
+            let mean = layers(depth).last().map_or(1.0, |c| (3.0 - c.law.n) / 3.0);
+            let from = (stood.min(depth), virgin - surface);
+            depth = climbed(from, (size.free.value(), moved.abs(), mean), (carries, self.tyre.state.load)).min(depth);
+        }
+        let floor = datum - depth;
         let point = DVec3::new(centre.x, floor, centre.z);
         let soil = (found.surface_class != SurfaceClass::Rigid).then_some(Soil {
             shear: found.shear,
@@ -200,18 +221,15 @@ impl GroundTyre {
             soil,
         };
         let plane = Plane { road };
-        let datum = ground_is.datum.value();
-        let (cap, resist) = if soil.is_some() && self.under_soil(&found, floor) {
-            let ahead = low + forward * (self.way * (0.5 * length + 0.5 * CELL.value()));
+        let (cap, resist) = if let Some(onto) = &onto {
             // The floor runs on along the ground's slope to the ground ahead.
             let under = plane_height((point, ground_is.normal), ahead);
-            let onto = ground_ahead(ground, (ahead, right), tread);
-            let law = &found.bekker.law;
-            let resist = compaction_ahead(ground, law, &onto, tread, under).value();
-            (carried(&found, &soft(&size, pressure), datum - floor), resist)
+            let resist = compaction_ahead(ground, onto, tread, under).value();
+            (carried(layers(depth), &soft, most), resist)
         } else {
             (f64::INFINITY, 0.0)
         };
+        self.stood = onto.is_some().then_some(depth);
         self.found = Some(Found { sample: found, query, plane, datum, cap });
         let side = [RowSide::Body { body: wheel, force: forward, point: centre, moment: DVec3::ZERO }];
         let touching = self.tyre.prepare_held(world, &plane, cap);
@@ -233,8 +251,8 @@ impl GroundTyre {
         self.tyre.finish(world);
     }
 
-    /// The query for a patch `length` long centred under `low` along `forward`: sixteen points on a 4 × 4 grid at the
-    /// centres of its quarters, across the tread.
+    /// The query for a patch `length` long centred under `low` along `forward`: sixteen points on a 4 × 4 grid,
+    /// four lanes across the tread and four rows along it.
     fn query(&self, low: DVec3, (forward, right): (DVec3, DVec3), length: f64) -> PatchQuery {
         let width = self.tyre.size.tread.value();
         // The lanes across stand where the rut the tread presses will reach: the terrain presses a cell whose centre
@@ -246,7 +264,12 @@ impl GroundTyre {
         let lanes = width.min((width - CELL.value()).max(0.0) / 0.75);
         let mut sample_offsets = [(Meters::new(0.0), Meters::new(0.0)); MAX_SAMPLES];
         let quarters = [-0.375, -0.125, 0.125, 0.375];
-        let grid = quarters.iter().flat_map(|&f| quarters.iter().map(move |&r| (f, r)));
+        // Along it the trailing half's nearer row stands under the wheel's middle: the cell there is pressed however
+        // short the patch, and the tyre stands on its step until its centre passes the edge (`rested`). Read a quarter
+        // behind, a tyre let down on gravel, its patch still a cell long, pressed the one cell under its middle, read
+        // its floor off the cell behind, never pressed, and fell through the gravel at no load (§518).
+        let rows = if self.way > 0.0 { [-0.375, 0.0, 0.125, 0.375] } else { [-0.375, -0.125, 0.0, 0.375] };
+        let grid = rows.iter().flat_map(|&f| quarters.iter().map(move |&r| (f, r)));
         for (o, (f, r)) in sample_offsets.iter_mut().zip(grid) {
             *o = (Meters::new(f * length), Meters::new(r * lanes));
         }

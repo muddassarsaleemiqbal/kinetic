@@ -11,10 +11,10 @@ pub(crate) mod dozer;
 mod everything;
 mod hauler;
 pub mod keep;
-mod mud;
+pub(crate) mod mud;
 mod roads;
 mod site;
-mod steering;
+pub(crate) mod steering;
 pub(crate) mod tillage;
 pub(crate) mod trench;
 

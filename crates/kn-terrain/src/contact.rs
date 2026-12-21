@@ -12,7 +12,7 @@ mod sample;
 mod tests;
 
 pub use bearing::{capacity_at, firm_beside};
-pub use law::bank_law;
+pub use law::{Crossed, bank_law, crossed, virgin_pressure, yields_to};
 pub use memory::{
     GroundPoint, Virgin, compaction_ahead, ground_ahead, ground_points, pressed_depth, remembered, remembered_each,
     remembered_on, standing, virgin, within_capacity,

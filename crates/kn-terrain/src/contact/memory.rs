@@ -5,21 +5,40 @@
 
 use kn_math::DVec3;
 use kn_terrain_contact::{MAX_SAMPLES, PatchQuery, PatchSample};
-use kn_terrain_soil::Bekker;
 use kn_terrain_world::{CELL, CellPos, UNIT, World};
 use kn_units::{Meters, Newtons, Pascals};
 
-use super::law::bank_law;
+use super::law::{Crossed, crossed, virgin_pressure, yields_to};
 use super::rut::{f64_of, floor_units, plane_height, rise, rut_height};
 use super::sample::slopes;
 use crate::Edit;
 
 /// The depth `cell`'s bank was pressed by: Bekker's sinkage, at `width`, under the pressure it remembers, through the
-/// law of its bank soil ([`bank_law`]).
+/// law of its bank soil ([`super::bank_law`]).
+///
+/// Where the bank stands in a layer under the top one, and that sinkage reaches up through all it lost of its layer
+/// (within a hundredth, past the memory's rounding), the contact pressed down through the layers over it, and the
+/// depth is the whole way from the cell's original surface; where it does not, the layers over it had been dug off
+/// first. The memory cannot tell a cell dug to a layer's very top and pressed from one pressed through to it: it reads
+/// as pressed through, which moves its datum but nothing it carries (`docs/decisions.md` §518).
+///
+/// None where the bank stands on its bedrock: rock and paving do not sink, whatever pressure a tyre that overlapped
+/// their edge left on them. Read through loam's law, asphalt that remembered 320 kPa stood 10 cm under its datum, and
+/// each tyre leaving a gravel road for it dug the gravel at its edge deeper.
 #[must_use]
 pub fn pressed_depth(world: &World, cell: CellPos, width: Meters) -> Meters {
-    let law = bank_law(world, cell, world.solid_units(cell));
-    law.sinkage(width, world.preconsolidation(cell))
+    let pressure = world.preconsolidation(cell);
+    let (solid, original) = (world.solid_units(cell), world.original_units(cell));
+    if world.strata(cell).is_some_and(|s| original - solid >= s.soil_depth()) {
+        return Meters::new(0.0);
+    }
+    let solid = units_m(solid);
+    let from = units_m(original).max(solid);
+    let Some(bank) = crossed(world, cell, from, solid).last() else { return Meters::new(0.0) };
+    let z = bank.law.sinkage(width, pressure);
+    let met = bank.bottom - bank.top;
+    let through = bank.top > 0.0 && pressure.value() > 0.0 && z.value() >= 0.99 * met - UNIT.value();
+    if through { Meters::new(bank.bottom) } else { z }
 }
 
 /// The ground a rolling contact rolls onto: the cells at four points across the contact's `width` at `ahead`, and each
@@ -38,26 +57,24 @@ pub fn ground_ahead(world: &World, (ahead, right): (DVec3, DVec3), width: Meters
 }
 
 /// The compaction resistance of the ground ahead, its points' datums `ahead` ([`ground_ahead`]): the mean over them of
-/// `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49) in the soil under the contact, `law`, `z` the
-/// contact's lowest point `low` under that point's virgin datum and `s` the depth that point's ground has already
-/// yielded ([`pressed_depth`], read through the law of the soil that yielded). With rigid unloading (issue #109), the
-/// ground above `s` reloads without work and only what passes it yields along the virgin curve, so a contact in its
-/// leader's rut pays for nothing it does not press deeper.
+/// `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49), summed over the layers of that point's own
+/// bank the contact's lowest point `low` presses it down through ([`crossed`]): `z` the depth it presses of the layer
+/// and `s` the depth of it that point's ground has already yielded ([`pressed_depth`]). With rigid unloading (issue
+/// #109), the ground above `s` reloads without work and only what passes it yields along the virgin curve, so a
+/// contact in its leader's rut pays for nothing it does not press deeper.
 #[must_use]
-pub fn compaction_ahead(
-    world: &World,
-    law: &Bekker,
-    ahead: &[(CellPos, Meters); 4],
-    width: Meters,
-    low: Meters,
-) -> Newtons {
-    let (k, n1) = (law.modulus(width), law.n + 1.0);
+pub fn compaction_ahead(world: &World, ahead: &[(CellPos, Meters); 4], width: Meters, low: Meters) -> Newtons {
     let sum: f64 = ahead
         .iter()
         .map(|&(cell, datum)| {
-            let s = pressed_depth(world, cell, width).value();
-            let z = (datum.value() - low.value()).max(0.0);
-            k * (libm::pow(z, n1) - libm::pow(s.min(z), n1)) / n1
+            let yielded = pressed_depth(world, cell, width).value();
+            let work = |c: Crossed| {
+                let (k, n1) = (c.law.modulus(width), c.law.n + 1.0);
+                let z = c.bottom - c.top;
+                let s = (yielded - c.top).clamp(0.0, z);
+                k * (libm::pow(z, n1) - libm::pow(s, n1)) / n1
+            };
+            crossed(world, cell, datum.value(), low.value()).map(work).sum::<f64>()
         })
         .sum();
     Newtons::new(width.value() * sum / 4.0)
@@ -85,6 +102,8 @@ pub struct GroundPoint {
     /// The virgin datum's height there: the bank's height (the surface less its loose soil) plus the depth Bekker's
     /// virgin curve reaches at the contact's width under the pressure that cell remembers ([`pressed_depth`]).
     pub datum: Meters,
+    /// The cell the point was read from.
+    pub cell: CellPos,
 }
 
 /// The ground under the patch `q` that `found` answered, at each of its sample points, each placed at the centre of
@@ -105,7 +124,7 @@ pub fn ground_points(world: &World, q: &PatchQuery, found: &PatchSample, width: 
             let p = centre + forward * f.value() + right * r.value();
             let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
             let datum = h.value() - l.value() + pressed_depth(world, cell, width).value();
-            GroundPoint { at: middle(cell) - centre, surface: *h, datum: Meters::new(datum) }
+            GroundPoint { at: middle(cell) - centre, surface: *h, datum: Meters::new(datum), cell }
         })
         .collect()
 }
@@ -164,7 +183,7 @@ fn middle(cell: CellPos) -> DVec3 {
 
 /// `edits` of a rut pressed from the virgin datum `datum`, each cell's press remembering the pressure the soil carried
 /// where it yielded to: Bekker's virgin pressure at `width` at the depth of the cell's own floor under the datum, read
-/// through the law of the soil left at that floor ([`bank_law`], the law it is read back through), no more than the
+/// through the law of the soil left at that floor ([`virgin_pressure`], the law it is read back through), no more than the
 /// soil's bearing capacity `most` (Bekker 1969; Wong 2008, §2.2; Holm 1969, multi-pass). The soil carried that pressure
 /// where the contact stopped, not the step's mean force, which met the soil at the step's start and would leave the
 /// memory a step's travel behind the rut. Other edits pass through. A level datum: [`remembered_on`] for a sloped one.
@@ -189,10 +208,9 @@ pub fn remembered_on(
         .into_iter()
         .map(|edit| match edit {
             Edit::Press { cell, floor, berms, right, .. } => {
-                let law = bank_law(world, cell, floor);
                 let over = plane_height(datum, middle(cell)).value();
-                let reached = Meters::new((over - rut_height(floor).value()).max(0.0));
-                let pressure = Pascals::new(law.pressure(width, reached).value().min(most.value()).max(0.0));
+                let virgin = virgin_pressure(world, cell, (over, rut_height(floor).value()), width);
+                let pressure = Pascals::new(virgin.value().min(most.value()).max(0.0));
                 Edit::Press { cell, floor, pressure, berms, right }
             }
             other => other,
@@ -212,10 +230,9 @@ pub fn remembered_each(world: &World, edits: Vec<Edit>, width: Meters, most: Pas
         .into_iter()
         .map(|edit| match edit {
             Edit::Press { cell, floor, berms, right, .. } => {
-                let law = bank_law(world, cell, floor);
                 let datum = units_m(world.solid_units(cell)) + pressed_depth(world, cell, width).value();
-                let reached = Meters::new((datum - rut_height(floor).value()).max(0.0));
-                let pressure = Pascals::new(law.pressure(width, reached).value().min(most.value()).max(0.0));
+                let virgin = virgin_pressure(world, cell, (datum, rut_height(floor).value()), width);
+                let pressure = Pascals::new(virgin.value().min(most.value()).max(0.0));
                 Edit::Press { cell, floor, pressure, berms, right }
             }
             other => other,
@@ -234,9 +251,8 @@ pub fn within_capacity(world: &World, edits: Vec<Edit>, width: Meters, most: Pas
         .into_iter()
         .map(|edit| match edit {
             Edit::Press { cell, floor, pressure, berms, right } => {
-                let solid = world.solid_units(cell);
-                let datum = units_m(solid) + pressed_depth(world, cell, width).value();
-                let deepest = datum - bank_law(world, cell, solid).sinkage(width, most).value();
+                let datum = units_m(world.solid_units(cell)) + pressed_depth(world, cell, width).value();
+                let deepest = yields_to(world, cell, datum, width, most);
                 Edit::Press { cell, floor: floor.max(floor_units(deepest)), pressure, berms, right }
             }
             other => other,
