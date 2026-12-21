@@ -79,6 +79,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-person-interact` | The person's hands on the world: a grip reached by the arm and, past it, a torso leaned by damped least squares; a hand's pull, rim and pull-off caps, wet and assisted; hand over hand on a steering wheel; a cab opening's clearance crouched or crawling; three points on a ladder; carried mass's bands and the push limited by muscle or boot friction; a meter's reading on a live port. |
 | lod | `kn-lod-core` | Simulation level of detail's shared words: the five tiers, an entity's id, its hard pins and the work-unit budget. |
 | | `kn-lod-net` | Network level of detail: degree-bounded exact Kron reduction of a network's linear interior, its interior restored exactly. |
+| | `kn-lod-systems` | Subsystem level of detail and the statistical world: far driven vehicles along their routes with their fuel, charge, heat and wear kept. |
 | | `kn-lod-manager` | The level-of-detail manager: integer priority, banded tiers with hysteresis and dwell, the deterministic work-unit budget, the transition queue and the off-thread preparation pool taken up at fixed ticks. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
 | | `kn-couple-terrain` | Soft ground under the multibody world: elastoplastic support rows that sink a load onto Bekker's curve and spring back. |

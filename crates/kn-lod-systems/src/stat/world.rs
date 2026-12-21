@@ -1,0 +1,193 @@
+//! The statistical world (`lod-systems.md` §3): every far driven vehicle on its route, stepped at 10 Hz with its
+//! phase among the 240 Hz clock's 24 ticks set by its id, so a tick carries a twenty-fourth of them, or skipped through
+//! time in long steps. Lanes keep their order (no overtaking yet), so each vehicle's leader is fixed. A tick's steps
+//! all read the state before it and are written after, so its result does not depend on the order or the threads it
+//! is computed on.
+
+use kn_units::{Kelvin, KilogramsPerCubicMeter};
+
+use super::ring::count;
+use super::step::{Around, advance};
+use super::{Archetype, Ring, StatAgent};
+
+/// The master clock's ticks in a statistical step (240 Hz to 10 Hz).
+const GROUPS: u64 = 24;
+/// The master clock's rate, Hz.
+const RATE: f64 = 240.0;
+/// The longest step a skipped vehicle's own dynamics take, s.
+const SKIP_INNER: f64 = 0.5;
+
+/// The far vehicles of a route.
+#[derive(Clone, Debug)]
+pub struct StatWorld {
+    ring: Ring,
+    kinds: Vec<Archetype>,
+    agents: Vec<StatAgent>,
+    /// Each lane's vehicles, by their index, in order along the route.
+    lanes: Vec<Vec<usize>>,
+    /// Each vehicle's place in its lane.
+    place: Vec<usize>,
+    air: f64,
+    ambient: f64,
+    next: Vec<(usize, StatAgent)>,
+}
+
+impl StatWorld {
+    /// An empty world on `ring` with these vehicle archetypes, in air of `air` density at `ambient`.
+    #[must_use]
+    pub fn new(ring: Ring, kinds: Vec<Archetype>, air: KilogramsPerCubicMeter, ambient: Kelvin) -> Self {
+        let (air, ambient) = (air.value(), ambient.value());
+        Self { ring, kinds, agents: Vec::new(), lanes: Vec::new(), place: Vec::new(), air, ambient, next: Vec::new() }
+    }
+
+    /// Adds a vehicle, placed in its lane by where it is. `None` if its archetype is unknown.
+    pub fn add(&mut self, agent: StatAgent) -> Option<usize> {
+        self.kinds.get(usize::try_from(agent.archetype).ok()?)?;
+        let lane = usize::try_from(agent.lane).ok()?;
+        if self.lanes.len() <= lane {
+            self.lanes.resize(lane + 1, Vec::new());
+        }
+        let index = self.agents.len();
+        self.agents.push(StatAgent { at: kn_units::Meters::new(self.ring.wrap(agent.at.value())), ..agent });
+        let agents = &self.agents;
+        let at = |k: usize| agents.get(k).map_or(0.0, |a| a.at.value());
+        let order = self.lanes.get_mut(lane)?;
+        let spot = order.partition_point(|&k| at(k) <= at(index));
+        order.insert(spot, index);
+        self.place.resize(self.agents.len(), 0);
+        for (i, &k) in order.iter().enumerate() {
+            if let Some(p) = self.place.get_mut(k) {
+                *p = i;
+            }
+        }
+        Some(index)
+    }
+
+    /// Its vehicles.
+    #[must_use]
+    pub fn agents(&self) -> &[StatAgent] {
+        &self.agents
+    }
+
+    /// Its route.
+    #[must_use]
+    pub fn ring(&self) -> &Ring {
+        &self.ring
+    }
+
+    /// Steps the vehicles whose phase falls on master tick `now`, each over the ticks since it last stepped.
+    pub fn tick(&mut self, now: u64) {
+        let phase = now % GROUPS;
+        self.next.clear();
+        for (k, a) in self.agents.iter().enumerate() {
+            if u64::from(a.id) % GROUPS == phase && now > a.last {
+                let h = count(usize::try_from(now - a.last).unwrap_or(usize::MAX)) / RATE;
+                if let Some(b) = self.stepped(k, h) {
+                    self.next.push((k, StatAgent { last: now, ..b }));
+                }
+            }
+        }
+        self.write();
+    }
+
+    /// Skips every vehicle `rounds` steps of `per` master ticks each. In each step a lane is taken from its front
+    /// (the vehicle with the most room ahead) back, each vehicle's own dynamics in steps of at most [`SKIP_INNER`]
+    /// seconds so it still meets each rise and fall of the road, behind its leader's path through the same step.
+    pub fn skip(&mut self, rounds: u32, per: u64) {
+        let h = count(usize::try_from(per).unwrap_or(usize::MAX)) / RATE;
+        let n = libm::ceil(h / SKIP_INNER).max(1.0);
+        let (dt, steps) = (h / n, super::ring::index(n).unwrap_or(1));
+        for _ in 0..rounds {
+            self.next.clear();
+            for lane in 0..self.lanes.len() {
+                self.skip_lane(lane, (dt, steps), per);
+            }
+            self.write();
+        }
+    }
+
+    /// One skip step of a lane, front to back; its results go to `next`.
+    fn skip_lane(&mut self, lane: usize, (dt, steps): (f64, usize), per: u64) {
+        let Some(order) = self.lanes.get(lane) else { return };
+        let len = order.len();
+        let room = |k: usize| self.ahead(k).map_or(f64::MAX, |(gap, _)| gap);
+        let front = (0..len).max_by(|&i, &j| {
+            let (a, b) = (order.get(i).map_or(0.0, |&k| room(k)), order.get(j).map_or(0.0, |&k| room(k)));
+            a.total_cmp(&b).then(j.cmp(&i))
+        });
+        let Some(front) = front else { return };
+        // The leader's path through the step: how far it has gone and how fast it goes after each inner step.
+        let mut leader: Vec<(f64, f64)> = Vec::new();
+        let mut path: Vec<(f64, f64)> = Vec::with_capacity(steps);
+        let mut done = Vec::with_capacity(len);
+        for j in 0..len {
+            let Some(&k) = order.get((front + len - j) % len) else { continue };
+            let (Some(start), Some(ahead)) = (self.agents.get(k).copied(), Some(self.ahead(k))) else { continue };
+            let Some(kind) = self.kinds.get(usize::try_from(start.archetype).unwrap_or(usize::MAX)) else { continue };
+            let around = Around { ring: &self.ring, air: self.air, ambient: self.ambient };
+            let (mut a, mut moved) = (start, 0.0);
+            path.clear();
+            for i in 0..steps {
+                let seen = ahead.map(|(gap, u)| match (j, leader.get(i.wrapping_sub(1))) {
+                    (0, _) => (gap + u * dt * count(i) - moved, u),
+                    (_, Some(&(gone, v))) => (gap + gone - moved, v),
+                    (_, None) => (gap - moved, u),
+                });
+                let before = a.odometer.value();
+                a = advance(&a, kind, around, seen, dt);
+                moved += a.odometer.value() - before;
+                path.push((moved, a.speed.value()));
+            }
+            core::mem::swap(&mut leader, &mut path);
+            done.push((k, StatAgent { last: start.last + per, ..a }));
+        }
+        self.next.extend(done);
+    }
+
+    /// A hash of every vehicle's state (FNV-1a over its bits), for determinism checks.
+    #[must_use]
+    pub fn hash(&self) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for a in &self.agents {
+            for x in [a.at.value(), a.speed.value(), a.fuel.value(), a.charge.value(), a.engine.value()] {
+                for b in x.to_bits().to_le_bytes() {
+                    h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+        }
+        h
+    }
+
+    /// Vehicle `k` after a step of `h` seconds, from the state before the step.
+    fn stepped(&self, k: usize, h: f64) -> Option<StatAgent> {
+        let a = self.agents.get(k)?;
+        let kind = self.kinds.get(usize::try_from(a.archetype).ok()?)?;
+        let around = Around { ring: &self.ring, air: self.air, ambient: self.ambient };
+        Some(advance(a, kind, around, self.ahead(k), h))
+    }
+
+    /// The gap to vehicle `k`'s leader in its lane and the leader's speed, if it has one, at vehicle `k`'s time.
+    fn ahead(&self, k: usize) -> Option<(f64, f64)> {
+        let a = self.agents.get(k)?;
+        let lane = self.lanes.get(usize::try_from(a.lane).ok()?)?;
+        if lane.len() < 2 {
+            return None;
+        }
+        let leader = self.agents.get(*lane.get((self.place.get(k)? + 1) % lane.len())?)?;
+        let kind = self.kinds.get(usize::try_from(leader.archetype).ok()?)?;
+        // The leader where it is at the follower's time: they step on different ticks.
+        let ticks = |t: u64| count(usize::try_from(t).unwrap_or(usize::MAX));
+        let lag = (ticks(a.last) - ticks(leader.last)) / RATE;
+        let u = leader.speed.value();
+        let gap = self.ring.wrap(leader.at.value() + u * lag - a.at.value()) - kind.length.value();
+        Some((gap, u))
+    }
+
+    fn write(&mut self) {
+        for (k, b) in self.next.drain(..) {
+            if let Some(a) = self.agents.get_mut(k) {
+                *a = b;
+            }
+        }
+    }
+}

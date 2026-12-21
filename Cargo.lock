@@ -4055,6 +4055,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-lod-systems"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
+ "libm",
+]
+
+[[package]]
 name = "kn-math"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,16 @@
+[package]
+name = "kn-lod-systems"
+version = "0.1.0"
+description = "Subsystem level of detail and the statistical world: far driven vehicles along their routes with their fuel, charge, heat and wear kept."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-units.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

@@ -18388,3 +18388,29 @@ it is: under a 1.6 kPa head it takes about 0.5 kPa, which IMP-06 now reads from 
 passes the square-root law at the core's pressure within 1 % (46 mL/s, against 14 mL/s before). A 0.1 mm² hole
 passing oil at 7 Pa follows the laminar law within 0.5 %. Every `kn-net-fluid` test and its users' tests pass
 unchanged.
+
+## 459. The statistical world, part 1: far driven vehicles on their routes (plan 1.40; lod-systems.md §3) (2026-12-21)
+
+**Context.** LOD3 keeps far driven vehicles running at reduced fidelity with their fuel, charge, heat and wear
+conserved, at 10 Hz staggered over the master clock, or skipped through time. The compiled maps it reads (engine,
+aero, hull) come later, from each vehicle's own models; this part is the tier itself.
+
+**Decision.** New crate `kn-lod-systems` (lod, rank 16; units and math only). A route is a `Ring`: a closed road of
+piecewise-linear height along its arc length. A vehicle is an `Archetype` (mass, wheel and flywheel inertia, `C_rr`,
+`C_D A`, rolling radius, gears, driveline efficiency, an `EngineMap` of most torque and fuel flow over speed and
+load, brakes, length, alternator, load, battery, running temperature and its time constant) and a `Driver` (the
+Intelligent Driver Model, Treiber et al. 2000). A `StatAgent` carries its route position, speed, fuel, charge,
+engine temperature, odometer, engine hours, wheel angle and gear in units. One step: the driver asks an acceleration,
+the highest gear that gives the force needed is taken, the force is capped by the engine and the brakes, the grade is
+the mean over the stretch the step covers, fuel comes from the map, charge from alternator and load, heat relaxes
+exactly. A vehicle never runs closer than half a metre to where its leader will be. Lanes keep their order (no
+overtaking or junctions yet), so leaders are fixed; a tick's steps read the state before it, so the result does not
+depend on order or threads, and a leader is taken at the follower's own time. `skip` takes each lane front to back,
+each vehicle's own dynamics in half-second steps behind its leader's path: a 10 s step alone cannot meet an 800 m hill
+at 24 m/s (4 % less fuel when tried), so the 10 s step is the exchange between vehicles, not their integration.
+
+**Effect.** A pickup cruising matches its hand road load and Willans-line fuel to 1e-6; a queue behind a slow
+leader settles at the IDM's equilibrium gap, 17.22 m, to 1 %, live and skipped; a pickup that runs dry rolls to a
+stop where the hand figure says, to 0.5 %; 100 vehicles over half an hour of hills agree live and skipped to 0.05 %
+in fuel and distance, the same hash twice. Cost, measured in the container, not gated: 10,000 vehicles take
+0.47 ms a frame (the gate on the Mac is 0.15) and a minute skipped takes 0.27 s; both wait for the speed work.
