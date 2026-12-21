@@ -75,3 +75,18 @@ pub fn determinism(kind: PersonKind, scale: u32, frames: u32) -> [Option<u64>; 2
         })
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::determinism;
+    use crate::person::PersonKind;
+
+    /// PER-08's full-body part (`person-body-balance.md` §7.1): P1's 100 full bodies give the same hash on one
+    /// thread and on ten (four frames, the workers balancing before they set off).
+    #[test]
+    fn per08_hundred_full_bodies_one_and_ten_threads() {
+        let [one, ten] = determinism(PersonKind::Site, 1, 4);
+        eprintln!("1 thread {one:016x?}, 10 threads {ten:016x?}");
+        assert!(one.is_some() && one == ten);
+    }
+}

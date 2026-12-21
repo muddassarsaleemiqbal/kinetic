@@ -16,6 +16,7 @@ kn-person-body.workspace = true
 kn-person-balance.workspace = true
 kn-person-motion.workspace = true
 kn-person-interact.workspace = true
+kn-person-crowd.workspace = true
 kn-terrain-soil.workspace = true
 kn-terrain-contact.workspace = true
 

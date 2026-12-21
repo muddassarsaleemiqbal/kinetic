@@ -19473,3 +19473,42 @@ ends by moving the walker back.
 
 **Estimates (no public source in hand):** the boat's heave; the steering profile, the hands' 100 N each and the
 wheel's damping; the seated block's size; the lap's 12 m and 5 s stop; the fall's 0.55 share and 5 s lie.
+
+## 498. PER-08's full-body part: the reduced body, the seam between the crowd and the bodies, and 100 full bodies on any thread count (plan 1.36, part 2) (2026-12-21)
+
+**Context.** §464 left PER-08's full-body part to `kn-couple-person`: the LOD0 ↔ LOD1 seam (`person-body-balance.md`
+§5: position, velocity and gait phase continuous, under 5 mm) and 100 full bodies with 1,000 crowd people on 1 and 10
+threads with no bit difference. No LOD1 body existed.
+
+**Decision: the reduced body** (`kn_couple_person::reduced`, LOD1). One upright capsule (radius 0.2 m) whose centre
+stands at the standing layout's centre of mass, with the build's whole mass and the fifteen segments' inertia about
+their common centre (each segment's principal inertia turned to the world and moved by the parallel-axis theorem), as
+§5's "exact `M` and `I_yy`". Two implicit compliant rows hold its tilt about the world's horizontal axes (stiffness
+four times the toppling stiffness `M g h`, critically damped, at most 600 N·m: estimates) and a third damps its turn
+about the vertical. It walks by a horizontal force `M (v* − v) / τ` with the social force's `τ = 0.5 s`, capped at the
+boots' grip `0.7 M g`; the capsule itself is frictionless, since that force is the ground's grip on the feet (with
+the clothed limbs' friction the capsule could not be dragged into a walk at all: traced, it stopped in 9 cm).
+
+**Decision: the seam** (`kn_couple_person::lod`, `Near`). The crowd decides each level; `Near::apply` carries out its
+transitions in order: a person leaving a body is reported and taken out; a person coming into one is put in from the
+transition's hand-off. The reduced body's centre of mass is put over the ground point at the velocity given. The full
+body is spawned in quiet stance facing the heading (on the ground's normal there), moved whole so its centre of mass
+stands over the ground point (quiet stance leans it 4 cm ahead of the ankles), and set moving at the velocity with its
+joints at rest relative to one another. A full body walks on along the heading it came in on at the hand-off's speed
+(at most 1.3 m/s, the walk's measured range, §428), a reduced body at the hand-off's velocity: neither turns, and a
+body does not yet read the crowd's route. Neither body reads a gait phase from its feet yet, so the seam carries the
+phase at the walk's cadence (two steps a cycle) from the one it came in with. Each tick the bodies report back to the
+crowd before it ticks (`Near::report`); each crossing's seam is measured against the crowd's state either side.
+
+**Checked.** A walker handed from the kinematic tier into the reduced body at 1.2 m/s, walked 1 s (upright to 0.000°,
+1.200 m/s), handed to the full body, walked 3 s (3.29 m, the pelvis never below 0.81 of standing), handed back to the
+reduced body and out to the kinematic tier: four crossings, the worst 2.5e-16 m in position, 2.3e-16 m/s in velocity
+and 0 in phase (`per08_reduced_and_full_seamless`). P1's 100 full bodies hash the same on 1 and 10 threads
+(`per08_hundred_full_bodies_one_and_ten_threads`, four frames in the test; the scenes' own thread checks run longer).
+
+**Left.** Turning a full body (it walks its spawn heading); a body steered by the crowd's route; the gait phase read
+from the feet; a body built to the crowd plan's stature (both bodies are the reference build, the crowd's stature
+only setting its cadence).
+
+**Estimates (no public source in hand):** the capsule's radius; the tilt rows' stiffness share, cap and the turn's
+damping.
