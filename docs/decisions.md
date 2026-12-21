@@ -18130,3 +18130,37 @@ deep bend before the next swing lands. ISO 2867 access steps come with handholds
 grab handle (§447's grasps) may be how this step is taken. Not done here.
 
 **Estimates:** none new.
+
+## 449. A relaxed-leg seated posture, and PER-11 (a)'s seat load in the world (plan 1.34, part 18) (2026-12-21)
+
+**Context.** PER-11 (a) asks the person to open a pickup's door by its handle, step in and sit, and then, feet on the
+floor, the seat to carry only part of the weight (about 75–85 % by seat-pressure studies, from memory in the design)
+with seat, backrest and floor summing to the weight, 784.5 N, within 1 %. §421's seated occupant is a box; the
+fifteen-body person had no seated posture.
+
+**Decision** (`kn-couple-person`'s `seat`).
+- **Sitting down.** `Person::sitting_posture(share, recline)` takes the hips and knees together from standing to 90°
+  and 90° over the sit's course, the feet level under upright shanks, so the pelvis goes back and down onto a seat
+  behind the calves. The trunk leans forward up to 0.5 rad at the middle of the course (rising from a chair reversed,
+  Schenkman et al. 1990, the figure from memory) and at the end reclines onto the backrest. The feet share the weight
+  at the ankles for the drives' static torques. Over 2 s the body comes down onto the backrest's edge and then the
+  cushion rather than lowering itself onto it: no balance law steers the sit.
+- **Seated with relaxed legs.** `Person::seated_posture(recline)`: the legs hold their own shape only, on the swing's
+  gains (§361, tuned to the leg alone), and each foot is fed the weight of its shank, foot and half its thigh, the rest
+  of the thigh resting on the cushion. The arms come forward over the thighs (shoulders 30°, elbows 60°): hanging at
+  the sides, the hands rested on the cushion beside the hips and carried 300 N, the pelvis 6 cm over it.
+- **Held to an upright pelvis.** Legs, trunk and arms are set as offsets from the pelvis standing upright (§447's
+  climbing legs): the pelvis is then held between them.
+- **The stand-in seat** (no catalogue `seat` exists yet): a fixed 0.45 m deep cushion box with its top at 0.42 m (the
+  knee's height less the thigh's radius), its front edge 0.12 m behind the ankles, and a fixed backrest plate reclined
+  10° from its back edge; the trunk is asked the same 10°.
+
+**Checked** (240 Hz; standing 0.5 s, sitting down 2 s, seated 3 s, loads averaged over the last 1 s, vertical parts of
+the contact forces on the person's bodies). Cushion 611.1 N (77.9 % of the weight), backrest 87.5 N, floor 85.9 N, in
+all 784.5 N against 784.5 N. The hips at 0.49 m, the knees at 0.50 m: the thighs level.
+
+**Left.** PER-11 (a)'s door and step-in are not done in this part. The sit is a controlled drop, not a lowering. The
+seat is fixed: the seat's suspension and the reduced seated body of §3.1 (step 6) are not joined to this posture.
+
+**Estimates (no public source in hand):** the 0.5 rad lean; the arms' 30° and 60°; the feet's fed load (shank, foot,
+half thigh); the stand-in seat's sizes and 10° recline.

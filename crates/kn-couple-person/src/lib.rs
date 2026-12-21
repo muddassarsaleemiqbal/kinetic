@@ -15,6 +15,7 @@
 //! - [`land`]: landing a drop: crouched in the air, the knees giving under a set ground force, standing back up.
 //! - [`lean`]: leaning into a support that holds the body up, the ankles slack.
 //! - [`fall`]: falling braced and lying still, the fall machine fed from the bodies (§4.1, §4.2).
+//! - [`seat`]: sitting down onto a seat, and sitting with relaxed legs, the trunk on the backrest.
 //! - `support`: the support under the feet as it moves, its velocity and its gated acceleration (§2.2).
 //! - [`statics`]: each joint's static torque against gravity and the feet's support, fed forward to the drives.
 //! - [`stand`]: standing still, the ankles' torques from the capture point (§2.1) holding the centre of mass over the
@@ -41,6 +42,7 @@ pub mod land;
 pub mod lean;
 mod leg;
 pub mod rig;
+pub mod seat;
 pub mod stand;
 pub mod statics;
 pub mod step;
