@@ -18897,3 +18897,21 @@ it), its lagged strength kept as that fallback. Setting the same law again leave
 0.017 m/s at once and 4.0 m/s in a second; just above (0.55) it slides at `g (sin θ − μ cos θ)` within 0.5 %; and
 cohesion of 20 % of the normal force holds it at 0.45 with `μ` 0.3, 10 % lets it slide at the hand rate within 0.5 %.
 The terrain and traction crates' tests and their stress scenes' tests pass.
+
+## 477. The weather sets a rail head's adhesion (issue #149) (2026-12-21)
+
+**Context.** `kn-couple-weather` wet and iced the roads and set the tyres' grip (§373), but a rail's adhesion set was
+the caller's choice, so a rainy line braked as a dry one.
+
+**Decision.** `kn_couple_weather::rail_head(cover, line)` gives a rail head's state (`kn_rail::creep::Railhead`) from
+the weather's cover where the track runs. A rail's running surface has no texture to hold water below its top, so
+any film over a micrometre (rain or dew) wets it. Ice and snow on the head give the wet set as well: the contact's
+pressure and slip melt them to a film under the wheel, and `kn-rail` has no cited set for an iced head (it waits for a
+source, as #113's numbers do). Leaves are the line's and the season's, which the weather does not keep, so `Line`
+says where a head is leafy and where a train's sanders have just laid sand; leaves win over water (the black film
+forms wet), and sand on a wet or leafy head gives the sanded set. The coupling is a read, kept nowhere: a train
+calls it for the cell its wheels are in, as the road film is read per patch.
+
+**Effect.** A rail head rained on at 2 mm/h for a minute holds 13.5 µm of water and reads wet, as do 5 µm of dew, ice
+and snow; a train braked at the adhesion peak from 80 km/h stops in 108 m on it (a mean adhesion in RL-05's wet range,
+0.18 to 0.24) against 61 m on the dry head.

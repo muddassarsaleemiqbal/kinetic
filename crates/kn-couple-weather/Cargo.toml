@@ -11,6 +11,7 @@ publish.workspace = true
 kn-atmo.workspace = true
 kn-math.workspace = true
 kn-net.workspace = true
+kn-rail.workspace = true
 kn-terrain.workspace = true
 kn-terrain-world.workspace = true
 kn-units.workspace = true

@@ -101,7 +101,6 @@ mechanical LOD (1.38, after the speed work) and the rest of subsystem LOD (1.40)
 | A hand reaches by distance only: no test for a wall or the vehicle between, though `reach.rs` promises it | People on foot | #147 |
 | An engine's oil pressure comes from a 0–1 "supply" number, not a placed lubrication circuit in the network solver | Networks; nothing is implied | #151 |
 | The tyre's own state is not in the world's rows: gauge pressure fixed when built, carcass held at 50 °C, a fixed new tread, no leak or puncture | Tyres | #148 |
-| Weather does not set rail adhesion; the caller does | Weather; Tracks and rails | #149 |
 | The statistical tier charges batteries at a fixed rate with no torque or fuel cost, drops charge past capacity, and cuts speed after the step's fuel is burned | Far away is simpler | #150 |
 | No earth-leakage (residual-current) device element | Protection | #152 |
 

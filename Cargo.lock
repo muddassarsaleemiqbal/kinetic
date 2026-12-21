@@ -3783,6 +3783,7 @@ dependencies = [
  "kn-atmo",
  "kn-math",
  "kn-net",
+ "kn-rail",
  "kn-terrain",
  "kn-terrain-soil",
  "kn-terrain-world",
