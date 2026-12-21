@@ -1,5 +1,6 @@
 //! Mechanical power transmission (`docs/design/machines-drivetrain.md`; plan 1.17): clutches, torque converters,
-//! stepped gearboxes, CVT and power split, compliant shafts and U-joints, differentials and PTOs.
+//! stepped gearboxes, CVT and power split, compliant shafts and U-joints, differentials, transfer cases, PTOs,
+//! retarders and parking pawls.
 //!
 //! The crate is the drivetrain's physics alone (`machines` group, rank 12): no world, no bodies and no solver. A
 //! [`Driveline`] holds shafts, each one hinge in the multibody solver, and the rows and ratio couplings its parts ask
@@ -13,8 +14,11 @@ pub mod converter;
 pub mod differential;
 pub mod gearbox;
 pub mod line;
+pub mod pawl;
 pub mod pto;
+pub mod retarder;
 pub mod shaft;
+pub mod transfer;
 
 pub use line::{
     Coupling, CouplingId, Driveline, Handle, Motion, Part, Plan, RIGID, Row, RowId, RowKind, Shaft, ShaftDrive, Solved,

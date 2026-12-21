@@ -431,3 +431,7 @@ against fine references; figures are estimates, none measured in the real core.
 - §6.2: DT-08 to DT-11 added.
 
 Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): the pre-validation report cited at `docs/research/` (N1); no other finding touches this file.
+
+**As built (decision §483, issue #115).** Retarders (§3.2), the cone synchroniser and DCT (§4.1), the parking pawl
+(§4.2) and the part-time transfer case (§5.2) are `kn-drivetrain` parts; the decision lists what of each is not
+built (a rushed shift's dog clash, cone wear, DCT launch control, the pawl's release load).

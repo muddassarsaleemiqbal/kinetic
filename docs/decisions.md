@@ -19015,3 +19015,36 @@ between two 300 MPa model jumps, then cycled 500 more, ends with the uninterrupt
 counted, the jumps would have added 9 %. LOD-17: a vehicle round a 200 m curve at 15 ± 0.5 m/s, its tier stepping
 LOD0, LOD1, LOD2 (on phase 5), LOD1 and LOD0 over a minute, is drawn within 0.0016 mm, 0.0004 mrad and 0.0002 rad of
 its true pose and wheel angle at every 60 Hz frame, so no frame jumps against the true motion.
+
+## 483. Retarders, parking pawl, transfer case, synchroniser cones and DCT (issue #115) (2026-12-21)
+
+**Context.** Plan 1.17's decisions left five drivetrain parts of `machines-drivetrain.md` unbuilt (§3.2, §4.1,
+§4.2, §5.2): retarders, synchroniser cones, the dual-clutch transmission, the parking pawl and transfer cases.
+
+**Decision.** Each is a `kn_drivetrain::Part` on the rows the line already has.
+- `retarder::Retarder`: a hydrodynamic law `τ = −u k ω|ω|` capped at its rating (`k` from the rated point), and an
+  eddy-current one `τ = −u² τ_max 2x/(1+x²)`, `x = ω/ω_k`. The torque goes in as an effort and a damping: its tangent
+  at the step's start where it falls with speed, so the solver takes it implicitly; the heat is the mean of the start
+  and end powers.
+- `pawl::ParkingPawl`: selected, it drops into the next notch the shaft turns to if slower than its engage speed and
+  ratchets over it otherwise; in its notch a friction row capped at its tooth's strength holds the shaft. It counts
+  the shaft's turn itself, since the hinge's angle wraps.
+- `transfer::TransferCase`: a rigid range row at 1 or the low ratio, its dog engaging only within `ω_dog` of
+  synchronous speed and standing in neutral until then (as the compound box's dogs, §225's family), and a front dog
+  row locking front to rear in four-wheel drive.
+- `gearbox::SynchroBox`: asked for a gear, a friction row of the cone's `F μ r / sin α` across `ω_in − i ω_out`; the
+  blocker ring balks until the slip is within `index`, then the dog goes home and the row turns rigid.
+- `gearbox::Dct`: owns two `Clutch`es and two `SynchroBox`es (odd and even gears); a shift ramps the clamps across
+  over `ramp`. Preselection is refused on the driving side while its clutch holds, and during a shift.
+
+Not built: the synchroniser's balk being overpowered by a rushed shift (dog clash), cone wear, and a DCT's launch
+control; the pawl's release load against a parked grade (it lifts at once when deselected).
+
+**Effect.** Hydrodynamic: a 2 kg·m² flywheel from 200 rad/s slows by the square law within 0.7 % at 240 Hz (0.25 % at
+960 Hz), its heat within 0.5 % of the energy lost. Eddy-current: a shaft driven at 1.2 kN·m settles at 50 rad/s, `x =
+0.5`, within 0.5 %. Pawl: drops in within a notch at 0.5 rad/s, holds 1.5 kN·m of its 2 kN·m still and gives past it
+at `(τ − strength)/J`; at 20 rad/s it ratchets 28 times a second. Transfer case: 2H, 4H and 4L each give the
+reflected-inertia acceleration within 0.2 %, and low to high waits in neutral for the dog. Synchroniser: 1 kN on a
+6.5° cone gives 30.9 N·m, the dog goes home within two steps of the slip's predicted closing, and the cone's heat is
+the shafts' lost energy within 1 %. DCT: from first to second the output gains speed every step through the 0.2 s
+overlap.
