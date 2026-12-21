@@ -3,6 +3,7 @@
 
 mod brake;
 mod climb;
+mod crossing;
 mod hold;
 mod hunt;
 mod train;

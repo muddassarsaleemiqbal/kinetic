@@ -14,9 +14,14 @@
 //! - **Brake:** the brake's torque as a bounded row on the hinge's coordinate, in the tree's block.
 //!
 //! Call [`Wheelset::prepare`] before each step and [`Wheelset::finish`] after it, as the tyre's and the track's rows.
-//! Not yet: the second contact of two-point contact at the flange, spin creep, check rails and the gauge's widening;
+//! - **Crossings and check rails:** across a crossing's gap the broken rail's wheel has no flange contact, a wheel
+//!   whose flange passes the nose's gauge line there picks the nose ([`Wheelset::picked_nose`]), and a check rail
+//!   holds the back of the other wheel's flange as a one-sided row (`crossing.rs`; `rail.md` §6.2).
+//!
+//! Not yet: the second contact of two-point contact at the flange, spin creep and the gauge's widening;
 //! the table's one contact a wheel climbs onto the flange with, its normal steepening as it does.
 
+mod crossing;
 mod finish;
 mod prepare;
 #[cfg(test)]

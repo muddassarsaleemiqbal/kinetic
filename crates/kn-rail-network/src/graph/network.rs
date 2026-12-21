@@ -102,7 +102,8 @@ pub enum Side {
     Outer,
 }
 
-/// A check rail beside a running rail across a crossing's gap, guiding the back of the opposite wheel's flange.
+/// A check rail beside a running rail across a crossing's gap, guiding the back of the flange of the wheel on that
+/// rail, so the wheel on the other rail cannot reach the crossing's nose ([`Crossing`]).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CheckRail {
     /// The edge it lies along.
@@ -111,10 +112,26 @@ pub struct CheckRail {
     pub from: Meters,
     /// Where it ends.
     pub to: Meters,
-    /// The running rail it guards.
+    /// The running rail it lies beside.
     pub side: Side,
-    /// The gap between its face and the running rail's gauge face.
+    /// The gap between its face and that running rail's gauge face (the flangeway).
     pub gap: Meters,
+}
+
+/// A crossing's gap: where a running rail breaks over a frog's throat, before the nose beyond it (`rail.md` §6.2).
+/// Across it that rail has no gauge face, so nothing on that side holds a wheel's flange, and a wheelset shifted far
+/// enough towards it carries its wheel's flange past the nose's gauge line: the wheel picks the nose. A check rail
+/// beside the other running rail ([`CheckRail`]) holds the wheelset back by the back of its other wheel's flange.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Crossing {
+    /// The edge it lies along.
+    pub edge: EdgeId,
+    /// Where the running rail breaks (the frog's throat).
+    pub from: Meters,
+    /// Where the nose's running edge begins.
+    pub to: Meters,
+    /// The running rail that breaks.
+    pub side: Side,
 }
 
 /// A fault the network's check finds.
@@ -135,6 +152,8 @@ pub struct Network {
     links: Vec<[Link; 2]>,
     switches: Vec<Switch>,
     checks: Vec<CheckRail>,
+    #[serde(default)]
+    crossings: Vec<Crossing>,
 }
 
 fn slot(end: End) -> usize {
@@ -231,6 +250,16 @@ impl Network {
     /// The check rails along edge `edge` at station `station`.
     pub fn checks_at(&self, edge: EdgeId, station: Meters) -> impl Iterator<Item = &CheckRail> {
         self.checks.iter().filter(move |c| c.edge == edge && c.from <= station && station <= c.to)
+    }
+
+    /// Adds a crossing's gap.
+    pub fn crossing(&mut self, crossing: Crossing) {
+        self.crossings.push(crossing);
+    }
+
+    /// The crossings' gaps along edge `edge` at station `station`.
+    pub fn crossings_at(&self, edge: EdgeId, station: Meters) -> impl Iterator<Item = &Crossing> {
+        self.crossings.iter().filter(move |c| c.edge == edge && c.from <= station && station <= c.to)
     }
 
     /// The frame at an edge end, its tangent pointing out of the edge.

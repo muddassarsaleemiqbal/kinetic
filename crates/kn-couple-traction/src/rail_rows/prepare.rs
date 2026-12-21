@@ -8,6 +8,7 @@ use kn_rail_network::Heading;
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, RadiansPerMeter};
 use libm::{asin, cos, pow, sin, sqrt};
 
+use super::crossing::FLANGE;
 use super::wheelset::{IDLE_NORMAL, IDLE_SERIES, Patch, Rails, State, Wheelset};
 
 /// Wheel and rail steel: Young's modulus and Poisson's ratio (`rail.md` §2.3).
@@ -150,8 +151,23 @@ impl Wheelset {
         if !world.set_external_row(self.hinge, held) {
             return false;
         }
-        let Some(touches) = self.touches(world, rails) else { return false };
+        let Some(mut touches) = self.touches(world, rails) else { return false };
         let Some(pose) = world.pose(self.axle.body) else { return false };
+        let Some(track) = self.track(rails) else { return false };
+        // Across a crossing's gap, the broken rail's wheel has no gauge face to flange on (`crossing.rs`).
+        if let Some(side) = self.gap_side(rails) {
+            if let Some(places) = touches.get_mut(if side > 0.0 { 0 } else { 1 }) {
+                let mut kept = places.iter().flatten().filter(|t| t.angle <= FLANGE).copied();
+                *places = [kept.next(), kept.next()];
+            }
+            if self.past_nose(rails.table, side, (pose.position - track.point).dot(track.lateral)) {
+                self.picked = true;
+            }
+        }
+        let radius = rails.table.seat(Meters::new(0.0)).contact.radius.value();
+        if !self.set_check(world, rails, (pose.position, &track), radius) {
+            return false;
+        }
         let motion = world.velocity(self.axle.body).unwrap_or((DVec3::ZERO, DVec3::ZERO));
         let speed = self.speed.abs();
         let mut ok = true;

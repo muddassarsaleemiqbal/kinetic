@@ -18780,3 +18780,26 @@ report).
 **Decision.** The unit test keeps its accuracy checks whole and asserts the time within ten times the budget (20 µs),
 which still catches a solver gone wrong. The 2 µs budget itself is a speed budget like the scenes' and is checked in
 the speed phase on the gate machine, as the owner ordered all speed work for the end (Dec 16).
+
+## 472. The crossing's gap, the wheelset's back-to-back distance and the check rail, together (issue #128) (2026-12-21)
+
+**Context.** §321 left the check rail until a crossing's gap could open under a wheel and a wheelset carried its
+back-to-back distance, so that it guards against a fall that can happen.
+
+**Decision.** `kn-rail-network` gains `Crossing` (an edge, the gap's span from the frog's throat to the nose, and the
+running rail that breaks; `Network::crossing`, `crossings_at`; kept in saves with a default so older networks load),
+and `CheckRail::side` is the running rail the check rail lies beside. A `Wheelset` carries `B_b` (1,360 mm, EN 13260,
+unless `set_back_to_back`) and one more row, the check rail's. In `prepare`: across a gap the broken rail's wheel
+keeps only its places at or below 0.5 rad (about 29°), its tread on the wing rail and no flange contact; a wheel there
+whose shift towards the gap passes the shift at which the contact table puts it on its flange, less half of `B_b`'s
+excess over 1,360 mm, has carried its flange past the nose's gauge line and picked the nose (`picked_nose`, sticky;
+what the wheel does after it is the derailment's, not modelled here). A check rail along the track is a one-sided
+rigid row (`Unilateral`) at the back of its rail's wheel's flange, `B_b / 2` out and a rolling radius down, whose gap
+is `c − (G − B_b) / 2 + s y`: the wheelset may shift towards the gap by at most `c − (G − B_b) / 2`, `c` the check
+rail's flangeway and `G` the gauge (EN 13232-3; Iwnicki 2006, ch. 4). Reading the nose by the table's own flange
+shift keeps the model to the profiles in use: the nose's line is the broken rail's gauge line.
+
+**Effect.** The flanged test wagon pushed towards the broken rail by a sixth of its weight across a 4 m gap: with a
+41 mm flangeway check rail its wheelsets hold at 3.502 mm (the hand figure 3.5 mm) and no wheel picks the nose;
+without the check rail the flange (7.7 mm out on this profile) passes the nose and the wagon leaves the rails; with
+the check rail and wheelsets 1,372 mm back to back they shift 9.5 mm and pick it.

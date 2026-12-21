@@ -10,4 +10,6 @@ mod network;
 pub(crate) mod tests;
 
 pub use edge::{Edge, Frame};
-pub use network::{CheckRail, EdgeEnd, EdgeId, End, Fault, Leg, Link, Network, Side, Switch, SwitchId, SwitchState};
+pub use network::{
+    CheckRail, Crossing, EdgeEnd, EdgeId, End, Fault, Leg, Link, Network, Side, Switch, SwitchId, SwitchState,
+};

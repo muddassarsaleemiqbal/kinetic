@@ -5,7 +5,7 @@ use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSi
 use kn_rail::creep::Adhesion;
 use kn_rail::table::ContactTable;
 use kn_rail_network::{Cursor, Event, Network};
-use kn_units::{MetersPerSecond, NewtonMeters, Newtons};
+use kn_units::{Meters, MetersPerSecond, NewtonMeters, Newtons};
 
 /// The track a wheelset runs on: the network, the contact table of its wheels' and rails' profiles, and the friction
 /// of the rail's head and of its gauge face against the flange.
@@ -89,6 +89,12 @@ pub struct Wheelset {
     pub(super) speed: f64,
     /// The last event its cursor met.
     pub(super) event: Option<Event>,
+    /// The row of a check rail on the back of one wheel's flange (`crossing.rs`).
+    pub(super) check: ExternalRowId,
+    /// Its back-to-back distance, the inside faces of its two wheels apart, m.
+    pub(super) back_to_back: f64,
+    /// Whether a wheel of it has picked a crossing's nose.
+    pub(super) picked: bool,
 }
 
 /// A normal row that touches nothing.
@@ -123,7 +129,19 @@ impl Wheelset {
         let wheels = [Wheel { patches: [patch()?, patch()?] }, Wheel { patches: [patch()?, patch()?] }];
         let held = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
         let hinge = world.add_external_row(&[RowSide::Joint { joint: axle.hinge, j: DVec3::X }], held)?;
-        Ok(Self { axle: Axle { axis, ..axle }, cursor, wheels, hinge, brake: 0.0, speed: 0.0, event: None })
+        let check = world.add_external_row(&[side(DVec3::Z)], IDLE_NORMAL)?;
+        Ok(Self {
+            axle: Axle { axis, ..axle },
+            cursor,
+            wheels,
+            hinge,
+            brake: 0.0,
+            speed: 0.0,
+            event: None,
+            check,
+            back_to_back: super::crossing::BACK_TO_BACK,
+            picked: false,
+        })
     }
 
     /// Sets the brake's torque on the wheelset from the next step on: it holds the wheelset on its hinge up to it, and
@@ -133,6 +151,27 @@ impl Wheelset {
         if !self.brake.is_finite() {
             self.brake = 0.0;
         }
+    }
+
+    /// Sets its back-to-back distance, the inside faces of its two wheels apart: 1,360 mm as built for standard
+    /// gauge (EN 13260), more or less on a worn or damaged wheelset. A non-finite or non-positive distance is ignored.
+    pub fn set_back_to_back(&mut self, distance: Meters) {
+        if distance.value().is_finite() && distance.value() > 0.0 {
+            self.back_to_back = distance.value();
+        }
+    }
+
+    /// Its back-to-back distance.
+    #[must_use]
+    pub fn back_to_back(&self) -> Meters {
+        Meters::new(self.back_to_back)
+    }
+
+    /// Whether a wheel of it has picked a crossing's nose: crossing a running rail's gap, it was shifted so far
+    /// towards it that its flange passed the nose's gauge line, and it is derailed there. It stays set.
+    #[must_use]
+    pub const fn picked_nose(&self) -> bool {
+        self.picked
     }
 
     /// The axle.

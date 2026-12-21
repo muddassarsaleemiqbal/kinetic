@@ -14,5 +14,6 @@ pub mod graph;
 
 pub use cursor::{Cursor, Event, Heading};
 pub use graph::{
-    CheckRail, Edge, EdgeEnd, EdgeId, End, Fault, Frame, Leg, Link, Network, Side, Switch, SwitchId, SwitchState,
+    CheckRail, Crossing, Edge, EdgeEnd, EdgeId, End, Fault, Frame, Leg, Link, Network, Side, Switch, SwitchId,
+    SwitchState,
 };
