@@ -99,6 +99,8 @@ kn-person-balance person 11
 kn-person-motion person 12
 kn-person-interact person 13
 
+kn-lod-core lod 15
+kn-lod-manager lod 17
 kn-couple couple 20
 kn-couple-terrain couple 21
 kn-couple-traction couple 21

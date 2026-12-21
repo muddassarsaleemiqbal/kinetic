@@ -6,16 +6,19 @@
 //! This is its skeleton. Today's domains are the networks, coupled through their mechanical ports (`kn-couple`), so
 //! [`step`] runs [`Phase::Read`], [`Phase::Networks`], [`Phase::Physics`] and [`Phase::Settle`]; the machines,
 //! terrain, traction, air and water, person and computer couples join it at their phases as they land, and the
-//! level-of-detail parts (which rate each island and network steps at) in 1j (`docs/design/lod.md` §7).
+//! level-of-detail parts (which rate each island and network steps at) in 1j (`docs/design/lod.md` §7). The LOD
+//! manager joins it at each 60 Hz frame boundary ([`Levels`], plan 1.37).
 //!
-//! It depends on `kn-couple` and `kn-physics`, and no Bevy.
+//! It depends on `kn-couple`, `kn-physics`, `kn-lod-core` and `kn-lod-manager`, and no Bevy.
 
 mod domain;
+mod levels;
 mod phase;
 mod split;
 mod step;
 
 pub use domain::Domain;
+pub use levels::{Boundary, Levels};
 pub use phase::Phase;
 pub use split::Split;
 pub use step::step;

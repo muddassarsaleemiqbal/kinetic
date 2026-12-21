@@ -1,0 +1,13 @@
+[package]
+name = "kn-lod-core"
+version = "0.1.0"
+description = "Simulation level of detail's shared words: the tiers, an entity's id, its pins and the work-unit budget."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

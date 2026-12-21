@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 kn-couple.workspace = true
+kn-lod-core.workspace = true
+kn-lod-manager.workspace = true
 kn-physics.workspace = true
 rayon.workspace = true
 

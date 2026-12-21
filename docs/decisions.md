@@ -18190,3 +18190,36 @@ joined to the door; a door blocked by a wall outside is the locked case's physic
 tested apart.
 
 **Estimates (no public source in hand):** the door's mass and sizes; the 30° opening over 2 s.
+
+## 451. The level-of-detail manager (plan 1.37), and the dented collider deferred (2026-12-21)
+
+**Context.** Plan 1.37 builds the LOD manager (`docs/design/lod.md` §3, §4): integer priority, hysteresis, the
+`WorkUnits` budget, the transition queue and the deterministic off-thread preparation pool, joined to the step in
+`kn-couple-lod`. Separately, 1.27 left a panel's dented collider (§423): it needs a shape kind the narrow phase
+knows, and `Shape` is `Copy` and read by value across the solver, so a cage's many convex pieces cannot ride in it.
+
+**Decision.** Two new crates in the `lod` group. `kn-lod-core` (rank 15, no dependencies) holds `SimLod` (five tiers,
+their 240/60/30/10 Hz divisors), `SimEntityId`, `PinMask` (the eight pins, synchronous or prepared, at most four held)
+and `WorkUnits` with the base M4's caps (32,000 a frame, 48,000 worst, 4,800 for promotions, promotions to 90 %).
+`kn-lod-manager` (rank 17) gives the priority as an integer, `d` in mm times 2⁴⁰ over the product of the four Q10
+weights (frustum 1.0 or 0.55, size `R/3 m` within 0.5 to 4, work 1.4, approach `1 + 0.5 clamp(closing/30 m/s)`),
+with an exact integer square root; bands at 30, 70 and 320 m on it, demoting a quarter further out after 2, 3 and 5
+s, LOD3 only on a route; the budget as §3.3 says, with the pinned and urgent first, promotions nearest first to 90 %,
+then immediate demotions from the farthest inward, one tier at a time; a queue taking urgent changes now, promotions
+within 4,800 work units a frame (an oversized one into an empty frame) and demotions within 1,600; and a `PrepPool`
+on its own low-priority rayon pool whose results are taken up at `asked + delay` (12, 24 or 480 ticks) in job order,
+waiting only for a worker that missed its window. A promotion that needs heavy data (into LOD1 from LOD2, into LOD2
+from LOD3) waits until its build is taken up, and the build is asked for as the entity nears the band; demoting below
+LOD1 drops what was built. `kn-couple-lod::Levels` runs it at each 60 Hz boundary, before the step's Read phase,
+taking up builds and starting the ones asked for; what a change does to the world is 1.38's.
+
+The dented collider is deferred to a later session of its own: a `Shape` kind holding a cage's pieces means moving
+`Shape` off `Copy` across the solver, and vehicles crush by their crush rows meanwhile (§423).
+
+**Effect.** Seven tests: the priority against hand figures (50 m gives 50,000; behind the camera 90,941; closing at
+30 m/s 33,333; twice the size 25,000); the same changes for inputs given in either order; an entity at 32 m held at
+LOD0 for ten seconds, at 40 m demoted only after its 2 s dwell and back at 29 m promoted at once; three 10,000-unit
+entities against a 25,000 cap with the farthest demoted at once to a total of 23,333; six contact pins with four held;
+a promotion waiting for its build and a second one kept out by the 90 % fill; and builds on four workers that each
+sleep up to 30 ms, taken up at the same ticks with the same results as builds run where they were asked, none before
+its tick.

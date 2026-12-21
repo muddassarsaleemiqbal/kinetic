@@ -3678,6 +3678,8 @@ name = "kn-couple-lod"
 version = "0.1.0"
 dependencies = [
  "kn-couple",
+ "kn-lod-core",
+ "kn-lod-manager",
  "kn-physics",
  "rayon",
 ]
@@ -4015,6 +4017,18 @@ dependencies = [
  "kn-physics",
  "kn-platform-mac",
  "kn-stress",
+ "rayon",
+]
+
+[[package]]
+name = "kn-lod-core"
+version = "0.1.0"
+
+[[package]]
+name = "kn-lod-manager"
+version = "0.1.0"
+dependencies = [
+ "kn-lod-core",
  "rayon",
 ]
 
