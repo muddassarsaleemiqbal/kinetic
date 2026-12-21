@@ -1,0 +1,170 @@
+//! How a scene's bodies are drawn: each from the very shape the solver collides and weighs, coloured by its material,
+//! one mesh and one material per kind shared by every body of that kind (so Bevy instances them), moved to where the
+//! solver has it every frame; the light; and the camera, carried with the scene's first machine while `F` holds it.
+
+use bevy::camera::Exposure;
+use bevy::prelude::*;
+use kn_math::DVec3;
+use kn_physics::{BodyId, Pose, Shape};
+use kn_shell::camera::Flyer;
+use kn_shell::draw::shape_mesh;
+
+use crate::palette;
+use crate::sim::{Lab, Rig};
+
+/// The largest body drawn, m³: grounds and roads are left out.
+const DRAWN: f64 = 1e5;
+/// How far a machine is framed from: back and up, m.
+const FRAME: Vec3 = Vec3::new(4.0, 7.0, 16.0);
+
+/// A drawn thing, cleared with the bench: a body of one of its worlds, or something else.
+#[derive(Component)]
+pub(crate) struct Drawn(pub(crate) Option<(usize, BodyId)>);
+
+/// Meshes and materials made so far.
+#[derive(Resource, Default)]
+pub(crate) struct Looks {
+    meshes: Vec<(Shape, Handle<Mesh>)>,
+    materials: Vec<([u8; 3], Handle<StandardMaterial>)>,
+}
+
+impl Looks {
+    fn mesh(&mut self, meshes: &mut Assets<Mesh>, shape: Shape) -> Handle<Mesh> {
+        if let Some((_, h)) = self.meshes.iter().find(|(s, _)| *s == shape) {
+            return h.clone();
+        }
+        let h = meshes.add(shape_mesh(shape));
+        self.meshes.push((shape, h.clone()));
+        h
+    }
+
+    /// The matt material of colour `rgb`.
+    pub(crate) fn material(
+        &mut self,
+        materials: &mut Assets<StandardMaterial>,
+        rgb: [u8; 3],
+    ) -> Handle<StandardMaterial> {
+        if let Some((_, h)) = self.materials.iter().find(|(c, _)| *c == rgb) {
+            return h.clone();
+        }
+        let [r, g, b] = rgb.map(|c| f32::from(c) / 255.0);
+        let h = materials.add(StandardMaterial {
+            base_color: Color::srgb(r, g, b),
+            perceptual_roughness: 0.8,
+            ..default()
+        });
+        self.materials.push((rgb, h.clone()));
+        h
+    }
+}
+
+/// The sun, the sky's fill light and a sky.
+pub(crate) fn spawn_light(mut commands: Commands) {
+    commands.insert_resource(ClearColor(Color::srgb(0.55, 0.68, 0.82)));
+    commands.insert_resource(GlobalAmbientLight { brightness: palette::ambient(), ..default() });
+    commands.spawn((
+        DirectionalLight { illuminance: palette::SUN, shadow_maps_enabled: false, ..default() },
+        Transform::from_translation(palette::SUN_FROM).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+}
+
+/// Sets the camera's exposure for the sun, once it is spawned.
+pub(crate) fn expose(mut commands: Commands, camera: Query<Entity, With<Flyer>>) {
+    for entity in &camera {
+        commands.entity(entity).insert(Exposure { ev100: palette::exposure() });
+    }
+}
+
+/// Whether the camera is carried with the scene's first machine, and where that was when it last was.
+#[derive(Resource)]
+pub(crate) struct Follow {
+    pub(crate) on: bool,
+    last: Option<DVec3>,
+}
+
+impl Default for Follow {
+    fn default() -> Self {
+        Self { on: true, last: None }
+    }
+}
+
+/// A pose, its world laid `aside`, as a transform.
+fn transform(pose: &Pose, aside: DVec3) -> Transform {
+    Transform::from_translation((pose.position + aside).as_vec3()).with_rotation(pose.rotation.as_quat())
+}
+
+/// Draws every body of a bench just built, and frames it.
+pub(crate) fn draw(
+    mut commands: Commands,
+    mut lab: ResMut<Lab>,
+    mut looks: ResMut<Looks>,
+    mut follow: ResMut<Follow>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut camera: Query<(&mut Flyer, &mut Transform)>,
+) {
+    if lab.drawn {
+        return;
+    }
+    for (n, view) in lab.rig.views().iter().enumerate() {
+        let world = view.world;
+        for body in world.bodies() {
+            let (Some(shape), Some(material), Some(pose)) = (world.shape(body), world.material(body), world.pose(body))
+            else {
+                continue;
+            };
+            if shape.volume().value() > DRAWN {
+                continue;
+            }
+            commands.spawn((
+                Drawn(Some((n, body))),
+                Mesh3d(looks.mesh(&mut meshes, shape)),
+                MeshMaterial3d(looks.material(&mut materials, palette::body(material.density.value()))),
+                transform(&pose, view.aside),
+            ));
+        }
+    }
+    if let Ok((mut flyer, mut t)) = camera.single_mut() {
+        if let Rig::Tyre(rig) = &lab.rig {
+            let r = kn_shell::draw::f32_of(rig.wheel().size[0]);
+            flyer.aim(&mut t, Vec3::new(3.0 + r, 1.0 + 2.0 * r, 2.2 + 3.0 * r), Vec3::new(0.0, r, 0.0));
+        } else if let Some(p) = lab.rig.subject() {
+            flyer.aim(&mut t, p.as_vec3() + FRAME, p.as_vec3());
+        }
+    }
+    follow.last = None;
+    lab.drawn = true;
+}
+
+/// Moves every drawn body to where the solver has it.
+pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Transform)>) {
+    let views = lab.rig.views();
+    for (d, mut t) in &mut drawn {
+        let Some((n, body)) = d.0 else { continue };
+        if let Some(view) = views.get(n)
+            && let Some(pose) = view.world.pose(body)
+        {
+            *t = transform(&pose, view.aside);
+        }
+    }
+}
+
+/// `F` holds the camera to the scene's first machine or lets it go; held, it is carried as far as the machine moved
+/// since the last frame, so the machine stays where it was in the view.
+pub(crate) fn carry(
+    keys: Res<ButtonInput<KeyCode>>,
+    lab: Res<Lab>,
+    mut follow: ResMut<Follow>,
+    mut camera: Query<&mut Transform, With<Flyer>>,
+) {
+    if keys.just_pressed(KeyCode::KeyF) {
+        follow.on = !follow.on;
+    }
+    let now = lab.rig.subject();
+    if follow.on
+        && let (Some(from), Some(to), Ok(mut t)) = (follow.last, now, camera.single_mut())
+    {
+        t.translation += (to - from).as_vec3();
+    }
+    follow.last = now;
+}

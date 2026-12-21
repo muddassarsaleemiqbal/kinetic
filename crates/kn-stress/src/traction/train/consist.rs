@@ -8,6 +8,7 @@ use kn_physics::{Settings, World};
 use kn_rail::coupler::{Draft, Knuckle, TYPE_E};
 use kn_rail::creep::{Adhesion, Railhead};
 use kn_rail::table::ContactTable;
+use kn_rail_network::Network;
 use kn_units::{Meters, Newtons, NewtonsPerMeter};
 
 use super::brake::Air;
@@ -181,6 +182,18 @@ impl Train {
     #[must_use]
     pub const fn reading(&self) -> Reading {
         self.reading
+    }
+
+    /// The world it runs in, to draw.
+    #[must_use]
+    pub const fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// The track it runs on, to draw.
+    #[must_use]
+    pub const fn network(&self) -> &Network {
+        &self.yard.network
     }
 
     /// The leading body's position, m.

@@ -99,6 +99,7 @@ kn-lab-terrain = { path = "crates/kn-lab-terrain" }
 kn-lab-weather = { path = "crates/kn-lab-weather" }
 kn-lab-air-water = { path = "crates/kn-lab-air-water" }
 kn-lab-damage = { path = "crates/kn-lab-damage" }
+kn-lab-traction = { path = "crates/kn-lab-traction" }
 kn-lod-core = { path = "crates/kn-lod-core" }
 kn-lod-manager = { path = "crates/kn-lod-manager" }
 kn-lod-net = { path = "crates/kn-lod-net" }

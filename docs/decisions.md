@@ -19183,3 +19183,33 @@ the breaker holding and the RCD clearing within 0.04 s at a 60 Hz step and a 1 m
 balanced 2 kW-a-phase load; IT 43.4 mA and 0.87 V on the first fault with the supply live and the monitor alarming, 500
 A and the breaker open on the second. The law's band and Table 1's times are tested in `kn-net-protection`. #152 closed;
 its row leaves the fidelity contract's gaps.
+
+## 489. The traction lab, part 1: the flat-track tyre rig and the monster preview (plan 1.14, `tyres-tracks-rail.md` §8.2) (2026-12-21)
+
+**Context.** Plan 1.14 asks for `--lab traction` with six benches. Its scenes C2, C3 and C4 stand in `kn-stress`, and
+C1 is under way in the main build's session. The lab is a new crate, so it can be built beside that work.
+
+**Decision.**
+- **Where the parts live:** each bench's rig is plain code in `kn-stress` `traction::bench`, tested there; the new
+  crate `kn-lab-traction` draws them, takes the keys and writes the panel, as the damage and machines labs do.
+- **Bench 1, the flat-track rig, is at steady slip and holds the load.** A flat-track machine sweeps slowly: ours takes
+  3 s from nought to 12° or 0.3, and a car tyre relaxes in 24 ms at 60 km/h, so the brush is read at its steady force
+  and the relaxation, which the world's rows carry (`kn-couple-traction`), is left out. Deflection, pressure and the
+  air's room are found together from the load. The three-node heat, the wear, the water and the leak run on a 60 Hz
+  frame, the thermal network's own step.
+- **The kerb is crossed at a walk and at a constant load.** That is the condition the tandem cams describe (Schmeitz
+  2004: quasi-static enveloping), and the rig then reads the wheel's rise and the kerb's push `F_z tan β`. At speed a
+  tyre's belt dynamics come in, which the crate does not model.
+- **Mud is Wong's heavy clay at 40 %, 150 mm over a hard pan.** Its cohesion and friction are that row's own (Table
+  2.3), not the clay kind's reference strength, which is for the firm state.
+- **A tyre's compound follows its class** in the rig: summer rubber for a car, all-season for trucks, the cut-resistant
+  window for the tractor, each with the design's abradability. The size does not state a compound.
+- **Bench 6 shows C3 at 4, 10, 20 or 40 wagons**, opening on 4: forty cost 4 s a frame until the speed phase (#133).
+  Its budget is for forty wagons, so it is judged only there and the panel says so.
+- The rails and the ballast bed are drawn from the network's centrelines; `Train` gains `world()` and `network()` to
+  read them. The soil's surface is drawn as the terrain lab draws it, by its top soil only.
+
+**Effect.** `kinetic --lab traction` opens on bench 1; `6` is the preview. By hand: the cornering force at a small angle
+within 0.1 %, its trail within 1 %, the planing speed within 3 % of Horne and Dreher's 94 km/h at 2.2 bar, a 5 mm nail's
+blowdown within 10 % over 2 s, a 50 mm kerb's rise exact and its pushes up and down equal. Benches 2 to 5 follow; C1
+joins the preview when it lands.

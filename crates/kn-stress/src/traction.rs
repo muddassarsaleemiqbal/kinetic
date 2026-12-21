@@ -11,7 +11,10 @@
 //! - **C3**, a freight train through a yard ladder ([`train`]): two six-axle locomotives and forty four-axle wagons
 //!   on bogies, coupled by AAR knuckles, their brake pipe charged, running at 60 km/h through six turnouts and onto a
 //!   1.5 % grade, where the pipe is vented and the train stops on its air brakes and holds.
+//!
+//! Beside them stand the traction lab's benches ([`bench`], §8.2).
 
+pub mod bench;
 pub mod c2;
 pub mod crawler;
 pub mod dozer;

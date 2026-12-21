@@ -3484,6 +3484,7 @@ dependencies = [
  "kn-lab-physics",
  "kn-lab-stress",
  "kn-lab-terrain",
+ "kn-lab-traction",
  "kn-lab-weather",
  "kn-shell",
 ]
@@ -4024,6 +4025,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-lab-traction"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-math",
+ "kn-physics",
+ "kn-rail-network",
+ "kn-shell",
+ "kn-stress",
+ "kn-terrain-soil",
+ "kn-terrain-world",
+ "kn-units",
+ "libm",
+]
+
+[[package]]
 name = "kn-lab-weather"
 version = "0.1.0"
 dependencies = [
@@ -4390,6 +4407,7 @@ dependencies = [
  "kn-storage",
  "kn-structure",
  "kn-terrain",
+ "kn-terrain-contact",
  "kn-terrain-soil",
  "kn-terrain-tool",
  "kn-terrain-world",

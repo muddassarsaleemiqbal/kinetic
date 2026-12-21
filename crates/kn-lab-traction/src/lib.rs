@@ -1,0 +1,39 @@
+//! The traction lab (`--lab traction`, `tyres-tracks-rail.md` §8.2; plan 1.14): what tyres, tracks and rail wheels do
+//! on their ground, in the game, to watch it and to time it.
+//!
+//! - **Bench 1, the flat-track tyre rig** (`1`, where the lab opens): one loaded wheel on a moving belt, swept slowly
+//!   through slip. `Tab` the next tyre (a sedan's, a truck's, a tractor's), `G` the next ground (dry, 2 mm of water, a
+//!   50 mm kerb, mud), `T` the next sweep (slip angle, slip ratio, both, rolling free), `[` and `]` the belt's speed,
+//!   `-` and `=` air out and in, `P` a nail, `L` the tread worn to its legal limit or new again. On the belt stand the
+//!   friction ellipse and the force in it, a metre of arrow for the wheel's whole load.
+//! - **Bench 6, the monster preview** (`6`): `Tab` the next scene, C2 (the dozer pushing and the excavator digging, on
+//!   their own tracks), C3 (the freight train through its yard ladder and onto its grade) and C4 (the tractors
+//!   ploughing); `[` and `]` its size, 1 to 8 times, or 4 to 40 wagons; `H` runs its determinism check, its hash after
+//!   half a second on one thread and on the pool's (the frame waits for it). C1 joins when it is built; so do benches 2
+//!   to 5.
+//! - `F` carries the camera with the scene's first machine or lets it go, `R` builds the bench again. The camera flies
+//!   as in the other labs.
+//! - **Stepping:** every frame runs the bench's four 240 Hz steps for one 60 fps frame in full, so the frame rate shows
+//!   what it costs; nothing is skipped to keep up. The rig of bench 1 answers a frame at a time, at steady slip.
+//! - **Panel** (F3): on bench 1 the slip, the forces and the moment, the trail, the peak grip, the pressure, the three
+//!   temperatures, the tread and what the ground does; on bench 6 the traction's average and worst frame over the last
+//!   120 frames against the scene's budget (§6.2), green within it and red past it, the whole simulation's, what the
+//!   scene's machines are doing and the last determinism check. The train is measured against its budget at the forty
+//!   wagons the budget is for.
+//! - **Drawing:** a scene's bodies from the shapes the solver collides and weighs, its ground from the terrain's own
+//!   surface, made again every half second, and its rails along the network's own centrelines.
+//!
+//! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, `kn-physics` and, for
+//! what it draws, the terrain's and the rail network's crates; the lab's logic is in plain, tested functions (`sim`,
+//! `panel`, `props`).
+
+mod ground;
+mod look;
+mod palette;
+mod panel;
+mod plugin;
+mod props;
+mod rails;
+mod sim;
+
+pub use plugin::TractionLabPlugin;

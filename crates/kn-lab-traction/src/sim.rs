@@ -1,0 +1,257 @@
+//! The lab's bench: picked and set by keys, built, and stepped for one 60 fps frame every frame, each frame's time
+//! kept for the panel. What a key does is [`Lab::act`], a plain function the tests drive.
+
+use std::time::Instant;
+
+use bevy::prelude::*;
+use kn_math::DVec3;
+use kn_physics::World;
+use kn_stress::traction::bench::flat::{FlatTrack, Ground, Specimen, Sweep};
+use kn_terrain_world::World as Soil;
+
+use crate::look::Drawn;
+
+mod monster;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use monster::{Kind, Limits, Monster};
+
+/// Frames the panel's averages and worsts run over.
+const WINDOW: usize = 120;
+/// Frames the determinism check runs: half a second.
+const CHECKED: u32 = 30;
+
+/// What a key asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Act {
+    /// A bench by its number.
+    Bench(u8),
+    /// The next tyre (bench 1) or scene (bench 6).
+    Next,
+    /// The belt slower or faster (bench 1); the scene smaller or larger (bench 6).
+    Less,
+    More,
+    /// The next ground, the next sweep (bench 1).
+    Ground,
+    Sweep,
+    /// Air out of the tyre, or in (bench 1).
+    Deflate,
+    Inflate,
+    /// A nail, a worn tread (bench 1).
+    Puncture,
+    Wear,
+    /// The determinism check (bench 6).
+    Check,
+    /// The bench started again.
+    Rebuild,
+}
+
+/// The bench on the stand.
+pub(crate) enum Rig {
+    /// Bench 1.
+    Tyre(Box<FlatTrack>),
+    /// Bench 6.
+    Monster(Box<Monster>),
+    /// Nothing could be built: the panel says so.
+    Broken,
+}
+
+/// One of a rig's worlds to draw: its bodies, how far aside it is laid, and its ground.
+pub(crate) struct View<'a> {
+    pub(crate) world: &'a World,
+    pub(crate) aside: DVec3,
+    pub(crate) soil: Option<&'a Soil>,
+}
+
+impl Rig {
+    /// Its worlds, to draw.
+    pub(crate) fn views(&self) -> Vec<View<'_>> {
+        match self {
+            Self::Monster(m) => m.views(),
+            Self::Tyre(_) | Self::Broken => Vec::new(),
+        }
+    }
+
+    /// Where its first machine is, for the camera.
+    pub(crate) fn subject(&self) -> Option<DVec3> {
+        match self {
+            Self::Monster(m) => m.subject(),
+            Self::Tyre(_) | Self::Broken => None,
+        }
+    }
+}
+
+/// A frame's times, ms.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Frame {
+    /// The traction's share.
+    pub(crate) traction: f64,
+    /// The whole.
+    pub(crate) total: f64,
+}
+
+/// A determinism check's result: the scene, its size and its hashes, on the pool's threads and on one, a pair for each
+/// of its sites.
+pub(crate) type Checked = (Kind, u32, Vec<(Option<u64>, Option<u64>)>);
+
+/// The lab's state.
+#[derive(Resource)]
+pub(crate) struct Lab {
+    /// The bench's number.
+    pub(crate) bench: u8,
+    /// Bench 1's setting.
+    pub(crate) tyre: (Specimen, Ground, Sweep),
+    /// Bench 6's scene, and its size as a step of its sizes.
+    pub(crate) scene: (Kind, usize),
+    pub(crate) rig: Rig,
+    /// The last frames' times, oldest first.
+    pub(crate) frames: Vec<Frame>,
+    pub(crate) checked: Option<Checked>,
+    rebuild: bool,
+    /// Its bodies are drawn.
+    pub(crate) drawn: bool,
+}
+
+impl Lab {
+    /// The lab on bench 1, a sedan's tyre on dry asphalt swept through slip angle.
+    pub(crate) fn new() -> Self {
+        let mut lab = Self {
+            bench: 1,
+            tyre: Default::default(),
+            scene: (Kind::Crawlers, 0),
+            rig: Rig::Broken,
+            frames: Vec::new(),
+            checked: None,
+            rebuild: false,
+            drawn: false,
+        };
+        lab.build();
+        lab
+    }
+
+    /// Builds the bench afresh from its settings.
+    pub(crate) fn build(&mut self) {
+        let (specimen, ground, sweep) = self.tyre;
+        self.rig = if self.bench == 1 {
+            FlatTrack::new(specimen, ground, sweep).map(|r| Rig::Tyre(Box::new(r)))
+        } else {
+            Monster::new(self.scene.0, self.scene.1).map(|m| Rig::Monster(Box::new(m)))
+        }
+        .unwrap_or(Rig::Broken);
+        self.frames.clear();
+        self.drawn = false;
+    }
+
+    /// Does what a key asks; returns whether the bench must be built again.
+    pub(crate) fn act(&mut self, act: Act) -> bool {
+        match (act, &mut self.rig) {
+            (Act::Bench(n @ (1 | 6)), _) => {
+                let new = self.bench != n;
+                self.bench = n;
+                new
+            }
+            (Act::Rebuild, _) => true,
+            (_, Rig::Tyre(rig)) => {
+                match act {
+                    Act::Next => {
+                        self.tyre.0 = self.tyre.0.next();
+                        return true;
+                    }
+                    Act::Ground => {
+                        self.tyre.1 = self.tyre.1.next();
+                        rig.set_ground(self.tyre.1);
+                    }
+                    Act::Sweep => {
+                        self.tyre.2 = self.tyre.2.next();
+                        rig.set_sweep(self.tyre.2);
+                    }
+                    Act::Less | Act::More => rig.faster(act == Act::More),
+                    Act::Deflate | Act::Inflate => rig.inflate(act == Act::Inflate),
+                    Act::Puncture => rig.puncture(),
+                    Act::Wear => rig.wear(),
+                    _ => {}
+                }
+                false
+            }
+            (Act::Next, Rig::Monster(_)) => {
+                self.scene = (self.scene.0.next(), 0);
+                true
+            }
+            (Act::Less, Rig::Monster(_)) if self.scene.1 > 0 => {
+                self.scene.1 -= 1;
+                true
+            }
+            (Act::More, Rig::Monster(_)) if self.scene.1 + 1 < Kind::STEPS => {
+                self.scene.1 += 1;
+                true
+            }
+            (Act::Check, Rig::Monster(_)) => {
+                let (kind, step) = self.scene;
+                self.checked = Some((kind, kind.size(step), kind.determinism(step, CHECKED)));
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// One frame, timed.
+    pub(crate) fn frame(&mut self) {
+        let start = Instant::now();
+        let frame = match &mut self.rig {
+            Rig::Tyre(rig) => {
+                rig.frame();
+                let ms = start.elapsed().as_secs_f64() * 1e3;
+                Frame { traction: ms, total: ms }
+            }
+            Rig::Monster(m) => m.frame(),
+            Rig::Broken => Frame::default(),
+        };
+        self.frames.push(frame);
+        if self.frames.len() > WINDOW {
+            self.frames.remove(0);
+        }
+    }
+}
+
+/// The keys, each as an [`Act`].
+pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
+    for (key, act) in [
+        (KeyCode::Digit1, Act::Bench(1)),
+        (KeyCode::Digit6, Act::Bench(6)),
+        (KeyCode::Tab, Act::Next),
+        (KeyCode::BracketLeft, Act::Less),
+        (KeyCode::BracketRight, Act::More),
+        (KeyCode::KeyG, Act::Ground),
+        (KeyCode::KeyT, Act::Sweep),
+        (KeyCode::Minus, Act::Deflate),
+        (KeyCode::Equal, Act::Inflate),
+        (KeyCode::KeyP, Act::Puncture),
+        (KeyCode::KeyL, Act::Wear),
+        (KeyCode::KeyH, Act::Check),
+        (KeyCode::KeyR, Act::Rebuild),
+    ] {
+        if keys.just_pressed(key) && lab.act(act) {
+            lab.rebuild = true;
+        }
+    }
+}
+
+/// Builds the bench again when asked, clearing what was drawn.
+pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query<Entity, With<Drawn>>) {
+    if !lab.rebuild {
+        return;
+    }
+    for entity in &drawn {
+        commands.entity(entity).despawn();
+    }
+    lab.build();
+    lab.rebuild = false;
+}
+
+/// One frame, once the bench is drawn.
+pub(crate) fn step(mut lab: ResMut<Lab>) {
+    if lab.drawn {
+        lab.frame();
+    }
+}

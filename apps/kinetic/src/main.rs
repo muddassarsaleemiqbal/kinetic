@@ -31,6 +31,9 @@ enum Lab {
     /// The damage-and-wear monster scenes DW1–DW6: a collapse, a pile-up, a crane yard's year, a fleet wearing, fires,
     /// and all of them at once.
     Damage,
+    /// The tyres', tracks' and rails' benches (a flat-track tyre rig) and the traction monster scenes C2–C4: a dozer
+    /// and an excavator on their tracks, a freight train through its yard and tractors ploughing.
+    Traction,
 }
 
 impl Lab {
@@ -47,6 +50,7 @@ impl Lab {
                     Some("weather") => Some(Self::Weather),
                     Some("air-water") => Some(Self::AirWater),
                     Some("damage") => Some(Self::Damage),
+                    Some("traction") => Some(Self::Traction),
                     _ => None,
                 };
             }
@@ -78,6 +82,7 @@ fn main() -> AppExit {
         Some(Lab::Weather) => app.add_plugins(kn_lab_weather::WeatherLabPlugin),
         Some(Lab::AirWater) => app.add_plugins(kn_lab_air_water::AirWaterLabPlugin),
         Some(Lab::Damage) => app.add_plugins(kn_lab_damage::DamageLabPlugin),
+        Some(Lab::Traction) => app.add_plugins(kn_lab_traction::TractionLabPlugin),
         None => app.add_plugins(kn_shell::ScenePlugin),
     };
     if let Some(link) = agent {
