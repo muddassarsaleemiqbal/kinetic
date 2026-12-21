@@ -34,6 +34,8 @@ pub struct Ask {
     pub strict: bool,
     /// Where to write the JSON report.
     pub json: Option<String>,
+    /// Make each run panic once its scene is measured: the fault the forge must contain (plan 1.42).
+    pub inject: bool,
 }
 
 impl Default for Ask {
@@ -48,6 +50,7 @@ impl Default for Ask {
             check: false,
             strict: false,
             json: None,
+            inject: false,
         }
     }
 }
@@ -73,6 +76,7 @@ options:
   --check           run: also check each scene's hash on one thread and several
   --strict          run: a budget over fails the run
   --json FILE       run, hash: also write every report as JSON
+  --inject-panic    run: each run panics once measured, to show the fault contained and its crash report
 
 A scene is named in full (T1-trench), by its number (t1) or its word (trench); a design by its name (terrain).";
 
@@ -111,6 +115,7 @@ fn ask(args: &[String]) -> Result<Ask, String> {
             "--json" => a.json = Some(value("--json")?),
             "--check" => a.check = true,
             "--strict" => a.strict = true,
+            "--inject-panic" => a.inject = true,
             flag if flag.starts_with("--") => return Err(format!("unknown option {flag:?}")),
             pick => a.picks.push(pick.to_owned()),
         }

@@ -3476,6 +3476,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "kn-agent-host",
+ "kn-crash",
  "kn-lab-air-water",
  "kn-lab-damage",
  "kn-lab-machines",
@@ -3789,6 +3790,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-crash"
+version = "0.1.0"
+
+[[package]]
 name = "kn-drivetrain"
 version = "0.1.0"
 dependencies = [
@@ -3863,6 +3868,7 @@ dependencies = [
 name = "kn-forge"
 version = "0.1.0"
 dependencies = [
+ "kn-crash",
  "kn-stress",
  "rayon",
  "serde",

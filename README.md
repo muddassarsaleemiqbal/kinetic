@@ -30,6 +30,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-align` | Alignments shared by rail and road: exact arc-length straights, circular arcs and Euler clothoids in plan, parabolic vertical curves, stationed ramps for cant, and a point's projection. |
 | | `kn-agent` | The agent player's wire format (no Bevy, so `kn-play` builds in seconds). |
 | | `kn-save` | The save format: any `serde` value as exact, versioned bytes (full-state save and restore). |
+| | `kn-crash` | Crash reports: a panic anywhere writes a plain report, kept on the machine, for the next launch and the issue. |
 | physics | `kn-body` | Poses, spatial algebra, materials, mass properties, the body record, the step profiler. |
 | | `kn-structure` | Members, sections, joint loads and stress. |
 | | `kn-contact` | Broad and narrow phase, the contact set. |

@@ -18741,3 +18741,32 @@ both feet down, no step, but turned 10.0°; 18 cm still steps and falls.
 hanging side (§418). Walking over uneven ground is not done beyond the stairs and the 380 mm step (§468).
 
 **Estimates (no public source in hand):** the 0.75 share.
+
+## 470. Crash reports and contained faults, Phase 1's part (plan 1.42, plan §22.4) (2026-12-21)
+
+**Context.** Plan §22.4: "a fault in one system is contained and logged, never fatal. A crash report is written if it
+happens anyway, and every crash becomes a bug with a failing test"; plan 1.42's exit asks that "an injected fault is
+contained". The core already contains its numeric faults without panicking: a tree whose motion cannot be
+integrated is stopped where its substep began and put to sleep (`World::faults`), a non-finite drive or force is
+refused (`World::refused`), a network solve that fails keeps its last state and is counted, and the gate counts each.
+Nothing wrote a crash down, and a panic in one forge run ended the whole report.
+
+**Decision.** A new foundation crate `kn-crash` (rank 0, no dependencies): `install(dir, build, program)` sets a panic
+hook that writes each panic as a plain report (`crash-<unix seconds>-<n>.txt`: one line on what happened, the
+program, the build stamp, the UTC time, the thread, where, the message whole and the backtrace) before the usual
+message, names it on standard error, and remembers it (`last_written`); `newest(dir)` reads the latest back for the
+next launch's recovery card (`interface-screens.md` §3, built with the interface in Phase 2). Reports go to
+`KINETIC_REPORTS` if set, else `~/Library/Logs/Kinetic` on the Mac (`~/.local/state/kinetic/reports` elsewhere), and
+are never sent anywhere. The game installs it first thing in `main` with its build stamp; the forge too (it now has
+the same stamp, `build.rs`), and a contained run's fault names its report. Every panic is reported, contained or not,
+because every one is a bug. `kn-forge run <scenes> --inject-panic` makes each run panic once measured: each is
+reported as that run's fault beside its crash report, the next scene runs, and the forge exits 1.
+
+What stays for later, by design: restarting a vehicle's faulted system in play with a notification ("the trailer's
+lights stopped responding and were restarted", `interface-screens.md` §3) needs the game's vehicles and their
+systems (Phase 2–3); the core's side of it, a fault that stops one tree or one network and nothing else, is what the
+counters above already give.
+
+**Effect.** `kn-forge run m3 dw5 --inject-panic` (this VM): two runs, two faults, two reports in `KINETIC_REPORTS`,
+exit 1; a report reads back field for field (`kn-crash` tests), and the hook's own test panics a named thread and
+finds its report.

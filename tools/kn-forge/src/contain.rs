@@ -19,10 +19,15 @@ const STACK: usize = 8 << 20;
 /// The panic's message, when `f` panicked, or why its thread could not be started.
 pub fn contained<T: Send>(f: impl FnOnce() -> T + Send) -> Result<T, String> {
     // The scene is dropped with its thread's unwind, and nothing it touched is used again.
+    let before = kn_crash::last_written();
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new().name("kn-forge run".to_owned()).stack_size(STACK);
         match thread.spawn_scoped(scope, f) {
-            Ok(handle) => handle.join().map_err(|payload| message(payload.as_ref())),
+            Ok(handle) => handle.join().map_err(|payload| {
+                let report = kn_crash::last_written().filter(|p| Some(p) != before.as_ref());
+                let what = message(payload.as_ref());
+                report.map_or_else(|| what.clone(), |p| format!("{what} (crash report {})", p.display()))
+            }),
             Err(e) => Err(format!("could not start a thread for the run: {e}")),
         }
     })

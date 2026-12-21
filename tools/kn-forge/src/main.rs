@@ -3,5 +3,7 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // A panic, contained or not, leaves a report (plan §22.4), named on standard error and beside the run's fault.
+    kn_crash::install(kn_crash::default_dir(), kn_forge::STAMP, "kn-forge");
     kn_forge::cli::main(std::env::args().skip(1).collect())
 }

@@ -33,6 +33,7 @@ group tool uses foundation physics networks terrain traction machines airwater d
 
 # crate GROUP RANK
 kn-units foundation 0
+kn-crash foundation 0
 kn-agent foundation 0
 kn-save foundation 0
 kn-math foundation 1

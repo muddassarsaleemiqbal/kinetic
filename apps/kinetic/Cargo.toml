@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 bevy.workspace = true
+kn-crash.workspace = true
 kn-agent-host.workspace = true
 kn-lab-networks.workspace = true
 kn-lab-stress.workspace = true

@@ -49,7 +49,7 @@ fn run(ask: &Ask, hash_only: bool) -> Result<Vec<Report>, String> {
         }
     }
     let threads = rayon::current_num_threads();
-    println!("kn-forge: {} scene(s) at x{:?}, {threads} threads", scenes.len(), ask.scales);
+    println!("kn-forge {}: {} scene(s) at x{:?}, {threads} threads", crate::STAMP, scenes.len(), ask.scales);
     let mut out = Vec::new();
     for (family, scene) in scenes {
         let first = out.len();
@@ -77,7 +77,13 @@ fn one(family: &Family, scene: &str, scale: u32, ask: &Ask, hash_only: bool) -> 
     let measured = if hash_only {
         Ok(Some(Report { family: family.name, scene: scene.to_owned(), scale, frames: o.frames, ..Report::default() }))
     } else {
-        contained(|| (family.measure)(scene, &o))
+        contained(|| {
+            let r = (family.measure)(scene, &o);
+            if ask.inject {
+                inject(scene);
+            }
+            r
+        })
     };
     let mut report = match measured {
         Ok(Some(r)) => r,
@@ -107,6 +113,12 @@ fn one(family: &Family, scene: &str, scale: u32, ask: &Ask, hash_only: bool) -> 
     report
 }
 
+/// The injected fault: a panic in the middle of a run, which the forge must contain.
+#[expect(clippy::panic, reason = "the fault the forge injects on purpose, to show it contained (plan 1.42)")]
+fn inject(scene: &str) {
+    panic!("a fault injected into {scene} (--inject-panic)");
+}
+
 /// Adds to a scene's ×8 run its average over its ×1 run's, against the design's limit on that ratio.
 fn ratio(runs: &mut [Report]) {
     let base = runs.iter().find(|r| r.scale == 1).and_then(|r| r.average);
@@ -132,7 +144,7 @@ fn finish(ask: &Ask, runs: Result<Vec<Report>, String>) -> ExitCode {
         }
     };
     if let Some(path) = &ask.json {
-        let json = serde_json::json!({ "threads": rayon::current_num_threads(), "runs": runs });
+        let json = serde_json::json!({ "build": crate::STAMP, "threads": rayon::current_num_threads(), "runs": runs });
         match serde_json::to_string_pretty(&json)
             .map_err(|e| e.to_string())
             .and_then(|text| std::fs::write(path, text).map_err(|e| e.to_string()))

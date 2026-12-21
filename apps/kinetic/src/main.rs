@@ -56,6 +56,8 @@ impl Lab {
 }
 
 fn main() -> AppExit {
+    // A panic anywhere leaves a report on the Mac (plan §22.4), named on standard error.
+    kn_crash::install(kn_crash::default_dir(), STAMP, "kinetic");
     let agent = kn_agent_host::Link::from_args(std::env::args());
     let lab = Lab::from_args(std::env::args());
     let silent = std::env::var("KINETIC_SILENT").is_ok_and(|v| v == "1");

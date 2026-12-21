@@ -1,0 +1,11 @@
+[package]
+name = "kn-crash"
+version = "0.1.0"
+description = "Crash reports: a panic anywhere writes a plain report to disk, which stays on the machine (plan 22.4)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
