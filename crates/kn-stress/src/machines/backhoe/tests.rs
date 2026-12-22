@@ -112,3 +112,28 @@ fn its_breaker_breaks_a_slab() {
     println!("{r:.2?}, {rate:.1} blows a second at work");
     assert!((14.0..24.0).contains(&rate) && r.slab.1 > 20.0 && r.settled);
 }
+
+/// Its breaker pulled off at work: the machine's hose keeps the pump's pressure behind its spool, and nobody pushes the halves together. The
+/// lever tipped back lets it down to the tank, and they go.
+#[test]
+fn a_coupling_under_pressure_does_not_go_together() {
+    let mut b = machine();
+    b.tip(Function::Breaker, 1.0);
+    b.run(1.0);
+    assert!(!b.couple(), "it comes apart");
+    b.run(1.0);
+    b.tip(Function::Breaker, 0.0);
+    b.run(5.0);
+    let held = b.reading();
+    println!("{held:.2?}");
+    assert!(held.coupling.1 > 2_000.0 && held.breaker.1 == 0.0 && !b.couple());
+    b.tip(Function::Breaker, -1.0);
+    b.run(1.0);
+    b.tip(Function::Breaker, 0.0);
+    b.run(1.0);
+    println!("{:.2?}", b.reading());
+    assert!(b.couple());
+    b.tip(Function::Breaker, 1.0);
+    b.run(3.0);
+    assert!(b.reading().coupling.0 && b.reading().slab.1 > 0.0 && b.reading().settled, "{:.2?}", b.reading());
+}

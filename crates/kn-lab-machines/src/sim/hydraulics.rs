@@ -1,7 +1,9 @@
-//! Bench 4's log splitter and its backhoe loader: their keys.
+//! Bench 4's log splitter, its backhoe loader and its tail lift: their keys.
 
 use kn_stress::machines::backhoe::{Backhoe, Function};
 use kn_stress::machines::splitter::{Splitter, Wooden};
+use kn_stress::machines::tail_lift::TailLift;
+use kn_units::{Kilograms, Seconds};
 
 use super::Act;
 
@@ -68,6 +70,19 @@ fn pushed(lever: f64, way: f64, detent: f64) -> f64 {
     }
 }
 
+/// The breaker's lever: on or off, or with its hose apart and under pressure, back, which lets the hose down.
+fn work_breaker(b: &mut Backhoe) -> &'static str {
+    let (coupled, push) = b.reading().coupling;
+    let (to, word) = match b.lever(Function::Breaker).abs() > 0.0 {
+        true => (0.0, "the breaker's lever is let go"),
+        false if coupled => (1.0, "the breaker goes into the slab"),
+        false if push > 500.0 => (-1.0, "the breaker's lever goes back: its hose lets down"),
+        false => (1.0, "the breaker's lever goes on, and its hose fills"),
+    };
+    b.tip(Function::Breaker, to);
+    word
+}
+
 /// Does `act` to the backhoe loader and says what it did.
 pub(super) fn act_backhoe(act: Act, b: &mut Backhoe, note: &mut String) {
     let push = |b: &mut Backhoe, f: Function, way: f64, detent: f64| {
@@ -104,11 +119,12 @@ pub(super) fn act_backhoe(act: Act, b: &mut Backhoe, note: &mut String) {
             b.steer(if b.wheel() * way > 0.0 { 0.0 } else { way });
             if b.wheel().abs() > 0.0 { "the wheel is turned hard" } else { "the wheel is let go" }
         }
-        Act::Pump => {
-            let on = b.lever(Function::Breaker) > 0.0;
-            b.tip(Function::Breaker, if on { 0.0 } else { 1.0 });
-            if on { "the breaker stops" } else { "the breaker goes into the slab" }
-        }
+        Act::Pump => work_breaker(b),
+        Act::Reset => match (b.reading().coupling.0, b.couple()) {
+            (true, _) => "the breaker's coupling is pulled apart",
+            (_, true) => "the breaker's hose is coupled on again",
+            _ => "the coupling WILL NOT GO TOGETHER: its hose is under pressure",
+        },
         Act::Start => {
             b.throttle(true);
             "the hand throttle a step up"
@@ -127,6 +143,74 @@ pub(super) fn act_backhoe(act: Act, b: &mut Backhoe, note: &mut String) {
         Act::Unplug => {
             b.drain(10.0);
             "ten litres out of the tank"
+        }
+        _ => return,
+    };
+    word.clone_into(note);
+}
+
+/// What the tail lift is given to lift, kg.
+const LOADS: [f64; 4] = [0.0, 500.0, 850.0, 1_000.0];
+/// A battery nearly flat, and how much dust falls in its tank, kg.
+const FLAT: f64 = 0.02;
+const DUST: f64 = 2e-4;
+/// A night, s.
+const NIGHT: f64 = 12.0 * 3_600.0;
+
+/// The tail lift on the road, with what its keys start with.
+pub(super) fn tail_lift() -> Option<TailLift> {
+    TailLift::new(850.0, 1.0)
+}
+
+/// Does `act` to the tail lift and says what it did.
+pub(super) fn act_tail_lift(act: Act, t: &mut TailLift, note: &mut String) {
+    let word = match act {
+        Act::LoadUp | Act::LoadDown => {
+            let way = if act == Act::LoadUp { 1.0 } else { -1.0 };
+            t.press(if t.button() * way < 0.0 { 0.0 } else { way });
+            match t.button() {
+                b if b > 0.0 => "its up button is held",
+                b if b < 0.0 => "its down button is held",
+                _ => "its button is let go",
+            }
+        }
+        Act::ShiftUp | Act::ShiftDown => {
+            let at = LOADS.iter().position(|l| *l >= t.load()).unwrap_or(0);
+            let to = if act == Act::ShiftUp { at + 1 } else { at + LOADS.len() - 1 };
+            let load = LOADS.get(to % LOADS.len()).copied().unwrap_or(0.0);
+            if let Some(new) = TailLift::new(load, t.reading().charge) {
+                *t = new;
+            }
+            "another load, down on the road"
+        }
+        Act::Pump => {
+            if t.pump() {
+                "someone works the hand pump"
+            } else {
+                "the hand pump is let be"
+            }
+        }
+        Act::Unplug => {
+            if t.swap_cable() {
+                "an old thin cable to its battery"
+            } else {
+                "its right cable again"
+            }
+        }
+        Act::Nail => {
+            t.spill(Kilograms::new(DUST));
+            "a pinch of dust falls into its tank"
+        }
+        Act::Sharing => {
+            t.leave(Seconds::new(NIGHT));
+            "a night goes by"
+        }
+        Act::Start => {
+            let charge = if t.reading().charge > FLAT { FLAT } else { 1.0 };
+            if let Some(new) = TailLift::new(t.load(), charge) {
+                *t = new;
+            }
+            if charge < 1.0 { "a truck whose battery is FLAT" } else { "a truck with a full battery" }
         }
         _ => return,
     };

@@ -1,7 +1,8 @@
-//! Bench 4's log splitter and its backhoe loader on the panel.
+//! Bench 4's log splitter, its backhoe loader and its tail lift on the panel.
 
 use kn_stress::machines::backhoe::{Backhoe, Function};
 use kn_stress::machines::splitter::Splitter;
+use kn_stress::machines::tail_lift::TailLift;
 
 use super::Tone;
 
@@ -120,6 +121,49 @@ pub(super) fn backhoe_lines(b: &Backhoe) -> Vec<(String, Tone)> {
             ),
             if rate > 0.0 { Tone::Busy } else { Tone::Plain },
         ),
+        (
+            if r.coupling.0 {
+                "breaker's hose coupled on".to_owned()
+            } else {
+                format!("breaker's hose OFF, its coupling takes {:.0} N to push together", r.coupling.1)
+            },
+            if r.coupling.0 { Tone::Plain } else { Tone::Busy },
+        ),
         (format!("tank {tank:.0} L, {:.1} % air in it", 100.0 * air), if air > 0.02 { Tone::Bad } else { Tone::Plain }),
+    ]
+}
+
+pub(super) fn tail_lift_lines(t: &TailLift) -> Vec<(String, Tone)> {
+    let r = t.reading();
+    let (at, speed) = r.platform;
+    let (battery, motor, amps) = r.volts;
+    let (rpm, hot, tripped) = r.motor;
+    let (line, held) = r.oil;
+    let (open, silt) = r.valve;
+    // The solenoid moves the spool with 40 N to spare.
+    let stuck = silt > 40.0;
+    vec![
+        (
+            format!("bench 4, a truck's tail lift, {:.0} kg on it: {at:.2} m up, {:+.0} mm/s", t.load(), 1e3 * speed),
+            Tone::Good,
+        ),
+        (
+            format!("battery {battery:.1} V, {:.0} % charged; the motor {motor:.1} V, {amps:.0} A", 100.0 * r.charge),
+            if battery < 9.0 || r.charge < 0.05 { Tone::Bad } else { Tone::Plain },
+        ),
+        (
+            format!("motor {rpm:.0} rpm, {hot:.0} °C{}", if tripped { ", ITS THERMAL SWITCH OPEN" } else { "" }),
+            if tripped { Tone::Bad } else { Tone::Plain },
+        ),
+        (format!("pump {line:.0} bar, cylinders {held:.0} bar"), Tone::Plain),
+        (
+            format!(
+                "lowering valve {}, silt holds its spool with {silt:.0} N{}",
+                if open { "open" } else { "shut" },
+                if stuck { ": STUCK" } else { "" }
+            ),
+            if stuck { Tone::Bad } else { Tone::Plain },
+        ),
+        (format!("last came down at {:.0} mm/s", 1e3 * r.landed), Tone::Plain),
     ]
 }

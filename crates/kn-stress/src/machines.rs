@@ -16,6 +16,7 @@
 //! - [`split`]: DT-05 on tyres: an axle on a split-μ road through each kind of differential (bench 4's second station).
 //! - [`pto`]: bench 4's PTO station: DT-07's PTO, shear bolt and baler behind the 4.5 L diesel on its governor.
 //! - [`digger`]: a 20 t excavator worked by its engine, pump, valves and rams, digging T1's trench.
+//! - [`tail_lift`]: a truck's tail lift on a 12 V hydraulic power pack.
 //! - [`hoist`]: bench 3's hoist on a variable-frequency drive, its braking resistor and its brake.
 //! - [`offroad`]: a pickup through a part-time or a full-time transfer case, on snow, crossed humps and hills.
 //! - [`powertrain`]: an engine, converter, box and two axles to put in a vehicle in place of motors in its hubs.
@@ -55,6 +56,7 @@ pub mod splitter;
 pub mod stand;
 pub mod standby;
 pub mod starter;
+pub mod tail_lift;
 pub mod tanker;
 pub mod tractor;
 pub mod trouble;

@@ -23,6 +23,10 @@
 //! [`SectionalValve::regenerative`]: a bucket's dump, pushed on past dump, joins the rod end's oil to the pump's on its way to the cap, so
 //! the rod runs out at `Q / (A_A − A_B)`, twice as fast or more, with only the rod's own area to push with (Merritt, section 5.2).
 //!
+//! A section may have a **load check** in its pressure bridge ([`SectionalValve::checked`]): as its spool cracks open, the gallery is still
+//! below the load's pressure, and without the check the load falls back through the spool until the pump has caught up (Parker, *Mobile
+//! Hydraulic Valves*, "load hold check").
+//!
 //! The tank gallery is not the open-centre passage. A stack whose sections passed their return into the next one's
 //! pressure port vented each motor spool into the oil driving the sections downstream (core stress gate, round 8).
 
@@ -76,6 +80,9 @@ pub struct SectionalValve {
     leak: f64,
     #[serde(default)]
     fourth: Fourth,
+    /// Whether a load check keeps its ports' oil out of the gallery.
+    #[serde(default)]
+    checked: bool,
     spool: f64,
     /// The solenoids' command, −1 to 1: B, centre, A; −2 floats a section that can, 2 regenerates one that can.
     pub command: f64,
@@ -91,7 +98,19 @@ impl SectionalValve {
     #[must_use]
     pub fn new(terminals: [Node; 6], area: SquareMeters, centre: SquareMeters, fluid: Fluid) -> Self {
         let (vent, fourth) = ([1.0, 1.0], Fourth::None);
-        Self { terminals, area, centre, fluid, vent, leak: LEAK, fourth, spool: 0.0, command: 0.0, flows: [0.0; 5] }
+        Self {
+            terminals,
+            area,
+            centre,
+            fluid,
+            vent,
+            leak: LEAK,
+            fourth,
+            checked: false,
+            spool: 0.0,
+            command: 0.0,
+            flows: [0.0; 5],
+        }
     }
 
     /// The section with a proportional spool: its vents are notches that close over the first [`NOTCH`] of its travel,
@@ -120,6 +139,12 @@ impl SectionalValve {
     #[must_use]
     pub const fn regenerative(self) -> Self {
         Self { fourth: Fourth::Regenerative, ..self }
+    }
+
+    /// The section with a load check in its pressure bridge: no oil goes from a work port back into the gallery but past its seat.
+    #[must_use]
+    pub const fn checked(self) -> Self {
+        Self { checked: true, ..self }
     }
 
     /// How far it may go past the ends of its work travel: past −1 and past 1.
@@ -180,6 +205,15 @@ impl SectionalValve {
         ]
     }
 
+    /// Path `k`'s flow and slope with `drop` over its opening `area`. Joining its rod end's oil to the gallery's, a regenerative section
+    /// does so past its check.
+    fn through(&self, k: usize, area: f64, drop: f64) -> (f64, f64) {
+        let bridge = k == 1 || (k == 3 && self.spool <= 1.0);
+        let shut = self.checked && bridge && drop < 0.0;
+        let area = if shut { kn_math::det::min(area, self.area.value() * self.leak) } else { area };
+        orifice_flow(area, drop, self.fluid.density.value(), VALVE_TRANSITION)
+    }
+
     /// The spool's position, −1 to 1, and on to ±2 in a fourth position.
     #[must_use]
     pub fn spool(&self) -> f64 {
@@ -203,18 +237,18 @@ impl Element<f64> for SectionalValve {
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
-        let rho = self.fluid.density.value();
-        for (&(p, q), area) in PATHS.iter().zip(self.openings()) {
-            let (f, g) = orifice_flow(area, at(v, p) - at(v, q), rho, VALVE_TRANSITION);
+        for (k, (&(p, q), area)) in PATHS.iter().zip(self.openings()).enumerate() {
+            let (f, g) = self.through(k, area, at(v, p) - at(v, q));
             between(flows, jac, 6, (p, q), f, g);
         }
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
-        let rho = self.fluid.density.value();
-        for ((&(p, q), area), out) in PATHS.iter().zip(self.openings()).zip(&mut self.flows) {
-            *out = orifice_flow(area, at(v, p) - at(v, q), rho, VALVE_TRANSITION).0;
+        let mut flows = [0.0; 5];
+        for (k, ((&(p, q), area), out)) in PATHS.iter().zip(self.openings()).zip(&mut flows).enumerate() {
+            *out = self.through(k, area, at(v, p) - at(v, q)).0;
         }
+        self.flows = flows;
         let [least, most] = self.ends();
         let target = kn_math::det::clamp(self.command, least, most);
         let most = ctx.dt.value() / STROKE;

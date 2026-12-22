@@ -3,7 +3,7 @@
 
 use kn_net::fluid::{
     BreakerSpec, BurstValve, Check, Cylinder, HYDRAULIC_OIL as OIL, HydraulicHammer, Orifice, PilotCheck,
-    PriorityValve, Pump, Reducer, Relief, SectionalValve, SpoolCaps, Volume,
+    PriorityValve, Pump, QuickCoupling, Reducer, Relief, SectionalValve, SpoolCaps, Volume,
 };
 use kn_net::{Domain, Handle, Network, Node};
 use kn_units::{
@@ -25,6 +25,8 @@ const PILOT: (f64, f64) = (8.0, 30.0);
 const CAPS: (f64, f64, f64) = (0.004, 6.0, 18.0);
 /// The flow the lift's burst valve shuts at, L/min.
 const TRIP: f64 = 160.0;
+/// The breaker's quick coupling, a 3/4 in flat-faced one: the way through it and its poppets' faces, mm² (estimates of its class).
+const COUPLING: (f64, f64) = (120.0, 180.0);
 
 /// Which section of the bank.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +65,8 @@ pub(super) struct Circuit {
     pub(super) guard: Handle<BurstValve>,
     pub(super) check: Handle<PilotCheck>,
     pub(super) hammer: Handle<HydraulicHammer>,
+    /// What couples the breaker's hose to the machine's.
+    pub(super) coupling: Handle<QuickCoupling>,
     /// The hole in the lift's hose.
     pub(super) burst: Handle<Orifice>,
     pub(super) volumes: Vec<Handle<Volume>>,
@@ -129,7 +133,7 @@ pub(super) fn lay() -> Circuit {
     let [n1, n2, n3] = [0.05; 3].map(|v| l.node(v));
     let passage = SectionalValve::centre_for(CubicMetersPerSecond::new(FLOW * LPM), Pascals::from_bar(3.0), OIL);
     let mut section = |[c, n]: [Node; 2], [a, b]: [Node; 2], area: f64, kind: Function| {
-        let v = SectionalValve::new([c, n, bank, t, a, b], mm2(area), passage, OIL).blocked();
+        let v = SectionalValve::new([c, n, bank, t, a, b], mm2(area), passage, OIL).blocked().checked();
         let valve = l.net.add(match kind {
             Function::Lift => v.floating(),
             Function::Bucket => v.regenerative(),
@@ -152,16 +156,18 @@ pub(super) fn lay() -> Circuit {
     let guard = l.net.add(BurstValve::new([lifts, lift[0]], trip, Pascals::from_bar(6.0), OIL));
     let burst = l.net.add(Orifice::new(lift[0], t, SquareMeters::ZERO, OIL));
     let check = l.net.add(PilotCheck::new([leg[0], legs, leg[1]], 4.0, mm2(25.0), OIL));
-    let hammer = l.net.add(HydraulicHammer::new([breaker[0], t], BreakerSpec::LIGHT));
+    let tool = l.node(0.2);
+    let coupling = l.net.add(QuickCoupling::new([breaker[0], tool], mm2(COUPLING.0), mm2(COUPLING.1), OIL));
+    let hammer = l.net.add(HydraulicHammer::new([tool, t], BreakerSpec::LIGHT));
     let rams = [
         l.ram([left, right], [0.063, 0.032, 0.40], 900.0, 0.20),
         l.ram([lifts, lift[1]], [0.115, 0.060, 0.80], 5_000.0, 0.05),
         l.ram([bucket[0], bucket[1]], [0.100, 0.055, 0.70], 1_200.0, 0.10),
         l.ram([legs, leg[1]], [0.100, 0.050, 0.60], 2_500.0, 0.05),
     ];
-    let gauges = [p, bank, lifts, legs, breaker[0]];
+    let gauges = [p, bank, lifts, legs, tool];
     let (net, volumes) = (l.net, l.volumes);
-    Circuit { net, pumps, priority, steering, sections, rams, guard, check, hammer, burst, volumes, gauges }
+    Circuit { net, pumps, priority, steering, sections, rams, guard, check, hammer, coupling, burst, volumes, gauges }
 }
 
 /// Turning at `rate`, rad/s.

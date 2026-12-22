@@ -1,7 +1,9 @@
 //! Hydraulics' special valves and tools: steering first, a joystick's pilot stage, load holding, unloading, dividing, and a
-//! hammer.
+//! hammer; cylinders' end cushions and hoses' quick couplings.
 
 mod aerated;
+mod coupling;
+mod cushion;
 mod divider;
 mod hammer;
 mod holding;
@@ -11,6 +13,8 @@ mod splits;
 mod unloader;
 
 pub use aerated::AirInOil;
+pub use coupling::QuickCoupling;
+pub use cushion::Cushion;
 pub use divider::DividerSpool;
 pub use hammer::{BreakerSpec, HydraulicHammer};
 pub use holding::{BurstValve, PilotCheck};

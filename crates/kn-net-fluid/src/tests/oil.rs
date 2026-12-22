@@ -16,6 +16,8 @@ use crate::{
     Orifice, PilotCheck, PriorityValve, Pump, Reducer, Relief, SectionalValve, SpoolCaps, Unloader, Volume,
 };
 
+mod ends;
+
 const DT: f64 = 1.0 / 240.0;
 /// Litres a minute, m³/s.
 const LPM: f64 = 1.0 / 6e4;

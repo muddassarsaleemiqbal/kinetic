@@ -24,7 +24,7 @@ use kn_stress::machines::workshop::Workshop;
 
 use super::air::act_air;
 use super::hoist::act_hoist;
-use super::hydraulics::{act_backhoe, act_splitter};
+use super::hydraulics::{act_backhoe, act_splitter, act_tail_lift, tail_lift};
 use super::offroad::act_offroad;
 use super::standby::act_standby;
 use super::truck::{act_artic, act_car, act_truck};
@@ -52,7 +52,7 @@ pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 3;
 /// Bench 2's stations: the pair of sets, the site with standby power.
 const POWER_STATIONS: usize = 2;
 /// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO, the truck.
-pub(crate) const DRIVE_STATIONS: usize = 10;
+pub(crate) const DRIVE_STATIONS: usize = 11;
 /// Bench 5's stations: the cell lab, the crank rig, the wagons.
 pub(crate) const STORAGE_STATIONS: usize = 3;
 /// The time warps of the cell lab and the crank rig: real time, a minute a second, ten minutes a second.
@@ -85,7 +85,7 @@ pub(crate) fn build_motor(station: usize, demand: i8, model: Model) -> Option<Ri
 }
 
 /// Bench 4's station `k` past the dyno: the split-μ axle with differential `diff`, the PTO, the truck, the articulated one, the car on `gearing`, the
-/// towed compressor, the log splitter, the backhoe loader or the four-wheel drive.
+/// towed compressor, the log splitter, the backhoe loader, the four-wheel drive or the tail lift.
 pub(crate) fn build_drive(station: usize, diff: usize, limiter: Limiter, gearing: Gearing) -> Option<Rig> {
     match station {
         1 => SplitAxle::station(diff).map(|a| Rig::Split(Box::new(a))),
@@ -96,6 +96,7 @@ pub(crate) fn build_drive(station: usize, diff: usize, limiter: Limiter, gearing
         7 => Splitter::new().map(|s| Rig::Splitter(Box::new(s))),
         8 => Backhoe::new().map(|b| Rig::Backhoe(Box::new(b))),
         9 => Offroad::new(Case::PartTime, Ground::Snow, 0.18).map(|o| Rig::Offroad(Box::new(o))),
+        10 => tail_lift().map(|t| Rig::TailLift(Box::new(t))),
         _ => CarRig::new(gearing).map(|c| Rig::Car(Box::new(c))),
     }
 }
@@ -514,7 +515,8 @@ impl Lab {
                 | Rig::Air(_)
                 | Rig::Splitter(_)
                 | Rig::Backhoe(_)
-                | Rig::Offroad(_),
+                | Rig::Offroad(_)
+                | Rig::TailLift(_),
             ) => {
                 self.drive_station = (self.drive_station + 1) % DRIVE_STATIONS;
                 true
@@ -555,7 +557,7 @@ impl Lab {
                 self.gearing.name().clone_into(&mut self.note);
                 true
             }
-            (_, rig @ (Rig::Air(_) | Rig::Splitter(_) | Rig::Backhoe(_) | Rig::Offroad(_))) => {
+            (_, rig @ (Rig::Air(_) | Rig::Splitter(_) | Rig::Backhoe(_) | Rig::Offroad(_) | Rig::TailLift(_))) => {
                 act_power(act, rig, &mut self.note);
                 false
             }
@@ -586,13 +588,14 @@ impl Lab {
     }
 }
 
-/// Does `act` to bench 4's air and oil, its compressor, its splitter or its backhoe loader, or to its four-wheel drive.
+/// Does `act` to bench 4's air and oil, its compressor, its splitter, its backhoe loader or its tail lift, or to its four-wheel drive.
 fn act_power(act: Act, rig: &mut Rig, note: &mut String) {
     match rig {
         Rig::Air(s) => act_air(act, s, note),
         Rig::Splitter(s) => act_splitter(act, s, note),
         Rig::Backhoe(b) => act_backhoe(act, b, note),
         Rig::Offroad(o) => act_offroad(act, o, note),
+        Rig::TailLift(t) => act_tail_lift(act, t, note),
         _ => {}
     }
 }
@@ -630,6 +633,7 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Standby(s) => s.step(),
             Rig::Backhoe(b) => b.step(),
             Rig::Offroad(o) => o.step(),
+            Rig::TailLift(t) => t.step(),
             _ => return false,
         }
     }

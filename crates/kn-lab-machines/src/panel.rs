@@ -290,6 +290,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Standby(s) => standby::standby_lines(s),
         Rig::Backhoe(b) => hydraulics::backhoe_lines(b),
         Rig::Offroad(o) => offroad::lines(o),
+        Rig::TailLift(t) => hydraulics::tail_lift_lines(t),
         Rig::Cells(c) => stations::cell_lines(c, lab.warp()),
         Rig::Crank(c) => stations::crank_lines(c, lab.warp()),
         Rig::Wagons(p) => stations::wagon_lines(p),
@@ -426,7 +427,11 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
             "Tab station  - = speed  [ ] steer  P four wheels  H low range  J lock the rear  Up Down hill  N ground  U other case  Enter starter"
         }
         Rig::Backhoe(_) => {
-            "Tab station  - = lift  Up Down bucket  [ ] steer  J stabiliser  P breaker  Enter H throttle  N burst a hose  U drain"
+            "Tab station  - = lift  Up Down bucket  [ ] steer  J stabiliser  P breaker  X its coupling  Enter H throttle  \
+             N burst a hose  U drain"
+        }
+        Rig::TailLift(_) => {
+            "Tab station  - = down or up  Up Down load  P hand pump  Enter flat battery  U thin cable  N dust in its tank  H a night on"
         }
         Rig::Artic(_) => {
             "Tab station  - = accelerator  [ ] hill  J brakes  O the box's air  N a frosty night  B clutch brake"

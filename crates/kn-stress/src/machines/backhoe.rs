@@ -10,6 +10,8 @@
 //! - **Air in the oil.** With the tank low its suction draws air. The oil goes milky, the pump gives less, and the rams spring.
 //! - **The breaker** takes 50 to 80 L/min, less than the pump gives at full speed, so it is run with the engine let down; its point goes
 //!   into a slab of concrete and breaks its edge off piece by piece (`kn_impact::Breaking`).
+//! - **Its hose is on a quick coupling.** Pulled apart under pressure, the machine's half keeps it behind its shut spool, and no arm pushes
+//!   the halves together again until the lever has let it down.
 
 use core::f64::consts::PI;
 
@@ -18,7 +20,7 @@ use kn_engine::governor::Governor;
 use kn_impact::{Breaking, Point};
 use kn_net::fluid::{AirInOil, BreakerSpec, Joystick};
 use kn_net::{Node, PortDrive};
-use kn_units::{CubicMeters, CubicMetersPerSecond, Meters, Pascals, Seconds, SquareMeters};
+use kn_units::{CubicMeters, CubicMetersPerSecond, Meters, Newtons, Pascals, Seconds, SquareMeters};
 
 use super::specs::four_five;
 
@@ -50,6 +52,8 @@ const HOLE: f64 = 150e-6;
 /// The slab: its strength, Pa, thickness and how far in the point is set, m; and what setting the breaker anew takes, s.
 const SLAB: (f64, f64, f64) = (30e6, 0.20, 0.25);
 const RESET: f64 = 4.0;
+/// What a person pushes a coupling together with, both hands, N (estimate).
+const ARMS: f64 = 400.0;
 
 /// What the bench shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -74,6 +78,8 @@ pub struct BackhoeReading {
     pub tank: (f64, f64),
     /// The breaker's line, bar, its blows a second and the energy of each, J.
     pub breaker: (f64, f64, f64),
+    /// Whether its hose is coupled on, and the push it takes to couple it as its two halves stand, N.
+    pub coupling: (bool, f64),
     /// How deep its point is, m, and the concrete broken off, L.
     pub slab: (f64, f64),
     /// Whether every step's network has settled.
@@ -185,6 +191,16 @@ impl Backhoe {
             h.set_area(SquareMeters::new(hole));
         }
         self.burst
+    }
+
+    /// Pulls the breaker's coupling apart, or pushes it together as hard as a person can; says whether it is together.
+    pub fn couple(&mut self) -> bool {
+        let Some(c) = self.oil.net.get_mut(self.oil.coupling) else { return false };
+        if c.joined() {
+            self.lost += c.part().value();
+            return false;
+        }
+        c.join(Newtons::new(ARMS))
     }
 
     /// Lets `litres` out of the tank.
@@ -332,6 +348,7 @@ impl Backhoe {
         r.tank = (TANK.0 - 1e3 * self.lost, self.air.share());
         let (rate, energy) = net.get(self.oil.hammer).map_or((0.0, 0.0), |h| (h.rate().value(), h.struck().1.value()));
         r.breaker = (line, rate, energy);
+        r.coupling = net.get(self.oil.coupling).map_or((true, 0.0), |c| (c.joined(), c.takes().value()));
         r.slab = (self.slab.depth().value(), self.broken);
     }
 

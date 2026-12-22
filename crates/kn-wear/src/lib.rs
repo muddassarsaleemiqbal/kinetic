@@ -11,6 +11,7 @@
 //! - [`dirt`]: dirt in a circuit's oil, its ISO 4406 code, and the pump it grinds open.
 //! - [`filter`]: liquid and air filters loading with dirt until they restrict or bypass.
 //! - [`seal`]: a cylinder's seals wearing through their squeeze until oil passes them.
+//! - [`silt`]: fines packing round a spool that stands still, until it sticks.
 //! - [`contact`]: switching contacts eroding by Holm's arc law and welding on inrush.
 //! - [`clutch`]: dry clutches wearing from slip energy, their bite point moving.
 //! - [`lot`]: how the parts of a lot spread about their rated lives, each by its own number.
@@ -32,6 +33,7 @@ pub mod insulation;
 pub mod lot;
 pub mod oil;
 pub mod seal;
+pub mod silt;
 
 pub use bearing::{Bearing, BearingStage, Rolling};
 pub use brake::Pad;
@@ -48,6 +50,7 @@ pub use insulation::Insulation;
 pub use lot::Lot;
 pub use oil::Oil;
 pub use seal::Seal;
+pub use silt::Silt;
 
 #[cfg(test)]
 mod tests;

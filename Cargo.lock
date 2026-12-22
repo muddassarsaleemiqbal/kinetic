@@ -4077,6 +4077,7 @@ dependencies = [
  "kn-shell",
  "kn-storage",
  "kn-stress",
+ "kn-units",
  "libm",
 ]
 

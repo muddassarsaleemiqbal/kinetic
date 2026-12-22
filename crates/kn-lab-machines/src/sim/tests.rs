@@ -401,6 +401,7 @@ fn bench_fours_truck_goes_by_its_keys() {
     assert!(text.contains("8 breakers at"), "{text}");
     hydraulics(&mut lab);
     offroad(&mut lab);
+    tail_lift(&mut lab);
     assert!(lab.act(Act::NextStation));
     assert_eq!(lab.drive_station, 0, "round to the dyno");
 }
@@ -446,6 +447,49 @@ fn hydraulics(lab: &mut Lab) {
     run(lab, 600);
     let Rig::Backhoe(b) = &lab.rig else { panic!("the ninth station is the backhoe") };
     assert!(b.reading().slab.1 > 10.0, "{:?}", b.reading());
+    let press = |lab: &mut Lab, act: Act, says: &str| {
+        lab.act(act);
+        run(lab, 120);
+        assert!(lab.note.contains(says), "{}", lab.note);
+    };
+    press(lab, Act::Reset, "pulled apart");
+    press(lab, Act::Pump, "let go");
+    press(lab, Act::Reset, "WILL NOT GO TOGETHER");
+    press(lab, Act::Pump, "lets down");
+    press(lab, Act::Pump, "let go");
+    press(lab, Act::Reset, "coupled on again");
+}
+
+/// Bench 4's tail lift lifts its load, holds it, is locked up by a night's silt, and is pumped up by hand on a flat battery, by its keys.
+fn tail_lift(lab: &mut Lab) {
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    lab.act(Act::LoadUp);
+    run(lab, 480);
+    assert!(text(lab).contains("a truck's tail lift, 850 kg"), "{}", text(lab));
+    lab.act(Act::LoadDown);
+    assert!(lab.note.contains("let go"));
+    let up = |lab: &Lab| {
+        let Rig::TailLift(t) = &lab.rig else { panic!("the eleventh station is the tail lift") };
+        t.reading().platform.0
+    };
+    let held = up(lab);
+    assert!(held > 0.9, "{held}");
+    (0..5).for_each(|_| assert!(!lab.act(Act::Nail)));
+    lab.act(Act::Sharing);
+    lab.act(Act::LoadDown);
+    run(lab, 240);
+    assert!(text(lab).contains("STUCK") && (up(lab) - held).abs() < 0.03, "{}", text(lab));
+    lab.act(Act::ShiftDown);
+    lab.act(Act::Start);
+    assert!(lab.note.contains("FLAT"));
+    lab.act(Act::LoadUp);
+    run(lab, 240);
+    let flat = up(lab);
+    lab.act(Act::Pump);
+    run(lab, 600);
+    assert!(up(lab) > flat, "{flat} {}", text(lab));
 }
 
 /// Bench 4's four-wheel drive spins its rear wheels on snow, and climbs with all four, by its keys.

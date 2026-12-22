@@ -49,8 +49,8 @@ pub use leak::Leak;
 pub use liquid::{COOLANT, DIESEL, Fluid, HYDRAULIC_OIL};
 pub use motor::HydraulicMotor;
 pub use oil::{
-    AirInOil, BreakerSpec, BurstValve, DividerSpool, HydraulicHammer, Joystick, PilotCheck, PriorityValve, Reducer,
-    SpoolCaps, Unloader,
+    AirInOil, BreakerSpec, BurstValve, Cushion, DividerSpool, HydraulicHammer, Joystick, PilotCheck, PriorityValve,
+    QuickCoupling, Reducer, SpoolCaps, Unloader,
 };
 pub use orifice::Orifice;
 pub use pump::Pump;

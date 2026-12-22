@@ -99,6 +99,8 @@ pub struct Check {
     terminals: [Node; 2],
     cracking: Pascals,
     slope: f64,
+    /// What gets past it shut, m³/(s·Pa).
+    leaks: f64,
     flow: CubicMetersPerSecond,
 }
 
@@ -106,12 +108,20 @@ impl Check {
     /// A check valve cracking at `cracking` that passes `rated` flow at a further 1 bar.
     #[must_use]
     pub fn new(inlet: Node, outlet: Node, cracking: Pascals, rated: CubicMetersPerSecond) -> Self {
-        Self { terminals: [inlet, outlet], cracking, slope: rated.value() / 1e5, flow: CubicMetersPerSecond::ZERO }
+        let slope = rated.value() / 1e5;
+        Self { terminals: [inlet, outlet], cracking, slope, leaks: LEAKAGE, flow: CubicMetersPerSecond::ZERO }
+    }
+
+    /// The same with a poppet on a seat that is to hold a load: makers allow it some five drops a minute, 0.25 cm³ at 210 bar.
+    #[must_use]
+    pub const fn seated(mut self) -> Self {
+        self.leaks = 2e-16;
+        self
     }
 
     fn law(&self, dp: f64) -> (f64, f64) {
         let (open, d) = knee(dp - self.cracking.value());
-        (self.slope * open + LEAKAGE * dp, self.slope * d + LEAKAGE)
+        (self.slope * open + self.leaks * dp, self.slope * d + self.leaks)
     }
 
     /// The flow it passes.

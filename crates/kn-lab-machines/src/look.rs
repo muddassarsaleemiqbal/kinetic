@@ -102,7 +102,8 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
         | Rig::Air(_)
         | Rig::Splitter(_)
         | Rig::Backhoe(_)
-        | Rig::Offroad(_) => drive_dials(&lab.rig, &mut out),
+        | Rig::Offroad(_)
+        | Rig::TailLift(_) => drive_dials(&lab.rig, &mut out),
         Rig::Scene(s) => scene_dials(s, &mut out),
         Rig::Broken => {}
     }
@@ -219,6 +220,11 @@ fn drive_dials(rig: &Rig, out: &mut Vec<Dial>) {
             for (w, slip) in o.wheels().into_iter().zip(r.spins) {
                 out.push(Dial { rpm: w, tone: if slip.abs() > 0.8 { Tone::Bad } else { Tone::Plain } });
             }
+        }
+        Rig::TailLift(t) => {
+            // Its pack's motor, red where its thermal switch has it off.
+            let (rpm, _, tripped) = t.reading().motor;
+            out.push(Dial { rpm, tone: if tripped { Tone::Bad } else { Tone::Good } });
         }
         Rig::Artic(a) => {
             let r = a.reading();

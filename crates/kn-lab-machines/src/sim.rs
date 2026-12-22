@@ -24,6 +24,7 @@ use kn_stress::machines::split::SplitAxle;
 use kn_stress::machines::splitter::Splitter;
 use kn_stress::machines::standby::Standby;
 use kn_stress::machines::starter::{Model, MotorStart};
+use kn_stress::machines::tail_lift::TailLift;
 use kn_stress::machines::tractor::Tractor;
 use kn_stress::machines::trouble::{Trouble, TroubledEngine};
 use kn_stress::machines::truck::TruckRig;
@@ -160,6 +161,8 @@ pub(crate) enum Rig {
     Backhoe(Box<Backhoe>),
     /// Bench 4's four-wheel drive.
     Offroad(Box<Offroad>),
+    /// Bench 4's tail lift.
+    TailLift(Box<TailLift>),
     /// Bench 5's cell lab.
     Cells(Box<CellLab>),
     /// Bench 5's crank rig.

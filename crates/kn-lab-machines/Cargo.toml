@@ -16,6 +16,7 @@ kn-physics.workspace = true
 kn-shell.workspace = true
 kn-storage.workspace = true
 kn-stress.workspace = true
+kn-units.workspace = true
 libm.workspace = true
 
 [lints]

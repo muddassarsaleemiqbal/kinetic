@@ -26244,3 +26244,28 @@ stands some hundredths of a millimetre high or low by it. **Left.** The worn S10
 
 **Also.** §776's cooler slow cylinder leaves less water in the blown gasket's bench (`trouble`): 0.34 to 0.87 L by where the crank stops, where its test
 asked for half a litre at every stop. It asks for 0.3 L.
+
+## 718. A truck's tail lift, cushioned ends, quick couplings, load checks and silt (`kn_stress::machines::tail_lift`; `kn_net_fluid::{Cushion, QuickCoupling}`; `kn_wear::Silt`; `docs/catalogue/hydraulics.md`) (2026-12-22)
+
+**Context.** The hydraulics catalogue's simulation lines name five things nothing built: a cylinder's end cushion, pressure trapped in a quick coupling, a 12 V power
+pack with its hand pump, a spool stuck by silt, and a section's load check.
+
+**Decision.**
+- **A cushion** is an orifice whose area the piston's own travel closes, with a check back in. What stops the load is its chamber's pressure, not a spring at the
+  end of a stroke.
+- **A quick coupling** is a way that is there or not. What it takes to push together is its poppets' area on what its two hoses hold, so nothing says "stuck": an arm
+  has 400 N.
+- **A section's load check** (`SectionalValve::checked`) came out of that. A breaker let go lost its line's 200 bar back through its closing spool into the
+  gallery, as a raised lift would have sagged; a bank has a check in each section's bridge for that. The regenerative position joins past it.
+- **Silt** (Moog's test of clearances held under pressure): fines pack round a spool that stands still under pressure, by the square root of time, and hold it with
+  friction; the solenoid's spare push breaks it loose or does not. Moving wipes it clean.
+- **The pack's motor** is a series machine behind a solenoid contactor on the truck's battery and cable: what a thin cable or a flat battery does is Ohm's law.
+- **A battery** can be made part-charged (`Battery::charged_to`), and a check valve seated (`Check::seated`): the old leak let the platform sink in minutes.
+
+**Checked.** 5 t at 0.2 m/s runs into its cap at speed with no cushion, and at 12 mm/s with one, at 56 bar. 0.85 t goes up a metre in 7.7 s at 203 A, stands a night, comes
+down onto the road at 0.05 m/s and trips its motor after 29 lifts end to end. A dirty tank and a night lock its valve. On a flat battery the hand pump raises it. The
+backhoe's breaker, uncoupled at work, holds 130 bar in its hose and takes 2.4 kN to couple; with its lever tipped back it takes 110 N.
+
+**Shown** on machines bench 4: the eleventh station, and `X` on the backhoe's.
+
+**Left.** A hose in the sun that swells its oil, a coupling worn to weeping, a platform that tilts to the road.

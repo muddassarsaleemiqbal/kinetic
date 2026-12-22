@@ -51,6 +51,13 @@ impl Battery {
         }
     }
 
+    /// The same with `share` of its charge left, 0 to 1.
+    #[must_use]
+    pub fn charged_to(mut self, share: f64) -> Self {
+        self.charge = self.capacity * kn_math::det::clamp(share, 0.0, 1.0);
+        self
+    }
+
     /// The open-circuit voltage now.
     #[must_use]
     pub fn emf(&self) -> Volts {
