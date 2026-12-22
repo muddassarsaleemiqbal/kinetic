@@ -20303,3 +20303,57 @@ within 0.1 %, and the unlocked twin's load within 0.5 % at every step after that
 starting from nothing). An arm pushed to 1.4 of the 1.5 times its weight it is held for stays; past that it is free one step
 later and falls with a twin that was never locked. **Left:** locking a loop as a group; a blow past the hold moves nothing
 in the one step it finds the joint locked, which contact proximity's full-detail pin keeps from mattering.
+
+## 524. A body on its mounts is one joint that keeps each mount; an engine's block hangs from them and is shaken by its pistons (plan 1.18) (2026-12-22)
+
+**Context.** Plan 1.18's mounts were left out (§214, §218) for want of a six-axis joint; §126 has since built it. A bushing
+is six springs along one set of axes, so several mounts could only be summed into it by the designer, without their
+coupling and with their stops guessed.
+
+**Decision, the joint.** `World::add_mounting(parent, child, &Mounting)` hangs a body on any set of `Mount`s (each a place,
+axes, stiffness, damping, free travel and snubber). It is the bushing's one tree joint, placed at the mounts' elastic
+centre along their principal axes (`kn-articulation` `mounts.rs`), but its force is each mount's own at its own stretch: a
+mount off the centre couples travel with turn, and a mount meets its stop at its own travel, whatever heave and roll bring
+it there. `World::mount_forces` reads what each carries and where. No row is added and nothing changes for other joints.
+
+**Decision, the engine.** `kn_engine`'s `Wrench` gains the rocking couples (`pitch`, `yaw`): the pistons' forces weighted by
+their places along the crank, the crank-turning half of the primary cancelled by the counterweights as in the force.
+Balance shafts cancel the second-order force and the primary couple, what such shafts are fitted for. The wrench is now the
+mean over the step's angle, not the value at its start: an inline four's second order passes half the step's rate at
+3,600 rpm, and read at an instant at 7,200 rpm it stood still as a steady push of its whole amplitude. `kn_couple_machines::EngineBlock`
+pushes the block with it; the roll needs nothing, as the crank's hinge gives the block its drive's opposite.
+
+**Fault found: a snubber gave energy.** A Runge-Kutta step taken across a snubber's edge reads its force on one side at some
+stages and on the other at the rest. A tonne thrown between an undamped bushing's stops of 3 to 30 MN/m, the stiffness of
+real ones, had gained 7 to 18 % of its energy after 2 s. A step now ends where a snubber is met or left (`meeting.rs`,
+from the joint's rates and last accelerations), one more step each time. The gain is gone (below 0.1 %).
+
+| Undamped, 60 speeds from 0.02 to 1.2 m/s, 2 s: most kinetic energy over the start's | Before | Now |
+|---|---|---|
+| Bushing, stops of 3 / 10 / 30 / 100 MN/m | 1.07 / 1.11 / 1.18 / 1.05 | 1.00 |
+| Bushing, stops of 1 / 10 GN/m | 1.22 / 2.26 | 1.00 / 1.06 |
+
+**Rejected.** An implicit term for the mounts' snubbers, as the bushing's have: without the block between travel and turn it
+sent part of a corner's blow elsewhere, and a tonne knocking on four stops of 30 MN/m took 3.5 times its energy. A mount's
+stop is resolved instead, by steps of half a radian of its swing while it is engaged, and none is taken stiffer than makes
+32 such steps in a substep (a body then sinks a micron into it for each `g`). A compliant external row a stop: rows in
+every step for something rarely met. Summing the mounts into a bushing alone: exact only for a symmetric set in pure
+motions.
+
+**Checks.**
+
+| Case | Result | Hand |
+|---|---|---|
+| Three unequal mounts off the centre of mass, each one's load | within 0.1 % of the weight | lever rule |
+| Unequal front and back springs: both heave-pitch modes | period within 0.4 %, 2 % strays to the other mode | the 2 × 2's |
+| Two mounts, sag 3 mm and roll 4 mm against stops at 5 mm | 5.033 mm | 5.032 mm |
+| ENG-06, a four's 4,046 N at 50 Hz through 10 Hz mounts | 161.4 N | 160.7 N (Den Hartog's 188.4 N times the step's own 0.853) |
+| ENG-06, inline three's couple at 3,000 rpm | 676.9 N·m | `½ √3 m r ω² s` |
+| The 4.5 L diesel holding 300 N·m, its mean lean | within 2 % | torque over the mounts' roll stiffness |
+
+**Seen.** `--lab machines`, bench 1, Tab: the diesel as a four, a three or a six on mounts of 6 to 36 Hz, started, run up,
+loaded and stopped by hand, its lean drawn 20 times over.
+
+**Left.** A vee's facing cylinders are taken abreast (their rod-width offset rocks a real V8 slightly). A mount's stiffness
+does not rise with frequency, as a hydraulic mount's does. A tick at 240 Hz follows a mount's force at 50 Hz to 15 %, its
+impulse exactly. The machine scenes M1 to M5 keep their cranks on fixed stands.

@@ -68,7 +68,7 @@ Machines attach to `kn-physics` strictly through `kn-couple-machines` using exis
 | U-joints, CV joints | `CouplingDesc` with a variable (Hooke) or unit ratio between leaf hinges, never loop joints | Keeps every driveline shaft exempt from step splitting (`machines-drivetrain.md` §1.1) |
 | Overrunning freewheels, parking pawls, shaft backlash stops | `ExternalRow::Unilateral` (`ω_a − ω_b ≤ 0`), and a lash deadband with a side bit | Drives cleanly one way / cushions lash deadband without artificial springs |
 | Compliant shafts, dual-mass flywheels | `Compliance` / `ExternalRow::Compliant` | Real torsional shuffle; stiff stub shafts rigid (an explicit 25,000 N·m/rad stub diverges) |
-| 6-DOF engine mounts (`M-MOUNT`), suspension bushes | **A 6-DOF compliant (bushing) joint, not yet in `kn-articulation`** (it has Fixed, Hinge, Slider and Ball; `Compliance` covers those) | Engine roll kick and cold-start shudder; without the joint a block on mounts is a loop of 9–12 soft rows |
+| 6-DOF engine mounts (`M-MOUNT`), cab mounts, suspension bushes | `JointKind::Bushing`, one tree joint; several placed mounts as one by `World::add_mounting`, each with its own stops (built: `docs/decisions.md` §126, §524) | Engine roll kick, cold-start shudder, shaking passed to the frame mount by mount (`World::mount_forces`) |
 | Fuel burn & liquid tank slosh (`tank_liquid`) | `World::set_body_payload` (carried contents, as terrain's bucket soil and air-water's floodwater) + `World::apply_force` (modal slosh) | Live CoM shift & braking surge without rigid-body liquid particles |
 
 ### 2.2 Coupling to the networks (`kn-net-*`) and 240 Hz step schedule

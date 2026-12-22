@@ -206,3 +206,31 @@ fn a_world_with_a_bushing_restores_bit_for_bit() {
         assert!(w.velocity(cube) == back.velocity(cube), "step {step}");
     }
 }
+
+/// A tonne of steel thrown at 2 cm/s to 1 m/s between an undamped bushing's snubbers of 3 to 100 MN/m, 4 mm either
+/// way, knocks for 2 s and never moves faster than it was thrown, within 0.1 %. Before its steps ended where a snubber
+/// is met (`kn-articulation`, `meeting.rs`) it took up to 18 % more energy than it had.
+#[test]
+fn a_bushings_snubbers_give_no_energy() {
+    for ks in [3e6, 1e7, 3e7, 1e8] {
+        let mut b = bushing([1e5; 3], 0.0, [1e5; 3], 0.0);
+        b.snubber.travel = [Meters::new(4e-3); 3];
+        b.snubber.linear = [NewtonsPerMeter::new(ks); 3];
+        for v in [0.02, 0.05, 0.11, 0.23, 0.4, 0.62, 1.0] {
+            let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+            let small = Shape::cuboid(DVec3::splat(0.1));
+            let anchor = w.add_body(&BodyDesc::fixed(small, Material::STEEL, Pose::at(DVec3::Y * 3.0))).unwrap();
+            let shape = Shape::cuboid(DVec3::new(0.8, 0.4, 0.4));
+            let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::IDENTITY);
+            desc.velocity = DVec3::Y * v;
+            let block = w.add_body(&desc).unwrap();
+            let joint = joint_here(&w, JointKind::Bushing(b), anchor, block, DVec3::ZERO, DVec3::X);
+            w.add_joint(anchor, block, &joint).unwrap();
+            for _ in 0..480 {
+                w.step();
+                let now = w.velocity(block).unwrap().0.length_squared() / (v * v);
+                assert!(now < 1.001, "{ks:.0e} N/m, thrown at {v} m/s: {now:.4} of its energy");
+            }
+        }
+    }
+}

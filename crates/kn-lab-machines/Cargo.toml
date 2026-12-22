@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 bevy.workspace = true
 kn-couple-machines.workspace = true
+kn-math.workspace = true
+kn-physics.workspace = true
 kn-shell.workspace = true
 kn-storage.workspace = true
 kn-stress.workspace = true

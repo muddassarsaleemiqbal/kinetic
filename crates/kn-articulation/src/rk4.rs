@@ -270,6 +270,9 @@ impl Tree {
         let mut left = h;
         while left > 0.0 {
             let dt = self.step_length(h, left, (&leaves, &children));
+            // A step ends where a bushing's snubber is met (`meeting.rs`).
+            let least = kn_math::det::min(h / f64::from(MAX_STEPS), dt);
+            let dt = self.next_meeting(statics, dt).map_or(dt, |met| kn_math::det::max(met, least));
             // A large free tree's single step runs branch by branch, bit for bit the same (`dynamics/branches.rs`).
             // A step it declines or that fails is left at its start for the serial path, with the same `dt`.
             // A bushing's slide is the serial path's alone, and so is a tree with a joint moved by its end rate, which

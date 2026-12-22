@@ -3993,6 +3993,8 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "kn-couple-machines",
+ "kn-math",
+ "kn-physics",
  "kn-shell",
  "kn-storage",
  "kn-stress",

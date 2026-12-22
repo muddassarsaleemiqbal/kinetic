@@ -110,6 +110,13 @@ impl Geometry {
         0.5 * self.stroke
     }
 
+    /// The cylinders' spacing along the crank, m: 1.2 bores, between a siamesed block's 1.15 and a wet-linered one's 1.3
+    /// (`docs/design/builder-families.md`, the engine family's `k_s`).
+    #[must_use]
+    pub fn spacing(&self) -> f64 {
+        1.2 * self.bore
+    }
+
     /// Piston area `A_p`, m².
     #[must_use]
     pub fn piston_area(&self) -> f64 {

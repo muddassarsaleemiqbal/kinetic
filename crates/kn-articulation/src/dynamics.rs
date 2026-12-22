@@ -462,7 +462,11 @@ fn bushing(
     };
     let JointKind::Bushing(b) = desc.kind else { return (tau, armature) };
     let rates = if steps.0 > 0.0 { (slide.rate0, link.rk.qd0) } else { (slide.rate, link.qd) };
-    let ((slide_tau, slide_arm), (turn_tau, turn_arm)) = crate::slide::forces(&b, (travel, rot), rates, pf, steps);
+    let ((slide_tau, slide_arm), (turn_tau, turn_arm)) = if slide.mounts.is_empty() {
+        crate::slide::forces(&b, (travel, rot), rates, pf, steps)
+    } else {
+        crate::mounts::forces(&slide.mounts, (travel, rot), rates, pf, steps)
+    };
     slide.tau = slide_tau;
     slide.armature = slide_arm;
     slide.turn_armature = turn_arm;

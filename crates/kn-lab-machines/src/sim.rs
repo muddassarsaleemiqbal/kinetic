@@ -11,6 +11,7 @@ use kn_stress::machines::cells::CellLab;
 use kn_stress::machines::cold::{ColdSettings, ColdStart};
 use kn_stress::machines::crank::CrankRig;
 use kn_stress::machines::farm::{Farm, Sharing};
+use kn_stress::machines::mounted::{Build, MountedEngine};
 use kn_stress::machines::pto::PtoRig;
 use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
 use kn_stress::machines::split::SplitAxle;
@@ -40,7 +41,7 @@ const LARGEST: usize = 8;
 pub(crate) enum Act {
     /// A bench by its number.
     Bench(u8),
-    /// The day a step colder or warmer (bench 1).
+    /// The day a step colder or warmer, or the engine's mounts softer or stiffer (bench 1).
     Colder,
     Warmer,
     /// One battery or two (bench 1).
@@ -59,9 +60,11 @@ pub(crate) enum Act {
     /// A group step up or down under load (bench 4).
     ShiftUp,
     ShiftDown,
-    /// The next station (benches 3, 4 and 5).
+    /// Open the hand throttle or shut it (bench 1's mounted engine).
+    Throttle,
+    /// The next station (benches 1, 3, 4 and 5).
     NextStation,
-    /// Start the motor (bench 3); engage or brake the PTO (bench 4); the cell lab's next duty, the rig's crank (bench 5).
+    /// Turn the mounted engine's key (bench 1); start the motor (bench 3); engage or brake the PTO (bench 4); the cell lab's next duty, the rig's crank (bench 5).
     Start,
     /// Jam the baler's rotor, or free it (bench 4).
     Jam,
@@ -89,6 +92,8 @@ pub(crate) enum Act {
 pub(crate) enum Rig {
     /// Bench 1.
     Cold(Box<ColdStart>),
+    /// Bench 1's engine on its mounts.
+    Mounted(Box<MountedEngine>),
     /// Bench 2.
     Farm(Box<Farm>),
     /// Bench 3's motor starts.
@@ -119,6 +124,11 @@ pub(crate) struct Lab {
     /// The bench's number, 1 to 6.
     pub(crate) bench: u8,
     pub(crate) cold: ColdSettings,
+    /// Bench 1's station (the cold start, the engine on its mounts), which engine that is, and its mounts, an index
+    /// into `stations::HEAVES`.
+    pub(crate) engine_station: usize,
+    pub(crate) mounted: Build,
+    pub(crate) mounts: usize,
     pub(crate) sharing: Sharing,
     /// Bench 2's load, tenths of a set's rating; bench 4's, tenths of the plough's.
     pub(crate) farm_load: u8,
@@ -156,6 +166,9 @@ impl Lab {
         let mut lab = Self {
             bench: 1,
             cold: ColdSettings::default(),
+            engine_station: 0,
+            mounted: Build::FourBare,
+            mounts: 1,
             sharing: Sharing::Droop,
             farm_load: 0,
             dyno_load: 10,
@@ -182,6 +195,7 @@ impl Lab {
     /// Builds the bench afresh from its settings.
     pub(crate) fn build(&mut self) {
         self.rig = match self.bench {
+            1 if self.engine_station == 1 => stations::build_mounted(self.mounted, self.mounts),
             1 => ColdStart::new(self.cold).map(|c| Rig::Cold(Box::new(c))),
             2 => Farm::pair().map(|mut f| {
                 f.set_sharing(self.sharing);
@@ -371,7 +385,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         (KeyCode::KeyN, Act::Nail),
         (KeyCode::KeyF, Act::Barrier),
         (KeyCode::KeyX, Act::Reset),
-        (KeyCode::KeyT, Act::Warp),
+        (KeyCode::KeyT, if bench == 1 { Act::Throttle } else { Act::Warp }),
         (KeyCode::KeyO, Act::Open),
         (KeyCode::KeyH, Act::Sharing),
         (KeyCode::ArrowUp, Act::ShiftUp),

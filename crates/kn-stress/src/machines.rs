@@ -4,6 +4,7 @@
 //!
 //! - [`specs`]: the reference machines, copies of the validated cases'.
 //! - [`cold`]: bench 1's cold start (battery, starter and the 4.5 L diesel; the intake's air from `kn-atmo`).
+//! - [`mounted`]: bench 1's engine on its mounts: a three, four or six rocking and shaking its block on rubber.
 //! - [`farm`]: bench 2's gensets: block loads, synchronising and load sharing on `kn-net-ac`.
 //! - [`axle`]: bench 3's e-axle: EM-05's machine and inverter off the EV pack on an inertia dyno.
 //! - [`starter`]: bench 3's motor starts (direct on line, star–delta, soft starter, VFD) and a lost phase.
@@ -25,6 +26,7 @@ pub mod cold;
 pub mod crank;
 pub mod farm;
 pub mod field;
+pub mod mounted;
 pub mod pto;
 pub mod scenes;
 pub mod specs;

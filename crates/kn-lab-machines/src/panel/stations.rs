@@ -1,10 +1,11 @@
-//! The panel's lines for benches 3 and 5, and bench 4's split-μ axle and PTO.
+//! The panel's lines for bench 1's engine on its mounts, benches 3 and 5, and bench 4's split-μ axle and PTO.
 
 use kn_couple_machines::{Loss, PowerBalance};
 use kn_storage::pack::Contactors;
 use kn_stress::machines::axle::{Axle, Region};
 use kn_stress::machines::cells::CellLab;
 use kn_stress::machines::crank::{CRANK_SECONDS, CrankRig, Load};
+use kn_stress::machines::mounted::MountedEngine;
 use kn_stress::machines::pto::PtoRig;
 use kn_stress::machines::split::{self, MU, SPUN, SplitAxle};
 use kn_stress::machines::starter::{MotorStart, Run};
@@ -22,6 +23,35 @@ fn books(b: &PowerBalance) -> String {
         b.stored.value() / 1e3,
         b.unaccounted().value()
     )
+}
+
+/// Bench 1's engine on its mounts.
+pub(super) fn mounted_lines(m: &MountedEngine) -> Vec<(String, Tone)> {
+    let r = m.reading();
+    let (word, tone) = if r.cranking {
+        ("cranking", Tone::Busy)
+    } else if r.running {
+        ("running", Tone::Good)
+    } else if r.rpm.abs() > 5.0 {
+        ("running down", Tone::Busy)
+    } else {
+        ("stopped", Tone::Plain)
+    };
+    let stops = if r.snubbed > 0 { format!("; {} stops met", r.snubbed) } else { String::new() };
+    vec![
+        (format!("bench 1, {} on mounts of {:.0} Hz", m.build().name(), m.heave()), Tone::Plain),
+        (format!("{word}: {:.0} rpm, {:.0} N·m on the dyno", r.rpm, r.load), tone),
+        (
+            format!(
+                "block leans {:.2}° (by torque over stiffness {:.2}°), rocks ±{:.2}°{stops}",
+                r.mean_roll.to_degrees(),
+                (-r.load / m.roll_stiffness()).to_degrees(),
+                r.rock.to_degrees()
+            ),
+            if r.snubbed > 0 { Tone::Bad } else { Tone::Plain },
+        ),
+        (format!("pistons shake it by ±{:.0} N; the mounts pass the floor ±{:.0} N", r.shaking, r.passed), Tone::Plain),
+    ]
 }
 
 /// Bench 3's motor start.

@@ -1,10 +1,11 @@
-//! Benches 3, 4 and 5, each a row of stations: bench 3's motor started four ways and the e-axle; bench 4's powershift
+//! The benches that are rows of stations: bench 1's engine on its mounts beside its cold start; bench 3's motor started four ways and the e-axle; bench 4's powershift
 //! dyno (built in `sim`), split-μ axle and PTO; bench 5's cell lab, crank rig and tank wagons. What their keys do and
 //! how a frame steps them.
 
 use kn_stress::machines::axle::Axle;
 use kn_stress::machines::cells::{self, CellLab, Duty};
 use kn_stress::machines::crank::{CrankRig, Load, RATES};
+use kn_stress::machines::mounted::{Build, MountedEngine};
 use kn_stress::machines::pto::PtoRig;
 use kn_stress::machines::split::{self, SplitAxle};
 use kn_stress::machines::starter::{Method, MotorStart};
@@ -12,6 +13,15 @@ use kn_stress::machines::wagon::Pair;
 
 use super::{Act, Lab, Rig, STEPS};
 
+/// Bench 1's stations: the cold start, the engine on its mounts.
+pub(crate) const ENGINE_STATIONS: usize = 2;
+/// The mounts it can stand on, by the frequency they heave it at, Hz: soft hydraulic mounts, a vehicle's rubber, a
+/// tractor's stiff blocks, and next to bolted down.
+pub(crate) const HEAVES: [f64; 4] = [6.0, 9.0, 18.0, 36.0];
+/// The dynamometer's step on it, N·m.
+pub(crate) const HELD: f64 = 100.0;
+/// Its most, N·m.
+const HELD_MOST: f64 = 400.0;
 /// Bench 3's stations: the four starts, then the e-axle.
 pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 1;
 /// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO.
@@ -25,6 +35,11 @@ const BATHS: (f64, f64) = (25.0, -18.0);
 /// The e-axle's accelerator steps, tenths, and the wagons' braking steps, quarters of a m/s².
 const DEMAND_STEP: i8 = 2;
 const BRAKING_MOST: u8 = 8;
+
+/// Bench 1's engine on its mounts, at rest.
+pub(crate) fn build_mounted(build: Build, mounts: usize) -> Option<Rig> {
+    MountedEngine::new(build, HEAVES.get(mounts).copied()?).map(|m| Rig::Mounted(Box::new(m)))
+}
 
 /// Bench 3's station `k`.
 pub(crate) fn build_motor(station: usize, demand: i8) -> Option<Rig> {
@@ -164,6 +179,44 @@ impl Lab {
         }
     }
 
+    /// Does what a key asks on bench 1's stations; returns whether the bench must be built again.
+    fn act_engine(&mut self, act: Act) -> bool {
+        match (act, &mut self.rig) {
+            (Act::NextStation, Rig::Cold(_) | Rig::Mounted(_)) => {
+                self.engine_station = (self.engine_station + 1) % ENGINE_STATIONS;
+                true
+            }
+            (Act::Start, Rig::Mounted(m)) => {
+                m.key();
+                false
+            }
+            (Act::Throttle, Rig::Mounted(m)) => {
+                let open = !m.open();
+                m.throttle(open);
+                false
+            }
+            (Act::LoadDown | Act::LoadUp, Rig::Mounted(m)) => {
+                let by = if act == Act::LoadUp { HELD } else { -HELD };
+                let to = (m.load() + by).clamp(0.0, HELD_MOST);
+                m.set_load(to);
+                false
+            }
+            (Act::Colder | Act::Warmer, Rig::Mounted(_)) => {
+                let was = self.mounts;
+                self.mounts = if act == Act::Warmer { (was + 1).min(HEAVES.len() - 1) } else { was.saturating_sub(1) };
+                was != self.mounts
+            }
+            (Act::ShiftUp | Act::ShiftDown, Rig::Mounted(_)) => {
+                let n = Build::ALL.len();
+                let at = Build::ALL.iter().position(|b| *b == self.mounted).unwrap_or(0);
+                let to = if act == Act::ShiftUp { at + 1 } else { at + n - 1 } % n;
+                self.mounted = Build::ALL.get(to).copied().unwrap_or(Build::FourBare);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Does what a key asks on bench 4's stations; returns whether the bench must be built again.
     fn act_drive(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
@@ -184,7 +237,7 @@ impl Lab {
                 p.jam();
                 false
             }
-            _ => false,
+            _ => self.act_engine(act),
         }
     }
 
@@ -194,11 +247,12 @@ impl Lab {
     }
 }
 
-/// One frame's four steps of a bench 3, 4 or 5 station; `false` if the rig is not one.
+/// One frame's four steps of a station; `false` if the rig is not one.
 pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
     let dt = cells::DT * warp;
     for _ in 0..STEPS {
         match rig {
+            Rig::Mounted(m) => m.step(),
             Rig::Motor(m) => m.step(),
             Rig::Axle(a) => a.step(),
             Rig::Cells(c) => c.step(dt),

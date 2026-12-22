@@ -3,10 +3,11 @@
 use kn_stress::machines::cells::Duty;
 use kn_stress::machines::crank::{Load, RATES};
 use kn_stress::machines::farm::Sharing;
+use kn_stress::machines::mounted::Build;
 use kn_stress::machines::scenes::MachineKind;
 use kn_stress::machines::starter::Run;
 
-use super::stations::MOTOR_STATIONS;
+use super::stations::{HELD, MOTOR_STATIONS};
 use super::{Act, Lab, Rig};
 
 /// A lab on bench `n`, built.
@@ -28,6 +29,27 @@ fn the_lab_opens_on_the_cold_start_and_a_frame_is_four_steps() {
     assert!((c.reading().time - 8.0 / 240.0).abs() < 1e-12, "{}", c.reading().time);
     assert_eq!(lab.frames.len(), 2);
     assert_eq!(lab.angles.len(), 1);
+}
+
+#[test]
+fn bench_ones_engine_stands_on_its_mounts() {
+    let mut lab = Lab::new();
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    assert!(!lab.act(Act::Start) && !lab.act(Act::LoadUp) && !lab.act(Act::Throttle));
+    for _ in 0..180 {
+        lab.frame();
+    }
+    let Rig::Mounted(m) = &lab.rig else { panic!("the second station is the engine on its mounts") };
+    assert!(m.open() && m.reading().running && m.reading().rpm > 500.0, "{:?}", m.reading());
+    assert!((m.load() - HELD).abs() < 1e-9);
+    // Stiffer mounts and another engine each build it again, as far as there are any.
+    assert!(lab.act(Act::Warmer) && lab.act(Act::Warmer) && !lab.act(Act::Warmer));
+    assert!(lab.act(Act::ShiftDown));
+    assert_eq!(lab.mounted, Build::Six);
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    assert!(matches!(lab.rig, Rig::Cold(_)));
 }
 
 #[test]

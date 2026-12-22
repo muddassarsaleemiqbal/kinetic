@@ -5,7 +5,8 @@
 use bevy::prelude::*;
 use kn_shell::camera::Flyer;
 use kn_stress::machines::axle::Region;
-use kn_stress::machines::cold::Phase;
+use kn_stress::machines::cold::{ColdStart, Phase};
+use kn_stress::machines::mounted::MountedEngine;
 use kn_stress::machines::scenes::MachineScene;
 use kn_stress::machines::split::SPUN;
 use kn_stress::machines::starter::Run;
@@ -17,6 +18,8 @@ use crate::sim::{Lab, Rig};
 const MOST: usize = 20;
 /// Their spacing along the row, m.
 const PITCH: f32 = 2.5;
+/// How many times a mounted engine's lean and shift are drawn: a tenth of a degree is not seen.
+const MAGNIFIED: f64 = 20.0;
 /// A tank wagon's wheel radius, m, to turn its flywheel at its wheels' speed.
 const WAGON_WHEEL: f64 = 0.46;
 
@@ -31,15 +34,8 @@ pub(crate) struct Dial {
 pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
     let mut out = Vec::new();
     match &lab.rig {
-        Rig::Cold(c) => {
-            let r = c.reading();
-            let tone = match r.phase {
-                Phase::Glowing | Phase::Cranking => Tone::Busy,
-                Phase::Running => Tone::Good,
-                Phase::Failed => Tone::Bad,
-            };
-            out.push(Dial { rpm: r.rpm, tone });
-        }
+        Rig::Cold(c) => out.push(cold_dial(c)),
+        Rig::Mounted(m) => out.push(mounted_dial(m)),
         Rig::Farm(f) => {
             for (k, s) in f.sets().iter().enumerate() {
                 let r = s.reading();
@@ -129,6 +125,28 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
         Rig::Broken => {}
     }
     out
+}
+
+/// The cold start's dial.
+fn cold_dial(c: &ColdStart) -> Dial {
+    let r = c.reading();
+    let tone = match r.phase {
+        Phase::Glowing | Phase::Cranking => Tone::Busy,
+        Phase::Running => Tone::Good,
+        Phase::Failed => Tone::Bad,
+    };
+    Dial { rpm: r.rpm, tone }
+}
+
+/// The mounted engine's dial.
+fn mounted_dial(m: &MountedEngine) -> Dial {
+    let r = m.reading();
+    let tone = match (r.cranking, r.running) {
+        (true, _) => Tone::Busy,
+        (false, true) => Tone::Good,
+        (false, false) => Tone::Plain,
+    };
+    Dial { rpm: r.rpm, tone }
 }
 
 /// The dials of a scene's first machines.
@@ -283,12 +301,22 @@ pub(crate) fn draw(
     lab.drawn = true;
 }
 
+/// How a mounted engine's block is drawn: its turn and its shift [`MAGNIFIED`] times, seen from its front, the crank's
+/// axis across the row.
+fn leaning(pose: &kn_physics::Pose) -> (Vec3, Quat) {
+    let turn = kn_math::rotation_vector(pose.rotation) * MAGNIFIED;
+    let shift = pose.position * MAGNIFIED;
+    // The engine's axes (x along the crank, y up, z to its left) on the row's: z out of the picture, y, x to the right.
+    let to = |v: kn_math::DVec3| bevy::math::DVec3::new(-v.z, v.y, v.x).as_vec3();
+    (Vec3::new(0.0, 0.45, -0.3) + to(shift), Quat::from_scaled_axis(to(turn)))
+}
+
 /// Turns each flywheel to its angle and colours each block by its state.
 pub(crate) fn sync(
     lab: Res<Lab>,
     looks: Res<Looks>,
     mut wheels: Query<(&Flywheel, &mut Transform)>,
-    mut blocks: Query<(&Block, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut blocks: Query<(&Block, &mut MeshMaterial3d<StandardMaterial>, &mut Transform), Without<Flywheel>>,
 ) {
     let Some(made) = &looks.made else { return };
     let dials = dials(&lab);
@@ -299,7 +327,10 @@ pub(crate) fn sync(
             t.rotation = Quat::from_rotation_x(core::f32::consts::FRAC_PI_2) * Quat::from_rotation_y(-turn);
         }
     }
-    for (b, mut m) in &mut blocks {
+    for (b, mut m, mut t) in &mut blocks {
+        if let Rig::Mounted(engine) = &lab.rig {
+            (t.translation, t.rotation) = leaning(&engine.pose());
+        }
         if let Some(d) = dials.get(b.0) {
             let want = made.tone(d.tone);
             if m.0 != *want {

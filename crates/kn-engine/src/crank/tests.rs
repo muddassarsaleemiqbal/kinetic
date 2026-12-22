@@ -48,7 +48,7 @@ fn engine(layout: Layout, n: usize) -> (Table, Vec<(f64, Traces)>, Balance) {
             (c.fire + table.ivc() - 4.0 * PI, t)
         })
         .collect();
-    (table, held, Balance::new(&cyls, 1.2, g.crank(), g.rod, false))
+    (table, held, Balance::new(&cyls, 1.2, [g.crank(), g.rod, g.spacing()], false))
 }
 
 fn gas_work(table: &Table, held: &[(f64, Traces)], theta: f64) -> f64 {
@@ -103,7 +103,7 @@ fn eng_06_the_mounts_feel_the_firing_order() {
                 let th = 4.0 * PI * f64::from(j) / 2880.0;
                 let h = 1e-5;
                 let gas = (gas_work(&table, &held, th + h) - gas_work(&table, &held, th - h)) / (2.0 * h);
-                balance.reaction(th, omega, gas).roll
+                balance.reaction(th, th, omega, gas).roll
             })
             .collect();
         let orders: Vec<(f64, f64)> =
@@ -121,8 +121,8 @@ fn eng_06_balance_shafts_cancel_the_i4s_second_order() {
     let omega = 3000.0 * PI / 30.0;
     let vertical =
         |b: &Balance| -> Vec<f64> { (0..1440).map(|j| b.shaking(4.0 * PI * f64::from(j) / 1440.0, omega).1).collect() };
-    let bare = Balance::new(&cyls, 1.2, g.crank(), g.rod, false);
-    let shafts = Balance::new(&cyls, 1.2, g.crank(), g.rod, true);
+    let bare = Balance::new(&cyls, 1.2, [g.crank(), g.rod, g.spacing()], false);
+    let shafts = Balance::new(&cyls, 1.2, [g.crank(), g.rod, g.spacing()], true);
     let (a, b) = (order(&vertical(&bare), 2.0), order(&vertical(&shafts), 2.0));
     // 4 m r λ ω² (Heywood 2018, §2.2) without; over 98 % cancelled with.
     let expect = 4.0 * 1.2 * g.crank() * (g.crank() / g.rod) * omega * omega;
@@ -131,12 +131,82 @@ fn eng_06_balance_shafts_cancel_the_i4s_second_order() {
     // An inline six and a cross-plane V8 are balanced in force (primary turning parts on the counterweights).
     for (layout, n) in [(Layout::Inline, 6), (Layout::Vee(PI / 2.0), 8)] {
         let c = cylinders(layout, n, Cycle::FourStroke).unwrap();
-        let bal = Balance::new(&c, 1.2, g.crank(), g.rod, false);
+        let bal = Balance::new(&c, 1.2, [g.crank(), g.rod, g.spacing()], false);
         let worst = (0..720)
             .map(|j| bal.shaking(f64::from(j).to_radians(), omega))
             .fold(0.0_f64, |m, (y, z)| m.max(y.hypot(z)));
         assert!(worst < 1e-6 * expect, "{layout:?} {n}: {worst}");
     }
+}
+
+/// ENG-06's rocking couples. An inline three's primary couple is `√3 m r ω² s` at its crank's worst plane (three
+/// forces 120° apart, the ends `2 s` apart: Heywood 2018, §2.2's engines' balance; Taylor 1985, vol. 2, ch. 8), and
+/// the counterweights leave half of it, turning against the crank: the same nodding and swinging amplitude; a balance
+/// shaft leaves none of it. An inline four, an inline six and a cross-plane V8 rock with neither order. An inline five
+/// is unbalanced in both, its second order the pistons' forces summed one by one.
+#[test]
+fn eng_06_the_block_rocks_as_its_layout_leaves_it() {
+    let omega = 3000.0 * PI / 30.0;
+    let of = |layout, n, shafts| {
+        let g = geometry(n);
+        let c = cylinders(layout, n, Cycle::FourStroke).unwrap();
+        (Balance::new(&c, 1.2, [g.crank(), g.rod, g.spacing()], shafts), c, g)
+    };
+    let couple = |b: &Balance, pick: fn(Wrench) -> f64, n: f64| {
+        let at = |j: i32| 4.0 * PI * f64::from(j) / 1440.0;
+        order(&(0..1440).map(|j| pick(b.reaction(at(j), at(j), omega, 0.0))).collect::<Vec<_>>(), n)
+    };
+    let (three, _, g) = of(Layout::Inline, 3, false);
+    let half = 0.5 * 3f64.sqrt() * 1.2 * g.crank() * omega * omega * g.spacing();
+    let picks: [fn(Wrench) -> f64; 2] = [|w| w.pitch, |w| w.yaw];
+    for pick in picks {
+        let got = couple(&three, pick, 1.0);
+        println!("inline three rocks by {got:.1} N·m, hand {half:.1} N·m");
+        assert!((got / half - 1.0).abs() < 1e-6, "{got} against {half}");
+        assert!(couple(&of(Layout::Inline, 3, true).0, pick, 1.0) < 1e-6 * half);
+        for (layout, n) in [(Layout::Inline, 4), (Layout::Inline, 6), (Layout::Vee(PI / 2.0), 8)] {
+            let b = of(layout, n, false).0;
+            for turns in [1.0, 2.0] {
+                assert!(couple(&b, pick, turns) < 1e-6 * half, "{layout:?} {n} rocks at order {turns}");
+            }
+        }
+    }
+    let (five, cylinders, g) = of(Layout::Inline, 5, false);
+    let lambda = g.crank() / g.rod;
+    let second: Vec<f64> = (0..1440)
+        .map(|j| {
+            let theta = 4.0 * PI * f64::from(j) / 1440.0;
+            let push = |c: &crate::spec::Cylinder| c.axial * g.spacing() * lambda * (2.0 * (theta + c.throw)).cos();
+            1.2 * g.crank() * omega * omega * cylinders.iter().map(push).sum::<f64>()
+        })
+        .collect();
+    let (got, want) = (couple(&five, |w| w.pitch, 2.0), order(&second, 2.0));
+    println!("inline five nods at twice the crank's rate by {got:.1} N·m, hand {want:.1} N·m");
+    assert!(want > 0.1 * half && (got / want - 1.0).abs() < 1e-6, "{got} against {want}");
+}
+
+/// The block's push over a step is the forces' mean over the step's angle: a hundred short spans add up to one long
+/// one's impulse. At 7,200 rpm a 240 Hz step holds one whole swing of an inline four's second order, and the block
+/// feels none of it, where the force at each step's start stood still at its peak.
+#[test]
+fn the_block_takes_a_steps_whole_impulse() {
+    let g = geometry(4);
+    let b = Balance::new(
+        &cylinders(Layout::Inline, 4, Cycle::FourStroke).unwrap(),
+        1.2,
+        [g.crank(), g.rod, g.spacing()],
+        false,
+    );
+    let (omega, span) = (400.0, 400.0 / 240.0);
+    let parts: f64 = (0..100)
+        .map(|j| b.reaction(0.3 + span * f64::from(j) / 100.0, 0.3 + span * f64::from(j + 1) / 100.0, omega, 0.0))
+        .map(|w| w.vertical / 100.0)
+        .sum();
+    let whole = b.reaction(0.3, 0.3 + span, omega, 0.0).vertical;
+    assert!((parts / whole - 1.0).abs() < 1e-9, "{parts} and {whole}");
+    let fast = 7200.0 * PI / 30.0;
+    let (peak, felt) = (b.shaking(0.0, fast).1, b.reaction(0.0, fast / 240.0, fast, 0.0).vertical);
+    assert!(peak > 1e4 && felt.abs() < 1e-9 * peak, "{felt} of {peak}");
 }
 
 #[test]

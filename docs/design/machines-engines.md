@@ -310,10 +310,10 @@ At each 240 Hz step (`Δt = 1/240 s`), the crankshaft advances from `θ₀` to `
    (§22.1).
 2. **Engine mounts (`M-MOUNT`):** The engine block body hangs from the vehicle frame on placed resilient mounts
    (typically 3–4 rubber/hydraulic isolators), modelled as compliant 6-DOF spring-damper joints with snubber limits.
-   **That joint does not exist yet** (pre-validation 2026-12-12): `kn-articulation` has only Fixed, Hinge, Slider and
-   Ball joints, and `Compliance` covers those. A **6-DOF compliant (bushing) joint** must join the physics hooks
-   (`consistency.md` §2; suspension bushes need it too); without it a block on mounts is a loop of 3–4 soft mount rows
-   (9–12 rows). Equal-and-opposite crankshaft reaction torque `−τ_crank` + primary/secondary unbalanced inertial
+   **Built** (`docs/decisions.md` §126, §524): `World::add_mounting` hangs a body on its placed `Mount`s by one bushing
+   joint at their elastic centre whose force is each mount's own, its snubber met at its own travel
+   (`kn-articulation` `mounts.rs`); `kn_couple_machines::EngineBlock` puts the pistons' forces and couples on the block.
+   Equal-and-opposite crankshaft reaction torque `−τ_crank` + primary/secondary unbalanced inertial
    forces/couples (computed from the true crank-throw phasing, e.g., inline-4 second-order vertical shaking force
    `4 m_recip r (r/L) ω² cos 2θ` unless balance shafts are fitted) apply directly to the engine block body, producing
    authentic cold-start shudder, throttle-blip roll rock and genset block-load kick (§21.2a).

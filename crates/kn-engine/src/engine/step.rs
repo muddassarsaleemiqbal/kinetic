@@ -92,7 +92,7 @@ impl Engine {
         let layout = cylinders(spec.layout, g.cylinders, g.cycle)?;
         let decide = table.theta.partition_point(|&a| a <= -DECIDE).saturating_sub(1).max(1);
         let decide_angle = table.theta.get(decide).copied().unwrap_or(-DECIDE) - table.ivc();
-        let balance = Balance::new(&layout, spec.reciprocating, g.crank(), g.rod, spec.balance_shafts);
+        let balance = Balance::new(&layout, spec.reciprocating, [g.crank(), g.rod, g.spacing()], spec.balance_shafts);
         let n = g.count();
         let mut engine = Self {
             governor: spec.governor,
@@ -210,7 +210,7 @@ impl Engine {
             q_intercooler: self.air.q_intercooler,
             q_egr: self.air.q_egr,
             oil_pressure,
-            reaction: self.balance.reaction(theta, w, gas),
+            reaction: self.balance.reaction(a, b, w, gas),
             knock,
             emissions,
         }

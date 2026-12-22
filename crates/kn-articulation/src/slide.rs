@@ -43,7 +43,7 @@ pub(crate) fn slid(q: JointPos, d: DVec3) -> JointPos {
 }
 
 /// A bushing's slide and the frame of no mass at its end (module documentation).
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Slide {
     /// The frame's velocity relative to the parent's point under it, world axes, m/s.
     pub rate: DVec3,
@@ -79,6 +79,10 @@ pub struct Slide {
     pub dqd: DVec3,
     /// The joint-space impulse pushed and not yet flushed (`sparse.rs`).
     pub pending_u: DVec3,
+    /// The isolators the joint stands for, in its frame (`mounts.rs`): their forces are then its springs and dampers,
+    /// in place of its [`Bushing`]'s. Empty for a bushing of its own.
+    #[serde(default)]
+    pub mounts: Vec<crate::Mount>,
 }
 
 impl Default for Slide {
@@ -101,6 +105,7 @@ impl Default for Slide {
             su: DVec3::ZERO,
             dqd: DVec3::ZERO,
             pending_u: DVec3::ZERO,
+            mounts: Vec::new(),
         }
     }
 }
@@ -231,7 +236,7 @@ pub(crate) fn forces(
 }
 
 /// The share of `H² k` a spring adds to its joint's inertia (`dynamics.rs`, `SPRING_ARMATURE`).
-const SPRING_ARMATURE: f64 = 0.25;
+pub(crate) const SPRING_ARMATURE: f64 = 0.25;
 
 impl crate::Link {
     /// Inward across this link's joint, as the impulse response's inward pass (`sparse.rs`): from its articulated
