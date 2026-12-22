@@ -3,11 +3,11 @@
 //! Dynamics*, SAE, 1992, ch. 10; `kn_tyre::load::Camber`). The test sedan with every wheel's top leaning out by 2°
 //! rolls straight, each pair's thrusts meeting across its rigid axle, and each carries the brush's force at the
 //! camber's equivalent slip added to its own slip angle (the body's static pitch turns a leaning axle a little), at its
-//! own load.
+//! own load. A tyre with a pull of its own steers its car as its wheel's steer does.
 
 use kn_math::DVec3;
 use kn_tyre::brush::Slip;
-use kn_tyre::load::Camber;
+use kn_tyre::load::{Alignment, Camber};
 use kn_units::{Meters, Pascals, Radians};
 
 use super::car::{Layout, build};
@@ -56,4 +56,32 @@ fn a_wheel_leaning_out_by_two_degrees_rolls_straight_pushing_out_by_the_brush_at
         assert!(got * lean > 0.0, "{got} pushes against the lean {lean}");
         assert!(hand.abs() > 50.0 && (got - hand).abs() <= 0.002 * hand.abs(), "{got} against {hand}");
     }
+}
+
+/// Front tyres with 0.15° of ply-steer, or of conicity, turn the sedan at 20 m/s as fast as front wheels steered by 0.15°
+/// the same way do. Rolling backward the ply-steer pulls the other way and the conicity the same (`tyres.md` §2.5; Gillespie 1992,
+/// ch. 10).
+#[test]
+fn a_tyres_own_pull_steers_the_car() {
+    let road = Plane::slope(Radians::new(0.0));
+    let pull = 0.15_f64.to_radians();
+    let turns = |speed: f64, steer: f64, alignment: Alignment| {
+        let mut car = build(Radians::new(0.0), speed, Layout { front: 0.6, steer, camber: 0.0 });
+        for t in car.tyres.iter_mut().take(2) {
+            t.set_alignment(alignment);
+        }
+        for _ in 0..steps(5.0) {
+            car.step(&road);
+        }
+        car.world.velocity(car.body).unwrap().1.y
+    };
+    let none = Alignment::default();
+    let ply = Alignment { ply_steer: Radians::new(pull), ..none };
+    let cone = Alignment { conicity: Radians::new(pull), ..none };
+    let (steered, by_ply, by_cone) = (turns(20.0, -pull, none), turns(20.0, 0.0, ply), turns(20.0, 0.0, cone));
+    let (back_ply, back_cone) = (turns(-5.0, 0.0, ply), turns(-5.0, 0.0, cone));
+    println!("turns at {steered:.5} steered, {by_ply:.5}, {by_cone:.5}; back {back_ply:.5}, {back_cone:.5} rad/s");
+    assert!(steered < -0.005 && turns(20.0, 0.0, none).abs() < 1e-6);
+    assert!((by_ply / steered - 1.0).abs() < 0.02 && by_ply == by_cone);
+    assert!(back_ply * back_cone < 0.0 && (back_ply + back_cone).abs() < 0.02 * back_cone.abs());
 }

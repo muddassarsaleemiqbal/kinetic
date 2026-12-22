@@ -23772,3 +23772,15 @@ shoved along.
 0.07 m/s, faster by what the cut edges take off the climb. From 7.8 and 15.3 m/s it slows at 0.72 and 0.77 m/s²; a bogie
 derailed at full scale onto a slab with humps lost 0.97 and 1.48 (*Applied Sciences* 10, 2020, 59). At 40 m/s it hops from
 sleeper to sleeper, a few centimetres high, and loses 4 m/s in two seconds.
+
+## 656. A tyre's own pull steers its car (`tyres.md` §2.5) (2026-12-22)
+
+**Context.** `kn_tyre::load::Alignment` gave ply-steer and conicity as slip, and no tyre in the world used it: a car with
+odd or unevenly worn tyres ran as straight as any.
+
+**Decision.** `Tyre::set_alignment` gives a tyre its own, and its across row carries it with the camber's thrust as the
+tread's own lateral slip. It is zero until it is set. The design would have every tyre draw one from its part's seed; that
+is left to whoever builds the car, because the same car is used where a test needs it to run straight.
+
+**Test.** Front tyres with 0.15° of either turn the sedan at 20 m/s as fast as front wheels steered by 0.15° do, within
+0.1 %; rolling backward the two pull opposite ways.

@@ -53,7 +53,7 @@ impl Camber {
 }
 
 /// A tyre's built-in steer: ply-steer and conicity.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Alignment {
     /// Ply-steer `α_ply` (about ±0.15°), reversing with the rolling direction.
     pub ply_steer: Radians,

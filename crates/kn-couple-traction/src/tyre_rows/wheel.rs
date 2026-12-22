@@ -2,10 +2,11 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
+use kn_tyre::load::{Alignment, Camber};
 use kn_tyre::relax::{CarcassStiffness, Transport};
 use kn_tyre::size::Generated;
 use kn_tyre::soft::Mud;
-use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeters, Newtons, Pascals, Watts};
+use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeters, Newtons, Pascals, Radians, Watts};
 
 use super::life::Life;
 use super::rim::Rim;
@@ -81,6 +82,9 @@ pub struct Tyre {
     /// The carcass's temperature.
     pub(super) carcass: Kelvin,
     pub(super) state: State,
+    /// What it steers by as it was built and has worn ([`Tyre::set_alignment`]).
+    #[serde(default)]
+    pub(super) alignment: Alignment,
     /// Its rim's dents (`super::rim`).
     #[serde(default)]
     pub(super) rim: Rim,
@@ -155,6 +159,7 @@ impl Tyre {
             brake: 0.0,
             carcass: Kelvin::new(WARM).unwrap_or(Kelvin::STANDARD_AMBIENT),
             state: State::default(),
+            alignment: Alignment::default(),
             rim: Rim::default(),
             mud: Mud::default(),
             life: None,
@@ -191,6 +196,21 @@ impl Tyre {
     #[must_use]
     pub const fn deck(&self) -> Option<BodyId> {
         self.on
+    }
+
+    /// Gives the tyre a pull of its own from the next step on: the ply-steer its belt's outermost cords give it, which
+    /// changes sides as it rolls backward, and the conicity of a belt laid off its middle or a tread worn to one side,
+    /// which does not. Each is a slip angle it pushes by with none, positive the way its axle points, the
+    /// right of a wheel rolling forward (`tyres.md` §2.5). A tyre has none until it is given some.
+    pub fn set_alignment(&mut self, alignment: Alignment) {
+        self.alignment = alignment;
+    }
+
+    /// The tread's own lateral slip velocity as it rolls at `speed`, forward or not, leaning by the sine `camber`: its
+    /// camber thrust and its own pull, carried as the tread rolls (`kn_tyre::load`).
+    pub(super) fn own_slip(&self, speed: f64, forward: bool, camber: f64) -> f64 {
+        let lean = Radians::new(libm::asin(camber.clamp(-1.0, 1.0)));
+        speed * self.alignment.with_camber(&Camber::of(self.size.construction), lean, forward).y
     }
 
     /// Sets the brake's torque from the next step on: it holds the wheel on its hub up to it, and slips at it.

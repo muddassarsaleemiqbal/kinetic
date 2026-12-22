@@ -3,11 +3,10 @@
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, RowSide, World};
 use kn_terrain_contact::SurfaceClass;
-use kn_tyre::load::Camber;
 use kn_tyre::patch::{half_length, rolling_radius};
 use kn_tyre::relax::transport;
 use kn_tyre::size::Generated;
-use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, Radians, Seconds};
+use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, Seconds};
 
 use super::life::FLAT_ROLLING;
 use super::soil::sheared;
@@ -135,9 +134,7 @@ impl Tyre {
         let brush = size.load.brush(fz, pressure, half, grip);
         let secant = brush.secant(self.state.force.map(Newtons::new), fz);
         let ratio = c.road.sliding.ratio(MetersPerSecond::new(self.state.slip));
-        // Camber thrust as the tread's own lateral slip `k_γ sin γ`, which it carries as it rolls (`kn_tyre::load`).
-        let thrust = Camber::of(size.construction).slip(Radians::new(libm::asin(c.camber.clamp(-1.0, 1.0))));
-        let mut own = [0.0, speed.value() * thrust];
+        let mut own = [0.0, self.own_slip(speed.value(), rolling >= 0.0, c.camber)];
         let mut tread = secant.map(|s| speed.value() * s);
         let mut cap = brush.friction.map(|f| ratio * f * load);
         // On soil the tread shears the soil by Janosi's law in place of the brush's friction (`super::soil`).

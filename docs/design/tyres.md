@@ -281,6 +281,7 @@ against the hand value's 203.4 N·m.
   - Ply-steer (`α_ply ≈ ±0.15°`, reverses sign when rolling backward) and conicity (`α_con ≈ ±0.08°`, constant sign,
     derived deterministically from part seed / uneven wear) add directly to `α_eff`, creating subtle realistic road-crown
     and alignment pull without pulling a properly aligned car off line.
+    *As built* (`decisions.md` §656): `Tyre::set_alignment`, zero until a tyre is given its own.
 - **Rolling resistance (SAE J2452; Grover, SAE 980251, 1998; Wong 2008, §1.1):**
   ```text
   f_rr = f_rr0 · (p / p₀)^α_p · (F_z / F_z0)^(β_F − 1) · (1 + k_v1 |v_x| + k_v2 v_x²) · φ_T(T_c) · φ_sw(v_x)
