@@ -39,6 +39,14 @@ pub(super) struct Laid {
     pub gone: bool,
 }
 
+impl Laid {
+    /// The rails lying as `dips` has them as well (`joints.rs`): the left one's outside is the track's lateral side.
+    pub(super) fn lying(self, dips: [Dip; 2]) -> Self {
+        let ([left, right], [l, r]) = (self.out, dips);
+        Self { out: [left + l.aside, right - r.aside], dips, ..self }
+    }
+}
+
 impl Wheelset {
     /// The rails under its cursor.
     pub(super) fn laid(&self, rails: &Rails<'_>) -> Laid {

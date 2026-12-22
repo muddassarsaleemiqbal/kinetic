@@ -294,7 +294,8 @@ Owned by `kn-rail-network` (zero dependency on `kn-physics` or `kn-terrain`, usa
     jerk spikes at curve entry!).
   - Track-bed irregularities (periodic jointed-rail dips every `18 m`, low ballast spots) add deterministic Fourier/bump
     offsets `Δz_irreg(s), Δy_irreg(s)` (FRA Class 1–6 / ORE B176 spectrum) to excite realistic bogie suspension motion.
-    *As built* (`decisions.md` §646): the joints' dips (`kn_rail_network::Joints`), each rail's own; not the spectrum.
+    *As built* (`decisions.md` §646, §654): the joints' dips (`kn_rail_network::Joints`), each rail's own, and FRA's
+    spectra by class (`Roughness`, `Network::roughen`).
 
 ### 6.2 Turnout switches, check rails and split-switch derailments
 

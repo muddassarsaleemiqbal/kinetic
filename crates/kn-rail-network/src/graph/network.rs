@@ -7,6 +7,7 @@ use super::bed::Bed;
 use super::edge::{Edge, Frame};
 use super::heads::Heads;
 use super::joints::{Jointed, Joints};
+use super::rough::{Lie, Rough, Roughness};
 
 /// An edge's number in its network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -162,6 +163,8 @@ pub struct Network {
     #[serde(default)]
     joints: Vec<Jointed>,
     #[serde(default)]
+    rough: Vec<Rough>,
+    #[serde(default)]
     heads: Vec<Heads>,
 }
 
@@ -306,6 +309,24 @@ impl Network {
     #[must_use]
     pub fn joints(&self, edge: EdgeId) -> Option<&Joints> {
         self.joints.iter().find(|j| j.edge == edge).map(|j| &j.joints)
+    }
+
+    /// Lays edge `edge` as rough as `roughness` has it, in place of any it had. An edge with none lies true. False where
+    /// there is no such edge.
+    pub fn roughen(&mut self, edge: EdgeId, roughness: Roughness) -> bool {
+        self.rough.retain(|r| r.edge != edge);
+        let known = self.edge(edge).is_some();
+        if known {
+            self.rough.push(Rough { edge, roughness });
+        }
+        known
+    }
+
+    /// How `side`'s rail of edge `edge` lies off its line at `station`; `None` on an edge that lies true.
+    #[must_use]
+    pub fn lie(&self, edge: EdgeId, side: Side, station: Meters) -> Option<Lie> {
+        let rough = self.rough.iter().find(|r| r.edge == edge)?;
+        Some(rough.roughness.lie(side, station, self.edge(edge)?.length()))
     }
 
     /// Keeps what lies on edge `edge`'s rail heads from now on, clean and dry, in place of what lay there. The heads of an

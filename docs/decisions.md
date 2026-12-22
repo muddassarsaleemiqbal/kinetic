@@ -23727,3 +23727,27 @@ start it again from nothing at 77.2 N/mm²; here it goes on from the regime befo
 of equivalent conicity against Wickens's 0.2105. A wheelset dragging its brakes for 40 m, each standing for 1,000 km,
 wears 0.235 mm² by its rows and by hand, 0.107 mm hollow; its conicity goes from 0.052 to 0.073 and it is back at its
 middle from 1 mm out in 2.2 m for 3.9.
+
+## 654. Track lies as rough as its class (`rail.md` §6.1) (2026-12-22)
+
+**Context.** Track lay dead true but for its joints, so nothing shook a train between them and class 1 track ran like
+class 6.
+
+**Decision.** `Network::roughen` gives an edge a `Roughness`: its profile, its cross-level and its line wander as sums of 24
+waves each, 3 to 120 m long, drawn from the Federal Railroad Administration's spectra at phases of their own from a seed,
+so the same edge lies the same wherever it is read. The spectra's breaks are FRA's survey's, 25 and 140 ft for the
+surface and 18 ft for the line (FRA/ORD-83/03.1, Table 2-4).
+
+- **By class.** The amplitude is class 6's 0.0339 cm² rad/m (Garg and Dukkipati 1984, as quoted in *Mech. Syst.
+  Signal Process.* 2020, DOI 10.1016/j.ymssp.2020.106957) and grows by `10^(1/4)` a class below it, the FRA survey's own
+  measure of the profile by class. Garg's table has a number of its own for each class; no open copy of it was found to
+  read, so it is not used, and a caller who has it sets `Roughness::amplitude`.
+- **The line's amplitude** is the profile's, a choice of this design for the same reason. The gauge's own wander is left
+  out.
+- **At an edge's ends** the lie dies away over 10 m, so edges meet true wherever they are joined, a switch's toe with them.
+- **Under a wheel** the rail goes down and aside as at a joint (`rail_rows/joints.rs`), and its contact leans with it.
+
+**Test.** Over 60 km class 4's profile strays 6.80 mm, the root of its spectrum's area, and class 2's `10^(1/4)` times as
+far. A wheelset on class 6 track rides the mean of its rails within 0.15 mm of 7.9, is rolled by their cross-level and its
+own cones within 0.3 mrad, and steers 26 mm to either side after the line as Klingel's equation does, within 4 mm over
+60 m: the 16.5 m waves of the line shake it at its own.

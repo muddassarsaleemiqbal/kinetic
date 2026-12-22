@@ -131,8 +131,8 @@ impl Wheelset {
             let above = height + arm * side * roll - (on - sink) + dip.sag;
             let level_normal = u.up * cos(angle) - u.lateral * (side * sin(angle));
             let across = level_normal.cross(u.tangent).try_normalize().unwrap_or(u.lateral);
-            // The rail runs down into its joint and up out of it, and the contact leans with it.
-            let along = (u.tangent - u.up * dip.slope).try_normalize().unwrap_or(u.tangent);
+            // The rail runs down and aside with its joints and its wander, and the contact leans with it.
+            let along = (u.tangent - u.up * dip.slope + u.lateral * dip.bend).try_normalize().unwrap_or(u.tangent);
             let normal = along.cross(across).try_normalize().unwrap_or(level_normal);
             // Where the wheel truly touches: the point of its surface whose own normal is the rail's, so that its spin
             // slides it along its surface and not off the rail, `n · (a × r) = 0` with `a` its axle. Yawed `ψ`, a
@@ -193,7 +193,7 @@ impl Wheelset {
         let Some(under) = self.under(rails, pose.position) else { return false };
         let motion = world.velocity(self.axle.body).unwrap_or((DVec3::ZERO, DVec3::ZERO));
         let dt = world.settings().step.value();
-        let laid = Laid { dips: self.dips(rails, motion.0.dot(under.tangent) * dt, dt), ..self.laid(rails) };
+        let laid = self.laid(rails).lying(self.dips(rails, motion.0.dot(under.tangent) * dt, dt));
         for (tread, dip) in self.treads.iter_mut().zip(laid.dips) {
             tread.joint = dip.blow;
         }

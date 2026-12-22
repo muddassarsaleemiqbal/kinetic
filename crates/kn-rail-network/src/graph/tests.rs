@@ -86,3 +86,31 @@ fn the_check_finds_open_ends_gaps_and_kinks() {
     assert!(faults.iter().any(|f| matches!(f, Fault::Gap(_, _, d) if (d.value() - 0.001).abs() < 1e-9)));
     assert!(faults.iter().any(|f| matches!(f, Fault::Kink(_, _, k) if (k - PI / 180.0).abs() < 1e-12)));
 }
+
+/// Over 60 km, class 4 track's profile strays from its line by the root of its spectrum's own area, `k A [−1/Ω − atan(Ω /
+/// Ω_c) / Ω_c]` between its longest and shortest waves, and class 2's `10^(1/4)` times as far. It lies true at its ends.
+#[test]
+fn rough_track_strays_by_its_class() {
+    let length = m(60_000.0);
+    let strays = |class: u8| {
+        let rough = Roughness::class(class, 7);
+        let mut squares = 0.0;
+        for i in 0..20_000 {
+            let lie = |side| rough.lie(side, m(10.0 + 2.999 * f64::from(i)), length).down.value();
+            let middle = 0.5 * (lie(Side::Inner) + lie(Side::Outer));
+            squares += middle * middle / 20_000.0;
+        }
+        libm::sqrt(squares)
+    };
+    let surface = 2.0 * PI / 7.62;
+    let up_to = |w: f64| -1.0 / w - libm::atan(w / surface) / surface;
+    let area = 0.25 * 0.0339e-4 * libm::sqrt(10.0) * (up_to(2.0 * PI / 3.0) - up_to(2.0 * PI / 120.0));
+    let (four, two) = (strays(4), strays(2));
+    eprintln!("class 4 strays {:.2} mm against {:.2}, class 2 {:.2}", four * 1e3, libm::sqrt(area) * 1e3, two * 1e3);
+    assert!((four / libm::sqrt(area) - 1.0).abs() < 0.05);
+    assert!((two / four - libm::pow(10.0, 0.25)).abs() < 1e-3);
+    let rough = Roughness::class(1, 7);
+    for at in [0.0, 60_000.0] {
+        assert_eq!(rough.lie(Side::Inner, m(at), length), Lie::default());
+    }
+}

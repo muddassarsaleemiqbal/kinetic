@@ -9,7 +9,7 @@ use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, JointDesc, JointKind, Pose, Settings, World};
 use kn_rail::creep::Railhead;
 use kn_rail::table::ContactTable;
-use kn_rail_network::{Cursor, Edge, EdgeId, Heading, Network};
+use kn_rail_network::{Cursor, Edge, EdgeId, Heading, Network, Roughness, Side};
 use kn_units::{Meters, NewtonMeters, Radians, RadiansPerMeter};
 
 use super::wagon::{R0, S0, SET, SPIN, START, body, profiles, table};
@@ -240,4 +240,48 @@ fn coned_treads_push_outward_by_their_spin() {
         assert!((outward / hand - 1.0).abs() < 0.03, "spin thrust {outward} against {hand}");
     }
     assert!(shifts < 1e-4, "the centred wheelset wandered {shifts} m");
+}
+
+/// On class 6 track the wheelset rides its two rails, down by their mean and rolled by their cross-level over the 1.5 m
+/// between them, and steers after the line: where its wheels touch, `c`, follows Klingel's `c″ = −λ / (r₀ s₀) (c − a)`
+/// about the rails' own `a`, which the test runs beside it.
+#[test]
+fn a_wheelset_rides_and_follows_rough_track() {
+    let mut l = lone(0.0, 0.0);
+    assert!(l.network.roughen(l.edge, Roughness::class(6, 11)));
+    let level = l.table.at(Meters::new(0.0)).lift.value();
+    let lie = |l: &Lone, side, x| {
+        let lie = l.network.lie(l.edge, side, Meters::new(x)).unwrap();
+        (lie.down.value(), lie.aside.value())
+    };
+    let ((mut c, mut yaw), mut last) = ((0.0, 0.0), START);
+    let (mut strays, mut rides, mut rolls, mut off, mut line) = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
+    while last < START + 60.0 {
+        let (along, shift, roll) = l.rolled();
+        let ((left, a), (right, _)) = (lie(&l, Side::Inner, along), lie(&l, Side::Outer, along));
+        yaw -= CONE / (R0 * S0) * (c - a) * (along - last);
+        c += yaw * (along - last);
+        last = along;
+        let down = 0.5 * (left + right);
+        let height = l.world.pose(l.set).unwrap().position.y;
+        line = line.max(c.abs());
+        off = off.max((shift + R0 * roll - c).abs());
+        // It drops onto the rails as it is set down.
+        if along < START + 2.0 {
+            continue;
+        }
+        strays = strays.max(down.abs());
+        rides = rides.max((height - level + down).abs());
+        // The cones roll it too, by how far off the line it stands.
+        rolls = rolls.max((roll - (right - left) / (2.0 * S0) - CONE * (c - a) / S0).abs());
+    }
+    eprintln!(
+        "down {:.2} mm, within {:.3}; roll within {rolls:.6} rad; steers {:.2} mm, within {:.3}",
+        strays * 1e3,
+        rides * 1e3,
+        line * 1e3,
+        off * 1e3
+    );
+    assert!(strays > 0.003 && rides < 0.1 * strays && rolls < 5e-4);
+    assert!(line > 0.005 && off < 0.2 * line);
 }
