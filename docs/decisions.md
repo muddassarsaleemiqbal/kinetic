@@ -26071,3 +26071,46 @@ down standing; of the six falls, five are on slopes steeper than 1 in 4.6. `walk
 
 **Left.** Stairs down, which need the foot whole on its tread. Slopes past 1 in 4.5 at a brisk walk, where people sidle or
 scramble.
+## 783. A plough's lift can follow the pull of its links (`kn-stress` `traction/plough/hitch.rs`; `terrain.md` §7.1; the audit's G15) (2026-12-22)
+
+The mounted plough's lift held a place in the tractor's frame. Now it can hold a pull (`Holds::Pull`), as Ferguson's draft control did.
+
+- **What it feels** is the hinge's own load along the tractor, from the solve, a pin's 0.15 s late. What is over the pull the driver has set raises the plough, a radian for each 500 kN,
+  through the same single-acting valve and at the same flow. It never goes deeper than some 5 cm under the lever, the depth stop that every such hitch has.
+- **What the driver sets** is the pull that has been usual, taken as control goes over, so that turning the knob by hand is not asked of anybody.
+- **Measured** at a 16 m band of clay across the loam: holding its place the draft goes from 13.1 to 28.7 kN at the same depth; holding its pull it goes to 11.8 kN and the plough comes up 2 cm.
+
+**Left.** Mixed control (a share of each), and an amplifier's dead band. The pressed loam carries the plough's heels at some 10 cm in the mean, half of what the lever asks: found here, not changed.
+
+**Shown** on the traction lab's bench 4, ploughing: a band of clay lies across the lane, and `G` puts the lift over to the pull and back.
+
+## 784. The damp in a truck's air freezes its valves (`kn-couple-machines` `wet_air.rs`, `kn-net-fluid` `Relay::set_clear`; the audit's W-k) (2026-12-22)
+
+`Dryer` and `Moisture` were laws with tests, and no vehicle had water in its air.
+
+- **`WetAir`** keeps the water of a wet tank, of each circuit's tank and of the valve behind it, moved by the air the network says crossed each place. Without a dryer the wet tank takes 4.3 g from each
+  kilogram of a mild damp day, stands full to its outlet after days, and then passes it on.
+- **At a valve** the air cools by 10 K as it expands and leaves there what it can no longer carry, up to 4 g. In the frost that freezes with a time constant of half an hour, and 2 g of ice shut a relay
+  valve both ways (estimates): a brake that is off stays off and one that is on drags.
+- The books are beside the network, as `Moisture`'s own decision has it: its nodes carry one number each, a pressure.
+
+**Left.** An alcohol injector, the purge's own air (it is not taken from the delivery), and a heated valve.
+
+**Shown** on the traction scenes' haulers, whose brakes have it, and on the machines lab's articulated truck, whose splitter and range are worked by air: `N` leaves it out for a night at −15 °C after weeks on a spent
+dryer, and it has three gears of twelve until it is thawed.
+
+## 785. A mobile crane works out its own load chart, and its limiter keeps it standing (`kn-couple-machines` `load_limiter.rs`, `kn-stress` `machines/lifter.rs`; the audit's W-m) (2026-12-22)
+
+`docs/catalogue/lifting.md` asks that "the load chart comes from the simulated structure, not from a table". No crane had either.
+
+- **The chart** (`Rating::rated`) is the least of the hook's rating, what the boom's root leaves after the boom's own moment, and 85 % of the load that tips the crane over the nearest edge of its pads: the
+  moments of its own weights about that edge over the load's arm (ASME B30.5, SAE J765). It follows the boom's angle, length and slew, and any weight put on or taken off.
+- **The limiter** feels no load cell. It takes the moment the luffing rams hold, less the boom's and what the hoist rope holds of it, over the head's reach; within 2 % of a load that hangs still, and it feels a
+  swing as real ones do. It warns at 90 %, past 100 % stops hoisting, luffing down and telescoping out, and lets go of nothing (EN 13000, ISO 10245). A key puts it out of action.
+- **The crane is bodies alone:** four pads that only lie on the concrete, a slewing ring, two sections of boom, a drum, a rope over a sheave. Nothing in it knows of tipping. With the key turned it goes over at 1.2 to 1.3 of
+  its rated load, against 1 / 0.85 = 1.18 for a load that hangs still, and ends on its boom.
+- **Wind:** the chart's 9.8 m/s is for 1.2 m² a tonne; a wall panel of 8 t and 28 m² may be lifted in half of it (`v₀ √(1.2 m / (c A))`, the makers' rule to EN 13000).
+
+**Left.** The outriggers' beams and the ground under the pads are rigid; a hook block with several falls; the superstructure's own sail.
+
+**Shown** on the damage lab's bench 7, its second stand (`Tab`): the levers, the limiter's key, the wind, and a block or a wall panel on the hook.

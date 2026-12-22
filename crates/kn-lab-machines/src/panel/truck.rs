@@ -213,8 +213,13 @@ pub(super) fn artic_lines(a: &Artic) -> Vec<(String, Tone)> {
             bad(!r.brake),
         ),
         (
-            if r.air { "box air 8.5 bar" } else { "BOX AIR 4.0 bar: the splitter and range stay where they are" }
-                .to_owned(),
+            if r.air {
+                "box air 8.5 bar".to_owned()
+            } else if r.ice.value() > 0.0 {
+                format!("{:.0} g OF ICE IN ITS VALVES: the splitter and range stay where they are", 1e3 * r.ice.value())
+            } else {
+                "BOX AIR 4.0 bar: the splitter and range stay where they are".to_owned()
+            },
             bad(!r.air),
         ),
     ]

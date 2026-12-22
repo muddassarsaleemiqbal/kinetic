@@ -6,16 +6,17 @@
 //! twelve-speed boxes (15.9 to 1.00); the inertias, the clutch and the brake are **estimates** of the class.
 //!
 //! `control` changes the gears. Its air bled away, the splitter and the range stay where they are and the truck has three gears
-//! left; its clutch brake worn out, each change up waits for the input to slow by itself, and the truck slows with it.
+//! left. So it has when its dryer has been spent for weeks and a night at −15 °C has frozen what lay in its valves (`kn_couple_machines::WetAir`). Its clutch brake worn out, each change up waits for the input to slow by itself, and the truck slows with it.
 
 use core::f64::consts::PI;
 
+use kn_couple_machines::WetAir;
 use kn_drivetrain::clutch::{Clutch, ClutchSpec, Stribeck};
 use kn_drivetrain::gearbox::{CompoundBox, CompoundSpec};
 use kn_drivetrain::{Handle, Shaft};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
-use kn_units::{KilogramMetersSquared, Meters, NewtonMeters, Pascals, RadiansPerSecond};
+use kn_units::{Kelvin, KilogramMetersSquared, Kilograms, Meters, NewtonMeters, Pascals, RadiansPerSecond, Seconds};
 
 use super::specs::ten_four;
 use super::stand::Stand;
@@ -40,6 +41,11 @@ const STOPS: f64 = 60.0;
 const DRAGS: f64 = 8.0;
 /// The box's air as it should be, and with its line leaking, Pa.
 const AIR: [f64; 2] = [8.5e5, 4.0e5];
+/// The share of its valves' passages that ice may leave and their pistons still move (estimate).
+const MOVES: f64 = 0.3;
+/// A mild day and a frosty night, K, and how long the truck stands out in it, s.
+const DAYS: [f64; 2] = [283.15, 258.15];
+const NIGHT: f64 = 36_000.0;
 /// How long the road's pull is averaged over, s.
 const SMOOTH: f64 = 0.5;
 
@@ -90,6 +96,8 @@ pub struct ArticReading {
     pub air: bool,
     /// The clutch brake.
     pub brake: bool,
+    /// The ice in the box's valves.
+    pub ice: Kilograms,
 }
 
 /// The truck.
@@ -109,6 +117,9 @@ pub struct Artic {
     hill: f64,
     braked: bool,
     air: bool,
+    /// The water in its air, and the frost it stands in, if any.
+    wet: WetAir,
+    frost: bool,
     stops: bool,
     changes: u32,
     time: f64,
@@ -155,6 +166,8 @@ impl Artic {
             hill: 0.0,
             braked: false,
             air: true,
+            wet: WetAir::new(1, None, Kilograms::ZERO),
+            frost: false,
             stops: true,
             changes: 0,
             time: 0.0,
@@ -190,6 +203,24 @@ impl Artic {
     pub const fn bleed(&mut self) -> bool {
         self.air = !self.air;
         self.air
+    }
+
+    /// Leaves it out for a frosty night after weeks on a spent dryer, or thaws it out; and says whether it is frozen.
+    pub fn freeze(&mut self) -> bool {
+        self.frost = !self.frost;
+        self.wet.drench();
+        self.wet.stand(self.cold(), Seconds::new(NIGHT));
+        self.frost
+    }
+
+    fn cold(&self) -> Kelvin {
+        let [day, night] = DAYS;
+        Kelvin::new(if self.frost { night } else { day }).unwrap_or(Kelvin::STANDARD_AMBIENT)
+    }
+
+    /// Whether the box's cylinders get their air.
+    fn has_air(&self) -> bool {
+        self.air && self.wet.clear(0) > MOVES
     }
 
     /// Wears the clutch brake out, or fits a new one; and says whether it works.
@@ -228,15 +259,16 @@ impl Artic {
         if self.control.phase == Phase::Driving {
             self.road += (self.torque * ratio - sped - self.road) * DT / SMOOTH;
         }
-        let sensed = Sensed { engine, input, output, road: self.road, main, sections, air: self.air };
+        let sensed = Sensed { engine, input, output, road: self.road, main, sections, air: self.has_air() };
         let was = self.control.phase;
         let foot = if self.braked { 0.0 } else { self.foot };
         let orders = self.control.step(foot, &self.spec, &sensed, DT);
         if was == Phase::Closing && self.control.phase == Phase::Driving {
             self.changes += 1;
         }
+        let air = self.has_air();
         if let Some(b) = self.stand.line.get_mut(self.gears) {
-            b.set_air(Pascals::new(if self.air { AIR[0] } else { AIR[1] }));
+            b.set_air(Pascals::new(if air { AIR[0] } else { AIR[1] }));
             if orders.lever != Lever::Stay {
                 let (split, main, range) = place(self.control.gear);
                 b.preselect_split(split);
@@ -275,8 +307,9 @@ impl Artic {
             change: self.control.last,
             changes: self.changes,
             clashes: self.stand.line.get(self.gears).map_or(0, CompoundBox::clashes),
-            air: self.air,
+            air: self.has_air(),
             brake: self.stops,
+            ice: self.wet.ice(0),
         }
     }
 

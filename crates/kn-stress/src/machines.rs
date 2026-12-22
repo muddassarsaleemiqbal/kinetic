@@ -39,6 +39,7 @@ pub mod field;
 pub mod hoist;
 pub mod hydro;
 pub mod hydrostat;
+pub mod lifter;
 pub mod mounted;
 pub mod mower;
 pub mod plumbed;

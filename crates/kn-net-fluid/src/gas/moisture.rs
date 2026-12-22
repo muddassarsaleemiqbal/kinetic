@@ -88,6 +88,13 @@ impl Moisture {
         Kilograms::new(self.vapour)
     }
 
+    /// Lets what lies in it over `keeps` go: what stands above an outlet.
+    pub fn pour(&mut self, keeps: f64) -> Kilograms {
+        let over = kn_math::det::max(self.liquid - keeps, 0.0);
+        self.liquid -= over;
+        Kilograms::new(over)
+    }
+
     /// Opens its drain: gives up its liquid.
     pub fn drain(&mut self) -> Kilograms {
         Kilograms::new(core::mem::take(&mut self.liquid))

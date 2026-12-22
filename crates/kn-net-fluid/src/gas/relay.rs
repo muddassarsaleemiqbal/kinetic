@@ -23,6 +23,8 @@ pub(crate) struct Lap {
     exhaust: Orifice,
     /// The set gauge pressure.
     pub(crate) target: f64,
+    /// The share of its ports that is clear, 1 but for ice.
+    pub(crate) clear: f64,
 }
 
 /// What a lap passes: the flow supply to delivery with its slopes in the supply's and the delivery's pressures, the
@@ -36,7 +38,7 @@ pub(crate) struct Passed {
 
 impl Lap {
     pub(crate) fn new(inlet: CubicMetersPerSecondPascal, exhaust: CubicMetersPerSecondPascal, critical: f64) -> Self {
-        Self { inlet: Orifice::new(inlet, critical), exhaust: Orifice::new(exhaust, critical), target: 0.0 }
+        Self { inlet: Orifice::new(inlet, critical), exhaust: Orifice::new(exhaust, critical), target: 0.0, clear: 1.0 }
     }
 
     /// The share open of the inlet and of the exhaust at delivery pressure `d` and set pressure `target`, and their
@@ -64,6 +66,8 @@ impl Lap {
     /// The same, held at `target` (a pilot line's) rather than at its own.
     pub(crate) fn pass_at(&self, target: f64, (s, d, x): (f64, f64, f64)) -> Passed {
         let ((i, di), (e, de)) = Self::openings(target, d);
+        let c = self.clear;
+        let (i, di, e, de) = (c * i, c * di, c * e, c * de);
         let (q, qs, qd) = self.inlet.law(s, d);
         let (w, wd, wx) = self.exhaust.one_way(d, x);
         Passed {
@@ -104,6 +108,11 @@ impl Relay {
     /// Sets the gauge pressure it holds its delivery at.
     pub fn set_target(&mut self, pressure: Pascals) {
         self.lap.target = pressure.value();
+    }
+
+    /// Leaves the share `clear` of its ports open, both ways: ice takes the rest, and a valve that is all ice stays as it is.
+    pub fn set_clear(&mut self, clear: f64) {
+        self.lap.clear = kn_math::det::clamp(clear, 0.0, 1.0);
     }
 
     /// The mass flow from the supply into the delivery, and from the delivery to the atmosphere, at the last commit.

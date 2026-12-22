@@ -12,6 +12,7 @@ use kn_stress::damage::{
 };
 use kn_structure::Bolted;
 
+use crate::crane;
 use crate::sim::{Lab, Rig};
 
 /// Lines the panel holds.
@@ -526,7 +527,7 @@ fn worn_lines(yard: &WornYard) -> Vec<(String, Color)> {
         out.push((format!("   worn: {worn}\n"), PLAIN));
     }
     out.push((format!("{} years on the coast\n", r.years), PLAIN));
-    out.push(("T skip a year  Q new parts  R again  1-7 benches  F3 panel".to_owned(), PLAIN));
+    out.push(("T skip a year  Q new parts  Tab the crane  R again  1-7 benches  F3 panel".to_owned(), PLAIN));
     out
 }
 
@@ -542,6 +543,10 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
         Rig::Yard(yard) => yard_lines(lab, yard),
         Rig::Scene(scene) => scene_lines(lab, scene),
         Rig::Worn(yard) => worn_lines(yard),
+        Rig::Crane(crane) => {
+            let bad = |(line, bad)| (line + "\n", if bad { RED } else { PLAIN });
+            crane::lines(crane).into_iter().map(bad).collect()
+        }
     }
 }
 

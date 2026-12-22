@@ -227,6 +227,9 @@ impl Machine for Tractor {
             let _ = tyre.prepare(world, ground);
         }
         self.gauge.add(start);
+        if let Some(holds) = self.gauge.asked() {
+            self.hitch.follow(holds);
+        }
         let _ = self.hitch.set(world, ground, !self.working, &self.tines);
         for (tine, heel) in self.tines.iter_mut().zip(&mut self.hitch.heels) {
             let lip = tine.cutter().point(world).map_or(f64::NAN, |p| p.x);
@@ -310,6 +313,8 @@ impl Tractor {
             raised: self.hitch.raised(world),
             lift: self.hitch.push(world),
             lever: self.hitch.lever(),
+            depth: self.hitch.depth(),
+            pull: self.hitch.pull(),
             heels: self.hitch.heels.iter().filter_map(|h| h.force(world)).map(|f| f.value()).sum(),
             drag: self.hitch.heels.iter().filter_map(|h| h.resistance(world)).map(|f| f.value().abs()).sum(),
             pitch: libm::asin(ahead.y.clamp(-1.0, 1.0)),

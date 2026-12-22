@@ -1,0 +1,69 @@
+//! Bench 7's second stand, a mobile crane on its outriggers: its levers, its limiter's key, the wind and what hangs on its hook, and what it shows.
+
+use bevy::prelude::*;
+use kn_stress::machines::lifter::{Levers, Lifter, LifterReading, Load, Ruled};
+
+/// The wind a press adds, m/s, and the most.
+const GUST: (f64, f64) = (3.0, 15.0);
+
+/// The levers held down now, and what a press of a key does. Returns the load to hang on it instead, if one was asked for.
+pub(crate) fn keys(keys: &ButtonInput<KeyCode>, crane: &mut Lifter) -> Option<Load> {
+    let held = |up: KeyCode, down: KeyCode| f64::from(i8::from(keys.pressed(up)) - i8::from(keys.pressed(down)));
+    crane.hold(Levers {
+        slew: held(KeyCode::ArrowLeft, KeyCode::ArrowRight),
+        luff: held(KeyCode::ArrowUp, KeyCode::ArrowDown),
+        telescope: held(KeyCode::BracketRight, KeyCode::BracketLeft),
+        hoist: held(KeyCode::Equal, KeyCode::Minus),
+    });
+    if keys.just_pressed(KeyCode::KeyL) {
+        let _ = crane.turn_key();
+    }
+    if keys.just_pressed(KeyCode::KeyV) {
+        let now = crane.reading().wind.0;
+        crane.blow(if now + GUST.0 > GUST.1 { 0.0 } else { now + GUST.0 });
+    }
+    keys.just_pressed(KeyCode::KeyP).then(|| match crane.hung() {
+        Load::Block => Load::Wall,
+        Load::Wall => Load::Block,
+    })
+}
+
+/// A line of the panel: its words, and whether it is bad news.
+pub(crate) fn lines(crane: &Lifter) -> Vec<(String, bool)> {
+    let r: LifterReading = crane.reading();
+    let (angle, length, reach) = r.boom;
+    let (felt, rated, ruled) = r.load;
+    let by = match ruled {
+        Ruled::Hook => "its hook",
+        Ruled::Boom => "its boom's root",
+        Ruled::Tipping => "its standing",
+    };
+    let (stops, overridden) = r.limiter;
+    let limiter = match (overridden, stops) {
+        (true, _) => "LIMITER OFF: its key is turned",
+        (false, true) => "LIMITER: only boom up, boom in and hoist down",
+        (false, false) if r.used >= 0.9 => "limiter: warning, 90 % and more",
+        (false, false) => "limiter: free",
+    };
+    let (up, leans) = r.stands;
+    let stands = if up == 0 { "all four pads down".to_owned() } else { format!("{up} PADS OFF THE GROUND") };
+    vec![
+        (format!("Bench 7, a mobile crane with {} on its hook", crane.hung().name()), false),
+        (format!("boom {angle:.0} degrees, {length:.1} m out, its head {reach:.1} m from the middle"), false),
+        (
+            format!("feels {felt:.1} t of the {rated:.1} it may lift there, by {by}: {:.0} %", 100.0 * r.used),
+            r.used >= 0.9,
+        ),
+        (limiter.to_owned(), stops || overridden),
+        (format!("{stands}, leaning {leans:.1} degrees"), up > 0),
+        (
+            format!(
+                "wind {:.0} m/s, this load may be lifted in {:.1}; it hangs {:.2} m aside",
+                r.wind.0, r.wind.1, r.swing
+            ),
+            r.wind.0 > r.wind.1,
+        ),
+        ("held: arrows slew and boom up or down  [ ] boom in or out  - = hoist down or up".to_owned(), false),
+        ("L limiter's key  V wind  P other load  Tab the worn yard  R again  1-7 benches  F3 panel".to_owned(), false),
+    ]
+}

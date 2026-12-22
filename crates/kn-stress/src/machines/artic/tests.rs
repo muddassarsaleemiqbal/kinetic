@@ -58,3 +58,15 @@ fn it_climbs_in_a_middle_gear_and_is_stuck_there_without_air() {
     eprintln!("without air: {r:?}");
     assert_eq!(place(r.gear - 1).2, range);
 }
+
+/// Weeks on a spent dryer and a night at −15 °C leave 4 g of ice in the box's valves, where 2 g shut them: it pulls away and has its three main gears alone. Thawed
+/// out, it has all twelve again.
+#[test]
+fn a_frosty_night_leaves_it_three_gears() {
+    let run = |ready: fn(&mut Artic)| away(0.0, 60, ready).reading();
+    let frozen = run(|t| assert!(t.freeze()));
+    let thawed = run(|t| assert!(t.freeze() && !t.freeze()));
+    eprintln!("frozen {frozen:?}\nthawed {thawed:?}");
+    assert!(!frozen.air && (frozen.ice.value() - 4e-3).abs() < 1e-4 && frozen.road < 0.6 * thawed.road, "{frozen:?}");
+    assert!(thawed.air && thawed.ice.value() < 1e-6 && thawed.gear > 9, "{thawed:?}");
+}

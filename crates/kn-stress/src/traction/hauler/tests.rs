@@ -144,3 +144,33 @@ fn a_hauler_that_loses_its_air_is_braked() {
     let [_, front, rear, parking] = site.2.air.as_ref().unwrap().tanks();
     assert!(front < 0.3 && rear > 5.5 && parking > 5.5, "{front}, {rear}, {parking} bar");
 }
+
+/// Left out at −15 °C with its valves drenched, a dryer spent for weeks, its pedal's valves and its rear relay are ice in the morning: with the pedal hard down nothing
+/// comes on, and once it has thawed the brakes are all there.
+#[test]
+fn a_frosty_night_shuts_a_wet_haulers_brake_valves() {
+    use kn_units::{Kelvin, Seconds};
+    let mut site = on_the_road(None);
+    let air = site.2.air.as_mut().unwrap();
+    let mut tyres = Vec::new();
+    let mut held = |air: &mut super::air::Air, foot: f64| {
+        for _ in 0..480 {
+            assert!(air.step((foot, false), &mut tyres, 1.0 / 240.0));
+        }
+        air.torque()
+    };
+    let sound = held(air, 1.0);
+    let _ = held(air, 0.0);
+    let (wet, outside) = air.weather();
+    outside.temperature = Kelvin::from_celsius(-15.0).unwrap();
+    wet.drench();
+    wet.stand(outside.temperature, Seconds::new(8.0 * 3_600.0));
+    let iced = held(air, 1.0);
+    let after = held(air, 0.0);
+    let (wet, outside) = air.weather();
+    outside.temperature = Kelvin::from_celsius(5.0).unwrap();
+    wet.stand(outside.temperature, Seconds::new(4.0 * 3_600.0));
+    let thawed = held(air, 1.0);
+    eprintln!("the brakes: {sound:.0} N·m, iced {iced:.0}, the foot off {after:.0}, thawed {thawed:.0}");
+    assert!(iced < 0.05 * sound && after < 0.05 * sound && (thawed / sound - 1.0).abs() < 0.03);
+}

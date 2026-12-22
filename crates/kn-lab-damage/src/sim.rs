@@ -11,8 +11,10 @@ use kn_stress::damage::{
     CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Scene, Stand, Station,
     TestingMachine, Workshop, WornYard, Wreck, YEAR, YardPart, bench,
 };
+use kn_stress::machines::lifter::{Lifter, Load};
 use kn_units::Seconds;
 
+use crate::crane;
 use crate::look::Thing;
 
 /// Frames the panel's averages and worsts run over.
@@ -51,6 +53,8 @@ pub(crate) enum Rig {
     Scene(Box<Scene>),
     /// Bench 7, the worn yard.
     Worn(Box<WornYard>),
+    /// Bench 7's second stand, a mobile crane.
+    Crane(Box<Lifter>),
 }
 
 impl Rig {
@@ -66,6 +70,7 @@ impl Rig {
             Self::Yard(yard) => yard.world(),
             Self::Scene(scene) => scene.world(),
             Self::Worn(yard) => yard.world(),
+            Self::Crane(crane) => crane.world(),
         }
     }
 
@@ -83,6 +88,7 @@ impl Rig {
         match self {
             Self::Machine(machine) => machine.parts(),
             Self::Worn(yard) => yard.parts(),
+            Self::Crane(crane) => crane.ropes(),
             _ => Vec::new(),
         }
     }
@@ -118,6 +124,9 @@ pub(crate) struct Lab {
     rebuild: bool,
     /// With new parts, on bench 7.
     serviced: bool,
+    /// Bench 7's stand: the crane, or the yard; and what hangs on the crane's hook.
+    lifting: bool,
+    hung: Load,
     /// Its bodies are drawn.
     pub(crate) drawn: bool,
 }
@@ -142,6 +151,8 @@ impl Lab {
             checked: None,
             rebuild: false,
             serviced: false,
+            lifting: false,
+            hung: Load::default(),
             drawn: false,
         }
     }
@@ -236,6 +247,17 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
             if keys.just_pressed(KeyCode::KeyQ) {
                 lab.serviced = true;
                 lab.rebuild = true;
+            }
+            if keys.just_pressed(KeyCode::Tab) {
+                (lab.lifting, lab.rebuild) = (true, true);
+            }
+        }
+        Rig::Crane(lifter) => {
+            if let Some(hung) = crane::keys(&keys, lifter) {
+                (lab.hung, lab.rebuild) = (hung, true);
+            }
+            if keys.just_pressed(KeyCode::Tab) {
+                (lab.lifting, lab.rebuild) = (false, true);
             }
         }
     }
@@ -352,6 +374,9 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
         4 => Rig::Workshop(Box::new(Workshop::new(Stand::Brakes))),
         5 if lab.yard => Rig::Yard(Box::new(FireYard::new())),
         5 => Rig::Fire(Box::new(FireBay::new())),
+        7 if lab.lifting => {
+            Lifter::new(lab.hung).map_or_else(|| Rig::Scene(Box::default()), |crane| Rig::Crane(Box::new(crane)))
+        }
         7 => worn(lab.serviced),
         _ => Rig::Scene(Box::new(scene(lab.kind, lab.scale))),
     };
@@ -415,6 +440,11 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
         Rig::Worn(yard) => {
             let started = Instant::now();
             yard.frame();
+            DamageSplit { damage: 0.0, physics: started.elapsed().as_secs_f64() * 1e3, networks: 0.0 }
+        }
+        Rig::Crane(crane) => {
+            let started = Instant::now();
+            crane.frame();
             DamageSplit { damage: 0.0, physics: started.elapsed().as_secs_f64() * 1e3, networks: 0.0 }
         }
     };

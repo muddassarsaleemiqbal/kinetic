@@ -13,7 +13,8 @@ mod hitch;
 pub mod scene;
 mod tractor;
 
-pub use scene::{BUDGET, Reading, Scene, determinism, measure, round_trip, scene};
+pub use hitch::Holds;
+pub use scene::{BUDGET, CLAY, Reading, Scene, determinism, measure, round_trip, scene};
 pub(crate) use scene::{Gauge, tractor_on};
 pub use tractor::Tractor;
 

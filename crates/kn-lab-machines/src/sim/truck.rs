@@ -83,6 +83,8 @@ pub(super) fn act_artic(act: Act, a: &mut Artic, note: &mut String) {
         Act::Jam => "the brakes are off",
         Act::Open if a.bleed() => "the box has its air again",
         Act::Open => "the box's air line leaks: its splitter and range will not move",
+        Act::Nail if a.freeze() => "weeks on a spent dryer and a night at −15 °C: the box's valves are ice",
+        Act::Nail => "thawed out",
         Act::Batteries if a.wear_brake() => "a new clutch brake",
         Act::Batteries => "the clutch brake is worn out",
         _ => return,

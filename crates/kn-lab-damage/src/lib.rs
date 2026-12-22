@@ -23,7 +23,9 @@
 //!   scene's determinism check, its hash after two seconds on one thread and on ten (the frame waits for it).
 //! - **Bench 7, the worn yard** (`7`): three pairs side by side, a sound part and a worn one at the same work: two rams
 //!   holding two tonnes each, two flywheels running down on their bearings, two bars out over the coast; `T` skips a
-//!   year, `Q` fits new parts.
+//!   year, `Q` fits new parts. `Tab`, a mobile crane on its outriggers worked by its levers (the arrows, `[` `]`, `-` `=`, held): its
+//!   limiter works its load chart out as it goes and stops it past that, unless `L` turns its key, and then it goes over; `V` the wind,
+//!   `P` a wall panel on the hook or a block of steel.
 //! - `R` builds the bench again. The camera flies as in the other labs.
 //! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
 //!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so
@@ -45,6 +47,7 @@
 //! `kn-math` and, for the states it reads, `kn-impact`, `kn-structure` and `kn-fatigue`.
 
 mod benches;
+mod crane;
 mod look;
 mod panel;
 mod plugin;

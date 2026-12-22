@@ -45,6 +45,7 @@ mod gear_oil;
 pub mod grid;
 mod heat;
 pub mod intake;
+mod load_limiter;
 pub mod lube;
 mod pto_shaft;
 pub mod service;
@@ -52,6 +53,7 @@ pub mod tank_air;
 mod water_jet;
 
 mod ups;
+mod wet_air;
 
 pub use air_cooled::{AirCooled, AirCooledFaults, AirCooledSpec};
 pub use air_tools::{AirStarter, AirWrench};
@@ -70,6 +72,7 @@ pub use gear_oil::{GearOil, GearOilSpec};
 pub use grid::{GeneratorLink, PackLink, PackReading, Terminal};
 pub use heat::{Heats, MotorHeat};
 pub use intake::{IntakeAir, IntakeMouth, intake_air};
+pub use load_limiter::{Asks, Limiter, Rating, Ruled, Stance};
 pub use lube::{LubeSpec, Lubrication};
 pub use pto_shaft::{PtoEnd, PtoShaft, PtoShaftSpec, PtoState};
 pub use service::Service;
@@ -77,6 +80,7 @@ pub use tank_air::{Outside, TankAir};
 pub use water_jet::{Thrown, WaterJet};
 
 pub use ups::{Ups, UpsReading, UpsSpec, UpsState};
+pub use wet_air::{Crossed, WetAir};
 
 #[cfg(test)]
 mod tests;

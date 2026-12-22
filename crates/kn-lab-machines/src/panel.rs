@@ -428,7 +428,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Backhoe(_) => {
             "Tab station  - = lift  Up Down bucket  [ ] steer  J stabiliser  P breaker  Enter H throttle  N burst a hose  U drain"
         }
-        Rig::Artic(_) => "Tab station  - = accelerator  [ ] hill  J brakes  O the box's air  B clutch brake",
+        Rig::Artic(_) => {
+            "Tab station  - = accelerator  [ ] hill  J brakes  O the box's air  N a frosty night  B clutch brake"
+        }
         Rig::Cells(_) => "Tab station  Enter duty  K weak  N nail  F barriers  P pump  X reset  T warp",
         Rig::Crank(_) => {
             "Tab station  Enter crank  - = rate  C charger  N a month on  P water  F box  J spark  [ ] bath  T warp"

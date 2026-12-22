@@ -56,6 +56,11 @@ impl PilotRelay {
         }
     }
 
+    /// Leaves the share `clear` of its ports open, both ways ([`Relay::set_clear`](super::Relay::set_clear)).
+    pub fn set_clear(&mut self, clear: f64) {
+        self.lap.clear = kn_math::det::clamp(clear, 0.0, 1.0);
+    }
+
     /// The mass flow from the supply into the delivery, and from the delivery to the atmosphere, at the last commit.
     #[must_use]
     pub fn flows(&self) -> (KilogramsPerSecond, KilogramsPerSecond) {

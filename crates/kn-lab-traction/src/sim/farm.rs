@@ -4,7 +4,7 @@
 use kn_math::DVec3;
 use kn_physics::BodyId;
 use kn_stress::traction::bench::drawbar::{Drawbar, Field, Mark};
-use kn_stress::traction::plough::Scene;
+use kn_stress::traction::plough::{CLAY, Holds, Scene};
 
 use super::{Act, View};
 use crate::palette::Tone;
@@ -47,6 +47,8 @@ pub(crate) struct Yard {
     pub(crate) work: Work,
     /// Whether its tyres are let down.
     pub(crate) down: bool,
+    /// Whether the plough's lift follows the pull on its links.
+    draft: bool,
     /// The last whole run's pull at [`COMPARED`], over its weight: on concrete and on loam, at each pressure.
     runs: [[Option<f64>; 2]; 2],
 }
@@ -61,7 +63,7 @@ impl Yard {
         Some(match self.work {
             Work::Concrete => Farm::Drawbar(Box::new(Drawbar::new(Field::Concrete, self.bar())?)),
             Work::Loam => Farm::Drawbar(Box::new(Drawbar::new(Field::Loam, self.bar())?)),
-            Work::Plough => Farm::Plough(Box::new(Scene::aired(1, &LANE, Some(self.bar()))?)),
+            Work::Plough => Farm::Plough(Box::new(Scene::banded(1, &LANE, Some(self.bar()))?)),
         })
     }
 
@@ -71,6 +73,10 @@ impl Yard {
         match act {
             Act::Next => {
                 self.work = self.work.next();
+            }
+            Act::Ground if self.work == Work::Plough => {
+                self.draft = !self.draft;
+                return false;
             }
             Act::Deflate => self.down = true,
             Act::Inflate => self.down = false,
@@ -121,6 +127,10 @@ impl Farm {
                 over
             }
             Self::Plough(p) => {
+                let on = p.readings().first().is_some_and(|r| r.pull.1.is_some());
+                if on != yard.draft {
+                    p.follow(if yard.draft { Holds::Pull } else { Holds::Place });
+                }
                 let _ = p.frame();
                 false
             }
@@ -186,6 +196,16 @@ impl Farm {
                 out.push((
                     format!("{state} at {:.1} km/h, {:.1} kN of draft", 3.6 * r.speed, r.draft / 1e3),
                     if r.working { Tone::Good } else { Tone::Plain },
+                ));
+                let clay = (CLAY[0]..CLAY[1]).contains(&r.plough.x);
+                let on = if clay { "in the clay" } else { "in loam" };
+                let lift = match r.pull.1 {
+                    Some(set) => format!("draft control, set to {:.0} kN", set / 1e3),
+                    None => "position control".to_owned(),
+                };
+                out.push((
+                    format!("{on}, {:.0} cm deep, its links pull {:.0} kN: {lift}", 100.0 * r.depth, r.pull.0 / 1e3),
+                    if clay && r.pull.1.is_none() { Tone::Bad } else { Tone::Plain },
                 ));
                 out.push((format!("wheels slipping {slip} %"), Tone::Plain));
                 out.push((each(four(&r.loads), four(&r.sinkage)), Tone::Plain));

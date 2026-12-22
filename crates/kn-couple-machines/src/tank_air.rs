@@ -40,7 +40,7 @@ pub struct Outside {
 
 impl Outside {
     /// The kilograms of vapour each kilogram of it carries.
-    fn ratio(&self) -> f64 {
+    pub(crate) fn ratio(&self) -> f64 {
         let vapour = Pascals::new(self.humidity.clamp(0.0, 1.0) * saturation(self.temperature).value());
         mixing_ratio(vapour, self.pressure)
     }
