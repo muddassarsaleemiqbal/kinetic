@@ -25654,3 +25654,18 @@ burns all of it at 738 V, between its 720 and 760. Without it the drive trips 0.
 runs away to the floor.
 
 **Left.** A resistor that heats, a load limiter, a drive that proves its torque before it lets the brake off.
+
+## 773. What the dense solve takes for rounding (`kn-constraint` `dense.rs`) (2026-12-22)
+
+**Context.** A car on §772's dampers, parked on a slope, moved up and down by millimetres for ever. Every few steps one
+wheel's damper row was left unsolved, with nothing to say so, and the positions took the free motion instead: 0.5 mm in a step.
+
+**Cause.** The factorisation drops a pivot under a trillionth of the matrix's largest diagonal as rounding. A compliant row's
+compliance, `2 / (h² k)`, stands on that diagonal: for the hands' row, which held nothing at 1e-6 N·m/rad, 1e11. So every pivot
+under 0.1 counted as rounding, among them that of any stiff damper on a body heavier than about 20 kg. A row of rad/s beside one of
+m/s could do the same.
+
+**Decision.** That measure is now the largest of the rows' diagonals with their bodies free, or their own where smaller,
+which no compliance is in. A row's dependence on the others was already measured so.
+
+**Tests.** A sprung wheel beside such a row moves by its speed to 1e-12 m/s; before, it strayed by 0.2 m/s.

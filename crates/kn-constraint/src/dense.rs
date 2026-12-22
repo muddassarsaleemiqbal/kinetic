@@ -112,7 +112,15 @@ impl<S: AsRef<[f64]> + AsMut<[f64]>> Factor<S> {
                 return None;
             }
         }
-        let scale = (0..n).map(|i| at(s, n, i, i).abs()).fold(0.0, kn_math::det::max);
+        // What is rounding is measured against the rows as their bodies make them, not against a compliance on one's
+        // diagonal: a row next to nothing holds (1e-6 N·m/rad: 1e11 a N·s² there) made every other row's pivot under 0.1
+        // look like rounding, and a car's damper went unsolved in every few steps (decisions §773).
+        let scale = (0..n)
+            .map(|i| match reference.get(i).copied().unwrap_or(0.0) {
+                r if r > 0.0 => at(s, n, i, i).abs().min(r),
+                _ => at(s, n, i, i).abs(),
+            })
+            .fold(0.0, kn_math::det::max);
         let tiny = kn_math::det::max(scale * 1e-12, f64::MIN_POSITIVE * 1e10);
         // The lower triangle (the matrix is symmetric), permuted as the pivots are chosen: `order[k]` is the row in
         // place `k`. The upper triangle is never read.
