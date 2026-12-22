@@ -25,6 +25,7 @@ pub fn six_seven() -> EngineSpec {
         timing: Timing::four_stroke(),
         air: AirPath {
             filter: 2500.0 / kn_math::det::pow(rated, 1.75),
+            blower: None,
             turbo: Some(Turbo {
                 compressor: Compressor::typical(0.075),
                 turbine: Turbine {
@@ -182,4 +183,77 @@ fn the_line_lights_off_regenerates_and_its_def_freezes() {
         println!("{t} K: {:.1} g left of 60", s.soot * 1e3);
         assert_eq!(s.soot > 0.05, kept, "{} g left at {t} K", s.soot * 1e3);
     }
+}
+
+/// The governed six behind its line, its filter holding `load` g/L, held at 1,600 rpm under `torque` N·m until its filter
+/// is clean or `minutes` are up: the line, the seconds the burn took, the fuel injected late, kg, and its controller.
+fn burn(load: f64, torque: f64, minutes: u32) -> (Treated, f64, f64, Regenerator) {
+    let set = 1600.0 * PI / 30.0;
+    let mut spec = six_seven();
+    spec.governor = Some(Governor::placed(set, 0.0, 3.0, 1300.0, 6.0));
+    let mut e = Engine::new(spec, 0.0, 101_325.0, 293.15, 363.15).unwrap();
+    let (after, mut control) = (line(), Regenerator::default());
+    let mut s = Treated { soot: 1e-3 * load * 12.0, ..Treated::at(400.0) };
+    let mut shaft = Shaft { theta: 0.0, omega: set, inertia: 3.0 };
+    let (mut late, mut took) = (0.0, 0.0);
+    for _ in 0..240 * 60 * minutes {
+        let mut i = Inputs::warm(shaft.theta, shaft.omega, DT, 0.0);
+        i.back_pressure = s.back_pressure;
+        let out = e.step(&i);
+        late += control.step(&after, &mut s, &out.emissions, (101_325.0, 293.15), DT) * DT;
+        shaft.step(&out, 0.0, -torque / set, DT);
+        if control.is_burning() {
+            took += DT;
+        } else if took > 0.0 {
+            break;
+        }
+    }
+    (s, took, late, control)
+}
+
+/// A filter at 7 g/L behind an engine at a third of its torque: the exhaust, a little under 350 °C, passively burns
+/// next to nothing, but its catalyst is lit, so late fuel brings the filter to 620 °C and it is burnt down to 1 g/L within a
+/// quarter of an hour, on a tenth of a litre a minute. Behind one idling light, whose catalyst never lights, the
+/// controller asks and nothing burns.
+#[test]
+fn a_full_filter_is_burnt_clean_by_an_engine_that_works() {
+    let (s, took, late, _) = burn(7.0, 350.0, 30);
+    assert!(s.soot < 1.2e-3 * 12.0 && (120.0..900.0).contains(&took), "{} g left after {took} s", s.soot * 1e3);
+    assert!((0.1..2.0).contains(&late) && !s.broken, "{late} kg of fuel");
+
+    let (idle, _, late, control) = burn(7.0, 10.0, 5);
+    assert!(control.is_burning() && late < 1e-3 && idle.soot > 0.95 * 0.084, "{late} kg, {} g", idle.soot * 1e3);
+}
+
+/// Let fill to 22 g/L and then burnt, with the engine dropped to idle once it is alight, a filter has too little gas through
+/// it to carry the heat off: it runs past 1,100 °C, cracks, and from then on catches nothing. At 7 g/L it stands the same.
+/// Ash is taken for soot: enough of it and the controller never sees the filter clean, until it is washed.
+#[test]
+fn an_overfull_filter_cracks_when_its_burn_is_left_to_idle() {
+    let after = line();
+    let hot = Emissions { flow: 0.03, temperature: 893.0, oxygen: 0.19, soot: 1e-6, ..Emissions::default() };
+    for (load, cracks) in [(22.0, true), (7.0, false)] {
+        let mut s = Treated { soot: 1e-3 * load * 12.0, ..Treated::at(893.0) };
+        let (mut most, mut out) = (0.0_f64, 0.0);
+        for k in 0..240 * 900 {
+            after.step(&mut s, &hot, 101_325.0, 293.15, DT);
+            most = most.max(s.t_dpf);
+            if k == 240 * 840 {
+                out = s.soot_out;
+            }
+        }
+        assert_eq!(s.broken, cracks, "{load} g/L: {most} K");
+        let passed = (s.soot_out - out) / (1e-6 * 60.0);
+        assert!((passed - if cracks { 1.0 } else { 0.03 }).abs() < 0.01, "{passed} of its soot gets by");
+    }
+    let mut ashy = Treated { ash: 0.4, ..Treated::at(600.0) };
+    let mut control = Regenerator::default();
+    let gas = Emissions { flow: 0.3, temperature: 600.0, oxygen: 0.1, ..Emissions::default() };
+    control.step(&after, &mut ashy, &gas, (101_325.0, 293.15), DT);
+    control.step(&after, &mut ashy, &gas, (101_325.0, 293.15), DT);
+    assert!(control.is_burning() && (control.reads() - 0.2 * 0.4 / 0.012).abs() < 1e-6, "reads {}", control.reads());
+    ashy.wash();
+    control.step(&after, &mut ashy, &gas, (101_325.0, 293.15), DT);
+    control.step(&after, &mut ashy, &gas, (101_325.0, 293.15), DT);
+    assert!(!control.is_burning(), "reads {}", control.reads());
 }

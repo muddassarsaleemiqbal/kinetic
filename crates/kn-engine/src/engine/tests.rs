@@ -24,6 +24,7 @@ pub fn four_five() -> EngineSpec {
         timing: Timing::four_stroke(),
         air: AirPath {
             filter: 2500.0 / rated_pow(rated),
+            blower: None,
             turbo: Some(Turbo {
                 compressor: Compressor::typical(0.053),
                 turbine: Turbine {

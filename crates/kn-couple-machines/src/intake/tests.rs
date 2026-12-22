@@ -110,6 +110,7 @@ pub(crate) fn petrol_four() -> EngineSpec {
         timing: Timing::four_stroke(),
         air: AirPath {
             filter: 0.0,
+            blower: None,
             turbo: None,
             intercooler: 0.0,
             intercooler_loss: 0.0,

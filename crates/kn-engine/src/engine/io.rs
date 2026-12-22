@@ -133,6 +133,8 @@ pub struct Books {
     pub shaft: f64,
     /// Friction's work, at the committed speed.
     pub friction: f64,
+    /// The supercharger's drive's work, at the committed speed.
+    pub blower: f64,
     /// Wall heat.
     pub wall: f64,
     /// Blow-by enthalpy.

@@ -227,6 +227,8 @@ impl Engine {
         let (q_coolant, q_oil) = self.step_heat(i, friction * w, film);
         self.books.shaft += gas * span;
         self.books.friction += friction * span;
+        let blower = self.air.torque_blower;
+        self.books.blower += blower * span;
         self.time += dt;
         let ex = 1.0 - det::exp(-dt / EXHAUST_LAG);
         self.t_exhaust += (self.t_cycle - self.t_exhaust) * ex;
@@ -235,7 +237,7 @@ impl Engine {
         self.made.blue += 0.5 * oil_lost * dt;
         let emissions = self.emissions(dt, ex);
         Outputs {
-            torque: gas + inertia - friction + damping * w,
+            torque: gas + inertia - friction - blower + damping * w,
             damping,
             hold,
             gas,

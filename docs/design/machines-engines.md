@@ -185,6 +185,7 @@ optional cooled EGR) → cylinder intake valves.
    Positive-displacement (Roots/twin-screw: `ṁ_sc = η_v,sc ρ_1 V_sc ω_sc / (2π)` with bypass flap) or centrifugal
    (same compressor similarity map driven mechanically off `M-BELT` at pulley ratio `i_sc`), coupling drive torque
    `τ_sc = P_sc / (ω_sc η_m)` directly onto its belt pulley joint.
+   **As built (`decisions.md` §625):** `Blower`, its torque taken off the crank.
 
 ---
 
@@ -387,6 +388,7 @@ Every engine outputs an `ExhaustState` struct every 240 Hz step, propagated thro
     Passive regeneration (`NO₂`-assisted, `E_pas ≈ 80 kJ/mol`, active above `~320 °C`) cleans the filter on highway/heavy
     loads; short cold trips accumulate soot until the ECU triggers active regeneration (post-injection heating `T_dpf`
     to `600–650 °C`, `E_act ≈ 150 kJ/mol`). Non-combustible oil ash `m_ash` accumulates slowly over thousands of hours.
+    **As built (`decisions.md` §626):** `Regenerator`.
 - **SCR:** Reduces NOx above `200 °C` by dosing 32.5% urea DEF (ISO 22241-1) at `2–5%` of diesel mass flow; DEF freezes
   below `−11 °C` until thawed by tank/line heaters.
 

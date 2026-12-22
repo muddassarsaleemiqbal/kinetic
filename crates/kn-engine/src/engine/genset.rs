@@ -40,6 +40,7 @@ fn engine() -> EngineSpec {
         timing: Timing::four_stroke(),
         air: AirPath {
             filter: 2500.0 / kn_math::det::pow(rated, 1.75),
+            blower: None,
             turbo: Some(Turbo {
                 compressor: Compressor::typical(0.048),
                 turbine: Turbine {

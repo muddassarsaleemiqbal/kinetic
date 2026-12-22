@@ -46,6 +46,7 @@ pub fn four_five(governor: Option<Governor>) -> Option<EngineSpec> {
         timing: Timing::four_stroke(),
         air: AirPath {
             filter: 2500.0 / kn_math::det::pow(rated, 1.75),
+            blower: None,
             turbo: Some(Turbo {
                 compressor: Compressor::typical(0.053),
                 turbine: Turbine {
@@ -119,6 +120,7 @@ pub fn ten_four(governor: Option<Governor>) -> Option<EngineSpec> {
         geometry,
         air: AirPath {
             filter: four.air.filter / kn_math::det::pow(air, 1.75),
+            blower: None,
             turbo,
             intercooler_loss: four.air.intercooler_loss / (air * air),
             boost_volume: four.air.boost_volume * all,
@@ -149,6 +151,7 @@ pub fn genset_engine(droop: f64) -> Option<EngineSpec> {
         timing: Timing::four_stroke(),
         air: AirPath {
             filter: 2500.0 / kn_math::det::pow(rated, 1.75),
+            blower: None,
             turbo: Some(Turbo {
                 compressor: Compressor::typical(0.048),
                 turbine: Turbine {

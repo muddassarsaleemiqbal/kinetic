@@ -31,6 +31,7 @@ fn engine() -> Engine {
         Geometry::new(Meters::new(0.130), Meters::new(0.098), Meters::new(0.196), 8.5, 4, Cycle::FourStroke).unwrap();
     let air = AirPath {
         filter: 0.0,
+        blower: None,
         turbo: None,
         intercooler: 0.0,
         intercooler_loss: 0.0,

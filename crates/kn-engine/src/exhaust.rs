@@ -6,8 +6,10 @@
 
 mod after;
 pub(crate) mod formation;
+mod regen;
 #[cfg(test)]
 mod tests;
 
 pub use after::{Aftertreatment, Doc, Dpf, Scr, Treated};
 pub use formation::{Emissions, nox_index, soot_index};
+pub use regen::Regenerator;

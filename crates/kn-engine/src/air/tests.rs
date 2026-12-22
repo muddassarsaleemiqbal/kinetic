@@ -6,6 +6,7 @@ fn petrol_turbo() -> AirPath {
     let d = 0.045;
     AirPath {
         filter: 2500.0 / 0.1f64.powf(1.75),
+        blower: None,
         turbo: Some(Turbo {
             compressor: Compressor::typical(d),
             turbine: Turbine {

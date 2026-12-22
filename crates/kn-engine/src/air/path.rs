@@ -8,6 +8,7 @@
 //! cooler:      T_ic = T₂ − ε (T₂ − T_sink)
 //! manifold:    dp_m/dt = R T_m / V_m · (ṁ_thr + ṁ_egr − ṁ_cyl),   ṁ_cyl = k_cyl ω p_m / T_m
 //! exhaust:     dp₃/dt = R T₃ / V₃ · (ṁ_exh − ṁ_t − ṁ_wg − ṁ_egr)
+//! supercharger: ṁ and P off the crank's speed in the compressor's place     (`air::blower`)
 //! EGR:         dx/dt = (ṁ_egr − x (ṁ_thr + ṁ_egr)) / m_m
 //! rotor:       J ω dω/dt = P_t − P_c − loss
 //! ```
@@ -21,6 +22,7 @@
 //! it jumps to reversed flow; reversed, below the shut-off pressure, back forward. The plenum's emptying and filling
 //! between the jumps sets the deep-surge cycle (5–15 Hz), which 240 Hz resolves.
 
+use super::blower::{Blower, Moves};
 use super::{Compressor, Rotor, Turbine};
 use crate::gas::{self, GAMMA_AIR, GAMMA_EXHAUST, R};
 
@@ -45,6 +47,8 @@ pub struct AirPath {
     pub filter: f64,
     /// The turbocharger, if any.
     pub turbo: Option<Turbo>,
+    /// The supercharger, on an engine with no turbocharger (one with both runs on the turbocharger alone).
+    pub blower: Option<Blower>,
     /// Charge cooler effectiveness (0 for none).
     pub intercooler: f64,
     /// Charge cooler pressure loss, `Δp = k ṁ²`, Pa/(kg/s)².
@@ -131,8 +135,10 @@ pub struct AirState {
     pub flow_cylinders: f64,
     /// Exhaust through turbine, wastegate or tailpipe, kg/s.
     pub flow_out: f64,
-    /// Compressor power, W.
+    /// Compressor or supercharger power, W.
     pub power_compressor: f64,
+    /// The torque the supercharger takes from the crank, N·m.
+    pub torque_blower: f64,
     /// Turbine power, W.
     pub power_turbine: f64,
     /// Rotor bearing loss, W.
@@ -168,6 +174,7 @@ impl AirState {
             flow_cylinders: 0.0,
             flow_out: 0.0,
             power_compressor: 0.0,
+            torque_blower: 0.0,
             power_turbine: 0.0,
             power_bearing: 0.0,
             phi: 0.0,
@@ -196,6 +203,40 @@ impl AirPath {
         i.breathing * i.omega.max(0.0) * p_m / t_m
     }
 
+    /// Whether something blows its boost plenum.
+    fn boosted(&self) -> bool {
+        self.turbo.is_some() || self.blower.is_some()
+    }
+
+    /// Steps the boost plenum, into which `flow` brings what it does at the plenum's pressure, and the manifold behind the
+    /// throttle's `area` and `egr`, or straight behind it with no throttle. The two are stepped together: through a wide
+    /// throttle they stand within a few pascals of each other, where each stepped on its own against the other's last
+    /// pressure could hardly move, and a blown engine's boost took seconds longer to settle than its volumes have it.
+    fn fill(&self, s: &mut AirState, i: &AirInputs, (area, egr): (f64, f64), dt: f64, flow: impl Fn(f64) -> f64) {
+        let (t2, tm) = (s.t_charge, s.t_intake);
+        let (a2, am) = (dt * R * t2 / self.boost_volume, dt * R * tm / self.intake_volume.max(1e-9));
+        let (p2, pm) = (s.p_boost, s.p_intake);
+        if self.throttle <= 0.0 {
+            s.p_boost = implicit(p2, dt, |p| {
+                let f = flow(p);
+                a2 / dt * (f + egr - Self::cylinders(i, p - self.intercooler_loss * f * f.abs(), tm))
+            });
+            return;
+        }
+        let through = |p2: f64, pm: f64| gas::orifice(area, p2, t2, pm, tm, GAMMA_AIR);
+        let (brought, passed) = (flow(p2), through(p2, pm));
+        let fills = ((flow(p2 + PROBE) - brought) / PROBE).min(0.0);
+        let by_boost = ((through(p2 + PROBE, pm) - passed) / PROBE).max(0.0);
+        let by_intake = ((through(p2, pm + PROBE) - passed) / PROBE).min(0.0);
+        // (1 − ∂f₂/∂p₂) Δ₂ − ∂f₂/∂p_m Δ_m = f₂ and the same for the manifold.
+        let (f2, fm) = (a2 * (brought - passed), am * (passed + egr - Self::cylinders(i, pm, tm)));
+        let [aa, ab] = [1.0 - a2 * (fills - by_boost), a2 * by_intake];
+        let [ba, bb] = [-am * by_boost, 1.0 - am * (by_intake - Self::cylinders(i, 1.0, tm))];
+        let det = aa * bb - ab * ba;
+        s.p_boost = p2 + (f2 * bb - ab * fm) / det;
+        s.p_intake = pm + (aa * fm - ba * f2) / det;
+    }
+
     /// Steps the path over `dt`.
     pub fn step(&self, s: &mut AirState, i: &AirInputs, dt: f64) {
         let k_f = self.filter * i.filter.max(0.0);
@@ -209,9 +250,10 @@ impl AirPath {
         let throttle_area = self.idle + (self.throttle - self.idle).max(0.0) * i.throttle.clamp(0.0, 1.0);
         let t_m = s.t_intake;
         let flow_egr = egr_out(s.p_exhaust, s.p_intake, i.t_exhaust, t_m);
-        match self.turbo {
-            Some(turbo) => self.step_boost(s, i, &turbo, p1, t1, throttle_area, flow_egr, dt),
-            None => {
+        match (self.turbo, self.blower) {
+            (Some(turbo), _) => self.step_boost(s, i, turbo.compressor, p1, t1, throttle_area, flow_egr, dt),
+            (None, Some(blower)) => self.step_blower(s, i, &blower, (p1, t1), (throttle_area, flow_egr), dt),
+            (None, None) => {
                 s.p_boost = p1;
                 s.t_charge = t1;
                 s.t_compressor = t1;
@@ -224,17 +266,19 @@ impl AirPath {
         }
         if self.throttle > 0.0 {
             let (p2, tc, vm) = (s.p_boost, s.t_charge, self.intake_volume);
-            s.p_intake = implicit(s.p_intake, dt, |pm| {
-                let thr = gas::orifice(throttle_area, p2, tc, pm, t_m, GAMMA_AIR);
-                R * t_m / vm * (thr + flow_egr - Self::cylinders(i, pm, t_m))
-            });
+            if !self.boosted() {
+                s.p_intake = implicit(s.p_intake, dt, |pm| {
+                    let thr = gas::orifice(throttle_area, p2, tc, pm, t_m, GAMMA_AIR);
+                    R * t_m / vm * (thr + flow_egr - Self::cylinders(i, pm, t_m))
+                });
+            }
             s.flow_in = gas::orifice(throttle_area, p2, tc, s.p_intake, t_m, GAMMA_AIR);
-        } else if self.turbo.is_some() {
+        } else if self.boosted() {
             s.p_intake = s.p_boost - self.intercooler_loss * s.flow * s.flow.abs();
             s.flow_in = s.flow;
         }
         s.flow_cylinders = Self::cylinders(i, s.p_intake, t_m);
-        if self.turbo.is_none() {
+        if !self.boosted() {
             s.flow = (s.flow_cylinders - flow_egr).max(0.0);
             s.flow_in = s.flow;
         }
@@ -257,14 +301,13 @@ impl AirPath {
         &self,
         s: &mut AirState,
         i: &AirInputs,
-        turbo: &Turbo,
+        c: Compressor,
         p1: f64,
         t1: f64,
         area: f64,
         egr: f64,
         dt: f64,
     ) {
-        let c = turbo.compressor;
         let w = s.omega_tc;
         let (peak, shutoff) = c.limits(w, t1);
         if s.surging && s.p_boost < p1 * shutoff {
@@ -285,21 +328,8 @@ impl AirPath {
             )
             .unwrap_or(0.0)
         };
-        let t_charge = s.t_charge;
-        let (t_m, v2, pm0) = (s.t_intake, self.boost_volume, s.p_intake);
-        let out = |p2: f64, f: f64| {
-            if self.throttle > 0.0 {
-                gas::orifice(area, p2, t_charge, pm0, t_m, GAMMA_AIR)
-            } else {
-                let pm = p2 - self.intercooler_loss * f * f.abs();
-                Self::cylinders(i, pm, t_m) - egr
-            }
-        };
-        s.p_boost = implicit(s.p_boost, dt, |p2| {
-            let f = flow(p2);
-            R * t_charge / v2 * (f - out(p2, f))
-        })
-        .max(0.2 * p1);
+        self.fill(s, i, (area, egr), dt, flow);
+        s.p_boost = s.p_boost.max(0.2 * p1);
         s.flow = flow(s.p_boost);
         let point = c.point(s.flow, w, p1, t1);
         s.t_charge = point.outlet - self.intercooler * (point.outlet - i.t_sink);
@@ -307,6 +337,42 @@ impl AirPath {
         s.power_compressor = point.power;
         s.phi = point.phi;
         s.q_intercooler = s.flow.max(0.0) * gas::CP_AIR * (point.outlet - s.t_charge);
+    }
+
+    /// The boost plenum on the supercharger, its flap round it, then the charge cooler. A wheel is a compressor at the
+    /// belt's speed, with no flap.
+    fn step_blower(
+        &self,
+        s: &mut AirState,
+        i: &AirInputs,
+        blower: &Blower,
+        (p1, t1): (f64, f64),
+        through: (f64, f64),
+        dt: f64,
+    ) {
+        let omega = blower.ratio * i.omega.max(0.0);
+        if let Moves::Wheel(wheel) = blower.moves {
+            s.omega_tc = omega;
+            self.step_boost(s, i, wheel, p1, t1, through.0, through.1, dt);
+            s.torque_blower = blower.takes(s.power_compressor, i.omega);
+            return;
+        }
+        let round = blower.bypass * Blower::flap(p1, s.p_intake);
+        let t2 = s.t_charge;
+        let net = |p2: f64| {
+            let blown = blower.rotors(omega, (p1, t1), p2).map_or(0.0, |r| r.flow);
+            blown - gas::orifice(round, p2, t2, p1, t1, GAMMA_AIR)
+        };
+        self.fill(s, i, through, dt, net);
+        s.p_boost = s.p_boost.max(0.2 * p1);
+        s.flow = net(s.p_boost);
+        let Some(at) = blower.rotors(omega, (p1, t1), s.p_boost) else { return };
+        s.t_charge = at.outlet - self.intercooler * (at.outlet - i.t_sink);
+        s.t_compressor = at.outlet;
+        s.power_compressor = at.power;
+        s.torque_blower = blower.takes(at.power, i.omega);
+        s.phi = 0.0;
+        s.q_intercooler = s.flow.max(0.0) * gas::CP_AIR * (at.outlet - s.t_charge);
     }
 
     /// The exhaust manifold, then the rotor.

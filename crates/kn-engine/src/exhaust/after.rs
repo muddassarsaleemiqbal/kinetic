@@ -5,7 +5,7 @@
 //! ```text
 //! DOC:  η = 1 / (1 + exp(−(T − T_lo)/w)),   C dT/dt = ṁ c_p (T_in − T) + η ṁ_HC LHV
 //! DPF:  caught = η_trap ṁ_soot,   dm/dt = caught − min(k_p m e^(−E_p/T), ½ ṁ_NOx · 12/92) − k_a x_O₂ m e^(−E_a/T)
-//!       Δp = Δp_clean (μ/μ_r)(Q/Q_r) + Δp_load (m/V)(μ/μ_r)(Q/Q_r) + Δp_inertial (ρ/ρ_r)(Q/Q_r)²
+//!       Δp = Δp_clean (μ/μ_r)(Q/Q_r) + Δp_load ((m + 0.2 m_ash)/V)(μ/μ_r)(Q/Q_r) + Δp_inertial (ρ/ρ_r)(Q/Q_r)²
 //! SCR:  η = η_max s(T − 523 K) (1 − s(T − 773 K)),  none while the DEF is frozen (−11 °C, ISO 22241-1)
 //! ```
 //!
@@ -13,7 +13,10 @@
 //! (`E_a/R` 18,000 K, about 150 kJ/mol for O₂; `E_p/R` 10,000 K for NO₂-assisted passive regeneration) and their rate
 //! constants (an O₂ regeneration halving the load in about 5 minutes at 625 °C, a passive one in about 50 minutes at
 //! 375 °C) are **estimates** in the range the literature reports, not a fit; so are the pressure drops (`Dpf::sized`)
-//! and the SCR's window. The DEF dose is 2 kg per kg of NOx converted (urea's stoichiometry at 32.5 %).
+//! and the SCR's window. The oil the engine burns leaves a hundredth
+//! of itself as ash (the most ACEA E6 and API CK-4 allow), which never burns and, packed at the channels' ends, chokes as a
+//! fifth of its weight of soot would (an estimate). Past 1,100 °C, a heavy load burning with too little gas to carry its heat
+//! off, the filter cracks and catches nothing. The DEF dose is 2 kg per kg of NOx converted (urea's stoichiometry at 32.5 %).
 
 use kn_math::det;
 
@@ -26,6 +29,11 @@ const LHV: f64 = 42.6e6;
 pub const DEF_FREEZES: f64 = 262.15;
 /// The reference temperature of the pressure drops, K.
 const T_REF: f64 = 700.0;
+
+/// The share of its oil an engine leaves as ash, how its ash chokes beside its soot, and where a filter cracks, K.
+const ASH: f64 = 0.01;
+const CHOKES: f64 = 0.2;
+const CRACKS: f64 = 1373.0;
 
 /// A logistic step of width `w` at zero.
 fn step(x: f64, w: f64) -> f64 {
@@ -121,6 +129,12 @@ pub struct Treated {
     pub t_dpf: f64,
     /// Soot held in the filter, kg.
     pub soot: f64,
+    /// Ash held in it, kg, which only washing takes out.
+    pub ash: f64,
+    /// Whether heat has cracked it.
+    pub broken: bool,
+    /// The gas through it, as a share of its rated flow, and its viscosity over the reference's.
+    pub(super) through: [f64; 2],
     /// Soot that reached the filter, kg (cumulative).
     pub soot_in: f64,
     /// Soot that passed it, kg (cumulative).
@@ -129,6 +143,8 @@ pub struct Treated {
     pub soot_burnt: f64,
     /// The filter's drop, Pa.
     pub dpf_drop: f64,
+    /// Of it, what goes with the flow's square, Pa.
+    pub(super) inertial: f64,
     /// The whole line's back pressure, Pa.
     pub back_pressure: f64,
     /// NOx out of the tailpipe, kg/s.
@@ -138,6 +154,11 @@ pub struct Treated {
 }
 
 impl Treated {
+    /// Its filter taken out and washed: its soot and its ash gone.
+    pub fn wash(&mut self) {
+        (self.soot, self.ash) = (0.0, 0.0);
+    }
+
     /// A cold line at `t` (K).
     #[must_use]
     pub fn at(t: f64) -> Self {
@@ -146,11 +167,23 @@ impl Treated {
 }
 
 impl Aftertreatment {
+    /// The share of unburnt fuel its catalyst burns now: none without one.
+    pub(super) fn lit(&self, s: &Treated) -> f64 {
+        self.doc.map_or(0.0, |doc| step(s.t_doc - doc.light_off, doc.width))
+    }
+
+    /// What its filter holds, kg/m³, by the drop over it, as the engine's controller works it out: all of it soot. `None`
+    /// under `least` of its rated flow, where the drop says nothing.
+    pub(super) fn reads(&self, s: &Treated, least: f64) -> Option<f64> {
+        let (f, [q, mu]) = (self.dpf?, s.through);
+        (q > least).then(|| ((s.dpf_drop - s.inertial) / (mu * q) - f.clean) / f.loaded)
+    }
+
     /// Steps the line over `dt` with the engine's `e`, the outlet at `p` (Pa) and the DEF at `t_def` (K).
     pub fn step(&self, s: &mut Treated, e: &Emissions, p: f64, t_def: f64, dt: f64) {
         let mut t = e.temperature;
         if let Some(doc) = self.doc {
-            let eta = step(s.t_doc - doc.light_off, doc.width);
+            let eta = self.lit(s);
             s.t_doc = substrate(s.t_doc, doc.capacity, e.flow, t, eta * e.unburnt * LHV, dt);
             t = s.t_doc;
         }
@@ -160,7 +193,8 @@ impl Aftertreatment {
         let mut drop = 0.0;
         let mut rated = 0.0;
         if let Some(f) = self.dpf {
-            let caught = f.efficiency * e.soot * dt;
+            let caught = if s.broken { 0.0 } else { f.efficiency * e.soot * dt };
+            s.ash += ASH * e.blue.max(0.0) * dt;
             // Passive regeneration is held to the NO₂ the DOC makes (half the NOx; C + 2 NO₂ → CO₂ + 2 NO).
             let passive = (f.passive * det::exp(-10_000.0 / s.t_dpf) * s.soot).min(0.5 * e.nox * 12.0 / 92.0);
             let active = f.active * e.oxygen * det::exp(-18_000.0 / s.t_dpf);
@@ -170,8 +204,11 @@ impl Aftertreatment {
             s.soot_out += e.soot * dt - caught;
             s.soot_burnt += burnt;
             s.t_dpf = substrate(s.t_dpf, f.capacity, e.flow, t, burnt * 32.8e6 / dt.max(1e-9), dt);
+            s.broken |= s.t_dpf > CRACKS;
             let q = e.flow.max(0.0) / rho / f.rated;
-            s.dpf_drop = (f.clean + f.loaded * s.soot / f.volume) * mu * q + f.inertial * rho_ref / rho * q * q;
+            s.through = [q, mu];
+            s.inertial = f.inertial * rho_ref / rho * q * q;
+            s.dpf_drop = (f.clean + f.loaded * (s.soot + CHOKES * s.ash) / f.volume) * mu * q + s.inertial;
             drop += s.dpf_drop;
             t = s.t_dpf;
             rated = f.rated;

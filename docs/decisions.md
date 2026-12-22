@@ -23138,3 +23138,31 @@ Left: two crush zones struck together still meet square.
 Tested: the pulse against the oil's squeeze by hand to 2 %; shares of 20,000 parts to 1 %; an axle's twin bearings going at different turns.
 
 Left: career turns lots on; scenes that age parts already draw their own.
+
+## 625. A supercharger, and boost that fills its two volumes together (`kn-engine` `air/blower.rs`, `air/path.rs`; `machines-engines.md` §2.3) (2026-12-22)
+
+- **Rotors work by their indicator diagram**, `p₁ (r^(γ−1) − 1)/(γ − 1) + p₂/r − p₁` for each volume carried, so a Roots and a twin-screw
+  are one part with one number between them, and the Roots' hot air is its own doing. What slips back is an orifice at the pressure
+  raised. A centrifugal one is the turbocharger's compressor at the belt's speed. It stands in the turbocharger's place; an engine with
+  both runs on the turbocharger alone.
+- **Its torque comes off the crank** with friction, not through a belt joint: no belt of an engine's is a part yet.
+- **The boost plenum and the manifold are now stepped as one 2 × 2 system.** Each was implicit against the other's last pressure. Through a
+  wide throttle they stand a few pascals apart, where the throttle's flow is very stiff, so each step could move the pair hardly at all:
+  every petrol engine with a turbocharger took seconds longer to settle on its boost than its volumes and rotor have it, and the plenum's
+  flows did not balance for as long. A supercharger, which has no rotor to wait for, showed it. Diesels, with no throttle, never had it.
+
+Tested: both rotors' work by hand; the four a fifth stronger with its drive paid, its flows balancing to 1 %, and a cruise costing it a
+twenty-seventh; its boost there in a fifth of a second.
+
+## 626. A particulate filter that is burnt clean, fills, and cracks (`kn-engine` `exhaust/regen.rs`, `after.rs`; `machines-engines.md` §4) (2026-12-22)
+
+- **The controller reads the drop, not the soot.** It works the load back out of the filter's drop, as an engine's does, so ash is taken
+  for soot and has it cleaned the oftener, and a drop at a trickle of flow says nothing and is not read.
+- **Late fuel is what brings the gas to 620 °C** through a catalyst that must be lit first, no more than the oxygen left burns. So a
+  machine that only idles asks for its burn and never gets it, with no rule that says so.
+- **It cracks at 1,100 °C by its own heat**: 22 g/L alight with the engine dropped to idle runs to 1,270 °C, 7 g/L to 800.
+
+Tested: 7 g/L burnt to 1 in 12.6 minutes on 0.9 kg of late fuel behind the 6.7 L six at a third of its torque; the light idle that never
+burns; the crack; ash misread until it is washed.
+
+Left: no scene's machine carries an aftertreatment line yet; the late fuel is not yet taken from its tank.

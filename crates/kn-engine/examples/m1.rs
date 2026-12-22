@@ -35,6 +35,7 @@ fn turbo(d: f64, d_t: f64, area: f64, variable: bool, gate: f64) -> Turbo {
 fn air(rated: f64, turbo: Turbo, throttle: f64, volumes: (f64, f64, f64)) -> AirPath {
     AirPath {
         filter: 2500.0 / kn_math::det::pow(rated, 1.75),
+        blower: None,
         turbo: Some(turbo),
         intercooler: 0.75,
         intercooler_loss: 8e3 / (rated * rated),
