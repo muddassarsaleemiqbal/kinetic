@@ -21,7 +21,7 @@ impl Plugin for LabPlugin {
             .init_resource::<land::Lands>()
             .init_resource::<haze::Haze>()
             .insert_resource(Time::<Fixed>::from_duration(beat::BEAT))
-            .add_systems(Startup, haze::spawn)
+            .add_systems(Startup, haze::spawn.run_if(haze::drawn))
             .add_systems(First, beat::allow.before(TimeSystems))
             .add_systems(PreUpdate, (hold::toggle.after(InputSystems), stage::settle))
             .add_systems(FixedFirst, beat::begin)
@@ -29,7 +29,7 @@ impl Plugin for LabPlugin {
             .add_systems(Update, (daylight::shade, daylight::clear))
             .add_systems(
                 PostUpdate,
-                (beat::stand, stage::place, haze::draw).chain().before(TransformSystems::Propagate),
+                (beat::stand, stage::place, haze::draw.run_if(haze::drawn)).chain().before(TransformSystems::Propagate),
             );
     }
 }

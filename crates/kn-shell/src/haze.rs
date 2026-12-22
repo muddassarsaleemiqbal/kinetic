@@ -96,10 +96,18 @@ impl Wisp {
     }
 }
 
-/// Spawns the mesh the haze is drawn in, empty.
+/// Whether anything is drawn at all: a lab stepped with no pictures has no meshes, pictures or materials to keep.
+pub(crate) fn drawn(
+    meshes: Option<Res<Assets<Mesh>>>,
+    images: Option<Res<Assets<Image>>>,
+    materials: Option<Res<Assets<StandardMaterial>>>,
+) -> bool {
+    meshes.is_some() && images.is_some() && materials.is_some()
+}
+
+/// Spawns what the haze is drawn on, with no mesh before there is a puff to draw: an empty one is a fault to the flicker test.
 pub(crate) fn spawn(
     mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -113,7 +121,6 @@ pub(crate) fn spawn(
     };
     commands.spawn((
         Veil,
-        Mesh3d(meshes.add(mesh(&[], (Vec3::X, Vec3::Y), &Stage::default()))),
         MeshMaterial3d(materials.add(paint)),
         Visibility::Hidden,
         NoFrustumCulling,
@@ -126,22 +133,23 @@ pub(crate) fn spawn(
 pub(crate) fn draw(
     (haze, stage, moment): (Res<Haze>, Res<Stage>, Res<Moment>),
     camera: Query<&Flyer>,
+    mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut veil: Query<(&mut Mesh3d, &mut Visibility), With<Veil>>,
+    mut veil: Query<(Entity, Option<&Mesh3d>, &mut Visibility), With<Veil>>,
 ) {
-    let (Ok(flyer), Ok((mut drawn, mut shown))) = (camera.single(), veil.single_mut()) else { return };
-    if haze.0.is_empty() {
+    let (Ok(flyer), Ok((veil, drawn, mut shown))) = (camera.single(), veil.single_mut()) else { return };
+    let (eye, turn) = flyer.view(*moment);
+    let mut seen: Vec<Seen> = haze.0.iter().filter_map(|w| w.from(eye, *moment)).collect();
+    if seen.is_empty() {
         shown.set_if_neq(Visibility::Hidden);
         return;
     }
-    let (eye, turn) = flyer.view(*moment);
-    let mut seen: Vec<Seen> = haze.0.iter().filter_map(|w| w.from(eye, *moment)).collect();
     seen.sort_by(|a, b| b.off.total_cmp(&a.off));
     let made = mesh(&seen, (turn * Vec3::X, turn * Vec3::Y), &stage);
-    if let Some(mut m) = meshes.get_mut(&drawn.0) {
+    if let Some(mut m) = drawn.and_then(|d| meshes.get_mut(&d.0)) {
         *m = made;
     } else {
-        drawn.0 = meshes.add(made);
+        commands.entity(veil).insert(Mesh3d(meshes.add(made)));
     }
     shown.set_if_neq(Visibility::Inherited);
 }
@@ -204,6 +212,7 @@ mod tests {
         assert!((side - 0.394).abs() < 1e-3 && (wide / high - 2.0).abs() < 1e-9, "{side} {wide} {high}");
         let (above, [wide, high]) = from(DVec3::Y * 50.0);
         assert!((above - 0.222).abs() < 1e-3 && (wide - high).abs() < 1e-9, "{above} {wide} {high}");
-        assert!(from(DVec3::X * 0.2).0 < 0.1 * side);
+        // 0.2 m into its 2: a tenth of that lies ahead.
+        assert!((from(DVec3::X * 0.2).0 - 0.1 * side).abs() < 1e-3);
     }
 }
