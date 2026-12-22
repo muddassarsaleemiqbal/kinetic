@@ -49,8 +49,8 @@ pub(super) fn drag(loose: [u32; 8]) -> f64 {
 }
 
 /// The loose soil within `reach` ahead of an edge from `a` to `b` and above it, along its width: its mass, base, and repose angle
-/// as its friction (mass-weighted on the tangent), with no cohesion.
-pub(super) fn pile(ground: &Ground, [a, b]: [DVec3; 2], reach: f64) -> Pile {
+/// as its friction (mass-weighted on the tangent), with no cohesion; and its friction on the face, `tan δ`, weighted so too.
+pub(super) fn pile(ground: &Ground, [a, b]: [DVec3; 2], reach: f64) -> (Pile, f64) {
     let ahead = forward([a, b]);
     let along = (b - a).normalize_or_zero();
     let width = (b - a).length();
@@ -64,7 +64,7 @@ pub(super) fn pile(ground: &Ground, [a, b]: [DVec3; 2], reach: f64) -> Pile {
         CellPos::under(Meters::new(lo.x), Meters::new(lo.z)).z,
     );
     let hi_cell = CellPos::under(Meters::new(hi.x), Meters::new(hi.z));
-    let (mut ticks, mut cells, mut tan_sum) = (0.0, 0u32, 0.0);
+    let (mut ticks, mut cells, mut tan_sum, mut face_sum) = (0.0, 0u32, 0.0, 0.0);
     for z in z0..=hi_cell.z {
         for x in x0..=hi_cell.x {
             let cell = CellPos::new(x, z);
@@ -79,17 +79,19 @@ pub(super) fn pile(ground: &Ground, [a, b]: [DVec3; 2], reach: f64) -> Pile {
             for (kind, n) in SoilKind::ALL.into_iter().zip(loose).filter(|(_, n)| *n > 0) {
                 ticks += f64::from(n) * share;
                 tan_sum += f64::from(n) * share * libm::tan(ground.lies(cell, kind, deep).value());
+                face_sum += f64::from(n) * share * libm::tan(kind.params().steel_friction.value());
             }
         }
     }
     let mass = TICK.value() * ticks;
-    let tan = if ticks > 0.0 { tan_sum / ticks } else { 0.0 };
-    Pile {
+    let [tan, face] = [tan_sum, face_sum].map(|sum| if ticks > 0.0 { sum / ticks } else { 0.0 });
+    let pile = Pile {
         mass: Kilograms::new(mass),
         base: SquareMeters::new(f64::from(cells) * CELL.value() * CELL.value()),
         friction: Radians::new(libm::atan(tan)),
         cohesion: Pascals::new(0.0),
-    }
+    };
+    (pile, face)
 }
 
 /// The cells whose centres lie in the quad an edge swept from `from` to `to`, in cell order.

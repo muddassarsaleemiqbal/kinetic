@@ -27393,3 +27393,39 @@ cleans it.
 
 **Tests.** `a_clogged_board_pushes_its_slice_and_shears_soil_on_soil`, `a_plough_that_does_not_scour_pushes_its_slice_along`,
 `a_rusty_board_scours_when_the_slice_has_rubbed_it_bright`.
+
+## 903. The soil rubs along an angled blade (`kn-couple-terrain`'s `blade::shove`; `terrain.md` §4.2 B) (2026-12-22)
+
+**Context.** The ground pushed a blade back square to its face and let it slide along its edge for nothing. A grader or an angled dozer
+was pushed aside by the whole of `tan ψ` of its draft, however the soil dragged on the steel.
+
+**Decision.** A second row resists the blade along its edge, up to `tan δ` of what the first carried in the last step. `δ` is the pile's
+friction on steel for what the pile leans with and the bank's for what the edge cuts with. Where the blade turns less than `δ` the soil goes with
+it, and the row stops where the two together point straight back. So the side force is `tan(ψ − δ)` of the draft, the other half of the
+rule by which the blade casts its soil (§4.2 B). A pile pushed with no bank under the edge now also lifts the blade by its own friction
+on the steel and not by the bank's.
+
+**Test.** `an_angled_blade_casts_its_soil_aside`: the push is within half a degree of straight back, 10° at 30° of turn and 25° at 45°, for sand.
+
+## 904. A rolling tyre pays no bulldozing over its compaction (`terrain.md` §3.4) (2026-12-22)
+
+**Context.** The design adds Hegedus's passive wedge to a tyre's resistance wherever the ground ahead stands over its rut's floor.
+It is built for a track's front and for a rut's walls, and session 6's list had it open for a tyre's front.
+
+**Decision.** Not added. The wedge is that of an upright face. A tyre's tread meets the ground lying nearly flat: at 0.03 m of sinkage on a
+0.4 m radius it stands 22° from level, and presses the soil down and little ahead. What it does push ahead is in Bekker's resistance already, the forward part of
+the pressure along that arc. On our loam at that depth the wedge would add 800 N to 620 N of compaction and take a
+light truck's tyre on firm farmland past twice its resistance. Deep in mud, where the tread stands steep,
+this leaves out something real; it waits for a law of a round wheel's own bow wave.
+
+## 905. Tines go under and through loose soil (`kn-couple-terrain`'s `tine::heap`) (2026-12-22)
+
+**Context.** A ripper or a plough felt the bank alone. Under spoil it pulled as if nothing lay on the ground, and through spoil as through air.
+
+**Decision.** The loose soil a cell ahead of the lip, where the tine has laid none of its own yet, weighs on the ground the lip breaks as Reece's
+surcharge. With the lip above the bank the tine breaks the loose soil itself: its own density, the angle it lies at for its friction, and no
+cohesion.
+
+**Left.** A tine stirs loose soil without moving it.
+
+**Test.** `a_shank_goes_through_loose_soil_and_under_it`.

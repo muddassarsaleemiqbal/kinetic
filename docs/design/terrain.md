@@ -345,7 +345,8 @@ K_pc = (N_c − tan φ) cos² φ,     K_pγ = (2 N_γ / tan φ + 1) cos² φ
 ```
 
   (using local shear `c', φ'` for loose/muddy ground). When reversing back into an already-cut rut, `z_ahead ≈ 0`, so
-  `R_b` vanishes naturally.
+  `R_b` vanishes naturally. A rolling tyre pays none (`decisions.md` §904): its tread presses the ground down at a flat angle, and the
+  forward part of that is in `R_c`.
 - **Lateral bulldozing (rut-wall tramlining):** Applying the same passive wedge over contact length `l` and embedded
   sidewall height `z_side` resists lateral motion out of deep ruts and governs crawler skid-steering yaw resistance.
   Built for tyres too (decisions §802): a sunk wheel's walls hold it from the side.
@@ -658,7 +659,7 @@ rakes), so the tests cover edge minima.
   - If the blade is angled by yaw `ψ` (motor grader or angle-dozer), the mouldboard pushes cells laterally across the
     blade and off the trailing wing in proportion to `sin ψ`, forming a clean continuous roadside windrow.
     **Built (2026-12-22):** soil leaves the blade's way by `ψ − δ`, its turn less the soil's friction on the face, and
-    not at all below that.
+    not at all below that. The ground pushes the blade aside by `tan(ψ − δ)` of its draft (`decisions.md` §903).
   - When the blade lifts clear or reverses, the pile is simply left where it stands, conserving exact mass.
 - **A blade over loose soil (built, `decisions.md` §664):** it moves what stands above its edge and leaves the rest where it lay;
   its underside bears on the ground as a belly pan does, so a blade pressed down lifts the machine's nose.

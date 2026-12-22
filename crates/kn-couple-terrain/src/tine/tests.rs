@@ -212,3 +212,45 @@ fn a_rusty_board_scours_when_the_slice_has_rubbed_it_bright() {
     };
     assert!(half(0.6) > 0.99 && half(0.4) == 0.0);
 }
+
+/// Under 0.25 m of loose sand a shank is held by the same bank with the sand's weight on it; a shank whose lip runs in the sand, 0.1 m
+/// over the bank, by the sand alone (Godwin and Spoor by hand, `kn_terrain_tool::rip`).
+#[test]
+fn a_shank_goes_through_loose_soil_and_under_it() {
+    let sand = SoilKind::Sand.params();
+    let g = Settings::default().gravity.length();
+    let height = 0.25;
+    let ticks = height * CELL.value() * CELL.value() * sand.loose_density.value() / kn_terrain_soil::TICK.value();
+    let held = |lip: f64| {
+        let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 50_000)])));
+        let laid = (0u32..).zip((0..24).flat_map(|x| (0..16).map(move |z| CellPos::new(x, z))));
+        let laid = laid.map(|(sub, cell)| {
+            let ticks = u32::try_from(crate::cutter::whole(ticks)).unwrap();
+            Commit { body: 0, sub, edit: Edit::Deposit { cell, kind: SoilKind::Sand, ticks } }
+        });
+        let _ = terrain.step(laid.collect(), &Weather::default(), DT);
+        let mut w = World::new(Settings::default());
+        let at = Pose::at(DVec3::new(1.0, lip + 0.5, LINE));
+        let shape = Shape::cuboid(DVec3::splat(1.0));
+        let desc = BodyDesc { velocity: DVec3::X, ..BodyDesc::dynamic(shape, Material::STEEL, at) };
+        let body = w.add_body(&desc).unwrap();
+        let ends = [DVec3::new(0.5, -0.5, -0.05), DVec3::new(0.5, -0.5, 0.05)];
+        let mut tine = Tine::new(&mut w, (body, 5), ends, Radians::new(60f64.to_radians()), Throw::InPlace).unwrap();
+        tine.force(&w, terrain.world()).unwrap().draft.value()
+    };
+    let weight = Pascals::new(height * sand.loose_density.value() * g);
+    let under = rip(&Tool { surcharge: weight, ..loam(0.3, 0.1, 60.0) }).unwrap().draft.value();
+    let through = Tool {
+        cohesion: Pascals::new(0.0),
+        adhesion: Pascals::new(0.0),
+        friction: sand.repose,
+        tool_friction: sand.steel_friction,
+        density: sand.loose_density,
+        unit_weight: PascalsPerMeter::new(sand.loose_density.value() * g),
+        ..loam(0.15, 0.1, 60.0)
+    };
+    let through = rip(&through).unwrap().draft.value();
+    let (got_under, got_through) = (held(-0.3), held(0.1));
+    println!("under {got_under:.0} N against {under:.0}, through {got_through:.1} against {through:.1}");
+    assert!((got_under - under).abs() < 2e-3 * under && (got_through - through).abs() < 1e-2 * through);
+}

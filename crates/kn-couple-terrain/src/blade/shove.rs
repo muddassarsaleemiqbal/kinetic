@@ -15,11 +15,15 @@
 //! loose soil over its wedge as surcharge, plus Coulomb's sliding friction of the pile on its base, `m g tan φ + c A`,
 //! from the loose soil within reach of the face and above its edge. Its reach is two mouldboard heights: a pile against the
 //! face no steeper than 26.6° stands within it, and loose soil's repose is steeper than that (§3.5), but for a slurry's. The
-//! pile's friction is its
+//! The pile leans on the face, and one turned from its way rubs along it: a second row resists the blade along its own edge, up to `tan δ`
+//! of what the first carried, or as much as brings the two together against its way where that is less (`docs/decisions.md` §903). So the
+//! ground pushes a blade turned by `ψ` aside by `tan(ψ − δ)` of its draft, and one turned less than `δ` not at all.
+//!
+//! The pile's friction is its
 //! repose angle, the angle at which loose soil slides on itself, and its cohesion none.
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, JointError, World};
+use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
 use kn_terrain::{Commit, Edit};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_tool::{CellIndex, Cut, Stroke, Tool, blade, cut};
@@ -42,6 +46,9 @@ pub struct Blade {
     id: u32,
     body: BodyId,
     cutter: Cutter,
+    /// The row the soil's rubbing along the face resists it with, and that force over the first row's for the coming step.
+    rub: ExternalRowId,
+    rubs: f64,
     stroke: Stroke,
     /// The edge's two ends, in the body's frame.
     ends: [DVec3; 2],
@@ -82,10 +89,15 @@ impl Blade {
         height: Meters,
     ) -> Result<Self, JointError> {
         let cutter = Cutter::new(world, body, (ends[0] + ends[1]) * 0.5, forward(ends))?;
+        let point = world.pose(body).ok_or(JointError::NoSuchBody)?.transform_point((ends[0] + ends[1]) * 0.5);
+        let side = RowSide::Body { body, force: DVec3::Z, point, moment: DVec3::ZERO };
+        let rub = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
         Ok(Self {
             id,
             body,
             cutter,
+            rub,
+            rubs: 0.0,
             stroke: Stroke::new(CELL),
             ends,
             height: height.value(),
@@ -140,30 +152,41 @@ impl Blade {
         Some([pose.transform_point(self.ends[0]), pose.transform_point(self.ends[1])])
     }
 
-    /// Phase 1: sets the blade's row for the coming step from the edge's cut and the pile within reach, and notes
+    /// Phase 1: sets the blade's rows for the coming step from the edge's cut and the pile within reach, and notes
     /// where the edge is. False where the world refused the row.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
         let found = self.force(world, ground);
         self.before = self.ends_now(world);
         let ahead = self.before.map_or(DVec3::X, forward);
-        self.cutter.prepare(world, ahead, found.as_ref())
+        self.rub(world) && self.cutter.prepare(world, ahead, found.as_ref())
+    }
+
+    /// Sets the row along the edge for the coming step, by what the other carried over the last one.
+    fn rub(&self, world: &mut World) -> bool {
+        let Some([a, b]) = self.ends_now(world) else { return false };
+        let cap = self.rubs * self.cutter.draft(world).value().max(0.0);
+        let force = (b - a).normalize_or(DVec3::Z);
+        let side = RowSide::Body { body: self.body, force, point: (a + b) * 0.5, moment: DVec3::ZERO };
+        world.set_external_row_sides(self.rub, &[side])
+            && world.set_external_row(self.rub, ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 })
     }
 
     /// The blade's force for the coming step as a cut (draft and vertical); `None` where it is still or meets
     /// nothing.
     fn force(&mut self, world: &World, ground: &Ground) -> Option<Cut> {
-        self.push = 0.0;
+        (self.push, self.rubs) = (0.0, 0.0);
         let [a, b] = self.ends_now(world)?;
         let (v, w) = world.velocity(self.body)?;
         let centre = world.pose(self.body)?.position;
         let mid = (a + b) * 0.5;
         let ahead = forward([a, b]);
-        let speed = (v + w.cross(mid - centre)).dot(ahead);
+        let went = v + w.cross(mid - centre);
+        let speed = went.dot(ahead);
         if speed.is_nan() || speed < STILL {
             return None;
         }
         let g = world.settings().gravity.length();
-        let pile = pile(ground, [a, b], 2.0 * self.height);
+        let (pile, face) = pile(ground, [a, b], 2.0 * self.height);
         let edge = self.cutter.ahead(world)?;
         let cell = CellPos::under(Meters::new(edge.x), Meters::new(edge.z));
         // The bank as it stood before this pass: the edge lowers its own cell as it crosses it (`terrain.md` §9 risk 3).
@@ -199,10 +222,13 @@ impl Blade {
             Some(f) => (f.draft.value(), f.vertical.value(), f.push.value()),
             None => {
                 let push = (pile.mass.value() * g * libm::tan(pile.friction.value())).max(0.0);
-                (push, -libm::tan(tool.tool_friction.value()) * push, push)
+                (push, -face * push, push)
             }
         };
         self.push = push;
+        let along = went.dot((b - a).normalize_or_zero()).abs() / speed;
+        let leans = if draft > 0.0 { push / draft } else { 0.0 };
+        self.rubs = along.min(leans * face + (1.0 - leans) * libm::tan(tool.tool_friction.value()));
         let plane = cut(&tool).map_or(Radians::new(0.0), |c| c.plane);
         let mut found =
             Cut { plane, force: Newtons::new(draft), draft: Newtons::new(draft), vertical: Newtons::new(vertical) };
@@ -296,9 +322,9 @@ impl Blade {
     /// False where the world refused the row.
     pub fn raise(&mut self, world: &mut World) -> bool {
         self.before = None;
-        self.push = 0.0;
+        (self.push, self.rubs) = (0.0, 0.0);
         let ahead = self.ends_now(world).map_or(DVec3::X, forward);
-        self.cutter.prepare(world, ahead, None)
+        self.rub(world) && self.cutter.prepare(world, ahead, None)
     }
 
     /// Phase 4: takes in `soil` the terrain cut for this blade, to drop ahead of it next step.

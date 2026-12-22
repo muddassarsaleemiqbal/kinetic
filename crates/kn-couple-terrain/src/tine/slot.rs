@@ -11,6 +11,8 @@
 //! has taken from each cell, and the cell the lip is in is lowered as the lip crosses it, so the bank's height there
 //! now would make the load fall and rise at every cell, a sawtooth no soil has (`terrain.md` §9 risk 3).
 //!
+//! Loose soil over the bank weighs on it, and a lip above the bank goes through the loose soil alone ([`super::heap`]).
+//!
 //! Each step the cells its lip swept are cut, by the share of each cell's area swept (a shank narrower than a cell
 //! takes that share of the cell's column; [`Stroke`]), and forget the pressure they carried, `κ → 0`. The soil cut
 //! comes back from the terrain to the tine's ledger and is laid down again the step after, every tick of it, on the
@@ -34,6 +36,7 @@ use crate::cutter::{centre, f64_of, forward, whole};
 use crate::{Cutter, Teeth};
 
 use super::board::Board;
+use super::heap::Heap;
 
 /// Below this speed the tine is taken as still.
 const STILL: f64 = 1e-6;
@@ -213,7 +216,7 @@ impl Tine {
 
     /// The failure load for the coming step as a cut (draft and vertical); `None` where the tine is still or out of
     /// the bank.
-    fn force(&mut self, world: &World, ground: &Ground) -> Option<Cut> {
+    pub(super) fn force(&mut self, world: &World, ground: &Ground) -> Option<Cut> {
         if let Some(s) = &mut self.stirs {
             s.took = Stirred::default();
         }
@@ -229,14 +232,24 @@ impl Tine {
         let cell = CellPos::under(Meters::new(tip.x), Meters::new(tip.z));
         let stood = ground.solid_units(cell) + self.stroke.removed(CellIndex { x: cell.x, z: cell.z });
         let depth = f64_of(stood) * UNIT.value() - tip.y;
-        if depth.is_nan() || depth <= 0.0 {
+        let g = world.settings().gravity.length();
+        // What lies loose is read a cell on, where the tine has laid none of its own yet.
+        let on = tip + forward([a, b]) * CELL.value();
+        let on = CellPos::under(Meters::new(on.x), Meters::new(on.z));
+        let heap = Heap::on(ground, on, tip.y, g);
+        let state = ground.condition(cell);
+        let in_bank = depth > 0.0;
+        let (kind, depth, soil, density) = if in_bank {
+            let kind = ground.kind_at(cell, whole(tip.y / UNIT.value())).unwrap_or(SoilKind::Loam);
+            let soil = state.soil(kind, Meters::new(depth));
+            (kind, depth, soil, soil.bank_density.value())
+        } else {
+            let heap = heap.filter(|h| h.depth > 0.0)?;
+            (heap.kind, heap.depth, heap.soil(), heap.density)
+        };
+        if depth.is_nan() {
             return None;
         }
-        let kind = ground.kind_at(cell, whole(tip.y / UNIT.value())).unwrap_or(SoilKind::Loam);
-        let state = ground.condition(cell);
-        let soil = state.soil(kind, Meters::new(depth));
-        let density = soil.bank_density.value();
-        let g = world.settings().gravity.length();
         let tool = Tool {
             rake: self.rake,
             depth: Meters::new(depth),
@@ -247,7 +260,7 @@ impl Tine {
             friction: soil.friction,
             tool_friction: soil.steel_friction,
             adhesion: soil.adhesion,
-            surcharge: Pascals::new(0.0),
+            surcharge: Pascals::new(heap.filter(|_| in_bank).map_or(0.0, |h| h.weight)),
             heaped: Newtons::new(0.0),
             density: KilogramsPerCubicMeter::new(density),
             speed: MetersPerSecond::new(speed.max(0.0)),
