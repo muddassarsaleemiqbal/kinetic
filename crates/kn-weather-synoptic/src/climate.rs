@@ -6,6 +6,12 @@
 use kn_math::det;
 use kn_units::{DeltaKelvin, Kelvin, Meters, Seconds};
 
+/// How much colder the air is a metre higher, K (ISO 2533).
+pub const LAPSE: f64 = 0.006_5;
+
+/// The thermal diffusivity of moist soil, m²/s: 1.2 W/(m·K) over 2.2 MJ/(m³·K), the subgrade every road stands on.
+const SOIL: f64 = 1.2 / 2.2e6;
+
 /// Seconds in a day.
 pub const DAY: f64 = 86_400.0;
 
@@ -102,6 +108,18 @@ impl Climate {
     pub fn temperature(&self, season: f64, continentality: f64) -> Kelvin {
         let swing = self.maritime.value() + self.continental.value() * continentality;
         self.mean + DeltaKelvin::new(swing * season)
+    }
+
+    /// The sea-level ground's temperature `depth` down at `time`, with `continentality`: the year's wave of the mean air
+    /// temperature, dying out as exp(−z/d) and coming z/d radians later, d = √(2α/ω) (Kusuda & Achenbach 1965, *ASHRAE
+    /// Transactions* 71(1); Carslaw & Jaeger 1959, §2.6). The year is the real one: the short year's seasons stand for it.
+    #[must_use]
+    pub fn ground(&self, calendar: &Calendar, time: Seconds, depth: Meters, continentality: f64) -> Kelvin {
+        let year = YEAR_DAYS * DAY;
+        let reach = depth.value().max(0.0) / (SOIL * year / core::f64::consts::PI).sqrt();
+        let late = reach / (2.0 * core::f64::consts::PI) * calendar.year().value();
+        let season = calendar.season(Seconds::new(time.value() - late));
+        self.temperature(season * det::exp(-reach), continentality)
     }
 
     /// The daily swing about the mean at `hour` under `cloud` cover (0 to 1): warmest at 15:00, damped by cloud and

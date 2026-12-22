@@ -1,5 +1,6 @@
 use super::*;
 use kn_units::Pascals;
+use kn_weather_surface::Film;
 
 fn celsius(t: f64) -> Kelvin {
     Kelvin::from_celsius(t).unwrap()
@@ -11,14 +12,18 @@ fn after(out: &Surroundings) -> [f64; 4] {
     let roof = |paint| sheet(PANEL, paint, Base::Shut, air);
     let mut yard = Yard {
         at: (Meters::new(0.0), Meters::new(0.0)),
-        columns: vec![roof(BLACK), roof((0.85, 0.90)), roof(BLACK), roof(BLACK)],
+        roofs: vec![roof(BLACK), roof((0.85, 0.90)), roof(BLACK), roof(BLACK)],
+        ways: Stretch {
+            road: Surface::new(Column::road(air), Film::default()),
+            bridge: Surface::new(Column::bridge(air), Film::default()),
+        },
         sheet: sheet(ROOFING, SHEET, Base::Open { emissivity: SHEET.1 }, air),
         slab: Column::road(air),
     };
     for _ in 0..360 {
         yard.pass(out, Seconds::new(60.0));
     }
-    let mut t = yard.columns.iter().map(|c| c.surface().to_celsius());
+    let mut t = yard.roofs.iter().map(|c| c.surface().to_celsius());
     [(); 4].map(|()| t.next().unwrap())
 }
 
@@ -33,6 +38,7 @@ fn roofs_in_the_sun_stand_where_their_heat_balances() {
         vapour: Pascals::new(0.0),
         pressure: Pascals::new(101_325.0),
         wind: MetersPerSecond::new(2.4),
+        rain: KilogramsPerSquareMeterSecond::new(0.0),
     };
     let [black, wth10, open, shut] = after(&out);
     assert!((wth10 - 68.48).abs() < 0.1, "{wth10} °C");

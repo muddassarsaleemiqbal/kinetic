@@ -18,7 +18,7 @@ const STRETCH: f64 = 600.0;
 const TWO52: f64 = 4_503_599_627_370_496.0;
 
 /// A whole number from 0 to 2⁵² as an integer, read from its bits; anything else gives 0.
-fn whole(value: f64) -> u64 {
+pub(super) fn whole(value: f64) -> u64 {
     if !(0.0..TWO52).contains(&value) {
         return 0;
     }
@@ -26,7 +26,7 @@ fn whole(value: f64) -> u64 {
 }
 
 /// A count as a double.
-fn real(count: usize) -> f64 {
+pub(super) fn real(count: usize) -> f64 {
     f64::from(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
@@ -104,17 +104,6 @@ impl WeatherWorld {
     #[must_use]
     pub fn covers(&self) -> &[Cover] {
         &self.covers
-    }
-
-    /// The ground's cover in the cell holding (`east`, `north`), clamped to the grid's edge.
-    #[must_use]
-    pub fn cover(&self, east: Meters, north: Meters) -> Option<Cover> {
-        let size = self.grid.size();
-        let last = real(size.checked_sub(1)?);
-        let place =
-            |value: Meters| usize::try_from(whole((value.value() / self.grid.spacing().value()).clamp(0.0, last)));
-        let (column, row) = (place(east).ok()?, place(north).ok()?);
-        self.covers.get(row.saturating_mul(size).saturating_add(column)).copied()
     }
 
     /// The road every cell's film drains as.

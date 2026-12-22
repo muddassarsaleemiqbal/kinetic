@@ -1,23 +1,24 @@
 //! The weather lab's yard (`weather.md` §8.2, bench 2): steel roofs of parked pickups, black and white in the open and
 //! black in a shed with its doors open and in one shut, and a road beside a bridge deck, all under one place's sun, sky
 //! and air. Each is a column of `kn_weather_radiation::ground` with its own dew and frost, so what a clear night does
-//! to them (WTH-11a) shows here as it does on every road.
+//! to them (WTH-11a) shows here as it does on every road: the road and the bridge are the very ones the terrain's roads
+//! stand on (`kn_couple_weather::roads`), rained and snowed on, draining and salted.
 //!
 //! A shed is a weathered galvanised sheet roof over a concrete slab, 20 m by 15 m and 5 m to its eaves, its walls at the
 //! air's temperature outside. A roof under it sees no sun and no sky, but the sheet, whose heat it takes, and the slab's
 //! reflected in it. With the doors open the air inside is the air outside; shut, and taken to be tight, it stands where
 //! the sheet, the walls and the slab hold it, by the surface resistances of ISO 6946:2017, table 7.
 
+use kn_couple_weather::{Stretch, Surface};
 use kn_units::{
-    JoulesPerCubicMeterKelvin, Kelvin, Meters, MetersPerSecond, Seconds, WattsPerMeterKelvin, WattsPerSquareMeter,
+    JoulesPerCubicMeterKelvin, Kelvin, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, Seconds,
+    WattsPerMeterKelvin, WattsPerSquareMeter,
 };
 use kn_weather::WeatherWorld;
 use kn_weather_radiation::ground::{Base, Column, Layer, Skin, Surroundings};
-use kn_weather_radiation::moist::vapour;
 use kn_weather_radiation::sky::black_body;
-use kn_weather_synoptic::climate::Climate;
+use kn_weather_surface::Road;
 
-use super::storm::ground_at;
 use crate::Hasher;
 use crate::save::part;
 
@@ -44,9 +45,8 @@ const WALLS: f64 = 2.0 * (20.0 + 15.0) * 5.0;
 const UP: f64 = 0.10;
 const ACROSS: f64 = 0.13;
 const DOWN: f64 = 0.17;
-/// The 2 m wind's share of the 10 m wind (FAO-56 eq. 47), and the air's lapse (ISO 2533), K/m.
-const TWO_METRE: f64 = 0.748;
-const LAPSE: f64 = 0.0065;
+/// How deep the ground is held at the season's temperature under a shed's slab, m.
+const DEEP: Meters = Meters::new(1.4);
 
 /// What stands in the yard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,8 +99,9 @@ pub struct Stands {
 #[derive(Clone, Debug)]
 pub struct Yard {
     at: (Meters, Meters),
-    /// One column for each [`Item`], in order; and the sheds' sheet roof and slab.
-    columns: Vec<Column>,
+    /// The four pickups' roofs, in [`Item`]'s order, and the road and the bridge; and the sheds' sheet roof and slab.
+    roofs: Vec<Column>,
+    ways: Stretch,
     sheet: Column,
     slab: Column,
 }
@@ -134,9 +135,7 @@ impl Yard {
     #[must_use]
     pub fn new(weather: &WeatherWorld, at: (Meters, Meters), now: Seconds) -> Self {
         let air = weather.weather(at.0, at.1).map_or(Kelvin::STANDARD_AMBIENT, |s| s.temperature);
-        // Deep ground holds the year's mean, less the air's lapse to this height.
-        let deep = Climate::default().mean.value() - LAPSE * ground_at(weather, at).value();
-        let deep = Kelvin::new(deep).unwrap_or(air);
+        let deep = weather.subsoil(now, at.0, at.1, DEEP).unwrap_or(air);
         let roof = |paint| sheet(PANEL, paint, Base::Shut, air);
         let concrete = Layer {
             thickness: Meters::new(0.2),
@@ -149,35 +148,29 @@ impl Yard {
         let slab = Skin { albedo: 1.0 - SLAB.0, emissivity: SLAB.1 };
         let mut yard = Self {
             at,
-            columns: vec![roof(BLACK), roof(WHITE), roof(BLACK), roof(BLACK), Column::road(deep), Column::bridge(air)],
+            roofs: vec![roof(BLACK), roof(WHITE), roof(BLACK), roof(BLACK)],
+            ways: Stretch::new(weather, now, at, &Road::default()),
             sheet: sheet(ROOFING, SHEET, Base::Open { emissivity: SHEET.1 }, air),
             slab: Column::new(&[concrete, soil], slab, Base::Deep(deep), deep),
         };
         let mut before = SOAKED;
         while before > 0.0 {
             before -= STRETCH;
-            yard.stand(weather, Seconds::new(now.value() - before), Seconds::new(STRETCH));
+            if let Some(out) = weather.around(Seconds::new(now.value() - before), at.0, at.1) {
+                yard.pass(&out, Seconds::new(STRETCH));
+            }
         }
         yard
     }
 
     /// `dt` passes under `weather` as it stands, the sun and the sky as they are at `now`.
     pub(super) fn stand(&mut self, weather: &WeatherWorld, now: Seconds, dt: Seconds) {
-        let (east, north) = self.at;
-        let Some(sample) = weather.weather(east, north) else { return };
-        let Some(light) = weather.light(now, east, north, ground_at(weather, self.at)) else { return };
-        let out = Surroundings {
-            sunlight: light.sunlight.global,
-            longwave: light.longwave,
-            air: sample.temperature,
-            vapour: vapour(sample.temperature, sample.humidity),
-            pressure: sample.pressure,
-            wind: MetersPerSecond::new(sample.wind.speed().value() * TWO_METRE),
-        };
+        let Some(out) = weather.around(now, self.at.0, self.at.1) else { return };
+        self.ways.step(weather, now, dt, self.at, &Road::default());
         self.pass(&out, dt);
     }
 
-    /// `dt` passes under `out`.
+    /// `dt` passes over the roofs and the sheds under `out`.
     fn pass(&mut self, out: &Surroundings, dt: Seconds) {
         self.sheet.step(dt, out);
         let (roof, floor) = (self.sheet.surface(), self.slab.surface());
@@ -190,11 +183,12 @@ impl Yard {
             longwave: WattsPerSquareMeter::new(down),
             air,
             wind: MetersPerSecond::new(0.0),
+            rain: KilogramsPerSquareMeterSecond::new(0.0),
             ..*out
         };
         let shut = inside(shut);
         self.slab.step(dt, &shut);
-        for (item, column) in Item::ALL.iter().zip(&mut self.columns) {
+        for (item, column) in Item::ALL.iter().zip(&mut self.roofs) {
             match item {
                 Item::OpenShed => column.step(dt, &inside(out.air)),
                 Item::ShutShed => column.step(dt, &shut),
@@ -205,26 +199,33 @@ impl Yard {
 
     /// What each thing reads.
     pub fn readings(&self) -> impl Iterator<Item = Stands> + '_ {
-        Item::ALL.iter().zip(&self.columns).map(|(&item, c)| Stands {
+        let roof = |c: &Column| (c.surface(), [c.wet.water, c.wet.ice, c.wet.frost]);
+        let way = |s: &Surface| (s.temperature(), [s.film().water, s.film().ice, s.frost()]);
+        let read = self.roofs.iter().map(roof).chain([&self.ways.road, &self.ways.bridge].map(way));
+        Item::ALL.iter().zip(read).map(|(&item, (surface, wet))| Stands {
             item,
-            surface: c.surface(),
-            wet: [c.wet.water, c.wet.ice, c.wet.frost].map(|m| m.value() * 1e3),
+            surface,
+            wet: wet.map(|m| m.value() * 1e3),
         })
     }
 
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
-        part::write(&(&self.columns, &self.sheet, &self.slab), "the yard")
+        part::write(&(&self.roofs, &self.ways, &self.sheet, &self.slab), "the yard")
     }
 
     pub(super) fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        (self.columns, self.sheet, self.slab) = part::read(bytes, "the yard")?;
+        (self.roofs, self.ways, self.sheet, self.slab) = part::read(bytes, "the yard")?;
         Ok(())
     }
 
     pub(super) fn mix(&self, h: &mut Hasher) {
-        for c in self.columns.iter().chain([&self.sheet, &self.slab]) {
+        for c in self.roofs.iter().chain([&self.sheet, &self.slab]) {
             c.temperatures().for_each(|t| h.f64(t.value()));
             h.f64(c.wet.total().value());
+        }
+        for stands in self.readings() {
+            h.f64(stands.surface.value());
+            stands.wet.iter().for_each(|&w| h.f64(w));
         }
     }
 }

@@ -3822,6 +3822,7 @@ dependencies = [
  "kn-water-surface",
  "kn-weather",
  "kn-weather-lightning",
+ "kn-weather-radiation",
  "kn-weather-surface",
  "kn-weather-synoptic",
  "libm",

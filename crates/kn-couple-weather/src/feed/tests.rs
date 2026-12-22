@@ -29,7 +29,7 @@ fn a_disturbed_cell_takes_what_the_weathers_pack_does() {
     let mut feed = Feed::new(Meters::new(-500.0), Meters::new(500.0), Road::default());
     let air = Kelvin::new(268.15).unwrap();
     let lay = |world: &mut World, cover: &Cover, feed: &mut Feed| {
-        feed.lay_patch(key, world.patch_mut(key).unwrap(), cover, air);
+        feed.lay_snow(key, world.patch_mut(key).unwrap(), cover, air);
     };
     let depths = |world: &World| [plain, ploughed, packed].map(|c| depth(world, c));
     lay(&mut world, &snow(50.0, 150.0), &mut feed);
@@ -40,7 +40,6 @@ fn a_disturbed_cell_takes_what_the_weathers_pack_does() {
     assert_eq!(depths(&world), [66, 26, 40]);
     lay(&mut world, &snow(0.0, 150.0), &mut feed);
     assert_eq!(depths(&world), [0, 0, 1]);
-    assert_eq!(world.patch(key).unwrap().road().temperature_ck, 26_815);
     assert_eq!(feed.laid().get(&key), Some(&SnowCover::default()));
 }
 

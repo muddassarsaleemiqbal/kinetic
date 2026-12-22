@@ -2,8 +2,8 @@
 //! the road (WTH-11a) and a ten-minute time skip matching one-minute steps.
 
 use kn_units::{
-    JoulesPerCubicMeterKelvin, Kelvin, KilogramsPerSquareMeter, Meters, MetersPerSecond, Pascals, Radians, Seconds,
-    WattsPerMeterKelvin, WattsPerSquareMeter,
+    JoulesPerCubicMeterKelvin, Kelvin, KilogramsPerSquareMeter, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond,
+    Pascals, Radians, Seconds, WattsPerMeterKelvin, WattsPerSquareMeter,
 };
 
 use super::{Base, Column, Layer, Skin, Surroundings, Wetness};
@@ -25,12 +25,14 @@ fn still(air: Kelvin, vapour: Pascals, wind: f64) -> Surroundings {
         vapour,
         pressure: Pascals::new(101_325.0),
         wind: MetersPerSecond::new(wind),
+        rain: KilogramsPerSquareMeterSecond::new(0.0),
     }
 }
 
 /// A metre of k = 1 W/(m·K) on a 290 K base, its skin seeing no sun or sky (albedo 1, ε 0) and 280 K air with no
 /// wind (h = 2.8 W/(m²·K)), settles where the skin's convection meets the conduction from the top cell's centre,
-/// 0.95 m above the base: T = (2.8 · 280 + 290 / 0.95) / (2.8 + 1 / 0.95) = 282.732 K.
+/// 0.95 m above the base: T = (2.8 · 280 + 290 / 0.95) / (2.8 + 1 / 0.95) = 282.732 K. In 3.6 mm/h of rain, 1 g/(m²·s)
+/// that takes 4.182 W/(m²·K) more to the air's temperature, T = (6.982 · 280 + 290 / 0.95) / (6.982 + 1 / 0.95) = 281.310 K.
 #[test]
 fn a_column_settles_on_the_hand_profile() {
     let soil = Layer {
@@ -46,6 +48,11 @@ fn a_column_settles_on_the_hand_profile() {
         column.step(Seconds::new(1.0e6), &around);
     }
     assert!((column.surface().value() - 282.732_24).abs() < 1e-4, "{}", column.surface().value());
+    let rained = Surroundings { rain: KilogramsPerSquareMeterSecond::new(1e-3), ..around };
+    for _ in 0..400 {
+        column.step(Seconds::new(1.0e6), &rained);
+    }
+    assert!((column.surface().value() - 281.310_12).abs() < 1e-4, "{}", column.surface().value());
     assert_eq!(column.wet, Wetness::default());
 }
 
@@ -102,6 +109,7 @@ fn weather(clock: f64, place: &Place) -> Surroundings {
         vapour: wet,
         pressure: place.pressure,
         wind: MetersPerSecond::new(2.0),
+        rain: KilogramsPerSquareMeterSecond::new(0.0),
     }
 }
 

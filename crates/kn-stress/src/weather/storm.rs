@@ -418,7 +418,7 @@ impl Storm {
             if let Some(sample) = self.weather.weather(g.rain_at.0, g.rain_at.1) {
                 g.site.set_weather(terrain_weather(&sample, &self.weather.sky(now)));
             }
-            g.feed.lay(&self.weather, g.site.terrain_mut());
+            g.feed.lay(&self.weather, now, g.site.terrain_mut());
             let minute = u64::from(STEPS) * 60;
             if self.steps.is_multiple_of(minute)
                 && let Some(blow) = Blow::at(&self.weather, g.rain_at.0, g.rain_at.1)

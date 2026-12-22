@@ -21861,3 +21861,30 @@ stands lower by the vehicle's weight within 5 %.
 
 **Left.** The chain of whole links (`LinkTrack`) reads the ground alone. A tyre half over a deck's edge stands on what is under its
 middle. Rail wheels run on their track, not on a ferry's rails.
+
+## 572. The roads stand on their own heat: hot asphalt, dew, hoarfrost and black ice (2026-12-22, plan 1.32)
+
+**Context.** The columns that heat asphalt in the sun and freeze a bridge first (§359) were used in the weather lab's yard only.
+The roads tyres drive on had the air's temperature, so no road was ever hotter than its air, and none froze or took frost on a
+clear night over 0 °C (`weather-radiation.md` §3.2 and §3.4, `weather-precip.md` §2.4).
+
+**Decision.**
+- **A road and a bridge deck in every weather cell with loaded terrain** (`kn_couple_weather::Roads`), stepped once a second under
+  the cell's own sun, sky, wind and rain. Columns under all 65,536 cells would cost some 26 ms a second and 19 MB for roads nobody
+  drives on; the rest of the map keeps its plain film.
+- **A cell first entered has stood under its weather for two days**, the sun going round, as the yard's things have, and takes the
+  water, ice and salt the map's own ground kept there. A skip longer than ten minutes starts it again the same way.
+- **One film.** Rain and the snow's melt fill it and Gallaway drains it (`kn_weather_surface::Film`); the column's heat balance dries
+  it or lays dew and frost; it freezes at the brine's own point. So salt keeps a road wet where a bare one ices, and a thaw's
+  melt freezes again at night. Penman's rate is no longer used for these roads: the column has the skin's true temperature.
+- **Rain cools a hot road**: it takes ṁ c_p (T_air − T_s) from the skin.
+- **The ground 1.5 m down follows the season** (`Climate::ground`), Kusuda and Achenbach's wave, 37 days late and half the air's swing,
+  where the yard had the year's mean. The yard's road and bridge are now the terrain's own (`Stretch`).
+- Hoarfrost counts as ice under a tyre, which crushes it flat.
+
+**Left.** No bridge on the terrain takes the deck's film yet: `Feed::roads` hands it to whatever body is one. A patch's soft ground
+reads the road's temperature. The column is a bared road's: snow lying on a road does not keep it warm. Nothing spreads salt.
+
+**Checked.** Half a millimetre of water on a −3 °C deck freezes whole, and with 7.6 % salt stays wet (WTH-14). A column in the rain
+settles on the hand figure to 0.1 mK. The ground's wave is the hand figure to 1 mK. In the same weather a road stands 8 K over
+its air at a summer noon, and at 3 AM the bridge is the colder.

@@ -2,7 +2,7 @@
 
 use kn_units::{
     JoulesPerKilogram, Kelvin, KilogramsPerCubicMeter, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, Pascals,
-    PascalsPerMeter, Radians,
+    PascalsPerMeter, Radians, Seconds,
 };
 use kn_weather_radiation::moist::{dew_point, vapour};
 
@@ -11,7 +11,7 @@ use crate::orographic::along;
 use crate::phase::classify;
 use crate::visibility::{fog, rain, range};
 use crate::wind::{coriolis, geostrophic, surface};
-use crate::{Gradient, Inflow, Level, PrecipKind};
+use crate::{Calendar, Climate, Gradient, Inflow, Level, PrecipKind};
 
 fn celsius(value: f64) -> Kelvin {
     Kelvin::from_celsius(value).unwrap()
@@ -117,4 +117,18 @@ fn wth_05_orographic_rain_and_rain_shadow() {
     assert!(windward >= 2.0 && lee < 0.5, "windward {windward}, lee {lee} mm/h");
     let valley = line.last().unwrap().foehn.value();
     assert!(valley > 1.5, "föhn {valley} K");
+}
+
+/// 1.5 m down in moist soil (α = 1.2 / 2.2e6 m²/s) the year's wave reaches d = √(α · 365.25 d / π) = 2.3408 m, so it is
+/// down to exp(−0.6408) = 0.5269 of the coast's 6.5 K and 37.25 days late: warmest on day 28 + 182.625 + 37.25 = 247.9
+/// of the year at 10.5 + 3.425 = 13.925 °C, and coldest half a year on at 7.075 °C.
+#[test]
+fn the_ground_keeps_the_season_late_and_dampened() {
+    let (climate, calendar) = (Climate::default(), Calendar::default());
+    let at = |day: f64| {
+        let time = Seconds::new(day / 365.25 * calendar.year().value());
+        climate.ground(&calendar, time, Meters::new(1.5), 0.0).to_celsius()
+    };
+    assert!((at(247.875) - 13.9246).abs() < 1e-3, "{}", at(247.875));
+    assert!((at(247.875 + 182.625) - 7.0754).abs() < 1e-3, "{}", at(430.5));
 }

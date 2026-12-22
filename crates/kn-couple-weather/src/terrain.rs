@@ -1,17 +1,18 @@
 //! The weather's flux into the terrain and its roads (`weather.md` §2, item 2). The terrain steps its puddles with
 //! the rain that falls as liquid and the drying rate the road film dries at (Penman, `kn-weather`'s ground). Snow,
-//! sleet and hail reach it through the snowpack's depth instead ([`crate::feed`]), and its melt stays in the road film
-//! until the run-off is coupled cell by cell. A cell's road film reaches the tyres as the per-patch [`RoadFilm`]: the
-//! water standing above the road's texture (Gallaway's film depth, `weather-precip.md` §1), the ice by its density,
-//! 917 kg/m³ (Hobbs, *Ice Physics*, 1974), and the road's skin, until the road columns are coupled, at the air's
-//! temperature, as the weather's own ground takes it.
+//! sleet and hail reach it through the snowpack's depth instead ([`crate::feed`]), and its melt runs over the roads.
+//! A road's surface ([`crate::roads`]) reaches the tyres as the per-patch [`RoadFilm`]: the water standing above the
+//! road's texture (Gallaway's film depth, `weather-precip.md` §1), the ice by its density, 917 kg/m³ (Hobbs, *Ice
+//! Physics*, 1974), and the skin's own temperature.
 
 use kn_terrain::Weather;
 use kn_terrain_world::RoadFilm;
-use kn_units::{Kelvin, MetersPerSecond};
-use kn_weather::ground::{Cover, Sky, drying};
+use kn_units::MetersPerSecond;
+use kn_weather::ground::{Sky, drying};
 use kn_weather_surface::Road;
 use kn_weather_synoptic::{PrecipKind, Sample};
+
+use crate::roads::Surface;
 
 /// Water's and ice's densities, kg/m³.
 const WATER: f64 = 1000.0;
@@ -33,13 +34,15 @@ pub fn terrain_weather(sample: &Sample, sky: &Sky) -> Weather {
     }
 }
 
-/// A cell's `cover` on `road` with the air at `air`, as the film the terrain keeps on each patch's hard ground.
+/// A road's `surface`, draining as `road`, as the film the terrain keeps on each patch's hard ground. Hoarfrost is ice
+/// there: a wheel crushes it flat.
 #[must_use]
-pub fn road_film(cover: &Cover, road: &Road, air: Kelvin) -> RoadFilm {
+pub fn road_film(surface: &Surface, road: &Road) -> RoadFilm {
+    let film = surface.film();
     RoadFilm {
-        water_nm: nanometres(cover.film.above(road).value()),
-        ice_nm: nanometres(cover.film.ice.value() / ICE),
-        temperature_ck: u16::try_from(whole(air.value() * 100.0)).unwrap_or(u16::MAX),
+        water_nm: nanometres(film.above(road).value()),
+        ice_nm: nanometres((film.ice + surface.frost()).value() / ICE),
+        temperature_ck: u16::try_from(whole(surface.temperature().value() * 100.0)).unwrap_or(u16::MAX),
     }
 }
 

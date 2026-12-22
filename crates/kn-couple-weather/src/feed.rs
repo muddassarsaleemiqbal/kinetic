@@ -1,5 +1,5 @@
 //! The weather laid into the terrain once a second (`weather.md` §2, item 2): each loaded fine patch takes the
-//! snowpack and the road film of the weather cell its centre lies in. The terrain's snow is its own after that (a blade
+//! snowpack of the weather cell its centre lies in, and the film on that cell's road ([`crate::roads`]). The terrain's snow is its own after that (a blade
 //! clears it, a wheel packs it, the wind drifts it), so where a cell no longer lies as the feed left it, it takes only
 //! what the weather's pack did since: the snow that fell, at a fresh density, and the settling, where it is no denser than the
 //! pack; and in a thaw it loses as much mass as the pack lost. So a ploughed cell fills as fresh snow falls, and a packed
@@ -10,21 +10,21 @@ use std::collections::BTreeMap;
 
 use kn_terrain::Terrain;
 use kn_terrain_world::{CELL, CellPos, FinePatch, PATCH_CELLS, PatchKey, SnowCover};
-use kn_units::{Kelvin, KilogramsPerCubicMeter, KilogramsPerSquareMeter, Meters};
+use kn_units::{Kelvin, KilogramsPerCubicMeter, KilogramsPerSquareMeter, Meters, Seconds};
 use kn_weather::WeatherWorld;
 use kn_weather::ground::Cover;
 use kn_weather_surface::Road;
 use kn_weather_surface::snow::fresh_density;
 
-use crate::terrain::road_film;
+use crate::roads::Roads;
 
 /// Lays the weather's snow and road film into the terrain.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Feed {
     /// The terrain's x and z of the weather map's south-west corner.
     corner: (Meters, Meters),
-    /// The road the film lies on.
-    road: Road,
+    /// The roads under the weather.
+    roads: Roads,
     /// The pack last laid into each patch.
     laid: BTreeMap<PatchKey, SnowCover>,
 }
@@ -33,7 +33,7 @@ impl Feed {
     /// A feed for a weather map whose south-west corner lies at the terrain's (`x`, `z`), its roads `road`.
     #[must_use]
     pub fn new(x: Meters, z: Meters, road: Road) -> Self {
-        Self { corner: (x, z), road, laid: BTreeMap::new() }
+        Self { corner: (x, z), roads: Roads::new(road), laid: BTreeMap::new() }
     }
 
     /// The weather map's (east, north) of the terrain's (`x`, `z`).
@@ -42,8 +42,9 @@ impl Feed {
         (Meters::new(x.value() - self.corner.0.value()), Meters::new(self.corner.1.value() - z.value()))
     }
 
-    /// Lays `weather` as it stands into every loaded patch of `terrain`.
-    pub fn lay(&mut self, weather: &WeatherWorld, terrain: &mut Terrain) {
+    /// Steps the roads to `now` and lays `weather` as it stands into every loaded patch of `terrain`.
+    pub fn lay(&mut self, weather: &WeatherWorld, now: Seconds, terrain: &mut Terrain) {
+        self.roads.step(weather, now);
         terrain.lay_weather(|key, patch| {
             let centre = key.origin();
             let half = 0.5 * f64::from(u32::try_from(PATCH_CELLS).unwrap_or(32));
@@ -52,13 +53,16 @@ impl Feed {
             let (east, north) = self.place(x, z);
             if let Some(sample) = weather.weather(east, north) {
                 let cover = weather.cover(east, north).unwrap_or_default();
-                self.lay_patch(key, patch, &cover, sample.temperature);
+                self.lay_snow(key, patch, &cover, sample.temperature);
+            }
+            if let Some(film) = self.roads.film(weather, east, north) {
+                patch.set_road(film);
             }
         });
     }
 
-    /// Lays one weather cell's `cover`, under air at `air`, into the patch at `key`.
-    pub fn lay_patch(&mut self, key: PatchKey, patch: &mut FinePatch, cover: &Cover, air: Kelvin) {
+    /// Lays one weather cell's snow in `cover`, under air at `air`, into the patch at `key`.
+    pub fn lay_snow(&mut self, key: PatchKey, patch: &mut FinePatch, cover: &Cover, air: Kelvin) {
         let pack = SnowCover::new(cover.snow.water, cover.snow.density);
         let before = self.laid.insert(key, pack).unwrap_or_default();
         if pack != before {
@@ -72,7 +76,11 @@ impl Feed {
                 }
             }
         }
-        patch.set_road(road_film(cover, &self.road, air));
+    }
+
+    /// The roads under the weather, for what stands on them besides the terrain, such as a bridge.
+    pub fn roads(&mut self) -> &mut Roads {
+        &mut self.roads
     }
 
     /// The pack last laid into each patch: what the game saves beside the terrain.

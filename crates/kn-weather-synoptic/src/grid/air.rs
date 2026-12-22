@@ -9,13 +9,11 @@ use kn_units::{
 };
 use kn_weather_radiation::moist::{dew_point, saturation, vapour};
 
+use crate::climate::LAPSE;
 use crate::driver::{FrontWeights, SynopticDriver, fronts};
 use crate::phase::{Level, PrecipKind, classify};
 use crate::visibility::{CLEAN_AIR, fog, rain, range, snow};
 use crate::wind::{Wind, geostrophic, gradient_wind, surface};
-
-/// The standard lapse rate, K/m.
-const LAPSE: f64 = 0.006_5;
 
 /// Dry air's gas constant, J/(kg K).
 const DRY_GAS: f64 = 287.04;

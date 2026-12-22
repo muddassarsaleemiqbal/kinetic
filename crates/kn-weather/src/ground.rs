@@ -1,9 +1,10 @@
 //! The weather on the ground over the map (`weather-precip.md` §5; `weather.md` §6, phase C): a road film and a
 //! snowpack in every grid cell, stepped with the cell's weather. Rain and drizzle wet the film, freezing rain wets it
 //! and freezes there, and snow, sleet and hail build the pack. The film drains and dries by Penman; the pack settles,
-//! and the sky, the sun and the air's heat melt it into the film. Until the road columns are coupled cell by cell
-//! (plan 1.32), the road's skin is taken at the air's temperature with 2 cm of asphalt's heat storage, and the sky's
-//! light is the one at the map's centre.
+//! and the sky, the sun and the air's heat melt it into the film. This is the whole map's ground, 65,000 cells of it,
+//! so the road's skin is taken at the air's temperature with 2 cm of asphalt's heat storage, and the sky's light is the
+//! one at the map's centre; the roads where something drives stand on columns of their own (`kn_couple_weather::roads`),
+//! which start from this film.
 
 use kn_units::WattsPerSquareMeter;
 use kn_units::{JoulesPerSquareMeterKelvin, KilogramsPerSquareMeterSecond, MetersPerSecond, Seconds};
@@ -19,7 +20,7 @@ const STEFAN: f64 = 5.670_374_419e-8;
 const ASPHALT: f64 = 44_000.0;
 
 /// The 2 m wind's share of the 10 m wind over short ground (FAO-56 eq. 47: 4.87 / ln(67.8 × 10 − 5.42)).
-const TWO_METRE: f64 = 0.748;
+pub(crate) const TWO_METRE: f64 = 0.748;
 
 /// The share of sunlight a dark road takes in, and a snowpack.
 const ROAD_TAKES: f64 = 0.9;
@@ -51,6 +52,8 @@ pub struct Cover {
     pub film: Film,
     /// Its snow.
     pub snow: Snowpack,
+    /// How fast that snow melts and runs off over the ground.
+    pub melting: KilogramsPerSquareMeterSecond,
 }
 
 /// What the sky gives a surface at `temperature` taking in `takes` of the sunlight and emitting `emits`.
@@ -93,6 +96,9 @@ impl Cover {
             self.snow.settle(dt);
             let melted = self.snow.melt(WattsPerSquareMeter::new(net), dt);
             self.film.water += melted;
+            self.melting = KilogramsPerSquareMeterSecond::new(melted.value() / dt.value().max(f64::MIN_POSITIVE));
+        } else {
+            self.melting = KilogramsPerSquareMeterSecond::new(0.0);
         }
         let falling = KilogramsPerSquareMeterSecond::new(rain);
         self.film.step(road, dt, falling, drying(weather, sky));

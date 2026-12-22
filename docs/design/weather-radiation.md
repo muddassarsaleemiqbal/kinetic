@@ -310,6 +310,14 @@ clear October days on a 10 °C subsoil the bridge crosses 0 °C at 8.5 h into th
 deck with no asphalt can freeze after the road. A ten-minute step lands within 0.1 K of one-minute steps. Water skin
 and the 256 × 256 grid come with the moving weather (part 3).
 
+**As built (2026-12-22, plan 1.32; `docs/decisions.md` §572).** The world's roads stand on these columns
+(`kn_couple_weather::roads`): each weather cell with loaded terrain has a road and a bridge deck under its own sun, sky,
+wind and rain, one film of water, salt, ice and frost on each, freezing at the brine's point. The terrain's patches take
+the road's temperature, water and ice from it once a second, so tyres meet hot asphalt, dew that froze and hoarfrost. Rain
+takes heat off a hot road (ṁ c_p (T_air − T_s) in the skin's row). The subsoil under a column follows the season
+(`Climate::ground`, Kusuda & Achenbach 1965). The map's other cells keep the plain film of `kn-weather`'s ground, from which a
+road starts when something first drives there.
+
 **As built (2026-12-18, plan 1.30 part 4; `docs/decisions.md` §370).** `moon::Moon::at` gives the moon's zenith,
 azimuth, phase angle, lit fraction, distance and illuminance at the ground from the Astronomical Almanac's
 low-precision series (within 0.3° of Meeus example 47.a), Meeus ch. 48 for the phase and Krisciunas & Schaefer (1991)

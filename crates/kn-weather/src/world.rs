@@ -2,6 +2,7 @@
 
 pub mod light;
 pub mod phases;
+pub mod place;
 pub mod state;
 pub mod storms;
 

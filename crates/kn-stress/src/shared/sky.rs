@@ -78,7 +78,7 @@ impl Sky {
         self.weather.step(now, STEPS);
         if step.is_multiple_of(u64::from(STEPS)) {
             self.rain(now, works);
-            self.feed.lay(&self.weather, works.terrain_mut());
+            self.feed.lay(&self.weather, now, works.terrain_mut());
         }
         let minute = u64::from(STEPS) * 60;
         if step.is_multiple_of(minute)

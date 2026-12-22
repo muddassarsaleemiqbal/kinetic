@@ -4,17 +4,21 @@
 //! (Patankar, *Numerical Heat Transfer and Fluid Flow*, 1980, §4.2).
 //!
 //! The skin's balance (Oke 1987, ch. 2; Incropera & DeWitt 2011, §1.3) is sunlight absorbed, the sky's longwave
-//! absorbed, its own emission (εσT⁴, linearised at the step's start as 4εσT³), convection to the air, and the latent
-//! heat of dew or frost forming or drying ([`super::wet`]). The base is either deep ground held at the subsoil's
+//! absorbed, its own emission (εσT⁴, linearised at the step's start as 4εσT³), convection to the air, the heat rain at
+//! the air's temperature takes off it (ṁ c_p (T_air − T_s), running off at the skin's temperature) and the latent heat
+//! of dew or frost forming or drying ([`super::wet`]). The base is either deep ground held at the subsoil's
 //! temperature, shut to heat, as behind a lined panel, or open to the air, as under a bridge, where it trades heat with the air and the ground below.
 
 use kn_units::{
-    JoulesPerCubicMeterKelvin, Kelvin, Meters, MetersPerSecond, Pascals, Seconds, WattsPerMeterKelvin,
-    WattsPerSquareMeter, WattsPerSquareMeterKelvin,
+    JoulesPerCubicMeterKelvin, JoulesPerSquareMeterKelvin, Kelvin, KilogramsPerSquareMeterSecond, Meters,
+    MetersPerSecond, Pascals, Seconds, WattsPerMeterKelvin, WattsPerSquareMeter, WattsPerSquareMeterKelvin,
 };
 
 use super::wet::{Latent, Wetness};
 use crate::sky::STEFAN_BOLTZMANN;
+
+/// The specific heat of water, J/(kg·K) (CRC Handbook, 20 °C).
+const WATER_HEAT: f64 = 4_182.0;
 
 /// One layer of the column, top down.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,6 +72,8 @@ pub struct Surroundings {
     pub pressure: Pascals,
     /// The wind speed near the surface.
     pub wind: MetersPerSecond,
+    /// The rain falling on it, at the air's temperature, which it takes or gives heat to as it runs off.
+    pub rain: KilogramsPerSquareMeterSecond,
 }
 
 /// The convective heat transfer coefficient of a surface in wind of speed `wind`: h = 2.8 + 3.0 V (Watmuff, Charters
@@ -159,6 +165,22 @@ impl Column {
     /// Steps the column over `dt` under `around`: the heat balance as one implicit solve, then the dew or frost that
     /// formed or dried, then the film freezing or melting with the skin's own heat.
     pub fn step(&mut self, dt: Seconds, around: &Surroundings) {
+        self.step_settling(dt, around, |wet, skin, storage| {
+            let mut temperature = skin.value();
+            wet.settle(&mut temperature, storage.value());
+            Kelvin::new(temperature).unwrap_or(skin)
+        });
+    }
+
+    /// Steps the column as [`Self::step`] does, but leaves the film's freezing and melting to `settle`, for a surface
+    /// whose water freezes elsewhere than at 0 °C, as a salted road's does. `settle` is given the film, the skin's
+    /// temperature and the heat its top cell stores per kelvin, and returns the skin's temperature after the latent heat.
+    pub fn step_settling(
+        &mut self,
+        dt: Seconds,
+        around: &Surroundings,
+        settle: impl FnOnce(&mut Wetness, Kelvin, JoulesPerSquareMeterKelvin) -> Kelvin,
+    ) {
         let dt = dt.value();
         let Some(top) = self.cells.first().map(|cell| cell.temperature) else { return };
         if dt <= 0.0 || !dt.is_finite() {
@@ -173,7 +195,9 @@ impl Column {
         let storage = cell.storage();
         if storage > 0.0 {
             cell.temperature += unmet * latent.heat / storage;
-            self.wet.settle(&mut cell.temperature, storage);
+            if let Some(skin) = Kelvin::new(cell.temperature) {
+                cell.temperature = settle(&mut self.wet, skin, JoulesPerSquareMeterKelvin::new(storage)).value();
+            }
         }
     }
 
@@ -181,11 +205,12 @@ impl Column {
     fn skin_terms(&self, top: f64, around: &Surroundings, h: f64, latent: &Latent) -> (f64, f64) {
         let Skin { albedo, emissivity } = self.skin;
         let emitted = emissivity * STEFAN_BOLTZMANN * top * top * top * top;
-        let conductance = h + 4.0 * emitted / top.max(1.0) + latent.conductance();
+        let rain = around.rain.value().max(0.0) * WATER_HEAT;
+        let conductance = h + rain + 4.0 * emitted / top.max(1.0) + latent.conductance();
         let constant = (1.0 - albedo) * around.sunlight.value()
             + emissivity * around.longwave.value()
             + 3.0 * emitted
-            + h * around.air.value()
+            + (h + rain) * around.air.value()
             + latent.constant(top);
         (conductance, constant)
     }
