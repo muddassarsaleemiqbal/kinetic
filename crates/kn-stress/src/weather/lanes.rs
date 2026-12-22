@@ -177,20 +177,20 @@ mod tests {
         })
     }
 
-    /// WTH-17's braking half: from one speed, the air's drag taken off, a stop is as much longer as its road's grip is less, within 5 %, and
-    /// 6 % on ice, where the gentlest stop shifts the least load forward and so loses the least of its tyres' grip to
-    /// it. A tread flooded 2 mm deep keeps 1 − 0.339 of its dry grip new and 1 − 0.339 × 1.65 at its legal limit
-    /// (TY-04), ice 0.088 / 1.10 (Svendenius 2007); half a millimetre of brine lies in the texture, off the tread; and 0.25 mm of rain over a
-    /// millimetre of ice drains through its grooves but leaves it 0.054 / 1.10 (Sokolovskij 2007). There the
-    /// stop comes out a ninth longer than its grip has it, held here to 12 %; the cause is not looked into, but an anti-lock that waits longer for each wheel
-    /// to spin up again on so little would do it.
+    /// WTH-17's braking half: from one speed, the air's drag taken off, a stop is as much longer as its road's grip is less, within
+    /// 5 %, 6 % on ice and 8 % on wet ice: the gentler the stop, the less load it shifts forward and so the less of its tyres'
+    /// grip it loses to that, and the less of it goes by while the brakes come on. (At 9 m/s, both past, the wet
+    /// ice's pickup slows at 0.0492 g and the dry road's at 0.967 g, within 4 % of their grips'.) A tread flooded 2 mm deep
+    /// keeps 1 − 0.339 of its dry grip new and 1 − 0.339 × 1.65 at its legal limit (TY-04), ice 0.088 / 1.10 (Svendenius 2007);
+    /// half a millimetre of brine lies in the texture, off the tread; and 0.25 mm of rain over a millimetre of ice drains
+    /// through its grooves but leaves it 0.054 / 1.10 (Sokolovskij 2007).
     #[test]
     fn wth_17_each_road_stops_a_pickup_as_its_film_has_it() {
         let ([dry, rain, ice, salted, thaw], [_, worn, ..]) = (stopped(false), stopped(true));
         println!(
             "dry {dry:.1} m, rain {rain:.1}, worn in it {worn:.1}, ice {ice:.1}, salted {salted:.1}, rain on ice {thaw:.1}"
         );
-        let (wet, frozen) = ([(rain, 0.661, 0.05), (worn, 0.441, 0.05)], [(ice, 0.08, 0.06), (thaw, 0.0491, 0.12)]);
+        let (wet, frozen) = ([(rain, 0.661, 0.05), (worn, 0.441, 0.05)], [(ice, 0.08, 0.06), (thaw, 0.0491, 0.08)]);
         for (took, grip, within) in wet.into_iter().chain(frozen).chain([(salted, 1.0, 0.001)]) {
             assert!((took * grip / dry - 1.0).abs() < within, "{took} m at {grip} of {dry} m");
         }

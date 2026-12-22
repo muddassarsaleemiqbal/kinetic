@@ -73,11 +73,18 @@ pub(super) fn turned(now: f64, asked: f64, dt: f64) -> f64 {
 /// The slip ratio an anti-lock channel holds a front and a rear wheel at: a front tyre's peak, and the rear short
 /// of its own, so that it keeps the side force that holds the vehicle straight.
 const SLIPS: [f64; 2] = [0.08, 0.065];
-/// How hard it answers a slip off that, shares of the brake a second for each unit of slip, and the fastest it takes a
-/// brake off and puts it back on: a modulator dumps in tens of milliseconds and builds several times slower.
-const ANSWER: f64 = 150.0;
+/// How hard it answers a slip off that: how fast it changes the brake it lets through, as a share of what that is now, a second for
+/// each unit of slip. A real one sizes its pulses so, by the pressure it holds, or on ice each would be many times what the
+/// wheel can take. And the fastest it takes a brake off and puts it back on, shares of a full brake a second: a modulator dumps
+/// in tens of milliseconds, by the root of the pressure left to push the fluid out, and builds several times slower.
+const ANSWER: f64 = 230.0;
 const DUMP: f64 = 15.0;
 const BUILD: f64 = 5.0;
+/// An air brake's fastest off, by the same root: a truck's chambers go from 95 to 5 psi of about 100 in 0.55 s at most (FMVSS
+/// 121, S5.3.4), `2 (√0.95 − √0.05) / 0.55`. On again they fill as they do from the pedal ([`super::design::Design::filling`]).
+const VENT: f64 = 2.73;
+/// The least it builds up again from, a share of a full brake: a tenth of what wet ice asks of a front wheel.
+const LEAST: f64 = 0.002;
 /// Under this speed it leaves the wheels to lock, m/s.
 const SLOW: f64 = 2.0;
 
@@ -87,16 +94,19 @@ const SLOW: f64 = 2.0;
 pub(super) struct Channel(pub f64);
 
 impl Channel {
-    /// The share let through after `dt` on a front or a rear wheel, its rim at `rim` m/s on a vehicle at `v`.
-    pub(super) fn pass(&mut self, front: bool, [rim, v]: [f64; 2], dt: f64) -> f64 {
+    /// The share let through after `dt` on a front or a rear wheel, its rim at `rim` m/s on a vehicle at `v` whose brakes come
+    /// on with the time constant `filling`, s.
+    pub(super) fn pass(&mut self, (front, filling): (bool, f64), [rim, v]: [f64; 2], dt: f64) -> f64 {
         if v < SLOW {
             self.0 = 1.0;
             return 1.0;
         }
         let slip = 1.0 - rim / v;
         let held = if front { SLIPS[0] } else { SLIPS[1] };
-        self.0 += (ANSWER * (held - slip)).clamp(-DUMP, BUILD) * dt;
-        self.0 = self.0.clamp(0.02, 1.0);
+        let answer = ANSWER * self.0 * (held - slip);
+        let (dump, build) = if filling > 0.0 { (VENT, (1.0 - self.0) / filling) } else { (DUMP, BUILD) };
+        self.0 += answer.clamp(-dump * libm::sqrt(self.0), build) * dt;
+        self.0 = self.0.clamp(LEAST, 1.0);
         self.0
     }
 }

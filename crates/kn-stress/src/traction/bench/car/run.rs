@@ -358,7 +358,7 @@ impl Cars {
             let share = if n < 2 { front } else { 1.0 - front };
             let (Some(c), Some(channel)) = (self.car.corners.get_mut(n), self.channels.get_mut(n)) else { continue };
             let full = STRONG * 0.5 * share * mass * G * c.tyre.size().free.value();
-            let pass = if abs && brake > 0.0 { channel.pass(n < 2, [rim, speed], dt) } else { 1.0 };
+            let pass = if abs && brake > 0.0 { channel.pass((n < 2, filling), [rim, speed], dt) } else { 1.0 };
             c.tyre.set_brake(NewtonMeters::new(full * brake * pass));
         }
     }

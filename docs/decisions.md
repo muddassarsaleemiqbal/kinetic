@@ -26941,3 +26941,13 @@ Nothing drove over a bridge that ices, which is what the bridge's own column of 
 - **Bridges ice before roads less often than drivers are told:** over a whole year of the generator's weather on this ground the deck was icy and the road clear for a few hours in all, in the first frosts of autumn and in thaws. In a hard winter both freeze within the hour.
 - Bench 3 draws both (`F` lets the night pass again).
 - **Left:** a deck keeps no snow.
+
+## 923. An anti-lock channel eases off as far as ice asks (`tyres-tracks-rail.md` §5.2) (2026-12-22)
+
+A stop on rain over ice came out 11.6 % longer than its grip had it. The channel never let through less than a fiftieth of a full brake, which is more than a front wheel can take there: the front wheels slid locked for the whole 534 m, in a car with anti-lock brakes. On dry ice it did so for a twentieth of the stop.
+
+- **It lets go as far as it must** now, to a fifth of a hundredth, and answers a slip by a share of the brake it holds, as a real one sizes its pulses by the pressure it is at. Answering by the same amount on ice as on a dry road, each step moved the brake by several times what the wheel could take.
+- **It dumps by the root of the pressure left**, which is what pushes the fluid out.
+- **A truck's channels fill and empty as its air does.** They had a car's hydraulics, though the pedal's air takes 0.43 s to come up: now they come back on with that same constant, and off as fast as FMVSS 121 asks of a release, 95 to 5 psi in 0.55 s. Finer channels alone had stopped the truck in 56.2 m from 100 km/h, short of its band; with air's it takes 57.1.
+- The stop on wet ice is 457 m and no wheel stays locked. Dry it is 27.8 m where it was 27.7, on ice 301 m where it was 299.
+- WTH-17 holds wet ice to 8 % where it was 12. What is left is the dry stop's: it shifts more load, and spends more of itself while the brakes come on.

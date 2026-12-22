@@ -121,7 +121,7 @@ fn mech_08_the_pickup_stops_from_a_hundred_in_forty_five_metres() {
         let weight: f64 = loads.iter().sum();
         let r = radius(&car);
         for (n, channel) in channels.iter_mut().enumerate() {
-            let pass = channel.pass(n < 2, [car.rim(n), v], DT);
+            let pass = channel.pass((n < 2, 0.0), [car.rim(n), v], DT);
             car.corners[n].tyre.set_brake(NewtonMeters::new(TURNING * force * r * loads[n] / weight * pass));
         }
         assert!(step(&mut car));
