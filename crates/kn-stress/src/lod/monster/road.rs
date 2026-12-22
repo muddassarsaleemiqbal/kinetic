@@ -100,6 +100,7 @@ impl Road {
             flywheel: KilogramMetersSquared::new(ENGINES),
             rolling: ROLLING,
             slip: None,
+            treads: None,
             drag_area: SquareMeters::new(DRAG),
             radius: Meters::new(WHEEL.0),
             gears: vec![60.0, 40.0, 27.0, 18.0],

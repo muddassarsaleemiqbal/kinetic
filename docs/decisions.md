@@ -26820,3 +26820,15 @@ quiet. `Enter` pays the first's chain out until it brings up.
 (VDI 3787). A desert noon at 38 °C and 20 % is 65 °C all round in the sun and 54 where a post keeps the beam off. The weather lab's line for the map's centre gives both indices once heavy work feels them.
 
 **Left.** A person faints of nothing yet: the design's rule is that heat slows and never fells.
+
+## 767. A far truck sinks and bogs where a near one would (`terrain.md` §10 Q8, `lod-systems.md` §1) (2026-12-22)
+
+**Context.** The design gives a far vehicle one lumped Bekker sample a wheel; the code had it roll over a soaked field as over a road.
+
+**Decision.** `kn_lod_systems::Soft` is a stretch of soft ground along a route and `Treads` what a vehicle stands on. A wheel sinks as a rigid one or, where the ground would bear more than its tyre presses, as a flat one; its
+two ruts hold it back by Bekker's compaction work, and its driven wheels push with no more than `A c + W tan φ`. Held back by more than that at a crawl, it is `Stranded::Bogged` and stands with what follows it behind, until it is brought near.
+`kn_couple_lod::soft_ground` makes a stretch of a soil at its water and frost by the laws a near wheel uses, and its test holds it to the near one's own resistance. A 40 t truck crosses dry clay on 8 mm of rut, sinks to its hubs in soaked, and rolls over it frozen.
+
+**Rejected.** Ruts left by far traffic: a hundred thousand passes would dirty every patch.
+
+**Left.** The living town's streets are paved, so nothing lays soft ground there yet; a haul road or a field track calls `StatWorld::soften` when it rains.

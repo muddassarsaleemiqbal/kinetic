@@ -8,7 +8,7 @@ use kn_units::{Kelvin, KilogramsPerCubicMeter};
 
 use super::ring::count;
 use super::step::{Around, advance};
-use super::{Archetype, Ring, Route, StatAgent};
+use super::{Archetype, Ring, Route, Soft, StatAgent};
 
 /// The master clock's ticks in a statistical step (240 Hz to 10 Hz).
 const GROUPS: u64 = 24;
@@ -41,7 +41,7 @@ impl StatWorld {
     #[must_use]
     pub fn new(ring: Ring, kinds: Vec<Archetype>, air: KilogramsPerCubicMeter, ambient: Kelvin) -> Self {
         Self {
-            first: Route { ring, medium: air, ambient, block: None },
+            first: Route { ring, medium: air, ambient, block: None, soft: Vec::new() },
             others: Vec::new(),
             kinds,
             agents: Vec::new(),
@@ -73,6 +73,13 @@ impl StatWorld {
             }
         }
         true
+    }
+
+    /// Lays `soft` ground along the route that lane `lane` is on, in place of what was there: a field after rain, a track through sand.
+    pub fn soften(&mut self, lane: u32, soft: Vec<Soft>) {
+        let on = usize::try_from(lane).ok().and_then(|lane| self.on.get(lane)).copied().unwrap_or(0);
+        let route = on.checked_sub(1).and_then(|k| self.others.get_mut(k)).unwrap_or(&mut self.first);
+        route.soft = soft;
     }
 
     /// The route lane `lane` is on.

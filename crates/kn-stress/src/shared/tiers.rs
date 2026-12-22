@@ -10,13 +10,14 @@ use kn_lod_core::{PinMask, SIM_BUDGET_WU, SimEntityId, SimLod, TierCosts, WorkUn
 use kn_lod_manager::{Inputs, Kept, Manager, Seen};
 use kn_lod_systems::{
     Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Puff, Ring, Rubbed, StatAgent, StatWorld, Stranded,
+    Treads,
 };
 use kn_math::{DVec3, det};
 use kn_physics::World;
 use kn_units::{
     Amps, Coulombs, CubicMeters, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
     KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Newtons,
-    Radians, RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
+    Pascals, Radians, RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
 };
 
 use super::vehicles::Vehicle;
@@ -89,6 +90,11 @@ pub(crate) fn kind(heavy: bool) -> Option<Archetype> {
         rolling: pick(0.012, 0.007),
         // Some 20 and 14 times what their tyres carry, half of them driven.
         slip: Some([0.5, 1.0].map(|share| Newtons::new(share * pick(490e3, 2.06e6)))),
+        treads: Some(Treads {
+            wheels: [pick(4.0, 10.0), pick(2.0, 8.0)],
+            size: [pick(0.225, 0.315), pick(0.76, 1.0)].map(Meters::new),
+            presses: Pascals::new(pick(300e3, 850e3)),
+        }),
         drag_area: SquareMeters::new(pick(1.0, 6.0)),
         radius: Meters::new(pick(0.38, 0.5)),
         gears: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69].iter().map(|g| g * axle).collect(),

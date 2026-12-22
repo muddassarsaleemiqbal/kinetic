@@ -19,6 +19,8 @@ pub enum Stranded {
     NoCharge,
     /// Its coolant boiled, and its driver stopped it.
     Overheated,
+    /// Its wheels dug into soft ground that lets them push with less than it holds them back, and its driver gave up.
+    Bogged,
     /// Its engine stopped in the air. A point on an airway cannot glide down, so it waits as it was at that moment to be
     /// brought near and flown.
     Aloft,

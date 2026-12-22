@@ -3,7 +3,7 @@
 
 use kn_couple_lod::{EngineSweep, arrive, engine_map, engine_smoke};
 use kn_couple_traction::{Road, RoadPoint};
-use kn_lod_systems::{Against, Archetype, Drive, Driver, Ring};
+use kn_lod_systems::{Against, Archetype, Drive, Driver, Ring, Treads};
 use kn_math::DVec3;
 use kn_physics::Pose;
 use kn_tyre::size::{Designation, Generated};
@@ -65,6 +65,7 @@ impl Car {
             rolling,
             // All its wheels are driven.
             slip: Some([4.0; 2].map(|n| size.load.slip_stiffness(load, size.placard) * n)),
+            treads: Some(Treads { wheels: [4.0; 2], size: [size.width, size.free * 2.0], presses: size.placard }),
             drag_area: SquareMeters::new(1.0),
             radius: self.vehicle.wheels.first()?.radius,
             gears: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69].iter().map(|g| g * 3.0).collect(),

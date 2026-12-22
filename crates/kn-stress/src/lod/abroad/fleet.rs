@@ -66,6 +66,7 @@ fn craft(
         flywheel: KilogramMetersSquared::new(0.0),
         rolling: 0.0,
         slip: None,
+        treads: None,
         drag_area: SquareMeters::new(0.0),
         radius: Meters::new(0.5),
         gears: Vec::new(),

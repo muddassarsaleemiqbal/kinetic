@@ -17,10 +17,12 @@ use kn_units::{
 
 use super::drive::{self, Given, Need};
 use super::ring::Ring;
-use super::{Archetype, Puff, Rubbed, StatAgent, Stranded};
+use super::{Archetype, Gives, Puff, Rubbed, Soft, StatAgent, Stranded};
 
 /// Standard gravity, m/s² (ISO 80000-3).
 const G: f64 = 9.806_65;
+/// The speed under which a vehicle that cannot push itself on is stuck, m/s.
+const CREEPS: f64 = 0.05;
 
 /// What the world around a step is.
 #[derive(Clone, Copy, Debug)]
@@ -31,6 +33,8 @@ pub(crate) struct Around<'a> {
     pub(crate) ambient: f64,
     /// The length of its signals' blocks, m, where it has signals.
     pub(crate) block: Option<f64>,
+    /// Its stretches of soft ground.
+    pub(crate) soft: &'a [Soft],
 }
 
 /// What a vehicle's driver, engine and brakes give it over a step.
@@ -48,6 +52,8 @@ pub(crate) struct Asked {
     /// The current into its battery, A, and the alternator's torque on the engine, N·m.
     into: f64,
     pub(crate) shaft: f64,
+    /// Whether the ground holds it back by more than it lets it push with, at a stand.
+    stuck: bool,
 }
 
 impl Asked {
@@ -87,7 +93,8 @@ pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: O
     let drag = kind.drag_area.value() * q;
     let more = kind.against.more(v, m * G * cos, q);
     let rolls = m * G * kind.rolling * cos;
-    let resist = m * G * sin + rolls + drag + more;
+    let gives = under(a, kind, around, m * G * cos);
+    let resist = m * G * sin + rolls + drag + more + gives.map_or(0.0, |g| g.holds);
     // Never into the vehicle ahead: the force is held to what ends the step half a metre short of where it will be.
     let room = room(ahead, h);
     let capped = |eff: f64| (eff * ((2.0 * room / h - v).max(0.0) - v) / h + resist).max(-m * kind.braking.value());
@@ -99,6 +106,8 @@ pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: O
     // Standing with no wish to go on, its brakes hold it: its engine idles instead of pushing against a rolling
     // resistance that a still wheel does not have.
     let force = if v == 0.0 && wants <= 0.0 { resist.min(0.0) } else { force };
+    let force = gives.map_or(force, |g| force.min(g.pushes));
+    let stuck = v < CREEPS && wants > 0.0 && gives.is_some_and(|g| g.pushes < resist);
     let shaft = if running && given.w > 0.0 { alternator / given.w } else { 0.0 };
     Asked {
         given,
@@ -109,7 +118,14 @@ pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: O
         crank: drive::crank(kind, need, &given, force),
         into,
         shaft,
+        stuck,
     }
+}
+
+/// What the ground vehicle `a` is on does to it, `weight` N on its wheels, where that is soft.
+fn under(a: &StatAgent, kind: &Archetype, around: Around<'_>, weight: f64) -> Option<Gives> {
+    let ground = around.soft.iter().find(|s| s.along.contains(&a.at.value()))?;
+    Some(ground.under(&kind.treads?, weight))
 }
 
 /// Whether vehicle `a`'s engine runs: fuelled, and not stopped for good.
@@ -163,6 +179,8 @@ pub(crate) fn booked(a: &StatAgent, kind: &Archetype, ambient: f64, asked: &Aske
         Some(Stranded::NoCharge)
     } else if engine >= kind.limits.boils.value() {
         Some(Stranded::Overheated)
+    } else if asked.stuck {
+        Some(Stranded::Bogged)
     } else {
         None
     };

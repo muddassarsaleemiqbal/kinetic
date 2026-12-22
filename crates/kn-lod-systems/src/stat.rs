@@ -10,6 +10,7 @@ mod near;
 mod ring;
 mod route;
 mod smoke;
+mod soft;
 mod step;
 mod world;
 
@@ -24,4 +25,5 @@ pub use ring::Ring;
 pub(crate) use ring::{count, index};
 pub use route::Route;
 pub use smoke::{Puff, SmokeMap};
+pub use soft::{Gives, Soft, Treads};
 pub use world::StatWorld;

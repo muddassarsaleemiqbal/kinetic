@@ -1,16 +1,18 @@
 //! The statistical tier against hand calculations, and its long time-skip against its live 10 Hz run.
 
+mod soft;
 mod view;
 mod ways;
 
 use kn_units::{
     Amps, Coulombs, CubicMeters, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
     KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Newtons,
-    Radians, RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
+    Pascals, Radians, RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
 };
 
 use crate::{
-    Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Puff, Ring, Rubbed, StatAgent, StatWorld, Stranded,
+    Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Puff, Ring, Rubbed, Soft, StatAgent, StatWorld,
+    Stranded, Treads,
 };
 
 const G: f64 = 9.806_65;
@@ -50,6 +52,11 @@ fn vehicle(heavy: bool) -> Archetype {
         flywheel: KilogramMetersSquared::new(if heavy { 3.0 } else { 0.4 }),
         rolling: if heavy { 0.007 } else { 0.012 },
         slip: Some([0.5, 1.0].map(|share| Newtons::new(share * if heavy { 2.06e6 } else { 490e3 }))),
+        treads: Some(Treads {
+            wheels: if heavy { [6.0, 4.0] } else { [4.0, 2.0] },
+            size: (if heavy { [0.3, 1.0] } else { [0.225, 0.76] }).map(Meters::new),
+            presses: Pascals::new(if heavy { 800e3 } else { 300e3 }),
+        }),
         drag_area: SquareMeters::new(if heavy { 6.0 } else { 1.0 }),
         radius: Meters::new(if heavy { 0.5 } else { 0.38 }),
         gears: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69].iter().map(|g| g * axle).collect(),

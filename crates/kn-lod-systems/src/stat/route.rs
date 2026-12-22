@@ -3,8 +3,8 @@
 
 use kn_units::{Kelvin, KilogramsPerCubicMeter, Meters};
 
-use super::Ring;
 use super::step::Around;
+use super::{Ring, Soft};
 
 /// A route and what surrounds it.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +19,8 @@ pub struct Route {
     /// the curve that its own comfortable braking draws back from there (`rail.md` §6). `None` where each driver keeps
     /// their own distance.
     pub block: Option<Meters>,
+    /// Where it runs over soft ground.
+    pub soft: Vec<Soft>,
 }
 
 impl Route {
@@ -29,6 +31,7 @@ impl Route {
             air: self.medium.value(),
             ambient: self.ambient.value(),
             block: self.block.map(|b| b.value().max(1.0)),
+            soft: &self.soft,
         }
     }
 }

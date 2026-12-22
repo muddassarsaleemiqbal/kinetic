@@ -34,6 +34,7 @@ fn mover(
         wheels: KilogramMetersSquared::new(0.0),
         rolling: 0.0,
         slip: None,
+        treads: None,
         drag_area: SquareMeters::new(0.0),
         gears: Vec::new(),
         engine: map,
@@ -91,8 +92,13 @@ fn screw(diameter: f64, thrust: [f64; 3], torque: [f64; 3]) -> Screw {
 fn alone(kind: Archetype, ring: Ring, medium: f64, block: Option<f64>) -> StatWorld {
     let cool = Kelvin::new(288.15).unwrap();
     let mut w = StatWorld::new(flat(1), vec![vehicle(false), kind], KilogramsPerCubicMeter::new(AIR), cool);
-    let route =
-        Route { ring, medium: KilogramsPerCubicMeter::new(medium), ambient: cool, block: block.map(Meters::new) };
+    let route = Route {
+        ring,
+        medium: KilogramsPerCubicMeter::new(medium),
+        ambient: cool,
+        block: block.map(Meters::new),
+        soft: Vec::new(),
+    };
     assert!(w.lay(route, 7..9), "lanes 7 and 8 were free");
     w
 }

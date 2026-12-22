@@ -18,6 +18,7 @@ kn-lod-core.workspace = true
 kn-lod-manager.workspace = true
 kn-lod-mech.workspace = true
 kn-lod-systems.workspace = true
+kn-terrain-soil.workspace = true
 kn-math.workspace = true
 kn-units.workspace = true
 libm.workspace = true

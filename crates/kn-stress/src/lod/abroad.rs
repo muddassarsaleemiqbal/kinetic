@@ -56,7 +56,7 @@ pub fn abroad(hundreds: u32) -> Option<StatWorld> {
         (way(10 * AIRCRAFTS * hundreds, (0.0, 100.0))?, aloft.density, aloft.temperature, None),
     ];
     for (lane, (ring, medium, ambient, block)) in (LANES..).zip(laid) {
-        let route = Route { ring, medium, ambient, block: block.map(Meters::new) };
+        let route = Route { ring, medium, ambient, block: block.map(Meters::new), soft: Vec::new() };
         if !world.lay(route, lane..lane + 1) {
             return None;
         }
