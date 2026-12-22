@@ -1,11 +1,12 @@
 //! AW5, twenty aircraft and their wakes (`air-water.md` §5.1): [`super::aircraft`]'s light singles by a ridge in a
 //! 12 m/s wind across it, a fifth each flying a circuit, leading straight and level with 30 s of wake behind them,
-//! trailing 20 s behind a leader with the leader's starboard vortex under their centreline, landing on a 3° approach
-//! to float in ground effect, and (in turn) soaring the ridge's lift or cruising in an icing cloud; all stepped at
+//! trailing 20 s behind a leader with the leader's starboard vortex under their centreline, landing into the wind off a 3° approach
+//! and braking to a stop, and (in turn) soaring the ridge's lift or cruising in an icing cloud; all stepped at
 //! 240 Hz, the air's loads before the physics.
 
 use std::time::Instant;
 
+use kn_atmo::isa::SurfaceWeather;
 use kn_atmo::wake::{VortexSegment, effective_span, initial_circulation, sink_speed};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{Pose, World};
@@ -49,6 +50,11 @@ pub fn aw5(scale: u32) -> Scene {
     scene
 }
 
+/// The standard air's density at `height` m.
+fn density(height: f64) -> KilogramsPerCubicMeter {
+    kn_atmo::isa::standard(Meters::new(height), SurfaceWeather::STANDARD).density
+}
+
 /// A level pose at `at` heading along `along` (level, unit), nose up by `pitch`.
 fn level(at: DVec3, along: DVec3, pitch: f64) -> Pose {
     let heading = kn_math::det::atan2(along.z, along.x);
@@ -75,17 +81,16 @@ fn sortie(i: u32, leader: DVec3, ridge: &Ridge) -> (Sortie, DVec3, DVec3) {
         2 => {
             let weight = Newtons::new(MASS * GRAVITY);
             let span = Meters::new(WING.0);
-            let gamma =
-                initial_circulation(weight, KilogramsPerCubicMeter::new(1.225), MetersPerSecond::new(55.0), span);
+            let gamma = initial_circulation(weight, density(leader.y), MetersPerSecond::new(55.0), span);
             let below = sink_speed(gamma, span).value() * WAKE.1;
             let aside = effective_span(span).value() / 2.0;
             let at = leader + DVec3::new(-55.0 * WAKE.1, -below, aside);
             (Sortie::Trail { course: course(at, east), height: at.y }, at, east)
         }
         3 => {
-            let start = 12.0;
-            let at = DVec3::new(o.x - 200.0, ridge.ground(o.x - 200.0) + start, z + 200.0);
-            (Sortie::Landing { course: course(at, east), start }, at, east)
+            let (start, x) = (20.0, o.x + 200.0);
+            let at = DVec3::new(x, ridge.ground(x) + start, z + 200.0);
+            (Sortie::Landing { course: course(at, -east), start }, at, -east)
         }
         _ if (i / 5).is_multiple_of(2) => {
             let x = o.x + ridge::RIDGE.0 - 450.0;
@@ -104,28 +109,31 @@ impl Airfield {
     #[must_use]
     pub fn add(world: &mut World, count: u32, origin: DVec3, wind: DVec3) -> Self {
         let ridge = Ridge { origin, wind };
-        let mut craft = Vec::new();
         let mut leader = DVec3::ZERO;
-        for i in 0..count {
-            let (sortie, at, along) = sortie(i, leader, &ridge);
-            if matches!(sortie, Sortie::Lead { .. }) {
-                leader = at;
-            }
-            let pilot = Pilot::new(sortie);
-            let pose = level(at, along, 0.03);
-            let air = ridge.wind(at);
-            let ground_velocity = along * pilot.speed() + air;
-            let Some(parts) = Parts::add(world, pose, ground_velocity, i + 1) else { continue };
-            let mut aircraft = Aircraft::new(world, parts, pilot);
-            if matches!(sortie, Sortie::Lead { .. }) {
-                let wing = pose.transform_point(WING.3);
-                let from = shedding(MASS * GRAVITY, pilot.speed(), air);
-                let ends = tips(wing, pose.rotation * DVec3::Z, Meters::new(WING.0));
-                aircraft.wake.seed(0.0, ends, ground_velocity, WAKE.0, &from);
-            }
-            craft.push(aircraft);
-        }
+        let craft = (0..count).filter_map(|i| Self::put(world, i, &mut leader, &ridge)).collect();
         Self { craft, ridge, near: Vec::new() }
+    }
+
+    /// Aircraft `i` in the air on its sortie; `leader` is where its leader started, and set by one that leads.
+    fn put(world: &mut World, i: u32, leader: &mut DVec3, ridge: &Ridge) -> Option<Aircraft> {
+        let (sortie, at, along) = sortie(i, *leader, ridge);
+        let leads = matches!(sortie, Sortie::Lead { .. });
+        if leads {
+            *leader = at;
+        }
+        let pilot = Pilot::new(sortie);
+        let pose = level(at, along, 0.03);
+        let air = ridge.wind(at);
+        let ground_velocity = along * pilot.speed() + air;
+        let parts = Parts::add(world, pose, ground_velocity, i + 1)?;
+        let mut aircraft = Aircraft::new(world, parts, pilot);
+        if leads {
+            let wing = pose.transform_point(WING.3);
+            let from = shedding(MASS * GRAVITY, pilot.speed(), (air, density(at.y)));
+            let ends = tips(wing, pose.rotation * DVec3::Z, Meters::new(WING.0));
+            aircraft.wake.seed(0.0, ends, ground_velocity, WAKE.0, &from);
+        }
+        Some(aircraft)
     }
 
     /// The aircraft.
@@ -186,3 +194,6 @@ impl Crew for Airfield {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

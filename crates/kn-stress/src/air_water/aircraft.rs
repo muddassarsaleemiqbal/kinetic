@@ -3,14 +3,16 @@
 //! surface feels it and the airframe the rest of the wing's load); a constant-speed propeller whose governor turns
 //! the blades' pitch to hold the shaft's speed while the engine's torque follows the throttle; Wieselsberger's ground
 //! effect on the wing and tailplane; the ridge's wind, the propeller's slipstream over the tail and other aircraft's
-//! wakes on every strip; ice on the wings and the propeller in the icing cloud; and its own wake shed behind it.
+//! wakes on every strip; ice on the wings and the propeller in the icing cloud; its own wake shed behind it; and three sprung wheels to
+//! come down on. The air is the standard atmosphere's at its height ([`kn_atmo::isa`]), and its engine makes less of thinner air.
 
 use kn_aero_rotor::Controls;
 use kn_aero_surface::Icing;
+use kn_atmo::isa::SurfaceWeather;
 use kn_atmo::wake::VortexSegment;
 use kn_couple_air_water::{AeroBody, Jet, Medium, RotorMount};
 use kn_math::{DVec3, det};
-use kn_physics::{BodyId, Drive, JointId, JointMotion, World};
+use kn_physics::{BodyId, Drive, JointId, JointMotion, Pose, World};
 use kn_units::{
     Kelvin, KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons,
     PascalSeconds, Radians, Seconds,
@@ -20,6 +22,7 @@ use super::airframe::{FUSELAGE, PROPELLER, Parts, WING};
 use super::pilot::{Pilot, Reading, Sortie};
 use super::ridge::Ridge;
 use super::wake::{Shedding, Wake, induced, tips};
+use super::wheel::{Strut, Wheel};
 
 /// The servos' stiffness, N·m/rad, and damping, N·m·s/rad.
 const SERVO: (f64, f64) = (6_000.0, 110.0);
@@ -27,6 +30,14 @@ const SERVO: (f64, f64) = (6_000.0, 110.0);
 const ENGINE: f64 = 540.0;
 /// The governor's gain: blade pitch, rad/s, per rad/s of overspeed; and the pitch's range, rad.
 const GOVERNOR: (f64, (f64, f64)) = (0.01, (0.05, 0.9));
+/// The standard air's density at the sea, kg/m³.
+const SEA_LEVEL: f64 = 1.225;
+/// Its wheels' mounts under the fuselage's floor, the airframe's axes: the nosewheel, which steers, and the two mains, and what a dry
+/// runway holds.
+const LEGS: [DVec3; 3] = [DVec3::new(1.9, -0.7, 0.0), DVec3::new(-0.4, -0.7, -1.3), DVec3::new(-0.4, -0.7, 1.3)];
+const RUNWAY: f64 = 0.8;
+/// The speed its brakes let go under, m/s.
+const CREEP: f64 = 0.5;
 /// The icing cloud: its base and top, m, liquid water, kg/m³, droplets' median diameter, m, and temperature, K
 /// (a stratus of FAR 25 Appendix C's continuous maximum).
 const CLOUD: (f64, f64, f64, f64, f64) = (700.0, 1_100.0, 5.0e-4, 20.0e-6, 265.15);
@@ -41,18 +52,27 @@ fn cloud() -> Option<Icing> {
         droplet: Meters::new(droplet),
         temperature: Kelvin::new(temperature)?,
         viscosity: PascalSeconds::new(1.7e-5),
-        density: KilogramsPerCubicMeter::new(1.225),
+        density: KilogramsPerCubicMeter::new(SEA_LEVEL),
     })
 }
 
-/// Sea-level air.
-const fn air(wind: DVec3) -> Medium {
+/// The standard atmosphere at `height` m over the sea.
+fn air(wind: DVec3, height: f64) -> Medium {
+    let still = kn_atmo::isa::standard(Meters::new(height), SurfaceWeather::STANDARD);
     Medium {
         wind,
-        density: KilogramsPerCubicMeter::new(1.225),
-        viscosity: PascalSeconds::new(1.789_4e-5),
-        sound: MetersPerSecond::new(340.3),
+        density: still.density,
+        viscosity: kn_atmo::transport::dynamic_viscosity(still.temperature),
+        sound: still.speed_of_sound,
     }
+}
+
+/// What a piston engine that breathes for itself makes of its sea-level torque in air of `density`: `σ − (1 − σ) / 7.55`, its friction staying as
+/// its charge thins (F. Gagg and E. V. Farrar, "Altitude performance of aircraft engines equipped with gear-driven superchargers",
+/// SAE Transactions 29, 1934).
+fn breathed(density: KilogramsPerCubicMeter) -> f64 {
+    let share = density.value() / SEA_LEVEL;
+    share - (1.0 - share) / 7.55
 }
 
 /// One aircraft.
@@ -71,6 +91,8 @@ pub struct Aircraft {
     surfaces: Vec<(BodyId, JointId)>,
     links: Vec<(usize, usize, usize)>,
     hinge: [f64; 5],
+    /// The load on its nosewheel and its mains at the last step, N.
+    pub legs: [f64; 3],
 }
 
 impl Aircraft {
@@ -88,6 +110,7 @@ impl Aircraft {
             surfaces,
             links,
             hinge: [0.0; 5],
+            legs: [0.0; 3],
         };
         if matches!(pilot.sortie, Sortie::Icing { .. }) {
             for _ in 0..ICED {
@@ -106,7 +129,8 @@ impl Aircraft {
     /// Grows ice on the wings and the propeller for `dt` s at the speed it flies.
     fn ice(&mut self, world: &World, dt: f64) {
         let Some(cloud) = cloud() else { return };
-        let (still, dt) = (air(DVec3::ZERO), Seconds::new(dt));
+        let height = world.pose(self.body()).map_or(0.0, |p| p.position.y);
+        let (still, dt) = (air(DVec3::ZERO, height), Seconds::new(dt));
         let _ = self.aero.ice(world, &still, &cloud, MetersPerSecond::ZERO, dt);
         let _ = self.propeller.ice(world, &still, &cloud, MetersPerSecond::ZERO, dt);
     }
@@ -118,9 +142,10 @@ impl Aircraft {
         let (Some(pose), Some((velocity, spin))) = (world.pose(body), world.velocity(body)) else { return };
         let dt = world.settings().step.value();
         let wind = ridge.wind(pose.position);
-        let medium = air(wind);
+        let medium = air(wind, pose.position.y);
         let ground = ridge.ground(pose.position.x);
-        let reading = Reading { pose, velocity, spin, wind, ground };
+        let [_, port, starboard] = self.legs;
+        let reading = Reading { pose, velocity, spin, wind, ground, down: port + starboard > 0.0 };
         let commands = self.pilot.command(&reading, dt);
         // The servos, the air's hinge moments of the last step on each hinge.
         for (k, ((_, joint), wanted)) in self.surfaces.iter().zip(commands.surfaces).enumerate() {
@@ -141,6 +166,7 @@ impl Aircraft {
                 Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(SERVO.1) };
             world.set_joint_drive(*joint, drive);
         }
+        self.stand(world, (pose, velocity, spin), ridge, commands.ground);
         // Ground effect on the main wing and the tailplane.
         for m in self.aero.wings.iter_mut().take(2) {
             let height = pose.transform_point(m.origin).y - ground;
@@ -157,7 +183,33 @@ impl Aircraft {
             self.ice(world, dt);
         }
         if shed {
-            self.shed(now, pose.position + pose.rotation * WING.3, pose.rotation * DVec3::Z, (speed, wind));
+            let wing = pose.position + pose.rotation * WING.3;
+            self.shed(now, wing, pose.rotation * DVec3::Z, &medium, speed);
+        }
+    }
+
+    /// Its wheels on the ground of `ridge` for the coming step, the mains braked with `brakes` of their load and the nosewheel turned `steer`
+    /// rad to port.
+    fn stand(
+        &mut self,
+        world: &mut World,
+        (pose, velocity, spin): (Pose, DVec3, DVec3),
+        ridge: &Ridge,
+        (brakes, steer): (f64, f64),
+    ) {
+        let ahead = velocity.dot(pose.rotation * DVec3::X);
+        // The brakes let go as it stops, or they would push it back.
+        let pull = -brakes * det::clamp(ahead / CREEP, -1.0, 1.0);
+        for (k, mount) in LEGS.into_iter().enumerate() {
+            let wheel = Wheel { mount, steered: k == 0, strut: Strut::AIRCRAFT };
+            let x = pose.transform_point(mount).x;
+            let last = self.legs.get(k).copied().unwrap_or(0.0);
+            let drive = if k == 0 { 0.0 } else { pull * last };
+            let ground = (ridge.ground(x), ridge.normal(x));
+            let load = wheel.press(world, (self.body(), pose, (velocity, spin)), ground, (steer, drive, RUNWAY));
+            if let Some(l) = self.legs.get_mut(k) {
+                *l = load;
+            }
         }
     }
 
@@ -171,7 +223,7 @@ impl Aircraft {
         let (gain, (low, high)) = GOVERNOR;
         self.pitch = det::clamp(self.pitch + gain * (rate - speed) * world.settings().step.value(), low, high);
         let drive = Drive::Torque {
-            torque: NewtonMeters::new(ENGINE * det::clamp(throttle, 0.0, 1.0)),
+            torque: NewtonMeters::new(ENGINE * breathed(medium.density) * det::clamp(throttle, 0.0, 1.0)),
             damping: NewtonMeterSecondsPerRadian::new(0.0),
         };
         world.set_joint_drive(self.propeller.shaft, drive);
@@ -198,19 +250,23 @@ impl Aircraft {
     }
 
     /// Sheds a pair of wake segments from the main wing at `centre` with its span along `starboard`.
-    fn shed(&mut self, now: f64, centre: DVec3, starboard: DVec3, (speed, wind): (f64, DVec3)) {
+    fn shed(&mut self, now: f64, centre: DVec3, starboard: DVec3, air: &Medium, speed: f64) {
         let lift = self.aero.wings.first().map_or(0.0, |m| m.wing.strip_forces().iter().map(|f| f.z).sum());
-        self.wake.shed(now, tips(centre, starboard, Meters::new(WING.0)), &shedding(lift, speed, wind));
+        self.wake.shed(
+            now,
+            tips(centre, starboard, Meters::new(WING.0)),
+            &shedding(lift, speed, (air.wind, air.density)),
+        );
     }
 }
 
-/// What an aircraft's wake is shed from at `lift`, N, airspeed `speed`, m/s, and in `wind`.
+/// What an aircraft's wake is shed from at `lift`, N, airspeed `speed`, m/s, and in `wind` of `density`.
 #[must_use]
-pub fn shedding(lift: f64, speed: f64, wind: DVec3) -> Shedding {
+pub fn shedding(lift: f64, speed: f64, (wind, density): (DVec3, KilogramsPerCubicMeter)) -> Shedding {
     Shedding {
         lift: Newtons::new(lift.max(0.0)),
         span: Meters::new(WING.0),
-        density: KilogramsPerCubicMeter::new(1.225),
+        density,
         speed: MetersPerSecond::new(speed.max(1.0)),
         wind,
     }

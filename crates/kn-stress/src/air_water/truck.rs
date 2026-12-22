@@ -23,7 +23,7 @@ use kn_units::{
 
 use super::cooling::Cooling;
 use super::heli::hinge;
-use super::wheel::Wheel;
+use super::wheel::{Strut, Wheel};
 
 /// The chassis's box (length x, height y, width z), m, and the truck's mass, kg.
 const CHASSIS: (DVec3, f64) = (DVec3::new(5.2, 1.3, 1.9), 2_600.0);
@@ -181,7 +181,8 @@ impl Truck {
         let floating = shell.volume();
         let hull = HullBody::new(chassis, shell, AddedInertia::NONE, floating).dragged(PascalSeconds::new(1.0e-3));
         let aero = AeroBody::new(chassis, skin(size, [7, 2, 2]), Vec::new());
-        let wheels = MOUNTS.map(|(x, z)| Wheel { mount: DVec3::new(x, MOUNT_HEIGHT, z), steered: x > 0.0 });
+        let wheels =
+            MOUNTS.map(|(x, z)| Wheel { mount: DVec3::new(x, MOUNT_HEIGHT, z), steered: x > 0.0, strut: Strut::TRUCK });
         let cooling = Cooling::new(360.0)?;
         Some(Self { chassis, crank, aero, hull, intake, wheels, cooling, snorkel, lane: at.z, drive: 0.0 })
     }

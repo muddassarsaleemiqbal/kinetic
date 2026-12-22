@@ -302,9 +302,9 @@ other aircraft within 60 m reads them on every strip through `AeroBody::load_wit
 is `Wing::set_ground`: Wieselsberger's share taken off the induced velocity (on a rectangular wing that is the lifting
 line at a higher aspect ratio, which its test checks against Glauert's series). All twenty fly 20 s steadily.
 Measured on the 4-thread container: air 40.5 ms a frame at ×1 against 1.2 (worst 54.3 against 2.2), physics 6.2 ms,
-359 ms at ×8 (ratio 8.9 against 8.8); the hashes match on 1 and 10 threads. Not built yet: the tail's downwash from
-the main wing, the propeller's own wake as segments, landings to touchdown (the scene has no ground body), the air's
-density and temperature with height, and turbulence on the wakes' decay.
+359 ms at ×8 (ratio 8.9 against 8.8); the hashes match on 1 and 10 threads. Since 2026-12-22 (`decisions.md` §634) the
+landings flare, touch down on three sprung wheels and stop on their brakes, and the air is the standard atmosphere's at each aircraft's
+height. Not built yet: the tail's downwash from the main wing, the propeller's own wake as segments, and turbulence on the wakes' decay.
 
 **As built (AW6 and the lab, 2026-12-18, `decisions.md` §398).** Every scene is now crews of craft in one shared
 world (`kn_stress::air_water::Scene`, `Crew`): each 240 Hz step the sea's surface once each 60 Hz frame, every crew's

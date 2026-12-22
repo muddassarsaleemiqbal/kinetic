@@ -11,8 +11,14 @@ use kn_physics::Pose;
 const G: f64 = 9.806_65;
 /// The glide slope of a landing, rad (3°).
 const GLIDE: f64 = 0.052_4;
-/// The height a landing floats at in ground effect, m: its fuselage's centre, with the wing 3.6 m up.
-const FLOAT: f64 = 4.0;
+/// The fuselage's centre over the ground with its wheels just on it, m, the height of the wheels a landing starts its flare at, m, and how
+/// the flare's sink falls with that height: this much of it a second, and this much at the last, m/s.
+pub const STANDS: f64 = 1.45;
+const FLARE: (f64, f64, f64) = (9.0, 0.3, 0.4);
+/// How hard its nose follows the climb rate, rad per m/s, and how fast its trim does, rad/s per m/s: flying, and in the flare.
+const FOLLOWS: [(f64, f64); 2] = [(0.02, 0.01), (0.06, 0.05)];
+/// The nose's attitude held rolling, rad, the share of the wheels' load braked with, and the brakes' speed, m/s, below which only half is.
+const ROLLS: (f64, f64) = (0.02, 0.3);
 /// The distance a course or circle is closed over, m.
 const CLOSE: f64 = 250.0;
 
@@ -25,7 +31,7 @@ pub enum Sortie {
     Lead { course: Course, height: f64 },
     /// Straight and level along `course` through a leader's wake.
     Trail { course: Course, height: f64 },
-    /// A 3° approach along `course` from `start` m above the ground, flaps down, to float in ground effect.
+    /// A 3° approach along `course` from `start` m above the ground, flaps down, a flare, and a stop on the brakes.
     Landing { course: Course, start: f64 },
     /// Along the ridge's windward slope at `height`, in its lift.
     Ridge { course: Course, height: f64 },
@@ -64,6 +70,8 @@ pub struct Commands {
     pub surfaces: [f64; 5],
     /// The throttle.
     pub throttle: f64,
+    /// The share of their load the main wheels are braked with, and the nosewheel's angle to port, rad.
+    pub ground: (f64, f64),
 }
 
 /// The autopilot of one aircraft.
@@ -91,6 +99,8 @@ pub struct Reading {
     pub wind: DVec3,
     /// The ground's height under it, m.
     pub ground: f64,
+    /// Whether its main wheels are on the ground.
+    pub down: bool,
 }
 
 impl Pilot {
@@ -133,9 +143,13 @@ impl Pilot {
             | Sortie::Icing { course, height } => (hold(height), 0.0, course.steer(position).0),
             Sortie::Landing { course, start } => {
                 let (bearing, gone) = course.steer(position);
-                let above = det::max(start - GLIDE * gone, FLOAT);
-                let sink = if above > FLOAT { -speed * GLIDE } else { 0.0 };
-                (det::clamp(sink + 0.3 * (above + ground - position.y), -5.0, 3.0), 0.0, bearing)
+                let wheels = position.y - ground - STANDS;
+                if wheels < FLARE.0 {
+                    // The glide's own sink until the flare's is less.
+                    return (-det::min(FLARE.1 * det::max(wheels, 0.0) + FLARE.2, speed * GLIDE), 0.0, bearing);
+                }
+                let above = start - GLIDE * gone;
+                (det::clamp(-speed * GLIDE + 0.3 * (above + ground - position.y), -5.0, 3.0), 0.0, bearing)
             }
         }
     }
@@ -150,13 +164,17 @@ impl Pilot {
         let (climb, feed, course) = self.wants(now.pose.position, speed, now.ground);
         // Longitudinal: pitch on the climb rate, throttle on the airspeed.
         let climb_error = climb - now.velocity.y;
-        self.trim = det::clamp(self.trim + 0.01 * climb_error * dt, -0.15, 0.3);
+        let flares =
+            matches!(self.sortie, Sortie::Landing { .. }) && now.pose.position.y - now.ground - STANDS < FLARE.0;
+        let [flying, flaring] = FOLLOWS;
+        let (follows, trims) = if flares { flaring } else { flying };
+        self.trim = det::clamp(self.trim + trims * climb_error * dt, -0.15, 0.3);
         let pitch = det::asin(det::clamp(forward.y, -1.0, 1.0));
-        let wanted = det::clamp(self.trim + 0.02 * climb_error, -0.25, 0.35);
+        let wanted = det::clamp(self.trim + follows * climb_error, -0.25, 0.35);
         let elevator = det::clamp(-1.2 * (wanted - pitch) + 0.4 * spin.z, -0.35, 0.35);
         let speed_error = self.speed() - speed;
         self.power = det::clamp(self.power + 0.02 * speed_error * dt, 0.0, 1.0);
-        let throttle = det::clamp(self.power + 0.08 * speed_error, 0.0, 1.0);
+        let throttle = if flares { 0.0 } else { det::clamp(self.power + 0.08 * speed_error, 0.0, 1.0) };
         // Lateral: bank on the course over the ground, ailerons on the bank, rudder on the slip and the yaw rate.
         let track = det::atan2(now.velocity.z, now.velocity.x);
         let off = det::atan2(det::sin(course - track), det::cos(course - track));
@@ -164,6 +182,15 @@ impl Pilot {
         let bank = det::asin(det::clamp(-starboard.y, -1.0, 1.0));
         let aileron = det::clamp(1.0 * (bank - bank_wanted) + 0.25 * spin.x, -0.3, 0.3);
         let rudder = det::clamp(-2.0 * air.z / speed + 0.3 * spin.y, -0.3, 0.3);
-        Commands { surfaces: [-aileron, aileron, self.flaps(), elevator, rudder], throttle }
+        if now.down {
+            // Rolling: the nose let down, straight along the course on the nosewheel, and braked.
+            let head = det::atan2(forward.z, forward.x);
+            let astray = det::atan2(det::sin(course - head), det::cos(course - head));
+            let elevator = det::clamp(-1.2 * (ROLLS.0 - pitch) + 0.4 * spin.z, -0.35, 0.35);
+            let steer = det::clamp(-astray - 0.3 * spin.y, -0.3, 0.3);
+            let surfaces = [-aileron, aileron, self.flaps(), elevator, rudder];
+            return Commands { surfaces, throttle: 0.0, ground: (ROLLS.1, steer) };
+        }
+        Commands { surfaces: [-aileron, aileron, self.flaps(), elevator, rudder], throttle, ground: (0.0, 0.0) }
     }
 }

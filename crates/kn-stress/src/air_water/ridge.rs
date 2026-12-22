@@ -34,6 +34,15 @@ impl Ridge {
         self.origin.y + height * half * half / (half * half + d * d)
     }
 
+    /// The way up from the ground at `x`.
+    #[must_use]
+    pub fn normal(&self, x: f64) -> DVec3 {
+        let (crest, height, half) = RIDGE;
+        let d = x - self.origin.x - crest;
+        let across = half * half + d * d;
+        DVec3::new(2.0 * height * half * half * d / (across * across), 1.0, 0.0).normalize_or(DVec3::Y)
+    }
+
     /// The wind at `at`, m/s.
     #[must_use]
     pub fn wind(&self, at: DVec3) -> DVec3 {

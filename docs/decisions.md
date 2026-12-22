@@ -23271,3 +23271,13 @@ What §384 left out of AW1 is built, but for wakes felt away from each hull's ce
   the next solve started from there: 5 × 10⁹ times the stream's pressure on a rudder leaving the water, which threw three of the storm's boats off
   the map. Aircraft in a spin have the same solve. No strip may now carry more than twice what its section's greatest lift makes of the fastest air on the wing,
   and where Newton does not settle the circulation is found by small damped steps from none. An attached wing's answer is bit for bit what it was.
+
+## 634. AW5's aircraft land, and fly in air that thins with height (2026-12-22, `air-water.md` §5.1, plan 1.24)
+
+- **Landings** (§397 floated them 4 m up for want of ground) now come down into the wind on the ridge's plain: a 3° approach, a flare whose sink falls
+  with the wheels' height, throttle closed, down at 1.2 m/s with the nose up and stopped on the brakes in 130 m. The three wheels are AW4's own wheel model
+  with a light aircraft's legs and tyres (`Strut`): no bodies, a spring and a brush tyre each. The nosewheel steers it once down.
+- **The air** is the standard atmosphere's (`kn_atmo::isa`) at each aircraft's height, in its wings' and propeller's density, viscosity and speed of
+  sound and in its wake's strength. Its engine breathes for itself and loses torque by Gagg and Farrar's (1934) rule.
+- **Left:** the propeller's own wake as segments, turbulence in the wakes' decay, and the wing's downwash on the tail, which the audit's W14 brings to
+  `AeroBody`.
