@@ -16,7 +16,7 @@ fn rotors(spins: [f64; 2]) -> (World, [JointId; 2], f64) {
     let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
     let shape = Shape::cuboid(DVec3::splat(0.2));
     let inertia = crate::MassProperties::of(&shape, &Material::STEEL).inertia[0].value();
-    let mut joints = [JointId(0); 2];
+    let mut joints = [JointId(0, 0); 2];
     for (k, (slot, spin)) in joints.iter_mut().zip(spins).enumerate() {
         let at = DVec3::new(0.0, 2.0, 2.0 * f64::from(u8::try_from(k).unwrap()));
         let post = BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at - DVec3::X * 0.4));
@@ -233,11 +233,11 @@ fn a_lash_lets_the_rotors_move_freely_then_takes_them_together() {
 #[test]
 fn bad_external_rows_are_refused_and_removed_rows_act_no_more() {
     let (mut w, joints, _) = rotors([1.0, 0.0]);
-    let post = BodyId(0);
+    let post = BodyId(0, 0);
     let still = RowSide::Body { body: post, force: DVec3::Y, point: DVec3::ZERO, moment: DVec3::ZERO };
     let one_way = ExternalKind::OneWay { rate: 0.0 };
     assert_eq!(w.add_external_row(&[still], one_way), Err(JointError::BothStatic));
-    let nobody = RowSide::Body { body: BodyId(99), force: DVec3::Y, point: DVec3::ZERO, moment: DVec3::ZERO };
+    let nobody = RowSide::Body { body: BodyId(99, 0), force: DVec3::Y, point: DVec3::ZERO, moment: DVec3::ZERO };
     assert_eq!(w.add_external_row(&[nobody], one_way), Err(JointError::NoSuchBody));
     let sides = relative(joints);
     let limp = ExternalKind::Compliant { stiffness: 0.0, damping: 0.0, position: 0.0, least: 0.0, most: 1.0 };

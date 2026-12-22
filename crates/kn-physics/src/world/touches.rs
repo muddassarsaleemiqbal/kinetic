@@ -29,13 +29,14 @@ impl World {
     /// Each contact point on `body` this step, into `out` (cleared first): the contact part of [`World::body_loads`],
     /// in the same order, with each point's normal and the body it touches.
     pub fn touches(&self, body: BodyId, out: &mut Vec<Touch>) {
+        let bi = self.at(body);
         out.clear();
         let h = self.impulse_step;
         if h <= 0.0 {
             return;
         }
         for pair in self.contacts.pairs() {
-            let (sign, own, other) = match (pair.a == body.0, pair.b == body.0) {
+            let (sign, own, other) = match (pair.a == bi, pair.b == bi) {
                 (_, true) => (1.0, pair.b, pair.a),
                 (true, false) => (-1.0, pair.a, pair.b),
                 _ => continue,
@@ -49,7 +50,7 @@ impl World {
                     at,
                     normal,
                     force: (p.normal * p.lambda_n + p.friction()) * (sign / h),
-                    other: BodyId(other),
+                    other: self.body_id(other),
                     other_mass: self.mass_at(other, at, normal),
                 });
             }

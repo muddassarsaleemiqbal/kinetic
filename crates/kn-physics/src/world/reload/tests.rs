@@ -43,12 +43,12 @@ fn a_hangers_weld_carries_the_load_added_below_it() {
         (tension - hanger_weight).abs() < 0.01 * hanger_weight,
         "tension {tension} N at rest, {hanger_weight} N by hand"
     );
-    let at = w.pose(crate::BodyId(hang)).unwrap().position;
+    let at = w.pose(crate::BodyId(hang, 0)).unwrap().position;
     let push = super::statics::Push { body: hang, at, force: DVec3::Y * -100.0 };
     let tree = w.tree_of(hang).unwrap();
     let load = w.changed_load(weld, &w.tree_joints(tree), &[push]).unwrap();
     // The weld's axis as the beam settled, a little off the vertical.
-    let axis = w.joint_frame(crate::JointId(weld)).unwrap().rotation * DVec3::X;
+    let axis = w.joint_frame(crate::JointId(weld, 0)).unwrap().rotation * DVec3::X;
     let true_tension = tension + 100.0 * axis.dot(DVec3::Y);
     assert!((load.force.x - true_tension).abs() < 1e-9, "read {} N of tension, {true_tension} N true", load.force.x);
     // Its moment grows only by the load's lever off that axis: 0.2 m below the weld times the axis's tilt.

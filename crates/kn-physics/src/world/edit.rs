@@ -6,7 +6,7 @@ use kn_body::Place;
 use kn_geom::Skin;
 use kn_math::DVec3;
 
-use super::{BodyId, JointId, World};
+use super::{BodyId, World};
 use crate::MassProperties;
 use kn_articulation::JointPlace;
 
@@ -27,11 +27,12 @@ impl World {
     /// body's slow, small change (under 1 % of its mass a second, `reload.rs`) leaves it asleep, its group checked
     /// statically with the new load at each sleep cadence instead. Returns `false` for a static or removed body.
     pub fn set_mass(&mut self, body: BodyId, mass: MassProperties) -> bool {
-        if self.set_mass_quietly(body.0, &mass) {
+        let bi = self.at(body);
+        if self.set_mass_quietly(bi, &mass) {
             return true;
         }
-        self.explode_of(body.0);
-        let Some(Place::Link { tree, link }) = self.bodies.get(body.0).map(|b| b.place) else { return false };
+        self.explode_of(bi);
+        let Some(Place::Link { tree, link }) = self.bodies.get(bi).map(|b| b.place) else { return false };
         let Some(t) = self.trees.get_mut(tree) else { return false };
         t.asleep = false;
         t.still_time = 0.0;
@@ -51,12 +52,13 @@ impl World {
     /// and whatever touched it wake, since what they stood on may be gone. `false`, and nothing changes, for a removed
     /// body, one that is no box, or a skin that leaves it.
     pub fn set_skin(&mut self, body: BodyId, skin: Option<Skin>) -> bool {
-        let Some(b) = self.bodies.get_mut(body.0).filter(|b| b.place != Place::Removed) else { return false };
+        let bi = self.at(body);
+        let Some(b) = self.bodies.get_mut(bi).filter(|b| b.place != Place::Removed) else { return false };
         if !b.set_skin(skin) {
             return false;
         }
-        self.contacts.stale(body.0);
-        self.wake_touching(body.0);
+        self.contacts.stale(bi);
+        self.wake_touching(bi);
         self.lone.resident = false;
         self.edits += 1;
         true
@@ -65,7 +67,7 @@ impl World {
     /// A body's dented face, if it has one.
     #[must_use]
     pub fn skin(&self, body: BodyId) -> Option<&Skin> {
-        self.bodies.get(body.0)?.skin.as_deref()
+        self.bodies.get(self.at(body))?.skin.as_deref()
     }
 
     /// Wakes `body`'s tree and every one it touches.
@@ -91,42 +93,42 @@ impl World {
     }
 
     /// Takes a body out of the world: its joints break (whatever hung from it falls free, keeping its motion), its
-    /// contacts go, and it is simulated and touched no more. Its id stays unused. Returns `false` if it was
-    /// already removed or never existed.
+    /// contacts and external rows go, and it is simulated and touched no more. Its place is given to a body made
+    /// later (`slots.rs`), its id to none. Returns `false` if it was already removed or never existed.
     pub fn remove_body(&mut self, body: BodyId) -> bool {
-        let Some(place) = self.bodies.get(body.0).map(|b| b.place) else { return false };
-        if place == Place::Removed {
+        let bi = self.at(body);
+        if self.bodies.get(bi).is_none_or(|b| b.place == Place::Removed) {
             return false;
         }
-        self.explode_of(body.0);
+        self.explode_of(bi);
         for j in 0..self.joints.len() {
-            let touches = self
-                .joints
-                .get(j)
-                .is_some_and(|e| e.place != JointPlace::Broken && (e.parent == body.0 || e.child == body.0));
+            let touches =
+                self.joints.get(j).is_some_and(|e| e.place != JointPlace::Broken && (e.parent == bi || e.child == bi));
             if touches {
                 self.break_joint(j);
             }
         }
-        // With its joints broken, a link is a free tree of its own: leave the tree empty, so its index stands.
-        if let Some(Place::Link { tree, .. }) = self.bodies.get(body.0).map(|b| b.place)
+        // With its joints broken, a link is a free tree of its own: left empty, and its place given back below.
+        let place = self.bodies.get(bi).map_or(Place::Removed, |b| b.place);
+        if let Place::Link { tree, .. } = place
             && let Some(t) = self.trees.get_mut(tree)
         {
             t.links.clear();
             t.asleep = true;
         }
-        if let Some(b) = self.bodies.get_mut(body.0) {
+        if let Some(b) = self.bodies.get_mut(bi) {
             b.place = Place::Removed;
         }
         // Whatever it touched wakes: a sleeper resting on it lost its support with its contacts, and nothing awake
         // would touch it to wake it (round 13 review, finding 11: a box hung in the air over its removed floor).
-        self.wake_touching(body.0);
-        self.contacts.retain(|a, b| a != body.0 && b != body.0);
+        self.wake_touching(bi);
+        self.contacts.retain(|a, b| a != bi && b != bi);
         for ri in 0..self.ropes.len() {
-            if self.ropes.get(ri).is_some_and(|r| r.touches(body.0)) {
+            if self.ropes.get(ri).is_some_and(|r| r.touches(bi)) {
                 self.cut_rope(ri);
             }
         }
+        self.free_body(bi, place);
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         self.edits += 1;
@@ -138,14 +140,15 @@ impl World {
     /// friction where it touches. A sleeping body keeps no contacts, so its contacts' loads are not read: its loads
     /// are those it had when it fell asleep, and it has not moved since.
     pub fn body_loads(&self, body: BodyId, out: &mut Vec<BodyLoad>) {
+        let bi = self.at(body);
         out.clear();
         for (j, e) in self.joints.iter().enumerate() {
-            if e.parent == body.0 || e.child == body.0 {
+            if e.parent == bi || e.child == bi {
                 self.joint_load_on(j, body, out);
             }
         }
         for (k, pair) in self.contacts.pairs().iter().enumerate() {
-            if pair.a == body.0 || pair.b == body.0 {
+            if pair.a == bi || pair.b == bi {
                 self.pair_loads_on(k, body, out);
             }
         }
@@ -184,27 +187,29 @@ impl World {
     /// over them all: through a stale index, a box lifted clear of the floor read the loads of another box set down
     /// in its pair's place (the round 19 review, risk 13).
     pub fn indexed_loads(&self, index: &LoadIndex, body: BodyId, out: &mut Vec<BodyLoad>) {
+        let bi = self.at(body);
         if index.at != (self.steps, self.edits) {
             self.body_loads(body, out);
             return;
         }
         out.clear();
-        for &j in index.joints.get(body.0).into_iter().flatten() {
+        for &j in index.joints.get(bi).into_iter().flatten() {
             self.joint_load_on(j, body, out);
         }
-        for &k in index.pairs.get(body.0).into_iter().flatten() {
+        for &k in index.pairs.get(bi).into_iter().flatten() {
             self.pair_loads_on(k, body, out);
         }
     }
 
     /// Joint `j`'s load on `body`, one of its two, unless it is broken.
     fn joint_load_on(&self, j: usize, body: BodyId, out: &mut Vec<BodyLoad>) {
+        let bi = self.at(body);
         let Some(e) = self.joints.get(j) else { return };
         if e.place == JointPlace::Broken {
             return;
         }
-        let Some(frame) = self.joint_frame(JointId(j)) else { return };
-        let sign = if e.child == body.0 { 1.0 } else { -1.0 };
+        let Some(frame) = self.joint_frame(self.joint_id(j)) else { return };
+        let sign = if e.child == bi { 1.0 } else { -1.0 };
         out.push(BodyLoad {
             at: frame.position,
             force: frame.rotation * e.load.force * sign,
@@ -214,12 +219,13 @@ impl World {
 
     /// Contact pair `k`'s loads on `body`, one of its two: each point's push and friction where it touches.
     fn pair_loads_on(&self, k: usize, body: BodyId, out: &mut Vec<BodyLoad>) {
+        let bi = self.at(body);
         let h = self.impulse_step;
         let Some(pair) = self.contacts.pairs().get(k) else { return };
         if h <= 0.0 {
             return;
         }
-        let (sign, pose) = if pair.b == body.0 { (1.0, self.pose_of(pair.b)) } else { (-1.0, self.pose_of(pair.a)) };
+        let (sign, pose) = if pair.b == bi { (1.0, self.pose_of(pair.b)) } else { (-1.0, self.pose_of(pair.a)) };
         for p in self.contacts.points_of(pair) {
             let force = (p.normal * p.lambda_n + p.friction()) / h;
             let local = if sign > 0.0 { p.local_b } else { p.local_a };

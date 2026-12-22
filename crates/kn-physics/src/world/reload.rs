@@ -50,6 +50,11 @@ pub(crate) struct Reload {
 }
 
 impl Reload {
+    /// The tree changed.
+    pub(super) const fn tree(&self) -> usize {
+        self.tree
+    }
+
     /// The same change, its tree's index moved on by `trees` (a world joined into another, `absorb.rs`).
     pub(super) const fn shifted(self, trees: usize) -> Self {
         Self { tree: self.tree + trees, ..self }

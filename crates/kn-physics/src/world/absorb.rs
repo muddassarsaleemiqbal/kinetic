@@ -17,7 +17,8 @@ use super::{BodyId, CouplingId, ExternalRowId, JointId, RopeId, World};
 /// How a world taken in by another was renumbered ([`World::absorb`]): its ids' new values in the joined world.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Absorbed {
-    bodies: Vec<usize>,
+    /// Each body's id here, by its index there, and the generation its id there had.
+    bodies: Vec<(BodyId, u32)>,
     joints: usize,
     couplings: usize,
     ropes: usize,
@@ -28,13 +29,16 @@ impl Absorbed {
     /// A body's id in the joined world (a static body's is the first world's of the same static index).
     #[must_use]
     pub fn body(&self, id: BodyId) -> BodyId {
-        BodyId(self.bodies.get(id.0).copied().unwrap_or(usize::MAX))
+        match self.bodies.get(id.0) {
+            Some(&(here, generation)) if generation == id.1 => here,
+            _ => BodyId(usize::MAX, 0),
+        }
     }
 
     /// A joint's id in the joined world.
     #[must_use]
     pub const fn joint(&self, id: JointId) -> JointId {
-        JointId(id.0 + self.joints)
+        JointId(id.0 + self.joints, id.1)
     }
 
     /// A coupling's id in the joined world.
@@ -52,7 +56,7 @@ impl Absorbed {
     /// An external row's id in the joined world.
     #[must_use]
     pub const fn external_row(&self, id: ExternalRowId) -> ExternalRowId {
-        ExternalRowId(id.0 + self.externals)
+        ExternalRowId(id.0 + self.externals, id.1)
     }
 }
 
@@ -119,7 +123,9 @@ impl World {
             if !matches!(e.place, Place::Link { .. }) {
                 continue;
             }
-            let (Some(pose), Some((v, w))) = (self.pose(BodyId(i)), self.velocity(BodyId(i))) else { continue };
+            let (Some(pose), Some((v, w))) = (self.pose(self.body_id(i)), self.velocity(self.body_id(i))) else {
+                continue;
+            };
             let r = kn_math::DMat3::from_quat(pose.rotation);
             let local = e.shape.local_half_extents();
             let half = DVec3::new(r.row(0).abs().dot(local), r.row(1).abs().dot(local), r.row(2).abs().dot(local));
@@ -151,7 +157,9 @@ impl World {
         if let (Some(mine), Some(theirs)) = (self.cargo.as_mut(), other.cargo.as_ref()) {
             mine.absorb(theirs, &map, bodies, joints);
         }
-        Ok(Absorbed { bodies: map, joints, couplings, ropes, externals })
+        self.absorb_slots(other, &map, [trees, joints, externals]);
+        let bodies = map.iter().enumerate().map(|(i, &b)| (self.body_id(b), other.body_id(i).1)).collect();
+        Ok(Absorbed { bodies, joints, couplings, ropes, externals })
     }
 
     /// Whether `other` can be taken in ([`World::absorb`]'s errors).

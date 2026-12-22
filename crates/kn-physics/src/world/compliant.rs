@@ -25,7 +25,7 @@ impl World {
             return Err(JointError::BadCouplingTerms);
         }
         for joint in joints {
-            let j = self.joints.get(joint.0).ok_or(JointError::NotCouplable)?;
+            let j = self.joints.get(self.joint_at(*joint)).ok_or(JointError::NotCouplable)?;
             let JointPlace::Tree { tree, link } = j.place else { return Err(JointError::NotCouplable) };
             if !matches!(
                 self.trees.get(tree).and_then(|t| t.links.get(link)).map(|l| l.q),
@@ -34,14 +34,14 @@ impl World {
                 return Err(JointError::NotCouplable);
             }
         }
-        if self.closes_a_loop(joints.iter().map(|j| j.0)) {
+        if self.closes_a_loop(joints.iter().map(|j| self.joint_at(*j))) {
             return Err(JointError::NotCouplable);
         }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         self.edits += 1;
         self.couplings.push(CouplingEntry {
-            terms: joints.iter().map(|j| (j.0, 1.0)).collect(),
+            terms: joints.iter().map(|j| (self.joint_at(*j), 1.0)).collect(),
             rest: 0.0,
             lambda: 0.0,
             load: 0.0,

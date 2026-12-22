@@ -6,7 +6,10 @@ use kn_math::DVec3;
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms};
 
 use super::{ground, joint_here};
-use crate::{BodyDesc, BodyLoad, JointDesc, JointKind, MassProperties, Material, Pose, Settings, Shape, World};
+use crate::{
+    BodyDesc, BodyId, BodyLoad, ContactLayers, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind,
+    MassProperties, Material, Payload, Pose, RowSide, Settings, Shape, World,
+};
 
 /// A body given its mass and inertia moves by them, not by its shape: pushed off-centre by `F` for one second in no
 /// gravity, a 0.4 m cube given 500 kg and `I_z` 20 kg·m² reaches `v = F t / m` and `ω = r F t / I`
@@ -285,4 +288,64 @@ fn a_stale_load_index_reads_what_a_fresh_scan_reads() {
     }
     w.indexed_loads(&index, a, &mut indexed);
     assert!(indexed.is_empty(), "the lifted box read {indexed:?}");
+}
+
+/// Bodies, joints and rows made and removed over and over leave the world the size it was after the first round
+/// (`world/slots.rs`), and the id of a thing removed names nothing that takes its place: a two-link arm on a post, its
+/// row and its group, layers, payload and ignored pair, put in, stepped and taken out twenty times beside a box that
+/// rests on the floor throughout. What takes its place has none of what was the last one's.
+#[test]
+fn removed_places_are_used_again_and_old_ids_name_nothing() {
+    let mut w = World::new(Settings::default());
+    let floor = w
+        .add_body(&BodyDesc::fixed(
+            Shape::cuboid(DVec3::new(20.0, 1.0, 20.0)),
+            Material::STEEL,
+            Pose::at(DVec3::NEG_Y * 0.5),
+        ))
+        .unwrap();
+    let part = |at: DVec3| BodyDesc::dynamic(Shape::cuboid(DVec3::new(0.4, 0.1, 0.1)), Material::STEEL, Pose::at(at));
+    let still = w.add_body(&part(DVec3::new(5.0, 0.05, 0.0))).unwrap();
+    let mut old: Vec<([BodyId; 3], [JointId; 2], ExternalRowId)> = Vec::new();
+    let mut size = None;
+    for round in 0..20 {
+        let post = w
+            .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Y * 2.0)))
+            .unwrap();
+        let [a, b] = [0.2, 0.6].map(|x| w.add_body(&part(DVec3::new(x, 2.0, 0.0))).unwrap());
+        assert_eq!(w.contact_layers(a), ContactLayers::DEFAULT);
+        assert!(w.body_payload(a).is_none());
+        let hinge =
+            |parent: DVec3, child: DVec3| JointDesc::new(JointKind::Hinge { limits: None }, parent, child, DVec3::Z);
+        let shoulder = w.add_joint(post, a, &hinge(DVec3::ZERO, DVec3::NEG_X * 0.2)).unwrap();
+        let elbow = w.add_joint(a, b, &hinge(DVec3::X * 0.2, DVec3::NEG_X * 0.2)).unwrap();
+        let side = RowSide::Joint { joint: elbow, j: DVec3::X };
+        let row = w.add_external_row(&[side], ExternalKind::Bounded { cap: 1.0, slope: 0.0, rate: 0.0 }).unwrap();
+        w.set_group(a, 7);
+        w.set_contact_layers(a, ContactLayers { member: 2, touches: 1 });
+        w.ignore_contacts(a, floor);
+        let load = Payload { mass: Kilograms::new(1.0), ..Payload::NONE };
+        assert!(w.set_body_payload(a, load, DVec3::ZERO));
+        for _ in 0..10 {
+            w.step();
+        }
+        assert!(w.pose(b).unwrap().position.y < 2.0 && w.joint_motion(elbow).is_some());
+        for &(bodies, joints, row) in &old {
+            assert!(bodies.iter().all(|&x| w.pose(x).is_none() && !w.remove_body(x)), "round {round}");
+            assert!(joints.iter().all(|&j| w.is_broken(j) && w.joint_motion(j).is_none()));
+            assert!(w.external_row_force(row).is_none() && !w.remove_external_row(row));
+        }
+        for x in [a, post, b] {
+            assert!(w.remove_body(x));
+        }
+        w.step();
+        old.push(([post, a, b], [shoulder, elbow], row));
+        let now = [w.bodies.len(), w.joints.len(), w.externals.len(), w.trees.len(), w.statics.len()];
+        // The first round's joins empty a tree that its removal, the first, gives back.
+        if round > 0 {
+            assert_eq!(*size.get_or_insert(now), now, "round {round}");
+        }
+    }
+    assert!(w.bodies().eq([floor, still]) && w.joints().next().is_none());
+    assert!((w.pose(still).unwrap().position - DVec3::new(5.0, 0.05, 0.0)).length() < 1e-3);
 }

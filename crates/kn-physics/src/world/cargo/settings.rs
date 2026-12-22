@@ -111,6 +111,19 @@ impl CargoState {
         self.merges += other.merges;
         self.splits += other.splits;
     }
+
+    /// Forgets body `b`, gone from the world.
+    pub(crate) fn forget_body(&mut self, b: usize) {
+        if let Some(t) = self.still.get_mut(b) {
+            *t = 0.0;
+        }
+        self.welds.retain(|w| w.body != b && w.support != b);
+    }
+
+    /// Forgets joint `j`, gone from the world.
+    pub(crate) fn forget_joint(&mut self, j: usize) {
+        self.welds.retain(|w| w.joint != j);
+    }
 }
 
 impl World {

@@ -27,12 +27,12 @@ impl World {
             .chain(core::iter::once(desc.end.0))
             .collect();
         for b in &bodies {
-            match self.bodies.get(b.0).map(|e| e.place) {
+            match self.bodies.get(self.at(*b)).map(|e| e.place) {
                 None | Some(Place::Removed) => return Err(JointError::NoSuchBody),
                 _ => {}
             }
         }
-        if bodies.iter().all(|b| matches!(self.bodies.get(b.0).map(|e| e.place), Some(Place::Static(_)))) {
+        if bodies.iter().all(|b| matches!(self.bodies.get(self.at(*b)).map(|e| e.place), Some(Place::Static(_)))) {
             return Err(JointError::BothStatic);
         }
         if !valid(desc) {
@@ -41,7 +41,7 @@ impl World {
         let index = RopeDescIndex::from(desc);
         let rope = kn_rope::Rope::new(&index.0, |b| self.pose_of(b));
         for b in &bodies {
-            if let Some(t) = self.tree_of(b.0).and_then(|t| self.trees.get_mut(t)) {
+            if let Some(t) = self.tree_of(self.at(*b)).and_then(|t| self.trees.get_mut(t)) {
                 t.asleep = false;
                 t.still_time = 0.0;
                 t.poked = true;

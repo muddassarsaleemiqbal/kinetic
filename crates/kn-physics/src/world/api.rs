@@ -149,6 +149,7 @@ impl World {
             reload_due: None,
             planned: None,
             edits: 0,
+            slots: super::slots::Slots::default(),
             cargo: Some(super::cargo::CargoState::new(super::Cargo::default())),
         }
     }
@@ -170,19 +171,14 @@ impl World {
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         self.edits += 1;
-        let id = self.bodies.len();
+        let id = self.next_body();
         let place = match desc.kind {
-            BodyKind::Static => {
-                self.statics.push(desc.pose);
-                self.static_bodies.push(id);
-                Place::Static(self.statics.len() - 1)
-            }
+            BodyKind::Static => Place::Static(self.put_static(desc.pose, id)),
             BodyKind::Dynamic => {
                 let mp = desc.mass.unwrap_or_else(|| crate::MassProperties::of(&desc.shape, &desc.material));
                 let inertia = DVec3::new(mp.inertia[0].value(), mp.inertia[1].value(), mp.inertia[2].value());
                 let tree = Tree::single(id, desc.pose, mp.mass.value(), inertia, desc.angular_velocity, desc.velocity);
-                super::grow::push(&mut self.trees, tree);
-                Place::Link { tree: self.trees.len() - 1, link: 0 }
+                Place::Link { tree: self.put_tree(tree), link: 0 }
             }
         };
         let entry = BodyEntry {
@@ -193,8 +189,7 @@ impl World {
             place,
             rider: None,
         };
-        super::grow::push(&mut self.bodies, entry);
-        Ok(BodyId(id))
+        Ok(self.put_body(entry))
     }
 
     /// Joins `parent` and `child` with a joint. A child that is a free body becomes a link of the parent's tree;
@@ -205,10 +200,12 @@ impl World {
     /// A missing body, two static bodies, a loop joint of a kind loops do not support (sliders), or two moving bodies
     /// whose masses differ by more than [`crate::limits::LARGEST_MASS_RATIO`] times.
     pub fn add_joint(&mut self, parent: BodyId, child: BodyId, desc: &JointDesc) -> Result<JointId, JointError> {
+        let parenti = self.at(parent);
+        let childi = self.at(child);
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         self.edits += 1;
-        self.join(parent.0, child.0, desc).map(JointId)
+        self.join(parenti, childi, desc).map(|j| self.joint_id(j))
     }
 
     /// Couples two or three joints by ratios (see [`CouplingDesc`]).
@@ -226,7 +223,9 @@ impl World {
     /// Stops two bodies touching, for a contact that another model carries: a pair of gears whose teeth are a
     /// coupling, not colliding shapes.
     pub fn ignore_contacts(&mut self, a: BodyId, b: BodyId) {
-        let pair = (a.0.min(b.0), a.0.max(b.0));
+        let ai = self.at(a);
+        let bi = self.at(b);
+        let pair = (ai.min(bi), ai.max(bi));
         if let Err(at) = self.ignored.binary_search(&pair) {
             self.ignored.insert(at, pair);
         }
@@ -238,20 +237,21 @@ impl World {
     /// A machine's parts that slide inside one another (a telescopic boom's nested sections, a cylinder's rod in
     /// its barrel) are one group, as their shapes are solid where the real parts are hollow.
     pub fn set_group(&mut self, body: BodyId, group: u32) {
-        if body.0 >= self.bodies.len() {
+        let bi = self.at(body);
+        if bi >= self.bodies.len() {
             return;
         }
-        if self.groups.len() <= body.0 {
-            self.groups.resize(body.0 + 1, 0);
+        if self.groups.len() <= bi {
+            self.groups.resize(bi + 1, 0);
         }
-        if let Some(g) = self.groups.get_mut(body.0) {
+        if let Some(g) = self.groups.get_mut(bi) {
             *g = group;
         }
         self.edits += 1;
         if group != 0 {
             let groups = &self.groups;
             let same = |a: usize, b: usize| groups.get(a).zip(groups.get(b)).is_some_and(|(x, y)| x == y);
-            self.contacts.retain(|a, b| !same(a, b) || !(a == body.0 || b == body.0));
+            self.contacts.retain(|a, b| !same(a, b) || !(a == bi || b == bi));
         }
     }
 
@@ -261,7 +261,8 @@ impl World {
     /// stays stable at any value (`docs/decisions.md`, entry 4). A drive of the wrong kind for the joint is ignored. A
     /// new drive wakes the joint's tree; the same drive set again changes nothing, and wakes nothing.
     pub fn set_joint_drive(&mut self, joint: JointId, drive: Drive) {
-        let Some(j) = self.joints.get_mut(joint.0) else { return };
+        let ji = self.joint_at(joint);
+        let Some(j) = self.joints.get_mut(ji) else { return };
         let (effort, damping) = match (drive, j.desc.kind) {
             (Drive::Torque { torque, damping }, crate::JointKind::Hinge { .. }) => (torque.value(), damping.value()),
             (Drive::Force { force, damping }, crate::JointKind::Slider { .. }) => (force.value(), damping.value()),
@@ -286,23 +287,24 @@ impl World {
         if !finite {
             self.refused += 1;
         }
-        self.wake_joint(joint.0);
+        self.wake_joint(ji);
     }
 
     /// Applies a force (world, in newtons) at a world point for the next step only, and wakes the body. A force or
     /// point that is not finite is not applied, and is counted ([`World::refused`]).
     pub fn apply_force(&mut self, body: BodyId, force: DVec3, point: DVec3) {
+        let bi = self.at(body);
         if !(force.is_finite() && point.is_finite()) {
             self.refused += 1;
             return;
         }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
-        if let Some(tree) = self.load_link(body.0, force, point) {
+        if let Some(tree) = self.load_link(bi, force, point) {
             // Kept for the contacts' path check and reach, which count what it can do over the coming step (round 14
             // review, finding 1: a leader pushed back within a step was passed by its follower, the search taking it
             // at the speed it had; `World::push_on`).
-            self.pushes.push((body.0, point, force));
+            self.pushes.push((bi, point, force));
             if let Some(t) = self.trees.get_mut(tree) {
                 t.asleep = false;
                 t.still_time = 0.0;
@@ -347,9 +349,10 @@ impl World {
     /// A body's pose, or `None` if it does not exist.
     #[must_use]
     pub fn pose(&self, body: BodyId) -> Option<Pose> {
-        match self.bodies.get(body.0)?.place {
+        let bi = self.at(body);
+        match self.bodies.get(bi)?.place {
             Place::Static(s) => self.statics.get(s).copied(),
-            Place::Link { .. } => Some(self.pose_of(body.0)),
+            Place::Link { .. } => Some(self.pose_of(bi)),
             Place::Removed => None,
         }
     }
@@ -357,12 +360,13 @@ impl World {
     /// A body's linear and angular velocity (world), or `None` if it does not exist. A static body's is zero.
     #[must_use]
     pub fn velocity(&self, body: BodyId) -> Option<(DVec3, DVec3)> {
-        match self.bodies.get(body.0)?.place {
+        let bi = self.at(body);
+        match self.bodies.get(bi)?.place {
             Place::Static(_) => Some((DVec3::ZERO, DVec3::ZERO)),
             Place::Link { tree, link } => {
                 let t = self.trees.get(tree)?;
                 let l = t.links.get(link)?;
-                Some((t.point_velocity(link, self.pose_of(body.0).position), l.v.ang))
+                Some((t.point_velocity(link, self.pose_of(bi).position), l.v.ang))
             }
             Place::Removed => None,
         }
@@ -371,20 +375,23 @@ impl World {
     /// A body's shape.
     #[must_use]
     pub fn shape(&self, body: BodyId) -> Option<Shape> {
-        self.bodies.get(body.0).map(|b| b.shape)
+        let bi = self.at(body);
+        self.bodies.get(bi).map(|b| b.shape)
     }
 
     /// A body's material.
     #[must_use]
     pub fn material(&self, body: BodyId) -> Option<Material> {
-        self.bodies.get(body.0).map(|b| b.material)
+        let bi = self.at(body);
+        self.bodies.get(bi).map(|b| b.material)
     }
 
     /// Wakes a body's tree and keeps it awake through the next sleep update, as a force on it would: what a caller
     /// that holds something awake on purpose calls each step (a running engine's shake on its frame, a measurement of a
     /// settled load). Setting a drive or a row again unchanged no longer does this: it changes nothing.
     pub fn wake(&mut self, body: BodyId) {
-        let Some(tree) = self.tree_of(body.0) else { return };
+        let bi = self.at(body);
+        let Some(tree) = self.tree_of(bi) else { return };
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         if let Some(t) = self.trees.get_mut(tree) {
@@ -397,45 +404,51 @@ impl World {
     /// Whether a body is asleep (resting, not simulated until something touches it).
     #[must_use]
     pub fn is_asleep(&self, body: BodyId) -> bool {
-        match self.bodies.get(body.0).map(|b| b.place) {
+        let bi = self.at(body);
+        match self.bodies.get(bi).map(|b| b.place) {
             Some(Place::Link { tree, .. }) => self.trees.get(tree).is_some_and(|t| t.asleep),
             _ => false,
         }
     }
 
-    /// The bodies, in the order they were added (removed ones and the ropes' mass nodes left out).
+    /// The bodies, in the order they were added but for those in a removed body's place (removed ones and the ropes'
+    /// mass nodes left out).
     pub fn bodies(&self) -> impl Iterator<Item = BodyId> + '_ {
         self.bodies
             .iter()
             .enumerate()
             .filter(|&(i, b)| b.place != Place::Removed && !self.rope_nodes.has(i))
-            .map(|(i, _)| BodyId(i))
+            .map(|(i, _)| self.body_id(i))
     }
 
     /// A joint's load in its child-side frame at the anchor (see [`World::joint_frame`]), from the last step.
     #[must_use]
     pub fn joint_load(&self, joint: JointId) -> Option<JointLoad> {
-        self.joints.get(joint.0).map(|j| j.load)
+        let ji = self.joint_at(joint);
+        self.joints.get(ji).map(|j| j.load)
     }
 
     /// The frame a joint's load is given in, in the world: the child side's joint frame at its anchor. When a
     /// joint was made with a static body as its child, the sides are swapped and the moving body is the child.
     #[must_use]
     pub fn joint_frame(&self, joint: JointId) -> Option<Pose> {
-        let j = self.joints.get(joint.0)?;
+        let ji = self.joint_at(joint);
+        let j = self.joints.get(ji)?;
         Some(self.pose_of(j.child).compose(&Pose::new(j.desc.anchor_child, j.desc.frame_child)))
     }
 
     /// A joint's member stresses from the last step, if it holds a member.
     #[must_use]
     pub fn joint_stress(&self, joint: JointId) -> Option<Stress> {
-        self.joints.get(joint.0).and_then(|j| j.stress)
+        let ji = self.joint_at(joint);
+        self.joints.get(ji).and_then(|j| j.stress)
     }
 
     /// Whether a joint closes a loop (it is held by constraint rows, not a tree's coordinates).
     #[must_use]
     pub fn is_loop(&self, joint: JointId) -> bool {
-        self.joints.get(joint.0).is_some_and(|j| j.place == JointPlace::Loop)
+        let ji = self.joint_at(joint);
+        self.joints.get(ji).is_some_and(|j| j.place == JointPlace::Loop)
     }
 
     /// The widest a loop joint stands open now, and which: the distance between its two anchors, the farthest over
@@ -450,7 +463,7 @@ impl World {
             .map(|(i, j)| {
                 let a = self.pose_of(j.parent).transform_point(j.desc.anchor_parent);
                 let b = self.pose_of(j.child).transform_point(j.desc.anchor_child);
-                (JointId(i), (b - a).length())
+                (self.joint_id(i), (b - a).length())
             })
             .fold(None, |worst: Option<(JointId, f64)>, (j, gap)| match worst {
                 Some((_, w)) if w >= gap => worst,
@@ -462,12 +475,13 @@ impl World {
     /// A joint's two bodies, parent and child.
     #[must_use]
     pub fn joint_bodies(&self, joint: JointId) -> Option<(BodyId, BodyId)> {
-        self.joints.get(joint.0).map(|j| (BodyId(j.parent), BodyId(j.child)))
+        let ji = self.joint_at(joint);
+        self.joints.get(ji).map(|j| (self.body_id(j.parent), self.body_id(j.child)))
     }
 
     /// The unbroken joints, in the order they were made.
     pub fn joints(&self) -> impl Iterator<Item = JointId> + '_ {
-        self.joints.iter().enumerate().filter(|(_, j)| j.place != JointPlace::Broken).map(|(i, _)| JointId(i))
+        self.joints.iter().enumerate().filter(|(_, j)| j.place != JointPlace::Broken).map(|(i, _)| self.joint_id(i))
     }
 
     /// Joints made, broken ones included.
@@ -476,16 +490,18 @@ impl World {
         self.joints.len()
     }
 
-    /// Whether a joint has broken.
+    /// Whether a joint has broken, by itself or with a body it was on.
     #[must_use]
     pub fn is_broken(&self, joint: JointId) -> bool {
-        self.joints.get(joint.0).is_some_and(|j| j.place == JointPlace::Broken)
+        let ji = self.joint_at(joint);
+        self.joints.get(ji).map_or(joint.0 < self.joints.len(), |j| j.place == JointPlace::Broken)
     }
 
     /// A hinge's angle and rate or a slider's travel and rate, if the joint is a tree joint.
     #[must_use]
     pub fn joint_motion(&self, joint: JointId) -> Option<JointMotion> {
-        let JointPlace::Tree { tree, link } = self.joints.get(joint.0)?.place else { return None };
+        let ji = self.joint_at(joint);
+        let JointPlace::Tree { tree, link } = self.joints.get(ji)?.place else { return None };
         let l = self.trees.get(tree)?.links.get(link)?;
         match l.q {
             JointPos::Angle(a) => {
@@ -502,10 +518,11 @@ impl World {
     /// or `None` if the joint is not one of its terms.
     #[must_use]
     pub fn coupling_effort(&self, coupling: CouplingId, joint: JointId) -> Option<Effort> {
+        let ji = self.joint_at(joint);
         let c = self.couplings.get(coupling.0)?;
-        let &(_, ratio) = c.terms.iter().find(|&&(j, _)| j == joint.0)?;
+        let &(_, ratio) = c.terms.iter().find(|&&(j, _)| j == ji)?;
         let value = ratio * c.load;
-        Some(match self.joints.get(joint.0)?.desc.kind {
+        Some(match self.joints.get(ji)?.desc.kind {
             crate::JointKind::Slider { .. } => Effort::Force(Newtons::new(value)),
             _ => Effort::Torque(NewtonMeters::new(value)),
         })

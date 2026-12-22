@@ -66,13 +66,14 @@ impl World {
     /// not move (static, removed, never made) or a payload that is not finite, has a negative mass or an inertia that
     /// is not symmetric and positive semidefinite; that refusal is counted ([`World::refused`]).
     pub fn set_body_payload(&mut self, body: BodyId, payload: Payload, entry: DVec3) -> bool {
-        let moving = self.bodies.get(body.0).is_some_and(|b| matches!(b.place, Place::Link { .. }));
+        let bi = self.at(body);
+        let moving = self.bodies.get(bi).is_some_and(|b| matches!(b.place, Place::Link { .. }));
         let (Some(pose), Some((v, w))) = (self.pose(body), self.velocity(body)) else { return false };
         if !moving || !payload.is_valid() || !entry.is_finite() {
             self.refused += 1;
             return false;
         }
-        let before = self.payloads.get(&body.0).copied();
+        let before = self.payloads.get(&bi).copied();
         let gained = payload.mass.value() - before.map_or(0.0, |p| p.mass);
         // Where the mass comes or goes: the new load's centre, or the old one's when it all leaves.
         let centre = if payload.mass.value() > 0.0 { payload.centre } else { before.map_or(DVec3::ZERO, |p| p.centre) };
@@ -80,16 +81,16 @@ impl World {
         let moving_at = v + w.cross(at - pose.position);
         if payload.mass.value() > 0.0 {
             let load = Load { mass: payload.mass.value(), centre: payload.centre, inertia: payload.inertia };
-            self.payloads.insert(body.0, load);
+            self.payloads.insert(bi, load);
         } else {
-            self.payloads.remove(&body.0);
+            self.payloads.remove(&bi);
         }
-        self.explode_of(body.0);
+        self.explode_of(bi);
         self.edits += 1;
         self.active.mass_edits += 1;
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
-        if let Some(t) = self.tree_of(body.0).and_then(|t| self.trees.get_mut(t)) {
+        if let Some(t) = self.tree_of(bi).and_then(|t| self.trees.get_mut(t)) {
             t.asleep = false;
             t.still_time = 0.0;
             t.poked = true;
@@ -106,10 +107,7 @@ impl World {
     /// What `body` carries, if anything.
     #[must_use]
     pub fn body_payload(&self, body: BodyId) -> Option<Payload> {
-        self.payloads.get(&body.0).map(|p| Payload {
-            mass: Kilograms::new(p.mass),
-            centre: p.centre,
-            inertia: p.inertia,
-        })
+        let bi = self.at(body);
+        self.payloads.get(&bi).map(|p| Payload { mass: Kilograms::new(p.mass), centre: p.centre, inertia: p.inertia })
     }
 }

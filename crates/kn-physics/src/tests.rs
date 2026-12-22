@@ -562,7 +562,7 @@ fn a_boom_lifted_by_its_cylinder_stays_within_its_stops_and_on_its_pin() {
 fn a_planar_linkage_carries_no_load_out_of_its_plane() {
     use kn_units::{NewtonSecondsPerMeter, Newtons};
     let (mut w, slider, _) = boom_on_a_cylinder_off(Some([Meters::new(0.0), Meters::new(0.4)]), 0.0, true);
-    let pin = JointId(3);
+    let pin = JointId(3, 0);
     assert!(w.is_loop(pin));
     let (mut out, mut inside) = (0.0_f64, 0.0_f64);
     for _ in 0..240 {
@@ -594,7 +594,7 @@ fn a_planar_linkage_along_x_carries_no_load_out_of_its_plane() {
         let about = kn_math::DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2 + off);
         let (mut w, slider, _) =
             boom_on_a_cylinder_turned(Some([Meters::new(0.0), Meters::new(0.4)]), 0.0, true, about);
-        let pin = JointId(3);
+        let pin = JointId(3, 0);
         assert!(w.is_loop(pin));
         let (mut out, mut inside) = (0.0_f64, 0.0_f64);
         for _ in 0..240 {

@@ -19,7 +19,7 @@ use super::{BodyId, JointError, JointId, World};
 
 /// An external row in a [`World`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
-pub struct ExternalRowId(pub(crate) usize);
+pub struct ExternalRowId(pub(crate) usize, pub(crate) u32);
 
 /// One side of an external row.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,11 +72,11 @@ impl World {
         if !valid(kind) {
             return Err(JointError::BadExternalRow);
         }
-        self.externals.push(ExternalEntry::new(sides, kind));
-        self.wake_external(self.externals.len() - 1);
+        let id = self.put_external(ExternalEntry::new(sides, kind));
+        self.wake_external(id.0);
         self.lone.resident = false;
         self.edits += 1;
-        Ok(ExternalRowId(self.externals.len() - 1))
+        Ok(id)
     }
 
     /// Adds a lash between `sides` (`J v` their relative rate, `x` their relative position): two one-sided stops
@@ -104,12 +104,13 @@ impl World {
     /// moved since, changes nothing and wakes nothing. Returns `false`, changing nothing, for a row not in this world or a kind that is not valid
     /// (as [`World::add_external_row`] takes it); that refusal is counted ([`World::refused`]).
     pub fn set_external_row(&mut self, row: ExternalRowId, kind: ExternalKind) -> bool {
-        let live = self.externals.get(row.0).is_some_and(|e| e.sides.iter().any(Option::is_some));
+        let ri = self.row_at(row);
+        let live = self.externals.get(ri).is_some_and(|e| e.sides.iter().any(Option::is_some));
         if !live || !valid(kind) {
             self.refused += 1;
             return false;
         }
-        if let Some(e) = self.externals.get_mut(row.0) {
+        if let Some(e) = self.externals.get_mut(ri) {
             // The same kind set again, its gap or position (if it holds one) not moved since, is no change: it wakes
             // nothing, so a tree held still by rows its controller sets each step may sleep (`tyres-tracks-rail.md`
             // §4.2, step 6).
@@ -119,7 +120,7 @@ impl World {
             e.kind = kind;
             e.moved = 0.0;
         }
-        self.wake_external(row.0);
+        self.wake_external(ri);
         true
     }
 
@@ -129,13 +130,14 @@ impl World {
     /// stiffer than the step needs: at the mean one rings for ever at the step's own rate. Holds for whatever
     /// compliant kind the row is set to. False, and counted ([`World::refused`]), for a row not in this world.
     pub fn average_external_row(&mut self, row: ExternalRowId, mean: bool) -> bool {
-        let Some(e) = self.externals.get_mut(row.0).filter(|e| e.sides.iter().any(Option::is_some)) else {
+        let ri = self.row_at(row);
+        let Some(e) = self.externals.get_mut(ri).filter(|e| e.sides.iter().any(Option::is_some)) else {
             self.refused += 1;
             return false;
         };
         if e.mean != mean {
             e.mean = mean;
-            self.wake_external(row.0);
+            self.wake_external(ri);
         }
         true
     }
@@ -147,6 +149,7 @@ impl World {
     /// not valid (as [`World::add_external_row`] takes them) or that are on other bodies or joints; that refusal is
     /// counted ([`World::refused`]).
     pub fn set_external_row_sides(&mut self, row: ExternalRowId, sides: &[RowSide]) -> bool {
+        let ri = self.row_at(row);
         let Ok(new) = self.external_sides(sides) else {
             self.refused += 1;
             return false;
@@ -159,17 +162,17 @@ impl World {
         };
         let fits = self
             .externals
-            .get(row.0)
+            .get(ri)
             .is_some_and(|e| e.sides.iter().any(Option::is_some) && e.sides.iter().zip(&new).all(|(a, b)| same(a, b)));
         if !fits {
             self.refused += 1;
             return false;
         }
-        if let Some(e) = self.externals.get_mut(row.0) {
+        if let Some(e) = self.externals.get_mut(ri) {
             e.sides = new;
             e.moved = 0.0;
         }
-        self.wake_external(row.0);
+        self.wake_external(ri);
         true
     }
 
@@ -178,9 +181,10 @@ impl World {
     /// (`kn-constraint`, `series.rs`). Returns `false`, changing nothing, for a row not in this world, one that is not
     /// a series row, or a row paired with itself; that refusal is counted ([`World::refused`]).
     pub fn pair_external_rows(&mut self, a: ExternalRowId, b: ExternalRowId) -> bool {
+        let ai = self.row_at(a);
         let series = |r: ExternalRowId| {
             self.externals
-                .get(r.0)
+                .get(self.row_at(r))
                 .is_some_and(|e| e.sides.iter().any(Option::is_some) && matches!(e.kind, ExternalKind::Series { .. }))
         };
         if a == b || !series(a) || !series(b) {
@@ -188,11 +192,12 @@ impl World {
             return false;
         }
         for (me, other) in [(a, b), (b, a)] {
-            if let Some(e) = self.externals.get_mut(me.0) {
-                e.partner = Some(other.0);
+            let (me, other) = (self.row_at(me), self.row_at(other));
+            if let Some(e) = self.externals.get_mut(me) {
+                e.partner = Some(other);
             }
         }
-        self.wake_external(a.0);
+        self.wake_external(ai);
         true
     }
 
@@ -203,10 +208,13 @@ impl World {
     /// this world, or a coefficient that is not finite and zero or more; that refusal is counted
     /// ([`World::refused`]).
     pub fn tie_friction(&mut self, row: ExternalRowId, normal: ExternalRowId, mu: f64, cohesion: Newtons) -> bool {
-        let live = |r: ExternalRowId| self.externals.get(r.0).is_some_and(|e| e.sides.iter().any(Option::is_some));
+        let ri = self.row_at(row);
+        let normali = self.row_at(normal);
+        let live =
+            |r: ExternalRowId| self.externals.get(self.row_at(r)).is_some_and(|e| e.sides.iter().any(Option::is_some));
         let capped = self
             .externals
-            .get(row.0)
+            .get(ri)
             .is_some_and(|e| matches!(e.kind, ExternalKind::Bounded { .. } | ExternalKind::Series { .. }));
         let c = cohesion.value();
         let valid = mu.is_finite() && mu >= 0.0 && c.is_finite() && c >= 0.0;
@@ -214,23 +222,23 @@ impl World {
             self.refused += 1;
             return false;
         }
-        let law = Some(kn_articulation::Coulomb { normal: normal.0, mu, cohesion: c });
+        let law = Some(kn_articulation::Coulomb { normal: normali, mu, cohesion: c });
         // Set again unchanged each step by a contact whose ground is the same, it leaves a sleeping body asleep.
-        if let Some(e) = self.externals.get_mut(row.0).filter(|e| e.coulomb != law) {
+        if let Some(e) = self.externals.get_mut(ri).filter(|e| e.coulomb != law) {
             e.coulomb = law;
-            self.wake_external(row.0);
+            self.wake_external(ri);
         }
         true
     }
 
-    /// Removes an external row; its id is not used again. Returns `false` for a row not in this world or removed.
+    /// Removes an external row; its place is given to a row made later (`slots.rs`), its id to none. Returns `false` for a row not in this world or removed.
     pub fn remove_external_row(&mut self, row: ExternalRowId) -> bool {
-        let Some(e) = self.externals.get(row.0).filter(|e| e.sides.iter().any(Option::is_some)) else { return false };
-        let kind = e.kind;
-        self.wake_external(row.0);
-        if let Some(e) = self.externals.get_mut(row.0) {
-            *e = ExternalEntry::new([None, None], kind);
+        let ri = self.row_at(row);
+        if self.externals.get(ri).is_none_or(|e| e.sides.iter().all(Option::is_none)) {
+            return false;
         }
+        self.wake_external(ri);
+        self.free_external(ri);
         self.lone.resident = false;
         self.edits += 1;
         true
@@ -240,20 +248,22 @@ impl World {
     /// direction; `None` for a row not in this world.
     #[must_use]
     pub fn external_row_force(&self, row: ExternalRowId) -> Option<f64> {
-        self.externals.get(row.0).map(|e| e.load)
+        let ri = self.row_at(row);
+        self.externals.get(ri).map(|e| e.load)
     }
 
     /// An external row's rate `J v` at the end of the last step; `None` for a row not in this world.
     #[must_use]
     pub fn external_row_rate(&self, row: ExternalRowId) -> Option<f64> {
-        self.externals.get(row.0).map(|e| e.rate)
+        let ri = self.row_at(row);
+        self.externals.get(ri).map(|e| e.rate)
     }
 
     /// The force a compliant row's spring and damper stand at now, at the end of the last substep, within its bounds:
     /// [`World::external_row_force`] is what the row gave over the whole of it. `None` for any other row.
     #[must_use]
     pub fn compliant_row_force_now(&self, row: ExternalRowId) -> Option<f64> {
-        let e = self.externals.get(row.0)?;
+        let e = self.externals.get(self.row_at(row))?;
         let ExternalKind::Compliant { stiffness, damping, position, least, most } = e.kind else { return None };
         Some(kn_math::det::clamp(-stiffness * (position + e.moved) - damping * e.rate, least, most))
     }
@@ -263,7 +273,8 @@ impl World {
     /// `None` for a row not in this world, or one that holds neither (a bounded, one-way or resisting row).
     #[must_use]
     pub fn external_row_position(&self, row: ExternalRowId) -> Option<f64> {
-        let e = self.externals.get(row.0)?;
+        let ri = self.row_at(row);
+        let e = self.externals.get(ri)?;
         let base = match e.kind {
             ExternalKind::Unilateral { gap } | ExternalKind::Crush { gap, .. } => gap,
             ExternalKind::Compliant { position, .. } => position,
@@ -283,7 +294,8 @@ impl World {
         for (slot, side) in out.iter_mut().zip(sides) {
             *slot = Some(match *side {
                 RowSide::Body { body, force, point, moment } => {
-                    let place = self.bodies.get(body.0).map(|e| e.place);
+                    let body = self.at(body);
+                    let place = self.bodies.get(body).map(|e| e.place);
                     if matches!(place, None | Some(Place::Removed)) {
                         return Err(JointError::NoSuchBody);
                     }
@@ -291,18 +303,19 @@ impl World {
                         return Err(JointError::BadExternalRow);
                     }
                     moves |= !matches!(place, Some(Place::Static(_)));
-                    let local = self.pose_of(body.0).inverse().transform_point(point);
-                    ExternalSide::Body { body: body.0, force, local, moment }
+                    let local = self.pose_of(body).inverse().transform_point(point);
+                    ExternalSide::Body { body, force, local, moment }
                 }
                 RowSide::Joint { joint, j } => {
-                    if !matches!(self.joints.get(joint.0).map(|e| e.place), Some(JointPlace::Tree { .. })) {
+                    let joint = self.joint_at(joint);
+                    if !matches!(self.joints.get(joint).map(|e| e.place), Some(JointPlace::Tree { .. })) {
                         return Err(JointError::NotCouplable);
                     }
                     if !j.is_finite() {
                         return Err(JointError::BadExternalRow);
                     }
                     moves = true;
-                    ExternalSide::Dof { joint: joint.0, j }
+                    ExternalSide::Dof { joint, j }
                 }
             });
         }
@@ -310,7 +323,7 @@ impl World {
     }
 
     /// Wakes the trees an external row's sides are on.
-    fn wake_external(&mut self, ei: usize) {
+    pub(super) fn wake_external(&mut self, ei: usize) {
         for tree in self.external_trees(ei) {
             if let Some(t) = self.trees.get_mut(tree) {
                 t.asleep = false;

@@ -6,13 +6,34 @@ use kn_constraint::{Lone, Scene, Settings};
 use kn_contact::{Broad, ContactSet, Now};
 use kn_math::DVec3;
 
-/// A body in a [`World`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
-pub struct BodyId(pub(crate) usize);
+/// A body in a [`World`]: its index and its place's generation (`slots.rs`), so that the id of a body removed never
+/// names the one made in its place.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+pub struct BodyId(pub(crate) usize, pub(crate) u32);
 
-/// A joint in a [`World`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
-pub struct JointId(pub(crate) usize);
+/// A joint in a [`World`], as a [`BodyId`] names a body.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+pub struct JointId(pub(crate) usize, pub(crate) u32);
+
+/// Writes an id as its index, with its generation where its place was used before: `BodyId(3)`, `BodyId(3#1)`.
+fn write_id(f: &mut core::fmt::Formatter<'_>, name: &str, index: usize, generation: u32) -> core::fmt::Result {
+    match generation {
+        0 => write!(f, "{name}({index})"),
+        g => write!(f, "{name}({index}#{g})"),
+    }
+}
+
+impl core::fmt::Debug for BodyId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write_id(f, "BodyId", self.0, self.1)
+    }
+}
+
+impl core::fmt::Debug for JointId {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write_id(f, "JointId", self.0, self.1)
+    }
+}
 
 /// A rope in a [`World`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -161,6 +182,8 @@ pub struct World {
     /// Changes made to the world's structure through its interface (a body added, a joint made or broken, a teleport,
     /// a contact filter, a composite merged or split), counted: a packing made before one no longer holds.
     pub(crate) edits: u64,
+    /// The places removed things left, and every place's generation (`slots.rs`).
+    pub(crate) slots: super::slots::Slots,
     /// Cargo merging's state, while it is on (`cargo.rs`).
     pub(crate) cargo: Option<super::cargo::CargoState>,
 }

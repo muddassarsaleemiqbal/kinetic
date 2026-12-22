@@ -38,13 +38,14 @@ impl World {
     /// Sets a body's contact layers: from now on it touches another body only when each is a member of a layer the
     /// other touches (a tyred wheel touches nothing in the ground's layer, the ground's rows carrying it instead).
     pub fn set_contact_layers(&mut self, body: BodyId, layers: ContactLayers) {
-        if body.0 >= self.bodies.len() {
+        let bi = self.at(body);
+        if bi >= self.bodies.len() {
             return;
         }
-        if self.layers.len() <= body.0 {
-            self.layers.resize(body.0 + 1, ContactLayers::DEFAULT);
+        if self.layers.len() <= bi {
+            self.layers.resize(bi + 1, ContactLayers::DEFAULT);
         }
-        if let Some(l) = self.layers.get_mut(body.0) {
+        if let Some(l) = self.layers.get_mut(bi) {
             *l = layers;
         }
         self.edits += 1;
@@ -56,7 +57,8 @@ impl World {
     /// A body's contact layers.
     #[must_use]
     pub fn contact_layers(&self, body: BodyId) -> ContactLayers {
-        self.layers.get(body.0).copied().unwrap_or_default()
+        let bi = self.at(body);
+        self.layers.get(bi).copied().unwrap_or_default()
     }
 
     /// Whether the bodies `a` and `b` (by index) may touch by their layers.

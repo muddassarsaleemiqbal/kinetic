@@ -16,13 +16,13 @@ impl World {
     /// world's rigid-body solve cannot tell (`docs/decisions.md` §436, #144). Both its trees are woken, so that what
     /// it held falls. Returns `false`, changing nothing, for a joint not in this world or already broken.
     pub fn break_joint_now(&mut self, joint: super::JointId) -> bool {
-        if self.joints.get(joint.0).is_none_or(|j| j.place == JointPlace::Broken) {
+        if self.joints.get(self.joint_at(joint)).is_none_or(|j| j.place == JointPlace::Broken) {
             return false;
         }
         // Woken first: a settled tree split by hand keeps its sleep, and would hang where it was.
-        self.wake_joint(joint.0);
-        self.break_member(joint.0);
-        self.wake_joint(joint.0);
+        self.wake_joint(self.joint_at(joint));
+        self.break_member(self.joint_at(joint));
+        self.wake_joint(self.joint_at(joint));
         true
     }
 
@@ -34,7 +34,8 @@ impl World {
     pub fn set_joint_member(&mut self, joint: super::JointId, member: kn_structure::Member) -> bool {
         let strong = |p: kn_units::Pascals| p.value().is_finite() && p.value() > 0.0;
         let valid = strong(member.material.yield_strength) && strong(member.material.ultimate_strength);
-        let Some(j) = self.joints.get_mut(joint.0).filter(|j| j.place != JointPlace::Broken && j.desc.member.is_some())
+        let at = self.joint_at(joint);
+        let Some(j) = self.joints.get_mut(at).filter(|j| j.place != JointPlace::Broken && j.desc.member.is_some())
         else {
             self.refused += 1;
             return false;
@@ -47,7 +48,7 @@ impl World {
             return true;
         }
         j.desc.member = Some(member);
-        self.wake_joint(joint.0);
+        self.wake_joint(self.joint_at(joint));
         true
     }
 

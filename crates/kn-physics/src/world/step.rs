@@ -28,7 +28,7 @@ impl World {
     /// both its bodies are awake (or static).
     #[must_use]
     pub fn drive_awake(&self, joint: super::JointId) -> bool {
-        self.joints.get(joint.0).is_some_and(|j| {
+        self.joints.get(self.joint_at(joint)).is_some_and(|j| {
             [j.parent, j.child]
                 .into_iter()
                 .all(|b| self.tree_of(b).and_then(|t| self.trees.get(t)).is_none_or(|t| !t.asleep))

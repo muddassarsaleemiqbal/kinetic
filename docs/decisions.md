@@ -19607,7 +19607,7 @@ four-hour soak itself is not run: at 330 ms a frame four hours of P5 take about 
 waits for the gate machine and, realistically, the speed phase.
 
 **Left.** Reusing a fallen worker's bodies (standing them up needs the rise, §401) or a world that reuses removed
-slots; the falls themselves (§497, §499).
+slots (done since: "The places removed things leave are used again", below); the falls themselves (§497, §499).
 
 ## 503. A fast walk's cadence follows its own pace on level ground (plan 1.34, part 22) (2026-12-21)
 
@@ -20192,3 +20192,36 @@ differs 16 times. The first try at the lab's boom, 6 m long, wore out seven time
 pace the pull came near its own 7 Hz. The rig's is 3 m, 28 Hz. **Left:** a weld that cracks through is reported, and the
 owner of the frame breaks it; the crack's softening before that is not fed back; the parts' own turning moments are left
 out of a turning group's drive.
+
+## 520. The places removed things leave are used again, and an id names one thing ever (`kn-physics`, `world/slots.rs`) (2026-12-22)
+
+**Before.** `World::remove_body` and `remove_external_row` left an empty entry behind for good, so a world that people,
+their holds and debris come and go in grew all day: P5's soak (`person.md` §6.7 asks flat memory for four hours) grew
+by a fifth in its first half minute (§502's Left).
+
+**Decision.**
+- **A place has a generation.** `BodyId`, `JointId` and `ExternalRowId` are an index and its place's generation. A
+  removal gives the index back and moves the generation on; the next body, joint or row made takes it. An id kept
+  past its thing's removal names nothing, and never the thing now standing there. The alternative, compacting the lists,
+  would have renumbered everything alive under every design's feet.
+- **A removal takes everything kept by the index:** the body's joints and rows, its group, layers, payload, added
+  inertia, damping, waiting pushes, ignored and jointed pairs; a coupling's broken term and a friction row's or a
+  series row's partner are untied. A joint that only broke keeps its place and id, since its owner still asks about
+  it; it goes when one of its two bodies does.
+- **A stale joint id is broken** (`is_broken` says true), as it was when a removed body's joints stayed as broken
+  entries. Its load, bodies and stress now read as none, where they read the last values before.
+- **Worlds without removals are numbered as before.** Statics and trees have no ids outside, so their places are
+  plain free lists. Joining bodies empties a tree too, but those are given back only once something has been removed,
+  so no scene without a removal moves by a bit.
+- `World::absorb` carries the taken world's generations and free places, so its owners' ids still translate.
+
+**Effect.** Four workers walking for two minutes, two of them with crates: from 20 s on their world's save grew from
+320 to 476 kB before and stays between 320 and 330 kB now, and the process's memory stays at 9.1 MB from the first
+minute on. Of the scenes compared with the build before over 40 or 60 frames, C4, M3, AW1 to AW6, T2 to T4, DW1, DW2,
+DW5, P1, P4 and P5 hash as they did. C2, M1, M4 and M5 do not: their hashes read ids, or what a removed row left in its
+place, and they come out the same with the rows' places not reused. `kn-physics` makes and removes an arm with its row,
+payload, layers and group twenty times over: the world stays the size it was after the first round, and no old id names
+anything.
+
+**Left.** P5's soak still grows in its first 20 s, with this or without; whether it goes flat after is for the
+four-hour run on the gate machine (§6.7).

@@ -81,7 +81,8 @@ impl World {
     /// Sets `body`'s added inertia or damping ([`Hook`]) to `spatial`, in its own axes about its centre (`None` for
     /// one refused): stored by body, and on its link unless it rides a composite, which is made again with it.
     pub(super) fn set_spatial(&mut self, body: BodyId, spatial: Option<Si>, hook: Hook) -> bool {
-        let Some(b) = self.bodies.get(body.0) else { return false };
+        let bi = self.at(body);
+        let Some(b) = self.bodies.get(bi) else { return false };
         let (Place::Link { tree, link }, rider) = (b.place, b.rider) else {
             self.refused += 1;
             return false;
@@ -95,13 +96,13 @@ impl World {
             Hook::Damping => &mut self.damping,
         };
         if spatial == Si::ZERO {
-            map.remove(&body.0);
+            map.remove(&bi);
         } else {
-            map.insert(body.0, spatial);
+            map.insert(bi, spatial);
         }
         if rider.is_some() {
             // A rider's is its composite's: made again with it.
-            self.explode_of(body.0);
+            self.explode_of(bi);
         } else if let Some(l) = self.trees.get_mut(tree).and_then(|t| t.links.get_mut(link)) {
             match hook {
                 Hook::Added => l.added = spatial,

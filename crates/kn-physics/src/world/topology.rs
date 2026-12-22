@@ -79,7 +79,7 @@ impl World {
         {
             return Err(JointError::MassRatio);
         }
-        let id = self.joints.len();
+        let id = self.next_joint();
         let graft = match self.bodies.get(child).map(|b| b.place) {
             Some(Place::Link { tree, link: 0 }) => {
                 let free = self.trees.get(tree).is_some_and(Tree::is_free);
@@ -110,7 +110,7 @@ impl World {
             drive: 0.0,
             drive_damping: 0.0,
         };
-        super::grow::push(&mut self.joints, entry);
+        let id = self.put_joint(entry);
         let pair = (parent.min(child), parent.max(child));
         if let Err(at) = self.jointed.binary_search(&pair) {
             self.jointed.insert(at, pair);
@@ -230,6 +230,9 @@ impl World {
             t.forward_kinematics(&self.statics);
             t.take_momenta(&self.statics, &momenta);
         }
+        if target.is_some() {
+            self.free_tree(child_tree);
+        }
         let link = if target.is_some() { offset } else { 0 };
         JointPlace::Tree { tree, link }
     }
@@ -242,14 +245,14 @@ impl World {
         let mut rest = 0.0;
         let mut terms = Vec::new();
         for &(joint, ratio) in &desc.terms {
-            let j = self.joints.get(joint.0).ok_or(JointError::NotCouplable)?;
+            let j = self.joints.get(self.joint_at(joint)).ok_or(JointError::NotCouplable)?;
             let JointPlace::Tree { tree, link } = j.place else { return Err(JointError::NotCouplable) };
             let q = match self.trees.get(tree).and_then(|t| t.links.get(link)).map(|l| l.q) {
                 Some(JointPos::Angle(q) | JointPos::Travel(q)) => q,
                 _ => return Err(JointError::NotCouplable),
             };
             rest += ratio * q;
-            terms.push((joint.0, ratio));
+            terms.push((self.joint_at(joint), ratio));
         }
         self.couplings.push(CouplingEntry { terms, rest, lambda: 0.0, load: 0.0, compliant: None });
         Ok(self.couplings.len() - 1)
@@ -344,21 +347,26 @@ impl World {
         t.links = keep;
         let mut fresh = Tree { links: out, root_w: w, root_v: v, ..Tree::default() };
         fresh.root_sv = Sv::new(w, v);
-        super::grow::push(&mut self.trees, fresh);
-        let new = self.trees.len() - 1;
+        let new = self.put_tree(fresh);
         // The cut part slept, or not, as its tree did when the last step was solved: a part cut from a sleeping tree
         // and read as never having slept kept the impulses solved against it as a wall (`step.rs`, `forget_walls`;
         // the round 11b review, finding 4). Trees added since that step read as awake then, which forgets nothing of
         // theirs: they have kept no impulse.
         if let Some(&slept) = self.slept.get(tree) {
-            self.slept.resize(new, false);
-            self.slept.push(slept);
+            if self.slept.len() <= new {
+                self.slept.resize(new + 1, false);
+            }
+            if let Some(s) = self.slept.get_mut(new) {
+                *s = slept;
+            }
         }
         self.reindex(tree);
         self.reindex(new);
         self.forget_impulses_of(&[tree, new]);
         self.mark_unmerged(tree);
         self.mark_unmerged(new);
+        // Cut at its root, from the ground, the old tree is left empty.
+        self.free_tree(tree);
     }
 
     /// Moves a body, and the whole free tree it belongs to, rigidly to `pose` with the given velocities (m/s,
@@ -376,6 +384,7 @@ impl World {
         velocity: DVec3,
         angular_velocity: DVec3,
     ) -> Result<(), TeleportError> {
+        let bi = self.at(body);
         if !(pose.position.is_finite() && pose.rotation.is_finite() && velocity.is_finite())
             || !angular_velocity.is_finite()
         {
@@ -384,15 +393,15 @@ impl World {
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         self.edits += 1;
-        self.explode_of(body.0);
-        let place = self.bodies.get(body.0).map(|b| b.place).ok_or(TeleportError::NoSuchBody)?;
+        self.explode_of(bi);
+        let place = self.bodies.get(bi).map(|b| b.place).ok_or(TeleportError::NoSuchBody)?;
         let moved: Vec<usize> = match place {
             Place::Removed => return Err(TeleportError::NoSuchBody),
             Place::Static(s) => {
                 if let Some(p) = self.statics.get_mut(s) {
                     *p = pose;
                 }
-                vec![body.0]
+                vec![bi]
             }
             Place::Link { tree, link } => {
                 let t = self.trees.get_mut(tree).ok_or(TeleportError::NoSuchBody)?;

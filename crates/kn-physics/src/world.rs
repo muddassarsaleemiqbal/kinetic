@@ -42,6 +42,7 @@ mod ropes;
 mod save;
 mod shares;
 mod sleep;
+mod slots;
 mod state;
 mod step;
 mod topology;

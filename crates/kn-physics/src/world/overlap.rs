@@ -25,7 +25,7 @@ impl World {
                 let (ra, rb) = p.arms(pa.rotation, pb.rotation);
                 let depth = -((pb.position + rb) - (pa.position + ra)).dot(p.normal);
                 if depth > 0.0 && deepest.is_none_or(|(_, _, d)| depth > d) {
-                    deepest = Some((BodyId(pair.a), BodyId(pair.b), depth));
+                    deepest = Some((self.body_id(pair.a), self.body_id(pair.b), depth));
                 }
             }
         }
@@ -51,7 +51,7 @@ impl World {
         let boxed: Vec<(usize, DVec3, DVec3)> = bodies
             .iter()
             .filter_map(|&b| {
-                let (entry, pose) = (self.bodies.get(b.0)?, self.pose(b)?);
+                let (entry, pose) = (self.bodies.get(self.at(b))?, self.pose(b)?);
                 let m = kn_math::DMat3::from_quat(pose.rotation);
                 let h = entry.shape.local_half_extents();
                 let half = DVec3::new(m.row(0).abs().dot(h), m.row(1).abs().dot(h), m.row(2).abs().dot(h));
@@ -87,7 +87,7 @@ impl World {
             }
         }
         found.sort_by(|x, y| y.2.total_cmp(&x.2).then(x.0.cmp(&y.0)).then(x.1.cmp(&y.1)));
-        found.into_iter().map(|(a, b, d)| (BodyId(a), BodyId(b), Meters::new(d))).collect()
+        found.into_iter().map(|(a, b, d)| (self.body_id(a), self.body_id(b), Meters::new(d))).collect()
     }
 
     /// The pairs of bodies joined through a cross: a body that is the child of one hinge and the parent of another
@@ -122,7 +122,8 @@ impl World {
     /// between) is a part no one could build. `None` for no such joint.
     #[must_use]
     pub fn anchor_gap(&self, joint: JointId) -> Option<Meters> {
-        let j = self.joints.get(joint.0)?;
+        let ji = self.joint_at(joint);
+        let j = self.joints.get(ji)?;
         // Where the parent's frame is: a slider's two frames may stand apart along its axis by its travel where it was
         // built (its travel origin); every other joint's meet.
         let at = self.pose_of(j.parent).transform_point(j.desc.anchor_parent);
