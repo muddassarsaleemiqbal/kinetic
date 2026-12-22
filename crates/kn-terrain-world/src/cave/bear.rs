@@ -13,6 +13,8 @@
 //!   with it. Its sides and back are then faces for the next pass.
 //! - **Shoring** between a load and a toe raises the toe to its top (`shore.rs`).
 
+use core::cell::RefCell;
+
 use kn_terrain_soil::{Slice, Slip, SoilKind};
 use kn_units::{Meters, Newtons};
 use rayon::prelude::*;
@@ -21,7 +23,7 @@ use super::face::GRAVITY;
 use super::shore::{Shore, toe_height};
 use crate::coord::{CELL, CellPos, DIRS, Dir, PatchKey, UNIT};
 use crate::relax::{floor_u64, loose_units};
-use crate::world::World;
+use crate::world::{Held, World};
 
 /// How far from a load a toe is looked for, cells: 4 m.
 pub const REACH: i64 = 32;
@@ -118,6 +120,8 @@ struct Line {
     /// Cells behind the load that `bank` starts at, and how many of them the load covers each way.
     back: i64,
     half: i64,
+    /// What the soils met in each cell of `bank` hold together with, as they are first asked for: every slip tried asks again.
+    held: RefCell<Vec<Vec<(SoilKind, Held)>>>,
 }
 
 impl Line {
@@ -135,7 +139,8 @@ impl Line {
                 toe * UNIT.value()
             })
             .collect();
-        Self { way, pace, bank, front, back, half }
+        let held = RefCell::new(cells().map(|_| Vec::new()).collect());
+        Self { way, pace, bank, front, back, half, held }
     }
 
     fn at(of: &[f64], back: i64, n: i64) -> f64 {
@@ -161,7 +166,7 @@ impl Line {
             let slices = self.slices(world, b, loads, (behind, toe, width));
             let soil = |k: usize, height: f64| {
                 let n = i64::try_from(k).unwrap_or(0) - behind;
-                strength(world, along(b.cell, self.way, n), height)
+                self.strength(world, (along(b.cell, self.way, n), n), height)
             };
             let weight: f64 = slices.iter().map(|s| (s.load + 18e3 * (s.top - foot).max(0.0)) * self.pace).sum();
             for bow in BOWS {
@@ -179,6 +184,30 @@ impl Line {
             }
         }
         found
+    }
+
+    /// The unit weight, cohesion and slope of friction of the bank at `cell`, the line's `n`th, `height` metres up; rock, which nothing slips in,
+    /// where there is none.
+    fn strength(&self, world: &World, (cell, n): (CellPos, i64), height: f64) -> (f64, f64, f64) {
+        let units = libm::floor(height / UNIT.value());
+        let units = if units >= 0.0 { whole(units) } else { -whole(-units) };
+        let Some(kind) = world.kind_at(cell, units) else { return (22e3, 1e9, 1.0) };
+        let under = (Self::at(&self.bank, self.back, n) - height).max(0.0);
+        let mut met = self.held.borrow_mut();
+        let known = usize::try_from(n + self.back).ok().and_then(|i| met.get_mut(i));
+        let held = match known {
+            Some(known) => match known.iter().find(|(k, _)| *k == kind) {
+                Some((_, held)) => *held,
+                None => {
+                    let held = world.held(cell, kind);
+                    known.push((kind, held));
+                    held
+                }
+            },
+            None => world.held(cell, kind),
+        };
+        let (cohesion, rubs) = held.mean([under, under]);
+        (kind.params().bank_density.value() * GRAVITY, cohesion, rubs)
     }
 
     /// The ground from `behind` cells behind the load to the one before `toe`, with what stands on it over `width`.
@@ -227,17 +256,6 @@ fn loose_weight(world: &World, cell: CellPos) -> f64 {
     let ticks: f64 = world.loose_ticks(cell).into_iter().map(f64::from).sum();
     // A tick is 625 µg (`terrain.md` §2.4).
     ticks * 625e-9 * GRAVITY / (CELL.value() * CELL.value())
-}
-
-/// The unit weight, cohesion and friction of the bank at `cell`, `height` metres up; rock, which nothing slips in, where
-/// there is none.
-fn strength(world: &World, cell: CellPos, height: f64) -> (f64, f64, f64) {
-    let units = libm::floor(height / UNIT.value());
-    let units = if units >= 0.0 { whole(units) } else { -whole(-units) };
-    let Some(kind) = world.kind_at(cell, units) else { return (22e3, 1e9, 1.0) };
-    let under = Meters::new((float(world.solid_units(cell)) * UNIT.value() - height).max(0.0));
-    let (cohesion, friction) = world.hold(cell, kind, [under, under]);
-    (kind.params().bank_density.value() * GRAVITY, cohesion.value(), libm::tan(friction.value()))
 }
 
 /// Turns the bank over the block's slip into loose soil where it stands, and returns its ticks.

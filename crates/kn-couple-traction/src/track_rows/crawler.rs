@@ -270,8 +270,12 @@ impl Track {
     /// hard as they pass.
     #[must_use]
     pub fn slips(&self) -> bool {
-        let push: f64 = self.stations.iter().map(|s| s.state.force[0]).sum();
-        self.passes().is_some_and(|most| push.abs() >= 0.999 * most)
+        self.passes().is_some_and(|most| self.push().abs() >= 0.999 * most)
+    }
+
+    /// What the ground pushed it with along its run over the last step.
+    pub(super) fn push(&self) -> f64 {
+        self.stations.iter().map(|s| s.state.force[0]).sum()
     }
 
     /// Sets what its worn running gear drags on the belt from the next step on ([`super::Guides::drag`]), over the sound

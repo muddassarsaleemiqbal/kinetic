@@ -25355,6 +25355,14 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
   falling with its water (Wong's 40 % row, 20.7 kPa and 6°) and a spinning tyre digging (§740), all twenty pickups dug
   themselves 0.4 m down in 88 % clay and stood, as a road pickup does. At 170 of 255 ten of them hold 4.3 to 5.1 m/s for
   half a minute in ruts 1 to 6 cm deep. The rest of the site keeps T6's water.
+- **What stands is not measured.** Each cell of wet ground sought the height it could stand to by 124 trials, for each slope
+  before it, and every slip tried under a load read its soils again. A face is now asked first whether it stands as it is,
+  and each cell's layers are read once: the ground comes out the same to the bit.
+- **A crawler in it.** §537's 40 t dozer sinks to its belly and sticks: 20.7 kPa and 6° under 3.9 m² of track hold 117 kN at most,
+  and its tracks slip on that and dig (§740). The belted tractor's mud on the lab's bench is at 75 %, where its belts still find the
+  hold to ask more of their drums than mud lets those pass.
+- **A band on a drum** (`tracks.md` §6.2) held each station of the belt to its share of what the drum passes, so the shoes just laid
+  down, not sheared yet, left their share unused and the belt pulled less than the drum could. What they leave over now goes to the others.
 
 ## 722. The sun and the night sky on a machine (plan 1.32, `weather-radiation.md` §3.3)
 

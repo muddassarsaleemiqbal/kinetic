@@ -4,13 +4,13 @@
 use rayon::prelude::*;
 
 use kn_terrain_soil::SoilKind;
-use kn_units::{Meters, PascalsPerMeter};
+use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 
-use crate::cave::face::{GRAVITY, stable_height};
+use crate::cave::face::{GRAVITY, stable_height, stands};
 use crate::cave::shore::{Shore, toe_height};
 use crate::coord::{CELL, CellPos, DIRS, PATCH_CELLS, PatchKey, UNIT};
 use crate::relax::{SETTLE, floor_u64, loose_units};
-use crate::world::World;
+use crate::world::{Held, World};
 
 /// How far a crest looks for its toe: eight cells, 1 m (`terrain.md` §4.3, `MARCH`).
 pub const MARCH: i64 = 8;
@@ -65,12 +65,29 @@ fn holds() -> Holds {
     out
 }
 
-/// The height, 40 µm units, that `cell`'s bank of `kind` holds over a `run`, m, with the water and frost in it down a face `high` units.
-fn weathered(world: &World, cell: CellPos, kind: SoilKind, (high, run): (f64, f64)) -> f64 {
-    let face = [0.0, high * UNIT.value()].map(Meters::new);
-    let (cohesion, friction) = world.hold(cell, kind, face);
-    let gamma = PascalsPerMeter::new(kind.params().bank_density.value() * GRAVITY);
-    stable_height(cohesion, friction, gamma, Meters::new(run)).value() / UNIT.value()
+/// A crest as the water and the frost in it leave it.
+struct Weathered {
+    held: Held,
+    /// Its unit weight, N/m³.
+    gamma: f64,
+}
+
+impl Weathered {
+    fn of(world: &World, cell: CellPos, kind: SoilKind) -> Self {
+        Self { held: world.held(cell, kind), gamma: kind.params().bank_density.value() * GRAVITY }
+    }
+
+    /// The height, 40 µm units, that it holds over a `run`, m, down a face `high` units; `high` itself where that stands.
+    fn holds(&self, (high, run): (f64, f64)) -> f64 {
+        let metres = high * UNIT.value();
+        let (cohesion, rubs) = self.held.mean([0.0, metres]);
+        let gamma = PascalsPerMeter::new(self.gamma);
+        if stands((cohesion, rubs), self.gamma, [metres, run]) {
+            return high;
+        }
+        let friction = Radians::new(libm::atan(rubs));
+        stable_height(Pascals::new(cohesion), friction, gamma, Meters::new(run)).value() / UNIT.value()
+    }
 }
 
 /// The crests of patch `key` that fail.
@@ -94,7 +111,8 @@ fn plan_cell(world: &World, cell: CellPos, holds: &Holds, shores: &[Shore]) -> O
     let kind = world.kind_at(cell, bank)?;
     let table = holds.get(kind.index())?;
     let top = exact(bank)?;
-    let plain = world.plain(cell, kind);
+    // Read once a face stands under it, and nothing of it where its kind's own table holds.
+    let mut state: Option<Option<Weathered>> = None;
     let mut drop = 0.0f64;
     for d in &DIRS {
         let runs = table.get(usize::from(d.diagonal))?;
@@ -103,12 +121,14 @@ fn plan_cell(world: &World, cell: CellPos, holds: &Holds, shores: &[Shore]) -> O
             toe = toe.step(*d);
             let surface = exact(world.solid_units(toe))? + loose_units(world.loose_ticks(toe));
             let surface = if shores.is_empty() { surface } else { toe_height(shores, cell, toe, surface) };
-            let hold = if plain || top - surface <= SETTLE {
-                hold
-            } else {
-                let step = if d.diagonal { libm::sqrt(2.0) } else { 1.0 };
-                weathered(world, cell, kind, (top - surface, f64::from(cells) * step * CELL.value()))
-            };
+            if top - surface <= SETTLE {
+                continue;
+            }
+            let state =
+                state.get_or_insert_with(|| (!world.plain(cell, kind)).then(|| Weathered::of(world, cell, kind)));
+            let step = if d.diagonal { libm::sqrt(2.0) } else { 1.0 };
+            let face = (top - surface, f64::from(cells) * step * CELL.value());
+            let hold = state.as_ref().map_or(hold, |s| s.holds(face));
             let need = top - surface - hold;
             if need > SETTLE {
                 drop = drop.max(need);

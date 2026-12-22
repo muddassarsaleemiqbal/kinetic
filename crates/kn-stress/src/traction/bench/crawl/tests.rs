@@ -64,17 +64,25 @@ fn tr05_a_slack_track_comes_off_in_a_turn_on_a_hillside() {
     assert!(slack.at().is_finite() && slack.reading().speed.abs() < 2.0, "{:?}", slack.reading());
 }
 
-/// The 40 t dozer, at 100 kPa on its tracks, sinks into wet clay up to its belly, which carries what they cannot, and it
-/// drags itself on. It fell on past its belly before, stood on end in its rut and was thrown out of it.
+/// The 40 t dozer, at 100 kPa on its tracks, sinks into wet clay up to its belly, which carries what they cannot, and sticks:
+/// Wong's 20.7 kPa and 6° under its 3.9 m² of track hold 81 + 36 = 117 kN at most, and its tracks slip on that and dig. It
+/// fell on past its belly once, stood on end in its rut and was thrown out of it.
 #[test]
-fn a_dozer_bogs_to_its_belly_in_mud_and_drives_on() {
+fn a_dozer_bogs_to_its_belly_in_mud_and_sticks() {
     let mut c = Crawl::new(Machine::Dozer, Lie::Mud, Move::Straight).unwrap();
     run(&mut c, 5);
     let (r, belly) = (c.reading(), c.belly());
-    println!("sunk {:.3} m, belly {:.1} kN, {:.3} m/s", r.sinkage, belly * 1e-3, r.speed);
-    assert!((0.35..0.45).contains(&r.sinkage), "{r:?}");
-    assert!(belly > 10e3, "{belly}");
-    assert!((r.speed - 0.6).abs() < 0.03, "{r:?}");
+    let thrust: f64 = r.sides.iter().map(|s| s.thrust).sum();
+    println!(
+        "sunk {:.3} m, belly {:.1} kN, {:.3} m/s, thrust {:.1} kN",
+        r.sinkage,
+        belly * 1e-3,
+        r.speed,
+        thrust * 1e-3
+    );
+    assert!((0.4..0.5).contains(&r.sinkage), "{r:?}");
+    assert!(belly > 10e3 && (70e3..117e3).contains(&thrust), "{belly}, {thrust}");
+    assert!(r.speed.abs() < 0.02, "{r:?}");
 }
 
 /// The rubber-belted tractor turns under way as it is asked on loam, its belts holding on their dry drums. In mud, a run
@@ -85,7 +93,14 @@ fn a_belted_tractor_slips_on_muddy_drums() {
     let mut dry = Crawl::new(Machine::Tractor, Lie::Loam, Move::Turn).unwrap();
     let mut mud = Crawl::new(Machine::Tractor, Lie::Mud, Move::Turn).unwrap();
     let mut slipped = [0, 0];
-    for _ in 0..240 * 21 {
+    for i in 0..240 * 32 {
+        if i % 480 == 0 {
+            eprintln!(
+                "{} {slipped:?} {:?}",
+                i / 240,
+                mud.reading().sides.iter().map(|s| (s.thrust, s.slips)).collect::<Vec<_>>()
+            );
+        }
         for (c, slipped) in [&mut dry, &mut mud].into_iter().zip(&mut slipped) {
             c.step();
             *slipped += u32::from(c.reading().sides.iter().any(|s| s.slips));

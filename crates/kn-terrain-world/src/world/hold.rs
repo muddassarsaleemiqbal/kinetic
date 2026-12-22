@@ -13,29 +13,55 @@ use crate::relax::loose_units;
 /// clay's cohesion.
 const NOTICED: u8 = 8;
 
+/// What a bank holds together with, layer by layer from its surface down.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Held {
+    /// How deep each layer's foot lies, m, the last one's without end, its cohesion, Pa, and the slope of its friction.
+    layers: [[f64; 3]; 4],
+}
+
+impl Held {
+    /// The mean cohesion, Pa, and slope of friction between two depths, m.
+    pub(crate) fn mean(&self, [top, foot]: [f64; 2]) -> (f64, f64) {
+        let top = top.max(0.0);
+        let foot = foot.max(top + 1e-3);
+        let (mut from, mut cohesion, mut slope) = (top, 0.0, 0.0);
+        for [end, holds, rubs] in self.layers {
+            let to = end.clamp(top, foot);
+            cohesion += (to - from) * holds;
+            slope += (to - from) * rubs;
+            from = to;
+        }
+        (cohesion / (foot - top), slope / (foot - top))
+    }
+}
+
 impl World {
     /// The cohesion and friction of `cell`'s bank, of `kind`, on the mean between two depths under its surface.
     #[must_use]
     pub fn hold(&self, cell: CellPos, kind: SoilKind, [top, foot]: [Meters; 2]) -> (Pascals, Radians) {
+        let (cohesion, slope) = self.held(cell, kind).mean([top.value(), foot.value()]);
+        (Pascals::new(cohesion), Radians::new(libm::atan(slope)))
+    }
+
+    /// What `cell`'s bank, of `kind`, holds together with from its surface down.
+    pub(crate) fn held(&self, cell: CellPos, kind: SoilKind) -> Held {
         let state = self.condition(cell);
         let deep = f64::from(self.ground.base_moisture(cell)) / 255.0;
-        let (top, foot) = (top.value().max(0.0), foot.value().max(top.value() + 1e-3));
-        let mut ends = [TOPSOIL, state.thawed, state.frozen].map(|d| d.value().clamp(top, foot));
+        let mut ends = [TOPSOIL.value(), state.thawed.value(), state.frozen.value(), f64::INFINITY];
         ends.sort_unstable_by(f64::total_cmp);
-        let (mut from, mut cohesion, mut slope) = (top, 0.0, 0.0);
-        for to in ends.into_iter().chain([foot]) {
-            let middle = 0.5 * (from + to);
+        let mut from = 0.0;
+        let layers = ends.map(|to| {
+            let middle = if to.is_finite() { 0.5 * (from + to) } else { from + 1.0 };
+            from = to;
             let saturation = if middle < TOPSOIL.value() { state.saturation } else { deep };
             let hard = middle > state.thawed.value() && middle < state.frozen.value();
             let frozen = Meters::new(if hard { f64::INFINITY } else { 0.0 });
             let layer = Condition { saturation, frozen, thawed: Meters::new(0.0), chill: state.chill };
             let soil = layer.soil(kind, Meters::new(1.0));
-            cohesion += (to - from) * soil.cohesion.value();
-            slope += (to - from) * libm::tan(soil.friction.value());
-            from = to;
-        }
-        let deep = foot - top;
-        (Pascals::new(cohesion / deep), Radians::new(libm::atan(slope / deep)))
+            [to, soil.cohesion.value(), libm::tan(soil.friction.value())]
+        });
+        Held { layers }
     }
 
     /// How deep the loose soil lies on `cell`.

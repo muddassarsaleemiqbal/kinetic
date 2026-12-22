@@ -30,6 +30,9 @@ const ASTRAY: f64 = 0.5;
 const SLOPE: f64 = 25.0;
 /// The mud's moisture byte, saturation 0.88: T2's.
 const MUD: u8 = 225;
+/// The mud under a machine that presses it less, saturation 0.75: at T2's its belts find so little hold in clay as weak as Wong's
+/// wet rows have it that they never ask their drums for what mud lets those pass.
+const SMEARING: u8 = 190;
 /// 40 µm units in a metre.
 const PER_METER: i64 = 25_000;
 /// The grease let out while the valve is open, m³/s: 100 cm³ a second empties an adjuster in some four seconds.
@@ -164,7 +167,7 @@ impl Crawl {
             Machine::Dozer => (dozer::machine::SPEC, DOZER_HULL, dozer::machine::MASS),
             Machine::Tractor => (gear::TRACTOR, gear::TRACTOR_HULL, gear::TRACTOR_MASS),
         };
-        let map = ground(lie);
+        let map = ground(lie, machine);
         let mut world = World::new(Settings::default());
         let pose = set_down(&map, (0.0, 0.0), &spec.feet(size.y))?;
         let m = mass - 2.0 * spec.sprocket;
@@ -388,12 +391,12 @@ fn fresh(machine: Machine) -> Option<Guides> {
 }
 
 /// The ground of `lie`: level, or rising toward −z, the driver's left.
-fn ground(lie: Lie) -> MacroMap {
+fn ground(lie: Lie, machine: Machine) -> MacroMap {
     let kind = if lie == Lie::Loam { SoilKind::Loam } else { SoilKind::Clay };
     let map = MacroMap::flat(0, Strata::new(&[(kind, 5 * PER_METER)]));
     match lie {
         Lie::Loam => map,
-        Lie::Mud => map.with_moisture(MUD),
+        Lie::Mud => map.with_moisture(if machine == Machine::Tractor { SMEARING } else { MUD }),
         Lie::Slope => {
             let mut map = map;
             let side = MACRO_CELLS_PER_TILE;

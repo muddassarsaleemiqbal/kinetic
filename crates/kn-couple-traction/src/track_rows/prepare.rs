@@ -220,7 +220,7 @@ impl Track {
         let gap = (point - footing.road.point).dot(n);
         let area = self.cell * self.plate.width.value();
         let [along, sideways] = shear_laws(&self.plate, self.cell, &station.state, footing, gap);
-        let along = self.driven(along, station.state.load);
+        let along = self.driven(along, station.state.force[0]);
         let [r_normal, r_along, r_across] = station.rows;
         world.set_external_row_sides(r_normal, at(n, DVec3::ZERO, None).all())
             && world.set_external_row_sides(r_along, at(forward, -spin, Some(belt)).all())
@@ -232,11 +232,13 @@ impl Track {
 }
 
 impl Track {
-    /// A station's along row under `load`, held to its share of what drives the track passes to it ([`Track::passes`]).
-    fn driven(&self, along: ExternalKind, load: f64) -> ExternalKind {
+    /// A station's along row, held so that the stations together push no harder than what drives the track passes to it
+    /// ([`Track::passes`]): to its push of the last step, `force`, and an even share of what that left over, or was too much. What the
+    /// shoes just laid down do not take up yet goes so to those further back.
+    fn driven(&self, along: ExternalKind, force: f64) -> ExternalKind {
         let Some(passes) = self.passes() else { return along };
-        let carried: f64 = self.stations.iter().map(|s| s.state.load).sum();
-        let most = if carried > 0.0 { passes * load / carried } else { 0.0 };
+        let count = f64::from(u32::try_from(self.stations.len()).unwrap_or(u32::MAX)).max(1.0);
+        let most = (force.abs() + (passes - self.push().abs()) / count).max(0.0);
         match along {
             ExternalKind::Series { stiffness, damping, deflection, tread, drift, cap } => {
                 ExternalKind::Series { stiffness, damping, deflection, tread, drift, cap: cap.min(most) }
