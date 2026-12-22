@@ -90,6 +90,16 @@ impl Dct {
         }
     }
 
+    /// Holds the driving clutch with `share` of its clamp, 0 to 1: a launch, or a crawl.
+    pub fn launch(&mut self, share: f64) {
+        let clamp = self.clamp * share.clamp(0.0, 1.0);
+        if self.shifting.is_none()
+            && let Some(c) = self.clutches.get_mut(self.side)
+        {
+            c.set_clamp(Newtons::new(clamp));
+        }
+    }
+
     /// Shifts to the gear preselected on the other shaft, if its dog is home.
     pub fn shift(&mut self) {
         let other = 1 - self.side;

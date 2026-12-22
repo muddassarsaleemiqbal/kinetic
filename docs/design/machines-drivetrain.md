@@ -224,6 +224,8 @@ Built from 2 to 4 coupled Ravigneaux / Simpson / Lepelletier planetary gearsets 
   transmission valve-body solenoid pressures (`kn-net-fluid`). Each gear closes the exact real subset of 2 or 3
   elements (e.g., 10-speed light-truck preset: 4 planetary sets, 6 elements, 4 engaged per gear); clutch-to-clutch
   pressure overlap set by the TCU program controls shift smoothness, flare (under-overlap) or tie-up (over-overlap)!
+- Built: `Automatic`, Lepelletier's six speeds on five packs, and on bench 4 a car that takes it, a twin clutch or a belt
+  (`docs/decisions.md` §709).
 - **Parking pawl:** Unilateral/rigid lock row on the output shaft engaged only below `|v| < 0.5 m/s` (ratchets above).
 
 ### 4.3 `gearbox_compound` (Heavy truck splitter + main + range, 9–18 speeds)
@@ -262,7 +264,8 @@ converter):
 
 - **Belt/chain CVT (`gearbox_cvt`):** Variable ratio `i(t) ∈ [i_min, i_max]` modelled as a continuously updated
   `CouplingDesc` `[(in, 1), (out, −i(t))]` capped in torque by clamping friction `τ_max = 2 μ_belt F_clamp r_p / cos(α_sheave)`
-  (slipping and scoring pulleys if overloaded or if clamping pressure falls).
+  (slipping and scoring pulleys if overloaded or if clamping pressure falls). It loses a share of its input; built, and on
+  bench 4's car (§709).
 - **Integrated hydrostatic (`hydrostatic_transmission`):** Compact internal closed-loop `kn-net-fluid` circuit
   (variable swash-plate axial-piston pump + fixed/variable motor + charge pump + cross-port reliefs + towing bypass
   valve), reusing the exact validated `kn-net-fluid` pump/motor equations (`HYD-05`, Merritt §3.10).

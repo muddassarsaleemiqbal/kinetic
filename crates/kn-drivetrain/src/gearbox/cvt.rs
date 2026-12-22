@@ -8,6 +8,7 @@
 
 use kn_units::{Meters, NewtonMeters, Newtons, Radians};
 
+use super::mesh::MeshLoss;
 use crate::clutch::stuck;
 use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
 
@@ -22,6 +23,8 @@ pub struct CvtSpec {
     pub friction: f64,
     /// The sheaves' half-angle.
     pub sheave: Radians,
+    /// The share of its input's torque it passes on: the belt's bending and creeping, and its pump, take the rest.
+    pub efficiency: f64,
 }
 
 /// A CVT.
@@ -31,6 +34,7 @@ pub struct Cvt {
     input: Shaft,
     output: Shaft,
     row: RowId,
+    loss: MeshLoss,
     ratio: f64,
     clamp: f64,
     torque: f64,
@@ -42,7 +46,8 @@ impl Cvt {
     pub fn new(line: &mut Driveline, input: Shaft, output: Shaft, spec: CvtSpec) -> Self {
         let ratio = spec.range[1];
         let row = line.row((input, 1.0), Some((output, -ratio)), RowKind::OPEN);
-        Self { spec, input, output, row, ratio, clamp: 0.0, torque: 0.0, slipping: false }
+        let loss = MeshLoss::new(line, input, spec.efficiency);
+        Self { spec, input, output, row, loss, ratio, clamp: 0.0, torque: 0.0, slipping: false }
     }
 
     /// Asks for a ratio, held within the range.
@@ -92,9 +97,10 @@ impl Cvt {
 }
 
 impl Part for Cvt {
-    fn prepare(&mut self, _motion: &Motion<'_>, plan: &mut Plan<'_>) {
+    fn prepare(&mut self, motion: &Motion<'_>, plan: &mut Plan<'_>) {
         plan.set_ratios(self.row, 1.0, -self.ratio);
         plan.set(self.row, RowKind::friction(self.capacity().value()));
+        self.loss.prepare(plan, self.torque, motion.rate(self.input));
     }
 
     fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {

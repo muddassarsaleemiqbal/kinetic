@@ -9,7 +9,13 @@ use kn_units::{Meters, Newtons, Radians};
 use super::rig::Rig;
 
 fn cvt_spec() -> CvtSpec {
-    CvtSpec { range: [0.5, 2.5], radii: Meters::new(0.2), friction: 0.1, sheave: Radians::new(11.0_f64.to_radians()) }
+    CvtSpec {
+        range: [0.5, 2.5],
+        radii: Meters::new(0.2),
+        friction: 0.1,
+        sheave: Radians::new(11.0_f64.to_radians()),
+        efficiency: 1.0,
+    }
 }
 
 /// The ratio swept from 2.5 to 0.5 over 2 s under a 300 rad/s, 2 N·m·s droop line on a 0.2 kg·m² input and a viscous
@@ -43,6 +49,24 @@ fn a_cvt_follows_its_ratio_and_slips_at_its_clamp() {
     let c = rig.line.get(cvt).unwrap();
     eprintln!("slipping {}: torque {} against {cap}", c.slipping(), c.torque().value());
     assert!(c.slipping() && (c.torque().value().abs() / cap - 1.0).abs() < 1e-9);
+}
+
+/// Of 100 N·m in, a belt of 0.87 passes on 87: at 2.5 to 1 on 5 kg·m², with the input's own 0.2 seen through the ratio squared,
+/// the output speeds up as `2.5 × 87 / (5 + 6.25 × 0.2 × 0.87)`, to 1 %: the input's own share is a step late.
+#[test]
+fn a_cvt_loses_its_share() {
+    let mut rig = Rig::new();
+    let (a, b) = (rig.shaft(0.2, 100.0), rig.shaft(5.0, 40.0));
+    let mut cvt = Cvt::new(&mut rig.line, a, b, CvtSpec { efficiency: 0.87, ..cvt_spec() });
+    cvt.set_clamp(Newtons::new(30e3));
+    rig.line.add(cvt);
+    rig.line.apply(a, 100.0, 0.0);
+    for _ in 0..240 {
+        rig.step();
+    }
+    let hand = 2.5 * 87.0 / (5.0 + 6.25 * 0.2 * 0.87);
+    let gained = rig.rate(b) - 40.0;
+    assert!((gained / hand - 1.0).abs() < 1e-2, "{gained} rad/s against {hand}");
 }
 
 /// The split's bench: the engine 2 kg·m² held near 200 rad/s by a stiff droop line, the sun 0.05, the ring 10 under

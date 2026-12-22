@@ -24265,3 +24265,24 @@ the weather design against the code.
 - **To watch it:** bench 2's line is three spans on four poles now; `C` to freezing rain and `T`. Bench 5 counts the town's.
 
 **Left.** Trees that fall on lines, transformers on poles, and crews that go out to mend them.
+
+## 709. A road automatic, and one car with three gearboxes (`kn_drivetrain::gearbox::Automatic`, `kn_stress::machines::car`, `machines-drivetrain.md` §4.2) (2026-12-22)
+
+**Context.** The design's road automatic was not built, and the twin clutch and the belt box passed their tests and drove nothing.
+
+**Choice.** `Automatic` is Lepelletier's six-speed train: a simple set, a Ravigneaux set and five wet packs, two shut in each
+gear. The first set needs no shaft, since its two packs are geared to the input. A shift hands the torque from one pack to the
+next. The controller finds each pack's share of the input torque from the train's own statics, so no table of pressures is
+written down. The belt now loses a share of its input (`CvtSpec::efficiency`, 0.87 on the car).
+
+Bench 4's sixth station is one 1,450 kg car with one 2.0 L petrol four and any of the three boxes, so that the box is all that
+differs. The two with converters lock them up and have a parking pawl. The twin clutch pulls away on its clutch.
+
+**Checked.** The seven ratios are the published ones (4.171 to 0.691, reverse −3.403) to 0.002, and the output torque is the
+ratio times the input's. Floored, a hundred km/h takes 10.9 s with the automatic, 9.5 s with the twin clutch and 9.0 s with the belt,
+and none stops pushing on the way. At 90 km/h each is in its longest ratio. In drive the two with converters creep at 6 to 7 km/h
+and the twin clutch stands. In park they hold on 20 %, and the twin clutch, which has no pawl here, rolls.
+
+**Left.** The belt is quickest because its engine sits at its best speed at once; a real one is held back for the noise. The
+packs are not made to fail on this bench, the car's tyres are one friction limit, and the inertias, the pack sizes, the belt's loss and the
+shift thresholds are estimates.

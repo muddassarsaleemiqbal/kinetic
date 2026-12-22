@@ -24,6 +24,7 @@
 
 pub mod artic;
 pub mod axle;
+pub mod car;
 pub mod cells;
 pub mod cold;
 pub mod crank;

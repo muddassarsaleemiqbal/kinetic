@@ -1,6 +1,7 @@
 //! What the keys do to bench 4's truck.
 
 use kn_stress::machines::artic::Artic;
+use kn_stress::machines::car::{CarRig, Lever};
 use kn_stress::machines::truck::{GEARS, NAMES, TruckRig};
 
 use super::Act;
@@ -22,6 +23,32 @@ fn next_gear(at: Option<usize>, up: bool) -> Option<usize> {
 
 /// The hill's step under the articulated truck.
 const GRADE: f64 = 0.02;
+
+/// The hill's step under the car.
+const RAMP: f64 = 0.05;
+
+/// Does what a key asks of the car, and says it.
+pub(super) fn act_car(act: Act, c: &mut CarRig, note: &mut String) {
+    let word = match act {
+        Act::LoadDown | Act::LoadUp => {
+            c.accelerate(c.accelerator() + if act == Act::LoadUp { 0.2 } else { -0.2 });
+            return;
+        }
+        Act::Colder | Act::Warmer => {
+            c.slope(c.reading().hill + if act == Act::Warmer { RAMP } else { -RAMP });
+            return;
+        }
+        Act::Start => {
+            let to = if c.lever() == Lever::Park { Lever::Drive } else { Lever::Park };
+            c.shift(to);
+            if to == Lever::Park { "in park" } else { "in drive" }
+        }
+        Act::Jam if c.brake() => "the brakes are on",
+        Act::Jam => "the brakes are off",
+        _ => return,
+    };
+    word.clone_into(note);
+}
 
 /// Does what a key asks of the articulated truck, and says it.
 pub(super) fn act_artic(act: Act, a: &mut Artic, note: &mut String) {

@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use kn_shell::camera::Flyer;
 use kn_stress::machines::artic::Artic;
 use kn_stress::machines::axle::Axle;
+use kn_stress::machines::car::{CarRig, Gearing};
 use kn_stress::machines::cells::CellLab;
 use kn_stress::machines::cold::{ColdSettings, ColdStart};
 use kn_stress::machines::crank::CrankRig;
@@ -133,6 +134,8 @@ pub(crate) enum Rig {
     Truck(Box<TruckRig>),
     /// Bench 4's articulated truck and its automated box.
     Artic(Box<Artic>),
+    /// Bench 4's car, with one of three boxes.
+    Car(Box<CarRig>),
     /// Bench 5's cell lab.
     Cells(Box<CellLab>),
     /// Bench 5's crank rig.
@@ -167,6 +170,8 @@ pub(crate) struct Lab {
     pub(crate) loader: bool,
     /// Bench 4's PTO's limiter, an index into `Limiter::ALL`.
     pub(crate) limiter: usize,
+    /// Bench 4's car's box.
+    pub(crate) gearing: Gearing,
     pub(crate) scene: (MachineKind, usize),
     /// Bench 3's station (the four starts, then the e-axle) and its accelerator, tenths (−10 to 10).
     pub(crate) motor_station: usize,
@@ -223,6 +228,7 @@ impl Lab {
             dyno_load: 10,
             loader: false,
             limiter: 0,
+            gearing: Gearing::Automatic,
             scene: (Self::FIRST_SCENE, 1),
             motor_station: 0,
             demand: 10,
@@ -266,7 +272,7 @@ impl Lab {
                     let dyno = if self.loader { Tractor::loader(load) } else { Tractor::new(load) };
                     dyno.map(|t| Rig::Tractor(Box::new(t)))
                 }
-                n => stations::build_drive(n, self.diff, self.limiter()),
+                n => stations::build_drive(n, self.diff, self.limiter(), self.gearing),
             },
             5 => stations::build_storage(self.storage_station, self.crank_cold, self.braking),
             _ => self.scene.0.build(self.scene.1).map(|s| Rig::Scene(Box::new(s))),

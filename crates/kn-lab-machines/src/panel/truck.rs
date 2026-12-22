@@ -4,6 +4,7 @@ use kn_couple_machines::ClutchState;
 use kn_drivetrain::gearbox::Synchro;
 use kn_drivetrain::shaft::Whirling;
 use kn_stress::machines::artic::{Artic, Phase, place};
+use kn_stress::machines::car::{CarRig, Lever};
 use kn_stress::machines::truck::{NAMES, TruckReading, TruckRig};
 
 use crate::palette::Tone;
@@ -86,6 +87,47 @@ pub(super) fn truck_lines(t: &TruckRig) -> Vec<(String, Tone)> {
             },
         ),
         brake_line(&r),
+    ]
+}
+
+/// Bench 4's car and its box.
+pub(super) fn car_lines(c: &CarRig) -> Vec<(String, Tone)> {
+    let r = c.reading();
+    let gear = r.gear.map_or_else(|| format!("ratio {:.2}", r.ratio), |g| format!("gear {g}, ratio {:.2}", r.ratio));
+    let lever = match (c.lever(), r.parked) {
+        (Lever::Park, true) => "in park, its pawl home",
+        (Lever::Park, false) => "in park, no pawl home",
+        (Lever::Drive, _) => "in drive",
+    };
+    vec![
+        (
+            format!(
+                "bench 4, a car with a {}: {:.0} km/h on a {:.0} % hill",
+                c.gearing().name(),
+                r.road,
+                100.0 * r.hill
+            ),
+            Tone::Plain,
+        ),
+        (
+            format!(
+                "engine {:.0} rpm, box in {:.0} rpm{}, accelerator {:.0} %, {:.0} g of fuel",
+                r.rpm.0,
+                r.rpm.1,
+                if r.locked { ", converter locked up" } else { "" },
+                100.0 * c.accelerator(),
+                r.fuel
+            ),
+            if r.locked { Tone::Good } else { Tone::Plain },
+        ),
+        (
+            format!("{lever}; {gear}{}", if r.changing { ", changing" } else { "" }),
+            if r.changing { Tone::Busy } else { Tone::Plain },
+        ),
+        (
+            format!("pushed with {:.0} N, tyres {:.0} % faster than the road", r.push, 100.0 * r.spin.max(0.0)),
+            if r.spin > 0.2 { Tone::Bad } else { Tone::Plain },
+        ),
     ]
 }
 

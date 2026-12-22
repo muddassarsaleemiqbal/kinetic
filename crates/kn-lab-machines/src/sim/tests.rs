@@ -309,6 +309,19 @@ fn bench_fours_truck_goes_by_its_keys() {
     let Rig::Artic(a) = &lab.rig else { unreachable!() };
     assert!(a.reading().road > 15.0 && a.reading().changes > 1, "{:?}", a.reading());
     assert!(lab.act(Act::NextStation));
+    lab.build();
+    for name in ["automatic", "twin clutch", "belt"] {
+        let Rig::Car(c) = &lab.rig else { panic!("the sixth station is the car") };
+        assert!(c.gearing().name().contains(name), "{}", c.gearing().name());
+        assert!(!lab.act(Act::Start) && lab.note == "in drive");
+        (0..5).for_each(|_| assert!(!lab.act(Act::LoadUp)));
+        run(&mut lab, 240);
+        let Rig::Car(c) = &lab.rig else { unreachable!() };
+        assert!(c.reading().road > 20.0, "{:?}", c.reading());
+        assert!(lab.act(Act::ShiftUp));
+        lab.build();
+    }
+    assert!(lab.act(Act::NextStation));
     assert_eq!(lab.drive_station, 0, "round to the dyno");
 }
 

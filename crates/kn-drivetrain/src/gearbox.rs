@@ -1,6 +1,7 @@
 //! Gears and gearboxes (`machines-drivetrain.md` §4, §5.2): fixed stages and planetary sets as ratio couplings with
 //! their mesh losses, and the stepped gearbox families whose engaged ratios are rows.
 
+mod automatic;
 mod compound;
 mod cvt;
 mod dct;
@@ -13,6 +14,7 @@ mod strength;
 mod synchro;
 mod tooth;
 
+pub use automatic::{Automatic, AutomaticShafts, AutomaticSpec, Ratio};
 pub use compound::{CompoundBox, CompoundSpec};
 pub use cvt::{Cvt, CvtSpec};
 pub use dct::{Dct, DctSpec};
