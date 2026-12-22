@@ -243,7 +243,6 @@ fn starts(stand: &Stand, cranked: bool) -> Vec<String> {
         };
         out.push(format!("{}: {went}", aid.name()));
     }
-    out.push("the engine lights without its plugs on colder days than a real one does (ENG-02, #115)".to_owned());
     out
 }
 

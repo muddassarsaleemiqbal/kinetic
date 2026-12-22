@@ -116,14 +116,17 @@ fn start(t: f64, glow: bool, stall: f64) -> f64 {
 }
 
 #[test]
-fn eng_02_cold_it_starts_only_with_a_sound_battery() {
-    // ENG-02's start: a sound starter (600 N·m warm; its battery gives 75 % at −20 °C) starts the four at −20 °C; a
-    // weak one (300 N·m) cannot carry the cold oil past a compression, glow plugs or not. In this model the plugs
-    // decide nothing (decisions §222): at −20 °C it ignites without them, and colder still only cranking fails.
+fn eng_02_cold_it_starts_only_with_its_plugs_and_a_sound_battery() {
+    // ENG-02's start: a sound starter (600 N·m warm; its battery gives 75 % at −20 °C) starts the four at −20 °C on its glow plugs
+    // and not without; a weak one (300 N·m) cannot carry the cold oil past a compression, plugs or not. By itself it starts down
+    // to freezing, where Laget, Pacaud and Perrin (2009, §7.1) found a direct-injection diesel to need its plugs.
     let warm = start(293.15, false, 600.0);
-    let sound = start(253.15, false, 450.0);
-    let weak = (start(253.15, false, 300.0), start(253.15, true, 300.0));
-    println!("20 °C {warm:.0} rpm; −20 °C sound battery {sound:.0}, weak {:.0} / {:.0} with plugs", weak.0, weak.1);
-    assert!(warm > 700.0 && sound > 700.0, "does not start");
-    assert!(weak.0 < 100.0 && weak.1 < 100.0, "a weak battery starts it");
+    let bare = [273.15, 263.15, 253.15].map(|t| start(t, false, 450.0));
+    let glowing = start(253.15, true, 450.0);
+    let weak = start(253.15, true, 300.0);
+    println!(
+        "20 °C {warm:.0} rpm; bare at 0, −10 and −20 °C {bare:.0?}; with plugs {glowing:.0}, a weak battery {weak:.0}"
+    );
+    assert!(warm > 700.0 && bare[0] > 700.0 && glowing > 700.0, "does not start");
+    assert!(bare[1] < 400.0 && bare[2] < 400.0 && weak < 100.0, "starts without its plugs or its battery");
 }

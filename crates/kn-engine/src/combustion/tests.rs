@@ -169,3 +169,27 @@ fn eng_09_the_events_cycle_does_the_crank_angle_models_work() {
         assert!((c.p_max / most - 1.0).abs() < 0.03, "{} Pa against {most}", c.p_max);
     }
 }
+
+/// A 2.0 l diesel, 85 by 88 mm, cranked at 170 rpm in a cylinder soaked at −20 °C, its intake closed 17° past the bottom
+/// (Laget, Pacaud and Perrin, *Oil & Gas Science and Technology* 64(3), 2009, Table 1 and Fig. 6): their §4.1 has 587 K at the
+/// top at a compression ratio of 17 and 555 K at 13.7, and 0.35 MPa less for what leaks past the rings. Unmatched: 24 K less for
+/// the leak, for 12 here; and the pressures they measured, 28 bar at 17, which their sensors' drift leaves in doubt.
+#[test]
+fn a_cold_cranked_cylinder_is_as_warm_as_a_measured_one() {
+    let timing = Timing { ivc_after_bdc: 17f64.to_radians(), ..Timing::four_stroke() };
+    let cranked = |ratio: f64, leak: f64| {
+        let [bore, stroke, rod] = [0.085, 0.088, 0.145].map(Meters::new);
+        let g = Geometry::new(bore, stroke, rod, ratio, 4, Cycle::FourStroke).unwrap();
+        let table = Table::new(&g, timing);
+        let e = Surroundings { wall: 253.15, ..env(&g, 170.0, true, leak * g.bore) };
+        let (mut p, mut w) = (vec![0.0; POINTS], vec![0.0; POINTS]);
+        let m = 1.013e5 * table.volume[0] / (gas::R * 253.15);
+        let mut c = Closed::trap(&table, m, 253.15, &mut p, &mut w);
+        c.advance(&table, EVO, Burn::None, 0.0, &e, &mut p, &mut w);
+        (c.t_max, c.p_max / 1e5)
+    };
+    let [(high, whole), (low, _), (_, tight)] = [(17.0, 3e-6), (13.7, 3e-6), (17.0, 0.0)].map(|(r, l)| cranked(r, l));
+    println!("{high:.0} K, {low:.0} K, {whole:.1} bar of {tight:.1}");
+    assert!((high - 587.0).abs() < 6.0 && (low - 555.0).abs() < 6.0, "{high} {low}");
+    assert!((tight - whole - 3.5).abs() < 0.7, "{}", tight - whole);
+}

@@ -100,13 +100,13 @@ mod tests {
         Aid::ALL.map(|of| stand.readings().find(|(aid, ..)| *aid == of).unwrap().2)
     }
 
-    /// At −18 °C (ENG-02's morning) every engine starts, the one with its jacket warm the soonest, as its films are thin;
-    /// at −36 °C the cold oil holds the other two fast, and it alone starts. (At −30 °C the starter's own cold copper, a fifth
-    /// less in its resistance, still tears the one with no plugs to feed loose.)
+    /// At −18 °C (ENG-02's morning) the engine with no aid only cranks; the two with plugs start, the one with its jacket warm the
+    /// sooner, as its films are thin. At −36 °C the cold oil holds the first two fast, and it alone starts.
     #[test]
     fn a_warm_jacket_starts_where_cold_oil_holds_the_others() {
-        let [bare, glow, jacket] = cranked(-18.0).map(Option::unwrap);
-        assert!(jacket < bare && jacket < glow && glow < 2.0, "{bare} {glow} {jacket} s");
+        let [bare, glow, jacket] = cranked(-18.0);
+        assert!(bare.is_none(), "started bare after {bare:?} s");
+        assert!(jacket.unwrap() < glow.unwrap() && glow.unwrap() < 2.0, "{glow:?} {jacket:?} s");
         let [bare, glow, jacket] = cranked(-36.0);
         assert!(bare.is_none() && glow.is_none() && jacket.is_some(), "{bare:?} {glow:?} {jacket:?}");
     }

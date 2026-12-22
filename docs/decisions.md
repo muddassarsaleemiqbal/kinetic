@@ -25912,3 +25912,33 @@ at 2.6 and 17.9 bar, and blows at 10 °C.
 
 **Left.** R-1234yf (its table differs by a few per cent), variable displacement, liquid drawn into the compressor, oil lost with the gas, the clutch's slip on a low battery, and a heat pump. The coach's roof unit
 and the cold box can use the same crate.
+
+## 776. A cranked diesel's charge is as cold as a measured one's, so its plugs decide (ENG-02, issue #115, closes §246) (2026-12-22)
+
+**Context.** §246 left the glow plugs deciding nothing at −20 °C until a cranked engine's compression could be read somewhere. Laget,
+Pacaud and Perrin (*Oil & Gas Science and Technology* 64(3), 2009, 407–429, open) cranked a 2.0 l direct-injection diesel at −20 °C
+and 170 rpm, and give 587 K at the top of its compression at a ratio of 17 and 555 K at 13.7. The engine here made 685 and 640.
+
+**Decision.** Woschni's gas velocity goes as the piston's, so a slow crank lost next to no heat. The cylinder now loses it by at least
+7 m/s, joined to Woschni's by the fourth power. It is a fit and not a velocity anyone measured: they raised Woschni's own constant
+to 5 for the same reason, and found the crevices' surface to count besides. One number meets both compression ratios and leaves
+the leak's share of the pressure at 3.4 bar, for their 3.5.
+
+**Rejected.** Huber, Woschni and Zeilinger's low-load term: known here only from memory, and 80 K short as I remember it.
+
+**Effect.** 586 and 555 K. The 4.5 l four starts bare down to 0 °C, on its plugs down to −25 °C on a strong starter, and at −20 °C
+not without them, as ENG-02 asks. On the cold bench two batteries turn its 15W-40 at 80 rpm at −25 °C, too slow to light at all. No
+running case moved out of its bounds. **Left.** The pressures they measured, 28 bar in the first turn against 36 here, by
+sensors they say drift; the plug as a hot spot, still a 150 K lift of the whole charge.
+
+## 777. The knock limit of a measured engine (ENG-03, issue #115, closes §245) (2026-12-22)
+
+**Context.** §245 left Douaud and Eyzat's delay as published, 10° late against a limit only recalled. Mirzaeian (doctoral thesis,
+Politecnico di Torino, 29th cycle, p. 61, open) gives one: a 1.4 l turbocharged, port-injected four, 9.8 to 1, on 95 RON at 3,000 rpm
+and 20 bar burns half its charge by 33° past the top, limited by knock.
+
+**Decision.** The delay is 1.7 times the published one, which puts that engine, built here, at 33.5° and 19.6 bar. As published it
+could not make 20 bar at all: its limit fell back as fast as its boost rose.
+
+**Effect.** The 2.0 l four's limits are 10.5° before the top on 98 RON and 3.5° on 87, 7° apart (ENG-03 asks 6). **Left.** That engine ran
+somewhat rich there and the thesis does not say how rich, so part of the 1.7 is its fuel's cooling.

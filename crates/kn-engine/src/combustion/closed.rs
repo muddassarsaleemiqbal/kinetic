@@ -30,6 +30,13 @@ use crate::gas;
 const SLOWEST: f64 = 5.0;
 /// Woschni's velocity coefficient on mean piston speed, compression and expansion.
 const C1: f64 = 2.28;
+/// The velocity a slowly cranked cylinder loses its heat by, m/s. Woschni's falls away with the piston's, and by it alone a
+/// cranked engine compresses its charge 80 K too hot. Fitted, not measured as a velocity: it stands for the swirl, the crevices
+/// and the bare head too. With it a 2.0 l diesel at 170 rpm and −20 °C reaches 584 and 554 K at compression ratios of 17 and
+/// 13.7, for the 587 and 555 K that Laget, Pacaud and Perrin give (*Oil & Gas Science and Technology* 64(3), 2009, 407–429, §4.1:
+/// a model fitted to their own cranked engine's pressures). It joins Woschni's by the fourth power, so that it adds under half a
+/// percent in an engine at work.
+const STILL: f64 = 7.0;
 /// Woschni's combustion term, m/(s·K).
 const C2: f64 = 3.24e-3;
 
@@ -201,7 +208,9 @@ impl Closed {
         // Woschni, semi-implicit over the step.
         let p_mot = self.p_ivc * at(&table.motored, i);
         let c2 = if fired { C2 * env.swept * self.t_ivc / (self.p_ivc * at(&table.volume, 0)) } else { 0.0 };
-        let w = (C1 * env.piston_speed + c2 * (p0 - p_mot)).max(0.1);
+        let moved = C1 * env.piston_speed;
+        let moved = det::sqrt(det::sqrt(moved * moved * moved * moved + STILL * STILL * STILL * STILL));
+        let w = (moved + c2 * (p0 - p_mot)).max(0.1);
         let h = env.woschni * det::exp(0.8 * det::ln(1e-3 * p0 * w) - 0.55 * det::ln(t));
         let ha = h * at(&table.area, i) * dt;
         let q_wall = ha * (t - env.wall) / (1.0 + ha / (m * gas::cv(t)));

@@ -28,10 +28,20 @@ pub fn diesel_delay(p: f64, t: f64) -> f64 {
     0.44e-3 * det::pow((p / ATM).max(1e-3), -1.19) * det::exp(4650.0 / t.max(50.0))
 }
 
-/// Douaud and Eyzat's end-gas autoignition delay for octane `ron` at `p` (Pa) and end-gas `t` (K), s.
+/// How much longer today's end gas holds than Douaud and Eyzat's, which they fitted to one research engine in 1978. Set so that a
+/// 1.4 l turbocharged, port-injected four on 95 RON at 3,000 rpm and 20 bar has half its charge burnt 33° past the top at its
+/// knock limit, as measured (Mirzaeian, doctoral thesis, Politecnico di Torino, 29th cycle, p. 61: fixed cams, 50 °C charge). Its own
+/// mixture there, somewhat rich, is not given, so some of this is the fuel's cooling.
+const LATER: f64 = 1.7;
+
+/// Douaud and Eyzat's end-gas autoignition delay for octane `ron` at `p` (Pa) and end-gas `t` (K), [`LATER`] times over, s.
 #[must_use]
 pub fn end_gas_delay(p: f64, t: f64, ron: f64) -> f64 {
-    17.68e-3 * det::pow(ron / 100.0, 3.402) * det::pow((p / ATM).max(1e-3), -1.7) * det::exp(3800.0 / t.max(50.0))
+    LATER
+        * 17.68e-3
+        * det::pow(ron / 100.0, 3.402)
+        * det::pow((p / ATM).max(1e-3), -1.7)
+        * det::exp(3800.0 / t.max(50.0))
 }
 
 /// A Wiebe burn: start, duration and shape.

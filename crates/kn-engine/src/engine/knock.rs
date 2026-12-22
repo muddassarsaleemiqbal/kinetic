@@ -71,13 +71,20 @@ pub(super) fn petrol(ron: f64, advance: f64, control: bool, limit: f64) -> Engin
 /// Full throttle at `rpm` held by the dyno for `settle` s, then `measure` s: the share of cycles that knocked while
 /// measuring, the brake torque, N·m, and the engine.
 fn wot(spec: EngineSpec, rpm: f64, settle: u32, measure: u32) -> (f64, f64, Engine) {
+    wot_on(spec, rpm, (settle, measure), 293.15)
+}
+
+/// [`wot`] on a day of `day` K.
+fn wot_on(spec: EngineSpec, rpm: f64, (settle, measure): (u32, u32), day: f64) -> (f64, f64, Engine) {
     let omega = rpm * PI / 30.0;
     let mut e = Engine::new(spec, 0.0, 101_325.0, 293.15, 363.15).unwrap();
     let mut theta = 0.0;
     let (steps, start) = (240 * (settle + measure), 240 * settle);
     let (mut cycles, mut knocks, mut torque) = (0, 0, 0.0);
     for k in 0..steps {
-        let out = e.step(&Inputs::warm(theta, omega, DT, 1.0));
+        let mut i = Inputs::warm(theta, omega, DT, 1.0);
+        i.t_ambient = day;
+        let out = e.step(&i);
         theta += omega * DT;
         if k == start {
             (cycles, knocks) = (e.books.cycles, e.books.knocks);
@@ -143,4 +150,29 @@ fn eng_03_the_ecu_retards_knock_away() {
     assert!(first > 0.1, "{first}");
     assert!(last < 0.1, "{last}");
     assert!((spark - limit).abs() < 3.0, "spark {spark}° against KLSA {limit}°");
+}
+
+/// A 1.4 l turbocharged, port-injected four (72 × 84 mm, 9.8 to 1, fixed cams) on 95 RON at 3,000 rpm and 20 bar of mean
+/// effective pressure, its charge cooled to 50 °C, has half its charge burnt 33° past the top at its knock limit (Mirzaeian,
+/// Politecnico di Torino, 29th cycle, p. 61). Its boost there is at most 0.8 bar over the air; its fuel's excess is not given.
+#[test]
+fn eng_03_a_measured_engines_knock_limit() {
+    let geometry =
+        Geometry::new(Meters::new(0.072), Meters::new(0.084), Meters::new(0.129), 9.8, 4, Cycle::FourStroke).unwrap();
+    // The spark's advance to where half is burnt: `x = 1 − e^(−5 (θ / Δθ)³)`, 55° long.
+    let half = 55.0 * kn_math::det::pow(2.0_f64.ln() / 5.0, 1.0 / 3.0);
+    let mut limit = None;
+    for k in 0..25_u32 {
+        let advance = -20.0 + f64::from(k);
+        let mut spec = EngineSpec { geometry, breathing: 1.0, ..petrol(95.0, advance, false, 1.9e5) };
+        spec.air.throttle = 4.0e-3;
+        let (share, torque, e) = wot_on(spec, 3000.0, (4, 1), 305.0);
+        if share > 0.0 {
+            break;
+        }
+        limit = Some((half - advance, torque * PI / geometry.swept() / 1e5, e.air.p_boost / 1e5, e.air.t_intake));
+    }
+    let (burnt, bmep, boost, charge) = limit.unwrap();
+    println!("half burnt {burnt:.1}° past the top at {bmep:.1} bar, {boost:.2} bar of boost at {charge:.0} K");
+    assert!((burnt - 33.0).abs() < 2.5 && (bmep - 20.0).abs() < 1.0 && (charge - 323.0).abs() < 6.0);
 }
