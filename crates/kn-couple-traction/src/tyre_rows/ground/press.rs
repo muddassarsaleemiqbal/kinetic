@@ -176,7 +176,6 @@ impl GroundTyre {
     /// Sets the rows for the coming step from what lies under the patch on `ground`. False where the wheel is gone or
     /// the world refused a row.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
-        self.far = None;
         let wheel = self.tyre.wheel;
         let (Some(pose), Some((v, w))) = (world.pose(wheel), world.velocity(wheel)) else { return false };
         let centre = pose.position;
@@ -270,7 +269,7 @@ impl GroundTyre {
             (f64::INFINITY, 0.0)
         };
         let resist = resist + self.cover(ground, (ahead, right), (found.water_depth, v.dot(forward)));
-        self.stood = onto.is_some().then_some(depth);
+        (self.far, self.stood) = (None, onto.is_some().then_some(depth));
         let (over, ledge) = (trodden(&points), ledge.is_some());
         self.found = Some(Found { sample: found, query, plane, datum, over, cap, ledge });
         // The compaction resists along the ground.
