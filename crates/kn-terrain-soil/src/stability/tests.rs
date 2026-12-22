@@ -2,7 +2,7 @@
 
 use kn_units::{Pascals, PascalsPerMeter, Radians};
 
-use super::{Slice, Slip, culmann_height, tension_crack_depth};
+use super::{Slice, Slip, culmann_height, flooded_crack, tension_crack_depth};
 
 fn deg(d: f64) -> Radians {
     Radians::new(d.to_radians())
@@ -18,6 +18,8 @@ fn culmanns_height_matches_its_hand_calculation() {
     assert!((sixty - 7.729_841_154_434_209).abs() < 1e-9 * 7.73);
     // A vertical face stands twice as high as the tension crack is deep.
     assert!((tension_crack_depth(c, phi, g).value() - 1.586_831_118_602_349_4).abs() < 1e-9 * 1.59);
+    // With no friction a flooded crack leaves 8 c / (3 γ + γ_w) = 1.253,8 m of its 2.222,2, 0.564,2.
+    assert!((flooded_crack(deg(0.0), g) - 0.564_204).abs() < 1e-6);
     // A face no steeper than the friction angle stands at any height.
     assert!(culmann_height(c, phi, g, deg(20.0)).is_none());
 }

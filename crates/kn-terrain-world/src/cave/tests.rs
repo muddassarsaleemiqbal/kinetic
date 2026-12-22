@@ -122,9 +122,10 @@ fn caving_gives_the_same_ground_on_one_thread_and_on_ten() {
 }
 
 /// A metre of loam stands by its own 5 kPa and 28°, `(4c/γ) tan(45° + φ/2)` of which is 1.94 m, and wet through, at Wong's 1.38 kPa and 38°, by 0.66 m: it
-/// comes down. A shower's 0.3 m of wet over dry loam leaves it 3.9 kPa on the mean, 1.5 m, and it stands.
+/// comes down. A shower's 0.3 m of wet over dry loam leaves it 3.9 kPa on the mean, 1.5 m, and it stands,
+/// until rain that no longer soaks in runs into the cracks behind its edge: full of water they leave it 0.42 of that, 0.65 m.
 #[test]
-fn a_loam_trench_stands_a_shower_and_falls_in_soaked_ground() {
+fn a_loam_trench_stands_a_shower_and_falls_in_a_downpour() {
     let loam = || MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 5 * PER_METER)]));
     let wet = 166;
     assert_eq!(settle(&mut dug(loam(), 1)), 0);
@@ -134,6 +135,10 @@ fn a_loam_trench_stands_a_shower_and_falls_in_soaked_ground() {
     }
     assert!(showered.unstable_count() > 0);
     assert_eq!(settle(&mut showered), 0);
+    for (x, z) in (-24..32).flat_map(|x| (-44..44).map(move |z| (x, z))) {
+        showered.set_ground(CellPos::new(x, z), 255, Depths::default());
+    }
+    assert!(settle(&mut showered) > 0);
     assert!(settle(&mut dug(loam().with_moisture(wet), 1)) > 0);
 }
 

@@ -25486,3 +25486,11 @@ AW5's propeller held its speed by a rule that moved the pitch 0.01 rad/s for eac
 - The hub's sizes, the valve's opening and the 275 psi pump are a light single's, estimates.
 
 **Checks,** by hand: 654 N·m on the hub is 1.391 MPa; half open it turns the blades 0.0987 rad/s coarse and 0.163 fine; without oil one hub ends on its fine stop, the other feathered.
+
+## 755. A downpour fills the crack behind a trench's edge (plan 1.08, `terrain.md` §4.3)
+
+- Soil behind a cut's edge cracks as deep as half the face (Terzaghi), and the depth of that crack was built with nothing reading it. Once rain runs off the crest, its topsoil's pores 97 % full and not frozen, the crack stands full and its water pushes the wedge out: `kn_terrain_soil::flooded_crack`.
+- It leaves the face `2 / (3 + (γ_w/γ) tan²(45° + φ/2))` of its height: 0.56 with no friction, 0.42 at 31°. A metre of loam stands a shower and comes down in a downpour, which is when trenches kill.
+- The balance is taken on the dry face's own plane. The plane the water makes worst is a little flatter and would take a few per cent more.
+- A dry crack takes nothing off: a cut fresh from a bucket has not cracked, and the ground keeps no age.
+- A crack's push on a shoring plate, and on a slip under a load beside the cut, is not counted.

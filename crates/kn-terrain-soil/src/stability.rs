@@ -7,5 +7,5 @@ mod slip;
 #[cfg(test)]
 mod tests;
 
-pub use face::{culmann_height, tension_crack_depth};
+pub use face::{culmann_height, flooded_crack, tension_crack_depth};
 pub use slip::{Slice, Slip};

@@ -7,7 +7,7 @@
 
 use rayon::prelude::*;
 
-use kn_terrain_soil::{SoilKind, buoyant_density, saturated_density};
+use kn_terrain_soil::{SoilKind, buoyant_density, flooded_crack, saturated_density};
 use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 
 use crate::cave::face::{GRAVITY, stable_height, stands};
@@ -15,6 +15,10 @@ use crate::cave::shore::{Shore, toe_height};
 use crate::coord::{CELL, CellPos, DIRS, PATCH_CELLS, PatchKey, UNIT};
 use crate::relax::{SETTLE, floor_u64, loose_units};
 use crate::world::{Held, World};
+
+/// The moisture byte from which rain runs off a crest, and into the crack behind it: all but 3 % of its pores full, the step its faces are
+/// looked at again on.
+const POURING: u8 = 248;
 
 /// How far a crest looks for its toe: eight cells, 1 m (`terrain.md` §4.3, `MARCH`).
 pub const MARCH: i64 = 8;
@@ -72,13 +76,21 @@ fn holds() -> Holds {
 /// A crest as the water and the frost in it leave it.
 struct Weathered {
     held: Held,
-    /// Its unit weight, N/m³.
+    /// Its unit weight, N/m³, and whether rain runs off it.
     gamma: f64,
+    pours: bool,
+}
+
+/// Whether rain runs off the crest at `cell` and into the crack behind it: over open water, and on ground that is not frozen.
+fn pours(world: &World, cell: CellPos) -> bool {
+    let state = world.condition(cell);
+    world.moisture(cell) >= POURING && world.flooded(cell) <= 0.0 && state.frozen <= state.thawed
 }
 
 impl Weathered {
     fn of(world: &World, cell: CellPos, kind: SoilKind) -> Self {
-        Self { held: world.held(cell, kind), gamma: kind.params().bank_density.value() * GRAVITY }
+        let gamma = kind.params().bank_density.value() * GRAVITY;
+        Self { held: world.held(cell, kind), gamma, pours: pours(world, cell) }
     }
 
     /// The same `high` units over a `toe` that open water stands on, or has just left; none where none has.
@@ -93,7 +105,8 @@ impl Weathered {
         let weight = dry * kind.params().bank_density.value()
             + full * saturated_density(kind).value()
             + under * buoyant_density(kind).value();
-        Some(Self { held: world.held_over(cell, kind, dry), gamma: weight / metres * GRAVITY })
+        let gamma = weight / metres * GRAVITY;
+        Some(Self { held: world.held_over(cell, kind, dry), gamma, pours: pours(world, cell) })
     }
 
     /// The height, 40 µm units, that it holds over a `run`, m, down a face `high` units; `high` itself where that stands.
@@ -101,6 +114,8 @@ impl Weathered {
         let metres = high * UNIT.value();
         let (cohesion, rubs) = self.held.mean([0.0, metres]);
         let gamma = PascalsPerMeter::new(self.gamma);
+        let cohesion =
+            if self.pours { cohesion * flooded_crack(Radians::new(libm::atan(rubs)), gamma) } else { cohesion };
         if stands((cohesion, rubs), self.gamma, [metres, run]) {
             return high;
         }
