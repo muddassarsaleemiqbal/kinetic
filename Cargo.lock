@@ -3746,6 +3746,7 @@ dependencies = [
  "kn-net-dc",
  "kn-net-fluid",
  "kn-net-heat",
+ "kn-net-protection",
  "kn-physics",
  "kn-storage",
  "kn-units",

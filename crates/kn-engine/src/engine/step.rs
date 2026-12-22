@@ -36,6 +36,9 @@ const REST: f64 = 5.0;
 /// The time constant of a cylinder's leak-down at rest, s (an estimate: a warm engine's compression leaks away over
 /// about a second).
 const LEAK_DOWN: f64 = 0.5;
+/// The oil a cylinder's valve guides pass on a bar of vacuum for each new set's leak past a new set, kg/s (estimate: seals worn to
+/// ten times theirs in every cylinder of a four cost it half a litre in an hour on the overrun).
+const GUIDES: f64 = 4e-6;
 /// The time constant the exhaust's mean-value flow and temperature follow the cycles with, s.
 const EXHAUST_LAG: f64 = 0.03;
 
@@ -50,7 +53,7 @@ pub struct Engine {
     pub air: AirState,
     /// The turbocharger's bearings and seals, if it has one.
     pub shaft: Shaft,
-    cylinders: Vec<Cylinder>,
+    pub(super) cylinders: Vec<Cylinder>,
     /// The pistons' inertia and the block's balance.
     pub balance: Balance,
     /// The governor's speed sensor.
@@ -223,6 +226,8 @@ impl Engine {
         let friction = fric(self, w);
         let damping = ((fric(self, w + 0.1) - fric(self, w - 0.1)) / 0.2).max(0.0);
         let hold = self.friction_magnitude(0.0, mu, film);
+        let wet = self.step_water(i);
+        self.made.steam += wet.steam;
         let gone = self.leaked.map(|kg| kg / dt.max(1e-9));
         let (q_coolant, q_oil) = self.step_heat(i, friction * w, film);
         self.books.shaft += gas * span;
@@ -234,9 +239,9 @@ impl Engine {
         self.t_exhaust += (self.t_cycle - self.t_exhaust) * ex;
         let rate = self.spec.geometry.count() * self.last_fuel * w.max(0.0) / self.table.period;
         self.fuel_rate += (rate - self.fuel_rate) * ex;
-        self.made.blue += 0.5 * oil_lost * dt;
+        self.made.blue += 0.5 * oil_lost * dt + self.guides(i.p_ambient, w) * dt;
         let emissions = self.emissions(dt, ex);
-        Outputs {
+        let out = Outputs {
             torque: gas + inertia - friction - blower + damping * w,
             damping,
             hold,
@@ -254,8 +259,22 @@ impl Engine {
             blowby: gone[0],
             fuel_asked: self.spec.geometry.count() * self.asked * w.max(0.0) / self.table.period,
             oil_lost,
+            coolant: wet.coolant,
+            locked: wet.locked.is_some(),
             emissions,
+        };
+        match wet.locked {
+            // A piston on water stops the crank within the step, whatever else turns it.
+            Some(hold) => Outputs { torque: 0.0, damping: 100.0 * self.spec.inertia / dt.max(1e-9), hold, ..out },
+            None => out,
         }
+    }
+
+    /// The oil that worn valve stem seals let down on the manifold's vacuum at `omega`, kg/s.
+    fn guides(&self, p_ambient: f64, omega: f64) -> f64 {
+        let vacuum = (p_ambient - self.air.p_intake).max(0.0) / 1e5;
+        let worn: f64 = self.cylinders.iter().map(|c| (c.condition.seals - 1.0).max(0.0)).sum();
+        if omega > REST { GUIDES * worn * det::sqrt(vacuum) } else { 0.0 }
     }
 
     /// The step's exhaust after the turbine, with the smoke smoothed by `ex`.
@@ -264,8 +283,10 @@ impl Engine {
         let a = &self.air;
         let flow = a.flow_out.max(0.0);
         let drop = if flow > 1e-6 { a.power_turbine / (flow * CP_EXHAUST) } else { 0.0 };
-        let temperature = (self.t_exhaust - drop).max(200.0);
         let rate = |kg: f64| kg / dt.max(1e-9);
+        self.smoke.steam += (rate(m.steam) - self.smoke.steam) * ex;
+        let hot = (self.t_exhaust - drop).max(200.0);
+        let temperature = hot - Self::quenched(self.smoke.steam, (flow, CP_EXHAUST, hot));
         let white = if temperature < WHITE { rate(m.unburnt) } else { 0.0 };
         self.smoke.black += (rate(m.soot) - self.smoke.black) * ex;
         self.smoke.white += (white - self.smoke.white) * ex;
@@ -280,6 +301,7 @@ impl Engine {
             black: self.smoke.black,
             white: self.smoke.white,
             blue: self.smoke.blue,
+            steam: self.smoke.steam,
         }
     }
 

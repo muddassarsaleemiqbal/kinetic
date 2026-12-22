@@ -76,3 +76,38 @@ fn a_dozer_bogs_to_its_belly_in_mud_and_drives_on() {
     assert!(belly > 10e3, "{belly}");
     assert!((r.speed - 0.6).abs() < 0.03, "{r:?}");
 }
+
+/// The rubber-belted tractor turns under way as it is asked on loam, its belts holding on their dry drums. In mud, a run
+/// or two of the belt lays mud on them, and they pass `2 T₀ tanh(0.12 π / 2) = 16.8 kN` a side in the end: too little to
+/// turn it, and they slip.
+#[test]
+fn a_belted_tractor_slips_on_muddy_drums() {
+    let mut dry = Crawl::new(Machine::Tractor, Lie::Loam, Move::Turn).unwrap();
+    let mut mud = Crawl::new(Machine::Tractor, Lie::Mud, Move::Turn).unwrap();
+    let mut slipped = [0, 0];
+    for _ in 0..240 * 21 {
+        for (c, slipped) in [&mut dry, &mut mud].into_iter().zip(&mut slipped) {
+            c.step();
+            *slipped += u32::from(c.reading().sides.iter().any(|s| s.slips));
+        }
+    }
+    let (d, m) = (dry.reading().clone(), mud.reading().clone());
+    println!("dry {d:?}\nmud {m:?}\nslipped {slipped:?}");
+    assert!(slipped[0] == 0 && slipped[1] > 240, "{slipped:?}");
+    assert!((d.yaw - 0.15).abs() < 0.02 && m.yaw < 0.8 * d.yaw, "{} and {}", d.yaw, m.yaw);
+}
+
+/// With three quarters of its cords cut, its outer belt snaps as it turns the tractor on its spot, and drives no more
+/// until there is a new one on.
+#[test]
+fn a_cut_belt_snaps_when_it_is_pulled() {
+    let mut torn = Crawl::new(Machine::Tractor, Lie::Loam, Move::Pivot).unwrap();
+    (0..3).for_each(|_| assert!(torn.cut()));
+    run(&mut torn, 8);
+    let t = torn.reading();
+    println!("torn {t:?}");
+    assert!(t.sides[1].snapped && !t.sides[0].snapped && t.yaw < 0.2 && t.speed.abs() < 1.0, "{t:?}");
+    assert!(torn.refit());
+    torn.step();
+    assert!(!torn.reading().sides[1].snapped);
+}

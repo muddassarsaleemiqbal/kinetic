@@ -1,7 +1,7 @@
 //! LOD-13: a loaded pickup hauled up a grade, near by all the way and far and back. LV-10: its fuel cut at every tier.
 
 use kn_couple_lod::engine_at;
-use kn_lod_systems::{Archetype, Ring, StatAgent, StatWorld, Stranded};
+use kn_lod_systems::{Archetype, Puff, Ring, Rubbed, StatAgent, StatWorld, Stranded};
 use kn_math::DVec3;
 use kn_physics::Payload;
 use kn_units::{
@@ -43,6 +43,8 @@ impl Pickup {
             engine: Kelvin::new(345.0).unwrap(),
             odometer: Meters::new(0.0),
             hours: Seconds::new(0.0),
+            rubbed: Rubbed::default(),
+            puff: Puff::default(),
             wheel: Radians::new(0.0),
             gear: 0,
             breach: kn_lod_systems::Breach::default(),

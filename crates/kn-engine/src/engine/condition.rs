@@ -8,6 +8,8 @@
 //! - **Leaks:** holes out of the closed cylinder beside the rings' own gap: rings worn or broken (to the crankcase, with
 //!   their oil), valves that no longer seat (to the ports) and a failed gasket (to the water jacket). All take their gas
 //!   at the cylinder's own state, so compression, starting and power fall as they grow.
+//! - **Oil down the valve guides:** worn stem seals let it down on the manifold's vacuum, so a petrol engine smokes blue on the overrun.
+//! - **Water:** what a failed gasket lets into it, and what that does (`water`).
 //!
 //! What does it (each constant marked `estimate` is one; `docs/decisions.md` §608):
 //! - **Overheating.** The hottest of the gas-side walls must stay under about 400 °C in cast iron and 300 °C in aluminium (Heywood,
@@ -72,11 +74,28 @@ pub struct Condition {
     pub gasket: f64,
     /// How far knock has gone in breaking its ring lands, 0 to 1.
     pub lands: f64,
+    /// Its valve stems' seals' leak over a new set's: they let oil down the guides on the manifold's vacuum.
+    pub seals: f64,
+    /// The coolant that stands on its piston, kg.
+    pub pool: f64,
+    /// How much shorter its connecting rod is than it was built, bent, m.
+    pub rod: f64,
 }
 
 impl Default for Condition {
     fn default() -> Self {
-        Self { spark: true, injector: 1.0, spray: 1.0, rings: 1.0, valves: 0.0, gasket: 0.0, lands: 0.0 }
+        Self {
+            spark: true,
+            injector: 1.0,
+            spray: 1.0,
+            rings: 1.0,
+            valves: 0.0,
+            gasket: 0.0,
+            lands: 0.0,
+            seals: 1.0,
+            pool: 0.0,
+            rod: 0.0,
+        }
     }
 }
 

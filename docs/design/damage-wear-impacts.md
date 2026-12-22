@@ -238,7 +238,7 @@ Every window drawn on a body surface (`docs/catalogue/body.md`) simulates its ex
 | **Polycarbonate / stretched acrylic** (aircraft canopies, forestry/heavy cabs; 3–8 mm) | Impact energy $10\times$ glass (polycarbonate); flexural cracking in acrylic | Scratches, crazing haze, ductile bending (PC) or brittle crack line (acrylic) without dicing | Optical haze reduces clarity; structural cabin pressure/water seal holds until crack opens |
 
 > **As built (`decisions.md` §623).** `kn_couple_impact::Racked` reads a frame's lean and winding from the bodies its corners are on and
-> breaks its pane by them (`Glazing::rack`).
+> breaks its pane by them (`Glazing::rack`). Plastic panes bow or crack (`Kind::Polycarbonate`, `Kind::Acrylic`, §678).
 
 *Heated glazing:* A crack crossing a printed heating element severs traces proportionally to crack length, raising the
 element's resistance (or opening the circuit) in `kn-net-dc` — visible in cold weather as an un-defrosted band on the

@@ -4,10 +4,10 @@
 
 use kn_units::{
     Amps, Coulombs, CubicMeters, CubicMetersPerSecond, JoulesPerKelvin, JoulesPerKilogram, Kelvin,
-    KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, SquareMeters, Volts, WattsPerKelvin,
+    KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, Newtons, SquareMeters, Volts, WattsPerKelvin,
 };
 
-use super::{Against, Drive, Driver, EngineMap, StatAgent};
+use super::{Against, Drive, Driver, EngineMap, SmokeMap, StatAgent};
 
 /// What a statistical vehicle is.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +27,9 @@ pub struct Archetype {
     pub flywheel: KilogramMetersSquared,
     /// Its tyres' rolling-resistance coefficient.
     pub rolling: f64,
+    /// Its tyres' stiffness against slip along the road, N a unit of it: the driven ones', and all of them. `None` on what
+    /// has no treads to wear.
+    pub slip: Option<[Newtons; 2]>,
     /// Its drag coefficient times frontal area, from its built shape.
     pub drag_area: SquareMeters,
     /// Its driven wheels' rolling radius.
@@ -37,6 +40,8 @@ pub struct Archetype {
     pub efficiency: f64,
     /// Its engine's map.
     pub engine: EngineMap,
+    /// Its engine's black smoke, over the same grid. `None` for one that makes none worth seeing.
+    pub smoke: Option<SmokeMap>,
     /// The most its brakes decelerate it.
     pub braking: MetersPerSecondSquared,
     /// Its length, bumper to bumper.

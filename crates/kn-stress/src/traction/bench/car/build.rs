@@ -21,6 +21,8 @@ use super::driver::Bicycle;
 const DAMPED: f64 = 0.3;
 /// A corner's travel either way from where it stands, m.
 const TRAVEL: f64 = 0.12;
+/// The air's density at 15 °C and sea level, kg/m³ (ISO 2533).
+const AIR: f64 = 1.225;
 
 /// One corner.
 pub(super) struct Corner {
@@ -133,21 +135,29 @@ impl Car {
         }
     }
 
-    /// The driven wheels turned with `torque` between them, N·m, each with its half: an open differential.
+    /// The driven axles turned with `torque` between them, N·m, each wheel with half its axle's: open differentials.
     pub fn drive(&mut self, torque: f64) {
-        for (n, c) in self.corners.iter().enumerate() {
-            if (n < 2) == self.design.front_driven {
+        for (pair, share) in self.corners.chunks(2).zip(self.design.driven) {
+            for c in pair.iter().filter(|_| share > 0.0) {
                 // Rolling ahead turns a wheel back about its own `z`.
-                let torque = NewtonMeters::new(-0.5 * torque);
+                let torque = NewtonMeters::new(-0.5 * share * torque);
                 let drive = Drive::Torque { torque, damping: NewtonMeterSecondsPerRadian::new(0.0) };
                 self.world.set_joint_drive(c.hub, drive);
             }
         }
     }
 
+    /// Still air's drag on the body, `½ ρ C_d A v²` against its way, through its middle.
+    fn drag(&mut self) {
+        let (Some((v, _)), Some(pose)) = (self.world.velocity(self.body), self.world.pose(self.body)) else { return };
+        let force = v * (-0.5 * AIR * self.design.drag * v.length());
+        self.world.apply_force(self.body, force, pose.position);
+    }
+
     /// One step on the road each wheel stands on. False where a row could not be set.
     pub fn step<R: Road>(&mut self, road: impl Fn(&Tyre) -> R) -> bool {
         self.bars();
+        self.drag();
         let mut fine = true;
         for c in &mut self.corners {
             let under = road(&c.tyre);

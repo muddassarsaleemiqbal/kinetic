@@ -60,6 +60,16 @@ impl EngineMap {
     /// The fuel flow at speed `w` and torque `torque` (load held between none and the most).
     #[must_use]
     pub fn fuel(&self, w: RadiansPerSecond, torque: NewtonMeters) -> KilogramsPerSecond {
+        KilogramsPerSecond::new(self.read(&self.fuel, w, torque))
+    }
+
+    /// Whether `table` has a value at every point of its grid.
+    pub(super) fn fits(&self, table: &[f64]) -> bool {
+        table.len() == self.fuel.len()
+    }
+
+    /// `table`, laid out as its fuel flow is, at speed `w` and torque `torque`.
+    pub(super) fn read(&self, table: &[f64], w: RadiansPerSecond, torque: NewtonMeters) -> f64 {
         let (i, t) = self.place(w.value());
         let most = self.most(w).value();
         let load = if most > 0.0 { kn_math::det::clamp(torque.value() / most, 0.0, 1.0) } else { 0.0 };
@@ -67,10 +77,10 @@ impl EngineMap {
         let k = libm::floor(load * steps);
         let j = index(k).unwrap_or(0).min(self.loads - 2);
         let u = load * steps - count(j);
-        let at = |r: usize, c: usize| self.fuel.get(r * self.loads + c).copied().unwrap_or(0.0);
+        let at = |r: usize, c: usize| table.get(r * self.loads + c).copied().unwrap_or(0.0);
         let row = |r: usize| at(r, j) + (at(r, j + 1) - at(r, j)) * u;
         let next = (i + 1).min(self.speeds.len() - 1);
-        KilogramsPerSecond::new(row(i) + (row(next) - row(i)) * t)
+        row(i) + (row(next) - row(i)) * t
     }
 
     /// The interval of `w` in the speed axis and the fraction across it, held at the ends.

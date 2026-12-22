@@ -8,8 +8,8 @@
 use core::f64::consts::PI;
 
 use kn_couple_machines::{
-    Cooling, CoolingInputs, CoolingSpec, FuelInputs, FuelSpec, FuelSystem, LubeSpec, Lubrication, Outside, Service,
-    TankAir,
+    Cooling, CoolingInputs, CoolingSpec, ExhaustLine, FuelInputs, FuelSpec, FuelSystem, LubeSpec, Lubrication, Outside,
+    Service, TankAir,
 };
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
@@ -18,11 +18,14 @@ use kn_net::fluid::{DIESEL, HYDRAULIC_OIL};
 use kn_net::{Network, Settings};
 use kn_storage::tank::{Tank, TankSpec};
 use kn_units::{
-    CubicMeters, CubicMetersPerRadian, Kelvin, Kilograms, KilogramsPerCubicMeter, KilogramsPerSecond, Meters, Pascals,
-    RadiansPerSecond, Seconds, SquareMeters, SquareMetersPerSecond, Watts,
+    CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Kelvin, Kilograms, KilogramsPerCubicMeter,
+    KilogramsPerSecond, Meters, Pascals, RadiansPerSecond, Seconds, SquareMeters, SquareMetersPerSecond, Watts,
 };
 
 use super::specs::four_five;
+
+mod kinds;
+pub use kinds::Trouble;
 
 const DT: f64 = 1.0 / 240.0;
 /// Its rated speed, and where its governor is set, rad/s.
@@ -51,75 +54,9 @@ const WATER: f64 = 5.5e-3;
 /// The water that eats one injector away, m³ (estimate).
 const EATS: f64 = 50e-6;
 
-/// What can be made to go wrong.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Trouble {
-    /// Nothing.
-    None,
-    /// The belt that turns the water pump and the fan comes off.
-    Belt,
-    /// Chaff covers the radiator.
-    Chaff,
-    /// A hose splits.
-    Hose,
-    /// One cylinder's injector is dead.
-    Injector,
-    /// One cylinder's rings are worn out.
-    Rings,
-    /// The oil's line is cut.
-    Oil,
-    /// The turbocharger's shaft is worn out.
-    Turbo,
-    /// The fuel filter is clogged.
-    FuelFilter,
-    /// The machine stands on a slope with its tank low.
-    Slope,
-    /// The air filter's element is torn, in a dusty field.
-    Dust,
-    /// The tank is filled to its brim and its cap's valves are blocked.
-    Cap,
-    /// Water has got into the tank.
-    Water,
-}
-
-impl Trouble {
-    /// Every trouble, in the bench's order.
-    pub const ALL: [Self; 13] = [
-        Self::None,
-        Self::Belt,
-        Self::Chaff,
-        Self::Hose,
-        Self::Injector,
-        Self::Rings,
-        Self::Oil,
-        Self::Turbo,
-        Self::FuelFilter,
-        Self::Slope,
-        Self::Dust,
-        Self::Cap,
-        Self::Water,
-    ];
-
-    /// Its name.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::None => "nothing wrong",
-            Self::Belt => "the fan belt is off",
-            Self::Chaff => "chaff over the radiator",
-            Self::Hose => "a hose has split",
-            Self::Injector => "a dead injector",
-            Self::Rings => "worn rings in one cylinder",
-            Self::Oil => "the oil line is cut",
-            Self::Turbo => "the turbocharger's shaft is gone",
-            Self::FuelFilter => "a clogged fuel filter",
-            Self::Slope => "on a slope with a low tank",
-            Self::Dust => "a torn air filter in the dust",
-            Self::Cap => "a full tank with a blocked cap",
-            Self::Water => "water in the fuel",
-        }
-    }
-}
+/// Its exhaust at its rating, m³/s at 700 K, and the soot a full filter holds, g/L.
+const EXHAUST: f64 = 0.6;
+const FULL: f64 = 16.0;
 
 /// What a crash has broken of an engine's circuits; as built, nothing.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -168,8 +105,16 @@ pub struct TroubleReading {
     pub tank: (f64, f64, f64),
     /// The exhaust's smoke, g/s: black, white and blue.
     pub smoke: [f64; 3],
+    /// Coolant blown out as steam, g/s, what stands on the wettest piston, cm³, and the water in the oil, a share of it.
+    pub water: [f64; 3],
+    /// Whether a piston stands on water, and how much its rod is bent by, mm.
+    pub locked: (bool, f64),
     /// The widest gasket hole, mm², how hard the pistons grip, 0 to 1, and the worst rings' gap over new ones'.
     pub harm: [f64; 3],
+    /// The soot filter: what it holds, g/L, its heat, °C, its line's back pressure, bar.
+    pub filter: [f64; 3],
+    /// Whether it is being burnt clean, and whether it has cracked.
+    pub burning: (bool, bool),
 }
 
 /// The engine, its circuits and its tank.
@@ -180,6 +125,7 @@ pub struct TroubledEngine {
     lube: Lubrication,
     fuel: FuelSystem,
     service: Service,
+    exhaust: ExhaustLine,
     tank: Tank,
     tank_air: TankAir,
     trouble: Trouble,
@@ -247,6 +193,7 @@ impl TroubledEngine {
             service,
             tank,
             tank_air,
+            exhaust: ExhaustLine::diesel(CubicMetersPerSecond::new(EXHAUST), warm),
             trouble: Trouble::None,
             shaft: (0.3, 0.0),
             t_oil: warm.value() + 5.0,
@@ -292,6 +239,11 @@ impl TroubledEngine {
                     c.rings = 15.0;
                 }
             }
+            Trouble::Gasket => {
+                if let Some(c) = self.engine.condition_mut(1) {
+                    c.gasket = 2e-6;
+                }
+            }
             Trouble::Oil => self.lube.cut(&mut self.net, SquareMeters::new(5e-5)),
             Trouble::Turbo => self.engine.shaft.worn = 1.0,
             Trouble::FuelFilter => self.fuel.faults.clogged = 0.97,
@@ -306,6 +258,7 @@ impl TroubledEngine {
                 self.tank_air.blocked = true;
             }
             Trouble::Water => self.tank_air.wet(CubicMeters::new(WATER)),
+            Trouble::SootFilter => self.exhaust.fill(KilogramsPerCubicMeter::new(FULL)),
         }
     }
 
@@ -375,6 +328,8 @@ impl TroubledEngine {
         i.fuel_supply = self.fuel.supply(&self.net);
         (i.fuel_on, i.shut) = (self.key, self.shut);
         self.service.feed(&mut i);
+        self.exhaust.feed(&mut i);
+        i.water = self.cooling.at_head(&self.net);
         i
     }
 
@@ -414,13 +369,15 @@ impl TroubledEngine {
         let warmth = Kelvin::new(i.t_ambient).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let air = (DVec3::ZERO, KilogramsPerCubicMeter::new(1.2), warmth);
         let heat = CoolingInputs { omega, heat: out.q_coolant, cooler: to_water, gas: out.gas_to_coolant, air };
+        self.cooling.lose(&mut self.net, out.coolant[0] * DT);
         self.cooling.drive(&mut self.net, &heat, dt);
         self.lube.drive(&mut self.net, (omega.max(0.0), i.theta), self.engine.viscosity(self.t_oil) * i.oil_age);
         self.lube.lose(&mut self.net, CubicMeters::new((out.oil_lost + out.emissions.blue) * DT / density));
 
         let (sin, cos) = (libm::sin(self.slope), libm::cos(self.slope));
         self.tank.settle(9.806_65 * DVec3::new(0.0, cos, sin));
-        self.asked = if self.key { out.fuel_asked } else { 0.0 };
+        let late = self.exhaust.run(i, out, dt).value();
+        self.asked = if self.key { out.fuel_asked + late } else { 0.0 };
         let feed = FuelInputs {
             omega,
             asked: self.asked,
@@ -459,7 +416,7 @@ impl TroubledEngine {
             (0..cylinders).filter_map(|k| self.engine.condition(k)).map(of).fold(0.0, f64::max)
         };
         let harm = [1e6 * worst(|c| c.gasket), self.engine.grip, worst(|c| c.rings)];
-        let e = &out.emissions;
+        let (e, line) = (&out.emissions, &self.exhaust.state);
         let litres = |v: CubicMeters| 1e3 * v.value();
         self.reading = TroubleReading {
             time: self.time,
@@ -477,8 +434,12 @@ impl TroubledEngine {
                 self.fuel.bowl_filled(),
                 (0..cylinders).filter_map(|k| self.engine.condition(k)).map(|c| c.injector).fold(1.0, f64::min),
             ),
-            smoke: [e.black, e.white, e.blue].map(|kg| 1e3 * kg),
+            smoke: [self.exhaust.past() * e.black, e.white, e.blue].map(|kg| 1e3 * kg),
+            water: [1e3 * e.steam, 1e6 * worst(|c| c.pool) / 1_030.0, self.service.oil.water()],
+            locked: (out.locked, 1e3 * worst(|c| c.rod)),
             harm,
+            filter: [self.exhaust.load().value(), celsius(line.t_dpf), line.back_pressure / 1e5],
+            burning: (self.exhaust.control.is_burning(), line.broken),
         };
     }
 

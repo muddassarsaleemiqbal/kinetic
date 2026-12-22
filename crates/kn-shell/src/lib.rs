@@ -27,6 +27,7 @@ mod lab;
 pub mod land;
 mod overlay;
 mod scene;
+mod slim;
 mod stage;
 mod stamp;
 pub mod text;

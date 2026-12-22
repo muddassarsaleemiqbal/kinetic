@@ -5,7 +5,7 @@
 //! Its sizes are a mid-size pickup's (Gillespie, *Fundamentals of Vehicle Dynamics*, SAE 1992, chapter 5: ride rates
 //! of 1 to 1.5 Hz, dampers of 0.2 to 0.4 of critical), estimates for a vehicle of its kind.
 
-use kn_couple_traction::{ASPHALT_MODULUS, ASPHALT_POISSON, Road, RoadPoint, Tyre};
+use kn_couple_traction::{ASPHALT_MODULUS, ASPHALT_POISSON, Life, Road, RoadPoint, Tyre};
 use kn_lod_mech::{ReduceError, ReducedTree, Vehicle, Wheel};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
@@ -15,8 +15,8 @@ use kn_tyre::brush::Savkoor;
 use kn_tyre::patch::rolling_radius;
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{
-    Joules, KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters, NewtonSecondsPerMeter,
-    NewtonsPerMeter, Pascals,
+    Joules, Kelvin, KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters,
+    NewtonSecondsPerMeter, NewtonsPerMeter, Pascals,
 };
 
 use crate::rig::{Rig, along, cuboid, cylinder};
@@ -39,6 +39,11 @@ const WHEEL: f64 = 28.0;
 
 #[cfg(test)]
 pub(super) mod tests;
+
+/// `n` as a float.
+fn count(n: usize) -> f64 {
+    f64::from(u32::try_from(n).unwrap_or(u32::MAX))
+}
 
 /// A car and the world it is in.
 pub struct Car {
@@ -100,6 +105,28 @@ impl Car {
         }
         self.brakes(torque);
         self.go(road)
+    }
+
+    /// Gives each of its tyres air, heat and a tread of its own at the day's 20 °C, less its share of the `slid` work a far
+    /// vehicle's treads have done.
+    pub fn wear(&mut self, slid: Joules) {
+        let warm = Kelvin::STANDARD_AMBIENT;
+        let each = slid / count(self.tyres.len().max(1));
+        for t in &mut self.tyres {
+            let size = *t.size();
+            let life = Life::new(&size, size.placard, warm);
+            let tread = *life.tread();
+            let life = life.with_tread(tread.worn(tread.loss(each, 1.0, 1.0, (size.tread, size.free))));
+            t.live(life);
+        }
+    }
+
+    /// The mean depth of its treads, once they wear ([`Car::wear`]).
+    #[must_use]
+    pub fn tread(&self) -> Option<Meters> {
+        let depths: Option<Vec<f64>> = self.tyres.iter().map(|t| Some(t.life()?.tread().depth.value())).collect();
+        let depths = depths.filter(|d| !d.is_empty())?;
+        Some(Meters::new(depths.iter().sum::<f64>() / count(depths.len())))
     }
 
     /// Its brakes pressed for what of `torque` N·m a wheel is negative.

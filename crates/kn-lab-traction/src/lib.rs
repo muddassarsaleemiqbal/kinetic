@@ -10,11 +10,13 @@
 //!   test, ISO 3888's lane change between its cones (`[` `]` its speed), ISO 4138's 50 m circle ever faster, a full
 //!   stop (`G` on a wet road, `L` on worn treads, `P` with ABS or locked), a 20° slope to stand on, and free driving on
 //!   the arrow keys (`B` backs). A test that is over starts again by itself.
-//! - **Bench 3, the crawlers** (`3`): `Tab` a 20 t excavator's undercarriage or a 40 t bulldozer's, `G` its ground,
+//! - **Bench 3, the crawlers** (`3`): `Tab` a 20 t excavator's undercarriage, a 40 t bulldozer's or a 16 t
+//!   tractor's on rubber belts, `G` its ground,
 //!   firm loam, clay wet to mud or a 25° clay hillside, `T` its move, straight on, a turn or a turn on the spot. `P`
 //!   opens and shuts its outer track's grease valve and `L` pumps both up and puts a thrown track back. Its road wheels'
 //!   shoes are coloured by their load, blue to red, with a bar over each as tall; the top run hangs by its own sag. On
-//!   the hillside a set track stays on through the turn, and a slack one comes off its idler.
+//!   the hillside a set track stays on through the turn, and a slack one comes off its idler. In mud the tractor's
+//!   belts slip on their drums, and `-` cuts a quarter of its outer belt's cords: with three quarters gone it snaps.
 //! - **Bench 4, the tractor** (`4`): `Tab` its next work, a drawbar test as OECD Code 2 runs it on concrete and on
 //!   loam, the pull behind it growing until its wheels spin, and a strip ploughed with six furrows; `-` lets its tyres
 //!   down to 0.8 bar and `=` pumps them to 1.6. A test that has spun out starts again, its pull at 15 % slip kept.

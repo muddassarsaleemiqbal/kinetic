@@ -60,4 +60,6 @@ pub struct Emissions {
     pub white: f64,
     /// Blue smoke (oil), smoothed.
     pub blue: f64,
+    /// Steam from coolant that got into the cylinders, smoothed: thick and white at any heat of the pipe.
+    pub steam: f64,
 }

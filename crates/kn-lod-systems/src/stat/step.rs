@@ -11,13 +11,13 @@
 //! fuel is counted. The grade is the mean over the stretch the step covers, so a long step gives the climb's work.
 
 use kn_units::{
-    Coulombs, CubicMeters, Kelvin, Kilograms, Meters, MetersPerSecond, NewtonMeters, Radians, RadiansPerSecond,
-    Seconds, Watts,
+    Coulombs, CubicMeters, Joules, Kelvin, Kilograms, KilogramsPerSecond, Meters, MetersPerSecond, NewtonMeters,
+    Radians, RadiansPerSecond, Seconds, Watts,
 };
 
 use super::drive::{self, Given, Need};
 use super::ring::Ring;
-use super::{Archetype, StatAgent, Stranded};
+use super::{Archetype, Puff, Rubbed, StatAgent, Stranded};
 
 /// Standard gravity, m/s² (ISO 80000-3).
 const G: f64 = 9.806_65;
@@ -40,6 +40,8 @@ pub(crate) struct Asked {
     /// What holds it back, N: grade, rolling resistance and drag; and what of it is its shape's and its lift's drag.
     resist: f64,
     pub(crate) drag: f64,
+    /// What its tyres' rolling takes of it, N.
+    rolls: f64,
     /// Its drive's push (its brakes' pull when negative), N, and the crank torque that takes, N·m.
     pub(crate) force: f64,
     crank: f64,
@@ -84,7 +86,8 @@ pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: O
     let q = 0.5 * around.air * v * v.abs();
     let drag = kind.drag_area.value() * q;
     let more = kind.against.more(v, m * G * cos, q);
-    let resist = m * G * (sin + kind.rolling * cos) + drag + more;
+    let rolls = m * G * kind.rolling * cos;
+    let resist = m * G * sin + rolls + drag + more;
     // Never into the vehicle ahead: the force is held to what ends the step half a metre short of where it will be.
     let room = room(ahead, h);
     let capped = |eff: f64| (eff * ((2.0 * room / h - v).max(0.0) - v) / h + resist).max(-m * kind.braking.value());
@@ -97,7 +100,16 @@ pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: O
     // resistance that a still wheel does not have.
     let force = if v == 0.0 && wants <= 0.0 { resist.min(0.0) } else { force };
     let shaft = if running && given.w > 0.0 { alternator / given.w } else { 0.0 };
-    Asked { given, resist, drag: drag + more, force, crank: drive::crank(kind, need, &given, force), into, shaft }
+    Asked {
+        given,
+        resist,
+        drag: drag + more,
+        rolls,
+        force,
+        crank: drive::crank(kind, need, &given, force),
+        into,
+        shaft,
+    }
 }
 
 /// Whether vehicle `a`'s engine runs: fuelled, and not stopped for good.
@@ -133,6 +145,10 @@ pub(crate) fn booked(a: &StatAgent, kind: &Archetype, ambient: f64, asked: &Aske
         0.0
     };
     let fuel = (a.fuel.value() - flow * h).max(0.0);
+    let at = (RadiansPerSecond::new(asked.given.w), NewtonMeters::new(torque));
+    let puff = kind.smoke.as_ref().filter(|_| running).map_or(Puff::default(), |s| {
+        a.puff.after(s, &kind.engine, at, (KilogramsPerSecond::new(flow), Seconds::new(h)))
+    });
     let engine = heat(a.engine.value(), kind, kind.to_coolant * flow * kind.heat_value.value(), (ambient, h));
     let charge = a.charge.value() + asked.into * h;
     let pumped = if running { kind.limits.pumps.value() } else { 0.0 };
@@ -157,6 +173,7 @@ pub(crate) fn booked(a: &StatAgent, kind: &Archetype, ambient: f64, asked: &Aske
         engine: Kelvin::new(engine).unwrap_or(a.engine),
         hours: Seconds::new(a.hours.value() + if running { h } else { 0.0 }),
         gear: asked.given.gear,
+        puff,
         stranded: why.map_or(a.stranded, |why| kind.against.stopped(why)),
         ..*a
     }
@@ -198,7 +215,21 @@ pub(crate) fn advance(
         run = room;
         v1 = v1.min(run / h);
     }
-    moved(&booked(a, kind, around.ambient, &asked, h), around.ring, kind.radius.value(), (run, v1))
+    let b = StatAgent { rubbed: rubs(a, kind, &asked, run), ..booked(a, kind, around.ambient, &asked, h) };
+    moved(&b, around.ring, kind.radius.value(), (run, v1))
+}
+
+/// What `a` has rubbed away once it has gone `run` metres more as it `asked`: a tread under a pull `F` slips by `F / C` of its
+/// way (`tyres.md` §3), so slides through `F² / C` of work a metre, `F` its wheels' push less what turning them takes, and
+/// its brakes take what holds it back. Its engine's own drag, which its map does not have, is its brakes' here.
+fn rubs(a: &StatAgent, kind: &Archetype, asked: &Asked, run: f64) -> Rubbed {
+    let pull = asked.force - asked.rolls;
+    let slid = kind.slip.map_or(0.0, |[driven, all]| {
+        let c = if asked.force > 0.0 { driven } else { all };
+        pull * pull / c.value().max(1.0) * run
+    });
+    let braked = (-asked.force).max(0.0) * run;
+    Rubbed { treads: a.rubbed.treads + Joules::new(slid), brakes: a.rubbed.brakes + Joules::new(braked) }
 }
 
 /// The current into the battery over a step of `h` (negative when it gives) and the power the alternator takes off the

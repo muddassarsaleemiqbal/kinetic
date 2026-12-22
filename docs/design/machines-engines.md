@@ -401,8 +401,9 @@ Both circuits live natively inside `kn-net-fluid` and `kn-net-heat` (`docs/decis
 **As built** (decision §608): `kn_couple_machines::Cooling` lays the coolant circuit (pump, jacket, thermostat and bypass,
 core, header and cap, fan and clutch); what overheating, over-revving, knock, one cylinder's faults and a turbocharger
 without oil do is in `kn_engine::engine::{Condition, Shaft}`. The fuel circuit of §3.1 is `kn_couple_machines::FuelSystem`,
-the air filter's loading (§2.2) and the oil's ageing are `kn_couple_machines::Service` (decision §609). Coolant that leaks into a cylinder or the oil does nothing
-there yet.
+the air filter's loading (§2.2) and the oil's ageing are `kn_couple_machines::Service` (decision §609). Coolant that leaks into a cylinder, what it
+locks and what it does to the oil is in `kn_engine::engine` `water` and `kn_wear::Oil` (decision §677); a diesel's exhaust line is
+`kn_couple_machines::ExhaustLine` (§675).
 
 - **Coolant circuit (`Domain::Coolant` + `Domain::Thermal`):**
   - Engine water jacket is a flow impedance (`kn-net-fluid`) coupled to a lumped metal/coolant `HeatCapacity` + `HeatSource`

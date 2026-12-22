@@ -4,7 +4,7 @@
 //! on the ground's map, its stations just clear of it.
 
 use kn_couple_terrain::Shoe;
-use kn_couple_traction::{Gear, GroundTrack, Run, Track};
+use kn_couple_traction::{Drum, Gear, GroundTrack, Run, Track};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
     BodyDesc, BodyId, Drive, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, MassProperties, Material,
@@ -166,6 +166,13 @@ impl Undercarriage {
             let none = NewtonMeterSecondsPerRadian::new(0.0);
             world.set_joint_drive(*hub, Drive::Torque { torque: NewtonMeters::new(0.0), damping: none });
             track.track_mut().set_brake(torque);
+        }
+    }
+
+    /// Track `side` driven by friction on `drum` from the next step on; by its sprocket's teeth with none.
+    pub fn drum(&mut self, side: usize, drum: Option<Drum>) {
+        if let Some(track) = self.tracks.get_mut(side) {
+            track.track_mut().set_drum(drum);
         }
     }
 

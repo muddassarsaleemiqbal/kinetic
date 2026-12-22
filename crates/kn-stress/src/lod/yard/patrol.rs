@@ -52,7 +52,12 @@ impl Patrol {
     /// Moves him on to step `step`; where he is, m.
     pub(super) fn walk(&mut self, step: u64) -> DVec3 {
         self.step = step;
-        let (x, z, _, _) = ROUND.at(WALK * time_of(step, DT_COUPLED));
+        self.at()
+    }
+
+    /// Where he is now, m.
+    pub(super) fn at(&self) -> DVec3 {
+        let (x, z, _, _) = ROUND.at(WALK * time_of(self.step, DT_COUPLED));
         DVec3::new(x, 1.0, z)
     }
 

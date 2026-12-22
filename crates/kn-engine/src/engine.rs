@@ -31,6 +31,9 @@ mod step;
 #[cfg(test)]
 mod tests;
 mod turbo;
+mod water;
+#[cfg(test)]
+mod wet;
 
 pub use boost::Boost;
 pub use condition::Condition;

@@ -60,6 +60,7 @@ pub(super) fn mounted_lines(m: &MountedEngine) -> Vec<(String, Tone)> {
 pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> Vec<(String, Tone)> {
     let r = e.reading();
     let (word, tone) = match (r.cranking, r.key, r.rpm > 5.0) {
+        _ if r.locked.0 => ("locked, a piston on water", Tone::Bad),
         (true, ..) => ("cranking", Tone::Busy),
         (false, true, true) => ("running", Tone::Good),
         (false, false, true) => ("turning with its key off", Tone::Busy),
@@ -71,8 +72,15 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
     let [water, block, oil] = r.celsius;
     let [gasket, grip, rings] = r.harm;
     let [black, white, blue] = r.smoke;
+    let [steam, pool, milky] = r.water;
     let (share, gas, tank) = r.fuel;
     let (vacuum, bowl, injector) = r.tank;
+    let ([held, hot, back], (burning, cracked)) = (r.filter, r.burning);
+    let state = match (cracked, burning) {
+        (true, _) => "; cracked by its own heat",
+        (false, true) => "; to be burnt clean, keep it working",
+        (false, false) => "",
+    };
     vec![
         (format!("bench 1, engine and its circuits: {}; next {}", e.trouble().name(), next.name()), Tone::Plain),
         (
@@ -110,8 +118,19 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
             bad(vacuum > 0.05 || bowl > 0.5 || injector < 0.95),
         ),
         (
-            format!("boost {:.2} bar; smoke {black:.2} black, {white:.2} white, {blue:.2} blue g/s", r.boost),
+            format!(
+                "boost {:.2} bar; smoke {black:.2} black, {white:.2} white, {blue:.2} blue, {steam:.1} steam g/s",
+                r.boost
+            ),
             Tone::Plain,
+        ),
+        (
+            format!(
+                "water on a piston {pool:.0} cm³, in the oil {:.1} %; rod bent {:.1} mm",
+                100.0 * milky,
+                r.locked.1
+            ),
+            bad(pool > 1.0 || milky > 0.01 || r.locked.1 > 0.0),
         ),
         (
             format!(
@@ -119,6 +138,10 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
                 100.0 * grip
             ),
             bad(gasket > 0.0 || grip > 0.0 || rings > 2.0),
+        ),
+        (
+            format!("soot filter {held:.1} g/L at {hot:.0} °C, exhaust backed up {back:.2} bar{state}"),
+            bad(cracked || held > 10.0),
         ),
     ]
 }

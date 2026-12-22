@@ -48,6 +48,10 @@ const STILL: f64 = 0.08;
 /// How high the circuit stands from the bottom of the radiator to the top hose, m (estimate), and gravity.
 const HEIGHT: f64 = 0.55;
 const GRAVITY: f64 = 9.806_65;
+/// The share of the circuit's coolant below its cylinder head, and the head of what stands over that in a full one, Pa (estimates: a
+/// header 0.3 m up).
+const HEAD: f64 = 0.6;
+const STANDS: f64 = 3e3;
 /// The cap's opening once lifted, m² (an 8 mm hole).
 const CAP: f64 = 5e-5;
 
@@ -402,6 +406,20 @@ impl Cooling {
     #[must_use]
     pub fn liquid(&self, net: &Network<f64>) -> CubicMeters {
         net.get(self.parts.header).map_or(CubicMeters::new(0.0), Header::liquid)
+    }
+
+    /// The coolant's pressure behind the cylinder head over the atmosphere's, Pa: none once it has fallen below the head.
+    #[must_use]
+    pub fn at_head(&self, net: &Network<f64>) -> f64 {
+        let [_, circuit, _] = self.spec.volumes.map(|v| v.value());
+        if self.liquid(net).value() > HEAD * circuit { self.pressure(net).max(0.0) + STANDS } else { 0.0 }
+    }
+
+    /// Takes `kg` of coolant out of the circuit, gone through a failed gasket into a cylinder.
+    pub fn lose(&mut self, net: &mut Network<f64>, kg: f64) {
+        if let Some(header) = net.get_mut(self.parts.header) {
+            header.change(CubicMeters::new(-kg.max(0.0) / COOLANT.density.value()));
+        }
     }
 
     /// How far open the thermostat is, 0 to 1.

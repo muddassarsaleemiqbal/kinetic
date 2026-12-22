@@ -1,8 +1,10 @@
 //! LOD-16: cars back from the statistical world.
 
-use kn_lod_systems::{Ring, StatAgent, StatWorld, Stranded};
+use kn_lod_systems::{Puff, Ring, Rubbed, StatAgent, StatWorld, Stranded};
 use kn_math::DVec3;
-use kn_units::{Coulombs, Kelvin, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians, Seconds};
+use kn_units::{
+    Coulombs, Joules, Kelvin, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians, Seconds,
+};
 
 use super::Hills;
 use crate::lod::car::tests::{SECOND, settled};
@@ -30,6 +32,8 @@ fn traffic(kind: kn_lod_systems::Archetype) -> StatWorld {
             engine: Kelvin::new(350.0).unwrap(),
             odometer: Meters::new(0.0),
             hours: Seconds::new(0.0),
+            rubbed: Rubbed::default(),
+            puff: Puff::default(),
             wheel: Radians::new(0.0),
             gear: 0,
             breach: kn_lod_systems::Breach::default(),
@@ -114,4 +118,44 @@ fn lod_16_cars_come_back_from_the_statistical_world() {
     assert!(apart < 0.05, "near and far {apart} m/s apart after six seconds");
     assert!((burnt[0] / burnt[1] - 1.0).abs() < 0.015, "burnt {burnt:?} kg");
     assert!(least_room(&world) > 0.0, "two cars overlap");
+}
+
+/// A car towing 3 kN at 20 m/s wears its treads near as it does far: near, its tyres' own sliding work, by the depth it takes
+/// off them; far, `F² / C` a metre, `F` what they pull with. Near, the brush slides a little more than its stiffness alone would
+/// have it, `F / 3 μ N` more: a tenth. And a car set down after a year's work, 60 MJ of it, comes
+/// on treads as thin as that work makes them.
+#[test]
+fn a_far_car_wears_its_treads_as_a_near_one_does() {
+    let car = settled(4_000.0);
+    let kind = car.archetype().unwrap();
+    let standing = car.standing().unwrap();
+    let road = Hills(Ring::new(Meters::new(1_000.0), &[Meters::new(0.0); 20]).unwrap());
+    let mut car = standing.at(&road, Meters::new(5_000.0), MetersPerSecond::new(20.0)).unwrap();
+    car.wear(Joules::new(0.0));
+    let radius = car.vehicle.wheels[0].radius.value();
+    let resist = kind.rolling * kind.mass.value() * 9.806_65;
+    let (mut from, mut new, mut pulled) = (0.0, 0.0, 0.0);
+    for step in 0..14 * SECOND {
+        if step == 4 * SECOND {
+            (from, new) = (car.motion().0.position.x, car.tread().unwrap().value());
+        }
+        let v = car.motion().1.x;
+        let pull = 3_000.0 + resist + 4_000.0 * (20.0 - v);
+        let at = car.motion().0.position;
+        car.world.apply_force(car.frame, DVec3::X * -3_000.0, at);
+        assert!(car.step(&road, pull * radius / 4.0));
+        pulled += pull / (14.0 * 240.0);
+    }
+    let run = car.motion().0.position.x - from;
+    let lost = new - car.tread().unwrap().value();
+    // What work takes as much off four such treads.
+    let mut worn = standing.car().unwrap();
+    worn.wear(Joules::new(6e7));
+    let a_joule = (new - worn.tread().unwrap().value()) / 6e7;
+    let near = lost / a_joule / run;
+    let [driven, _] = kind.slip.unwrap();
+    let far = 3_000.0 * 3_000.0 / driven.value();
+    println!("{near:.2} J a metre near, {far:.2} far, pulling {pulled:.0} N; a year takes {:.2} mm", a_joule * 6e10);
+    assert!((1.0..1.12).contains(&(near / far)), "{near} J a metre near, {far} far");
+    assert!((0.5e-3..5e-3).contains(&(a_joule * 6e7)));
 }

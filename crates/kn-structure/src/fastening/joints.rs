@@ -1,6 +1,6 @@
 //! The rest of §4's joints by hand: a bolt in tension and shear, bearing, a pin lug, a rivet, a spot weld and a bond.
 
-use kn_units::{Meters, Newtons, Pascals, SquareMeters};
+use kn_units::{Kelvin, Meters, Newtons, Pascals, SquareMeters};
 
 use super::{Across, Along, Bearing, Bolt, Bond, Clamp, Lug, Rivet, SpotWeld};
 
@@ -117,4 +117,8 @@ fn spot_welds_and_bonds_give_to_peel_and_shear_together() {
     let bond =
         Bond { area: SquareMeters::new(0.01), shear_ultimate: Pascals::new(10e6), peel_ultimate: Pascals::new(2e6) };
     assert!(near(bond.utilisation(Newtons::new(60e3), Newtons::new(10e3)), 0.781_024_968, 1e-9));
+    // At its glue's glass transition it holds 0.55 of that; 30 K past it, a tenth.
+    let glass = Kelvin::new(373.15).unwrap();
+    let hot = |k: f64| bond.at(Kelvin::new(373.15 + k).unwrap(), glass).shear_ultimate.value() / 10e6;
+    assert!(near(hot(0.0), 0.55, 1e-12) && hot(-40.0) > 0.99 && hot(30.0) < 0.11, "{}", hot(30.0));
 }

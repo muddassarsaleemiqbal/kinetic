@@ -15,11 +15,13 @@
 
 mod bench;
 mod cranes;
+mod drawn;
 mod ground;
 mod keep;
 mod patrol;
 
 pub use bench::{YardMeasure, measure};
+pub use drawn::{Lies, Stands, YardPart};
 
 use std::time::Instant;
 

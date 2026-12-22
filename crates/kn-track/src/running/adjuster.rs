@@ -16,12 +16,18 @@
 //! (`x = 0`); past its stroke it is solid (`x = s_max`). Between, `2T(C(x)) − F₀ − k x` falls as `x` grows, and 64
 //! bisection steps find its root to the last bit of a metre's stroke, deterministically.
 //!
+//! A rubber band's cords stretch under the same tension (`super::super::rubber`, Hooke): their slack is
+//! `s = s₀ + L T / EA`, `s₀` the unstretched band's, less than nothing where it is shorter than its path, so
+//! `T² (s₀ + L T / EA) = w² Σ l_k³ / 24`. Its left side grows with `T` past `T₀ = max(0, −s₀ EA / L)`, and has passed the
+//! right by `T₀ + ∛(EA / L · w² Σ l_k³ / 24)`; bisection between them finds it.
+//!
 //! The model is the analytic belt's (`tracks.md` §2); at full detail the same tension and sag emerge from the links
 //! hanging between the idler and the sprocket, and these closed forms check them (TR-04).
 
 use kn_units::{CubicMeters, Meters, Newtons, NewtonsPerMeter, SquareMeters};
 
 use super::gear::open_belt_length;
+use crate::rubber::Cords;
 
 /// The recoil spring behind the grease cylinder.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,6 +59,8 @@ pub struct Undercarriage {
     pub cylinder: SquareMeters,
     /// The recoil spring.
     pub recoil: Recoil,
+    /// A rubber band's cords, which stretch; `None` for a steel chain, which does not.
+    pub cords: Option<Cords>,
 }
 
 /// Where the idler settles for a fill of grease.
@@ -98,6 +106,25 @@ impl Undercarriage {
         open_belt_length(self.sprocket, self.idler, centres).map(|taut| self.chain - taut - taken)
     }
 
+    /// The slack and the tension of a loop with `slack` to spare before it is pulled: a chain's hangs, a band's cords
+    /// stretch as well.
+    fn pulled(&self, slack: Meters) -> (Meters, Newtons) {
+        let Some(cords) = self.cords.filter(|c| c.stiffness.value() > 0.0) else {
+            return (slack, catenary_tension(self.weight, &self.spans, slack));
+        };
+        let give = self.chain.value() / cords.stiffness.value();
+        let cubes: f64 = self.spans.iter().map(|l| libm::pow(l.value(), 3.0)).sum();
+        let hangs = self.weight.value() * self.weight.value() * cubes / 24.0;
+        let mut lo = (-slack.value() / give).max(0.0);
+        let mut hi = lo + libm::cbrt(hangs / give);
+        for _ in 0..64 {
+            let t = 0.5 * (lo + hi);
+            if t * t * (slack.value() + give * t) < hangs { lo = t } else { hi = t }
+        }
+        let t = 0.5 * (lo + hi);
+        (Meters::new(slack.value() + give * t), Newtons::new(t))
+    }
+
     /// The spring's compression past its preload under a load `idler` on the idler.
     #[must_use]
     pub fn recoil_under(&self, idler: Newtons) -> Meters {
@@ -125,7 +152,7 @@ impl Undercarriage {
         let at = |x: f64| -> Option<(Meters, Newtons)> {
             let centres = self.centres + Meters::new(extension - x);
             let slack = self.slack(centres, taken)?;
-            Some((slack, catenary_tension(self.weight, &self.spans, slack)))
+            Some(self.pulled(slack))
         };
         // The balance's residual: positive while the chain pulls harder than the spring holds.
         let residual = |x: f64| -> Option<f64> {

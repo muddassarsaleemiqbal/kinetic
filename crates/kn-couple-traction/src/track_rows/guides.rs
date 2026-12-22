@@ -12,16 +12,21 @@
 //! ([`Guides::catch`]) rides round it between a link and the wheel for half a turn and drops out behind; sticky clay
 //! cakes on both wheels as the chain runs through it ([`Guides::stand_in`]) and stays until it is dug out
 //! ([`Guides::clean`]). A chain given its joints ([`Guides::wearing`]) wears longer in them as it runs and hangs slacker,
-//! and dry joints and seized rollers drag ([`Guides::drag`]). The chain tightens over them, and past the recoil spring's preload drives the idler back.
+//! and dry joints and seized rollers drag ([`Guides::drag`]). A rubber band's own stretch is its tension, which its drum
+//! drives by ([`banded`]). The chain tightens over them, and past the recoil spring's preload drives the idler back.
 
 use kn_math::DVec3;
 use kn_physics::World;
 use kn_terrain_soil::{SoilKind, sticks};
 use kn_track::detrack::{Climb, Guide, held_on, wrap_load};
-use kn_track::running::{Joint, Seal, Settled, Undercarriage, WORN_OUT, bridged, caked, sag, seized_roller, spans};
+use kn_track::running::{Joint, Seal, Settled, Undercarriage, WORN_OUT, bridged, caked, sag, seized_roller};
 use kn_units::{CubicMeters, Meters, MetersPerSecond, NewtonMeters, Newtons, Radians};
 
 use super::Track;
+
+mod banded;
+
+use banded::Belt;
 
 /// The shoes at an end whose sideways push the end's flange takes.
 const SHOES: f64 = 3.0;
@@ -109,6 +114,7 @@ pub struct Guides {
     mud: f64,
     sticky: bool,
     worn: Option<Worn>,
+    belt: Belt,
 }
 
 impl Guides {
@@ -141,6 +147,7 @@ impl Guides {
             mud: 0.0,
             sticky: false,
             worn: None,
+            belt: Belt::default(),
         })
     }
 
@@ -187,11 +194,13 @@ impl Guides {
     /// The soil the chain runs through from now on: `kind`, its pores filled to `saturation`.
     pub fn stand_in(&mut self, kind: SoilKind, saturation: f64) {
         self.sticky = sticks(kind, saturation);
+        self.belt.stand_in(kind, saturation);
     }
 
     /// Digs the clay off its wheels, as a crew does at the end of a day.
     pub fn clean(&mut self) {
         self.mud = 0.0;
+        self.belt.wipe();
         let _ = self.resettle();
     }
 
@@ -259,7 +268,7 @@ impl Guides {
     #[must_use]
     pub fn drag(&self, track: &Track) -> Newtons {
         let Some(worn) = &self.worn else { return Newtons::new(0.0) };
-        let run = spans(self.settled.tension, Newtons::new(self.thrust));
+        let run = self.runs();
         let mean = Newtons::new(0.5 * (run.top.value() + run.ground.value()));
         let joints = worn.gear.joint.drag([self.gear.sprocket, self.gear.idler], mean, worn.gear.seal);
         // Each roller bears its share of the stations nearest it, front first.
@@ -283,6 +292,7 @@ impl Guides {
             }
         }
         let runs = travel.abs() / self.gear.chain.value().max(1e-9);
+        self.belt.ride(runs);
         if self.sticky && runs > 0.0 {
             let mud = self.mud + (CAKED - self.mud) * (1.0 - libm::exp(-runs / CAKING));
             let before = core::mem::replace(&mut self.mud, mud);
@@ -307,8 +317,12 @@ impl Guides {
         }
         let travel = track.belt_speed().value() * h.value();
         self.ride(travel);
-        let run = spans(self.settled.tension, Newtons::new(self.thrust));
+        let run = self.runs();
         self.wear(Newtons::new(0.5 * (run.top.value() + run.ground.value())), travel);
+        if self.belt.breaks(self.gear.cords, &run) {
+            self.off = Some(End::Sprocket);
+            return self.off;
+        }
         let wrap = Radians::new(core::f64::consts::PI);
         // The runs either side of the sprocket differ by the thrust: it presses its links with their mean.
         let tensions = [0.5 * run.idler.value(), 0.5 * (run.top.value() + run.ground.value())];
@@ -331,11 +345,12 @@ impl Guides {
         self.off
     }
 
-    /// Puts the track back on, as a crew does with the grease let out.
+    /// Puts the track back on, as a crew does with the grease let out, or a new band for one that snapped.
     pub fn seat(&mut self) {
         self.climbs = [Climb::seated(); 2];
         self.held = [Held::default(); 2];
         self.off = None;
+        self.belt.mend();
     }
 
     /// The end the track came off at, where it is off.
@@ -344,10 +359,14 @@ impl Guides {
         self.off
     }
 
-    /// The torque a chain wedged under the rollers holds `track`'s sprocket with, for its brake: none while it is on.
+    /// The torque a chain wedged under the rollers holds `track`'s sprocket with, for its brake: none while it is on, and no torque
+    /// where its band has snapped and lies behind.
     #[must_use]
     pub fn wedged(&self, track: &Track) -> Option<NewtonMeters> {
         self.off?;
+        if self.snapped() {
+            return Some(NewtonMeters::new(0.0));
+        }
         let load: f64 = track.loads().iter().map(|n| n.value()).sum();
         Some(NewtonMeters::new(WEDGED * load * track.gear().radius.value()))
     }
@@ -368,7 +387,7 @@ impl Guides {
     /// reverse.
     #[must_use]
     pub fn sag(&self) -> Meters {
-        let top = spans(self.settled.tension, Newtons::new(self.thrust)).top;
+        let top = self.runs().top;
         sag(self.gear.weight, longest(&self.gear), top)
     }
 }
@@ -433,6 +452,7 @@ mod tests {
     fn guides() -> Guides {
         let m = Meters::new;
         let gear = Undercarriage {
+            cords: None,
             chain: m(49.0 * 0.19),
             sprocket: m(0.38),
             idler: m(0.36),

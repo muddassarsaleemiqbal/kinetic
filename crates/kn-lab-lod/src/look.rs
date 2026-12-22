@@ -1,17 +1,19 @@
-//! What is drawn, a town's marks (`town`) or a train's bodies (`train`), each repainted when what it shows changes
+//! What is drawn, a town's marks (`town`), a train's bodies (`train`) or a site's machines and ground (`site`), each repainted when what it shows changes
 //! ([`Cast`]); and the camera over the one or with the other's visitor.
 
+mod site;
 mod town;
 mod train;
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::Shape;
+use kn_physics::{BodyId, Shape};
 use kn_shell::camera::Flyer;
 use kn_shell::{Cast, Paint, Placed};
 use kn_stress::lod::GridTown;
 use kn_stress::lod::monster::PartKind;
 
+pub(crate) use site::ground;
 pub(crate) use town::arcs;
 
 use crate::benches::Shown;
@@ -26,13 +28,22 @@ pub(crate) enum Tint {
     /// What is whole and what reduced, by its tier.
     #[default]
     Tier,
-    /// How it stands: which streets are live, how loaded each body's welds are.
+    /// How it stands: which streets are live, how loaded each body's welds are, which machines work.
     State,
     /// How often it is stepped.
     Cadence,
 }
 
 impl Tint {
+    /// Its name on the panel, for a site.
+    pub(crate) const fn on_site(self) -> &'static str {
+        match self {
+            Self::Tier => "the tier its manager holds each machine at (LOD0 green, LOD1 cyan, LOD2 amber, LOD3 blue)",
+            Self::State => "what each machine does (works white, parked and locked grey, under the gauge red)",
+            Self::Cadence => "rate (all at 240 Hz, green)",
+        }
+    }
+
     /// Its name on the panel, for a train or a town.
     pub(crate) const fn name(self, train: bool) -> &'static str {
         match (self, train) {
@@ -70,6 +81,8 @@ pub(crate) enum Mark {
     Post(usize),
     /// A body of a train ([`kn_stress::lod::monster::TrainPart::key`]).
     Part((usize, PartKind, usize, usize)),
+    /// A body of a site ([`kn_stress::lod::YardPart::key`]).
+    Body((u32, Option<BodyId>)),
     /// A stake along the train's road, by where it stands.
     Stake(u64),
     Player,
@@ -111,9 +124,11 @@ const LAND: f32 = 80_000.0;
 /// with the train's visitor, looking at its cab.
 pub(crate) fn frame(mut lab: ResMut<Lab>, mut camera: Query<&mut Flyer>, mut cast: Cast<Mark>) {
     // A town's marks stand half a lab unit over it, and a train's wheels a centimetre.
-    let (low, eye, target) = match lab.train() {
-        Some(train) => (0.01, train.watcher() + DVec3::Y * EYE, train.cab()),
-        None => {
+    let (low, eye, target) = match (lab.train(), lab.site()) {
+        (Some(train), _) => (0.01, train.watcher() + DVec3::Y * EYE, train.cab()),
+        // A site has ground of its own; what lies under and about it is out of sight.
+        (None, Some(_)) => (site::UNDER, site::EYE, site::MIDDLE),
+        (None, None) => {
             let half = lab.town().map_or(1_000.0, GridTown::half) * SCALE;
             (0.5, DVec3::new(0.0, 0.6 * half, 0.9 * half), DVec3::ZERO)
         }
@@ -126,9 +141,18 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut camera: Query<&mut Flyer>, mut cas
     lab.drawn = true;
 }
 
-/// Carries the camera with the train's visitor, while it rides with them.
-pub(crate) fn follow(lab: Res<Lab>, mut last: Local<Option<(u32, DVec3)>>, mut camera: Query<&mut Flyer>) {
-    let now = lab.train().map(|t| (lab.build, t.watcher()));
+/// Carries the camera with the train's visitor or the site's foreman, while it goes with them.
+pub(crate) fn follow(mut lab: ResMut<Lab>, mut last: Local<Option<(u32, DVec3)>>, mut camera: Query<&mut Flyer>) {
+    // On a site the camera is first brought to him, looking at what his gauge is on or down the haul road.
+    if core::mem::take(&mut lab.joins)
+        && let Some(yard) = lab.site()
+    {
+        let at = yard.gauged().unwrap_or(site::MIDDLE);
+        for mut flyer in &mut camera {
+            flyer.aim(yard.foreman() + DVec3::Y * 0.7, at + DVec3::Y * 2.0);
+        }
+    }
+    let now = lab.walker().map(|at| (lab.build, at));
     if let (Some((build, at)), Some((was, from))) = (now, *last)
         && build == was
         && lab.rides
@@ -151,6 +175,7 @@ pub(crate) fn show(lab: Res<Lab>, tint: Res<Tint>, mut cast: Cast<Mark>) {
     let marks = match &lab.shown {
         Some(Shown::Town(town)) => town::marks(town, *tint, lab.rides),
         Some(Shown::Train(train)) => train::marks(train, *tint, lab.rides),
+        Some(Shown::Site(yard)) => site::marks(yard, *tint, lab.rides),
         None => Vec::new(),
     };
     cast.show(marks.iter().copied(), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));

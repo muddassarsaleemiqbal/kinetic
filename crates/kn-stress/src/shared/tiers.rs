@@ -9,14 +9,14 @@
 use kn_lod_core::{PinMask, SIM_BUDGET_WU, SimEntityId, SimLod, TierCosts, WorkUnits};
 use kn_lod_manager::{Inputs, Kept, Manager, Seen};
 use kn_lod_systems::{
-    Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Ring, StatAgent, StatWorld, Stranded,
+    Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Puff, Ring, Rubbed, StatAgent, StatWorld, Stranded,
 };
 use kn_math::{DVec3, det};
 use kn_physics::World;
 use kn_units::{
     Amps, Coulombs, CubicMeters, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
-    KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Radians,
-    RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
+    KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Newtons,
+    Radians, RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
 };
 
 use super::vehicles::Vehicle;
@@ -87,11 +87,14 @@ pub(crate) fn kind(heavy: bool) -> Option<Archetype> {
         wheels: KilogramMetersSquared::new(pick(6.0, 60.0)),
         flywheel: KilogramMetersSquared::new(pick(0.4, 3.0)),
         rolling: pick(0.012, 0.007),
+        // Some 20 and 14 times what their tyres carry, half of them driven.
+        slip: Some([0.5, 1.0].map(|share| Newtons::new(share * pick(490e3, 2.06e6)))),
         drag_area: SquareMeters::new(pick(1.0, 6.0)),
         radius: Meters::new(pick(0.38, 0.5)),
         gears: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69].iter().map(|g| g * axle).collect(),
         efficiency: 0.92,
         engine: engine(pick(500.0, 2_000.0))?,
+        smoke: None,
         braking: MetersPerSecondSquared::new(6.0),
         length: Meters::new(pick(5.5, 16.0)),
         heat_value: JoulesPerKilogram::new(LHV),
@@ -144,6 +147,8 @@ fn traffic() -> Option<StatWorld> {
             engine: ambient,
             odometer: Meters::new(0.0),
             hours: Seconds::new(0.0),
+            rubbed: Rubbed::default(),
+            puff: Puff::default(),
             wheel: Radians::new(0.0),
             gear: 0,
             stranded: Stranded::No,

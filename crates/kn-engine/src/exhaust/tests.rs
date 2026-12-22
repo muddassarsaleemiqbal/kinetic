@@ -71,12 +71,7 @@ pub fn six_seven() -> EngineSpec {
 }
 
 fn line() -> Aftertreatment {
-    Aftertreatment {
-        doc: Some(Doc { capacity: 4e3, light_off: 473.0, width: 15.0 }),
-        dpf: Some(Dpf::sized(0.012, 0.9)),
-        scr: Some(Scr { efficiency: 0.95 }),
-        silencer: 3e3,
-    }
+    Aftertreatment::diesel(0.9)
 }
 
 /// One ENG-04 run: the governed six at 1,600 rpm on a dynamometer of `inertia` whose load rises with speed, 1,000 N·m

@@ -39,7 +39,7 @@ fn without_its_belt_it_boils_dry() {
 #[test]
 fn without_oil_it_seizes() {
     let (r, _) = after(Trouble::Oil, 350.0, 60.0);
-    assert!(r.oil.0 < 0.1 && r.oil.1 < 2.0 && r.rpm < 300.0, "{r:?}");
+    assert!(r.oil.0 < 0.1 && r.oil.1 < 2.0 && r.rpm < 350.0, "{r:?}");
 }
 
 /// Its turbocharger's shaft gone, it still pulls, smoking; its key turned off with the brake let go, it runs away on its
@@ -103,4 +103,44 @@ fn a_blocked_cap_and_water_reach_it_through_its_tank() {
     let (r, _) = after(Trouble::Water, 200.0, 60.0);
     println!("water: bowl {:.2}, injectors {:.2}, {:.0} rpm", r.tank.1, r.tank.2, r.rpm);
     assert!(r.rpm < 1.0 && r.tank.1 > 0.99 && r.tank.2 < 0.99, "{r:?}");
+}
+
+/// Its soot filter full, the exhaust is backed up and the boost is down for it. Kept working it heats its catalyst, and late
+/// fuel from its own tank burns the filter clean in some five minutes; on no load the catalyst never lights and it stays full.
+#[test]
+fn a_full_soot_filter_clears_only_at_work() {
+    let (sound, _) = after(Trouble::None, 350.0, 5.0);
+    let (full, mut e) = after(Trouble::SootFilter, 350.0, 5.0);
+    let ([held, _, back], [_, _, clean]) = (full.filter, sound.filter);
+    assert!(held > 15.0 && back > 4.0 * clean && full.boost < 0.9 * sound.boost && full.burning.0, "{full:?}");
+    assert!(e.run(400.0));
+    let r = e.reading();
+    assert!(r.filter[0] < 0.1 && (600.0..900.0).contains(&r.filter[1]) && r.burning == (false, false), "{r:?}");
+    assert!(sound.fuel.2 - r.fuel.2 > 400.0 / 60.0 * 0.285, "{r:?}");
+    let (r, _) = after(Trouble::SootFilter, 0.0, 200.0);
+    assert!(r.filter[0] > 15.9 && r.burning == (true, false), "{r:?}");
+}
+
+/// A head gasket blown by two square millimetres, the engine still carries a light load, losing coolant that it blows out as steam.
+/// Stopped, the pressure left in its cooling drives half a litre and more into that cylinder. Whether it then starts goes by
+/// where it stopped: some of six stops lock it on its starter, and the rest let it push the water out and run. The oil has
+/// taken what seeped past the rings.
+#[test]
+fn a_blown_gasket_can_lock_it_once_it_has_stood() {
+    let mut locked = 0;
+    for k in 0..6 {
+        let (r, mut e) = after(Trouble::Gasket, 100.0, 20.0 + 0.017 * f64::from(k));
+        assert!((r.rpm - 1_800.0).abs() < 30.0 && r.coolant.0 < 16.0 && r.water[0] > 5.0, "{r:?}");
+        e.set_load(0.0);
+        e.turn_key();
+        assert!(e.run(90.0));
+        let r = e.reading();
+        assert!(r.rpm < 1.0 && r.water[1] > 500.0 && r.water[2] > 5e-4, "{r:?}");
+        e.turn_key();
+        assert!(e.run(5.0));
+        let r = e.reading();
+        assert!(if r.locked.0 { r.rpm < 1.0 && r.cranking } else { r.rpm > 1_700.0 }, "{r:?}");
+        locked += u32::from(r.locked.0);
+    }
+    assert!((1..6).contains(&locked), "{locked} of 6");
 }

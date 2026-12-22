@@ -96,6 +96,7 @@ impl Service {
         self.oil.run(dt, t_oil, 1.5 * turning);
         let soot = out.emissions.soot * SOOT * open * dt.value();
         self.oil.add_soot(soot / self.sump.value().max(1e-6));
+        self.oil.add_water(out.coolant[1] * dt.value() / self.sump.value().max(1e-6));
     }
 
     /// Drains the oil and fills with new of the same grade.

@@ -47,6 +47,8 @@ pub struct Inputs {
     pub shut: bool,
     /// Back pressure of the aftertreatment and silencer over ambient, Pa.
     pub back_pressure: f64,
+    /// The coolant's pressure behind the head gasket over the ambient, Pa; none with no coolant there.
+    pub water: f64,
 }
 
 impl Inputs {
@@ -73,6 +75,7 @@ impl Inputs {
             oil_age: 1.0,
             shut: false,
             back_pressure: 0.0,
+            water: 0.0,
         }
     }
 }
@@ -114,6 +117,10 @@ pub struct Outputs {
     pub fuel_asked: f64,
     /// Oil out of the sump through the turbocharger's seals, kg/s.
     pub oil_lost: f64,
+    /// Coolant through a failed head gasket into the cylinders, and out of them past the rings into the sump, kg/s.
+    pub coolant: [f64; 2],
+    /// Whether a piston stands on water, so that the crank cannot turn on.
+    pub locked: bool,
     /// The exhaust after the turbine.
     pub emissions: Emissions,
 }

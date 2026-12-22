@@ -41,3 +41,33 @@ fn a_wound_frame_winds_its_pane() {
     pane.rack(&rebate, 0.02, Meters::new(1.001 * warp));
     assert!(matches!(pane.pane, Pane::Cracked { density } if density < 0.01), "{pane:?}");
 }
+
+/// Plastic panes: the 20 J that dices a toughened pane does nothing to a forestry cab's polycarbonate and runs a crack in a
+/// canopy's acrylic, which the same again nearly breaks and a third goes through. A frame leaning a twentieth, that breaks glass at a
+/// two-hundredth past its gaps, leaves both whole; at a tenth past them the polycarbonate, at 86 MPa against the 62 it yields at, stays bowed,
+/// and the acrylic has cracked at 117 against 72.
+#[test]
+fn plastic_panes_bow_and_crack_where_glass_is_gone() {
+    let (mut cab, mut canopy) = (Glazing::new(Kind::FORESTRY), Glazing::new(Kind::CANOPY));
+    cab.strike(20.0);
+    canopy.strike(20.0);
+    assert!(cab.pane == Pane::Intact && matches!(canopy.pane, Pane::Cracked { .. }), "{canopy:?}");
+    canopy.strike(20.0);
+    assert!(canopy.open(1.0) == 0.0, "{canopy:?}");
+    canopy.strike(20.0);
+    assert!(matches!(canopy.pane, Pane::Torn { .. }), "{canopy:?}");
+    cab.strike(100.0);
+    assert!(matches!(cab.pane, Pane::Bowed { share } if (share - 0.4).abs() < 1e-12), "{cab:?}");
+    cab.strike(160.0);
+    assert!(cab.open(1.0) > 0.01, "{cab:?}");
+
+    let gaps = [0.0025, 0.0025].map(Meters::new);
+    let rebate = Rebate { size: [0.5, 0.5].map(Meters::new), thickness: Meters::new(0.005), gaps };
+    let mut panes = [Kind::Toughened { dice: 15.0 }, Kind::FORESTRY, Kind::CANOPY].map(Glazing::new);
+    let clear = rebate.clear();
+    panes.iter_mut().for_each(|p| p.rack(&rebate, clear + 0.05, Meters::ZERO));
+    assert_eq!(panes.map(|p| p.pane), [Pane::Diced, Pane::Intact, Pane::Intact]);
+    panes.iter_mut().for_each(|p| p.rack(&rebate, clear + 0.1, Meters::ZERO));
+    assert!(matches!(panes[1].pane, Pane::Bowed { share } if (share - 0.277).abs() < 1e-3), "{:?}", panes[1]);
+    assert!(matches!(panes[2].pane, Pane::Cracked { .. }), "{:?}", panes[2]);
+}

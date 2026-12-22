@@ -29,6 +29,8 @@ serde.workspace = true
 [dev-dependencies]
 # MECH-07's winch: its oil network and the ports that couple it to the world (`docs/decisions.md` §247).
 kn-couple.workspace = true
+# The maker cases' breakers and residual-current device (`docs/design/validation.md` §4).
+kn-net-protection.workspace = true
 libm.workspace = true
 kn-net-dc.workspace = true
 

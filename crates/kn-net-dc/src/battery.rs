@@ -65,9 +65,11 @@ impl Battery {
         self.internal * (1.0 - POLARISED + POLARISED / left)
     }
 
-    /// The conductance toward terminals at `volts`: out through [`Battery::resistance`], in through the charged one's.
-    fn conductance(&self, volts: f64) -> f64 {
-        1.0 / if volts < self.emf().value() { self.resistance() } else { self.internal }.value()
+    /// The conductance it works through over a step: out through [`Battery::resistance`], in through the charged one's. The
+    /// last step's end says which, so that within a step the battery is the linear element that the solvers take it for,
+    /// and the current it commits is the one they solved with.
+    fn conductance(&self) -> f64 {
+        1.0 / if self.terminal <= self.emf() { self.resistance() } else { self.internal }.value()
     }
 
     /// The state of charge, 0 to 1.
@@ -113,13 +115,14 @@ impl Element<f64> for Battery {
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         // The flow into the battery at its positive terminal: (V − E) / R.
         let volts = at(v, 0) - at(v, 1);
-        let g = self.conductance(volts);
+        let g = self.conductance();
         between(flows, jac, 2, (0, 1), g * (volts - self.emf().value()), g);
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
+        let through = self.conductance();
         self.terminal = Volts::new(at(v, 0) - at(v, 1));
-        self.current = Amps::new((self.emf() - self.terminal).value() * self.conductance(self.terminal.value()));
+        self.current = Amps::new((self.emf() - self.terminal).value() * through);
         self.charge = (self.charge - self.current * ctx.dt).clamp(Coulombs::ZERO, self.capacity);
     }
 }

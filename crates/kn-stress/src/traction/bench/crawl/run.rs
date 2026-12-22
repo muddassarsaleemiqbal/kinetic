@@ -24,6 +24,8 @@ const TRAVEL: f64 = 0.6;
 const TURNS: [f64; 2] = [0.15, 0.25];
 /// How fast the operator turns back onto the heading they mean, 1/s.
 const HOLD: f64 = 1.0;
+/// The error past which they turn back no faster, rad: a machine that one track no longer drives gets no nearer it.
+const ASTRAY: f64 = 0.5;
 /// The side slope: TR-05's 25°.
 const SLOPE: f64 = 25.0;
 /// The mud's moisture byte, saturation 0.88: T2's.
@@ -35,6 +37,8 @@ const LEAK: f64 = 100e-6;
 /// The stations past this share of the run from its middle are its ends': the last of either track, whose shoes have
 /// sheared furthest sideways.
 const END: f64 = 0.4;
+/// The share of a belt's cords that a sharp rock cuts through.
+const CUT: f64 = 0.25;
 /// The averaging of what is read, s.
 const SMOOTH: f64 = 0.25;
 
@@ -46,6 +50,8 @@ pub enum Machine {
     Excavator,
     /// C2's 40 t bulldozer, its blade up.
     Dozer,
+    /// A 16 t farm tractor on rubber belts, which its drums drive by friction alone.
+    Tractor,
 }
 
 /// The ground it works.
@@ -82,6 +88,10 @@ pub struct Side {
     pub tension: f64,
     /// How far its top run hangs, m.
     pub sag: f64,
+    /// Whether its band slips on its drum.
+    pub slips: bool,
+    /// Whether its band has snapped.
+    pub snapped: bool,
     /// How its idler's and its sprocket's flanges hold it.
     pub ends: [Held; 2],
     /// The end it came off at, if it is off.
@@ -149,11 +159,10 @@ impl Crawl {
     /// `machine` on `lie`, its operator to do `what`. `None` if it cannot be built.
     #[must_use]
     pub fn new(machine: Machine, lie: Lie, what: Move) -> Option<Self> {
-        let (spec, size, mass, chain) = match machine {
-            Machine::Excavator => {
-                (excavator::machine::SPEC, excavator::machine::HULL, excavator::machine::MASS, gear::EXCAVATOR)
-            }
-            Machine::Dozer => (dozer::machine::SPEC, DOZER_HULL, dozer::machine::MASS, gear::DOZER),
+        let (spec, size, mass) = match machine {
+            Machine::Excavator => (excavator::machine::SPEC, excavator::machine::HULL, excavator::machine::MASS),
+            Machine::Dozer => (dozer::machine::SPEC, DOZER_HULL, dozer::machine::MASS),
+            Machine::Tractor => (gear::TRACTOR, gear::TRACTOR_HULL, gear::TRACTOR_MASS),
         };
         let map = ground(lie);
         let mut world = World::new(Settings::default());
@@ -161,7 +170,7 @@ impl Crawl {
         let m = mass - 2.0 * spec.sprocket;
         let hull = body(&mut world, (m, size), box_inertia(m, size), pose, 1)?;
         let tracks = Undercarriage::new(&mut world, (hull, pose, size.y), (spec, mass * GRAVITY), 1)?;
-        let one = guides(&spec, chain)?;
+        let one = fresh(machine)?;
         let reading = Reading { loads: vec![0.0; tracks.feet().len()], ..Reading::default() };
         Some(Self {
             world,
@@ -188,6 +197,9 @@ impl Crawl {
             if let Some(torque) = self.tracks.tracks().get(k).and_then(|t| g.wedged(t.track())) {
                 self.tracks.wedge(&mut self.world, k, torque);
             }
+        }
+        for (k, g) in self.guides.iter().enumerate() {
+            self.tracks.drum(k, g.drum());
         }
         self.tracks.prepare(&mut self.world, self.terrain.world());
         self.world.step();
@@ -230,7 +242,7 @@ impl Crawl {
         let Some(pose) = self.world.pose(self.hull) else { return };
         let ahead = pose.rotation * DVec3::X;
         let off = self.heading - libm::atan2(-ahead.z, ahead.x);
-        let off = off - TAU * libm::round(off / TAU);
+        let off = (off - TAU * libm::round(off / TAU)).clamp(-ASTRAY, ASTRAY);
         self.tracks.steer(&mut self.world, ease * speed, ease * (turn + HOLD * off));
     }
 
@@ -262,6 +274,8 @@ impl Crawl {
             side.sag = guides.sag().value();
             side.ends = *guides.held();
             side.off = guides.off();
+            side.slips = track.track().slips();
+            side.snapped = guides.snapped();
         }
         r.moment += (moment.abs() - r.moment) * ease;
         let friction = if ends[1] > 0.0 { ends[0] / ends[1] } else { 0.0 };
@@ -279,13 +293,19 @@ impl Crawl {
         self.leaking = !self.leaking;
     }
 
+    /// A sharp rock cuts through a quarter of the outer track's cords. False for a steel chain, which has none.
+    pub fn cut(&mut self) -> bool {
+        let outer = self.outer();
+        let rubber = matches!(self.setting.0, Machine::Tractor);
+        if rubber && let Some(g) = self.guides.get_mut(outer) {
+            g.cut(CUT);
+        }
+        rubber
+    }
+
     /// Puts a track that came off back on, and fills both adjusters to their setting. False where it cannot.
     pub fn refit(&mut self) -> bool {
-        let chain = match self.setting.0 {
-            Machine::Excavator => gear::EXCAVATOR,
-            Machine::Dozer => gear::DOZER,
-        };
-        let Some(new) = guides(&self.spec, chain) else { return false };
+        let Some(new) = fresh(self.setting.0) else { return false };
         self.leaking = false;
         for (k, g) in self.guides.iter_mut().enumerate() {
             if g.off().is_some() {
@@ -354,6 +374,15 @@ impl Crawl {
     #[must_use]
     pub const fn ground(&self) -> &Ground {
         self.terrain.world()
+    }
+}
+
+/// The guides of `machine`'s tracks, set as its crew sets them.
+fn fresh(machine: Machine) -> Option<Guides> {
+    match machine {
+        Machine::Excavator => guides(&excavator::machine::SPEC, gear::EXCAVATOR),
+        Machine::Dozer => guides(&dozer::machine::SPEC, gear::DOZER),
+        Machine::Tractor => gear::belted(),
     }
 }
 

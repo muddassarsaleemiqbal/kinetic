@@ -46,10 +46,13 @@ pub(super) struct Design {
     /// The time constant its brakes come on with, s: air has to fill a truck's chambers, 0.6 s to three quarters of
     /// their pressure at most (UNECE R13, annex 6), `0.6 / ln 4`. A car's hydraulics take under a tenth, left out.
     pub filling: f64,
-    /// Whether the front wheels are driven, or else the rear.
-    pub front_driven: bool,
+    /// The front and the rear axle's shares of what drives it.
+    pub driven: [f64; 2],
     /// The most power at the wheels, W.
     pub power: f64,
+    /// Its drag coefficient times its frontal area, m² (Hucho, *Aerodynamics of Road Vehicles*, 4th ed., SAE, 1998: 0.29
+    /// on 2.2 m² for a saloon, 0.34 on 2.0 for a coupe, 0.40 on 3.2 for a pickup, 0.65 on 8.0 for a rigid truck).
+    pub drag: f64,
 }
 
 impl Kind {
@@ -101,8 +104,9 @@ impl Kind {
                 steering: [8e3, 0.025],
                 brakes: 0.72,
                 filling: 0.0,
-                front_driven: true,
+                driven: [1.0, 0.0],
                 power: 110e3,
+                drag: 0.64,
             },
             Self::Coupe => Design {
                 mass: 1_550.0,
@@ -118,8 +122,9 @@ impl Kind {
                 steering: [16e3, 0.025],
                 brakes: 0.62,
                 filling: 0.0,
-                front_driven: false,
+                driven: [0.0, 1.0],
                 power: 400e3,
+                drag: 0.68,
             },
             Self::Pickup => Design {
                 mass: 2_500.0,
@@ -135,8 +140,9 @@ impl Kind {
                 steering: [14e3, 0.03],
                 brakes: 0.68,
                 filling: 0.0,
-                front_driven: false,
+                driven: [0.0, 1.0],
                 power: 250e3,
+                drag: 1.28,
             },
             Self::Truck => Design {
                 mass: 18_000.0,
@@ -152,8 +158,9 @@ impl Kind {
                 steering: [120e3, 0.05],
                 brakes: 0.55,
                 filling: 0.433,
-                front_driven: false,
+                driven: [0.0, 1.0],
                 power: 240e3,
+                drag: 5.2,
             },
         }
     }

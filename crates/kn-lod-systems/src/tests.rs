@@ -5,11 +5,13 @@ mod ways;
 
 use kn_units::{
     Amps, Coulombs, CubicMeters, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
-    KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Radians,
-    RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
+    KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Newtons,
+    Radians, RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
 };
 
-use crate::{Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Ring, StatAgent, StatWorld, Stranded};
+use crate::{
+    Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Puff, Ring, Rubbed, StatAgent, StatWorld, Stranded,
+};
 
 const G: f64 = 9.806_65;
 const AIR: f64 = 1.225;
@@ -47,11 +49,13 @@ fn vehicle(heavy: bool) -> Archetype {
         wheels: KilogramMetersSquared::new(if heavy { 60.0 } else { 6.0 }),
         flywheel: KilogramMetersSquared::new(if heavy { 3.0 } else { 0.4 }),
         rolling: if heavy { 0.007 } else { 0.012 },
+        slip: Some([0.5, 1.0].map(|share| Newtons::new(share * if heavy { 2.06e6 } else { 490e3 }))),
         drag_area: SquareMeters::new(if heavy { 6.0 } else { 1.0 }),
         radius: Meters::new(if heavy { 0.5 } else { 0.38 }),
         gears: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69].iter().map(|g| g * axle).collect(),
         efficiency: 0.92,
         engine: willans(if heavy { 2_000.0 } else { 500.0 }),
+        smoke: None,
         braking: MetersPerSecondSquared::new(6.0),
         length: Meters::new(if heavy { 16.0 } else { 5.5 }),
         heat_value: JoulesPerKilogram::new(LHV),
@@ -88,6 +92,8 @@ fn agent(id: u32, (kind, lane): (u32, u32), at: f64, speed: f64, fuel: f64) -> S
         engine: Kelvin::new(293.15).unwrap(),
         odometer: Meters::new(0.0),
         hours: Seconds::new(0.0),
+        rubbed: Rubbed::default(),
+        puff: Puff::default(),
         wheel: Radians::new(0.0),
         gear: 0,
         stranded: Stranded::No,
@@ -337,4 +343,25 @@ fn a_dead_alternator_and_a_choked_radiator_stop_a_pickup_for_good() {
         assert!((a.odometer.value() - went).abs() <= 0.005 * went, "{why:?}: {} m, by hand {went}", a.odometer.value());
         assert!(a.fuel.value() > 40.0);
     }
+}
+
+/// A far vehicle's tyres and brakes wear by the work it does: the pickup at a steady 24.8 m/s on the level pulls
+/// against the air alone, ½ × 1.225 × v² ≈ 375 N, through its driven tyres' 245 kN of slip stiffness, `F² / C` = 0.57 J a metre.
+#[test]
+fn a_far_vehicle_wears_its_treads_by_the_work_it_does() {
+    let mut w = world(flat(50));
+    w.add(agent(0, (0, 0), 0.0, 24.8, 60.0)).unwrap();
+    // It has settled at its speed after a minute.
+    let mut after = |seconds: u64, from: u64| {
+        (from * 240 + 24..=seconds * 240).step_by(24).for_each(|now| w.tick(now));
+        w.agents()[0]
+    };
+    let (from, a) = (after(60, 0), after(120, 60));
+    let (run, v) = (a.odometer.value() - from.odometer.value(), a.speed.value());
+    let pull = 0.5 * AIR * v * v;
+    let want = pull * pull / 245e3 * run;
+    let slid = a.rubbed.treads.value() - from.rubbed.treads.value();
+    println!("{slid:.0} J of tread work in {run:.0} m, by hand {want:.0}; {:.0} J of brakes", a.rubbed.brakes.value());
+    assert!((slid / want - 1.0).abs() < 0.02, "{slid} J, by hand {want}");
+    assert!(a.rubbed.brakes.value() < 1.0, "it braked on the level: {:?}", a.rubbed);
 }

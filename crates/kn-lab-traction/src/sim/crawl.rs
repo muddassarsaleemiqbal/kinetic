@@ -30,7 +30,8 @@ impl Site {
             Act::Next => {
                 self.machine = match self.machine {
                     Machine::Excavator => Machine::Dozer,
-                    Machine::Dozer => Machine::Excavator,
+                    Machine::Dozer => Machine::Tractor,
+                    Machine::Tractor => Machine::Excavator,
                 };
             }
             Act::Ground => {
@@ -48,6 +49,9 @@ impl Site {
                 };
             }
             Act::Puncture => rig.leak(),
+            Act::Deflate => {
+                let _ = rig.cut();
+            }
             Act::Wear => {
                 let _ = rig.refit();
             }
@@ -69,6 +73,7 @@ pub(crate) fn lines(rig: &Crawl) -> Vec<(String, Tone)> {
     let machine = match machine {
         Machine::Excavator => "a 20 t excavator",
         Machine::Dozer => "a 40 t bulldozer",
+        Machine::Tractor => "a 16 t tractor on rubber belts",
     };
     let ground = match lie {
         Lie::Loam => "firm loam",
@@ -108,9 +113,22 @@ fn sunk(depth: f64, belly: f64) -> String {
 
 /// A track's line: its thrust, its tension and sag, and the most its flanges are pushed to of what they hold.
 fn track(name: &str, side: &Side) -> (String, Tone) {
+    if side.snapped {
+        return (format!("{name} belt snapped where it was cut: L puts on a new one"), Tone::Bad);
+    }
     if let Some(end) = side.off {
         let end = if end == End::Idler { "idler" } else { "sprocket" };
         return (format!("{name} track off its {end}: L puts it back"), Tone::Bad);
+    }
+    if side.slips {
+        return (
+            format!(
+                "{name} belt slips on its drum: {:.0} kN of thrust, {:.1} kN tight",
+                1e-3 * side.thrust,
+                1e-3 * side.tension
+            ),
+            Tone::Busy,
+        );
     }
     let used =
         side.ends.iter().map(|e| if e.most.value() > 0.0 { (e.push / e.most).abs() } else { 0.0 }).fold(0.0, f64::max);

@@ -1,7 +1,7 @@
 //! The living town's streets: straight one-way carriageways across its 4 km, east and west on the ground, north and south
 //! over bridges at every crossing, each a statistical route whose traffic leaves at one edge and comes in at the other.
 
-use kn_lod_systems::{Archetype, Breach, Ring, StatAgent, StatWorld, Stranded};
+use kn_lod_systems::{Archetype, Breach, Puff, Ring, Rubbed, StatAgent, StatWorld, Stranded};
 use kn_units::{Kelvin, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians, Seconds};
 
 use crate::lod::Hills;
@@ -62,6 +62,8 @@ pub(super) fn traffic(
             engine: Kelvin::new(350.0)?,
             odometer: Meters::new(0.0),
             hours: Seconds::new(0.0),
+            rubbed: Rubbed::default(),
+            puff: Puff::default(),
             wheel: Radians::new(0.0),
             gear: 0,
             stranded: Stranded::No,

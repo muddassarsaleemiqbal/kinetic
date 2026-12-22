@@ -15,6 +15,7 @@ use kn_geom::Shape;
 
 use crate::beat::{Before, Leap};
 use crate::draw::shape_mesh;
+use crate::slim::Slim;
 use crate::stage::Placed;
 
 /// A drawn body, by what its lab calls it.
@@ -105,6 +106,11 @@ impl Wardrobe<'_> {
         h
     }
 
+    /// How slim the shape that `mesh` is of is, if it is one of the solver's and slim.
+    fn slim(&self, mesh: &Handle<Mesh>) -> Option<Slim> {
+        self.made.shapes.iter().find(|(_, h)| h == mesh).and_then(|(s, _)| Slim::of(s))
+    }
+
     /// A paint.
     pub fn paint(&mut self, paint: Paint) -> Handle<StandardMaterial> {
         if let Some((_, h)) = self.made.paints.iter().find(|(p, _)| *p == paint) {
@@ -176,7 +182,11 @@ impl<K: Copy + Eq + Hash + Send + Sync + 'static> Cast<'_, '_, K> {
                 continue;
             }
             let Some(d) = dress(what, &mut self.wardrobe) else { continue };
+            let slim = self.wardrobe.slim(&d.mesh);
             let mut body = self.commands.spawn((Actor(key), Mesh3d(d.mesh), MeshMaterial3d(d.paint), d.leap, place));
+            if let Some(slim) = slim {
+                body.insert(slim);
+            }
             if let Some((mesh, paint)) = d.mark {
                 body.with_child((Mesh3d(mesh), MeshMaterial3d(paint)));
             }

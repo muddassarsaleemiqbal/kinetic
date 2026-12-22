@@ -243,6 +243,7 @@ the builder's torque spec or the player's `wrench_set` torque wrench in the work
    $\Delta F_M = -k_{\text{Junker}} \frac{P}{2\pi r_{km}} (F_V - \mu_f F_K) / \delta_{\text{tot}}$ until the nut walks
    loose — reproducing loose wheel nuts (`M-HUB` wobbling wheel!) and loose chassis bolts naturally from under-torque!
    **As built (§691):** `Nut` turns back by `θ = k s / r_km` with the slip `s` itself, `k = 0.005` fitted to DIN 65151's curves; `WheelNuts` slips a wheel on its hub.
+   **As built (`decisions.md` §678):** `kn_structure::Flange` weeps by its gasket (item 2) and `kn_couple_damage::FlangeLeak` drains its line.
 5. **Shear bolts (`torque_limiter`, `pto.md`):**
    Modelled as a single un-preloaded precision bolt in double shear at known radius $r_{\text{pin}}$ with calibrated
    $\tau_{\text{shear}} = \alpha_v R_m$ (verified by `DT-07` in [`machines-drivetrain.md`](machines-drivetrain.md)); fitting

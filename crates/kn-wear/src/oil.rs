@@ -25,6 +25,14 @@ const SOOT_ONSET: f64 = 0.04;
 /// The soot an engine sump tops out at.
 const SOOT_MAX: f64 = 0.08;
 
+/// The most water oil stays churned up with.
+const WATER_MAX: f64 = 0.3;
+
+/// Where water leaves hot oil, in kelvin, and the kelvin-seconds past it that take it down e-fold (an estimate: at 110 °C
+/// a sump is dry in half an hour).
+const BOILS: f64 = 373.15;
+const DRIES: f64 = 6_000.0;
+
 /// The two ASTM D341 reference temperatures, in kelvin.
 const LOW: f64 = 313.15;
 const HIGH: f64 = 373.15;
@@ -46,6 +54,8 @@ pub struct Oil {
     shear: f64,
     /// The soot it carries, as a mass fraction.
     soot: f64,
+    /// The water it carries, as a mass fraction.
+    water: f64,
 }
 
 impl Oil {
@@ -70,6 +80,7 @@ impl Oil {
             oxidation: 0.0,
             shear: 0.0,
             soot: 0.0,
+            water: 0.0,
         }
     }
 
@@ -86,6 +97,7 @@ impl Oil {
         self.oxidation = (self.oxidation + step / self.life_at(temperature).value()).min(1.0);
         let keep = det::exp(-step * shearing.clamp(0.0, 1.0) / SHEAR_TIME);
         self.shear = SHEAR_MAX - (SHEAR_MAX - self.shear) * keep;
+        self.water *= det::exp(-step * (temperature.value() - BOILS).max(0.0) / DRIES);
     }
 
     /// Drains it and refills with new oil of the same grade.
@@ -93,11 +105,23 @@ impl Oil {
         self.oxidation = 0.0;
         self.shear = 0.0;
         self.soot = 0.0;
+        self.water = 0.0;
     }
 
     /// Adds soot blown past the rings, as a mass fraction of the oil.
     pub fn add_soot(&mut self, share: f64) {
         self.soot = (self.soot + share.max(0.0)).min(SOOT_MAX);
+    }
+
+    /// Mixes water into it, as a mass fraction of the oil.
+    pub fn add_water(&mut self, share: f64) {
+        self.water = (self.water + share.max(0.0)).min(WATER_MAX);
+    }
+
+    /// The water carried, as a mass fraction: milky from about a hundredth.
+    #[must_use]
+    pub const fn water(&self) -> f64 {
+        self.water
     }
 
     /// The oxidation index.
@@ -121,7 +145,9 @@ impl Oil {
     /// The kinematic viscosity at a temperature, by Walther through the aged oil's two reference points.
     #[must_use]
     pub fn viscosity(&self, temperature: Kelvin) -> SquareMetersPerSecond {
-        let thick = 1.0 + 0.5 * self.oxidation + 5.0 * (self.soot - SOOT_ONSET).max(0.0);
+        // Droplets thicken what carries them (Taylor 1932, water's own viscosity being far under the oil's).
+        let drops = 1.0 + self.water;
+        let thick = drops * (1.0 + 0.5 * self.oxidation + 5.0 * (self.soot - SOOT_ONSET).max(0.0));
         let low = self.cold.value() * 1e6 * thick;
         let high = self.hot.value() * 1e6 * thick * (1.0 - self.shear);
         let walther = |nu: f64| det::log10(det::log10(nu + WALTHER));

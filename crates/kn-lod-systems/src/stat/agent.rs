@@ -1,8 +1,9 @@
 //! One statistical vehicle's state (`lod-systems.md` §5's `StatAgentState`): where it is on its route, how fast it
 //! goes, and the conserved ledger it carries back to full detail.
 
+use super::Puff;
 use kn_units::{
-    Coulombs, CubicMeters, CubicMetersPerSecond, Kelvin, Kilograms, Meters, MetersPerSecond, Radians, Seconds,
+    Coulombs, CubicMeters, CubicMetersPerSecond, Joules, Kelvin, Kilograms, Meters, MetersPerSecond, Radians, Seconds,
     SquareMeters,
 };
 
@@ -53,6 +54,16 @@ impl Breach {
     }
 }
 
+/// What a vehicle's running has done to what wears on it: its near twin's own laws of wear turn it into tread and lining
+/// (`kn_tyre::thermal::Tread::loss`, `kn_wear::Pad`), so a far truck comes back as worn as it drove.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Rubbed {
+    /// Its tyres' sliding work in their treads, all of them, J.
+    pub treads: Joules,
+    /// Its brakes' work, all of them, J.
+    pub brakes: Joules,
+}
+
 /// A statistical vehicle.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StatAgent {
@@ -76,6 +87,12 @@ pub struct StatAgent {
     pub odometer: Meters,
     /// The time its engine has run.
     pub hours: Seconds,
+    /// What it has rubbed away.
+    #[serde(default)]
+    pub rubbed: Rubbed,
+    /// Its turbocharger and its smoke, where its archetype has a [`super::SmokeMap`].
+    #[serde(default)]
+    pub puff: Puff,
     /// Its driven wheels' angle, held in `[0, 2π)`.
     pub wheel: Radians,
     /// The gear it is in, from 0.

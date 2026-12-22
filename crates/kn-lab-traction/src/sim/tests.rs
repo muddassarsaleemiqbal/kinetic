@@ -72,7 +72,7 @@ fn bench_two_takes_its_vehicles_through_their_tests() {
 fn bench_three_drives_its_crawlers_and_puts_a_track_back() {
     let mut lab = Lab::new();
     assert!(lab.act(Act::Bench(3)));
-    for _ in 0..2 {
+    for _ in 0..3 {
         lab.build();
         // Drawn before its first frame, then moved.
         let drawn = props::props(&lab.rig);
@@ -82,7 +82,8 @@ fn bench_three_drives_its_crawlers_and_puts_a_track_back() {
         // Its hull; each wheel's shoes, roller and bar; on either track an idler and three spans of six pieces.
         let Rig::Crawl(rig) = &lab.rig else { unreachable!() };
         assert_eq!(drawn.len(), 1 + 3 * rig.reading().loads.len() + 2 * (1 + 18));
-        assert_eq!([Act::Puncture, Act::Wear, Act::Ground, Act::Sweep].map(|a| lab.act(a)), [false, false, true, true]);
+        let keys = [Act::Puncture, Act::Deflate, Act::Wear, Act::Ground, Act::Sweep];
+        assert_eq!(keys.map(|a| lab.act(a)), [false, false, false, true, true]);
         assert!(lab.act(Act::Next));
     }
 }

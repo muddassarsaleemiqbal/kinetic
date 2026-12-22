@@ -9,6 +9,7 @@
 //! - [`contact`]: a relay's contacts eroding with every switching and welding on an inrush.
 //! - [`fatigue`]: a welded body's weld toes tired by the loads the world puts on it, its frame ringing under them.
 //! - [`nuts`]: a wheel's nuts working loose until it comes off.
+//! - [`flange`]: a bolted pipe flange weeping where its gasket is no longer pressed, and parting.
 //! - [`pin`]: a pin worn loose in its bush by the load it carries and the way it turns, so that it knocks.
 //! - [`rod`]: a cylinder's rod buckling at the reach it is pushed at, and folding from there.
 //! - [`roller`]: a hinge's rolling bearing spending its life, dragging as it spalls and seizing at the end.
@@ -18,6 +19,7 @@
 
 pub mod contact;
 pub mod fatigue;
+pub mod flange;
 pub mod fuse;
 pub mod judder;
 pub mod leak;
@@ -33,6 +35,7 @@ pub mod vapour;
 
 pub use contact::RelayWear;
 pub use fatigue::{Hold, Port, WeldFatigue, WeldedFrame};
+pub use flange::FlangeLeak;
 pub use fuse::FuseSlot;
 pub use judder::DiscBrake;
 pub use leak::Leak;

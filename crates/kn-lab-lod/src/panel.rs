@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_stress::lod::monster::{Phase, RoadTrain, TrainReading};
-use kn_stress::lod::{GridTown, PostKind, TownReading};
+use kn_stress::lod::{GridTown, PostKind, TownReading, Yard};
 
 use crate::benches::{LodBench, Shown};
 use crate::look::Tint;
@@ -15,7 +15,7 @@ const LINES: usize = 14;
 const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
 const RED: Color = Color::srgb(1.0, 0.4, 0.35);
 const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
-const KEYS: &str = "2 3 5 bench  [ ] scale  F line to earth  Shift+F all phases  P player  N hurry (hold)  V colours  H hashes  R rebuild  \
+const KEYS: &str = "2 3 4 5 bench  [ ] scale  F line to earth  Shift+F all phases  P player  N hurry (hold)  V colours  H hashes  R rebuild  \
                     Space hold  F3";
 
 /// The panel.
@@ -130,6 +130,28 @@ fn train(train: &RoadTrain, r: TrainReading) -> Vec<String> {
     ]
 }
 
+/// What the site's manager asks for, what stands locked, and what the foreman's gauge reads.
+fn site(yard: &Yard) -> Vec<String> {
+    let r = yard.reading();
+    let [full, reduced, lumped, abroad, _] = r.held;
+    let (faults, failed, unsettled) = yard.faults();
+    let bus = yard.sets().reading();
+    let gauge = r.gauge.map_or("on nothing".to_owned(), |(k, reads)| {
+        if reads > 1e3 {
+            format!("on crane {}: {:.0} bar", k + 1, reads * 1e-5)
+        } else {
+            format!("on a set: {reads:.2} Hz")
+        }
+    });
+    vec![
+        format!("machines held at LOD0 {full}, LOD1 {reduced}, LOD2 {lumped}, LOD3 {abroad}; {} changes", r.changes),
+        format!("{} of the cranes' {} joints locked", r.locked.0, r.locked.1),
+        format!("the foreman's gauge is {gauge}; {} put on so far", r.attached),
+        format!("five sets in parallel at {:.2} Hz", bus.hertz),
+        format!("{:.0} s; faults {faults}; solves failed {failed}, unsettled {unsettled}", yard.time()),
+    ]
+}
+
 /// The hash check's line.
 fn hashes(checked: Option<[Option<u64>; 2]>) -> (String, Color) {
     match checked {
@@ -148,18 +170,22 @@ fn lines(lab: &mut Lab, tint: Tint) -> Vec<(String, Color)> {
             let reading = t.reading();
             out.extend(town(t, reading).into_iter().map(|l| (l, PLAIN)));
         }
+        Some(Shown::Site(yard)) => out.extend(site(yard).into_iter().map(|l| (l, PLAIN))),
         Some(Shown::Train(t)) => out.extend(train(t, t.reading()).into_iter().map(|l| (l, PLAIN))),
         None => out.push(("the bench could not be built".to_owned(), RED)),
     }
     let at_train = lab.train().is_some();
+    let on_site = lab.site().is_some();
     let camera = match (at_train, lab.rides) {
+        (false, true) if on_site => "the camera goes with the foreman",
+        (false, false) if on_site => "the camera is its own (the foreman is the amber post)",
         (false, true) => "the player drives through the town (the amber post)",
         (false, false) => "the player is the camera",
         (true, true) => "the camera goes with the player",
         (true, false) => "the camera is left where it was (the player is the amber post)",
     };
     out.push((camera.to_owned(), PLAIN));
-    out.push((format!("coloured by {}", tint.name(at_train)), PLAIN));
+    out.push((format!("coloured by {}", if on_site { tint.on_site() } else { tint.name(at_train) }), PLAIN));
     out.push(hashes(lab.hashes));
     out.push((KEYS.to_owned(), PLAIN));
     out
@@ -201,6 +227,16 @@ mod tests {
         assert!(out[3].0.starts_with("8 of 8 streets reduced"), "{}", out[3].0);
         lab.frames = vec![Frame { lod: 0.3, total: 9.0 }; 10];
         assert!(lines(&mut lab, Tint::Tier)[1..3].iter().all(|(_, c)| *c == RED));
+    }
+
+    /// The site's panel fits too, and counts its machines.
+    #[test]
+    fn the_panel_says_what_the_site_does() {
+        let mut lab = Lab::new();
+        (lab.bench, lab.shown) = (LodBench::Site(1), LodBench::Site(1).build());
+        let out = lines(&mut lab, Tint::State);
+        assert!(out.len() <= LINES, "{} lines", out.len());
+        assert_eq!(out[0].0, "bench 4, L3, fifty working machines, ×1");
     }
 
     /// The train's panel fits too, and says where its visit stands.

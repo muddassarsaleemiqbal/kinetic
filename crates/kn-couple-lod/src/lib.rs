@@ -9,7 +9,7 @@
 //! parts (which rate each island and network steps at) in 1j (`docs/design/lod.md` §7). The LOD manager joins it at
 //! each 60 Hz frame boundary ([`Levels`], plan 1.37).
 //!
-//! It also compiles the far tiers' tables from each vehicle's own models at load time ([`engine_map`], [`aero_polar`],
+//! It also compiles the far tiers' tables from each vehicle's own models at load time ([`engine_map`], [`engine_smoke`], [`aero_polar`],
 //! [`hull_table`], [`marine_screw`], [`propeller()`], [`hull_drag`]; plan 1.40), sets a far vehicle down near ([`arrive()`]), and carries a hot-spot's fatigue count across the tiers ([`TieredSpot`]).
 //!
 //! It depends on `kn-couple`, `kn-physics`, `kn-engine`, `kn-aero-rotor`, `kn-aero-surface`,
@@ -27,7 +27,8 @@ mod step;
 
 pub use arrive::{arrive, on_straight};
 pub use compile::{
-    EngineSweep, Running, aero_polar, engine_at, engine_map, hull_drag, hull_table, marine_screw, propeller,
+    EngineSweep, Running, aero_polar, engine_at, engine_map, engine_smoke, hull_drag, hull_table, marine_screw,
+    propeller,
 };
 pub use domain::Domain;
 pub use fatigue::TieredSpot;

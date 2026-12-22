@@ -165,7 +165,7 @@ pub(crate) fn words(s: &Stands) -> String {
 pub(crate) fn battered(top: &Battered) -> String {
     let glass = match top.glass.pane {
         Pane::Intact => "windscreen whole",
-        Pane::Cracked { .. } => "windscreen cracked",
+        Pane::Cracked { .. } | Pane::Bowed { .. } => "windscreen cracked",
         Pane::Diced | Pane::Torn { .. } => "windscreen gone",
     };
     format!("{} dents, the deepest {:.1} mm, {glass}", top.dents, top.deepest.value() * 1e3)

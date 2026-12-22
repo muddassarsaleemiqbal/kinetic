@@ -336,6 +336,9 @@ and shallow rubber lugs lower the limit by the same law (a 40° lug holds 0.46 o
 
 **As built** (decisions §651): `Track::set_drum` holds a friction-driven band to `2 T₀ tanh(μθ/2)`, the capstan limit with
 the two runs' tensions together kept at the band's stretch.
+*And* (decisions §682): `Undercarriage::cords` gives a band its cords' stretch, so the adjuster's grease, stones and mud
+tighten it by `EA`; `Guides::on_a_drum` drives it by a drum that mud makes slick, and `Guides::cut` and an overload
+snap its cords, after which that side drives nothing. The traction lab's bench 3 has a 16 t tractor on such belts.
 
 ---
 

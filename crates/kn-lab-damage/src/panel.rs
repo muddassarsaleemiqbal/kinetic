@@ -252,6 +252,7 @@ fn crash_lines(lab: &Lab, rig: &CrashRig) -> Vec<(String, Color)> {
             Pane::Intact => "whole".to_owned(),
             Pane::Diced => "diced".to_owned(),
             Pane::Cracked { density } => format!("cracked over {:.0} %", density * 100.0),
+            Pane::Bowed { share } => format!("bowed, {:.0} % of the way through", share * 100.0),
             Pane::Torn { hole } => format!("torn, a {:.0} cm2 breach", hole * 1e4),
         };
         let yes = |b: bool| if b { "yes" } else { "no" };

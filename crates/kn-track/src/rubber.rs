@@ -14,4 +14,4 @@ mod band;
 #[cfg(test)]
 mod tests;
 
-pub use band::{Band, capstan_limit, friction_drive};
+pub use band::{Band, Cords, capstan_limit, friction_drive};

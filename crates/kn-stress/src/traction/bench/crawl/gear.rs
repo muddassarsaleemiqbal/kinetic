@@ -1,8 +1,11 @@
 //! The crawlers' running gear, as far as it keeps their tracks on: estimates of each class, none one maker's.
 
 use kn_couple_traction::Guides;
+use kn_math::DVec3;
 use kn_track::detrack::Guide;
+use kn_track::rubber::Cords;
 use kn_track::running::{Recoil, Undercarriage, open_belt_length};
+use kn_track::shoe::Plate;
 use kn_units::{Meters, Newtons, NewtonsPerMeter, Radians, SquareMeters};
 
 use crate::traction::crawler::Spec;
@@ -43,6 +46,7 @@ pub(super) fn guides(spec: &Spec, chain: Chain) -> Option<Guides> {
     // Equal wheels: the taut belt is twice the centres and a whole turn round them.
     let centres = 0.5 * (loop_length - slack) - core::f64::consts::PI * spec.radius;
     let gear = Undercarriage {
+        cords: None,
         chain: Meters::new(loop_length),
         sprocket: radius,
         idler: radius,
@@ -57,4 +61,56 @@ pub(super) fn guides(spec: &Spec, chain: Chain) -> Option<Guides> {
         },
     };
     Guides::new(gear, GUIDE, Meters::new(SET))
+}
+
+/// A 16 t farm tractor on rubber belts: a box for its body, each belt 635 mm (25 in) wide on 2.5 m of ground with 50 mm
+/// lugs every 150 mm, 49 kPa under it, round drums of 0.6 m.
+pub(super) const TRACTOR_MASS: f64 = 16_000.0;
+pub(super) const TRACTOR_HULL: DVec3 = DVec3::new(3.6, 1.3, 2.6);
+pub(super) const TRACTOR: Spec = Spec {
+    stations: 6,
+    run: 2.5,
+    radius: 0.6,
+    sprocket: 400.0,
+    drop: 0.35,
+    gauge: 1.0,
+    plate: Plate {
+        width: Meters::new(0.635),
+        pitch: Meters::new(0.15),
+        grouser: Meters::new(0.05),
+        rigid_friction: 0.85,
+    },
+    motor: 1.0e6,
+};
+/// Its belts' tension with nothing pulling, N, their cords (the stiffest of `tracks.md` §6.2's 4 to 12 MN, breaking when
+/// a fiftieth longer, as steel cord does), and the friction on their drums, dry and with wet clay between.
+const TENSION: f64 = 45e3;
+const CORDS: Cords = Cords { stiffness: Newtons::new(12e6), strength: Newtons::new(240e3) };
+const DRUM: [f64; 2] = [0.5, 0.12];
+/// Its belts' weight a metre, N/m, and their adjusters' springs.
+const BELT: Chain = Chain { weight: 590.0, preload: 150e3, stiffness: 4.0e6 };
+
+/// The guides of the tractor's belts: shallow rubber lugs of 40° (`tracks.md` §6.1's 35 to 45), 60 mm high.
+pub(super) fn belted() -> Option<Guides> {
+    let radius = Meters::new(TRACTOR.radius);
+    let taut = open_belt_length(radius, radius, Meters::new(TRACTOR.run))?;
+    // One span over the top, no roller under it.
+    let gear = Undercarriage {
+        chain: taut,
+        sprocket: radius,
+        idler: radius,
+        centres: Meters::new(TRACTOR.run - OUT),
+        weight: NewtonsPerMeter::new(BELT.weight),
+        spans: vec![Meters::new(TRACTOR.run)],
+        cylinder: SquareMeters::new(0.25 * core::f64::consts::PI * BORE * BORE),
+        recoil: Recoil {
+            preload: Newtons::new(BELT.preload),
+            stiffness: NewtonsPerMeter::new(BELT.stiffness),
+            stroke: Meters::new(0.08),
+        },
+        cords: Some(CORDS),
+    };
+    let guide = Guide { angle: Radians::new(40.0_f64.to_radians()), height: Meters::new(0.06), friction: 0.3 };
+    let hang = BELT.weight * TRACTOR.run * TRACTOR.run / (8.0 * TENSION);
+    Some(Guides::new(gear, guide, Meters::new(hang))?.on_a_drum(DRUM[0], DRUM[1]))
 }

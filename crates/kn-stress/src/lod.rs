@@ -34,7 +34,7 @@ pub use living::{Jump, LivingReading, LivingSize, LivingTown};
 pub use power::{Power, run_up};
 pub use town::{Arc, BreakerView, GridTown, Post, PostKind, StreetView, Tiers, TownReading, TownSize};
 pub use traffic::{Hills, Standing};
-pub use yard::{Yard, YardMeasure, YardReading, YardSize, measure as measure_yard};
+pub use yard::{Lies, Stands, Yard, YardMeasure, YardPart, YardReading, YardSize, measure as measure_yard};
 
 use kn_math::DVec3;
 

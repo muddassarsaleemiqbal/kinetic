@@ -5,7 +5,8 @@
 //! `F_s,u`), which is why a flange unzips and a windscreen's bead lets go at its edge. Compression across the joint
 //! takes no peel.
 
-use kn_units::{Newtons, Pascals, SquareMeters};
+use kn_math::det;
+use kn_units::{Kelvin, Newtons, Pascals, SquareMeters};
 
 /// A spot weld's breaking forces.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -50,6 +51,14 @@ impl Bond {
             peel.value().max(0.0) / a,
             self.peel_ultimate.value(),
         )
+    }
+
+    /// The bond at temperature `t`, its adhesive's glass transition at `glass`: past it the glue is a rubber, and holds a
+    /// tenth of what it did (estimates of a structural epoxy's: 90 % lost, over some 25 K about the transition).
+    #[must_use]
+    pub fn at(&self, t: Kelvin, glass: Kelvin) -> Self {
+        let left = 1.0 - 0.9 / (1.0 + det::exp((glass.value() - t.value()) / 6.0));
+        Self { shear_ultimate: left * self.shear_ultimate, peel_ultimate: left * self.peel_ultimate, ..*self }
     }
 }
 

@@ -10,6 +10,7 @@ mod gear;
 mod gearbox;
 mod hub;
 mod lockup;
+mod makers;
 mod park;
 mod pto;
 mod pto_shaft;

@@ -28,6 +28,15 @@ pub fn friction_drive(slack: Newtons, wrap: Radians, friction: f64) -> Newtons {
     capstan_limit(slack, wrap, friction) - slack.max(Newtons::new(0.0))
 }
 
+/// A band's steel cords.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cords {
+    /// Their axial stiffness `EA` together.
+    pub stiffness: Newtons,
+    /// The tension that breaks them.
+    pub strength: Newtons,
+}
+
 /// A rubber band: its rest length and its cords' axial stiffness.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Band {

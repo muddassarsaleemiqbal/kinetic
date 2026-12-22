@@ -167,6 +167,19 @@ impl Treated {
 }
 
 impl Aftertreatment {
+    /// A line for a diesel whose exhaust at its rating is `rated` (m³/s at 700 K): the catalysts, a filter of 1.8 times the
+    /// 6.7 L six's displacement at its 0.9 m³/s, and a silencer, all in proportion (estimates).
+    #[must_use]
+    pub fn diesel(rated: f64) -> Self {
+        let size = rated / 0.9;
+        Self {
+            doc: Some(Doc { capacity: 4e3 * size, light_off: 473.0, width: 15.0 }),
+            dpf: Some(Dpf::sized(0.012 * size, rated)),
+            scr: Some(Scr { efficiency: 0.95 }),
+            silencer: 3e3,
+        }
+    }
+
     /// The share of unburnt fuel its catalyst burns now: none without one.
     pub(super) fn lit(&self, s: &Treated) -> f64 {
         self.doc.map_or(0.0, |doc| step(s.t_doc - doc.light_off, doc.width))

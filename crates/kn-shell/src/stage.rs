@@ -12,6 +12,7 @@ use kn_math::{DQuat, DVec3};
 
 use crate::beat::{Before, Leap, Moment};
 use crate::camera::Flyer;
+use crate::slim::{self, Slim};
 
 /// The anchor's grid, m, and how far from it along an axis the eye goes before it moves. A single-precision metre steps by
 /// 0.015 mm at 256 m.
@@ -114,22 +115,35 @@ pub(crate) fn settle(mut stage: ResMut<Stage>, moment: Res<Moment>, camera: Quer
     }
 }
 
+/// What says where a thing is drawn, and its transform.
+type Drawn = (Ref<'static, Placed>, Ref<'static, Before>, &'static Leap, Option<&'static Slim>, &'static mut Transform);
+
+/// Where the camera is and what its picture covers, and its transform.
+type Seeing = (&'static Flyer, Option<&'static Camera>, Option<&'static Projection>, &'static mut Transform);
+
 /// Writes every placed thing's transform and the camera's as they are at the picture's moment, after the lab has moved
 /// them.
 pub(crate) fn place(
     (stage, moment): (Res<Stage>, Res<Moment>),
-    mut placed: Query<(Ref<Placed>, Ref<Before>, &Leap, &mut Transform)>,
-    mut camera: Query<(&Flyer, &mut Transform), Without<Placed>>,
+    mut placed: Query<Drawn>,
+    mut camera: Query<Seeing, Without<Placed>>,
 ) {
     let all = stage.is_changed();
-    for (now, before, leap, mut t) in &mut placed {
+    let seen = camera.iter().next().map(|(flyer, camera, lens, _)| (flyer.view(*moment).0, slim::pixel(camera, lens)));
+    for (now, before, leap, slim, mut t) in &mut placed {
+        if let (Some(slim), Some((eye, pixel))) = (slim, seen) {
+            let p = moment.of(before.0, *now, *leap);
+            let scale = slim.wide(&p, eye, pixel);
+            t.set_if_neq(Transform { translation: stage.point(p.position), rotation: p.rotation.as_quat(), scale });
+            continue;
+        }
         // One that stands still is written once more after it stopped.
         if all || now.is_changed() || before.is_changed() || before.0.is_some_and(|b| b != *now) {
             let p = moment.of(before.0, *now, *leap);
             *t = Transform { translation: stage.point(p.position), rotation: p.rotation.as_quat(), scale: p.scale };
         }
     }
-    for (flyer, mut t) in &mut camera {
+    for (flyer, .., mut t) in &mut camera {
         let (eye, rotation) = flyer.view(*moment);
         *t = Transform::from_translation(stage.point(eye)).with_rotation(rotation);
     }

@@ -4,10 +4,12 @@
 mod engine;
 mod screw;
 mod shape;
+mod smoke;
 
 pub use engine::{EngineSweep, Running, engine_at, engine_map};
 pub use screw::{hull_drag, marine_screw, propeller};
 pub use shape::{aero_polar, hull_table};
+pub use smoke::engine_smoke;
 
 #[cfg(test)]
 mod tests;

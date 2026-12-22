@@ -2,7 +2,7 @@
 
 use kn_shell::Bench;
 use kn_stress::lod::monster::RoadTrain;
-use kn_stress::lod::{GridTown, LodBudget, LodKind, Tiers, TownSize, agreement};
+use kn_stress::lod::{GridTown, LodBudget, LodKind, Tiers, TownSize, Yard, agreement};
 
 /// Bench 2's town: 200 buses.
 const SMALL: TownSize = TownSize { stations: 1, feeders: 4 };
@@ -15,6 +15,8 @@ pub(crate) enum Shown {
     Town(Box<GridTown>),
     /// The road train and its visitor.
     Train(Box<RoadTrain>),
+    /// The site of fifty machines.
+    Site(Box<Yard>),
 }
 
 /// What the lab shows.
@@ -24,12 +26,14 @@ pub(crate) enum LodBench {
     Kron,
     /// Bench 3: L2 at a scale.
     Train(u32),
+    /// Bench 4: L3 at a scale.
+    Site(u32),
     /// Bench 5: L4 at a scale.
     Town(u32),
 }
 
 impl LodBench {
-    /// The largest scale benches 3 and 5 are built at.
+    /// The largest scale benches 3 to 5 are built at.
     pub(crate) const LARGEST: u32 = 8;
 
     /// Its number, the design's.
@@ -37,6 +41,7 @@ impl LodBench {
         match self {
             Self::Kron => 2,
             Self::Train(_) => 3,
+            Self::Site(_) => 4,
             Self::Town(_) => 5,
         }
     }
@@ -46,6 +51,7 @@ impl LodBench {
         match self {
             Self::Kron => "a 200-bus town reduced and woken".to_owned(),
             Self::Train(k) => format!("L2, the 100,080-part road train, ×{k}"),
+            Self::Site(k) => format!("L3, fifty working machines, ×{k}"),
             Self::Town(k) => format!("L4, the 5,000-bus town, ×{k}"),
         }
     }
@@ -54,7 +60,7 @@ impl LodBench {
     pub(crate) const fn scale(self) -> Option<u32> {
         match self {
             Self::Kron => None,
-            Self::Train(k) | Self::Town(k) => Some(k),
+            Self::Train(k) | Self::Site(k) | Self::Town(k) => Some(k),
         }
     }
 
@@ -63,6 +69,7 @@ impl LodBench {
         match self {
             Self::Kron => Self::Kron,
             Self::Train(_) => Self::Train(k),
+            Self::Site(_) => Self::Site(k),
             Self::Town(_) => Self::Town(k),
         }
     }
@@ -72,6 +79,7 @@ impl LodBench {
         let budget = match self {
             Self::Kron | Self::Town(_) => LodKind::Grid.budget(),
             Self::Train(_) => LodKind::Monster.budget(),
+            Self::Site(_) => LodKind::Site.budget(),
         };
         let [twice, four, eight] = budget.scaled;
         let allowed = match self.scale() {
@@ -87,7 +95,7 @@ impl LodBench {
     fn town(self) -> Option<GridTown> {
         match self {
             Self::Kron => GridTown::sized(SMALL, SEED, Tiers::Reduced),
-            Self::Train(_) => None,
+            Self::Train(_) | Self::Site(_) => None,
             Self::Town(k) => GridTown::new(k, SEED, Tiers::Reduced),
         }
     }
@@ -96,6 +104,7 @@ impl LodBench {
     pub(crate) fn build(self) -> Option<Shown> {
         match self {
             Self::Train(k) => RoadTrain::whole(k).map(|t| Shown::Train(Box::new(t))),
+            Self::Site(k) => Yard::whole(k).map(|y| Shown::Site(Box::new(y))),
             Self::Kron | Self::Town(_) => self.town().map(|t| Shown::Town(Box::new(t))),
         }
     }
@@ -104,6 +113,7 @@ impl LodBench {
     pub(crate) fn hashes(self, frames: u32) -> [Option<u64>; 2] {
         match self {
             Self::Train(k) => agreement(|| RoadTrain::whole(k), frames),
+            Self::Site(k) => agreement(|| Yard::whole(k), frames),
             Self::Kron | Self::Town(_) => agreement(|| self.town(), frames),
         }
     }
@@ -112,7 +122,7 @@ impl LodBench {
 /// Every bench.
 #[must_use]
 pub fn benches() -> Vec<Bench> {
-    [("2-Kron", "Digit2"), ("3-L2", "Digit3"), ("5-L4", "Digit5")]
+    [("2-Kron", "Digit2"), ("3-L2", "Digit3"), ("4-L3", "Digit4"), ("5-L4", "Digit5")]
         .map(|(name, key)| Bench::new(name.to_owned(), &[key]))
         .to_vec()
 }

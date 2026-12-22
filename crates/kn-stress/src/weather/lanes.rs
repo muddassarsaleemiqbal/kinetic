@@ -148,7 +148,16 @@ impl Lanes {
 mod tests {
     use super::*;
 
-    /// How far each lane's pickup took to stand, in [`Laid::ALL`]'s order.
+    /// The air's drag on the 2.5 t pickup, `½ × 1.225 × 1.28 m² / 2,500 kg`, 1/m.
+    const DRAG: f64 = 3.136e-4;
+
+    /// How far a stop of `took` metres would have been with no air on it: from `v` at a brake's steady `a`, drag `k v²`
+    /// beside it, a stop is `ln(1 + k v² / a) / 2 k` long, and without it `v² / 2 a`.
+    fn still(took: f64) -> f64 {
+        libm::expm1(2.0 * DRAG * took) / (2.0 * DRAG)
+    }
+
+    /// How far each lane's pickup took to stand but for the air's drag on it, in [`Laid::ALL`]'s order.
     fn stopped(worn: bool) -> [f64; 4] {
         let mut lanes = Lanes::new(worn);
         for _ in 0..60 * 60 {
@@ -157,11 +166,11 @@ mod tests {
         Laid::ALL.map(|of| {
             let (_, r) = lanes.readings().find(|(laid, _)| *laid == of).unwrap();
             assert!(r.over && r.off.abs() < 0.2, "{of:?}: {r:?}");
-            r.distance
+            still(r.distance)
         })
     }
 
-    /// WTH-17's braking half: from one speed a stop is as much longer as its road's grip is less, within 5 %, and
+    /// WTH-17's braking half: from one speed, the air's drag taken off, a stop is as much longer as its road's grip is less, within 5 %, and
     /// 6 % on ice, where the gentlest stop shifts the least load forward and so loses the least of its tyres' grip to
     /// it. A tread flooded 2 mm deep keeps 1 − 0.339 of its dry grip new and 1 − 0.339 × 1.65 at its legal limit
     /// (TY-04), ice 0.088 / 1.10 (Svendenius 2007); half a millimetre of brine lies in the texture, off the tread.

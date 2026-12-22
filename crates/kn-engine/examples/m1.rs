@@ -13,7 +13,7 @@ use std::time::Instant;
 use kn_engine::air::{AirPath, Compressor, Rotor, Turbine, Turbo};
 use kn_engine::combustion::Timing;
 use kn_engine::engine::{Boost, Engine, EngineSpec, Injection, Inputs, Spark, Thermal};
-use kn_engine::exhaust::{Aftertreatment, Doc, Dpf, Scr, Treated};
+use kn_engine::exhaust::{Aftertreatment, Treated};
 use kn_engine::friction::{ChenFlynn, OilGrade, OilPump};
 use kn_engine::governor::Governor;
 use kn_engine::spec::{Cycle, Fuel, Geometry, Layout};
@@ -171,15 +171,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for k in 0..count {
         let (spec, set, load, line) = fleet(k)?;
         let engine = Engine::new(spec, 0.0, 101_325.0, 293.15, 363.15).map_err(|e| format!("{e:?}"))?;
-        let line = line.then(|| {
-            let after = Aftertreatment {
-                doc: Some(Doc { capacity: 4e3, light_off: 473.0, width: 15.0 }),
-                dpf: Some(Dpf::sized(0.012, 0.9)),
-                scr: Some(Scr { efficiency: 0.95 }),
-                silencer: 3e3,
-            };
-            (after, Treated::at(363.15))
-        });
+        let line = line.then(|| (Aftertreatment::diesel(0.9), Treated::at(363.15)));
         units.push(Unit { engine, theta: 0.0, omega: set, load: 0.0, target: load, line });
     }
     // Four seconds' warm-up, untimed, with the loads ramped in over the first three.

@@ -15,6 +15,7 @@
 //! - [`PtoShaft`]: a tractor's drive shaft to its implement, bent, telescoped and pulled apart by the hitch between them.
 //! - [`TankAir`]: the air over a tank's fuel, how it breathes, and the water it leaves.
 //! - [`GearOil`]: a transmission's oil, heated by what its parts lose, thinning until its pump cannot hold its pressure.
+//! - [`ExhaustLine`]: a diesel's catalysts and soot filter on its machine, burnt clean on fuel from its own tank.
 //! - [`lube`]: an engine's lubrication as a placed oil circuit, its gallery's pressure what the bearings run on.
 //!
 //! It depends on `kn-drivetrain`, `kn-engine`, `kn-storage`, `kn-electric-machine`, `kn-net-ac`, `kn-net-dc`,
@@ -27,6 +28,7 @@ pub mod carburettor;
 mod clutch;
 pub mod cooling;
 mod drivetrain_link;
+mod exhaust_line;
 pub mod flow;
 pub mod fuel;
 mod gear_oil;
@@ -43,6 +45,7 @@ pub use carburettor::Carburettor;
 pub use clutch::{ClutchState, DryClutch, DryClutchSpec};
 pub use cooling::{Cooling, CoolingFaults, CoolingInputs, CoolingSpec};
 pub use drivetrain_link::DrivelineLink;
+pub use exhaust_line::ExhaustLine;
 pub use flow::{EngineMeter, Loss, MachineMeter, PackMeter, PowerBalance};
 pub use fuel::{FuelFaults, FuelInputs, FuelSpec, FuelSystem};
 pub use gear_oil::{GearOil, GearOilSpec};

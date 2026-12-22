@@ -174,7 +174,8 @@ across 24 ticks of the 240 Hz clock, `~417` agents per tick = **`< 0.08 ms/frame
 As built (decisions §558): `Against` says what holds a vehicle back (road, track, water, air), `Drive` how its engine
 drives it (gears, motors, a screw), and each `Route` has its own way, surroundings and signals. `Limits` says what else
 stops it for good (§607): boiling coolant, a flat battery, more water in its hull than it floats with. An aircraft out of fuel
-waits where it is to be brought near.
+waits where it is to be brought near. `Rubbed` (§680) keeps the work done in its treads and brakes, which its near twin's own laws turn into wear;
+`Puff` and `SmokeMap` (§681) its boost and the black smoke that its lag makes.
 
 ### 3.2 Exact materialisation (LOD3 ↔ LOD2) without teleporting or popping
 

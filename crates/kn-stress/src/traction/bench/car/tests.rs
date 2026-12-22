@@ -1,5 +1,7 @@
 //! The six tests against `tyres-tracks-rail.md` §5.1's bands and hand figures.
 
+mod straight;
+
 use kn_physics::{Settings, World};
 
 use super::ferry::Ferry;
@@ -45,7 +47,8 @@ fn the_skidpads_understeer_gradients_are_in_their_bands() {
 }
 
 /// VH-03: straight stops, a worn tread's wet one half as long again as a new one's (ADAC, §173), and the pickup's and
-/// the truck's dry ones in their bands of 42–48 m and 58–68 m, the truck's to 2 %: it is lighter than the band's artic.
+/// the truck's dry ones in their bands of 42–48 m and 58–68 m, the truck's to 3 %: it is lighter than the band's artic, and
+/// the air holds it.
 #[test]
 fn every_stop_is_straight_and_abs_shortens_it() {
     for kind in ALL {
@@ -60,7 +63,7 @@ fn every_stop_is_straight_and_abs_shortens_it() {
         assert!(dry < 0.92 * locked, "{kind:?}: {dry} against {locked}");
         assert!((worn / wet / 1.5 - 1.0).abs() < 0.03, "{kind:?}: {worn} against {wet}");
         assert!(kind != Kind::Pickup || (42.0..48.0).contains(&dry));
-        assert!(kind != Kind::Truck || (0.98 * 58.0..68.0).contains(&dry));
+        assert!(kind != Kind::Truck || (0.97 * 58.0..68.0).contains(&dry));
     }
 }
 

@@ -18,6 +18,10 @@ const SHEAR: f64 = 70e9 / 2.44;
 /// laminated pane's annealed plies do, Pa (`damage-wear-impacts.md` §5).
 const TOUGHENED: f64 = 135e6;
 const ANNEALED: f64 = 55e6;
+/// Polycarbonate's shear modulus, Pa, 2.35 GPa over `2 (1 + 0.37)`, and the tension it yields at (ISO 527, a general sheet
+/// grade's); and acrylic's, 3.2 GPa over the same, and the tension it cracks at.
+const POLYCARBONATE: (f64, f64) = (2.35e9 / 2.74, 62e6);
+const ACRYLIC: (f64, f64) = (3.2e9 / 2.74, 72e6);
 
 /// The pane's size and the gaps round it.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -38,13 +42,18 @@ impl Rebate {
         2.0 * (c1 / h + c2 / b)
     }
 
-    /// The greatest tension in the pane, Pa, its frame leaning by `shear`, rad, and one corner of it `warp` out of the
+    /// The greatest tension in a glass pane, Pa, its frame leaning by `shear`, rad, and one corner of it `warp` out of the
     /// plane of the others.
     #[must_use]
     pub fn tension(&self, shear: f64, warp: Meters) -> f64 {
+        SHEAR * self.sheared(shear, warp)
+    }
+
+    /// The greatest shear the pane itself takes.
+    fn sheared(&self, shear: f64, warp: Meters) -> f64 {
         let [b, h] = self.size;
         let wound = self.thickness / b * (warp / h);
-        SHEAR * ((shear.abs() - self.clear()).max(0.0) + wound.abs())
+        (shear.abs() - self.clear()).max(0.0) + wound.abs()
     }
 }
 
@@ -58,6 +67,16 @@ impl Glazing {
             (Kind::Laminated { .. }, Pane::Intact | Pane::Cracked { .. }) if tension > ANNEALED => {
                 let earlier = if let Pane::Cracked { density } = self.pane { density } else { 0.0 };
                 self.pane = Pane::Cracked { density: earlier.max(1.0 - ANNEALED / tension) };
+            }
+            (Kind::Polycarbonate { .. }, Pane::Intact | Pane::Bowed { .. }) => {
+                let past = 1.0 - POLYCARBONATE.1 / (POLYCARBONATE.0 * rebate.sheared(shear, warp)).max(1.0);
+                let earlier = if let Pane::Bowed { share } = self.pane { share } else { 0.0 };
+                if past > earlier {
+                    self.pane = Pane::Bowed { share: past };
+                }
+            }
+            (Kind::Acrylic { .. }, Pane::Intact) if ACRYLIC.0 * rebate.sheared(shear, warp) > ACRYLIC.1 => {
+                self.pane = Pane::Cracked { density: 0.5 };
             }
             _ => {}
         }

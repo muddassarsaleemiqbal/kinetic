@@ -33,6 +33,7 @@ fn mover(
         mass: Kilograms::new(mass),
         wheels: KilogramMetersSquared::new(0.0),
         rolling: 0.0,
+        slip: None,
         drag_area: SquareMeters::new(0.0),
         gears: Vec::new(),
         engine: map,

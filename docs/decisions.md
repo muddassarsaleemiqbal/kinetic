@@ -24432,3 +24432,86 @@ for good; the boost is now 1.4 times the motor's own drop at rated current, as a
 
 **Left.** Saturation of the leakage and the main field. The share of the losses that is the drag and the start of the stator's
 share are estimates, chosen on these motors.
+
+## 675. A soot filter on a machine (`kn-couple-machines` `exhaust_line.rs`; bench 1's engine in the machines lab) (2026-12-22)
+
+A diesel's exhaust line belongs to its machine (`ExhaustLine`): its back pressure is on the engine, its outlet in the air there, and
+the fuel its filter is burnt clean on comes out of the machine's own tank through its own pump. A full filter is the engine station's
+twelfth trouble. Tested: at 350 N·m one with 16 g/L backs the exhaust up five times a clean one's and costs a seventh of the boost;
+its catalyst lights in three minutes and it is clean in five and a half, at 770 °C; on no load it never lights and stays full.
+
+## 676. The site of fifty machines in the LOD lab, and nothing slim drawn under a pixel (`kn-lab-lod` `look/site.rs`, `kn-stress` `lod/yard/drawn.rs`, `kn-shell` `slim.rs`) (2026-12-22)
+
+- **Bench 4 is scene L3 itself**, drawn from what the scene says stands where: every part of a machine at the tier it runs at, a parked
+  one's in its own colour, and the ground at two spacings, fine where a machine works it, from the same cells the machines dig.
+- **Its crawler jibs boiled** as the camera slid: a 60 mm lacing 300 m off covers a sixth of a pixel and is hit by some of its samples in
+  one picture and none in the next. A slim shape is now widened across to 1.3 pixels as far off as it stands, in every lab (MS-19).
+  Not faded for it, as the rule has it for the game: a lab's paints are not see-through, so a far lattice looks denser than it is.
+
+## 677. A blown gasket lets the water in (`kn-engine` `engine/water.rs`; `machines-engines.md` §5, §7.2) (2026-12-22)
+
+**Context.** A failed head gasket blew gas into the water and nothing the other way.
+
+- **Water goes in while nothing in the cylinder holds it off**: the open half of the cycle, and all the time once the engine stands. Running,
+  it goes out as steam, taking its heat of boiling from the exhaust. Standing, it gathers on the piston, and some passes the rings.
+- **A piston that comes up to water with its valves shut stands**, and the crank with it, by a damping that stops it within the step
+  whatever turns it: the coupling's drive form needs no new row. A flywheel already turning folds the rod by what it had over what the
+  rod springs, at the load it buckles at, and a diesel's cylinder left under 12:1 lights no more. The exhaust stroke pushes the water out,
+  so whether an engine locks goes by where it stopped.
+- **Oil carries water**: it thickens, and boils off hot. It does not yet spoil the bearings' film.
+- **Valve stem seals** worn leak oil on the manifold's vacuum, so a petrol engine smokes blue on the overrun and not when pulling.
+
+Tested: one start in four locks the engine on its own; the fold by hand; on the bench 680 cm³ runs in within a minute of the stop and some of
+six stops lock it.
+
+**Left.** A kn-flood hydrolock (drawn in through the intake) is still that crate's own cylinder. Coolant in the oil and the film.
+
+## 678. Flanges that weep, glue that softens, panes of plastic (`kn-structure` `fastening/flange.rs`, `kn-couple-damage` `flange.rs`, `kn-impact` `glazing.rs`) (2026-12-22)
+
+- **A pipe's flange is tight while its gasket is pressed `m` times the pressure** all round (ASME BPVC VIII-1, Appendix 2), and weeps by a
+  roughness of 5 µm (an estimate) where it is not, and by its bolts' stretch where it has lifted. A pipe that bends it opens one side. Its worst
+  bolt broken, the rest take its load, and with the last the bore stands open.
+- **A bond loses nine tenths over its glue's glass transition** (`Bond::at`).
+- **Polycarbonate bows and acrylic cracks** where glass is gone; both, thirty times softer, go along with a frame that would break it.
+
+Tested: the code's own bolt load to 0.1 %; a DN 100 flange weeping by the orifice law, then losing eight bolts in eight steps; the panes against
+hand values.
+
+## 679. The maker cases and the pickup's straight line, run (`kn-couple-machines` `tests/makers/`, `kn-stress` `traction/bench/car`) (2026-12-22)
+
+`validation.md`'s projects a builder can check with a meter and a stopwatch had never been run. MKR-02 to MKR-05 and MECH-08 now are, on
+the elements a scene would use. MKR-01 goes with the solar panels.
+
+- **MKR-02's selectivity was wrong on paper.** 323 A is past a 32 A type B breaker's 160 A too, so it opens with the socket's 16 A one, as it
+  does in a real shed. A type D upstream holds.
+- **MKR-03's pump is quicker empty** than 0.92 of its size: that 0.92 is a leak, which follows pressure.
+- **The traction lab's vehicles had no air drag**, so a 110 kW sedan went ever faster. They have it now, by body, and each axle its
+  share of the drive.
+
+## 680. Far vehicles wear their tyres and brakes (`kn-lod-systems` `stat/agent.rs`; `lod-systems.md` §1, §3.1) (2026-12-22)
+
+A statistical vehicle kept its distance and its engine's hours and wore nothing. It now keeps the work done in its treads, `F² / C` a metre of
+road by its own tyres' slip stiffness, and in its brakes, and is set down on treads that much thinner by the near tyre's own wear law. A car
+towing 3 kN wears a tenth more near than far, a brush sliding a little more than its stiffness alone has it. Its route is straight, so what cornering takes is not in it, and its brakes take what its
+engine's drag would downhill, its map having none.
+
+## 681. A far diesel's black smoke (`kn-lod-systems` `stat/smoke.rs`, `kn-couple-lod` `compile/smoke.rs`; `lod-systems.md` §2.1, §4.1) (2026-12-22)
+
+A far engine burnt fuel and never smoked. `engine_smoke` sweeps the engine's excess air and boost over its map's grid and times its boost's lag;
+`Puff` carries the boost from step to step, the excess air falling with it while it lags, and reads the soot off the engine's own law. A pump
+that holds its fuel back does so far away too, but the torque it withholds is not yet taken off the far truck.
+
+## 682. Rubber belts stretch, smear and snap (`kn-track` `running/adjuster.rs`, `kn-couple-traction` `guides/banded.rs`; `tracks.md` §6.2) (2026-12-22)
+
+A rubber belt had its closed forms and no user: a machine's track was a steel chain on any wheels. `Undercarriage::cords` now gives the
+adjuster's balance the belt's own stretch, so a belt shorter than its path is tight by `EA` instead of not fitting. Its two runs share its
+pull, `T₀ ± F / 2`, where a chain's slack run keeps its tension.
+
+- **Mud reaches the drum with the belt**, in a run of its length, whether it packs or flows, and dry ground wipes it off as fast. A choice of
+  this design, as is its friction of 0.12 there.
+- **A cut is at one place**: the belt is as stiff as before and as weak as the cords left there. When they snap that side drives nothing and
+  drags nothing.
+- The 16 t tractor on traction bench 3 shows it. Its operator now turns back onto their heading no harder past half a radian off it.
+
+Also: a battery is linear within a step again. Its resistance follows its charge and which way its current ran at the last step's end;
+reading the way at each evaluation made it nonlinear to solvers that take it for linear.

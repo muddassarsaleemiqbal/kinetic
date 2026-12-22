@@ -7,8 +7,8 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_shell::Cast;
 use kn_shell::camera::Flyer;
-use kn_stress::lod::GridTown;
 use kn_stress::lod::monster::RoadTrain;
+use kn_stress::lod::{GridTown, Yard};
 
 use crate::benches::{LodBench, Shown};
 use crate::look::Mark;
@@ -40,11 +40,13 @@ pub(crate) struct Lab {
     pub(crate) build: u32,
     /// The bench built last is drawn, the camera over it.
     pub(crate) drawn: bool,
-    /// Whether the player goes their own way: in a town, on a drive while the camera is elsewhere; at a train, on their
-    /// visit with the camera along.
+    /// Whether the player goes their own way: in a town, on a drive while the camera is elsewhere; at a train or on a
+    /// site, with the camera along.
     pub(crate) rides: bool,
     /// The last hash check: one thread's and ten's.
     pub(crate) hashes: Option<[Option<u64>; 2]>,
+    /// The camera is to be brought to the foreman's eyes.
+    pub(crate) joins: bool,
     /// `N` is held: the train's visitor flies ten times as fast.
     hurries: bool,
     rebuild: bool,
@@ -62,6 +64,7 @@ impl Lab {
             drawn: false,
             rides: false,
             hashes: None,
+            joins: false,
             hurries: false,
             rebuild: false,
         }
@@ -93,6 +96,19 @@ impl Lab {
             _ => None,
         }
     }
+
+    /// Its site, if it shows one.
+    pub(crate) fn site(&self) -> Option<&Yard> {
+        match &self.shown {
+            Some(Shown::Site(yard)) => Some(yard),
+            _ => None,
+        }
+    }
+
+    /// Where whoever the camera can go with is: a train's visitor or a site's foreman.
+    pub(crate) fn walker(&self) -> Option<DVec3> {
+        self.train().map(RoadTrain::watcher).or_else(|| self.site().map(Yard::foreman))
+    }
 }
 
 /// A place in the town, east and north, m, `up` metres over it, in the lab's coordinates.
@@ -106,8 +122,12 @@ fn under(p: DVec3) -> (f64, f64) {
 }
 
 /// The benches' keys.
-const KEYS: [(KeyCode, LodBench); 3] =
-    [(KeyCode::Digit2, LodBench::Kron), (KeyCode::Digit3, LodBench::Train(1)), (KeyCode::Digit5, LodBench::Town(1))];
+const KEYS: [(KeyCode, LodBench); 4] = [
+    (KeyCode::Digit2, LodBench::Kron),
+    (KeyCode::Digit3, LodBench::Train(1)),
+    (KeyCode::Digit4, LodBench::Site(1)),
+    (KeyCode::Digit5, LodBench::Town(1)),
+];
 
 /// The keys: a bench by its number, its scale, who the player is, a line brought down, a hash check, the bench
 /// built again.
@@ -115,7 +135,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, camera
     for (key, bench) in KEYS {
         if keys.just_pressed(key) {
             lab.show(bench);
-            lab.rides = bench != LodBench::Kron;
+            lab.rides = matches!(bench, LodBench::Train(_) | LodBench::Town(_));
         }
     }
     if let Some(k) = lab.bench.scale() {
@@ -135,6 +155,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, camera
     }
     if keys.just_pressed(KeyCode::KeyP) {
         lab.rides = !lab.rides;
+        lab.joins = lab.rides;
     }
     lab.hurries = keys.pressed(KeyCode::KeyN);
     let Ok(at) = camera.single().map(|f| under(f.eye)) else { return };
@@ -147,6 +168,11 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, camera
             town.flash_over(at, bolted);
         }
     }
+}
+
+/// Whether the bench is to be built again.
+pub(crate) fn asked(lab: Res<Lab>) -> bool {
+    lab.rebuild
 }
 
 /// Builds the bench again when asked, clearing what was drawn.
@@ -190,6 +216,7 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
                 lod += train.times().lod * 1e3;
             }
         }
+        Some(Shown::Site(yard)) => lod += yard.frame().0,
         None => return,
     }
     let frame = Frame { lod, total: start.elapsed().as_secs_f64() * 1e3 };

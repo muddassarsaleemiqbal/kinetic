@@ -1,7 +1,7 @@
 //! The car far away and come near (`docs/design/lod-systems.md` §3, LOD-16; plan 1.40): what it is to the statistical
 //! world, worked out from the car itself, and the car set down whole where its statistical twin is.
 
-use kn_couple_lod::{EngineSweep, arrive, engine_map};
+use kn_couple_lod::{EngineSweep, arrive, engine_map, engine_smoke};
 use kn_couple_traction::{Road, RoadPoint};
 use kn_lod_systems::{Against, Archetype, Drive, Driver, Ring};
 use kn_math::DVec3;
@@ -52,6 +52,8 @@ impl Car {
         let rolling = size.rolling.coefficient_at(load, size.placard, MetersPerSecond::new(CRUISE), warm);
         let speed = |rpm: f64| RadiansPerSecond::new(rpm * core::f64::consts::PI / 30.0);
         let sweep = EngineSweep { speeds: (speed(800.0), speed(2_400.0)), at: 6, racks: 6, loads: 8, hold: (3.0, 1.0) };
+        let spec = four_five(None)?;
+        let engine = engine_map(&spec, &sweep)?;
         Some(Archetype {
             mass: Kilograms::new(mass),
             tank: None,
@@ -60,11 +62,14 @@ impl Car {
             wheels: KilogramMetersSquared::new(wheels),
             flywheel: KilogramMetersSquared::new(1.0),
             rolling,
+            // All its wheels are driven.
+            slip: Some([4.0; 2].map(|n| size.load.slip_stiffness(load, size.placard) * n)),
             drag_area: SquareMeters::new(1.0),
             radius: self.vehicle.wheels.first()?.radius,
             gears: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69].iter().map(|g| g * 3.0).collect(),
             efficiency: 0.92,
-            engine: engine_map(&four_five(None)?, &sweep)?,
+            smoke: engine_smoke(&spec, &sweep, &engine),
+            engine,
             braking: MetersPerSecondSquared::new(6.0),
             length: Meters::new(5.5),
             heat_value: JoulesPerKilogram::new(42.8e6),

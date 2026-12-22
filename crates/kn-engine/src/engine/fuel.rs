@@ -54,7 +54,8 @@ impl Engine {
                 let cooling = m * heat / (c.closed.m_ivc * gas::cv(800.0)).max(1e-12);
                 let aid = if i.glow { s.injection.glow } else { 0.0 };
                 let soi = self.injection_timing(c, aid - cooling, i.omega);
-                (asked, m, if m > 0.0 { Burn::Diesel { soi, duration, aid, cooling } } else { Burn::None })
+                let lit = m > 0.0 && c.condition.lights(&s.geometry);
+                (asked, m, if lit { Burn::Diesel { soi, duration, aid, cooling } } else { Burn::None })
             }
             Ignition::Spark { ron } => {
                 let asked = if on { air / (s.fuel.stoich * s.spark.lambda) * injector } else { 0.0 };

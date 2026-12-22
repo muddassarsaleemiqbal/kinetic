@@ -18,6 +18,7 @@ use crate::{Guides, Plane, Wearing};
 fn guides() -> Guides {
     let m = Meters::new;
     let gear = Undercarriage {
+        cords: None,
         chain: m(50.0 * 0.19),
         sprocket: m(RADIUS),
         idler: m(RADIUS),

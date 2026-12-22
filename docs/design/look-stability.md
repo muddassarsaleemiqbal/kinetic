@@ -197,6 +197,9 @@ it. Each has a unit test with its fault made on purpose.
 what each leaves: the game's end, an error, a held picture that changes, a running one that flickers. A picture that shows under
 1 % of anything but its background is a fault too (`empty`).
 
+A bar, a rope or a mast under 0.4 m across is drawn at least 1.3 pixels wide (MS-19, `kn-shell` `slim.rs`, `decisions.md` §676),
+though not faded for it: a lab's paints are not see-through.
+
 A change one pixel wide is not reported: a face seen edge on comes and goes between a pixel's four samples as the camera
 slides, which is MS-19's to cure (2.08c).
 

@@ -4,7 +4,7 @@
 
 mod fleet;
 
-use kn_lod_systems::{Breach, Ring, Route, StatAgent, StatWorld, Stranded};
+use kn_lod_systems::{Breach, Puff, Ring, Route, Rubbed, StatAgent, StatWorld, Stranded};
 use kn_math::det;
 use kn_units::{
     Coulombs, CubicMeters, Kelvin, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians, Seconds,
@@ -94,6 +94,8 @@ impl Craft {
             engine: Kelvin::STANDARD_AMBIENT,
             odometer: Meters::new(0.0),
             hours: Seconds::new(0.0),
+            rubbed: Rubbed::default(),
+            puff: Puff::default(),
             wheel: Radians::new(0.0),
             gear: 0,
             stranded: Stranded::No,

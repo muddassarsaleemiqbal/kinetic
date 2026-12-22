@@ -13,6 +13,7 @@ use super::*;
 /// and a 120 kN recoil spring.
 fn side() -> Undercarriage {
     Undercarriage {
+        cords: None,
         chain: Meters::new(49.0 * 0.19),
         sprocket: Meters::new(0.38),
         idler: Meters::new(0.36),
