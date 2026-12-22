@@ -20585,3 +20585,120 @@ were closed. *Letting the far film differ by one level*: with the grid it need n
 | The same held bench filmed twice over, 16 frames | | one picture |
 
 **Found on the way.** The stress lab's eleventh scene, the 10,000 vehicles, had no key and could not be shown: it is `Minus`.
+
+## 533. Members that bend for good before they break, and dry friction that keeps its angle with its rate (plan 1.25, `damage-wear-structure.md` §3.1) (2026-12-22)
+
+**Context.** Step 1.25's hinges lived in the frame check alone (`kn_structure::Hinge`): in the world a member broke the
+step its elastic outer fibre passed its ultimate strength, so no boom ever drooped. The design asks for the bend as the
+joint's rest offset.
+
+**Decision.**
+- **A tough member is asked for** (`World::set_joint_ductility`), with the strain it ruptures at: S355 20 % and S960 10 %
+  (EN 10025's least elongations), 6061-T6 10 % (ASTM B221). Off, a member breaks as before, and every scene that asks for
+  none is as it was.
+- **It yields at its plastic moment** `W_pl f_y` (`kn_structure::Section::plastic_moment`): 1.5 times first yield for a
+  rectangle, 1.7 for a round bar, less what its axial force takes, on EN 1993-1-1's curve about two axes. It hardens in a
+  line to `W_pl f_u` at its rupture, kinematically: bent one way it yields back sooner by as much.
+- **The hinge is a real joint** (`world/yielding.rs`). The weld becomes a hinge about the axis its moment bends it on, its
+  dry friction the plastic moment, renewed each step; still for 0.05 s, it is a weld again where it stands. The
+  same solve that carries every joint carries it, so the load past the plastic moment accelerates what hangs from it, the
+  work is the moment through the turn, and momentum is kept. A rest offset moved by a rule each step was rejected: it moves
+  bodies without a force, and what a blow's energy went into would have to be guessed.
+- **It breaks** where its outer fibre ruptures, a turn of `ε` radians (a hinge half its depth long at the curvature
+  `2 ε / d`), or where its axial force, shear and torsion alone pass its ultimate. Bending alone never does it: the hinge
+  takes no more than `W_pl f_u`.
+- **One member a load path yields a step**, as one breaks (§20). A member closing a loop still breaks brittle: the rigid
+  solve cannot tell its share.
+- **A bend from outside** (`World::bend_joint`, the plan's rest offset) is for a welded group whose frame finds its hinges:
+  it moves what hangs from the weld, and shifts and turns a machine in flight so that its centre, its turning as a whole
+  and its momenta stay (`kn-articulation` `reshape.rs`).
+
+**Found on the way: a slipping joint's angle strayed from its rate.** A friction row's impulse was added at the free
+motion's end and moved the joint by `h Δq̇` where a steady torque moves it half that. So a hinge breaking away from rest
+set off backwards, and a slipping one's angle ran `½ h T / I` behind its rate for good, the friction's own work given back
+to the load: 0.0185 rad/s and 11 W on a 63 kg·m² arm. A slipping friction row is now projected to the substep's mean rate,
+as a sticking one was already to its end rate (`kn-constraint` `project.rs`). The split and the whole-tree solve of a
+see-saw with two slipping cylinders now part by 0.29 mm in a third of a second instead of 0.06 mm, each block making
+its own correction once; both stand 6 mm from the same see-saw at 64 substeps, so the test's bound is 0.5 mm.
+
+**Effect.** A 62.8 kg lump on a metre of 18.5 mm bar (616 N·m on a plastic moment of 562) falls 6.6° and stays, within 1 %
+of `m g L sin θ = M_p θ + ½ H θ²`; on a 16 mm bar it bends to 11° and tears off; as a brittle weld it broke at once.
+Folded in flight, a pair keeps its momentum to 1e-9 and its angular momentum to 1e-6. `--lab physics`, M: the boom
+now droops from its twenty-fourth block and tears 11° down with its thirty-fifth, where it snapped at its nineteenth.
+
+**Left.** A hinge moving about one axis carries any moment about the other. The frame's own hinges (`Frame`) do not call
+`bend_joint` yet; a machine's welded group is one link and its members are checked by the damage crates.
+
+## 534. Joints with play: a worn pin that knocks (plan 1.25, `damage-wear-wear-faults.md` §2.4) (2026-12-22)
+
+**Context.** A worn bush's clearance (`kn_wear::Bush`) was a number a workshop could read; the hinge it was the clearance
+of stayed exact.
+
+**Decision.**
+- **Two joint kinds**, `JointKind::Pin` and `Socket`, a hinge and a ball whose centre lies anywhere within a radial
+  clearance and is stopped, without rebound, at its wall: a clearance joint of the contact kind (Flores and others,
+  *Kinematics and Dynamics of Multibody Systems with Imperfect Joints*, 2008). `World::set_joint_clearance` turns a hinge
+  or a ball into one where it stands.
+- **It is a loop joint** (`kn-constraint` `loose.rs`): a hinge given play leaves its tree, its two sides trees of their
+  own. In the tree it would need two more sprung coordinates, stiffer than a step resolves, at every worn hinge.
+- **The wall is four rows** about a pin, six about a ball: one where the free motion and the wall's own push leave the
+  pin, the others a square about it for what the rest of the solve does. The row's direction solves
+  `c n = d − s K n` with the two bodies' give `K` at the pin. Along the free motion's own direction `d`, a swinging arm's pin sat
+  0.41 of its clearance through the wall, in the square's corner; so, 0.5 mm loose, it sits within a hundredth of it, and
+  0.1 mm loose, which a substep's fall passes three times over, within a third.
+- **Wear gives it** (`kn_couple_damage::WornPin`): the world's own load across the pin and the hinge's own turning wear the
+  bush by Archard's law. The hinge stays in its tree until its clearance is twice the new one, where `kn-fault` calls it
+  worn, and its play follows its wear from there.
+- **Refused** for a hinge with stops, a spring, a drive, or a coupling or external row on it: those are read from the
+  tree's coordinate, which it no longer has.
+
+**Effect.** A lump pressed on one wall of a 2 mm play and pushed back crosses it in 31.7 ms and strikes with the
+momentum it arrives with (4.0 kN for a step, on a push of 0.5), as by hand. It hangs its clearance low, its load its
+weight. An arm swung on a soft dry bush wears 0.48 mm in half a turn, within 3 % of the integral by hand, and goes loose
+at 0.4.
+
+**Left.** The pin's tilt in its bush and its friction (a loop joint's own dry friction is not solved, as before).
+
+## 535. A hand does not reach through a wall (#147, `docs/fidelity.md`, `person-motion-interaction.md` §2.2) (2026-12-22)
+
+**Context.** `docs/fidelity.md` promises no interaction through a wall or across the vehicle. A reach was refused by
+distance alone, and a grasp by nothing: its rows pulled the hand to a control on the other side of a panel.
+
+**Decision.**
+- **The world is asked what stands between two points** (`World::first_between`, `kn-contact` `probe.rs`): the first body
+  a ball meets going straight from one to the other, of those the asking body collides with. What the hand passes
+  through by the scene's own filters (its own body, a cab's solid stand-in for a hollow shell) does not count.
+- **A reach is refused** (`Refusal::Blocked`) where both ways to the grip are blocked: the straight one from the shoulder,
+  stopped a hand's length short, and the arm as it is solved, shoulder to elbow to wrist, 3 cm about. One way alone
+  refused what people do: a knob over a low wall is out of the straight line and the arm goes over it. A hand
+  within 5 cm of its grip is not asked again: it got there.
+- **A grasp and a press are refused** (`SpawnError::Blocked`) with anything but the control between the hand and the point
+  it is put to.
+- **Rejected:** searching the arm's swivel for a way round, which is motion planning; the player moves instead.
+
+**Effect.** With a wall between a standing person and a lever 0.45 m ahead the reach is refused and the arm stays; with
+the wall gone, or 0.9 m high, it is made. No hand in the person tests is refused a control it used.
+
+**Left.** The terrain is not a body and does not block. Every body is looked at while a hand is on its way, most by
+their distance alone; a grid query waits for the speed phase.
+
+## 536. Trees joined by loop joints keep their momentum in flight as one tree does (2026-12-22)
+
+**Context.** A free tree nothing outside acts on is given its start's momentum back each substep (§159). Bodies joined
+by a loop joint, neither the other's root, were not: a loose pin (§534), or a tight hinge closing a loop between two trees.
+The positions a loop's projection moves carry the links' momenta to new lever arms, always inward on a body going
+round, `½ h² ω²` of its angular momentum a substep. Two cubes on a hinge between them lost 4.3 % of it in 4 s.
+
+**Decision.** The free trees joined to each other by loop joints, awake and pushed by gravity alone, are kept as one body
+(`kn-constraint` `flight.rs`): their totals at the substep's start, carried on as a thrown body's, are given back at its
+end by the least rigid motion of the whole group, which moves no joint. A group is let go for the substep by any row,
+contact, rope or loop joint that reaches a body outside it. The bound on the turn's energy and the rotors a turn does not
+spin are §159's.
+**Rejected:** solving the loop on the substep's mean directions, which is moment-free by itself but changes every loop
+joint in the engine for an error a machine on the ground does not have.
+
+**Effect.** Three cubes, one pin 1 mm loose and knocking, keep their angular momentum to 1e-14 in 4 s, their energy
+falling 3.0 % where it fell 3.5 %. A step costs nothing more unless a loop joint joins two trees.
+
+**A slipping hinge in a loop** (§533's mean rate) gives way to the loop and to a stop: they say where it stands already.
+Asked for its mean travel too, scene A's loops stood 1.2 mm open as its steering met its stop.

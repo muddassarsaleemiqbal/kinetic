@@ -7,7 +7,7 @@
 //! The strength of steel members and their joints (plan 1.25): rolled and hollow [`Profile`]s and their
 //! [`Properties`]; a [`Column`]'s buckling (Euler, Johnson, EN 1993-1-1); a [`Twisted`] member's warping torsion;
 //! a frame's [`Struts`] that buckle and shed their load, and the [`Lattice`] jib made of them;
-//! a plastic [`Hinge`] that keeps its bend; [`Bolt`]s to VDI 2230, and [`Fillet`] welds and all-round [`Seam`]s to EN 1993-1-8.
+//! a plastic [`Hinge`] that keeps its bend, and a tough member's own ([`Bent`]); [`Bolt`]s to VDI 2230, and [`Fillet`] welds and all-round [`Seam`]s to EN 1993-1-8.
 //!
 //! It depends only on `kn-units`, `kn-math`, `kn-body` (for materials) and `kn-sparse` (the frame's solve). No Bevy.
 
@@ -19,6 +19,7 @@ mod hinge;
 mod influence;
 mod lattice;
 mod member;
+mod plastic;
 mod profile;
 mod warping;
 
@@ -35,5 +36,6 @@ pub use hinge::Hinge;
 pub use influence::{Check, Coefficients, Common, CutError, GUARD, Influence, InfluenceError, PointLoad, Verdict};
 pub use lattice::{Lattice, Tube};
 pub use member::{JointLoad, Member, Section, Stress};
+pub use plastic::{Bent, Ductility};
 pub use profile::{Bending, Profile, Properties};
 pub use warping::Twisted;

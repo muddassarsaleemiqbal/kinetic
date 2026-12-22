@@ -134,6 +134,13 @@ pub enum Owner {
         /// Its row: 3 linear, then up to 3 angular.
         row: usize,
     },
+    /// A wall a loose pin or ball rests on, or its hold along its axis (`loose.rs`).
+    Loose {
+        /// The joint.
+        joint: usize,
+        /// Its row, the first of the joint's being 0.
+        row: usize,
+    },
     /// A joint limit.
     Limit {
         /// The joint.
@@ -461,33 +468,37 @@ impl Scene<'_> {
             let fa = pa.compose(&Pose::new(j.desc.anchor_parent, j.desc.frame_parent));
             let fb = pb.compose(&Pose::new(j.desc.anchor_child, j.desc.frame_child));
             let (xa, xb) = (fa.position, fb.position);
-            let held = Self::held_loop(j);
-            for (row, e) in [DVec3::X, DVec3::Y, DVec3::Z].into_iter().enumerate() {
-                let sides = [
-                    self.body_side(j.parent, -e, xa, DVec3::ZERO),
-                    self.body_side(j.child, e, xb, DVec3::ZERO),
-                    Side::Still,
-                ];
-                let lambda = held.dot(e) * h;
-                let owner = Owner::Loop { joint: ji, row };
-                rows.push(Row {
-                    sides,
-                    kind: Kind::Equality,
-                    owner,
-                    c: (xb - xa).dot(e),
-                    mass: 0.0,
-                    share: 1.0,
-                    fast: NO_FAST,
-                    lambda,
-                    held: lambda,
-                });
+            if j.desc.kind.clearance().is_some_and(|c| c.value() > 0.0) {
+                self.loose_rows(ji, (fa, fb), rows);
+            } else {
+                let held = Self::held_loop(j);
+                for (row, e) in [DVec3::X, DVec3::Y, DVec3::Z].into_iter().enumerate() {
+                    let sides = [
+                        self.body_side(j.parent, -e, xa, DVec3::ZERO),
+                        self.body_side(j.child, e, xb, DVec3::ZERO),
+                        Side::Still,
+                    ];
+                    let lambda = held.dot(e) * h;
+                    let owner = Owner::Loop { joint: ji, row };
+                    rows.push(Row {
+                        sides,
+                        kind: Kind::Equality,
+                        owner,
+                        c: (xb - xa).dot(e),
+                        mass: 0.0,
+                        share: 1.0,
+                        fast: NO_FAST,
+                        lambda,
+                        held: lambda,
+                    });
+                }
             }
             let axes: Vec<(DVec3, f64)> = match j.desc.kind {
                 JointKind::Fixed => {
                     let err = rotation_error(fa.rotation, fb.rotation);
                     [DVec3::X, DVec3::Y, DVec3::Z].into_iter().map(|e| (e, err.dot(e))).collect()
                 }
-                JointKind::Hinge { .. } => {
+                JointKind::Hinge { .. } | JointKind::Pin { .. } => {
                     let (ax, bx) = (fa.rotation * DVec3::X, fb.rotation * DVec3::X);
                     let err = ax.cross(bx);
                     let p1 = ax.any_orthonormal_vector();

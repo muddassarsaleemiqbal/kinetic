@@ -36,7 +36,7 @@ pub use kn_body::{MassProperties, Material, Pose, profile};
 pub use kn_constraint::Settings;
 pub use kn_geom::{Shape, Skin};
 pub use kn_rope::{Anchor, Drum, Grip, Place as RopePlace, Sense, Sheave, Spool as RopeSpool, TwoBlock};
-pub use kn_structure::{JointLoad, Member, Section, Stress};
+pub use kn_structure::{Bent, Ductility, JointLoad, Member, Section, Stress};
 pub use limits::BodyError;
 pub use world::{
     AbsorbError, Absorbed, AddedInertia, BodyDamping, BodyDesc, BodyExport, BodyId, BodyKind, BodyLoad, Cargo,

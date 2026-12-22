@@ -312,6 +312,7 @@ impl World {
         self.unmerged.sort_unstable();
         self.payloads.extend(other.payloads.iter().map(|(&b, &p)| (body(b), p)));
         self.added.extend(other.added.iter().map(|(&b, &a)| (body(b), a)));
+        self.yielding.extend(other.yielding.iter().map(|(&j, &y)| (j + joints, y)));
         self.damping.extend(other.damping.iter().map(|(&b, &a)| (body(b), a)));
         self.locks.extend(other.locks.iter().map(|(&j, &l)| (j + joints, l)));
         self.has_riders |= other.has_riders;

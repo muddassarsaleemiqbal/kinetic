@@ -473,7 +473,7 @@ impl Scene<'_> {
         let h = View::substep(self);
         for island in rows {
             // Stops kept with a loop joint's rows are held only as far as they persisted (`held.rs`).
-            let looped = island.iter().any(|r| matches!(r.owner, Owner::Loop { .. }));
+            let looped = island.iter().any(|r| matches!(r.owner, Owner::Loop { .. } | Owner::Loose { .. }));
             for row in island {
                 self.store_impulse(row, h, looped);
             }
@@ -512,6 +512,7 @@ impl Scene<'_> {
                     }
                 }
             }
+            Owner::Loose { joint, row: r } => self.store_loose(joint, r, row, h),
             Owner::Limit { joint, upper } => {
                 if let Some(j) = self.joints.get_mut(joint) {
                     let at = if upper { 4 } else { 3 };

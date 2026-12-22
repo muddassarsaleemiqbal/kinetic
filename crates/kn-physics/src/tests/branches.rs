@@ -72,7 +72,7 @@ fn see_saw(branches: bool) -> Vec<DVec3> {
 
 /// Each boom weighs under a fifteenth of the rest, so it has blocks of its own, and its loop and seal friction are
 /// solved apart from the other's, which it reaches only through the beam. After a third of a second, in which the
-/// booms move 2.7 cm, every body stands within 160 µm of where the exact solve puts it (measured: 61 µm). The booms'
+/// booms move 2.7 cm, every body stood within 160 µm of where the exact solve puts it (measured: 61 µm) before the last change below. The booms'
 /// arms rest on the beam their loops and seals stand on, and while those contacts and the blocks were solved once each a
 /// pass the booms moved 5.2 cm and the bodies stood 23 µm apart; solved until they agree (`kn-constraint`,
 /// `Part::sweep`, issue #132), 2.7 cm. How far the swing carries them in a third of a second is not a figure to hold:
@@ -86,14 +86,17 @@ fn see_saw(branches: bool) -> Vec<DVec3> {
 /// or failed by where the swing had carried a change of rounding (decisions §26, #76). A sticking seal holds its rod
 /// where its velocity takes it (`kn-constraint`, `project.rs`, round 22): the two solves part once by a sticking
 /// substep's `½ α h²` where one reads the seal's impulse a rounding inside its bound and the other at it (3.5 µm, the
-/// fifth sixtieth).
+/// fifth sixtieth). A slipping seal moves its rod over the substep's mean rate (`project.rs`, plan 1.25), a correction
+/// of some 10 µm a step that the branches' blocks each make once, so its push on the beam is not answered: the two part
+/// by 0.29 mm in the third of a second (measured), where both stand 6 mm from the same see-saw at 64 substeps. Within
+/// 0.5 mm.
 #[test]
 fn light_branches_solved_apart_move_as_the_whole_tree_solved_at_once() {
     let (split, exact) = (see_saw(true), see_saw(false));
     let moved = exact.iter().zip(see_saw_start()).map(|(a, b)| (*a - b).length()).fold(0.0, f64::max);
     assert!(moved > 0.02, "the booms barely moved ({moved} m): nothing to compare");
     for (i, (a, b)) in split.iter().zip(&exact).enumerate() {
-        assert!((*a - *b).length() < 1.6e-4, "body {i}: {} m apart", (*a - *b).length());
+        assert!((*a - *b).length() < 5e-4, "body {i}: {} m apart", (*a - *b).length());
     }
 }
 

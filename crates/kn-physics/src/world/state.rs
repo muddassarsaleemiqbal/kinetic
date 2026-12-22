@@ -147,6 +147,9 @@ pub struct World {
     /// The locked joints (`world/lock.rs`).
     #[serde(default)]
     pub(crate) locks: super::lock::Locks,
+    /// The joints holding tough members: how each is bent and whether it turns now (`world/yielding.rs`).
+    #[serde(default)]
+    pub(crate) yielding: std::collections::BTreeMap<usize, super::yielding::Yielding>,
     /// Whether any link may have riders (set when a composite is merged, never cleared): a world with none skips the
     /// composites' passes.
     pub(crate) has_riders: bool,
@@ -223,7 +226,10 @@ impl World {
         )?;
         write!(out, " {:?} {}", self.pushes, self.sleep_unsearched)?;
         write!(out, " {:?} {}", self.deferred_breaks, self.sleep_steps)?;
-        if self.locks.is_empty() { Ok(()) } else { write!(out, " {:?}", self.locks) }
+        if !self.locks.is_empty() {
+            write!(out, " {:?}", self.locks)?;
+        }
+        if self.yielding.is_empty() { Ok(()) } else { write!(out, " {:?}", self.yielding) }
     }
 
     /// The world as the constraint solvers see it, lent for one pass.

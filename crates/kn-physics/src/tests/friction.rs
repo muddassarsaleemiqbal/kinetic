@@ -443,3 +443,29 @@ fn a_ball_held_by_friction_against_a_torque_does_not_creep() {
     }
     assert!(most < 1e-6, "held by friction, the ball crept {most} rad in 60 s");
 }
+
+/// A 62.8 kg lump on a massless arm hinged a metre away, its hinge's dry friction 562 N·m of the 616 N·m its weight puts
+/// on it, falls from rest at `α = (m g L − T) / I` with `I = m (L² + s² / 6)`: its rate is `α t` and its angle
+/// `½ α t²`, forward from the first step. Its angle set off backwards, and stayed short of its rate's by `½ h T / I`.
+#[test]
+fn a_hinge_breaks_away_the_way_it_is_pushed() {
+    let mut w = World::default();
+    let (side, torque) = (0.2_f64, 562.0);
+    let post = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY)).unwrap();
+    let lump = Pose::at(DVec3::X);
+    let lump = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(side)), Material::STEEL, lump)).unwrap();
+    let mut desc = joint_here(&w, JointKind::Hinge { limits: None }, post, lump, DVec3::ZERO, DVec3::NEG_Z);
+    desc.friction.torque = kn_units::NewtonMeters::new(torque);
+    let hinge = w.add_joint(post, lump, &desc).unwrap();
+    let mass = side.powi(3) * 7850.0;
+    let alpha = (mass * 9.806_65 - torque) / (mass * (1.0 + side * side / 6.0));
+    let step = w.settings().step.value();
+    for k in 1..=48 {
+        w.step();
+        let t = f64::from(k) * step;
+        let Some(JointMotion::Turning { angle, rate }) = w.joint_motion(hinge) else { panic!("a hinge") };
+        // The arm it falls on shortens by cos θ: under 1 part in 4,000 by the end, on 11 times the excess.
+        assert!((rate.value() / (alpha * t) - 1.0).abs() < 2e-3, "{rate:?} at {t}");
+        assert!((angle.value() / (0.5 * alpha * t * t) - 1.0).abs() < 2e-3, "{angle:?} at {t}");
+    }
+}

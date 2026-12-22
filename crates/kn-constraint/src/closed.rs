@@ -1,5 +1,6 @@
 //! Which free trees are closed this substep: nothing outside them acts on them but uniform gravity, so that they keep
-//! their momentum about their centre of mass exactly (`kn-articulation`, `closed.rs`, issue #91).
+//! their momentum about their centre of mass exactly (`kn-articulation`, `closed.rs`, issue #91). Trees joined to each
+//! other by loop joints alone are kept as one in `flight.rs`.
 
 use kn_articulation::{JointPlace, Tree};
 use kn_body::Place;
@@ -78,7 +79,10 @@ impl Scene<'_> {
     fn own_row(&self, row: &Row, tree: usize) -> bool {
         match row.owner {
             Owner::Contact { .. } => row.sides.iter().filter(|s| matches!(s, Side::Body { .. })).count() == 2,
-            Owner::Loop { joint, .. } | Owner::Limit { joint, .. } | Owner::JointFriction { joint, .. } => self
+            Owner::Loop { joint, .. }
+            | Owner::Loose { joint, .. }
+            | Owner::Limit { joint, .. }
+            | Owner::JointFriction { joint, .. } => self
                 .joints
                 .get(joint)
                 .is_some_and(|j| self.tree_of(j.parent) == Some(tree) && self.tree_of(j.child) == Some(tree)),
@@ -88,7 +92,7 @@ impl Scene<'_> {
     }
 
     /// The tree a body is a link of (or rides on one of).
-    fn tree_of(&self, body: usize) -> Option<usize> {
+    pub(crate) fn tree_of(&self, body: usize) -> Option<usize> {
         match self.bodies.get(body).map(|b| b.place) {
             Some(Place::Link { tree, .. }) => Some(tree),
             _ => None,
@@ -96,7 +100,7 @@ impl Scene<'_> {
     }
 
     /// The one tree all of a coupling's joints are joints of, if there is one.
-    fn coupling_tree(&self, ci: usize) -> Option<usize> {
+    pub(crate) fn coupling_tree(&self, ci: usize) -> Option<usize> {
         let c = self.couplings.get(ci)?;
         let mut trees = c.terms.iter().map(|&(joint, _)| match self.joints.get(joint).map(|j| j.place) {
             Some(JointPlace::Tree { tree, .. }) => Some(tree),
@@ -109,9 +113,13 @@ impl Scene<'_> {
 
 /// Whether a tree is free, more than one link, and nothing but gravity pushes its links (see [`Scene::mark_closed`]).
 fn free_and_unpushed(t: &Tree) -> bool {
+    t.links.len() >= 2 && unpushed(t)
+}
+
+/// Whether a tree is free and nothing but gravity pushes its links.
+pub(crate) fn unpushed(t: &Tree) -> bool {
     let still = |f: DVec3, m: DVec3| f == DVec3::ZERO && m == DVec3::ZERO;
     t.is_free()
-        && t.links.len() >= 2
         && t.links.iter().all(|l| {
             l.is_plain()
                 && still(l.force, l.torque)

@@ -35,6 +35,7 @@ mod light_root;
 mod limits;
 mod lock;
 mod loop_shares;
+mod loose;
 mod momentum;
 mod mounting;
 mod parting;
@@ -60,6 +61,7 @@ mod split;
 mod spring;
 mod stops;
 mod welds;
+mod yielding;
 
 /// Steps `w` through a sixtieth of a second. The tests' step counts are sixtieths: they were written when the core
 /// stepped at 60 Hz with four substeps, and its default is now 240 Hz with one, the same substep (decisions §28).

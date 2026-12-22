@@ -68,10 +68,11 @@ impl World {
     /// link a body only for a member that breaks or whose path a cut in its tree makes it read (finding 3: every
     /// overloaded composite was split first, eight breaks bounding nothing).
     pub(crate) fn break_members(&mut self) {
-        // (utilisation, joint) of every member past ultimate, with those kept from earlier steps.
-        let mut over: Vec<(f64, usize)> = Vec::new();
+        // (utilisation, joint) of every member past ultimate, with those kept from earlier steps; of every tough one
+        // that yields, its moment over its plastic moment (`yielding.rs`).
+        let mut over: Vec<(f64, usize)> = self.judge_tough();
         for (ji, j) in self.joints.iter_mut().enumerate() {
-            if j.place == JointPlace::Broken {
+            if j.place == JointPlace::Broken || self.yielding.contains_key(&ji) {
                 continue;
             }
             if let Some(m) = j.desc.member {
@@ -147,7 +148,7 @@ impl World {
         }
         self.deferred_breaks = deferred;
         for ji in breaking {
-            self.break_member(ji);
+            if self.bends_rather(ji) { self.yield_member(ji) } else { self.break_member(ji) }
         }
     }
 

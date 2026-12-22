@@ -27,10 +27,15 @@
 //! so neither its angular momentum about the ball nor its spin's (`a · Lᵢ`) changes, and the momenta's move, which gives
 //! each such joint the rate its own momentum asks (`M q̇ = Jᵀ p`), keeps them.
 
-use kn_body::Sv;
+use kn_body::{Pose, Sv};
 use kn_math::{DMat3, DVec3};
 
 use super::{JointKind, Link, Tree};
+
+/// The most of a body's kinetic energy the turn that gives back its momentum may take (`Tree::close_momenta`). What the
+/// substep loses is a little of the motion: 3.1e-4 of a hinge's momentum at its stop's impact, about 1e-7 of its energy
+/// in the turn.
+pub const TURN_SHARE: f64 = 1e-4;
 
 /// A tree's mass, centre of mass, momentum and angular momentum about its centre, world.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -55,9 +60,22 @@ impl Totals {
         Some(Self { mass, centre, linear, angular })
     }
 
+    /// These and `other`'s together, about their common centre.
+    #[must_use]
+    pub fn with(self, other: Self) -> Self {
+        let mass = self.mass + other.mass;
+        if mass <= 0.0 {
+            return self;
+        }
+        let centre = (self.centre * self.mass + other.centre * other.mass) / mass;
+        let about = |t: &Self| t.angular + (t.centre - centre).cross(t.linear);
+        Self { mass, centre, linear: self.linear + other.linear, angular: about(&self) + about(&other) }
+    }
+
     /// Where the start's motion carries them over `h` under gravity `g`: the centre as a thrown point's, the momentum
     /// by the weight's impulse, the angular momentum about the centre unchanged.
-    fn after(self, g: DVec3, h: f64) -> Self {
+    #[must_use]
+    pub fn after(self, g: DVec3, h: f64) -> Self {
         Self {
             centre: self.centre + self.linear * (h / self.mass) + g * (0.5 * h * h),
             linear: self.linear + g * (self.mass * h),
@@ -67,6 +85,47 @@ impl Totals {
 }
 
 impl Tree {
+    /// The totals of the tree's links as they stand and move. A lone body's velocity is its centre's where it stands,
+    /// as the packed solver keeps it, whatever point its last free motion read it at.
+    #[must_use]
+    pub fn totals(&self) -> Option<Totals> {
+        let lone = self.is_lone();
+        let momentum =
+            |l: &Link| if lone { l.central_inertia(l.pose.rotation).mul_motion(self.root_sv) } else { l.momentum() };
+        Totals::of(&self.links, self.links.iter().map(momentum))
+    }
+
+    /// Its inertia about the world point `centre` turned as one, less what a turn does not spin (module documentation).
+    #[must_use]
+    pub fn turned_as_one(&self, centre: DVec3) -> DMat3 {
+        let leaves = self.leaves();
+        self.links.iter().zip(&leaves).fold(DMat3::ZERO, |s, (l, &leaf)| {
+            let d = l.pose.position - centre;
+            let own = if leaf { l.turned_inertia() } else { l.inertia_now() };
+            s + own + (DMat3::IDENTITY * d.length_squared() - outer(d, d)) * l.mass
+        })
+    }
+
+    /// Moves a free tree by `shift`, and adds to its motion the rigid one of `turn` about the world point `centre` and
+    /// `slide` there, its joints' rates as they were but for what a turn does not spin, which keeps its own spin.
+    pub fn move_as_one(&mut self, shift: DVec3, centre: DVec3, (turn, slide): (DVec3, DVec3), statics: &[Pose]) {
+        let leaves = self.leaves();
+        for (l, leaf) in self.links.iter_mut().zip(leaves) {
+            l.pose.position += shift;
+            let Some((_, d)) = l.joint.filter(|_| leaf) else { continue };
+            if matches!(d.kind, JointKind::Ball) && d.anchor_child.length() <= 1e-9 {
+                l.qd -= turn;
+            } else if l.spins_on_its_axis() {
+                l.qd.x -= turn.dot(l.pose.rotation * (d.frame_child * DVec3::X));
+            }
+        }
+        let Some(root) = self.links.first().map(|l| l.pose.position) else { return };
+        // The solved velocity: a packed body's root rates are its free motion's until the step's end.
+        self.root_w = self.root_sv.ang + turn;
+        self.root_v = self.root_sv.lin + slide + turn.cross(root - centre);
+        self.sync_velocities(statics);
+    }
+
     /// Keeps, at the substep's start, its totals as its links move ([`Tree::start`]); `None` for a tree that is not
     /// free.
     pub(crate) fn keep_start(&mut self) {
@@ -145,11 +204,6 @@ impl Link {
         self.inertia_now()
     }
 }
-
-/// The most of a closed tree's kinetic energy the turn that gives back its momentum may take (`Tree::close_momenta`).
-/// What the substep loses is a little of the motion: 3.1e-4 of a hinge's momentum at its stop's impact, about 1e-7 of
-/// its energy in the turn.
-const TURN_SHARE: f64 = 1e-4;
 
 /// Links' mass and centre of mass; `None` without mass.
 fn centre(links: &[Link]) -> Option<(f64, DVec3)> {

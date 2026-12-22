@@ -133,7 +133,7 @@ pub(crate) fn subspace(kind: JointKind, frame: Pose, position: DVec3) -> ([Sv; 3
     let p = frame.position - position;
     let axis = frame.rotation * DVec3::X;
     let n = match kind {
-        JointKind::Fixed => 0,
+        JointKind::Fixed | JointKind::Pin { .. } | JointKind::Socket { .. } => 0,
         JointKind::Hinge { .. } => {
             s[0] = Sv::new(axis, p.cross(axis));
             1

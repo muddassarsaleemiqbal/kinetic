@@ -5,18 +5,21 @@
 //! - [`vapour`]: wet brake fluid boiling in a hot caliper as a vapour pocket in the caliper's volume.
 //! - [`contact`]: a relay's contacts eroding with every switching and welding on an inrush.
 //! - [`fatigue`]: a welded body's weld toes tired by the loads the world puts on it, its frame ringing under them.
+//! - [`pin`]: a pin worn loose in its bush by the load it carries and the way it turns, so that it knocks.
 //! - [`fuse`]: a fuse in its holder as a workshop service insert ([`kn_fault`]).
 
 pub mod contact;
 pub mod fatigue;
 pub mod fuse;
 pub mod leak;
+pub mod pin;
 pub mod vapour;
 
 pub use contact::RelayWear;
 pub use fatigue::{Hold, Port, WeldFatigue, WeldedFrame};
 pub use fuse::FuseSlot;
 pub use leak::Leak;
+pub use pin::WornPin;
 pub use vapour::VapourLock;
 
 #[cfg(test)]

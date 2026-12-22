@@ -2,6 +2,7 @@
 
 mod brake;
 mod hose;
+mod pin;
 mod relay;
 mod welds;
 mod workshop;

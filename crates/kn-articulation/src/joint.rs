@@ -28,6 +28,29 @@ pub enum JointKind {
     /// All six motions, each held by its own spring and damper: a rubber or hydraulic mount, a suspension bush
     /// ([`Bushing`]).
     Bushing(Bushing),
+    /// A hinge whose pin is loose in its bush: the pin's centre lies anywhere within `clearance` of the bush's, across
+    /// the axis, free inside it and stopped at its wall. It is always a loop joint, solved by rows of its own
+    /// (`kn-constraint`, `loose.rs`).
+    Pin {
+        /// The radial clearance.
+        clearance: Meters,
+    },
+    /// A ball loose in its socket, its centre anywhere within `clearance` of the socket's. Always a loop joint.
+    Socket {
+        /// The radial clearance.
+        clearance: Meters,
+    },
+}
+
+impl JointKind {
+    /// How far a loose pin's or ball's centre may stand from its bush's; `None` for a joint without play.
+    #[must_use]
+    pub const fn clearance(&self) -> Option<Meters> {
+        match *self {
+            Self::Pin { clearance } | Self::Socket { clearance } => Some(clearance),
+            _ => None,
+        }
+    }
 }
 
 /// A bushing's springs and dampers on its six motions, along and about the joint frame's axes: an elastomeric
@@ -174,7 +197,8 @@ impl JointDesc {
         match self.kind {
             JointKind::Fixed => 0,
             JointKind::Hinge { .. } | JointKind::Slider { .. } => 1,
-            JointKind::Ball => 3,
+            JointKind::Pin { .. } => 1,
+            JointKind::Ball | JointKind::Socket { .. } => 3,
             JointKind::Bushing(_) => 6,
         }
     }

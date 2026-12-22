@@ -33,6 +33,8 @@ pub enum SpawnError {
     Body,
     /// The world refused a joint or a drive row.
     Joint,
+    /// Something solid stands between the hand and what it is put to.
+    Blocked,
 }
 
 /// A person in the world.

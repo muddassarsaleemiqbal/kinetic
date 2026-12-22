@@ -72,7 +72,9 @@ therefore runs four deterministic cadences driven strictly by integer `step_inde
    exact dissipated crush impulse to `kn-impact` without modifying `kn-physics`'s core contact math.
 2. **`World::set_joint_rest_offset(joint, Pose)` & `World::set_joint_clearance(joint, f64)` (`kn-physics`):** Applies
    permanent plastic bends (`kn-structure` hinges) and worn pin/bearing backlash (`kn-wear`) cleanly inside Featherstone
-   trees without touching body velocities directly.
+   trees without touching body velocities directly. **Built** (`docs/decisions.md` §533, §534): the first as
+   `World::bend_joint`, beside members that bend by themselves (`World::set_joint_ductility`); a joint with play leaves
+   its tree and is held by rows of its own.
 3. **`World::set_mass`, `World::remove_body`, `World::add_body`, `World::break_joint` (already in `kn-physics`):** Used
    directly by incremental rigid-group re-splitting (`damage-wear-structure.md` §6.1), extended only with
    `World::update_sub_collider(body, sub_idx, DeformMeshView)` for LOD0 co-deforming panels.

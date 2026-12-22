@@ -98,7 +98,6 @@ mechanical LOD's reduced trees and slower rates (1.38; its joint locking is buil
 
 | Gap | Row or rule | Issue |
 |---|---|---|
-| A hand reaches by distance only: no test for a wall or the vehicle between, though `reach.rs` promises it | People on foot | #147 |
 | The statistical tier charges batteries at a fixed rate with no torque or fuel cost, drops charge past capacity, and cuts speed after the step's fuel is burned | Far away is simpler | #150 |
 
 **Scenes, not vehicles.** Several stress scenes stand in for parts the builder has not made yet: T1, T2 and T6 drive

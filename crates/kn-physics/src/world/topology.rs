@@ -24,7 +24,7 @@ pub enum TeleportError {
 fn joint_position(kind: JointKind, fp: &Pose, fc: &Pose) -> JointPos {
     let rel = fp.inverse().compose(fc);
     match kind {
-        JointKind::Fixed => JointPos::None,
+        JointKind::Fixed | JointKind::Pin { .. } | JointKind::Socket { .. } => JointPos::None,
         JointKind::Hinge { .. } => JointPos::Angle(kn_math::angle_about(rel.rotation, DVec3::X)),
         JointKind::Slider { .. } => JointPos::Travel(rel.position.x),
         // Normalised: a link's pose is its parent's composed with this, so any rounding left in it would be squared
@@ -81,6 +81,8 @@ impl World {
         }
         let id = self.next_joint();
         let graft = match self.bodies.get(child).map(|b| b.place) {
+            // A joint with play is held by rows of its own, never in the tree (`loose.rs`).
+            _ if desc.kind.clearance().is_some() => None,
             Some(Place::Link { tree, link: 0 }) => {
                 let free = self.trees.get(tree).is_some_and(Tree::is_free);
                 let other = self.tree_of(parent) != Some(tree);
@@ -132,6 +134,10 @@ impl World {
         let turn = kn_math::rotation_vector(fp.rotation.inverse() * fc.rotation);
         match desc.kind {
             JointKind::Ball => gap.length() <= GAP,
+            JointKind::Pin { clearance } => {
+                gap.length() <= kn_math::det::max(clearance.value(), GAP) && axis_turn.length() <= TURN
+            }
+            JointKind::Socket { clearance } => gap.length() <= kn_math::det::max(clearance.value(), GAP),
             // A bushing's springs take any offset: joined apart, it starts loaded.
             JointKind::Bushing(_) => true,
             JointKind::Hinge { .. } => gap.length() <= GAP && axis_turn.length() <= TURN,
@@ -181,7 +187,7 @@ impl World {
             let rel_w = cw - pw;
             let rel_v = cv + cw.cross(fc.position - root.pose.position) - (pv + pw.cross(fc.position - pose.position));
             root.qd = match desc.kind {
-                JointKind::Fixed => DVec3::ZERO,
+                JointKind::Fixed | JointKind::Pin { .. } | JointKind::Socket { .. } => DVec3::ZERO,
                 JointKind::Hinge { .. } => DVec3::new(rel_w.dot(axis), 0.0, 0.0),
                 JointKind::Slider { .. } => DVec3::new(rel_v.dot(axis), 0.0, 0.0),
                 JointKind::Ball | JointKind::Bushing(_) => rel_w,
@@ -278,6 +284,7 @@ impl World {
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         self.edits += 1;
+        self.yielding.remove(&joint);
         // On links a body: a weld inside a composite is a tree joint again (`composite.rs`).
         if let Some(j) = self.joints.get(joint) {
             let child = j.child;
@@ -306,7 +313,7 @@ impl World {
     }
 
     /// Cuts link `cut` and its descendants out of `tree` into a new free tree.
-    fn split(&mut self, tree: usize, cut: usize) {
+    pub(super) fn split(&mut self, tree: usize, cut: usize) {
         let Some(t) = self.trees.get_mut(tree) else { return };
         t.asleep = false;
         t.still_time = 0.0;

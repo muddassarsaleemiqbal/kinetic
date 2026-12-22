@@ -34,7 +34,13 @@ pub fn model(export: &Export) -> (Model, Map) {
     for (id, j) in &export.joints {
         let d = &j.desc;
         let c = &d.compliance;
-        let (kind, limits, stiffness, damping, friction, rotary) = match d.kind {
+        // The spike has no play: a loose pin or ball is the tight one.
+        let made = match d.kind {
+            JointKind::Pin { .. } => JointKind::Hinge { limits: None },
+            JointKind::Socket { .. } => JointKind::Ball,
+            k => k,
+        };
+        let (kind, limits, stiffness, damping, friction, rotary) = match made {
             JointKind::Fixed => (Kind::Fixed, None, 0.0, 0.0, 0.0, false),
             JointKind::Hinge { limits } => (
                 Kind::Hinge,
@@ -54,7 +60,7 @@ pub fn model(export: &Export) -> (Model, Map) {
             ),
             JointKind::Ball => (Kind::Ball, None, c.angular_stiffness.value(), c.angular_damping.value(), 0.0, true),
             // The spike has no six-axis spring row: a bushing's bodies go apart there (no stress scene has one).
-            JointKind::Bushing(_) => continue,
+            JointKind::Bushing(_) | JointKind::Pin { .. } | JointKind::Socket { .. } => continue,
         };
         if let Some(slot) = map.get_mut(id.index()) {
             *slot = Some((joints.len(), rotary));

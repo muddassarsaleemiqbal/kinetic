@@ -8,6 +8,10 @@
 //!   (the body sways under the arm, and the drives' springs give under what the static torques miss), so a free hand's
 //!   grip is moved by its miss, now and integrated: a task-space proportional and integral loop on the hand's place,
 //!   as a reach is corrected by sight (`docs/decisions.md` §430). A hand on a control is held to it by the grasp.
+//! - **Never through a wall** (`docs/fidelity.md`, #147). A reach is refused where something the hand would touch stands
+//!   both in the straight way from the shoulder to the grip and in the arm as it is solved: a wall, a door, the vehicle
+//!   between. Clear one way, it may be reached past or over. A grasp or a press is refused with anything between the
+//!   hand and the control.
 //! - **Grasping.** Three two-sided spring rows along the world's axes hold the palm's grip point to the control's
 //!   point, stiff and critically damped, each capped: the hand gives at most its cap along each axis, and past it the
 //!   grip slides (a seized lever is pulled at the hand's limit and no harder, never broken). Their reaction is on
@@ -41,6 +45,13 @@ const AIM_GAIN: f64 = 2.0;
 const TRIM_MOST: f64 = 0.05;
 /// A grip moved further than this in a step is a new reach, and its trim starts again, m (estimate, §430).
 const NEW_REACH: f64 = 0.05;
+
+/// How near its grip a hand is there already, m: its way needs no looking at (estimate, #147).
+const THERE: f64 = 0.05;
+/// How thick an arm's way is taken as, its radius, m: a wrist's (estimate, #147).
+const ARM: f64 = 0.03;
+/// How far short of the grip the way to it is looked along, m: the hand's own length, which closes round the control.
+const HAND: f64 = 0.1;
 
 /// A hand holding a control.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -105,7 +116,7 @@ impl Person {
     ///
     /// # Errors
     ///
-    /// A grip out of reach, too near, or past the arm's ranges: the posture is left as it was.
+    /// A grip out of reach, too near, past the arm's ranges or behind something solid: the posture is left as it was.
     pub fn reach_posture(
         &self,
         world: &World,
@@ -117,8 +128,33 @@ impl Person {
         let torso = self.torso(world, side).ok_or(Refusal::Limits { excess: Radians::new(f64::INFINITY) })?;
         let arm = Limb::arm(&self.layout);
         let reached = reach(&arm, side, &torso, grip, most_lean)?;
+        if self.behind(world, side, &torso, grip, &reached) {
+            return Err(Refusal::Blocked);
+        }
         self.set_arm(side, &reached, posture);
         Ok(reached)
+    }
+
+    /// Whether something the `side` hand would touch stands between the shoulder and `grip`, both straight to it and
+    /// along the arm as `reached` has it. A hand at its grip already is not asked.
+    fn behind(&self, world: &World, side: Side, torso: &Torso, grip: &Grip, reached: &Reached) -> bool {
+        let (_, [.., hand]) = arm_of(side);
+        let (Some(hand), Some(now)) = (self.body(hand), self.grip_point(world, side)) else { return false };
+        if (now - grip.point).length() <= THERE {
+            return false;
+        }
+        let blocked = |from: DVec3, to: DVec3| {
+            world.first_between(hand, (from, to), kn_units::Meters::new(ARM), &self.bodies).is_some()
+        };
+        let shoulder = torso.lumbar + reached.lean * (torso.shoulder - torso.lumbar);
+        let way = grip.point - shoulder;
+        let short = grip.point - way.normalize_or_zero() * HAND.min(way.length());
+        if !blocked(shoulder, short) {
+            return false;
+        }
+        let out = reached.lean * torso.rotation;
+        let (elbow, wrist) = (shoulder + out * reached.arm.middle_point, shoulder + out * reached.arm.end_point);
+        blocked(shoulder, elbow) || blocked(elbow, wrist)
     }
 
     /// [`Self::reach_posture`] for a hand reaching free (nothing holds it to its grip): once the hand is within
@@ -186,11 +222,18 @@ impl Person {
         }
     }
 
+    /// Whether something the `hand` at `from` would touch, but for `control`, stands between it and the point `at`.
+    fn walled(&self, world: &World, hand: BodyId, control: BodyId, (from, at): (DVec3, DVec3)) -> bool {
+        let mut own = self.bodies.to_vec();
+        own.push(control);
+        world.first_between(hand, (from, at), kn_units::Meters::new(0.0), &own).is_some()
+    }
+
     /// Grasps `control` at the world point `at` with the `side` hand, each world axis's row capped at `caps` (N).
     ///
     /// # Errors
     ///
-    /// A hand or control the world does not have.
+    /// A hand or control the world does not have, or something solid between the two.
     pub fn grasp(
         &self,
         world: &mut World,
@@ -202,6 +245,9 @@ impl Person {
         let (_, [.., hand]) = arm_of(side);
         let hand = self.body(hand).ok_or(SpawnError::Body)?;
         let grip = self.grip_point(world, side).ok_or(SpawnError::Body)?;
+        if self.walled(world, hand, control, (grip, at)) {
+            return Err(SpawnError::Blocked);
+        }
         held(world, (hand, grip), (control, at), caps)
     }
 }
@@ -267,7 +313,7 @@ impl Person {
     ///
     /// # Errors
     ///
-    /// A hand or control the world does not have.
+    /// A hand or control the world does not have, or something solid between the two.
     pub fn press(
         &self,
         world: &mut World,
@@ -280,6 +326,9 @@ impl Person {
         let hand = self.body(hand).ok_or(SpawnError::Body)?;
         let tip = self.grip_point(world, side).ok_or(SpawnError::Body)?;
         let (ph, pc) = (world.pose(hand).ok_or(SpawnError::Body)?, world.pose(control).ok_or(SpawnError::Body)?);
+        if self.walled(world, hand, control, (tip, at)) {
+            return Err(SpawnError::Blocked);
+        }
         let into = into.normalize_or(DVec3::X);
         // The row's force pushes the hand back out (−into) and the control in; it is the spring's on the fingertip's
         // depth past the face, and never pulls.

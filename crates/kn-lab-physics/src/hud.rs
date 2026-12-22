@@ -42,6 +42,11 @@ pub(super) fn refresh(lab: Res<Lab>, mut hud: Query<(&mut Text, &mut Visibility)
     }
     for (n, f) in lab.readouts.feeders.iter().enumerate() {
         boom(&mut out, &lab.world, n + 1, f.root, "Boom to failure");
+        if let Some(bent) = lab.world.joint_bend(f.root).filter(|b| b.work > 0.0) {
+            let (turn, last) = (bent.turn.length().to_degrees(), bent.rupture().value().to_degrees());
+            let now = if lab.world.is_yielding(f.root) { ", bending now" } else { "" };
+            let _ = writeln!(out, "  bent {turn:.1} deg for good of the {last:.1} it tears at{now}");
+        }
         let kg = f64::from(f.dropped) * Feeder::block_kg();
         let _ = writeln!(out, "  {} blocks dropped into the hopper, {kg:.0} kg", f.dropped);
     }

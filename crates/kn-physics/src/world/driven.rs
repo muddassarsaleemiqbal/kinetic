@@ -62,7 +62,11 @@ impl World {
         let axis = match desc.kind {
             JointKind::Slider { .. } => None,
             JointKind::Hinge { .. } => Some(l.pose.rotation * (desc.frame_child * DVec3::X)),
-            JointKind::Fixed | JointKind::Ball | JointKind::Bushing(_) => return None,
+            JointKind::Fixed
+            | JointKind::Pin { .. }
+            | JointKind::Socket { .. }
+            | JointKind::Ball
+            | JointKind::Bushing(_) => return None,
         };
         Some((axis, e.drive.abs(), e.drive_damping.abs()))
     }

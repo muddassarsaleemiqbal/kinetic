@@ -3,11 +3,12 @@
 use kn_math::{DQuat, DVec3};
 use kn_person_body::skeleton::Side;
 use kn_person_interact::reach::Grip;
+use kn_person_motion::limb::Refusal;
 use kn_physics::{BodyDesc, BodyId, ExternalKind, JointDesc, JointKind, Material, Pose, RowSide, Shape, World};
 use kn_units::Radians;
 
 use super::{stand, standing_on};
-use crate::Person;
+use crate::{Person, SpawnError};
 
 /// The lever's pivot, its length to the knob, and its stroke toward the person.
 const PIVOT: DVec3 = DVec3::new(0.45, 0.95, 0.2);
@@ -203,4 +204,40 @@ fn hands_track_a_wheel() {
     assert!(slip < 3e-3, "{slip}");
     assert!(turn.abs() > 75_f64.to_radians(), "{}", turn.to_degrees());
     assert_eq!(steps, 0);
+}
+
+/// Never through a wall (`docs/fidelity.md`, #147). A knob an arm's reach ahead is refused with a wall between it and
+/// the shoulder, and the hand never goes to it; with the wall gone, or low enough to reach over, it is reached. A knob
+/// behind a panel the hand has come up against cannot be grasped, and with the panel gone it can.
+#[test]
+fn a_hand_does_not_reach_through_a_wall() {
+    let (mut world, mut person) = standing_on(DVec3::Y);
+    stand(&mut world, &mut person, 240);
+    let bar = lever(&mut world, false);
+    let grip = Grip { point: knob(0.0), hand: hand() };
+    let mut tries = |world: &World| {
+        let mut posture = person.standing_posture(world, DVec3::X);
+        person.reach_posture(world, Side::Right, &grip, Radians::new(0.3), &mut posture).map(|_| ())
+    };
+    assert_eq!(tries(&world), Ok(()));
+    let wall = |world: &mut World, height: f64| {
+        let shape = Shape::cuboid(DVec3::new(0.02, height, 1.0));
+        let at = Pose::at(DVec3::new(0.3, 0.5 * height, 0.2));
+        world.add_body(&BodyDesc::fixed(shape, Material::STEEL, at)).expect("wall")
+    };
+    let tall = wall(&mut world, 2.0);
+    assert_eq!(tries(&world), Err(Refusal::Blocked));
+    world.remove_body(tall);
+    let low = wall(&mut world, 0.9);
+    assert_eq!(tries(&world), Ok(()));
+    world.remove_body(low);
+    // A panel half way from the hand to the knob.
+    let hand_at = person.grip_point(&world, Side::Right).expect("grip");
+    let half_way = Pose::at(hand_at.lerp(knob(0.0), 0.5));
+    let panel = BodyDesc::fixed(Shape::cuboid(DVec3::new(0.01, 0.5, 0.5)), Material::STEEL, half_way);
+    let panel = world.add_body(&panel).expect("panel");
+    let caps = [150.0, 550.0, 550.0];
+    assert_eq!(person.grasp(&mut world, Side::Right, bar, knob(0.0), caps), Err(SpawnError::Blocked));
+    world.remove_body(panel);
+    assert!(person.grasp(&mut world, Side::Right, bar, knob(0.0), caps).is_ok());
 }

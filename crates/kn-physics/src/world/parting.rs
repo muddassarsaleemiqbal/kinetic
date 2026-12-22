@@ -22,12 +22,17 @@ impl World {
     /// seed 100380, #43; `kn-physics` test `pieces_a_weld_held_inside_each_other_part_without_a_push`). A cargo weld
     /// is cut otherwise (`break_joint`): its load rested on its bed, and rests on it again.
     pub(super) fn break_member(&mut self, ji: usize) {
+        self.let_part(ji, |world| world.break_joint(ji));
+    }
+
+    /// Frees the joint `ji` by `free`, the bodies it held welded parting as a break's do ([`World::break_member`]).
+    pub(super) fn let_part(&mut self, ji: usize, free: impl FnOnce(&mut Self)) {
         let Some((parent, child)) = self.joints.get(ji).map(|j| (j.parent, j.child)) else { return };
         let mut near = self.weld_bodies(parent);
         near.extend(self.weld_bodies(child));
         near.sort_unstable();
         near.dedup();
-        self.break_joint(ji);
+        free(self);
         for (i, &a) in near.iter().enumerate() {
             for &b in near.iter().skip(i + 1) {
                 let pair = (a.min(b), a.max(b));
@@ -79,7 +84,7 @@ impl World {
 
     /// Whether the bodies of `pair` (lower first) may collide as the world stands: no joint joins them or their welds
     /// (`may_touch`), and they are not told to ignore each other or put in one group.
-    fn collidable(&self, (a, b): (usize, usize)) -> bool {
+    pub(super) fn collidable(&self, (a, b): (usize, usize)) -> bool {
         let group = |x: usize| self.groups.get(x).copied().unwrap_or(0);
         (group(a) == 0 || group(a) != group(b))
             && self.jointed.binary_search(&(a, b)).is_err()

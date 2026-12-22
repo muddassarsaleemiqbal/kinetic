@@ -206,7 +206,7 @@ fn lever(l: &kn_articulation::Link, at: DVec3) -> f64 {
             (d - axis * d.dot(axis)).length()
         }
         JointKind::Ball | JointKind::Bushing(_) => d.length(),
-        JointKind::Slider { .. } | JointKind::Fixed => 0.0,
+        JointKind::Slider { .. } | JointKind::Fixed | JointKind::Pin { .. } | JointKind::Socket { .. } => 0.0,
     }
 }
 

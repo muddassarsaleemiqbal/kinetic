@@ -101,6 +101,7 @@ impl Scene<'_> {
     /// each pass; the bodies they share are handed across between them (see `lone.rs`). The general solver's
     /// passes run island by island on the thread pool (`part.rs`), and its per-tree work tree by tree.
     pub fn substep_once(&mut self, h: f64, first: bool, last: bool) {
+        let flights = self.flights();
         // Each tree's free motion and then its operational-space inertia, in one pass (`integrate_trees`).
         phase("sub.free", || self.integrate_trees(h));
         self.lone_free(h);
@@ -165,6 +166,7 @@ impl Scene<'_> {
         phase("sub.momenta", || {
             self.mark_closed(&islands.rows);
             self.keep_momenta(h);
+            self.keep_flights(flights, &islands.rows, h);
         });
         // Before the impulses are stored: the loop joints still hold what this substep's free motion applied.
         if last {
@@ -342,7 +344,11 @@ impl Scene<'_> {
     /// weld's load apart from the link's transmitted force by the held force times the lever's turn (round 13 review,
     /// finding 5).
     fn held_on(&self, row: &Row, body: usize, j: Sv, tree: usize, link: usize) -> Sv {
-        let Owner::Loop { joint, row: axis } = row.owner else { return j };
+        let (joint, axis) = match row.owner {
+            Owner::Loop { joint, row } => (joint, row),
+            Owner::Loose { joint, .. } => (joint, 0),
+            _ => return j,
+        };
         let (Some(e), Some(l)) = (self.joints.get(joint), self.trees.get(tree).and_then(|t| t.links.get(link))) else {
             return j;
         };

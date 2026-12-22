@@ -35,6 +35,8 @@ pub enum Refusal {
         /// The least excess found.
         excess: Radians,
     },
+    /// Something solid stands between the limb and its target.
+    Blocked,
 }
 
 /// A solved limb: each joint's angles and the rotations and places they give, in the limb's own frame (the left

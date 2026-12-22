@@ -5,6 +5,8 @@
 use kn_body::{BodyEntry, Pose};
 use kn_math::DVec3;
 use parry3d_f64::math::Pose as PPose;
+use parry3d_f64::query::{Ray, ShapeCastOptions};
+use parry3d_f64::shape::Ball;
 
 /// A pose as parry's.
 fn parry(p: Pose) -> PPose {
@@ -20,6 +22,33 @@ pub fn overlap(a: &BodyEntry, pa: Pose, b: &BodyEntry, pb: Pose) -> Option<f64> 
         Ok(None) => Some(0.0),
         Err(_) => None,
     }
+}
+
+/// The share of the way from `from` to `to` (world) at which a ball of `radius` first touches `body` at `pose`: `None`
+/// if it passes clear, or starts inside it.
+#[must_use]
+pub fn struck(body: &BodyEntry, pose: Pose, (from, to): (DVec3, DVec3), radius: f64) -> Option<f64> {
+    let way = to - from;
+    // Clear of the ball about the body whichever way it is turned: most of a scene's bodies.
+    let reach = body.shape.local_half_extents().length() + radius;
+    let along = kn_math::det::clamp((pose.position - from).dot(way) / way.length_squared().max(1e-300), 0.0, 1.0);
+    if (from + way * along - pose.position).length() > reach {
+        return None;
+    }
+    let shape = body.collider.as_ref();
+    if shape.distance_to_point(&parry(pose), from, true) <= radius {
+        return None;
+    }
+    if radius <= 0.0 {
+        return shape.cast_ray(&parry(pose), &Ray::new(from, way), 1.0, true);
+    }
+    let options = ShapeCastOptions { max_time_of_impact: 1.0, ..ShapeCastOptions::default() };
+    let ball = Ball::new(radius);
+    let (at, still) = (parry(Pose::at(from)), DVec3::ZERO);
+    parry3d_f64::query::cast_shapes(&at, way, &ball, &parry(pose), still, shape, options)
+        .ok()
+        .flatten()
+        .map(|hit| hit.time_of_impact)
 }
 
 /// How far the world point `point` lies outside `body` at `pose`, m (0 on or inside it).

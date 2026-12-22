@@ -149,7 +149,9 @@ inspection, service-insert, and save ledger via read/write trait adapters:
      working in quarry dust/mud without greasing drives $g_{\text{grease}} \to 0$ and multiplies wear $15\times$!
    - Growing radial clearance `c_pin = c_0 + dh_bush` directly sets the joint's deadband/backlash in `kn-physics`
      (giving the audible boom/bucket **knock** of a worn excavator and loose steering feel on a worn ball joint — and
-     if a ball joint wears past its socket retention lip, the stud separates!).
+     if a ball joint wears past its socket retention lip, the stud separates!). **Built** (`docs/decisions.md` §534):
+     `kn_couple_damage::WornPin` wears a hinge's `Bush` by its own load and turning and gives the joint its play
+     (`World::set_joint_clearance`) once it is twice the new one.
 
 ### 2.5 Seals, gaskets and hose ageing (real leaks in `kn-net-fluid`)
 

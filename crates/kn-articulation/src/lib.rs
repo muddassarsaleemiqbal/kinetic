@@ -23,6 +23,7 @@ mod meeting;
 mod momentum;
 mod mounts;
 mod omega;
+mod reshape;
 mod response;
 mod rest;
 mod rigid;
@@ -34,7 +35,7 @@ mod stiff;
 mod transmitted;
 mod tree;
 
-pub use closed::Totals;
+pub use closed::{TURN_SHARE, Totals};
 pub use composite::{Load, Rider};
 pub use dynamics::{u_mul, ut};
 pub use entry::{Compliant, CouplingEntry, JointEntry, JointPlace, drives};
@@ -42,6 +43,7 @@ pub use external::{Coulomb, ExternalEntry, ExternalKind, ExternalSide};
 pub use joint::{Bushing, Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion, Snubber};
 pub use kn_structure::Member;
 pub use mounts::{Mount, MountLoad, Mounting, loads as mount_loads};
+pub use reshape::Stance;
 pub use response::Source;
 pub use rest::{
     SLEEP_RANGE, SLEEP_SPEED, WINDOW, WINDOW_SPEED, excursion, fastest_point, in_strict_range, renew, sleep, speed,

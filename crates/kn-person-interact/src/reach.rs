@@ -6,7 +6,8 @@
 //! least-squares step on the lumbar's rotation (Buss, *Introduction to inverse kinematics with Jacobian transpose,
 //! pseudoinverse and damped least squares methods*, 2004; `λ = 0.08`) brings the shoulder toward the grip until the arm
 //! reaches it, within the lumbar's range of motion and, belted, the belt's slack. Beyond that the grip is refused
-//! ("Out of reach: lean closer or unbuckle"), never reached through a wall or across the vehicle.
+//! ("Out of reach: lean closer or unbuckle"). Whether something stands between, a wall or the vehicle, only the world
+//! knows: `kn-couple-person`'s `hands.rs` asks it of each reach.
 
 use kn_math::{DMat3, DQuat, DVec3, det, rotation_vector};
 use kn_person_body::Joint;

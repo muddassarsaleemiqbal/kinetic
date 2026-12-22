@@ -66,7 +66,7 @@ fn branched_with(bushing: Option<crate::Bushing>) -> Tree {
             JointKind::Hinge { .. } => JointPos::Angle(0.2 * f(k)),
             JointKind::Slider { .. } => JointPos::Travel(0.05),
             JointKind::Ball => JointPos::Rot(DQuat::from_rotation_z(0.3)),
-            JointKind::Fixed => JointPos::None,
+            JointKind::Fixed | JointKind::Pin { .. } | JointKind::Socket { .. } => JointPos::None,
             JointKind::Bushing(_) => {
                 JointPos::Bushing { travel: DVec3::new(0.01, -0.02, 0.03), rot: DQuat::from_rotation_z(0.3) }
             }

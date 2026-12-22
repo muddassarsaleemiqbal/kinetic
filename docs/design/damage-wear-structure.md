@@ -130,7 +130,9 @@ strain-hardens, and tears only when plastic rotation exceeds its ductility capac
   2. **Permanent visible bend:** The accumulated plastic hinge angles $(\theta_{p,y}, \theta_{p,z})$ update the child
      sub-branch's rest offset in the group's visual/collision transform (and on articulated `JointKind::Fixed` joints,
      shift `frame_child` smoothly up to the fracture limit), so **a bent boom or twisted chassis rail visibly stays
-     bent** after the load is removed!
+     bent** after the load is removed! **Built** (`docs/decisions.md` §533): a joint's tough member
+     (`World::set_joint_ductility`) turns on a real hinge that takes its plastic moment, and is a weld again where it
+     stops; a group's own bends go in by `World::bend_joint`.
   3. **Ductile fracture criterion:** A plastic hinge fractures when either equivalent plastic strain reaches the
      material's uniform+necking fracture ductility $\varepsilon_f$ (mapped to ultimate plastic hinge rotation
      $\theta_u = \kappa_u L_p$, with plastic hinge length $L_p \approx 0.5 d$ and $\varepsilon_f \approx 0.18\text{–}0.22$

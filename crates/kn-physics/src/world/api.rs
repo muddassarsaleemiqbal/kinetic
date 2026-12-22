@@ -134,6 +134,7 @@ impl World {
             added: std::collections::BTreeMap::new(),
             damping: std::collections::BTreeMap::new(),
             locks: std::collections::BTreeMap::new(),
+            yielding: std::collections::BTreeMap::new(),
             has_riders: false,
             since_detect: 0,
             escape_pending: false,
@@ -465,7 +466,8 @@ impl World {
             .map(|(i, j)| {
                 let a = self.pose_of(j.parent).transform_point(j.desc.anchor_parent);
                 let b = self.pose_of(j.child).transform_point(j.desc.anchor_child);
-                (self.joint_id(i), (b - a).length())
+                let play = j.desc.kind.clearance().map_or(0.0, Meters::value);
+                (self.joint_id(i), kn_math::det::max((b - a).length() - play, 0.0))
             })
             .fold(None, |worst: Option<(JointId, f64)>, (j, gap)| match worst {
                 Some((_, w)) if w >= gap => worst,
@@ -499,7 +501,8 @@ impl World {
         self.joints.get(ji).map_or(joint.0 < self.joints.len(), |j| j.place == JointPlace::Broken)
     }
 
-    /// A hinge's angle and rate or a slider's travel and rate, if the joint is a tree joint.
+    /// A hinge's angle and rate or a slider's travel and rate, if the joint is a tree joint; a loose pin's angle within
+    /// half a turn either way.
     #[must_use]
     pub fn joint_motion(&self, joint: JointId) -> Option<JointMotion> {
         let ji = self.joint_at(joint);
@@ -509,7 +512,7 @@ impl World {
                 let l = self.trees.get(tree)?.links.get(link)?;
                 (l.q, l.qd.x)
             }
-            _ => return None,
+            _ => return self.pin_motion(ji),
         };
         match q {
             JointPos::Angle(a) => {

@@ -109,7 +109,7 @@ fn loop_joint_load(
     let force = (DVec3::X * l0 + DVec3::Y * l1 + DVec3::Z * l2) / h;
     let moment = match j.desc.kind {
         JointKind::Fixed => (DVec3::X * l3 + DVec3::Y * l4 + DVec3::Z * l5) / h,
-        JointKind::Hinge { .. } => {
+        JointKind::Hinge { .. } | JointKind::Pin { .. } => {
             let ax = fa.rotation * DVec3::X;
             let p1 = ax.any_orthonormal_vector();
             (p1 * l3 + ax.cross(p1) * l4) / h

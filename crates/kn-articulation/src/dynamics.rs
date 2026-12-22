@@ -83,7 +83,7 @@ fn spring_and_damper(desc: &JointDesc) -> (f64, f64) {
     let c = desc.compliance;
     match desc.kind {
         JointKind::Slider { .. } => (c.linear_stiffness.value(), c.linear_damping.value()),
-        JointKind::Fixed | JointKind::Bushing(_) => (0.0, 0.0),
+        JointKind::Fixed | JointKind::Bushing(_) | JointKind::Pin { .. } | JointKind::Socket { .. } => (0.0, 0.0),
         JointKind::Hinge { .. } | JointKind::Ball => (c.angular_stiffness.value(), c.angular_damping.value()),
     }
 }

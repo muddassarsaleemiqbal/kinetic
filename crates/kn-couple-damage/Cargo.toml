@@ -1,7 +1,7 @@
 [package]
 name = "kn-couple-damage"
 version = "0.1.0"
-description = "Couples wear to the networks and the world: an aged or burst hose as a leak orifice, boiling brake fluid as a vapour pocket, a relay's contacts eroding and welding, a fuse as a workshop service insert, and a welded body's weld toes tired by the loads on it."
+description = "Couples wear to the networks and the world: an aged or burst hose as a leak orifice, boiling brake fluid as a vapour pocket, a relay's contacts eroding and welding, a fuse as a workshop service insert, a welded body's weld toes tired by the loads on it, and a hinge's pin worn loose in its bush."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
