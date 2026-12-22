@@ -20,7 +20,7 @@ const RPM: f64 = PI / 30.0;
 
 /// A 2.0 L naturally aspirated petrol four (86 × 86 mm, 10:1) on 95 octane, about 110 kW, its
 /// intake pipes tuned at some 5,000 rpm and its inlet cam moved.
-pub(super) fn engine() -> Option<EngineSpec> {
+pub(in crate::machines) fn engine() -> Option<EngineSpec> {
     let square = Meters::new(0.086);
     let geometry = Geometry::new(square, square, Meters::new(0.145), 10.0, 4, Cycle::FourStroke).ok()?;
     Some(EngineSpec {
@@ -79,7 +79,7 @@ fn pack(faces: f64) -> WetSpec {
 }
 
 /// A clutch's plates.
-pub(super) fn plates(faces: f64, outer: f64, inner: f64, friction: f64) -> ClutchSpec {
+pub(in crate::machines) fn plates(faces: f64, outer: f64, inner: f64, friction: f64) -> ClutchSpec {
     ClutchSpec {
         faces,
         outer: Meters::new(outer),

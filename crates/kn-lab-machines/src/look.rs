@@ -133,7 +133,8 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
         | Rig::Car(_)
         | Rig::Air(_)
         | Rig::Splitter(_)
-        | Rig::Backhoe(_) => drive_dials(&lab.rig, &mut out),
+        | Rig::Backhoe(_)
+        | Rig::Offroad(_) => drive_dials(&lab.rig, &mut out),
         Rig::Scene(s) => scene_dials(s, &mut out),
         Rig::Broken => {}
     }
@@ -191,6 +192,14 @@ fn drive_dials(rig: &Rig, out: &mut Vec<Dial>) {
             // The engine and its pump, amber with air in its oil.
             out.push(Dial { rpm: r.engine.0, tone: Tone::Good });
             out.push(Dial { rpm: r.engine.0, tone: if r.tank.1 > 0.02 { Tone::Bad } else { Tone::Good } });
+        }
+        Rig::Offroad(o) => {
+            let r = o.reading();
+            out.push(Dial { rpm: r.engine.0, tone: if r.engine.2 { Tone::Bad } else { Tone::Good } });
+            // Its four wheels, red where one spins.
+            for (w, slip) in o.wheels().into_iter().zip(r.spins) {
+                out.push(Dial { rpm: w, tone: if slip.abs() > 0.8 { Tone::Bad } else { Tone::Plain } });
+            }
         }
         Rig::Artic(a) => {
             let r = a.reading();

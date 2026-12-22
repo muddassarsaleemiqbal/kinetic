@@ -1,6 +1,7 @@
 //! A four-wheel-drive car on double wishbones, every link a body: at each corner a lower and an upper arm hinged to the
 //! frame, a knuckle on a ball joint at each arm's end, a rod that holds its toe, a coil-over strut from the frame to the
-//! lower arm, and a wheel on a tyre: 29 bodies, 36 joints, twelve of them closing loops.
+//! lower arm, and a wheel on a tyre: 29 bodies, 36 joints, twelve of them closing loops. One that is to be [steered](Car::steered) has
+//! its front rods on a rack that slides across the frame.
 //!
 //! Its sizes are a mid-size pickup's (Gillespie, *Fundamentals of Vehicle Dynamics*, SAE 1992, chapter 5: ride rates
 //! of 1 to 1.5 Hz, dampers of 0.2 to 0.4 of critical), estimates for a vehicle of its kind.
@@ -16,7 +17,7 @@ use kn_tyre::patch::rolling_radius;
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{
     Joules, Kelvin, KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters,
-    NewtonSecondsPerMeter, NewtonsPerMeter, Pascals,
+    NewtonSecondsPerMeter, Newtons, NewtonsPerMeter, Pascals,
 };
 
 use crate::rig::{Rig, along, cuboid, cylinder};
@@ -36,6 +37,8 @@ const STROKE: f64 = 0.07;
 /// The tyre, and a wheel's mass, kg.
 pub(super) const TYRE: &str = "265/70R16";
 const WHEEL: f64 = 28.0;
+/// The steering rack's mass, kg, its stroke either way, m, and how stiffly its box holds it, N/m and N·s/m (estimates).
+const RACK: (f64, f64, f64, f64) = (6.0, 0.075, 4.0e5, 4.0e3);
 
 #[cfg(test)]
 pub(super) mod tests;
@@ -55,6 +58,8 @@ pub struct Car {
     pub vehicle: Vehicle,
     tyres: Vec<Tyre>,
     reduced: Option<ReducedTree>,
+    /// Its steering rack's slide, if it is steered.
+    rack: Option<JointId>,
 }
 
 impl Car {
@@ -62,6 +67,16 @@ impl Car {
     /// `damping` N·s/m. `None` if it cannot be built.
     #[must_use]
     pub fn new(speed: f64, damping: f64) -> Option<Self> {
+        Self::built(speed, damping, false)
+    }
+
+    /// The same with a rack to steer its front wheels by ([`Car::steer`]).
+    #[must_use]
+    pub fn steered(speed: f64, damping: f64) -> Option<Self> {
+        Self::built(speed, damping, true)
+    }
+
+    fn built(speed: f64, damping: f64, steers: bool) -> Option<Self> {
         let mut world = World::new(Settings::default());
         let size = Generated::from(&Designation::parse(TYRE)?, None)?;
         let hubs = size.free.value() - 0.02;
@@ -75,10 +90,12 @@ impl Car {
         };
         let going = Going { speed, spin: speed / hubs };
         let frame = going.part(&mut rig, shape, Pose::new(at, DQuat::IDENTITY), Some(mass))?;
+        let rack = if steers { Some(rack(&mut rig, &going, frame, hubs)?) } else { None };
         let (mut wheels, mut joints) = (Vec::new(), Vec::new());
         for (x, side) in [(HALF_BASE, -1.0), (HALF_BASE, 1.0), (-HALF_BASE, -1.0), (-HALF_BASE, 1.0)] {
-            let (wheel, hub) =
-                corner(&mut rig, frame, (DVec3::new(x, hubs, 0.0), side), &going, (size.free.value(), damping))?;
+            let rods = rack.filter(|_| x > 0.0).map_or(frame, |(body, _)| body);
+            let middle = (DVec3::new(x, hubs, 0.0), side);
+            let (wheel, hub) = corner(&mut rig, (frame, rods), middle, &going, (size.free.value(), damping))?;
             wheels.push(wheel);
             joints.push(hub);
         }
@@ -90,7 +107,20 @@ impl Car {
         let radius = rolling_radius(size.free, Meters::new(0.02), rim, size.construction);
         let turning = joints.iter().map(|&hub| Wheel { hub, radius }).collect();
         let vehicle = Vehicle { frame, wheels: turning, held: Vec::new() };
-        Some(Self { world, frame, vehicle, tyres, reduced: None })
+        Some(Self { world, frame, vehicle, tyres, reduced: None, rack: rack.map(|(_, slide)| slide) })
+    }
+
+    /// Slides its rack to `share` of its stroke, 1 all the way to turn left; nothing where it has none.
+    pub(crate) fn steer(&mut self, share: f64) {
+        let Some(rack) = self.rack else { return };
+        let (_, stroke, stiffness, _) = RACK;
+        let force = Newtons::new(stiffness * stroke * share.clamp(-1.0, 1.0));
+        self.world.set_joint_drive(rack, Drive::Force { force, damping: NewtonSecondsPerMeter::new(0.0) });
+    }
+
+    /// Its tyres: front left, front right, rear left, rear right.
+    pub(crate) fn tyres(&self) -> &[Tyre] {
+        &self.tyres
     }
 
     /// One step on `road`, `torque` N·m driving each wheel ahead, or its brake pressed for that much where it is negative:
@@ -130,14 +160,14 @@ impl Car {
     }
 
     /// Its brakes pressed for what of `torque` N·m a wheel is negative.
-    pub(super) fn brakes(&mut self, torque: f64) {
+    pub(crate) fn brakes(&mut self, torque: f64) {
         for t in &mut self.tyres {
             t.set_brake(NewtonMeters::new((-torque).max(0.0)));
         }
     }
 
     /// One step on `road` with its wheels driven as they are. False where a tyre's row could not be set.
-    pub(super) fn go(&mut self, road: &impl Road) -> bool {
+    pub(crate) fn go(&mut self, road: &impl Road) -> bool {
         if let Some(r) = &mut self.reduced {
             r.drive(&mut self.world);
         }
@@ -195,7 +225,7 @@ impl Car {
     #[must_use]
     pub(super) fn over(&self, world: World) -> Self {
         let (vehicle, tyres, reduced) = (self.vehicle.clone(), self.tyres.clone(), self.reduced.clone());
-        Self { world, frame: self.frame, vehicle, tyres, reduced }
+        Self { world, frame: self.frame, vehicle, tyres, reduced, rack: self.rack }
     }
 
     /// Its whole mass, kg, and its wheels' inertia about their axles, all of them, kg·m².
@@ -258,10 +288,31 @@ impl Going {
     }
 }
 
-/// One corner under the frame: its axle's middle at the hubs' height `middle`, on `side` along z. Its wheel and hub.
+/// A steering rack across the frame behind its front axle, at the height its rods are aimed at: it and its slide.
+fn rack(rig: &mut Rig<'_>, going: &Going, frame: BodyId, hubs: f64) -> Option<(BodyId, JointId)> {
+    let (mass, stroke, stiffness, damping) = RACK;
+    let at = DVec3::new(HALF_BASE - 0.14, hubs - 0.0547, 0.0);
+    let shape = cylinder(0.015, 0.7);
+    let steel = MassProperties {
+        mass: Kilograms::new(mass),
+        inertia: [0.02, 0.25, 0.25].map(KilogramMetersSquared::new),
+        volume: shape.volume(),
+    };
+    let bar = going.part(rig, shape, Pose::new(at, along(DVec3::Z)), Some(steel))?;
+    let limits = [-stroke, stroke].map(Meters::new);
+    let mut desc = rig.desc(JointKind::Slider { limits: Some(limits) }, frame, bar, at, DVec3::Z)?;
+    desc.compliance = Compliance {
+        linear_stiffness: NewtonsPerMeter::new(stiffness),
+        linear_damping: NewtonSecondsPerMeter::new(damping),
+        ..Compliance::default()
+    };
+    Some((bar, rig.add(frame, bar, &desc)?))
+}
+
+/// One corner under the frame, its toe rod's inner end on `rods`: its axle's middle at the hubs' height `middle`, on `side` along z. Its wheel and hub.
 fn corner(
     rig: &mut Rig<'_>,
-    frame: BodyId,
+    (frame, rods): (BodyId, BodyId),
     (middle, side): (DVec3, f64),
     going: &Going,
     (r, damping): (f64, f64),
@@ -285,7 +336,7 @@ fn corner(
     // (Gillespie 1992, chapter 8, "ideal steering geometry").
     let (toe_in, toe_out) = (p(-0.14, -0.0547, 0.3513), p(-0.14, -0.075, 0.714));
     let toe = between(rig, toe_in, toe_out, 0.03)?;
-    rig.joint(JointKind::Ball, frame, toe, toe_in, DVec3::X)?;
+    rig.joint(JointKind::Ball, rods, toe, toe_in, DVec3::X)?;
     rig.joint(JointKind::Ball, toe, knuckle, toe_out, DVec3::X)?;
     strut(rig, going, (frame, lower), (p(0.0, 0.42, 0.46), p(0.0, -0.09, 0.60)), damping)?;
     let centre = p(0.0, 0.0, HALF_TRACK);
@@ -362,7 +413,7 @@ impl Road for Waves {
 }
 
 /// A dry asphalt road's `point`, its normal `normal`.
-pub(super) fn dry(point: DVec3, normal: DVec3) -> RoadPoint {
+pub(crate) fn dry(point: DVec3, normal: DVec3) -> RoadPoint {
     RoadPoint {
         point,
         normal,

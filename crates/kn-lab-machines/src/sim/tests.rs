@@ -374,6 +374,7 @@ fn bench_fours_truck_goes_by_its_keys() {
     let text: String = crate::panel::lines(&lab).into_iter().map(|(l, _)| l + "\n").collect();
     assert!(text.contains("8 breakers at"), "{text}");
     hydraulics(&mut lab);
+    offroad(&mut lab);
     assert!(lab.act(Act::NextStation));
     assert_eq!(lab.drive_station, 0, "round to the dyno");
 }
@@ -419,6 +420,28 @@ fn hydraulics(lab: &mut Lab) {
     run(lab, 600);
     let Rig::Backhoe(b) = &lab.rig else { panic!("the ninth station is the backhoe") };
     assert!(b.reading().slab.1 > 10.0, "{:?}", b.reading());
+}
+
+/// Bench 4's four-wheel drive spins its rear wheels on snow, and climbs with all four, by its keys.
+fn offroad(lab: &mut Lab) {
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    run(lab, 30);
+    (0..3).for_each(|_| assert!(!lab.act(Act::LoadUp)));
+    run(lab, 420);
+    let Rig::Offroad(o) = &lab.rig else { panic!("the tenth station is the four-wheel drive") };
+    let stuck = o.reading();
+    assert!(stuck.spins[2] > 1.0, "{stuck:?}");
+    lab.act(Act::Nail);
+    assert!(lab.note.contains("humps") && text(lab).contains("humps"), "{}", text(lab));
+    lab.act(Act::Sharing);
+    lab.act(Act::Pump);
+    run(lab, 30);
+    assert!(text(lab).contains("low range, front locked"), "{}", text(lab));
+    lab.act(Act::Unplug);
+    lab.act(Act::Sharing);
+    assert!(lab.note.contains("no low range"), "{}", lab.note);
 }
 
 #[test]

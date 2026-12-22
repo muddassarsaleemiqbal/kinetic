@@ -17,6 +17,8 @@ use kn_stress::machines::crank::CrankRig;
 use kn_stress::machines::farm::{Farm, Sharing};
 use kn_stress::machines::mounted::{Build, MountedEngine};
 use kn_stress::machines::mower::Mower;
+
+use kn_stress::machines::offroad::Offroad;
 use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
 use kn_stress::machines::split::SplitAxle;
@@ -34,6 +36,7 @@ use crate::palette;
 
 mod air;
 mod hydraulics;
+mod offroad;
 mod standby;
 mod stations;
 mod truck;
@@ -154,6 +157,8 @@ pub(crate) enum Rig {
     Splitter(Box<Splitter>),
     /// Bench 4's backhoe loader.
     Backhoe(Box<Backhoe>),
+    /// Bench 4's four-wheel drive.
+    Offroad(Box<Offroad>),
     /// Bench 5's cell lab.
     Cells(Box<CellLab>),
     /// Bench 5's crank rig.

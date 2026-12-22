@@ -25615,3 +25615,25 @@ fitted. Hydac's table to a code. A starved pump by hand: 92 % full at half an at
 tenth of a gap; a handful fills the filter, opens its bypass and ends the pump; a rag over the strainer makes it rattle and creep; a service mends it.
 
 **Left.** Dirt that jams a spool (silting), water in the oil, dirt that comes in past a worn wiper seal by itself.
+
+## 716. A four-wheel drive behind its transfer cases (`kn_stress::machines::offroad`; `kn_drivetrain::TransferCase`; `machines-drivetrain.md` §5.2) (2026-12-22)
+
+**Context.** The part-time transfer case (§483) had tests on bare shafts and no machine. What it is for, and what it does wrong, only shows on tyres.
+
+**Decision.**
+- **One car, both cases:** the wishbone car of the LOD lab, given a steering rack as an option (its front toe rods end on a bar that slides
+  across the frame instead of on the frame), a 2.0 L four, a clutch, first gear, and either the part-time case or a centre differential with a
+  viscous coupling. The LOD lab's cars are built as they were.
+- **Nothing is told to bind.** The case is a rigid row between two shafts and the turn is the tyres' own; the wind-up is what comes out.
+- **The gear and the axles' ratio stand before the case,** so that its shafts turn as its wheels do and one torque scale serves the panel.
+- **Its driver** holds a speed, slips the clutch in as the engine takes it and lets it all the way up when the two sides meet. He does not save it: a hill too
+  steep for first gear has the clutch slipping and the car hanging on it or rolling back.
+
+**Checked.** On packed snow (0.28 of a dry road) and an 18 % hill: two driven wheels spin at 13 m/s at its foot, four climb it at 7 km/h, by either case. Full
+lock on a dry road: locked, the rear axle drives with 2.9 kN·m and the front holds back with 2.8, the engine works more than twice as hard, and
+through the full-time case neither happens. Over crossed humps of 25 cm two wheels hang, one at each end, and all the torque goes there; with the rear axle
+locked it walks over. Up 54 %: high range hangs on its slipping clutch, low range climbs at 3 km/h.
+
+**Shown** on machines bench 4's tenth station.
+
+**Left.** Free-wheeling front hubs, a case driven by a chain, the drives' own windage in thick oil; the traction lab's pickup still drives its rear axle by torque.

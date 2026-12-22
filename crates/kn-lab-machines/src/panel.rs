@@ -15,6 +15,7 @@ use crate::sim::{Lab, Rig};
 
 mod air;
 mod hydraulics;
+mod offroad;
 mod standby;
 mod stations;
 #[cfg(test)]
@@ -277,6 +278,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Splitter(s) => hydraulics::splitter_lines(s),
         Rig::Standby(s) => standby::standby_lines(s),
         Rig::Backhoe(b) => hydraulics::backhoe_lines(b),
+        Rig::Offroad(o) => offroad::lines(o),
         Rig::Cells(c) => stations::cell_lines(c, lab.warp()),
         Rig::Crank(c) => stations::crank_lines(c, lab.warp()),
         Rig::Wagons(p) => stations::wagon_lines(p),
@@ -404,6 +406,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Splitter(_) => {
             "Tab station  Enter motor  - = the ram back or out  Up Down another log  J stick the unloading valve  \
              N dust in the tank  U a rag on the strainer  X service it"
+        }
+        Rig::Offroad(_) => {
+            "Tab station  - = speed  [ ] steer  P four wheels  H low range  J lock the rear  Up Down hill  N ground  U other case  Enter starter"
         }
         Rig::Backhoe(_) => {
             "Tab station  - = lift  Up Down bucket  [ ] steer  J stabiliser  P breaker  Enter H throttle  N burst a hose  U drain"

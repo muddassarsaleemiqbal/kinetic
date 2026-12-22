@@ -23,7 +23,7 @@ use kn_units::{NewtonMeters, Newtons, RadiansPerSecond};
 
 use super::stand::Stand;
 
-mod make;
+pub(super) mod make;
 
 const DT: f64 = 1.0 / 240.0;
 const RPM: f64 = PI / 30.0;

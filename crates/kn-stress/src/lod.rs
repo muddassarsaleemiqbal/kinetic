@@ -20,13 +20,13 @@
 
 mod abroad;
 pub mod bench;
-mod car;
+pub(crate) mod car;
 mod ev;
 mod everything;
 mod genset;
 mod living;
 pub mod monster;
-mod power;
+pub(crate) mod power;
 mod storm;
 mod street;
 mod town;

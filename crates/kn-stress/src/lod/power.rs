@@ -332,7 +332,7 @@ impl Car {
 }
 
 /// A shaft of polar inertia `inertia` in the car's frame, its middle `at` in it, turning at `rate` rad/s about `+z`.
-fn shaft(car: &mut Car, at: DVec3, inertia: f64, rate: f64) -> Option<(BodyId, JointId)> {
+pub(crate) fn shaft(car: &mut Car, at: DVec3, inertia: f64, rate: f64) -> Option<(BodyId, JointId)> {
     let (frame, v, w) = car.motion();
     let place = frame.transform_point(at);
     let shape = Shape::Sphere { radius: Meters::new(0.05) };
@@ -352,7 +352,7 @@ fn shaft(car: &mut Car, at: DVec3, inertia: f64, rate: f64) -> Option<(BodyId, J
 }
 
 /// A hinge's angle and rate, rad and rad/s.
-fn turning(world: &World, joint: JointId) -> (f64, f64) {
+pub(crate) fn turning(world: &World, joint: JointId) -> (f64, f64) {
     match world.joint_motion(joint) {
         Some(JointMotion::Turning { angle, rate }) => (angle.value(), rate.value()),
         _ => (0.0, 0.0),
