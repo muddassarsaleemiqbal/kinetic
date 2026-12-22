@@ -52,6 +52,4 @@ pub use rest::{
 pub use rigid::{FreeMotion, Rigid, free_motion, spin_held};
 pub use slide::Slide;
 pub use stiff::{MAX_TURN, own_inertia};
-pub use tree::{
-    Held, HeldStop, JointPos, Link, LinkDynamics, Parent, RigidPart, RootStage, Stage, Tree, world_inertia,
-};
+pub use tree::{Held, JointPos, Link, LinkDynamics, Parent, RigidPart, RootStage, Stage, Tree, world_inertia};

@@ -4,14 +4,14 @@
 use kn_body::{Pose, Sv};
 use kn_math::DVec3;
 
-use crate::{Held, HeldStop, JointDesc, JointKind, JointPos, Link, LinkDynamics, Parent, Stage, Tree};
+use crate::{Held, JointDesc, JointKind, JointPos, Link, LinkDynamics, Parent, Stage, Tree};
 
 const G: f64 = 9.806_65;
 /// The upper slider's body, carrying the lower's, and the lower's, kg.
 const MASSES: [f64; 2] = [3.0, 2.0];
 
-/// The two sliders along y, their stops holding `pushes` (N, along y) with `floors` under them.
-fn sliders(pushes: [f64; 2], floors: [f64; 2]) -> Tree {
+/// The two sliders along y, their stops holding `pushes` (N, along y).
+fn sliders(pushes: [f64; 2]) -> Tree {
     let links = MASSES
         .iter()
         .enumerate()
@@ -37,16 +37,15 @@ fn sliders(pushes: [f64; 2], floors: [f64; 2]) -> Tree {
         .collect();
     let held = pushes
         .into_iter()
-        .zip(floors)
         .enumerate()
-        .map(|(link, (push, floor))| Held {
+        .map(|(link, push)| Held {
             link,
             local: DVec3::ZERO,
             force: DVec3::ZERO,
             moment: DVec3::ZERO,
             tau: DVec3::new(push, 0.0, 0.0),
             joint: Some(link),
-            stop: Some(HeldStop { floor }),
+            stop: true,
         })
         .collect();
     let mut t = Tree { links, held, ..Tree::default() };
@@ -55,8 +54,8 @@ fn sliders(pushes: [f64; 2], floors: [f64; 2]) -> Tree {
 }
 
 /// What the two stops held on average through a free motion of 1/240 s under `gravity` along y.
-fn leaned(pushes: [f64; 2], floors: [f64; 2], gravity: f64) -> [f64; 2] {
-    let mut t = sliders(pushes, floors);
+fn leaned(pushes: [f64; 2], gravity: f64) -> [f64; 2] {
+    let mut t = sliders(pushes);
     assert!(t.integrate_free(&[Pose::IDENTITY], DVec3::Y * gravity, 1.0 / 240.0));
     [0, 1].map(|i| t.held[i].tau.x)
 }
@@ -67,29 +66,23 @@ fn leaned(pushes: [f64; 2], floors: [f64; 2], gravity: f64) -> [f64; 2] {
 fn a_stop_holds_the_weight_on_it_whatever_was_kept() {
     let weights = [(MASSES[0] + MASSES[1]) * G, MASSES[1] * G];
     for kept in [weights, [5e4, 2e4], [5.0, 2.0]] {
-        let held = leaned(kept, [0.0; 2], -G);
+        let held = leaned(kept, -G);
         assert!((held[0] - weights[0]).abs() < 1e-11 && (held[1] - weights[1]).abs() < 1e-11, "{held:?} N");
     }
-    let mut t = sliders([5e4, 2e4], [0.0; 2]);
+    let mut t = sliders([5e4, 2e4]);
     assert!(t.integrate_free(&[Pose::IDENTITY], DVec3::Y * -G, 1.0 / 240.0));
     assert!(t.links.iter().all(|l| l.qd == DVec3::ZERO && l.q == JointPos::Travel(0.0)));
 }
 
-/// A joint that leaves its stop of itself is held by nothing, and by its floor where it has one: pushed on up by 30 N, the
-/// upper leaves the lower behind, whose stop then pushes it along, `m₂ / (m₁ + m₂)` of it.
+/// A joint that leaves its stop of itself is held by nothing.
 #[test]
 fn a_joint_leaving_its_stop_is_let_go() {
-    assert!(leaned([100.0, 50.0], [0.0; 2], G) == [0.0, 0.0]);
-    let [a, b] = leaned([100.0, 50.0], [30.0, 0.0], G);
-    assert!(
-        (a - 30.0).abs() < 1e-12 && (b - 30.0 * MASSES[1] / (MASSES[0] + MASSES[1])).abs() < 1e-11,
-        "{a} N and {b} N"
-    );
+    assert!(leaned([100.0, 50.0], G) == [0.0, 0.0]);
 }
 
 /// A link on a joint `kind` about or along `axis`, its joint `at` from its parent's centre and `own` from its own.
 fn link(body: usize, parent: Parent, mass: f64, spin: f64, desc: JointDesc) -> Link {
-    let mut l = sliders([0.0; 2], [0.0; 2]).links.remove(0);
+    let mut l = sliders([0.0; 2]).links.remove(0);
     let q = if matches!(desc.kind, JointKind::Hinge { .. }) { JointPos::Angle(0.0) } else { JointPos::Travel(0.0) };
     (l.body, l.parent, l.mass, l.inertia) = (body, parent, mass, DVec3::splat(spin));
     (l.joint, l.q) = (Some((body, desc)), q);
@@ -119,7 +112,6 @@ fn a_bob_leaning_on_its_stop_swings_as_a_rigid_pendulum() {
     rigid.forward_kinematics(&statics);
     let mut most = 0.0_f64;
     for _ in 0..240 {
-        let stop = Some(HeldStop { floor: 0.0 });
         let tau = DVec3::X * -1.0;
         jointed.held = vec![Held {
             link: 1,
@@ -128,7 +120,7 @@ fn a_bob_leaning_on_its_stop_swings_as_a_rigid_pendulum() {
             moment: DVec3::ZERO,
             tau,
             joint: Some(1),
-            stop,
+            stop: true,
         }];
         assert!(jointed.integrate_free(&statics, g, h) && rigid.integrate_free(&statics, g, h));
         most = most.max(-jointed.held[0].tau.x);

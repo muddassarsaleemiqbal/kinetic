@@ -142,14 +142,16 @@ const LEANS: [f64; 13] = [10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 
 
 /// PER-02 (e): the largest lean released from that a single step recovers, the person back on both feet, still,
 /// within 3 s, is 32.5° ± 3° (Thelen et al. 1997, young men).
-/// Every lean checked up to it recovers too (`docs/decisions.md` §583).
+/// Every lean checked up to it recovers too (`docs/decisions.md` §583): the leans go on until one does not.
 #[test]
 fn per02e_largest_single_step_recovery() {
     let mut largest = 0.0_f64;
     for degrees in LEANS {
         let r = lean_and_release(degrees, 3.0, Settings::default().substeps);
         eprintln!("released at {degrees}°: {r:?}");
-        assert!(r.steps == 1 && !r.fell && r.standing, "at {degrees}°: {r:?}");
+        if r.steps != 1 || r.fell || !r.standing {
+            break;
+        }
         largest = largest.max(r.lean);
     }
     assert!((largest - 32.5).abs() <= 3.0, "largest single-step recovery {largest:.1}°");

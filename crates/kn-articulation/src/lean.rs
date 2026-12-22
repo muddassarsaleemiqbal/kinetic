@@ -27,8 +27,8 @@
 //! link under 64 kg speed at each change. So they are found once a free motion, with every joint leaned on held, where
 //! the inertias beyond are greatest, and kept.
 //!
-//! What an external row (a muscle, a tyre, a hand) loads a stop with is no part of the free motion, so there a stop holds
-//! at least its floor ([`crate::HeldStop::floor`]), and the lean beyond it.
+//! What an external row (a muscle, a tyre, a hand) or a contact loads a stop with is no part of the free motion, and
+//! neither is the stop's push against it: both come as rows, at one place, and cancel (#156, decisions §768).
 
 use kn_body::Pose;
 use kn_math::DVec3;
@@ -51,8 +51,7 @@ pub(crate) struct Lean {
     link: usize,
     /// Which way it pushes along the joint's coordinate, 1 or -1.
     away: f64,
-    /// The push it holds whatever the joint does, and the impulse of what the joint leaned on it beyond that so far.
-    floor: f64,
+    /// The impulse of what the joint leaned on it so far.
     leaned: f64,
 }
 
@@ -64,16 +63,17 @@ pub struct Leaning {
 }
 
 impl Tree {
-    /// Readies the held stops for a free motion: each holds its floor, and its joint is taken to lean on it as it did.
+    /// Readies the held stops for a free motion: each joint is taken to lean on its stop as it did.
     pub(crate) fn begin_leaning(&mut self) {
         self.release_joints();
         self.leaning = Leaning::default();
         let Self { held, links, leaning, .. } = self;
         for (at, k) in held.iter_mut().enumerate() {
-            let Some(stop) = k.stop.filter(|_| k.tau.x != 0.0) else { continue };
-            let (away, floor) = (k.tau.x.signum(), kn_math::det::clamp(stop.floor, 0.0, k.tau.x.abs()));
-            k.tau.x = away * floor;
-            leaning.stops.push(Lean { held: at, link: k.link, away, floor, leaned: 0.0 });
+            if !k.stop || k.tau.x == 0.0 {
+                continue;
+            }
+            let away = core::mem::take(&mut k.tau.x).signum();
+            leaning.stops.push(Lean { held: at, link: k.link, away, leaned: 0.0 });
             if let Some(l) = links.get_mut(k.link) {
                 l.dyn_.locked = true;
             }
@@ -126,7 +126,7 @@ impl Tree {
         changed
     }
 
-    /// What a stop pushes its joint with beyond its floor, away from it, at the last pass's accelerations.
+    /// What a stop pushes its joint with, away from it, at the last pass's accelerations.
     fn push(&self, s: &Lean) -> f64 {
         let dy = self.links.get(s.link).map(|l| &l.dyn_).filter(|dy| dy.locked);
         dy.map_or(0.0, |dy| s.away * (ut(&dy.u, dy.a).x - dy.uu.x))
@@ -138,7 +138,7 @@ impl Tree {
         self.release_joints();
         for s in core::mem::take(&mut self.leaning).stops {
             if let Some(k) = self.held.get_mut(s.held) {
-                k.tau.x = s.away * (s.floor + s.leaned / h);
+                k.tau.x = s.away * s.leaned / h;
             }
         }
     }

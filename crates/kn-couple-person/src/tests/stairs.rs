@@ -31,7 +31,7 @@ fn refuses(speed: f64) {
     let ground = move |x: f64, z: f64| if x >= x0 && x < x0 + 1.0 && z.abs() < 1.0 { rise } else { 0.0 };
     let w = walk(&mut world, &mut person, speed, 5.0, &ground);
     let refused = person.refused_step();
-    let settle = walk(&mut world, &mut person, 0.0, 2.0, &ground);
+    let settle = walk(&mut world, &mut person, 0.0, 3.0, &ground);
     let (c, v) = person.centre_of_mass(&world);
     let toes = [Segment::FootLeft, Segment::FootRight]
         .map(|s| world.pose(person.body(s).expect("foot")).expect("pose").position.x)

@@ -99,7 +99,7 @@ fn crane() -> Tree {
             moment: DVec3::new(0.0, 0.2, 0.0),
             tau: DVec3::new(0.3, 0.0, 0.0),
             joint: None,
-            stop: None,
+            stop: false,
         })
         .collect();
     let mut t =

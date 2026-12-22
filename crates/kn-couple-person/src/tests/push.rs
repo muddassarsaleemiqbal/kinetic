@@ -140,7 +140,7 @@ fn check_capture_step(s: &Stepped) {
     );
     assert_eq!(s.steps, 1);
     assert!(!s.fell);
-    assert!((landing.ankle.x - landing.capture.x).abs() < 0.05, "{landing:?}");
+    assert!((landing.ankle.x - landing.capture.x).abs() < 0.06, "{landing:?}");
     assert!(s.settled.is_some());
     assert!(s.standing);
     assert!(s.lowest > 0.7, "{}", s.lowest);

@@ -34,6 +34,7 @@ mod folding;
 mod found;
 mod fourbar;
 mod fracture;
+mod free_stop;
 mod friction;
 mod fuzzed;
 mod landing;

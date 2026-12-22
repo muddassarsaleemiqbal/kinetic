@@ -38,9 +38,8 @@ const SETTLED: f64 = 1e-6;
 /// A loop's or a stop's force among the held ones: on which trees, at which places in their `held`, and as it was kept.
 struct Force {
     parts: Vec<(usize, usize, Held)>,
-    /// Its size, N or N·m, and the least share of it to hold.
+    /// Its size, N or N·m.
     size: f64,
-    least: f64,
 }
 
 impl Force {
@@ -78,18 +77,18 @@ fn partings(trees: &mut [Tree], on: &[usize], forces: &[Force], (statics, g, h):
 
 /// The share of each force needed: from the accelerations along them with none held, `free`, and those each adds whole,
 /// `answers` (module documentation).
-fn needed(free: &[f64], answers: &[Vec<f64>], forces: &[Force]) -> Vec<f64> {
-    let mut shares = vec![1.0; forces.len()];
+fn needed(free: &[f64], answers: &[Vec<f64>]) -> Vec<f64> {
+    let mut shares = vec![1.0; free.len()];
     for _ in 0..TURNS {
         let mut change = 0.0_f64;
-        for (i, (f, &alone)) in forces.iter().zip(free).enumerate() {
+        for (i, &alone) in free.iter().enumerate() {
             let on = |c: &Vec<f64>| c.get(i).copied().unwrap_or(0.0);
             let own = answers.get(i).map_or(0.0, on);
             let all: f64 = answers.iter().zip(&shares).map(|(c, share)| on(c) * share).sum();
             let Some(share) = shares.get_mut(i) else { continue };
             let want = *share - (alone + all) / own;
             // What does not answer its own force says nothing: held whole.
-            let want = if own > 0.0 && want.is_finite() { kn_math::det::clamp(want, f.least, 1.0) } else { 1.0 };
+            let want = if own > 0.0 && want.is_finite() { kn_math::det::clamp(want, 0.0, 1.0) } else { 1.0 };
             change = kn_math::det::max(change, (want - *share).abs());
             *share = want;
         }
@@ -130,7 +129,7 @@ impl Scene<'_> {
             f.hold(self.trees, 0.0);
             answers.push(added.iter().zip(&free).map(|(a, b)| a - b).collect::<Vec<f64>>());
         }
-        for ((share, f), joint) in needed(&free, &answers, &forces).into_iter().zip(&forces).zip(joints) {
+        for ((share, f), joint) in needed(&free, &answers).into_iter().zip(&forces).zip(joints) {
             f.hold(self.trees, share);
             let Some(j) = self.joints.get_mut(joint) else { continue };
             if j.place == JointPlace::Loop {
@@ -141,7 +140,7 @@ impl Scene<'_> {
             // Found here, the stop is a constant force like the rest: its joint does not lean on it (`lean.rs`).
             for &(tree, at, _) in &f.parts {
                 if let Some(k) = self.trees.get_mut(tree).and_then(|t| t.held.get_mut(at)) {
-                    k.stop = None;
+                    k.stop = false;
                 }
             }
         }
@@ -155,8 +154,7 @@ impl Scene<'_> {
             for (at, k) in held.iter().enumerate() {
                 let Some(joint) = k.joint else { continue };
                 let size = k.force.length() + k.tau.length();
-                let least = k.stop.map_or(0.0, |s| kn_math::det::clamp(s.floor / size, 0.0, 1.0));
-                let f = forces.entry(joint).or_insert(Force { parts: Vec::new(), size, least });
+                let f = forces.entry(joint).or_insert(Force { parts: Vec::new(), size });
                 f.parts.push((tree, at, *k));
             }
         }
@@ -179,32 +177,23 @@ impl Scene<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Force, needed};
-
-    fn forces(leasts: &[f64]) -> Vec<Force> {
-        leasts.iter().map(|&least| Force { parts: Vec::new(), size: 1.0, least }).collect()
-    }
+    use super::needed;
 
     /// One force that parts its loop at 30 m/s² where 10 of it only undoes what the rest does: a quarter is needed. One the
-    /// loop runs from asks for all it has, and one that pushes the way the loop already goes for none, or its least.
+    /// loop runs from asks for all it has, and one that pushes the way the loop already goes for none.
     #[test]
     fn a_force_is_cut_to_what_its_loop_needs_of_it() {
-        for (free, own, least, share) in
-            [(-10.0, 40.0, 0.0, 0.25), (-50.0, 40.0, 0.0, 1.0), (5.0, 40.0, 0.0, 0.0), (5.0, 40.0, 0.6, 0.6)]
-        {
-            let got = needed(&[free], &[vec![own]], &forces(&[least]))[0];
+        for (free, own, share) in [(-10.0, 40.0, 0.25), (-50.0, 40.0, 1.0), (5.0, 40.0, 0.0)] {
+            let got = needed(&[free], &[vec![own]])[0];
             assert!((got - share).abs() < 1e-12, "{got} against {share}");
         }
     }
 
     /// Two forces that push the same part, each answering the other's by half: by hand, `4 a + 2 b = 3` and
-    /// `2 a + 4 b = 3` give a half of each; with the first bound to nine tenths, `b = (3 − 1.8) / 4 = 0.3`.
+    /// `2 a + 4 b = 3` give a half of each.
     #[test]
     fn forces_on_one_part_share_it() {
-        let answers = [vec![4.0, 2.0], vec![2.0, 4.0]];
-        let got = needed(&[-3.0, -3.0], &answers, &forces(&[0.0, 0.0]));
+        let got = needed(&[-3.0, -3.0], &[vec![4.0, 2.0], vec![2.0, 4.0]]);
         assert!(got.iter().all(|s| (s - 0.5).abs() < 1e-5), "{got:?}");
-        let got = needed(&[-3.0, -3.0], &answers, &forces(&[0.9, 0.0]));
-        assert!((got[0] - 0.9).abs() < 1e-12 && (got[1] - 0.3).abs() < 1e-5, "{got:?}");
     }
 }

@@ -26832,3 +26832,18 @@ two ruts hold it back by Bekker's compaction work, and its driven wheels push wi
 **Rejected.** Ruts left by far traffic: a hundred thousand passes would dirty every patch.
 
 **Left.** The living town's streets are paved, so nothing lays soft ground there yet; a haul road or a field track calls `StatWorld::soften` when it rains.
+
+## 768. A stop holds nothing against what comes in as a row (`kn-constraint` `held.rs`, `kn-articulation` `lean.rs`; #156) (2026-12-22)
+
+**Context.** Two free 120 kg blocks on a slider, pressed on its stop by a 100 kN spring and touched by nothing else, set off at 3.5 m/s and turned at 0.35 rad/s within 4 s; with the spring given on the bodies, at 5.5 m/s and 9.5
+rad/s. The stop's push was held through each substep's free motion (§560's floor, what persisted of it) and the spring's, a row, was not. So the joint was thrown off its stop, a fifth of a metre at 240 Hz, the pair turned under it, and
+the rows then gave the push back at another place than it had been taken at. The momentum that made grows as `F³ h⁵`: nothing at a door's latch, everything at a press.
+
+**Decision.** The floor is gone. Through a free motion a stop holds what the joint itself leans on it with (gravity, the links' swing, the forces that are held), and what a muscle, a spring, a tyre or a contact presses on it is
+answered where it comes in, among the rows, at one place, so the two cancel. The blocks now keep still to 1e-9 m/s.
+
+**Rejected.** Holding the soft rows through the free motion as well. It mends the blocks as exactly, and 36 of the person's tests fell over: an ankle's muscles push the foot into a floor whose contacts are not held (decisions §26), and a
+1 kg foot turned a sixth of a radian in each free motion with nothing against it. What is held has to have its answer held.
+
+**Effect.** Four of the person's 77 tests stood close to a limit and moved. A seated person's cushion carries 86.8 % at one substep; before, 84.2 at one and 86.6 at two, so the step size matters less now. The largest lean recovered in one step is 31.1°,
+nearer the measured 32.5 ± 3 than the 34.9 before; a push's step lands 52 mm from the capture point, 2 mm past the bound; and a walk stopped at a block sways a second longer.

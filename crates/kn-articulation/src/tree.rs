@@ -353,16 +353,9 @@ pub struct Held {
     pub tau: DVec3,
     /// The joint whose loop or stop it is, by its index in the world, if it is one's.
     pub joint: Option<usize>,
-    /// Set for a joint stop's that the joint is let lean on (`lean.rs`).
-    pub stop: Option<HeldStop>,
-}
-
-/// A joint stop's push among the held forces: through the free motion the tree finds, in its place, what the joint leans
-/// on the stop with (`lean.rs`).
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct HeldStop {
-    /// The least of its push held whatever the free motion would do, N·m or N.
-    pub floor: f64,
+    /// Whether it is a joint stop's: the tree finds in its place, through the free motion, what the joint leans on the stop
+    /// with (`lean.rs`).
+    pub stop: bool,
 }
 
 /// The free root's Runge-Kutta bookkeeping for one substep (centre-of-mass position and velocity, rotation and

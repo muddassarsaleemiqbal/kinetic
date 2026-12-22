@@ -43,8 +43,9 @@
 //! coordinate, at about the speed it struck" fails where the joint sees a light part between heavy ones: an impact's
 //! 400 N·s held on the stops of sub-gram sliders under a 171 kg load threw them at 248 m/s. So the last impulse says only
 //! that the joint leans on its stop, and the free motion finds how hard at each of its stages, as a constraint; the row
-//! takes back the mean of that. In a tree an external row acts on, what that row loads a stop with is no part of the free
-//! motion, so there a stop holds at least what persisted of its push (a person's knees locked under their muscles' rows).
+//! takes back the mean of that. What an external row (a muscle, a spring) loads a stop with is no part of the free motion, and
+//! the stop holds nothing against it there: held alone, the stop's push threw its joint off and the rows fetched it back at
+//! another place, so that a free pair of blocks pressed together gained momentum from itself (#156, decisions §768).
 //! A stop kept with a loop joint's rows is held as they are, at what persisted, and either is cut where that would part a
 //! loop (`held/cut.rs`).
 //!
@@ -56,7 +57,7 @@
 //! a contact's hold still carried, a welded box sticking on a 20° slope, is held by its friction cancelling the free
 //! motion's drift in its biased pass instead, as the packed solver's does (`solve.rs`, `drift.rs`).
 
-use kn_articulation::{ExternalSide, Held, HeldStop, JointEntry, JointPlace, Tree};
+use kn_articulation::{Held, JointEntry, JointPlace, Tree};
 use kn_body::Place;
 use kn_math::DVec3;
 
@@ -98,7 +99,7 @@ impl Scene<'_> {
             }
             let Some(t) = self.trees.get_mut(tree) else { continue };
             let (moment, tau) = (DVec3::ZERO, DVec3::ZERO);
-            t.held.push(Held { link, local, force, moment, tau, joint: Some(joint), stop: None });
+            t.held.push(Held { link, local, force, moment, tau, joint: Some(joint), stop: false });
         }
         // A composite link's riders' applied forces, each at its own centre of mass with its moment (`Rider::torque`
         // in `kn-articulation`).
@@ -117,7 +118,7 @@ impl Scene<'_> {
                         moment: r.torque,
                         tau: DVec3::ZERO,
                         joint: None,
-                        stop: None,
+                        stop: false,
                     });
                 }
             }
@@ -137,8 +138,6 @@ impl Scene<'_> {
             return;
         }
         let mut held = Vec::new();
-        // The trees an external row acts on: what it loads their stops with is no part of the free motion.
-        let outside = self.outside_loads();
         for (joint, j) in self.joints.iter_mut().enumerate() {
             let JointPlace::Tree { tree, link } = j.place else { continue };
             j.held = [Self::held_stop(j, 3, h), Self::held_stop(j, 4, h)];
@@ -148,15 +147,9 @@ impl Scene<'_> {
             }
             // The lower stop pushes along the coordinate, the upper against it (`rows.rs`).
             let push = (lower - upper) / h;
-            let floor = if outside.binary_search(&tree).is_ok() {
-                let before = j.before.get(if push > 0.0 { 3 } else { 4 }).copied().unwrap_or(0.0);
-                push.abs() * persisted(push.abs() * before, push * push)
-            } else {
-                0.0
-            };
             // Both at once (a joint with no travel) hold it from either side: neither is let go of. Nor is one solved with
             // a loop, already held only as far as it persisted, as the loop is.
-            let stop = ((lower == 0.0 || upper == 0.0) && !j.persist).then_some(HeldStop { floor });
+            let stop = (lower == 0.0 || upper == 0.0) && !j.persist;
             held.push((tree, link, DVec3::new(push, 0.0, 0.0), Some(joint), stop));
         }
         for c in self.couplings.iter() {
@@ -170,7 +163,7 @@ impl Scene<'_> {
                     for (row, &lambda) in compliant.rows.iter().zip(&compliant.lambda) {
                         for &(k, coefficient) in row {
                             if let Some((tree, link)) = c.terms.get(k).and_then(|t| place(t.0)) {
-                                held.push((tree, link, DVec3::new(coefficient * lambda / h, 0.0, 0.0), None, None));
+                                held.push((tree, link, DVec3::new(coefficient * lambda / h, 0.0, 0.0), None, false));
                             }
                         }
                     }
@@ -178,7 +171,7 @@ impl Scene<'_> {
                 None => {
                     for &(joint, ratio) in &c.terms {
                         if let Some((tree, link)) = place(joint) {
-                            held.push((tree, link, DVec3::new(ratio * c.lambda / h, 0.0, 0.0), None, None));
+                            held.push((tree, link, DVec3::new(ratio * c.lambda / h, 0.0, 0.0), None, false));
                         }
                     }
                 }
@@ -193,7 +186,7 @@ impl Scene<'_> {
             }
             for side in sides {
                 if let Side::Dof { tree, link, j } = side {
-                    held.push((tree, link, j * (lambda / h), None, None));
+                    held.push((tree, link, j * (lambda / h), None, false));
                 }
             }
         }
@@ -215,33 +208,11 @@ impl Scene<'_> {
         }
     }
 
-    /// The trees with an external row on them, sorted.
-    fn outside_loads(&self) -> Vec<usize> {
-        let mut trees: Vec<usize> = self
-            .externals
-            .iter()
-            .flat_map(|e| e.sides.iter().flatten())
-            .filter_map(|side| match *side {
-                ExternalSide::Body { body, .. } => match self.bodies.get(body)?.place {
-                    Place::Link { tree, .. } => Some(tree),
-                    _ => None,
-                },
-                ExternalSide::Dof { joint, .. } => match self.joints.get(joint)?.place {
-                    JointPlace::Tree { tree, .. } => Some(tree),
-                    _ => None,
-                },
-            })
-            .collect();
-        trees.sort_unstable();
-        trees.dedup();
-        trees
-    }
-
     /// Takes down what each stop held through the free motion, as its tree found it (`kn_articulation`'s `lean.rs`): its row
     /// takes back no more (`rows.rs`).
     pub(crate) fn keep_leaned(&mut self, h: f64) {
         for t in self.trees.iter() {
-            for (joint, push) in t.held.iter().filter(|k| k.stop.is_some()).filter_map(|k| Some((k.joint?, k.tau.x))) {
+            for (joint, push) in t.held.iter().filter(|k| k.stop).filter_map(|k| Some((k.joint?, k.tau.x))) {
                 if let Some(j) = self.joints.get_mut(joint) {
                     j.held = if push >= 0.0 { [push * h, 0.0] } else { [0.0, -push * h] };
                 }
