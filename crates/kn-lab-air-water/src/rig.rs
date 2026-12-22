@@ -5,12 +5,12 @@
 use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_stress::air_water::{
-    AirWaterKind, Beach, FORD, Ford, Helipad, Inclining, JetBoat, Lane, Model, Runabout, Scene, ScrewStand, Sweep, Tow,
-    Tunnel, Twins, Wakes, riverbed,
+    AirWaterKind, Anchorage, Beach, FORD, Ford, Helipad, Inclining, JetBoat, Lane, Model, Runabout, Scene, ScrewStand,
+    Sweep, Tow, Tunnel, Twins, Wakes, riverbed,
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [5, 7, 5, 3, 1, 6];
+pub(crate) const STATIONS: [u8; 6] = [5, 7, 5, 4, 1, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -34,6 +34,8 @@ pub(crate) enum Rig {
     Jet(Box<JetBoat>),
     /// Bench 4, the holed barges.
     Barges(Box<Twins>),
+    /// Bench 4, boats at anchor in a gale.
+    Anchorage(Box<Anchorage>),
     /// Bench 5, the ford.
     Ford(Box<Ford>),
     /// Bench 6, a monster scene.
@@ -70,7 +72,8 @@ impl Rig {
             (3, _) => Self::Beach(Box::default()),
             (4, 0) => Self::Screw(Box::default()),
             (4, 1) => Self::Jet(Box::default()),
-            (4, _) => Self::Barges(Box::default()),
+            (4, 2) => Self::Barges(Box::default()),
+            (4, _) => Self::Anchorage(Box::default()),
             (5, _) => Self::Ford(Box::default()),
             _ => Self::Scene(Box::new(kind.scene(scale))),
         }
@@ -89,13 +92,14 @@ impl Rig {
             Self::Screw(rig) => rig.act(),
             Self::Jet(rig) => rig.act(),
             Self::Barges(rig) => rig.vent(),
+            Self::Anchorage(rig) => rig.act(),
             Self::Ford(_) | Self::Scene(_) => {}
         }
     }
 
     /// Whether its act changes what stands in its world, so that it is drawn again.
     pub(crate) const fn restands(&self) -> bool {
-        matches!(self, Self::Tunnel(_) | Self::Wakes(_))
+        matches!(self, Self::Tunnel(_) | Self::Wakes(_) | Self::Anchorage(_))
     }
 
     /// One 60 fps frame of a bench; the monster scenes are stepped by the lab, which keeps their times.
@@ -111,6 +115,7 @@ impl Rig {
             Self::Screw(rig) => rig.frame(),
             Self::Jet(rig) => rig.frame(),
             Self::Barges(rig) => rig.frame(),
+            Self::Anchorage(rig) => rig.frame(),
             Self::Ford(rig) => rig.frame(),
             Self::Scene(_) => {}
         }
@@ -125,6 +130,7 @@ impl Rig {
             Self::Wakes(rig) => Some(rig.world()),
             Self::Beach(rig) => Some(rig.world()),
             Self::Jet(rig) => Some(rig.world()),
+            Self::Anchorage(rig) => Some(rig.world()),
             Self::Ford(rig) => Some(rig.world()),
             Self::Scene(rig) => Some(rig.world()),
             Self::Tilt(_) | Self::Tow(_) | Self::Plane(_) | Self::Screw(_) | Self::Barges(_) => None,
@@ -138,6 +144,7 @@ impl Rig {
             Self::Tilt(rig) => rig.parts(),
             Self::Screw(rig) => rig.parts(),
             Self::Barges(rig) => rig.parts(),
+            Self::Anchorage(rig) => rig.parts(),
             _ => Vec::new(),
         }
     }
@@ -170,7 +177,9 @@ impl Rig {
             Self::Plane(rig) => Some(rig.surface(x)),
             Self::Wakes(rig) => Some(rig.rise(x, z)),
             Self::Beach(rig) => Some(rig.water(x, z)),
-            Self::Tilt(_) | Self::Tow(_) | Self::Screw(_) | Self::Jet(_) | Self::Barges(_) => Some(0.0),
+            Self::Tilt(_) | Self::Tow(_) | Self::Screw(_) | Self::Jet(_) | Self::Barges(_) | Self::Anchorage(_) => {
+                Some(0.0)
+            }
             Self::Ford(_) => {
                 let under = riverbed(DVec3::new(x, 0.0, z));
                 // Under the road where the river is not, so that only the river shows.
@@ -212,6 +221,7 @@ impl Rig {
             Self::Screw(_) => (DVec3::new(-0.2, -0.8, 0.0), 4.0),
             Self::Jet(_) => (at, 18.0),
             Self::Barges(_) => (DVec3::ZERO, 22.0),
+            Self::Anchorage(_) => (DVec3::new(16.0, -2.0, 0.0), 52.0),
             Self::Ford(_) => (DVec3::new(0.5 * far, 0.0, 0.0), 46.0),
             Self::Scene(_) => return None,
         })

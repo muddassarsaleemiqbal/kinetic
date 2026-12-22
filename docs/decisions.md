@@ -26796,3 +26796,17 @@ a tenth of it. A hose's swelling is given too, 0.6 % of its volume a hundred bar
 
 **One test moved.** That hose's own volume put the splitter's return pressure with a small solenoid valve just under its unloading valve's 45 bar, where it stood
 just over. The test now asks what the small valve plainly shows: three times the pressure of its lever's valve on the way back, and a slower ram.
+## 765. An anchor holds by its bed and the length of its chain (`docs/catalogue/marine.md`, `anchor`) (2026-12-22)
+
+**Context.** Boats could be towed, holed and rocked, and nothing held one where it lay.
+
+**Decision.** `kn_hydro::mooring`: the chain is a catenary (its own identities are its test), what lies on the bed rubs the pull down before the anchor feels it, and drawn taut it stretches. The anchor holds so many
+times its weight by its kind and the bed (the US Navy's guide: swinging flukes 11 in sand and 8 in mud, stockless 4 and 4.3), once it has dug in over ten lengths of its flukes, and
+`1 / (1 + θ / 15°)` of that with its shank lifted `θ` off the bed: the seaman's rule loses a quarter at 5° and half at 15°. Pulled past that it slides just as far as leaves it holding, so nothing springs back.
+
+Air-water bench 4's fourth station has two 8 t boats on 25 kg and 8 mm chain in 8 m of water as 18 m/s of wind with gusts gets up: on 26 m of chain one drags off down the bay, on 63 m the other digs in and lies
+quiet. `Enter` pays the first's chain out until it brings up.
+
+**Rejected.** A chain of bodies: a hundred links at 240 Hz to find what a catenary gives, when a boat swings over ten seconds. The rope of `kn-rope` stays for what is hauled and wound.
+
+**Left.** The chain's drag in the water and its snatch as a sea lifts the bow, the windlass, rope rodes, drogues, and an anchor fouled by its own chain as she swings.

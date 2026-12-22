@@ -8,6 +8,7 @@ mod aero;
 mod aircraft;
 mod airfield;
 mod airframe;
+mod anchorage;
 mod barge;
 mod beach;
 pub mod bench;
@@ -45,6 +46,7 @@ mod wheel;
 
 pub use aircraft::Aircraft;
 pub use airfield::{Airfield, aw5};
+pub use anchorage::{Anchorage, Lies};
 pub use barge::{Afloat, BARGE, Barge, HURRY, Inclining, Rammed, Twins};
 pub use beach::{Beach, Surf};
 pub use boat::{Boat, Class};

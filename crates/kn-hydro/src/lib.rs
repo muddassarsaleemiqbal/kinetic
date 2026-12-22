@@ -25,6 +25,7 @@
 
 pub mod drag;
 pub mod mesh;
+pub mod mooring;
 pub mod planing;
 pub mod propeller;
 pub mod radiation;
@@ -38,6 +39,7 @@ pub mod wet;
 
 pub use drag::{Drag, drag};
 pub use mesh::{HydroMesh, MeshError};
+pub use mooring::{Hangs, Holds, Kind, Mooring, Seabed, Tackle, hangs};
 pub use planing::{Bottom, Equilibrium, Planing};
 pub use propeller::{BSeries, Ducted, Immersion, Loads, Screw};
 pub use radiation::{Kernel, Memory, Radiation, radiation};

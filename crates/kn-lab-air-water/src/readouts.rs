@@ -2,8 +2,8 @@
 
 use bevy::prelude::Color;
 use kn_stress::air_water::{
-    Balance, Beach, Ford, HURRY, Helipad, Inclining, JetBoat, Lane, Phase, Rigged, Runabout, Running, ScrewStand, Tow,
-    Tunnel, Twins, Wakes,
+    Anchorage, Balance, Beach, Ford, HURRY, Helipad, Inclining, JetBoat, Lane, Phase, Rigged, Runabout, Running,
+    ScrewStand, Tow, Tunnel, Twins, Wakes,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
@@ -25,6 +25,7 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Screw(rig) => screw(rig),
         Rig::Jet(rig) => jet(rig),
         Rig::Barges(rig) => barges(rig),
+        Rig::Anchorage(rig) => anchorage(rig),
         Rig::Ford(rig) => ford(rig),
         Rig::Scene(_) => return Vec::new(),
     };
@@ -314,6 +315,27 @@ fn barges(rig: &Twins) -> (String, Vec<Line>) {
         out.push(plain(format!("bilge pump {:.1} L/s, battery {:.0} % charged", flow * 1e3, 100.0 * charge)));
     }
     ("Bench 4, three 40 t barges with a 10 cm hole in the bottom (Enter opens the shut one's hatches)".to_owned(), out)
+}
+
+/// Bench 4's boats at anchor.
+fn anchorage(rig: &Anchorage) -> (String, Vec<Line>) {
+    let title =
+        format!("Bench 4, two 8 t boats at anchor in 8 m, {:.0} m/s of wind (Enter: pay out chain)", rig.wind());
+    let lines = rig.lies().map(|l| {
+        let ([out, dragged], h) = (l.out, l.holds);
+        let does = if h.drags { "DRAGGING" } else { "held" };
+        judged(
+            format!(
+                "{out:.0} m out, {:.0} m on the bed: {:.2} of {:.2} kN at the anchor, chain {:.0} degrees up, {does}, {dragged:.0} m so far",
+                h.chain.lies.value(),
+                h.pull.value() / 1e3,
+                h.most.value() / 1e3,
+                h.chain.lifts.value().to_degrees(),
+            ),
+            !h.drags,
+        )
+    });
+    (title, lines.collect())
 }
 
 /// Bench 5's lines.
