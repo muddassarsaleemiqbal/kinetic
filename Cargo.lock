@@ -3481,6 +3481,7 @@ dependencies = [
  "kn-lab-air-water",
  "kn-lab-damage",
  "kn-lab-flicker",
+ "kn-lab-lod",
  "kn-lab-machines",
  "kn-lab-networks",
  "kn-lab-person",
@@ -4004,6 +4005,17 @@ dependencies = [
  "bevy",
  "kn-math",
  "kn-shell",
+]
+
+[[package]]
+name = "kn-lab-lod"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-math",
+ "kn-physics",
+ "kn-shell",
+ "kn-stress",
 ]
 
 [[package]]

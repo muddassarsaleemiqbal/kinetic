@@ -1,13 +1,25 @@
-use super::{Phase, Plan, RoadTrain, Size, TrainReading};
+use super::{PartKind, Phase, Plan, RoadTrain, Size, TrainReading};
 use crate::save::go_on;
 
 /// Four wagons (5,560 parts), 40 cylinders and 100 circuits.
 const SMALL: Size = Size { wagons: 4, rigs: 1, zones: 2 };
 
+/// How many parts the last wagon of a small train is drawn with, and where along its road; every body it was made of is
+/// there.
+fn drawn(scene: &RoadTrain) -> (usize, f64) {
+    let parts = scene.parts();
+    let count = |kind| parts.iter().filter(|p| p.key.1 == kind).count();
+    assert_eq!((count(PartKind::Chassis), count(PartKind::Wheel)), (4, 16));
+    let last = parts.iter().rfind(|p| p.key.1 == PartKind::Chassis).unwrap();
+    (last.key.3, last.pose.position.x)
+}
+
 /// A visit from 2.4 km, and the way back in until the vehicle's welds are checked again. It goes from LOD3 to LOD0 and
 /// back and in again a tier at a time, and:
 ///
 /// - no change of tier moves it: every frame it goes as far as its speed takes it, to 5 mm (at 30 Hz, a frame is half a step);
+/// - nor what is drawn of it: at every tier its four wagons and sixteen wheels are there, and its last wagon goes as far
+///   as the cab does, to 2 cm;
 /// - its breaks come back with it, and its worst weld, the broken wagon's, takes standing the load it took when its
 ///   frames were dropped on the way out, rolling and pulled, to 5 %;
 /// - its batteries give through the time it is far what they gave a second while it was near, to 2 % (nobody throws a
@@ -17,6 +29,7 @@ fn a_vehicle_left_and_met_again_is_the_one_that_was_left() {
     let mut scene = RoadTrain::new(1, SMALL, Plan { from: 2_400.0, stay: 4.0 }).unwrap();
     let mut tiers = vec![3];
     let mut last = scene.reading();
+    let mut tail = drawn(&scene);
     // Its worst weld at its last check on the way out.
     let mut left = 0.0;
     // The charge and the frame at each end of the time it is near and at rest on its way out, and since it came back.
@@ -29,6 +42,14 @@ fn a_vehicle_left_and_met_again_is_the_one_that_was_left() {
         let went = r.at - last.at - 0.5 * (r.speed + last.speed) / 60.0;
         assert!(went.abs() < 5e-3, "frame {frame}, LOD{} to LOD{}: {went} m off", last.tier, r.tier);
         assert!(r.fuel <= last.fuel, "frame {frame}");
+        let end = drawn(&scene);
+        // With its end gone its middle is another.
+        let whole = end.0 == tail.0;
+        assert!(
+            !whole || (end.1 - tail.1 - (r.at - last.at)).abs() < 0.02,
+            "frame {frame}: the last wagon drawn at {end:?} after {tail:?}"
+        );
+        tail = end;
         if tiers.last() != Some(&r.tier) {
             tiers.push(r.tier);
         }

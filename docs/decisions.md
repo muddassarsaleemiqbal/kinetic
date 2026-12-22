@@ -21689,3 +21689,26 @@ never goes below nothing and does not depend on where the body's origin lies.
 **Left.** Blade count off the first quadrant; the wash of a screw working astern, which still leaves the rudder's water
 as it came; the wave memory in sway and roll.
 
+## 565. The level of detail lab: a town's grid and the 100,000-part train to watch (`kn-lab-lod`; plan 1.41, `lod.md` §7.2) (2026-12-22)
+
+**Context.** What the level of detail does could only be read in the forge's numbers. The design's lab has five benches; two of
+the scenes they show, L2 (§543) and L4 (§530), are on main.
+
+**Decision.** `--lab lod` opens with bench 2, a 200-bus town whose lines are brought down where the camera is (`F`, `Shift+F`);
+`3` is L2 and `5` is L4, both at 1 to 8 times. Benches 1 and 4 join with their scenes.
+
+- **The scenes say what there is to see** (`GridTown::{streets, breakers, posts, arcs}`, `RoadTrain::{parts, watcher}`), and the lab
+  only draws it, by the rules of `docs/new-lab.md`.
+- **The train is drawn whole at every tier:** 72 wagons and 288 wheels from the solver while it has bodies, carried on at the
+  train's speed between its steps, which are half as many as the frames at LOD2; and from the state it was put away in while it
+  is a vehicle on its road. CI's visit now checks that no body goes missing and that the last wagon is drawn as far on as the cab
+  at every change of tier, to 2 cm. Two things are not drawn as they are: a wagon that lost its end is drawn whole while it is far, and the
+  hydraulics and harness, which run in worlds of their own, are read on the panel instead.
+- **The camera goes with L2's visitor**, who is a script of the simulation's own state (§543), until `P` lets go of it; `N`, held, runs ten
+  of its frames for one, since the walk up from 4 km takes minutes. In a town
+  the camera is the player, whom the tiers follow, until `P` sends them on their drive.
+- **`V`** colours by tier in the design's colours, by how things stand (live streets, the worst weld's load), or by rate. The design's
+  physical materials wait for the look (Phase 3), and its oscilloscope pin (`I`) for L3, whose machines have something to measure.
+- **`H`** runs the bench afresh for 60 frames on one thread and on ten and compares the hashes, for any bench.
+- A build under way sits behind a lock nobody waits for (`kn-lod-manager`, `prep.rs`), since a scene that is a resource of the game
+  is shared between its threads.

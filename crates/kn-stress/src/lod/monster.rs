@@ -18,6 +18,7 @@ mod bench;
 mod near;
 mod road;
 mod vehicle;
+mod view;
 mod visit;
 
 use std::time::Instant;
@@ -28,6 +29,7 @@ use kn_couple_lod::{Levels, LevelsSave};
 use kn_lod_core::{SimEntityId, SimLod, TierCosts, WorkUnits};
 
 pub use bench::{TrainMeasure, measure};
+pub use view::{PartKind, TrainPart};
 pub use visit::{Phase, Plan};
 
 use crate::hash::Hasher;

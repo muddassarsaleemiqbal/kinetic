@@ -27,7 +27,7 @@ pub(crate) struct Framework {
 pub(crate) struct Parked {
     broken: Vec<usize>,
     gone: Vec<usize>,
-    bodies: Vec<BodyState>,
+    pub(super) bodies: Vec<BodyState>,
     /// How many of the welds broke under it, not cut by an edit.
     torn: usize,
 }

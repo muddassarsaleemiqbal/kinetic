@@ -30,7 +30,7 @@ pub use abroad::abroad;
 pub use car::{Car, Waves};
 pub use living::{Jump, LivingReading, LivingSize, LivingTown};
 pub use power::{Power, run_up};
-pub use town::{GridTown, Tiers, TownReading, TownSize};
+pub use town::{Arc, BreakerView, GridTown, Post, PostKind, StreetView, Tiers, TownReading, TownSize};
 pub use traffic::{Hills, Standing};
 
 use crate::save::{RoundTrip, Whole, go_on};
@@ -109,22 +109,26 @@ pub fn round_trip(kind: LodKind, scale: u32, before: u32, after: u32) -> Option<
 /// `kind`'s hash at `scale` after `frames` frames on one thread and on ten.
 #[must_use]
 pub fn determinism(kind: LodKind, scale: u32, frames: u32) -> [Option<u64>; 2] {
-    [1, 10].map(|threads| {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
-        pool.install(|| match kind {
-            LodKind::Living => run(LivingTown::whole(scale)?, frames),
-            LodKind::Monster => run(monster::RoadTrain::whole(scale)?, frames),
-            LodKind::Grid => run(GridTown::whole(scale)?, frames),
-        })
-    })
+    match kind {
+        LodKind::Living => agreement(|| LivingTown::whole(scale), frames),
+        LodKind::Monster => agreement(|| monster::RoadTrain::whole(scale), frames),
+        LodKind::Grid => agreement(|| GridTown::whole(scale), frames),
+    }
 }
 
-/// `scene`'s hash after `frames` frames.
-fn run(mut scene: impl Whole, frames: u32) -> Option<u64> {
-    for _ in 0..frames {
-        scene.frame();
-    }
-    Some(scene.hash())
+/// The hash of what `build` makes after `frames` frames on one thread and on ten.
+#[must_use]
+pub fn agreement<S: Whole>(build: impl Fn() -> Option<S> + Sync, frames: u32) -> [Option<u64>; 2] {
+    [1, 10].map(|threads| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
+        pool.install(|| {
+            let mut scene = build()?;
+            for _ in 0..frames {
+                scene.frame();
+            }
+            Some(scene.hash())
+        })
+    })
 }
 
 #[cfg(test)]

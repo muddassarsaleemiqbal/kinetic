@@ -24,6 +24,7 @@ use super::impact::{Before, before, world_touches};
 use crate::rig::{Rig, along, cuboid, cylinder};
 use crate::{Part, Stage};
 use check::{Case, Due, Motion, Read, add_motion, assess};
+pub(crate) use drawn::Drawn;
 pub(crate) use keep::{Framework, Left, Live, Parked};
 
 /// Wagons at scale 1, a chassis's columns and rows of parts, the parts' pitch (m) and a wheel's rim parts.
@@ -566,6 +567,7 @@ fn chassis_ports(origin: DVec3, mass: f64) -> Ports {
 }
 
 mod check;
+mod drawn;
 mod implicit;
 mod keep;
 mod shod;

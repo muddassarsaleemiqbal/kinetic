@@ -5,6 +5,7 @@
 //! simulation sees is the same on any machine and under any load.
 
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Mutex, PoisonError};
 
 use kn_lod_core::SimEntityId;
 
@@ -42,9 +43,10 @@ pub struct Job {
     pub take_up: u64,
 }
 
-/// A job's result: still to come, or here ([`PrepPool::wait`]).
+/// A job's result: still to come, or here ([`PrepPool::wait`]). The lock is never waited for: it lets a scene with builds
+/// under way be shared between threads, as a game's resource is.
 enum Outcome<T> {
-    Coming(Receiver<T>),
+    Coming(Mutex<Receiver<T>>),
     Here(Option<T>),
 }
 
@@ -52,7 +54,7 @@ impl<T> Outcome<T> {
     /// The result, waited for if it is still to come; `None` if its work panicked.
     fn get(self) -> Option<T> {
         match self {
-            Self::Coming(receive) => receive.recv().ok(),
+            Self::Coming(receive) => receive.into_inner().unwrap_or_else(PoisonError::into_inner).recv().ok(),
             Self::Here(result) => result,
         }
     }
@@ -93,7 +95,7 @@ impl<T: Send + 'static> PrepPool<T> {
         let job = Job { id: self.next, entity, take_up: now.saturating_add(kind.delay()) };
         self.next += 1;
         let receive = self.start(work);
-        self.waiting.push((job, Outcome::Coming(receive)));
+        self.waiting.push((job, Outcome::Coming(Mutex::new(receive))));
         job
     }
 
@@ -128,7 +130,7 @@ impl<T: Send + 'static> PrepPool<T> {
         self.waiting.clear();
         for (job, work) in jobs {
             let receive = self.start(work);
-            self.waiting.push((job, Outcome::Coming(receive)));
+            self.waiting.push((job, Outcome::Coming(Mutex::new(receive))));
         }
         self.next = next;
     }

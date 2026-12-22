@@ -40,7 +40,7 @@ pub(super) struct Near {
 /// The vehicle while it is far.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Away {
-    train: Parked,
+    pub(super) train: Parked,
     rig: ParkedRig,
     wires: Vec<u8>,
     switching: Rng,

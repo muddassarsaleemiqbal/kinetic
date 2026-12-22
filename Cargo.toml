@@ -100,6 +100,7 @@ kn-lab-physics = { path = "crates/kn-lab-physics" }
 kn-lab-networks = { path = "crates/kn-lab-networks" }
 kn-lab-stress = { path = "crates/kn-lab-stress" }
 kn-lab-terrain = { path = "crates/kn-lab-terrain" }
+kn-lab-lod = { path = "crates/kn-lab-lod" }
 kn-lab-weather = { path = "crates/kn-lab-weather" }
 kn-lab-air-water = { path = "crates/kn-lab-air-water" }
 kn-lab-damage = { path = "crates/kn-lab-damage" }

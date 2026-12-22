@@ -8,6 +8,8 @@
 //!   joined to nodes no reduction takes, so a breaker's release reads the same current whether its street is reduced or
 //!   whole. [`Tiers::Whole`] keeps every street whole and every car on every tick: the twin the test compares with.
 
+mod view;
+
 use std::time::Instant;
 
 use kn_math::Complex;
@@ -24,6 +26,7 @@ use crate::save::{Whole, load_stage, part, save_stage};
 use crate::scenes::grid::{self, BUSES, Controls, Feeder, Grid, Size};
 use crate::scenes::machine::coupled_world;
 use crate::{Hasher, Stage};
+pub use view::{Arc, BreakerView, Post, PostKind, StreetView};
 
 /// A span's length, m (the grid's cable runs 30 m a bus), and the rows' pitch north, m.
 const SPAN: f64 = 30.0;
@@ -105,6 +108,10 @@ pub struct GridTown {
     storm: Storm,
     half: f64,
     tiers: Tiers,
+    /// Where the player stands when not on their drive, and a flashover asked for on the next step: a lab's to set, and no
+    /// part of a save.
+    stood: Option<(f64, f64)>,
+    asked: Option<Strike>,
     reading: TownReading,
 }
 
@@ -141,6 +148,17 @@ fn flash_points(
         }
     }
     inside
+}
+
+/// The ticks between two of a car's steps, from where it and the player are.
+fn cadence(tiers: Tiers, car: (f64, f64), player: (f64, f64)) -> u64 {
+    let away = libm::hypot(car.0 - player.0, car.1 - player.1);
+    match tiers {
+        Tiers::Whole => 1,
+        Tiers::Reduced if away < CARS.0 => 1,
+        Tiers::Reduced if away < CARS.1 => 4,
+        Tiers::Reduced => 24,
+    }
 }
 
 impl GridTown {
@@ -192,11 +210,15 @@ impl GridTown {
         let storm = Storm::new(seed, half);
         let burning = Vec::new();
         let reading = TownReading::default();
-        Some(Self { stage, grid, streets, flashes, burning, cars, sets, storm, half, tiers, reading })
+        let (stood, asked) = (None, None);
+        Some(Self { stage, grid, streets, flashes, burning, cars, sets, storm, half, tiers, stood, asked, reading })
     }
 
     /// Where the player is at `t` seconds, east and north, m.
     fn player(&self, t: f64) -> (f64, f64) {
+        if let Some(at) = self.stood {
+            return at;
+        }
         let span = 2.0 * self.half;
         let along = (DRIVES * t).rem_euclid(2.0 * span);
         (0.0, (along - span).abs() - self.half)
@@ -210,7 +232,8 @@ impl GridTown {
     /// The streets woken and put to sleep before step `step`, and a strike's fault put on.
     fn tier(&mut self, step: u64, t: f64) {
         let player = self.player(t);
-        let struck = self.storm.strike(step, t, &self.flashes);
+        let own = self.storm.strike(step, t, &self.flashes);
+        let struck = self.asked.take().or(own);
         let Some(c) = self.stage.ac.get_mut(self.grid.net) else { return };
         let net = &mut c.net;
         if let Some(Strike { flash, bolted }) = struck
@@ -283,14 +306,7 @@ impl GridTown {
                 s.after(&mut c.net, step, angle, dt);
             }
             for car in &mut self.cars {
-                let away = libm::hypot(car.at.0 - player.0, car.at.1 - player.1);
-                let divisor = match self.tiers {
-                    Tiers::Whole => 1,
-                    Tiers::Reduced if away < CARS.0 => 1,
-                    Tiers::Reduced if away < CARS.1 => 4,
-                    Tiers::Reduced => 24,
-                };
-                car.step(&mut c.net, step + 1, dt, divisor);
+                car.step(&mut c.net, step + 1, dt, cadence(self.tiers, car.at, player));
             }
         }
         self.quench(step);

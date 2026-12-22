@@ -25,7 +25,7 @@ struct Lab {
 }
 
 /// Every lab. A new one joins here, and the flicker test (`just flicker`) then watches each of its benches.
-const LABS: [Lab; 11] = [
+const LABS: [Lab; 12] = [
     // The rigid-body core: bodies, joints, contacts, stress, breaking and gears.
     Lab { name: "physics", benches: kn_lab_physics::benches, add: |a| plug(a, kn_lab_physics::PhysicsLabPlugin) },
     // The network solver: DC, three-phase AC, hydraulics, fuel and coolant, each coupled to real shafts.
@@ -56,6 +56,8 @@ const LABS: [Lab; 11] = [
     // The person's benches (balance and stairs, moving ground and water, a cab's seat and wheel, a ladder, comfort) and
     // the monster scenes P1-P5.
     Lab { name: "person", benches: kn_lab_person::benches, add: |a| plug(a, kn_lab_person::PersonLabPlugin) },
+    // What is reduced far away and woken near by: a town's grid under lightning (L4), the rest as their scenes land.
+    Lab { name: "lod", benches: kn_lab_lod::benches, add: |a| plug(a, kn_lab_lod::LodLabPlugin) },
     // A clean bench and one planted fault each: the flicker test's own test.
     Lab { name: "flicker", benches: kn_lab_flicker::benches, add: |a| plug(a, kn_lab_flicker::FlickerLabPlugin) },
 ];

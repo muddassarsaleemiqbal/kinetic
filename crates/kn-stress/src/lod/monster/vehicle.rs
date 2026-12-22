@@ -14,7 +14,7 @@ use super::near::{Away, Near, NearSave};
 use super::road::{Order, Road};
 use crate::hash::Hasher;
 use crate::implicit::scene::ImplicitIsland;
-use crate::scenes::vehicle::train::{Framework, Left};
+use crate::scenes::vehicle::train::{Framework, Left, Parked};
 
 /// What the preparation pool builds.
 pub(super) enum Built {
@@ -129,6 +129,11 @@ impl Vehicle {
     /// The pieces it left on the road.
     pub(super) fn left(&self) -> &[Left] {
         &self.left
+    }
+
+    /// Its train as it was put away, while it is far.
+    pub(super) fn parked(&self) -> Option<&Parked> {
+        self.away.as_deref().filter(|_| self.near.is_none()).map(|a| &a.train)
     }
 
     /// What is kept of it now, bytes, while it is far.

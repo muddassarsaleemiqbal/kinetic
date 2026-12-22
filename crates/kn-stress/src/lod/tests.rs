@@ -46,3 +46,37 @@ fn a_town_goes_on_bit_for_bit_from_a_save() {
     let r = go_on(build(), build(), 61, 60).unwrap();
     assert_eq!(r.after[0], r.after[1]);
 }
+
+/// The lab's view and hands: a street is whole while the player stands on it and its equivalent stands in for it once
+/// they have left; a line brought down there burns, trips its breaker and goes dead, and is seen to.
+#[test]
+fn a_street_wakes_for_the_player_and_goes_dead_when_its_line_comes_down() {
+    let mut town = GridTown::sized(TownSize { stations: 1, feeders: 4 }, 1, Tiers::Reduced).unwrap();
+    let streets = town.streets();
+    assert_eq!((streets.len(), town.breakers().len(), town.posts().len()), (8, 8, 4));
+    let [west, east] = streets[1].ends;
+    let middle = (0.5 * (west.0 + east.0), west.1);
+    town.stand(Some(middle));
+    town.step();
+    assert!(!town.streets()[1].reduced && town.player_now() == middle);
+    town.stand(Some((middle.0, 5_000.0)));
+    for _ in 0..300 {
+        town.step();
+    }
+    // Another may stand whole: the storm's lightning wakes the one it strikes.
+    assert!(town.streets()[1].reduced && town.streets()[1].live, "{:?}", town.streets());
+    // At its feeder's head, where the current is enough for the breaker to cut at once and both its streets go dead. (A
+    // kilometre of line down it is not, and the arc burns itself out.)
+    let head = streets[0].ends[0];
+    town.flash_over(head, true);
+    town.step();
+    assert!(!town.streets()[0].reduced);
+    // It burns where the line can flash over nearest the head, on the same street.
+    let on = |a: &super::Arc| (a.0.1 - head.1).abs() < 1.0 && (a.0.0 - head.0).abs() < 0.25 * (east.0 - west.0).abs();
+    assert!(town.arcs().iter().any(on), "{:?} from {head:?}", town.arcs());
+    let dead = (0..60).find(|_| {
+        town.step();
+        !town.streets()[0].live && !town.streets()[1].live
+    });
+    assert!(dead.is_some() && town.breakers().iter().any(|b| !b.closed), "{:?}", town.reading());
+}

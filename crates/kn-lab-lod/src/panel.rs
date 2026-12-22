@@ -1,0 +1,215 @@
+//! The panel (F3): the bench, the frame's time and the reducing and waking in it over the last frames against its
+//! scene's budget, what is reduced and what woke it, and the keys.
+
+use bevy::prelude::*;
+use bevy::text::FontSize;
+use kn_stress::lod::monster::{Phase, RoadTrain, TrainReading};
+use kn_stress::lod::{GridTown, PostKind, TownReading};
+
+use crate::benches::{LodBench, Shown};
+use crate::look::Tint;
+use crate::sim::{Frame, Lab};
+
+/// Lines the panel holds.
+const LINES: usize = 14;
+const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
+const RED: Color = Color::srgb(1.0, 0.4, 0.35);
+const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
+const KEYS: &str = "2 3 5 bench  [ ] scale  F line to earth  Shift+F all phases  P player  N hurry (hold)  V colours  H hashes  R rebuild  \
+                    Space hold  F3";
+
+/// The panel.
+#[derive(Component)]
+pub(crate) struct Panel;
+
+/// One of its lines.
+#[derive(Component)]
+pub(crate) struct PanelLine(usize);
+
+pub(crate) fn spawn(mut commands: Commands) {
+    let font = || TextFont { font_size: FontSize::Px(14.0), ..default() };
+    commands
+        .spawn((
+            Panel,
+            Text::new(""),
+            font(),
+            TextColor(PLAIN),
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.88)),
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(8.0),
+                right: px(8.0),
+                padding: UiRect::all(px(6.0)),
+                ..default()
+            },
+        ))
+        .with_children(|p| {
+            for i in 0..LINES {
+                p.spawn((PanelLine(i), TextSpan::new(""), font(), TextColor(PLAIN)));
+            }
+        });
+}
+
+/// Average and worst of `xs`.
+fn avg_worst(xs: impl Iterator<Item = f64> + Clone) -> (f64, f64) {
+    let n = u32::try_from(xs.clone().count()).unwrap_or(u32::MAX).max(1);
+    (xs.clone().sum::<f64>() / f64::from(n), xs.fold(0.0, kn_math::det::max))
+}
+
+/// The frames' times against the scene's budget, green within it and red past it.
+fn times(frames: &[Frame], bench: LodBench) -> Vec<(String, Color)> {
+    if frames.is_empty() {
+        return vec![("no frames timed yet".to_owned(), PLAIN)];
+    }
+    let (total, lod) = (avg_worst(frames.iter().map(|f| f.total)), avg_worst(frames.iter().map(|f| f.lod)));
+    let (budget, most) = bench.budget();
+    let pass = |ok: bool| if ok { GREEN } else { RED };
+    vec![
+        (format!("frame {:.2} ms of {most:.1}, worst {:.2}", total.0, total.1), pass(total.0 <= most)),
+        (format!("reducing and waking {:.3} ms of {:.2}", lod.0, budget.lod), pass(lod.0 <= budget.lod)),
+    ]
+}
+
+/// What is reduced and what has happened.
+fn town(town: &GridTown, r: TownReading) -> Vec<String> {
+    let (nodes, eliminated) = town.size();
+    let streets = town.streets();
+    let dead = streets.iter().filter(|s| !s.live).count();
+    let mut rates = [0_usize; 3];
+    for post in town.posts() {
+        if let PostKind::Car { every, .. } = post.kind
+            && let Some(n) = rates.get_mut(if every <= 1 { 0 } else { usize::from(every > 4) + 1 })
+        {
+            *n += 1;
+        }
+    }
+    let [near, mid, far] = rates;
+    let (failed, unsettled, off) = town.faults();
+    vec![
+        format!("{} of {} streets reduced, up to {eliminated} of {nodes} nodes", r.reduced, streets.len()),
+        format!("{} lines down, {} of them woke a street, {} trips, {dead} streets dead", r.strikes, r.woken, r.trips),
+        format!("{} cars charging; stepped at 240 Hz {near}, 60 Hz {mid}, 10 Hz {far}", r.charging),
+        format!("{} gensets on the grid, giving {:.0} kW", r.joined, r.output * 1e-3),
+        format!("solves failed {failed}, unsettled {unsettled}, off by {off:.1e}"),
+    ]
+}
+
+/// Where a visit to the train stands.
+fn visit(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Coming => "flying in",
+        Phase::Aboard(_) => "aboard",
+        Phase::Leaving => "flying off",
+    }
+}
+
+/// What the train is now, what it holds and what has happened to it.
+fn train(train: &RoadTrain, r: TrainReading) -> Vec<String> {
+    let (failed, unsettled) = train.faults();
+    let wrong = train.wrong().unwrap_or("nothing");
+    let holds = if r.tier < 3 {
+        format!("batteries {:.0} kC, {} fuses blown", r.charge * 1e-3, r.blown)
+    } else {
+        format!("on its road alone, {:.1} MB kept of it", f64::from(u32::try_from(r.kept).unwrap_or(u32::MAX)) * 1e-6)
+    };
+    vec![
+        format!("LOD{}; the player {}, {:.0} m from its cab; visits made {}", r.tier, visit(r.phase), r.gap, r.visits),
+        format!("{:.2} km along at {:.1} m/s, {:.0} kg of fuel", r.at * 1e-3, r.speed, r.fuel),
+        holds,
+        format!(
+            "worst weld {:.3} of its strength, {} broken, {} pieces by it, {} left behind",
+            r.worst, r.broken, r.pieces.0, r.pieces.1
+        ),
+        format!(
+            "tiers changed {} finer, {} coarser; slowest build {:.2} s of 2",
+            r.changes.0,
+            r.changes.1,
+            train.slowest()
+        ),
+        format!("solves failed {failed}, unsettled {unsettled}; went wrong: {wrong}"),
+    ]
+}
+
+/// The hash check's line.
+fn hashes(checked: Option<[Option<u64>; 2]>) -> (String, Color) {
+    match checked {
+        Some([Some(one), Some(ten)]) if one == ten => (format!("1 and 10 threads agree: {one:016x}"), GREEN),
+        Some(h) => (format!("1 and 10 threads differ: {h:016x?}"), RED),
+        None => ("H checks 1 thread against 10".to_owned(), PLAIN),
+    }
+}
+
+/// Every line of the panel.
+fn lines(lab: &mut Lab, tint: Tint) -> Vec<(String, Color)> {
+    let mut out = vec![(format!("bench {}, {}", lab.bench.number(), lab.bench.name()), PLAIN)];
+    out.extend(times(&lab.frames, lab.bench));
+    match &mut lab.shown {
+        Some(Shown::Town(t)) => {
+            let reading = t.reading();
+            out.extend(town(t, reading).into_iter().map(|l| (l, PLAIN)));
+        }
+        Some(Shown::Train(t)) => out.extend(train(t, t.reading()).into_iter().map(|l| (l, PLAIN))),
+        None => out.push(("the bench could not be built".to_owned(), RED)),
+    }
+    let at_train = lab.train().is_some();
+    let camera = match (at_train, lab.rides) {
+        (false, true) => "the player drives through the town (the amber post)",
+        (false, false) => "the player is the camera",
+        (true, true) => "the camera goes with the player",
+        (true, false) => "the camera is left where it was (the player is the amber post)",
+    };
+    out.push((camera.to_owned(), PLAIN));
+    out.push((format!("coloured by {}", tint.name(at_train)), PLAIN));
+    out.push(hashes(lab.hashes));
+    out.push((KEYS.to_owned(), PLAIN));
+    out
+}
+
+/// Rewrites the panel; F3 shows and hides it.
+pub(crate) fn refresh(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut lab: ResMut<Lab>,
+    tint: Res<Tint>,
+    mut panel: Query<&mut Visibility, With<Panel>>,
+    mut spans: Query<(&PanelLine, &mut TextSpan, &mut TextColor)>,
+) {
+    if keys.just_pressed(KeyCode::F3) {
+        for mut v in &mut panel {
+            *v = if *v == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
+        }
+    }
+    let out = lines(&mut lab, *tint);
+    for (line, mut span, mut colour) in &mut spans {
+        let (text, c) = out.get(line.0).cloned().unwrap_or((String::new(), PLAIN));
+        span.0 = format!("{}\n", kn_shell::text::ascii(&text));
+        colour.0 = c;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The panel's lines fit it, say what is reduced, and turn red past the budget.
+    #[test]
+    fn the_panel_says_what_is_reduced_and_what_it_costs() {
+        let mut lab = Lab::new();
+        lab.frames = vec![Frame { lod: 0.01, total: 1.0 }; 10];
+        let out = lines(&mut lab, Tint::Tier);
+        assert!(out.len() <= LINES, "{} lines", out.len());
+        assert_eq!(out[1], ("frame 1.00 ms of 2.8, worst 1.00".to_owned(), GREEN));
+        assert!(out[3].0.starts_with("8 of 8 streets reduced"), "{}", out[3].0);
+        lab.frames = vec![Frame { lod: 0.3, total: 9.0 }; 10];
+        assert!(lines(&mut lab, Tint::Tier)[1..3].iter().all(|(_, c)| *c == RED));
+    }
+
+    /// The train's panel fits too, and says where its visit stands.
+    #[test]
+    fn the_panel_says_how_far_the_train_is_and_at_what_tier() {
+        let mut lab = Lab::new();
+        (lab.bench, lab.shown) = (LodBench::Train(1), LodBench::Train(1).build());
+        let out = lines(&mut lab, Tint::Tier);
+        assert!(out.len() <= LINES, "{} lines", out.len());
+        assert!(out[2].0.starts_with("LOD3; the player flying in, 4000 m from its cab"), "{}", out[2].0);
+    }
+}
