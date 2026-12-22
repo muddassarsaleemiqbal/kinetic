@@ -8,6 +8,7 @@ use rayon::prelude::*;
 use crate::Scene;
 use crate::part::Islands;
 use crate::view::View;
+use kn_articulation::JointEntry;
 use kn_articulation::JointKind;
 use kn_articulation::JointPlace;
 use kn_articulation::{JointPos, Source};
@@ -617,6 +618,14 @@ pub(crate) fn stop_row(ji: usize, (tree, link): (usize, usize), upper: bool, c: 
         fast: NO_FAST,
         lambda,
         held: lambda,
+    }
+}
+
+/// A joint's place in its tree if it has a coordinate there to move: a weld has none.
+pub(crate) fn moving(j: &JointEntry) -> Option<(usize, usize)> {
+    match j.place {
+        JointPlace::Tree { tree, link } if j.desc.kind != JointKind::Fixed => Some((tree, link)),
+        _ => None,
     }
 }
 

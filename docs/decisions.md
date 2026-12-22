@@ -20892,3 +20892,32 @@ joint's acceleration off it against its own answer to a force).
 
 **Left on #43.** Eight seeds (100380, 100484, 100696, 200008, 200028, 200328, 200468, 200976), of more than one kind: 100380 is a loop jammed between two bars turning 0.9 rad a substep, whose
 held 9.7 kN points the wrong way by the substep's end; most of the others hold with springs or weak welds off.
+
+## 542. A machine standing on a stiff cylinder's line moves by the rate it reads (`kn-constraint` `substep.rs`; found under plan 1.41's L3) (2026-12-22)
+
+**Context.** An idle scene A crane, every valve closed, never came to rest: its jacks stood within a micrometre and read
+10 to 13 mm/s for good, and their oil held 25 kN more or less than stood on it. The drive line is backward Euler, its
+impulse at the joint's end rate; the joint's travel was its free motion's, with the rows' change of rate added. A contact's
+force is not held through the free motion (§26), so a loaded rod is let go for a substep and pushed back at its end, and a
+line stiff enough to bring the rod to its terminal rate at once does not let go in the proportion a falling body does.
+What it moved was then not `h` times its end rate. The network, told truly that the rod did not move, kept its pressure,
+and the line's fall at a rate that was not there made up the balance. §133 had met the same thing on coupled ports.
+
+**Decision.** A tree standing on a slider whose drive line is over half its inertia in the substep's solve (`h c D⁻¹ >
+½`, `D⁻¹` the articulated inverse with the line in it), a contact of the last substep pushing within 60° of along it,
+moves by its end rates for the substep, as a tree under a compliant coupling does (§133), and now its free root and its
+balls too: the root had kept `½ g h²` that no row's velocity showed. The rows then see where the substep leaves it, and
+what a joint moves is what its rate reads.
+Everything else on a stiff line is left: a winch's rope, a tyre's or a track's ground and a person's stance rows are held
+through the free motion, so nothing is let go, and their laws' tests (Kelvin and Voigt's rope, Janosi's thrust, a motor's
+leakage) hold a drive's mean rate to a few per cent, which the end rate missed by up to a third on a track.
+**Rejected:** holding the contacts' forces through the free motion, which gave energy to a chain over a bar (§26); a
+projection row a driven joint, one more in every loop its cylinder closes.
+
+**Effect.** An 18.8 t bed on jacks 6 kN short of its weight sinks at the 2.75 mm/s of its oil's line by hand and reads it,
+within 1 %, on one jack, two or four; on one it rose at 7.8 mm/s while reading 2.8 down. Scene A's idle jacks read under
+3 µm/s and their oil bears what stands on them within the seals' friction.
+
+**Left.** Such a tree's flight is first order in the substep (`½ g h t`, 2 cm in a second's fall at 240 Hz) while the line is
+stiff. The branch-by-branch step declines it (`dynamics/branches.rs`), so a large machine's free motion runs on one
+thread: for the speed phase.

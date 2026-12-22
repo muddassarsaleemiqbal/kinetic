@@ -4,12 +4,13 @@
 
 use rayon::prelude::*;
 
-use kn_articulation::{JointPlace, drives, sleep};
-use kn_body::Sv;
+use kn_articulation::{JointKind, JointPlace, drives, sleep};
 use kn_body::profile::phase;
+use kn_body::{Place, Sv};
+use kn_math::DVec3;
 
 use crate::Scene;
-use crate::rows::{Kind, Owner, Row, Side};
+use crate::rows::{Kind, Owner, Row, Side, moving};
 use crate::solve::first_contact;
 use crate::view::View;
 
@@ -46,6 +47,13 @@ fn finite(t: &kn_articulation::Tree) -> bool {
             .all(|l| l.qd.is_finite() && l.v.lin.is_finite() && l.v.ang.is_finite() && l.pose.position.is_finite())
 }
 
+/// The share of a joint's inertia in a substep's solve, its own with its drive line's `h c`, over which the line is stiff
+/// ([`Scene::mark_by_end_rate`]): half, where the joint's own motion through the substep is as much the line's as its
+/// inertia's.
+const STIFF: f64 = 0.5;
+/// How nearly along a slider a contact must push to stand on its line, the cosine of the angle between them: 60°.
+const ALONG: f64 = 0.5;
+
 impl Scene<'_> {
     /// Integrates the free motion of every awake tree the general solver takes, over the substep, on the thread
     /// pool (each tree on its own).
@@ -59,7 +67,7 @@ impl Scene<'_> {
         let base = self.settings.substep_length(self.settings.substeps).value();
         let statics = self.statics;
         phase("free.hold", || self.hold_forces(h));
-        self.mark_by_end_rate();
+        self.mark_by_end_rate(h);
         let drives = phase("free.drives", || drives(self.joints));
         let faults = core::sync::atomic::AtomicU64::new(0);
         let mut work = general_awake(self.trees.as_mut_slice(), &self.lone.general_trees);
@@ -209,8 +217,19 @@ impl Scene<'_> {
             .for_each(|(_, t)| t.integrate_positions(statics, h));
     }
 
-    /// Marks, before the free motion, every joint of each tree a compliant coupling's rows act on to move by its end
-    /// rate this substep ([`kn_articulation::Stage::by_end_rate`]), and of each tree a rigid coupling ties to one.
+    /// Marks, before the free motion, every link of each tree a stiff drive line or a compliant coupling's rows act on
+    /// to move by its end rate this substep ([`kn_articulation::Stage::by_end_rate`]), and of each tree a rigid coupling
+    /// ties to one.
+    ///
+    /// **A stiff drive line** that a contact pushes along (a closed cylinder's under a machine standing on its jacks: its
+    /// fall with its rate over [`STIFF`] of its joint's inertia in a substep) is backward Euler: its impulse is `h (F − c q̇₁)`, at the end rate. The rows push back at the substep's
+    /// end what the free motion let go, a contact's force above all (`held.rs`), and the free motion does not let go in
+    /// proportion: a line this stiff brings its joint to the rate its load allows at once, where a body falls by half
+    /// what it ends at. So the joint's travel was not `h` times its end rate, and a joint standing still read a rate:
+    /// scene A's jacks, valves closed, stood within a micrometre and read 10 to 13 mm/s for good, their networks told,
+    /// rightly, that nothing moved, and their oil held 25 kN more or less than stood on it, the line's fall at that
+    /// rate the balance. Moved by its end rate, a joint that stands reads none, and its oil bears its load.
+    /// A line that carries a rope's or a tyre's load instead has no such let-go: those are held through the free motion.
     ///
     /// The rows solve the flow the coupled joints' end rates move (`rows.rs`), and the network they stand for commits
     /// what the joints' coordinates moved (`kn-couple`, `Port::settle`): moved on from the free motion's end, a joint
@@ -226,13 +245,28 @@ impl Scene<'_> {
     /// an error. A pump shaft's rigid coupling to its engine broke by 23 mm a substep; a steering cylinder held at its
     /// stop beside a sticking pivot's dry friction (`project.rs`, held where its velocity takes it from the substep's
     /// start) left the projection a conflict, and the loop joint between them opened 5 mm.
-    fn mark_by_end_rate(&mut self) {
+    fn mark_by_end_rate(&mut self, h: f64) {
         let mut marked = vec![false; self.trees.len()];
         let tree_of = |joint: usize| match self.joints.get(joint).map(|j| j.place) {
             Some(JointPlace::Tree { tree, .. }) => Some(tree),
             _ => None,
         };
         let mut any = false;
+        let bears = self.bearing_contacts();
+        for (j, (tree, link)) in self.joints.iter().filter_map(|j| Some((j, moving(j)?))) {
+            // The inverse of the joint's inertia with the line's in it, as the last substep left it.
+            let dinv = || self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| l.dyn_.dinv.x_axis.x);
+            let axis = || self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(DVec3::ZERO, |l| l.dyn_.s[0].lin);
+            if j.drive_damping > 0.0
+                && matches!(j.desc.kind, JointKind::Slider { .. })
+                && h * j.drive_damping * dinv() > STIFF
+                && bears.iter().any(|(t, n)| *t == tree && n.dot(axis()).abs() > ALONG)
+                && let Some(slot) = marked.get_mut(tree)
+            {
+                *slot = true;
+                any = true;
+            }
+        }
         for c in self.couplings.iter() {
             if c.compliant.as_deref().is_some_and(|k| !k.rows.is_empty()) {
                 for tree in c.terms.iter().filter_map(|&(j, _)| tree_of(j)) {
@@ -270,6 +304,22 @@ impl Scene<'_> {
                 }
             }
         }
+    }
+
+    /// The normals of the contacts each tree bore on another body or tree through in the last substep, with the tree.
+    fn bearing_contacts(&self) -> Vec<(usize, DVec3)> {
+        let tree = |body: usize| match self.bodies.get(body).map(|b| b.place) {
+            Some(Place::Link { tree, .. }) => Some(tree),
+            _ => None,
+        };
+        let mut out = Vec::new();
+        for pair in self.contacts.pairs() {
+            let (a, b) = (tree(pair.a), tree(pair.b));
+            for p in self.contacts.points_of(pair).iter().filter(|p| a != b && p.lambda_n > 0.0) {
+                out.extend([a, b].into_iter().flatten().map(|t| (t, p.normal)));
+            }
+        }
+        out
     }
 
     /// Keeps each awake general tree's solved momenta (and a free root's velocities), on the thread pool. A state

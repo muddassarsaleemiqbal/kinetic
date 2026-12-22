@@ -320,13 +320,20 @@ impl Tree {
     }
 
     /// Ends the free motion of each joint marked [`Stage::by_end_rate`] at `q_start + h q̇` instead of where the
-    /// Runge-Kutta step took it, and the links' poses with them. The solve's change in its rate then moves it on from
+    /// Runge-Kutta step took it, a marked free root likewise, and the links' poses with them. The solve's change in its rate then moves it on from
     /// there (`integrate_positions`), so the substep moves it by `h` times its end rate, and the rows, built at the
     /// free motion's end, see where it will be (`kn-constraint`, `drift.rs`). Clears the marks.
     fn end_rate_positions(&mut self, statics: &[Pose], h: f64) {
+        if self.is_free() {
+            let (w, v, start) = (self.root_w, self.root_v, self.root_rk.start);
+            if let Some(r) = self.links.first_mut().filter(|r| r.rk.by_end_rate) {
+                r.pose.position = start.position + v * h;
+                r.pose.rotation = (DQuat::from_scaled_axis(w * h) * start.rotation).normalize();
+            }
+        }
         for l in &mut self.links {
             if core::mem::take(&mut l.rk.by_end_rate)
-                && let Some(start @ (JointPos::Angle(_) | JointPos::Travel(_))) = l.rk.start
+                && let Some(start @ (JointPos::Angle(_) | JointPos::Travel(_) | JointPos::Rot(_))) = l.rk.start
             {
                 l.q = moved(start, l.qd * h);
             }

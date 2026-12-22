@@ -133,9 +133,9 @@ pub struct Stage {
     pub rot_moved: DQuat,
     /// Its joint coordinate moves over the substep by its end rate, `q = q_start + h q̇`, without the free motion's
     /// curvature (`½ h² q̈` and higher): its free motion ends at `q_start + h q̇_free` (`Tree::integrate_free`), and the
-    /// solve's change in its rate moves it on from there. Set for one substep by the constraint solver, before the free
-    /// motion, on a joint a compliant coupling's rows act on (`kn-constraint`, `substep.rs`); cleared by the free
-    /// motion.
+    /// solve's change in its rate moves it on from there; a free root's link, its pose likewise. Set for one substep by
+    /// the constraint solver, before the free motion, on a tree a stiff drive or a compliant coupling's rows act on
+    /// (`kn-constraint`, `substep.rs`); cleared by the free motion.
     pub by_end_rate: bool,
 }
 
