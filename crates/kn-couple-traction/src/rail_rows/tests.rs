@@ -4,8 +4,11 @@
 mod brake;
 mod climb;
 mod crossing;
+mod flats;
 mod hold;
 mod hunt;
+mod spread;
+mod switch;
 mod train;
 mod turnout;
 mod wagon;

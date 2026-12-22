@@ -395,6 +395,14 @@ impl World {
         }
     }
 
+    /// What a dynamic body weighs as it moves, with whatever is welded rigidly to it, or `None` for a static body or
+    /// one that does not exist.
+    #[must_use]
+    pub fn moving_mass(&self, body: BodyId) -> Option<kn_units::Kilograms> {
+        let Place::Link { tree, link } = self.bodies.get(self.at(body))?.place else { return None };
+        self.trees.get(tree)?.links.get(link).map(|l| kn_units::Kilograms::new(l.mass))
+    }
+
     /// A body's linear and angular velocity (world), or `None` if it does not exist. A static body's is zero.
     #[must_use]
     pub fn velocity(&self, body: BodyId) -> Option<(DVec3, DVec3)> {

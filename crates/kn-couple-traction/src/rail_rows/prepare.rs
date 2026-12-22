@@ -9,6 +9,8 @@ use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, RadiansPerMeter};
 use libm::{asin, cos, pow, sin, sqrt};
 
 use super::crossing::FLANGE;
+use super::flats::Ground;
+use super::spread::{Laid, load_at};
 use super::wheelset::{IDLE_NORMAL, IDLE_SERIES, Patch, Rails, State, Wheelset};
 
 /// Wheel and rail steel: Young's modulus and Poisson's ratio (`rail.md` §2.3).
@@ -36,6 +38,8 @@ struct Touch {
     curvature: (f64, f64),
     /// The contact angle.
     angle: f64,
+    /// The wheel's rolling radius there.
+    radius: f64,
 }
 
 /// The track's frame under the wheelset: the centreline point, tangent, lateral and up.
@@ -65,8 +69,8 @@ impl Wheelset {
             };
             let (moved, met) = self.cursor.roll(rails.network, Meters::new(way));
             self.cursor = moved;
-            if met.is_some() {
-                self.event = met;
+            if let Some(met) = met {
+                self.meet(met);
             }
             frame = Some(rails.network.edge(self.cursor.edge)?.frame(self.cursor.station));
         }
@@ -86,7 +90,16 @@ impl Wheelset {
     /// shallower first: its tread's, then its flange's.
     ///
     /// `None` where a wheel is past its flange's crest: the wheelset has derailed.
-    fn touches(&self, pose: &Pose, u: &Under, rails: &Rails<'_>) -> Option<[[Option<Touch>; 2]; 2]> {
+    ///
+    /// Each rail lies `laid` out of its table's place (`spread.rs`), and a tread stands on its flats (`flats.rs`) as
+    /// the wheelset turns at `spin` through the step `dt`.
+    fn touches(
+        &self,
+        pose: &Pose,
+        u: &Under,
+        (rails, laid): (&Rails<'_>, &Laid),
+        (spin, dt): (DVec3, f64),
+    ) -> Option<[[Option<Touch>; 2]; 2]> {
         let centre = pose.position;
         let axle = pose.rotation * self.axle.axis;
         let toward_left = if axle.dot(u.lateral) >= 0.0 { axle } else { -axle };
@@ -96,12 +109,24 @@ impl Wheelset {
         // The axle level across the track: a wheelset yawed `ψ` meets its rails on its own wheels, each a little ahead of
         // or behind its centre, where its spin moves its tread along the rail and not into it.
         let level = (toward_left - u.up * toward_left.dot(u.up)).try_normalize().unwrap_or(u.lateral);
+        let (low, turning) = (self.lowest(pose.rotation, u.up), spin.dot(axle));
+        let [left_stand, right_stand] = [0, 1].map(|k: usize| self.stand(k, low, turning, dt));
+        // The way a flat ahead of the lowest steel lies.
+        let ahead = u.up.cross(axle).try_normalize().unwrap_or(u.tangent);
         // One place of a wheel seated at `offset`: out `across` from the track's centre at `angle`, rolling radius
         // `radius`, its axle height on that place alone `on`. The wheel rolled `φ` (positive raising it) lifts the
         // place by its arm from the axle times `φ`.
         let touch = |side: f64, offset: f64, on: f64, (across, angle, radius, curvature): (f64, f64, f64, f64)| {
             let arm = across - offset;
-            let above = height + arm * side * roll - on;
+            // The flange is ground by no locked slide: only the tread stands on a flat.
+            let (sink, bears) = if angle > FLANGE {
+                (0.0, 0.0)
+            } else if side > 0.0 {
+                left_stand
+            } else {
+                right_stand
+            };
+            let above = height + arm * side * roll - (on - sink);
             let normal = u.up * cos(angle) - u.lateral * (side * sin(angle));
             let along = u.tangent;
             let across = normal.cross(along).try_normalize().unwrap_or(u.lateral);
@@ -114,11 +139,12 @@ impl Wheelset {
             let turn = normal.cross(toward_left);
             let lead = if turn.dot(along).abs() > 1e-9 { -below.dot(turn) / turn.dot(along) } else { 0.0 };
             Touch {
-                point: centre + below + along * lead,
+                point: centre + below + along * lead + ahead * bears,
                 frame: [normal, along, across],
                 approach: -above * cos(angle),
                 curvature: (if radius > 0.0 { 1.0 / radius } else { 0.0 }, curvature),
                 angle,
+                radius,
             }
         };
         // Each wheel is read alone at its own offset: the wheelset's shift, and the swing outward of its underside,
@@ -126,12 +152,13 @@ impl Wheelset {
         // wheel). Read from the wheelset's rolled equilibrium instead, a flange's steep geometry would leave the
         // approach out of step with the rows' own motion along their normals, and the flange would gain energy at
         // each touch.
-        let offset = |side: f64| {
-            let near = rails.table.seat(Meters::new(side * shift));
-            side * (shift + near.contact.radius.value() * roll)
+        let [out_left, out_right] = laid.out;
+        let offset = |side: f64, out: f64| {
+            let near = rails.table.seat(Meters::new(side * shift - out));
+            side * (shift + near.contact.radius.value() * roll) - out
         };
-        let offsets = [1.0, -1.0].map(offset);
-        if Self::past_crest(rails, offsets) {
+        let offsets = [offset(1.0, out_left), offset(-1.0, out_right)];
+        if laid.gone || Self::past_crest(rails, offsets) {
             return None;
         }
         let wheel = |side: f64, offset: f64| {
@@ -160,7 +187,9 @@ impl Wheelset {
         }
         let Some(pose) = world.pose(self.axle.body) else { return false };
         let Some(under) = self.under(rails, pose.position) else { return false };
-        let touches = if self.derailed { None } else { self.touches(&pose, &under, rails) };
+        let motion = world.velocity(self.axle.body).unwrap_or((DVec3::ZERO, DVec3::ZERO));
+        let (laid, dt) = (self.laid(rails), world.settings().step.value());
+        let touches = if self.derailed { None } else { self.touches(&pose, &under, (rails, &laid), (motion.1, dt)) };
         let Some(mut touches) = touches else {
             self.derailed = true;
             return world.set_external_row(self.check, IDLE_NORMAL) && self.prepare_derailed(world, rails, &under);
@@ -180,14 +209,16 @@ impl Wheelset {
         if !self.set_check(world, rails, (pose.position, &track), radius) {
             return false;
         }
-        let motion = world.velocity(self.axle.body).unwrap_or((DVec3::ZERO, DVec3::ZERO));
+        self.wedge(world, rails.network, &pose, &under, radius);
         let speed = self.speed.abs();
         let mut ok = true;
         for (wheel, places) in self.wheels.iter_mut().zip(touches) {
             // The tread runs on the head's friction, the flange on the gauge face's.
             for ((patch, touch), head) in wheel.patches.iter_mut().zip(places).zip([rails.head, rails.flange]) {
                 ok &= match touch {
-                    Some(touch) => set(world, patch, &touch, (self.axle.body, pose.position, motion), speed, head),
+                    Some(touch) => {
+                        set(world, patch, &touch, (self.axle.body, pose.position, motion), (speed, laid.gives), head)
+                    }
                     None => idle(world, patch),
                 };
             }
@@ -202,7 +233,7 @@ fn set(
     wheel: &mut Patch,
     touch: &Touch,
     (body, centre, (velocity, spin)): (BodyId, DVec3, (DVec3, DVec3)),
-    speed: f64,
+    (speed, gives): (f64, f64),
     head: Adhesion,
 ) -> bool {
     let modulus = contact_modulus((Pascals::new(STEEL.0), STEEL.1), (Pascals::new(STEEL.0), STEEL.1));
@@ -210,11 +241,11 @@ fn set(
     let scale = reference.approach.value();
     // The load at an approach, `N = N_ref (δ / δ_ref)^(3/2)`, and the normal row's stiffness its tangent `3 N / (2 δ)`;
     // a wheel clear of its rail by a gap is held off until the gap closes, at the stiffness of a light touch.
-    let at = |delta: f64| REFERENCE * pow(delta / scale, 1.5);
+    let gives = gives * sin(touch.angle) * sin(touch.angle);
     let light = scale * pow(LIGHT / REFERENCE, 2.0 / 3.0);
     let (stiffness, position, load) = if touch.approach > light {
-        let load = at(touch.approach);
-        let k = 1.5 * load / touch.approach;
+        let (load, k) = load_at(touch.approach, (REFERENCE, scale), gives);
+        let k = k.value();
         (k, -load / k, load)
     } else {
         (1.5 * LIGHT / light, -touch.approach, 0.0)
@@ -275,6 +306,7 @@ fn set(
     let [r_normal, r_along, r_across] = wheel.rows;
     wheel.state.lever = lever;
     wheel.state.frame = touch.frame;
+    wheel.state.ground = Ground { radius: touch.radius, wide: b, curve: touch.curvature.1 };
     world.set_external_row_sides(r_normal, &side(n))
         && world.set_external_row_sides(r_along, &side(t))
         && world.set_external_row_sides(r_across, &side(s))

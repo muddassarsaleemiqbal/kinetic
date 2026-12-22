@@ -4,8 +4,10 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
 use kn_rail::creep::Adhesion;
 use kn_rail::table::ContactTable;
-use kn_rail_network::{Cursor, Event, Network};
+use kn_rail_network::{Cursor, Event, Network, SwitchId};
 use kn_units::{Meters, MetersPerSecond, NewtonMeters, Newtons};
+
+use super::flats::{Ground, Tread};
 
 /// The track a wheelset runs on: the network, the contact table of its wheels' and rails' profiles, and the friction
 /// of the rail's head and of its gauge face against the flange.
@@ -44,6 +46,8 @@ pub(super) struct State {
     pub bend: [f64; 2],
     /// The wheel's slip velocity over the rail along and across, at the end of the step.
     pub slip: [f64; 2],
+    /// What a slide grinds the wheel's tread on (`flats.rs`).
+    pub ground: Ground,
     /// The contact point the step's rows acted at, from the axle's centre where the step began.
     pub lever: DVec3,
     /// The rail's normal on the wheel, then the along and across directions of its tangent plane.
@@ -97,6 +101,12 @@ pub struct Wheelset {
     pub(super) picked: bool,
     /// Whether it has left its rails (`derail.rs`).
     pub(super) derailed: bool,
+    /// Each wheel's flats (`flats.rs`).
+    #[serde(default)]
+    pub(super) treads: [Tread; 2],
+    /// The switch it ran through against its blades in the last step, not yet damaged (`blades.rs`).
+    #[serde(default)]
+    pub(super) forced: Option<SwitchId>,
 }
 
 /// A normal row that touches nothing.
@@ -144,6 +154,8 @@ impl Wheelset {
             back_to_back: super::crossing::BACK_TO_BACK,
             picked: false,
             derailed: false,
+            treads: [Tread::default(); 2],
+            forced: None,
         })
     }
 

@@ -20,13 +20,19 @@
 //! - **Derailment:** a wheel past its flange's crest leaves its rails for good, and its wheelset runs on the sleepers
 //!   ([`Wheelset::derailed`], `derail.rs`; `rail.md` §4.1).
 //!
-//! Not yet: the second contact of two-point contact at the flange, spin creep and the gauge's widening;
-//! the table's one contact a wheel climbs onto the flange with, its normal steepening as it does.
+//! - **Flats:** a wheel locked while its train slides grinds a flat on its tread, which then lets its axle down and
+//!   strikes the rail once a turn ([`Wheelset::flats`], [`Wheelset::blows`], `flats.rs`; `rail.md` §3.2).
+//! - **What it does to the track:** a rail pushed past what its fastenings hold stays pushed out, and a switch run
+//!   through against its blades is bent; [`Wheelset::wear_track`], called after [`Wheelset::finish`], leaves both on
+//!   the network (`spread.rs`, `blades.rs`; `rail.md` §4.2, §6.2). Without that call the track takes no harm.
 
+mod blades;
 mod crossing;
 mod derail;
 mod finish;
+mod flats;
 mod prepare;
+mod spread;
 #[cfg(test)]
 mod tests;
 mod wheelset;

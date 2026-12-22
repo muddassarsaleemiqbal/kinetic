@@ -31,5 +31,8 @@ impl Wheelset {
             let [_, tangent, _] = tread.state.frame;
             self.speed = v.dot(tangent).abs();
         }
+        if !self.derailed {
+            self.wear_treads(world);
+        }
     }
 }

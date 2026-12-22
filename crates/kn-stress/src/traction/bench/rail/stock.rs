@@ -61,6 +61,7 @@ impl Stock {
         self.world.step();
         for s in self.vehicles.iter_mut().flat_map(|v| v.sets.iter_mut()) {
             s.finish(&self.world);
+            s.wear_track(&mut self.network);
         }
         for c in &mut self.couplers {
             c.finish(&self.world);

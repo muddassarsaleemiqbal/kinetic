@@ -23400,3 +23400,46 @@ made, a state not finite and a tree's fault fail as before.
 links of a few milligrams, and seed 201020, a rod of 0.1 g squeezed after its weld broke. Of 300 drawn afresh (every
 fourth from 400000) 3 do: 400124 and 400252 throw a light link at thousands of m/s, and 400944 gains 15.5 kJ of 35.2.
 They stay open under #43.
+
+## 640. What a train does to its wheels and its track: flats, spread rails and bent blades (rail.md §3.2, §4.2, §6.2; audit D14)
+
+Wear, the fastenings' yield and the damaged switch each had their law in `kn-rail` or `kn-rail-network`, and no wheelset
+used them. They are now part of the wheelset's rows (`kn-couple-traction`, `rail_rows/{flats,spread,blades}.rs`).
+
+**Flats.** A wheel sliding past 1.5 m/s with its rim turning at under a hundredth of that keeps the same steel on the rail.
+Archard's law takes `k F s / H` off it: `k` 4.4e-4, the top of the lowest band of the map Lewis and Olofsson (*Wear* 257,
+2004, fig. 7) draw for an R7 wheel on 900A rail, and `H` 2.75 GPa, their wheel's. The design's cube root holds for a flat of
+fixed width. What a crowned rail really cuts is a cap, wider as it deepens, so the chord goes as the fourth root of the
+slide; from 10 m/s the test wagon's flats are 37 to 40 mm against 38.5 mm by hand, the leading wheels' longer for the weight
+thrown on them. The coefficient is read off a printed colour scale, so a flat's length is good to perhaps 20 %.
+
+**Rolled over.** The axle of a wheel on its flat follows the circle about the flat's nearer end: `x²/(2r)` down and up
+again (Newton and Clark 1979; Wu and Thompson 2002). `Flat::dip`, the gap straight down to the chord, was the tread's
+profile and not the axle's path, three times too deep halfway along, and is gone. The contact lies under that end too, or the
+wheel would be handed the height for nothing. Both are meaned over the angle the step sweeps, by closed integrals, and over
+the Hertz patch's own 12 mm, so nothing is missed at speed and a standing wheel does not chatter from end to end.
+
+**The blow** lasts about a millisecond and a step four, so the solver carries its impulse and not its peak. Its speed is
+read beside it, `min(V, √(a r)) L / r`: below the critical speed the axle's fall turns to a rise, above it the wheel flies
+and lands at the same speed whatever the train's (Vér, Ventres and Myles 1976, found again here from the two parabolas).
+It is there for the audio and for bearing and rail damage, which do not read it yet.
+
+**Spread rails.** An edge may be laid on fastenings: a stiffness and a yield load, with each rail's set kept every 0.6 m.
+Under a flange the rail gives in series with the contact, inside the row; put on from the last step's force instead, a
+rail a hundredth as stiff as the contact would overshoot by a hundred. The set grows after the step from the wheel's whole
+side force, creep included. An edge laid without them is rigid, so every existing track runs as it did. A stiffness for
+softwood sleepers and cut spikes is 40 to 55 MN/m (the FRA's gage widening tests, 1994, 230 to 313 kips an inch), the yield
+loads are the design's. **The fall at 35 mm** is the design's number and is kept, though by the profiles alone a wheel's rim
+clears the head only near 90 mm: past 35 mm the spikes are out, and a rail that nothing holds down rolls over. The same tests
+saw 55 mm without a fall, on rail held at its joints, so 35 mm is on the early side.
+
+**Laid widening** (`Edge::widening`) was in the frame's gauge and read by no wheel. Half of it now stands on each rail.
+
+**Blades.** The push is where the closed blade lies in the flange's way, by the two routes' own geometry, and is the middle
+of the design's 40 to 80 kN. The rails give the wheelset 59,989 N back over the last 4 m in the test. The damage is left on
+the network by a call of its own after the step, `Wheelset::wear_track`, since every wheelset of a train reads the same
+track while their rows are set. A wheelset at bent or half thrown blades used to run on over the toe's frame for ever; it
+is derailed there now, as at the end of an unfinished track.
+
+**Left out.** The rail's own dents from a slide or a flat; the blades' drag along the track (their push times the blade's
+slope, 2 kN at most); a rail rolling over on its base, which the 35 mm stands for.

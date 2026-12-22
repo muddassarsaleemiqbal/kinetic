@@ -1,7 +1,7 @@
 //! The flat's geometry and its growth.
 
-use kn_units::{Meters, Newtons, Pascals, Radians};
-use libm::{asin, cos, sin, sqrt};
+use kn_units::{Meters, Newtons, Pascals};
+use libm::{sin, sqrt};
 
 /// Bisection steps when growing the chord.
 const STEPS: u32 = 60;
@@ -17,7 +17,7 @@ pub fn archard(load: Newtons, slid: Meters, coefficient: f64, hardness: Pascals)
 }
 
 /// A flat on a wheel of rolling radius `radius`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Flat {
     /// The wheel's radius.
     pub radius: Meters,
@@ -26,28 +26,11 @@ pub struct Flat {
 }
 
 impl Flat {
-    /// Half the angle the flat spans at the wheel's centre.
-    fn half_angle(&self) -> f64 {
-        let (r, l) = (self.radius.value(), self.chord.value());
-        if r.is_nan() || r <= 0.0 { 0.0 } else { asin((0.5 * l / r).clamp(0.0, 1.0)) }
-    }
-
     /// The flat's depth, the sagitta of its chord.
     #[must_use]
     pub fn depth(&self) -> Meters {
         let (r, l) = (self.radius.value(), self.chord.value());
         Meters::new(r - sqrt((r * r - 0.25 * l * l).max(0.0)))
-    }
-
-    /// How far the contact dips at angle `at` from the flat's middle: the gap between circle and chord.
-    #[must_use]
-    pub fn dip(&self, at: Radians) -> Meters {
-        let (r, half) = (self.radius.value(), self.half_angle());
-        let t = at.value();
-        if t.abs() >= half {
-            return Meters::new(0.0);
-        }
-        Meters::new(r - r * cos(half) / cos(t))
     }
 
     /// The circular segment's area, `r²(2α − sin 2α)/2` for half angle `α`.

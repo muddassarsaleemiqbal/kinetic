@@ -171,6 +171,10 @@ When a tread or disc brake locks a wheelset (`ω_y ≈ 0` while `|V| > 1.5 m/s`)
   dip `Δr_flat(θ)` once per wheel revolution to the contact height in §1.1.
 - Result: real high-frequency axlebox impact loads (which can damage bearings/rails at speed) and the unmistakable
   rhythmic wheel-flat beat fed to the audio engine!
+- **As built** (`decisions.md` §640): each wheel keeps its flats at their angles. A locked slide past 1.5 m/s wears a
+  level cap by Archard's law; over it the axle sinks and its contact leads as the wheel stands on the flat's nearer
+  end, meaned over the step's sweep, so a wheel stood on its flat takes a push to start. The blow is far shorter than a
+  step: `Wheelset::blows` gives its speed, `min(V, √(a r)) L / r`, for the sound and the damage.
 
 ---
 
@@ -218,6 +222,9 @@ crash/coupler loads down the train!
   stiffness `k_gauge` and yield load `Y_spread` (`150–250 kN` concrete sleepers; `55–85 kN` aged timber yard track).
   Sustained `Y > Y_spread` permanently widens local track gauge `ΔG` — if `ΔG > 35 mm`, the inner wheel drops off the
   rail head into the four-foot (`Derailed`)!
+  - **As built** (`decisions.md` §640): `Network::fasten` puts an edge's rails on such fastenings, their sets kept at each
+    sleeper. The contact's row takes the rail's give in series with Hertz's, and `Wheelset::wear_track` leaves on the
+    track what each wheel pushed past the yield load. An edge with no fastenings holds its rails rigidly.
 
 ---
 
@@ -309,6 +316,10 @@ record at a `TrackNode` linking one trunk edge (`Toe`) to two diverging edges (`
     (reported, `Wheelset::picked_nose`; the fall after it is the derailment's), and the check rail is a one-sided
     rigid row on the back of the other wheel's flange, holding the wheelset's shift towards the gap to
     `c − (G − B_b) / 2`.
+- **As built, the blades** (`decisions.md` §640): from where the two routes' rails stand 104.5 mm apart, a rail's head and
+  a flange, up to the toe, blades locked against a trailing wheelset push it with 60 kN against its stock rail, away
+  from the leg they are set for. `Wheelset::wear_track` then leaves the switch `Damaged`. A wheelset that meets half
+  thrown or bent blades at the toe, or the end of an unfinished track, is derailed there.
 
 ---
 

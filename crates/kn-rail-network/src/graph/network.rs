@@ -1,8 +1,9 @@
-//! The graph: edges, what each of their ends meets, the turnouts and the check rails.
+//! The graph: edges, what each of their ends meets, the turnouts, the check rails and the fastenings.
 
-use kn_units::Meters;
+use kn_units::{Meters, Newtons, NewtonsPerMeter};
 use serde::{Deserialize, Serialize};
 
+use super::bed::Bed;
 use super::edge::{Edge, Frame};
 
 /// An edge's number in its network.
@@ -154,6 +155,8 @@ pub struct Network {
     checks: Vec<CheckRail>,
     #[serde(default)]
     crossings: Vec<Crossing>,
+    #[serde(default)]
+    beds: Vec<Bed>,
 }
 
 fn slot(end: End) -> usize {
@@ -260,6 +263,26 @@ impl Network {
     /// The crossings' gaps along edge `edge` at station `station`.
     pub fn crossings_at(&self, edge: EdgeId, station: Meters) -> impl Iterator<Item = &Crossing> {
         self.crossings.iter().filter(move |c| c.edge == edge && c.from <= station && station <= c.to)
+    }
+
+    /// Holds edge `edge`'s rails sideways on fastenings of stiffness `stiffness` that give past `yield_load`, in place
+    /// of any it had. An edge with none holds its rails rigidly. False where there is no such edge.
+    pub fn fasten(&mut self, edge: EdgeId, stiffness: NewtonsPerMeter, yield_load: Newtons) -> bool {
+        let Some(length) = self.edge(edge).map(Edge::length) else { return false };
+        self.beds.retain(|b| b.edge != edge);
+        self.beds.push(Bed::new(edge, length, stiffness, yield_load));
+        true
+    }
+
+    /// Edge `edge`'s fastenings.
+    #[must_use]
+    pub fn bed(&self, edge: EdgeId) -> Option<&Bed> {
+        self.beds.iter().find(|b| b.edge == edge)
+    }
+
+    /// Edge `edge`'s fastenings, to spread.
+    pub fn bed_mut(&mut self, edge: EdgeId) -> Option<&mut Bed> {
+        self.beds.iter_mut().find(|b| b.edge == edge)
     }
 
     /// The frame at an edge end, its tangent pointing out of the edge.
