@@ -14347,7 +14347,7 @@ infinite heat capacity) it holds 7.198 V after J537's 30 s at 760 A, but with it
 its own heat warms it 4.0 K in the crank and it holds 7.81 V. A real battery tested to J537 warms too, so its rating
 already includes the warming; fitting it isothermally overstates every battery's cold cranking by about 0.6 V at its
 rating (M5's least 7.95 V in §311 is the same effect). The fit should take the battery's heat capacity, or the heat
-capacity should be measured; not changed here (`kn-storage`'s fit and M5's figures would move).
+capacity should be measured; not changed here (`kn-storage`'s fit and M5's figures would move). Done: §545.
 
 **Checked** (release tests):
 - ST-03: from 50 % at 1 C, the weak cell reaches 2.8 V first and the BMS opens on it after 27 min, the pack having
@@ -21005,3 +21005,22 @@ mud into the pit beside it. RO-8 is G1's row now; its time waits for the speed p
 millimetre of it. Seepage through a pit's walls, run-on from the island's catchments, rivers that reroute through a dug
 channel and a pump's suction in a pool wait for the macro routing they hand over to. Erodibility does not follow moisture or
 compaction, which have no cited factor here.
+
+## 545. A battery rated with its own warming in it, and a drive that starts its motor from half a hertz (closes two findings on #113, §323 and §324) (2026-12-22)
+
+**A starting battery.** `cranking_cell` found the resistance that holds SAE J537's 7.2 V after 30 s with the cell held at −18 °C,
+though the battery on the test bench warms by its own heat like any other. In the game, where it does warm, every battery
+held 7.81 V at its own rating, 0.6 V too strong in the cold. **Decided:** the fit warms the cell by its own heat over its heat
+capacity, which the caller now gives: `cell_heat(mass)`, a flooded battery's 1,080 J/(kg K) (Lee et al., SAE 2017-01-1211) in
+place of an estimate of 1,000. ST-02's battery then holds 7.20 V after 30 s, warmed 4 to 5 K; on the crank rig, whose bath
+takes some of that heat, 7.14 V. It now sags to 7.05 V within 10 s and stays near level, its warming making up for its acid.
+EN 50342-1's 7.5 V at 10 s is not met at the SAE current, as §183 already left it: no measured battery with both ratings is at
+hand. The cold diesel still starts on two full batteries (9.83 V at the least, up in 1.2 s of cranking) and still fails on one
+half charged.
+
+**A drive at a low frequency.** Behind a VFD at 0.5 Hz the motor's torque is flat at standstill and gone 1.57 rad/s later, in half
+a step, so one linear step threw the shaft past the field and back; §323 started the ramp at 2 Hz instead. The game's own step
+is taken again where a commit departs from its line (§138), so only the lab's bench, with a step of its own, was wrong.
+**Decided:** the bench does the same behind its drive, with the same search (`kn_couple::Search`), until the shaft's law holds at
+the speed the step ends at. The ramp starts at 0.5 Hz: the motor reaches 90 % of the field's 15 rpm in one step, comes up to it
+without passing it, and is up in 4.75 s as before, its largest current 30.3 A (1.4 times full load, drawn at the boost's 20 V).

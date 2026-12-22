@@ -2,9 +2,9 @@
 
 #![expect(clippy::as_conversions, reason = "test arithmetic on step counts and times")]
 
-use kn_units::{Amps, Coulombs, Ohms};
+use kn_units::{Amps, Coulombs, Kilograms, Ohms};
 
-use super::{cell, cranking_cell, freezing_point};
+use super::{cell, cell_heat, cranking_cell, freezing_point};
 use crate::cell::{Cell, CellSpec};
 
 /// DC-06's battery (`validation.md` §2.1): 12 V, six cells, 100 Ah at C20, Peukert `k` = 1.20, 10 mΩ.
@@ -88,24 +88,28 @@ fn dc07_cold_capacity_and_deeper_sag() {
 
 /// ST-02 (`machines-storage.md` §6.2; SAE J537; EN 50342-1). A 90 Ah, 760 CCA battery is made to hold 7.2 V after
 /// 30 s at 760 A at −18 °C, SAE J537's definition of its rating, so a healthy full battery holds it (to 0.01 V, the
-/// fit's). Its voltage falls through the draw, so at 10 s it is higher still. Half flat at −18 °C, or aged to twice
+/// fit's), its cells warming by their own heat as the tested battery's do. Half flat at −18 °C, or aged to twice
 /// its resistance, the same draw sags it under 7 V within 10 s, below a starter solenoid's hold-in: it will not crank.
 #[test]
 fn st02_cold_cranking_holds_its_rating() {
-    let spec = cranking_cell(Coulombs::from_amp_hours(90.0), 1.25, Amps::new(760.0)).unwrap();
+    let heat = cell_heat(Kilograms::new(23.0));
+    let spec = cranking_cell(Coulombs::from_amp_hours(90.0), 1.25, Amps::new(760.0), heat).unwrap();
     let crank = |z: f64, growth: f64, seconds: f64| {
         let mut c = Cell::new(&spec, 273.15 - 18.0);
         c.set_state_of_charge(&spec, z);
         c.growth = growth;
         let mut v = 0.0;
         for _ in 0..(seconds * 240.0) as usize {
-            v = 6.0 * c.advance(&spec, 760.0, 1.0 / 240.0).terminal;
+            let step = c.advance(&spec, 760.0, 1.0 / 240.0);
+            c.set_temperature(&spec, c.temperature() + step.heat / 240.0 / heat.value());
+            v = 6.0 * step.terminal;
         }
         v
     };
     let (ten, thirty) = (crank(1.0, 1.0, 10.0), crank(1.0, 1.0, 30.0));
     assert!((thirty - 7.2).abs() < 0.01, "30 s: {thirty} V");
-    assert!(ten > thirty, "10 s: {ten} V");
+    // What it falls by as its acid runs down at the plates, it gains by warming: the crank is near level.
+    assert!((ten - thirty).abs() < 0.2, "10 s: {ten} V");
     let (flat, aged) = (crank(0.5, 1.0, 10.0), crank(1.0, 2.0, 10.0));
     assert!(flat < 7.0 && aged < 7.0, "half flat {flat} V, aged {aged} V");
     println!("ST-02: 760 A at −18 °C: {ten:.3} V at 10 s (EN 50342-1 asks 7.5 V), {thirty:.3} V at 30 s");

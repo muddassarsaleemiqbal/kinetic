@@ -52,7 +52,13 @@ fn m5_storage_cost_a_step() {
         let amps = if i % 480 < 240 { 120.0 } else { -60.0 };
         ev.advance(Amps::new(black_box(amps)), Seconds::new(DT)).value()
     });
-    let spec = cranking_cell(kn_units::Coulombs::from_amp_hours(70.0), 1.25, Amps::new(640.0)).unwrap_or_else(|| {
+    let spec = cranking_cell(
+        kn_units::Coulombs::from_amp_hours(70.0),
+        1.25,
+        Amps::new(640.0),
+        crate::lead_acid::cell_heat(kn_units::Kilograms::new(18.0)),
+    )
+    .unwrap_or_else(|| {
         crate::lead_acid::cell(kn_units::Coulombs::from_amp_hours(70.0), 1.25, kn_units::Ohms::new(1e-3)).unwrap()
     });
     let mut crank = Pack::new(spec, 6, cooling(273.15 - 18.0));

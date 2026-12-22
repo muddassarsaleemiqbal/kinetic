@@ -11,12 +11,13 @@
 //!   synchronous speed (a speed relay; a timer set for this load does the same), and the delta contactor closes 50 ms
 //!   later (an open transition's dead time).
 //! - **Soft starter** (AC-06): from half voltage to full over 5 s, then bypassed.
-//! - **VFD** (AC-07): the motor on the drive's own output, its frequency ramped from 2 to 50 Hz over 5 s on a
+//! - **VFD** (AC-07): the motor on the drive's own output, its frequency ramped from 0.5 to 50 Hz over 5 s on a
 //!   constant `V/f` law with a 20 V boost (`drive::vf`), the drive's DC link (`drive::dc_link`) fed by a six-pulse
 //!   rectifier that draws from the line on a network of its own (`kn_net::ac::Rectifier`). The drive protects the motor itself, so its line has no contactor here.
 
 use core::f64::consts::PI;
 
+use kn_couple::Search;
 use kn_electric_machine::drive::dc_link::{DcLink, Feed};
 use kn_electric_machine::drive::vf::VfLaw;
 use kn_math::Complex;
@@ -38,12 +39,15 @@ const FULL_SLIP: f64 = 0.028;
 const STAR_UNTIL: f64 = 0.8;
 /// The open transition's dead time, steps (50 ms).
 const DEAD: u32 = 12;
-/// The VFD's ramp, s, its lowest frequency, Hz (the ramp starts there: at 0.5 Hz the motor's mechanical time constant on
-/// its synchronous speed is about 2 ms, under a step, and the coupled step overshoots it; §323), and its boost, V (line to
-/// line; estimates of a fan drive's settings).
+/// The VFD's ramp, s, its lowest frequency, Hz, where the ramp starts, and its boost, V (line to line; estimates of a fan
+/// drive's settings).
 const RAMP: f64 = 5.0;
-const LOWEST: f64 = 2.0;
+const LOWEST: f64 = 0.5;
 const BOOST: f64 = 20.0;
+/// The most times a step behind the VFD is taken again, and how near its line's rate and its end's must then come, a
+/// share of the speed (of 1 rad/s below it).
+const TRIES: u32 = 12;
+const CLOSE: f64 = 1e-3;
 /// The VFD's efficiency from its DC link to the motor (an estimate for a 15 kW drive), its link's capacitance and
 /// its rectifier's commutation resistance (estimates).
 const DRIVE_EFFICIENCY: f64 = 0.97;
@@ -179,6 +183,11 @@ pub struct MotorStart {
     time: f64,
     from: Option<f64>,
     reading: StarterReading,
+}
+
+/// The motor turning at `w` rad/s.
+fn turning(w: f64) -> PortMotion {
+    PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(w) }
 }
 
 /// The fan's torque: `82.367 (ω / ω_fl)²`, which meets AC-04's motor at its full-load point.
@@ -362,24 +371,57 @@ impl MotorStart {
     pub fn step(&mut self) {
         let hertz = self.drive_output();
         self.transition();
-        let turning = |w: f64| PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(w) };
-        self.net.set_motion(self.motor, turning(self.omega));
-        let solved = self.net.solve(Seconds::new(DT)).is_ok();
-        let (torque, damping) = match self.net.drive(self.motor) {
-            Some(PortDrive::Torque { torque, damping }) if solved => (torque.value(), damping.value()),
-            _ => (0.0, 0.0),
-        };
+        let line = self.solve_at(self.omega);
+        let (torque, damping) = line.unwrap_or((0.0, 0.0));
         let mut next = (INERTIA * self.omega + DT * (torque - fan(self.omega))) / (INERTIA + DT * damping);
         if !next.is_finite() {
             next = 0.0;
         }
+        if matches!(self.wiring, Wiring::Drive { .. }) {
+            next = self.taken_again(line, next);
+        }
         self.net.set_motion(self.motor, turning(0.5 * (self.omega + next)));
-        if solved {
+        if line.is_some() {
             self.net.commit();
         }
         self.omega = next;
         self.time += DT;
         self.read(hertz);
+    }
+
+    /// The motor's line solved with it turning at `rate`: its torque at rest on that line, N·m, and its fall with its rate,
+    /// N·m·s/rad. `None` where the solve fails.
+    fn solve_at(&mut self, rate: f64) -> Option<(f64, f64)> {
+        self.net.set_motion(self.motor, turning(rate));
+        self.net.solve(Seconds::new(DT)).ok()?;
+        match self.net.drive(self.motor) {
+            Some(PortDrive::Torque { torque, damping }) => Some((torque.value(), damping.value())),
+            _ => None,
+        }
+    }
+
+    /// The step's end speed `ω'` that meets the shaft's own law there, `J (ω' − ω) = Δt (T(ω') − T_fan)`, from the first
+    /// `line` and the speed `next` it ended at: taken again as the game's step is where its commit departs from
+    /// its line (`docs/decisions.md` §138). Behind a drive at a low frequency it does: the torque that starts the motor is
+    /// flat at standstill and gone a radian a second later, so the first line overshoots synchronous speed.
+    fn taken_again(&mut self, line: Option<(f64, f64)>, mut next: f64) -> f64 {
+        let Some((_, first)) = line else { return next };
+        let load = fan(self.omega);
+        let mut search = Search::new(vec![first.max(INERTIA / DT)]);
+        let mut at = self.omega;
+        for _ in 0..TRIES {
+            if (next - at).abs() <= CLOSE * self.omega.abs().max(1.0) {
+                break;
+            }
+            let Some(&[rate]) = search.next(&[at], &[next]).first_chunk() else { break };
+            let Some((torque, damping)) = self.solve_at(rate) else { break };
+            let end = (INERTIA * self.omega + DT * (torque - load)) / (INERTIA + DT * damping);
+            if !end.is_finite() {
+                break;
+            }
+            (at, next) = (rate, end);
+        }
+        next
     }
 
     fn read(&mut self, hertz: f64) {

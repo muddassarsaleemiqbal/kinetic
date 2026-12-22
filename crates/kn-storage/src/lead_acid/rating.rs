@@ -1,7 +1,7 @@
 //! A lead-acid cell from what a battery's label states: its 20-hour capacity, its Peukert exponent, and its internal
 //! resistance or its cold-cranking current.
 
-use kn_units::{Amps, Coulombs, Ohms, Seconds, Volts};
+use kn_units::{Amps, Coulombs, JoulesPerKelvin, Kilograms, Ohms, Seconds, Volts};
 
 use super::Kibam;
 use crate::cell::{Cell, CellSpec, Chemistry, Ocv, POINTS};
@@ -87,22 +87,36 @@ pub fn cell(capacity: Coulombs, peukert: f64, r0: Ohms) -> Option<CellSpec> {
     })
 }
 
-/// The voltage of `cells` such cells in series after `seconds` at `amps` from full at `celsius`.
-fn held(spec: &CellSpec, cells: f64, amps: f64, seconds: f64, celsius: f64) -> f64 {
+/// A flooded lead-acid battery's specific heat, J/(kg K) (Lee et al., "Modeling and Validation of 12V Lead-Acid Battery for
+/// Stop-Start Technology", SAE 2017-01-1211).
+const SPECIFIC_HEAT: f64 = 1_080.0;
+
+/// The heat each of the six cells of a flooded 12 V battery of `mass` holds.
+#[must_use]
+pub fn cell_heat(mass: Kilograms) -> JoulesPerKelvin {
+    JoulesPerKelvin::new(mass.value() * SPECIFIC_HEAT / 6.0)
+}
+
+/// The voltage of `cells` such cells in series after `seconds` at `amps` from full at `celsius`, each warmed by its own heat
+/// over its heat capacity `heat`: half a minute is too short for any of it to leave.
+fn held(spec: &CellSpec, cells: f64, (amps, seconds): (f64, f64), celsius: f64, heat: f64) -> f64 {
     let mut cell = Cell::new(spec, 273.15 + celsius);
     let dt = seconds / 100.0;
     let mut v = 0.0;
     for _ in 0..100 {
-        v = cell.advance(spec, amps, dt).terminal;
+        let step = cell.advance(spec, amps, dt);
+        cell.set_temperature(spec, cell.temperature() + step.heat * dt / heat);
+        v = step.terminal;
     }
     v * cells
 }
 
 /// A lead-acid cell of a 12 V (six-cell) battery rated `capacity` at its 20-hour rate with Peukert exponent
 /// `peukert`, whose cold-cranking current is `cca`: by SAE J537's definition, the current a full battery at −18 °C
-/// carries for 30 s holding 7.2 V (`docs/decisions.md` §183). Its `R_0` is the one that holds exactly that.
+/// carries for 30 s holding 7.2 V (`docs/decisions.md` §183). Its `R_0` is the one that holds exactly that while the crank's
+/// own heat warms its cells, of `heat` each ([`cell_heat`]), as the tested battery's warms (§545).
 #[must_use]
-pub fn cranking_cell(capacity: Coulombs, peukert: f64, cca: Amps) -> Option<CellSpec> {
+pub fn cranking_cell(capacity: Coulombs, peukert: f64, cca: Amps, heat: JoulesPerKelvin) -> Option<CellSpec> {
     let mut spec = cell(capacity, peukert, Ohms::new(1e-3))?;
     let set = |spec: &mut CellSpec, ln_r: f64| {
         let r0 = Ohms::new(kn_math::det::exp(ln_r));
@@ -114,7 +128,7 @@ pub fn cranking_cell(capacity: Coulombs, peukert: f64, cca: Amps) -> Option<Cell
     for _ in 0..50 {
         let mid = 0.5 * (lo + hi);
         set(&mut spec, mid);
-        if held(&spec, 6.0, cca.value(), 30.0, -18.0) > 7.2 {
+        if held(&spec, 6.0, (cca.value(), 30.0), -18.0, heat.value()) > 7.2 {
             lo = mid;
         } else {
             hi = mid;

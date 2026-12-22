@@ -16,12 +16,12 @@ use kn_net::Node;
 use kn_net::ac::MotorCircuit;
 use kn_net::dc::{DcMachine, Field, Saturation};
 use kn_storage::cell::Chemistry;
-use kn_storage::lead_acid::cranking_cell;
+use kn_storage::lead_acid::{cell_heat, cranking_cell};
 use kn_storage::lithium::cell;
 use kn_storage::pack::{Bms, Pack, Thermal as PackThermal};
 use kn_units::{
-    Amps, Coulombs, Henries, Hertz, Joules, JoulesPerKelvin, Kelvin, Meters, Ohms, RadiansPerSecond, Seconds,
-    VoltAmperes, VoltSecondsPerRadian, Volts, WattsPerKelvin,
+    Amps, Coulombs, Henries, Hertz, Joules, JoulesPerKelvin, Kelvin, Kilograms, Meters, Ohms, RadiansPerSecond,
+    Seconds, VoltAmperes, VoltSecondsPerRadian, Volts, WattsPerKelvin,
 };
 
 /// A genset's set speed, rad/s: a four-pole alternator at 50 Hz.
@@ -175,13 +175,14 @@ pub const fn regulator(droop: f64) -> AvrSettings {
     }
 }
 
-/// ST-02's 90 Ah, 760 CCA starting battery (SAE J537's rating fitted, `docs/decisions.md` §183) at `celsius`; each
-/// cell's heat capacity about 3.8 kJ/K and 0.5 W/K to the air (estimates, §308).
+/// ST-02's 90 Ah, 760 CCA starting battery (SAE J537's rating fitted, `docs/decisions.md` §183, §545) at `celsius`: 23 kg,
+/// which holds 4.1 kJ/K a cell, and 0.5 W/K a cell to the air (an estimate, §308).
 #[must_use]
 pub fn starting_battery(celsius: f64) -> Option<Pack> {
-    let spec = cranking_cell(Coulombs::from_amp_hours(90.0), 1.25, Amps::new(760.0))?;
+    let heat = cell_heat(Kilograms::new(23.0));
+    let spec = cranking_cell(Coulombs::from_amp_hours(90.0), 1.25, Amps::new(760.0), heat)?;
     let thermal = PackThermal {
-        heat_capacity: JoulesPerKelvin::new(3800.0),
+        heat_capacity: heat,
         adjacent: WattsPerKelvin::new(1.0),
         cooling: WattsPerKelvin::new(0.5),
         coolant: Kelvin::from_celsius(celsius)?,

@@ -75,6 +75,26 @@ fn the_vfd_starts_on_little_more_than_full_load_current() {
     assert!(r.line > 0.0 && r.line < 1.1 * 82.367 * r.rpm * core::f64::consts::PI / 30.0 / 0.85, "{} W", r.line);
 }
 
+/// The VFD's ramp starts at 0.5 Hz, where the motor's time constant on its synchronous speed, 1.57 rad/s, is about 2 ms,
+/// half a step: from standstill it comes to that speed and turns no faster than the field by more than a fan's drag can
+/// tell, never backwards, and brakes on nothing (§545; one linear step overshot to −300 rpm and back).
+#[test]
+fn the_vfd_starts_from_half_a_hertz_without_overshoot() {
+    let mut b = MotorStart::new(Method::Drive);
+    b.start();
+    let mut last = 0.0;
+    for step in 0..240 {
+        b.step();
+        let r = b.reading();
+        let field = 60.0 * r.hertz / 2.0;
+        assert!(r.rpm >= last - 0.2 && r.rpm < field * 1.02, "step {step}: {} rpm in a field at {field}", r.rpm);
+        assert!(r.torque > -2.0, "step {step}: {} N·m", r.torque);
+        last = r.rpm;
+    }
+    // A second in, at 10 Hz, it follows the field.
+    assert!(last > 0.95 * 300.0, "{last} rpm");
+}
+
 /// EM-02 on the bench: started direct on line and run a minute, then a phase lost; the motor runs on single-phased,
 /// drawing more than the relay's pickup, and the relay trips within ten minutes. The VFD refuses the fault.
 #[test]

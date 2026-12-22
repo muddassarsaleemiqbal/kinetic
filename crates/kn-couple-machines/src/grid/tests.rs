@@ -7,11 +7,11 @@ use kn_math::Complex;
 use kn_net_ac::Load;
 use kn_net_core::{Domain, Network, Node};
 use kn_net_dc::Resistor;
-use kn_storage::lead_acid::cranking_cell;
+use kn_storage::lead_acid::{cell_heat, cranking_cell};
 use kn_storage::pack::{Pack, Thermal};
 use kn_units::{
-    Amps, Coulombs, Hertz, JoulesPerKelvin, Kelvin, Ohms, Radians, RadiansPerSecond, Seconds, VoltAmperes, Volts,
-    Watts, WattsPerKelvin,
+    Amps, Coulombs, Hertz, Kelvin, Kilograms, Ohms, Radians, RadiansPerSecond, Seconds, VoltAmperes, Volts, Watts,
+    WattsPerKelvin,
 };
 
 use super::{GeneratorLink, PackLink};
@@ -20,12 +20,12 @@ const DT: Seconds = Seconds::new(1.0 / 240.0);
 const TAU: f64 = 2.0 * core::f64::consts::PI;
 const OMEGA: f64 = TAU * 50.0;
 
-/// A 90 Ah, 760 CCA starting battery (ST-02's) at −18 °C; each cell's heat capacity about 3.8 kJ/K (a quarter of a
-/// 23 kg battery's mass at 1 kJ/(kg·K)) and 0.5 W/K to the air (estimates; they move nothing in 30 s).
+/// A 90 Ah, 760 CCA starting battery (ST-02's) at −18 °C, 23 kg, with 0.5 W/K a cell to the air (an estimate).
 fn battery() -> Pack {
-    let spec = cranking_cell(Coulombs::from_amp_hours(90.0), 1.25, Amps::new(760.0)).unwrap();
+    let heat = cell_heat(Kilograms::new(23.0));
+    let spec = cranking_cell(Coulombs::from_amp_hours(90.0), 1.25, Amps::new(760.0), heat).unwrap();
     let thermal = Thermal {
-        heat_capacity: JoulesPerKelvin::new(3800.0),
+        heat_capacity: heat,
         adjacent: WattsPerKelvin::new(1.0),
         cooling: WattsPerKelvin::new(0.5),
         coolant: Kelvin::from_celsius(-18.0).unwrap(),
