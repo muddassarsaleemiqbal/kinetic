@@ -22,6 +22,10 @@ const SLIDING: f64 = 1e-4;
 /// A rest row's gap when it has no touch: far past any step's motion.
 const IDLE: f64 = 1e6;
 
+/// The share of an overlap with the ground that is pushed out in a step. All of it at once threw a block that others lie on up off the corner it had
+/// come down on, on to another, and a heap rocked so for good.
+const EASES: f64 = 0.1;
+
 /// A normal this near level is a wall's.
 const LEVEL: f64 = 0.5;
 
@@ -125,7 +129,7 @@ impl Rest {
                     let slip = v + w.cross(t.point - pose.position);
                     let kind = match caps.get(i).copied().flatten() {
                         Some(cap) => ExternalKind::Crush { gap: t.gap.max(0.0), cap, stroke: FAR },
-                        None => ExternalKind::Unilateral { gap: t.gap },
+                        None => ExternalKind::Unilateral { gap: t.gap.max(t.gap * EASES) },
                     };
                     ok &= self.hold(world, rows, (t, kind), across, before, slip - t.normal * slip.dot(t.normal));
                     self.across.push(across);

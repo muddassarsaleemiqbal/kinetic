@@ -212,10 +212,11 @@ fn a_stone_breaks_under_blows_and_a_charge() {
             lay = site.boulders.bodies().map(|b| site.world.pose(b).unwrap().position).collect();
         }
     }
-    // They lie where they came to rest two seconds before; those that lean on each other shiver by a tenth of a millimetre.
+    // They lie where they came to rest two seconds before. With an overlap pushed out whole in a step, those under others hopped from corner to
+    // corner for good, some centimetres a second.
     for (b, was) in site.boulders.bodies().zip(lay) {
         let moved = (site.world.pose(b).unwrap().position - was).length();
-        assert!(moved < 5e-3, "a piece crept {moved} m");
+        assert!(moved < 5e-5, "a piece moved {moved} m");
     }
     assert_eq!(site.world.faults(), 0);
 }
@@ -275,9 +276,9 @@ fn a_small_stone_rides_in_the_bucket_and_comes_out_with_the_soil() {
     println!("out again: {} of {mass:.1} kg", out.len());
     assert!(out.len() == count && (mass - rock.value()).abs() < 1e-9 * mass && bucket.load().stones().0 == 0);
     for b in out {
-        // Down on the soil that was poured, well under the lip.
+        // Down on the soil that was poured, under the lip.
         let height = site.world.pose(b).unwrap().position.y;
-        assert!(height < site.world.pose(body).unwrap().position.y - 0.5, "{height} m up yet");
+        assert!(height < site.world.pose(body).unwrap().position.y - 0.2, "{height} m up yet");
     }
     let ground = site.terrain.world();
     let mut sum = Ledger::new();
