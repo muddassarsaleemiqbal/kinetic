@@ -1,4 +1,4 @@
-//! Bench 5, rail wheels (`tyres-tracks-rail.md` §8.2; `rail.md` §2–§6), four stations on the profiles the freight train
+//! Bench 5, rail wheels (`tyres-tracks-rail.md` §8.2; `rail.md` §2–§6), five stations on the profiles the freight train
 //! C3 runs on ([`crate::traction::train::profile`]):
 //!
 //! - **Sway** ([`Sway`]): a lone wheelset under its axle boxes, set rolling 3 mm off its centre on straight track. Its
@@ -9,12 +9,15 @@
 //!   of crushed leaves in a storm's rain. Asked for more than the black film gives, its wheels spin; sanded, they bite again.
 //! - **Climb** ([`Climb`]): the leading wheelset of a loaded wagon hauled round a 150 m curve while it is pushed
 //!   outward. Past Nadal's limit its outer wheel climbs its flange and drops off its rail onto the sleepers.
+//! - **Ride** ([`Ride`]): a wagon on its Y25 bogies' springs, empty or full, over track of any of FRA's six classes: past its
+//!   critical speed it hunts from side to side on its wheels' cones.
 //! - **Turnout** ([`Turnout`]): a wagon through a 1:9 turnout at 40 km/h, whose blades can be thrown under it: its
 //!   bogies part, one on each route. Its frog's check rails can be taken up, and a wheel then picks the nose.
 
 mod climb;
 mod leaves;
 mod lone;
+mod ride;
 mod stock;
 mod sway;
 #[cfg(test)]
@@ -23,5 +26,6 @@ mod turnout;
 
 pub use climb::Climb;
 pub use leaves::Leaves;
+pub use ride::{Reading as Rode, Ride, Setting as Riding};
 pub use sway::{Sway, Tread};
 pub use turnout::Turnout;

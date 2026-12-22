@@ -1,7 +1,7 @@
 //! The four stations against hand figures: Klingel's wavelength, the films' friction, Nadal's limit and the parted
 //! bogies.
 
-use super::{Climb, Leaves, Sway, Tread, Turnout};
+use super::{Climb, Leaves, Ride, Riding, Rode, Sway, Tread, Turnout};
 use crate::traction::train::profile::RADIUS;
 use kn_rail::creep::Railhead;
 
@@ -174,4 +174,39 @@ fn an_s1002_keeps_its_conicity_as_it_wears_and_the_lathe_gives_it_back() {
     (0..RATE).for_each(|_| assert!(!s.step()));
     assert!(!s.reading().derailed);
     assert!(!Sway::new(10.0, Tread::New).unwrap().turn(), "a cone is not turned here");
+}
+
+/// Rides `setting` for `seconds` and reads the last two.
+fn ridden(setting: Riding, seconds: u32) -> Rode {
+    let mut s = Ride::new(setting).unwrap();
+    (0..seconds * RATE).for_each(|_| assert!(!s.step()));
+    println!("{setting:?}: {:?}", s.reading());
+    s.reading()
+}
+
+/// Shoved aside on true track, a wagon on Y25 bogies runs steady again below its critical speed and hunts from flange to
+/// flange above it. Dusza's model of one, whose springs these are and whose dampers are viscous, puts it at 134 km/h empty and
+/// 111 full; Europe runs them at 100 to 120.
+#[test]
+fn an_empty_wagon_hunts_past_its_critical_speed() {
+    let at = |kmh: f64, full: bool| Riding { speed: kmh / 3.6, full, class: None };
+    let steady = [ridden(at(90.0, false), 6), ridden(at(100.0, true), 6)];
+    let hunting = ridden(at(130.0, false), 6);
+    for r in steady {
+        assert!(r.sway < 1e-3 && r.shakes[1] < 0.1 && r.lightest > 0.85, "{r:?}");
+    }
+    assert!(hunting.sway > 4e-3 && hunting.shakes[1] > 0.5 && hunting.derailed == 0, "{hunting:?}");
+    // 19 kN a box on its outer coils alone, and 104 kN on both.
+    let pressed = steady.map(|r| 0.5 * (r.pressed[0] + r.pressed[1]) * 1e3);
+    assert!((pressed[0] - 18.8).abs() < 1.0 && (pressed[1] - 61.0).abs() < 2.0, "{pressed:?}");
+}
+
+/// At 80 km/h FRA's class 2, good for 40, shakes an empty wagon harder than class 6 does, and its springs keep it on.
+#[test]
+fn rough_track_shakes_a_wagon_by_its_class() {
+    let at = |class: u8| ridden(Riding { speed: 80.0 / 3.6, full: false, class: Some(class) }, 5);
+    let (good, poor) = (at(6), at(2));
+    assert!(poor.shakes[0] > 1.5 * good.shakes[0] && good.shakes[0] > 0.05, "{poor:?} {good:?}");
+    assert!(good.derailed == 0 && poor.derailed == 0);
+    assert!(poor.pressed[1] - poor.pressed[0] > good.pressed[1] - good.pressed[0]);
 }

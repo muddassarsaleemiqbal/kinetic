@@ -7,11 +7,13 @@
 //! - [`damper`]: a damper from its piston, its valves, its gas and its oil: how it cavitates, heats, fades and leaks.
 //! - [`stop`]: a bump stop of foamed polyurethane.
 //! - [`gas`]: a hydropneumatic strut on its accumulator.
+//! - [`axlebox`]: a freight bogie's nested coils and the friction its load gives it.
 //! - [`steer`]: a rack on its column, what helps it, and what the driver feels.
 //! - [`hands`]: a keyboard's or a mouse's hands and feet (`tyres-tracks-rail.md` §5.2).
 //!
 //! Forces are laws of geometry, material and fluid: a part has the rate its wire gives it, never one typed in.
 
+pub mod axlebox;
 pub mod damper;
 pub mod gas;
 pub mod hands;

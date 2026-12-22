@@ -359,3 +359,64 @@ fn a_wheel_under_its_spring_stands_still() {
     println!("it moves {:.2e} m/s past its speed", most);
     assert!(most < 1e-3, "{most}");
 }
+
+/// A bogie's half load on four boxes that stand still: a frame of `mass`, its boxes' springs pressed by `pressed` as it is let go.
+fn on_boxes(mass: f64, pressed: f64) -> (World, BodyId, [Boxed; 4]) {
+    let mut w = World::new(Settings::default());
+    let frame = body(&mut w, mass, mass, DVec3::new(0.0, 1.0, 0.0));
+    let boxes = [(0.9, 1.0), (0.9, -1.0), (-0.9, 1.0), (-0.9, -1.0)].map(|(x, z)| {
+        let stands = body(&mut w, 0.0, 0.0, DVec3::new(x, 0.6, z));
+        let seat = DVec3::new(x, -0.4 - pressed, z);
+        let (frame, centre) = (Hitch { body: frame, point: seat }, Hitch { body: stands, point: DVec3::ZERO });
+        Boxed::new(&mut w, frame, centre, kn_suspension::axlebox::AxleBox::Y25).unwrap()
+    });
+    (w, frame, boxes)
+}
+
+/// An empty wagon's 7.75 t on four boxes let go 12 mm high of where it would hang: friction of `μ P tan β` stops it, dry,
+/// within two swings, and it stands anywhere its faces can hold it, `μ tan β` = 0.17 of 18.7 mm either way of that. The
+/// four boxes and their faces carry its weight between them.
+#[test]
+fn a_bogies_own_load_damps_it() {
+    let mass = 4.0 * 19.0e3 / G;
+    let (mut w, frame, mut boxes) = on_boxes(mass, 0.006_7);
+    let mut turns = 0;
+    let mut last = 0.0;
+    for k in 0..480 {
+        assert!(boxes.iter_mut().all(|b| b.prepare(&mut w)));
+        w.step();
+        let v = w.velocity(frame).unwrap().0.y;
+        turns += u32::from(v * last < 0.0 && v.abs() > 1e-3);
+        last = v;
+        if k == 240 {
+            assert!(v.abs() < 1e-3, "still going at {v}");
+        }
+    }
+    let carried: f64 = boxes.iter().map(|b| b.load(&w).value()).sum();
+    let pressed = boxes[0].pressed().value();
+    eprintln!("{turns} turns, pressed {:.2} mm, carrying {:.0} N of {:.0}", pressed * 1e3, carried, mass * G);
+    assert!(turns <= 4 && (pressed - 0.018_68).abs() < 0.18 * 0.018_68, "{turns} {pressed}");
+    assert!((carried / (mass * G) - 1.0).abs() < 0.01, "{carried}");
+}
+
+/// Pushed across by less than its faces hold, 3.3 kN a box on the empty wagon, it stays within their give; by five times that
+/// it leans on its coils, 13.2 kN a box past its faces' 3.3 at 3.89 MN/m; and let go it swings back to stop, dry, within the 0.85 mm
+/// of its middle that they hold.
+#[test]
+fn a_bogie_sticks_across_until_its_friction_gives() {
+    let mass = 4.0 * 19.0e3 / G;
+    let (mut w, frame, mut boxes) = on_boxes(mass, 0.018_68);
+    let mut held = |push: f64| {
+        for _ in 0..240 {
+            let at = w.pose(frame).unwrap().position - DVec3::Y * 0.4;
+            w.apply_force(frame, DVec3::Z * push, at);
+            assert!(boxes.iter_mut().all(|b| b.prepare(&mut w)));
+            w.step();
+        }
+        w.pose(frame).unwrap().position.z
+    };
+    let (little, much, after) = (held(8e3), held(66e3), held(0.0));
+    eprintln!("{:.3} mm at 8 kN, {:.3} at 66, {:.3} left", little * 1e3, much * 1e3, after * 1e3);
+    assert!(little < 2e-4 && much > 3.0e-3 && much < 5.1e-3, "{little} {much}");
+    assert!(after.abs() < 0.85e-3 && after.abs() > 1e-5, "{after}");
+}

@@ -1,6 +1,8 @@
 //! C3's vehicles: a carbody on two bogies, each bogie's frame turning on a centre pin under the body (a hinge about
-//! the body's up axis) and carrying its wheelsets in its axle boxes (a hinge about each axle). No springs: the bodies
-//! ride rigidly on their wheelsets, which is how `kn-couple-traction`'s RL-04 to RL-06 wagons ride.
+//! the body's up axis) and carrying its wheelsets in its axle boxes (a hinge about each axle). C3's have no springs: their
+//! bodies ride rigidly on their wheelsets, which is how `kn-couple-traction`'s RL-04 to RL-06 wagons ride, until C3's
+//! solver has room for them (#133). A design with [`Design::springs`] stands on its axle boxes' springs
+//! ([`kn_couple_traction::Boxed`]), its wheelsets turning in boxes of their own, and turns on its centre bowls against their friction.
 //!
 //! - **Wagon:** a four-axle wagon of 90 t gross, 22.5 t an axle, EN 15528's line category D, 15 m over its couplers,
 //!   its bogie centres 10 m apart and each bogie's axles 1.8 m.
@@ -12,17 +14,27 @@
 //! uniform density; a wheelset's polar moment is its two wheels' as discs of the rolling radius.
 
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, MassProperties, Material, Pose, Shape, World};
+use kn_physics::{
+    BodyDesc, BodyId, ExternalKind, JointDesc, JointKind, MassProperties, Material, Pose, RowSide, Shape, World,
+};
 use kn_rail_network::{Cursor, EdgeId, Heading, Network};
-use kn_units::{KilogramMetersSquared, Kilograms, Meters};
+use kn_suspension::axlebox::AxleBox;
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, Newtons};
 
 use super::profile::RADIUS;
-use kn_couple_traction::{Axle, Wheelset};
+use kn_couple_traction::{Axle, Boxed, Hitch, Wheelset};
 
 /// The wheels' taping lines either side of a wheelset's middle.
 const TAPING: f64 = 0.75;
 /// How far a bogie frame's centre sits over its axles.
 const FRAME: f64 = 0.3;
+
+/// How far a wheelset's boxes stand either side of its middle, m: on journals 2 m apart.
+const JOURNAL: f64 = 1.0;
+/// A pair of axle boxes' mass, kg (Dusza, 2023: 100 kg each).
+const BOXES: f64 = 200.0;
+/// The friction of a centre bowl's liner and the arm it rubs at, m: estimates, on a bowl of 190 mm radius.
+const BOWL: (f64, f64) = (0.2, 0.13);
 
 /// A kind of vehicle.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,7 +57,22 @@ pub struct Design {
     pub frame: f64,
     /// A wheelset's mass, kg.
     pub set: f64,
+    /// The springs over each axle box; none where the frames ride on their axles.
+    pub springs: Option<AxleBox>,
 }
+
+/// A four-axle wagon on Y25 bogies, of 90 t loaded: Dusza's frames of 1.6 t, wheelsets of 1.4 t and boxes.
+pub const Y25: Design = Design {
+    body: 90_000.0 - 2.0 * 1_600.0 - 4.0 * (1_400.0 + BOXES),
+    frame: 1_600.0,
+    set: 1_400.0,
+    springs: Some(AxleBox::Y25),
+    ..WAGON
+};
+
+/// The same wagon empty, of 22 t.
+pub const Y25_EMPTY: Design =
+    Design { body: 22_000.0 - 2.0 * 1_600.0 - 4.0 * (1_400.0 + BOXES), deck: 1.6, size: [14.0, 1.0, 2.9], ..Y25 };
 
 /// A four-axle wagon of 90 t.
 pub const WAGON: Design = Design {
@@ -58,6 +85,7 @@ pub const WAGON: Design = Design {
     spacing: 1.8,
     frame: 2_000.0,
     set: 1_300.0,
+    springs: None,
 };
 
 /// A six-axle locomotive of 135 t.
@@ -71,6 +99,7 @@ pub const LOCOMOTIVE: Design = Design {
     spacing: 1.9,
     frame: 6_000.0,
     set: 3_000.0,
+    springs: None,
 };
 
 impl Design {
@@ -78,7 +107,13 @@ impl Design {
     #[must_use]
     pub fn mass(&self) -> f64 {
         let axles = f64::from(2 * self.axles);
-        self.body + 2.0 * self.frame + axles * self.set
+        let boxes = if self.springs.is_some() { BOXES } else { 0.0 };
+        self.body + 2.0 * self.frame + axles * (self.set + boxes)
+    }
+
+    /// What each of its axle boxes carries, N: its body and its frames.
+    fn carried(&self) -> f64 {
+        (self.body + 2.0 * self.frame) * 9.806_65 / f64::from(4 * self.axles)
     }
 
     /// Where its coupler's pivot is from its middle, along it.
@@ -95,6 +130,16 @@ pub struct Vehicle {
     pub body: BodyId,
     /// Its wheelsets, leading first, the first bogie's before the second's.
     pub sets: Vec<Wheelset>,
+    /// Its axle boxes on their springs, two to a wheelset in the wheelsets' order.
+    #[serde(default)]
+    pub boxes: Vec<Boxed>,
+}
+
+impl Vehicle {
+    /// Sets its springs for a coming step. False where the world refused a row.
+    pub fn prepare(&mut self, world: &mut World) -> bool {
+        self.boxes.iter_mut().fold(true, |fine, b| b.prepare(world) && fine)
+    }
 }
 
 /// Where a vehicle is laid: on which edge of which network, its middle how far along it, rolling at what speed, its
@@ -148,7 +193,7 @@ pub fn add(world: &mut World, design: &Design, laid: &Laid<'_>) -> Option<Vehicl
     let v = tangent * laid.speed;
     let place = Pose { position: origin + up * design.deck, rotation: tilt };
     let carbody = body(world, (design.body, design.size), place, (v, DVec3::ZERO))?;
-    let mut sets = Vec::new();
+    let (mut sets, mut boxes) = (Vec::new(), Vec::new());
     for pivot in [design.pivot, -design.pivot] {
         let centre = origin + tangent * pivot + up * (laid.lift + FRAME);
         let size = [design.spacing * f64::from(design.axles), 0.6, 2.2];
@@ -159,23 +204,31 @@ pub fn add(world: &mut World, design: &Design, laid: &Laid<'_>) -> Option<Vehicl
             DVec3::ZERO,
             DVec3::Y,
         );
-        world.add_joint(carbody, frame, &pin).ok()?;
+        let pin = world.add_joint(carbody, frame, &pin).ok()?;
+        if design.springs.is_some() {
+            let (friction, arm) = BOWL;
+            let cap = friction * arm * 0.5 * design.body * 9.806_65;
+            let held = ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 };
+            world.add_external_row(&[RowSide::Joint { joint: pin, j: DVec3::X }], held).ok()?;
+        }
         let first = 0.5 * design.spacing * f64::from(design.axles.saturating_sub(1));
         for k in 0..design.axles {
             let x = first - design.spacing * f64::from(k);
-            sets.push(wheelset(world, design, laid, (frame, pivot, x))?);
+            let (set, sprung) = wheelset(world, design, laid, (frame, pivot, x))?;
+            sets.push(set);
+            boxes.extend(sprung);
         }
     }
-    Some(Vehicle { body: carbody, sets })
+    Some(Vehicle { body: carbody, sets, boxes })
 }
 
-/// A wheelset under `frame`, `x` along it from its centre, which is `pivot` from the vehicle's middle.
+/// A wheelset, and its boxes' springs, under `frame`, `x` along it from its centre, which is `pivot` from the vehicle's middle.
 fn wheelset(
     world: &mut World,
     design: &Design,
     laid: &Laid<'_>,
     (frame, pivot, x): (BodyId, f64, f64),
-) -> Option<Wheelset> {
+) -> Option<(Wheelset, Vec<Boxed>)> {
     let station = laid.mid + pivot + x;
     let f = laid.network.edge(laid.edge)?.frame(Meters::new(station));
     let (tangent, up) = (DVec3::from(f.tangent), DVec3::from(f.up));
@@ -187,8 +240,23 @@ fn wheelset(
     // Rolling forward turns a wheelset back about its axle, the track's lateral: `ω = −v / r`.
     let spin = tilt * DVec3::Z * (-laid.speed / RADIUS);
     let set = body_with(world, (shape, m, [side, side, m * RADIUS * RADIUS / 2.0]), at, (tangent * laid.speed, spin))?;
-    let boxes = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::new(x, -FRAME, 0.0), DVec3::ZERO, DVec3::Z);
-    let hinge = world.add_joint(frame, set, &boxes).ok()?;
+    let hinge = |on: DVec3| JointDesc::new(JointKind::Hinge { limits: None }, on, DVec3::ZERO, DVec3::Z);
+    let mut sprung = Vec::new();
+    let hinge = if let Some(springs) = design.springs {
+        let across = BOXES * JOURNAL * JOURNAL;
+        let shape = Shape::cuboid(DVec3::new(0.3, 0.3, 2.0 * JOURNAL));
+        let held = body_with(world, (shape, BOXES, [across, across, 4.0]), at, (tangent * laid.speed, DVec3::ZERO))?;
+        let pressed = springs.pressed(Newtons::new(design.carried())).value();
+        for side in [JOURNAL, -JOURNAL] {
+            let on = Hitch { body: frame, point: DVec3::new(x, -FRAME - pressed, side) };
+            let centre = Hitch { body: held, point: DVec3::new(0.0, 0.0, side) };
+            sprung.push(Boxed::new(world, on, centre, springs).ok()?);
+        }
+        world.add_joint(held, set, &hinge(DVec3::ZERO)).ok()?
+    } else {
+        world.add_joint(frame, set, &hinge(DVec3::new(x, -FRAME, 0.0))).ok()?
+    };
     let cursor = Cursor { edge: laid.edge, station: Meters::new(station), heading: Heading::Up };
-    Wheelset::new(world, Axle { body: set, hinge, axis: DVec3::Z }, cursor).ok()
+    let set = Wheelset::new(world, Axle { body: set, hinge, axis: DVec3::Z }, cursor).ok()?;
+    Some((set, sprung))
 }

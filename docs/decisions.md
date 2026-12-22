@@ -26608,3 +26608,21 @@ Thomas and Soles, *Applied Thermal Engineering* 179, 2020, 115665, CDC Stacks 21
 The engine's 7.0 stands: that cell's cathode is a manganese oxide, not NMC, and the heat it lost is unknown either way. **Looked for and not found:** LTO's
 loss on the shelf in numbers (its papers' storage tables are behind a paywall or an empty page), and a truck turbocharger's rotor inertia and bearing loss (the
 open papers print ratios). Both stay estimates.
+
+## 858. Railway wagons on springs (`kn_suspension::axlebox`, `kn_couple_traction::Boxed`, `rail.md` §7) (2026-12-22)
+
+**Context.** `rail.md` §7 hangs a bogie's frame on primary springs. Every rail vehicle rode rigidly on its wheelsets, so track as rough as FRA's classes had
+nothing to shake.
+
+**Decision.** `AxleBox` is a Y25 bogie's box: outer coils for the empty wagon, inner ones met by the full one, its horn, and Lenoir's link, whose
+friction is `μ P tan β` of the load `P` it carries. `Boxed` sets it between a frame and a pair of boxes that a wheelset turns in: three compliant rows and
+two series rows on one friction circle. A bogie's centre bowl holds its turning by dry friction. The rates and masses are Dusza's ("Freight car model with
+Y25 bogies stability analysis", *Rail Vehicles* 3-4, 2023), the link's 30° a thesis's at Turin (2021). `Design::springs` puts them under a vehicle.
+
+**Bench 5's new station** rides such a wagon, empty at 22 t or full at 90, over true track or FRA's classes 1 to 6.
+
+**Effect.** Shoved on true track the empty wagon steadies at 100 km/h and hunts between its flanges from 110; full it steadies at 110 and not at 130. Dusza has
+134 and 111 on viscous dampers, and Europe runs these wagons at 100 to 120.
+
+**Estimates.** `μ` 0.3 at the boxes and 0.2 in the bowl, the load at which the inner coils are met (30 kN a box), 10 mm of play across. **Left.** C3's train rides
+rigidly until its solver is rebuilt (#133); side bearers' own springs; air springs, and passenger bogies' second stage.

@@ -55,6 +55,9 @@ impl Stock {
                 Rails { network: &self.network, table: &self.table, head: head(s.cursor()), flange: self.flange };
             fine &= s.prepare(&mut self.world, &rails);
         }
+        for v in &mut self.vehicles {
+            fine &= v.prepare(&mut self.world);
+        }
         for c in &mut self.couplers {
             fine &= c.prepare(&mut self.world);
         }
