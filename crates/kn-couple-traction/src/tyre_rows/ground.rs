@@ -3,8 +3,8 @@
 //!
 //! Each step the tyre asks the ground what lies under its patch ([`kn_terrain::sample`]) and stands on it through its
 //! own rows ([`super::Tyre`]) and one more:
-//! - **Normal**: the gas spring in series with the soil, which is rigid-plastic (no soil has a cited unloading
-//!   stiffness, issue #109): the spring's row, capped at the load the soil carries at the depth the tyre stands under
+//! - **Normal**: the gas spring in series with the soil, which is rigid-plastic (the springing back
+//!   left out is 1 to 2 mm where it was measured but in a bog, decisions §778): the spring's row, capped at the load the soil carries at the depth the tyre stands under
 //!   the virgin ground (`support`). That is the elastoplastic ground row of `terrain.md` §6.2.2 with the tyre's own
 //!   spring for its elastic part, so no Bekker tangent is ever taken (`tyres.md` §5.2 item 0). Wong's two modes
 //!   follow from it (Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §2.5.2): while the soil at the tyre's depth

@@ -8,8 +8,8 @@
 //!   with the front arc ahead of it, `W = b (2 x_f p_g + ∫ p(z(x)) dx)`, and deflects as much as that load asks.
 //!
 //! The elastic load balance is solved by bisection on the deflection with Simpson's rule over the front arc, so no
-//! Bekker tangent is ever taken (`tyres.md` §5.2 item 0). The rear half of the rigid wheel's arc carries nothing: soil does
-//! not spring back (no soil has a cited unloading stiffness, #109).
+//! Bekker tangent is ever taken (`tyres.md` §5.2 item 0). The rear half of the rigid wheel's arc carries nothing: soil hardly
+//! springs back (1 to 2 mm in sand and snow, `docs/decisions.md` §778).
 //!
 //! **Memory** (Holm 1969): ground already pressed to `z_u` at `p_u` yields again at `0.885 p_u`, so it holds without
 //! further work down to `z_y = z(0.885 p_u)`, and compaction resistance pays only below it.

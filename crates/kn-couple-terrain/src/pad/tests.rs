@@ -7,8 +7,7 @@ use super::support::{Ground, Pad};
 
 /// A pad's size: 0.3 m × 0.3 m (`terrain.md` §8 test 18).
 const SIDE: f64 = 0.3;
-/// A stated unloading stiffness inside the design's 5–50 MN/m³ (`terrain.md` §6.1): the row's check, not a soil's
-/// (no soil row has a cited `k_u` yet, issue #109).
+/// A stated unloading stiffness inside the design's 5–50 MN/m³ (`terrain.md` §6.1): the row's check, not a soil's.
 const K_U: f64 = 20e6;
 
 /// A stated soil density and Poisson's ratio, for the radiation damping and the soil's weight: the row's check, not

@@ -15,7 +15,7 @@ const NEAR: f64 = 1e-5;
 /// b p r s`, so under the load `W` it last bore, on ground that `carries(z)` it level, it climbs at `s = (1 − W /
 /// W(z)) mean x₁ / r`: fast where it is much too deep, not at all where its load holds it. It climbs no higher than
 /// the ground ahead and no further than the depth that carries its load, and standing still it climbs nothing: the
-/// soil unloads rigidly (issue #109).
+/// soil unloads rigidly (decisions §778).
 ///
 /// Left in the deepest rut it ever pressed, a wheel dragged that rut's whole compaction from then on; climbing at its
 /// front arc's own slope whatever it bore, it got back on the way up all it had put into the soil on the way down,

@@ -250,10 +250,9 @@ and `k_0` (N/m³), `A_u` (N/m⁴) are the unloading–reloading stiffness parame
 `A_u ≈ 50–300 MN/m⁴` for mineral soils; `k_0 ≈ 0.5–3 MN/m³` for snow/peat). Reloading follows the stiff line `k_u`
 until `p > p_u`, where the soil yields again onto `p_virgin(z)`.
 
-**Per-soil cited `k_0` and `A_u` are required before 1c's tests** (pre-validation 2026-12-12). The ranges above are
-not enough: on stiff soils the elastic deflection `p / k_u` dominates (10.9 mm on firm clay at 218 kPa in the
-prototype), so each soil kind needs values from Wong's repetitive-loading data (Wong 2008, §2.4), cited per row of
-§3.5.
+**Per-soil cited `k_0` and `A_u` are required before 1c's tests** (pre-validation 2026-12-12). The ranges above
+are not a source. Sand, peat and snow have Wong's own measurements (2026-12-22, DTIC AD1100668, `docs/decisions.md` §778:
+`A_u` 503, 27 and 68 MN/m⁴); clay, loam, silt, gravel and crushed rock still have none (#109).
 
 **This law is the ground contact row itself** (§6.2.2): an elastic part `k_u A` in series with a one-sided yield cap
 `λ ≤ A · min(p_virgin(z), q_u) · h`. It needs no tangent of the Bekker curve, commits plastic sinkage only when

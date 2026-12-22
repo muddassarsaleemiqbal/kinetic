@@ -3,7 +3,7 @@
 
 use kn_units::{Meters, Pascals, PascalsPerMeter};
 
-use crate::{Bekker, Reload, Rut, TABLE_2_3, compaction_resistance};
+use crate::{Bekker, Reload, Rut, SoilKind, TABLE_2_3, compaction_resistance};
 
 fn close(a: f64, b: f64, rel: f64) -> bool {
     (a - b).abs() <= rel * b.abs().max(1e-300)
@@ -80,6 +80,23 @@ fn unloading_leaves_a_plastic_rut_and_reloading_yields_only_past_it() {
     // A reload short of the deepest sinkage leaves the memory as it was.
     rut.press(Meters::new(0.04));
     assert!(close(rut.deepest.value(), 0.05, 0.0));
+}
+
+/// What the kinds with a measured stiffness come back by when a 0.3 m plate lets go of them, by hand from their own curves
+/// (`p = (k_c / b + k_φ) zⁿ`, `δ = p / (k_0 + A_u z)`): sand pressed 3 cm, 32.3 kPa on 15.1 MN/m³, comes back 2.1 mm; peat pressed
+/// 20 cm, 87.6 kPa on 5.46, 16 mm; snow pressed 20 cm, 13.6 kPa on 13.6, 1.0 mm. So a wheel's rut is what it pressed, but in a bog.
+#[test]
+fn sand_and_snow_hardly_spring_back() {
+    for (kind, z, back) in
+        [(SoilKind::Sand, 0.03, 2.14e-3), (SoilKind::Peat, 0.2, 16.0e-3), (SoilKind::Snow, 0.2, 1.0e-3)]
+    {
+        let soil = kind.params();
+        let mut rut = Rut::new();
+        rut.press(Meters::new(z));
+        let left = rut.plastic(&soil.sinkage, &soil.reload.unwrap(), Meters::new(0.3)).value();
+        println!("{kind:?}: {:.2} mm of {:.0}", 1e3 * (z - left), 1e3 * z);
+        assert!(((z - left) / back - 1.0).abs() < 0.05, "{kind:?} comes back {} m", z - left);
+    }
 }
 
 /// Simpson's rule over `[a, c]` with `n` (even) panels.

@@ -4,7 +4,7 @@
 //! 2006; Das, *Principles of Foundation Engineering*, 2010. Where a source gives a range, the reference value is its
 //! middle (the design's value in parentheses).
 
-use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, Radians};
+use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, PascalsPerMeter, Radians};
 
 use crate::sinkage::{Bekker, Reload};
 
@@ -17,8 +17,10 @@ pub struct SoilParams {
     pub loose_density: KilogramsPerCubicMeter,
     /// Its pressure–sinkage law (Bekker's `n`, `k_c`, `k_φ`).
     pub sinkage: Bekker,
-    /// Its unloading and reloading stiffness, where a source gives it per soil (`terrain.md` §3.1 asks for Wong's
-    /// repetitive-loading data, Wong 2008 §2.4, which is not yet in hand: `None` until it is cited).
+    /// Its unloading and reloading stiffness, where a source gives it: Wong's repetitive loading, measured on LETE sand, two
+    /// muskegs and two snows at Petawawa, as Wong, Jayakumar and Preston-Thomas print it ("Evaluation of the computer simulation
+    /// model NTVPM for assessing military tracked vehicle cross-country mobility", DTIC AD1100668, appendix B, tables B.1, B.3
+    /// and B.5). `None` for the rest, which it does not have.
     pub reload: Option<Reload>,
     /// Its cohesion `c`.
     pub cohesion: Pascals,
@@ -69,7 +71,8 @@ pub(crate) const SAND: SoilParams = SoilParams {
     bank_density: KilogramsPerCubicMeter::new(1900.0),
     loose_density: KilogramsPerCubicMeter::new(1690.0),
     sinkage: Bekker { n: 1.1, k_c: 0.99 * KILO, k_phi: 1528.4 * KILO },
-    reload: None,
+    // LETE sand (table B.1).
+    reload: Some(Reload { k_0: PascalsPerMeter::new(0.0), a_u: 503.0 * MEGA }),
     cohesion: Pascals::new(1.04 * KILO),
     friction: deg(31.0),
     shear_modulus: Meters::new(0.02),
@@ -142,7 +145,8 @@ pub(crate) const PEAT: SoilParams = SoilParams {
     bank_density: KilogramsPerCubicMeter::new(1050.0),
     loose_density: KilogramsPerCubicMeter::new(820.0),
     sinkage: Bekker { n: 0.4, k_c: 8.0 * KILO, k_phi: 140.0 * KILO },
-    reload: None,
+    // The mean of muskegs A and B (table B.3), their mat and peat together.
+    reload: Some(Reload { k_0: PascalsPerMeter::new(0.135 * MEGA), a_u: 26.62 * MEGA }),
     cohesion: Pascals::new(4.5 * KILO),
     friction: deg(16.0),
     shear_modulus: Meters::new(0.1),
@@ -176,7 +180,8 @@ pub(crate) const SNOW: SoilParams = SoilParams {
     bank_density: KilogramsPerCubicMeter::new(350.0),
     loose_density: KilogramsPerCubicMeter::new(220.0),
     sinkage: Bekker { n: 1.5, k_c: 6.5 * KILO, k_phi: 130.0 * KILO },
-    reload: None,
+    // The mean of its two snows', 109.6 and 25.9 MN/m⁴ (table B.5): a crusted one and a softer.
+    reload: Some(Reload { k_0: PascalsPerMeter::new(0.0), a_u: 67.8 * MEGA }),
     cohesion: Pascals::new(1.0 * KILO),
     friction: deg(21.0),
     shear_modulus: Meters::new(0.035),

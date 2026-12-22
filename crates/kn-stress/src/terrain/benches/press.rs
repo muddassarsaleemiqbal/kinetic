@@ -9,7 +9,7 @@
 //! - **by depth**, a ram driving it to a set sinkage over time at no more than 5 cm/s, the soil's pressure read off it
 //!   (a Bevameter's plate penetration test, Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §2.2): the reading
 //!   follows Bekker's curve on soil the plate has not pressed, falls to nothing when the plate is drawn back (no
-//!   rebound: rigid unloading, issue #109) and picks up the curve again where the plate passes its old depth.
+//!   rebound: rigid unloading, sand's being 2 mm, `docs/decisions.md` §778) and picks up the curve again where the plate passes its old depth.
 //!
 //! The pad is light (100 kg/m³, as a rig of light alloy and air), so its own weight barely shows beside the load.
 

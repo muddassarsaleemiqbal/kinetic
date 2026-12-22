@@ -8,8 +8,9 @@
 //!   Systems*, 1969; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §2.2, §2.4), on a rigid wheel of radius `r`
 //!   and width `b` Bekker's `W = b √(2 r z) (3 − n) p_virgin(z) / 3` (Wong 2008, §4.1, eq. 4.4), its mean pressure no
 //!   more than `q_u`. The soil yields at that load and holds any lighter one still; it pushes nothing back out, so
-//!   unloading is rigid (no rebound: no soil has a cited unloading stiffness yet, issue #109, so the plastic limit
-//!   `k_u → ∞` of Wong's unloading line is taken). Its stroke is the soil left over bedrock, where it stops dead.
+//!   unloading is rigid (the plastic limit `k_u → ∞` of Wong's unloading line: where it was measured, sand and snow
+//!   come back a millimetre or two and a bog 8 % of its rut, `docs/decisions.md` §778). Its stroke is the soil left
+//!   over bedrock, where it stops dead.
 //! - **Shear**, level across the contact at its lowest point: holds its sideways slip at zero up to the soil's
 //!   Mohr–Coulomb strength over the patch, `A c + N tan φ` (Coulomb 1776; Wong 2008, §2.5), `N` the support's force
 //!   as the step is solved (`World::tie_friction`, #112).

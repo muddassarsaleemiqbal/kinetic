@@ -25942,3 +25942,20 @@ could not make 20 bar at all: its limit fell back as fast as its boost rose.
 
 **Effect.** The 2.0 l four's limits are 10.5° before the top on 98 RON and 3.5° on 87, 7° apart (ENG-03 asks 6). **Left.** That engine ran
 somewhat rich there and the thesis does not say how rich, so part of the 1.7 is its fuel's cooling.
+
+## 778. How sand, peat and snow spring back behind a wheel (`kn_terrain_soil::SoilParams::reload`, issue #109) (2026-12-22)
+
+**Context.** Wong's law for soil let go has stood in the crate since the start with no soil's numbers in it, so every wheel, shoe and
+track without a cited elasticity unloads its ground rigidly.
+
+**Source.** Wong, Jayakumar and Preston-Thomas, a report on tracked vehicles open at DTIC (AD1100668), prints his repetitive
+loading of a sand, two muskegs and two snows. The sand is one row; peat and snow take the mean of their two, which for snow are
+four times apart, so snow's is good to a factor of two.
+
+**What it comes to**, by hand and as a test: under a 0.3 m plate, sand pressed 30 mm comes back 2.1 mm, snow pressed 200 mm 1.0 mm,
+and peat pressed 200 mm 16 mm.
+
+**Decision.** The numbers go in the rows. Tyres, shoes and pads go on unloading rigidly: in sand and snow what they leave out is a
+millimetre or two, and in a bog a wheel would get back about 6 % of its rolling resistance, less than the spread between the two
+muskegs. **Rejected:** a spring in every contact's row for that; it would cost every wheel on every soil a stiffer row. **Left:** clay,
+loam, silt, gravel and crushed rock, for which the report has nothing.

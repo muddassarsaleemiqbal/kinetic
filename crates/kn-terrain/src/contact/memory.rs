@@ -60,8 +60,8 @@ pub fn ground_ahead(world: &World, (ahead, right): (DVec3, DVec3), width: Meters
 /// `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49), a force along the ground, summed over the layers of that point's own
 /// bank the contact presses it down through ([`crossed`]), to its bottom over that point's cell, `low` of the cell and
 /// its datum: on a hillside a flat contact's bottom climbs with the ground across it. `z` is the depth it presses of the
-/// layer and `s` the depth of it that point's ground has already yielded ([`pressed_depth`]). With rigid unloading (issue
-/// #109), the ground above `s` reloads without work and only what passes it yields along the virgin curve, so a
+/// layer and `s` the depth of it that point's ground has already yielded ([`pressed_depth`]). With rigid unloading (decisions
+/// §778), the ground above `s` reloads without work and only what passes it yields along the virgin curve, so a
 /// contact in its leader's rut pays for nothing it does not press deeper. Soil that springs back is
 /// [`super::compaction_springing`]'s. Depths are counted square to the ground ([`super::lean`]).
 #[must_use]
