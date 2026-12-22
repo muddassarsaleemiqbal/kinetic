@@ -1,7 +1,8 @@
 //! Which bench, and how wet its own ground is.
 
 use super::super::{Site, TerrainKind};
-use super::{blades, plates, rain, shovel, slopes, stony, strips, tipped};
+use super::tester::Dials;
+use super::{blades, plates, rain, shovel, slopes, stony, tester, tipped};
 use crate::machines::digger::{self, Cabs};
 
 /// How wet a bench's own ground is (`terrain.md` §9.2, the lab's `M` key): its saturation before weather.
@@ -48,6 +49,15 @@ impl Wetness {
     }
 }
 
+/// What a person works on a bench by hand.
+#[derive(Clone)]
+pub enum Hold {
+    /// The cabs of its diggers.
+    Cabs(Cabs),
+    /// The dials of its wheel testers.
+    Dials(Dials),
+}
+
 /// One of the lab's benches: the six of `terrain.md` §9.2, the running water's (`air-water-hydro.md` §2.4) the
 /// boulders' (`terrain.md` §3.9) and the hand shovel's and the tipped
 /// buckets' (§4.2).
@@ -55,7 +65,7 @@ impl Wetness {
 pub enum Bench {
     /// Bench 1: a plate on each of the eight soils, loaded, unloaded and reloaded, its sinkage beside Bekker's.
     Plates,
-    /// Bench 2: the test-wheel vehicle round a loop on each of sand, loam, heavy-clay mud, peat and snow.
+    /// Bench 2: a driven tyre and a crawler's tracks tested over sand, loam, heavy-clay mud, peat and snow.
     Wheels,
     /// Bench 3: a crawler excavator digging T1's trench through loam, clay and sand to bedrock on its own engine and oil,
     /// its operator's levers or a person's opening its valves.
@@ -100,7 +110,7 @@ impl Bench {
     pub fn title(self) -> String {
         match self {
             Self::Plates => "1  Plates on the eight soils".to_owned(),
-            Self::Wheels => "2  Test wheels on sand, loam, mud, peat and snow".to_owned(),
+            Self::Wheels => "2  A test tyre and tracks on sand, loam, mud, peat and snow".to_owned(),
             Self::Trench => "3  Excavator trench and spoil heap".to_owned(),
             Self::Blades => "4  Dozer, plough and ripper".to_owned(),
             Self::Slopes => "5  Outrigger and mat; sand and clay faces".to_owned(),
@@ -122,16 +132,20 @@ impl Bench {
         }
     }
 
-    /// Its site as [`Self::build`] has it, and the cabs of the diggers on it, whose levers a person can take: bench 3's, and
-    /// the monster scene of them.
+    /// Its site as [`Self::build`] has it, and what a person can work on it by hand: the levers of bench 3's digger and of
+    /// the monster scene's, and the dials of bench 2's testers.
     #[must_use]
-    pub fn open(self, wet: Wetness) -> (Site, Option<Cabs>) {
+    pub fn open(self, wet: Wetness) -> (Site, Option<Hold>) {
         let k = match self {
+            Self::Wheels => {
+                let (site, dials) = tester::bench(wet);
+                return (site, Some(Hold::Dials(dials)));
+            }
             Self::Trench => 1,
             Self::Monster(TerrainKind::Digger, k) => k,
             _ => return (self.build(wet), None),
         };
-        digger::Scene::new(k).map_or_else(|| (self.build(wet), None), |s| (s.site, Some(s.cabs)))
+        digger::Scene::new(k).map_or_else(|| (self.build(wet), None), |s| (s.site, Some(Hold::Cabs(s.cabs))))
     }
 
     /// Its site, its own ground as wet as `wet` where it has its own.
@@ -139,7 +153,7 @@ impl Bench {
     pub fn build(self, wet: Wetness) -> Site {
         match self {
             Self::Plates => plates::bench(wet),
-            Self::Wheels => strips::bench(wet),
+            Self::Wheels => tester::bench(wet).0,
             Self::Trench => digger::scene(1),
             Self::Blades => blades::bench(),
             Self::Slopes => slopes::bench(wet),

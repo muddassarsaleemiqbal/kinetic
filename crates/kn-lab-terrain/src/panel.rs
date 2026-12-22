@@ -9,13 +9,13 @@ use kn_stress::terrain::benches::{Bench, Wetness};
 use crate::arrows::Arrows;
 use crate::follow::Follow;
 use crate::ground::GroundLook;
-use crate::levers;
 use crate::sim::Lab;
+use crate::{dials, levers};
 
 /// Lines the panel holds.
-const LINES: usize = 19;
+const LINES: usize = 21;
 /// Machines listed at most.
-const MACHINES: usize = 9;
+const MACHINES: usize = 10;
 const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
 const RED: Color = Color::srgb(1.0, 0.4, 0.35);
 const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
@@ -168,9 +168,11 @@ pub(crate) fn refresh(
             PLAIN,
         ));
     }
-    match &lab.cabs {
-        Some(cabs) => out.extend(levers::lines(cabs).into_iter().map(|line| (line, PLAIN))),
-        None => out.extend(lab.site.describe().into_iter().take(MACHINES).map(|line| (format!("{line}\n"), PLAIN))),
+    if let Some(cabs) = lab.cabs() {
+        out.extend(levers::lines(cabs).into_iter().map(|line| (line, PLAIN)));
+    } else {
+        out.extend(lab.dials().map(|d| (dials::line(d), PLAIN)));
+        out.extend(lab.site.describe().into_iter().take(MACHINES).map(|line| (format!("{line}\n"), PLAIN)));
     }
     out.push((
         format!(

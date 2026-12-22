@@ -125,14 +125,41 @@ impl Weathered {
     }
 }
 
+/// A patch's cells across with the march's reach on both sides.
+const ACROSS: i64 = PATCH_CELLS + 2 * MARCH;
+
+/// The surfaces a patch's crests look at, in units: the patch's own and its neighbours' within the march, each read
+/// once. Every crest looks at 64, so a patch read each cell 64 times over, and a wheel test's ruts spent half their
+/// step looking the same cells up.
+struct Around {
+    from: CellPos,
+    surfaces: Vec<Option<f64>>,
+}
+
+impl Around {
+    fn new(world: &World, key: PatchKey) -> Self {
+        let o = key.origin();
+        let from = CellPos::new(o.x - MARCH, o.z - MARCH);
+        let cells = (0..ACROSS).flat_map(|z| (0..ACROSS).map(move |x| CellPos::new(from.x + x, from.z + z)));
+        let surface = |c: CellPos| exact(world.solid_units(c)).map(|s| s + loose_units(world.loose_ticks(c)));
+        Self { from, surfaces: cells.map(surface).collect() }
+    }
+
+    fn at(&self, cell: CellPos) -> Option<f64> {
+        let i = usize::try_from((cell.z - self.from.z) * ACROSS + (cell.x - self.from.x)).ok()?;
+        self.surfaces.get(i).copied().flatten()
+    }
+}
+
 /// The crests of patch `key` that fail.
 fn plan_patch(world: &World, key: PatchKey, holds: &Holds) -> Vec<Cave> {
     let mut out = Vec::new();
     let o = key.origin();
     let shores = world.shores_near(key, 1.5);
+    let around = Around::new(world, key);
     for z in 0..PATCH_CELLS {
         for x in 0..PATCH_CELLS {
-            if let Some(c) = plan_cell(world, CellPos::new(o.x + x, o.z + z), holds, &shores) {
+            if let Some(c) = plan_cell(world, CellPos::new(o.x + x, o.z + z), holds, &shores, &around) {
                 out.push(c);
             }
         }
@@ -141,7 +168,7 @@ fn plan_patch(world: &World, key: PatchKey, holds: &Holds) -> Vec<Cave> {
 }
 
 /// Whether the crest at `cell` fails, and by how much.
-fn plan_cell(world: &World, cell: CellPos, holds: &Holds, shores: &[Shore]) -> Option<Cave> {
+fn plan_cell(world: &World, cell: CellPos, holds: &Holds, shores: &[Shore], around: &Around) -> Option<Cave> {
     let bank = world.solid_units(cell);
     let kind = world.kind_at(cell, bank)?;
     let table = holds.get(kind.index())?;
@@ -154,7 +181,7 @@ fn plan_cell(world: &World, cell: CellPos, holds: &Holds, shores: &[Shore]) -> O
         let mut toe = cell;
         for (cells, &hold) in (1u32..).zip(runs) {
             toe = toe.step(*d);
-            let surface = exact(world.solid_units(toe))? + loose_units(world.loose_ticks(toe));
+            let surface = around.at(toe)?;
             let surface = if shores.is_empty() { surface } else { toe_height(shores, cell, toe, surface) };
             if top - surface <= SETTLE {
                 continue;

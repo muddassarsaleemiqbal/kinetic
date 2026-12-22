@@ -6,7 +6,7 @@ use std::time::Instant;
 use bevy::prelude::*;
 use kn_shell::Cast;
 use kn_stress::machines::digger::Cabs;
-use kn_stress::terrain::benches::{Bench, Wetness};
+use kn_stress::terrain::benches::{Bench, Dials, Hold, Wetness};
 use kn_stress::terrain::{Site, TerrainKind};
 use kn_terrain_world::CellPos;
 
@@ -35,8 +35,8 @@ enum Spade {
 #[derive(Resource)]
 pub(crate) struct Lab {
     pub(crate) site: Site,
-    /// The cabs of the diggers on it, whose levers the keys take (`levers`).
-    pub(crate) cabs: Option<Cabs>,
+    /// What the keys take of it: the levers of its diggers (`levers`) or the dials of its wheel testers (`dials`).
+    pub(crate) hold: Option<Hold>,
     pub(crate) bench: Bench,
     pub(crate) wet: Wetness,
     /// The last frames' times, oldest first.
@@ -54,8 +54,18 @@ impl Lab {
     /// The lab on bench 1, the plates, moist: light enough to open on.
     pub(crate) fn new() -> Self {
         let (bench, wet) = (Bench::Plates, Wetness::Moist);
-        let (site, cabs) = bench.open(wet);
-        Self { site, cabs, bench, wet, frames: Vec::new(), rebuild: false, at: None, spade: None, drawn: false }
+        let (site, hold) = bench.open(wet);
+        Self { site, hold, bench, wet, frames: Vec::new(), rebuild: false, at: None, spade: None, drawn: false }
+    }
+
+    /// The cabs of the diggers on it.
+    pub(crate) const fn cabs(&self) -> Option<&Cabs> {
+        if let Some(Hold::Cabs(cabs)) = &self.hold { Some(cabs) } else { None }
+    }
+
+    /// The dials of the wheel testers on it.
+    pub(crate) const fn dials(&self) -> Option<&Dials> {
+        if let Some(Hold::Dials(dials)) = &self.hold { Some(dials) } else { None }
     }
 
     /// The monster scene and scale bench 6 is on, if it is on it.
@@ -143,7 +153,7 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
     }
     cast.clear();
     let (bench, wet) = (lab.bench, lab.wet);
-    (lab.site, lab.cabs) = bench.open(wet);
+    (lab.site, lab.hold) = bench.open(wet);
     lab.frames.clear();
     lab.rebuild = false;
     lab.drawn = false;

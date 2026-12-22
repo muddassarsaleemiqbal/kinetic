@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use kn_shell::{LabPlugin, Roll, camera, land, tip};
 
-use crate::{arrows, chart, follow, ground, hover, levers, look, panel, sim};
+use crate::{arrows, chart, dials, follow, ground, hover, levers, look, panel, sim};
 
 /// The terrain lab.
 pub struct TerrainLabPlugin;
@@ -28,6 +28,7 @@ impl Plugin for TerrainLabPlugin {
                     camera::fly,
                     sim::keys,
                     levers::pull,
+                    dials::turn,
                     sim::rebuild,
                     (land::clear, look::frame, look::show).chain().run_if(sim::fresh),
                     follow::pick,

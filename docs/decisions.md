@@ -26338,3 +26338,61 @@ without one go where they are told as before, to the bit. The transient part (th
 maker's sheet has.
 
 **Shown** on bench 4's log splitter: `H` puts a small solenoid valve in place of its lever's.
+
+
+
+
+
+## 820. A tyre and a crawler's tracks tested by hand on five grounds (T2's bench; `terrain.md` §9.2, #116) (2026-12-22)
+
+**Context.** The plan's bench 2 is a single-wheel tester whose load, air and slip a person sets, and a crawler's track, four
+passes a lane. What stood there was T2's trucks going round loops: nothing could be set and nothing read but their speed.
+
+**Decision.**
+- **Each on a rig of its own** (`kn-stress` `terrain/benches/tester`), as a soil bin's (Wong 2008, §2.4): the carriage holds its
+  speed (5 km/h), its line and its level, and presses with the set load. What it is pulled forward or held back by is
+  the drawbar pull; that pull's work over the hub's is the tractive efficiency. After four passes over a rut it lifts,
+  moves over and starts on fresh ground, for ever.
+- **The rig gives.** Held rigid across and in roll, yaw and pitch, its rows fought the eighteen stations' friction rows, which hold
+  the same things, and no block settled: one second of it took over 45. It is a steel frame's stiffness instead, 4 MN/m and
+  10 MN m/rad (estimates), damped about critically.
+- **The grounds** are sand, loam, heavy clay at 40 %, 1 m of peat on clay and 0.2 m of snow on loam. The fields' moisture is halfway
+  between Wong's two rows for sandy loam (18 %) when the bench is moist: at 60 % full, the other benches' moist, loam is
+  all but his wetter row, a slurry in which the wheel goes down to its axle.
+- **The tracks' sinkage** is how far their hull has come down. A station's own reading starts again from each layer it breaks through.
+- **Drawn:** the crawlers' tracks by `kn_shell::crawler`, as the diggers'; and a bar across any big plain rubber wheel, which
+  otherwise looks the same however it turns.
+
+**Effect.** A 35 kN tyre at 1.2 bar and 15 % slip in the mud sinks 258 mm and pulls 32 % of its load on fresh ground, then 265 mm and
+66 %: the first pass pays for the rut. On moist loam it sinks 127 mm and pulls 33 % at 2.4 bar, 35 mm and 54 % at 0.6. On peat
+it breaks through to its axle and has to be dragged, and floats once unloaded or let down. The tracks beside it sink 2 to
+46 mm and pull 24 to 86 %.
+
+**Left.** The slip is told at the tyre's free radius, so a flat tyre's true slip is a little less. Ten testers take several
+times real time: the speed phase's.
+
+## 821. What the flicker checks took for faults and were none (2026-12-22)
+
+**Context.** Forty benches filmed on the cloud machine gave seven alarms. One was a fault still there (#158: a crane's lattice boom far
+off, whose bars lie closer together than a pixel). The others were the checks'.
+
+**Decision.**
+- **CK-5** took two paints made apart for two paints. Two materials that say the same in every field are one: whichever of two such
+  surfaces is drawn over the other, the picture is the same (a wire's two spans, a shed's corner, a ring's dots).
+- **CK-1** asked for the same frame to the last bit. A single level of 256 on a pixel or two of the fleet's held scene is the order in
+  which an edge's samples were summed; no eye sees it, and it passes now. Two levels do not.
+- **CK-7** counted over eight pictures. A digger's bench draws eleven more things once its first soil flies, some twelve pictures
+  after it is built, and whether that fell inside the count was chance. It counts over 24, back past the last building.
+
+**Effect.** The planted faults are all still found (the checker's tests).
+
+## 822. Caving reads each cell once (2026-12-22)
+
+**Context.** Half of a step of bench 2 went into the check for caving faces: every cell of a patch the machines have touched looks 64
+cells round it, and looked each of them up in the world anew.
+
+**Decision.** A patch's surfaces, and its neighbours' within the march, are read once into a flat table (`cave/pass.rs`, `Around`). The
+same numbers are compared in the same order, so the answer is the same to the last bit.
+
+**Left.** The compaction resistance's bisection works out each layer's wet law forty times over (`contact/springing.rs`), the next of
+these for the speed phase.

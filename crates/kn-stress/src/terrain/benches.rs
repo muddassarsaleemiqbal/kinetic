@@ -12,7 +12,8 @@ mod shear;
 mod shovel;
 mod slopes;
 mod stony;
-mod strips;
+mod tester;
 mod tipped;
 
-pub use pick::{Bench, Wetness};
+pub use pick::{Bench, Hold, Wetness};
+pub use tester::{Dials, Setting, TRACKS, Tracked};

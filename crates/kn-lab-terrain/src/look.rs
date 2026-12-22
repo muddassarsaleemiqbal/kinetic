@@ -4,12 +4,12 @@
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::{BodyId, Material, Pose, Shape, World};
+use kn_physics::{BodyId, JointId, JointMotion, Material, Pose, Shape, World};
 use kn_shell::camera::Flyer;
 use kn_shell::crawler::{Crawler, Part};
 use kn_shell::{Cast, Paint, Placed};
-use kn_stress::machines::digger::{Cabs, TRACKS};
-use kn_stress::terrain::benches::Bench;
+use kn_stress::machines::digger;
+use kn_stress::terrain::benches::{self, Bench, Dials};
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::ParcelId;
 use kn_units::Meters;
@@ -35,7 +35,7 @@ pub(crate) enum Thing {
     Body(BodyId),
     /// One of the parts of a body made of several.
     Part(BodyId, usize),
-    /// A part of a digger's tracks, by its place in their list.
+    /// A part of a crawler's tracks, by its place in their list.
     Track(usize),
     /// A parcel of soil in flight.
     Parcel(ParcelId),
@@ -86,7 +86,7 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
             flyer.aim(eye(middle, 0.6 * window.side), middle);
         } else if lo.x <= hi.x {
             // A digger's whole reach round it is in the picture, wherever its house is swung.
-            let least = if lab.cabs.is_some() { REACH } else { 6.0 };
+            let least = if lab.cabs().is_some() { REACH } else { 6.0 };
             let (middle, size) = ((lo + hi) * 0.5, (hi - lo).max_element().clamp(least, 120.0));
             flyer.aim(eye(middle, size), middle);
         }
@@ -97,13 +97,14 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
 /// Draws the bench's bodies, and the soil in flight as small cubes, the first [`PARCELS`] parcels, where they are.
 pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
     let world = &lab.site.world;
-    // A digger's sprockets are drawn as part of its tracks.
-    let frames = lab.cabs.iter().flat_map(Cabs::frames);
-    let sprockets: Vec<BodyId> = frames.flat_map(|f| f.sprockets.iter().copied()).collect();
+    let crawling = crawling(&lab);
+    // The sprockets are drawn as part of the tracks.
+    let sprockets: Vec<BodyId> = crawling.iter().flat_map(|c| c.sprockets.iter().copied()).collect();
     // The solver's chassis stands over the tracks as the whole undercarriage does, and would hide them: it is drawn
     // between them.
-    let hulls: Vec<BodyId> = lab.cabs.iter().flat_map(Cabs::frames).map(|f| f.bodies.chassis).collect();
-    let between = 2.0 * (TRACKS.0.gauge - GAP) - TRACKS.0.plate.width.value();
+    let hulls: Vec<BodyId> = crawling.iter().map(|c| c.hull).collect();
+    let (spec, _) = digger::TRACKS;
+    let between = 2.0 * (spec.gauge - GAP) - spec.plate.width.value();
     let slim = |shape: Shape| match shape {
         Shape::Box { half_extents: h } => Shape::cuboid(DVec3::new(2.0 * h.x, 2.0 * h.y, between)),
         other => other,
@@ -121,26 +122,58 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
         let at = Placed::at(DVec3::from_array(p.position.map(Meters::value)));
         (Thing::Parcel(p.id), at, (cube, grain))
     });
-    let tracks =
-        tracks(&lab).into_iter().enumerate().map(|(i, (at, shape, paint))| (Thing::Track(i), at, (shape, paint)));
+    let tracks = crawling
+        .iter()
+        .flat_map(|c| tracks(world, c))
+        .enumerate()
+        .map(|(i, (at, shape, paint))| (Thing::Track(i), at, (shape, paint)));
     cast.show(bodies.chain(tracks).chain(flying), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
 }
 
-/// The diggers' tracks.
-fn tracks(lab: &Lab) -> Vec<Part> {
-    let Some(cabs) = &lab.cabs else { return Vec::new() };
-    let (spec, high) = TRACKS;
+/// A machine on tracks: its hull and the hull's height, m, its sprockets, and how far they have turned, rad.
+struct Crawling {
+    hull: BodyId,
+    high: f64,
+    sprockets: Vec<BodyId>,
+    turned: [f64; 2],
+}
+
+/// The bench's machines on tracks: its diggers, or its testers' crawlers.
+fn crawling(lab: &Lab) -> Vec<Crawling> {
+    let world = &lab.site.world;
+    let frames = lab.cabs().into_iter().flat_map(|c| c.frames().iter().zip(c.readings()));
+    let diggers = frames.map(|(f, r)| Crawling {
+        hull: f.bodies.chassis,
+        high: digger::TRACKS.1,
+        sprockets: f.sprockets.to_vec(),
+        turned: r.hubs,
+    });
+    let angle = |hub: Option<&JointId>| match hub.and_then(|h| world.joint_motion(*h)) {
+        Some(JointMotion::Turning { angle, .. }) => angle.value(),
+        _ => 0.0,
+    };
+    let testers = lab.dials().into_iter().flat_map(Dials::tracked).map(|t| Crawling {
+        hull: t.hull,
+        high: benches::TRACKS.1,
+        sprockets: t.hubs.iter().filter_map(|h| Some(world.joint_bodies(*h)?.1)).collect(),
+        turned: [angle(t.hubs.first()), angle(t.hubs.get(1))],
+    });
+    diggers.chain(testers).collect()
+}
+
+/// The parts of a machine's tracks.
+fn tracks(world: &World, on: &Crawling) -> Vec<Part> {
+    // The testers' tracks are the diggers' (`benches::TRACKS`).
+    let (spec, _) = digger::TRACKS;
     let shape = Crawler {
         run: spec.run,
         radius: spec.radius,
         gauge: spec.gauge,
         shoe: [spec.plate.width.value(), spec.plate.pitch.value()],
-        bottom: -0.5 * high - spec.drop,
+        bottom: -0.5 * on.high - spec.drop,
         wheels: spec.stations,
     };
-    let hulls = cabs.frames().iter().map(|f| lab.site.world.pose(f.bodies.chassis));
-    let each = hulls.zip(cabs.readings()).filter_map(|(hull, r)| Some(shape.parts(&hull?, r.hubs)));
-    each.flatten().collect()
+    world.pose(on.hull).map(|hull| shape.parts(&hull, on.turned)).unwrap_or_default()
 }
 
 /// What `body` is drawn as: its shape, or each of the parts it is made of at its own place.
@@ -160,8 +193,22 @@ fn drawn(world: &World, body: BodyId) -> Vec<(Thing, Placed, (Shape, Paint))> {
             .enumerate()
             .map(|(i, p)| (Thing::Part(body, i), part(p.at, p.turn), (p.shape, paint)))
             .collect(),
-        None => vec![(Thing::Body(body), whole, (shape, paint))],
+        None => {
+            let mut parts = vec![(Thing::Body(body), whole, (shape, paint))];
+            parts.extend(spoke(shape, &material).map(|s| (Thing::Part(body, 0), whole, s)));
+            parts
+        }
     }
+}
+
+/// The bar across a big rubber wheel's two faces: a plain cylinder looks the same however it is turned, and a test wheel
+/// that slips has to be seen turning.
+fn spoke(shape: Shape, material: &Material) -> Option<(Shape, Paint)> {
+    let Shape::Cylinder { half_length, radius } = shape else { return None };
+    let (half, r) = (half_length.value(), radius.value());
+    let rubber = material.density == Material::RUBBER.density;
+    let bar = Shape::cuboid(DVec3::new(2.0 * half + 0.02, 1.7 * r, 0.16 * r));
+    (rubber && r > 0.5).then_some((bar, Paint { rgb: [214, 168, 46], metal: false }))
 }
 
 /// Loam's colour.

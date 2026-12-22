@@ -2,7 +2,7 @@
 //! game, to watch the soil and to time it.
 //!
 //! - **Benches** (`1` to `9`, and `0`): plates on the eight soils, one pressed, drawn back and pressed again beside Bekker's
-//!   pressure and one drawn along beside Janosi and Hanamoto's shear, both charted as they go (`chart`); the test-wheel vehicle round a loop on sand, loam, mud, peat and snow; a crawler excavator digging a trench on its own engine and oil; a dozer,
+//!   pressure and one drawn along beside Janosi and Hanamoto's shear, both charted as they go (`chart`); a tractor's driven tyre and a crawler's tracks tested on sand, loam, mud, peat and snow; a crawler excavator digging a trench on its own engine and oil; a dozer,
 //!   a plough and a ripper side by side; an outrigger and a mat under one load, and cut faces in sand and clay; one
 //!   of the monster scenes T1–T6; a cloudburst on heaps of sand, loam and clay, with a stream let out on top of each and
 //!   the ground's own water coming up in their pits; the
@@ -19,6 +19,8 @@
 //!   and in, `I` and `K` raise and lower the boom, `J` and `L` curl and open the bucket, `Y` and `H` drive ahead and back
 //!   and `B` and `N` turn. Any of them takes the levers; `G` gives them back to the operator, who tips what is in the
 //!   bucket, drives back to the trench and digs on.
+//!   Bench 2's testers go by their dials (`dials`): `I` and `K` put load on and take it off, `J` and `L` let air out of
+//!   the tyres and pump them up, `Y` and `H` raise and lower the slip they are driven at.
 //! - **Point and read:** the pointer over the ground reads that cell (soil, height, loose soil, wetness, remembered
 //!   pressure, water and snow), over a body its size, mass, speed and the forces on it.
 //! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
@@ -39,6 +41,7 @@
 mod arrows;
 mod benches;
 mod chart;
+mod dials;
 mod extent;
 mod follow;
 mod ground;

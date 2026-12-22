@@ -1107,6 +1107,9 @@ point-and-read on every cell/tool):
 2. **Bench 2 — Wheel & Track in Mud, Sand, Peat & Snow:** Driven test wheel (adjustable load, inflation pressure, slip)
    and crawler track making 4 consecutive passes across strips of sand, loam, 40% MC clay mud, peat and snow — showing
    multi-pass hardening, slip-sinkage, belly-out high-centring, and airing-down recovery.
+   As built (`docs/decisions.md` §820): a 650/65R38 on a 120 kW tractor's load and the excavator's two tracks, each on a
+   carriage that holds its speed, line and level and leaves it to sink, four passes a lane and then fresh ground beside
+   it; `I`/`K` load, `J`/`L` air, `Y`/`H` slip while they run, and each pass's sinkage, pull and efficiency on the panel.
 3. **Bench 3 — Excavator Trench & Spoil Heap:** Coupled hydraulic crawler excavator (`kn-net-fluid` + `kn-physics` +
    `kn-terrain`) with manual controls (its levers on keys, `G` back to the scripted dig cycle) excavating layered loam/clay/sand
    to bedrock, pouring ballistic streams onto a repose-angle spoil heap, and demonstrating sand caving vs vertical clay

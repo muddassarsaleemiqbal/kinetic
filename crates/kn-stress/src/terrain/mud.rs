@@ -280,21 +280,6 @@ pub(super) fn lane(world: &mut World, first: u32, z: f64) -> Vec<Vehicle> {
         .collect()
 }
 
-/// One vehicle numbered `id`, called `label`, round a loop along `z` with straights from `ends[0]` to `ends[1]` joined
-/// by half circles of `radius`, starting at the loop's first straight.
-pub(super) fn looping(
-    world: &mut World,
-    id: u32,
-    label: String,
-    z: f64,
-    ends: [f64; 2],
-    radius: f64,
-) -> Option<Vehicle> {
-    let mut v = vehicle(world, id, Lane { z, ends, radius }, 0.0)?;
-    v.label = label;
-    Some(v)
-}
-
 /// Scene T2 at scale `k`.
 #[must_use]
 pub fn scene(k: u32) -> Site {

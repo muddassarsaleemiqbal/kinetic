@@ -27,7 +27,7 @@ fn over(keys: &ButtonInput<KeyCode>, [plus, minus]: [KeyCode; 2]) -> f64 {
 
 /// Puts the bench's first digger's levers where the keys have them.
 pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, lab: Res<Lab>) {
-    let Some(cabs) = &lab.cabs else { return };
+    let Some(cabs) = lab.cabs() else { return };
     let taken = cabs.taken(0);
     if taken && keys.just_pressed(KeyCode::KeyG) {
         cabs.take(0, None);
