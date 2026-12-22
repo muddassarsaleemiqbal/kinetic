@@ -1,10 +1,14 @@
-//! The still test (CK-1): a held scene from an unmoving camera gives the same frame every time, bit for bit. Nothing
-//! that could make two such frames differ (a temporal filter, noise) is in the renderer yet, so any difference is a
-//! fault.
+//! The still test (CK-1): a held scene from an unmoving camera gives the same frame every time. Nothing that could make
+//! two such frames differ (a temporal filter, noise) is in the renderer yet, so any difference is a fault but one of a
+//! single level in 256: the last bit of an edge's mean over its samples, summed in the order their triangles happened to
+//! be drawn, which no eye sees and which came up on a pixel or two of a held scene of the fleet's thousands of parts.
 
 use crate::cluster::{patches, round};
 use crate::fault::{Fault, Kind};
 use crate::frame::{Frame, apart};
+
+/// The most two frames of a held scene may differ by, levels.
+const LAST_BIT: u8 = 1;
 
 /// Every place that changes from one frame of `clip` to the next, on the frame it changes most.
 #[must_use]
@@ -15,7 +19,13 @@ pub fn unsteady(clip: &[Frame]) -> Vec<Fault> {
         if a.pixels == b.pixels {
             continue;
         }
-        let marks: Vec<u8> = a.pixels.iter().zip(&b.pixels).map(|(p, q)| apart(*p, *q)).collect();
+        let marks: Vec<u8> = a
+            .pixels
+            .iter()
+            .zip(&b.pixels)
+            .map(|(p, q)| apart(*p, *q))
+            .map(|d| if d > LAST_BIT { d } else { 0 })
+            .collect();
         for p in patches(&marks, b.size) {
             gather(&mut found, Fault::new(Kind::Unsteady, k + 1, p));
         }

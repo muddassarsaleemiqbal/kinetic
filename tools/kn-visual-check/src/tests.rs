@@ -81,14 +81,16 @@ fn stripes_that_change_every_frame_boil_and_a_thing_that_appears_steps() {
 }
 
 #[test]
-fn a_held_scene_is_exact_and_a_black_speck_is_a_hole() {
+fn a_held_scene_stands_still_and_a_black_speck_is_a_hole() {
     let mut clip = vec![glide().remove(0); 6];
     assert_eq!((still::unsteady(&clip), hole::holes(&clip[0], 0)), (vec![], vec![]));
+    clip[3].pixels[20 * SIZE.0 + 70][1] += 1;
+    assert_eq!(still::unsteady(&clip), vec![]);
     clip[3].pixels[20 * SIZE.0 + 70][1] += 1;
     let found = still::unsteady(&clip);
     assert_eq!(
         found.iter().map(|f| (f.kind, f.pixels, f.levels, f.frames)).collect::<Vec<_>>(),
-        [(Kind::Unsteady, 1, 1, 2)]
+        [(Kind::Unsteady, 1, 2, 2)]
     );
     paint(&mut clip[0], (10.0, 50), (3.0, 3), [0; 3]);
     assert_eq!(hole::holes(&clip[0], 0).iter().map(|f| (f.kind, f.pixels)).collect::<Vec<_>>(), [(Kind::Hole, 9)]);

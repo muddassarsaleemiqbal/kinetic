@@ -9,8 +9,10 @@ use serde::Deserialize;
 
 use crate::film::AGAIN;
 
-/// How many pictures the count of what is drawn is taken over.
-const FEW: usize = 8;
+/// How many pictures the count of what is drawn is taken over: back past the last time the bench was built, with the
+/// pictures a slow machine draws beside. A digger's bench draws eleven more things once its first soil flies, twelve
+/// pictures on or thirteen, and a count over fewer took that for something left behind.
+const FEW: usize = 24;
 
 /// A line of its file, as `kn-look-check` writes it.
 #[derive(Deserialize)]
@@ -105,7 +107,8 @@ fn judge(lines: &[Line], planted: Option<&str>) -> Result<Inside, String> {
     // The last picture, and the one as long after the bench was first built again as the last is after the last time.
     let (times, between, settled) = AGAIN;
     let back = usize::try_from(times * (between + 2) + settled).unwrap_or(0);
-    // The least of a few pictures at each: a surface that is changing has its next mesh beside the one it wears.
+    // The least of those pictures at each: a surface that is changing has its next mesh beside the one it wears, and what
+    // a bench makes as it runs comes and goes, while what each building leaves behind is there in all of them.
     let least = |end: usize| {
         let few = counts.get(end.checked_sub(FEW)?..end)?;
         Some([0, 1, 2].map(|n| few.iter().filter_map(|c| c.get(n)).copied().min().unwrap_or(0)))

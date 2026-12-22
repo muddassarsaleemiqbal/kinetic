@@ -1,5 +1,6 @@
 //! The search for surfaces in one plane ([`crate::plane`]) over everything a held scene draws.
 
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_shell::Stage;
@@ -19,13 +20,35 @@ pub(crate) struct Searched(bool);
 struct Surface {
     triangles: Vec<(Triangle, [DVec3; 2])>,
     round: [DVec3; 2],
-    paint: AssetId<StandardMaterial>,
+    paint: usize,
+}
+
+/// The paints met so far, each number standing for one look: two materials made apart that say the same in every field
+/// look the same, and surfaces of one look may lie in one plane, since whichever is drawn over the other shows no
+/// difference (a wire's two spans of one colour, a shed's two walls at a corner).
+#[derive(Default)]
+struct Looks {
+    of: HashMap<AssetId<StandardMaterial>, usize>,
+    said: Vec<String>,
+}
+
+impl Looks {
+    fn number(&mut self, paint: &MeshMaterial3d<StandardMaterial>, paints: &Assets<StandardMaterial>) -> usize {
+        let said = &mut self.said;
+        *self.of.entry(paint.id()).or_insert_with(|| {
+            let look = paints.get(&paint.0).map_or_else(|| format!("{:?}", paint.id()), |m| format!("{m:?}"));
+            said.iter().position(|s| *s == look).unwrap_or_else(|| {
+                said.push(look);
+                said.len() - 1
+            })
+        })
+    }
 }
 
 /// What is drawn: its mesh, its paint, where, and whether it is shown.
 type Shown<'a> = (&'a Mesh3d, &'a MeshMaterial3d<StandardMaterial>, &'a GlobalTransform, &'a InheritedVisibility);
 
-fn surface((mesh, paint, at, shown): Shown, meshes: &Assets<Mesh>, stage: &Stage) -> Option<Surface> {
+fn surface((mesh, _, at, shown): Shown, paint: usize, meshes: &Assets<Mesh>, stage: &Stage) -> Option<Surface> {
     let mesh = meshes.get(&mesh.0).filter(|_| shown.get())?;
     let points: Vec<DVec3> = mesh::points(mesh).iter().map(|p| stage.lab(at.transform_point(Vec3::from(*p)))).collect();
     let triangles: Vec<_> = mesh::triangles(mesh)?
@@ -33,7 +56,7 @@ fn surface((mesh, paint, at, shown): Shown, meshes: &Assets<Mesh>, stage: &Stage
         .filter_map(|[a, b, c]| Some([*points.get(a)?, *points.get(b)?, *points.get(c)?]))
         .map(|t| (t, bounds(&t)))
         .collect();
-    Some(Surface { triangles, round: bounds(&points), paint: paint.id() })
+    Some(Surface { triangles, round: bounds(&points), paint })
 }
 
 /// The part of `s` within `other`'s box.
@@ -46,7 +69,7 @@ pub(crate) fn planes(
     time: Res<Time<Virtual>>,
     mut searched: ResMut<Searched>,
     mut book: ResMut<Book>,
-    meshes: Res<Assets<Mesh>>,
+    (meshes, paints): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
     stage: Res<Stage>,
     drawn: Query<Shown>,
 ) {
@@ -57,7 +80,9 @@ pub(crate) fn planes(
     if core::mem::replace(&mut searched.0, true) {
         return;
     }
-    let mut all: Vec<Surface> = drawn.iter().filter_map(|s| surface(s, &meshes, &stage)).collect();
+    let mut looks = Looks::default();
+    let mut all: Vec<Surface> =
+        drawn.iter().filter_map(|s| surface(s, looks.number(s.1, &paints), &meshes, &stage)).collect();
     let west = |s: &Surface| s.round[0].x;
     all.sort_by(|a, b| west(a).total_cmp(&west(b)));
     let mut left = MOST;

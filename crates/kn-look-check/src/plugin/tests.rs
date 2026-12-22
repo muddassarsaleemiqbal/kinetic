@@ -36,7 +36,7 @@ fn found(name: &str, fill: impl Fn(&mut World)) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A box of `size` with its own paint, shown.
+/// A box of `size` with a paint made for it alone, white as every other, shown.
 fn slab(world: &mut World, size: Vec3) -> (Mesh3d, MeshMaterial3d<StandardMaterial>, InheritedVisibility) {
     let mesh = world.resource_mut::<Assets<Mesh>>().add(Cuboid::from_size(size));
     let paint = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::default());
@@ -66,12 +66,19 @@ fn a_mesh_nothing_placed_a_broken_one_and_two_in_one_plane_are_found() {
         world.spawn((slab, Placed::at(DVec3::ZERO)));
     });
     assert!(broken.iter().any(|(check, what)| check == "CK-3" && what.contains("without area")), "{broken:?}");
-    let fighting = found("fighting", |world| {
-        for x in [0.0, 0.4] {
-            let slab = slab(world, Vec3::ONE);
-            world.spawn((slab, Placed::at(DVec3::X * x)));
-        }
-    });
+    let two = |name: &str, colours: [Color; 2]| {
+        found(name, |world| {
+            for (x, base_color) in [0.0, 0.4].into_iter().zip(colours) {
+                let (mesh, _, shown) = slab(world, Vec3::ONE);
+                let mut paints = world.resource_mut::<Assets<StandardMaterial>>();
+                let paint = MeshMaterial3d(paints.add(StandardMaterial { base_color, ..default() }));
+                world.spawn((mesh, paint, shown, Placed::at(DVec3::X * x)));
+            }
+        })
+    };
+    // Two paints made apart that look the same show no difference, whichever is on top.
+    assert_eq!(two("alike", [Color::WHITE; 2]), []);
+    let fighting = two("fighting", [Color::WHITE, Color::BLACK]);
     // Their tops, bottoms, fronts and backs.
     assert!(
         matches!(fighting.as_slice(), [(check, what)] if check == "CK-5" && what.contains("2.4000")),
