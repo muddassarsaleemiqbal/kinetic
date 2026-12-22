@@ -24347,3 +24347,23 @@ The freight train and the tank wagons of the stress scenes brake through it. Not
 measured about 500 on the tread and benches 380 in the middle of the rim, and a cast-iron one's to 413, cooler in the
 ratio the benches found. The empty wagon on a wet rail, levered as if full, locks and grinds 79 mm flats; changed over it
 stops as short on round wheels, its brakes taking 99 % of its energy.
+
+## 742. A switch thrown by its machine (`rail.md` §6.2) (2026-12-22)
+
+**Context.** A switch was where a test said it was. Nothing in the world threw one, so nothing could go wrong with throwing
+it.
+
+**Decision.** `PointMachine` drives a bar through a clutch from the shaft of any motor in an electrical network. The bar
+unlocks the blades, draws them across and locks them, 150 mm in a 220 mm travel, and sets the network's `SwitchState` as
+it goes: `Moving` until they are home. The motor, the clutch and the blades are solved together in the step, implicitly in
+the motor's fall with speed. Its contacts prove it (`proved`) with the bar at its end and the blades whole, and `feed`
+says which way its circuits should drive it, or not at all once proved or after ten seconds.
+
+The figures are a Siemens S 700 K's: 5 s and 5.5 kN, 8 A starting and 2 A running (a thesis at METU compares eleven
+machines). Its gears' losses, its rotor and the blades' drag, 2 to 3 kN greased, are estimates.
+
+What goes wrong comes out of that. A stone in the blades stops the bar where it lies, the clutch slips, the switch stays
+half thrown and the next train is derailed at it. Blades rusted past what the clutch holds don't move. Bent ones move and
+are never proved. Not built: the machine that lets a trailing train push its blades over.
+
+**Test.** Fed from 60 lead-acid cells through a bridge of four contacts it goes over in 4.5 s and back in 4.5.

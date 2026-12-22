@@ -326,6 +326,8 @@ record at a `TrackNode` linking one trunk edge (`Toe`) to two diverging edges (`
     (reported, `Wheelset::picked_nose`; the fall after it is the derailment's), and the check rail is a one-sided
     rigid row on the back of the other wheel's flange, holding the wheelset's shift towards the gap to
     `c − (G − B_b) / 2`.
+- **As built, the point machine** (`decisions.md` §742): `PointMachine`, on any motor of an electrical network, throws,
+  locks and proves the blades; a stone stops them half way.
 - **As built, the blades** (`decisions.md` §640): from where the two routes' rails stand 104.5 mm apart, a rail's head and
   a flange, up to the toe, blades locked against a trailing wheelset push it with 60 kN against its stock rail, away
   from the leg they are set for. `Wheelset::wear_track` then leaves the switch `Damaged`. A wheelset that meets half

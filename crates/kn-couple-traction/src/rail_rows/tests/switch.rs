@@ -8,7 +8,7 @@ use kn_units::{Meters, Radians, RadiansPerMeter};
 use super::climb::table;
 use super::wagon::{START, Wagon, placed};
 
-const LEG: f64 = 40.0;
+pub const LEG: f64 = 40.0;
 
 fn edge(network: &mut Network, start: (f64, f64, f64), piece: Piece) -> EdgeId {
     let pose = Place { x: Meters::new(start.0), z: Meters::new(start.1), heading: Radians::new(start.2) };
@@ -18,7 +18,7 @@ fn edge(network: &mut Network, start: (f64, f64, f64), piece: Piece) -> EdgeId {
 
 /// A straight run along `+x` through a turnout at `x = 40`, its normal leg the first 40 m, its toe leading on, and its
 /// 190 m reverse leg curving away backwards from the toe towards `+z`.
-fn trailing(state: SwitchState) -> (Network, EdgeId, EdgeId, SwitchId) {
+pub fn trailing(state: SwitchState) -> (Network, EdgeId, EdgeId, SwitchId) {
     let mut network = Network::new();
     let normal = edge(&mut network, (0.0, 0.0, 0.0), Piece::Line { length: Meters::new(LEG) });
     let on = edge(&mut network, (LEG, 0.0, 0.0), Piece::Line { length: Meters::new(80.0) });
@@ -71,9 +71,8 @@ fn running_through_bends_the_blades() {
     assert!(held > 40e3 && held < 80e3, "{held}");
 }
 
-/// Met from its toe with the blades bent, the switch gives neither wheelset a rail to follow.
-#[test]
-fn bent_blades_derail_a_wagon_at_the_toe() {
+/// A straight approach to the toe of a turnout at `x = 40`, its normal leg straight on, its reverse a 190 m curve.
+pub fn facing() -> (Network, EdgeId, SwitchId) {
     let mut network = Network::new();
     let approach = edge(&mut network, (0.0, 0.0, 0.0), Piece::Line { length: Meters::new(LEG) });
     let normal = edge(&mut network, (LEG, 0.0, 0.0), Piece::Line { length: Meters::new(40.0) });
@@ -81,6 +80,13 @@ fn bent_blades_derail_a_wagon_at_the_toe() {
     let reverse = edge(&mut network, (LEG, 0.0, 0.0), arc);
     let at = |edge, end| EdgeEnd { edge, end };
     let switch = network.turnout(at(approach, End::Finish), at(normal, End::Start), at(reverse, End::Start));
+    (network, approach, switch)
+}
+
+/// Met from its toe with the blades bent, the switch gives neither wheelset a rail to follow.
+#[test]
+fn bent_blades_derail_a_wagon_at_the_toe() {
+    let (mut network, approach, switch) = facing();
     network.damage(switch);
     let mut w = placed(table(), (network, approach), (0.0, 0.0), 8.0, Railhead::Dry);
     while w.along() < LEG - 4.0 {

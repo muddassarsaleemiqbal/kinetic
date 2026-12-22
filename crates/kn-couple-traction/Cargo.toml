@@ -27,6 +27,7 @@ serde.workspace = true
 
 [dev-dependencies]
 kn-align.workspace = true
+kn-net-dc.workspace = true
 
 [lints]
 workspace = true
