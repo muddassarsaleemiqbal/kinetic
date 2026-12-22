@@ -22462,3 +22462,27 @@ seconds and an engine of 500 N·m has 150 to pull with at 400 °C. Second rammed
 
 **Left.** The same change through its ring is made, and turns the engine to 4,600 rpm where it is rated for 2,200: nothing in `kn-engine` breaks from that yet. The dogs do not
 wear or grind, so a clash has no noise beyond its number. The powershift, the dual-clutch and the compound boxes have no teeth yet.
+
+## 596. A row's force moves a machine whole where the machine moves by its end rate (`kn-constraint`, found by plan 1.19) (2026-12-22)
+
+**Context.** The dozer's new hydrostatic drive took 25 to 30 % more from its engine than its pumps' pressures explained,
+and on a stand, a 107 kg m² sprocket turned by its motor's oil against a 15 kN m brake, the network read 83.7 bar where
+15 kN m needs 90.0. The brake's row was the cause. A steady force on a row (a brake at its cap, a damper, a tyre's or a
+track's tread) gives half its impulse in the biased pass, which moves the positions, and the rest in the relaxing pass:
+the trapezoid rule, right for a tree the free motion moves by the mean of its rates. A tree that a compliant coupling (a
+network's port groups, §133) or a stiff line (§542) acts on has been moved by its end rate instead since §138. There the
+oil's push moved the shaft whole and the brake's only half, so the shaft turned `½ T h / I` too far each step: it read
+1.62 rad/s and turned at 1.87. The network is told how far the shaft turned, so its pressure fell by what that took, and
+the lighter the shaft the worse.
+
+**Decision.** A row whose sides are all on such trees (or still) gives its whole impulse in the biased pass, backward
+Euler's, for every kind that halved it: a bounded row and a tool's resistance at their caps, a crush zone, a spring or
+damper, a series tread. A row between such a tree and one that moves by its mean rate keeps the halves, since no share
+suits both.
+
+**Effect.** Two rotors driven through a coupling against a brake, a drag or a sliding tread stay at 5 rad/s and turn by
+just that, to 1e-9; before they turned at 5.077. The stand reads 90.0 bar for its 15 kN m, its engine gives what its
+pumps take within 0.1 %, and the dozer turning on its tracks takes 38 kN m a sprocket where it took 19: its tracks'
+shear now reaches it whole. Every oil-driven machine with a brake, a tread or a tool on it changes a little.
+
+**Left.** A row between a tree of each kind (an engine in one tree with a flexible coupling to a pump in another).

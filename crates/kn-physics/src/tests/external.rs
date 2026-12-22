@@ -438,3 +438,53 @@ fn a_held_cubes_push_is_its_weight_where_it_is_held() {
     assert!(pushes[0].body == body && (pushes[0].point - point).length() < 1e-6, "{pushes:?}");
     assert!((pushes[0].force - DVec3::Y * weight).length() < 1e-6 * weight, "{pushes:?} against {weight}");
 }
+
+/// Two rotors at 5 rad/s, each driven through a compliant coupling as a hydraulic motor drives its shaft (`T − d (ω − 5)`)
+/// against a row that takes `T` at 5 rad/s: a brake at its cap, a viscous drag, a tread sliding at its cap. Each stays at
+/// 5 rad/s and turns by just that a step, so the shaft moves the oil its rate says. Before the rows gave trees that move
+/// by their end rates their whole impulse in the biased pass, each turned at 5.077 rad/s with these numbers, `½ T h / I`
+/// over `1 + d h / I` faster than it read. To 1e-9.
+#[test]
+fn a_shaft_driven_by_oil_against_a_load_turns_at_the_rate_it_reads() {
+    let (.., i) = rotors([5.0; 2]);
+    let h = Settings::default().step.value();
+    let (torque, d) = (0.2 * i / h, 0.3 * i / h);
+    let loads = [
+        ExternalKind::Bounded { cap: torque, slope: 0.0, rate: 0.0 },
+        ExternalKind::Compliant {
+            stiffness: 0.0,
+            damping: torque / 5.0,
+            position: 0.0,
+            least: f64::NEG_INFINITY,
+            most: f64::INFINITY,
+        },
+        ExternalKind::Series {
+            stiffness: 1e3 * torque,
+            damping: 0.0,
+            deflection: 0.0,
+            tread: 1.0 / torque,
+            drift: 0.0,
+            cap: torque,
+        },
+    ];
+    for load in loads {
+        let (mut w, joints, _) = rotors([5.0; 2]);
+        for joint in joints {
+            w.add_external_row(&[RowSide::Joint { joint, j: DVec3::X }], load).unwrap();
+        }
+        let oil = w.add_compliant_coupling(&joints).unwrap();
+        let rows = [vec![(0, 1.0)], vec![(1, 1.0)]];
+        w.set_compliant_coupling(oil, &rows, &[1.0 / d, 0.0, 0.0, 1.0 / d], &[5.0 + torque / d; 2]);
+        let angle = |w: &World| match w.joint_motion(joints[0]) {
+            Some(JointMotion::Turning { angle, .. }) => angle.value(),
+            _ => panic!("not a hinge"),
+        };
+        for _ in 0..200 {
+            w.step();
+        }
+        let before = angle(&w);
+        w.step();
+        let (reads, turned) = (rate(&w, joints[0]), (angle(&w) - before) / h);
+        assert!((reads - 5.0).abs() < 1e-9 && (turned - 5.0).abs() < 1e-9, "{load:?}: reads {reads}, turns {turned}");
+    }
+}

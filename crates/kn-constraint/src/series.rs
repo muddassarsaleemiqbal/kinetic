@@ -82,12 +82,16 @@ pub(crate) fn terms(carcass: Carcass, at: At, h: f64, v: f64, relaxing: bool) ->
     // The tread's own slip: with the rim still it slips at `drift`, so the force it carries is `c_s` times that.
     let b = carcass_b - drift;
     let soft = carcass_soft + kn_math::det::max(tread, 0.0) / h;
+    let true_rate = v + (at.c - at.start) / h;
     if relaxing {
         return Terms { r: v + b, lo: -most, hi: most, soft };
     }
+    if at.whole {
+        // Biased, on sides that move by their end rates: the whole of it, and that rate the end's.
+        return Terms { r: true_rate + b, lo: -most, hi: most, soft };
+    }
     // Biased: half the substep's impulse of the end force `F₁`, with the end rate `u₁ = 2 u − u₀`, `u` the true (mean)
     // rate and `u₀` the rate at the substep's start: `(2 u − u₀) + 2 γ λ_b + b = 0`, halved.
-    let true_rate = v + (at.c - at.start) / h;
     Terms { r: true_rate + 0.5 * (b - at.was), lo: -0.5 * most, hi: 0.5 * most, soft }
 }
 
@@ -96,7 +100,8 @@ pub(crate) fn terms(carcass: Carcass, at: At, h: f64, v: f64, relaxing: bool) ->
 pub(crate) struct Carried {
     /// The row, by its index among the externals.
     pub(crate) row: usize,
-    /// The impulse of the end force the positions move under, twice the biased pass's.
+    /// The impulse of the end force the positions move under: twice the biased pass's, or that whole on sides that
+    /// move by their end rates.
     pub(crate) end: f64,
     /// The free motion's curvature along the row (`At::curve`).
     pub(crate) curve: f64,

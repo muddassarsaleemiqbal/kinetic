@@ -34,6 +34,13 @@
 //! - **Series**: a tangential contact's carcass spring and damper in series with its tread's damper, bounded, and
 //!   two of them sharing one friction ellipse (`series.rs`).
 //!
+//! **A side that moves by its end rate.** The halves above are the trapezoid rule's: the free motion moves a tree by the
+//! mean of its rates, so a steady force that the biased pass gave whole would move it twice as far as it should. A tree
+//! that a compliant coupling or a stiff drive line acts on moves by its end rate instead (`substep.rs`,
+//! `Scene::mark_by_end_rate`), and there the biased pass must give the whole impulse, backward Euler's, or the row's
+//! force is missing from half the travel: a sprocket turned by its motor's oil against its track read 1.62 rad/s, and
+//! turned at 1.87 ([`Scene::moves_whole`]).
+//!
 //! A rate (Bounded's, OneWay's, a damper's) is the row's true rate while biased, `J v` and the free motion's travel
 //! beyond `h J v`, which is what moves the positions (a body held still under gravity reads still), and `J v` alone
 //! while relaxing, the velocity kept.
@@ -60,7 +67,9 @@ impl Scene<'_> {
         let c = base(e.kind) + e.moved;
         let lambda = if e.lambda_step > 0.0 { e.lambda * h / e.lambda_step } else { 0.0 };
         // Held at its cap over the last substep (`store_external`), or new, with no substep yet to say.
-        let saturated = matches!(e.kind, ExternalKind::Bounded { .. } | ExternalKind::Resist { .. })
+        let whole = self.moves_whole(&sides);
+        let saturated = !whole
+            && matches!(e.kind, ExternalKind::Bounded { .. } | ExternalKind::Resist { .. })
             && (e.lambda_step <= 0.0 || e.saturated);
         let held = self.held_external(ei, &sides, h);
         let mut row = Row {
@@ -73,6 +82,7 @@ impl Scene<'_> {
                 end: None,
                 saturated,
                 mean: e.mean,
+                whole,
                 partner: e.partner,
                 coulomb: e.coulomb,
                 hold: false,
@@ -99,9 +109,22 @@ impl Scene<'_> {
         }
         if let Kind::External { was: w, curve, .. } = &mut row.kind {
             *w = was;
-            *curve = bend;
+            // A side that moves by its end rate travels just what that rate says.
+            *curve = if whole { 0.0 } else { bend };
         }
         rows.push(row);
+    }
+
+    /// Whether everything a row moves is on trees that this substep moves by their end rates
+    /// (`Scene::mark_by_end_rate`): its impulse then moves them whole. Where one side does and another moves by its mean
+    /// rate, no share suits both, and the row keeps the halves.
+    fn moves_whole(&self, sides: &[Side; 3]) -> bool {
+        let ends = |tree: &usize| self.lone.end_trees.binary_search(tree).is_ok();
+        !self.lone.end_trees.is_empty()
+            && sides.iter().all(|s| match s {
+                Side::Still => true,
+                Side::Body { tree, .. } | Side::Dof { tree, .. } => ends(tree),
+            })
     }
 
     /// A row's free motion this substep: how far its sides on trees that hold forces moved along it (the first), its
@@ -264,16 +287,21 @@ impl Scene<'_> {
                 if let Some(e) = self.externals.get_mut(ei) {
                     e.moved += h * rate;
                     if matches!(e.kind, ExternalKind::Series { .. }) {
-                        let curve = if let Kind::External { curve, .. } = row.kind { curve } else { 0.0 };
+                        let (curve, whole) = match row.kind {
+                            Kind::External { curve, whole, .. } => (curve, whole),
+                            _ => (0.0, false),
+                        };
                         carried.push(crate::series::Carried {
                             row: ei,
-                            end: 2.0 * row.lambda,
+                            end: if whole { row.lambda } else { 2.0 * row.lambda },
                             curve,
                             travel: h * rate,
                         });
                     }
                     let at_end = base(e.kind) + e.moved;
-                    if let Kind::External { kind, start, was, curve, end, saturated, mean, hold, .. } = &mut row.kind {
+                    if let Kind::External { kind, start, was, curve, end, saturated, mean, whole, hold, .. } =
+                        &mut row.kind
+                    {
                         *end = Some(at_end);
                         let at = At {
                             c: row.c,
@@ -283,6 +311,7 @@ impl Scene<'_> {
                             end: None,
                             saturated: *saturated,
                             mean: *mean,
+                            whole: *whole,
                         };
                         let v = if h > 0.0 { rate - (row.c - *start) / h } else { rate };
                         *hold = on_coordinates && holds_in_projection(*kind, at, row.lambda, h, v);
@@ -414,7 +443,7 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
                 // compliant row's does (the trapezoid rule, `C₁ = C₀ + h (u₀ + u₁) / 2`). Given whole in the biased
                 // pass, it moved them as if it had pushed for twice the substep, and a cube pushed past the force
                 // crept, or stood still while its velocity grew.
-                rigid(v + kn_math::det::max(c, 0.0) / h, 0.0, 0.5 * most)
+                rigid(v + kn_math::det::max(c, 0.0) / h, 0.0, if at.whole { most } else { 0.5 * most })
             } else {
                 rigid(v + one_sided(c + stroke), 0.0, f64::INFINITY)
             }
@@ -448,6 +477,15 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
                 let push = (-h * stiffness * end).clamp(h * least, h * most);
                 return rigid(v, push, push);
             }
+            if at.whole {
+                // Biased, on sides that move by their end rates: backward Euler, `λ = −h (k C₀ + (h k + c) u₁)`.
+                return Terms {
+                    r: true_rate + stiffness * at.start / s,
+                    lo: h * least,
+                    hi: h * most,
+                    soft: 1.0 / (h * s),
+                };
+            }
             // Biased, moving the positions as the free motion moves them under a steady force, by the mean of the start
             // and end rates (`At`): `C₁ = C₀ + h u`, `u = (u₀ + u₁) / 2` the true rate, and half the substep's impulse
             // of `F = −k C₁ − c u₁`, the other half the relaxing pass's. So `λ = −(h / 2)(k C₀ − c u₀ + (h k + 2 c) u)`.
@@ -475,6 +513,9 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
 fn averaged((k, c): (f64, f64), (least, most): (f64, f64), at: At, h: f64, (v, rate): (f64, f64)) -> Terms {
     if let Some(end) = at.end {
         let (force, _) = path_mean((-k * at.start, -k * end), (least, most));
+        if c > 0.0 && at.whole {
+            return Terms { r: v - force / c, lo: h * least, hi: h * most, soft: 1.0 / (h * c) };
+        }
         if c > 0.0 {
             return Terms { r: v + at.was - 2.0 * force / c, lo: h * least, hi: h * most, soft: 2.0 / (h * c) };
         }
@@ -482,10 +523,12 @@ fn averaged((k, c): (f64, f64), (least, most): (f64, f64), at: At, h: f64, (v, r
     }
     let (force, share) = path_mean((-k * at.start, -k * (at.start + h * rate)), (least, most));
     let s = h * k * share + c;
+    // The whole substep's impulse on sides that move by their end rates, whose mean rate that is; else half.
+    let part = if at.whole { 1.0 } else { 0.5 };
     if s <= 0.0 {
-        return Terms { r: rate, lo: 0.5 * h * force, hi: 0.5 * h * force, soft: 0.0 };
+        return Terms { r: rate, lo: part * h * force, hi: part * h * force, soft: 0.0 };
     }
-    Terms { r: (c * rate - force) / s, lo: 0.5 * h * least, hi: 0.5 * h * most, soft: 2.0 / (h * s) }
+    Terms { r: (c * rate - force) / s, lo: part * h * least, hi: part * h * most, soft: 1.0 / (part * h * s) }
 }
 
 /// The mean of a force held within `least` and `most` as its unheld value goes evenly from `a` to `b`, and that mean's
@@ -539,6 +582,8 @@ pub(crate) struct At {
     pub(crate) saturated: bool,
     /// Whether a compliant row's force is its mean over the substep (`averaged`).
     pub(crate) mean: bool,
+    /// Whether its sides move by their end rates (`Scene::moves_whole`).
+    pub(crate) whole: bool,
 }
 
 /// A kind's gap or position as set (0 for one that holds neither).

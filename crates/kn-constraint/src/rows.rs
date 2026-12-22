@@ -99,6 +99,9 @@ pub(crate) enum Kind {
         saturated: bool,
         /// Whether a compliant row's force is its mean over the substep (`ExternalEntry::mean`).
         mean: bool,
+        /// Whether its sides move by their end rates, so the biased pass gives its whole impulse (`external.rs`,
+        /// `Scene::moves_whole`).
+        whole: bool,
         /// A series row's partner, by external index, whose force shares its friction ellipse (`series.rs`).
         partner: Option<usize>,
         /// A bounded or series row's Coulomb law on another row (`block/coulomb.rs`).

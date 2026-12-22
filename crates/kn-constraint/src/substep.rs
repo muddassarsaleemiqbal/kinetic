@@ -247,6 +247,7 @@ impl Scene<'_> {
     /// stop beside a sticking pivot's dry friction (`project.rs`, held where its velocity takes it from the substep's
     /// start) left the projection a conflict, and the loop joint between them opened 5 mm.
     fn mark_by_end_rate(&mut self, h: f64) {
+        self.lone.end_trees.clear();
         let mut marked = vec![false; self.trees.len()];
         let tree_of = |joint: usize| match self.joints.get(joint).map(|j| j.place) {
             Some(JointPlace::Tree { tree, .. }) => Some(tree),
@@ -299,6 +300,7 @@ impl Scene<'_> {
             }
         }
         for (tree, _) in marked.iter().enumerate().filter(|&(_, &m)| m) {
+            self.lone.end_trees.push(tree);
             if let Some(t) = self.trees.get_mut(tree) {
                 for l in &mut t.links {
                     l.rk.by_end_rate = true;

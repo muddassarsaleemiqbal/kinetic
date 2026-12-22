@@ -216,9 +216,9 @@ impl Part<'_> {
                 Some(pull) => rigid(v, pull, pull),
                 None => Terms { r: v + self.rope_target(row, beta) / h, lo: 0.0, hi: f64::INFINITY, soft: gamma },
             },
-            Kind::External { kind, start, was, curve, end, saturated, mean, .. } => {
+            Kind::External { kind, start, was, curve, end, saturated, mean, whole, .. } => {
                 let end = end.filter(|_| relaxing);
-                let at = crate::external::At { c: row.c, start, was, curve, end, saturated, mean };
+                let at = crate::external::At { c: row.c, start, was, curve, end, saturated, mean, whole };
                 crate::external::external_terms(kind, at, row.lambda, h, v, relaxing)
             }
             // A damper about its target rate, the same in both passes; its compliance across the coupling's rows is

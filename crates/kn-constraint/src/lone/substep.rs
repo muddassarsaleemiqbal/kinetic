@@ -56,6 +56,8 @@ pub struct Lone {
     pub(crate) shared: Vec<usize>,
     /// The awake trees the general solver integrates (every awake tree that is not packed).
     pub general_trees: Vec<usize>,
+    /// Those of them whose joints this substep moves by their end rates (`substep.rs`, `Scene::mark_by_end_rate`), sorted.
+    pub(crate) end_trees: Vec<usize>,
     /// Simple 2-body point-to-point ropes solved inside the packed solver.
     pub(crate) ropes: Vec<super::ropes::LoneRope>,
     /// Ropes left to the general solver (multi-span, drums/sheaves, or touching general trees).
