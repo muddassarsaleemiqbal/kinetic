@@ -3,7 +3,8 @@
 //! clears it, a wheel packs it, the wind drifts it), so where a cell no longer lies as the feed left it, it takes only
 //! what the weather's pack did since: the snow that fell, at a fresh density, and the settling, where it is no denser than the
 //! pack; and in a thaw it loses as much mass as the pack lost. So a ploughed cell fills as fresh snow falls, and a packed
-//! one thaws last. The weather's map runs east and north from its south-west corner; the terrain's x runs east and its z
+//! one thaws last. What melts runs onto the ground under it, and a bank a blade threw up melts too, from its top: as fast as the
+//! pack does, or once that is gone at [`DEGREE_DAY`] for each degree the air is over freezing. The weather's map runs east and north from its south-west corner; the terrain's x runs east and its z
 //! south, so the corner's place on the terrain places the two maps on each other.
 
 use std::collections::BTreeMap;
@@ -17,6 +18,13 @@ use kn_weather_surface::Road;
 use kn_weather_surface::snow::fresh_density;
 
 use crate::roads::Roads;
+use crate::terrain::whole;
+
+/// How fast snow melts for each kelvin the air is over freezing, kg/(m²·s·K): 4 mm a day, amid the 2.5 to 5.5 measured on
+/// seasonal snow (R. Hock, "Temperature index melt modelling in mountain areas", *J. Hydrology* 282, 2003, table 1).
+const DEGREE_DAY: f64 = 4.0 / 86_400.0;
+/// Water's freezing point, K.
+const FREEZING: f64 = 273.15;
 
 /// Lays the weather's snow and road film into the terrain.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -27,13 +35,16 @@ pub struct Feed {
     roads: Roads,
     /// The pack last laid into each patch.
     laid: BTreeMap<PatchKey, SnowCover>,
+    /// When it last laid the weather.
+    #[serde(default)]
+    clock: Option<Seconds>,
 }
 
 impl Feed {
     /// A feed for a weather map whose south-west corner lies at the terrain's (`x`, `z`), its roads `road`.
     #[must_use]
     pub fn new(x: Meters, z: Meters, road: Road) -> Self {
-        Self { corner: (x, z), roads: Roads::new(road), laid: BTreeMap::new() }
+        Self { corner: (x, z), roads: Roads::new(road), laid: BTreeMap::new(), clock: None }
     }
 
     /// The weather map's (east, north) of the terrain's (`x`, `z`).
@@ -45,6 +56,9 @@ impl Feed {
     /// Steps the roads to `now` and lays `weather` as it stands into every loaded patch of `terrain`.
     pub fn lay(&mut self, weather: &WeatherWorld, now: Seconds, terrain: &mut Terrain) {
         self.roads.step(weather, now);
+        let dt = self.clock.map_or(0.0, |before| (now.value() - before.value()).max(0.0));
+        self.clock = Some(now);
+        let mut thaws = Vec::new();
         terrain.lay_weather(|key, patch| {
             let centre = key.origin();
             let half = 0.5 * f64::from(u32::try_from(PATCH_CELLS).unwrap_or(32));
@@ -53,12 +67,22 @@ impl Feed {
             let (east, north) = self.place(x, z);
             if let Some(sample) = weather.weather(east, north) {
                 let cover = weather.cover(east, north).unwrap_or_default();
+                let melting = cover.melting.value().max(0.0) * dt;
+                wet(key, patch, melting);
                 self.lay_snow(key, patch, &cover, sample.temperature);
+                let warm = (sample.temperature.value() - FREEZING).max(0.0);
+                let bank = melting.max(DEGREE_DAY * warm * dt);
+                if bank > 0.0 {
+                    thaws.push((key, KilogramsPerSquareMeter::new(bank)));
+                }
             }
             if let Some(film) = self.roads.film(weather, east, north) {
                 patch.set_road(film);
             }
         });
+        for (key, melt) in thaws {
+            terrain.thaw(key, melt);
+        }
     }
 
     /// Lays one weather cell's snow in `cover`, under air at `air`, into the patch at `key`.
@@ -92,6 +116,24 @@ impl Feed {
     /// Takes back the record [`Self::laid`] gave.
     pub fn restore(&mut self, laid: BTreeMap<PatchKey, SnowCover>) {
         self.laid = laid;
+    }
+}
+
+/// Stands what `melted`, kg/m², of the snow in `patch` on the ground under it, no more than lay on each cell.
+fn wet(key: PatchKey, patch: &mut FinePatch, melted: f64) {
+    if melted <= 0.0 {
+        return;
+    }
+    let origin = key.origin();
+    for cell in
+        (0..PATCH_CELLS).flat_map(|dz| (0..PATCH_CELLS).map(move |dx| CellPos::new(origin.x + dx, origin.z + dz)))
+    {
+        let lost = patch.snow(cell).map_or(0.0, |c| c.mass().value()).min(melted);
+        if lost > 0.0 {
+            // A kilogram on a square metre stands a millimetre deep.
+            let water = u32::try_from(whole(lost * 1e6)).unwrap_or(u32::MAX);
+            patch.set_puddle_nm(cell, patch.puddle_nm(cell).unwrap_or(0).saturating_add(water));
+        }
     }
 }
 

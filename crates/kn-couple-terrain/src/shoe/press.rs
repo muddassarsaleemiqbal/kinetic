@@ -38,7 +38,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
 use kn_terrain::{
     Commit, compaction_ahead, firm_beside, ground_ahead, plane_rut_edits, remembered_on, rim_rut_edits, rut_floor,
-    sample,
+    sample, snow_ahead,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
@@ -391,7 +391,9 @@ impl Shoe {
         // The ground ahead is pressed from its own datum to the hill at the lowest point's depth: each point across the
         // contact to the hill over its own cell.
         let to = |cell: CellPos, _| Meters::new(low.y + lie.rise(middle(cell) - low));
-        let resist = compaction_ahead(ground, &onto, Meters::new(self.width), to).value();
+        let width = Meters::new(self.width);
+        let resist = compaction_ahead(ground, &onto, width, to).value()
+            + snow_ahead(ground, onto.map(|(cell, _)| cell), width).value();
         self.found = Some((found, patch));
         let side = |force: DVec3, moment: DVec3| [RowSide::Body { body: self.body, force, point: at, moment }];
         let [support, sideways, along] = self.rows;

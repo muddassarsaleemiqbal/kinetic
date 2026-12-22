@@ -23213,3 +23213,14 @@ Left: no scene's machine carries an aftertreatment line yet; the late fuel is no
   that comes in runs to one side and takes it over as surely, so the third also has its cargo stowed low. It lolls at 10.7°
   (10° by hand) with 7 m³ aboard, and Enter opens its hatches. A hull with no list and a level sea is balanced on a knife edge, so each starts with a hundredth of a radian of
   roll. The water's payload made the bench more symmetric than the forces it replaced, whose rounding had tipped it.
+
+## 630. Tracks pay for the snow they tread, and a thaw melts banks and wets the ground (2026-12-22, `terrain.md` §3.6, plan 1.32)
+
+- **`kn_terrain::snow_ahead`** is the tyre's drag in the weather's cover (§561), moved to where every contact reads its ground. A track's shoe and
+  a rigid wheel now meet it on top of the soil's compaction; what follows in the track pays nothing, as before.
+- **What melts stays:** the pack's melt was lost to the ground and only wetted the roads. It now stands on the cell it lay on, from
+  where the terrain's own weather soaks it in or dries it.
+- **A bank thrown up by a blade is loose soil,** which the weather's pack knows nothing of. It melts at the pack's rate while there is one and
+  otherwise by the degree-day, 4 mm a day per kelvin (Hock 2003 has 2.5 to 5.5 on seasonal snow), off each cell's top. Its steep
+  sides, which catch more sun and wind, are not counted.
+- **Left:** a tyre still stands on the ground under its track of 27 mm, and suspended snow is still not counted.

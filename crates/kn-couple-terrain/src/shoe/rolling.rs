@@ -4,8 +4,8 @@ use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, RowSide, Settings, Shape, World};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{Footing, SoilKind, capacity, wetted};
-use kn_terrain_world::{CellPos, GRAVITY, MacroMap, Strata, UNIT};
-use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, PascalsPerMeter, Radians, Seconds};
+use kn_terrain_world::{CellPos, GRAVITY, MacroMap, PatchKey, SnowCover, Strata, UNIT};
+use kn_units::{KilogramsPerCubicMeter, KilogramsPerSquareMeter, Meters, Pascals, PascalsPerMeter, Radians, Seconds};
 
 use super::Shoe;
 
@@ -103,6 +103,32 @@ fn a_rigid_wheel_sinks_and_resists_as_bekker_says_and_its_follower_rides_in_the_
     assert!(follower.abs() < 0.02 * drive, "follower's drive {follower} against {drive}");
     let world = terrain.world();
     assert_eq!(Some(world.total()), world.dug());
+}
+
+/// Through 150 mm of snow at 100 kg/m³ the leader treads it to 27 mm at 550 and meets, on top of the loam's resistance,
+/// Bekker's work of the 123 mm it falls, `b k z^2.5 / 2.5` with `k = 6.5 / b + 130 √(0.25 / b)` kN/m^3.5 (Reece's width correction):
+/// its follower rolls in the track and pays nothing for it.
+#[test]
+fn a_rigid_wheel_treads_the_snow_down_and_its_follower_rolls_in_the_track() {
+    let mut w = World::new(Settings::default());
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    let fresh = SnowCover::new(KilogramsPerSquareMeter::new(15.0), KilogramsPerCubicMeter::new(100.0));
+    for x in -2..4 {
+        let key = PatchKey::of(CellPos::new(32 * x, 0));
+        terrain.make(key);
+        terrain.make(PatchKey::of(CellPos::new(32 * x, -1)));
+    }
+    terrain.lay_weather(|key, patch| {
+        let o = key.origin();
+        (0..32).for_each(|x| (0..32).for_each(|z| patch.set_snow(CellPos::new(o.x + x, o.z + z), fresh)));
+    });
+    let mut rigs = [rig(&mut w, 0.0, 1), rig(&mut w, -1.5, 2)];
+    let [(drive, sunk), (follower, _)] = run(&mut w, &mut terrain, &mut rigs, 960)[..] else { panic!() };
+    let snow = WIDTH * (6.5e3 / WIDTH + 130.0e3 * libm::sqrt(0.25 / WIDTH)) * libm::pow(0.123, 2.5) / 2.5;
+    let want = compaction(sunk) + snow;
+    println!("{drive:.1} N for {want:.1} N, {snow:.1} of it the snow's");
+    assert!((drive - want).abs() < 0.02 * want, "drive {drive} against {want}");
+    assert!(follower.abs() < 0.02 * drive, "follower's drive {follower} against {drive}");
 }
 
 /// A wheel steered 30° off its body's heading and driven along its steered heading rolls as one unsteered and driven

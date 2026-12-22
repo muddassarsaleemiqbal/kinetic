@@ -51,3 +51,37 @@ fn the_maps_lie_on_each_other() {
     assert_eq!(feed.place(Meters::new(0.0), Meters::new(0.0)), (Meters::new(500.0), Meters::new(500.0)));
     assert_eq!(feed.place(Meters::new(20.0), Meters::new(100.0)), (Meters::new(520.0), Meters::new(400.0)));
 }
+
+/// Loose snow on a summer day's ground, no pack left on it, melts by 4 mm of water a day for each degree over freezing: over
+/// two hours as the weather's own air at the place stands, to 1 %.
+#[test]
+fn a_ploughed_bank_melts_by_the_degree_day() {
+    use kn_terrain::{Commit, Edit, Weather};
+    use kn_weather::Globe;
+    use kn_weather_synoptic::{Calendar, Ground, Settings};
+    let ground = Ground { height: Meters::new(20.0), coast: Meters::new(30_000.0) };
+    let settings = Settings { calendar: Calendar { season_days: 1.0 }, ..Settings::default() };
+    let mut weather = WeatherWorld::new(settings, Globe::default(), 16, Meters::new(8_000.0), vec![ground; 256]);
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    let cell = CellPos::new(3, 5);
+    let edit = Edit::Deposit { cell, kind: SoilKind::Snow, ticks: 400_000 };
+    let _ = terrain.step(vec![Commit { body: 0, sub: 0, edit }], &Weather::default(), Seconds::new(1.0 / 240.0));
+    terrain.make(PatchKey::of(cell));
+    let mut feed = Feed::new(Meters::new(-60_000.0), Meters::new(60_000.0), Road::default());
+    let snow = |t: &Terrain| f64::from(u32::try_from(t.world().total().ticks(SoilKind::Snow)).unwrap());
+    let start = 60.0 * 3_600.0;
+    let mut want = 0.0;
+    for minute in 0..=120_u32 {
+        let now = Seconds::new(start + 60.0 * f64::from(minute));
+        weather.skip(now, 1);
+        let (east, north) = feed.place(Meters::new(2.0), Meters::new(2.0));
+        let air = weather.weather(east, north).unwrap().temperature.value();
+        feed.lay(&weather, now, &mut terrain);
+        if minute > 0 {
+            want += 4.0 / 86_400.0 * (air - 273.15) * 60.0 * CELL.value() * CELL.value();
+        }
+    }
+    let melted = (400_000.0 - snow(&terrain)) * 625e-9;
+    println!("{:.3} g melted, {:.3} g by hand", melted * 1e3, want * 1e3);
+    assert!(want > 0.0 && (melted / want - 1.0).abs() < 0.01, "{melted} kg against {want}");
+}

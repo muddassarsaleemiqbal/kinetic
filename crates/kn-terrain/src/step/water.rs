@@ -1,11 +1,12 @@
 //! What running water does to the ground between two steps (`air-water-hydro.md` §2.4): it stands on the cells, lifts soil
 //! off their tops and lets it down again. `kn-couple-terrain`'s drainage calls these in its own fixed order.
 
-use kn_terrain_soil::SoilKind;
-use kn_terrain_world::{CellPos, PatchKey};
+use kn_terrain_soil::{SoilKind, TICK, ticks_in};
+use kn_terrain_world::{CELL, CellPos, PATCH_CELLS, PatchKey};
+use kn_units::{Kilograms, KilogramsPerSquareMeter, MetersPerSecond, Seconds};
 
 use super::run::Terrain;
-use crate::weather::surface_kind;
+use crate::weather::{nanometres, surface_kind};
 
 /// How much bank running water may turn up in one go, in 40 µm units: 1 mm.
 const TURNED: i64 = 25;
@@ -20,6 +21,28 @@ impl Terrain {
     pub fn set_water(&mut self, cell: CellPos, nm: u32) -> bool {
         let patch = self.world.patch_mut(PatchKey::of(cell));
         patch.map(|p| p.set_puddle_nm(cell, nm)).is_some()
+    }
+
+    /// Melts up to `melt` off the loose snow lying on each cell of the patch `key`: a bank a blade threw up. Its water stands
+    /// where it lay.
+    pub fn thaw(&mut self, key: PatchKey, melt: KilogramsPerSquareMeter) {
+        let area = CELL.value() * CELL.value();
+        let Some((most, _)) = ticks_in(Kilograms::new(melt.value() * area)) else { return };
+        let most = u32::try_from(most).unwrap_or(u32::MAX);
+        let origin = key.origin();
+        for cell in
+            (0..PATCH_CELLS).flat_map(|dz| (0..PATCH_CELLS).map(move |dx| CellPos::new(origin.x + dx, origin.z + dz)))
+        {
+            let taken = self.world.take_loose(cell, SoilKind::Snow, most);
+            if taken > 0
+                && let Some(patch) = self.world.patch_mut(key)
+            {
+                // A kilogram on a square metre stands a millimetre deep.
+                let water = MetersPerSecond::new(f64::from(taken) * TICK.value() / area * 1e-3);
+                let stood = patch.puddle_nm(cell).unwrap_or(0);
+                patch.set_puddle_nm(cell, stood.saturating_add(nanometres(water, Seconds::new(1.0))));
+            }
+        }
     }
 
     /// The soil on top of `cell` and how many ticks of it [`Self::wash`] can take at once; `None` on bedrock and on frozen

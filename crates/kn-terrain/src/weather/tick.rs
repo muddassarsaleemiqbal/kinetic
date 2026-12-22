@@ -77,7 +77,7 @@ pub(crate) fn surface_kind(world: &World, cell: CellPos) -> Option<SoilKind> {
 
 /// Nanometres of water in `rate` over `dt`, rounded to the nearest nanometre (bounded to the puddle's range, so
 /// the conversion is exact).
-fn nanometres(rate: MetersPerSecond, dt: Seconds) -> u32 {
+pub(crate) fn nanometres(rate: MetersPerSecond, dt: Seconds) -> u32 {
     let nm = (rate.value() * dt.value() * 1e9).clamp(0.0, f64::from(PUDDLE_MAX_NM));
     let mut out = 0u32;
     let mut left = libm::round(nm);

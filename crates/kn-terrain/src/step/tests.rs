@@ -1,6 +1,6 @@
-use kn_terrain_soil::SoilKind;
+use kn_terrain_soil::{SoilKind, ticks_in};
 use kn_terrain_world::{CellPos, MacroMap, PatchKey, Strata};
-use kn_units::{Meters, MetersPerSecond, Seconds};
+use kn_units::{Kilograms, KilogramsPerSquareMeter, Meters, MetersPerSecond, Seconds};
 
 use crate::{Commit, Edit, Front, Terrain, Weather};
 
@@ -249,4 +249,23 @@ fn ground_put_away_and_brought_back_ends_as_ground_kept() {
     // The front crossed the cell while it was away: more stands than the plain rain left.
     let p = kept.world().patch(PatchKey::of(cell)).unwrap();
     assert!(p.puddle_nm(cell).unwrap() > 12 * 1_900);
+}
+
+/// 200 g of snow thrown up on one cell loses 5 kg/m² of it to a thaw, 78 g off its 0.0156 m², which stand on the
+/// ground as 5 mm of water; the cell beside it has none to lose.
+#[test]
+fn a_bank_of_snow_melts_into_water_where_it_lies() {
+    let mut terrain = Terrain::new(ground(SoilKind::Loam));
+    let cell = CellPos::new(3, 5);
+    let (ticks, _) = ticks_in(Kilograms::new(0.2)).unwrap();
+    let edit = Edit::Deposit { cell, kind: SoilKind::Snow, ticks: u32::try_from(ticks).unwrap() };
+    let _ = terrain.step(vec![Commit { body: 0, sub: 0, edit }], &Weather::default(), Seconds::new(1.0 / 240.0));
+    let key = PatchKey::of(cell);
+    terrain.make(key);
+    let snow = |t: &Terrain| t.world().total().ticks(SoilKind::Snow);
+    let before = snow(&terrain);
+    terrain.thaw(key, KilogramsPerSquareMeter::new(5.0));
+    assert_eq!(before - snow(&terrain), 125_000);
+    let water = |c| terrain.world().patch(key).unwrap().puddle_nm(c).unwrap();
+    assert_eq!((water(cell), water(CellPos::new(4, 5))), (5_000_000, 0));
 }

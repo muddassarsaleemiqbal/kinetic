@@ -4,27 +4,20 @@
 //! track, not on the track's few centimetres.
 
 use kn_math::DVec3;
-use kn_terrain::{Edit, TRODDEN, cell_middle};
+use kn_terrain::{Edit, TRODDEN, cell_middle, snow_ahead};
 use kn_terrain_contact::PatchQuery;
-use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CELL, CellPos, World as Ground};
 use kn_units::Meters;
 
 /// The drag of the snow at `ahead` of a tread `tread` wide, its lanes laid along `right`, N.
 pub(super) fn drag(ground: &Ground, (ahead, right): (DVec3, DVec3), tread: Meters) -> f64 {
-    let law = SoilKind::Snow.params().sinkage;
     // The lanes stand where the track is packed: over cells whose centres lie under the tread (`super::press`'s query).
     let spread = tread.value().min((tread.value() - CELL.value()).max(0.0) / 0.75);
     let lane = |r: f64| {
         let p = ahead + right * (r * spread);
-        let cover = ground.snow(CellPos::under(Meters::new(p.x), Meters::new(p.z)));
-        if cover.mm == 0 {
-            return 0.0;
-        }
-        let fall = (cover.depth() - cover.packed(TRODDEN).depth()).value();
-        tread.value() * law.modulus(tread) * libm::pow(fall, law.n + 1.0) / (law.n + 1.0)
+        CellPos::under(Meters::new(p.x), Meters::new(p.z))
     };
-    [-0.375, -0.125, 0.125, 0.375].map(lane).iter().sum::<f64>() / 4.0
+    snow_ahead(ground, [-0.375, -0.125, 0.125, 0.375].map(lane), tread).value()
 }
 
 /// The snow under `patch`, packed: an edit for each covered cell whose centre lies under the tread.
