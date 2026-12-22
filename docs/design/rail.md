@@ -27,6 +27,9 @@ flangeway clearance per side before flange contact). Supported profile pairs:
 - **Profile wear state `w_prof ∈ [0, 1]`:** Blends linearly between fresh S1002 (`λ_e ≈ 0.08–0.12`) and hollow-worn
   profile (`λ_e ≈ 0.25–0.40`), lowering critical hunting speed as wheels accumulate mileage (catalogue `rail.md`:
   re-profiling restores `w_prof → 0` and reduces `r₀`).
+  - **As built** (`decisions.md` §653): no blend. Each wheel's profile wears where it runs by its creep forces' work
+    (`Wheelset::wear_profile`), the worn pair gets its own table (`Wheelset::profile`), and `Wheelset::turn_wheels` is
+    the lathe.
 
 **Runtime geometry lookup (`ContactTable`):** Searching two 2D spline curves for rigid-body penetration every 240 Hz step
 is wasteful and brittle. Instead, at load time (once per `(wheel_profile, rail_profile, rail_cant, gauge_delta)` pair),

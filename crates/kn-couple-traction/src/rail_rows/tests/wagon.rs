@@ -46,6 +46,11 @@ fn section(start: (f64, f64, f64), pieces: &[Piece]) -> Section {
 
 /// The RL-03 pair: a 1:20 cone 100 mm wide on a rail head with a round top of radius 10 mm (`kn_rail`'s table tests).
 pub fn table() -> ContactTable {
+    ContactTable::new(&profiles()).unwrap()
+}
+
+/// Its profiles.
+pub fn profiles() -> Pair {
     let slope = atan(1.0 / 20.0);
     let cone = section((-0.05, R0 + 0.05 / 20.0, -slope), &[Piece::Line { length: Meters::new(0.1 * sqrt(1.0025)) }]);
     let (r, half) = (0.01, asin(0.8));
@@ -53,14 +58,7 @@ pub fn table() -> ContactTable {
     let origin = Place { x: Meters::new(0.0), z: Meters::new(0.0), heading: Radians::new(half) };
     let at = Plan::new(origin, &arc).unwrap().sample(Meters::new(r * half)).pose;
     let head = section((-at.x.value(), -at.z.value(), half), &arc);
-    let pair = Pair {
-        wheel: cone,
-        rail: head,
-        taping: Meters::new(S0),
-        rail_at: Meters::new(S0),
-        incline: Radians::new(slope),
-    };
-    ContactTable::new(&pair).unwrap()
+    Pair { wheel: cone, rail: head, taping: Meters::new(S0), rail_at: Meters::new(S0), incline: Radians::new(slope) }
 }
 
 pub fn body(

@@ -315,7 +315,7 @@ fn set(
     let [r_normal, r_along, r_across] = wheel.rows;
     wheel.state.lever = lever;
     wheel.state.frame = touch.frame;
-    wheel.state.ground = Ground { radius: touch.radius, wide: b, curve: touch.curvature.1 };
+    wheel.state.ground = Ground { radius: touch.radius, wide: b, long: a, curve: touch.curvature.1 };
     world.set_external_row_sides(r_normal, &side(n))
         && world.set_external_row_sides(r_along, &side(t))
         && world.set_external_row_sides(r_across, &side(s))

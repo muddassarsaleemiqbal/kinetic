@@ -22,6 +22,8 @@
 //!
 //! - **Flats:** a wheel locked while its train slides grinds a flat on its tread, which then lets its axle down and
 //!   strikes the rail once a turn ([`Wheelset::flats`], [`Wheelset::blows`], `flats.rs`; `rail.md` §3.2).
+//! - **Worn profiles:** its wheels go hollow where they run and steer harder for it, until a lathe turns them again
+//!   ([`Wheelset::wear_profile`], [`Wheelset::profile`], `profile.rs`; `rail.md` §1.1).
 //! - **The film on its rails:** where the network keeps its rail heads' water, leaves and sand, a wheelset grips by what
 //!   lies under it and scrubs it, and a [`Sander`] lays sand before it (`heads.rs`; `rail.md` §3.1).
 //! - **What it does to the track:** a rail pushed past what its fastenings hold stays pushed out, and a switch run
@@ -36,6 +38,7 @@ mod flats;
 mod heads;
 mod joints;
 mod prepare;
+mod profile;
 mod spread;
 #[cfg(test)]
 mod tests;

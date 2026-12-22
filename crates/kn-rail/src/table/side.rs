@@ -86,7 +86,7 @@ impl Rail {
 }
 
 /// A non-negative whole number below 2⁵² as an index: added to 2⁵², its value is its mantissa's bits.
-pub(super) fn usize_of(x: f64) -> Option<usize> {
+pub(crate) fn usize_of(x: f64) -> Option<usize> {
     const TWO52: f64 = 4_503_599_627_370_496.0;
     let x = x.floor();
     if x.is_nan() || !(0.0..TWO52).contains(&x) {

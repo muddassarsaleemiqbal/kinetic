@@ -37,6 +37,11 @@ impl Section {
         Some(Section { points })
     }
 
+    /// The section through `points`, as finely sampled as [`Self::new`]'s.
+    pub(crate) const fn through(points: Vec<[f64; 2]>) -> Self {
+        Section { points }
+    }
+
     /// Its points, in drawing order.
     #[must_use]
     pub fn points(&self) -> &[[f64; 2]] {

@@ -4,6 +4,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
 use kn_rail::creep::Adhesion;
 use kn_rail::table::ContactTable;
+use kn_rail::worn::Worn;
 use kn_rail_network::{Cursor, Event, Network, SwitchId};
 use kn_units::{Meters, MetersPerSecond, NewtonMeters, Newtons};
 
@@ -108,6 +109,9 @@ pub struct Wheelset {
     /// Each wheel's flats (`flats.rs`).
     #[serde(default)]
     pub(super) treads: [Tread; 2],
+    /// What has worn off each wheel's profile (`profile.rs`).
+    #[serde(default)]
+    pub(super) worn: [Worn; 2],
     /// The switch it ran through against its blades in the last step, not yet damaged (`blades.rs`).
     #[serde(default)]
     pub(super) forced: Option<SwitchId>,
@@ -160,6 +164,7 @@ impl Wheelset {
             picked: false,
             derailed: false,
             treads: [Tread::default(); 2],
+            worn: Default::default(),
             forced: None,
         })
     }

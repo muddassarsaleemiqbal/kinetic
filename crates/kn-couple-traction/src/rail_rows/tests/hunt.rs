@@ -10,9 +10,9 @@ use kn_physics::{BodyId, JointDesc, JointKind, Pose, Settings, World};
 use kn_rail::creep::Railhead;
 use kn_rail::table::ContactTable;
 use kn_rail_network::{Cursor, Edge, EdgeId, Heading, Network};
-use kn_units::{Meters, Radians, RadiansPerMeter};
+use kn_units::{Meters, NewtonMeters, Radians, RadiansPerMeter};
 
-use super::wagon::{R0, S0, SET, SPIN, START, body, table};
+use super::wagon::{R0, S0, SET, SPIN, START, body, profiles, table};
 use crate::{Axle, Rails, Wheelset};
 
 /// The axle boxes' mass, riding on the axle: the wheel load's share of a body, carried by the wheelset alone.
@@ -96,9 +96,8 @@ fn klingel() -> f64 {
     2.0 * core::f64::consts::PI * libm::sqrt(R0 * S0 / CONE)
 }
 
-#[test]
-fn lone_wheelset_sways_at_klingel() {
-    let mut lone = lone(0.0, 0.002);
+/// The first three wavelengths the wheelset sways over.
+fn waves(lone: &mut Lone) -> Vec<f64> {
     // Where the shift crosses zero going the same way, along the track: one wavelength apart.
     let mut crossings = Vec::new();
     let mut last = 0.002;
@@ -111,11 +110,79 @@ fn lone_wheelset_sways_at_klingel() {
         last = shift;
         assert!(along < 200.0, "no sway: crossings {crossings:?}");
     }
-    let waves: Vec<f64> = crossings.windows(2).filter_map(|p| Some(p.get(1)? - p.first()?)).collect();
+    crossings.windows(2).filter_map(|p| Some(p.get(1)? - p.first()?)).collect()
+}
+
+#[test]
+fn lone_wheelset_sways_at_klingel() {
+    let mut lone = lone(0.0, 0.002);
+    let waves = waves(&mut lone);
     eprintln!("wavelengths {waves:?} against {:.3} m", klingel());
     for wave in waves {
         assert!((wave / klingel() - 1.0).abs() < 0.02, "wavelength {wave} against {}", klingel());
     }
+}
+
+/// A wheelset rolling centred, dragging its brakes for 40 m, each metre standing for many, wears by its creep forces'
+/// work on its rails, Braghin's `T γ / A` law summed by hand from the forces and slips it gives. Worn, its treads are
+/// hollow where they ran and its table steers harder: put 1 mm off, a wheelset on that table is back at its middle
+/// sooner. (On this narrow head the groove leans the wheels' loads inward too, `N dγ/dy`, more than Klingel's yaw turns
+/// them, so it creeps back and does not sway.) The lathe gives it its cone again.
+#[test]
+fn wheels_wear_hollow_and_steer_harder() {
+    use kn_rail::hertz::{contact_modulus, patch};
+    use kn_rail::worn::{STEEL, rolled_off};
+    use kn_units::Pascals;
+
+    const TIMES: f64 = 1.0e6;
+    const SWAY: f64 = 0.001;
+    let steel = (Pascals::new(210.0e9), 0.28);
+    let modulus = contact_modulus(steel, steel);
+    let mut worn = lone(0.0, 0.0);
+    worn.wheelset.set_brake(NewtonMeters::new(200.0));
+    let mut hand = 0.0;
+    while worn.step().0 < START + 40.0 {
+        let l = &mut worn;
+        l.wheelset.wear_profile(&l.world, TIMES);
+        let speed = l.wheelset.speed().value();
+        let (forces, slips) = (l.wheelset.forces(), l.wheelset.slips());
+        for ((load, force), slip) in l.wheelset.loads().into_iter().zip(forces).zip(slips) {
+            let contact = l.table.seat(Meters::new(0.0)).contact;
+            let p = patch(load, (1.0 / R0, contact.curvature), modulus).unwrap();
+            let area = core::f64::consts::PI * p.along.value() * p.across.value();
+            let work = force.iter().zip(slip).map(|(f, w)| f.value() * w.value()).sum::<f64>().abs() / speed;
+            hand += rolled_off(Pascals::new(work / area)) * area * speed / 240.0 * TIMES
+                / (STEEL.value() * core::f64::consts::TAU * R0);
+        }
+    }
+    let area: f64 = worn.wheelset.worn().iter().map(|w| w.area().value()).sum();
+    let hollow = worn.wheelset.worn().each_ref().map(|w| w.hollow().value() * 1e3);
+    let table = worn.wheelset.profile(&profiles()).unwrap();
+    let conicity = |t: &ContactTable| t.conicity(Meters::new(SWAY)).unwrap();
+    let (new, now) = (conicity(&worn.table), conicity(&table));
+    // How far along the track a wheelset set off 1 mm out is back within a tenth of that.
+    let back = |table: ContactTable| {
+        let mut l = lone(0.0, SWAY);
+        l.table = table;
+        loop {
+            let (along, shift) = l.step();
+            if shift < 0.1 * SWAY {
+                break along - START;
+            }
+        }
+    };
+    let (sooner, later) = (back(table), back(worn.table.clone()));
+    eprintln!(
+        "worn {:.3} mm² by hand {:.3}, {hollow:.3?} mm hollow; conicity {new:.4} to {now:.4}; back in {later:.2} m, worn {sooner:.2}",
+        area * 1e6,
+        hand * 1e6
+    );
+    assert!((area / hand - 1.0).abs() < 0.02, "worn {area} against {hand}");
+    assert!(now > 1.3 * new && sooner < 0.9 * later);
+    let cut = worn.wheelset.turn_wheels();
+    assert!((cut.value() * 1e3 - hollow[0].max(hollow[1])).abs() < 1e-9);
+    let turned = conicity(&worn.wheelset.profile(&profiles()).unwrap());
+    assert!((turned / new - 1.0).abs() < 0.001, "{turned}");
 }
 
 #[test]

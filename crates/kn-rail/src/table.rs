@@ -19,5 +19,7 @@ mod solve;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use side::usize_of as index;
+
 pub use lookup::ContactTable;
 pub use solve::{Contact, Entry, Pair, Seat, Second};

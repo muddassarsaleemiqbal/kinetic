@@ -60,12 +60,14 @@ pub(super) struct Tread {
     pub borne: f64,
 }
 
-/// What a tread's contact is ground on: the wheel's rolling radius there, the Hertz patch's half width and the relative
-/// curvature across the rail.
+/// What a contact is worn on: the wheel's rolling radius there, the Hertz patch's half width and half length, and the
+/// relative curvature across the rail.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Ground {
     pub radius: f64,
     pub wide: f64,
+    #[serde(default)]
+    pub long: f64,
     pub curve: f64,
 }
 

@@ -23703,3 +23703,27 @@ this design with no source: it is stiff beside any suspension, so only the frict
 
 **Test.** Two 20 t vehicles pressed together by 200 kN, one set rolling at 0.2 rad/s: the heads bring them to roll as one
 in the `ω I / 2 / (μ N 0.875 m)` of Coulomb's law, within 3 %, and they go on at half the speed.
+
+## 653. Wheels wear to a profile and steer harder for it (`rail.md` §1.1) (2026-12-22)
+
+**Context.** A wheel kept its new profile for ever. The design blends linearly between a new and a hollow profile by a
+wear state, whose ends it gives as ranges of conicity, with no source and no rule for how fast the state moves.
+
+**Decision.** The profile wears for itself. `kn_rail::worn::Worn` keeps the radius gone in 1 mm strips of a wheel's face;
+each contact, tread and flange, takes off steel by its wear number, the creep forces' work for each metre rolled on each
+square metre of its patch, `T γ / A`, by the three regimes of Braghin, Lewis, Dwyer-Joyce and Bruni (*Wear* 261, 2006:
+R8T wheel on 900A rail), spread over the patch as Hertz's pressure lies. Their severe regime's printed intercept would
+start it again from nothing at 77.2 N/mm²; here it goes on from the regime before. A worn wheel's table comes from
+`Pair::worn`, and the hunting, the steering and the two-point contact follow from that table with nothing added.
+
+- `Wheelset::wear_profile` takes a factor: a wheel lasts hundreds of thousands of kilometres, so a world that is to show
+  it worn lets each metre stand for many. `Wheelset::profile` builds the table when the caller wants it, not each step.
+- One table serves a wheelset's two wheels, so it is made of what they have worn on the mean: a wheelset with one wheel
+  worn thin runs as if both were half as worn. A table for each wheel is a change to `Rails`, left until a scene shows it.
+- `Wheelset::turn_wheels` turns both to their own profile as deep as the deeper hollow, and their flats go with it. A
+  lathe cuts deeper to build a thin flange up again; that is left out.
+
+**Test.** A groove takes its area to the tick of the arithmetic. A 1:20 tread worn to 400 mm on a 300 mm crown has 0.2116
+of equivalent conicity against Wickens's 0.2105. A wheelset dragging its brakes for 40 m, each standing for 1,000 km,
+wears 0.235 mm² by its rows and by hand, 0.107 mm hollow; its conicity goes from 0.052 to 0.073 and it is back at its
+middle from 1 mm out in 2.2 m for 3.9.
