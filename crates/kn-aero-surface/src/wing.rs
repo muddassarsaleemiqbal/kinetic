@@ -35,6 +35,10 @@ use crate::{Flap, Ice, Section};
 const STEPS: usize = 12;
 /// A solve stops when no circulation changes by more than this fraction of the largest.
 const CONVERGED: f64 = 1e-13;
+/// Newton's steps have not settled when the last still moved a strip by more than this fraction of the largest, and how many small steps are
+/// taken instead ([`Wing::creep`]).
+const ASTRAY: f64 = 1e-3;
+const CREEPS: usize = 60;
 /// The smallest squared speed a strip divides by, (m/s)².
 const STILL: f64 = 1e-12;
 /// The angle step for a section's lift slope, rad.
@@ -211,8 +215,12 @@ impl Wing {
             return WingLoads::default();
         }
         let sound = sound.value().max(1.0);
+        let most = self.most(air);
         let mut matrix = vec![0.0; n * n];
         let mut step = vec![0.0; n];
+        // A warm start in a slower air may be past what this air can hold up.
+        self.circulation.iter_mut().zip(&most).for_each(|(g, m)| *g = det::clamp(*g, -m, *m));
+        let mut astray = false;
         for _ in 0..STEPS {
             for i in 0..n {
                 let row = self.linearise(i, air, sound, matrix.get_mut(i * n..(i + 1) * n).unwrap_or(&mut []));
@@ -221,19 +229,70 @@ impl Wing {
                 }
             }
             if !dense::solve(&mut matrix, &mut step, n) {
+                astray = true;
                 break;
             }
             let largest = self.circulation.iter().fold(0.0_f64, |m, g| m.max(g.abs()));
             let mut change = 0.0_f64;
-            for (g, s) in self.circulation.iter_mut().zip(&step) {
-                *g += s;
-                change = change.max(s.abs());
+            for ((g, s), m) in self.circulation.iter_mut().zip(&step).zip(&most) {
+                let was = *g;
+                *g = det::clamp(was + s, -m, *m);
+                change = change.max(if *g == was + s { s.abs() } else { (*g - was).abs() });
             }
+            astray = change > ASTRAY * largest;
             if change <= CONVERGED * largest.max(1e-30) {
                 break;
             }
         }
+        if astray {
+            self.creep(air, sound, &most);
+        }
         self.loads(air, density.value(), sound)
+    }
+
+    /// Finds the circulation by small steps from none where Newton's do not settle, as past the stall on a short wing: each strip goes half
+    /// way, or less where its own wake answers it harder than that, to the lift its section has in the air it now meets.
+    fn creep(&mut self, air: &[DVec3], sound: f64, most: &[f64]) {
+        let n = self.strips.len();
+        self.circulation.fill(0.0);
+        let shares: Vec<f64> = (0..n)
+            .map(|i| {
+                let own = self.influence.get(i * n + i).map_or(0.0, |u| (*u * self.ground).length());
+                let (chord, slope) =
+                    self.strips.get(i).map_or((0.0, 0.0), |s| (s.chord.value(), s.section().lift_slope));
+                0.5 / (1.0 + 0.5 * chord * slope * own)
+            })
+            .collect();
+        for _ in 0..CREEPS {
+            let wants: Vec<f64> = (0..n).map(|i| self.wanted(i, air, sound)).collect();
+            for (((g, want), share), m) in self.circulation.iter_mut().zip(wants).zip(&shares).zip(most) {
+                *g = det::clamp(*g + share * (want - *g), -m, *m);
+            }
+        }
+    }
+
+    /// The circulation strip `i`'s section has in the air it meets now, `½ |V_⊥| c c_l`.
+    fn wanted(&self, i: usize, air: &[DVec3], sound: f64) -> f64 {
+        let (Some(frame), Some(strip)) = (self.frames.get(i), self.strips.get(i)) else { return 0.0 };
+        let v = self.local(i, air);
+        let (vn, vc) = (v.dot(frame.normal), v.dot(frame.chord));
+        let speed = det::sqrt((vn * vn + vc * vc).max(STILL));
+        let lift = strip.section().coefficients(Radians::new(det::atan2(vn, vc)), speed / sound).lift;
+        0.5 * strip.chord.value() * speed * lift
+    }
+
+    /// The most circulation each strip may have in `air`: twice what its section's greatest lift, or a stalled plate's 1.2, makes of the
+    /// fastest air over the wing. No attached or stalled solution comes near it. A short wing's tip strips are so narrow that their own
+    /// wake outweighs the air past them: thrown far enough by a Newton step across the stall, the equations have another branch out there,
+    /// where the wing lifts itself without end.
+    fn most(&self, air: &[DVec3]) -> Vec<f64> {
+        let fastest = det::sqrt(air.iter().map(|v| v.length_squared()).fold(0.0, det::max));
+        let each = self.strips.iter().map(|s| {
+            let section = s.section();
+            let peak = det::max(det::max(section.lift_max, -section.lift_min), 1.2);
+            s.chord.value() * fastest * peak
+        });
+        each.collect()
     }
 
     /// The air strip `i` meets: its own velocity plus the wing's induced velocity at its control point.

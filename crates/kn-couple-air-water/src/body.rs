@@ -49,7 +49,8 @@ pub struct Jet {
 
 impl Jet {
     /// What it adds to the medium's velocity at `point`, both in the same axes.
-    fn at(&self, point: DVec3) -> DVec3 {
+    #[must_use]
+    pub fn at(&self, point: DVec3) -> DVec3 {
         let along = (point - self.start).dot(self.axis);
         let across = (point - self.start - self.axis * along).length_squared();
         if along >= 0.0 && across <= self.radius * self.radius { self.axis * self.gain } else { DVec3::ZERO }

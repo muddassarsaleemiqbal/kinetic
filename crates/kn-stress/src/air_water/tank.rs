@@ -225,8 +225,8 @@ impl Wakes {
         let still = Boat::launch(world, Class::Workboat, DVec3::ZERO, 0.0, false).ok();
         let runner = Boat::launch(world, Class::Workboat, start, 0.0, false).ok();
         let boats = still.zip(runner).map(|(mut still, mut runner)| {
-            still.shaft = 0.0;
-            runner.shaft = 0.0;
+            still.drives.clear();
+            runner.drives.clear();
             [still, runner]
         });
         Self { scene, boats, wake: Wake::new(1), clock: 0, most_heel: 0.0 }

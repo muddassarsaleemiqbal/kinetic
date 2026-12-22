@@ -16,9 +16,8 @@ use std::time::Instant;
 use kn_aero_surface::Shape as AeroShape;
 use kn_couple_air_water::{Hold, HullBody, Jet, Swell};
 use kn_flood::{Compartment, Flooding, Opening, Room};
-use kn_geom::{Part, Parts};
 use kn_hydro::{BSeries, Immersion, propeller::slipstream};
-use kn_math::{DMat3, DQuat, DVec3, det};
+use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Assembly, BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
     CubicMeters, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond,
@@ -27,16 +26,15 @@ use kn_units::{
 
 use super::aero::{blow, superstructure};
 use super::boat::{GRAVITY, SEA, water};
-use super::shell::{compartments_at, shell, shell_cut};
+use super::shell::{compartments_at, shell, shell_cut, weighed};
+use super::steering::{Gear, Rudders};
 use super::weldment::{Group, Weldment};
 
 mod crane;
 mod plant;
-mod steering;
 
 pub use crane::Crane;
 pub use plant::Plant;
-pub use steering::Rudders;
 
 /// The hull's box: length (x), height (y) and beam (z), m.
 pub const SIZE: DVec3 = DVec3::new(120.0, 12.0, 20.0);
@@ -65,6 +63,11 @@ const THRUSTER: (BSeries, f64, DVec3) = (
 /// The heading hold's gains: thruster rev/s per radian off course, and per radian a second of swing.
 const HOLD: [f64; 2] = [80.0, 400.0];
 
+/// Its rudders: 1 % of the length times the draught, more for a beamy ship, `T L / 100 (1 + 25 (B / L)²)` (DNV's rule for the least
+/// rudder area), is 9.9 m² on 120 m by 20 m drawing 4.9 m, 4.95 m² a blade; turned from 35° one side to 30° the other in 28 s, SOLAS's
+/// least (chapter II-1, regulation 29.3.2). The helm's gains are estimates.
+const STEERING: Gear =
+    Gear { blade: (2.6, 1.9), hard: 0.610_865, speed: 65.0 * core::f64::consts::PI / 180.0 / 28.0, helm: [1.5, 20.0] };
 /// The deck cranes' feet along the ship, m from amidships, and what each is into its minute's work, s.
 const CRANES: [(f64, f64); 4] = [(44.0, 0.0), (22.0, 15.0), (0.0, 30.0), (-22.0, 45.0)];
 /// Where the bilge pumps' hoses go out through the hull's side, m aft of amidships and over its middle.
@@ -137,7 +140,7 @@ impl Ship {
             hold: Hold::new(rooms(centre)),
             aero: superstructure(house_centre - centre, house),
             wreck: None,
-            rudders: Rudders::new(body, [port, starboard]),
+            rudders: Rudders::new(body, &[port, starboard], STEERING),
             cranes,
             heading,
             thrust: 0.0,
@@ -248,7 +251,7 @@ impl Ship {
         });
         let course = det::atan2(ahead.z, ahead.x);
         let off = det::atan2(det::sin(course - self.heading), det::cos(course - self.heading));
-        self.rudders.steer(world, (off, w.y), (swell.orbit, &wash), dt.value());
+        self.rudders.steer(world, (off, w.y), surface, (swell.orbit, &wash), dt.value());
         let command = -(HOLD[0] * off - HOLD[1] * w.y);
         let (thruster, top, place) = THRUSTER;
         let side = pose.rotation * DVec3::Z * command.signum();
@@ -299,12 +302,8 @@ fn screw_at(z: f64) -> DVec3 {
 /// The hull's box weighing what `group`'s parts do about their own centre, in the axes of a body whose origin is at `origin` in the box's
 /// frame.
 fn boxed(group: &Group, origin: DVec3) -> Option<Assembly> {
-    Some(Assembly {
-        parts: Parts::new(vec![Part::new(Shape::cuboid(SIZE), -origin)])?,
-        mass: Kilograms::new(group.mass),
-        centre: group.centre - origin,
-        inertia: DMat3::from_diagonal(DVec3::from_array(group.inertia)),
-    })
+    let inertia = group.inertia.map(KilogramMetersSquared::new);
+    weighed((SIZE, -origin), Kilograms::new(group.mass), group.centre - origin, inertia)
 }
 
 /// A group's mass properties.

@@ -1,4 +1,4 @@
-//! A box hull's shell cut into a finer mesh, and its watertight compartments.
+//! A box hull's shell cut into a finer mesh, a planing hull's, and watertight compartments.
 //!
 //! The builder decimates a hull's envelope to 64–512 triangles (`air-water-hydro.md` §3.1). A stress scene has no
 //! builder hull, so it cuts a box's six faces into a grid of triangles, the count the design's boats carry, so that
@@ -7,8 +7,11 @@
 //! finite form factor in Holtrop and Mennen's regression (`(1 − C_P)^−0.6042`), so its resistance would be unbounded.
 //! The compartments are the box split by transverse bulkheads.
 
+use kn_geom::{Part, Parts};
 use kn_hydro::HydroMesh;
-use kn_math::DVec3;
+use kn_math::{DMat3, DVec3, det};
+use kn_physics::{Assembly, Shape};
+use kn_units::{KilogramMetersSquared, Kilograms};
 
 /// Cells along the length, the height and the beam: 7 × 2 × 2 gives the design's 128 triangles.
 const CUTS: [u32; 3] = [7, 2, 2];
@@ -40,11 +43,68 @@ pub fn shell_cut(size: DVec3, cuts: [u32; 3], offset: DVec3) -> HydroMesh {
     }
     let shoulder = h.x - 2.0 * h.x * BOW;
     for v in &mut vertices {
-        let forward = kn_math::det::clamp((v.x - shoulder) / (h.x - shoulder), 0.0, 1.0);
+        let forward = det::clamp((v.x - shoulder) / (h.x - shoulder), 0.0, 1.0);
         v.z *= 1.0 - STEM * forward;
         *v += offset;
     }
     HydroMesh::new(vertices, triangles).unwrap_or_else(|_| HydroMesh::cuboid(size))
+}
+
+/// A planing hull's shell in its body's axes, its centre of mass `centre` from the foot of its transom: a prism of `size` whose
+/// bottom rises to its chines at `deadrise` rad, with vertical sides, its forward third narrowing to the stem, cut into `stations` so that
+/// each strip of bottom slams by itself: `10 stations + 6` triangles.
+#[must_use]
+pub fn vee(size: DVec3, deadrise: f64, stations: u32, centre: DVec3) -> HydroMesh {
+    let count = stations.max(1);
+    let rise = 0.5 * size.z * det::tan(deadrise);
+    let mut vertices = Vec::new();
+    for i in 0..=count {
+        let along = f64::from(i) / f64::from(count);
+        let fine = det::clamp((along - 0.65) / 0.35, 0.0, 1.0);
+        let half = 0.5 * size.z * (1.0 - 0.95 * fine * fine);
+        // The forefoot lifts as the bow narrows.
+        let keel = -centre.y + 0.5 * size.y * fine * fine;
+        let chine = (keel + rise).min(size.y - centre.y - 0.1);
+        let x = size.x * along - centre.x;
+        let deck = size.y - centre.y;
+        vertices.extend([
+            DVec3::new(x, keel, 0.0),
+            DVec3::new(x, chine, half),
+            DVec3::new(x, deck, half),
+            DVec3::new(x, deck, -half),
+            DVec3::new(x, chine, -half),
+        ]);
+    }
+    let last = 5 * usize::try_from(count).unwrap_or(0);
+    let mut triangles = Vec::new();
+    for a in (0..last).step_by(5) {
+        let b = a + 5;
+        for k in 0..5 {
+            let n = (k + 1) % 5;
+            // Each side cut the other's mirror image: the bow's cells are twisted, and cut alike they would float it with a heel.
+            triangles.extend(if k < 3 {
+                [[a + k, b + k, b + n], [a + k, b + n, a + n]]
+            } else {
+                [[a + k, b + k, a + n], [b + k, b + n, a + n]]
+            });
+        }
+    }
+    for k in 1..4 {
+        triangles.extend([[0, k, k + 1], [last, last + k + 1, last + k]]);
+    }
+    HydroMesh::new(vertices, triangles).unwrap_or_else(|_| HydroMesh::cuboid(size))
+}
+
+/// A box of `size` centred at `at` in a body's axes, weighing `mass` about `centre` with moments of inertia `inertia` along the axes.
+#[must_use]
+pub fn weighed(
+    (size, at): (DVec3, DVec3),
+    mass: Kilograms,
+    centre: DVec3,
+    inertia: [KilogramMetersSquared; 3],
+) -> Option<Assembly> {
+    let inertia = DMat3::from_diagonal(DVec3::from_array(inertia.map(KilogramMetersSquared::value)));
+    Some(Assembly { parts: Parts::new(vec![Part::new(Shape::cuboid(size), at)])?, mass, centre, inertia })
 }
 
 /// One face of the box of half size `h`: the grid of points on it, and two triangles a cell turned to face out.

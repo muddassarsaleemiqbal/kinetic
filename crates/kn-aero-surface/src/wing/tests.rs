@@ -118,3 +118,25 @@ fn ground_effect_cuts_the_induced_drag_by_wieselsbergers_share() {
     assert!((ground / free / expected - 1.0).abs() < 0.01, "{ground} / {free} against {expected}");
     assert!(ground_lift > free_lift, "lift {ground_lift} against {free_lift}");
 }
+
+/// A short blade, whose narrow tip strips feel their own wake more than the stream, turned right round in the stream from any other
+/// angle and leant along its span: it is never pushed much harder than a flat plate square to the stream, `C_N` = 1.11 + 0.018 Λ
+/// (Viterna & Corrigan 1981), where it once lifted itself without end.
+#[test]
+fn a_short_wing_in_any_stream_is_pushed_no_harder_than_a_plate() {
+    let (span, chord) = (2.6, 1.9);
+    let section =
+        Section { lift_max: 1.3, lift_min: -1.3, thickness: 0.18, aspect: span / chord, ..Section::thin(0.008) };
+    let mut wing = Wing::rectangular(Meters::new(span), Meters::new(chord), 8, section);
+    let water = KilogramsPerCubicMeter::new(1025.0);
+    let (speed, mut worst) = (3.0, 0.0_f64);
+    for (step, lean) in (0..432_u32).zip([0.0, 0.5, 1.2].into_iter().cycle()) {
+        let angle = f64::from(step) * 7.0 * PI / 180.0;
+        let (across, along) = (speed * det::cos(lean), speed * det::sin(lean));
+        let stream = DVec3::new(across * det::cos(angle), along, across * det::sin(angle));
+        let force = wing.solve(&[stream; 8], water, MetersPerSecond::new(1500.0)).force.length();
+        worst = worst.max(force / (0.5 * water.value() * speed * speed * span * chord));
+    }
+    println!("hardest {worst}");
+    assert!(worst > 1.1 && worst < 1.35, "{worst}");
+}

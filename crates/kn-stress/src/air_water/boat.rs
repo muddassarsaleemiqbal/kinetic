@@ -1,23 +1,29 @@
-//! One boat of AW1: a box hull on its own body, its shell's pressure and the water it carries
+//! One boat of AW1: a hull on its own body, its shell's pressure and the water it carries
 //! ([`kn_couple_air_water::HullBody`], with its radiation memory from its own sections), its calm-water resistance
-//! from its own wetted particulars ([`kn_hydro::resist`]), one B-series screw at a set shaft speed, and for the
+//! from its own wetted particulars ([`kn_hydro::resist`]) or a planing bottom's lift and drag, one or two B-series screws each on its own
+//! diesel ([`Drive`]), a rudder in each screw's wash on an autopilot ([`Rudders`]), its bottom panels' slams, and for the
 //! flooding boats watertight compartments filling through a breach ([`kn_flood::Flooding`]) whose water weighs on
 //! the hull. Its Kelvin wake is the fleet's ([`super::fleet`]).
 //!
-//! The boats are generic boxes, not built vehicles (R1): the scene times the water's models on the design's counts
-//! (128 triangles, 4–6 compartments, a screw each), not a particular boat.
+//! The boats are generic, not built vehicles (R1): the scene times the water's models on the design's counts
+//! (about 128 triangles, 4–6 compartments, one or two screws), not a particular boat.
 
-use kn_couple_air_water::{Hold, HullBody, Swell};
+use kn_couple_air_water::{Hold, HullBody, Jet, Swell};
+use kn_engine::engine::EngineSpec;
+use kn_engine::governor::Governor;
 use kn_flood::{Compartment, Flooding, Opening, Room};
-use kn_hydro::{BSeries, Hull, HydroMesh, Immersion, Water};
-use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyDesc, BodyId, Material, Pose, Shape, World};
+use kn_hydro::{BSeries, Hull, HydroMesh, Immersion, Slamming, Water, propeller::slipstream};
+use kn_math::{DQuat, DVec3, det};
+use kn_physics::{BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
-    CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, PascalSeconds, Pascals,
-    RadiansPerSecond, Seconds,
+    CubicMeters, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond,
+    MetersPerSecondSquared, PascalSeconds, Pascals, Seconds,
 };
 
-use super::shell::{compartments, shell};
+use super::drive::Drive;
+use super::shell::{compartments_at, shell, vee, weighed};
+use super::steering::{Gear, Rudders};
+use crate::machines::specs::{four_five, ten_four};
 
 /// Sea water's density, kg/m³ (ITTC 2011, 15 °C).
 pub const SEA: f64 = 1025.0;
@@ -25,15 +31,20 @@ pub const SEA: f64 = 1025.0;
 const VISCOSITY: f64 = 1.188_3e-3;
 /// Standard gravity, m/s².
 pub const GRAVITY: f64 = 9.806_65;
+/// The workboat's deadrise, rad (15°).
+const DEADRISE: f64 = 0.261_799_39;
 /// The breach's diameter, m: a 15 cm hole low in the bow compartment.
 const BREACH: f64 = 0.15;
 
-/// The two kinds of boat AW1 carries (`air-water.md` §5.1): their size, mass and screw.
+/// The least speed a bottom panel strikes the water at for a slam to be read, m/s, and how fast the gauge of the hardest falls away, 1/s.
+const SLAM: (f64, f64) = (0.5, 1.0);
+
+/// The two kinds of boat AW1 carries (`air-water.md` §5.1): their size, mass, engines and screws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Class {
-    /// A 10 m workboat of 8 t, one 0.6 m three-bladed screw at 30 rev/s, four compartments.
+    /// A 10 m planing workboat of 8 t with 15° of deadrise, two 0.6 m three-bladed screws each on a 4.5 L diesel, four compartments.
     Workboat,
-    /// A 24 m trawler of 300 t, one 2.2 m four-bladed screw at 4 rev/s, six compartments.
+    /// A 24 m trawler of 300 t, one 2.2 m four-bladed screw on a 10.4 L diesel, six compartments.
     Trawler,
 }
 
@@ -56,7 +67,26 @@ impl Class {
         }
     }
 
-    /// Its screw (Wageningen B-series; Oosterveld & van Oossanen 1975).
+    /// Its box's centre from its centre of mass, m: a planing boat carries its weight aft of amidships.
+    #[must_use]
+    pub const fn amidships(self) -> DVec3 {
+        match self {
+            Self::Workboat => DVec3::new(0.8, 0.0, 0.0),
+            Self::Trawler => DVec3::ZERO,
+        }
+    }
+
+    /// Its hull's shell, about its centre of mass.
+    #[must_use]
+    pub fn shell(self) -> HydroMesh {
+        match self {
+            // 126 triangles.
+            Self::Workboat => vee(self.size(), DEADRISE, 12, 0.5 * self.size() - self.amidships()),
+            Self::Trawler => shell(self.size()),
+        }
+    }
+
+    /// Its screws (Wageningen B-series; Oosterveld & van Oossanen 1975).
     #[must_use]
     pub const fn screw(self) -> BSeries {
         match self {
@@ -65,14 +95,33 @@ impl Class {
         }
     }
 
-    /// Its shaft speed, rad/s.
-    #[must_use]
-    pub fn shaft(self) -> f64 {
-        let revs = match self {
-            Self::Workboat => 30.0,
-            Self::Trawler => 4.0,
+    /// Where its screws stand across the beam, m.
+    const fn shafts(self) -> &'static [f64] {
+        match self {
+            Self::Workboat => &[-0.8, 0.8],
+            Self::Trawler => &[0.0],
+        }
+    }
+
+    /// Each screw's engine: about 130 kW at 2,200 rpm geared 2 to 1, or 250 kW at 1,900 rpm geared 10.5 to 1, so that the screw takes the
+    /// engine's rated power near its rated speed; with the turning parts' inertia at the crank, kg·m² (estimates). `None` if it cannot be built.
+    fn drive(self) -> Option<Drive> {
+        const RPM: f64 = core::f64::consts::PI / 30.0;
+        let governor = |rpm: f64, inertia: f64, most: f64| Some(Governor::placed(rpm * RPM, 0.05, inertia, most, 6.0));
+        let (spec, gear, inertia): (EngineSpec, f64, f64) = match self {
+            Self::Workboat => (four_five(governor(2_200.0, 1.8, 600.0))?, 2.0, 1.8),
+            Self::Trawler => (ten_four(governor(1_900.0, 12.0, 1_300.0))?, 10.5, 12.0),
         };
-        core::f64::consts::TAU * revs
+        Drive::new(spec, self.screw(), gear, inertia)
+    }
+
+    /// Its steering gear: blades of DNV's least area for its length, beam and draught, `T L / 100 (1 + 25 (B / L)²)`; the trawler's as fast as
+    /// SOLAS asks, the workboat's 15° a second (an estimate, as the helms' gains are).
+    const fn gear(self) -> Gear {
+        match self {
+            Self::Workboat => Gear { blade: (0.4, 0.27), hard: 0.610_865, speed: 0.262, helm: [1.5, 1.0] },
+            Self::Trawler => Gear { blade: (1.4, 0.93), hard: 0.610_865, speed: 0.040_5, helm: [1.5, 5.0] },
+        }
     }
 
     /// How many watertight compartments it has.
@@ -96,9 +145,16 @@ pub struct Boat {
     pub hold: Option<Hold>,
     /// The other boats' wakes at its centre, read each 60 Hz frame: the rise and the water's velocity.
     pub felt: (f64, DVec3),
-    /// Its shaft's speed, rad/s: its class's from the launch.
-    pub shaft: f64,
-    /// The screw's last thrust, N.
+    /// Its engines and screws.
+    pub drives: Vec<Drive>,
+    /// Its rudders.
+    pub rudders: Rudders,
+    /// The course its autopilot holds, rad from x toward z.
+    pub heading: f64,
+    slamming: Slamming,
+    /// Its hardest slam in the last second or so, Pa.
+    pub slam: f64,
+    /// Its screws' last thrust together, N.
     pub thrust: f64,
 }
 
@@ -125,24 +181,41 @@ impl Boat {
         heading: f64,
         breached: bool,
     ) -> Result<Self, kn_physics::BodyError> {
-        let size = class.size();
-        let volume = size.x * size.y * size.z;
-        let material = Material { density: KilogramsPerCubicMeter::new(class.mass() / volume), ..Material::WOOD };
-        let draft = class.mass() / (SEA * size.x * size.z);
-        let rotation = DQuat::from_rotation_y(-heading);
-        let position = at + DVec3::Y * (0.5 * size.y - draft);
-        let body = world.add_body(&BodyDesc::dynamic(Shape::cuboid(size), material, Pose::new(position, rotation)))?;
-        let hull_shell: HydroMesh = shell(size);
+        let (size, mass) = (class.size(), Kilograms::new(class.mass()));
+        let hull_shell = class.shell();
         let floating = CubicMeters::new(class.mass() / SEA);
-        let hull = HullBody::estimated(
-            body,
-            hull_shell,
-            floating,
-            (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(GRAVITY)),
-        )
-        .keeled(PascalSeconds::new(VISCOSITY));
-        let hold = breached.then(|| Hold::new(breach(class)));
-        Ok(Self { class, hull, hold, felt: (0.0, DVec3::ZERO), shaft: class.shaft(), thrust: 0.0 })
+        let level = kn_hydro::waterline(&hull_shell, floating).value();
+        let rotation = DQuat::from_rotation_y(-heading);
+        // A solid box's about its middle.
+        let square = size * size;
+        let inertia = [square.y + square.z, square.x + square.z, square.x + square.y]
+            .map(|s| KilogramMetersSquared::new(class.mass() * s / 12.0));
+        let own = MassProperties { mass, inertia, volume: CubicMeters::new(size.x * size.y * size.z) };
+        let pose = Pose::new(at - DVec3::Y * level, rotation);
+        let body = world.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::WOOD, pose).with_mass(own))?;
+        if let Some(made) = weighed((size, class.amidships()), mass, DVec3::ZERO, inertia) {
+            let _ = world.reshape(body, &made);
+        }
+        let sea = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(GRAVITY));
+        let hull = HullBody::estimated(body, hull_shell, floating, sea);
+        let hull = match class {
+            Class::Workboat => hull.planing(PascalSeconds::new(VISCOSITY)),
+            Class::Trawler => hull.keeled(PascalSeconds::new(VISCOSITY)),
+        };
+        let behind = DVec3::X * (0.5 * class.screw().diameter.value());
+        let stocks: Vec<DVec3> = class.shafts().iter().map(|&z| screw_at(class, z) - behind).collect();
+        Ok(Self {
+            class,
+            hull,
+            hold: breached.then(|| Hold::new(breach(class))),
+            felt: (0.0, DVec3::ZERO),
+            drives: class.shafts().iter().filter_map(|_| class.drive()).collect(),
+            rudders: Rudders::new(body, &stocks, class.gear()),
+            heading,
+            slamming: Slamming::default(),
+            slam: 0.0,
+            thrust: 0.0,
+        })
     }
 
     /// Its body.
@@ -152,31 +225,46 @@ impl Boat {
     }
 
     /// Puts the water's forces on the body for the coming step: the shell's pressure under `surface` with the
-    /// waves' `swell`, the drag of the water it moves through, the screw's thrust, and the flooded water's weight; steps the
-    /// flooding over `dt`. Returns `false` for a body the world no longer moves.
+    /// waves' `swell`, the drag of the water it moves through, the screws' thrust, the rudders in their wash, and the flooded water's weight;
+    /// runs its engines and steps the flooding over `dt`. Returns `false` for a body the world no longer moves.
     pub fn load(&mut self, world: &mut World, surface: &impl Fn(DVec3) -> Meters, swell: Swell, dt: Seconds) -> bool {
         let density = KilogramsPerCubicMeter::new(SEA);
         if !self.hull.load_in(world, density, surface, swell) {
             return false;
         }
-        let (Some(pose), Some((v, _))) = (world.pose(self.body()), world.velocity(self.body())) else { return false };
-        let ahead = pose.rotation * DVec3::X;
-        let size = self.class.size();
-        let shaft = -0.5 * size.y - 0.3 * self.class.screw().diameter.value();
-        let stern = pose.position + pose.rotation * DVec3::new(-0.5 * size.x, shaft, 0.0);
-        let depth = surface(stern).value() - stern.y;
-        let immersion = Immersion {
-            depth: Meters::new(depth),
-            atmosphere: Pascals::new(101_325.0),
-            vapour: Pascals::new(1_705.0),
-            gravity: MetersPerSecondSquared::new(GRAVITY),
-        };
-        let inflow = MetersPerSecond::new(v.dot(ahead));
-        let turning = RadiansPerSecond::new(self.shaft);
-        let loads = self.class.screw().loads(density, turning, inflow, &immersion);
-        self.thrust = if depth > 0.0 { loads.thrust.value() } else { 0.0 };
-        world.apply_force(self.body(), ahead * self.thrust, stern);
         let body = self.body();
+        let (Some(pose), Some((v, w))) = (world.pose(body), world.velocity(body)) else { return false };
+        let ahead = pose.rotation * DVec3::X;
+        let past = v - swell.orbit - swell.current;
+        let inflow = MetersPerSecond::new(past.dot(ahead));
+        self.thrust = 0.0;
+        let mut wash = Vec::with_capacity(self.drives.len());
+        for (drive, &z) in self.drives.iter_mut().zip(self.class.shafts()) {
+            let at = pose.position + pose.rotation * screw_at(self.class, z);
+            let depth = surface(at).value() - at.y;
+            let immersion = (depth > 0.0).then_some(Immersion {
+                depth: Meters::new(depth),
+                atmosphere: Pascals::new(101_325.0),
+                vapour: Pascals::new(1_705.0),
+                gravity: MetersPerSecondSquared::new(GRAVITY),
+            });
+            let Some(loads) = drive.run(inflow, immersion.as_ref(), dt.value()) else { continue };
+            self.thrust += loads.thrust.value();
+            world.apply_force(body, ahead * loads.thrust.value(), at);
+            let jet = slipstream(loads.thrust, inflow, drive.screw().diameter, density);
+            let gain = jet.speed.value() - det::max(inflow.value(), 0.0);
+            wash.push(Jet { start: at, axis: -ahead, radius: jet.radius.value(), gain });
+        }
+        if !self.drives.is_empty() {
+            let course = det::atan2(ahead.z, ahead.x);
+            let off = det::atan2(det::sin(course - self.heading), det::cos(course - self.heading));
+            self.rudders.steer(world, (off, w.y), surface, (swell.orbit + swell.current, &wash), dt.value());
+        }
+        let placed = (pose.position, pose.rotation);
+        let least = MetersPerSecond::new(SLAM.0);
+        let hits = self.slamming.step(&self.hull.shell, placed, (past, w), (density, surface), least);
+        let hardest = hits.iter().map(|h| h.pressure.value()).fold(0.0, det::max);
+        self.slam = det::max(self.slam * det::exp(-SLAM.1 * dt.value()), hardest);
         if let Some(hold) = &mut self.hold {
             let _ = hold.load(world, body, (density, surface(pose.position)), dt);
         }
@@ -204,16 +292,22 @@ pub(super) fn calm(hull: &Hull, speed: f64) -> [f64; 2] {
     [viscous, kn_hydro::resist::wave_making(hull, &w, speed).value()]
 }
 
+/// Where `class`'s screw stands, `z` across the beam, about its centre of mass: under the transom.
+fn screw_at(class: Class, z: f64) -> DVec3 {
+    let (size, down) = (class.size(), 0.3 * class.screw().diameter.value());
+    class.amidships() + DVec3::new(-0.5 * size.x, -0.5 * size.y - down, z)
+}
+
 /// `class`'s compartments, dry, with a breach to the sea low in the foremost.
 fn breach(class: Class) -> Flooding {
     let size = class.size();
-    let rooms: Vec<Compartment> = compartments(size, class.compartments())
+    let rooms: Vec<Compartment> = compartments_at(size, class.compartments(), class.amidships())
         .into_iter()
         .map(|s| Compartment::new(s, CubicMeters::new(0.0)))
         .collect();
     let bow = u32::try_from(rooms.len()).unwrap_or(1).saturating_sub(1);
     let fore = size.x * (0.5 - 0.5 / f64::from(class.compartments().max(1)));
-    let hole = DVec3::new(fore, -0.4 * size.y, 0.5 * size.z);
+    let hole = class.amidships() + DVec3::new(fore, -0.4 * size.y, 0.5 * size.z);
     let opening =
         Opening::round(hole, Meters::new(BREACH), [Room::Sea, Room::Compartment(usize::try_from(bow).unwrap_or(0))]);
     Flooding::new(rooms, vec![opening])

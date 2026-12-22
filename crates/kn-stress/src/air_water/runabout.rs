@@ -5,7 +5,7 @@
 //! equilibrium ([`kn_hydro::planing::equilibrium`]) puts it, which the test holds.
 
 use kn_couple_air_water::{HullBody, Swell};
-use kn_hydro::{Equilibrium, HydroMesh, Planing, Slamming};
+use kn_hydro::{Equilibrium, Planing, Slamming};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyDesc, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
@@ -16,6 +16,7 @@ use kn_units::{
 use super::boat::{GRAVITY, SEA, water};
 use super::crew::Scene;
 use super::fleet::{PER_FRAME, STEPS};
+use super::shell::vee;
 
 /// Its length, depth and chine beam, m.
 const SIZE: DVec3 = DVec3::new(8.0, 1.2, 2.2);
@@ -60,46 +61,6 @@ impl Default for Runabout {
     }
 }
 
-/// The hull's shell in its body's axes: a prism of the hull's deadrise with vertical sides, its forward third
-/// narrowing to the stem, cut into stations so that each strip of bottom slams by itself.
-fn shell() -> HydroMesh {
-    const STATIONS: u32 = 16;
-    let (deadrise, _, centre) = HULL;
-    let rise = 0.5 * SIZE.z * det::tan(deadrise);
-    let mut vertices = Vec::new();
-    for i in 0..=STATIONS {
-        let along = f64::from(i) / f64::from(STATIONS);
-        let fine = det::clamp((along - 0.65) / 0.35, 0.0, 1.0);
-        let half = 0.5 * SIZE.z * (1.0 - 0.95 * fine * fine);
-        // The forefoot lifts as the bow narrows.
-        let keel = -HEIGHT + 0.5 * SIZE.y * fine * fine;
-        let chine = (keel + rise).min(SIZE.y - HEIGHT - 0.1);
-        let x = SIZE.x * along - centre;
-        let deck = SIZE.y - HEIGHT;
-        vertices.extend([
-            DVec3::new(x, keel, 0.0),
-            DVec3::new(x, chine, half),
-            DVec3::new(x, deck, half),
-            DVec3::new(x, deck, -half),
-            DVec3::new(x, chine, -half),
-        ]);
-    }
-    let stations = usize::try_from(STATIONS).unwrap_or(0);
-    let mut triangles = Vec::new();
-    for i in 0..stations {
-        let (a, b) = (5 * i, 5 * (i + 1));
-        for k in 0..5 {
-            let n = (k + 1) % 5;
-            triangles.extend([[a + k, b + k, b + n], [a + k, b + n, a + n]]);
-        }
-    }
-    for k in 1..4 {
-        let last = 5 * stations;
-        triangles.extend([[0, k, k + 1], [last, last + k + 1, last + k]]);
-    }
-    HydroMesh::new(vertices, triangles).unwrap_or_else(|_| HydroMesh::cuboid(SIZE))
-}
-
 /// Its centre of mass over the keel, m.
 const HEIGHT: f64 = 0.6;
 
@@ -127,7 +88,10 @@ impl Runabout {
         desc.velocity = DVec3::X * RUN.0;
         let body = scene.world_mut().add_body(&desc).ok();
         let afloat = CubicMeters::new(mass / SEA);
-        let hull = body.map(|b| HullBody::estimated(b, shell(), afloat, water_of()).planing(water().viscosity));
+        let hull = body.map(|b| {
+            HullBody::estimated(b, vee(SIZE, HULL.0, 16, DVec3::new(HULL.2, HEIGHT, 0.0)), afloat, water_of())
+                .planing(water().viscosity)
+        });
         Self { scene, hull, slamming: Slamming::default(), clock: 0, waves: false, slam: 0.0 }
     }
 

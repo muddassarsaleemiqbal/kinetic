@@ -137,6 +137,8 @@ impl Crew for Fleet {
         for boat in &self.boats {
             h.f64(boat.flooded());
             h.f64(boat.felt.0);
+            h.f64(boat.slam);
+            boat.drives.iter().for_each(|d| h.f64(d.speed()));
         }
     }
 
@@ -166,3 +168,6 @@ impl Crew for Fleet {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

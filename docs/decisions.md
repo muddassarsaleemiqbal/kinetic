@@ -23255,3 +23255,19 @@ What §386 left out of AW2 is built.
   takes any motor's torque.
 - **The hull's centre of mass** moves when the superstructure goes: `World::reshape` keeps the body's axes and shifts its mass, so nothing fixed to the hull
   moves. Its collider is also the hull's own box now; it was centred on the centre of mass.
+
+## 633. AW1's boats plane, steer, slam and run on engines, and a short wing past its stall (2026-12-22, `air-water.md` §5.1, plan 1.24)
+
+What §384 left out of AW1 is built, but for wakes felt away from each hull's centre.
+
+- **The workboat** is now a planing hull: a 126-triangle prism of 15° deadrise on Savitsky's bottom (`HullBody::planing`), weighted aft, with two screws. The
+  trawler keeps its box. Both read their bottom panels' slams.
+- **Engines** (`air_water::drive`): MECH-05's 4.5 L diesel on each of the workboat's screws and the dozer's 10.4 L on the trawler's, each governed, through
+  a reduction gear. The screw's torque is the engine's load, solved with the shaft's step: from rest it drags the trawler's engine from 1,900 to
+  1,460 rpm, and a screw out of the water lets its engine race to its governor.
+- **Rudders** (`air_water::steering`, shared with the ship) read the water strip by strip, and a strip out of it feels nothing.
+- **A short wing's lift could run away.** `kn_aero_surface::Wing` solves its strips' circulation by Newton's method. On a short blade past its stall, its
+  narrow tip strips feel their own wake more than the stream, the steps jumped to a branch of the equations where the wing lifts itself without end, and
+  the next solve started from there: 5 × 10⁹ times the stream's pressure on a rudder leaving the water, which threw three of the storm's boats off
+  the map. Aircraft in a spin have the same solve. No strip may now carry more than twice what its section's greatest lift makes of the fastest air on the wing,
+  and where Newton does not settle the circulation is found by small damped steps from none. An attached wing's answer is bit for bit what it was.

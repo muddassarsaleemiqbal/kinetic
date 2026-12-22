@@ -75,7 +75,7 @@ pub struct Impact {
 }
 
 /// Which of a shell's triangles were wet at the last step.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Slamming {
     wet: Vec<bool>,
 }

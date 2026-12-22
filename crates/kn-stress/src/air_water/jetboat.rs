@@ -1,5 +1,5 @@
-//! The jet boat (`air-water.md` §8.2, bench 4): the 10 m workboat of [`super::boat`] on its hull with its screw
-//! stopped and a waterjet through its transom ([`kn_hydro::waterjet`]), whose bucket drops over the nozzle to bring the
+//! The jet boat (`air-water.md` §8.2, bench 4): the 10 m workboat of [`super::boat`] on its hull without its
+//! engines and screws and a waterjet through its transom ([`kn_hydro::waterjet`]), whose bucket drops over the nozzle to bring the
 //! boat up and back it away with the pump running all the while. An engine turns the pump
 //! ([`kn_hydro::waterjet::pump`]): opened up from rest it revs past what the still water feeds, and cavitates until the
 //! boat's way rams the pump full.
@@ -81,7 +81,7 @@ impl JetBoat {
         let mut scene = Scene::new(None);
         let mut boat = Boat::launch(scene.world_mut(), Class::Workboat, DVec3::ZERO, 0.0, false).ok();
         if let Some(boat) = &mut boat {
-            boat.shaft = 0.0;
+            boat.drives.clear();
         }
         Self { scene, boat, reversed: false, bucket: 0.0, thrust: 0.0, shaft: 0.0, pump: Running::default() }
     }

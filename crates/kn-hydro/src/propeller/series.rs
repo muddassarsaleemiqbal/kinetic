@@ -21,7 +21,7 @@ pub const MOST_ADVANCE: f64 = 1.6;
 const FARTHEST: f64 = 100.0;
 
 /// A Wageningen B-series screw.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BSeries {
     /// Diameter `D`.
     pub diameter: Meters,
