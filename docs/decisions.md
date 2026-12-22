@@ -26951,3 +26951,24 @@ A stop on rain over ice came out 11.6 % longer than its grip had it. The channel
 - **A truck's channels fill and empty as its air does.** They had a car's hydraulics, though the pedal's air takes 0.43 s to come up: now they come back on with that same constant, and off as fast as FMVSS 121 asks of a release, 95 to 5 psi in 0.55 s. Finer channels alone had stopped the truck in 56.2 m from 100 km/h, short of its band; with air's it takes 57.1.
 - The stop on wet ice is 457 m and no wheel stays locked. Dry it is 27.8 m where it was 27.7, on ice 301 m where it was 299.
 - WTH-17 holds wet ice to 8 % where it was 12. What is left is the dry stop's: it shifts more load, and spends more of itself while the brakes come on.
+
+## 896. A digger with a hydraulic breaker breaks the stones a bucket cannot take (`terrain.md` §3.9) (2026-12-22)
+
+`Boulders::strike` broke a stone under blows (§846) and `HydraulicHammer` gave a breaker's blows from its oil, but no machine brought the two together.
+
+- **The machine** is plan 1.19's 20 t digger with a breaker in its bucket's place, on a seventh, one-way section of its bank: the same engine, pump, rams and tracks. Terrain bench 8 has it beside the excavator that turns boulders up, with three stones laid round it (`Boulders::lay`), and its levers and pedal can be taken as bench 3's can.
+- **The chisel is a body of its own** on a slide in the housing with 0.1 m to go, so the breaker strikes only where it is pushed home. That is what makes a real one need leaning on, and what stops it when a stone gives way. A flag for "pressed" set by the operator would have let it hammer the air.
+- **He leans by the boom's rams**: he lowers the boom at a rate that goes with what they still carry against what they carried with the breaker hanging, so he stops where they carry nothing and the arm's own weight is on the stone. Any steady lever down instead builds the pump's whole pressure and stands the machine on its chisel.
+- **The blow's momentum** is twice its energy over the piston's speed (9.3 m/s, measured by Giuffrida and Laforgia 2005 on a small one; a breaker twice as large in every way has the same speed). The chisel gets it in one step and the housing is pushed up by as much over the 40 ms of the piston's fall. The breaker's own mass and the arm's take it up: the machine does not lift.
+- **What it comes to:** a stone 0.70 m through takes 25 blows of 3.0 kJ, which is Bond's 74.6 kJ and some four seconds.
+- **Not taken:** the chisel driven into the bank, which is what a breaker does to soil; it stands on the ground as any steel does. And the rock's own echo, which throws the piston back and shortens its next stroke.
+
+## 897. A grapple carries a stone by its grip alone (`docs/catalogue/lifting.md`, `grapple_clamshell`) (2026-12-22)
+
+Nothing in the engine was picked up by being squeezed. A person's hands take hold through a joint, the magnet by its pull, a hook by a rope, forks and buckets from beneath.
+
+- **A sorting grapple in the bucket's place** on plan 1.19's 20 t digger: a head, two jaws of plate steel geared together at their pins, and one ram between their upper arms on the auxiliary section of the bank. The stone is held by contact and friction between bodies as the solver has them, 0.6 for steel on rock, and by nothing else.
+- **How hard it holds** is the relief valve on the ram's port, 220 bar: 140 kN at the ram, some 40 kN at the lips. With the lever let go the counterbalance valves shut the oil in, and the grip lasts as long as the oil does. A burst hose would drop the stone.
+- **He knows by feel**: the jaws are on the stone when the ram has stood still for 0.4 s, and the stone is on the ground when the boom's rams carry less than a third of what they carried with it in the air. Going to a height instead left him pressing down on a stone that had settled 6 cm in the jaws.
+- **No rotator.** Its jaws open along the arm. A stone lying askew turns into them as they shut, or is held by its edges.
+- Terrain bench 8 has it beside the digger with the breaker, laying three stones in a row.

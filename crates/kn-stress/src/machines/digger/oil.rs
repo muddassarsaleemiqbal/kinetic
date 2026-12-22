@@ -12,8 +12,8 @@
 use kn_couple_machines::{Cooler, HydraulicOilSpec};
 use kn_math::DVec3;
 use kn_net::fluid::{
-    Check, Compensator, Counterbalance, Cylinder, HYDRAULIC_OIL, HydraulicMotor, Orifice, Relief, SectionalValve,
-    Sensing, SensingPump, Tank, Volume,
+    BreakerSpec, Check, Compensator, Counterbalance, Cylinder, HYDRAULIC_OIL, HydraulicHammer, HydraulicMotor, Orifice,
+    Relief, SectionalValve, Sensing, SensingPump, Tank, Volume,
 };
 use kn_net::{Domain, Handle, Network, Node, Settings, Store};
 use kn_physics::JointId;
@@ -42,6 +42,9 @@ const SLEW_RELIEF: f64 = 270.0;
 const SLEW: f64 = 62e3 / (SLEW_RELIEF * 1e5 * 0.9);
 /// A travel motor's through its final drive, m³/rad: half of 205 kN on a sprocket of 0.35 m at the highest pressure.
 const TRAVEL: f64 = 0.5 * 205e3 * 0.35 / (HIGHEST * 1e5 * 0.9);
+/// What a grapple's ram closes with, bar, and its flow, L/min.
+const CLOSES: f64 = 220.0;
+const JAWS: f64 = 90.0;
 /// Each section's flow at full lever, L/min.
 const FLOWS: [f64; 6] = [170.0, 400.0, 380.0, 280.0, 220.0, 220.0];
 
@@ -68,11 +71,16 @@ pub struct Oil {
     pub warm: OilTank,
     /// The boom's, the stick's and the bucket's rams.
     rams: Vec<Handle<Cylinder>>,
+    /// The bank's gallery, its return and its sensing line.
+    ways: [Node; 3],
+    /// Its breaker's section and the breaker, where it has one.
+    hammer: Option<(Handle<SectionalValve>, Handle<HydraulicHammer>)>,
 }
 
 /// What a section drives.
 enum Work<'a> {
     Rams(&'a [Act]),
+    Jaws(&'a [Act]),
     Motor(JointId, f64, f64),
 }
 
@@ -105,7 +113,8 @@ impl Oil {
         let cooler = Cooler { core: WattsPerKelvin::new(COOLER.0), opens: celsius(COOLER.1) };
         let spec = HydraulicOilSpec::vg46(CubicMeters::new(OILED), Some(cooler));
         let warm = OilTank::new(&spec, TANK, celsius(WORKED), Site::Shop.day());
-        let mut out = Self { coupled: c, sections: Vec::new(), pump, warm, rams: Vec::new() };
+        let ways = [gallery, returns, sensed];
+        let mut out = Self { coupled: c, sections: Vec::new(), pump, warm, rams: Vec::new(), ways, hammer: None };
         let [ring, ..] = frame.joints;
         let boom = frame.rams.get(0..2)?;
         let (stick, bucket) = (frame.rams.get(2..3)?, frame.rams.get(3..4)?);
@@ -119,7 +128,7 @@ impl Oil {
             Work::Motor(right, TRAVEL, HIGHEST),
         ];
         for (work, flow) in works.iter().zip(FLOWS) {
-            out.section([gallery, returns, sensed], work, flow)?;
+            out.section(ways, work, flow)?;
         }
         Some(out)
     }
@@ -148,6 +157,7 @@ impl Oil {
         c.net.add(Orifice::new(load, returns, SquareMeters::new(3e-7), oil));
         let (long, wide, setting, relief, ratio) = match work {
             Work::Rams(rams) => (rams.first()?.hose, 0.025, 1.1 * HIGHEST, HIGHEST + 35.0, 4.5),
+            Work::Jaws(rams) => (rams.first()?.hose, 0.019, 1.1 * CLOSES, CLOSES, 4.5),
             Work::Motor(_, _, relief) => (2.0, 0.025, 1.3 * relief, *relief, 3.0),
         };
         hose(&mut c.net, (a, va), (wide, long, 1), oil);
@@ -162,7 +172,7 @@ impl Oil {
             c.net.add(Check::new(returns, side, Pascals::from_bar(0.2), full));
         }
         match work {
-            Work::Rams(rams) => {
+            Work::Rams(rams) | Work::Jaws(rams) => {
                 for ram in *rams {
                     let Drive::Cylinder { bore, rod, stroke } = ram.drive else { return None };
                     let size = [bore, rod, stroke].map(Meters::new);
@@ -183,6 +193,61 @@ impl Oil {
         }
         self.sections.push(Section { spool, full: full.value() });
         Some(())
+    }
+
+    /// Fits it with a breaker of `spec` on its auxiliary section: one way, set to the middle of what the breaker is meant for, its hoses along the arm.
+    pub fn fit(&mut self, spec: BreakerSpec) {
+        let oil = HYDRAULIC_OIL;
+        let c = &mut self.coupled;
+        let [gallery, returns, sensed] = self.ways;
+        let mut node = || c.net.node(Domain::Hydraulic);
+        let (p, a, line, back) = (node(), node(), node(), node());
+        let [least, most] = spec.flow;
+        let full = CubicMetersPerSecond::new(0.5 * (least + most).value());
+        let area = SectionalValve::centre_for(full, Pascals::from_bar(DROP), oil);
+        let wide = SquareMeters::new(2.0 * area.value());
+        c.net.add(Compensator::before([gallery, p, a], Pascals::from_bar(DROP), wide, oil));
+        c.net.add(Volume::new(p, CubicMeters::new(5e-5), oil));
+        let none = SquareMeters::new(1e-9);
+        let section = SectionalValve::new([returns, returns, p, returns, a, returns], area, none, oil);
+        let spool = c.net.add(section.proportional());
+        c.net.add(Check::new(a, sensed, Pascals::from_bar(0.2), lpm(20.0)));
+        c.net.add(Orifice::new(a, returns, SquareMeters::new(3e-7), oil));
+        hose(&mut c.net, (a, line), (0.025, 10.0, 1), oil);
+        let hammer = c.net.add(HydraulicHammer::new([line, back], spec));
+        hose(&mut c.net, (back, returns), (0.032, 10.0, 1), oil);
+        self.hammer = Some((spool, hammer));
+    }
+
+    /// Fits it with a grapple worked by the ram `act` on its auxiliary section: once full on, a relief valve on the ram's port sets how hard it holds, and with
+    /// the lever let go its counterbalance valves keep the oil in. False where that is no ram.
+    pub fn grips(&mut self, act: &Act) -> bool {
+        self.section(self.ways, &Work::Jaws(core::slice::from_ref(act)), JAWS).is_some()
+    }
+
+    /// The grapple's lever, from −1, opening, to 1, closing.
+    pub fn jaws(&mut self, lever: f64) {
+        let Some(s) = self.sections.get(FLOWS.len()) else { return };
+        if let Some(v) = self.coupled.net.get_mut(s.spool) {
+            v.command = SectionalValve::command_for(lever.clamp(-1.0, 1.0));
+        }
+    }
+
+    /// Opens its breaker's section or shuts it, its tool `pressed` against the work or not.
+    pub fn hammers(&mut self, open: bool, pressed: bool) {
+        let Some((spool, hammer)) = self.hammer else { return };
+        if let Some(v) = self.coupled.net.get_mut(spool) {
+            v.command = SectionalValve::command_for(if open { 1.0 } else { 0.0 });
+        }
+        if let Some(h) = self.coupled.net.get_mut(hammer) {
+            h.press(pressed);
+        }
+    }
+
+    /// Its breaker, to read.
+    #[must_use]
+    pub fn hammer(&self) -> Option<&HydraulicHammer> {
+        self.coupled.net.get(self.hammer?.1)
     }
 
     /// After the network's commit of `h` s: its losses warm the oil, and the oil as it is then goes through every part.
@@ -206,7 +271,7 @@ impl Oil {
         self.coupled.net.get(self.pump)
     }
 
-    /// The rams' forces, N, out positive: the boom's two, the stick's, the bucket's.
+    /// The rams' forces, N, out positive: the boom's two, the stick's, the bucket's, and a grapple's.
     #[must_use]
     pub fn forces(&self) -> Vec<f64> {
         self.rams.iter().filter_map(|&r| self.coupled.net.get(r)).map(|r| r.force().value()).collect()

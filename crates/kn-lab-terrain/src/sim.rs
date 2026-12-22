@@ -37,6 +37,8 @@ pub(crate) struct Lab {
     pub(crate) site: Site,
     /// What the keys take of it: the levers of its diggers (`levers`) or the dials of its wheel testers (`dials`).
     pub(crate) hold: Option<Hold>,
+    /// Which of its diggers the levers are.
+    pub(crate) cab: usize,
     pub(crate) bench: Bench,
     pub(crate) wet: Wetness,
     /// The last frames' times, oldest first.
@@ -55,7 +57,7 @@ impl Lab {
     pub(crate) fn new() -> Self {
         let (bench, wet) = (Bench::Plates, Wetness::Moist);
         let (site, hold) = bench.open(wet);
-        Self { site, hold, bench, wet, frames: Vec::new(), rebuild: false, at: None, spade: None, drawn: false }
+        Self { site, hold, cab: 0, bench, wet, frames: Vec::new(), rebuild: false, at: None, spade: None, drawn: false }
     }
 
     /// The cabs of the diggers on it.

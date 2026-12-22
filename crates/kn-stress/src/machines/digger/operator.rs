@@ -22,6 +22,8 @@ pub enum Leg {
     Carry,
     /// Tipping: the bucket opened.
     Tip,
+    /// A breaker in the bucket's place, held upright: its teeth are the point on its axis as far from its pin as a bucket's.
+    Peck,
 }
 
 /// The bucket's floor from level on each leg, rad, as the arm's angles count: opened positive, curled in negative.
@@ -87,6 +89,7 @@ impl Operator {
             Leg::Enter | Leg::Dig => (0.0, 0.0),
             Leg::Carry => (CURLED, CURLED),
             Leg::Tip => (OPENED, CURLED),
+            Leg::Peck => (plumb(), plumb()),
         };
         self.floor += (floor - self.floor).clamp(-CURLS * h, CURLS * h);
         let teeth = house.transform_point(in_house(&house, seen.angles, self.floor));
@@ -152,6 +155,11 @@ impl Operator {
     pub const fn lead(&self) -> Option<DVec3> {
         self.lead
     }
+}
+
+/// The floor's slope with the line from the bucket's pin to its teeth plumb, as a breaker is held, rad.
+fn plumb() -> f64 {
+    -core::f64::consts::FRAC_PI_2 - arm::level()
 }
 
 /// `a` within half a turn of nought.

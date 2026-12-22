@@ -5,7 +5,8 @@
 //!
 //! Columns: seconds simulated; the terrain's, its own step's and the multibody solve's average frame, ms; the fine
 //! patches made; the loose blocks holding soil; the blocks still settling; the patches due a caving check; the parcels
-//! in the air; the contact points; and the bodies lying past 45° from upright.
+//! in the air; the contact points; the bodies lying past 45° from upright; the solver's faults and how often its
+//! soil did not balance since the start; and the memory the process holds, MB (Linux).
 
 use kn_math::DVec3;
 use kn_stress::terrain::TerrainKind;
@@ -18,8 +19,11 @@ fn main() {
     let every: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(60).max(1);
     let mut site = kind.build(scale);
     println!("{} x{scale}", kind.name());
-    println!("t_s terrain_ms ground_ms physics_ms patches blocks settling unstable parcels contacts lying");
+    println!(
+        "t_s terrain_ms ground_ms physics_ms patches blocks settling unstable parcels contacts lying faults unbalanced mb"
+    );
     let mut sum = [0.0f64; 3];
+    let mut unbalanced = 0_u32;
     for frame in 1..=frames {
         let s = site.frame();
         sum[0] += s.terrain;
@@ -37,8 +41,10 @@ fn main() {
             .filter_map(|b| site.world.pose(b))
             .filter(|p| (p.rotation * DVec3::Y).y < core::f64::consts::FRAC_1_SQRT_2)
             .count();
+        unbalanced += u32::from(!site.balanced());
+        let faults = site.world.faults();
         println!(
-            "{:.1} {:.1} {:.1} {:.1} {} {} {} {} {} {contacts} {lying}",
+            "{:.1} {:.1} {:.1} {:.1} {} {} {} {} {} {contacts} {lying} {faults} {unbalanced} {:.0}",
             f64::from(frame) / 60.0,
             sum[0] / n,
             sum[1] / n,
@@ -48,7 +54,14 @@ fn main() {
             w.active_count(),
             w.unstable_count(),
             w.parcels().len(),
+            held(),
         );
         sum = [0.0; 3];
     }
+}
+
+/// The memory the process holds, MB: its resident pages, of 4 kB; nought where the system does not say.
+fn held() -> f64 {
+    let pages = std::fs::read_to_string("/proc/self/statm").ok();
+    pages.and_then(|s| s.split(' ').nth(1)?.parse::<f64>().ok()).map_or(0.0, |n| n * 4096e-6)
 }

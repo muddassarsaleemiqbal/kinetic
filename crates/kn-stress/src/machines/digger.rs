@@ -8,9 +8,14 @@
 //! - `oil`: its pump, its bank and its rams and motors.
 //! - `operator`: the hand on its levers.
 //! - `machine`: all of it together, as the trench's carrier.
+//! - `breaker`: it with a hydraulic breaker in its bucket's place, breaking stones ([`pecker`]).
+//! - `grapple`: it with a sorting grapple there, laying stones in a row ([`grabber`]); `hung`: what the two share.
 
+mod breaker;
 mod build;
 mod geometry;
+mod grapple;
+mod hung;
 mod machine;
 mod oil;
 mod operator;
@@ -22,11 +27,15 @@ pub use machine::{Hands, Reading};
 
 pub use super::oil_tank::Site as Left;
 
+use breaker::Pecker;
+use grapple::Grabber;
 pub(crate) use machine::{Gauge, digger};
 use std::sync::PoisonError;
 
+use kn_math::DVec3;
 use kn_physics::{Settings, World};
 use kn_terrain::{Terrain, Weather};
+use kn_terrain_world::MacroMap;
 
 use crate::terrain::trench::{ground, pit};
 use crate::terrain::{Machine, Site};
@@ -70,7 +79,31 @@ impl Scene {
     }
 }
 
+/// A digger with a breaker, numbered `id`, standing where T1's stands on its trench along `line` of `map`; and its cab.
+pub(crate) fn pecker(world: &mut World, map: &MacroMap, at: (u32, f64)) -> Option<(Box<dyn Machine>, Cabs)> {
+    let (pecker, gauge, frame) = Pecker::new(world, map, at)?;
+    Some((Box::new(pecker), Cabs { gauges: vec![gauge], frames: vec![frame] }))
+}
+
+/// A digger with a grapple, as [`pecker`]; it lays what stones it finds in a row along x from `row`.
+pub(crate) fn grabber(
+    world: &mut World,
+    map: &MacroMap,
+    at: (u32, f64),
+    row: DVec3,
+) -> Option<(Box<dyn Machine>, Cabs)> {
+    let (grabber, gauge, frame) = Grabber::new(world, map, at, row)?;
+    Some((Box::new(grabber), Cabs { gauges: vec![gauge], frames: vec![frame] }))
+}
+
 impl Cabs {
+    /// These and those of `more`, after them.
+    pub(crate) fn with(mut self, more: Self) -> Self {
+        self.gauges.extend(more.gauges);
+        self.frames.extend(more.frames);
+        self
+    }
+
     /// Each digger's instruments after the last step.
     #[must_use]
     pub fn readings(&self) -> Vec<Reading> {

@@ -1,11 +1,14 @@
 //! The digger's levers in a person's hands: the arrows are its left lever (the house round, the stick out and in), `I`,
 //! `K`, `J` and `L` its right one (the boom up and down, the bucket curled and opened), `Y` and `H` its tracks ahead and
-//! back and `B` and `N` its turning on them. The first of them pressed takes the levers from its operator, whose digging
+//! back and `B` and `N` its turning on them; `Z`, held, is the pedal of a breaker
+//! or closes a grapple, which `Shift` with it opens; and `O` goes to the bench's next digger. The first of them pressed takes the levers from its operator, whose digging
 //! cycle waits until `G` gives them back. A key held puts its lever over as far as it goes; the valve behind it opens as
 //! fast as a hand moves it (`kn_stress::machines::digger`), and the oil does the rest.
 
 use bevy::prelude::*;
 use kn_stress::machines::digger::{Cabs, Hands, Left, Reading};
+
+use kn_stress::terrain::benches::Hold;
 
 use crate::sim::Lab;
 
@@ -17,6 +20,8 @@ const ARM: [[KeyCode; 2]; 4] = [
     [KeyCode::KeyL, KeyCode::KeyJ],
 ];
 const TRACKS: [[KeyCode; 2]; 2] = [[KeyCode::KeyY, KeyCode::KeyH], [KeyCode::KeyB, KeyCode::KeyN]];
+/// The pedal that works a breaker, where the digger has one.
+const PEDAL: KeyCode = KeyCode::KeyZ;
 /// The keys, for the panel.
 const HELP: &str =
     "arrows slew, stick  I K boom  J L bucket  Y H drive  B N turn  U a frosty weekend (Shift: a hot one)";
@@ -26,28 +31,47 @@ fn over(keys: &ButtonInput<KeyCode>, [plus, minus]: [KeyCode; 2]) -> f64 {
     f64::from(i8::from(keys.pressed(plus)) - i8::from(keys.pressed(minus)))
 }
 
-/// Puts the bench's first digger's levers where the keys have them. `U` leaves it out over a frosty weekend, and with Shift over a hot one.
-pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, lab: Res<Lab>) {
-    let Some(cabs) = lab.cabs() else { return };
+/// Puts the levers of the digger in hand, the bench's first until `O` goes to the next, where the keys have them. `U` leaves it out over a frosty weekend, and with Shift over a hot one.
+pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
+    let Lab { hold: Some(Hold::Cabs(cabs)), cab, .. } = &mut *lab else { return };
+    let count = cabs.frames().len().max(1);
+    *cab %= count;
+    if keys.just_pressed(KeyCode::KeyO) {
+        cabs.take(*cab, None);
+        *cab = (*cab + 1) % count;
+    }
+    let cab = *cab;
     if keys.just_pressed(KeyCode::KeyU) {
         let hot = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-        cabs.leave(0, if hot { Left::Summer } else { Left::Frost });
+        cabs.leave(cab, if hot { Left::Summer } else { Left::Frost });
     }
-    let taken = cabs.taken(0);
+    let taken = cabs.taken(cab);
     if taken && keys.just_pressed(KeyCode::KeyG) {
-        cabs.take(0, None);
-    } else if taken || keys.any_pressed(ARM.into_iter().chain(TRACKS).flatten()) {
-        let hands = Hands { arm: ARM.map(|k| over(&keys, k)), tracks: TRACKS.map(|k| over(&keys, k)) };
-        cabs.take(0, Some(hands));
+        cabs.take(cab, None);
+    } else if taken || keys.any_pressed(ARM.into_iter().chain(TRACKS).flatten()) || keys.pressed(PEDAL) {
+        let back = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+        let hands = Hands {
+            arm: ARM.map(|k| over(&keys, k)),
+            tracks: TRACKS.map(|k| over(&keys, k)),
+            pedal: f64::from(i8::from(keys.pressed(PEDAL))) * if back { -1.0 } else { 1.0 },
+        };
+        cabs.take(cab, Some(hands));
     }
 }
 
-/// The panel's lines: whose hands the levers are in, and the first digger's instruments.
-pub(crate) fn lines(cabs: &Cabs) -> Vec<String> {
+/// The panel's lines: whose hands the levers are in, and the instruments of the digger in hand, `cab`.
+pub(crate) fn lines(cabs: &Cabs, cab: usize) -> Vec<String> {
     let whose =
-        if cabs.taken(0) { "in your hands (G gives them back)" } else { "in its operator's (any key takes them)" };
-    let mut out = vec![format!("levers {whose}: {HELP}\n")];
-    out.extend(cabs.readings().first().map(gauges));
+        if cabs.taken(cab) { "in your hands (G gives them back)" } else { "in its operator's (any key takes them)" };
+    let readings = cabs.readings();
+    let own = readings.get(cab % readings.len().max(1));
+    let breaker = own.and_then(|r| r.breaker);
+    let more = if readings.len() > 1 { "  Z breaker or grapple (Shift opens)  O next digger" } else { "" };
+    let mut out = vec![format!("levers {whose}: {HELP}{more}\n")];
+    out.extend(own.map(gauges));
+    out.extend(breaker.map(|(rate, energy, blows)| {
+        format!("breaker {:.0} blows a minute of {:.1} kJ, {blows} so far\n", 60.0 * rate, 1e-3 * energy)
+    }));
     out
 }
 

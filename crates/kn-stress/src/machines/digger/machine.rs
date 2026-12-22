@@ -7,7 +7,7 @@ use kn_couple_terrain::Shoe;
 use kn_engine::engine::Engine;
 use kn_engine::governor::Governor;
 use kn_math::{DQuat, DVec3};
-use kn_net::fluid::DIESEL;
+use kn_net::fluid::{BreakerSpec, DIESEL};
 use kn_physics::{BodyId, World};
 use kn_storage::tank::{Shape, TankSpec};
 use kn_terrain::Commit;
@@ -92,6 +92,8 @@ pub struct Reading {
     pub hubs: [f64; 2],
     /// The ground's push up on the bucket's floor, N.
     pub floor: f64,
+    /// Its breaker, where it has one: its blows a second, the energy of each that its chisel gets, J, and all it has struck.
+    pub breaker: Option<(f64, f64, u64)>,
     /// Network steps that failed or did not converge.
     pub unsolved: u32,
 }
@@ -133,6 +135,8 @@ pub struct Digger {
     room: Plumbed,
     kept: Kept,
     gauge: Gauge,
+    /// The levers in its operator's hands, where they work the arm by feel and not to a place.
+    felt: Option<Hands>,
 }
 
 /// What whoever watches a digger shares with it: its instruments, and the levers, once a person takes them.
@@ -155,6 +159,8 @@ pub struct Hands {
     pub arm: [f64; 4],
     /// Ahead, and left.
     pub tracks: [f64; 2],
+    /// The pedal of what it has in its bucket's place: a breaker strikes with it down, a grapple closes, and opens with it at −1.
+    pub pedal: f64,
 }
 
 impl Digger {
@@ -185,7 +191,28 @@ impl Digger {
         let beneath = DVec3::new(-0.5 * (BUCKET.x - BEARING[0]), -0.5 * BUCKET.y, 0.0);
         let floor = Shoe::pan(world, (bucket, FLOOR_ID + id), beneath, BEARING.map(Meters::new)).ok()?;
         let kept = Kept { engine, tracks, operator: Operator::default(), target, travels: false, floor };
-        Some((Self { frame, oil, line, room, kept, gauge: Gauge::default() }, bucket))
+        Some((Self { frame, oil, line, room, kept, gauge: Gauge::default(), felt: None }, bucket))
+    }
+
+    /// Fits it with a breaker of `spec` in its bucket's place.
+    pub(super) fn fit(&mut self, spec: BreakerSpec) {
+        self.oil.fit(spec);
+    }
+
+    /// Its oil: what its breaker is on.
+    pub(super) const fn oil(&mut self) -> &mut Oil {
+        &mut self.oil
+    }
+
+    /// What whoever watches it shares with it, and its frame.
+    pub(super) fn shares(&self) -> (Gauge, Frame) {
+        (Arc::clone(&self.gauge), self.frame.clone())
+    }
+
+    /// Where its operator is to take a breaker's teeth, how fast, m/s; and the levers instead, where he works by feel.
+    pub(super) const fn peck(&mut self, (to, speed): (DVec3, f64), felt: Option<Hands>) {
+        self.kept.target = (to, speed, Leg::Peck);
+        self.felt = felt;
     }
 
     /// The machine as its operator sees it.
@@ -235,6 +262,7 @@ impl Digger {
                 .try_into()
                 .unwrap_or([0.0; 2]),
             floor: self.kept.floor.force(world).map_or(0.0, |n| n.value()),
+            breaker: self.oil.hammer().map(|b| (b.rate().value(), b.struck().1.value(), b.total())),
             unsolved: c.failures + c.unconverged,
         }
     }
@@ -312,7 +340,7 @@ impl Carrier for Digger {
         let h = world.settings().step.value();
         let Some(seen) = self.seen(world) else { return };
         let hands = self.gauge.lock().unwrap_or_else(PoisonError::into_inner).hands;
-        if let Some(hands) = hands {
+        if let Some(hands) = hands.or(self.felt) {
             let asked = self.kept.operator.by_hand(&seen, hands.arm, h);
             let [ahead, left] = hands.tracks.map(|t| t.clamp(-1.0, 1.0));
             let travel = (ahead != 0.0 || left != 0.0).then_some((ahead * TRAVEL, left * TURN));

@@ -78,7 +78,7 @@ pub enum Bench {
     Monster(TerrainKind, u32),
     /// Bench 7: a cloudburst on heaps of sand, loam and clay beside their pits, a ditch let out on each.
     Rain,
-    /// Bench 8: T1's excavator, on ideal drives, in ground whose clay is full of boulders.
+    /// Bench 8: T1's excavator, on ideal drives, in ground whose clay is full of boulders; and beside it one digger with a hydraulic breaker and one with a grapple at big ones.
     Stony,
     /// Bench 9: a hand shovel digging a trench in loam.
     Shovel,
@@ -116,7 +116,7 @@ impl Bench {
             Self::Slopes => "5  Outrigger and mat; sand and clay faces".to_owned(),
             Self::Monster(kind, k) => format!("6  {} at x{k}", kind.name()),
             Self::Rain => "7  Rain on heaps of sand, loam and clay".to_owned(),
-            Self::Stony => "8  Excavator trench through stony clay".to_owned(),
+            Self::Stony => "8  Trench through stony clay, a breaker and a grapple".to_owned(),
             Self::Shovel => "9  A hand shovel in loam".to_owned(),
             Self::Tipped => "0  Four soils tipped from a bucket".to_owned(),
         }
@@ -132,14 +132,18 @@ impl Bench {
         }
     }
 
-    /// Its site as [`Self::build`] has it, and what a person can work on it by hand: the levers of bench 3's digger and of
-    /// the monster scene's, and the dials of bench 2's testers.
+    /// Its site as [`Self::build`] has it, and what a person can work on it by hand: the levers of bench 3's digger, of bench 8's
+    /// with the breaker and the grapple and of the monster scene's, and the dials of bench 2's testers.
     #[must_use]
     pub fn open(self, wet: Wetness) -> (Site, Option<Hold>) {
         let k = match self {
             Self::Wheels => {
                 let (site, dials) = tester::bench(wet);
                 return (site, Some(Hold::Dials(dials)));
+            }
+            Self::Stony => {
+                let (site, cabs) = stony::bench();
+                return (site, cabs.map(Hold::Cabs));
             }
             Self::Trench => 1,
             Self::Monster(TerrainKind::Digger, k) => k,
@@ -159,7 +163,7 @@ impl Bench {
             Self::Slopes => slopes::bench(wet),
             Self::Monster(kind, k) => kind.build(k),
             Self::Rain => rain::bench(wet),
-            Self::Stony => stony::bench(),
+            Self::Stony => stony::bench().0,
             Self::Shovel => shovel::bench(),
             Self::Tipped => tipped::bench(),
         }

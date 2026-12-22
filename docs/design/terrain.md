@@ -524,6 +524,8 @@ Real ground holds rocks and roots, and a bucket meets them as hard contacts (pla
   by the passive pressure ahead of it. Every scene with its excavator (`Site::stony`) can have them; bench 8 does. A
   breaker's blows and a charge break one (`Boulders::{strike, blast}`, Bond's and Kuznetsov's laws, decisions §846), and
   one no longer than a third of the lip rides in the bucket with the soil (`Boulders::ride`, decisions §847).
+  Bench 8's second digger has a hydraulic breaker in its bucket's place and halves the big ones until a bucket takes them
+  (`kn_stress::machines::digger`'s `breaker`, `Boulders::{lay, peck}`, decisions §896).
 - **Root plates.** A tree's stem, wood strength and breaking are `world-buildings-vegetation.md`'s. Terrain supplies its
   anchorage: the root plate's soil mass and the soil's resistance to overturning, from published tree-pulling tests
   (for example Coutts, "Components of tree stability in Sitka spruce on peaty gley soil", *Forestry* 59(2), 1986;

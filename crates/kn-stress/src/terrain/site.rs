@@ -59,6 +59,8 @@ pub trait Machine: Send + Sync {
     fn bucket(&mut self) -> Option<&mut Bucket> {
         None
     }
+    /// After a step: what it does to the `stones` of the ground, blow by blow, and the look it takes at them for the next.
+    fn breaks(&mut self, _: &mut World, _: &mut Boulders) {}
     /// Where it is in its work, for a person reading the bench.
     fn describe(&self) -> String;
     /// What it has measured so far beside the hand formula, for an instrument that plots a curve.
@@ -411,6 +413,9 @@ impl Works {
         if let Some(b) = &mut self.boulders {
             for bucket in self.machines.iter_mut().filter_map(|m| m.bucket()) {
                 b.ride(world, bucket);
+            }
+            for m in &mut self.machines {
+                m.breaks(world, b);
             }
         }
         ground

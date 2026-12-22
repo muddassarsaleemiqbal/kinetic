@@ -638,6 +638,14 @@ pub(crate) fn pit(terrain: &mut Terrain, lines: &[f64]) {
 /// Scene T1 at scale `k`.
 #[must_use]
 pub fn scene(k: u32) -> Site {
+    scene_with(k, |_, _| None)
+}
+
+/// Scene T1 at scale `k`, with what `more` puts beside it.
+pub(crate) fn scene_with(
+    k: u32,
+    more: impl FnOnce(&mut World, &MacroMap) -> Option<[Box<dyn super::Machine>; 2]>,
+) -> Site {
     let mut world = World::new(Settings::default());
     let lines: Vec<f64> = (0..k.max(1)).map(|j| SPACING * f64::from(j)).collect();
     let mut terrain = Terrain::new(ground());
@@ -648,6 +656,7 @@ pub fn scene(k: u32) -> Site {
             machines.push(Box::new(e));
         }
     }
+    machines.extend(more(&mut world, &ground()).into_iter().flatten());
     Site::new(world, terrain, Weather::default(), machines)
 }
 

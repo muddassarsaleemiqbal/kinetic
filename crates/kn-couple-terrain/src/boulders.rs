@@ -4,6 +4,7 @@
 mod aboard;
 mod broken;
 mod dug;
+mod laid;
 mod latent;
 
 #[cfg(test)]

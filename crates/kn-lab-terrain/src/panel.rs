@@ -169,7 +169,7 @@ pub(crate) fn refresh(
         ));
     }
     if let Some(cabs) = lab.cabs() {
-        out.extend(levers::lines(cabs).into_iter().map(|line| (line, PLAIN)));
+        out.extend(levers::lines(cabs, lab.cab).into_iter().map(|line| (line, PLAIN)));
     } else {
         out.extend(lab.dials().map(|d| (dials::line(d), PLAIN)));
         out.extend(lab.site.describe().into_iter().take(MACHINES).map(|line| (format!("{line}\n"), PLAIN)));

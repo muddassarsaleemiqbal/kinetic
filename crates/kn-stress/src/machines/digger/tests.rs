@@ -76,7 +76,7 @@ fn a_digger_digs_a_bucketful_by_its_own_oil() {
     let place = scene.site.world.pose(scene.cabs.frames()[0].bodies.chassis).unwrap().position.x;
     for step in 0..8000 {
         match step {
-            240 => scene.cabs.take(0, Some(Hands { arm: [0.0; 4], tracks: [1.0, 0.0] })),
+            240 => scene.cabs.take(0, Some(Hands { tracks: [1.0, 0.0], ..Hands::default() })),
             960 => scene.cabs.take(0, None),
             _ => {}
         }
@@ -107,7 +107,7 @@ fn a_digger_goes_on_bit_for_bit_from_a_save() {
 
 /// The levers held as `arm` and `tracks` for so many steps, and the readings after them.
 fn hold(scene: &mut Scene, arm: [f64; 4], tracks: [f64; 2], steps: u32) -> super::Reading {
-    scene.cabs.take(0, Some(Hands { arm, tracks }));
+    scene.cabs.take(0, Some(Hands { arm, tracks, ..Hands::default() }));
     for _ in 0..steps {
         let _ = scene.site.step();
     }
@@ -164,7 +164,7 @@ fn a_cold_digger_lugs_its_engine_until_it_has_worked_itself_warm() {
             scene.cabs.leave(0, site);
         }
         let mut hold = |arm, steps| {
-            scene.cabs.take(0, Some(Hands { arm, tracks: [0.0; 2] }));
+            scene.cabs.take(0, Some(Hands { arm, ..Hands::default() }));
             for _ in 0..steps {
                 let _ = scene.site.step();
             }

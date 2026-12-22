@@ -6,7 +6,8 @@
 //!   a plough and a ripper side by side; an outrigger and a mat under one load, and cut faces in sand and clay; one
 //!   of the monster scenes T1–T6; a cloudburst on heaps of sand, loam and clay, with a stream let out on top of each and
 //!   the ground's own water coming up in their pits; the
-//!   T1's excavator, on ideal drives, in clay full of boulders, which `X` digs up too; a hand shovel digging a trench as fast as
+//!   T1's excavator, on ideal drives, in clay full of boulders, which `X` digs up too, and beside it a digger with a
+//!   hydraulic breaker at the ones too big for a bucket and one with a grapple that lays them in a row; a hand shovel digging a trench as fast as
 //!   a person does, with a person's strength; and buckets of sand, loam, sticky clay and slurry tipped out and shaken.
 //! - **Keys:** `Tab` steps bench 1's chart through the soils and bench 6 through T1–T6 and `[` and `]` halve and double its scale (1 to 8 times, T5 to 2);
 //!   `M` makes a bench's own ground dry, moist or saturated (benches 1, 2, 5 and 7; the others keep their scene's); `V`
@@ -19,7 +20,8 @@
 //!   and in, `I` and `K` raise and lower the boom, `J` and `L` curl and open the bucket, `Y` and `H` drive ahead and back
 //!   and `B` and `N` turn. Any of them takes the levers; `G` gives them back to the operator, who tips what is in the
 //!   bucket, drives back to the trench and digs on. `U` leaves it out over a frosty weekend, with Shift over a hot one, and
-//!   its oil is as cold or as warm as that makes it.
+//!   its oil is as cold or as warm as that makes it. Bench 8's digger with the breaker goes the same way, `Z` its
+//!   pedal, and `O` goes to the one with the grapple, which `Z` closes and Shift with it opens.
 //!   Bench 2's testers go by their dials (`dials`): `I` and `K` put load on and take it off, `J` and `L` let air out of
 //!   the tyres and pump them up, `Y` and `H` raise and lower the slip they are driven at.
 //! - **Point and read:** the pointer over the ground reads that cell (soil, height, loose soil, wetness, remembered

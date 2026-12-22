@@ -85,7 +85,7 @@ pub struct Frame {
 }
 
 /// Where the bucket's box has its pin in its own frame.
-fn bucket_pin() -> DVec3 {
+pub(super) fn bucket_pin() -> DVec3 {
     DVec3::new(TIP[0] + TEETH[0], TIP[1] - TEETH[1], 0.0)
 }
 
