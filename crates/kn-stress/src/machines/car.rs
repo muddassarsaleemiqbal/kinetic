@@ -171,6 +171,12 @@ fn changes_at(foot: f64) -> (f64, f64) {
 }
 
 impl CarRig {
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// The car at rest on the flat in park, its engine idling. `None` if a part cannot be built.
     #[must_use]
     pub fn new(gearing: Gearing) -> Option<Self> {

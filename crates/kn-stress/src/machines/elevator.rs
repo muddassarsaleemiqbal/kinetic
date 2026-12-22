@@ -92,6 +92,8 @@ pub struct Elevator {
     /// The grain on each cell of the rising leg, from the boot, kg, and how far the belt has gone since a cell last moved on, m.
     leg: [f64; CELLS],
     gone: f64,
+    /// How far it has gone in all, m.
+    far: f64,
     boot: f64,
     /// The feed, t/h, and what went over the head, smoothed.
     feed: f64,
@@ -144,6 +146,7 @@ impl Elevator {
             slips: false,
             leg: [0.0; CELLS],
             gone: 0.0,
+            far: 0.0,
             boot: 0.0,
             feed: 0.0,
             over: 0.0,
@@ -159,6 +162,12 @@ impl Elevator {
     #[must_use]
     pub const fn reading(&self) -> ElevatorReading {
         self.reading
+    }
+
+    /// How far its belt has gone, m, and its pulleys' radius.
+    #[must_use]
+    pub const fn travelled(&self) -> (f64, f64) {
+        (self.far, PULLEY)
     }
 
     /// Its chain.
@@ -354,6 +363,7 @@ impl Elevator {
         }
         self.boot = (self.boot + DT * self.feed / 3.6).min(BOOT[2]);
         self.gone += DT * self.belt;
+        self.far += DT * self.belt;
         let mut over = 0.0;
         if self.gone >= cell {
             self.gone -= cell;

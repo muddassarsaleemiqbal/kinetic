@@ -1,6 +1,7 @@
 //! How the bench is drawn: each engine (or alternator, motor, box output, battery or wagon) as a block coloured by its state with a
 //! flywheel beside it turning with its shaft, in a row on a bed. Which machines are
-//! drawn, their speeds and their states are plain functions of the lab ([`dials`]); the rest is Bevy.
+//! drawn, their speeds and their states are plain functions of the lab ([`dials`]); the rest is Bevy. Their works stand behind them
+//! (`works`).
 
 use bevy::prelude::*;
 use kn_couple_machines::ClutchState;
@@ -22,10 +23,11 @@ use crate::sim::{Lab, Rig};
 
 /// Machines drawn at most (a scene's first ones).
 const MOST: usize = 20;
+/// How large a dial is drawn, small enough to see the works over it, and how far before the works the row stands, m.
+const SIZE: f32 = 0.5;
+const FRONT: f64 = 0.7;
 /// Their spacing along the row, m.
 const PITCH: f32 = 2.5;
-/// How many times a mounted engine's lean and shift are drawn: a tenth of a degree is not seen.
-const MAGNIFIED: f64 = 20.0;
 /// A tank wagon's wheel radius, m, to turn its flywheel at its wheels' speed.
 const WAGON_WHEEL: f64 = 0.46;
 
@@ -440,7 +442,7 @@ fn paint(materials: &mut Assets<StandardMaterial>, srgb: [f32; 3], metal: bool) 
 }
 
 /// Where the `k`th of `n` machines stands along the row, m.
-fn place(k: usize, n: usize) -> f32 {
+pub(crate) fn place(k: usize, n: usize) -> f32 {
     let at = |x: usize| u16::try_from(x).map_or(f32::MAX, f32::from);
     (at(k) - 0.5 * (at(n) - 1.0)) * PITCH
 }
@@ -458,9 +460,9 @@ pub(crate) fn draw(
         return;
     }
     let made = looks.made.get_or_insert_with(|| Made {
-        block: meshes.add(Cuboid::new(1.2, 0.9, 0.8)),
-        wheel: meshes.add(Cylinder::new(0.45, 0.12)),
-        mark: meshes.add(Cuboid::new(0.14, 0.13, 0.3)),
+        block: meshes.add(Cuboid::new(1.2 * SIZE, 0.9 * SIZE, 0.8 * SIZE)),
+        wheel: meshes.add(Cylinder::new(0.45 * SIZE, 0.12 * SIZE)),
+        mark: meshes.add(Cuboid::new(0.14 * SIZE, 0.13 * SIZE, 0.3 * SIZE)),
         bed: meshes.add(Cuboid::new(1.0, 0.1, 1.0)),
         tones: [Tone::Plain, Tone::Good, Tone::Busy, Tone::Bad]
             .map(|t| paint(&mut materials, palette::block(t), false)),
@@ -475,7 +477,7 @@ pub(crate) fn draw(
         Drawn,
         Mesh3d(made.bed.clone()),
         MeshMaterial3d(made.floor.clone()),
-        Placed::from(Transform::from_xyz(0.0, -0.05, 0.0).with_scale(Vec3::new(width, 1.0, 3.0))),
+        Placed::from(Transform::from_xyz(0.0, -0.05, -1.0).with_scale(Vec3::new(width.max(5.0), 1.0, 5.0))),
     ));
     for (k, d) in dials.iter().enumerate() {
         let x = place(k, n);
@@ -484,7 +486,7 @@ pub(crate) fn draw(
             Block(k),
             Mesh3d(made.block.clone()),
             MeshMaterial3d(made.tone(d.tone).clone()),
-            Placed::from(Transform::from_xyz(x, 0.45, -0.3)),
+            body(f64::from(x)),
         ));
         // The flywheel stands across the row in front of its block, turning about the row's normal (z).
         commands.spawn((
@@ -498,30 +500,30 @@ pub(crate) fn draw(
         commands.spawn((Drawn, Mark(k), bar, mark(&wheel(x, 0.0), 1.0)));
     }
     if let Ok(mut flyer) = camera.single_mut() {
-        let span = f64::from(width.clamp(4.0, 60.0));
-        flyer.aim(DVec3::new(0.0, 0.45 * span, 0.9 * span), DVec3::new(0.0, 0.4, 0.0));
+        // The works stand behind the row, up to a crane's height.
+        let span = f64::from(width.clamp(5.0, 60.0));
+        flyer.aim(DVec3::new(0.0, 0.8 + 0.36 * span, 0.9 * span), DVec3::new(0.0, 0.8, -1.0));
     }
     lab.drawn = true;
 }
 
-/// Where a mounted engine's block is drawn: its turn and its shift [`MAGNIFIED`] times, seen from its front, the crank's
-/// axis across the row.
-fn leaning(pose: &kn_physics::Pose) -> Placed {
-    // The engine's axes (x along the crank, y up, z to its left) on the row's: z out of the picture, y, x to the right.
-    let to = |v: DVec3| DVec3::new(-v.z, v.y, v.x) * MAGNIFIED;
-    let turn = DQuat::from_scaled_axis(to(kn_math::rotation_vector(pose.rotation)));
-    Placed::at(DVec3::new(0.0, 0.45, -0.3) + to(pose.position)).turned(turn)
+/// The block of the machine at `x` along the row.
+fn body(x: f64) -> Placed {
+    let up = f64::from(SIZE);
+    Placed::at(DVec3::new(x, 0.45 * up, FRONT - 0.3 * up))
 }
 
 /// The flywheel of the machine at `x` along the row, turned by `angle`.
 fn wheel(x: f32, angle: f64) -> Placed {
-    Placed::at(DVec3::new(f64::from(x), 0.55, 0.25)).turned(turned(angle))
+    let up = f64::from(SIZE);
+    Placed::at(DVec3::new(f64::from(x), 0.55 * up, FRONT + 0.25 * up)).turned(turned(angle))
 }
 
 /// The bar across a flywheel, `share` of it seen: it turns with the crank, and at speed it goes, as an eye loses it;
 /// what is left of it then is inside the wheel. The lab's clock slowed (`,`), it is there to follow.
 fn mark(wheel: &Placed, share: f32) -> Placed {
-    let there = Placed::at(wheel.position + wheel.rotation * (DVec3::Z * 0.3)).turned(wheel.rotation);
+    let there =
+        Placed::at(wheel.position + wheel.rotation * (DVec3::Z * (0.3 * f64::from(SIZE)))).turned(wheel.rotation);
     let size = if share > 0.05 { Vec3::new(share, 1.0, 1.0) } else { Vec3::new(0.05, 0.3, 0.6) };
     there.whirling_about(wheel.whirl.rate, wheel.position).scaled(size)
 }
@@ -531,8 +533,8 @@ fn turned(angle: f64) -> DQuat {
     DQuat::from_rotation_x(core::f64::consts::FRAC_PI_2) * DQuat::from_rotation_y(-angle)
 }
 
-/// A block, its colour and its place.
-type Blocks = (&'static Block, &'static mut MeshMaterial3d<StandardMaterial>, &'static mut Placed);
+/// A block and its colour.
+type Blocks = (&'static Block, &'static mut MeshMaterial3d<StandardMaterial>);
 
 /// Turns each flywheel to its angle and colours each block by its state.
 pub(crate) fn sync(
@@ -559,10 +561,7 @@ pub(crate) fn sync(
             t.set_if_neq(mark(&there, seen(rate, clock.relative_speed_f64())));
         }
     }
-    for (b, mut m, mut t) in &mut blocks {
-        if let Rig::Mounted(engine) = &lab.rig {
-            *t = leaning(&engine.pose());
-        }
+    for (b, mut m) in &mut blocks {
         if let Some(d) = dials.get(b.0) {
             let want = made.tone(d.tone);
             if m.0 != *want {

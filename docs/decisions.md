@@ -27697,3 +27697,29 @@ draws: no ram air.
 - **Checked** against a survey that had no part in it: Kuwait's cars (PAAET, fluid never changed), in air at 30 to 36 %, held 2.05 % on average after 7 to 17 years; the law gives 1.9 %. In the tropics a year does what three do in temperate air.
 - **Used** by the weather scene's parked cars, in the hour's own air; the lab's panel gives the wettest and what it boils at. The truck's three-year-old fluid keeps `soak`.
 - **Left out:** the rubber's permeability changing with its own temperature, the hoses warmer than the air behind hot brakes, the reservoir's vent, and hoses standing in salt water (the US Army's tests found 6 to 12 % in weeks, AD-748083).
+
+
+
+## 887. The machines lab shows its machines' works, moving from the solver (`kn_shell::works`, `kn-lab-machines` `works`, `PLAN.md` §14.2) (2026-12-22)
+
+**Context.** The owner (2026-12-22): "any engine, motor and any torque mechanical thing in this whole game if player sees it, it needs to
+be fully working animated like shafts, belts etc". The machines lab drew a block and a dial for each machine. The real models come with Phase 2, but
+the solver has every angle and length now.
+
+**Decision.**
+- **`kn_shell::works` makes the moving parts of a machine as shapes**, for any lab and for Phase 2 to start from: a crank with webs, pins, rods and
+  pistons by the slider-crank's own geometry, a camshaft at half speed on its toothed belt, belts and chains drawn tight round any pulleys with marks that go
+  as far as the belt has, shafts with a bar, rams, ropes. Every piece stays the same piece at every angle.
+- **An engine is drawn from its own specification**: bore, stroke, rods, layout, throws and firing order are `kn-engine`'s, at the crank angle of
+  its last step (`Engine::angle`).
+- **What goes too fast to follow gives way to what it sweeps** (`beat::seen`): over some 500 rpm the crank becomes its discs and the pistons their bores, as a
+  camera at 60 pictures a second would otherwise show them standing or going backwards. `,` slows the clock and they are there.
+- **The dials are half as large and stand in front**: the works are what one looks at.
+- **Not to scale where that hides them**: engines are drawn up to 2.2 m long, the hoist at 0.6, the elevator's 22 m of leg as 2 (its belt still goes its own
+  metres), the scooter's belt at 2.4 times. The loader's four rams lie side by side, not on their arms.
+
+**Effect.** Benches 1 to 4 (cold start, mounted, troubled, mower; gensets, standby, express; motors, hoist, e-axle; all thirteen drivelines). A test runs every station
+and fails one whose dial turns while no piece of its works moves; another holds the hoist's load at the solver's height.
+
+**Left.** Gearboxes are a disc and a shaft for each side, not their gears; valves, injectors and turbochargers are not drawn; a pantograph, a searchlight's table and the
+fleets of bench 6 have their dials only. All of it is Phase 2's (steps 2.08 to 2.13).

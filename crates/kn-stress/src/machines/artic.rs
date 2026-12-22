@@ -130,6 +130,12 @@ pub struct Artic {
 }
 
 impl Artic {
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// The truck at rest on the flat, its engine idling. `None` if a part cannot be built.
     #[must_use]
     pub fn new() -> Option<Self> {

@@ -31,9 +31,11 @@
 //! - **Drawing:** each engine as a block coloured by its state and its flywheel turning with the crank (at speed
 //!   its bar is a blur; `,` slows the lab until it can be followed), the box's output beside a tractor's; colours picked in sRGB and the camera exposed for the sun
 //!   (`palette`, `docs/decisions.md` §267).
+//! - **Works:** behind the row stand the machines' own works (`works`): cranks with their rods, pistons and camshafts, shafts, belts,
+//!   chains, rams, the hoist's rope and load, each at its solver's angle or length.
 //!
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress` and, for the types
-//! its panel reads, `kn-storage` and `kn-couple-machines`; the lab's logic is in plain, tested functions (`sim`,
+//! its panel and its drawing read, `kn-storage`, `kn-couple-machines`, `kn-engine` and `kn-geom`; the lab's logic is in plain, tested functions (`sim`,
 //! `panel`, `palette`).
 
 mod benches;
@@ -42,6 +44,7 @@ mod palette;
 mod panel;
 mod plugin;
 mod sim;
+mod works;
 
 pub use benches::benches;
 pub use plugin::MachinesLabPlugin;

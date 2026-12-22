@@ -198,6 +198,12 @@ fn add(world: &mut World, mass: f64, inertia: [f64; 3], size: DVec3, pose: Pose)
 }
 
 impl MountedEngine {
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// `build` on mounts that heave it at `heave` Hz, warm and at rest. `None` if a part cannot be built.
     #[must_use]
     pub fn new(build: Build, heave: f64) -> Option<Self> {

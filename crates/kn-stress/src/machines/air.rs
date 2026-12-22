@@ -148,6 +148,12 @@ fn wheel_nut() -> Nut {
 }
 
 impl SiteAir {
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// The compressor standing, its bottle full and its line empty. `None` if the engine cannot be built.
     #[must_use]
     pub fn new() -> Option<Self> {

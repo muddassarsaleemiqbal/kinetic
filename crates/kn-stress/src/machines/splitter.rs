@@ -266,6 +266,12 @@ impl Splitter {
         self.line.get(self.switch).is_some_and(Contactor::closed)
     }
 
+    /// Its ram's bore, rod and stroke, how far off the pusher the log lies with the ram home, and the log's length, m.
+    #[must_use]
+    pub const fn sizes() -> ([f64; 3], f64, f64) {
+        (RAM, OFF, LENGTH)
+    }
+
     /// The lever: 1 the ram out at the wood, −1 back, 0 let go.
     pub fn push_lever(&mut self, to: f64) {
         self.lever = to.clamp(-1.0, 1.0);

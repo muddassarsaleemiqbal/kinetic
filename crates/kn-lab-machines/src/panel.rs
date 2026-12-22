@@ -471,7 +471,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Wagons(_) => "Tab station  - = braking",
         Rig::Scene(_) | Rig::Broken => "Tab scene  [ ] scale",
     };
-    out.push((format!("1–6 bench  {keys}  R again  F3 panel"), Tone::Plain));
+    out.push((format!("1–6 bench  {keys}  R again  , slower . faster  F3 panel"), Tone::Plain));
     out
 }
 

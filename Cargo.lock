@@ -4115,6 +4115,8 @@ dependencies = [
  "bevy",
  "kn-couple-machines",
  "kn-drivetrain",
+ "kn-engine",
+ "kn-geom",
  "kn-math",
  "kn-physics",
  "kn-shell",

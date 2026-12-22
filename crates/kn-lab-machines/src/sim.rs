@@ -527,10 +527,16 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
 }
 
 /// Builds the bench again when asked, clearing what was drawn.
-pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query<Entity, With<Drawn>>) {
+pub(crate) fn rebuild(
+    mut commands: Commands,
+    mut lab: ResMut<Lab>,
+    drawn: Query<Entity, With<Drawn>>,
+    mut works: kn_shell::Cast<crate::works::Piece>,
+) {
     if !lab.rebuild {
         return;
     }
+    works.clear();
     for entity in &drawn {
         commands.entity(entity).despawn();
     }

@@ -186,6 +186,12 @@ pub struct Offroad {
 const AHEAD: f64 = -1.0;
 
 impl Offroad {
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// The car at the foot of a `slope` of `ground`, its engine idling, in two-wheel drive and high range. `None` if a part cannot be built.
     #[must_use]
     pub fn new(case: Case, ground: Ground, slope: f64) -> Option<Self> {

@@ -172,6 +172,12 @@ pub struct PtoRig {
 }
 
 impl PtoRig {
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// The station, the engine at its governed speed and the PTO off. `None` if a part cannot be built.
     #[must_use]
     pub fn new() -> Option<Self> {

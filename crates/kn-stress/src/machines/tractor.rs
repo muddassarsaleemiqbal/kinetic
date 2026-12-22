@@ -109,6 +109,12 @@ impl Tractor {
         DT
     }
 
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &kn_engine::engine::Engine {
+        self.unit.engine()
+    }
+
     /// The last reading.
     #[must_use]
     pub const fn reading(&self) -> TractorReading {

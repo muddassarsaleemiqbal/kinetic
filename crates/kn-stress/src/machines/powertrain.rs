@@ -262,6 +262,12 @@ impl Powertrain {
         Some(self)
     }
 
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// Its engine and its circuits, to break and to read.
     pub fn engine_and_room(&mut self) -> (&mut Engine, Option<&mut Plumbed>) {
         (&mut self.engine, self.room.as_deref_mut())

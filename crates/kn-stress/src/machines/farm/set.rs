@@ -226,6 +226,12 @@ impl Set {
         };
     }
 
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// Its last reading.
     #[must_use]
     pub const fn reading(&self) -> SetReading {

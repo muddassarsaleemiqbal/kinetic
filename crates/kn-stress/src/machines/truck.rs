@@ -262,6 +262,12 @@ pub struct TruckRig {
 }
 
 impl TruckRig {
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// The truck at rest in neutral on the flat, its brakes on and its engine idling. `None` if a part cannot be built.
     #[must_use]
     pub fn new() -> Option<Self> {

@@ -14,6 +14,7 @@
 //! - [`haze`]: dust, smoke and spray hanging in the air ([`Haze`]).
 //! - [`text`]: readings spelt in the characters the interface's font has.
 //! - [`tip`]: point and read: the ray under the pointer and a reading beside it.
+//! - [`works`]: cranks, rods and pistons, belts, shafts, rams and ropes as shapes that move by their solver's own angles.
 //!
 //! It depends only on Bevy, `kn-math`, `kn-units`, `kn-geom`, `kn-body` and `kn-dust` (the shapes and the dust it draws and where), `libm`, `kn-agent` (the labs'
 //! list, [`Bench`]) and `memory-stats`.
@@ -38,6 +39,7 @@ mod stage;
 mod stamp;
 pub mod text;
 pub mod tip;
+pub mod works;
 
 pub use beat::{BEAT, Before, Leap, Moment};
 pub use boot::Steady;

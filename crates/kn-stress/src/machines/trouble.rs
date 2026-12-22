@@ -146,6 +146,12 @@ fn celsius(k: f64) -> f64 {
 }
 
 impl TroubledEngine {
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// The engine warm and at rest, its key off, with nothing wrong. `None` if a part cannot be built.
     #[must_use]
     pub fn new() -> Option<Self> {

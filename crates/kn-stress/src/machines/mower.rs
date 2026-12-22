@@ -112,6 +112,12 @@ pub struct Mower {
 }
 
 impl Mower {
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// It standing cold on short grass. `None` if its engine cannot be built.
     #[must_use]
     pub fn new() -> Option<Self> {

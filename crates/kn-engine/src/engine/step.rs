@@ -483,6 +483,12 @@ impl Engine {
         knock
     }
 
+    /// The crank's angle at its last step, rad.
+    #[must_use]
+    pub const fn angle(&self) -> f64 {
+        self.last_theta
+    }
+
     /// The state cylinder `k` is in, by the layout's numbering; `None` past the last.
     #[must_use]
     pub fn condition(&self, k: usize) -> Option<&Condition> {

@@ -117,6 +117,8 @@ pub struct Scooter {
     engine: Engine,
     belt: Variator,
     shoes: Shoes,
+    /// How far its belt has gone round, m.
+    gone: f64,
     /// Its crank's angle; its crank's and back pulley's rates, rad/s; its speed, m/s.
     angle: f64,
     rates: [f64; 2],
@@ -135,6 +137,18 @@ pub struct Scooter {
 }
 
 impl Scooter {
+    /// The radii its belt runs on, front and back, their pulleys' distance, how far the belt has gone round, and its wheel's radius, m.
+    #[must_use]
+    pub fn train(&self) -> ([f64; 2], f64, f64, f64) {
+        (self.belt.radii().map(Meters::value), self.belt.spec.centres.value(), self.gone, WHEEL)
+    }
+
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// It standing on the flat, its engine off and warm. `None` if its engine cannot be built.
     #[must_use]
     pub fn new() -> Option<Self> {
@@ -142,6 +156,7 @@ impl Scooter {
             engine: Engine::new(spec()?, 0.4, 101_325.0, AIR, 380.0).ok()?,
             belt: Variator::new(VariatorSpec::SCOOTER, Kelvin::new(AIR)?),
             shoes: Shoes::SCOOTER,
+            gone: 0.0,
             angle: 0.4,
             rates: [0.0; 2],
             speed: 0.0,
@@ -346,6 +361,7 @@ impl Scooter {
         );
         r.rubber = (celsius, 1e3 * worn.value(), glazed, self.belt.wet);
         r.shoes = (rpm(self.rates[1]), rpm(self.speed / WHEEL), self.holds);
+        self.gone += DT * self.rates[1] * self.belt.radii()[1].value();
         r.road = (self.speed, r.road.1 + DT * self.speed);
     }
 

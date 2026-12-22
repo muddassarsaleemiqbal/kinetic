@@ -189,6 +189,12 @@ pub struct Backhoe {
 }
 
 impl Backhoe {
+    /// Its engine, to read.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
     /// The machine idling at 1,700 r/min with its bucket on the ground. `None` if its engine cannot be built.
     #[must_use]
     pub fn new() -> Option<Self> {

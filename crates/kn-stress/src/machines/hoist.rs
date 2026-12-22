@@ -165,6 +165,12 @@ impl Hoist {
         self.reading
     }
 
+    /// How much rope its drum has wound in, m, the drum's radius, the motor's turns for one of the drum's, and how high its load can go, m.
+    #[must_use]
+    pub const fn drum(&self) -> [f64; 4] {
+        [self.wound, DRUM, GEAR, TOP]
+    }
+
     /// Its load, kg.
     #[must_use]
     pub const fn mass(&self) -> f64 {
