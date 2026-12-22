@@ -9,6 +9,7 @@
 //! - [`camera`]: the free-flying camera the labs use.
 //! - [`draw`]: a solver shape as a mesh, flat meshes, metres as the renderer's single precision.
 //! - [`text`]: readings spelt in the characters the interface's font has.
+//! - [`tip`]: point and read: the ray under the pointer and a reading beside it.
 //!
 //! It depends only on Bevy, `kn-math`, `kn-geom` and `kn-body` (the shapes it draws and where), `kn-agent` (the labs'
 //! list, [`Bench`]) and `memory-stats`.
@@ -24,6 +25,7 @@ mod scene;
 mod stage;
 mod stamp;
 pub mod text;
+pub mod tip;
 
 pub use boot::Steady;
 pub use hold::Held;

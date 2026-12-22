@@ -6,6 +6,7 @@ use bevy::text::FontSize;
 use kn_stress::terrain::TerrainKind;
 use kn_stress::terrain::benches::{Bench, Wetness};
 
+use crate::arrows::Arrows;
 use crate::follow::Follow;
 use crate::ground::GroundLook;
 use crate::sim::Lab;
@@ -101,6 +102,7 @@ pub(crate) fn refresh(
     lab: Res<Lab>,
     look: Res<GroundLook>,
     follow: Res<Follow>,
+    arrows: Res<Arrows>,
     mut panel: Query<&mut Visibility, With<Panel>>,
     mut lines: Query<(&PanelLine, &mut TextSpan, &mut TextColor)>,
 ) {
@@ -149,7 +151,10 @@ pub(crate) fn refresh(
         out.push((format!("{line}\n"), PLAIN));
     }
     out.push((
-        "1-6 bench  Tab T1-T6  [ ] scale  M wetness  V shading  F follow  R rebuild  F3 panel".to_owned(),
+        format!(
+            "1-6 bench  Tab T1-T6  [ ] scale  M wetness  V shading  F follow  {}  R rebuild  F3 panel",
+            arrows.describe()
+        ),
         PLAIN,
     ));
     for (line, mut span, mut colour) in &mut lines {

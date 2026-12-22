@@ -55,6 +55,13 @@ pub(crate) fn height(t: f32) -> [f32; 3] {
     mix([0.12, 0.22, 0.12], [0.88, 0.9, 0.78], t.clamp(0.0, 1.0))
 }
 
+/// The colour of ground that remembers `pressure`, Pa, sRGB: pale where nothing has pressed it past 1 kPa, to deep
+/// purple at 1 MPa, even steps for even factors.
+pub(crate) fn pressed(pressure: f64) -> [f32; 3] {
+    let t = libm::log10((pressure / 1e3).max(1.0)) / 3.0;
+    mix([0.93, 0.92, 0.95], [0.29, 0.08, 0.4], kn_shell::draw::f32_of(t.min(1.0)))
+}
+
 /// `a` to `b` by `t`.
 fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     let [a0, a1, a2] = a;

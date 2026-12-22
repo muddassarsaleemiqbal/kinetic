@@ -20745,3 +20745,34 @@ than its flange holds its chain. On loam at 25° both slide: once sheared it hol
 across, and the drive takes the rest. In the lab it is key `3`: the machine, its ground and its move by `Tab`, `G` and
 `T`, its grease by `P` and `L`; shoes and a bar over each road wheel coloured by its load, the top run hanging by its
 sag, a thrown track red beside its idler.
+
+## 538. The terrain lab measures its soils: a shear plate, curves charted as they are drawn, point and read, forces (#116; plan 1.10) (2026-12-22)
+
+**Context.** `terrain.md` §9.2 asks bench 1 for shear rings and live `p(z)` and `τ(j)` plots, and the lab for a reading of
+every cell and tool and for overlays of what the ground remembers and what pushes on the tools. None of it was built.
+
+**Decision.**
+- **The shear plate is a track's own shoe.** `kn-stress` `terrain/benches/shear.rs` holds a 0.3 m plate down at 50 kPa with a
+  ram and draws it along at 3 cm/s; what shears the soil is a `GroundTrack` of one station with its belt braked, the same
+  rows every crawler stands on. A plate with a shear law of its own would only have checked itself. It is steel, 130 kg
+  with its drum: at 1 kg its rows were all but dependent and the solver's forces swung from cap to cap.
+- **`Machine::trace`**: an instrument gives its measured points and its law's curve by hand; the lab charts them.
+- **`World::row_pushes`** gives every external row's force on every body at its point. The lab draws them (`T`), those at
+  one place added up, to a round scale the panel names.
+- **`kn_shell::tip`**: the networks lab's point and read, moved to the shell for every lab.
+- `V` gains the pressure the ground remembers, one hue from 1 kPa to 1 MPa in even factors.
+
+**Found and fixed.** Drawn over peat the plate fell 8 cm through the soil in 0.8 s, carrying nothing. A station rested on the
+highest ground under its face. On soil with no cited elasticity (peat, silt, snow, crushed rock) that height was also the
+depth its pressure was read at, so as its front came over untouched ground beside its rut, the whole face counted as
+standing at the top of it and the soil carried nothing until the ground there was pressed, 2.5 cm of travel later. Every
+crawler on peat or snow lost a wheel's support so, cell after cell. Now such a station rests on the highest ground whose
+cells' centres its face covers, which is the ground its rut presses, and the pressure is read at the depth the face stands.
+
+**Effect.** The shear plate against Janosi and Hanamoto's curve, moist, past the first centimetre: within 3 % on loam,
+clay, sand, silt and crushed rock, 1 % on peat and snow, and 5 % on gravel once its load has settled. The pressed plate
+against Bekker's: within 6 % on loam, clay, sand and peat.
+
+**Left.** Rain that soaks the cut bank until it caves and a freeze and thaw key need water moving in the soil and frozen
+strengths, with sources (#109). Controls by hand for bench 3 come with 1.19's machines. A ring that shears one patch round and
+round needs a contact that turns on its place; the plate's 15 cm reach past every soil's peak but peat's.

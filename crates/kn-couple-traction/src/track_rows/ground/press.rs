@@ -13,7 +13,7 @@ use kn_units::{Meters, Newtons};
 
 use super::super::Track;
 use super::super::prepare::{Footing, Yield, soil_punch};
-use super::rest::{bear, resting};
+use super::rest::{bear, covered, resting};
 use crate::{ASPHALT_MODULUS, ASPHALT_POISSON, RoadPoint, Soil};
 
 /// The least upright part of the normal of a face that lies on the ground's columns as a plate: 45° off level. Laid
@@ -135,7 +135,15 @@ impl GroundTrack {
             let ground_is = virgin(ground, &query, &found, width);
             let points = ground_points(ground, &query, &found, width);
             let n = flat.unwrap_or_else(|| DVec3::from_array(ground_is.normal));
-            let highest = resting(&points, (point, n)).unwrap_or(ground_is.floor.value() - point.y);
+            // Soil that stands rigid until it yields holds the face at the ground it presses: at the higher ground its
+            // front has only begun to come under, the ground it already stands in would carry nothing.
+            let under = found
+                .bearing
+                .elastic
+                .is_none()
+                .then(|| covered(&points, (forward, right), [0.5 * cell, 0.5 * width.value()]));
+            let highest =
+                resting(under.as_deref().unwrap_or(&points), (point, n)).unwrap_or(ground_is.floor.value() - point.y);
             let floor = point.y + highest / n.y.max(1e-6);
             let road = road_on(&found, DVec3::new(point.x, floor, point.z), n.to_array());
             let rock = found.surface_height.value() - found.bedrock_clearance.value();

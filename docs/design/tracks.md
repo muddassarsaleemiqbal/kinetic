@@ -208,6 +208,9 @@ row is static friction by itself and a parked machine holds on 30° (TR-06).
   in the minute, the shoes and the compaction row holding `W sin θ` within 0.6 %, its rear sunk 9 mm deeper than its
   front (§537). TR-01: sinkage +2.3 %, compaction
   that of the rut left.
+- **On soil with no cited elasticity (decisions §538):** peat, silt, snow and crushed rock hold a station rigid until they
+  yield, on the highest ground whose cells' centres its face covers, at the pressure of the depth it stands. Rested on
+  the untouched ground its front had begun to come over, it stood on nothing until that was pressed.
 - **Across a slope and on end (decisions §537):** the ground ahead is charged for each point across the shoes to the
   shoes' own plane there, not to one height for all of them; a track tipped past 45° stands on its edge, pushed back
   along the ground's normal. A crawler's belly is steel plates between its tracks (`Shoe::pan`), which carry it once

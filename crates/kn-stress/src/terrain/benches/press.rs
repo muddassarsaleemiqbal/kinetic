@@ -20,7 +20,7 @@ use kn_terrain_soil::{Ledger, SoilKind, wetted};
 use kn_terrain_world::World as Ground;
 use kn_units::{KilogramsPerCubicMeter, Meters, Pascals};
 
-use super::super::Machine;
+use super::super::{Machine, Trace};
 use crate::Hasher;
 use crate::save::part;
 use kn_couple_terrain::Shoe;
@@ -29,6 +29,9 @@ use kn_couple_terrain::Shoe;
 /// inertia is nothing.
 const RAM: f64 = 0.05;
 const CLOSE: f64 = 4.0;
+/// Steps between two readings of a plate's curve, 24 a second, and the points its hand curve is drawn with.
+pub(super) const READ: u32 = 10;
+pub(super) const POINTS: u32 = 40;
 /// The pad's density, kg/m³.
 const DENSITY: f64 = 100.0;
 /// The guides' cap: far above any load, so they hold.
@@ -77,6 +80,8 @@ pub(super) struct Press {
     load: f64,
     support: f64,
     sunk: f64,
+    /// A plate's sinkage, cm, and pressure, kPa, every [`READ`] steps of its schedule.
+    log: Vec<[f64; 2]>,
 }
 
 impl Press {
@@ -120,6 +125,12 @@ impl Machine for Press {
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
         self.support = self.shoe.force(world).map_or(0.0, |f| f.value());
         self.sunk = self.sunk(world);
+        if let Control::Depth(schedule) = &self.control
+            && schedule.last().is_some_and(|&(end, _)| self.time <= end)
+            && due(self.time / world.settings().step.value())
+        {
+            self.log.push([100.0 * self.sunk, self.support / (self.size[0] * self.size[1]) / 1e3]);
+        }
         out.extend(self.shoe.commits(world, ground));
     }
 
@@ -164,6 +175,23 @@ impl Machine for Press {
         }
     }
 
+    /// A plate's pressure against its sinkage, beside Bekker's as [`Machine::describe`] gives it.
+    fn trace(&self) -> Option<Trace> {
+        let Control::Depth(schedule) = &self.control else { return None };
+        let deep = schedule.iter().map(|&(_, z)| z).fold(0.0, f64::max);
+        let width = Meters::new(self.size[0].min(self.size[1]));
+        let law = wetted(self.kind, self.saturation);
+        let most = self.shoe.capacity().value();
+        let by_hand = (0..=POINTS)
+            .map(|k| f64::from(k) / f64::from(POINTS))
+            // Closer together where Bekker's curve starts steep.
+            .map(|s| deep * s * s)
+            .map(|z| [100.0 * z, law.pressure(width, Meters::new(z)).value().min(most) / 1e3])
+            .collect();
+        let name = format!("{} pressed", self.label);
+        Some(Trace { name, axes: ["depth, cm", "pressure, kPa"], measured: self.log.clone(), by_hand })
+    }
+
     fn save_state(&self) -> Result<Vec<u8>, String> {
         part::write(self, "a press")
     }
@@ -177,6 +205,12 @@ impl Machine for Press {
         h.f64(self.time);
         h.f64(self.load);
     }
+}
+
+/// Whether step `n`, whole to rounding, is one a reading is taken on.
+pub(super) fn due(n: f64) -> bool {
+    let read = f64::from(READ);
+    libm::round(n) - read * libm::floor(libm::round(n) / read) < 0.5
 }
 
 /// What a pad stands on and how it is pressed: its label, the soil and its saturation, its centre (x, z), m, its size
@@ -212,5 +246,6 @@ pub(super) fn press(world: &mut World, id: u32, spec: Spec) -> Option<Press> {
         row(world, DVec3::ZERO, DVec3::Z, GUIDE)?,
     ];
     let time = 0.0;
-    Some(Press { label, kind, saturation, body, shoe, size, rows, control, time, load: 0.0, support: 0.0, sunk: 0.0 })
+    let (load, support, sunk) = (0.0, 0.0, 0.0);
+    Some(Press { label, kind, saturation, body, shoe, size, rows, control, time, load, support, sunk, log: Vec::new() })
 }

@@ -418,3 +418,23 @@ fn a_crush_zone_holds_a_drive_under_its_force() {
     let load = w.external_row_force(crush).unwrap();
     assert!((load - f).abs() < 1e-6, "the zone carried {load} N");
 }
+
+/// A cube held up by a rigid row through a point 0.3 m from its centre, a second row holding it level: the first pushes
+/// it with its whole weight, up, where it is held; the second pushes nothing.
+#[test]
+fn a_held_cubes_push_is_its_weight_where_it_is_held() {
+    let mut w = World::new(Settings::default());
+    let cube = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(DVec3::Y));
+    let body = w.add_body(&cube).unwrap();
+    let point = DVec3::new(0.3, 1.0, 0.0);
+    let hold = ExternalKind::Bounded { cap: 1e6, slope: 0.0, rate: 0.0 };
+    let side = |force: DVec3, moment: DVec3| [RowSide::Body { body, force, point, moment }];
+    w.add_external_row(&side(DVec3::Y, DVec3::ZERO), hold).unwrap();
+    w.add_external_row(&side(DVec3::ZERO, DVec3::Z), hold).unwrap();
+    (0..60).for_each(|_| w.step());
+    let pushes: Vec<_> = w.row_pushes().collect();
+    let weight = 0.008 * Material::STEEL.density.value() * w.settings().gravity.length();
+    assert_eq!(pushes.len(), 1, "{pushes:?}");
+    assert!(pushes[0].body == body && (pushes[0].point - point).length() < 1e-6, "{pushes:?}");
+    assert!((pushes[0].force - DVec3::Y * weight).length() < 1e-6 * weight, "{pushes:?} against {weight}");
+}

@@ -1,6 +1,7 @@
 //! The ground as a height field read from the terrain's own surface (solid and loose, `World::surface`) over the
 //! square round the bench's bodies and the ground it has made (`extent`), made again every half second as the
-//! machines press and cut it; coloured by the soil at its top, its wetness or its height (`V`); and the soil in
+//! machines press and cut it; coloured by the soil at its top, its wetness, its height or the pressure it
+//! remembers (`V`); and the soil in
 //! flight as small cubes.
 
 use bevy::asset::RenderAssetUsages;
@@ -33,6 +34,8 @@ pub(crate) enum Shade {
     Wetness,
     /// Its height over the square, low dark to high light.
     Height,
+    /// The greatest pressure it remembers, pale where nothing has pressed it.
+    Pressed,
 }
 
 impl Shade {
@@ -40,7 +43,8 @@ impl Shade {
         match self {
             Self::Soil => Self::Wetness,
             Self::Wetness => Self::Height,
-            Self::Height => Self::Soil,
+            Self::Height => Self::Pressed,
+            Self::Pressed => Self::Soil,
         }
     }
 
@@ -50,6 +54,7 @@ impl Shade {
             Self::Soil => "soil",
             Self::Wetness => "wetness",
             Self::Height => "height",
+            Self::Pressed => "the pressure it remembers",
         }
     }
 }
@@ -77,7 +82,7 @@ pub(crate) struct Flying;
 
 /// The soil at the top of `cell`: the loose kind with the most ticks lying on it, or the bank's layer at the depth
 /// it has been cut to; `None` on bedrock.
-fn top_soil(ground: &Ground, cell: CellPos) -> Option<SoilKind> {
+pub(crate) fn top_soil(ground: &Ground, cell: CellPos) -> Option<SoilKind> {
     let loose = ground.loose_ticks(cell);
     let most = SoilKind::ALL.iter().zip(loose).filter(|(_, t)| *t > 0).max_by_key(|(_, t)| *t);
     if let Some((kind, _)) = most {
@@ -111,6 +116,7 @@ fn field(lab: &Lab, shade: Shade, focus: [f64; 2]) -> (Placed, Mesh) {
                 Shade::Soil => top_soil(ground, cell).map_or(palette::ROCK, palette::soil),
                 Shade::Wetness => palette::wetness(ground.moisture(cell)),
                 Shade::Height => palette::height(f32_of((y - low) / span)),
+                Shade::Pressed => palette::pressed(ground.preconsolidation(cell).value()),
             })
         })
         .collect();

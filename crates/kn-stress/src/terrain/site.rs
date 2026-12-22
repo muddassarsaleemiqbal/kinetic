@@ -17,6 +17,20 @@ use crate::save::part;
 /// laid when they were built, and what streaming has done.
 type Kept = (Vec<u8>, Vec<Vec<u8>>, Weather, [Ledger; 2], Streamed);
 
+/// A measured curve beside the one its law draws by hand: a Bevameter's pressure against its sinkage, its shear against
+/// its travel.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Trace {
+    /// What it is of.
+    pub name: String,
+    /// What lies along x and up y, with their units.
+    pub axes: [&'static str; 2],
+    /// The points measured, in the order they were.
+    pub measured: Vec<[f64; 2]>,
+    /// The law's curve, by hand.
+    pub by_hand: Vec<[f64; 2]>,
+}
+
 /// A machine working the ground: a rig's bodies, rows and controls. Shared between threads (`Sync`) so a site can be
 /// a resource of the terrain lab (`kn-lab-terrain`).
 pub trait Machine: Send + Sync {
@@ -31,6 +45,10 @@ pub trait Machine: Send + Sync {
     fn carried(&self) -> Ledger;
     /// Where it is in its work, for a person reading the bench.
     fn describe(&self) -> String;
+    /// What it has measured so far beside the hand formula, for an instrument that plots a curve.
+    fn trace(&self) -> Option<Trace> {
+        None
+    }
     /// Its state as bytes, all the coming steps read of it: its rows, its tools and its controls' place in their
     /// cycle (the world and the terrain save their own).
     ///
@@ -220,6 +238,12 @@ impl Works {
     #[must_use]
     pub fn describe(&self) -> Vec<String> {
         self.machines.iter().map(|m| m.describe()).collect()
+    }
+
+    /// The curves its instruments have drawn so far.
+    #[must_use]
+    pub fn traces(&self) -> Vec<Trace> {
+        self.machines.iter().filter_map(|m| m.trace()).collect()
     }
 
     /// The soil the bank has lost so far, in ticks.

@@ -15,6 +15,15 @@ pub(super) fn resting(points: &[GroundPoint], (point, n): (DVec3, DVec3)) -> Opt
     points.iter().map(|g| g.at.x * n.x + g.at.z * n.z + (g.surface.value() - point.y) * n.y).reduce(f64::max)
 }
 
+/// The ground under a face `half` long and wide each way along the level `forward` and `right` that it presses down with
+/// it: the points whose cells' centres it covers, as the rut it leaves has it (`kn_terrain::plane_rut_edits`). All of
+/// them where it covers none.
+pub(super) fn covered(points: &[GroundPoint], (forward, right): (DVec3, DVec3), half: [f64; 2]) -> Vec<GroundPoint> {
+    let under = |g: &&GroundPoint| g.at.dot(forward).abs() <= half[0] && g.at.dot(right).abs() <= half[1];
+    let some: Vec<GroundPoint> = points.iter().filter(under).copied().collect();
+    if some.is_empty() { points.to_vec() } else { some }
+}
+
 /// What the soil under a station's face carries ([`bear`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Bearing {
@@ -33,9 +42,9 @@ pub(super) struct Bearing {
 /// What the soil under a station's face carries: at each of the face's ground `points` that the face presses, the
 /// pressure the soil yields at, `pressure(cell, datum, low)` where the face has reached `low` under that point's virgin
 /// `datum` (Bekker's `p = k zⁿ`, Bekker 1969; Wong 2008, §2.2, read point by point over the plate). The face lies through the
-/// station's `point` square to `n`, its floor `highest` over it along `n` ([`resting`]); on elastic soil, which
-/// gives `give` metres a pascal, the face stands under its floor by its elastic press and the depth is read at the deeper
-/// of the two, on soil rigid until it yields at the floor's. A point is pressed where its ground reaches the face. Points
+/// station's `point` square to `n`, its floor `highest` over it along `n` ([`resting`]); where the face stands under
+/// its floor, by its elastic press on soil that gives `give` metres a pascal or beside higher ground it has just come
+/// under, the depth is read at the face. A point is pressed where its ground reaches the face. Points
 /// the face clears, over a pit, carry nothing. Between the two, elastic soil carries a share that falls to nothing as the
 /// face clears it by its own press at its yield: a rut's height is known no nearer than that, since each cell came back by
 /// its own press and the rut records the station's. Counted whole or not at all, half a station's points came and went by
@@ -51,7 +60,7 @@ pub(super) fn bear(
     for g in points {
         let face = point.y - (n.x * g.at.x + n.z * g.at.z) / up;
         let floor = face + highest / up;
-        let low = if give.is_some() { face.min(floor) } else { floor };
+        let low = face.min(floor);
         let clear = low - g.surface.value();
         let bearing = pressure(g.cell, g.datum.value(), low).max(0.0);
         let reach = give.map_or(0.0, |c| c * bearing);

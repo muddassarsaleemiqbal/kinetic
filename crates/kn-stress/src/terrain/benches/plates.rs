@@ -4,7 +4,8 @@
 //! Each plate is 0.3 m square (a Bevameter's smaller plate, Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §2.2) on
 //! 3 m of its soil over bedrock, as wet as the bench is set. A ram drives it to 5 cm over 3 s, draws it back 2 cm and
 //! drives it in again (the unloading and reloading of Wong 2008 §2.4), then on to 10 cm, past the depth the soil has
-//! known, where the pressure follows Bekker's curve again until the soil fails in bearing.
+//! known, where the pressure follows Bekker's curve again until the soil fails in bearing. Beside it a second plate held
+//! down at 50 kPa is drawn along the same soil, its shear read beside Janosi and Hanamoto's ([`super::shear`]).
 
 use kn_physics::{Settings, World};
 use kn_terrain::{Terrain, Weather};
@@ -15,6 +16,7 @@ use super::super::{Machine, Site};
 use super::ground::{Band, banded};
 use super::pick::Wetness;
 use super::press::{Control, Spec, press};
+use super::shear::shear;
 
 /// 40 µm units in a metre.
 const PER_METER: i64 = 25_000;
@@ -24,6 +26,8 @@ const DEPTHS: [(f64, f64); 5] = [(0.0, 0.0), (3.0, 0.05), (4.0, 0.03), (5.0, 0.0
 /// The plates' spacing along z, m, and their place along x.
 const SPACING: f64 = 4.0;
 const X: f64 = 4.0;
+/// How far along x the shear plate starts from the pressed one, m.
+const APART: f64 = 2.0;
 
 /// Bench 1, its soils as wet as `wet`.
 pub(super) fn bench(wet: Wetness) -> Site {
@@ -47,6 +51,9 @@ pub(super) fn bench(wet: Wetness) -> Site {
             control: Control::Depth(DEPTHS.to_vec()),
         };
         if let Some(m) = press(&mut world, 100 + i, spec) {
+            machines.push(Box::new(m));
+        }
+        if let Some(m) = shear(&mut world, 200 + i, kind, [X + APART, middle(i)]) {
             machines.push(Box::new(m));
         }
     }
