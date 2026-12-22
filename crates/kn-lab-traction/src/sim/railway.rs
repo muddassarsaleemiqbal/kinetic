@@ -1,10 +1,10 @@
-//! Bench 5's four stations: what a key does to each, its frame, and what it shows.
+//! Bench 5's five stations: what a key does to each, its frame, and what it shows.
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_rail::creep::Railhead;
 use kn_rail_network::Network;
-use kn_stress::traction::bench::rail::{Climb, Leaves, Sway, Tread, Turnout};
+use kn_stress::traction::bench::rail::{Climb, Leaves, Ride, Riding, Sway, Tread, Turnout};
 
 use super::{Act, View};
 use crate::palette::Tone;
@@ -25,6 +25,8 @@ pub(crate) enum Station {
     Climb,
     /// The wagon through the turnout.
     Turnout,
+    /// The wagon on its springs over rough track.
+    Ride,
 }
 
 impl Station {
@@ -34,7 +36,8 @@ impl Station {
             Self::Sway => Self::Leaves,
             Self::Leaves => Self::Climb,
             Self::Climb => Self::Turnout,
-            Self::Turnout => Self::Sway,
+            Self::Turnout => Self::Ride,
+            Self::Ride => Self::Sway,
         }
     }
 
@@ -45,6 +48,7 @@ impl Station {
             Self::Leaves => "[ ] notch  G sand",
             Self::Climb => "[ ] push  G grease",
             Self::Turnout => "T throw the blades  G take up the check rails",
+            Self::Ride => "[ ] speed  L load  G track",
         }
     }
 }
@@ -57,11 +61,13 @@ pub(crate) struct Setting {
     pub(crate) sway: (f64, Tread),
     /// Whether the turnout starts set for its diverging route.
     pub(crate) diverging: bool,
+    /// The wagon's speed, its load and its track.
+    pub(crate) ride: Riding,
 }
 
 impl Default for Setting {
     fn default() -> Self {
-        Self { station: Station::Sway, sway: (20.0, Tread::New), diverging: true }
+        Self { station: Station::Sway, sway: (20.0, Tread::New), diverging: true, ride: Riding::default() }
     }
 }
 
@@ -70,6 +76,7 @@ enum Run {
     Leaves(Leaves),
     Climb(Climb),
     Turnout(Turnout),
+    Ride(Ride),
 }
 
 /// A station on bench 5.
@@ -87,6 +94,7 @@ impl Railway {
             Station::Leaves => Run::Leaves(Leaves::new()?),
             Station::Climb => Run::Climb(Climb::new()?),
             Station::Turnout => Run::Turnout(Turnout::new(setting.diverging)?),
+            Station::Ride => Run::Ride(Ride::new(setting.ride)?),
         };
         Some(Self { run, lying: 0 })
     }
@@ -132,6 +140,16 @@ impl Railway {
                 s.throw();
                 false
             }
+            (_, Run::Ride(_)) => {
+                let asked = setting.ride;
+                setting.ride = match act {
+                    Act::Less | Act::More => asked.faster(act == Act::More),
+                    Act::Wear => Riding { full: !asked.full, ..asked },
+                    Act::Ground => asked.next_track(),
+                    _ => asked,
+                };
+                setting.ride != asked
+            }
             (Act::Ground, Run::Turnout(s)) => {
                 s.lift_checks();
                 false
@@ -152,11 +170,13 @@ impl Railway {
                     false
                 }
                 Run::Turnout(s) => s.step(),
+                Run::Ride(s) => s.step(),
             };
         }
         let lying = match &self.run {
             Run::Sway(s) => s.reading().derailed,
             Run::Climb(s) => s.reading().derailed,
+            Run::Ride(s) => s.reading().derailed > 0,
             Run::Leaves(_) | Run::Turnout(_) => false,
         };
         self.lying += u32::from(lying);
@@ -169,6 +189,7 @@ impl Railway {
             Run::Leaves(s) => s.world(),
             Run::Climb(s) => s.world(),
             Run::Turnout(s) => s.world(),
+            Run::Ride(s) => s.world(),
         }
     }
 
@@ -184,6 +205,7 @@ impl Railway {
             Run::Leaves(s) => s.network(),
             Run::Climb(s) => s.network(),
             Run::Turnout(s) => s.network(),
+            Run::Ride(s) => s.network(),
         }
     }
 
@@ -194,6 +216,7 @@ impl Railway {
             Run::Leaves(s) => s.axles(),
             Run::Climb(s) => s.axles(),
             Run::Turnout(s) => s.axles(),
+            Run::Ride(s) => s.axles(),
         }
     }
 
@@ -201,7 +224,7 @@ impl Railway {
     pub(crate) const fn leaves(&self) -> Option<[f64; 2]> {
         match &self.run {
             Run::Leaves(_) => Some(Leaves::lying()),
-            Run::Sway(_) | Run::Climb(_) | Run::Turnout(_) => None,
+            Run::Sway(_) | Run::Climb(_) | Run::Turnout(_) | Run::Ride(_) => None,
         }
     }
 
@@ -212,6 +235,7 @@ impl Railway {
             Run::Leaves(s) => s.front(),
             Run::Climb(s) => s.front(),
             Run::Turnout(s) => s.front(),
+            Run::Ride(s) => s.front(),
         }
     }
 
@@ -222,6 +246,7 @@ impl Railway {
             Run::Leaves(s) => leaves_lines(s),
             Run::Climb(s) => climb_lines(s),
             Run::Turnout(s) => turnout_lines(s),
+            Run::Ride(s) => ride_lines(s),
         }
     }
 }
@@ -328,6 +353,33 @@ fn turnout_lines(s: &Turnout) -> Vec<(String, Tone)> {
         (format!("bench 5, a wagon through a 1:9 turnout at {:.0} km/h", r.speed * 3.6), Tone::Plain),
         (
             format!("blades set {blades}, {checks}; past them {straight} wheelsets straight, {aside} diverging"),
+            Tone::Plain,
+        ),
+        state,
+    ]
+}
+
+fn ride_lines(s: &Ride) -> Vec<(String, Tone)> {
+    let (r, asked) = (s.reading(), s.setting());
+    let load = if asked.full { "full, 90 t," } else { "empty, 22 t," };
+    let track = asked.class.map_or_else(|| "true track".to_owned(), |c| format!("class {c} track"));
+    let state = if r.derailed > 0 {
+        (format!("{} of its 4 wheelsets derailed", r.derailed), Tone::Bad)
+    } else if r.sway > 4e-3 && asked.class.is_none() {
+        ("hunting from flange to flange".to_owned(), Tone::Busy)
+    } else {
+        ("every wheelset on its rails".to_owned(), Tone::Good)
+    };
+    let [up, across] = r.shakes;
+    let [least, most] = r.pressed.map(|p| p * 1e3);
+    vec![
+        (format!("bench 5, a wagon on Y25 bogies, {load} at {:.0} km/h over {track}", r.speed * 3.6), Tone::Plain),
+        (format!("its body shakes {up:.2} m/s² up and down, {across:.2} from side to side"), Tone::Plain),
+        (
+            format!(
+                "springs pressed {least:.0} to {most:.0} mm; lightest wheel {:.0} % of its load",
+                r.lightest * 100.0
+            ),
             Tone::Plain,
         ),
         state,

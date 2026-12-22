@@ -107,15 +107,17 @@ fn bench_four_pulls_on_concrete_and_loam_and_ploughs() {
 fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
     let mut lab = Lab::new();
     assert!(lab.act(Act::Bench(5)));
-    for station in [Station::Sway, Station::Leaves, Station::Climb, Station::Turnout] {
+    for station in [Station::Sway, Station::Leaves, Station::Climb, Station::Turnout, Station::Ride] {
         lab.build();
         assert_eq!(lab.railway.station, station);
         lab.frame();
         assert_eq!(lab.rig.views().len(), 1);
         assert!(lab.rig.rails().is_some() && !lab.rig.round().is_empty() && !lab.rebuild);
-        // The lone wheelset is built again at its new speed or tread; the others take their keys as they run.
+        // The lone wheelset is built again at its new speed or tread, and the wagon on its springs at its new speed, load or
+        // track; the others take their keys as they run.
         let built = [Act::More, Act::Ground, Act::Sweep, Act::Wear].map(|a| lab.act(a));
-        assert_eq!(built, [station == Station::Sway, false, false, station == Station::Sway]);
+        let (lone, rides) = (station == Station::Sway, station == Station::Ride);
+        assert_eq!(built, [lone || rides, rides, false, lone || rides]);
         assert!(lab.act(Act::Next));
     }
     // Worn and at 90 km/h or more, it derails; five seconds on the sleepers and it starts again.

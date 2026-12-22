@@ -151,6 +151,7 @@ fn the_check_rails_lead_the_wagon_past_the_frogs_nose() {
             assert!(r.picked > 0 && r.derailed >= r.picked, "{r:?}");
         }
     }
+}
 
 /// An S1002 was drawn from worn wheels, to keep its shape as it wears. Rolled at 36 km/h, too fast for a lone wheelset, it
 /// sways out to its flange's root and wears there most; near half a millimetre gone, it steers as it did within a

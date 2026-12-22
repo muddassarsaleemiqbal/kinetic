@@ -138,7 +138,7 @@ pub struct Vehicle {
 impl Vehicle {
     /// Sets its springs for a coming step. False where the world refused a row.
     pub fn prepare(&mut self, world: &mut World) -> bool {
-        self.boxes.iter_mut().fold(true, |fine, b| b.prepare(world) && fine)
+        self.boxes.iter_mut().all(|b| b.prepare(world))
     }
 }
 
