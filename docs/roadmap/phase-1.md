@@ -254,7 +254,7 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
 - **Size:** M, **1–3 agent-days**. **Owner can try:** nothing new on screen yet.
 - **Added:** run-time surface water and erosion (`air-water-hydro.md` §2.4, RO-1 to RO-7), built in `kn-water-surface`
   `runoff/` and `kn-couple-terrain` (`decisions.md` §544); RO-8's time waits for the speed phase. **Owner
-  can try:** `--lab terrain`, key `7`: rain carving heaps of three soils, and a spade to turn the water (§999).
+  can try:** `--lab terrain`, key `7`: rain carving heaps of three soils, and a spade to turn the water (§566).
 
 ### 1.21 [1f.2] Built-shape aerodynamics, wings and ducts
 

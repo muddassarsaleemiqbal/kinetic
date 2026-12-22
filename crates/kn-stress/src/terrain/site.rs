@@ -154,7 +154,7 @@ impl Works {
             let _ = self.terrain.set_water(cell, stands.saturating_add(nm));
         }
         if let Some(d) = &mut self.drainage {
-            let _ = d.step(&mut self.terrain);
+            let _ = d.step(&mut self.terrain, &self.weather);
         }
     }
 

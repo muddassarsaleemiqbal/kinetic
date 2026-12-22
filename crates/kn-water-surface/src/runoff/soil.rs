@@ -8,6 +8,11 @@
 //! - **Capacity** `T_c = k_t τ^1.5` kg/(m s) (Finkner et al., *Transactions of the ASAE* 32, 1989).
 //! - **Settling** at each kind's fall speed on what the flow holds past its capacity, `β V_f (c − T_c / q)` with WEPP's
 //!   `β = 0.5` for turbulent flow.
+//! - **Raindrops** loosen `K_i i q S_f` kg/(m² s) where rain falls at `i` and `q` of it runs off (the interrill part; Elliot &
+//!   Flanagan, ASABE, 2023, eq. 2), `S_f = 1.05 − 0.85 e^(−4 sin θ)` on a slope of angle `θ` (Liebenow et al., *Transactions
+//!   of the ASAE* 33, 1990). Every bit of run-off then comes with `K_i i S_f` kg of soil a cubic metre, which is what the
+//!   drops keep in a thin flow, so no less than that is held while they fall. They do it through no more water than a
+//!   drop's crater is deep, three drop diameters (Engel, 1966, in Kinnell, *SOIL Discussions*, 2016), less the deeper it is.
 
 /// Kinds of soil the water can hold, by the caller's own index (the terrain's eight).
 pub const KINDS: usize = 8;
@@ -31,6 +36,24 @@ pub struct Erodible {
     pub critical: f64,
     /// Its grains' or clods' fall speed in still water, m/s.
     pub fall: f64,
+    /// Its interrill erodibility `K_i`, kg s/m⁴: how readily raindrops loosen it; zero for a kind they do not.
+    pub drops: f64,
+}
+
+/// The median drop's diameter, m, in rain of `rain` m/s: half of the water is in larger ones. That is `3.67 / Λ` of
+/// Marshall & Palmer's drops, `Λ = 4.1 R^−0.21` a millimetre with `R` in mm/h (*Journal of Meteorology* 5, 1948).
+fn drop(rain: f64) -> f64 {
+    3.67 / 4.1 * libm::pow(rain * 3.6e6, 0.21) * 1e-3
+}
+
+/// The soil raindrops keep hanging in water `deep` m deep over `soil`, on a slope whose angle's sine is `slope`, in rain of
+/// `rain` m/s: kg a m³.
+pub(super) fn splashed(soil: Erodible, (rain, slope, deep): (f64, f64, f64)) -> f64 {
+    if rain <= 0.0 {
+        return 0.0;
+    }
+    let steep = 1.05 - 0.85 * libm::exp(-4.0 * slope);
+    soil.drops * rain * steep * (1.0 - deep / (3.0 * drop(rain))).max(0.0)
 }
 
 /// A grain's fall speed in still water, m/s, for its diameter in m and its material's density in kg/m³ (Ferguson &
@@ -89,8 +112,8 @@ impl Over {
     }
 
     /// What settles out of it a second and a square metre, kg, of a kind falling at `fall` that is `share` of its `load`
-    /// kg a m³.
-    pub(super) fn drops(&self, fall: f64, load: f64, share: f64) -> f64 {
-        TURBULENCE * fall * (load - self.holds()).max(0.0) * share
+    /// kg a m³, `splashed` of which raindrops keep up.
+    pub(super) fn drops(&self, fall: f64, (load, splashed): (f64, f64), share: f64) -> f64 {
+        TURBULENCE * fall * (load - self.holds().max(splashed)).max(0.0) * share
     }
 }

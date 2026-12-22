@@ -6,7 +6,7 @@ use libm::sqrt;
 
 use super::pour::whole;
 use super::sheet::Sheet;
-use super::soil::{Moved, Over};
+use super::soil::{Moved, Over, splashed};
 use super::window::{FILM, Ground, NM, Runoff, TICK_RATE};
 
 /// The share of a cell the fastest wave may cross in a step, over both directions together.
@@ -60,22 +60,28 @@ impl Runoff {
             let Some(load) = self.load.get(i).copied() else { continue };
             let nm = self.water(i);
             let held: f64 = load.iter().map(|&t| f64::from(t)).sum::<f64>() * self.tick;
-            if nm <= FILM && held <= 0.0 {
+            let fed = f64::from(self.fed.get(i).copied().unwrap_or(0)) / NM;
+            if nm <= FILM && held <= 0.0 && (fed <= 0.0 || ground.rain.is_empty()) {
                 continue;
             }
             let [u, v] = self.velocity(i);
             let over = Over { h: f64::from(nm) / NM, speed: sqrt(u * u + v * v), n: ground.roughness };
             let density = if nm > 0 { held / (over.h * area) } else { f64::MAX };
+            let rain = ground.rain.get(i).copied().unwrap_or(0.0);
+            let slope = if rain > 0.0 { self.slope(ground.heights, i) } else { 0.0 };
+            let top = ground.soils.get(i).copied().flatten();
+            let of = top.and_then(|(kind, _)| ground.kinds.get(kind)).copied().unwrap_or_default();
+            let splash = splashed(of, (rain, slope, over.h));
             let Some(owed) = self.owed.get_mut(i) else { continue };
             let Some(carries) = self.load.get_mut(i) else { continue };
             for (kind, ((o, t), soil)) in owed.iter_mut().zip(carries.iter_mut()).zip(ground.kinds).enumerate() {
                 let share = if held > 0.0 { f64::from(*t) * self.tick / held } else { 0.0 };
-                *o -= over.drops(soil.fall, density, share).min(f64::MAX) * area * dt / self.tick;
+                *o -= over.drops(soil.fall, (density, splash), share).min(f64::MAX) * area * dt / self.tick;
                 let mut most = 0;
-                if let Some((top, ticks)) = ground.soils.get(i).copied().flatten()
+                if let Some((top, ticks)) = top
                     && top == kind
                 {
-                    *o += over.cuts(*soil, density, dt) * area * dt / self.tick;
+                    *o += (over.cuts(*soil, density, dt) * dt + splash * fed) * area / self.tick;
                     most = ticks;
                 }
                 // Dry ground keeps nothing in suspension: what is left comes down now.
@@ -88,7 +94,23 @@ impl Runoff {
                 }
             }
         }
+        self.fed.fill(0);
         moved
+    }
+
+    /// The sine of the angle the ground falls at on cell `i`, over the cells each side of it.
+    fn slope(&self, heights: &[f64], i: usize) -> f64 {
+        let [nx, nz] = self.size;
+        let (x, z) = (i % nx.max(1), i / nx.max(1));
+        let high = |x: usize, z: usize| heights.get(z * nx + x).copied().unwrap_or(0.0);
+        let along = |at: usize, n: usize, high: &dyn Fn(usize) -> f64| {
+            let (low, up) = (at.saturating_sub(1), (at + 1).min(n.saturating_sub(1)));
+            let cells = f64::from(u32::try_from(up - low).unwrap_or(1)).max(1.0);
+            (high(up) - high(low)) / (cells * self.cell)
+        };
+        let (gx, gz) = (along(x, nx, &|x| high(x, z)), along(z, nz, &|z| high(x, z)));
+        let square = gx * gx + gz * gz;
+        sqrt(square / (1.0 + square))
     }
 }
 

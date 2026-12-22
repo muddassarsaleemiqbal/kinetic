@@ -14,7 +14,7 @@ fn still_water_stays_still_over_any_bed() {
     }
     let before = w.clone();
     let soils = vec![None; bed.len()];
-    let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: 0.03 };
+    let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: 0.03, rain: &[] };
     for _ in 0..300 {
         assert!(w.tick(&ground).is_empty());
     }
@@ -42,7 +42,7 @@ fn ro_2_a_dam_breaks_on_a_dry_bed() {
     }
     let full = w.volume();
     let soils = vec![None; bed.len()];
-    let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: 0.0 };
+    let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: 0.0, rain: &[] };
     let t = 2.0;
     for _ in 0..ticks(t) {
         let _ = w.tick(&ground);
@@ -81,7 +81,7 @@ fn ro_3_and_4_a_sheet_runs_at_mannings_normal_depth() {
         let bed = heights(size, |x, _| 10.0 - slope * x);
         let mut w = Runoff::new(size, CELL, TICK, CHUTE);
         let soils = vec![None; bed.len()];
-        let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: n };
+        let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: n, rain: &[] };
         let feed = nm(q / CELL / f64::from(TICK_RATE));
         for _ in 0..ticks(60.0) {
             for row in 0..size[1] {
@@ -120,7 +120,7 @@ fn ro_7_a_pit_fills_level_and_spills() {
     });
     let mut w = Runoff::new(size, CELL, TICK, OPEN);
     let soils = vec![None; bed.len()];
-    let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: 0.03 };
+    let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: 0.03, rain: &[] };
     let inlets: Vec<usize> = (10..14).flat_map(|z| (6..10).map(move |x| z * 48 + x)).collect();
     let pit: Vec<usize> = (0..bed.len()).filter(|&i| bed[i] == -0.8).collect();
     // 60 L/s: full to the lip in about 70 s.
@@ -174,8 +174,8 @@ fn a_restored_window_goes_on_as_the_one_it_was_kept_from() {
     let bed = heights(size, |x, z| 0.3 * libm::sin(2.0 * x) + 0.2 * libm::sin(3.0 * z));
     let soils = vec![Some((1, 1_000)); bed.len()];
     let mut kinds = ROCK;
-    kinds[1] = Erodible { rill: 0.02, critical: 1.0, fall: 0.01 };
-    let ground = Ground { heights: &bed, soils: &soils, kinds: &kinds, roughness: 0.03 };
+    kinds[1] = Erodible { rill: 0.02, critical: 1.0, fall: 0.01, drops: 0.0 };
+    let ground = Ground { heights: &bed, soils: &soils, kinds: &kinds, roughness: 0.03, rain: &[] };
     let mut a = Runoff::new(size, CELL, TICK, OPEN);
     let rain = |w: &mut Runoff| (0..bed.len()).for_each(|i| w.set_water(i, w.water(i) + 1_000_000));
     for _ in 0..20 {
@@ -210,7 +210,7 @@ fn a_pits_slosh_keeps_its_period_and_never_grows() {
         w.set_water(i, nm(depth + 0.02 * libm::cos(core::f64::consts::PI * x / length)));
     }
     let soils = vec![None; 72];
-    let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: 0.0 };
+    let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: 0.0, rain: &[] };
     let (mut last, mut crossings, mut tops) = (0.02, Vec::new(), [0.0_f64; 12]);
     for t in 0..12 * 150_usize {
         let _ = w.tick(&ground);

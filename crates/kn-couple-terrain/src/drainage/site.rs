@@ -1,6 +1,6 @@
 //! The site: a square of patches whose standing water runs.
 
-use kn_terrain::Terrain;
+use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::{SoilKind, TICK};
 use kn_terrain_world::{CELL, CellPos, PATCH_CELLS, PatchKey};
 use kn_units::Meters;
@@ -81,21 +81,28 @@ impl Drainage {
         self.settle(terrain, &behind);
         self.run = run;
         self.corner = [px, pz];
+        // What stands on the ground it came over is not rain that fell just now.
+        let _ = self.read(terrain);
+        self.run.found();
     }
 
-    /// One 240 Hz step, to be run after the terrain's: every eighth moves the water a thirtieth of a second. Whether it
-    /// did.
-    pub fn step(&mut self, terrain: &mut Terrain) -> bool {
+    /// One 240 Hz step, to be run after the terrain's under the same `weather`: every eighth moves the water a thirtieth of
+    /// a second. Whether it did.
+    pub fn step(&mut self, terrain: &mut Terrain, weather: &Weather) -> bool {
         self.steps = self.steps.wrapping_add(1);
         if !self.steps.is_multiple_of(EVERY) {
             return false;
         }
         let wet = self.read(terrain);
+        if self.steps == EVERY || !wet.iter().any(|&w| w) {
+            self.run.found();
+        }
         if !wet.iter().any(|&w| w) {
             return false;
         }
         let (heights, soils) = self.ground(terrain, &wet);
-        let ground = Ground { heights: &heights, soils: &soils, kinds: &self.kinds, roughness: ROUGH };
+        let rain = self.rain(weather);
+        let ground = Ground { heights: &heights, soils: &soils, kinds: &self.kinds, roughness: ROUGH, rain: &rain };
         let moved = self.run.tick(&ground);
         self.write(terrain);
         self.settle(terrain, &moved);
@@ -173,6 +180,15 @@ impl Drainage {
             }
         }
         (heights, soils)
+    }
+
+    /// The rain on each cell, m/s; nothing where none falls anywhere.
+    fn rain(&self, weather: &Weather) -> Vec<f64> {
+        if weather.rain.value() <= 0.0 && weather.front.is_none() {
+            return Vec::new();
+        }
+        let [nx, nz] = self.run.size();
+        (0..nx * nz).map(|i| self.cell(i).map_or(0.0, |cell| weather.on(cell).value())).collect()
     }
 
     /// Gives the terrain back its water.

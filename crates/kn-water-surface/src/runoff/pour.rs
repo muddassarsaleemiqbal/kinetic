@@ -1,6 +1,7 @@
 //! The water moved through the faces in whole nanometres, and the soil in it in whole ticks. A cell asked for more than
-//! it holds gives each face its share, rounded down, so what one cell loses the next gains to the unit, and nothing
-//! depends on the order the cells are taken in.
+//! it holds gives each face its share, rounded down, so what one cell loses the next gains to the unit. The part of a tick
+//! of soil a pour is short of waits at its giver for the next: a film gives a thousandth of its water at a time, and with
+//! each share rounded down on its own a sixth of its soil stayed behind.
 
 use super::sheet::{Faces, Sheet};
 use super::soil::KINDS;
@@ -77,11 +78,23 @@ impl Runoff {
     /// Moves the water and, with it, each giver's soil in the same share.
     fn carry(&mut self, sheet: &Sheet, pours: &[Pour]) {
         let held: Vec<(u32, [u32; KINDS])> = sheet.cells.iter().map(|&i| (self.water(i), self.load(i))).collect();
+        // What each has still to give, and the part of a tick it is short of.
+        let mut still: Vec<([u32; KINDS], [f64; KINDS])> =
+            sheet.cells.iter().map(|&i| (self.load(i), self.short.get(i).copied().unwrap_or_default())).collect();
         let mut change = vec![(0i64, [0i64; KINDS]); sheet.cells.len()];
         for p in pours {
             let (has, load) = held.get(p.from).copied().unwrap_or_default();
-            let soil =
-                load.map(|t| u64::try_from(u128::from(t) * u128::from(p.nm) / u128::from(has.max(1))).unwrap_or(0));
+            let share = real(p.nm) / f64::from(has.max(1));
+            let mut soil = [0u32; KINDS];
+            if let Some((left, short)) = still.get_mut(p.from) {
+                for (((out, left), short), t) in soil.iter_mut().zip(left).zip(short).zip(load) {
+                    let due = *short + f64::from(t) * share;
+                    *out = u32::try_from(whole(due)).unwrap_or(0).min(*left);
+                    *left -= *out;
+                    *short = (due - f64::from(*out)).min(1.0);
+                }
+            }
+            let soil = soil.map(u64::from);
             if let Some((w, s)) = change.get_mut(p.from) {
                 *w -= signed(p.nm);
                 s.iter_mut().zip(soil).for_each(|(a, b)| *a -= signed(b));
@@ -94,7 +107,10 @@ impl Runoff {
                 self.left.soil.iter_mut().zip(soil).for_each(|(a, b)| *a += b);
             }
         }
-        for (&i, (dw, ds)) in sheet.cells.iter().zip(change) {
+        for ((&i, (dw, ds)), (_, short)) in sheet.cells.iter().zip(change).zip(still) {
+            if let Some(s) = self.short.get_mut(i) {
+                *s = short;
+            }
             if let Some(w) = self.water.get_mut(i) {
                 // A cell counts 4.29 m of water: what would stand over that has left.
                 let now = u64::try_from(i64::from(*w) + dw).unwrap_or(0);
@@ -106,6 +122,11 @@ impl Runoff {
             }
         }
     }
+}
+
+/// A count within a `u32`'s range as a double.
+fn real(n: u64) -> f64 {
+    f64::from(u32::try_from(n).unwrap_or(u32::MAX))
 }
 
 /// A count within a `u32`'s range, signed.

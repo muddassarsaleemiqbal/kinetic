@@ -35,6 +35,15 @@ pub struct Front {
     pub rain: MetersPerSecond,
 }
 
+impl Weather {
+    /// The rain falling on `cell`, as a depth of water per second.
+    #[must_use]
+    pub fn on(&self, cell: CellPos) -> MetersPerSecond {
+        let passing = self.front.filter(|f| f.covers(cell)).map_or(0.0, |f| f.rain.value());
+        MetersPerSecond::new(self.rain.value() + passing)
+    }
+}
+
 /// A saturation byte for saturated ground.
 const SATURATED: u8 = u8::MAX;
 

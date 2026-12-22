@@ -42,6 +42,8 @@ pub struct Ground<'a> {
     pub kinds: &'a [Erodible; KINDS],
     /// Manning's roughness, s/m^(1/3).
     pub roughness: f64,
+    /// The rain falling on each cell, as a depth of water a second, m/s; empty where none falls.
+    pub rain: &'a [f64],
 }
 
 /// What has left the window over its open sides.
@@ -64,6 +66,7 @@ pub struct RunoffSaved {
     moving: Vec<(u32, [f64; 2])>,
     load: Vec<(u32, [u32; KINDS])>,
     owed: Vec<(u32, [f64; KINDS])>,
+    short: Vec<(u32, [f64; KINDS])>,
     left: Left,
 }
 
@@ -83,7 +86,12 @@ pub struct Runoff {
     pub(super) load: Vec<[u32; KINDS]>,
     /// The part of a tick each cell's cutting (positive) and settling (negative) has yet to come to.
     pub(super) owed: Vec<[f64; KINDS]>,
+    /// The part of a tick each cell's soil going out with its water has yet to come to.
+    pub(super) short: Vec<[f64; KINDS]>,
     pub(super) left: Left,
+    /// How much deeper each cell's water was set than it was, since the last tick, nm: rain the ground did not take in, or a
+    /// stream let out there.
+    pub(super) fed: Vec<u32>,
 }
 
 impl Runoff {
@@ -100,7 +108,9 @@ impl Runoff {
             moving: vec![[0.0; 2]; n],
             load: vec![[0; KINDS]; n],
             owed: vec![[0.0; KINDS]; n],
+            short: vec![[0.0; KINDS]; n],
             left: Left::default(),
+            fed: vec![0; n],
         }
     }
 
@@ -120,8 +130,16 @@ impl Runoff {
     /// has of the flow's speed it keeps.
     pub fn set_water(&mut self, i: usize, nm: u32) {
         if let Some(w) = self.water.get_mut(i) {
+            if let Some(fed) = self.fed.get_mut(i) {
+                *fed = fed.saturating_add(nm.saturating_sub(*w));
+            }
             *w = nm;
         }
+    }
+
+    /// Counts the water set since the last tick as having stood there: the window came over it.
+    pub fn found(&mut self) {
+        self.fed.fill(0);
     }
 
     /// The water's velocity on cell `i` along x and z, m/s.
@@ -180,6 +198,7 @@ impl Runoff {
                 put(&mut out.moving, j, self.velocity(i));
                 put(&mut out.load, j, *load);
                 put(&mut out.owed, j, self.owed.get(i).copied().unwrap_or_default());
+                put(&mut out.short, j, self.short.get(i).copied().unwrap_or_default());
             } else {
                 let held = load.iter().enumerate().filter(|(_, t)| **t > 0);
                 behind.extend(held.map(|(kind, &t)| Moved { cell: i, kind, ticks: i64::from(t) }));
@@ -211,6 +230,7 @@ impl Runoff {
             moving: sparse(&self.moving),
             load: sparse(&self.load),
             owed: sparse(&self.owed),
+            short: sparse(&self.short),
             left: self.left,
         }
     }
@@ -223,6 +243,7 @@ impl Runoff {
         dense(&saved.moving, &mut out.moving)?;
         dense(&saved.load, &mut out.load)?;
         dense(&saved.owed, &mut out.owed)?;
+        dense(&saved.short, &mut out.short)?;
         out.left = saved.left;
         Some(out)
     }

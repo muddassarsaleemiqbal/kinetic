@@ -60,12 +60,12 @@ impl Site {
 
     /// One step of a cloudburst, 100 mm/h, with a ditch bringing 2 L/s onto the heap's top.
     fn step(&mut self) {
-        let rain = Weather { rain: MetersPerSecond::new(0.1 / 3600.0), ..Weather::default() };
-        let _ = self.terrain.step(Vec::new(), &rain, DT);
+        let weather = Weather { rain: MetersPerSecond::new(0.1 / 3600.0), ..Weather::default() };
+        let _ = self.terrain.step(Vec::new(), &weather, DT);
         let top = self.water(HEAP);
         assert!(self.terrain.set_water(HEAP, top + 2 * LITRE / 240));
         let (stood, left) = (self.standing(), self.drainage.left().water);
-        let _ = self.drainage.step(&mut self.terrain);
+        let _ = self.drainage.step(&mut self.terrain, &weather);
         if self.step.is_multiple_of(80) {
             assert_eq!(self.standing() + self.drainage.left().water, stood + left, "water at {}", self.step);
         }
@@ -202,7 +202,7 @@ fn a_pit_holds_half_a_metre_of_water() {
     }
     let stood = site.standing();
     for _ in 0..480 {
-        let _ = site.drainage.step(&mut site.terrain);
+        let _ = site.drainage.step(&mut site.terrain, &Weather::default());
     }
     assert_eq!(site.standing(), stood);
     let level = |c: CellPos| site.terrain.world().surface(c) + f64::from(site.water(c)) * 1e-9;

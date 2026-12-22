@@ -8,7 +8,7 @@ const BANK: f64 = 1_300.0;
 /// Portneuf silt loam on WEPP's rills (Bjorneberg et al., fitted to Elliot et al.'s 1989 field runs, R² 0.71): `K_r` 9.1e-3
 /// s/m over 2.9 Pa. Its aggregates settle as 0.1 mm grains.
 fn portneuf() -> Erodible {
-    Erodible { rill: 9.1e-3, critical: 2.9, fall: fall_speed(1e-4, 2_000.0) }
+    Erodible { rill: 9.1e-3, critical: 2.9, fall: fall_speed(1e-4, 2_000.0), drops: 1.26e6 }
 }
 
 /// Ground of one kind that water cuts, its cut soil counted in ticks.
@@ -32,9 +32,14 @@ impl Bank {
     }
 
     fn tick(&mut self, w: &mut Runoff) {
+        self.tick_in(w, &[]);
+    }
+
+    /// A tick in `rain`, m/s on each cell.
+    fn tick_in(&mut self, w: &mut Runoff, rain: &[f64]) {
         let heights: Vec<f64> = (0..self.made.len()).map(|i| self.height(i)).collect();
         let soils = vec![Some((KIND, u32::MAX)); heights.len()];
-        let ground = Ground { heights: &heights, soils: &soils, kinds: &self.kinds, roughness: self.roughness };
+        let ground = Ground { heights: &heights, soils: &soils, kinds: &self.kinds, roughness: self.roughness, rain };
         for m in w.tick(&ground) {
             assert_eq!(m.kind, KIND);
             self.cut[m.cell] += m.ticks;
@@ -144,4 +149,48 @@ fn storm(seconds: f64) {
     };
     assert!(sum(0..14) < 0, "the heap lost {}", sum(0..14));
     assert!(sum(16..22) > 0, "the pit gained {}", sum(16..22));
+}
+
+/// RO-9: rain on a plot too short and gentle to gather the shear a rill needs. It loses the soil WEPP's interrill rate
+/// gives, `K_i i q S_f`: on 3 m of Portneuf silt loam at 9 %, 63 mm/h of rain and all of it running off (WEPP's own
+/// rain and row slope), `1.26e6 (1.75e-5)² 0.454` = 0.175 g/(m² s), less what the film's depth takes off the drops. Without
+/// `K_i` it loses nothing at all.
+#[test]
+fn ro_9_raindrops_loosen_what_wepps_interrill_rate_gives() {
+    let rain = 63.0 / 3.6e6;
+    let size = [24, 4];
+    let lost = |soil: Erodible| {
+        let mut bank = Bank::new(heights(size, |x, _| 1.0 - 0.09 * x), soil, 0.04);
+        let mut w = Runoff::new(size, CELL, TICK, CHUTE);
+        let falls = vec![rain; bank.made.len()];
+        let mut from = 0;
+        for t in 0..ticks(900.0) {
+            if t == ticks(600.0) {
+                from = w.left().soil[KIND];
+            }
+            for i in 0..bank.made.len() {
+                w.set_water(i, w.water(i) + nm(rain / f64::from(TICK_RATE)));
+            }
+            bank.tick_in(&mut w, &falls);
+        }
+        let ground: i64 = bank.cut.iter().sum();
+        assert_eq!(ground + i64::try_from(w.carried()[KIND] + w.left().soil[KIND]).unwrap(), 0);
+        let deep = real(usize::try_from(w.volume()).unwrap() / bank.made.len()) * 1e-9;
+        let kg = f64::from(u32::try_from(w.left().soil[KIND] - from).unwrap()) * TICK;
+        (kg / (300.0 * real(bank.made.len()) * CELL * CELL), deep)
+    };
+    let slope = libm::sin(libm::atan(0.09));
+    let whole = 1.26e6 * rain * rain * (1.05 - 0.85 * libm::exp(-4.0 * slope));
+    let (rate, deep) = lost(portneuf());
+    // Marshall & Palmer's median drop is 2.14 mm at 63 mm/h, its crater 6.4 mm deep.
+    let through = 1.0 - deep / 6.4e-3;
+    println!(
+        "{:.4} g/m2 s of {:.4}, under {:.2} mm: {:.4}",
+        rate * 1e3,
+        whole * 1e3,
+        deep * 1e3,
+        whole * through * 1e3
+    );
+    assert!((rate / (whole * through) - 1.0).abs() < 0.05, "{rate} against {}", whole * through);
+    assert_eq!(lost(Erodible { drops: 0.0, ..portneuf() }).0.to_bits(), 0.0_f64.to_bits());
 }

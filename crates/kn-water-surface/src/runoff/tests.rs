@@ -12,7 +12,7 @@ const CELL: f64 = 0.125;
 const TICK: f64 = 625e-9;
 
 /// Bare ground water does not cut.
-const ROCK: [Erodible; KINDS] = [Erodible { rill: 0.0, critical: 0.0, fall: 0.0 }; KINDS];
+const ROCK: [Erodible; KINDS] = [Erodible { rill: 0.0, critical: 0.0, fall: 0.0, drops: 0.0 }; KINDS];
 
 /// A flume: water leaves by its low end alone.
 const CHUTE: Edges = [[Edge::Wall, Edge::Open], [Edge::Wall; 2]];

@@ -21001,8 +21001,7 @@ cut under the critical shear. RO-7: level and exact. RO-6 holds by construction,
 hash is the same on one and ten. On the terrain, 2 L/s let out on a loam spoil heap for 12 s cuts a 5 cm gully and washes the
 mud into the pit beside it. RO-8 is G1's row now; its time waits for the speed phase.
 
-**Left.** Raindrops loosen no soil yet (WEPP's interrill part), so rain alone cuts only slopes long enough to gather a
-millimetre of it. Seepage through a pit's walls, run-on from the island's catchments, rivers that reroute through a dug
+**Left.** Raindrops loosened no soil here (WEPP's interrill part; they do since §567). Seepage through a pit's walls, run-on from the island's catchments, rivers that reroute through a dug
 channel and a pump's suction in a pool wait for the macro routing they hand over to. Erodibility does not follow moisture or
 compaction, which have no cited factor here.
 
@@ -21713,7 +21712,7 @@ the scenes they show, L2 (§543) and L4 (§530), are on main.
 - A build under way sits behind a lock nobody waits for (`kn-lod-manager`, `prep.rs`), since a scene that is a resource of the game
   is shared between its threads.
 
-## 999. Rain and running water to watch, and a spade to turn them (`kn-lab-terrain` bench 7; `air-water-hydro.md` §2.4, plan 1.20) (2026-12-22)
+## 566. Rain and running water to watch, and a spade to turn them (`kn-lab-terrain` bench 7; `air-water-hydro.md` §2.4, plan 1.20) (2026-12-22)
 
 **Context.** Water runs over dug ground and carves it (§544), but only the tests saw it.
 
@@ -21734,7 +21733,33 @@ the scenes they show, L2 (§543) and L4 (§530), are on main.
   every other turn only, and half of what nothing works was never looked at again. Each ground has a count of its own.
 
 **Measured.** In 40 s the streams bring 21 kg of sand, 50 kg of loam and 36 kg of clay down into the pits, and no tick is lost.
-Sand gives way most easily (WEPP's `K_r`, §544) and yet comes down least, most likely because its 0.2 mm grains settle out on
-the slope where loam's fine aggregates hang on in the water to the pit; which of the two rules was not taken apart.
+Sand gives way most easily (WEPP's `K_r`, §544) and yet comes down least: it drinks 0.1 mm of water a second, most of the
+stream, and its 0.2 mm grains settle out sooner than loam's fine aggregates. Which of the two does more was not taken apart.
 
 **Left.** The ripples, the splash of the drops and the sound of it are the look's (`look-sky-water.md`, Phase 3).
+
+## 567. Raindrops loosen soil (`kn-water-surface` `runoff/`, WEPP's interrill rate; `air-water-hydro.md` §2.4, RO-9) (2026-12-22)
+
+**Context.** Only running water cut the ground (§544), and only where its shear passed the soil's threshold: rain on a short bank
+or a gentle one washed nothing off it, and a spoil heap stayed as sharp as it was tipped.
+
+**Decision.** WEPP's interrill rate, `D_i = K_i i q S_f` kg/(m² s): `i` the rain, `q` what of it runs off, `S_f = 1.05 − 0.85
+e^(−4 sin θ)` the slope's part (Liebenow et al. 1990). `K_i` is Elliot & Flanagan's (2023, Table 1, `K_i2`) for the same four soils
+as `K_r` and `τ_c`: 0.87, 2.94, 1.70 and 1.26 million kg s/m⁴ for sand, loam, clay and silt.
+
+- **It is a concentration.** `D_i / q` does not depend on `q`: every bit of run-off comes with `K_i i S_f` kg of soil a cubic
+  metre. So a cell's soil comes with the water its rain adds, needs no run-off rate, and holds whatever the rain's own steps are.
+- **The drops keep it up.** Bare shear cannot carry it, and a film under rain does (raindrop-induced transport, Kinnell), so what
+  settles is only what is over that concentration while the rain falls. When it stops, the water clears.
+- **Deep water shields the bed:** a drop's crater goes three drop diameters down (Engel 1966), so the effect falls off in a straight
+  line to none at that depth. The drop is Marshall & Palmer's median by volume, `3.67 / Λ`: 2.4 mm at 100 mm/h, so 7 mm of
+  water. The straight line is a choice; the end point is measured. WEPP's `K_i` was measured under films of about a
+  millimetre, so what it gives comes out some 15 % under the bare formula.
+- **A pour's part of a tick waits at its giver.** Each share was rounded down on its own, and a film gives a thousandth of its water
+  at a time: a sixth of its soil stayed behind for good.
+- A stream let out in the rain counts as run-off where it is let out. Its soil is bounded by the same concentration.
+
+**Measured (RO-9).** 63 mm/h on 3 m of silt loam at 9 %, too little to pass the threshold anywhere: 0.148 g/(m² s) against 0.149 by
+the formula under a 0.99 mm film, and none without `K_i`. No tick is lost.
+
+**Left.** Soil flung through the air by the splash itself, crusts and plants, which take from `K_i` with time and cover.
