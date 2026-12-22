@@ -8,6 +8,8 @@ use crate::case::{Case, Run, Tier, beside, near};
 use crate::outside::Outside;
 use crate::rig::{Current, Emf, celsius, electric, read, run, step};
 
+mod alternator;
+
 /// The world's step, s.
 const DT: f64 = 1.0 / 240.0;
 
@@ -59,6 +61,14 @@ pub(super) const CASES: &[Case] = &[
         tier: Tier::Ci,
         run: cables,
         outside: &[],
+    },
+    Case {
+        id: "DC-14",
+        about: "an alternator's bridge with a diode open or shorted: its output and its ripple",
+        source: "ngspice's switched bridge; Mohan, Undeland & Robbins, Power Electronics, 3rd ed., ch. 5",
+        tier: Tier::Ci,
+        run: alternator::bridge,
+        outside: &[Outside::Spice(alternator::deck)],
     },
 ];
 

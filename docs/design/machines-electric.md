@@ -97,7 +97,8 @@ Electromagnetic:   τ_e = k_e · Φ(i_f) · i_a
   ```
   Naturally reproduces zero output below cut-in speed (`E_rect ≤ V_B+`), internal synchronous-reactance current limiting
   (self-limiting at rated amps ~6,000 alternator rpm without blowing fuses), diode failure (shorted diode drains battery
-  when stopped; open diode cuts output by 33% and adds ripple), and mechanical drag torque `τ = −(V_B+ I_out + P_loss)/ω`
+  when stopped; open diode cuts output by 33% and adds ripple; built, `Alternator::ripple`, held to
+  ngspice by DC-14, decisions §701), and mechanical drag torque `τ = −(V_B+ I_out + P_loss)/ω`
   back through the `M-BELT` pulley joint.
 
 ---

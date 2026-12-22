@@ -24,8 +24,14 @@
 //!   is left, and the short's current `E/Z` heats the stator and the good diodes, and drags the shaft, whatever the
 //!   bus takes. Stopped, the battery feeds the field back through it (the bridge's field diodes and the regulator),
 //!   a few amperes that flatten it overnight.
+//!
+//! The bridge's current is not smooth ([`Alternator::ripple`]): sound, it dips a seventh six times a turn of the field,
+//! which the battery swallows. With a diode open it stops and starts once a turn, from as deep as the whole output at
+//! idle to over half as much again at speed (`1.7 − 0.8 e^(−(e − 1)/2.6)` of the sound bridge's), and shorted by half
+//! the sound output: across the battery's resistance, the volts that a tester finds and that whine in a radio.
+//! DC-14 of `tools/validate` holds both to ngspice.
 
-use kn_units::{Amps, Henries, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, VoltSecondsPerRadian, Volts};
+use kn_units::{Amps, Henries, Hertz, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, VoltSecondsPerRadian, Volts};
 
 use kn_net_core::stamp::{at, between, soft_positive};
 use kn_net_core::{Branch, Ctx, Element, Node, PortKind};
@@ -46,6 +52,19 @@ pub enum DiodeFault {
     /// Failed short.
     Shorted,
 }
+
+/// What the bridge leaves on its current.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ripple {
+    /// From its least to its most.
+    pub swing: Amps,
+    /// How often it repeats.
+    pub rate: Hertz,
+}
+
+/// The swing of a sound bridge's current, and of one with a shorted diode's, of the sound one's mean.
+const SOUND_SWING: f64 = 0.14;
+const SHORTED_SWING: f64 = 0.5;
 
 /// A vehicle alternator.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -156,13 +175,29 @@ impl Alternator {
         let share = match self.fault {
             None => 1.0,
             Some(DiodeFault::Shorted) => SHORTED,
-            Some(DiodeFault::Open) => {
-                let drops = 2.0 * self.diode.value();
-                let e = (self.rectified().value() + drops) / kn_math::det::max(self.bus + drops, 1e-3);
-                1.0 - 0.5 * kn_math::det::exp(-kn_math::det::max(e - 1.0, 0.0) / 1.4)
-            }
+            Some(DiodeFault::Open) => 1.0 - 0.5 * kn_math::det::exp(-self.over() / 1.4),
         };
         (share * i, -share * slope / z)
+    }
+
+    /// How far its EMF is over the bus and two diodes at the last commit, as a share of them.
+    fn over(&self) -> f64 {
+        let drops = 2.0 * self.diode.value();
+        let e = (self.rectified().value() + drops) / kn_math::det::max(self.bus + drops, 1e-3);
+        kn_math::det::max(e - 1.0, 0.0)
+    }
+
+    /// The ripple on its current at the last commit: none stopped or below cut-in.
+    #[must_use]
+    pub fn ripple(&self) -> Ripple {
+        let sound = soft_positive((self.rectified().value() - self.bus) / self.impedance(), SMOOTH).0;
+        let (share, pulses) = match self.fault {
+            None => (SOUND_SWING, 6.0),
+            Some(DiodeFault::Open) => (1.7 - 0.8 * kn_math::det::exp(-self.over() / 2.6), 1.0),
+            Some(DiodeFault::Shorted) => (SHORTED_SWING, 1.0),
+        };
+        let turns = self.poles * self.rate.abs() / core::f64::consts::TAU;
+        Ripple { swing: Amps::new(share * sound), rate: Hertz::new(pulses * turns) }
     }
 
     /// The power a shorted diode's loop burns in the stator and the good diodes, W: `I² R + 2 V_d I` at `I = E/Z`.

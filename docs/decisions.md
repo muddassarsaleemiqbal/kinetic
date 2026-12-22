@@ -24037,3 +24037,20 @@ the bank, `K` switches the lock-up off, `P` blocks the oil's cooler.
 
 **Left.** The box's own packs still get their full pressure whatever the oil's. The converter's law keeps its density as
 the oil warms. M4's fleet keeps its loaders on the fluid, as its scene says.
+
+## 701. An alternator's failed diode ripples, and the 12 V bench has one to spoil (`kn-net-dc` `alternator.rs`, `machines-electric.md` §2.2) (2026-12-22)
+
+**Context.** A failed diode cost output and drained the battery, but the ripple that tells a mechanic so was missing, and
+no lab had an alternator at all.
+
+**Decision.** The network's step is 4 ms and a bridge's pulses come up to 3,600 a second, so the ripple is a law beside
+the mean current and not a wave in the solve: `Alternator::ripple` gives its swing, trough to peak, and its rate. Sound,
+0.14 of the mean at six a turn of the field; open, `1.7 − 0.8 e^(−(e − 1)/2.6)` of the sound mean once a turn, `e` the EMF
+over the bus and two drops; shorted, half of it. A new validation case, DC-14, switches the same bridge in time in
+ngspice at three speeds: all nine readings agree, the shares and the swings within 6 points. It is also the
+outside check that the shares of 2026-12-22 (open and shorted) never had in the repository.
+
+**Shown** on the networks lab's 12 V bench: `B` steps the alternator's spindle (0, 1,500, 3,000, 6,000 rpm), `N` burns a
+diode open, then shorts it. The reading gives the volts a tester would find across the battery.
+
+**Left.** The ripple does not flicker the lamp or whine in a radio: it is above 100 Hz, and the sound waits for its phase.

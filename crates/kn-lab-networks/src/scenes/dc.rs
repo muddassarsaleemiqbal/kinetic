@@ -1,6 +1,6 @@
 //! The 12 V bench: a battery, a rocker switch, a 20 A blade fuse, a 21 W lamp and a DC motor turning a flywheel,
 //! all wired with copper cable; a second switch puts a 0.33 Ω heater across the supply, an overload the fuse
-//! clears by its curve (ISO 8820-3).
+//! clears by its curve (ISO 8820-3). An alternator on a spindle charges the battery ([`charging`]).
 
 use bevy::prelude::*;
 use kn_net::dc::{Battery, DcMotor, Fuse, Lamp, Resistor, Switch};
@@ -12,6 +12,9 @@ use super::parts::{Conductor, cable, rpm, smooth};
 use crate::bench::{Bench, DT};
 use crate::kit::{Carrier, Cues, Flow, Kit, Paint, cuboid, cylinder, sphere, v};
 use kn_couple::{Line, Port};
+
+mod charging;
+use charging::Charging;
 
 /// The motor's torque constant, V·s/rad: no-load speed E/k = 212 rad/s (2,020 rpm) on a full battery.
 const MOTOR_K: f64 = 0.06;
@@ -27,10 +30,11 @@ const FLYWHEEL: u16 = 7;
 const AMMETER: u16 = 8;
 const VOLTMETER: u16 = 9;
 const TACHO: u16 = 10;
+const ALTERNATOR: u16 = 11;
 /// Cables' probes start here.
 const CABLES: u16 = 20;
 /// Cable names, in build order.
-const NAMES: [&str; 11] = [
+const NAMES: [&str; 13] = [
     "Battery + to switch",
     "Switch to fuse",
     "Fuse to bus",
@@ -42,6 +46,8 @@ const NAMES: [&str; 11] = [
     "Heater switch to heater",
     "Heater return",
     "Return to battery -",
+    "Alternator to battery +",
+    "Alternator's return",
 ];
 
 struct Dc {
@@ -54,6 +60,7 @@ struct Dc {
     heater: Handle<Resistor>,
     motor: Handle<DcMotor>,
     port: Port,
+    charging: Charging,
     cables: Vec<Conductor>,
     /// The overload's current, as a multiple of the fuse's rating, when it began.
     onset: Option<f64>,
@@ -111,6 +118,7 @@ pub(super) fn build(kit: &mut Kit) -> Option<Box<dyn Bench>> {
     let (pos, s_in, s_out, f_in, f_out, bus) = (node(), node(), node(), node(), node(), node());
     let (lamp_a, lamp_b, m_a, m_b, h_in, h_out, h_a, h_b, neg) =
         (node(), node(), node(), node(), node(), node(), node(), node(), node());
+    let (g_a, g_b) = (node(), node());
     let battery = net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.01), Coulombs::from_amp_hours(60.0)));
     let main = net.add(Switch::new(s_in, s_out));
     let fuse = net.add(Fuse::blade(f_in, f_out, Amps::new(20.0)));
@@ -119,6 +127,7 @@ pub(super) fn build(kit: &mut Kit) -> Option<Box<dyn Bench>> {
     let heater = net.add(Resistor::new(h_a, h_b, Ohms::new(0.33)));
     let k = VoltSecondsPerRadian::new(MOTOR_K);
     let motor = net.add(DcMotor::new(m_a, m_b, k, Ohms::new(0.5), Henries::new(1e-3)));
+    let charging = Charging::new(kit, &mut net, (g_a, g_b), ALTERNATOR)?;
     let runs = [
         (pos, s_in, 0.7, 2.5),
         (s_out, f_in, 0.25, 2.5),
@@ -131,6 +140,8 @@ pub(super) fn build(kit: &mut Kit) -> Option<Box<dyn Bench>> {
         (h_out, h_a, 0.4, 2.5),
         (h_b, neg, 0.75, 2.5),
         (neg, Node::REFERENCE, 1.2, 2.5),
+        (g_a, pos, 0.8, 16.0),
+        (g_b, Node::REFERENCE, 0.8, 16.0),
     ];
     let cables = runs.iter().map(|&(a, b, l, mm2)| cable(&mut net, a, b, l, mm2)).collect();
     wires(kit);
@@ -144,6 +155,7 @@ pub(super) fn build(kit: &mut Kit) -> Option<Box<dyn Bench>> {
         heater,
         motor,
         port: Port::new(joint),
+        charging,
         cables,
         onset: None,
         clock: 0.0,
@@ -202,7 +214,7 @@ fn along_y() -> kn_math::DQuat {
 /// The cables, in the same order as the network's.
 fn wires(kit: &mut Kit) {
     let r = 0.004;
-    let paths: [&[kn_math::DVec3]; 11] = [
+    let paths: [&[kn_math::DVec3]; 13] = [
         &[v(-1.38, 1.03, 0.05), v(-1.38, 1.07, 0.15), v(-1.1, 0.83, 0.25), v(-0.88, 0.83, 0.25)],
         &[v(-0.82, 0.83, 0.25), v(-0.58, 0.83, 0.25)],
         &[v(-0.52, 0.83, 0.25), v(-0.33, 0.83, 0.25)],
@@ -214,6 +226,8 @@ fn wires(kit: &mut Kit) {
         &[v(0.48, 0.83, 0.25), v(0.66, 0.83, 0.05), v(0.63, 0.85, -0.22)],
         &[v(0.37, 0.85, -0.22), v(0.2, 0.825, -0.05), v(-0.27, 0.825, 0.09)],
         &[v(-0.33, 0.825, 0.1), v(-1.0, 0.83, 0.1), v(-1.22, 1.07, 0.12), v(-1.22, 1.03, 0.05)],
+        &[v(-0.68, 0.94, -0.22), v(-0.75, 1.0, -0.05), v(-1.2, 1.1, 0.0), v(-1.38, 1.07, 0.03), v(-1.38, 1.03, 0.05)],
+        &[v(-0.72, 0.94, -0.28), v(-0.85, 0.99, -0.12), v(-1.12, 1.07, 0.0), v(-1.22, 1.03, 0.05)],
     ];
     for (n, path) in paths.into_iter().enumerate() {
         kit.wire(path, r, Carrier::DcLow, CABLES + u16::try_from(n).unwrap_or(0));
@@ -226,7 +240,7 @@ impl Bench for Dc {
     }
 
     fn help(&self) -> &'static str {
-        "Z main switch\nX heater switch (overload)\nC fit a new 20 A fuse"
+        "Z main switch\nX heater switch (overload)\nC fit a new 20 A fuse\nB alternator's speed\nN burn or short a diode of it"
     }
 
     fn key(&mut self, key: KeyCode) {
@@ -241,6 +255,8 @@ impl Bench for Dc {
                     self.onset = None;
                 }
             }
+            KeyCode::KeyB => self.charging.next_speed(),
+            KeyCode::KeyN => self.charging.next_fault(&mut self.net),
             _ => {}
         }
     }
@@ -248,8 +264,12 @@ impl Bench for Dc {
     fn before(&mut self, world: &World, lines: &mut Vec<Line>) {
         let start = std::time::Instant::now();
         self.port.sense(world, &mut self.net, self.motor);
+        self.charging.sense(world, &mut self.net);
         match self.net.solve(Seconds::new(DT)) {
-            Ok(_) => self.port.drive(&self.net, self.motor, lines),
+            Ok(_) => {
+                self.port.drive(&self.net, self.motor, lines);
+                self.charging.drive(&self.net, lines);
+            }
             Err(_) => self.failures += 1,
         }
         self.clock = start.elapsed().as_secs_f64() * 1e3;
@@ -258,6 +278,7 @@ impl Bench for Dc {
     fn after(&mut self, world: &World) {
         let start = std::time::Instant::now();
         self.port.settle(world, &mut self.net, self.motor, DT);
+        self.charging.settle(world, &mut self.net);
         self.net.commit();
         if let Some(f) = self.net.get(self.fuse) {
             let multiple = f.current().value().abs() / f.rating().value();
@@ -325,6 +346,7 @@ impl Bench for Dc {
                 format!("Heater: 0.33 Ω\n{i:.2} A, {u:.2} V, {:.0} W", i * u)
             }),
             MOTOR | FLYWHEEL | TACHO => self.read_motor(world),
+            ALTERNATOR => self.charging.read(net),
             AMMETER => format!("Ammeter (battery): {:.2} A", net.get(self.battery).map_or(0.0, |b| b.current().value())),
             p => {
                 let n = usize::from(p.saturating_sub(CABLES));
@@ -337,7 +359,7 @@ impl Bench for Dc {
     }
 
     fn panel(&self, world: &World, out: &mut String) {
-        for probe in [BATTERY, FUSE, LAMP, MOTOR, HEATER] {
+        for probe in [BATTERY, ALTERNATOR, FUSE, LAMP, MOTOR, HEATER] {
             out.push_str(&self.read(world, probe));
             out.push_str("\n\n");
         }
