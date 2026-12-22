@@ -35,9 +35,10 @@ pub use burner::Burner;
 pub use counterbalance::Counterbalance;
 pub use cylinder::Cylinder;
 pub use gas::{
-    AIR, ATMOSPHERE, BrakeChamber, Diaphragm, Distributor, Dryer, Gas, GasCheck, GasCylinder, Governor, Graduation,
-    Moisture, Overflow, PilotRelay, Pipe, PowerSpring, ProtectionValve, QuickRelease, REFERENCE_DENSITY,
-    REFERENCE_TEMPERATURE, Receiver, Relay, SpringBrake, Supply, Valve, Walls, dew_point, mixing_ratio, saturation,
+    AIR, ATMOSPHERE, AirHammer, AirMotor, AirMotorSpec, AirSpring, BellowsSpec, BrakeChamber, Diaphragm, Distributor,
+    Dryer, Gas, GasCheck, GasCylinder, Governor, Graduation, HammerSpec, LevellingValve, Moisture, Overflow,
+    PilotRelay, Pipe, PowerSpring, ProtectionValve, QuickRelease, REFERENCE_DENSITY, REFERENCE_TEMPERATURE, Receiver,
+    Relay, ScrewCompressor, ScrewSpec, SpringBrake, Supply, Valve, Walls, dew_point, mixing_ratio, saturation,
 };
 pub use header::Header;
 pub use hose::Hose;

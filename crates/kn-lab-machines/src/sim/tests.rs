@@ -331,6 +331,19 @@ fn bench_fours_truck_goes_by_its_keys() {
         lab.build();
     }
     assert!(lab.act(Act::NextStation));
+    lab.build();
+    assert!(!lab.act(Act::Start));
+    run(&mut lab, 600);
+    (0..8).for_each(|_| assert!(!lab.act(Act::LoadUp)));
+    lab.act(Act::Pump);
+    assert!(lab.note.contains("does the wheel nut up"), "{}", lab.note);
+    run(&mut lab, 1_200);
+    let Rig::Air(s) = &lab.rig else { panic!("the seventh station is the compressor") };
+    let r = s.reading();
+    assert!(r.engine.0 > 1_800.0 && r.breakers.0 == 8 && r.line < 6.5 && r.nut.1 > 500.0, "{r:?}");
+    let text: String = crate::panel::lines(&lab).into_iter().map(|(l, _)| l + "\n").collect();
+    assert!(text.contains("8 breakers at"), "{text}");
+    assert!(lab.act(Act::NextStation));
     assert_eq!(lab.drive_station, 0, "round to the dyno");
 }
 

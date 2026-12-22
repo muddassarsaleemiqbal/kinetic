@@ -24,6 +24,7 @@
 //! `kn-units`; its tests also on `kn-couple`.
 //! No Bevy.
 
+pub mod air_tools;
 mod block;
 pub mod carburettor;
 mod carried_tank;
@@ -42,6 +43,7 @@ mod pto_shaft;
 pub mod service;
 pub mod tank_air;
 
+pub use air_tools::{AirStarter, AirWrench};
 pub use block::EngineBlock;
 pub use carburettor::Carburettor;
 pub use carried_tank::CarriedTank;

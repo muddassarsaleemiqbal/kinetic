@@ -115,7 +115,7 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
                 out.push(Dial { rpm, tone: if w.speed() > 0.0 { Tone::Busy } else { Tone::Good } });
             }
         }
-        Rig::Tractor(_) | Rig::Split(_) | Rig::Pto(_) | Rig::Truck(_) | Rig::Artic(_) | Rig::Car(_) => {
+        Rig::Tractor(_) | Rig::Split(_) | Rig::Pto(_) | Rig::Truck(_) | Rig::Artic(_) | Rig::Car(_) | Rig::Air(_) => {
             drive_dials(&lab.rig, &mut out)
         }
         Rig::Scene(s) => scene_dials(s, &mut out),
@@ -157,6 +157,13 @@ fn drive_dials(rig: &Rig, out: &mut Vec<Dial>) {
             out.push(Dial { rpm: r.rpm.1, tone: if r.locked { Tone::Good } else { Tone::Busy } });
             let output = r.rpm.1 / if r.ratio.abs() > 0.0 { r.ratio } else { 1.0 };
             out.push(Dial { rpm: output, tone: if r.spin > 0.2 { Tone::Bad } else { Tone::Good } });
+        }
+        Rig::Air(s) => {
+            let r = s.reading();
+            let starved = r.line < 6.0 && r.engine.0 > 500.0;
+            out.push(Dial { rpm: r.engine.0, tone: if r.cranking { Tone::Busy } else { Tone::Good } });
+            // The air end's rotor on its gear.
+            out.push(Dial { rpm: 2.0 * r.engine.0, tone: if starved { Tone::Bad } else { Tone::Good } });
         }
         Rig::Artic(a) => {
             let r = a.reading();

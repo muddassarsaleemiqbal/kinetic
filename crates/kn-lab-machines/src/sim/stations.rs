@@ -2,6 +2,7 @@
 //! dyno (built in `sim`), split-μ axle, PTO and truck; bench 5's cell lab, crank rig and tank wagons. What their keys do and
 //! how a frame steps them.
 
+use kn_stress::machines::air::SiteAir;
 use kn_stress::machines::artic::Artic;
 use kn_stress::machines::axle::{Axle, Gates};
 use kn_stress::machines::car::{CarRig, Gearing};
@@ -17,6 +18,7 @@ use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::Workshop;
 
+use super::air::act_air;
 use super::truck::{act_artic, act_car, act_truck};
 use super::{Act, Lab, Rig, STEPS};
 
@@ -36,7 +38,7 @@ const HELD_MOST: f64 = 400.0;
 /// Bench 3's stations: the four starts, the workshop's single-phase motor, then the e-axle.
 pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 2;
 /// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO, the truck.
-pub(crate) const DRIVE_STATIONS: usize = 6;
+pub(crate) const DRIVE_STATIONS: usize = 7;
 /// Bench 5's stations: the cell lab, the crank rig, the wagons.
 pub(crate) const STORAGE_STATIONS: usize = 3;
 /// The time warps of the cell lab and the crank rig: real time, a minute a second, ten minutes a second.
@@ -67,13 +69,15 @@ pub(crate) fn build_motor(station: usize, demand: i8, model: Model) -> Option<Ri
     }
 }
 
-/// Bench 4's station `k` past the dyno: the split-μ axle with differential `diff`, the PTO, the truck, the articulated one, or the car on `gearing`.
+/// Bench 4's station `k` past the dyno: the split-μ axle with differential `diff`, the PTO, the truck, the articulated one, the car on `gearing`, or the
+/// towed compressor.
 pub(crate) fn build_drive(station: usize, diff: usize, limiter: Limiter, gearing: Gearing) -> Option<Rig> {
     match station {
         1 => SplitAxle::station(diff).map(|a| Rig::Split(Box::new(a))),
         2 => PtoRig::with(limiter).map(|p| Rig::Pto(Box::new(p))),
         3 => TruckRig::new().map(|t| Rig::Truck(Box::new(t))),
         4 => Artic::new().map(|a| Rig::Artic(Box::new(a))),
+        6 => SiteAir::new().map(|a| Rig::Air(Box::new(a))),
         _ => CarRig::new(gearing).map(|c| Rig::Car(Box::new(c))),
     }
 }
@@ -453,7 +457,13 @@ impl Lab {
             }
             (
                 Act::NextStation,
-                Rig::Tractor(_) | Rig::Split(_) | Rig::Pto(_) | Rig::Truck(_) | Rig::Artic(_) | Rig::Car(_),
+                Rig::Tractor(_)
+                | Rig::Split(_)
+                | Rig::Pto(_)
+                | Rig::Truck(_)
+                | Rig::Artic(_)
+                | Rig::Car(_)
+                | Rig::Air(_),
             ) => {
                 self.drive_station = (self.drive_station + 1) % DRIVE_STATIONS;
                 true
@@ -493,6 +503,10 @@ impl Lab {
                 self.gearing = Gearing::ALL.get(to % Gearing::ALL.len()).copied().unwrap_or(Gearing::Automatic);
                 self.gearing.name().clone_into(&mut self.note);
                 true
+            }
+            (_, Rig::Air(s)) => {
+                act_air(act, s, &mut self.note);
+                false
             }
             (_, Rig::Car(c)) => {
                 act_car(act, c, &mut self.note);
@@ -543,6 +557,7 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Truck(t) => t.step(),
             Rig::Artic(a) => a.step(),
             Rig::Car(c) => c.step(),
+            Rig::Air(s) => s.step(),
             _ => return false,
         }
     }

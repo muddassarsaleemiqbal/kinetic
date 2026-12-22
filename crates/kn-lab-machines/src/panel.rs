@@ -13,6 +13,7 @@ use kn_stress::machines::unit::TransmissionReading;
 use crate::palette::{self, Tone};
 use crate::sim::{Lab, Rig};
 
+mod air;
 mod stations;
 #[cfg(test)]
 mod tests;
@@ -269,6 +270,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Truck(t) => truck::truck_lines(t),
         Rig::Artic(a) => truck::artic_lines(a),
         Rig::Car(c) => truck::car_lines(c),
+        Rig::Air(s) => air::air_lines(s),
         Rig::Cells(c) => stations::cell_lines(c, lab.warp()),
         Rig::Crank(c) => stations::crank_lines(c, lab.warp()),
         Rig::Wagons(p) => stations::wagon_lines(p),
@@ -386,6 +388,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
              H hold the speed  P retarder  U brakes anew  O oil  N wear  B prop bearing  X mend  Enter starter"
         }
         Rig::Car(_) => "Tab station  Up Down gearbox  Enter park or drive  - = accelerator  [ ] hill  J brakes",
+        Rig::Air(_) => {
+            "Tab station  Enter start or stop  - = breakers  P do the nut up  J undo it  U the wrench's other hose"
+        }
         Rig::Artic(_) => "Tab station  - = accelerator  [ ] hill  J brakes  O the box's air  B clutch brake",
         Rig::Cells(_) => "Tab station  Enter duty  K weak  N nail  F barriers  P pump  X reset  T warp",
         Rig::Crank(_) => {

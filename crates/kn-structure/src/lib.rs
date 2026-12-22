@@ -26,8 +26,8 @@ mod warping;
 pub use buckling::{Column, Curve, Held, Stepped, Unbraced, effective_width};
 pub use check::{SIXTY_HERTZ, Schedule, Watch};
 pub use fastening::{
-    Across, Along, Bearing, Bolt, Bolted, Bond, Clamp, Fillet, Flange, Lug, LugStrength, Nut, Outline, Pulls, Rivet,
-    Seam, SpotWeld, Tempered, Throat,
+    Across, Along, Bearing, Blow, Bolt, Bolted, Bond, Clamp, Fillet, Flange, ImpactDrive, Lug, LugStrength, Nut,
+    Outline, Pulls, Rivet, Seam, SpotWeld, Tempered, Throat,
 };
 pub use frame::{
     Beam, DAMPING, End, EndLoad, Frame, Impact, Load, Mode, Node, Relief, Response, Scratch, StressHistory, Strut,

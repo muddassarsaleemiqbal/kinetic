@@ -3749,6 +3749,7 @@ dependencies = [
  "kn-net-protection",
  "kn-physics",
  "kn-storage",
+ "kn-structure",
  "kn-units",
  "kn-wear",
  "libm",

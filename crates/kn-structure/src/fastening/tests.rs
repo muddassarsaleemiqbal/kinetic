@@ -1,11 +1,14 @@
 //! STR-04 and STR-05 by hand.
 
-use kn_units::{Meters, NewtonMeters, Newtons, NewtonsPerMeter, Pascals, SquareMeters};
+use kn_units::{
+    KilogramMetersSquared, Meters, NewtonMeters, Newtons, NewtonsPerMeter, Pascals, Radians, RadiansPerSecond,
+    SquareMeters,
+};
 
 use kn_body::Material;
 use kn_math::DVec3;
 
-use super::{Bolt, Bolted, Clamp, Fillet, Nut, Tempered};
+use super::{Bolt, Bolted, Clamp, Fillet, ImpactDrive, Nut, Tempered};
 use crate::{Member, Section};
 
 /// `a` within `tolerance` (a fraction) of `b`.
@@ -131,4 +134,67 @@ fn a_weld_takes_aluminiums_temper() {
     assert!(near(along, 2.0 / 11.78, 1e-3), "{along}");
     let yields = member(Tempered::AL_6082_T6, along).material.yield_strength.value();
     assert!(near(yields, 260e6 - 135e6 * along, 1e-12));
+}
+
+/// A lorry's wheel nut, M22 × 1.5 of class 10.9 (d₂ 21.03 mm, `A_s` 333 mm²), with 90 mm of stud in it.
+fn wheel_nut(torque: f64) -> Nut {
+    let bolt = Bolt {
+        pitch: Meters::new(1.5e-3),
+        pitch_diameter: Meters::new(21.03e-3),
+        stress_area: SquareMeters::new(333e-6),
+        head_radius: Meters::new(14e-3),
+        thread_friction: 0.12,
+        head_friction: 0.12,
+        ultimate: Pascals::new(1_040e6),
+        shear_factor: 0.5,
+    };
+    Nut::tightened(bolt, NewtonMeters::new(torque), NewtonsPerMeter::new(4e8), Meters::new(24e-3))
+}
+
+/// Turned on by hand its preload rises by `k P θ / 2π`, its torque with it, and it undoes at less than it went on by, by the
+/// thread's slope twice over. Past its yield it clamps no harder, and turned on and on its stud parts.
+#[test]
+fn a_nut_is_turned_on_until_its_stud_draws() {
+    let mut nut = wheel_nut(300.0);
+    let (before, on) = (nut.preload().value(), nut.resists(true).value());
+    nut.turn(Radians::new(0.2));
+    let gained = 4e8 * 1.5e-3 * 0.2 / (2.0 * core::f64::consts::PI);
+    assert!(near(on, 300.0, 1e-9) && near(nut.preload().value() - before, gained, 1e-9));
+    let slope = 2.0 * nut.preload().value() * 1.5e-3 / (2.0 * core::f64::consts::PI);
+    assert!(near(nut.resists(true).value() - nut.resists(false).value(), slope, 1e-9));
+    nut.turn(Radians::new(-0.2));
+    assert!(near(nut.preload().value(), before, 1e-9));
+    nut.turn(Radians::new(4.0));
+    assert!(near(nut.preload().value(), 0.81 * 1_040e6 * 333e-6, 1e-9) && !nut.parted());
+    nut.turn(Radians::new(30.0));
+    assert!(nut.parted() && nut.preload().value() <= 0.0);
+}
+
+/// Blows of 12 J bring a nut up to the torque that all of one's energy puts in the socket, `ω √(k J)`, each turning it less, and stop
+/// there; softer ones never move it; and what they brought it to they undo in
+/// some hundred.
+#[test]
+fn blows_tighten_to_the_hammers_torque_and_no_further() {
+    let tool = ImpactDrive { hammer: KilogramMetersSquared::new(4.4e-4), stiffness: 2.3e4 };
+    let speed = |energy: f64| RadiansPerSecond::new((2.0 * energy / 4.4e-4_f64).sqrt());
+    let mut nut = wheel_nut(50.0);
+    let most = tool.most(speed(12.0)).value();
+    assert!(near(most, (2.0 * 2.3e4 * 12.0_f64).sqrt(), 1e-9));
+    let mut turns = Vec::new();
+    for _ in 0..400 {
+        turns.push(tool.strike(speed(12.0), &mut nut, true).turned.value());
+    }
+    println!("{most:.0} N·m; {:.0} N·m on it after 400, {:?}", nut.resists(true).value(), &turns[..5]);
+    assert!(turns.windows(2).all(|w| w[1] <= w[0] + 1e-12));
+    assert!(near(nut.resists(true).value(), most, 0.02) && nut.resists(true).value() <= most);
+    let held = nut.preload().value();
+    assert_eq!(tool.strike(speed(8.0), &mut nut, false).turned.value(), 0.0);
+    assert!(near(nut.preload().value(), held, 1e-12));
+    let mut blows = 0;
+    while nut.preload().value() > 0.0 && blows < 1_000 {
+        tool.strike(speed(12.0), &mut nut, false);
+        blows += 1;
+    }
+    println!("undone in {blows} blows");
+    assert!((60..200).contains(&blows), "{blows}");
 }

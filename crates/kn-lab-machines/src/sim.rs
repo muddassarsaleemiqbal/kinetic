@@ -6,6 +6,7 @@ use std::time::Instant;
 use bevy::camera::Exposure;
 use bevy::prelude::*;
 use kn_shell::camera::Flyer;
+use kn_stress::machines::air::SiteAir;
 use kn_stress::machines::artic::Artic;
 use kn_stress::machines::axle::Axle;
 use kn_stress::machines::car::{CarRig, Gearing};
@@ -27,6 +28,7 @@ use kn_stress::machines::workshop::Workshop;
 use crate::look::Drawn;
 use crate::palette;
 
+mod air;
 mod stations;
 mod truck;
 pub(crate) use stations::{DRIVE_STATIONS, ENGINE_STATIONS, MOTOR_STATIONS, STORAGE_STATIONS};
@@ -136,6 +138,8 @@ pub(crate) enum Rig {
     Artic(Box<Artic>),
     /// Bench 4's car, with one of three boxes.
     Car(Box<CarRig>),
+    /// Bench 4's towed compressor and what it feeds.
+    Air(Box<SiteAir>),
     /// Bench 5's cell lab.
     Cells(Box<CellLab>),
     /// Bench 5's crank rig.

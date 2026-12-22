@@ -24541,3 +24541,34 @@ stood as if its load were frozen level. Both are mended.
 
 Tested: a 6 t chassis with 10.6 t in a half-full 2 m barrel tips past 34.5°, by hand and in the world; the same load made fast stands to 40.1°.
 Not built: elliptical barrels, and the liquid's own share of a pitching barrel's sideways momentum.
+
+## 712. Air's machines: motors, hammers, screws, springs and wrenches (`kn_net_fluid` `gas/{vane,hammer,screw,bellows}.rs`, `kn_structure::ImpactDrive`, `kn_couple_machines::{AirWrench, AirStarter}`, `kn_stress::machines::air`; `PLAN.md` §23.1) (2026-12-22)
+
+**Context.** The plan's §23.1 names the systems the owner cares for most and §23.4 has every element of them in Phase 1. Read line
+by line, the gas domain had receivers, valves, lines and all a brake system needs, and nothing that does work with air
+but a cylinder.
+
+**Choice.**
+- **`AirMotor`** (vanes on a shaft): its ports are an ISO 6358 restriction, its vanes take away a volume a radian and let some past, and the
+  pressure between is where the two meet. The torque's fall with speed, the free speed and the exhaust's cold follow.
+- **`AirHammer`** (a free piston): the blow's energy and rate from the pressure on the piston over its stroke. It takes its mean
+  flow, since a cycle is ten steps, and counts its blows one by one.
+- **`ScrewCompressor`** (an oil-flooded air end on a shaft): the work of squeezing to the ratio its ports are cut for and pushing
+  out against whatever the line has, an inlet its regulator shuts, and leaks.
+- **`AirSpring` and `LevellingValve`**: the force is the pressure times the slope of its volume, one curve for both.
+- **`ImpactDrive`** strikes a `Nut`, which can now be turned on and undone (`Nut::turn`), draws its bolt past its yield and parts it.
+- **`AirWrench` and `AirStarter`** put the motor on a hammer and on a ring gear.
+
+**Checked.**
+- Four vane motors against their catalogue rows (power, starting torque, free speed and air within 4 %), and against the maker's table
+  of corrections for 3 to 7 bar, which nothing was fitted to: every figure within 0.08.
+- A breaker's 1,500 blows a minute on 26 L/s, a compressor's 5.3 m³/min for 28 kW at 7 bar and 0.73 of that with its inlet shut.
+- An air spring's rate against `γ p A²/V` by hand, 1.55 Hz empty and 1.33 full.
+
+**Shown** on machines bench 4's seventh station: a compressor of 10 m³/min started by air from its own bottle. Six breakers have
+their 6.4 bar; eight pull the line to 5.3 and each hits a fifth softer. The wrench does an M22 wheel nut up to some 950 N·m, where
+its stud draws, and on 30 m of 6 mm hose to 800 N·m, however long it is held there.
+
+**Left.** Ice in a motor's exhaust and wear of dry vanes; what a breaker's steel does to concrete (with the hydraulic hammer); grinders and
+drills, which are an `AirMotor` with a disc or a bit; air horns, whose sound is Phase 2's. The piston's mass, the hammer's and the
+socket's figures, the screw's losses and the air spring's sizes are estimates.

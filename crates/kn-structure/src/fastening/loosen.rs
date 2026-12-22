@@ -16,6 +16,10 @@
 //! **What holds it.** A locking nut resists turning by its own torque whatever it clamps, so it stops where the thread's
 //! `F P / 2π` has fallen to that: it keeps part of its preload and never comes off. A split pin or a cured thread locker
 //! holds for good.
+//!
+//! **Turned by a wrench** ([`Nut::turn`]) it gains or loses preload by the same `P θ / (2π δ)`. Past nine tenths of nine tenths of its
+//! strength (VDI 2230's use of the yield while it is still twisted) the bolt draws out and clamps no harder, and after a
+//! twelfth of its length it parts (EN ISO 898-1 asks 9 % of a class 10.9 bolt).
 
 use core::f64::consts::PI;
 
@@ -26,6 +30,10 @@ use super::Bolt;
 /// The nut's turn over the slip's, `k`, while it clamps, and once it does not.
 const CREEP: f64 = 0.005;
 const RATTLE: f64 = 0.05;
+/// The share of its strength at which it draws while it is being tightened, and the share of its stretching length, taken as three
+/// of its diameters, by which it draws before it parts (estimates).
+const DRAWS: f64 = 0.81;
+const PARTS: f64 = 0.25;
 
 /// A nut on its bolt: how it was tightened and how far it has turned back since.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -42,6 +50,9 @@ pub struct Nut {
     pub locked: NewtonMeters,
     /// How far it has turned back.
     turned: f64,
+    /// How far its bolt has been drawn out for good, m.
+    #[serde(default)]
+    drawn: f64,
 }
 
 impl Nut {
@@ -50,7 +61,7 @@ impl Nut {
     pub fn tightened(bolt: Bolt, torque: NewtonMeters, stiffness: NewtonsPerMeter, engaged: Meters) -> Self {
         let unit = bolt.torque(Newtons::new(1.0)).value();
         let tightened = Newtons::new(if unit > 0.0 { torque.value().max(0.0) / unit } else { 0.0 });
-        Self { bolt, tightened, stiffness, engaged, locked: NewtonMeters::new(0.0), turned: 0.0 }
+        Self { bolt, tightened, stiffness, engaged, locked: NewtonMeters::new(0.0), turned: 0.0, drawn: 0.0 }
     }
 
     /// The same nut with a lock that resists turning by `torque`.
@@ -64,6 +75,56 @@ impl Nut {
     #[must_use]
     pub const fn turned(&self) -> Radians {
         Radians::new(self.turned)
+    }
+
+    /// The torque that turns it on, or undoes it: friction both ways, the thread's slope against the hand one way and with it the other,
+    /// and its lock's own.
+    #[must_use]
+    pub fn resists(&self, tightening: bool) -> NewtonMeters {
+        let pull = self.preload();
+        let on = self.bolt.torque(pull).value();
+        let slope = pull.value() * self.bolt.pitch.value() / PI;
+        NewtonMeters::new(self.locked.value() + if tightening { on } else { (on - slope).max(0.0) })
+    }
+
+    /// How fast the torque that turns it on rises with its turn, N·m/rad.
+    #[must_use]
+    pub fn stiffens(&self) -> f64 {
+        if self.gap() > Meters::ZERO || self.preload() >= self.draws() {
+            return 0.0;
+        }
+        self.bolt.torque(Newtons::new(self.stiffness.value() * self.bolt.pitch.value() / (2.0 * PI))).value()
+    }
+
+    /// The pull at which its bolt draws out as it is tightened.
+    #[must_use]
+    pub fn draws(&self) -> Newtons {
+        Newtons::new(DRAWS * self.bolt.ultimate.value() * self.bolt.stress_area.value())
+    }
+
+    /// Whether its bolt has been drawn until it parted.
+    #[must_use]
+    pub fn parted(&self) -> bool {
+        self.drawn > PARTS * self.bolt.pitch_diameter.value()
+    }
+
+    /// Turns it on by `by`, or back below nothing.
+    pub fn turn(&mut self, by: Radians) {
+        let by = by.value();
+        if !by.is_finite() || self.off() || self.parted() {
+            return;
+        }
+        self.turned -= by;
+        let over = self.preload().value() - self.draws().value();
+        if by > 0.0 && over > 0.0 {
+            // It draws by what it would have stretched past there: its pull stays, and what it was tightened to is that.
+            self.drawn += self.stretch(over);
+            self.tightened = self.draws();
+            self.turned = 0.0;
+            if self.parted() {
+                self.tightened = Newtons::ZERO;
+            }
+        }
     }
 
     /// How far it has come back along its thread.

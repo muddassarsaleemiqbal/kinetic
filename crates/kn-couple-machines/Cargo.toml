@@ -21,6 +21,7 @@ kn-net-fluid.workspace = true
 kn-net-heat.workspace = true
 kn-physics.workspace = true
 kn-storage.workspace = true
+kn-structure.workspace = true
 kn-units.workspace = true
 kn-wear.workspace = true
 libm.workspace = true

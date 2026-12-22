@@ -4,11 +4,13 @@
 //! Drives*, Springer 2007, ch. 2).
 
 mod air;
+mod bellows;
 mod chamber;
 mod cylinder;
 mod distributor;
 mod dryer;
 mod governor;
+mod hammer;
 mod moisture;
 mod orifice;
 mod pipe;
@@ -16,23 +18,29 @@ mod protection;
 mod receiver;
 mod relay;
 mod release;
+mod screw;
 mod space;
 mod spring_brake;
 mod supply;
 mod valve;
+mod vane;
 
 pub use air::{AIR, ATMOSPHERE, Gas, REFERENCE_DENSITY, REFERENCE_TEMPERATURE};
+pub use bellows::{AirSpring, BellowsSpec, LevellingValve};
 pub use chamber::{BrakeChamber, Diaphragm};
 pub use cylinder::GasCylinder;
 pub use distributor::{Distributor, Graduation};
 pub use dryer::Dryer;
 pub use governor::Governor;
+pub use hammer::{AirHammer, HammerSpec};
 pub use moisture::{Moisture, dew_point, mixing_ratio, saturation};
 pub use pipe::Pipe;
 pub use protection::{Overflow, ProtectionValve};
 pub use receiver::{Receiver, Walls};
 pub use relay::Relay;
 pub use release::{GasCheck, PilotRelay, QuickRelease};
+pub use screw::{ScrewCompressor, ScrewSpec};
 pub use spring_brake::{PowerSpring, SpringBrake};
 pub use supply::Supply;
 pub use valve::Valve;
+pub use vane::{AirMotor, AirMotorSpec};

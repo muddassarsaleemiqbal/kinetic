@@ -40,6 +40,13 @@ impl Space {
         self.mass = self.pressure * volume / (self.gas.constant.value() * self.temperature);
     }
 
+    /// Fills it to gauge pressure `gauge` at the temperature round it.
+    pub(crate) fn charge(&mut self, gauge: f64) {
+        self.pressure = gauge + ATMOSPHERE.value();
+        self.temperature = self.around;
+        self.place(self.volume);
+    }
+
     /// The gas it holds.
     pub(crate) fn mass(&self) -> Kilograms {
         Kilograms::new(self.mass)

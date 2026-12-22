@@ -12,7 +12,8 @@
 //! `f_u / β_w`, which here is the break.
 //!
 //! Beside them, in this folder: a bolt under tension as well as shear and the plate it bears on ([`Bearing`]), pin
-//! lugs ([`Lug`]), pipe flanges ([`Flange`]), rivets ([`Rivet`]), nuts that work loose ([`Nut`]), aluminium softened beside
+//! lugs ([`Lug`]), pipe flanges ([`Flange`]), rivets ([`Rivet`]), nuts that work loose ([`Nut`]) and the blows that turn
+//! them ([`ImpactDrive`]), aluminium softened beside
 //! a weld ([`Tempered`]), and the joints that give to peel and shear together ([`SpotWeld`], [`Bond`]).
 //!
 //! **A seam** is a fillet laid all round a member's end, a box's or a tube's, where it is welded to the next part. It
@@ -25,6 +26,7 @@
 mod axial;
 mod flange;
 mod heated;
+mod impact;
 mod loosen;
 mod lug;
 mod peel;
@@ -33,6 +35,7 @@ mod rivet;
 pub use axial::{Across, Along, Bearing};
 pub use flange::{Flange, Pulls};
 pub use heated::Tempered;
+pub use impact::{Blow, ImpactDrive};
 pub use loosen::Nut;
 pub use lug::{Lug, LugStrength};
 pub use peel::{Bond, SpotWeld};
