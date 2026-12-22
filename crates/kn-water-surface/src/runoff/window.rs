@@ -30,14 +30,32 @@ pub const WALLS: Edges = [[Edge::Wall; 2]; 2];
 /// Open all round.
 pub const OPEN: Edges = [[Edge::Open; 2]; 2];
 
+/// The soil on top of a cell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Top {
+    /// Its kind, by the caller's index.
+    pub kind: usize,
+    /// How many ticks of it can be lifted this tick.
+    pub ticks: u32,
+    /// How readily it is cut beside its kind loose: the shares of its kind's `K_r` and `τ_c`.
+    pub stands: [f64; 2],
+}
+
+impl Top {
+    /// `ticks` of `kind` lying loose, as its kind's numbers were measured.
+    #[must_use]
+    pub const fn loose(kind: usize, ticks: u32) -> Self {
+        Self { kind, ticks, stands: [1.0; 2] }
+    }
+}
+
 /// The ground under the window, for one tick: each cell row by row, x first.
 #[derive(Clone, Copy, Debug)]
 pub struct Ground<'a> {
     /// Each cell's height, m.
     pub heights: &'a [f64],
-    /// Each cell's top soil, by the caller's index, and how many ticks of it can be lifted this tick; `None` for ground
-    /// water does not cut.
-    pub soils: &'a [Option<(usize, u32)>],
+    /// Each cell's top soil; `None` for ground water does not cut.
+    pub soils: &'a [Option<Top>],
     /// The kinds.
     pub kinds: &'a [Erodible; KINDS],
     /// Manning's roughness, s/m^(1/3).

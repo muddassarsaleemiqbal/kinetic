@@ -28,6 +28,9 @@
 //! that steadies its pitch and yaw (Salvesen, Tuck and Faltinsen 1970, the transom terms of their speed-dependent
 //! coefficients; [`kn_hydro::ends`]).
 //!
+//! The water it carries goes with the water round it, not with the ground: under waves and in a stream the added inertia
+//! answers to the hull's motion past them, and the water's own acceleration carries both along (`hull/swept.rs`).
+//!
 //! The water it moves through drags on it ([`HullBody::dragged`], [`HullBody::keeled`]): the form drag and friction of
 //! its own wetted faces, and for a hull its resistance along the keel (`hull/drag.rs`).
 //! One made to plane ([`HullBody::planing`]) rises on its bottom's lift as its transom runs dry (`hull/planing.rs`).
@@ -43,9 +46,11 @@ use crate::body::apply;
 
 mod drag;
 mod planing;
+mod swept;
 
 pub use drag::Dragged;
 use planing::Motion;
+pub use swept::Swell;
 
 /// The stations strip theory cuts a hull at (§4.1).
 const STATIONS: u32 = 10;
@@ -126,6 +131,13 @@ impl HullBody {
         self.share = None;
     }
 
+    /// The least and the greatest corners of its shell, body axes about its centre of mass.
+    fn bounds(&self) -> (DVec3, DVec3) {
+        let mut shell = self.shell.vertices().iter().copied();
+        let first = shell.next().unwrap_or(DVec3::ZERO);
+        shell.fold((first, first), |(low, high), p| (low.min(p), high.max(p)))
+    }
+
     /// What the water did at the last step, world axes, the moment about the centre of mass, but for the drag on its
     /// motion, which the physics takes with the step.
     #[must_use]
@@ -180,8 +192,8 @@ impl HullBody {
         self.load_in(world, density, surface, Swell::CALM)
     }
 
-    /// [`HullBody::load`] on waves: the pressure under the local surface, and Froude–Krylov's `ρ V a e^{−k d}` for
-    /// the water's vertical acceleration `swell.lift` under the hull, through its centre of buoyancy (§3.2).
+    /// [`HullBody::load`] on waves: the pressure under the local surface and its fall with depth ([`Swell`], §3.2), and
+    /// the water the hull carries going with them.
     pub fn load_in(
         &mut self,
         world: &mut World,
@@ -194,7 +206,7 @@ impl HullBody {
         let (position, rotation) = (pose.position + v * half, DQuat::from_scaled_axis(w * half) * pose.rotation);
         let gravity = MetersPerSecondSquared::new(world.settings().gravity.length());
         let mut wetted = wet(&self.shell, (position, rotation), (density, gravity), surface, position);
-        let push = swell.push(&wetted, density, surface);
+        let (push, sway) = swell.push(&wetted, density, surface);
         wetted.force += push;
         wetted.moment += (wetted.centre - position).cross(push);
         let share =
@@ -205,7 +217,10 @@ impl HullBody {
             coupling: self.added.coupling * share,
             inertia: self.added.inertia * share,
         };
-        let past = v - swell.flow_at(&wetted, surface);
+        let flow = swell.flow_at(&wetted, surface);
+        let past = v - flow;
+        // How the hull moves past the water, body axes.
+        let by = pose.rotation.inverse() * past;
         let motion = Motion { past, speed: v, turn: w, added };
         let plane = self.dragged.as_ref().map(|d| {
             let placed = (position, rotation);
@@ -218,26 +233,27 @@ impl HullBody {
         wetted.force = wetted.force * afloat + plane.force * plane.share;
         wetted.moment = wetted.moment * afloat + plane.moment * plane.share;
         let step = world.settings().step.value();
-        let heave = self.heave.push(self.radiation.heave, speed.y, step) * share * afloat;
+        let heave = self.heave.push(self.radiation.heave, by.y, step) * share * afloat;
         let pitch = self.pitch.push(self.radiation.pitch, turn.z, step) * share * afloat;
         wetted.force -= pose.rotation * (DVec3::Y * heave);
         wetted.moment -= pose.rotation * (DVec3::Z * pitch);
         // What the trailing end's section leaves in the wake.
         let [aft, fore] = self.ends;
-        let end = if speed.x >= 0.0 { aft } else { fore };
-        let left = speed.x.abs() * share;
-        let drag = DVec3::new(0.0, -end.heave * (speed.y + turn.z * end.at), -end.sway * (speed.z - turn.y * end.at))
+        let end = if by.x >= 0.0 { aft } else { fore };
+        let left = by.x.abs() * share;
+        let drag = DVec3::new(0.0, -end.heave * (by.y + turn.z * end.at), -end.sway * (by.z - turn.y * end.at))
             * left
             * afloat;
-        wetted.force += pose.rotation * drag;
-        wetted.moment += pose.rotation * (DVec3::X * end.at).cross(drag);
+        let (carried, turned) = swept::swept(&added, pose.rotation, (v, w), (flow, sway));
+        wetted.force += pose.rotation * drag + carried * afloat;
+        wetted.moment += pose.rotation * (DVec3::X * end.at).cross(drag) + turned * afloat;
         if added != self.set && !world.set_added_inertia(self.body, added) {
             return false;
         }
         let struck = self.share.map_or(0.0, |before| share - before);
         if struck > 0.0 {
-            // The still water it newly carries is set moving with it, out of its own momentum.
-            let (push, twist) = self.added.momentum(speed, turn);
+            // The water it newly carries is set moving with it, out of its own momentum.
+            let (push, twist) = self.added.momentum(by, turn);
             wetted.force -= pose.rotation * push * (struck / step);
             wetted.moment -= pose.rotation * twist * (struck / step);
         }
@@ -250,7 +266,7 @@ impl HullBody {
                 placed,
                 (density, gravity),
                 surface,
-                (speed, pose.rotation.inverse() * past, turn, (&plane, Meters::new(swell.depth))),
+                (speed, by, turn, (&plane, Meters::new(swell.depth))),
             );
             wetted.force += pose.rotation * push;
             wetted.moment += pose.rotation * twist;
@@ -258,53 +274,6 @@ impl HullBody {
         apply(world, self.body, pose.position, wetted.force, wetted.moment);
         self.last = wetted;
         true
-    }
-}
-
-/// The waves' vertical acceleration under a hull: what the caller samples at its centre (`WaterSample::lift`), and
-/// the waves' wavenumber for its fall with depth, the ocean's peak.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Swell {
-    /// The water's vertical acceleration at the surface, m/s².
-    pub lift: f64,
-    /// The wavenumber its fall with depth goes by, rad/m.
-    pub wavenumber: f64,
-    /// The water's velocity in the waves at the surface, m/s: it falls with depth as their acceleration does.
-    pub orbit: DVec3,
-    /// The current it all rides on, m/s, the same at any depth.
-    pub current: DVec3,
-    /// How deep the still water is, m: infinite in deep water.
-    pub depth: f64,
-}
-
-impl Swell {
-    /// Still water.
-    pub const CALM: Self =
-        Self { lift: 0.0, wavenumber: 0.0, orbit: DVec3::ZERO, current: DVec3::ZERO, depth: f64::INFINITY };
-
-    /// How much of the waves' motion is left at the wetted volume's centre: `e^{−k d}`.
-    fn left(self, wetted: &Wetted, surface: &impl Fn(DVec3) -> Meters) -> f64 {
-        let depth = (surface(wetted.centre).value() - wetted.centre.y).max(0.0);
-        kn_math::det::exp(-self.wavenumber.max(0.0) * depth)
-    }
-
-    /// The water's velocity at the wetted volume's centre.
-    fn flow_at(self, wetted: &Wetted, surface: &impl Fn(DVec3) -> Meters) -> DVec3 {
-        if self.orbit == DVec3::ZERO { self.current } else { self.current + self.orbit * self.left(wetted, surface) }
-    }
-
-    /// Froude–Krylov's dynamic push on the wetted volume `wetted`: the pressure gradient `−ρ a` of the water's own
-    /// acceleration over the displaced volume, fallen by `e^{−k d}` at the centre of buoyancy's depth `d` (Newman,
-    /// *Marine Hydrodynamics*, 1977; Fossen 2011). The hydrostatic sum under the local surface already holds the
-    /// waves' height; this is the first-order part of the pressure's fall with depth that it leaves out, the Smith
-    /// effect, so a wall-sided hull of draft `T` under a crest `η` feels `ρ g A η (1 − k T e^{−kT/2})` in all,
-    /// linear theory's `ρ g A η e^{−kT}` to second order in `kT`.
-    fn push(self, wetted: &Wetted, density: KilogramsPerCubicMeter, surface: &impl Fn(DVec3) -> Meters) -> DVec3 {
-        let volume = wetted.volume.value();
-        if volume <= 0.0 || self.lift == 0.0 {
-            return DVec3::ZERO;
-        }
-        DVec3::Y * (density.value() * volume * self.lift * self.left(wetted, surface))
     }
 }
 

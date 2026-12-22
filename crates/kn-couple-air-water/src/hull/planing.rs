@@ -164,11 +164,9 @@ fn moving([stern, whole, moment]: [f64; 3], (forward, speed): (f64, f64), (drift
     (force, -forward * force - speed * (whole * drift + moment * turn))
 }
 
-/// The force and moment, world axes, that take back what the physics makes of the added inertia under way (Fossen 2011,
-/// eq. 6.43): `ω × p` and `v × p + ω × l`.
+/// The force and moment, world axes, that take back what the physics makes of the added inertia under way.
 fn kirchhoff(motion: &Motion, rotation: DQuat) -> (DVec3, DVec3) {
     let back = rotation.inverse();
-    let (v, w) = (back * motion.speed, back * motion.turn);
-    let (p, l) = motion.added.momentum(v, w);
-    (rotation * w.cross(p), rotation * (v.cross(p) + w.cross(l)))
+    let (force, moment) = super::swept::kirchhoff(&motion.added, back * motion.speed, back * motion.turn);
+    (rotation * force, rotation * moment)
 }

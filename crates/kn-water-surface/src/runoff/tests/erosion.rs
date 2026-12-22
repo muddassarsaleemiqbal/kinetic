@@ -38,7 +38,7 @@ impl Bank {
     /// A tick in `rain`, m/s on each cell.
     fn tick_in(&mut self, w: &mut Runoff, rain: &[f64]) {
         let heights: Vec<f64> = (0..self.made.len()).map(|i| self.height(i)).collect();
-        let soils = vec![Some((KIND, u32::MAX)); heights.len()];
+        let soils = vec![Some(Top::loose(KIND, u32::MAX)); heights.len()];
         let ground = Ground { heights: &heights, soils: &soils, kinds: &self.kinds, roughness: self.roughness, rain };
         for m in w.tick(&ground) {
             assert_eq!(m.kind, KIND);

@@ -18,7 +18,7 @@ mod step;
 mod window;
 
 pub use soil::{Erodible, KINDS, Moved, fall_speed};
-pub use window::{Edge, Edges, FILM, Ground, Left, OPEN, Runoff, RunoffSaved, TICK_RATE, WALLS};
+pub use window::{Edge, Edges, FILM, Ground, Left, OPEN, Runoff, RunoffSaved, TICK_RATE, Top, WALLS};
 
 #[cfg(test)]
 mod tests;

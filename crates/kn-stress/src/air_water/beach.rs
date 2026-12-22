@@ -138,8 +138,10 @@ impl Beach {
         for _ in 0..PER_FRAME {
             for hull in &mut self.crates {
                 let Some(at) = self.world.pose(hull.body).map(|p| p.position) else { continue };
-                let here = shore.over(at.x, at.z);
-                let swell = Swell { lift: here.lift, wavenumber, orbit: here.velocity, ..Swell::CALM };
+                let swell = Swell::under(hull, &self.world, wavenumber, |p| {
+                    let here = shore.over(p.x, p.z);
+                    (here.lift, here.velocity)
+                });
                 let surface = |p: DVec3| Meters::new(shore.water(p.x, p.z, at.x));
                 let _ = hull.load_in(&mut self.world, KilogramsPerCubicMeter::new(SEA), &surface, swell);
             }

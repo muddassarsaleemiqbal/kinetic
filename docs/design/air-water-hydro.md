@@ -156,7 +156,8 @@ As built (decision §727): the tide's stream in an estuary or strait is `Inlet`'
 As built (decision §260): `sample_water(&Water, &WaterQuery, now)`, with the region's lakes, reaches, tide, current
 and ocean frame borrowed in `Water` and the ground and the terrain's puddle filled by the caller in `WaterQuery`.
 Precedence is lake, river, sea (where the tide's mean level is above the ground), puddle, dry. Only the vertical
-acceleration is carried, as §1.2's seven transforms a band give it; the horizontal one waits for hull coupling (1.23).
+acceleration is carried, as §1.2's seven transforms a band give it; the horizontal one is the surface's slope times `−g` in any depth
+(`ω² coth kh = g k`), which a hull reads off its own hydrostatic sum (§841).
 
 ### 2.4 Run-time surface water and erosion (`runoff/`)
 
@@ -212,7 +213,7 @@ bit-identical between repeats.
 52 m site that follows the player. It departs from the items above in four ways: item 3's water is the full
 shallow-water equations (HLL, Chen & Noelle 2017, Heun), since a rill is supercritical and the Froude limit would set the
 shear that cuts it; item 4's level pools are not needed, since the solver holds a pit level; item 1's transfers are calls on
-the terrain between two steps, not `PatchCommit`s; and `K_r` and `τ_c` are not yet scaled by moisture or compaction. Item 6's
+the terrain between two steps, not `PatchCommit`s; and `K_r` and `τ_c` go by how settled the ground is and by thaw, as WEPP has them (§842). Item 6's
 run-on and item 4's seepage and pump port wait for the macro routing. Raindrops loosen soil too, by WEPP's interrill
 rate (decision §567).
 
@@ -291,7 +292,8 @@ moment agree with the hand values to 1e-9.
 *As built (plan 1.23, part 14, `decisions.md` §315):* `HullBody::load_in` adds `ρ V a e^{−k d}` straight up through the
 centre of buoyancy, `a` the water's vertical acceleration sampled under the hull and `k` the ocean's peak wavenumber,
 on top of the pressure under the local surface; together they are linear theory's crest force to second order in `kT`.
-The horizontal term's fall with depth waits for the ocean's horizontal accelerations.
+The horizontal term's fall with depth, the water the hull carries going with the waves and the stream, and the waves' mean over
+the hull's 9 probes are §841's (`kn_couple_air_water` hull/swept.rs).
 
 ---
 

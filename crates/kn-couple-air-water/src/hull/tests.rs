@@ -392,3 +392,73 @@ fn a_hull_that_clears_a_bank_slowly_grounds_on_it_fast() {
     assert!(by_hand(2.0) > 0.1 && hit);
     assert!(deep.abs() < 2e-3, "{deep}");
 }
+
+/// Under a sloping sea (swell 125.7 m long, `k` = 0.05 rad/m, its slope 0.03) the box is pushed down the slope by linear theory's
+/// `ρ g V s e^{−k T/2}`, less than the surface's own `ρ g V s`: its pressure's slope falls with depth.
+#[test]
+fn a_swells_slope_pushes_a_hull_by_what_is_left_of_it_down_there() {
+    let (mut world, mut hull) = afloat(DVec3::new(5.0, 2.0, 2.0), 10_000.0, (DVec3::ZERO, 0.0));
+    hull.added = AddedInertia::NONE;
+    let (k, slope) = (0.05, 0.03);
+    let swell = Swell { wavenumber: k, ..Swell::CALM };
+    let rho = KilogramsPerCubicMeter::new(SEA);
+    assert!(hull.load_in(&mut world, rho, &|p| Meters::new(slope * p.x), swell));
+    let push = -hull.last().force.x;
+    let draft = 10_000.0 / (SEA * 10.0);
+    let by_hand = 10_000.0 * G * slope * (-0.5 * k * draft).exp();
+    assert!((push / by_hand - 1.0).abs() < 2e-3, "{push} against {by_hand}");
+}
+
+/// A box as heavy as the water it displaces, wholly under and carrying its own strips' water, goes as the water round it goes: heaved by
+/// a swell's 1.2 m/s² at 0.8 rad/s, and carried round by a stream it lies askew in without being turned (`ρ V + M_A` on the water's
+/// acceleration and no Munk moment: Newman 1977). Taken by its own motion alone it would heave by less than half that.
+#[test]
+fn a_body_as_heavy_as_water_goes_just_as_the_water_does() {
+    let size = DVec3::new(5.0, 1.0, 1.0);
+    let mass = SEA * 5.0;
+    let water = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(G));
+    let mut world = World::new(Settings { gravity: DVec3::Y * -G, ..Settings::default() });
+    let material = Material { density: KilogramsPerCubicMeter::new(mass / 5.0), ..Material::WOOD };
+    let (accel, omega) = (1.2, 0.8);
+    let flow = DVec3::new(2.0, 0.0, 0.0);
+    let pose = Pose::new(DVec3::ZERO, DQuat::from_rotation_y(0.5));
+    let mut desc = BodyDesc::dynamic(Shape::cuboid(size), material, pose);
+    desc.velocity = flow;
+    let body = world.add_body(&desc).unwrap();
+    let mut hull = HullBody::estimated(body, HydroMesh::cuboid(size), CubicMeters::new(2.5), water);
+    hull.radiation = kn_hydro::Radiation::NONE;
+    let dt = world.settings().step.value();
+    let mut t = 0.0;
+    while t < 8.0 {
+        // `y = a (1 − cos ωt)/ω²`, from rest.
+        let phase = omega * (t + 0.5 * dt);
+        let orbit = DVec3::Y * (accel / omega * phase.sin());
+        let swell = Swell { lift: accel * phase.cos(), orbit, current: flow, ..Swell::CALM };
+        assert!(hull.load_in(&mut world, water.0, &|_| Meters::new(50.0), swell));
+        world.step();
+        t += dt;
+    }
+    let pose = world.pose(body).unwrap();
+    let heave = accel / (omega * omega) * (1.0 - (omega * t).cos());
+    let yaw = pose.rotation.mul_vec3(DVec3::X);
+    println!("{:?} against {heave}, heading {yaw:?}", pose.position);
+    assert!((pose.position.y / heave - 1.0).abs() < 0.01, "{} against {heave}", pose.position.y);
+    assert!((pose.position.x / (2.0 * t) - 1.0).abs() < 1e-3 && pose.position.z.abs() < 0.02, "{:?}", pose.position);
+    assert!((yaw.z + 0.5_f64.sin()).abs() < 1e-3, "{yaw:?}");
+}
+
+/// The mean of a wave over a hull: one as long as the hull itself carries it nowhere, one ten times as long as at its middle.
+#[test]
+fn waves_shorter_than_a_hull_carry_it_nowhere() {
+    let (world, hull) = afloat(DVec3::new(10.0, 2.0, 3.0), 20_000.0, (DVec3::ZERO, 0.0));
+    let felt = |length: f64| {
+        let k = 2.0 * core::f64::consts::PI / length;
+        Swell::under(&hull, &world, k, |p| ((k * p.x).cos(), DVec3::X * (k * p.x).cos()))
+    };
+    let mean = |length: f64| (core::f64::consts::PI * 10.0 / length).sin() / (core::f64::consts::PI * 10.0 / length);
+    for length in [10.0, 25.0, 100.0] {
+        let by = felt(length);
+        println!("{length} m: {} against {}", by.lift, mean(length));
+        assert!((by.lift - mean(length)).abs() < 0.15 && (by.orbit.x - by.lift).abs() < 1e-12);
+    }
+}

@@ -61,13 +61,7 @@ impl Inspect for Bearing {
             }
             BearingStage::Seized => ("seized and running hot: fit a new bearing", Reading::Share(self.consumed())),
         };
-        found.push(Fault {
-            part: "bearing",
-            plain,
-            tools: BEARING_TOOLS,
-            reading,
-            fix: Fix::Replace,
-        });
+        found.push(Fault { part: "bearing", plain, tools: BEARING_TOOLS, reading, fix: Fix::Replace });
     }
 }
 

@@ -155,6 +155,12 @@ impl Ship {
         self.hull.body
     }
 
+    /// Its hull in the water.
+    #[must_use]
+    pub const fn hull(&self) -> &HullBody {
+        &self.hull
+    }
+
     /// The water in its compartments, m³.
     #[must_use]
     pub fn flooded(&self) -> f64 {

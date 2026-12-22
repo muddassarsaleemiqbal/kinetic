@@ -125,10 +125,11 @@ impl Crew for Fleet {
         for boat in &mut self.boats {
             let felt = boat.felt;
             let surface = |p: DVec3| Meters::new(frame.surface(p.x, p.z).height + felt.at(p));
-            let centre = world.pose(boat.body()).map_or(DVec3::ZERO, |p| p.position);
-            let here = frame.surface(centre.x, centre.z);
-            let orbit = here.velocity + felt.orbit;
-            let swell = Swell { lift: here.lift, wavenumber: k, orbit, ..Swell::CALM };
+            let mut swell = Swell::under(&boat.hull, world, k, |p| {
+                let here = frame.surface(p.x, p.z);
+                (here.lift, here.velocity)
+            });
+            swell.orbit += felt.orbit;
             let _ = boat.load(world, &surface, swell, dt);
         }
         self.emit(world, step.now);

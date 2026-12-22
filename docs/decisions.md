@@ -26487,3 +26487,26 @@ A worn rolling bearing dragged, warmed and seized, but its rings never came loos
   rocks up to 0.175 mm high.
 - The fault list reads the play itself, not the share of life left, which no gauge shows.
 - **Left:** a hinge that is driven or stopped keeps none (the world refuses it); a slewing ring's play tips and does not slide, which a pin's play cannot say.
+
+## 841. A hull goes with the water round it (`air-water-hydro.md` §2.3, §3.2, §4.1) (2026-12-22)
+
+A hull felt the waves' height and their vertical acceleration on the water it displaces. The water it carries with it answered to its own motion alone, as if the sea stood still: a body as heavy as
+water heaved by less than half of what the water round it did, and a boat adrift askew in a stream was turned by a Munk moment it cannot feel.
+
+- **The water's reaction goes by the motion past the water** (Fossen 2011, §8.3): `swept` adds `M_A` times the water's acceleration, as the turning hull sees it, and the difference of Kirchhoff's terms. The
+  radiation memory, a transom's wake and a slam's momentum go by it too (Salvesen, Tuck and Faltinsen 1970). A neutral box wholly under heaves with the swell to 2e-6 and rides a stream half a radian askew
+  without turning.
+- **The push down a wave's slope falls with depth.** `ω² coth kh = g k`, so the surface water's level acceleration is `−g ∇η` at any depth of sea, and the hydrostatic sum already holds `ρ V` times its mean over
+  the hull. Only the fall `e^{−k d}` was missing; no more transforms are needed for it.
+- **The waves are read at nine places** (Gauss's three by three over the hull's length and beam) and not at its middle: a wave as long as the hull carries it nowhere, and one at its middle threw it up and down.
+- **Left:** a wave's turning of the water (pitch and roll of the water round the hull) is not in the memory; the fall with depth goes by the sea's peak wavenumber for every wave.
+
+## 842. Settled ground washes a twentieth as fast as loose, and thawing ground faster (`air-water-hydro.md` §2.4 item 5) (2026-12-22)
+
+Running water cut a bank that has stood for years as fast as the heap dug out of it: WEPP's numbers are for freshly tilled plots, and every cell had them.
+
+- **Settled:** WEPP's consolidated `K_r` and `τ_c` (its `scon.for`) come to a twentieth of the loose rate for each of our four soils, its own floor, and 1.1 to 2.8 times the shear. Loose soil has the plots' numbers; a
+  fill goes between in a straight line with its density (WEPP goes there in time, by `e^{−0.02 d}` over days: density is what our ground knows).
+- **Thawed over frost** and wet to within 10 kPa, up to 1.87 times as fast (`soil.for`). Frozen to the top it did not wash already.
+- A unit of bank turned up by a tick's cut is still the bank: else the first tick's cut would loosen it for the rest.
+- **Left:** fill rolled denser than its bank stands no better than the bank (Hanson and Hunt measured far better, but their numbers are for a jet's `k_d`); raindrops loosen a crusted bank as fast as a tilled one.

@@ -172,7 +172,7 @@ fn ro_7_a_pit_fills_level_and_spills() {
 fn a_restored_window_goes_on_as_the_one_it_was_kept_from() {
     let size = [20, 16];
     let bed = heights(size, |x, z| 0.3 * libm::sin(2.0 * x) + 0.2 * libm::sin(3.0 * z));
-    let soils = vec![Some((1, 1_000)); bed.len()];
+    let soils = vec![Some(Top::loose(1, 1_000)); bed.len()];
     let mut kinds = ROCK;
     kinds[1] = Erodible { rill: 0.02, critical: 1.0, fall: 0.01, drops: 0.0 };
     let ground = Ground { heights: &bed, soils: &soils, kinds: &kinds, roughness: 0.03, rain: &[] };

@@ -79,7 +79,10 @@ impl Crew for Ships {
         for (ship, plant) in self.ships.iter_mut().zip(&mut self.plants) {
             let centre = world.pose(ship.body()).map_or(DVec3::ZERO, |p| p.position);
             let here = frame.surface(centre.x, centre.z);
-            let swell = Swell { lift: here.lift, wavenumber: k, orbit: here.velocity, ..Swell::CALM };
+            let swell = Swell::under(ship.hull(), world, k, |p| {
+                let here = frame.surface(p.x, p.z);
+                (here.lift, here.velocity)
+            });
             ship.work(world, plant, Meters::new(here.height));
             ship.load(world, &surface, (swell, wind), dt);
         }

@@ -4,9 +4,9 @@ use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::{SoilKind, TICK};
 use kn_terrain_world::{CELL, CellPos, PATCH_CELLS, PatchKey};
 use kn_units::{Meters, Seconds};
-use kn_water_surface::runoff::{Erodible, FILM, Ground, KINDS, Left, Moved, OPEN, Runoff, RunoffSaved};
+use kn_water_surface::runoff::{Erodible, FILM, Ground, KINDS, Left, Moved, OPEN, Runoff, RunoffSaved, Top};
 
-use super::soils::every;
+use super::soils::{every, stands};
 
 /// The site's side, patches: 52 m, the design's 50 m round what is worked, in whole patches.
 const SIDE: i64 = 13;
@@ -173,7 +173,7 @@ impl Drainage {
 
     /// The ground's heights on the `wet` patches and those beside them, which is as far as water runs in a tick; and the
     /// soil that can be washed off where it runs.
-    fn ground(&self, terrain: &Terrain, wet: &[bool]) -> (Vec<f64>, Vec<Option<(usize, u32)>>) {
+    fn ground(&self, terrain: &Terrain, wet: &[bool]) -> (Vec<f64>, Vec<Option<Top>>) {
         let [nx, nz] = self.run.size();
         let (mut heights, mut soils) = (vec![0.0; nx * nz], vec![None; nx * nz]);
         let wet_at = |x: i64, z: i64| {
@@ -194,8 +194,11 @@ impl Drainage {
                 {
                     *s = terrain
                         .washable(cell)
-                        .map(|(kind, ticks)| (kind.index(), ticks))
-                        .filter(|(kind, _)| self.kinds.get(*kind).is_some_and(|k| k.rill > 0.0));
+                        .filter(|(kind, _)| self.kinds.get(kind.index()).is_some_and(|k| k.rill > 0.0))
+                        .map(|(kind, ticks)| Top {
+                            stands: stands(terrain, cell, kind),
+                            ..Top::loose(kind.index(), ticks)
+                        });
                 }
             }
         }

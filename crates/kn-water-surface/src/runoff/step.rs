@@ -6,8 +6,8 @@ use libm::sqrt;
 
 use super::pour::whole;
 use super::sheet::Sheet;
-use super::soil::{Moved, Over, splashed};
-use super::window::{FILM, Ground, NM, Runoff, TICK_RATE};
+use super::soil::{Erodible, Moved, Over, splashed};
+use super::window::{FILM, Ground, NM, Runoff, TICK_RATE, Top};
 
 /// The share of a cell the fastest wave may cross in a step, over both directions together.
 const COURANT: f64 = 0.45;
@@ -70,7 +70,7 @@ impl Runoff {
             let rain = ground.rain.get(i).copied().unwrap_or(0.0);
             let slope = if rain > 0.0 { self.slope(ground.heights, i) } else { 0.0 };
             let top = ground.soils.get(i).copied().flatten();
-            let of = top.and_then(|(kind, _)| ground.kinds.get(kind)).copied().unwrap_or_default();
+            let of = top.and_then(|t| ground.kinds.get(t.kind)).copied().unwrap_or_default();
             let splash = splashed(of, (rain, slope, over.h));
             let Some(owed) = self.owed.get_mut(i) else { continue };
             let Some(carries) = self.load.get_mut(i) else { continue };
@@ -78,10 +78,9 @@ impl Runoff {
                 let share = if held > 0.0 { f64::from(*t) * self.tick / held } else { 0.0 };
                 *o -= over.drops(soil.fall, (density, splash), share).min(f64::MAX) * area * dt / self.tick;
                 let mut most = 0;
-                if let Some((top, ticks)) = top
-                    && top == kind
-                {
-                    *o += (over.cuts(*soil, density, dt) * dt + splash * fed) * area / self.tick;
+                if let Some(Top { ticks, stands: [rill, critical], .. }) = top.filter(|t| t.kind == kind) {
+                    let soil = Erodible { rill: soil.rill * rill, critical: soil.critical * critical, ..*soil };
+                    *o += (over.cuts(soil, density, dt) * dt + splash * fed) * area / self.tick;
                     most = ticks;
                 }
                 // Dry ground keeps nothing in suspension: what is left comes down now.
