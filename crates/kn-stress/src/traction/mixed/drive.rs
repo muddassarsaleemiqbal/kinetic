@@ -101,6 +101,9 @@ impl Pickup {
             Phase::Pulling(_) | Phase::Cruising => None,
         };
         self.wheels_to(world, u, tan, braking);
+        if let Some(p) = &mut self.power {
+            p.before(world, braking.is_none().then_some(u), rolling, h);
+        }
         ok
     }
 
@@ -159,6 +162,7 @@ impl Pickup {
     fn wheels_to(&mut self, world: &mut World, u: f64, tan: f64, braking: Option<f64>) {
         let base = AXLES[1] - AXLES[0];
         let yaw = u * tan / base;
+        let powered = self.power.is_some();
         for (n, (wheel, tyre)) in self.wheels.iter().zip(&mut self.tyres).enumerate() {
             let front = n >= 2;
             let drive = if let Some(a) = braking {
@@ -182,7 +186,10 @@ impl Pickup {
                     damping: NewtonMeterSecondsPerRadian::new(MOTOR),
                 }
             };
-            world.set_joint_drive(wheel.hub, drive);
+            // The driveline owns its shafts' drives.
+            if !powered {
+                world.set_joint_drive(wheel.hub, drive);
+            }
         }
     }
 }

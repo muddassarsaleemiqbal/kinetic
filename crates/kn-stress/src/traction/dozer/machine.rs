@@ -15,6 +15,7 @@ use kn_units::{Meters, Radians};
 
 use super::route::Route;
 use crate::Hasher;
+use crate::machines::hydrostat::{Hydro, Hydrostat};
 use crate::save::part;
 use crate::terrain::dozer::{GAUGE, HEIGHT, HULL, RAKE, SPACING, WIDTH, ground, heap};
 use crate::terrain::{Machine, Site};
@@ -58,6 +59,9 @@ pub struct Dozer {
     /// Its tracks.
     tracks: Undercarriage,
     route: Route,
+    /// Its engine and hydrostatic drive, saved on their own; where it has none, a stiff motor turns each sprocket.
+    #[serde(skip)]
+    power: Option<Hydrostat>,
     /// What it shows the scene's reader.
     #[serde(skip)]
     gauge: Arc<Gauge>,
@@ -93,6 +97,8 @@ impl Gauge {
 /// What a dozer is doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Reading {
+    /// What its engine and its drive were doing, where it has them.
+    pub power: Option<Hydro>,
     /// The leg under way.
     pub leg: u32,
     /// Where the hull is.
@@ -111,6 +117,7 @@ impl Dozer {
             at: world.pose(self.body).map_or(DVec3::ZERO, |p| p.position),
             push: self.blade.push(),
             sinkage: self.tracks.sinkage(),
+            power: self.power.as_ref().map(|p| p.read(world)),
         }
     }
 
@@ -119,8 +126,12 @@ impl Dozer {
         let Some(pose) = world.pose(self.body) else { return };
         let f = pose.transform_point(DVec3::X) - pose.position;
         let heading = libm::atan2(-f.z, f.x);
-        let ask = self.route.ask(pose.position, heading, world.settings().step.value());
-        self.tracks.steer(world, ask.speed, ask.yaw);
+        let h = world.settings().step.value();
+        let ask = self.route.ask(pose.position, heading, h);
+        match &mut self.power {
+            Some(p) => p.before(world, self.tracks.rates(ask.speed, ask.yaw), h),
+            None => self.tracks.steer(world, ask.speed, ask.yaw),
+        }
     }
 }
 
@@ -140,6 +151,10 @@ impl Machine for Dozer {
         self.tracks.commits(world, ground, &mut ruts);
         self.gauge.add(start);
         out.extend(ruts);
+        let h = world.settings().step.value();
+        if let Some(p) = &mut self.power {
+            p.after(world, h);
+        }
         let reading = self.reading(world);
         *self.gauge.reading.lock().unwrap_or_else(PoisonError::into_inner) = reading;
     }
@@ -157,12 +172,18 @@ impl Machine for Dozer {
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
-        part::write(self, "a dozer")
+        let power = self.power.as_ref().map(Hydrostat::save).transpose()?;
+        part::write(&(self, power), "a dozer")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
         let gauge = Arc::clone(&self.gauge);
-        *self = Self { gauge, ..part::read(bytes, "a dozer")? };
+        let (kept, saved): (Self, Option<Vec<u8>>) = part::read(bytes, "a dozer")?;
+        let mut power = self.power.take();
+        if let (Some(p), Some(bytes)) = (&mut power, saved) {
+            p.load(&bytes)?;
+        }
+        *self = Self { gauge, power, ..kept };
         Ok(())
     }
 
@@ -177,8 +198,8 @@ impl Machine for Dozer {
 
 /// One dozer in the lane along `line`, numbered `id`, its hull's centre at x = 0, set down on `map`'s ground as it
 /// lies under its stations (the plane fitted to the ground under them, its stations just clear of it); and the gauge
-/// it shows its reader.
-fn dozer(world: &mut World, map: &MacroMap, id: u32, line: f64) -> Option<(Dozer, Arc<Gauge>)> {
+/// it shows its reader. `powered`, its engine drives it through its hydrostatic transmission.
+fn dozer(world: &mut World, map: &MacroMap, (id, powered): (u32, bool), line: f64) -> Option<(Dozer, Arc<Gauge>)> {
     let pose = set_down(map, (0.0, line), &SPEC.feet(HULL.y))?;
     let m = MASS - 2.0 * SPROCKET;
     let hull = body(world, (m, HULL), box_inertia(m, HULL), pose, id)?;
@@ -193,7 +214,8 @@ fn dozer(world: &mut World, map: &MacroMap, id: u32, line: f64) -> Option<(Dozer
     .ok()?;
     let tracks = Undercarriage::new(world, (hull, pose, HULL.y), (SPEC, weight(world)), id)?;
     let gauge = Arc::new(Gauge::default());
-    let dozer = Dozer { body: hull, blade, tracks, route: Route::new(line), gauge: Arc::clone(&gauge) };
+    let power = if powered { Some(Hydrostat::new(world, (hull, id), tracks.hubs())?) } else { None };
+    let dozer = Dozer { body: hull, blade, tracks, power, route: Route::new(line), gauge: Arc::clone(&gauge) };
     Some((dozer, gauge))
 }
 
@@ -208,13 +230,23 @@ impl Scene {
     /// `k` dozers in lanes 24 m apart, each before its heap; `None` where one cannot be built.
     #[must_use]
     pub fn new(k: u32) -> Option<Self> {
+        Self::built(k, false)
+    }
+
+    /// [`Self::new`], each dozer driven by its own engine (`crate::machines::hydrostat`).
+    #[must_use]
+    pub fn powered(k: u32) -> Option<Self> {
+        Self::built(k, true)
+    }
+
+    fn built(k: u32, powered: bool) -> Option<Self> {
         let mut world = World::new(Settings::default());
         let lines: Vec<f64> = (0..k.max(1)).map(|j| SPACING * f64::from(j)).collect();
         let map = ground();
         let mut machines: Vec<Box<dyn Machine>> = Vec::new();
         let mut gauges = Vec::new();
         for (id, line) in (1u32..).zip(&lines) {
-            let (d, g) = dozer(&mut world, &map, id, *line)?;
+            let (d, g) = dozer(&mut world, &map, (id, powered), *line)?;
             machines.push(Box::new(d));
             gauges.push(g);
         }

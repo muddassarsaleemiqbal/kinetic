@@ -18,6 +18,7 @@ use kn_units::{Coulombs, Kelvin, Meters, NewtonMeterSecondsPerRadian, NewtonMete
 use super::drive::Phase;
 use super::scene::{Gauge, Reading};
 use crate::Hasher;
+use crate::machines::powertrain::{Gears, Powertrain, loaded, saved};
 use crate::save::part;
 use crate::terrain::Machine;
 use crate::terrain::mud::{Lane, SPEED};
@@ -115,6 +116,9 @@ pub struct Pickup {
     pub(super) s: f64,
     pub(super) time: f64,
     pub(super) phase: Phase,
+    /// Its engine and driveline, saved on their own; where it has none, a stiff motor in each hub drives it.
+    #[serde(skip)]
+    pub(super) power: Option<Powertrain>,
     #[serde(skip)]
     pub(super) gauge: Arc<Gauge>,
 }
@@ -197,8 +201,19 @@ impl Pickup {
             s,
             time: 0.0,
             phase: Phase::default(),
+            power: None,
             gauge,
         })
+    }
+
+    /// The same pickup driven by its own engine through a converter, a box and a part-time 4×4's transfer case, its
+    /// axles 4.1 to 1, geared to turn the engine at about 1,800 rpm at its speed: a pickup in the mud in its low gears.
+    pub(crate) fn powered(self, world: &mut World, group: u32) -> Option<Self> {
+        let hubs: Vec<JointId> = self.wheels.iter().map(|w| w.hub).collect();
+        let r = self.wheels.first()?.radius;
+        let gears = Gears { gear: (2, 1), finals: [4.1; 2], radii: [r; 2], locked: false };
+        let power = Powertrain::new(world, (self.body, group), hubs.try_into().ok()?, gears, SPEED)?;
+        Some(Self { power: Some(power), ..self })
     }
 
     /// Its body.
@@ -226,6 +241,7 @@ impl Pickup {
             phase: self.phase,
             s: self.s,
             arms: self.arm_angles(world),
+            power: self.power.as_ref().map(|p| p.read(world)),
             ..Reading::default()
         };
         for (tyre, wheel) in self.tyres.iter().zip(&self.wheels) {
@@ -252,6 +268,9 @@ impl Machine for Pickup {
     }
 
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+        if let Some(p) = &mut self.power {
+            p.after(world);
+        }
         let start = Instant::now();
         for tyre in &mut self.tyres {
             tyre.finish(world);
@@ -275,12 +294,13 @@ impl Machine for Pickup {
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
-        part::write(self, "a pickup")
+        part::write(&(self, saved(self.power.as_ref())?), "a pickup")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
         let gauge = Arc::clone(&self.gauge);
-        *self = Self { gauge, ..part::read(bytes, "a pickup")? };
+        let (kept, power): (Self, Option<Vec<u8>>) = part::read(bytes, "a pickup")?;
+        *self = Self { gauge, power: loaded(self.power.take(), power)?, ..kept };
         Ok(())
     }
 

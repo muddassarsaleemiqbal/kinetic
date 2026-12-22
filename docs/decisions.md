@@ -22486,3 +22486,39 @@ pumps take within 0.1 %, and the dozer turning on its tracks takes 38 kN m a spr
 shear now reaches it whole. Every oil-driven machine with a brake, a tread or a tool on it changes a little.
 
 **Left.** A row between a tree of each kind (an engine in one tree with a flexible coupling to a pump in another).
+
+## 597. T1 and C2's dozer dug and driven by their own engines and oil, C1's and C4's machines on their own engines (plan 1.19) (2026-12-22)
+
+**Context.** Plans 1.10 and 1.14 moved their machines by ideal drives until the machines of 1e existed. Plan 1.19 asks
+for T1 and T6 again with real engines and hydraulics.
+
+**Decision.** Three drives, each a part any machine can take, on the engine and driveline and network crates as they are.
+
+- **The excavator** (`kn_stress::machines::digger`, scene T1-digger): MECH-05's 4.5 L diesel on its governor, one 224 cm³
+  load-sensing pump held to 420 N m by a torque limiter, and six pre-compensated sections: slew, boom, stick, bucket and
+  the two tracks, each ram and motor behind counterbalance valves. Its operator sees the joints' angles and the house's
+  pose and moves levers; nothing else moves the machine. Two parts of `kn-net-fluid` grew for it: a pump's torque limit
+  (`s ≤ T η / (D Δp)`), and a proportional spool whose vents close as it opens. A spool that vented the far line until
+  nearly full stroke did nothing for small commands; a command now steps over its dead band, as a valve driver's does.
+- **The dozer** (`machines::hydrostat`): a 10.4 L six, MECH-05's four enlarged by similarity to about 250 kW, turning one
+  over-centre pump a track in a closed loop and a charge pump. `kn-net-fluid`'s `Pump` takes a stroke, −1 to 1. The
+  strokes give way together as the engine lugs, so it never stalls.
+- **The pickups and the tractors** (`machines::powertrain`): the 4.5 L diesel, a converter, the powershift box, a transfer
+  case and two differentials, every shaft in the world's own solve. The driver is a hand on the governor's lever. It
+  trims the speed slowly only once it is near: trimmed while pulling away, it ran past.
+
+The operator takes the machine's height and pitch over 3 s: fed its rocking, the arm fed the rocking and tipped the
+machine on its ninth pass. While it moves up along the trench he leaves the arm's levers alone. A point to lead the teeth
+by, kept in the world while the machine drove 2.5 m on, was out of the arm's reach when it stopped, and it waited there
+for good.
+
+**Effect.** The boom's rams hold the arm by statics within 3 %; the arm digs, carries and tips a bucketful of 1.4 to 1.9 t
+every 24 s, the soil's ledger balanced; in 500 s it dug its first stretch to bedrock in 18 passes, moved up and went on,
+no network step unsolved. It rocks more as it goes, to 7.7° on its fourteenth pass as it tips to the side: by its pose,
+its front rollers have pressed a hollow some 10 cm deep in the loam. The dozer's first push stalls at the grousers' shear
+as the ideal one's does. A pickup holds 5 m/s over the snow within 0.3 %, stands on its brakes against the converter, and
+pulls away. A tractor ploughs at 2.48 m/s with 57 kW into its box, 53 kW at its axles and 33 kW at the plough, 63 % of
+the axles', where Zoz and Grisso (2003) have 50 to 75 %. Each machine saved goes on bit for bit.
+
+**Left.** T6 with all of them and its dump trucks on engines. The figures are estimates from makers' data sheets, not one
+machine's. The dozer's blade is still fixed to its hull. Their speed is the speed phase's.

@@ -1,0 +1,315 @@
+//! An engine and the way from it to a vehicle's four wheels (plan 1.19): the 4.5 L diesel on its governor, a torque
+//! converter, a powershift box, a transfer case that drives both axles at one speed, as a part-time 4×4's and a
+//! tractor's do, and an open differential in each axle. Every shaft is a body on a hinge in the chassis, so the
+//! engine's torque rocks it; every clutch is a row of the world's own solve (`kn-couple-machines`'s `DrivelineLink`).
+//!
+//! C1's pickups, C4's tractors and T6's trucks were driven by a stiff motor in each hub until this existed. A driver
+//! still asks for a speed; now it is a hand on the governor's lever ([`Powertrain::before`]).
+
+use kn_couple_machines::DrivelineLink;
+use kn_drivetrain::converter::{Converter, ConverterLaw};
+use kn_drivetrain::differential::{Bias, Differential};
+use kn_drivetrain::gearbox::Powershift;
+use kn_drivetrain::{Driveline, Handle, Shaft};
+use kn_engine::engine::{Engine, Inputs};
+use kn_engine::governor::Governor;
+use kn_math::DVec3;
+use kn_physics::{
+    BodyDesc, BodyId, JointDesc, JointId, JointKind, JointMotion, MassProperties, Material, Pose, Shape, World,
+};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeters};
+
+use super::specs::four_five;
+use super::tractor::box_spec;
+use crate::save::part;
+
+/// The engine's rated speed and its idle, rad/s (2,200 and 800 rpm).
+pub const RATED: f64 = 2200.0 * core::f64::consts::PI / 30.0;
+const IDLE: f64 = 800.0 * core::f64::consts::PI / 30.0;
+/// The crank with its flywheel, the converter's turbine and the box's inner shafts, its output, and an axle's carrier,
+/// kg m² (as `field`'s tractor has them).
+const CRANK: f64 = 3.0;
+const INNER: f64 = 0.1;
+const OUTER: f64 = 0.5;
+/// How hard the driver's hand moves the lever for a speed missed: at once, and each second it stays missed.
+const HAND: [f64; 2] = [1.0, 0.25];
+/// The share of the speed asked within which the hand trims it slowly: farther off, as when pulling away, the driver waits
+/// for the machine to come up instead of winding the lever on, and does not run past.
+const TRIMS: f64 = 0.2;
+/// How long the box's controller takes to know the torque it is given, s (as `field`'s).
+const KNOWN: f64 = 0.1;
+
+/// A powertrain's gears.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Gears {
+    /// The box's group and range, from 0.
+    pub gear: (usize, usize),
+    /// The final drives, the box's output over the axles' carriers: the rear, then the front.
+    pub finals: [f64; 2],
+    /// The wheels' radii, m: the rear, then the front.
+    pub radii: [f64; 2],
+    /// Whether the differentials are locked.
+    pub locked: bool,
+}
+
+/// What a powertrain is doing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Power {
+    /// The engine's speed, rad/s.
+    pub engine: f64,
+    /// The converter's turbine's speed, rad/s, and its torque over the last tenth of a second, N m.
+    pub turbine: (f64, f64),
+    /// Each axle's carrier's speed ahead, rad/s, and the torque on it, N m: the rear, then the front.
+    pub axles: [(f64, f64); 2],
+}
+
+impl Power {
+    /// The power into the box and out at the axles, W.
+    #[must_use]
+    pub fn powers(&self) -> [f64; 2] {
+        [self.turbine.0 * self.turbine.1, self.axles.iter().map(|a| a.0 * a.1).sum()]
+    }
+}
+
+/// An engine, a converter, a box, a transfer case and two axles.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Powertrain {
+    /// Its driveline, saved on its own ([`Powertrain::save`]).
+    #[serde(skip)]
+    line: Driveline,
+    link: Option<DrivelineLink>,
+    joints: Vec<JointId>,
+    engine: Engine,
+    /// The engine's crank, the converter's turbine and the axles' carriers.
+    crank: Shaft,
+    turbine: Shaft,
+    carriers: [Shaft; 2],
+    gearbox: Handle<Powershift>,
+    converter: Handle<Converter>,
+    axles: [Handle<Differential>; 2],
+    gears: Gears,
+    known: f64,
+    /// What the driver's hand has added to the lever for the speed missed so far, m/s.
+    trim: f64,
+}
+
+impl Powertrain {
+    /// A powertrain in `chassis`, its shafts in collision group `group`, turning its wheels' `hubs` (rear
+    /// left, rear right, front left, front right; each hinge about the vehicle's `z`, so a wheel rolling ahead turns
+    /// backward on it) through `gears`, built running as the vehicle rolls ahead at `speed`, m/s. `None` for a part the world refuses.
+    #[must_use]
+    pub fn new(
+        world: &mut World,
+        (chassis, group): (BodyId, u32),
+        hubs: [JointId; 4],
+        gears: Gears,
+        speed: f64,
+    ) -> Option<Self> {
+        let spec = box_spec();
+        let (g, r) = (spec.group.get(gears.gear.0).copied()?, spec.range.get(gears.gear.1).copied()?);
+        let [rear, front] = [0, 1].map(|k| -> Option<f64> {
+            let radius = gears.radii.get(k).copied()?;
+            (radius > 0.0).then(|| speed / radius)
+        });
+        let (rear, front) = (rear?, front?);
+        let out = rear * gears.finals[0];
+        let turbine = out * g * r;
+        let mut line = Driveline::new();
+        let mut joints = Vec::new();
+        // The box's shafts turn ahead about `−z`; the axles' carriers, as the hubs, backward about `z`.
+        let mut shaft = |world: &mut World, line: &mut Driveline, inertia: f64, (axis, rate): (DVec3, f64)| {
+            let along = -0.5 + 0.15 * f64::from(u32::try_from(joints.len()).unwrap_or(0));
+            joints.push(hinged(world, (chassis, group), DVec3::new(along, 0.0, 0.0), inertia, (axis, rate))?);
+            Some(line.shaft())
+        };
+        let (ahead, back) = (-DVec3::Z, DVec3::Z);
+        let crank = shaft(world, &mut line, CRANK, (ahead, (turbine / 0.9).max(IDLE)))?;
+        let input = shaft(world, &mut line, INNER, (ahead, turbine))?;
+        let middle = shaft(world, &mut line, INNER, (ahead, turbine))?;
+        let inner = shaft(world, &mut line, INNER, (ahead, turbine / g))?;
+        let output = shaft(world, &mut line, OUTER, (ahead, out))?;
+        let carriers =
+            [shaft(world, &mut line, OUTER, (back, -rear))?, shaft(world, &mut line, OUTER, (back, -front))?];
+        joints.extend(hubs);
+        let wheels = [line.shaft(), line.shaft(), line.shaft(), line.shaft()];
+        let law = ConverterLaw::new(0.3, 860.0, 0.0044, 2.2, 0.85)?;
+        let converter = Converter::new(&mut line, crank, input, law);
+        let converter = line.add(converter);
+        let mut gearbox = Powershift::new(&mut line, [input, middle, inner, output], spec);
+        gearbox.shift_group(gears.gear.0);
+        gearbox.set_range(gears.gear.1);
+        let gearbox = line.add(gearbox);
+        for (carrier, ratio) in carriers.into_iter().zip(gears.finals) {
+            line.couple(&[(output, 1.0), (carrier, ratio)]);
+        }
+        let [rl, rr, fl, fr] = wheels;
+        let [c0, c1] = carriers;
+        let axle = |line: &mut Driveline, carrier, pair| {
+            let mut d = Differential::new(line, carrier, pair, Bias::Open);
+            d.set_locked(gears.locked);
+            line.add(d)
+        };
+        let axles = [axle(&mut line, c0, (rl, rr)), axle(&mut line, c1, (fl, fr))];
+        let governor = Governor::placed(IDLE, 0.0, CRANK, 600.0, 6.0);
+        let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        let (known, trim) = (0.0, 0.0);
+        Some(Self {
+            line,
+            link: None,
+            joints,
+            engine,
+            crank,
+            turbine: input,
+            carriers,
+            gearbox,
+            converter,
+            axles,
+            gears,
+            known,
+            trim,
+        })
+    }
+
+    /// A shaft's angle and rate about its hinge.
+    fn motion(&self, world: &World, s: Shaft) -> (f64, f64) {
+        match self.joints.get(s.index()).and_then(|&j| world.joint_motion(j)) {
+            Some(JointMotion::Turning { angle, rate }) => (angle.value(), rate.value()),
+            _ => (0.0, 0.0),
+        }
+    }
+
+    /// Before the world's step of `h`: the driver's hand on the governor's lever for the speed `want`, m/s, the vehicle
+    /// going at `going` (`None` lets the engine idle, the driver's foot on the brake), the engine's step, and the
+    /// driveline's rows.
+    pub fn before(&mut self, world: &mut World, want: Option<f64>, going: f64, h: f64) {
+        if self.link.is_none() {
+            self.link = DrivelineLink::new(world, &mut self.line, &self.joints).ok();
+        }
+        let ratio = self.line.get(self.gearbox).map_or(1.0, Powershift::ratio) * self.gears.finals[0];
+        let lever = want.map_or(0.0, |v| {
+            let miss = v - going;
+            let [now, slowly] = HAND;
+            if miss.abs() < TRIMS * v.abs() {
+                self.trim = (self.trim + slowly * miss * h).clamp(-0.5 * v.abs(), 2.0 * v.abs());
+            }
+            (v + now * miss + self.trim) * ratio / self.gears.radii[0]
+        });
+        if want.is_none() {
+            self.trim = 0.0;
+        }
+        if let Some(g) = self.engine.governor.as_mut() {
+            g.setpoint = lever.clamp(IDLE, 1.05 * RATED);
+        }
+        let (theta, omega) = self.motion(world, self.crank);
+        let out = self.engine.step(&Inputs::warm(theta, omega, h, 1.0));
+        let torque = self.line.get(self.converter).map_or(0.0, |c| c.turbine_torque().value().abs());
+        if torque.is_finite() {
+            self.known += (torque - self.known) * h / KNOWN;
+        }
+        self.line.apply(self.crank, out.torque, out.damping);
+        if let Some(b) = self.line.get_mut(self.gearbox) {
+            b.set_input_torque(NewtonMeters::new(self.known));
+        }
+        if let Some(l) = &mut self.link {
+            l.before(world, &mut self.line);
+        }
+    }
+
+    /// Locks or frees both axles' differentials.
+    pub fn lock(&mut self, locked: bool) {
+        for a in self.axles {
+            if let Some(d) = self.line.get_mut(a) {
+                d.set_locked(locked);
+            }
+        }
+    }
+
+    /// After the world's step: the driveline read back.
+    pub fn after(&mut self, world: &World) {
+        if let Some(l) = &mut self.link {
+            l.after(world, &mut self.line);
+        }
+    }
+
+    /// What it is doing.
+    #[must_use]
+    pub fn read(&self, world: &World) -> Power {
+        let [rear, front] = [0, 1].map(|k| {
+            let speed = self.carriers.get(k).map_or(0.0, |&c| -self.motion(world, c).1);
+            let torque = self.axles.get(k).and_then(|&a| self.line.get(a)).map_or(0.0, |d| d.carrier_torque().value());
+            (speed, torque)
+        });
+        let speed = |s: Shaft| self.motion(world, s).1;
+        Power { engine: speed(self.crank), turbine: (speed(self.turbine), self.known), axles: [rear, front] }
+    }
+
+    /// Its save: its own state and its driveline's.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let line = self.line.save().map_err(|e| format!("saving a powertrain's driveline: {e}"))?;
+        part::write(&(self, line), "a powertrain")
+    }
+
+    /// Reads [`Self::save`]'s bytes back into a powertrain built the same way.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a save.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (saved, line): (Self, Vec<u8>) = part::read(bytes, "a powertrain")?;
+        self.line.load(&line).map_err(|e| format!("reading a powertrain's driveline: {e}"))?;
+        let line = core::mem::take(&mut self.line);
+        *self = Self { line, ..saved };
+        Ok(())
+    }
+}
+
+/// [`Powertrain::save`] of a vehicle's powertrain, where it has one.
+///
+/// # Errors
+///
+/// A part that cannot be written.
+pub fn saved(power: Option<&Powertrain>) -> Result<Option<Vec<u8>>, String> {
+    power.map(Powertrain::save).transpose()
+}
+
+/// `power` with what [`saved`] kept of it read back.
+///
+/// # Errors
+///
+/// Bytes that are not such a powertrain's save.
+pub fn loaded(power: Option<Powertrain>, bytes: Option<Vec<u8>>) -> Result<Option<Powertrain>, String> {
+    let (Some(mut p), Some(bytes)) = (power, bytes) else { return Ok(None) };
+    p.load(&bytes)?;
+    Ok(Some(p))
+}
+
+/// A shaft of `inertia` kg m² about `axis`, across `chassis` at `local` in its frame, turning at `rate` about it as the
+/// chassis moves, in collision group `group`; its hinge.
+fn hinged(
+    world: &mut World,
+    (chassis, group): (BodyId, u32),
+    local: DVec3,
+    inertia: f64,
+    (axis, rate): (DVec3, f64),
+) -> Option<JointId> {
+    let pose = world.pose(chassis)?;
+    let (velocity, spin) = world.velocity(chassis)?;
+    let shape = Shape::Sphere { radius: Meters::new(0.05) };
+    let across = KilogramMetersSquared::new(0.5 * inertia + 0.01);
+    let inertia = [across, across, KilogramMetersSquared::new(inertia)];
+    let props = MassProperties { mass: Kilograms::new(2.0), inertia, volume: shape.volume() };
+    let at = Pose::new(pose.transform_point(local), pose.rotation);
+    let desc = BodyDesc {
+        velocity: velocity + spin.cross(at.position - pose.position),
+        angular_velocity: spin + pose.rotation * axis * rate,
+        ..BodyDesc::dynamic(shape, Material::STEEL, at).with_mass(props)
+    };
+    let shaft = world.add_body(&desc).ok()?;
+    world.set_group(shaft, group);
+    let hinge = JointDesc::new(JointKind::Hinge { limits: None }, local, DVec3::ZERO, axis);
+    world.add_joint(chassis, shaft, &hinge).ok()
+}

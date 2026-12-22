@@ -77,3 +77,41 @@ fn c1_pickups_stop_on_the_asphalt_and_hold_their_speed_on_gravel_and_snow() {
     let (wide, one) = determinism(&[0], 4, 8);
     assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
 }
+
+/// Pickups on their own engines, their drivers a hand on the governor's lever. The one on the snow holds its speed as
+/// the one on ideal motors does: its tyres pull what pressing their ruts takes, and the axles together pass on the
+/// turbine's power less the drag of the box's open packs. The one that stops on the asphalt stands against its idling
+/// engine on its brakes, pulls away, catches up with its place on the lane and settles at its speed again.
+#[test]
+fn c1_pickups_hold_stop_and_pull_away_on_their_own_engines() {
+    let mut scene = Scene::powered(1, &[0], 2).unwrap();
+    let mut snow = Stretch::new();
+    let (mut into, mut out, mut slip) = (0.0, 0.0, 0.0);
+    let (mut crept, mut again) = (0.0_f64, 0.0);
+    for f in 0..900 {
+        let _ = scene.frame();
+        let all = scene.readings();
+        if matches!(all[0].phase, Phase::Holding(t) if t > 0.75) {
+            crept = crept.max(all[0].speed.abs());
+        }
+        if f >= 780 {
+            again += all[0].speed / 120.0;
+        }
+        if (480..600).contains(&f) {
+            snow.add(&all[1]);
+            let p = all[1].power.unwrap();
+            let [i, o] = p.powers();
+            into += i;
+            out += o;
+            slip += 1.0 - p.turbine.0 / p.engine;
+        }
+    }
+    let (speed, pull, drag, slip) = (snow.speed / snow.n, snow.thrust / snow.n, snow.resist / snow.n, slip / snow.n);
+    eprintln!("{speed} m/s, {pull} N against {drag} N, {into} W in, {out} W out, slip {slip}, {crept}, {again}");
+    assert!((speed - SPEED).abs() < 0.02 * SPEED, "{speed} m/s");
+    assert!(drag > 1000.0 && (pull - drag).abs() < 0.05 * drag, "pull {pull} N against {drag} N");
+    assert!((0.75..1.0).contains(&(out / into)), "{out} of {into} W");
+    assert!((0.0..0.1).contains(&slip), "the converter slips {slip}");
+    assert!(crept < 0.05, "crept at {crept} m/s on its brakes");
+    assert!((again - SPEED).abs() < 0.05 * SPEED, "came back to {again} m/s");
+}

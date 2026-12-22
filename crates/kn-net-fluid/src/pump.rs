@@ -1,8 +1,13 @@
-//! A fixed-displacement pump on a shaft: it delivers `Q = D ω` less its leakage, and takes from its shaft
+//! A pump on a shaft: it delivers `Q = D ω` less its leakage, and takes from its shaft
 //! `T = D Δp / η_hm` while the shaft drives the oil; back-driven by its oil as a motor, it gives its shaft
 //! `T = η_hm D Δp` (Merritt, *Hydraulic Control Systems*, 1967, section 3.10; with `D` per radian,
 //! `T = D_rev Δp / (2π η_hm)`). The torque is its mechanical port's effort, against the rotation while it pumps.
 //! Between the two the switch is smooth (`docs/decisions.md`, §110): see `shaft.rs`, which the motor shares.
+//!
+//! Its displacement is fixed until [`Pump::set_stroke`] tilts its swash plate: a hydrostatic drive's pump goes over
+//! centre, and at a negative stroke, turning the same way, takes its oil in at its outlet and delivers at its inlet
+//! (Merritt, section 3.10: the same laws at the displacement the plate's angle leaves). Its leakage, which is the
+//! pressure's across fixed gaps, stays.
 
 use kn_units::{CubicMetersPerRadian, CubicMetersPerSecond, NewtonMeters, Pascals};
 
@@ -11,11 +16,13 @@ use kn_net_core::{Ctx, Element, Node, PortKind};
 
 use crate::shaft;
 
-/// A fixed-displacement pump. Terminals: inlet, outlet.
+/// A pump. Terminals: inlet, outlet.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Pump {
     terminals: [Node; 2],
     displacement: CubicMetersPerRadian,
+    /// Its swash plate's tilt, the share of its displacement it works at: 1 where it is fixed, down to −1 over centre.
+    stroke: f64,
     /// Leakage from outlet to inlet, m³/(s·Pa).
     leakage: f64,
     efficiency: f64,
@@ -45,6 +52,7 @@ impl Pump {
         Self {
             terminals: [inlet, outlet],
             displacement,
+            stroke: 1.0,
             leakage,
             efficiency: shaft::efficiency(efficiency),
             width: shaft::width(rated, rated_speed),
@@ -55,13 +63,27 @@ impl Pump {
         }
     }
 
+    /// Tilts its swash plate to `stroke` of its displacement, −1 to 1.
+    pub fn set_stroke(&mut self, stroke: f64) {
+        self.stroke = kn_math::det::clamp(stroke, -1.0, 1.0);
+    }
+
+    /// Its swash plate's tilt: the share of its displacement it works at.
+    #[must_use]
+    pub fn stroke(&self) -> f64 {
+        self.stroke
+    }
+
     fn delivery(&self, v: &[f64]) -> f64 {
-        self.displacement.value() * self.rate - self.leakage * (at(v, 1) - at(v, 0))
+        self.stroke * self.displacement.value() * self.rate - self.leakage * (at(v, 1) - at(v, 0))
     }
 
     /// The torque it takes from its shaft at pressure rise `rise` (outlet over inlet) and its present rate.
     fn taken(&self, rise: f64) -> f64 {
-        shaft::taken(self.efficiency, self.width, self.displacement.value(), rise, self.rate)
+        // Over centre the rotation pushes the oil the other way, so the pressure it raises is the other way about.
+        let rise = if self.stroke < 0.0 { -rise } else { rise };
+        let displacement = self.stroke.abs() * self.displacement.value();
+        shaft::taken(self.efficiency, self.width, displacement, rise, self.rate)
     }
 
     /// Its delivery, inlet to outlet.

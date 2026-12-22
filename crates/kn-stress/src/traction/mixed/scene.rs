@@ -12,6 +12,7 @@ use kn_terrain::{Terrain, Weather};
 use super::Pickup;
 use super::drive::Phase;
 use super::ground::{crossings, ground};
+use crate::machines::powertrain::Power;
 use crate::save::{RoundTrip, go_on};
 use crate::terrain::mud::{ENDS, FIELD, LANES, Lane, PER_LANE, RADIUS};
 use crate::terrain::{Machine, Site};
@@ -49,6 +50,8 @@ pub struct Reading {
     pub slip: Vec<f64>,
     /// Whether each tyre stood on soft ground.
     pub soft: Vec<bool>,
+    /// What its engine and its axles were doing, where it has them.
+    pub power: Option<Power>,
 }
 
 /// What a pickup shows the scene: its tyres' time, ns, summed, and its reading.
@@ -115,11 +118,22 @@ impl Scene {
     /// `k` fields with `per_lane` pickups spaced evenly round each of the lanes `lanes`.
     #[must_use]
     pub fn with(k: u32, lanes: &[u32], per_lane: u32) -> Option<Self> {
+        Self::built(k, lanes, per_lane, false)
+    }
+
+    /// [`Self::with`], each pickup driven by its own engine through its driveline (`crate::machines::powertrain`).
+    #[must_use]
+    pub fn powered(k: u32, lanes: &[u32], per_lane: u32) -> Option<Self> {
+        Self::built(k, lanes, per_lane, true)
+    }
+
+    fn built(k: u32, lanes: &[u32], per_lane: u32, powered: bool) -> Option<Self> {
         let fields = k.max(1);
         let mut world = World::new(Settings::default());
         let pickups = pickups(&mut world, (fields, lanes, per_lane), (1, [0.0, 0.0]))?;
         let (mut machines, mut gauges): (Vec<Box<dyn Machine>>, _) = (Vec::new(), Vec::new());
-        for (pickup, gauge) in pickups {
+        for (id, (pickup, gauge)) in (1u32..).zip(pickups) {
+            let pickup = if powered { pickup.powered(&mut world, id)? } else { pickup };
             machines.push(Box::new(pickup));
             gauges.push(gauge);
         }

@@ -32,6 +32,11 @@ const LEAK: f64 = 1e-3;
 /// Full stroke time, s.
 const STROKE: f64 = 0.06;
 
+/// A proportional spool's vents: the share of its travel they close over, and their area as a share of its work paths'
+/// (notches; this crate's choice).
+const NOTCH: [f64; 2] = [0.03, 0.1];
+/// The least share of its flow its driver answers.
+const STILL: f64 = 2e-3;
 /// Path terminal pairs: C→N, P→A, B→T, P→B, A→T.
 const PATHS: [(usize, usize); 5] = [(0, 1), (2, 4), (5, 3), (2, 5), (4, 3)];
 
@@ -43,8 +48,10 @@ pub struct SectionalValve {
     /// The open-centre passage's area fully open.
     centre: SquareMeters,
     fluid: Fluid,
+    /// The travel its vents close over, and their area fully open as a share of the work paths'.
+    vent: [f64; 2],
     spool: f64,
-    /// The solenoids' command: −1, 0 or 1 (B, centre, A).
+    /// The solenoids' command, −1 to 1: B, centre, A.
     pub command: f64,
     flows: [f64; 5],
 }
@@ -53,7 +60,25 @@ impl SectionalValve {
     /// A section whose work paths open to `area` and whose open-centre passage to `centre`, centred.
     #[must_use]
     pub fn new(terminals: [Node; 6], area: SquareMeters, centre: SquareMeters, fluid: Fluid) -> Self {
-        Self { terminals, area, centre, fluid, spool: 0.0, command: 0.0, flows: [0.0; 5] }
+        Self { terminals, area, centre, fluid, vent: [1.0, 1.0], spool: 0.0, command: 0.0, flows: [0.0; 5] }
+    }
+
+    /// The section with a proportional spool: its vents are notches that close over the first [`NOTCH`] of its travel,
+    /// so a part-open spool meters all it lets through to its actuator, where the switching spool above vents its
+    /// pressure side's far line until it is nearly through its stroke.
+    #[must_use]
+    pub const fn proportional(self) -> Self {
+        Self { vent: NOTCH, ..self }
+    }
+
+    /// The command that opens a [`proportional`](Self::proportional) section's work paths to `share` of full, −1 to 1: past
+    /// its notches' travel, over which its vents would let the line's oil back to the tank, as a proportional valve's driver
+    /// steps its current over the spool's dead band.
+    #[must_use]
+    pub fn command_for(share: f64) -> f64 {
+        let [travel, _] = NOTCH;
+        let s = share.abs();
+        if s > STILL { share.signum() * kn_math::det::max(s, travel) } else { 0.0 }
     }
 
     /// The open-centre passage's area that passes `flow` centred at a drop of `drop`, by the orifice law, which reads
@@ -65,19 +90,21 @@ impl SectionalValve {
     }
 
     /// Each path's opening: C→N, P→A, B→T, P→B, A→T. The motor spool's A→T and B→T open toward the centre as its
-    /// open-centre passage does.
+    /// open-centre passage does, or over its notches' travel.
     fn openings(&self) -> [f64; 5] {
         let s = self.spool;
         let a = kn_math::det::max(s, 0.0);
         let b = kn_math::det::max(-s, 0.0);
         let centre = 1.0 - s.abs();
         let work = self.area.value();
+        let [travel, share] = self.vent;
+        let vent = share * kn_math::det::max(1.0 - s.abs() / travel, 0.0);
         [
             self.centre.value() * (centre + LEAK),
             work * (a + LEAK),
-            work * (a + centre + LEAK),
+            work * (a + vent + LEAK),
             work * (b + LEAK),
-            work * (b + centre + LEAK),
+            work * (b + vent + LEAK),
         ]
     }
 

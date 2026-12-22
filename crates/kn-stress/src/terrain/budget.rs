@@ -30,11 +30,14 @@ pub enum TerrainKind {
     Streaming,
     /// T6: a construction site with every machine at once, under a passing band of rain.
     Everything,
+    /// T1 again, dug by a real excavator: engine, pump, valves, rams and tracks (plan 1.19).
+    Digger,
 }
 
 impl TerrainKind {
     /// Every scene built so far, in the design's order.
-    pub const ALL: [Self; 6] = [Self::Trench, Self::Mud, Self::Dozer, Self::Tillage, Self::Streaming, Self::Everything];
+    pub const ALL: [Self; 7] =
+        [Self::Trench, Self::Mud, Self::Dozer, Self::Tillage, Self::Streaming, Self::Everything, Self::Digger];
 
     /// Its short name.
     #[must_use]
@@ -46,6 +49,7 @@ impl TerrainKind {
             Self::Tillage => "T4-tillage",
             Self::Streaming => "T5-streaming",
             Self::Everything => "T6-everything",
+            Self::Digger => "T1-digger",
         }
     }
 
@@ -63,7 +67,9 @@ impl TerrainKind {
     #[must_use]
     pub const fn budget(self) -> TerrainBudget {
         match self {
-            Self::Trench => TerrainBudget { average: 0.6, worst: 1.5, scaled: [1.2, 2.5, 5.5], ratio: 9.2 },
+            Self::Trench | Self::Digger => {
+                TerrainBudget { average: 0.6, worst: 1.5, scaled: [1.2, 2.5, 5.5], ratio: 9.2 }
+            }
             Self::Mud => TerrainBudget { average: 2.0, worst: 3.5, scaled: [4.2, 8.5, 17.5], ratio: 8.8 },
             Self::Dozer => TerrainBudget { average: 0.8, worst: 1.8, scaled: [1.6, 3.3, 7.0], ratio: 8.8 },
             Self::Tillage => TerrainBudget { average: 1.0, worst: 2.2, scaled: [2.1, 4.3, 9.0], ratio: 9.0 },
@@ -82,6 +88,7 @@ impl TerrainKind {
             Self::Tillage => super::tillage::scene(scale),
             Self::Streaming => super::roads::scene(scale),
             Self::Everything => super::everything::scene(scale),
+            Self::Digger => crate::machines::digger::scene(scale),
         }
     }
 }

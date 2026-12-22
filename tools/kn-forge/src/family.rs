@@ -132,7 +132,7 @@ mod tests {
         assert_eq!(resolve("p3").unwrap()[0].1, "P3-crowd");
         assert_eq!(resolve("g1").unwrap()[0].1, "G1-frame");
         assert_eq!(resolve("person").unwrap().len(), 5);
-        assert_eq!(resolve("terrain").unwrap().len(), 6);
+        assert_eq!(resolve("terrain").unwrap().len(), 7);
         let all = resolve("all").unwrap().len();
         assert_eq!(all, FAMILIES.iter().map(|f| (f.scenes)().len()).sum::<usize>());
         assert!(resolve("no-such-scene").is_err());

@@ -7,7 +7,10 @@
 //!   its outlet against the sensed load plus the margin's spring and meters its control piston, so the swash plate moves
 //!   at a rate that goes with the pressure error and stops only where there is none: `ds/dt = e / (BAND · STROKE)`, no
 //!   faster than a full stroke in [`STROKE`]. A second spool, the pressure cut-off, destrokes it at its highest
-//!   pressure. The rate is taken at the step's end (backward Euler), so a stiff line cannot hunt with it.
+//!   pressure. The rate is taken at the step's end (backward Euler), so a stiff line cannot hunt with it. A torque
+//!   limiter ([`SensingPump::limited`]) stops its swash short where the oil it lifts would ask its shaft for more than a
+//!   set torque, `s ≤ T / (D Δp)`, so the pump gives flow up for pressure and never stalls the engine it is on
+//!   (Manring, section 5.3's power-limited pump; its cam or nested springs follow this hyperbola nearly, here exactly).
 //! - **A compensator** ([`Compensator`]) is a poppet its two pilots position. Ahead of a spool
 //!   ([`Compensator::before`]) it throttles what is over its spring's setting across that spool, so the spool's flow
 //!   follows its opening alone. Behind a spool ([`Compensator::after`]) it holds the spool's outlet at the highest load,
@@ -64,6 +67,8 @@ pub struct SensingPump {
     efficiency: f64,
     width: f64,
     sensing: Sensing,
+    /// The pressure at which full stroke asks the shaft for the limiter's torque, Pa; infinite with no limiter.
+    knee: f64,
     /// Its swash's share of full stroke at the last commit.
     stroke: f64,
     rate: f64,
@@ -91,12 +96,20 @@ impl SensingPump {
             efficiency: shaft::efficiency(efficiency),
             width: shaft::width(sensing.cut_off, rated_speed),
             sensing,
+            knee: f64::INFINITY,
             stroke: 0.0,
             rate: 0.0,
             angle: 0.0,
             flow: CubicMetersPerSecond::ZERO,
             rise: Pascals::ZERO,
         }
+    }
+
+    /// The pump with a torque limiter: it asks its shaft for no more than `torque`.
+    #[must_use]
+    pub fn limited(self, torque: NewtonMeters) -> Self {
+        let knee = torque.value() * self.efficiency / self.displacement.value();
+        Self { knee: if knee > 0.0 { knee } else { f64::INFINITY }, ..self }
     }
 
     /// Its stroke at the end of a step of `dt` with outlet and load at `out` and `load`, and its slopes in them.
@@ -106,6 +119,11 @@ impl SensingPump {
         // The control spool's opening, −1 to 1, then the swash's share, 0 to 1.
         let (opening, open_slope) = unit(0.5 * (error / BAND + 1.0));
         let (stroke, slope) = unit(self.stroke + dt / STROKE * (2.0 * opening - 1.0));
+        // The limiter's stop: the swash no further than the torque allows at this pressure.
+        let most = self.knee / out.max(1.0);
+        if stroke > most {
+            return (most, -most / out.max(1.0), 0.0);
+        }
         let by_error = slope * dt / STROKE * open_slope / BAND;
         (stroke, -by_error, by_error * by_load)
     }

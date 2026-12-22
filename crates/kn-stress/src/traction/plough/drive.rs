@@ -104,7 +104,15 @@ impl Tractor {
                 torque: NewtonMeters::new(MOTOR * rate),
                 damping: NewtonMeterSecondsPerRadian::new(MOTOR),
             };
-            world.set_joint_drive(wheel.hub, drive);
+            // The driveline owns its shafts' drives.
+            if self.power.is_none() {
+                world.set_joint_drive(wheel.hub, drive);
+            }
+        }
+        if let Some(p) = &mut self.power {
+            let (v, _) = world.velocity(self.frame).unwrap_or((DVec3::ZERO, DVec3::ZERO));
+            p.lock(self.working);
+            p.before(world, Some(u), v.dot(pose.rotation * DVec3::X), h);
         }
         ok
     }

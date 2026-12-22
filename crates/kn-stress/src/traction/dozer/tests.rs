@@ -39,3 +39,27 @@ fn c2_dozer_settles_and_stalls_its_push_at_the_grousers_shear() {
     let (wide, one) = determinism(1, 8);
     assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
 }
+
+/// The same dozer on its own engine and hydrostatic drive: its push stalls at the same shear, its engine lugging and never
+/// stalling, and it backs off; and saved on the way back it goes on bit for bit, its engine and its oil too, read back
+/// into one never stepped.
+#[test]
+fn c2_a_dozer_works_on_its_own_engine() {
+    let mut scene = Scene::powered(1).unwrap();
+    let (mut held, mut slowest) = (0.0_f64, f64::INFINITY);
+    for _ in 0..300 {
+        let _ = scene.frame();
+        let r = scene.readings()[0];
+        let p = r.power.unwrap();
+        held = held.max(r.push);
+        slowest = slowest.min(p.engine.0);
+        assert!(p.unsolved == 0, "{r:?}");
+    }
+    let r = scene.readings()[0];
+    assert!(held > 180e3, "pushed {held} N");
+    assert!(r.leg >= 1 && r.at.x < -2.0, "{r:?}");
+    assert!(slowest > 0.8 * crate::machines::hydrostat::RATED, "lugged to {slowest} rad/s");
+    let site = || Scene::powered(1).unwrap().site;
+    let r = crate::save::go_on(site(), site(), 10, 10).unwrap();
+    assert_eq!(r.after[0], r.after[1], "{r:?}");
+}

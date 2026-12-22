@@ -13,6 +13,7 @@ use kn_terrain_world::{MacroMap, Strata};
 
 use super::Tractor;
 use super::tractor::inner;
+use crate::machines::powertrain::Power;
 use crate::save::{RoundTrip, go_on};
 use crate::terrain::tillage::{FIELD, STRIP, STRIPS, path, press_fields, tractor};
 use crate::terrain::{Machine, Site};
@@ -62,6 +63,8 @@ pub struct Reading {
     pub sinkage: Vec<f64>,
     /// Each wheel's slip.
     pub slip: Vec<f64>,
+    /// What its engine and its axles were doing, where it has them.
+    pub power: Option<Power>,
 }
 
 /// What a tractor shows the scene: its tyres' time, ns, summed, and its reading.
@@ -109,12 +112,22 @@ impl Scene {
     /// `k` fields with tractors on the strips `strips` of each (T4's tractors work strips 0, 2, 3 and 5).
     #[must_use]
     pub fn with(k: u32, strips: &[u32]) -> Option<Self> {
-        Self::aired(k, strips, None)
+        Self::built(k, strips, None, false)
+    }
+
+    /// [`Scene::with`], each tractor driven by its own engine through its driveline (`crate::machines::powertrain`).
+    #[must_use]
+    pub fn powered(k: u32, strips: &[u32]) -> Option<Self> {
+        Self::built(k, strips, None, true)
     }
 
     /// [`Scene::with`], its tractors' tyres at `bar` gauge where one is given.
     #[must_use]
     pub fn aired(k: u32, strips: &[u32], bar: Option<f64>) -> Option<Self> {
+        Self::built(k, strips, bar, false)
+    }
+
+    fn built(k: u32, strips: &[u32], bar: Option<f64>, powered: bool) -> Option<Self> {
         let m = |x: i64| x * PER_METER;
         let map = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, m(3) / 10), (SoilKind::Clay, m(3))]));
         let mut world = World::new(Settings::default());
@@ -128,6 +141,7 @@ impl Scene {
                 let gauge = Arc::new(Gauge::default());
                 let path = path(&kind, middle, STRIP, inner());
                 let t = Tractor::new(&mut world, id, (path, bar), Arc::clone(&gauge))?;
+                let t = if powered { t.powered(&mut world, id)? } else { t };
                 machines.push(Box::new(t));
                 gauges.push(gauge);
                 id += 1;

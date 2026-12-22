@@ -1,0 +1,344 @@
+//! The digger as T1's trench has it: its engine turning its pump, its operator's levers opening its bank, its rams and
+//! motors working its arm, its house and its tracks.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use kn_engine::engine::Engine;
+use kn_engine::governor::Governor;
+use kn_math::DVec3;
+use kn_physics::{BodyId, World};
+use kn_terrain::Commit;
+use kn_terrain_world::{MacroMap, World as Ground};
+use kn_units::NewtonMeters;
+
+use super::build::{self, BUCKET_MASS, Frame};
+use super::oil::{Oil, RATED, slew_flow, travel_flow};
+use super::operator::{Asked, Leg, Operator, Seen, wrapped};
+use crate::Hasher;
+use crate::machines::hydrostat::{turning, work};
+use crate::machines::specs::four_five;
+use crate::save::part;
+use crate::terrain::trench::{Carrier, Excavator, LIP, POURING, STAND, start, wielded};
+use crate::traction::crawler::{Undercarriage, set_down};
+use crate::traction::excavator::machine::SPEC;
+
+/// How near its place along the trench it must stand to dig, and how far off it may be before it travels again, m; how
+/// fast it closes on it, 1/s, and its speed at most, m/s (a 20 t crawler's low range, 0.9 m/s).
+const THERE: [f64; 2] = [0.05, 0.3];
+const CLOSE: f64 = 1.5;
+const TRAVEL: f64 = 0.8;
+/// How fast it turns on its tracks at most, rad/s.
+const TURN: f64 = 0.2;
+/// How near its target the teeth count as there, m: as its operator places them.
+const REACH: f64 = 0.06;
+/// The bucket's floor's slope past which its soil runs out, as the cosine of it from level: 40°, over every soil's
+/// angle of repose here.
+const RUNS: f64 = 0.766;
+/// A track's parking brake, N m: over what holds the machine on its steepest slope (`machines/digger/oil.rs`'s drawbar).
+const BRAKE: f64 = 40e3;
+
+/// What the digger is doing, for the scene and the lab to read.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reading {
+    /// The engine's speed, rpm, and the pump's stroke (0 to 1), pressure, bar, flow, L/min, and torque, N m.
+    pub rpm: f64,
+    /// The pump's stroke.
+    pub stroke: f64,
+    /// Its pressure rise, bar.
+    pub bar: f64,
+    /// Its flow, L/min.
+    pub flow: f64,
+    /// Its torque on the crank, N m.
+    pub torque: f64,
+    /// The angles of the slewing ring, the boom, the stick and the bucket, rad.
+    pub angles: [f64; 4],
+    /// The rams' forces, N: the boom's two, the stick's, the bucket's.
+    pub rams: Vec<f64>,
+    /// The teeth, world, and how far they lag the point their operator leads them by, m.
+    pub teeth: DVec3,
+    /// That lag.
+    pub lag: f64,
+    /// The chassis's centre and its tilt from level, rad.
+    pub at: DVec3,
+    /// That tilt.
+    pub tilt: f64,
+    /// Network steps that failed or did not converge.
+    pub unsolved: u32,
+}
+
+/// The parts of a digger its save keeps besides its network's.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Kept {
+    engine: Engine,
+    tracks: Undercarriage,
+    operator: Operator,
+    target: (DVec3, f64, Leg),
+    travels: bool,
+}
+
+/// A digger.
+pub struct Digger {
+    frame: Frame,
+    oil: Oil,
+    kept: Kept,
+    gauge: Gauge,
+}
+
+/// What whoever watches a digger shares with it: its instruments, and the levers, once a person takes them.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Cab {
+    pub reading: Reading,
+    pub hands: Option<Hands>,
+}
+
+/// [`Cab`], shared.
+pub(super) type Gauge = Arc<Mutex<Cab>>;
+
+/// The levers in a person's hands, each −1 to 1 of its most: the house's slewing (left), the boom (up), the stick (out),
+/// the bucket (open), the tracks' speed (ahead) and their turning (left).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hands {
+    /// Slew, boom, stick, bucket.
+    pub arm: [f64; 4],
+    /// Ahead, and left.
+    pub tracks: [f64; 2],
+}
+
+impl Digger {
+    /// A digger numbered `id` on the trench along `line` of `map`, its chassis ahead of the first segment's face, its
+    /// house looking back over it with its teeth at the first pass's start; and its bucket, made by `bucket`.
+    pub fn new(
+        world: &mut World,
+        map: &MacroMap,
+        (id, line): (u32, f64),
+        bucket: &dyn Fn(&mut World, kn_physics::Pose) -> Option<BodyId>,
+    ) -> Option<(Self, BodyId)> {
+        let pose = set_down(map, (STAND, line), &SPEC.feet(build::CHASSIS.y))?;
+        let there = pose.inverse().transform_point(start(line)) - DVec3::Y * (0.5 * build::CHASSIS.y);
+        let slew = libm::atan2(-there.z, there.x);
+        let teeth = [libm::hypot(there.x, there.z) - build::FOOT.x, there.y - build::FOOT.y];
+        let frame = build::frame(world, (id, pose), (slew, teeth), RATED, bucket)?;
+        let tracks = build::tracks(world, (frame.bodies.chassis, pose), SPEC, id)?;
+        let [left, right] = tracks.hubs() else { return None };
+        let oil = Oil::new(&frame, [*left, *right])?;
+        // Rated power at 2,000 rpm, 7 % over it with no load.
+        let governor = Governor::placed(1.07 * RATED, 0.07, 3.0, 600.0, 6.0);
+        let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        let bucket = frame.bodies.bucket;
+        let target = (start(line), 0.0, Leg::Enter);
+        let kept = Kept { engine, tracks, operator: Operator::default(), target, travels: false };
+        Some((Self { frame, oil, kept, gauge: Gauge::default() }, bucket))
+    }
+
+    /// The machine as its operator sees it.
+    fn seen(&self, world: &World) -> Option<Seen> {
+        let house = world.pose(self.frame.bodies.house)?;
+        Some(Seen { house, angles: self.angles(world) })
+    }
+
+    /// The angles of the slewing ring, the boom, the stick and the bucket, rad.
+    #[must_use]
+    pub fn angles(&self, world: &World) -> [f64; 4] {
+        let mut out = self.frame.built;
+        for (a, j) in out.iter_mut().zip(self.frame.joints) {
+            *a += turning(world, j).0;
+        }
+        out
+    }
+
+    /// What it is doing.
+    #[must_use]
+    pub fn read(&self, world: &World) -> Reading {
+        let rpm = turning(world, self.frame.crank).1 * 30.0 / core::f64::consts::PI;
+        let c = &self.oil.coupled;
+        let pump = self.oil.pump();
+        let teeth = world.pose(self.frame.bodies.bucket).map_or(DVec3::ZERO, |p| p.transform_point(LIP));
+        let chassis = world.pose(self.frame.bodies.chassis);
+        Reading {
+            rpm,
+            teeth,
+            lag: self.kept.operator.lead().map_or(0.0, |l| (l - teeth).length()),
+            at: chassis.map_or(DVec3::ZERO, |p| p.position),
+            tilt: chassis.map_or(0.0, |p| libm::acos((p.rotation * DVec3::Y).y.clamp(-1.0, 1.0))),
+            stroke: pump.map_or(0.0, |p| p.stroke()),
+            bar: pump.map_or(0.0, |p| p.rise().value() / 1e5),
+            flow: pump.map_or(0.0, |p| p.flow().value() * 6e4),
+            torque: pump.map_or(0.0, |p| p.torque().value()),
+            angles: self.angles(world),
+            rams: self.oil.forces(),
+            unsolved: c.failures + c.unconverged,
+        }
+    }
+
+    /// The tracks' share of the levers: toward `x` along the trench, straight along it; both nought once it stands
+    /// there. Its speed and turning rate, m/s and rad/s.
+    fn travel(&mut self, world: &World, x: f64) -> Option<(f64, f64)> {
+        let pose = world.pose(self.frame.bodies.chassis)?;
+        let miss = x - pose.position.x;
+        let [near, far] = THERE;
+        self.kept.travels = miss.abs() > if self.kept.travels { near } else { far };
+        if !self.kept.travels {
+            return None;
+        }
+        let ahead = pose.rotation * DVec3::X;
+        let yaw = (-wrapped(libm::atan2(-ahead.z, ahead.x)) * CLOSE).clamp(-TURN, TURN);
+        Some(((miss * CLOSE).clamp(-TRAVEL, TRAVEL), yaw))
+    }
+
+    /// The levers' flows for the joints' rates, `asked`, and the tracks', `travel`.
+    fn levers(&mut self, asked: &Asked, travel: Option<(f64, f64)>) {
+        let [slew, ..] = asked.rates;
+        let [boom, stick, bucket] = asked.rods;
+        // Each ram's flow goes in at the end that moves it: the cap's whole bore out, the ring around the rod in.
+        let flow = |v: f64, k: usize, count: f64| {
+            let Some(act) = self.frame.rams.get(k) else { return 0.0 };
+            let crate::scenes::machine::Drive::Cylinder { bore, rod, .. } = act.drive else { return 0.0 };
+            let quarter = 0.25 * core::f64::consts::PI;
+            count * v * quarter * if v > 0.0 { bore * bore } else { bore * bore - rod * rod }
+        };
+        let gauge = SPEC.gauge;
+        // The belt under a track at `z` runs back at the hull's speed there, `v + ω z`; the sprocket turns against it.
+        let track = |z: f64| travel.map_or(0.0, |(v, w)| -(v + w * z) / SPEC.radius);
+        let flows = [
+            slew_flow(slew),
+            flow(boom, 0, 2.0),
+            flow(stick, 2, 1.0),
+            flow(bucket, 3, 1.0),
+            travel_flow(track(-gauge)),
+            travel_flow(track(gauge)),
+        ];
+        self.oil.ask(flows);
+        for side in 0..2 {
+            let brake = if travel.is_some() { 0.0 } else { BRAKE };
+            self.kept.tracks.brake(side, NewtonMeters::new(brake));
+        }
+    }
+
+    /// The engine's step, the network's solve and every drive on its joint.
+    fn power(&mut self, world: &mut World) {
+        let h = world.settings().step.value();
+        let _ = work(world, (&mut self.oil.coupled, &mut self.kept.engine), self.frame.crank, h);
+    }
+}
+
+impl Carrier for Digger {
+    fn prepare(&mut self, world: &mut World, ground: &Ground, x: f64) {
+        self.kept.tracks.prepare(world, ground);
+        let h = world.settings().step.value();
+        let Some(seen) = self.seen(world) else { return };
+        let hands = self.gauge.lock().unwrap_or_else(PoisonError::into_inner).hands;
+        if let Some(hands) = hands {
+            let asked = self.kept.operator.by_hand(&seen, hands.arm, h);
+            let [ahead, left] = hands.tracks.map(|t| t.clamp(-1.0, 1.0));
+            let travel = (ahead != 0.0 || left != 0.0).then_some((ahead * TRAVEL, left * TURN));
+            self.levers(&asked, travel);
+            self.power(world);
+            return;
+        }
+        let travel = if self.kept.tracks.down() { self.travel(world, x) } else { None };
+        // He moves the arm once the machine stands on its tracks. While it travels he leaves its levers alone, so the
+        // arm goes along with it, and takes the teeth up again from where they are when it stands.
+        let (to, speed, leg) = self.kept.target;
+        let asked = if travel.is_some() {
+            self.kept.operator.by_hand(&seen, [0.0; 4], h)
+        } else {
+            let speed = if self.kept.tracks.down() { speed } else { 0.0 };
+            self.kept.operator.work(&seen, (to, speed, leg), h)
+        };
+        self.levers(&asked, travel);
+        self.power(world);
+    }
+
+    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+        self.kept.tracks.commits(world, ground, out);
+        let h = world.settings().step.value();
+        self.oil.coupled.settle(world, h);
+        self.oil.coupled.commit();
+        let reading = self.read(world);
+        self.gauge.lock().unwrap_or_else(PoisonError::into_inner).reading = reading;
+    }
+
+    fn describe(&self) -> String {
+        let r = self.gauge.lock().unwrap_or_else(PoisonError::into_inner).reading.clone();
+        let [slew, boom, stick, bucket] = r.angles.map(f64::to_degrees);
+        let rams: Vec<String> = r.rams.iter().map(|f| format!("{:.0}", f / 1e3)).collect();
+        let (t, at) = (r.teeth, r.at);
+        format!(
+            "teeth {:.2} {:.2} {:.2} lag {:.2}, chassis {:.2} {:.3} {:.2} tilt {:.2} deg, {:.0} rpm, pump {:.0} bar {:.0} L/min {:.0} N m, slew {slew:.1} boom {boom:.1} stick {stick:.1} bucket \
+             {bucket:.1} deg, rams {} kN, {} unsolved",
+            t.x,
+            t.y,
+            t.z,
+            r.lag,
+            at.x,
+            at.y,
+            at.z,
+            r.tilt.to_degrees(),
+            r.rpm,
+            r.bar,
+            r.flow,
+            r.torque,
+            rams.join(" "),
+            r.unsolved
+        )
+    }
+
+    fn holds(&self) -> Option<BodyId> {
+        Some(self.frame.bodies.house)
+    }
+
+    fn work(&mut self, target: DVec3, speed: f64, leg: u32) -> bool {
+        let leg = match leg {
+            0 | 1 => Leg::Enter,
+            2 => Leg::Dig,
+            _ if leg >= POURING => Leg::Tip,
+            _ => Leg::Carry,
+        };
+        self.kept.target = (target, speed, leg);
+        true
+    }
+
+    fn open(&self, world: &World) -> bool {
+        world.pose(self.frame.bodies.bucket).is_some_and(|p| (p.rotation * DVec3::Y).y < RUNS)
+    }
+
+    fn reach(&self) -> f64 {
+        REACH
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        let net = self.oil.coupled.net.save().map_err(|e| format!("saving a digger's network: {e}"))?;
+        let groups = self.oil.coupled.save_groups().map_err(|e| format!("saving a digger's port groups: {e}"))?;
+        part::write(&(&self.kept, net, groups), "a digger")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (kept, net, groups): (Kept, Vec<u8>, Vec<u8>) = part::read(bytes, "a digger")?;
+        self.oil.coupled.net.load(&net).map_err(|e| format!("reading a digger's network: {e}"))?;
+        self.oil.coupled.load_groups(&groups).map_err(|e| format!("reading a digger's port groups: {e}"))?;
+        self.kept = kept;
+        Ok(())
+    }
+
+    fn hash(&self, h: &mut Hasher) {
+        for v in self.kept.operator.lead().unwrap_or(DVec3::ZERO).to_array() {
+            h.f64(v);
+        }
+        h.u64(u64::from(self.kept.travels));
+        for f in self.oil.forces() {
+            h.f64(f);
+        }
+    }
+}
+
+/// One digger on the trench along `line` of `map`, numbered `id`, as a terrain machine; its instruments, and its frame.
+pub(super) fn digger(world: &mut World, map: &MacroMap, (id, line): (u32, f64)) -> Option<(Excavator, Gauge, Frame)> {
+    let mut seen = None;
+    let dig = wielded(world, (id, line, BUCKET_MASS), |world, bucket| {
+        let (d, body) = Digger::new(world, map, (id, line), bucket)?;
+        seen = Some((Arc::clone(&d.gauge), d.frame.clone()));
+        Some((Box::new(d), body))
+    })?;
+    let (gauge, frame) = seen?;
+    Some((dig, gauge, frame))
+}

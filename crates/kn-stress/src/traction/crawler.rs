@@ -123,10 +123,7 @@ impl Undercarriage {
 
     /// Sets each sprocket's motor toward the hull's `speed` along its heading, m/s, and its `yaw` rate, rad/s.
     pub fn steer(&self, world: &mut World, speed: f64, yaw: f64) {
-        for (hub, z) in self.hubs.iter().zip([-self.spec.gauge, self.spec.gauge]) {
-            // The belt under a track at `z` runs back at the hull's speed there, `v + ω z`; the sprocket turns
-            // against it.
-            let rate = -(speed + yaw * z) / self.spec.radius;
+        for (hub, rate) in self.hubs.iter().zip(self.rates(speed, yaw)) {
             let drive = Drive::Torque {
                 torque: NewtonMeters::new(self.spec.motor * rate),
                 damping: NewtonMeterSecondsPerRadian::new(self.spec.motor),
@@ -135,10 +132,31 @@ impl Undercarriage {
         }
     }
 
+    /// The sprockets' rates, rad/s, left then right, for the hull's `speed` along its heading, m/s, and its `yaw` rate,
+    /// rad/s: the belt under a track at `z` runs back at the hull's speed there, `v + ω z`, and the sprocket turns
+    /// against it.
+    #[must_use]
+    pub fn rates(&self, speed: f64, yaw: f64) -> [f64; 2] {
+        [-self.spec.gauge, self.spec.gauge].map(|z| -(speed + yaw * z) / self.spec.radius)
+    }
+
     /// The tracks, left (−z) then right.
     #[must_use]
     pub fn tracks(&self) -> &[GroundTrack] {
         &self.tracks
+    }
+
+    /// The sprockets' hinges under the hull, left (−z) then right, for a machine that drives them itself.
+    #[must_use]
+    pub fn hubs(&self) -> &[JointId] {
+        &self.hubs
+    }
+
+    /// Track `side`'s parking brake, at `torque` on its sprocket from the next step on.
+    pub fn brake(&mut self, side: usize, torque: NewtonMeters) {
+        if let Some(track) = self.tracks.get_mut(side) {
+            track.track_mut().set_brake(torque);
+        }
     }
 
     /// Track `side`'s sprocket let go by its motor and held by `torque`: a track off its wheels, wedged under its

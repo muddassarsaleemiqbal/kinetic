@@ -18,6 +18,8 @@ use super::drive::Wheel;
 use super::hitch::{CENTRE, Hitch, PLOUGH};
 use super::scene::{Gauge, Reading};
 use crate::Hasher;
+use crate::machines::field::FINAL;
+use crate::machines::powertrain::{Gears, Powertrain, loaded, saved};
 use crate::save::part;
 use crate::terrain::Machine;
 use crate::terrain::tillage::{LOCK, Path, WORKED};
@@ -85,6 +87,9 @@ pub struct Tractor {
     /// Whether it is on a straight with its plough in, and the plough's draft over the last step, N.
     pub(super) working: bool,
     pub(super) draft: f64,
+    /// Its engine and driveline, saved on their own; where it has none, a stiff motor in each hub drives it.
+    #[serde(skip)]
+    pub(super) power: Option<Powertrain>,
     #[serde(skip)]
     pub(super) gauge: Arc<Gauge>,
 }
@@ -181,8 +186,22 @@ impl Tractor {
             time: 0.0,
             working: false,
             draft: 0.0,
+            power: None,
             gauge,
         })
+    }
+
+    /// The same tractor driven by its own engine through a converter, a powershift box, its rear axle and its
+    /// mechanical front drive: at its ploughing speed in the box's fifth group and middle range, the engine at about
+    /// 1,900 rpm; the front axle geared for its smaller wheels to lead the rear by 2 %, as makers gear it so that it pulls
+    /// (an estimate within their 1 to 4 %).
+    pub(crate) fn powered(self, world: &mut World, group: u32) -> Option<Self> {
+        let hubs: Vec<JointId> = self.wheels.iter().map(|w| w.hub).collect();
+        let radii = [self.wheels.first()?.radius, self.wheels.get(2)?.radius];
+        let finals = [FINAL, FINAL * radii[1] / radii[0] / 1.02];
+        let gears = Gears { gear: (4, 1), finals, radii, locked: true };
+        let power = Powertrain::new(world, (self.frame, group), hubs.try_into().ok()?, gears, 0.0)?;
+        Some(Self { power: Some(power), ..self })
     }
 }
 
@@ -206,6 +225,9 @@ impl Machine for Tractor {
     }
 
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+        if let Some(p) = &mut self.power {
+            p.after(world);
+        }
         self.draft = self.tines.iter().map(|t| t.draft(world).value()).sum();
         for tine in &mut self.tines {
             out.extend(tine.commits(world, ground));
@@ -242,12 +264,13 @@ impl Machine for Tractor {
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
-        part::write(self, "a tractor")
+        part::write(&(self, saved(self.power.as_ref())?), "a tractor")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
         let gauge = Arc::clone(&self.gauge);
-        *self = Self { gauge, ..part::read(bytes, "a tractor")? };
+        let (kept, power): (Self, Option<Vec<u8>>) = part::read(bytes, "a tractor")?;
+        *self = Self { gauge, power: loaded(self.power.take(), power)?, ..kept };
         Ok(())
     }
 
@@ -268,6 +291,7 @@ impl Tractor {
             at: pose.position,
             speed: v.dot(ahead),
             draft: self.draft,
+            power: self.power.as_ref().map(|p| p.read(world)),
             working: self.working,
             raised: self.hitch.raised(world),
             lift: self.hitch.push(world),

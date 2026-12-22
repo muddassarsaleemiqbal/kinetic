@@ -14,6 +14,7 @@ mod linear;
 mod motor;
 mod pump;
 mod sectional;
+mod sensing;
 
 /// `true` if `got` is within `tolerance` (a fraction) of `want`.
 fn close(got: f64, want: f64, tolerance: f64) -> bool {

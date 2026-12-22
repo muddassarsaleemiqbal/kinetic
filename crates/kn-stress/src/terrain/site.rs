@@ -343,6 +343,12 @@ impl Works {
         self.machines.iter().filter_map(|m| m.trace()).collect()
     }
 
+    /// The soil its machines carry, kg.
+    #[must_use]
+    pub fn carried(&self) -> f64 {
+        self.machines.iter().map(|m| m.carried().mass().value()).sum()
+    }
+
     /// The soil the bank has lost so far, in ticks.
     #[must_use]
     pub fn dug(&self) -> u64 {

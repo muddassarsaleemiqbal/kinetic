@@ -55,12 +55,14 @@ const AHEAD: f64 = 4.0;
 pub(crate) const STAND: f64 = SEGMENT + AHEAD;
 /// The bucket's mouth as a circular opening for Beverloo's law: 0.8 m across (`docs/decisions.md` §137).
 const MOUTH: f64 = 0.8;
+/// The leg a pass pours on, once its bucket is over where it tips (leg 4 brings it there).
+pub(crate) const POURING: u32 = 5;
 /// The rows' caps: far above any draft or load, so the drives are ideal.
 const DRIVE: f64 = 1e8;
 
 /// The bucket: a 1 m by 0.6 m by 1 m steel box; its lip along the front face's bottom edge.
 const BUCKET: DVec3 = DVec3::new(1.0, 0.6, 1.0);
-const LIP: DVec3 = DVec3::new(0.5, -0.3, 0.0);
+pub(crate) const LIP: DVec3 = DVec3::new(0.5, -0.3, 0.0);
 
 /// One excavator.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -69,8 +71,8 @@ pub(crate) struct Excavator {
     line: f64,
     bucket: Bucket,
     body: BodyId,
-    /// The bucket's drive rows: x, y, z, then turning about x, y, z.
-    drive: [ExternalRowId; 6],
+    /// The bucket's drive rows: x, y, z, then turning about x, y, z; none under a carrier that moves it itself.
+    drive: Option<[ExternalRowId; 6]>,
     /// What carries it.
     #[serde(skip, default = "nothing")]
     carrier: Box<dyn Carrier>,
@@ -137,7 +139,7 @@ impl Excavator {
 
     /// Sets the bucket's drive rows to move its lip toward `target` at up to `speed`, square.
     fn drive(&mut self, world: &mut World, target: DVec3, speed: f64) -> bool {
-        let Some(pose) = world.pose(self.body) else { return false };
+        let (Some(pose), Some(drive)) = (world.pose(self.body), self.drive) else { return false };
         let lip = pose.transform_point(LIP);
         let h = world.settings().step.value();
         let to = target - lip;
@@ -151,7 +153,7 @@ impl Excavator {
             .map_or((DVec3::ZERO, DVec3::ZERO), |(c, (lin, ang))| (lin + ang.cross(pose.position - c.position), ang));
         let axes = [DVec3::X, DVec3::Y, DVec3::Z];
         let mut ok = true;
-        for (i, (row, axis)) in self.drive.iter().zip(axes.iter().chain(&axes)).enumerate() {
+        for (i, (row, axis)) in drive.iter().zip(axes.iter().chain(&axes)).enumerate() {
             let (force, moment, rate) = if i < 3 {
                 (*axis, DVec3::ZERO, (v - held).dot(*axis))
             } else {
@@ -187,7 +189,7 @@ impl Machine for Excavator {
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
         let lip = world.pose(self.body).map(|p| p.transform_point(LIP));
         if let (Some((target, speed)), Some(lip)) = (self.target(), lip) {
-            let pouring = self.leg >= 5;
+            let pouring = self.leg >= POURING;
             if !pouring && (target - lip).length() < self.carrier.reach() {
                 self.leg += 1;
                 if self.leg == 4 {
@@ -195,8 +197,12 @@ impl Machine for Excavator {
                 }
             }
             let (target, speed) = self.target().unwrap_or((target, speed));
-            let _ = self.drive(world, target, speed);
-        } else if let Some(lip) = lip {
+            if !self.carrier.work(target, speed, self.leg) {
+                let _ = self.drive(world, target, speed);
+            }
+        } else if let Some(lip) = lip
+            && !self.carrier.work(lip, 0.0, POURING - 1)
+        {
             let _ = self.drive(world, lip, 0.0);
         }
         self.carrier.prepare(world, ground, self.face() + AHEAD);
@@ -210,9 +216,9 @@ impl Machine for Excavator {
             .target()
             .zip(world.pose(self.body))
             .is_some_and(|((t, _), p)| (t - p.transform_point(LIP)).length() < self.carrier.reach());
-        if self.leg >= 4 && (self.leg > 4 || reached) {
-            self.leg = 5;
-            let ticks = self.pour_ticks(world);
+        if self.leg >= POURING - 1 && (self.leg >= POURING || reached) {
+            self.leg = POURING;
+            let ticks = if self.carrier.open(world) { self.pour_ticks(world) } else { 0 };
             if self.into {
                 let mut soil = self.bucket.tip(world, ticks);
                 let _ = self.tipped.absorb(&mut soil);
@@ -239,7 +245,8 @@ impl Machine for Excavator {
     }
 
     fn describe(&self) -> String {
-        format!("pass {} leg {} load {:.0} kg", self.pass, self.leg, self.bucket.load().soil().mass().value())
+        let load = self.bucket.load().soil().mass().value();
+        format!("pass {} leg {} load {load:.0} kg {}", self.pass, self.leg, self.carrier.describe())
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
@@ -275,7 +282,7 @@ pub(super) fn excavator(world: &mut World, id: u32, line: f64) -> Option<Excavat
     let (body, bucket, at) = bucket(world, id, line, None)?;
     let drive = rows(world, (body, at), None)?;
     let carrier = Box::new(Ideal::new(world, line)?);
-    Some(Excavator::new(line, (bucket, body, drive), carrier))
+    Some(Excavator::new(line, (bucket, body, Some(drive)), carrier))
 }
 
 /// One excavator on the trench along `line`, numbered `id`, its bucket `mass` kg, on the carrier `carrier` builds,
@@ -290,11 +297,33 @@ pub(crate) fn carried(
     let mut carrier = carrier(world)?;
     let drive = rows(world, (body, at), carrier.holds())?;
     carrier.carry(body, drive);
-    Some(Excavator::new(line, (bucket, body, drive), carrier))
+    Some(Excavator::new(line, (bucket, body, Some(drive)), carrier))
+}
+
+/// One excavator on the trench along `line`, numbered `id`, whose carrier moves its bucket itself: `carrier` builds
+/// it, given the bucket's builder (its pose to its body, `mass` kg).
+pub(crate) fn wielded(
+    world: &mut World,
+    (id, line, mass): (u32, f64, f64),
+    carrier: impl FnOnce(&mut World, &dyn Fn(&mut World, Pose) -> Option<BodyId>) -> Option<(Box<dyn Carrier>, BodyId)>,
+) -> Option<Excavator> {
+    let make = |world: &mut World, pose: Pose| shell(world, pose, Some(mass));
+    let (carrier, body) = carrier(world, &make)?;
+    let bucket = lip(world, body, id)?;
+    Some(Excavator::new(line, (bucket, body, None), carrier))
+}
+
+/// Where the first pass's lip starts, above the pit behind the trench along `line`.
+pub(crate) fn start(line: f64) -> DVec3 {
+    DVec3::new(-0.5, SWING, line - 0.5)
 }
 
 impl Excavator {
-    fn new(line: f64, (bucket, body, drive): (Bucket, BodyId, [ExternalRowId; 6]), carrier: Box<dyn Carrier>) -> Self {
+    fn new(
+        line: f64,
+        (bucket, body, drive): (Bucket, BodyId, Option<[ExternalRowId; 6]>),
+        carrier: Box<dyn Carrier>,
+    ) -> Self {
         let (ready, into, tipped) = (false, false, Ledger::default());
         Self { line, bucket, body, drive, carrier, pass: 0, leg: 0, spare: 0.0, ready, into, tipped }
     }
@@ -303,21 +332,29 @@ impl Excavator {
 /// The bucket at its start above the pit behind the trench along `line`, its tool numbered `id`, of `mass` kg (a solid
 /// steel box where `None`); with where its centre starts.
 fn bucket(world: &mut World, id: u32, line: f64, mass: Option<f64>) -> Option<(BodyId, Bucket, DVec3)> {
-    let lip = DVec3::new(-0.5, SWING, line - 0.5);
+    let at = start(line) - LIP;
+    let body = shell(world, Pose::at(at), mass)?;
+    Some((body, lip(world, body, id)?, at))
+}
+
+/// The bucket's box at `pose`, `mass` kg, or solid steel where `None`.
+fn shell(world: &mut World, pose: Pose, mass: Option<f64>) -> Option<BodyId> {
     let shape = Shape::cuboid(BUCKET);
-    let at = lip - LIP;
-    let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at));
+    let mut desc = BodyDesc::dynamic(shape, Material::STEEL, pose);
     if let Some(m) = mass {
         let (l, h, w) = (BUCKET.x, BUCKET.y, BUCKET.z);
         let inertia = [m * (h * h + w * w) / 12.0, m * (l * l + w * w) / 12.0, m * (l * l + h * h) / 12.0];
         let inertia = inertia.map(KilogramMetersSquared::new);
         desc = desc.with_mass(MassProperties { mass: Kilograms::new(m), inertia, volume: shape.volume() });
     }
-    let body = world.add_body(&desc).ok()?;
+    world.add_body(&desc).ok()
+}
+
+/// The cutting lip and the load of the bucket `body`, numbered `id`.
+fn lip(world: &mut World, body: BodyId, id: u32) -> Option<Bucket> {
     let ends = [LIP - DVec3::Z * 0.5, LIP + DVec3::Z * 0.5];
     let floor = (DVec3::new(0.0, -0.3, 0.0), Meters::new(1.0), Meters::new(1.0));
-    let bucket = Bucket::new(world, (body, id), ends, Radians::new(60f64.to_radians()), floor).ok()?;
-    Some((body, bucket, at))
+    Bucket::new(world, (body, id), ends, Radians::new(60f64.to_radians()), floor).ok()
 }
 
 /// The bucket's six drive rows through `at`, against `holder` where it has one and the world where not.
@@ -366,10 +403,24 @@ pub(crate) trait Carrier: Send + Sync {
     fn arm(&mut self, to: DVec3, speed: f64, h: f64) -> DVec3 {
         to.normalize_or_zero() * speed.min(to.length() / h)
     }
+    /// Moves the bucket itself toward having its lip at `target`, at up to `speed`, on leg `leg` of the pass (0 and 1 to
+    /// its start, 2 through the bank, 3 up, 4 over where it tips, [`POURING`] there); false where the bucket's drive
+    /// rows are to do it.
+    fn work(&mut self, _target: DVec3, _speed: f64, _leg: u32) -> bool {
+        false
+    }
+    /// Whether the bucket is open enough for its soil to fall out, once over where it tips.
+    fn open(&self, _world: &World) -> bool {
+        true
+    }
     /// How near its target, m, the bucket's lip counts as there: a micrometre on an ideal carrier that stands still,
     /// where the drives put it there exactly.
     fn reach(&self) -> f64 {
         1e-6
+    }
+    /// What it is doing, for a person reading the bench.
+    fn describe(&self) -> String {
+        String::new()
     }
     /// Its state as bytes ([`Machine::save_state`]).
     ///

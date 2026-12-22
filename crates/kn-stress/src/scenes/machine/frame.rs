@@ -250,7 +250,7 @@ fn head_sheaves(
 /// both along `pin`, a planar linkage's loop closed with five rows, three of them dependent (out of the linkage's
 /// plane, already held by its hinges), which the dense solve found and dropped each substep; with the rod's eye a ball
 /// it closes with three, none dependent (the parent's decision, decisions §32).
-pub(super) fn pinned(
+pub(crate) fn pinned(
     rig: &mut Rig<'_>,
     acts: &mut Vec<Act>,
     (parent, child): (BodyId, BodyId),

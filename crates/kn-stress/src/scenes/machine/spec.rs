@@ -4,7 +4,7 @@ use kn_physics::JointId;
 
 /// An actuator's kind and size.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Drive {
+pub(crate) enum Drive {
     /// A cylinder on a slider: bore, rod diameter and stroke, m.
     Cylinder {
         /// Bore.
@@ -23,23 +23,23 @@ pub(super) enum Drive {
 
 /// An actuator: its joint, its drive, and how far its hoses run.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Act {
+pub(crate) struct Act {
     /// The joint it drives.
-    pub(super) joint: JointId,
+    pub(crate) joint: JointId,
     /// What drives it.
-    pub(super) drive: Drive,
+    pub(crate) drive: Drive,
     /// Its hoses' length, m.
-    pub(super) hose: f64,
+    pub(crate) hose: f64,
 }
 
 impl Act {
     /// A cylinder.
-    pub(super) fn cylinder(joint: JointId, bore: f64, rod: f64, stroke: f64, hose: f64) -> Self {
+    pub(crate) fn cylinder(joint: JointId, bore: f64, rod: f64, stroke: f64, hose: f64) -> Self {
         Self { joint, drive: Drive::Cylinder { bore, rod, stroke }, hose }
     }
 
     /// A motor.
-    pub(super) fn motor(joint: JointId, cc: f64, hose: f64) -> Self {
+    pub(crate) fn motor(joint: JointId, cc: f64, hose: f64) -> Self {
         Self { joint, drive: Drive::Motor { cc }, hose }
     }
 }

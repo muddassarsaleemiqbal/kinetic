@@ -29,7 +29,7 @@ pub(crate) const HULL: DVec3 = DVec3::new(4.5, 1.2, 2.9);
 /// triple grousers 26 mm tall at 0.19 m pitch: about 45 kPa under the 20 t, as a 20 t excavator on 600 mm shoes
 /// carries 40-50 kPa (Wong, *Theory of Ground Vehicles*, 4th ed., 2008, ch. 5). Its sprocket of 0.35 m pitch radius
 /// at the rear; the stations 0.3 m under the carrier's bottom.
-pub(in crate::traction) const SPEC: Spec = Spec {
+pub(crate) const SPEC: Spec = Spec {
     stations: 9,
     run: 3.65,
     radius: 0.35,

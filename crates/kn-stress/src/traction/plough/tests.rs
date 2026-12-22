@@ -42,10 +42,38 @@ fn c4_a_tractor_pulls_its_plough_steadily_against_its_draft() {
 }
 
 /// A tractor saved as it is let down goes on bit for bit from its save, read back into one never stepped: its tyres on
-/// the ground, its steering, its hitch and its plough.
+/// the ground, its steering, its hitch and its plough, its engine and its driveline.
 #[test]
 fn c4_a_tractor_goes_on_bit_for_bit_from_a_save() {
-    let site = || Scene::with(1, &[0]).unwrap().site;
+    let site = || Scene::powered(1, &[0]).unwrap().site;
     let r = crate::save::go_on(site(), site(), 6, 6).unwrap();
     assert_eq!(r.after[0], r.after[1], "{r:?}");
+}
+
+/// A tractor ploughs at its speed on its own engine. The power falls at each step as it must: from the turbine through the
+/// box's open packs to the axles, and from the axles through its tyres' slip and their ruts to the plough, where a
+/// four-wheel-drive tractor in soft tilled soil leaves 50 to 75 % (F. M. Zoz and R. D. Grisso, *Traction and Tractor
+/// Performance*, ASAE Distinguished Lecture 27, 2003).
+#[test]
+fn c4_a_tractor_ploughs_on_its_own_engine() {
+    let mut scene = Scene::powered(1, &[0]).unwrap();
+    let (mut n, mut speed, mut sums) = (0.0, 0.0, [0.0; 3]);
+    for f in 0..870 {
+        let _ = scene.frame();
+        let r = scene.readings().remove(0);
+        if f >= 780 {
+            assert!(r.working && r.slip.iter().all(|s| *s > 0.0 && *s < 0.15), "{r:?}");
+            let [into, out] = r.power.unwrap().powers();
+            n += 1.0;
+            speed += r.speed;
+            for (s, p) in sums.iter_mut().zip([into, out, r.draft * r.speed]) {
+                *s += p;
+            }
+        }
+    }
+    let [into, axles, plough] = sums.map(|s| s / n);
+    eprintln!("speed {} m/s, {into} W into the box, {axles} W at the axles, {plough} W on the plough", speed / n);
+    assert!((speed / n - SPEED).abs() < 0.02 * SPEED, "{} m/s", speed / n);
+    assert!((0.85..1.0).contains(&(axles / into)), "{axles} of {into} W");
+    assert!((0.5..0.75).contains(&(plough / axles)), "{plough} of {axles} W");
 }

@@ -85,6 +85,56 @@ pub fn four_five(governor: Option<Governor>) -> Option<EngineSpec> {
     })
 }
 
+/// A 10.4 L six for a 40 t dozer, about 250 kW at 1,900 rpm (the class of makers' 40 t crawlers): MECH-05's four made
+/// larger by similarity (Heywood, *Internal Combustion Engine Fundamentals*, 2nd ed., 2018, §2.13: at one piston speed
+/// and mean pressure, similar engines run alike). Every length is 1.155 times the four's, with half as many cylinders
+/// again; so its volumes and its fuel are 2.31 times the four's, and its air, at 1/1.155 the speed, twice.
+#[must_use]
+pub fn ten_four(governor: Option<Governor>) -> Option<EngineSpec> {
+    const LENGTH: f64 = 1.155;
+    let four = four_five(governor)?;
+    let geometry = Geometry::new(
+        Meters::new(0.108 * LENGTH),
+        Meters::new(0.123 * LENGTH),
+        Meters::new(0.203 * LENGTH),
+        17.0,
+        6,
+        Cycle::FourStroke,
+    )
+    .ok()?;
+    let cylinder = LENGTH * LENGTH * LENGTH;
+    let (all, air) = (1.5 * cylinder, 1.5 * LENGTH * LENGTH);
+    let wheel = 0.053 * libm::sqrt(air);
+    let turbo = four.air.turbo.map(|t| Turbo {
+        compressor: Compressor::typical(wheel),
+        turbine: Turbine {
+            diameter: t.turbine.diameter * libm::sqrt(air),
+            area: t.turbine.area * air,
+            wastegate: t.turbine.wastegate * air,
+            ..t.turbine
+        },
+        rotor: Rotor::scaled(wheel),
+    });
+    Some(EngineSpec {
+        geometry,
+        air: AirPath {
+            filter: four.air.filter / kn_math::det::pow(air, 1.75),
+            turbo,
+            intercooler_loss: four.air.intercooler_loss / (air * air),
+            boost_volume: four.air.boost_volume * all,
+            intake_volume: four.air.intake_volume * all,
+            exhaust_volume: four.air.exhaust_volume * all,
+            ..four.air
+        },
+        pump: OilPump::sized(4.0e5, 1900.0 * PI / 30.0, 5.0e5),
+        reciprocating: four.reciprocating * cylinder,
+        inertia: four.inertia * all * LENGTH * LENGTH,
+        leak: four.leak * air,
+        injection: Injection { soc: four.injection.soc, ..Injection::common_rail(0.100e-3 * cylinder) },
+        ..four
+    })
+}
+
 /// MECH-06's genset engine: a 3.6 L turbocharged, charge-cooled four (98 × 120 mm) built for load acceptance
 /// (`kn-engine/src/engine/genset.rs`; `docs/decisions.md` §244, §248), isochronous at 1,500 rpm, or on `droop`.
 #[must_use]

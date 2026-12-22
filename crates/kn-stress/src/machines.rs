@@ -15,6 +15,8 @@
 //! - [`field`]: DT-04 on soil: the tractor ploughing loam on its tyres through a mounted plough's hitch.
 //! - [`split`]: DT-05 on tyres: an axle on a split-μ road through each kind of differential (bench 4's second station).
 //! - [`pto`]: bench 4's PTO station: DT-07's PTO, shear bolt and baler behind the 4.5 L diesel on its governor.
+//! - [`digger`]: a 20 t excavator worked by its engine, pump, valves and rams, digging T1's trench.
+//! - [`powertrain`]: an engine, converter, box and two axles to put in a vehicle in place of motors in its hubs.
 //! - [`tractor`]: bench 4's powershift stepping under load behind the 4.5 L diesel on an inertia dyno ([`stand`],
 //!   [`unit`]).
 //! - [`scenes`]: the monster scenes M1, M3, M4 and M5, timed against their budgets; M4's machines on the ground and M5's
@@ -24,9 +26,12 @@ pub mod axle;
 pub mod cells;
 pub mod cold;
 pub mod crank;
+pub mod digger;
 pub mod farm;
 pub mod field;
+pub mod hydrostat;
 pub mod mounted;
+pub mod powertrain;
 pub mod pto;
 pub mod scenes;
 pub mod specs;
