@@ -22,7 +22,7 @@ use super::parse::{Designation, Prefix};
 use crate::brush::{Axis, Savkoor, static_friction};
 use crate::gas::{Bead, VerticalSpring};
 use crate::load::{GILLESPIE_SPEED, LoadLaw, RollingResistance};
-use crate::patch::Construction;
+use crate::patch::{Construction, Crown};
 use crate::thermal::GripWindow;
 
 /// The speed the classes' peak frictions are measured at: 64 km/h, 40 mph.
@@ -284,6 +284,17 @@ fn placard(class: Class, d: &Designation, fast: bool) -> f64 {
 const TRA: [(f64, f64, u8, u8, f64); 2] = [(6.00, 6.0, 6, 0, 1750.0 * 0.453_592_37), (23.5, 25.0, 0, 2, 10_900.0)];
 
 impl Generated {
+    /// Its crown: a radial's belt holds its cross-section at about its width, the middle of `tyres.md` §2.2's 0.5 to 1.5; a
+    /// bias tyre's is as round as its cavity, half of it.
+    #[must_use]
+    pub const fn crown(&self) -> Crown {
+        let share = match self.construction {
+            Construction::Radial => 1.0,
+            Construction::Bias => 0.5,
+        };
+        Crown { free_radius: self.free, crown_radius: Meters::new(share * self.width.value()), tread_width: self.tread }
+    }
+
     /// The tyre a designation describes, as its own class says, or as `class`.
     #[must_use]
     pub fn from(d: &Designation, class: Option<Class>) -> Option<Self> {

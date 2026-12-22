@@ -7,6 +7,6 @@ mod tests;
 mod wear;
 mod window;
 
-pub use network::{Heat, Surroundings, Temperatures, ThermalNetwork};
+pub use network::{AIR_HEAT, Heat, Surroundings, Temperatures, ThermalNetwork};
 pub use wear::{ABRADABILITY, LEGAL_DEPTH, Tread};
 pub use window::GripWindow;

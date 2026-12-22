@@ -24646,3 +24646,36 @@ rounds left out could still take is under 64 times that, two millionths of a jou
 **Effect.** Those steps take some 45 ms, a tenth of it. Blocks that settle are untouched.
 
 **Left.** The same steps still take 6 times an ordinary one's 7 ms; the rows that all but repeat one another are the speed phase's.
+
+## 745. What a tyre turns its wheel with, its worn shoulders, its water, and the brake that heats it (`tyres.md` §2.2, §2.3, §2.5, §3.1, §4.1) (2026-12-22)
+
+**Context.** The flat bench showed an aligning moment and the lab a steering feel, but the tyre in the world had none: its
+rows pushed at the patch's middle, whatever the tread did (§293 left it out). Let go in a bend, a steering wheel had
+only its kingpins' lean to bring it back. A leaning tyre stood on its middle, a tractor's was full of air, and no brake
+ever warmed one.
+
+**Decision.**
+
+- **The trail** (`Brush::trail`): the sideways row acts behind the patch's middle by the brush's `(a / 3) (1 − ψ)³ / (1 − ψ
+  + ψ² / 3)` at the last step's force, and on soil by where Janosi's shear comes in along the contact. It builds up as the
+  patch rolls. The bent carcass moves the load and the force along by `F_y / k_cy`, so braking in a bend fights the trail.
+- **The crown:** a leaning tyre's load comes in by its crown's own spread, and rolls it back up. The crown's radius is the
+  tyre's width for a radial and half of it for a bias tyre: the middle, and the round end, of the design's range.
+- **Nothing twice.** Acting off the middle, a leaning wheel's rows saw its rolling as slip: its thrust fell to a quarter.
+  The moments are taken off the wheel's own axle, since the camber's effect is the tread's already (`ε_γ = 1`). The turn
+  row had missed that all along. It took the road's normal for its axis and twisted a wheel leaning 4° by 51 N·m, where
+  the camber's own moment is 1.1; that one is now its drift.
+- **Shoulders:** each half of the tread wears by its share of the load. Worn to a cone it pulls as if it leaned by the
+  cone's angle, which is an estimate; the design has conicity come from uneven wear and gives no law.
+- **Water** (`Life::ballasted`): a share of the cavity full leaves the air less room, and keeps it cool. Its mass is its
+  wheel's body's, as the builder sets it.
+- **The rim** (`RimHeat`): a node of a heat network the tyre feels, and takes its heat from.
+
+Left out: the flatter pressure of a truck's belt, which would lengthen the trail under load, and the torus as the wheel's
+collider with other bodies.
+
+**Test.** Steered 0.5 to 2° the tyre turns back by 12 to 34 N·m, the brush's own to 0.3 %, and at 16° by 2. VH-02's car
+still needs the bicycle model's steer to 0.6 %, once the hand sum has the trail and the tread's bend round the curve,
+which is the same `C_α a / 3` seen from the other side. Leaning 4° it rolls back up by 62 N·m, as by hand. It wears 1.20
+and 1.78 mm on its two halves, 0.598 of it where 0.598 of the load is, and pulls 46 N after. A disc at 600 °C gives the
+tyre what the rim loses to a millionth, and takes its gas 55 K up.

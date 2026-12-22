@@ -8,7 +8,8 @@
 //! - **Heat** ([`ThermalNetwork`]): the tread's sliding work on hard ground (on soil the soil shears, not the rubber) and
 //!   the carcass's hysteresis, its rolling resistance's work and its radial damper's. The rows then read the carcass's
 //!   temperature for the rolling resistance, and the compound's grip window at the tread's ([`GripWindow`]).
-//! - **Wear** ([`Tread::loss`]): the sliding work over the tread's band, times the ground's abrasiveness.
+//! - **Wear** ([`Tread::loss`]): the sliding work over the tread's band, times the ground's abrasiveness. A leaning tyre
+//!   works its shoulder harder and wears it first, and worn to a cone it pulls toward its worn side as if it leaned there.
 //! - **Air** ([`bleed`]): permeation, and every hole as an orifice (ISO 6358-1:2013). Below its unseating pressure a
 //!   sideways load past its bead's hold unseats the tyre ([`Bead`]), and the open bead is a hole of its own. A bead
 //!   with little or no air on it, or off its seat, passes the wheel's torque only up to its friction ([`Bead::torque`]):
@@ -24,10 +25,10 @@ use kn_physics::World;
 use kn_tyre::gas::{BEAD_GAP, Bead, Cavity, RENT, bleed, burst_pressure};
 use kn_tyre::patch::half_length;
 use kn_tyre::size::Generated;
-use kn_tyre::thermal::{GripWindow, Heat, Surroundings, Temperatures, ThermalNetwork, Tread};
+use kn_tyre::thermal::{AIR_HEAT, GripWindow, Heat, Surroundings, Temperatures, ThermalNetwork, Tread};
 use kn_units::{
-    CubicMeters, Joules, Kelvin, Kilograms, Meters, MetersPerSecond, Newtons, Pascals, Radians, Seconds, SquareMeters,
-    Watts,
+    CubicMeters, Joules, Kelvin, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Radians,
+    Seconds, SquareMeters, Watts,
 };
 
 use super::Tyre;
@@ -36,6 +37,9 @@ use super::Tyre;
 const TICK: f64 = 1.0 / 60.0;
 /// The grip a tyre keeps with its rim on its sidewalls, and its rolling resistance over its own (`tyres.md` §3.1).
 const FLAT_GRIP: f64 = 0.5;
+/// Water's density and specific heat at 20 °C, kg/m³ and J/(kg K): a tyre's liquid keeps its air as cool.
+const WATER: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(998.2);
+const WATER_HEAT: f64 = 4_184.0;
 pub(super) const FLAT_ROLLING: f64 = 4.0;
 
 /// What stands round a tyre: the air, the road's surface and the rim its brake heats, and whether water stands on the
@@ -69,6 +73,9 @@ struct Done {
     worn: f64,
     /// The carcass's rolling resistance and damping, J.
     flexed: f64,
+    /// `worn` times how much more of its load the half toward `across` carried.
+    #[serde(default)]
+    leaning: f64,
 }
 
 /// A tyre's air, heat and tread.
@@ -90,6 +97,9 @@ pub struct Life {
     heat: Temperatures,
     window: GripWindow,
     tread: Tread,
+    /// How much deeper the tread's half toward `across` is than the other, m.
+    #[serde(default)]
+    lopsided: f64,
     around: Around,
     done: Done,
 }
@@ -115,8 +125,27 @@ impl Life {
             window,
             tread: Tread::new(size.tread_depth, abradability),
             around: Around::at(temperature),
+            lopsided: 0.0,
             done: Done::default(),
         }
+    }
+
+    /// The same tyre of `size` with a share `share` of it water or brine, as a tractor's is for its weight, filled again
+    /// to `gauge`: the less air it has left, the harder its spring as it is squeezed (`tyres.md` §3.1), and the water
+    /// keeps that air cool. The liquid's mass is its wheel's ([`Self::ballast`]).
+    #[must_use]
+    pub fn ballasted(mut self, size: &Generated, share: f64, gauge: Pascals) -> Self {
+        self.cavity = Cavity::of(size.free, size.rim, size.width, share);
+        self.mend(gauge);
+        let [.., gas] = &mut self.network.capacity;
+        *gas = self.air.value() * AIR_HEAT + self.cavity.ballast_mass(WATER).value() * WATER_HEAT;
+        self
+    }
+
+    /// The mass of the liquid in it at `density`.
+    #[must_use]
+    pub fn ballast(&self, density: KilogramsPerCubicMeter) -> Kilograms {
+        self.cavity.ballast_mass(density)
     }
 
     /// The same tyre with `tread` on it, worn or of another make.
@@ -171,6 +200,14 @@ impl Life {
         &self.around
     }
 
+    /// The heat it takes from its rim, through its beads and its air; less than nothing where it is the hotter.
+    #[must_use]
+    pub fn from_rim(&self) -> Watts {
+        let rim = self.around.rim.value();
+        let beads = self.network.carcass_rim * (rim - self.heat.carcass.value());
+        Watts::new(beads + self.network.gas_rim * (rim - self.heat.gas.value()))
+    }
+
     /// Its tread's surface, its carcass and its gas.
     #[must_use]
     pub const fn temperatures(&self) -> &Temperatures {
@@ -187,6 +224,19 @@ impl Life {
     #[must_use]
     pub const fn air(&self) -> Kilograms {
         self.air
+    }
+
+    /// How deep its tread is on the half away from `across` and on the half toward it.
+    #[must_use]
+    pub fn halves(&self) -> [Meters; 2] {
+        [-0.5, 0.5].map(|side| Meters::new((self.tread.depth.value() + side * self.lopsided).max(0.0)))
+    }
+
+    /// The angle of the cone a tread `tread` wide has worn to, radians, as a lean toward `across`: its lower half rolls on
+    /// a smaller radius.
+    pub(super) fn cone(&self, tread: Meters) -> f64 {
+        let half = 0.5 * tread.value();
+        if half > 0.0 { -self.lopsided / half } else { 0.0 }
     }
 
     /// Whether its bead has come off its rim.
@@ -215,7 +265,7 @@ impl Life {
     /// The heat, the wear and the leak of the work done since the last tick, on a tyre of `size` rolling at `speed`
     /// with a patch `half` long to its middle and its air in `volume`.
     fn tick(&mut self, size: &Generated, (speed, half): (f64, Meters), volume: CubicMeters) {
-        let Done { seconds, slid, worn, flexed } = core::mem::take(&mut self.done);
+        let Done { seconds, slid, worn, flexed, leaning } = core::mem::take(&mut self.done);
         let step = Seconds::new(seconds);
         let around = Surroundings {
             air: self.around.air,
@@ -227,7 +277,12 @@ impl Life {
             wet: self.around.wet,
         };
         let blister = self.window.wear(self.heat.surface);
-        self.tread = self.tread.worn(self.tread.loss(Joules::new(worn), 1.0, blister, (size.tread, size.free)));
+        let loss = |work: f64| self.tread.loss(Joules::new(work), 1.0, blister, (size.tread, size.free));
+        // Each half loses twice its share of the whole's.
+        let (whole, uneven) = (loss(worn), 2.0 * loss(leaning).value().copysign(leaning));
+        self.tread = self.tread.worn(whole);
+        let most = 2.0 * self.tread.depth.value();
+        self.lopsided = (self.lopsided - uneven).clamp(-most, most);
         let heat = Heat::of(Watts::new(slid / seconds), Watts::new(flexed / seconds));
         self.heat = self.network.step(self.heat, heat, &around, step);
         let gauge = Cavity::gauge(Cavity::pressure(self.air, self.heat.gas, volume));
@@ -310,6 +365,7 @@ impl Tyre {
         life.done.slid += work.slid;
         life.done.worn += work.worn;
         life.done.flexed += work.flexed;
+        life.done.leaning += work.worn * self.state.lopsided;
         life.turned += turned;
         if self.state.touching && life.bead.unseats(gauge, Newtons::new(side), half) {
             life.unseated = true;
@@ -340,6 +396,7 @@ impl Tyre {
             seconds: h,
             slid: if self.state.soft { 0.0 } else { slid },
             worn: slid * self.state.abrasive,
+            leaning: 0.0,
             flexed: ((force(rolling) * rate(rolling)).abs() + self.state.damper * squeeze * squeeze) * h,
         }
     }

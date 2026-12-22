@@ -95,6 +95,9 @@ Swift contact). From it, under camber `γ`:
 - the normal load gives an overturning moment `M_x`;
 - the load moves toward one shoulder, which the thermal network (§4.1) and wear (§4.2) see as a shoulder load.
 
+*As built* (`decisions.md` §745): the load comes in by the crown's own spread, each half of the tread wears by its share of
+it, and a tread worn to a cone pulls to its worn side. The heat stays one network's for the whole tread.
+
 The same torus is the wheel's **collider for everything except terrain and decks** (large camber, rollover, a kerb's
 face, another vehicle): "the centre circle's point in the normal's plane, plus `r_b n`", which keeps the core's round
 rolling fix at any camber (today's fix holds only within 1 mrad of upright, `kn-contact` `SIDE = 1e-3`). Terrain and
@@ -204,6 +207,8 @@ where:
 - At full sliding (`ψ → 1`), `M_z,adh` and `M_z,sl` vanish smoothly so steering goes light at the grip limit; the small
   residual camber/skew term `M_z,res` captures the slight negative aligning torque past peak slip angle observed in
   flat-track tests.
+- *As built* (`decisions.md` §745): the world's rows act at the trail and the bent carcass's offset, on roads and on soil;
+  `M_z,res` is left out.
 
 ### 2.4 Transient slip and relaxation length
 
@@ -315,7 +320,7 @@ p_gauge = max(0, p_abs − p_atm)                           (p_atm = 101,325 Pa)
   `ρ_ballast ≈ 1,100–1,280 kg/m³`) adds real unsprung mass (`m_ballast = f_ballast · V_torus · ρ_ballast`, e.g. ~520 kg
   per `650/65R38` rear tractor tyre!) directly to the wheel body's `MassProperties` (lowering CoM and raising drawbar
   traction without external ballast weights!) while shrinking `V_gas` to 25% — making the tyre's gas spring ~20–30%
-  stiffer over big bumps just as in real agricultural tyres!
+  stiffer over big bumps just as in real agricultural tyres! *As built* (`decisions.md` §745): `Life::ballasted`.
 - **Vertical stiffness (Rhyne 2005, *Tire Sci. Technol.* 33(3)):**
   ```text
   K_z(p_gauge) = a_Rhyne · max(p_gauge, 0) · √(W · 2 r₀) + K_carcass
@@ -368,6 +373,7 @@ C_g · dT_g/dt = G_cg (T_c − T_g) + G_gr (T_rim − T_g)
     Farroni et al., *Meccanica* 49(3), 2014, DOI `10.1007/s11012-013-9821-9`).
   - `Q_hyst = F_rr · |v_x| + c_z · δ̇²` (rolling-resistance hysteresis + vertical carcass damping).
   - `G_cr (T_rim − T_c)` couples brake disc/drum heat (via `kn-net-heat` rim node) straight into carcass and gas pressure!
+    *As built* (`decisions.md` §745): `RimHeat`.
 - **Convection & conduction:** Forced air convection `h_air(v) = 8 + 14 · |v|^0.8` W/(m²·K) (plus wet cooling `3×` in
   standing water); contact-patch road conduction `G_sr(v) = A_patch · k_eff · √(|v_x| / (2 a) + 0.5)`.
 - **Solve:** Exact 3×3 backward Euler linear solve per tyre (3×3 Cramer/Cholesky, ~0.06 µs, unconditionally stable,

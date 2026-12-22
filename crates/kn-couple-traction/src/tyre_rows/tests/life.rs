@@ -4,6 +4,8 @@
 //! One 205/55R16 on a wheel in a fork that slides up and down a sled, 450 kg on it, on the flat reference road.
 
 use kn_math::DVec3;
+use kn_net_core::{Domain, Network};
+use kn_net_heat::{Conductance, HeatCapacity};
 use kn_physics::{
     BodyDesc, BodyId, Compliance, ExternalKind, JointDesc, JointId, JointKind, MassProperties, Material, Pose, RowSide,
     Settings, Shape, World,
@@ -15,11 +17,11 @@ use kn_tyre::size::{Designation, Generated};
 use kn_tyre::thermal::{ABRADABILITY, Tread};
 use kn_tyre::wet::wet_grip;
 use kn_units::{
-    Kelvin, KilogramMetersSquared, Kilograms, Meters, NewtonMeters, NewtonSecondsPerMeter, Newtons, Pascals, Radians,
-    Seconds, SquareMeters,
+    JoulesPerKelvin, Kelvin, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, NewtonMeters,
+    NewtonSecondsPerMeter, Newtons, Pascals, Radians, Seconds, SquareMeters, WattsPerKelvin,
 };
 
-use crate::{Around, GroundTyre, Life, Plane, Tyre};
+use crate::{Around, GroundTyre, Life, Plane, RimHeat, Tyre};
 
 const STEP: f64 = 1.0 / 240.0;
 /// The mass on the wheel, kg.
@@ -28,12 +30,12 @@ const LOADED: f64 = 450.0;
 const FILLED: f64 = 2.2e5;
 const COLD: f64 = 293.15;
 
-struct Rig {
-    world: World,
+pub struct Rig {
+    pub world: World,
     sled: BodyId,
     hub: JointId,
-    wheel: BodyId,
-    tyre: Tyre,
+    pub wheel: BodyId,
+    pub tyre: Tyre,
     road: Plane,
 }
 
@@ -56,7 +58,11 @@ fn rig(speed: f64) -> Rig {
 
 /// [`rig`], its wheel steered by `angle` from the way it is drawn.
 fn steered(speed: f64, angle: Radians) -> Rig {
-    let axle = DVec3::new(libm::sin(angle.value()), 0.0, libm::cos(angle.value()));
+    leant(speed, DVec3::new(libm::sin(angle.value()), 0.0, libm::cos(angle.value())))
+}
+
+/// [`rig`], its wheel turning about `axle`, a unit vector.
+pub fn leant(speed: f64, axle: DVec3) -> Rig {
     let mut w = World::new(Settings::default());
     let size = Generated::from(&Designation::parse("205/55R16 91V").unwrap(), None).unwrap();
     let centre = DVec3::new(0.0, size.free.value() - 0.02, 0.0);
@@ -87,7 +93,7 @@ impl Rig {
     }
 
     #[expect(clippy::as_conversions, reason = "test arithmetic: a whole count of steps from seconds")]
-    fn run(&mut self, seconds: f64) {
+    pub fn run(&mut self, seconds: f64) {
         for _ in 0..libm::round(seconds / STEP) as u32 {
             self.step();
         }
@@ -381,4 +387,61 @@ fn a_kerb_bends_the_rim_and_cuts_the_tyre_and_the_wheel_shakes_after() {
         r.run(2.0);
         assert!(swing(&mut r).0 < 0.2 * after);
     }
+}
+
+/// A 650/65R38 three quarters full of calcium chloride brine at 1.3 kg/L carries 817 kg by hand, `0.75 × 0.7 π/4 (1.81² −
+/// 0.965²) × 0.65 × 1300`, and squeezed as far as its rated load squeezes it, its air's quarter rises in pressure four
+/// times as much as a dry tyre's whole.
+#[test]
+fn water_in_a_tractors_tyre_weighs_it_down_and_stiffens_its_air() {
+    let size = Generated::from(&Designation::parse("650/65R38 157D").unwrap(), None).unwrap();
+    let at = Kelvin::new(COLD).unwrap();
+    let dry = Life::new(&size, size.placard, at);
+    let wet = dry.ballasted(&size, 0.75, size.placard);
+    let mass = wet.ballast(KilogramsPerCubicMeter::new(1_300.0)).value();
+    let rise = |life: &Life| {
+        let mut r = rig(0.0);
+        r.tyre.size = size;
+        r.tyre.live(*life);
+        let empty = r.tyre.pressure().value();
+        r.tyre.state.touching = true;
+        r.tyre.state.spring = size.rated.value();
+        r.tyre.age(&r.world);
+        r.tyre.pressure().value() - empty
+    };
+    let (plain, heavy) = (rise(&dry), rise(&wet));
+    println!("brine {mass:.0} kg; the gauge rises {plain:.0} Pa dry, {heavy:.0} Pa ballasted");
+    assert!((mass / 817.0 - 1.0).abs() < 0.005, "{mass}");
+    assert!((heavy / plain - 4.0).abs() < 0.15, "{heavy} against {plain}");
+}
+
+/// A disc glowing at 600 °C warms its rim and the rim the standing tyre: what the disc and rim lose is what the tyre takes,
+/// and its pressure climbs with its gas.
+#[test]
+fn a_hot_brake_warms_its_tyre() {
+    let mut r = rig(0.0);
+    let mut net = Network::<f64>::default();
+    let [disc, rim] = [net.node(Domain::Thermal), net.node(Domain::Thermal)];
+    let of = |j: f64| JoulesPerKelvin::new(j);
+    let hot = net.add(HeatCapacity::new(disc, of(4_600.0), Kelvin::new(873.15).unwrap()));
+    let cold = net.add(HeatCapacity::new(rim, of(7_000.0), Kelvin::new(COLD).unwrap()));
+    net.add(Conductance::new(disc, rim, WattsPerKelvin::new(20.0)));
+    let seat = RimHeat::new(&mut net, rim);
+    let (start, before) = (r.life().temperatures().gas.value(), r.tyre.pressure().value() + ATMOSPHERE.value());
+    let held = |net: &Network<f64>| {
+        4_600.0 * net.get(hot).unwrap().temperature().value() + 7_000.0 * net.get(cold).unwrap().temperature().value()
+    };
+    let first = held(&net);
+    let mut taken = 0.0;
+    for _ in 0..240 * 300 {
+        r.step();
+        assert!(seat.exchange(&mut net, &mut r.tyre));
+        taken += r.life().from_rim().value() * STEP;
+        net.step(Seconds::new(STEP)).unwrap();
+    }
+    let gas = r.life().temperatures().gas.value();
+    let after = r.tyre.pressure().value() + ATMOSPHERE.value();
+    println!("the rim gave {taken:.0} J of {:.0}; gas {:.1} K, {:.3} bar", first - held(&net), gas, after * 1e-5);
+    assert!(((first - held(&net)) / taken - 1.0).abs() < 1e-6 && gas > start + 40.0);
+    assert!(((after / before) / (gas / start) - 1.0).abs() < 0.01);
 }

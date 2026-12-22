@@ -13,22 +13,27 @@
 //!   uniform-pressure disc clutch, `T = (2/3) μ F R` for a full disc), with `τ A` the contact's strength
 //!   (`super::soil`). The tread's spin compliance is the soil secant's `C = F(i) / i` spread as the brush's,
 //!   `C_Mφ = C b² / 12`: the along rows' compliance times `12 / b²`.
+//!
+//! A wheel rolling at a camber on a road would roll round a cone; held straight, its tread twists it toward its lean by
+//! `M_γ = c_Mγ F_z a sin γ` ([`Camber::moment`]). That is the row's own drift, `M_γ` times the tread's compliance, so it
+//! goes as the wheel stops.
 
 use kn_physics::ExternalKind;
+use kn_tyre::load::Camber;
 use kn_tyre::relax::{bore_torque, spin_stiffness};
-use kn_units::{Meters, Newtons, Pascals, SquareMeters};
+use kn_units::{Meters, Newtons, Pascals, Radians, SquareMeters};
 
 use super::Tyre;
 use super::soil::Shear;
 
 impl Tyre {
     /// The turn row for the coming step: `load` and `pressure` on a patch `2 half` long, its tread passing at `speed`,
-    /// on a road of friction `mu` or on soil sheared as `soil`.
+    /// on a road of friction `mu` or on soil sheared as `soil`, leaning `camber` toward `across`.
     pub(super) fn turn(
         &self,
         (load, pressure): (Newtons, Pascals),
         half: Meters,
-        speed: f64,
+        (speed, camber): (f64, Radians),
         (mu, soil): (f64, Option<Shear>),
     ) -> ExternalKind {
         let b = self.size.tread.value();
@@ -36,17 +41,20 @@ impl Tyre {
         let [kx, ky] = self.stiffness.spring;
         let torsion = (kx * b * b + ky * l * l) / 12.0;
         let a_eq = libm::sqrt(b * l / core::f64::consts::PI);
-        let (tread, cap) = match soil {
-            Some(s) if b > 0.0 => (s.tread * 12.0 / (b * b), 2.0 / 3.0 * s.cap * a_eq),
+        let (tread, cap, own) = match soil {
+            Some(s) if b > 0.0 => (s.tread * 12.0 / (b * b), 2.0 / 3.0 * s.cap * a_eq, 0.0),
             _ => {
                 let spin = spin_stiffness(self.size.load.slip_stiffness(load, pressure), self.size.tread);
                 let tread = if spin > 0.0 { speed.abs() / spin } else { 0.0 };
-                (tread, bore_torque(mu, load, SquareMeters::new(b * l)).value())
+                let lean = Camber::of(self.size.construction).moment(load, half, camber).value();
+                let cap = bore_torque(mu, load, SquareMeters::new(b * l)).value();
+                // Toward `across` is down about the normal, and rolling back it is up.
+                (tread, cap, -lean * speed.signum() * tread)
             }
         };
         if !(torsion > 0.0 && tread.is_finite() && cap.is_finite()) {
             return super::wheel::IDLE_SERIES;
         }
-        ExternalKind::Series { stiffness: torsion, damping: 0.0, deflection: self.state.twist, tread, drift: 0.0, cap }
+        ExternalKind::Series { stiffness: torsion, damping: 0.0, deflection: self.state.twist, tread, drift: own, cap }
     }
 }

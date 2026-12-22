@@ -39,6 +39,13 @@ pub(super) struct State {
     /// radius belongs to the tread in the patch: it follows `r_e` only as the gated transport brings fresh tread in, a
     /// share `V_r h / 2a` a step (`kn_tyre::relax::transport`), as the carcass's relaxation does.
     pub radius: f64,
+    /// How far behind the patch's middle, the way it rolls, the sideways force comes in (`super::prepare`'s `arms`): the
+    /// tread that slips most is the tread that has been in the patch longest, so it is built up as the patch rolls.
+    #[serde(default)]
+    pub trail: f64,
+    /// How much more of its load its tread's half toward `across` carries than the other, over the whole.
+    #[serde(default)]
+    pub lopsided: f64,
     /// The contact point's slip speed over the road.
     pub slip: f64,
     /// The contact point's slip velocity along the heading, positive forward: the ground's speed past the patch is
@@ -215,9 +222,10 @@ impl Tyre {
     }
 
     /// The tread's own lateral slip velocity as it rolls at `speed`, forward or not, leaning by the sine `camber`: its
-    /// camber thrust and its own pull, carried as the tread rolls (`kn_tyre::load`).
+    /// camber thrust, that of the cone it has worn to and its own pull, carried as the tread rolls (`kn_tyre::load`).
     pub(super) fn own_slip(&self, speed: f64, forward: bool, camber: f64) -> f64 {
-        let lean = Radians::new(libm::asin(camber.clamp(-1.0, 1.0)));
+        let cone = self.life.as_ref().map_or(0.0, |l| l.cone(self.size.tread));
+        let lean = Radians::new(libm::asin(camber.clamp(-1.0, 1.0)) + cone);
         speed * self.alignment.with_camber(&Camber::of(self.size.construction), lean, forward).y
     }
 

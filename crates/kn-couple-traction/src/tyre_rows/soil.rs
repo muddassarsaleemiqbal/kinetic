@@ -29,7 +29,7 @@
 use kn_terrain_contact::grouser_side_shear;
 use kn_terrain_soil::strength;
 use kn_tyre::size::Generated;
-use kn_tyre::soft::{Mode, Sunk, thrust};
+use kn_tyre::soft::{Mode, Sunk, thrust, trail};
 use kn_units::{Meters, Newtons, Pascals};
 
 use super::Soil;
@@ -44,13 +44,15 @@ const LEAST_SLIP: f64 = 1e-6;
 pub(super) struct Shear {
     pub tread: f64,
     pub cap: f64,
+    /// How far behind the wheel's centre it comes in, m.
+    pub trail: f64,
 }
 
 /// The shear of `size`'s tread on `soil` over a flat contact `2 half` long under `load` newtons, the soil passing
 /// through it at `speed` with the contact's slip speed `slip` (both m/s, the last step's).
 pub(super) fn sheared(size: &Generated, soil: &Soil, half: Meters, load: f64, (speed, slip): (f64, f64)) -> Shear {
     let (b, l) = (size.tread.value(), 2.0 * half.value());
-    let none = Shear { tread: 0.0, cap: 0.0 };
+    let none = Shear { tread: 0.0, cap: 0.0, trail: 0.0 };
     if !(b > 0.0 && l > 0.0 && load > 0.0) {
         return none;
     }
@@ -74,5 +76,6 @@ pub(super) fn sheared(size: &Generated, soil: &Soil, half: Meters, load: f64, (s
     let share = thrust(shear, &sunk, (size.tread, Meters::new(0.0)), Newtons::new(load), i).value() / tread_most;
     let force = most * share;
     let tread = if force > 0.0 { speed.max(0.0) * i / force } else { 0.0 };
-    Shear { tread, cap: most }
+    let trail = trail(shear, &sunk, size.tread, Newtons::new(load), i).value();
+    Shear { tread, cap: most, trail }
 }

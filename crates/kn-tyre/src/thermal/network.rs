@@ -22,7 +22,7 @@ const RUBBER_HEAT: f64 = 1900.0;
 /// Rubber's conductivity, W/(m·K).
 const RUBBER_CONDUCTIVITY: f64 = 0.25;
 /// Air's specific heat at constant volume, J/(kg·K).
-const AIR_HEAT: f64 = 718.0;
+pub const AIR_HEAT: f64 = 718.0;
 /// The surface node's depth.
 const SURFACE_DEPTH: f64 = 1.5e-3;
 /// The carcass and remaining tread's mean thickness.

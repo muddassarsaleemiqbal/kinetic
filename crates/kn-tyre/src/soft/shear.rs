@@ -24,6 +24,34 @@ fn length(sunk: &Sunk) -> f64 {
     sunk.entry.value() + sunk.flat.value()
 }
 
+/// `∫ τ dx` and `∫ x τ dx` along the contact from its entry, `x` metres back from it, on soil `soil` as strong as
+/// `most`, sheared at slip `i` over a contact `l` long.
+fn along(soil: &ShearLocal, most: Pascals, l: f64, i: f64) -> [f64; 2] {
+    let tau = |x: f64| brittle(most, Meters::new(x * i), soil.modulus, soil.residual).value();
+    let h = l / f64::from(INTERVALS);
+    let mut sum = [tau(0.0) + tau(l), l * tau(l)];
+    for k in 1..INTERVALS {
+        let x = h * f64::from(k);
+        let part = if k % 2 == 1 { 4.0 } else { 2.0 } * tau(x);
+        sum = [sum[0] + part, sum[1] + part * x];
+    }
+    sum.map(|s| s * h / 3.0)
+}
+
+/// How far behind the wheel's lowest point the soil's shear on a tread `tread` wide comes in, sunk as `sunk` under
+/// `load` at slip `slip`: the more the tread has sheared the soil the harder it pushes back, so at little slip it is a
+/// third of the half-length as on a road, and nothing once the soil is at its strength the contact's whole length.
+#[must_use]
+pub fn trail(soil: &ShearLocal, sunk: &Sunk, tread: Meters, load: Newtons, slip: f64) -> Meters {
+    let (b, l) = (tread.value(), length(sunk));
+    if b <= 0.0 || l <= 0.0 || slip.is_nan() {
+        return Meters::new(0.0);
+    }
+    let most = strength(soil.cohesion, Pascals::new(load.value().max(0.0) / (b * l)), soil.friction);
+    let [sum, first] = along(soil, most, l, slip.abs());
+    Meters::new(if sum > 0.0 { first / sum - sunk.entry.value() } else { 0.0 })
+}
+
 /// The thrust of a tread `tread` wide, sunk as `sunk` under `load`, at longitudinal slip `slip`, with lugs `lugs` high,
 /// on soil `soil`. Signed with the slip.
 #[must_use]
@@ -34,19 +62,13 @@ pub fn thrust(soil: &ShearLocal, sunk: &Sunk, (tread, lugs): (Meters, Meters), l
     }
     let sigma = Pascals::new(load.value().max(0.0) / (b * l));
     let tmax = strength(soil.cohesion, sigma, soil.friction);
-    let tau = |x: f64| brittle(tmax, Meters::new(x * i), soil.modulus, soil.residual).value();
-    // x runs from the entry back along the contact.
-    let h = l / f64::from(INTERVALS);
-    let mut sum = tau(0.0) + tau(l);
-    for k in 1..INTERVALS {
-        sum += if k % 2 == 1 { 4.0 } else { 2.0 } * tau(h * f64::from(k));
-    }
+    let [sum, _] = along(soil, tmax, l, i);
     let side = if i > 0.0 {
         grouser_side_shear(lugs, Meters::new(l), soil.cohesion, sigma, soil.friction).value()
     } else {
         0.0
     };
-    Newtons::new((b * sum * h / 3.0 + side) * slip.signum())
+    Newtons::new((b * sum + side) * slip.signum())
 }
 
 /// The sample grid that follows the sunk contour: `n × n` points (3, or 4 when `wide`) forward from the contact's

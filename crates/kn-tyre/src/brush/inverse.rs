@@ -12,7 +12,7 @@
 //! closed form, never divided by speed. A force at or past the friction ellipse is taken at `r = 1 − 10⁻⁴`, where the
 //! slope is steep but finite: the row it builds is then nearly a pure tread damper, and its bound holds the force.
 
-use kn_units::Newtons;
+use kn_units::{Meters, Newtons};
 
 use super::{Brush, Slip};
 
@@ -83,6 +83,18 @@ impl Brush {
         let (gr, _) = g(r.min(R_MAX));
         let [mx, my] = self.friction;
         [gain[0] * gr / (mx * fz), gain[1] * gr / (my * fz)]
+    }
+
+    /// How far behind the patch's middle the ground's sideways force `force` on it comes in under `load`, its sliding
+    /// friction at `ratio = μ_s / μ_0` of the static: the pneumatic trail `t = (a / 3) (1 − ψ)³ / (1 − ψ + ψ² / 3)`
+    /// (Pacejka 2012, eq. 3.47), a third of the half-length at no slip and nothing once the whole patch slides.
+    #[must_use]
+    pub fn trail(&self, force: [Newtons; 2], load: Newtons, ratio: f64) -> Meters {
+        let whole = force.map(|f| Newtons::new(f.value() / ratio.max(1e-3)));
+        let [px, py] = self.psi(self.slip_for(whole, load), load);
+        let psi = libm::hypot(px, py).min(1.0);
+        let stuck = 1.0 - psi;
+        Meters::new(self.half_length.value() / 3.0 * stuck * stuck * stuck / (stuck + psi * psi / 3.0))
     }
 
     /// The slope `∂σ / ∂F` of [`Self::slip_for`] at `force` under `load`, per newton: symmetric up to the axes' gains,

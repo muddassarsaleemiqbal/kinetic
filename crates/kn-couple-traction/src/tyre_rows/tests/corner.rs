@@ -40,6 +40,8 @@ struct Run {
     /// The front and rear axles' camber thrust as equivalent slip, `k_γ sin γ` along the same directions, their two
     /// wheels' mean: the body's roll leans both axles out, and its static pitch leans the steered wheels a little more.
     cambers: [f64; 2],
+    /// How far behind their patches' middles the front and rear tyres' sideways forces come in, their two wheels' mean.
+    trails: [f64; 2],
 }
 
 /// The bodies' masses and centre: the sprung body, then each corner's knuckle and wheel.
@@ -80,7 +82,8 @@ fn axle_forces(car: &super::car::Car) -> ([f64; 2], [f64; 2]) {
         moment -= t.state.turn;
         let a = i / 2;
         *across.get_mut(a).unwrap() = forward.cross(DVec3::Y);
-        *at.get_mut(a).unwrap() += point / 2.0;
+        // The sideways force comes in its trail behind.
+        *at.get_mut(a).unwrap() += (point - forward * t.state.trail) / 2.0;
         let lean = Radians::new(libm::asin(-axle.dot(DVec3::Y)));
         *cambers.get_mut(a).unwrap() += Camber::of(t.size().construction).slip(lean) / 2.0;
     }
@@ -115,7 +118,8 @@ fn round(speed: f64) -> Run {
         }
     }
     let (axles, cambers) = axle_forces(&car);
-    Run { speed: v / n, yaw: yaw / n, height: centre(&car).y, axles, cambers }
+    let trail = |k: usize| (car.tyres[k].state.trail + car.tyres[k + 1].state.trail) / 2.0;
+    Run { speed: v / n, yaw: yaw / n, height: centre(&car).y, axles, cambers, trails: [trail(0), trail(2)] }
 }
 
 /// The slip angle at which an axle's two tyres, carrying `share` of the weight with `transfer` moved from the inner
@@ -150,8 +154,9 @@ fn a_sedan_cornering_steady_needs_the_steer_the_bicycle_model_gives() {
     let pressure = Pascals::new(size.placard.value());
     let mut points = Vec::new();
     for speed in [5.0, 8.0, 11.0] {
-        let Run { speed: v, yaw, height, axles: [front_force, rear_force], cambers: [front_camber, rear_camber] } =
-            round(speed);
+        let run = round(speed);
+        let (v, yaw, height, [front_force, rear_force]) = (run.speed, run.yaw, run.height, run.axles);
+        let [front_camber, rear_camber] = run.cambers;
         let ay = v * yaw;
         let extra = STEER - WHEELBASE * yaw / v;
         // The load moved across, on each side: the roll moment `m a_y h` over the track, shared by the axles as their
@@ -159,7 +164,10 @@ fn a_sedan_cornering_steady_needs_the_steer_the_bicycle_model_gives() {
         let moved = MASS * ay * height / TRACK;
         let front = axle_slip(&size.load, pressure, FRONT, front_force, FRONT * moved, front_camber);
         let rear = axle_slip(&size.load, pressure, 1.0 - FRONT, rear_force, (1.0 - FRONT) * moved, rear_camber);
-        let hand = front - rear;
+        // Round a bend of radius `R` a tread bends to it as well as slipping: the brush's `F = C_α a / (3 R)`, the slip of
+        // its trail over `R` (`c ∫ (a² − x²) / 2R dx` over `2 c a²`).
+        let bend = |trail: f64| trail * yaw / v;
+        let hand = (front - bend(run.trails[0])) - (rear - bend(run.trails[1]));
         println!(
             "VH-02 at {v:.3} m/s: radius {:.2} m, a_y {:.4} g, steer beyond Ackermann {:.4} deg, by hand {:.4} deg",
             v / yaw,
