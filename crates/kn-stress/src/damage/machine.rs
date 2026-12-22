@@ -1,4 +1,4 @@
-//! The structural testing machine (`damage-wear.md` §8.2, bench 1): four stations, each a specimen loaded by a ram at a
+//! The structural testing machine (`damage-wear.md` §8.2, bench 1): six stations, each a specimen loaded by a ram at a
 //! steady rate until it gives, its load and response read as it goes.
 //!
 //! - **Bend:** a 1 m cantilever of SHS 100 × 100 × 5 mm in S355, its tip pushed down 20 mm a second to 150 mm and let
@@ -13,13 +13,18 @@
 //! - **Weld:** a 4 mm fillet 100 mm long in S355, pulled across 10 kN a second until its throat breaks (EN 1993-1-8's
 //!   directional method).
 //!
-//! The specimens stand in the world to be seen; their response is read, not drawn. The design's twelve-bay Warren jib
-//! collapsing waits for a lattice of welded members.
+//! - **Jib:** STR-10's twelve-bay lattice jib pulled down at its head until it folds ([`super::jib`]).
+//! - **Skin:** a door's skin struck harder and harder by a ball until it tears ([`super::doorskin`]).
+//!
+//! The first four specimens stand in the world to be seen; their response is read, not drawn.
 
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
 use kn_structure::{Bolt, Bolted, Clamp, Column, Curve, Fillet, Hinge, Profile};
 use kn_units::{Meters, NewtonMeters, NewtonMetersPerRadian, Newtons, Pascals, Radians, SquareMeters};
+
+use super::doorskin::{DoorSkin, Skinned};
+use super::jib::{JibPull, Standing};
 
 /// A frame, s.
 const FRAME: f64 = 1.0 / 60.0;
@@ -43,6 +48,10 @@ pub enum Station {
     Bolt,
     /// The fillet weld's shear.
     Weld,
+    /// The lattice jib's collapse.
+    Jib,
+    /// The door skin's dents.
+    Skin,
 }
 
 impl Station {
@@ -53,7 +62,9 @@ impl Station {
             Self::Bend => Self::Press,
             Self::Press => Self::Bolt,
             Self::Bolt => Self::Weld,
-            Self::Weld => Self::Bend,
+            Self::Weld => Self::Jib,
+            Self::Jib => Self::Skin,
+            Self::Skin => Self::Bend,
         }
     }
 }
@@ -103,6 +114,10 @@ pub enum Gauge {
         /// The force across it that breaks it, N.
         breaks: f64,
     },
+    /// The jib.
+    Jib(Standing),
+    /// The door skin.
+    Skin(Skinned),
 }
 
 /// One station's specimen and where its test stands.
@@ -111,6 +126,8 @@ enum Test {
     Press { column: Column, force: f64, bow: Option<f64> },
     Bolt { clamp: Clamp, shear: f64 },
     Weld { fillet: Fillet, force: f64 },
+    Jib(Box<JibPull>),
+    Skin(Box<DoorSkin>),
 }
 
 /// The testing machine.
@@ -143,6 +160,15 @@ const M12: Bolt = Bolt {
 impl Test {
     /// A fresh specimen for `station`.
     fn new(station: Station) -> Self {
+        let weld = Self::Weld {
+            fillet: Fillet {
+                throat: Meters::new(0.004),
+                length: Meters::new(0.1),
+                ultimate: Pascals::new(ULTIMATE),
+                correlation: 0.9,
+            },
+            force: 0.0,
+        };
         match station {
             Station::Bend => {
                 let p = shs();
@@ -165,15 +191,9 @@ impl Test {
                 let clamp = Clamp { bolt: M12, preload, faying_friction: 0.3, surfaces: 1 };
                 Self::Bolt { clamp, shear: 0.0 }
             }
-            Station::Weld => {
-                let fillet = Fillet {
-                    throat: Meters::new(0.004),
-                    length: Meters::new(0.1),
-                    ultimate: Pascals::new(ULTIMATE),
-                    correlation: 0.9,
-                };
-                Self::Weld { fillet, force: 0.0 }
-            }
+            Station::Weld => weld,
+            Station::Jib => JibPull::new().map_or(weld, |jib| Self::Jib(Box::new(jib))),
+            Station::Skin => DoorSkin::new().map_or(weld, |skin| Self::Skin(Box::new(skin))),
         }
     }
 
@@ -219,6 +239,8 @@ impl Test {
                     *force += 10e3 * FRAME;
                 }
             }
+            Self::Jib(jib) => jib.frame(),
+            Self::Skin(skin) => skin.frame(),
         }
     }
 
@@ -246,6 +268,8 @@ impl Test {
                 utilisation: fillet.throat(Newtons::new(*force), Newtons::new(0.0)).utilisation,
                 breaks: fillet.breaking_force().value(),
             },
+            Self::Jib(jib) => Gauge::Jib(jib.standing()),
+            Self::Skin(skin) => Gauge::Skin(skin.standing()),
         }
     }
 }
@@ -266,7 +290,7 @@ impl TestingMachine {
             Station::Bend => (DVec3::new(ARM, 0.1, 0.1), DVec3::new(-0.6 + ARM / 2.0, 1.5, 0.0)),
             Station::Press => (DVec3::new(0.0603, 2.0, 0.0603), DVec3::Y * 1.3),
             Station::Bolt => (DVec3::new(0.4, 0.02, 0.1), DVec3::Y * 1.5),
-            Station::Weld => (DVec3::new(0.2, 0.1, 0.1), DVec3::Y * 1.5),
+            Station::Weld | Station::Jib | Station::Skin => (DVec3::new(0.2, 0.1, 0.1), DVec3::Y * 1.5),
         };
         let _ = world.add_body(&fixed(specimen.0, specimen.1));
         Self { world, test: Test::new(station), station }
@@ -274,8 +298,18 @@ impl TestingMachine {
 
     /// The world, to draw.
     #[must_use]
-    pub const fn world(&self) -> &World {
-        &self.world
+    pub fn world(&self) -> &World {
+        match &self.test {
+            Test::Jib(jib) => jib.world(),
+            Test::Skin(skin) => skin.world(),
+            _ => &self.world,
+        }
+    }
+
+    /// What stands on it that no body shows, as boxes: the jib's members.
+    #[must_use]
+    pub fn parts(&self) -> Vec<(DVec3, Pose)> {
+        if let Test::Jib(jib) = &self.test { jib.parts() } else { Vec::new() }
     }
 
     /// One 60 fps frame of the ram.

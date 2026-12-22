@@ -183,6 +183,26 @@ fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
             ];
             ("weld: a 4 mm fillet, 100 mm long, pulled across", lines)
         }
+        Gauge::Jib(jib) => {
+            let state = if jib.down { "it has folded and swung down" } else { "standing" };
+            let lines = vec![
+                format!(
+                    "pull at the head {:.1} kN, head down {:.0} mm (drawn ten times)\n",
+                    jib.pull / 1e3,
+                    jib.sunk * 1e3
+                ),
+                format!("buckled {}, bowed {:.0} mm at most: {state}\n", jib.buckled, jib.bow * 1e3),
+            ];
+            ("jib: twelve 1 m bays of tube, pulled down at the head", lines)
+        }
+        Gauge::Skin(skin) => {
+            let state = if skin.hole > 0.0 { "torn through" } else { "whole" };
+            let lines = vec![
+                format!("last blow {:.0} J, the sheet has taken {:.0} J\n", skin.blow, skin.work),
+                format!("dent {:.0} mm, hole {:.0} cm\u{b2}: {state}\n", skin.dent * 1e3, skin.hole * 1e4),
+            ];
+            ("skin: 0.7 mm door steel, a 7 kg ball twice as hard each time", lines)
+        }
     };
     let mut out = vec![(format!("Bench 1, testing machine; {title}\n"), PLAIN)];
     out.extend(lines.into_iter().map(|l| (l, PLAIN)));

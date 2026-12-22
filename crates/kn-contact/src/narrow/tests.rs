@@ -1,12 +1,19 @@
 use kn_body::{BodyEntry, Material, Place, Pose};
-use kn_geom::{Shape, collider};
+use kn_geom::{Shape, Skin, collider};
 use kn_math::{DQuat, DVec3};
 use kn_units::Meters;
 
 use crate::{ContactSet, Now, narrow_phase};
 
 fn body(shape: Shape) -> BodyEntry {
-    BodyEntry { collider: collider(&shape), shape, material: Material::STEEL, place: Place::Removed, rider: None }
+    BodyEntry {
+        skin: None,
+        collider: collider(&shape),
+        shape,
+        material: Material::STEEL,
+        place: Place::Removed,
+        rider: None,
+    }
 }
 
 fn now(pose: Pose, shape: &Shape) -> Now {
@@ -319,4 +326,73 @@ fn a_wheel_on_the_ground_touches_along_its_treads_lowest_line() {
             }
         }
     }
+}
+
+/// A 2 × 1 × 2 m block, its top (+y) a skin of a `cells` × `cells` net, each vertex `dent` in at its place across it.
+fn dented(cells: u32, dent: impl Fn(f64, f64) -> f64) -> BodyEntry {
+    let mut body = body(Shape::cuboid(DVec3::new(2.0, 1.0, 2.0)));
+    let across = |i: u32| 2.0 * f64::from(i) / f64::from(cells) - 1.0;
+    let row = 0..=cells;
+    let at: Vec<DVec3> = row
+        .clone()
+        .flat_map(|j| row.clone().map(move |i| (across(i), across(j))))
+        .map(|(x, z)| DVec3::new(x, 0.5 - dent(x, z), z))
+        .collect();
+    let id = |i: u32, j: u32| usize::try_from(j * (cells + 1) + i).unwrap();
+    let triangles: Vec<[usize; 3]> = (0..cells)
+        .flat_map(|j| (0..cells).map(move |i| (i, j)))
+        .flat_map(|(i, j)| [[id(i, j), id(i + 1, j), id(i + 1, j + 1)], [id(i, j), id(i + 1, j + 1), id(i, j + 1)]])
+        .collect();
+    assert!(body.set_skin(Skin::over(&at, &triangles, DVec3::Y, -0.5)));
+    body
+}
+
+/// The points of `b` at `pose` on `a`.
+fn on(a: &BodyEntry, b: &BodyEntry, pose: Pose) -> Vec<crate::ContactPoint> {
+    let mut contacts = ContactSet::default();
+    let bodies = [a.clone(), b.clone()];
+    let now = [now(Pose::at(DVec3::ZERO), &a.shape), now(pose, &b.shape)];
+    narrow_phase(&mut contacts, &mut ContactSet::default(), &[(0, 1)], &now, &bodies, 1.0 / 60.0);
+    contacts.points().to_vec()
+}
+
+/// A block standing on a whole skin, across its seams and corners, turned, a hair over it or sunk a hair into it, or
+/// over its edge, stands on the same corners with the same normal as on a plain box: 1.27's collider changes nothing
+/// until something is dented.
+#[test]
+fn a_whole_skin_is_a_box() {
+    let (plain, skinned) = (body(Shape::cuboid(DVec3::new(2.0, 1.0, 2.0))), dented(5, |_, _| 0.0));
+    let block = body(Shape::cuboid(DVec3::new(0.7, 0.4, 0.5)));
+    for (k, (x, z)) in [(0.0, 0.0), (0.21, -0.13), (-0.55, 0.4), (0.95, 0.1), (0.4, 0.2)].into_iter().enumerate() {
+        for gap in [-2e-3, -1e-5, 0.0, 1e-3] {
+            let turn = DQuat::from_rotation_y(0.37 * f64::from(u32::try_from(k).unwrap()));
+            let pose = Pose::new(DVec3::new(x, 0.7 + gap, z), turn);
+            let (want, got) = (on(&plain, &block, pose), on(&skinned, &block, pose));
+            assert_eq!(want.len(), got.len(), "at {x}, {z}, {gap}: {want:#?} {got:#?}");
+            for p in &want {
+                let same = got.iter().find(|q| (q.local_b - p.local_b).length() < 1e-6);
+                let q = same.unwrap_or_else(|| panic!("no point at {} for {x}, {z}, {gap}", p.local_b));
+                assert!((q.normal - p.normal).length() < 1e-9 && (q.local_a - p.local_a).length() < 1e-6);
+            }
+        }
+    }
+}
+
+/// A ball in a pit pressed into the middle of the skin, 0.2 m deep with walls at 45°, is held by the walls round it,
+/// each along its own normal, and nothing at the level the face had.
+#[test]
+fn a_ball_in_a_dent_touches_its_walls() {
+    let pit = |x: f64, z: f64| if x.abs() + z.abs() < 0.1 { 0.2 } else { 0.0 };
+    // Ten cells of 0.2 m: only the middle vertex goes in.
+    let skinned = dented(10, pit);
+    let ball = body(Shape::Sphere { radius: Meters::new(0.05) });
+    let points = on(&skinned, &ball, Pose::at(DVec3::new(0.0, 0.3 + 0.05 * core::f64::consts::SQRT_2 + 0.001, 0.0)));
+    assert!(points.len() >= 4, "{points:?}");
+    for p in &points {
+        // The walls fall 0.2 m in 0.2 m: at 45°, along the net's own lines.
+        assert!((0.55..0.9).contains(&p.normal.y), "{p:?}");
+        assert!(p.local_a.y < 0.5, "{p:?}");
+    }
+    let sum: DVec3 = points.iter().map(|p| p.normal).sum();
+    assert!(sum.x.abs() + sum.z.abs() < 1e-6, "{sum}");
 }

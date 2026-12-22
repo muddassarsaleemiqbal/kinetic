@@ -211,8 +211,14 @@ impl World {
         super::grow::push(&mut self.trees, single(id, Pose::at(node.at), node.mass, node.v));
         let shape = Shape::Sphere { radius: kn_units::Meters::new(RADIUS) };
         let place = Place::Link { tree: self.trees.len() - 1, link: 0 };
-        let entry =
-            BodyEntry { shape, material: Material::STEEL, collider: kn_geom::collider(&shape), place, rider: None };
+        let entry = BodyEntry {
+            skin: None,
+            shape,
+            material: Material::STEEL,
+            collider: kn_geom::collider(&shape),
+            place,
+            rider: None,
+        };
         super::grow::push(&mut self.bodies, entry);
         self.rope_nodes.made.push(id);
         id

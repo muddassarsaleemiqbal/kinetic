@@ -9,8 +9,14 @@ use crate::narrow::MARGIN;
 /// A 0.4 m box.
 fn crate_box() -> (Shape, BodyEntry) {
     let shape = Shape::cuboid(DVec3::splat(0.2));
-    let entry =
-        BodyEntry { collider: collider(&shape), shape, material: Material::WOOD, place: Place::Removed, rider: None };
+    let entry = BodyEntry {
+        skin: None,
+        collider: collider(&shape),
+        shape,
+        material: Material::WOOD,
+        place: Place::Removed,
+        rider: None,
+    };
     (shape, entry)
 }
 

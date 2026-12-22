@@ -1,6 +1,8 @@
 //! A body's record in a world: what it is, and where the solver keeps its motion.
 
-use kn_geom::{Shape, SharedShape};
+use std::sync::Arc;
+
+use kn_geom::{Shape, SharedShape, Skin};
 
 use crate::{Material, Pose};
 
@@ -22,7 +24,7 @@ pub enum Place {
 
 /// A body: its shape, material and collider, and where it lives.
 ///
-/// A save keeps everything but the collider, which is rebuilt from the shape on load exactly as
+/// A save keeps everything but the collider, which is rebuilt from the shape (or the skin) on load exactly as
 /// `kn-physics` builds it when the body is added (`kn_geom::collider`), so a restored body collides as before.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(from = "BodyRecord", into = "BodyRecord")]
@@ -31,8 +33,11 @@ pub struct BodyEntry {
     pub shape: Shape,
     /// What it is made of.
     pub material: Material,
-    /// The collision geometry made from its shape.
+    /// The collision geometry made from its shape, or from its skin where it has one.
     pub collider: SharedShape,
+    /// Its dented face, where it is a box struck in ([`BodyEntry::set_skin`]): it collides as this, and still weighs
+    /// as its shape.
+    pub skin: Option<Arc<Skin>>,
     /// Where it lives.
     pub place: Place,
     /// Welded into its link with others (a composite link, `kn-articulation`'s `Rider`): its index among the link's
@@ -45,25 +50,35 @@ pub struct BodyEntry {
 struct BodyRecord {
     shape: Shape,
     material: Material,
+    skin: Option<Skin>,
     place: Place,
     rider: Option<Rides>,
 }
 
 impl From<BodyRecord> for BodyEntry {
     fn from(r: BodyRecord) -> Self {
-        Self {
+        let mut entry = Self {
             collider: kn_geom::collider(&r.shape),
             shape: r.shape,
             material: r.material,
+            skin: None,
             place: r.place,
             rider: r.rider,
-        }
+        };
+        entry.set_skin(r.skin);
+        entry
     }
 }
 
 impl From<BodyEntry> for BodyRecord {
     fn from(e: BodyEntry) -> Self {
-        Self { shape: e.shape, material: e.material, place: e.place, rider: e.rider }
+        Self {
+            shape: e.shape,
+            material: e.material,
+            skin: e.skin.map(Arc::unwrap_or_clone),
+            place: e.place,
+            rider: e.rider,
+        }
     }
 }
 
@@ -77,6 +92,20 @@ pub struct Rides {
 }
 
 impl BodyEntry {
+    /// Dents it in: from now it collides as `skin`, or as its shape again with none. `false`, and nothing changes, where
+    /// it is no box or the skin leaves it.
+    pub fn set_skin(&mut self, skin: Option<Skin>) -> bool {
+        let Some(skin) = skin else {
+            self.collider = kn_geom::collider(&self.shape);
+            self.skin = None;
+            return true;
+        };
+        let Some(collider) = skin.fits(&self.shape).then(|| skin.collider()).flatten() else { return false };
+        self.collider = collider;
+        self.skin = Some(Arc::new(skin));
+        true
+    }
+
     /// The body's pose, given its link's: the link's own for a body that is its link.
     #[must_use]
     #[inline]

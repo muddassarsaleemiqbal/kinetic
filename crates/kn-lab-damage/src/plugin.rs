@@ -15,7 +15,18 @@ impl Plugin for DamageLabPlugin {
             .add_systems(Startup, (camera::spawn, panel::spawn, sim::spawn_light))
             .add_systems(
                 Update,
-                (camera::fly, sim::keys, sim::rebuild, look::draw, sim::step, look::sync, panel::refresh).chain(),
+                (
+                    camera::fly,
+                    sim::keys,
+                    sim::rebuild,
+                    look::frame,
+                    sim::step,
+                    look::add,
+                    look::sync,
+                    look::parts,
+                    panel::refresh,
+                )
+                    .chain(),
             );
     }
 }

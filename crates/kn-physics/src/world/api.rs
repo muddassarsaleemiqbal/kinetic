@@ -189,6 +189,7 @@ impl World {
             shape: desc.shape,
             material: desc.material,
             collider: kn_geom::collider(&desc.shape),
+            skin: None,
             place,
             rider: None,
         };

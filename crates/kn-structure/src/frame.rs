@@ -399,10 +399,12 @@ mod impact;
 mod modes;
 mod plastic;
 mod solve;
+mod struts;
 pub use held::{EndLoad, held_end_loads};
 pub use impact::Impact;
 pub use modes::{DAMPING, Mode, Response};
 pub use plastic::{End, Yielded};
 pub use solve::Scratch;
+pub use struts::{Strut, Struts};
 #[cfg(test)]
 mod tests;

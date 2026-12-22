@@ -20044,3 +20044,64 @@ fit covers the class, not one size. Earthmovers' tyres keep their constants: no 
 
 **Effect.** A 650/65R38 at 5 km/h carries 0.38 of its load at 2 % slip, 0.64 at 4 %, 0.91 at 8 % and 0.93 at 10 %, each
 inside the tests' spread; past 12 % it is 2 to 4 % under them. On soil nothing moves, where the soil's shear sets it.
+
+## 516. A lattice jib sheds its buckled laces and folds (STR-10; plan 1.26, `damage-wear-structure.md` §3.2) (2026-12-21)
+
+**Context.** STR-10's fatigue year was built (§351); its other half, a twelve-bay lattice jib whose diagonals buckle one
+after another until it comes down, was not. `Column::after_buckling` gave one strut's falling load, but nothing put it
+back into the frame around it. Each buckling could be a new frame without the member (a factor each, and the strut's
+remaining load lost), a softened member (a negative stiffness, which the factor cannot take), or a load.
+
+**Decision.**
+
+- **A buckled strut is a load case.** Bowed by `w` it has shortened by `2 w² / L` and carries `M_p / w` (Horne 1971),
+  never more than its EN 1993-1-1 resistance. The shortening goes in as an initial strain's nodal loads on the factors
+  the frame already has: one back-solve when a strut buckles, then only sums. Several settle one after another
+  (Gauss and Seidel), and the most overloaded whole strut goes next, one at a time.
+- **No rest means it comes down.** The strut rests where the frame's line meets its falling curve; the last crossing is
+  the stable one. Where they no longer meet, the frame cannot stand without it, and `Struts::settle` says so. It never
+  returns a load the structure could not carry.
+- **`Lattice`** builds the jib: four chords, posts and a diagonal a face each bay, every member a welded tube.
+- **The lab.** Bench 1's fifth station pulls the head of a 12 m jib down at 2.5 kN/s. Once it cannot stand, the bays past
+  the fold hang as one rigid body from the chords in tension and swing to the floor. The fold's own work as it closes is
+  left out: 5.6 t is on the head by then, and the hinge gives it nothing back.
+
+**Effect.** The first lace goes at 38.5 kN, 2.2 % under the pin-jointed hand figure of 39.4 kN, since welded joints bend a
+little of the load round; it buckles within 0.3 % of its own resistance. The jib stands on with a dozen laces buckled and
+folds at 55.3 kN, where its lower chords at the root reach theirs (55.0 kN by hand). Pressed along, it stands to four chords'
+resistance within 1 %. Every section carries the whole load to 1 part in 10⁶ all the way. **Left:** a lattice in a
+machine's welded groups in play, where a boom would be a frame whose struts settle each step, comes with the crane that
+needs it.
+
+## 517. A dented panel collides as it is dented (plan 1.27's last part, `damage-wear-impacts.md` §4.3) (2026-12-21)
+
+**Context.** §423 and §451 left the dented collider: a cage's many convex pieces cannot ride in `Shape`, which is `Copy`
+and read by value across the solver.
+
+**Decision.**
+
+- **`Shape` stays as it is; the body gets a skin.** A body record already keeps its collider beside its shape, and the
+  narrow phase is all that reads the collider. So a struck box keeps its `Shape` to weigh by and to bound it, and gains an
+  optional `kn_geom::Skin` to collide by. A dent only goes in, so every bound taken from the shape still holds.
+  `World::set_skin` changes it while the world runs, has the body's contacts found afresh with their impulses kept to
+  start from, and wakes what touched it. A save keeps the skin.
+- **Columns, not sheets.** Each triangle of the cage is the top of a column down to the face behind. A sheet 0.7 mm thick
+  would be passed through in a step; a column is convex and as deep as the panel's body. A torn triangle has none, so its
+  hole goes right through.
+- **Seams never push.** Columns side by side are a compound, and a search on one alone can answer with its shared side
+  (the internal-edge ghost contact). The skin gives each column's true directions: its triangle's normal, the span to a
+  neighbour it meets at a ridge, the back, and the sides with nothing beyond. Any other answer becomes the triangle's
+  normal, its point moved onto the triangle, or is dropped where a neighbour has it. Points on one plane are then thinned as
+  one face's are.
+- **`kn_couple_impact::Fascia`** joins the two: a step's contact work on the panel's face, less what the sheet springs
+  back from, goes into its dent law, and the world gets the new face.
+- **The lab.** Bench 1's sixth station strikes a door's skin with a 7 kg ball, twice as hard each time. The lab draws a
+  dented body from its skin, and bodies that come into a bench's world after it opens.
+
+**Effect.** A crate on a whole skin has the same points and normals as on a plain box across its seams (1 µm, 1e-9), and
+slides 3 m/s to rest within 0.1 mm of the same place. A 100 J ball lies on the floor of the dent it made (within 1 mm), and
+the sheet's law holds what the ball brought and fell within 2 %, at 240 and 960 Hz. A torn skin lets the ball through, a
+world saved with its hole goes on bit for bit, and a sleeping crate drops when the face under it is pushed in. Contacts of
+bodies without a skin go the way they did. **Left:** the implicit solver's copy of a world takes a dented body as its
+whole box; a blow that tears the sheet is still stopped by it once; a slow press dents nothing (a crush row carries one);
+and choosing the sixteen nearest vehicles to deform is 1.38's.

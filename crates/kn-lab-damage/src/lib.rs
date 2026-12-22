@@ -2,7 +2,9 @@
 //! the game, to watch them and to time them. Its six benches are picked with `1` to `6`.
 //!
 //! - **Bench 1, the testing machine** (`1`): `Tab` the next station, a cantilever bent past its plastic hinge and let
-//!   go, a column pressed until it buckles, a bolted lap joint slipping and shearing off, a fillet weld pulled apart.
+//!   go, a column pressed until it buckles, a bolted lap joint slipping and shearing off, a fillet weld pulled apart, a
+//!   lattice jib pulled down until its laces buckle and it folds, a
+//!   door's skin struck by a ball, twice as hard each time, that lies in each dent until one tears it.
 //! - **Bench 2, the crash rig** (`2`): a 1500 kg car with its crush zones, glass, radiator, starter cable and bonnet
 //!   driven unbraked into a rigid wall; `[` and `]` its speed, 15 to 90 km/h, and it is driven in again.
 //! - **Bench 3, the fatigue rig** (`3`): an excavator boom's weld toe cycled at a hundred times its duty, and three
@@ -27,7 +29,7 @@
 //!   what has happened in the scene and the last determinism check.
 //! - **Drawing:** every body from the shape the solver collides and weighs, one mesh and one material per shape and
 //!   colour, shared, so Bevy draws each kind instanced; a body taken out of the world (a blasted or buckled column) is
-//!   hidden.
+//!   hidden, and a dented one is drawn from its skin.
 //!
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, `kn-physics`,
 //! `kn-math` and, for the states it reads, `kn-impact`, `kn-structure` and `kn-fatigue`.

@@ -8,13 +8,17 @@
 //! - [`pair`]: a follower's front zone into a leader's rear zone, the two folding in series, the weaker first.
 //! - [`intrusion`]: what the zone strikes as it folds: a cable pinched to earth, a core holed to the atmosphere, each a
 //!   real element of its network.
+//! - [`panel`]: a panel on a box body's face, dented by the blows the world's contacts give it, its dents and holes the
+//!   body's collision shape.
 //!
 //! No Bevy.
 
 pub mod intrusion;
 pub mod pair;
+pub mod panel;
 pub mod zone;
 
 pub use intrusion::{Intrusion, Struck};
 pub use pair::Pair;
+pub use panel::{Before, Fascia};
 pub use zone::{Barrier, Stage, Zone};

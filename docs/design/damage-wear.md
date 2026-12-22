@@ -328,8 +328,8 @@ kn-lab-damage          game       32
 `kinetic --lab damage` boots into six interactive benches (`1`–`6`, `[`/`]` scale, `R` reset, `V` cycles Stress / Fatigue
 / Fault flow-view overlays, `T` triggers 30-day / 1-year time skip, `F3` budget panel, hover point-and-read):
 1. **Bench 1 — Structural Testing Machine:** Cantilever `IPE 200` / `SHS 100×5` plastic-hinge bend, `CHS 60.3` Euler/EC3
-   column buckling press, M12 VDI 2230 bolt-torque/slip rig, EN 1993-1-8 fillet-weld shear rig, and 12-bay Warren lattice
-   jib progressive collapse.
+   column buckling press, M12 VDI 2230 bolt-torque/slip rig, EN 1993-1-8 fillet-weld shear rig, 12-bay Warren lattice
+   jib progressive collapse, and a door skin struck until it tears.
 2. **Bench 2 — Crash Barrier & Glazing Rig:** Parametric pickup/car hitting a rigid wall and an offset bollard at
    selectable speeds (`15–90 km/h`) showing live crush-box folding, `DeformCage` co-deforming panels, toughened shatter
    vs laminated spiderweb glass, punctured radiator steam, and pinched cable blowing a real fuse.

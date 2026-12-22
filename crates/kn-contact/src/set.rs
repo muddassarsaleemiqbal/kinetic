@@ -240,6 +240,14 @@ impl ContactSet {
         });
     }
 
+    /// Has every pair of `body` found afresh at the next search, wherever it stands: its surface has changed. Its points'
+    /// impulses stay to start the next ones.
+    pub fn stale(&mut self, body: usize) {
+        for p in self.pairs.iter_mut().filter(|p| p.a == body || p.b == body) {
+            p.found.reach = f64::NEG_INFINITY;
+        }
+    }
+
     /// Keeps only the pairs `keep` accepts.
     pub fn retain(&mut self, mut keep: impl FnMut(usize, usize) -> bool) {
         let old = core::mem::take(self);

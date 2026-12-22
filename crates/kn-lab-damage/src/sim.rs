@@ -4,14 +4,15 @@
 use std::time::Instant;
 
 use bevy::prelude::*;
-use kn_physics::World;
+use kn_math::DVec3;
+use kn_physics::{Pose, World};
 use kn_stress::damage::{
     CrashRig, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, Scene, Stand, Station, TestingMachine, Workshop,
     YEAR, bench,
 };
 use kn_units::Seconds;
 
-use crate::look::Drawn;
+use crate::look::Shown;
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;
@@ -50,6 +51,11 @@ impl Rig {
             Self::Fire(bay) => bay.world(),
             Self::Scene(scene) => scene.world(),
         }
+    }
+
+    /// What its world does not show, as boxes: size, m, and place.
+    pub(crate) fn parts(&self) -> Vec<(DVec3, Pose)> {
+        if let Self::Machine(machine) = self { machine.parts() } else { Vec::new() }
     }
 }
 
@@ -223,7 +229,7 @@ fn scene_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
 }
 
 /// Builds the bench again when asked, clearing what was drawn.
-pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query<Entity, With<Drawn>>) {
+pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query<Entity, Shown>) {
     if !lab.rebuild {
         return;
     }

@@ -212,6 +212,16 @@ impl Narrow<'_> {
         let friction = (ea.material.friction * eb.material.friction).sqrt();
         let old = old.map(|(points, _)| points);
         let mut taken = 0_u64;
+        if ea.skin.is_some() || eb.skin.is_some() {
+            for face in skin::faces(manifolds, (ea, eb), relative) {
+                let facing = Facing::of((ea, eb), relative, pa, face.normal, friction);
+                for p in &face.met {
+                    let warm = old.and_then(|o| kept(o, p.features, p.local_a, &mut taken));
+                    points.push(facing.point((p.local_a, p.local_b), p.features, warm));
+                }
+            }
+            return Some(Found { relative, reach });
+        }
         for m in manifolds.iter() {
             // A composite shape's manifold is given in its sub-shape's frame; bring it into the body's.
             let found_n = m.subshape_pos1().map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
@@ -220,12 +230,9 @@ impl Narrow<'_> {
             let again = refound::refound(m, (shape_a, shape_b), &pos12, local_n, found_n, reach);
             let m = again.as_ref().unwrap_or(m);
             let (sub_a, sub_b) = (m.subshape_pos1().copied(), m.subshape_pos2().copied());
-            let normal = pa.rotation * local_n;
-            // Each side's outward normal in its own body's axes, and its radius of curvature there. The points and
-            // the normal are in the bodies' axes already (a cylinder's collider is its parry cylinder turned to lie
-            // along x, a compound of one part), and a body's collider is always made from its shape.
-            let n_b = relative.rotation.conjugate() * local_n;
-            let (round_a, round_b) = (curvature(&ea.shape, local_n), curvature(&eb.shape, -n_b));
+            // The points and the normal are in the bodies' axes already (a cylinder's collider is its parry cylinder
+            // turned to lie along x, a compound of one part).
+            let facing = Facing::of((ea, eb), relative, pa, local_n, friction);
             // parry's polygonal-feature manifold in 3-D adds its distance search's closest point, features unknown,
             // to the points it clips from the two features: on a face or a line contact the search lands anywhere on
             // the patch, so the extra point duplicated one rim edge of a wheel rolling on its tread and the edge carried
@@ -253,27 +260,61 @@ impl Narrow<'_> {
                 let features = (sub_feature(p.fid1.0, m.subshape1), sub_feature(p.fid2.0, m.subshape2));
                 let local_a = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
                 let local_b = sub_b.map_or(p.local_p2, |s| s.transform_point(p.local_p2));
-                let warm = old.and_then(|o| kept(o, features, local_a, &mut taken)).map(|c| c.turned_to(normal));
-                points.push(ContactPoint {
-                    local_a,
-                    local_b,
-                    normal,
-                    local_n,
-                    friction,
-                    features,
-                    lambda_n: warm.map_or(0.0, |c| c.lambda_n),
-                    lambda_t: warm.map_or([0.0; 2], |c| c.lambda_t),
-                    round: [round_a, round_b],
-                    centre_a: centre(&ea.shape, local_a, -local_n, round_a),
-                    centre_b: centre(&eb.shape, local_b, n_b, round_b),
-                    // A point that continues one keeps its anchor: material points on each body, wherever the
-                    // contact is found now.
-                    stick: warm.map_or([local_a, local_b], |c| c.stick),
-                    anchored: warm.is_some_and(|c| c.anchored),
-                });
+                let warm = old.and_then(|o| kept(o, features, local_a, &mut taken));
+                points.push(facing.point((local_a, local_b), features, warm));
             }
         }
         Some(Found { relative, reach })
+    }
+}
+
+/// What every point of one manifold shares: its normal, friction and each side's roundness there.
+struct Facing<'a> {
+    shapes: (&'a Shape, &'a Shape),
+    normal: DVec3,
+    /// The normal in a's axes, and in b's.
+    local_n: DVec3,
+    n_b: DVec3,
+    friction: f64,
+    /// Each side's radius of curvature along its own outward normal; a dented box is flat, as a box is.
+    round: [f64; 2],
+}
+
+impl<'a> Facing<'a> {
+    /// Along `local_n` (a's axes) between `a`, turned as `pa`, and `b`, `relative` to it.
+    fn of(
+        (a, b): (&'a BodyEntry, &'a BodyEntry),
+        relative: kn_body::Pose,
+        pa: kn_body::Pose,
+        local_n: DVec3,
+        friction: f64,
+    ) -> Self {
+        let n_b = relative.rotation.conjugate() * local_n;
+        let round = [curvature(&a.shape, local_n), curvature(&b.shape, -n_b)];
+        Self { shapes: (&a.shape, &b.shape), normal: pa.rotation * local_n, local_n, n_b, friction, round }
+    }
+
+    /// The point at `local_a` and `local_b`, carrying on from `warm`.
+    fn point(&self, at: (DVec3, DVec3), features: (u32, u32), warm: Option<&ContactPoint>) -> ContactPoint {
+        let warm = warm.map(|c| c.turned_to(self.normal));
+        let ((local_a, local_b), [round_a, round_b]) = (at, self.round);
+        ContactPoint {
+            local_a,
+            local_b,
+            normal: self.normal,
+            local_n: self.local_n,
+            friction: self.friction,
+            features,
+            lambda_n: warm.map_or(0.0, |c| c.lambda_n),
+            lambda_t: warm.map_or([0.0; 2], |c| c.lambda_t),
+            round: self.round,
+            centre_a: centre(self.shapes.0, local_a, -self.local_n, round_a),
+            centre_b: centre(self.shapes.1, local_b, self.n_b, round_b),
+            // A point that continues one keeps its anchor: material points on each body, wherever the
+            // contact is found now.
+            stick: warm.map_or([local_a, local_b], |c| c.stick),
+            anchored: warm.is_some_and(|c| c.anchored),
+        }
     }
 }
 
@@ -569,6 +610,7 @@ fn kept<'a>(
 mod active;
 mod advance;
 mod refound;
+mod skin;
 #[cfg(test)]
 mod tests;
 

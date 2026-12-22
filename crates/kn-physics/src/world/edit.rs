@@ -3,6 +3,7 @@
 //! its supports' reactions (`kn-structure`'s frame).
 
 use kn_body::Place;
+use kn_geom::Skin;
 use kn_math::DVec3;
 
 use super::{BodyId, JointId, World};
@@ -46,6 +47,49 @@ impl World {
         true
     }
 
+    /// Gives a box a dented face to collide by, or with `None` its own back ([`Skin`]): its mass and motion stay, and it
+    /// and whatever touched it wake, since what they stood on may be gone. `false`, and nothing changes, for a removed
+    /// body, one that is no box, or a skin that leaves it.
+    pub fn set_skin(&mut self, body: BodyId, skin: Option<Skin>) -> bool {
+        let Some(b) = self.bodies.get_mut(body.0).filter(|b| b.place != Place::Removed) else { return false };
+        if !b.set_skin(skin) {
+            return false;
+        }
+        self.contacts.stale(body.0);
+        self.wake_touching(body.0);
+        self.lone.resident = false;
+        self.edits += 1;
+        true
+    }
+
+    /// A body's dented face, if it has one.
+    #[must_use]
+    pub fn skin(&self, body: BodyId) -> Option<&Skin> {
+        self.bodies.get(body.0)?.skin.as_deref()
+    }
+
+    /// Wakes `body`'s tree and every one it touches.
+    fn wake_touching(&mut self, body: usize) {
+        let touched: Vec<usize> = self
+            .contacts
+            .pairs()
+            .iter()
+            .filter_map(|p| match (p.a == body, p.b == body) {
+                (true, false) => self.tree_of(p.b),
+                (false, true) => self.tree_of(p.a),
+                _ => None,
+            })
+            .chain(self.tree_of(body))
+            .collect();
+        for tree in touched {
+            if let Some(t) = self.trees.get_mut(tree) {
+                t.asleep = false;
+                t.still_time = 0.0;
+                t.poked = true;
+            }
+        }
+    }
+
     /// Takes a body out of the world: its joints break (whatever hung from it falls free, keeping its motion), its
     /// contacts go, and it is simulated and touched no more. Its id stays unused. Returns `false` if it was
     /// already removed or never existed.
@@ -76,23 +120,7 @@ impl World {
         }
         // Whatever it touched wakes: a sleeper resting on it lost its support with its contacts, and nothing awake
         // would touch it to wake it (round 13 review, finding 11: a box hung in the air over its removed floor).
-        let touched: Vec<usize> = self
-            .contacts
-            .pairs()
-            .iter()
-            .filter_map(|p| match (p.a == body.0, p.b == body.0) {
-                (true, false) => self.tree_of(p.b),
-                (false, true) => self.tree_of(p.a),
-                _ => None,
-            })
-            .collect();
-        for tree in touched {
-            if let Some(t) = self.trees.get_mut(tree) {
-                t.asleep = false;
-                t.still_time = 0.0;
-                t.poked = true;
-            }
-        }
+        self.wake_touching(body.0);
         self.contacts.retain(|a, b| a != body.0 && b != body.0);
         for ri in 0..self.ropes.len() {
             if self.ropes.get(ri).is_some_and(|r| r.touches(body.0)) {

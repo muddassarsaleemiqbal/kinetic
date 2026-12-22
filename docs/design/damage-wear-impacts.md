@@ -211,6 +211,11 @@ panel of thickness $t$, yield stress $f_y$, ultimate stress $f_u$, and fracture 
   energy (`ExternalRow::Crush`), bend structural frame joints (`kn-structure`), shatter glass, and break off parts at
   their exact real strengths!
 
+**As built (plan 1.27, `decisions.md` §517).** `kn_geom::Skin` is the panel's collision shape: one convex column under each
+whole cage triangle, down to the face behind, given to a box body with `World::set_skin` once a vertex has moved 2 mm.
+`kn_couple_impact::Fascia` turns the world's blows on the face into dents and hands the skin over. The nearest-sixteen cap
+waits for 1.38.
+
 ---
 
 ## 5. Glazing fracture (`glazing`, UN ECE R43)

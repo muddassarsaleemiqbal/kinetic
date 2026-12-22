@@ -185,6 +185,12 @@ Compressive loads (`N < 0`) check buckling before material yield:
    over extended length $L_r$, pinned–pinned $K = 1.0$, ISO 3320) updated whenever rod extension changes by $> 2\%$.
    Buckling a rod bends it permanently and jams the cylinder seal inside the gland!
 
+**As built (plan 1.26, `decisions.md` §516).** `Lattice` builds a jib of tubes as a `Frame` and its members as `Struts`.
+A strut past its resistance kinks at its middle, bows and carries `M_p / w`; its shortening `2 w² / L` is one more load
+case on the frame's own factors, so its neighbours take what it sheds and nothing is factored again. `Struts::settle`
+returns every member's load, or nothing once the frame cannot stand. STR-10's jib runs in `kn-structure`'s tests and
+folds in `--lab damage`'s bench 1.
+
 ---
 
 ## 4. Bolted joints, welds, pins, rivets and bonds
@@ -381,6 +387,7 @@ stream matches the offline count exactly until the stack sheds. A segment of a s
 spent on the recorded duty; Miner's sum is linear in cycles, so the skip is exact in any order, stops at fracture and
 reports when the crack showed and when the hot-spot broke. STR-06, STR-07 and STR-10's fatigue year run in its tests;
 the year is a hand-built lift history, since the modal response that will feed hot-spots in play (§7.2) is not built.
+STR-10's jib is §3.2's.
 
 ---
 
