@@ -5,7 +5,7 @@
 //! lightning's targets, the storms' pace) is set again here from the scene, as the weather's save asks.
 
 use kn_couple_weather::Feed;
-use kn_units::MetersPerSecond;
+use kn_units::{Meters, MetersPerSecond};
 use kn_weather::{Saved, WeatherWorld};
 
 use super::{Grounded, PACE, Storm};
@@ -14,8 +14,11 @@ use crate::shared::windage::Windage;
 use crate::weather::WeatherKind;
 
 /// A storm's save, as written: the weather, the steps, the site, the town, the craft offshore, the parked vehicles,
-/// the yard, the gauges' readings and the probes'.
-type Kept = (Saved, u64, Option<Site>, [Option<Vec<u8>>; 4], Vec<MetersPerSecond>, (f64, f64));
+/// the yard, the gauges' readings and the probes', and lightning's part.
+type Kept = (Saved, u64, Option<Site>, [Option<Vec<u8>>; 4], Vec<MetersPerSecond>, (f64, f64), Aimed);
+
+/// Where lightning last saw the site's vehicles, east, north and up, and how many it has holed.
+type Aimed = (Vec<[Meters; 3]>, u32);
 
 /// A site's: its own, its feed's and its vehicles' panels and electrics.
 type Site = (Vec<u8>, Feed, Option<(Windage, Vec<Vec<u8>>)>);
@@ -69,8 +72,10 @@ impl Storm {
         let craft = self.offshore.as_ref().map(super::Offshore::save).transpose()?;
         let parked = self.parked.as_ref().map(super::Parked::save).transpose()?;
         let yard = self.yard.as_ref().map(super::Yard::save).transpose()?;
-        let kept: Kept =
-            (self.weather.save(), self.steps, site, [town, craft, parked, yard], self.readings.clone(), self.read);
+        let moving = self.targets.iter().skip(self.still.len()).map(|t| [t.east, t.north, t.top]).collect();
+        let parts = [town, craft, parked, yard];
+        let aimed = (moving, self.holed);
+        let kept: Kept = (self.weather.save(), self.steps, site, parts, self.readings.clone(), self.read, aimed);
         kn_save::to_bytes(&kept).map_err(|e| format!("saving the storm: {e}"))
     }
 
@@ -81,13 +86,18 @@ impl Storm {
     ///
     /// Bytes that are not this scene's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (weather, steps, site, [town, craft, parked, yard], readings, read): Kept =
+        let (weather, steps, site, [town, craft, parked, yard], readings, read, aimed): Kept =
             kn_save::from_bytes(bytes).map_err(|e| format!("reading the storm: {e}"))?;
         let grid = self.weather.grid();
         let (size, spacing, grounds) = (grid.size(), grid.spacing(), grid.grounds().to_vec());
         self.weather = WeatherWorld::restore(weather, size, spacing, grounds);
+        let (moving, holed) = aimed;
+        for (target, [east, north, top]) in self.targets.iter_mut().skip(self.still.len()).zip(moving) {
+            (target.east, target.north, target.top) = (east, north, top);
+        }
+        self.weather.set_targets(self.targets.clone());
+        self.holed = holed;
         if self.town.is_some() {
-            self.weather.set_targets(self.targets.clone());
             self.weather.set_storm_pace(PACE);
         }
         pair("a site", self.site.as_mut(), site, Grounded::load)?;

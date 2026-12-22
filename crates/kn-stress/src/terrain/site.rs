@@ -9,7 +9,7 @@ use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, TICK};
 use kn_terrain_world::{CELL, CellPos, PatchKey, World as Ground};
-use kn_units::{Meters, Seconds};
+use kn_units::{Coulombs, Meters, Seconds};
 
 use crate::Hasher;
 use crate::save::part;
@@ -67,6 +67,11 @@ pub trait Machine: Send + Sync {
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String>;
     /// Adds its own state (its controls' place in their cycle) to a hash.
     fn hash(&self, h: &mut Hasher);
+    /// A lightning flash of `charge` goes through it to the ground, `pick` choosing by which of its wheels: whether it did it
+    /// harm. A machine that nothing of it can harm takes it so.
+    fn struck(&mut self, _charge: Coulombs, _pick: u64) -> bool {
+        false
+    }
     /// Where it is on the ground (east, south), for a site that streams its ground (`terrain.md` §2.5); `None` for a
     /// machine that never leaves its site.
     fn place(&self, _world: &World) -> Option<(Meters, Meters)> {
@@ -249,6 +254,18 @@ impl Works {
         self.springs.iter().map(|(cell, _)| *cell)
     }
 
+    /// A lightning flash of `charge` on what stands at (`x`, `z`): the nearest machine within a metre takes it, by the wheel
+    /// `pick` chooses. Whether one was harmed.
+    pub fn strike(&mut self, world: &World, (x, z): (Meters, Meters), charge: Coulombs, pick: u64) -> bool {
+        let off = |m: &dyn Machine| {
+            let (mx, mz) = m.place(world)?;
+            Some(kn_math::det::hypot(mx.value() - x.value(), mz.value() - z.value()))
+        };
+        let near = self.machines.iter_mut().filter_map(|m| Some((off(m.as_ref())?, m)));
+        let nearest = near.min_by(|a, b| a.0.total_cmp(&b.0)).filter(|(d, _)| *d < 1.0);
+        nearest.is_some_and(|(_, m)| m.struck(charge, pick))
+    }
+
     /// Phase 1, before the world's step: the ground near the machines brought in, where the works stream it, and every
     /// machine's controls and rows set from the ground.
     pub fn before(&mut self, world: &mut World) {
@@ -406,6 +423,11 @@ impl Site {
     #[must_use]
     pub fn new(world: World, terrain: Terrain, weather: Weather, machines: Vec<Box<dyn Machine>>) -> Self {
         Self { world, works: Works::new(terrain, weather, machines) }
+    }
+
+    /// A lightning flash on what stands at `at` ([`Works::strike`]).
+    pub fn strike(&mut self, at: (Meters, Meters), charge: Coulombs, pick: u64) -> bool {
+        self.works.strike(&self.world, at, charge, pick)
     }
 
     /// The same site keeping only the ground near its machines made ([`Works::streaming`]).

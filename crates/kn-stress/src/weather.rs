@@ -21,7 +21,7 @@ mod yard;
 pub use benches::WeatherBench;
 pub use budget::{WeatherBudget, WeatherKind};
 pub use lanes::{Laid, Lanes};
-pub use mast::{MAST, MastYard, Struck, Thing};
+pub use mast::{MAST, MastYard, PEOPLE, Struck, Thing};
 pub use offshore::Offshore;
 pub use parked::{Parked, Stood};
 pub use plough::{Plough, Ploughing};

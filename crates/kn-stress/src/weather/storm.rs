@@ -13,7 +13,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_units::{Meters, MetersPerSecond, Seconds};
 use kn_weather::WeatherWorld;
-use kn_weather_lightning::{LightningStrikeEvent, Point, Source, Target, strike};
+use kn_weather_lightning::{LightningStrikeEvent, Point, Source, Target, TargetKind, strike};
 
 use super::offshore::Offshore;
 use super::parked::{HOUR, Parked};
@@ -37,6 +37,11 @@ const HARNESSES: u64 = 0x61;
 /// The seed of a lab's live strikes, apart from the weather's own, and their leaders' start above the target, m.
 const LIVE_SEED: u64 = 0x5EED_1A65;
 const CLOUD_BASE: f64 = 1_500.0;
+
+/// The first of a site's vehicles' numbers among lightning's targets, clear of the town's, and a full-size pickup's roof over
+/// the ground, m.
+const VEHICLES: u32 = 2_000_000;
+const ROOF: f64 = 1.9;
 
 /// Physics steps a second and a 60 fps frame.
 const STEPS: u32 = 240;
@@ -73,6 +78,8 @@ struct Cabs {
     windage: Windage,
     electrics: Electrics,
     stage: Stage,
+    /// The vehicles, each its body and its outline.
+    vehicles: Vec<(BodyId, DVec3)>,
 }
 
 impl Grounded {
@@ -90,11 +97,33 @@ impl Grounded {
         let mut stage = Stage::new(World::new(Settings::default()));
         let electrics = Electrics::add(&mut stage, drivers, HARNESSES);
         let windage = Windage::new(vehicles.iter().copied());
-        Self { cabs: Some(Cabs { windage, electrics, stage }), ..self }
+        Self { cabs: Some(Cabs { windage, electrics, stage, vehicles: vehicles.to_vec() }), ..self }
     }
 }
 
 impl Grounded {
+    /// Its vehicles as lightning's targets, their roofs over the map's ground, numbered from [`VEHICLES`].
+    fn targets<'a>(&'a self, weather: &'a WeatherWorld) -> impl Iterator<Item = Target> + 'a {
+        let vehicles = self.cabs.iter().flat_map(|cabs| &cabs.vehicles);
+        (VEHICLES..).zip(vehicles).filter_map(|(id, (body, _))| {
+            let p = self.site.world.pose(*body)?.position;
+            let (east, north) = self.feed.place(Meters::new(p.x), Meters::new(p.z));
+            let top = ground_at(weather, (east, north)) + Meters::new(ROOF);
+            Some(Target { id, kind: TargetKind::Machine, east, north, top })
+        })
+    }
+
+    /// The flash of `event`, if it went to one of its vehicles: whether it harmed one.
+    fn strike(&mut self, event: &LightningStrikeEvent) -> bool {
+        let Some((TargetKind::Machine, id)) = event.target else { return false };
+        let of = |cabs: &Cabs| cabs.vehicles.get(usize::try_from(id.checked_sub(VEHICLES)?).ok()?).copied();
+        let Some(p) = self.cabs.as_ref().and_then(of).and_then(|(body, _)| self.site.world.pose(body)) else {
+            return false;
+        };
+        let at = (Meters::new(p.position.x), Meters::new(p.position.z));
+        self.site.strike(at, event.charge, event.channel_seed)
+    }
+
     /// The wind on its vehicles and their drivers' switches for step `step` at `now`, and their networks' step: the two's
     /// wall times, ms.
     fn drive(&mut self, weather: &WeatherWorld, step: u64, now: Seconds) -> (f64, f64) {
@@ -143,8 +172,12 @@ pub struct Storm {
     skip: Option<Seconds>,
     /// The last frame's strikes, oldest first.
     struck: Vec<LightningStrikeEvent>,
-    /// The town's lightning targets, their tops above the sea.
+    /// Lightning's targets, their tops above the sea: the town's, which stand still, and with them the site's vehicles as
+    /// they stood at the last whole second.
+    still: Vec<Target>,
     targets: Vec<Target>,
+    /// The site's vehicles a flash has holed a tyre of.
+    holed: u32,
 }
 
 impl Storm {
@@ -166,18 +199,22 @@ impl Storm {
             read: (0.0, 0.0),
             skip: None,
             struck: Vec::new(),
+            still: Vec::new(),
             targets: Vec::new(),
+            holed: 0,
         }
     }
 
     /// The same, its weather reaching the ground of `site`.
     #[must_use]
-    pub fn with_site(self, mut site: Grounded) -> Self {
+    pub fn with_site(mut self, mut site: Grounded) -> Self {
         let sample = self.weather.weather(site.rain_at.0, site.rain_at.1);
         if let Some(sample) = sample {
             site.site.set_weather(terrain_weather(&sample, &self.weather.sky(self.start)));
         }
-        Self { site: Some(site), ..self }
+        self.site = Some(site);
+        self.aim();
+        self
     }
 
     /// The same, its lightning striking `town` through `targets` (their tops above the ground, raised here to the
@@ -188,10 +225,40 @@ impl Storm {
             top: target.top + ground_at(&self.weather, (target.east, target.north)),
             ..target
         };
-        let targets: Vec<Target> = targets.into_iter().map(raised).collect();
-        self.weather.set_targets(targets.clone());
+        self.still = targets.into_iter().map(raised).collect();
         self.weather.set_storm_pace(PACE);
-        Self { town: Some(town), targets, ..self }
+        self.town = Some(town);
+        self.aim();
+        self
+    }
+
+    /// Shows the lightning everything it can strike as it now stands: the town's lines and cranes, and the site's vehicles.
+    fn aim(&mut self) {
+        self.targets.clone_from(&self.still);
+        self.targets.extend(self.site.iter().flat_map(|site| site.targets(&self.weather)));
+        self.weather.set_targets(self.targets.clone());
+    }
+
+    /// Puts `strikes` on what they went to: the town's grid and the site's vehicles.
+    fn land(&mut self, strikes: &[LightningStrikeEvent]) {
+        if let Some(town) = &mut self.town {
+            town.strike(strikes);
+        }
+        if let Some(site) = &mut self.site {
+            self.holed += strikes.iter().filter(|event| site.strike(event)).fold(0, |n: u32, _| n.saturating_add(1));
+        }
+    }
+
+    /// Whether lightning's target `id` is one of the site's vehicles, not one of the town's lines or cranes.
+    #[must_use]
+    pub const fn is_vehicle(id: u32) -> bool {
+        id >= VEHICLES
+    }
+
+    /// How many of the site's vehicles lightning has left with a holed tyre.
+    #[must_use]
+    pub const fn holed(&self) -> u32 {
+        self.holed
     }
 
     /// The same, blowing on `scale` times AW6's boats and helicopters off the coast at `at` on the map.
@@ -292,17 +359,17 @@ impl Storm {
         &self.struck
     }
 
-    /// The town's lines' spans and its cranes as lightning targets, their tops above the sea; none without a town.
+    /// The town's lines' spans and its cranes and the site's vehicles as lightning targets, their tops above the sea.
     #[must_use]
     pub fn targets(&self) -> &[Target] {
         &self.targets
     }
 
-    /// A lab's live strike on the town (`weather.md` §8.2, bench 5): flash `n` of a storm cell standing straight over
+    /// A lab's live strike on the town or a site's vehicle (`weather.md` §8.2, bench 5): flash `n` of a storm cell standing straight over
     /// target `n` (round the targets), its stroke drawn as the weather draws its own, landing by the same rolling
-    /// sphere and put on the town as the weather's strikes are. A natural strike lands anywhere under a storm, and
-    /// the town is a sixty-fourth of the map, so a watch can pass without one on it. None without a town.
-    pub fn strike_town(&mut self, n: u64) -> Option<LightningStrikeEvent> {
+    /// sphere and put on what it went to as the weather's strikes are. A natural strike lands anywhere under a storm, and
+    /// the town is a sixty-fourth of the map, so a watch can pass without one on it. None with nothing to strike.
+    pub fn strike_live(&mut self, n: u64) -> Option<LightningStrikeEvent> {
         let count = u64::try_from(self.targets.len()).ok().filter(|c| *c > 0)?;
         let aim = self.targets.get(usize::try_from(n % count).ok()?).copied()?;
         let source = Source {
@@ -314,9 +381,7 @@ impl Storm {
         };
         let weather = &self.weather;
         let event = strike(&source, n, &self.targets, |east, north| ground_at(weather, (east, north)));
-        if let Some(town) = &mut self.town {
-            town.strike(&[event]);
-        }
+        self.land(&[event]);
         self.struck.push(event);
         Some(event)
     }
@@ -386,9 +451,7 @@ impl Storm {
             self.second(now);
         }
         let strikes = self.weather.take_strikes();
-        if let Some(town) = &mut self.town {
-            town.strike(&strikes);
-        }
+        self.land(&strikes);
         self.struck.extend(strikes);
         let mut split = StormSplit { weather: started.elapsed().as_secs_f64() * 1e3, ..StormSplit::default() };
         if let Some(g) = &mut self.site {
@@ -425,6 +488,9 @@ impl Storm {
             {
                 drift(g.site.terrain_mut(), &blow, EVERY, self.steps / minute);
             }
+        }
+        if self.site.is_some() {
+            self.aim();
         }
         if let Some(yard) = &mut self.yard {
             yard.stand(&self.weather, now, Seconds::new(1.0));
@@ -513,3 +579,6 @@ pub(crate) fn still_air() -> Air<'static> {
         vortices: &[],
     }
 }
+
+#[cfg(test)]
+mod tests;

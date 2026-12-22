@@ -219,7 +219,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     {
         masts.round();
     }
-    if keys.just_pressed(KeyCode::KeyG) && lab.storm.town().is_some() {
+    if keys.just_pressed(KeyCode::KeyG) && !lab.storm.targets().is_empty() {
         lab.guarded = !lab.guarded;
         let on = lab.guarded;
         lab.storm.guard_town(on);
@@ -254,15 +254,22 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>) {
     lab.soak();
 }
 
-/// The target live strike `n` aims at: every fifth a crane, the rest spans spread over the feeders by a stride, so
-/// the guarded and the unguarded feeders both take them.
+/// The target live strike `n` aims at: every fifth a crane or one of a site's vehicles, the rest spans spread over the feeders
+/// by a stride, so the guarded and the unguarded feeders both take them; with no lines, a vehicle every time.
 fn aimed(targets: &[Target], n: u64) -> u64 {
     let pick = |kind: TargetKind, k: u64| {
         let of: Vec<u64> = (0..).zip(targets).filter(|(_, t)| t.kind == kind).map(|(i, _)| i).collect();
         let count = u64::try_from(of.len()).unwrap_or(0).max(1);
         of.get(usize::try_from(k % count).unwrap_or(0)).copied().unwrap_or(0)
     };
-    if n % 5 == 4 { pick(TargetKind::Machine, n / 5) } else { pick(TargetKind::Line, n.wrapping_mul(LIVE_STRIDE)) }
+    let lines = targets.iter().any(|t| t.kind == TargetKind::Line);
+    if !lines {
+        pick(TargetKind::Machine, n)
+    } else if n % 5 == 4 {
+        pick(TargetKind::Machine, n / 5)
+    } else {
+        pick(TargetKind::Line, n.wrapping_mul(LIVE_STRIDE))
+    }
 }
 
 /// The live strikes asked for, each on the town after the beat's own, held or not, so its bolt is drawn.
@@ -272,7 +279,7 @@ pub(crate) fn strike(mut lab: ResMut<Lab>) {
         lab.asked = lab.asked.saturating_sub(1);
         let n = lab.live;
         lab.live = lab.live.wrapping_add(1);
-        if let Some(strike) = lab.storm.strike_town(aimed(lab.storm.targets(), n)) {
+        if let Some(strike) = lab.storm.strike_live(aimed(lab.storm.targets(), n)) {
             lab.last = Some(strike);
             lab.landed = lab.storm.now().value();
         }

@@ -315,10 +315,15 @@ the work of it, and the wind drifts it into the lee of what stands over it (`kn_
 `kn_couple_weather::drift`): threshold, hopping snow and fetch from Li & Pomeroy (1997), Pomeroy & Gray (1990) and Liston &
 Sturm (1998).
 
+Since the same day (§573) a flash carries its whole charge, burns through thin steel and lights the petrol under it, drops people
+who stand near where it enters the ground (`kn_weather_lightning::harm`), and strikes a site's vehicles, which drive on with a holed tyre.
+
 ## 7. References
 
 - Anderson, E. A. (1976). *A Point Energy and Mass Balance Model of a Snow Cover*. NOAA Technical Report NWS 19.
+- Berger, K., Anderson, R. B., & Kröninger, H. (1975). Parameters of lightning flashes. *Electra*, 41, 23–37.
 - Boone, A., & Etchevers, P. (2001). An intercomparison of three snow schemes of varying complexity coupled to the same land surface model. *Journal of Hydrometeorology*, 2(4), 374–394.
+- Chew, T. P., & Lee, S. X. X. (2021). The impact of direct lightning strike damages on PV modules in a large Malaysian PV farm. *Journal of the Institution of Engineers, Malaysia*, 82(2).
 - Chow, V. T., Maidment, D. R., & Mays, L. W. (1988). *Applied Hydrology*. McGraw-Hill. ISBN `978-0-07-010810-3`.
 - CIGRE Working Group C4.407 (2013). *Lightning Parameters for Engineering Applications*. Technical Brochure 549.
 - EN 13000:2010+A1:2014. *Cranes — Mobile cranes* (wind load & operating wind limits).
@@ -327,6 +332,8 @@ Sturm (1998).
 - Hock, R. (2003). Temperature index melt modelling in mountain areas. *Journal of Hydrology*, 282(1–4), 104–115.
 - IEC 60099-4:2014. *Surge arresters — Part 4: Metal-oxide surge arresters without gaps for a.c. systems*.
 - IEC 62305-1:2010 & IEC 62305-3:2010. *Protection against lightning — General principles & Physical damage to structures*.
+- IEC 60479-1:2018. *Effects of current on human beings and livestock — Part 1: General aspects*.
+- IEEE Std 80-2013. *IEEE Guide for Safety in AC Substation Grounding*.
 - IEEE Std 1243-1997. *IEEE Guide for Improving the Lightning Performance of Transmission Lines*.
 - ISO 4302:2016. *Cranes — Wind load assessment*.
 - ISO 7243:2017. *Ergonomics of the thermal environment — Assessment of heat stress using the WBGT index*.

@@ -1,11 +1,16 @@
 //! The weather lab's mast yard (`weather.md` §8.2, bench 5; WTH-15a): two earthed 40 m masts, each 25 m from a shed
 //! 10 m tall, one on a rod in dry soil and one on a rod in wet, with a mobile crane's 45 m boom standing between them
-//! under neither. A round brings one stroke down straight over each shed, over the crane and over open ground, all of
-//! one current; the rolling sphere (`kn_weather_lightning::attach`) says what each goes to, and the rod what it does
-//! to the mast it goes down.
+//! under neither, and off to one side two petrol tanks, one roofed in 3 mm steel and one in 5. A round brings one stroke down
+//! straight over each shed, each tank, the crane and open ground, all of one current; the rolling sphere
+//! (`kn_weather_lightning::attach`) says what each goes to, the rod what it does to the mast it goes down, and the flash's
+//! charge what it burns through (`kn_weather_lightning::harm`). Two people stand on the open ground, 5 m and 20 m from where
+//! the stroke enters it.
 
-use kn_units::{Amps, Henries, Meters, Ohms, Volts};
-use kn_weather_lightning::{Attachment, Earth, GroundRise, Rod, Stroke, Target, TargetKind, attach, ground_rise};
+use kn_fire::{Fuel, Source, ignites};
+use kn_units::{Amps, Coulombs, Henries, Meters, Ohms, SquareMeters, Volts};
+use kn_weather_lightning::{
+    Attachment, Earth, GroundRise, Metal, Rod, Shock, Stroke, Target, TargetKind, attach, ground_rise,
+};
 
 use super::town::BOOM;
 
@@ -19,8 +24,17 @@ const DRY: f64 = 0.0;
 const CRANE: f64 = 150.0;
 const WET: f64 = 300.0;
 const OPEN: f64 = 430.0;
-/// The rounds' currents, A (WTH-15a).
-const PEAKS: [f64; 3] = [10.0e3, 31.0e3, 100.0e3];
+/// The tanks: where they stand, clear of the masts' shelter, their height and their roofs' steel, m.
+const THIN: f64 = -130.0;
+const THICK: f64 = -190.0;
+pub const TANK: f64 = 5.0;
+const ROOFS: [f64; 2] = [3.0e-3, 5.0e-3];
+/// How far from the stroke on the open ground the two people stand, m.
+pub const PEOPLE: [f64; 2] = [5.0, 20.0];
+/// The air's share of oxygen.
+const OXYGEN: f64 = 0.209;
+/// The rounds' currents, A (WTH-15a), the last a positive flash's, whose charge is ten times a negative one's.
+const PEAKS: [(f64, bool); 3] = [(10.0e3, false), (31.0e3, false), (100.0e3, true)];
 /// Each mast's rod: 3 m of 16 mm.
 const ROD: Rod = Rod { length: Meters::new(3.0), diameter: Meters::new(0.016) };
 /// Its down conductor's inductance, about a microhenry a metre (an estimate for one round wire).
@@ -37,17 +51,36 @@ pub enum Thing {
     Shed(Earth),
     /// The crane.
     Crane,
+    /// The petrol tank with the thin roof, or with the thick.
+    Tank {
+        /// Whether its roof is the thin one.
+        thin: bool,
+    },
     /// Open ground.
     Open,
 }
 
 impl Thing {
     /// Everything a stroke can go to, in the order the targets have.
-    pub const TALL: [Self; 5] =
-        [Self::Mast(Earth::Dry), Self::Shed(Earth::Dry), Self::Crane, Self::Mast(Earth::Wet), Self::Shed(Earth::Wet)];
+    pub const TALL: [Self; 7] = [
+        Self::Mast(Earth::Dry),
+        Self::Shed(Earth::Dry),
+        Self::Crane,
+        Self::Mast(Earth::Wet),
+        Self::Shed(Earth::Wet),
+        Self::Tank { thin: true },
+        Self::Tank { thin: false },
+    ];
 
     /// What a round's strokes come down over.
-    const UNDER: [Self; 4] = [Self::Shed(Earth::Dry), Self::Crane, Self::Shed(Earth::Wet), Self::Open];
+    const UNDER: [Self; 6] = [
+        Self::Shed(Earth::Dry),
+        Self::Crane,
+        Self::Shed(Earth::Wet),
+        Self::Open,
+        Self::Tank { thin: true },
+        Self::Tank { thin: false },
+    ];
 
     /// How far along the yard it stands and how tall it is, m.
     #[must_use]
@@ -58,6 +91,8 @@ impl Thing {
             Self::Shed(Earth::Dry) => (DRY + BESIDE, SHED),
             Self::Shed(_) => (WET + BESIDE, SHED),
             Self::Crane => (CRANE, BOOM),
+            Self::Tank { thin: true } => (THIN, TANK),
+            Self::Tank { .. } => (THICK, TANK),
             Self::Open => (OPEN, 0.0),
         }
     }
@@ -71,6 +106,8 @@ impl Thing {
             Self::Shed(Earth::Dry) => "the dry mast's shed",
             Self::Shed(_) => "the wet mast's shed",
             Self::Crane => "the crane",
+            Self::Tank { thin: true } => "the petrol tank under 3 mm of steel",
+            Self::Tank { .. } => "the petrol tank under 5 mm",
             Self::Open => "open ground",
         }
     }
@@ -85,6 +122,10 @@ pub struct Struck {
     pub went: Thing,
     /// On a mast, its rod's resistance under the stroke and how far the mast rose.
     pub rise: Option<(Ohms, GroundRise)>,
+    /// On a tank, the hole it burnt through the roof, if it did, and whether the vapour under it lit.
+    pub burnt: Option<(Option<SquareMeters>, bool)>,
+    /// On the open ground, the shock to each of the people on it.
+    pub shocks: Option<[Shock; 2]>,
 }
 
 /// The yard and its last round.
@@ -99,7 +140,14 @@ impl MastYard {
     #[must_use]
     pub fn stroke(&self) -> Stroke {
         let n = self.rounds.saturating_sub(1) % PEAKS.len();
-        Stroke { peak: Amps::new(PEAKS.get(n).copied().unwrap_or(0.0)), positive: false }
+        let (peak, positive) = PEAKS.get(n).copied().unwrap_or((0.0, false));
+        Stroke { peak: Amps::new(peak), positive }
+    }
+
+    /// The charge of that stroke's flash: the median for its sign.
+    #[must_use]
+    pub fn charge(&self) -> Coulombs {
+        self.stroke().flash_charge(0.0)
     }
 
     /// The yard's things as the rolling sphere sees them, the ground at nought.
@@ -109,7 +157,7 @@ impl MastYard {
             let kind = match thing {
                 Thing::Crane => TargetKind::Machine,
                 Thing::Mast(_) => TargetKind::Mast,
-                Thing::Shed(_) | Thing::Open => TargetKind::Building,
+                Thing::Shed(_) | Thing::Tank { .. } | Thing::Open => TargetKind::Building,
             };
             Target { id, kind, east: Meters::new(east), north: Meters::new(0.0), top: Meters::new(top) }
         };
@@ -119,7 +167,7 @@ impl MastYard {
     /// The next round: a stroke of the next current over each shed, the crane and the open ground.
     pub fn round(&mut self) -> &[Struck] {
         self.rounds = self.rounds.wrapping_add(1);
-        let (stroke, targets) = (self.stroke(), Self::targets());
+        let (stroke, charge, targets) = (self.stroke(), self.charge(), Self::targets());
         let one = |over: Thing| {
             let (east, _) = over.stands();
             let zero = Meters::new(0.0);
@@ -133,7 +181,16 @@ impl MastYard {
             } else {
                 None
             };
-            Struck { over, went, rise }
+            let burnt = if let Thing::Tank { thin } = went {
+                let [weak, strong] = ROOFS;
+                let hole = Metal::STEEL.hole(charge, Meters::new(if thin { weak } else { strong }));
+                Some((hole, hole.is_some() && ignites(&Fuel::PETROL, Source::Lightning, OXYGEN)))
+            } else {
+                None
+            };
+            let shocks =
+                (went == Thing::Open).then(|| PEOPLE.map(|away| Shock::step(&stroke, Earth::Moist, Meters::new(away))));
+            Struck { over, went, rise, burnt, shocks }
         };
         self.struck = Thing::UNDER.map(one).to_vec();
         &self.struck
@@ -164,23 +221,31 @@ impl MastYard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kn_weather_lightning::Harm;
 
     /// WTH-15a's geometry with the earths beside it: at 10, 31 and 100 kA each mast takes the stroke over its shed and
     /// the crane its own. By hand 31 kA over 3 m of rod in dry soil has 44.91 Ω (`Rod`'s test) and lifts the foot
     /// 1.392 MV; in wet soil 3.3493 Ω / √(1 + 31,000 / 56,750) = 2.694 Ω and 83.5 kV, and the conductor's
-    /// 40 µH × 11.96 kA/µs = 478 kV rides on both.
+    /// 40 µH × 11.96 kA/µs = 478 kV rides on both. The positive 100 kA flash's 80 C burn 12.6 mm² through 3 mm of roof and
+    /// light the tank; 7.5 C, and 5 mm, leave both whole. At 31 kA the one 5 m off falls and the one 20 m off does not.
     #[test]
     fn a_mast_shields_its_shed_and_its_earth_says_how_far_it_rises() {
         let mut yard = MastYard::default();
         for _ in PEAKS {
             let went: Vec<Thing> = yard.round().iter().map(|s| s.went).collect();
             let [dry, wet] = [Earth::Dry, Earth::Wet].map(Thing::Mast);
-            assert_eq!(went, [dry, Thing::Crane, wet, Thing::Open], "{:?}", yard.stroke());
+            let tanks = [true, false].map(|thin| Thing::Tank { thin });
+            assert_eq!(went, [dry, Thing::Crane, wet, Thing::Open, tanks[0], tanks[1]], "{:?}", yard.stroke());
         }
+        let burnt = |yard: &MastYard| [4, 5].map(|n| yard.struck()[n].burnt.unwrap());
+        let [(hole, lit), whole] = burnt(&yard);
+        assert!((hole.unwrap().value() / 12.63e-6 - 1.0).abs() < 1e-3 && lit && whole == (None, false));
         yard.round();
         yard.round();
         let foot = |n: usize| yard.struck()[n].rise.unwrap().1;
         assert!((foot(0).foot.value() / 1.392e6 - 1.0).abs() < 0.005, "{:?}", foot(0));
+        assert_eq!(burnt(&yard), [(None, false); 2]);
+        assert_eq!(yard.struck()[3].shocks.unwrap().map(|s| s.harm()), [Harm::Falls, Harm::Felt]);
         assert!((foot(2).foot.value() / 83.5e3 - 1.0).abs() < 0.005, "{:?}", foot(2));
         assert!((foot(2).top.value() - foot(2).foot.value() - 478.5e3).abs() < 1e3 && foot(2).backflash);
     }

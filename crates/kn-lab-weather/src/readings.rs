@@ -215,7 +215,11 @@ fn starts(stand: &Stand, cranked: bool) -> Vec<String> {
 /// What lightning did to the town, and the last strike's thunder at the map's centre.
 fn lightning(lab: &Lab) -> Vec<String> {
     let storm = &lab.storm;
-    let Some(town) = storm.town() else { return vec!["no town on this bench".to_owned()] };
+    let Some(town) = storm.town() else {
+        let mut out = vec![format!("no town here; L strikes a pickup: {} left with a holed tyre", storm.holed())];
+        out.extend(lab.last.as_ref().and_then(|last| thunder(storm, last, lab.landed)));
+        return out;
+    };
     let t = town.tally();
     let (trips, arcs, guarded) = town.state();
     let (spans, feeders) = town.size();
@@ -231,8 +235,9 @@ fn lightning(lab: &Lab) -> Vec<String> {
     out.push("L strikes the town: storms strike anywhere under them, and the town is a 64th of the map".to_owned());
     if let Some(yard) = &lab.masts {
         out.push(format!(
-            "the {:.0} kA round on the masts; M brings the next, G takes the town's arresters {}",
+            "the {:.0} kA, {:.1} C round on the masts; M brings the next, G takes the town's arresters {}",
             yard.stroke().peak.value() * 1e-3,
+            yard.charge().value(),
             if lab.guarded { "off" } else { "back on" },
         ));
         out.extend(yard.struck().iter().map(crate::mast::words));
@@ -246,6 +251,7 @@ fn thunder(storm: &Storm, last: &LightningStrikeEvent, then: f64) -> Option<Stri
     let far = kn_math::det::hypot(last.landed.east.value() - east.value(), last.landed.north.value() - north.value());
     let what = match last.target {
         Some((TargetKind::Line, _)) => "a line",
+        Some((TargetKind::Machine, id)) if Storm::is_vehicle(id) => "a pickup, its driver safe in the steel cab",
         Some((TargetKind::Machine, _)) => "a crane",
         Some(_) => "a tall thing",
         None => "open ground",

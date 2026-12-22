@@ -29,6 +29,9 @@ const POSITIVE_TAIL: f64 = 230.0e-6;
 /// The steepest rise of a median first negative stroke, A/s (CIGRE TB 549, median S_m 12 kA/µs at 31.1 kA).
 const STEEPNESS_PER_AMP: f64 = 12.0e9 / 31.1e3;
 
+/// A normal draw's 95th percentile, in standard deviations.
+const NINETY_FIFTH: f64 = 1.644_854;
+
 /// A thunderstorm cell, as the cloud gives it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cell {
@@ -118,6 +121,16 @@ impl Stroke {
     #[must_use]
     pub fn charge(&self) -> Coulombs {
         Coulombs::new(self.peak.value().abs() * self.tail().value() / core::f64::consts::LN_2)
+    }
+
+    /// The charge of the whole flash it opens, its later strokes and its continuing current with it: log-normal, `n` standard
+    /// deviations off the median, 7.5 C with 40 C at 95 % for a negative flash and 80 C with 350 C for a positive one
+    /// (Berger, Anderson & Kröninger 1975, *Electra* 41), and never less than the stroke's own.
+    #[must_use]
+    pub fn flash_charge(&self, n: f64) -> Coulombs {
+        let (median, most): (f64, f64) = if self.positive { (80.0, 350.0) } else { (7.5, 40.0) };
+        let spread = det::ln(most / median) / NINETY_FIFTH;
+        Coulombs::new((median * det::exp(spread * n)).max(self.charge().value()))
     }
 
     /// Its specific energy, the integral of I², I² T₂ / (2 ln 2) = 0.72 I² T₂.

@@ -51,6 +51,7 @@ fn stroke_on(target: u32) -> LightningStrikeEvent {
         landed: at,
         stroke,
         specific_energy: stroke.specific_energy(),
+        charge: stroke.flash_charge(0.0),
         target: Some((TargetKind::Line, target)),
         channel_seed: 0,
     }

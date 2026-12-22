@@ -3,13 +3,15 @@
 //! (`consistency.md` §2). Which AC bus an insulator flashed over onto is the coupling's to add (plan 1.32).
 
 use kn_math::noise;
-use kn_units::{AmpsSquaredSeconds, Meters};
+use kn_units::{AmpsSquaredSeconds, Coulombs, Meters};
 
 use crate::attach::{Attachment, Target, TargetKind, attach};
 use crate::storm::Stroke;
 
 /// The noise channel of a strike's channel seed.
 const CHANNEL: u64 = 5;
+/// And of its flash's charge.
+const CHARGE: u64 = 6;
 
 /// A point in the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,6 +41,8 @@ pub struct LightningStrikeEvent {
     pub stroke: Stroke,
     /// Its specific energy.
     pub specific_energy: AmpsSquaredSeconds,
+    /// The whole flash's charge, which melts what it lands on.
+    pub charge: Coulombs,
     /// What it hit, if not the open ground: its kind and number.
     pub target: Option<(TargetKind, u32)>,
     /// The seed of its branched channel.
@@ -90,6 +94,7 @@ pub fn strike(
         landed,
         stroke,
         specific_energy: stroke.specific_energy(),
+        charge: stroke.flash_charge(noise::gaussian(source.seed, body, source.step, CHARGE)),
         target,
         channel_seed: noise::uniform(source.seed, body, source.step, CHANNEL).to_bits(),
     }

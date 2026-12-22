@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use kn_couple_traction::GroundTyre;
+use kn_couple_traction::{GroundTyre, Life};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
     BodyId, Compliance, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, Pose, RowSide, World,
@@ -13,7 +13,7 @@ use kn_terrain::Commit;
 use kn_terrain_soil::Ledger;
 use kn_terrain_world::{GRAVITY, World as Ground};
 use kn_tyre::size::{Designation, Generated};
-use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Pascals};
+use kn_units::{Coulombs, Kelvin, Meters, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Pascals, SquareMeters};
 
 use super::drive::Phase;
 use super::scene::{Gauge, Reading};
@@ -34,6 +34,9 @@ pub(crate) const BODY: DVec3 = DVec3::new(4.6, 0.9, 1.8);
 const PIVOT: f64 = -0.3;
 /// The tyre, a light truck's on a full-size pickup.
 const SIZE: &str = "LT265/75R16 123S";
+/// The hole a lightning flash's arc leaves through a tyre's wall: 5 mm across, an estimate, since the reports of struck
+/// vehicles say that tyres go down and not how wide the holes are.
+const ARC_HOLE: SquareMeters = SquareMeters::new(core::f64::consts::PI * 2.5e-3 * 2.5e-3);
 /// The unsprung parts' masses, kg: each wheel (its tyre and steel rim), each arm, each front knuckle with its hub and
 /// brake.
 const WHEEL: f64 = 45.0;
@@ -285,6 +288,19 @@ impl Machine for Pickup {
         h.f64(self.s);
         h.f64(self.time);
         h.u64(self.phase.code());
+    }
+
+    /// The flash goes over the steel body and jumps from one wheel's rim through its tyre to the ground, and leaves the tyre
+    /// holed. A tyre until then at its placard pressure for good has its own air from here on.
+    fn struck(&mut self, _charge: Coulombs, pick: u64) -> bool {
+        let count = u64::try_from(self.tyres.len()).unwrap_or(1).max(1);
+        let Some(tyre) = usize::try_from(pick % count).ok().and_then(|n| self.tyres.get_mut(n)) else { return false };
+        let Some(size) = size() else { return false };
+        let tyre = tyre.tyre_mut();
+        if tyre.life().is_none() {
+            tyre.live(Life::new(&size, size.placard, Kelvin::STANDARD_AMBIENT));
+        }
+        tyre.life_mut().map(|life| life.puncture(ARC_HOLE)).is_some()
     }
 
     fn place(&self, world: &World) -> Option<(Meters, Meters)> {

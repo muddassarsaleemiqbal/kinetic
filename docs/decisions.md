@@ -21888,3 +21888,31 @@ reads the road's temperature. The column is a bared road's: snow lying on a road
 **Checked.** Half a millimetre of water on a −3 °C deck freezes whole, and with 7.6 % salt stays wet (WTH-14). A column in the rain
 settles on the hand figure to 0.1 mK. The ground's wave is the hand figure to 1 mK. In the same weather a road stands 8 K over
 its air at a summer noon, and at 3 AM the bridge is the colder.
+
+## 573. Lightning harms what it goes to: a holed tyre, a burning tank, a person off their feet (2026-12-22, plan 1.32)
+
+**Context.** A flash tripped the grid and nothing else. A pickup under a storm was not even a target; the crane and the masts in the
+lab's yard took a stroke and nothing followed (`weather-precip.md` §3.3's table).
+
+**Decision.**
+- **A flash has its whole charge** (`Stroke::flash_charge`), log-normal by Berger, Anderson and Kröninger's figures: 7.5 C for a
+  negative flash and 80 C for a positive one. The stroke's own 2 C melts almost nothing; the flash's charge burns holes.
+- **It melts metal** (`kn_weather_lightning::Metal`) in a hemisphere under its root, 10 V times the charge, after Chew and Lee
+  (2021). Steel 4 mm thick takes 109 C, which agrees with IEC 62305-3's 4 mm for a tank. A petrol tank burnt through lights
+  (`kn_fire::Source::Lightning`).
+- **It shocks who stands by** (`Shock`): the ground's potential falls off from where the stroke enters it, a pace takes some of it,
+  and the current goes up one leg and down the other. IEEE Std 80 gives the body and the feet, IEC 60479-1 the heart's 4 % share of
+  it. So a step voltage drops a person and seldom kills one, which is what happens to people; cattle, whose hearts lie between
+  their fore and hind feet, die of it.
+- **A site's vehicles are targets**, at the place each stands every second. The flash goes round the steel cab, whose driver is
+  safe, and out through one tyre, which it leaves with a 5 mm hole. The tyre goes down by its own air (§508) and the pickup drives
+  on with it.
+- **On screen**: the weather lab's bench 5 has two petrol tanks and two people beside the masts (`M` brings the next round), and on
+  bench 6 `L` strikes a pickup.
+
+**Left.** Tyres that catch fire inside and burst minutes later, which mines report after a strike, need the rubber's pyrolysis. A
+crane's slew bearing pitted by the current, a harness's burnt fuses and a felled tree are not built. A person in the world does not
+yet fall by it: `Shock::harm` says when they should. The hole's 5 mm and the 100 µC that drop the legs are estimates.
+
+**Checked.** By hand: 80 C melt 3.61 mm of steel and leave 12.63 mm² through 3 mm; the paper's own 2 mm of aluminium to 1 %. 31 kA in
+moist ground put 16.45 kV over a pace 5 m off and 10.3 A through a person. A flash over a pickup in W1 goes to it and holes a tyre.

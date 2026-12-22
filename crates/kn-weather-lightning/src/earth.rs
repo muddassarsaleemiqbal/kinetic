@@ -7,7 +7,7 @@ use kn_math::det;
 use kn_units::{Amps, Meters, Ohms};
 
 /// The field that breaks soil down, V/m.
-const BREAKDOWN: f64 = 400.0e3;
+pub(crate) const BREAKDOWN: f64 = 400.0e3;
 
 /// The ground a rod is driven into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,7 +24,7 @@ pub enum Earth {
 
 impl Earth {
     /// Its resistivity, Ω·m.
-    const fn resistivity(self) -> f64 {
+    pub(crate) const fn resistivity(self) -> f64 {
         match self {
             Self::Wet => 10.0,
             Self::Moist => 100.0,

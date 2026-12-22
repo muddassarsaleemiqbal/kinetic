@@ -1,5 +1,5 @@
-//! Bench 5's mast yard, drawn south of the town, clear of the panel, at a fifth of a map unit a metre: the two masts, each with its shed,
-//! the crane between them, and, once a round of strokes has come down, each stroke as a yellow bar from where its
+//! Bench 5's mast yard, drawn south of the town, clear of the panel, at a seventh of a map unit a metre: the two masts, each with its shed,
+//! the crane between them, the two petrol tanks, which burn once a flash lights them, the two people, and, once a round of strokes has come down, each stroke as a yellow bar from where its
 //! leader hung to what it went to, with the edge of the shelter the rolling sphere leaves each mast as a row of dots.
 //! The pointer on a thing reads what the last round did to it.
 
@@ -8,18 +8,19 @@ use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
 use kn_shell::Placed;
 use kn_shell::tip::hit_shape;
-use kn_stress::weather::{MAST, MastYard, Struck, Thing};
+use kn_stress::weather::{MAST, MastYard, PEOPLE, Struck, Thing};
+use kn_weather_lightning::Harm;
 
 use crate::map::{ground, place, real};
 use crate::sim::Lab;
 
 /// Lab units a metre, how far south of the map's centre the yard lies and how far over the relief under it.
-const SCALE: f64 = 0.2;
+const SCALE: f64 = 0.14;
 const SOUTH: f64 = 32.0;
 const RAISE: f64 = 3.0;
 /// The yard's middle and its length along it, m.
-const MIDDLE: f64 = 215.0;
-const LONG: f64 = 480.0;
+const MIDDLE: f64 = 130.0;
+const LONG: f64 = 700.0;
 /// Dots along each side of a mast's shelter.
 const DOTS: u32 = 16;
 
@@ -51,6 +52,7 @@ const fn looks(thing: Thing) -> (DVec3, [f32; 3]) {
     match thing {
         Thing::Mast(_) => (DVec3::new(2.0, MAST, 2.0), [0.75, 0.78, 0.82]),
         Thing::Shed(_) => (DVec3::new(20.0, thing.stands().1, 15.0), [0.45, 0.5, 0.55]),
+        Thing::Tank { .. } => (DVec3::new(9.0, thing.stands().1, 9.0), [0.8, 0.82, 0.78]),
         Thing::Crane | Thing::Open => (DVec3::new(3.0, thing.stands().1, 3.0), [0.95, 0.6, 0.1]),
     }
 }
@@ -91,6 +93,11 @@ pub(crate) fn draw(
             let (along, _) = thing.stands();
             commands.spawn((Prop, block(size, colour), Placed::at(at(&lab, along, 0.5 * size.y))));
         }
+        for away in PEOPLE {
+            let along = Thing::Open.stands().0 + away;
+            let person = block(DVec3::new(1.5, 1.8, 1.5), [0.95, 0.55, 0.35]);
+            commands.spawn((Prop, person, Placed::at(at(&lab, along, 0.9))));
+        }
     }
     if yard.struck().is_empty() {
         return;
@@ -107,6 +114,11 @@ pub(crate) fn draw(
         };
         commands.spawn((Mark, block(DVec3::new(0.8, sphere, 0.8), [1.0, 0.95, 0.3]), middle));
     }
+    for s in yard.struck().iter().filter(|s| s.burnt.is_some_and(|(_, lit)| lit)) {
+        let (along, top) = s.went.stands();
+        let flame = block(DVec3::new(6.0, 12.0, 6.0), [1.0, 0.45, 0.1]);
+        commands.spawn((Mark, flame, Placed::at(at(&lab, along, top + 6.0))));
+    }
     let wide = yard.shelter().value();
     for mast in Thing::TALL.into_iter().filter(|t| matches!(t, Thing::Mast(_))) {
         for k in 0..DOTS {
@@ -122,6 +134,26 @@ pub(crate) fn draw(
 
 /// What a stroke did, in words.
 pub(crate) fn words(s: &Struck) -> String {
+    if let Some([near, far]) = &s.shocks {
+        let of = |harm: Harm| match harm {
+            Harm::Felt => "feels it",
+            Harm::Falls => "falls",
+            Harm::Heart => "may die",
+        };
+        let [close, off] = PEOPLE;
+        return format!(
+            "open ground: {close:.0} m off a pace takes {:.1} kV and a person {}, {off:.0} m off {:.1} kV and one {}",
+            near.across.value() * 1e-3,
+            of(near.harm()),
+            far.across.value() * 1e-3,
+            of(far.harm()),
+        );
+    }
+    if let Some((hole, lit)) = &s.burnt {
+        let Some(hole) = hole else { return format!("{}: its roof holds", s.went.name()) };
+        let lit = if *lit { ", lights the vapour" } else { "" };
+        return format!("{}: burns a {:.0} mm² hole through its roof{lit}", s.went.name(), hole.value() * 1e6);
+    }
     let Some((rod, rise)) = &s.rise else { return format!("over {}: went to {}", s.over.name(), s.went.name()) };
     format!(
         "over {}: went to {}; its rod {:.1} ohm, foot up {:.2} MV, top {:.2} MV{}",
