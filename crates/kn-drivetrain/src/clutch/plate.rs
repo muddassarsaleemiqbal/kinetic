@@ -58,6 +58,8 @@ pub struct Clutch {
     output: Option<(Shaft, f64)>,
     row: RowId,
     clamp: f64,
+    /// Its friction now over its make's: faded, glazed, oiled.
+    grip: f64,
     sticking: bool,
     flips: u64,
     start_slip: f64,
@@ -83,6 +85,7 @@ impl Clutch {
             output,
             row,
             clamp: 0.0,
+            grip: 1.0,
             sticking: false,
             flips: 0,
             start_slip: 0.0,
@@ -94,6 +97,11 @@ impl Clutch {
     /// Sets the clamping force (the diaphragm spring's at the pedal's travel, or the piston's).
     pub fn set_clamp(&mut self, force: Newtons) {
         self.clamp = if force.value() > 0.0 { force.value() } else { 0.0 };
+    }
+
+    /// Sets its friction to `share` of its make's, at every slip (faded, glazed, oiled).
+    pub fn set_grip(&mut self, share: f64) {
+        self.grip = if share > 0.0 { share } else { 0.0 };
     }
 
     /// The clamping force.
@@ -111,7 +119,7 @@ impl Clutch {
     /// The clamp that gives a capacity of `torque` stuck.
     #[must_use]
     pub fn clamp_for(&self, torque: NewtonMeters) -> Newtons {
-        let per = self.spec.faces * self.spec.friction.stuck * self.spec.radius();
+        let per = self.spec.faces * self.spec.friction.stuck * self.spec.radius() * self.grip;
         Newtons::new(if per > 0.0 { torque.value() / per } else { 0.0 })
     }
 
@@ -150,9 +158,9 @@ impl Clutch {
         self.start_slip
     }
 
-    /// `N F r`, the capacity per unit friction coefficient.
+    /// `N F r`, the capacity per unit friction coefficient of its make.
     fn per_mu(&self) -> f64 {
-        self.spec.faces * self.clamp * self.spec.radius()
+        self.spec.faces * self.clamp * self.spec.radius() * self.grip
     }
 
     /// The slip `ω_in − i ω_out`.

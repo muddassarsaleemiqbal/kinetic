@@ -109,6 +109,9 @@ Impulse bounds:        λ_clutch ∈ [−τ_cap · h, +τ_cap · h]
 - **Thermal fade & burning:** Slip energy `P_slip` heats the pressure plate and friction disc (`kn-net-heat` 2-node
   plate/ambient model). Organic facings fade sharply above `250 °C` (smoking and smelling burnt); ceramic-metallic
   buttons hold to `450 °C` but accelerate flywheel wear.
+- **Built (`decisions.md` §594):** `clutch::{Cover, Diaphragm, Cushion, Release}` (Almen–László's curve against the disc's cushion) and
+  `kn_couple_machines::DryClutch`, which heats two layered iron faces with the slip and gives the clutch back its faded, glazed and worn
+  friction. The iron is ten layers a side in place of the 2-node model: the face runs hundreds of kelvin over its plate in a long slip.
 - **Torsional hub damper:** Two-stage compliant spring-damper (`Compliance` + idle pre-damper stage) between driven
   plate and spline hub isolates engine firing pulses from gearbox rattle.
 
@@ -198,7 +201,7 @@ ISO 6336 bending/shock limits so abuse snaps teeth.
   engagement (preventing dog engagement while syncing the input shaft + clutch disc inertia). Once speed matches
   (`|Δω| ≤ ω_index`), the dog sleeve slides home and replaces the friction row with an exact rigid `CouplingDesc`
   `[(in, 1), (out, −i_g)]`. Rushing a shift or worn cones bypasses balking → audible dog clash, impulsive torque spike
-  and tooth wear!
+  and tooth wear! Built (`decisions.md` §595): `Tooth`, `BoxStrength` and `SynchroBox::force`.
 - **Dual-Clutch Transmission (DCT):** Two concentric input shafts (`odd` and `even`), each with its own `clutch_wet`
   or `clutch_friction` bounded row to the flywheel. Preselecting the next gear engages the unloaded shaft's rigid
   `CouplingDesc` ahead of time; shifting ramps `τ_cap,off → 0` while ramping `τ_cap,on → τ_full` over `100–250 ms` for

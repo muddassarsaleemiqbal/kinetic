@@ -1,0 +1,403 @@
+//! Bench 4's truck (plan 1.19): MECH-05's 4.5 L diesel on its all-speed governor drives a 7.5 t truck through a dry
+//! clutch ([`kn_couple_machines::DryClutch`]) and a five-speed synchromesh box with teeth that break, up a hill.
+//!
+//! The driveline is the crank (3 kg·m²) → a 330 mm organic clutch → the box's input (0.06 kg·m², its disc and gears) →
+//! the box → its output, the truck's mass at its driven wheels seen through a 4.1 axle, 71 kg·m². The hill's pull, the
+//! rolling resistance and the air's drag act there, and the brakes hold it. The truck, its box's ratios and its teeth are
+//! **estimates** of the class.
+//!
+//! A driver works it: a gear change is the pedal down, the lever through neutral, the ring's work, and the pedal up
+//! again, slow through the bite. Asked to, the same driver rides the clutch on the hill, or rams a gear in past its ring.
+
+use core::f64::consts::PI;
+
+use kn_couple_machines::{ClutchState, DryClutch, DryClutchSpec};
+use kn_drivetrain::clutch::{Clutch, ClutchSpec, Cover, Cushion, Diaphragm, Release, Stribeck};
+use kn_drivetrain::gearbox::{BoxStrength, GearTeeth, Synchro, SynchroBox, SynchroSpec, Tooth};
+use kn_drivetrain::{Handle, Shaft};
+use kn_engine::engine::{Engine, Inputs};
+use kn_engine::governor::Governor;
+use kn_units::{Joules, Kelvin, KilogramMetersSquared, Meters, NewtonMeters, NewtonMetersPerRadian, Newtons};
+use kn_units::{Pascals, Radians, RadiansPerSecond, Seconds};
+use kn_wear::Clutch as Facing;
+
+use super::specs::four_five;
+use super::stand::Stand;
+
+mod driver;
+
+use driver::Driver;
+
+const DT: f64 = 1.0 / 240.0;
+/// The gears' ratios, reverse last.
+pub const GEARS: [f64; 6] = [6.7, 3.8, 2.3, 1.48, 1.0, -6.3];
+/// The gears' names.
+pub const NAMES: [&str; 6] = ["1st", "2nd", "3rd", "4th", "5th", "reverse"];
+/// The truck's mass, kg, its wheels' radius, m, and its axle's ratio.
+const TRUCK: (f64, f64, f64) = (7500.0, 0.40, 4.1);
+/// Its drag area `C_d A`, m², and the rolling resistance's share of its weight.
+const DRAG: (f64, f64) = (4.5, 0.010);
+/// The governed speeds at a shut and a floored accelerator, rpm.
+const SPEEDS: (f64, f64) = (750.0, 2400.0);
+/// The brakes' torque at the box's output, N·m: about 0.5 g.
+const BRAKES: f64 = 3500.0;
+/// The bell housing's air, °C.
+const HOUSING: f64 = 40.0;
+/// The starter at the crank: its stall torque, N·m, its free speed, rad/s, and where it lets go, rad/s.
+const STARTER: (f64, f64, f64) = (450.0, 30.0, 45.0);
+/// The engine torque filter's time constant, s.
+const SMOOTH: f64 = 0.25;
+
+/// The truck's clutch: a 330 × 210 mm organic disc under a plain diaphragm cover on a hydraulic release (a truck's
+/// class; the cover's spring an **estimate** that clamps at 11.3 kN, for some 900 N·m).
+#[must_use]
+pub fn clutch() -> DryClutchSpec {
+    let spring = Diaphragm {
+        cone: Meters::new(7.3e-3),
+        thickness: Meters::new(4.0e-3),
+        outer: Meters::new(0.180),
+        inner: Meters::new(0.142),
+        load: Meters::new(0.178),
+        pivot: Meters::new(0.145),
+        modulus: Pascals::new(206e9),
+    };
+    let set = Meters::new(5.6e-3);
+    let cushion = Cushion { travel: Meters::new(1.0e-3), load: Newtons::new(11e3) };
+    let release = Release::Hydraulic;
+    DryClutchSpec {
+        cover: Cover { spring, set, cushion, fingers: 4.0, adjusts: Meters::ZERO, release },
+        facing: Facing::organic(Meters::new(0.165), Meters::new(0.105), spring.force(set)),
+        plate: Meters::new(0.015),
+        flywheel: Meters::new(0.030),
+    }
+}
+
+/// The box's teeth and rings: countershaft pinions of module 3.5 mm behind a 1.8:1 constant-mesh pair, the direct
+/// fifth none; its rings good for a hundred thousand easy changes or some hundreds of hard ones.
+fn strength() -> BoxStrength {
+    let gear = |teeth: f64, width: f64| {
+        let tooth = Tooth::carburised(teeth, Meters::new(3.5e-3), Meters::new(width));
+        Some(GearTeeth { tooth, step: 1.8 })
+    };
+    BoxStrength {
+        gears: vec![
+            gear(14.0, 0.036),
+            gear(20.0, 0.030),
+            gear(26.0, 0.028),
+            gear(33.0, 0.026),
+            None,
+            gear(14.0, 0.034),
+        ],
+        input: NewtonMetersPerRadian::new(6.0e4),
+        output: NewtonMetersPerRadian::new(2.0e4),
+        inertia: KilogramMetersSquared::new(0.06),
+        ring: Joules::new(2e6),
+    }
+}
+
+/// What the station shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TruckReading {
+    /// Time, s.
+    pub time: f64,
+    /// The engine's speed, rpm.
+    pub engine_rpm: f64,
+    /// The engine's brake torque, N·m, smoothed over its firing pulses.
+    pub engine_torque: f64,
+    /// The road speed, km/h.
+    pub road: f64,
+    /// The box's output speed, rpm.
+    pub output_rpm: f64,
+    /// The clutch pedal, 0 up to 1 on the floor.
+    pub pedal: f64,
+    /// The clutch's slip, rpm.
+    pub slip: f64,
+    /// The torque it carries, N·m, smoothed over the firing pulses.
+    pub torque: f64,
+    /// The clamp on its disc, N, and the torque it would hold with the pedal up, N·m.
+    pub clamp: f64,
+    /// The torque it holds.
+    pub holds: f64,
+    /// Its hotter face, °C.
+    pub face: f64,
+    /// Each facing's wear, m.
+    pub worn: f64,
+    /// How it stands.
+    pub state: ClutchState,
+    /// Where the box stands, and whether the gear it is in has lost its teeth.
+    pub gear: Synchro,
+    /// Whether that gear's teeth are off.
+    pub broken: bool,
+    /// The input torque of the last sleeve to clash home, N·m.
+    pub clash: f64,
+    /// Whether the driver is riding the clutch.
+    pub riding: bool,
+    /// The hill, a fraction.
+    pub hill: f64,
+    /// Whether the brakes are on.
+    pub braked: bool,
+    /// Whether the engine has stalled.
+    pub stalled: bool,
+}
+
+/// The truck station.
+pub struct TruckRig {
+    stand: Stand,
+    engine: Engine,
+    crank: Shaft,
+    input: Shaft,
+    output: Shaft,
+    clutch: Handle<Clutch>,
+    dry: DryClutch,
+    gears: Handle<SynchroBox>,
+    brakes: Handle<Clutch>,
+    driver: Driver,
+    hill: f64,
+    braked: bool,
+    cranking: bool,
+    time: f64,
+    torque: f64,
+    carried: f64,
+}
+
+impl TruckRig {
+    /// The truck at rest in neutral on the flat, its brakes on and its engine idling. `None` if a part cannot be built.
+    #[must_use]
+    pub fn new() -> Option<Self> {
+        let mut stand = Stand::new(DT)?;
+        let idle = SPEEDS.0 * PI / 30.0;
+        let governor = Governor::placed(idle, 0.05, 3.0, 600.0, 6.0);
+        let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        let (mass, wheel, axle) = TRUCK;
+        let crank = stand.shaft(3.0, idle)?;
+        let input = stand.shaft(strength().inertia.value(), 0.0)?;
+        let output = stand.shaft(mass * wheel * wheel / (axle * axle), 0.0)?;
+        let spec = clutch();
+        let make = ClutchSpec {
+            faces: spec.facing.faces,
+            outer: spec.facing.outer,
+            inner: spec.facing.inner,
+            friction: Stribeck::organic(spec.facing.friction, 0.93 * spec.facing.friction),
+            runaway: strength().inertia,
+        };
+        let c = Clutch::new(&mut stand.line, crank, Some(input), make);
+        let clutch = stand.line.add(c);
+        let housing = Kelvin::from_celsius(HOUSING)?;
+        let dry = DryClutch::new(spec, clutch, housing);
+        let cone = SynchroSpec {
+            gears: GEARS.to_vec(),
+            mu: 0.1,
+            radius: Meters::new(0.055),
+            angle: Radians::new(6.5 * PI / 180.0),
+            index: RadiansPerSecond::new(2.0),
+        };
+        let made = SynchroBox::new(&mut stand.line, input, output, cone).with_strength(strength());
+        let gears = stand.line.add(made);
+        let shoe = ClutchSpec {
+            faces: 2.0,
+            outer: Meters::new(0.2),
+            inner: Meters::new(0.15),
+            friction: Stribeck::flat(0.4),
+            runaway: KilogramMetersSquared::new(0.0),
+        };
+        let b = Clutch::new(&mut stand.line, output, None, shoe);
+        let brakes = stand.line.add(b);
+        Some(Self {
+            stand,
+            engine,
+            crank,
+            input,
+            output,
+            clutch,
+            dry,
+            gears,
+            brakes,
+            driver: Driver::new(),
+            hill: 0.0,
+            braked: true,
+            cranking: false,
+            time: 0.0,
+            torque: 0.0,
+            carried: 0.0,
+        })
+    }
+
+    /// The step, s.
+    #[must_use]
+    pub const fn dt() -> f64 {
+        DT
+    }
+
+    /// Asks the driver for gear `gear` (an index into [`GEARS`]), or neutral, through the clutch and the ring.
+    pub fn change(&mut self, gear: Option<usize>) {
+        self.driver.change(gear, false);
+    }
+
+    /// The gear the driver was last asked for, or neutral.
+    #[must_use]
+    pub const fn asked(&self) -> Option<usize> {
+        self.driver.asked
+    }
+
+    /// Has the driver ram `gear`'s sleeve home past its ring.
+    pub fn ram(&mut self, gear: usize) {
+        self.driver.change(Some(gear), true);
+    }
+
+    /// Has the driver hold the clutch half up, or stop.
+    pub fn ride(&mut self) {
+        self.driver.ride();
+    }
+
+    /// The accelerator, 0 to 1.
+    pub fn accelerate(&mut self, to: f64) {
+        self.driver.foot = to.clamp(0.0, 1.0);
+    }
+
+    /// The accelerator, 0 to 1.
+    #[must_use]
+    pub const fn accelerator(&self) -> f64 {
+        self.driver.foot
+    }
+
+    /// Puts the brakes on or lets them go.
+    pub fn brake(&mut self, on: bool) {
+        self.braked = on;
+    }
+
+    /// The hill it stands on, a fraction (0.12 is 12 %).
+    pub fn slope(&mut self, hill: f64) {
+        self.hill = hill.clamp(-0.3, 0.3);
+    }
+
+    /// Spills oil on the clutch's facings (a leaking crankshaft seal), or cleans them.
+    pub fn oil(&mut self) {
+        let facing = self.dry.facing_mut();
+        facing.oil = if facing.oil > 0.0 { 0.0 } else { 0.5 };
+    }
+
+    /// Wears the clutch as `launches` of 40 kJ would, cool.
+    pub fn wear(&mut self, launches: f64) {
+        let cool = Kelvin::from_celsius(HOUSING).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        self.dry.facing_mut().slip(Joules::new(launches * 40e3), cool);
+    }
+
+    /// Fits a new disc and new gears.
+    pub fn mend(&mut self) {
+        self.dry.renew();
+        if let Some(b) = self.stand.line.get_mut(self.gears) {
+            b.renew();
+        }
+    }
+
+    /// Turns the starter, if the engine has stalled.
+    pub fn start(&mut self) {
+        self.cranking = self.stand.motion(self.crank).1 < STARTER.2;
+    }
+
+    /// The clutch's cover, facings and iron.
+    #[must_use]
+    pub const fn dry(&self) -> &DryClutch {
+        &self.dry
+    }
+
+    /// The box.
+    #[must_use]
+    pub fn gearbox(&self) -> Option<&SynchroBox> {
+        self.stand.line.get(self.gears)
+    }
+
+    /// The torque the road puts on the box's output driving it backward, N·m: the hill's pull and the air's drag.
+    fn road(&self, turning: f64) -> f64 {
+        let (mass, wheel, axle) = TRUCK;
+        let speed = turning * wheel / axle;
+        let force = mass * 9.81 * self.hill + 0.5 * 1.2 * DRAG.0 * speed * speed.abs();
+        force * wheel / axle
+    }
+
+    /// The step's brakes: the shoes' torque if they are on, and the rolling resistance always.
+    fn hold(&mut self) {
+        let (mass, wheel, axle) = TRUCK;
+        let rolling = DRAG.1 * mass * 9.81 * wheel / axle;
+        let want = NewtonMeters::new(rolling + if self.braked { BRAKES } else { 0.0 });
+        if let Some(b) = self.stand.line.get_mut(self.brakes) {
+            let clamp = b.clamp_for(want);
+            b.set_clamp(clamp);
+        }
+    }
+
+    /// One 240 Hz step.
+    pub fn step(&mut self) {
+        let (theta, omega) = self.stand.motion(self.crank);
+        if let Some(b) = self.stand.line.get_mut(self.gears) {
+            self.driver.drive(self.dry.cover(), self.dry.facing().thinned(), b, DT);
+        }
+        if let Some(g) = self.engine.governor.as_mut() {
+            let (low, high) = SPEEDS;
+            g.setpoint = (low + (high - low) * self.driver.accelerator()) * PI / 30.0;
+        }
+        self.cranking &= omega < STARTER.2;
+        let out = self.engine.step(&Inputs::warm(theta, omega, DT, 1.0));
+        let (stall, slope) = if self.cranking { (STARTER.0, STARTER.0 / STARTER.1) } else { (0.0, 0.0) };
+        self.stand.line.apply(self.crank, out.torque + stall, out.damping + slope);
+        let road = self.road(self.stand.motion(self.output).1);
+        self.stand.line.apply(self.output, -road, 0.0);
+        self.hold();
+        self.dry.press(&mut self.stand.line, Meters::new(self.driver.travel()));
+        self.stand.step();
+        let housing = Kelvin::from_celsius(HOUSING).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        let speed = RadiansPerSecond::new(self.stand.motion(self.crank).1);
+        self.dry.settle(&self.stand.line, speed, housing, Seconds::new(DT));
+        self.time += DT;
+        self.torque += (out.torque - out.damping * omega - self.torque) * DT / SMOOTH;
+        let carried = self.stand.line.get(self.clutch).map_or(0.0, |c| -c.torque().value());
+        self.carried += (carried - self.carried) * DT / SMOOTH;
+    }
+
+    /// What it shows now.
+    #[must_use]
+    pub fn reading(&self) -> TruckReading {
+        let rate = |s: Shaft| self.stand.motion(s).1;
+        let (_, wheel, axle) = TRUCK;
+        let b = self.gearbox();
+        let gear = b.map_or(Synchro::Neutral, SynchroBox::state);
+        let broken = match gear {
+            Synchro::Engaged(g) => b.is_some_and(|b| b.broken(g)),
+            _ => false,
+        };
+        let rpm = 30.0 / PI;
+        TruckReading {
+            time: self.time,
+            engine_rpm: rate(self.crank) * rpm,
+            engine_torque: self.torque,
+            road: rate(self.output) * wheel / axle * 3.6,
+            output_rpm: rate(self.output) * rpm,
+            pedal: self.driver.pedal(),
+            slip: (rate(self.crank) - rate(self.input)) * rpm,
+            torque: self.carried,
+            clamp: self.dry.clamp().value(),
+            holds: self.dry.holds(&self.stand.line).value(),
+            face: self.dry.face().value() - 273.15,
+            worn: self.dry.facing().worn().value(),
+            state: self.dry.state(),
+            gear,
+            broken,
+            clash: b.map_or(0.0, |b| b.clash().value()),
+            riding: self.driver.riding(),
+            hill: self.hill,
+            braked: self.braked,
+            stalled: rate(self.crank) < 0.3 * SPEEDS.0 / rpm,
+        }
+    }
+
+    /// Runs `seconds` more.
+    pub fn run(&mut self, seconds: f64) {
+        let end = self.time + seconds;
+        while self.time < end - 0.5 * DT {
+            self.step();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -15,6 +15,7 @@ use crate::sim::{Lab, Rig};
 mod stations;
 #[cfg(test)]
 mod tests;
+mod truck;
 
 /// Lines the panel holds.
 const LINES: usize = 14;
@@ -208,6 +209,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Tractor(t) => tractor_lines(t, lab.dyno_load),
         Rig::Split(a) => stations::split_lines(a, lab.diff),
         Rig::Pto(p) => stations::pto_lines(p),
+        Rig::Truck(t) => truck::truck_lines(t),
         Rig::Cells(c) => stations::cell_lines(c, lab.warp()),
         Rig::Crank(c) => stations::crank_lines(c, lab.warp()),
         Rig::Wagons(p) => stations::wagon_lines(p),
@@ -308,6 +310,10 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Tractor(_) => "Tab station  - = load  Up Down shift",
         Rig::Split(_) => "Tab station  Up Down differential",
         Rig::Pto(_) => "Tab station  Enter engage or brake the PTO  J jam",
+        Rig::Truck(_) => {
+            "Tab station  Up Down gear  F ram it  - = accelerator  J brakes  K ride the clutch  [ ] hill  \
+             O oil  N wear  X mend  Enter starter"
+        }
         Rig::Cells(_) => "Tab station  Enter duty  K weak  N nail  F barriers  P pump  X reset  T warp",
         Rig::Crank(_) => "Tab station  Enter crank  - = rate  C charger  N a month on  P water  [ ] bath  T warp",
         Rig::Wagons(_) => "Tab station  - = braking",

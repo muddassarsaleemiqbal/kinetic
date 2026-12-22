@@ -244,9 +244,47 @@ fn bench_four_turns_the_split_axle_round_its_differentials_and_runs_the_pto() {
     }
     let Rig::Pto(p) = &lab.rig else { unreachable!() };
     assert!(p.reading().sheared, "{:?}", p.reading());
-    assert!(lab.act(Act::NextStation));
+}
+
+/// The truck pulls away in first by its keys, and second rammed home at speed strips.
+#[test]
+fn bench_fours_truck_goes_by_its_keys() {
+    let mut lab = on(4);
+    for _ in 0..3 {
+        assert!(lab.act(Act::NextStation));
+    }
     lab.build();
-    assert!(matches!(lab.rig, Rig::Tractor(_)), "round to the dyno");
+    assert!(matches!(lab.rig, Rig::Truck(_)), "the fourth station is the truck");
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    run(&mut lab, 30);
+    for _ in 0..5 {
+        assert!(!lab.act(Act::LoadUp));
+    }
+    lab.act(Act::ShiftUp);
+    lab.act(Act::Jam);
+    run(&mut lab, 300);
+    lab.act(Act::ShiftUp);
+    run(&mut lab, 400);
+    lab.act(Act::ShiftUp);
+    run(&mut lab, 500);
+    lab.act(Act::ShiftUp);
+    run(&mut lab, 700);
+    let Rig::Truck(t) = &lab.rig else { unreachable!() };
+    let r = t.reading();
+    assert!(r.road > 45.0 && !r.broken && !r.stalled, "{r:?}");
+    // From fourth, two below: second.
+    lab.act(Act::Force);
+    lab.act(Act::Force);
+    assert!(lab.note.contains("rammed"), "{}", lab.note);
+    run(&mut lab, 120);
+    let Rig::Truck(t) = &lab.rig else { unreachable!() };
+    assert!(t.reading().broken, "{:?}", t.reading());
+    assert_eq!(lab.angles.len(), 3);
+    lab.act(Act::Reset);
+    let Rig::Truck(t) = &lab.rig else { unreachable!() };
+    assert!(!t.reading().broken);
+    assert!(lab.act(Act::NextStation));
+    assert_eq!(lab.drive_station, 0, "round to the dyno");
 }
 
 #[test]

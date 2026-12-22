@@ -100,7 +100,8 @@ inspection, service-insert, and save ledger via read/write trait adapters:
   ```
 - **Consequences:**
   - *Manual diaphragm cover:* As `h_facing` thins, diaphragm spring fingers rise, shifting the bite point higher on the
-    pedal and reducing clamp force $F_{\text{clamp}}$ once past wear margin until the clutch slips under full torque.
+    pedal and reducing clamp force $F_{\text{clamp}}$ once past wear margin until the clutch slips under full torque. Both
+    facings count, so the fingers rise by four times twice `h` (`decisions.md` §594, with the diaphragm's own curve).
   - *Self-adjusting cover (SAC):* Holds clamp force and bite point constant until the adjuster hits its end-stop, then
     drops quickly — matching `docs/catalogue/drivetrain.md`.
   - *Thermal abuse (`T_face > 320 °C` organic, `> 450 °C` cerametallic):* Resin glazing reduces $\mu$ by 25–35% and

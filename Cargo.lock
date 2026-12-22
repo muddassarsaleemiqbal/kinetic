@@ -3744,6 +3744,7 @@ dependencies = [
  "kn-physics",
  "kn-storage",
  "kn-units",
+ "kn-wear",
  "libm",
  "serde",
 ]
@@ -4031,6 +4032,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "kn-couple-machines",
+ "kn-drivetrain",
  "kn-math",
  "kn-physics",
  "kn-shell",

@@ -1,5 +1,5 @@
 //! The benches that are rows of stations: bench 1's engine on its mounts beside its cold start; bench 3's motor started four ways and the e-axle; bench 4's powershift
-//! dyno (built in `sim`), split-μ axle and PTO; bench 5's cell lab, crank rig and tank wagons. What their keys do and
+//! dyno (built in `sim`), split-μ axle, PTO and truck; bench 5's cell lab, crank rig and tank wagons. What their keys do and
 //! how a frame steps them.
 
 use kn_stress::machines::axle::{Axle, Gates};
@@ -10,9 +10,11 @@ use kn_stress::machines::mounted::{Build, MountedEngine};
 use kn_stress::machines::pto::PtoRig;
 use kn_stress::machines::split::{self, SplitAxle};
 use kn_stress::machines::starter::{Method, MotorStart};
+use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::Workshop;
 
+use super::truck::act_truck;
 use super::{Act, Lab, Rig, STEPS};
 
 /// Bench 1's stations: the cold start, the engine on its mounts.
@@ -26,8 +28,8 @@ pub(crate) const HELD: f64 = 100.0;
 const HELD_MOST: f64 = 400.0;
 /// Bench 3's stations: the four starts, the workshop's single-phase motor, then the e-axle.
 pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 2;
-/// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO.
-pub(crate) const DRIVE_STATIONS: usize = 3;
+/// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO, the truck.
+pub(crate) const DRIVE_STATIONS: usize = 4;
 /// Bench 5's stations: the cell lab, the crank rig, the wagons.
 pub(crate) const STORAGE_STATIONS: usize = 3;
 /// The time warps of the cell lab and the crank rig: real time, a minute a second, ten minutes a second.
@@ -58,12 +60,12 @@ pub(crate) fn build_motor(station: usize, demand: i8) -> Option<Rig> {
     }
 }
 
-/// Bench 4's station `k` past the dyno: the split-μ axle with differential `diff`, or the PTO.
+/// Bench 4's station `k` past the dyno: the split-μ axle with differential `diff`, the PTO, or the truck.
 pub(crate) fn build_drive(station: usize, diff: usize) -> Option<Rig> {
-    if station == 1 {
-        SplitAxle::station(diff).map(|a| Rig::Split(Box::new(a)))
-    } else {
-        PtoRig::new().map(|p| Rig::Pto(Box::new(p)))
+    match station {
+        1 => SplitAxle::station(diff).map(|a| Rig::Split(Box::new(a))),
+        2 => PtoRig::new().map(|p| Rig::Pto(Box::new(p))),
+        _ => TruckRig::new().map(|t| Rig::Truck(Box::new(t))),
     }
 }
 
@@ -328,7 +330,7 @@ impl Lab {
     /// Does what a key asks on bench 4's stations; returns whether the bench must be built again.
     fn act_drive(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
-            (Act::NextStation, Rig::Tractor(_) | Rig::Split(_) | Rig::Pto(_)) => {
+            (Act::NextStation, Rig::Tractor(_) | Rig::Split(_) | Rig::Pto(_) | Rig::Truck(_)) => {
                 self.drive_station = (self.drive_station + 1) % DRIVE_STATIONS;
                 true
             }
@@ -343,6 +345,10 @@ impl Lab {
             }
             (Act::Jam, Rig::Pto(p)) => {
                 p.jam();
+                false
+            }
+            (_, Rig::Truck(t)) => {
+                act_truck(act, t, &mut self.note);
                 false
             }
             _ => self.act_engine(act),
@@ -369,6 +375,7 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Wagons(p) => p.step(),
             Rig::Split(a) => a.step(),
             Rig::Pto(p) => p.step(),
+            Rig::Truck(t) => t.step(),
             _ => return false,
         }
     }

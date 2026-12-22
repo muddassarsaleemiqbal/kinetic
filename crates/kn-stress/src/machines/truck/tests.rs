@@ -1,0 +1,118 @@
+//! The truck driven well, and badly.
+
+use super::*;
+
+fn moving(gear: usize, foot: f64, hill: f64) -> TruckRig {
+    let mut t = TruckRig::new().unwrap();
+    t.run(1.0);
+    t.slope(hill);
+    t.accelerate(foot);
+    t.change(Some(gear));
+    t.run(1.0);
+    t.brake(false);
+    t
+}
+
+/// Up through its gears on the flat, the truck reaches some 60 km/h in half a minute, its clutch barely warm and its box whole.
+#[test]
+fn a_truck_driven_well_goes_up_through_its_gears() {
+    let mut t = moving(0, 0.6, 0.0);
+    t.run(3.0);
+    for gear in 1..5 {
+        let r = t.reading();
+        eprintln!(
+            "{:.1} s: {:?} {:.0} rpm {:.1} km/h slip {:.0} rpm, {:.0} °C",
+            r.time, r.gear, r.engine_rpm, r.road, r.slip, r.face
+        );
+        t.accelerate(1.0);
+        t.change(Some(gear));
+        t.run([5.0, 6.0, 8.0, 8.0][gear - 1]);
+    }
+    let r = t.reading();
+    eprintln!("{r:?}");
+    assert_eq!(r.gear, Synchro::Engaged(4));
+    assert!(r.road > 55.0 && r.slip.abs() < 5.0 && !r.stalled);
+    assert_eq!(r.state, ClutchState::Sound);
+    assert!(r.face < 150.0 && !r.broken && r.clash <= 0.0);
+}
+
+/// Riding the clutch at full throttle in fifth against the brakes, the driver burns it: the face passes 250 °C, its hold on the
+/// engine falls, and cooled down it is glazed and holds 70 % of what it did.
+#[test]
+fn a_clutch_ridden_on_a_hill_burns() {
+    let mut t = TruckRig::new().unwrap();
+    t.run(1.0);
+    let new = t.reading().holds;
+    t.slope(0.12);
+    t.accelerate(1.0);
+    t.ride();
+    t.change(Some(4));
+    let mut faded = None;
+    for k in 0..60 {
+        t.run(0.5);
+        let r = t.reading();
+        if k % 6 == 0 {
+            eprintln!(
+                "{:.1} s: {:.0} rpm, {:.0} N·m of {:.0}, {:.0} °C {:?}",
+                r.time, r.engine_rpm, r.torque, r.holds, r.face, r.state
+            );
+        }
+        if r.state == ClutchState::Fading {
+            faded.get_or_insert(r.time);
+        }
+    }
+    let hot = t.reading();
+    let faded = faded.expect("it never faded");
+    assert!((4.0..30.0).contains(&faded), "{faded}");
+    assert!(t.dry().facing().glazed() && hot.holds < 0.6 * new, "{} of {new} N·m", hot.holds);
+}
+
+/// Second rammed home at 55 km/h: `ω_in` some 80 rad/s against 3.8 × 157, so over 500 rad/s apart: its teeth go, and the truck coasts
+/// with the engine free. Through the ring, the same change only winds the engine up.
+#[test]
+fn a_gear_rammed_in_at_speed_strips() {
+    let fast = || {
+        let mut t = moving(3, 1.0, -0.12);
+        t.run(14.0);
+        t.change(Some(4));
+        t.run(3.0);
+        t.slope(0.0);
+        t
+    };
+    let mut t = fast();
+    let before = t.reading();
+    t.ram(1);
+    t.run(3.0);
+    let r = t.reading();
+    eprintln!("{:.0} km/h: clash {:.0} N·m of {:?}, {:?}", before.road, r.clash, t.gearbox().unwrap().holds(1), r.gear);
+    assert!(before.road > 45.0, "{before:?}");
+    assert!(r.broken && r.slip.abs() < 50.0 && r.road > 0.8 * before.road, "{r:?}");
+    let mut t = fast();
+    t.change(Some(1));
+    t.run(3.0);
+    let r = t.reading();
+    eprintln!("through the ring: {:.0} rpm at {:.0} km/h, {:?}", r.engine_rpm, r.road, r.gear);
+    assert!(!r.broken && r.clash <= 0.0);
+}
+
+/// Oil on the facings and a clutch worn near its rivets each cost it hold.
+#[test]
+fn oil_and_wear_weaken_the_clutch() {
+    let mut t = TruckRig::new().unwrap();
+    t.step();
+    let new = t.reading().holds;
+    assert!((800.0..1000.0).contains(&new), "{new}");
+    t.oil();
+    t.step();
+    assert!((t.reading().holds / new - 0.5).abs() < 1e-9);
+    t.oil();
+    while t.dry().state() != ClutchState::Spent {
+        t.wear(2000.0);
+    }
+    t.step();
+    assert!(t.reading().holds < 0.7 * new, "{}", t.reading().holds);
+    t.mend();
+    t.step();
+    let mended = t.reading().holds;
+    assert!((mended / new - 1.0).abs() < 1e-6, "{mended} of {new}");
+}

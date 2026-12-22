@@ -22415,3 +22415,50 @@ its locked current; pushed either way it runs that way; its centrifugal switch w
 
 **Left.** The start capacitor does not wear with use, and a capacitor-run motor's second capacitor is not there.
 
+
+## 594. A dry clutch that heats, fades and wears (`clutch::Cover`, `kn_couple_machines::DryClutch`; `machines-drivetrain.md` §2.2, audit M5) (2026-12-22)
+
+**Context.** A clutch in a driveline was a clamp somebody set: its slip made heat that went nowhere. The wear law (`kn_wear::Clutch`) and
+its glazing reached no driveline.
+
+**Decision.**
+
+- **The cover is its springs.** The diaphragm's force is Almen and László's (1936) curve, up to a peak, down to a dip and up again; the disc's waved
+  springs push back; at rest the two balance. The release bearing lifts the plate off the disc's springs, so the bite point is where
+  those go slack. A new clutch sits past the peak, so as its facings wear the clamp rises 8 %, is back where it was at 3 mm and falls away after.
+- **Wear moves the bite only on a rod or a cable.** There the fingers come out to the bearing by four times what the disc loses, the play goes, and
+  with nobody to take it up the clutch slips with the pedal up from about half a millimetre a side. A hydraulic release follows the
+  fingers, so its pedal stays put. The wear law's own `bite_shift` counted one facing of the two; it counts both now.
+- **The iron is ten layers a side**, not one lump: half the slip goes into the pressure plate's face and half into the flywheel's, and in a long
+  slip the face runs hundreds of kelvin over the iron behind. The friction and the wear go by the face. The facings take none of the heat (6 %
+  by their effusivity).
+- **Friction falls from 250 °C to half at 400** (an estimate; 450 °C on a cerametallic button), past 320 °C an organic facing glazes for
+  good, and at its rivets it rubs at 0.18. Charring wears it as a brake pad's does, e-fold each 25 K.
+
+**Checked.** The spring's peak and dip against the cubic's own; the face's warmth against a deep body's within 3 %; every joule of slip
+in the iron or the air to a part in a million.
+
+**Shown** with §595.
+
+**Left.** The plate does not warp or crack, so a burnt clutch does not judder; the housing's air stays at the temperature it is given; a button does not wear the
+flywheel faster.
+
+## 595. Gear teeth that break, and a lever rammed home (`gearbox::{Tooth, BoxStrength}`; `machines-drivetrain.md` §4.1, §6.3, audit M4) (2026-12-22)
+
+**Context.** An engaged gear held any torque, and a synchroniser always did its work, so no driver could break a box.
+
+**Decision.**
+
+- **Teeth by ISO 6336-3's bending:** a case-hardened tooth snaps at 2.5 times its allowable stress number at once, and below that lasts by a power of 8.7,
+  a load a turn, added up by Miner. The gear's row holds no more than its teeth do: past it the gear is gone, and drives nothing.
+- **A sleeve can go home out of step**, rammed past its ring (`SynchroBox::force`) or let through by a ring worn out by its own slip. The clash is
+  `Δω √(k J)`, what the shafts wind up to as they stop the input's inertia, taken in closed form: it is over in less than two steps at
+  240 Hz, and a rigid row's own number for it goes with the step (it broke teeth at 117 rad/s that hold 600 N·m to 1,100).
+- **The strength is asked for** (`with_strength`), so a box in a scene that never breaks costs what it did.
+
+**Shown** on the machines lab's bench 4, its fourth station: a 7.5 t truck (the 4.5 L diesel, a 330 mm clutch, five speeds and reverse) with a driver on
+its pedals. Driven well it is at 70 km/h in half a minute with its clutch at 65 °C. Ridden on the hill in fifth, the clutch smokes within
+seconds and an engine of 500 N·m has 150 to pull with at 400 °C. Second rammed in at 86 km/h meets its gear at 6,200 N·m, four times what its teeth hold.
+
+**Left.** The same change through its ring is made, and turns the engine to 4,600 rpm where it is rated for 2,200: nothing in `kn-engine` breaks from that yet. The dogs do not
+wear or grind, so a clash has no noise beyond its number. The powershift, the dual-clutch and the compound boxes have no teeth yet.

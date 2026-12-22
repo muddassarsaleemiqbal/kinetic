@@ -9,7 +9,9 @@ mod planetary;
 mod powershift;
 mod split;
 mod stage;
+mod strength;
 mod synchro;
+mod tooth;
 
 pub use compound::{CompoundBox, CompoundSpec};
 pub use cvt::{Cvt, CvtSpec};
@@ -19,4 +21,6 @@ pub use planetary::Planetary;
 pub use powershift::{Powershift, PowershiftSpec};
 pub use split::PowerSplit;
 pub use stage::{GearStage, Mesh};
+pub use strength::{BoxStrength, GearTeeth};
 pub use synchro::{Synchro, SynchroBox, SynchroSpec};
+pub use tooth::Tooth;

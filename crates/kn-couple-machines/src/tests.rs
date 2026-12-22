@@ -10,7 +10,7 @@ mod gearbox;
 mod park;
 mod pto;
 mod retarder;
-mod rig;
+pub(crate) mod rig;
 mod shaft;
 mod shift;
 mod synchro;

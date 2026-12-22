@@ -1,0 +1,58 @@
+//! What the keys do to bench 4's truck.
+
+use kn_stress::machines::truck::{GEARS, NAMES, TruckRig};
+
+use super::Act;
+
+/// The truck's lever, by [`GEARS`]'s indices: reverse, neutral, then up through its gears.
+const LEVER: [Option<usize>; 7] = [Some(5), None, Some(0), Some(1), Some(2), Some(3), Some(4)];
+/// The hill's step under the truck, and what a press wears its clutch by, launches.
+const HILL: f64 = 0.04;
+const LAUNCHES: f64 = 10_000.0;
+
+/// The place on the truck's lever one up or down from `at`, no further than its ends.
+fn next_gear(at: Option<usize>, up: bool) -> Option<usize> {
+    let k = LEVER.iter().position(|g| *g == at).unwrap_or(1);
+    let to = if up { (k + 1).min(LEVER.len() - 1) } else { k.saturating_sub(1) };
+    LEVER.get(to).copied().flatten()
+}
+
+/// Does what a key asks of the truck, and says it.
+pub(super) fn act_truck(act: Act, t: &mut TruckRig, note: &mut String) {
+    let name = |g: Option<usize>| g.and_then(|g| NAMES.get(g)).copied().unwrap_or("neutral");
+    match act {
+        Act::ShiftUp | Act::ShiftDown => {
+            let to = next_gear(t.asked(), act == Act::ShiftUp);
+            t.change(to);
+            *note = format!("into {}", name(to));
+        }
+        Act::Force => {
+            let to = next_gear(t.asked(), false).filter(|&g| GEARS.get(g).is_some_and(|i| *i > 0.0));
+            if let Some(g) = to {
+                t.ram(g);
+                *note = format!("{} rammed in past its ring", name(to));
+            } else {
+                "nothing below to ram it into".clone_into(note);
+            }
+        }
+        Act::LoadDown | Act::LoadUp => {
+            t.accelerate(t.accelerator() + if act == Act::LoadUp { 0.2 } else { -0.2 });
+        }
+        Act::Colder | Act::Warmer => {
+            t.slope(t.reading().hill + if act == Act::Warmer { HILL } else { -HILL });
+        }
+        Act::Start => t.start(),
+        Act::Jam => t.brake(!t.reading().braked),
+        Act::Weaken => t.ride(),
+        Act::Open => t.oil(),
+        Act::Nail => {
+            t.wear(LAUNCHES);
+            "ten thousand launches on".clone_into(note);
+        }
+        Act::Reset => {
+            t.mend();
+            "a new clutch disc and new gears".clone_into(note);
+        }
+        _ => {}
+    }
+}

@@ -7,9 +7,15 @@
 //! ed. 2015, §16.6; the synchroniser's, Naunheimer et al., *Automotive Transmissions*, 2nd ed. 2011, §9.2). While the
 //! slip is wider than `index`, the blocker ring balks the sleeve; once within it the dog goes home and the row turns
 //! rigid. Neutral opens it. The cone's slip work is its heat.
+//!
+//! A box given its [`BoxStrength`] can be broken: a sleeve forced past its ring, or let through by a worn one, clashes
+//! home at whatever slip there is; a gear's row holds no more than its teeth do; and a gear whose teeth are off drives
+//! nothing.
 
 use kn_units::{Joules, Meters, NewtonMeters, Newtons, Radians, RadiansPerSecond};
 
+use super::strength::{BoxStrength, Condition};
+use crate::clutch::stuck;
 use crate::line::{Driveline, Motion, Part, Plan, RIGID, RowId, RowKind, Shaft, Solved};
 
 /// A synchromesh box's make.
@@ -60,24 +66,90 @@ pub struct SynchroBox {
     start_slip: f64,
     heat: f64,
     torque: f64,
+    forced: bool,
+    /// Its sleeve went home out of step at this step's start, its teeth holding: the step turns the input to speed.
+    meeting: bool,
+    clash: f64,
+    condition: Option<Condition>,
 }
 
 impl SynchroBox {
     /// A box from `input` to `output`, in neutral.
     pub fn new(line: &mut Driveline, input: Shaft, output: Shaft, spec: SynchroSpec) -> Self {
         let row = line.row((input, 1.0), Some((output, -1.0)), RowKind::OPEN);
-        Self { spec, input, output, row, state: Synchro::Neutral, fork: 0.0, start_slip: 0.0, heat: 0.0, torque: 0.0 }
+        Self {
+            spec,
+            input,
+            output,
+            row,
+            state: Synchro::Neutral,
+            fork: 0.0,
+            start_slip: 0.0,
+            heat: 0.0,
+            torque: 0.0,
+            forced: false,
+            meeting: false,
+            clash: 0.0,
+            condition: None,
+        }
+    }
+
+    /// The box with gears and rings that can break and wear.
+    #[must_use]
+    pub fn with_strength(mut self, strength: BoxStrength) -> Self {
+        self.condition = Some(Condition::new(strength, self.spec.gears.len()));
+        self
     }
 
     /// Asks for a gear with the fork pushing `fork`, or neutral (taken at once). Asking for the gear already in
     /// changes nothing.
     pub fn select(&mut self, gear: Option<usize>, fork: Newtons) {
         self.fork = fork.value().max(0.0);
+        self.forced = false;
         self.state = match gear.filter(|&g| g < self.spec.gears.len()) {
             None => Synchro::Neutral,
             Some(g) if self.state == Synchro::Engaged(g) => self.state,
             Some(g) => Synchro::Syncing(g),
         };
+    }
+
+    /// Drives gear `gear`'s sleeve home past its blocker ring, at whatever speeds the shafts turn.
+    pub fn force(&mut self, gear: usize) {
+        if gear < self.spec.gears.len() && self.state != Synchro::Engaged(gear) {
+            self.state = Synchro::Syncing(gear);
+            self.forced = true;
+        }
+    }
+
+    /// Fits new gears and rings.
+    pub fn renew(&mut self) {
+        if let Some(c) = &mut self.condition {
+            c.renew();
+        }
+    }
+
+    /// Whether a gear's teeth are off.
+    #[must_use]
+    pub fn broken(&self, gear: usize) -> bool {
+        self.condition.as_ref().is_some_and(|c| c.broken(gear))
+    }
+
+    /// The share of a gear's teeth's life gone.
+    #[must_use]
+    pub fn spent(&self, gear: usize) -> f64 {
+        self.condition.as_ref().map_or(0.0, |c| c.spent(gear))
+    }
+
+    /// The input torque that snaps a gear's teeth, if it was given their strength.
+    #[must_use]
+    pub fn holds(&self, gear: usize) -> Option<NewtonMeters> {
+        self.condition.as_ref().and_then(|c| c.holds(gear)).map(NewtonMeters::new)
+    }
+
+    /// The input torque of the last sleeve to clash home out of step.
+    #[must_use]
+    pub const fn clash(&self) -> NewtonMeters {
+        NewtonMeters::new(self.clash)
     }
 
     /// Where it stands.
@@ -99,24 +171,49 @@ impl SynchroBox {
     }
 }
 
+impl SynchroBox {
+    /// Gear `g`'s sleeve goes home out of step: its teeth take the clash.
+    fn meet(&mut self, g: usize, ratio: f64) {
+        if let Some(c) = &mut self.condition {
+            self.clash = c.clash(ratio, RadiansPerSecond::new(self.start_slip));
+            c.load(g, self.clash, 1.0);
+            self.meeting = true;
+        }
+    }
+}
+
 impl Part for SynchroBox {
     fn prepare(&mut self, motion: &Motion<'_>, plan: &mut Plan<'_>) {
         let gear = match self.state {
             Synchro::Neutral => None,
             Synchro::Syncing(g) | Synchro::Engaged(g) => Some(g),
         };
+        self.meeting = false;
         let Some((g, i)) = gear.and_then(|g| Some((g, *self.spec.gears.get(g)?))) else {
             self.start_slip = 0.0;
             plan.set(self.row, RowKind::OPEN);
             return;
         };
         self.start_slip = motion.rate(self.input) - i * motion.rate(self.output);
-        if self.state == Synchro::Syncing(g) && self.start_slip.abs() <= self.spec.index.value() {
-            self.state = Synchro::Engaged(g);
+        if self.state == Synchro::Syncing(g) {
+            let matched = self.start_slip.abs() <= self.spec.index.value();
+            let balked = !self.forced && self.condition.as_ref().is_none_or(|c| c.balks(g));
+            if matched || !balked {
+                self.state = Synchro::Engaged(g);
+                self.forced = false;
+                if !matched {
+                    self.meet(g, i);
+                }
+            }
         }
         plan.set_ratios(self.row, 1.0, -i);
+        let teeth = if self.meeting { None } else { self.holds(g) };
         let cap = match self.state {
-            Synchro::Engaged(_) => RIGID,
+            Synchro::Engaged(_) if self.broken(g) => {
+                plan.set(self.row, RowKind::OPEN);
+                return;
+            }
+            Synchro::Engaged(_) => teeth.map_or(RIGID, NewtonMeters::value),
             _ => self.spec.capacity(Newtons::new(self.fork)).value(),
         };
         plan.set(self.row, RowKind::friction(cap));
@@ -124,9 +221,29 @@ impl Part for SynchroBox {
 
     fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {
         self.torque = solved.force(self.row);
-        if matches!(self.state, Synchro::Syncing(_)) {
-            let end = solved.rate(self.row);
-            self.heat += (-self.torque * 0.5 * (self.start_slip + end) * motion.step()).max(0.0);
+        let end = solved.rate(self.row);
+        match self.state {
+            Synchro::Syncing(g) => {
+                let rubbed = (-self.torque * 0.5 * (self.start_slip + end) * motion.step()).max(0.0);
+                self.heat += rubbed;
+                if let Some(c) = &mut self.condition {
+                    c.rub(g, rubbed);
+                }
+            }
+            Synchro::Engaged(g) => {
+                let turning = motion.rate(self.input);
+                if let Some(c) = &mut self.condition
+                    && let Some(most) = c.holds(g).filter(|_| !self.meeting && !c.broken(g))
+                {
+                    // Slipping at the teeth's own cap: they were asked for more than they hold.
+                    if self.torque.abs() >= most * (1.0 - 1e-9) && !stuck(end, motion.fastest()) {
+                        c.shear(g);
+                    } else {
+                        c.load(g, self.torque, c.turns(g, turning, motion.step()));
+                    }
+                }
+            }
+            Synchro::Neutral => {}
         }
     }
 

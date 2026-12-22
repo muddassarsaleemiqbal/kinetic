@@ -17,6 +17,7 @@ use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
 use kn_stress::machines::split::SplitAxle;
 use kn_stress::machines::starter::MotorStart;
 use kn_stress::machines::tractor::Tractor;
+use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::Workshop;
 
@@ -24,6 +25,7 @@ use crate::look::Drawn;
 use crate::palette;
 
 mod stations;
+mod truck;
 pub(crate) use stations::{DRIVE_STATIONS, ENGINE_STATIONS, MOTOR_STATIONS, STORAGE_STATIONS};
 #[cfg(test)]
 mod tests;
@@ -119,6 +121,8 @@ pub(crate) enum Rig {
     Split(Box<SplitAxle>),
     /// Bench 4's PTO and baler.
     Pto(Box<PtoRig>),
+    /// Bench 4's truck, its clutch and its box.
+    Truck(Box<TruckRig>),
     /// Bench 5's cell lab.
     Cells(Box<CellLab>),
     /// Bench 5's crank rig.
@@ -150,7 +154,7 @@ pub(crate) struct Lab {
     /// Bench 3's station (the four starts, then the e-axle) and its accelerator, tenths (−10 to 10).
     pub(crate) motor_station: usize,
     pub(crate) demand: i8,
-    /// Bench 4's station (the dyno, the split-μ axle, the PTO) and the axle's differential (of `split::STATIONS`).
+    /// Bench 4's station (the dyno, the split-μ axle, the PTO, the truck) and the axle's differential (of `split::STATIONS`).
     pub(crate) drive_station: usize,
     pub(crate) diff: usize,
     /// Bench 5's station (cells, crank, wagons), its time warp's index, the rig's bath cold, and the wagons'
@@ -388,7 +392,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         (KeyCode::KeyJ, Act::Jam),
         (KeyCode::KeyK, if bench == 2 { Act::Fuel } else { Act::Weaken }),
         (KeyCode::KeyN, Act::Nail),
-        (KeyCode::KeyF, if bench == 2 { Act::Force } else { Act::Barrier }),
+        (KeyCode::KeyF, if bench == 2 || bench == 4 { Act::Force } else { Act::Barrier }),
         (KeyCode::KeyX, if bench == 2 { Act::Excite } else { Act::Reset }),
         (
             KeyCode::KeyT,

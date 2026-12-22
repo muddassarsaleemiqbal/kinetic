@@ -33,7 +33,7 @@ fn wr_08_a_relay_erodes_by_holm_and_welds_on_a_short() {
 
 /// WR-11: a 280 × 180 mm organic clutch (two faces of 0.036 13 m², mean radius 0.1168 m, μ 0.30, 7 kN clamp,
 /// k = 10⁻¹⁴) carries 490.6 N·m. Two hundred 20 kJ hill starts thin each facing by 200 × 9.226 nm = 1.845 µm,
-/// within 1 %, moving a diaphragm cover's bite point four times that and leaving a self-adjusting one's put. Oil at
+/// within 1 %, moving a diaphragm cover's bite point four times what the disc's two facings lost and leaving a self-adjusting one's put. Oil at
 /// 0.5 halves the capacity (inside the 40–60 % loss); slipping past 320 °C glazes it to 70 % of its friction.
 #[test]
 fn wr_11_a_clutch_wears_by_slip_energy_and_slips_when_oiled() {
@@ -48,7 +48,7 @@ fn wr_11_a_clutch_wears_by_slip_energy_and_slips_when_oiled() {
         adjusting.slip(Joules::new(20e3), warm);
     }
     assert!(close(plain.worn().value(), 1.845_27e-6, 1e-2));
-    assert!(close(plain.bite_shift().value(), 4.0 * plain.worn().value(), 1e-12));
+    assert!(close(plain.bite_shift().value(), 4.0 * 2.0 * plain.worn().value(), 1e-12));
     assert!(adjusting.bite_shift().value() == 0.0);
     assert!(close(plain.capacity().value(), new.capacity().value(), 1e-12), "still inside its wear margin");
     let mut oiled = new;
@@ -77,4 +77,25 @@ fn a_seal_wears_through_its_squeeze_before_it_leaks() {
     let mut pitted = new;
     pitted.grit = 30.0;
     assert!(strokes(pitted, 370) == 0.0 && strokes(pitted, 371) > 0.0);
+}
+
+/// A facing's friction falls from 250 °C to half its cool value at 400 °C, a cerametallic one's not before 450 °C.
+/// Charring at 400 °C wears it 1 + 0.05 e⁶ = 21.2 times as fast as cool; at its rivets it rubs at 0.18.
+#[test]
+fn a_hot_clutch_facing_fades_and_chars() {
+    let at = |c: f64| Kelvin::from_celsius(c).unwrap_or(Kelvin::STANDARD_AMBIENT);
+    let (outer, inner, clamp) = (Meters::new(0.14), Meters::new(0.09), Newtons::new(7000.0));
+    let organic = Clutch::organic(outer, inner, clamp);
+    let metal = Clutch::cerametallic(outer, inner, clamp);
+    assert!(close(organic.friction_at(at(249.0)), 0.30, 1e-12) && close(organic.friction_at(at(325.0)), 0.225, 1e-9));
+    assert!(close(organic.friction_at(at(500.0)), 0.15, 1e-12));
+    assert!(close(metal.friction_at(at(449.0)), 0.35, 1e-12) && metal.friction_at(at(550.0)) < 0.30);
+    let (mut cool, mut hot) = (organic, organic);
+    let ratio = hot.slip(Joules::new(1e4), at(400.0)).value() / cool.slip(Joules::new(1e4), at(20.0)).value();
+    assert!(close(ratio, 21.17, 1e-2), "charred {ratio} times as fast");
+    while !hot.on_rivets() {
+        hot.slip(Joules::new(1e6), at(500.0));
+    }
+    assert!(close(hot.friction_at(at(20.0)), 0.18, 1e-12));
+    assert!(close(hot.thinned().value(), 2.0 * hot.worn().value(), 1e-12));
 }

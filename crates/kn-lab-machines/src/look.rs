@@ -3,6 +3,7 @@
 //! drawn, their speeds and their states are plain functions of the lab ([`dials`]); the rest is Bevy.
 
 use bevy::prelude::*;
+use kn_couple_machines::ClutchState;
 use kn_math::{DQuat, DVec3};
 use kn_shell::Placed;
 use kn_shell::camera::Flyer;
@@ -112,6 +113,16 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
                 out.push(Dial { rpm, tone: if w.speed() > 0.0 { Tone::Busy } else { Tone::Good } });
             }
         }
+        Rig::Tractor(_) | Rig::Split(_) | Rig::Pto(_) | Rig::Truck(_) => drive_dials(&lab.rig, &mut out),
+        Rig::Scene(s) => scene_dials(s, &mut out),
+        Rig::Broken => {}
+    }
+    out
+}
+
+/// Bench 4's dials.
+fn drive_dials(rig: &Rig, out: &mut Vec<Dial>) {
+    match rig {
         Rig::Tractor(t) => {
             let r = t.reading();
             out.push(Dial { rpm: r.engine_rpm, tone: if r.shifting { Tone::Busy } else { Tone::Good } });
@@ -136,10 +147,19 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
             out.push(Dial { rpm: r.engine_rpm, tone: Tone::Good });
             out.push(Dial { rpm: r.rotor_rpm, tone: rotor });
         }
-        Rig::Scene(s) => scene_dials(s, &mut out),
-        Rig::Broken => {}
+        Rig::Truck(t) => {
+            let r = t.reading();
+            let clutch = match r.state {
+                ClutchState::Sound => Tone::Good,
+                ClutchState::Fading | ClutchState::Spent => Tone::Bad,
+                ClutchState::Glazed => Tone::Busy,
+            };
+            out.push(Dial { rpm: r.engine_rpm, tone: if r.stalled { Tone::Bad } else { Tone::Good } });
+            out.push(Dial { rpm: r.engine_rpm - r.slip, tone: clutch });
+            out.push(Dial { rpm: r.output_rpm, tone: if r.broken { Tone::Bad } else { Tone::Good } });
+        }
+        _ => {}
     }
-    out
 }
 
 /// The cold start's dial.
