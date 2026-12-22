@@ -26069,7 +26069,7 @@ to 1 in 10). Over a straight stance leg the hip stood as high as on the level, s
 **Checked.** 96 random walks the search never saw, 0.4 to 1.2 m/s onto slopes of 1 in 20 to 1 in 3.7: 90 reach 3.5 to 4.5 m
 down standing; of the six falls, five are on slopes steeper than 1 in 4.6. `walks_down_from_level_ground` keeps four.
 
-**Left.** Stairs down, which need the foot whole on its tread. Slopes past 1 in 4.5 at a brisk walk, where people sidle or
+**Left.** Stairs down (§801). Slopes past 1 in 4.5 at a brisk walk, where people sidle or
 scramble.
 ## 783. A plough's lift can follow the pull of its links (`kn-stress` `traction/plough/hitch.rs`; `terrain.md` §7.1; the audit's G15) (2026-12-22)
 
@@ -26698,3 +26698,29 @@ A pack's surroundings were a number. The solar shed's battery now stands in a bl
 **Left.** Steering and its rear axle's swing; a mast that bends; forks worn thin at the heel.
 
 **Shown** on the damage lab's bench 7, its third stand.
+
+
+## 801. Walking down stairs, kerbs and low steps (`kn-couple-person` `walk/treads.rs`, `kn-person-motion` `gait/{plan,swing}.rs`; person-body-balance.md §2.4) (2026-12-22)
+
+**Before.** Nobody reached the bottom of a flight: they fell on the first or second tread, and most fell off a kerb. A tread is
+half a step long, so the body came to it at twice the speed its feet could follow; the foot aimed at the tread went on past
+its edge; and the rear knee, a riser higher and told to be straight, pushed the body off over the front foot.
+
+**Decision.**
+- **To the edge first.** A step down whose edge is farther off than the toe is put off for a step up to the edge.
+- **The swing knows its tread** (`SwingPath::tread`): the foot stays at the height of the level it leaves until its heel is past
+  the edge, lands toe first, and its place is held on the tread, 27 mm in from the edge behind and 40 mm from the one ahead.
+- **The stair sets the time,** 0.52 s a tread, not the pace asked: people take stairs down at about 0.5 m/s whatever they walk
+  on the level (Fujiyama & Tyler 2004, from memory, to verify).
+- **The body stays over the foot that stands.** The capture point is held 0.32 m ahead of the standing ankle, not brought to
+  the next foot, the standing knee lets the hip down (§800, with its own numbers), and with both feet down the rear knee keeps
+  to the hip's height over the front leg. The rear foot lifts once the capture point is over the front one both ways, not by the
+  clock: lifted by the clock, half the falls were to the side.
+
+Everything was searched for at once over twelve random flights, kerbs and low steps (sixteen numbers).
+
+**Checked.** 144 random ways down that the search never saw, 0.4 to 1.2 m/s, risers of 60 to 190 mm on treads of 0.25 to 0.95 m,
+one to nine of them: 137 reach the bottom and walk on; all 48 on 170 by 290 mm stairs do. `walks_down_stairs`,
+`walks_down_other_stairs` and `walks_down_kerbs` keep seven.
+
+**Left.** A hand on the rail. Turning on a stair. Low steps of 60 to 75 mm on wide treads fall most often (three of the seven).

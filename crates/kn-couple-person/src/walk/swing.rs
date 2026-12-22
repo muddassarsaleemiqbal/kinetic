@@ -1,10 +1,12 @@
 //! A walking step's swing: the free ankle along its planned path in time, the stance foot steering the capture point.
 
-use kn_math::{DVec3, det};
+use kn_math::{DQuat, DVec3, det};
 use kn_person_balance::lipm::Stance;
 use kn_physics::World;
 
-use super::{down, pitch};
+use super::down::Way;
+use super::lift::Next;
+use super::{pitch, treads};
 use crate::hold::Posture;
 use crate::leg::Leg;
 use crate::rig::Person;
@@ -42,7 +44,8 @@ impl Person {
         let Some(st) = self.ankle(world, other.ankle) else {
             return Posture::default();
         };
-        let slower = down::slower(pitch::pitch(st, path.to, heading));
+        let way = Way::of(&path);
+        let slower = way.slower(pitch::pitch(st, path.to, heading));
         let time = det::max(path.time(walk.cadence.swing.value()) * slower, dt);
         let s = sw.t / time;
         let phase = if s < LANDS_FROM { Phase::Tuck } else { Phase::Lower };
@@ -65,7 +68,7 @@ impl Person {
                 let short = (at - target).dot(way) + self.sole_plan().heel.value();
                 target + way * det::max(short, 0.0)
             }
-            None => target,
+            None => treads::onto(&path, target, &self.sole_plan(), heading),
         };
         if let Some(w) = self.walk.as_mut() {
             w.placed = Some(target);
@@ -87,11 +90,24 @@ impl Person {
             None => ankle,
         };
         // The leg's swing twists the pelvis, which carries the foot in across the heading (by up to 0.1 m, §582). In a
-        // turn, where the body falls to the outside, the aim leans out by the miss once the placement is held.
+        // turn, where the body falls to the outside, and onto a tread the aim leans out by the miss once the placement is held.
         let ankle = match here {
-            Some(a) if walk.turned && s >= HOLD_FROM => ankle + across * (ankle - a).dot(across),
+            Some(a) if (walk.turned || path.tread.is_some()) && s >= HOLD_FROM => {
+                ankle + across * (ankle - a).dot(across)
+            }
             _ => ankle,
         };
+        // Onto a tread the toe comes down first ([`super::treads`]).
+        let (turn, higher) = treads::toe_down(&path, s, &sole);
+        let ankle = ankle + DVec3::Y * higher;
+        if turn > 0.0 {
+            let tipped = DQuat::from_axis_angle(across.normalize_or(DVec3::Z), turn) * sw.sole;
+            if let (Some(o), Some(q)) =
+                (posture.offsets.get_mut(leg.ankle.index()), self.foot_offset(world, leg, tipped))
+            {
+                *o = q;
+            }
+        }
         if let Some((hip, knee)) = self.bend_to(world, leg, ankle).and_then(|b| self.bend_offsets(world, leg, b)) {
             if let Some(o) = posture.offsets.get_mut(leg.hip.index()) {
                 *o = hip;
@@ -103,9 +119,11 @@ impl Person {
         // Up steep ground the stance knee lifts the hip over the line to the footfall and the pelvis leans
         // ([`super::lift`]).
         let gentle = posture.offsets.get(other.knee.index()).copied().unwrap_or_default();
+        let to = path.to + DVec3::Y * treads::lands_higher(&path, &sole);
+        let onward = Next { to, left: det::max(time - sw.t, 0.0), way };
         for (joint, offset) in [
-            (other.hip, self.pelvis_lean(world, other.hip, (st, path.to), heading)),
-            (other.knee, self.stance_lift(world, 1 - sw.side, (path.to, heading, time - sw.t), gentle)),
+            (other.hip, self.pelvis_lean(world, other.hip, (st, onward), heading)),
+            (other.knee, self.stance_lift(world, 1 - sw.side, (onward, heading), gentle)),
         ] {
             if let (Some(o), Some(q)) = (posture.offsets.get_mut(joint.index()), offset) {
                 *o = q;

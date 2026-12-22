@@ -201,3 +201,51 @@ fn per05_380_lead_foot_lands_on_the_platform() {
     eprintln!("lead ankle at ({:.3}, {:.3}), {:.3} m past the riser, foot pitched {pitch:.1}°", at.x, at.y, at.x - x0);
     assert!(at.x - x0 >= heel && pitch.abs() < 10.0, "{at:?} {pitch}");
 }
+
+/// Walks at `speed` from level ground down `steps` risers of `rise` on treads of `tread`, the first edge at `x0`, and on
+/// at the bottom: the person ends up standing on their feet, a metre and more past the last edge, the pelvis never low.
+fn goes_down((rise, tread, steps): (f64, f64, u32), speed: f64, x0: f64) {
+    use kn_person_body::{Build, Layout};
+    use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
+    let mut world = World::new(Settings::default());
+    let layout = Layout::standing(Build::REFERENCE);
+    let mut person = crate::Person::spawn(&mut world, layout, Pose::at(DVec3::ZERO), DVec3::Y, 1).expect("spawn");
+    let sole = person.ankles(&world).expect("ankles").y - person.sole_plan().ankle.value();
+    let material = Material { friction: 0.7, ..Material::CONCRETE };
+    for k in 0..=steps {
+        let (from, y) = (x0 + tread * f64::from(k) - tread, sole - rise * f64::from(k));
+        let (from, to) = (if k == 0 { -3.0 } else { from }, if k == steps { 30.0 } else { x0 + tread * f64::from(k) });
+        let at = Pose::at(DVec3::new(0.5 * (from + to), y - 0.5, 0.0));
+        world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(to - from, 1.0, 10.0)), material, at)).expect("tread");
+    }
+    let ground = move |x: f64, _: f64| sole - rise * (((x - x0) / tread).floor() + 1.0).clamp(0.0, f64::from(steps));
+    stand(&mut world, &mut person, 240);
+    let end = x0 + tread * f64::from(steps);
+    let seconds = (x0 + 1.5) / speed * 1.5 + 1.0 + tread * f64::from(steps) / 0.3;
+    let w = walk(&mut world, &mut person, speed, seconds, &ground);
+    let (c, _) = person.centre_of_mass(&world);
+    eprintln!("{steps} of {rise} on {tread} at {speed}: {:.2} m past, pelvis down to {:.2}", c.x - end, w.lowest);
+    assert!(c.x > end + 1.0 && w.lowest > 0.7, "{rise} {tread} {steps}: {} {}", c.x - end, w.lowest);
+}
+
+/// Down a flight of seven, 170 mm on 290 mm, at two paces (`docs/decisions.md` §801).
+#[test]
+fn walks_down_stairs() {
+    goes_down((0.17, 0.29, 7), 0.5, 1.2);
+    goes_down((0.17, 0.29, 7), 0.65, 1.35);
+}
+
+/// Down a steeper and a gentler flight, at a pace the stairs slow (§801).
+#[test]
+fn walks_down_other_stairs() {
+    goes_down((0.185, 0.27, 5), 0.8, 1.3);
+    goes_down((0.15, 0.32, 5), 1.0, 1.1);
+}
+
+/// Down a kerb and down two low, wide steps, walking on (§801).
+#[test]
+fn walks_down_kerbs() {
+    goes_down((0.12, 1.0, 1), 0.9, 1.2);
+    goes_down((0.15, 1.0, 1), 0.6, 1.4);
+    goes_down((0.13, 0.75, 2), 0.7, 1.3);
+}

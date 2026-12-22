@@ -40,6 +40,7 @@ use crate::hold::Posture;
 use crate::leg::Leg;
 use crate::rig::Person;
 use crate::step::{Gait, flat};
+use down::Way;
 
 mod double;
 mod down;
@@ -48,6 +49,7 @@ mod lift;
 mod pitch;
 mod spot;
 mod swing;
+mod treads;
 pub(crate) mod turn;
 mod wade;
 
@@ -123,6 +125,8 @@ pub(crate) struct Walk {
     pub(crate) turned: bool,
     /// The stance knee's lift under way ([`lift`]).
     pub(crate) lift: Option<lift::Lift>,
+    /// Whether the last step came down onto a tread ([`treads`]).
+    pub(crate) came_down: bool,
     /// The pelvis's forward lean, rad ([`lift`]).
     pub(crate) lean: f64,
     /// The walk's own speed along the heading, low-passed, and how long it has been read over level ground, s
@@ -144,6 +148,7 @@ impl Walk {
             placed: None,
             turned: false,
             lift: None,
+            came_down: false,
             lean: 0.0,
             pace: None,
             drag: 0.0,
@@ -189,6 +194,14 @@ impl Person {
         if going {
             let paced = self.paced(world, &mut walk, (heading, speed), ground);
             walk.cadence = wade::cadence(paced, self.layout.build.stature(), wading);
+            // Down a stair's treads the step has the stair's own time ([`treads`]).
+            let under_way = match self.gait {
+                Gait::Swinging(sw) if sw.phase != crate::step::Phase::Shift => sw.plan,
+                _ => walk.next,
+            };
+            if let Some(c) = under_way.and_then(|path| treads::cadence(&path, walk.cadence.length)) {
+                walk.cadence = c;
+            }
         } else {
             walk.next = None;
         }
@@ -298,7 +311,6 @@ impl Person {
         let gentle = 1.0 - lift::steepness(rise);
         let length =
             Meters::new(full * share * (1.0 - UPHILL_SHORTER * gentle * det::clamp(rise, 0.0, STEEPEST_SHORTENED)));
-        let width = width - down::narrower(rise);
         let step = plan::next(from, across * (out * width), heading, length, &sole, &Envelope::PERSON, ground);
         let step = self.approach(step, (from, st), (across * (out * width), heading), &walk, ground);
         // A step the walk could not take after this one stops the walk now: a walk takes most of a step to stop
@@ -313,7 +325,12 @@ impl Person {
         match (step, after) {
             (Step::Walk(f), Step::Walk(_)) => {
                 let to = f.at + DVec3::Y * sole.ankle.value();
-                walk.next = Some(SwingPath::over(free, to, heading, &sole, ground));
+                let path = SwingPath::over(free, to, heading, &sole, ground);
+                // Down a slope, not down a step, the feet go nearer each other ([`down`]).
+                let sloped = f.rise.value() < 0.0 && path.tread.is_none();
+                let nearer = if sloped { across * (out * down::narrower(rise)) } else { DVec3::ZERO };
+                walk.next =
+                    Some(if sloped { SwingPath::over(free, to - nearer, heading, &sole, ground) } else { path });
             }
             (_, refused) => {
                 walk.refused = Some(refused);
@@ -360,6 +377,7 @@ impl Person {
         if let Some(w) = self.walk.as_mut() {
             w.next = None;
             w.placed = None;
+            w.came_down = plan.tread.is_some();
         }
     }
 
@@ -369,7 +387,10 @@ impl Person {
         let Some(walk) = self.walk.filter(|w| w.going) else { return false };
         let Some(next) = walk.next else { return false };
         let dt = world.settings().step.value();
-        if sw.t >= det::max(walk.cadence.double.value(), DOUBLE) || self.passed_across(world, sw, (&next, heading)) {
+        let (xi, _) = self.whole_capture(world, sw.ground);
+        let ready = sw.t >= det::max(walk.cadence.double.value(), DOUBLE)
+            && self.over_front(world, sw.side, sw.t, xi, (&next, heading));
+        if ready || self.passed_across(world, sw, (&next, heading)) {
             self.lift_planned(world, sw.side, heading, next);
         } else {
             self.gait = Gait::Swinging(crate::step::Swing { t: sw.t + dt, ..*sw });
@@ -399,7 +420,8 @@ impl Person {
         let cadence = walk.cadence.swing.value();
         let (path, left, rest) = match (sw.plan, sw.phase) {
             (Some(plan), p) if p != crate::step::Phase::Shift => {
-                (plan, plan.time(cadence) * down::slower(pitch::pitch(st, plan.to, heading)) - sw.t, None)
+                let slower = Way::of(&plan).slower(pitch::pitch(st, plan.to, heading));
+                (plan, plan.time(cadence) * slower - sw.t, None)
             }
             (_, crate::step::Phase::Shift) if walk.going => {
                 let next = walk.next?;
@@ -413,15 +435,18 @@ impl Person {
         let base = flat(st);
         let high =
             high_step(&path).map(|_| Self::held_over(base, target, heading, high::HOLD * stance.foot.ahead.value()));
+        let high = high.or_else(|| path.tread.map(|_| Self::held_over(base, target, heading, treads::HELD)));
         let goal = goal(base, target, heading, w, &walk.cadence, high);
         let sloped = pitch::pitch(st, path.to, heading);
-        let (back, ahead) = down::shifts(sloped);
+        let way = Way::of(&path);
+        let (back, ahead) = way.shifts(sloped);
         let goal = goal + heading * back;
         let e = det::exp(w * det::max(left, LEAST_LEFT));
         // Over a slope, the centre of pressure further back uphill, ahead downhill ([`pitch`]); up steep ground the
         // stance leg lifts instead ([`lift`]).
         let to = if rest.is_some() { walk.next.map(|n| n.to) } else { sw.plan.map(|p| p.to) };
-        let p = (goal - xi * e) / (1.0 - e) + heading * (ahead - to.map_or(0.0, |to| pitch::pull(st, to, heading, w)));
+        let p = (goal - xi * e) / (1.0 - e)
+            + heading * (ahead - to.map_or(0.0, |to| pitch::pull(st, to, heading, w, &way)));
         let across = DVec3::Y.cross(heading);
         let side = crate::stand::SIDE_REACH * stance.sole_width.value();
         let along = det::clamp((p - base).dot(heading), -stance.foot.behind.value(), stance.foot.ahead.value());
@@ -436,12 +461,16 @@ impl Person {
         // `w / (e^{ωT} + 1)`, never nearer the stance foot than [`NARROWEST`] nor farther than [`WIDEST`].
         let out = if (target - base).dot(across) >= 0.0 { 1.0 } else { -1.0 };
         let width = self.layout.stance_width().value();
-        let time = walk.cadence.time.value() + (down::slower(sloped) - 1.0) * cadence;
+        let time = walk.cadence.time.value() + (way.slower(sloped) - 1.0) * cadence;
         let e_step = det::exp(w * time);
         let lat = |v: DVec3| (v - base).dot(across);
         let predicted = aside + (lat(xi) - aside) * e;
-        let [narrowest, widest] = if high.is_some() { high::HIGH_WIDTHS } else { [NARROWEST, WIDEST] };
-        let placed = out * det::clamp(out * (predicted + out * width / (e_step + 1.0)), narrowest, widest);
+        let (wider, [narrowest, widest]) = match high {
+            _ if path.tread.is_some() => (treads::WIDER, treads::WIDTHS),
+            Some(_) => (0.0, high::HIGH_WIDTHS),
+            None => (0.0, [NARROWEST, WIDEST]),
+        };
+        let placed = out * det::clamp(out * predicted + width / (e_step + 1.0) + wider, narrowest, widest);
         // Along it the same way, once the swing is far enough on for the pendulum's prediction to hold (early in a
         // swing the body's vault runs the capture point ahead slower than the linear pendulum does): the capture point at
         // touchdown less the goal's lead, blended in from [`ALONG_FROM`] to [`ALONG_FULL`] of the swing at

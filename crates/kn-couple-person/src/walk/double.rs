@@ -13,6 +13,8 @@ use kn_math::{DVec3, det};
 use kn_person_balance::lipm::{G, Stance};
 use kn_physics::World;
 
+use super::down::Way;
+use super::lift::Next;
 use super::{DOUBLE, LEAST_LEFT, goal, pitch};
 use crate::hold::Posture;
 use crate::leg::Leg;
@@ -35,10 +37,11 @@ impl Person {
         let left = det::max(walk.cadence.double.value(), DOUBLE) - sw.t + next.time(walk.cadence.swing.value());
         let (xi, w) = self.whole_capture(world, sw.ground);
         let base = flat(st);
+        let way = Way::of(&next);
         let high = super::high_step(&next).map(|_| Self::held_over(base, flat(next.to), heading, stance.lead.value()));
         let goal = goal(base, flat(next.to), heading, w, &walk.cadence, high);
         let e = det::exp(w * det::max(left, LEAST_LEFT));
-        let p = (goal - xi * e) / (1.0 - e) - heading * pitch::pull(st, next.to, heading, w);
+        let p = (goal - xi * e) / (1.0 - e) - heading * pitch::pull(st, next.to, heading, w, &way);
         let across = DVec3::Y.cross(heading);
         // Along the heading, from the front ankle: from the rear foot's toe (or the front heel, if nearer) to the front
         // toe; across it, within the front sole's reach.
@@ -76,13 +79,13 @@ impl Person {
         }
         // Up steep ground the front knee lifts and the pelvis leans ([`super::lift`]).
         let gentle = posture.offsets.get(front.knee.index()).copied().unwrap_or_default();
+        let onward = Next { to: next.to, left: next.time(walk.cadence.swing.value()), way };
         for (joint, offset) in [
-            (front.hip, self.pelvis_lean(world, front.hip, (st, next.to), heading)),
-            (rear.hip, self.pelvis_lean(world, rear.hip, (st, next.to), heading)),
-            (
-                front.knee,
-                self.stance_lift(world, fi, (next.to, heading, next.time(walk.cadence.swing.value())), gentle),
-            ),
+            (front.hip, self.pelvis_lean(world, front.hip, (st, onward), heading)),
+            (rear.hip, self.pelvis_lean(world, rear.hip, (st, onward), heading)),
+            (front.knee, self.stance_lift(world, fi, (onward, heading), gentle)),
+            // Down from the tread behind, the rear knee gives as the front leg takes the body ([`super::treads`]).
+            (rear.knee, self.rear_gives(world, sw.side)),
         ] {
             if let (Some(o), Some(q)) = (posture.offsets.get_mut(joint.index()), offset) {
                 *o = q;

@@ -52,7 +52,8 @@ impl Person {
     /// `speed`, held to [`HIGH_PACE`] with a step's face among the [`FACE_PROBES`] ahead along `heading` or the
     /// [`BEHIND_PROBES`] behind: a person slows for a truck's step, and the body comes to it near enough the line between
     /// the feet to be carried up it; and climbs stairs at about that pace whatever their pace on the level (people climb
-    /// at 0.4 to 0.6 m/s along the stair, Fujiyama & Tyler 2004, the figure from memory, to verify).
+    /// at 0.4 to 0.6 m/s along the stair, Fujiyama & Tyler 2004, the figure from memory, to verify). Before a step down it is
+    /// held to [`super::treads::PACE`].
     pub(super) fn before_a_step(
         &self,
         world: &kn_physics::World,
@@ -72,7 +73,14 @@ impl Person {
         // Only a face the walk takes: at a higher one it stops ([`Envelope`]).
         let steps_up = |rise: f64| rise > LEAST_FACE && rise <= Envelope::PERSON.walk.value();
         let near = (1 - BEHIND_PROBES..=FACE_PROBES).any(|n| steps_up(height(n) - height(n - 1)));
-        if near { MetersPerSecond::new(HIGH_PACE) } else { speed }
+        let drops = (1 - BEHIND_PROBES..=FACE_PROBES).any(|n| height(n - 1) - height(n) > LEAST_FACE);
+        if near {
+            MetersPerSecond::new(HIGH_PACE)
+        } else if drops {
+            MetersPerSecond::new(kn_math::det::min(speed.value(), super::treads::PACE))
+        } else {
+            speed
+        }
     }
 
     /// `step` (from the stance foot's ground point `from`, its ankle `st`, the new foot `aside` of it, along

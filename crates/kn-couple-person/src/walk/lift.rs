@@ -66,22 +66,31 @@ pub(crate) struct Lift {
     rate: f64,
 }
 
+/// The footfall a standing leg works toward.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Next {
+    /// Its ankle, world.
+    pub(super) to: DVec3,
+    /// How long until it, s.
+    pub(super) left: f64,
+    /// What the way down to it asks, where it lies lower.
+    pub(super) way: down::Way,
+}
+
 /// How far pitch `k` lies from gentle to steep, 0 to 1 ([`GENTLE`], [`STEEP`]).
 pub(crate) fn steepness(k: f64) -> f64 {
     det::clamp((k - GENTLE) / (STEEP - GENTLE), 0.0, 1.0)
 }
 
 impl Person {
-    /// The stance knee's offset for leg `side` walking to `to` (the next footfall's ankle, world, `left` s away) along
-    /// `heading`:
-    /// `gentle` (the knee's return from its landing, [`Person::knee_return`]'s) turned toward the lift's by the line's
+    /// The stance knee's offset for leg `side` walking to the next footfall along `heading`: `gentle` (the knee's return from its landing, [`Person::knee_return`]'s) turned toward the lift's by the line's
     /// [`steepness`], or by how bent the knee still is ([`BENT`]), and the lift moved on by a step of the world. None (and
     /// no lift kept) over gentle ground on a leg near straight.
     pub(crate) fn stance_lift(
         &mut self,
         world: &World,
         side: usize,
-        (to, heading, left): (DVec3, DVec3, f64),
+        (Next { to, left, way }, heading): (Next, DVec3),
         gentle: DQuat,
     ) -> Option<DQuat> {
         let leg = Leg::of(side);
@@ -99,7 +108,7 @@ impl Person {
             return None;
         }
         let (height, sink, most) = if k < 0.0 {
-            (down::hip_height((a, to), full, left), DOWN_RATE, DOWN_ACCELERATION)
+            (way.hip_height((a, to), full, left), DOWN_RATE, DOWN_ACCELERATION)
         } else {
             (k * (h - a).dot(heading) + full, SINK_RATE, ACCELERATION)
         };
@@ -117,21 +126,18 @@ impl Person {
     }
 
     /// The offset for hip `joint` that holds the pelvis leaned forward over the line from the stance ankle `st` to the
-    /// next footfall's ankle `to` by its [`steepness`] (upright over gentle or level ground, back downhill), the lean moved on
+    /// next footfall by its [`steepness`] (upright over gentle or level ground, back downhill), the lean moved on
     /// by a step of the world.
     pub(crate) fn pelvis_lean(
         &mut self,
         world: &World,
         joint: Joint,
-        (st, to): (DVec3, DVec3),
+        (st, Next { to, way, .. }): (DVec3, Next),
         heading: DVec3,
     ) -> Option<DQuat> {
         let k = pitch::pitch(st, to, heading);
-        let target = if k < 0.0 {
-            down::LEANS_BACK * k * down::share(k)
-        } else {
-            det::clamp(LEAN * k * steepness(k), 0.0, LEAN_MOST)
-        };
+        let target =
+            if k < 0.0 { -way.leans * k * down::share(k) } else { det::clamp(LEAN * k * steepness(k), 0.0, LEAN_MOST) };
         let most = LEAN_RATE * world.settings().step.value();
         let mut walk = self.walk?;
         walk.lean += det::clamp(target - walk.lean, -most, most);

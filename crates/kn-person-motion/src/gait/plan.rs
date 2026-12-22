@@ -81,6 +81,10 @@ const JUMP: f64 = 0.02;
 const FIT: f64 = 0.01;
 /// How far the scan looks past a jump for the level's far edge, m.
 const LOOK: f64 = 2.0;
+/// The least drop walked up to before it is stepped down, and the least way to its edge that takes a step, m
+/// (estimates, `docs/decisions.md` §801).
+const EDGE: f64 = 0.03;
+const TO_THE_EDGE: f64 = 0.08;
 
 /// The next footfall for a foot leaving from beside the stance foot: the stance ankle `from` (its height the ground
 /// under its sole), the new foot's line `aside` of it across the heading, a step of `length` along `heading` (a
@@ -123,7 +127,11 @@ pub fn next(
             let first = e1 + heel + FIT;
             let last = e2 - SPACING - toe - FIT;
             let level = at(e1);
-            if last >= first {
+            let brink = e1 - SPACING - toe - FIT;
+            if at(e1 - SPACING) - level > EDGE && brink > TO_THE_EDGE {
+                // Down a step whose edge is farther off than the toe: up to the edge first (§801).
+                brink
+            } else if last >= first {
                 let rise = level - at(e1 - SPACING);
                 // Up a stair's riser the foot goes no farther than its heel over the nose, onto a landing as onto a
                 // tread: a stride past it would leave the body a whole step behind and a riser under its foot.

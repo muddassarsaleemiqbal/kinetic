@@ -169,3 +169,29 @@ fn swing_finds_a_step_up_nose() {
         SwingPath::over(DVec3::new(-0.2, ankle, 0.0), DVec3::new(0.5, 0.18 + ankle, 0.0), DVec3::X, &SOLE, &stair);
     assert!(tread.nose.is_some() && !tread.high() && (tread.time(0.44) - 0.44).abs() < 1e-12);
 }
+
+/// Down a stair the foot goes to the edge first when that is farther than its toe, then onto the tread, whose begin, end
+/// and level above the swing knows (`docs/decisions.md` §801); down a slope it knows none.
+#[test]
+fn swing_finds_a_tread_down() {
+    let ground = |x: f64, _: f64| -0.17 * (((x - 1.0) / 0.29).floor() + 1.0).clamp(0.0, 4.0);
+    let aside = DVec3::new(0.0, 0.0, 0.18);
+    let next = |x: f64| {
+        plan::next(DVec3::new(x, 0.0, 0.0), aside, DVec3::X, Meters::new(0.7), &SOLE, &Envelope::PERSON, &ground)
+    };
+    let Step::Walk(edge) = next(0.4) else { panic!("walks") };
+    assert!(edge.rise.value() == 0.0 && edge.at.x + SOLE.toe.value() < 1.0 && edge.at.x > 0.7, "{edge:?}");
+    let Step::Walk(down) = next(edge.at.x) else { panic!("walks") };
+    assert!((down.rise.value() + 0.17).abs() < 1e-9, "{down:?}");
+    let up = DVec3::Y * SOLE.ankle.value();
+    let path = SwingPath::over(edge.at.with_z(0.18) + up, down.at + up, DVec3::X, &SOLE, &ground);
+    let tread = path.tread.expect("a tread");
+    assert!((tread.begins.x - 1.0).abs() < 0.02 && (tread.ends.x - 1.29).abs() < 0.02, "{tread:?}");
+    assert_eq!(tread.above, 0.0);
+    let short = DVec3::new(1.0, 0.1, 0.18);
+    assert!(path.over_nose(short, &SOLE, 0.04).is_some_and(|y| (y - 0.108).abs() < 1e-9));
+    assert!(path.over_nose(DVec3::new(1.07, 0.1, 0.18), &SOLE, 0.04).is_none());
+    let slope = |x: f64, _: f64| -0.2 * x;
+    let path = SwingPath::over(up, DVec3::new(0.6, -0.12, 0.0) + up, DVec3::X, &SOLE, &slope);
+    assert_eq!(path.tread, None);
+}

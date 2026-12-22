@@ -25,6 +25,8 @@ pub const HIGH_FACE: f64 = 0.25;
 /// How far the footfall's level must stand over the lift-off's for the swing to step up onto it, and how far the
 /// ground must drop from one sample to the next to count as a face, m (estimate, `docs/decisions.md` §468).
 const STEP_UP: f64 = 0.02;
+/// Where a tread with no edge near ahead is taken to end, past the footfall, m.
+const NO_EDGE: f64 = 2.0;
 
 /// A swing from one ankle place to another.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -38,6 +40,19 @@ pub struct SwingPath {
     /// A step up's nose: where, on the ground plane, the last face below the footfall's level stands on the way to it,
     /// that level's height, and the face's height; none when the footfall is not a step up.
     pub nose: Option<(DVec3, f64, f64)>,
+    /// A step down's tread; none when the footfall is not a step down.
+    pub tread: Option<Tread>,
+}
+
+/// The level a step down lands on.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Tread {
+    /// Where, on the ground plane along the way, it begins, under the face the foot comes down.
+    pub begins: DVec3,
+    /// Where it ends, at the next face; far off when none is near.
+    pub ends: DVec3,
+    /// The height of the level over that face, m.
+    pub above: f64,
 }
 
 /// The cubic Hermite rise with level ends, `3t² − 2t³`.
@@ -76,6 +91,34 @@ fn nose(from: DVec3, to: DVec3, sole: &Sole, ground: &impl Ground) -> Option<(DV
     None
 }
 
+/// A step down's tread on the way from ankle `from` to ankle `to`: from the footfall back to the face it comes down, and
+/// on to the next one, each a change of more than [`STEP_UP`] from one sample to the next; none when the footfall stands
+/// less than [`STEP_UP`] under the lift-off or the way falls without a face (a slope).
+fn tread(from: DVec3, to: DVec3, sole: &Sole, ground: &impl Ground) -> Option<Tread> {
+    if from.y - to.y < STEP_UP {
+        return None;
+    }
+    let (a, b) = (flat_of(from), flat_of(to));
+    let way = (b - a).normalize_or(DVec3::ZERO);
+    let edge = |step: DVec3, most: f64| {
+        let mut last = b;
+        let mut far = SPACING;
+        while far <= most {
+            let p = b + step * far;
+            if (ground.height(p.x, p.z) - ground.height(last.x, last.z)).abs() > STEP_UP {
+                return Some(last);
+            }
+            last = p;
+            far += SPACING;
+        }
+        None
+    };
+    let begins = edge(-way, (b - a).length())?;
+    let above = begins - way * SPACING;
+    let ends = edge(way, 2.0 * sole.toe.value()).unwrap_or(b + way * NO_EDGE);
+    Some(Tread { begins, ends, above: ground.height(above.x, above.z) })
+}
+
 /// The minimum-jerk share at `t`.
 fn minimum_jerk(t: f64) -> f64 {
     let t = det::clamp(t, 0.0, 1.0);
@@ -112,7 +155,7 @@ impl SwingPath {
                 apex = det::max(apex, end + (top + ankle + CLEARANCE - end) / w);
             }
         }
-        Self { from, to, apex, nose: nose(from, to, sole, ground) }
+        Self { from, to, apex, nose: nose(from, to, sole, ground), tread: tread(from, to, sole, ground) }
     }
 
     /// Whether the swing steps up a face higher than [`HIGH_FACE`].
@@ -129,24 +172,31 @@ impl SwingPath {
     }
 
     /// How high foot `ankle` (world) must stand to clear the nose on its way: from its toe's coming within `margin` of
-    /// the nose until its heel is past it, the ankle at least `margin` over the level as the sole stands; none clear of it.
+    /// the nose until its heel is past it, the ankle at least `margin` over the level as the sole stands; down onto a tread,
+    /// over the level the foot leaves until its heel is past the edge; none clear of it.
     #[must_use]
     pub fn over_nose(&self, ankle: DVec3, sole: &Sole, margin: f64) -> Option<f64> {
-        let (at, level, _) = self.nose?;
         let way = flat_of(self.to - self.from).normalize_or(DVec3::X);
+        if let Some(tread) = self.tread {
+            let past = flat_of(ankle - tread.begins).dot(way) - sole.heel.value();
+            return (past < 0.0).then_some(tread.above + sole.ankle.value() + margin);
+        }
+        let (at, level, _) = self.nose?;
         let along = flat_of(ankle - at).dot(way);
         let under = along + sole.toe.value() + margin >= 0.0 && along - sole.heel.value() < 0.0;
         under.then_some(level + sole.ankle.value() + margin)
     }
 
-    /// Whether foot `ankle` (world) stands over the footfall's level: past a step up's nose by its heel, or anywhere
-    /// when the footfall is not a step up.
+    /// Whether foot `ankle` (world) stands over the footfall's level: past a step up's nose, or the edge it comes down
+    /// from, by its heel; anywhere when the footfall is on the level it left or on a slope.
     #[must_use]
     pub fn past_nose(&self, ankle: DVec3, sole: &Sole) -> bool {
-        self.nose.is_none_or(|(at, _, _)| {
-            let way = flat_of(self.to - self.from).normalize_or(DVec3::X);
-            flat_of(ankle - at).dot(way) >= sole.heel.value()
-        })
+        let way = flat_of(self.to - self.from).normalize_or(DVec3::X);
+        let past = |edge: DVec3| flat_of(ankle - edge).dot(way) - sole.heel.value();
+        match self.tread {
+            Some(tread) => past(tread.begins) > -SPACING,
+            None => self.nose.is_none_or(|(at, _, _)| past(at) >= 0.0),
+        }
     }
 
     /// The ankle at `s` of the way through the swing (0 to 1).
