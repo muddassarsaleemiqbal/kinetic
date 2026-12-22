@@ -21941,3 +21941,31 @@ profile gives less wind than a log law would.
 **Checked.** The model's own figures: 15 m/s outward 1,550 m from the middle and 75 m up at its worst, and no divergence. A 0.64 share of
 a storm lets 128 fall in 100 hours, within the draw's scatter, at a median of 11 m/s. A step moves the gust at a mast by centimetres a
 second in any wind, four days into a game.
+
+## 575. Mountains make rain, a dry warm lee and a wind down it; the sea breathes in and out (2026-12-22, plan 1.32)
+
+**Context.** The island's 1,400 m mountain only cooled the air over itself. The rain law for hills was built for one line of cells and
+nothing called it, and no shore had a breeze (`weather-synoptic.md` §2.3 and §3.3).
+
+**Decision.**
+- **The hills' rain is found over the whole map** (`orographic::rain`), Smith and Barstad's two delays carried by each cell's own wind and
+  solved upwind in four sweeps. It replaces the law along a line, which could not follow a wind that turns round a low. It needs
+  no Fourier transform and no single wind for the map, which their closed form does.
+- **Only lift past the height the air saturates at condenses.** Smith and Barstad take the column saturated throughout, which would drizzle on every
+  hill in fair weather.
+- **The wind changes as a hydrostatic mountain wave has it** (`orographic::flow`): N times the Hilbert transform of the ground along the
+  wind, slower up the windward side and faster down the lee. Slow air goes round and crosses only the top U / N. Kinetic's crest
+  speedup and lee shelter for small hills stay `kn-atmo`'s, which reads the terrain.
+- **They are found once a driver's sub-step, on 2 km cells** (`grid::relief`), since a cell's rain hangs on all the ground upwind of it. A
+  map stepped second by second and one filled at once still agree bit for bit.
+- **Breezes** (`breeze`): past 3 K between the land 20 km inland and the sea, a metre a second for each kelvin more, up to 6 m/s onshore by
+  day and 2 m/s offshore by night, gone in 8 m/s of wind.
+
+**What it changes.** The scenes' middle is the mountain's top, so W1's front now rains some 12 mm/h there against 1.7 before, and half the
+lee is dry in the blizzard. The hashes of every weather scene change.
+
+**Left.** The breeze's strength for each kelvin and the wind that drowns it are estimates. The hills' marks jump every ten minutes, not
+smoothly. Rain that fell on the windward side is not taken from the vapour of the lee's air, only its warmth is added.
+
+**Checked.** WTH-05's ridge: over twice the rain before the crest, under half of it behind, 1.5 K of föhn. Queney's bell of a mountain, a
+quarter faster and slower at 10 m/s and a half at 2 m/s, to 2 %. A summer afternoon's breeze, 3.64 m/s by hand.

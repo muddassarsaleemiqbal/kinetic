@@ -348,6 +348,10 @@ fog and the warm nose that turns snow to freezing rain or sleet are simple weigh
 tuned by eye on a ten-day probe. Still to build: the orographic pass on the grid, the sea breeze, the skip's
 accumulated totals, the forecast and the packed cell; WTH-19, WTH-20 and the grid-tick budget wait for the speed pass.
 
+**As built (2026-12-22, plan 1.32; `docs/decisions.md` §575).** The hills' rain and föhn are found over the whole map
+(`orographic::rain`, two carried delays solved upwind), once a driver's sub-step on 2 km cells (`grid::relief`), with the lee
+wind of a hydrostatic mountain wave (`orographic::flow`; Queney 1948, Smith 1979) and the sea and land breezes (`breeze`).
+
 The warm nose aloft is 10 K at the front's full weight (§382), not 6: WTH-04's own sounding, +3 °C at 800 m over
 −2 °C, is 10.2 K above the standard lapse, and at 6 K the grid never made freezing rain.
 
@@ -400,9 +404,12 @@ All eight cases run in **CI** (`< 30 ms` total, plus WTH-19's 24 h skip):
 - Matsuo, T., & Sasyo, Y. (1981). Empirical formula for the melting rate of snowflakes. *Journal of the Meteorological Society of Japan*, 59(1), 1–9.
 - Pomeroy, J. W., & Male, D. H. (1988). Optical properties of blowing snow. *Journal of Glaciology*, 34(116), 3–10.
 - Rasmussen, R. M., Vivekanandan, J., Cole, J., Myers, B., & Masters, C. (1999). The estimation of snowfall rate using visibility. *Journal of Applied Meteorology*, 38(10), 1542–1563.
+- Queney, P. (1948). The problem of air flow over mountains: a summary of theoretical studies. *Bulletin of the American Meteorological Society*, 29, 16–26.
 - Roe, G. H. (2005). Orographic precipitation. *Annual Review of Earth and Planetary Sciences*, 33, 645–671.
 - Simpson, J. E. (1994). *Sea Breeze and Local Winds*. Cambridge University Press. ISBN `978-0-521-45211-3`.
+- Smith, R. B. (1979). The influence of mountains on the atmosphere. *Advances in Geophysics*, 21, 87–230.
 - Smith, R. B., & Barstad, I. (2004). A linear theory of orographic precipitation. *Journal of the Atmospheric Sciences*, 61(12), 1377–1391.
+- Snyder, W. H., Thompson, R. S., Eskridge, R. E., Lawson, R. E., Castro, I. P., Lee, J. T., Hunt, J. C. R., & Ogawa, Y. (1985). The structure of strongly stratified flow over hills: dividing-streamline concept. *Journal of Fluid Mechanics*, 152, 249–288.
 - Stull, R. B. (2017). *Practical Meteorology: An Algebra-based Survey of Atmospheric Science*. Univ. of British Columbia. ISBN `978-0-88865-283-6`.
 - Wallace, J. M., & Hobbs, P. V. (2006). *Atmospheric Science: An Introductory Survey* (2nd ed.). Academic Press. ISBN `978-0-12-732951-2`.
 - WMO (2021). *Guide to Instruments and Methods of Observation (WMO-No. 8)*, Vol. I — Measurement of Meteorological Variables. World Meteorological Organization.

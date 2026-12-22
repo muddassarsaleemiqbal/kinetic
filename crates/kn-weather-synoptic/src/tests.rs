@@ -7,11 +7,11 @@ use kn_units::{
 use kn_weather_radiation::moist::{dew_point, vapour};
 
 use crate::moisture::{condensation, espy};
-use crate::orographic::along;
+use crate::orographic::{flow, rain};
 use crate::phase::classify;
-use crate::visibility::{fog, rain, range};
+use crate::visibility::{fog, rain as in_rain, range};
 use crate::wind::{coriolis, geostrophic, surface};
-use crate::{Calendar, Climate, Gradient, Inflow, Level, PrecipKind};
+use crate::{Calendar, Climate, Gradient, Inflow, Land, Level, PrecipKind, Wind};
 
 fn celsius(value: f64) -> Kelvin {
     Kelvin::from_celsius(value).unwrap()
@@ -56,7 +56,7 @@ fn wth_02_lifting_condensation_level() {
 #[test]
 fn wth_03_koschmieder_visibility_in_rain_and_fog() {
     for (rate, expected) in [(2.5, 4_612.0), (10.0, 1_926.0), (50.0, 699.0)] {
-        let seen = range(rain(per_hour(rate))).value();
+        let seen = range(in_rain(per_hour(rate))).value();
         assert!(close(seen, expected, 5e-3), "{rate} mm/h: {seen} m");
     }
     let beta = fog(KilogramsPerCubicMeter::new(0.15e-3)).value();
@@ -102,15 +102,16 @@ fn wth_05_orographic_rain_and_rain_shadow() {
             Meters::new(1_200.0 * (-x * x).exp())
         })
         .collect();
-    let inflow = Inflow {
+    let air = Inflow {
         temperature: celsius(10.0),
         humidity: 0.85,
         pressure: Pascals::new(100_000.0),
-        wind: MetersPerSecond::new(12.0),
+        wind: Wind { east: MetersPerSecond::new(12.0), north: MetersPerSecond::new(0.0) },
         background: per_hour(1.0),
     };
-    let line = along(&heights, Meters::new(500.0), &inflow);
-    let rates: Vec<f64> = line.iter().map(|cell| cell.rate.value() * 3_600.0).collect();
+    let land = Land { heights: &heights, columns: 320, spacing: Meters::new(500.0) };
+    let line = rain(&land, &[air; 320]);
+    let rates: Vec<f64> = line.iter().map(|cell| (1.0 + cell.rate.value() * 3_600.0).max(0.0)).collect();
     let crest = 120;
     let windward = rates.iter().take(crest + 1).copied().fold(0.0, f64::max);
     let lee = rates.iter().skip(crest).copied().fold(f64::INFINITY, f64::min);
@@ -131,4 +132,28 @@ fn the_ground_keeps_the_season_late_and_dampened() {
     };
     assert!((at(247.875) - 13.9246).abs() < 1e-3, "{}", at(247.875));
     assert!((at(247.875 + 182.625) - 7.0754).abs() < 1e-3, "{}", at(430.5));
+}
+
+/// Queney's bell of a mountain, 500 m high and 10 km to half its height, in 10 m/s: the wind changes by N H a x / (x² + a²), most
+/// where x = ±a, by N H / 2 = 2.5 m/s, a quarter less up the windward side and a quarter more down the lee, and not at the crest.
+/// Over 400 km of ground, 2 % for its cut-off ends. In 2 m/s the air crosses only its top 200 m, and the change is a half.
+#[test]
+fn the_wind_comes_down_the_lee_faster() {
+    let heights: Vec<Meters> = (0..401_u32)
+        .map(|i| {
+            let x = f64::from(i) - 200.0;
+            Meters::new(500.0 / (1.0 + x * x / 100.0))
+        })
+        .collect();
+    let land = Land { heights: &heights, columns: 401, spacing: Meters::new(1_000.0) };
+    let blow = |speed: f64| {
+        let wind = Wind { east: MetersPerSecond::new(speed), north: MetersPerSecond::new(0.0) };
+        let all = flow(&land, &[wind; 401]);
+        [190, 200, 210].map(|i| all[i])
+    };
+    for (speed, change) in [(10.0, 0.25), (2.0, 0.5)] {
+        let [up, crest, lee] = blow(speed);
+        assert!((up - 1.0 + change).abs() < 0.02 && (crest - 1.0).abs() < 1e-9, "{up} {crest}");
+        assert!((lee - 1.0 - change).abs() < 0.02, "{lee}");
+    }
 }

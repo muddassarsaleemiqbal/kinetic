@@ -1,10 +1,11 @@
 //! The weather grid over the playable map (`weather-synoptic.md` §1, §6): one [`Sample`] per cell centre, every cell
-//! a pure function of the driver, the time and its own ground, so any split of the rows over threads gives the same
-//! bits. Reads between centres blend the four nearest.
+//! a pure function of the driver, the time, its own ground and what the map's relief did at the driver's last sub-step
+//! ([`super::relief`]), so any split of the rows over threads gives the same bits. Reads between centres blend the four nearest.
 
 use kn_units::{DeltaKelvin, Kelvin, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, Pascals, Seconds};
 
 use super::air::{Ground, Sample, sample};
+use super::relief::Relief;
 use crate::driver::{Fnv, SynopticDriver};
 use crate::wind::Wind;
 
@@ -14,6 +15,7 @@ pub struct Grid {
     size: usize,
     spacing: Meters,
     grounds: Vec<Ground>,
+    relief: Relief,
     cells: Vec<Sample>,
 }
 
@@ -26,7 +28,8 @@ impl Grid {
         let count = size.saturating_mul(size);
         let mut grounds = grounds;
         grounds.resize(count, sea);
-        let mut grid = Self { size, spacing, grounds, cells: Vec::new() };
+        let relief = Relief::new(size, spacing, &grounds);
+        let mut grid = Self { size, spacing, grounds, relief, cells: Vec::new() };
         grid.evaluate(driver, driver.time(), 1);
         grid
     }
@@ -83,6 +86,7 @@ impl Grid {
 
     /// Fills every cell for `time` (no earlier than the driver's last sub-step), the rows split over `threads`.
     pub fn evaluate(&mut self, driver: &SynopticDriver, time: Seconds, threads: usize) {
+        self.relief.follow(driver);
         let size = self.size.max(1);
         let rows_each = size.div_ceil(threads.clamp(1, size));
         let mut cells = Vec::with_capacity(self.grounds.len());
@@ -99,8 +103,8 @@ impl Grid {
                             .enumerate()
                             .map(|(index, ground)| {
                                 let cell = part * rows_each * size + index;
-                                let (east, north) = this.centre(cell % size, cell / size);
-                                sample(driver, time, east, north, *ground)
+                                let (column, row) = (cell % size, cell / size);
+                                sample(driver, time, this.centre(column, row), *ground, &this.relief.at(column, row))
                             })
                             .collect()
                     })
@@ -117,6 +121,7 @@ impl Grid {
     /// Fills rows `first` up to (not including) `end` for `time`, on this thread: one share of a tick spread over
     /// the physics steps.
     pub fn evaluate_rows(&mut self, driver: &SynopticDriver, time: Seconds, first: usize, end: usize) {
+        self.relief.follow(driver);
         let size = self.size;
         if self.cells.len() != self.grounds.len() {
             self.cells.resize(self.grounds.len(), Sample::default());
@@ -124,9 +129,9 @@ impl Grid {
         for row in first..end.min(size) {
             for column in 0..size {
                 let index = row * size + column;
-                let (east, north) = self.centre(column, row);
+                let (place, lie) = (self.centre(column, row), self.relief.at(column, row));
                 if let (Some(ground), Some(cell)) = (self.grounds.get(index).copied(), self.cells.get_mut(index)) {
-                    *cell = sample(driver, time, east, north, ground);
+                    *cell = sample(driver, time, place, ground, &lie);
                 }
             }
         }

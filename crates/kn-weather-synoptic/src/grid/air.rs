@@ -9,6 +9,8 @@ use kn_units::{
 };
 use kn_weather_radiation::moist::{dew_point, saturation, vapour};
 
+use super::relief::Lie;
+use crate::breeze::{blown, onshore};
 use crate::climate::LAPSE;
 use crate::driver::{FrontWeights, SynopticDriver, fronts};
 use crate::phase::{Level, PrecipKind, classify};
@@ -25,6 +27,9 @@ const CLOUD_HUMIDITY: f64 = 0.8;
 const WARM_RAIN: f64 = 1.8;
 const COLD_RAIN: f64 = 6.0;
 const CENTRE_RAIN: f64 = 2.0;
+
+/// The hills' own rain that stands under a whole sky of cloud, mm/h: an estimate, a warm front's drizzle.
+const CAPPED: f64 = 1.0;
 
 /// The warm sector's lift above the climate, the cold air's drop and the warm nose aloft, K.
 const WARM_SECTOR: f64 = 3.5;
@@ -100,9 +105,16 @@ fn curvature(driver: &SynopticDriver, time: Seconds, east: f64, north: f64) -> M
     Meters::new(best.1)
 }
 
-/// The weather at (`east`, `north`) over `ground` at `time` (no earlier than the driver's last sub-step).
+/// The weather at `place`, east and north, over `ground` at `time` (no earlier than the driver's last sub-step), the ground round
+/// it doing what `lie` says.
 #[must_use]
-pub fn sample(driver: &SynopticDriver, time: Seconds, east: Meters, north: Meters, ground: Ground) -> Sample {
+pub fn sample(
+    driver: &SynopticDriver,
+    time: Seconds,
+    (east, north): (Meters, Meters),
+    ground: Ground,
+    lie: &Lie,
+) -> Sample {
     let settings = driver.settings();
     let (season, hour) = (settings.calendar.season(time), settings.calendar.hour(time));
     let climate = crate::climate::Climate::default();
@@ -118,13 +130,13 @@ pub fn sample(driver: &SynopticDriver, time: Seconds, east: Meters, north: Meter
     let summer = season.max(0.0);
     let showers = weights.warm_sector * summer * daytime;
     let cloud = [
-        low.max(rain_band).max(0.7 * showers).clamp(0.0, 1.0),
+        low.max(rain_band).max(0.7 * showers).max(lie.rain.value() * 3_600.0 / CAPPED).clamp(0.0, 1.0),
         weights.warm_rain.max(0.8 * weights.cold_rain).max(weights.centre).max(0.6 * weights.shield),
         weights.shield.max(0.8 * weights.warm_rain),
     ];
     let cover = cloud[0].max(0.8 * cloud[1]).max(0.3 * cloud[2]);
     let dew = dew_point(vapour(mean, humid)).value().min(mean.value());
-    let temperature = mean + climate.daily(hour, cover, season, inland);
+    let temperature = mean + climate.daily(hour, cover, season, inland) + lie.foehn;
     let dew_point = Kelvin::new(dew.min(temperature.value())).unwrap_or(temperature);
     let humidity = (saturation(dew_point).value() / saturation(temperature).value().max(1e-9)).clamp(0.0, 1.0);
     let (pressure, slope) = driver.pressure(time, east, north);
@@ -134,12 +146,14 @@ pub fn sample(driver: &SynopticDriver, time: Seconds, east: Meters, north: Meter
     let speed = aloft.speed().value();
     let turned = gradient_wind(aloft.speed(), curvature(driver, time, east.value(), north.value()), latitude);
     let scale = if speed > 1e-9 { turned.value() / speed } else { 1.0 };
-    let wind = surface(aloft.turned(Radians::new(0.0), scale), 1.0 - inland, latitude);
+    let open = surface(aloft.turned(Radians::new(0.0), scale), 1.0 - inland, latitude);
+    let shore = onshore(&climate, &settings.calendar, time, cover);
+    let wind = blown(open.turned(Radians::new(0.0), lie.flow), shore, lie.inward, ground.coast);
     let storms = 1.5 * showers;
     let total = WARM_RAIN * weights.warm_rain + COLD_RAIN * weights.cold_rain + CENTRE_RAIN * weights.centre + storms;
     let convective = COLD_RAIN * weights.cold_rain * (0.3 + 0.7 * summer) + storms;
     let energy = 1_600.0 * weights.warm_sector * summer * daytime + 400.0 * weights.cold_rain;
-    let rate = KilogramsPerSquareMeterSecond::new(total / 3_600.0);
+    let rate = KilogramsPerSquareMeterSecond::new((total / 3_600.0 + lie.rain.value()).max(0.0));
     let kind = precipitation(rate, convective, energy, temperature, NOSE * weights.nose, humidity);
     let visibility = seen(rate, kind, humidity, wind.speed().value());
     let gust = (wind.speed().value() / 25.0 + 0.5 * weights.cold_rain).clamp(0.0, 1.0);

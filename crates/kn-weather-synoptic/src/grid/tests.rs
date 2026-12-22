@@ -3,7 +3,7 @@
 use kn_units::{Meters, MetersPerSecond, Pascals, Seconds};
 
 use crate::driver::{PressureSystem, Settings, SynopticDriver};
-use crate::grid::{Grid, Ground, sample};
+use crate::grid::{Grid, Ground, Lie, sample};
 
 fn sea() -> Ground {
     Ground { height: Meters::new(0.0), coast: Meters::new(0.0) }
@@ -25,7 +25,8 @@ fn wind_turns_round_a_low() {
         speed_north: MetersPerSecond::new(0.0),
     };
     let driver = SynopticDriver::with_systems(Settings::default(), vec![system]);
-    let east = sample(&driver, Seconds::new(0.0), Meters::new(164_000.0), Meters::new(64_000.0), sea());
+    let east =
+        sample(&driver, Seconds::new(0.0), (Meters::new(164_000.0), Meters::new(64_000.0)), sea(), &Lie::default());
     let expected = 101_325.0 - 3_000.0 * (-100.0_f64 * 100.0 / (2.0 * 150.0 * 150.0)).exp();
     assert!((east.pressure.value() - expected).abs() < 0.5, "{}", east.pressure.value());
     assert!(east.wind.north.value() > 3.0 && east.wind.east.value() < 0.0, "{:?}", east.wind);
