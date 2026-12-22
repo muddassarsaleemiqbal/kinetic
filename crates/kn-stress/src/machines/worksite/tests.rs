@@ -24,14 +24,17 @@ fn an_excavator_tips_its_first_bucketful_into_its_truck() {
         full = full.max(site.carried());
         let now = site.describe().join("");
         assert!(now.contains(" 0 unsolved"), "{frame}: {now}");
-        if now.starts_with("pass 1") {
+        if now.contains("load 0 kg") && !now.contains("loading 0 kg") {
             break;
         }
     }
     let now = site.describe().join("");
     assert!(site.balanced(), "the soil's ledger: {now}");
     assert!(full > 600.0 && (site.carried() - full).abs() < 0.01 * full, "dug {full} kg, carries {}", site.carried());
-    assert!(now.contains(&format!("loading {full:.0} kg")), "{full} kg: {now}");
+    // A little of it runs over the bucket's lip on the way.
+    let (_, load) = now.split_once("loading ").unwrap();
+    let load: f64 = load.split_once(" kg").unwrap().0.parse().unwrap();
+    assert!((0.98 * full..=full + 0.5).contains(&load), "{full} kg: {now}");
 }
 
 /// Every machine of the site sets off on its own engine: in 5 s the excavators have their teeth in the bank, the dozers

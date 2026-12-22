@@ -192,6 +192,7 @@ impl Tine {
             tool_friction: soil.steel_friction,
             adhesion: soil.adhesion,
             surcharge: Pascals::new(0.0),
+            heaped: Newtons::new(0.0),
             density: KilogramsPerCubicMeter::new(density),
             speed: MetersPerSecond::new(speed),
         };
@@ -202,7 +203,7 @@ impl Tine {
         let plane = cut(&tool).map_or(Radians::new(0.0), |c| c.plane);
         let mut found = Cut { plane, force: draft, draft, vertical };
         if let Some(teeth) = &mut self.teeth {
-            found = teeth.bite((&tool, kind), self.cutter.draft(world), world.settings().step, found);
+            found = teeth.bite((&tool, kind, 1.0), self.cutter.draft(world), world.settings().step, found);
         }
         (found.draft.value() > 0.0).then_some(found)
     }

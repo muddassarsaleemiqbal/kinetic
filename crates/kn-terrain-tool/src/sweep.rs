@@ -6,4 +6,4 @@ mod stroke;
 #[cfg(test)]
 mod tests;
 
-pub use stroke::{CellIndex, Stroke};
+pub use stroke::{CellIndex, Passed, Stroke};

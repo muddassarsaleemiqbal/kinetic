@@ -16,7 +16,7 @@ use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::SoilKind;
 use kn_terrain_tool::{PloughBody, Tool, plough, rip};
 use kn_terrain_world::{CELL, CellPos, MacroMap, Strata};
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians, Seconds};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, PascalsPerMeter, Radians, Seconds};
 
 use super::{Throw, Tine};
 
@@ -41,6 +41,7 @@ fn loam(depth: f64, width: f64, rake: f64) -> Tool {
         tool_friction: soil.steel_friction,
         adhesion: soil.adhesion,
         surcharge: Pascals::new(0.0),
+        heaped: Newtons::new(0.0),
         density: KilogramsPerCubicMeter::new(density),
         speed: MetersPerSecond::new(1.0),
     }

@@ -25959,3 +25959,19 @@ and peat pressed 200 mm 16 mm.
 millimetre or two, and in a bog a wheel would get back about 6 % of its rolling resistance, less than the spread between the two
 muskegs. **Rejected:** a spring in every contact's row for that; it would cost every wheel on every soil a stiffer row. **Left:** clay,
 loam, silt, gravel and crushed rock, for which the report has nothing.
+## 758. A bucket takes up loose soil, pushes harder the fuller it is, runs over when it is full, and stands on its lip (`terrain.md` §4.2 A) (2026-12-22)
+
+A lip cut only the bank. Drawn through its own spoil a bucket met nothing and came out empty; the soil in it never made more hard to force in; and it held a block of any
+height, so an excavator filled a 0.6 m³ bucket with a cubic metre and a half.
+
+- **Loose soil:** the share of a cell that the lip newly covers in a step takes that share of what lies loose over it (`Edit::Scoop`, `Stroke::pass`), so a lip half way up a
+  heap leaves the lower half. It is taken only by a lip going forward with its face up: a bucket drawn back over a heap leaves it.
+- **Its resistance** is the same wedge as the bank's, at its loose weight and the angle it lies at, and holding nothing together; loose soil over a cut bank loads that wedge.
+- **What is in the bucket** stands on the wedge of what comes in, `Q N_Q` with `N_Q = 1 / D` (Holz and others 2013). Vortex Studio is run with a tenth of the term, to fit its own soil
+  (Haeri and others 2020, both as arXiv:2309.02575 gives them); the equation is kept whole. In 0.4 m of clay a tonne in the bucket adds a third to its draft.
+- **Strip by strip:** the lip is read a cell at a time, each at its own depth, and held where the most of it is: a corner in the ground turns the bucket.
+- **Full** is its struck volume and ISO 7451's heap over that (`Bucket::of`, `Bucket::full`). What is more runs over the lip onto the ground ahead.
+- **Pressed down,** the lip's own thickness bears on the bank at Terzaghi's capacity (`dig::bears`), as the shovel's edge does.
+- **The digging cycle** stops a pass when the bucket is full, tips it, and goes back half a metre behind where it left off, as an operator does. T1's passes of 0.9 m³ take two goes.
+- **Left:** tines still take no loose soil with them, the side plates do not rub the trench, and a bucket's load is still a level block and not a heap.
+

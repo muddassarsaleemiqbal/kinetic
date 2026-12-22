@@ -38,6 +38,7 @@ fn clay_cut(depth: f64, speed: f64) -> Option<Cut> {
         tool_friction: soil.steel_friction,
         adhesion: soil.adhesion,
         surcharge: kn_units::Pascals::new(0.0),
+        heaped: kn_units::Newtons::new(0.0),
         density: KilogramsPerCubicMeter::new(density),
         speed: MetersPerSecond::new(speed),
     })

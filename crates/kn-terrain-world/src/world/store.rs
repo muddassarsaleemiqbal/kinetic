@@ -8,6 +8,7 @@ use crate::directory::Directory;
 use crate::loose::LooseBlock;
 use crate::macro_tile::MacroMap;
 use crate::patch::FinePatch;
+use crate::relax::{floor_u64, loose_units};
 use crate::strata::Strata;
 
 /// How far around a change the neighbouring patches are made: 0.5 m, four cells, so a patch's edge never meets
@@ -334,6 +335,26 @@ impl World {
         let out = block.cell(i);
         block.set_cell(i, [0; 8]);
         self.wake(key);
+        out
+    }
+
+    /// Takes `part` (of 65,535) of the loose soil that stands over `floor` (40 µm units) off `cell`, every kind alike, and returns it, ticks
+    /// per kind: a bucket's lip going through a heap at that height.
+    pub fn scoop(&mut self, cell: CellPos, floor: i64, part: u16) -> [u32; 8] {
+        let lies = self.loose_ticks(cell);
+        let deep = loose_units(lies);
+        let under = i32::try_from(floor - self.solid_units(cell)).map_or(0.0, f64::from);
+        if deep <= 0.0 || under >= deep {
+            return [0; 8];
+        }
+        let over = (1.0 - under.max(0.0) / deep) * f64::from(part) / f64::from(u16::MAX);
+        let mut out = [0; 8];
+        for ((kind, n), taken) in SoilKind::ALL.into_iter().zip(lies).zip(&mut out) {
+            let ticks = floor_u64(f64::from(n) * over).and_then(|t| u32::try_from(t).ok()).unwrap_or(0);
+            if ticks > 0 {
+                *taken = self.take_loose(cell, kind, ticks);
+            }
+        }
         out
     }
 

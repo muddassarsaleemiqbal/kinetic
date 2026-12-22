@@ -162,12 +162,18 @@ impl Teeth {
         lost
     }
 
-    /// The step a lip in `kind` takes: worn by `carried`, what the bank held it with over the last step, along the way
+    /// The step a lip in `kind` with `share` of it in the bank takes: worn by `carried`, what the bank held it with over the last step, along the way
     /// `tool` goes in `step`; gives `cut`, the wedge its face shears, with the ground its tips bear on now.
-    pub(crate) fn bite(&mut self, (tool, kind): (&Tool, SoilKind), carried: Newtons, step: Seconds, cut: Cut) -> Cut {
+    pub(crate) fn bite(
+        &mut self,
+        (tool, kind, share): (&Tool, SoilKind, f64),
+        carried: Newtons,
+        step: Seconds,
+        cut: Cut,
+    ) -> Cut {
         self.edge.cut(carried, Meters::new(tool.speed.value() * step.value()), grit(kind));
-        let standing = self.standing();
-        let cut = cut.with_tip(tool, self.edge.tip(), self.across * standing);
-        if standing < 1.0 { cut.with_tip(tool, NOSE, self.across * (1.0 - standing)) } else { cut }
+        let (standing, across) = (self.standing(), self.across * share);
+        let cut = cut.with_tip(tool, self.edge.tip(), across * standing);
+        if standing < 1.0 { cut.with_tip(tool, NOSE, across * (1.0 - standing)) } else { cut }
     }
 }

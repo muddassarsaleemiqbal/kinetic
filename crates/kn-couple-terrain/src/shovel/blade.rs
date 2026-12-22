@@ -21,7 +21,7 @@ use kn_terrain::Commit;
 use kn_terrain_soil::{Footing, Ledger, SoilParams, capacity};
 use kn_terrain_tool::{Tool, cut, heaped_volume};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
-use kn_units::{CubicMeters, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
+use kn_units::{CubicMeters, Meters, MetersPerSecond, Newtons, Pascals, PascalsPerMeter, Radians};
 
 use crate::Load;
 use crate::cutter::{forward, share, whole};
@@ -202,6 +202,7 @@ impl Shovel {
             tool_friction: soil.steel_friction,
             adhesion: soil.adhesion,
             surcharge: Pascals::new(0.0),
+            heaped: Newtons::new(0.0),
             density: soil.bank_density,
             speed: MetersPerSecond::new(rate.max(0.0)),
         };

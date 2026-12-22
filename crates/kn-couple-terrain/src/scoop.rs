@@ -1,15 +1,16 @@
-//! The part a bucket and a shovel share: a lip whose sweep cuts the bank's cells, and the soil it carries and lets go.
+//! The part a bucket and a shovel share: a lip whose sweep cuts the bank's cells and takes up what lies loose on them, and the soil it
+//! carries and lets go.
 
 use kn_math::DVec3;
 use kn_physics::World;
 use kn_terrain::{Commit, Edit};
 use kn_terrain_soil::{Ledger, SoilKind};
-use kn_terrain_tool::{CellIndex, Stroke};
+use kn_terrain_tool::{CellIndex, Passed, Stroke};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, MetersPerSecond};
 
 use crate::Load;
-use crate::cutter::{f64_of, under_bank, whole};
+use crate::cutter::{f64_of, forward, under_bank, whole};
 
 /// A lip and the soil behind it.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -60,23 +61,53 @@ impl Scoop {
         f64_of(units) * UNIT.value()
     }
 
-    /// The cuts the lip's edge made over the step, from where it was to where it is, as the terrain's commits. A lip out
-    /// of the bank ends its stroke.
+    /// The cuts the lip's edge made over the step, from where it was to where it is, as the terrain's commits; and what lay loose on the
+    /// ground over its path, where it goes forward with its face up. A lip out of the bank ends its stroke.
     pub(crate) fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         let (Some(from), Some(to)) = (self.before.take(), self.ends_now(world)) else { return Vec::new() };
         let flat = |p: DVec3| [Meters::new(p.x), Meters::new(p.z)];
         let lip = whole(0.25 * (from[0].y + from[1].y + to[0].y + to[1].y) / UNIT.value());
         let depth = |at: CellIndex| ground.solid_units(CellPos::new(at.x, at.z)) - lip;
-        let cells = self.stroke.sweep([flat(from[0]), flat(from[1])], [flat(to[0]), flat(to[1])], depth);
-        if cells.is_empty() && !under_bank(ground, &from) && !under_bank(ground, &to) {
+        let cells = self.stroke.pass([flat(from[0]), flat(from[1])], [flat(to[0]), flat(to[1])], depth);
+        let cuts = cells.iter().any(|p| p.units > 0);
+        let gathers = self.gathers(world, [from, to]);
+        let loose = |p: &Passed| {
+            let cell = CellPos::new(p.at.x, p.at.z);
+            let part = u16::try_from(whole(p.share.clamp(0.0, 1.0) * f64::from(u16::MAX))).unwrap_or(u16::MAX);
+            (gathers && ground.loose_deep(cell) > Meters::ZERO).then_some((cell, part))
+        };
+        let heaped: Vec<(CellPos, u16)> = cells.iter().filter_map(loose).collect();
+        if !cuts && heaped.is_empty() && !under_bank(ground, &from) && !under_bank(ground, &to) {
             self.stroke = Stroke::new(CELL);
         }
-        let units: i64 = cells.iter().map(|(_, n)| n).sum();
-        if units > 0 {
-            let wet = |at: &CellIndex| f64::from(ground.moisture(CellPos::new(at.x, at.z))) / 255.0;
-            self.cut_wet = cells.iter().map(|(at, n)| wet(at) * f64_of(*n)).sum::<f64>() / f64_of(units);
+        // Each cell's moisture, by the height taken off it.
+        let mut wet = [0.0; 2];
+        let mut meets = |cell: CellPos, high: f64| {
+            let s = f64::from(ground.moisture(cell)) / 255.0;
+            wet = [wet[0] + s * high, wet[1] + high];
+        };
+        for p in &cells {
+            meets(CellPos::new(p.at.x, p.at.z), f64_of(p.units) * UNIT.value());
         }
-        cells.into_iter().map(|(at, units)| self.commit(Edit::Cut { cell: CellPos::new(at.x, at.z), units })).collect()
+        for &(cell, part) in &heaped {
+            meets(cell, ground.loose_deep(cell).value() * f64::from(part) / f64::from(u16::MAX));
+        }
+        if wet[1] > 0.0 {
+            self.cut_wet = wet[0] / wet[1];
+        }
+        let mut out: Vec<Commit> =
+            heaped.into_iter().map(|(cell, part)| self.commit(Edit::Scoop { cell, floor: lip, part })).collect();
+        for p in cells.into_iter().filter(|p| p.units > 0) {
+            out.push(self.commit(Edit::Cut { cell: CellPos::new(p.at.x, p.at.z), units: p.units }));
+        }
+        out
+    }
+
+    /// Whether what the lip passes under runs onto its floor: it goes forward, from `from` to `to`, and its face looks up or ahead.
+    fn gathers(&self, world: &World, [from, to]: [[DVec3; 2]; 2]) -> bool {
+        let ahead = forward(to);
+        let face = world.pose(self.load.body()).map_or(DVec3::ZERO, |p| p.rotation * DVec3::Y);
+        ((to[0] + to[1]) - (from[0] + from[1])).dot(ahead) > 0.0 && face.dot(ahead + DVec3::Y) > 0.0
     }
 
     /// Takes in `soil`, as wet as `wet`, or as what it cut last. False, and nothing moved, as [`Load::fill`].
@@ -94,20 +125,29 @@ impl Scoop {
     /// Lets go `ticks` of the load (or all it has) from the lip's middle at the lip's velocity, as parcels in flight, one
     /// commit a kind.
     pub(crate) fn pour(&mut self, world: &mut World, ticks: u64) -> Vec<Commit> {
-        let Some((lip, speed)) = self.lip(world) else { return Vec::new() };
-        let out = self.load.pour(world, ticks);
+        self.pour_along(world, ticks, (1, Meters::ZERO))
+    }
+
+    /// [`Self::pour`] at `places` even along the lip, `over` ahead of it.
+    pub(crate) fn pour_along(&mut self, world: &mut World, ticks: u64, (places, over): (u32, Meters)) -> Vec<Commit> {
+        let (Some((_, speed)), Some([a, b])) = (self.lip(world), self.ends_now(world)) else { return Vec::new() };
+        let (mut out, over) = (self.load.pour(world, ticks), forward([a, b]) * over.value());
         let mut commits = Vec::new();
-        for kind in SoilKind::ALL {
-            let mut left = out.ticks(kind);
-            while left > 0 {
-                let n = u32::try_from(left).unwrap_or(u32::MAX);
-                left -= u64::from(n);
-                commits.push(self.commit(Edit::Launch {
-                    kind,
-                    ticks: n,
-                    position: lip.to_array().map(Meters::new),
-                    velocity: speed.to_array().map(MetersPerSecond::new),
-                }));
+        for i in 0..places {
+            let lip = a + over + (b - a) * ((f64::from(i) + 0.5) / f64::from(places));
+            let here = out.take(out.total() / u64::from(places - i));
+            for kind in SoilKind::ALL {
+                let mut left = here.ticks(kind);
+                while left > 0 {
+                    let n = u32::try_from(left).unwrap_or(u32::MAX);
+                    left -= u64::from(n);
+                    commits.push(self.commit(Edit::Launch {
+                        kind,
+                        ticks: n,
+                        position: lip.to_array().map(Meters::new),
+                        velocity: speed.to_array().map(MetersPerSecond::new),
+                    }));
+                }
             }
         }
         commits

@@ -187,6 +187,7 @@ impl Blade {
             tool_friction: soil.steel_friction,
             adhesion: soil.adhesion,
             surcharge: Pascals::new(surcharge),
+            heaped: Newtons::new(0.0),
             density: KilogramsPerCubicMeter::new(density),
             speed: MetersPerSecond::new(speed),
         };
@@ -206,7 +207,7 @@ impl Blade {
         // The pile leans on the mouldboard: only the rest of what the blade is held with wears its edge.
         let worn = Newtons::new(self.cutter.draft(world).value() * self.share);
         if let Some(teeth) = &mut self.teeth {
-            found = teeth.bite((&tool, kind), worn, world.settings().step, found);
+            found = teeth.bite((&tool, kind, 1.0), worn, world.settings().step, found);
         }
         let draft = found.draft.value();
         self.share = if draft > 0.0 { 1.0 - push / draft } else { 0.0 };

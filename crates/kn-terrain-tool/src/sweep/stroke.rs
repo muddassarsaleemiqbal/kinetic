@@ -42,6 +42,17 @@ struct Swept {
     removed: i64,
 }
 
+/// What one step of a stroke did to a cell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Passed {
+    /// The cell.
+    pub at: CellIndex,
+    /// The height units of it to remove, none where the lip is over its bank.
+    pub units: i64,
+    /// How much of what the pass had not covered of it yet the step covered, 0 to 1.
+    pub share: f64,
+}
+
 /// A tool lip's stroke through the ground: the cells it has touched, in cell order.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stroke {
@@ -65,6 +76,18 @@ impl Stroke {
         to: [[Meters; 2]; 2],
         depth: impl Fn(CellIndex) -> i64,
     ) -> Vec<(CellIndex, i64)> {
+        let passed = self.pass(from, to, depth);
+        passed.into_iter().filter(|p| p.units > 0).map(|p| (p.at, p.units)).collect()
+    }
+
+    /// [`Self::sweep`], with every cell the lip newly covers some of and the share of it that is: what lies loose on it goes by
+    /// that.
+    pub fn pass(
+        &mut self,
+        from: [[Meters; 2]; 2],
+        to: [[Meters; 2]; 2],
+        depth: impl Fn(CellIndex) -> i64,
+    ) -> Vec<Passed> {
         let m = |p: [Meters; 2]| [p[0].value(), p[1].value()];
         let quad = [m(from[0]), m(from[1]), m(to[1]), m(to[0])];
         let area = self.cell * self.cell;
@@ -88,16 +111,17 @@ impl Stroke {
                 };
                 let Some(s) = swept else { continue };
                 let (new, left) = (a.min(1.0 - s.fraction), depth(at));
+                let share = if new > 0.0 { new / (1.0 - s.fraction) } else { 0.0 };
                 s.fraction += new;
                 s.over += new * f64_of((left + s.removed).max(0));
-                let take = (whole(s.over + ROUNDING) - s.removed).min(left);
-                if take > 0 {
-                    s.removed += take;
-                    out.push((at, take));
+                let units = (whole(s.over + ROUNDING) - s.removed).min(left).max(0);
+                s.removed += units;
+                if units > 0 || share > 0.0 {
+                    out.push(Passed { at, units, share });
                 }
             }
         }
-        out.sort_by_key(|(k, _)| *k);
+        out.sort_by_key(|p| p.at);
         let (a, b, near) = (m(to[0]), m(to[1]), NEAR * self.cell);
         let centre = |k: i64| (f64_of(k) + 0.5) * self.cell;
         self.touched.retain(|(at, _)| apart([centre(at.x), centre(at.z)], a, b) <= near);

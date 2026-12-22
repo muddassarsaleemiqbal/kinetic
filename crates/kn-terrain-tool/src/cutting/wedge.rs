@@ -6,13 +6,17 @@
 //! term (*J. Terramechanics* 25(1):43–56, 1988), as `terrain.md` §4.1 writes them:
 //!
 //! ```text
-//! P(β) = (γ d² N_γ + c d N_c + q d N_q + c_a d N_ca + ρ v² d N_a) · w
+//! P(β) = (γ d² N_γ + c d N_c + q d N_q + c_a d N_ca + ρ v² d N_a) · w + Q N_Q
 //! D    = cos(α + δ) + sin(α + δ) cot(β + φ)
 //! r    = d (cot α + cot β),   cos ρ_c = cot α / (cot α + cot β),   s = (r / w) sin ρ_c
 //! N_γ  = (r / 2d)(1 + 2s/3) / D,   N_c = (1 + cot β cot(β + φ))(1 + s) / D,   N_q = (r / d)(1 + s) / D
 //! N_ca = (1 − cot α cot(β + φ)) / D,   N_a = (tan β + cot(β + φ)) / (D (1 + tan β cot α))
 //! H = P sin(α + δ) + c_a d w cot α,   V = P cos(α + δ) − c_a d w
 //! ```
+//!
+//! `Q` is the whole weight of the soil a tool has heaped on the wedge, however long that is, and `N_Q = 1 / D` (D. Holz, A. Azimi and
+//! M. Teichmann, "Real-time simulation of mining and earthmoving operations: a level set approach", 2013, as Wagner and others
+//! give it, arXiv:2309.02575, eq. 2).
 
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, PascalsPerMeter, Radians};
 
@@ -51,6 +55,8 @@ pub struct Tool {
     pub adhesion: Pascals,
     /// The surcharge `q` on the surface ahead.
     pub surcharge: Pascals,
+    /// The weight `Q` of what the tool has heaped on the wedge.
+    pub heaped: Newtons,
     /// The soil's density, for the speed term.
     pub density: KilogramsPerCubicMeter,
     /// The tool's speed through the soil.
@@ -66,6 +72,8 @@ pub struct CutFactors {
     pub cohesion: f64,
     /// `N_q`, the surcharge's.
     pub surcharge: f64,
+    /// `N_Q`, the heaped weight's.
+    pub heaped: f64,
     /// `N_ca`, the adhesion's.
     pub adhesion: f64,
     /// `N_a`, the speed term's.
@@ -111,6 +119,7 @@ pub fn cut_factors(tool: &Tool, plane: Radians) -> Option<CutFactors> {
         gamma: r / (2.0 * d) * (1.0 + 2.0 * s / 3.0) / den,
         cohesion: (1.0 + cot_b * cot_bp) * (1.0 + s) / den,
         surcharge: r / d * (1.0 + s) / den,
+        heaped: 1.0 / den,
         adhesion: (1.0 - cot_a * cot_bp) / den,
         speed: (tan_b + cot_bp) / (den * (1.0 + tan_b * cot_a)),
     })
@@ -126,7 +135,7 @@ fn force_at(tool: &Tool, plane: f64) -> Option<f64> {
         + tool.surcharge.value() * d * n.surcharge
         + tool.adhesion.value() * d * n.adhesion
         + tool.density.value() * v * v * d * n.speed;
-    Some(per_width * tool.width.value())
+    Some(per_width * tool.width.value() + tool.heaped.value() * n.heaped)
 }
 
 /// The failure plane's range for `tool`: `(0.5°, min(89.5°, 180° − α − δ − φ − 0.5°))`, `None` where it is empty.

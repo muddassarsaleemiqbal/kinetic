@@ -33,6 +33,8 @@ pub struct Cutter {
     body: BodyId,
     /// The lip's middle, in the body's frame.
     lip: DVec3,
+    /// Where along it the bank holds it, in the body's frame.
+    pull: DVec3,
     row: ExternalRowId,
     /// The vertical force per newton of draft of the cut last set: `V / H`, positive pulling the lip down.
     lift: f64,
@@ -50,7 +52,7 @@ impl Cutter {
         let point = world.pose(body).ok_or(JointError::NoSuchBody)?.transform_point(lip);
         let side = RowSide::Body { body, force: -advance.normalize_or_zero(), point, moment: DVec3::ZERO };
         let row = world.add_external_row(&[side], ExternalKind::Resist { cap: 0.0, rate: 0.0 })?;
-        Ok(Self { body, lip, row, lift: 0.0 })
+        Ok(Self { body, lip, pull: lip, row, lift: 0.0 })
     }
 
     /// The lip's point now, world.
@@ -69,13 +71,18 @@ impl Cutter {
         Some(at + (v + w.cross(at - pose.position)) * (0.5 * world.settings().step.value()))
     }
 
+    /// Has the bank hold it at `at` (the body's frame) from the next [`Self::prepare`] on.
+    pub(crate) const fn hold_at(&mut self, at: DVec3) {
+        self.pull = at;
+    }
+
     /// Sets the row for the coming step: along `advance` (world; the way the lip moves through the bank), capped at
     /// the cut's draft, or at nothing where `cut` is `None` (the lip out of the ground); and applies, for the coming
     /// step, the vertical force that goes with what the row carried over the last one (see the module). Returns
     /// `false` where the world refused the row (an `advance` or a cut that is not finite).
     pub fn prepare(&mut self, world: &mut World, advance: DVec3, cut: Option<&Cut>) -> bool {
         let Some(pose) = world.pose(self.body) else { return false };
-        let at = pose.transform_point(self.lip);
+        let at = pose.transform_point(self.pull);
         let carried = world.external_row_force(self.row).unwrap_or(0.0);
         let down = world.settings().gravity.normalize_or_zero();
         let vertical = self.lift * kn_math::det::max(carried, 0.0);

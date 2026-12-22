@@ -20,6 +20,7 @@ fn tine(width: f64, depth: f64, rake: f64) -> Tool {
         tool_friction: deg(15.0),
         adhesion: Pascals::new(0.0),
         surcharge: Pascals::new(0.0),
+        heaped: kn_units::Newtons::new(0.0),
         density: KilogramsPerCubicMeter::new(1800.0),
         speed: MetersPerSecond::new(0.5),
     }

@@ -20,6 +20,7 @@ fn wall(c: f64, phi: f64, q: f64) -> Tool {
         tool_friction: deg(0.0),
         adhesion: Pascals::new(0.0),
         surcharge: Pascals::new(q),
+        heaped: kn_units::Newtons::new(0.0),
         density: KilogramsPerCubicMeter::new(1800.0),
         speed: MetersPerSecond::new(0.0),
     }
@@ -74,6 +75,7 @@ fn the_fast_plane_search_matches_a_dense_scan() {
                         tool_friction: deg(delta),
                         adhesion: Pascals::new(ca),
                         surcharge: Pascals::new(1_000.0),
+                        heaped: kn_units::Newtons::new(0.0),
                         density: KilogramsPerCubicMeter::new(1700.0),
                         speed: MetersPerSecond::new(1.5),
                     };

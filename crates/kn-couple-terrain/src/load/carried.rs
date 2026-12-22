@@ -88,6 +88,11 @@ impl Load {
         volume(&self.soil)
     }
 
+    /// The floor's sides, along the body's `x` and its `z`, m.
+    pub(crate) const fn floor(&self) -> [f64; 2] {
+        [self.width, self.length]
+    }
+
     /// The floor's area, m².
     pub(crate) const fn floor_area(&self) -> f64 {
         self.width * self.length

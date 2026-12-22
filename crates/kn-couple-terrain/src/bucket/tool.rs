@@ -1,11 +1,12 @@
 //! A bucket through one step, in the terrain step's phases (`terrain.md` §6.5):
 //! 1. [`Bucket::prepare`] reads the ground half a step ahead of the lip and sets its cutting row to the cut found
 //!    there (Reece's draft, `kn_terrain_tool::cut`, for the soil kind at the lip's depth under the macro ground).
+//!    ([`super::dig`]: strip by strip, through loose soil too, against what it has in it already).
 //!    A lip cuts only as it advances: along its face's forward direction, `+y × (ends[1] − ends[0])`, level; a lip
 //!    pressed down, lifted or drawn back cuts nothing, as Reece's wedge forms only ahead of an advancing face;
 //! 2. the multibody world steps;
 //! 3. [`Bucket::commits`] sweeps the lip's edge from where it was to where it is (`kn_terrain_tool::Stroke`) and
-//!    hands each cell's cut to the terrain as an [`Edit::Cut`], numbered by the bucket's body and its own order, so
+//!    hands each cell's cut to the terrain as an [`Edit::Cut`] and what lay loose on it as an [`Edit::Scoop`], numbered by the bucket's body and its own order, so
 //!    the terrain applies every tool's cuts in one order on any number of threads;
 //! 4. the soil the terrain took for the bucket ([`kn_terrain::Terrain::take_cut`]) goes into its load,
 //!    [`Bucket::fill`], at rest, so the body pays the momentum to carry it;
@@ -17,20 +18,25 @@
 //! spring back at the next, a sawtooth no soil has and half of Reece's draft.
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, JointError, World};
+use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
 use kn_terrain::Commit;
 use kn_terrain_soil::Ledger;
-use kn_terrain_tool::{Cut, Tool, cut};
-use kn_terrain_world::{CellPos, UNIT};
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians, SquareMeters};
+use kn_terrain_tool::{Cut, heaped_volume};
+use kn_terrain_world::CELL;
+use kn_units::{CubicMeters, Meters, Radians, SquareMeters};
 
+use super::dig::{self, Way};
 use super::mouth::Mouth;
-use crate::cutter::{forward, whole};
+use crate::cutter::{forward, share};
 use crate::scoop::Scoop;
 use crate::{Cutter, Load, Teeth};
 
 /// Below this speed the lip is taken as still: its cut has no direction to resist.
 const STILL: f64 = 1e-6;
+/// How far past full a heaped bucket goes before what is over runs off it at once.
+const SPILLS: f64 = 1.01;
+/// How many places along its lip that runs off at.
+const SPREADS: u32 = 8;
 
 /// A tool with a lip that cuts and a floor that carries what it cut.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -45,6 +51,11 @@ pub struct Bucket {
     /// Its teeth, where they wear.
     #[serde(default)]
     teeth: Option<Teeth>,
+    /// The row that holds its lip up as it is pressed down, and the lip's thickness, none for a knife's.
+    under: ExternalRowId,
+    thick: Meters,
+    /// The loose soil it holds, heaped; none for one that no soil spills from.
+    holds: Option<CubicMeters>,
 }
 
 impl Bucket {
@@ -64,7 +75,27 @@ impl Bucket {
         let lip = (ends[0] + ends[1]) * 0.5;
         let cutter = Cutter::new(world, body, lip, forward(ends))?;
         let load = Load::new(body, floor.0, floor.1, floor.2).ok_or(JointError::NoSuchBody)?;
-        Ok(Self { scoop: Scoop::new(id, load, ends), cutter, rake, mouth: None, teeth: None })
+        let point = world.pose(body).ok_or(JointError::NoSuchBody)?.transform_point(lip);
+        let side = RowSide::Body { body, force: DVec3::Y, point, moment: DVec3::ZERO };
+        let under = world.add_external_row(&[side], ExternalKind::Resist { cap: 0.0, rate: 0.0 })?;
+        let (scoop, thick) = (Scoop::new(id, load, ends), Meters::ZERO);
+        Ok(Self { scoop, cutter, rake, mouth: None, teeth: None, under, thick, holds: None })
+    }
+
+    /// The same bucket with a lip `thick`, which bears on the ground it is pressed down on, that holds `struck` level with its sides and a
+    /// heap over that ([`heaped_volume`], ISO 7451): what is more runs over its lip.
+    #[must_use]
+    pub fn of(mut self, thick: Meters, struck: CubicMeters) -> Self {
+        let [across, back] = self.scoop.load.floor().map(Meters::new);
+        self.thick = thick;
+        self.holds = Some(heaped_volume(struck, across, back));
+        self
+    }
+
+    /// How full it is, 0 to 1; none for one with no end to what it holds.
+    #[must_use]
+    pub fn full(&self) -> Option<f64> {
+        self.holds.map(|v| self.scoop.load.volume() / v.value().max(1e-9))
     }
 
     /// Its number in the terrain's commits.
@@ -105,56 +136,65 @@ impl Bucket {
     /// Phase 1: sets the cutting row for the coming step from the ground half a step ahead of the lip, and notes
     /// where the lip is. False where the world refused the row.
     pub fn prepare(&mut self, world: &mut World, ground: &kn_terrain_world::World) -> bool {
-        let found = self.cut_ahead(world, ground);
+        let way = self.way(world);
+        let found = way.as_ref().and_then(|w| self.cut_ahead(world, ground, w));
+        let bears = way.map_or(0.0, |w| dig::bears(ground, &w, self.thick, |c| self.scoop.stood(ground, c)));
         self.scoop.note(world);
+        let body = self.scoop.load.body();
+        let held = world.pose(body).is_some_and(|p| {
+            let [a, b] = self.scoop.ends;
+            let side =
+                RowSide::Body { body, force: DVec3::Y, point: p.transform_point((a + b) * 0.5), moment: DVec3::ZERO };
+            world.set_external_row_sides(self.under, &[side])
+                && world.set_external_row(self.under, ExternalKind::Resist { cap: bears, rate: 0.0 })
+        });
         let advance = found.map_or(DVec3::X, |(_, a)| a);
-        self.cutter.prepare(world, advance, found.as_ref().map(|(c, _)| c))
+        self.cutter.prepare(world, advance, found.as_ref().map(|(c, _)| c)) && held
     }
 
-    /// The cut half a step ahead of the lip, and its forward direction; `None` where the lip is out of the bank or
-    /// not advancing.
-    fn cut_ahead(&mut self, world: &World, ground: &kn_terrain_world::World) -> Option<(Cut, DVec3)> {
-        let ahead = self.cutter.ahead(world)?;
+    /// The lip's way from where it will be half a step on.
+    fn way(&self, world: &World) -> Option<Way> {
         let [a, b] = self.scoop.ends_now(world)?;
-        let ahead_of = forward([a, b]);
-        let speed = self.scoop.lip(world)?.1.dot(ahead_of);
-        if speed.is_nan() || speed < STILL {
-            return None;
-        }
-        let cell = CellPos::under(Meters::new(ahead.x), Meters::new(ahead.z));
-        let depth = self.scoop.stood(ground, cell) - ahead.y;
-        if depth.is_nan() || depth <= 0.0 {
-            return None;
-        }
-        let kind = ground.kind_at(cell, whole(ahead.y / UNIT.value()))?;
-        let soil = ground.condition(cell).soil(kind, Meters::new(depth));
-        let density = soil.bank_density.value();
+        let on = self.cutter.ahead(world)? - (a + b) * 0.5;
+        let ahead = forward([a, b]);
         let gravity = world.settings().gravity.length();
-        let tool = Tool {
+        let load = &self.scoop.load;
+        Some(Way {
+            ends: [a + on, b + on],
+            ahead,
+            speed: self.scoop.lip(world)?.1.dot(ahead),
             rake: self.rake,
-            depth: Meters::new(depth),
-            width: Meters::new((b - a).length()),
-            crescents: false,
-            unit_weight: PascalsPerMeter::new(density * gravity),
-            cohesion: soil.cohesion,
-            friction: soil.friction,
-            tool_friction: soil.steel_friction,
-            adhesion: soil.adhesion,
-            surcharge: Pascals::new(0.0),
-            density: KilogramsPerCubicMeter::new(density),
-            speed: MetersPerSecond::new(speed),
-        };
-        let mut found = cut(&tool)?;
-        if let Some(teeth) = &mut self.teeth {
-            found = teeth.bite((&tool, kind), self.cutter.draft(world), world.settings().step, found);
-        }
-        Some((found, ahead_of))
+            face: load.floor()[1].min(load.floor()[0]),
+            carries: load.soil().mass().value() * gravity,
+            gravity,
+        })
     }
 
-    /// Phase 3: the cuts the lip's edge made over the step, from where it was to where it is, as the terrain's
-    /// commits. A lip out of the bank ends its stroke.
-    pub fn commits(&mut self, world: &World, ground: &kn_terrain_world::World) -> Vec<Commit> {
-        self.scoop.commits(world, ground)
+    /// The cut half a step ahead of the lip, and its forward direction; `None` where the lip is out of the ground or
+    /// not advancing.
+    fn cut_ahead(&mut self, world: &World, ground: &kn_terrain_world::World, way: &Way) -> Option<(Cut, DVec3)> {
+        if way.speed.is_nan() || way.speed < STILL {
+            return None;
+        }
+        let found = dig::dig(ground, way, |c| self.scoop.stood(ground, c))?;
+        let [a, b] = self.scoop.ends;
+        self.cutter.hold_at(a + (b - a) * found.at);
+        let mut cut = found.cut;
+        if let (Some(teeth), Some((tool, kind, share))) = (&mut self.teeth, found.bank) {
+            cut = teeth.bite((&tool, kind, share), self.cutter.draft(world), world.settings().step, cut);
+        }
+        Some((cut, way.ahead))
+    }
+
+    /// Phase 3: the cuts the lip's edge made over the step, from where it was to where it is, and what it took up loose, as the
+    /// terrain's commits; and what runs over the lip of a bucket heaped as high as it goes. A lip out of the bank ends its stroke.
+    pub fn commits(&mut self, world: &mut World, ground: &kn_terrain_world::World) -> Vec<Commit> {
+        let mut out = self.scoop.commits(world, ground);
+        if let Some(full) = self.full().filter(|&f| f > SPILLS) {
+            let over = share(self.scoop.load.soil().total(), 1.0 - 1.0 / full);
+            out.extend(self.scoop.pour_along(world, over, (SPREADS, CELL)));
+        }
+        out
     }
 
     /// Phase 4: takes in `soil` the terrain cut for this bucket. False, and nothing moved, as [`Load::fill`].

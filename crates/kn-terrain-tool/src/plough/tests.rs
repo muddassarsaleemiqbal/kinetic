@@ -20,6 +20,7 @@ fn body(speed: f64) -> PloughBody {
             tool_friction: deg(25.0),
             adhesion: Pascals::new(0.0),
             surcharge: Pascals::new(0.0),
+            heaped: kn_units::Newtons::new(0.0),
             density: KilogramsPerCubicMeter::new(1500.0),
             speed: MetersPerSecond::new(speed),
         },

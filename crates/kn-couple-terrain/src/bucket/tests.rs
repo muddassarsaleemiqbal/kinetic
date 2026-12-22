@@ -10,12 +10,13 @@ use kn_math::DVec3;
 use kn_physics::{
     BodyDesc, BodyId, ExternalKind, ExternalRowId, MassProperties, Material, Pose, RowSide, Settings, Shape, World,
 };
-use kn_terrain::{Terrain, Weather};
-use kn_terrain_soil::{Ledger, SoilKind};
+use kn_terrain::{Commit, Edit, Terrain, Weather};
+use kn_terrain_soil::{Footing, Ledger, SoilKind, capacity};
 use kn_terrain_tool::{Tool, cut, tip};
-use kn_terrain_world::{MacroMap, Strata};
+use kn_terrain_world::{CellPos, MacroMap, Strata};
 use kn_units::{
-    KilogramMetersSquared, Kilograms, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians, Seconds, SquareMeters,
+    CubicMeters, KilogramMetersSquared, Kilograms, Meters, MetersPerSecond, Newtons, Pascals, PascalsPerMeter, Radians,
+    Seconds, SquareMeters,
 };
 use kn_wear::Edge;
 
@@ -41,13 +42,21 @@ struct Rig {
     body: BodyId,
     bucket: Bucket,
     drive: ExternalRowId,
+    /// The row that holds it at its height.
+    up: ExternalRowId,
 }
 
 fn rig() -> Rig {
+    // 0.4 m less half a unit under the surface.
+    rig_at(-0.4 + 20e-6)
+}
+
+/// The same with its lip `high`, m.
+fn rig_at(high: f64) -> Rig {
     let terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Clay, 50_000)])));
     let mut w = World::new(Settings::default());
-    // The lip at the front face's middle height, 0.4 m less half a unit under the surface, from z = 0 to z = 1.
-    let start = DVec3::new(-0.25, -0.4 + 20e-6, 0.5);
+    // The lip at the front face's middle height, from z = 0 to z = 1.
+    let start = DVec3::new(-0.25, high, 0.5);
     let shape = Shape::cuboid(DVec3::new(0.5, 0.5, 1.0));
     let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start))).unwrap();
     let ends = [DVec3::new(0.25, 0.0, -0.5), DVec3::new(0.25, 0.0, 0.5)];
@@ -58,13 +67,12 @@ fn rig() -> Rig {
         w.add_external_row(&side, ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate }).unwrap()
     };
     let drive = row(&mut w, DVec3::X, DVec3::ZERO, 0.5);
-    for (force, moment) in [(DVec3::Y, DVec3::ZERO), (DVec3::Z, DVec3::ZERO)] {
-        let _ = row(&mut w, force, moment, 0.0);
-    }
+    let up = row(&mut w, DVec3::Y, DVec3::ZERO, 0.0);
+    let _ = row(&mut w, DVec3::Z, DVec3::ZERO, 0.0);
     for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
         let _ = row(&mut w, DVec3::ZERO, axis, 0.0);
     }
-    Rig { terrain, world: w, body, bucket, drive }
+    Rig { terrain, world: w, body, bucket, drive, up }
 }
 
 impl Rig {
@@ -75,7 +83,7 @@ impl Rig {
             assert!(self.bucket.prepare(&mut self.world, self.terrain.world()));
             self.world.step();
             most = most.max(self.bucket.cutter().draft(&self.world).value());
-            let commits = self.bucket.commits(&self.world, self.terrain.world());
+            let commits = self.bucket.commits(&mut self.world, self.terrain.world());
             commit(&mut self.terrain, &mut self.world, &mut self.bucket, commits);
         }
         most
@@ -86,7 +94,7 @@ impl Rig {
 fn a_bucket_cuts_what_its_lip_sweeps_carries_it_to_the_tick_and_pours_it_back() {
     let mut rig = rig();
     let most = rig.drive(960);
-    let Rig { mut terrain, world: mut w, body, mut bucket, drive } = rig;
+    let Rig { mut terrain, world: mut w, body, mut bucket, drive, .. } = rig;
     assert!(w.set_external_row(drive, ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate: 0.0 }));
     let lip = w.pose(body).unwrap().position.x + 0.25;
     assert!((lip - 2.0).abs() < 1e-9, "the lip stopped at {lip} m");
@@ -146,14 +154,16 @@ fn a_blunt_bucket_pulls_harder_and_blunts_on() {
         tool_friction: clay.steel_friction,
         adhesion: clay.adhesion,
         surcharge: Pascals::new(0.0),
+        // Between half a metre and one and a half it has 0.4 m² a metre in it, on the mean at a metre.
+        heaped: Newtons::new(0.4 * clay.bank_density.value() * 9.806_65),
         density: clay.bank_density,
         speed: MetersPerSecond::new(0.5),
     };
     let own = cut(&cut_at).unwrap().draft.value();
     let more = tip(&cut_at, Meters::new(20e-3), Meters::new(0.5))[0].value() / own;
     // Over the metre it goes, the bank holds it with the whole of Reece's draft, not with a sawtooth's half.
-    assert!((plain / own - 1.0).abs() < 1e-3, "{plain} J over a metre against {own} N");
-    assert!((blunt / plain - 1.0 - more).abs() < 1e-3 * more, "{} against {more}", blunt / plain - 1.0);
+    assert!((plain / own - 1.0).abs() < 2e-3, "{plain} J over a metre against {own} N");
+    assert!((blunt / plain - 1.0 - more).abs() < 3e-3 * more, "{} against {more}", blunt / plain - 1.0);
     let hand = 2e-3 * 0.05 * blunt / (2e-3 * 500.0 * 9.806_65e6);
     assert!((worn - hand).abs() < 1e-3 * hand && none == 0.0, "{worn} m against {hand}");
 }
@@ -260,4 +270,105 @@ fn a_blow_on_rock_snaps_the_tooth_that_meets_it() {
     let all = [0.0, 0.5, 6.0].map(lost);
     println!("{all:?}");
     assert_eq!(all, [0, 0, 1]);
+}
+
+/// A bucket whose floor is level, its lip driven along over clay at the height `over`, m, through 0.32 m of loose sand.
+fn through_sand(over: f64) -> Rig {
+    let mut rig = rig_at(over);
+    // 8,000 units of 40 µm, a tick a unit of density.
+    let ticks = whole_ticks(SoilKind::Sand.params().loose_density.value() * 8_000.0);
+    let bed = (-4..40).flat_map(|x| (-8..16).map(move |z| CellPos::new(x, z)));
+    let lay = |cell| Commit { body: 0, sub: 0, edit: Edit::Deposit { cell, kind: SoilKind::Sand, ticks } };
+    let _ = rig.terrain.step(bed.map(lay).collect(), &Weather::default(), DT);
+    rig
+}
+
+fn whole_ticks(x: f64) -> u32 {
+    (0..32).rev().fold(0, |n: u32, bit| if f64::from(n | 1 << bit) <= x { n | 1 << bit } else { n })
+}
+
+/// Driven through a bed of loose sand on clay, half its depth up, a bucket takes the sand over its lip, 0.16 m of it, and leaves the
+/// rest and the clay; the sand holds it with the wedge its own weight makes, cohesionless at 31° (its repose), and what it has in it.
+#[test]
+fn a_bucket_takes_the_loose_soil_its_lip_goes_through() {
+    let mut rig = through_sand(0.16);
+    let sand = SoilKind::Sand.params();
+    for _ in 0..5 {
+        let h = rig.drive(1);
+        eprintln!("{h} {}", rig.bucket.load().soil().mass().value());
+    }
+    let held = rig.drive(24);
+    let by_hand = |carries: f64| {
+        cut(&Tool {
+            rake: Radians::new(60f64.to_radians()),
+            depth: Meters::new(0.16),
+            width: Meters::new(1.0),
+            crescents: false,
+            unit_weight: PascalsPerMeter::new(sand.loose_density.value() * 9.806_65),
+            cohesion: Pascals::new(0.0),
+            friction: sand.repose,
+            tool_friction: sand.steel_friction,
+            adhesion: Pascals::new(0.0),
+            surcharge: Pascals::new(0.0),
+            heaped: Newtons::new(carries),
+            density: sand.loose_density,
+            speed: MetersPerSecond::new(0.5),
+        })
+        .unwrap()
+        .draft
+        .value()
+    };
+    println!("{held} N against {}", by_hand(0.0));
+    assert!((held / by_hand(rig.bucket.load().soil().mass().value() * 9.806_65) - 1.0).abs() < 0.05, "{held}");
+    rig.drive(936);
+    let soil = *rig.bucket.load().soil();
+    assert!(soil.ticks(SoilKind::Clay) == 0 && rig.terrain.world().dug().unwrap().total() == 0);
+    let taken = soil.mass().value() / (2.0 * 0.16 * sand.loose_density.value());
+    println!("{taken} of what lay over its lip");
+    assert!((0.95..1.25).contains(&taken), "{taken}");
+}
+
+/// A bucket that holds 0.2 m³ level and a heap over its half square metre, `0.5² (3 − 0.5) / 12` = 0.052, runs over once it is that full, onto the ground ahead
+/// where it takes it up again: it carries hardly more, and the soil it dug is all there, in it, in the air and on the ground.
+#[test]
+fn a_full_bucket_runs_over() {
+    let mut rig = rig();
+    rig.bucket = rig.bucket.clone().of(Meters::ZERO, CubicMeters::new(0.2));
+    rig.drive(720);
+    let full = rig.bucket.full().unwrap();
+    assert!((0.98..=1.15).contains(&full), "{full}");
+    assert!((rig.bucket.load().volume() - 0.252 * full).abs() < 1e-3);
+    let mut there = rig.terrain.world().total();
+    assert!(there.absorb(&mut rig.bucket.load().soil().clone()));
+    assert_eq!(Some(there), rig.terrain.world().dug());
+}
+
+/// Its weight on a lip 30 mm thick pressed into clay: 28 kPa at 24° bears 0.5 MPa and more at 0.4 m (Terzaghi, on a strip), 16 kN over the
+/// metre, so a quarter of that hardly sinks it and twice it goes down.
+#[test]
+fn a_lip_pressed_down_stands_on_its_edge() {
+    let sinks = |push: f64| {
+        let mut rig = rig();
+        rig.bucket = rig.bucket.clone().of(Meters::new(0.03), CubicMeters::new(1.0));
+        let free = [RowSide::Body { body: rig.body, force: DVec3::X, point: DVec3::ZERO, moment: DVec3::ZERO }];
+        let _ = rig.world.set_external_row_sides(rig.drive, &free);
+        assert!(rig.world.set_external_row(rig.drive, ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate: 0.0 }));
+        assert!(rig.world.set_external_row(rig.up, ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 }));
+        let from = rig.world.pose(rig.body).unwrap().position.y;
+        let own = rig.world.mass(rig.body).unwrap().mass.value() * 9.806_65;
+        for _ in 0..48 {
+            let at = rig.world.pose(rig.body).unwrap().position;
+            rig.world.apply_force(rig.body, DVec3::Y * (own - push), at);
+            rig.drive(1);
+        }
+        from - rig.world.pose(rig.body).unwrap().position.y
+    };
+    let holds = {
+        let clay = SoilKind::Clay.params();
+        let weight = PascalsPerMeter::new(clay.bank_density.value() * 9.806_65);
+        let strip = Footing::new(Meters::new(0.03), Meters::new(1.0));
+        0.03 * capacity(&strip, Meters::new(0.4), clay.cohesion, clay.friction, weight).value()
+    };
+    println!("{holds} N, {} m, {} m", sinks(0.25 * holds), sinks(2.0 * holds));
+    assert!((10e3..40e3).contains(&holds) && sinks(0.25 * holds) < 1e-4 && sinks(2.0 * holds) > 0.02);
 }

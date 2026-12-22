@@ -19,4 +19,4 @@ pub use cutting::{Cut, CutFactors, MAX_RAKE, Tool, cut, cut_factors, tip};
 pub use discharge::{BEVERLOO_C, BEVERLOO_K, circular_discharge, slot_discharge};
 pub use plough::{PloughBody, PloughForce, plough};
 pub use ripper::{RipForce, lateral_factors, rip};
-pub use sweep::{CellIndex, Stroke};
+pub use sweep::{CellIndex, Passed, Stroke};

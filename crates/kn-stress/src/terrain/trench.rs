@@ -10,7 +10,8 @@
 //! Beverloo's rate through the bucket's mouth (`kn_couple_terrain::Bucket`).
 //!
 //! The trench is dug in 2.5 m segments; in each, the 1 m bucket makes 0.3 m passes, each lane in turn, from the
-//! trench already open behind it, so the lip enters the bank only as it advances. The first segment starts from a
+//! trench already open behind it, so the lip enters the bank only as it advances; a bucket that is heaped full comes up, tips, and
+//! goes back for the rest of its pass. The first segment starts from a
 //! pit dug out at the start, its soil dropped on the spoil line.
 
 use kn_math::DVec3;
@@ -21,7 +22,7 @@ use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
 use kn_terrain_tool::circular_discharge;
 use kn_terrain_world::{CellPos, MacroMap, Strata, World as Ground};
-use kn_units::{KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, Radians, SquareMeters};
+use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, Radians, SquareMeters};
 
 use super::{Machine, Site};
 use crate::Hasher;
@@ -66,6 +67,10 @@ pub(crate) const BUCKET: DVec3 = DVec3::new(1.0, 0.6, 1.0);
 const INSIDE: f64 = 1.0 + 0.6 + 2.0 * 0.6;
 /// Soil no more than sticks to that steel, kg: not worth a trip to the spoil line.
 const COAT: f64 = 50.0;
+/// Its lip's thickness, a 20 t excavator's plate (an estimate from cutting edges sold for the class).
+const THICK: Meters = Meters::new(0.03);
+/// How far back of where it came out full it goes in again, m.
+const BACK_UP: f64 = 0.5;
 pub(crate) const LIP: DVec3 = DVec3::new(0.5, -0.3, 0.0);
 
 /// One excavator.
@@ -83,6 +88,9 @@ pub(crate) struct Excavator {
     /// The pass under way, and its leg.
     pass: u32,
     leg: u32,
+    /// Where along the trench this go at the pass starts, m, where the last came out of it full; and whether this one has too.
+    from: Option<f64>,
+    full: bool,
     /// Mass to pour this step left over from whole ticks.
     spare: f64,
     /// Whether a truck stands under its chute (set by its crew each step), whether this pass's load goes into it,
@@ -105,14 +113,16 @@ impl Excavator {
         let s = f64::from(self.pass / (LEVELS * LANES));
         let level = f64::from(self.pass % (LEVELS * LANES) / LANES);
         let lane = f64::from(self.pass % LANES);
-        let (start, end) = (SEGMENT * s - 0.5, SEGMENT * (s + 1.0));
+        let end = SEGMENT * (s + 1.0);
+        let start = self.from.map_or(SEGMENT * s - 0.5, |x| x - BACK_UP);
+        let out = self.from.filter(|_| self.full).unwrap_or(end);
         let z = self.line - 0.5 + lane;
         let floor = -LEVEL * (level + 1.0);
         Some(match self.leg {
             0 => (DVec3::new(start, SWING, z), AIR),
             1 => (DVec3::new(start, floor, z), AIR),
             2 => (DVec3::new(end, floor, z), DRAG),
-            3 => (DVec3::new(end, SWING, z), AIR),
+            3 => (DVec3::new(out, SWING, z), AIR),
             _ if self.into => {
                 let (x, z) = self.chute();
                 (DVec3::new(x, HIGH, z), AIR)
@@ -223,7 +233,10 @@ impl Machine for Excavator {
         let lip = world.pose(self.body).map(|p| p.transform_point(LIP));
         if let (Some((target, speed)), Some(lip)) = (self.target(), lip) {
             let pouring = self.leg >= POURING;
-            if !pouring && (target - lip).length() < self.carrier.reach() {
+            if self.leg == 2 && self.bucket.full().is_some_and(|f| f >= 1.0) {
+                // Full before the end: up with it, and back for the rest.
+                (self.leg, self.from, self.full) = (3, Some(lip.x), true);
+            } else if !pouring && (target - lip).length() < self.carrier.reach() {
                 self.leg += 1;
                 if self.leg == 4 {
                     self.into = self.ready;
@@ -263,7 +276,10 @@ impl Machine for Excavator {
                 out.extend(self.bucket.pour(world, ticks));
             }
             if self.bucket.load().soil().total() == 0 {
-                self.pass += u32::from(!self.theirs);
+                if !(self.theirs || self.full) {
+                    (self.pass, self.from) = (self.pass + 1, None);
+                }
+                self.full = false;
                 self.theirs = false;
                 self.leg = 0;
                 self.spare = 0.0;
@@ -364,7 +380,8 @@ impl Excavator {
     ) -> Self {
         let (ready, into, tipped) = (false, false, Ledger::default());
         let (taken, theirs) = (false, false);
-        Self { line, bucket, body, drive, carrier, pass: 0, leg: 0, spare: 0.0, ready, into, tipped, taken, theirs }
+        let (from, full, pass, leg, spare) = (None, false, 0, 0, 0.0);
+        Self { line, bucket, body, drive, carrier, pass, leg, from, full, spare, ready, into, tipped, taken, theirs }
     }
 }
 
@@ -393,7 +410,8 @@ fn shell(world: &mut World, pose: Pose, mass: Option<f64>) -> Option<BodyId> {
 fn lip(world: &mut World, body: BodyId, id: u32) -> Option<Bucket> {
     let ends = [LIP - DVec3::Z * 0.5, LIP + DVec3::Z * 0.5];
     let floor = (DVec3::new(0.0, -0.3, 0.0), Meters::new(1.0), Meters::new(1.0));
-    Bucket::new(world, (body, id), ends, Radians::new(60f64.to_radians()), floor).ok()
+    let bucket = Bucket::new(world, (body, id), ends, Radians::new(60f64.to_radians()), floor).ok()?;
+    Some(bucket.of(THICK, CubicMeters::new(BUCKET.x * BUCKET.y * BUCKET.z)))
 }
 
 /// The bucket's six drive rows through `at`, against `holder` where it has one and the world where not.

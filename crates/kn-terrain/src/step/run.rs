@@ -39,6 +39,16 @@ pub enum Edit {
         /// How far down.
         units: i64,
     },
+    /// Takes `part` (of 65,535) of the loose soil that stands over `floor` (40 µm units) off `cell`, and keeps it as [`Self::Cut`] does: a
+    /// lip going through a heap.
+    Scoop {
+        /// The cell.
+        cell: CellPos,
+        /// The lip's height.
+        floor: i64,
+        /// How much of the cell it goes over.
+        part: u16,
+    },
     /// Moves all the loose soil on `cell` to `to`: a blade shoving its pile on (`terrain.md` §4.2 B).
     Shift {
         /// The cell it leaves.
@@ -171,6 +181,7 @@ impl Edit {
         match self {
             Self::Bank { cell, .. }
             | Self::Cut { cell, .. }
+            | Self::Scoop { cell, .. }
             | Self::Shift { cell, .. }
             | Self::Press { cell, .. }
             | Self::Dig { cell, .. }
@@ -331,6 +342,14 @@ impl Terrain {
         match commit.edit {
             Edit::Bank { cell, units } => self.world.set_bank(cell, units),
             Edit::Cut { cell, units } => self.cut_bank(commit.body, cell, units),
+            Edit::Scoop { cell, floor, part } => {
+                let out = self.world.scoop(cell, floor, part);
+                if !self.keep(commit.body, out.map(u64::from)) {
+                    for (kind, ticks) in SoilKind::ALL.into_iter().zip(out) {
+                        self.world.deposit_wide(cell, kind, u64::from(ticks));
+                    }
+                }
+            }
             Edit::Shift { cell, to } => {
                 let moved = self.world.lift_loose(cell);
                 for (kind, ticks) in SoilKind::ALL.into_iter().zip(moved) {
@@ -377,6 +396,13 @@ impl Terrain {
     fn cut_bank(&mut self, body: u32, cell: CellPos, units: i64) {
         let Some((lower, ticks)) = self.world.cut_ticks(cell, units) else { return };
         let Ok(bank) = i32::try_from(self.world.solid_units(cell) - lower) else { return };
+        if self.keep(body, ticks) {
+            self.world.set_bank(cell, bank);
+        }
+    }
+
+    /// Puts `ticks` with what `body` has cut; false, and nothing kept, where its ledger would not hold them.
+    fn keep(&mut self, body: u32, ticks: [u64; 8]) -> bool {
         let at = match self.cut.binary_search_by_key(&body, |(b, _)| *b) {
             Ok(at) => at,
             Err(at) => {
@@ -384,12 +410,13 @@ impl Terrain {
                 at
             }
         };
-        let Some((_, held)) = self.cut.get_mut(at) else { return };
+        let Some((_, held)) = self.cut.get_mut(at) else { return false };
         let mut more = *held;
-        if SoilKind::ALL.iter().zip(ticks).all(|(&k, n)| more.add(k, n)) {
+        let fits = SoilKind::ALL.iter().zip(ticks).all(|(&k, n)| more.add(k, n));
+        if fits {
             *held = more;
-            self.world.set_bank(cell, bank);
         }
+        fits
     }
 
     /// The whole terrain, with its step count and the weather the regions put away have missed.
