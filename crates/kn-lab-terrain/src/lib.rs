@@ -4,14 +4,15 @@
 //! - **Benches** (`1` to `9`, and `0`): plates on the eight soils, one pressed, drawn back and pressed again beside Bekker's
 //!   pressure and one drawn along beside Janosi and Hanamoto's shear, both charted as they go (`chart`); the test-wheel vehicle round a loop on sand, loam, mud, peat and snow; a crawler excavator digging a trench on its own engine and oil; a dozer,
 //!   a plough and a ripper side by side; an outrigger and a mat under one load, and cut faces in sand and clay; one
-//!   of the monster scenes T1–T6; a cloudburst on heaps of sand, loam and clay, with a stream let out on top of each; the
+//!   of the monster scenes T1–T6; a cloudburst on heaps of sand, loam and clay, with a stream let out on top of each and
+//!   the ground's own water coming up in their pits; the
 //!   T1's excavator, on ideal drives, in clay full of boulders, which `X` digs up too; a hand shovel digging a trench as fast as
 //!   a person does, with a person's strength; and buckets of sand, loam, sticky clay and slurry tipped out and shaken.
 //! - **Keys:** `Tab` steps bench 1's chart through the soils and bench 6 through T1–T6 and `[` and `]` halve and double its scale (1 to 8 times, T5 to 2);
 //!   `M` makes a bench's own ground dry, moist or saturated (benches 1, 2, 5 and 7; the others keep their scene's); `V`
 //!   colours the ground by its soil, its wetness, its height or the pressure it remembers; `T` draws the forces on
 //!   every body as arrows; `F` steps the machine the camera follows; `X`, held, digs the ground under the pointer and `C`, held, lays that soil
-//!   down there, to lead water off or bank it up; `R` builds
+//!   down there, to lead water off or bank it up; `P` starts bench 7's pumps and stops them; `R` builds
 //!   the bench again. The camera flies as in the other labs (WASD, the right mouse button held to look, Q and E,
 //!   Shift), and on bench 6 it is carried with the first machine as it drives.
 //! - **By hand:** bench 3's excavator is worked by its levers (`levers`): the arrows swing the house and push the stick out

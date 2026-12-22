@@ -18,7 +18,7 @@ pub struct Weather {
     pub rain: MetersPerSecond,
     /// Water evaporating from standing water, as a depth per second.
     pub evaporation: MetersPerSecond,
-    /// The water table's height, where there is one.
+    /// The water table's height, where there is one and nothing keeps the ground water itself ([`World::table`]).
     pub water_table: Option<Meters>,
     /// A band of rain passing over, where there is one: its rain falls on top of [`Self::rain`].
     pub front: Option<Front>,
@@ -127,7 +127,7 @@ fn weathered(world: &World, weather: &Weather, cell: CellPos, falls: &Falls) -> 
         // Under a sea or a lake rain and drying are that water's.
         return Some((cell, (SATURATED, Depths { damp: 0, ..was.depths }), was.standing));
     }
-    if weather.water_table.is_some_and(|t| world.surface(cell) <= t.value()) {
+    if world.table(cell).or(weather.water_table).is_some_and(|t| world.surface(cell) <= t.value()) {
         // Drowned ground is full and takes in nothing more.
         let standing = was.standing.saturating_add(falls.rain).saturating_sub(falls.evaporation);
         return Some((cell, (SATURATED, Depths { damp: 0, ..was.depths }), standing));

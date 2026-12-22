@@ -1,5 +1,5 @@
 //! What the bank holds together with down a face, by the water and the frost in it (`terrain.md` §3.6, §4.3): the weather's in the topsoil, the
-//! macro ground's own moisture under it, and all its pores full where open water stands or has just stood.
+//! macro ground's own moisture under it, and all its pores full under the water table and where open water stands or has just stood.
 
 use kn_terrain_soil::{Condition, SoilKind, TOPSOIL, repose};
 use kn_units::{Meters, Pascals, Radians};
@@ -53,10 +53,11 @@ impl World {
         self.held_over(cell, kind, if self.flooded(cell) > 0.0 { 0.0 } else { f64::INFINITY })
     }
 
-    /// [`Self::held`], every pore full from `drowned` metres under the surface down.
+    /// [`Self::held`], every pore full from `drowned` metres under the surface down, and under the water table.
     pub(crate) fn held_over(&self, cell: CellPos, kind: SoilKind, drowned: f64) -> Held {
         let state = self.condition(cell);
         let deep = f64::from(self.ground.base_moisture(cell)) / 255.0;
+        let drowned = self.table(cell).map_or(drowned, |t| drowned.min((self.surface(cell) - t.value()).max(0.0)));
         let mut ends = [TOPSOIL.value(), state.thawed.value(), state.frozen.value(), drowned, f64::INFINITY];
         ends.sort_unstable_by(f64::total_cmp);
         let mut from = 0.0;
@@ -102,7 +103,11 @@ impl World {
             let soil = c.soil(kind, TOPSOIL);
             soil.cohesion == own.cohesion && soil.friction == own.friction
         };
-        self.flooded(cell) <= 0.0 && state.frozen.value() <= 0.0 && same(state) && same(deep)
+        self.flooded(cell) <= 0.0
+            && self.table(cell).is_none()
+            && state.frozen.value() <= 0.0
+            && same(state)
+            && same(deep)
     }
 
     /// Sets the moisture byte and the frost of `cell`, and has its patch's faces and its loose soil looked at where that has changed what

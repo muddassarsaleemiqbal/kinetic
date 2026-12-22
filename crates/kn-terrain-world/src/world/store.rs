@@ -40,6 +40,8 @@ pub struct World {
     /// The plates standing in the ground, as what holds them set them for the coming pass: not part of a save.
     #[serde(skip)]
     pub(crate) shores: Vec<crate::cave::Shore>,
+    /// The height of the water table under each patch that has one, in key order, as what keeps the ground water sets it.
+    pub(crate) tables: Vec<(PatchKey, Meters)>,
 }
 
 impl World {
@@ -59,6 +61,7 @@ impl World {
             stowed: Directory::new(),
             strays: Vec::new(),
             shores: Vec::new(),
+            tables: Vec::new(),
         }
     }
 

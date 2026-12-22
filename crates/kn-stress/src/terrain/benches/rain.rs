@@ -2,6 +2,10 @@
 //! beside the pit its soil came from, in a cloudburst of 100 mm an hour, a ditch bringing 2 L/s to the top of each. The
 //! water runs down the heaps, cuts gullies by WEPP's rill law and carries the soil into the pits, which fill to a
 //! level; the soils differ in how readily they wash (`kn_couple_terrain::erodible`).
+//!
+//! The ground has water in it (`terrain.md` §10.2 Q3): in moist ground its table stands 30 cm over the pits' floors, in
+//! saturated ground 70, in dry ground deep under them. The sand's pit fills in minutes and its walls run in with it; the
+//! loam's takes hours and the clay's weeks. A pump stands by each.
 
 use kn_physics::{Settings, World};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
@@ -9,7 +13,7 @@ use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{CellPos, Strata};
 use kn_units::{Meters, MetersPerSecond, Seconds};
 
-use super::super::Site;
+use super::super::{Pump, Site};
 use super::ground::{Band, banded};
 use super::pick::Wetness;
 
@@ -28,6 +32,9 @@ const HALF: i64 = 8;
 /// The cloudburst, m/s, and what each ditch brings a step on its cell of 1/64 m², nm: 2 L/s.
 const RAIN: f64 = 0.1 / 3600.0;
 const DITCH: u32 = 533_333;
+/// The table's height by the ground's wetness, dry, moist and saturated, m; and how high the pumps' hoses end.
+const TABLES: [f64; 3] = [-3.0, -0.7, -0.3];
+const HOSE: Meters = Meters::new(0.5);
 /// Steps the heaps slump for before the bench starts: 4 s.
 const SLUMPS: u32 = 960;
 
@@ -46,10 +53,18 @@ pub(super) fn bench(wet: Wetness) -> Site {
     let tops: Vec<CellPos> = (0..).zip(SOILS).map(|(n, _)| CellPos::new(PIT - BACK, row(n))).collect();
     dig(&mut terrain, &tops);
     let rain = Weather { rain: MetersPerSecond::new(RAIN), ..Weather::default() };
+    let table = match wet {
+        Wetness::Dry => TABLES[0],
+        Wetness::Moist => TABLES[1],
+        Wetness::Saturated => TABLES[2],
+    };
+    let pumps = tops.iter().map(|top| Pump::new(CellPos::new(PIT + SIZE.0 / 2, top.z), HOSE)).collect();
     let mid = tops.get(1).copied().unwrap_or(CellPos::new(PIT, FROM));
     let at = |n: i64| Meters::new(super::ground::f64_of(n) / 8.0);
     let site = Site::new(World::new(Settings::default()), terrain, rain, Vec::new());
-    tops.into_iter().fold(site.draining(at(mid.x + BACK / 2), at(mid.z)), |site, top| site.pouring(top, DITCH))
+    let middle = (at(mid.x + BACK / 2), at(mid.z));
+    let site = site.draining(middle.0, middle.1).watered(middle, Meters::new(table), pumps);
+    tops.into_iter().fold(site, |site, top| site.pouring(top, DITCH))
 }
 
 /// Digs each heap's pit, piles its soil on the heap's square, highest along the middle, and lets it slump.

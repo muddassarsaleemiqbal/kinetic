@@ -4,6 +4,7 @@
 mod cover;
 mod hold;
 mod store;
+mod table;
 
 pub(crate) use hold::Held;
 pub use store::World;

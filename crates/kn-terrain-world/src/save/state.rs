@@ -5,6 +5,7 @@
 //! every face as if the water had just come in.
 
 use kn_terrain_soil::Ledger;
+use kn_units::Meters;
 
 use crate::bake::BakedLayer;
 use crate::coord::{BlockKey, PatchKey};
@@ -30,6 +31,8 @@ struct Saved {
     films: Vec<(PatchKey, RoadFilm)>,
     /// The open water over each patch, millimetres, as runs.
     floods: Vec<(PatchKey, Vec<(u16, u16)>)>,
+    /// The water tables its faces were last looked at over.
+    tables: Vec<(PatchKey, Meters)>,
 }
 
 impl World {
@@ -57,6 +60,7 @@ impl World {
             stowed: self.stowed.iter().map(|(k, s)| (k, s.clone())).collect(),
             films,
             floods,
+            tables: self.tables.clone(),
         };
         kn_save::to_bytes(&saved).map_err(SaveError::Form)
     }
@@ -77,6 +81,7 @@ impl World {
         world.next_parcel = saved.next_parcel;
         world.overflow = saved.overflow;
         world.baked = saved.baked;
+        world.tables = saved.tables;
         for (k, s) in saved.stowed {
             let _ = world.stowed.get_or_insert_with(k, || s);
         }

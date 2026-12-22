@@ -18,6 +18,8 @@ mod spade;
 pub(crate) mod steering;
 pub(crate) mod tillage;
 pub(crate) mod trench;
+mod wells;
 
 pub use budget::{TerrainBudget, TerrainKind};
 pub use site::{Machine, Site, SiteSplit, Trace, Works};
+pub use wells::{Pump, Wells};

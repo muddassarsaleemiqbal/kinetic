@@ -260,6 +260,11 @@ impl Terrain {
         self.world.set_shores(shores);
     }
 
+    /// Sets the height of the water table under each patch from now on ([`World::set_tables`]).
+    pub fn set_tables(&mut self, tables: Vec<(PatchKey, Meters)>) {
+        self.world.set_tables(tables);
+    }
+
     /// Steps run so far.
     #[must_use]
     pub const fn steps(&self) -> u64 {

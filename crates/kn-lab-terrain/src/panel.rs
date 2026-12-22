@@ -155,6 +155,18 @@ pub(crate) fn refresh(
     if let Some((water, soil)) = lab.site.water() {
         out.push((format!("{water:.2} m3 of water on the ground, {soil:.1} kg of soil in it\n"), PLAIN));
     }
+    if let Some(wells) = lab.site.wells() {
+        let flow: f64 = wells.pumps().iter().map(|p| p.flow().value()).sum();
+        let pumps = if wells.pumps().iter().any(|p| p.on) { "on" } else { "off" };
+        out.push((
+            format!(
+                "{:.2} m3 came up out of the ground, pumps {pumps} (P), {:.1} L/s\n",
+                wells.ground().came().value(),
+                flow * 1e3
+            ),
+            PLAIN,
+        ));
+    }
     match &lab.cabs {
         Some(cabs) => out.extend(levers::lines(cabs).into_iter().map(|line| (line, PLAIN))),
         None => out.extend(lab.site.describe().into_iter().take(MACHINES).map(|line| (format!("{line}\n"), PLAIN))),

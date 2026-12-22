@@ -109,11 +109,12 @@ impl Weathered {
         Some(Self { held: world.held_over(cell, kind, dry), gamma, pours: pours(world, cell) })
     }
 
-    /// The height, 40 µm units, that it holds over a `run`, m, down a face `high` units; `high` itself where that stands.
-    fn holds(&self, (high, run): (f64, f64)) -> f64 {
+    /// The height, 40 µm units, that it holds over a `run`, m, down a face `high` units to `toe`; `high` itself where that stands.
+    fn holds(&self, world: &World, [cell, toe]: [CellPos; 2], (high, run): (f64, f64)) -> f64 {
         let metres = high * UNIT.value();
         let (cohesion, rubs) = self.held.mean([0.0, metres]);
         let gamma = PascalsPerMeter::new(self.gamma);
+        let rubs = rubs * world.dry_share([cell, toe], metres, gamma);
         let cohesion =
             if self.pours { cohesion * flooded_crack(Radians::new(libm::atan(rubs)), gamma) } else { cohesion };
         if stands((cohesion, rubs), self.gamma, [metres, run]) {
@@ -163,8 +164,8 @@ fn plan_cell(world: &World, cell: CellPos, holds: &Holds, shores: &[Shore]) -> O
             let step = if d.diagonal { libm::sqrt(2.0) } else { 1.0 };
             let face = (top - surface, f64::from(cells) * step * CELL.value());
             let hold = match Weathered::over(world, [cell, toe], kind, top - surface) {
-                Some(wet) => wet.holds(face),
-                None => state.as_ref().map_or(hold, |s| s.holds(face)),
+                Some(wet) => wet.holds(world, [cell, toe], face),
+                None => state.as_ref().map_or(hold, |s| s.holds(world, [cell, toe], face)),
             };
             let need = top - surface - hold;
             if need > SETTLE {

@@ -68,3 +68,42 @@ fn a_spade_moves_the_ground_and_loses_none_of_it() {
     assert!(site.spare() == 0.0 && site.balanced());
     assert!(high(&site, bank) > flat + 0.05, "{}", high(&site, bank) - flat);
 }
+
+/// The sand's pit under saturated ground takes in water through its walls while the clay's and the loam's have next to none, and draws the
+/// table down beside it. Its pump, which could move 12 L/s, takes the pit down; the others find too little to draw. A save holds
+/// the water under the ground and goes on the same.
+#[test]
+fn water_comes_up_in_a_pit_until_it_is_pumped() {
+    let mut site = bench(Wetness::Saturated);
+    site.set_weather(Weather::default());
+    for _ in 0..240 * 30 {
+        let _ = site.step();
+    }
+    let deep = |site: &Site| {
+        [0, 1, 2].map(|n| {
+            let (ground, cell) = (site.terrain().world(), CellPos::new(PIT + SIZE.0 / 2, row(n)));
+            f64::from(ground.patch(PatchKey::of(cell)).and_then(|p| p.puddle_nm(cell)).unwrap()) * 1e-9
+        })
+    };
+    let table = |site: &Site, n: i64| {
+        let beside = CellPos::new(PIT + SIZE.0 + 4, row(n));
+        site.wells().unwrap().ground().table(beside).value()
+    };
+    let filled = deep(&site);
+    println!("{filled:?} m deep, tables {:?}", [0, 1, 2].map(|n| table(&site, n)));
+    assert!((0.04..0.2).contains(&filled[0]) && filled[1] < 0.01 && filled[2] < 0.01, "{filled:?}");
+    assert!(table(&site, 0) < -0.4 && table(&site, 2) > -0.305);
+    site.pump();
+    let _ = site.step();
+    let mut twin = bench(Wetness::Saturated);
+    twin.load(&site.save().unwrap()).unwrap();
+    for _ in 0..240 * 5 {
+        let _ = site.step();
+        let _ = twin.step();
+    }
+    assert_eq!(site.hash(), twin.hash());
+    let gone = [0, 1, 2].map(|n| site.wells().unwrap().pumps()[n].gone().value());
+    println!("{:?} m deep, {gone:?} m³ pumped", deep(&site));
+    assert!((0.05..0.06).contains(&gone[0]) && gone[1] + gone[2] == 0.0, "{gone:?}");
+    assert!(deep(&site)[0] < filled[0]);
+}

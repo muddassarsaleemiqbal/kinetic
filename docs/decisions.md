@@ -25506,3 +25506,18 @@ A rail network could keep what lies on its heads (§649) and the wheels scrubbed
 - The balance is taken on the dry face's own plane. The plane the water makes worst is a little flatter and would take a few per cent more.
 - A dry crack takes nothing off: a cut fresh from a bucket has not cracked, and the ground keeps no age.
 - A crack's push on a shoring plate, and on a slip under a load beside the cut, is not counted.
+
+## 756. Ground has water in it, and a pit dug into it fills (`terrain.md` §10.2 Q3, `air-water-hydro.md` §2.4 item 4)
+
+The design gave dug basins to seepage and a placed pump. The terrain had a water table's height that nothing set, and what drained out of the topsoil was gone.
+
+- **The water** (`kn_water_surface::Aquifer`): Boussinesq's equation, Dupuit's level flow through the terrain's own layers, on metre cells over the drainage's 52 m site, stepped each second. A steady table is Dupuit's parabola to 1e-9 m, and a ditch takes in what Edelman's solution gives to 1.5 %. The land past the site keeps its table.
+- **Conductivity** is twice Rawls's Green and Ampt value (his own rule), gravel's 1 cm/s from Freeze and Cherry's table. What drains is the pores less the field capacity.
+- **Joined to the terrain** (`kn_couple_terrain::Groundwater`): the topsoil drains into it, a cell whose lowest ground lies under the table lets it out there, and the drainage gathers it. A pool feeds the ground where it stands over the table.
+- The water in soil dug from under the table goes with the soil: a new pit does not fill at a stroke.
+- **Walls:** under the table the pores are full, so sand's damp hold and clay's strength go with it. Water that seeps out of a face takes `r_u = γ_w h_w / (γ H)` off its friction (Bishop and Morgenstern 1960): sand stands at about half its slope, and a pit full to the table is held as a dry one is.
+- **A pump** (`Sump`) draws from what stands round its strainer and sucks air when that runs out.
+- The rain bench (terrain lab, 7) has all of it: its moist ground's table is 30 cm over the pits' floors, its saturated ground's 70. `P` starts the pumps.
+  In half a minute the sand's pit, its walls running in, has up to 12 cm in it and the clay's 4 mm of ditch water; its pump then takes 11.5 L/s.
+- **Left:** no water table over a map (a site is given one height), no capillary fringe, no uplift on a pit's floor, no flow down through a clay bed into sand under it.
+- **Faces were slow:** each cell of wet ground sought the height it could stand to by 124 trials. It now asks first whether it stands as it is, one trial, and seeks only where it falls. The ground comes out the same to the bit.

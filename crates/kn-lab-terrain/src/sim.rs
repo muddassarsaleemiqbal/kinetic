@@ -143,6 +143,9 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         lab.wet = lab.wet.next();
         lab.rebuild = true;
     }
+    if keys.just_pressed(KeyCode::KeyP) {
+        lab.site.pump();
+    }
     lab.spade = match (keys.pressed(KeyCode::KeyX), keys.pressed(KeyCode::KeyC)) {
         (true, false) => Some(Spade::Dig),
         (false, true) => Some(Spade::Lay),
