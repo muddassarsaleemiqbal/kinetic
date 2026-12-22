@@ -15,6 +15,7 @@ mod lift;
 mod motor;
 mod pump;
 mod relief;
+mod seal;
 
 /// A strut's bore, rod and stroke, m.
 const STRUT: (f64, f64, f64) = (0.12, 0.08, 0.3);

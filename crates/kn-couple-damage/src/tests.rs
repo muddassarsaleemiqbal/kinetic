@@ -4,6 +4,7 @@ mod brake;
 mod hose;
 mod pin;
 mod relay;
+mod rust;
 mod welds;
 mod workshop;
 

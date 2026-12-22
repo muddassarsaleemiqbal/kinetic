@@ -12,7 +12,9 @@
 //! 5. [`Bucket::pour`] lets soil go as parcels in flight from the lip at the lip's own velocity.
 //!
 //! A stroke is one pass through the ground: it starts when the lip first meets the bank and ends when the lip is
-//! out of it, so each pass finds each cell's depth at its own first contact.
+//! out of it or gone from there, so each pass finds each cell's depth at its own first contact. The cut's depth is the
+//! bank's as it stood before the pass: read as the lip has just cut it, it would fall to nothing across every cell and
+//! spring back at the next, a sawtooth no soil has and half of Reece's draft.
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, JointError, World};
@@ -23,7 +25,7 @@ use kn_terrain_world::{CELL, CellPos, UNIT};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
 
 use crate::cutter::{f64_of, forward, under_bank, whole};
-use crate::{Cutter, Load};
+use crate::{Cutter, Load, Teeth};
 
 /// Below this speed the lip is taken as still: its cut has no direction to resist.
 const STILL: f64 = 1e-6;
@@ -44,6 +46,9 @@ pub struct Bucket {
     before: Option<[DVec3; 2]>,
     /// Commits made, for their order.
     sub: u32,
+    /// Its teeth, where they wear.
+    #[serde(default)]
+    teeth: Option<Teeth>,
 }
 
 impl Bucket {
@@ -63,7 +68,7 @@ impl Bucket {
         let lip = (ends[0] + ends[1]) * 0.5;
         let cutter = Cutter::new(world, body, lip, forward(ends))?;
         let load = Load::new(body, floor.0, floor.1, floor.2).ok_or(JointError::NoSuchBody)?;
-        Ok(Self { id, cutter, load, stroke: Stroke::new(CELL), ends, rake, before: None, sub: 0 })
+        Ok(Self { id, cutter, load, stroke: Stroke::new(CELL), ends, rake, before: None, sub: 0, teeth: None })
     }
 
     /// Its number in the terrain's commits.
@@ -84,6 +89,17 @@ impl Bucket {
         &self.cutter
     }
 
+    /// Fits it with `teeth`, or with an edge that never blunts for `None` (as built).
+    pub const fn set_teeth(&mut self, teeth: Option<Teeth>) {
+        self.teeth = teeth;
+    }
+
+    /// Its teeth, where it has some that wear.
+    #[must_use]
+    pub const fn teeth(&self) -> Option<&Teeth> {
+        self.teeth.as_ref()
+    }
+
     /// The lip's two ends now, world.
     fn ends_now(&self, world: &World) -> Option<[DVec3; 2]> {
         let pose = world.pose(self.load.body())?;
@@ -101,7 +117,7 @@ impl Bucket {
 
     /// The cut half a step ahead of the lip, and its forward direction; `None` where the lip is out of the bank or
     /// not advancing.
-    fn cut_ahead(&self, world: &World, ground: &kn_terrain_world::World) -> Option<(Cut, DVec3)> {
+    fn cut_ahead(&mut self, world: &World, ground: &kn_terrain_world::World) -> Option<(Cut, DVec3)> {
         let ahead = self.cutter.ahead(world)?;
         let [a, b] = self.ends_now(world)?;
         let (v, w) = world.velocity(self.load.body())?;
@@ -113,8 +129,9 @@ impl Bucket {
             return None;
         }
         let cell = CellPos::under(Meters::new(ahead.x), Meters::new(ahead.z));
-        let top = f64_of(ground.solid_units(cell)) * UNIT.value();
-        let depth = top - ahead.y;
+        // The bank as it stood before this pass: the lip lowers its own cell as it crosses it (`terrain.md` §9 risk 3).
+        let stood = ground.solid_units(cell) + self.stroke.removed(CellIndex { x: cell.x, z: cell.z });
+        let depth = f64_of(stood) * UNIT.value() - ahead.y;
         if depth.is_nan() || depth <= 0.0 {
             return None;
         }
@@ -122,7 +139,7 @@ impl Bucket {
         let soil = kind.params();
         let density = soil.bank_density.value();
         let gravity = world.settings().gravity.length();
-        let found = cut(&Tool {
+        let tool = Tool {
             rake: self.rake,
             depth: Meters::new(depth),
             width: Meters::new((b - a).length()),
@@ -135,7 +152,11 @@ impl Bucket {
             surcharge: Pascals::new(0.0),
             density: KilogramsPerCubicMeter::new(density),
             speed: MetersPerSecond::new(speed),
-        })?;
+        };
+        let mut found = cut(&tool)?;
+        if let Some(teeth) = &mut self.teeth {
+            found = teeth.bite((&tool, kind), self.cutter.draft(world), world.settings().step, found);
+        }
         Some((found, ahead_of))
     }
 

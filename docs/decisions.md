@@ -22066,6 +22066,8 @@ ground under its jet, where a real one spreads above it. Propellers' slipstreams
 
 ## 566. Tyres that burst, and rims a kerb bends (`tyres.md` §2.6, §3.1–3.2, `damage-wear-impacts.md` §6) (2026-12-22)
 
+## 579. Tyres that burst, and rims a kerb bends (`tyres.md` §2.6, §3.1–3.2, `damage-wear-impacts.md` §6) (2026-12-22)
+
 **Context.** A living tyre heated, wore and leaked, and could be run on no air at 240 km/h for ever; a wheel driven into a kerb came
 down on its rim and was as good as new after.
 
@@ -22088,3 +22090,36 @@ swings 4.1 kN once a turn. A 30 mm kerb does nothing.
 sizes of the rent and the bite. **Corrected:** `tyres.md` §3.2 said a 50 mm² cut empties a car tyre in under a second; by its own
 orifice law it takes 6 s to lose two thirds.
 **Left.** A thrown tread as bodies; a bent suspension arm's toe (the members' own bends are, §529).
+
+## 580. A digging lip meets the whole of the ground's draft (`terrain.md` §4.1, §4.2, §9 risk 3) (2026-12-22)
+
+**Found.** `Bucket` and `Blade` read the bank's height at the lip's own cell, which the lip lowers as it crosses it. So Reece's draft fell
+to nothing across every 0.125 m cell and sprang back at the next: a 1 m lip 0.4 m deep in clay did 14.1 kJ of digging a metre against the
+28.9 kN the equation gives. And a stroke never forgot a cell: a blade going down a lane a second time, deeper, cut nothing there, and the
+stroke grew with every metre.
+
+**Decision.** The depth is the bank's as it stood before the pass, `solid + Stroke::removed`, as the tine already had it (§148). A stroke
+forgets a cell once the lip is more than another cell's width from it, so coming back is another pass, at the depth it then finds.
+
+**Effect.** The same lip now does 28.9 kJ a metre, within 0.01 %. Diggers and dozers pull about twice as hard as they did while cutting.
+
+## 581. Worn parts act on what they are part of (`damage-wear-wear-faults.md` §2.4, §2.5, §2.8, §3.2) (2026-12-22)
+
+**Context.** `kn-wear` and `kn-corrosion` counted a tooth's, a piston seal's and a plate's wear, and nothing read it.
+
+**Decision.**
+- **Teeth** (`kn_couple_terrain::Teeth`, on a bucket, blade or tine by `set_teeth`): worn by what the bank held the lip with over the way it
+  went (Rabinowicz), and bearing on the ground with their radius: Terzaghi's capacity `q` for a strip that wide at the tip's depth, on a
+  quarter of a circle, `H = q r w (1 + tan δ)` and `q r w (1 − tan δ)` up (`kn_terrain_tool::tip`). In loam and clay at 0.3 m, five
+  100 mm teeth on a 1.2 m bucket pull 35 to 52 % harder at 18 to 25 mm of radius, the design's 35 to 60 %; in dry gravel, whose own cut
+  is light, they double the pull.
+- **Rust** (`kn_couple_damage::{RustedMember, RustedPipe}`): a joint's member is given the section it has left every 0.05 mm and breaks when
+  there is none; a steel pipe bursts at Barlow's pressure for its wall. A bare brake pipe in road salt (CX) holds a 150 bar stop for 2.9 years.
+- **Seals** (`kn_wear::Seal`, `kn_couple_damage::WornSeals`): worn by Archard's law through their squeeze, then a gap all round: the
+  piston's an orifice from chamber to chamber, the rod's one to the ground.
+
+**The design corrected on the seal.** It says a worn piston seal lets a boom drift down. That is so only where the rod end can drain. With
+both ports shut the load sinks until the chambers stand at one pressure, `W / A_rod`, and stays: two tonnes on a 100/56 mm ram sink 24 mm
+and stand at 79.6 bar. With the rod end open to tank a gap of 20 µm lets them down at 37 mm/s.
+
+**Estimates:** how much of each soil wears steel (gravel 0.9 and loam 0.15 are the design's, the rest between them by their sand).

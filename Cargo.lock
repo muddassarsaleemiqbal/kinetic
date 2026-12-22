@@ -3660,6 +3660,7 @@ dependencies = [
 name = "kn-couple-damage"
 version = "0.1.0"
 dependencies = [
+ "kn-corrosion",
  "kn-fatigue",
  "kn-fault",
  "kn-math",
@@ -3782,6 +3783,7 @@ dependencies = [
  "kn-terrain-world",
  "kn-units",
  "kn-water-surface",
+ "kn-wear",
  "libm",
  "serde",
 ]
@@ -4607,6 +4609,7 @@ dependencies = [
 name = "kn-terrain-tool"
 version = "0.1.0"
 dependencies = [
+ "kn-terrain-soil",
  "kn-units",
  "libm",
  "serde",

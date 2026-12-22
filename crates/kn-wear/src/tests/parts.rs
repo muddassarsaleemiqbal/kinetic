@@ -1,8 +1,8 @@
-//! WR-08 and WR-11: contacts and clutches against hand values.
+//! WR-08 and WR-11: contacts, clutches and seals against hand values.
 
-use kn_units::{Amps, Joules, Kelvin, Meters, Newtons};
+use kn_units::{Amps, Joules, Kelvin, Meters, Newtons, Pascals};
 
-use crate::{Clutch, Contact, Cover, Load};
+use crate::{Clutch, Contact, Cover, Load, Seal};
 
 fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
     (actual / expected - 1.0).abs() <= tolerance
@@ -58,4 +58,23 @@ fn wr_11_a_clutch_wears_by_slip_energy_and_slips_when_oiled() {
     let mut abused = new;
     abused.slip(Joules::new(60e3), Kelvin::from_celsius(350.0).unwrap_or(Kelvin::STANDARD_AMBIENT));
     assert!(abused.glazed() && close(abused.friction_now(), 0.21, 1e-9));
+}
+
+/// A 100 mm piston seal with 0.3 mm of squeeze, 2 MPa of preload and 10⁻¹⁵ m²/N, stroking a metre under 250 bar: 27 nm a
+/// stroke, so its squeeze is gone after 11,111 strokes and 10 µm of gap, 3.14 mm² all round, is open 370 on. On a pitted
+/// rod, thirty times as harsh, it is gone after 371.
+#[test]
+fn a_seal_wears_through_its_squeeze_before_it_leaks() {
+    let new = Seal::new(Meters::new(0.1), Meters::new(3e-4), Pascals::new(2e6), 1e-15);
+    let strokes = |mut seal: Seal, n: u32| {
+        for _ in 0..n {
+            seal.slide(Pascals::new(25e6), Meters::new(1.0));
+        }
+        seal.leak().value()
+    };
+    assert!(strokes(new, 11_111) == 0.0 && strokes(new, 11_112) > 0.0);
+    assert!(close(strokes(new, 11_481), core::f64::consts::PI * 0.1 * 9.987e-6, 1e-9));
+    let mut pitted = new;
+    pitted.grit = 30.0;
+    assert!(strokes(pitted, 370) == 0.0 && strokes(pitted, 371) > 0.0);
 }

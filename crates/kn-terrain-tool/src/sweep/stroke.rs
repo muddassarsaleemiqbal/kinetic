@@ -5,6 +5,10 @@
 //! the cell, in whole height units, so each step removes the new whole units of `F D₀` and nothing is lost to
 //! rounding or depends on the step size (`terrain.md` §4.2 A: "cut `f_area ×` the remaining depth each step" leaves
 //! `e⁻¹` behind).
+//!
+//! A cell the lip has left by more than another cell's width is forgotten: a lip that comes back over it is on another
+//! pass and cuts what stands there then, at the depth it then has, and a stroke that runs for hours holds no more than
+//! the cells about its lip.
 
 use kn_units::Meters;
 
@@ -18,6 +22,10 @@ pub struct CellIndex {
     /// South.
     pub z: i64,
 }
+
+/// How far a cell's centre may be from the lip and the cell still be of its pass, in cells: half a cell's diagonal, and
+/// one more cell for a lip that trembles on a cell's edge.
+const NEAR: f64 = 1.0 + core::f64::consts::FRAC_1_SQRT_2;
 
 /// One cell's part in the stroke.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -85,10 +93,13 @@ impl Stroke {
             }
         }
         out.sort_by_key(|(k, _)| *k);
+        let (a, b, near) = (m(to[0]), m(to[1]), NEAR * self.cell);
+        let centre = |k: i64| (f64_of(k) + 0.5) * self.cell;
+        self.touched.retain(|(at, _)| apart([centre(at.x), centre(at.z)], a, b) <= near);
         out
     }
 
-    /// The height units this stroke has taken from `at` so far: the bank stood that much higher there before it.
+    /// The height units this pass has taken from `at` so far: the bank stood that much higher there before it.
     #[must_use]
     pub fn removed(&self, at: CellIndex) -> i64 {
         self.touched
@@ -97,6 +108,14 @@ impl Stroke {
             .and_then(|i| self.touched.get(i))
             .map_or(0, |(_, s)| s.removed)
     }
+}
+
+/// The distance from `p` to the segment from `a` to `b`.
+fn apart(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let [along, off] = [[b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]];
+    let long = along[0] * along[0] + along[1] * along[1];
+    let t = if long > 0.0 { ((off[0] * along[0] + off[1] * along[1]) / long).clamp(0.0, 1.0) } else { 0.0 };
+    libm::hypot(off[0] - t * along[0], off[1] - t * along[1])
 }
 
 fn bounds(poly: &[[f64; 2]; 4]) -> ([f64; 2], [f64; 2]) {

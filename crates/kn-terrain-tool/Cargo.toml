@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+kn-terrain-soil.workspace = true
 kn-units.workspace = true
 libm.workspace = true
 serde.workspace = true

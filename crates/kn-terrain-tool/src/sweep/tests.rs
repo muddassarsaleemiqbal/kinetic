@@ -1,6 +1,6 @@
 use kn_units::Meters;
 
-use super::stroke::Stroke;
+use super::stroke::{CellIndex, Stroke};
 
 /// Cuts a 1 m lip 0.2 m deep (5,000 units of 40 µm) over a 1 m stroke heading 30° off the grid in `steps` 240 Hz
 /// steps; returns the volume cut, m³.
@@ -39,4 +39,34 @@ fn a_stroke_cuts_its_swept_volume_at_any_speed() {
     // And the same whatever the step: whole-unit rounding only.
     let spread = cuts.iter().fold(0.0f64, |m, c| m.max((c - cuts[0]).abs()));
     assert!(spread < 1e-3 * exact, "{cuts:?}");
+}
+
+/// A lip that goes out, comes back and goes out again 0.1 m deeper cuts each pass to its own depth: the ground under it
+/// ends at the lower one, where a stroke that remembered its first pass over a cell would cut nothing on the second; and
+/// it holds only the cells about its lip.
+#[test]
+fn a_second_pass_cuts_to_its_own_depth() {
+    let m = Meters::new;
+    let mut s = Stroke::new(m(0.125));
+    let mut ground = std::collections::BTreeMap::<i64, i64>::new();
+    let mut pass = |lip: i64, from: f64, to: f64| {
+        for k in 0..960 {
+            let at = |k: i32| {
+                let x = from + (to - from) * f64::from(k) / 960.0;
+                [[m(x), m(0.0)], [m(x), m(1.0)]]
+            };
+            let depth = |c: CellIndex| ground.get(&(c.x * 1000 + c.z)).copied().unwrap_or(0) - lip;
+            for (c, n) in s.sweep(at(k), at(k + 1), depth) {
+                *ground.entry(c.x * 1000 + c.z).or_insert(0) -= n;
+            }
+        }
+    };
+    pass(-2_500, 0.0, 4.0);
+    // Raised, and back past where it began.
+    pass(100, 4.0, -1.0);
+    pass(100, -1.0, 0.0);
+    pass(-5_000, 0.0, 4.0);
+    assert!(ground.range(0..).count() == 32 * 8 && ground.range(..0).all(|(_, &g)| g == 0));
+    assert!(ground.range(0..).map(|(_, g)| g).all(|g| (-5_000..=-4_998).contains(g)), "{ground:?}");
+    assert!(s.removed(CellIndex { x: 0, z: 0 }) == 0 && s.removed(CellIndex { x: 31, z: 0 }) >= 2_498);
 }

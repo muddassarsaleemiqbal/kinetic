@@ -8,6 +8,7 @@
 //! - [`brake_fluid`]: glycol brake fluid taking up water and boiling lower (FMVSS 116).
 //! - [`hose`]: hoses ageing, fatiguing under pressure spikes, weeping and bursting.
 //! - [`filter`]: liquid and air filters loading with dirt until they restrict or bypass.
+//! - [`seal`]: a cylinder's seals wearing through their squeeze until oil passes them.
 //! - [`contact`]: switching contacts eroding by Holm's arc law and welding on inrush.
 //! - [`clutch`]: dry clutches wearing from slip energy, their bite point moving.
 //! - [`oil`]: sump oil oxidising, shearing thin and carrying soot.
@@ -24,6 +25,7 @@ pub mod filter;
 pub mod hose;
 pub mod insulation;
 pub mod oil;
+pub mod seal;
 
 pub use bearing::{Bearing, BearingStage};
 pub use brake::Pad;
@@ -36,6 +38,7 @@ pub use filter::{Filter, Pass};
 pub use hose::{Elastomer, Hose};
 pub use insulation::Insulation;
 pub use oil::Oil;
+pub use seal::Seal;
 
 #[cfg(test)]
 mod tests;

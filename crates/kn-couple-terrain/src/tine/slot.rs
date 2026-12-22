@@ -27,8 +27,8 @@ use kn_terrain_tool::{CellIndex, Cut, PloughBody, Stroke, Tool, cut, plough, rip
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, PascalsPerMeter, Radians};
 
-use crate::Cutter;
 use crate::cutter::{centre, f64_of, forward, whole};
+use crate::{Cutter, Teeth};
 
 /// Below this speed the tine is taken as still.
 const STILL: f64 = 1e-6;
@@ -73,6 +73,9 @@ pub struct Tine {
     /// The cells soil was laid on, in order, each with how long until it is ground, s.
     resting: Vec<(CellPos, f64)>,
     sub: u32,
+    /// Its teeth, where they wear.
+    #[serde(default)]
+    teeth: Option<Teeth>,
 }
 
 impl Tine {
@@ -103,6 +106,7 @@ impl Tine {
             from: Vec::new(),
             resting: Vec::new(),
             sub: 0,
+            teeth: None,
         })
     }
 
@@ -130,6 +134,17 @@ impl Tine {
         &self.cut
     }
 
+    /// Fits it with `teeth`, or with an edge that never blunts for `None` (as built).
+    pub const fn set_teeth(&mut self, teeth: Option<Teeth>) {
+        self.teeth = teeth;
+    }
+
+    /// Its teeth, where it has some that wear.
+    #[must_use]
+    pub const fn teeth(&self) -> Option<&Teeth> {
+        self.teeth.as_ref()
+    }
+
     fn ends_now(&self, world: &World) -> Option<[DVec3; 2]> {
         let pose = world.pose(self.body)?;
         Some([pose.transform_point(self.ends[0]), pose.transform_point(self.ends[1])])
@@ -146,7 +161,7 @@ impl Tine {
 
     /// The failure load for the coming step as a cut (draft and vertical); `None` where the tine is still or out of
     /// the bank.
-    fn force(&self, world: &World, ground: &Ground) -> Option<Cut> {
+    fn force(&mut self, world: &World, ground: &Ground) -> Option<Cut> {
         let [a, b] = self.ends_now(world)?;
         let (v, w) = world.velocity(self.body)?;
         let centre = world.pose(self.body)?.position;
@@ -184,12 +199,12 @@ impl Tine {
             Throw::InPlace => rip(&tool).map(|r| (r.draft, r.vertical))?,
             Throw::Turned { turn, .. } => plough(&PloughBody { share: tool, turn }).map(|p| (p.draft, p.vertical))?,
         };
-        (draft.value() > 0.0).then(|| Cut {
-            plane: cut(&tool).map_or(Radians::new(0.0), |c| c.plane),
-            force: draft,
-            draft,
-            vertical,
-        })
+        let plane = cut(&tool).map_or(Radians::new(0.0), |c| c.plane);
+        let mut found = Cut { plane, force: draft, draft, vertical };
+        if let Some(teeth) = &mut self.teeth {
+            found = teeth.bite((&tool, kind), self.cutter.draft(world), world.settings().step, found);
+        }
+        (found.draft.value() > 0.0).then_some(found)
     }
 
     /// Phase 3: the lip's cuts, the cells it broke forgetting their load, the soil cut last step laid back, and what

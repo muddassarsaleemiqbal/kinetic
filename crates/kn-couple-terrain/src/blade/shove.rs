@@ -23,12 +23,12 @@ use kn_terrain_soil::{Ledger, SoilKind, TICK};
 use kn_terrain_tool::{CellIndex, Cut, Pile, Stroke, Tool, blade, cut};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{
-    Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, Pascals, PascalsPerMeter,
-    Radians, SquareMeters,
+    Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, Newtons, Pascals,
+    PascalsPerMeter, Radians, SquareMeters,
 };
 
-use crate::Cutter;
 use crate::cutter::{centre, f64_of, forward, whole};
+use crate::{Cutter, Teeth};
 
 /// Below this speed the blade is taken as still.
 const STILL: f64 = 1e-6;
@@ -53,6 +53,12 @@ pub struct Blade {
     /// The pile's push found for the coming step, N.
     push: f64,
     sub: u32,
+    /// The draft the edge alone was set for the last step, as a share of the blade's: what of the row wears it.
+    #[serde(default)]
+    share: f64,
+    /// Its teeth, where they wear.
+    #[serde(default)]
+    teeth: Option<Teeth>,
 }
 
 impl Blade {
@@ -82,6 +88,8 @@ impl Blade {
             cut: Ledger::default(),
             push: 0.0,
             sub: 0,
+            share: 0.0,
+            teeth: None,
         })
     }
 
@@ -107,6 +115,17 @@ impl Blade {
     #[must_use]
     pub const fn held(&self) -> &Ledger {
         &self.cut
+    }
+
+    /// Fits it with `teeth`, or with an edge that never blunts for `None` (as built).
+    pub const fn set_teeth(&mut self, teeth: Option<Teeth>) {
+        self.teeth = teeth;
+    }
+
+    /// Its teeth, where it has some that wear.
+    #[must_use]
+    pub const fn teeth(&self) -> Option<&Teeth> {
+        self.teeth.as_ref()
     }
 
     fn ends_now(&self, world: &World) -> Option<[DVec3; 2]> {
@@ -140,13 +159,16 @@ impl Blade {
         let pile = pile(ground, [a, b], 2.0 * self.height, g);
         let edge = self.cutter.ahead(world)?;
         let cell = CellPos::under(Meters::new(edge.x), Meters::new(edge.z));
-        let depth = f64_of(ground.solid_units(cell)) * UNIT.value() - edge.y;
+        // The bank as it stood before this pass: the edge lowers its own cell as it crosses it (`terrain.md` §9 risk 3).
+        let stood = ground.solid_units(cell) + self.stroke.removed(CellIndex { x: cell.x, z: cell.z });
+        let depth = f64_of(stood) * UNIT.value() - edge.y;
         // Over the ground, it is the snow lying on it that the edge cuts.
         let cover = ground.snow(cell);
         let covered = depth <= 0.0 && depth + cover.depth().value() > 0.0;
         let depth = if covered { depth + cover.depth().value() } else { depth };
         let under = ground.kind_at(cell, whole(edge.y / UNIT.value())).unwrap_or(SoilKind::Loam);
-        let soil = if covered { SoilKind::Snow } else { under }.params();
+        let kind = if covered { SoilKind::Snow } else { under };
+        let soil = kind.params();
         let density = if covered { cover.density().value() } else { soil.bank_density.value() };
         let surcharge = if pile.base.value() > 0.0 { pile.mass.value() * g / pile.base.value() } else { 0.0 };
         let tool = Tool {
@@ -173,12 +195,17 @@ impl Blade {
             }
         };
         self.push = push;
-        (draft > 0.0).then(|| Cut {
-            plane: cut(&tool).map_or(Radians::new(0.0), |c| c.plane),
-            force: kn_units::Newtons::new(draft),
-            draft: kn_units::Newtons::new(draft),
-            vertical: kn_units::Newtons::new(vertical),
-        })
+        let plane = cut(&tool).map_or(Radians::new(0.0), |c| c.plane);
+        let mut found =
+            Cut { plane, force: Newtons::new(draft), draft: Newtons::new(draft), vertical: Newtons::new(vertical) };
+        // The pile leans on the mouldboard: only the rest of what the blade is held with wears its edge.
+        let worn = Newtons::new(self.cutter.draft(world).value() * self.share);
+        if let Some(teeth) = &mut self.teeth {
+            found = teeth.bite((&tool, kind), worn, world.settings().step, found);
+        }
+        let draft = found.draft.value();
+        self.share = if draft > 0.0 { 1.0 - push / draft } else { 0.0 };
+        (draft > 0.0).then_some(found)
     }
 
     /// Phase 3: the edge's cuts, the pile shoved ahead of the face, and the bank cut last step dropped there.

@@ -1,5 +1,7 @@
+use kn_terrain_soil::SoilKind;
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
 
+use super::tip::tip;
 use super::wedge::{Tool, cut, cut_factors};
 
 fn deg(d: f64) -> Radians {
@@ -123,4 +125,50 @@ fn speed_adds_draft_and_rakes_past_100_degrees_are_not_cuts() {
     assert!(fast > slow, "{fast} vs {slow}");
     tool.rake = deg(101.0);
     assert!(cut(&tool).is_none());
+}
+
+/// WR-09's other half: a 20 t excavator's bucket, 1.2 m wide with five 100 mm teeth, its face at 45°, 0.3 m deep in
+/// `soil`.
+fn bucket(soil: SoilKind) -> Tool {
+    let p = soil.params();
+    Tool {
+        rake: deg(45.0),
+        depth: Meters::new(0.3),
+        width: Meters::new(1.2),
+        cohesion: p.cohesion,
+        friction: p.friction,
+        tool_friction: p.steel_friction,
+        adhesion: p.adhesion,
+        unit_weight: PascalsPerMeter::new(p.bank_density.value() * 9.81),
+        density: p.bank_density,
+        ..wall(0.0, 0.0, 0.0)
+    }
+}
+
+/// The design's 35 to 60 % more on worn teeth (`damage-wear-wear-faults.md` §2.8) is what the bearing of their tips
+/// gives in loam and in clay, from 18 mm of radius to 25; sharp ones add 4 %. A dry gravel's own cut is light, with
+/// nothing but friction to it, and there a blunt tooth doubles the pull. By hand in loam at 25 mm: the strip bears
+/// 214.0 kPa, over 25 mm by 0.5 m, and `1 + tan 15°` of it is draft, `1 − tan 15°` lifts.
+#[test]
+fn blunt_teeth_pull_harder_and_ride_up() {
+    let blunt = |soil, r: f64| tip(&bucket(soil), Meters::new(r), Meters::new(0.5));
+    let share = |soil, r: f64| blunt(soil, r)[0].value() / cut(&bucket(soil)).unwrap().draft.value();
+    for soil in [SoilKind::Loam, SoilKind::Clay] {
+        assert!(share(soil, 0.018) >= 0.35 && share(soil, 0.025) <= 0.6 && share(soil, 0.002) < 0.05, "{soil:?}");
+    }
+    assert!(share(SoilKind::Gravel, 0.02) > 1.0);
+    let [draft, vertical] = blunt(SoilKind::Loam, 0.025).map(kn_units::Newtons::value);
+    let steel = libm::tan(15f64.to_radians());
+    let bears = draft / (1.0 + steel) / (0.025 * 0.5);
+    assert!((bears - 214_021.0).abs() < 50.0, "{bears} Pa");
+    assert!((vertical + draft * (1.0 - steel) / (1.0 + steel)).abs() < 1e-9 * draft);
+    let whole =
+        cut(&bucket(SoilKind::Loam)).unwrap().with_tip(&bucket(SoilKind::Loam), Meters::new(0.025), Meters::new(0.5));
+    assert!(
+        (whole.draft.value() / cut(&bucket(SoilKind::Loam)).unwrap().draft.value()
+            - 1.0
+            - share(SoilKind::Loam, 0.025))
+        .abs()
+            < 1e-12
+    );
 }

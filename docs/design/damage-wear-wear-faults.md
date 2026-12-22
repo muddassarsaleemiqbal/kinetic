@@ -175,6 +175,9 @@ flexible `hose` tracks an **elastomer ageing index** $A_{\text{el}} \in [0, 1]$ 
    - **Internal bypass leaks** (worn hydraulic cylinder piston seal, worn pump clearances, worn rotary union): opens
      a cross-port `Orifice` between cap and rod chambers (or pump pressure and tank return), causing **boom drift
      downward under load** and sluggish hydraulic speed — diagnosable with `test_gauge_kit` flow & pressure testers!
+     **Built** (`docs/decisions.md` §581): `kn_wear::Seal`, `kn_couple_damage::WornSeals`. The drift needs the rod end to
+     drain (a spool open to tank in the middle, a relief); with both ports shut the load sinks only until both chambers
+     stand at `W / A_rod`, and holds.
    - **Catastrophic hose burst:** When $p > p_{\text{burst,res}}(A_{\text{el}})$, `A_leak` jumps instantly to
      $0.5 \, A_{\text{bore}}$, spraying a high-pressure oil mist jet (and triggering a placed hose-burst valve if fitted!).
 
@@ -242,6 +245,9 @@ fraction `PatchSample.abrasiveness` from [`terrain.md` §4](terrain.md#4-tools-i
   (`r_worn = 18–25 mm`), the Terzaghi tip-bearing footprint widens proportionally, increasing plunging/cutting resistance
   by **35–60%** (`terrain.md` §4.1) and visibly shortening the tooth/cutting-edge mesh! Striking embedded bedrock at
   high impact force (`F_imp > F_tooth_u`) snaps an individual tooth off its adapter!
+- **Built** (`docs/decisions.md` §581): `kn_couple_terrain::Teeth` on a bucket, blade or tine, its radius bearing on the
+  ground by `kn_terrain_tool::tip`: 35 to 52 % more draft in loam and clay from 18 to 25 mm, twice the draft in dry gravel.
+  A tooth snapped off by rock is not built.
 
 ### 2.9 Electrical contacts, brushes and insulation ageing
 
@@ -373,7 +379,8 @@ until chipped; a zinc coat at zinc's own ISO 9223 rate, with the steel untouched
 the anode of a galvanic pair wet with salt (C5, CX). A live `tick` and `advance_calendar(elapsed, segments)` with one
 class a segment give the same wall, WR-10 and WR-14 within 1e-6. Zinc has its own ISO 9224 exponent, B = 0.813
 (`decisions.md` §443).
-Section thinning, seized fasteners and surface dirt are the coupling's (`kn-couple-damage`).
+Section thinning and rusted pipes are the coupling's (`kn_couple_damage::{RustedMember, RustedPipe}`, `decisions.md` §581);
+seized fasteners and surface dirt are not built.
 
 ---
 

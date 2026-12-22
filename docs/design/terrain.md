@@ -556,6 +556,9 @@ rakes), so the tests cover edge minima.
   (heel bearing, §4.2 A), not a cut. No FEE is evaluated for `α > 100°`.
 - **Depth varies across the lip** on an uneven face. `P` is summed over the lip's cell strips, each with its own depth:
   the `γ d²` term is nonlinear, so the mean depth underestimates the force.
+- **A blunt lip bears on the ground too** (`decisions.md` §581): the wedge is a knife's. A tip of radius `r` over `w_t` of the
+  width adds `q r w_t (1 + tan δ)` of draft and `q r w_t (1 − tan δ)` of lift, `q` Terzaghi's capacity for a strip `r` wide at
+  the tip's depth (`kn_terrain_tool::tip`; teeth that wear, `kn_couple_terrain::Teeth`).
 - **Sloped ground ahead.** Where the bank ahead is not level, as on a trench face, use the sloped-surface form of the
   FEE (Wagner 2025, arXiv 2505.19330, derives it for a blade in sloped terrain; verify the derivation before use).
 
