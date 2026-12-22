@@ -250,3 +250,19 @@ fn a_chain_wears_longer_in_its_pins() {
     let stuck = seized_roller(Newtons::new(14e3), m(0.07), m(0.18)).value();
     assert!(close(stuck, 0.35 * 14e3 * 0.07 / 0.18, 1e-12));
 }
+
+/// An excavator's sprocket, 23 teeth met by every second one: a new chain bears at `90° − ½ (140° − 90° / 11.5)`, and five
+/// teeth pass `(sin(α + φ) / sin φ)⁵ − 1` times the slack run's tension. Worn 3 % it bears steeper and passes under half
+/// of that; worn past the tips it passes nothing.
+#[test]
+fn a_worn_chain_climbs_its_sprockets_teeth() {
+    let Some(s) = Sprocket::new(23, 2, 0.19, 0.06) else { panic!("the bush fits") };
+    let phi = f64::to_radians(90.0 - 0.5 * (140.0 - 90.0 / 11.5));
+    assert!((s.pressure(0.0).unwrap_or(0.0) - phi).abs() < 1e-9);
+    let alpha = 2.0 * PI / 11.5;
+    let hand = libm::pow(libm::sin(alpha + phi) / libm::sin(phi), 5.0) - 1.0;
+    assert!((s.passes(0.0, 5) - hand).abs() < 1e-9 * hand && (30.0..50.0).contains(&hand), "{hand}");
+    let worn = s.passes(0.03, 5);
+    assert!(worn < 0.6 * hand && worn > 0.3 * hand, "{worn} of {hand}");
+    assert!(s.passes(s.tip() / s.radius - 1.0, 5).abs() < 1e-12);
+}

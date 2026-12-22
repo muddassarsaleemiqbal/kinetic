@@ -4,7 +4,7 @@ use kn_couple_traction::Guides;
 use kn_math::DVec3;
 use kn_track::detrack::Guide;
 use kn_track::rubber::Cords;
-use kn_track::running::{Recoil, Undercarriage, open_belt_length};
+use kn_track::running::{Recoil, Sprocket, Undercarriage, open_belt_length};
 use kn_track::shoe::Plate;
 use kn_units::{Meters, Newtons, NewtonsPerMeter, Radians, SquareMeters};
 
@@ -19,6 +19,9 @@ const GUIDE: Guide =
 /// The adjuster's cylinder, m across, and how far its idler stands out when it is set, m.
 const BORE: f64 = 0.10;
 const OUT: f64 = 0.05;
+
+/// A bush's diameter for its chain's pitch: 60 mm at 190 mm.
+const BUSH: f64 = 0.31;
 
 /// The chain's weight a metre with its shoes, N/m, and its recoil spring: `kn_track::running`'s tests' for the
 /// excavator's 20 t class; the dozer's heavier chain and spring by its weight.
@@ -60,7 +63,11 @@ pub(super) fn guides(spec: &Spec, chain: Chain) -> Option<Guides> {
             stroke: Meters::new(0.12),
         },
     };
-    Guides::new(gear, GUIDE, Meters::new(SET))
+    // As many teeth as the pitch goes round it by halves, an odd number, so that a bush meets every second one.
+    let round = core::f64::consts::PI / libm::asin(0.5 * pitch / spec.radius);
+    let teeth = (7_u32..64).step_by(2).find(|&t| 0.5 * f64::from(t) >= round - 0.5)?;
+    let sprocket = Sprocket::new(teeth, 2, pitch, BUSH * pitch)?;
+    Some(Guides::new(gear, GUIDE, Meters::new(SET))?.on_teeth(sprocket))
 }
 
 /// A 16 t farm tractor on rubber belts: a box for its body, each belt 635 mm (25 in) wide on 2.5 m of ground with 50 mm

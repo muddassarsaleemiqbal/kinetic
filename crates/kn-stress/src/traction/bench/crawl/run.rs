@@ -200,6 +200,7 @@ impl Crawl {
         }
         for (k, g) in self.guides.iter().enumerate() {
             self.tracks.drum(k, g.drum());
+            self.tracks.teeth(k, g.teeth());
         }
         self.tracks.prepare(&mut self.world, self.terrain.world());
         self.world.step();

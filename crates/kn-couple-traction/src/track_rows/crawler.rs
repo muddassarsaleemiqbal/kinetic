@@ -126,6 +126,9 @@ pub struct Track {
     /// The drum that drives it by friction; `None` for a sprocket's teeth.
     #[serde(default)]
     pub(super) drum: Option<Drum>,
+    /// The most its sprocket's teeth pull it with before it skips over them, N; `None` where they never let go.
+    #[serde(default)]
+    pub(super) teeth: Option<f64>,
     /// The belt's speed over the frame over the last step, forward positive.
     pub(super) speed: f64,
     /// The ground run's tension, where the belt is links between its rollers ([`Track::on_links`]); `None` for a belt
@@ -181,6 +184,7 @@ impl Track {
             brake: 0.0,
             drag: 0.0,
             drum: None,
+            teeth: None,
             speed: 0.0,
             links: None,
             turn: 1.0,
@@ -250,11 +254,24 @@ impl Track {
         self.drum = drum;
     }
 
-    /// Whether its band slipped on its drum over the last step: the ground pushed it as hard as the drum passes.
+    /// The most its chain takes from its sprocket's teeth from the next step on ([`super::Guides::teeth`]): pulled harder, it
+    /// skips over them. `None` for teeth that never let go.
+    pub fn set_teeth(&mut self, most: Option<Newtons>) {
+        self.teeth = most.map(|n| n.value().max(0.0));
+    }
+
+    /// The most what drives it passes to it: its drum or its sprocket's teeth.
+    pub(super) fn passes(&self) -> Option<f64> {
+        let drum = self.drum.map(|d| d.limit().value());
+        [drum, self.teeth].into_iter().flatten().reduce(f64::min)
+    }
+
+    /// Whether its band slipped on its drum, or its chain skipped on its teeth, over the last step: the ground pushed it as
+    /// hard as they pass.
     #[must_use]
     pub fn slips(&self) -> bool {
         let push: f64 = self.stations.iter().map(|s| s.state.force[0]).sum();
-        self.drum.is_some_and(|d| push.abs() >= 0.999 * d.limit().value())
+        self.passes().is_some_and(|most| push.abs() >= 0.999 * most)
     }
 
     /// Sets what its worn running gear drags on the belt from the next step on ([`super::Guides::drag`]), over the sound

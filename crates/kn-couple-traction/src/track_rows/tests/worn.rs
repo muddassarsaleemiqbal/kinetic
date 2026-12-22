@@ -5,7 +5,7 @@ use core::f64::consts::{FRAC_PI_3, PI, TAU};
 
 use kn_physics::Drive;
 use kn_track::detrack::Guide;
-use kn_track::running::{Joint, Recoil, Seal, Undercarriage, WORN_OUT, bekker_internal};
+use kn_track::running::{Joint, Recoil, Seal, Sprocket, Undercarriage, WORN_OUT, bekker_internal};
 use kn_units::{
     CubicMeters, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons, NewtonsPerMeter, Radians,
     SquareMeters,
@@ -16,10 +16,15 @@ use crate::{Guides, Plane, Wearing};
 
 /// The test crawler's side: fifty links of 0.19 m on 0.35 m wheels, its rollers 0.18 m on 70 mm shafts.
 fn guides() -> Guides {
+    linked(50.0)
+}
+
+/// [`guides`] with a chain of `links`.
+fn linked(links: f64) -> Guides {
     let m = Meters::new;
     let gear = Undercarriage {
         cords: None,
-        chain: m(50.0 * 0.19),
+        chain: m(links * 0.19),
         sprocket: m(RADIUS),
         idler: m(RADIUS),
         centres: m(RUN),
@@ -119,4 +124,35 @@ fn a_worn_chain_hangs_slack_until_it_is_greased_up() {
     // Half the thrust that got the crawler going came on top of the chain's own tension.
     let own = g.settled().tension.value();
     assert!(tension > own && tension < own + 0.5 * MASS * 1.5, "{tension} on {own}");
+}
+
+/// The crawler stands on a 24° slope with its sprockets locked, its chains, a link too long, let out until they hang 200 mm: 40 kN a side on
+/// teeth whose slack run pulls `w l² / 8 δ = 2.2 kN`. On new chains five teeth pass 33 times that, and it stands; worn
+/// 3 %, bearing higher on the teeth, less than the slope asks, and it slides down with its chains skipping round.
+#[test]
+fn a_slack_worn_chain_skips_on_its_sprocket() {
+    let slope = 24.0_f64.to_radians();
+    let asked = 0.5 * MASS * 9.806_65 * slope.sin();
+    let slides = |worn: f64| {
+        let mut g = linked(51.0).on_teeth(Sprocket::new(23, 2, 0.19, 0.06).unwrap());
+        g.wear_to(worn, Seal::Greased);
+        while g.sag().value() < 0.2 {
+            g.bleed(CubicMeters::new(1e-6));
+        }
+        let most = g.teeth().unwrap();
+        let mut c = crawler(Radians::new(slope));
+        c.brake(1.0e6);
+        for t in &mut c.tracks {
+            t.set_teeth(Some(most));
+        }
+        for _ in 0..480 {
+            c.step(&Plane::slope(Radians::new(slope)));
+        }
+        (most.value(), c.world.velocity(c.frame).unwrap().0.length(), c.tracks.iter().all(crate::Track::slips))
+    };
+    let ((new, still, held), (worn, slid, skips)) = (slides(0.0), slides(0.03));
+    eprintln!("the slope asks {asked:.0} N; new teeth pass {new:.0} ({still:.4} m/s), worn {worn:.0} ({slid:.2} m/s)");
+    assert!(new > 1.5 * asked && still < 1e-3 && !held);
+    let hand = 2.0 * (9.806_65 * slope.sin() - 2.0 * worn / MASS);
+    assert!(worn < asked && skips && (slid - hand).abs() < 0.1 * hand, "{slid} for {hand}");
 }

@@ -232,11 +232,11 @@ impl Track {
 }
 
 impl Track {
-    /// A station's along row under `load`, held to its share of what a friction drum passes to the band ([`super::Drum`]).
+    /// A station's along row under `load`, held to its share of what drives the track passes to it ([`Track::passes`]).
     fn driven(&self, along: ExternalKind, load: f64) -> ExternalKind {
-        let Some(drum) = self.drum else { return along };
+        let Some(passes) = self.passes() else { return along };
         let carried: f64 = self.stations.iter().map(|s| s.state.load).sum();
-        let most = if carried > 0.0 { drum.limit().value() * load / carried } else { 0.0 };
+        let most = if carried > 0.0 { passes * load / carried } else { 0.0 };
         match along {
             ExternalKind::Series { stiffness, damping, deflection, tread, drift, cap } => {
                 ExternalKind::Series { stiffness, damping, deflection, tread, drift, cap: cap.min(most) }

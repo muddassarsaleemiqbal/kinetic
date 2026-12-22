@@ -13,7 +13,7 @@ use kn_physics::{
 use kn_terrain::Commit;
 use kn_terrain_world::{CellPos, MacroMap, UNIT, World as Ground};
 use kn_track::shoe::Plate;
-use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons};
 
 use crate::terrain::dozer::f64_of;
 
@@ -173,6 +173,13 @@ impl Undercarriage {
     pub fn drum(&mut self, side: usize, drum: Option<Drum>) {
         if let Some(track) = self.tracks.get_mut(side) {
             track.track_mut().set_drum(drum);
+        }
+    }
+
+    /// The most track `side`'s chain takes from its sprocket's teeth from the next step on before it skips.
+    pub fn teeth(&mut self, side: usize, most: Option<Newtons>) {
+        if let Some(track) = self.tracks.get_mut(side) {
+            track.track_mut().set_teeth(most);
         }
     }
 

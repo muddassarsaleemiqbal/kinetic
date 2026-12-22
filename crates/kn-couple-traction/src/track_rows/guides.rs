@@ -19,12 +19,13 @@ use kn_math::DVec3;
 use kn_physics::World;
 use kn_terrain_soil::{SoilKind, sticks};
 use kn_track::detrack::{Climb, Guide, held_on, wrap_load};
-use kn_track::running::{Joint, Seal, Settled, Undercarriage, WORN_OUT, bridged, caked, sag, seized_roller};
+use kn_track::running::{Joint, Seal, Settled, Sprocket, Undercarriage, WORN_OUT, bridged, caked, sag, seized_roller};
 use kn_units::{CubicMeters, Meters, MetersPerSecond, NewtonMeters, Newtons, Radians};
 
 use super::Track;
 
 mod banded;
+mod teeth;
 
 use banded::Belt;
 
@@ -115,6 +116,7 @@ pub struct Guides {
     sticky: bool,
     worn: Option<Worn>,
     belt: Belt,
+    teeth: Option<Sprocket>,
 }
 
 impl Guides {
@@ -148,6 +150,7 @@ impl Guides {
             sticky: false,
             worn: None,
             belt: Belt::default(),
+            teeth: None,
         })
     }
 

@@ -88,7 +88,7 @@ Open-belt taut length:     L_taut(C) = 2 C + π (r_s + r_i) + (r_s − r_i)² / 
   1. `L_chain` lengthens, increasing top-run sag until the player pumps grease into the adjuster;
   2. Bushings ride higher up the sprocket tooth flanks (`k_climb ≈ 1.2`), accelerating tooth "hooking" wear, raising
      meshing friction losses, and eventually causing tooth skipping under heavy blade/drawbar push!
-  *As built* (`decisions.md` §650): the first of the two, with the drag of dry joints and seized rollers (§3.3).
+  *As built* (`decisions.md` §650): the first of the two, with the drag of dry joints and seized rollers (§3.3). Skipping: §683, `Sprocket::passes`.
 
 ### 3.2 Grease adjuster, recoil spring and span tensions
 

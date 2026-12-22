@@ -24515,3 +24515,13 @@ pull, `T₀ ± F / 2`, where a chain's slack run keeps its tension.
 
 Also: a battery is linear within a step again. Its resistance follows its charge and which way its current ran at the last step's end;
 reading the way at each evaluation made it nonlinear to solvers that take it for linear.
+## 683. A slack, worn chain skips on its sprocket (`kn-track` `running/mesh.rs`, `kn-couple-traction` `guides/teeth.rs`; `tracks.md` §3.1) (2026-12-22)
+
+A track's sprocket pulled it with any force, however slack and worn the chain (§650's "Not built"). Now each tooth it is wrapped on takes its
+share by the pressure angle where the bush bears on ISO 606's flank, `T_{k+1} = T_k sin φ / sin(α + φ)` (Binder 1956), so the teeth pass
+the slack run's tension some thirty times over. A chain worn `ε` longer seats `ε` further out, where the flank is steeper, and passes half as
+much at 3 %; past the tips it passes nothing. `Guides::teeth` gives the most to `Track::set_teeth`, which caps the ground's pull as a drum's does.
+
+- **No friction on the flanks**, on the safe side: with it a tooth holds more.
+- A chain set as its maker asks does not skip even worn out; it takes a slack one too, as `tracks.md` has it under a heavy push.
+- **Not built:** the knock of each skipped tooth, and the sprocket's own wear.

@@ -10,6 +10,13 @@
 //! past it a bush is free. A crawler's sprocket often has an odd number of teeth and meets the chain with every second
 //! one, so that each wears half as fast.
 //!
+//! **Skipping.** Each tooth a chain is wrapped on takes a part of its pull. With the bush pressed on the flank at the
+//! pressure angle `φ` from its links' line, and the links on a tooth's two sides `α` apart, the three forces balance at
+//! `T_{k+1} = T_k sin φ / sin(α + φ)` (R. C. Binder, *Mechanics of the Roller Chain Drive*, 1956; no friction, on the
+//! safe side), so after `n` teeth the chain comes off as tight as its slack run hangs, and with less slack tension than
+//! that it climbs over the tips. A chain worn `ε` longer seats on a circle `ε` larger, higher on the flank where `φ` is
+//! steeper, and holds less; past the tips it does not hold at all.
+//!
 //! **Wheel.** An idler or a roller is a tread, a circle the links' rails roll on, between two flanges. A flange's face
 //! leans out from the tread at the flange angle `δ` to the wheel's axis (Wickens, *Fundamentals of Rail Vehicle
 //! Dynamics*, 2003, §2.3, the same conical flange as a railway wheel's), its foot the guides' clearance from the rail, and
@@ -77,6 +84,32 @@ impl Sprocket {
     #[must_use]
     pub fn tip(&self) -> f64 {
         self.radius + 0.5 * ((1.0 - 1.6 / f64::from(self.teeth.max(2))) * self.spacing() - self.bush)
+    }
+
+    /// The pressure angle of a bush on a chain worn `wear` longer: from the line across its gullet to the flank's normal
+    /// where it bears. `None` past the teeth's tips.
+    #[must_use]
+    pub fn pressure(&self, wear: f64) -> Option<f64> {
+        let out = self.radius * (1.0 + wear.max(0.0));
+        if out >= self.tip() {
+            return None;
+        }
+        let half = 0.5 * (140.0 - 90.0 / self.round()).to_radians();
+        let flank = 0.12 * self.bush * (self.round() + 2.0);
+        let from = flank + 0.505 * self.bush;
+        // The flank's own middle stands this far out over the pitch circle's; the bush rides round it.
+        let middle = self.radius - from * libm::cos(half);
+        Some(libm::asin(((out - middle) / from).clamp(-1.0, 1.0)))
+    }
+
+    /// How many times its slack run's tension a chain worn `wear` longer passes to it, wrapped on `wrapped` teeth, before
+    /// it climbs over them and skips.
+    #[must_use]
+    pub fn passes(&self, wear: f64, wrapped: u32) -> f64 {
+        let Some(phi) = self.pressure(wear) else { return 0.0 };
+        let between = 2.0 * PI / self.round();
+        let tooth = libm::sin(between + phi) / libm::sin(phi);
+        (libm::pow(tooth, f64::from(wrapped)) - 1.0).max(0.0)
     }
 
     /// The gullet whose middle, at `k` steps round from the sprocket's own x axis, is nearest the bush centred at `at`
