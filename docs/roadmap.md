@@ -74,7 +74,9 @@ A step is done only when all of these hold (`PLAN.md` §9, §13, §17; `consiste
 5. its lab is played clean by the agent player (`PLAN.md` §13.2, §13.3), whose verdict is the sign-off when the owner
    is away, except where a step names the owner's sign-off (look, sound, feel, the slice);
 6. `just ci` stays under 2 minutes, and every automated run is silent with a scratch home;
-7. the clean room holds: every model cites public sources, and nothing comes from another game.
+7. the clean room holds: every model cites public sources, and nothing comes from another game;
+8. from 2.08 on, every mechanical part it lets a player see really works: it turns, slides, runs or bends as its physics
+   does, checked by the moving test (CK-11, `design/look-stability.md` §4.4; `PLAN.md` §14.2, owner, 2026-12-22).
 
 A budget is never loosened to pass; only the owner changes one (`PLAN.md` §17.1).
 

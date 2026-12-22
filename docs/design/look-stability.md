@@ -144,6 +144,7 @@ CK-5 have a few small unit tests of their own arithmetic, which do.
 | **CK-8** | **The culling twin** | Draw a frame normally and with all culling off | Identical, but for a stray pixel where two surfaces cross: they are drawn in another order |
 | **CK-9** | **Bad numbers** | Count non-finite values per pass on the GPU | 0 |
 | **CK-10** | **The far twin** | Draw the same scene at the origin and moved 60 km away, by whole steps of the anchor's grid | Identical, but for a stray pixel: 60 km out a place is rounded at 7 pm |
+| **CK-11** | **The moving test** | Every mechanical motion the solver holds against what is drawn of it, from inside and in two pictures a known number of frames apart (§4.4) | Each seen mover moves as its physics does; none stands still, and none moves on its own |
 
 ### 4.1 The flicker test, now, on every lab (step 1.43)
 
@@ -231,6 +232,34 @@ One lab bench holds every classic trigger in one view, so that a new pass meets 
 lines, chrome bolts, a striped road seen edge-on, a wall the sun grazes, a screen in a bezel, two panes with smoke
 between, a wheel at speed, a dented panel, a hose being bent, leaves in wind, lamps at 1 km, a terrain ring boundary.
 Each new kind of surface or effect adds its own trigger there in the same change that adds it.
+
+### 4.4 The moving test, CK-11 (`PLAN.md` §14.2, §14.5; owner, 2026-12-22)
+
+Two pictures alone cannot say that everything moves: a part nobody listed is not missed, and a smooth shaft, or a gear turned
+by a whole tooth between them, looks the same still. So the list comes from the solver, and the pictures only confirm it.
+
+1. **The list is the physics' own.** Each frame the run lists every motion the solver holds: bodies that turn or slide against
+   what carries them, joint angles and rates, crank angle and valve lift, belt, chain, track and rope travel, drum turns, rods,
+   spools and plungers, clutch plates, springs, hoses and shafts that wind up, bend or stretch, rotors, propellers, fans,
+   impellers and turbines, motor and alternator rotors, brake shoes, pedals and levers. A machine family adds its kinds
+   in the change that adds it, and a kind of motion with no drawer named for it fails the run.
+2. **From inside, every one of them.** Between two frames each mover's drawn part has moved by what its physics did: within 0.1° or
+   0.1 mm, or 1 % of the motion where that is more. It fails a mover with nothing drawn where a person would see it (in the
+   cutaway for what is inside), one that stands still or lags, one that runs backwards or at another ratio, and any drawn part
+   that moves with no mover behind it. The motion must be seen, not only be in the numbers: the part has a mark, a tooth,
+   a spoke or a lump off its axis at least two pixels wide at the distance the part is looked at.
+3. **In the pictures, one of each kind.** From the turntable or the bench, two pictures `N` frames apart, `N` chosen from the solver's
+   rate so that the part turns between an eighth and three eighths of its own repeat (a tooth, a blade, a link), slowed by
+   the simulation's clock where one frame is more than that. The part's patch must differ from itself, and match itself
+   turned back by the solver's amount to within a pixel.
+4. **At rest too.** With the machine stopped, stalled, declutched or its belt off, nothing past the break moves.
+5. **Far off.** At each level of detail a part drawn wide enough to see it move (its mark two pixels wide) still passes; past that it
+   may be merged.
+6. **It must be able to fail.** The flicker lab gets a bench with one of each planted: a shaft that stands still, a gear at the wrong
+   ratio, a belt that runs with its engine stopped, a smooth roller with nothing to see it turn by. The run fails if any is missed.
+
+What it needs from the renderer is one hook: which mover each moving mesh stands for. It comes with 2.08a, runs on the labs'
+machines from 2.09, on every family from 2.10, and on every machine in the world from Phase 3.
 
 ---
 

@@ -238,7 +238,8 @@ workshop light, beside its references.
   - materials read right in all three lights (rubber is not plastic, cast is not machined);
   - consistent with its neighbours in the lineup (bevel scale, fastener size, colour);
   - no shimmer, sparkle, z-fighting or LOD pop (the detectors of `rendering.md` §3.6 run on the turntable capture);
-  - moving parts move at the solver's values (two frames a known number of steps apart, plan 14.5).
+  - moving parts move at the solver's values, and none stands still (the moving test, CK-11, `look-stability.md` §4.4; plan
+    14.5).
 - **Who signs:** the agent player reviews every family and files what fails (§14); the owner reviews the lineup and the
   beauty shots at each gate (plan 21.4). A family is not done until it looks right.
 

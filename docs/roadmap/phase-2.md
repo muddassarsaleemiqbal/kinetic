@@ -97,7 +97,8 @@ draws on their segments; the body designer (2e) before the machine families (2f)
   culling, dithered LOD, sky coupling, CSM with PCSS and contact shadows, TAA, AgX, exposure and bloom;
   `kn-visual-check` and `just beauty`; `--lab render`.
 - **Implements:** `rendering.md` §7 (Phase 2), `rendering-lighting.md`, `rendering-materials-geometry.md`.
-- **Done when:** `--lab render` clean; the still and motion checks green; GPU within `rendering.md` §3.4's rows.
+- **Done when:** `--lab render` clean; the still and motion checks green; the moving test's hook and its bench of planted
+  faults (CK-11, `look-stability.md` §4.4) in with 2.08a, each fault found; GPU within `rendering.md` §3.4's rows.
 - **In four parts** ([`look-and-sound.md`](look-and-sound.md) §3): 2.08a frame, depth and the torture bench; 2.08b
   surfaces and geometry; 2.08c sun, lamps and shadow; 2.08d the picture. Each lands with `just flicker` clean.
 - **Size:** L, **8–14 agent-days**. **Owner can try:** `--lab render`: materials, lights and times of day side by side.
@@ -109,7 +110,9 @@ draws on their segments; the body designer (2e) before the machine families (2f)
   frosted glass by default, dark smoked as a setting, `PLAN.md` §25), the Electrical and Fluids lenses, hover read-outs
   in both layers, slow motion, the agent player's flow checks; the networks lab moved onto it. Replaces the prototype
   (see the master's deletions table).
-- **Done when:** FV-01 to FV-14 green; BS-11 at budget (sign-off at the Phase 2 gate).
+- **Done when:** FV-01 to FV-14 green; CK-11 clean on every machine of the machines, networks and physics labs, whole and
+  as glass: every shaft, gear, belt, chain, fan, pump, motor, rod and spool seen working; BS-11 at budget (sign-off at
+  the Phase 2 gate).
 - **Size:** L, **4–7 agent-days**. **Owner can try:** `--lab networks` with the new flow view; the bench's circuits as
   glass, with current and oil flowing at their real rates.
 
@@ -118,7 +121,8 @@ draws on their segments; the body designer (2e) before the machine families (2f)
 - **Builds:** the `housing`, `involute_gear`, `helix_coil`, `bellows` and `knurl_grip` generators; controls and lamps
   with internal coordinates and ECE photometry; the `visual` label workflow; in the renderer, the §18.4a look for
   cables, hoses, controls and lamps, lamps with light textures driven by their current, the `DeformCage` binding.
-- **Done when:** BLD-09, 10; a turntable review of every family so far, no open `visual` issue.
+- **Done when:** BLD-09, 10; a turntable review of every family so far, no open `visual` issue; CK-11 clean on every gear, coil,
+  bellows, knob, switch and lever they make, which carry a mark, a tooth or a spoke by which their turning shows.
 - **With it, 2.10a the asset door:** the manifest and licence check, surface checks, the first fetched surfaces and
   reference boards (`assets.md`), 1 agent-day.
 - **Size:** M–L, **4–7 agent-days**. **Owner can try:** the lineup: every family so far side by side, close up.
@@ -139,7 +143,10 @@ draws on their segments; the body designer (2e) before the machine families (2f)
 - **Builds:** `engine_piston` and its modules (the diesel Pickup's turbocharger, rail pump, glow plugs, EGR cooler),
   the gearbox and drivetrain families with `gear_pair`, sizing recipes and companions, the Phase 2 sub-assemblies, the
   two-layer part card, the first-hour readout counter.
-- **Done when:** BLD-03, 04, 07, 34–36. **Size:** L, **4–7 agent-days**.
+- **Done when:** BLD-03, 04, 07, 34–36; CK-11 clean on the engine pack and its driveline running, idling, stalled and with the
+  clutch down: crank, rods, pistons, valves, camshaft, timing drive, accessory belt and each pulley on it, fan, pumps,
+  turbocharger, starter, flywheel, clutch, every gearbox shaft and gear, joints, propeller shaft, differential and
+  half-shafts, whole and cut away. **Size:** L, **4–7 agent-days**.
 - **Owner can try:** place an engine pack, bolt a gearbox to it, stretch the engine from four to six cylinders, run it
   on the bench and watch it in the flow view.
 
@@ -150,7 +157,9 @@ draws on their segments; the body designer (2e) before the machine families (2f)
   About 40 arrive with 2.05–2.12; about 140 are left here. Their design sheets and reference boards are written ahead,
   in parallel, as documents (see the master's parallel work).
 - **Done when:** every Phase 2 family passes the validator at its corners and 2,000 random points, looks right beside
-  its references, and is used by the Pickup or the bench set.
+  its references, and is used by the Pickup or the bench set; and every one with a moving part (motors, alternators, pumps,
+  valves, cylinders, winches, chains, belts, brakes, axles, fans) passes CK-11 on the bench, driven by its own physics:
+  a hydraulic cylinder's rod, a valve's spool and a pump's shaft are seen to work, not only their hoses.
 - **Size:** XL, **20–40 agent-days** (about 0.15–0.3 a family). **Owner can try:** the lineup grows family by family.
 - **A conflict to know:** `PLAN.md` §12.5 puts the rail families in Phase 2; the catalogue puts all nine in Phase 5,
   where the train needs them. This roadmap follows the catalogue and asks the owner at CP-2; if §12.5 stands, they join
@@ -234,7 +243,8 @@ draws on their segments; the body designer (2e) before the machine families (2f)
   about 4,090 presets; the validator over the whole catalogue; the genset kit), sharing archives, mod hooks; the
   memory of building with the world loaded measured (`consistency.md` §5 item 6).
 - **Done when:** BLD-11, 24, 41–43 green; B1–B7 within `builder.md` §6.2 (B1 cold load ≤ 8 s, ≤ 4.8 GB); BS-02, BS-07,
-  BS-10, BS-11 at budget; the torture bench and every lab clean on `just flicker` at every tier; the agent player
+  BS-10, BS-11 at budget; the torture bench and every lab clean on `just flicker` at every tier, the moving test (CK-11)
+  with it, on the hand-built pickup too; the agent player
   builds the pickup's chassis, engine, driveline and body by hand; zero open issues on the builder and renderer
   labels. Checkpoint **CP-7**: the owner reviews the shots, the lineup, the body lab and the hand-built pickup (the
   second engine checkpoint).

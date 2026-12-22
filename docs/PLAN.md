@@ -817,6 +817,17 @@ This is a core pillar, built into the core systems from Phase 1, not added later
 - **Fast motion stays readable:**
   - motion blur at real speeds;
   - an optional slow-motion and strobe inspection mode, which slows the simulation's clock, never fakes the motion.
+- **Everything seen works (owner, 2026-12-22).** The owner's words: "any engine, motor and any torque mechanical thing in
+  this whole game if player sees it, it needs to be fully working animated like shafts, belts etc everytihng". So:
+  - no visible mechanical part stands still while its physics turns, slides, bends or runs, and none moves while its physics
+    stands: a stalled engine's fan stops, a slipping belt lags its pulley, a sheared shaft turns on one side of the break only;
+  - no visible part moves by an animation of its own: where a part a player can see has no motion in the physics yet, the
+    physics is built, or the part is not drawn;
+  - it holds for every machine in the game, whoever drives it and wherever it stands: the player's, traffic, work sites,
+    pumps, trains, ships and aircraft. Far off a part may be merged or left out once it is too small to see moving
+    (`docs/design/lod-systems.md`), never drawn still;
+  - a round smooth part carries something by which its turning shows, as real ones do: a keyway, bolt heads, a balance mark,
+    a belt's print, a joint's yoke.
 
 ### 14.3 Flows, seen
 
@@ -894,7 +905,8 @@ still comes from the solvers' own values (14.1): beautiful, never fake.
 - **Phase 2:** every drivetrain and fluid-power family in the catalogue is drawn moving: gears, belts, chains,
   shafts, cutaways.
 - **The agent player checks it:** two screenshots a known number of frames apart must show each moving part turned
-  by its simulated amount, and each flow moved in its simulated direction.
+  by its simulated amount, and each flow moved in its simulated direction. It covers every kind of moving part and fails
+  one that stands still: the moving test, CK-11 (`docs/design/look-stability.md` §4.4; owner, 2026-12-22).
 
 ---
 
