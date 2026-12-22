@@ -58,10 +58,16 @@ pub enum Kind {
     Pile,
     /// I: a 100,000-part vehicle (plan, section 17.1a).
     Vehicle,
+    /// J: a town of 8,300 cables on one AC system (plan, section 17.1a), in the ×100 tier alone.
+    Town,
 }
 
+/// The owner's bar (plan, section 17.1a), ms: the simulation's average frame at the ×100 sizes, and the most any frame
+/// may take, a switch's, a fault's or a breakage's included.
+pub const HUNDRED: (f64, f64) = (8.0, 16.7);
+
 impl Kind {
-    /// Every scene, in the plan's order.
+    /// The gate's scenes, in the plan's order.
     pub const ALL: [Self; 11] = [
         Self::Machine,
         Self::Monster,
@@ -75,6 +81,18 @@ impl Kind {
         Self::Pile,
         Self::Vehicle,
     ];
+
+    /// The ×100 tier (plan, section 17.1a): 100 times the first game's biggest circuits and vehicles, each a scene and the
+    /// scale that is that size. C at 2, as the plan names it, is 21,000 nodes but 4,500 power cables; at 6 it has the
+    /// 12,800 of the plan's row. J is 8,300 cables on one AC system, E at 16 has 8,000 lengths of hose, and I the 100,000 parts.
+    pub const HUNDREDFOLD: [(Self, u32); 5] =
+        [(Self::Harness, 2), (Self::Harness, 6), (Self::Town, 1), (Self::Hydraulics, 16), (Self::Vehicle, 1)];
+
+    /// Whether it is, at `scale`, one of the ×100 tier's.
+    #[must_use]
+    pub fn is_hundredfold(self, scale: u32) -> bool {
+        Self::HUNDREDFOLD.contains(&(self, scale))
+    }
 
     /// Its short name.
     #[must_use]
@@ -91,6 +109,7 @@ impl Kind {
             Self::Collapse => "G-collapse",
             Self::Pile => "H-pile",
             Self::Vehicle => "I-vehicle",
+            Self::Town => "J-town",
         }
     }
 
@@ -110,7 +129,7 @@ impl Kind {
     #[must_use]
     pub fn by_name(name: &str) -> Option<Self> {
         let lower = name.to_ascii_lowercase();
-        Self::ALL.into_iter().find(|k| {
+        Self::ALL.into_iter().chain([Self::Town]).find(|k| {
             let n = k.name().to_ascii_lowercase();
             n == lower || n.split('-').nth(1) == Some(lower.as_str()) || (lower.len() == 1 && n.starts_with(&lower))
         })
@@ -137,7 +156,9 @@ impl Kind {
             Self::Collapse => Budget { worst: None, hitch: Some(33.0), every_frame: true, ..frame(12.0, 0.0) },
             Self::Pile => Budget { per: Per::WorldStep, ..frame(4.0, 8.0) },
             // Section 17.1a: 8 ms a frame for the 100x size, no frame over 16.7 ms on an edit or a part breaking off.
-            Self::Vehicle => Budget { hitch: Some(16.7), every_frame: true, ..frame(8.0, 16.7) },
+            Self::Vehicle | Self::Town => {
+                Budget { hitch: Some(HUNDRED.1), every_frame: true, ..frame(HUNDRED.0, HUNDRED.1) }
+            }
         }
     }
 }
@@ -306,5 +327,6 @@ pub fn build(kind: Kind, scale: u32, seed: u64) -> Box<dyn Scene> {
         Kind::Collapse => Box::new(crate::scenes::collapse::scene(k, seed)),
         Kind::Pile => Box::new(crate::scenes::pile::scene(k)),
         Kind::Vehicle => Box::new(crate::scenes::vehicle::scene(k, seed)),
+        Kind::Town => Box::new(crate::scenes::town::scene(k, seed)),
     }
 }

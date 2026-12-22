@@ -1,7 +1,7 @@
 //! The core stress gate (plan, section 17): the monster scenes, built in code at a scale (1, 2, 4 or 8 times) from
 //! a fixed seed, each timed against its budget.
 //!
-//! - [`Scene`]: a monster scene (A to H of section 17.2), stepped and timed by solver: physics, networks and their
+//! - [`Scene`]: a monster scene (A to I of section 17.2, and the ×100 tier's J), stepped and timed by solver: physics, networks and their
 //!   coupling ([`Split`]). [`Kind::budget`] gives its budget (section 17.3).
 //! - [`Stage`]: a world and the networks coupled to it through their mechanical ports, stepped together.
 //! - [`bench`]: a scene measured against its budget, its memory and its hashes (`just stress`).
@@ -44,7 +44,7 @@ pub use composite::{Composite, Part};
 pub use couple::{Coupled, Grouped};
 pub use hash::Hasher;
 pub use rng::Rng;
-pub use scene::{Budget, Info, Kind, Metrics, Per, Scene, build};
+pub use scene::{Budget, HUNDRED, Info, Kind, Metrics, Per, Scene, build};
 pub use scenes::vehicle::scene_lifted as vehicle_lifted;
 pub use stage::{Split, Stage};
 

@@ -4,7 +4,8 @@
 //!
 //! `just stress` runs every scene at 1, 2, 4 and 8 times; `just stress c 1,2 240 60` runs scene C at 1 and 2 times
 //! for 240 frames, at most 60 s each; `just stress b-fleet 1 10 0 10` runs ten frames of scene B's fleet after ten
-//! to settle, with no cap. By default a run is 600 frames (10 s), at most 180 s, and the determinism check up to 2,400
+//! to settle, with no cap. `just stress hundred` runs the ×100 tier (`Kind::HUNDREDFOLD`), each scene at the scale that is
+//! 100 times the first game's biggest. By default a run is 600 frames (10 s), at most 180 s, and the determinism check up to 2,400
 //! steps: scene A faulted at every step from 4.3 s while a 120-frame window read clean (round 22). A run with a fault
 //! (a tree's motion not integrated, a failed or unconverged network solve) misses its budget; the widest loop joint
 //! gap over the run is printed. Scenes G and I run at least the frames their events need (`Kind::event_frames`). A scale whose estimated memory passes 6 GB is not built; its estimate is
@@ -28,16 +29,20 @@ fn load() -> String {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let pick = args.first().map_or("all", String::as_str);
-    let kinds: Vec<Kind> = if pick == "all" { Kind::ALL.to_vec() } else { Kind::by_name(pick).into_iter().collect() };
-    let scales: Vec<u32> =
-        args.get(1).map_or_else(|| vec![1, 2, 4, 8], |s| s.split(',').filter_map(|x| x.parse().ok()).collect());
+    let given: Option<Vec<u32>> = args.get(1).map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect());
+    let runs: Vec<(Kind, Vec<u32>)> = if pick == "hundred" {
+        Kind::HUNDREDFOLD.map(|(kind, scale)| (kind, vec![scale])).to_vec()
+    } else {
+        let kinds = if pick == "all" { Kind::ALL.to_vec() } else { Kind::by_name(pick).into_iter().collect() };
+        kinds.into_iter().map(|k| (k, given.clone().unwrap_or_else(|| vec![1, 2, 4, 8]))).collect()
+    };
     let frames: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(600);
     let cap: f64 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(180.0);
     let warm: u32 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(0);
     let threads = rayon::current_num_threads();
     println!("load before: {} | threads {threads} | {frames} frames a run after {warm}, at most {cap} s", load());
     let mut all: Vec<(Measure, Vec<kn_stress::bench::Line>)> = Vec::new();
-    for kind in kinds {
+    for (kind, scales) in runs {
         let mut first: Option<Measure> = None;
         let mut stuck = false;
         for &k in &scales {
@@ -70,10 +75,12 @@ fn main() {
             }
             n
         });
-        let (wide, one) = determinism(kind, 1, 1, steps);
+        // At the first scale run: x1, unless only others were asked for.
+        let k = scales.first().copied().unwrap_or(1);
+        let (wide, one) = determinism(kind, k, 1, steps);
         let same = one.as_deref() == Some(wide.as_str());
         println!(
-            "  determinism x1, {steps} steps: {threads} threads {wide}, 1 thread {} {}",
+            "  determinism x{k}, {steps} steps: {threads} threads {wide}, 1 thread {} {}",
             one.unwrap_or_default(),
             if same { "same" } else { "DIFFERENT" }
         );

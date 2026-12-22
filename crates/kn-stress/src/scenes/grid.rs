@@ -19,7 +19,7 @@ use crate::scenes::machine::coupled_world;
 use crate::{Coupled, Stage};
 
 /// 50 Hz, rad/s, and a four-pole generator's rated speed.
-const OMEGA: f64 = 2.0 * core::f64::consts::PI * 50.0;
+pub(crate) const OMEGA: f64 = 2.0 * core::f64::consts::PI * 50.0;
 const SPEED: f64 = OMEGA / 2.0;
 /// Generators at scale 1, feeders each, buses a feeder.
 const GENERATORS: usize = 4;
@@ -46,17 +46,28 @@ pub(crate) struct Grid {
 }
 
 /// `n` new electric nodes.
-fn nodes<const N: usize>(net: &mut Network<Complex>) -> [Node; N] {
+pub(crate) fn nodes<const N: usize>(net: &mut Network<Complex>) -> [Node; N] {
     [(); N].map(|()| net.node(Domain::Electric))
 }
 
-/// One feeder from the low-voltage bus `lv` (a, b, c, earthed neutral): its breakers, buses and loads, and a fault
-/// point at its third bus, 90 m out, where a bolted fault passes the head breaker's magnetic release (at 0.8 km
-/// the cable's loop of 0.34 Ω held it to 585 A).
-fn feeder(
+/// What stands along a feeder: its buses, and the least and most each phase of a bus takes, W.
+#[derive(Clone, Copy)]
+pub(crate) struct Street {
+    pub(crate) buses: usize,
+    pub(crate) load: (f64, f64),
+}
+
+/// Scene D's.
+const STREET: Street = Street { buses: BUSES, load: (500.0, 4000.0) };
+
+/// One feeder from the low-voltage bus `lv` (a, b, c, earthed neutral) along `street`: its breakers, buses and loads,
+/// and a fault point at its third bus, 90 m out, where a bolted fault passes the head breaker's magnetic release (at
+/// 0.8 km the cable's loop of 0.34 Ω held it to 585 A).
+pub(crate) fn feeder(
     net: &mut Network<Complex>,
     rng: &mut Rng,
     lv: [Node; 3],
+    street: Street,
     breakers: &mut Vec<Handle<Breaker>>,
 ) -> Handle<Fault> {
     let (r, l) = (Ohms::new(0.193e-3 * 30.0), Henries::new(0.080e-3 * 30.0 / OMEGA));
@@ -68,8 +79,8 @@ fn feeder(
     breakers.push(net.add(Breaker::moulded_case([a, b, c, ha, hb, hc], Amps::new(250.0), Amps::new(1875.0))));
     let mut at = [ha, hb, hc, Node::REFERENCE];
     let mut fault = None;
-    for k in 0..BUSES {
-        if k == BUSES / 2 {
+    for k in 0..street.buses {
+        if k == street.buses / 2 {
             let [pa, pb, pc, pn] = at;
             let [qa, qb, qc] = nodes(net);
             breakers.push(net.add(Breaker::moulded_case([pa, pb, pc, qa, qb, qc], Amps::new(125.0), Amps::new(937.5))));
@@ -77,7 +88,7 @@ fn feeder(
         }
         let next: [Node; 4] = nodes(net);
         net.add(Line::new(&at, &next, r, l));
-        let power = [(); 3].map(|()| Watts::new(rng.range(500.0, 4000.0)));
+        let power = [(); 3].map(|()| Watts::new(rng.range(street.load.0, street.load.1)));
         net.add(Load::star(next, power, rng.range(0.85, 0.98), phase, OMEGA));
         if k == 2 {
             fault = Some(net.add(Fault::new(next)));
@@ -121,12 +132,23 @@ impl Grid {
             let t = [ha, hb, hc, la, lb, lc, Node::REFERENCE];
             net.add(Transformer::dyn11(t, rating, Volts::new(690.0), Volts::new(400.0), 0.06, 0.01, OMEGA));
             for _ in 0..FEEDERS {
-                faults.push(feeder(net, &mut rng, lv, &mut breakers));
+                faults.push(feeder(net, &mut rng, lv, STREET, &mut breakers));
             }
         }
         stage.ac.push(c);
+        Self::of(stage.ac.len() - 1, generators, breakers, faults, rng)
+    }
+
+    /// The controls of the grid at `stage.ac[net]`: its generators turned, a fault put on one of `faults` every half
+    /// second (drawn from `rng`), and the `breakers` it trips closed again.
+    pub(crate) fn of(
+        net: usize,
+        generators: Vec<Handle<Generator>>,
+        breakers: Vec<Handle<Breaker>>,
+        faults: Vec<Handle<Fault>>,
+        rng: Rng,
+    ) -> Self {
         let opened = vec![None; breakers.len()];
-        let net = stage.ac.len() - 1;
         Self { net, generators, breakers, faults, opened, rng, applied: None, trips: 0, own_faults: true }
     }
 }

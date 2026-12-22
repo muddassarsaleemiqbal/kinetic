@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 
-use crate::scene::{Kind, Per, build};
+use crate::scene::{HUNDRED, Kind, Per, build};
 
 /// One scene at one scale, measured.
 #[derive(Clone, Debug, Default, Serialize)]
@@ -263,6 +263,11 @@ pub fn verdict(kind: Kind, m: &Measure) -> Vec<Line> {
             let w = if b.every_frame { "every frame" } else { "topology hitch" };
             out.push(line(w.to_owned(), v, limit));
         }
+    }
+    // The ×100 tier's bar is a frame's, whatever the scene's own budget measures.
+    if kind.is_hundredfold(m.scale) && b.per != Per::Frame {
+        out.push(line("x100 frame average".to_owned(), m.frame_ms[0], HUNDRED.0));
+        out.push(line("x100 every frame".to_owned(), m.frame_ms[1], HUNDRED.1));
     }
     out
 }

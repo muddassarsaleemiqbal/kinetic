@@ -10,8 +10,8 @@ use crate::report::{Check, Line, Measure, Report, Trip};
 /// The core gate's family.
 pub const FAMILY: Family = Family {
     name: "core",
-    about: "the core gate's scenes A-I: machines, fleets, harnesses, grids, hydraulics, collapse, pile, vehicle",
-    scenes: || Kind::ALL.iter().map(|k| k.name()).collect(),
+    about: "the core gate's scenes A-I: machines, fleets, harnesses, grids, hydraulics, collapse, pile, vehicle; J, the x100 tier's town",
+    scenes: || Kind::ALL.iter().chain(&[Kind::Town]).map(|k| k.name()).collect(),
     find: |s| Kind::by_name(s).map(Kind::name),
     defaults: |_| (600, 0),
     measure: run,
