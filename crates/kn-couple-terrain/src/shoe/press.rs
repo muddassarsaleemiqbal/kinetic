@@ -385,8 +385,10 @@ impl Shoe {
         } else {
             gap
         };
-        // What holds it across: the soil's own strength, or on a pan its hold on steel.
-        let law = self.hold(ground, &found, low, area);
+        // What holds it across: the soil's own strength, or on a pan its hold on steel, over the share of its plate the soil has yielded under to
+        // carry it: steel only lying in its old rut touches it at its crests, by the load over the pressure they yield at (Bowden & Tabor 1950).
+        let touching = if self.pan && load > 0.0 { area * (carried / load).min(1.0) } else { area };
+        let law = self.hold(ground, &found, low, touching);
         let strength = law.1 + carried * law.0;
         // The ground ahead is pressed from its own datum to the hill at the lowest point's depth: each point across the
         // contact to the hill over its own cell.

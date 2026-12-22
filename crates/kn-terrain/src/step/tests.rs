@@ -121,13 +121,13 @@ fn one_tick(kind: SoilKind, weather: Weather) -> (u8, u32) {
 
 #[test]
 fn rain_the_soil_cannot_take_in_stands_as_water() {
-    // 36 mm/h (1e-5 m/s) for one second: 10,000 nm. Clay takes in 1e-7 m/s, 100 nm (terrain.md §3.6); sand takes
-    // in 1e-4 m/s, so all of it, and evaporation of 1e-6 m/s takes 1,000 nm more off the clay.
+    // 36 mm/h (1e-5 m/s) for one second: 10,000 nm. Dry clay draws in 6,343 of them (`weather/ground`); sand all of it, and
+    // evaporation of 1e-6 m/s takes 1,000 nm more off the clay.
     let rain = Weather { rain: MetersPerSecond::new(1e-5), ..Weather::default() };
-    assert_eq!(one_tick(SoilKind::Clay, rain), (0, 9_900));
+    assert_eq!(one_tick(SoilKind::Clay, rain), (0, 3_657));
     assert_eq!(one_tick(SoilKind::Sand, rain), (0, 0));
     let drying = Weather { evaporation: MetersPerSecond::new(1e-6), ..rain };
-    assert_eq!(one_tick(SoilKind::Clay, drying), (0, 8_900));
+    assert_eq!(one_tick(SoilKind::Clay, drying), (0, 2_657));
     // Under the water table the ground saturates and takes in nothing.
     let wet = Weather { water_table: Some(Meters::new(0.5)), ..rain };
     assert_eq!(one_tick(SoilKind::Sand, wet), (255, 10_000));
@@ -204,12 +204,12 @@ fn a_cut_carries_the_bank_to_the_tick_whichever_way_its_commits_arrive() {
 #[test]
 fn a_front_rains_only_on_the_cells_under_it() {
     // A band from 0.5 m to 1.5 m east raining 36 mm/h (1e-5 m/s): cell 5's centre, 0.6875 m east, is under it and
-    // its clay keeps 10,000 - 100 nm (as above); with the band moved to end at 0.5 m, the cell gets nothing.
+    // its clay keeps 3,657 nm (as above); with the band moved to end at 0.5 m, the cell gets nothing.
     let front = |lead| Weather {
         front: Some(Front { lead: Meters::new(lead), width: Meters::new(1.0), rain: MetersPerSecond::new(1e-5) }),
         ..Weather::default()
     };
-    assert_eq!(one_tick(SoilKind::Clay, front(1.5)), (0, 9_900));
+    assert_eq!(one_tick(SoilKind::Clay, front(1.5)), (0, 3_657));
     assert_eq!(one_tick(SoilKind::Clay, front(0.5)), (0, 0));
 }
 
@@ -232,7 +232,7 @@ fn ground_put_away_and_brought_back_ends_as_ground_kept() {
             front: Some(Front {
                 lead: Meters::new(seconds - 2.0),
                 width: Meters::new(3.0),
-                rain: MetersPerSecond::new(1e-5),
+                rain: MetersPerSecond::new(5e-5),
             }),
             ..Weather::default()
         };
@@ -246,9 +246,9 @@ fn ground_put_away_and_brought_back_ends_as_ground_kept() {
     assert!(stowed, "the patch never went away");
     assert_eq!(away.world().stowed_regions(), Vec::new());
     assert_eq!(away, kept);
-    // The front crossed the cell while it was away: more stands than the plain rain left.
+    // The front crossed the cell while it was away: the plain rain alone soaks in whole.
     let p = kept.world().patch(PatchKey::of(cell)).unwrap();
-    assert!(p.puddle_nm(cell).unwrap() > 12 * 1_900);
+    assert!(p.puddle_nm(cell).unwrap() > 0);
 }
 
 /// 200 g of snow thrown up on one cell loses 5 kg/m² of it to a thaw, 78 g off its 0.0156 m², which stand on the

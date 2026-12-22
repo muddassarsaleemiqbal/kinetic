@@ -173,7 +173,7 @@ impl Blade {
         let depth = if covered { depth + cover.depth().value() } else { depth };
         let under = ground.kind_at(cell, whole(edge.y / UNIT.value())).unwrap_or(SoilKind::Loam);
         let kind = if covered { SoilKind::Snow } else { under };
-        let soil = kind.params();
+        let soil = if covered { *kind.params() } else { ground.condition(cell).soil(kind, Meters::new(depth)) };
         let density = if covered { cover.density().value() } else { soil.bank_density.value() };
         let surcharge = if pile.base.value() > 0.0 { pile.mass.value() * g / pile.base.value() } else { 0.0 };
         let tool = Tool {

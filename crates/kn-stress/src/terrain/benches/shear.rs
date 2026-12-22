@@ -14,7 +14,7 @@ use kn_physics::{
 };
 use kn_terrain::Commit;
 use kn_terrain_soil::{Ledger, SoilKind};
-use kn_terrain_world::{GRAVITY, World as Ground};
+use kn_terrain_world::{CellPos, GRAVITY, World as Ground};
 use kn_track::shoe::{Plate, hump, phi};
 use kn_units::{Meters, NewtonMeters};
 
@@ -44,6 +44,8 @@ const GUIDE: f64 = 1e8;
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Shear {
     kind: SoilKind,
+    /// The soil's cohesion, Pa, and `tan φ`, as wet as it lies.
+    strength: [f64; 2],
     body: BodyId,
     track: GroundTrack,
     /// The load, the draw along x, and the guides: across, and about x, y and z.
@@ -68,7 +70,7 @@ impl Shear {
     fn by_hand(&self, pressure: f64, j: f64) -> f64 {
         let soil = self.kind.params();
         let k = soil.shear_modulus;
-        let most = soil.cohesion.value() + pressure * libm::tan(soil.friction.value());
+        let most = self.strength[0] + pressure * self.strength[1];
         let x = j / k.value();
         most * hump(Meters::new(j), k, soil.residual_ratio) * x * phi(x)
     }
@@ -80,6 +82,9 @@ impl Machine for Shear {
         let load = (PRESSURE * PLATE * PLATE * (self.time / LOADED).min(1.0) - self.weight).max(0.0);
         let speed = if self.time > DRAWN && self.gone < FAR { SPEED } else { 0.0 };
         if let Some(pose) = world.pose(self.body) {
+            let cell = CellPos::under(Meters::new(pose.position.x), Meters::new(pose.position.z));
+            let soil = ground.condition(cell).soil(self.kind, Meters::new(PLATE));
+            self.strength = [soil.cohesion.value(), libm::tan(soil.friction.value())];
             let rows = [
                 (DVec3::Y, DVec3::ZERO, -RAM, load),
                 (DVec3::X, DVec3::ZERO, speed, GUIDE),
@@ -193,7 +198,22 @@ pub(super) fn shear(world: &mut World, id: u32, kind: SoilKind, at: [f64; 2]) ->
     ];
     let weight = steel.density.value() * (PLATE * PLATE * THICK + DRUM * DRUM * DRUM) * GRAVITY;
     let (from, time, gone, shear, pressure, mean, steps) = (at[0], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    Some(Shear { kind, body, track, rows, weight, from, time, gone, shear, pressure, mean, steps, log: Vec::new() })
+    Some(Shear {
+        kind,
+        strength: [0.0; 2],
+        body,
+        track,
+        rows,
+        weight,
+        from,
+        time,
+        gone,
+        shear,
+        pressure,
+        mean,
+        steps,
+        log: Vec::new(),
+    })
 }
 
 #[cfg(test)]

@@ -117,7 +117,7 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
 - **Implements:** `terrain.md` §3. **Done when:** `terrain.md` §8's soil cases green (Wong 2008 tables).
 - **Size:** M, **1–3 agent-days**. **Owner can try:** nothing on screen yet.
 - **Status:** done for every case with published data (`decisions.md` §129); the per-soil numbers with no open
-  source yet (unloading slopes, frozen strength, moisture rows for the other kinds) wait in issue #109.
+  source yet (unloading slopes, moisture rows for the other kinds) wait in issue #109; frozen strength is Sayles's (§721).
 
 ### 1.08 [1c.2] The terrain world
 
@@ -128,7 +128,8 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
   and reloads bit-identically; 1 and 10 threads agree.
 - **Size:** M, **2–4 agent-days**. **Owner can try:** nothing on screen yet.
 - **Status:** done (`decisions.md` §130): the ledger stays exact, saves restore exactly, and 1 and 10 threads agree;
-  the moisture tick does only its cited parts, and the rest waits with the soil numbers in issue #109.
+  the weather soaks, drains, dries, freezes and thaws each cell's topsoil, and every contact and tool reads the soil
+  by it (§721).
 
 ### 1.09 [1c.3] Contact patches and tools
 

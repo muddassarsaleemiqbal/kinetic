@@ -5,7 +5,7 @@ use std::io::Read;
 use crate::coord::{BlockKey, PatchKey};
 use crate::fill::Fill;
 use crate::loose::LooseBlock;
-use crate::patch::{FinePatch, PATCH_AREA};
+use crate::patch::{Depths, FinePatch, PATCH_AREA};
 use crate::save::rle::{decode, encode};
 use crate::world::World;
 
@@ -43,6 +43,7 @@ struct PatchDelta {
     fill: Fill,
     compaction: Vec<(u16, u16)>,
     moisture_frost: Vec<(u16, u16)>,
+    depths: Vec<(u16, Depths)>,
     snow_mm: Vec<(u16, u16)>,
     snow_density: Vec<(u16, u8)>,
     puddle_nm: Vec<(u16, u32)>,
@@ -97,6 +98,7 @@ impl World {
                     fill: patch.fill.clone(),
                     compaction: encode(&patch.compaction),
                     moisture_frost: encode(&patch.moisture_frost),
+                    depths: encode(&patch.depths),
                     snow_mm: encode(&patch.snow_mm),
                     snow_density: encode(&patch.snow_density),
                     puddle_nm: encode(&patch.puddle_nm),
@@ -139,6 +141,9 @@ impl World {
             p.fill = d.fill;
             p.compaction = decode(&d.compaction, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.moisture_frost = decode(&d.moisture_frost, PATCH_AREA).ok_or(SaveError::Patch)?;
+            if !d.depths.is_empty() {
+                p.depths = decode(&d.depths, PATCH_AREA).ok_or(SaveError::Patch)?;
+            }
             p.snow_mm = decode(&d.snow_mm, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.snow_density = decode(&d.snow_density, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.puddle_nm = decode(&d.puddle_nm, PATCH_AREA).ok_or(SaveError::Patch)?;

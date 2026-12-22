@@ -7,7 +7,7 @@
 
 use rayon::prelude::*;
 
-use kn_terrain_soil::{SoilKind, buoyant_density, saturated_density, saturated_strength};
+use kn_terrain_soil::{SoilKind, buoyant_density, saturated_density, wet_strength};
 use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, PascalsPerMeter, Radians};
 
 use crate::cave::face::{GRAVITY, stable_height};
@@ -58,7 +58,7 @@ fn holds() -> Holds {
     let mut out = [[[[0.0; 8]; 2]; 3]; 8];
     for (states, kind) in out.iter_mut().zip(SoilKind::ALL) {
         let p = kind.params();
-        let (cohesion, friction) = saturated_strength(kind);
+        let (cohesion, friction) = wet_strength(kind, 1.0);
         let soils = [
             (p.cohesion, p.friction, p.bank_density),
             (cohesion, friction, saturated_density(kind)),

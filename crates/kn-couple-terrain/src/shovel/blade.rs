@@ -165,7 +165,8 @@ impl Shovel {
         }
         // Flat or pointing down, all of it is under.
         let buried = if up.y * self.blade.length.value() > depth { depth / up.y } else { self.blade.length.value() };
-        let soil = ground.kind_at(cell(lip), whole(lip.y / UNIT.value()))?.params();
+        let kind = ground.kind_at(cell(lip), whole(lip.y / UNIT.value()))?;
+        let soil = &ground.condition(cell(lip)).soil(kind, Meters::new(depth));
         let gravity = world.settings().gravity.length();
         let hold = Hold {
             edge: self.edge(soil, gravity, depth),

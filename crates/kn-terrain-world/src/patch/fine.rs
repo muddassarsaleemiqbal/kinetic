@@ -1,5 +1,6 @@
 //! One fine patch.
 
+use super::depths::Depths;
 use super::road::RoadFilm;
 use super::snow::SnowCover;
 use crate::coord::{CellPos, PATCH_CELLS, PatchKey};
@@ -8,6 +9,9 @@ use crate::macro_tile::MacroMap;
 
 /// The deepest standing water a cell holds, in nanometres: 4.29 m, so a flooded pit is a pit full of puddles.
 pub const PUDDLE_MAX_NM: u32 = u32::MAX;
+
+/// A 40 µm unit of height in nanometres.
+const UNIT_NM: i64 = 40_000;
 
 /// Cells in a patch: 32 × 32.
 pub const PATCH_AREA: usize = 1024;
@@ -25,6 +29,8 @@ pub struct FinePatch {
     pub(crate) compaction: Vec<u16>,
     /// Moisture in the high byte, frozen depth in centimetres in the low byte.
     pub(crate) moisture_frost: Vec<u16>,
+    /// What those are too coarse to keep, empty until the weather first wets, dries or freezes the patch.
+    pub(crate) depths: Vec<Depths>,
     /// Snow depth, in millimetres.
     pub(crate) snow_mm: Vec<u16>,
     /// Snow density, `0..=255` for 50..=900 kg/m³.
@@ -67,6 +73,7 @@ impl FinePatch {
             fill: Fill::default(),
             compaction: vec![0; PATCH_AREA],
             moisture_frost,
+            depths: Vec::new(),
             snow_mm: vec![0; PATCH_AREA],
             snow_density: vec![0; PATCH_AREA],
             puddle_nm: vec![0; PATCH_AREA],
@@ -82,11 +89,18 @@ impl FinePatch {
         self.bank.get(cell.in_patch()).copied()
     }
 
-    /// Sets the bank's height at `cell`.
+    /// Sets the bank's height at `cell`. The frost in it stays where it lies: what is dug or pressed off its top brings it nearer, and
+    /// what is laid on buries it.
     pub fn set_bank(&mut self, cell: CellPos, units: i32) {
-        if let Some(b) = self.bank.get_mut(cell.in_patch()) {
-            *b = units;
-        }
+        let i = cell.in_patch();
+        let Some(b) = self.bank.get_mut(i) else { return };
+        let off = i64::from(core::mem::replace(b, units)) - i64::from(units);
+        let Some(d) = self.depths.get(i).copied().filter(|d| d.frozen > 0 && off != 0) else { return };
+        let now = |depth: u32| u32::try_from((i64::from(depth) - off * UNIT_NM).max(0)).unwrap_or(u32::MAX);
+        let frozen = now(d.frozen);
+        let thawed = if frozen > 0 { now(d.thawed) } else { 0 };
+        let (moisture, _) = self.moisture_frost(cell).unwrap_or_default();
+        self.set_ground(cell, moisture, Depths { frozen, thawed, ..d });
     }
 
     /// The macro ground's height at `cell`, in 40 µm units.
@@ -102,6 +116,7 @@ impl FinePatch {
             && self.fill.is_empty()
             && self.strata == made.strata
             && self.moisture_frost == made.moisture_frost
+            && self.depths.iter().all(|&d| d == Depths::default())
             && [&self.compaction, &self.snow_mm].iter().all(|v| v.iter().all(|&x| x == 0))
             && self.snow_density.iter().all(|&x| x == 0)
             && self.puddle_nm.iter().all(|&x| x == 0)
@@ -127,6 +142,23 @@ impl FinePatch {
         if let Some(v) = self.moisture_frost.get_mut(cell.in_patch()) {
             *v = u16::from_be_bytes([moisture, frost_cm]);
         }
+    }
+
+    /// The water and frost in the ground at `cell` more finely than [`Self::moisture_frost`] has them.
+    #[must_use]
+    pub fn depths(&self, cell: CellPos) -> Depths {
+        self.depths.get(cell.in_patch()).copied().unwrap_or_default()
+    }
+
+    /// Sets the water and frost in the ground at `cell`: its moisture byte, and the rest of it, whose frost the frost centimetres then follow.
+    pub fn set_ground(&mut self, cell: CellPos, moisture: u8, depths: Depths) {
+        if self.depths.is_empty() && depths != Depths::default() {
+            self.depths = vec![Depths::default(); PATCH_AREA];
+        }
+        if let Some(d) = self.depths.get_mut(cell.in_patch()) {
+            *d = depths;
+        }
+        self.set_moisture_frost(cell, moisture, depths.frost_cm());
     }
 
     /// The snowpack's depth at `cell`, in millimetres.

@@ -2,7 +2,7 @@
 
 use kn_units::{Kelvin, KilogramsPerCubicMeter, Meters, NewtonsPerMeter, Pascals, Seconds, SquareMeters};
 
-use super::{compacted, frost_advance, mat_capacity, packed_strength, wetted};
+use super::{compacted, frost_advance, mat_capacity, packed_strength, wet_strength, wetted};
 use crate::{SoilKind, TABLE_2_3};
 
 fn row(name: &str, moisture: &str) -> crate::Bekker {
@@ -20,6 +20,9 @@ fn wet_clay_and_loam_reach_wongs_wet_rows() {
     assert!((wet.k_phi / clay.k_phi - wet40.k_phi / dry40.k_phi).abs() < 1e-12);
     assert!((wet.k_c / clay.k_c - wet40.k_c / dry40.k_c).abs() < 1e-12);
     assert!((wet.n - wet40.n).abs() < 1e-12);
+    // Its strength has fallen from its own 28 kPa and 24° to the row's 20.69 kPa and 6°.
+    let (c, phi) = wet_strength(SoilKind::Clay, 0.88);
+    assert!((c.value() - 20_690.0).abs() < 1e-6 && (phi.value().to_degrees() - 6.0).abs() < 1e-9);
     // Loam's reference state is Wong's 15 % row, so at 22 % it is Wong's 22 % row (to the reference's rounding).
     let loam = wetted(SoilKind::Loam, 0.65);
     let l22 = row("Sandy loam", "22 %");

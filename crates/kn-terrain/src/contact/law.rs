@@ -1,6 +1,6 @@
 //! The law a cell's memory of pressure is written and read through (`docs/decisions.md` §161).
 
-use kn_terrain_soil::{Bekker, SoilKind, wetted};
+use kn_terrain_soil::{Bekker, SoilKind};
 use kn_terrain_world::{CELL, CellPos, UNIT, World};
 use kn_units::{Meters, Pascals};
 
@@ -8,7 +8,7 @@ use super::rut::rut_height;
 
 /// The sinkage law of the bank soil at `cell` with its solid surface at `solid` (40 µm units): its fill's kind
 /// there or its strata's under the cell's original surface (`World::kind_at`; the top kind at or over the ground), wetted
-/// to the cell's moisture (`kn_terrain_soil::wetted`). Loose soil over the bank does not count: the memory is the
+/// and frozen as the cell is (`kn_terrain_soil::Condition`). Loose soil over the bank does not count: the memory is the
 /// bank's.
 ///
 /// A cell's memory is a pressure, and the depth it was pressed by is Bekker's sinkage under that pressure,
@@ -20,11 +20,16 @@ use super::rut::rut_height;
 /// through a wet sandy loam's `n = 0.2`, is 17 m).
 #[must_use]
 pub fn bank_law(world: &World, cell: CellPos, solid: i64) -> Bekker {
-    let kind = world
+    let state = world.condition(cell);
+    state.law(bank_kind(world, cell, solid), state.hard())
+}
+
+/// The soil in the bank at `cell` with its solid surface at `solid`, as [`bank_law`] reads it.
+pub(crate) fn bank_kind(world: &World, cell: CellPos, solid: i64) -> SoilKind {
+    world
         .kind_at(cell, solid)
         .or_else(|| world.strata(cell).and_then(|s| s.layers().last().map(|l| l.0)))
-        .unwrap_or(SoilKind::Loam);
-    wetted(kind, f64::from(world.moisture(cell)) / 255.0)
+        .unwrap_or(SoilKind::Loam)
 }
 
 /// How the ground leans at `cell`: the cosine of its slope, by which a depth measured straight down is longer than the
@@ -84,7 +89,7 @@ impl Crossed {
 }
 
 /// The layers of `cell`'s bank between a contact's virgin `datum` and its `floor` (heights, metres), from the top:
-/// each with its own law, wetted to the cell's moisture as [`bank_law`]'s: the soil laid on the cell (`World::fill`),
+/// each with its own law, wetted and frozen as [`bank_law`]'s: the soil laid on the cell (`World::fill`),
 /// then its strata under it. The first layer reaches up without end and the last down without end; the last layer
 /// given is the one the floor lies in, with nothing met of it where the floor lies at the datum.
 ///
@@ -94,7 +99,7 @@ impl Crossed {
 /// surface, 15 cm of snow over loam held a light truck's wheel back as a wall of loam 20 cm high
 /// (`docs/decisions.md` §518).
 pub fn crossed(world: &World, cell: CellPos, datum: f64, floor: f64) -> impl Iterator<Item = Crossed> + '_ {
-    let wet = f64::from(world.moisture(cell)) / 255.0;
+    let state = world.condition(cell);
     let (floor, lean) = (floor.min(datum), lean(world, cell));
     // The soil laid on the native bank first, from its top; then what the native bank has left under it.
     let laid = world.fill(cell);
@@ -110,17 +115,39 @@ pub fn crossed(world: &World, cell: CellPos, datum: f64, floor: f64) -> impl Ite
     });
     let bank = bank.filter(move |&(_, bottom)| laid.is_empty() || bottom < native);
     let count = laid.len() + bank.clone().count();
-    let bare =
-        (count == 0).then_some(Crossed { law: wetted(SoilKind::Loam, wet), top: 0.0, bottom: datum - floor, lean });
+    let bare = (count == 0).then_some(Crossed {
+        law: state.law(SoilKind::Loam, state.hard()),
+        top: 0.0,
+        bottom: datum - floor,
+        lean,
+    });
     let layers = fill.chain(bank).enumerate().scan(f64::INFINITY, move |top, (i, (kind, bottom))| {
         let bottom = if i + 1 == count { f64::NEG_INFINITY } else { rut_height(bottom).value() };
         Some((kind, std::mem::replace(top, bottom), bottom))
     });
+    // Frozen ground is a layer of its own in whichever it lies, reaching up without end where none of it has thawed.
+    let surface = rut_height(world.solid_units(cell)).value();
+    let frost = state.frost().value() > 0.0;
+    let hard = if state.hard() { f64::INFINITY } else { surface - state.thawed.value() };
+    let foot = surface - state.frozen.value();
+    let split = move |(kind, top, bottom): (SoilKind, f64, f64)| {
+        let (high, low) = if frost { (hard.min(top).max(bottom), foot.min(top).max(bottom)) } else { (bottom, bottom) };
+        [(top, high, false), (high, low, true), (low, bottom, false)]
+            .into_iter()
+            .filter(|(from, to, _)| from > to)
+            .map(move |(from, to, frozen)| (kind, from, to, frozen))
+    };
+    let layers = layers.flat_map(split);
     // The layer whose own span holds the floor is the last met; those wholly over the datum or under the floor are not
     // met.
-    let met = layers.filter(move |&(_, top, bottom)| bottom < datum && floor < top).map(move |(kind, top, bottom)| {
-        Crossed { law: wetted(kind, wet), top: (datum - top).max(0.0), bottom: datum - floor.max(bottom), lean }
-    });
+    let met = layers.filter(move |&(_, top, bottom, _)| bottom < datum && floor < top).map(
+        move |(kind, top, bottom, frozen)| Crossed {
+            law: state.law(kind, frozen),
+            top: (datum - top).max(0.0),
+            bottom: datum - floor.max(bottom),
+            lean,
+        },
+    );
     bare.into_iter().chain(met)
 }
 

@@ -32,7 +32,14 @@ const SMALLEST_FROST: f64 = 0.02;
 /// is left as it is: the thaw, which works down from the surface, is the weather's (plan 1.30).
 #[must_use]
 pub fn frost_advance(depth: Meters, air: Kelvin, conductivity: f64, water: f64, dt: Seconds) -> Meters {
-    let below = MELTING_POINT.value() - air.value();
+    front_advance(depth, MELTING_POINT.value() - air.value(), conductivity, water, dt)
+}
+
+/// [`frost_advance`]'s step for a front `depth` deep with the surface `degrees` K past freezing on its own side of it: frost going down, or a thaw
+/// coming after it.
+#[must_use]
+pub fn front_advance(depth: Meters, degrees: f64, conductivity: f64, water: f64, dt: Seconds) -> Meters {
+    let below = degrees;
     let z = depth.value().max(0.0);
     let store = LATENT_HEAT_OF_FUSION * WATER_DENSITY.value() * water * z.max(SMALLEST_FROST);
     if below <= 0.0 || water <= 0.0 || conductivity <= 0.0 || dt.value() <= 0.0 || store <= 0.0 {

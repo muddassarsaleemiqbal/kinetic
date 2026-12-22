@@ -16,6 +16,7 @@ mod tests;
 
 pub use bearing::{capacity_at, firm_beside};
 pub use cover::snow_ahead;
+pub(crate) use law::bank_kind;
 pub use law::{Crossed, bank_law, crossed, lean, virgin_pressure, yields_to};
 pub use memory::{
     GroundPoint, Virgin, cell_middle, compaction_ahead, ground_ahead, ground_points, pressed_depth, remembered,

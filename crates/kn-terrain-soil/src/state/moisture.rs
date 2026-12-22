@@ -12,7 +12,9 @@
 //! §129). The design's single exponential `exp(−α_w (S_r − 0.55))` cannot meet both soils' rows (the clay's needs
 //! `α_w = 8.2`, the loam's, with its rows either side of 0.55, 36), so it is replaced by the anchors themselves.
 
-use crate::soil::TABLE_2_3;
+use kn_units::{Pascals, Radians};
+
+use crate::soil::{Reference, TABLE_2_3};
 use crate::{Bekker, SoilKind};
 
 /// One soil's two published moisture states and their saturations.
@@ -24,8 +26,36 @@ struct Anchors {
 const CLAY: Anchors = Anchors { dry: ("Heavy clay", "25 %", 0.55), wet: ("Heavy clay", "40 %", 0.88) };
 const LOAM: Anchors = Anchors { dry: ("Sandy loam", "15 %", 0.35), wet: ("Sandy loam", "22 %", 0.65) };
 
-fn row(name: &str, moisture: &str) -> Option<Bekker> {
-    TABLE_2_3.iter().find(|r| r.name == name && r.moisture == moisture).map(|r| r.sinkage)
+fn row(name: &str, moisture: &str) -> Option<&'static Reference> {
+    TABLE_2_3.iter().find(|r| r.name == name && r.moisture == moisture)
+}
+
+/// `kind`'s dry and wet rows and how far `saturation` lies from the one to the other, 0 to 1.
+fn rows(kind: SoilKind, saturation: f64) -> Option<(&'static Reference, &'static Reference, f64)> {
+    let anchors = match kind {
+        SoilKind::Clay => CLAY,
+        SoilKind::Loam => LOAM,
+        _ => return None,
+    };
+    let (dry, wet) = (row(anchors.dry.0, anchors.dry.1)?, row(anchors.wet.0, anchors.wet.1)?);
+    let (s0, s1) = (anchors.dry.2, anchors.wet.2);
+    let t = if saturation.is_finite() { ((saturation - s0) / (s1 - s0)).clamp(0.0, 1.0) } else { 0.0 };
+    Some((dry, wet, t))
+}
+
+/// The cohesion and friction of `kind` at `saturation`: from a clay's or a loam's own at the lower of Wong's rows to the upper row's, whose
+/// sinkage it has there too (heavy clay at 40 %, 20.69 kPa and 6°; sandy loam at 22 %, 1.38 kPa and 38°).
+/// What cohesion sand and gravel have is the pull of the damp between their grains, and goes when they are full.
+#[must_use]
+pub fn wet_strength(kind: SoilKind, saturation: f64) -> (Pascals, Radians) {
+    let own = kind.params();
+    if matches!(kind, SoilKind::Sand | SoilKind::Gravel) && saturation >= 1.0 {
+        return (Pascals::new(0.0), own.friction);
+    }
+    let Some((_, wet, t)) = rows(kind, saturation).filter(|r| r.2 > 0.0) else { return (own.cohesion, own.friction) };
+    let cohesion = between(own.cohesion.value(), wet.cohesion.value(), t);
+    let slope = between(libm::tan(own.friction.value()), libm::tan(wet.friction.value()), t);
+    (Pascals::new(cohesion), Radians::new(libm::atan(slope)))
 }
 
 /// The geometric step from `a` to `b` a fraction `t` of the way; the straight one where either is not positive.
@@ -47,16 +77,8 @@ pub fn sticks(kind: SoilKind, saturation: f64) -> bool {
 #[must_use]
 pub fn wetted(kind: SoilKind, saturation: f64) -> Bekker {
     let reference = kind.params().sinkage;
-    let anchors = match kind {
-        SoilKind::Clay => CLAY,
-        SoilKind::Loam => LOAM,
-        _ => return reference,
-    };
-    let (Some(dry), Some(wet)) = (row(anchors.dry.0, anchors.dry.1), row(anchors.wet.0, anchors.wet.1)) else {
-        return reference;
-    };
-    let (s0, s1) = (anchors.dry.2, anchors.wet.2);
-    let t = if saturation.is_finite() { ((saturation - s0) / (s1 - s0)).clamp(0.0, 1.0) } else { 0.0 };
+    let Some((dry, wet, t)) = rows(kind, saturation) else { return reference };
+    let (dry, wet) = (dry.sinkage, wet.sinkage);
     let at = Bekker {
         n: dry.n + (wet.n - dry.n) * t,
         k_c: between(dry.k_c, wet.k_c, t),

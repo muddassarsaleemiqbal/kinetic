@@ -88,8 +88,7 @@ impl Terrain {
     /// ground.
     #[must_use]
     pub fn washable(&self, cell: CellPos) -> Option<(SoilKind, u32)> {
-        let frozen = |(_, frost): (u8, u8)| frost > 0;
-        if self.world.patch(PatchKey::of(cell)).and_then(|p| p.moisture_frost(cell)).is_some_and(frozen) {
+        if self.world.condition(cell).hard() {
             return None;
         }
         let kind = surface_kind(&self.world, cell)?;

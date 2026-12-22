@@ -1,14 +1,15 @@
 //! The 1 Hz weather tick over the made patches (`terrain.md` §3.6).
 //!
-//! What it does now is what has cited numbers: ground under the water table saturates, rain the soil cannot take in
-//! stands as water, and standing water soaks away at the soil's saturated hydraulic conductivity and evaporates.
-//! The soaked-in water's effect on each cell's saturation needs the soil's porosity and the depth it wets, and the
-//! frost front needs frozen soil's thermal conductivity; neither has a cited per-soil number yet, so both wait
-//! (issue #109, `decisions.md` §130) rather than being guessed.
+//! Rain stands on the ground, soaks into it, drains and dries, and frost goes into it and out again, each cell by its own soil and its own water
+//! ([`super::ground`]); ground under the water table is saturated. What a wheel pressed into a cell stays as deep as it was when the weather
+//! hardens or softens the soil: the pressure the cell remembers it by changes with its law.
 
-use kn_terrain_soil::SoilKind;
-use kn_terrain_world::{CELL, CellPos, PATCH_CELLS, PUDDLE_MAX_NM, PatchKey, World};
-use kn_units::{Meters, MetersPerSecond, Seconds};
+use kn_terrain_soil::{REFERENCE_WIDTH, SoilKind};
+use kn_terrain_world::{CELL, CellPos, Depths, PATCH_CELLS, PUDDLE_MAX_NM, PatchKey, World};
+use kn_units::{Kelvin, Meters, MetersPerSecond, Seconds};
+
+use super::ground::{Cell, Falls};
+use crate::contact::bank_kind;
 
 /// The weather over the terrain, as the weather systems (plan 1.30, 1.31) will pass it; for now the caller's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -21,6 +22,8 @@ pub struct Weather {
     pub water_table: Option<Meters>,
     /// A band of rain passing over, where there is one: its rain falls on top of [`Self::rain`].
     pub front: Option<Front>,
+    /// The temperature the bare ground's surface is at, which its frost goes by: none leaves what frost there is as it is.
+    pub skin: Option<Kelvin>,
 }
 
 /// A band of rain moving east, as a front passes (`terrain.md` §7.1, T5): its rain falls on every cell whose centre
@@ -46,20 +49,6 @@ impl Weather {
 
 /// A saturation byte for saturated ground.
 const SATURATED: u8 = u8::MAX;
-
-/// A soil's saturated hydraulic conductivity `K_sat` in m/s, where it is cited: `terrain.md` §3.6's values (sand and
-/// gravel `10⁻⁴`, loam `10⁻⁵`, clay `10⁻⁷`), each inside the range of its soil in Freeze & Cherry, *Groundwater*,
-/// Prentice-Hall, 1979, Table 2.2 (clean sand `10⁻⁵`–`10⁻²`; silty sand and loam `10⁻⁷`–`10⁻³`; clay and glacial
-/// till `10⁻¹²`–`10⁻⁶`), gravel taken at the sand's value as the design does. The other kinds wait for a cited value
-/// (#109) and are left alone.
-const fn conductivity(kind: SoilKind) -> Option<f64> {
-    match kind {
-        SoilKind::Sand | SoilKind::Gravel => Some(1e-4),
-        SoilKind::Loam => Some(1e-5),
-        SoilKind::Clay => Some(1e-7),
-        _ => None,
-    }
-}
 
 /// The soil at the surface of `cell`: the loose kind with the most ticks there, or the ground's own kind at its top.
 pub(crate) fn surface_kind(world: &World, cell: CellPos) -> Option<SoilKind> {
@@ -110,33 +99,58 @@ pub(crate) fn weather_over(world: &mut World, weather: &Weather, dt: Seconds, ke
         for z in 0..PATCH_CELLS {
             for x in 0..PATCH_CELLS {
                 let cell = CellPos::new(origin.x + x, origin.z + z);
-                let under_table = weather.water_table.is_some_and(|t| world.surface(cell) <= t.value());
-                let soak = conductivity_for(world, cell, dt);
                 let rain = if weather.front.is_some_and(|f| f.covers(cell)) { under } else { base };
-                cells.push((cell, under_table, soak, rain));
+                cells.extend(weathered(world, weather, cell, &Falls { rain, evaporation, skin: weather.skin, dt }));
             }
         }
-        let Some(patch) = world.patch_mut(key) else { continue };
-        for (cell, under, soak, rain) in cells {
-            let Some((moisture, frost)) = patch.moisture_frost(cell) else { continue };
-            let Some(water) = patch.puddle_nm(cell) else { continue };
-            let moisture = if under { SATURATED } else { moisture };
-            // Saturated ground takes in nothing more (terrain.md §3.6); a kind with no cited conductivity is left as
-            // it was.
-            let Some(soak) = soak else {
-                patch.set_moisture_frost(cell, moisture, frost);
-                continue;
-            };
-            let soak = if moisture == SATURATED { 0 } else { soak };
-            // Under a sea or a lake rain and drying are that water's.
-            let standing = if patch.flood_mm(cell) > 0 {
-                water
-            } else {
-                water.saturating_add(rain).saturating_sub(soak).saturating_sub(evaporation)
-            };
-            patch.set_moisture_frost(cell, moisture, frost);
-            patch.set_puddle_nm(cell, standing);
+        for (cell, now, standing) in cells {
+            set_ground(world, cell, now);
+            if let Some(patch) = world.patch_mut(key) {
+                patch.set_puddle_nm(cell, standing);
+            }
         }
+    }
+}
+
+/// The ground of `cell` after `falls`, its moisture byte and the rest of it, and the water standing on it; none where nothing soaks, on bare rock.
+fn weathered(world: &World, weather: &Weather, cell: CellPos, falls: &Falls) -> Option<(CellPos, (u8, Depths), u32)> {
+    let patch = world.patch(PatchKey::of(cell))?;
+    let (moisture, _) = patch.moisture_frost(cell)?;
+    let was = Cell {
+        kind: surface_kind(world, cell)?,
+        moisture,
+        depths: patch.depths(cell),
+        standing: patch.puddle_nm(cell)?,
+        snow: patch.snow(cell)?,
+    };
+    if patch.flood_mm(cell) > 0 {
+        // Under a sea or a lake rain and drying are that water's.
+        return Some((cell, (SATURATED, Depths { damp: 0, ..was.depths }), was.standing));
+    }
+    if weather.water_table.is_some_and(|t| world.surface(cell) <= t.value()) {
+        // Drowned ground is full and takes in nothing more.
+        let standing = was.standing.saturating_add(falls.rain).saturating_sub(falls.evaporation);
+        return Some((cell, (SATURATED, Depths { damp: 0, ..was.depths }), standing));
+    }
+    let now = was.weathered(falls);
+    Some((cell, (now.moisture, now.depths), now.standing))
+}
+
+/// Sets `cell`'s ground, the depth it was pressed to left as it was.
+fn set_ground(world: &mut World, cell: CellPos, (moisture, depths): (u8, Depths)) {
+    let key = PatchKey::of(cell);
+    let Some(patch) = world.patch(key) else { return };
+    let was = (patch.moisture_frost(cell), patch.compaction(cell).unwrap_or(0));
+    let pressed = was.1 > 0 && was.0 != Some((moisture, depths.frost_cm()));
+    let before = pressed.then(|| world.condition(cell));
+    if let Some(patch) = world.patch_mut(key) {
+        patch.set_ground(cell, moisture, depths);
+    }
+    let Some(before) = before else { return };
+    let (after, kind) = (world.condition(cell), bank_kind(world, cell, world.solid_units(cell)));
+    let (old, new) = (before.law(kind, before.hard()), after.law(kind, after.hard()));
+    if old != new {
+        world.remould(cell, |p| new.pressure(REFERENCE_WIDTH, old.sinkage(REFERENCE_WIDTH, p)));
     }
 }
 
@@ -146,10 +160,4 @@ impl Front {
         let x = (f64::from(i32::try_from(cell.x).unwrap_or(i32::MAX)) + 0.5) * CELL.value();
         (self.lead.value() - self.width.value()..=self.lead.value()).contains(&x)
     }
-}
-
-/// How much water `cell`'s surface soil can take in over `dt`, in nanometres, where its conductivity is cited.
-fn conductivity_for(world: &World, cell: CellPos, dt: Seconds) -> Option<u32> {
-    let k = conductivity(surface_kind(world, cell)?)?;
-    Some(nanometres(MetersPerSecond::new(k), dt))
 }

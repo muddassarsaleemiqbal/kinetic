@@ -325,7 +325,7 @@ fn passive(gravity: f64, ground: &Ground, stone: &Stone, toward: DVec3) -> f64 {
     let surface = f64_of(ground.solid_units(cell)) * UNIT.value();
     let depth = (surface - stone.span()[0]).max(0.0);
     let Some(kind) = ground.kind_at(cell, whole((surface - 0.5 * depth) / UNIT.value())) else { return ROCK_WALL };
-    let soil = kind.params();
+    let soil = ground.condition(cell).soil(kind, Meters::new(depth));
     let root = libm::tan(core::f64::consts::FRAC_PI_4 + 0.5 * soil.friction.value());
     let weight = 0.5 * soil.bank_density.value() * gravity * depth * depth * root * root;
     2.0 * reach(beside) * (weight + 2.0 * soil.cohesion.value() * depth * root)

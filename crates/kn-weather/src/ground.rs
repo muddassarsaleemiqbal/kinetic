@@ -7,7 +7,7 @@
 //! which start from this film.
 
 use kn_units::WattsPerSquareMeter;
-use kn_units::{JoulesPerSquareMeterKelvin, KilogramsPerSquareMeterSecond, MetersPerSecond, Seconds};
+use kn_units::{JoulesPerSquareMeterKelvin, Kelvin, KilogramsPerSquareMeterSecond, MetersPerSecond, Seconds};
 use kn_weather_radiation::ground::convection;
 use kn_weather_surface::ice::FREEZING;
 use kn_weather_surface::runoff::smooths;
@@ -67,6 +67,22 @@ pub struct Cover {
 fn radiation(sky: &Sky, temperature: f64, takes: f64, emits: f64) -> f64 {
     let squared = temperature * temperature;
     takes * sky.sunlight.value() + emits * (sky.longwave.value() - STEFAN * squared * squared)
+}
+
+/// The share of sunlight bare soil takes in, and its emissivity (T. R. Oke, *Boundary Layer Climates*, 2nd ed., 1987, table 1.1: soils 5 to
+/// 40 % reflected, 0.90 to 0.98 emitted).
+const SOIL_TAKES: f64 = 0.8;
+const SOIL_EMITS: f64 = 0.95;
+
+/// The temperature bare ground's skin is at in `weather` under `sky`: where what the air's wind and its own glow carry off is what the sky
+/// gives it, its glow taken in a straight line from the air's temperature. A clear night has it under the air's, and frost in the ground
+/// before the air freezes.
+#[must_use]
+pub fn bare_skin(weather: &Sample, sky: &Sky) -> Kelvin {
+    let air = weather.temperature.value();
+    let wind = MetersPerSecond::new(weather.wind.speed().value() * TWO_METRE);
+    let gives = convection(wind).value() + 4.0 * SOIL_EMITS * STEFAN * air * air * air;
+    Kelvin::new(air + radiation(sky, air, SOIL_TAKES, SOIL_EMITS) / gives).unwrap_or(weather.temperature)
 }
 
 /// How fast standing water dries in `weather` under `sky`: Penman's rate for a dark wet surface at the air's

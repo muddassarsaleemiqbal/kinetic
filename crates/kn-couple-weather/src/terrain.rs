@@ -1,5 +1,5 @@
 //! The weather's flux into the terrain and its roads (`weather.md` §2, item 2). The terrain steps its puddles with
-//! the rain that falls as liquid and the drying rate the road film dries at (Penman, `kn-weather`'s ground). Snow,
+//! the rain that falls as liquid and the drying rate the road film dries at (Penman, `kn-weather`'s ground), and its frost goes by the temperature of bare ground under that sky. Snow,
 //! sleet and hail reach it through the snowpack's depth instead ([`crate::feed`]), and its melt runs over the roads.
 //! A road's surface ([`crate::roads`]) reaches the tyres as the per-patch [`RoadFilm`]: the water standing above the
 //! road's texture (Gallaway's film depth, `weather-precip.md` §1), the ice by its density, 917 kg/m³ (Hobbs, *Ice
@@ -8,7 +8,7 @@
 use kn_terrain::Weather;
 use kn_terrain_world::RoadFilm;
 use kn_units::MetersPerSecond;
-use kn_weather::ground::{Sky, drying};
+use kn_weather::ground::{Sky, bare_skin, drying};
 use kn_weather_surface::Road;
 use kn_weather_synoptic::{PrecipKind, Sample};
 
@@ -31,6 +31,7 @@ pub fn terrain_weather(sample: &Sample, sky: &Sky) -> Weather {
         evaporation: MetersPerSecond::new(drying(sample, sky).value() / WATER),
         water_table: None,
         front: None,
+        skin: Some(bare_skin(sample, sky)),
     }
 }
 

@@ -7,7 +7,7 @@ use kn_terrain_contact::{
     slip_sinkage_k,
 };
 use kn_terrain_soil::{
-    Footing, MAT_DEPTH, SoilKind, TORN_MAT, buoyant_density, capacity, packed_strength, saturated_strength, wetted,
+    Footing, MAT_DEPTH, SoilKind, SoilParams, TORN_MAT, buoyant_density, capacity, packed_strength, wet_strength,
 };
 use kn_terrain_world::{CELL, CellPos, FinePatch, GRAVITY, PatchKey, UNIT, World};
 use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
@@ -51,16 +51,15 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let edge = |p: DVec3| Meters::new(world.surface(at(p)) - floor);
     let half = 0.5 * CELL.value();
     let kind = kind_under(world, middle);
-    let soil = kind.params();
     let patch = world.patch(PatchKey::of(middle));
-    let saturation = f64::from(world.moisture(middle)) / 255.0;
-    let law = wetted(kind, saturation);
     let preconsolidation = Pascals::new(pressed / n);
     let width = q.width.min(q.length);
-    // Under open water the ground bears by what is left of its weight, soaked through.
+    // What shears and gives way under a footing reaches about its width down.
+    let soil = packed(world, middle, kind, world.condition(middle).soil(kind, width));
+    let (law, cohesion, friction) = (soil.sinkage, soil.cohesion, soil.friction);
+    // Under open water it bears by what is left of its weight.
     let flood = world.flooded(middle);
     let density = if flood > 0.0 { buoyant_density(kind) } else { soil.bank_density };
-    let (cohesion, friction) = held(world, middle, kind, flood > 0.0);
     let unit_weight = PascalsPerMeter::new(density.value() * GRAVITY);
     let footing = Footing::new(q.width, q.length);
     let clearance = soil_units(world, middle);
@@ -151,28 +150,27 @@ fn embedment(footing: &Footing, left: Meters, right: Meters) -> Meters {
     Meters::new(left.value().min(right.value()).clamp(0.0, footing.width.value()))
 }
 
-/// [`packed`]'s strength, with open water over it: that takes the same from ground packed denser, or from a torn bog, as from
-/// its bank.
-fn held(world: &World, cell: CellPos, kind: SoilKind, flooded: bool) -> (Pascals, Radians) {
-    let (cohesion, friction) = packed(world, cell, kind);
-    if !flooded {
-        return (cohesion, friction);
-    }
-    let (soaked, turned) = saturated_strength(kind);
-    let soil = kind.params();
-    (cohesion * (soaked.value() / soil.cohesion.value().max(1.0)), friction + (turned - soil.friction))
-}
-
-/// What `kind`, the soil a contact meets at `cell`, holds together with: more than its bank's where it is fill rolled
-/// denser than that ([`packed_strength`]), and on peat pressed or cut through its root mat only what the bog under it
-/// does: the roots were its cohesion ([`TORN_MAT`]).
-fn packed(world: &World, cell: CellPos, kind: SoilKind) -> (Pascals, Radians) {
-    let soil = kind.params();
+/// `soil`, `kind` as the weather has left it at `cell` where a contact meets it, with what it is packed to: it holds together with more than its bank's
+/// where it is fill rolled denser than that ([`packed_strength`]), and on peat pressed or cut through its root mat only with what the bog
+/// under it does: the roots were its cohesion ([`TORN_MAT`]). Water takes the same share of what packing gave as of the bank's own.
+fn packed(world: &World, cell: CellPos, kind: SoilKind, soil: SoilParams) -> SoilParams {
+    let own = kind.params();
     if kind == SoilKind::Peat && units_m(world.original_units(cell) - world.solid_units(cell)) > MAT_DEPTH.value() {
-        return (Pascals::new(TORN_MAT * soil.cohesion.value()), soil.friction);
+        let roots = (1.0 - TORN_MAT) * own.cohesion.value();
+        return SoilParams { cohesion: Pascals::new((soil.cohesion.value() - roots).max(0.0)), ..soil };
     }
-    let top = world.fill(cell).last().filter(|l| l.kind == kind);
-    top.map_or((soil.cohesion, soil.friction), |l| packed_strength(kind, l.density()))
+    let Some(top) = world.fill(cell).last().filter(|l| l.kind == kind) else { return soil };
+    let (cohesion, friction) = packed_strength(kind, top.density());
+    if (cohesion, friction) == (own.cohesion, own.friction) {
+        return soil;
+    }
+    let tan = |a: Radians| libm::tan(a.value());
+    let wet = wet_strength(kind, f64::from(world.moisture(cell)) / 255.0).0.value() / own.cohesion.value().max(1.0);
+    SoilParams {
+        cohesion: Pascals::new(soil.cohesion.value() + (cohesion.value() - own.cohesion.value()) * wet.min(1.0)),
+        friction: Radians::new(libm::atan(tan(soil.friction) * tan(friction) / tan(own.friction))),
+        ..soil
+    }
 }
 
 /// The soil a contact meets at `cell`: the loose kind it holds most of, or the bank's kind at its surface.

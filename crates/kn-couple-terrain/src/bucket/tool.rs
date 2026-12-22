@@ -127,7 +127,7 @@ impl Bucket {
             return None;
         }
         let kind = ground.kind_at(cell, whole(ahead.y / UNIT.value()))?;
-        let soil = kind.params();
+        let soil = ground.condition(cell).soil(kind, Meters::new(depth));
         let density = soil.bank_density.value();
         let gravity = world.settings().gravity.length();
         let tool = Tool {

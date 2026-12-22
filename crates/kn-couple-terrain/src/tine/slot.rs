@@ -178,7 +178,7 @@ impl Tine {
             return None;
         }
         let kind = ground.kind_at(cell, whole(tip.y / UNIT.value())).unwrap_or(SoilKind::Loam);
-        let soil = kind.params();
+        let soil = ground.condition(cell).soil(kind, Meters::new(depth));
         let density = soil.bank_density.value();
         let g = world.settings().gravity.length();
         let tool = Tool {

@@ -1,6 +1,7 @@
 //! The terrain state and its plain reads and writes.
 
-use kn_terrain_soil::{Ledger, SoilKind};
+use kn_terrain_soil::{Condition, Ledger, MELTING_POINT, SoilKind};
+use kn_units::Meters;
 
 use crate::coord::{BlockKey, CellPos, PATCH_CELLS, PatchKey};
 use crate::directory::Directory;
@@ -155,6 +156,27 @@ impl World {
         patch.flood_mm = depths;
         for cell in moved {
             self.shaken(cell);
+        }
+    }
+
+    /// How wet the ground at `cell` is and where the frost in it lies. The frozen ground is as far under freezing as half its surface is, the
+    /// middle of the straight line from there down to the frost's foot; under a thawed top, or where the weather has given no temperature, a
+    /// kelvin.
+    #[must_use]
+    pub fn condition(&self, cell: CellPos) -> Condition {
+        let wet = Condition::wet(f64::from(self.moisture(cell)) / 255.0);
+        let Some(patch) = self.patches.get(PatchKey::of(cell)) else { return wet };
+        let depths = patch.depths(cell);
+        if depths.frozen == 0 {
+            return wet;
+        }
+        let skin = f64::from(patch.road().temperature_ck) / 100.0;
+        let under = if skin > 0.0 { 0.5 * (MELTING_POINT.value() - skin) } else { 0.0 };
+        Condition {
+            frozen: Meters::new(f64::from(depths.frozen) * 1e-9),
+            thawed: Meters::new(f64::from(depths.thawed) * 1e-9),
+            chill: under.max(1.0),
+            ..wet
         }
     }
 

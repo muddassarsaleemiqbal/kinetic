@@ -5,6 +5,7 @@
 use kn_units::Pascals;
 
 use crate::coord::{CellPos, PatchKey};
+use crate::patch::Depths;
 use crate::relax::floor_u64;
 use crate::world::World;
 
@@ -63,12 +64,25 @@ impl World {
         }
     }
 
+    /// Gives `cell`'s memory the pressure `of` makes of it, up or down: the weather's, when it changes what the same rut stands for.
+    pub fn remould(&mut self, cell: CellPos, of: impl Fn(Pascals) -> Pascals) {
+        if let Some(p) = self.patches.get_mut(PatchKey::of(cell))
+            && let Some(word) = p.compaction(cell).filter(|&w| w > 0)
+        {
+            p.set_compaction(cell, encode(of(decode(word))).max(1));
+        }
+    }
+
     /// Forgets the pressure `cell` has carried: ground a ripper's shank or a plough's share has broken up, which no
     /// longer remembers the loads that pressed it (`terrain.md` §3.7, §4.2 C and D). Ground nothing has made a patch
     /// for remembers nothing already.
     pub fn forget(&mut self, cell: CellPos) {
         if let Some(p) = self.patches.get_mut(PatchKey::of(cell)) {
             p.set_compaction(cell, 0);
+            // Broken up, its frost no longer cements it: blocks of frozen soil among loose.
+            if let Some((moisture, _)) = p.moisture_frost(cell).filter(|_| p.depths(cell).frozen > 0) {
+                p.set_ground(cell, moisture, Depths { frozen: 0, thawed: 0, ..p.depths(cell) });
+            }
         }
     }
 }

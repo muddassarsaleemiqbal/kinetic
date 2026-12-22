@@ -448,6 +448,11 @@ air temperature `T_air` (K), solar/evaporation flux `E` (m/s), and local water-t
    - Dozer/snowplough blades clear `snow_mm` first (low cutting resistance, high volume) into roadside snowbanks that
      relax to `38°–42°` repose and melt back into cell moisture when `T_air > 273.15 K`.
 
+**As built** (`decisions.md` §721): one 0.3 m layer a cell (`kn_terrain_soil::SoilWater`), soaked by Green and Ampt with Rawls's
+numbers and drained by Clapp and Hornberger's `K S^(2b+3)` in place of `K S³`; strength by Wong's wet rows
+(`wet_strength`); frost by Stefan in Johansen's conductivity, as strong as Sayles's frozen sand, silt and clay in place of the
+Ladanyi fit; a layer of its own to whatever presses through it (`kn_terrain::contact::crossed`).
+
 ### 3.7 Compaction
 
 - Each fine cell tracks compaction state `κ ∈ [0, 1]` (derived from its stored pre-consolidation stress `p_u` in

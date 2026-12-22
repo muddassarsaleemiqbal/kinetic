@@ -1,5 +1,6 @@
 //! The 1 Hz weather tick (`terrain.md` §3.6).
 
+mod ground;
 mod tick;
 
 pub use tick::{Front, Weather};

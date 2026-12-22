@@ -1,18 +1,25 @@
 //! What changes a soil from its reference state (`terrain.md` §3.6): moisture, frost, and the peat mat.
 
+mod condition;
 mod flooded;
+mod freeze;
 mod frost;
 mod moisture;
 mod proctor;
 mod stick;
+mod water;
 
 #[cfg(test)]
 mod tests;
 
-pub use flooded::{buoyant_density, saturated_density, saturated_strength};
+pub use condition::Condition;
+pub use flooded::{buoyant_density, saturated_density};
+pub use freeze::{conductivity, frozen_cohesion};
 pub use frost::{
-    LATENT_HEAT_OF_FUSION, MAT_DEPTH, MELTING_POINT, TORN_MAT, WATER_DENSITY, frost_advance, mat_capacity,
+    LATENT_HEAT_OF_FUSION, MAT_DEPTH, MELTING_POINT, TORN_MAT, WATER_DENSITY, front_advance, frost_advance,
+    mat_capacity,
 };
-pub use moisture::{sticks, wetted};
+pub use moisture::{sticks, wet_strength, wetted};
 pub use proctor::{Proctor, compacted, packed_strength};
 pub use stick::{cling, repose};
+pub use water::{SoilWater, TOPSOIL, damp_hold};
