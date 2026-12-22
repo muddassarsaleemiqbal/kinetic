@@ -21,8 +21,8 @@ use kn_storage::lead_acid::{cell_heat, cranking_cell};
 use kn_storage::lithium::cell;
 use kn_storage::pack::{Bms, Pack, Thermal as PackThermal};
 use kn_units::{
-    Amps, Coulombs, Farads, Henries, Hertz, Joules, JoulesPerKelvin, Kelvin, Kilograms, Meters, Ohms, RadiansPerSecond,
-    Seconds, VoltAmperes, VoltSecondsPerRadian, Volts, Watts, WattsPerKelvin,
+    Amps, Coulombs, Farads, Henries, Hertz, Joules, JoulesPerKelvin, Kelvin, Kilograms, Meters, Ohms, Radians,
+    RadiansPerSecond, Seconds, VoltAmperes, VoltSecondsPerRadian, Volts, Watts, WattsPerKelvin,
 };
 
 /// A genset's set speed, rad/s: a four-pole alternator at 50 Hz.
@@ -254,6 +254,26 @@ pub fn starter(positive: Node) -> DcMachine {
     let k = VoltSecondsPerRadian::new(0.05);
     DcMachine::series(positive, Node::REFERENCE, k, Ohms::new(0.004), Henries::new(1e-4), field)
         .with_brushes(Volts::new(1.0), Amps::new(20.0))
+        .with_brush_life(Coulombs::new(5.6e7), Radians::new(2.4e7))
+        .with_burst(RadiansPerSecond::new(1_600.0))
+}
+
+/// The starter's heat (**estimates** for a 12 kg direct-drive starter): its armature's copper and commutator hold 700 J/K and
+/// pass 8 W/K to the 5.5 kJ/K of iron round them, which gives still air 1.5 W/K; class H, as heavy starters are wound.
+/// Its brushes last some 40,000 one-second cranks at 700 A and 300 rad/s, and its armature flies apart past 15,000 rpm.
+#[must_use]
+pub fn starter_heat(ambient: Kelvin) -> MachineHeat {
+    let bodies = Bodies {
+        winding: JoulesPerKelvin::new(700.0),
+        frame: Some((JoulesPerKelvin::new(5_500.0), WattsPerKelvin::new(8.0))),
+        rotor: None,
+    };
+    let cooling = Cooling {
+        natural: WattsPerKelvin::new(1.5),
+        fan: WattsPerKelvin::new(0.0),
+        rated_speed: RadiansPerSecond::new(300.0),
+    };
+    MachineHeat::new(bodies, cooling, InsulationClass::H, InsulationClass::H, ambient)
 }
 
 /// The starter's pinion to the ring gear, armature turns a crank turn (an estimate: a 9-tooth pinion on a 144-tooth

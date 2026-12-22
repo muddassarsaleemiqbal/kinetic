@@ -25,7 +25,7 @@ pub use kn_electric_machine::pmsm::Gates;
 use kn_electric_machine::pmsm::{Foc, Point, TractionDrive};
 use kn_electric_machine::thermal::{Losses, MachineHeat, copper_factor};
 use kn_storage::pack::{Contactors, Pack};
-use kn_units::{Amps, Farads, Kelvin, NewtonMeters, RadiansPerSecond, Seconds, Volts, Watts};
+use kn_units::{Amps, Farads, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, Seconds, Volts, Watts};
 
 use super::specs::{em05, em05_heat, em05_magnet, ev_pack, traction_inverter};
 
@@ -45,6 +45,12 @@ const RHO: f64 = 1.225;
 const ROTOR: f64 = 0.05;
 /// The link: 1 mF, tripping at 500 V (EM-05's).
 const LINK: f64 = 1e-3;
+/// The resistor the inverter drains it through once the pack is off and the car stands, Ω (an **estimate**: a second to a
+/// few volts), and the rotor speed it takes for standing, rad/s.
+const DISCHARGE: f64 = 300.0;
+const CRAWL: f64 = 1.0;
+/// A wetted pack's insulation from the car, Ω: a tenth of what its BMS asks for.
+const WET: f64 = 20e3;
 const TRIP: f64 = 500.0;
 /// The tow: its speed, km/h, the time its rope takes to bring the car to it, s, and the most it pulls, N.
 pub const TOWED: f64 = 110.0;
@@ -143,6 +149,8 @@ pub struct Axle {
     heat: MachineHeat,
     gates: Gates,
     towed: bool,
+    /// Whether the pack's insulation is wet.
+    wet: bool,
     /// Whether the inverter is enabled: once the pack's contactors have closed (the link pre-charged).
     ready: bool,
     omega: f64,
@@ -204,6 +212,7 @@ impl Axle {
             heat: em05_heat(coolant),
             gates: Gates::Driven,
             towed: false,
+            wet: false,
             ready: false,
             omega: 0.0,
             time: 0.0,
@@ -227,6 +236,49 @@ impl Axle {
         if let Some(b) = self.pack.bms_mut() {
             b.open();
         }
+    }
+
+    /// Clears the pack's fault and asks it to close again.
+    pub fn connect(&mut self) {
+        if let Some(b) = self.pack.bms_mut() {
+            b.reset();
+            b.close();
+            self.ready = false;
+        }
+    }
+
+    /// Burns the pack's pre-charge resistor open and has its BMS go by the current alone, so it closes onto an empty link.
+    pub fn spoil_precharge(&mut self) {
+        if let Some(b) = self.pack.bms_mut() {
+            b.burn_precharge();
+            b.watches = false;
+        }
+    }
+
+    /// Wets the pack's insulation down to 20 kΩ, or dries it.
+    pub fn wet(&mut self) {
+        self.wet = !self.wet;
+        if let Some(b) = self.pack.bms_mut() {
+            b.set_insulation(Ohms::new(if self.wet { WET } else { f64::INFINITY }));
+        }
+    }
+
+    /// Fits new contactors and a new pre-charge resistor under a BMS that watches them, and dries the pack.
+    pub fn mend(&mut self) {
+        if self.wet {
+            self.wet();
+        }
+        if let Some(b) = self.pack.bms_mut() {
+            b.mend();
+            b.watches = true;
+        }
+    }
+
+    /// Whether its insulation is wet, and what 1 kΩ of body between a live pole and the car would carry.
+    #[must_use]
+    pub fn leak(&self) -> (bool, Amps) {
+        let volts = Volts::new(self.pack.volts().iter().sum());
+        (self.wet, self.pack.bms().map_or(Amps::ZERO, |b| b.touched(volts, Ohms::new(1000.0))))
     }
 
     /// Sets what its inverter's devices do.
@@ -279,7 +331,13 @@ impl Axle {
     /// One 240 Hz step.
     pub fn step(&mut self) {
         let dt = Seconds::new(DT);
+        if let Some(b) = self.pack.bms_mut() {
+            b.sense(self.link.voltage());
+        }
         let line = self.pack.companion(dt);
+        if line.is_none() && self.omega.abs() < CRAWL {
+            self.link.discharge(Ohms::new(DISCHARGE), dt);
+        }
         self.link.feed = line.map_or(Feed::None, |(e, r)| Feed::Battery(e, r));
         let rpm = self.omega * 30.0 / PI;
         // No drive past the rotor's top speed, and no braking torque at a crawl (it would drive the car backwards).

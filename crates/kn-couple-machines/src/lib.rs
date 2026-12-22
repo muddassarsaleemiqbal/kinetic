@@ -14,9 +14,9 @@
 //! - [`service`]: its air filter and its oil wearing out, and the harm that does its rings.
 //! - [`lube`]: an engine's lubrication as a placed oil circuit, its gallery's pressure what the bearings run on.
 //!
-//! It depends on `kn-drivetrain`, `kn-engine`, `kn-storage`, `kn-electric-machine`, `kn-net-ac`, `kn-net-core`,
-//! `kn-net-fluid`, `kn-net-heat`, `kn-aero-duct`, `kn-atmo`, `kn-physics`, `kn-wear`, `kn-math` and `kn-units`; its tests
-//! also on `kn-net-dc` and `kn-couple`.
+//! It depends on `kn-drivetrain`, `kn-engine`, `kn-storage`, `kn-electric-machine`, `kn-net-ac`, `kn-net-dc`,
+//! `kn-net-core`, `kn-net-fluid`, `kn-net-heat`, `kn-aero-duct`, `kn-atmo`, `kn-physics`, `kn-wear`, `kn-math` and
+//! `kn-units`; its tests also on `kn-couple`.
 //! No Bevy.
 
 mod block;

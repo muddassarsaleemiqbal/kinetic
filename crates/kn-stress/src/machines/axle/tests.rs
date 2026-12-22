@@ -1,6 +1,8 @@
 //! Bench 3's e-axle: EM-05's machine through its real pack: the pack's terminal is the link's, its balance closes,
 //! the machine runs MTPA into field weakening, regenerates into the pack, and trips with the pack disconnected.
 
+use kn_storage::pack::Fault;
+
 use super::{Axle, Gates, Region, TOP, TOWED};
 
 /// Full accelerator from rest for 15 s: the pack's terminal voltage is the link's every step (to 1 µV) once its
@@ -139,4 +141,37 @@ fn overheated_magnets_stay_weak() {
     let ((well, whole), (weak, left)) = (pull(None), pull(Some(155.0)));
     println!("from cold {well:.0} N·m, {whole:.3} of its magnets; overheated {weak:.0} N·m, {left:.3}");
     assert!(whole >= 1.0 && left < 0.9 && weak < 0.95 * well);
+}
+
+/// Unplugged at rest, its link drains; plugged in again through the pre-charge resistor, its contactors make some hundred
+/// amperes at most. With the resistor burnt and a BMS that does not look, the positive one makes over a kiloampere and
+/// welds. Wet, the pack opens itself.
+#[test]
+fn a_pack_plugged_in_without_its_pre_charge_welds_a_contactor() {
+    let mut a = Axle::new().unwrap();
+    a.run(1.0);
+    let after = |a: &mut Axle| {
+        a.disconnect();
+        a.run(3.0);
+        assert!(a.reading().link < 1.0, "{} V", a.reading().link);
+        a.connect();
+        a.run(1.0);
+        let b = a.pack().bms().unwrap();
+        (a.reading().connected, b.fault(), b.welded(), b.inrush().value())
+    };
+    let (on, fault, welded, inrush) = after(&mut a);
+    println!("pre-charged: inrush {inrush:.0} A");
+    assert!(on && fault.is_none() && welded == [false; 2] && inrush < 400.0, "{inrush} A, {fault:?}");
+    a.spoil_precharge();
+    let (on, fault, welded, inrush) = after(&mut a);
+    println!("without: inrush {inrush:.0} A");
+    assert!(
+        on && fault.is_none() && welded == [true, false] && inrush > 1_000.0,
+        "{on} {fault:?} {welded:?} {inrush} A"
+    );
+    a.mend();
+    a.wet();
+    a.run(0.1);
+    assert_eq!(a.pack().bms().unwrap().fault(), Some(Fault::Insulation));
+    assert!(!a.reading().connected && (a.leak().1.value() - 0.018).abs() < 0.002, "{:?}", a.leak());
 }

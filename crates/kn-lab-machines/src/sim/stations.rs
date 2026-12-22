@@ -136,6 +136,15 @@ impl Lab {
                 a.disconnect();
                 false
             }
+            (Act::Start | Act::Weaken | Act::Jam | Act::Reset, Rig::Axle(a)) => {
+                match act {
+                    Act::Start => a.connect(),
+                    Act::Weaken => a.spoil_precharge(),
+                    Act::Jam => a.wet(),
+                    _ => a.mend(),
+                }
+                false
+            }
             (Act::Gates, Rig::Axle(a)) => {
                 a.set_gates(match a.reading().gates {
                     Gates::Driven => Gates::Off,

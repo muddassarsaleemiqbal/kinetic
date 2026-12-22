@@ -11,21 +11,24 @@
 use core::f64::consts::PI;
 
 use kn_atmo::{Air, Cloud, SurfaceWeather};
-use kn_couple_machines::{IntakeAir, IntakeMouth, PackLink, intake_air};
+use kn_couple_machines::{IntakeAir, IntakeMouth, MotorHeat, PackLink, intake_air};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
 use kn_math::DVec3;
 use kn_net::dc::{DcMachine, Resistor, Solenoid, SolenoidSpec, Switch};
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
 use kn_storage::pack::Pack;
-use kn_units::{DeltaKelvin, Meters, MetersPerSecond, Ohms, Pascals, Radians, RadiansPerSecond, Seconds};
+use kn_units::{
+    Coulombs, DeltaKelvin, Kelvin, Meters, MetersPerSecond, Ohms, Pascals, Radians, RadiansPerSecond, Seconds,
+};
 
-use super::specs::{STARTER_INERTIA, STARTER_RATIO, four_five, starter, starting_battery};
+use super::specs::{STARTER_INERTIA, STARTER_RATIO, four_five, starter, starter_heat, starting_battery};
 
 const DT: f64 = 1.0 / 240.0;
 /// The starter lets go above this crank speed (rad/s): 500 rpm.
 const RELEASE: f64 = 500.0 * PI / 30.0;
-/// The longest crank before the starter is let go (a starter's 15 s duty limit; an estimate of a common rating).
+/// The longest crank before the starter is let go (a starter's 15 s duty limit; an estimate of a common rating), unless
+/// the key is held ([`ColdStart::hold`]).
 const CRANK_LIMIT: f64 = 15.0;
 /// Four glow plugs' resistance in parallel, Ω: about 12 A each at 11 V (an estimate of a sheathed plug's hot current).
 const GLOW_PLUGS: f64 = 0.23;
@@ -93,6 +96,12 @@ pub struct ColdReading {
     pub rack: f64,
     /// How often the starter's solenoid has clicked.
     pub clicks: u32,
+    /// The starter's armature's temperature, °C.
+    pub starter_celsius: f64,
+    /// Whether the armature is burnt open.
+    pub burnt: bool,
+    /// The share of the starter's brushes gone.
+    pub brushes: f64,
 }
 
 /// The cold-start bench.
@@ -106,6 +115,9 @@ pub struct ColdStart {
     step: f64,
     glow: Handle<Switch>,
     starter: Handle<DcMachine>,
+    heat: MotorHeat<DcMachine>,
+    held: bool,
+    fuel: bool,
     air: Air<'static>,
     mouth: IntakeMouth,
     theta: f64,
@@ -173,6 +185,7 @@ impl ColdStart {
         let key = net.add(Switch::new(battery, turned));
         let solenoid = net.add(Solenoid::new([battery, turned, motor, Node::REFERENCE], SolenoidSpec::heavy()));
         let starter = net.add(starter(motor));
+        let heat = MotorHeat::new(starter_heat(Kelvin::from_celsius(settings.celsius)?), starter, None);
         let glow = net.add(Switch::new(battery, plugs));
         net.add(Resistor::new(plugs, Node::REFERENCE, Ohms::new(GLOW_PLUGS)));
         let phase = if settings.glow && settings.pre_glow > 0.0 { Phase::Glowing } else { Phase::Cranking };
@@ -188,6 +201,9 @@ impl ColdStart {
             phase,
             rack: 0.0,
             clicks: 0,
+            starter_celsius: settings.celsius,
+            burnt: false,
+            brushes: 0.0,
         };
         Some(Self {
             settings,
@@ -199,6 +215,9 @@ impl ColdStart {
             step,
             glow,
             starter,
+            heat,
+            held: false,
+            fuel: true,
             air,
             mouth,
             theta,
@@ -208,6 +227,47 @@ impl ColdStart {
             phase,
             reading,
         })
+    }
+
+    /// Holds the key round past the starter's 15 s, or goes back to letting it go then.
+    pub const fn hold(&mut self) {
+        self.held = !self.held;
+    }
+
+    /// Gives the engine its fuel, or cuts it.
+    pub const fn fuel(&mut self, on: bool) {
+        self.fuel = on;
+    }
+
+    /// Whether it has its fuel.
+    #[must_use]
+    pub const fn fuelled(&self) -> bool {
+        self.fuel
+    }
+
+    /// Whether the key is held past the starter's 15 s.
+    #[must_use]
+    pub const fn held(&self) -> bool {
+        self.held
+    }
+
+    /// Turns the key again: after a crank that failed, or on an engine that has stopped.
+    pub const fn again(&mut self) {
+        if matches!(self.phase, Phase::Failed | Phase::Running) {
+            self.phase = Phase::Cranking;
+            self.crank_from = self.time;
+        }
+    }
+
+    /// Wears the starter's brushes as `starts` one-second starts at 700 A would, or fits new ones on brushes already gone.
+    pub fn wear_brushes(&mut self, starts: f64) {
+        if let Some(m) = self.net.get_mut(self.starter) {
+            if m.brushes_worn() >= 1.0 {
+                m.renew_brushes();
+                return;
+            }
+            m.wear_brushes(Coulombs::new(700.0 * starts), Radians::new(300.0 * starts));
+        }
     }
 
     /// The settings it was built with.
@@ -276,7 +336,7 @@ impl ColdStart {
         let soak = self.settings.celsius + 273.15;
         let jacket = self.settings.jacket.map_or(soak, |c| c + 273.15);
         // The films at the rings and the bearings stand on the block's metal, so they are as warm as it is.
-        (inputs.t_coolant, inputs.t_oil, inputs.glow) = (jacket, jacket, glowing);
+        (inputs.t_coolant, inputs.t_oil, inputs.glow, inputs.fuel_on) = (jacket, jacket, glowing, self.fuel);
         let out = self.engine.step(&inputs);
         let j = self.engine.spec.inertia + if engaged { n * n * STARTER_INERTIA } else { 0.0 };
         let w0 = self.omega;
@@ -293,6 +353,7 @@ impl ColdStart {
         self.move_starter(n * self.theta, n * self.omega);
         if solved {
             self.net.commit();
+            self.heat.step(&mut self.net, dt);
         }
         let (mut volts, mut amps) = (0.0, 0.0);
         for (pack, link) in &mut self.packs {
@@ -303,7 +364,7 @@ impl ColdStart {
         if engaged {
             if self.omega > RELEASE {
                 self.phase = Phase::Running;
-            } else if self.time - self.crank_from > CRANK_LIMIT {
+            } else if !self.held && self.time - self.crank_from > CRANK_LIMIT {
                 self.phase = Phase::Failed;
             }
         }
@@ -322,6 +383,9 @@ impl ColdStart {
         r.phase = self.phase;
         r.rack = self.engine.rack;
         r.clicks = self.net.get(self.solenoid).map_or(0, Solenoid::clicks);
+        r.starter_celsius = self.heat.heat().winding().to_celsius();
+        r.burnt = motor.is_some_and(DcMachine::open);
+        r.brushes = motor.map_or(0.0, DcMachine::brushes_worn);
     }
 
     fn move_starter(&mut self, angle: f64, rate: f64) {

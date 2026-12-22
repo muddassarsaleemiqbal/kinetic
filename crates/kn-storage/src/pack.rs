@@ -7,6 +7,7 @@
 //! (`thermal`); a lithium-ion pack's cells can run away (`lithium::runaway`).
 
 mod bms;
+mod poles;
 mod power;
 mod spread;
 #[cfg(test)]
@@ -102,11 +103,7 @@ impl Pack {
     pub fn companion(&self, dt: Seconds) -> Option<(Volts, Ohms)> {
         let mut r_extra = 0.0;
         if let Some(b) = &self.bms {
-            match b.contactors {
-                Contactors::Open => return None,
-                Contactors::Precharge => r_extra = b.precharge,
-                Contactors::Closed => {}
-            }
+            r_extra = b.path()?;
         }
         let bleed = self.bms.as_ref().map_or(f64::INFINITY, |b| b.bleed);
         let (mut e, mut r) = (0.0, r_extra);
@@ -127,12 +124,15 @@ impl Pack {
     /// then the BMS. Returns its terminal voltage.
     pub fn advance(&mut self, current: Amps, dt: Seconds) -> Volts {
         let dt = dt.value();
-        let open = self.companion(Seconds::new(dt)).is_none();
+        let extra = self.bms.as_ref().map_or(0.0, |b| b.path().unwrap_or(0.0));
+        let line = self.companion(Seconds::new(dt)).map(|(e, r)| (e.value(), r.value() - extra));
+        let open = line.is_none();
+        if let Some(b) = &mut self.bms {
+            // The pre-charge resistor stands in the way of an inrush, and so does an open contactor.
+            b.make(line.unwrap_or((0.0, f64::INFINITY)));
+        }
         let i = if open { 0.0 } else { current.value() };
         let bleed = self.bms.as_ref().map_or(f64::INFINITY, |b| b.bleed);
-        // The pre-charge resistor the step was stamped with (`companion`), read before the BMS may finish pre-charge.
-        let extra =
-            self.bms.as_ref().map_or(0.0, |b| if b.contactors == Contactors::Precharge { b.precharge } else { 0.0 });
         let lithium = self.spec.chemistry != Chemistry::LeadAcid;
         let ah = self.spec.capacity.to_amp_hours();
         let count = f64::from(u32::try_from(self.cells.len().max(1)).unwrap_or(u32::MAX));
@@ -178,6 +178,7 @@ impl Pack {
             cell.set_temperature(&self.spec, t);
         }
         if let Some(b) = &mut self.bms {
+            b.guard(self.volts.iter().sum(), dt);
             b.check(&self.volts, &self.temperatures, i);
             b.balance(&self.volts, i, &mut self.bleeding);
         }

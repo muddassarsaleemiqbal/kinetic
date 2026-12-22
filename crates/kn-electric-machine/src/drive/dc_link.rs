@@ -97,6 +97,13 @@ impl DcLink {
         self.tripped = false;
     }
 
+    /// Drains it for `dt` through the resistor `through` an inverter switches across it once its pack is off, with nothing
+    /// feeding it: `V e^(−t / R C)`.
+    pub fn discharge(&mut self, through: Ohms, dt: Seconds) {
+        let tau = kn_math::det::max(through.value() * self.capacitance.value(), 1e-12);
+        self.voltage *= kn_math::det::exp(-dt.value() / tau);
+    }
+
     /// The power its feed gave it over the last step (negative: into a battery).
     #[must_use]
     pub fn fed(&self) -> Watts {

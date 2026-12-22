@@ -22813,3 +22813,47 @@ rates of plastic and wood. The leaning flame's law is from memory of the SFPE Ha
 
 **Left.** The scenes' fires (DW5) and the fire bay still use the upright plume, which indoors is right. A tyre does not burst in a
 fire yet, and hoses and tanks in the world do not feed a `Blaze` by themselves: whoever owns the machine does that.
+
+## 611. A brushed machine wears, burns and flies apart (`DcMachine`'s `Wear`, `MotorHeat<DcMachine>`; `machines-electric.md` §2.1, §8.2) (2026-12-22)
+
+**Context.** The design gives a brushed machine brush wear, a winding temperature and a burst speed; `DcMachine` had only a place to set the
+temperature, and nothing set it. A starter could be cranked for ever.
+
+**Decision.**
+
+- **Brushes have a life in charge and in turns**, each alone to the end of it, the shares added: no public law gives one rate for a starter's copper
+  brushes and a traction motor's carbon ones, but each machine's life in starts or hours is known. Over the last tenth the
+  spring is on its stop and the contact goes; then the armature is open. With it goes the solenoid's click, whose pull-in winding finds its
+  earth through the motor.
+- **Heat** is `MotorHeat`, as the alternating motors have it (`Heats` now names the network it stands in). A burnt armature is open,
+  where an alternating winding shorts to its frame.
+- **Burst:** past its bands' speed the winding is open. A series motor let go of its load gets there by itself in a second.
+
+**Shown** on the machines lab's bench 1, the cold start: `U` cuts the fuel, `K` holds the key past 15 s, `N` puts ten thousand starts on the
+brushes, `Enter` turns the key again. Held on a warm day the starter burns out in three minutes with the batteries still charged.
+
+**Found.** A starter soaked at the day's cold has a seventh less resistance than the 20 °C it always stood at. That takes a half-charged
+battery at −18 °C from clicking to cranking, where whether the engine gets over its second compression goes by the step (at 0.5 to 0.6 of charge
+240 Hz starts it and 24 kHz does not). ENG-07's fifth case moved to 0.4, away from that edge.
+
+**Left.** The numbers of the starter's heat, brushes and burst are estimates. An alternator's brushes and slip rings do not wear.
+
+## 612. A pack's welded contactors and lost insulation (`kn-storage` `pack/poles.rs`; `machines-storage.md` §3.2) (2026-12-22)
+
+**Context.** The design has a skipped pre-charge weld the contactor and a lost insulation open the pack. Pre-charge ended when its current fell, which a
+burnt resistor's does at once, and closing onto an empty inverter cost nothing.
+
+**Decision.**
+
+- **Two contactors, one a pole**, as real packs have. Each makes `(E − V_load) / R_pack` as it closes, taken in closed form: the inrush is over in a tenth
+  of a millisecond, and a 240 Hz step sees only its charge. Past 650 A (a common 500 A contactor's making limit) its tips weld. The
+  positive goes first and the pack still opens by the negative; closed again like that the negative goes, and nothing opens it.
+- **The BMS watches the load's voltage** (`Bms::sense`): pre-charge ends at 95 % of the pack's, or fails after 3 s; it will not close on a welded
+  contactor. `watches: false` is the cheap one, which goes by the current alone. With no load sensed everything is as it was.
+- **Insulation** is a resistance to the chassis, opened under 500 Ω a volt (UN ECE R100). `Bms::touched` gives the current through a body on a
+  live pole: none while the pack stands clear.
+
+**Shown** on bench 3's e-axle: `K` spoils the pre-charge, `U` and `Enter` unplug it and plug it in, `J` wets the pack, `X` mends it.
+
+**Left.** Contactors that break too much current do not arc or weld, and there is no pack fuse: a pack welded on both poles can only be mended. Nothing wets a
+pack by itself yet (audit W12's leaks can call `set_insulation`).

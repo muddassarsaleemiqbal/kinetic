@@ -3,7 +3,7 @@
 #![expect(clippy::as_conversions, reason = "test arithmetic on cell indices")]
 //! runaway, its spread to a neighbour, and its arrest by a fire barrier.
 
-use kn_units::{Amps, JoulesPerKelvin, Kelvin, Seconds, WattsPerKelvin};
+use kn_units::{Amps, JoulesPerKelvin, Kelvin, Ohms, Seconds, Volts, WattsPerKelvin};
 
 use super::{Bms, Contactors, Fault, Pack, Thermal};
 use crate::cell::{Cell, Chemistry};
@@ -234,4 +234,88 @@ fn a_charge_loses_its_inefficiency_to_side_reactions() {
     assert!((p.side / want - 1.0).abs() < 1e-6, "side {} W, by hand {want} W", p.side);
     assert!((p.stored() + p.chemical + p.side + p.reversible + p.reactions).abs() < 1e-9 * p.chemical.abs());
     assert!(p.stored() > 0.0 && p.side > 0.0);
+}
+
+/// Twelve cells at 4.2 V onto a 1 mF load through a relay it senses, stepped at 240 Hz: the load's voltage and the pack's state after
+/// `seconds`, its contactors asked to close at the start.
+fn onto_a_load(pack: &mut Pack, load: &mut f64, seconds: f64) {
+    const LOAD: f64 = 1e-3;
+    let dt = Seconds::new(1.0 / 240.0);
+    pack.bms_mut().unwrap().sense(Volts::new(*load));
+    pack.bms_mut().unwrap().close();
+    for _ in 0..(seconds * 240.0) as u32 {
+        pack.bms_mut().unwrap().sense(Volts::new(*load));
+        // Backward Euler on the load behind the pack's line; the load loses 1 mA for each volt over its bleed.
+        let line = pack.companion(dt).map_or((0.0, f64::INFINITY), |(e, r)| (e.value(), r.value()));
+        let (c, g) = (LOAD / dt.value(), 1.0 / line.1);
+        let next = (c * *load + g * line.0) / (c + g + 1e-3);
+        let amps = g * (line.0 - next);
+        pack.advance(Amps::new(amps), dt);
+        *load = next;
+    }
+}
+
+/// Closed through its 33 Ω, a pack brings its load up in a tenth of a second or so and its contactors make next to nothing.
+/// Its resistor burnt, the load never comes up, and the BMS opens. One that goes by the current alone takes none for a
+/// load that is up: its positive contactor makes `E / R` and welds, though the pack still comes off by the other. Closed
+/// so again, that one makes the inrush, and the pack is on for good.
+#[test]
+fn a_pack_closed_onto_an_empty_load_welds_its_contactors_one_by_one() {
+    let mut pack = Pack::new(cell(Chemistry::Nmc, 5.0), 12, thermal(1.0)).with_bms(bms());
+    let within = pack.cells()[0].companion(pack.spec(), 1.0 / 240.0).1 * 12.0;
+    let limit = 0.2 * 12.0 * 4.2 / within;
+    let b = pack.bms_mut().unwrap();
+    (b.over_current, b.over_voltage) = (f64::INFINITY, 4.3);
+    b.set_making_limit(Amps::new(limit));
+    let stands = |pack: &Pack| {
+        let b = pack.bms().unwrap();
+        (b.contactors(), b.fault(), b.welded())
+    };
+    let mut load = 0.0;
+    onto_a_load(&mut pack, &mut load, 1.0);
+    assert_eq!(stands(&pack), (Contactors::Closed, None, [false; 2]));
+    assert!(load > 48.0 && pack.bms().unwrap().inrush().value() < limit, "{load} V");
+    // Opened and its load bled down, the resistor gone.
+    let again = |pack: &mut Pack, watches: bool, seconds: f64| {
+        let b = pack.bms_mut().unwrap();
+        b.open();
+        b.reset();
+        b.watches = watches;
+        b.burn_precharge();
+        pack.advance(Amps::ZERO, Seconds::new(1.0 / 240.0));
+        onto_a_load(pack, &mut 0.0, seconds);
+        stands(pack)
+    };
+    assert_eq!(again(&mut pack, true, 5.0), (Contactors::Open, Some(Fault::Precharge), [false; 2]));
+    assert_eq!(again(&mut pack, false, 0.5), (Contactors::Closed, None, [true, false]));
+    println!("inrush {:.0} A, the limit {limit:.0} A", pack.bms().unwrap().inrush().value());
+    let on = |pack: &mut Pack| {
+        pack.bms_mut().unwrap().open();
+        pack.companion(Seconds::new(1.0)).is_some()
+    };
+    assert!(!on(&mut pack), "the negative one lets go");
+    pack.bms_mut().unwrap().watches = true;
+    pack.bms_mut().unwrap().close();
+    assert_eq!(pack.bms().unwrap().fault(), Some(Fault::Welded), "and it is found before the next close");
+    assert_eq!(again(&mut pack, false, 0.5).2, [true; 2]);
+    assert!(on(&mut pack), "nothing lets go");
+    pack.bms_mut().unwrap().mend();
+    assert!(!on(&mut pack));
+}
+
+/// Twelve cells at 50.4 V whose insulation falls under 500 Ω a volt, 25.2 kΩ, open themselves. A 1 kΩ body from a live
+/// pole to the chassis takes no current from a pack that stands clear, and 9.7 mA through 4.2 kΩ of wet insulation.
+#[test]
+fn a_pack_opens_as_its_insulation_goes() {
+    let mut pack = closed(12);
+    let volts = Volts::new(50.4);
+    let body = Ohms::new(1000.0);
+    assert!(pack.bms().unwrap().touched(volts, body).value() <= 0.0);
+    for (ohms, fault) in [(26e3, None), (4.2e3, Some(Fault::Insulation))] {
+        pack.bms_mut().unwrap().set_insulation(Ohms::new(ohms));
+        pack.advance(Amps::new(1.0), Seconds::new(0.1));
+        assert_eq!(pack.bms().unwrap().fault(), fault, "{ohms} Ω");
+    }
+    let through = pack.bms().unwrap().touched(volts, body).value();
+    assert!((through - 50.4 / 5.2e3).abs() < 1e-9, "{through} A");
 }

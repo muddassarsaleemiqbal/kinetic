@@ -105,6 +105,17 @@ fn cold_lines(c: &ColdStart) -> Vec<(String, Tone)> {
             ),
             Tone::Plain,
         ),
+        (
+            format!(
+                "starter {}, armature {:.0} °C, brushes {:.0} % worn; key {}; fuel {}",
+                if r.burnt { "burnt out" } else { "sound" },
+                r.starter_celsius,
+                100.0 * r.brushes,
+                if c.held() { "held round" } else { "let go at 15 s" },
+                if c.fuelled() { "on" } else { "cut" }
+            ),
+            if r.burnt || r.brushes >= 1.0 { Tone::Bad } else { Tone::Plain },
+        ),
         (format!("intake air {:.1} K from the atmosphere", r.intake), Tone::Plain),
     ]
 }
@@ -302,7 +313,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         out.push((lab.note.clone(), Tone::Busy));
     }
     let keys = match &lab.rig {
-        Rig::Cold(_) => "Tab station  [ ] temperature  B batteries  C charge  G glow",
+        Rig::Cold(_) => {
+            "Tab station  [ ] temperature  B batteries  C charge  G glow  Enter key  K hold it  U fuel  N brushes"
+        }
         Rig::Troubled(_) => {
             "Tab station  Enter key  - = brake  Up Down trouble  J make it happen  F intake flap  T faster"
         }
@@ -310,7 +323,10 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Farm(_) => "- = load  Enter synchronise  F force it on  K its fuel  X its field  O open  H sharing",
         Rig::Motor(_) => "Tab station  Enter start  P lose a phase  J jam  K no overload relay",
         Rig::Workshop(_) => "Tab station  Enter switch  P capacitor  K its switch  J jam  U protector  [ ] push it",
-        Rig::Axle(_) => "Tab station  - = accelerator  U unplug  G inverter  T tow  H hotter",
+        Rig::Axle(_) => {
+            "Tab station  - = accelerator  U unplug  Enter plug in  K spoil pre-charge  J wet the pack  X mend  \
+             G inverter  T tow  H hotter"
+        }
         Rig::Tractor(_) => "Tab station  - = load  Up Down shift",
         Rig::Split(_) => "Tab station  Up Down differential",
         Rig::Pto(_) => "Tab station  Enter engage or brake the PTO  J jam",

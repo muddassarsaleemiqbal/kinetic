@@ -4,7 +4,21 @@
 //!
 //! It opens the contactors at once on any cell above its over-voltage or below its under-voltage limit, a current
 //! past its limit, a cell past its over-temperature, or a charge into a cell below its cold-charge limit (lithium
-//! plates on graphite below about 0 °C), and latches the fault until it is reset.
+//! plates on graphite below about 0 °C), and latches the fault until it is reset. It opens too on insulation under
+//! 500 Ω a volt (Regulation 100's for a circuit joined to alternating current), and on a pre-charge that does not
+//! finish; and it will not close on a contactor it finds welded. One that does not watch its load goes by the current
+//! alone, and takes a burnt pre-charge resistor for a load that is up.
+
+use kn_units::{Amps, Ohms, Volts};
+
+use super::poles::Poles;
+
+/// The least insulation, Ω a volt (UN ECE Regulation No. 100, §5.1.3).
+const INSULATION: f64 = 500.0;
+
+/// How long pre-charge may take, s (**estimate**: some ten times what it takes, 200–500 ms), and the share of the pack's
+/// voltage the load must reach.
+const PRECHARGE: (f64, f64) = (3.0, 0.95);
 
 /// A pack's current below which its BMS counts it as resting and balances, A (an estimate: a current sensor's offset
 /// is of this order, and a cell's bleed is a few times it).
@@ -34,6 +48,12 @@ pub enum Fault {
     OverTemperature(usize),
     /// A charge came into a cell below the cold-charge limit.
     ColdCharge,
+    /// Its insulation from the chassis fell below 500 Ω a volt.
+    Insulation,
+    /// Pre-charge did not bring the load up in time: a burnt resistor, or a load that drains it.
+    Precharge,
+    /// It was asked to close with a contactor welded.
+    Welded,
 }
 
 /// The BMS's settings and state.
@@ -57,8 +77,13 @@ pub struct Bms {
     pub balance_window: f64,
     /// The bleed resistor, Ω.
     pub bleed: f64,
+    /// Whether it watches its load's voltage and its contactors' tips; without, it goes by the current alone.
+    pub watches: bool,
     pub(crate) contactors: Contactors,
     pub(crate) fault: Option<Fault>,
+    pub(crate) poles: Poles,
+    /// How long it has been pre-charging, s.
+    charging: f64,
 }
 
 impl Bms {
@@ -76,15 +101,116 @@ impl Bms {
             precharged: 0.05,
             balance_window: 0.005,
             bleed: 33.0,
+            watches: true,
             contactors: Contactors::Open,
             fault: None,
+            poles: Poles::SOUND,
+            charging: 0.0,
         }
     }
 
-    /// Asks it to close: through pre-charge, unless a fault is latched.
+    /// Asks it to close: through pre-charge, and not with a fault latched or, if it
+    /// [watches](Self::watches) for one, a contactor welded.
     pub const fn close(&mut self) {
-        if self.fault.is_none() && matches!(self.contactors, Contactors::Open) {
+        if self.fault.is_some() || !matches!(self.contactors, Contactors::Open) {
+            return;
+        }
+        let [positive, negative] = self.poles.welded;
+        if self.watches && (positive || negative) {
+            self.fault = Some(Fault::Welded);
+        } else {
             self.contactors = Contactors::Precharge;
+            self.charging = 0.0;
+        }
+    }
+
+    /// Sets the voltage across its load (the inverter's capacitors), which its contactors make onto and which it waits
+    /// for in pre-charge if it [watches](Self::watches). Without it, no contactor welds.
+    pub const fn sense(&mut self, load: Volts) {
+        self.poles.load = Some(load.value());
+    }
+
+    /// Sets the making current past which a contactor welds.
+    pub const fn set_making_limit(&mut self, limit: Amps) {
+        self.poles.making = limit.value();
+    }
+
+    /// The largest inrush its contactors have made.
+    #[must_use]
+    pub const fn inrush(&self) -> Amps {
+        Amps::new(self.poles.inrush)
+    }
+
+    /// Whether its positive and its negative contactor have welded.
+    #[must_use]
+    pub const fn welded(&self) -> [bool; 2] {
+        self.poles.welded
+    }
+
+    /// Fits new contactors and a new pre-charge resistor.
+    pub const fn mend(&mut self) {
+        self.poles.welded = [false; 2];
+        self.poles.burnt = false;
+        self.poles.inrush = 0.0;
+    }
+
+    /// Burns its pre-charge resistor open.
+    pub const fn burn_precharge(&mut self) {
+        self.poles.burnt = true;
+    }
+
+    /// Sets the resistance of its insulation from the chassis (infinite when sound).
+    pub const fn set_insulation(&mut self, to_chassis: Ohms) {
+        self.poles.insulation = to_chassis.value();
+    }
+
+    /// The current through a body of `body` between a live pole and the chassis, with `volts` on the pack: next to none
+    /// while its insulation is sound.
+    #[must_use]
+    pub fn touched(&self, volts: Volts, body: Ohms) -> Amps {
+        self.poles.touched(volts, body)
+    }
+
+    /// The contactors as they are told: positive and negative.
+    const fn told(&self) -> [bool; 2] {
+        [matches!(self.contactors, Contactors::Closed), !matches!(self.contactors, Contactors::Open)]
+    }
+
+    /// What stands in the pack's path, Ω: `None` where it is open, which welded contactors may not leave it.
+    pub(crate) fn path(&self) -> Option<f64> {
+        self.poles.path(self.told(), matches!(self.contactors, Contactors::Precharge), self.precharge)
+    }
+
+    /// Before a step: the contactors make onto the load from a pack of open voltage and resistance `line`.
+    pub(crate) fn make(&mut self, line: (f64, f64)) {
+        self.poles.make(self.told(), line);
+    }
+
+    /// After a step of `dt` s: opens on a pack of `volts` whose insulation is gone, or whose pre-charge takes too long.
+    pub(crate) fn guard(&mut self, volts: f64, dt: f64) {
+        if matches!(self.contactors, Contactors::Precharge) {
+            self.charging += dt;
+        }
+        let fault = if matches!(self.contactors, Contactors::Open) {
+            None
+        } else if self.poles.insulation < INSULATION * volts {
+            Some(Fault::Insulation)
+        } else if self.charging > PRECHARGE.0 && matches!(self.contactors, Contactors::Precharge) {
+            Some(Fault::Precharge)
+        } else {
+            None
+        };
+        if fault.is_some() {
+            self.fault = fault;
+            self.contactors = Contactors::Open;
+        }
+    }
+
+    /// Whether the load is up: its voltage near the pack's where it is measured, else the current down.
+    fn precharged(&self, volts: f64, current: f64) -> bool {
+        match self.poles.load {
+            Some(load) if self.watches => load >= PRECHARGE.1 * volts,
+            _ => current.abs() < self.precharged,
         }
     }
 
@@ -136,7 +262,7 @@ impl Bms {
         if fault.is_some() {
             self.fault = fault;
             self.contactors = Contactors::Open;
-        } else if matches!(self.contactors, Contactors::Precharge) && current.abs() < self.precharged {
+        } else if matches!(self.contactors, Contactors::Precharge) && self.precharged(volts.iter().sum(), current) {
             self.contactors = Contactors::Closed;
         }
     }

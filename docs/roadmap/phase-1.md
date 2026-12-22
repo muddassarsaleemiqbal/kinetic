@@ -242,7 +242,8 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
   genset and watch the governor and turbo, synchronise two sets and share load, shift a powershift under load; on bench 3 burn
   out a jammed motor (§589), tow an electric car that brakes itself (§590) and take the capacitor out of a workshop motor (§593); on
   bench 2 cut a set's fuel or its field (§592); on bench 5 boil, starve or freeze a battery (§591); on bench 4 burn a
-  truck's clutch (§594) and strip its gears (§595).
+  truck's clutch (§594) and strip its gears (§595); on bench 1 crank a starter until it
+  burns (§611).
 
 ---
 

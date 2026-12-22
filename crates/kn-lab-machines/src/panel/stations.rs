@@ -244,6 +244,7 @@ pub(super) fn axle_lines(a: &Axle) -> Vec<(String, Tone)> {
             ),
             if r.gates == Gates::Driven { Tone::Plain } else { Tone::Busy },
         ),
+        contactor_line(a),
         (
             format!(
                 "coolant {:.0} °C, winding {:.0} °C, magnets {:.0} °C with {:.0} % of their strength",
@@ -255,6 +256,27 @@ pub(super) fn axle_lines(a: &Axle) -> Vec<(String, Tone)> {
             if r.strength < 1.0 { Tone::Bad } else { Tone::Plain },
         ),
     ]
+}
+
+/// The e-axle's pack's contactors and insulation.
+fn contactor_line(a: &Axle) -> (String, Tone) {
+    let Some(b) = a.pack().bms() else { return ("no battery management".into(), Tone::Plain) };
+    let welded = match b.welded() {
+        [false, false] => "sound",
+        [true, true] => "both welded shut",
+        _ => "one welded shut",
+    };
+    let (wet, through) = a.leak();
+    let bad = b.fault().is_some() || b.welded() != [false; 2];
+    let line = format!(
+        "contactors {:?}{}, {welded}, inrush {:.0} A; pack {}, a hand on it takes {:.1} mA",
+        b.contactors(),
+        b.fault().map_or_else(String::new, |f| format!(" on a fault ({f:?})")),
+        b.inrush().value(),
+        if wet { "wet" } else { "dry" },
+        through.value() * 1e3
+    );
+    (line, if bad { Tone::Bad } else { Tone::Plain })
 }
 
 /// Bench 5's cell lab.

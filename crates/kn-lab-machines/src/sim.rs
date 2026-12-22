@@ -180,6 +180,9 @@ pub(crate) struct Lab {
     pub(crate) drawn: bool,
 }
 
+/// The starts a press wears bench 1's starter's brushes by.
+const BRUSHES: f64 = 10_000.0;
+
 /// The charges bench 1 steps round.
 const CHARGES: [f64; 4] = [1.0, 0.75, 0.5, 0.3];
 
@@ -279,6 +282,15 @@ impl Lab {
             (Act::Glow, Rig::Cold(_)) => {
                 self.cold.glow = !self.cold.glow;
                 true
+            }
+            (Act::Start | Act::Weaken | Act::Nail | Act::Unplug, Rig::Cold(c)) => {
+                match act {
+                    Act::Start => c.again(),
+                    Act::Weaken => c.hold(),
+                    Act::Unplug => c.fuel(!c.fuelled()),
+                    _ => c.wear_brushes(BRUSHES),
+                }
+                false
             }
             (Act::LoadDown | Act::LoadUp, Rig::Farm(f)) => {
                 self.farm_load = step_tenths(self.farm_load, act == Act::LoadUp);

@@ -263,3 +263,60 @@ fn m5_pack_network_cost_a_step() {
     let per = start.elapsed().as_secs_f64() / f64::from(u32::try_from(steps).unwrap_or(1)) / 100.0 * 1e6;
     println!("M5 pack network a 240 Hz step: {per:.2} µs a pack (line, machine and port)");
 }
+
+/// Brushes that last 40 starts of a second at 400 A and 300 rad/s (a thousandth of a real starter's), half the wear the
+/// arc's and half the rubbing's: 3.2 × 10⁴ C or 2.4 × 10⁴ rad alone. Held at 12 V and 200 rad/s its brushes go by `i / Q + ω / Θ` a
+/// second; to nine tenths of their life it draws the same current, at 95 % half its contact is left, and past the end none.
+#[test]
+fn a_starters_brushes_wear_by_charge_and_turning_then_float() {
+    let (charge, turning, rate) = (3.2e4, 2.4e4, 200.0);
+    let mut net = Network::<f64>::default();
+    let pos = battery(&mut net);
+    let made = starter(pos, 0.05, true).with_brush_life(Coulombs::new(charge), Radians::new(turning));
+    let m = net.add(made);
+    let turn = PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(rate) };
+    net.set_motion(m, turn);
+    let mut current = |dt: f64, steps: u32| {
+        for _ in 0..steps {
+            net.step(Seconds::new(dt)).unwrap();
+        }
+        let m = net.get(m).unwrap();
+        (m.current().value(), m.brushes_worn(), m.losses().map(|w| w.value()))
+    };
+    let (new, before, lost) = current(1.0 / 240.0, 24);
+    let (_, after, _) = current(0.1, 1);
+    assert!(close(after - before, 0.1 * (new / charge + rate / turning), 1e-6), "{}", after - before);
+    // Its losses are its copper's and its brushes' volt.
+    let brush = (new / 20.0).tanh() * new;
+    assert!(close(lost[0], 0.008 * new * new + brush, 1e-9) && close(lost[1], 0.006 * new * new, 1e-9));
+    let left = |worn: f64| (worn - after) / (new / charge + rate / turning);
+    let (still, _, _) = current(left(0.89) / 1000.0, 1000);
+    assert!(close(still, new, 1e-3), "{still} A of {new}");
+    let mut worn = 0.89;
+    while worn < 0.95 {
+        worn = current(0.1, 1).1;
+    }
+    let (weak, _, _) = current(1.0 / 240.0, 24);
+    assert!(weak < 0.9 * new && weak > 0.4 * new, "{weak} A of {new}");
+    while worn < 1.0 {
+        worn = current(0.5, 1).1;
+    }
+    let (none, _, _) = current(1.0 / 240.0, 24);
+    println!("{new:.0} A, floating {weak:.0} A, then {none:.1e} A");
+    assert!(none.abs() < 1e-3);
+}
+
+/// A series motor let go of its load has only its residual field to hold it, and runs up past the speed its armature
+/// holds together at, 900 rad/s: its winding is open, and it turns down with no torque.
+#[test]
+fn a_series_motor_let_go_of_its_load_flies_apart() {
+    let mut net = Network::<f64>::default();
+    let pos = battery(&mut net);
+    let m = net.add(starter(pos, 0.05, true).with_burst(RadiansPerSecond::new(900.0)));
+    let loaded = spin(&mut net, m, (0.002, 2.0, 0.01), 240 * 5, |_, _| {});
+    assert!(loaded < 600.0 && !net.get(m).unwrap().open(), "{loaded}");
+    let let_go = spin(&mut net, m, (0.002, 0.02, 0.0), 240 * 5, |_, _| {});
+    let m = net.get(m).unwrap();
+    println!("loaded {loaded:.0} rad/s, let go {let_go:.0} rad/s");
+    assert!(m.open() && m.torque().value().abs() < 1e-3);
+}

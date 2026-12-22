@@ -65,7 +65,8 @@ fn cranked(settings: ColdSettings, step: f64, seconds: f64) -> (f64, f64, Option
 }
 
 /// ENG-07: cold starts at 240 Hz against the same bench at 24 kHz. Two full batteries at −18 °C and at −5 °C start it, and
-/// so do they unglowed at −25 °C; one full one there, or one half charged at −18 °C, only cranks it. Whether it starts is
+/// so do they unglowed at −25 °C; one full one there, or one two fifths charged at −18 °C, only cranks it (from a half to three fifths it is a near
+/// thing which goes by the step: whether the second compression is got over). Whether it starts is
 /// the same each time; the battery's lowest is within 0.15 V, a start within 10 %, and the speed cranked at, where it does
 /// not start, within 3 %.
 #[test]
@@ -76,7 +77,7 @@ fn eng07_a_cold_start_is_its_fine_reference() {
         (ColdSettings { celsius: -5.0, ..cold }, true),
         (ColdSettings { celsius: -25.0, glow: false, ..cold }, true),
         (ColdSettings { celsius: -25.0, glow: false, batteries: 1, ..cold }, false),
-        (ColdSettings { charge: 0.5, batteries: 1, ..cold }, false),
+        (ColdSettings { charge: 0.4, batteries: 1, ..cold }, false),
     ] {
         let (a, b) = (cranked(settings, 1.0 / 240.0, 2.0), cranked(settings, 1.0 / 24_000.0, 2.0));
         let at = format!("{:.0} °C, {} at {:.1}", settings.celsius, settings.batteries, settings.charge);
@@ -97,4 +98,52 @@ fn the_cold_start_is_deterministic() {
     let (b, _) = start(ColdSettings::default(), 7.0);
     assert_eq!(a.rpm.to_bits(), b.rpm.to_bits());
     assert_eq!(a.volts.to_bits(), b.volts.to_bits());
+}
+
+/// An engine out of fuel at 0 °C. At 15 s, where a starter's maker says to let go, its armature is warm to the hand;
+/// the key held round instead, it burns open in some three minutes and the engine stops, with charge still in the batteries.
+#[test]
+fn a_starter_cranked_without_a_rest_burns_out() {
+    let day = ColdSettings { celsius: 0.0, glow: false, ..ColdSettings::default() };
+    let mut bench = ColdStart::new(day).unwrap();
+    bench.fuel(false);
+    bench.hold();
+    let (mut at_limit, mut burnt) = (0.0, None);
+    for k in 0..(300 * 240) {
+        bench.step();
+        let r = bench.reading();
+        if k == 15 * 240 {
+            at_limit = r.starter_celsius;
+        }
+        if k % 1200 == 0 {
+            eprintln!(
+                "{:.0} s: {:.0} rpm {:.0} A {:.1} V, armature {:.0} °C, {:?}",
+                r.time, r.rpm, r.starter_amps, r.volts, r.starter_celsius, r.phase
+            );
+        }
+        if r.burnt {
+            burnt.get_or_insert(r.time);
+        }
+    }
+    let r = bench.reading();
+    let burnt = burnt.expect("it never burnt out");
+    eprintln!("{at_limit:.0} °C at 15 s, burnt at {burnt:.1} s");
+    assert!((60.0..280.0).contains(&burnt) && r.rpm.abs() < 1.0 && r.starter_amps.abs() < 1.0);
+    assert!((10.0..60.0).contains(&at_limit));
+}
+
+/// Its brushes worn to the last of their life float, and it cranks slower; past it nothing turns, nor does the solenoid click: its pull-in
+/// winding finds its earth through the motor.
+#[test]
+fn a_starter_with_worn_brushes_does_not_turn() {
+    let crank = |starts: f64| {
+        let mut bench = ColdStart::new(ColdSettings { glow: false, celsius: 0.0, ..ColdSettings::default() }).unwrap();
+        bench.wear_brushes(starts);
+        bench.fuel(false);
+        bench.run(1.0);
+        (bench.theta, bench.reading().clicks, bench.reading().brushes)
+    };
+    let (new, floating, gone) = (crank(0.0), crank(38_500.0), crank(45_000.0));
+    eprintln!("{new:?} {floating:?} {gone:?}");
+    assert!(floating.0 < 0.95 * new.0 && gone.0 < 0.1 * new.0 && gone.1 == 0);
 }

@@ -52,7 +52,8 @@ Electromagnetic:   τ_e = k_e · Φ(i_f) · i_a
 ```
 
 - **Permanent-magnet (`PM`):** `Φ ≡ 1.0`, linear companion stamp in `kn-net-dc` (upgrading existing `DcMotor` with
-  winding temperature `R_a(T_w) = R_a20 [1 + α_Cu (T_w − 20 °C)]`, brush drop and brush wear).
+  winding temperature `R_a(T_w) = R_a20 [1 + α_Cu (T_w − 20 °C)]`, brush drop and brush wear). Brush wear, heat and
+  burst are `DcMachine`'s, of every kind (`decisions.md` §611).
 - **Series-wound (`Series`, e.g., `starter_motor`, heavy 12/24 V winches):** Field winding `(R_f, L_f)` is in series
   with armature (`i_f = i_a`), giving high stall torque `τ ∝ i_a²` (saturating at high current) and dangerous no-load
   overspeed if mechanically unloaded! Magnetic saturation `Φ(i_a) = Φ_sat · tanh(|i_a| / i_sat) + Φ_res` keeps the

@@ -315,3 +315,20 @@ fn bench_six_steps_round_its_scenes_and_scales() {
     }
     assert_eq!(seen, [MachineKind::Machines, MachineKind::Yard, MachineKind::Engines, MachineKind::Gensets]);
 }
+
+/// The starter's keys on bench 1: brushes worn out in four presses, renewed by a fifth.
+#[test]
+fn bench_one_wears_out_a_starter() {
+    let mut lab = Lab::new();
+    lab.act(Act::Unplug);
+    lab.act(Act::Weaken);
+    let brushes = |lab: &mut Lab, presses: usize| {
+        (0..presses).for_each(|_| assert!(!lab.act(Act::Nail)));
+        lab.frame();
+        let Rig::Cold(c) = &lab.rig else { unreachable!() };
+        assert!(c.held() && !c.fuelled());
+        c.reading().brushes
+    };
+    assert!((brushes(&mut lab, 4) - 1.0).abs() < 1e-12);
+    assert!(brushes(&mut lab, 1) < 0.01);
+}

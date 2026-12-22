@@ -22,13 +22,21 @@
 //! The existing [`crate::DcMotor`] is left as it was (backward Euler), since scenes are built on it
 //! (`docs/decisions.md` §190).
 
-use kn_units::{Amps, Henries, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, VoltSecondsPerRadian, Volts};
+use kn_units::{Amps, Coulombs, Henries, Kelvin, NewtonMeters, Ohms, Radians, RadiansPerSecond};
+use kn_units::{VoltSecondsPerRadian, Volts, Watts};
 
 use kn_net_core::stamp::{add, at};
 use kn_net_core::{Branch, Ctx, Element, Node, PortKind};
 
+mod brushes;
+
+use brushes::Wear;
+
 /// Annealed copper's resistance coefficient at 20 °C, 1/K (IEC 60028).
 const COPPER: f64 = 0.003_93;
+
+/// What an open armature still conducts, S, so its node is held.
+const OPEN: f64 = 1e-6;
 
 /// A wound field's flux against its current: `Φ_res + Φ_sat tanh(i / i_sat)`, per unit of the machine's `k`.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -108,6 +116,7 @@ pub struct DcMachine {
     /// The brush drop `V_b0` and its knee current.
     brushes: (f64, f64),
     winding: f64,
+    wear: Wear,
     rate: f64,
     angle: f64,
     current: f64,
@@ -125,6 +134,7 @@ impl DcMachine {
             inductance: l,
             brushes: (0.0, 1.0),
             winding: 293.15,
+            wear: Wear::NONE,
             rate: 0.0,
             angle: 0.0,
             current: 0.0,
@@ -165,6 +175,67 @@ impl DcMachine {
         self
     }
 
+    /// Gives its brushes a life: they are gone after `charge` has crossed them, or after the armature has turned `turning`,
+    /// or by a share of each.
+    #[must_use]
+    pub const fn with_brush_life(mut self, charge: Coulombs, turning: Radians) -> Self {
+        self.wear.life = Some((charge.value(), turning.value()));
+        self
+    }
+
+    /// Gives its armature the speed it flies apart at.
+    #[must_use]
+    pub const fn with_burst(mut self, rate: RadiansPerSecond) -> Self {
+        self.wear.bursts = rate.value();
+        self
+    }
+
+    /// The share of its brushes gone; over the last tenth they float and it runs weak, or not at all.
+    #[must_use]
+    pub const fn brushes_worn(&self) -> f64 {
+        self.wear.worn
+    }
+
+    /// Wears its brushes by `charge` across them over `turning` of the armature, as a history it was not run through.
+    pub fn wear_brushes(&mut self, charge: Coulombs, turning: Radians) {
+        self.wear.wear(charge.value(), turning.value());
+    }
+
+    /// Fits new brushes.
+    pub const fn renew_brushes(&mut self) {
+        self.wear.worn = 0.0;
+    }
+
+    /// Whether its armature's winding is open: flown apart past its burst speed, or burnt ([`Self::burn`]).
+    #[must_use]
+    pub const fn open(&self) -> bool {
+        self.wear.open
+    }
+
+    /// Burns its armature's winding open: the solder runs out of the commutator's risers.
+    pub const fn burn(&mut self) {
+        self.wear.open = true;
+    }
+
+    /// Its losses at the last commit: in the armature and its brushes, and in its fields.
+    #[must_use]
+    pub fn losses(&self) -> [Watts; 2] {
+        let i = self.current;
+        let (drop, knee) = self.brushes;
+        let copper = self.copper();
+        let contact = drop * kn_math::det::tanh(i / knee) * i;
+        let armature = self.resistance.value() * copper / self.wear.contact().max(1e-9) * i * i + contact;
+        let field = match self.field {
+            Field::Permanent => 0.0,
+            Field::Series { resistance, .. } => resistance.value() * copper * i * i,
+            Field::Shunt { resistance, .. } => resistance.value() * copper * self.field_current * self.field_current,
+            Field::Compound { resistance, series, .. } => {
+                copper * (resistance.value() * self.field_current * self.field_current + series.0.value() * i * i)
+            }
+        };
+        [Watts::new(armature), Watts::new(field)]
+    }
+
     /// Sets its windings' temperature (their resistances follow).
     pub fn set_winding_temperature(&mut self, t: Kelvin) {
         self.winding = t.value();
@@ -203,14 +274,14 @@ impl DcMachine {
         }
     }
 
-    /// The resistance (at 20 °C) and inductance in the armature's loop.
+    /// The resistance (at 20 °C) and inductance in the armature's loop, its brushes' contact in the armature's.
     fn loop_of(&self) -> (f64, f64) {
         let (r, l) = match self.field {
             Field::Series { resistance, inductance, .. } => (resistance, inductance),
             Field::Compound { series, .. } => series,
             Field::Permanent | Field::Shunt { .. } => (Ohms::ZERO, Henries::ZERO),
         };
-        (self.resistance.value() + r.value(), self.inductance.value() + l.value())
+        (self.resistance.value() / self.wear.contact() + r.value(), self.inductance.value() + l.value())
     }
 
     /// The armature current at the step's end under armature voltage `va` with shunt field current `i_f`, and its
@@ -220,6 +291,10 @@ impl DcMachine {
     /// could have more than one answer, so there the flux is taken at the last step's armature current: the machine
     /// still runs away as its loop gain says, a step at a time.
     fn armature(&self, ctx: &Ctx, va: f64, i_f: f64) -> (f64, f64, f64) {
+        if self.wear.contact() <= 0.0 {
+            // Off its brushes, or open: a megohm of dust and film.
+            return (va * OPEN, OPEN, 0.0);
+        }
         let (r, l) = self.loop_of();
         let (i0, g) = zoh(self.current, r * self.copper(), l, ctx.dt.value(), 0.0);
         let (k, w) = (self.k.value(), self.rate);
@@ -327,6 +402,7 @@ impl Element<f64> for DcMachine {
         let (i, i_f) = self.currents(ctx, v);
         self.current = i;
         self.field_current = i_f;
+        self.wear.step(i, self.rate, ctx.dt.value());
     }
 
     fn port(&self) -> Option<PortKind> {
