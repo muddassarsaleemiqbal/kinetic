@@ -79,7 +79,10 @@ impl Person {
         for (joint, offset) in [
             (front.hip, self.pelvis_lean(world, front.hip, (st, next.to), heading)),
             (rear.hip, self.pelvis_lean(world, rear.hip, (st, next.to), heading)),
-            (front.knee, self.stance_lift(world, fi, (next.to, heading), gentle)),
+            (
+                front.knee,
+                self.stance_lift(world, fi, (next.to, heading, next.time(walk.cadence.swing.value())), gentle),
+            ),
         ] {
             if let (Some(o), Some(q)) = (posture.offsets.get_mut(joint.index()), offset) {
                 *o = q;

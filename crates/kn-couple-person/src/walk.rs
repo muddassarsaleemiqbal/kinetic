@@ -42,6 +42,7 @@ use crate::rig::Person;
 use crate::step::{Gait, flat};
 
 mod double;
+mod down;
 mod high;
 mod lift;
 mod pitch;
@@ -297,6 +298,7 @@ impl Person {
         let gentle = 1.0 - lift::steepness(rise);
         let length =
             Meters::new(full * share * (1.0 - UPHILL_SHORTER * gentle * det::clamp(rise, 0.0, STEEPEST_SHORTENED)));
+        let width = width - down::narrower(rise);
         let step = plan::next(from, across * (out * width), heading, length, &sole, &Envelope::PERSON, ground);
         let step = self.approach(step, (from, st), (across * (out * width), heading), &walk, ground);
         // A step the walk could not take after this one stops the walk now: a walk takes most of a step to stop
@@ -396,7 +398,9 @@ impl Person {
         let walk = self.walk?;
         let cadence = walk.cadence.swing.value();
         let (path, left, rest) = match (sw.plan, sw.phase) {
-            (Some(plan), p) if p != crate::step::Phase::Shift => (plan, plan.time(cadence) - sw.t, None),
+            (Some(plan), p) if p != crate::step::Phase::Shift => {
+                (plan, plan.time(cadence) * down::slower(pitch::pitch(st, plan.to, heading)) - sw.t, None)
+            }
             (_, crate::step::Phase::Shift) if walk.going => {
                 let next = walk.next?;
                 let left = det::max(walk.cadence.double.value(), DOUBLE) - sw.t + next.time(cadence);
@@ -410,11 +414,14 @@ impl Person {
         let high =
             high_step(&path).map(|_| Self::held_over(base, target, heading, high::HOLD * stance.foot.ahead.value()));
         let goal = goal(base, target, heading, w, &walk.cadence, high);
+        let sloped = pitch::pitch(st, path.to, heading);
+        let (back, ahead) = down::shifts(sloped);
+        let goal = goal + heading * back;
         let e = det::exp(w * det::max(left, LEAST_LEFT));
         // Over a slope, the centre of pressure further back uphill, ahead downhill ([`pitch`]); up steep ground the
         // stance leg lifts instead ([`lift`]).
         let to = if rest.is_some() { walk.next.map(|n| n.to) } else { sw.plan.map(|p| p.to) };
-        let p = (goal - xi * e) / (1.0 - e) - heading * to.map_or(0.0, |to| pitch::pull(st, to, heading, w));
+        let p = (goal - xi * e) / (1.0 - e) + heading * (ahead - to.map_or(0.0, |to| pitch::pull(st, to, heading, w)));
         let across = DVec3::Y.cross(heading);
         let side = crate::stand::SIDE_REACH * stance.sole_width.value();
         let along = det::clamp((p - base).dot(heading), -stance.foot.behind.value(), stance.foot.ahead.value());
@@ -429,7 +436,8 @@ impl Person {
         // `w / (e^{ωT} + 1)`, never nearer the stance foot than [`NARROWEST`] nor farther than [`WIDEST`].
         let out = if (target - base).dot(across) >= 0.0 { 1.0 } else { -1.0 };
         let width = self.layout.stance_width().value();
-        let e_step = det::exp(w * walk.cadence.time.value());
+        let time = walk.cadence.time.value() + (down::slower(sloped) - 1.0) * cadence;
+        let e_step = det::exp(w * time);
         let lat = |v: DVec3| (v - base).dot(across);
         let predicted = aside + (lat(xi) - aside) * e;
         let [narrowest, widest] = if high.is_some() { high::HIGH_WIDTHS } else { [NARROWEST, WIDEST] };

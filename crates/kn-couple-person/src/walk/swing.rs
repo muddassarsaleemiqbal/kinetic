@@ -4,6 +4,7 @@ use kn_math::{DVec3, det};
 use kn_person_balance::lipm::Stance;
 use kn_physics::World;
 
+use super::{down, pitch};
 use crate::hold::Posture;
 use crate::leg::Leg;
 use crate::rig::Person;
@@ -41,7 +42,8 @@ impl Person {
         let Some(st) = self.ankle(world, other.ankle) else {
             return Posture::default();
         };
-        let time = det::max(path.time(walk.cadence.swing.value()), dt);
+        let slower = down::slower(pitch::pitch(st, path.to, heading));
+        let time = det::max(path.time(walk.cadence.swing.value()) * slower, dt);
         let s = sw.t / time;
         let phase = if s < LANDS_FROM { Phase::Tuck } else { Phase::Lower };
         let sw = Swing { phase, ..*sw };
@@ -103,7 +105,7 @@ impl Person {
         let gentle = posture.offsets.get(other.knee.index()).copied().unwrap_or_default();
         for (joint, offset) in [
             (other.hip, self.pelvis_lean(world, other.hip, (st, path.to), heading)),
-            (other.knee, self.stance_lift(world, 1 - sw.side, (path.to, heading), gentle)),
+            (other.knee, self.stance_lift(world, 1 - sw.side, (path.to, heading, time - sw.t), gentle)),
         ] {
             if let (Some(o), Some(q)) = (posture.offsets.get_mut(joint.index()), offset) {
                 *o = q;

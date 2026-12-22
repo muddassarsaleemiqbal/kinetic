@@ -26049,3 +26049,25 @@ Fog formed by a cell's own damp and calm, so a valley and the ridge over it had 
 - Everything that reads the grid has it: roads freeze and take hoarfrost in the valley first, engines breathe it, drivers see less.
 - **Left:** the fog has no top in the grid (`visibility` is the ground's); the hours are fixed, not the sun's own.
 
+
+## 800. Walking down slopes: the knee lets the hip down in time (`kn-couple-person` `walk/down.rs`; person-body-balance.md §2.4) (2026-12-22)
+
+**Before.** People fell walking from level ground onto slopes: 14 of 24 down 1 in 10 to 1 in 4 (§637's bank had to be held
+to 1 in 10). Over a straight stance leg the hip stood as high as on the level, so the front foot reached ground lying lower
+0.2 to 0.3 s late, and the body ran ahead of it, faster at each step.
+
+**Decision.**
+- **The stance knee yields.** The hip is let down so that at touchdown a front leg of 0.99 of its length reaches the planned
+  footfall, 0.61 of the step's run then behind the hip; before that it may stand 0.91 m/s of the time left higher. The knee
+  takes up the fall's work, so the slope's pull is no longer asked of the centre of pressure (§428), which it would put past
+  the toes from about 1 in 7.
+- **The rest, searched for over 20 random slopes at once:** the pelvis leans back 0.52 rad per unit of slope, the feet go
+  59 mm nearer each other, the swing takes 1.21 times as long (in the capture point's reckoning too), its goal moves 66 mm
+  back and the centre of pressure 77 mm ahead. All from 1 in 33, whole from 1 in 12.5.
+- **They walk down slower than asked**, 0.78 m/s of 1.0. Steps 12 % longer kept the speed and fell twice as often.
+
+**Checked.** 96 random walks the search never saw, 0.4 to 1.2 m/s onto slopes of 1 in 20 to 1 in 3.7: 90 reach 3.5 to 4.5 m
+down standing; of the six falls, five are on slopes steeper than 1 in 4.6. `walks_down_from_level_ground` keeps four.
+
+**Left.** Stairs down, which need the foot whole on its tread. Slopes past 1 in 4.5 at a brisk walk, where people sidle or
+scramble.

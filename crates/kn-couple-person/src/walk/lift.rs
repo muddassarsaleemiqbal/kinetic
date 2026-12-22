@@ -15,6 +15,8 @@
 //!   so the weight comes over the knee and the hip's extensors share the lift (stair ascent's trunk flexion; McFadyen
 //!   & Winter, "An integrated biomechanical analysis of normal stair ascent and descent", *J. Biomech.* 21, 1988).
 //!   Upright, the stance knee carried 190 N·m of its 210 N·m at 80° up a stair; leaned, about 130 N·m.
+//! - **Down.** The same knee lets the hip down in time for the front foot to reach lower ground ([`super::down`]), and the
+//!   pelvis leans back.
 //! - **Gentle and steep.** Below [`GENTLE`] the walk is as before (§428): the straight leg vaults, the speed paying for
 //!   the climb through the slope's pull in the capture point's law, the step shortened. Above [`STEEP`] the lift and
 //!   the lean hold, and neither the pull nor the shortening; between, each is shared by [`steepness`]. Knee flexion
@@ -25,7 +27,7 @@ use kn_math::{DQuat, DVec3, det};
 use kn_person_body::Joint;
 use kn_physics::World;
 
-use super::pitch;
+use super::{down, pitch};
 use crate::leg::Leg;
 use crate::rig::Person;
 use crate::step::flat;
@@ -36,6 +38,9 @@ const RISE_RATE: f64 = 0.35;
 const SINK_RATE: f64 = 0.5;
 /// How fast its rate may change, m/s² (estimate, §441).
 const ACCELERATION: f64 = 2.0;
+/// The fastest it shrinks walking down, m/s, and how fast its rate may change there, m/s² (estimates, §800).
+const DOWN_RATE: f64 = 1.0;
+const DOWN_ACCELERATION: f64 = 4.0;
 /// The shortest it is asked, over the leg's length: a knee bent past about 120° carries no body (as [`crate::leg`]'s).
 const SHORTEST: f64 = 0.45;
 /// The pelvis's forward lean over the line's pitch, rad per unit pitch (estimate, §441).
@@ -67,7 +72,8 @@ pub(crate) fn steepness(k: f64) -> f64 {
 }
 
 impl Person {
-    /// The stance knee's offset for leg `side` walking to `to` (the next footfall's ankle, world) along `heading`:
+    /// The stance knee's offset for leg `side` walking to `to` (the next footfall's ankle, world, `left` s away) along
+    /// `heading`:
     /// `gentle` (the knee's return from its landing, [`Person::knee_return`]'s) turned toward the lift's by the line's
     /// [`steepness`], or by how bent the knee still is ([`BENT`]), and the lift moved on by a step of the world. None (and
     /// no lift kept) over gentle ground on a leg near straight.
@@ -75,7 +81,7 @@ impl Person {
         &mut self,
         world: &World,
         side: usize,
-        (to, heading): (DVec3, DVec3),
+        (to, heading, left): (DVec3, DVec3, f64),
         gentle: DQuat,
     ) -> Option<DQuat> {
         let leg = Leg::of(side);
@@ -85,20 +91,24 @@ impl Person {
         let full = l1 + l2;
         // Onto a flight's top the line is level, but the knee that came up the last riser is still bent.
         let short = 1.0 - (h - a).length() / full;
-        let steep = det::max(steepness(k), det::clamp((short - BENT) / BENT, 0.0, 1.0));
+        let steep = det::max(det::max(steepness(k), down::share(k)), det::clamp((short - BENT) / BENT, 0.0, 1.0));
         let mut walk = self.walk?;
         if steep <= 0.0 {
             walk.lift = None;
             self.walk = Some(walk);
             return None;
         }
-        let wanted =
-            det::clamp(det::hypot(flat(h - a).length(), k * (h - a).dot(heading) + full), SHORTEST * full, full);
+        let (height, sink, most) = if k < 0.0 {
+            (down::hip_height((a, to), full, left), DOWN_RATE, DOWN_ACCELERATION)
+        } else {
+            (k * (h - a).dot(heading) + full, SINK_RATE, ACCELERATION)
+        };
+        let wanted = det::clamp(det::hypot(flat(h - a).length(), height), SHORTEST * full, full);
         let dt = world.settings().step.value();
         let Lift { reach, rate, .. } =
             walk.lift.filter(|l| l.side == side).unwrap_or(Lift { side, reach: (h - a).length(), rate: 0.0 });
-        let asked = if dt > 0.0 { det::clamp((wanted - reach) / dt, -SINK_RATE, RISE_RATE) } else { 0.0 };
-        let rate = rate + det::clamp(asked - rate, -ACCELERATION * dt, ACCELERATION * dt);
+        let asked = if dt > 0.0 { det::clamp((wanted - reach) / dt, -sink, RISE_RATE) } else { 0.0 };
+        let rate = rate + det::clamp(asked - rate, -most * dt, most * dt);
         let reach = det::clamp(reach + rate * dt, SHORTEST * full, full);
         walk.lift = Some(Lift { side, reach, rate });
         self.walk = Some(walk);
@@ -107,7 +117,7 @@ impl Person {
     }
 
     /// The offset for hip `joint` that holds the pelvis leaned forward over the line from the stance ankle `st` to the
-    /// next footfall's ankle `to` by its [`steepness`] (upright over gentle, level or downhill ground), the lean moved on
+    /// next footfall's ankle `to` by its [`steepness`] (upright over gentle or level ground, back downhill), the lean moved on
     /// by a step of the world.
     pub(crate) fn pelvis_lean(
         &mut self,
@@ -117,7 +127,11 @@ impl Person {
         heading: DVec3,
     ) -> Option<DQuat> {
         let k = pitch::pitch(st, to, heading);
-        let target = det::clamp(LEAN * k * steepness(k), 0.0, LEAN_MOST);
+        let target = if k < 0.0 {
+            down::LEANS_BACK * k * down::share(k)
+        } else {
+            det::clamp(LEAN * k * steepness(k), 0.0, LEAN_MOST)
+        };
         let most = LEAN_RATE * world.settings().step.value();
         let mut walk = self.walk?;
         walk.lean += det::clamp(target - walk.lean, -most, most);
