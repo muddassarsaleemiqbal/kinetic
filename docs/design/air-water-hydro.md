@@ -756,6 +756,8 @@ hinge's drive; buoyancy on the tyres and the wading run are 1.24's lab.
 - **Dry-to-wet boundary (launching off a slipway / beaching):** Smooth $C^1$ transition between `kn-terrain` seabed
   contact and `kn-hydro` buoyancy; a beached hull rests partly on sand (Bekker support) and partly in surf, and floats
   off naturally as the astronomical tide rises!
+  *As built (decisions §912, §913):* air-water bench 3's sixth station leaves an 8 t boat on wet sand as the tide goes out, on strips of her bottom
+  that the soil bears as it bears a machine's belly; its seventh lets her down a concrete slip in a wheeled cradle on a winch and hauls her out.
 - **Teleport (`World::teleport`):** Resets Cummins radiation states $\mathbf{z}_k \to 0$, clears the boat's Kelvin
   wake ring buffer, and preserves compartment water volume $V_w$ unless explicitly emptied.
 

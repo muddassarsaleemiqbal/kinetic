@@ -16,7 +16,7 @@ impl Plugin for LodLabPlugin {
             .init_resource::<look::Tint>()
             .init_resource::<Roll<look::Mark>>()
             .init_resource::<Lands>()
-            .add_systems(Startup, (camera::spawn, look::spawn, panel::spawn))
+            .add_systems(Startup, (camera::spawn, kn_shell::daylight::day, panel::spawn))
             .add_systems(FixedUpdate, (sim::step, look::follow, look::show, look::ground).chain())
             .add_systems(
                 Update,

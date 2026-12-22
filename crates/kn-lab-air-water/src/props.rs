@@ -117,6 +117,11 @@ pub(crate) fn disc(wardrobe: &mut Wardrobe, covers: f32, rgb: [u8; 3]) -> Dress 
     Dress { mesh, paint, mark: None, leap: Leap::default() }
 }
 
+/// The sand's.
+pub(crate) fn earth(wardrobe: &mut Wardrobe) -> Handle<StandardMaterial> {
+    wardrobe.materials.add(StandardMaterial { unlit: true, cull_mode: None, double_sided: true, ..default() })
+}
+
 /// The water's: some of what is under it shows.
 pub(crate) fn clear(wardrobe: &mut Wardrobe) -> Handle<StandardMaterial> {
     wardrobe.materials.add(StandardMaterial {
@@ -142,6 +147,29 @@ pub(crate) fn shell(rig: &Rig) -> Mesh {
     flat_mesh(positions, indices)
 }
 
+/// The sand under the bench's craft as it has left it, and the corner it is laid from; none on a bench with none.
+pub(crate) fn sand(rig: &Rig) -> Option<(DVec2, Mesh)> {
+    let _ = rig.sand(0.0, 0.0)?;
+    let (middle, _) = rig.view()?;
+    let step = DVec2::new(0.25, 0.125);
+    let corner = DVec2::new(middle.x, middle.z) - 0.5 * f64::from(GRID) * step;
+    let (positions, indices) = grid(corner, step, &|x, z| rig.sand(x, z).unwrap_or(0.0));
+    // Lit by its own light, it shows a mark by how far each point lies under what is round it.
+    let deep = |i: usize| {
+        let row = usize::try_from(GRID).unwrap_or(1);
+        let high = |n: Option<usize>| n.and_then(|n| positions.get(n)).map_or(0.0, |p| p[1]);
+        let round = 0.5
+            * (high(i.checked_sub(4 * row).or(Some(i)))
+                + high(Some(i + 4 * row).filter(|n| *n < positions.len()).or(Some(i))));
+        (12.0 * (round - high(Some(i)))).clamp(0.0, 0.6)
+    };
+    let colours = (0..positions.len())
+        .map(|i| [0.70, 0.61, 0.45].map(|c| c * (1.0 - deep(i))))
+        .map(|[r, g, b]| [r, g, b, 1.0])
+        .collect();
+    Some((corner, coloured_mesh(positions, indices, colours)))
+}
+
 /// The water round the bench's craft, and the corner it is laid from; none on a dry bench.
 pub(crate) fn patch(rig: &Rig) -> Option<(DVec2, Mesh)> {
     let _ = rig.water(0.0, 0.0)?;
@@ -154,6 +182,10 @@ pub(crate) fn patch(rig: &Rig) -> Option<(DVec2, Mesh)> {
     if matches!(rig, Rig::Ford(_) | Rig::Frozen(_)) {
         // Only as wide as the road laid under it.
         (corner, steps) = (DVec2::new(-12.0, -14.0), DVec2::new(1.0, 0.35));
+    }
+    if matches!(rig, Rig::Slipway(_)) {
+        // Round the ramp, down from its waterline.
+        (corner, steps) = (DVec2::new(-36.0, -9.0), DVec2::new(36.0 / f64::from(GRID - 1), 18.0 / f64::from(GRID)));
     }
     let (positions, indices) = grid(corner, steps, &|x, z| rig.water(x, z).unwrap_or(0.0));
     let (low, high, range) = WATER;

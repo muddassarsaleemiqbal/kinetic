@@ -26,7 +26,7 @@ use super::aero::blow_through;
 /// The fuselage: its box (length x, height y, width z), m, and its mass, kg.
 const FUSELAGE: (DVec3, f64) = (DVec3::new(8.0, 2.0, 2.0), 1_700.0);
 /// The main rotor: radius, chord, m, blades, shaft speed, rad/s, and the hub's place on the fuselage.
-const MAIN: (f64, f64, u32, f64, DVec3) = (5.0, 0.3, 3, 42.0, DVec3::new(0.0, 1.5, 0.0));
+pub(super) const MAIN: (f64, f64, u32, f64, DVec3) = (5.0, 0.3, 3, 42.0, DVec3::new(0.0, 1.5, 0.0));
 /// The tail rotor: radius, chord, m, blades, shaft speed, rad/s, and the hub's place on the fuselage.
 const TAIL: (f64, f64, u32, f64, DVec3) = (0.9, 0.15, 2, 210.0, DVec3::new(-6.5, 0.6, 0.0));
 /// The governor: N·m per rad/s of droop, and the most torque, N·m, on the main shaft, which drives the tail's too.

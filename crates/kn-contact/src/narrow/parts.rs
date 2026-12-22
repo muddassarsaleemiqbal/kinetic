@@ -2,7 +2,9 @@
 //! and this puts the parts' points together as one body's. Each manifold's normal is its part's own face's as for a
 //! whole shape ([`super::face_normal`]), a point against a face that another part covers is dropped or turned onto the
 //! open face beside it ([`Parts::outward`](kn_geom::Parts::outward)), and the points of every part on one plane are
-//! kept as one face's are, so a body of two boxes side by side stands on its own four corners.
+//! kept as one face's are, so a body of two boxes side by side stands on its own four corners. A part that reaches a little nearer the other
+//! body than those round it, a boat's keel under her bottom, is inside their corners and yet is what she stands on: it keeps points of its own
+//! ([`proud`]).
 
 use kn_body::{BodyEntry, Pose};
 use kn_math::DVec3;
@@ -11,6 +13,10 @@ use parry3d_f64::query::ContactManifold;
 
 use super::skin::{Face, Met, SAME, SAME_NORMAL, thin};
 use super::{Side, nearer, refound};
+
+/// How much nearer than the face round it a point has to stand to be a part of its own that stands out, m: a hundredth of what a search
+/// looks ahead by, and far under what anything is built to.
+const PROUD: f64 = 1e-4;
 
 /// The faces a pair touches on, from its manifolds; `relative` is b's pose in a's axes, `reach` how far the search
 /// went.
@@ -50,10 +56,63 @@ pub(super) fn faces<'a>(
             }
         }
     }
-    for f in &mut faces {
+    let mut at = 0;
+    while let Some(f) = faces.get_mut(at) {
+        let all = f.met.clone();
         thin(f);
+        let apart = |p: &Met| (relative.transform_point(p.local_b) - p.local_a).dot(f.normal);
+        let met = proud(&all, &f.met, f.normal, apart);
+        if !met.is_empty() {
+            let own = Face { sides: f.sides, normal: f.normal, met };
+            faces.push(own);
+        }
+        at += 1;
     }
     faces
+}
+
+/// The points of `all` that stand nearer the other body than the points `kept` as their face's corners do there, by `apart`: between corners
+/// a flat face lies on the straight line, so what is nearer than that is no part of it. `n` is the face's normal.
+fn proud(all: &[Met], kept: &[Met], n: DVec3, apart: impl Fn(&Met) -> f64) -> Vec<Met> {
+    if all.len() == kept.len() {
+        return Vec::new();
+    }
+    let (u, v) = n.normalize_or(DVec3::Z).any_orthonormal_pair();
+    let flat = |p: &Met| [p.local_a.dot(u), p.local_a.dot(v), apart(p)];
+    let corners: Vec<[f64; 3]> = kept.iter().map(flat).collect();
+    let nearer = |p: &&Met| {
+        let p = flat(p);
+        let mut face = f64::INFINITY;
+        for (i, a) in corners.iter().enumerate() {
+            for (j, b) in corners.iter().enumerate().skip(i + 1) {
+                for c in corners.iter().skip(j) {
+                    face = kn_math::det::min(face, under([a, b, c], &p).unwrap_or(f64::INFINITY));
+                }
+            }
+        }
+        face.is_finite() && p[2] < face - PROUD
+    };
+    all.iter().filter(nearer).copied().collect()
+}
+
+/// How far apart the bodies are at `p`'s place on the triangle `corners`, each a place in the plane and how far apart they are there; `None`
+/// where that is outside it. Two corners the same are a line.
+fn under([a, b, c]: [&[f64; 3]; 3], p: &[f64; 3]) -> Option<f64> {
+    let to = |q: &[f64; 3]| (q[0] - a[0], q[1] - a[1]);
+    let ((bx, by), (cx, cy), (px, py)) = (to(b), to(c), to(p));
+    let twice = bx * cy - by * cx;
+    if twice.abs() > SAME * SAME {
+        let (s, t) = ((px * cy - py * cx) / twice, (bx * py - by * px) / twice);
+        let inside = s >= -SAME && t >= -SAME && s + t <= 1.0 + SAME;
+        return inside.then_some(a[2] + s * (b[2] - a[2]) + t * (c[2] - a[2]));
+    }
+    let long = bx * bx + by * by;
+    if long <= SAME * SAME {
+        return None;
+    }
+    let s = (px * bx + py * by) / long;
+    let off = kn_math::det::hypot(px - s * bx, py - s * by);
+    (off < SAME && (0.0..=1.0).contains(&s)).then_some(a[2] + s * (b[2] - a[2]))
 }
 
 /// Puts a point with its normal (`n` in a's axes, `out_b` out of b in b's) on the face it lies on, or on one of its own.

@@ -39,6 +39,8 @@ pub(crate) enum Thing {
     Wheel(usize),
     /// The bench's hull, drawn from its own shell.
     Hull,
+    /// The sand under it.
+    Sand,
     /// The bench's water.
     Water,
 }
@@ -131,7 +133,8 @@ fn solid(world: &World, body: BodyId, paint: Paint) -> Vec<(Thing, Placed, Look)
 /// Draws the bench's bodies, its loose parts as boxes, its hull and its water, where it has them.
 pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thing>) {
     let bodies = lab.rig.world().into_iter().flat_map(|world| {
-        world.bodies().filter_map(move |b| {
+        let shelled = lab.rig.shelled();
+        world.bodies().filter(move |b| Some(*b) != shelled).filter_map(move |b| {
             let material = world.material(b)?;
             let paint = Paint::of(&material);
             // Ice thrown off a blade, the one thing here so slippery.
@@ -184,6 +187,9 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     });
     if afloat {
         cast.wear(Thing::Hull, props::shell(&lab.rig));
+    }
+    if let Some((corner, sand)) = props::sand(&lab.rig) {
+        cast.lay(Thing::Sand, laid(corner), sand, props::earth);
     }
     if let Some((corner, water)) = props::patch(&lab.rig) {
         cast.lay(Thing::Water, laid(corner), water, props::clear);

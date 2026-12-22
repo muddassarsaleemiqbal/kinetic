@@ -57,6 +57,24 @@ fn a_crate_slides_over_laid_slabs_as_over_one() {
     assert!(laid.rotation.dot(plain.rotation).abs() > 1.0 - 1e-9);
 }
 
+/// A sledge of a deck with a narrow keel 10 mm under it stands on its keel, though the deck's own corners are found within reach of the floor
+/// all round the keel's.
+#[test]
+fn a_keel_a_little_under_its_deck_bears_it() {
+    let mut w = World::new(Settings::default());
+    let floor = Shape::cuboid(DVec3::new(6.0, 1.0, 6.0));
+    w.add_body(&BodyDesc::fixed(floor, Material::STEEL, Pose::IDENTITY)).unwrap();
+    let parts = [(DVec3::new(2.0, 0.1, 0.2), DVec3::Y * 0.05), (DVec3::new(2.4, 0.2, 1.0), DVec3::Y * 0.11)];
+    let still = (DVec3::ZERO, DVec3::ZERO);
+    let (sledge, _) = w.add_assembly(&boxes(&parts), &like(Pose::at(DVec3::Y * 0.5), still)).unwrap();
+    let before = w.pose(sledge).unwrap().position.y;
+    for _ in 0..60 {
+        sixtieth(&mut w);
+    }
+    let sunk = before - w.pose(sledge).unwrap().position.y;
+    assert!(sunk.abs() < 5e-4, "sunk {sunk} m");
+}
+
 /// A table of a top and four legs stands on its feet with a crate on it, and a ball rolls through between its legs:
 /// the box round it is not its shape.
 #[test]

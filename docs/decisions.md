@@ -27863,3 +27863,32 @@ unchanged: a filter holds up nothing until it is nearly shut.
 **Left out.** The machine stands level on this bench, so nothing sloshes and the pick-up never uncovers on a slope,
 which is the common way a low tank starves an engine. No drain tap on the filter's bowl, no rain through a bad cap, and
 no roll-over ball.
+## 912. A boat takes the ground as the tide leaves her (`air-water-hydro.md` §9) (2026-12-22)
+
+**Context.** The sea shoaled and broke on a beach (§665) and wetted the sand under it (§666), and nothing could be left on that sand: a hull knew the water or a hard floor.
+
+**Decision.** `kn_stress::air_water::Aground` (air-water bench 3, sixth station) puts an 8 t workboat on one body between two couplings that each already stood: `HullBody` floats what the water reaches, and
+`kn_couple_terrain::Shoe::pan`, a machine's belly on soil, bears her keel, 0.3 m broad with what of her bottom lies next to it, and the flat of either side by its chine, each in three lengths. Upright she has
+only the first, which cannot hold her up. The tide is `soak`'s, run far too fast so that it can be watched. Her crew of two stand at one rail, since no boat lies dead upright.
+
+**What was tried.** A keel 0.15 m broad sank 0.27 m into drowned sand, as Terzaghi has a strip that narrow do, and she stood upright in her own slot. Steps of 0.1 to 0.4 m all the way up her V each bore as a narrow strip by itself, where
+together they are one broad footing: she sank twice as deep as she should and stood bedded at 3 to 6 degrees.
+
+A patch of drowned ground cost some fifty times a dry one in the caving pass, which looks at 64 faces a cell and worked every one out from its layers. A face no steeper than the flattest friction its
+kind has, however wet, stands whatever its water does, and on a beach that is nearly all of them. Nothing it decides has changed; her test runs in seconds where it took minutes.
+
+**Left.** Her screws and rudders are off her and dig nothing. The sand does not hold her down as she lifts (its suction), and waves do not scour it from under her.
+
+## 913. A slipway, and parts that stand a little proud (`career-workshop.md`, dock and slipway; `air-water-hydro.md` §9) (2026-12-22)
+
+**Decision.** `kn_stress::air_water::Slipway` (bench 3, seventh station): the same boat in a 1.4 t steel cradle on six wheels, on a concrete ramp of 1 in 8, on a winch's 16 mm wire. She is held by contact alone, on keel blocks and two
+side pads, between guide posts, with a painter to the cradle's head. Nothing says when she floats.
+
+**A bug it found, in every body of several parts.** Points of different parts were put on one face where they lay on one plane of *either* body, and a face keeps its corners. On a flat floor or block every point is on the floor's
+plane, so a keel 10 mm under a deck lost its points to the deck's corners round it, in reach but in the air, and the body fell the 10 mm. `kn-contact` `narrow/parts.rs` (`proud`) now keeps as a face of their own the points that stand nearer
+the other body, by a tenth of a millimetre, than the straight line between the corners that would replace them. Parts flush with one another share a face as before.
+
+## 914. Helicopters hang over the waves, not a flat sea (`air-water.md` §5.1) (2026-12-22)
+
+AW3's helicopters took their ground effect from a sea at height nought while the boats beside them rode a sea of 5.3 m. Each now reads the sea's own surface under its disc, the mean of its middle and four points two thirds of the way out, since the
+cushion goes with the water under all of it and not with a ripple.

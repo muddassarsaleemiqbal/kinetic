@@ -2,8 +2,8 @@
 
 use bevy::prelude::Color;
 use kn_stress::air_water::{
-    Anchorage, Balance, Beach, Ford, Frozen, HURRY, Helipad, Inclining, JetBoat, Lane, Phase, Rigged, Runabout,
-    Running, ScrewStand, Tow, Tunnel, Twins, Wakes,
+    Aground, Anchorage, Balance, Beach, Ford, Frozen, HURRY, Helipad, Inclining, JetBoat, Lane, Phase, Rigged,
+    Runabout, Running, ScrewStand, Slipway, Tow, Tunnel, Twins, Wakes,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
@@ -22,6 +22,8 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Plane(rig) => plane(rig),
         Rig::Wakes(rig) => wakes(rig),
         Rig::Beach(rig) => beach(rig),
+        Rig::Aground(rig) => aground(rig),
+        Rig::Slipway(rig) => slipway(rig),
         Rig::Screw(rig) => screw(rig),
         Rig::Jet(rig) => jet(rig),
         Rig::Barges(rig) => barges(rig),
@@ -302,6 +304,39 @@ fn jet(rig: &JetBoat) -> (String, Vec<Line>) {
             judged(format!("suction {:.0} % of what it needs", 100.0 * r.pump.margin.min(9.99)), r.pump.margin >= 1.0),
         ],
     )
+}
+
+/// Bench 3's boat on the sand.
+fn aground(rig: &Aground) -> (String, Vec<Line>) {
+    let title = "Bench 3, an 8 t boat on a beach as the tide goes out (Enter turns the tide)".to_owned();
+    let Some(l) = rig.lying() else { return (title, Vec::new()) };
+    let lines = vec![
+        plain(format!("tide {:+.2} m, {:.2} m of water under her middle", l.tide, l.depth.max(0.0))),
+        judged(format!("the sand bears {:.0} % of her weight", 100.0 * l.bears), l.bears <= 0.0),
+        plain(format!("heels {:.1} degrees, bows {:+.1} degrees", l.heel.to_degrees(), l.trim.to_degrees())),
+    ];
+    (title, lines)
+}
+
+/// Bench 3's slipway.
+fn slipway(rig: &Slipway) -> (String, Vec<Line>) {
+    let title = "Bench 3, an 8 t boat in a cradle on a slip of 1 in 8 (Enter: let her down, haul her out)".to_owned();
+    let Some(s) = rig.slipping() else { return (title, Vec::new()) };
+    let lines = vec![
+        plain(format!("cradle {:.1} m {} the waterline", s.up.abs(), if s.up < 0.0 { "below" } else { "above" })),
+        plain(format!("winch pulls {:.1} kN", s.pull / 1e3)),
+        plain(format!("the water carries {:.0} % of her", 100.0 * s.floats)),
+        judged(
+            if s.clear > 0.02 {
+                format!("afloat, {:.2} m over her blocks", s.clear)
+            } else {
+                "on her blocks".to_owned()
+            },
+            s.clear > 0.02,
+        ),
+        plain(format!("heels {:.1} degrees", s.heel.to_degrees())),
+    ];
+    (title, lines)
 }
 
 /// Bench 4's barges.

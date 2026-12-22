@@ -268,6 +268,13 @@ impl Boat {
         self.hull.body
     }
 
+    /// Her hull's shell where she is in `world`, as triangles, to draw.
+    #[must_use]
+    pub fn faces(&self, world: &World) -> Vec<[DVec3; 3]> {
+        let Some(pose) = world.pose(self.body()) else { return Vec::new() };
+        self.hull.shell.triangles().map(|t| t.map(|v| pose.transform_point(v))).collect()
+    }
+
     /// Puts the water's forces on the body for the coming step: the shell's pressure under `surface` with the
     /// waves' `swell`, the drag of the water it moves through, the screws' thrust, the rudders in their wash, and the flooded water's weight;
     /// runs its engines and steps the flooding over `dt`. Returns `false` for a body the world no longer moves.

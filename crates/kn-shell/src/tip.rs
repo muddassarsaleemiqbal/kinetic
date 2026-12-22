@@ -23,8 +23,10 @@ pub fn spawn(mut commands: Commands) {
         Text::new(""),
         TextFont { font_size: FontSize::Px(13.0), ..default() },
         TextColor(Color::srgb(1.0, 1.0, 0.92)),
-        BackgroundColor(Color::srgba(0.05, 0.05, 0.1, 0.85)),
-        Node { position_type: PositionType::Absolute, padding: UiRect::all(px(5.0)), ..default() },
+        // Over the panel, whose lines would else show through it, and no wider than the room looked for.
+        BackgroundColor(Color::srgb(0.05, 0.05, 0.1)),
+        GlobalZIndex(1),
+        Node { position_type: PositionType::Absolute, max_width: px(ROOM), padding: UiRect::all(px(5.0)), ..default() },
         Visibility::Hidden,
     ));
 }

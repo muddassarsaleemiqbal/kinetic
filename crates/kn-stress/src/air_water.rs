@@ -5,6 +5,7 @@
 //! ([`Scene`]).
 
 mod aero;
+mod aground;
 mod aircraft;
 mod airfield;
 mod airframe;
@@ -37,6 +38,7 @@ mod seen;
 mod shell;
 mod ship;
 mod skiff;
+mod slipway;
 mod steering;
 mod tank;
 mod truck;
@@ -46,6 +48,7 @@ mod wake;
 mod weldment;
 mod wheel;
 
+pub use aground::{Aground, Lying};
 pub use aircraft::Aircraft;
 pub use airfield::{Airfield, aw5};
 pub use anchorage::{Anchorage, Lies};
@@ -74,6 +77,7 @@ pub use seen::{Seen, Sweep};
 pub use shell::{compartments, compartments_at, shell, shell_cut};
 pub use ship::{Ships, aw2};
 pub use skiff::Skiff;
+pub use slipway::{Slipping, Slipway};
 pub use tank::{Resistance, Rocked, Tow, Wakes};
 pub(crate) use truck::skin;
 pub use truck::{Truck, Underfoot};

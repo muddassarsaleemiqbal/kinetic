@@ -7,7 +7,7 @@
 
 use rayon::prelude::*;
 
-use kn_terrain_soil::{SoilKind, buoyant_density, flooded_crack, saturated_density};
+use kn_terrain_soil::{SoilKind, buoyant_density, flooded_crack, saturated_density, wet_strength};
 use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 
 use crate::cave::face::{GRAVITY, stable_height, stands};
@@ -30,8 +30,14 @@ struct Cave {
     ticks: [u64; 8],
 }
 
-/// The height each kind's face holds over each run, in 40 µm units: `[kind][diagonal][cells − 1]`.
-type Holds = [[[f64; 8]; 2]; 8];
+/// What each kind's faces hold, had once a pass.
+struct Holds {
+    /// The height each kind's face holds over each run, in 40 µm units: `[kind][diagonal][cells − 1]`.
+    heights: [[[f64; 8]; 2]; 8],
+    /// The flattest slope of friction each kind has however wet it is. A face no steeper stands whatever its water and its frost, short of
+    /// ground water seeping out of it, and most of a beach's, a river bed's or a wet field's are not.
+    gentle: [f64; 8],
+}
 
 /// Checks every crest in the unstable patches, drops the ones that fail, and returns the ticks of bank they turned
 /// into loose soil.
@@ -58,8 +64,8 @@ pub fn cave_pass(world: &mut World) -> u64 {
 
 /// The height table for every kind and run.
 fn holds() -> Holds {
-    let mut out = [[[0.0; 8]; 2]; 8];
-    for (row, kind) in out.iter_mut().zip(SoilKind::ALL) {
+    let mut heights = [[[0.0; 8]; 2]; 8];
+    for (row, kind) in heights.iter_mut().zip(SoilKind::ALL) {
         let p = kind.params();
         let gamma = PascalsPerMeter::new(p.bank_density.value() * GRAVITY);
         for (diagonal, runs) in row.iter_mut().enumerate() {
@@ -70,7 +76,9 @@ fn holds() -> Holds {
             }
         }
     }
-    out
+    // Friction only falls, or only rises, with its water: the least is at one end.
+    let slope = |kind: SoilKind, full: f64| libm::tan(wet_strength(kind, full).1.value());
+    Holds { heights, gentle: SoilKind::ALL.map(|kind| 0.999 * slope(kind, 0.0).min(slope(kind, 1.0))) }
 }
 
 /// A crest as the water and the frost in it leave it.
@@ -157,6 +165,7 @@ fn plan_patch(world: &World, key: PatchKey, holds: &Holds) -> Vec<Cave> {
     let o = key.origin();
     let shores = world.shores_near(key, 1.5);
     let around = Around::new(world, key);
+    let holds = (holds, world.table(o).is_none());
     for z in 0..PATCH_CELLS {
         for x in 0..PATCH_CELLS {
             if let Some(c) = plan_cell(world, CellPos::new(o.x + x, o.z + z), holds, &shores, &around) {
@@ -167,11 +176,18 @@ fn plan_patch(world: &World, key: PatchKey, holds: &Holds) -> Vec<Cave> {
     out
 }
 
-/// Whether the crest at `cell` fails, and by how much.
-fn plan_cell(world: &World, cell: CellPos, holds: &Holds, shores: &[Shore], around: &Around) -> Option<Cave> {
+/// Whether the crest at `cell` fails, and by how much; `dry` where no ground water stands behind it.
+fn plan_cell(
+    world: &World,
+    cell: CellPos,
+    (holds, dry): (&Holds, bool),
+    shores: &[Shore],
+    around: &Around,
+) -> Option<Cave> {
     let bank = world.solid_units(cell);
     let kind = world.kind_at(cell, bank)?;
-    let table = holds.get(kind.index())?;
+    let table = holds.heights.get(kind.index())?;
+    let gentle = if dry { *holds.gentle.get(kind.index())? } else { 0.0 };
     let top = exact(bank)?;
     // Read once a face stands under it, and nothing of it where its kind's own table holds.
     let mut state: Option<Option<Weathered>> = None;
@@ -186,10 +202,13 @@ fn plan_cell(world: &World, cell: CellPos, holds: &Holds, shores: &[Shore], arou
             if top - surface <= SETTLE {
                 continue;
             }
-            let state =
-                state.get_or_insert_with(|| (!world.plain(cell, kind)).then(|| Weathered::of(world, cell, kind)));
             let step = if d.diagonal { libm::sqrt(2.0) } else { 1.0 };
             let face = (top - surface, f64::from(cells) * step * CELL.value());
+            if face.0 * UNIT.value() <= face.1 * gentle {
+                continue;
+            }
+            let state =
+                state.get_or_insert_with(|| (!world.plain(cell, kind)).then(|| Weathered::of(world, cell, kind)));
             let hold = match Weathered::over(world, [cell, toe], kind, top - surface) {
                 Some(wet) => wet.holds(world, [cell, toe], face),
                 None => state.as_ref().map_or(hold, |s| s.holds(world, [cell, toe], face)),

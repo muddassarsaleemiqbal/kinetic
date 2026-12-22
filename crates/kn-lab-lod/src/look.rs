@@ -97,17 +97,6 @@ pub(crate) enum Mark {
     Ground,
 }
 
-/// The light.
-pub(crate) fn spawn(mut commands: Commands) {
-    commands.insert_resource(ClearColor(Color::srgb(0.07, 0.08, 0.1)));
-    commands.insert_resource(GlobalAmbientLight { brightness: 3_000.0, ..default() });
-    let sun = DVec3::new(0.4, 1.0, 0.3);
-    commands.spawn((
-        DirectionalLight { illuminance: 48_000.0, shadow_maps_enabled: false, ..default() },
-        Placed::from(Transform::from_translation(sun.as_vec3()).looking_at(Vec3::ZERO, Vec3::Y)),
-    ));
-}
-
 /// `V`: the next tint.
 pub(crate) fn tint(keys: Res<ButtonInput<KeyCode>>, mut tint: ResMut<Tint>) {
     if keys.just_pressed(KeyCode::KeyV) {

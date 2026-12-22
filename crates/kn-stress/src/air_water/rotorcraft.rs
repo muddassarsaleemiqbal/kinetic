@@ -14,9 +14,9 @@ use kn_math::DVec3;
 use kn_physics::World;
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, Seconds};
 
-use super::crew::{Count, Crew, Scene, Step};
+use super::crew::{Count, Crew, Scene, Sea, Step};
 use super::fleet::SEED;
-use super::heli::{Helicopter, Role};
+use super::heli::{Helicopter, MAIN, Role};
 use super::scene::FleetSplit;
 use super::seen::{Seen, rotor};
 use crate::hash::Hasher;
@@ -79,6 +79,14 @@ impl Rotorcraft {
     }
 }
 
+/// How high the sea stands under a rotor over `at`, m: the mean of its middle's and of four points two thirds of the way out, since the
+/// cushion under a disc goes with the water under all of it and not with every ripple.
+fn under(sea: &Sea, at: DVec3) -> f64 {
+    let out = 2.0 / 3.0 * MAIN.0;
+    let points = [(0.0, 0.0), (out, 0.0), (-out, 0.0), (0.0, out), (0.0, -out)];
+    points.iter().map(|&(x, z)| 0.2 * sea.frame.surface(at.x + x, at.z + z).height).sum()
+}
+
 /// The mean air of `air` at `at` over the sea.
 fn medium(air: &Air<'_>, at: DVec3, now: Seconds) -> Medium {
     let query = AtmoQuery {
@@ -120,7 +128,8 @@ impl Crew for Rotorcraft {
             let key = (SEED, u64::try_from(index).unwrap_or(u64::MAX), step.number);
             let g = dryden.step(key, &scale, speed, Meters::new(10.0), dt).linear;
             let [u, side, up] = g;
-            h.fly(world, &medium, along * u + across * side + DVec3::Y * up, (0.0, (&wash, 2 * index)));
+            let under = step.sea.map_or(0.0, |sea| under(sea, pose.position));
+            h.fly(world, &medium, along * u + across * side + DVec3::Y * up, (under, (&wash, 2 * index)));
         }
         FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() }
     }

@@ -318,8 +318,8 @@ change. AW6 lays the five crews along a storm coast in the same world under AW1'
 puddles and ford to the north, and 5 aircraft over the ridge beyond, the ridge's flow carrying the storm's wind.
 Measured on the 4-thread container: air and water 82.5 ms a frame at ×1 against 3.8 (worst 108 against 6.0), physics
 8.3 ms, re-split 9.2 ms at the breach, 604 ms at ×8 (ratio 7.3 against 8.6); the hashes match on 1 and 10 threads.
-A helicopter lands on a barge in a swell on bench 2 (`decisions.md` §844). Not yet: the land and the sea as one surface
-(the trucks' road and the ridge are each their own ground), and the helicopters over the waves rather than a flat sea. `--lab air-water` (`kn-lab-air-water`) shows AW1–AW6 live with the sea's surface, the ridge and the
+A helicopter lands on a barge in a swell on bench 2 (`decisions.md` §844), and AW3's hang on the cushion over the waves themselves
+(§914). Not yet: the land and the sea as one surface in AW6 (the trucks' road and the ridge are each their own ground). `--lab air-water` (`kn-lab-air-water`) shows AW1–AW6 live with the sea's surface, the ridge and the
 road drawn, and its panel times the air and water against these budgets.
 
 ---

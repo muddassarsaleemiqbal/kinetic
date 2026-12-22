@@ -4,14 +4,14 @@
 
 use kn_dust::Cloud;
 use kn_math::DVec3;
-use kn_physics::{Pose, World};
+use kn_physics::{BodyId, Pose, World};
 use kn_stress::air_water::{
-    AirWaterKind, Anchorage, Beach, FORD, Ford, Frozen, Helipad, Inclining, JetBoat, Lane, Model, Runabout, Scene,
-    ScrewStand, Seen, Tow, Tunnel, Twins, Wakes, riverbed,
+    Aground, AirWaterKind, Anchorage, Beach, FORD, Ford, Frozen, Helipad, Inclining, JetBoat, Lane, Model, Runabout,
+    Scene, ScrewStand, Seen, Slipway, Tow, Tunnel, Twins, Wakes, riverbed,
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [5, 8, 5, 4, 2, 6];
+pub(crate) const STATIONS: [u8; 6] = [5, 8, 7, 4, 2, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -27,6 +27,10 @@ pub(crate) enum Rig {
     Plane(Box<Runabout>),
     /// Bench 3, a beach in a blow.
     Beach(Box<Beach>),
+    /// Bench 3, the boat that takes the ground as the tide leaves her.
+    Aground(Box<Aground>),
+    /// Bench 3, the slipway.
+    Slipway(Box<Slipway>),
     /// Bench 3, the passing boat's wake.
     Wakes(Box<Wakes>),
     /// Bench 4, the screw and the rudder in its wash.
@@ -73,7 +77,9 @@ impl Rig {
             (3, 1) => Self::Tow(Box::default()),
             (3, 2) => Self::Plane(Box::default()),
             (3, 3) => Self::Wakes(Box::default()),
-            (3, _) => Self::Beach(Box::default()),
+            (3, 4) => Self::Beach(Box::default()),
+            (3, 5) => Self::Aground(Box::default()),
+            (3, _) => Self::Slipway(Box::default()),
             (4, 0) => Self::Screw(Box::default()),
             (4, 1) => Self::Jet(Box::default()),
             (4, 2) => Self::Barges(Box::default()),
@@ -94,6 +100,8 @@ impl Rig {
             Self::Plane(rig) => rig.act(),
             Self::Wakes(rig) => rig.act(),
             Self::Beach(rig) => rig.act(),
+            Self::Aground(rig) => rig.act(),
+            Self::Slipway(rig) => rig.act(),
             Self::Screw(rig) => rig.act(),
             Self::Jet(rig) => rig.act(),
             Self::Barges(rig) => rig.vent(),
@@ -117,6 +125,8 @@ impl Rig {
             Self::Plane(rig) => rig.frame(),
             Self::Wakes(rig) => rig.frame(),
             Self::Beach(rig) => rig.frame(),
+            Self::Aground(rig) => rig.frame(),
+            Self::Slipway(rig) => rig.frame(),
             Self::Screw(rig) => rig.frame(),
             Self::Jet(rig) => rig.frame(),
             Self::Barges(rig) => rig.frame(),
@@ -135,12 +145,13 @@ impl Rig {
             Self::Helipad(rig) => rig.world(),
             Self::Wakes(rig) => Some(rig.world()),
             Self::Beach(rig) => Some(rig.world()),
+            Self::Slipway(rig) => Some(rig.world()),
             Self::Jet(rig) => Some(rig.world()),
             Self::Anchorage(rig) => Some(rig.world()),
             Self::Ford(rig) => Some(rig.world()),
             Self::Frozen(rig) => Some(rig.world()),
             Self::Scene(rig) => Some(rig.world()),
-            Self::Tilt(_) | Self::Tow(_) | Self::Plane(_) | Self::Screw(_) | Self::Barges(_) => None,
+            Self::Tilt(_) | Self::Tow(_) | Self::Plane(_) | Self::Screw(_) | Self::Barges(_) | Self::Aground(_) => None,
         }
     }
 
@@ -153,6 +164,7 @@ impl Rig {
             Self::Jet(rig) => rig.parts(),
             Self::Barges(rig) => rig.parts(),
             Self::Anchorage(rig) => rig.parts(),
+            Self::Slipway(rig) => rig.painter().into_iter().collect(),
             _ => Vec::new(),
         }
     }
@@ -188,6 +200,8 @@ impl Rig {
         match self {
             Self::Tow(rig) => rig.hull(),
             Self::Plane(rig) => rig.hull(),
+            Self::Aground(rig) => rig.hull(),
+            Self::Slipway(rig) => rig.hull(),
             _ => Vec::new(),
         }
     }
@@ -198,6 +212,8 @@ impl Rig {
             Self::Plane(rig) => Some(rig.surface(x)),
             Self::Wakes(rig) => Some(rig.rise(x, z)),
             Self::Beach(rig) => Some(rig.water(x, z)),
+            Self::Aground(rig) => Some(rig.surface(x, z)),
+            Self::Slipway(_) => Some(0.0),
             Self::Tilt(_) | Self::Tow(_) | Self::Screw(_) | Self::Jet(_) | Self::Barges(_) | Self::Anchorage(_) => {
                 Some(0.0)
             }
@@ -223,6 +239,16 @@ impl Rig {
         }
     }
 
+    /// The body that its hull's own shell is drawn for, whose collider is not all of it.
+    pub(crate) fn shelled(&self) -> Option<BodyId> {
+        if let Self::Slipway(rig) = self { rig.boat() } else { None }
+    }
+
+    /// The sand's height at `(x, z)`, m, as what lies on it leaves it.
+    pub(crate) fn sand(&self, x: f64, z: f64) -> Option<f64> {
+        if let Self::Aground(rig) = self { Some(rig.sand(x, z)) } else { None }
+    }
+
     /// Where the craft the camera goes along with is.
     pub(crate) fn followed(&self) -> Option<DVec3> {
         match self {
@@ -230,6 +256,7 @@ impl Rig {
             Self::Tow(rig) => rig.place(),
             Self::Plane(rig) => rig.place(),
             Self::Jet(rig) => rig.place(),
+            Self::Slipway(rig) => rig.place(),
             _ => None,
         }
     }
@@ -246,6 +273,8 @@ impl Rig {
             Self::Plane(_) => (at, 13.0),
             Self::Wakes(_) => (DVec3::new(0.0, 0.0, 6.0), 34.0),
             Self::Beach(_) => (DVec3::new(-16.0, 0.0, 0.0), 40.0),
+            Self::Aground(_) => (DVec3::new(-13.0, -0.4, 0.0), 13.0),
+            Self::Slipway(_) => (at, 20.0),
             Self::Screw(_) => (DVec3::new(-0.2, -0.8, 0.0), 4.0),
             Self::Jet(_) => (at, 18.0),
             Self::Barges(_) => (DVec3::ZERO, 22.0),
