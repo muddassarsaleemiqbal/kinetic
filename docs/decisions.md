@@ -21025,6 +21025,26 @@ is taken again where a commit departs from its line (§138), so only the lab's b
 the speed the step ends at. The ramp starts at 0.5 Hz: the motor reaches 90 % of the field's 15 rpm in one step, comes up to it
 without passing it, and is up in 4.75 s as before, its largest current 30.3 A (1.4 times full load, drawn at the boost's 20 V).
 
+## 546. Drawn ground is made again in the beat it changed, on tiles that never move (`kn-shell` `land.rs`) (#157, MS-11) (2026-12-22)
+
+**Context.** The terrain and traction labs made their whole drawn ground again every half second of wall time. Under a moving machine it was
+up to half a second behind the solver's: shoes and wheels sank into soil that had already given way and jumped out, and a
+rut came a machine's length at a time. `just flicker traction 3-mud` caught it as a step in a held scene. And as the square was laid
+round the machines, not on a lattice, every point of it was read from another place each time.
+
+**Decision.** `kn_shell::land::Land` draws a lab's grounds in tiles of 16 by 16 quads on a lattice counted from the lab's origin. After each
+beat it looks at the tiles near what works the ground (each body by its own size, and soil in flight), at those that
+were near something the beat before, and at a thirtieth of the rest in turn, since soil slides and rain falls there too. A tile whose
+points are the same is left alone; one that changed is changed in its own place in the mesh store, and its neighbours are looked at
+in the same beat, so that their edges meet. Held, nothing is looked at, and the picture stands still. Tiles stay
+drawn as far again as the square reaches, so none comes and goes at its edge as a machine turns.
+
+**Left.** Fine ground near machines and coarse ground far off is `look-stability.md`'s MS-9 and step 2.08b's; here one quad size
+covers the square, as before.
+
+**Rejected.** *The whole square every beat*: 26,000 cells read and 150,000 corners made, for a few dozen that changed. *A mark on each patch of
+`kn-terrain-world` saying when it changed*: the simulation would keep a number only the drawing reads.
+
 ## 547. A crawler track as its real links, and the belt that stands in for it (plan 1.14, TR-07, TR-08) (2026-12-22)
 
 **Context.** `tracks.md` §2 has a track at full detail as real links on real running gear, and the analytic belt only as
@@ -21088,3 +21108,23 @@ tier is not for scenes before the speed phase (`tracks.md` §7).
 the machine's weight sideways while it turns, but one at about 120 mm stayed on too, where the design and `Guides` have
 it come off. Why is not settled; the likely reason is that the machine's weight holds the rails between the rollers'
 flanges, which the belt's end-by-end balance leaves out. No scene uses `LinkTrack` yet.
+
+## 548. Soil is pressed square to the hill it lies on (`kn-terrain` `contact/law.rs`) (#135, `terrain.md` §3.1) (2026-12-22)
+
+**Context.** Bekker's sinkage is the plate's travel along its load, square to the ground it bears on (Bekker 1969; Wong 2008, §2.4). The
+ground's cells keep heights, so every contact measured it straight down: on 30° that is 13 % less soil than it says, and loam
+bore 10 % too much at a given rut. §496 put that right for the rigid wheel and the shoe in their own code; tyres, tracks, the
+ground ahead and the ground's memory still read it straight down.
+
+**Decision.** Heights, datums, floors and depths stay straight down everywhere. The law alone turns: `lean(world, cell)` is the cosine of
+the ground's slope at a cell, each layer a contact has come through carries it (`Crossed::lean`), and `Crossed::pressure` and
+`Crossed::sinkage` are the only way the law is read, so what writes the memory and what reads it back cannot differ. The work
+of pressing the ground ahead is counted square to it too, and is a force *along* the ground: a tyre's and a track's compaction
+row now points along it, not level. An elastic press gives square to the ground, so further straight down.
+
+The slope is the ground's as it lay before anything cut or pressed it, a cell either side (§426, §496): it may not turn with the
+rut it measures, or a datum would creep each time a rut deepened. So a terrace cut level into a hillside still reads by
+the hill's slope, 13 % shallow at 30°. Told apart, the ground would need to know graded from pressed; it does not keep that.
+
+**Rejected.** *The normal of the plane fitted under the patch*: beside a pit it is a steep hill (§374), and it moves as the rut does.
+*A cosine passed in by each contact*: two contacts of one cell would read its memory two ways.

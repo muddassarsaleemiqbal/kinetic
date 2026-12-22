@@ -231,7 +231,10 @@ impl GroundTyre {
         };
         self.stood = onto.is_some().then_some(depth);
         self.found = Some(Found { sample: found, query, plane, datum, cap });
-        let side = [RowSide::Body { body: wheel, force: forward, point: centre, moment: DVec3::ZERO }];
+        // The compaction resists along the ground.
+        let normal = DVec3::from_array(ground_is.normal);
+        let along = (forward - normal * normal.dot(forward)).normalize_or(forward);
+        let side = [RowSide::Body { body: wheel, force: along, point: centre, moment: DVec3::ZERO }];
         let touching = self.tyre.prepare_held(world, &plane, cap);
         let resist = if self.tyre.state.touching { resist } else { 0.0 };
         touching

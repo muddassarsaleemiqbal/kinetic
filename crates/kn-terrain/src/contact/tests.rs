@@ -1,12 +1,14 @@
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery};
 use kn_terrain_soil::{SoilKind, wetted};
-use kn_terrain_world::{CellPos, GRAVITY, MacroCell, MacroMap, MacroTile, RegionKey, Strata, World};
+use kn_terrain_world::{
+    CellPos, GRAVITY, MACRO_CELLS_PER_TILE, MacroCell, MacroMap, MacroTile, RegionKey, Strata, World,
+};
 use kn_units::{Meters, Pascals, Seconds};
 
 use kn_math::DVec3;
 
 use crate::{
-    Commit, Edit, Springing, Terrain, Weather, compaction_ahead, compaction_springing, crossed, ground_ahead,
+    Commit, Edit, Springing, Terrain, Weather, compaction_ahead, compaction_springing, crossed, ground_ahead, lean,
     plane_rut_edits, pressed_depth, remembered_each, remembered_on, rut_edits, sample, virgin, virgin_pressure,
     within_capacity, yields_to,
 };
@@ -429,4 +431,85 @@ fn soil_that_springs_back_costs_its_loading_loop() {
     close(pressed_depth(terrain.world(), cell, width).value(), 0.005, 1e-2);
     close(first + drag(&terrain, 0.01, soil), whole, 1e-2);
     assert!(drag(&terrain, 0.005, soil) < 1e-2 * whole);
+}
+
+/// Loam rising `east` along `x` and `south` along `z`, metres a metre, over each 2 m macro cell.
+fn hill(east: f64, south: f64) -> MacroMap {
+    let mut map = loam();
+    let side = MACRO_CELLS_PER_TILE;
+    #[expect(clippy::as_conversions, reason = "whole millimetres of a test's hill")]
+    let height = |i: i64, j: i64| ((i as f64 * east + j as f64 * south) * 2e3).round() as i32;
+    for (tx, tz) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
+        let mut tile = MacroTile::filled(MacroCell::default());
+        for (i, j) in (0..side).flat_map(|i| (0..side).map(move |j| (i, j))) {
+            tile.cell_mut(i, j).unwrap().elevation_mm = height(tx * side + i, tz * side + j);
+        }
+        map.set_tile(tx, tz, tile);
+    }
+    map
+}
+
+/// On a hill of 30°, whichever way it falls, a contact 5 cm deep square to the ground meets the pressure, the
+/// compaction resistance and the memory it meets 5 cm deep on the level (Bekker's `z` is the plate's travel square to
+/// the ground it bears on: Bekker 1969; Wong 2008, §2.4), where 5 cm straight down is 13 % less of the soil and bears
+/// 10 % less (issue #135).
+#[test]
+fn a_hillside_is_pressed_square_to_its_ground() {
+    let (width, sunk) = (Meters::new(0.5), 0.05);
+    let law = wetted(SoilKind::Loam, 0.0);
+    let close = |got: f64, want: f64, within: f64| {
+        assert!((got - want).abs() <= within * want.abs(), "{got} for {want}");
+    };
+    let slope = libm::tan(core::f64::consts::FRAC_PI_6);
+    let soil = Springing { give: 25e-9, most: Pascals::new(1e9) };
+    let level = {
+        let terrain = Terrain::new(loam());
+        let onto = ground_ahead(terrain.world(), (DVec3::new(0.4375, 0.0, 0.4375), DVec3::Z), width);
+        let low = |_, _| Meters::new(-sunk);
+        [
+            compaction_ahead(terrain.world(), &onto, width, low).value(),
+            compaction_springing(terrain.world(), &onto, (width, low), soil).value(),
+        ]
+    };
+    for (east, south) in [(slope, 0.0), (0.0, -slope), (0.6 * slope, 0.8 * slope)] {
+        let mut terrain = Terrain::new(hill(east, south));
+        let cell = CellPos::new(3, 3);
+        let cos = lean(terrain.world(), cell);
+        close(cos, libm::cos(core::f64::consts::FRAC_PI_6), 1e-3);
+        // One point's datum, four times over: the cells beside it stand higher or lower.
+        let point = |world: &World| {
+            let bank = f64::from(i32::try_from(world.solid_units(cell)).unwrap()) * 40e-6;
+            [(cell, Meters::new(bank + pressed_depth(world, cell, width).value())); 4]
+        };
+        let onto = point(terrain.world());
+        let datum = onto[0].1.value();
+        let low = datum - sunk / cos;
+        let bears = virgin_pressure(terrain.world(), cell, (datum, low), width);
+        close(bears.value(), law.pressure(width, Meters::new(sunk)).value(), 1e-9);
+        close(datum - yields_to(terrain.world(), cell, datum, width, bears), sunk / cos, 1e-9);
+        close(compaction_ahead(terrain.world(), &onto, width, |_, _| Meters::new(low)).value(), level[0], 1e-6);
+        close(
+            compaction_springing(terrain.world(), &onto, (width, |_, _| Meters::new(low)), soil).value(),
+            level[1],
+            1e-6,
+        );
+        // Pressed there, the cell remembers it and its datum stays the hill's.
+        let press = Edit::Press {
+            cell,
+            floor: super::rut::floor_units(low),
+            pressure: Pascals::new(0.0),
+            berms: [cell; 2],
+            right: 0,
+        };
+        let edits = remembered_each(terrain.world(), vec![press], width, Pascals::new(1e9));
+        let commits = edits.into_iter().zip(0u32..).map(|(edit, sub)| Commit { body: 1, sub, edit }).collect();
+        let _ = terrain.step(commits, &Weather::default(), DT);
+        println!(
+            "solid {} pressed {}",
+            terrain.world().solid_units(cell),
+            pressed_depth(terrain.world(), cell, width).value()
+        );
+        let again = point(terrain.world())[0].1.value();
+        assert!((again - datum).abs() < 1e-3 * sunk, "the hill at {datum} reads {again}");
+    }
 }

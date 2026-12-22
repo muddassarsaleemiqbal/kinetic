@@ -193,8 +193,8 @@ fn tr06_braked_crawler_holds_on_30_degrees_of_the_terrains_loam_for_a_minute() {
     let pull = weight * libm::sin(angle);
     let shoes: f64 = tracks.iter().flat_map(|t| t.track().forces()).map(|f| f[0].value()).sum();
     let ahead: f64 = tracks.iter().map(|t| t.compaction(&c.world).unwrap().value()).sum();
-    eprintln!("shoes {shoes:.0} N, compaction {ahead:.0} N along the level");
-    let held = shoes + ahead * libm::cos(angle);
+    eprintln!("shoes {shoes:.0} N, compaction {ahead:.0} N");
+    let held = shoes + ahead;
     let sunk: Vec<f64> = tracks.iter().flat_map(|t| t.sinkage()).map(|z| z.value() * 1e3).collect();
     eprintln!("drift {:.5} mm; held {held:.0} N of {pull:.0} N; sinkage {sunk:.2?} mm", drift * 1e3);
     assert!(drift < 0.5e-3, "drift {drift}");

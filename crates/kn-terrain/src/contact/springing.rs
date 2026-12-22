@@ -13,7 +13,7 @@
 use kn_terrain_world::{CellPos, World};
 use kn_units::{Meters, Newtons, Pascals};
 
-use super::law::{crossed, virgin_pressure};
+use super::law::{crossed, lean, virgin_pressure};
 use super::memory::{pressed_depth, work_between};
 
 /// How soil under a contact gives before it yields: what the contact's pressure presses it in elastically, m/Pa, and
@@ -46,7 +46,9 @@ pub fn compaction_springing(
                 return 0.0;
             }
             let curve = |z: f64| virgin_pressure(world, cell, (datum, datum - z), width).value().min(soil.most.value());
-            let (new, old) = (loaded(curve, rut, soil), loaded(curve, was, soil));
+            // The soil gives square to the ground, so further straight down.
+            let down = Springing { give: soil.give / lean(world, cell), ..soil };
+            let (new, old) = (loaded(curve, rut, down), loaded(curve, was, down));
             let back = |z: f64| 0.5 * soil.give * curve(z) * curve(z);
             let pressed: f64 = crossed(world, cell, datum, datum - new).map(|c| work_between(&c, width, old)).sum();
             (pressed - (back(new) - back(old))).max(0.0)

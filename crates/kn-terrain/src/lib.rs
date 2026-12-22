@@ -7,7 +7,7 @@ mod weather;
 
 pub use contact::{
     Crossed, GroundPoint, SURFACE_TEMPERATURE, Springing, Virgin, bank_law, capacity_at, cell_middle, compaction_ahead,
-    compaction_springing, crossed, firm_beside, ground_ahead, ground_points, plane_height, plane_rut_edits,
+    compaction_springing, crossed, firm_beside, ground_ahead, ground_points, lean, plane_height, plane_rut_edits,
     pressed_depth, remembered, remembered_each, remembered_on, rim_rut_edits, rut_edits, rut_floor, rut_height, sample,
     standing, virgin, virgin_pressure, within_capacity, yields_to,
 };

@@ -1,7 +1,7 @@
 //! The law a cell's memory of pressure is written and read through (`docs/decisions.md` §161).
 
 use kn_terrain_soil::{Bekker, SoilKind, wetted};
-use kn_terrain_world::{CellPos, World};
+use kn_terrain_world::{CELL, CellPos, UNIT, World};
 use kn_units::{Meters, Pascals};
 
 use super::rut::rut_height;
@@ -27,6 +27,28 @@ pub fn bank_law(world: &World, cell: CellPos, solid: i64) -> Bekker {
     wetted(kind, f64::from(world.moisture(cell)) / 255.0)
 }
 
+/// How the ground leans at `cell`: the cosine of its slope, by which a depth measured straight down is longer than the
+/// way through the soil square to the ground, the way Bekker's plate presses it (Bekker 1969; Wong, *Theory of Ground
+/// Vehicles*, 4th ed., 2008, §2.4: `z` is the plate's travel along its load, square to the surface it bears on).
+///
+/// Heights, datums and depths stay straight down everywhere, as the ground's cells keep them; the law alone is read at
+/// the depth square to the ground ([`Crossed::pressure`], [`Crossed::sinkage`]). Read at the depth straight down, soil
+/// on 30° bore 10 % too much at a given rut (issue #135).
+///
+/// Read from the ground as it lay before any tool or wheel cut or pressed it, a cell either side, as every contact reads
+/// its hill (`docs/decisions.md` §426, §496): the memory is written and read back through it, so it may not turn with
+/// the rut it measures. Ground graded flat out of a hillside therefore still reads by the hill's own slope.
+#[must_use]
+pub fn lean(world: &World, cell: CellPos) -> f64 {
+    let height = |x: i64, z: i64| {
+        let units = world.original_units(CellPos::new(cell.x + x, cell.z + z));
+        i32::try_from(units).map_or(0.0, f64::from) * UNIT.value()
+    };
+    let run = 2.0 * CELL.value();
+    let (x, z) = ((height(1, 0) - height(-1, 0)) / run, (height(0, 1) - height(0, -1)) / run);
+    1.0 / libm::sqrt(1.0 + x * x + z * z)
+}
+
 /// A layer of the bank a contact has come down through: its law, and the depths under the contact's datum at which
 /// what it meets of the layer starts and ends, metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,6 +59,28 @@ pub struct Crossed {
     pub top: f64,
     /// Where it ends under the datum, or the contact's floor where the floor lies in it.
     pub bottom: f64,
+    /// The cosine of the ground's slope there ([`lean`]).
+    pub lean: f64,
+}
+
+impl Crossed {
+    /// How much of the layer has been pressed, square to the ground.
+    #[must_use]
+    pub fn pressed(&self) -> Meters {
+        Meters::new((self.bottom - self.top) * self.lean)
+    }
+
+    /// Bekker's virgin pressure under a contact of `width` at the layer's end, [`Self::pressed`] of it pressed.
+    #[must_use]
+    pub fn pressure(&self, width: Meters) -> Pascals {
+        self.law.pressure(width, self.pressed())
+    }
+
+    /// How far straight down `pressure` presses a contact of `width` into the layer.
+    #[must_use]
+    pub fn sinkage(&self, width: Meters, pressure: Pascals) -> Meters {
+        Meters::new(self.law.sinkage(width, pressure).value() / self.lean)
+    }
 }
 
 /// The layers of `cell`'s bank between a contact's virgin `datum` and its `floor` (heights, metres), from the top:
@@ -51,7 +95,7 @@ pub struct Crossed {
 /// (`docs/decisions.md` §518).
 pub fn crossed(world: &World, cell: CellPos, datum: f64, floor: f64) -> impl Iterator<Item = Crossed> + '_ {
     let wet = f64::from(world.moisture(cell)) / 255.0;
-    let floor = floor.min(datum);
+    let (floor, lean) = (floor.min(datum), lean(world, cell));
     // The soil laid on the native bank first, from its top; then what the native bank has left under it.
     let laid = world.fill(cell);
     let native = world.solid_units(cell) - world.fill_units(cell);
@@ -66,7 +110,8 @@ pub fn crossed(world: &World, cell: CellPos, datum: f64, floor: f64) -> impl Ite
     });
     let bank = bank.filter(move |&(_, bottom)| laid.is_empty() || bottom < native);
     let count = laid.len() + bank.clone().count();
-    let bare = (count == 0).then_some(Crossed { law: wetted(SoilKind::Loam, wet), top: 0.0, bottom: datum - floor });
+    let bare =
+        (count == 0).then_some(Crossed { law: wetted(SoilKind::Loam, wet), top: 0.0, bottom: datum - floor, lean });
     let layers = fill.chain(bank).enumerate().scan(f64::INFINITY, move |top, (i, (kind, bottom))| {
         let bottom = if i + 1 == count { f64::NEG_INFINITY } else { rut_height(bottom).value() };
         Some((kind, std::mem::replace(top, bottom), bottom))
@@ -74,7 +119,7 @@ pub fn crossed(world: &World, cell: CellPos, datum: f64, floor: f64) -> impl Ite
     // The layer whose own span holds the floor is the last met; those wholly over the datum or under the floor are not
     // met.
     let met = layers.filter(move |&(_, top, bottom)| bottom < datum && floor < top).map(move |(kind, top, bottom)| {
-        Crossed { law: wetted(kind, wet), top: (datum - top).max(0.0), bottom: datum - floor.max(bottom) }
+        Crossed { law: wetted(kind, wet), top: (datum - top).max(0.0), bottom: datum - floor.max(bottom), lean }
     });
     bare.into_iter().chain(met)
 }
@@ -86,9 +131,7 @@ pub fn crossed(world: &World, cell: CellPos, datum: f64, floor: f64) -> impl Ite
 /// down onto the layer below).
 #[must_use]
 pub fn virgin_pressure(world: &World, cell: CellPos, (datum, floor): (f64, f64), width: Meters) -> Pascals {
-    let most = crossed(world, cell, datum, floor)
-        .map(|c| c.law.pressure(width, Meters::new(c.bottom - c.top)).value())
-        .fold(0.0, f64::max);
+    let most = crossed(world, cell, datum, floor).map(|c| c.pressure(width).value()).fold(0.0, f64::max);
     Pascals::new(most)
 }
 
@@ -98,7 +141,7 @@ pub fn virgin_pressure(world: &World, cell: CellPos, (datum, floor): (f64, f64),
 pub fn yields_to(world: &World, cell: CellPos, datum: f64, width: Meters, pressure: Pascals) -> f64 {
     let mut low = datum;
     for c in crossed(world, cell, datum, f64::NEG_INFINITY) {
-        low = datum - c.top - c.law.sinkage(width, pressure).value();
+        low = datum - c.top - c.sinkage(width, pressure).value();
         if low > datum - c.bottom {
             break;
         }

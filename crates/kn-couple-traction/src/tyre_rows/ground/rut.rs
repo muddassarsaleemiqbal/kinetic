@@ -65,7 +65,7 @@ impl GroundTyre {
         centre[1] = Meters::new(floor);
         let width = size.tread;
         let most = found.sample.bearing.embedded;
-        let reached = Meters::new((found.datum - floor).max(0.0));
+        let reached = Meters::new((found.datum - floor).max(0.0) * n.y);
         let peak = found.sample.bekker.law.pressure(width, reached).value().min(most.value()).max(0.0);
         let commit = PatchCommit {
             owner: q.owner,

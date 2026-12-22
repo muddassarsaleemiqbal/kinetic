@@ -4,7 +4,7 @@ use kn_terrain::Crossed;
 use kn_tyre::patch::half_length;
 use kn_tyre::size::Generated;
 use kn_tyre::soft::SoftTyre;
-use kn_units::{Meters, Pascals};
+use kn_units::Pascals;
 
 /// The tyre of `size` at gauge pressure `pressure` on soft ground: its ground pressure `p_g = p_gauge + p_carcass`,
 /// `p_carcass = K_c δ_nom / A_nom` (Wong 2008, §2.5.2), with the carcass's own stiffness `K_c` of its vertical spring,
@@ -40,12 +40,12 @@ pub(super) fn carried(layers: impl Iterator<Item = Crossed>, tyre: &SoftTyre, mo
     let (r, b, most) = (tyre.free.value(), tyre.tread, most.value());
     let layers: Vec<Crossed> = layers.collect();
     let Some(bank) = layers.last() else { return 0.0 };
-    let pressure = |c: &Crossed| c.law.pressure(b, Meters::new(c.bottom - c.top)).value();
+    let pressure = |c: &Crossed| c.pressure(b).value();
     if pressure(bank).min(most) >= tyre.ground.value() {
         return f64::INFINITY;
     }
-    let z = bank.bottom;
-    let arc = |depth: f64| libm::sqrt(2.0 * r * (z - depth).max(0.0));
+    // The rim meets the soil along the ground, its depth square to it.
+    let arc = |depth: f64| libm::sqrt(2.0 * r * (bank.bottom - depth).max(0.0) * bank.lean);
     let load = |c: &Crossed| (arc(c.top) - arc(c.bottom)) * ((3.0 - c.law.n) / 3.0 * pressure(c)).min(most);
     (b.value() * layers.iter().map(load).sum::<f64>()).max(0.0)
 }

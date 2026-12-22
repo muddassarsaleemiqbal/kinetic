@@ -186,7 +186,8 @@ Terrain-Vehicle Systems*, Univ. of Michigan Press, 1969, ISBN 978-0-472-04144-2)
 p_B(z) = (k_c / b + k_φ) · z^n
 ```
 
-where `p` is normal pressure (Pa), `z` is sinkage (m), `b` is the smaller dimension of the contact footprint (m),
+where `p` is normal pressure (Pa), `z` is sinkage (m), square to the ground on a hillside (the ground's cells keep it
+straight down; `kn_terrain::Crossed` turns it), `b` is the smaller dimension of the contact footprint (m),
 `k_c` is the cohesive sinkage modulus (N/m^(n+1)), `k_φ` is the frictional sinkage modulus (N/m^(n+2)), and `n` is the
 dimensionless sinkage exponent.
 

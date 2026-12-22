@@ -10,21 +10,21 @@ use kn_units::{KilogramsPerCubicMeter, Meters, Seconds};
 
 use super::Shoe;
 
-/// The hill's rise along `x`, one in ten.
-const RISE: f64 = 0.1;
+/// The hill's rise along `x`, one in two.
+const RISE: f64 = 0.5;
 const RADIUS: f64 = 0.5;
 const WIDTH: f64 = 0.3;
 /// The sinkage the loads are chosen for, along the ground's normal.
 const SINK: f64 = 0.03;
 
-/// Loam rising one in ten along `x`: 200 mm over each 2 m macro cell.
+/// Loam rising one in two along `x`: 1 m over each 2 m macro cell.
 fn hill() -> Terrain {
     let mut map = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)]));
     let side = MACRO_CELLS_PER_TILE;
     for (tx, tz) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
         let mut tile = MacroTile::filled(MacroCell::default());
         for (i, j) in (0..side).flat_map(|i| (0..side).map(move |j| (i, j))) {
-            tile.cell_mut(i, j).unwrap().elevation_mm = i32::try_from((tx * side + i) * 200).unwrap();
+            tile.cell_mut(i, j).unwrap().elevation_mm = i32::try_from((tx * side + i) * 1000).unwrap();
         }
         map.set_tile(tx, tz, tile);
     }
@@ -85,7 +85,7 @@ fn press(
     (force, height)
 }
 
-/// A rigid wheel rolled at 1 m/s up and down a hill of one in ten, pressed into it along its normal by Bekker's load
+/// A rigid wheel rolled at 1 m/s up and down a hill of one in two, pressed into it along its normal by Bekker's load
 /// for 3 cm, sinks 3 cm along that normal as on the level, within 3 %, and its drive meets Bekker's compaction
 /// resistance, `b k z^(n+1) / (n + 1)`, within 5 % (Bekker 1956; Wong, *Theory of Ground Vehicles*, 4th ed., 2008,
 /// §4.1, eqs. 2.49 and 4.4: `z` is along the plate's normal), with its own light weight's part along the hill.
@@ -115,7 +115,7 @@ fn a_rigid_wheel_sinks_along_a_hills_normal_as_on_the_level() {
 
 /// A flat shoe 0.5 m square pressed into the hill along its normal by Bekker's load for 3 cm sinks 3 cm along it,
 /// within 3 %, and its rut lies along the hill: each cell under it as deep under the ground it was as its neighbours,
-/// within a 40 µm unit and the rise a cell's centre is rounded by, where a level floor cut the uphill cells 3.75 cm
+/// within a 40 µm unit and the rise a cell's centre is rounded by, where a level floor cut the uphill cells 18.75 cm
 /// deeper than the downhill ones. Its cells remember one pressure, within 2 %.
 #[test]
 fn a_shoes_rut_lies_along_the_hill() {

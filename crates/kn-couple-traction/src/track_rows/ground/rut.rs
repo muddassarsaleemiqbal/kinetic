@@ -80,7 +80,7 @@ pub(in crate::track_rows) fn left(
     let q = found.query;
     let centre = [at[0], floor, at[2]].map(Meters::new);
     let most = found.sample.bearing.embedded;
-    let reached = Meters::new((found.datum - floor).max(0.0));
+    let reached = Meters::new((found.datum - floor).max(0.0) * tilt[1]);
     let peak = found.sample.bekker.law.pressure(q.width, reached).value().min(most.value()).max(0.0);
     let commit = PatchCommit {
         owner: q.owner,

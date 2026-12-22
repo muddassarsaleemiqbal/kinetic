@@ -136,7 +136,7 @@ impl GroundTrack {
         let over = if flat.is_none() { face.map_or(1.0, |f| f.y) } else { 1.0 };
         let borne = self.track.links.map(|tension| Borne { pitch: self.track.plate.pitch.value(), tension });
         let mut grounds = Vec::with_capacity(self.track.stations.len());
-        let (mut drag, mut moment) = (0.0, DVec3::ZERO);
+        let (mut drag, mut moment, mut along) = (0.0, DVec3::ZERO, DVec3::ZERO);
         for (k, station) in self.track.stations.iter().enumerate() {
             let point = pose.transform_point(station.local);
             let query = shoe_query((self.id, k), (cell, &self.track.plate), point, (forward, right));
@@ -160,15 +160,22 @@ impl GroundTrack {
                 };
                 drag += r;
                 moment += point * r;
+                let n = found.road.normal;
+                along += (forward - n * n.dot(forward)).normalize_or(forward) * r;
             }
             grounds.push(Some(footing));
             if let Some(slot) = self.found.get_mut(k) {
                 *slot = Some(found);
             }
         }
-        // The drag acts where the stations that pay it stand, weighted by their shares.
+        // The drag acts along the ground where the stations that pay it stand, weighted by their shares.
         let at = if drag > 0.0 { moment / drag } else { pose.position };
-        let side = [RowSide::Body { body: frame, force: forward * self.way, point: at, moment: DVec3::ZERO }];
+        let side = [RowSide::Body {
+            body: frame,
+            force: along.normalize_or(forward) * self.way,
+            point: at,
+            moment: DVec3::ZERO,
+        }];
         self.track.prepare_on(world, &grounds)
             && world.set_external_row_sides(self.resist, &side)
             && world.set_external_row(self.resist, hold(drag))
@@ -292,11 +299,12 @@ pub(in crate::track_rows) fn probe(
     let stiffness = found.bearing.elastic.map_or(f64::INFINITY, |e| soil_punch(&road, e, area * share));
     let soil = bearing.map(|b| Yield {
         cap: area * b.pressure,
-        stroke: floor - rock,
-        sunk: b.sunk,
+        stroke: (floor - rock) * n.y,
+        sunk: b.sunk * n.y,
         elastic: found.bearing.elastic,
     });
-    let back = if stiffness.is_finite() { load.max(0.0) / stiffness } else { 0.0 };
+    // Their elastic press, along their face's normal, straight down.
+    let back = if stiffness.is_finite() { load.max(0.0) / (stiffness * n.y.max(1e-6)) } else { 0.0 };
     let rut = bearing.map_or(datum - (point.y + back).min(floor), |b| b.sunk - back).max(0.0);
     let found = Found { sample: found, query: *query, road, datum, rut, stiffness };
     Probed { found, footing: Footing { road, soil }, ground_is, points, pressed: area * share }

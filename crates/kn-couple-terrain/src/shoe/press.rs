@@ -388,12 +388,9 @@ impl Shoe {
         // What holds it across: the soil's own strength, or on a pan its hold on steel.
         let law = self.hold(ground, &found, low, area);
         let strength = law.1 + carried * law.0;
-        // The ground ahead is pressed from its own datum to the hill at the lowest point's depth, along the normal: each
-        // point across the contact to the hill over its own cell.
-        let to = |cell: CellPos, datum: Meters| {
-            let under = low.y + lie.rise(middle(cell) - low);
-            Meters::new(datum.value() - (datum.value() - under) * n.y)
-        };
+        // The ground ahead is pressed from its own datum to the hill at the lowest point's depth: each point across the
+        // contact to the hill over its own cell.
+        let to = |cell: CellPos, _| Meters::new(low.y + lie.rise(middle(cell) - low));
         let resist = compaction_ahead(ground, &onto, Meters::new(self.width), to).value();
         self.found = Some((found, patch));
         let side = |force: DVec3, moment: DVec3| [RowSide::Body { body: self.body, force, point: at, moment }];
@@ -475,7 +472,7 @@ impl Shoe {
         // Read at the contact's lowest point: under a wheel's arc the soil there stands deepest beside its walls.
         let most = self.face(*patch).capacity(found, self.beside + datum - floor);
         let carried = |law: &Bekker, floor: f64| {
-            let reached = Meters::new((datum - floor).max(0.0));
+            let reached = Meters::new((datum - floor).max(0.0) * self.lie.normal().y);
             Pascals::new(law.pressure(width, reached).value().min(most).max(0.0))
         };
         let pressure = carried(&found.bekker.law, floor).value();

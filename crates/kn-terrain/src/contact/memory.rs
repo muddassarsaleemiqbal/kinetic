@@ -13,8 +13,8 @@ use super::rut::{f64_of, floor_units, plane_height, rise, rut_height};
 use super::sample::slopes;
 use crate::Edit;
 
-/// The depth `cell`'s bank was pressed by: Bekker's sinkage, at `width`, under the pressure it remembers, through the
-/// law of its bank soil ([`super::bank_law`]).
+/// The depth `cell`'s bank was pressed by, straight down: Bekker's sinkage, at `width`, under the pressure it remembers, through the
+/// law of its bank soil ([`super::bank_law`]), square to the ground ([`super::lean`]).
 ///
 /// Where the bank stands in a layer under the top one, and that sinkage reaches up through all it lost of its layer
 /// (within a hundredth, past the memory's rounding), the contact pressed down through the layers over it, and the
@@ -35,7 +35,7 @@ pub fn pressed_depth(world: &World, cell: CellPos, width: Meters) -> Meters {
     let solid = units_m(solid);
     let from = units_m(original).max(solid);
     let Some(bank) = crossed(world, cell, from, solid).last() else { return Meters::new(0.0) };
-    let z = bank.law.sinkage(width, pressure);
+    let z = bank.sinkage(width, pressure);
     let met = bank.bottom - bank.top;
     let through = bank.top > 0.0 && pressure.value() > 0.0 && z.value() >= 0.99 * met - UNIT.value();
     if through { Meters::new(bank.bottom) } else { z }
@@ -57,13 +57,13 @@ pub fn ground_ahead(world: &World, (ahead, right): (DVec3, DVec3), width: Meters
 }
 
 /// The compaction resistance of the ground ahead, its points' datums `ahead` ([`ground_ahead`]): the mean over them of
-/// `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49), summed over the layers of that point's own
+/// `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49), a force along the ground, summed over the layers of that point's own
 /// bank the contact presses it down through ([`crossed`]), to its bottom over that point's cell, `low` of the cell and
 /// its datum: on a hillside a flat contact's bottom climbs with the ground across it. `z` is the depth it presses of the
 /// layer and `s` the depth of it that point's ground has already yielded ([`pressed_depth`]). With rigid unloading (issue
 /// #109), the ground above `s` reloads without work and only what passes it yields along the virgin curve, so a
 /// contact in its leader's rut pays for nothing it does not press deeper. Soil that springs back is
-/// [`super::compaction_springing`]'s.
+/// [`super::compaction_springing`]'s. Depths are counted square to the ground ([`super::lean`]).
 #[must_use]
 pub fn compaction_ahead(
     world: &World,
@@ -83,13 +83,13 @@ pub fn compaction_ahead(
     Newtons::new(width.value() * sum / 4.0)
 }
 
-/// The work an area takes to press the layer `c` a contact of `width` has come down through from where it stood when
+/// The work an area of the ground takes to press the layer `c` a contact of `width` has come down through from where it stood when
 /// the contact was `from` deep, J/m²: `k (z^(n+1) − s^(n+1)) / (n + 1)`, `z` what it has pressed of the layer now and
-/// `s` then.
+/// `s` then, square to the ground.
 pub(super) fn work_between(c: &Crossed, width: Meters, from: f64) -> f64 {
     let (k, n1) = (c.law.modulus(width), c.law.n + 1.0);
-    let z = c.bottom - c.top;
-    let s = (from - c.top).clamp(0.0, z);
+    let z = c.pressed().value();
+    let s = ((from - c.top) * c.lean).clamp(0.0, z);
     k * (libm::pow(z, n1) - libm::pow(s, n1)) / n1
 }
 
