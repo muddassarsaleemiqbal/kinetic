@@ -32,6 +32,10 @@ pub enum Running {
     Ventilating,
     /// Clean again at 12 rev/s in still water, as a boat with no way on turns in its own wash.
     Bollard,
+    /// Turned astern at 12 rev/s in the same stream, as a ship is stopped in a hurry.
+    Stopping,
+    /// Held still in the stream, as a sailing boat drags its screw.
+    Held,
 }
 
 impl Running {
@@ -42,11 +46,13 @@ impl Running {
             Self::Clean => Self::Cavitating,
             Self::Cavitating => Self::Ventilating,
             Self::Ventilating => Self::Bollard,
-            Self::Bollard => Self::Clean,
+            Self::Bollard => Self::Stopping,
+            Self::Stopping => Self::Held,
+            Self::Held => Self::Clean,
         }
     }
 
-    /// The shaft's depth, m, its speed, rev/s, and the stream's, m/s.
+    /// The shaft's depth, m, its speed, rev/s (negative astern), and the stream's, m/s.
     #[must_use]
     pub const fn setting(self) -> (f64, f64, f64) {
         match self {
@@ -54,6 +60,8 @@ impl Running {
             Self::Cavitating => (0.5, 32.0, 4.0),
             Self::Ventilating => (0.1, 12.0, 4.0),
             Self::Bollard => (2.0, 12.0, 0.0),
+            Self::Stopping => (2.0, -12.0, 4.0),
+            Self::Held => (2.0, 0.0, 4.0),
         }
     }
 }
@@ -63,7 +71,7 @@ impl Running {
 pub struct Dynamometer {
     /// The screw's thrust, torque, advance ratio, cavitation and what they left.
     pub loads: Loads,
-    /// The open-water efficiency at its advance ratio.
+    /// The open-water efficiency at its advance ratio; none where it does not push the way the ship goes.
     pub efficiency: f64,
     /// The water's speed in the screw's wash, m/s.
     pub wash: f64,
@@ -88,7 +96,7 @@ impl ScrewStand {
     /// One 60 fps frame of turning.
     pub fn frame(&mut self) {
         let (_, revs, _) = self.running.setting();
-        self.turned = (self.turned + revs / 60.0).fract();
+        self.turned = (self.turned + revs / 60.0).rem_euclid(1.0);
     }
 
     /// What it reads.
@@ -109,7 +117,7 @@ impl ScrewStand {
         let (wash, radius) = (jet.speed.value(), jet.radius.value());
         Dynamometer {
             loads,
-            efficiency: SCREW.efficiency(loads.advance),
+            efficiency: if revs > 0.0 { SCREW.efficiency(loads.advance) } else { 0.0 },
             wash,
             rudder: [side_force((wash, radius), stream), side_force((stream, 0.0), stream)],
         }
@@ -182,5 +190,13 @@ mod tests {
         let still = read(Running::Bollard);
         let [washed, stopped] = still.rudder;
         assert!(washed > 500.0 && stopped.abs() < 1e-9, "{still:?}");
+        // Turned astern it brakes harder than held still, and against the engine that turns it back; the stream turns
+        // the one held still ahead.
+        let (stopping, held) = (read(Running::Stopping), read(Running::Held));
+        assert!(
+            stopping.loads.thrust < held.loads.thrust && held.loads.thrust.value() < -500.0,
+            "{stopping:?} {held:?}"
+        );
+        assert!(stopping.loads.torque.value() < 0.0 && held.loads.torque.value() < 0.0, "{stopping:?} {held:?}");
     }
 }

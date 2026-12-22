@@ -3,12 +3,16 @@
 //!
 //! - [`table`]: the B-series polynomials' published coefficients.
 //! - [`series`]: a screw's `K_T`, `K_Q` and efficiency, and its thrust and torque at a shaft speed and inflow.
+//! - `quadrant`, `angles`: the same with the screw stopped, turning astern, or the water from astern, from the
+//!   B-series' measured four-quadrant series.
 //! - [`cavitation`]: the cavitation number and thrust loading at 0.7 R, the back-cavitation extent they give on
 //!   Burrill's diagram, and the thrust kept.
 //! - [`ventilation`]: the share of the disc under the water.
 //! - [`slipstream`]: the jet behind the disc by momentum theory, which a rudder sits in.
 
+mod angles;
 pub mod cavitation;
+mod quadrant;
 pub mod series;
 pub mod slipstream;
 pub mod table;

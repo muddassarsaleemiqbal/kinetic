@@ -331,6 +331,8 @@ Cummins memory come next. HYDW-03: heave period within 0.07 %, swing held.
 upright shell, each section's beam, draft and area sliced from its triangles and fitted with Lewis's closed form; heave,
 sway, pitch, yaw and their couplings, with surge, roll and sway–roll left at nothing. `HullBody::estimated` sets it.
 HYDW-03's box gets 11 484 kg against the 12 t typed in, and bobs at its own period within 3 %.
+Surge and roll with its sway coupling came later (`decisions.md` §564): roll on the same Lewis form, its surface a
+wall as in sway, and surge as Lamb's prolate spheroid of the hull's length and volume.
 
 *As built (decision §562):* as a hull goes under, the water its added inertia newly stands for is set moving out of the
 hull's own momentum (von Kármán 1929), so a light plate dropped flat stops at the surface (HYDW-11).
@@ -486,8 +488,12 @@ T_eff = (1 - t) · T_0 · η_cav · η_vent · k_duct
 
 **As built (decision §292, plan 1.23 part 7).** `kn-hydro`'s `propeller` takes the B-series's 39 `K_T` and 47 `K_Q`
 terms as Roddy, Hess and Faller (2006, table A1) tabulate Oosterveld and van Oossanen (1975), at `Rn = 2 × 10⁶`.
-Only the first quadrant is built: a screw turning astern gives its thrust reversed, water from behind reads `J = 0`,
-and `J` is held at 1.6. The four-quadrant Fourier series wait for their coefficients. Cavitation reads the back-sheet
+They are read from bollard to `J = P/D`, turning ahead. In the other quadrants, and past that advance, the screw is read
+from the measured four-quadrant Fourier series of van Lammeren et al. (1969), as the same report's tables B2 to B15 give
+them (decision §564): along the pitch at `A_E/A_0` 0.70 plus what the area changes at `P/D` 1.0, joined to the
+polynomials over 20° so that neither force jumps. Astern at bollard it gives 75 % of its thrust ahead, held still in the
+stream it drags, and driven by the stream it turns its engine. Stalled blades keep what their wake carries at vapour
+pressure, `C_D (0) (1 + σ)`. Cavitation reads the back-sheet
 extent from Carmichael's fit to Burrill's diagram, as MIT's 2.611 notes give it. Thrust and torque are kept whole to
 10 % and fall linearly to 0.35 at 50 %, a chosen shape. Ventilation scales them by the disc's submerged share, with no
 drawdown. The wake fraction, thrust deduction, noise and erosion are left to the coupling.

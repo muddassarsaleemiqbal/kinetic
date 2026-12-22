@@ -12,6 +12,11 @@
 //! loaded screw; past it the sheet breaks the flow over more of the blade and thrust and torque fall linearly to
 //! [`LEAST_KEPT`] at [`BREAKDOWN`] per cent, the design's floor. The shape of that fall is this crate's choice, not a
 //! published curve.
+//!
+//! Burrill's diagram is for blades the water flows along. Blades it meets broadside, on a screw held still or stopping,
+//! are stalled, their backs in a wake: what they carry lasts until that wake is at the water's vapour pressure, and is
+//! then a cavity's, `C_D (σ) = C_D (0) (1 + σ)` with a flat plate's `C_D (0) = 2π / (4 + π)` (Kirchhoff's free streamlines;
+//! C. E. Brennen, *Cavitation and Bubble Dynamics*, 1995, ch. 8).
 
 use kn_math::det;
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, Pascals, RadiansPerSecond};
@@ -75,4 +80,12 @@ pub fn back_cavitation(sigma: f64, loading: f64) -> f64 {
 pub fn thrust_kept(cavitation: f64) -> f64 {
     let fall = det::clamp((cavitation - ONSET) / (BREAKDOWN - ONSET), 0.0, 1.0);
     1.0 - (1.0 - LEAST_KEPT) * fall
+}
+
+/// The share of its force a stalled blade keeps at cavitation number `sigma`, loaded to `loading` over its projected
+/// area without cavitation.
+#[must_use]
+pub fn stalled_kept(sigma: f64, loading: f64) -> f64 {
+    let plate = core::f64::consts::TAU / (4.0 + core::f64::consts::PI);
+    if loading <= 0.0 { 1.0 } else { det::min(plate * (1.0 + sigma) / loading, 1.0) }
 }

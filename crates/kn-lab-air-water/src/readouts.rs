@@ -221,6 +221,8 @@ fn screw(rig: &ScrewStand) -> (String, Vec<Line>) {
         Running::Cavitating => "cavitating",
         Running::Ventilating => "drawing air",
         Running::Bollard => "in still water",
+        Running::Stopping => "turned astern in the stream, stopping a ship",
+        Running::Held => "held still in the stream",
     };
     let (depth, revs, stream) = rig.running.setting();
     let r = rig.reading();

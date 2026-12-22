@@ -13,9 +13,9 @@ const G: f64 = 9.80665;
 const SEA: f64 = 1025.0;
 
 /// Lets the 10 t box, 5 m long, 2 m wide and 2 m tall, go 0.5 m above where it floats in calm sea with the hull
-/// `make` gives its body, for 32 s, and gives its heave period over the swings, their count, the widest swing and
+/// `make` gives its body, for `seconds`, and gives its heave period over the swings, their count, the widest swing and
 /// the highest point of each swing between its upward crossings.
-fn bob(make: impl FnOnce(BodyId, CubicMeters) -> HullBody) -> (f64, u32, f64, Vec<f64>) {
+fn bob(seconds: f64, make: impl FnOnce(BodyId, CubicMeters) -> HullBody) -> (f64, u32, f64, Vec<f64>) {
     let size = DVec3::new(5.0, 2.0, 2.0);
     let draft = 10_000.0 / (SEA * 10.0);
     let rest = 1.0 - draft;
@@ -27,7 +27,7 @@ fn bob(make: impl FnOnce(BodyId, CubicMeters) -> HullBody) -> (f64, u32, f64, Ve
     let dt = world.settings().step.value();
     let (mut t, mut last, mut crossings, mut widest) = (0.0, 0.5, Vec::new(), 0.0_f64);
     let (mut highs, mut high) = (Vec::new(), 0.0_f64);
-    while t < 32.0 {
+    while t < seconds {
         assert!(hull.load(&mut world, KilogramsPerCubicMeter::new(SEA), &|_| Meters::new(0.0)));
         world.step();
         t += dt;
@@ -53,7 +53,7 @@ fn bob(make: impl FnOnce(BodyId, CubicMeters) -> HullBody) -> (f64, u32, f64, Ve
 fn hydw_03_a_box_heavier_with_its_water_bobs_at_its_heave_period() {
     let added = AddedInertia { mass: DMat3::from_diagonal(DVec3::new(0.0, 12_000.0, 0.0)), ..AddedInertia::NONE };
     let (period, swings, widest, _) =
-        bob(|body, floating| HullBody::new(body, HydroMesh::cuboid(DVec3::new(5.0, 2.0, 2.0)), added, floating));
+        bob(32.0, |body, floating| HullBody::new(body, HydroMesh::cuboid(DVec3::new(5.0, 2.0, 2.0)), added, floating));
     let by_hand = 2.0 * core::f64::consts::PI * (22_000.0 / (SEA * G * 10.0)).sqrt();
     assert!((by_hand - 2.9395).abs() < 1e-3, "by hand {by_hand}");
     assert!(swings >= 10 && (period / by_hand - 1.0).abs() < 0.03, "{swings} swings at {period} s");
@@ -66,7 +66,8 @@ fn hydw_03_a_box_heavier_with_its_water_bobs_at_its_heave_period() {
 /// `ζ` = 0.486 17), the roots of `(M s² + ρ g A_wp)(s² + 2ζ ω_p s + ω_p²) + K₀ s²` by hand put its heave at 2.5646 s,
 /// each swing 0.5404 of the last. It bobs at that period within 3 % and, once the second, slower root has died away
 /// (swings four to nine), decays at that rate within 3 %, never wider than it started. The waves it makes leave it
-/// lighter at its own frequency than at infinite frequency (Cummins 1962; Newman 1977 ch. 6).
+/// lighter at its own frequency than at infinite frequency (Cummins 1962; Newman 1977 ch. 6). Half as dense as water and
+/// square, it cannot float upright (`GM` = −0.17 m), and rolls over when its swings have died away: it is read before.
 #[test]
 fn hydw_03_with_its_added_mass_and_memory_from_its_own_sections() {
     let shell = HydroMesh::cuboid(DVec3::new(5.0, 2.0, 2.0));
@@ -78,7 +79,7 @@ fn hydw_03_with_its_added_mass_and_memory_from_its_own_sections() {
     assert!((heave / 12_000.0 - 1.0).abs() < 0.05);
     let mut carried = 0.0;
     let water = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(G));
-    let (period, swings, widest, highs) = bob(|body, floating| {
+    let (period, swings, widest, highs) = bob(25.0, |body, floating| {
         let hull = HullBody::estimated(body, shell, floating, water);
         carried = hull.added.mass.y_axis.y;
         hull

@@ -56,14 +56,6 @@ fn hydw_07_thrust_falls_once_the_screw_passes_burrills_limit() {
     assert!(near(fast.kept, 0.741_929_091_183_752_4, 1e-9));
     assert!(near(faster.thrust.value(), 11_051.809_210_472_346, 1e-9), "{faster:?}");
     assert!(faster.thrust.value() < fast.thrust.value());
-    // Turning astern gives the thrust reversed.
-    let astern = B4_70.loads(
-        SEA,
-        RadiansPerSecond::new(-10.0 * core::f64::consts::TAU),
-        MetersPerSecond::new(-2.4),
-        &METRE_DOWN,
-    );
-    assert!(near(astern.thrust.value(), -slow.thrust.value(), 1e-12));
 }
 
 #[test]
@@ -93,4 +85,80 @@ fn the_slipstream_keeps_its_flow_and_speeds_the_water_by_momentum_theory() {
     }
     let idle = slipstream(Newtons::new(0.0), MetersPerSecond::new(3.0), diameter, rho);
     assert_eq!((idle.speed.value(), idle.radius.value()), (3.0, 0.3));
+}
+
+/// `C_T*` and `C_Q*` of `screw`, deep enough not to cavitate, at `degrees` of advance angle.
+fn star(screw: BSeries, degrees: f64) -> [f64; 2] {
+    let d = screw.diameter.value();
+    let (s, c) = degrees.to_radians().sin_cos();
+    let shaft = RadiansPerSecond::new(core::f64::consts::TAU * c / (0.7 * core::f64::consts::PI * d));
+    let deep = Immersion { depth: Meters::new(500.0), ..METRE_DOWN };
+    let loads = screw.loads(SEA, shaft, MetersPerSecond::new(s), &deep);
+    assert!((loads.kept - 1.0).abs() < 1e-12, "{loads:?}");
+    let force = 0.5 * SEA.value() * core::f64::consts::FRAC_PI_4 * d * d;
+    [loads.thrust.value() / force, loads.torque.value() / (force * d)]
+}
+
+/// The four quadrants of the design's B4-70 and of a three-bladed B3-55 of `P/D` 0.9, by an evaluation of the report's
+/// tables apart from this crate: held still in the stream (90°), stopping (150°, turned back while the ship runs on),
+/// astern at bollard (180°), driven astern (−150°), held still in water from astern (−90°), turning ahead into it
+/// (−10°), and driven by the stream past its own pitch (35°).
+#[test]
+fn a_screw_in_every_quadrant_reads_as_the_measured_series() {
+    let slim = BSeries { diameter: Meters::new(2.0), pitch_ratio: 0.9, area_ratio: 0.55, blades: 3 };
+    let cases = [
+        (B4_70, 90.0, [-0.771_890, -0.115_528]),
+        (B4_70, 150.0, [-0.382_550, -0.058_928]),
+        (B4_70, 180.0, [-0.179_190, -0.033_308]),
+        (B4_70, -150.0, [0.098_640, 0.013_711]),
+        (B4_70, -90.0, [0.695_070, 0.095_688]),
+        (B4_70, -10.0, [0.200_131, 0.030_011]),
+        (B4_70, 35.0, [-0.128_061, -0.017_360]),
+        (slim, 90.0, [-0.591_415, -0.067_431]),
+        (slim, 150.0, [-0.321_163, -0.047_758]),
+        (slim, 180.0, [-0.132_330, -0.023_604]),
+        (slim, -10.0, [0.183_510, 0.022_616]),
+        (slim, 35.0, [-0.150_457, -0.018_507]),
+    ];
+    for (screw, degrees, expected) in cases {
+        let got = star(screw, degrees);
+        assert!(got.iter().zip(expected).all(|(g, e)| (g - e).abs() < 2e-6), "{degrees}°: {got:?}, not {expected:?}");
+    }
+    // Astern a screw pulls three quarters of what it pushes ahead, its blades' backs leading.
+    let [ahead, astern] = [star(B4_70, 0.0)[0], -star(B4_70, 180.0)[0]];
+    assert!((0.72..0.80).contains(&(astern / ahead)), "{ahead} {astern}");
+}
+
+/// Round every angle, neither thrust nor torque jumps: a tenth of a degree changes them by no more than the series'
+/// own steepest slope does, at the seams with the polynomials as elsewhere.
+#[test]
+fn thrust_and_torque_never_jump_between_the_quadrants() {
+    for screw in [
+        B4_70,
+        BSeries { pitch_ratio: 1.4, area_ratio: 1.0, blades: 5, ..B4_70 },
+        BSeries { pitch_ratio: 0.5, area_ratio: 0.35, blades: 2, ..B4_70 },
+    ] {
+        let mut last = star(screw, -180.0);
+        for step in -1799..=1800 {
+            let here = star(screw, f64::from(step) * 0.1);
+            let moved = [(here[0] - last[0]).abs(), (here[1] - last[1]).abs()];
+            assert!(moved[0] < 0.012 && moved[1] < 0.003, "{screw:?} at {step}: {moved:?}");
+            last = here;
+        }
+    }
+}
+
+/// A stopped screw drags in the stream and is turned by it, and one in still water does nothing.
+#[test]
+fn a_stopped_screw_drags_and_still_water_leaves_it_alone() {
+    let stopped = B4_70.loads(SEA, RadiansPerSecond::new(0.0), MetersPerSecond::new(5.0), &METRE_DOWN);
+    // By hand: −0.771890 · ½ · 1025 · 25 · π/4 · 0.36 = −2796.3 N.
+    assert!((stopped.thrust.value() + 2_796.3).abs() < 0.1 && stopped.torque.value() < 0.0, "{stopped:?}");
+    assert!((stopped.advance - 100.0).abs() < 1e-12);
+    // At 25 m/s its wake is a cavity: σ = 109,677 / 320,312 = 0.34241, and its blades, loaded to 1.31587 over their
+    // projected area, keep 0.879802 · 1.34241 / 1.31587 = 0.89754.
+    let fast = B4_70.loads(SEA, RadiansPerSecond::new(0.0), MetersPerSecond::new(25.0), &METRE_DOWN);
+    assert!((fast.kept - 0.897_54).abs() < 2e-5, "{fast:?}");
+    let still = B4_70.loads(SEA, RadiansPerSecond::new(0.0), MetersPerSecond::new(0.0), &METRE_DOWN);
+    assert_eq!((still.thrust.value(), still.torque.value()), (0.0, 0.0));
 }

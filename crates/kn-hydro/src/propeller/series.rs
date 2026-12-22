@@ -2,19 +2,23 @@
 //!
 //! `J = V_A / (n D)`, `T = ρ n |n| D⁴ K_T(J)`, `Q = ρ n |n| D⁵ K_Q(J)`, `η₀ = J K_T / (2π K_Q)` (Carlton, *Marine
 //! Propellers and Propulsion*, 4th ed., 2018, ch. 6). The published polynomials cover the first quadrant only, the
-//! screw turning ahead with the water coming on from ahead: until four-quadrant data is taken in, a screw turning
-//! astern gives the same thrust reversed, a screw meeting water from behind is read at `J = 0` (bollard), and `J` is
-//! held at [`MOST_ADVANCE`], past which the polynomials turn back up.
+//! screw turning ahead with the water coming on from ahead; they are read up to `J = P/D`, about where the thrust ends.
+//! Stopped, turning astern, driven round by the water, or with the water coming from astern, the screw is read from the
+//! measured four-quadrant series instead (`quadrant`).
 
 use kn_math::det;
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeters, Newtons, RadiansPerSecond};
 
+use super::quadrant::{stalled, star};
 use super::table::{THRUST, TORQUE};
-use crate::propeller::cavitation::{Immersion, back_cavitation, cavitation_number, thrust_kept};
+use crate::propeller::cavitation::{Immersion, back_cavitation, cavitation_number, stalled_kept, thrust_kept};
 use crate::propeller::ventilation::submerged_share;
 
-/// The highest advance ratio read, beyond any B-series screw's zero thrust.
+/// The highest advance ratio the polynomials may be read at, beyond any B-series screw's zero thrust: past it they turn
+/// back up.
 pub const MOST_ADVANCE: f64 = 1.6;
+/// The greatest advance ratio reported, ahead or astern: a stopped screw's has no end.
+const FARTHEST: f64 = 100.0;
 
 /// A Wageningen B-series screw.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,9 +40,9 @@ pub struct Loads {
     pub thrust: Newtons,
     /// Torque the water puts against the shaft's turning, positive against turning ahead.
     pub torque: NewtonMeters,
-    /// The advance ratio read.
+    /// The advance ratio `V_A / (n D)`, within a hundred either way: negative where the water comes from behind the turning.
     pub advance: f64,
-    /// The back-cavitation extent on Burrill's diagram, per cent.
+    /// The back-cavitation extent on Burrill's diagram, per cent; none for blades that are stalled.
     pub cavitation: f64,
     /// The share of thrust and torque kept, from cavitation and the disc's share under water.
     pub kept: f64,
@@ -91,8 +95,10 @@ impl BSeries {
         immersion: &Immersion,
     ) -> Loads {
         let n = shaft.value() / core::f64::consts::TAU;
-        let d = self.diameter.value();
-        if n.abs() < 1e-9 || d <= 0.0 {
+        let (d, va) = (self.diameter.value(), inflow.value());
+        let speed_07 = 0.7 * core::f64::consts::PI * n * d;
+        let dynamic = 0.5 * density.value() * (va * va + speed_07 * speed_07);
+        if d <= 0.0 || dynamic < 1e-12 {
             return Loads {
                 thrust: Newtons::new(0.0),
                 torque: NewtonMeters::new(0.0),
@@ -101,23 +107,31 @@ impl BSeries {
                 kept: 1.0,
             };
         }
-        let ahead = inflow.value() * n.signum();
-        let advance = det::clamp(ahead / (n.abs() * d), 0.0, MOST_ADVANCE);
-        let scale = density.value() * n * n.abs() * d * d * d * d;
-        let open = scale * self.thrust_coefficient(advance);
+        let advance = if n.abs() * d * FARTHEST <= va.abs() {
+            FARTHEST * va.signum() * if n < 0.0 { -1.0 } else { 1.0 }
+        } else {
+            va / (n * d)
+        };
+        let [open, turning] = if n > 0.0 && (0.0..=self.pitch_ratio).contains(&advance) {
+            let scale = density.value() * n * n * d * d * d * d;
+            [scale * self.thrust_coefficient(advance), scale * d * self.torque_coefficient(advance)]
+        } else {
+            let [thrust, torque] = star(self, speed_07, va);
+            let area = core::f64::consts::FRAC_PI_4 * d * d;
+            [thrust * dynamic * area, torque * dynamic * area * d]
+        };
         let sigma = cavitation_number(density, immersion, inflow, shaft, self.diameter);
         let projected = self.area_ratio * core::f64::consts::FRAC_PI_4 * d * d * (1.067 - 0.229 * self.pitch_ratio);
-        let speed_07 = 0.7 * core::f64::consts::PI * n * d;
-        let dynamic = 0.5 * density.value() * (inflow.value() * inflow.value() + speed_07 * speed_07);
         let loading = open.abs() / det::max(projected * dynamic, 1e-9);
-        let cavitation = back_cavitation(sigma, loading);
+        let stall = stalled(self.pitch_ratio, advance);
+        let working = back_cavitation(sigma, loading);
         let share = submerged_share(immersion.depth, self.diameter);
-        let kept = thrust_kept(cavitation) * share;
+        let kept = share * (thrust_kept(working) * (1.0 - stall) + stalled_kept(sigma, loading) * stall);
         Loads {
             thrust: Newtons::new(open * kept),
-            torque: NewtonMeters::new(scale * d * self.torque_coefficient(advance) * kept),
+            torque: NewtonMeters::new(turning * kept),
             advance,
-            cavitation,
+            cavitation: working * (1.0 - stall),
             kept,
         }
     }

@@ -5,7 +5,8 @@ use core::f64::consts::PI;
 use kn_math::{DMat3, DVec3, det};
 use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters};
 
-use super::{Section, added_mass, lewis, sectional, waterline};
+use super::roll::{rolling, surging};
+use super::{AddedMass, Section, added_mass, lewis, sectional, waterline};
 use crate::HydroMesh;
 
 const RHO: f64 = 1025.0;
@@ -58,11 +59,16 @@ fn a_half_immersed_cylinder_carries_half_a_circles_water() {
     assert!((heave / (0.5 * RHO * PI) - 1.0).abs() < 2e-3);
 
     let added = added_mass(&shell, Meters::new(0.0), 10, KilogramsPerCubicMeter::new(RHO));
-    let expect = DMat3::from_diagonal(DVec3::new(0.0, 10.0 * heave, 10.0 * heave));
+    let ahead = added.mass.x_axis.x;
+    let expect = DMat3::from_diagonal(DVec3::new(ahead, 10.0 * heave, 10.0 * heave));
     assert!(added.mass.abs_diff_eq(expect, 1e-6), "{:?}", added.mass);
-    let turning = DMat3::from_diagonal(DVec3::new(0.0, 82.5 * heave, 82.5 * heave));
-    assert!(added.inertia.abs_diff_eq(turning, 1e-6), "{:?}", added.inertia);
-    assert!(added.coupling.abs_diff_eq(DMat3::ZERO, 1e-6), "{:?}", added.coupling);
+    // In surge a twelfth of its own water, half a metre down; in roll nothing: a circle slips round in the water.
+    assert!((0.07..0.09).contains(&(ahead / (10.0 * RHO * section.area))), "{ahead}");
+    let turning = DMat3::from_diagonal(DVec3::new(0.0, 82.5 * heave, 82.5 * heave + 0.25 * ahead));
+    assert!(added.inertia.abs_diff_eq(turning, 1.0), "{:?}", added.inertia);
+    let pitching = DMat3::from_cols(DVec3::ZERO, DVec3::ZERO, DVec3::X * 0.5 * ahead);
+    // The polygon's corners alone couple roll to sway: a thousandth of its sway on a metre.
+    assert!(added.coupling.abs_diff_eq(pitching, 20.0), "{:?}", added.coupling);
 }
 
 /// A box 2 m wide floating 1 m deep (`H` = 1, `σ` = 1) has `a₁` = 0 and `a₃` = −0.140362, so `C_v` = `C_h` = 1.4332
@@ -81,9 +87,63 @@ fn a_box_off_the_origin_couples_heave_to_pitch_and_sway_to_yaw() {
     let added = added_mass(&shell, Meters::new(0.0), 10, KilogramsPerCubicMeter::new(RHO));
     assert!((added.coupling.z_axis.y - 50.0 * heave).abs() < 1e-6, "{:?}", added.coupling);
     assert!((added.coupling.y_axis.z + 50.0 * sway).abs() < 1e-6, "{:?}", added.coupling);
-    assert!((added.inertia.z_axis.z - 332.5 * heave).abs() < 1e-6, "{:?}", added.inertia);
-    let left = added.inertia.z_axis.z - added.coupling.z_axis.y * added.coupling.z_axis.y / added.mass.y_axis.y;
+    let ahead = 0.25 * added.mass.x_axis.x;
+    assert!((added.inertia.z_axis.z - ahead - 332.5 * heave).abs() < 1e-6, "{:?}", added.inertia);
+    let left =
+        -ahead + added.inertia.z_axis.z - added.coupling.z_axis.y * added.coupling.z_axis.y / added.mass.y_axis.y;
     assert!(left > 0.0 && (left - (332.5 - 250.0) * heave).abs() < 1e-6, "{left}");
+}
+
+/// A thin plate standing 2 m deep at the surface: turning about its top it carries `ρ T⁴ / π` and pushes `⅔ ρ T³`
+/// against its sway, as the pressure `ρ √(T² − y²)` of a swaying plate, summed by hand over its depth, does. One lying
+/// flat, 4 m across, carries the same turning and pushes nothing sideways.
+#[test]
+fn a_thin_plate_rolls_as_the_closed_forms_have_it() {
+    let (standing, lying) = (
+        Section { beam: 1e-6, draft: 2.0, area: PI / 4.0 * 2e-6 },
+        Section { beam: 4.0, draft: 1e-6, area: PI / 4.0 * 4e-6 },
+    );
+    let by_hand = RHO * 16.0 / PI;
+    let ((roll, both), (flat, none)) = (rolling(&standing, RHO), rolling(&lying, RHO));
+    assert!((roll / by_hand - 1.0).abs() < 1e-5 && (flat / by_hand - 1.0).abs() < 1e-5, "{roll} {flat} {by_hand}");
+    assert!((both / (-2.0 / 3.0 * RHO * 8.0) - 1.0).abs() < 1e-5, "{both}");
+    assert!(none.abs() < 1e-2, "{none}");
+}
+
+/// Lamb's inertia coefficients of prolate spheroids end on (*Hydrodynamics*, §115's table): 0.5 for a sphere, 0.209 at
+/// two to one, 0.082 at four and 0.045 at six.
+#[test]
+fn a_slender_hull_carries_little_water_ahead() {
+    for (fineness, expected) in [(1.0, 0.5), (2.0, 0.209), (3.99, 0.082), (6.01, 0.045)] {
+        let half = PI / 12.0 * 1_000.0 / (fineness * fineness);
+        let got = surging(10.0, half);
+        assert!((got - expected).abs() < 1.1e-3, "{fineness}: {got}");
+    }
+    assert_eq!((surging(0.0, 1.0), surging(1.0, 0.0)), (0.0, 0.0));
+}
+
+/// The same hull drawn 3 m higher in its own axes carries the same water: the energy `½ v·M v` of any motion is the same
+/// taken about either origin, roll with sway and surge with pitch among them, and it is never less than nothing.
+#[test]
+fn where_a_hulls_origin_lies_changes_no_motions_energy() {
+    let hull = |up: f64| {
+        let shell = HydroMesh::block(DVec3::new(-3.0, up - 0.6, -1.5), DVec3::new(9.0, up + 1.0, 1.5));
+        added_mass(&shell, Meters::new(up), 10, KilogramsPerCubicMeter::new(RHO))
+    };
+    let (low, high) = (hull(0.0), hull(3.0));
+    let energy = |added: &AddedMass, v: DVec3, w: DVec3| {
+        0.5 * (v.dot(added.mass * v + 2.0 * (added.coupling * w)) + w.dot(added.inertia * w))
+    };
+    for (v, w) in [
+        (DVec3::ZERO, DVec3::X),
+        (DVec3::Z, DVec3::new(0.3, 0.0, 0.0)),
+        (DVec3::new(1.0, -0.4, 0.7), DVec3::new(-0.5, 0.2, 0.9)),
+        (DVec3::new(-2.0, 0.1, -0.3), DVec3::new(1.1, -0.6, 0.4)),
+    ] {
+        // The higher hull's origin is 3 m under the same point of it.
+        let (here, there) = (energy(&low, v, w), energy(&high, v + w.cross(DVec3::Y * -3.0), w));
+        assert!(here > 0.0 && (here / there - 1.0).abs() < 1e-9, "{here} {there}");
+    }
 }
 
 /// Above the water a station has no section and no added mass.

@@ -1,4 +1,4 @@
-//! A hull's infinite-frequency added mass by strip theory from its own sections (§4.1).
+//! A hull's added mass by strip theory from its own sections (§4.1).
 //!
 //! The upright hull is cut at stations along its length (body `x`); each submerged section gives its waterline beam
 //! `B`, draft `T` and area `A` ([`section`]). Lewis's conformal map `z = M (ζ + a₁/ζ + a₃/ζ³)` fitted to the
@@ -6,21 +6,24 @@
 //! `C₁ = 3 + 4σ/π + (1 − 4σ/π) ((H − 1)/(H + 1))²`, `a₃ = (3 − C₁ + √(9 − 2 C₁)) / C₁`,
 //! `a₁ = (H − 1)(1 + a₃)/(H + 1)` (F. M. Lewis, "The inertia of the water surrounding a vibrating ship", *SNAME
 //! Transactions* 37, 1929; J. M. J. Journée and W. W. Massie, *Offshore Hydromechanics*, Delft University of
-//! Technology, 2001). At infinite frequency the free surface is a node of the potential, so a section's added mass
-//! is half its double body's in unbounded water: per unit length, heave `a₃₃ = (π/8) ρ B² C_v` and sway
+//! Technology, 2001). A section's added mass is half
+//! its double body's in unbounded water: per unit length, heave `a₃₃ = (π/8) ρ B² C_v` and sway
 //! `a₂₂ = (π/2) ρ T² C_h`, with `C_v = ((1 + a₁)² + 3a₃²)/(1 + a₁ + a₃)²` and `C_h = ((1 − a₁)² + 3a₃²)/(1 − a₁ + a₃)²`
 //! (a half-immersed circle gives `½ ρ π R²` both ways). Integrated along the length (Salvesen, Tuck and Faltinsen,
-//! "Ship motions and sea loads", *SNAME Transactions* 78, 1970) they give heave, sway, pitch and yaw and the
-//! heave–pitch and sway–yaw couplings about the body's origin.
+//! "Ship motions and sea loads", *SNAME Transactions* 78, 1970) they give heave, sway, roll, pitch and yaw and their
+//! couplings about the body's origin (roll, and surge, which strip theory leaves out, are `roll`'s).
+//!
+//! In heave the double body squeezes, its surface a node of the potential, which is the limit of quick motions. In sway
+//! and roll it moves as one, its surface a wall, which is the limit of slow ones: a boat's manoeuvres and the start of
+//! its roll. No memory of the waves they make is kept for those two, so the slow limit is the one that stands alone.
 //!
 //! A hull under way leaves behind the water its last section set moving: where it ends in a transom, that section's
 //! added mass carries momentum off into the wake, Salvesen, Tuck and Faltinsen's transom terms, for which [`ends`] gives
 //! the hull's end sections.
 //!
-//! Surge, roll and the sway–roll coupling are left at nothing: strip theory gives none for surge, and a section's
-//! roll added inertia needs the Lewis roll coefficient, which waits. Lewis forms cannot fit every `(H, σ)`; outside
-//! their range the root is taken at zero, the nearest form.
+//! Lewis forms cannot fit every `(H, σ)`; outside their range the root is taken at zero, the nearest form.
 
+mod roll;
 mod section;
 
 #[cfg(test)]
@@ -59,7 +62,7 @@ pub fn sectional(section: &Section, density: f64) -> (f64, f64) {
     (PI / 8.0 * density * b * b * vertical, PI / 2.0 * density * t * t * across)
 }
 
-/// A hull's infinite-frequency added mass about its body's origin, the body's axes: `mass` the force for the
+/// A hull's added mass about its body's origin, the body's axes: `mass` the force for the
 /// origin's acceleration, `coupling` the force for the angular acceleration, `inertia` the moment for the angular
 /// acceleration.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,16 +79,56 @@ pub struct AddedMass {
 /// `stations` sections spaced evenly over its length (the midpoint rule), in water of `density`.
 #[must_use]
 pub fn added_mass(shell: &HydroMesh, level: Meters, stations: u32, density: KilogramsPerCubicMeter) -> AddedMass {
-    let (mut heave, mut sway) = (DVec3::ZERO, DVec3::ZERO);
+    let rho = density.value();
+    let mut sum = AddedMass { mass: DMat3::ZERO, coupling: DMat3::ZERO, inertia: DMat3::ZERO };
+    let (mut length, mut volume, mut moment) = (0.0, 0.0, 0.0);
     for (x, width) in spaced(shell, stations) {
-        let (a33, a22) = sectional(&Section::cut(shell, x, level.value()), density.value());
-        heave += DVec3::new(a33, a33 * x, a33 * x * x) * width;
-        sway += DVec3::new(a22, a22 * x, a22 * x * x) * width;
+        let section = Section::cut(shell, x, level.value());
+        let (a33, a22) = sectional(&section, rho);
+        let (a44, a24) = roll::rolling(&section, rho);
+        let at = DVec3::new(x, level.value(), 0.0);
+        let (heave, sway) = (Way::along(DVec3::Y, at), Way::along(DVec3::Z, at));
+        let turn = Way { push: DVec3::ZERO, turn: DVec3::X };
+        sum.add(a33 * width, heave, heave);
+        sum.add(a22 * width, sway, sway);
+        sum.add(a44 * width, turn, turn);
+        sum.add(a24 * width, sway, turn);
+        sum.add(a24 * width, turn, sway);
+        if section.area > 0.0 {
+            length += width;
+            volume += section.area * width;
+            moment += section.area * width * section.draft;
+        }
     }
-    AddedMass {
-        mass: DMat3::from_diagonal(DVec3::new(0.0, heave.x, sway.x)),
-        coupling: DMat3::from_cols(DVec3::ZERO, DVec3::new(0.0, 0.0, -sway.y), DVec3::new(0.0, heave.y, 0.0)),
-        inertia: DMat3::from_diagonal(DVec3::new(0.0, sway.z, heave.z)),
+    if volume > 0.0 {
+        // About the middle of the depth, weighed by the sections' areas.
+        let ahead = Way::along(DVec3::X, DVec3::new(0.0, level.value() - 0.5 * moment / volume, 0.0));
+        sum.add(roll::surging(length, volume) * rho * volume, ahead, ahead);
+    }
+    sum
+}
+
+/// One way the water is moved, by the body's velocity and turning rate: how much of each goes into it.
+#[derive(Clone, Copy)]
+struct Way {
+    push: DVec3,
+    turn: DVec3,
+}
+
+impl Way {
+    /// The motion along the unit vector `n` of the point `at`.
+    fn along(n: DVec3, at: DVec3) -> Self {
+        Self { push: n, turn: at.cross(n) }
+    }
+}
+
+impl AddedMass {
+    /// Adds the force `mass` that the way `on` feels for a unit acceleration the way `by`.
+    fn add(&mut self, mass: f64, on: Way, by: Way) {
+        let outer = |a: DVec3, b: DVec3| DMat3::from_cols(a * b.x, a * b.y, a * b.z) * mass;
+        self.mass += outer(on.push, by.push);
+        self.coupling += outer(on.push, by.turn);
+        self.inertia += outer(on.turn, by.turn);
     }
 }
 

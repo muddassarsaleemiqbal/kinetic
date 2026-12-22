@@ -11,7 +11,7 @@
 //! - **Bench 3, the towing tank** (`3`): a barge's tilt test (`Enter` moves the weight), a hull on the tow line
 //!   (`Enter` the next speed), a planing boat (`Enter` head waves) and a boat rocked by another's wake (`Enter` again).
 //! - **Bench 4, propulsion and damage** (`4`): a screw and the rudder in its wash (`Enter` clean, cavitating, drawing
-//!   air, in still water), a boat on a waterjet (`Enter` its bucket), and two barges holed alike.
+//!   air, in still water, stopping a ship, held still), a boat on a waterjet (`Enter` its bucket), and two barges holed alike.
 //! - **Bench 5, the ford** (`5`): a 4×4 with its stock intake and one with a snorkel, driven into a river.
 //! - **Bench 6, the monster scenes** (`6`, where the lab opens, on the aircraft): `Tab` the next (the boats, the ship,
 //!   the helicopters, the trucks, the aircraft, the coast); `[` and `]` halve and double its scale (1 to 8 times; the

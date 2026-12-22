@@ -21643,3 +21643,49 @@ surfaces are drawn in, or from 7 pm of rounding at 60 km. The bars of a wheel th
 drawn ever thinner (gone by half a radian): between two pictures they could be taken for turning either way, which is what
 boiled in 5-sway.
 
+
+## 564. A marine screw in all four quadrants: stopping, astern, held still and driven by the water; a hull's added mass in roll and surge (plan 1.23, design air-water-hydro.md §5.1) (2026-12-22)
+
+**Before (§292).** Only the first quadrant was built: turning astern gave the ahead thrust reversed, water from astern
+read as bollard, the advance ratio was held at 1.6, and a stopped screw did nothing at all. The four-quadrant series
+waited for their coefficients.
+
+**Data.** Van Lammeren, van Manen and Oosterveld's 1969 series in the advance angle are printed whole, 31 terms for each
+of 14 screws, in the report that the polynomials already come from (Roddy, Hess and Faller 2006, public release,
+appendix B). Ten are taken in (`kn-hydro`, `propeller/angles.rs`): B4-70 at six pitches and B4 at `P/D` 1.0 at five
+areas. They were read from the text of a scan, so each was held against its neighbours, term by term, and against the
+polynomials in the first quadrant, which they meet within 0.01 to 0.02 in `C_T*`. Three numbers fail that by far and pass
+with one character changed; they are read so, and named in the file: B4-100's `B_T` at 29 (3.146 for 0.315), B4-85's
+`A_T` at 28 (−0.912 for −0.312) and `A_Q` 4 of B4-70 at `P/D` 0.6 (−1.181 for +1.181: its bollard torque is 17 % high as
+printed, and 1 % off with the sign turned).
+
+**Decision.**
+- **Turning ahead from bollard to `J = P/D` nothing changes**, to the bit: the polynomials cover every blade count.
+- **Everywhere else the series are read**, between pitches at an area ratio of 0.70, plus what the area alone changes at
+  `P/D` 1.0. The report's other four screws, 3, 5, 6 and 7 blades, are not taken in and serve as the check: read as four
+  blades of the same area they come out within 5, 1.5, 2.5 and 4 % of the greatest thrust (rms over all angles). Off the
+  first quadrant a blade is mostly a plate, and its area counts, not how many share it.
+- **The seams.** At bollard and at `J = P/D` series and polynomials differ by a few hundredths; the difference fades over
+  the next 20°.
+- **Stalled blades and cavitation.** Burrill's diagram is for blades at work. Read for a screw held still at 5 m/s it took
+  29 % of its drag off for cavitation at σ = 8.6, where no wake can cavitate. A stalled blade now keeps
+  `C_D (0) (1 + σ)`, Kirchhoff's plate with a vapour cavity behind it, which cuts nothing until σ is about a half.
+
+**Effect.** B4-70, `P/D` 1.0: astern at bollard 75 % of the thrust ahead (100 % before); held still in the stream
+`C_T*` −0.77, more than three times its bollard thrust in coefficient (nothing before), and −0.116 in torque, which
+turns a stopped engine over. Boats whose engine stops now drag their screws. The air-and-water lab's screw stand has two
+more settings, turned astern in the stream and held still.
+
+**A hull's water in roll and surge** (§299 left both at nothing). A section turning about its waterline is solved on the
+same Lewis form in closed form (`kn-hydro`, `strip/roll.rs`): `½ |z|²` on the form's circle is two cosines, and its sine
+series gives the turning's inertia and its coupling with sway. A thin plate standing `T` deep gives `ρ T⁴ / π` and
+`−⅔ ρ T³`, the latter as a swaying plate's pressure summed over its depth does. The surface is a wall, as sway already
+had it: the limit of slow motions, right for manoeuvres and the start of a roll, and the only one that can stand without
+a memory of the waves made. (§299 called sway's an infinite-frequency value. It is the slow limit, and is now named so.)
+In surge a hull carries Lamb's share for the prolate spheroid of its length and volume, about a twelfth of its own water
+at four to one, at the middle of its depth. The whole is built as energy, motion by motion about the waterline, so it
+never goes below nothing and does not depend on where the body's origin lies.
+
+**Left.** Blade count off the first quadrant; the wash of a screw working astern, which still leaves the rudder's water
+as it came; the wave memory in sway and roll.
+
