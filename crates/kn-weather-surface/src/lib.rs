@@ -5,9 +5,11 @@
 //! - [`ice`]: black ice under road salt, freezing rain, and Jones's glaze on a wire.
 //! - [`snow`]: fresh snow's density, the pack settling, and melt by its energy balance.
 //! - [`runoff`]: a catchment's quick and slow flow to its river, and rut healing.
+//! - [`drift`]: the snow a wind carries along the ground.
 //! - [`comfort`]: the wind chill.
 
 pub mod comfort;
+pub mod drift;
 pub mod evaporation;
 pub mod film;
 pub mod ice;

@@ -7,7 +7,9 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_shell::camera::Flyer;
 use kn_stress::weather::bench::determinism;
-use kn_stress::weather::{Lanes, MastYard, Scenario, Stand, Storm, StormSplit, WeatherBench, WeatherKind};
+use kn_stress::weather::{
+    Lanes, MastYard, Plough, Ploughing, Scenario, Stand, Storm, StormSplit, WeatherBench, WeatherKind,
+};
 use kn_units::{Meters, Seconds};
 use kn_weather_lightning::{LightningStrikeEvent, Target, TargetKind};
 
@@ -56,6 +58,8 @@ pub(crate) struct Lab {
     pub(crate) cranked: bool,
     /// Bench 3's braking lanes.
     pub(crate) lanes: Option<Lanes>,
+    /// Bench 3's snowplough and its field.
+    pub(crate) plough: Option<Plough>,
     /// Bench 5's mast yard, and whether the town's arresters are on.
     pub(crate) masts: Option<MastYard>,
     pub(crate) guarded: bool,
@@ -83,6 +87,7 @@ impl Lab {
             stand: None,
             cranked: false,
             lanes: None,
+            plough: None,
             masts: None,
             guarded: true,
             rebuild: false,
@@ -206,6 +211,9 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
             lab.lanes = Some(Lanes::new(worn != other));
         }
     }
+    if keys.just_pressed(KeyCode::KeyP) && lab.plough.is_some() {
+        lab.plough = Plough::new();
+    }
     if keys.just_pressed(KeyCode::KeyM)
         && let Some(masts) = &mut lab.masts
     {
@@ -240,6 +248,7 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>) {
     lab.asked = 0;
     lab.live = 0;
     lab.lanes = (bench == WeatherBench::Ground).then(|| Lanes::new(false));
+    lab.plough = (bench == WeatherBench::Ground).then(Plough::new).flatten();
     lab.masts = (bench == WeatherBench::Lightning).then(MastYard::default);
     lab.guarded = true;
     lab.soak();
@@ -275,9 +284,13 @@ pub(crate) fn step(mut lab: ResMut<Lab>, time: Res<Time<Real>>) {
     if lab.skipping() {
         return;
     }
-    // The mud site's beat costs many times a pickup's stop: the weather and the site wait while the pickups stop.
-    if let Some(lanes) = lab.lanes.as_mut().filter(|lanes| lanes.busy()) {
-        lanes.beat();
+    // The mud site's beat costs many times a pickup's stop or the plough's: the weather and the site wait for them.
+    let lab = &mut *lab;
+    let lanes = lab.lanes.as_mut().filter(|lanes| lanes.busy());
+    let plough = lab.plough.as_mut().filter(|p| p.doing() != Ploughing::Shut);
+    if lanes.is_some() || plough.is_some() {
+        lanes.into_iter().for_each(Lanes::beat);
+        plough.into_iter().for_each(Plough::beat);
         return;
     }
     let start = Instant::now();

@@ -2,6 +2,8 @@
 
 mod fine;
 mod road;
+mod snow;
 
 pub use fine::{FinePatch, PATCH_AREA, PUDDLE_MAX_NM};
 pub use road::RoadFilm;
+pub use snow::SnowCover;

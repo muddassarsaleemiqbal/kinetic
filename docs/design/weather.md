@@ -395,13 +395,13 @@ own readings: the sun and the light on bench 2, the road film, ice and snow on a
 their alarm above 9.8 m/s at 20 m and higher on bench 4, the strikes, flashovers, arresters, trips and the last strike's
 thunder delay over Scene D's town and its cranes on bench 5, and on bench 6 the budgets against §5.2 and the hash check.
 `C` steps benches 1 to 5 through the five kinds of weather, as `W` flies the camera; `T` and `Shift+T` skip an hour and
-a day. Not built yet, each named on its bench: the 72 h forecast and the +30 d skip, the PV rig, the snowplough and the RAM
-readout.
+a day. Not built yet, each named on its bench: the 72 h forecast and the +30 d skip, the PV rig and the RAM readout.
 
 **As built (2026-12-22, plan 1.32; `docs/decisions.md` §559).** Four benches gained the rigs the plan gives them, drawn
 larger than life over the map, the pointer on one reading it. Bench 2 has the yard: pickups black and white in the open,
 black in a shed open and shut, a road and a bridge deck, coloured by their temperature and whitened by their frost. Bench 3
-has the four braking lanes (`B` brakes again, `N` on worn treads or new). Bench 4 has three diesels soaked at the day's
+has the four braking lanes (`B` brakes again, `N` on worn treads or new) and a snowplough whose lane the wind drifts shut
+(`P` ploughs again; §561). Bench 4 has three diesels soaked at the day's
 temperature, bare, on glow plugs and with a jacket heater (`K` cranks). Bench 5 has two earthed masts, on dry soil and on
 wet, each over a shed, with a crane under neither: `M` brings a round of strokes at 10, 31 and 100 kA in turn, drawn with
 the shelter its rolling sphere leaves; `G` takes the town's arresters off or fits new ones; and the last strike's thunder

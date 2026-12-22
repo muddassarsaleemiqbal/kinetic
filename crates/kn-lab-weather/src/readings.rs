@@ -81,6 +81,7 @@ pub(crate) fn bench(lab: &Lab) -> Vec<String> {
         WeatherBench::Ground => {
             let mut out = ground(storm);
             out.extend(lab.lanes.iter().flat_map(stops));
+            out.extend(lab.plough.iter().map(crate::plough::words));
             out
         }
         WeatherBench::Wind => {
@@ -163,7 +164,6 @@ fn ground(storm: &Storm) -> Vec<String> {
         ),
         "the mud plot (drawn 1 km wide at the centre) takes this rain each second; its ground is the terrain lab's"
             .to_owned(),
-        "not built yet: the snowplough".to_owned(),
     ]
 }
 

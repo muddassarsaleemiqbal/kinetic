@@ -6,7 +6,8 @@
 //! the same place along the blade ([`kn_terrain::Edit::Shift`]); bank the edge cuts is dropped there too, a step later.
 //! The relaxation does not know the mouldboard is a wall, and a tall pile against it slumps both ways; so the soil on
 //! the two cells behind the face, along its width, is shoved ahead too, as the mouldboard holds it in life (two cells:
-//! a 60 Hz tick's two relaxation passes move soil at most a cell each). A blade backing away shoves nothing, and a
+//! a 60 Hz tick's two relaxation passes move soil at most a cell each; counted from the face's own cell, whose middle may
+//! be half a cell behind it, and from where the face was, or a plough at 30 km/h leaves a trail of what slumped past it). A blade backing away shoves nothing, and a
 //! raised one ([`Blade::raise`]) neither resists nor shoves.
 //!
 //! The blade's resistance is one row capped at `kn_terrain_tool::blade`'s draft: Reece's cut at the edge, with the
@@ -140,9 +141,13 @@ impl Blade {
         let edge = self.cutter.ahead(world)?;
         let cell = CellPos::under(Meters::new(edge.x), Meters::new(edge.z));
         let depth = f64_of(ground.solid_units(cell)) * UNIT.value() - edge.y;
-        let kind = ground.kind_at(cell, whole(edge.y / UNIT.value())).unwrap_or(SoilKind::Loam);
-        let soil = kind.params();
-        let density = soil.bank_density.value();
+        // Over the ground, it is the snow lying on it that the edge cuts.
+        let cover = ground.snow(cell);
+        let covered = depth <= 0.0 && depth + cover.depth().value() > 0.0;
+        let depth = if covered { depth + cover.depth().value() } else { depth };
+        let under = ground.kind_at(cell, whole(edge.y / UNIT.value())).unwrap_or(SoilKind::Loam);
+        let soil = if covered { SoilKind::Snow } else { under }.params();
+        let density = if covered { cover.density().value() } else { soil.bank_density.value() };
         let surcharge = if pile.base.value() > 0.0 { pile.mass.value() * g / pile.base.value() } else { 0.0 };
         let tool = Tool {
             rake: self.rake,
@@ -190,19 +195,26 @@ impl Blade {
         let along = (to[1] - to[0]).normalize_or_zero();
         let mid = (to[0] + to[1]) * 0.5;
         // Backing away, the face leaves its pile where it stands.
-        let advanced = (mid - (from[0] + from[1]) * 0.5).dot(ahead) > 0.0;
+        let advance = (mid - (from[0] + from[1]) * 0.5).dot(ahead);
+        let advanced = advance > 0.0;
         let front = |p: DVec3| {
             let t = (p - mid).dot(along);
             let q = mid + along * t + ahead * (0.75 * CELL.value());
             CellPos::under(Meters::new(q.x), Meters::new(q.z))
         };
         let mut shoved = if advanced { swept(from, to) } else { Vec::new() };
-        for cell in if advanced { behind(to, 2.0 * CELL.value()) } else { Vec::new() } {
+        for cell in if advanced { behind(to, 2.5 * CELL.value() + advance) } else { Vec::new() } {
             if let Err(at) = shoved.binary_search_by_key(&(cell.z, cell.x), |c| (c.z, c.x)) {
                 shoved.insert(at, cell);
             }
         }
         for cell in shoved {
+            // The cover goes first: a pile stands on it, and is shoved on after.
+            let under = f64_of(ground.solid_units(cell)) * UNIT.value();
+            let leave = Meters::new(((to[0].y + to[1].y) * 0.5 - under).max(0.0));
+            if ground.snow(cell).depth().value() > leave.value() {
+                out.push(Edit::Clear { cell, leave, to: front(centre(cell)) });
+            }
             if ground.loose_ticks(cell).iter().any(|&n| n > 0) {
                 out.push(Edit::Shift { cell, to: front(centre(cell)) });
             }

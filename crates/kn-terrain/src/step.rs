@@ -7,5 +7,5 @@ mod water;
 #[cfg(test)]
 mod tests;
 
-pub use run::{Commit, Edit, RELAX_EVERY, RELAX_PASSES, StepReport, Terrain, WEATHER_EVERY};
+pub use run::{Commit, Edit, RELAX_EVERY, RELAX_PASSES, StepReport, TRODDEN, Terrain, WEATHER_EVERY};
 pub use stream::{BRING, STOW, Streamed};

@@ -310,7 +310,10 @@ sphere, a line's surge against its insulation and arresters, a struck mast's gro
 The breaker trip, the road columns per cell, grip and the snowplough's drift come with plan 1.32.
 Since plan 1.32 (§373) `kn-couple-weather` lays the film and the snow into the terrain, puts flashovers on the AC
 network and gives tyres Svendenius's measured grip on ice (0.08 of dry) and packed snow (0.36); the road columns per
-cell and the snowplough's drift are still to come.
+cell are still to come. Since 2026-12-22 (§561) a blade clears the snow cover into banks, a tyre packs it to 550 kg/m³ and pays
+the work of it, and the wind drifts it into the lee of what stands over it (`kn_weather_surface::drift`,
+`kn_couple_weather::drift`): threshold, hopping snow and fetch from Li & Pomeroy (1997), Pomeroy & Gray (1990) and Liston &
+Sturm (1998).
 
 ## 7. References
 

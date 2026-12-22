@@ -1,6 +1,7 @@
 //! One fine patch.
 
 use super::road::RoadFilm;
+use super::snow::SnowCover;
 use crate::coord::{CellPos, PATCH_CELLS, PatchKey};
 use crate::fill::Fill;
 use crate::macro_tile::MacroMap;
@@ -129,10 +130,18 @@ impl FinePatch {
         self.snow_mm.get(cell.in_patch()).copied()
     }
 
-    /// Sets the snowpack's depth at `cell`, in millimetres.
-    pub fn set_snow_mm(&mut self, cell: CellPos, mm: u16) {
-        if let Some(v) = self.snow_mm.get_mut(cell.in_patch()) {
-            *v = mm;
+    /// The snow cover at `cell`.
+    #[must_use]
+    pub fn snow(&self, cell: CellPos) -> Option<SnowCover> {
+        let packing = self.snow_density.get(cell.in_patch()).copied()?;
+        Some(SnowCover { mm: self.snow_mm(cell)?, packing })
+    }
+
+    /// Lays `cover` at `cell` in place of what is there.
+    pub fn set_snow(&mut self, cell: CellPos, cover: SnowCover) {
+        let i = cell.in_patch();
+        if let (Some(mm), Some(packing)) = (self.snow_mm.get_mut(i), self.snow_density.get_mut(i)) {
+            (*mm, *packing) = (cover.mm, cover.packing);
         }
     }
 

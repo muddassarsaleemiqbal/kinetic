@@ -23,7 +23,7 @@
 //! - **Drawing:** the map's 500 m cells as a relief a thousandth of its size (a lab unit is a kilometre), its height
 //!   four times over, each cell coloured by the overlay and made again each second; the cranes' gauges as red posts;
 //!   and each strike as a yellow bolt for half a second. South of the map's centre, larger than life, stand bench 2's
-//!   yard, each roof, road and deck coloured by its temperature and frost, bench 3's braking lanes and bench 5's masts,
+//!   yard, each roof, road and deck coloured by its temperature and frost, bench 3's braking lanes and snowplough, and bench 5's masts,
 //!   each read by pointing at it.
 //!
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, the weather's
@@ -37,6 +37,7 @@ mod mast;
 mod overlay;
 mod panel;
 mod plot;
+mod plough;
 mod plugin;
 mod readings;
 mod sim;

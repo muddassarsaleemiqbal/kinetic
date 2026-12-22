@@ -10,10 +10,12 @@
 //! 4. [`grid`]: a lightning stroke on an overhead line, as an arc to earth on the AC network that its breakers clear.
 //! 5. [`anemometer`]: a cup anemometer's reading anywhere, such as a crane's boom tip.
 //! 6. [`rail`]: a rail head's state for its adhesion, wet under rain, dew, ice or snow, from the cover where it runs.
-//! 7. [`sea`]: the sea the wind has raised off a coast, by how long it has blown and over how much water.
+//! 7. [`drift`]: the wind drifting that snow into the lee of what stands over it, minute by minute.
+//! 8. [`sea`]: the sea the wind has raised off a coast, by how long it has blown and over how much water.
 
 pub mod air;
 pub mod anemometer;
+pub mod drift;
 pub mod feed;
 pub mod grid;
 pub mod rail;
@@ -25,6 +27,7 @@ mod testing;
 
 pub use air::{AirWeather, air_weather};
 pub use anemometer::cup_wind;
+pub use drift::{Blow, drift};
 pub use feed::Feed;
 pub use grid::{LineTap, Taps, TapsSaved};
 pub use rail::{Line, rail_head};

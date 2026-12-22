@@ -2,6 +2,7 @@
 //! second, the lightning on the town's lines, and the air the vehicles stand in (`weather.md` §6).
 
 use kn_atmo::Air;
+use kn_couple_weather::drift::{Blow, EVERY, drift};
 use kn_couple_weather::{Feed, air_weather, terrain_weather};
 use kn_units::{Meters, Seconds};
 use kn_weather::{Saved, WeatherWorld};
@@ -78,6 +79,12 @@ impl Sky {
         if step.is_multiple_of(u64::from(STEPS)) {
             self.rain(now, works);
             self.feed.lay(&self.weather, works.terrain_mut());
+        }
+        let minute = u64::from(STEPS) * 60;
+        if step.is_multiple_of(minute)
+            && let Some(blow) = Blow::at(&self.weather, self.at.0, self.at.1)
+        {
+            drift(works.terrain_mut(), &blow, EVERY, step / minute);
         }
         self.weather.take_strikes()
     }

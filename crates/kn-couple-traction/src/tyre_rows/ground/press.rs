@@ -229,6 +229,7 @@ impl GroundTyre {
         } else {
             (f64::INFINITY, 0.0)
         };
+        let resist = resist + super::snow::drag(ground, (ahead, right), tread);
         self.stood = onto.is_some().then_some(depth);
         self.found = Some(Found { sample: found, query, plane, datum, cap });
         // The compaction resists along the ground.

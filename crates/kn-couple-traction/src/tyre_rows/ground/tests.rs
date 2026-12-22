@@ -52,9 +52,15 @@ fn rolled_on(bar: f64, steps: u32, edits: Vec<Commit>) -> (f64, f64, GroundTyre,
 
 /// [`rolled_on`], and the ticks of soil left lying loose.
 fn rolled_out(bar: f64, steps: u32, edits: Vec<Commit>) -> (f64, f64, GroundTyre, f64, u64) {
-    let mut w = World::new(Settings::default());
     let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
-    let _ = terrain.step(edits, &Weather::default(), Seconds::new(w.settings().step.value()));
+    let step = Settings::default().step.value();
+    let _ = terrain.step(edits, &Weather::default(), Seconds::new(step));
+    rolled_over(bar, steps, &mut terrain)
+}
+
+/// [`rolled_out`] over `terrain`, flat at height 0.
+pub(super) fn rolled_over(bar: f64, steps: u32, terrain: &mut Terrain) -> (f64, f64, GroundTyre, f64, u64) {
+    let mut w = World::new(Settings::default());
     let size = Generated::from(&Designation::parse("LT265/75R16 123S").unwrap(), None).unwrap();
     let pressure = Pascals::from_bar(bar);
     let free = size.free.value();

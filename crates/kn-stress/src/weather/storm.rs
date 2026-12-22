@@ -7,6 +7,7 @@
 use std::time::Instant;
 
 use kn_atmo::{Air, Cloud, SurfaceWeather};
+use kn_couple_weather::drift::{Blow, EVERY, drift};
 use kn_couple_weather::{Feed, air_weather, cup_wind, terrain_weather};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
@@ -418,6 +419,12 @@ impl Storm {
                 g.site.set_weather(terrain_weather(&sample, &self.weather.sky(now)));
             }
             g.feed.lay(&self.weather, g.site.terrain_mut());
+            let minute = u64::from(STEPS) * 60;
+            if self.steps.is_multiple_of(minute)
+                && let Some(blow) = Blow::at(&self.weather, g.rain_at.0, g.rain_at.1)
+            {
+                drift(g.site.terrain_mut(), &blow, EVERY, self.steps / minute);
+            }
         }
         if let Some(yard) = &mut self.yard {
             yard.stand(&self.weather, now, Seconds::new(1.0));

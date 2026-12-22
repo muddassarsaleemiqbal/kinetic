@@ -10,8 +10,8 @@ use kn_math::DVec3;
 use kn_physics::{BodyDesc, ExternalKind, Material, Pose, RowSide, Settings, Shape, World};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{SoilKind, TICK};
-use kn_terrain_world::{CELL, CellPos, MacroMap, Strata};
-use kn_units::{Meters, Radians, Seconds};
+use kn_terrain_world::{CELL, CellPos, MacroMap, SnowCover, Strata};
+use kn_units::{KilogramsPerCubicMeter, KilogramsPerSquareMeter, Meters, Radians, Seconds};
 
 use super::Blade;
 
@@ -101,4 +101,49 @@ fn a_blade_pushes_its_pile_by_coulomb_and_leaves_nothing_behind_it() {
         assert!(b.prepare(&mut w, terrain.world()));
         assert_eq!(b.push(), 0.0);
     }
+}
+
+/// A blade 2 m wide drawn 3 m at 2 m/s through 150 mm of snow at 100 kg/m³, its edge 40 mm over the
+/// ground, leaves 40 mm behind it and pushes the rest, every tick of it. The snow is pushed at Reece's cut of it and the pile's
+/// friction: past the pile's own weight times the tangent of its 38° repose.
+#[test]
+fn a_blade_clears_the_snow_down_to_its_edge() {
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 50_000)])));
+    let banks = (0u32..).zip([(-16, 16), (16, 16), (-16, -16), (16, -16), (48, 16), (48, -16)]);
+    let made =
+        banks.map(|(sub, (x, z))| Commit { body: 0, sub, edit: Edit::Bank { cell: CellPos::new(x, z), units: 0 } });
+    let _ = terrain.step(made.collect(), &Weather::default(), DT);
+    let fresh = SnowCover::new(KilogramsPerSquareMeter::new(15.0), KilogramsPerCubicMeter::new(100.0));
+    let lay = |x: i64, z: i64| (0..32).flat_map(move |i| (0..32).map(move |j| CellPos::new(x + i, z + j)));
+    terrain.lay_weather(|key, patch| lay(key.origin().x, key.origin().z).for_each(|c| patch.set_snow(c, fresh)));
+    let lain = |t: &Terrain| {
+        let cells = (-32..64).flat_map(|x| (-32..32).map(move |z| CellPos::new(x, z)));
+        cells.map(|c| t.world().snow(c).mass().value()).sum::<f64>() * CELL.value() * CELL.value()
+    };
+    let before = lain(&terrain);
+    let mut w = World::new(Settings::default());
+    let start = DVec3::new(-0.51, 0.54, 1.0);
+    let shape = Shape::cuboid(DVec3::new(1.0, 1.0, 2.0));
+    let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start))).unwrap();
+    let ends = [DVec3::new(0.5, -0.5, -1.0), DVec3::new(0.5, -0.5, 1.0)];
+    let mut b = Blade::new(&mut w, (body, 3), ends, Radians::new(55f64.to_radians()), Meters::new(1.0)).unwrap();
+    let held = [(DVec3::X, DVec3::ZERO, 2.0), (DVec3::Y, DVec3::ZERO, 0.0), (DVec3::Z, DVec3::ZERO, 0.0)];
+    let turns = [DVec3::X, DVec3::Y, DVec3::Z].map(|m| (DVec3::ZERO, m, 0.0));
+    for (force, moment, rate) in held.into_iter().chain(turns) {
+        let side = [RowSide::Body { body, force, point: start, moment }];
+        w.add_external_row(&side, ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate }).unwrap();
+    }
+    for _ in 0..360 {
+        assert!(b.prepare(&mut w, terrain.world()));
+        w.step();
+        let commits = b.commits(&w, terrain.world());
+        let _ = terrain.step(commits, &Weather::default(), DT);
+    }
+    let snow = |x: i64, z: i64| terrain.world().snow(CellPos::new(x, z)).mm;
+    assert_eq!([snow(10, 8), snow(10, 14), snow(10, 20), snow(40, 8)], [40, 40, 150, 150]);
+    let pushed = TICK.value() * f64::from(u32::try_from(terrain.world().total().ticks(SoilKind::Snow)).unwrap());
+    let cleared = before - lain(&terrain);
+    assert!((pushed - cleared).abs() < 1e-3 && cleared > 60.0, "{pushed} kg of {cleared}");
+    let least = pushed * w.settings().gravity.length() * libm::tan(38f64.to_radians());
+    assert!(b.cutter().draft(&w).value() > 0.5 * least, "{:?} against {least}", b.cutter().draft(&w));
 }

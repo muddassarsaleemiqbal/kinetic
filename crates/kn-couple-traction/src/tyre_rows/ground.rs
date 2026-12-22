@@ -19,6 +19,8 @@
 //!   (Bekker 1956; Wong 2008, eq. 2.49), `s` the depth that ground already yielded
 //!   ([`kn_terrain::compaction_ahead`]), so a tyre in its leader's rut pays only for what it presses deeper.
 //!
+//! - **Snow**: the weather's cover ahead adds the work of packing it to that row (`snow`), and lies packed behind.
+//!
 //! After the step, where the soil yielded under it, the tyre commits its rut: its patch is pressed to the tyre's
 //! deflected bottom, the depth past its carcass's own deflection under the load the soil carried, and each cell
 //! remembers the virgin pressure at the depth reached ([`kn_terrain::remembered`]). So the sinkage lives in the ground:
@@ -31,6 +33,7 @@ mod damped;
 mod lanes;
 mod press;
 mod rut;
+mod snow;
 mod support;
 #[cfg(test)]
 mod tests;

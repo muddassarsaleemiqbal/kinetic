@@ -4,7 +4,7 @@ use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{
     CellPos, FinePatch, MacroMap, PatchKey, SaveError, World, advance_parcels, cave_pass, relax_pass,
 };
-use kn_units::{Meters, MetersPerSecond, Pascals, Seconds};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, Seconds};
 
 use crate::weather::{Weather, weather_tick};
 
@@ -16,6 +16,9 @@ pub const RELAX_PASSES: usize = 2;
 
 /// Physics steps between two weather ticks: 240 Hz to 1 Hz (`terrain.md` §3.6).
 pub const WEATHER_EVERY: u64 = 240;
+
+/// The density a wheel, a shoe or a foot treads a snow cover to (`terrain.md` §3.6: 550 to 700 kg/m³ under traffic).
+pub const TRODDEN: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(550.0);
 
 /// One change a body makes to the ground.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,7 +47,7 @@ pub enum Edit {
     },
     /// Presses `cell` down to `floor` (40 µm units) under `pressure` (a wheel's, track shoe's, pad's or foot's rut,
     /// `terrain.md` §3.3): what stands above the floor goes to the two berm cells, `right` of 65,535 parts to the
-    /// second and the rest to the first, and the cell remembers the pressure.
+    /// second and the rest to the first, and the cell remembers the pressure. The snow cover on it is trodden with it.
     Press {
         /// The cell.
         cell: CellPos,
@@ -78,6 +81,23 @@ pub enum Edit {
         /// Its ticks.
         ticks: u32,
     },
+    /// Clears the snow cover at `cell` down to `leave` over the ground, dropping it loose on `to`: a blade's first work
+    /// in the snow ([`World::clear_snow`]).
+    Clear {
+        /// The cell it leaves.
+        cell: CellPos,
+        /// How deep a cover the blade passes over.
+        leave: Meters,
+        /// The cell it goes to.
+        to: CellPos,
+    },
+    /// Packs the snow cover at `cell` to `density` ([`World::pack_snow`]): a wheel's.
+    Pack {
+        /// The cell.
+        cell: CellPos,
+        /// The density it is left at, unless it is denser already.
+        density: KilogramsPerCubicMeter,
+    },
     /// Throws loose soil into the air.
     Launch {
         /// Its soil.
@@ -101,6 +121,8 @@ impl Edit {
             | Self::Press { cell, .. }
             | Self::Loosen { cell }
             | Self::Till { cell }
+            | Self::Clear { cell, .. }
+            | Self::Pack { cell, .. }
             | Self::Deposit { cell, .. } => *cell,
             Self::Launch { position: [x, _, z], .. } => CellPos::under(*x, *z),
         }
@@ -239,6 +261,7 @@ impl Terrain {
                 }
             }
             Edit::Press { cell, floor, pressure, berms: [left, right], right: share } => {
+                self.world.pack_snow(cell, TRODDEN);
                 let out = self.world.press(cell, floor, pressure);
                 for (kind, ticks) in SoilKind::ALL.into_iter().zip(out) {
                     let to_right = u64::try_from(u128::from(ticks) * u128::from(share) / 65_535).unwrap_or(ticks);
@@ -248,6 +271,8 @@ impl Terrain {
             }
             Edit::Loosen { cell } => self.world.forget(cell),
             Edit::Till { cell } => self.world.till(cell),
+            Edit::Clear { cell, leave, to } => self.world.clear_snow(cell, leave, to),
+            Edit::Pack { cell, density } => self.world.pack_snow(cell, density),
             Edit::Deposit { cell, kind, ticks } => self.world.deposit_wide(cell, kind, u64::from(ticks)),
             Edit::Launch { kind, ticks, position, velocity } => {
                 let _ = self.world.launch(kind, ticks, position, velocity);

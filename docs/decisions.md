@@ -21540,3 +21540,35 @@ nothing (`BLOCKED`: it is where it is for a gram part on a 50 t turntable, the r
 **Left on #43.** 100380 and 100484 are loops, whose held force is still a constant one. 200328 is a second jam, two links of
 one chain wedged by the hinges between them, whose pair of forces grows as the chain turns. 200976 is 91 kg on parts of a
 milligram. 201020 is a 0.1 g rod broken off, faulting alone. 100156 reaches 250 m/s with no energy gained.
+
+## 561. Snow on the ground: blades clear it, tyres pack it, the wind drifts it (plan 1.32) (2026-12-22)
+
+**Context.** The weather laid a snow cover on the terrain's patches, and nothing else touched it. A dozer's blade passed through
+it, a tyre rolled over 15 cm of it as over a bare road with less grip, and no wind moved it (`weather-precip.md` §2.2,
+`terrain.md` §3.6).
+
+**Decision.**
+- **A cover has a density** (`kn_terrain_world::SnowCover`): whole millimetres and a byte for 50 to 900 kg/m³. The feed lays the
+  weather's own. A cell that no longer lies as the feed left it takes only what the pack did since: the snow that fell, the
+  settling where it is no denser, and in a thaw the pack's loss by mass.
+- **A blade clears the cover** down to its edge and drops it ahead as loose snow, to the tick (`Edit::Clear`). From there it is
+  soil: it is pushed on, runs off a turned blade's trailing end and lies as a bank. A blade at speed no longer leaves a trail of
+  what slumped past its face between two of the ground's ticks. Over the ground the edge's cut is
+  Reece's, in the soil table's snow at the cover's density.
+- **A tyre packs the cover** under its tread to 550 kg/m³ (`Edit::Pack`) and is held back by the work of it, Bekker's law with the soil
+  table's snow. A tyre in its leader's track pays nothing.
+- **The wind drifts it** each minute (`kn_couple_weather::drift`). `kn_weather_surface::drift` has what a wind carries hopping along the
+  ground: Li & Pomeroy's threshold, Pomeroy & Gray's transport, Liston & Sturm's fetch. Behind an edge the wind meets the ground
+  after seven heights and has its speed back after thirty, so what it brings falls there. The storm scenes' sites and the
+  shared scene drift their snow so.
+- **The weather lab's bench 3 has a snowplough** (`weather/plough.rs`): a turned 3.7 m blade at 30 km/h clears a lane 64 m long, and a
+  15 m/s wind across it drifts it shut in about two hours. `P` ploughs again.
+
+**Left.** Suspended snow, which passes over a lane, is not counted, so a gale fills a wide cutting slower than it should. A
+tyre stands on the ground under its packed track, not on the track's few centimetres. Tracks and feet tread the snow on soil
+they press (`Edit::Press`), but pay nothing for it, and leave the snow on rock as it lies. A bank thrown up does not thaw. Snow lies
+only on patches that are made.
+
+**Checked.** 15 m/s at −10 °C carries 18.70 g/(m·s), by hand; a lane across the wind catches it to 3 %, and one along the wind stays
+open. The blade leaves 40 mm where its edge is 40 mm up. The tyre's drag, 78.1 N, is the hand figure to 2 %. The ploughed field keeps
+its 19.2 t of snow to 10 g.

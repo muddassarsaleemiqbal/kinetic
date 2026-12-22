@@ -1,7 +1,7 @@
 //! The rut a tyre leaves where the soil yielded under it (`tyres.md` §5.2 item 4).
 
 use kn_physics::World;
-use kn_terrain::{Commit, plane_rut_edits, remembered_each, standing, within_capacity};
+use kn_terrain::{Commit, Edit, plane_rut_edits, remembered_each, standing, within_capacity};
 use kn_terrain_contact::{PatchCommit, SurfaceClass};
 use kn_terrain_world::{PRESSURE_HIGH, UNIT, World as Ground};
 use kn_tyre::patch::half_length;
@@ -15,7 +15,8 @@ const YIELDED: f64 = 1e-3;
 
 impl GroundTyre {
     /// After the step ([`Self::finish`]): the rut its patch leaves on `ground` where the soil yielded, as the terrain's
-    /// commits, and nothing where it held.
+    /// commits, and nothing where it held; and
+    /// the snow cover under it packed.
     ///
     /// The tyre stands `δ` past the floor of the step's road, its geometric deflection; its carcass's spring carries
     /// the part `F` of the load the solve found that its damper does not, with `δ_c(F)` of it
@@ -35,6 +36,22 @@ impl GroundTyre {
     /// deeper as it rolled.
     #[must_use]
     pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
+        let mut edits = match &self.found {
+            Some(found) if self.tyre.state.touching => super::snow::pack(ground, &found.query),
+            _ => Vec::new(),
+        };
+        edits.extend(self.rut(world, ground));
+        edits
+            .into_iter()
+            .map(|edit| {
+                self.sub = self.sub.wrapping_add(1);
+                Commit { body: self.id, sub: self.sub, edit }
+            })
+            .collect()
+    }
+
+    /// The rut's own edits ([`Self::commits`]).
+    fn rut(&mut self, world: &World, ground: &Ground) -> Vec<Edit> {
         let Some(found) =
             self.found.filter(|f| f.sample.surface_class != SurfaceClass::Rigid && self.tyre.state.touching)
         else {
@@ -82,13 +99,6 @@ impl GroundTyre {
         };
         let edits = plane_rut_edits(&commit, tilt);
         let edits = if yielded { edits } else { within_capacity(ground, edits, width, most) };
-        let edits = remembered_each(ground, edits, width, PRESSURE_HIGH);
-        edits
-            .into_iter()
-            .map(|edit| {
-                self.sub = self.sub.wrapping_add(1);
-                Commit { body: self.id, sub: self.sub, edit }
-            })
-            .collect()
+        remembered_each(ground, edits, width, PRESSURE_HIGH)
     }
 }
