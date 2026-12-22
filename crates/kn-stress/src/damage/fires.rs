@@ -13,7 +13,7 @@ use kn_fire::{Exposure, Fuel, Pool, Room, Source};
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, Material, Member, Pose, Section, Shape, World};
 use kn_storage::cell::Chemistry;
-use kn_storage::lithium::{GRAPHITE, cell};
+use kn_storage::lithium::{cell, reactions};
 use kn_storage::pack::{Pack, Thermal};
 use kn_units::{
     Amps, CubicMeters, CubicMetersPerSecond, JoulesPerKelvin, Kelvin, Meters, Pascals, Seconds, SquareMeters,
@@ -234,7 +234,8 @@ impl Crew for Fires {
             out.leaking += usize::from(site.hose.0.leak().value() > 0.0);
         }
         for rack in &self.racks {
-            out.runaway += rack.reactants().iter().filter(|r| r.spent(&GRAPHITE) > 0.9).count();
+            let burning = reactions(rack.spec().chemistry);
+            out.runaway += rack.reactants().iter().filter(|r| r.spent(burning) > 0.9).count();
         }
     }
 }

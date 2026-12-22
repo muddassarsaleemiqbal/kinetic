@@ -63,10 +63,16 @@ fn balancing_narrows_a_spread() {
     println!("balancing: {:.1} mV to {:.1} mV in {hours} h", 1e3 * (before.cells.1 - before.cells.0), 1e3 * spread);
 }
 
-/// Nails the suspect cell (5 mΩ) of a resting pack, with or without fire barriers and its coolant pump, for an hour
+/// Nails the suspect cell (5 mΩ) of a resting pack, charged full or half, with or without fire barriers and its coolant pump, for an hour
 /// at a tenth-second step: the hottest temperature, °C, the cells run away and the BMS's fault.
-fn nailed(barrier: bool, pump: bool) -> (f64, usize, Option<Fault>) {
+fn nailed(full: bool, barrier: bool, pump: bool) -> (f64, usize, Option<Fault>) {
     let mut l = lab();
+    if full {
+        let spec = l.pack.spec().clone();
+        for c in l.pack.cells_mut() {
+            c.set_state_of_charge(&spec, 1.0);
+        }
+    }
     l.set_barrier(barrier);
     l.set_pump(pump);
     l.run(1.0, DT);
@@ -79,22 +85,24 @@ fn nailed(barrier: bool, pump: bool) -> (f64, usize, Option<Fault>) {
     (hottest, l.reading().runaway, l.bms().1)
 }
 
-/// ST-04 on the bench: nailed, the suspect cell passes 150 °C and runs away; the BMS opens on its temperature. With
+/// ST-04 on the bench: charged full and nailed, the suspect cell passes 150 °C and runs away; the BMS opens on its temperature. With
 /// the coolant pump stopped, along the bare row (3 W/K between cells) its neighbours follow it and theirs after them;
 /// fire barriers (0.2 W/K) arrest it at the one cell. With the pump running, the cold plate alone holds the bare row's
-/// neighbours below their onset.
+/// neighbours below their onset, and half charged a cell has too little in it to set the next one off.
 #[test]
 fn a_nailed_cell_spreads_along_a_bare_row_and_barriers_arrest_it() {
-    let (bare, spread, fault) = nailed(false, false);
-    let (fenced, alone, fenced_fault) = nailed(true, false);
-    let (pumped, held, pumped_fault) = nailed(false, true);
+    let (bare, spread, fault) = nailed(true, false, false);
+    let (fenced, alone, fenced_fault) = nailed(true, true, false);
+    let (pumped, held, pumped_fault) = nailed(true, false, true);
+    let (_, half, _) = nailed(false, false, false);
     println!(
         "nail, pump stopped: bare row {bare:.0} °C, {spread} cells ran away; with barriers {fenced:.0} °C, {alone}; \
-         pump running, bare row {pumped:.0} °C, {held}"
+         pump running, bare row {pumped:.0} °C, {held}; half charged, bare, {half}"
     );
     assert!(bare > 150.0 && spread >= 3, "bare: {bare} °C, {spread} ran away");
     assert!(fenced > 150.0 && alone == 1, "barriers: {fenced} °C, {alone} ran away");
     assert!(pumped > 150.0 && held == 1, "pumped: {pumped} °C, {held} ran away");
+    assert!(half == 1, "half charged: {half} ran away");
     for f in [fault, fenced_fault, pumped_fault] {
         assert!(matches!(f, Some(Fault::OverTemperature(_))), "{f:?}");
     }

@@ -12,7 +12,8 @@
 //! goes in as released heat
 //! comes out as work, wall heat, blow-by enthalpy and the gas's energy at EVO.
 //!
-//! - **Wall heat** (Woschni 1967, SAE 670931; Heywood 2018, §12.4.3 eqs. 12.19–12.20, constants **from memory**):
+//! - **Wall heat** (Woschni 1967, SAE 670931; Heywood 2018, §12.4.3 eqs. 12.19–12.20, constants as a
+//!   Linköping thesis prints them, diva2:1145956, table 3.1):
 //!   `h = 3.26 B^-0.2 p^0.8 T^-0.55 w^0.8` (W/(m²·K), `B` m, `p` kPa), `w = 2.28 S̄_p + C_2 V_d T_r (p − p_mot) / (p_r
 //!   V_r)` with `C_2` = 0 before ignition and 3.24 × 10⁻³ m/(s·K) after, taken semi-implicitly over each step.
 //! - **Blow-by**: orifice flow past the rings to the crankcase through `A_bb`, at the cylinder's state.

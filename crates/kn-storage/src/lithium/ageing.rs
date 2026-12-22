@@ -2,8 +2,8 @@
 //! the cell's resistance growing as its capacity fades.
 //!
 //! The laws are Schmalstieg, Käbitz, Ecker & Sauer, "A holistic aging model for Li(NiMnCo)O₂ based 18650 lithium-ion
-//! batteries", *J. Power Sources* 257, 2014, eqs. (21)–(24), with their constants as recalled and not checked against
-//! the paper's text:
+//! batteries", *J. Power Sources* 257, 2014, eqs. (21)–(24), with their constants (read where two open papers print
+//! them: *Energies* 13(18):4742, and *Applied Sciences* 10(15):5330, both 2020):
 //!
 //! ```text
 //! calendar  ΔQ = α t^0.75,   α = (7.543 V − 23.75) · 10⁶ · e^(−6976 / T)       t in days
@@ -45,13 +45,16 @@ pub struct Ageing {
     pub floor: f64,
 }
 
-/// The ageing law of `chemistry` (lead-acid has none).
+/// The ageing law of `chemistry` (lead-acid has none), its scales set on measured cells (`docs/decisions.md` §850): LFP's
+/// calendar on three makes, between which it is four times apart, its cycles on Naumann and others' law, LTO's cycles on Stroe and others'
+/// 13 Ah cells before their late fall. No measured calendar was found for LTO. Resistance grows about twice as fast as capacity fades by
+/// Schmalstieg's own resistance law (2.1 times on the shelf, 1.4 to 2 times over 1,000 to 2,000 Ah), and 1.6 times in LFP.
 #[must_use]
 pub const fn ageing(chemistry: Chemistry) -> Option<Ageing> {
     let (calendar, cycle, plating) = match chemistry {
         Chemistry::LeadAcid => return None,
         Chemistry::Nmc => (1.0, 1.0, 273.15),
-        Chemistry::Lfp => (0.5, 0.3, 273.15),
+        Chemistry::Lfp => (0.7, 0.3, 273.15),
         Chemistry::Lto => (0.1, 0.1, 243.15),
     };
     Some(Ageing { calendar, cycle, depth: 0.5, plating, plated: 0.1, growth: 2.0, floor: 0.9 })
@@ -144,6 +147,7 @@ fn advance(y: f64, a: f64, z: f64, dx: f64) -> f64 {
 mod tests {
     use super::{Aged, PERIOD, ageing};
     use crate::cell::Chemistry;
+    use crate::lithium::stress;
 
     /// Under constant stress the equivalent-time step is the closed form, however the time is cut: a day of one-second
     /// periods, and the same day in one call, both give `α t^0.75` to 1e-9.
@@ -186,6 +190,46 @@ mod tests {
         }
         let want = beta * 1000.0_f64.sqrt();
         assert!((aged.parts().1 - want).abs() < 1e-9 * want, "{} vs {want}", aged.parts().1);
+    }
+
+    /// Measured cells on the shelf and in use: LFP stored 30 months at 70 % (two makes) and to 20 % lost at 50 % (Sui and others,
+    /// *Energies* 14:1732, 2021), each within two and a half times and right on the mean; LFP worked 1,000 full cycles half deep at
+    /// 1 C, 5.5 % (Naumann and others, *J. Power Sources* 451, 2020, their law as *Batteries* 12(2):56 prints it); LTO worked
+    /// 3,000, under 4 % (Stroe and others, Aalborg).
+    #[test]
+    fn measured_cells_fade_as_much() {
+        let lfp = ageing(Chemistry::Lfp).unwrap();
+        let shelf = |c: f64, z: f64, months: f64| {
+            let mut cell = Aged::default();
+            cell.gather(&lfp, 3.0, 273.15 + c, 0.0, months * 30.4 * 86_400.0);
+            cell.age(&lfp, 3.0, stress(z)).0
+        };
+        let mut off = 1.0;
+        for (c, z, months, lost) in [
+            (20.0, 0.7, 30.0, 0.0133),
+            (35.0, 0.7, 30.0, 0.0533),
+            (20.0, 0.7, 30.0, 0.064),
+            (35.0, 0.7, 30.0, 0.10),
+            (55.0, 0.5, 13.0, 0.20),
+            (47.5, 0.5, 26.0, 0.20),
+        ] {
+            let ratio = shelf(c, z, months) / lost;
+            println!("LFP {months} months at {c} °C: {:.1} % for {:.1} %", 100.0 * ratio * lost, 100.0 * lost);
+            assert!((0.4..2.5).contains(&ratio), "{c} °C: {ratio}");
+            off *= ratio;
+        }
+        assert!((off.powf(1.0 / 6.0) - 1.0).abs() < 0.1, "on the mean {}", off.powf(1.0 / 6.0));
+        let worked = |kind: Chemistry, cycles: f64| {
+            let law = ageing(kind).unwrap();
+            let mut cell = Aged::default();
+            cell.gather(&law, 1.0, 298.15, 2.0 * cycles * 3600.0, 1.0);
+            cell.age(&law, 1.0, 3.7);
+            cell.parts().1
+        };
+        let naumann = 0.01 * (0.0630 + 0.0971) * (4.0253 * (0.5_f64 - 0.6).powi(3) + 1.0923) * 1000.0_f64.sqrt();
+        assert!((worked(Chemistry::Lfp, 1000.0) / naumann - 1.0).abs() < 0.05, "{naumann}");
+        let titanate = worked(Chemistry::Lto, 3000.0);
+        assert!((0.02..0.04).contains(&titanate), "{titanate}");
     }
 
     /// Plating: an hour's charge at 1 C plates nothing at 25 °C and loses a share of what exceeds the limit at −10 °C

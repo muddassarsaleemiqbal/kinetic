@@ -7,7 +7,7 @@ use kn_units::{Amps, JoulesPerKelvin, Kelvin, Ohms, Seconds, Volts, WattsPerKelv
 
 use super::{Bms, Contactors, Fault, Fuse, Pack, Thermal};
 use crate::cell::{Cell, Chemistry};
-use crate::lithium::{GRAPHITE, cell};
+use crate::lithium::{cell, reactions};
 
 /// A row of 5 Ah NMC cells, each about 90 g (90 J/K), on a cold plate at 25 °C: 1 W/K between neighbours (no barrier)
 /// and 0.5 W/K to the plate (estimates of a module's).
@@ -140,6 +140,53 @@ fn a_cold_fast_charge_ages_the_cells() {
     }
 }
 
+/// Heats one cell at 5 °C a quarter of an hour till it heats itself, then leaves it alone in its calorimeter, as Lei and others
+/// did: how hot it gets, °C, and its heat, J.
+fn calorimeter(kind: Chemistry, amp_hours: f64, heat_capacity: f64, charge: f64) -> (f64, f64) {
+    let spec = cell(kind, amp_hours);
+    let alone = Thermal {
+        heat_capacity: JoulesPerKelvin::new(heat_capacity),
+        adjacent: WattsPerKelvin::ZERO,
+        cooling: WattsPerKelvin::ZERO,
+        coolant: Kelvin::from_celsius(25.0).unwrap(),
+    };
+    let mut pack = Pack::new(spec.clone(), 1, alone);
+    pack.cells_mut()[0].set_state_of_charge(&spec, charge);
+    pack.temperatures[0] = 273.15 + 90.0;
+    let (mut heat, mut before) = (0.0, 0.0);
+    for k in 0..(48 * 3600 * 2) {
+        if k % 1800 == 0 {
+            // Heating itself by under 0.02 °C a minute, it is heated on.
+            if heat - before < 0.02 * 15.0 * heat_capacity {
+                pack.temperatures[0] += 5.0;
+            }
+            before = heat;
+        }
+        pack.advance(Amps::ZERO, Seconds::new(0.5));
+        heat += pack.power().reactions * 0.5;
+        if pack.reactants()[0].spent(reactions(kind)) > 0.999 {
+            break;
+        }
+    }
+    (pack.temperatures()[0] - 273.15, heat)
+}
+
+/// A burning cell gives what one gave in a calorimeter: 24.9 kJ and 731 °C from a charged 2.2 Ah NMC cell of 41.7 g and
+/// 0.95 J/(g K), 7.3 kJ and 259 °C from a 1.1 Ah LFP one of 39.7 g and 1.19 (Lei and others 2017, tables 1 to 3). Half charged it gives half,
+/// but for its SEI, and burnt it holds no charge.
+#[test]
+fn a_burning_cell_gives_what_one_gave_in_a_calorimeter() {
+    for (kind, ah, c, hot, gave) in
+        [(Chemistry::Nmc, 2.2, 39.6, 731.0, 24_900.0), (Chemistry::Lfp, 1.1, 47.2, 259.0, 7_300.0)]
+    {
+        let (top, heat) = calorimeter(kind, ah, c, 1.0);
+        let (_, half) = calorimeter(kind, ah, c, 0.5);
+        println!("{kind:?}: {heat:.0} J and {top:.0} °C, half charged {half:.0} J");
+        assert!((heat / gave - 1.0).abs() < 0.02 && (top - hot).abs() < 40.0, "{kind:?}: {heat} J, {top} °C");
+        assert!((half / gave - 0.5).abs() < 0.02, "{kind:?} half charged: {half} J");
+    }
+}
+
 /// Runs four cells in a row with cell 0 nailed (5 mΩ) for 20 minutes; the peak temperature of cells 0 and 1 (K) and
 /// the share of cell 1's reaction heat released.
 fn nail(adjacent: f64) -> (f64, f64, f64, f64) {
@@ -151,7 +198,9 @@ fn nail(adjacent: f64) -> (f64, f64, f64, f64) {
         peak0 = peak0.max(pack.temperatures()[0]);
         peak1 = peak1.max(pack.temperatures()[1]);
     }
-    (peak0, peak1, pack.reactants()[0].spent(&GRAPHITE), pack.reactants()[1].spent(&GRAPHITE))
+    assert!(pack.cells()[0].state_of_charge().abs() < 0.06, "burnt, it holds {}", pack.cells()[0].state_of_charge());
+    let spent = |k: usize| pack.reactants()[k].spent(reactions(Chemistry::Nmc));
+    (peak0, peak1, spent(0), spent(1))
 }
 
 /// ST-04 (`machines-storage.md` §6.2; Hatchard et al. 2001). Nailed, cell 0 passes 150 °C and runs away (its

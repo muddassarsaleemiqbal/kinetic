@@ -83,7 +83,7 @@ fn pack() -> Pack {
     Pack::new(cell(Chemistry::Nmc, 50.0), 12, thermal)
 }
 
-/// A sound pack of 2.5 kWh over a burning pool runs away in a minute or two, every cell of it, and burns with it: its
+/// A sound pack of 2.5 kWh over a burning pool runs away inside a minute or two, every cell of it, and burns with it: its
 /// cells give their 47 kJ/Wh over what the pool gives. Untouched by any fire it does nothing.
 #[test]
 fn a_pack_over_a_fire_runs_away_and_burns() {
@@ -111,7 +111,7 @@ fn a_pack_over_a_fire_runs_away_and_burns() {
     };
     let (first, total, peak, b) = run(true);
     let hours = 12.0 * 50.0 * pack().spec().ocv.full();
-    assert!((45.0..240.0).contains(&first) && b.packs[0].gone() == 12, "{first}");
+    assert!((30.0..240.0).contains(&first) && b.packs[0].gone() == 12, "{first}");
     assert!((total / (47e3 * hours) - 1.0).abs() < 0.05 && peak > 200.0 * hours, "{total} {peak}");
     let (never, none, _, _) = run(false);
     assert!(never.is_infinite() && none <= 0.0);

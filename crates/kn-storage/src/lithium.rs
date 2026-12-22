@@ -6,4 +6,4 @@ mod runaway;
 
 pub use ageing::{Aged, Ageing, PERIOD, ageing};
 pub use chemistry::{cell, stress};
-pub use runaway::{GRAPHITE, Reactants, Reaction};
+pub use runaway::{Reactants, Reaction, reactions};

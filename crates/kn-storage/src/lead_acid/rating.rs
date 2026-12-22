@@ -17,7 +17,8 @@ const ENTROPIC: f64 = 0.2e-3;
 /// Linden & Reddy §23.4).
 const ACTIVATION: f64 = 2100.0;
 
-/// The available well's share and the wells' full charge against the rating (`docs/decisions.md` §182).
+/// The available well's share and the wells' full charge against the rating (`docs/decisions.md` §182). The share
+/// is 0.37 in a 115 Ah battery's fit to its maker's data (Hansen and others, Risø-R-1219, 2000).
 const AVAILABLE: f64 = 0.4;
 const RATIO: f64 = 1.05;
 

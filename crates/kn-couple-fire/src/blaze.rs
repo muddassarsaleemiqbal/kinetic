@@ -11,7 +11,7 @@ use core::f64::consts::PI;
 use kn_fire::room::AIR_OXYGEN;
 use kn_fire::{Solid, Source, Spill, Venting, ignites};
 use kn_math::{DVec3, det};
-use kn_storage::lithium::GRAPHITE;
+use kn_storage::lithium::reactions;
 use kn_storage::pack::Pack;
 use kn_units::{Kelvin, Kilograms, KilogramsPerSecond, MetersPerSecond, Seconds, Watts};
 
@@ -135,10 +135,10 @@ impl PackFire {
         let spec = pack.spec();
         self.gone.resize(pack.cells().len(), false);
         let hours = spec.capacity.to_amp_hours();
-        for ((gone, cell), left) in self.gone.iter_mut().zip(pack.cells()).zip(pack.reactants()) {
-            if !*gone && left.spent(&GRAPHITE) > GONE {
+        for (gone, left) in self.gone.iter_mut().zip(pack.reactants()) {
+            if !*gone && left.spent(reactions(spec.chemistry)) > GONE {
                 *gone = true;
-                self.venting.take(hours * spec.ocv.full(), cell.state_of_charge());
+                self.venting.take(hours * spec.ocv.full(), left.burnt());
             }
         }
         let hottest = pack.temperatures().iter().copied().fold(0.0, f64::max);

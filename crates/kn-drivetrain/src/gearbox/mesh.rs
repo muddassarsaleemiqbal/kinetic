@@ -1,5 +1,6 @@
 //! A gear mesh's loss (`machines-drivetrain.md` §4, after ISO/TR 14179-2 and Ohlendorf: `η ≈ 98.5–99.2 %` a spur or
-//! helical stage, `≈ 97 %` a bevel or hypoid one): a Coulomb friction on the driving shaft whose cap follows the
+//! helical stage, `≈ 97 %` a bevel or hypoid one; NASA's computed spur sets, their bearings left out, 98.6 to 99.9 % over a twentieth of
+//! full load, NTRS 19800010132): a Coulomb friction on the driving shaft whose cap follows the
 //! torque the mesh carried, so an ideal ratio coupling and this one row give the stage's efficiency in both directions
 //! of power.
 //!

@@ -7,7 +7,8 @@ const SG_FULL: f64 = 1.28;
 const SG_EMPTY: f64 = 1.10;
 
 /// The freezing point of sulphuric acid electrolyte against its specific gravity, `(SG, °C)`. An estimate: the shape
-/// of the handbooks' tables, not checked against one (`docs/decisions.md` §184).
+/// of the handbooks' tables, not checked against one (`docs/decisions.md` §184); the US Army's cold regions laboratory has about −10 °C at 1.10
+/// (Diemand, *Cold Regions Technical Digest* 91-4, 1991).
 const FREEZING: [(f64, f64); 6] =
     [(1.00, 0.0), (1.10, -7.8), (1.15, -15.0), (1.20, -27.0), (1.25, -52.0), (1.28, -68.0)];
 

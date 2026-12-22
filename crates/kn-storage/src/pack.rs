@@ -24,7 +24,7 @@ pub use thermal::Thermal;
 use kn_units::{Amps, Ohms, Seconds, Volts, Watts};
 
 use crate::cell::{Cell, CellSpec, Chemistry};
-use crate::lithium::{Aged, Ageing, GRAPHITE, Reactants, ageing, stress};
+use crate::lithium::{Aged, Ageing, Reactants, ageing, reactions, stress};
 
 /// How much more than the mean of a fire's heat a pack's nearest cell takes (estimate).
 const NEAREST: f64 = 1.5;
@@ -153,6 +153,7 @@ impl Pack {
         let i = if open { 0.0 } else { current.value() };
         let bleed = self.bms.as_ref().map_or(f64::INFINITY, |b| b.bleed);
         let lithium = self.spec.chemistry != Chemistry::LeadAcid;
+        let burning = reactions(self.spec.chemistry);
         let ah = self.spec.capacity.to_amp_hours();
         let count = f64::from(u32::try_from(self.cells.len().max(1)).unwrap_or(u32::MAX));
         let (each, mut place) = (self.outside / count, 0.5);
@@ -172,9 +173,10 @@ impl Pack {
             *v = step.terminal;
             *q = step.heat;
             if lithium {
-                let reactions = r.advance(&GRAPHITE, ah, cell.temperature(), dt);
-                *q += reactions;
-                power.reactions += reactions;
+                let (burnt, kept) = r.advance(burning, (ah, cell.state_of_charge()), cell.temperature(), dt);
+                cell.keep(kept);
+                *q += burnt;
+                power.reactions += burnt;
             }
             if let Some(law) = &self.ageing
                 && aged.gather(law, ah, cell.temperature(), step.current, dt)

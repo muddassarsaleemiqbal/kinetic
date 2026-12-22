@@ -3,7 +3,7 @@
 //! Its poles open and close on command, each on its own, so a lost phase (a blown fuse, a burnt pole) is a pole left
 //! open. Its overload relay is an inverse-time thermal law per pole (`kn-net-protection`) whose trip opens every pole.
 //! [`CLASS_10`] sits inside IEC 60947-4-1's limits for trip class 10, read from the standard's Table 2 and Table 3
-//! as widely reprinted (the text itself not at hand): no trip within 2 h at 1.05 `I_r` from cold, a trip within 2 h at
+//! as makers reprint them (Siemens, *Overload relays*, ch. 3, has the 1.05, the 1.2 and the 4 to 10 s): no trip within 2 h at 1.05 `I_r` from cold, a trip within 2 h at
 //! 1.2 `I_r`, within 4 min at 1.5 `I_r`, and between 4 and 10 s at 7.2 `I_r`. With `k` = 1.12 and `τ` = 286 s it trips
 //! at 1.2 `I_r` in 586 s, at 1.5 in 233 s and at 7.2 in 7.0 s.
 

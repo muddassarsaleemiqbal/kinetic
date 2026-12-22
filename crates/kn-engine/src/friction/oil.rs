@@ -2,11 +2,12 @@
 //!
 //! - **Viscosity** (ASTM D341; Walther 1931): `log₁₀ log₁₀(ν + 0.7) = A − B log₁₀ T`, `ν` in mm²/s, fitted through a
 //!   grade's kinematic viscosities at 40 °C and 100 °C. Typical published product values: a 15W-40 heavy-duty diesel
-//!   oil 110 and 14.8 mm²/s, a 5W-30 68 and 11.5 mm²/s (the middles of SAE J300's 100 °C bands, 12.5–16.3 and
+//!   oil 110 and 14.8 mm²/s, a 5W-30 68 and 11.5 mm²/s (measured ones: 105.1 and 13.65 for a 15W-40, 66.8 and
+//!   11.7 for a 0W-30, Anton Paar's wiki, whose curves the fit follows, `friction/tests.rs`; the middles of SAE J300's 100 °C bands, 12.5–16.3 and
 //!   9.3–12.5, with a viscosity index near 140 and 165; estimates for a "typical" oil, not one product). The 15W-40 fit
 //!   gives about 7.7 Pa·s at −20 °C, against J300's cranking limit of 7.0 Pa·s at −20 °C for a 15W oil (a cold
 //!   cranking simulator figure, reproduced from memory; to verify). Density 880 kg/m³ at 15 °C, falling 0.065 % a
-//!   kelvin (an estimate from API gravity tables).
+//!   kelvin (those two oils': 882 and 853, and 0.07 %).
 //! - **The pump** (`machines-engines.md` §5): a positive-displacement gear pump, `Q = D ω`, into the gallery and
 //!   bearings, whose clearances are laminar, so `p = Q μ / G`, capped by the relief valve. The engine sizes `D/G` so
 //!   warm oil at rated speed sits just under the relief setting.

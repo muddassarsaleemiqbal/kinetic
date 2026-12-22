@@ -5,14 +5,14 @@
 //! (the conductance between neighbouring cells from 3 W/K to 0.2 W/K), and its coolant pump stopped (each cell's
 //! cold plate, 2 W/K, down to the pack's still air, 0.3 W/K); the BMS balances, cuts off and opens on its faults as
 //! it was built to. Pumped, the cold plate alone holds a nailed cell's neighbours below their onset; stopped, the
-//! runaway spreads along a bare row and the barriers arrest it. The pack's power balance (§322) is kept over each second. The bench takes any step, so the lab can run
+//! runaway spreads along a bare row of charged cells and the barriers arrest it; half charged, one cell has too little in it to set off the next. The pack's power balance (§322) is kept over each second. The bench takes any step, so the lab can run
 //! hours of balancing in minutes.
 
 use kn_couple_machines::{PackLink, PackMeter, PowerBalance};
 pub use kn_net::dc::Stage;
 use kn_net::dc::{FastCharger, Rating, Request, Resistor, Switch};
 use kn_net::{Domain, Handle, Network, Node, Norton, NortonEquivalent};
-use kn_storage::lithium::GRAPHITE;
+use kn_storage::lithium::reactions;
 use kn_storage::pack::{Contactors, Fault, Pack};
 use kn_units::{Amps, Ohms, Seconds, Volts, WattsPerKelvin};
 
@@ -311,6 +311,7 @@ impl CellLab {
         let range = |xs: &mut dyn Iterator<Item = f64>| {
             xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)))
         };
+        let burning = reactions(p.spec().chemistry);
         let hottest = p
             .temperatures()
             .iter()
@@ -323,7 +324,7 @@ impl CellLab {
             cells: range(&mut p.volts().iter().copied()),
             charge: range(&mut p.cells().iter().map(kn_storage::cell::Cell::state_of_charge)),
             hottest: (hottest.0 - 273.15, hottest.1),
-            runaway: p.reactants().iter().filter(|r| r.spent(&GRAPHITE) > RUN_AWAY).count(),
+            runaway: p.reactants().iter().filter(|r| r.spent(burning) > RUN_AWAY).count(),
             bleeding: p.bleeding().iter().filter(|b| **b).count(),
             amp_hours: self.reading.amp_hours + amps * step / 3600.0,
         };

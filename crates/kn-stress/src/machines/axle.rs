@@ -30,7 +30,7 @@ use kn_electric_machine::thermal::{Losses, MachineHeat, copper_factor};
 use kn_storage::pack::{Contactors, Pack};
 use kn_units::{Amps, Farads, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, Seconds, Volts, Watts};
 
-use super::specs::{em05, em05_heat, em05_magnet, ev_pack, traction_inverter};
+use super::specs::{EM05_IRON, em05, em05_heat, em05_magnet, ev_pack, traction_inverter};
 
 const DT: f64 = 1.0 / 240.0;
 /// The torque the accelerator's full travel asks, N·m (above EM-05's machine's most, so full travel is its envelope).
@@ -212,7 +212,9 @@ impl Axle {
         };
         let coolant = Kelvin::from_celsius(COOLANT).unwrap_or(Kelvin::STANDARD_AMBIENT);
         Some(Self {
-            drive: TractionDrive::new(Foc::new(em05()), traction_inverter()).with_magnet(em05_magnet()),
+            drive: TractionDrive::new(Foc::new(em05()), traction_inverter())
+                .with_iron(EM05_IRON)
+                .with_magnet(em05_magnet()),
             foc: Foc::new(em05()),
             link,
             pack,
@@ -399,7 +401,7 @@ impl Axle {
         self.drive.set_magnet(self.heat.rotor().to_celsius());
         self.drive.set_resistance(copper_factor(self.heat.winding()));
         let torque = self.drive.step(NewtonMeters::new(demand), speed, &mut self.link, dt).value();
-        self.heat.step(&Losses { copper: self.drive.copper(), core: Watts::ZERO, rotor: Watts::ZERO }, speed, dt);
+        self.heat.step(&Losses { copper: self.drive.copper(), core: self.drive.core(), rotor: Watts::ZERO }, speed, dt);
         let v = self.link.voltage().value();
         let amps = line.map_or(0.0, |(e, r)| (e.value() - v) / r.value().max(1e-12));
         let amps = if amps.is_finite() { amps } else { 0.0 };
@@ -423,7 +425,7 @@ impl Axle {
         let next = free + DT * pull / j;
         self.reading.tow = self.towed.then_some(pull / lever);
         // The car does not roll backwards on its own: its road load stops it.
-        self.omega = if self.omega > 0.0 && next < 0.0 && torque >= 0.0 { 0.0 } else { next };
+        self.omega = if self.omega > 0.0 && next < 0.0 && demand >= 0.0 { 0.0 } else { next };
         self.time += DT;
         self.read(demand, torque, vdc, amps);
     }

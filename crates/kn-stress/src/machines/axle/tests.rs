@@ -3,7 +3,12 @@
 
 use kn_storage::pack::Fault;
 
-use super::{Axle, Gates, Region, TOP, TOWED};
+use kn_electric_machine::drive::dc_link::{DcLink, Feed};
+use kn_electric_machine::pmsm::{Foc, TractionDrive};
+use kn_units::{Farads, NewtonMeters, Ohms, RadiansPerSecond, Seconds, Volts};
+
+use super::super::specs::{EM05_IRON, em05, traction_inverter};
+use super::{Axle, DT, Gates, PI, Region, TOP, TOWED};
 
 /// Full accelerator from rest for 15 s: the pack's terminal voltage is the link's every step (to 1 µV) once its
 /// contactors close; the machine works MTPA, then field weakening at its current limit, then maximum torque per volt;
@@ -50,7 +55,7 @@ fn full_throttle_runs_mtpa_into_field_weakening_off_the_pack() {
 
 /// Braking from speed returns power to the pack: the link stands above the pack's EMF, the pack charges and its state
 /// of charge rises. Then the pack is disconnected while braking: the link climbs to its 500 V trip within a step
-/// (EM-05), the inverter stops, the torque is zero and nothing is NaN; the car coasts on.
+/// (EM-05), the inverter stops, only its iron's few newton metres are left and nothing is NaN; the car coasts on.
 #[test]
 fn braking_charges_the_pack_and_trips_when_it_is_gone() {
     let mut a = Axle::new().unwrap();
@@ -71,7 +76,7 @@ fn braking_charges_the_pack_and_trips_when_it_is_gone() {
     let kmh = r.kmh;
     a.run(2.0);
     let r = a.reading();
-    assert!(r.torque == 0.0 && r.amps == 0.0 && r.link.is_finite() && !r.connected, "{r:?}");
+    assert!(r.torque <= 0.0 && r.torque > -4.0 && r.amps == 0.0 && r.link.is_finite() && !r.connected, "{r:?}");
     assert!(r.kmh < kmh && r.kmh > 0.5 * kmh, "coasting: {kmh} to {} km/h", r.kmh);
 }
 
@@ -95,7 +100,7 @@ fn a_towed_car_brakes_itself_until_it_is_unplugged() {
     a.disconnect();
     a.run(2.0);
     let r = a.reading();
-    assert!(r.torque.abs() < 0.1 && r.link > 400.0 && !r.connected, "{r:?}");
+    assert!(r.torque.abs() < 4.0 && r.link > 400.0 && !r.connected, "{r:?}");
     a.tow(false);
     a.set_gates(Gates::Shorted);
     a.step();
@@ -217,4 +222,39 @@ fn a_crushed_cable_welds_the_contactors_and_blows_the_fuse() {
     a.connect();
     a.run(1.0);
     assert!(a.reading().connected && a.reading().torque > 50.0, "{:?}", a.reading());
+}
+
+/// EM-05's machine against one of its size on a dynamometer, a 2012 Nissan Leaf's (80 kW, 280 N·m, 375 V; Burress, Oak Ridge National
+/// Laboratory, *Benchmarking State-of-the-Art Technologies*, 2013): its best efficiency over 97 % and between 5,000 and 9,000 rpm,
+/// its inverter's over 99 % and the two together over 96 %. Most of what is lost at a cruise is its iron's.
+#[test]
+fn it_is_as_efficient_as_a_measured_motor() {
+    let run = |rpm: f64, torque: f64| {
+        let mut drive = TractionDrive::new(Foc::new(em05()), traction_inverter()).with_iron(EM05_IRON);
+        let feed = Feed::Battery(Volts::new(375.0), Ohms::new(1e-3));
+        let mut link = DcLink::new(Farads::new(1e-3), feed, Volts::new(500.0), Volts::new(375.0));
+        let speed = RadiansPerSecond::new(rpm * PI / 30.0);
+        for _ in 0..8 {
+            drive.step(NewtonMeters::new(torque), speed, &mut link, Seconds::new(DT));
+        }
+        let shaft = drive.torque().value() * speed.value();
+        let own = drive.copper().value() + drive.core().value();
+        (shaft / (shaft + own), shaft / drive.dc_power().value(), drive.core().value() / own, shaft)
+    };
+    let mut best = (0.0, 0.0);
+    for rpm in [1_000.0, 3_000.0, 5_000.0, 7_000.0, 9_000.0, 10_000.0] {
+        for torque in [10.0, 30.0, 60.0, 109.0, 150.0, 200.0] {
+            let (machine, both, iron, shaft) = run(rpm, torque);
+            if shaft > 0.97 * torque * rpm * PI / 30.0 {
+                println!("{rpm:5.0} rpm {torque:3.0} N·m: {machine:.4} machine, {both:.4} both, iron {iron:.2} of it");
+                best = if machine > best.0 { (machine, rpm) } else { best };
+            }
+        }
+    }
+    let (machine, both, _, shaft) = run(7_000.0, 109.0);
+    assert!((shaft / 80e3 - 1.0).abs() < 0.01, "{shaft} W");
+    assert!((0.968..0.975).contains(&machine) && both > 0.96 && both / machine > 0.99, "{machine} {both}");
+    assert!((0.97..0.98).contains(&best.0) && (5_000.0..=9_000.0).contains(&best.1), "best {best:?}");
+    let (_, _, iron, _) = run(7_000.0, 20.0);
+    assert!(iron > 0.6, "{iron}");
 }

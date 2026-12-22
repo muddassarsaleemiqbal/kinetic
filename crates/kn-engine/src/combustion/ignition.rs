@@ -1,7 +1,7 @@
 //! Ignition delay, burn rate and the knock integral.
 //!
-//! - **Diesel ignition delay** (Wolfer 1938, *VDI-Forschungsheft* 392, as quoted in `prevalidate-machines.md` §2.2 from
-//!   memory, **to verify**): `τ = 0.44 p^-1.19 exp(4650 / T)` ms with `p` in atm. Its apparent activation energy,
+//! - **Diesel ignition delay** (Wolfer 1938, *VDI-Forschungsheft* 392, as tabled by Assanis and others and reprinted in
+//!   P. do Carmo Azevedo's dissertation, São João del-Rei, 2014, table 1: 0.44, 1.19 and 4650 K, a bomb of fuel over 50 cetane): `τ = 0.44 p^-1.19 exp(4650 / T)` ms with `p` in atm. Its apparent activation energy,
 //!   about 39 kJ/mol, is the cold-valid choice the pre-validation asks for; Hardenberg & Hase (1979), fitted on warm
 //!   engines, is almost temperature-blind at 600–650 K. The delay is the integral `∫ dt / τ(p, T_eff) = 1` from the
 //!   start of injection (Livengood & Wu 1955), with `T_eff = T − ΔT_evap + ΔT_aid`: the spray's evaporative cooling

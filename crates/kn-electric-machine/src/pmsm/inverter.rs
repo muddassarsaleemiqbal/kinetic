@@ -83,6 +83,11 @@ pub struct TractionDrive {
     power: f64,
     loss: f64,
     copper: f64,
+    /// Its iron's loss at one electrical radian a second and one volt-second of flux, and its iron's loss last step, W.
+    #[serde(default)]
+    iron: f64,
+    #[serde(default)]
+    core: f64,
 }
 
 impl TractionDrive {
@@ -104,6 +109,8 @@ impl TractionDrive {
             power: 0.0,
             loss: 0.0,
             copper: 0.0,
+            iron: 0.0,
+            core: 0.0,
         }
     }
 
@@ -111,6 +118,15 @@ impl TractionDrive {
     #[must_use]
     pub fn with_magnet(mut self, magnet: Magnet) -> Self {
         self.magnet = Some(magnet);
+        self
+    }
+
+    /// The same with iron that loses `iron · ω_e^1.5 · λ²` watts to its stator's flux linkage `λ` (V·s) turning at `ω_e`
+    /// electrical radians a second (Steinmetz's law with the usual exponents of electrical steel between its hysteresis, `ω`, and
+    /// its eddy currents, `ω²`), and its bearings and air with it. The shaft pays for it, driven, coasting or braking.
+    #[must_use]
+    pub fn with_iron(mut self, iron: f64) -> Self {
+        self.iron = iron;
         self
     }
 
@@ -171,10 +187,23 @@ impl TractionDrive {
         Watts::new(self.power)
     }
 
-    /// The machine's copper loss and the inverter's losses last step.
+    /// The machine's copper and iron losses and the inverter's last step.
     #[must_use]
     pub fn losses(&self) -> Watts {
         Watts::new(self.loss)
+    }
+
+    /// Its iron's loss alone.
+    #[must_use]
+    pub fn core(&self) -> Watts {
+        Watts::new(self.core)
+    }
+
+    /// The torque its iron holds its shaft back by, turning at `speed`.
+    fn drag(&self, speed: f64) -> f64 {
+        let params = self.foc.params();
+        let (p, flux) = (f64::from(params.pole_pairs), params.linkage(self.point, self.flux()));
+        self.iron * p * kn_math::det::sqrt(p * speed.abs()) * flux * flux
     }
 
     /// The machine's copper loss alone.
@@ -197,11 +226,19 @@ impl TractionDrive {
             self.rectifying = false;
         }
         let peak = match gates {
-            Gates::Driven => self.drive(demand.value(), speed.value(), link, dt),
+            // What it is asked for at its shaft, its iron's drag on top.
+            Gates::Driven => {
+                let drag = if speed.value() < 0.0 { -self.drag(speed.value()) } else { self.drag(speed.value()) };
+                self.drive(demand.value() + drag, speed.value(), link, dt)
+            }
             Gates::Off => self.rectify(speed.value(), link, dt),
             Gates::Shorted => self.short(speed.value(), link, dt),
         };
         self.settled = gates == Gates::Shorted;
+        let drag = self.drag(speed.value());
+        self.core = drag * speed.value().abs();
+        self.loss += self.core;
+        self.torque -= if speed.value() < 0.0 { -drag } else { drag };
         self.weaken(peak);
         NewtonMeters::new(self.torque)
     }

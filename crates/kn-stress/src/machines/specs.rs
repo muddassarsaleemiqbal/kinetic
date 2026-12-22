@@ -448,6 +448,10 @@ pub const fn em05() -> PmsmParams {
     }
 }
 
+/// What its iron loses ([`kn_electric_machine::pmsm::TractionDrive::with_iron`]): set so that at 80 kW and 7,000 rpm it is as efficient as a motor of
+/// its size measured, over 97 % (`machines/axle/tests.rs`).
+pub const EM05_IRON: f64 = 1.5;
+
 /// Its magnets: N38UH (Arnold Magnetic Technologies, sintered neodymium catalogue, 2015: 1.26 T, at least 1,990 kA/m, −0.12 and
 /// −0.51 % a kelvin); a recoil permeability of 1.05, worked at 0.8 of their remanence with 0.7 of the stator's flux
 /// through them (estimates of an interior magnet's).
@@ -480,7 +484,8 @@ pub fn em05_heat(coolant: Kelvin) -> MachineHeat {
     MachineHeat::new(bodies, jacket, InsulationClass::H, InsulationClass::H, coolant)
 }
 
-/// EM-05's inverter: a 600 A, 750 V IGBT module set (estimates, as `kn-electric-machine`'s test).
+/// EM-05's inverter: a 600 A, 750 V IGBT module set (estimates, as `kn-electric-machine`'s test), switching at the 5 kHz of the measured one
+/// whose efficiency it has (`machines/axle/tests.rs`).
 #[must_use]
 pub const fn traction_inverter() -> Inverter {
     Inverter {
@@ -489,7 +494,7 @@ pub const fn traction_inverter() -> Inverter {
         switching: Joules::new(0.06),
         reference_voltage: Volts::new(400.0),
         reference_current: Amps::new(300.0),
-        frequency: Hertz::new(10e3),
+        frequency: Hertz::new(5e3),
     }
 }
 

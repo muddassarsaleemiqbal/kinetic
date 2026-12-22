@@ -10287,7 +10287,7 @@ charge pushed in anyway opens the contactors (cold-charge fault).
 
 Runaway follows Hatchard et al. (2001) as Kim et al. (2007) tabulate it: SEI breakdown, anode–electrolyte and
 cathode–electrolyte, each `dc/dt = −A e^(−E/RT) c`. The constants are **recalled and not checked against the paper's
-text** (see `lithium/runaway.rs`), and the per-amp-hour masses (2.4 g carbon, 4.8 g cathode) are **estimates**. Two
+text** (see `lithium/runaway.rs`), and the per-amp-hour masses (2.4 g carbon, 4.8 g cathode) are **estimates** (both settled in §779). Two
 simplifications: the anode reaction drops its SEI-thickness tunnelling factor and the cathode's `α(1 − α)` is first
 order; both bring the onset slightly earlier. Each step depletes `c ← c e^(−kΔt)` at the step's starting
 temperature, so a reaction never releases more than it holds and the step is bounded however fast it runs.
@@ -26114,3 +26114,58 @@ dryer, and it has three gears of twelve until it is thawed.
 **Left.** The outriggers' beams and the ground under the pads are rigid; a hook block with several falls; the superstructure's own sail.
 
 **Shown** on the damage lab's bench 7, its second stand (`Tab`): the levers, the limiter's key, the wind, and a block or a wall panel on the hook.
+
+## 779. A burning cell gives what one gave in a calorimeter, and its charge is the fuel (`kn_storage::lithium::reactions`, issue #113) (2026-12-22)
+
+**Context.** §186's rates were recalled and its masses guessed: 2.4 g of graphite an amp-hour, less than the 2.7 that can hold it. Every
+chemistry burned alike, LFP and LTO included; a nailed cell gave its charge through the nail and then its whole heat again; and a
+burnt cell still held its charge.
+
+**Sources, all free to read.** The rates, as Bugryniec and Brown print Kim's table (IET, 2023, White Rose eprint 206167): as recalled. The
+graphite in a 3.35 Ah and a 1.1 Ah cell, weighed (Golubkov and others, *RSC Advances* 5, 2015). The whole heat, 24.9 kJ from a 2.2 Ah
+NMC cell and 7.3 kJ from a 1.1 Ah LFP one (Lei and others, *Batteries* 3(2):14, 2017). That a cell's heat grows in a line with its
+charge and is about what it stored (Sandia, OSTI 1810705 and 1763627).
+
+**Decision.** Each chemistry has its own three reactions: the graphite weighed, the cathode the rest of the measured heat. The
+electrodes' heat goes with the charge still in them, and reacting they use it up. The fire's vented gas is counted on the charge that
+burned. **Rejected:** a fourth reaction for the electrolyte, 5 % of Kim's heat, already in the measured total.
+
+**Effect.** In the paper's calorimeter the NMC cell reaches 722 °C and the LFP 248, for 731 and 259 measured; half charged they give half.
+ST-04's nailed cell peaks at 686 °C. On bench 5 a fully
+charged bare row goes from end to end at 794 °C, and a half-charged one stops at the nailed cell, as half-charged packs are shipped. **Left:** LTO, for which no measured heat was found: NMC's cathode without the graphite, 0.62 of
+NMC's heat for 0.62 of its voltage.
+
+## 850. Lithium-ion ageing against measured cells (`kn_storage::lithium::ageing`, issue #113) (2026-12-22)
+
+**Context.** §187 took Schmalstieg's constants from memory and scaled them to LFP and LTO by guess.
+
+**Found.** The constants are as recalled (two open papers of 2020 print them: *Energies* 13(18):4742, *Applied Sciences* 10(15):5330). Resistance
+growing twice as fast as capacity fades is close to Schmalstieg's own law for it: 2.1 times on the shelf, 1.4 to 2 at work. LFP at work, 0.3 of
+NMC's, is 5.4 % after 1,000 cycles half deep where Naumann's law (*Batteries* 12(2):56 prints it) has 5.5. LTO at work, 0.1, is 3.1 % after 3,000
+where Stroe's cells had lost under 4.
+
+**Decision.** LFP on the shelf goes from 0.5 to 0.7 of NMC's: on three makes (a Sony and a BYD, arXiv 2007.01937; Sui and others,
+*Energies* 14:1732, 2021) the old scale gave 0.7 of what they lost on the mean. They lie four times apart, so no one scale does better than
+two and a half times on each. **Left:** LTO on the shelf; Stroe's cells' fast fall after about 5,000 cycles.
+
+## 851. A magnet motor's iron takes its share (`kn_electric_machine::pmsm::TractionDrive::with_iron`, issue #113) (2026-12-22)
+
+**Context.** The traction machine lost only copper and what its inverter burned. An electric car's cruise is light and fast, where nearly
+all of what a real motor loses is its iron's, and a car coasting with its inverter off rolled as if its motor were not there.
+
+**Decision.** The iron loses `k ω_e^1.5 λ²` to the flux the stator links, Steinmetz's law between hysteresis and eddy currents, and the
+shaft pays for it: driven, coasting and braking. The inverter makes up for it, since what it is asked for is torque at the shaft, as a
+car's controller is calibrated. The loss heats the frame. `k` is set on one measured motor of its size, a 2012 Nissan Leaf's (80 kW,
+280 N·m at 375 V; Oak Ridge National Laboratory's benchmark of 2013): over 97 % at its best, between 5,000 and 9,000 rpm; its inverter
+over 99 %, the two over 96 %. The inverter's own losses, estimates until now, meet its figure as they stand.
+
+**Left.** Hysteresis and eddy currents apart, which that report's text does not separate; the drag of its bearings and gears, which is in `k`;
+the induction and synchronous machines have their own.
+
+## 852. Numbers from memory, read and found right (issues #113, #115) (2026-12-22)
+
+Each is now cited where it stands. **Wolfer's ignition delay** (0.44, 1.19, 4650 K). **Woschni's heat transfer** (2.28, 3.24 × 10⁻³). **The kinetic
+battery's available share**, 0.4, for 0.37 in a fit to a 115 Ah battery. **A gear mesh**, 98.5 to 99.2 %, for NASA's computed 98.6 to 99.9.
+**Oil:** a 15W-40 and a 0W-30 measured from 0 to 100 °C lie on the fit within 3 % warm and 12 % at 0 °C, and a cold engine rubs twice as hard
+as a warm one, for 2.1 in Sandoval's MIT model. **The class 10 relay:** 4 to 10 s at 7.2 times its setting (Siemens). **Winding rises** of 80,
+105 and 125 K (Toshiba, for NEMA's same figures).

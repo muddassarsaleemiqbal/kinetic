@@ -277,6 +277,12 @@ impl Cell {
         self.wells = Wells::at(spec.wells.as_ref(), kn_math::det::clamp(z, 0.0, 1.0));
     }
 
+    /// Leaves it `share` of its charge, the rest used up inside it (its electrodes reacting: `lithium::runaway`).
+    pub fn keep(&mut self, share: f64) {
+        self.wells.available *= share;
+        self.wells.bound *= share;
+    }
+
     /// Gives it a manufacturing spread: its capacity and resistance as fractions of its spec's.
     pub const fn set_spread(&mut self, capacity: f64, resistance: f64) {
         self.capacity_scale = capacity;
