@@ -24,7 +24,7 @@
 use rayon::prelude::*;
 
 use super::World;
-use kn_articulation::{sleep, speed};
+use kn_articulation::{ExternalKind, sleep, speed};
 use kn_body::profile::phase;
 
 /// A tree still for this long (s) falls asleep.
@@ -84,7 +84,11 @@ impl World {
         // A driven tree is still only if its points stayed within the sleep range over its window, read against the
         // old one as its speed was: a drive can move it slower than the sleep speed for longer than the sleep time.
         let mut fast = fast;
-        for &(tree, _) in kn_articulation::drives(&self.joints).keys() {
+        // So can a row that holds a rate: a jack's, a winch's.
+        let drives = kn_articulation::drives(&self.joints);
+        let rows = (0..self.externals.len()).filter(|&ei| self.externals.get(ei).is_some_and(|e| holds_rate(e.kind)));
+        let rows: Vec<usize> = rows.flat_map(|ei| self.external_trees(ei)).collect();
+        for tree in drives.keys().map(|&(tree, _)| tree).chain(rows) {
             if let (Some(f @ Some(false)), Some(t)) = (fast.get_mut(tree), self.trees.get(tree))
                 && !kn_articulation::in_strict_range(t)
             {
@@ -464,5 +468,15 @@ impl World {
                 woken
             })
             .reduce(|| false, |a, b| a || b)
+    }
+}
+
+/// Whether a row of `kind` keeps its sides moving at a rate.
+fn holds_rate(kind: ExternalKind) -> bool {
+    match kind {
+        ExternalKind::Bounded { rate, .. } | ExternalKind::OneWay { rate } | ExternalKind::Resist { rate, .. } => {
+            rate != 0.0
+        }
+        _ => false,
     }
 }

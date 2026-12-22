@@ -14,13 +14,19 @@ use kn_physics::{BodyId, ExternalKind, ExternalRowId, RowSide, Shape, World};
 use kn_terrain_world::World as Ground;
 
 use super::reduce::reduce;
-use super::touch::{Touch, box_touches, sphere_touches};
+use super::touch::{Columns, Touch, box_touches, sphere_touches};
 
 /// A touch's slip speed past which it slides, m/s: its friction then opposes its slip.
 const SLIDING: f64 = 1e-4;
 
 /// A rest row's gap when it has no touch: far past any step's motion.
 const IDLE: f64 = 1e6;
+
+/// A normal this near level is a wall's.
+const LEVEL: f64 = 0.5;
+
+/// A wall's depth to push into, m: as good as endless.
+const FAR: f64 = 1e3;
 
 /// What a touch carried the step before.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,6 +42,9 @@ pub struct Rest {
     body: BodyId,
     shape: Shape,
     friction: f64,
+    /// Whether only the bank bears it, and loose soil parts round it.
+    #[serde(default)]
+    firm: bool,
     /// Each touch's normal row and two friction rows.
     rows: Vec<[ExternalRowId; 3]>,
     /// The touches the rows hold this step, in the rows' order.
@@ -55,23 +64,43 @@ impl Rest {
             body,
             shape,
             friction,
+            firm: false,
             rows: Vec::new(),
             held: Vec::new(),
             across: Vec::new(),
         })
     }
 
+    /// It on the bank alone: loose soil parts round it and bears none of it, as it does a boulder's.
+    #[must_use]
+    pub(crate) fn through_loose(self) -> Self {
+        Self { firm: true, ..self }
+    }
+
     /// Sets the rows for the coming step from where the body stands on `ground`. False where the body is gone or a
     /// row could not be made or moved.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
+        self.prepare_against(world, ground, |_| None)
+    }
+
+    /// As [`Self::prepare`], against walls that give way: `wall` gives the force the ground on the side it pushes from
+    /// along a level normal bears at the most, N, shared by the touches on that side, or `None` for one that never
+    /// yields. A wall pushed into past that gives it and no more, and does not spring back.
+    pub(crate) fn prepare_against(
+        &mut self,
+        world: &mut World,
+        ground: &Ground,
+        wall: impl Fn(DVec3) -> Option<f64>,
+    ) -> bool {
         let carried = self.carried(world);
         let (Some(pose), Some((v, w))) = (world.pose(self.body), world.velocity(self.body)) else { return false };
         let h = world.settings().step.value();
         let reach = self.shape.local_half_extents().length();
         let margin = 0.005 + 2.0 * h * (v.length() + w.length() * reach);
+        let columns = Columns { ground, firm: self.firm };
         let found = match self.shape {
-            Shape::Box { half_extents } => box_touches(ground, half_extents, pose.position, pose.rotation, margin),
-            Shape::Sphere { radius } => sphere_touches(ground, radius.value(), pose.position, margin),
+            Shape::Box { half_extents } => box_touches(columns, half_extents, pose.position, pose.rotation, margin),
+            Shape::Sphere { radius } => sphere_touches(columns, radius.value(), pose.position, margin),
             _ => Vec::new(),
         };
         let touches = reduce(&found);
@@ -80,6 +109,12 @@ impl Rest {
             self.rows.push(rows);
         }
         self.held = touches;
+        let sharing = |n: DVec3| self.held.iter().filter(|t| t.normal.dot(n) > 0.999_999).fold(0.0, |c, _| c + 1.0);
+        let caps: Vec<Option<f64>> = self
+            .held
+            .iter()
+            .map(|t| if t.normal.y.abs() < LEVEL { wall(t.normal).map(|f| f / sharing(t.normal)) } else { None })
+            .collect();
         self.across.clear();
         let mut ok = true;
         for (i, rows) in self.rows.clone().iter().enumerate() {
@@ -88,7 +123,11 @@ impl Rest {
                     let across = tangents(t.normal);
                     let before = carried.binary_search_by_key(&t.key, |c| c.key).ok().and_then(|k| carried.get(k));
                     let slip = v + w.cross(t.point - pose.position);
-                    ok &= self.hold(world, rows, t, across, before, slip - t.normal * slip.dot(t.normal));
+                    let kind = match caps.get(i).copied().flatten() {
+                        Some(cap) => ExternalKind::Crush { gap: t.gap.max(0.0), cap, stroke: FAR },
+                        None => ExternalKind::Unilateral { gap: t.gap },
+                    };
+                    ok &= self.hold(world, rows, (t, kind), across, before, slip - t.normal * slip.dot(t.normal));
                     self.across.push(across);
                 }
                 None => ok &= idle(world, rows),
@@ -161,7 +200,7 @@ impl Rest {
         &self,
         world: &mut World,
         rows: &[ExternalRowId; 3],
-        t: Touch,
+        (t, kind): (Touch, ExternalKind),
         across: [DVec3; 2],
         before: Option<&Carried>,
         slip: DVec3,
@@ -177,7 +216,7 @@ impl Rest {
         };
         let [n, a, b] = *rows;
         world.set_external_row_sides(n, &side(t.normal))
-            && world.set_external_row(n, ExternalKind::Unilateral { gap: t.gap })
+            && world.set_external_row(n, kind)
             && world.set_external_row_sides(a, &side(across[0]))
             && world.set_external_row(a, ExternalKind::Bounded { cap: caps[0], slope: 0.0, rate: 0.0 })
             && world.set_external_row_sides(b, &side(across[1]))

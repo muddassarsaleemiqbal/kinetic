@@ -36,6 +36,12 @@ pub(crate) fn whole(v: f64) -> i64 {
     i64::from(to_i32(libm::floor(v.clamp(-2_147_483_647.0, 2_147_483_647.0))))
 }
 
+/// `part` of `total` ticks, to a millionth: finer than any edge in the ground is known.
+pub(crate) fn share(total: u64, part: f64) -> u64 {
+    let millionths = u128::try_from(whole(part.clamp(0.0, 1.0) * 1e6)).unwrap_or(0);
+    u64::try_from(u128::from(total) * millionths / 1_000_000).unwrap_or(total)
+}
+
 /// A whole `f` in `i32`'s range as an `i32`, by halving.
 fn to_i32(f: f64) -> i32 {
     let neg = f < 0.0;

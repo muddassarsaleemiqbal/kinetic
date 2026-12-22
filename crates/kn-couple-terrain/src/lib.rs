@@ -7,22 +7,27 @@
 //! sinks rigid-plastically on Bekker's curve and leaves its rut, the ground remembering its load; and a bucket hands its
 //! cuts to the terrain step as sorted commits, carries what the terrain took for it and pours it as parcels; and a
 //! ripper's shank or a plough's body breaks the ground it passes through and lays it back loose, in place or turned;
+//! a hand shovel goes in along its own face, is levered up and lifted with what it cut ([`Shovel`]);
 //! its teeth or edge wear on the way and pull harder blunt ([`Teeth`]);
 //! and the rain standing on the ground runs over it, cuts it and lets its soil down again ([`Drainage`]).
 
 mod blade;
+mod boulders;
 mod bucket;
 mod cutter;
 mod drainage;
 mod load;
 mod pad;
 mod rest;
+mod scoop;
 mod shoe;
+mod shovel;
 mod take;
 mod teeth;
 mod tine;
 
 pub use blade::Blade;
+pub use boulders::{Boulders, Stone, StoneKey, Stones};
 pub use bucket::Bucket;
 pub use cutter::Cutter;
 pub use drainage::{Drainage, DrainageSaved, erodible};
@@ -30,6 +35,7 @@ pub use load::Load;
 pub use pad::{Ground, Pad};
 pub use rest::Rest;
 pub use shoe::Shoe;
+pub use shovel::{Hold, Shovel, ShovelBlade};
 pub use take::{Taken, take};
 pub use teeth::{Teeth, grit};
 pub use tine::{Throw, Tine};

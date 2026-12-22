@@ -65,3 +65,15 @@ fn a_drive_holds_its_rate_against_friction_rows_along_the_same_line_and_moves_on
         }
     }
 }
+
+/// A jack slower than the sleep speed (0.05 m/s) goes on for as long as it is driven: 2 cm/s for five seconds is 0.1 m. It
+/// went to sleep after half a second.
+#[test]
+fn a_slow_row_keeps_what_it_drives_awake() {
+    let (mut w, body, _) = cube_on_a_line([(1.0, 1e5, 0.02), (1.0, 0.0, 0.0), (1.0, 0.0, 0.0)]);
+    for _ in 0..1200 {
+        w.step();
+    }
+    let z = w.pose(body).unwrap().position.z;
+    assert!((z - 0.1).abs() < 1e-3, "{z} m");
+}

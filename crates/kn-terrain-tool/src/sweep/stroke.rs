@@ -1,10 +1,11 @@
 //! One stroke of a tool's lip through the ground.
 //!
-//! Each step the lip sweeps a quad: its width by its travel. Every cell it overlaps records the depth of the cut at
-//! its first contact, `D₀`, and the fraction of its area swept so far, `F`. The cut removes, all told, `F D₀` from
-//! the cell, in whole height units, so each step removes the new whole units of `F D₀` and nothing is lost to
-//! rounding or depends on the step size (`terrain.md` §4.2 A: "cut `f_area ×` the remaining depth each step" leaves
-//! `e⁻¹` behind).
+//! Each step the lip sweeps a quad: its width by its travel. Every cell it overlaps adds up the share `dF` of its area
+//! swept, up to all of it, times the depth `D` the lip then has under the ground as it stood before the pass. The cut
+//! removes, all told, `∫ D dF` from the cell, in whole height units, so each step removes the new whole units of it and
+//! nothing is lost to rounding or depends on the step size (`terrain.md` §4.2 A: "cut `f_area ×` the remaining depth each
+//! step" leaves `e⁻¹` behind). A level lip takes `F D`; one that goes down or comes up on its way, a shovel's or a
+//! bucket's as it digs in, takes what lay over its path.
 //!
 //! A cell the lip has left by more than another cell's width is forgotten: a lip that comes back over it is on another
 //! pass and cuts what stands there then, at the depth it then has, and a stroke that runs for hours holds no more than
@@ -27,13 +28,16 @@ pub struct CellIndex {
 /// one more cell for a lip that trembles on a cell's edge.
 const NEAR: f64 = 1.0 + core::f64::consts::FRAC_1_SQRT_2;
 
+/// What the sum of a cell's swept parts may fall short of the whole by, in height units.
+const ROUNDING: f64 = 1e-6;
+
 /// One cell's part in the stroke.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Swept {
     /// The area swept, as a fraction of the cell, up to 1.
     fraction: f64,
-    /// The depth of the cut at first contact, in height units.
-    depth: i64,
+    /// The mean depth over the whole cell of what lay over the lip's path, in height units.
+    over: f64,
     /// The units removed so far.
     removed: i64,
 }
@@ -52,8 +56,8 @@ impl Stroke {
         Self { cell: cell.value(), touched: Vec::new() }
     }
 
-    /// Sweeps the lip from `from` (its two ends) to `to`, both as `[east, south]` in metres; `depth` gives a newly
-    /// touched cell's cut depth at first contact, in height units. Returns each cell's units to remove this step,
+    /// Sweeps the lip from `from` (its two ends) to `to`, both as `[east, south]` in metres; `depth` gives how far
+    /// the lip is under a cell's surface as it stands now, in height units. Returns each cell's units to remove this step,
     /// in cell order.
     pub fn sweep(
         &mut self,
@@ -78,16 +82,17 @@ impl Stroke {
                 let swept = match self.touched.binary_search_by_key(&at, |(k, _)| *k) {
                     Ok(i) => self.touched.get_mut(i).map(|(_, s)| s),
                     Err(i) => {
-                        self.touched.insert(i, (at, Swept { fraction: 0.0, depth: depth(at).max(0), removed: 0 }));
+                        self.touched.insert(i, (at, Swept { fraction: 0.0, over: 0.0, removed: 0 }));
                         self.touched.get_mut(i).map(|(_, s)| s)
                     }
                 };
                 let Some(s) = swept else { continue };
-                s.fraction = (s.fraction + a).min(1.0);
-                let target = whole(s.fraction * f64_of(s.depth)).min(s.depth);
-                let take = target - s.removed;
+                let (new, left) = (a.min(1.0 - s.fraction), depth(at));
+                s.fraction += new;
+                s.over += new * f64_of((left + s.removed).max(0));
+                let take = (whole(s.over + ROUNDING) - s.removed).min(left);
                 if take > 0 {
-                    s.removed = target;
+                    s.removed += take;
                     out.push((at, take));
                 }
             }

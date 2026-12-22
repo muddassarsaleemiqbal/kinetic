@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use kn_couple_terrain::{Drainage, DrainageSaved};
+use kn_couple_terrain::{Boulders, Drainage, DrainageSaved};
 use kn_physics::World;
 use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
@@ -17,8 +17,8 @@ use crate::save::part;
 use super::spade;
 
 /// Works' save as read back: the terrain's bytes, each machine's, the weather, the soil no machine took and the soil
-/// laid when they were built, what streaming has done, and the water running over it.
-type Kept = (Vec<u8>, Vec<Vec<u8>>, Weather, [Ledger; 2], Streamed, Option<DrainageSaved>);
+/// laid when they were built, what streaming has done, the water running over it, and its boulders.
+type Kept = (Vec<u8>, Vec<Vec<u8>>, Weather, [Ledger; 2], Streamed, Option<DrainageSaved>, Option<Boulders>);
 
 /// A measured curve beside the one its law draws by hand: a Bevameter's pressure against its sinkage, its shear against
 /// its travel.
@@ -111,6 +111,8 @@ pub struct Works {
     drainage: Option<Drainage>,
     /// The cells water is let out on, and how much on each a step, nm.
     springs: Vec<(CellPos, u32)>,
+    /// The stones in its ground, where it has any.
+    boulders: Option<Boulders>,
 }
 
 /// A terrain scene: a multibody world and the works in it.
@@ -136,6 +138,7 @@ impl Works {
             streamed: Streamed::default(),
             drainage: None,
             springs: Vec::new(),
+            boulders: None,
         }
     }
 
@@ -150,6 +153,18 @@ impl Works {
     pub fn pouring(mut self, cell: CellPos, each: u32) -> Self {
         self.springs.push((cell, each));
         self
+    }
+
+    /// The same works with `boulders` in its ground.
+    #[must_use]
+    pub fn stony(self, boulders: Boulders) -> Self {
+        Self { boulders: Some(boulders), ..self }
+    }
+
+    /// The stones in its ground, where it has any.
+    #[must_use]
+    pub const fn boulders(&self) -> Option<&Boulders> {
+        self.boulders.as_ref()
     }
 
     /// Moves the water on its ground for a step, where it runs, after [`Works::after`].
@@ -236,6 +251,9 @@ impl Works {
     /// Digs a spade's stroke out from under the cell `at`, between two steps, and keeps the soil.
     pub fn dig(&mut self, at: CellPos) {
         spade::dig(&mut self.terrain, at, &mut self.held);
+        if let Some(b) = &mut self.boulders {
+            spade::blade(at).for_each(|cell| b.opened(cell));
+        }
     }
 
     /// Lays a stroke's worth of the soil kept on the cell `at`, between two steps.
@@ -276,6 +294,11 @@ impl Works {
                 self.streamed.stowed += done.stowed;
             }
         }
+        self.commits.clear();
+        if let Some(b) = &mut self.boulders {
+            self.commits.extend(b.reach(world, self.terrain.world()));
+            b.prepare(world, self.terrain.world());
+        }
         for m in &mut self.machines {
             m.prepare(world, self.terrain.world());
         }
@@ -285,9 +308,11 @@ impl Works {
     /// goes to its machines. The terrain's own step's time, ms.
     pub fn after(&mut self, world: &mut World) -> f64 {
         let mut commits = core::mem::take(&mut self.commits);
-        commits.clear();
         for m in &mut self.machines {
             m.commits(world, self.terrain.world(), &mut commits);
+        }
+        if let Some(b) = &mut self.boulders {
+            b.watch(&commits);
         }
         let dt = Seconds::new(world.settings().step.value());
         let stepping = Instant::now();
@@ -298,6 +323,9 @@ impl Works {
         let ground = ms(stepping, Instant::now());
         self.commits = commits;
         for (id, mut soil) in self.terrain.take_cut() {
+            if let Some(b) = self.boulders.as_mut().filter(|b| b.id() == id) {
+                let _ = b.fill(&mut soil);
+            }
             for m in &mut self.machines {
                 if soil.total() == 0 {
                     break;
@@ -310,8 +338,8 @@ impl Works {
     }
 
     /// Whether every tick is where it should be: the loose soil on the ground and in the air, the soil cut and not
-    /// yet taken, what no machine took, what every machine carries and what its running water holds or took away,
-    /// together, are exactly what the bank has lost
+    /// yet taken, what no machine took, what every machine carries, what its running water holds or took away and what
+    /// was rock, together, are exactly what the bank has lost
     /// (`World::dug`, worked out from the ground itself) and what was laid on the ground when the scene was built.
     #[must_use]
     pub fn balanced(&self) -> bool {
@@ -325,6 +353,9 @@ impl Works {
         }
         for ticks in self.drainage.iter().flat_map(|d| [d.carried(), d.left().soil]) {
             ok &= SoilKind::ALL.into_iter().zip(ticks).all(|(kind, n)| sum.add(kind, n));
+        }
+        for soil in self.boulders.iter().flat_map(|b| [b.held(), b.never()]) {
+            ok &= sum.absorb(&mut soil.clone());
         }
         let Some(mut want) = self.terrain.world().dug() else { return false };
         ok &= want.absorb(&mut self.placed.clone());
@@ -367,7 +398,7 @@ impl Works {
         let machines = self.machines.iter().map(|m| m.save_state()).collect::<Result<Vec<_>, _>>()?;
         let laid = [&self.held, &self.placed];
         let water = self.drainage.as_ref().map(Drainage::save);
-        part::write(&(&terrain, &machines, &self.weather, laid, &self.streamed, water), "the works")
+        part::write(&(&terrain, &machines, &self.weather, laid, &self.streamed, water, &self.boulders), "the works")
     }
 
     /// Reads [`Works::save`]'s bytes back into works built the same way: the terrain made afresh from them over its own
@@ -377,7 +408,8 @@ impl Works {
     ///
     /// Bytes that are not such works' save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (terrain, machines, weather, [held, placed], streamed, water): Kept = part::read(bytes, "the works")?;
+        let (terrain, machines, weather, [held, placed], streamed, water, boulders): Kept =
+            part::read(bytes, "the works")?;
         part::same("the machines", machines.len(), self.machines.len())?;
         let ground = self.terrain.world().ground().clone();
         self.terrain = Terrain::restore(ground, &terrain).map_err(|e| format!("reading the terrain: {e:?}"))?;
@@ -389,6 +421,7 @@ impl Works {
             None => None,
         };
         (self.weather, self.held, self.placed, self.streamed) = (weather, held, placed, streamed);
+        self.boulders = boulders;
         Ok(())
     }
 
@@ -400,6 +433,12 @@ impl Works {
         }
         for m in &self.machines {
             m.hash(h);
+        }
+        if let Some(b) = &self.boulders {
+            match part::write(b, "the boulders") {
+                Ok(bytes) => h.bytes(&bytes),
+                Err(_) => h.text("unsaved"),
+            }
         }
         if let Some(d) = &self.drainage {
             match part::write(&d.save(), "the running water") {
@@ -464,6 +503,12 @@ impl Site {
     #[must_use]
     pub fn pouring(self, cell: CellPos, each: u32) -> Self {
         Self { works: self.works.pouring(cell, each), ..self }
+    }
+
+    /// The same site with `boulders` in its ground ([`Works::stony`]).
+    #[must_use]
+    pub fn stony(self, boulders: Boulders) -> Self {
+        Self { works: self.works.stony(boulders), ..self }
     }
 
     /// One 240 Hz step: the machines read the ground and set their rows, the multibody world steps, the machines

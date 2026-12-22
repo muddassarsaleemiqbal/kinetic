@@ -42,6 +42,6 @@ pub(super) fn lay(terrain: &mut Terrain, at: CellPos, held: &mut Ledger) {
 }
 
 /// The cells under the blade.
-fn blade(at: CellPos) -> impl Iterator<Item = CellPos> {
+pub(super) fn blade(at: CellPos) -> impl Iterator<Item = CellPos> {
     (-REACH..=REACH).flat_map(move |z| (-REACH..=REACH).map(move |x| CellPos::new(at.x + x, at.z + z)))
 }

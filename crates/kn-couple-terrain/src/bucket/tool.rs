@@ -18,13 +18,14 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, JointError, World};
-use kn_terrain::{Commit, Edit};
-use kn_terrain_soil::{Ledger, SoilKind};
-use kn_terrain_tool::{CellIndex, Cut, Stroke, Tool, cut};
-use kn_terrain_world::{CELL, CellPos, UNIT};
+use kn_terrain::Commit;
+use kn_terrain_soil::Ledger;
+use kn_terrain_tool::{Cut, Tool, cut};
+use kn_terrain_world::{CellPos, UNIT};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
 
-use crate::cutter::{f64_of, forward, under_bank, whole};
+use crate::cutter::{forward, whole};
+use crate::scoop::Scoop;
 use crate::{Cutter, Load, Teeth};
 
 /// Below this speed the lip is taken as still: its cut has no direction to resist.
@@ -33,19 +34,10 @@ const STILL: f64 = 1e-6;
 /// A tool with a lip that cuts and a floor that carries what it cut.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Bucket {
-    /// Its number in the terrain's commits.
-    id: u32,
+    scoop: Scoop,
     cutter: Cutter,
-    load: Load,
-    stroke: Stroke,
-    /// The lip's two ends, in the body's frame.
-    ends: [DVec3; 2],
     /// The rake of its face.
     rake: Radians,
-    /// The lip's ends (world) when the step began, where it is in the ground.
-    before: Option<[DVec3; 2]>,
-    /// Commits made, for their order.
-    sub: u32,
     /// Its teeth, where they wear.
     #[serde(default)]
     teeth: Option<Teeth>,
@@ -68,19 +60,19 @@ impl Bucket {
         let lip = (ends[0] + ends[1]) * 0.5;
         let cutter = Cutter::new(world, body, lip, forward(ends))?;
         let load = Load::new(body, floor.0, floor.1, floor.2).ok_or(JointError::NoSuchBody)?;
-        Ok(Self { id, cutter, load, stroke: Stroke::new(CELL), ends, rake, before: None, sub: 0, teeth: None })
+        Ok(Self { scoop: Scoop::new(id, load, ends), cutter, rake, teeth: None })
     }
 
     /// Its number in the terrain's commits.
     #[must_use]
     pub const fn id(&self) -> u32 {
-        self.id
+        self.scoop.id
     }
 
     /// The soil it carries.
     #[must_use]
     pub const fn load(&self) -> &Load {
-        &self.load
+        &self.scoop.load
     }
 
     /// The cutting row.
@@ -100,17 +92,11 @@ impl Bucket {
         self.teeth.as_ref()
     }
 
-    /// The lip's two ends now, world.
-    fn ends_now(&self, world: &World) -> Option<[DVec3; 2]> {
-        let pose = world.pose(self.load.body())?;
-        Some([pose.transform_point(self.ends[0]), pose.transform_point(self.ends[1])])
-    }
-
     /// Phase 1: sets the cutting row for the coming step from the ground half a step ahead of the lip, and notes
     /// where the lip is. False where the world refused the row.
     pub fn prepare(&mut self, world: &mut World, ground: &kn_terrain_world::World) -> bool {
         let found = self.cut_ahead(world, ground);
-        self.before = self.ends_now(world);
+        self.scoop.note(world);
         let advance = found.map_or(DVec3::X, |(_, a)| a);
         self.cutter.prepare(world, advance, found.as_ref().map(|(c, _)| c))
     }
@@ -119,19 +105,14 @@ impl Bucket {
     /// not advancing.
     fn cut_ahead(&mut self, world: &World, ground: &kn_terrain_world::World) -> Option<(Cut, DVec3)> {
         let ahead = self.cutter.ahead(world)?;
-        let [a, b] = self.ends_now(world)?;
-        let (v, w) = world.velocity(self.load.body())?;
-        let centre = world.pose(self.load.body())?.position;
-        let lip = (a + b) * 0.5;
+        let [a, b] = self.scoop.ends_now(world)?;
         let ahead_of = forward([a, b]);
-        let speed = (v + w.cross(lip - centre)).dot(ahead_of);
+        let speed = self.scoop.lip(world)?.1.dot(ahead_of);
         if speed.is_nan() || speed < STILL {
             return None;
         }
         let cell = CellPos::under(Meters::new(ahead.x), Meters::new(ahead.z));
-        // The bank as it stood before this pass: the lip lowers its own cell as it crosses it (`terrain.md` §9 risk 3).
-        let stood = ground.solid_units(cell) + self.stroke.removed(CellIndex { x: cell.x, z: cell.z });
-        let depth = f64_of(stood) * UNIT.value() - ahead.y;
+        let depth = self.scoop.stood(ground, cell) - ahead.y;
         if depth.is_nan() || depth <= 0.0 {
             return None;
         }
@@ -163,65 +144,24 @@ impl Bucket {
     /// Phase 3: the cuts the lip's edge made over the step, from where it was to where it is, as the terrain's
     /// commits. A lip out of the bank ends its stroke.
     pub fn commits(&mut self, world: &World, ground: &kn_terrain_world::World) -> Vec<Commit> {
-        let (Some(from), Some(to)) = (self.before.take(), self.ends_now(world)) else { return Vec::new() };
-        let flat = |p: DVec3| [Meters::new(p.x), Meters::new(p.z)];
-        let lip = whole(0.5 * (to[0].y + to[1].y) / UNIT.value());
-        let depth = |at: CellIndex| ground.solid_units(CellPos::new(at.x, at.z)) - lip;
-        let cells = self.stroke.sweep([flat(from[0]), flat(from[1])], [flat(to[0]), flat(to[1])], depth);
-        if cells.is_empty() && !under_bank(ground, &from) && !under_bank(ground, &to) {
-            self.stroke = Stroke::new(CELL);
-        }
-        cells
-            .into_iter()
-            .map(|(at, units)| {
-                self.sub = self.sub.wrapping_add(1);
-                Commit { body: self.id, sub: self.sub, edit: Edit::Cut { cell: CellPos::new(at.x, at.z), units } }
-            })
-            .collect()
+        self.scoop.commits(world, ground)
     }
 
     /// Phase 4: takes in `soil` the terrain cut for this bucket. False, and nothing moved, as [`Load::fill`].
     pub fn fill(&mut self, world: &mut World, soil: &mut Ledger) -> bool {
-        self.load.fill(world, soil)
+        self.scoop.load.fill(world, soil)
     }
 
     /// Phase 5: tips `ticks` of the load (or all it has) straight into another carrier held under the bucket, and
     /// returns them, for that carrier's [`Load::fill`]: no parcels fly, so the soil's fall to the carrier's floor is
     /// not followed, and it leaves at the bucket's own velocity at the load's centre, as [`Load::pour`] has it.
     pub fn tip(&mut self, world: &mut World, ticks: u64) -> Ledger {
-        self.load.pour(world, ticks)
+        self.scoop.load.pour(world, ticks)
     }
 
     /// Phase 5: pours `ticks` of the load (or all it has) from the lip's middle at the lip's velocity, as parcels in
     /// flight, one commit a kind.
     pub fn pour(&mut self, world: &mut World, ticks: u64) -> Vec<Commit> {
-        let Some([a, b]) = self.ends_now(world) else { return Vec::new() };
-        let Some((v, w)) = world.velocity(self.load.body()) else { return Vec::new() };
-        let Some(centre) = world.pose(self.load.body()).map(|p| p.position) else { return Vec::new() };
-        let lip = (a + b) * 0.5;
-        let speed = v + w.cross(lip - centre);
-        let out = self.load.pour(world, ticks);
-        let mut commits = Vec::new();
-        for kind in SoilKind::ALL {
-            let mut left = out.ticks(kind);
-            while left > 0 {
-                let n = u32::try_from(left).unwrap_or(u32::MAX);
-                left -= u64::from(n);
-                self.sub = self.sub.wrapping_add(1);
-                let m = |x: f64| Meters::new(x);
-                let s = |x: f64| MetersPerSecond::new(x);
-                commits.push(Commit {
-                    body: self.id,
-                    sub: self.sub,
-                    edit: Edit::Launch {
-                        kind,
-                        ticks: n,
-                        position: [m(lip.x), m(lip.y), m(lip.z)],
-                        velocity: [s(speed.x), s(speed.y), s(speed.z)],
-                    },
-                });
-            }
-        }
-        commits
+        self.scoop.pour(world, ticks)
     }
 }

@@ -61,7 +61,7 @@ pub(crate) fn draw(
     }
     // The force is the last beat's; its body is drawn on the way there.
     let behind = |body: BodyId| {
-        let on = drawn.iter().find(|(actor, ..)| actor.0 == Thing::Body(body));
+        let on = drawn.iter().find(|(actor, ..)| [Thing::Body(body), Thing::Part(body, 0)].contains(&actor.0));
         on.map_or(DVec3::ZERO, |(_, now, before, leap)| moment.of(before.0, *now, *leap).position - now.position)
     };
     for (body, at, force) in forces.into_iter().filter(|f| f.2.length() > SMALL * most) {

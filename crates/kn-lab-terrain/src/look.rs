@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::{BodyId, Material, Shape};
+use kn_physics::{BodyId, Material, Pose, Shape, World};
 use kn_shell::camera::Flyer;
 use kn_shell::{Cast, Paint, Placed};
 use kn_stress::terrain::benches::Bench;
@@ -27,6 +27,8 @@ const GRAIN: f64 = 0.15;
 pub(crate) enum Thing {
     /// A solver's body.
     Body(BodyId),
+    /// One of the parts of a body made of several.
+    Part(BodyId, usize),
     /// A parcel of soil in flight.
     Parcel(ParcelId),
 }
@@ -85,10 +87,7 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
 /// Draws the bench's bodies, and the soil in flight as small cubes, the first [`PARCELS`] parcels, where they are.
 pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
     let world = &lab.site.world;
-    let bodies = world.bodies().filter_map(|b| {
-        let shape = world.shape(b).filter(|s| s.volume().value() < 1e6)?;
-        Some((Thing::Body(b), Placed::of(&world.pose(b)?), (shape, paint(&world.material(b)?))))
-    });
+    let bodies = world.bodies().flat_map(|b| drawn(world, b));
     let cube = Shape::cuboid(DVec3::splat(GRAIN));
     let grain = Paint { rgb: soil(), metal: false };
     let flying = lab.site.terrain().world().parcels().iter().take(PARCELS).map(|p| {
@@ -96,6 +95,24 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
         (Thing::Parcel(p.id), at, (cube, grain))
     });
     cast.show(bodies.chain(flying), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
+}
+
+/// What `body` is drawn as: its shape, or each of the parts it is made of at its own place.
+fn drawn(world: &World, body: BodyId) -> Vec<(Thing, Placed, (Shape, Paint))> {
+    let (Some(shape), Some(pose), Some(material)) = (world.shape(body), world.pose(body), world.material(body)) else {
+        return Vec::new();
+    };
+    let paint = paint(&material);
+    match world.parts(body) {
+        _ if shape.volume().value() >= 1e6 => Vec::new(),
+        Some(parts) => parts
+            .list()
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (Thing::Part(body, i), Placed::of(&pose.compose(&Pose::new(p.at, p.turn))), (p.shape, paint)))
+            .collect(),
+        None => vec![(Thing::Body(body), Placed::of(&pose), (shape, paint))],
+    }
 }
 
 /// Loam's colour.

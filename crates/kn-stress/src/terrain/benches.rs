@@ -9,7 +9,9 @@ mod plates;
 mod press;
 mod rain;
 mod shear;
+mod shovel;
 mod slopes;
+mod stony;
 mod strips;
 
 pub use pick::{Bench, Wetness};

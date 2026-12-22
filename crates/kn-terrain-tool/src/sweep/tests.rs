@@ -2,9 +2,9 @@ use kn_units::Meters;
 
 use super::stroke::{CellIndex, Stroke};
 
-/// Cuts a 1 m lip 0.2 m deep (5,000 units of 40 µm) over a 1 m stroke heading 30° off the grid in `steps` 240 Hz
-/// steps; returns the volume cut, m³.
-fn stroke(steps: u32) -> f64 {
+/// Cuts a 1 m lip over a 1 m stroke heading 30° off the grid in `steps` 240 Hz steps, going down evenly from `depths[0]` to
+/// `depths[1]` units of 40 µm; returns the volume cut, m³.
+fn stroke(steps: u32, depths: [i64; 2]) -> f64 {
     let cell = 0.125;
     let (fx, fz) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
     let (rx, rz) = (-fz, fx);
@@ -18,10 +18,14 @@ fn stroke(steps: u32) -> f64 {
         ]
     };
     let mut units = 0i64;
+    let mut ground = std::collections::BTreeMap::<CellIndex, i64>::new();
     for k in 0..steps {
         let (a, b) = (f64::from(k) * step, f64::from(k + 1) * step);
-        for (_, n) in s.sweep(lip(a), lip(b), |_| 5_000) {
+        let deep = depths[0] + (depths[1] - depths[0]) * i64::from(2 * k + 1) / i64::from(2 * steps);
+        let cuts = s.sweep(lip(a), lip(b), |c| deep - ground.get(&c).copied().unwrap_or(0));
+        for (c, n) in cuts {
             units += n;
+            *ground.entry(c).or_insert(0) += n;
         }
     }
     f64::from(i32::try_from(units).unwrap()) * 40e-6 * cell * cell
@@ -32,13 +36,16 @@ fn a_stroke_cuts_its_swept_volume_at_any_speed() {
     // terrain.md §8 test 15: within 1 % of w · L · d = 0.2 m³, from 2 mm/s to 2 m/s.
     let exact = 1.0 * 1.0 * 0.2;
     // 1 m at 2 mm/s, 2 cm/s, 20 cm/s and 2 m/s, in 240 Hz steps.
-    let cuts: Vec<f64> = [120_000, 12_000, 1_200, 120].iter().map(|&n| stroke(n)).collect();
+    let cuts: Vec<f64> = [120_000, 12_000, 1_200, 120].iter().map(|&n| stroke(n, [5_000; 2])).collect();
     for c in &cuts {
         assert!((c - exact).abs() < 0.01 * exact, "{c} vs {exact}");
     }
     // And the same whatever the step: whole-unit rounding only.
     let spread = cuts.iter().fold(0.0f64, |m, c| m.max((c - cuts[0]).abs()));
     assert!(spread < 1e-3 * exact, "{cuts:?}");
+    // Going down from the surface to 0.4 m on the way: a triangle of the same volume.
+    let slanted = stroke(1_200, [0, 10_000]);
+    assert!((slanted - exact).abs() < 0.01 * exact, "{slanted} vs {exact}");
 }
 
 /// A lip that goes out, comes back and goes out again 0.1 m deeper cuts each pass to its own depth: the ground under it

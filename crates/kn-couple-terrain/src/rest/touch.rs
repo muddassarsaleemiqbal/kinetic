@@ -8,8 +8,10 @@
 //! pair's separation is taken along the exposed face that frees it soonest. A sphere is tested exactly against each prism under it, by its closest point.
 
 use kn_math::{DQuat, DVec3};
-use kn_terrain_world::{CELL, CellPos, World};
+use kn_terrain_world::{CELL, CellPos, UNIT, World};
 use kn_units::Meters;
+
+use crate::cutter::f64_of;
 
 /// One place a body touches or nearly touches the ground.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -25,6 +27,21 @@ pub(crate) struct Touch {
     pub key: (u8, [i64; 3]),
 }
 
+/// The ground's columns as a body stands on them.
+#[derive(Clone, Copy)]
+pub(crate) struct Columns<'a> {
+    pub ground: &'a World,
+    /// Whether only the bank bears it: a body so heavy for its size that loose soil parts round it.
+    pub firm: bool,
+}
+
+impl Columns<'_> {
+    /// The height of `cell`'s column, m.
+    fn height(self, cell: CellPos) -> f64 {
+        if self.firm { f64_of(self.ground.solid_units(cell)) * UNIT.value() } else { self.ground.surface(cell) }
+    }
+}
+
 /// The cell side, m.
 const SIDE: f64 = CELL.value();
 
@@ -37,8 +54,8 @@ struct Prism {
 }
 
 impl Prism {
-    fn at(ground: &World, cell: CellPos) -> Self {
-        let h = |dx: i64, dz: i64| ground.surface(CellPos::new(cell.x + dx, cell.z + dz));
+    fn at(ground: Columns, cell: CellPos) -> Self {
+        let h = |dx: i64, dz: i64| ground.height(CellPos::new(cell.x + dx, cell.z + dz));
         Self { cell, top: h(0, 0), sides: [h(-1, 0), h(1, 0), h(0, -1), h(0, 1)] }
     }
 
@@ -62,7 +79,7 @@ impl Prism {
 }
 
 /// Every touch of a box of half extents `half` at `position`, `rotation`, with the ground, out to `margin` apart.
-pub(crate) fn box_touches(ground: &World, half: DVec3, position: DVec3, rotation: DQuat, margin: f64) -> Vec<Touch> {
+pub(crate) fn box_touches(ground: Columns, half: DVec3, position: DVec3, rotation: DQuat, margin: f64) -> Vec<Touch> {
     let mut out = Vec::new();
     let world_of = |l: DVec3| position + rotation * l;
     // The body's points: along its twelve edges, at most half a cell apart.
@@ -81,7 +98,7 @@ pub(crate) fn box_touches(ground: &World, half: DVec3, position: DVec3, rotation
     let extent = r.x_axis.abs() * half.x + r.y_axis.abs() * half.y + r.z_axis.abs() * half.z;
     for cell in cells_under(position - extent, position + extent) {
         // A prism that ends under the box has no corner in it.
-        if ground.surface(cell) < position.y - extent.y {
+        if ground.height(cell) < position.y - extent.y {
             continue;
         }
         let prism = Prism::at(ground, cell);
@@ -117,7 +134,7 @@ pub(crate) fn box_touches(ground: &World, half: DVec3, position: DVec3, rotation
 }
 
 /// The touch of a sphere of `radius` centred at `centre` with each prism under it, out to `margin` apart.
-pub(crate) fn sphere_touches(ground: &World, radius: f64, centre: DVec3, margin: f64) -> Vec<Touch> {
+pub(crate) fn sphere_touches(ground: Columns, radius: f64, centre: DVec3, margin: f64) -> Vec<Touch> {
     let reach = DVec3::new(radius + margin, 0.0, radius + margin);
     let mut out = Vec::new();
     for cell in cells_under(centre - reach, centre + reach) {
@@ -150,9 +167,9 @@ pub(crate) fn sphere_touches(ground: &World, radius: f64, centre: DVec3, margin:
 }
 
 /// The touch of the body's point `p` with the prism it is over, if it is within `margin` of it.
-fn point_in_ground(ground: &World, p: DVec3, margin: f64) -> Option<Touch> {
+fn point_in_ground(ground: Columns, p: DVec3, margin: f64) -> Option<Touch> {
     let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
-    if p.y >= ground.surface(cell) + margin {
+    if p.y >= ground.height(cell) + margin {
         return None;
     }
     let prism = Prism::at(ground, cell);

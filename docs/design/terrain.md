@@ -503,6 +503,11 @@ Real ground holds rocks and roots, and a bucket meets them as hard contacts (pla
   soil). The bucket meets it as a hard contact; a chain can lift it; a drill and charge can break it (`damage-wear-structure.md`).
   Estimated cost: ~0.8 µs a body a frame at scene H's packed rate (the report's 5,000 clods ≈ 4 ms), so tens of
   boulders on a site are cheap.
+  **Built (2026-12-22):** `kn_couple_terrain::{Boulders, Stones}`. A bed names its soil kind, the share of its volume that
+  is stone and the least and most size; sizes follow `N(> D) ∝ D^−2.5`. A stone is met when the ground over it is dug down
+  to its top: it becomes a body in a pit its own size, stands on the bank under it, and shoved through the ground is held
+  by the passive pressure ahead of it. Every scene with its excavator (`Site::stony`) can have them; bench 8 does. Left:
+  a stone broken by a charge, and one that rides in a bucket's payload once it is small enough to.
 - **Root plates.** A tree's stem, wood strength and breaking are `world-buildings-vegetation.md`'s. Terrain supplies its
   anchorage: the root plate's soil mass and the soil's resistance to overturning, from published tree-pulling tests
   (for example Coutts, "Components of tree stability in Sitka spruce on peaty gley soil", *Forestry* 59(2), 1986;
@@ -655,6 +660,11 @@ rakes), so the tests cover edge minima.
   took, never a fixed figure (decided 2026-12-12, `docs/decisions.md` §27); `person-motion-interaction.md` PER-20 checks
   the output at a stated stroke rate. The forces go into the person's body and balance (`person*.md` owns the action and its animation;
   terrain owns the cut).
+- **Built (2026-12-22):** `kn_couple_terrain::Shovel`. The blade goes in along its own face against its edge's bearing and
+  its faces' skin, and is held by McKyes's wedge in front and the bank behind once it is levered: a bucket's cutting row
+  would have it shear the bank all the way in. What the edge sweeps is on the blade; more than a heaped blade falls off.
+  Bench 9 digs PER-20's trench with it, by pulls no stronger than a person's two hands and boot. Left: the person's own
+  limbs on it (`person-motion-interaction.md` §3.4), a pick, and shovelling a loose heap.
 
 ### 4.3 Spoil heaps and cut-wall caving
 
@@ -1051,7 +1061,7 @@ hydraulic element never touches any terrain crate.
 
 ### 9.2 `--lab terrain` for the agent player
 
-`kinetic --lab terrain` boots into seven interactive benches (keys `1`–`7`, `[`/`]` scale, `R` reset, `V` cycles visual
+`kinetic --lab terrain` boots into nine interactive benches (keys `1`–`9`, `[`/`]` scale, `R` reset, `V` cycles visual
 overlays, `M` cycles moisture dry/moist/saturated, `F` toggles freeze/thaw, `F3` performance & budget panel, hover
 point-and-read on every cell/tool):
 
@@ -1074,13 +1084,17 @@ point-and-read on every cell/tool):
 7. **Bench 7 — Rain and Running Water (`air-water-hydro.md` §2.4):** A cloudburst on three spoil heaps of sand, loam and
    clay beside their pits, a stream let out on top of each: the water cuts gullies, runs brown and fills the pits. A spade
    (`X` digs, `C` lays, in any bench) leads it off or banks it up.
+8. **Bench 8 — Stony Clay (§3.9):** T1's excavator trenches through clay a thirtieth of which is boulders of 0.25 to 0.6 m,
+   each hidden until the bucket or the spade (`X`) comes down to it.
+9. **Bench 9 — Hand Shovel (§4.2 E):** a shovel digs a trench in loam at ten strokes a minute with a person's strength; the
+   panel reads the kilograms on it, the bank dug an hour and the watts it takes.
 
 **Visual overlays (`V`):** PBR surface → soil kind & loose depth → moisture & frost depth → compaction/pre-consolidation
 stress → live tool force vectors (`H`, `V`, McKyes failure wedge `β*`, Terzaghi `p / q_u`).
 
 **Agent-player visual checklist (`docs/agent-player.md`):** zero cracks or Z-fighting at 4 m fine-patch seams; visible
 sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking through bedrock; green F3 budget bars and
-`Δmass = 0` across all seven benches.
+`Δmass = 0` across all nine benches.
 
 ---
 

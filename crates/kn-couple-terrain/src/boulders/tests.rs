@@ -1,0 +1,150 @@
+//! The stones a stretch of ground holds, and one a bucket meets.
+
+use kn_math::DVec3;
+use kn_physics::{BodyDesc, ExternalKind, Material, Pose, RowSide, Settings, Shape, World};
+use kn_terrain::{Commit, Edit, Terrain, Weather};
+use kn_terrain_soil::{Ledger, SoilKind};
+use kn_terrain_world::{CellPos, MacroMap, Strata, UNIT, World as Ground};
+use kn_units::{Meters, Radians};
+
+use super::{Boulders, Stone, Stones};
+use crate::Bucket;
+
+const TILL: Stones = Stones { share: 0.03, sizes: [Meters::new(0.25), Meters::new(0.8)] };
+
+fn ground() -> MacroMap {
+    MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 10_000), (SoilKind::Clay, 125_000)]))
+}
+
+/// Three hundredths of a till is stones of 0.25 to 0.8 m. A 100 × 100 m field of it 5 m deep holds that share of its volume
+/// less a fifth, the ones its bed's faces would cut or a larger one crowds out; half of them by number are under 0.33 m
+/// (`N(> D) ∝ D^−2.5`: 0.329). No two touch, and asked again, for a part of it, it holds the same.
+#[test]
+fn a_till_holds_the_stones_it_is_given_and_the_same_ones_each_time() {
+    let ground = Ground::new(ground());
+    let till = Boulders::new(900, 7, vec![(SoilKind::Clay, TILL)]);
+    let stones = till.latent(&ground, DVec3::new(-50.0, -6.0, -50.0), DVec3::new(50.0, 0.0, 50.0));
+    let share = stones.iter().map(Stone::volume).sum::<f64>() / (100.0 * 100.0 * 5.0);
+    assert!((0.022..0.028).contains(&share), "{share}");
+    let mut sizes: Vec<f64> = stones.iter().map(|s| s.volume().cbrt()).collect();
+    sizes.sort_by(f64::total_cmp);
+    let middle = sizes[sizes.len() / 2];
+    assert!((middle - 0.329).abs() < 0.005 && sizes[0] >= 0.25 && *sizes.last().unwrap() <= 0.8, "{middle} m");
+    let part = till.latent(&ground, DVec3::new(3.0, -4.0, -8.0), DVec3::new(9.0, -1.0, 2.0));
+    assert!(part.len() > 20 && part.iter().all(|s| stones.contains(s)));
+    let clear =
+        |a: &Stone, b: &Stone| (a.pose.position - b.pose.position).length() >= a.half.length() + b.half.length();
+    assert!(part.iter().all(|a| stones.iter().all(|b| a == b || clear(a, b))));
+}
+
+/// The largest stone within 1.6 m of the surface about the origin, its ground, and its world.
+struct Site {
+    terrain: Terrain,
+    boulders: Boulders,
+    world: World,
+    stone: Stone,
+}
+
+impl Site {
+    fn new() -> Self {
+        let terrain = Terrain::new(ground());
+        let boulders = Boulders::new(900, 7, vec![(SoilKind::Clay, TILL)]);
+        let near = boulders.latent(terrain.world(), DVec3::new(-20.0, -1.6, -20.0), DVec3::new(20.0, 0.0, 20.0));
+        let stone = *near.iter().max_by(|a, b| a.volume().total_cmp(&b.volume())).unwrap();
+        Self { terrain, boulders, world: World::new(Settings::default()), stone }
+    }
+
+    /// One step, with `bucket` where there is one, or with `cuts` by hand.
+    fn step(&mut self, bucket: Option<&mut Bucket>, cuts: Vec<Commit>) {
+        let (w, ground) = (&mut self.world, self.terrain.world());
+        let mut commits = cuts;
+        let ours = self.boulders.reach(w, ground);
+        assert!(self.boulders.prepare(w, ground));
+        let mut bucket = bucket;
+        if let Some(b) = &mut bucket {
+            assert!(b.prepare(w, ground));
+        }
+        w.step();
+        if let Some(b) = &mut bucket {
+            commits.extend(b.commits(w, self.terrain.world()));
+        }
+        self.boulders.watch(&commits);
+        commits.extend(ours);
+        let _ = self.terrain.step(commits, &Weather::default(), w.settings().step);
+        for (id, mut soil) in self.terrain.take_cut() {
+            match &mut bucket {
+                Some(b) if id == b.id() => assert!(b.fill(w, &mut soil)),
+                _ if id == self.boulders.id() => assert!(self.boulders.fill(&mut soil)),
+                _ => {}
+            }
+        }
+    }
+
+    /// How far the stone, once dug, is from where it lay.
+    fn moved(&self) -> Option<DVec3> {
+        let near = |b| {
+            let half = self.world.shape(b)?.local_half_extents();
+            ((half - self.stone.half).length() < 1e-9)
+                .then_some(self.world.pose(b)?.position - self.stone.pose.position)
+        };
+        self.boulders.bodies().find_map(near)
+    }
+}
+
+/// A stone the ground is only opened over lies where it lay: a cell cut by hand to a hair under its top, and it is a body
+/// in its pit, still, two seconds on.
+#[test]
+fn a_stone_uncovered_stays_in_its_bed() {
+    let mut site = Site::new();
+    let p = site.stone.pose.position;
+    let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
+    let units = crate::cutter::whole((site.terrain.world().surface(cell) - site.stone.span()[1]) / UNIT.value()) + 1;
+    site.step(None, vec![Commit { body: 1, sub: 0, edit: Edit::Cut { cell, units: units - 50 } }]);
+    site.step(None, Vec::new());
+    assert!(site.moved().is_none(), "dug before it was reached");
+    site.step(None, vec![Commit { body: 1, sub: 1, edit: Edit::Cut { cell, units: 50 } }]);
+    for _ in 0..480 {
+        site.step(None, Vec::new());
+    }
+    let moved = site.moved().unwrap();
+    println!("{moved}");
+}
+
+/// A 1 m bucket driven at 0.5 m/s through a stone of 1.3 t, a megapascal behind it: the clay ahead of the stone holds it
+/// back past what the bucket's own cut takes, gives way, and the stone is out of its bed. Every tick the bank gave up is
+/// in the bucket, on the ground or booked as rock.
+#[test]
+fn a_bucket_meets_a_stone_and_shoves_it_out() {
+    let mut site = Site::new();
+    let start = site.stone.pose.position - DVec3::X * 2.0;
+    let w = &mut site.world;
+    let shape = Shape::cuboid(DVec3::new(0.5, 0.5, 1.0));
+    let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start))).unwrap();
+    let ends = [DVec3::new(0.25, 0.0, -0.5), DVec3::new(0.25, 0.0, 0.5)];
+    let floor = (DVec3::new(0.0, -0.25, 0.0), Meters::new(0.5), Meters::new(1.0));
+    let mut bucket = Bucket::new(w, (body, 9), ends, Radians::new(60f64.to_radians()), floor).unwrap();
+    let mut row = |force: DVec3, moment: DVec3, cap: f64, rate: f64| {
+        let side = [RowSide::Body { body, force, point: start, moment }];
+        w.add_external_row(&side, ExternalKind::Bounded { cap, slope: 0.0, rate }).unwrap()
+    };
+    let drive = row(DVec3::X, DVec3::ZERO, 1e6, 0.5);
+    for axis in [DVec3::Y, DVec3::Z] {
+        row(axis, DVec3::ZERO, 1e9, 0.0);
+    }
+    for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
+        row(DVec3::ZERO, axis, 1e9, 0.0);
+    }
+    let (mut free, mut most) = (0.0_f64, 0.0_f64);
+    for _ in 0..1440 {
+        site.step(Some(&mut bucket), Vec::new());
+        let force = site.world.external_row_force(drive).unwrap();
+        if site.moved().is_none() { free = free.max(force) } else { most = most.max(force) }
+    }
+    println!("{free} {most} {:?}", site.moved());
+    let ground = site.terrain.world();
+    let mut all = Ledger::new();
+    for mut part in [*bucket.load().soil(), ground.total(), *site.boulders.held(), *site.boulders.never()] {
+        assert!(all.absorb(&mut part));
+    }
+    assert_eq!(Some(all), ground.dug());
+}

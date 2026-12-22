@@ -22584,3 +22584,59 @@ on it. Ice on masts and cranes. The load's own heat on the town's lines.
 **Checked.** By hand: a 100 m span under 30 mm of glaze at −2 °C pulls 15.4 kN and sags 2.87 m; 3.545 g/m melt in a minute at 2 °C and 100 A;
 a 25 mm stone's 1.50 J; the share of a 60 mm/h fall that stones of 10 to 50 mm bring, 74.3 %, drawn within 3 %. A parted span trips its breaker,
 stays a fault and is in the save.
+
+**Left.** The bearing's play and its heat into a network (the step returns the heat); roller bearings' exponent; a wheel that seizes on a
+driven axle in a vehicle scene.
+
+## 596. Boulders lie hidden in the ground until something digs down to one (`kn_couple_terrain::Boulders`, `terrain.md` §3.9) (2026-12-22)
+
+**Decision.** A bed of ground (a soil kind) holds a share of its volume in stones between two sizes.
+- **Where they are** is a function of the world's coordinates and a seed, so ground nobody digs costs nothing and every machine finds the
+  same ones. Sizes follow `N(> D) ∝ D^−2.5` (Turcotte 1986), in classes √2 wide, each with its own cubes of ground of at most one stone: one
+  cube size for all of them, wide enough for the largest, holds too few of the small. A stone that would touch a larger is not there.
+- **Met** when the ground over it stands at its top. It is a rigid body from then on (granite, 2,650 kg/m³), in a pit its own size. The soil
+  the bank's columns had in its place never was: it is counted apart (`never`), and the ledger balances to the tick with it.
+- **Shoved**, the bank ahead holds it with Rankine's passive pressure on its face and no more, and it ploughs through; a wall that did
+  not yield would have the clay hold it like bedrock. `Rest` takes such walls now (`prepare_against`).
+- **Loose soil** parts round it and bears none of it. Bearing on it, the heap that slumped into the pit lifted the stone out by itself.
+
+**Seen:** T1's excavator in clay with 3 % of stones from 0.25 to 0.6 m turns up two in its first minute, no fault, every tick of soil
+accounted for. A spade does the same. Terrain lab, key `8`.
+
+**Estimates:** a stone's sides (1.25 : 0.8 : 1, ± 20 %) and the 5 cm of cover it has at the least.
+
+**Left.** Tree roots; a stone on a heap sinks through it to the bank; stones are blocks, not round; blasting one; frost heaving them up.
+
+## 597. A shovel goes in along its face, and is levered out (`kn_couple_terrain::Shovel`, `terrain.md` §4.2 E, PER-20) (2026-12-22)
+
+**Context.** The design has a shovel cut as a bucket does. A bucket's lip shears the bank ahead of it all the way; a shovel's blade slides
+in edge first and shears nothing until the shaft is pulled down. With a bucket's row a person could not have pushed it in.
+
+**Decision.** Four rows hold the blade, each capped at what the soil can carry where it stands: its edge's bearing (Terzaghi, on 2 mm of
+edge), its two faces' skin (adhesion, and friction under the soil's pressure at rest), the passive wedge in front as the face is raised
+(Reece and McKyes, with side crescents, square to the face a third of the way up), and the bank behind, bearing like a footing: the lever's
+fulcrum. What the edge sweeps rides on the blade to the tick, and more than a heaped blade holds falls off once it is out.
+
+**Seen.** 200 N on the tread puts a 0.2 m blade 0.12 m deep in loam at 60°, as by hand; let go, it stands there; it takes 680 N square to
+its face to break out. Bench 9: two hands of at most 250 N along each axis and a boot of 650 N, ten strokes a minute, four strips side by side: 3.4 kg a
+stroke, 1.17 m³ of bank an hour over sixty strokes (PER-20's band is 0.5 to 1.5), for 97 W of work, about 500 W of a person's at the
+fifth or so of it that muscles turn to work, the design's 500 to 600 W.
+
+**Estimates:** the hands' and the boot's strength; the stroke's times.
+
+**Left.** The person's own arms and legs on it; the wedge does not feel the free face the last stroke left, so it is held a little too hard.
+
+## 598. A lip that goes down as it cuts takes what lay over its path (`kn_terrain_tool::Stroke`) (2026-12-22)
+
+**Context.** A stroke kept each cell's depth at the lip's first contact and took that share of it. A shovel going in at 60° touches a
+cell at no depth and leaves it 0.1 m under: it took a fifth of the soil it had passed under. A bucket digging in lost the same on every cell
+it went down through, and one coming up took too much.
+
+**Decision.** Each step adds the share of the cell newly swept times the lip's depth then, under the ground as it stood before the pass. A
+level lip cuts what it did. The depth a caller gives is now how far the lip is under the cell as it stands.
+
+## 599. A row that drives slower than the sleep speed keeps its body awake (`kn-physics` `world/sleep.rs`) (2026-12-22)
+
+A body pushed at 2 cm/s by a row (a jack, a winch, a boot on a shovel) slept after half a second and stopped dead: under 5 cm/s a body counts
+as still. Joint drives were already read by how far they had moved it, not how fast; rows that hold a rate are now too.
+
