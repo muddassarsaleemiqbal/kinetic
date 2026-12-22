@@ -14,6 +14,7 @@ use kn_structure::Bolted;
 
 use crate::crane;
 use crate::forklift;
+use crate::meadow;
 use crate::sim::{Lab, Rig};
 
 /// Lines the panel holds.
@@ -638,6 +639,10 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
         Rig::Workshop(bay) => workshop_lines(bay),
         Rig::Fire(bay) => fire_lines(lab, bay),
         Rig::Yard(yard) => yard_lines(lab, yard),
+        Rig::Meadow(meadow) => {
+            let bad = |(line, bad)| (line, if bad { RED } else { PLAIN });
+            meadow::lines(meadow).into_iter().map(bad).collect()
+        }
         Rig::Scene(scene) => scene_lines(lab, scene),
         Rig::Worn(yard) => worn_lines(yard),
         Rig::Crane(crane) => {

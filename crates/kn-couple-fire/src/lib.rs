@@ -6,18 +6,21 @@
 //!   Modak's point source, put into that part's heat network as a real heat source.
 //! - [`flame`]: that gas leaning in the wind, and what falls on a thing anywhere round it.
 //! - [`blaze`]: spills, tyres, plastic and battery packs that light each other, fed by leaks, in the wind.
+//! - [`field`]: grass that burns square by square in the wind, up to a road or a wetted strip, and lights what stands in it.
 //! - [`steel`]: a welded steel joint over a fire, its steel heating in the plume's gas and its weld's strength falling
 //!   by EN 1993-1-2 until the world breaks it.
 //!
 //! No Bevy.
 
 pub mod blaze;
+pub mod field;
 pub mod fire;
 pub mod flame;
 pub mod plume;
 pub mod steel;
 
 pub use blaze::{Blaze, Burning, PackFire, Puddle};
+pub use field::{Alight, Field, Square};
 pub use fire::{Agent, Fire};
 pub use flame::Flame;
 pub use plume::{Exposed, Plume, radiant_flux};

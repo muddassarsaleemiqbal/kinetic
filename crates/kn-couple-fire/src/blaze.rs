@@ -15,7 +15,7 @@ use kn_storage::lithium::reactions;
 use kn_storage::pack::Pack;
 use kn_units::{Kelvin, Kilograms, KilogramsPerSecond, MetersPerSecond, Seconds, Watts};
 
-use crate::flame::Flame;
+use crate::flame::{Flame, engulfed};
 
 /// How far off a flame still touches what it plays on, m (estimate: a flame flickers).
 const PLAYS: f64 = 0.15;
@@ -161,6 +161,9 @@ pub struct Blaze {
     pub air: Kelvin,
     /// The air's oxygen, a share, and the share of its free rate a fire burns at in it.
     pub oxygen: (f64, f64),
+    /// Flames that stand round it and are not its own, a burning field's.
+    #[serde(skip)]
+    pub round: Vec<Flame>,
     /// Each fire's heat over the last step, W: the puddles', the things', the packs'.
     heats: Vec<f64>,
 }
@@ -174,6 +177,7 @@ impl Default for Blaze {
             wind: DVec3::ZERO,
             air: Kelvin::STANDARD_AMBIENT,
             oxygen: (AIR_OXYGEN, 1.0),
+            round: Vec::new(),
             heats: Vec::new(),
         }
     }
@@ -204,16 +208,18 @@ impl Blaze {
         places.zip(&self.heats).enumerate().filter_map(lit)
     }
 
-    /// The heat falling on a thing at `p` from every flame, W/m².
+    /// The heat falling on a thing at `p` from every flame, those round it too, W/m².
     #[must_use]
     pub fn flux(&self, p: DVec3) -> f64 {
-        self.flames().map(|(_, f)| f.flux(p)).sum()
+        let own: f64 = self.flames().map(|(_, f)| f.flux(p)).sum();
+        (own + self.round.iter().map(|f| f.flux(p)).sum::<f64>()).min(engulfed())
     }
 
     /// The hottest gas at `p` of any flame's.
     #[must_use]
     pub fn gas(&self, p: DVec3) -> Kelvin {
-        let hottest = self.flames().map(|(_, f)| f.gas(p).value()).fold(self.air.value(), f64::max);
+        let round = self.round.iter().map(|f| f.gas(p).value());
+        let hottest = self.flames().map(|(_, f)| f.gas(p).value()).chain(round).fold(self.air.value(), f64::max);
         Kelvin::new(hottest).unwrap_or(self.air)
     }
 
@@ -233,7 +239,8 @@ impl Blaze {
 
     /// One step of `dt`, with the packs its [`PackFire`]s watch in their order.
     pub fn step(&mut self, packs: &mut [Pack], dt: Seconds) {
-        let flames: Vec<(usize, Flame)> = self.flames().collect();
+        let round = self.round.iter().map(|f| (usize::MAX, *f));
+        let flames: Vec<(usize, Flame)> = self.flames().chain(round).collect();
         let (share, factor) = self.oxygen;
         let (n, m) = (self.puddles.len(), self.things.len());
         self.heats.clear();
@@ -259,7 +266,7 @@ impl Blaze {
         for (k, t) in self.things.iter_mut().enumerate() {
             let others = || flames.iter().filter(|(j, _)| *j != n + k);
             let own = if t.solid.burns() { OWN } else { 0.0 };
-            t.flux = others().map(|(_, f)| f.flux(t.at)).sum::<f64>() + own;
+            t.flux = others().map(|(_, f)| f.flux(t.at)).sum::<f64>().min(engulfed()) + own;
             let pilot = others().any(|(_, f)| f.touches(t.at, PLAYS));
             self.heats.push(t.solid.step(t.flux, pilot, (self.air, factor), dt).value());
         }
@@ -267,7 +274,7 @@ impl Blaze {
             let others = || flames.iter().filter(|(j, _)| *j != n + m + k);
             let hottest = p.watch(pack);
             let own = if p.venting.burning { OWN } else { 0.0 };
-            let falls = others().map(|(_, f)| f.flux(p.at)).sum::<f64>() + own;
+            let falls = others().map(|(_, f)| f.flux(p.at)).sum::<f64>().min(engulfed()) + own;
             pack.set_outside(Watts::new(p.lets(falls, self.air.value(), mean(pack.temperatures()))));
             let pilot = others().any(|(_, f)| f.touches(p.at, VENTS));
             let out = p.venting.step(hottest, pilot, share, dt);

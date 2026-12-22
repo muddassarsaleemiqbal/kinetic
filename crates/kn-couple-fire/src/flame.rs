@@ -28,6 +28,14 @@ const SOOTY: f64 = 2.1;
 /// The heat a kilogram of a hydrocarbon gives as it burns, J, to have a flame's fuel from its heat.
 const GIVES: f64 = 34e6;
 
+/// The most that any number of flames round a thing put on it, W/m²: it stands in black flame at a flame's own heat, and sees no more than that
+/// however many stand behind the first.
+#[must_use]
+pub fn engulfed() -> f64 {
+    let hottest = Kelvin::STANDARD_AMBIENT.value() + FLAME_EXCESS;
+    SIGMA * hottest * hottest * hottest * hottest + CONVECTS * FLAME_EXCESS
+}
+
 /// A flame on its base in the wind.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Flame {

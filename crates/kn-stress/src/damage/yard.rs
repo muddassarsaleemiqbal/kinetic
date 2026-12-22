@@ -82,6 +82,12 @@ pub enum Part {
     Road,
     /// A concrete wall.
     Wall,
+    /// Dry grass.
+    Grass,
+    /// Grass that is soaked.
+    Soaked,
+    /// A farm track's bare earth.
+    Track,
 }
 
 /// A part of the yard that its world does not hold: a box, or a cylinder along its own x axis, a metre each way and stretched

@@ -19,7 +19,9 @@
 //!   oil and a motor winding under an insulation tester, each run faster than real time; `Q` the quick service, `B` stands
 //!   the brake in water, `P` fits it with the next kind of pads, `N` leaves it a night in the rain.
 //! - **Bench 5, the fire bay** (`5`): a diesel pool under a loaded steel portal frame in a closed room. `L` lights it,
-//!   `P` held sprays powder, `C` floods the room with CO₂, `F` covers the pool with foam (`C` and `F` again stop).
+//!   `P` held sprays powder, `C` floods the room with CO₂, `F` covers the pool with foam (`C` and `F` again stop). `Tab`, the fire yard, a lorry over a
+//!   leaking diesel line; `Tab` again, a meadow of dry grass with a pickup in it, a track and a road across it: `L` lights it, `[` `]` turn the wind down and up, `F`
+//!   soaks a strip, `H` has a damp day or a dry one.
 //! - **Bench 6, the monster preview** (`6`, where the lab opens): `Tab` the next scene (DW1 the collapse, DW2 the
 //!   pile-up, DW3 the crane yard, DW4 the fleet, DW5 the fires, DW6 all at once); `[` and `]` halve and double its
 //!   scale, 1 to 8 times; `T` skips thirty days of calendar time for its wear and fatigue, `Y` a year; `H` runs the
@@ -54,6 +56,7 @@ mod benches;
 mod crane;
 mod forklift;
 mod look;
+mod meadow;
 mod panel;
 mod plugin;
 mod sim;

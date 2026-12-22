@@ -340,6 +340,12 @@ Heat-release rate:     Q̇   = χ · ṁ_f · ΔH_c          (W)
     but water on live Class B electrical causes earth faults!
   - **Cost:** Only active fire zones allocate a `FireNode` (`64 B`); zero fires = `0.00 ms` CPU!
 
+### 7.3 Fire that runs over open ground
+
+`kn_fire::grass` and `kn_couple_fire::Field` (decisions §935, §936): Rothermel's model of 1972 for how fast a front goes through dead grass, in wind, up a slope and by the grass's own water, on ground laid
+out in squares. Roads, ploughed strips and wetted grass stop it where they are wider than one and a half of its flame lengths. Its flames light what stands in it, and any fire that touches dry grass lights that.
+Not yet: brush, forest and crowns, sparks carried ahead by the wind, and the hot exhaust of a car parked in dry grass.
+
 ---
 
 ## 8. Data layout, validation cases (`IMP-01` to `IMP-08`) and edge cases

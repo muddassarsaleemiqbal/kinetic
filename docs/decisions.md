@@ -27520,3 +27520,31 @@ Rivers and lakes never froze. `kn_weather_surface::LakeIce` is one lake's water,
 - **Five nights' ice**, 16 cm: the second creeps over at 7 km/h, the ice cracking under it and holding.
 - **The same ice at its wave's speed**, 20 km/h: the third starts at 11 km/h, hurries on from a third of the way and goes through, its engine draws the lake and it settles on the bottom.
 
+
+## 935. Fire that runs through grass (`damage-wear-impacts.md` §7) (2026-12-22)
+
+`kn_fire::grass` is R. C. Rothermel's model (USDA INT-115, 1972, as RMRS-GTR-371 of 2018 sets it out), which fire services plan by.
+
+- **Speed** is the heat the front throws ahead over the heat that brings the fuel there to light, with wind and slope as his two factors, added as vectors where they point apart. Water damps the burning and has to boil off first; past the fuel's moisture of extinction nothing runs.
+- **Flames** are Byram's (1959), `0.0775 I^0.46` m. **Shape** is Anderson's ellipse (INT-305, 1983), at most 8 times as long as wide.
+- **The grass's own water** is Simard's settling moisture (1968), reached with an hour's lag, the class's own name.
+- **The wind at the flames** is Albini and Baughman's share (INT-221, 1979) of the wind 10 m up: 0.38 in tall grass.
+- **Checked** against Anderson's table (INT-122, 1982) at 5 mi/h and 8 % water: short grass 81 chains an hour and 4.1 ft of flame against 78 and 4, tall grass 102 and 12.1 against 104 and 12.
+- **Left:** brush and forest, whose live leaves and thicker sticks need his full sum over sizes; fire in tree crowns; sparks carried ahead by the wind, which start most fires past a wide road; a hot exhaust that lights the grass under a parked car.
+
+## 936. A field that burns (`damage-wear-impacts.md` §7) (2026-12-22)
+
+`kn_couple_fire::Field` is ground in squares, each with what grows there, its water, its height and its fire.
+
+- **Sixteen ways.** Fire runs from a square to its eight neighbours and the eight a knight's move off, each at the pace it has that way, and carries over what it ran past a square's middle. A point fire's head goes 89 m where Rothermel's pace gives 90, and it grows 2.74 times as long as wide against 2.64. With the eight neighbours alone it would grow as an octagon.
+- **Bare ground** stops it where that is wider than one and a half flame lengths, the firebreak rule of thumb. Two bare squares that touch at their corners are no gap.
+- **Heat.** A square gives what Rothermel's burning zone gives over the time its front takes to cross it, or over what a blade burns for if that is longer. So the heat adds up to the fuel's, 7.8 MJ/m² in tall grass.
+- **It and the other fires are one.** Its flames are `Blaze::round`, which warm and light tyres, tanks and spills, and any flame that touches a dry square lights it.
+- **A cap for many flames.** What falls on a thing from any number of flames is no more than black flame at a flame's own heat, 130 kW/m²: the ones behind are hidden by the ones in front. Summed without it a tyre in the grass took 400.
+
+## 937. The lab's meadow (`damage-wear.md` §8.2, bench 5) (2026-12-22)
+
+`Tab` twice on the damage lab's fire bench. A meadow 72 m long of tall dry grass with a pickup in it, a farm track 3 m wide and a road 12 m wide across it, and grass again on the far side.
+
+- **It runs over the track, not over the road,** in a wind of 5 m/s, and lights the pickup's tyres as it passes.
+- **What a hand does:** light it, turn the wind, soak a strip in front of the track, which stops it, or have a damp day, on which nothing lights.

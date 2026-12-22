@@ -8,8 +8,8 @@ use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_shell::Cast;
 use kn_stress::damage::{
-    CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Scene, Sled, Stand, Station,
-    TestingMachine, Workshop, WornYard, Wreck, YEAR, YardPart, bench,
+    CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Meadow, Scene, Sled, Stand,
+    Station, TestingMachine, Workshop, WornYard, Wreck, YEAR, YardPart, bench,
 };
 use kn_stress::machines::forklift::Forklift;
 use kn_stress::machines::lifter::{Lifter, Load};
@@ -18,6 +18,7 @@ use kn_units::Seconds;
 use crate::crane;
 use crate::forklift;
 use crate::look::Thing;
+use crate::meadow;
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;
@@ -53,6 +54,8 @@ pub(crate) enum Rig {
     Fire(Box<FireBay>),
     /// Bench 5's second station, the fire yard.
     Yard(Box<FireYard>),
+    /// Bench 5's third station, the meadow.
+    Meadow(Box<Meadow>),
     /// Bench 6, a monster scene.
     Scene(Box<Scene>),
     /// Bench 7, the worn yard.
@@ -61,6 +64,21 @@ pub(crate) enum Rig {
     Crane(Box<Lifter>),
     /// Bench 7's third stand, a forklift.
     Truck(Box<Forklift>),
+}
+
+/// Bench 5's stations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Fifth {
+    /// The fire bay.
+    #[default]
+    Bay,
+    /// The fire yard.
+    Yard,
+    /// The meadow, on a damp day or a dry one.
+    Meadow {
+        /// Whether it is damp.
+        damp: bool,
+    },
 }
 
 /// Bench 7's stands.
@@ -87,6 +105,7 @@ impl Rig {
             Self::Workshop(bay) => bay.world(),
             Self::Fire(bay) => bay.world(),
             Self::Yard(yard) => yard.world(),
+            Self::Meadow(meadow) => meadow.world(),
             Self::Scene(scene) => scene.world(),
             Self::Worn(yard) => yard.world(),
             Self::Crane(crane) => crane.world(),
@@ -98,6 +117,7 @@ impl Rig {
     pub(crate) fn burning(&self) -> Vec<YardPart> {
         match self {
             Self::Yard(yard) => yard.parts(),
+            Self::Meadow(meadow) => meadow.parts(),
             Self::Wreck(wreck) => wreck.parts(),
             Self::Crash(rig) => rig.parts(),
             _ => Vec::new(),
@@ -124,8 +144,8 @@ pub(crate) struct Lab {
     pub(crate) rig: Rig,
     /// Bench 1's station.
     pub(crate) station: Station,
-    /// Bench 5's station: the fire yard, or the bay.
-    pub(crate) yard: bool,
+    /// Bench 5's station.
+    fifth: Fifth,
     /// Bench 2's speed, km/h, its station: what comes after, or the crash; and how hard the car was driven, by its
     /// place in [`DRIVEN`].
     pub(crate) speed: f64,
@@ -165,7 +185,7 @@ impl Lab {
             bench: 6,
             rig: Rig::Scene(Box::new(scene(kind, 1))),
             station: Station::Bend,
-            yard: false,
+            fifth: Fifth::default(),
             speed: 60.0,
             wreck: false,
             sled: false,
@@ -262,13 +282,21 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         Rig::Fire(bay) => {
             fire_keys(&keys, bay);
             if keys.just_pressed(KeyCode::Tab) {
-                (lab.yard, lab.rebuild) = (true, true);
+                (lab.fifth, lab.rebuild) = (Fifth::Yard, true);
             }
         }
         Rig::Yard(yard) => {
             yard_keys(&keys, yard);
             if keys.just_pressed(KeyCode::Tab) {
-                (lab.yard, lab.rebuild) = (false, true);
+                (lab.fifth, lab.rebuild) = (Fifth::Meadow { damp: false }, true);
+            }
+        }
+        Rig::Meadow(meadow) => {
+            if meadow::keys(&keys, meadow) {
+                (lab.fifth, lab.rebuild) = (Fifth::Meadow { damp: !meadow.damp() }, true);
+            }
+            if keys.just_pressed(KeyCode::Tab) {
+                (lab.fifth, lab.rebuild) = (Fifth::Bay, true);
             }
         }
         Rig::Scene(_) => scene_keys(&keys, &mut lab),
@@ -431,8 +459,11 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
         2 => Rig::Crash(Box::new(CrashRig::new(lab.speed))),
         3 => FatigueRig::new().map_or_else(|| Rig::Scene(Box::default()), |rig| Rig::Fatigue(Box::new(rig))),
         4 => Rig::Workshop(Box::new(Workshop::new(Stand::Brakes))),
-        5 if lab.yard => Rig::Yard(Box::new(FireYard::new())),
-        5 => Rig::Fire(Box::new(FireBay::new())),
+        5 => match lab.fifth {
+            Fifth::Bay => Rig::Fire(Box::new(FireBay::new())),
+            Fifth::Yard => Rig::Yard(Box::new(FireYard::new())),
+            Fifth::Meadow { damp } => Rig::Meadow(Box::new(Meadow::new(damp))),
+        },
         7 => match lab.seventh {
             Seventh::Worn => worn(lab.serviced),
             Seventh::Crane => {
@@ -500,6 +531,11 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
         Rig::Yard(yard) => {
             let started = Instant::now();
             yard.frame();
+            DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0, networks: 0.0 }
+        }
+        Rig::Meadow(meadow) => {
+            let started = Instant::now();
+            meadow.frame();
             DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0, networks: 0.0 }
         }
         Rig::Fire(bay) => {

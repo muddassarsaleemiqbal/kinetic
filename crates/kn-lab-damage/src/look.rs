@@ -11,7 +11,7 @@ use kn_shell::{Cast, Paint, Placed};
 use kn_stress::damage::Part;
 use kn_units::Meters;
 
-use crate::sim::Lab;
+use crate::sim::{Lab, Rig};
 
 /// The largest body framed when a scene opens, m³: the grounds and roads are left out.
 const FRAMED: f64 = 2000.0;
@@ -47,6 +47,9 @@ const fn colour(part: Part) -> [u8; 3] {
         Part::Coolant => [66, 176, 120],
         Part::Road => [98, 98, 102],
         Part::Wall => [176, 172, 164],
+        Part::Grass => [196, 172, 96],
+        Part::Soaked => [92, 104, 52],
+        Part::Track => [126, 100, 70],
     }
 }
 
@@ -97,7 +100,10 @@ pub(crate) fn frame(
     let small = world.bodies().filter(|&b| world.shape(b).is_some_and(|s| s.volume().value() < FRAMED));
     let moves = world.bodies().any(|b| world.mass(b).is_some());
     let small = small.filter(|&b| !moves || world.mass(b).is_some()).filter_map(|b| world.pose(b));
-    for pose in small.chain(lab.rig.parts().into_iter().map(|(_, pose)| pose)) {
+    // The meadow is all of what there is to see.
+    let field = if let Rig::Meadow(meadow) = &lab.rig { meadow.parts() } else { Vec::new() };
+    let field = field.into_iter().map(|p| p.pose);
+    for pose in small.chain(lab.rig.parts().into_iter().map(|(_, pose)| pose)).chain(field) {
         let p = pose.position;
         (lo, hi) = (lo.min(p), hi.max(p));
     }
