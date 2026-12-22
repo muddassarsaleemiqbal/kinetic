@@ -172,12 +172,13 @@ fn living(town: &LivingTown) -> Vec<String> {
     ]
 }
 
-/// L5's train, stream and budget.
+/// L5's train, stream, site and budget.
 fn everything(r: &EverythingReading) -> Vec<String> {
-    let ([train, stream, town, all], (came, went)) = (r.work, r.stream);
+    let ([train, stream, site, town, all], (came, went)) = (r.work, r.stream);
     vec![
         format!("train LOD{}; the player {}, {:.0} m from its cab", r.train.tier, visit(r.train.phase), r.train.gap),
-        format!("work units: train {train}, stream {stream}, town {town}, of {all}; {came} cars came, {went} went"),
+        format!("work units: train {train}, stream {stream}, site {site}, town {town}, of {all}"),
+        format!("{came} cars came, {went} went; the site's machines at LOD0 to LOD4: {:?}", r.site),
     ]
 }
 

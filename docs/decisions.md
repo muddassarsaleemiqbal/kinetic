@@ -24727,6 +24727,7 @@ sideways on paving at 7 m/s leans 10.6° and stays up. Against a 15 cm kerb a st
 turn over its tyres' edge, by hand; the pickup leans 27° and comes back at 0.8 of that, and rolls over at it and at 1.2.
 ## 600. The sea on a shore, squat, and seas that ran against their wind (plan 1.20, 1.23, `air-water-hydro.md` §1.2, §4.2) (2026-12-22)
 
+
 ## 665. The sea on a shore, squat, and seas that ran against their wind (plan 1.20, 1.23, `air-water-hydro.md` §1.2, §4.2) (2026-12-22)
 
 **Context.** The ocean had one depth everywhere, so waves ran up a beach unchanged, and a hull went as well over a sandbank as in
@@ -24829,7 +24830,7 @@ which wait for a vehicle whose cabin deforms (Phase 2 places latches).
 ## 669. Everything at once under one player and one budget (L5, plan 1.41) (2026-12-22)
 
 **Context.** `lod.md` §5.1's L5 puts L1's town, L2's road train, L4's grid, twenty working machines and a stream of vehicles
-made and taken away into one scene. Each of the built three has its own player and its own budget, and the design does not say
+made and taken away into one scene. Each of the built four has its own player and its own budget, and the design does not say
 how one frame's work is shared between them.
 
 **Decision** (`kn_stress::lod::Everything`).
@@ -24837,16 +24838,17 @@ how one frame's work is shared between them.
 - **One player**, L2's: they fly 4 km down the train's road, board it, break it and fly off. Its road runs through the town
   half way between two carriageways, so the town's cars and the grid's streets are near or far from that same player.
 - **One budget**, the worst frame's 48,000 work units (§3.3), given out in one order: the train they board, as anything pinned
-  is served; the stream's cars, which are always whole; and the rest to the town's manager, frame by frame. The grid's cost is a
+  is served; the stream's cars, which are always whole; the site's machines; and the rest to the town's manager, frame by frame. The grid's cost is a
   fixed load, as §3.3 has the networks', and is not priced in it.
 - **The stream**: two cars a second, made off the simulation's threads and set down twelve ticks after they were asked for,
   whatever the machine; each drives its own stretch of road at 240 Hz for ten seconds and is freed.
-- L3's machines join when L3 is built.
+- **The site**: twenty of L3's machines beside the road where the player boards, in the design's own proportions, ranked from that
+  player in place of L3's foreman (`Yard::lead`).
 
 **Effect.** At a small size the player boards the train at LOD0 and leaves it at LOD2 behind them, cars cross all three
-boundaries both ways, the work held never passes the budget, and nothing fails; saved with cars and bodies being built and read
+boundaries both ways, the site's machines go near and far, the work held never passes the budget, and nothing fails; saved with cars and bodies being built and read
 back into a scene never stepped, it goes on bit for bit. `just forge run L5` runs the whole one and `--lab lod` shows it (`7`).
-**Left:** its frame times and the 4-hour soak, with the speed phase.
+**Left:** its frame times and the 4-hour soak, with the speed phase; the site in the lab's picture of it, with bench 4.
 
 ## 670. A far engine burns what the near one does at a light load too (found by the LOD lab's bench 1, plan 1.41) (2026-12-22)
 

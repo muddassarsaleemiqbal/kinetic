@@ -122,6 +122,10 @@ pub struct Yard {
     size: YardSize,
     manager: Manager,
     patrol: Patrol,
+    /// Where a player of another scene looks at the site from, on its own axes: they stand in for the foreman.
+    eye: Option<DVec3>,
+    /// The work units of what is held.
+    cost: WorkUnits,
     changes: u64,
     steps: u64,
     reading: YardReading,
@@ -145,7 +149,21 @@ impl Yard {
         }
         let patrol = Patrol::new(size);
         let reading = YardReading::default();
-        Some(Self { cranes, world, works, bodies, farm, size, manager, patrol, changes: 0, steps: 0, reading })
+        Some(Self {
+            cranes,
+            world,
+            works,
+            bodies,
+            farm,
+            size,
+            manager,
+            patrol,
+            eye: None,
+            cost: WorkUnits(0),
+            changes: 0,
+            steps: 0,
+            reading,
+        })
     }
 
     /// One 240 Hz step.
@@ -170,10 +188,22 @@ impl Yard {
         self.read((lod + looks) * 1e3, start.elapsed().as_secs_f64() * 1e3);
     }
 
+    /// Has another scene's player look at it from `eye`, on its own axes, in its foreman's place, with `budget` to spend
+    /// from its next evaluation on.
+    pub(super) const fn lead(&mut self, eye: DVec3, budget: WorkUnits) {
+        self.eye = Some(eye);
+        self.manager.set_budget(budget);
+    }
+
+    /// The work units its machines are held at.
+    pub(super) const fn cost(&self) -> WorkUnits {
+        self.cost
+    }
+
     /// The manager's evaluation: where every machine is, what the gauge pins, and each crane told whether it is on it.
     fn rank(&mut self) {
-        let foreman = self.patrol.walk(self.steps);
-        let gauge = self.patrol.gauge();
+        let foreman = self.eye.unwrap_or_else(|| self.patrol.walk(self.steps));
+        let gauge = self.patrol.gauge().filter(|_| self.eye.is_none());
         let mut inputs = Vec::with_capacity(self.bodies.len() + self.cranes.len());
         let anchor = millimetres(foreman);
         let mut add = |id: u32, at: DVec3, velocity: DVec3, radius: u64, working: bool| {
@@ -194,6 +224,7 @@ impl Yard {
             add(self.size.machines() - self.size.sets + k, at, DVec3::ZERO, 2_000, true);
         }
         let done = self.manager.evaluate(self.steps, anchor, &inputs);
+        self.cost = done.total;
         self.changes += u64::try_from(done.taken.len()).unwrap_or(0);
         // A reduced machine is the full one with its joints locked: nothing is built off the thread.
         for (id, tier) in done.prefetch {

@@ -440,8 +440,8 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
 - **Owner can try:** `--lab lod`: fly from a town of 1,000 vehicles out to the statistical world and back; approach and
   board the 100,000-part vehicle.
 - **Status:** L1, L2, L4 and L5 built (`decisions.md` §556, §543, §530, §669); G1 built and measured (§531, `just forge run
-  g1`); the lab shows a car left and come back to beside its twin, a 200-bus town, L1, L2, L4 and L5 (§565, §670); L3, the
-  lab's bench 4 and L3's machines in L5 are to come; budgets wait for the speed phase.
+  g1`); the lab shows a car left and come back to beside its twin, a 200-bus town, L1, L2, L4 and L5 (§565, §670); L3 (§614 to
+  §616), whose machines are in L5 too; the lab's bench 4 is to come; budgets wait for the speed phase.
 
 ### 1.42 Phase 1 exit: the forge, contained faults and the contract
 
