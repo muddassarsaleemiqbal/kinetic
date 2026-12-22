@@ -22,6 +22,11 @@ at 60 fps on an M4 Pro or M4 Max**, and **photo mode is photographic on every ch
 base M4). The beauty-shot comparisons stay at Ultra (§4); the High gameplay gate on the base M4 is judged against the
 look of the last console generation and against reference photographs.
 
+**What each thing should look like**, the art direction, the score each part must reach and the rules that keep meshes
+from flickering are in [`look.md`](look.md) and its parts (2026-12-22, `PLAN.md` §21.7). They add to these techniques. On
+stability, [`look-stability.md`](look-stability.md) governs. The build steps are in
+[`../roadmap/look-and-sound.md`](../roadmap/look-and-sound.md).
+
 Three domain documents sit beside this master:
 
 | Document | Scope | Key techniques (High, 1080p, M4 estimate) |
@@ -60,7 +65,7 @@ The rebuild (`bevy = "=0.20.1"`, `wgpu 30.0.2`, Metal on macOS) has a minimal Ph
 | Capability | Provided by Bevy 0.20.1 (source checked) | Caveats found in the source | What Kinetic builds |
 | --- | --- | --- | --- |
 | **Sky and aerial perspective** | `bevy_pbr::atmosphere`: Hillaire (2020) LUTs, several directional lights, aerial perspective, `ScatteringMedium` asset, `AtmosphereEnvironmentMap` generating a sky light probe | Module docs: using it together with `volumetric_fog` "is untested, and might not be physically accurate" (the fog shader does sample the atmosphere's transmittance LUT) | Weather coupling (`SolarState`, turbidity, haze), moon disc and phase, stars, clouds composited into the sky probe, one extinction hand-off to our froxel fog |
-| **Global illumination** | Baked `IrradianceVolume`, lightmaps, `EnvironmentMapLight`, `GeneratedEnvironmentMapLight` (runtime-filtered cubemap); `bevy_solari` behind a cargo feature (ReSTIR DI and GI with a hashed world-space radiance cache) | Solari is experimental, needs `EXPERIMENTAL_RAY_QUERY` and binding arrays, and its only integrated denoiser is DLSS Ray Reconstruction (NVIDIA only). **Not verified on Metal** | Camera-anchored cascaded DDGI, traced with Metal ray queries or an SDF fallback |
+| **Global illumination** | Baked `IrradianceVolume`, lightmaps, `EnvironmentMapLight`, `GeneratedEnvironmentMapLight` (runtime-filtered cubemap); `bevy_solari` behind a cargo feature (ReSTIR DI and GI with a hashed world-space radiance cache) | Solari is experimental, needs `EXPERIMENTAL_RAY_QUERY` and binding arrays, and its only integrated denoiser is DLSS Ray Reconstruction (NVIDIA only). Bevy 0.20's release notes now say it **runs on macOS through Metal, without a denoiser there** and without point, spot or area lights; to be tried on the M4 as SP-7 (step 2.02b) | Camera-anchored cascaded DDGI, traced with Metal ray queries or an SDF fallback |
 | **AO, contact shadows, reflections** | `ScreenSpaceAmbientOcclusion` (GTAO, based on XeGTAO); `ContactShadows` (forward or deferred, needs the depth prepass); `ScreenSpaceReflections` | **SSR requires deferred rendering** (`#[require(DepthPrepass, DeferredPrepass)]`) | Our own half-res SSR on the forward prepass (decision §6.2) |
 | **Shadows** | Cascaded shadow maps (`CascadeShadowConfig`), soft shadows (`experimental_pbr_pcss`), `ShadowFilteringMethod` (`Hardware2x2`, `Gaussian`, `Temporal`), point and spot shadow maps | — | Texel snapping, cascade caching, a cached local shadow atlas, cloud shadows |
 | **Lamps** | Clustered `PointLight`, `SpotLight`; `RectLight` (LTC, `area_light_luts`); `SpotLightTexture`, `PointLightTexture` (cubemap layouts), `DirectionalLightTexture` (`pbr_light_textures`) | `RectLight` casts no shadows; light textures need bindless (Metal argument buffers tier 2: all Apple-silicon Macs) | The photometric bridge from the electrical solvers, synthetic beam patterns, shadow-slot priority |
@@ -82,7 +87,7 @@ The rebuild (`bevy = "=0.20.1"`, `wgpu 30.0.2`, Metal on macOS) has a minimal Ph
 | **Mesh shaders** | Hardware-accelerated from M3 | `EXPERIMENTAL_MESH_SHADER` exposed; Bevy does not use them | Not used; noted for later |
 | **64-bit texture atomics** | Apple9 family (M3/M4) | `TEXTURE_INT64_ATOMIC` on Apple9 only | Bevy meshlets on M3/M4 only |
 | **Tile memory** | On-chip tile memory, imageblocks, programmable blending | Memoryless attachments via `TextureUsages::TRANSIENT_ATTACHMENT`; **no tile shaders, imageblocks or framebuffer fetch** | A deferred G-buffer cannot stay on chip: it round-trips memory (≈ 1 ms of bandwidth at 1080p). Favours forward+ (decision §6.2) |
-| **MetalFX upscaling** | `MTLFXSpatialScaler`, `MTLFXTemporalScaler` (macOS 13+) | **Not exposed** | Reachable only through `objc2-metal-fx` (Zlib/Apache/MIT) and wgpu's `unsafe` HAL interop: the small audited `unsafe` boundary crate (§6.1), **decided 2026-12-12** by the parent agent on the pre-validation's evidence, shared with thread QoS |
+| **MetalFX upscaling** | `MTLFXSpatialScaler`, `MTLFXTemporalScaler` (macOS 13+); from macOS 26 a denoising temporal scaler (Apple9, so M3 and M4 on) and frame interpolation (Apple5 on), per Apple's feature tables | **Not exposed** | Reachable only through `objc2-metal-fx` (Zlib/Apache/MIT) and wgpu's `unsafe` HAL interop: the small audited `unsafe` boundary crate (§6.1), **decided 2026-12-12** by the parent agent on the pre-validation's evidence, shared with thread QoS |
 | **Binary pipeline archives** | `MTLBinaryArchive` | Not exposed (see §1.2) | Pre-warm at boot |
 | **GPU timing** | Timestamps at encoder and pass boundaries | `TIMESTAMP_QUERY` (stage boundaries) where supported | Per-pass timing in the `F3` overlay, one timed pass per budget row |
 
@@ -125,7 +130,7 @@ largest stress scenes.
 | Subsystem | Low | Medium | **High (target)** | Ultra (photo mode) |
 | --- | --- | --- | --- | --- |
 | **Render scale and AA** | 75% + FXAA + CAS | 100% + TAA (1440p: 75% + MetalFX) | **77–85 % + MetalFX temporal + specular AA (base M4); 100 % + Bevy TAA (M4 Pro and above)** | 100% + TAA; 2× supersampled stills |
-| **Global illumination** | Sky probe + ambient | 2-cascade DDGI, quarter ray budget (SDF tracing on M1/M2) | **3-cascade DDGI, 256 k rays/frame + GTAO** | Dense DDGI (4× rays); Solari only if verified on Metal |
+| **Global illumination** | Sky probe + ambient | 2-cascade DDGI, quarter ray budget (SDF tracing on M1/M2) | **3-cascade DDGI, 256 k rays/frame + GTAO** | Dense DDGI (4× rays); a still in photo mode is path traced if SP-7 passes (`look-light-camera.md` §3) |
 | **Reflections** | Sky probe | Half-res SSR + probes | **Half-res SSR + parallax-corrected probes + sky probe** | Full-res SSR + probes |
 | **Sun and moon shadows** | 3 × `1024²` CSM, PCF | 4 × `2048²`, PCF | **4 × `2048²`, PCSS, far cascades cached, contact shadows** | 4 × `4096²`, PCSS, more contact steps |
 | **Local lamp shadows** | 4 spot maps `512²` | 16 atlas tiles (`4096²`) | **48 cached atlas tiles (`4096²`)** | 96 tiles (`8192²`) |
@@ -383,7 +388,9 @@ entities (`rendering-materials-geometry.md` §3.2).
 `PLAN.md` §8.1 and §21.4 keep what worked in the first game: still-shot glitch detection, motion-glitch detection and the
 TAA softness test, rebuilt from public methods as `kn-visual-check` (a `tool` crate, no Bevy), working on PNG sequences
 captured through the offscreen harness. Per §8.1 they run by hand when the renderer changes and at every gate, plus on
-the agent player's routes; they never slow `just ci`. Each motion capture also saves the renderer's own depth and motion
+the agent player's routes; they never slow `just ci`. **The checks below grow into the ten of
+[`look-stability.md`](look-stability.md) §4, of which the flicker test runs on every lab from step 1.43, before this
+renderer exists.** Each motion capture also saves the renderer's own depth and motion
 vectors, so motion compensation uses exact vectors instead of estimated optical flow.
 
 | Check | Input | Method | Pass |
@@ -403,7 +410,10 @@ vectors, so motion compensation uses exact vectors instead of estimated optical 
 The look is judged by rendered images beside real photographs and footage, and signed off by the owner at the Phase 2, 3
 and 4 gates.
 
-### 4.1 The reference set: twelve shots (fourteen frames)
+### 4.1 The reference set: twelve shots (fourteen frames), and six more
+
+**BS-13 to BS-18** (god rays over the bay, a gale on the cliffs, under the quay, a crashed car, a moonlit farm in a power
+cut, hands and rain in the cab) are in [`look.md`](look.md) §6 and follow §4.2 like the rest.
 
 | ID | Shot | Time, weather, light | What it proves |
 | --- | --- | --- | --- |
@@ -440,7 +450,7 @@ BS-08 and BS-09 are two frames each because §21.2a names four events; each has 
    fake, flickering or wrong as a `visual` bug between gates.
 5. **Gates:**
    - **Phase 2 (renderer baseline):** BS-02, BS-07, BS-10, BS-11 at budget and signed off.
-   - **Phase 3 (vertical slice):** all twelve shots pass `kn-visual-check`, hold `≤ 14.0 ms` GPU and `< 6 GB`, and are
+   - **Phase 3 (vertical slice):** all twelve shots, and BS-13, 16, 17 and 18, pass `kn-visual-check`, hold `≤ 14.0 ms` GPU and `< 6 GB`, and are
      signed off.
    - **Phase 4 (whole region):** the same bar across every biome, plus the agent player's long routes.
 
@@ -456,7 +466,7 @@ harness) would be rewritten under Unreal.
 
 | Dimension | Bevy 0.20 + our passes | Unreal Engine 5 | Verdict |
 | --- | --- | --- | --- |
-| **Global illumination** | DDGI (diffuse only, probe-resolution limited) + GTAO + SSR + probes; Solari unproven on Metal | Lumen: software tracing everywhere, hardware ray tracing where supported, multi-bounce diffuse and rough reflections. On Apple silicon UE 5.2 used software Lumen only; Epic's 2025 macOS report lists hardware Lumen support per device (not checked here) | **Unreal is clearly better**, most visibly in tight interiors (engine bays, cabs) and glossy reflections of off-screen objects |
+| **Global illumination** | DDGI (diffuse only, probe-resolution limited) + GTAO + SSR + probes; Solari runs on Metal without a denoiser, untried by us (SP-7) | Lumen: software tracing everywhere, hardware ray tracing where supported, multi-bounce diffuse and rough reflections. On Apple silicon UE 5.2 used software Lumen only; Epic's 2025 macOS report lists hardware Lumen support per device (not checked here) | **Unreal is clearly better**, most visibly in tight interiors (engine bays, cabs) and glossy reflections of off-screen objects |
 | **Dense geometry** | Merged chunks, dithered LOD, Bevy meshlets (static only, M3/M4) | Nanite: cluster LOD and streaming for dense static and, increasingly, deforming meshes; on Mac needs M2 or later and macOS 15 (Epic, 2025) | **Unreal is clearly better** for scanned rock and architecture. For Kinetic's generated, moving, deforming parts the gap is smaller: both rely on instancing and LODs |
 | **Shadows** | Cached CSM + PCSS + contact shadows + local atlas | Virtual shadow maps: one high-resolution system for sun and many lights | **Unreal is better**: no cascade seams, crisp detail at distance |
 | **Characters** | Our skinned workers driven by the person solver | MetaHuman tooling. Since June 2025 MetaHuman characters may be used in other engines under the UE EULA, so the asset gap narrows; the authoring tools stay Unreal-centred | **Unreal is better** for close-up faces; Kinetic's camera rarely needs them |
@@ -633,8 +643,9 @@ Starts only after the core's stress gate (`PLAN.md` §17.1).
 ### 9.1 Technical choices, decided here (under the owner's delegation)
 
 1. Forward+ opaque with a full prepass and our own SSR (§6.2.1), confirmed or reversed by step 2.0's measurement.
-2. Cascaded DDGI with Metal ray queries and an SDF fallback for High; Solari evaluated for Ultra only once it runs on
-   Metal with a non-NVIDIA denoiser.
+2. Cascaded DDGI with Metal ray queries and an SDF fallback for High. Solari is tried at 2.02b as the reference picture
+   and for photo mode's stills, which need no denoiser; live only with MetalFX's denoiser and a clean flicker test
+   (`look-light-camera.md` §3).
 3. AgX if the AgXc-derived LUT's licence passes `deny.toml`'s rules (checked in Phase 2 against the source repository);
    otherwise TonyMcMapface.
 4. High at 77–85 % render scale with MetalFX temporal on the base M4 (100 % + Bevy TAA on M4 Pro and above); decided

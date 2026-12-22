@@ -8,7 +8,7 @@ meshes instanced, the frame budget held; plus the renderer's Phase 2 beauty shot
 off, which is the second engine checkpoint (`PLAN.md` §25).
 
 **Still one implementation agent** (`PLAN.md` §13.1), so every step below is serial and Phase 2's calendar is the sum
-of its steps: **about 100–180 agent-days** (3.5 to 6 months). Checkpoint CP-2 asks the owner whether a second agent may
+of its steps: **about 108–192 agent-days** (3.5 to 6 months). Checkpoint CP-2 asks the owner whether a second agent may
 take disjoint groups (sound, computers) from here; that is the biggest calendar lever in the whole roadmap.
 
 **The order inside Phase 2** follows the dependencies the designs state: the shared `view` group before the builder
@@ -36,7 +36,10 @@ draws on their segments; the body designer (2e) before the machine families (2f)
 - **Implements:** `rendering.md` §7 step 2.0. **Done when:** every row of `rendering.md` §3.4 re-estimated from
   measurements; ray queries and meshlets confirmed on the M4, or the fallback chosen; a `decisions.md` entry; the owner
   sees the numbers at checkpoint **CP-4** (the first engine checkpoint; MetalFX decided only if High needs upscaling).
-- **Size:** M, **4–6 agent-days** (the design says about a week). **Owner can try:** the spike's lab scene.
+- **With it:** 2.02a measures the look's heavy new parts as stand-ins, and 2.02b tries the path-traced reference picture
+  (SP-7) ([`look-and-sound.md`](look-and-sound.md) §3).
+- **Size:** M, **4–6 agent-days** (the design says about a week), plus 3–4 for 2.02a and b. **Owner can try:** the
+  spike's lab scene.
 
 ### 2.03 [flow view F0] The flow view's spike
 
@@ -95,7 +98,9 @@ draws on their segments; the body designer (2e) before the machine families (2f)
   `kn-visual-check` and `just beauty`; `--lab render`.
 - **Implements:** `rendering.md` §7 (Phase 2), `rendering-lighting.md`, `rendering-materials-geometry.md`.
 - **Done when:** `--lab render` clean; the still and motion checks green; GPU within `rendering.md` §3.4's rows.
-- **Size:** L, **5–9 agent-days**. **Owner can try:** `--lab render`: materials, lights and times of day side by side.
+- **In four parts** ([`look-and-sound.md`](look-and-sound.md) §3): 2.08a frame, depth and the torture bench; 2.08b
+  surfaces and geometry; 2.08c sun, lamps and shadow; 2.08d the picture. Each lands with `just flicker` clean.
+- **Size:** L, **8–14 agent-days**. **Owner can try:** `--lab render`: materials, lights and times of day side by side.
 
 ### 2.09 [flow view F1] The flow view's new pass
 
@@ -114,6 +119,8 @@ draws on their segments; the body designer (2e) before the machine families (2f)
   with internal coordinates and ECE photometry; the `visual` label workflow; in the renderer, the §18.4a look for
   cables, hoses, controls and lamps, lamps with light textures driven by their current, the `DeformCage` binding.
 - **Done when:** BLD-09, 10; a turntable review of every family so far, no open `visual` issue.
+- **With it, 2.10a the asset door:** the manifest and licence check, surface checks, the first fetched surfaces and
+  reference boards (`assets.md`), 1 agent-day.
 - **Size:** M–L, **4–7 agent-days**. **Owner can try:** the lineup: every family so far side by side, close up.
 
 ### 2.11 [builder 2e] The body designer and the body lab
@@ -185,6 +192,7 @@ draws on their segments; the body designer (2e) before the machine families (2f)
   `--lab sound` bench 4.
 - **Done when:** SND-04 to 06, 13, 14, 18 pass; listening gate **L0** (a drive-by, a tunnel, a cab in and out) judged
   by the owner at checkpoint CP-6. **Size:** L, **4–7 agent-days**.
+- **After it, 2.18a the grain bank and `just clicks`** ([`look-and-sound.md`](look-and-sound.md) §3), 1–2 agent-days.
 - **Owner can try:** `--lab sound` bench 4, with sound on, by choice.
 
 ### 2.19 [interface U1 part 2] The builder's interface, finished
@@ -226,8 +234,9 @@ draws on their segments; the body designer (2e) before the machine families (2f)
   about 4,090 presets; the validator over the whole catalogue; the genset kit), sharing archives, mod hooks; the
   memory of building with the world loaded measured (`consistency.md` §5 item 6).
 - **Done when:** BLD-11, 24, 41–43 green; B1–B7 within `builder.md` §6.2 (B1 cold load ≤ 8 s, ≤ 4.8 GB); BS-02, BS-07,
-  BS-10, BS-11 at budget; the agent player builds the pickup's chassis, engine, driveline and body by hand; zero open
-  issues on the builder and renderer labels. Checkpoint **CP-7**: the owner reviews the shots, the lineup, the body lab
-  and the hand-built pickup (the second engine checkpoint).
+  BS-10, BS-11 at budget; the torture bench and every lab clean on `just flicker` at every tier; the agent player
+  builds the pickup's chassis, engine, driveline and body by hand; zero open issues on the builder and renderer
+  labels. Checkpoint **CP-7**: the owner reviews the shots, the lineup, the body lab and the hand-built pickup (the
+  second engine checkpoint).
 - **Size:** L, **4–8 agent-days**. B1's 8 s and 4.8 GB are the riskiest numbers in the builder.
 - **Owner can try:** load and edit the 100,000-part vehicle; build the pickup yourself.

@@ -15,7 +15,7 @@ scene H meets its budget. The physics scenes are far off (A 20 ms asleep and 176
 scenes are close (C 1.21 ms against 0.5; D 1.05 against 1; E 0.42 against 0.3). Open issues: #33–#40 and #57 (budgets),
 #43 and #44 (chains), #45 and #46 (network convergence), #48 (a rope over a sheave).
 
-Phase 1 total: **about 105–215 agent-days** (3.5 to 7 months at the current pace). The swing is almost all in step 1.01.
+Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pace). The swing is almost all in step 1.01.
 
 ---
 
@@ -435,7 +435,29 @@ Phase 1 total: **about 105–215 agent-days** (3.5 to 7 months at the current pa
   report, the seed of what later checks vehicle files (2.06), runs computer benches (3.06) and exports schematics
   (2.22); **contained faults and crash reports** (`PLAN.md` §22.4, §22.6: a fault in one vehicle never takes the game
   down, and a crash leaves a report); the fidelity contract (`docs/fidelity.md`) brought into line with the designs.
-- **Done when:** the forge runs every scene headless with the same hashes as the game; an injected fault is contained;
-  the owner signs the contract and the gate report at checkpoint **CP-3**.
+- **Done when:** 1.43 and 1.44 are done and `just flicker` is clean on every lab; the forge runs every scene headless
+  with the same hashes as the game; an injected fault is contained; the owner signs the contract and the gate report
+  at checkpoint **CP-3**.
 - **Size:** M, **3–5 agent-days**.
 - **Owner can try:** the forge from a terminal; every lab, one last time, before Phase 2.
+
+---
+
+## Hold still
+
+Both steps are written out in [`look-and-sound.md`](look-and-sound.md) §2. They change labs, `kn-shell`, the agent
+player's side and a new tool, and no core crate, so they can run beside any step above.
+
+### 1.43 The flicker test, on every lab
+
+- **Builds:** the `record` command, `kn-visual-check`'s first checks and `just flicker`: consecutive frames of a held
+  scene and of a slow camera move, on every bench of every lab, at the origin and 60 km away.
+- **Implements:** `look-stability.md` §4.1. **Done when:** it catches five planted faults, passes a clean scene, and
+  every fault it finds on `main` is an issue. **Size:** M, **2–3 agent-days**. **Owner can try:** `just flicker`.
+
+### 1.44 Meshes that hold still
+
+- **Builds:** one way to place, blend, rebuild and remove a drawn mesh, used by every lab; the mesh, pose, coplanar,
+  life and culling checks.
+- **Implements:** `look-stability.md` §3. **Done when:** a held scene gives identical frames on every lab, near and far,
+  on the owner's M4. **Size:** M, **2–4 agent-days**. **Owner can try:** any lab.

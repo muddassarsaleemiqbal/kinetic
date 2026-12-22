@@ -20244,3 +20244,35 @@ four-hour run on the gate machine (§6.7).
 (VH-04: 10–18 %) and stands 19 mm deep where it stood 46, 58 % less, more than VH-04's 25–40 %. C1's rut climbing
 (§518) was needed for that: without it the soft tyre stood deeper than the hard one. On C4's field, pressed by its
 traffic at 200 kPa, either tyre stands only its lugs deep and letting it down gains 4 %.
+
+## 522. The look and the sound get a design for every part, and flicker is tested before the renderer exists (`PLAN.md` §21.7; `look*.md`, `sound-direction.md`, `assets.md`) (2026-12-22)
+
+**Asked for by the owner (2026-12-21):** the best looking game, with sea, sky, sun, clouds, god rays, terrain and
+everything else thoughtfully designed, and its sound; and no more flickering meshes, which put them off the first game.
+
+**What was missing.** The rendering and sound designs choose techniques in depth. None said what each part should look or
+sound like, how good is good enough, where textures, people and grains come from, or in which steps the renderer's
+one 12–20 agent-day step is built. Nothing on `main` could see a flicker.
+
+**Decided.**
+1. **Steadiness outranks beauty, and its test comes first.** Steps 1.43 (consecutive frames of a held scene and of a slow
+   camera move, on every lab, near and 60 km out) and 1.44 (one way to place, blend, rebuild and remove a mesh) need only
+   what is on `main` and touch no core crate. The labs have no temporal filter, so the bar at rest is identical frames.
+   `PLAN.md` §8.1's "it worked" about the first game's detector is corrected: 11 faults of 202 views were left.
+2. **Every part has a look, a method, a cause in the simulation, a cost and a test**, and is scored 0 to 4 against the four
+   reference games at each gate. We aim to beat them on steadiness, soil, machines, damage, smoke and night, match them on
+   sky, sea and land, and say plainly that faces and bounced light on the base M4 stay behind.
+3. **God rays at three sizes**: the fog volume to 240 m, and a new long-shaft pass to 16 km through the cloud shadows.
+4. **Solari runs on Metal now** (Bevy 0.20's notes), without a denoiser there. It is tried as the reference picture and for
+   photo mode's stills (spike SP-7), not for the 60 fps frame. Made-up in-between frames stay out of High.
+5. **Synthesis still leads the sound**, but a bank of recorded grains is ready before the first gate that may need it,
+   since published listening tests rate synthetic thunder two points in ten below a recording. Structures creak only as
+   their load changes, so a creak is a warning.
+6. **Assets**: made by us first, then CC0, then licences that ask only for a credit; every file has a manifest line. Nothing
+   is bought; the choices that cost money are listed for the owner in `assets.md` §6.
+
+**Roadmap.** `docs/roadmap/look-and-sound.md`: 3.13 in twelve parts (29–50 agent-days, relative, was 12–20), 2.08 in four,
+sound's steps in parts, six more beauty shots. Phase totals updated; the calendar column was not re-derived.
+
+**Not measured.** Every GPU figure is an estimate until 2.02 and 2.02a run on the M4. Older papers are cited from memory
+where no link is given, and are opened by the step that builds on them.

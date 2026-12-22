@@ -10,6 +10,8 @@ The steps, in full:
 - [Phase 2: catalogue v1, the builder and the renderer baseline](roadmap/phase-2.md).
 - [Phase 3: the Pickup vertical slice](roadmap/phase-3.md).
 - [Phases 4 to 7: the world, breadth, gameplay and release](roadmap/phases-4-7.md).
+- [The look and the sound](roadmap/look-and-sound.md) (2026-12-22): the lettered parts of the steps above that make the
+  game look and sound its best, and the two new Phase 1 steps that keep every mesh from flickering.
 
 ---
 
@@ -29,13 +31,17 @@ clock, one building agent in the core, a second from Phase 2 (PLAN §25), and de
 
 | Milestone | What the owner can play | Relative size (agent-days) | Calendar (from 2026-12-11) | Gate criteria |
 | --- | --- | ---: | --- | --- |
-| **Phase 1: the core** | the stress lab, then a lab per system: terrain, traction, machines, air and water, damage, weather, the person, LOD | 105–215 | **2 to 5 weeks**: late December 2026 to mid-January 2027 | every monster scene of every design within budget at ×1 and linear to ×8 (fleets B and F with LOD on, PLAN §25); G1 shared frame ≤ 8 / 12 ms; save and restore and 1-versus-10-thread hashes identical; 4-hour soaks; zero open issues; every lab played clean |
-| **Phase 2: catalogue and builder** | the builder, parts lab, body lab, render lab; build the pickup by hand | 100–180 | **2 to 4 weeks** after Phase 1 | 178 families through the validator; B1–B7 within budget (the 100,000-part vehicle loads in ≤ 8 s); BS-02, BS-07, BS-10, BS-11 signed off (engine checkpoint 2) |
-| **Phase 3: the Pickup slice** | a new game: the Pickup on a 16 km region with one town; drive, wire, break, repair, refuel, one job | 95–160 | **1 to 3 weeks** after Phase 2: **mid-January to early March 2027** | the owner plays and signs off feel, sound, interface, loading, first hour and look; all twelve beauty shots at ≤ 14 ms GPU; 100 vehicles with every budget held; files versioned from here |
-| **Phase 4: the world** | the whole island with traffic, trains, a real grid and storms | 53–91 | **1 to 2 weeks** | edge to edge without a hitch; 1,000 vehicles in view, 10,000 in the world; the beauty bar everywhere |
-| **Phase 5: breadth** | the crane, excavator, tractor, construction machines, gensets, SUV, sports car, helicopter, aircraft, boat and train | 91–154 | **2 to 3 weeks** | each drives like its real counterpart for the owner; its listening gate; no new solver code per vehicle |
-| **Phase 6: gameplay** | the career: a contract company, workshops, licences, the airport blackout | 52–89 | **1 to 2 weeks** | every mission playable start to end as the owner plays it; a career evening signed off |
-| **Phase 7: release** | the release build | 21–39 | **about 1 week** | the release criteria agreed with the owner |
+| **Phase 1: the core** | the stress lab, then a lab per system: terrain, traction, machines, air and water, damage, weather, the person, LOD | 109–222 | **2 to 5 weeks**: late December 2026 to mid-January 2027 | every monster scene of every design within budget at ×1 and linear to ×8 (fleets B and F with LOD on, PLAN §25); G1 shared frame ≤ 8 / 12 ms; save and restore and 1-versus-10-thread hashes identical; 4-hour soaks; zero open issues; every lab played clean |
+| **Phase 2: catalogue and builder** | the builder, parts lab, body lab, render lab; build the pickup by hand | 108–192 | **2 to 4 weeks** after Phase 1 | 178 families through the validator; B1–B7 within budget (the 100,000-part vehicle loads in ≤ 8 s); BS-02, BS-07, BS-10, BS-11 signed off (engine checkpoint 2) |
+| **Phase 3: the Pickup slice** | a new game: the Pickup on a 16 km region with one town; drive, wire, break, repair, refuel, one job | 114–193 | **1 to 3 weeks** after Phase 2: **mid-January to early March 2027** | the owner plays and signs off feel, sound, interface, loading, first hour and look; sixteen beauty shots at ≤ 14 ms GPU; no flicker in any weather or hour; 100 vehicles with every budget held; files versioned from here |
+| **Phase 4: the world** | the whole island with traffic, trains, a real grid and storms | 56–95 | **1 to 2 weeks** | edge to edge without a hitch; 1,000 vehicles in view, 10,000 in the world; the beauty bar everywhere |
+| **Phase 5: breadth** | the crane, excavator, tractor, construction machines, gensets, SUV, sports car, helicopter, aircraft, boat and train | 96–161 | **2 to 3 weeks** | each drives like its real counterpart for the owner; its listening gate; no new solver code per vehicle |
+| **Phase 6: gameplay** | the career: a contract company, workshops, licences, the airport blackout | 54–92 | **1 to 2 weeks** | every mission playable start to end as the owner plays it; a career evening signed off |
+| **Phase 7: release** | the release build | 22–40 | **about 1 week** | the release criteria agreed with the owner |
+
+**The look and the sound (2026-12-22).** The agent-day column includes the owner's wish for the best-looking game
+([look and sound](roadmap/look-and-sound.md)): about 4–7 in Phase 1, 8–12 in Phase 2, 19–33 in Phase 3 and 11–15 after.
+The calendar column was not re-derived; Phase 3 is the one it lengthens.
 
 In short: **the Pickup slice in about five to twelve weeks (mid-January to early March 2027), release in about ten to
 twenty weeks (late February to late April 2027).** That is three to six times the first game's three weeks, which is the
@@ -78,7 +84,7 @@ A budget is never loosened to pass; only the owner changes one (`PLAN.md` §17.1
 
 Sizes are agent-days. Bold steps are on the critical path's dependency chain (section 4).
 
-**Phase 1** ([details](roadmap/phase-1.md)), one agent, about 105–215:
+**Phase 1** ([details](roadmap/phase-1.md)), one agent, about 109–222:
 - The gate: **1.01 physics throughput (10–30)**, **1.02 solver correctness: #48, #43, #44 (4–10)**, 1.03 networks to
   budget (2–5), 1.04 validation of the built core (3–5), **1.05 closing the gate (1–2)**.
 - 1c terrain: **1.06 hooks, `kn-limits`, full-state saves, the step schedule (2–4)**, 1.07 soil (1–3), 1.08 terrain
@@ -94,37 +100,38 @@ Sizes are agent-days. Bold steps are on the critical path's dependency chain (se
 - 1h weather: 1.30 synoptic and radiation (2–3), 1.31 precipitation and lightning (2–3), **1.32 lab, W1–W5 (2–4)**.
 - 1i the person: 1.33 body and balance (3–5), 1.34 motion and hands (2–4), 1.35 effort, crowds, camera (2–4), **1.36
   lab, P1–P5 (2–4)**.
+- Hold still ([details](roadmap/look-and-sound.md)): **1.43 the flicker test on every lab (2–3), 1.44 meshes that hold
+  still (2–4)**. Neither touches a core crate, so both can run beside any step above. Part of the phase's exit.
 - 1j LOD: 1.37 manager (1–3), 1.38 mechanical (2–4), 1.39 networks (2–4), 1.40 systems (2–4), **1.41 lab, L1–L5 and
   the whole-core gate (4–8)**, **1.42 the forge, contained faults, the contract (3–5)**.
 
-**Phase 2** ([details](roadmap/phase-2.md)), one agent, about 100–180:
-**2.01 the `view` group and UI system (2–4)**, 2.02 renderer budget spike (4–6), 2.03 flow-view spike (2–3), 2.04 Luau
-spike (3–5), **2.05 parts foundations (4–7)**, **2.06 builder core (4–7)**, **2.07 lines and routing (5–9)**, 2.08
-renderer core (5–9), 2.09 flow view's new pass (4–7), 2.10 design language close up (4–7), **2.11 body designer
-(7–12)**, **2.12 machine families (4–7)**, **2.13 the rest of the Phase 2 families (20–40)**, 2.14–2.16 computers C1–C3
-(9–17), 2.17–2.18 sound S0–S1 (7–12), 2.19 builder interface (3–5), 2.20 schematics (3–5), 2.21 kits (2–4), 2.22 world
-foundations (2–4), 2.23 validation (1–2), **2.24 scale and the Phase 2 gate (4–8)**.
+**Phase 2** ([details](roadmap/phase-2.md)), one agent, about 108–192: **2.01 the `view` group and UI system (2–4)**,
+2.02 renderer budget spike (4–6), 2.03 flow-view spike (2–3), 2.04 Luau spike (3–5), **2.05 parts foundations (4–7)**,
+**2.06 builder core (4–7)**, **2.07 lines and routing (5–9)**, 2.08 renderer core, in four parts a–d (8–14), 2.09 flow
+view's new pass (4–7), 2.10 design language close up (4–7), **2.11 body designer (7–12)**, **2.12 machine families
+(4–7)**, **2.13 the rest of the Phase 2 families (20–40)**, 2.14–2.16 computers C1–C3 (9–17), 2.17–2.18 sound S0–S1
+(7–12), 2.19 builder interface (3–5), 2.20 schematics (3–5), 2.21 kits (2–4), 2.22 world foundations (2–4), 2.23
+validation (1–2), **2.24 scale and the Phase 2 gate (4–8)**.
 
-**Phase 3** ([details](roadmap/phase-3.md)), one agent, about 95–160:
-3.01 GI spike (3–5), 3.02 engine sound (4–7), 3.03–3.07 computers C4–C8 (15–27), **3.08 landforms (3–5)**, **3.09
-roads and junctions (6–10)**, **3.10 buildings (5–8)**, 3.11 vegetation (4–7), **3.12 places and utilities (4–6)**,
-**3.13 the renderer's full look (12–20)**, 3.14 flow view's lenses and cutaways (4–7), 3.15 the slice's families (3–5),
-**3.16 the Pickup (4–7)**, 3.17 the game's screens (6–10), 3.18 one real contract (2–4), 3.19 on foot (3–5), 3.20
-versioned saves (3–5), 3.21 the world's sound (4–7), **3.22 the look pass (4–7)**, **3.23 the owner plays the Pickup
-(4–8)**.
+**Phase 3** ([details](roadmap/phase-3.md)), one agent, about 114–193: 3.01 GI spike (3–5), 3.02 engine sound (4–7),
+3.03–3.07 computers C4–C8 (15–27), **3.08 landforms (3–5)**, **3.09 roads and junctions (6–10)**, **3.10 buildings
+(5–8)**, 3.11 vegetation (4–7), **3.12 places and utilities (4–6)**, **3.13 the renderer's full look, in twelve parts
+a–l (29–50)**, 3.14 flow view's lenses and cutaways (4–7), 3.15 the slice's families (3–5), **3.16 the Pickup (4–7)**,
+3.17 the game's screens (6–10), 3.18 one real contract (2–4), 3.19 on foot (3–5), 3.20 versioned saves (3–5), 3.21 the
+world's sound, in four parts (5–9), **3.22 the look pass (4–7)**, **3.23 the owner plays the Pickup (4–8)**.
 
 **Phases 4 to 7** ([details](roadmap/phases-4-7.md)), two agents in two lanes:
-- Phase 4 (53–91): **4.01 the region bake and streaming**, 4.02 renderer at region scale, 4.03 weather's region, 4.04
+- Phase 4 (56–95): **4.01 the region bake and streaming**, 4.02 renderer at region scale, 4.03 weather's region, 4.04
   world sound, 4.05 the big map; **4.06 the living world**, 4.07 the rail network, 4.08 utilities and storms, 4.09
   deformation everywhere, 4.10 career needs, 4.11 the utilities lens; **4.12 the gate**.
-- Phase 5 (91–154): lane A **5.01 the crane**, 5.02 the excavator, 5.03 the tractor and implements, 5.04–5.08
+- Phase 5 (96–161): lane A **5.01 the crane**, 5.02 the excavator, 5.03 the tractor and implements, 5.04–5.08
   construction machines; lane B 5.09–5.11 gensets and compressor, **5.12 the 1 MW set**, 5.13 trailer, 5.14 SUV, 5.15
   sports car, 5.16 helicopter, 5.17 aircraft, 5.18 boat, 5.19 train; 5.20 machine sound, 5.21 contract measures;
   **5.22 the gate**.
-- Phase 6 (52–89): lane A **6.01 economy**, 6.02 workshops and licences, **6.03 special contracts and the airport
+- Phase 6 (54–92): lane A **6.01 economy**, 6.02 workshops and licences, **6.03 special contracts and the airport
   blackout**, 6.04 building in the career, 6.05 balance; lane B 6.06 screens, 6.07 photo, replays, fleet, 6.08 time,
   6.09 assists, 6.10 lessons, 6.11 mods, 6.12 families, 6.13 the score; **6.14 the gate**.
-- Phase 7 (21–39): 7.01 release families, 7.02 performance and stability, 7.03 accessibility, 7.04 sound polish, 7.05
+- Phase 7 (22–40): 7.01 release families, 7.02 performance and stability, 7.03 accessibility, 7.04 sound polish, 7.05
   stable formats, 7.06 the release build, **7.07 the release gate**.
 
 ---
@@ -132,7 +139,7 @@ versioned saves (3–5), 3.21 the world's sound (4–7), **3.22 the look pass (4
 ## 4. The critical path
 
 **Under the one-agent rule, Phases 1 to 3 are one serial queue:** their calendar is the sum of every step in them,
-about **300–555 agent-days**, whatever the dependencies. The dependency chain matters for two things: what a second
+about **331–607 agent-days**, whatever the dependencies. The dependency chain matters for two things: what a second
 agent could take off the queue, and the order inside it.
 
 **The longest dependency chain**, step by step:
@@ -174,6 +181,9 @@ within days.
 | **R14** | **The owner's time** for the sign-offs only they can give (look, sound, feel, the slice) | CP-4 to CP-16 | A wait at a gate stops the serial queue | Packets prepared ahead (beauty contact sheets, listening scenes); work continues on anything not blocked (`PLAN.md` §13.4) |
 | **R15** | **369 families to one design language** | 2.13, Phase 5 | Content throughput, and quality held family by family | Shared generators and style rules; design sheets and reference boards written ahead (section 6) |
 | **R16** | **The commissioned score** has a lead time and costs money | 6.13 | An outward-facing spend, the owner's decision | Checkpoint CP-14 by mid Phase 5 |
+| **R17** | **Flicker and misplaced meshes return**, as in the first game, whose detector came last and left 11 faults | every visual step | It is what put the owner off the first game most | The flicker test before the renderer (1.43), exact at rest; 23 rules with a check each (`look-stability.md`); no visual step lands with a fault; the whole sweep of conditions at 3.13l |
+| **R18** | **The new look does not fit the base M4**: god rays, shore, living foam, bone wind, order-independent smoke | 3.13 | The frame was already tight | Measured as stand-ins at 2.02a before they are built; each has a smaller form or an Ultra-only place written down |
+| **R19** | **Synthesised sound falls short of recordings** for some families; public listening tests show it for thunder | 3.02, 3.21 | The owner judges by ear | A bank of recorded grains ready from 2.18a; a family that fails twice gets grains |
 
 ### The spikes
 
@@ -189,6 +199,7 @@ CP-2, and only between gate rounds, one heavy build at a time.
 | SP-4 Metal ray-query probe | as soon as CP-2 allows | 1 day | whether DDGI with ray queries is viable, months before 2.02 |
 | SP-5 Luau C0 | as soon as CP-2 allows, else 2.04 | 3–5 days | per-VM memory, cycle cost, build time; go or no-go |
 | SP-6 generation throughput | in 2.05 | 1–2 days | the 100,000-part cost model before the builder rests on it |
+| SP-7 path-traced ruler | in 2.02b | 2–3 days | whether Bevy's Solari on the M4 can be our reference picture and photo mode's best quality; whether MetalFX's denoiser and made frames work there |
 
 ---
 
@@ -256,8 +267,8 @@ anything not blocked while one waits (`PLAN.md` §13.4).
 | **CP-7** | Phase 2 gate (2.24) | BS-02, BS-07, BS-10, BS-11 beside references; the lineup and turntable; the body lab; the hand-built pickup | **engine checkpoint 2**; that Phase 3 may start |
 | **CP-8** | 3.01 | the workshop and street with DDGI against the path-traced reference | **engine checkpoint 3, the lighting test** |
 | **CP-9** | 3.02 | listening gate L1: engines and systems benches beside CC0 references | the engines' sound |
-| **CP-10** | 3.22 | the world's beauty shots of the slice | the world's look |
-| **CP-11** | Phase 3 gate (3.23) | the Pickup slice, played; all twelve beauty shots; listening gate L2 | **engine checkpoint 4**: sign-off of feel, sound, interface, loading, first hour and look; a time-boxed Unreal test only if the look is rejected after one round of fixes (`PLAN.md` §25) |
+| **CP-10** | 3.22 | the world's beauty shots of the slice, and every part's score (`look.md` §1) | the world's look |
+| **CP-11** | Phase 3 gate (3.23) | the Pickup slice, played; the sixteen beauty shots due by then; the clean flicker sweep; listening gate L2 | **engine checkpoint 4**: sign-off of feel, sound, interface, loading, first hour and look; a time-boxed Unreal test only if the look is rejected after one round of fixes (`PLAN.md` §25) |
 | **CP-12** | Phase 4 gate (4.12) | an edge-to-edge drive; storms and outages; the region's beauty shots | that Phase 5 may start |
 | **CP-13** | each Phase 5 ready-built, and its gate (5.22) | the machine, driven; listening gate L3 | that it plays like its real counterpart |
 | **CP-14** | by the middle of Phase 5 | the score's brief and its cost | whether and with whom to commission the original score (spending money) |

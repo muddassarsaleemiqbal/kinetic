@@ -345,6 +345,7 @@ No golden audio files (R7): tests never compare against a stored rendering.
 | R16 | Driving through a tunnel; a voice and a compressor in a steel shed | Decay times, slapback |
 | R17 | Builder: placing steel, aluminium, rubber and timber parts; the interface family | Owner's style judgement |
 | R18 | S-M1, the 50-machine site | Clarity measures, budgets |
+| S1–S7 | A crane at its limit, a timber beam, a shed collapse, a crossing gust, a harbour at night, a hammer near and far, the moor after the engine stops | [`sound-direction.md`](sound-direction.md) §5 |
 
 ### 5.5 The owner's listening sign-off
 

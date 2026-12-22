@@ -7,6 +7,8 @@ shimmer, digging dust, fire, FFT ocean/rivers/wakes/underwater, and the showpiec
 [`air-water-hydro.md`](air-water-hydro.md), [`machines-engines.md`](machines-engines.md), [`terrain.md`](terrain.md), and
 [`damage-wear-impacts.md`](damage-wear-impacts.md)).
 
+**How it should look, what is added and when it is good enough:** [`look-sky-water.md`](look-sky-water.md) and [`look-machines-people.md`](look-machines-people.md) §3.
+
 **Clean-room rule:** Every cloud scattering phase function, froxel integrator, ocean wave spectrum, turbulence noise, and
 visualisation shader comes from public SIGGRAPH, EGSR, GDC, and ocean-engineering literature. Nothing is copied from any
 other game.

@@ -11,10 +11,13 @@ agent's pace, not twice.
 
 | Phase | Lane A | Lane B | Agent-days | Calendar at two lanes |
 | --- | --- | --- | ---: | ---: |
-| 4. World at scale | the region, its look and sound, the map | the living world: traffic, rail, utilities, storms | 53–91 | 1.5–2.5 months |
-| 5. Breadth | ground machines | power sets, road, air, water and rail | 91–154 | 2–4 months |
-| 6. Gameplay | the career and its economy | play, tools and mods | 52–89 | 1.5–2.5 months |
-| 7. Release | performance and stability | accessibility, polish and the release build | 21–39 | 1–2 months |
+| 4. World at scale | the region, its look and sound, the map | the living world: traffic, rail, utilities, storms | 56–95 | 1.5–2.5 months |
+| 5. Breadth | ground machines | power sets, road, air, water and rail | 96–161 | 2–4 months |
+| 6. Gameplay | the career and its economy | play, tools and mods | 54–92 | 1.5–2.5 months |
+| 7. Release | performance and stability | accessibility, polish and the release build | 22–40 | 1–2 months |
+
+**The look and the sound** add lettered parts to 4.02, 4.04, 5.17, 5.18, 5.20, 6.07 and 7.03:
+[`look-and-sound.md`](look-and-sound.md) §5.
 
 ---
 

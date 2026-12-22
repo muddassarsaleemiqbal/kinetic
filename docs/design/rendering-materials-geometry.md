@@ -6,6 +6,8 @@ procedural geometry, meshlet/cluster culling, damage deformation, terrain/roads,
 [`terrain.md`](terrain.md), [`damage-wear-impacts.md`](damage-wear-impacts.md), [`weather.md`](weather.md),
 [`person.md`](person.md), [`lod-systems.md`](lod-systems.md), and `docs/design/world*.md`).
 
+**How it should look, what is added and when it is good enough:** [`look-machines-people.md`](look-machines-people.md) and [`look-land.md`](look-land.md).
+
 **Clean-room rule:** Every BRDF, layering operator, mesh simplification metric, cluster-culling algorithm, and
 deformation kernel comes from public SIGGRAPH, HPG, GDC, and academic sources. Nothing is copied from any other game.
 

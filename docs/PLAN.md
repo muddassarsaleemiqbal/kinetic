@@ -113,6 +113,9 @@ Parts are axis-aligned boxes on a 5 cm grid with 24 orientations.
 - **What it was:** a custom Metal renderer (`kn-metal`, the audited `unsafe` boundary), built from nothing.
 - **What it cost:** a long glitch campaign (ADR 0256-0273) for shimmer, popping and softness that mature engines
   solved years ago.
+- **What it left:** flickering and misplaced meshes, the thing that put the owner off the first game most (owner,
+  2026-12-21). The detector came in its last days; 11 faults were still open in 202 views. The causes, with their
+  measurements, and the rules that prevent each are in `docs/design/look-stability.md`.
 
 ### 1.9 The world was code
 
@@ -553,7 +556,8 @@ The first game's ready-builts are the catalogue's checklist: each must be builda
   - night lighting from real lamps on their circuits;
   - GPU-driven, instanced drawing.
 - **Quality checks:**
-  - still-shot and motion-glitch detection from the first game (it worked);
+  - still-shot and motion-glitch detection, by the first game's method. There it found the faults but came too late to
+    fix them all, so here it is built **before** the renderer and run on every lab (21.7);
   - a temporal anti-aliasing softness test;
   - reference-photo review;
   - all run by hand when the renderer changes, not on every merge.
@@ -1878,6 +1882,31 @@ fleet of engines working at once.
   slice. The beauty bar is part of Phase 3's exit, signed off by the owner.
 - **Phase 4 and later:** the same bar across the whole 128 km region.
 - **The order holds:** the renderer starts only after the core is solid (section 17).
+- **The steps**, part by part with their checks: `docs/roadmap/look-and-sound.md`.
+
+### 21.7 The best-looking game, and meshes that never flicker (owner, 2026-12-21)
+
+The owner's words: "the graphics of game, the sound design i want it to be the best looking game graphically, with sea
+water phyiscs, sky, sun clouds, god days, terrain, basically everyingh + really extremely good looking each part
+thoughtfully design + other things as well add these to plan as well". And: "the previous game biggest thing that put me
+off was meshes acting wierd and we were not able to fix it properly", "they flciekred".
+
+- **Steadiness comes first.** No flicker, no pops, no mesh out of its place, at any distance, hour, weather or quality
+  setting. `docs/design/look-stability.md` gives 23 rules, each with the check that catches a breach and the step that
+  builds the check. The flicker test compares consecutive frames of a held scene and of a slow camera move, on every
+  lab. It is built now (roadmap 1.43 and 1.44), before any visual work, and a visual change that fails it does not
+  land.
+- **Every part is designed for how it looks**, not only for how it is drawn: sky, sun, moon, stars, clouds, god rays,
+  weather, sea, shore, rivers, under water, ground, mud and tracks, plants, roads, town, machines, paint, glass, dirt,
+  damage, people, smoke, fire, sparks, light, night, colour, cameras, replays and interface. Each has its look, its
+  method, what in the simulation drives it, its cost and a test of "good enough" (`docs/design/look.md` and its
+  parts).
+- **Measured, not claimed.** Every part is scored from 0 to 4 against the reference games at each gate, and shown to
+  the owner with its score. Targets and honest limits are in `look.md` section 1. The base M4 at 60 fps stays the
+  promise; the photographic look is Ultra and photo mode (3.5).
+- **Sound gets the same care:** `docs/design/sound-direction.md`.
+- **Assets** come from our own generators first, then free sources with recorded licences; anything that costs money is
+  the owner's choice (`docs/design/assets.md`).
 
 ---
 
@@ -1910,6 +1939,8 @@ The first game's sound was checked only against numbers (1.15). This time it is 
   - a mix that keeps important sounds clear (warnings, the engine you drive) without being loud.
 - **The bar:** reference comparisons by measure, plus **listening tests:** rendered clips of each machine and scene
   for the owner, played next to real recordings, at each phase gate.
+- **What each thing should sound like**, part by part, including structures that creak before they fail, and the
+  fallback where synthesis sounds thin: `docs/design/sound-direction.md` (2026-12-22).
 
 ### 22.2 A clean, premium interface
 

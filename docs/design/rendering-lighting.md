@@ -5,6 +5,8 @@ Domain specification for Kinetic's physically based lighting pipeline (`kn-rende
 [`weather-radiation.md`](weather-radiation.md), [`weather.md`](weather.md), `crates/kn-net-dc/src/lamp.rs`, and
 `docs/catalogue/lighting.md`).
 
+**How it should look, what is added and when it is good enough:** [`look-light-camera.md`](look-light-camera.md) and [`look-sky-water.md`](look-sky-water.md) §1.
+
 **Clean-room rule:** Every sky scattering integral, GI probe update, shadow filter, area-light LUT, and photometric lamp
 model below comes from published SIGGRAPH, EGSR, HPG, GDC, CIE, and UN ECE standards. Nothing is derived from any other
 game.

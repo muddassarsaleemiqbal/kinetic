@@ -19,6 +19,10 @@ To keep every document focused and under 900 lines, the parts live alongside thi
 | **[`sound-space-mix.md`](sound-space-mix.md)** | Space, propagation and mix | Retarded-time Doppler and delay; ISO 9613-1 air absorption and ISO 9613-2 ground and barriers; occlusion and Maekawa/UTD diffraction on acoustic proxies; cab transmission loss by mass law and leaks, structure-borne boom from mount forces; geometry-aware reverb (image-source early reflections + Jot FDN late field from ray-traced decay); third-order Ambisonics with SADIE II binaural and AllRAD speaker decoding; physical levels in pascals, an adaptive loudness window, audibility-ranked voices, EBU R128 targets |
 | **[`sound-runtime.md`](sound-runtime.md)** | Runtime, feel, tests and gates | Real-time render thread with lock-free rings, no allocation or locks in the callback; budgets, voice tiers and memory; sound LOD on `lod.md`; deterministic offline render and the silent path; haptics, premium UI sounds and accessibility; the agent player's ears; automated checks; reference scenes, measures and the owner's listening sign-off |
 
+**What each thing should sound like**, part by part, the additions this suite lacked (structures that creak under load,
+cooling metal, designed silence) and the plan for families where synthesis falls short are in
+[`sound-direction.md`](sound-direction.md) (2026-12-22, `PLAN.md` §21.7).
+
 **Hardware target:** Apple M4 Mac mini (4 performance + 6 efficiency cores, 16 GB), 60 fps, simulation at 240 Hz,
 audio at **48 kHz** in **128-sample blocks** (2.67 ms). Output to the Mac's built-in speaker, stereo speakers or
 headphones; surround layouts supported by the same decoder.
@@ -284,7 +288,9 @@ Sound is not part of the simulation core (`PLAN.md` §17.6) and starts after the
 5. **Reverb as image-source early reflections plus a 16-line Jot FDN**, its decay set per octave by ray-traced
    estimates over acoustic proxies; convolution only for small fixed filters.
 6. **Synthesis carries all state-dependent character; v1 ships no recordings.** Recorded texture layers are added only
-   where a listening gate finds synthesis thin, and only from our own or licensed recordings (§9.2, question 2).
+   where a listening gate finds synthesis thin, and only from our own or licensed recordings (§9.2, question 2). The
+   bank for them is ready from step 2.18a, a family that fails its gate twice gets them, and thunder starts with them
+   (`sound-direction.md` §2).
 7. **Procedural birds and insects first** (`sound-world.md` §6), recordings only where a listening gate asks for them.
 8. **Two render workers with fixed partitions**, deterministic summing order, rather than a work-stealing pool.
 9. **Agent hearing is an output capture**, like a screenshot, never a state read (`sound-runtime.md` §4).

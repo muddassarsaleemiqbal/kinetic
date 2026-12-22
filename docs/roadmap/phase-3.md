@@ -11,7 +11,7 @@ Unreal test happens only if the owner rejects the look after one round of fixes.
 **From the Pickup slice on, formats are versioned** (`PLAN.md` §13.1): saves and vehicle files are upgraded
 automatically (3.20). Before it, everything changes freely.
 
-**Still one implementation agent.** Phase 3 total: **about 95–160 agent-days** (3 to 5.5 months), plus the owner's
+**Still one implementation agent.** Phase 3 total: **about 114–193 agent-days** (3 to 5.5 months), plus the owner's
 review time at four sign-offs.
 
 **A choice this roadmap makes:** `computers.md` puts all of C0–C8 in Phase 2. The Phase 2 exit needs only a controller
@@ -119,8 +119,13 @@ slice needs them. That moves about 15–30 agent-days off the Phase 2 path witho
   (`kn-render-atmosphere`); the FFT ocean, rivers and underwater (`kn-render-water`); the terrain atlas, roads,
   vegetation and people (`kn-render-geometry`); meshlets for dense static world; weather's look within its 3.05 ms
   share (`consistency.md` §3.3).
-- **Done when:** every pass within `rendering.md` §3.4; the still and motion checks green on the slice.
-- **Size:** XL, **12–20 agent-days**: the largest single build step after the gate.
+- **In twelve parts, 3.13a to l**, each with its look, checks and order in [`look-and-sound.md`](look-and-sound.md)
+  §4: bounced light; sky and clouds; fog and god rays; water; ground; plants; roads and town; people; weather on
+  things; smoke to debris; night and colour; the whole sweep.
+- **Done when:** every pass within `rendering.md` §3.4; every part at its slice target (`look.md` §1); **3.13l's sweep
+  of every view, hour, weather and tier has no fault, twice in a row**.
+- **Size:** XL, **29–50 agent-days**: the largest single build step after the gate. The first edition's 12–20 covered
+  the techniques only.
 - **Owner can try:** the slice at dawn, noon, dusk and night, in rain, fog and snow.
 
 ### 3.14 [flow view F3] Every lens, cutaways and energy tracing
@@ -186,8 +191,10 @@ slice needs them. That moves about 15–30 agent-days off the Phase 2 path witho
 - **Builds:** tyres by surface, wind, rain and thunder at true delay, birds and insects by biome and hour, the town and
   its traffic, reverb from real geometry, the mix and loudness window, haptics, sound LOD; the in-world ambient score
   layer's hooks (the score itself is commissioned, checkpoint CP-14).
+- **In four parts, 3.21a to d** ([`look-and-sound.md`](look-and-sound.md) §4): weather and water; living places; mix and
+  quiet; structure that talks. Its aim part by part is `sound-direction.md`.
 - **Done when:** SND-07, 08, 19 pass; S-M1 at the slice's size within budget; listening gate **L2**, the owner's
-  sound sign-off for the slice. **Size:** L, **4–7 agent-days**.
+  sound sign-off for the slice. **Size:** L, **5–9 agent-days**.
 - **Owner can try:** drive the slice with sound on, through rain and into town.
 
 ### 3.22 [world W6] The look pass, and streaming in the slice
@@ -198,10 +205,10 @@ slice needs them. That moves about 15–30 agent-days off the Phase 2 path witho
 
 ### 3.23 The Phase 3 gate: the owner plays the Pickup
 
-- **Builds:** 100 vehicles in the overlay with every budget held; all twelve beauty shots through `kn-visual-check`
-  at ≤ 14.0 ms GPU and < 6 GB; the agent player's full slice runs (build the Pickup from scratch, start it, drive the
-  route, refuel, repair, finish the job) and its free exploration.
-- **Done when:** zero open issues on every label; checkpoint **CP-11**: the owner plays the slice and signs off its feel,
-  sound, interface, loading times, first hour and look (the fourth engine checkpoint).
+- **Builds:** 100 vehicles in the overlay with every budget held; the twelve beauty shots and BS-13, 16, 17 and 18
+  (`look.md` §6) through `kn-visual-check` at ≤ 14.0 ms GPU and < 6 GB; the agent player's full slice runs (build the
+  Pickup from scratch, start it, drive the route, refuel, repair, finish the job) and its free exploration.
+- **Done when:** zero open issues on every label; checkpoint **CP-11**: the owner plays the slice and signs off its
+  feel, sound, interface, loading times, first hour and look (the fourth engine checkpoint).
 - **Size:** L, **4–8 agent-days**, plus the owner's review and one round of fixes.
 - **Owner can try:** the whole slice.
