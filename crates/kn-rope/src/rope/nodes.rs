@@ -40,6 +40,9 @@
 //! stays, so a span hanging still never loses its nodes; a plumb span, or one straightened, loses them as soon as
 //! the lift is paid for.
 //!
+//! **A node pulled too tight.** Pulled by `T` over spans `l₁` and `l₂` a node of mass `m` swings across them at `ω² = T (1/l₁ + 1/l₂) / m`, which the rows, laid along the spans where
+//! they stood, take a step late. A snatch on a light rope passes what a step resolves, `h ω = 1`, while the rope still whips, and no test above lets the node go: the node
+//! flew off at kilometres a second (fuzz seed 1000000322). There the rope is as good as straight and its waves too fast to see, so the node goes, its motion with it.//!
 //! **A node hauled into an end.** A drum winding in a noded span shortens the span from the drum to its first node.
 //! At [`FORCED_FREE`] that node is merged into its neighbours whatever the energy, as the span could not shorten past
 //! its floor (`SHORTEST`) and the drum would stall: its share on the drum's side then hangs there as a span's weight
@@ -241,6 +244,7 @@ impl<B: Copy> Rope<B> {
             slip: 0,
             ratio: 1.0,
             wrap: 0.0,
+            turned: None,
             lift: 0.0,
             off: false,
         };
@@ -289,6 +293,17 @@ impl<B: Copy> Rope<B> {
         let Some((before, after)) = self.neighbours(i).filter(|_| self.is_mass(i)) else { return false };
         let short = |k: usize| self.segments.get(k).is_some_and(|s| s.free < FORCED_FREE);
         (!self.is_mass(before) && short(before)) || (!self.is_mass(after) && short(i))
+    }
+
+    /// Whether mass node `i` is pulled so tight that it would swing past what a substep of `h` seconds resolves (see the module).
+    #[must_use]
+    pub fn too_tight(&self, i: usize, h: f64) -> bool {
+        let Some(p) = self.arriving(i).filter(|_| self.is_mass(i)) else { return false };
+        let pull = |k: usize| {
+            let s = self.segments.get(k).copied().unwrap_or_default();
+            kn_math::det::max(s.tension(), 0.0) / kn_math::det::max(s.span.length(), FORCED_FREE)
+        };
+        (pull(p) + pull(i)) * h * h > self.node_mass(i)
     }
 
     /// The sag ratio of the span mass node `i`'s two spans would make merged, read from their ends as last read and

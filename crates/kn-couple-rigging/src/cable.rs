@@ -162,6 +162,15 @@ impl Cable {
         self.used.iter_mut().for_each(|u| *u += share);
     }
 
+    /// Takes `share` of the bends that are left to the piece `from_end` of the rope from its end: crushed on its drum, or drawn into a kink.
+    pub fn hurt(&mut self, from_end: Meters, share: f64) {
+        let at = piece(from_end.value());
+        self.used.resize(self.used.len().max(at + 1), 0.0);
+        if let Some(used) = self.used.get_mut(at) {
+            *used += det::max(1.0 - *used, 0.0) * share;
+        }
+    }
+
     /// After a step of the world: bends what has run over its sheaves, and parts it if a span pulls harder than it bears. The ends of a parted rope are two bodies
     /// of it, flying.
     pub fn step(&mut self, world: &mut World) -> Option<Parted> {

@@ -21,6 +21,7 @@
 //! - **Lashed:** three crates on a deck that tips, two of them strapped ([`super::lashed`]).
 //! - **Rigged:** shackles, a hook and wire slings pulled until they give ([`super::rigged`]).
 //! - **Parting:** wire and nylon ropes drawn until they part and whip back ([`super::parting`]).
+//! - **Wound:** two winches, one of whose ropes was put on slack ([`super::wound`]).
 //!
 //! The first four specimens stand in the world to be seen; their response is read, not drawn.
 
@@ -37,6 +38,7 @@ use super::lashed::{Lashed, Tipped};
 use super::parting::{Parting, Whipped};
 use super::rigged::{Pulled, Rigged};
 use super::sections::{Sectioned, Sections};
+use super::wound::{Winches, Wound};
 
 /// A frame, s.
 const FRAME: f64 = 1.0 / 60.0;
@@ -78,6 +80,8 @@ pub enum Station {
     Rigged,
     /// Ropes drawn until they part.
     Parting,
+    /// Two winches, one wound slack.
+    Wound,
 }
 
 impl Station {
@@ -97,7 +101,8 @@ impl Station {
             Self::Sections => Self::Lashed,
             Self::Lashed => Self::Rigged,
             Self::Rigged => Self::Parting,
-            Self::Parting => Self::Bend,
+            Self::Parting => Self::Wound,
+            Self::Wound => Self::Bend,
         }
     }
 }
@@ -165,6 +170,8 @@ pub enum Gauge {
     Rigged(Pulled),
     /// The ropes.
     Parting(Whipped),
+    /// The winches.
+    Wound(Wound),
 }
 
 /// One station's specimen and where its test stands.
@@ -182,6 +189,7 @@ enum Test {
     Lashed(Box<Lashed>),
     Rigged(Box<Rigged>),
     Parting(Box<Parting>),
+    Wound(Box<Winches>),
 }
 
 /// The testing machine.
@@ -252,6 +260,7 @@ impl Test {
             Station::Sections => Sections::new().map_or(weld, |beams| Self::Sections(Box::new(beams))),
             Station::Lashed => Lashed::new().map_or(weld, |deck| Self::Lashed(Box::new(deck))),
             Station::Rigged => Rigged::new().map_or(weld, |gear| Self::Rigged(Box::new(gear))),
+            Station::Wound => Winches::new().map_or(weld, |two| Self::Wound(Box::new(two))),
             Station::Parting => Parting::new().map_or(weld, |ropes| Self::Parting(Box::new(ropes))),
             Station::Skin => DoorSkin::new().map_or(weld, |skin| Self::Skin(Box::new(skin))),
             Station::Door => CarDoor::new().map_or(weld, |door| Self::Door(Box::new(door))),
@@ -309,6 +318,7 @@ impl Test {
             Self::Lashed(deck) => deck.frame(),
             Self::Rigged(gear) => gear.frame(),
             Self::Parting(ropes) => ropes.frame(),
+            Self::Wound(two) => two.frame(),
         }
     }
 
@@ -345,6 +355,7 @@ impl Test {
             Self::Lashed(deck) => Gauge::Lashed(deck.standing()),
             Self::Rigged(gear) => Gauge::Rigged(gear.standing()),
             Self::Parting(ropes) => Gauge::Parting(ropes.standing()),
+            Self::Wound(two) => Gauge::Wound(two.standing()),
         }
     }
 }
@@ -393,6 +404,7 @@ impl TestingMachine {
             Test::Lashed(deck) => deck.world(),
             Test::Rigged(gear) => gear.world(),
             Test::Parting(ropes) => ropes.world(),
+            Test::Wound(two) => two.world(),
             _ => &self.world,
         }
     }
@@ -407,6 +419,7 @@ impl TestingMachine {
             Test::Lashed(deck) => deck.parts(),
             Test::Rigged(gear) => gear.parts(),
             Test::Parting(ropes) => ropes.parts(),
+            Test::Wound(two) => two.parts(),
             _ => Vec::new(),
         }
     }

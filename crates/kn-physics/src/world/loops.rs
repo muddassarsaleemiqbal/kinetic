@@ -108,6 +108,43 @@ impl World {
             .collect()
     }
 
+    /// The weight each rope is designed for, N, and the joints it swings by an end made fast to a link: a hook's, or a drum's once its last turn is off and the rope hangs by its end. That is a pull at a lever as
+    /// a loop joint's is: a 0.5 kg barrel of 25 mm with 358 kg on its rope's end swings at 1,500 rad/s, and was flung at 325 m/s (fuzz seed 1000001033). A rope on a rim pulls at a point that stays where it is as
+    /// the rim turns, and swings nothing. The weight is the heavier of what its two ends' links carry, or what the rope pulls with where that is more: a
+    /// drum that ran its rope out at 18 m/s was pulled up by it with eight times its load, and flung (fuzz seed
+    /// 1000003865).
+    fn rope_design_forces(&self) -> Vec<(f64, [TreePath; 2])> {
+        let mut out = Vec::new();
+        let pull = |s: Option<&kn_rope::Segment>| s.map_or(0.0, kn_rope::Segment::tension);
+        for r in self.ropes.iter().filter(|r| !r.segments.is_empty()) {
+            let (Some(first), Some(last)) = (r.nodes.first(), r.nodes.last()) else { continue };
+            let fast = |n: &kn_rope::Node<usize>| if let kn_rope::Place::Point(at) = n.place { Some(at) } else { None };
+            let start = fast(first).or_else(|| r.clamp.map(|c| c.at));
+            let mass = |body: usize| match self.bodies.get(body).map(|b| b.place) {
+                Some(Place::Link { tree, link }) => {
+                    self.trees.get(tree).map_or(0.0, |t| subtree_masses(t).get(link).copied().unwrap_or(0.0))
+                }
+                _ => 0.0,
+            };
+            let weight = self.settings.gravity.length() * kn_math::det::max(mass(first.body), mass(last.body));
+            let pulls = kn_math::det::max(pull(r.segments.first()), pull(r.segments.last()));
+            let weight = kn_math::det::max(weight, pulls);
+            let paths = [
+                start.and_then(|at| self.swing_path(first.body, at)),
+                fast(last).and_then(|at| self.swing_path(last.body, at)),
+            ];
+            let paths = match paths {
+                [Some((ta, a)), Some((tb, b))] if ta == tb => {
+                    let (a, b) = below_common(&a, &b);
+                    [Some((ta, a)), Some((tb, b))]
+                }
+                other => other,
+            };
+            out.push((weight, paths));
+        }
+        out
+    }
+
     /// Whether bodies `a` and `b` are already one rigid body (`kn-articulation`, `Tree::rigidly_joined`).
     pub(crate) fn rigidly_joined(&self, a: usize, b: usize) -> bool {
         let place = |body: usize| match self.bodies.get(body).map(|x| x.place) {
@@ -163,7 +200,7 @@ impl World {
         let forces = kn_body::profile::phase("loops.forces", || self.loop_design_forces(&shares.1));
         self.loop_shares = Some(shares);
         let mut stiffness: BTreeMap<(usize, usize), f64> = BTreeMap::new();
-        for (force, paths) in forces {
+        for (force, paths) in forces.into_iter().chain(self.rope_design_forces()) {
             if !(force.is_finite() && force > 0.0) {
                 continue;
             }

@@ -1,6 +1,6 @@
 use super::super::{REGULARISE, Terms, active_set};
 use super::Reduced;
-use crate::rows::{Kind, NO_FAST, Owner, Row, Side};
+use crate::rows::{Kind, NO_FAST, Owner, Row, Side, Slid};
 
 fn row(kind: Kind) -> Row {
     Row {
@@ -52,7 +52,11 @@ fn a_reduced_block_with_dependent_rows_across_its_parts_gives_the_whole_blocks_a
     let a = [1.0, 0.0, 1.0, 0.0, 1.0, -1.0, 1.0, -1.0, 2.0];
     let free = [1.0, 1.0, 2.0];
     for max in [2.0, 0.25] {
-        let rows = [row(Kind::Bounded { max }), row(Kind::Bounded { max }), row(Kind::Equality)];
+        let rows = [
+            row(Kind::Bounded { max, slid: Slid::No }),
+            row(Kind::Bounded { max, slid: Slid::No }),
+            row(Kind::Equality),
+        ];
         let terms = [
             Terms { r: 1.0, lo: -max, hi: max, soft: 0.0 },
             Terms { r: 0.0, lo: -max, hi: max, soft: 0.0 },
@@ -78,7 +82,7 @@ fn a_reduced_block_with_dependent_rows_across_its_parts_gives_the_whole_blocks_a
 fn a_reduced_block_with_rows_dependent_among_its_others_keeps_its_reduction() {
     let a = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0];
     let free = [1.0, 1.0, 2.0];
-    let rows = [row(Kind::Bounded { max: 0.25 }), row(Kind::Limit), row(Kind::Equality)];
+    let rows = [row(Kind::Bounded { max: 0.25, slid: Slid::No }), row(Kind::Limit), row(Kind::Equality)];
     assert!(Reduced::new(&rows, &[0, 1, 2], &a, &free).is_some(), "no reduction");
     for (speed, gap) in [(-1.0, 0.0), (1.0, 0.0)] {
         let terms = [

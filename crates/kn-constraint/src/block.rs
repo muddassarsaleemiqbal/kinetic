@@ -8,7 +8,7 @@
 //! Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2).
 
 use super::dense::{SOFT, at, solve_symmetric};
-use super::rows::{CONTACT_DAMPING, Kind, Owner, Row, Side, contact_hertz, row_trees};
+use super::rows::{CONTACT_DAMPING, Kind, Owner, Row, Side, Slid, contact_hertz, row_trees};
 use crate::part::Part;
 use crate::solve::{Soft, speculative};
 use crate::view::View;
@@ -198,7 +198,10 @@ impl Part<'_> {
             Kind::Equality => rigid(v, f64::NEG_INFINITY, f64::INFINITY),
             // A hard stop: rigid, closing a gap at most to zero; an overlap is projected out (`Scene::project`).
             Kind::Limit => rigid(v + kn_math::det::max(self.stop_gap(row, relaxing), 0.0) / h, 0.0, f64::INFINITY),
-            Kind::Bounded { max } => rigid(v, -max, max),
+            Kind::Bounded { max, slid } => {
+                let most = if slid == Slid::Now && !relaxing { 0.5 * max } else { max };
+                rigid(v, -most, most)
+            }
             // A contact's normal on a lone body a rope holds: its soft step (`solve/contact.rs`) as a compliance, `γ =
             // A_ii i / m` with `m` and `i` its mass and impulse scales (the fixed point of Catto's update, `Δλ = −m (J v
             // + b) / A_ii − i λ`, is `J v + b + γ λ = 0`), here relative to its diagonal, which `solve_blocks` scales.
@@ -286,7 +289,7 @@ impl Part<'_> {
                         || row.kind == Kind::Limit
                             && (row.lambda > 0.0 || self.row_position(row).is_some_and(|p| p < 0.0))
                         || matches!(row.kind, Kind::Rope { reached: Some(_), .. })
-                        || matches!(row.kind, Kind::External { .. })
+                        || matches!(row.kind, Kind::External { .. } | Kind::Bounded { slid: Slid::Now, .. })
                         || is_tied(row)
                 });
                 if !stale {
@@ -301,80 +304,90 @@ impl Part<'_> {
                 );
                 kn_body::profile::count("blocks: solved rows", u64::try_from(n).unwrap_or(u64::MAX));
             }
-            let mut terms = kn_body::profile::phase("blk.terms", || self.block_terms(rows, block, h, relaxing));
-            let previous: Vec<f64> = block.rows.iter().map(|&i| rows.get(i).map_or(0.0, |r| r.lambda)).collect();
-            // With x the new impulses: w = r + A (x − previous) = (r − A previous) + M x, M = A regularised (not
-            // needed where the reduction solves the block).
-            let ties = self.ties(rows, block, &previous);
-            self.free_ties(rows, block, (&ties, &mut terms), h);
-            // The full matrix, for the active-set solve where the reduction does not solve the block and for a sliding
-            // pair's residual (`series::within_ellipses`) in every block.
-            let mut m = block.a.clone();
-            // A compliant coupling's compliance across its rows (none where the block has none, and then the reduction
-            // may solve it: `Reduced::new`), and its rows marked soft for the dense solves (`dense.rs`, `SOFT`).
-            let across = self.compliance_across(rows, block, h);
-            let alone: std::borrow::Cow<'_, [f64]> = if across.soft.is_empty() {
-                std::borrow::Cow::Borrowed(&block.free)
-            } else {
-                let mut alone = block.free.clone();
-                for &k in &across.soft {
-                    if let Some(slot) = alone.get_mut(k) {
-                        *slot = SOFT;
-                    }
-                }
-                std::borrow::Cow::Owned(alone)
-            };
-            for &(i, k, g) in &across.pairs {
-                if let Some(slot) = m.get_mut(i * n + k) {
-                    *slot += g;
-                }
+            let mut x = self.block_answer(rows, block, h, relaxing);
+            if !relaxing && start_slipping(rows, block, &x) {
+                x = self.block_answer(rows, block, h, relaxing);
             }
-            let mut base = vec![0.0; n];
-            for (i, a_row) in block.a.chunks_exact(n.max(1)).enumerate() {
-                let t = terms.get(i).copied();
-                let diag = a_row.get(i).copied().unwrap_or(0.0);
-                if let Some(slot) = m.get_mut(i * n + i) {
-                    *slot += diag.abs() * REGULARISE + t.map_or(0.0, |t| t.soft);
-                }
-                let ap: f64 = a_row.iter().zip(&previous).map(|(x, y)| x * y).sum();
-                if let Some(slot) = base.get_mut(i) {
-                    *slot = t.map_or(0.0, |t| t.r) - ap;
-                }
-            }
-            // Its paired series rows each within their friction ellipse (`series.rs`); a block with none is solved once.
-            let pairs = crate::series::pairs(rows, &block.rows);
-            let diag: Vec<f64> = (0..n).map(|i| m.get(i * n + i).copied().unwrap_or(0.0)).collect();
-            let couples = coulomb::couples(rows, &block.rows, relaxing);
-            // A large block is solved again from the answer it last had, a change or two away as its pairs' forces and
-            // its caps move, where the substep's start can be thirty (`LARGE`).
-            let mut last = previous.clone();
-            let x = kn_body::profile::phase("blk.dense", || {
-                coulomb::solve(&terms, &couples, (&previous, h), |terms| {
-                    crate::series::within_ellipses(
-                        terms,
-                        &pairs,
-                        |terms| {
-                            if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
-                                r.solve(&block.a, &base, (terms, &alone), &previous)
-                            } else if ties.is_empty() {
-                                let x = active_set(&m, &base, (terms, &alone), &last, n);
-                                if n >= LARGE {
-                                    last.clone_from(&x);
-                                }
-                                x
-                            } else {
-                                let tied = tie::tied(&m, &base, (terms, &alone), &previous, n, &ties);
-                                tie::record_slides(rows, block, (&m, &base), &tied, &ties);
-                                tied.x
-                            }
-                        },
-                        (|x: &[f64]| residual(&m, &base, n, x), &diag),
-                    )
-                })
-            });
             changed = kn_math::det::max(changed, self.apply_block(rows, block, &x, touched.as_deref_mut()));
         }
         changed
+    }
+
+    /// A block's exact answer: its rows' new impulses.
+    fn block_answer(&mut self, rows: &mut [Row], block: &Block, h: f64, relaxing: bool) -> Vec<f64> {
+        let n = block.rows.len();
+        let mut terms = kn_body::profile::phase("blk.terms", || self.block_terms(rows, block, h, relaxing));
+        let previous: Vec<f64> = block.rows.iter().map(|&i| rows.get(i).map_or(0.0, |r| r.lambda)).collect();
+        // With x the new impulses: w = r + A (x − previous) = (r − A previous) + M x, M = A regularised (not
+        // needed where the reduction solves the block).
+        let ties = self.ties(rows, block, &previous);
+        self.free_ties(rows, block, (&ties, &mut terms), h);
+        // The full matrix, for the active-set solve where the reduction does not solve the block and for a sliding
+        // pair's residual (`series::within_ellipses`) in every block.
+        let mut m = block.a.clone();
+        // A compliant coupling's compliance across its rows (none where the block has none, and then the reduction
+        // may solve it: `Reduced::new`), and its rows marked soft for the dense solves (`dense.rs`, `SOFT`).
+        let across = self.compliance_across(rows, block, h);
+        let alone: std::borrow::Cow<'_, [f64]> = if across.soft.is_empty() {
+            std::borrow::Cow::Borrowed(&block.free)
+        } else {
+            let mut alone = block.free.clone();
+            for &k in &across.soft {
+                if let Some(slot) = alone.get_mut(k) {
+                    *slot = SOFT;
+                }
+            }
+            std::borrow::Cow::Owned(alone)
+        };
+        for &(i, k, g) in &across.pairs {
+            if let Some(slot) = m.get_mut(i * n + k) {
+                *slot += g;
+            }
+        }
+        let mut base = vec![0.0; n];
+        for (i, a_row) in block.a.chunks_exact(n.max(1)).enumerate() {
+            let t = terms.get(i).copied();
+            let diag = a_row.get(i).copied().unwrap_or(0.0);
+            if let Some(slot) = m.get_mut(i * n + i) {
+                *slot += diag.abs() * REGULARISE + t.map_or(0.0, |t| t.soft);
+            }
+            let ap: f64 = a_row.iter().zip(&previous).map(|(x, y)| x * y).sum();
+            if let Some(slot) = base.get_mut(i) {
+                *slot = t.map_or(0.0, |t| t.r) - ap;
+            }
+        }
+        // Its paired series rows each within their friction ellipse (`series.rs`); a block with none is solved once.
+        let pairs = crate::series::pairs(rows, &block.rows);
+        let diag: Vec<f64> = (0..n).map(|i| m.get(i * n + i).copied().unwrap_or(0.0)).collect();
+        let couples = coulomb::couples(rows, &block.rows, relaxing);
+        // A large block is solved again from the answer it last had, a change or two away as its pairs' forces and
+        // its caps move, where the substep's start can be thirty (`LARGE`).
+        let mut last = previous.clone();
+        kn_body::profile::phase("blk.dense", || {
+            coulomb::solve(&terms, &couples, (&previous, h), |terms| {
+                crate::series::within_ellipses(
+                    terms,
+                    &pairs,
+                    |terms| {
+                        if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
+                            r.solve(&block.a, &base, (terms, &alone), &previous)
+                        } else if ties.is_empty() {
+                            let x = active_set(&m, &base, (terms, &alone), &last, n);
+                            if n >= LARGE {
+                                last.clone_from(&x);
+                            }
+                            x
+                        } else {
+                            let mut ties = ties.clone();
+                            let tied = tie::settled(&m, &base, (terms, &alone), &previous, n, &mut ties);
+                            tie::record_slides(rows, block, (&m, &base), &tied, &ties);
+                            tied.x
+                        }
+                    },
+                    (|x: &[f64]| residual(&m, &base, n, x), &diag),
+                )
+            })
+        })
     }
 
     /// Gives a block's rows their new impulses `x` and applies each change, marking the trees it moves in `touched`.
@@ -402,6 +415,21 @@ impl Part<'_> {
         }
         changed
     }
+}
+
+/// Marks a block's joints whose friction the answer `x` holds at its most, and that stood till now, as slipping. True where
+/// one was, and the block is to be solved again with its half (`Slid`).
+fn start_slipping(rows: &mut [Row], block: &Block, x: &[f64]) -> bool {
+    let mut any = false;
+    for (&ri, push) in block.rows.iter().zip(x) {
+        if let Some(Kind::Bounded { max, slid: slid @ Slid::No }) = rows.get_mut(ri).map(|r| &mut r.kind)
+            && push.abs() >= *max
+        {
+            *slid = Slid::Now;
+            any = true;
+        }
+    }
+    any
 }
 
 /// A block's residuals `w = base + M x` at impulses `x`: each row's rate as the solve leaves it (a sliding pair's slip,

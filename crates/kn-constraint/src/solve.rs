@@ -547,6 +547,11 @@ impl Scene<'_> {
             }
             // A tree joint's is not kept: its slots are its stops'.
             Owner::JointFriction { joint, dof } => {
+                if let (Kind::Bounded { max, .. }, Some(slot)) =
+                    (row.kind, self.joints.get_mut(joint).and_then(|j| j.slid.get_mut(dof)))
+                {
+                    *slot = row.lambda.abs() >= max * (1.0 - 1e-9);
+                }
                 if let Some(j) = self.joints.get_mut(joint).filter(|j| j.place == JointPlace::Loop)
                     && let Some(slot) = j.lambda.get_mut(crate::turning::slot(j.desc.kind, dof))
                 {

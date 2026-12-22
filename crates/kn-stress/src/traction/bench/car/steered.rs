@@ -20,7 +20,7 @@ const RODS: f64 = 0.3;
 /// The steering and the hands on it.
 pub(super) struct Steered {
     pub steering: Steering,
-    rods: Vec<Rolled>,
+    pub rods: Vec<Rolled>,
     hands: Hands,
     /// What the driver asks of the wheel, and the speed their hands go by.
     pub ask: Ask,
@@ -60,6 +60,7 @@ fn made(d: &Steers) -> (Rack, Helper) {
             from: NewtonMeters::new(0.5),
             full: NewtonMeters::new(5.0),
             halves: MetersPerSecond::new(15.0),
+            geared: Kilograms::new(250.0),
         })
     };
     (rack, helper)

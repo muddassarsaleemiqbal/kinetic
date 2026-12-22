@@ -28108,3 +28108,83 @@ harrow pulls 800 N more. Bench 4 has it after the stony field (Tab), and P seize
 **Left.** The plough carries no coulters: one that stands stiffly on the beam would ride up on stones, and its sprung arm is a part of its own.
 
 **Test.** `a_disc_harrow_rolls_in_by_its_weight_and_pulls_as_the_standard_has_it`.
+
+
+**Left out:** kinks and drum crush, which are §860's; the whip's sideways lash, which the straight flight stands in for.
+
+## 860. A rope's turns on its drum (`kn_couple_rigging::Winding`, `World::sink_rope`; catalogue `winch_drum`) (2026-12-22)
+
+**Context.** A drum's rope lay in perfect layers whatever it was wound with, so how a rope was put on, or a drum run on past a load on the floor, made no difference.
+
+**Choice.** Each turn keeps the pull it was wound at. A turn wound over one with less than a tenth of its own pull sinks between it and its neighbour, a layer nearer the drum: `2π d √3/2` comes off at
+once, so the load falls and is snatched, and that piece of rope is crushed. Rope run off with no pull loosens the drum's outer turns and lies in loops, and a loop of ten diameters
+drawn tight is a kink. Both go on the rope's own wear (`Cable::hurt`), so it later parts there.
+
+**What came of it.** Two tonnes on a 12 mm rope wound over slack turns falls 65 mm a turn and is caught at three times its weight. **Estimates:** the tenth, the
+loop's size, and what is left after a crush (0.94) and a kink (0.53). **Left out:** a jammed turn that winds back the other way.
+
+## 861. Lifting chain (`kn_couple_rigging::Chain`, `chain::legs_lift`; catalogue `chain_lifting`, `sling`) (2026-12-22)
+
+**Choice.** Grade 8 by EN 818-2's stresses on a link's two bars: 200, 500 and 800 N/mm² at its limit, its proof load and its breaking load. Past its proof load it stays longer, up to a fifth as it breaks,
+so a chain that was overloaded can be found with a gauge; 5 % of stretch or a tenth of wear takes it out of use. Slings of two and four legs lift by the flattest lean of each of EN 818-4's two bands.
+A 6 mm one hangs beside the other gear in the damage lab. **Estimate:** the shape of the stretch between proof and breaking.
+
+## 862. Hoists in the fuzzer, and a rope's friction found with its tension (`kn_stress::fuzz` `Case::Hoist`, `kn-constraint` `block/tie.rs`) (2026-12-22)
+
+**Context.** Plan 1.02 asks for two hours of fuzzing, and the fuzzer had no rope. A new case draws one: a drum or a dead end, up to three wheels or fixed bars, a block or none, 5 kg to 20 t, turned, let run, braked
+and cut mid-run. Its seeds start at 1,000,000,000, so every older seed stays the case it was. It checks that no point passes 200 m/s, no tree fails, and that no rope is made or lost.
+
+**Found.** One in a hundred was flung, by five faults, and by a sixth, a slack span that kept its rope from a short one, which §892 had mended for a winch meanwhile:
+
+- *Friction a solve late.* While a rope slides over a bar, its tight side was given the slack side's impulse of the solve before times `e^{μθ} − 1`. Past `e^{μθ}` = 2 that feeds on itself, to 5e10 N: 0.4 of
+  friction round half a turn is 3.5. It is now found with the answer it belongs to (`tie::settled`), by a secant on each chain of slipping spans that takes three solves, since the answer moves in a straight line with it. **Rejected:** the
+  ratio in the block's matrix itself, which is then no longer symmetric; a cap on the friction, which leaves it a solve late.
+- *A sheave the rope hardly bends over* moved only as much rope a step as lay on it (`Node::rope_arc` was asked for each tangent point by itself), while its row read the rim's whole speed. So it spun up
+  to 200 m/s under a rope that stood still. What both tangent points move is the rim's turning, and now passes straight through; only their difference changes the arc.
+- *A light drum with its rope run out* holds it by its end, at a lever: a pull with a geometric stiffness, as a loop joint's is (§17 and `stiff.rs`), which no armature had been given. Ropes made fast to a link
+  now give its joints one (`World::rope_design_forces`), from the weights at their two ends, or the rope's own pull where that is more: a drum that ran its
+  rope out at 18 m/s was pulled up with eight times its load. A drum gets it only once its rope has run out.
+- *A light rope snatched tight while it whips.* A span that sags hangs on mass nodes (#104), which are let go once it is straight. Snatched, a node of 80 g between spans at 10 kN swings at more than a step
+  resolves, `h ω > 1`, and flew off at kilometres a second. Such a node now goes at once with its motion (`Rope::too_tight`): the rope is as good as straight there.
+- *A small wheel turning more than half a turn a step.* A light block sheave of 14 mm under a snatch turned further than its pose can tell, and its rope was read a whole turn short. A rim on a bearing is now read
+  with its joint's own angle, which counts whole turns (`kn_rope::Turned`).
+
+With them mended the twelve hoists found hold; before the last, one in 1,428 new ones was flung.
+
+## 863. Hydraulic machines and vehicles in the fuzzer, and what they found (`kn_stress::fuzz`, `Case::Oil` and `Case::Drive`) (2026-12-22)
+
+**Context.** The fuzzer's machines were one motor, one pump and one cylinder, and it had no vehicle. Seeds from 2,000,000,000 now draw a tank, one or two pumps on a turning shaft, reliefs, accumulators, hoses and a
+bank of one to three valves thrown at random, working cylinders under loads and motors on wheels, some behind counterbalance valves, with a line that may burst. Seeds from 3,000,000,000 draw one of the
+traction bench's four vehicles with its mass, shape, balance, dampers, bars, driven axles and engine changed, on rolling ground in patches of 5 to 120 % grip, driven at random for four seconds from up to 60 m/s.
+
+**What each must hold.** Every solve converges and conserves; no node with oil in it is drawn below a vacuum or pushed past 7,000 bar. A vehicle's energy is never more than it had and its engine has given, to 5 % and a tenth
+of a metre's lift: a bound on speeds alone passed a steering wheel that turned at 5,000 rad/s.
+
+**Found, and mended.**
+
+- *A limiter held short by a rounding.* A counterbalance valve lets Newton's method cross its poppet's opening by at most two knee widths a step (issue #49), and read back a step held there as just short of it. It was held
+  there again, and again: the solve gave up with its pilot 15 bar under a vacuum. 15 of 4,000 small circuits did it, none now (`NEARLY`).
+- *A steering wheel wound past its stops in one step.* The torsion bar's stops were a stiffer spring read at the step's start, so a rack thrown by a hard landing turned the column ten radians past them before they pushed,
+  and then they threw it back. They are now two rows of their own, one for each way it winds, each a gap that closes within the step.
+- *A steering helper with no weight.* A helper pushes a 3 kg rack with up to 9 kN, which moves it by 12 m/s in one step. A real motor also has its own rotor to turn, through its gears as slow as some 250 kg on the rack
+  (`Electric::geared`), and a real cylinder the oil in its lines, `ρ L s² / a`, some 175 kg on a truck's (4 m of 10 mm, an estimate). That is a drive on the rack's slide, `m (v₁ − v₀) / h`, a straight line in the rate and so
+  part of its own inertia; as a row it fought the others over the light rack. And its sensor reads no twist past the bar's stops.
+- *A joint that slips gave way to its friction twice.* §864: what was left of the shake once the steering had its weight.
+
+## 864. A joint slipping against its own friction moves by half its friction's push (`kn-constraint` `rows.rs` `Slid`, `block.rs`, `project.rs`) (2026-12-22)
+
+**Context.** The biased pass moves the positions, and a steady force moves a body half as far over a substep as the impulse it ends with does. So a spring's row gives half its impulse there and the relaxing pass the rest
+(`external.rs`), but a joint's dry friction gave its whole, and the projection then took the joint over the substep's mean rate, `½ h (q̇₀ + q̇₁)`. That is right where friction alone pushes. Beside a spring's row it took
+back half of what the spring had moved the joint too, and the spring, reading the joint further on than it had solved for, pushed it with several times the force it had meant.
+
+**What it did.** A 3 kg steering rack with 150 N of friction, thrown at its bar's stop at 2 m/s with 120 J, had 15 kJ two steps on and 176 kJ after the third; the fuzzer's cars and trucks (seeds 3000000103, 304 and nine
+more) shook their steering to pieces after a hard landing.
+
+**Decision.** A slipping joint's friction is a steady force like the others: half its impulse in the biased pass, the rest relaxing, and no projection. It is taken to slip where it did over the last substep, or where its
+block's answer holds it at its whole friction, and then the block is solved again with the half. On a tree that moves by its end rates it is given whole, as every row there is.
+
+**Also considered.** *Taking back half of the friction's own push after the solve*: right in the mean, but the spring has then solved for another place. A stop of 90 kN a millimetre met at 2 m/s in the substep a joint began
+to slip threw it back at 54 m/s, and a rack that a push of twice its friction moved stood still and read 0.045 m/s.
+
+**Checked.** `external_slid` (a stop met at 0.5, 2 and 8 m/s gives back no more than it was met with; 300 N against 150 N moves 3 kg by 50 m/s²; 140 N holds), `a_rack_thrown_at_its_stops_only_loses_speed` (2, 5 and 12 m/s, with
+a motor and without), the steering's own hand figures, and the fuzzer's failing seeds.

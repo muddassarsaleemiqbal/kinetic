@@ -269,3 +269,23 @@ fn links_folded_onto_each_other_store_no_force() {
     let outcome = super::run(200_328, false);
     assert!(outcome.is_ok(), "{:?}", outcome.err());
 }
+
+/// Hoists that were flung at 200 m/s and more (decisions §862): 62, 94 and 5436 by a rope sliding over bars, whose friction was taken a solve late and grew to 5e10 N; 180 by a sheave that spun under a rope
+/// it hardly bent; 1033 by a light drum with 358 kg on its rope's very end; 322 by a light rope snatched while it whipped; 579 by a slack span that kept its rope from a short one; 26 by a sheave of 14 mm that turned more than half a turn a step.
+#[test]
+fn hoists_are_not_flung() {
+    for seed in [62, 94, 180, 1033, 322, 5436, 579, 26] {
+        let outcome = super::run(1_000_000_000 + seed, false);
+        assert!(outcome.is_ok(), "{:?}", outcome.err());
+    }
+}
+
+/// Vehicles that landed hard and shook their steering to pieces (decisions §863 and §864): 103, a car whose wheel wound past its stops in one step; 304, a truck standing on ice, whose rack its own friction's projection
+/// set back under its valve's push. And two hydraulic machines at work, behind counterbalance valves.
+#[test]
+fn vehicles_land_and_machines_lower_their_loads() {
+    for seed in [3_000_000_103, 3_000_000_304, 2_000_003_432, 2_000_004_763] {
+        let outcome = super::run(seed, false);
+        assert!(outcome.is_ok(), "{seed}: {:?}", outcome.err());
+    }
+}

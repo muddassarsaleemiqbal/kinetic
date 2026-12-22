@@ -52,4 +52,10 @@ impl Rng {
     pub fn log_range(&mut self, lo: f64, hi: f64) -> f64 {
         libm::exp(self.range(libm::log(lo), libm::log(hi)))
     }
+
+    /// `first` or one of `others`, each as likely.
+    pub fn one<T: Copy>(&mut self, first: T, others: &[T]) -> T {
+        let k = self.below(others.len() + 1);
+        k.checked_sub(1).and_then(|k| others.get(k)).copied().unwrap_or(first)
+    }
 }

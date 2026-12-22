@@ -1,10 +1,11 @@
 //! One of the testing machine's stations (`damage-wear.md` §8.2, bench 1): lifting gear for a tonne, each piece pulled harder and harder until it
 //! gives ([`kn_couple_rigging::gear`]).
 //!
-//! From a beam overhead hang three shackles, pulled straight down, at 45° and square to the side, a hook, and two slings of 13 mm wire rope, one round a
-//! 100 mm drum and one over the edge of a plate 10 mm thick. The shackle breaks at 59 kN in its line and at half that across it; the hook opens before it breaks at
+//! From a beam overhead hang three shackles, pulled straight down, at 45° and square to the side, a hook, two slings of 13 mm wire rope, one round a
+//! 100 mm drum and one over the edge of a plate 10 mm thick, and a 6 mm chain, which is a fifth longer when it goes at 45 kN. The shackle breaks at 59 kN in its line and at half that across it; the hook opens before it breaks at
 //! 39 kN, and its latch lets go at 33.
 
+use kn_couple_rigging::Chain;
 use kn_couple_rigging::gear::{LATCH, hook_opens, shackle, wire_over};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyDesc, BodyId, JointDesc, JointId, JointKind, Material, Pose, Settings, Shape, World};
@@ -26,22 +27,26 @@ const HOOK: f64 = 4.0;
 /// limit being a fifth, and the two bends, m.
 const ROPE: (f64, f64) = (0.013, 50e3);
 const BENDS: [f64; 2] = [0.100, 0.010];
+/// The chain's bar, m.
+const BAR: f64 = 0.006;
 /// A pulled link's length and thickness, m, how high the beam stands, and how far apart they hang.
 const LINK: (f64, f64) = (0.6, 0.08);
 const HIGH: f64 = 2.4;
 const APART: f64 = 0.8;
 /// How many hang there.
-pub const HUNG: usize = 6;
+pub const HUNG: usize = 7;
 
 /// What the station shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pulled {
     /// The pull on each, N.
     pub pull: f64,
-    /// The pull each gave at, N, once it has: three shackles, straight, at 45° and square across; the hook; the rope round the drum and over the edge.
+    /// The pull each gave at, N, once it has: three shackles, straight, at 45° and square across; the hook; the rope round the drum and over the edge; the chain.
     pub gave_at: [Option<f64>; HUNG],
     /// How much wider the hook's throat stands, as a share.
     pub opened: f64,
+    /// How much longer the chain stays, as a share.
+    pub stretched: f64,
 }
 
 /// A piece of gear.
@@ -52,12 +57,14 @@ enum Piece {
     Hook,
     /// A wire rope round this, m.
     Wire(f64),
+    Chain,
 }
 
 /// The gear on its beam.
 pub struct Rigged {
     world: World,
     hung: Vec<(BodyId, JointId, Piece)>,
+    chain: Chain,
     shown: Pulled,
 }
 
@@ -68,7 +75,7 @@ impl Rigged {
         let mut world = World::new(Settings::default());
         let floor = Shape::cuboid(DVec3::new(8.0, 0.2, 5.0));
         world.add_body(&BodyDesc::fixed(floor, Material::CONCRETE, Pose::at(DVec3::Y * -0.1))).ok()?;
-        let beam = Shape::cuboid(DVec3::new(0.2, 0.2, 5.4));
+        let beam = Shape::cuboid(DVec3::new(0.2, 0.2, 6.0));
         let beam = world.add_body(&BodyDesc::fixed(beam, Material::STEEL, Pose::at(DVec3::Y * HIGH))).ok()?;
         let quarter = core::f64::consts::FRAC_PI_2;
         let [drum, edge] = BENDS;
@@ -79,11 +86,12 @@ impl Rigged {
             Piece::Hook,
             Piece::Wire(drum),
             Piece::Wire(edge),
+            Piece::Chain,
         ];
         let mut hung = Vec::new();
         let (long, thick) = LINK;
         for (piece, k) in all.into_iter().zip(0_u8..) {
-            let eye = DVec3::new(0.0, -0.15, (f64::from(k) - 2.5) * APART);
+            let eye = DVec3::new(0.0, -0.15, (f64::from(k) - 3.0) * APART);
             let turn = DQuat::from_rotation_z(aside(piece));
             let shape = Shape::cuboid(DVec3::new(thick, long, thick));
             let pose = Pose::new(DVec3::Y * HIGH + eye + turn * DVec3::Y * (-0.5 * long), turn);
@@ -92,7 +100,8 @@ impl Rigged {
             let ball = JointDesc::new(JointKind::Ball, eye, DVec3::Y * (0.5 * long), DVec3::X);
             hung.push((body, world.add_joint(beam, body, &ball).ok()?, piece));
         }
-        Some(Self { world, hung, shown: Pulled { pull: FIRST, ..Pulled::default() } })
+        let chain = Chain::new(Meters::new(BAR));
+        Some(Self { world, hung, chain, shown: Pulled { pull: FIRST, ..Pulled::default() } })
     }
 
     /// The world, to draw.
@@ -137,6 +146,11 @@ impl Rigged {
                         self.shown.opened = self.shown.opened.max(hook_opens(felt, Newtons::new(G * LIMIT)));
                         Newtons::new(if self.shown.opened > LATCH { 0.0 } else { HOOK * G * LIMIT })
                     }
+                    Piece::Chain => {
+                        self.chain.pull(felt);
+                        self.shown.stretched = self.chain.stretched;
+                        self.chain.bears()
+                    }
                     Piece::Wire(bend) => Newtons::new(ROPE.1 * wire_over(Meters::new(bend), Meters::new(ROPE.0))),
                 };
                 if felt.value() > bears.value() {
@@ -157,11 +171,12 @@ impl Rigged {
     #[must_use]
     pub fn parts(&self) -> Vec<(DVec3, Pose)> {
         let held = self.hung.iter().zip(0_u8..).map(|((_, _, piece), k)| {
-            let at = DVec3::new(0.0, HIGH - 0.13, (f64::from(k) - 2.5) * APART);
+            let at = DVec3::new(0.0, HIGH - 0.13, (f64::from(k) - 3.0) * APART);
             let size = match *piece {
                 Piece::Shackle(_) => DVec3::new(0.09, 0.08, 0.05),
                 Piece::Hook => DVec3::new(0.12, 0.14, 0.03),
                 Piece::Wire(bend) => DVec3::new(bend, 0.1, 0.12),
+                Piece::Chain => DVec3::new(0.02, 0.18, 0.02),
             };
             (size, Pose::at(at))
         });
@@ -173,7 +188,7 @@ impl Rigged {
 const fn aside(piece: Piece) -> f64 {
     match piece {
         Piece::Shackle(aside) => aside,
-        Piece::Hook | Piece::Wire(_) => 0.0,
+        Piece::Hook | Piece::Wire(_) | Piece::Chain => 0.0,
     }
 }
 
@@ -182,7 +197,7 @@ mod tests {
     use super::Rigged;
 
     /// By hand: six times a tonne straight, 0.7 and 0.5 of it aside; a hook 10 % open at `2.5 (10)^(1/6.85)` = 3.5 tonnes; 50 kN of rope by `1 − 0.5 / √(D / d)`, 0.82
-    /// and 0.43.
+    /// and 0.43; two bars of 6 mm at 800 N/mm².
     #[test]
     fn gear_gives_by_how_it_is_pulled() {
         let mut s = Rigged::new().unwrap();
@@ -191,7 +206,8 @@ mod tests {
         }
         let shown = s.standing();
         println!("{shown:?}");
-        for (gave, by_hand) in shown.gave_at.iter().zip([58.8, 41.2, 29.4, 34.3, 41.0, 21.5]) {
+        assert!((shown.stretched - 0.2).abs() < 0.005);
+        for (gave, by_hand) in shown.gave_at.iter().zip([58.8, 41.2, 29.4, 34.3, 41.0, 21.5, 45.2]) {
             assert!((gave.unwrap() / 1e3 / by_hand - 1.0).abs() < 0.02, "{by_hand}: {shown:?}");
         }
     }

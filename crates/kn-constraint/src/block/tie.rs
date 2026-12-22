@@ -1,8 +1,8 @@
 //! A rope slipping over a rim, solved as its two spans tied (`kn-rope`, `capstan.rs`).
 //!
 //! While the rope slides over the rim, the tight span's impulse is the slack one's plus the friction, `(e^{μθ} − 1)`
-//! times the slack span's impulse of the last substep: the friction is taken from the tension a substep before, an
-//! explicit friction force. With `x_tight = x_slack + f` the block is solved in the slack span's
+//! times the slack span's own impulse. The friction starts from the slack span's last impulse and is found again until it is its answer's
+//! (`settled`): taken a solve late, it grew without end wherever `e^{μθ}` passed 2 (`docs/decisions.md` §862). With `x_tight = x_slack + f` the block is solved in the slack span's
 //! impulse alone, for the condition both spans share: the rope's whole length between them, `w_slack + w_tight`.
 //! Substituting `x = T y + t₀` keeps the block's matrix symmetric, `Tᵀ M T`.
 //!
@@ -21,6 +21,8 @@ pub(super) struct Tie {
     pub(super) slack: usize,
     pub(super) tight: usize,
     pub(super) offset: f64,
+    /// `e^{μθ} − 1`.
+    pub(super) rubs: f64,
 }
 
 /// A tied solve's answer: each row's impulse, and whether the unknown its chain is solved in ended free (the rope
@@ -56,8 +58,9 @@ impl Part<'_> {
             if out.iter().any(|t| t.tight == tight) {
                 continue;
             }
-            let offset = (node.ratio - 1.0) * previous.get(slack).copied().unwrap_or(0.0);
-            out.push(Tie { slack, tight, offset });
+            let rubs = node.ratio - 1.0;
+            let offset = rubs * previous.get(slack).copied().unwrap_or(0.0);
+            out.push(Tie { slack, tight, offset, rubs });
         }
         out
     }
@@ -135,6 +138,71 @@ pub(super) fn record_slides(rows: &mut [Row], block: &Block, (m, base): (&[f64],
             *s = slide;
         }
     }
+}
+
+/// The most solves for the ties' friction, and how near it has to come, as a share of itself.
+const SOLVES: usize = 12;
+const NEAR: f64 = 1e-9;
+
+/// [`tied`], its ties' friction found with it: each `(e^{μθ} − 1)` times its slack span's impulse in the answer. All of a chain's follows from the impulse `y` of its first span, which falls
+/// in a straight line with the friction given to its chain until a row meets a bound, so a secant on each chain's `y` finds it in three solves. (On each tie by itself it overshot:
+/// two bars in a chain each took up the whole of what they were short of together, and threw a 104 kg load at 570 m/s, fuzz seed 1000005436.) One that does not settle answers with the nearest it came.
+pub(super) fn settled(
+    m: &[f64],
+    base: &[f64],
+    terms: (&[Terms], &[f64]),
+    start: &[f64],
+    n: usize,
+    ties: &mut [Tie],
+) -> Tied {
+    // Each tie's chain, by its first row, and its friction over that row's impulse.
+    let shares: Vec<(usize, f64)> = ties
+        .iter()
+        .map(|t| {
+            let (mut at, mut ratio) = (t.slack, 1.0);
+            for _ in 0..n {
+                let Some(before) = ties.iter().find(|b| b.tight == at) else { break };
+                ratio *= 1.0 + before.rubs;
+                at = before.slack;
+            }
+            (at, t.rubs * ratio)
+        })
+        .collect();
+    let mut chains: Vec<usize> = shares.iter().map(|&(first, _)| first).collect();
+    chains.sort_unstable();
+    chains.dedup();
+    // Each chain's first impulse as it is taken, and by how much its answer passed the last one taken.
+    let mut taken: Vec<f64> =
+        chains.iter().map(|&c| kn_math::det::max(start.get(c).copied().unwrap_or(0.0), 0.0)).collect();
+    let mut last: Vec<Option<(f64, f64)>> = vec![None; chains.len()];
+    let mut best: Option<(f64, Tied)> = None;
+    for _ in 0..SOLVES {
+        for (tie, &(first, share)) in ties.iter_mut().zip(&shares) {
+            let y = chains.iter().position(|&c| c == first).and_then(|c| taken.get(c)).copied().unwrap_or(0.0);
+            tie.offset = share * y;
+        }
+        let out = tied(m, base, terms, start, n, ties);
+        let mut far = 0.0_f64;
+        for ((&chain, y), last) in chains.iter().zip(&mut taken).zip(&mut last) {
+            let answer = kn_math::det::max(out.x.get(chain).copied().unwrap_or(0.0), 0.0);
+            let over = answer - *y;
+            far = kn_math::det::max(far, over.abs() / kn_math::det::max(answer, *y).max(f64::MIN_POSITIVE));
+            // The answer falls as more is taken, or stands still: never less than one for one.
+            let steepest: f64 = shares.iter().filter(|s| s.0 == chain).map(|s| s.1).sum();
+            let slope = last.map(|(at, was)| (over - was) / (*y - at)).filter(|s| s.is_finite());
+            let slope = kn_math::det::min(slope.unwrap_or(-1.0 - steepest), -1.0);
+            *last = Some((*y, over));
+            *y = kn_math::det::max(*y - over / slope, 0.0);
+        }
+        let nearer = best.as_ref().is_none_or(|b| far < b.0);
+        if nearer {
+            best = Some((far, out));
+        }
+        if far <= NEAR {
+            break;
+        }
+    }
+    best.map_or_else(|| tied(m, base, terms, start, n, ties), |b| b.1)
 }
 
 /// [`active_set`] with `ties`: the tight rows' impulses follow their chain's first row's, which stands for them all

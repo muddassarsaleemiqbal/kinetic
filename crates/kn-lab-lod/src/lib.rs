@@ -5,9 +5,8 @@
 //!   you come back, beside its twin that never changes, with what is different between them on the panel; `2`, a
 //!   200-bus town whose streets are reduced to exact equivalents and woken as you fly over them or bring a line down;
 //!   `3`, monster scene L2, the 100,080-part road train met from 4 km, boarded, a part taken out, a wagon's end
-//!   broken off, and left again; `5`, monster scene L4, the 5,000-bus town with a hundred vehicles under a
-//!   thunderstorm, and beside it `6`, L1, a town of a thousand cars, and `7`, L5, all of them at once. Bench 4 (L3)
-//!   joins as its scene is built.
+//!   broken off, and left again; `4`, L3, fifty working machines on one site; `5`, monster scene L4, the 5,000-bus town with a hundred vehicles under a
+//!   thunderstorm, and beside it `6`, L1, a town of a thousand cars, and `7`, L5, all of them at once.
 //! - **Keys:** in a town `F` flashes the line nearest the camera over, one phase to earth, and `Shift+F` all three
 //!   phases; `P` has the player be the camera, or go their own way (through the town, or from the car and back), and
 //!   at the train has the camera go with the player or stay; `N`, held at the train, the cars or L5, runs ten frames

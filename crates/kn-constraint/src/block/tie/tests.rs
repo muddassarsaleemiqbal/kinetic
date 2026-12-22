@@ -19,7 +19,8 @@ fn a_chain_of_ties_carries_every_offset_to_its_first_span() {
     let base = [2.0, -1500.0, 0.0, 0.0];
     let free = Terms { r: 0.0, lo: f64::NEG_INFINITY, hi: f64::INFINITY, soft: 0.0 };
     let terms = [free, ROPE, ROPE, ROPE];
-    let ties = [Tie { slack: 1, tight: 2, offset: 100.0 }, Tie { slack: 2, tight: 3, offset: 400.0 }];
+    let ties =
+        [Tie { slack: 1, tight: 2, offset: 100.0, rubs: 0.0 }, Tie { slack: 2, tight: 3, offset: 400.0, rubs: 0.0 }];
     let out = tied(&m, &base, (&terms, &[1.0; 4]), &[0.0; 4], n, &ties);
     let x = &out.x;
     assert!((x[0] + 2.0).abs() < 1e-9, "{x:?}");
@@ -61,7 +62,7 @@ fn a_tie_at_its_bound_records_no_slide() {
     let n = 2;
     let m = [1.0, 0.0, 0.0, 1.0];
     let base = [1.0, 0.0];
-    let ties = [Tie { slack: 0, tight: 1, offset: 0.0 }];
+    let ties = [Tie { slack: 0, tight: 1, offset: 0.0, rubs: 0.0 }];
     let out = tied(&m, &base, (&[ROPE, ROPE], &[1.0; 2]), &[0.0; 2], n, &ties);
     assert_eq!(out.x, vec![0.0, 0.0]);
     let mut rows = vec![rope_row(0), rope_row(1)];
@@ -88,7 +89,7 @@ fn a_chain_of_ties_passes_each_rims_slide_on() {
         m[i * n + i] = 1.0;
     }
     let base = [3.0, -1.0, -5.0];
-    let ties = [Tie { slack: 0, tight: 1, offset: 0.0 }, Tie { slack: 1, tight: 2, offset: 0.0 }];
+    let ties = [Tie { slack: 0, tight: 1, offset: 0.0, rubs: 0.0 }, Tie { slack: 1, tight: 2, offset: 0.0, rubs: 0.0 }];
     let out = tied(&m, &base, (&[ROPE; 3], &[1.0; 3]), &[0.0; 3], n, &ties);
     assert!(out.x.iter().all(|&x| (x - 1.0).abs() < 1e-9), "{:?}", out.x);
     let mut rows = vec![rope_row(0), rope_row(1), rope_row(2)];
@@ -116,7 +117,7 @@ fn a_span_slack_to_both_its_rims_keeps_each_rims_slide() {
         m[i * n + i] = 1.0;
     }
     let base = [-2.0, 3.0, -4.0];
-    let ties = [Tie { slack: 1, tight: 0, offset: 0.0 }, Tie { slack: 1, tight: 2, offset: 0.0 }];
+    let ties = [Tie { slack: 1, tight: 0, offset: 0.0, rubs: 0.0 }, Tie { slack: 1, tight: 2, offset: 0.0, rubs: 0.0 }];
     let out = tied(&m, &base, (&[ROPE; 3], &[1.0; 3]), &[0.0; 3], n, &ties);
     assert!(out.x.iter().all(|&x| (x - 1.0).abs() < 1e-9), "{:?}", out.x);
     let mut rows = vec![rope_row(0), rope_row(1), rope_row(2)];

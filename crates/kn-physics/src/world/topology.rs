@@ -164,6 +164,7 @@ impl World {
             held: [0.0; 2],
             turned: kn_math::DQuat::IDENTITY,
             let_go: 0.0,
+            slid: [false; 3],
             drive: 0.0,
             drive_damping: 0.0,
         };

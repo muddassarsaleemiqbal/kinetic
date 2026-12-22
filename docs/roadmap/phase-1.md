@@ -17,6 +17,13 @@ scenes are close (C 1.21 ms against 0.5; D 1.05 against 1; E 0.42 against 0.3). 
 
 Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pace). The swing is almost all in step 1.01.
 
+**Where it stands** (2026-12-22, read against the code). Every validation case that a step's "Done when" names is in a test, but for four that are times: LOD-06, LOD-12, WTH-20 and TR-08.
+Every lab, bench and scene is built, and more besides (`decisions.md` §523 on). What is left:
+
+- **Speed, the last phase:** 1.01, 1.03, the budgets of every step with scenes, those four cases, and the terrain lab's displacement atlas.
+- **Long runs:** the four-hour soaks of F, T6, the machines, AW6, DW6, W5, P5 and L5, which want the speed first; 1.02's two hours of fuzzing do not.
+- **The owner's Mac:** `just flicker` and the gate's own run. **The owner:** checkpoint CP-3.
+
 ---
 
 ## The physics and networks gate (rounds 5 onward)
@@ -443,7 +450,7 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
   board the 100,000-part vehicle.
 - **Status:** L1, L2, L4 and L5 built (`decisions.md` §556, §543, §530, §669); G1 built and measured (§531, `just forge run
   g1`); the lab shows a car left and come back to beside its twin, a 200-bus town, L1, L2, L4 and L5 (§565, §670); L3 (§614 to
-  §616), whose machines are in L5 too; the lab's bench 4 is to come; budgets wait for the speed phase.
+  §616), whose machines are in L5 too, is the lab's bench 4; budgets wait for the speed phase.
 
 ### 1.42 Phase 1 exit: the forge, contained faults and the contract
 

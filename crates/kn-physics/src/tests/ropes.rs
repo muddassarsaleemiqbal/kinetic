@@ -245,11 +245,13 @@ fn a_rope_over_a_bar_holds_and_slips_at_its_capstan_ratio() {
     };
     let (held, _) = run(0.3, (10.0, 15.0));
     assert!(held.abs() < 1e-3, "held: fell {held} m");
-    let (fell, g) = run(0.1, (10.0, 30.0));
-    let kappa = (0.1 * core::f64::consts::PI).exp();
-    let a = g * (30.0 - kappa * 10.0) / (30.0 + kappa * 10.0);
-    let expected = 0.5 * a * 0.25;
-    assert!((fell / expected - 1.0).abs() < 0.03, "slipped: fell {fell} m, expected {expected} m");
+    // At `μ` = 0.4 the ratio is 3.5: past 2, friction taken from the tension a solve before grew without end (decisions §862).
+    for (mu, heavy) in [(0.1, 30.0), (0.4, 60.0)] {
+        let (fell, g) = run(mu, (10.0, heavy));
+        let kappa = (mu * core::f64::consts::PI).exp();
+        let expected = 0.125 * g * (heavy - kappa * 10.0) / (heavy + kappa * 10.0);
+        assert!((fell / expected - 1.0).abs() < 0.03, "slipped at {mu}: fell {fell} m, expected {expected} m");
+    }
 }
 
 /// Review of round 7, finding 1: a rope over two fixed bars side by side, a quarter turn on each, both slipping the

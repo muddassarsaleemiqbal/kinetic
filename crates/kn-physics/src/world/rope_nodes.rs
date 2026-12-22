@@ -81,10 +81,11 @@ impl World {
         }
     }
 
-    /// Merges out rope `ri`'s mass nodes that are hauled into an end or rim, or whose neighbours are mass nodes, the
+    /// Merges out rope `ri`'s mass nodes that are hauled into an end or rim, that are pulled too tight for a substep to follow, or whose neighbours are mass nodes, the
     /// span they would make would not be split again, and taking the node out gains no energy (`kn-rope`, `nodes.rs`).
     fn merge_nodes(&mut self, ri: usize, g: DVec3) {
         let count = self.ropes.get(ri).map_or(0, |r| r.nodes.len());
+        let h = self.settings.substep_length(self.settings.substeps).value();
         for i in (1..count.saturating_sub(1)).rev() {
             let Some(r) = self.ropes.get(ri) else { return };
             if !r.is_mass(i) {
@@ -107,8 +108,10 @@ impl World {
                 }
                 None => false,
             };
-            if wanted || r.forced_merge(i) {
-                self.merge_node(ri, i, lumps[1], parts.map_or(0.0, given_back));
+            let tight = r.too_tight(i, h);
+            if wanted || tight || r.forced_merge(i) {
+                let back = if tight { 0.0 } else { parts.map_or(0.0, given_back) };
+                self.merge_node(ri, i, lumps[1], back);
             }
         }
     }

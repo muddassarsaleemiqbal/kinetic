@@ -24,6 +24,6 @@ pub use desc::{Anchor, Drum, Grip, RopeDesc, Sense, Sheave};
 pub use limit::TwoBlock;
 pub use rope::{
     FORCED_FREE, Lump, MERGE_BEND, MERGE_RATIO, MOST_NODES, Node, Place, Rope, SPLIT_FREE, SPLIT_RATIO, Segment,
-    Shared, Span, accrete, given_back, lifted, merge_change, merge_parts, passes_inside, restore, share,
+    Shared, Span, Turned, accrete, given_back, lifted, merge_change, merge_parts, passes_inside, restore, share,
 };
 pub use spool::Spool;

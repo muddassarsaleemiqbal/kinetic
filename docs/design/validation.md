@@ -184,8 +184,8 @@ Every existing test in `crates/kn-net-*`, `crates/kn-physics`, and `crates/kn-la
    - The prime mover is a chopper-fed DC motor ($L/R \approx 25\text{ ms}$, zero turbo/combustion lag), so passing G2/G3 does not validate an engine-driven genset (`MECH-06`).
    - The earlier reading of ISO 8528-5's G2 steady-state band $\beta_f$ as a total width ($\pm 0.75\,\%$) is withdrawn (2026-12-12): $\beta_f$ is $\pm 1.5\,\%$ for G2 and $\pm 0.5\,\%$ for G3, and recovery is measured into the related band $\alpha_f = 2\,\%$ (`docs/research/verified-reference-data-A.md` correction 2; MECH-06 states the bands once). The test's `|w / SPEED - 1.0| > 0.015` is G2's $\beta_f$; it should also assert the recovery time into $\alpha_f$. The measured response ($2.54\,\%$ dip, $0.55\text{ s}$ recovery, zero droop) satisfies G3.
 7. **Placeholder citation & ignored stress-gate tests** (`crates/kn-physics/src/tests.rs` & `found.rs`):
-   - `pendulum_period_matches_two_pi_root_l_over_g` has a placeholder citation (`sample problem 8/?`; math and result $2.0068833\text{ s}$ are exact).
-   - `a_light_chain_holds_a_heavy_load` (#42) and `a_rope_over_a_bar_holds_its_load` (#48) in `found.rs` are `#[ignore = "open: ..."]`; they must be un-ignored and passing before the Phase 1 exit gate.
+   - `pendulum_period_matches_two_pi_root_l_over_g` had a placeholder citation, since taken out (math and result $2.0068833\text{ s}$ are exact).
+   - `a_light_chain_holds_a_heavy_load` (#42) and the ropes over a bar and a sheave (#48) are no longer ignored: they pass on every run.
 
 ---
 

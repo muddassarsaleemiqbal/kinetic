@@ -100,7 +100,7 @@ impl<B: Copy> Rope<B> {
         let left = self.segments.get(i).copied().unwrap_or_default();
         let arc = self.nodes.get(i).map_or(0.0, |n| circle.radius * kn_math::det::max(n.wrap, 0.0));
         if let Some(n) = self.nodes.get_mut(i) {
-            *n = Node { last: [None; 2], slip: 0, ratio: 1.0, wrap: 0.0, lift: 0.0, off: true, ..*n };
+            *n = Node { last: [None; 2], slip: 0, ratio: 1.0, wrap: 0.0, turned: None, lift: 0.0, off: true, ..*n };
         }
         if let Some(s) = self.segments.get_mut(i) {
             *s = Segment::default();

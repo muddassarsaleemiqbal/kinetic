@@ -61,6 +61,7 @@ fn a_motor_helps_by_its_program_and_its_power() {
         from: NewtonMeters::new(0.5),
         full: NewtonMeters::new(5.0),
         halves: MetersPerSecond::new(15.0),
+        geared: Kilograms::new(250.0),
     };
     let bar = NewtonMetersPerRadian::new(115.0);
     let help = |t: f64, v: f64, u: f64, live: bool| {

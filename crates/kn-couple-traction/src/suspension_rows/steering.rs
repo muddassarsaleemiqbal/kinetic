@@ -9,10 +9,13 @@
 //! for a few degrees shook its rack at every step.
 
 use kn_math::DVec3;
-use kn_physics::{ExternalKind, ExternalRowId, JointError, JointFriction, JointId, JointMotion, RowSide, World};
+use kn_physics::{Drive, ExternalKind, ExternalRowId, JointError, JointFriction, JointId, JointMotion, RowSide, World};
 use kn_suspension::hands::Grip;
 use kn_suspension::steer::{Help, Helper, Rack};
-use kn_units::{CubicMetersPerSecond, MetersPerSecond, NewtonMeters, Newtons, Radians, RadiansPerSecond};
+use kn_units::{
+    CubicMetersPerSecond, MetersPerSecond, NewtonMeters, NewtonMetersPerRadian, NewtonSecondsPerMeter, Newtons,
+    Radians, RadiansPerSecond,
+};
 
 use super::{IDLE, about};
 
@@ -23,6 +26,9 @@ const DAMPED: f64 = 0.1;
 /// a pump's oil squeezes through restrictors set for the same. Without it either rings its rack on the bar: an estimate, two
 /// of the world's steps at 240 Hz.
 const LEADS: f64 = 1.0 / 120.0;
+
+/// A rack slower than this, m/s, stands, so that a parked vehicle may fall asleep.
+const CREEPS: f64 = 1e-5;
 
 /// What a steering's helper has to work with.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -61,6 +67,8 @@ pub struct Steering {
     /// What helps it.
     pub helper: Helper,
     bar: ExternalRowId,
+    /// Its stops' own rows, one for each way it winds: they take the column within a step, before the bar is wound past them.
+    stops: [ExternalRowId; 2],
     help: ExternalRowId,
     hands: ExternalRowId,
     /// What it did as it was last set.
@@ -80,12 +88,14 @@ impl Steering {
     ) -> Result<Self, JointError> {
         let on = |joint, j: f64| RowSide::Joint { joint, j: DVec3::X * j };
         let bar = world.add_external_row(&[on(column, 1.0), on(slide, -1.0 / rack.reach())], IDLE)?;
+        let mut stop = || world.add_external_row(&[on(column, 1.0), on(slide, -1.0 / rack.reach())], IDLE);
+        let stops = [stop()?, stop()?];
         let help = world.add_external_row(&[on(slide, 1.0)], IDLE)?;
         let hands = world.add_external_row(&[on(column, 1.0)], IDLE)?;
         let none = JointFriction::default();
         world.set_joint_friction(slide, JointFriction { force: rack.friction, ..none });
         world.set_joint_friction(column, JointFriction { torque: rack.drag, ..none });
-        Ok(Self { slide, column, rack, helper, bar, help, hands, felt: Felt::default() })
+        Ok(Self { slide, column, rack, helper, bar, stops, help, hands, felt: Felt::default() })
     }
 
     /// The wheel's angle and rate, and the rack's place and rate.
@@ -107,22 +117,29 @@ impl Steering {
         let Some([angle, turning, place, along]) = self.motion(world) else { return false };
         let reach = self.rack.reach();
         let twist = Radians::new(angle - place / reach);
-        let (torque, stiffness) = self.rack.torque(twist);
-        let damping = 2.0 * DAMPED * libm::sqrt(stiffness.value() * self.rack.inertia.value());
+        let (torque, _) = self.rack.torque(twist);
+        // Its sensor, or its valve, is turned by the bar and no further than its stops.
+        let stops = self.rack.stops.value();
+        let sensed = Radians::new(twist.value().clamp(-stops, stops));
+        let rises = NewtonMetersPerRadian::new(if sensed == twist { self.rack.bar.value() } else { 0.0 });
+        let sensed = (sensed, (self.rack.torque(sensed).0, rises));
         let twisting = turning - along / reach;
-        let bar = about(-torque.value() - damping * twisting, (stiffness.value(), damping), twisting);
+        let soft = self.rack.bar.value();
+        let damping = 2.0 * DAMPED * libm::sqrt(soft * self.rack.inertia.value());
+        let bar = about(-soft * twist.value() - damping * twisting, (soft, damping), twisting);
+        let step = world.settings().step.value();
         let rate = MetersPerSecond::new(along);
         let helped = match self.helper {
             Helper::None => Help::default(),
-            Helper::Hydraulic(oil) => oil.help(supply.flow, twist, rate),
-            Helper::Electric(motor) => motor.help((torque, stiffness), speed, rate, supply.live),
+            Helper::Hydraulic(oil) => oil.help(supply.flow, sensed.0, rate),
+            Helper::Electric(motor) => motor.help(sensed.1, speed, rate, supply.live),
         };
         // It gives no more than it has, and comes off that as soon as the twist asks less.
         let stiffness = helped.rises / reach;
         let leads = LEADS * stiffness;
         // The wheel turns on within the step, and the rack follows it: held to where the wheel was, a rack that keeps up at 4
         // mm/s lost 760 N of 4.6 kN.
-        let on = stiffness * world.settings().step.value() * turning * reach;
+        let on = stiffness * step * turning * reach;
         let asked = helped.asked + on + leads * (turning * reach - along);
         let help = match about(asked, (stiffness, helped.damping + leads), along) {
             ExternalKind::Compliant { stiffness, damping, position, .. } => {
@@ -131,10 +148,34 @@ impl Steering {
             other => other,
         };
         self.felt = Felt { angle, rack: place, torque: torque.value(), help: helped.force, power: helped.power };
+        // What moves with the rack holds it to its rate by its mass times what the step adds to it, a drive's straight line in the
+        // rate and so part of the rack's own inertia: a row of its own fought the others over a rack of 3 kg, and none settled.
+        let geared = self.helper.moves().value() / step;
+        if geared > 0.0 {
+            let going = if along.abs() > CREEPS { along } else { 0.0 };
+            let (force, damping) = (Newtons::new(geared * going), NewtonSecondsPerMeter::new(geared));
+            world.set_joint_drive(self.slide, Drive::Force { force, damping });
+        }
         let hold = about(hands.torque.value(), (hands.stiffness.value(), hands.damping.value()), turning);
         world.set_external_row(self.bar, bar)
+            && self
+                .stops
+                .iter()
+                .zip([1.0, -1.0])
+                .all(|(&row, side)| world.set_external_row(row, self.stop(twist, side)))
             && world.set_external_row(self.help, help)
             && world.set_external_row(self.hands, hold)
+    }
+
+    /// Its stop on the `side` the bar winds to, 1 or −1, a gap till it is met. Read as a force at the step's start alone, the
+    /// stops let a rack thrown by a hard landing wind the column ten radians past them in one step, and threw it back at
+    /// 5,000 rad/s (fuzz seed 3000000103).
+    fn stop(&self, twist: Radians, side: f64) -> ExternalKind {
+        let past = side * twist.value() - self.rack.stops.value();
+        let stiffness = self.rack.firm() - self.rack.bar.value();
+        let damping = if past > 0.0 { 2.0 * DAMPED * libm::sqrt(stiffness * self.rack.inertia.value()) } else { 0.0 };
+        let (least, most) = if side > 0.0 { (f64::NEG_INFINITY, 0.0) } else { (0.0, f64::INFINITY) };
+        ExternalKind::Compliant { stiffness, damping, position: side * past, least, most }
     }
 
     /// Wears or oils its rack: its friction now.

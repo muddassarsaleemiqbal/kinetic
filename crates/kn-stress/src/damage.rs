@@ -43,6 +43,7 @@ mod sled;
 mod supply;
 mod workshop;
 mod worn;
+mod wound;
 mod wreck;
 mod yard;
 
@@ -73,5 +74,6 @@ pub use sled::{Rider, Sled};
 pub use supply::Supply;
 pub use workshop::{Instruments, Stand, Workshop};
 pub use worn::{Worn, WornYard};
+pub use wound::Wound;
 pub use wreck::{DRIVEN, Wreck, WreckReading};
 pub use yard::{FireYard, Part, YardPart, YardReading};

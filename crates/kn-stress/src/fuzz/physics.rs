@@ -66,7 +66,7 @@ pub(crate) fn built(world: &mut World, desc: &BodyDesc) -> Result<BodyId, String
 }
 
 impl WorldTrial {
-    fn new(world: World, bodies: Vec<BodyId>) -> Self {
+    pub(crate) fn new(world: World, bodies: Vec<BodyId>) -> Self {
         let mut t = Self { world, bodies, e0: 0.0, scale: 1.0, fastest: 0.0, driven: false, graft: None };
         t.rebase();
         t
@@ -78,6 +78,12 @@ impl WorldTrial {
         let pe: f64 =
             self.bodies.iter().filter_map(|&b| Some(mass(&self.world, b) * g * self.world.pose(b)?.position.y)).sum();
         self.world.kinetic_energy().value() + pe
+    }
+
+    /// Its bodies' fastest points, m/s, for a report.
+    pub(crate) fn speeds(&self) -> String {
+        let all: Vec<f64> = self.bodies.iter().map(|&b| point_speed(&self.world, b)).collect();
+        format!("{all:.2?} m/s")
     }
 
     /// Takes the present state as the baseline: energy, its scale and the fastest body.
@@ -193,7 +199,7 @@ pub(crate) fn point_speed(world: &World, b: BodyId) -> f64 {
 }
 
 /// Whether a feature is switched off for diagnosis (`KN_FZ_<NAME>`).
-fn off(name: &str) -> bool {
+pub(crate) fn off(name: &str) -> bool {
     std::env::var_os(format!("KN_FZ_{name}")).is_some()
 }
 
@@ -616,6 +622,22 @@ pub(crate) fn pile(rng: &mut Rng) -> Result<WorldTrial, String> {
 ///
 /// A body the core refuses (the fuzzer's fault).
 pub(crate) fn coupled(rng: &mut Rng) -> Result<super::circuits::CoupledTrial, String> {
+    let world = slab(rng)?;
+    super::circuits::coupled(rng, world)
+}
+
+/// A random hydraulic machine (`oil.rs`).
+///
+/// # Errors
+///
+/// A body the core refuses (the fuzzer's fault).
+pub(super) fn oil(rng: &mut Rng) -> Result<super::oil::Oil, String> {
+    let world = slab(rng)?;
+    super::oil::oil(rng, world)
+}
+
+/// A coupled rig's world and its floor.
+fn slab(rng: &mut Rng) -> Result<World, String> {
     // A coupled rig steps at the networks' 1/240 s (`docs/decisions.md`, entry 4), in one substep or four.
     let substeps = if rng.chance(0.5) { 1 } else { 4 };
     let mut world = World::new(Settings { step: Seconds::new(crate::DT_COUPLED), substeps, ..Settings::default() });
@@ -623,5 +645,5 @@ pub(crate) fn coupled(rng: &mut Rng) -> Result<super::circuits::CoupledTrial, St
         &mut world,
         &BodyDesc::fixed(cuboid(200.0, 1.0, 200.0), Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))),
     )?;
-    super::circuits::coupled(rng, world)
+    Ok(world)
 }

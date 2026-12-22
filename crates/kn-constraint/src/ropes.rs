@@ -9,8 +9,10 @@
 //! and B towards A at `b`. The machine's tree sees only the rows at the rims and the hook, whatever the rope's
 //! length, instead of every link of a chain whose impulses each ran up the tree to its root.
 
+use kn_articulation::JointPos;
 use kn_body::Pose;
 use kn_math::DVec3;
+use kn_rope::Turned;
 
 use crate::Scene;
 use crate::part::Part;
@@ -23,9 +25,16 @@ impl Scene<'_> {
     pub(crate) fn advance_ropes(&mut self) {
         let (bodies, statics, trees) = (self.bodies, self.statics, &*self.trees);
         let pose = |b: usize| crate::pose_of(bodies, statics, trees, b);
+        let h = self.substep();
+        let turned = |b: usize| {
+            let kn_body::Place::Link { tree, link } = bodies.get(b)?.place else { return None };
+            let l = trees.get(tree)?.links.get(link)?;
+            let (JointPos::Angle(angle), Some((_, desc))) = (l.q, l.joint) else { return None };
+            Some(Turned { angle, axis: l.pose.rotation * (desc.frame_child * DVec3::X), reach: l.qd.length() * h })
+        };
         for &ri in &self.lone.general_ropes {
             if let Some(rope) = self.ropes.get_mut(ri) {
-                rope.advance(pose);
+                rope.advance_turning(pose, turned);
             }
         }
     }

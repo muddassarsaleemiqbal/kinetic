@@ -44,6 +44,10 @@ const HALF_OPEN: f64 = 20e5;
 /// Field", Tampere University).
 const LAG: f64 = 0.06;
 
+/// How near two knee widths counts as there: a step held to just that far was read back a rounding short of it, held
+/// again, and again until Newton's method gave up, its pilot 15 bar under a vacuum (fuzz seed 2000004763, decisions §863).
+const NEARLY: f64 = 0.999;
+
 /// `max(x, 0)` rounded over the knee: exactly zero below it, `x²/2k` across it and `x − k/2` above, with its slope.
 /// A seated poppet or check passes nothing the wrong way (a smoothing with a tail let a held check pass oil from
 /// 0 bar into 100 bar).
@@ -177,9 +181,9 @@ impl Element<f64> for Counterbalance {
         let (pv, pl, px) = (at(v, 0), at(v, 1), at(v, 2));
         let (lo, hi) = (-CHECK_CRACKING - 2.0 * KNEE, 2.0 * KNEE);
         let (d0, mut d) = (pl0 - pv0, pl - pv);
-        if d0 < hi && d > hi {
+        if d0 < NEARLY * hi && d > hi {
             d = hi;
-        } else if d0 > lo && d < lo {
+        } else if d0 > NEARLY * lo && d < lo {
             d = lo;
         }
         // The poppet's drop (`d`) and the check's opening (`−d − cracking`) each returning to shut.
@@ -188,9 +192,9 @@ impl Element<f64> for Counterbalance {
         let set = self.setting.value();
         let pl_new = pv + d;
         let (e0, mut e) = (pl0 + self.ratio * px0 - set, pl_new + self.ratio * px - set);
-        if e0 < 2.0 * KNEE && e > 2.0 * KNEE {
+        if e0 < NEARLY * 2.0 * KNEE && e > 2.0 * KNEE {
             e = 2.0 * KNEE;
-        } else if e0 > -2.0 * KNEE && e < -2.0 * KNEE {
+        } else if e0 > NEARLY * -2.0 * KNEE && e < -2.0 * KNEE {
             e = -2.0 * KNEE;
         }
         e = into_shut(e0, e);

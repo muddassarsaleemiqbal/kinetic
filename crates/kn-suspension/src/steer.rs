@@ -26,6 +26,8 @@ const DENSITY: f64 = 860.0;
 const JET: f64 = 0.6;
 /// What is left open of an edge that has closed: its leak, over its opening at the middle.
 const LEAK: f64 = 0.02;
+/// A power steering's two lines from its valve to its cylinder, end to end, m, and the area of one, m²: 4 m of 10 mm, an estimate.
+const LINES: (f64, f64) = (4.0, 7.85e-5);
 
 /// A rack, its pinion and the column over it.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -55,13 +57,18 @@ impl Rack {
         self.turn.value() / TAU
     }
 
+    /// How much a radian adds past its stops, N·m/rad: the splines' stiffness, fifty bars', an estimate that holds.
+    #[must_use]
+    pub fn firm(&self) -> f64 {
+        50.0 * self.bar.value()
+    }
+
     /// Its bar twisted by `twist`: its torque, and how much more a radian adds. Past its stops the column is on the pinion.
     #[must_use]
     pub fn torque(&self, twist: Radians) -> (NewtonMeters, NewtonMetersPerRadian) {
         let (bar, stops) = (self.bar.value(), self.stops.value());
         let past = twist.value().abs() - stops;
-        // The stops are the splines': fifty bars' stiffness, an estimate that holds.
-        let firm = 50.0 * bar;
+        let firm = self.firm();
         if past > 0.0 {
             let torque = (bar * stops + firm * past).copysign(twist.value());
             (NewtonMeters::new(torque), NewtonMetersPerRadian::new(firm))
@@ -155,6 +162,25 @@ pub struct Electric {
     pub full: NewtonMeters,
     /// The road speed at which it gives half its parking help.
     pub halves: MetersPerSecond,
+    /// What its rotor weighs on the rack through its gears, `J (ω / v)²`: a rotor of 4e-5 kg·m² behind a worm of 20 on a
+    /// pinion of 50 mm a turn turns 2,500 rad for each metre of rack, and is as slow to move as 250 kg.
+    pub geared: Kilograms,
+}
+
+impl Helper {
+    /// What the rack has to move with it: a motor's rotor through its gears, or the oil in its lines, which goes as much
+    /// faster than the piston as they are narrower, `ρ L s² / a`.
+    #[must_use]
+    pub fn moves(&self) -> Kilograms {
+        match self {
+            Self::None => Kilograms::new(0.0),
+            Self::Electric(motor) => motor.geared,
+            Self::Hydraulic(oil) => {
+                let (long, narrow) = LINES;
+                Kilograms::new(DENSITY * long * oil.piston.value() * oil.piston.value() / narrow)
+            }
+        }
+    }
 }
 
 impl Electric {

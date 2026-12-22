@@ -74,6 +74,12 @@ impl World {
         true
     }
 
+    /// Lets a rope off its drum, the drum standing still, as turns do that sink between looser ones ([`kn_rope::Rope::sink`]); what it let off.
+    pub fn sink_rope(&mut self, rope: RopeId, length: Meters) -> Meters {
+        let off = self.ropes.get_mut(rope.0).filter(|r| !r.segments.is_empty()).map_or(0.0, |r| r.sink(length.value()));
+        Meters::new(off)
+    }
+
     /// Hangs each rope span's weight, half at each of its tangent points, on the awake bodies there for this step,
     /// as gravity acts through the free motion (`kn-rope`, `weight.rs`). A sleeping body's rope hangs in balance and
     /// wakes nothing: its weight is not added while it sleeps, and the rope's rows hold it as they hold its own.

@@ -71,6 +71,10 @@ pub struct JointEntry {
     /// `held/cut.rs`).
     #[serde(default)]
     pub let_go: f64,
+    /// Whether its dry friction slipped over the last substep, by degree of freedom (`kn-constraint`, `rows.rs`,
+    /// `Kind::Bounded`).
+    #[serde(default)]
+    pub slid: [bool; 3],
     /// A generalized drive force on the joint (a motor's torque), held until changed.
     pub drive: f64,
     /// The drive's fall per unit of joint rate (N·m·s/rad or N·s/m), solved implicitly.

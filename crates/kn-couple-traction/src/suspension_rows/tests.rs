@@ -232,7 +232,9 @@ fn bench(helper: Helper, load: f64) -> Bench {
     let beam = body(&mut w, 0.0, 0.0, DVec3::ZERO);
     let bar = body(&mut w, 3.0, 0.1, DVec3::ZERO);
     let wheel = body(&mut w, 2.0, 0.035, DVec3::Y);
-    let slide = slide(&mut w, beam, bar, DVec3::ZERO, DVec3::Z);
+    let limits = Some([-rack.travel, rack.travel]);
+    let slide = JointDesc::new(JointKind::Slider { limits }, DVec3::ZERO, DVec3::ZERO, DVec3::Z);
+    let slide = w.add_joint(beam, bar, &slide).unwrap();
     let tyres = w.add_external_row(&[RowSide::Joint { joint: slide, j: DVec3::X }], IDLE).unwrap();
     let hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::Y, DVec3::ZERO, DVec3::X);
     let column = w.add_joint(beam, wheel, &hinge).unwrap();
@@ -274,6 +276,7 @@ fn motor() -> Electric {
         from: NewtonMeters::new(0.5),
         full: NewtonMeters::new(5.0),
         halves: MetersPerSecond::new(15.0),
+        geared: Kilograms::new(250.0),
     }
 }
 
@@ -321,6 +324,35 @@ fn a_helper_adds_what_the_bar_asks_and_stands_still() {
         dead.rack(),
         own.rack()
     );
+}
+
+/// Two knuckles' weight on a pair of tie rods throws a rack from lock to lock, as a hard landing does: on its end stops, its
+/// column's and its bar's, with a helper of 9 kN or with none, nothing ever goes faster than the throw and its helper's work allow
+/// (decisions §863; a car's column reached 5,000 rad/s).
+#[test]
+fn a_rack_thrown_at_its_stops_only_loses_speed() {
+    for (name, helper) in [("none", Helper::None), ("motor", Helper::Electric(motor()))] {
+        for thrown in [2.0, 5.0, 12.0] {
+            let mut b = bench(helper, 0.0);
+            let arms = moving(&mut b.w, (60.0, 1.0), DVec3::ZERO, DVec3::Z * thrown);
+            let beam = body(&mut b.w, 0.0, 0.0, DVec3::X);
+            slide(&mut b.w, beam, arms, -DVec3::X, DVec3::Z);
+            let (_, rack) = b.w.joint_bodies(b.steering.slide).unwrap();
+            let ends = [rack, arms].map(|body| Hitch { body, point: DVec3::ZERO });
+            let mut rods = Rolled::new(&mut b.w, (beam, DVec3::Z), ends, (820e3, 30.0)).unwrap();
+            let (start, mut most, mut given) = (0.5 * 60.0 * thrown * thrown, 0.0_f64, 0.0);
+            for _ in 0..240 {
+                assert!(rods.prepare(&mut b.w));
+                let live = Supply { live: true, ..Supply::default() };
+                assert!(b.steering.prepare(&mut b.w, Grip::default(), live, MetersPerSecond::new(30.0)));
+                b.w.step();
+                given += b.steering.felt.power / 240.0;
+                most = most.max(b.w.kinetic_energy().value() - given);
+            }
+            println!("{name} at {thrown} m/s: {start:.0} J, at most {most:.0}, its helper {given:.0}");
+            assert!(most < 1.05 * start + 5.0, "{name} {thrown}: {most} of {start}");
+        }
+    }
 }
 
 /// A body on a wheel on a tyre, held up by nothing else, comes to rest and stays there: it never moves in a step what its

@@ -15,13 +15,24 @@
 //! 2026-12-11; `docs/decisions.md` §19). A case's seed reproduces it exactly: `just fuzz-seed <seed>`.
 
 pub(crate) mod circuits;
+mod oil;
 mod physics;
+mod ropes;
 
 use crate::hash::Hasher;
 use crate::rng::Rng;
 
 /// Steps a case runs.
 pub const STEPS: u32 = 240;
+
+/// Seeds from here on run hoists: those below keep the cases they have always run.
+pub const HOISTS: u64 = 1_000_000_000;
+
+/// Seeds from here on run hydraulic machines.
+pub const OILS: u64 = 2_000_000_000;
+
+/// Seeds from here on run vehicles.
+pub const DRIVES: u64 = 3_000_000_000;
 
 /// A case's kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,11 +45,18 @@ pub enum Case {
     Circuit,
     /// A hydraulic cylinder or a DC motor on a joint, its load of a real material from 0.2 to 2 m across.
     Coupled,
+    /// A rope over drums, sheaves, bars and a block to a load, worked, let go and cut (seeds from [`HOISTS`]).
+    Hoist,
+    /// Pumps, valves, hoses, cylinders and motors, their valves thrown at random (seeds from [`OILS`]).
+    Oil,
+    /// A car, a pickup or a truck of random make on rolling, patchy ground, driven at random (seeds from [`DRIVES`]).
+    Drive,
 }
 
 impl Case {
     /// Every case.
-    pub const ALL: [Self; 4] = [Self::Chain, Self::Pile, Self::Circuit, Self::Coupled];
+    pub const ALL: [Self; 7] =
+        [Self::Chain, Self::Pile, Self::Circuit, Self::Coupled, Self::Hoist, Self::Oil, Self::Drive];
 
     /// Its name.
     #[must_use]
@@ -48,12 +66,24 @@ impl Case {
             Self::Pile => "pile",
             Self::Circuit => "circuit",
             Self::Coupled => "coupled",
+            Self::Hoist => "hoist",
+            Self::Oil => "oil",
+            Self::Drive => "drive",
         }
     }
 
     /// The case a seed runs.
     #[must_use]
     pub fn of(seed: u64) -> Self {
+        if seed >= DRIVES {
+            return Self::Drive;
+        }
+        if seed >= OILS {
+            return Self::Oil;
+        }
+        if seed >= HOISTS {
+            return Self::Hoist;
+        }
         let n = usize::try_from(seed % 4).unwrap_or(0);
         Self::ALL.get(n).copied().unwrap_or(Self::Chain)
     }
@@ -88,6 +118,9 @@ fn trial(seed: u64) -> Result<Box<dyn Trial>, String> {
         Case::Pile => Box::new(physics::pile(&mut rng)?),
         Case::Circuit => Box::new(circuits::circuit(&mut rng)),
         Case::Coupled => Box::new(physics::coupled(&mut rng)?),
+        Case::Hoist => Box::new(ropes::hoist(&mut rng)?),
+        Case::Oil => Box::new(physics::oil(&mut rng)?),
+        Case::Drive => Box::new(crate::traction::bench::car::wild(&mut rng)?),
     })
 }
 

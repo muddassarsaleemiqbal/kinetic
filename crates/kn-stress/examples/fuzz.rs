@@ -21,7 +21,7 @@ fn main() {
     let minutes: f64 = args.first().and_then(|s| s.parse().ok()).unwrap_or(1.0);
     let first: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1);
     let started = Instant::now();
-    let mut counts = [[0_u64; 2]; 4];
+    let mut counts = [[0_u64; 2]; Case::ALL.len()];
     let mut seed = first;
     while started.elapsed().as_secs_f64() < minutes * 60.0 {
         let case = Case::of(seed);

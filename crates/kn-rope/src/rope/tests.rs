@@ -56,6 +56,28 @@ fn a_drum_turning_pays_out_its_radius_times_its_turn() {
     assert!((rope.spooled() - (30.0 - 0.185)).abs() < 1e-12);
 }
 
+/// A sheave of 0.3 m the rope hardly bends over, 0.02 rad, that turns by 0.5 rad moves 0.15 m of rope from the span before it into the one after it. Only what lay on
+/// it, 6 mm, had moved: a light one between two spans spun up to 200 m/s with its rope standing still (fuzz seed 1000000180).
+#[test]
+fn a_sheave_turns_its_rope_however_little_it_bends_it() {
+    let over = sheave(0.3, Grip::Turns);
+    let d = desc(Anchor::Point(DVec3::ZERO), vec![(1, over)], DVec3::ZERO);
+    let pose = |turn: f64| {
+        move |b: usize| match b {
+            0 => Pose::at(DVec3::new(-10.0, 0.2, 0.0)),
+            1 => Pose::new(DVec3::ZERO, DQuat::from_rotation_z(turn)),
+            _ => Pose::at(DVec3::new(10.0, 0.2, 0.0)),
+        }
+    };
+    let mut rope = Rope::new(&d, pose(0.0));
+    assert!((rope.wrap(1) - 0.02).abs() < 1e-4, "{}", rope.wrap(1));
+    let free = |r: &Rope<usize>| [0, 1].map(|k| r.segments[k].free);
+    let before = free(&rope);
+    rope.advance(pose(-0.5));
+    let after = free(&rope);
+    assert!((before[0] - after[0] - 0.15).abs() < 1e-9 && (after[1] - before[1] - 0.15).abs() < 1e-9, "{after:?}");
+}
+
 /// Over a sheave fixed in place the rope cannot slide, so as its end swings round the sheave the rope between its
 /// two made-fast ends stays the same: the two spans' free lengths plus the arc on the rim.
 #[test]

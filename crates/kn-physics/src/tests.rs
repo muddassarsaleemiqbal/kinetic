@@ -27,6 +27,7 @@ mod edit;
 mod external;
 mod external_coupled;
 mod external_looped;
+mod external_slid;
 mod external_sprung;
 mod external_stop;
 mod films;

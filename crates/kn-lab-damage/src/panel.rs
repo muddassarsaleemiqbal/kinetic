@@ -8,7 +8,7 @@ use kn_fatigue::Stage;
 use kn_impact::Pane;
 use kn_stress::damage::{
     Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Hung, Instruments, Pulled, Rider, Scene,
-    Sectioned, Sled, TestingMachine, Tipped, Tipping, Tubes, Whipped, Workshop, WornYard, Wreck,
+    Sectioned, Sled, TestingMachine, Tipped, Tipping, Tubes, Whipped, Workshop, WornYard, Wound, Wreck,
 };
 use kn_structure::Bolted;
 
@@ -269,6 +269,7 @@ fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
         Gauge::Lashed(deck) => ("lashed: a deck that tips under three crates of a tonne", lashed_lines(&deck)),
         Gauge::Rigged(gear) => ("rigged: lifting gear for a tonne, pulled until it gives", rigged_lines(&gear)),
         Gauge::Parting(ropes) => ("parting: three ropes drawn from their posts until they part", parting_lines(&ropes)),
+        Gauge::Wound(two) => ("two winches with 2 t each: one rope put on under load, one by hand", wound_lines(&two)),
     };
     let mut out = vec![(format!("Bench 1, testing machine; {title}\n"), PLAIN)];
     out.extend(lines.into_iter().map(|l| (l, PLAIN)));
@@ -314,6 +315,7 @@ fn rigged_lines(gear: &Pulled) -> Vec<String> {
         format!("{:.0} kN on each; shackle in line: {}; at 45 degrees: {}\n", gear.pull / 1e3, how(0), how(1)),
         format!("shackle square across: {}; hook {:.0} % open: {}\n", how(2), gear.opened * 100.0, how(3)),
         format!("wire sling round a drum: {}; over a plate's edge: {}\n", how(4), how(5)),
+        format!("6 mm chain, {:.1} % longer: {}\n", gear.stretched * 100.0, how(6)),
     ]
 }
 
@@ -330,6 +332,20 @@ fn parting_lines(ropes: &Whipped) -> Vec<String> {
         format!("the same, nine tenths of its bends used: {}\n", how(1)),
         format!("28 mm nylon: {}\n", how(2)),
     ]
+}
+
+/// The winches' lines.
+fn wound_lines(two: &Wound) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (i, name) in ["put on under load", "put on by hand"].into_iter().enumerate() {
+        let of = |a: &[f64]| a.get(i).copied().unwrap_or(0.0);
+        let (high, snatch, bears) = (of(&two.high), of(&two.snatch) / 1e3, of(&two.bears) / 1e3);
+        let (sunk, kinks) = two.harm.get(i).copied().unwrap_or((0, 0));
+        lines.push(format!(
+            "{name}: load {high:.2} m up, hardest pull {snatch:.0} kN, {sunk} turns sunk, {kinks} kinks, bears {bears:.0} kN\n"
+        ));
+    }
+    lines
 }
 
 /// Bench 2's lines.

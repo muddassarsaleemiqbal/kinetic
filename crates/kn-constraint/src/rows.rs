@@ -29,6 +29,27 @@ pub(crate) enum Side {
     Dof { tree: usize, link: usize, j: DVec3 },
 }
 
+/// Whether a joint slips against its dry friction (`Kind::Bounded`).
+///
+/// Slipping, the friction is a steady force: it moves the joint half as far over the substep as the impulse it ends with
+/// does, added at the free motion's end (`h Δq̇`). So the biased pass, which moves the positions, gives half of it and
+/// the relaxing pass the rest, as with an external row at its cap or a spring's (`external.rs`). Given whole and left so,
+/// a hinge breaking away from rest set off backwards, and a slipping one's angle drifted from its rate by `½ h M / I`
+/// for good, the friction's work given back to the load (an arm of 63 kg·m² falling on 562 N·m strayed 0.0185 rad/s
+/// from its rate, and gained 11 W). It was once given whole and the joint then taken over the substep's mean rate,
+/// `½ h (q̇₀ + q̇₁)`, whatever else pushed it: that took back half of what a spring's row had moved it too, and the spring,
+/// which found the joint further on than it had solved for, threw it back. A steering's rack with 150 N of friction, met by
+/// its bar's stop at 2 m/s, had 126 times its energy two steps on (decisions §864).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Slid {
+    /// It stood over the last substep, or is new: it holds with its whole friction until the block's answer says it gives.
+    No,
+    /// It slips.
+    Now,
+    /// It is on a tree that moves by its end rates (`Scene::mark_by_end_rate`), whose impulses move it whole.
+    Whole,
+}
+
 /// What the row is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Kind {
@@ -53,7 +74,7 @@ pub(crate) enum Kind {
     /// A one-sided joint limit, `C ≥ 0`.
     Limit,
     /// Dry joint friction: `|λ| ≤ max`.
-    Bounded { max: f64 },
+    Bounded { max: f64, slid: Slid },
     /// An equality (loop joint row, coupling): `C = 0`, rigid, with no spring: its position is projected exactly
     /// after each substep, so a gear holds its phase and a pin stays closed under any load.
     Equality,
@@ -482,7 +503,7 @@ impl Scene<'_> {
                     let owner = Owner::JointFriction { joint: ji, dof };
                     rows.push(Row {
                         sides: [side, Side::Still, Side::Still],
-                        kind: Kind::Bounded { max },
+                        kind: Kind::Bounded { max, slid: self.slid(ji, dof, &[side]) },
                         owner,
                         c: 0.0,
                         mass: 0.0,

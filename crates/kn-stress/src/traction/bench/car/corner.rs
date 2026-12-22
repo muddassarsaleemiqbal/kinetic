@@ -8,10 +8,13 @@ use kn_suspension::leaf::{DRY, Leaf};
 use kn_suspension::spring::Coil;
 use kn_suspension::stop::Stop;
 use kn_tyre::size::Generated;
-use kn_units::{CubicMeters, Kelvin, Meters, MetersPerSecond, Pascals, SquareMeters};
+use kn_units::{CubicMeters, Kelvin, Meters, MetersPerSecond, Pascals, Radians, SquareMeters};
 
 use super::build::{Corner, Place, body, lump};
 use super::design::{Design, Spring};
+
+/// How far a front wheel turns on its kingpin before its carrier stops it, degrees: past any its rack asks of it (34° at the most).
+const LOCK: f64 = 50.0;
 
 /// A corner's travel either way from where it stands before its slide ends, m: past its stops.
 const TRAVEL: f64 = 0.14;
@@ -116,6 +119,7 @@ pub(super) fn corner(
         let held = body(world, (weight, lump(weight)), still(weight), place.pose(hub), [ahead, DVec3::ZERO])?;
         let ahead_of = DVec3::X * d.steering.trail;
         let mut pin = hinge(DVec3::Y);
+        pin.kind = JointKind::Hinge { limits: Some([-LOCK, LOCK].map(|a| Radians::new(a.to_radians()))) };
         (pin.anchor_parent, pin.anchor_child) = (ahead_of, ahead_of);
         world.add_joint(carrier, held, &pin).ok()?;
         (Some(held), held)

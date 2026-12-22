@@ -18,7 +18,7 @@ mod replay;
 
 use super::block::{Block, REGULARISE};
 use super::dense::{at, solve_symmetric};
-use super::rows::{Kind, Owner, Row, Side, rotation_error, row_trees, sources};
+use super::rows::{Kind, Owner, Row, Side, Slid, rotation_error, row_trees, sources};
 use crate::part::Part;
 use crate::view::View;
 use kn_articulation::JointKind;
@@ -121,18 +121,8 @@ impl Part<'_> {
             // rolling a braked wheel back 854 mm). A stick held at the position level, its anchor the substep's
             // start, as in fixed-step friction simulation (Kikuuwe et al., "Fixed-step friction simulation: from
             // classical Coulomb model to modern continuous models", IEEE/RSJ IROS 2005).
-            (Kind::Bounded { .. }, Owner::JointFriction { .. }) if !slips(row) => Some(h * self.row_velocity(row)),
-            // Slipping, it takes the joint over the substep's mean rate, `½ h (q̇₀ + q̇₁)`, exact under the steady torque
-            // it is. Its impulse, added at the free motion's end, moved the joint by `h Δq̇` where a steady torque moves
-            // it half that: a hinge breaking away from rest set off backwards, and a slipping one's angle drifted from
-            // its rate by `½ h M / I` for good, the friction's work given back to the load (an arm of 63 kg·m² falling
-            // on 562 N·m strayed 0.0185 rad/s from its rate, and gained 11 W).
-            (Kind::Bounded { .. }, Owner::JointFriction { joint, .. }) => {
-                let JointPlace::Tree { tree, link } = self.joints.get(joint)?.place else { return None };
-                let from = self.trees.get(tree)?.links.get(link)?.rk.qd_start;
-                let Some(&Side::Dof { j: axis, .. }) = row.sides.first() else { return None };
-                Some(0.5 * h * (from.dot(axis) + self.row_velocity(row)))
-            }
+            // Slipping, it stands where its half push left it (`Slid`).
+            (Kind::Bounded { .. }, Owner::JointFriction { .. }) => (!slips(row)).then(|| h * self.row_velocity(row)),
             _ => None,
         }
     }
@@ -331,7 +321,7 @@ impl Part<'_> {
     fn projection(&mut self, rows: &[Row], block: &Block, h: f64) -> Option<Projection> {
         self.refresh_block(rows, block);
         let n = block.rows.len();
-        let mut active: Vec<(usize, Row, f64)> = block
+        let active: Vec<(usize, Row, f64)> = block
             .rows
             .iter()
             .enumerate()
@@ -345,11 +335,6 @@ impl Part<'_> {
                 Some((k, row, target))
             })
             .collect();
-        // A slipping joint gives way to whatever else holds the block: a loop or a stop says where it stands already,
-        // and asked for its mean travel too, scene A's loops stood 1.2 mm open as its steering met its stop.
-        if active.iter().any(|(_, row, _)| !matches!(row.owner, Owner::JointFriction { .. })) {
-            active.retain(|(_, row, _)| !slips(row));
-        }
         // Held external rows alone stand where the biased pass left them already: nothing to project.
         if active.iter().all(|(_, row, _)| matches!(row.kind, Kind::External { .. })) {
             return None;
@@ -483,7 +468,8 @@ impl Projection {
 
 /// Whether a row is a joint's dry friction at its limit: it slips.
 fn slips(row: &Row) -> bool {
-    matches!((row.kind, row.owner), (Kind::Bounded { max }, Owner::JointFriction { .. }) if row.lambda.abs() >= max)
+    let Kind::Bounded { max, slid } = row.kind else { return false };
+    row.lambda.abs() >= if slid == Slid::Now { 0.5 * max } else { max }
 }
 
 /// Whether a row holds a loop joint shut.

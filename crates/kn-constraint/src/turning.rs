@@ -13,7 +13,7 @@ use kn_math::{DQuat, DVec3};
 
 use crate::Scene;
 use crate::part::Part;
-use crate::rows::{Kind, NO_FAST, Owner, Row, Side};
+use crate::rows::{Kind, NO_FAST, Owner, Row, Side, Slid};
 use crate::view::View;
 
 /// A loop joint's breakaway torque, if it has one, N·m.
@@ -52,6 +52,21 @@ impl Scene<'_> {
         }
     }
 
+    /// Whether joint `ji` slips along `dof`, on `sides`, as this substep starts: as it did over the last.
+    pub(crate) fn slid(&self, ji: usize, dof: usize, sides: &[Side]) -> Slid {
+        let ends = |s: &Side| match s {
+            Side::Still => false,
+            Side::Body { tree, .. } | Side::Dof { tree, .. } => self.lone.end_trees.binary_search(tree).is_ok(),
+        };
+        if sides.iter().any(ends) {
+            Slid::Whole
+        } else if self.joints.get(ji).and_then(|j| j.slid.get(dof)).is_some_and(|&s| s) {
+            Slid::Now
+        } else {
+            Slid::No
+        }
+    }
+
     /// The friction rows of loop joint `ji` between its two frames as they stand.
     pub(crate) fn turning_rows(&self, ji: usize, (fa, fb): (Pose, Pose), rows: &mut Vec<Row>) {
         let Some((j, torque)) = self.joints.get(ji).and_then(|j| Some((j, torque(j)?))) else { return };
@@ -61,13 +76,14 @@ impl Scene<'_> {
             _ => vec![DVec3::X, DVec3::Y, DVec3::Z],
         };
         for (dof, e) in axes.into_iter().enumerate() {
+            let sides = [
+                self.body_side(j.parent, DVec3::ZERO, fa.position, -e),
+                self.body_side(j.child, DVec3::ZERO, fb.position, e),
+                Side::Still,
+            ];
             rows.push(Row {
-                sides: [
-                    self.body_side(j.parent, DVec3::ZERO, fa.position, -e),
-                    self.body_side(j.child, DVec3::ZERO, fb.position, e),
-                    Side::Still,
-                ],
-                kind: Kind::Bounded { max },
+                sides,
+                kind: Kind::Bounded { max, slid: self.slid(ji, dof, &sides) },
                 owner: Owner::JointFriction { joint: ji, dof },
                 c: 0.0,
                 mass: 0.0,

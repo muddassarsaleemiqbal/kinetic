@@ -20,8 +20,10 @@ mod run;
 mod steered;
 #[cfg(test)]
 mod tests;
+mod wild;
 
 pub use course::{Lane, lanes};
 pub use design::Kind;
 pub use nuts::Nuts;
 pub use run::{Cars, Hands, Reading, Stop, Test};
+pub(crate) use wild::wild;
