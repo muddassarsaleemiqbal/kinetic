@@ -79,6 +79,31 @@ fn bench_ones_engine_stands_on_its_mounts() {
     assert!(matches!(lab.rig, Rig::Cold(_)));
 }
 
+/// Bench 3's hoist lifts, trips as it lowers with its braking resistor burnt out, and is reset, by its keys.
+#[test]
+fn bench_threes_hoist_lifts_and_trips() {
+    let mut lab = on(3);
+    for _ in 1..MOTOR_STATIONS {
+        assert!(lab.act(Act::NextStation));
+        lab.build();
+    }
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    assert!(!lab.act(Act::LoadUp));
+    run(&mut lab, 480);
+    lab.act(Act::Jam);
+    assert!(lab.note.contains("burnt out"));
+    lab.act(Act::LoadDown);
+    assert!(lab.note.contains("let go"));
+    run(&mut lab, 180);
+    lab.act(Act::LoadDown);
+    run(&mut lab, 180);
+    assert!(text(&lab).contains("TRIPPED"), "{}", text(&lab));
+    lab.act(Act::Jam);
+    lab.act(Act::Start);
+    run(&mut lab, 120);
+    assert!(text(&lab).contains("running"), "{}", text(&lab));
+}
+
 #[test]
 fn bench_three_starts_the_motor_four_ways_then_drives_the_axle() {
     let mut lab = on(3);
@@ -88,13 +113,14 @@ fn bench_three_starts_the_motor_four_ways_then_drives_the_axle() {
             Rig::Motor(m) => names.push(m.method().name()),
             Rig::Workshop(_) => names.push("workshop motor"),
             Rig::Axle(_) => names.push("e-axle"),
+            Rig::Hoist(_) => names.push("hoist"),
             _ => panic!("bench 3 holds a motor or the axle"),
         }
         assert!(lab.act(Act::NextStation));
         lab.build();
     }
-    assert_eq!(names.len(), 6);
-    assert_eq!(names.last(), Some(&"e-axle"));
+    assert_eq!(names.len(), 7);
+    assert_eq!(names.last(), Some(&"hoist"));
     assert!(matches!(lab.rig, Rig::Motor(_)), "round to the first start");
     // Started direct on line, the motor is up in well under a second (120 frames, 2 s).
     assert!(!lab.act(Act::Start));

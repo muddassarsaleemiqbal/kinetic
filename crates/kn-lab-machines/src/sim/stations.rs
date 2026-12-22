@@ -10,6 +10,7 @@ use kn_stress::machines::car::{CarRig, Gearing};
 use kn_stress::machines::cells::{self, CellLab, Duty};
 use kn_stress::machines::crank::{CHARGERS, CrankRig, Lid, Load, RATES};
 use kn_stress::machines::farm::Sharing;
+use kn_stress::machines::hoist::Hoist;
 use kn_stress::machines::mounted::{Build, MountedEngine};
 use kn_stress::machines::offroad::{Case, Ground, Offroad};
 use kn_stress::machines::pto::{Limiter, PtoRig};
@@ -22,6 +23,7 @@ use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::Workshop;
 
 use super::air::act_air;
+use super::hoist::act_hoist;
 use super::hydraulics::{act_backhoe, act_splitter};
 use super::offroad::act_offroad;
 use super::standby::act_standby;
@@ -43,8 +45,10 @@ const BRAKE: f64 = 50.0;
 const GRASS: f64 = 0.25;
 /// The mounted engine's most, N·m.
 const HELD_MOST: f64 = 400.0;
-/// Bench 3's stations: the four starts, the workshop's single-phase motor, then the e-axle.
-pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 2;
+/// What the hoist is given to lift, kg: its rating.
+const HOISTED: f64 = 2_500.0;
+/// Bench 3's stations: the four starts, the workshop's single-phase motor, the e-axle, then the hoist.
+pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 3;
 /// Bench 2's stations: the pair of sets, the site with standby power.
 const POWER_STATIONS: usize = 2;
 /// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO, the truck.
@@ -72,6 +76,7 @@ pub(crate) fn build_motor(station: usize, demand: i8, model: Model) -> Option<Ri
     match Method::ALL.get(station) {
         Some(m) => MotorStart::new(*m, model).map(|m| Rig::Motor(Box::new(m))),
         None if station == Method::ALL.len() => Some(Rig::Workshop(Box::new(Workshop::new()))),
+        None if station > Method::ALL.len() + 1 => Hoist::new(HOISTED).map(|h| Rig::Hoist(Box::new(h))),
         None => Axle::new().map(|mut a| {
             a.set_demand(f64::from(demand) / 10.0);
             Rig::Axle(Box::new(a))
@@ -123,7 +128,7 @@ impl Lab {
     /// Does what a key asks on benches 1, 3, 4 and 5; returns whether the bench must be built again.
     pub(crate) fn act_station(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
-            (Act::NextStation, Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_)) => {
+            (Act::NextStation, Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_) | Rig::Hoist(_)) => {
                 self.motor_station = (self.motor_station + 1) % MOTOR_STATIONS;
                 true
             }
@@ -197,6 +202,10 @@ impl Lab {
             (Act::Soak, Rig::Axle(a)) => {
                 let was = a.coolant();
                 a.soak(SOAKS.iter().copied().find(|t| *t > was + 1.0).unwrap_or(COOLANT));
+                false
+            }
+            (_, Rig::Hoist(h)) => {
+                act_hoist(act, h, &mut self.note);
                 false
             }
             (_, Rig::Workshop(w)) => {
@@ -606,6 +615,7 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Motor(m) => m.step(),
             Rig::Axle(a) => a.step(),
             Rig::Workshop(w) => w.step(),
+            Rig::Hoist(h) => h.step(),
             Rig::Cells(c) => c.step(dt),
             Rig::Crank(r) => r.step(dt),
             Rig::Wagons(p) => p.step(),

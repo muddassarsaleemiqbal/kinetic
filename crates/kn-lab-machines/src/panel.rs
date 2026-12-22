@@ -14,6 +14,7 @@ use crate::palette::{self, Tone};
 use crate::sim::{Lab, Rig};
 
 mod air;
+mod hoist;
 mod hydraulics;
 mod offroad;
 mod standby;
@@ -267,6 +268,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Farm(f) => farm_lines(f, lab.sharing),
         Rig::Motor(m) => stations::motor_lines(m),
         Rig::Workshop(w) => stations::workshop_lines(w),
+        Rig::Hoist(h) => hoist::lines(h),
         Rig::Axle(a) => stations::axle_lines(a),
         Rig::Tractor(t) => tractor_lines(t, lab.dyno_load),
         Rig::Split(a) => stations::split_lines(a, lab.diff),
@@ -387,6 +389,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Motor(_) => {
             "Tab station  Enter start or stop  P lose a phase  J jam  K no overload trip  H slip  N another motor"
         }
+        Rig::Hoist(_) => "Tab station  - = down or up  J burn out its resistor  N oil on its brake  Enter reset it",
         Rig::Workshop(_) => "Tab station  Enter switch  P capacitor  K its switch  J jam  U protector  [ ] push it",
         Rig::Axle(_) => {
             "Tab station  - = accelerator  U unplug  Enter plug in  K spoil pre-charge  J wet the pack  X mend  \

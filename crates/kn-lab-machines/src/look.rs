@@ -64,39 +64,7 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
                 out.push(Dial { rpm, tone: if rpm > 30.0 { Tone::Busy } else { Tone::Plain } });
             }
         }
-        Rig::Motor(m) => {
-            let r = m.reading();
-            let tone = match r.run {
-                Run::Stopped => Tone::Plain,
-                Run::Starting => Tone::Busy,
-                Run::Running => Tone::Good,
-                Run::Tripped | Run::Burnt => Tone::Bad,
-            };
-            out.push(Dial { rpm: r.rpm, tone });
-        }
-        Rig::Workshop(w) => {
-            let r = w.reading();
-            let tone = if r.cut || r.insulation == Insulation::Failed {
-                Tone::Bad
-            } else if r.on && r.starting {
-                Tone::Busy
-            } else if r.on {
-                Tone::Good
-            } else {
-                Tone::Plain
-            };
-            out.push(Dial { rpm: r.rpm, tone });
-        }
-        Rig::Axle(a) => {
-            let r = a.reading();
-            let tone = match r.region {
-                Region::Idle => Tone::Plain,
-                Region::Mtpa => Tone::Good,
-                Region::FieldWeakening | Region::Mtpv => Tone::Busy,
-                Region::Tripped | Region::Rectifying | Region::Shorted => Tone::Bad,
-            };
-            out.push(Dial { rpm: r.rpm, tone });
-        }
+        Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_) | Rig::Hoist(_) => motor_dials(&lab.rig, &mut out),
         Rig::Cells(c) => {
             let r = c.reading();
             let tone = if r.runaway > 0 || c.bms().1.is_some() {
@@ -139,6 +107,57 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
         Rig::Broken => {}
     }
     out
+}
+
+/// Bench 3's dials.
+fn motor_dials(rig: &Rig, out: &mut Vec<Dial>) {
+    match rig {
+        Rig::Motor(m) => {
+            let r = m.reading();
+            let tone = match r.run {
+                Run::Stopped => Tone::Plain,
+                Run::Starting => Tone::Busy,
+                Run::Running => Tone::Good,
+                Run::Tripped | Run::Burnt => Tone::Bad,
+            };
+            out.push(Dial { rpm: r.rpm, tone });
+        }
+        Rig::Hoist(h) => {
+            let r = h.reading();
+            let tone = if r.tripped || r.load.1 < -0.4 {
+                Tone::Bad
+            } else if r.link.2 > 0.0 {
+                Tone::Busy
+            } else {
+                Tone::Good
+            };
+            out.push(Dial { rpm: r.motor.1, tone });
+        }
+        Rig::Workshop(w) => {
+            let r = w.reading();
+            let tone = if r.cut || r.insulation == Insulation::Failed {
+                Tone::Bad
+            } else if r.on && r.starting {
+                Tone::Busy
+            } else if r.on {
+                Tone::Good
+            } else {
+                Tone::Plain
+            };
+            out.push(Dial { rpm: r.rpm, tone });
+        }
+        Rig::Axle(a) => {
+            let r = a.reading();
+            let tone = match r.region {
+                Region::Idle => Tone::Plain,
+                Region::Mtpa => Tone::Good,
+                Region::FieldWeakening | Region::Mtpv => Tone::Busy,
+                Region::Tripped | Region::Rectifying | Region::Shorted => Tone::Bad,
+            };
+            out.push(Dial { rpm: r.rpm, tone });
+        }
+        _ => {}
+    }
 }
 
 /// Bench 4's dials.

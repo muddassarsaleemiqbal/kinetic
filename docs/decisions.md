@@ -25637,3 +25637,20 @@ locked it walks over. Up 54 %: high range hangs on its slipping clutch, low rang
 **Shown** on machines bench 4's tenth station.
 
 **Left.** Free-wheeling front hubs, a case driven by a chain, the drives' own windage in thick oil; the traction lab's pickup still drives its rear axle by torque.
+
+## 717. A hoist that gives its load's power back (`kn_stress::machines::hoist`; `kn_electric_machine::drive::dc_link::Chopper`; `PLAN.md` §23.1) (2026-12-22)
+
+**Context.** A drive's DC link, its overvoltage trip and its braking chopper were built and tested alone, and no machine ever turned its motor over its field's
+speed: every VFD here drove a fan.
+
+**Decision.** A 2.5 t rope hoist on bench 3: a motor from its rating plate, the scalar drive with its slip made up and its current held, a gear, a drum, a
+rope that stretches, and a spring brake that is let off only while the drive runs. Lowering is the same law as lifting with the field turned the other
+way; nothing says "regenerate". The faults are the parts' own: a burnt-out braking resistor and oil on the brake's lining.
+- The motor's line is taken again at the speed a step ends at (§138), and the rope is taken in eighths of a step on it.
+- The drive's supply side is an ideal rectifier; the line's own currents are the starter bench's business.
+
+**Checked.** Lifting, 6.0 kW for 4.9 kW of load at 0.2 m/s with the link at a rectifier's 540 V. Lowering, 4.25 kW comes back of the 4.9 the load loses, and the resistor
+burns all of it at 738 V, between its 720 and 760. Without it the drive trips 0.4 s into lowering and the brake holds the load; with oil on the brake too it
+runs away to the floor.
+
+**Left.** A resistor that heats, a load limiter, a drive that proves its torque before it lets the brake off.

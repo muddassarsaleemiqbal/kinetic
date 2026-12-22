@@ -80,6 +80,17 @@ impl DcLink {
         self
     }
 
+    /// Fits a braking chopper, or takes it off: a burnt-out resistor is none.
+    pub const fn set_chopper(&mut self, chopper: Option<Chopper>) {
+        self.chopper = chopper;
+    }
+
+    /// Its braking chopper, if it has one.
+    #[must_use]
+    pub const fn chopper(&self) -> Option<&Chopper> {
+        self.chopper.as_ref()
+    }
+
     /// Its voltage.
     #[must_use]
     pub fn voltage(&self) -> Volts {

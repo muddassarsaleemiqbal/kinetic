@@ -15,6 +15,7 @@ use kn_stress::machines::cells::CellLab;
 use kn_stress::machines::cold::{ColdSettings, ColdStart};
 use kn_stress::machines::crank::CrankRig;
 use kn_stress::machines::farm::{Farm, Sharing};
+use kn_stress::machines::hoist::Hoist;
 use kn_stress::machines::mounted::{Build, MountedEngine};
 use kn_stress::machines::mower::Mower;
 
@@ -35,6 +36,7 @@ use crate::look::Drawn;
 use crate::palette;
 
 mod air;
+mod hoist;
 mod hydraulics;
 mod offroad;
 mod standby;
@@ -137,6 +139,8 @@ pub(crate) enum Rig {
     Motor(Box<MotorStart>),
     /// Bench 3's workshop motor.
     Workshop(Box<Workshop>),
+    /// Bench 3's hoist.
+    Hoist(Box<Hoist>),
     /// Bench 3's e-axle.
     Axle(Box<Axle>),
     /// Bench 4's powershift on the dyno.
