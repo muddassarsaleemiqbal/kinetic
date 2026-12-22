@@ -7,9 +7,9 @@ use kn_physics::{BodyDesc, BodyId, ExternalKind, JointDesc, JointKind, MassPrope
 use kn_physics::{Settings, Shape, World};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{SoilKind, wetted};
-use kn_terrain_world::{CellPos, MacroMap, Strata};
+use kn_terrain_world::{CellPos, MacroMap, Strata, UNIT};
 use kn_tyre::size::{Designation, Generated};
-use kn_units::{KilogramMetersSquared, Kilograms, Meters, Seconds};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, Pascals, Seconds};
 
 use super::GroundTyre;
 
@@ -50,6 +50,20 @@ fn rolled_over(name: &str, load: f64, steps: u32, edits: Vec<Commit>) -> (Ground
     (tyre, sunk, loads)
 }
 
+/// [`rolled_on`]'s tyre and the ground it leaves.
+fn drawn_over(
+    on: (&[(SoilKind, i64)], f64, (f64, f64)),
+    name: &str,
+    load: f64,
+    steps: u32,
+    edits: Vec<Commit>,
+) -> (GroundTyre, Terrain) {
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(on.0)));
+    let _ = terrain.step(edits, &Weather::default(), Seconds::new(Settings::default().step.value()));
+    let (tyre, ..) = drawn((&mut terrain, on.1, on.2), name, load, steps);
+    (tyre, terrain)
+}
+
 /// [`rolled_over`] on `soil`, its layers from the top each so many 40 µm units thick, its wheel of `wheel` kg, let down
 /// at `from` m along `x` and drawn at `speed`; and its compaction resistance at each step.
 fn rolled_on(
@@ -59,9 +73,19 @@ fn rolled_on(
     steps: u32,
     edits: Vec<Commit>,
 ) -> (GroundTyre, Vec<f64>, Vec<f64>, Vec<f64>) {
-    let mut w = World::new(Settings::default());
     let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(soil)));
-    let _ = terrain.step(edits, &Weather::default(), Seconds::new(w.settings().step.value()));
+    let _ = terrain.step(edits, &Weather::default(), Seconds::new(Settings::default().step.value()));
+    drawn((&mut terrain, wheel, (from, speed)), name, load, steps)
+}
+
+/// [`rolled_on`] on `terrain` as it lies.
+fn drawn(
+    (terrain, wheel, (from, speed)): (&mut Terrain, f64, (f64, f64)),
+    name: &str,
+    load: f64,
+    steps: u32,
+) -> (GroundTyre, Vec<f64>, Vec<f64>, Vec<f64>) {
+    let mut w = World::new(Settings::default());
     let size = Generated::from(&Designation::parse(name).unwrap(), None).unwrap();
     let pressure = size.placard;
     let free = size.free.value();
@@ -238,4 +262,37 @@ fn a_light_truck_tyre_let_down_on_gravel_stands_on_it() {
     eprintln!("stands {depth} m deep against {rigid} m, carrying {carried} N");
     assert!((carried - load).abs() < 0.03 * load, "carried {carried} N");
     assert!(depth > 0.97 * rigid && depth < 1.1 * rigid, "stands {depth} m deep against {rigid}");
+}
+
+/// Drawn at 1 m/s from loose gravel onto the same gravel rolled at 700 kPa, its surface as high, the light truck's tyre
+/// climbs out of its rut onto it. The gravel before the edge is pressed no deeper than its rut in the open, Bekker's rigid
+/// wheel (Wong 2008, eq. 2.54), by more than a tenth; the rolled gravel crumbles less than that at its edge, and a metre
+/// on, having carried more than the tyre's own ground pressure, it takes no more than a tenth of that rut. The tyre took the step in the
+/// ground's memory for a slope of 26° and pressed the edge 26 cm down (`docs/decisions.md` §661).
+#[test]
+fn a_light_truck_tyre_rolls_from_loose_gravel_onto_rolled() {
+    let (load, edge, rolled) = (5_400.0, 24, Pascals::new(700e3));
+    let gravel = [(SoilKind::Gravel, 12_500), (SoilKind::Clay, 25_000)];
+    let press = |(sub, cell): (u32, CellPos)| {
+        let edit = Edit::Press { cell, floor: 0, pressure: rolled, berms: [cell; 2], right: 0 };
+        Commit { body: 9, sub, edit }
+    };
+    let cells = (edge..edge + 32).flat_map(|x| (-2..10).map(move |z| CellPos::new(x, z)));
+    let edits: Vec<Commit> = (0u32..).zip(cells).map(press).collect();
+    let (tyre, terrain) = drawn_over((&gravel, 45.0, (0.5, 1.0)), "LT265/75R16 123S", load, 1200, edits);
+    let size = tyre.tyre().size();
+    let (r, b) = (size.free.value(), size.tread.value());
+    let law = wetted(SoilKind::Gravel, 0.0);
+    let k = law.modulus(Meters::new(b));
+    let rigid = libm::pow(3.0 * load / ((3.0 - law.n) * b * k * libm::sqrt(2.0 * r)), 2.0 / (2.0 * law.n + 1.0));
+    let deepest = |from: i64, to: i64| {
+        let units = |x: i64| -i32::try_from(terrain.world().solid_units(CellPos::new(x, 4))).unwrap();
+        (from..to).map(units).max().map_or(0.0, f64::from) * UNIT.value()
+    };
+    let (open, before) = (deepest(14, 20), deepest(20, edge));
+    let (first, on) = (deepest(edge, edge + 1), deepest(edge + 8, edge + 14));
+    eprintln!("ruts {open} m in the open against {rigid} m, {before} m before the edge, {first} m at it, {on} m on");
+    assert!((open - rigid).abs() < 0.1 * rigid, "{open} m against {rigid}");
+    assert!(before < 1.1 * rigid && first < rigid, "{before} m before the edge, {first} m at it");
+    assert!(on < 0.1 * rigid, "{on} m a metre on");
 }

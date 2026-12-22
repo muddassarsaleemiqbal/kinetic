@@ -17,7 +17,7 @@ use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
 use super::super::{ASPHALT_MODULUS, ASPHALT_POISSON, Around, Life, Plane, Road, RoadPoint, Soil, Tyre};
 use super::climb::climbed;
 use super::lanes::rested;
-use super::support::{carried, soft};
+use super::support::{carried, finished, soft};
 use crate::decks::{Laid, Tread as Shoe};
 
 /// The tread of a tyre with no life of its own: a car tyre's 8 mm, new (`kn_tyre::wet`).
@@ -202,6 +202,9 @@ impl GroundTyre {
             let from = (stood.min(depth), virgin - surface);
             depth = climbed(from, (size.free.value(), moved.abs(), mean), (carries, self.tyre.state.load)).min(depth);
         }
+        if on_soil {
+            depth = finished(layers(depth), &soft, most, depth);
+        }
         let floor = datum - depth;
         let point = DVec3::new(centre.x, floor, centre.z);
         let soil = (found.surface_class != SurfaceClass::Rigid).then_some(Soil {
@@ -209,17 +212,7 @@ impl GroundTyre {
             class: found.surface_class,
             unit_weight: found.bearing.unit_weight,
         });
-        // Rock and paving hold the reference road's grip under the weather's film: its water by the tread's wet grip
-        // and hydroplaning (its own tread's, as worn as it is, where it has one), its ice and snow by `kn_tyre::road` (`terrain.md`
-        // §5.1, the tyre owns μ; `docs/decisions.md` §348 and §372).
-        let grip = if soil.is_none() {
-            let rolling = MetersPerSecond::new(v.dot(forward));
-            let tread = self.tyre.life().map_or(&NEW_TREAD, Life::tread);
-            grip(tread, found.water_depth, pressure, rolling)
-                * road_grip(found.ice_film, found.snow_depth, found.texture.macro_depth)
-        } else {
-            1.0
-        };
+        let grip = if soil.is_none() { self.on_rock(&found, v.dot(forward)) } else { 1.0 };
         let road = RoadPoint {
             point,
             normal: DVec3::from_array(ground_is.normal),
@@ -252,6 +245,16 @@ impl GroundTyre {
         touching
             && world.set_external_row_sides(self.resist, &side)
             && world.set_external_row(self.resist, hold(resist))
+    }
+
+    /// The share of the reference road's grip rock and paving hold under the weather's film, the wheel's middle going at
+    /// `rolling`, m/s: its water by the tread's wet grip and hydroplaning (its own tread's, as worn as it is, where it has one),
+    /// its ice and snow by `kn_tyre::road` (`terrain.md` §5.1, the tyre owns μ; `docs/decisions.md` §348 and §372).
+    fn on_rock(&self, found: &PatchSample, rolling: f64) -> f64 {
+        let tread = self.tyre.life().map_or(&NEW_TREAD, Life::tread);
+        let pressure = Pascals::new(self.tyre.pressure);
+        grip(tread, found.water_depth, pressure, MetersPerSecond::new(rolling))
+            * road_grip(found.ice_film, found.snow_depth, found.texture.macro_depth)
     }
 
     /// [`Self::prepare`] with decks over the ground (`crate::Decks`): over one that lies higher than the ground under its

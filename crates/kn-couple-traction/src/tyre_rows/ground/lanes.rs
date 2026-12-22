@@ -23,7 +23,7 @@ const LANES: usize = 4;
 /// rests on the lanes its undeformed outline reaches down to, and on none further below the highest than its carcass
 /// deflects under its rated load, bridging a lower lane beside them (the multi-rib tyre on an uneven road: Schmeitz, "A
 /// semi-empirical three-dimensional model of the pneumatic tyre rolling over arbitrarily uneven road surfaces", Delft
-/// 2004, ch. 4). The ground it rests on runs along through the virgin datums of the points that bear, in least squares
+/// 2004, ch. 4). The ground it rests on runs along as the points that bear lay before they were pressed, in least squares
 /// where they spread along, else on the field's slope, and across on the field's slope; its floor is the lowest bank of
 /// their trailing points under that plane.
 ///
@@ -79,13 +79,13 @@ pub(super) fn rested(
     Some(Virgin { datum: Meters::new(datum), normal: normal.to_array(), floor: Meters::new(datum + below) })
 }
 
-/// The least-squares slope along `forward` through the virgin datums of `points`, each with its index in the query and
+/// The least-squares slope along `forward` of the ground under `points` as it lay before it was pressed, each with its index in the query and
 /// lowered by its rise `across` along `right`, pooled within each lane about the lane's own mean: none where they do
 /// not spread along. Fitted through all the lanes about one mean, a lane standing lower than the rest (a furrow's edge
 /// under the tread), whose points bore in some rows and not others, tipped the plane 0.2 to 0.4 along on every other
 /// step (`docs/decisions.md` §446).
 fn slope(points: &[(usize, &GroundPoint)], (forward, right): (DVec3, DVec3), across: f64) -> Option<f64> {
-    let read = |g: &GroundPoint| (g.at.dot(forward), g.datum.value() - across * g.at.dot(right));
+    let read = |g: &GroundPoint| (g.at.dot(forward), g.lay.value() - across * g.at.dot(right));
     let mut sums = [(0.0, 0.0, 0.0); LANES];
     for &(i, g) in points {
         let (f, d) = read(g);

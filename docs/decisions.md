@@ -23946,3 +23946,64 @@ goes after some seconds and rolls on, the corner drops, and the car slides 84 m 
 
 **Left.** Bolts rusted fast wait for the workshop that undoes them; oil thinned by fuel or milky with coolant waits for the engine's faults to feed it. A spalled
 bearing's play is not in its joint: a hinge with play has lost its friction, which matters more. No machine in a scene has teeth that snap yet.
+
+## 661. Ground pressed harder ahead is no slope, and a finished rut is finished (`terrain.md` §5.2, `tyres.md` §5.2) (2026-12-22)
+
+**Found.** On T6 the pickups' turns were first laid as rolled gravel. A pickup driving onto it at 5 m/s dug a 26 cm hole at
+its edge with its front tyres and one 1.5 m deep with its rear ones, under loads of up to 120 kN. A cell remembers the
+pressure it carried, and its virgin datum is its bank plus the depth of that pressure on Bekker's curve. A roller that
+leaves a surface level leaves the datum over it: 13 cm for 700 kPa on gravel. The tyre took its patch's slope from the
+datums, so at the edge it leaned 26°, and pressed the cells behind the edge along that slope.
+
+**Decision.** The slope of the ground under a patch is read from where its cells' banks lay before they were pressed
+(`GroundPoint::lay`): up by the remembered depth, but no higher than the ground lay before any tool or wheel. In a wheel's own
+rut, on a hillside and on graded ground that is the datum, as before. Tyres and tracks read it alike. The sinkage is still
+measured from the datum. Soil laid since has no first height kept, and lies at its datum.
+
+**And.** A tyre flattens on soil that carries its ground pressure, and there digs no deeper. In its own finished rut the
+rounding of the floor and of the memory could read the depth up to 80 µm short. On such a step it took the soil for one that
+yields, and dug 1.5 cm more; a drawn tractor tyre did so now and then. Within two of the ground's units short of the depth
+that carries it, it now stands at that depth, and leaves its rut there. Counting it as there at what the rut read was tried
+first: each new cell was then left a rounding shallower than the last, until the rounding was past, the tyre dug in, and
+VH-04's tractor on soft tyres pulled 0.46 of its weight in loam instead of 0.58. Climbing out of a rut it still climbs to
+the exact depth.
+
+**Effect.** A light truck's tyre drawn from loose onto rolled gravel leaves 3.9 cm before the edge, its rut in the open, 2.8 cm
+at the edge as it crumbles, and under 4 mm a metre on.
+
+at the edge as it crumbles, and under 4 mm a metre on. VH-04's tractor pulls 0.510 of its weight in loam on 1.6 bar and
+0.580 on 0.8 bar at 15 % slip.
+
+## 662. T6 on engines: dump trucks, haul roads and a digger that keeps its feet (plan 1.19) (2026-12-22)
+
+**Context.** T6's 36 machines moved by ideal drives. Its four dump trucks had no machine of their own yet.
+
+**Decision.** Scene T6-engines (`kn_stress::machines::worksite`): T6's site, places and rain, each machine on its own engine.
+
+- **The dump truck** (`machines::dumper`): a 12 t 4×4 for 10 t, its body on four sprung arms and 445/95R25 tyres
+  (`traction::rolling`, taken out of C1's pickup, which now uses it too), the 10.4 L six through the converter, the
+  powershift box and two differentials. It is loaded facing west and backs to its tip, so its driver goes either way: he
+  changes direction through the box once it all but stands, slows by the curve it can stop on, holds it on the brakes,
+  and steers with the sign of the way he goes.
+- **Roads.** On T1's bare loam the loaded truck's tyres sank 23 cm, and on loose gravel 14, and it could not pull away. A
+  site lays a road first: 0.5 m of gravel in place of the loam, rolled at 700 kPa (Holtz, Kovacs and Sheahan's 600 to 800
+  under a heavy smooth drum).
+- **Mud.** T6's test wheels were flotation tyres in wet loam. A pickup's tyre sinks past its axle there, where no soil law
+  here holds (§161), so the loops are stripped to the clay, as wet. The pickups do not stop on it, since one that stops
+  bogs, and they turn on paving behind 10 m of loose gravel, as C1's do: wet clay does not hold them round 8 m at 5 m/s.
+- **Where the digger tips.** With a truck beside it the excavator tipped over after 200 s. It swung 1.9 t out at 6.3 m
+  from its ring; stopped there, it rocked, its whole weight came on its front rollers alone, they pressed the loam in
+  under them, and the edge it stood on moved in from 1.65 m to 0.9 m ahead of its middle, a little each time. Its rocking
+  to 7.7° in §597 was the same fault begun. It now tips 2 m nearer to itself, 4.8 m from its ring, as an operator keeps a
+  full bucket in; it holds the arm still while the house rocks past 3°; and a truck stands 4.5 m off the trench, clear of
+  its counterweight's 3.0 m sweep.
+- **Tips.** A truck tips at the farthest of six places first, so it never backs over its own heap.
+
+**Effect.** An excavator and its truck worked 484 s without a fault: 18 passes to bedrock and on to the next stretch, two
+loads of 10 to 11 t backed 140 m to their tips, emptied and driven home at 5 m/s, the soil's ledger balanced, no network
+step unsolved, and the machine never past 3.8° where it had gone over. Session 4's full draft (§580) left its cycle at
+24 to 26 s. The loaded truck stops within 0.12 m of its mark either way, and its axles do 1.36 times the work its tyres'
+ruts take, 76 % of what its engine gives. @SITE@
+
+**Left.** Its speed: about 0.7 s a frame on four busy cores here, most of it the search for failing crests under every
+pressed patch, as T6's. The soil's fall into the bed is not followed.

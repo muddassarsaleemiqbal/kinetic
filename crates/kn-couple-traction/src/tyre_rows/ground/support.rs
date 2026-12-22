@@ -1,10 +1,15 @@
 //! What the soil under a tyre carries (Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §2.5.2; Bekker 1969).
 
 use kn_terrain::Crossed;
+use kn_terrain_world::UNIT;
 use kn_tyre::patch::half_length;
 use kn_tyre::size::Generated;
 use kn_tyre::soft::SoftTyre;
-use kn_units::Pascals;
+use kn_units::{Meters, Pascals};
+
+/// How far short of the depth it was pressed to the ground may read: its rut's floor is a whole 40 µm unit, rounded up
+/// (`kn_terrain::rut_floor`), and the memory its virgin datum is read back from is rounded too.
+const ROUNDED: Meters = Meters::new(2.0 * UNIT.value());
 
 /// The tyre of `size` at gauge pressure `pressure` on soft ground: its ground pressure `p_g = p_gauge + p_carcass`,
 /// `p_carcass = K_c δ_nom / A_nom` (Wong 2008, §2.5.2), with the carcass's own stiffness `K_c` of its vertical spring,
@@ -41,11 +46,25 @@ pub(super) fn carried(layers: impl Iterator<Item = Crossed>, tyre: &SoftTyre, mo
     let layers: Vec<Crossed> = layers.collect();
     let Some(bank) = layers.last() else { return 0.0 };
     let pressure = |c: &Crossed| c.pressure(b).value();
-    if pressure(bank).min(most) >= tyre.ground.value() {
+    // A sinkage worked out from a pressure gives it back but for the arithmetic's last places.
+    if pressure(bank).min(most) >= tyre.ground.value() * (1.0 - 1e-9) {
         return f64::INFINITY;
     }
     // The rim meets the soil along the ground, its depth square to it.
     let arc = |depth: f64| libm::sqrt(2.0 * r * (bank.bottom - depth).max(0.0) * bank.lean);
     let load = |c: &Crossed| (arc(c.top) - arc(c.bottom)) * ((3.0 - c.law.n) / 3.0 * pressure(c)).min(most);
     (b.value() * layers.iter().map(load).sum::<f64>()).max(0.0)
+}
+
+/// The depth `tyre` stands at in a rut that reads `depth` deep, m: where that is no more than the ground's rounding
+/// ([`ROUNDED`]) short of the depth at which the soil carries the tyre's ground pressure, that depth, and else the rut's own.
+///
+/// Held to what it read, a tractor's tyre in its own finished rut stood a few micrometres short on some steps, took itself
+/// for a rigid wheel there and dug 1.5 cm deeper. Let off the rounding alone, it left each new cell a rounding shallower than the
+/// last until it was past it, and then dug the same way (`docs/decisions.md` §661).
+pub(super) fn finished(layers: impl Iterator<Item = Crossed>, tyre: &SoftTyre, most: Pascals, depth: f64) -> f64 {
+    let Some(bank) = layers.last() else { return depth };
+    let carries = bank.top + bank.sinkage(tyre.tread, tyre.ground).value();
+    let short = carries - depth;
+    if most >= tyre.ground && short > 0.0 && short <= ROUNDED.value() { carries } else { depth }
 }

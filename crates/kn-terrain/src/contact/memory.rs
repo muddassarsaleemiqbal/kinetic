@@ -115,6 +115,11 @@ pub struct GroundPoint {
     /// The virgin datum's height there: the bank's height (the surface less its loose soil) plus the depth Bekker's
     /// virgin curve reaches at the contact's width under the pressure that cell remembers ([`pressed_depth`]).
     pub datum: Meters,
+    /// Where the bank lay there before it was pressed: up by the depth its memory holds, but no higher than the ground
+    /// lay before any tool or wheel. A roller that left a road's surface level leaves its datum over it, the pressure's
+    /// depth on the virgin curve, and no slope up to it: a contact that took that step for a slope dug itself in at a
+    /// rolled road's edge (`docs/decisions.md` §661). Soil laid since has no such height kept, and lies at its datum.
+    pub lay: Meters,
     /// The cell the point was read from.
     pub cell: CellPos,
 }
@@ -136,31 +141,34 @@ pub fn ground_points(world: &World, q: &PatchQuery, found: &PatchSample, width: 
         .map(|(&(f, r), (h, l))| {
             let p = centre + forward * f.value() + right * r.value();
             let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
-            let datum = h.value() - l.value() + pressed_depth(world, cell, width).value();
-            GroundPoint { at: cell_middle(cell) - centre, surface: *h, datum: Meters::new(datum), cell }
+            let bank = h.value() - l.value();
+            let datum = bank + pressed_depth(world, cell, width).value();
+            let first = if world.fill(cell).is_empty() { units_m(world.original_units(cell)) } else { f64::INFINITY };
+            let lay = Meters::new(datum.min(first.max(bank)));
+            GroundPoint { at: cell_middle(cell) - centre, surface: *h, datum: Meters::new(datum), lay, cell }
         })
         .collect()
 }
 
-/// The virgin ground under the patch `q` that `found` answered: the least-squares plane through its points' virgin
-/// datums ([`ground_points`]). Where a rut has been pressed it is the ground as it stood before (Bekker 1969; Holm
+/// The virgin ground under the patch `q` that `found` answered: the plane at its points' mean virgin datum that slopes as
+/// the ground lay before it was pressed, in least squares ([`ground_points`]). Where a rut has been pressed it is the ground as it stood before (Bekker 1969; Holm
 /// 1969), so a contact half on its own rut and half on fresh ground reads the ground's own slope, not a step up the
 /// length of its patch, and measures its sinkage from the ground it pressed.
 #[must_use]
 pub fn virgin(world: &World, q: &PatchQuery, found: &PatchSample, width: Meters) -> Virgin {
     let level = |v: [f64; 3]| DVec3::new(v[0], 0.0, v[2]).normalize_or_zero();
     let (forward, right) = (level(q.forward), level(q.right));
-    let points: Vec<(f64, f64, f64, f64)> = ground_points(world, q, found, width)
-        .iter()
-        .map(|g| (g.at.dot(forward), g.at.dot(right), g.datum.value(), g.surface.value()))
-        .collect();
+    let read = ground_points(world, q, found, width);
+    let points: Vec<(f64, f64, f64, f64)> =
+        read.iter().map(|g| (g.at.dot(forward), g.at.dot(right), g.datum.value(), g.surface.value())).collect();
     let n = f64::from(u32::try_from(points.len()).unwrap_or(0));
     if n < 1.0 {
         let h = found.surface_height;
         return Virgin { datum: h, normal: found.surface_normal, floor: h };
     }
     let fitted: Vec<(f64, f64, f64)> = points.iter().map(|&(f, r, d, _)| (f, r, d)).collect();
-    let (b, c) = slopes(&fitted);
+    let lay: Vec<_> = points.iter().zip(&read).map(|(&(f, r, ..), g)| (f, r, g.lay.value())).collect();
+    let (b, c) = slopes(&lay);
     let sum = fitted.iter().fold((0.0, 0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1, s.2 + p.2));
     let (mf, mr, md) = (sum.0 / n, sum.1 / n, sum.2 / n);
     let plane = |f: f64, r: f64| md + b * (f - mf) + c * (r - mr);
