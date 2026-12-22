@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use kn_atmo::{Air, Cloud, SurfaceWeather};
 use kn_couple_weather::drift::{Blow, EVERY, drift};
-use kn_couple_weather::{Feed, Gusts, River, air_weather, cup_wind, terrain_weather};
+use kn_couple_weather::{Feed, Gusts, Lie, River, air_weather, cup_wind, terrain_weather};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_units::{Meters, MetersPerSecond, Seconds};
@@ -144,7 +144,8 @@ impl Grounded {
         }
         self.gusts.step(weather, now, self.rain_at);
         self.gusts.apply(&mut air);
-        cabs.windage.load(&mut self.site.world, &air, ground, now);
+        let (world, terrain) = self.site.over();
+        cabs.windage.load(world, (&air, terrain), ground, (step, now));
         let loaded = Instant::now();
         cabs.electrics.press(&mut cabs.stage, step);
         let _ = cabs.stage.step();
@@ -568,7 +569,7 @@ impl Storm {
                 gusts.apply(&mut air);
             }
             let up = ground.value() + gauge.height.value();
-            *reading = cup_wind(&air, DVec3::new(gauge.at.0.value(), up, -gauge.at.1.value()), ground, now);
+            *reading = cup_wind(&air, DVec3::new(gauge.at.0.value(), up, -gauge.at.1.value()), &Lie::flat(ground), now);
         }
         self.probe();
     }

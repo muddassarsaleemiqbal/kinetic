@@ -109,7 +109,12 @@ impl Shared {
         rows.add(Row::Damage, start.elapsed().as_secs_f64() * 1e3 - networks);
         rows.add(Row::Networks, networks);
         timed(rows, Row::AirWater, || {
-            windage.load(&mut stage.world, &sky.air(), sky.ground(), sky.time(step.number));
+            windage.load(
+                &mut stage.world,
+                (&sky.air(), works.terrain()),
+                sky.ground(),
+                (step.number, sky.time(step.number)),
+            );
         });
         let start = Instant::now();
         works.before(&mut stage.world);

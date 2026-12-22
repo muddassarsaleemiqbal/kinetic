@@ -10,6 +10,7 @@
 //! - [`roads`]: the roads and bridges where something drives, as warm, wet, frosted and iced as the sky makes them.
 //! - [`gusts`]: the wind's turbulence and the storms' downbursts.
 //! - [`grid`]: a lightning stroke on an overhead line, as an arc to earth on the AC network that its breakers clear.
+//! - [`lie`]: the lie of the land as the wind meets it, crests that speed it up and rises that shelter what stands behind them.
 //! - [`overhead`]: freezing rain's ice on an overhead line's spans, their tension and sag under it, and their parting.
 //! - [`pole`]: the wood poles those lines hang from, and how they come down one after another.
 //! - [`boards`]: rain driven into an electrical box, and what its wet terminals leak to earth.
@@ -40,6 +41,7 @@ pub mod filter;
 pub mod grid;
 pub mod gusts;
 pub mod hail;
+pub mod lie;
 pub mod overhead;
 pub mod pole;
 pub mod rail;
@@ -67,6 +69,7 @@ pub use filter::WetFilter;
 pub use grid::{LineTap, Taps, TapsSaved};
 pub use gusts::{Gusts, GustsSaved};
 pub use hail::Battered;
+pub use lie::{Lie, lie};
 pub use overhead::{Conductor, Overhead};
 pub use pole::{Fall, Pole, Row};
 pub use rail::{Line, rail_head};

@@ -25444,3 +25444,45 @@ saturated bank piled up as if it were dry. Only the bucket's mouth read the wet 
 **Checks,** by hand: an hour's breath leaves 17.4 g/m² on a shut cab's glass at 0 °C, gone within twenty minutes of the heater; the summer sun 60° up is worth 5.7 K.
 
 **Left:** the glass is one temperature all over, so a demister does not clear the windscreen before the sides; wet clothes and snow on boots; the air conditioner (phase 2).
+
+## 750. The lie of the land shapes the wind on what stands on it (`air-water-atmosphere.md` §3.3)
+
+`kn-atmo` has had the crest's speedup, the slope's updraft and the lee's shelter since plan 1.20, and every caller handed it flat ground.
+
+- **`kn_couple_weather::Lie`** reads a height function along the wind, 300 m up it and as far down: the slope over 50 m either side; a crest's height over the ground upwind, its
+  half-length where half of that is gone, and how much is lost again downwind, which tells a ridge (Taylor and Lee's `2 Φ`) from a scarp (`0.8 Φ`); and the steepest rise
+  upwind, which shelters. `lie(world, at, wind)` reads the terrain, dug pits and spoil heaps too, though under 3 m nothing counts as a crest.
+- **Who reads it:** the shared site's vehicles, their wind read over the ground they stand on, four times a second; `cup_wind` takes a `Lie`.
+- **Left:** the weather lab's gauges stay on flat ground: the weather's own wind already goes over its map's mountains (§368), whose cells are 500 m.
+
+**Checks,** by hand: a 40 m ridge gives 1.57 of the wind 10 m over its crest; 50 m behind a 20 m cliff 0.66 of it is left at 2 m.
+
+## 751. An aircraft's wake spreads along the ground and dies by the air's turbulence (`air-water-atmosphere.md` §5.2)
+
+- **`kn_atmo::wake::Trail`** is the wake AW5's scene kept for itself, now the core's. Each quarter second of the pair drifts with the wind where it lies, sinks on its partner's swirl
+  and, near the ground, runs out on its images' (Lamb §155), where it used to sink through the ridge at a constant rate.
+- **It dies** by Switzer and Proctor's transport model (AIAA 2002-0945) with Sarpkaya's linking time, in the turbulence there (`Scales::dissipation`,
+  §733's). §733's `decay_time` read the same linking time as an even decay from the start; a wake in fact keeps most of its strength until it links, so the trail's law takes its place.
+- **Left:** the bounce off the vortices the pair tears from the ground, stratified air, and the wind's shear, which tilts the pair.
+
+**Checks,** by hand: a light single's pair sinks 3.76 m in 10 s aloft; shed 12 m up it keeps to `1/y² + 1/z² = 0.0606` within 2 % for a minute and stays over 4.06 m; half of it is gone after
+about 45 s in air that dissipates 0.004 m²/s³, sooner in rougher air.
+
+## 752. A trim tab holds a surface for the hand (`air-water-aero.md` §2.3)
+
+- **`kn_aero_surface::Tab`** on a `Flap`: it bends the section at its own hinge and turns the flap about the flap's by `b₃`, in closed form from thin-airfoil theory, the same integral as `b₂`
+  with the tab's camber over the flap. A tab as deep as its flap gives `b₂` back; a fifth of a 30 % elevator gives −1.278 per radian, more than the elevator's own −0.83.
+- AW5's aircraft carry one along the elevator, and their pilot winds it at a degree a second until the hinge moment they feel is under 2 N·m.
+- **Left:** servo and anti-servo tabs, which a surface's own turn drives.
+
+## 753. A constant-speed propeller's governor works on the engine's oil (`air-water-aero.md` §4.7)
+
+AW5's propeller held its speed by a rule that moved the pitch 0.01 rad/s for each rad/s of overspeed. It has the parts now.
+
+- **`kn_couple_air_water::{Governor, Hub}`:** a valve opened by the speed's error passes `Q = C y √Δp` into the hub's cylinder or out of it, the oil turns the blades by a radian for each 0.47 L, and
+  the cylinder holds the blades' own moments (`kn_aero_rotor::Links`) at that pressure. At speed the valve is shut and the pitch holds.
+- **Lost oil** lets an ordinary hub's blades go fine, so the engine runs away at speed, and lets a feathering hub's spring and counterweights take them edge on. `Governor::oil` says what
+  the pump sent it, for an engine's own oil circuit to lose (session 9's `Oiling`).
+- The hub's sizes, the valve's opening and the 275 psi pump are a light single's, estimates.
+
+**Checks,** by hand: 654 N·m on the hub is 1.391 MPa; half open it turns the blades 0.0987 rad/s coarse and 0.163 fine; without oil one hub ends on its fine stop, the other feathered.

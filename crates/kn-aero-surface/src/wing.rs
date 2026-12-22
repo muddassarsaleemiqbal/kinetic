@@ -30,7 +30,7 @@ pub use ground::wieselsberger;
 use kn_math::{DVec3, det};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeters, Radians};
 
-use crate::{Flap, Ice, Section};
+use crate::{Flap, Ice, Section, Tab};
 
 /// At most this many Newton steps a solve.
 const STEPS: usize = 12;
@@ -173,6 +173,20 @@ impl Wing {
     pub fn set_flap(&mut self, i: usize, deflection: Radians) {
         if let Some(f) = self.strips.get_mut(i).and_then(|s| s.flap.as_mut()) {
             f.deflection = deflection;
+        }
+    }
+
+    /// Fits strip `i`'s flap with a trim tab of `chord_ratio` of the section's chord; nothing if it has no flap.
+    pub fn fit_tab(&mut self, i: usize, chord_ratio: f64) {
+        if let Some(flap) = self.strips.get_mut(i).and_then(|s| s.flap.as_mut()) {
+            flap.tab = Some(Tab { chord_ratio, deflection: Radians::new(0.0) });
+        }
+    }
+
+    /// Sets the trim tab on strip `i`'s flap `deflection` to it; nothing if it has none.
+    pub fn set_tab(&mut self, i: usize, deflection: Radians) {
+        if let Some(tab) = self.strips.get_mut(i).and_then(|s| s.flap.as_mut()).and_then(|f| f.tab.as_mut()) {
+            tab.deflection = deflection;
         }
     }
 

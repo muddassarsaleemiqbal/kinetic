@@ -186,6 +186,7 @@ query over a 128 km map:
      $\Delta y > 0$ (steepness $\Delta y / d > 0.15$), horizontal wind attenuates exponentially into the lee wake
      ($S_{\text{terrain}} \in [0.25, 1.0]$) while local turbulence intensity $\sigma_{\text{lee}}$ rises proportionally
      (capturing lee-side rotor turbulence behind hills and cliffs).
+   **As built** (`decisions.md` §750): `kn_couple_weather::Lie` reads the ground's height 10 to 300 m up and down the wind for all three.
 2. **Building and hangar windbreak shelter (`ShelterVolume`):**
    Static buildings, hangars, container stacks and windbreaks register compact oriented bounding boxes (`ShelterBox`,
    stored in a deterministic spatial hash grid). For any query point inside a building's interior volume (closed hangar
@@ -324,6 +325,9 @@ $v_{\text{sink}} = \Gamma / (2 \pi b_{\text{eff}})$ (halting and spreading later
 and viscous + atmospheric-turbulence circulation decay $\Gamma(t_{\text{age}}) = \Gamma_0 \exp(-t_{\text{age}} / \tau_{\text{decay}})$
 where $\tau_{\text{decay}}$ shortens in high ambient turbulence $\varepsilon^{1/3}$ (Crow 1970). A light aircraft flying
 through a heavy aircraft's wake encounters genuine rolling moments from the counter-rotating vortex pair.
+
+> **As built (`decisions.md` §751).** `kn_atmo::wake::Trail`: kept for up to 60 s, spreading over the ground by Lamb's path, dying by Switzer and
+> Proctor (2002) with Sarpkaya's linking time.
 
 ---
 

@@ -24,7 +24,7 @@ pub mod section;
 pub mod underbody;
 pub mod wing;
 
-pub use flap::Flap;
+pub use flap::{Flap, Tab};
 pub use ice::{Ice, Icing, LeadingEdge};
 pub use occlusion::Occlusion;
 pub use panel::{Cylinder, Flow, Lattice, Panel, Prism, Shape, Wrench};

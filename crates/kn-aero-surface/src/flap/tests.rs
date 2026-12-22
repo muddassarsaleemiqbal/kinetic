@@ -5,7 +5,7 @@ use core::f64::consts::PI;
 use kn_math::DVec3;
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians};
 
-use crate::{Flap, Section, Wing};
+use crate::{Flap, Section, Tab, Wing};
 
 /// One degree, rad.
 const DEG: f64 = PI / 180.0;
@@ -57,4 +57,23 @@ fn aero_10_hinge_moment() {
     assert!((moment / expected - 1.0).abs() < 0.03, "M_h {moment} N·m against {expected}");
     let still = 1531.25 * 0.3 * 0.3 * (-0.943_608 * 15.0 * DEG);
     assert!((still + 34.045).abs() < 0.01, "the zero-angle hand figure {still}");
+}
+
+/// A tab of a fifth of a 30 % elevator, against the pressure integrated numerically (the midpoint rule on two million points of `Δc_p (x − x_h)` over the elevator,
+/// the tab's camber as its logarithm): `b₃` = −1.278 21, to 1e-6; a tab as deep as its flap is the flap, `b₂` = −0.943 608 at a quarter chord. Set 10° down, it
+/// carries the free elevator up to where its moments cancel, `δ = −(b₃ / b₂) 10°`, and takes a tenth of the lift the elevator then loses.
+#[test]
+fn a_tab_holds_its_elevator() {
+    let ten = Radians::new(10.0 * DEG);
+    let whole = Flap { tab: Some(Tab { chord_ratio: 0.25, deflection: ten }), ..Flap::new(0.25) };
+    assert!((whole.tab_slope() + 0.943_608).abs() < 1e-6, "{}", whole.tab_slope());
+    let mut elevator = Flap { tab: Some(Tab { chord_ratio: 0.06, deflection: ten }), ..Flap::new(0.30) };
+    assert!((elevator.tab_slope() + 1.278_210).abs() < 1e-6, "{}", elevator.tab_slope());
+    let (_, b2) = elevator.hinge_slopes();
+    elevator.deflection = Radians::new(-elevator.tab_slope() / b2 * 10.0 * DEG);
+    assert!(elevator.hinge_coefficient(Radians::new(0.0)).abs() < 1e-12);
+    assert!((-14.0 * DEG..-11.0 * DEG).contains(&elevator.deflection.value()), "{:?}", elevator.deflection);
+    let lift = |f: &Flap| f.applied(Section::thin(0.0)).coefficients(Radians::new(0.0), 0.0).lift;
+    let (trimmed, bare) = (lift(&elevator), lift(&Flap { tab: None, ..elevator }));
+    assert!(trimmed < 0.0 && trimmed > bare && trimmed < 0.5 * bare, "{trimmed} against {bare}");
 }

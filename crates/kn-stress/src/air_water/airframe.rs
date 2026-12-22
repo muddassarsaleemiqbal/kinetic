@@ -29,6 +29,8 @@ const TAIL: (f64, f64, u32, DVec3, f64) = (3.6, 0.9, 6, DVec3::new(-4.6, 0.2, 0.
 const FIN: (f64, f64, u32, DVec3) = (1.5, 1.1, 4, DVec3::new(-4.6, 1.45, 0.0));
 /// The ailerons' and flaps' chord over the wing's; the elevator's and rudder's over the tail's.
 const RATIOS: (f64, f64) = (0.25, 0.35);
+/// The elevator's trim tab's chord over the tail's.
+const TAB: f64 = 0.05;
 /// Where on the half-span (from the centre, m) the flaps end and the ailerons start.
 const FLAP_END: f64 = 2.8;
 /// A control surface's mass, kg, and its (mass-balanced) moments, kg·m².
@@ -111,7 +113,8 @@ fn wings() -> (Vec<Mounted>, Vec<(usize, usize, usize)>) {
     let (span, chord, count, at, incidence) = WING;
     let main = wing((span, chord, count), cambered(), incidence, (RATIOS.0, &|y| wing_surface(y).is_some()));
     let (span, chord, count, at_tail, incidence) = TAIL;
-    let tail = wing((span, chord, count), symmetric(), incidence, (RATIOS.1, &|_| true));
+    let mut tail = wing((span, chord, count), symmetric(), incidence, (RATIOS.1, &|_| true));
+    (0..tail.strips().len()).for_each(|i| tail.fit_tab(i, TAB));
     let (span, chord, count, at_fin) = FIN;
     let fin = wing((span, chord, count), Section { aspect: 1.5, ..symmetric() }, 0.0, (RATIOS.1, &|_| true));
     let mut links = Vec::new();

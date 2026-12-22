@@ -170,6 +170,8 @@ stick forces grow quadratically with airspeed ($q$), trim tabs genuinely offload
 cable lets the aileron float freely to its zero-hinge-moment angle, and an unbalanced control surface can flutter if
 its mass balance is omitted (`docs/catalogue/aero.md`).
 
+**As built** (`decisions.md` §752): `Tab` on a `Flap`, `b_3` in closed form from the same thin-airfoil integral.
+
 ### 2.4 Wing downwash on tailplanes
 
 Every main `LiftingSurface` computes its far-field trailing-vortex downwash angle $\varepsilon_{\text{tail}} = \frac{2 C_L}{\pi e AR} \cdot f_{\text{geom}}(\Delta x, \Delta y)$ (Phillips 2010, §4.2) and applies it to any downstream
@@ -525,6 +527,8 @@ Propellers use the exact same `kn-aero-rotor` BEMT solver with rigid blade flapp
 (1-state Pitt–Peters $\lambda_0$ + Glauert swirl factor $a'$). Constant-speed hubs couple blade root pitch $\theta_0$
 to a real oil-pressure governor cylinder fed from the engine oil circuit (`kn-net-fluid`). Windmilling drag on a dead
 engine and feathering emerge automatically from the blade polars.
+
+**As built** (`decisions.md` §753): `kn_couple_air_water::{Governor, Hub}`, ordinary hubs and ones that feather when their oil is lost.
 
 ---
 

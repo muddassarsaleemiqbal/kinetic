@@ -24,10 +24,10 @@ fn storm(wind: f64) -> Air<'static> {
 #[test]
 fn a_boom_tip_reads_the_wind_aloft() {
     let ground = Meters::new(120.0);
-    let tip = cup_wind(&storm(14.0), DVec3::new(5.0, 165.0, -3.0), ground, Seconds::ZERO).value();
+    let tip = cup_wind(&storm(14.0), DVec3::new(5.0, 165.0, -3.0), &Lie::flat(ground), Seconds::ZERO).value();
     let want = 14.0 * libm::log(45.0 / 0.03) / libm::log(10.0 / 0.03);
     assert!((tip - want).abs() < 1e-9, "{tip} m/s, expected {want} m/s");
     assert!((want - 17.625).abs() < 1e-3);
-    let mast = cup_wind(&storm(14.0), DVec3::new(0.0, 130.0, 0.0), ground, Seconds::ZERO).value();
+    let mast = cup_wind(&storm(14.0), DVec3::new(0.0, 130.0, 0.0), &Lie::flat(ground), Seconds::ZERO).value();
     assert!((mast - 14.0).abs() < 1e-9, "{mast} m/s at 10 m");
 }

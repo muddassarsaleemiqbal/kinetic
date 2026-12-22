@@ -481,6 +481,11 @@ impl core::ops::DerefMut for Site {
 }
 
 impl Site {
+    /// Its bodies, to load, over its terrain, to read.
+    pub(crate) fn over(&mut self) -> (&mut World, &Terrain) {
+        (&mut self.world, self.works.terrain())
+    }
+
     /// A site of `world` and `terrain` under `weather`, worked by `machines`.
     #[must_use]
     pub fn new(world: World, terrain: Terrain, weather: Weather, machines: Vec<Box<dyn Machine>>) -> Self {

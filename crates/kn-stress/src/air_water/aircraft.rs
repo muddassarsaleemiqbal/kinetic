@@ -10,27 +10,31 @@ use kn_aero_rotor::Controls;
 use kn_aero_surface::Icing;
 use kn_atmo::isa::SurfaceWeather;
 use kn_atmo::turbulence::scales;
-use kn_atmo::wake::VortexSegment;
-use kn_couple_air_water::{AeroBody, Jet, Medium, RotorMount};
+use kn_atmo::wake::{Over, Shedding, Trail, VortexSegment, tips};
+use kn_couple_air_water::{AeroBody, Governor, Hub, Jet, Medium, RotorMount};
 use kn_math::{DVec3, det};
 use kn_physics::{BodyId, Drive, JointId, JointMotion, Pose, World};
 use kn_units::{
     Kelvin, KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons,
-    PascalSeconds, Radians, Seconds,
+    PascalSeconds, Pascals, Radians, RadiansPerSecond, Seconds,
 };
 
 use super::airframe::{FUSELAGE, PROPELLER, Parts, WING};
 use super::pilot::{Pilot, Reading, Sortie};
 use super::ridge::Ridge;
-use super::wake::{Shedding, Wake, induced, tips};
+use super::wake::induced;
 use super::wheel::{Strut, Wheel};
 
 /// The servos' stiffness, N·m/rad, and damping, N·m·s/rad.
 const SERVO: (f64, f64) = (6_000.0, 110.0);
 /// The engine's most torque, N·m: 135 kW at the governed speed.
 const ENGINE: f64 = 540.0;
-/// The governor's gain: blade pitch, rad/s, per rad/s of overspeed; and the pitch's range, rad.
-const GOVERNOR: (f64, (f64, f64)) = (0.01, (0.05, 0.9));
+/// Which of its surfaces the elevator is.
+const ELEVATOR: usize = 3;
+/// The slowest its engine turns its oil pumps at, rad/s.
+const PUMPS: f64 = 40.0;
+/// How fast its pilot winds the elevator's trim tab, rad/s, the hinge moment they still feel, N·m, and how far the tab goes, rad.
+const WINDS: (f64, f64, f64) = (0.02, 2.0, 0.35);
 /// The standard air's density at the sea, kg/m³.
 const SEA_LEVEL: f64 = 1.225;
 /// Its wheels' mounts under the fuselage's floor, the airframe's axes: the nosewheel, which steers, and the two mains, and what a dry
@@ -86,9 +90,11 @@ pub struct Aircraft {
     /// Its autopilot.
     pub pilot: Pilot,
     /// Its wake.
-    pub wake: Wake,
-    /// The propeller's blade pitch at 0.75 R, rad.
-    pub pitch: f64,
+    pub wake: Trail,
+    /// The propeller's hub and governor, on the engine's oil: the blades' pitch at 0.75 R.
+    pub governor: Governor,
+    /// Where the elevator's trim tab is set, rad.
+    pub trim: f64,
     surfaces: Vec<(BodyId, JointId)>,
     links: Vec<(usize, usize, usize)>,
     hinge: [f64; 5],
@@ -106,8 +112,9 @@ impl Aircraft {
             aero: AeroBody::new(body, kn_aero_surface::Shape::cuboid(FUSELAGE.0, Meters::new(0.3)), wings),
             propeller,
             pilot,
-            wake: Wake::default(),
-            pitch: 0.35,
+            wake: Trail::default(),
+            governor: Governor::new(Hub::LIGHT, RadiansPerSecond::new(PROPELLER.3), Radians::new(0.35)),
+            trim: 0.0,
             surfaces,
             links,
             hinge: [0.0; 5],
@@ -179,13 +186,14 @@ impl Aircraft {
         let jets: Vec<Jet> = jet.into_iter().collect();
         let _ = self.aero.load_with(world, &medium, &jets, &field);
         self.read_hinges();
+        self.wind_trim(dt);
         let speed = (wind - velocity).length();
         if matches!(self.pilot.sortie, Sortie::Icing { .. }) && pose.position.y > CLOUD.0 && pose.position.y < CLOUD.1 {
             self.ice(world, dt);
         }
         if shed {
             let wing = pose.position + pose.rotation * WING.3;
-            self.shed(now, wing, pose.rotation * DVec3::Z, &medium, speed);
+            self.shed((now, ridge), wing, pose.rotation * DVec3::Z, &medium, speed);
         }
     }
 
@@ -221,14 +229,15 @@ impl Aircraft {
             Some(JointMotion::Turning { rate, .. }) => rate.value(),
             _ => speed,
         };
-        let (gain, (low, high)) = GOVERNOR;
-        self.pitch = det::clamp(self.pitch + gain * (rate - speed) * world.settings().step.value(), low, high);
+        let oil = if rate > PUMPS { Governor::PUMPED } else { Pascals::new(0.0) };
+        let links = self.propeller.state.links();
+        let pitch = self.governor.step(RadiansPerSecond::new(rate), &links, oil, world.settings().step);
         let drive = Drive::Torque {
             torque: NewtonMeters::new(ENGINE * breathed(medium.density) * det::clamp(throttle, 0.0, 1.0)),
             damping: NewtonMeterSecondsPerRadian::new(0.0),
         };
         world.set_joint_drive(self.propeller.shaft, drive);
-        let controls = Controls { collective: Radians::new(self.pitch), ..Controls::default() };
+        let controls = Controls { collective: pitch, ..Controls::default() };
         let _ = self.propeller.load(world, medium, &controls, None);
         // Momentum theory's far slipstream, `√(V² + 2T/ρA) − V`, along the shaft behind the disc.
         let thrust = self.propeller.last().force.z.max(0.0);
@@ -250,31 +259,42 @@ impl Aircraft {
         }
     }
 
-    /// Sheds a pair of wake segments from the main wing at `centre` with its span along `starboard`.
-    fn shed(&mut self, now: f64, centre: DVec3, starboard: DVec3, air: &Medium, speed: f64) {
+    /// Its pilot winds the elevator's trim tab against the hinge moment they feel, as a pilot trims an aeroplane to fly hands off.
+    fn wind_trim(&mut self, dt: f64) {
+        let (fast, light, far) = WINDS;
+        let felt = self.hinge.get(ELEVATOR).copied().unwrap_or(0.0);
+        if felt.abs() > light {
+            self.trim = det::clamp(self.trim + fast * dt * felt.signum(), -far, far);
+        }
+        for &(w, i, _) in self.links.iter().filter(|&&(_, _, s)| s == ELEVATOR) {
+            if let Some(m) = self.aero.wings.get_mut(w) {
+                m.wing.set_tab(i, Radians::new(self.trim));
+            }
+        }
+    }
+
+    /// Sheds a pair of wake segments from the main wing at `centre` with its span along `starboard`, over `ridge`.
+    fn shed(&mut self, (now, ridge): (f64, &Ridge), centre: DVec3, starboard: DVec3, air: &Medium, speed: f64) {
         let lift = self.aero.wings.first().map_or(0.0, |m| m.wing.strip_forces().iter().map(|f| f.z).sum());
-        self.wake.shed(
-            now,
-            tips(centre, starboard, Meters::new(WING.0)),
-            &shedding(lift, speed, (air.wind, air.density), centre.y),
-        );
+        let from = shedding(lift, speed, (centre, air.density), ridge);
+        let over = Over { ground: &|at| ridge.ground(at.x), wind: &|at| ridge.wind(at) };
+        self.wake.shed(Seconds::new(now), tips(centre, starboard, Meters::new(WING.0)), &from, &over);
     }
 }
 
 /// The turbulence's intensity aloft, m/s: light.
 const ALOFT: f64 = 1.5;
 
-/// What an aircraft's wake is shed from at `lift`, N, airspeed `speed`, m/s, and in `wind` of `density` `height` metres up,
-/// as rough as MIL-F-8785C has that wind there.
+/// What an aircraft's wake is shed from at `lift`, N, and airspeed `speed`, m/s, in air of `density` at `at` over `ridge`, the turbulence there its wind's.
 #[must_use]
-pub fn shedding(lift: f64, speed: f64, (wind, density): (DVec3, KilogramsPerCubicMeter), height: f64) -> Shedding {
-    let mean = MetersPerSecond::new(wind.length());
+pub fn shedding(lift: f64, speed: f64, (at, density): (DVec3, KilogramsPerCubicMeter), ridge: &Ridge) -> Shedding {
+    let over = Meters::new(at.y - ridge.ground(at.x));
+    let wind = MetersPerSecond::new(ridge.wind.length());
     Shedding {
         lift: Newtons::new(lift.max(0.0)),
         span: Meters::new(WING.0),
         density,
         speed: MetersPerSecond::new(speed.max(1.0)),
-        wind,
-        dissipation: scales(Meters::new(height), mean, MetersPerSecond::new(ALOFT)).dissipation(),
+        rough: scales(over, wind, MetersPerSecond::new(ALOFT)).dissipation(),
     }
 }

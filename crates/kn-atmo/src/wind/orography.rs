@@ -27,7 +27,7 @@ const UPDRAFT_DECAY: f64 = 150.0;
 const LEE_FLOOR: f64 = 0.25;
 
 /// What the caller's terrain probes found along the wind at a point (§3.3).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Orography {
     /// The ground's slope along the wind, `∂y_g / ∂s` (positive climbing into the wind's travel).
     pub slope: f64,

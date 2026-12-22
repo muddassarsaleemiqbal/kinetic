@@ -7,10 +7,10 @@
 use std::time::Instant;
 
 use kn_atmo::isa::SurfaceWeather;
-use kn_atmo::wake::{VortexSegment, effective_span, initial_circulation, sink_speed};
+use kn_atmo::wake::{Over, VortexSegment, effective_span, initial_circulation, sink_speed, tips};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{Pose, World};
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Seconds};
 
 use super::aircraft::{Aircraft, shedding};
 use super::airframe::{FUSELAGE, Parts, WING};
@@ -19,7 +19,6 @@ use super::crew::{Count, Crew, Scene, Step};
 use super::pilot::{Course, Pilot, Sortie};
 use super::ridge::{self, Ridge};
 use super::scene::FleetSplit;
-use super::wake::tips;
 use crate::hash::Hasher;
 use crate::save::part;
 
@@ -29,7 +28,7 @@ const MASS: f64 = FUSELAGE.1 + 50.0 + 25.0;
 const REACH: f64 = 60.0;
 /// How long a leader's wake already reaches behind it, s, and how far behind it its trailer flies, s.
 const WAKE: (f64, f64) = (30.0, 20.0);
-/// How many 240 Hz steps apart a wake's segments are shed: [`super::wake::SHED`]'s quarter second.
+/// How many 240 Hz steps apart a wake's segments are shed: [`kn_atmo::wake::SHED`]'s quarter second.
 const SHED_STEPS: u64 = 60;
 /// Each group of five's spacing across the wind, m.
 const SPACING: f64 = 400.0;
@@ -129,9 +128,10 @@ impl Airfield {
         let mut aircraft = Aircraft::new(world, parts, pilot);
         if leads {
             let wing = pose.transform_point(WING.3);
-            let from = shedding(MASS * GRAVITY, pilot.speed(), (air, density(at.y)), at.y);
+            let from = shedding(MASS * GRAVITY, pilot.speed(), (at, density(at.y)), ridge);
             let ends = tips(wing, pose.rotation * DVec3::Z, Meters::new(WING.0));
-            aircraft.wake.seed(0.0, ends, ground_velocity, WAKE.0, &from);
+            let over = Over { ground: &|at| ridge.ground(at.x), wind: &|at| ridge.wind(at) };
+            aircraft.wake.seed((Seconds::new(0.0), Seconds::new(WAKE.0)), (ends, ground_velocity), &from, &over);
         }
         Some(aircraft)
     }
@@ -156,7 +156,7 @@ impl Crew for Airfield {
             };
             for (j, other) in self.craft.iter().enumerate() {
                 if j != k {
-                    other.wake.near(centre, REACH, now, &mut self.near);
+                    other.wake.near(centre, Meters::new(REACH), Seconds::new(now), &mut self.near);
                 }
             }
             if let Some(aircraft) = self.craft.get_mut(k) {
@@ -168,7 +168,8 @@ impl Crew for Airfield {
 
     fn hash(&self, _: &World, h: &mut Hasher) {
         for craft in &self.craft {
-            h.f64(craft.pitch);
+            h.f64(craft.governor.pitch().value());
+            h.f64(craft.trim);
             h.u64(u64::try_from(craft.wake.len()).unwrap_or(u64::MAX));
         }
     }
