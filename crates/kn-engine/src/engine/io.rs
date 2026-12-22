@@ -45,6 +45,8 @@ pub struct Inputs {
     pub oil_mist: f64,
     /// The oil's viscosity over a new oil's of its grade: soot thickens it, shearing and fuel thin it.
     pub oil_age: f64,
+    /// The water churned up in the oil, as a mass fraction.
+    pub oil_water: f64,
     /// True with the flap in the intake shut: what stops a diesel that runs away on its own oil.
     pub shut: bool,
     /// Back pressure of the aftertreatment and silencer over ambient, Pa.
@@ -76,6 +78,7 @@ impl Inputs {
             fuel_supply: 1.0,
             oil_mist: 0.0,
             oil_age: 1.0,
+            oil_water: 0.0,
             shut: false,
             back_pressure: 0.0,
             water: 0.0,
@@ -122,6 +125,8 @@ pub struct Outputs {
     pub oil_lost: f64,
     /// Coolant through a failed head gasket into the cylinders, and out of them past the rings into the sump, kg/s.
     pub coolant: [f64; 2],
+    /// Fuel washed down the bores past the rings into the sump, kg/s.
+    pub fuel_to_oil: f64,
     /// Whether a piston stands on water, so that the crank cannot turn on.
     pub locked: bool,
     /// The exhaust after the turbine.

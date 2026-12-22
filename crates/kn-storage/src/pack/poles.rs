@@ -7,10 +7,16 @@
 //! positive one alone, and the pack still opens by the other. Closed again with its positive welded, the pre-charge
 //! resistor is bridged and the negative one makes the inrush, and welds too: then nothing the BMS does lets go.
 //!
+//! Opened under load they draw an arc. Up to their breaking limit it goes out, and takes a little of the tips with it each time, the more
+//! the harder the current; past it the arc stays and runs the tips together, and only the pack's fuse ([`super::Fuse`]) ends it.
+//!
 //! A pack stands clear of the car's chassis. Insulation gone to `R` lets nothing flow by itself, since the other pole is
 //! clear; it lets a body that touches the live side complete the loop through `R`.
 
 use kn_units::{Amps, Ohms, Volts};
+
+/// The current they are rated to break all their life, A, and how many times (TE Connectivity's EV200: 500 A; the count an **estimate**).
+const RATED: (f64, f64) = (500.0, 1000.0);
 
 /// How a pack's contactors are commanded and what became of their tips.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -23,6 +29,12 @@ pub(crate) struct Poles {
     pub(crate) making: f64,
     /// The largest inrush they have made, A.
     pub(crate) inrush: f64,
+    /// The most current they can break, A.
+    pub(crate) breaking: f64,
+    /// How much of their tips breaking currents has cost, 1 all of them.
+    pub(crate) worn: f64,
+    /// The current through them at the last step, A.
+    pub(crate) carried: f64,
     /// The voltage on the load's side, where it is measured.
     pub(crate) load: Option<f64>,
     /// Whether the pre-charge resistor has burnt open.
@@ -32,13 +44,16 @@ pub(crate) struct Poles {
 }
 
 impl Poles {
-    /// Sound contactors that make up to 650 A (a 500 A EV contactor's limit "to avoid welding", TE Connectivity's EV200),
-    /// and insulation without a leak.
+    /// Sound contactors that make up to 650 A (a 500 A EV contactor's limit "to avoid welding", TE Connectivity's EV200) and break
+    /// up to 2,000 A (the same one's most, at 320 V), and insulation without a leak.
     pub(crate) const SOUND: Self = Self {
         welded: [false; 2],
         made: [false; 2],
         making: 650.0,
         inrush: 0.0,
+        breaking: 2000.0,
+        worn: 0.0,
+        carried: 0.0,
         load: None,
         burnt: false,
         insulation: f64::INFINITY,
@@ -55,7 +70,7 @@ impl Poles {
         }
     }
 
-    fn closed(&self, told: [bool; 2]) -> [bool; 2] {
+    const fn closed(&self, told: [bool; 2]) -> [bool; 2] {
         let ([p, n], [wp, wn]) = (told, self.welded);
         [p || wp, n || wn]
     }
@@ -79,6 +94,20 @@ impl Poles {
             }
         }
         self.made = now;
+    }
+
+    /// They are told to open, from `told`: the arc of what they carry goes out, or welds them.
+    pub(crate) const fn part(&mut self, told: [bool; 2]) {
+        let [positive, negative] = self.closed(told);
+        if !positive || !negative {
+            return;
+        }
+        let load = self.carried.abs();
+        let (rated, times) = RATED;
+        self.worn += load * load / (rated * rated * times);
+        if load > self.breaking || self.worn >= 1.0 {
+            self.welded = [true; 2];
+        }
     }
 
     /// The current through a body of `body` Ω touching one pole and the chassis, the other pole's insulation this pack's.

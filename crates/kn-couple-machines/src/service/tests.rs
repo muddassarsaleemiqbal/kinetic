@@ -58,3 +58,34 @@ fn oil_ages_with_its_hours() {
     s.feed(&mut i);
     assert!((i.oil_age - 1.0).abs() < 1e-12);
 }
+
+/// A cylinder that never lights washes a tenth of its petrol into the sump: at 3,000 rpm flat out a quarter of an hour of it makes the oil a tenth
+/// thinner, and once it is lit again the petrol boils off. Milky with coolant, or hot and thinned past what a film needs, the same bearings
+/// run bare on a gallery at its pressure.
+#[test]
+fn fuel_and_water_in_the_oil_take_the_bearings_film() {
+    let (mut e, mut s) = bench();
+    e.condition_mut(0).unwrap().spark = false;
+    let i = run(&mut e, &mut s, 0.0, (3, 300.0));
+    let wet = s.oil.fuel();
+    println!("{:.1} % petrol, viscosity {:.2} of new", 100.0 * wet, i.oil_age);
+    assert!(wet > 0.01 && i.oil_age < 0.92);
+    e.condition_mut(0).unwrap().spark = true;
+    run(&mut e, &mut s, 0.0, (10, 720.0));
+    assert!(s.oil.fuel() < 0.1 * wet, "{}", s.oil.fuel());
+    let bare = |water: f64, celsius: f64, age: f64| {
+        let (mut e, _) = bench();
+        let mut i = Inputs::warm(0.0, 3_000.0 * PI / 30.0, DT, 1.0);
+        (i.oil_water, i.t_oil, i.oil_age, i.oil_pressure) = (water, 273.15 + celsius, age, Some(4e5));
+        let from = e.bearings.temperature;
+        for _ in 0..240 * 15 {
+            e.step(&i);
+            i.theta += i.omega * DT;
+        }
+        e.bearings.temperature - from
+    };
+    let (good, milky) = (bare(0.0, 105.0, 1.0), bare(0.14, 105.0, 1.0));
+    let (hot, thin) = (bare(0.0, 150.0, 1.0), bare(0.0, 150.0, 0.3));
+    println!("bearings {good:+.0} K, milky {milky:+.0} K; hot {hot:+.0} K, and thin {thin:+.0} K");
+    assert!(milky > good + 60.0 && thin > hot + 30.0);
+}

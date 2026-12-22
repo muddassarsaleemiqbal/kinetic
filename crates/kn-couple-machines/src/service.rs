@@ -5,6 +5,7 @@
 //!   the same at once. What dust it lets by, nearly all with the element torn or left out, wears the rings.
 //! - **Oil:** heat oxidises it, running shears it thin, and the soot that blows past the rings thickens it
 //!   ([`kn_wear::Oil`]); the engine's friction and its gallery's pressure go by the viscosity that is left.
+//!   Fuel that a dribbling injector washes down the bore thins it, and coolant past the rings turns it milky: the bearings' film goes with either.
 //! - The two feed each other: grit opens the rings, open rings pass more soot, and the oil is spent the sooner.
 //!
 //! The numbers marked so are estimates (`docs/decisions.md` §609).
@@ -75,6 +76,7 @@ impl Service {
         let mut new = self.oil;
         new.renew();
         if let Some(t) = Kelvin::new(i.t_oil) {
+            i.oil_water = self.oil.water();
             i.oil_age = self.oil.viscosity(t).value() / new.viscosity(t).value().max(1e-12);
         }
     }
@@ -97,6 +99,8 @@ impl Service {
         let soot = out.emissions.soot * SOOT * open * dt.value();
         self.oil.add_soot(soot / self.sump.value().max(1e-6));
         self.oil.add_water(out.coolant[1] * dt.value() / self.sump.value().max(1e-6));
+        let light = !e.spec.fuel.is_diesel();
+        self.oil.add_fuel(out.fuel_to_oil * dt.value() / self.sump.value().max(1e-6), light);
     }
 
     /// Drains the oil and fills with new of the same grade.

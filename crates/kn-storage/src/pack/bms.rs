@@ -143,6 +143,17 @@ impl Bms {
         self.poles.making = limit.value();
     }
 
+    /// Sets the most current its contactors can break.
+    pub const fn set_breaking_limit(&mut self, limit: Amps) {
+        self.poles.breaking = limit.value();
+    }
+
+    /// How much of its contactors' tips the currents they broke have cost, 1 all of them.
+    #[must_use]
+    pub const fn worn(&self) -> f64 {
+        self.poles.worn
+    }
+
     /// The largest inrush its contactors have made.
     #[must_use]
     pub const fn inrush(&self) -> Amps {
@@ -160,6 +171,7 @@ impl Bms {
         self.poles.welded = [false; 2];
         self.poles.burnt = false;
         self.poles.inrush = 0.0;
+        self.poles.worn = 0.0;
     }
 
     /// Burns its pre-charge resistor open.
@@ -199,6 +211,11 @@ impl Bms {
         self.poles.make(self.told(), line);
     }
 
+    /// After a step that ran `current` A through the contactors.
+    pub(crate) const fn carried(&mut self, current: f64) {
+        self.poles.carried = current;
+    }
+
     /// After a step of `dt` s: opens on a pack of `volts` whose insulation is gone, or whose pre-charge takes too long.
     pub(crate) fn guard(&mut self, volts: f64, dt: f64) {
         if matches!(self.contactors, Contactors::Precharge) {
@@ -217,7 +234,7 @@ impl Bms {
         };
         if fault.is_some() {
             self.fault = fault;
-            self.contactors = Contactors::Open;
+            self.open();
         }
     }
 
@@ -229,8 +246,11 @@ impl Bms {
         }
     }
 
-    /// Opens the contactors.
+    /// Opens the contactors: on more than they can break, their arc welds them.
     pub const fn open(&mut self) {
+        if matches!(self.contactors, Contactors::Closed) {
+            self.poles.part(self.told());
+        }
         self.contactors = Contactors::Open;
     }
 
@@ -276,7 +296,7 @@ impl Bms {
         }
         if fault.is_some() {
             self.fault = fault;
-            self.contactors = Contactors::Open;
+            self.open();
         } else if matches!(self.contactors, Contactors::Precharge) && self.precharged(volts.iter().sum(), current) {
             self.contactors = Contactors::Closed;
         }

@@ -4,6 +4,7 @@ use core::f64::consts::PI;
 
 use kn_math::det;
 
+use super::cam_drive::CamBelt;
 use super::condition::{Condition, closing, grip};
 use super::cylinder::{Cylinder, Event};
 use super::io::{Books, Inputs, Outputs};
@@ -40,7 +41,7 @@ const STICK: f64 = 2.0;
 /// Below this crank speed the bearings count as filmed while the oil is supplied, rad/s (about 500 rpm).
 const FILMED: f64 = 50.0;
 /// Below this crank speed the cylinders leak down in time, rad/s.
-const REST: f64 = 5.0;
+pub(super) const REST: f64 = 5.0;
 /// The time constant of a cylinder's leak-down at rest, s (an estimate: a warm engine's compression leaks away over
 /// about a second).
 const LEAK_DOWN: f64 = 0.5;
@@ -65,6 +66,9 @@ pub struct Engine {
     pub(super) fill: Option<Map>,
     /// Where they stand.
     pub set: Set,
+    /// The belt that turns its camshaft; none where gears or a chain do.
+    #[serde(default)]
+    pub cams: Option<CamBelt>,
     pub(super) cylinders: Vec<Cylinder>,
     /// The pistons' inertia and the block's balance.
     pub balance: Balance,
@@ -110,6 +114,22 @@ pub struct Engine {
     decide_angle: f64,
 }
 
+/// The least viscosity a warm engine's bearings are given, Pa·s, and the share of it their film is gone at: SAE J300's floor for its 40 grades under a
+/// bearing's own heat and shear, 2.9 mPa·s at 150 °C, and an estimate.
+const FLOOR: (f64, f64) = (2.9e-3, 0.4);
+/// The water in the oil that leaves no film, since the drops flash to steam where it is thinnest (estimate).
+const MILKY: f64 = 0.15;
+/// The share of its fuel that a wholly worn injector, and an unlit petrol cylinder, wash into the sump (estimates).
+const DRIBBLES: f64 = 0.03;
+const UNLIT: f64 = 0.1;
+
+/// The share of a bearing's film that oil of `viscosity` (Pa·s) carrying `water` still builds.
+fn bears(viscosity: f64, water: f64) -> f64 {
+    let (least, gone) = FLOOR;
+    let thick = (viscosity / least - gone) / (1.0 - gone);
+    thick.clamp(0.0, 1.0) * (1.0 - water / MILKY).clamp(0.0, 1.0)
+}
+
 impl Engine {
     /// The engine `spec` at crank angle `theta`, at rest at ambient `(p, t)` with walls and oil at `t_block`.
     ///
@@ -127,6 +147,7 @@ impl Engine {
         let mut engine = Self {
             fill,
             set: Set::default(),
+            cams: None,
             governor: spec.governor,
             sensor: ToothSensor::new(table.period / n, theta),
             air: AirState::ambient(p, t),
@@ -179,7 +200,7 @@ impl Engine {
             piston_speed: g.stroke * omega.abs() / PI,
             wall,
             crankcase: p_crankcase,
-            leak: condition.leak(self.spec.leak * g.bore),
+            leak: condition.leak(self.spec.leak * g.bore) + self.stood_open(),
             woschni: 3.26 * det::pow(g.bore, -0.2),
             swept: g.swept(),
         }
@@ -229,7 +250,7 @@ impl Engine {
         let mu = self.viscosity(i.t_oil) * i.oil_age.max(0.0);
         let oil_pressure = i.oil_pressure.unwrap_or_else(|| self.spec.pump.pressure(w.abs(), mu, i.oil_supply));
         let oil_lost = self.step_shaft(i, oil_pressure);
-        let i = &Inputs { oil_mist: i.oil_mist + 0.5 * oil_lost, ..*i };
+        let i = &self.turn_cams(Inputs { oil_mist: i.oil_mist + 0.5 * oil_lost, ..*i });
         self.step_cams(w, oil_pressure, dt);
         self.step_air(i, mu);
         let ahead = theta + 1.5 * w.max(0.0) * dt + 1e-9;
@@ -245,6 +266,8 @@ impl Engine {
         // Below a fast idle the shells run on the films the last run left and the cranking squeeze: they are starved
         // only when the oil itself is cut, not because the pump turns too slowly to make its pressure.
         let film = if i.oil_supply > 0.0 && w.abs() < FILMED { oil_pressure.max(STARVED) } else { oil_pressure };
+        // A film the oil is too thin or too wet to build stands for a gallery with that much less pressure.
+        let film = film * bears(self.spec.oil.dynamic(i.t_oil) * i.oil_age.max(0.0), i.oil_water);
         let fric = |s: &Self, omega: f64| s.friction(omega, mu, film);
         let friction = fric(self, w);
         let damping = ((fric(self, w + 0.1) - fric(self, w - 0.1)) / 0.2).max(0.0);
@@ -283,6 +306,7 @@ impl Engine {
             fuel_asked: self.spec.geometry.count() * self.asked * w.max(0.0) / self.table.period,
             oil_lost,
             coolant: wet.coolant,
+            fuel_to_oil: self.washed(w),
             locked: wet.locked.is_some(),
             emissions,
         };
@@ -291,6 +315,17 @@ impl Engine {
             Some(hold) => Outputs { torque: 0.0, damping: 100.0 * self.spec.inertia / dt.max(1e-9), hold, ..out },
             None => out,
         }
+    }
+
+    /// The fuel that does not burn where it should and washes past the rings at `omega`, kg/s: a dribbling injector's off the bore's wall, and a
+    /// spark engine's charge that is never lit.
+    fn washed(&self, omega: f64) -> f64 {
+        let share = |c: &Condition| {
+            let unlit = !(c.spark || self.spec.fuel.is_diesel());
+            c.injector.max(0.0) * (DRIBBLES * (1.0 - c.spray.clamp(0.0, 1.0)) + if unlit { UNLIT } else { 0.0 })
+        };
+        let all: f64 = self.cylinders.iter().map(|c| share(&c.condition)).sum();
+        all * self.last_fuel * omega.max(0.0) / self.table.period
     }
 
     /// The oil that worn valve stem seals let down on the manifold's vacuum at `omega`, kg/s.

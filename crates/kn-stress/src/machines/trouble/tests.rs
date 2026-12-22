@@ -35,6 +35,19 @@ fn without_its_belt_it_boils_dry() {
     assert!(r.coolant.0 < 9.0 && r.celsius[1] > 125.0, "{r:?}");
 }
 
+/// Its belt slack, it squeals as the engine warms and its fan asks more: the pump and the fan lag, the metal runs hotter while the thermostat still holds
+/// the water, and the belt wears away in some fifteen hours of it.
+#[test]
+fn a_slack_belt_squeals_and_wears_away() {
+    let (sound, _) = after(Trouble::None, 400.0, 240.0);
+    assert!(sound.belt.0 >= 1.0 && sound.belt.1 <= 0.0, "{sound:?}");
+    let (r, _) = after(Trouble::Slack, 400.0, 240.0);
+    println!("sound {:.0?} C, slack {:.0?} C on {:?}", sound.celsius, r.celsius, r.belt);
+    assert!(r.belt.0 < 0.9 && r.celsius[1] > sound.celsius[1] + 4.0, "{r:?}");
+    let hours = 240.0 / 3600.0 / r.belt.1;
+    assert!((5.0..40.0).contains(&hours), "it lasts {hours} h");
+}
+
 /// The oil line cut, the gallery loses its pressure at once, the sump runs out and the engine all but stands, its bearings dragging it down.
 #[test]
 fn without_oil_it_seizes() {

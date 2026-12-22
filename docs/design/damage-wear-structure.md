@@ -78,7 +78,7 @@ Given a `JointLoad { force: (N, V_y, V_z), moment: (T, M_y, M_z) }` in the membe
    σ_max = |N| / A + |M_y| / W_el,y + |M_z| / W_el,z + σ_ω
    ```
    This reproduces why an open I-beam or C-channel ladder frame twists readily compared to a boxed rail of equal mass
-   (`docs/catalogue/structure.md`).
+   (`docs/catalogue/structure.md`). As built (decision §810): `Section::I` and `Section::Box` in `kn-structure`'s `member/steel.rs`.
 2. **Shear stress (transverse + torsional):**
    ```text
    τ_web = √( (V_y / A_vy)² + (V_z / A_vz)² ) + τ_t,web

@@ -5,7 +5,7 @@ use kn_drivetrain::gearbox::Synchro;
 use kn_drivetrain::shaft::Whirling;
 use kn_stress::machines::artic::{Artic, Phase, place};
 use kn_stress::machines::car::{CarRig, Lever};
-use kn_stress::machines::truck::{NAMES, TruckReading, TruckRig};
+use kn_stress::machines::truck::{NAMES, Slower, TruckReading, TruckRig};
 
 use crate::palette::Tone;
 
@@ -99,6 +99,11 @@ pub(super) fn car_lines(c: &CarRig) -> Vec<(String, Tone)> {
         (Lever::Park, false) => "in park, no pawl home",
         (Lever::Drive, _) => "in drive",
     };
+    let timing = match r.timing {
+        (false, false) => ("", false),
+        (true, _) => ("; TIMING BELT GONE", true),
+        (false, true) => ("; VALVES BENT", true),
+    };
     vec![
         (
             format!(
@@ -121,8 +126,14 @@ pub(super) fn car_lines(c: &CarRig) -> Vec<(String, Tone)> {
             if r.locked { Tone::Good } else { Tone::Plain },
         ),
         (
-            format!("{lever}; {gear}{}", if r.changing { ", changing" } else { "" }),
-            if r.changing { Tone::Busy } else { Tone::Plain },
+            format!("{lever}; {gear}{}{}", if r.changing { ", changing" } else { "" }, timing.0),
+            if timing.1 {
+                Tone::Bad
+            } else if r.changing {
+                Tone::Busy
+            } else {
+                Tone::Plain
+            },
         ),
         (
             format!("pushed with {:.0} N, tyres {:.0} % faster than the road", r.push, 100.0 * r.spin.max(0.0)),
@@ -188,11 +199,12 @@ fn brake_line(r: &TruckReading) -> (String, Tone) {
     let held =
         r.held.map_or_else(String::new, |v| format!("held to {v:.0} km/h with {:.0} % of them; ", 100.0 * r.foot));
     let boiled = if r.boiled { "BOILED, no pedal" } else { "" };
-    let line = format!(
-        "brakes {held}discs {discs:.0} °C, fluid {fluid:.0} °C {boiled}; retarder {:.0} N·m, {rotors:.0} °C",
-        r.retarded
-    );
-    let tone = if r.boiled {
+    let retarder = match r.slower {
+        Some(Slower::Oil) => format!("oil retarder {:.0} N·m, engine water {:.0} °C", r.retarded, r.water),
+        _ => format!("retarder {:.0} N·m, {rotors:.0} °C; engine water {:.0} °C", r.retarded, r.water),
+    };
+    let line = format!("brakes {held}discs {discs:.0} °C, fluid {fluid:.0} °C {boiled}; {retarder}");
+    let tone = if r.boiled || r.water > 108.0 {
         Tone::Bad
     } else if discs > 300.0 {
         Tone::Busy

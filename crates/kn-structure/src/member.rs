@@ -5,12 +5,14 @@
 //! beam theory (Gere & Goodno, *Mechanics of Materials*, 8th ed.): axial `σ = N/A` (ch. 1), bending `σ = M c / I`
 //! (eq. 5-13), torsion of circular sections `τ = T r / J` (eq. 3-13) and of rectangles after Roark's *Formulas for
 //! Stress and Strain*, 7th ed., table 10.7 case 4. They are combined at the outer fibre by von Mises' criterion,
-//! `σ_vm = √(σ² + 3τ²)` (Gere & Goodno, section 7.4).
+//! `σ_vm = √(σ² + 3τ²)` (Gere & Goodno, section 7.4). I-beams and boxes are in [`steel`].
 
 use kn_math::DVec3;
 use kn_units::{Meters, MetersToFourth, NewtonMeters, Newtons, Pascals, SquareMeters};
 
 use kn_body::Material;
+
+pub(crate) mod steel;
 
 /// A member's cross-section, normal to its long (local x) axis.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -32,6 +34,26 @@ pub enum Section {
     Tube {
         /// Its outside diameter.
         outer_diameter: Meters,
+        /// Its wall thickness.
+        wall: Meters,
+    },
+    /// An I-beam: its web along local y, its flanges along z, so it is strong bent about z ([`Section::profile`]).
+    I {
+        /// Its depth over its flanges.
+        depth: Meters,
+        /// Its flanges' width.
+        width: Meters,
+        /// Its web's thickness.
+        web: Meters,
+        /// Its flanges'.
+        flange: Meters,
+    },
+    /// A rectangular hollow section.
+    Box {
+        /// Size along local y.
+        height: Meters,
+        /// Size along local z.
+        width: Meters,
         /// Its wall thickness.
         wall: Meters,
     },
@@ -113,6 +135,7 @@ impl Section {
                 let (d, di) = (outer_diameter.value(), (outer_diameter - wall * 2.0).value().max(0.0));
                 pi * (d * d - di * di) / 4.0
             }
+            Self::I { .. } | Self::Box { .. } => self.profile().map_or(0.0, |p| p.properties().area.value()),
         })
     }
 
@@ -136,6 +159,10 @@ impl Section {
                 let i = pi * (d * d * d * d - di * di * di * di) / 64.0;
                 [i, i]
             }
+            Self::I { .. } | Self::Box { .. } => self.profile().map_or([0.0; 2], |p| {
+                let p = p.properties();
+                [p.minor.second_moment.value(), p.major.second_moment.value()]
+            }),
         };
         [MetersToFourth::new(iy), MetersToFourth::new(iz)]
     }
@@ -156,12 +183,16 @@ impl Section {
                 long * short * short * short * (1.0 / 3.0 - 0.21 * ratio * (1.0 - ratio * ratio * ratio * ratio / 12.0))
             }
             Self::Round { .. } | Self::Tube { .. } => iy + iz,
+            Self::I { .. } | Self::Box { .. } => self.profile().map_or(0.0, |p| p.properties().torsion.value()),
         })
     }
 
     /// The stresses from a joint load, judged against `material`.
     #[must_use]
     pub fn stress(&self, load: &JointLoad, material: &Material) -> Stress {
+        if let Some(p) = self.profile() {
+            return steel::stress(&p, &p.properties(), load, material);
+        }
         let area = self.area().value();
         let [iy, iz] = self.second_moments().map(MetersToFourth::value);
         let axial = load.force.x / area;
@@ -185,6 +216,7 @@ impl Section {
                 let r = outer_diameter.value() / 2.0;
                 (kn_math::det::hypot(my, mz) * r / iy, t * r / (iy + iz), 2.0 * shear_force / area)
             }
+            Self::I { .. } | Self::Box { .. } => (0.0, 0.0, 0.0),
         };
         let normal = axial.abs() + bending;
         let fibre = (normal * normal + 3.0 * torsion * torsion).sqrt();

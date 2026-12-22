@@ -5,11 +5,13 @@
 //!   fade the pads give less for the same pedal.
 //! - **The fluid** behind the pistons warms after them. Once it boils, its vapour takes the whole of the pedal's stroke
 //!   and the truck has no brakes. Fluid three years old boils 75 K sooner than new.
-//! - **The retarder** is an eddy-current one on the box's output, before the prop shaft. Its rotor heats too, and hot iron
+//! - **An eddy-current retarder** on the box's output, before the prop shaft. Its rotor heats too, and hot iron
 //!   resists more, which moves its peak to a higher speed.
+//! - **Or an oil one** in the same place, whose heat goes into the engine's water: as much as the engine's own at full power, with the fan and
+//!   the pump at whatever speed the gear gives them. Its control lets go of it as the water nears its boil, and the pads have the rest.
 
 use kn_drivetrain::retarder::RetarderLaw;
-use kn_units::{Joules, Kelvin, Meters, Seconds, SquareMeters};
+use kn_units::{Joules, Kelvin, Meters, NewtonMeters, RadiansPerSecond, Seconds, SquareMeters};
 use kn_wear::{BrakeFluid, Grade, Pad};
 
 /// All four discs' iron, J/K, and what the air takes from them standing and for each m/s, W/K; their faces, m², that radiate at
@@ -26,12 +28,25 @@ const STROKE: f64 = 0.5;
 /// The retarder's peak torque, N·m, and its speed cold, rad/s, its rotors' iron, J/K, and what its vanes throw off for each rad/s, W/K
 /// (estimates of the class).
 const RETARDER: (f64, f64, f64, f64) = (700.0, 90.0, 18e3, 1.2);
+/// The oil retarder's torque, N·m, from which speed of its rotor it has it, rad/s, and the water's temperatures its control begins to let go at and has
+/// let go at, K (estimates: makers hold the water to some 100 °C).
+const HYDRAULIC: (f64, f64) = (700.0, 60.0);
+const LETS_GO: [f64; 2] = [373.15, 381.15];
 /// Iron's resistivity's rise, 1/K.
 const RESISTS: f64 = 6e-3;
 /// How hard the driver goes for the speed wanted: the share of the brakes for each m/s over it, and its build-up, 1/s.
 const FOOT: (f64, f64) = (0.12, 0.25);
 /// The air's temperature, K.
 const AIR: f64 = 293.15;
+
+/// What the truck has besides its pads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slower {
+    /// An eddy-current retarder.
+    Eddies,
+    /// A hydrodynamic one, which heats the engine's water.
+    Oil,
+}
 
 /// The brakes and the retarder.
 #[derive(Clone, Copy, Debug)]
@@ -44,8 +59,8 @@ pub(super) struct Descent {
     rotors: f64,
     /// The speed the driver holds down a hill, m/s, if any.
     pub(super) held: Option<f64>,
-    /// Whether the retarder is switched on.
-    pub(super) retarder: bool,
+    /// The retarder it has switched on, if any.
+    pub(super) retarder: Option<Slower>,
     /// What the driver has built up, and asks of the brakes in all, 0 to 1, and how much of it the retarder has.
     built: f64,
     foot: f64,
@@ -68,7 +83,7 @@ impl Descent {
             pistons: AIR,
             rotors: AIR,
             held: None,
-            retarder: false,
+            retarder: None,
             built: 0.0,
             foot: 0.0,
             share: 0.0,
@@ -77,6 +92,10 @@ impl Descent {
 
     /// The retarder's law, its rotors as hot as they are.
     pub(super) fn law(&self) -> RetarderLaw {
+        if self.retarder == Some(Slower::Oil) {
+            let (rated, speed) = HYDRAULIC;
+            return RetarderLaw::hydrodynamic(NewtonMeters::new(rated), RadiansPerSecond::new(speed));
+        }
         let (peak, critical, ..) = RETARDER;
         RetarderLaw::EddyCurrent { peak, critical: critical * (1.0 + RESISTS * (self.rotors - AIR)) }
     }
@@ -88,8 +107,8 @@ impl Descent {
     }
 
     /// What the driver asks for at `speed`, m/s, over a step of `dt`, `floored` with the pedal on the floor whatever the
-    /// speed: the pedal and the retarder's control. The brakes' full torque is `most` N·m.
-    pub(super) fn drive(&mut self, speed: f64, floored: bool, most: f64, dt: f64) -> (f64, f64) {
+    /// speed: the pedal and the retarder's control. The brakes' full torque is `most` N·m, the engine's water at `water` K.
+    pub(super) fn drive(&mut self, speed: f64, floored: bool, (most, water): (f64, f64), dt: f64) -> (f64, f64) {
         let (hard, builds) = FOOT;
         if let Some(held) = self.held {
             let over = speed - held;
@@ -99,11 +118,17 @@ impl Descent {
             (self.built, self.foot) = (0.0, 0.0);
         }
         // The retarder has the first of it, up to its peak.
-        let (peak, ..) = RETARDER;
-        self.share = if self.retarder { (self.foot * most / peak).min(1.0) } else { 0.0 };
-        let rest = if self.share < 1.0 && self.retarder { 0.0 } else { self.foot - self.share * peak / most };
-        // Its torque goes as the square of its excitation.
-        (if floored { 1.0 } else { rest.max(0.0) }, kn_math::det::sqrt(self.share))
+        let [begins, gone] = LETS_GO;
+        let (peak, lets) = match self.retarder {
+            Some(Slower::Eddies) => (RETARDER.0, 1.0),
+            Some(Slower::Oil) => (HYDRAULIC.0, ((gone - water) / (gone - begins)).clamp(0.0, 1.0)),
+            None => (RETARDER.0, 0.0),
+        };
+        self.share = (self.foot * most / peak).min(lets);
+        let rest = self.foot - self.share * peak / most;
+        // An eddy-current one's torque goes as the square of its excitation, an oil one's as its fill.
+        let control = if self.retarder == Some(Slower::Oil) { self.share } else { kn_math::det::sqrt(self.share) };
+        (if floored { 1.0 } else { rest.max(0.0) }, control)
     }
 
     /// Heats and cools it all over a step of `dt`: the pads gave the discs `brakes` watts and the retarder made `eddies`, at

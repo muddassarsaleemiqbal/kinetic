@@ -9,7 +9,7 @@ use crate::WornPin;
 
 /// A 62.8 kg lump on a metre's arm let go level swings down and up, half a turn, its pull on the pin `3 m g sin φ` (the
 /// weight's part along the arm and `m v² / L`, `v² = 2 g L sin φ`), so the bush wears `k / (D L) · ½ D · 6 m g` a swing:
-/// 0.48 mm of a soft, dry one. New with 0.2 mm, it is a tight hinge until it has 0.4 and loose from there, and its lump
+/// 0.48 mm of a soft, dry one, less what its own friction (`μ = 0.3`) takes: `2 · 3 μ r / L · ∫(1 − cos φ) dφ` of the 6. New with 0.2 mm, it is a tight hinge until it has 0.4 and loose from there, and its lump
 /// then hangs a clearance lower.
 #[test]
 fn a_swinging_arm_wears_its_pin_loose_as_archard_says() {
@@ -24,7 +24,7 @@ fn a_swinging_arm_wears_its_pin_loose_as_archard_says() {
     let wear = bush.wear_now();
     let mut worn = WornPin::new(pin, bush);
     let weight = 0.2_f64.powi(3) * 7850.0 * 9.806_65;
-    let hand = wear / (0.05 * 0.05) * 0.025 * 6.0 * weight;
+    let hand = wear / (0.05 * 0.05) * 0.025 * (6.0 - 6.0 * 0.3 * 0.025 * core::f64::consts::PI) * weight;
     let mut depth = 0.0;
     let mut loose_at = None;
     for _ in 0..600 {

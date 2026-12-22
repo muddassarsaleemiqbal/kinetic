@@ -7,6 +7,8 @@ use kn_units::{CubicMeters, KilogramsPerCubicMeter, SquareMeters};
 /// What water gets into the tank, m³, and the soot a full filter holds, g/L.
 const WATER: f64 = 5.5e-3;
 const FULL: f64 = 16.0;
+/// The share of its tension a slack belt has left.
+const SLACK: f64 = 0.12;
 
 /// What can be made to go wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +17,8 @@ pub enum Trouble {
     None,
     /// The belt that turns the water pump and the fan comes off.
     Belt,
+    /// That belt has gone slack.
+    Slack,
     /// Chaff covers the radiator.
     Chaff,
     /// A hose splits.
@@ -47,9 +51,10 @@ pub enum Trouble {
 
 impl Trouble {
     /// Every trouble, in the bench's order.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::None,
         Self::Belt,
+        Self::Slack,
         Self::Chaff,
         Self::Hose,
         Self::Injector,
@@ -72,6 +77,7 @@ impl Trouble {
         match self {
             Self::None => "nothing wrong",
             Self::Belt => "the fan belt is off",
+            Self::Slack => "a slack fan belt",
             Self::Chaff => "chaff over the radiator",
             Self::Hose => "a hose has split",
             Self::Injector => "a dead injector",
@@ -95,6 +101,7 @@ impl Trouble {
         match self {
             Self::None | Self::Slope | Self::Frost => {}
             Self::Belt => room.cooling.faults.belt = false,
+            Self::Slack => room.belt.tightened = SLACK,
             Self::Chaff => room.cooling.faults.covered = 0.9,
             Self::Hose => room.cooling.faults.hole = SquareMeters::new(2e-5),
             Self::Injector => _ = one.map(|c| c.injector = 0.0),

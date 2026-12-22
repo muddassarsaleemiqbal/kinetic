@@ -7,8 +7,8 @@ use bevy::text::FontSize;
 use kn_fatigue::Stage;
 use kn_impact::Pane;
 use kn_stress::damage::{
-    Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Hung, Instruments, Scene, TestingMachine, Tipping,
-    Tubes, Workshop, WornYard, Wreck,
+    Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Hung, Instruments, Scene, Sectioned,
+    TestingMachine, Tipping, Tubes, Workshop, WornYard, Wreck,
 };
 use kn_structure::Bolted;
 
@@ -259,11 +259,28 @@ fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
         Gauge::Tip(tip) => tipped(&tip),
         Gauge::Alloy(tubes) => alloyed(&tubes),
         Gauge::Door(door) => racked(&door),
+        Gauge::Sections(beams) => {
+            ("sections: six steel beams of one weight, a metre out from the wall", section_lines(&beams))
+        }
     };
     let mut out = vec![(format!("Bench 1, testing machine; {title}\n"), PLAIN)];
     out.extend(lines.into_iter().map(|l| (l, PLAIN)));
     out.push(("Tab station  R again  1-7 benches  F3 panel".to_owned(), PLAIN));
     out
+}
+
+/// What the six beams of the sections' station have done.
+fn section_lines(beams: &Sectioned) -> Vec<String> {
+    let how = |n: usize| match (beams.off_at.get(n), beams.bent_at.get(n)) {
+        (Some(Some(at)), _) => format!("torn off at {:.0} kN", at / 1e3),
+        (_, Some(Some(at))) => format!("bending since {:.0} kN", at / 1e3),
+        _ => "straight".to_owned(),
+    };
+    vec![
+        format!("{:.0} kN at each end; I-beam on edge: {}; laid flat: {}\n", beams.load / 1e3, how(0), how(1)),
+        format!("box: {}; solid bar: {}\n", how(2), how(3)),
+        format!("loaded off to a side, I-beam: {}; box: {}\n", how(4), how(5)),
+    ]
 }
 
 /// Bench 2's lines.

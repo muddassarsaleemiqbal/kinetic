@@ -51,6 +51,15 @@ pub fn thinned(section: &Section, loss: Meters, within: bool) -> Option<Section>
             let (outer_diameter, wall) = (outer_diameter - both, wall - if within { both } else { loss });
             (some(outer_diameter) && some(wall)).then_some(Section::Tube { outer_diameter, wall })
         }
+        Section::I { depth, width, web, flange } => {
+            let (depth, width) = (depth - both, width - both);
+            let (web, flange) = (web - both, flange - both);
+            (some(web) && some(flange) && some(width)).then_some(Section::I { depth, width, web, flange })
+        }
+        Section::Box { height, width, wall } => {
+            let (height, width, wall) = (height - both, width - both, wall - if within { both } else { loss });
+            (some(wall) && some(height) && some(width)).then_some(Section::Box { height, width, wall })
+        }
     }
 }
 

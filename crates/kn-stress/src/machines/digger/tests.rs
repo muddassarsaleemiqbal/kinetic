@@ -44,7 +44,7 @@ fn carried(scene: &Scene, load: f64) -> f64 {
 }
 
 /// Its levers let go, the digger's boom rams hold its arm out by statics: their force is the arm's weight's moment about
-/// the boom's foot over the rams' own lever (to 3 %, the rams' own halves left out), and the arm does not sink.
+/// the boom's foot over the rams' own lever (to 4 %, the rams' own halves and the pin's friction left out), and the arm does not sink.
 #[test]
 fn let_go_the_boom_rams_hold_the_arm_by_statics() {
     let mut scene = Scene::new(1).unwrap();
@@ -59,7 +59,7 @@ fn let_go_the_boom_rams_hold_the_arm_by_statics() {
             angles.push(r.angles[1]);
         }
     }
-    assert!(((rams - statics) / statics).abs() < 0.03, "the rams push {rams} N, statics {statics}");
+    assert!(((rams - statics) / statics).abs() < 0.04, "the rams push {rams} N, statics {statics}");
     let sunk = angles[0] - angles[angles.len() - 1];
     assert!(sunk.abs() < 1e-3, "sank {sunk} rad in a second");
 }

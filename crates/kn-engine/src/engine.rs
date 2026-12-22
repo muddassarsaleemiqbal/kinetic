@@ -11,6 +11,7 @@
 mod blown;
 mod boost;
 mod breath;
+mod cam_drive;
 #[cfg(test)]
 mod cases;
 mod condition;
@@ -37,6 +38,7 @@ mod water;
 mod wet;
 
 pub use boost::Boost;
+pub use cam_drive::CamBelt;
 pub use condition::Condition;
 pub use io::{Books, Inputs, Outputs};
 pub use spec::{EngineSpec, Injection, Spark, Thermal};

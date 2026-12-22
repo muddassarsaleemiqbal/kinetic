@@ -9,6 +9,7 @@ mod absorb;
 mod active;
 mod added;
 mod averaged;
+mod bearing;
 mod blocked;
 mod branches;
 mod breaks;

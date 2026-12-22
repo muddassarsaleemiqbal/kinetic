@@ -139,7 +139,8 @@ Lives inside `battery_lithium` as a real supervisory controller wired via `E-CON
   (`R_pre ≈ 20–50 Ω` charging inverter `C_dc` over `~200–500 ms` before closing main contactor; skipping pre-charge
   welds contactor tips!). Opens contactors immediately on: any cell `V_i > V_ov` or `V_i < V_uv`, over-current `|I| > I_oc`,
   cell over-temp `T_i > T_ot`, cold charge `T_i < 0 °C` (LFP/NMC), HVIL interlock open, or insulation fault (`< 500 Ω/V`
-  to chassis per UN ECE R100). Built: the welds, the watched pre-charge and the insulation (`decisions.md` §612), the interlock (§705).
+  to chassis per UN ECE R100). Built: the welds, the watched pre-charge and the insulation (`decisions.md` §612), the interlock (§705), what
+  they lose breaking a current and the main fuse behind them (§811).
 - **Dynamic current limits:** Publishes `I_chg_max(T, z_max)` and `I_dis_max(T, z_min)` over `D-CAN` to
   `charger_onboard`, `inverter_traction` and `dcdc_converter` so CC/CV charging tapers smoothly as the highest cell
   approaches `V_max`.

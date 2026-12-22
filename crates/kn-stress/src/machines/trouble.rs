@@ -83,6 +83,8 @@ pub struct TroubleReading {
     pub stack: StackReading,
     /// The widest gasket hole, mm², how hard the pistons grip, 0 to 1, and the worst rings' gap over new ones'.
     pub harm: [f64; 3],
+    /// The belt: the share of their speed its pump, fan and alternator turn at, how far worn it is, and its heat, °C over the air's.
+    pub belt: (f64, f64, f64),
     /// The soot filter: what it holds, g/L, its heat, °C, its line's back pressure, bar.
     pub filter: [f64; 3],
     /// Whether it is being burnt clean, and whether it has cracked.
@@ -333,6 +335,7 @@ impl TroubledEngine {
                 blackened: self.panel.looks().soot,
             },
             harm,
+            belt: (room.belt.share(), room.belt.worn().0, room.belt.warmer()),
             filter: [room.exhaust.load().value(), celsius(line.t_dpf), line.back_pressure / 1e5],
             burning: (room.exhaust.control.is_burning(), line.broken),
         };

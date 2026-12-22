@@ -188,3 +188,33 @@ fn a_pack_plugged_in_without_its_pre_charge_welds_a_contactor() {
     a.run(0.02);
     assert_eq!(state(&a), (false, Some(Fault::Interlock)), "and opens as one is pulled");
 }
+
+/// Its cable crushed as it runs, the pack is shorted: its BMS opens at once on more than its contactors can break, they weld, and the
+/// fuse is what ends it, on its first step. Told to connect again it stays dead, and its magnets, turning yet, brake it through the diodes into
+/// the short; mended, it drives.
+#[test]
+fn a_crushed_cable_welds_the_contactors_and_blows_the_fuse() {
+    let mut a = Axle::new().unwrap();
+    a.set_demand(0.3);
+    a.run(3.0);
+    assert!(a.reading().connected && !a.pack().fuse().unwrap().is_blown());
+    a.crush();
+    let from = a.reading().time;
+    let mut most = 0.0_f64;
+    while a.reading().connected && a.reading().time < from + 5.0 {
+        a.step();
+        most = most.max(a.reading().amps);
+    }
+    let (took, b) = (a.reading().time - from, a.pack().bms().unwrap());
+    println!("{most:.0} A for {:.0} ms, {:?}, link {:.1} V", took * 1e3, b.fault(), a.reading().link);
+    // On its current or on the voltage it takes from the cells, whichever its BMS reads first.
+    assert!(b.fault().is_some() && b.welded() == [true; 2]);
+    assert!(most > 2_000.0 && took < 0.05 && a.pack().fuse().unwrap().is_blown(), "{most} A, {took} s");
+    a.connect();
+    a.run(1.0);
+    assert!(!a.reading().connected && a.reading().torque < -5.0, "{:?}", a.reading());
+    a.mend();
+    a.connect();
+    a.run(1.0);
+    assert!(a.reading().connected && a.reading().torque > 50.0, "{:?}", a.reading());
+}

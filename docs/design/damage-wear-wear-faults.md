@@ -160,6 +160,7 @@ inspection, service-insert, and save ledger via read/write trait adapters:
      `kn_couple_damage::WornPin` wears a hinge's `Bush` by its own load and turning and gives the joint its play
      (`World::set_joint_clearance`) once it is twice the new one. `WornStud` does the same for a ball joint and parts it where its lip
      no longer holds the pull (§693).
+     A pin rubs by its load, `μ ½ D F_r`, three times as hard dry as greased (`World::set_joint_bearing`, §812).
 
 ### 2.5 Seals, gaskets and hose ageing (real leaks in `kn-net-fluid`)
 

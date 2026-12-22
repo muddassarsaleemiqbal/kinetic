@@ -13,6 +13,7 @@ mod active;
 mod added;
 mod anchors;
 mod api;
+mod bearing;
 mod brake;
 mod breaks;
 mod cargo;
@@ -66,6 +67,7 @@ mod yielding;
 pub use absorb::{AbsorbError, Absorbed, Extent};
 pub use added::AddedInertia;
 pub use api::{BodyDesc, BodyKind, CouplingDesc};
+pub use bearing::PlainBearing;
 #[cfg(test)]
 pub(crate) use breaks::BREAKS_A_STEP;
 pub use cargo::{Cargo, CargoCounts};

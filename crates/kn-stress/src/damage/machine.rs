@@ -17,6 +17,7 @@
 //! - **Skin:** a door's skin struck harder and harder by a ball until it tears ([`super::doorskin`]).
 //! - **Tip** and **Alloy:** a beam nothing holds sideways, and aluminium tubes welded and not ([`super::beams`]).
 //! - **Door:** a car door whose frame is racked until it jams, and is pried open ([`super::jammed`]).
+//! - **Sections:** six steel beams of one weight and six shapes and loads ([`super::sections`]).
 //!
 //! The first four specimens stand in the world to be seen; their response is read, not drawn.
 
@@ -29,6 +30,7 @@ use super::beams::{Alloys, Tip, Tipping, Tubes};
 use super::doorskin::{DoorSkin, Skinned};
 use super::jammed::{CarDoor, Hung};
 use super::jib::{JibPull, Standing};
+use super::sections::{Sectioned, Sections};
 
 /// A frame, s.
 const FRAME: f64 = 1.0 / 60.0;
@@ -62,6 +64,8 @@ pub enum Station {
     Alloy,
     /// The car door in its racked frame.
     Door,
+    /// Steel beams of one weight and several sections.
+    Sections,
 }
 
 impl Station {
@@ -77,7 +81,8 @@ impl Station {
             Self::Skin => Self::Tip,
             Self::Tip => Self::Alloy,
             Self::Alloy => Self::Door,
-            Self::Door => Self::Bend,
+            Self::Door => Self::Sections,
+            Self::Sections => Self::Bend,
         }
     }
 }
@@ -137,6 +142,8 @@ pub enum Gauge {
     Alloy(Tubes),
     /// The car door.
     Door(Hung),
+    /// The beams of several sections.
+    Sections(Sectioned),
 }
 
 /// One station's specimen and where its test stands.
@@ -150,6 +157,7 @@ enum Test {
     Tip(Box<Tip>),
     Alloy(Box<Alloys>),
     Door(Box<CarDoor>),
+    Sections(Box<Sections>),
 }
 
 /// The testing machine.
@@ -217,6 +225,7 @@ impl Test {
             Station::Jib => JibPull::new().map_or(weld, |jib| Self::Jib(Box::new(jib))),
             Station::Tip => Self::Tip(Box::new(Tip::new())),
             Station::Alloy => Alloys::new().map_or(weld, |tubes| Self::Alloy(Box::new(tubes))),
+            Station::Sections => Sections::new().map_or(weld, |beams| Self::Sections(Box::new(beams))),
             Station::Skin => DoorSkin::new().map_or(weld, |skin| Self::Skin(Box::new(skin))),
             Station::Door => CarDoor::new().map_or(weld, |door| Self::Door(Box::new(door))),
         }
@@ -269,6 +278,7 @@ impl Test {
             Self::Tip(tip) => tip.frame(),
             Self::Alloy(tubes) => tubes.frame(),
             Self::Door(door) => door.frame(),
+            Self::Sections(beams) => beams.frame(),
         }
     }
 
@@ -301,6 +311,7 @@ impl Test {
             Self::Tip(tip) => Gauge::Tip(tip.standing()),
             Self::Alloy(tubes) => Gauge::Alloy(tubes.standing()),
             Self::Door(door) => Gauge::Door(door.standing()),
+            Self::Sections(beams) => Gauge::Sections(beams.standing()),
         }
     }
 }
@@ -345,16 +356,18 @@ impl TestingMachine {
             Test::Skin(skin) => skin.world(),
             Test::Alloy(tubes) => tubes.world(),
             Test::Door(door) => door.world(),
+            Test::Sections(beams) => beams.world(),
             _ => &self.world,
         }
     }
 
-    /// What stands on it that no body shows, as boxes: the jib's members, the beam that tips.
+    /// What stands on it that no body shows, as boxes: the jib's members, the beam that tips, the I-beams' flanges.
     #[must_use]
     pub fn parts(&self) -> Vec<(DVec3, Pose)> {
         match &self.test {
             Test::Jib(jib) => jib.parts(),
             Test::Tip(tip) => tip.parts(),
+            Test::Sections(beams) => beams.parts(),
             _ => Vec::new(),
         }
     }

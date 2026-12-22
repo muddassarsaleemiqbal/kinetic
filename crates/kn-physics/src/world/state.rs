@@ -159,6 +159,9 @@ pub struct World {
     /// The joints holding tough members: how each is bent and whether it turns now (`world/yielding.rs`).
     #[serde(default)]
     pub(crate) yielding: std::collections::BTreeMap<usize, super::yielding::Yielding>,
+    /// The joints whose friction follows their load (`world/bearing.rs`).
+    #[serde(default)]
+    pub(crate) bearings: std::collections::BTreeMap<usize, super::bearing::Rubbing>,
     /// The ball joints with limits, and the rows that hold them there (`world/swing.rs`).
     #[serde(default)]
     pub(crate) ball_stops: std::collections::BTreeMap<usize, super::swing::Stops>,
@@ -252,6 +255,9 @@ impl World {
         }
         if !self.folding.is_empty() {
             write!(out, " {:?}", self.folding)?;
+        }
+        if !self.bearings.is_empty() {
+            write!(out, " {:?}", self.bearings)?;
         }
         if self.ball_stops.is_empty() { Ok(()) } else { write!(out, " {:?}", self.ball_stops) }
     }

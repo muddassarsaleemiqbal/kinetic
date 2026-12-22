@@ -5,7 +5,7 @@
 
 use kn_units::{Amps, JoulesPerKelvin, Kelvin, Ohms, Seconds, Volts, WattsPerKelvin};
 
-use super::{Bms, Contactors, Fault, Pack, Thermal};
+use super::{Bms, Contactors, Fault, Fuse, Pack, Thermal};
 use crate::cell::{Cell, Chemistry};
 use crate::lithium::{GRAPHITE, cell};
 
@@ -318,4 +318,56 @@ fn a_pack_opens_as_its_insulation_goes() {
     }
     let through = pack.bms().unwrap().touched(volts, body).value();
     assert!((through - 50.4 / 5.2e3).abs() < 1e-9, "{through} A");
+}
+
+/// Shorted on 1 mΩ, a pack's contactors open on the over-current: under what they can break the arc goes out, over it they weld and the
+/// short runs on. A fuse then ends it once its element has had its `∫I² dt`, within a step.
+#[test]
+fn a_dead_short_past_the_contactors_is_the_fuses() {
+    let dt = Seconds::new(1.0 / 240.0);
+    let short = |breaks: f64, fuse: Option<f64>| {
+        let mut pack = closed(12);
+        pack.bms_mut().unwrap().set_breaking_limit(Amps::new(breaks));
+        if let Some(rated) = fuse {
+            pack.fit_fuse(Amps::new(rated));
+        }
+        let (mut took, mut passed, mut most) = (0.0, 0.0, 0.0_f64);
+        while let Some((e, r)) = pack.companion(dt) {
+            let amps = e.value() / (r.value() + 1e-3);
+            pack.advance(Amps::new(amps), dt);
+            (took, passed, most) = (took + dt.value(), passed + amps * amps * dt.value(), most.max(amps));
+            if took > 2.0 {
+                break;
+            }
+        }
+        (took, passed, most, pack)
+    };
+    let (took, _, most, pack) = short(1e9, None);
+    let b = pack.bms().unwrap();
+    println!("{most:.0} A, broken in {took:.4} s, worn {:.1e}", b.worn());
+    assert!(took < 1.5 * dt.value() && b.fault().is_some() && b.welded() == [false; 2]);
+    assert!((b.worn() / (most * most / (500.0 * 500.0 * 1000.0)) - 1.0).abs() < 1e-9);
+    let (took, _, _, pack) = short(0.5 * most, None);
+    assert!(took > 2.0 && pack.bms().unwrap().welded() == [true; 2], "it ran on {took} s");
+    let rated = most / 12.0;
+    let (took, passed, _, pack) = short(0.5 * most, Some(rated));
+    let fuse = pack.fuse().unwrap();
+    println!("fused in {took:.4} s on {passed:.0} A²s of {:.0}", fuse.melts_on());
+    assert!(fuse.is_blown() && passed > fuse.melts_on());
+    assert!(passed < fuse.melts_on() * 1.35 + 1.1 * most * most * dt.value(), "{passed}");
+}
+
+/// It carries its rating for good and twice that for some twenty seconds, as such fuses' curves have it.
+#[test]
+fn a_fuse_holds_its_rating_and_melts_on_an_overload() {
+    let melts = |amps: f64| {
+        let mut f = Fuse::new(Amps::new(350.0));
+        (0..240 * 1200).find(|_| {
+            f.step(amps, 1.0 / 240.0);
+            f.is_blown()
+        })
+    };
+    assert_eq!(melts(350.0), None);
+    let twice = f64::from(melts(700.0).unwrap()) / 240.0;
+    assert!((10.0..60.0).contains(&twice), "{twice} s");
 }

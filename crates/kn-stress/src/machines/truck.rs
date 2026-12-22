@@ -10,23 +10,26 @@
 //! in its middle, whose critical speed the truck meets at some 80 km/h: it shakes, and then it tears itself off.
 //!
 //! Down a hill its driver can hold a speed on the brakes, which heat, fade and boil their fluid (`descent`), or leave
-//! that to an eddy-current retarder.
+//! that to a retarder, an eddy-current one or an oil one that heats the engine's water. The engine lives on its own circuits ([`EngineRoom`]).
 //!
 //! A driver works it: a gear change is the pedal down, the lever through neutral, the ring's work, and the pedal up
 //! again, slow through the bite. Asked to, the same driver rides the clutch on the hill, or rams a gear in past its ring.
 
 use core::f64::consts::PI;
 
-use kn_couple_machines::{ClutchState, DryClutch, DryClutchSpec};
+use kn_couple_machines::{ClutchState, DryClutch, DryClutchSpec, EngineRoom, Surroundings};
 use kn_drivetrain::clutch::{Clutch, ClutchSpec, Cover, Cushion, Diaphragm, Release, ShearBolt, Stribeck};
 use kn_drivetrain::gearbox::{BoxStrength, GearTeeth, Synchro, SynchroBox, SynchroSpec, Tooth};
 use kn_drivetrain::retarder::Retarder;
 use kn_drivetrain::shaft::{HubDamper, HubStage, ShaftTube, Whirl, Whirling};
 use kn_drivetrain::{Handle, Shaft};
-use kn_engine::engine::{Engine, Inputs};
+use kn_engine::engine::{Engine, Inputs, Outputs};
 use kn_engine::governor::Governor;
+use kn_math::DVec3;
+use kn_net_fluid::DIESEL;
+use kn_storage::tank::{Shape, Tank, TankSpec};
+use kn_units::{CubicMeters, KilogramsPerSecond, Pascals, Radians, RadiansPerSecond, Seconds};
 use kn_units::{Joules, Kelvin, KilogramMetersSquared, Meters, NewtonMeters, NewtonMetersPerRadian, Newtons};
-use kn_units::{Pascals, Radians, RadiansPerSecond, Seconds};
 use kn_wear::Clutch as Facing;
 
 use super::specs::four_five;
@@ -36,6 +39,7 @@ mod descent;
 mod driver;
 
 use descent::Descent;
+pub use descent::Slower;
 use driver::Driver;
 
 const DT: f64 = 1.0 / 240.0;
@@ -51,6 +55,9 @@ const DRAG: (f64, f64) = (4.5, 0.010);
 const SPEEDS: (f64, f64) = (750.0, 2400.0);
 /// The brakes' torque at the box's output, N·m: about 0.5 g.
 const BRAKES: f64 = 3500.0;
+/// The air its engine draws at its rating, kg/s, and that speed, rad/s; the fuel in its 120 L tank, m³.
+const RATING: (f64, f64) = (0.17, 230.0);
+const FUEL: f64 = 0.09;
 /// The bell housing's air, °C.
 const HOUSING: f64 = 40.0;
 /// The starter at the crank: its stall torque, N·m, its free speed, rad/s, and where it lets go, rad/s.
@@ -125,6 +132,23 @@ fn prop(held: bool) -> ShaftTube {
     if held { tube(1.3) } else { ShaftTube { unbalance: Meters::new(1e-3), ..tube(2.6) } }
 }
 
+/// The engine's circuits, primed at `idle` rad/s, with a 120 L tank on the chassis.
+fn room(engine: &Engine, idle: f64) -> Option<EngineRoom> {
+    let tank = TankSpec {
+        shape: Shape::Box,
+        size: DVec3::new(0.6, 0.45, 0.45),
+        density: DIESEL.density.value(),
+        baffles: 1,
+        walls: 0,
+        pickup: DVec3::new(0.0, -0.2, 0.0),
+    };
+    let rating = (KilogramsPerSecond::new(RATING.0), RadiansPerSecond::new(RATING.1));
+    let tank = Tank::new(tank, CubicMeters::new(FUEL));
+    let mut room = EngineRoom::diesel(engine, rating, tank, Kelvin::from_celsius(88.0)?)?;
+    room.prime(engine, idle);
+    Some(room)
+}
+
 /// What the station shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TruckReading {
@@ -186,12 +210,17 @@ pub struct TruckReading {
     pub boiled: bool,
     /// Its retarder's torque, N·m.
     pub retarded: f64,
+    /// The retarder switched on, if any, and the engine's water, °C.
+    pub slower: Option<Slower>,
+    /// The water.
+    pub water: f64,
 }
 
 /// The truck station.
 pub struct TruckRig {
     stand: Stand,
     engine: Engine,
+    room: EngineRoom,
     crank: Shaft,
     disc: Shaft,
     output: Shaft,
@@ -225,6 +254,7 @@ impl TruckRig {
         let idle = SPEEDS.0 * PI / 30.0;
         let governor = Governor::placed(idle, 0.05, 3.0, 600.0, 6.0);
         let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        let room = room(&engine, idle)?;
         let (mass, wheel, axle) = TRUCK;
         let crank = stand.shaft(3.0, idle)?;
         let (disc, input) = (stand.shaft(DISC, 0.0)?, stand.shaft(strength().inertia.value(), 0.0)?);
@@ -269,6 +299,7 @@ impl TruckRig {
         Some(Self {
             stand,
             engine,
+            room,
             crank,
             disc,
             output,
@@ -347,9 +378,13 @@ impl TruckRig {
         self.descent.held = kmh.map(|v| v / 3.6);
     }
 
-    /// Switches the retarder on, or off; and says which.
-    pub const fn retard(&mut self) -> bool {
-        self.descent.retarder = !self.descent.retarder;
+    /// Switches the eddy-current retarder on, the oil one in its place, or both off, in turn; and says which.
+    pub const fn retard(&mut self) -> Option<Slower> {
+        self.descent.retarder = match self.descent.retarder {
+            None => Some(Slower::Eddies),
+            Some(Slower::Eddies) => Some(Slower::Oil),
+            Some(Slower::Oil) => None,
+        };
         self.descent.retarder
     }
 
@@ -420,7 +455,8 @@ impl TruckRig {
         let (mass, wheel, axle) = TRUCK;
         let rolling = DRAG.1 * mass * 9.81 * wheel / axle;
         let speed = self.stand.motion(self.wheels).1 * wheel / axle;
-        let (pedal, excited) = self.descent.drive(speed, self.braked, BRAKES, DT);
+        let (pedal, excited) =
+            self.descent.drive(speed, self.braked, (BRAKES, self.room.cooling.coolant(&self.room.net)), DT);
         // The hand brake's springs work on the pads with no fluid between.
         let grip = if self.braked && speed.abs() < 0.1 { 1.0 } else { self.descent.grip() };
         let pads = pedal * grip * BRAKES;
@@ -441,8 +477,28 @@ impl TruckRig {
         let (_, wheel, axle) = TRUCK;
         let (turning, rotors) = (self.stand.motion(self.wheels).1, self.stand.motion(self.output).1);
         let held = self.stand.line.get(self.brakes).map_or(0.0, |b| b.torque().value().abs());
-        let eddies = self.stand.line.get(self.retarder).map_or(0.0, |r| r.heat_rate().value());
+        let eddies = match self.descent.retarder {
+            Some(Slower::Oil) => 0.0,
+            _ => self.stand.line.get(self.retarder).map_or(0.0, |r| r.heat_rate().value()),
+        };
         self.descent.settle((pads * held * turning.abs(), eddies), (turning * wheel / axle, rotors), DT);
+    }
+
+    /// The engine's step on what its circuits give it, and theirs, with the oil retarder's heat in its water.
+    fn run_engine(&mut self, (theta, omega): (f64, f64)) -> Outputs {
+        let mut i = Inputs::warm(theta, omega, DT, 1.0);
+        self.room.feed(&mut i);
+        let out = self.engine.step(&i);
+        let oil = match self.descent.retarder {
+            Some(Slower::Oil) => self.stand.line.get(self.retarder).map_or(0.0, |r| r.heat_rate().value()),
+            _ => 0.0,
+        };
+        let heated = Outputs { q_coolant: out.q_coolant + oil, ..out };
+        let (_, wheel, axle) = TRUCK;
+        let ahead = self.stand.motion(self.wheels).1 * wheel / axle;
+        let around = Surroundings { wind: DVec3::NEG_X * ahead, ..Surroundings::still() };
+        self.room.run(&mut self.engine, (&i, &heated), omega, &around, Seconds::new(DT));
+        out
     }
 
     /// One 240 Hz step.
@@ -456,7 +512,7 @@ impl TruckRig {
             g.setpoint = (low + (high - low) * self.driver.accelerator()) * PI / 30.0;
         }
         self.cranking &= omega < STARTER.2;
-        let out = self.engine.step(&Inputs::warm(theta, omega, DT, 1.0));
+        let out = self.run_engine((theta, omega));
         let (stall, slope) = if self.cranking { (STARTER.0, STARTER.0 / STARTER.1) } else { (0.0, 0.0) };
         self.stand.line.apply(self.crank, out.torque + stall, out.damping + slope);
         let road = self.road(self.stand.motion(self.wheels).1);
@@ -524,6 +580,8 @@ impl TruckRig {
             brakes: self.descent.celsius(),
             boiled: self.descent.boiled(),
             retarded: self.stand.line.get(self.retarder).map_or(0.0, |r| r.torque().value().abs()),
+            slower: self.descent.retarder,
+            water: self.room.cooling.coolant(&self.room.net) - 273.15,
         }
     }
 

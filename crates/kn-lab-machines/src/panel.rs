@@ -392,7 +392,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Hoist(_) => "Tab station  - = down or up  J burn out its resistor  N oil on its brake  Enter reset it",
         Rig::Workshop(_) => "Tab station  Enter switch  P capacitor  K its switch  J jam  U protector  [ ] push it",
         Rig::Axle(_) => {
-            "Tab station  - = accelerator  U unplug  Enter plug in  K spoil pre-charge  J wet the pack  X mend  \
+            "Tab station  - = accelerator  U unplug  Enter plug in  K spoil pre-charge  J wet the pack  N crush its cable  X mend  \
              G inverter  T tow  H hotter"
         }
         Rig::Tractor(_) => "Tab station  Enter tractor or loader  - = load  Up Down shift  K lock-up  P cooler",
@@ -402,7 +402,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
             "Tab station  Up Down gear  F ram it  - = accelerator  J brakes  K ride the clutch  [ ] hill  \
              H hold the speed  P retarder  U brakes anew  O oil  N wear  B prop bearing  X mend  Enter starter"
         }
-        Rig::Car(_) => "Tab station  Up Down gearbox  Enter park or drive  - = accelerator  [ ] hill  J brakes",
+        Rig::Car(_) => {
+            "Tab station  Up Down gearbox  Enter park or drive  - = accelerator  [ ] hill  J brakes  N part its timing belt  X mend"
+        }
         Rig::Air(_) => {
             "Tab station  Enter start or stop  - = breakers  P do the nut up  J undo it  U the wrench's other hose"
         }

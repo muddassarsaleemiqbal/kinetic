@@ -10,6 +10,9 @@ use kn_units::{Meters, Newtons, Radians};
 
 /// How much faster a dry, gritty joint wears than a greased one.
 const DRY: f64 = 15.0;
+/// A plain bush's coefficient of friction freshly greased and dry (**estimates** in the usual ranges, 0.08 to 0.12 and 0.2 to 0.4, for hard steel
+/// or bronze under some megapascals).
+const RUBS: (f64, f64) = (0.1, 0.3);
 
 /// A plain bush on a pin.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -39,6 +42,13 @@ impl Bush {
     #[must_use]
     pub fn wear_now(&self) -> f64 {
         self.wear * (DRY - (DRY - 1.0) * self.grease.clamp(0.0, 1.0))
+    }
+
+    /// Its coefficient of friction at the present grease.
+    #[must_use]
+    pub fn friction_now(&self) -> f64 {
+        let (greased, dry) = RUBS;
+        dry - (dry - greased) * self.grease.clamp(0.0, 1.0)
     }
 
     /// Turns the pin through `turn` under a radial load, and gives the depth worn.

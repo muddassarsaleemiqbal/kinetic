@@ -6,6 +6,7 @@
 //! ([`EngineRoom::run`]): its heat, its fuel, its soot and its speed. Its tank sloshes as the machine moves, so a low one's
 //! pick-up is bared on a slope or in a hard turn.
 
+use kn_drivetrain::belt::{Asked, Belt, BeltSpec};
 use kn_engine::engine::{Engine, Inputs, Outputs};
 use kn_math::DVec3;
 use kn_net_core::{Network, Settings};
@@ -13,7 +14,8 @@ use kn_net_fluid::{DIESEL, HYDRAULIC_OIL};
 use kn_storage::tank::Tank;
 use kn_units::{
     CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Kelvin, Kilograms, KilogramsPerCubicMeter,
-    KilogramsPerSecond, Pascals, RadiansPerSecond, Seconds, SquareMeters, SquareMetersPerSecond, Watts,
+    KilogramsPerSecond, Meters, NewtonMeters, Newtons, Pascals, RadiansPerSecond, Seconds, SquareMeters,
+    SquareMetersPerSecond, Watts,
 };
 
 use crate::{
@@ -30,6 +32,9 @@ const FOUR: (f64, f64, f64, f64, [f64; 2]) = (0.17, 70e3, 7.4e-3, 0.6, [20.0, 12
 /// Its oil's density, kg/m³, its heat capacity with what it wets, J/K, and what cools it, W/K: its cooler in the water and its
 /// sump's skin (estimates, `docs/decisions.md` §609).
 const OIL: (f64, f64, [f64; 2]) = (870.0, 30e3, [450.0, 15.0]);
+/// Its belt: the crank's pulley's radius, m, the least wrap, rad, its mass, kg/m, its length, m, and its tension, N; the power its water pump takes at its
+/// rating and its alternator's, W; and how much warmer than outside the air under its hood is, K (estimates).
+const BELT: ([f64; 5], [f64; 2], f64) = ([0.09, 2.5, 0.12, 1.8, 700.0], [1_000.0, 1_200.0], 35.0);
 /// The water that eats one injector away, m³ (estimate).
 const EATS: f64 = 50e-6;
 
@@ -81,6 +86,8 @@ pub struct EngineRoom {
     pub service: Service,
     /// Its catalysts and its soot filter.
     pub exhaust: ExhaustLine,
+    /// The belt that turns its water pump, its fan and its alternator.
+    pub belt: Belt,
     /// Its fuel tank.
     pub tank: Tank,
     /// The air and the water in it.
@@ -125,8 +132,17 @@ impl EngineRoom {
         let grade = (SquareMetersPerSecond::new(110e-6), SquareMetersPerSecond::new(14.8e-6));
         let service = Service::new(air.value(), Kilograms::new(OIL.0 * oil.sump.2.value()), grade);
         let tank_air = TankAir::new(&tank, &outside(101_325.0, Kelvin::STANDARD_AMBIENT, 0.5));
+        let [pulley, wrap, mass, length, tension] = BELT.0;
+        let belt = Belt::new(BeltSpec {
+            pulley: Meters::new(pulley),
+            wrap,
+            mass: mass * share,
+            length: Meters::new(length),
+            tension: Newtons::new(tension * share),
+        });
         Some(Self {
             net,
+            belt,
             cooling,
             lube,
             fuel,
@@ -194,7 +210,8 @@ impl EngineRoom {
         self.oil += h * (out.q_oil - to_water - lost) / (capacity * self.share);
         let warmth = Kelvin::new(i.t_ambient).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let air = (around.wind, around.density, warmth);
-        let heat = CoolingInputs { omega, heat: out.q_coolant, cooler: to_water, gas: out.gas_to_coolant, air };
+        let turned = self.turn(omega, i.t_ambient, dt);
+        let heat = CoolingInputs { omega: turned, heat: out.q_coolant, cooler: to_water, gas: out.gas_to_coolant, air };
         self.cooling.lose(&mut self.net, out.coolant[0] * h);
         self.cooling.drive(&mut self.net, &heat, dt);
         self.lube.drive(&mut self.net, (omega.max(0.0), i.theta), engine.viscosity(self.oil) * i.oil_age);
@@ -206,6 +223,24 @@ impl EngineRoom {
         let oil = Kelvin::new(self.oil).unwrap_or(Kelvin::STANDARD_AMBIENT);
         self.service.run(engine, (out, oil), around.dust, dt);
         self.net.step(dt).is_ok_and(|r| r.converged)
+    }
+
+    /// Runs the belt behind the crank at `omega`, and gives the speed its pulleys see, as the crank's.
+    fn turn(&mut self, omega: f64, outside: f64, dt: Seconds) -> f64 {
+        if !self.cooling.faults.belt {
+            self.belt.throw();
+        }
+        let (_, [pump, alternator], hood) = BELT;
+        let was = self.belt.share().max(0.1);
+        let rated = self.cooling.spec.pump.2.value().max(1.0);
+        let fan = self.cooling.fan(omega * was).1.max(0.0) / (was * was);
+        let asked = Asked {
+            squared: NewtonMeters::new(fan + self.share * pump * omega * omega / (rated * rated * rated)),
+            steady: NewtonMeters::new(self.share * alternator / omega.max(30.0)),
+        };
+        let share = self.belt.step(RadiansPerSecond::new(omega), asked, outside + hood - 273.15, dt);
+        self.cooling.faults.belt = !self.belt.parted();
+        omega * share
     }
 
     /// The fuel it asked for, drawn from its tank with what water is in it.
@@ -263,7 +298,7 @@ impl EngineRoom {
     ///
     /// A part that cannot be written.
     pub fn save(&self) -> Result<Vec<u8>, kn_save::Error> {
-        let own = (self.cooling, self.lube, self.fuel, self.service, self.exhaust);
+        let own = (self.cooling, self.lube, self.fuel, self.service, self.exhaust, self.belt);
         kn_save::to_bytes(&(self.net.save()?, own, &self.tank, self.tank_air, [self.oil, self.share, self.asked]))
     }
 
@@ -275,7 +310,7 @@ impl EngineRoom {
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), kn_save::Error> {
         let (net, own, tank, tank_air, [oil, share, asked]): (Vec<u8>, _, _, _, [f64; 3]) = kn_save::from_bytes(bytes)?;
         self.net.load(&net)?;
-        (self.cooling, self.lube, self.fuel, self.service, self.exhaust) = own;
+        (self.cooling, self.lube, self.fuel, self.service, self.exhaust, self.belt) = own;
         (self.tank, self.tank_air) = (tank, tank_air);
         (self.oil, self.share, self.asked) = (oil, share, asked);
         Ok(())

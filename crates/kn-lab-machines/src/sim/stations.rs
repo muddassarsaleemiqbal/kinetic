@@ -178,9 +178,10 @@ impl Lab {
                 a.unplug();
                 false
             }
-            (Act::Start | Act::Weaken | Act::Jam | Act::Reset, Rig::Axle(a)) => {
+            (Act::Start | Act::Weaken | Act::Jam | Act::Reset | Act::Nail, Rig::Axle(a)) => {
                 match act {
                     Act::Start => a.connect(),
+                    Act::Nail => a.crush(),
                     Act::Weaken => a.spoil_precharge(),
                     Act::Jam => a.wet(),
                     _ => a.mend(),

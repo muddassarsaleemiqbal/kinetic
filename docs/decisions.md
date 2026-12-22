@@ -25754,3 +25754,105 @@ travels, so its load turns the carrier back and the whole car's springs act a li
 grows at, times how far aside a radian of lean moves the load, read off the tyre's crown at its standing press.
 
 **Effect.** Bounce and pitch are 1.0 and 1.4 % slow (1.3 and 1.8 before) and it rides 0.03 mm off, for 0.12.
+## 810. The world's members can be I-beams and boxes, and an I twists by warping (`kn-structure` `member/steel.rs`; `damage-wear-structure.md` §2.2, §3.1) (2026-12-22)
+
+§406 built rolled profiles and a warping cantilever, and no member of the world could be one: `Section` was a solid bar, a rod or a round tube, so
+steelwork stood as square bars. `Section::I` and `Section::Box` are now sections like the rest: joints report their stresses and break
+or bend on them, welded frames solve with them, and rust thins them.
+
+- **Warping:** the stress at an I's welded end is that of a length long beside `1/κ` (0.7 m for an IPE 200), the most it comes to, because a joint
+  does not know its member's length; a stub's is overstated. A frame does know its beams' lengths: they twist as stiffly as two ends held against
+  warping make them, `G I_t / (L − 2 tanh(κL/2)/κ)`.
+- **The torque's stresses count as elastic up to the tear**, on the safe side for a tough section.
+- **Plastic moments** by EN 1993-1-1 §6.2.9.1 with the axial force and across both axes, less what a thin wall loses by rippling
+  (EN 1993-1-5). The two axes' share comes to one along the bending's own direction, found by halving, only where a member is near its yield.
+- **Root fillets are left out** (4 % of an IPE 200's area).
+
+Tested against the plates by hand, `Twisted`'s solution both ways, and in the world: the damage lab's testing machine has a ninth station, six
+beams of one weight a metre out from a wall. An IPE 200 bends at 73.7 kN on its edge and 15.4 laid flat, a box at 48.0, a solid bar at
+12.5; with the load a quarter of a metre to one side the box bends at the same 48.0 and the IPE tears off at 6.3. Not built: sideways tipping
+of a member in the world (§692's stations read it), channels and angles.
+
+
+## 811. A pack's contactors arc as they open, and its main fuse ends what they cannot (`kn-storage` `pack/poles.rs`, `pack/fuse.rs`; `machines-storage.md` §3.2; §612's Left) (2026-12-22)
+
+- **Opened under load they lose some of their tips**, by the square of the current they break: a thousand times at 500 A (TE Connectivity's EV200 is rated
+  500 A; the count is an estimate). Over 2,000 A, the same contactor's most at 320 V, the arc stays and welds both poles.
+- **`Fuse`**: two lags on `(I / I_least)²`, the notches' 0.02 s and the strip's minute, a quarter and three quarters of the rise. So one element
+  melts on `∫I² dt` alone in a dead short (18,000 A²s for 350 A) and by time under an overload: never at its rating, in some 20 s at
+  twice that. Each lag is solved exactly over a step, since a short is over in a few. `I_least` is 1.35 of the rating, between IEC 60269-4's
+  1.1 and 1.6; the lags are estimates.
+- **A fuse sized for its rating saves the pack, not the contactors:** the BMS opens on the first step of a short, before the fuse, on a current
+  past what they break. That is why real packs size the two together, or cut the cable with a pyrotechnic switch. Not built: that switch.
+
+**Shown** on bench 3's e-axle: `N` crushes its cable (2 mΩ across the link). The pack gives 4,800 A, the BMS opens, both contactors weld and
+the fuse blows, all in one step; the car's own magnets then brake it through the inverter's diodes into the short. `X` fits new ones.
+
+## 812. A pin's friction follows its load (`kn-physics` `world/bearing.rs`; `damage-wear-wear-faults.md` §2.4; §617's Left) (2026-12-22)
+
+`World::set_joint_bearing` gives a hinge or ball a radius and a coefficient, and it takes `μ r N` to turn, on top of what dry friction it has.
+
+- **A step late:** a step's breakaway torque is of the load read at the last one's end. The friction changes that load by its torque over
+  the member's length, a hundredth part, so it cannot build up. Rejected: solving friction and load together, a cone for every pin in the loop solve,
+  for a difference of one 240 Hz step.
+- **Written past the world's edits:** `set_joint_friction` wakes a joint and plans the step again, which is right for a brake and not for a
+  value that changes every step. A brake put on a pin adds to it.
+- **`WornPin` sets it by its bush's grease**, 0.1 fresh and 0.3 dry (estimates in the usual ranges). The digger's six arm pins have it, greased.
+
+Tested: a block spinning on its pin loses speed by `μ r m g / I`, twice that pressed twice as hard, a loose pin the same, to 0.2 %; a lever stands
+still within `μ r W` of balance and moves past it. **Left:** a worn ball joint's stud and a crane's pins do not have it yet.
+
+## 813. A loose wheel's studs tire and break (`kn-couple-damage` `nuts.rs`; `damage-wear-structure.md` §4.1 item 4; §691's Left) (2026-12-22)
+
+What a slipping hub's face no longer holds bends the studs across the wheel's thickness, once a turn. Past a rolled thread's endurance they last
+`2 × 10⁶ (σ_A / σ)³` turns (VDI 2230-1), their damage added by Miner's rule. Their strengths stand 7 % either way (an estimate), by their place and not by chance, so the
+weakest goes first, the rest carry more and clamp less, and they follow sooner and sooner. A car's weight is under the endurance and its braking
+is not; ten M22 through a truck's twin wheels at 45 kN lose their first stud after some 1,700 km and the last within 1,200 more.
+
+**Left.** The nuts still go together, and a broken stud's place does not tilt the wheel.
+
+## 814. Fuel and water in the oil take the bearings' film (`kn-wear` `oil.rs`, `kn-engine` `engine/step.rs`, `kn-couple-machines` `service.rs`; §608's and §677's Left) (2026-12-22)
+
+- **Fuel gets in** where it does not burn: 3 % of a wholly worn injector's off the bore's wall, a tenth of the charge of a petrol cylinder that never lights (estimates).
+- **It thins the oil** by the refiners' blending index, `ln ln(ν + 0.8)` adding by mass: a twentieth of diesel takes a 15W-40 from 14.5 to 11.9 cSt at 100 °C.
+  Petrol boils out of a hot sump within hours, diesel stays until it is drained.
+- **A film needs some viscosity**, not only the gallery's pressure: under SAE J300's floor for the 40 grades (2.9 mPa·s at 150 °C) it goes, and is gone at 0.4
+  of that; water in the oil takes it by 15 % (both estimates). What film is left scales the pressure the bearings are judged by, so a thinned oil that
+  gets hot, or a milky one, runs them bare and seizes them on a gallery that still reads four bar.
+
+**Left.** The sump's level does not rise with what runs in, and a choke's rich cold start washes nothing down.
+
+## 815. A truck's oil retarder heats its engine's water (`kn-stress` `machines/truck`; `machines-drivetrain.md` §3.2) (2026-12-22)
+
+The hydrodynamic retarder's law had no vehicle, and its heat "for the engine's coolant" went nowhere. Bench 4's truck now lives on its own circuits
+(`EngineRoom`) and `P` goes round its eddy-current retarder, an oil one in its place, and none.
+
+- **The heat goes into the water** with the engine's own: 110 kW at 60 km/h down 12 %. The fan and pump turn with the crank, so what they carry off goes by the gear:
+  the water stands at 96 °C in top and at 91 in fourth, which is why drivers are taught to go down a gear.
+- **Its control lets go** between 100 and 108 °C of water (estimates; makers hold it to about 100), and the pads have the rest. Down 14 % it gives its whole
+  700 N·m, the water comes to that hundred, and the pads work again.
+
+Rejected: letting it boil the engine. Every retarder made has the control.
+
+## 816. The fan belt slips, squeals, glazes and parts (`kn-drivetrain` `belt.rs`, `EngineRoom::belt`; `machines-engines.md` §4) (2026-12-22)
+
+The belt that turns the water pump, the fan and the alternator was a switch, on or off.
+
+- **It pulls by friction**, `2 (T₀ − m v²) tanh(μ' θ / 2)` (Euler and Eytelwein). Asked for more it slips, and its accessories turn at the speed at which they ask what
+  it pulls: the fan's and pump's torque go as the speed squared and the alternator's hardly at all, a closed form with no row in the solve. The crank does not feel
+  the difference: the fan's drag was never charged to it (**left**).
+- **Slip heats it**, past 120 °C its skin glazes and grips less for good, and it wears by the work slipped away, faster the hotter, until it parts. Water halves its grip until
+  it has run dry. The numbers of its heat and its life are estimates.
+- **Rejected:** a row between the crank and each accessory's shaft: three stiff friction rows an engine for a belt whose slip has a closed form.
+
+**Shown** on bench 1's troubled engine: "a slack fan belt". It squeals as the fan's clutch takes hold, the metal runs hotter while the thermostat still holds the water, and the belt would be worn through within a day or two of such work.
+
+## 817. A timing belt that jumps, wears and parts (`kn-engine` `engine/cam_drive.rs`; `machines-engines.md` §3) (2026-12-22)
+
+`Engine::cams` is the toothed belt that turns the camshaft; none, and gears or a chain that last do it.
+
+- Late by a tooth (18° of the crank) the cylinders fill 9 % less. Parted, valves stand open in every cylinder, nothing is trapped or burnt, and the crank runs down.
+- **Where pistons and valves share the room** the crank's own way bends the valves, and a new belt brings nothing back: that takes a new head. Where they do not, it does.
+- Its life goes by hours, halved for every 10 K over 90 °C and tenfold faster with oil on it (all estimates).
+
+**Shown** on bench 4's car: `N` parts it, `X` puts a new belt on, and again a new head.

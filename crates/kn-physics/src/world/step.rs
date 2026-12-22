@@ -346,6 +346,7 @@ impl World {
         self.escape_pending |= left;
         phase("finish.anchors", || self.update_anchors());
         phase("finish.loads", || self.read_loads(h));
+        self.rub_bearings();
         // The riders' applied forces, which the welds' loads have read (`welded.rs`), were the step's.
         if self.has_riders {
             self.trees.par_iter_mut().with_min_len(TREE_CHUNK).for_each(|t| {

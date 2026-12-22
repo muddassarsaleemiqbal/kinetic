@@ -152,7 +152,7 @@ impl World {
             Some(JointPlace::Tree { tree, link }) => w.trees.get(tree).and_then(|t| t.links.get(link)).map(|l| l.q),
             _ => None,
         };
-        let (q, bent) = (at(self), self.yielding.get(&ji).copied());
+        let (q, bent, rubs) = (at(self), self.yielding.get(&ji).copied(), self.bearings.get(&ji).copied());
         let limits = self.ball_stops.get(&ji).map(super::swing::Stops::limits);
         self.break_joint(ji);
         let (back, mut desc) = (frame.inverse(), old.desc);
@@ -174,6 +174,9 @@ impl World {
         }
         if let Some(bent) = bent {
             self.yielding.insert(ji, bent);
+        }
+        if let Some(rubs) = rubs {
+            self.bearings.insert(ji, rubs);
         }
         if let Some(limits) = limits {
             self.stop_ball(ji, limits);

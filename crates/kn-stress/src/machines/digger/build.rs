@@ -8,8 +8,8 @@
 use core::f64::consts::PI;
 
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyId, JointDesc, JointId, JointKind, Material, Pose, World};
-use kn_units::Radians;
+use kn_physics::{BodyId, JointDesc, JointId, JointKind, Material, PlainBearing, Pose, World};
+use kn_units::{Meters, Radians};
 
 use super::geometry::{
     self as arm, BOOM, BOOM_RAM, BOOM_RANGE, BUCKET_RAM, BUCKET_RANGE, Point, ROCKER, STICK, STICK_RAM, STICK_RANGE,
@@ -38,6 +38,10 @@ const TIP: [f64; 2] = [0.5, -0.3];
 const BOOM_SIZE: (f64, f64, f64, f64) = (0.120, 0.085, 1.285, 3.0);
 const STICK_SIZE: (f64, f64, f64, f64) = (0.135, 0.095, 1.490, 6.0);
 const BUCKET_SIZE: (f64, f64, f64, f64) = (0.115, 0.080, 1.120, 8.0);
+/// The radii of its pins, m: the boom's foot, the stick's, the bucket's, the rocker's two and the link's in the bucket (estimates of
+/// the class), and the coefficient of friction of a greased one (an estimate, `kn_wear::Bush`'s).
+const PINS: [f64; 6] = [0.05, 0.045, 0.04, 0.035, 0.035, 0.04];
+const GREASED: f64 = 0.1;
 /// How far a ram's rod is out where its pins stand nearest over its joint's range, m.
 const SPARE: f64 = 0.03;
 /// The crank, its flywheel and the pump, kg m², and the crank's mass, kg.
@@ -152,9 +156,14 @@ pub fn frame(
         rig.part(cuboid((b - a).length(), 0.08, wide), steel, (a + b) * 0.5, along(b - a))
     };
     let (rocker, link) = (bar(pivot, end, 0.08)?, bar(end, ear, 0.12)?);
-    rig.joint(JointKind::Hinge { limits: None }, stick, rocker, pivot, z)?;
-    rig.joint(JointKind::Hinge { limits: None }, rocker, link, end, z)?;
-    rig.joint(JointKind::Ball, link, bucket, ear, z)?;
+    let rocks = [
+        rig.joint(JointKind::Hinge { limits: None }, stick, rocker, pivot, z)?,
+        rig.joint(JointKind::Hinge { limits: None }, rocker, link, end, z)?,
+        rig.joint(JointKind::Ball, link, bucket, ear, z)?,
+    ];
+    for (pin, radius) in [boom_pin, stick_pin, bucket_pin].into_iter().chain(rocks).zip(PINS) {
+        rig.world.set_joint_bearing(pin, Some(PlainBearing { radius: Meters::new(radius), friction: GREASED }));
+    }
     let shut = arm::bucket_ram(BUCKET_RANGE[1]) - SPARE;
     let pins = (flat(on_stick(BUCKET_RAM)), end, z);
     pinned(&mut rig, &mut rams, (stick, rocker), pins, BUCKET_SIZE, arm::bucket_ram(bucket_at) - shut)?;

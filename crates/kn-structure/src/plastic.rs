@@ -18,6 +18,7 @@
 use kn_math::{DVec3, det};
 use kn_units::{NewtonMeters, NewtonMetersPerRadian, Pascals, Radians};
 
+use crate::member::steel;
 use crate::{JointLoad, Member, Section, Stress};
 
 /// EN 1993-1-1's exponent for a rectangular section bent about both axes.
@@ -54,6 +55,10 @@ impl Section {
                 let (d, bore) = (outer_diameter.value(), (outer_diameter - wall * 2.0).value().max(0.0));
                 [(d * d * d - bore * bore * bore) / 6.0; 2]
             }
+            Self::I { .. } | Self::Box { .. } => self.profile().map_or([0.0; 2], |p| {
+                let p = p.properties();
+                [p.minor.plastic.value(), p.major.plastic.value()]
+            }),
         }
     }
 
@@ -63,9 +68,14 @@ impl Section {
     pub fn plastic_moment(&self, axis: DVec3, axial: f64, strength: Pascals) -> NewtonMeters {
         let f = strength.value();
         let n = (axial.abs() / (self.area().value() * f)).min(1.0);
+        if let Some(p) = self.profile() {
+            let across = DVec3::new(0.0, axis.y, axis.z).normalize_or(DVec3::Y);
+            return NewtonMeters::new(steel::plastic_moment(&p, across, n, strength));
+        }
         let left = match self {
             Self::Rectangle { .. } | Self::Round { .. } => 1.0 - n * n,
             Self::Tube { .. } => det::cos(core::f64::consts::FRAC_PI_2 * n),
+            Self::I { .. } | Self::Box { .. } => 1.0,
         };
         let [wy, wz] = self.plastic_moduli();
         let across = DVec3::new(0.0, axis.y, axis.z).normalize_or(DVec3::Y);

@@ -138,6 +138,7 @@ impl World {
             stood: std::collections::BTreeMap::new(),
             locks: std::collections::BTreeMap::new(),
             yielding: std::collections::BTreeMap::new(),
+            bearings: std::collections::BTreeMap::new(),
             ball_stops: std::collections::BTreeMap::new(),
             folding: std::collections::BTreeMap::new(),
             has_riders: false,

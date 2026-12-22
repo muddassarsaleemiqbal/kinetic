@@ -1,11 +1,12 @@
 //! A hinge's pin worn loose in its bush (`damage-wear-wear-faults.md` §2.4): the load the world puts on the hinge and the
 //! way it turns wear its [`Bush`] by Archard's law, and the clearance they open is the joint's own play
-//! ([`World::set_joint_clearance`]), so a worn boom knocks where its load reverses.
+//! ([`World::set_joint_clearance`]), so a worn boom knocks where its load reverses. It rubs by the load too
+//! ([`World::set_joint_bearing`]), three times as hard dry as greased.
 //!
 //! A pin as good as new has no play worth a joint of its own: it stays a hinge until its clearance is twice the new one,
 //! where a workshop would call it worn (`kn-fault`). From there its play follows its wear.
 
-use kn_physics::{JointId, JointMotion, World};
+use kn_physics::{JointId, JointMotion, PlainBearing, World};
 use kn_units::{Meters, Newtons, Radians};
 use kn_wear::Bush;
 
@@ -48,6 +49,10 @@ impl WornPin {
             self.angle.map_or(0.0, |was| (now - was + core::f64::consts::PI).rem_euclid(core::f64::consts::TAU));
         let turned = if self.angle.is_some() { turned - core::f64::consts::PI } else { 0.0 };
         self.angle = Some(now);
+        let rubs = PlainBearing { radius: self.bush.diameter * 0.5, friction: self.bush.friction_now() };
+        if world.joint_bearing(self.joint) != Some(rubs) {
+            world.set_joint_bearing(self.joint, Some(rubs));
+        }
         // The joint's x axis is the pin's: what presses the bush is the force across it.
         let across = libm::hypot(load.force.y, load.force.z);
         let worn = self.bush.turn(Newtons::new(across), Radians::new(turned));

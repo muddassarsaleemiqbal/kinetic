@@ -16,6 +16,9 @@
 //! magnets drive the inverter's diodes, which charge the pack and brake the car on their own. The machine warms
 //! (`kn_electric_machine::thermal`), and its magnets, too hot for the current against them, lose strength for good; its coolant can be
 //! made hot to show it.
+//!
+//! The cable from the pack can be crushed ([`Axle::crush`]): a dead short across the link. The pack's BMS opens on the current, which is
+//! past what its contactors can break, so they weld and the main fuse ends it.
 
 use core::f64::consts::PI;
 
@@ -52,6 +55,9 @@ const CRAWL: f64 = 1.0;
 /// A wetted pack's insulation from the car, Ω: a tenth of what its BMS asks for.
 const WET: f64 = 20e3;
 const TRIP: f64 = 500.0;
+/// The pack's main fuse, A (an estimate: the step under the BMS's own 400 A limit), and a crushed cable's resistance, Ω (an **estimate**).
+const FUSE: f64 = 350.0;
+const CRUSHED: f64 = 2e-3;
 /// The tow: its speed, km/h, the time its rope takes to bring the car to it, s, and the most it pulls, N.
 pub const TOWED: f64 = 110.0;
 const ROPE: f64 = 0.1;
@@ -152,6 +158,8 @@ pub struct Axle {
     /// Whether the pack's insulation is wet, and whether the inverter's high-voltage plug is out.
     wet: bool,
     unplugged: bool,
+    /// Whether its cable is crushed, shorting it.
+    crushed: bool,
     /// Whether the inverter is enabled: once the pack's contactors have closed (the link pre-charged).
     ready: bool,
     omega: f64,
@@ -180,6 +188,7 @@ impl Axle {
         for c in pack.cells_mut() {
             c.set_state_of_charge(&spec, CHARGE);
         }
+        pack.fit_fuse(Amps::new(FUSE));
         let link = DcLink::new(Farads::new(LINK), Feed::None, Volts::new(TRIP), Volts::ZERO);
         let reading = AxleReading {
             time: 0.0,
@@ -215,6 +224,7 @@ impl Axle {
             towed: false,
             wet: false,
             unplugged: false,
+            crushed: false,
             ready: false,
             omega: 0.0,
             time: 0.0,
@@ -280,8 +290,21 @@ impl Axle {
         }
     }
 
-    /// Fits new contactors and a new pre-charge resistor under a BMS that watches them, and dries the pack.
+    /// Crushes the cable between the pack and the inverter: a dead short.
+    pub const fn crush(&mut self) {
+        self.crushed = true;
+    }
+
+    /// Whether that cable is crushed.
+    #[must_use]
+    pub const fn crushed(&self) -> bool {
+        self.crushed
+    }
+
+    /// Fits new contactors, a new pre-charge resistor, a new main fuse and a new cable under a BMS that watches them, and dries the pack.
     pub fn mend(&mut self) {
+        self.crushed = false;
+        self.pack.fit_fuse(Amps::new(FUSE));
         if self.wet {
             self.wet();
         }
@@ -355,7 +378,16 @@ impl Axle {
         if line.is_none() && self.omega.abs() < CRAWL {
             self.link.discharge(Ohms::new(DISCHARGE), dt);
         }
-        self.link.feed = line.map_or(Feed::None, |(e, r)| Feed::Battery(e, r));
+        self.link.feed = match (line, self.crushed) {
+            (Some((e, r)), false) => Feed::Battery(e, r),
+            // Thevenin's line of the pack with the short across it.
+            (Some((e, r)), true) => {
+                let share = CRUSHED / (r.value() + CRUSHED);
+                Feed::Battery(e * share, r * share)
+            }
+            (None, true) => Feed::Battery(Volts::ZERO, Ohms::new(CRUSHED)),
+            (None, false) => Feed::None,
+        };
         let rpm = self.omega * 30.0 / PI;
         // No drive past the rotor's top speed, and no braking torque at a crawl (it would drive the car backwards).
         let held = (rpm >= TOP && self.share > 0.0) || (rpm <= 10.0 && self.share < 0.0);

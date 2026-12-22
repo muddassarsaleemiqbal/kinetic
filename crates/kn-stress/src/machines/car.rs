@@ -17,7 +17,7 @@ use kn_drivetrain::converter::{Converter, LockUp};
 use kn_drivetrain::gearbox::{Automatic, AutomaticShafts, Cvt, Dct, Ratio, Synchro, SynchroBox};
 use kn_drivetrain::pawl::ParkingPawl;
 use kn_drivetrain::{Handle, Shaft};
-use kn_engine::engine::{Engine, Inputs};
+use kn_engine::engine::{CamBelt, Engine, Inputs};
 use kn_engine::governor::Governor;
 use kn_units::{NewtonMeters, Newtons, RadiansPerSecond};
 
@@ -115,6 +115,8 @@ pub struct CarReading {
     pub fuel: f64,
     /// Whether the pawl holds it.
     pub parked: bool,
+    /// Whether its timing belt has parted, and whether its valves are bent.
+    pub timing: (bool, bool),
 }
 
 /// The car.
@@ -153,7 +155,8 @@ impl CarRig {
     #[must_use]
     pub fn new(gearing: Gearing) -> Option<Self> {
         let mut stand = Stand::new(DT)?;
-        let engine = Engine::new(make::engine()?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        let mut engine = Engine::new(make::engine()?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        engine.cams = Some(CamBelt::car(true));
         let (mass, wheel, ..) = CAR;
         let arm = wheel / gearing.axle();
         let crank = stand.shaft(if gearing == Gearing::Twin { 0.15 } else { 0.20 }, IDLE)?;
@@ -432,6 +435,29 @@ impl CarRig {
             push: self.push,
             fuel: 1e3 * self.engine.books.fuel,
             parked: self.stand.line.get(self.pawl).is_some_and(ParkingPawl::locked),
+            timing: (
+                self.engine.cams.is_some_and(|b| b.parted()),
+                self.engine.condition(0).is_some_and(|c| c.valves > 0.0),
+            ),
+        }
+    }
+
+    /// Parts its timing belt.
+    pub const fn part_belt(&mut self) {
+        if let Some(b) = &mut self.engine.cams {
+            b.age(1.0);
+        }
+    }
+
+    /// Puts a new timing belt on, with new valves if `head`.
+    pub fn new_belt(&mut self, head: bool) {
+        if let Some(b) = &mut self.engine.cams {
+            b.renew();
+        }
+        for k in 0..self.engine.spec.geometry.cylinders {
+            if let Some(c) = self.engine.condition_mut(k).filter(|_| head) {
+                c.valves = 0.0;
+            }
         }
     }
 

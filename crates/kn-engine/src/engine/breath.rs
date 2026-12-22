@@ -13,11 +13,12 @@ impl Engine {
     /// The gas left in the clearance swells to the intake's pressure and takes that room from the charge: Heywood 2018, eq. 6.2's
     /// `(r_c − (p_e/p_i)^(1/γ)) / (r_c − 1)`, over what the map already holds of it.
     pub(super) fn filled(&self, omega: f64) -> f64 {
-        let Some(map) = &self.fill else { return 1.0 };
+        let late = self.cams.map_or(1.0, |b| b.fills());
+        let Some(map) = &self.fill else { return late };
         let r = self.spec.geometry.compression_ratio;
         let left = |ratio: f64| (r - det::pow(ratio.max(0.1), 1.0 / GAMMA_EXHAUST)).max(0.0);
         let ratio = self.air.p_exhaust / self.air.p_intake.max(1.0);
-        map.at(omega, self.set) * left(ratio) / left(OPEN)
+        late * map.at(omega, self.set) * left(ratio) / left(OPEN)
     }
 
     /// The ECU sets the cam and the flap for the most charge at `omega`; the oil at `pressure` moves the cam.

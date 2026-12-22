@@ -21,7 +21,7 @@
 
 use kn_math::{DMat3, DQuat, DVec3};
 use kn_sparse::{Lu, SolveError, minimum_degree};
-use kn_units::{KilogramMetersSquared, Kilograms};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters};
 
 use crate::Member;
 
@@ -123,11 +123,10 @@ impl Element {
         }
         let m = beam.member;
         let e = m.material.youngs_modulus.value();
-        let g = e / (2.0 * (1.0 + m.material.poissons_ratio));
         let area = m.section.area().value();
         let [iy, iz] = m.section.second_moments().map(kn_units::MetersToFourth::value);
-        let j = m.section.torsion_constant().value();
-        let (ax, tor) = (e * area / l, g * j / l);
+        let tor = m.section.twisting_stiffness(Meters::new(l), &m.material).value();
+        let ax = e * area / l;
         let (c1, c2, c3, c4) =
             (12.0 * e * iz / (l * l * l), 6.0 * e * iz / (l * l), 4.0 * e * iz / l, 2.0 * e * iz / l);
         let (d1, d2, d3, d4) =

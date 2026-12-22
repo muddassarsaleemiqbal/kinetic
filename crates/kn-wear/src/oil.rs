@@ -6,6 +6,10 @@
 //! and T in kelvin, fitted through the grade's 40 °C and 100 °C viscosities. Shear thinning takes up to 35 % off the
 //! hot viscosity, approaching it exponentially over 500 h of hard running; oxidation thickens the oil by up to
 //! half, and soot past 4 % thickens it by 5 % for each further percent.
+//!
+//! Fuel washed past the rings thins it: the two blend by the refiners' index, `VBI = 14.534 ln ln(ν + 0.8) + 10.975` adding by mass
+//! (Maples, *Petroleum Refinery Process Economics*, 2nd ed. 2000, ch. 2). Petrol leaves a hot sump again within the hour; diesel boils far
+//! above it and stays until the oil is changed.
 
 use kn_math::det;
 use kn_units::{Kelvin, Seconds, SquareMetersPerSecond};
@@ -33,6 +37,13 @@ const WATER_MAX: f64 = 0.3;
 const BOILS: f64 = 373.15;
 const DRIES: f64 = 6_000.0;
 
+/// The most fuel a sump is let hold, and a fuel's viscosity at the two reference temperatures below, cSt: diesel's, and petrol's.
+const FUEL_MAX: f64 = 0.6;
+const DIESEL: [f64; 2] = [2.7, 1.1];
+const PETROL: [f64; 2] = [0.55, 0.35];
+/// Where petrol leaves oil, K, and the kelvin-seconds past it that take it down e-fold (an estimate: half an hour at 90 °C).
+const LIGHT: (f64, f64) = (333.15, 5.4e4);
+
 /// The two ASTM D341 reference temperatures, in kelvin.
 const LOW: f64 = 313.15;
 const HIGH: f64 = 373.15;
@@ -56,6 +67,9 @@ pub struct Oil {
     soot: f64,
     /// The water it carries, as a mass fraction.
     water: f64,
+    /// The diesel and the petrol it carries, as mass fractions.
+    #[serde(default)]
+    fuel: [f64; 2],
 }
 
 impl Oil {
@@ -81,6 +95,7 @@ impl Oil {
             shear: 0.0,
             soot: 0.0,
             water: 0.0,
+            fuel: [0.0; 2],
         }
     }
 
@@ -98,6 +113,8 @@ impl Oil {
         let keep = det::exp(-step * shearing.clamp(0.0, 1.0) / SHEAR_TIME);
         self.shear = SHEAR_MAX - (SHEAR_MAX - self.shear) * keep;
         self.water *= det::exp(-step * (temperature.value() - BOILS).max(0.0) / DRIES);
+        let [_, petrol] = &mut self.fuel;
+        *petrol *= det::exp(-step * (temperature.value() - LIGHT.0).max(0.0) / LIGHT.1);
     }
 
     /// Drains it and refills with new oil of the same grade.
@@ -106,6 +123,7 @@ impl Oil {
         self.shear = 0.0;
         self.soot = 0.0;
         self.water = 0.0;
+        self.fuel = [0.0; 2];
     }
 
     /// Adds soot blown past the rings, as a mass fraction of the oil.
@@ -116,6 +134,32 @@ impl Oil {
     /// Mixes water into it, as a mass fraction of the oil.
     pub fn add_water(&mut self, share: f64) {
         self.water = (self.water + share.max(0.0)).min(WATER_MAX);
+    }
+
+    /// Mixes fuel into it, as a mass fraction of the oil: petrol where `light`, else diesel.
+    pub fn add_fuel(&mut self, share: f64, light: bool) {
+        let room = FUEL_MAX - self.fuel();
+        let [diesel, petrol] = &mut self.fuel;
+        *(if light { petrol } else { diesel }) += share.clamp(0.0, room.max(0.0));
+    }
+
+    /// The fuel carried, as a mass fraction: it smells of it from about a fiftieth.
+    #[must_use]
+    pub const fn fuel(&self) -> f64 {
+        let [diesel, petrol] = self.fuel;
+        diesel + petrol
+    }
+
+    /// `oil` cSt with the fuel it carries mixed in, at the first reference temperature or the second.
+    fn thinned(&self, oil: f64, hot: bool) -> f64 {
+        let [diesel, petrol] = self.fuel;
+        if diesel + petrol <= 0.0 {
+            return oil;
+        }
+        let index = |nu: f64| det::ln(det::ln(nu + 0.8));
+        let at = |[low, high]: [f64; 2]| if hot { high } else { low };
+        let mixed = (1.0 - diesel - petrol) * index(oil) + diesel * index(at(DIESEL)) + petrol * index(at(PETROL));
+        det::exp(det::exp(mixed)) - 0.8
     }
 
     /// The water carried, as a mass fraction: milky from about a hundredth.
@@ -148,8 +192,8 @@ impl Oil {
         // Droplets thicken what carries them (Taylor 1932, water's own viscosity being far under the oil's).
         let drops = 1.0 + self.water;
         let thick = drops * (1.0 + 0.5 * self.oxidation + 5.0 * (self.soot - SOOT_ONSET).max(0.0));
-        let low = self.cold.value() * 1e6 * thick;
-        let high = self.hot.value() * 1e6 * thick * (1.0 - self.shear);
+        let low = self.thinned(self.cold.value() * 1e6 * thick, false);
+        let high = self.thinned(self.hot.value() * 1e6 * thick * (1.0 - self.shear), true);
         let walther = |nu: f64| det::log10(det::log10(nu + WALTHER));
         let slope = (walther(low) - walther(high)) / (det::log10(HIGH) - det::log10(LOW));
         let at = walther(low) - slope * (det::log10(temperature.value().max(1.0)) - det::log10(LOW));

@@ -7,6 +7,7 @@
 //! (`thermal`); a lithium-ion pack's cells can run away (`lithium::runaway`).
 
 mod bms;
+mod fuse;
 mod poles;
 mod power;
 mod spread;
@@ -15,6 +16,7 @@ mod tests;
 mod thermal;
 
 pub use bms::{Bms, Contactors, Fault, RESTING};
+pub use fuse::Fuse;
 pub use power::Power;
 pub use spread::SplitMix64;
 pub use thermal::Thermal;
@@ -42,6 +44,8 @@ pub struct Pack {
     bleeding: Vec<bool>,
     thermal: Thermal,
     bms: Option<Bms>,
+    #[serde(default)]
+    fuse: Option<Fuse>,
     current: f64,
     to_coolant: f64,
     /// Heat falling on it from outside, W.
@@ -71,6 +75,7 @@ impl Pack {
             bleeding: vec![false; count],
             thermal,
             bms: None,
+            fuse: None,
             current: 0.0,
             to_coolant: 0.0,
             outside: 0.0,
@@ -87,6 +92,17 @@ impl Pack {
         self
     }
 
+    /// Fits a main fuse of `rated` amps, or a new one for one that has blown.
+    pub const fn fit_fuse(&mut self, rated: Amps) {
+        self.fuse = Some(Fuse::new(rated));
+    }
+
+    /// Its main fuse, if fitted.
+    #[must_use]
+    pub const fn fuse(&self) -> Option<&Fuse> {
+        self.fuse.as_ref()
+    }
+
     /// Gives every cell a manufacturing spread, drawn from `seed`: capacity within ±`capacity` and resistance within
     /// ±`resistance` of the spec (fractions), uniformly (`machines.md` §4: seeded, never the wall clock).
     pub fn spread(&mut self, seed: u64, capacity: f64, resistance: f64) {
@@ -98,9 +114,12 @@ impl Pack {
     }
 
     /// Its Thevenin line over a step of `dt`, `(E_eq, R_eq)`: its terminal voltage at the step's end is
-    /// `E_eq − R_eq I` (discharge positive). `None` while its contactors are open or a cell is frozen.
+    /// `E_eq − R_eq I` (discharge positive). `None` while its contactors are open, its fuse has blown or a cell is frozen.
     #[must_use]
     pub fn companion(&self, dt: Seconds) -> Option<(Volts, Ohms)> {
+        if self.fuse.is_some_and(|f| f.is_blown()) {
+            return None;
+        }
         let mut r_extra = 0.0;
         if let Some(b) = &self.bms {
             r_extra = b.path()?;
@@ -177,7 +196,11 @@ impl Pack {
         for (cell, &t) in self.cells.iter_mut().zip(&self.temperatures) {
             cell.set_temperature(&self.spec, t);
         }
+        if let Some(f) = &mut self.fuse {
+            f.step(i, dt);
+        }
         if let Some(b) = &mut self.bms {
+            b.carried(i);
             b.guard(self.volts.iter().sum(), dt);
             b.check(&self.volts, &self.temperatures, i);
             b.balance(&self.volts, i, &mut self.bleeding);

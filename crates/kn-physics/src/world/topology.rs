@@ -329,6 +329,7 @@ impl World {
         self.lone.resident = false;
         self.edits += 1;
         self.yielding.remove(&joint);
+        self.bearings.remove(&joint);
         self.drop_ball_stops(joint);
         self.folding.remove(&joint);
         // On links a body: a weld inside a composite is a tree joint again (`composite.rs`).

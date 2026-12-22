@@ -96,3 +96,22 @@ fn converters_creep_and_a_pawl_holds() {
         }
     }
 }
+
+/// Its timing belt parts at speed: it pulls no more and slows down by itself, its valves bent. A new belt alone gives it nothing back.
+#[test]
+fn a_car_whose_timing_belt_parts_rolls_to_a_halt() {
+    let mut c = car(Gearing::Automatic);
+    c.shift(Lever::Drive);
+    c.accelerate(0.5);
+    c.run(12.0);
+    let fast = c.reading();
+    c.part_belt();
+    c.run(5.0);
+    let cut = c.reading();
+    c.new_belt(false);
+    c.run(5.0);
+    let belted = c.reading();
+    println!("{fast:?}\n{cut:?}\n{belted:?}");
+    assert!(fast.road > 40.0 && cut.road < fast.road && cut.push < 0.0 && cut.timing == (true, true));
+    assert!(belted.road < cut.road && belted.push < 0.2 * fast.push && belted.timing == (false, true));
+}

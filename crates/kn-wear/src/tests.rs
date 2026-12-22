@@ -1,6 +1,6 @@
 //! WR-01, 03, 04, 07, 09 and 15 against their hand and published values.
 
-use kn_units::{Joules, Kelvin, Meters, NewtonMeters, Newtons, Radians, Seconds, SquareMeters};
+use kn_units::{Joules, Kelvin, Meters, NewtonMeters, Newtons, Radians, Seconds, SquareMeters, SquareMetersPerSecond};
 
 use crate::{Bearing, BearingStage, Bush, Edge, Insulation, Pad, Rolling};
 
@@ -177,3 +177,19 @@ fn wr_09_gravel_wears_a_tooth_six_times_faster_than_loam() {
 mod fluids;
 mod lots;
 mod parts;
+
+/// A 15W-40 (108 and 14.5 cSt) with a twentieth of diesel in it: the refiners' index gives `ln ln 15.3 = 1.0036` and `ln ln 1.9 = −0.4434`, so at 100 °C
+/// `exp exp(0.9312) − 0.8 = 11.85 cSt`. Diesel stays however long it runs; as much petrol is gone in some hours at 90 °C.
+#[test]
+fn fuel_thins_oil_by_the_blending_index() {
+    let nu = SquareMetersPerSecond::new;
+    let hot = Kelvin::from_celsius(100.0).unwrap();
+    let mut oil = crate::Oil::engine(nu(108e-6), nu(14.5e-6));
+    oil.add_fuel(0.05, false);
+    assert!((oil.viscosity(hot).value() * 1e6 - 11.85).abs() < 0.02, "{}", oil.viscosity(hot).value() * 1e6);
+    oil.add_fuel(0.05, true);
+    oil.run(Seconds::new(5.0 * 3600.0), Kelvin::from_celsius(90.0).unwrap(), 0.0);
+    assert!((0.05..0.0501).contains(&oil.fuel()), "{}", oil.fuel());
+    oil.renew();
+    assert!(oil.fuel() == 0.0);
+}

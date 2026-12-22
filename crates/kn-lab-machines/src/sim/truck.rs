@@ -2,7 +2,7 @@
 
 use kn_stress::machines::artic::Artic;
 use kn_stress::machines::car::{CarRig, Lever};
-use kn_stress::machines::truck::{GEARS, NAMES, TruckRig};
+use kn_stress::machines::truck::{GEARS, NAMES, Slower, TruckRig};
 
 use super::Act;
 
@@ -45,6 +45,18 @@ pub(super) fn act_car(act: Act, c: &mut CarRig, note: &mut String) {
         }
         Act::Jam if c.brake() => "the brakes are on",
         Act::Jam => "the brakes are off",
+        Act::Nail => {
+            c.part_belt();
+            "its timing belt has parted"
+        }
+        Act::Reset if c.reading().timing.0 => {
+            c.new_belt(false);
+            "a new timing belt, on what valves it has"
+        }
+        Act::Reset => {
+            c.new_belt(true);
+            "a new cylinder head"
+        }
         _ => return,
     };
     word.clone_into(note);
@@ -120,7 +132,12 @@ pub(super) fn act_truck(act: Act, t: &mut TruckRig, note: &mut String) {
             *note = to.map_or_else(|| "off the brakes".to_owned(), |v| format!("held to {v:.0} km/h"));
         }
         Act::Pump => {
-            if t.retard() { "the retarder is on" } else { "the retarder is off" }.clone_into(note);
+            match t.retard() {
+                Some(Slower::Eddies) => "the eddy-current retarder is on",
+                Some(Slower::Oil) => "the oil retarder is on, its heat in the engine's water",
+                None => "the retarder is off",
+            }
+            .clone_into(note);
         }
         Act::Unplug => {
             t.service_brakes();

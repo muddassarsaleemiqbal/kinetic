@@ -182,12 +182,38 @@ fn a_long_hill_down_boils_old_fluid_and_a_retarder_saves_it() {
     assert!((120.0..600.0).contains(&at) && r.boiled && r.brakes[0] > 350.0, "{r:?}");
     drop(t);
     let plain: fn(&mut TruckRig) = |_| {};
-    for (name, gear, kmh, ready) in
-        [("second gear", 1, 22.0, plain), ("retarder", 4, 60.0, |t: &mut TruckRig| assert!(t.retard()))]
-    {
+    for (name, gear, kmh, ready) in [
+        ("second gear", 1, 22.0, plain),
+        ("retarder", 4, 60.0, |t: &mut TruckRig| assert_eq!(t.retard(), Some(Slower::Eddies))),
+    ] {
         let (lost, t) = down(gear, kmh, 200, ready);
         let r = t.reading();
         eprintln!("{name}: {:.0} km/h, {:.0?} °C, retarder {:.0} N·m", r.road, r.brakes, r.retarded);
         assert!(lost.is_none() && (r.road - kmh).abs() < 3.0 && !r.boiled, "{name}: {r:?}");
     }
+}
+
+/// Down 12 % at 60 km/h the oil retarder holds the truck with its pads cold, and its 110 kW go into the engine's water, which runs hotter in top than
+/// in fourth, where the fan and the pump turn half as fast again. Down 14 % it gives all it has, and the pads work again.
+#[test]
+fn an_oil_retarder_heats_the_engines_water() {
+    let down = |gear: usize, slope: f64| {
+        let mut t = moving(gear, 0.0, 0.0);
+        t.slope(-slope);
+        t.hold_to(Some(60.0));
+        t.retard();
+        t.retard();
+        t.run(400.0);
+        let r = t.reading();
+        eprintln!(
+            "{slope} {gear} {:.0} rpm: {:.0} km/h, water {:.0} °C, {:.0} N·m, {:.0?}",
+            r.engine_rpm, r.road, r.water, r.retarded, r.brakes
+        );
+        assert_eq!(r.slower, Some(Slower::Oil));
+        assert!((r.road - 60.0).abs() < 3.0);
+        r
+    };
+    let (top, fourth, steep) = (down(4, 0.12), down(3, 0.12), down(4, 0.14));
+    assert!(top.water > fourth.water + 3.0 && fourth.water > 86.0 && top.brakes[0].max(fourth.brakes[0]) < 40.0);
+    assert!(steep.retarded > 690.0 && steep.brakes[0] > 80.0 && steep.water > top.water + 2.0);
 }

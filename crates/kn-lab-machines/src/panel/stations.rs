@@ -116,6 +116,16 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
     let (share, gas, tank) = r.fuel;
     let (vacuum, bowl, injector) = r.tank;
     let ([held, hot, back], (burning, cracked)) = (r.filter, r.burning);
+    let (turned, worn, warmer) = r.belt;
+    let belt = match (worn < 1.0, turned < 0.98) {
+        (false, _) => "BELT GONE".to_owned(),
+        (true, true) => format!(
+            "belt squealing, turns the fan at {:.0} %, {warmer:.0} K hot, worn {:.0} %",
+            100.0 * turned,
+            100.0 * worn
+        ),
+        (true, false) => "belt sound".to_owned(),
+    };
     let state = match (cracked, burning) {
         (true, _) => "; cracked by its own heat",
         (false, true) => "; to be burnt clean, keep it working",
@@ -138,8 +148,8 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
             bad(block > 115.0 || r.coolant.0 < 14.0),
         ),
         (
-            format!("oil {oil:.0} °C, {:.1} bar, {:.1} L in the sump", r.oil.0, r.oil.1),
-            bad(r.oil.0 < 0.5 && r.rpm > 300.0),
+            format!("oil {oil:.0} °C, {:.1} bar, {:.1} L in the sump; {belt}", r.oil.0, r.oil.1),
+            bad((r.oil.0 < 0.5 && r.rpm > 300.0) || turned < 0.98),
         ),
         (
             format!(
@@ -348,6 +358,7 @@ pub(super) fn axle_lines(a: &Axle) -> Vec<(String, Tone)> {
             if r.gates == Gates::Driven { Tone::Plain } else { Tone::Busy },
         ),
         contactor_line(a),
+        fuse_line(a),
         (
             format!(
                 "coolant {:.0} °C, winding {:.0} °C, magnets {:.0} °C with {:.0} % of their strength",
@@ -359,6 +370,15 @@ pub(super) fn axle_lines(a: &Axle) -> Vec<(String, Tone)> {
             if r.strength < 1.0 { Tone::Bad } else { Tone::Plain },
         ),
     ]
+}
+
+/// Its main fuse, and the cable it guards.
+fn fuse_line(a: &Axle) -> (String, Tone) {
+    let Some(f) = a.pack().fuse() else { return ("no main fuse".into(), Tone::Bad) };
+    let state =
+        if f.is_blown() { "blown".into() } else { format!("{:.0} % of the way to melting", 100.0 * f.heated()) };
+    let cable = if a.crushed() { "crushed: a dead short" } else { "sound" };
+    (format!("main fuse {state}; cable {cable}"), if f.is_blown() || a.crushed() { Tone::Bad } else { Tone::Plain })
 }
 
 /// The e-axle's pack's contactors and insulation.
