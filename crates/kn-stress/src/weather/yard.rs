@@ -203,7 +203,7 @@ fn cab((absorbs, emits): (f64, f64), start: Kelvin) -> Cab {
 }
 
 /// The day at `at` on the map under `weather` over `dt` up to `now`, over ground about as warm as its air.
-fn day(weather: &WeatherWorld, at: (Meters, Meters), (now, dt): (Seconds, Seconds)) -> Option<Day> {
+pub(super) fn day(weather: &WeatherWorld, at: (Meters, Meters), (now, dt): (Seconds, Seconds)) -> Option<Day> {
     let sample = weather.weather(at.0, at.1)?;
     let light = seen(weather, now, dt, at, weather.height(at.0, at.1)?)?;
     let wind = MetersPerSecond::new(sample.wind.speed().value() * TWO_METRE);

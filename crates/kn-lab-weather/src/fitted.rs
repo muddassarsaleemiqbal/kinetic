@@ -1,13 +1,14 @@
 //! What bench 2's yard has fitted: the shed west of the row under its solar panels, which darken the more light they take and
 //! whiten under the snow lying on them, its window lit while its inverter runs; and the windscreens of the two pickups in the
-//! open, dark where they are clear and white with the ice and the snow. The pointer on the shed reads it.
+//! open, dark where they are clear and white with the ice and the snow; and a crane's boom laid up west of the shed, whitening with its ice.
+//! The pointer on the shed or the boom reads it.
 
 use bevy::prelude::*;
 use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
 use kn_shell::tip::hit_shape;
 use kn_shell::{Cast, Dress, Leap, Placed};
-use kn_stress::weather::{Fitted, Item, Powered};
+use kn_stress::weather::{Boom, Driven, Fitted, Item, Powered, Storm};
 
 use crate::sim::Lab;
 use crate::yard::at;
@@ -21,6 +22,14 @@ const SLOPE: f64 = 0.698;
 const SNOW: f64 = 6.0;
 const NOON: f64 = 900.0;
 
+/// The laid-up crane's boom: how far west of the row it has its foot, how many lab units a metre it is drawn at, its length and
+/// width, m, its lean, and the ice at which it is drawn white, m.
+const FOOT: f64 = 22.0;
+const DRAWN: f64 = 0.4;
+const BOOM: [f64; 2] = [30.0, 1.2];
+const LEAN: f64 = core::f64::consts::FRAC_PI_3;
+const WHITE: f64 = 0.01;
+
 /// What is drawn of it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Part {
@@ -32,6 +41,8 @@ pub(crate) enum Part {
     Panels(u8),
     /// The snow on them.
     Snow,
+    /// The crane's boom, by the tenths of white the ice makes it.
+    Boom(u8),
     /// A pickup's windscreen, by the tenths of it that are clear.
     Glass(u8, u8),
 }
@@ -64,6 +75,13 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
             let size = DVec3::new(panels.x, deep, panels.z).as_vec3();
             parts.push((Part::Snow, Placed { position: over, ..sloped }.scaled(size)));
         }
+        let boom = yard.fittings().boom();
+        let ([long, wide], ice) = (BOOM.map(|m| m * DRAWN), 2.0 * boom.glaze.value() * DRAWN);
+        let lean = DQuat::from_rotation_z(LEAN);
+        let base = at(&lab, 0) - DVec3::X * FOOT;
+        let leaning = Placed { rotation: lean, ..Placed::at(base + lean * DVec3::X * 0.5 * long) };
+        let size = DVec3::new(long, wide + ice, wide + ice).as_vec3();
+        parts.push((Part::Boom(tenth(boom.glaze.value() / WHITE)), leaning.scaled(size)));
         for (n, car) in (0_u8..).zip(yard.fittings().cars()) {
             let up = DVec3::new(0.0, 2.15, 1.2);
             let raked = Placed { rotation: DQuat::from_rotation_x(-0.6), ..Placed::at(at(&lab, usize::from(n)) + up) };
@@ -82,6 +100,7 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
             Part::Window(false) => Color::srgb(0.1, 0.1, 0.12),
             Part::Panels(light) => blend([0.03, 0.05, 0.15], [0.15, 0.35, 0.85], light),
             Part::Snow => Color::srgb(0.95, 0.96, 1.0),
+            Part::Boom(white) => blend([0.75, 0.45, 0.1], [0.93, 0.95, 1.0], white),
             Part::Glass(_, clear) => blend([0.95, 0.96, 1.0], [0.08, 0.14, 0.18], clear),
         };
         let material = StandardMaterial { base_color: colour, unlit: true, ..default() };
@@ -103,6 +122,43 @@ pub(crate) fn power(shed: &Powered) -> String {
         uses.value(),
         shed.charge * 100.0,
     )
+}
+
+/// How the laid-up boom stands, in words.
+pub(crate) fn boom(boom: &Boom) -> String {
+    let [wind, bare] = boom.wind;
+    if boom.glaze.value() <= 0.0 {
+        return format!("crane's boom laid up: no ice, {:.1} kN of wind on it", wind.value() / 1e3);
+    }
+    format!(
+        "crane's boom laid up: {:.1} mm of ice, {:.0} kg, worth {:.0} kg on its empty hook; {:.1} kN of wind on it, {:.1} without the ice",
+        boom.glaze.value() * 1e3,
+        boom.ice.value(),
+        boom.worth.value(),
+        wind.value() / 1e3,
+        bare.value() / 1e3,
+    )
+}
+
+/// What the weather has made of the vehicles that drive in `storm`, in words; none where none do.
+pub(crate) fn driven(storm: &Storm) -> Option<String> {
+    let all: Vec<Driven> = storm.driven().collect();
+    let least = |of: fn(&Driven) -> f64| all.iter().map(of).fold(1.0, f64::min) * 100.0;
+    let most = all.iter().map(|d| d.filter).fold(1.0, f64::max);
+    let count = |of: fn(&Driven) -> bool| all.iter().filter(|d| of(d)).count();
+    (!all.is_empty()).then(|| {
+        format!(
+            "{} pickups drive in it: the worst sees {:.0} % through its glass and throws {:.0} % of its beam; {} wipe, {} with that fuse blown; \
+             air filters up to {most:.1} times as hard to breathe through; hail has dented {} and cracked {} windscreens",
+            all.len(),
+            least(|d| d.sees),
+            least(|d| d.throws),
+            count(|d| d.wipes.0 > 1.0),
+            count(|d| d.wipes.2),
+            count(|d| d.hail.0 > 0),
+            count(|d| d.hail.2),
+        )
+    })
 }
 
 /// How a pickup's windscreen and air filter are, in words.
@@ -130,7 +186,14 @@ pub(crate) fn glass(item: Item, car: &Fitted) -> String {
 
 /// The shed's reading under `ray`, on bench 2.
 pub(crate) fn said(lab: &Lab, ray: (DVec3, DVec3)) -> Option<String> {
-    let shed = lab.storm.yard()?.fittings().shed();
+    let fittings = lab.storm.yard()?.fittings();
+    let lean = DQuat::from_rotation_z(LEAN);
+    let [long, wide] = BOOM.map(|m| m * DRAWN);
+    let middle = at(lab, 0) - DVec3::X * FOOT + lean * DVec3::X * 0.5 * long;
+    if hit_shape(ray, Shape::cuboid(DVec3::new(long, wide, wide)), middle, lean).is_some() {
+        return Some(boom(&fittings.boom()));
+    }
+    let shed = fittings.shed();
     let tall = DVec3::new(SHED.x, SHED.y + 3.5, SHED.z);
     hit_shape(ray, Shape::cuboid(tall), stands(lab) + DVec3::Y * 0.5 * tall.y, DQuat::IDENTITY).map(|_| power(&shed))
 }

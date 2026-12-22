@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use kn_couple_machines::{DrivelineLink, IntakeAir};
 use kn_couple_traction::GroundTyre;
+use kn_couple_weather::WetFilter;
 use kn_drivetrain::converter::{Converter, ConverterLaw};
 use kn_drivetrain::differential::{Bias, Differential};
 use kn_drivetrain::gearbox::Powershift;
@@ -17,7 +18,8 @@ use kn_physics::{BodyId, JointId, JointMotion, World};
 use kn_terrain::Commit;
 use kn_terrain_world::World as Ground;
 use kn_tyre::size::{Designation, Generated};
-use kn_units::{NewtonMeters, Pascals};
+use kn_units::{CubicMetersPerSecond, MetersPerSecond, NewtonMeters, Pascals, Seconds};
+use kn_weather_synoptic::Sample;
 
 use super::super::specs::four_five;
 use super::super::tractor::box_spec;
@@ -31,6 +33,8 @@ pub const FINAL: f64 = 24.0;
 /// The tyres' gauge pressure: 1.6 bar, a ploughing pressure for these sizes at their loads (an estimate within their
 /// makers' field tables' 0.8–2.4 bar).
 const PRESSURE: f64 = 1.6e5;
+/// The outside air its 4.5 L four-stroke draws a radian, m³: half its size a turn at 1.8 times the pressure outside.
+const BREATHES: f64 = 4.5e-3 * 1.8 / (4.0 * PI);
 /// The torque the box's controller knows settles over this, s (as on the stand, `docs/decisions.md` §310).
 const KNOWN: f64 = 0.1;
 
@@ -82,6 +86,8 @@ pub struct Machine {
     draft: f64,
     /// The air its engine breathes, once it has been told ([`Machine::breathe`]): a standard day's until then.
     air: Option<IntakeAir>,
+    /// Its air filter, as the weather has left it.
+    filter: WetFilter,
     /// Its tyres' own time since it was last asked for ([`Machine::take_tyres`]).
     #[serde(skip)]
     treading: Duration,
@@ -157,6 +163,7 @@ impl Machine {
             known: 0.0,
             draft: 0.0,
             air: None,
+            filter: WetFilter::tractor(),
             treading: Duration::ZERO,
         })
     }
@@ -212,6 +219,20 @@ impl Machine {
         self.air = Some(air);
     }
 
+    /// `dt` of the weather `sample`: the rain or snow that its engine, at the speed it turns at, draws into its filter.
+    pub fn weathered(&mut self, sample: &Sample, world: &World, dt: Seconds) {
+        let (_, omega) = self.motion(world, self.crank);
+        let flow = CubicMetersPerSecond::new(BREATHES * omega.max(0.0));
+        let speed = MetersPerSecond::new(Self::speed_of(world, self.frame.chassis).max(0.0));
+        let _ = self.filter.step(sample, flow, speed, dt);
+    }
+
+    /// Its air filter.
+    #[must_use]
+    pub const fn filter(&self) -> &WetFilter {
+        &self.filter
+    }
+
     /// A shaft's angle and rate.
     fn motion(&self, world: &World, s: Shaft) -> (f64, f64) {
         match self.joints.get(s.index()).and_then(|&j| world.joint_motion(j)) {
@@ -237,6 +258,7 @@ impl Machine {
         if let Some(air) = &self.air {
             air.apply(&mut inputs);
         }
+        inputs.filter = self.filter.restricts();
         let out = self.engine.step(&inputs);
         let at_input = match self.converter.and_then(|c| self.line.get(c)) {
             Some(c) => c.turbine_torque().value().abs(),

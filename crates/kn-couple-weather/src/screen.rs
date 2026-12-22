@@ -6,6 +6,8 @@
 //!   its water freezes, and its ice melts by what heat reaches it.
 //! - **What lands:** drops falling at `v_t` meet glass tilted `θ` from level and moving at `v` at the rate
 //!   `cos θ + (v / v_t) sin θ` of the rain on level ground, so a fast car meets several times the rain.
+//!   Of snow only the share `1 / v_n` stays, `v_n` its speed in m/s square on to the glass: the rest bounces and blows off (the sticking
+//!   efficiency of ISO 12494:2001's and Makkonen's wet snow, *Phil. Trans. R. Soc. A* 358, 2000; dry snow sticks less still).
 //! - **What stays:** beads hold to clean glass up to [`BEADS`]; what is over them runs off within a second or so, sooner
 //!   with speed. Snow lies loose until the glass is warm under it.
 //! - **What is seen through it:** a bead bends the light that goes through it out of its way, so only the glass between
@@ -28,7 +30,7 @@ const TAKES: f64 = 0.15;
 const EMITS: f64 = 0.84;
 /// The film inside a still cab, W/(m²·K) (ISO 6946's 7.7 for a wall's inside), and with a demister blowing on it, an estimate
 /// for its slot's jet.
-const STILL: f64 = 7.7;
+pub(crate) const STILL: f64 = 7.7;
 const BLOWN: f64 = 40.0;
 /// The most water beads hold on clean glass before they run, kg/m²: an estimate, a tenth of a millimetre.
 pub const BEADS: f64 = 0.1;
@@ -107,13 +109,16 @@ impl Screen {
             PrecipKind::None => {}
             // Hail and ice pellets bounce off.
             PrecipKind::Hail | PrecipKind::Sleet => {}
-            PrecipKind::DrySnow | PrecipKind::WetSnow => self.snow += mass(lands(SNOW_FALLS)),
+            PrecipKind::DrySnow | PrecipKind::WetSnow => {
+                let comes = SNOW_FALLS * det::cos(self.tilt.value()) + speed * det::sin(self.tilt.value());
+                self.snow += mass(lands(SNOW_FALLS) / comes.max(1.0));
+            }
             PrecipKind::Drizzle | PrecipKind::Rain | PrecipKind::FreezingRain => {
                 self.glass.wet.water += mass(lands(RAIN_FALLS));
             }
         }
-        // Snow on glass over freezing is as ice held to it, which melts by the heat that reaches it.
-        if self.glass.surface().value() > FREEZING && self.snow.value() > 0.0 {
+        // Snow on glass at freezing or over is as ice held to it, which melts by the heat that reaches it.
+        if self.glass.surface().value() >= FREEZING && self.snow.value() > 0.0 {
             self.glass.wet.ice += core::mem::replace(&mut self.snow, mass(0.0));
         }
         let wind = MetersPerSecond::new(meets.around.wind.value().max(speed));

@@ -80,12 +80,12 @@ fn body(rig: &mut Rig<'_>, o: DVec3) -> Option<Vec<kn_physics::JointId>> {
     Some(wheels)
 }
 
-/// The rig's harness, its motors linked to `wheels`.
+/// The rig's harness, its motors linked to `wheels`; its circuits' switches, its drive's, and the bus its circuits hang off.
 pub(crate) fn harness(
     rng: &mut Rng,
     wheels: &[kn_physics::JointId],
     settings: Settings,
-) -> (Coupled<f64>, Vec<Handle<Switch>>, Handle<Switch>) {
+) -> (Coupled<f64>, Vec<Handle<Switch>>, Handle<Switch>, Node) {
     let mut c = Coupled::new(Network::<f64>::new(settings));
     let net = &mut c.net;
     let [pos, fed, bus] = [(); 3].map(|()| net.node(Domain::Electric));
@@ -102,7 +102,7 @@ pub(crate) fn harness(
         let motor = c.net.add(DcMotor::new(motors, Node::REFERENCE, k, Ohms::new(0.1), Henries::new(1e-3)));
         c.link(wheel, motor);
     }
-    (c, switches, drive)
+    (c, switches, drive, bus)
 }
 
 /// One rig's controls for the step at `t`, directly on its network `net`.
@@ -181,7 +181,7 @@ impl One {
         let mut rig = Rig::new(&mut stage.world, r + 1);
         let wheels = body(&mut rig, origin(r, rigs(k), spacing))?;
         let joints = rig.joints;
-        let (c, switches, drive) = harness(&mut rng, &wheels, settings);
+        let (c, switches, drive, _) = harness(&mut rng, &wheels, settings);
         stage.nets.push(c);
         let bodies = stage.world.bodies().count() - before;
         Some(Self { rig: Pickup { net: stage.nets.len() - 1, switches, drive }, rng, counts: (bodies, joints, 0, 0) })

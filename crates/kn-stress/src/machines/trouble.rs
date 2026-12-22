@@ -9,6 +9,7 @@ use core::f64::consts::PI;
 
 use kn_corrosion::Grime;
 use kn_couple_machines::{EngineRoom, EngineWreck, Surroundings};
+use kn_couple_weather::Grille;
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::exhaust::{Emissions, Mouth, Outside as Morning, RainCap, Runner};
 use kn_engine::governor::Governor;
@@ -16,7 +17,8 @@ use kn_math::DVec3;
 use kn_net::fluid::DIESEL;
 use kn_storage::tank::{Shape, Tank, TankSpec};
 use kn_units::{
-    CubicMeters, Kelvin, KilogramsPerCubicMeter, KilogramsPerSecond, KilogramsPerSquareMeter, RadiansPerSecond, Seconds,
+    CubicMeters, Kelvin, KilogramsPerCubicMeter, KilogramsPerSecond, KilogramsPerSquareMeter, Meters, RadiansPerSecond,
+    Seconds,
 };
 
 use super::specs::four_five;
@@ -44,6 +46,10 @@ const FILLED: f64 = 0.030;
 const SLOPE: f64 = 0.44;
 /// A cold morning, K.
 const COLD: f64 = 253.15;
+/// A ground blizzard: its air, K, and the snow blowing in it at a machine's height, kg/m³ (an estimate for a gale over fresh snow).
+const BLOWING: (f64, f64) = (263.15, 8e-3);
+/// The gale it faces in that, m/s.
+const GALE: f64 = 14.0;
 /// The panel in its stack's way: how far on from the rim and how far off the jet's axis, m.
 const PANEL: [f64; 2] = [0.4, 0.05];
 
@@ -85,6 +91,8 @@ pub struct TroubleReading {
     pub harm: [f64; 3],
     /// The belt: the share of their speed its pump, fan and alternator turn at, how far worn it is, and its heat, °C over the air's.
     pub belt: (f64, f64, f64),
+    /// How much of its radiator's grille snow has filled, 0 to 1.
+    pub grille: f64,
     /// The soot filter: what it holds, g/L, its heat, °C, its line's back pressure, bar.
     pub filter: [f64; 3],
     /// Whether it is being burnt clean, and whether it has cracked.
@@ -127,8 +135,10 @@ pub struct TroubledEngine {
     time: f64,
     reading: TroubleReading,
     cap: RainCap,
-    /// The air about it, K.
+    /// The air about it, K, and the snow that drifts in it, kg/m³, into the grille before its radiator.
     air: f64,
+    drifts: f64,
+    grille: Grille,
 }
 
 fn celsius(k: f64) -> f64 {
@@ -171,6 +181,8 @@ impl TroubledEngine {
             reading: TroubleReading::default(),
             cap: RainCap::new(Mouth::sized(4.5, RATED)),
             air: Kelvin::STANDARD_AMBIENT.value(),
+            drifts: 0.0,
+            grille: Grille::radiator(),
         })
     }
 
@@ -196,6 +208,7 @@ impl TroubledEngine {
             }
             Trouble::Dust => (self.room.service.sound, self.dust) = (false, DUSTY),
             Trouble::Frost => self.air = COLD,
+            Trouble::Snow => (self.air, self.drifts) = (BLOWING.0, BLOWING.1),
             _ => trouble.strike(&mut self.engine, &mut self.room),
         }
     }
@@ -283,11 +296,30 @@ impl TroubledEngine {
         let (sin, cos) = (libm::sin(self.slope), libm::cos(self.slope));
         let felt = 9.806_65 * DVec3::new(0.0, cos, sin);
         self.room.tank.settle(felt);
-        let around = Surroundings { felt, dust: KilogramsPerCubicMeter::new(self.dust), ..Surroundings::still() };
+        let wind = if self.drifts > 0.0 { DVec3::NEG_X * GALE } else { DVec3::ZERO };
+        let dust = KilogramsPerCubicMeter::new(self.dust);
+        let around = Surroundings { felt, dust, wind, ..Surroundings::still() };
+        self.snow();
         let settled = self.room.run(&mut self.engine, (&i, &out), next, &around, Seconds::new(DT));
         self.time += DT;
         self.read(&out, brake);
         settled
+    }
+
+    /// The snow drifting at it goes into its grille with the radiator's air, and covers what of the radiator it has filled.
+    fn snow(&mut self) {
+        if self.drifts <= 0.0 {
+            return;
+        }
+        let air = Kelvin::new(self.air).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        let (core, drawn) = self.room.cooling.face(&self.room.net);
+        self.grille.step(
+            (air, KilogramsPerCubicMeter::new(self.drifts)),
+            drawn,
+            (core, Meters::ZERO),
+            Seconds::new(DT),
+        );
+        self.room.cooling.faults.covered = self.grille.covered();
     }
 
     fn read(&mut self, out: &kn_engine::engine::Outputs, brake: f64) {
@@ -336,6 +368,7 @@ impl TroubledEngine {
             },
             harm,
             belt: (room.belt.share(), room.belt.worn().0, room.belt.warmer()),
+            grille: self.grille.covered(),
             filter: [room.exhaust.load().value(), celsius(line.t_dpf), line.back_pressure / 1e5],
             burning: (room.exhaust.control.is_burning(), line.broken),
         };

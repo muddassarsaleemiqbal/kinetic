@@ -1,8 +1,8 @@
 //! W1's and W5's hundred vehicles (`weather.md` §5.1): T5's ten crossing the island's rutted roads at 40 m/s under
 //! the moving front, and ninety of C1's 4×4 pickups lapping C1's bands of asphalt, gravel, mud and snow at the map's
 //! middle, `k` times both at scale `k`. The rain, the drying and the snow reach the ground under all of them; the wind
-//! blows on the pickups' panels, each in the air at its own place; and all have a pickup's electrics, whose driver works
-//! its lamps and wipers.
+//! blows on the pickups' panels, each in the air at its own place; rain, snow and hail land on their glass, their lamps, their
+//! filters and their roofs (`super::cabs`); and all have a pickup's electrics, whose driver works its switches.
 
 use kn_math::DVec3;
 use kn_physics::BodyId;

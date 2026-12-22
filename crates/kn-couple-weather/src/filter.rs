@@ -69,6 +69,20 @@ impl WetFilter {
         }
     }
 
+    /// A tractor's or a loader's, dry: a capped stack over the bonnet with none of its mouth to the front and a spinner that throws out
+    /// nine tenths of the water, over 9 m² of paper (estimates).
+    #[must_use]
+    pub const fn tractor() -> Self {
+        Self {
+            mouth: SquareMeters::new(0.012),
+            faces: 0.0,
+            past: [0.1, 0.8],
+            soaks: Kilograms::new(1.0),
+            packs: Kilograms::new(1.2),
+            ..Self::pickup()
+        }
+    }
+
     /// `dt` in `weather` with the engine drawing `flow` and the vehicle driving at `speed`: the water that got through the paper
     /// to the engine.
     pub fn step(

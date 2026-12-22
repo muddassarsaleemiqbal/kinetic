@@ -101,6 +101,7 @@ impl Shared {
             if let Some(sample) = sky.sample(step.number + 1) {
                 lines.weigh(stage, &sample, kn_units::Seconds::new(1.0));
                 works.breathe(&sky.intake(step.number));
+                works.weathered(&sample, &stage.world, kn_units::Seconds::new(1.0));
             }
         });
         timed(rows, Row::People, || party.before(&mut stage.world));

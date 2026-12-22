@@ -12,6 +12,8 @@ use kn_physics::{BodyId, World};
 use kn_terrain::{Commit, Terrain};
 use kn_terrain_soil::Ledger;
 use kn_terrain_world::{MacroMap, World as Ground};
+use kn_units::Seconds;
+use kn_weather_synoptic::Sample;
 
 use super::{Row, Rows};
 use crate::Hasher;
@@ -75,6 +77,10 @@ impl Machine for Clocked {
         self.inner.breathe(air);
     }
 
+    fn weathered(&mut self, sample: &Sample, world: &World, dt: Seconds) {
+        self.inner.weathered(sample, world, dt);
+    }
+
     fn carried(&self) -> Ledger {
         self.inner.carried()
     }
@@ -123,6 +129,10 @@ impl Machine for Ploughing {
 
     fn breathe(&mut self, air: &IntakeAir) {
         self.machine.breathe(*air);
+    }
+
+    fn weathered(&mut self, sample: &Sample, world: &World, dt: Seconds) {
+        self.machine.weathered(sample, world, dt);
     }
 
     fn carried(&self) -> Ledger {

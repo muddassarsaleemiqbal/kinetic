@@ -10,20 +10,19 @@ use kn_atmo::{Air, Cloud, SurfaceWeather};
 use kn_couple_weather::drift::{Blow, EVERY, drift};
 use kn_couple_weather::{Feed, Gusts, Lie, River, air_weather, cup_wind, ground_weather};
 use kn_math::DVec3;
-use kn_physics::{BodyId, Settings, World};
+use kn_physics::BodyId;
 use kn_units::{Meters, MetersPerSecond, Seconds};
 use kn_weather::{Burst, WeatherWorld};
 use kn_weather_lightning::{LightningStrikeEvent, Point, Source, Target, TargetKind, strike};
 
+use super::cabs::{Cabs, Driven};
 use super::offshore::Offshore;
 use super::parked::{HOUR, Parked};
 use super::scenario::{real, whole};
 use super::town::Town;
 use super::yard::{STRETCH, Yard};
-use crate::shared::electrics::Electrics;
-use crate::shared::windage::Windage;
+use crate::Hasher;
 use crate::terrain::Site;
-use crate::{Hasher, Stage};
 
 mod keep;
 pub use keep::round_trip;
@@ -34,8 +33,6 @@ const PACE: f64 = 16.0;
 
 /// The seed of the turbulence.
 pub(super) const BLOWS: u64 = 0x6057;
-/// The seed of the vehicles' harnesses.
-const HARNESSES: u64 = 0x61;
 /// The seed of a lab's live strikes, apart from the weather's own, and their leaders' start above the target, m.
 const LIVE_SEED: u64 = 0x5EED_1A65;
 const CLOUD_BASE: f64 = 1_500.0;
@@ -79,16 +76,6 @@ pub struct Grounded {
     cabs: Option<Cabs>,
 }
 
-/// What of a site's vehicles the weather reaches besides their ground: the wind on their panels, and their drivers' lamps
-/// and wipers on their own harnesses.
-struct Cabs {
-    windage: Windage,
-    electrics: Electrics,
-    stage: Stage,
-    /// The vehicles, each its body and its outline.
-    vehicles: Vec<(BodyId, DVec3)>,
-}
-
 impl Grounded {
     /// `site` whose terrain's corner (east, south) at the map's south-west corner is `corner`, its rain read at
     /// `rain_at` on the map.
@@ -102,10 +89,7 @@ impl Grounded {
     /// pickups' lamps and wipers.
     #[must_use]
     pub fn with_vehicles(self, vehicles: &[(BodyId, DVec3)], drivers: usize) -> Self {
-        let mut stage = Stage::new(World::new(Settings::default()));
-        let electrics = Electrics::add(&mut stage, drivers, HARNESSES);
-        let windage = Windage::new(vehicles.iter().copied());
-        Self { cabs: Some(Cabs { windage, electrics, stage, vehicles: vehicles.to_vec() }), ..self }
+        Self { cabs: Some(Cabs::new(vehicles, drivers)), ..self }
     }
 }
 
@@ -156,8 +140,7 @@ impl Grounded {
         let (world, terrain) = self.site.over();
         cabs.windage.load(world, (&air, terrain), ground, (step, now));
         let loaded = Instant::now();
-        cabs.electrics.press(&mut cabs.stage, step);
-        let _ = cabs.stage.step();
+        cabs.step(step);
         (loaded.duration_since(started).as_secs_f64() * 1e3, loaded.elapsed().as_secs_f64() * 1e3)
     }
 }
@@ -347,6 +330,11 @@ impl Storm {
     #[must_use]
     pub fn site(&self) -> Option<&Site> {
         self.site.as_ref().map(|g| &g.site)
+    }
+
+    /// What the weather has made of each of the site's vehicles, if any drive on it.
+    pub fn driven(&self) -> impl Iterator<Item = Driven> + '_ {
+        self.site.iter().filter_map(|g| g.cabs.as_ref()).flat_map(Cabs::readings)
     }
 
     /// The town, if it has one.
@@ -552,6 +540,9 @@ impl Storm {
                 g.site.set_weather(weather);
             }
             g.feed.lay(&self.weather, now, g.site.terrain_mut());
+            if let Some(cabs) = &mut g.cabs {
+                cabs.stand(&self.weather, now, (&g.site.world, &g.feed));
+            }
             let minute = u64::from(STEPS) * 60;
             if self.steps.is_multiple_of(minute)
                 && let Some(blow) = Blow::at(&self.weather, g.rain_at.0, g.rain_at.1)
@@ -623,7 +614,7 @@ impl Storm {
         if let Some(g) = &self.site {
             h.u64(g.site.hash());
             if let Some(cabs) = &g.cabs {
-                cabs.stage.hash_into(&mut h);
+                cabs.mix(&mut h);
             }
         }
         if let Some(town) = &self.town {

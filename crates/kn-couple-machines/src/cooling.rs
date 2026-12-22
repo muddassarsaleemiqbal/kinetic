@@ -32,8 +32,8 @@ use kn_net_fluid::{COOLANT, Header, Impeller, Orifice, Thermostat};
 use kn_net_heat::{Conductance, Convection, CrossFlowExchanger, HeatCapacity, HeatSource, Transport};
 use kn_units::{
     CubicMeters, CubicMetersPerSecond, JoulesPerKelvin, JoulesPerKilogramKelvin, Kelvin, KilogramsPerCubicMeter,
-    KilogramsPerSecond, Meters, NewtonMeterSecondsPerRadian, Pascals, RadiansPerSecond, Seconds, SquareMeters, Watts,
-    WattsPerKelvin,
+    KilogramsPerSecond, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, Pascals, RadiansPerSecond, Seconds,
+    SquareMeters, Watts, WattsPerKelvin,
 };
 
 use steam::Gases;
@@ -214,7 +214,9 @@ pub struct Cooling {
     gases: Gases,
     ford: Option<Ford>,
     fan: f64,
+    /// The air as it leaves the core, K, and how fast it comes at its grille, m/s.
     leaving: f64,
+    drawn: f64,
     before: f64,
     lost: f64,
 }
@@ -295,6 +297,7 @@ impl Cooling {
             ford: None,
             fan: 0.0,
             leaving: t,
+            drawn: 0.0,
             before: t,
             lost: 0.0,
         }
@@ -405,6 +408,7 @@ impl Cooling {
             }
         }
         let [through, wet] = point.flow.map(|m| m.value().max(0.0));
+        self.drawn = through / (density.value() * duct.area.value()).max(1e-9);
         // The water beside the air, as so much more air of the same heat capacity.
         let as_air = wet * WATER_HEAT / AIR_HEAT;
         let all = through + as_air;
@@ -461,6 +465,20 @@ impl Cooling {
     #[must_use]
     pub fn block(&self, net: &Network<f64>) -> f64 {
         net.potential(self.parts.block)
+    }
+
+    /// How warm its core stands, which the back of its grille sees, and how fast air is drawn through that. The metal is as warm as the
+    /// water in it, from the top hose to the bottom; with the thermostat shut that has stood until it is as cold as the air.
+    #[must_use]
+    pub fn face(&self, net: &Network<f64>) -> (Kelvin, MetersPerSecond) {
+        let [through, _] = self.flows(net);
+        let carries = through.value() * COOLANT.density.value() * COOLANT.specific_heat.value();
+        let core = if carries > 1.0 {
+            (self.coolant(net) - 0.5 * self.given(net) / carries).max(self.leaving)
+        } else {
+            self.leaving
+        };
+        (Kelvin::new(core).unwrap_or(Kelvin::STANDARD_AMBIENT), MetersPerSecond::new(self.drawn))
     }
 
     /// The coolant leaving the jacket, K: what the gauge reads, while there is any round its bulb.

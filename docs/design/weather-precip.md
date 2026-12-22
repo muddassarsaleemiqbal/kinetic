@@ -229,6 +229,11 @@ Weather **drives** existing domain solvers through clean typed inputs — never 
 
 ---
 
+*Glass, lamps, grilles and booms, as built (`decisions.md` §694, §830 to §833):* `kn_couple_weather::Front` is a driven vehicle's
+windscreen, wipers, washer, headlamps, air filter, sheet and glass, with its wipers and lamps on its own harness (`Wired`): `Lens`
+(filament, diode, heated), `hail::Face` (hail driven into), `Grille` (snow and glaze in a radiator's bars or on louvres) and
+`kn_couple_air_water::LatticeBoom::glaze` (`glaze`: ice on any bar). Left: a beam's glare back out of fog.
+
 *Electrical insulation, as built (`decisions.md` §667):* `kn_couple_weather::Board`: rain slanted by the wind over its drops' fall
 speed gets into a `kn_net_protection::Enclosure` whose lid is off or whose IP rating is under it; the film it leaves on the terminals'
 insulation leaks to earth through `kn_net_ac::Leak`, where a residual-current device sees it.

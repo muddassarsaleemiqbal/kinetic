@@ -8,9 +8,8 @@ use kn_couple_weather::{Feed, Gusts, GustsSaved, River};
 use kn_units::{Meters, MetersPerSecond};
 use kn_weather::{Saved, WeatherWorld};
 
-use super::{Grounded, PACE, Storm};
-use crate::save::{RoundTrip, Whole, go_on, load_stage, save_stage};
-use crate::shared::windage::Windage;
+use super::{Cabs, Grounded, PACE, Storm};
+use crate::save::{RoundTrip, Whole, go_on};
 use crate::weather::WeatherKind;
 
 /// A storm's save, as written: the weather, the steps, the site, the town, the craft offshore, the parked vehicles,
@@ -24,18 +23,11 @@ type Moving = (Option<GustsSaved>, Option<River>);
 type Aimed = (Vec<[Meters; 3]>, u32);
 
 /// A site's: its own, its feed's and its vehicles' panels and electrics.
-type Site = (Vec<u8>, Feed, GustsSaved, Option<(Windage, Vec<Vec<u8>>)>);
+type Site = (Vec<u8>, Feed, GustsSaved, Option<Vec<u8>>);
 
 impl Grounded {
     fn save(&self) -> Result<Site, String> {
-        let cabs = match &self.cabs {
-            Some(cabs) => {
-                let mut nets = Vec::new();
-                save_stage(&cabs.stage, &mut nets)?;
-                Some((cabs.windage.clone(), nets))
-            }
-            None => None,
-        };
+        let cabs = self.cabs.as_ref().map(Cabs::save).transpose()?;
         Ok((self.site.save()?, self.feed.clone(), self.gusts.saved(), cabs))
     }
 
@@ -43,10 +35,7 @@ impl Grounded {
         self.site.load(&bytes)?;
         self.feed = feed;
         self.gusts.restore(gusts);
-        pair("vehicles", self.cabs.as_mut(), cabs, |mine, (windage, nets)| {
-            mine.windage = windage;
-            load_stage(&mut mine.stage, &mut nets.iter())
-        })
+        pair("vehicles", self.cabs.as_mut(), cabs, |mine, bytes| mine.load(&bytes))
     }
 }
 

@@ -26169,3 +26169,47 @@ battery's available share**, 0.4, for 0.37 in a fit to a 115 Ah battery. **A gea
 **Oil:** a 15W-40 and a 0W-30 measured from 0 to 100 °C lie on the fit within 3 % warm and 12 % at 0 °C, and a cold engine rubs twice as hard
 as a warm one, for 2.1 in Sandoval's MIT model. **The class 10 relay:** 4 to 10 s at 7.2 times its setting (Siemens). **Winding rises** of 80,
 105 and 125 K (Toshiba, for NEMA's same figures).
+
+
+
+
+## 830. The weather on vehicles that drive in it (`kn_couple_weather::Front`, `Wired`, `Lens`; `weather-precip.md` §4) (2026-12-22)
+
+**Context.** §694's windscreen, wipers and wet filter stood in the weather lab's yard and on no vehicle that drives; headlamps' lenses
+collected nothing.
+
+**Choice.** One struct holds what the weather lands on, another its circuits on the vehicle's own harness, so that lamps warm their lenses by
+the power they draw and frozen wipers blow the vehicle's fuse. A lens is a `Screen` standing nearly upright, warmed from behind: a filament puts half
+its power into it, a diode three hundredths (estimates). W1's and W5's ninety pickups have one each, half of them with diodes, with a
+`Cab` of their own whose heater warms the glass; the shared site's ploughing machines draw the rain through a filter that their
+engines then pull against.
+
+**What came of it.** At -5 °C and 20 m/s in 1 mm/h of snow a 55 W filament keeps its lens clear and a diode's is covered. Snow drove onto glass
+whole before; the share `1 / v` that sticks (ISO 12494) now goes on windscreens too, so a fast car's is clearer than it was.
+
+**Found:** the scenes' drivers switched circuits on and never off, and each pickup's 100 A main fuse blew within a minute, after which the
+harnesses did nothing. They now keep twelve on at a time.
+
+**Left out:** the storm's pickups have a motor in each hub, so their filters starve no engine; no driver slows for what they cannot see.
+
+## 831. Hail met at speed (`kn_couple_weather::hail::Face`) (2026-12-22)
+
+**Choice.** Stones come at a tilted, driven face by their speed square on to it, `v cos θ + u sin θ`, in number and in energy. A 25 mm stone gives a
+windscreen 0.49 J standing and 4.4 J at 28 m/s. A parked pickup's raked glass is struck less hard than §572's level pane was; the
+yard's keep the level one.
+
+## 832. Snow and glaze in a grille (`kn_couple_weather::Grille`) (2026-12-22)
+
+**Choice.** What hangs in the air is caught by `1 / v` and fills the bars' depth; the radiator behind melts it by its glow, which the
+frosty air it still lets through takes away again (3 % of the air's cold, by Sieder and Tate's law for the bars), and warm air by its warmth; glaze closes the gaps and holds a shutter's blades past the design's 1.5 mm. What it shuts goes into `CoolingFaults::covered`, which was there.
+
+**What came of it.** The thermostat decides: an engine idling into 8 g/m³ of blown snow has a cold radiator, packs its grille in ten minutes and
+runs at 100 °C when put to work; machines bench 1's "a ground blizzard in its grille". **Estimates:** the blown snow, and 150 kg/m³ of packed.
+
+## 833. Ice on lattice booms (`kn_couple_air_water::LatticeBoom::glaze`, `kn_couple_weather::glaze`) (2026-12-22)
+
+**Choice.** The overhead lines' ice law is taken out of `Overhead` for any bar. On a boom it widens every member, which raises the faces' solidity and
+so their load and their shielding, and hangs a ring of ice on each as a force; the ice's inertia is left out. The weather lab's yard has a 30 m boom
+laid up, read as tonnes on its empty hook: 20 mm is 1.5 t of ice, worth 0.74 t there, and half as much wind again.
+
+**Left out:** rime, and ice that falls off.

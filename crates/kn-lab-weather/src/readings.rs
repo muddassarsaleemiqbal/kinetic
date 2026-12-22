@@ -182,6 +182,7 @@ fn sky(storm: &Storm) -> Vec<String> {
     if let Some(yard) = storm.yard() {
         out.push(crate::wire::words(&yard.line()));
         out.push(crate::fitted::power(&yard.fittings().shed()));
+        out.push(crate::fitted::boom(&yard.fittings().boom()));
         let cars = [Item::BlackOut, Item::WhiteOut].into_iter().zip(yard.fittings().cars());
         out.extend(cars.map(|(item, car)| crate::fitted::glass(item, &car)));
         let [black, white] = yard.tops().map(|top| crate::yard::battered(&top));
@@ -260,6 +261,7 @@ fn lightning(lab: &Lab) -> Vec<String> {
     let storm = &lab.storm;
     let Some(town) = storm.town() else {
         let mut out = vec![format!("no town here; L strikes a pickup: {} left with a holed tyre", storm.holed())];
+        out.extend(crate::fitted::driven(storm));
         out.extend(lab.last.as_ref().and_then(|last| thunder(storm, last, lab.landed)));
         return out;
     };

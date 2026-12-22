@@ -1,9 +1,7 @@
 //! Glaze on overhead lines (`weather-precip.md` §2.4): freezing rain grows ice round a conductor, its weight and the wind
 //! on it pull the span down, and past its strength it parts.
 //!
-//! - **Ice** grows by Jones's freezing-rain model (`kn_weather_surface::wire_glaze`) and melts by the conductor's own heat,
-//!   `I² R`, and the air's once that is above freezing, `h π D (T − 0 °C)` with Žukauskas's `Nu = 0.26 Re^0.6 Pr^0.37` for a
-//!   cylinder across the wind (Incropera & DeWitt 2011, eq. 7.53).
+//! - **Ice** grows and melts as on any bar ([`crate::glaze`]), by the conductor's own heat too, `I² R`.
 //! - **The span** hangs as a parabola under its weight and the wind across it, `F = ½ ρ v² (d + 2t)` with a drag
 //!   coefficient of 1.0 (EN 50341-1, 4.4.1.1). Its tension follows from the one it was strung at by the elastic and thermal
 //!   change of length and any slack `s`, `H² (H − H₀ + E A w₀² L² / (24 H₀²) + E A (α ΔT + s / L)) = E A w² L² / 24` (Kiessling, Nefzger, Nolasco &
@@ -16,25 +14,18 @@
 
 use kn_math::det;
 use kn_units::{
-    Amps, JoulesPerKilogram, Kelvin, KilogramsPerMeter, Meters, MetersPerSecond, Newtons, Ohms, Pascals, Seconds,
-    SquareMeters,
+    Amps, Kelvin, KilogramsPerMeter, Meters, MetersPerSecond, Newtons, Ohms, Pascals, Seconds, SquareMeters,
 };
-use kn_weather_surface::ice::wire_glaze;
-use kn_weather_synoptic::{PrecipKind, Sample};
+use kn_weather_synoptic::Sample;
 
-/// Glaze's density in Jones's model, kg/m³, and ice's latent heat of fusion.
-const GLAZE: f64 = 900.0;
-const FUSION: JoulesPerKilogram = JoulesPerKilogram::new(3.34e5);
+use crate::glaze;
+
 /// Standard gravity, m/s².
 const G: f64 = 9.806_65;
 /// The temperature a line is strung at, K.
 const STRUNG: f64 = 288.15;
 /// Water freezes at this, K.
 const FREEZING: f64 = 273.15;
-/// Air just above freezing: density, kg/m³, viscosity, Pa·s, conductivity, W/(m·K), and Prandtl number.
-const AIR: (f64, f64, f64, f64) = (1.29, 1.72e-5, 0.0243, 0.71);
-/// The least wind a line's own warmth stirs up, m/s.
-const STIRRED: f64 = 0.5;
 /// The largest share of its strength a span has lost, and the golden ratio's fraction, which spreads the shares evenly.
 const LOST: f64 = 0.2;
 const GOLDEN: f64 = 0.618_033_988_749_895;
@@ -97,14 +88,13 @@ impl Overhead {
     /// The ice on a metre of it.
     #[must_use]
     pub fn ice(&self) -> KilogramsPerMeter {
-        let (d, t) = (self.conductor.diameter.value(), self.glaze.value());
-        KilogramsPerMeter::new(core::f64::consts::PI * t * (d + t) * GLAZE)
+        glaze::weighs(self.conductor.diameter, self.glaze)
     }
 
     /// The load on a metre of it in `wind` across it, N/m: its weight and its ice's, and the wind.
     pub(crate) fn load(&self, wind: MetersPerSecond) -> f64 {
         let across = self.conductor.diameter.value() + 2.0 * self.glaze.value();
-        let blown = 0.5 * AIR.0 * wind.value() * wind.value() * across;
+        let blown = 0.5 * glaze::AIR.0 * wind.value() * wind.value() * across;
         det::hypot((self.conductor.mass + self.ice()).value() * G, blown)
     }
 
@@ -154,33 +144,17 @@ impl Overhead {
         }
         let wind = sample.wind.speed();
         let warm = sample.temperature.value() - FREEZING;
-        if warm <= 0.0 && sample.kind == PrecipKind::FreezingRain {
-            self.glaze += wire_glaze(sample.rate, wind, dt);
-        }
+        self.glaze += glaze::grows(sample, wind, dt);
         if self.glaze.value() <= 0.0 {
             return false;
         }
-        self.thaw(warm, wind, load, dt);
+        let across = self.width();
+        let heat = load.value() * load.value() * self.conductor.resistance.value() + glaze::air(across, wind, warm);
+        self.glaze = glaze::melted(self.conductor.diameter, self.glaze, heat * dt.value());
         let share = f64::from(number) * GOLDEN;
         let holds = 1.0 - LOST * (share - share.floor());
         self.down = self.tension(sample.temperature, wind).value() > holds * self.conductor.strength.value();
         self.down
-    }
-
-    /// Melts ice by the conductor's heat and the air's, `warm` K over freezing.
-    fn thaw(&mut self, warm: f64, wind: MetersPerSecond, load: Amps, dt: Seconds) {
-        let across = self.conductor.diameter.value() + 2.0 * self.glaze.value();
-        let (density, viscosity, conductivity, prandtl) = AIR;
-        let reynolds = density * det::max(wind.value(), STIRRED) * across / viscosity;
-        let nusselt = 0.26 * det::pow(reynolds, 0.6) * det::pow(prandtl, 0.37);
-        let air = core::f64::consts::PI * nusselt * conductivity * warm;
-        let heat = load.value() * load.value() * self.conductor.resistance.value() + air;
-        if heat > 0.0 {
-            let left = det::max(self.ice().value() - heat * dt.value() / FUSION.value(), 0.0);
-            let half = 0.5 * self.conductor.diameter.value();
-            let round = left / (core::f64::consts::PI * GLAZE);
-            self.glaze = Meters::new(det::sqrt(half * half + round) - half);
-        }
     }
 }
 

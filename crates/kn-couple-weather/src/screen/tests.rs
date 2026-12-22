@@ -73,7 +73,7 @@ fn a_demister_clears_the_nights_frost() {
 fn snow_lies_until_it_is_wiped_or_melts() {
     let mut glass = pickup(-6.0);
     (0..600).for_each(|_| glass.step(&meets(-6.0, PrecipKind::DrySnow, 2.0, 10.0), Seconds::new(1.0)));
-    assert!(glass.clear() < 0.01, "{}", glass.clear());
+    assert!(glass.clear() < 0.02, "{}", glass.clear());
     glass.wipe(KilogramsPerSquareMeter::new(0.0));
     assert!(glass.clear() > 0.95, "{}", glass.clear());
     glass.set_cab(celsius(25.0), true);

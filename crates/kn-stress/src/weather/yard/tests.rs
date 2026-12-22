@@ -61,7 +61,7 @@ fn a_shut_sheds_air_is_where_its_faces_hold_it() {
 }
 
 /// The lab's freezing rain comes down on its yard: in an hour glaze grows on the power line, whose span pulls harder and hangs
-/// lower for it, and lies on the road.
+/// lower for it, and lies on the road; a crane's boom laid up beside it bears as thick a coat.
 #[test]
 fn freezing_rain_ices_the_line_and_the_road() {
     let bench = crate::weather::WeatherBench::Sky;
@@ -79,6 +79,10 @@ fn freezing_rain_ices_the_line_and_the_road() {
         "{glaze} m"
     );
     assert!(after.pull > pull && after.sag > 1.1 * sag && road > 100.0, "{after:?} {road}");
+    let boom = yard.fittings().boom();
+    println!("{boom:?}");
+    assert!((boom.glaze.value() / glaze - 1.0).abs() < 0.1 && boom.ice.value() > 50.0, "{boom:?} against {glaze}");
+    assert!(boom.wind[0].value() > boom.wind[1].value(), "{boom:?}");
 }
 
 /// A hailstorm let fall over the yard goes over in five minutes: its stones of up to 50 mm dent both pickups in the open, a few

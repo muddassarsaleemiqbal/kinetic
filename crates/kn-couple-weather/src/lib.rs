@@ -12,6 +12,7 @@
 //! - [`grid`]: a lightning stroke on an overhead line, as an arc to earth on the AC network that its breakers clear.
 //! - [`lie`]: the lie of the land as the wind meets it, crests that speed it up and rises that shelter what stands behind them.
 //! - [`overhead`]: freezing rain's ice on an overhead line's spans, their tension and sag under it, and their parting.
+//! - [`glaze`]: how that ice grows on any bar out in it, melts and weighs.
 //! - [`pole`]: the wood poles those lines hang from, and how they come down one after another.
 //! - [`boards`]: rain driven into an electrical box, and what its wet terminals leak to earth.
 //! - [`hail`]: the stones that land on something while hail falls, the dents they leave and the glass they break.
@@ -28,6 +29,9 @@
 //! - [`filter`]: rain and snow drawn into an engine's air filter, and what they do to its breathing.
 //! - [`cab`]: a cab's own climate, its sun, its open door and its heater off the engine's coolant.
 //! - [`soak`]: the sun and the night sky on a machine's own heat network, panel by panel.
+//! - [`lens`]: the same on a headlamp's lens, warmed by its lamp or not, and how much of its beam gets out.
+//! - [`grille`]: snow and glaze in a radiator's grille or on louvres, and how much of them it shuts.
+//! - [`front`]: all of these on a vehicle that drives, its wipers and lamps on its own harness.
 //! - [`decks`]: rain and black ice on truck beds and plates, as the film a load on them slides by, and
 //!   bridges as the roads' bridge surface ices them.
 
@@ -39,9 +43,13 @@ pub mod decks;
 pub mod drift;
 pub mod feed;
 pub mod filter;
+pub mod front;
+pub mod glaze;
 pub mod grid;
+pub mod grille;
 pub mod gusts;
 pub mod hail;
+pub mod lens;
 pub mod lie;
 pub mod overhead;
 pub mod pole;
@@ -68,9 +76,12 @@ pub use decks::{Deck, Decks, Spans};
 pub use drift::{Blow, drift};
 pub use feed::Feed;
 pub use filter::WetFilter;
+pub use front::{Drives, Front, Wired};
 pub use grid::{LineTap, Taps, TapsSaved};
+pub use grille::Grille;
 pub use gusts::{Gusts, GustsSaved};
 pub use hail::Battered;
+pub use lens::{Lens, Light};
 pub use lie::{Lie, lie};
 pub use overhead::{Conductor, Overhead};
 pub use pole::{Fall, Pole, Row};

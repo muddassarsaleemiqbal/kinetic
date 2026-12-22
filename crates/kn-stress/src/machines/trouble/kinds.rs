@@ -47,11 +47,13 @@ pub enum Trouble {
     SootFilter,
     /// It is twenty below.
     Frost,
+    /// It idles facing a ground blizzard, which packs its grille.
+    Snow,
 }
 
 impl Trouble {
     /// Every trouble, in the bench's order.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::None,
         Self::Belt,
         Self::Slack,
@@ -69,6 +71,7 @@ impl Trouble {
         Self::Water,
         Self::SootFilter,
         Self::Frost,
+        Self::Snow,
     ];
 
     /// Its name.
@@ -92,14 +95,15 @@ impl Trouble {
             Self::Water => "water in the fuel",
             Self::SootFilter => "a full soot filter",
             Self::Frost => "a morning at -20 C",
+            Self::Snow => "a ground blizzard in its grille",
         }
     }
 
-    /// Makes it go wrong with an engine and its circuits; a slope, a dusty field and a cold morning are the place's to make.
+    /// Makes it go wrong with an engine and its circuits; a slope, a dusty field, a cold morning and a blizzard are the place's to make.
     pub fn strike(self, engine: &mut Engine, room: &mut EngineRoom) {
         let one = engine.condition_mut(1);
         match self {
-            Self::None | Self::Slope | Self::Frost => {}
+            Self::None | Self::Slope | Self::Frost | Self::Snow => {}
             Self::Belt => room.cooling.faults.belt = false,
             Self::Slack => room.belt.tightened = SLACK,
             Self::Chaff => room.cooling.faults.covered = 0.9,

@@ -1,5 +1,5 @@
 //! What the weather lab's yard has fitted (`weather.md` §8.2, bench 2): the off-grid [`Shed`] under solar panels, and the glass and
-//! the air filters of its two pickups in the open. The black one stands parked and cold; the white one has its engine running, its
+//! the air filters of its two pickups in the open, and a crane's boom laid up beside them ([`LaidUp`]). The black one stands parked and cold; the white one has its engine running, its
 //! demister on, its wipers going and its filter drawing what a motorway drive draws, driven into the weather at that speed.
 
 use kn_couple_weather::cab::Within;
@@ -12,6 +12,7 @@ use kn_units::{
 use kn_weather::{Light, WeatherWorld};
 use kn_weather_synoptic::Sample;
 
+use super::laid_up::{Boom, LaidUp};
 use super::shed::{Shed, load};
 use crate::save::part;
 
@@ -74,6 +75,7 @@ pub struct Fittings {
     light: WattsPerSquareMeter,
     load: Watts,
     cars: [Car; 2],
+    boom: LaidUp,
 }
 
 impl Car {
@@ -147,6 +149,7 @@ impl Fittings {
             light: WattsPerSquareMeter::new(0.0),
             load: Watts::ZERO,
             cars: [Car::new(air, false), Car::new(air, true)],
+            boom: LaidUp::new(),
         }
     }
 
@@ -164,6 +167,7 @@ impl Fittings {
         for (car, speed) in self.cars.iter_mut().zip([MetersPerSecond::new(0.0), DRIVES.0]) {
             car.stand(&Meets { around, falls: (sample.kind, sample.rate), speed }, &sample, cab, dt);
         }
+        self.boom.stand(&sample, dt);
         let snowy = weather.cover(at.0, at.1).is_some_and(|c| c.snow.water.value() > 0.0);
         let light = seen(weather, now, dt, at, Meters::new(0.0));
         self.light = light.map_or(WattsPerSquareMeter::new(0.0), |l| self.shed.roof.falls(&l, snowy));
@@ -186,6 +190,12 @@ impl Fittings {
         [parked.reads(), runs.reads()]
     }
 
+    /// The laid-up crane's boom's.
+    #[must_use]
+    pub const fn boom(&self) -> Boom {
+        self.boom.reads()
+    }
+
     /// The shed's.
     #[must_use]
     pub fn shed(&self) -> Powered {
@@ -199,17 +209,18 @@ impl Fittings {
     }
 
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
-        part::write(&(self.shed.save()?, self.light, self.load, &self.cars), "the yard's fittings")
+        part::write(&(self.shed.save()?, self.light, self.load, &self.cars, self.boom()), "the yard's fittings")
     }
 
     pub(super) fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let shed: Vec<u8>;
-        (shed, self.light, self.load, self.cars) = part::read(bytes, "the yard's fittings")?;
+        let (shed, boom): (Vec<u8>, Boom);
+        (shed, self.light, self.load, self.cars, boom) = part::read(bytes, "the yard's fittings")?;
+        self.boom.restore(boom);
         self.shed.load(&shed)
     }
 
     /// What it reads, for the scene's hash.
-    pub(super) fn reads(&self) -> [f64; 8] {
+    pub(super) fn reads(&self) -> [f64; 9] {
         let ([a, b], shed) = (self.cars(), self.shed());
         [
             a.clear,
@@ -220,6 +231,7 @@ impl Fittings {
             shed.power[0].value(),
             shed.snow.value(),
             shed.charge,
+            self.boom().glaze.value(),
         ]
     }
 }

@@ -147,6 +147,7 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
             ),
             bad(block > 115.0 || r.coolant.0 < 14.0),
         ),
+        (format!("snow in {:.0} % of its radiator's grille", 100.0 * r.grille), bad(r.grille > 0.8)),
         (
             format!("oil {oil:.0} °C, {:.1} bar, {:.1} L in the sump; {belt}", r.oil.0, r.oil.1),
             bad((r.oil.0 < 0.5 && r.rpm > 300.0) || turned < 0.98),

@@ -11,6 +11,7 @@ use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, TICK};
 use kn_terrain_world::{CELL, CellPos, PatchKey, World as Ground};
 use kn_units::{Coulombs, Meters, Seconds};
+use kn_weather_synoptic::Sample;
 
 use crate::Hasher;
 use crate::save::part;
@@ -49,6 +50,8 @@ pub trait Machine: Send + Sync {
     fn fill(&mut self, world: &mut World, id: u32, soil: &mut Ledger) -> bool;
     /// The air its engine breathes from now on, where it has one.
     fn breathe(&mut self, _: &IntakeAir) {}
+    /// `dt` of the weather `sample` on it, once a second: what its air filter draws in, where it has one.
+    fn weathered(&mut self, _: &Sample, _: &World, _: Seconds) {}
     /// The soil it carries.
     fn carried(&self) -> Ledger;
     /// Where it is in its work, for a person reading the bench.
@@ -288,6 +291,13 @@ impl Works {
     pub fn breathe(&mut self, air: &IntakeAir) {
         for machine in &mut self.machines {
             machine.breathe(air);
+        }
+    }
+
+    /// `dt` of the weather `sample` on its machines in `world`, once a second.
+    pub fn weathered(&mut self, sample: &Sample, world: &World, dt: Seconds) {
+        for machine in &mut self.machines {
+            machine.weathered(sample, world, dt);
         }
     }
 

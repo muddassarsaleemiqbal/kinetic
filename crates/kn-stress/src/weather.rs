@@ -6,7 +6,9 @@
 pub mod bench;
 mod benches;
 pub(crate) mod budget;
+mod cabs;
 mod fittings;
+mod laid_up;
 mod lanes;
 mod mast;
 mod offshore;
@@ -24,7 +26,9 @@ mod yard;
 
 pub use benches::WeatherBench;
 pub use budget::{WeatherBudget, WeatherKind};
+pub use cabs::Driven;
 pub use fittings::{Fitted, Fittings, Powered};
+pub use laid_up::Boom;
 pub use lanes::{Laid, Lanes};
 pub use mast::{MAST, MastYard, PEOPLE, Struck, Thing};
 pub use offshore::Offshore;

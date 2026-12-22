@@ -147,3 +147,28 @@ fn sprung_boom_stands_where_the_wind_holds_it() {
     let want = hand(10.0, 15.0) / stiffness;
     assert!((moved / want - 1.0).abs() < 1e-3, "{moved} against {want}");
 }
+
+/// 20 mm of glaze on the same 40 m boom. A bay's bars are 8 m of chord 0.1 m across, 6 m of batten and 10 m of diagonal 0.06 m across, so its ice
+/// weighs `900 π 0.02 (8 · 0.12 + 16 · 0.08)` = 126.7 kg, 2.53 t on the boom. Each face shows `4 · 0.14 + 4 · 0.1` = 0.96 m² a bay, φ = 0.32 and
+/// η = 0.56, and takes 1.36 times the bare boom's wind.
+#[test]
+fn glaze_weighs_a_boom_down_and_catches_more_wind() {
+    let (mut world, parts) = loose(20, DVec3::ZERO);
+    let mut boom = LatticeBoom::new(&world, &parts, &CUT).unwrap();
+    boom.glaze = Meters::new(0.02);
+    let ice = 900.0 * core::f64::consts::PI * 0.02 * (8.0 * 0.12 + 16.0 * 0.08) * 20.0;
+    assert!((boom.ice().value() / ice - 1.0).abs() < 1e-9, "{:?} against {ice}", boom.ice());
+    let load = boom.load(&mut world, &|_| DVec3::Y * 20.0, AIR).force.y;
+    let eta = 0.59 + (0.43 - 0.59) * (0.32 - 0.3) / 0.1;
+    let want = 0.5 * 1.225 * 400.0 * 0.96 * 20.0 * 1.7 * (1.0 + eta);
+    assert!((load / want - 1.0).abs() < 1e-9 && (load / hand(20.0, 20.0) - 1.36).abs() < 0.01, "{load} against {want}");
+    let mut world = World::new(Settings::default());
+    let shape = Shape::cuboid(DVec3::new(40.0, 0.5, 0.5));
+    let pose = Pose::new(DVec3::X * 20.0, DQuat::IDENTITY);
+    let one = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose)).unwrap();
+    let parts = members(20, &mut |_, _, _| (one, pose));
+    let mut boom = LatticeBoom::new(&world, &parts, &CUT).unwrap();
+    boom.glaze = Meters::new(0.02);
+    let hung = boom.load(&mut world, &|_| DVec3::ZERO, AIR).force;
+    assert!((hung.y + ice * 9.80665).abs() < 1e-6 * ice, "{hung:?}");
+}

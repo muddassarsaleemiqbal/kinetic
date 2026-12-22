@@ -185,3 +185,20 @@ fn its_stack_shows_how_it_works() {
     assert!((330.0..450.0).contains(&iron.0) && !iron.1 && black > 0.0 && black < 1e-3, "{iron:?} {black}");
     assert!(idle.stack.steam.is_none() && frost.stack.steam.is_some(), "{:?}", frost.stack);
 }
+
+/// Idling into a ground blizzard its radiator is cold behind a shut thermostat, and in ten minutes snow fills its grille; put to work then,
+/// it runs hot, where one with its grille still partly open works at its thermostat's warmth.
+#[test]
+fn snow_packs_the_grille_of_an_engine_that_idles() {
+    let (r, mut e) = after(Trouble::Snow, 0.0, 600.0);
+    println!("{r:?}");
+    assert!(r.grille > 0.9 && r.celsius[0] < 90.0, "{r:?}");
+    e.set_load(400.0);
+    e.run(240.0);
+    let hot = e.reading();
+    println!("{hot:?}");
+    let (works, _) = after(Trouble::Snow, 400.0, 240.0);
+    println!("{works:?}");
+    assert!(works.grille < 0.7 && works.celsius[0] < 90.0, "{works:?}");
+    assert!(hot.grille > 0.9 && hot.celsius[0] > works.celsius[0] + 12.0, "{hot:?} {works:?}");
+}

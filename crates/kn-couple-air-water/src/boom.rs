@@ -12,6 +12,9 @@
 //! - **Shared out** by the steel each member shows the wind, the leeward face's by the shielding less, as the code
 //!   has the two faces share the load. A force at each member's middle.
 //!
+//! - **Iced** over ([`LatticeBoom::glaze`]), every member is wider by twice the ice's thickness, which fills the faces and catches more wind, and
+//!   weighs the more by a ring of glaze round it, put on its middle as a force; the ice's own inertia is left out.
+//!
 //! The boom is told again ([`LatticeBoom::new`]) when a member is lost or bent out of its face; members the world no
 //! longer has are left out. The load is explicit: a boom's drag holds back a few hundredths of its speed a second.
 
@@ -19,10 +22,12 @@ use kn_aero_surface::panel::lattice::{Lattice, Steel};
 use kn_aero_surface::{Flow, Wrench};
 use kn_math::{DVec3, det};
 use kn_physics::{BodyId, World};
-use kn_units::{KilogramsPerCubicMeter, Meters, PascalSeconds, SquareMeters};
+use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, PascalSeconds, SquareMeters};
 
 /// How far off a face's plane, over the boom's width, a member's end may lie and be on it.
 const ON_FACE: f64 = 0.05;
+/// Glaze's density, kg/m³ (Jones 1998).
+const GLAZE: f64 = 900.0;
 
 /// A member: its body, its two ends in the body's axes, and its breadth, round or flat-sided.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -55,6 +60,21 @@ struct Part {
     body: BodyId,
     middle: DVec3,
     shows: [f64; 4],
+    /// How long the piece is and how broad, m.
+    long: f64,
+    broad: f64,
+}
+
+impl Part {
+    /// How many times as broad `ice` metres of glaze make it.
+    fn grown(&self, ice: f64) -> f64 {
+        1.0 + 2.0 * ice / det::max(self.broad, 1e-3)
+    }
+
+    /// What that glaze weighs on it, kg.
+    fn iced(&self, ice: f64) -> f64 {
+        core::f64::consts::PI * ice * (self.broad + ice) * GLAZE * self.long
+    }
 }
 
 /// A part as it stands this step: its middle, how fast that moves (world) and the steel it shows on all faces, m².
@@ -70,12 +90,16 @@ struct Seen<'a> {
 struct Length {
     lattice: Lattice,
     parts: Vec<Part>,
+    /// The flat-sided members' mean breadth, the area they show over their length, m.
+    flat: f64,
 }
 
 /// A lattice boom in the wind.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LatticeBoom {
     lengths: Vec<Length>,
+    /// The glaze round every member, its radial thickness.
+    pub glaze: Meters,
 }
 
 /// A member as it stands, or the piece of it in one length, world axes.
@@ -173,7 +197,7 @@ impl LatticeBoom {
             lengths.extend(Length::new(world, &extent, &here, each));
             at += each;
         }
-        Some(Self { lengths })
+        Some(Self { lengths, glaze: Meters::ZERO })
     }
 
     /// How many lengths carry steel.
@@ -182,13 +206,20 @@ impl LatticeBoom {
         self.lengths.len()
     }
 
-    /// The solidity of each length's first pair of faces.
+    /// The solidity of each length's first pair of faces, ice and all.
     pub fn solidities(&self) -> impl Iterator<Item = f64> + '_ {
-        self.lengths.iter().map(|l| l.lattice.solidity(0))
+        self.lengths.iter().map(|l| l.iced(self.glaze.value()).solidity(0))
+    }
+
+    /// What the glaze on it weighs.
+    #[must_use]
+    pub fn ice(&self) -> Kilograms {
+        let parts = self.lengths.iter().flat_map(|l| &l.parts);
+        Kilograms::new(parts.map(|p| p.iced(self.glaze.value())).sum())
     }
 
     /// Loads the members with the wind for the coming step, `wind` its velocity at a point of the world, in air of
-    /// `density` and `viscosity`. Returns the whole load, about the world's origin.
+    /// `density` and `viscosity`, and with the weight of its glaze. Returns the whole load, about the world's origin.
     pub fn load(
         &self,
         world: &mut World,
@@ -198,9 +229,11 @@ impl LatticeBoom {
         let mut total = Wrench::default();
         for length in &self.lengths {
             let still = Flow { air: DVec3::ZERO, spin: DVec3::ZERO, density, viscosity };
-            let load = length.load(world, wind, &still);
-            total.force += load.force;
-            total.moment += load.moment;
+            for load in [length.load(world, wind, &still, self.glaze.value()), length.weigh(world, self.glaze.value())]
+            {
+                total.force += load.force;
+                total.moment += load.moment;
+            }
         }
         total
     }
@@ -214,7 +247,8 @@ impl Length {
             .filter_map(|s| {
                 let [a, b] = s.ends;
                 let middle = world.pose(s.member.body)?.inverse().transform_point((a + b) * 0.5);
-                Some((Part { body: s.member.body, middle, shows: extent.shows(s) }, s.member))
+                let (long, broad) = ((b - a).length(), s.member.breadth.value());
+                Some((Part { body: s.member.body, middle, shows: extent.shows(s), long, broad }, s.member))
             })
             .collect();
         let pose = world.pose(parts.first()?.0.body)?;
@@ -236,18 +270,59 @@ impl Length {
             width: [1, 2].map(|k| Meters::new(extent.width(k))),
             steel,
         };
-        Some(Self { lattice, parts: parts.into_iter().map(|(p, _)| p).collect() })
+        let (area, long) = parts.iter().filter(|(_, m)| !m.round).fold((0.0, 0.0), |(area, long), (p, _)| {
+            let shows: f64 = p.shows.iter().sum();
+            (area + shows, long + shows / det::max(p.broad, 1e-3))
+        });
+        let flat = if long > 0.0 { area / long } else { 0.0 };
+        Some(Self { lattice, parts: parts.into_iter().map(|(p, _)| p).collect(), flat })
+    }
+
+    /// Its lattice with `ice` metres of glaze round every member.
+    fn iced(&self, ice: f64) -> Lattice {
+        if ice <= 0.0 {
+            return self.lattice;
+        }
+        let grown = |broad: f64| if broad > 0.0 { 1.0 + 2.0 * ice / broad } else { 1.0 };
+        let steel = self.lattice.steel.map(|s| Steel {
+            flat: s.flat * grown(self.flat),
+            round: s.round.map(|(area, d)| (area * grown(d.value()), d * grown(d.value()))),
+        });
+        Lattice { steel, ..self.lattice }
+    }
+
+    /// Hangs the weight of `ice` metres of glaze on its members.
+    fn weigh(&self, world: &mut World, ice: f64) -> Wrench {
+        let mut total = Wrench::default();
+        if ice <= 0.0 {
+            return total;
+        }
+        let down = world.settings().gravity;
+        for part in &self.parts {
+            let Some(pose) = world.pose(part.body) else { continue };
+            let (at, weight) = (pose.transform_point(part.middle), down * part.iced(ice));
+            world.apply_force(part.body, weight, at);
+            total.force += weight;
+            total.moment += at.cross(weight);
+        }
+        total
     }
 
     /// Loads its members for the coming step.
-    fn load(&self, world: &mut World, wind: &dyn Fn(DVec3) -> DVec3, still: &Flow) -> Wrench {
+    fn load(&self, world: &mut World, wind: &dyn Fn(DVec3) -> DVec3, still: &Flow, ice: f64) -> Wrench {
+        let lattice = self.iced(ice);
         let standing: Vec<Seen<'_>> = self
             .parts
             .iter()
             .filter_map(|part| {
                 let (pose, (v, w)) = (world.pose(part.body)?, world.velocity(part.body)?);
                 let at = pose.transform_point(part.middle);
-                Some(Seen { part, at, velocity: v + w.cross(at - pose.position), steel: part.shows.iter().sum() })
+                Some(Seen {
+                    part,
+                    at,
+                    velocity: v + w.cross(at - pose.position),
+                    steel: part.shows.iter().sum::<f64>() * part.grown(ice),
+                })
             })
             .collect();
         let shown: f64 = standing.iter().map(|s| s.steel).sum();
@@ -258,7 +333,7 @@ impl Length {
             (at + s.at * share, v + s.velocity * share)
         });
         let air = wind(centre) - velocity;
-        let force = turn * self.lattice.loads(&Flow { air: turn.inverse() * air, ..*still }).force;
+        let force = turn * lattice.loads(&Flow { air: turn.inverse() * air, ..*still }).force;
         // Each face's share of the wind: square on or not, and shielded or not.
         let across = air - (turn * self.lattice.axis) * air.dot(turn * self.lattice.axis);
         let Some(way) = across.try_normalize() else { return Wrench::default() };
@@ -269,11 +344,11 @@ impl Length {
             let square = way.dot(side);
             for (share, towards) in pair.iter_mut().zip([1.0, -1.0]) {
                 // The face towards `side` meets a wind that blows against it.
-                let shield = if square * towards < 0.0 { 1.0 } else { self.lattice.shielded(k) };
+                let shield = if square * towards < 0.0 { 1.0 } else { lattice.shielded(k) };
                 *share = square * square * shield;
             }
         }
-        let weight = |p: &Part| p.shows.iter().zip(&faces).map(|(a, f)| a * f).sum::<f64>();
+        let weight = |p: &Part| p.grown(ice) * p.shows.iter().zip(&faces).map(|(a, f)| a * f).sum::<f64>();
         let all: f64 = standing.iter().map(|s| weight(s.part)).sum();
         let mut total = Wrench::default();
         if all > 0.0 {
