@@ -32,9 +32,13 @@ use replay::Replay;
 
 /// How far a loop may stand open after a pass over the blocks before its block is projected again, m (its misalignment,
 /// rad), and how many times it is. A micrometre: two solves a rounding apart can fall either side of it, and are then
-/// parted by no more than it (at 0.1 mm the split and the whole solve of a see-saw came 54 µm apart in a step).
+/// parted by no more than it (at 0.1 mm the split and the whole solve of a see-saw came 54 µm apart in a step). One pass more
+/// shuts nearly every one. Past the first [`SURE`] a block goes on only while its worst loop closes.
 const OPEN: f64 = 1e-6;
-const REPEATS: usize = 3;
+const REPEATS: usize = 8;
+const SURE: usize = 3;
+/// The most a pass takes back of the one before it, in shares of it (`Projection::moves`).
+const FARTHEST: f64 = 10.0;
 
 /// Position-level passes over the active contacts.
 const CONTACT_PASSES: usize = 3;
@@ -227,17 +231,31 @@ impl Part<'_> {
     /// on the matrix of its first step. One step is exact only while the displacement is small beside the bodies' reach.
     /// A 5 kg ring between slings at 130 kN is thrown a quarter of a metre by the free motion alone, and brought back
     /// along the arc's tangent it left scene A's sling 1.5 mm open for a step.
+    ///
+    /// Each pass is corrected by what the one before it did ([`Projection::moves`]). Repeated as it was, the first step
+    /// went on opening a loop that stands near its linkage's dead point: a crane's steering slammed into its stop went
+    /// from 0.5 mm to 1.4 and 2.2 in three passes, and another's, its jacks just down, from 0.07 mm to 2 m in sixteen.
     fn shut_loops(&mut self, rows: &[Row], blocks: &[Block], h: f64) {
         let loops: Vec<&Block> =
             blocks.iter().filter(|b| b.rows.iter().any(|&r| rows.get(r).is_some_and(is_loop))).collect();
-        for _ in 0..REPEATS {
+        let mut last: Vec<(f64, Option<Shutting>)> = loops.iter().map(|_| (f64::INFINITY, None)).collect();
+        for round in 0..REPEATS {
             let mut open = false;
-            for &block in &loops {
+            for (&block, (was, before)) in loops.iter().zip(&mut last) {
                 self.refresh_block(rows, block);
                 let gap = |r: &usize| rows.get(*r).filter(|r| is_loop(r)).and_then(|r| self.row_position(r));
-                if block.rows.iter().filter_map(gap).any(|g| g.abs() > OPEN) {
+                let worst = block.rows.iter().filter_map(gap).fold(0.0, |w, g| kn_math::det::max(w, g.abs()));
+                let closes = round < SURE || worst < *was;
+                // One that opened is left so.
+                *was = if closes { worst } else { 0.0 };
+                if worst > OPEN
+                    && closes
+                    && let Some(step) = self.projection(rows, block, h)
+                {
                     open = true;
-                    self.project_block(rows, block, h, None);
+                    let moves = step.moves(before.take());
+                    self.displace_block(&step.solved(&moves), None);
+                    *before = Some(Shutting { step, moves });
                 }
             }
             if !open {
@@ -303,6 +321,14 @@ impl Part<'_> {
 
     /// Projects a block's active rows exactly: `A y = −(position − target)`.
     fn project_block(&mut self, rows: &[Row], block: &Block, h: f64, replay: Option<&mut Replay>) {
+        if let Some(step) = self.projection(rows, block, h) {
+            self.displace_block(&step.solved(&step.y), replay);
+        }
+    }
+
+    /// What a block's active rows are off their targets by, and the displacements that would put them there (`None`
+    /// where nothing is to be moved).
+    fn projection(&mut self, rows: &[Row], block: &Block, h: f64) -> Option<Projection> {
         self.refresh_block(rows, block);
         let n = block.rows.len();
         let mut active: Vec<(usize, Row, f64)> = block
@@ -324,21 +350,18 @@ impl Part<'_> {
         if active.iter().any(|(_, row, _)| !matches!(row.owner, Owner::JointFriction { .. })) {
             active.retain(|(_, row, _)| !slips(row));
         }
-        let f = active.len();
         // Held external rows alone stand where the biased pass left them already: nothing to project.
         if active.iter().all(|(_, row, _)| matches!(row.kind, Kind::External { .. })) {
-            return;
+            return None;
         }
-        if let Some(y) = self.project_reduced(block, &active) {
-            self.displace_block(
-                &active.iter().zip(&y).map(|((_, row, _), &yk)| (*row, yk)).collect::<Vec<_>>(),
-                replay,
-            );
-            return;
-        }
-        let mut sub = vec![0.0; f * f];
-        let mut y: Vec<f64> =
+        let off: Vec<f64> =
             active.iter().map(|(_, row, target)| target - self.row_position(row).unwrap_or(*target)).collect();
+        if let Some(y) = self.project_reduced(block, &active) {
+            return (!y.is_empty()).then_some(Projection { active, off, y });
+        }
+        let f = active.len();
+        let mut sub = vec![0.0; f * f];
+        let mut y = off.clone();
         for (r, &(i, ..)) in active.iter().enumerate() {
             for (c, &(k, ..)) in active.iter().enumerate() {
                 let extra = if r == c { at(&block.a, n, i, i).abs() * REGULARISE } else { 0.0 };
@@ -348,10 +371,7 @@ impl Part<'_> {
             }
         }
         let reference: Vec<f64> = active.iter().map(|&(k, ..)| block.free.get(k).copied().unwrap_or(0.0)).collect();
-        if !solve_symmetric(&mut sub, &mut y, &reference, f) {
-            return;
-        }
-        self.displace_block(&active.iter().zip(&y).map(|((_, row, _), &yk)| (*row, yk)).collect::<Vec<_>>(), replay);
+        solve_symmetric(&mut sub, &mut y, &reference, f).then_some(Projection { active, off, y })
     }
 
     /// The projection of a block's active rows through its reduction (`block/reduce.rs`), each active row's
@@ -418,6 +438,46 @@ impl Part<'_> {
                 t.displace_joints(statics, d_root);
             }
         }
+    }
+}
+
+/// A block's projection: its active rows (each its place in the block, the row and its target), how far each is off its
+/// target, and the displacement that would put them there were the positions a line in it.
+struct Projection {
+    active: Vec<(usize, Row, f64)>,
+    off: Vec<f64>,
+    y: Vec<f64>,
+}
+
+/// A block's last projection while its loops are shut, and the displacements it was moved by.
+struct Shutting {
+    step: Projection,
+    moves: Vec<f64>,
+}
+
+impl Projection {
+    /// The rows with their displacements `y`.
+    fn solved(&self, y: &[f64]) -> Vec<(Row, f64)> {
+        self.active.iter().zip(y).map(|((_, row, _), &yk)| (*row, yk)).collect()
+    }
+
+    /// The displacements to move by after `before`: Anderson's step of depth one, `y − θ (d₋ + y − y₋)` with `θ` the
+    /// share that leaves the least of the two misses (Walker and Ni, "Anderson acceleration for fixed-point iterations",
+    /// *SIAM Journal on Numerical Analysis* 49 (4), 2011): along the one way in which the matrix of the first step is
+    /// wrong, the secant's. This one alone the first time, and where other rows are active.
+    fn moves(&self, before: Option<Shutting>) -> Vec<f64> {
+        let Some(b) = before.filter(|b| self.active.iter().map(|a| a.0).eq(b.step.active.iter().map(|a| a.0))) else {
+            return self.y.clone();
+        };
+        let (along, size) = self.off.iter().zip(&b.step.off).fold((0.0, 0.0), |(along, size), (now, was)| {
+            let change = now - was;
+            (along + now * change, size + change * change)
+        });
+        if size <= 0.0 {
+            return self.y.clone();
+        }
+        let share = kn_math::det::clamp(along / size, -FARTHEST, FARTHEST);
+        self.y.iter().zip(&b.step.y).zip(&b.moves).map(|((y, was), d)| y - share * (d + y - was)).collect()
     }
 }
 

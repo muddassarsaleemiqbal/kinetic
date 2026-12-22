@@ -197,9 +197,14 @@ impl Machine for Dozer {
 }
 
 /// One dozer in the lane along `line`, numbered `id`, its hull's centre at x = 0, set down on `map`'s ground as it
-/// lies under its stations (the plane fitted to the ground under them, its stations just clear of it); and the gauge
-/// it shows its reader. `powered`, its engine drives it through its hydrostatic transmission.
-fn dozer(world: &mut World, map: &MacroMap, (id, powered): (u32, bool), line: f64) -> Option<(Dozer, Arc<Gauge>)> {
+/// lies under its stations (the plane fitted to the ground under them, its stations just clear of it); the gauge it
+/// shows its reader, and its hull. `powered`, its engine drives it through its hydrostatic transmission.
+pub(crate) fn dozer(
+    world: &mut World,
+    map: &MacroMap,
+    (id, powered): (u32, bool),
+    line: f64,
+) -> Option<(Dozer, Arc<Gauge>, BodyId)> {
     let pose = set_down(map, (0.0, line), &SPEC.feet(HULL.y))?;
     let m = MASS - 2.0 * SPROCKET;
     let hull = body(world, (m, HULL), box_inertia(m, HULL), pose, id)?;
@@ -216,7 +221,7 @@ fn dozer(world: &mut World, map: &MacroMap, (id, powered): (u32, bool), line: f6
     let gauge = Arc::new(Gauge::default());
     let power = if powered { Some(Hydrostat::new(world, (hull, id), tracks.hubs())?) } else { None };
     let dozer = Dozer { body: hull, blade, tracks, power, route: Route::new(line), gauge: Arc::clone(&gauge) };
-    Some((dozer, gauge))
+    Some((dozer, gauge, hull))
 }
 
 /// C2's dozers at scale `k` on T3's ground and heaps, as a terrain site, with the gauges they show.
@@ -246,7 +251,7 @@ impl Scene {
         let mut machines: Vec<Box<dyn Machine>> = Vec::new();
         let mut gauges = Vec::new();
         for (id, line) in (1u32..).zip(&lines) {
-            let (d, g) = dozer(&mut world, &map, (id, powered), *line)?;
+            let (d, g, _) = dozer(&mut world, &map, (id, powered), *line)?;
             machines.push(Box::new(d));
             gauges.push(g);
         }

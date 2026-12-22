@@ -9,6 +9,8 @@
 //!   on the terrain's ground, steered by its tracks' speeds; and its excavator ([`excavator`]), a 20 t crawler
 //!   digging T1's trench from its own tracks, the arm's loads carried into its hull. Both ride on [`crawler`]'s
 //!   undercarriage.
+//! - An articulated [`hauler`] of the 25 t class on six 23.5R25s, for the construction site of the level-of-detail
+//!   scenes (`crate::lod`).
 //! - **C4** ([`plough`]): T4's four tractors and their six-furrow ploughs, each driven on its own four tyres on the
 //!   field's loam, steered through its front knuckles.
 //! - **C3**, a freight train through a yard ladder ([`train`]): two six-axle locomotives and forty four-axle wagons
@@ -22,6 +24,7 @@ pub mod c2;
 pub mod crawler;
 pub mod dozer;
 pub mod excavator;
+pub(crate) mod hauler;
 pub mod mixed;
 pub mod plough;
 pub mod train;

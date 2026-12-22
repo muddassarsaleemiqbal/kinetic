@@ -5,8 +5,8 @@ use kn_math::DVec3;
 use kn_net::Handle;
 use kn_net::dc::Chopper;
 use kn_net::fluid::SectionalValve;
-use kn_physics::{BodyDesc, JointKind, Material, Pose, Settings, World};
-use kn_units::Seconds;
+use kn_physics::{BodyDesc, JointFriction, JointKind, Material, Pose, Settings, World};
+use kn_units::{NewtonMeters, Seconds};
 
 use super::{axles, frame, jib, oil, winches};
 use crate::composite::{Composite, Part};
@@ -18,7 +18,13 @@ use crate::{Coupled, DT_COUPLED};
 /// A machine's controls and size.
 pub struct Machine {
     valves: Vec<Handle<SectionalValve>>,
+    /// The joint each one's actuator is on.
+    joints: Vec<kn_physics::JointId>,
     chopper: Handle<Chopper>,
+    /// Its slew's and winches' motor shafts, each with its parking brake's torque.
+    brakes: Vec<(kn_physics::JointId, NewtonMeters)>,
+    /// The oil under the piston of a cylinder that holds the boom up.
+    lift: kn_net::Node,
     /// Each valve's schedule: period (s), phase (0..1), and whether it only extends once (the outriggers' jacks).
     schedule: Vec<(f64, f64, bool)>,
     /// Bodies, joints, loops and couplings.
@@ -29,6 +35,17 @@ pub struct Machine {
     /// order they were added (for the slew's sweep check).
     #[cfg_attr(not(test), expect(dead_code, reason = "read only by the slew sweep's test"))]
     pub(super) parts: (core::ops::Range<usize>, core::ops::Range<usize>),
+}
+
+/// The stroke, m, past which a cylinder is not a jack: the boom's lift cylinders are the widest of these.
+const LONG: f64 = 0.5;
+
+/// A motor's parking brake, spring-applied on its shaft: 1.25 times the torque it gives at the pumps' 250 bar
+/// (`T = Δp D / 2π`, Merritt, *Hydraulic Control Systems*, 1967, chapter 4), what a hoist's holding brake must have (29
+/// CFR 1910.179(f)(2)(i)).
+fn brake(act: &super::spec::Act) -> Option<(kn_physics::JointId, NewtonMeters)> {
+    let super::spec::Drive::Motor { cc } = act.drive else { return None };
+    Some((act.joint, NewtonMeters::new(1.25 * 250e5 * cc * 1e-6 / core::f64::consts::TAU)))
 }
 
 impl Machine {
@@ -76,16 +93,45 @@ impl Machine {
                 (rng.range(6.0, 14.0), rng.unit(), jack)
             })
             .collect();
+        let brakes = acts.iter().filter_map(brake).collect();
+        let bore = |act: &super::spec::Act| match act.drive {
+            super::spec::Drive::Cylinder { bore, stroke, .. } if stroke > LONG => bore,
+            _ => 0.0,
+        };
+        let lift =
+            acts.iter().zip(&built.ports).max_by(|a, b| bore(a.0).total_cmp(&bore(b.0))).map(|(_, &port)| port)?;
         let bodies = rig.world.bodies().count() - bodies_before;
         let machine = Self {
             valves: built.valves,
+            joints: acts.iter().map(|a| a.joint).collect(),
             chopper: built.chopper,
+            brakes,
+            lift,
             schedule,
             counts: (bodies, joints, loops, 1),
             watch: (hook, base),
             parts: (bodies_before..slewing, slewing..carrier_end),
         };
         Some((machine, built.coupled))
+    }
+
+    /// The node of the oil that holds the boom up, where a gauge goes on.
+    pub(crate) const fn lift(&self) -> kn_net::Node {
+        self.lift
+    }
+
+    /// Whether its operator is working `joint`: the valve of an actuator on it is open.
+    pub(crate) fn works(&self, net: &kn_net::Network<f64>, joint: kn_physics::JointId) -> bool {
+        let open = |v: Handle<SectionalValve>| net.get(v).is_some_and(|v| v.command != 0.0);
+        self.valves.iter().zip(&self.joints).any(|(&v, &j)| j == joint && open(v))
+    }
+
+    /// Puts the parking brakes on its slew and winches, or lets them off.
+    pub(crate) fn park(&self, world: &mut World, on: bool) {
+        for &(shaft, torque) in &self.brakes {
+            let torque = if on { torque } else { NewtonMeters::ZERO };
+            world.set_joint_friction(shaft, JointFriction { torque, ..JointFriction::default() });
+        }
     }
 
     /// The main hook and the boom's base section.
@@ -96,6 +142,12 @@ impl Machine {
     /// Moves the controls for time `t` (s since the start): the soft starter ramps the motors up over 3 s; after
     /// 4 s each valve follows its schedule (the jacks extend once, from 4 s to 6 s, then hold).
     pub fn control(&self, net: &mut kn_net::Network<f64>, t: f64) {
+        self.operate(net, t, true);
+    }
+
+    /// [`Machine::control`], its operator working the functions only while `works`: otherwise every spool but the jacks'
+    /// is let back to its centre.
+    pub(crate) fn operate(&self, net: &mut kn_net::Network<f64>, t: f64, works: bool) {
         if let Some(c) = net.get_mut(self.chopper) {
             c.set_duty(kn_math::det::min(t / 3.0, 1.0));
         }
@@ -104,6 +156,8 @@ impl Machine {
                 0.0
             } else if once {
                 if t < 6.0 { 1.0 } else { 0.0 }
+            } else if !works {
+                0.0
             } else {
                 let s = libm::sin(core::f64::consts::TAU * (t / period + phase));
                 if s > 0.4 {

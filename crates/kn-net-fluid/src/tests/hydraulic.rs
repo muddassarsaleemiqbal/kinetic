@@ -6,7 +6,7 @@ use kn_units::{
 };
 
 use super::close;
-use crate::{Cylinder, DirectionalValve, HYDRAULIC_OIL, Hose, Pump, Relief, Tank, Volume};
+use crate::{Accumulator, Cylinder, DirectionalValve, HYDRAULIC_OIL, Hose, Orifice, Pump, Relief, Tank, Volume};
 use kn_net_core::{Domain, Handle, Network, PortDrive, PortMotion};
 
 /// The coupling step: 240 a second, as the networks lab steps its multibody world.
@@ -351,5 +351,26 @@ fn a_cylinder_meeting_its_end_keeps_its_drive_lines_damping() {
         last = Some(damping.value());
         c.net.commit();
         state = step(&mut c, 200.0, 10_000.0, state, 0.5);
+    }
+}
+
+/// A strut hung in the air, its rod drawn out till its cap end's oil is near a vacuum, behind its damping orifice and an
+/// accumulator that is empty and passes nothing: no flow, so the accumulator's side stands at the cylinder's pressure,
+/// here 510 Pa above it as the rod moves. Newton's step across a turbulent orifice lands as far below, and there and back
+/// a billionth nearer each time; the step was given up. It settles.
+#[test]
+fn an_orifice_onto_an_empty_accumulator_settles() {
+    let mut net = Network::<f64>::default();
+    let (cap, gas) = (net.node(Domain::Hydraulic), net.node(Domain::Hydraulic));
+    net.add(Volume::new(cap, CubicMeters::new(1.9e-4), HYDRAULIC_OIL));
+    net.add(Orifice::new(cap, gas, SquareMeters::new(1.4e-4), HYDRAULIC_OIL));
+    net.add(Accumulator::new(gas, CubicMeters::new(5e-3), Pascals::from_bar(40.0)));
+    for apart in [510.0, 47.0, -510.0, 5e4] {
+        net.set_potential(cap, -9.0e4);
+        net.step(Seconds::new(1.0 / 240.0)).unwrap();
+        net.set_potential(gas, net.potential(cap) + apart);
+        let r = net.step(Seconds::new(1.0 / 240.0)).unwrap();
+        assert!(r.converged && r.substeps == 0, "from {apart} Pa apart: {r:?}");
+        assert!((net.potential(gas) - net.potential(cap)).abs() < 1.0);
     }
 }

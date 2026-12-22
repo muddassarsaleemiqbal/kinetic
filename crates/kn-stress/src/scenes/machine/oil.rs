@@ -29,6 +29,8 @@ const PUMPS: usize = 4;
 pub(super) struct Oil {
     pub(super) coupled: Coupled<f64>,
     pub(super) valves: Vec<Handle<SectionalValve>>,
+    /// Each actuator's port that its extending oil goes in by, a cylinder's cap end.
+    pub(super) ports: Vec<Node>,
     pub(super) chopper: Handle<Chopper>,
 }
 
@@ -59,7 +61,7 @@ pub(super) fn build(acts: &[Act], rotors: [JointId; 2], struts: &[JointId], sett
     }
     let oil = HYDRAULIC_OIL;
     let tank = c.net.add_store(0.7, 1.0);
-    let mut valves = Vec::new();
+    let (mut valves, mut ports) = (Vec::new(), Vec::new());
     let per = acts.len().div_ceil(PUMPS).max(1);
     for (n, chain) in acts.chunks(per).enumerate() {
         let inlet = c.net.node(Domain::Hydraulic);
@@ -78,14 +80,16 @@ pub(super) fn build(acts: &[Act], rotors: [JointId; 2], struts: &[JointId], sett
         let (gallery, returns) = (p, c.net.node(Domain::Hydraulic));
         for act in chain {
             let n = c.net.node(Domain::Hydraulic);
-            valves.push(actuator(&mut c, [p, n, gallery, returns], act));
+            let (valve, port) = actuator(&mut c, [p, n, gallery, returns], act);
+            valves.push(valve);
+            ports.push(port);
             p = n;
         }
         let (open, back) = (fitting(&mut c.net, tank), fitting(&mut c.net, tank));
         hose(&mut c.net, (p, open), (0.032, 3.0, 1), oil);
         hose(&mut c.net, (returns, back), (0.032, 3.0, 1), oil);
     }
-    Oil { coupled: c, valves, chopper }
+    Oil { coupled: c, valves, ports, chopper }
 }
 
 /// A new fitting on the machine's tank (1 m² floor, 1 m³), its node.
@@ -101,10 +105,10 @@ const MOTOR_PORT: f64 = 2e-5;
 
 /// One actuator: its bank section (open-centre passage `centre` to `n`, pressure gallery `p`, tank gallery `t`), its
 /// two lines in hose segments to a counterbalance valve on each of the actuator's ports (each piloted from the other
-/// line), and the cylinder or motor. The counterbalance valves sit
-/// on the ports, as real ones are screwed into the cylinder or the motor, so the oil they hold is the actuator's own,
+/// line), and the cylinder or motor. Returns its spool and the port its extending oil goes in by. The counterbalance
+/// valves sit on the ports, as real ones are screwed into the cylinder or the motor, so the oil they hold is the actuator's own,
 /// not the hoses': a held load sinks only by that oil's compression, never by a spool's leak.
-fn actuator(c: &mut Coupled<f64>, [centre, n, p, t]: [Node; 4], act: &Act) -> Handle<SectionalValve> {
+fn actuator(c: &mut Coupled<f64>, [centre, n, p, t]: [Node; 4], act: &Act) -> (Handle<SectionalValve>, Node) {
     let oil = HYDRAULIC_OIL;
     let mut node = || c.net.node(Domain::Hydraulic);
     let (a, b, va, vb, ca, cb) = (node(), node(), node(), node(), node(), node());
@@ -152,7 +156,7 @@ fn actuator(c: &mut Coupled<f64>, [centre, n, p, t]: [Node; 4], act: &Act) -> Ha
             c.net.add(Volume::new(cb, side, oil));
         }
     }
-    valve
+    (valve, ca)
 }
 
 /// A strut's damping orifice, m² (about 13 mm across: 20 bar at 0.5 m/s of a 120 mm bore), and its accumulators: the

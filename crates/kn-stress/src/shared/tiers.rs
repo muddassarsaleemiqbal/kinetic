@@ -20,6 +20,7 @@ use kn_units::{
 };
 
 use super::vehicles::Vehicle;
+use crate::lod::{millimetres, whole};
 
 /// Statistical vehicles, in [`LANES`] lanes.
 const TRAFFIC: u32 = 1_000;
@@ -153,17 +154,6 @@ fn traffic() -> Option<StatWorld> {
         world.add(agent)?;
     }
     Some(world)
-}
-
-/// A place in whole millimetres.
-fn millimetres(p: DVec3) -> [i64; 3] {
-    p.to_array().map(whole)
-}
-
-/// A length in m as whole millimetres, or none for one no map holds.
-fn whole(m: f64) -> i64 {
-    let size = i64::try_from(crate::weather::scenario::whole((m * 1e3).abs())).unwrap_or(0);
-    if m < 0.0 { -size } else { size }
 }
 
 impl Tiers {

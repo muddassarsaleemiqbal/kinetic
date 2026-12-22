@@ -290,8 +290,9 @@ impl World {
     pub fn set_joint_drive(&mut self, joint: JointId, drive: Drive) {
         let ji = self.joint_at(joint);
         self.free_for_drive(ji, drive);
+        let locked = self.locks.get(&ji).map(super::lock::Lock::kind);
         let Some(j) = self.joints.get_mut(ji) else { return };
-        let (effort, damping) = match (drive, j.desc.kind) {
+        let (effort, damping) = match (drive, locked.unwrap_or(j.desc.kind)) {
             (Drive::Torque { torque, damping }, crate::JointKind::Hinge { .. }) => (torque.value(), damping.value()),
             (Drive::Force { force, damping }, crate::JointKind::Slider { .. }) => (force.value(), damping.value()),
             _ => return,
@@ -548,6 +549,19 @@ impl World {
             }
             _ => None,
         }
+    }
+
+    /// How fast a joint inside a tree moves, in rad/s or m/s: a ball's turning too; `None` for one closing a loop, broken,
+    /// a weld or a bushing. Locked, none.
+    #[must_use]
+    pub fn joint_speed(&self, joint: JointId) -> Option<f64> {
+        let ji = self.joint_at(joint);
+        if self.locks.contains_key(&ji) {
+            return Some(0.0);
+        }
+        let JointPlace::Tree { tree, link } = self.joints.get(ji)?.place else { return None };
+        let l = self.trees.get(tree)?.links.get(link)?;
+        matches!(l.q, JointPos::Angle(_) | JointPos::Travel(_) | JointPos::Rot(_)).then(|| l.qd.length())
     }
 
     /// The effort a coupling put on one of its joints over the last step (a gear mesh's torque on its shaft),

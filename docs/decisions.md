@@ -22870,3 +22870,102 @@ pack by itself yet (audit W12's leaks can call `set_insulation`).
   drive's own way; the flux-vector mode of the design stays unbuilt.
 - **Supercapacitor** (`Supercap::age`): twice as fast for each 0.1 V and each 10 K, the makers' rule; the end of life at 1,500 h, rated voltage and 65 °C is a common
   data sheet's. At twice its life it vents and is open.
+
+## 614. A machine's functions lock whole, and its brakes hold them (plan 1.38, 1.41, `lod-mechanical.md` §4.1) (2026-12-22)
+
+**Context.** §523 locks a joint that moves alone. A working machine has few: a boom's pivot moves with its lift
+cylinder's pins and rod through the loop they close, a slew ring and a winch drum with their geared motors, a wheel with
+eighteen joints of its linkage. In an idle all-terrain crane 9 of 1,325 joints could lock. Its slew and winches never
+stood still either: a motor's case leakage lets a loaded drum creep, and the crane had no brakes.
+
+**Decision.**
+
+- **`World::moving_together`** finds the sets of joints that loops and ratio couplings tie, in one pass (union-find over
+  each loop's path). `World::lock_joints` locks one whole, each joint with its own hold; one left out is refused.
+- **What holds a set is judged by virtual work.** The motions the loops and gears allow are the null space of their
+  Jacobian, by Gauss-Jordan elimination with full pivoting. Welded, a loop shares its load among its welds in a way that
+  says nothing of what each joint would have to hold; the work of those loads over a motion the loop allows does, since
+  the loop's own forces do none (Lanczos, 1970, chapter 3). The set is let go when the work left over by the drives and
+  springs passes 95 % of `Σ |rᵢ| hᵢ` on any of the motions. A set of balls has several; each is judged.
+- **A function's drives go on holding it.** A lone joint is let go by a new drive; a cylinder's oil gives a new one every
+  step. Locked, a set takes its drives' new efforts as part of what holds it, and is let go when they no longer balance
+  its load within its holds: a valve opened, a load set down.
+- **What counts as a hold**, in `kn_lod_mech::Locker`: the joint's own friction; a tenth of its drive (`TRAPPED`, oil's
+  compression between closed valves); a pin's or ball's dry friction on a 1 cm pin (`PIN`) and a slide's on its pads
+  (`PADS`, 0.1 of the force across it), which the models seldom give a linkage.
+- **`World::set_joint_friction`**: a brake put on a shaft or let off. An idle crane parks: spring-applied brakes on its slew
+  and winch motors, 1.25 of the motor's torque at 250 bar (29 CFR 1910.179(f)(2)(i) asks that of a hoist's).
+- **A function its operator works is let go at once** (`Locker::work`, asked for by the machine's valves and motors), and one
+  that breaks loose soon after it was locked waits four times as long before the next try, up to a minute: a welded loop
+  carries another load than its free joints, and a function on the edge would otherwise go on and off.
+- **A locked joint has no coordinate**: couplings' terms on it move nothing, and a coupling with all its joints locked has
+  no row; a network's port on it keeps its whole line.
+
+**Rejected:** locking a boom's pivot alone and leaving the loop's rows to a weld that cannot move (the block is singular);
+judging each weld against its own joint's hold, which a loop's locked-in force passes with nothing outside on it.
+
+**Effect.** In a crane idling on its jacks, parked, 30 joints lock (its beams, jacks, slew, winches, luffing and telescope
+cylinders), its moving parts fall from 245 to 215 and a step from 23 to 13 ms on the build machine. What still moves is
+the hook's slings and sheaves as its load swings, the pumps, and the wheels' linkages while the hull rocks with it. A boom
+locked for half a second and let go hangs within 0.1 mm of one never locked. A drum held through a 30:1 gear by a 20 N·m
+brake stands under 540 N·m, is let go at 630, and slips with the 30 N·m left over, to 1e-6 of a free one's rate.
+
+## 615. A Newton step must take off its share of the residual, or half of it is tried (`kn-net-core` `component.rs`) (2026-12-22)
+
+**Context.** A second crane beside scene A's, its springs a little otherwise loaded, had solves that never settled. The network's Newton went between two points. Across a turbulent orifice `Q ~ √Δp`, so
+the whole step from `Δp` lands at `−Δp`: a strut's port on an empty accumulator went 510 Pa above its root and 510 Pa below,
+each time a billionth lower. The line search took any decrease of the residual, so it took every one, until the solve was
+given up.
+
+**Decision.** A step stands only if it takes off 0.5 % of the residual for a whole step, in proportion for a part of one: the
+sufficient decrease without which a line search need not converge (Dennis and Schnabel, *Numerical Methods for Unconstrained
+Optimization and Nonlinear Equations*, algorithm A6.3.1). Half the step across the orifice is its root. The share is far above
+the usual 1e-4 because the residual here is a norm that near-cycles lower by a hair; a solve taking off less than 0.4 % a
+step is given up as stalled anyway.
+
+**Rejected:** starting on half steps where the flow turned round (it needs the element to say so, and costs every other solve);
+a wider linear band around `Δp = 0` (it moves the answer).
+
+**Effect.** Eight cranes tried one by one have no unsettled solve. One orifice onto one empty accumulator is the
+test: it does not settle without this, and does with it. No other test of the networks, machines or scenes moved.
+
+## 616. L3, a building site of fifty working machines (plan 1.41, `lod.md` §5.1) (2026-12-22)
+
+**Context.** L3 asks for fifty machines at work on 500 by 500 m: ten cranes, ten excavators, ten dozers and loaders, fifteen
+articulated haulers, five gensets; a player walking round with a gauge; idle functions locked. Every machine but the hauler was
+in some scene already, each alone or in a fleet of its own kind.
+
+**Decision.** `kn-stress` `lod/yard` is L3, `just forge run l3`.
+
+- **A crane has a world of its own** on its own 60 m of floor. They stand 45 m apart and reach nothing of each other's, so they
+  step side by side; what digs, pushes or drives shares one world with the soil. A load swung into a neighbour is not in this
+  scene.
+- **Cranes work shifts of 40 s**, odd ones first. Between them they park: §614's brakes on, and their slew, winches, boom and jacks
+  lock. The outriggers of one at work lock too.
+- **Locking goes on at every tier**, since it changes no answer (`lod.md` §2). Only the machine with the gauge on has every joint
+  live, so what is read is the running hydraulics, not a weld.
+- **The foreman** goes from machine to machine and puts a gauge on one of the fifteen cranes and sets every 20 s, for 10 s; the
+  manager pins it at LOD0 and ranks the other forty-nine from where they stand.
+- **The hauler is new** (`traction/hauler`): 43 t laden, six 23.5R25 tyres, an articulated frame folded by its steering cylinders'
+  rate, the front axle on leading arms. It follows its road by pure pursuit (Coulter, 1992) and folds as an articulated
+  vehicle's kinematics give (Corke and Ridley, 2001). The road is rolled rock: on loose gravel it sank and its ruts threw it about.
+- **The sets are the farm's 100 kVA ones**, five in parallel sharing by line, not the design's 250 kVA: the same engine,
+  governor, regulator and bus, and the load they share is scaled to them.
+
+**Effect.** In CI a small site (one of each, a second crane and set) works its ground with every tick of soil accounted for, goes on
+bit for bit from a save, and a parked crane locks at least 16 joints and gives them back under a gauge that reads within 1 % of
+what they were locked at. The whole site
+hashes the same on 1 and 10 threads and goes on bit for bit from a 31 MB save. On this VM (4 cores, not the gate machine) its first
+second takes 370 ms a frame against 6.5. Ten seconds and then thirty measured, beside another build, had no fault, no failed or
+unsettled solve and every tick of soil accounted for, with up to 160 of the cranes' joints locked at once.
+
+**Found on the way.** A loop thrown wide is brought back by Newton steps on the matrix of the first one, three at most. Near a
+linkage's dead point that matrix has the wrong sign one way, and each step opens the loop further: with this main's new answer
+for an unsettled block (§547) a crane slamming its steering into the stop went from 0.5 mm to 2.2 in the three, and sixteen of
+them threw another crane 2 m apart from 0.07 mm. Each step is now corrected by what the one before it did (Anderson's of depth
+one, Walker and Ni, 2011: the secant along the one way that is wrong), up to eight, and stops where a loop no longer closes
+(`kn-constraint` `project.rs`). Both shut to a micrometre, and nearly every loop still does after one.
+
+**Left, for the speed phase:** nearly all of the frame is the cranes at work and their oil. **Left:** no machine has a reduced
+model at LOD1 or LOD2 (`lod-mechanical.md` §5), so the manager's tiers are asked for and not yet used here; haulers carry a load
+that stays on, neither filled by the excavators nor tipped.

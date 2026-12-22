@@ -57,6 +57,13 @@ pub(crate) const LINEAR_ACCEPT: f64 = 1e6;
 const STALL: u32 = 25;
 /// See [`STALL`].
 const STALL_GAIN: f64 = 0.9;
+/// The share of its residual a step must take off, of the share of Newton's step taken, to be let stand: the sufficient
+/// decrease without which a line search need not converge (Dennis and Schnabel, algorithm A6.3.1; any share under a half
+/// will do). A solve whose steps each take off less stalls anyway ([`STALL_GAIN`] in [`STALL`] steps is 0.4 % a step).
+/// Any decrease at all was enough once: across a turbulent orifice Newton's step from `Δp` lands at `−Δp`, and a crane's
+/// strut on an empty accumulator went from one to the other, 510 Pa either side of its root, a billionth lower each time,
+/// until its step was given up. Half of that step is the root.
+const SUFFICIENT: f64 = 5e-3;
 /// Step fractions tried by the line search.
 const FRACTIONS: [f64; 6] = [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125];
 
@@ -614,8 +621,9 @@ impl<S: Scalar> Component<S> {
     }
 
     /// Stamps at the present potentials and returns the right-hand side and the residual there. If they came by a
-    /// step from `last` and raised the residual, the step is halved (back to [`FRACTIONS`]' smallest) until it does
-    /// not: a backtracking line search (see the module's documentation) whose trials are the next stamps
+    /// step from `last` and did not lower the residual enough ([`SUFFICIENT`]), the step is halved (back to
+    /// [`FRACTIONS`]' smallest) until it does: a backtracking line search (see the module's documentation) whose trials
+    /// are the next stamps
     /// themselves, so each costs one evaluation of the elements, not a residual's and then a stamp's.
     ///
     /// Each trial limits its junctions from the last point taken (see `trial`): when each trial limited from the one
@@ -631,13 +639,19 @@ impl<S: Scalar> Component<S> {
         // would otherwise halve the step on a floating node (behind a switch just opened) until it ran out. So is a
         // step a junction limited ([`Limit::Junction`]).
         let (from, step) = (core::mem::take(&mut self.work.from), core::mem::take(&mut self.work.last_step));
+        let mut taken = 1.0;
         for &a in FRACTIONS.iter().skip(1) {
-            if r < r0 || r <= 1.0 || !r0.is_finite() || (self.limited && it <= WHOLE_LIMITED_STEPS) {
+            if r < r0 * (1.0 - SUFFICIENT * taken)
+                || r <= 1.0
+                || !r0.is_finite()
+                || (self.limited && it <= WHOLE_LIMITED_STEPS)
+            {
                 break;
             }
             for ((xi, &x0), &s) in self.x.iter_mut().skip(1).zip(from.iter().skip(1)).zip(&step) {
                 *xi = x0 + S::real(a) * s;
             }
+            taken = a;
             r = self.stamp(lu, around, true, b);
             self.counts.trials += 1;
         }

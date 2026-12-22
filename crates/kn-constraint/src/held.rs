@@ -162,10 +162,7 @@ impl Scene<'_> {
             held.push((tree, link, DVec3::new(push, 0.0, 0.0), stop));
         }
         for c in self.couplings.iter() {
-            let place = |joint: usize| match self.joints.get(joint).map(|j| j.place) {
-                Some(JointPlace::Tree { tree, link }) => Some((tree, link)),
-                _ => None,
-            };
+            let place = |joint: usize| self.joints.get(joint).and_then(crate::rows::moving);
             match c.compliant.as_deref() {
                 // A compliant coupling's rows each push their joints by their coefficients (`rows.rs`): its nodes'
                 // pressures on its ports, held as a ratio coupling's impulse is, so the free motion carries the oil's

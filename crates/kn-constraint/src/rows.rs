@@ -552,10 +552,14 @@ impl Scene<'_> {
         } else if let Some(c) = self.couplings.get(ci) {
             let mut sides = [Side::Still; 3];
             for (side, &(joint, ratio)) in sides.iter_mut().zip(&c.terms) {
-                let Some(JointPlace::Tree { tree, link }) = self.joints.get(joint).map(|j| j.place) else { continue };
+                let Some((tree, link)) = self.joints.get(joint).and_then(moving) else { continue };
                 if self.trees.get(tree).is_some_and(|t| !t.asleep) {
                     *side = Side::Dof { tree, link, j: DVec3::new(ratio, 0.0, 0.0) };
                 }
+            }
+            // Every joint of it locked, it holds as it stood.
+            if c.terms.iter().all(|t| self.joints.get(t.0).and_then(moving).is_none()) {
+                return;
             }
             if let Some(error) = self.coupling_error(ci) {
                 let owner = Owner::Coupling(ci);
@@ -577,7 +581,7 @@ impl Scene<'_> {
 
 impl Scene<'_> {
     /// Compliant coupling `ci`'s rows, one for each of its rows, each with its terms on their joints' coordinates; a
-    /// term on a broken joint or a sleeping tree moves nothing. A slack coupling (no rows) has none.
+    /// term on a broken or locked joint or a sleeping tree moves nothing. A slack coupling (no rows) has none.
     fn compliant_rows(&self, ci: usize, rows: &mut Vec<Row>) {
         let Some(c) = self.couplings.get(ci) else { return };
         let Some(compliant) = c.compliant.as_deref() else { return };
@@ -590,10 +594,7 @@ impl Scene<'_> {
             let mut sides = [Side::Still; 3];
             for (side, &(place, coefficient)) in sides.iter_mut().zip(terms) {
                 let joint = c.terms.get(place).map(|t| t.0);
-                let Some(JointPlace::Tree { tree, link }) = joint.and_then(|j| self.joints.get(j)).map(|j| j.place)
-                else {
-                    continue;
-                };
+                let Some((tree, link)) = joint.and_then(|j| self.joints.get(j)).and_then(moving) else { continue };
                 if self.trees.get(tree).is_some_and(|t| !t.asleep) {
                     *side = Side::Dof { tree, link, j: DVec3::new(coefficient, 0.0, 0.0) };
                 }
@@ -634,7 +635,8 @@ pub(crate) fn stop_row(ji: usize, (tree, link): (usize, usize), upper: bool, c: 
     }
 }
 
-/// A joint's place in its tree if it has a coordinate there to move: a weld has none.
+/// A joint's place in its tree if it has a coordinate there to move: a weld, one locked where it stands (`kn-physics`,
+/// `World::lock_joint`) among them, has none.
 pub(crate) fn moving(j: &JointEntry) -> Option<(usize, usize)> {
     match j.place {
         JointPlace::Tree { tree, link } if j.desc.kind != JointKind::Fixed => Some((tree, link)),

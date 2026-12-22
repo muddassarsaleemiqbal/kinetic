@@ -36,6 +36,7 @@ pub use keep::round_trip;
 pub use rows::{Row, Rows, WHOLE};
 pub use tiers::Held;
 pub(crate) use tiers::kind as traffic_kind;
+pub(crate) use vehicles::field_machine;
 
 #[cfg(test)]
 mod tests;

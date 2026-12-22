@@ -1,0 +1,298 @@
+//! **L3, a construction site of fifty working machines** (`docs/design/lod.md` §5.1) on 500 by 500 m of a quarry: ten
+//! all-terrain cranes lifting slung loads ([`cranes`]), ten excavators, five dozers and five loaders working the ground
+//! and fifteen articulated haulers on their road ([`ground`]), and five gensets in parallel carrying the site's load. A
+//! foreman walks the site and puts a gauge on one machine after another ([`patrol`]).
+//!
+//! The level-of-detail manager ranks all fifty from where the foreman is 60 times a second, and a gauge on a machine
+//! pins it at full detail. Folding held joints changes no answer, so it goes on at every tier (`lod.md` §2): the
+//! functions of a crane that stand still are locked (`kn_lod_mech::Locker`, `lod-mechanical.md` §4), the outriggers of
+//! one that works, and of one parked on its brakes the slew, the winches and the boom with them. A crane with a gauge on
+//! it has every joint live while it is read. No machine here has a reduced model of its own yet, so all are stepped in
+//! full whatever tier the manager holds them at; [`YardReading::held`] says what it asks for.
+//!
+//! Each crane stands on its own piece of floor in a world of its own, out of the others' reach, so they step side by
+//! side on the thread pool; everything on the soil shares one world with the terrain.
+
+mod bench;
+mod cranes;
+mod ground;
+mod keep;
+mod patrol;
+
+pub use bench::{YardMeasure, measure};
+
+use std::time::Instant;
+
+use rayon::prelude::*;
+
+use kn_lod_core::{PinMask, SIM_BUDGET_WU, SimEntityId, SimLod, TierCosts, WorkUnits};
+use kn_lod_manager::{Inputs, Manager, Seen};
+use kn_math::DVec3;
+use kn_physics::{BodyId, Settings, World};
+use kn_terrain::Weather;
+use kn_units::Seconds;
+
+use self::cranes::Crane;
+use self::ground::Ground;
+use self::patrol::{Gauged, Patrol};
+use crate::lod::{millimetres, whole};
+use crate::machines::farm::{Farm, Sharing};
+use crate::terrain::Works;
+use crate::{DT_COUPLED, Hasher, time_of};
+
+/// Steps between the manager's evaluations: 60 Hz.
+const EVERY: u64 = 4;
+/// How often the sets' load moves by a tenth, steps, and the tenths it goes through: the site's pumps, lights and
+/// compressors coming and going.
+const BLOCK: u64 = 5 * 240;
+const LOADS: [f64; 6] = [0.4, 0.5, 0.7, 0.6, 0.8, 0.5];
+/// Where the sets stand, m.
+const SETS: DVec3 = DVec3::new(30.0, 0.0, 470.0);
+/// A working machine's cost a frame at each tier, work units of a quarter microsecond (`lod.md` §2's 1.4 to 2.6 ms at
+/// full detail, 0.75 to 0.9 of it reduced and 0.025 to 0.1 lumped), a set's (its engine, alternator and share of the
+/// bus), and one change's: locking a machine's functions or letting them go.
+const MACHINE: [u64; 5] = [8_000, 6_400, 500, 1, 0];
+const SET: [u64; 5] = [800, 600, 100, 1, 0];
+const CHANGE: u64 = 600;
+
+/// How many of each machine a site has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct YardSize {
+    /// Cranes.
+    pub cranes: u32,
+    /// Excavators.
+    pub excavators: u32,
+    /// Dozers.
+    pub dozers: u32,
+    /// Loaders.
+    pub loaders: u32,
+    /// Haulers.
+    pub haulers: u32,
+    /// Gensets.
+    pub sets: u32,
+}
+
+impl YardSize {
+    /// The design's fifty, `k` times over.
+    #[must_use]
+    pub const fn site(k: u32) -> Self {
+        Self { cranes: 10 * k, excavators: 10 * k, dozers: 5 * k, loaders: 5 * k, haulers: 15 * k, sets: 5 * k }
+    }
+
+    /// One of each and a second crane and set: a test's.
+    pub const SMALL: Self = Self { cranes: 2, excavators: 1, dozers: 1, loaders: 1, haulers: 1, sets: 2 };
+
+    /// All its machines.
+    #[must_use]
+    pub const fn machines(self) -> u32 {
+        self.cranes + self.excavators + self.dozers + self.loaders + self.haulers + self.sets
+    }
+}
+
+/// What a site's last step took and how it stands.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct YardReading {
+    /// The manager's and the locks' share of the last step, and the whole step, ms.
+    pub lod: f64,
+    /// See `lod`.
+    pub total: f64,
+    /// How many machines the manager holds at each tier, finest first, and its changes so far.
+    pub held: [usize; 5],
+    /// See `held`.
+    pub changes: u64,
+    /// Of the cranes' joints, how many are locked, and how many there are.
+    pub locked: (usize, usize),
+    /// The machine the foreman's gauge is on and what it reads: a crane's lift cylinder's pressure, Pa, or a set's
+    /// frequency, Hz.
+    pub gauge: Option<(u32, f64)>,
+    /// The gauges put on so far.
+    pub attached: u32,
+}
+
+/// The site.
+pub struct Yard {
+    cranes: Vec<Crane>,
+    world: World,
+    works: Works,
+    /// The ground's machines' main bodies, in the order of their numbers.
+    bodies: Vec<BodyId>,
+    farm: Farm,
+    size: YardSize,
+    manager: Manager,
+    patrol: Patrol,
+    changes: u64,
+    steps: u64,
+    reading: YardReading,
+}
+
+impl Yard {
+    /// The site of `size`, everything on it at work from its start. `None` where a part of it cannot be built.
+    #[must_use]
+    pub fn new(size: YardSize) -> Option<Self> {
+        let cranes = (0..size.cranes).map(Crane::new).collect::<Option<Vec<_>>>()?;
+        let mut world = World::new(Settings { step: Seconds::new(DT_COUPLED), ..Settings::default() });
+        let Ground { terrain, placed, machines, bodies } = Ground::new(&mut world, size)?;
+        let works = Works::new(terrain, Weather::default(), machines).with_placed(placed);
+        let mut farm = Farm::fleet(usize::try_from(size.sets).ok()?)?;
+        farm.set_sharing(Sharing::Line);
+        let mut manager = Manager::new(SIM_BUDGET_WU);
+        let driven = u64::from(size.machines() - size.sets);
+        for id in 0..u64::from(size.machines()) {
+            let costs = TierCosts(if id < driven { MACHINE } else { SET }.map(WorkUnits));
+            manager.add(SimEntityId(id), (costs, WorkUnits(CHANGE)), SimLod::Reduced);
+        }
+        let patrol = Patrol::new(size);
+        let reading = YardReading::default();
+        Some(Self { cranes, world, works, bodies, farm, size, manager, patrol, changes: 0, steps: 0, reading })
+    }
+
+    /// One 240 Hz step.
+    pub fn step(&mut self) {
+        let start = Instant::now();
+        let mut lod = 0.0;
+        if self.steps.is_multiple_of(EVERY) {
+            self.rank();
+            lod = start.elapsed().as_secs_f64();
+        }
+        let steps = self.steps;
+        let looks: f64 = self.cranes.par_iter_mut().map(|c| c.step(steps)).sum();
+        self.works.before(&mut self.world);
+        self.world.step();
+        let _ = self.works.after(&mut self.world);
+        if steps.is_multiple_of(BLOCK) {
+            let n = usize::try_from(steps / BLOCK).unwrap_or(0) % LOADS.len();
+            self.farm.set_load(LOADS.get(n).copied().unwrap_or(0.5));
+        }
+        self.farm.step();
+        self.steps += 1;
+        self.read((lod + looks) * 1e3, start.elapsed().as_secs_f64() * 1e3);
+    }
+
+    /// The manager's evaluation: where every machine is, what the gauge pins, and each crane told whether it is on it.
+    fn rank(&mut self) {
+        let foreman = self.patrol.walk(self.steps);
+        let gauge = self.patrol.gauge();
+        let mut inputs = Vec::with_capacity(self.bodies.len() + self.cranes.len());
+        let anchor = millimetres(foreman);
+        let mut add = |id: u32, at: DVec3, velocity: DVec3, radius: u64, working: bool| {
+            let closing = whole(velocity.dot((foreman - at).normalize_or_zero()));
+            let seen = Seen { position: millimetres(at), radius, closing, in_frustum: true, working };
+            let pins = if gauge == Some(id) { PinMask::INSTRUMENT_ATTACHED } else { PinMask::NONE };
+            inputs.push((SimEntityId(u64::from(id)), Inputs { seen, pins, route: false, asleep: false }));
+        };
+        for (id, c) in (0u32..).zip(&self.cranes) {
+            add(id, cranes::place(id), DVec3::ZERO, 14_000, c.works());
+        }
+        for (id, &body) in (self.size.cranes..).zip(&self.bodies) {
+            let (Some(pose), Some((v, _))) = (self.world.pose(body), self.world.velocity(body)) else { continue };
+            add(id, pose.position, v, 4_000, true);
+        }
+        for k in 0..self.size.sets {
+            let at = SETS + DVec3::X * (6.0 * f64::from(k));
+            add(self.size.machines() - self.size.sets + k, at, DVec3::ZERO, 2_000, true);
+        }
+        let done = self.manager.evaluate(self.steps, anchor, &inputs);
+        self.changes += u64::try_from(done.taken.len()).unwrap_or(0);
+        // A reduced machine is the full one with its joints locked: nothing is built off the thread.
+        for (id, tier) in done.prefetch {
+            self.manager.prepared(id, tier);
+        }
+        for (id, c) in (0u32..).zip(&mut self.cranes) {
+            c.gauged = gauge == Some(id);
+        }
+    }
+
+    /// Reads the site after its step, whose times were `lod` and `total`, ms.
+    fn read(&mut self, lod: f64, total: f64) {
+        let mut held = [0; 5];
+        for k in self.manager.kept() {
+            if let Some(n) = held.get_mut(k.tier.index()) {
+                *n += 1;
+            }
+        }
+        let locked = self.cranes.iter().map(Crane::locked).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+        let gauge = self.patrol.on().and_then(|on| {
+            let value = match on {
+                Gauged::Crane(k) => self.cranes.get(usize::try_from(k).ok()?)?.lift_pressure(),
+                Gauged::Set(_) => self.farm.reading().hertz,
+            };
+            Some((on.machine(self.size), value))
+        });
+        self.reading =
+            YardReading { lod, total, held, changes: self.changes, locked, gauge, attached: self.patrol.attached() };
+    }
+
+    /// One 60 fps frame of four steps: its level-of-detail and whole times, ms.
+    pub fn frame(&mut self) -> (f64, f64) {
+        let mut sum = (0.0, 0.0);
+        for _ in 0..EVERY {
+            self.step();
+            sum.0 += self.reading.lod;
+            sum.1 += self.reading.total;
+        }
+        sum
+    }
+
+    /// The last step's reading.
+    #[must_use]
+    pub const fn reading(&self) -> &YardReading {
+        &self.reading
+    }
+
+    /// The time since the start, s.
+    #[must_use]
+    pub fn time(&self) -> f64 {
+        time_of(self.steps, DT_COUPLED)
+    }
+
+    /// The works on the ground: the terrain and its machines.
+    #[must_use]
+    pub const fn works(&self) -> &Works {
+        &self.works
+    }
+
+    /// Where each of the ground's machines is, in the order of their numbers.
+    pub fn machines(&self) -> impl Iterator<Item = DVec3> {
+        self.bodies.iter().filter_map(|&b| self.world.pose(b).map(|p| p.position))
+    }
+
+    /// The sets.
+    #[must_use]
+    pub const fn sets(&self) -> &Farm {
+        &self.farm
+    }
+
+    /// Faults over every world, and the cranes' networks' solves that failed and that did not settle.
+    #[must_use]
+    pub fn faults(&self) -> (u64, u32, u32) {
+        let nets = self.cranes.iter().map(Crane::solve_faults).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+        (self.world.faults() + self.cranes.iter().map(Crane::faults).sum::<u64>(), nets.0, nets.1)
+    }
+
+    /// The site's state hash.
+    #[must_use]
+    pub fn hash(&self) -> u64 {
+        let mut h = Hasher::default();
+        for c in &self.cranes {
+            c.mix(&mut h);
+        }
+        h.world(&self.world);
+        self.works.mix(&mut h);
+        for s in self.farm.sets() {
+            let r = s.reading();
+            h.f64(r.rpm);
+            h.f64(r.power);
+            h.f64(r.volts);
+        }
+        for k in self.manager.kept() {
+            h.u64(k.id.0);
+            h.u64(u64::try_from(k.tier.index()).unwrap_or(0));
+            h.u64(k.since);
+        }
+        h.u64(self.changes);
+        h.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests;

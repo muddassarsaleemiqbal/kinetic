@@ -140,6 +140,14 @@ impl Machine for Ploughing {
     }
 }
 
+/// A field machine of `kind` with its rear axle over `at`, its tyres numbered from `id`, as a machine on a terrain site;
+/// and its chassis.
+pub(crate) fn field_machine(world: &mut World, at: DVec3, kind: Kind, id: u32) -> Option<(Box<dyn Machine>, BodyId)> {
+    let machine = field::Machine::new(world, at, kind, id)?;
+    let chassis = machine.chassis();
+    Some((Box::new(Ploughing { machine, time: 0.0, tyres: Clock::default() }), chassis))
+}
+
 /// The site's crews' clocks: what of the site's time is tyres' and tracks', and what engines' and drivelines'.
 pub(super) struct Clocks {
     pickups: Clock,

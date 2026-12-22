@@ -4,14 +4,15 @@
 //!   simple as the player's drive through them makes it.
 //! - **L2** ([`monster::RoadTrain`]): scene I's 100,080-part road train approached from 4 km, boarded, edited, broken
 //!   and left again.
+//! - **L3** ([`Yard`]): a construction site of fifty working machines, its parked cranes' joints locked, a foreman
+//!   putting a gauge on one after another.
 //! - **L4** ([`GridTown`]): a 5,000-bus town grid whose streets are reduced to exact equivalents while nobody is near,
 //!   with a hundred vehicles on it, woken by lightning.
 //!
 //! And the whole machine the mechanical and subsystem cases run on (`lod-mechanical.md` §9, `lod-systems.md` §6; plans
 //! 1.38, 1.40): a four-wheel-drive car on double wishbones ([`Car`]), driven as itself and as its reduced tree
 //! ([`kn_lod_mech::ReducedTree`]) over the same road, and set down from the statistical world ([`Standing`]); and that
-//! world with trains, ships and aircraft in it as well ([`abroad()`]). L3
-//! is still to build on it.
+//! world with trains, ships and aircraft in it as well ([`abroad()`]).
 
 mod abroad;
 pub mod bench;
@@ -25,6 +26,7 @@ mod storm;
 mod street;
 mod town;
 mod traffic;
+mod yard;
 
 pub use abroad::abroad;
 pub use car::{Car, Waves};
@@ -32,6 +34,9 @@ pub use living::{Jump, LivingReading, LivingSize, LivingTown};
 pub use power::{Power, run_up};
 pub use town::{Arc, BreakerView, GridTown, Post, PostKind, StreetView, Tiers, TownReading, TownSize};
 pub use traffic::{Hills, Standing};
+pub use yard::{Yard, YardMeasure, YardReading, YardSize, measure as measure_yard};
+
+use kn_math::DVec3;
 
 use crate::save::{RoundTrip, Whole, go_on};
 
@@ -42,6 +47,8 @@ pub enum LodKind {
     Living,
     /// L2: the 100,080-part vehicle approached, boarded and edited.
     Monster,
+    /// L3: fifty machines at work on a site.
+    Site,
     /// L4: the town's grid woken by faults.
     Grid,
 }
@@ -61,7 +68,7 @@ pub struct LodBudget {
 
 impl LodKind {
     /// Every scene built, in the design's order.
-    pub const ALL: [Self; 3] = [Self::Living, Self::Monster, Self::Grid];
+    pub const ALL: [Self; 4] = [Self::Living, Self::Monster, Self::Site, Self::Grid];
 
     /// Its short name.
     #[must_use]
@@ -69,6 +76,7 @@ impl LodKind {
         match self {
             Self::Living => "L1-town",
             Self::Monster => "L2-monster",
+            Self::Site => "L3-site",
             Self::Grid => "L4-wake",
         }
     }
@@ -89,6 +97,7 @@ impl LodKind {
         match self {
             Self::Living => LodBudget { lod: 0.45, total: (5.8, 10.5), scaled: [10.5, 19.5, 38.0], ratio: 7.2 },
             Self::Monster => LodBudget { lod: 0.35, total: (7.2, 14.5), scaled: [14.0, 28.0, 55.0], ratio: 8.2 },
+            Self::Site => LodBudget { lod: 0.40, total: (6.5, 11.5), scaled: [12.8, 25.5, 50.0], ratio: 8.1 },
             Self::Grid => LodBudget { lod: 0.25, total: (2.8, 8.5), scaled: [5.6, 11.2, 22.5], ratio: 8.2 },
         }
     }
@@ -101,6 +110,7 @@ pub fn round_trip(kind: LodKind, scale: u32, before: u32, after: u32) -> Option<
     let r = match kind {
         LodKind::Living => go_on(LivingTown::whole(scale)?, LivingTown::whole(scale)?, before, after),
         LodKind::Monster => go_on(monster::RoadTrain::whole(scale)?, monster::RoadTrain::whole(scale)?, before, after),
+        LodKind::Site => go_on(Yard::whole(scale)?, Yard::whole(scale)?, before, after),
         LodKind::Grid => go_on(GridTown::whole(scale)?, GridTown::whole(scale)?, before, after),
     };
     Some(r.map_err(|e| format!("{}: {e}", kind.name())))
@@ -112,6 +122,7 @@ pub fn determinism(kind: LodKind, scale: u32, frames: u32) -> [Option<u64>; 2] {
     match kind {
         LodKind::Living => agreement(|| LivingTown::whole(scale), frames),
         LodKind::Monster => agreement(|| monster::RoadTrain::whole(scale), frames),
+        LodKind::Site => agreement(|| Yard::whole(scale), frames),
         LodKind::Grid => agreement(|| GridTown::whole(scale), frames),
     }
 }
@@ -129,6 +140,17 @@ pub fn agreement<S: Whole>(build: impl Fn() -> Option<S> + Sync, frames: u32) ->
             Some(scene.hash())
         })
     })
+}
+
+/// A place in whole millimetres.
+pub(crate) fn millimetres(p: DVec3) -> [i64; 3] {
+    p.to_array().map(whole)
+}
+
+/// A length in m as whole millimetres, or none for one no map holds.
+pub(crate) fn whole(m: f64) -> i64 {
+    let size = i64::try_from(crate::weather::scenario::whole((m * 1e3).abs())).unwrap_or(0);
+    if m < 0.0 { -size } else { size }
 }
 
 #[cfg(test)]

@@ -1,0 +1,121 @@
+//! The site's cranes: scene A's thousand-part all-terrain crane each, lifting for a shift and parked for one.
+
+use std::time::Instant;
+
+use kn_lod_core::SimLod;
+use kn_lod_mech::Locker;
+use kn_math::{DQuat, DVec3};
+use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
+use kn_units::Seconds;
+
+use crate::scenes::machine::Machine;
+use crate::{DT_COUPLED, Hasher, Stage, time_of};
+
+/// The first crane's place, and the next ones', m.
+const FIRST: DVec3 = DVec3::new(25.0, 0.0, 400.0);
+const APART: f64 = 45.0;
+/// Ten to a row, the rows a site apart.
+const ROW: u32 = 10;
+const SITE: f64 = 500.0;
+/// The floor under one, m square: past its load's reach either way.
+const FLOOR: f64 = 60.0;
+/// A shift's length, steps: 40 s of lifting, then as long parked while the next load is slung.
+const SHIFT: u64 = 40 * 240;
+/// Until its jacks are down, s (its operator's start), no crane is parked.
+const SET_UP: f64 = 6.5;
+/// Steps between looks at its joints: 60 Hz.
+const EVERY: u64 = 4;
+
+/// Where crane `k` stands.
+pub(super) fn place(k: u32) -> DVec3 {
+    FIRST + DVec3::new(APART * f64::from(k % ROW), 0.0, SITE * f64::from(k / ROW))
+}
+
+/// A crane on its piece of the quarry's floor.
+pub(super) struct Crane {
+    pub(super) stage: Stage,
+    pub(super) machine: Machine,
+    pub(super) locker: Locker,
+    /// Its number, which says which shifts it works.
+    k: u32,
+    /// Whether a gauge is on it, which keeps all its joints live.
+    pub(super) gauged: bool,
+    /// Whether it is parked on its brakes.
+    pub(super) parked: bool,
+    joints: usize,
+}
+
+impl Crane {
+    /// Crane `k`. `None` where a part of it cannot be built.
+    pub(super) fn new(k: u32) -> Option<Self> {
+        let at = place(k);
+        let settings = Settings { step: Seconds::new(DT_COUPLED), substeps: 1, ..Settings::default() };
+        let mut world = World::new(settings);
+        let floor = Shape::cuboid(DVec3::new(FLOOR, 1.0, FLOOR));
+        let pose = Pose::new(at - DVec3::Y * 0.5, DQuat::IDENTITY);
+        world.add_body(&BodyDesc::fixed(floor, Material::CONCRETE, pose)).ok()?;
+        let mut stage = Stage::new(world);
+        let (machine, coupled) = Machine::build(&mut stage.world, at, 1, 1, u64::from(k) + 1)?;
+        stage.nets.push(coupled);
+        let joints: Vec<_> = stage.world.joints().collect();
+        let locker = Locker::new(&joints);
+        Some(Self { stage, machine, locker, k, gauged: false, parked: false, joints: joints.len() })
+    }
+
+    /// Whether it is lifting now, not parked.
+    pub(super) const fn works(&self) -> bool {
+        !self.parked
+    }
+
+    /// One step, the site's `steps`: its operator, its world and its oil; and the time its locks took, s.
+    pub(super) fn step(&mut self, steps: u64) -> f64 {
+        let t = time_of(steps, DT_COUPLED);
+        let looks = steps.is_multiple_of(EVERY);
+        // Odd ones work the first shift.
+        let parked = t >= SET_UP && (u64::from(self.k) + steps / SHIFT).is_multiple_of(2);
+        if looks && parked != self.parked {
+            self.machine.park(&mut self.stage.world, parked);
+            self.parked = parked;
+        }
+        let Some(net) = self.stage.nets.first_mut().map(|c| &mut c.net) else { return 0.0 };
+        self.machine.operate(net, t, !self.parked);
+        let mut looked = 0.0;
+        if looks && t >= SET_UP {
+            let start = Instant::now();
+            let (world, machine) = (&mut self.stage.world, &self.machine);
+            self.locker.work(world, |j| machine.works(net, j));
+            let tier = if self.gauged { SimLod::Full } else { SimLod::Reduced };
+            self.locker.look(world, tier, Seconds::new(4.0 * DT_COUPLED));
+            looked = start.elapsed().as_secs_f64();
+        }
+        let _ = self.stage.step();
+        looked
+    }
+
+    /// Its joints locked, and all of them.
+    pub(super) fn locked(&self) -> (usize, usize) {
+        (self.stage.world.locked_joints().count(), self.joints)
+    }
+
+    /// The pressure under its boom's lift cylinder's piston, Pa: what a gauge on its test point reads.
+    pub(super) fn lift_pressure(&self) -> f64 {
+        self.stage.nets.first().map_or(0.0, |c| c.net.potential(self.machine.lift()))
+    }
+
+    /// Its world's faults.
+    pub(super) fn faults(&self) -> u64 {
+        self.stage.world.faults()
+    }
+
+    /// Its network's solves that failed and that did not settle.
+    pub(super) fn solve_faults(&self) -> (u32, u32) {
+        self.stage.solve_faults()
+    }
+
+    /// Adds it to a hash.
+    pub(super) fn mix(&self, h: &mut Hasher) {
+        self.stage.hash_into(h);
+        h.u64(u64::from(self.gauged));
+        h.u64(u64::from(self.parked));
+    }
+}

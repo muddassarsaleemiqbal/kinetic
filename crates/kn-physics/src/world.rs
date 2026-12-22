@@ -13,6 +13,7 @@ mod active;
 mod added;
 mod anchors;
 mod api;
+mod brake;
 mod breaks;
 mod cargo;
 mod compliant;

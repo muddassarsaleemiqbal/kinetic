@@ -2,7 +2,7 @@
 //! apart, and what the town went through.
 
 use kn_stress::lod::bench::{LodMeasure, measure};
-use kn_stress::lod::{GridTown, LivingTown, LodKind, determinism, monster, round_trip};
+use kn_stress::lod::{GridTown, LivingTown, LodKind, determinism, measure_yard, monster, round_trip};
 
 use super::budget::Shape;
 use super::{Family, Opts};
@@ -11,10 +11,10 @@ use crate::report::{Check, Line, Report, Trip};
 /// The level-of-detail family.
 pub const FAMILY: Family = Family {
     name: "lod",
-    about: "the level of detail's scenes: L1 a living town, L2 a 100,000-part vehicle boarded, L4 a grid woken by lightning",
+    about: "the level of detail's scenes: L1 a living town, L2 a 100,000-part vehicle boarded, L3 a site of fifty machines, L4 a grid woken by lightning",
     scenes: || LodKind::ALL.iter().map(|k| k.name()).collect(),
     find: |s| LodKind::by_name(s).map(LodKind::name),
-    // L2's whole visit, 4 km in, aboard and 4 km out; the towns' half minute.
+    // L2's whole visit, 4 km in, aboard and 4 km out; half a minute of the others.
     defaults: |s| if LodKind::by_name(s) == Some(LodKind::Monster) { (13_000, 0) } else { (600, 1800) },
     measure: run,
     hashes,
@@ -26,6 +26,7 @@ fn run(name: &str, o: &Opts) -> Option<Report> {
     let (whole, worst, found) = match kind {
         LodKind::Living => town(measure(LivingTown::whole(o.scale)?, o.warm, o.frames)),
         LodKind::Monster => vehicle(o)?,
+        LodKind::Site => site(o)?,
         LodKind::Grid => town(measure(GridTown::whole(o.scale)?, o.warm, o.frames)),
     };
     let b = kind.budget();
@@ -93,6 +94,25 @@ fn vehicle(o: &Opts) -> Option<(f64, f64, Found)> {
         Line::faults("failed solves", u64::from(m.faults.0)),
         Line::faults("unsettled solves", u64::from(m.faults.1)),
         Line::faults("builds and states lost", u64::from(m.faults.2)),
+    ];
+    Some((m.average, m.worst, Found { lines, lod: m.lod, notes, hash: m.hash }))
+}
+
+/// L3's run: its average and worst frames, and the rest.
+fn site(o: &Opts) -> Option<(f64, f64, Found)> {
+    let m = measure_yard(o.scale, o.warm, o.frames)?;
+    let r = m.reading;
+    let lines = vec![
+        Line::faults("faults", m.faults.0),
+        Line::faults("failed solves", u64::from(m.faults.1)),
+        Line::faults("unsettled solves", u64::from(m.faults.2)),
+        Line::faults("soil unaccounted for", u64::from(!m.balanced)),
+    ];
+    let notes = vec![
+        ("worst frame a gauge went on in".to_owned(), format!("{:.3} ms", m.gauging)),
+        ("joints locked".to_owned(), format!("{} at most of the cranes' {}", m.locked, r.locked.1)),
+        ("machines at LOD0 to LOD4".to_owned(), format!("{:?}, {} changes", r.held, r.changes)),
+        ("gauges put on".to_owned(), r.attached.to_string()),
     ];
     Some((m.average, m.worst, Found { lines, lod: m.lod, notes, hash: m.hash }))
 }

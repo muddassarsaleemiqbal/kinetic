@@ -212,7 +212,10 @@ impl<S: Scalar> Coupled<S> {
         S: Grouped,
     {
         if S::GROUPED {
-            let ports: Vec<(usize, JointId)> = self.links.iter().map(|l| (l.element(), l.joint())).collect();
+            // A port on a joint locked where it stands (`World::lock_joints`) keeps its whole line, which is what holds
+            // the joint: it has no motion for the world to solve.
+            let ports: Vec<(usize, JointId)> =
+                self.links.iter().map(|l| (l.element(), l.joint())).filter(|&(_, j)| !world.is_locked(j)).collect();
             self.groups.couple(world, self.net.port_groups(), &ports, lines);
             if self.kept.is_some() && self.search.is_none() {
                 self.search = Some(Search::new(self.links.iter().map(|l| l.fall(&self.net)).collect()));

@@ -24,11 +24,14 @@
 use std::collections::BTreeMap;
 
 use kn_articulation::{Drive, Effort, ExternalSide, JointDesc, JointKind, JointPlace, JointPos};
-use kn_body::{Place, Pose, Sv};
+use kn_body::{Pose, Sv};
 use kn_math::DVec3;
 use kn_structure::JointLoad;
 
 use super::{JointId, World};
+
+mod motions;
+mod together;
 
 /// The share of its hold at which a locked joint is let go (`docs/design/lod-mechanical.md` §4.1): before the hold is
 /// spent, so that the joint's own friction or brake takes the load over still standing.
@@ -45,8 +48,8 @@ pub enum LockError {
     NotLockable,
     /// Locked already.
     Locked,
-    /// Another part of the machine moves with it: it lies on a closed loop's path, or it is a term of a coupling or
-    /// of an external row.
+    /// Another part of the machine moves with it: it lies on a closed loop's path, or it is a term of a coupling
+    /// ([`World::lock_joints`] locks those together), or of an external row.
     Shared,
     /// The hold is not a finite effort of at least zero, or not of the joint's kind (a torque for a hinge or ball, a
     /// force for a slider).
@@ -54,7 +57,7 @@ pub enum LockError {
 }
 
 /// A locked joint: how it was before.
-#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Lock {
     /// Its description, unlocked.
     desc: JointDesc,
@@ -62,6 +65,9 @@ pub(crate) struct Lock {
     q: JointPos,
     /// What holds it still, N·m or N, either way.
     hold: f64,
+    /// Locked in a function ([`World::lock_joints`]): its first joint's index, and this joint's part of each of its
+    /// motions, along or about the joint's axes.
+    with: Option<(usize, Vec<DVec3>)>,
 }
 
 /// The locked joints, by joint index.
@@ -83,15 +89,7 @@ impl Lock {
     /// The share of its hold `needed` uses: none where the stop it stands on pushes that way, and without end for a
     /// joint nothing holds.
     fn share(&self, needed: f64) -> f64 {
-        let (low, high) = match (self.desc.kind, self.q) {
-            (JointKind::Hinge { limits: Some([lo, hi]) }, JointPos::Angle(q)) => {
-                (q <= lo.value() + ON_STOP, q >= hi.value() - ON_STOP)
-            }
-            (JointKind::Slider { limits: Some([lo, hi]) }, JointPos::Travel(q)) => {
-                (q <= lo.value() + ON_STOP, q >= hi.value() - ON_STOP)
-            }
-            _ => (false, false),
-        };
+        let (low, high) = self.on_stop();
         if needed == 0.0 || (needed > 0.0 && low) || (needed < 0.0 && high) {
             0.0
         } else if self.hold > 0.0 {
@@ -101,6 +99,49 @@ impl Lock {
         }
     }
 
+    /// Its joint's own dry friction.
+    pub(super) const fn friction(&self) -> kn_articulation::JointFriction {
+        self.desc.friction
+    }
+
+    /// Changes it.
+    pub(super) const fn set_friction(&mut self, friction: kn_articulation::JointFriction) {
+        self.desc.friction = friction;
+    }
+
+    /// The first joint of the function it is locked in, if it is locked in one.
+    fn top(&self) -> Option<usize> {
+        self.with.as_ref().map(|w| w.0)
+    }
+
+    /// [`Lock::needed`] along or about each of the joint's axes.
+    fn needed_along(&self, load: &JointLoad, drive: f64) -> DVec3 {
+        match self.q {
+            JointPos::Rot(q) => {
+                load.moment + kn_math::rotation_vector(q) * self.desc.compliance.angular_stiffness.value()
+            }
+            _ => DVec3::X * self.needed(load, drive),
+        }
+    }
+
+    /// Whether it stands on its lower stop, and on its upper one.
+    fn on_stop(&self) -> (bool, bool) {
+        match (self.desc.kind, self.q) {
+            (JointKind::Hinge { limits: Some([lo, hi]) }, JointPos::Angle(q)) => {
+                (q <= lo.value() + ON_STOP, q >= hi.value() - ON_STOP)
+            }
+            (JointKind::Slider { limits: Some([lo, hi]) }, JointPos::Travel(q)) => {
+                (q <= lo.value() + ON_STOP, q >= hi.value() - ON_STOP)
+            }
+            _ => (false, false),
+        }
+    }
+
+    /// The same lock renumbered, its world's joints taken after `joints` others.
+    pub(crate) fn after(self, joints: usize) -> Self {
+        Self { with: self.with.map(|(top, parts)| (top + joints, parts)), ..self }
+    }
+
     /// `value` as the effort of its kind of joint.
     fn effort(&self, value: f64) -> Option<Effort> {
         match self.q {
@@ -108,6 +149,11 @@ impl Lock {
             JointPos::Travel(_) => Some(Effort::Force(kn_units::Newtons::new(value))),
             JointPos::None | JointPos::Bushing { .. } => None,
         }
+    }
+
+    /// The kind of joint it is, unlocked.
+    pub(crate) fn kind(&self) -> JointKind {
+        self.desc.kind
     }
 
     /// Its motion as [`World::joint_motion`] gives it: where it stands, still.
@@ -132,9 +178,22 @@ impl World {
         if self.locks.contains_key(&ji) {
             return Err(LockError::Locked);
         }
+        let hold = self.hold_of(ji, hold)?;
+        if self.moves_with_others(ji) {
+            return Err(LockError::Shared);
+        }
+        // On links a body: the composites either side of it split, its place its own link's.
+        self.edits += 1;
+        self.lone.resident = false;
+        let Some(child) = self.joints.get(ji).map(|j| j.child) else { return Err(LockError::NotLockable) };
+        self.explode_of(child);
+        self.weld_here(ji, hold, None)
+    }
+
+    /// What `hold` holds joint `ji` with, N·m or N, if it is a joint that can be locked and a hold of its kind.
+    fn hold_of(&self, ji: usize, hold: Effort) -> Result<f64, LockError> {
         let entry = self.joints.get(ji).ok_or(LockError::NotLockable)?;
-        let (desc, child, parent) = (entry.desc, entry.child, entry.parent);
-        let hold = match (hold, desc.kind) {
+        let hold = match (hold, entry.desc.kind) {
             (Effort::Torque(t), JointKind::Hinge { .. } | JointKind::Ball) => t.value(),
             (Effort::Force(f), JointKind::Slider { .. }) => f.value(),
             (_, JointKind::Fixed | JointKind::Bushing(_)) => return Err(LockError::NotLockable),
@@ -146,16 +205,14 @@ impl World {
         if !hold.is_finite() || hold < 0.0 {
             return Err(LockError::BadHold);
         }
-        if self.moves_with_others(ji) {
-            return Err(LockError::Shared);
-        }
-        // On links a body: the composites either side of it split, its place its own link's.
-        self.edits += 1;
-        self.lone.resident = false;
-        self.explode_of(child);
-        let Some(JointPlace::Tree { tree, link }) = self.joints.get(ji).map(|j| j.place) else {
-            return Err(LockError::NotLockable);
-        };
+        Ok(hold)
+    }
+
+    /// Makes joint `ji`, on links a body, a weld where it stands, its tree taking the motion closest to its momenta.
+    fn weld_here(&mut self, ji: usize, hold: f64, with: Option<(usize, Vec<DVec3>)>) -> Result<(), LockError> {
+        let entry = self.joints.get(ji).ok_or(LockError::NotLockable)?;
+        let (desc, child, parent) = (entry.desc, entry.child, entry.parent);
+        let JointPlace::Tree { tree, link } = entry.place else { return Err(LockError::NotLockable) };
         // The weld's parent frame is where its child frame stands.
         let stands = self
             .pose_of(parent)
@@ -178,18 +235,28 @@ impl World {
         t.sync_velocities(&self.statics);
         t.take_momenta(&self.statics, &momenta);
         self.set_joint(ji, weld);
-        self.locks.insert(ji, Lock { desc, q, hold });
+        self.locks.insert(ji, Lock { desc, q, hold, with });
         Ok(())
     }
 
     /// Unlocks a joint locked by [`World::lock_joint`]: it stands where it was locked with no rate, its bodies going
-    /// on as the rigid part they were. Returns whether it was locked.
+    /// on as the rigid part they were, and those locked with it ([`World::lock_joints`]) with it. Returns whether it was
+    /// locked.
     pub fn unlock_joint(&mut self, joint: JointId) -> bool {
         self.unlock(self.joint_at(joint))
     }
 
-    /// [`World::unlock_joint`] by index.
+    /// [`World::unlock_joint`] by index: every joint locked with it is let go.
     pub(super) fn unlock(&mut self, ji: usize) -> bool {
+        let all = self.locked_with(ji);
+        for &j in &all {
+            self.unlock_one(j);
+        }
+        !all.is_empty()
+    }
+
+    /// Lets one joint go.
+    fn unlock_one(&mut self, ji: usize) -> bool {
         let Some(lock) = self.locks.remove(&ji) else { return false };
         let Some(entry) = self.joints.get(ji) else { return false };
         self.edits += 1;
@@ -253,19 +320,13 @@ impl World {
         lock.effort(if matches!(lock.q, JointPos::Travel(_)) { own.force.value() } else { own.torque.value() })
     }
 
-    /// A one-axis joint's drive at rest, N·m or N along its own freedom, as last set ([`World::set_joint_drive`]).
-    #[must_use]
-    pub fn joint_drive(&self, joint: JointId) -> Option<f64> {
-        self.joints.get(self.joint_at(joint)).map(|e| e.drive)
-    }
-
     /// A joint's lock, or the one it would have by `hold` where it stands.
     fn as_locked(&self, joint: JointId, hold: f64) -> Option<Lock> {
         let e = self.joints.get(self.joint_at(joint))?;
         match (self.locks.get(&self.joint_at(joint)), e.place) {
-            (Some(l), _) => Some(Lock { hold, ..*l }),
+            (Some(l), _) => Some(Lock { hold, ..l.clone() }),
             (None, JointPlace::Tree { tree, link }) => {
-                Some(Lock { desc: e.desc, q: self.trees.get(tree)?.links.get(link)?.q, hold })
+                Some(Lock { desc: e.desc, q: self.trees.get(tree)?.links.get(link)?.q, hold, with: None })
             }
             _ => None,
         }
@@ -279,7 +340,11 @@ impl World {
         let past: Vec<usize> = self
             .locks
             .iter()
-            .filter(|(j, lock)| self.joints.get(**j).is_some_and(|e| lock.share(lock.needed(&e.load, e.drive)) > GIVES))
+            .filter(|(j, lock)| match lock.top() {
+                // A function is judged once, at its first joint.
+                Some(top) => top == **j && self.function_share(&self.locked_with(top)) > GIVES,
+                None => self.joints.get(**j).is_some_and(|e| lock.share(lock.needed(&e.load, e.drive)) > GIVES),
+            })
             .map(|(&j, _)| j)
             .collect();
         for j in past {
@@ -288,9 +353,13 @@ impl World {
         }
     }
 
-    /// Unlocks a joint about to be given `drive`, unless that is the drive it has.
+    /// Unlocks a joint about to be given `drive`, unless that is the drive it has or it is locked in a function, which
+    /// its drives go on holding (`together.rs`).
     pub(crate) fn free_for_drive(&mut self, ji: usize, drive: Drive) {
         let (Some(lock), Some(e)) = (self.locks.get(&ji), self.joints.get(ji)) else { return };
+        if lock.with.is_some() {
+            return;
+        }
         let (effort, damping) = match (drive, lock.desc.kind) {
             (Drive::Torque { torque, damping }, JointKind::Hinge { .. }) => (torque.value(), damping.value()),
             (Drive::Force { force, damping }, JointKind::Slider { .. }) => (force.value(), damping.value()),
@@ -303,8 +372,18 @@ impl World {
         }
     }
 
-    /// Drops the lock of a joint that has broken, its description its own again.
+    /// Drops the lock of a joint that has broken, its description its own again, and lets those locked with it go.
     pub(crate) fn drop_lock(&mut self, joint: usize) {
+        for j in self.locked_with(joint).into_iter().filter(|&j| j != joint) {
+            self.unlock_one(j);
+        }
+        // A loop joint: the function it closed, if it is locked, is another one without it.
+        if let Some(l) = self.joints.get(joint).filter(|l| l.place == JointPlace::Loop) {
+            let through = self.loop_path(l).into_iter().find(|j| self.locks.contains_key(j));
+            if let Some(j) = through {
+                self.unlock(j);
+            }
+        }
         if let Some(lock) = self.locks.remove(&joint)
             && let Some(e) = self.joints.get_mut(joint)
         {
@@ -332,13 +411,6 @@ impl World {
         if coupled || driven {
             return true;
         }
-        let Some(JointPlace::Tree { tree, link }) = self.joints.get(joint).map(|j| j.place) else { return false };
-        let hangs = |body: usize| match self.bodies.get(body).map(|b| b.place) {
-            Some(Place::Link { tree: t, link: l }) if t == tree => {
-                l == link || self.trees.get(tree).is_some_and(|tr| tr.above(link, l))
-            }
-            _ => false,
-        };
-        self.joints.iter().filter(|j| j.place == JointPlace::Loop).any(|j| hangs(j.parent) != hangs(j.child))
+        self.joints.iter().filter(|l| l.place == JointPlace::Loop).any(|l| self.loop_path(l).contains(&joint))
     }
 }

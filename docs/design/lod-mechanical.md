@@ -83,7 +83,9 @@ exact products of inertia and zero rotational-momentum jump on merge or split.
 
 **As built (decision §523, plan 1.38).** `World::lock_joint` makes the joint a weld where it stands, merged as every weld
 is; the hold is given by the caller and watched each step; `kn_lod_mech::Locker` decides when. A joint on a closed loop's
-path, in a coupling or under an external row is refused.
+path or in a ratio coupling moves with others, and `World::lock_joints` locks them together (decision §614): a boom's
+pivot with its cylinder's pins and rod, a drum with its geared motor, a wheel's linkage on its balls. Their holds are taken
+together by virtual work over each motion the loops allow. One under an external row is refused.
 
 On a typical crane, excavator, truck or 100,000-part road train, **70–90% of articulated joints are stationary** at any
 given instant: cab doors, bonnets, outriggers stowed, telescopic boom sections held by counterbalance valves, unused
@@ -99,7 +101,8 @@ $\dot{q}_j$. A joint is eligible to **lock** when all four predicates hold conti
 2. Joint drive torque/force is either zero, purely passive damping, or strictly inside its static holding limit
    (e.g., closed counterbalance valve holding a cylinder, engaged brake/clutch, latched door, or static Coulomb friction
    $|\tau_{\text{req}}| < 0.8\,\tau_{\text{hold}}$);
-3. No unlocked descendant in a kinematic loop requires $J_j$ to articulate (checked via loop-span membership);
+3. No unlocked descendant in a kinematic loop requires $J_j$ to articulate (`World::moving_together`: everything the
+   loops and gears move with it is still too, and locks with it);
 4. The parent vehicle is at LOD1 (or is a non-player LOD0 vehicle with explicitly latched static sub-assemblies such as
    stowed outriggers — configurable, off for player vehicle by default so every joint stays live under inspection).
 

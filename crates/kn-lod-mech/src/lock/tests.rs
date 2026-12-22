@@ -27,7 +27,8 @@ fn hang(
 }
 
 /// A door swung at about 1 rad/s stops on its friction and locks half a second later, not before; a blow that asks
-/// more than its friction frees it in the step after, and once it has stopped it locks again. An arm whose weight
+/// more than its friction frees it in the step after, and once it has stopped it locks again, after four times as long if
+/// its last lock was let go at once. An arm whose weight
 /// takes 90 % of its friction stays free until a brake is said to hold it, and is freed when the brake is said to be
 /// off, and again when it is driven. At full detail every joint is free.
 #[test]
@@ -47,14 +48,20 @@ fn a_joint_locks_while_it_stands_still_and_only_far_away() {
         }
         locker.look(w, SimLod::Reduced, Seconds::new(1.0 / 60.0));
     };
-    for blow in 0..2 {
+    // The first swings it open, the second finds it locked for a while, the third just locked.
+    for (blow, wait) in [(0, 30), (1, 30), (2, 120)] {
+        if blow == 1 {
+            for _ in 0..20 {
+                far(&mut w, &mut locker);
+            }
+        }
         // A blow of 4 kN at its free edge for 25 ms: about 1.2 rad/s.
         for k in 0..6 {
             let pose = w.pose(door).unwrap();
             w.apply_force(door, pose.rotation * DVec3::Z * 4e3, pose.transform_point(DVec3::X * 0.5));
             w.step();
             // Locked, it takes the first step as part of the post.
-            assert_eq!(w.is_locked(swings), blow == 1 && k == 0);
+            assert_eq!(w.is_locked(swings), blow > 0 && k == 0);
         }
         let (mut moving, mut still) = (0, 0);
         while !w.is_locked(swings) && moving + still < 600 {
@@ -66,7 +73,7 @@ fn a_joint_locks_while_it_stands_still_and_only_far_away() {
             }
             far(&mut w, &mut locker);
         }
-        assert!(moving > 20 && (29..=31).contains(&still), "{moving} frames swinging, {still} standing");
+        assert!(moving > 20 && (wait - 1..=wait + 1).contains(&still), "{moving} frames swinging, {still} standing");
     }
     assert_eq!(locker.locked(&w), (1, 2));
     let brake = |t: f64| Effort::Torque(NewtonMeters::new(t));
