@@ -27131,3 +27131,14 @@ the machine's own numbers.
 
 **Left out.** No calibration run that learns `empty` for itself, no curve of the arms' leverage over the whole travel,
 no allowance for the machine standing on a slope or for the bucket's own tilt, and no legal-for-trade weighing.
+
+## 898. A hand on a live casing closes the circuit, and what the current does decides whether it comes off (`person-physiology-camera.md` §1.3) (2026-12-22)
+
+`kn_net::ac::Touch` put a person into the network (§562) and nothing in the world ever touched.
+
+- **The hand is what switches it.** `kn_couple_person::live::LiveHand` holds the grasp on the casing's body; while it does, the network's `Touch` between that casing and the floor conducts. Boots and damp concrete are 1,000 Ω, the body IEC 60479-1's.
+- **What the current does** (`kn_person_physio::Shock`): felt from 1.1 mA, the hand held shut from 9 mA and no breath from 25 mA through the chest (Dalziel; Dalziel and Lee 1968; Lee), the heart from an `∫ I² dt` of `(0.165 A)² s`, which is Dalziel's `165/√t` mA for a man of 70 kg. Longer than five seconds is no worse in the sources, so that sum fades over five. The IEC's own zones are not used, since the standard could not be read and its curves are only given there; its let-go of 10 mA for long shocks agrees.
+- **The hand comes off** 0.2 s after it hurts, a reflex and the fingers' opening. Not while it is held shut: then only when the current ends. That is why a 30 mA device saves: it has opened 40 ms on, before the hand could.
+- **A heart that has stopped** leaves the body with nothing to hold it up: they are out (`Person::put_out`, §911), and it falls where it stands, here against the machine, still holding on. Whether the game lets it come to that is the game's to say; `person-physiology-camera.md` wants a warning.
+- **Person lab bench 7**: three machines with the same failed insulation. A whole earth wire trips its breaker before anyone comes; a broken one behind a residual-current device costs a jolt of some 101 mA for 40 ms; a broken one with only its breaker, which 101 mA never trips, stops the heart after nearly four seconds. `K` switches the supply off.
+- **Not taken:** legs that give way or throw the body as their own muscles cramp (no threshold found that could be checked), burns where the hand grips, direct current, and both hands across a circuit (`Touch` goes from a hand to the feet).

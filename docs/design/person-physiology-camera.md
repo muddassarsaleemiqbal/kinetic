@@ -136,8 +136,9 @@ C_core · dT_core/dt = (M_total − P_mech + Q_shiver) − Q_core_to_skin     [T
     earth-fault protection sees it and **trips by its own curve**; computing the touch current outside the network
     would never trip anything. Against IEC 60479-1 thresholds (`10 mA` let-go, `50 mA` hazard) it causes an immediate
     involuntary recoil release of the hand. A dormant slot is a numeric change, so touching adds no topology event.
-    As built (decision §562): `kn_net::ac::Touch`, with the shoes and the floor in series; the world's hands do not
-    set it yet.
+    As built (decision §562): `kn_net::ac::Touch`, with the shoes and the floor in series; a hand's grasp sets it
+    (`kn_couple_person::live`), and what the current does to the hand and the heart is `kn_person_physio::Shock` (decisions
+    §898, person lab bench 7).
   - **Enclosed CO₂ / exhaust (`safety.md` `extinguisher`):** Discharging a fixed CO₂ suppression system inside a sealed
     1 MW genset container drops local O₂ fraction below `16%`, triggering a clear hypoxic warning and prompt to exit.
 

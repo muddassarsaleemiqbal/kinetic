@@ -15,6 +15,7 @@
 //! - [`land`]: landing a drop: crouched in the air, the knees giving under a set ground force, standing back up.
 //! - [`lean`]: leaning into a support that holds the body up, the ankles slack.
 //! - [`fall`]: falling braced and lying still, the fall machine fed from the bodies (§4.1, §4.2).
+//! - [`live`]: a hand on something live, drawn away from it or held shut by its current.
 //! - [`lunge`]: the body carried over one foot and up onto it: a high step's mount, the rise from the ground.
 //! - [`seat`]: sitting down onto a seat, and sitting with relaxed legs, the trunk on the backrest.
 //! - `support`: the support under the feet as it moves, its velocity and its gated acceleration (§2.2).
@@ -44,6 +45,7 @@ pub mod hold;
 pub mod land;
 pub mod lean;
 mod leg;
+pub mod live;
 pub mod lod;
 pub mod lunge;
 pub mod rail;

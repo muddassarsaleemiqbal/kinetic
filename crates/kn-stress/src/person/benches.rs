@@ -1,4 +1,4 @@
-//! The person lab's benches 1–5 (`person.md` §8.2), each a [`Site`] built here so the lab (`--lab person`) and the
+//! The person lab's benches 1–5 and 7 (`person.md` §8.2), each a [`Site`] built here so the lab (`--lab person`) and the
 //! forge build and step the very same thing. Bench 6 is the monster scenes P1–P5 themselves.
 
 use kn_math::DVec3;
@@ -11,6 +11,7 @@ use super::climber::Climber;
 use super::deck::{Deck, Motion, Rider};
 use super::driver::Driver;
 use super::lane::{Lane, LaneKind};
+use super::live::Live;
 use super::{Site, SiteError, Walker};
 
 /// A bench of the person lab.
@@ -30,11 +31,33 @@ pub enum PersonBench {
     /// Bench 5: comfort: a worker in a −10 °C, 10 m/s gale, one in a +20 °C cab's air, one walking up a 10° ramp
     /// (Pandolf and W′), and an operator riding the cab (ISO 2631-1).
     Comfort,
+    /// Bench 7: a hand on something live: three workers take hold of machines whose insulation has failed to the casing, one with its earth wire whole, one with
+    /// only a residual-current device, one with neither.
+    Shock,
 }
 
 impl PersonBench {
     /// Every bench, in order.
-    pub const ALL: [Self; 5] = [Self::Balance, Self::Platforms, Self::Cab, Self::Climb, Self::Comfort];
+    pub const ALL: [Self; 6] = [Self::Balance, Self::Platforms, Self::Cab, Self::Climb, Self::Comfort, Self::Shock];
+
+    /// Its number in the lab, and its key; 6 is the monster scenes'.
+    #[must_use]
+    pub const fn number(self) -> u8 {
+        match self {
+            Self::Balance => 1,
+            Self::Platforms => 2,
+            Self::Cab => 3,
+            Self::Climb => 4,
+            Self::Comfort => 5,
+            Self::Shock => 7,
+        }
+    }
+
+    /// The bench of that number.
+    #[must_use]
+    pub fn numbered(n: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.number() == n)
+    }
 
     /// Its name.
     #[must_use]
@@ -45,6 +68,7 @@ impl PersonBench {
             Self::Cab => "cab seat, wheel and belt",
             Self::Climb => "ladder and carrying",
             Self::Comfort => "comfort chamber",
+            Self::Shock => "live machines",
         }
     }
 
@@ -134,6 +158,11 @@ impl PersonBench {
                 let c = Cab::new(site.world_mut(), DVec3::new(0.0, 0.0, 12.0), group())?;
                 site.add_cab(c);
                 site.freeze_cabs();
+            }
+            Self::Shock => {
+                floor(&mut site, DVec3::ZERO, 10.0)?;
+                let live = Live::new(site.world_mut(), DVec3::ZERO, group)?;
+                site.add_live(live);
             }
         }
         Ok(site)

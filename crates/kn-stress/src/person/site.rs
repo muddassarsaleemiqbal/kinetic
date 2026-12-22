@@ -28,6 +28,7 @@ use super::climber::Climber;
 use super::deck::{Deck, Rider};
 use super::driver::Driver;
 use super::lane::LaneKind;
+use super::live::Live;
 use super::walker::{CRATE, Walker};
 use crate::Hasher;
 
@@ -95,6 +96,8 @@ pub struct Party {
     climate: Vec<(usize, Surroundings)>,
     /// The cab the seated ones sit in, where it has a climate of its own.
     heated: Option<Heated>,
+    /// The workers at live machines, where there are any.
+    live: Option<Live>,
     push: Option<(usize, DVec3)>,
     /// The worker a block is asked for over.
     block: Option<usize>,
@@ -157,6 +160,7 @@ impl Party {
             climbers: Vec::new(),
             climate: Vec::new(),
             heated: None,
+            live: None,
             push: None,
             block: None,
             near: Near::new(),
@@ -230,6 +234,24 @@ impl Party {
     /// Stands the seated ones' cabs in a winter gale, cold, with the heater on.
     pub fn freeze_cabs(&mut self) {
         self.heated = Some(Heated::new());
+    }
+
+    /// Adds the workers who take hold of live machines.
+    pub fn add_live(&mut self, live: Live) {
+        self.live = Some(live);
+    }
+
+    /// Those workers.
+    #[must_use]
+    pub const fn live(&self) -> Option<&Live> {
+        self.live.as_ref()
+    }
+
+    /// Switches their machines' supply off.
+    pub fn switch_off(&mut self) {
+        if let Some(live) = &mut self.live {
+            live.switch_off();
+        }
     }
 
     /// The breath on the inside of the heated cab's glass, g/m², and the share of the view that is clear of it.
@@ -356,6 +378,9 @@ impl Party {
             c.control(world);
         }
         self.let_go(world);
+        if let Some(live) = &mut self.live {
+            live.control(world);
+        }
         if let Some((i, impulse)) = self.push.take()
             && let Some((w, _)) = self.walkers.get(i)
             && let Some(pelvis) = w.person.body(kn_person::body::Segment::Pelvis)

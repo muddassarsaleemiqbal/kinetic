@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
-use kn_stress::person::{PersonBench, Site};
+use kn_stress::person::{Guarded, PersonBench, Shocked, Site};
 
 use crate::sim::{Lab, LabRes, Overlay, WINDOW};
 
@@ -117,6 +117,29 @@ fn allowed(lab: &Lab) -> f64 {
     }
 }
 
+/// A worker at a live machine: its protection, and what the current does to them.
+fn shocked(s: Shocked) -> (String, Tone) {
+    let guarded = match s.guarded {
+        Guarded::Earthed => "earth wire whole",
+        Guarded::Residual => "earth wire broken, 30 mA device",
+        Guarded::Bare => "earth wire broken, no device",
+    };
+    let hand = match s.hand {
+        [_, true, _] => "cannot let go",
+        [true, ..] => "on it",
+        [_, _, true] => "drawn away",
+        _ => "off it",
+    };
+    let supply = if s.on { "on" } else { "off" };
+    let (dose, stopped) = s.heart;
+    let heart = if stopped { "stopped".to_owned() } else { format!("{:.0} % of what stops one", 1e2 * dose) };
+    let line = format!(
+        "{guarded}: supply {supply}, casing {:.0} V, {:.0} mA through them (most {:.0}), hand {hand}, heart {heart}",
+        s.casing, s.current[0], s.current[1]
+    );
+    (line, if stopped || s.hand[1] { Tone::Bad } else { Tone::Plain })
+}
+
 /// The panel's lines.
 pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let site = &lab.site;
@@ -126,8 +149,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let [physics, _] = avg_worst(frames.iter().map(|f| f.physics));
     let [crowd, _] = avg_worst(frames.iter().map(|f| f.crowd));
     let seconds = kn_stress::time_of(site.steps(), kn_stress::DT_COUPLED);
-    let title = PersonBench::ALL
-        .get(usize::from(lab.bench.saturating_sub(1)))
+    let title = PersonBench::numbered(lab.bench)
         .map_or_else(|| format!("{} x{}", lab.kind.name(), lab.scale), |b| b.name().to_owned());
     let mut out = vec![(
         format!(
@@ -159,6 +181,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     if lab.overlay == Overlay::Comfort {
         out.extend(comfort(site));
     }
+    out.extend(site.live().map(|l| l.read(site.world())).into_iter().flatten().map(shocked));
     if let Some((kind, scale, [one, ten])) = lab.checked {
         let same = one.is_some() && one == ten;
         out.push((
@@ -171,7 +194,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     out.truncate(LINES - 1);
     out.push((
-        "keys: 1-6 bench, R reset, P push, B block on the head, L lightning, arrows steer, I wet rungs, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
+        "keys: 1-7 bench, R reset, P push, B block on the head, L lightning, arrows steer, I wet rungs, K supply off, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
          F3 panel"
             .to_owned(),
         Tone::Plain,

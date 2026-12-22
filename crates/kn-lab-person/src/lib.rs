@@ -1,5 +1,5 @@
 //! The person lab (`--lab person`, `person.md` §8.2; plan 1.36): the person's benches and monster scenes in the game,
-//! to watch them, to try them and to time them. Its six benches are picked with `1` to `6`.
+//! to watch them, to try them and to time them. Its seven benches are picked with `1` to `7`.
 //!
 //! - **Bench 1, balance** (`1`, where the lab opens): a worker standing to be pushed (`P`, 60 N·s at the pelvis,
 //!   PER-02's), struck on the head by a 5 kg block (`B`) or by lightning in the ground 12 m off (`L`), either of which puts them out limp, and walkers up 180 mm stairs, through mud and snow and up a 10° ramp, lap after lap.
@@ -14,6 +14,8 @@
 //!   ramp, and an operator riding a cab: their skin and core, metabolic rate, reserve and the seat's ISO 2631-1 value.
 //! - **Bench 6, the monster scenes** (`6`): `Tab` the next of P1–P5, `[` and `]` halve and double its scale, 1 to 8
 //!   times; `H` runs its determinism check (its hash after two seconds on one thread and on ten; the frame waits).
+//! - **Bench 7, live machines** (`7`): three workers take hold of machines whose insulation has failed to the casing: an earth wire that is whole, a
+//!   residual-current device, neither. The current through each, and what it does to the hand and the heart; `K` switches the supply off.
 //! - `R` builds the bench again; `V` looks through the first person's eyes (`kn-camera`'s first-person camera) and
 //!   back to the flying camera; `O` cycles the overlays (balance: each body's centre of mass and capture point on the
 //!   ground; reach: the hands' lines; comfort: physiology in the panel); `F3` hides and shows the panel.

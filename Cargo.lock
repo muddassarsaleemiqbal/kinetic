@@ -3788,6 +3788,7 @@ dependencies = [
  "kn-person-crowd",
  "kn-person-interact",
  "kn-person-motion",
+ "kn-person-physio",
  "kn-physics",
  "kn-terrain",
  "kn-terrain-contact",

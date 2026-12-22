@@ -6,6 +6,7 @@ use kn_physics::World;
 use super::heated::Heated;
 use super::{Party, Site};
 use crate::person::PersonKind;
+use crate::person::live::{Live, Saved};
 use crate::save::part::{read, write};
 use crate::save::{RoundTrip, Whole, go_on};
 
@@ -18,8 +19,9 @@ impl Party {
     pub fn save(&self) -> Result<Vec<u8>, String> {
         let tasks = (&self.walkers, &self.decks, &self.riders, &self.cabs, &self.drivers, &self.climbers);
         let heated = self.heated.as_ref().map(Heated::save).transpose()?;
+        let live = self.live.as_ref().map(Live::save).transpose()?;
         let kept = (&self.climate, &self.push, &self.near, &self.observer, &self.changes, self.changed, self.steps);
-        write(&(&self.people, tasks, kept, heated), "the people")
+        write(&(&self.people, tasks, kept, heated, live), "the people")
     }
 
     /// Reads [`Party::save`]'s bytes back, over any party: nothing of this one is left.
@@ -28,7 +30,8 @@ impl Party {
     ///
     /// Bytes that are not a party's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (people, tasks, kept, heated): (_, _, _, Option<Vec<u8>>) = read(bytes, "the people")?;
+        let (people, tasks, kept, heated, live): (_, _, _, Option<Vec<u8>>, Option<Saved>) = read(bytes, "the people")?;
+        self.live = live.as_ref().map(Live::load).transpose()?;
         self.heated = heated.as_deref().map(Heated::load).transpose()?;
         self.people = people;
         (self.walkers, self.decks, self.riders, self.cabs, self.drivers, self.climbers) = tasks;
@@ -92,7 +95,7 @@ mod tests {
     use kn_person::crowd::routes::scatter;
     use kn_person::crowd::{Crowd, LodPolicy, Route};
 
-    use crate::person::{Cab, Climber, Deck, Driver, Lane, LaneKind, Motion, Observer, Rider, Site, Walker};
+    use crate::person::{Cab, Climber, Deck, Driver, Lane, LaneKind, Live, Motion, Observer, Rider, Site, Walker};
     use crate::save::go_on;
 
     /// One at each task on one site, 20 m apart: a worker carrying a crate, a rider on a braking truck bed, a cab and
@@ -123,6 +126,13 @@ mod tests {
         site.add_driver(driver);
         let climber = Climber::new(site.world_mut(), DVec3::Z * 80.0, false, 6).unwrap();
         site.add_climber(climber);
+        lane(LaneKind::Level, 100.0).build(site.world_mut()).unwrap();
+        let mut group = 6;
+        let live = Live::new(site.world_mut(), DVec3::Z * 100.0, || {
+            group += 1;
+            group
+        });
+        site.add_live(live.unwrap());
         site
     }
 

@@ -70,6 +70,8 @@ pub(crate) enum Act {
     Wet,
     /// Bench 6's determinism check.
     Check,
+    /// Bench 7's supply switched off.
+    Off,
     /// The first person's eyes, or the flying camera.
     View,
     /// The next overlay.
@@ -80,7 +82,7 @@ pub(crate) enum Act {
 
 /// The lab's state.
 pub(crate) struct Lab {
-    /// The bench's number, 1 to 6.
+    /// The bench's number, 1 to 7.
     pub(crate) bench: u8,
     /// Bench 6's scene and scale.
     pub(crate) kind: PersonKind,
@@ -141,15 +143,10 @@ impl Lab {
         lab
     }
 
-    /// The bench on the stand, by number: 1–5 the benches, 6 the scene.
-    fn bench_of(n: u8) -> Option<PersonBench> {
-        PersonBench::ALL.get(usize::from(n.saturating_sub(1))).copied()
-    }
-
     /// Does what `act` asks; whether the bench must be built again.
     pub(crate) fn act(&mut self, act: Act) -> bool {
         let rebuild = match act {
-            Act::Bench(n) if (1..=6).contains(&n) && n != self.bench => {
+            Act::Bench(n) if (1..=7).contains(&n) && n != self.bench => {
                 self.bench = n;
                 true
             }
@@ -190,6 +187,10 @@ impl Lab {
                 self.checked = Some((self.kind, self.scale, determinism(self.kind, self.scale, CHECKED)));
                 false
             }
+            Act::Off if self.bench == 7 => {
+                self.site.switch_off();
+                false
+            }
             Act::View => {
                 self.first_person = !self.first_person;
                 self.camera = FirstPerson::new();
@@ -211,7 +212,7 @@ impl Lab {
 
     /// Builds the bench on the stand.
     pub(crate) fn build(&mut self) {
-        let built = match Self::bench_of(self.bench) {
+        let built = match PersonBench::numbered(self.bench) {
             Some(bench) => bench.build(self.wet),
             None => self.kind.build(self.scale),
         };
@@ -242,7 +243,15 @@ impl Lab {
 /// The keys, as acts.
 pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<LabRes>) {
     let lab = &mut lab.0;
-    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
+    let digits = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+    ];
     for (n, key) in (1_u8..).zip(digits) {
         if keys.just_pressed(key) {
             lab.act(Act::Bench(n));
@@ -260,6 +269,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<LabRes>) {
         (KeyCode::ArrowRight, Act::Steer(-Lab::STEER)),
         (KeyCode::KeyI, Act::Wet),
         (KeyCode::KeyH, Act::Check),
+        (KeyCode::KeyK, Act::Off),
         (KeyCode::KeyV, Act::View),
         (KeyCode::KeyO, Act::Overlay),
         (KeyCode::F3, Act::Panel),
