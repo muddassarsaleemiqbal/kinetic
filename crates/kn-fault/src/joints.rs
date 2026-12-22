@@ -53,16 +53,19 @@ impl Service for Bush {
 
 impl Inspect for Bearing {
     fn faults(&self, found: &mut Vec<Fault>) {
-        let plain = match self.stage() {
+        // Rocked, a spalling one shows its play on a dial gauge; a seized one does not turn.
+        let (plain, reading) = match self.stage() {
             BearingStage::Sound => return,
-            BearingStage::Spalling => "whines with speed and has play when rocked: fit a new bearing",
-            BearingStage::Seized => "seized and running hot: fit a new bearing",
+            BearingStage::Spalling => {
+                ("whines with speed and has play when rocked: fit a new bearing", Reading::Length(self.play()))
+            }
+            BearingStage::Seized => ("seized and running hot: fit a new bearing", Reading::Share(self.consumed())),
         };
         found.push(Fault {
             part: "bearing",
             plain,
             tools: BEARING_TOOLS,
-            reading: Reading::Share(self.consumed()),
+            reading,
             fix: Fix::Replace,
         });
     }

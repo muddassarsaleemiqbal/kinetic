@@ -12,6 +12,10 @@
 //! does, a third for each 11 K or so, and it drags more. A bearing with a sound film settles; a dry or a spalled one under load can run
 //! away, and past 180 °C, where its grease is coke and its inner ring has grown into its balls, it seizes long
 //! before its life is spent.
+//!
+//! **Its play.** From its first spall its rings are loose on their balls, by [`Bearing::play`] side to side, and the hinge
+//! is a pin with that much play ([`World::set_joint_clearance`]): what it carries drops into it, and knocks across it where
+//! the load turns over. A hinge that a drive, a stop or a spring holds has none the world can give it, and stays a hinge.
 
 use kn_math::det;
 use kn_physics::{JointFriction, JointId, JointMotion, World};
@@ -40,8 +44,9 @@ const SHAPE: [f64; 2] = [1.9, 0.4];
 const STEEL: f64 = 0.6;
 /// Steel's heat capacity a cubic metre, J/(m³ K).
 const HEAT: f64 = 7_850.0 * 465.0;
-/// The change in its friction, as a share, that its joint is told of.
+/// The change in its friction, as a share, and in its play, that its joint is told of.
 const TOLD: f64 = 0.02;
+const LOOSER: f64 = 0.05;
 
 /// A hinge's rolling bearing.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -64,6 +69,9 @@ pub struct WornBearing {
     warmer: f64,
     /// The friction its joint has been given, N·m.
     told: f64,
+    /// The play its joint has been asked to have, m, side to side.
+    #[serde(default)]
+    play: f64,
 }
 
 impl WornBearing {
@@ -80,6 +88,7 @@ impl WornBearing {
             ambient: Kelvin::STANDARD_AMBIENT,
             warmer: 0.0,
             told: 0.0,
+            play: 0.0,
         }
     }
 
@@ -140,6 +149,7 @@ impl WornBearing {
         if turned > 0.0 {
             self.bearing.turn(turned, load, self.film(), self.cleanness);
         }
+        self.loosen(world);
         let drag = self.drag(load.value());
         if (drag - self.told).abs() > TOLD * self.told {
             let friction = JointFriction { torque: NewtonMeters::new(drag), force: Newtons::new(0.0) };
@@ -155,10 +165,24 @@ impl WornBearing {
         Watts::new(heat)
     }
 
+    /// Gives its hinge the play its spalled rings have, each time it has grown by [`LOOSER`]. The world lets a pin's centre go
+    /// so far from its bush's: half of what rocks from side to side.
+    fn loosen(&mut self, world: &mut World) {
+        let play = self.bearing.play().value();
+        if play > (1.0 + LOOSER) * self.play {
+            self.play = play;
+            let _ = world.set_joint_clearance(self.joint, Meters::new(0.5 * play));
+        }
+    }
+
     /// Fits a new one in its place, well oiled and clean, and frees the hinge.
     pub fn renew(&mut self, world: &mut World) {
         self.bearing.renew();
         (self.viscosity, self.cleanness, self.warmer, self.told) = (1.0, 0.6, 0.0, 0.0);
+        if self.play > 0.0 {
+            self.play = 0.0;
+            let _ = world.set_joint_clearance(self.joint, Meters::new(0.0));
+        }
         let _ = world.set_joint_friction(self.joint, JointFriction::default());
     }
 }

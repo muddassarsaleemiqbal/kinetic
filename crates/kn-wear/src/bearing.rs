@@ -15,6 +15,10 @@ use kn_units::{Meters, NewtonMeters, Newtons};
 /// The consumed share at which the raceways begin to spall.
 const SPALLING: f64 = 0.8;
 
+/// How far a bearing whose raceways spall can be rocked, m, with its first spall and with its last
+/// (`damage-wear-wear-faults.md` §2.4's 0.1 to 0.6 mm: estimates).
+const ROCKS: [f64; 2] = [0.1e-3, 0.6e-3];
+
 /// Where a bearing's life stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BearingStage {
@@ -152,6 +156,18 @@ impl Bearing {
     #[must_use]
     pub const fn consumed(&self) -> f64 {
         self.consumed
+    }
+
+    /// How far its rings can be rocked across each other, side to side, as a dial gauge reads it: nothing to feel until it
+    /// spalls, then more as the pits run together. A seized one is as loose as it was when it stopped.
+    #[must_use]
+    pub fn play(&self) -> Meters {
+        if self.stage() == BearingStage::Sound {
+            return Meters::new(0.0);
+        }
+        let [first, last] = ROCKS;
+        let along = (det::min(self.consumed, 1.0) - SPALLING) / (1.0 - SPALLING);
+        Meters::new(first + (last - first) * along)
     }
 
     /// Where its life stands.

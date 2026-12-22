@@ -58,3 +58,34 @@ fn a_dry_bearing_runs_away_and_seizes_where_an_oiled_one_settles() {
     let (dry, seized, _) = run(0.05, 3_000.0);
     assert!(seized.is_some_and(|t| t > 5.0) && dry.temperature().value() > 453.0, "{seized:?}");
 }
+
+/// Its raceways spalling, a bearing's rings are loose: by hand, at 0.9 of its life, `0.1 + 0.5 · (0.9 − 0.8) / 0.2` = 0.35 mm
+/// from side to side, so the wheel it carries hangs 0.175 mm under its shaft, and rocked up by twice its weight it stands
+/// as far over it. A new one hangs true.
+#[test]
+fn a_spalled_bearing_rocks_and_a_new_one_does_not() {
+    let rocks = |life: f64| {
+        let mut world = World::new(Settings { step: Seconds::new(1.0 / 240.0), ..Settings::default() });
+        let hinge = wheel(&mut world);
+        let mut ball = Bearing::ball(Newtons::new(30e3), Newtons::new(1.3e3));
+        let load = Newtons::new(2.0e3);
+        ball.turn(life * ball.modified_life(load, 1.0, 0.6), load, 1.0, 0.6);
+        let mut worn = WornBearing::new(hinge, ball, Meters::new(BORE), NewtonMeters::new(200.0));
+        let body = world.bodies().last().unwrap();
+        let weight = world.mass(body).unwrap().mass.value() * 9.81;
+        [0.0, 2.0].map(|up| {
+            for _ in 0..240 {
+                let at = world.pose(body).unwrap().position;
+                world.apply_force(body, DVec3::Y * up * weight, at);
+                world.step();
+                worn.step(&mut world);
+            }
+            world.pose(body).unwrap().position.y * 1e3
+        })
+    };
+    let [down, up] = rocks(0.9);
+    println!("spalled: {down:.4} mm down, {up:.4} mm up");
+    assert!((down + 0.175).abs() < 0.01 && (up - 0.175).abs() < 0.01, "{down} {up}");
+    let [down, up] = rocks(0.0);
+    assert!(down.abs() < 0.01 && up.abs() < 0.01, "{down} {up}");
+}

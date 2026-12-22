@@ -26478,3 +26478,12 @@ uplift, no loss. At 300: 115.8, 33.6, 49.8 to 199.9 N, no loss, and 66.4 mm of u
 and the pantograph drops by itself (the catalogue's automatic dropping device).
 
 **Shown** on machines bench 2's fifth station: a 400 t express of 8.8 MW. A new line takes 270 km/h with no arcs; an old one at 10 kN, whose waves run at 348 km/h, does not.
+## 840. A spalled bearing is loose (`damage-wear-wear-faults.md` §2.4) (2026-12-22)
+
+A worn rolling bearing dragged, warmed and seized, but its rings never came loose, though the fault list said "has play when rocked".
+
+- `kn_wear::Bearing::play` is the design's 0.1 mm at the first spall to 0.6 mm at the last, side to side as a dial gauge reads it. Nothing before that: a sound bearing's own clearance is micrometres.
+- `WornBearing` gives its hinge half of that as a pin's radial play (`World::set_joint_clearance`), each time it has grown by a twentieth. By hand at nine tenths of its life: a wheel hangs 0.175 mm low and
+  rocks up to 0.175 mm high.
+- The fault list reads the play itself, not the share of life left, which no gauge shows.
+- **Left:** a hinge that is driven or stopped keeps none (the world refuses it); a slewing ring's play tips and does not slide, which a pin's play cannot say.
