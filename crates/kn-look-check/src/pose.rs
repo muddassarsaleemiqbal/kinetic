@@ -8,6 +8,9 @@ use crate::finding::Book;
 
 /// How far off a mesh may be: this, m, and this share of its distance from the camera; and in its turn, rad (0.001°).
 const OFF: (f64, f64, f64) = (5e-5, 1e-6, 1.75e-5);
+/// What single precision rounds off a place, over how far it is from the stage's anchor: for a frame after the camera is
+/// put down somewhere else, that is still where it was.
+const ROUNDS: f64 = 1.2e-7;
 
 /// A drawn mesh that is no part of another.
 type Root = (With<Mesh3d>, Without<ChildOf>);
@@ -33,7 +36,8 @@ pub(crate) fn stand(
         let (least, share, turn) = OFF;
         // A mesh with no size on an axis has no turn to read.
         let flat = want.scale.min_element() <= 0.0;
-        if off > least + share * (want.position - eye).length() || (turned > turn && !flat) {
+        let rounds = ROUNDS * seen.translation().as_dvec3().length();
+        if off > least + rounds + share * (want.position - eye).length() || (turned > turn && !flat) {
             let what = format!("{entity} is {off:.6} m and {turned:.6} rad from where it was put, {}", want.position);
             book.fault("CK-4", what);
         }

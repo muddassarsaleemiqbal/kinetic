@@ -76,13 +76,36 @@ fn round_box(core: Vec3, r: f32) -> Mesh {
         .with_inserted_indices(Indices::U32(triangles))
 }
 
-/// A triangle mesh from positions alone, with flat normals.
+/// How thin a triangle is that has no area to speak of, over its longest side squared.
+const THIN: f32 = 1e-6;
+
+/// A triangle mesh from positions alone, with flat normals; a triangle without area is left out.
 #[must_use]
 pub fn flat_mesh(positions: Vec<[f32; 3]>, triangles: Vec<u32>) -> Mesh {
+    // One without area, as at the point of a bow, faces nowhere.
+    let at = |k: u32| usize::try_from(k).ok().and_then(|k| positions.get(k)).map(|p| Vec3::from(*p));
+    let has_area = |t: &&[u32; 3]| {
+        let [Some(a), Some(b), Some(c)] = t.map(at) else { return false };
+        let longest = (b - a).length_squared().max((c - b).length_squared()).max((a - c).length_squared());
+        (b - a).cross(c - a).length() > THIN * longest
+    };
+    let triangles: Vec<u32> = triangles.as_chunks::<3>().0.iter().filter(has_area).flatten().copied().collect();
     let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
         .with_inserted_indices(Indices::U32(triangles));
     mesh.duplicate_vertices();
     mesh.compute_flat_normals();
     mesh
+}
+
+#[cfg(test)]
+mod tests {
+    use super::flat_mesh;
+
+    #[test]
+    fn a_triangle_without_area_is_not_drawn() {
+        let points = vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [2.0, 0.0, 0.0]];
+        let mesh = flat_mesh(points, vec![0, 1, 2, 0, 1, 3, 1, 1, 2]);
+        assert_eq!(mesh.count_vertices(), 3);
+    }
 }
