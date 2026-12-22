@@ -183,9 +183,11 @@ impl Hopper {
             };
             SoilKind::ALL.iter().map(|&k| part(k) * of(k)).sum()
         };
-        let friction = Radians::new(mean(&|k| repose(k, self.wet).value()));
+        // The grains' own friction: what water adds to a damp heap's angle is counted as the hold it gives them.
+        let rubs = |k: SoilKind| repose(k, self.wet).value().min(k.params().repose.value());
+        let friction = Radians::new(mean(&rubs));
         let holds = |kind: SoilKind| match kind {
-            SoilKind::Sand | SoilKind::Gravel => damp_hold(self.wet, repose(kind, self.wet)).value(),
+            SoilKind::Sand | SoilKind::Gravel => damp_hold(self.wet, Radians::new(rubs(kind))).value(),
             _ => cling(kind, self.wet).value(),
         };
         Some(Bulk {

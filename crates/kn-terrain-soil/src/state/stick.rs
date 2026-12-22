@@ -49,11 +49,24 @@ pub fn adhesion(kind: SoilKind, saturation: f64) -> Pascals {
     if saturation > 0.0 { own * stickiness(saturation) } else { own }
 }
 
-/// The angle loose `kind` lies at, at `saturation`: its own, falling toward a slurry's as a cohesive one soaks.
+/// The angle damp sand and gravel lie at, the water between their grains pulling them together, and the one they lie at with all their
+/// pores full: sand's 45° wet and 15 to 30° water filled, against 34° dry (T. J. Glover, *Pocket Ref*, 1995). A few hundredths of the pores
+/// is water enough (D. J. Hornbaker et al., "What keeps sandcastles standing?", *Nature* 387:765, 1997).
+const DAMP: f64 = 45.0 * core::f64::consts::PI / 180.0;
+const FILLED: f64 = 22.0 * core::f64::consts::PI / 180.0;
+const DAMPENS: f64 = 0.05;
+
+/// The angle loose `kind` lies at, at `saturation`: its own, falling toward a slurry's as a cohesive one soaks, or steeper for damp sand,
+/// which runs when it is full.
 #[must_use]
 pub fn repose(kind: SoilKind, saturation: f64) -> Radians {
     let soil = kind.params();
     let own = soil.repose.value();
+    if matches!(kind, SoilKind::Sand | SoilKind::Gravel) && saturation > 0.0 {
+        let damp = own + (DAMP.max(own) - own) * (saturation / DAMPENS).min(1.0);
+        let full = ((saturation - RUNS) / (1.0 - RUNS)).clamp(0.0, 1.0);
+        return Radians::new(damp + (FILLED - damp) * full);
+    }
     let runs = matches!(kind, SoilKind::Clay | SoilKind::Loam | SoilKind::Silt);
     let soaked = if runs { ((saturation - RUNS) / (1.0 - RUNS)).clamp(0.0, 1.0) } else { 0.0 };
     Radians::new(own + (RUNNING - own) * soaked)

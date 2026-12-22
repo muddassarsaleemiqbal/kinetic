@@ -177,7 +177,7 @@ fn a_blunt_bucket_pulls_harder_and_blunts_on() {
 #[test]
 fn sand_runs_out_at_its_repose_and_sticky_clay_has_to_be_shaken_out() {
     let g = 9.806_65;
-    for (kind, wet, cling) in [(SoilKind::Sand, 0.1, 0.0), (SoilKind::Clay, 0.75, 0.15 * 6e3)] {
+    for (kind, wet, cling) in [(SoilKind::Sand, 0.0, 0.0), (SoilKind::Clay, 0.75, 0.15 * 6e3)] {
         let mut w = World::new(Settings::default());
         let body = w
             .add_body(&BodyDesc::dynamic(

@@ -70,7 +70,7 @@ fn a_spade_moves_the_ground_and_loses_none_of_it() {
 }
 
 /// The sand's pit under saturated ground takes in water through its walls while the clay's and the loam's have next to none, and draws the
-/// table down beside it. Its pump, which could move 12 L/s, takes the pit down; the others find too little to draw. A save holds
+/// table down beside it. Its pump, which could move 12 L/s, takes the pit down, slower for the full sand that has run in round it; the others find too little to draw. A save holds
 /// the water under the ground and goes on the same.
 #[test]
 fn water_comes_up_in_a_pit_until_it_is_pumped() {
@@ -104,6 +104,6 @@ fn water_comes_up_in_a_pit_until_it_is_pumped() {
     assert_eq!(site.hash(), twin.hash());
     let gone = [0, 1, 2].map(|n| site.wells().unwrap().pumps()[n].gone().value());
     println!("{:?} m deep, {gone:?} m³ pumped", deep(&site));
-    assert!((0.05..0.06).contains(&gone[0]) && gone[1] + gone[2] == 0.0, "{gone:?}");
+    assert!((0.04..0.06).contains(&gone[0]) && gone[1] + gone[2] == 0.0, "{gone:?}");
     assert!(deep(&site)[0] < filled[0]);
 }

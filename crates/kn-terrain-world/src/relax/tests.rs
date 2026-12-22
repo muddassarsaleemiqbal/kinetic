@@ -8,7 +8,12 @@ use crate::world::World;
 
 /// A loose-sand dump of `cubic_meters` spread on the 4 × 4 cells at the origin (a bucket's mouth).
 fn dump(kind: SoilKind, cubic_meters: f64) -> World {
-    let mut w = World::new(MacroMap::flat(100_000, crate::strata::Strata::new(&[])));
+    dump_on(MacroMap::flat(100_000, crate::strata::Strata::new(&[])), kind, cubic_meters)
+}
+
+/// [`dump`] on `map`.
+fn dump_on(map: MacroMap, kind: SoilKind, cubic_meters: f64) -> World {
+    let mut w = World::new(map);
     // One cell's 0.015625 m² times 40 µm is 625 mm³; a unit of loose soil weighs its loose density in ticks.
     let rho = kind.params().loose_density.value();
     let units_per_cell = cubic_meters / 16.0 / 0.015625 / 40e-6;
@@ -120,6 +125,32 @@ fn a_dry_heap_slumps_to_a_slurrys_angle_once_it_is_soaked() {
     let wet = libm::atan(steepest(&w)).to_degrees();
     assert!((9.0..=12.5).contains(&wet), "{wet}");
     assert_eq!(w.total(), total);
+}
+
+/// A heap of sand damped a tenth full lies at 45° and slumps when it dries out; frozen while it was damp it stands, as wet as may be,
+/// until its top thaws, and then slumps to what the water in it has it lie at, 22° when that fills it, and
+/// 28° at the middle, where the topsoil's 0.3 m of water lies over 0.08 m of damp core.
+#[test]
+fn damp_and_frost_hold_a_heap_up() {
+    let mut w =
+        dump_on(MacroMap::flat(100_000, crate::strata::Strata::new(&[])).with_moisture(26), SoilKind::Sand, 0.3);
+    let lay = |w: &mut World, byte: u8, frozen: u32| {
+        let depths = crate::patch::Depths { frozen, ..crate::patch::Depths::default() };
+        for c in (-40..44).flat_map(|z| (-40..44).map(move |x| CellPos::new(x, z))) {
+            w.set_ground(c, byte, depths);
+        }
+    };
+    let at = |w: &World| libm::atan(steepest(w)).to_degrees();
+    let _ = settle(&mut w, 5000);
+    let damp = at(&w);
+    assert!((45.0..=48.0).contains(&damp), "{damp}");
+    lay(&mut w, 255, 100_000_000);
+    let _ = settle(&mut w, 5000);
+    assert_eq!(at(&w), damp, "frozen it stands");
+    lay(&mut w, 255, 0);
+    let _ = settle(&mut w, 20_000);
+    let soaked = at(&w);
+    assert!((22.0..=28.0).contains(&soaked), "{soaked}");
 }
 
 /// The steepest link from any cell with loose soil, as a tangent.

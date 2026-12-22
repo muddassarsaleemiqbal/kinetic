@@ -27429,3 +27429,29 @@ cohesion.
 **Left.** A tine stirs loose soil without moving it.
 
 **Test.** `a_shank_goes_through_loose_soil_and_under_it`.
+
+## 906. A blast of air seats a loose bead, and a rim that slips in it heats (`tyres.md` §3.2) (2026-12-22)
+
+**Context.** §657 left out the heat of a rim turning in its tyre, and a tyre off its bead could only be mended by hand.
+
+**Decision.** `Life::connect` puts an air line on a tyre (`kn_tyre::gas::AirLine`: what it holds and its narrowest bore, an ISO 6358 orifice to
+the tyre's own pressure). The gap a loose bead leaves closes as the air pushes the bead out, from 400 mm² at none to nothing at 1 bar, and there
+the bead goes home. So a workshop's hose, whose air the gap lets straight out, cannot seat it, and a blast tank can. The 1 bar is an estimate inside what fitters
+see. The rim's rubbing, its force times its slip in the bead, warms the rim (`RimHeat`) and the carcass by half each.
+
+**Left.** No machine carries a blast tank or an air line to its tyres yet.
+
+**Tests.** `a_blast_of_air_seats_a_bead_that_a_hose_cannot`; the rubbing's power in `a_rim_turns_in_its_loose_tyre`.
+
+## 907. Damp sand stands steeper in a heap, and frost holds a heap up (`terrain.md` §3.6, §4.3) (2026-12-22)
+
+**Context.** §728 left both: loose sand lay at its dry angle whatever its water, and a frozen spoil heap slumped as if thawed.
+
+**Decision.** Sand and gravel lie at 45° from a twentieth of their pores full to four fifths, and run down to 22° when full, the middle of the 15 to 30° of water
+filled sand (T. J. Glover, *Pocket Ref*, 1995, which has dry sand at 34° and wet at 45°). So little water is enough: D. J. Hornbaker et al. raised the angle of beads with films of
+nanometres (*Nature* 387:765, 1997). A heap frozen from its top, with any water in it, stands at 45° too, however wet it froze: its water
+is ice and does not run. It wakes when its top thaws, and slumps to what its water has it lie at. Snow keeps its own rules.
+
+**Rejected.** Letting a frozen heap stand at any angle: what a bucket drops on frozen ground is not frozen itself, and would have stood as a tower.
+
+**Test.** `damp_and_frost_hold_a_heap_up`.

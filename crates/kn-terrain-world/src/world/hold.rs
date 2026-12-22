@@ -13,6 +13,10 @@ use crate::relax::loose_units;
 /// clay's cohesion.
 const NOTICED: u8 = 8;
 
+/// The angle a heap frozen at its top stands at: a damp heap's, since its water is ice and neither runs nor lets go. (What is dumped on
+/// frozen ground slides to it as well, which it would thawed too.)
+const CRUST: f64 = 45.0 * core::f64::consts::PI / 180.0;
+
 /// The moisture byte that ground has to fall under before it is no longer full: 3 % of its pores empty, the step its faces are looked at again
 /// on.
 const FULL: u8 = 248;
@@ -85,9 +89,13 @@ impl World {
     }
 
     /// The angle that `deep` of loose soil, mostly of `kind`, lies at on `cell`: what the weather has wetted lies as flat as its water has it
-    /// ([`repose`]), the core under it at the ground's own moisture (`terrain.md` §3.6).
+    /// ([`repose`]), the core under it at the ground's own moisture (`terrain.md` §3.6). Frozen at its top with water in it, it stands as
+    /// steep as a damp one.
     #[must_use]
     pub fn lies(&self, cell: CellPos, kind: SoilKind, deep: Meters) -> Radians {
+        if kind != SoilKind::Snow && self.moisture(cell) > 0 && self.condition(cell).hard() {
+            return Radians::new(CRUST.max(kind.params().repose.value()));
+        }
         let part = |byte: u8| libm::tan(repose(kind, f64::from(byte) / 255.0).value());
         let (skin, core) = (part(self.moisture(cell)), part(self.ground.base_moisture(cell)));
         let wetted = if deep > TOPSOIL { TOPSOIL.value() / deep.value() } else { 1.0 };
@@ -125,7 +133,8 @@ impl World {
         if wetter || centimetres(was.1) != centimetres(depths) {
             self.unsettle(key);
         }
-        if wetter {
+        let hard = |d: Depths| d.frozen > 0 && d.thawed == 0;
+        if wetter || (hard(was.1) && !hard(depths)) {
             self.wake(BlockKey::of(cell));
         }
     }
