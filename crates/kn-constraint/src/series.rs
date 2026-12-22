@@ -107,8 +107,10 @@ pub(crate) struct Carried {
 /// Carries each series row's carcass deflection over a substep `h` (module documentation): by the rim point's travel
 /// less the tread's slip while the tread holds, `u₁ = u₀ + Δx + λ / c_s − d h` (`d` its own slip rate, `drift`); by the
 /// end force alone once the row, or its
-/// pair, stands on its friction ellipse and the tread slides, `u₁ = (c (u₀ + δ) − λ) / (h k + c)`.
-pub(crate) fn carry(externals: &mut [kn_articulation::ExternalEntry], carried: &[Carried], h: f64) {
+/// pair, stands on its friction ellipse and the tread slides, `u₁ = (c (u₀ + δ) − λ) / (h k + c)`. Returns the rows whose
+/// treads held.
+pub(crate) fn carry(externals: &mut [kn_articulation::ExternalEntry], carried: &[Carried], h: f64) -> Vec<usize> {
+    let mut stuck = Vec::new();
     let entry = |row: usize| carried.iter().find(|c| c.row == row);
     let cap = |externals: &[kn_articulation::ExternalEntry], row: usize| match externals.get(row).map(|e| e.kind) {
         Some(kn_articulation::ExternalKind::Series { cap, .. }) => h * kn_math::det::max(cap, 0.0),
@@ -128,10 +130,12 @@ pub(crate) fn carry(externals: &mut [kn_articulation::ExternalEntry], carried: &
             *deflection = if slides || s <= 0.0 {
                 deflected(*stiffness, *damping, *deflection + c.curve, c.end, h)
             } else {
+                stuck.push(c.row);
                 *deflection + c.travel + kn_math::det::max(*tread, 0.0) * c.end - *drift * h
             };
         }
     }
+    stuck
 }
 
 /// A carcass's deflection after a substep `h` that carried the impulse `lambda`: `u₁ = (c u₀ − λ) / (h k + c)`; 0 for

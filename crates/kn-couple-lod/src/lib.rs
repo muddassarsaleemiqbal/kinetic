@@ -10,11 +10,12 @@
 //! each 60 Hz frame boundary ([`Levels`], plan 1.37).
 //!
 //! It also compiles the far tiers' tables from each vehicle's own models at load time ([`engine_map`], [`aero_polar`],
-//! [`hull_table`]; plan 1.40), and carries a hot-spot's fatigue count across the tiers ([`TieredSpot`]).
+//! [`hull_table`]; plan 1.40), sets a far vehicle down near ([`arrive()`]), and carries a hot-spot's fatigue count across the tiers ([`TieredSpot`]).
 //!
 //! It depends on `kn-couple`, `kn-physics`, `kn-engine`, `kn-aero-surface`, `kn-hydro`, `kn-fatigue`, `kn-lod-core`,
-//! `kn-lod-manager` and `kn-lod-systems`, and no Bevy.
+//! `kn-lod-manager`, `kn-lod-mech` and `kn-lod-systems`, and no Bevy.
 
+mod arrive;
 mod compile;
 mod domain;
 mod fatigue;
@@ -23,7 +24,8 @@ mod phase;
 mod split;
 mod step;
 
-pub use compile::{EngineSweep, aero_polar, engine_map, hull_table};
+pub use arrive::{arrive, on_straight};
+pub use compile::{EngineSweep, Running, aero_polar, engine_at, engine_map, hull_table};
 pub use domain::Domain;
 pub use fatigue::TieredSpot;
 pub use levels::{Boundary, Levels, LevelsSave};

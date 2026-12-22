@@ -230,6 +230,13 @@ impl Part<'_> {
     }
 
     /// A block's rows' terms, in its order. A tied normal's compliance is relative to its diagonal (`terms_at`).
+    ///
+    /// While biased, a loop's or a ratio coupling's row that shares its block with an external row is closed where the
+    /// positions will be, `c + h J v = 0`, not in its rates alone. Left to the projection, what the free motion had opened
+    /// was taken back from bodies whose springs, clutches and tyres had been solved without it, a steady push every
+    /// substep: the wheels of an axle driven against stuck tyres kept a rate of 0.03 rad/s standing still, and their
+    /// rolling resistance pushed against that. Such a block is always solved again while relaxing, which takes the rate
+    /// back; a block of loops alone keeps its biased answer there, and its rows in their rates.
     fn block_terms(&mut self, rows: &[Row], block: &Block, h: f64, relaxing: bool) -> Vec<Terms> {
         let mut terms = if block.spans.is_empty() {
             let none = Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 };
@@ -238,9 +245,15 @@ impl Part<'_> {
             self.span_terms(rows, block, h, relaxing)
         };
         let n = block.rows.len();
+        let external = |&i: &usize| rows.get(i).is_some_and(|r| matches!(r.kind, Kind::External { .. }));
+        let closes = !relaxing && h > 0.0 && block.rows.iter().any(external);
         for ((k, &ri), t) in block.rows.iter().enumerate().zip(terms.iter_mut()) {
-            if rows.get(ri).is_some_and(is_tied) {
+            let Some(row) = rows.get(ri) else { continue };
+            if is_tied(row) {
                 t.soft *= at(&block.a, n, k, k);
+            }
+            if closes && row.kind == Kind::Equality {
+                t.r += row.c / h;
             }
         }
         terms

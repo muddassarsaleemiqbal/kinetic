@@ -1,0 +1,126 @@
+//! The car far away and come near (`docs/design/lod-systems.md` §3, LOD-16; plan 1.40): what it is to the statistical
+//! world, worked out from the car itself, and the car set down whole where its statistical twin is.
+
+use kn_couple_lod::{EngineSweep, arrive, engine_map};
+use kn_couple_traction::{Road, RoadPoint};
+use kn_lod_systems::{Archetype, Driver, Ring};
+use kn_math::DVec3;
+use kn_physics::Pose;
+use kn_tyre::size::{Designation, Generated};
+use kn_units::{
+    Amps, Coulombs, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms, Meters,
+    MetersPerSecond, MetersPerSecondSquared, Newtons, RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
+};
+
+use super::car::{Car, TYRE, dry};
+use crate::machines::specs::four_five;
+
+#[cfg(test)]
+mod tests;
+
+/// The speed its rolling resistance is read at, m/s.
+const CRUISE: f64 = 20.0;
+/// Its axles' distance, which a road's grade under it is read over, m.
+const BASE: f64 = 3.0;
+
+/// A car standing settled on a level road, for others to be set down as.
+pub struct Standing {
+    world: Vec<u8>,
+    car: Car,
+    /// Its frame over the road's point under it.
+    frame: Pose,
+}
+
+impl Car {
+    /// This car, standing settled on a level road at height 0. `None` if its world cannot be saved.
+    #[must_use]
+    pub fn standing(self) -> Option<Standing> {
+        let frame = self.motion().0;
+        let over = Pose::new(DVec3::Y * frame.position.y, frame.rotation);
+        Some(Standing { world: self.world.save().ok()?, frame: over, car: self })
+    }
+
+    /// What it is to the statistical world, driven through a six-speed box by MECH-05's 4.5 L diesel swept to its map: its
+    /// mass, its wheels' inertia and its tyres' rolling resistance its own, the rest estimates of a mid-size pickup.
+    /// `None` if the engine cannot be built.
+    #[must_use]
+    pub fn archetype(&self) -> Option<Archetype> {
+        let (mass, wheels) = self.masses();
+        let size = Generated::from(&Designation::parse(TYRE)?, None)?;
+        let load = Newtons::new(self.load() / 4.0);
+        let warm = Kelvin::new(323.15)?;
+        let rolling = size.rolling.coefficient_at(load, size.placard, MetersPerSecond::new(CRUISE), warm);
+        let speed = |rpm: f64| RadiansPerSecond::new(rpm * core::f64::consts::PI / 30.0);
+        let sweep = EngineSweep { speeds: (speed(800.0), speed(2_400.0)), at: 6, racks: 6, loads: 8, hold: (3.0, 1.0) };
+        Some(Archetype {
+            mass: Kilograms::new(mass),
+            wheels: KilogramMetersSquared::new(wheels),
+            flywheel: KilogramMetersSquared::new(1.0),
+            rolling,
+            drag_area: SquareMeters::new(1.0),
+            radius: self.vehicle.wheels.first()?.radius,
+            gears: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69].iter().map(|g| g * 3.0).collect(),
+            efficiency: 0.92,
+            engine: engine_map(&four_five(None)?, &sweep)?,
+            braking: MetersPerSecondSquared::new(6.0),
+            length: Meters::new(5.5),
+            heat_value: JoulesPerKilogram::new(42.8e6),
+            charging: Amps::new(60.0),
+            alternator: 0.55,
+            bus: Volts::new(14.0),
+            drawn: Amps::new(25.0),
+            capacity: Coulombs::from_amp_hours(70.0),
+            heating: JoulesPerKelvin::new(120e3),
+            to_coolant: 0.3,
+            cooling: (WattsPerKelvin::new(50.0), WattsPerKelvin::new(1_500.0)),
+            thermostat: Kelvin::new(363.15)?,
+            driver: Driver {
+                desired: MetersPerSecond::new(25.0),
+                headway: Seconds::new(1.5),
+                standstill: Meters::new(2.0),
+                accel: MetersPerSecondSquared::new(1.0),
+                brake: MetersPerSecondSquared::new(1.5),
+            },
+        })
+    }
+}
+
+impl Standing {
+    /// The car set down at `along` on `road`, rolling at `speed`. `None` if it cannot be.
+    #[must_use]
+    pub fn at(&self, road: &Hills, along: Meters, speed: MetersPerSecond) -> Option<Car> {
+        let mut car = self.car.over(kn_physics::World::restore(&self.world).ok()?);
+        let under = road.pose(along);
+        let radius = car.vehicle.wheels.first()?.radius;
+        arrive(&mut car.world, &car.vehicle, (under, self.frame), (speed, radius)).ok()?;
+        Some(car)
+    }
+
+    /// How far `car`'s frame is over where it would stand on `road`, m.
+    #[must_use]
+    pub fn lift(&self, car: &Car, road: &Hills) -> f64 {
+        let at = car.motion().0.position;
+        let under = road.pose(Meters::new(at.x));
+        (at - under.position).dot(under.rotation * DVec3::Y) - self.frame.position.y
+    }
+}
+
+/// A statistical route laid out straight along `+x`: the dry road it is.
+#[derive(Clone, Debug)]
+pub struct Hills(pub Ring);
+
+impl Hills {
+    /// The road's point at `along`, its `x` axis up the grade under a car there.
+    #[must_use]
+    pub fn pose(&self, along: Meters) -> Pose {
+        kn_couple_lod::on_straight(|s| self.0.height(s), along, Meters::new(BASE))
+    }
+}
+
+impl Road for Hills {
+    fn under(&self, at: DVec3) -> Option<RoadPoint> {
+        let near = kn_couple_lod::on_straight(|s| self.0.height(s), Meters::new(at.x), Meters::new(0.02));
+        let height = self.0.height(Meters::new(at.x)).value();
+        Some(dry(DVec3::new(at.x, height, at.z), near.rotation * DVec3::Y))
+    }
+}

@@ -9,7 +9,9 @@
 //! heat comes from its fuel and leaves by its cooling, and the room to the vehicle ahead caps the force before the
 //! fuel is counted. The grade is the mean over the stretch the step covers, so a long step gives the climb's work.
 
-use kn_units::{Coulombs, Kelvin, Kilograms, Meters, MetersPerSecond, NewtonMeters, Radians, RadiansPerSecond};
+use kn_units::{
+    Coulombs, Kelvin, Kilograms, Meters, MetersPerSecond, NewtonMeters, Radians, RadiansPerSecond, Seconds, Watts,
+};
 
 use super::ring::Ring;
 use super::{Archetype, StatAgent, Stranded};
@@ -26,14 +28,41 @@ pub(crate) struct Around<'a> {
     pub(crate) ambient: f64,
 }
 
-/// The agent after a step of `h` seconds, the vehicle ahead (if any) `gap` metres off at its speed.
-pub(crate) fn advance(
-    a: &StatAgent,
-    kind: &Archetype,
-    around: Around<'_>,
-    ahead: Option<(f64, f64)>,
-    h: f64,
-) -> StatAgent {
+/// What a vehicle's driver, gears, engine and brakes give it over a step.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Asked {
+    gear: u8,
+    pub(crate) ratio: f64,
+    /// Its mass with what turns in it, kg.
+    eff: f64,
+    /// What holds it back, N: grade, rolling resistance and drag; and the drag alone.
+    resist: f64,
+    pub(crate) drag: f64,
+    /// Its driven wheels' push (its brakes' pull when negative), N.
+    force: f64,
+    /// Its engine's speed, rad/s, and the current into its battery, A.
+    w: f64,
+    into: f64,
+    /// The alternator's torque on the engine, N·m.
+    shaft: f64,
+}
+
+impl Asked {
+    /// The torque on its driven wheels, N·m: its engine's push and its brakes' pull, less what turns its engine up.
+    pub(crate) fn at_wheels(&self, kind: &Archetype) -> f64 {
+        let r = kind.radius.value();
+        let rate = (self.force - self.resist) / self.eff;
+        self.force * r - kind.flywheel.value() * self.ratio * self.ratio / r * rate
+    }
+
+    /// The torque on its engine's crank, N·m: what drives its wheels and its alternator. None while it brakes.
+    pub(crate) fn at_crank(&self, kind: &Archetype) -> f64 {
+        self.force.max(0.0) * kind.radius.value() / (self.ratio * kind.efficiency) + self.shaft
+    }
+}
+
+/// What vehicle `a` gives itself over a step of `h` seconds, the vehicle ahead (if any) `gap` metres off at its speed.
+pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: Option<(f64, f64)>, h: f64) -> Asked {
     let v = a.speed.value();
     let running = a.fuel.value() > 0.0;
     let wants =
@@ -42,7 +71,8 @@ pub(crate) fn advance(
     let sin = kn_math::det::clamp(around.ring.climb(a.at.value(), run_guess) / run_guess, -0.999, 0.999);
     let cos = libm::sqrt(1.0 - sin * sin);
     let m = kind.mass.value();
-    let resist = m * G * (sin + kind.rolling * cos) + 0.5 * around.air * kind.drag_area.value() * v * v.abs();
+    let drag = 0.5 * around.air * kind.drag_area.value() * v * v.abs();
+    let resist = m * G * (sin + kind.rolling * cos) + drag;
     let r = kind.radius.value();
     let mass = |ratio: f64| m + (kind.wheels.value() + kind.flywheel.value() * ratio * ratio) / (r * r);
     let (gear, ratio) = choose(kind, v, running, |ratio| mass(ratio) * wants + resist);
@@ -52,7 +82,7 @@ pub(crate) fn advance(
     let (into, shaft) = electrics(a, kind, (running, w), h);
     let most = if running { (kind.engine.most(RadiansPerSecond::new(w)).value() - shaft).max(0.0) } else { 0.0 };
     // Never into the vehicle ahead: the force is held to what ends the step half a metre short of where it will be.
-    let room = ahead.map_or(f64::MAX, |(gap, u)| (gap + u * h - 0.5).max(0.0));
+    let room = room(ahead, h);
     let capped = eff * ((2.0 * room / h - v).max(0.0) - v) / h + resist;
     let force =
         kn_math::det::clamp(eff * wants + resist, -m * kind.braking.value(), most * ratio * kind.efficiency / r)
@@ -60,32 +90,65 @@ pub(crate) fn advance(
     // Standing with no wish to go on, its brakes hold it: its engine idles instead of pushing against a rolling
     // resistance that a still wheel does not have.
     let force = if v == 0.0 && wants <= 0.0 { resist.min(0.0) } else { force };
-    let mut v1 = (v + h * (force - resist) / eff).max(0.0);
+    Asked { gear, ratio, eff, resist, drag, force, w, into, shaft }
+}
+
+/// How far a vehicle may go in a step of `h` and still end it half a metre short of the one ahead, m.
+fn room(ahead: Option<(f64, f64)>, h: f64) -> f64 {
+    ahead.map_or(f64::MAX, |(gap, u)| (gap + u * h - 0.5).max(0.0))
+}
+
+/// Vehicle `a`'s books after a step of `h` seconds in which it gave itself `asked`: its fuel, charge, heat, engine
+/// hours and gear, where it is and how fast left as they were.
+pub(crate) fn booked(a: &StatAgent, kind: &Archetype, ambient: f64, asked: &Asked, h: f64) -> StatAgent {
+    let running = a.fuel.value() > 0.0;
+    let torque = if running { asked.at_crank(kind) } else { 0.0 };
+    let flow =
+        if running { kind.engine.fuel(RadiansPerSecond::new(asked.w), NewtonMeters::new(torque)).value() } else { 0.0 };
+    let fuel = (a.fuel.value() - flow * h).max(0.0);
+    let engine = heat(a.engine.value(), kind, kind.to_coolant * flow * kind.heat_value.value(), (ambient, h));
+    StatAgent {
+        fuel: Kilograms::new(fuel),
+        charge: Coulombs::new(a.charge.value() + asked.into * h),
+        engine: Kelvin::new(engine).unwrap_or(a.engine),
+        hours: Seconds::new(a.hours.value() + if running { h } else { 0.0 }),
+        gear: asked.gear,
+        stranded: if fuel <= 0.0 { Stranded::NoFuel } else { a.stranded },
+        ..*a
+    }
+}
+
+/// Vehicle `a` having gone `run` metres on along `ring`, now at speed `v`.
+pub(crate) fn moved(a: &StatAgent, ring: &Ring, radius: f64, (run, v): (f64, f64)) -> StatAgent {
+    let turn = libm::fmod(a.wheel.value() + run / radius, core::f64::consts::TAU);
+    StatAgent {
+        at: Meters::new(ring.wrap(a.at.value() + run)),
+        speed: MetersPerSecond::new(v),
+        odometer: Meters::new(a.odometer.value() + run),
+        wheel: Radians::new(turn),
+        ..*a
+    }
+}
+
+/// The agent after a step of `h` seconds, the vehicle ahead (if any) `gap` metres off at its speed.
+pub(crate) fn advance(
+    a: &StatAgent,
+    kind: &Archetype,
+    around: Around<'_>,
+    ahead: Option<(f64, f64)>,
+    h: f64,
+) -> StatAgent {
+    let v = a.speed.value();
+    let asked = asks(a, kind, around, ahead, h);
+    let mut v1 = (v + h * (asked.force - asked.resist) / asked.eff).max(0.0);
     let mut run = 0.5 * (v + v1) * h;
+    let room = room(ahead, h);
     if run > room {
         // Only when even full braking cannot keep the room: it stops there, its brakes taking the rest.
         run = room;
         v1 = v1.min(run / h);
     }
-    let torque = if running { force.max(0.0) * r / (ratio * kind.efficiency) + shaft } else { 0.0 };
-    let flow =
-        if running { kind.engine.fuel(RadiansPerSecond::new(w), NewtonMeters::new(torque)).value() } else { 0.0 };
-    let fuel = (a.fuel.value() - flow * h).max(0.0);
-    let engine = heat(a.engine.value(), kind, kind.to_coolant * flow * kind.heat_value.value(), (around.ambient, h));
-    let turn = libm::fmod(a.wheel.value() + run / r, core::f64::consts::TAU);
-    StatAgent {
-        at: Meters::new(around.ring.wrap(a.at.value() + run)),
-        speed: MetersPerSecond::new(v1),
-        fuel: Kilograms::new(fuel),
-        charge: Coulombs::new(a.charge.value() + into * h),
-        engine: Kelvin::new(engine).unwrap_or(a.engine),
-        odometer: Meters::new(a.odometer.value() + run),
-        hours: kn_units::Seconds::new(a.hours.value() + if running { h } else { 0.0 }),
-        wheel: Radians::new(turn),
-        gear,
-        stranded: if fuel <= 0.0 { Stranded::NoFuel } else { a.stranded },
-        ..*a
-    }
+    moved(&booked(a, kind, around.ambient, &asked, h), around.ring, kind.radius.value(), (run, v1))
 }
 
 /// The current into the battery over a step of `h` (negative when it gives) and the alternator's torque on the
@@ -99,6 +162,15 @@ fn electrics(a: &StatAgent, kind: &Archetype, (running, w): (bool, f64), h: f64)
     let given = if running { (load + into).max(0.0) } else { 0.0 };
     let power = kind.bus.value() * given / kind.alternator.max(1e-6);
     (into, if running && w > 0.0 { power / w } else { 0.0 })
+}
+
+impl Archetype {
+    /// Its engine's and coolant's temperature after `h` seconds from `t`, taking `q` from its cylinders in air at
+    /// `ambient`, by its cooling: what a near one's own engine warms too.
+    #[must_use]
+    pub fn warmed(&self, t: Kelvin, q: Watts, ambient: Kelvin, h: Seconds) -> Kelvin {
+        Kelvin::new(heat(t.value(), self, q.value(), (ambient.value(), h.value()))).unwrap_or(t)
+    }
 }
 
 /// The engine's lumped temperature after a step of `h` taking `q` watts from its fuel, in air at `ambient`: below its

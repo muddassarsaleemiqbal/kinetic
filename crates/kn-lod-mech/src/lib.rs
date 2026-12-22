@@ -1,7 +1,14 @@
 //! Mechanical level of detail (`docs/design/lod-mechanical.md`; plan 1.38): what a machine's bodies and joints become
-//! when it is far away or stands still. [`Locker`] locks its joints while nothing moves them, so that a parked or
-//! travelling machine is stepped as the few rigid parts it is, and hands each back the moment its load asks.
+//! when it is far away or stands still.
+//!
+//! - [`Locker`] locks its joints while nothing moves them, so that a parked or travelling machine is stepped as the few
+//!   rigid parts it is, and hands each back the moment its load asks.
+//! - [`ReducedTree`] stands in for a vehicle's suspension: a slide on each wheel with the linkage's own spring, damper
+//!   and mass, and the linkage put back where the wheels' travels have it when the vehicle is near again.
 
+mod linkage;
 mod lock;
+mod reduced;
 
 pub use lock::{LOCK_AFTER, LOCK_BELOW, LOCK_SHARE, Locker};
+pub use reduced::{ReduceError, ReducedTree, Vehicle, Wheel};

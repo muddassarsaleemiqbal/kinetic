@@ -13,7 +13,7 @@ use super::{Archetype, Ring, StatAgent};
 /// The master clock's ticks in a statistical step (240 Hz to 10 Hz).
 const GROUPS: u64 = 24;
 /// The master clock's rate, Hz.
-const RATE: f64 = 240.0;
+pub(super) const RATE: f64 = 240.0;
 /// The longest step a skipped vehicle's own dynamics take, s.
 const SKIP_INNER: f64 = 0.5;
 
@@ -27,6 +27,8 @@ pub struct StatWorld {
     lanes: Vec<Vec<usize>>,
     /// Each vehicle's place in its lane.
     place: Vec<usize>,
+    /// Which vehicles are near: simulated as whole vehicles by the caller, each keeping its place in its lane.
+    near: Vec<bool>,
     air: f64,
     ambient: f64,
     next: Vec<(usize, StatAgent)>,
@@ -37,7 +39,17 @@ impl StatWorld {
     #[must_use]
     pub fn new(ring: Ring, kinds: Vec<Archetype>, air: KilogramsPerCubicMeter, ambient: Kelvin) -> Self {
         let (air, ambient) = (air.value(), ambient.value());
-        Self { ring, kinds, agents: Vec::new(), lanes: Vec::new(), place: Vec::new(), air, ambient, next: Vec::new() }
+        Self {
+            ring,
+            kinds,
+            agents: Vec::new(),
+            lanes: Vec::new(),
+            place: Vec::new(),
+            near: Vec::new(),
+            air,
+            ambient,
+            next: Vec::new(),
+        }
     }
 
     /// Adds a vehicle, placed in its lane by where it is. `None` if its archetype is unknown.
@@ -55,6 +67,7 @@ impl StatWorld {
         let spot = order.partition_point(|&k| at(k) <= at(index));
         order.insert(spot, index);
         self.place.resize(self.agents.len(), 0);
+        self.near.resize(self.agents.len(), false);
         for (i, &k) in order.iter().enumerate() {
             if let Some(p) = self.place.get_mut(k) {
                 *p = i;
@@ -100,7 +113,7 @@ impl StatWorld {
         let phase = now % GROUPS;
         self.next.clear();
         for (k, a) in self.agents.iter().enumerate() {
-            if u64::from(a.id) % GROUPS == phase && now > a.last {
+            if u64::from(a.id) % GROUPS == phase && now > a.last && !self.is_near(k) {
                 let h = count(usize::try_from(now - a.last).unwrap_or(usize::MAX)) / RATE;
                 if let Some(b) = self.stepped(k, h) {
                     self.next.push((k, StatAgent { last: now, ..b }));
@@ -112,7 +125,8 @@ impl StatWorld {
 
     /// Skips every vehicle `rounds` steps of `per` master ticks each. In each step a lane is taken from its front
     /// (the vehicle with the most room ahead) back, each vehicle's own dynamics in steps of at most [`SKIP_INNER`]
-    /// seconds so it still meets each rise and fall of the road, behind its leader's path through the same step.
+    /// seconds so it still meets each rise and fall of the road, behind its leader's path through the same step. Near
+    /// vehicles are skipped as the rest are: the caller sets them down again where they then are.
     pub fn skip(&mut self, rounds: u32, per: u64) {
         let h = count(usize::try_from(per).unwrap_or(usize::MAX)) / RATE;
         let n = libm::ceil(h / SKIP_INNER).max(1.0);
@@ -144,7 +158,7 @@ impl StatWorld {
             let Some(&k) = order.get((front + len - j) % len) else { continue };
             let (Some(start), Some(ahead)) = (self.agents.get(k).copied(), Some(self.ahead(k))) else { continue };
             let Some(kind) = self.kinds.get(usize::try_from(start.archetype).unwrap_or(usize::MAX)) else { continue };
-            let around = Around { ring: &self.ring, air: self.air, ambient: self.ambient };
+            let around = self.around();
             let (mut a, mut moved) = (start, 0.0);
             path.clear();
             for i in 0..steps {
@@ -179,15 +193,36 @@ impl StatWorld {
     }
 
     /// Vehicle `k` after a step of `h` seconds, from the state before the step.
-    fn stepped(&self, k: usize, h: f64) -> Option<StatAgent> {
+    pub(super) fn stepped(&self, k: usize, h: f64) -> Option<StatAgent> {
         let a = self.agents.get(k)?;
-        let kind = self.kinds.get(usize::try_from(a.archetype).ok()?)?;
-        let around = Around { ring: &self.ring, air: self.air, ambient: self.ambient };
-        Some(advance(a, kind, around, self.ahead(k), h))
+        Some(advance(a, self.kind(a)?, self.around(), self.ahead(k), h))
+    }
+
+    /// What vehicle `a` is.
+    pub(super) fn kind(&self, a: &StatAgent) -> Option<&Archetype> {
+        self.kinds.get(usize::try_from(a.archetype).ok()?)
+    }
+
+    /// The world around its vehicles.
+    pub(super) fn around(&self) -> Around<'_> {
+        Around { ring: &self.ring, air: self.air, ambient: self.ambient }
+    }
+
+    /// Whether vehicle `k` is near ([`StatWorld::bring_near`]).
+    #[must_use]
+    pub fn is_near(&self, k: usize) -> bool {
+        self.near.get(k).copied().unwrap_or(false)
+    }
+
+    /// Sets vehicle `k`'s state and whether it is near.
+    pub(super) fn set(&mut self, k: usize, a: StatAgent, near: bool) {
+        if let (Some(slot), Some(n)) = (self.agents.get_mut(k), self.near.get_mut(k)) {
+            (*slot, *n) = (a, near);
+        }
     }
 
     /// The gap to vehicle `k`'s leader in its lane and the leader's speed, if it has one, at vehicle `k`'s time.
-    fn ahead(&self, k: usize) -> Option<(f64, f64)> {
+    pub(super) fn ahead(&self, k: usize) -> Option<(f64, f64)> {
         let a = self.agents.get(k)?;
         let lane = self.lanes.get(usize::try_from(a.lane).ok()?)?;
         if lane.len() < 2 {

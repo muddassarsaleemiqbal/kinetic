@@ -4,7 +4,7 @@
 mod engine;
 mod shape;
 
-pub use engine::{EngineSweep, engine_map};
+pub use engine::{EngineSweep, Running, engine_at, engine_map};
 pub use shape::{aero_polar, hull_table};
 
 #[cfg(test)]

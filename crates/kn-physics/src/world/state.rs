@@ -147,6 +147,9 @@ pub struct World {
     pub(crate) added: std::collections::BTreeMap<usize, kn_body::Si>,
     /// Each body's damping, in its own axes about its centre of mass (`world/damping.rs`).
     pub(crate) damping: std::collections::BTreeMap<usize, kn_body::Si>,
+    /// What bodies carry for parts taken out of the world (`world/swap.rs`).
+    #[serde(default)]
+    pub(crate) stood: std::collections::BTreeMap<usize, kn_articulation::Load>,
     /// The locked joints (`world/lock.rs`).
     #[serde(default)]
     pub(crate) locks: super::lock::Locks,
@@ -229,8 +232,8 @@ impl World {
         )?;
         write!(out, " {:?} {}", self.pushes, self.sleep_unsearched)?;
         write!(out, " {:?} {}", self.deferred_breaks, self.sleep_steps)?;
-        if !self.locks.is_empty() {
-            write!(out, " {:?}", self.locks)?;
+        if !(self.locks.is_empty() && self.stood.is_empty()) {
+            write!(out, " {:?} {:?}", self.locks, self.stood)?;
         }
         if !self.shifted.is_empty() {
             write!(out, " {:?}", self.shifted)?;

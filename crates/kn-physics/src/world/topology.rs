@@ -35,6 +35,29 @@ fn joint_position(kind: JointKind, fp: &Pose, fc: &Pose) -> JointPos {
     }
 }
 
+/// Whether a joint's two frames meet with its bodies at the poses `parent` and `child` ([`World::frames_meet`]).
+pub(super) fn meet(parent: &Pose, child: &Pose, desc: &JointDesc) -> bool {
+    const GAP: f64 = 1e-3;
+    const TURN: f64 = 1e-3;
+    let fp = parent.compose(&Pose::new(desc.anchor_parent, desc.frame_parent));
+    let fc = child.compose(&Pose::new(desc.anchor_child, desc.frame_child));
+    let (gap, axis) = (fc.position - fp.position, fp.rotation * DVec3::X);
+    let axis_turn = kn_math::rotation_vector(kn_math::DQuat::from_rotation_arc(axis, fc.rotation * DVec3::X));
+    let turn = kn_math::rotation_vector(fp.rotation.inverse() * fc.rotation);
+    match desc.kind {
+        JointKind::Ball => gap.length() <= GAP,
+        JointKind::Pin { clearance } => {
+            gap.length() <= kn_math::det::max(clearance.value(), GAP) && axis_turn.length() <= TURN
+        }
+        JointKind::Socket { clearance } => gap.length() <= kn_math::det::max(clearance.value(), GAP),
+        // A bushing's springs take any offset: joined apart, it starts loaded.
+        JointKind::Bushing(_) => true,
+        JointKind::Hinge { .. } => gap.length() <= GAP && axis_turn.length() <= TURN,
+        JointKind::Fixed => gap.length() <= GAP && turn.length() <= TURN,
+        JointKind::Slider { .. } => (gap - axis * gap.dot(axis)).length() <= GAP && turn.length() <= TURN,
+    }
+}
+
 impl World {
     /// A moving body's mass, kg (none for a static or removed body).
     pub(crate) fn link_mass(&self, body: usize) -> Option<f64> {
@@ -157,30 +180,12 @@ impl World {
 
     /// Whether a joint's two frames meet where the bodies stand: the same point (a slider's may differ along its
     /// axis) and the same axis (the same orientation for a fixed joint or a slider).
-    fn frames_meet(&self, parent: usize, child: usize, desc: &JointDesc) -> bool {
-        const GAP: f64 = 1e-3;
-        const TURN: f64 = 1e-3;
-        let fp = self.pose_of(parent).compose(&Pose::new(desc.anchor_parent, desc.frame_parent));
-        let fc = self.pose_of(child).compose(&Pose::new(desc.anchor_child, desc.frame_child));
-        let (gap, axis) = (fc.position - fp.position, fp.rotation * DVec3::X);
-        let axis_turn = kn_math::rotation_vector(kn_math::DQuat::from_rotation_arc(axis, fc.rotation * DVec3::X));
-        let turn = kn_math::rotation_vector(fp.rotation.inverse() * fc.rotation);
-        match desc.kind {
-            JointKind::Ball => gap.length() <= GAP,
-            JointKind::Pin { clearance } => {
-                gap.length() <= kn_math::det::max(clearance.value(), GAP) && axis_turn.length() <= TURN
-            }
-            JointKind::Socket { clearance } => gap.length() <= kn_math::det::max(clearance.value(), GAP),
-            // A bushing's springs take any offset: joined apart, it starts loaded.
-            JointKind::Bushing(_) => true,
-            JointKind::Hinge { .. } => gap.length() <= GAP && axis_turn.length() <= TURN,
-            JointKind::Fixed => gap.length() <= GAP && turn.length() <= TURN,
-            JointKind::Slider { .. } => (gap - axis * gap.dot(axis)).length() <= GAP && turn.length() <= TURN,
-        }
+    pub(super) fn frames_meet(&self, parent: usize, child: usize, desc: &JointDesc) -> bool {
+        meet(&self.pose_of(parent), &self.pose_of(child), desc)
     }
 
     /// Hangs the free tree `child_tree` (its root is the child body) from `parent` with joint `id`.
-    fn graft(&mut self, parent: usize, child_tree: usize, id: usize, desc: &JointDesc) -> JointPlace {
+    pub(super) fn graft(&mut self, parent: usize, child_tree: usize, id: usize, desc: &JointDesc) -> JointPlace {
         // A tree that slept as the last step was solved, moved into one that was awake: its links would read as awake
         // then, and keep the impulses solved against them as walls (`step.rs`, `forget_walls`; the round 12 review,
         // finding 5: a light box grafted from sleep under a plank left at 178 m/s). Forgotten here, as a split's are.

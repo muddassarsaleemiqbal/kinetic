@@ -146,7 +146,7 @@ impl World {
     }
 
     /// Body `i` as it stands: a link's own mass, or its rider's where it is welded into a composite link.
-    fn body_export(&self, i: usize) -> BodyExport {
+    pub(super) fn body_export(&self, i: usize) -> BodyExport {
         let pose = self.pose_of(i);
         let Some(b) = self.bodies.get(i) else {
             return BodyExport {

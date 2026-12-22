@@ -3711,6 +3711,7 @@ dependencies = [
  "kn-hydro",
  "kn-lod-core",
  "kn-lod-manager",
+ "kn-lod-mech",
  "kn-lod-systems",
  "kn-math",
  "kn-physics",
@@ -4153,6 +4154,7 @@ dependencies = [
 name = "kn-lod-mech"
 version = "0.1.0"
 dependencies = [
+ "kn-constraint",
  "kn-lod-core",
  "kn-math",
  "kn-physics",
@@ -4495,6 +4497,7 @@ dependencies = [
  "kn-implicit",
  "kn-lod-core",
  "kn-lod-manager",
+ "kn-lod-mech",
  "kn-lod-net",
  "kn-lod-systems",
  "kn-math",

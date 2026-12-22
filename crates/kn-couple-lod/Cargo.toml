@@ -15,6 +15,7 @@ kn-fatigue.workspace = true
 kn-hydro.workspace = true
 kn-lod-core.workspace = true
 kn-lod-manager.workspace = true
+kn-lod-mech.workspace = true
 kn-lod-systems.workspace = true
 kn-math.workspace = true
 kn-units.workspace = true

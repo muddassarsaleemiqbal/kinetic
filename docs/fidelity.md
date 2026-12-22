@@ -88,11 +88,11 @@ departure listed here as accepted stands until then; a gap is a bug, fixed befor
 | Weather | Synoptic lows crossing the map, radiation, wet and icy roads into tyre grip, snow into terrain, lightning into the grid | A site's rain read at one point; the sea's age by a fetch of equal energy; haze has no extinction; the warm layer deepened to 10 K for freezing rain | §368, §369, §373, §382 |
 | People on foot | 15-body person, balance, motion, reach and grip, physiology, crowds, camera | The three accepted additions above are built; the climb assist is a setting, and its default is not yet set by any game setting | §419, §461, §465, §466 |
 | Flows seen | `kn-flowview` | Electric pulses move at 0.1 m/s per ampere (at most 4 m/s), a display scale since electron drift is too slow to see: a speed the solver does not have, proposed as an accepted addition | §5 |
-| Far away is simpler | The LOD manager, exact Kron reduction, Ward equivalents, the statistical world | LOD-10's 1e-10 m³ read as "no more drift than the unreduced network"; only settled circuits demoted | §451–§456, §459 |
+| Far away is simpler | The LOD manager, exact Kron reduction, Ward equivalents, the statistical world | LOD-10's 1e-10 m³ read as "no more drift than the unreduced network"; only settled circuits demoted; a far vehicle's rubber bushes stiff and its steering held at its angle; its engine gives its coolant one share of its heat at every load | §451–§456, §459, §523, §553, §554, §555 |
 
 Not built in Phase 1, by the plan: Computers (Phase 2–3), Sound (Phase 2–4), Parts and Bodies and hulls (the
 builder, Phase 2), Moving parts drawn at tooth phase (Phase 2), the world's traffic and utilities (Phase 2–4),
-mechanical LOD's reduced trees and slower rates (1.38; its joint locking is built) and the rest of subsystem LOD (1.40).
+mechanical LOD's slower rates (1.38; its joint locking and reduced trees are built) and the rest of subsystem LOD (1.40).
 
 ### Gaps against "Never faked" or the two rules
 

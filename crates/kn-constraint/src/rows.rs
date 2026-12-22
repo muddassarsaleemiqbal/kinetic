@@ -87,7 +87,8 @@ pub(crate) enum Kind {
         /// and the free motion's end: the free motion's curvature, a move its rates never carry (`series.rs`).
         curve: f64,
         /// Where the biased pass's move left it, `c + h J v` (`Scene::move_externals`), and once the positions are
-        /// projected where they left it, read from its joints' coordinates (`Scene::measure_externals`): the position a
+        /// projected where they left it, read from its joints' coordinates (`Scene::measure_externals`) or by its bodies'
+        /// own move in the projection ([`crate::part::Part::external_moves`]): the position a
         /// spring's force is read at while relaxing; `None` until the move.
         end: Option<f64>,
         /// A bounded row held at its cap over the last substep (its load then its cap's), and so taken to be a steady
@@ -103,6 +104,9 @@ pub(crate) enum Kind {
         /// coordinates alone that bound its sides in the biased pass, so the projection of the rows it shares a block
         /// with (a coupling, a stop) moves its joints together and not across it.
         hold: bool,
+        /// Whether a series row's tread held over the move, so that its carcass bends with its sides' whole travel
+        /// (`series::carry`), the projection's part of it too (`Scene::measure_externals`).
+        stuck: bool,
     },
     /// A compliant coupling's row (`kn-articulation`, `Compliant`): `J v − target + Σ_s Γ_ts λ_s = 0`, always free,
     /// with the coupling's compliance `Γ = Y / h` over its rows (`compliance` is this row's own, `Γ_tt`; the others

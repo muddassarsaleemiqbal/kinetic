@@ -222,6 +222,7 @@ impl World {
         }
         self.payloads.remove(&i);
         self.shifted.remove(&i);
+        self.stood.remove(&i);
         self.added.remove(&i);
         self.damping.remove(&i);
         for pairs in [&mut self.jointed, &mut self.ignored, &mut self.parting] {
@@ -240,7 +241,7 @@ impl World {
     }
 
     /// Gives back joint `j`'s place, broken: whatever was coupled to it stays uncoupled.
-    fn free_joint(&mut self, j: usize) {
+    pub(super) fn free_joint(&mut self, j: usize) {
         if let Some(e) = self.joints.get_mut(j) {
             e.place = JointPlace::Broken;
             (e.parent, e.child) = (usize::MAX, usize::MAX);

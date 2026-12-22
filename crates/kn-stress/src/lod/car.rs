@@ -1,0 +1,322 @@
+//! A four-wheel-drive car on double wishbones, every link a body: at each corner a lower and an upper arm hinged to the
+//! frame, a knuckle on a ball joint at each arm's end, a rod that holds its toe, a coil-over strut from the frame to the
+//! lower arm, and a wheel on a tyre: 29 bodies, 36 joints, twelve of them closing loops.
+//!
+//! Its sizes are a mid-size pickup's (Gillespie, *Fundamentals of Vehicle Dynamics*, SAE 1992, chapter 5: ride rates
+//! of 1 to 1.5 Hz, dampers of 0.2 to 0.4 of critical), estimates for a vehicle of its kind.
+
+use kn_couple_traction::{ASPHALT_MODULUS, ASPHALT_POISSON, Road, RoadPoint, Tyre};
+use kn_lod_mech::{ReduceError, ReducedTree, Vehicle, Wheel};
+use kn_math::{DQuat, DVec3};
+use kn_physics::{
+    BodyDesc, BodyId, Compliance, Drive, JointId, JointKind, MassProperties, Material, Pose, Settings, Shape, World,
+};
+use kn_tyre::brush::Savkoor;
+use kn_tyre::patch::rolling_radius;
+use kn_tyre::size::{Designation, Generated};
+use kn_units::{
+    Joules, KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters, NewtonSecondsPerMeter,
+    NewtonsPerMeter, Pascals,
+};
+
+use crate::rig::{Rig, along, cuboid, cylinder};
+
+/// Its axles before and behind its centre, its wheels to each side, and the frame's centre over the hubs, m.
+const HALF_BASE: f64 = 1.5;
+const HALF_TRACK: f64 = 0.8;
+const OVER_HUBS: f64 = 0.3;
+/// Its frame's mass with all it carries, kg, and its inertia about its own axes, kg·m².
+const FRAME: f64 = 1_640.0;
+const INERTIA: [f64; 3] = [560.0, 2_700.0, 2_450.0];
+/// A strut's spring, N/m, how far it is pressed where the car is built, m, and its stroke either way of there.
+const SPRING: f64 = 82_000.0;
+const PRESSED: f64 = 0.078;
+const STROKE: f64 = 0.07;
+/// The tyre, and a wheel's mass, kg.
+pub(super) const TYRE: &str = "265/70R16";
+const WHEEL: f64 = 28.0;
+
+#[cfg(test)]
+pub(super) mod tests;
+
+/// A car and the world it is in.
+pub struct Car {
+    /// Its world.
+    pub world: World,
+    /// Its frame.
+    pub frame: BodyId,
+    /// Its suspension's hubs and frame, as its reduced tree is made from.
+    pub vehicle: Vehicle,
+    tyres: Vec<Tyre>,
+    reduced: Option<ReducedTree>,
+}
+
+impl Car {
+    /// The car on its wheels over the origin of a flat road, heading along `+x` at `speed`, its struts' dampers at
+    /// `damping` N·s/m. `None` if it cannot be built.
+    #[must_use]
+    pub fn new(speed: f64, damping: f64) -> Option<Self> {
+        let mut world = World::new(Settings::default());
+        let size = Generated::from(&Designation::parse(TYRE)?, None)?;
+        let hubs = size.free.value() - 0.02;
+        let mut rig = Rig::new(&mut world, 1);
+        let at = DVec3::new(0.0, hubs + OVER_HUBS, 0.0);
+        let shape = cuboid(3.6, 0.3, 0.7);
+        let mass = MassProperties {
+            mass: Kilograms::new(FRAME),
+            inertia: INERTIA.map(KilogramMetersSquared::new),
+            volume: shape.volume(),
+        };
+        let going = Going { speed, spin: speed / hubs };
+        let frame = going.part(&mut rig, shape, Pose::new(at, DQuat::IDENTITY), Some(mass))?;
+        let (mut wheels, mut joints) = (Vec::new(), Vec::new());
+        for (x, side) in [(HALF_BASE, -1.0), (HALF_BASE, 1.0), (-HALF_BASE, -1.0), (-HALF_BASE, 1.0)] {
+            let (wheel, hub) =
+                corner(&mut rig, frame, (DVec3::new(x, hubs, 0.0), side), &going, (size.free.value(), damping))?;
+            wheels.push(wheel);
+            joints.push(hub);
+        }
+        let mut tyres = Vec::new();
+        for (&wheel, &hub) in wheels.iter().zip(&joints) {
+            tyres.push(Tyre::new(&mut world, (wheel, hub), DVec3::X, size, size.placard).ok()?);
+        }
+        let rim = size.rim / 2.0;
+        let radius = rolling_radius(size.free, Meters::new(0.02), rim, size.construction);
+        let turning = joints.iter().map(|&hub| Wheel { hub, radius }).collect();
+        let vehicle = Vehicle { frame, wheels: turning, held: Vec::new() };
+        Some(Self { world, frame, vehicle, tyres, reduced: None })
+    }
+
+    /// One step on `road`, `torque` N·m driving each wheel ahead. False where a tyre's row could not be set.
+    pub fn step(&mut self, road: &impl Road, torque: f64) -> bool {
+        for &Wheel { hub, .. } in &self.vehicle.wheels {
+            let drive =
+                Drive::Torque { torque: NewtonMeters::new(-torque), damping: NewtonMeterSecondsPerRadian::new(0.0) };
+            self.world.set_joint_drive(hub, drive);
+        }
+        self.go(road)
+    }
+
+    /// One step on `road` with its wheels driven as they are. False where a tyre's row could not be set.
+    pub(super) fn go(&mut self, road: &impl Road) -> bool {
+        if let Some(r) = &self.reduced {
+            r.drive(&mut self.world);
+        }
+        let mut fine = true;
+        for t in &mut self.tyres {
+            fine &= t.prepare(&mut self.world, road);
+        }
+        self.world.step();
+        for t in &mut self.tyres {
+            t.finish(&self.world);
+        }
+        fine
+    }
+
+    /// Swaps its suspension for its reduced tree, worked out from it as it stands. Returns the kinetic energy the parts
+    /// had of their own.
+    ///
+    /// # Errors
+    ///
+    /// [`ReduceError`]; it stays as it was.
+    pub fn reduce(&mut self) -> Result<Joules, ReduceError> {
+        let mut tree = ReducedTree::of(&self.world, &self.vehicle)?;
+        let lost = tree.reduce(&mut self.world)?;
+        self.reduced = Some(tree);
+        Ok(lost)
+    }
+
+    /// Puts its suspension back. Returns the kinetic energy that took.
+    ///
+    /// # Errors
+    ///
+    /// [`ReduceError`]; it stays reduced.
+    pub fn restore(&mut self) -> Result<Joules, ReduceError> {
+        let tree = self.reduced.as_mut().ok_or(ReduceError::Not)?;
+        let lost = tree.restore(&mut self.world)?;
+        self.reduced = None;
+        Ok(lost)
+    }
+
+    /// This car in `world`, a copy of its own.
+    #[must_use]
+    pub(super) fn over(&self, world: World) -> Self {
+        let (vehicle, tyres, reduced) = (self.vehicle.clone(), self.tyres.clone(), self.reduced.clone());
+        Self { world, frame: self.frame, vehicle, tyres, reduced }
+    }
+
+    /// Its whole mass, kg, and its wheels' inertia about their axles, all of them, kg·m².
+    pub(super) fn masses(&self) -> (f64, f64) {
+        let model = self.world.export();
+        let wheels = self.wheels();
+        let turning = |b: &BodyId| model.bodies.get(b.index()).map_or(0.0, |w| w.inertia.x);
+        (model.bodies.iter().map(|b| b.mass).sum(), wheels.iter().map(turning).sum())
+    }
+
+    /// Its frame's place and velocity, and its spin.
+    #[must_use]
+    pub fn motion(&self) -> (Pose, DVec3, DVec3) {
+        let pose = self.world.pose(self.frame).unwrap_or(Pose::IDENTITY);
+        let (v, w) = self.world.velocity(self.frame).unwrap_or((DVec3::ZERO, DVec3::ZERO));
+        (pose, v, w)
+    }
+
+    /// Its wheels.
+    #[must_use]
+    pub fn wheels(&self) -> Vec<BodyId> {
+        self.tyres.iter().map(Tyre::wheel).collect()
+    }
+
+    /// The road's load on its tyres over the last step, N.
+    #[must_use]
+    pub fn load(&self) -> f64 {
+        self.tyres.iter().map(|t| t.load().value()).sum()
+    }
+}
+
+/// How the car starts: along `+x` at `speed`, m/s, its wheels turning at `spin`, rad/s.
+struct Going {
+    speed: f64,
+    spin: f64,
+}
+
+impl Going {
+    /// A steel part of the car, not turning.
+    fn part(&self, rig: &mut Rig<'_>, shape: Shape, pose: Pose, mass: Option<MassProperties>) -> Option<BodyId> {
+        self.body(rig, BodyDesc::dynamic(shape, Material::STEEL, pose), mass)
+    }
+
+    /// A wheel, rolling.
+    fn wheel(&self, rig: &mut Rig<'_>, shape: Shape, pose: Pose, mass: MassProperties) -> Option<BodyId> {
+        let mut desc = BodyDesc::dynamic(shape, Material::STEEL, pose);
+        desc.angular_velocity = DVec3::NEG_Z * self.spin;
+        self.body(rig, desc, Some(mass))
+    }
+
+    fn body(&self, rig: &mut Rig<'_>, mut desc: BodyDesc, mass: Option<MassProperties>) -> Option<BodyId> {
+        desc.velocity = DVec3::X * self.speed;
+        let desc = match mass {
+            Some(m) => desc.with_mass(m),
+            None => desc,
+        };
+        let id = rig.world.add_body(&desc).ok()?;
+        rig.world.set_group(id, 1);
+        Some(id)
+    }
+}
+
+/// One corner under the frame: its axle's middle at the hubs' height `middle`, on `side` along z. Its wheel and hub.
+fn corner(
+    rig: &mut Rig<'_>,
+    frame: BodyId,
+    (middle, side): (DVec3, f64),
+    going: &Going,
+    (r, damping): (f64, f64),
+) -> Option<(BodyId, JointId)> {
+    let p = |x: f64, y: f64, z: f64| middle + DVec3::new(x, y, side * z);
+    let between = |rig: &mut Rig<'_>, a: DVec3, b: DVec3, wide: f64| {
+        let shape = cuboid((b - a).length(), 0.03, wide);
+        going.part(rig, shape, Pose::new((a + b) * 0.5, along(b - a)), None)
+    };
+    let hinge = JointKind::Hinge { limits: None };
+    let (low_in, low_out) = (p(0.0, -0.09, 0.34), p(0.0, -0.12, 0.72));
+    let (high_in, high_out) = (p(0.0, 0.16, 0.42), p(0.0, 0.18, 0.68));
+    let lower = between(rig, low_in, low_out, 0.12)?;
+    rig.joint(hinge, frame, lower, low_in, DVec3::X)?;
+    let upper = between(rig, high_in, high_out, 0.08)?;
+    rig.joint(hinge, frame, upper, high_in, DVec3::X)?;
+    let knuckle = going.part(rig, cuboid(0.08, 0.3, 0.08), Pose::new(p(0.0, 0.03, 0.7), DQuat::IDENTITY), None)?;
+    rig.joint(JointKind::Ball, lower, knuckle, low_out, DVec3::X)?;
+    rig.joint(JointKind::Ball, knuckle, upper, high_out, DVec3::X)?;
+    // Aimed at the arms' instant centre and ended on the lines of their pivots, so that travel does not steer the wheel
+    // (Gillespie 1992, chapter 8, "ideal steering geometry").
+    let (toe_in, toe_out) = (p(-0.14, -0.0547, 0.3513), p(-0.14, -0.075, 0.714));
+    let toe = between(rig, toe_in, toe_out, 0.03)?;
+    rig.joint(JointKind::Ball, frame, toe, toe_in, DVec3::X)?;
+    rig.joint(JointKind::Ball, toe, knuckle, toe_out, DVec3::X)?;
+    strut(rig, going, (frame, lower), (p(0.0, 0.42, 0.46), p(0.0, -0.09, 0.60)), damping)?;
+    let centre = p(0.0, 0.0, HALF_TRACK);
+    let inertia = [WHEEL * r * r * 0.7, WHEEL * r * r * 0.4, WHEEL * r * r * 0.4].map(KilogramMetersSquared::new);
+    let shape = cylinder(0.6 * r, 0.2);
+    let mass = MassProperties { mass: Kilograms::new(WHEEL), inertia, volume: shape.volume() };
+    let wheel = going.wheel(rig, shape, Pose::new(centre, along(DVec3::Z)), mass)?;
+    Some((wheel, rig.joint(hinge, knuckle, wheel, centre, DVec3::Z)?))
+}
+
+/// A coil-over from `top` on the frame to `foot` on the lower arm: a tube and a rod sliding in it, the spring pressed
+/// [`PRESSED`] where it is built.
+fn strut(
+    rig: &mut Rig<'_>,
+    going: &Going,
+    (frame, arm): (BodyId, BodyId),
+    (top, foot): (DVec3, DVec3),
+    damping: f64,
+) -> Option<JointId> {
+    let long = (foot - top).length();
+    let down = (foot - top) / long;
+    let tube = going.part(rig, cylinder(0.03, 0.5 * long), Pose::new(top + down * 0.25 * long, along(down)), None)?;
+    let rod =
+        going.part(rig, cylinder(0.012, 0.55 * long), Pose::new(foot - down * 0.275 * long, along(down)), None)?;
+    rig.joint(JointKind::Ball, frame, tube, top, down)?;
+    // Its travel is counted from where its spring is free, `PRESSED` longer than here.
+    let limits = [-PRESSED - STROKE, -PRESSED + STROKE].map(Meters::new);
+    let middle = top + down * 0.5 * long;
+    let mut desc = rig.desc(JointKind::Slider { limits: Some(limits) }, tube, rod, middle, down)?;
+    desc.anchor_parent += desc.frame_parent * DVec3::X * PRESSED;
+    desc.compliance = Compliance {
+        linear_stiffness: NewtonsPerMeter::new(SPRING),
+        linear_damping: NewtonSecondsPerMeter::new(damping),
+        ..Compliance::default()
+    };
+    let slides = rig.add(tube, rod, &desc)?;
+    rig.joint(JointKind::Ball, rod, arm, foot, down)?;
+    Some(slides)
+}
+
+/// A dry road across its heading: long waves, and one bump.
+#[derive(Clone, Debug, Default)]
+pub struct Waves {
+    /// Each wave's height, m, and its length, m.
+    pub waves: Vec<[f64; 2]>,
+    /// Where a bump starts, how high it is and how long, m: one whole wave from trough to trough.
+    pub bump: Option<[f64; 3]>,
+}
+
+impl Waves {
+    /// Its height and slope at `x`.
+    fn at(&self, x: f64) -> (f64, f64) {
+        let turn = core::f64::consts::TAU;
+        let (mut y, mut slope) = self.waves.iter().fold((0.0, 0.0), |(y, slope), &[high, long]| {
+            let k = turn / long;
+            (y + high * libm::sin(k * x), slope + high * k * libm::cos(k * x))
+        });
+        if let Some([from, high, long]) = self.bump
+            && (from..from + long).contains(&x)
+        {
+            let k = turn / long;
+            y += 0.5 * high * (1.0 - libm::cos(k * (x - from)));
+            slope += 0.5 * high * k * libm::sin(k * (x - from));
+        }
+        (y, slope)
+    }
+}
+
+impl Road for Waves {
+    fn under(&self, at: DVec3) -> Option<RoadPoint> {
+        let (y, slope) = self.at(at.x);
+        Some(dry(DVec3::new(at.x, y, at.z), DVec3::new(-slope, 1.0, 0.0).normalize()))
+    }
+}
+
+/// A dry asphalt road's `point`, its normal `normal`.
+pub(super) fn dry(point: DVec3, normal: DVec3) -> RoadPoint {
+    RoadPoint {
+        point,
+        normal,
+        grip: 1.0,
+        sliding: Savkoor::DRY,
+        young: Pascals::new(ASPHALT_MODULUS),
+        poisson: ASPHALT_POISSON,
+        soil: None,
+    }
+}

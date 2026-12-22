@@ -153,6 +153,18 @@ impl Engine {
         self.spec.breathing * self.spec.geometry.swept() * self.spec.geometry.count() / (R * self.table.period)
     }
 
+    /// Puts every cylinder's walls where the coolant and the oil, at `t_coolant` and `t_oil` (K), carry off as much as
+    /// its share of `heat` (W) gives them: minutes of steady running at once.
+    pub fn soak(&mut self, heat: f64, (t_coolant, t_oil): (f64, f64)) {
+        let th = self.spec.thermal;
+        let litres = 1e3 * self.spec.geometry.swept();
+        let (gc, go) = (th.coolant * litres, th.oil * litres);
+        let each = heat / self.spec.geometry.count();
+        for c in &mut self.cylinders {
+            c.wall = (each + gc * t_coolant + go * t_oil) / (gc + go).max(1e-9);
+        }
+    }
+
     /// The oil's viscosity over its warm value at `t_oil` (K): what a placed lubrication circuit's bearings leak by.
     #[must_use]
     pub fn viscosity(&self, t_oil: f64) -> f64 {

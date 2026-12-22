@@ -44,7 +44,7 @@ impl Payload {
 
     /// Whether it is a real load: finite, a mass of zero or more, and an inertia symmetric (to rounding) and positive
     /// semidefinite.
-    fn is_valid(&self) -> bool {
+    pub(super) fn is_valid(&self) -> bool {
         let m = self.inertia;
         let cols = [m.x_axis, m.y_axis, m.z_axis];
         if !(self.mass.value().is_finite() && self.mass.value() >= 0.0 && self.centre.is_finite())

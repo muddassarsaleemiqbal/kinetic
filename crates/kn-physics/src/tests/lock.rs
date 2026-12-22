@@ -14,15 +14,15 @@ const FORCE: f64 = 4e4;
 /// A 29 t carrier with a slewing platform, a boom of five steel sections on a luffing hinge and four telescoping
 /// sliders, two stowed outriggers and a cab door, every joint held by dry friction alone; its bodies, the slew
 /// first after the carrier, and its joints, the slew first.
-struct Crane {
-    bodies: Vec<BodyId>,
+pub(super) struct Crane {
+    pub(super) bodies: Vec<BodyId>,
     sizes: Vec<DVec3>,
-    joints: Vec<JointId>,
+    pub(super) joints: Vec<JointId>,
 }
 
 impl Crane {
     /// The crane on the ground's top (`y = 0`), every body carried at `v` and turning at `spin` about the origin.
-    fn new(w: &mut World, v: DVec3, spin: DVec3) -> Self {
+    pub(super) fn new(w: &mut World, v: DVec3, spin: DVec3) -> Self {
         let mut crane = Self { bodies: Vec::new(), sizes: Vec::new(), joints: Vec::new() };
         let lean = DQuat::from_rotation_z(0.5);
         let along = lean * DVec3::X;

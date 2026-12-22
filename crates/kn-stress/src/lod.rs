@@ -5,17 +5,26 @@
 //! - **L4** ([`GridTown`]): a 5,000-bus town grid whose streets are reduced to exact equivalents while nobody is near,
 //!   with a hundred vehicles on it, woken by lightning.
 //!
-//! L1, L3 and L5 need the mechanical level of detail (plan 1.38).
+//! And the whole machine the mechanical and subsystem cases run on (`lod-mechanical.md` §9, `lod-systems.md` §6; plans
+//! 1.38, 1.40): a four-wheel-drive car on double wishbones ([`Car`]), driven as itself and as its reduced tree
+//! ([`kn_lod_mech::ReducedTree`]) over the same road, and set down from the statistical world ([`Standing`]). L1 and L3
+//! build on it.
 
 pub mod bench;
+mod car;
 mod ev;
 mod genset;
 pub mod monster;
+mod power;
 mod storm;
 mod street;
 mod town;
+mod traffic;
 
+pub use car::{Car, Waves};
+pub use power::Power;
 pub use town::{GridTown, Tiers, TownReading, TownSize};
+pub use traffic::{Hills, Standing};
 
 use crate::save::{RoundTrip, Whole, go_on};
 

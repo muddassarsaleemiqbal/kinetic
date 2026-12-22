@@ -160,8 +160,10 @@ impl Scene<'_> {
                 // substep, which a heavily damped rope's damper read as a rate of stretch and answered with up to five
                 // times its load (#104).
                 let ends = p.rope_ends(rows);
+                let places = p.external_places(rows);
                 p.project_blocks(rows, blocks, h);
                 p.rope_moves(rows, &ends);
+                p.external_moves(rows, &places);
                 p.project_contacts(rows, h);
             });
         });

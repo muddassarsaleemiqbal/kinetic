@@ -21242,3 +21242,116 @@ seats holds itself and is left out: a rim's hoop stress from it is not checked.
 0.169 on `kn-implicit`'s compliant contacts, and its rims' worst is 0.042 (0.70 to 0.80 when #107 was opened, 0.54 after §114).
 
 **Left for the speed phase.** The train's 1,728 rows on trees of 360 bodies cost it about ten times the solid train's step.
+
+## 553. A row on a body reads where the loops left that body, and a block closes its loops where it will stand (found by plan 1.38) (2026-12-22)
+
+**Context.** Comparing a parked car with its reduced tree, the whole car stood on its side springs: each tyre's carcass
+bent 1.27 mm where its patch had moved 3.2 mm. The car's wheels hang on real double wishbones, whose loops a tree cuts:
+the free motion throws the light struts a millimetre a substep, and the loops' projection takes everything back. An
+external row on joints' coordinates has read its travel after the projection since issue #114; one on a body kept
+`c + h J v`, so it held the thrown part and never the return. The error is steady, so it builds up over the steps. A tyre,
+a track or a crush zone on any looped linkage had it.
+
+**Decision, the reading.** Where the projection moved a row's bodies, its position is read again from their own places: `J`
+times what each has moved and turned since the substep's start (`Part::external_moves`). A stuck tread's carcass follows
+by the same difference. A row whose bodies no projection moved keeps its numbers to the last bit.
+
+**Decision, the closing.** The biased pass held a loop or a ratio coupling in its rates alone (`J v = 0`) and left what the
+free motion had opened to the projection, which then moved bodies whose springs and tyres had been solved without it, by
+the same push every substep. A body so pushed stands still at a steady false rate. On an axle driven against stuck tyres
+(DT-05) that rate was 0.03 rad/s, growing with the torque, and once the tyres read their true travel it pointed backward
+and turned their rolling resistance round. Where an external row shares the block, those rows now close where the
+positions will be, `c + h J v = 0`. The relaxing pass, which solves such a block again in any case, takes the rate back. A
+block with no external row is as it was, to the bit.
+
+**Rejected.** Reading the row's material point: a wheel's patch is not a point of the wheel, and a rolling tyre read its
+chord. Adding the projection's move to the free motion's and the solve's, each to first order in its own turn: 2 µm a
+substep of creep on a body that stood still. Closing every block so: right too, but a block of loops alone would need a
+solve in the relaxing pass that it now does without; left for the speed work to weigh.
+
+**Effect.** An upright on two arms pushed down 50 mm by 6 kN, its foot on two carcass springs: the springs ended the first
+second 21 mm and 17 mm from where the foot was, and the foot 23 mm too low. They now bend by what it moved, to 10 nm. The
+driven axle's wheels wind up at a steady 0.005 rad/s, their tyres' own, whatever the torque.
+
+One test passed only by the fault: §430's fingertip on a push button. Its row read 0.8 mm deeper than the finger was, the
+button came off its stop after a few steps, and the fingertip's miss was only read while the button stood on it. Read
+throughout, the fingertip lands 0.5 mm off and the push then bends the arm 5.7 mm across the cap, before the fault was
+mended as after. The test now asks for 3 mm at the landing and 6 mm in all. **Left:** a hand that holds its place under a
+press; feeding the press's load to the arm's drives as a grasp's is fed drove the finger to its 40 N cap.
+
+## 554. A vehicle far away is its frame and wheels on their linkage's own slides (plan 1.38 part 2, `lod-mechanical.md` §5) (2026-12-22)
+
+**Context.** The design's reduced tree gives each wheel one travel and one spin. It left open how a slide gets a linkage's
+force, mass and path, and how a running world takes 20 parts out and puts them back.
+
+**Decision, the exchange.** `World::swap_out` takes bodies and joints out and puts slides and loads in their place, in one
+act, with the machine's linear and angular momentum kept to 1e-12; `World::swap_back` undoes it at the poses it is given.
+What is out keeps its ids and everything about it. The frame, the wheels, their hinges and the bodies those hang from stay
+in the world, so tyres, drives and whatever watches them go on without knowing. Loads are held apart from the payloads a
+machine carries.
+
+**Decision, the reduced tree** (`kn_lod_mech::ReducedTree`). Worked out from the vehicle's own bodies and joints where it
+stands, for any suspension, with no table of kinds:
+
+- **Path.** The linkage is solved at travels along its range (Newton on its joints' rows). The slide goes up and fore and
+  aft as the hub does, but across as the contact patch does. Along the hub's own path the road's side force lifted the
+  frame differently and the car rode 2.9 mm low. The path bends where a slide goes straight, so the side force's lift
+  changes with travel; that difference goes on the slide as a force.
+- **Force.** Springs, dampers and stops by virtual work at each travel, read off a table; what another wheel's travel adds
+  (an anti-roll bar, a rigid axle) goes with it.
+- **Mass.** Each travel carries its parts' mass by their kinetic energy (Guyan 1965). Weight is not shared the same way,
+  so the difference goes on the slide as a force.
+- **Back.** The parts return where the wheels' travels then put them, moving with them.
+
+**Effect.** A 2 t four-wheel-drive car on double wishbones, 29 bodies whole and 9 reduced:
+
+| Case | Whole | Reduced | Asked |
+|---|---|---|---|
+| LOD-02, ride height | | 0.12 mm lower | 1 mm |
+| LOD-02, bounce | 1.464 Hz | 1.456 Hz (−0.6 %) | 1.5 % |
+| LOD-02, pitch | 1.728 Hz | 1.710 Hz (−1.0 %) | 1.5 % |
+| A 5 cm bump at 10 m/s: the frame's lift | 18.0 mm | 17.5 mm | |
+| LOD-03, a minute at 20 m/s, 20 s of it reduced: place | 1,199.202 m | 1,199.200 m | 0.5 % |
+| LOD-03, energy at each exchange, of 398 kJ | | 0.17 J, 0.31 J | 0.1 % |
+| LOD-03, heave and pitch on the road, RMS | | −2.4 %, −5.7 % | −30 % |
+
+The frame does not move at either exchange. LOD-05, with no change to the engine: a 40 t crane and 100 crates parked on a
+15° slope sleep a minute without moving, and woken under a 10 kN tug no joint's load is 0.1 % off (1 % asked).
+
+**Left.** Slower steps (LOD-04, LOD-06) with #40. A linkage's rubber bushes are taken stiff and a worn joint's play as
+none; a carrier does not turn as it travels (no anti-dive); steering is held at its angle while reduced; a rigid axle's
+two wheels share its mass without its cross term; the arms are not drawn while they are out.
+
+## 555. A far vehicle comes near as a whole one, its engine running (plan 1.40 part 6, `lod-systems.md` §2.1, §3.2) (2026-12-22)
+
+**Context.** LOD-13 and LOD-16 waited for a whole vehicle to swap (§554). A statistical vehicle had no way to become one,
+nor to keep its place in its lane while it was.
+
+**Decision, the vehicle.** A whole vehicle is built and settled on a level road beforehand and kept as a saved world. Coming
+near sets it down on the route as it stood, on the road's grade, already moving, each wheel turning at the speed over the
+tyre's rolling radius (`World::launch`, `kn_couple_lod::arrive`): nothing drops, and no tyre has to spin up. While it is
+near its statistical twin stays in its lane, so the car behind follows it; its driver, map and books run there and tell the
+whole vehicle its torque and drag (`StatWorld::{bring_near, drive, follow, send_far}`).
+
+**Decision, the engine.** One whose cylinders are simulated is run up beforehand on a dynamometer, at the wheels' speed and
+the load its driver asks, until its turbocharger has settled, and then fitted with its driveline turning
+(`kn_couple_lod::engine_at`). Its walls take about 15 s a time constant to warm, so they are put where long running at that
+load has them (`Engine::soak`). Without that the share of the fuel's heat its coolant takes read a third of what it is, and
+a far pickup's coolant fell 5 K behind a near one's in 90 s. That same share, measured there, is what the far one uses.
+
+**Effect.** LOD-16: a thousand cars driven ten minutes over hills, twenty of them set down, reduced for 3 s and whole for 3 s:
+1.5 mm on their springs (2 mm asked), 0.001 m/s (0.05 m/s asked), fuel within 0.12 % (1.5 % asked), no two cars closer than
+72 m. LOD-13: a 2 t pickup with 1.5 t up 4 % at 21 m/s for 90 s, its twin's engine a map, its suspension reduced, far for
+30 s and back:
+
+| | Near throughout | Far and back | Asked |
+|---|---|---|---|
+| Fuel | 0.2728 kg | 0.2713 kg (−0.6 %) | 1.5 % |
+| Coolant | 355.17 K | 354.56 K | 2 K |
+| Speed's move as its engine is fitted again | | 0.005 m/s | no spike |
+| Crank | | 197 rad/s and up | no stall |
+
+**Left.** The whole engine drives through one gear: changing it on the move waits for a gearbox in a stress scene. The far
+engine gives its coolant one share at every load. LOD-16's ten freight trains: the statistical world has road vehicles only.
+The haul is 90 s where the design says 300 s, since both are steady after 40 s. Building the vehicle on another thread is
+for the game's streaming.

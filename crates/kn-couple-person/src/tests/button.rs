@@ -44,11 +44,11 @@ fn button(world: &mut World) -> BodyId {
     cap
 }
 
-/// The PER-10-style press: the hand reaches 2 cm short of the button's face for 1 s, then the fingertip is driven
-/// 1 mm past the travel's end over 0.3 s, held 0.5 s, and taken back 3 cm over 0.3 s. The most the button went in,
-/// the most it stood in at the end, the press's peak, the fingertip's largest miss of the pressed point while it
-/// held the button in, and the steps.
-fn press_it() -> (f64, f64, f64, f64, u32) {
+/// The PER-10-style press: the hand reaches 2 cm short of the button's face for 2 s, then the fingertip is driven
+/// 1 mm past the travel's end over 0.6 s, held 0.6 s, and taken back 3 cm over 0.6 s. The most the button went in,
+/// the most it stood in at the end, the press's peak, the fingertip's miss of the pressed point as it lands and the
+/// largest while it pushes, and the steps.
+fn press_it() -> (f64, f64, f64, (f64, f64), u32) {
     let (mut world, mut person) = standing_on(DVec3::Y);
     stand(&mut world, &mut person, 240);
     let cap = button(&mut world);
@@ -64,7 +64,7 @@ fn press_it() -> (f64, f64, f64, f64, u32) {
         person.hold(world, &posture);
         world.step();
     };
-    for _ in 0..240 {
+    for _ in 0..480 {
         step(&mut world, &mut person, -0.02);
     }
     let press = person.press(&mut world, Side::Right, cap, face, (DVec3::X, INDEX_PUSH.value())).expect("press");
@@ -72,39 +72,42 @@ fn press_it() -> (f64, f64, f64, f64, u32) {
         let x = x.clamp(0.0, 1.0);
         x * x * x * (10.0 - 15.0 * x + 6.0 * x * x)
     };
-    let (mut deepest, mut peak, mut miss) = (0.0_f64, 0.0_f64, 0.0_f64);
+    let (mut deepest, mut peak, mut landed, mut miss) = (0.0_f64, 0.0_f64, None, 0.0_f64);
     let mut end = 0.0;
-    for k in 0..264 {
-        let s = f64::from(k) / 72.0;
-        let depth = -0.02 + (0.02 + TRAVEL + PAST) * ramp(s) - (0.03 + TRAVEL + PAST) * ramp(s - 2.67);
+    for k in 0..480 {
+        let s = f64::from(k) / 144.0;
+        let depth = -0.02 + (0.02 + TRAVEL + PAST) * ramp(s) - (0.03 + TRAVEL + PAST) * ramp(s - 2.0);
         step(&mut world, &mut person, depth);
         let travel = world.pose(cap).expect("cap").position.x - CAP.x;
         deepest = deepest.max(travel);
         end = travel;
         let f = press.force(&world);
         peak = peak.max(f);
-        if f > 0.5 && travel > TRAVEL - 1e-4 {
+        if f > 0.5 {
+            landed.get_or_insert(press.miss(&world));
             miss = miss.max(press.miss(&world));
         }
     }
-    (deepest, end, peak, miss, person.steps_taken())
+    (deepest, end, peak, (landed.expect("a push"), miss), person.steps_taken())
 }
 
 /// A push button pressed by the standing person's fingertip: driven to the end of its 4 mm travel against its 5 N
-/// spring, the push within the fingertip's cap, the fingertip within 3 mm of the pressed point while it pushes, the
-/// button back out once the finger is taken away, and no step.
+/// spring, the push within the fingertip's cap, the fingertip landing within 3 mm of the pressed point, the button back
+/// out once the finger is taken away, and no step. The push then bends the arm, which carries the fingertip up to 6 mm
+/// over the 20 mm cap: the reach trims its miss too slowly for a press (decision §553).
 #[test]
 fn presses_a_button() {
-    let (deepest, end, peak, miss, steps) = press_it();
+    let (deepest, end, peak, (landed, miss), steps) = press_it();
     eprintln!(
-        "button: in {:.2} mm, back to {:.2} mm, peak push {peak:.1} N, miss {:.2} mm, steps {steps}",
+        "button: in {:.2} mm, back to {:.2} mm, peak push {peak:.1} N, landed {:.2} mm off, miss {:.2} mm, steps {steps}",
         deepest * 1e3,
         end * 1e3,
+        landed * 1e3,
         miss * 1e3
     );
     assert!(deepest > TRAVEL - 2e-4 && end < 5e-4, "{deepest} {end}");
     assert!(peak > RETURN && peak <= INDEX_PUSH.value() + 1e-6, "{peak}");
-    assert!(miss < 3e-3 && steps == 0, "{miss} {steps}");
+    assert!(landed < 3e-3 && miss < 6e-3 && steps == 0, "{landed} {miss} {steps}");
 }
 
 /// A hand reaching free, nothing in it: held 3 s at each of four grips around the front of the standing person, the

@@ -41,10 +41,12 @@
 use crate::Scene;
 use crate::block::Terms;
 use crate::lone::STILL;
+use crate::part::Part;
 use crate::rows::{Kind, NO_FAST, Owner, Row, Side};
 use crate::solve::MAX_PUSH;
 use crate::view::View;
 use kn_articulation::{ExternalKind, ExternalSide, JointPlace, JointPos};
+use kn_body::Pose;
 
 impl Scene<'_> {
     /// External row `ei`'s row, its kept impulse rescaled to this substep.
@@ -74,6 +76,7 @@ impl Scene<'_> {
                 partner: e.partner,
                 coulomb: e.coulomb,
                 hold: false,
+                stuck: false,
             },
             owner: Owner::External(ei),
             c,
@@ -287,7 +290,12 @@ impl Scene<'_> {
                 }
             }
         }
-        crate::series::carry(self.externals, &carried, h);
+        let stuck = crate::series::carry(self.externals, &carried, h);
+        for row in rows.iter_mut().flatten() {
+            if let (Owner::External(ei), Kind::External { stuck: held, .. }) = (row.owner, &mut row.kind) {
+                *held = stuck.contains(&ei);
+            }
+        }
     }
 
     /// Reads each external row on joints' coordinates alone where the substep's projection left its joints (a
@@ -295,12 +303,23 @@ impl Scene<'_> {
     /// since, `start + Σ jₓ (q − q_start)`, both its carried position and the end its spring is read at while relaxing.
     /// Moved on by `h J v` alone, it missed what the projection moved its joints by: a spring across a shaft in a ratio
     /// coupling read its twist short by the coupling's share of each substep's correction, which built up over the
-    /// steps, and a stop on a coupled shaft read a gap the coupling had taken (issue #114). A row with a body's side
-    /// keeps its move: a body's travel along a row has no coordinate to read it from.
+    /// steps, and a stop on a coupled shaft read a gap the coupling had taken (issue #114). A row with a body's side has
+    /// no coordinate to read its travel from: where the loops' and couplings' projection moved its bodies, its end was
+    /// read again after it ([`Part::external_moves`]), and the difference goes to its move and, while its tread holds,
+    /// to its carcass.
     pub(crate) fn measure_externals(&mut self, rows: &mut [Vec<Row>]) {
         for row in rows.iter_mut().flatten() {
             let Owner::External(ei) = row.owner else { continue };
-            let Some(travel) = self.coordinate_travel(row) else { continue };
+            let Some(travel) = self.coordinate_travel(row) else {
+                if let (Some(e), Kind::External { end: Some(at), stuck, .. }) = (self.externals.get_mut(ei), row.kind) {
+                    let shift = at - (base(e.kind) + e.moved);
+                    e.moved += shift;
+                    if let (true, ExternalKind::Series { deflection, .. }) = (stuck, &mut e.kind) {
+                        *deflection += shift;
+                    }
+                }
+                continue;
+            };
             if let (Some(e), Kind::External { start, end, .. }) = (self.externals.get_mut(ei), &mut row.kind) {
                 let at = *start + travel;
                 e.moved = at - base(e.kind);
@@ -507,8 +526,9 @@ fn holds_in_projection(kind: ExternalKind, at: At, lambda: f64, h: f64, v: f64) 
 }
 
 /// Where an external row stands for its terms: its position with the drift, `c`; at the substep's start, `start`, and
-/// its rate then, `was`; the free motion's curvature along it, `curve` (`Scene::free_motion`); relaxing, where the biased pass's move left it, `end`; and whether a bounded or a resisting
-/// row was held at its cap over the last substep, or is new, `saturated` (`Kind::External`).
+/// its rate then, `was`; the free motion's curvature along it, `curve` (`Scene::free_motion`); relaxing, where the
+/// biased pass's move left it, `end`; and whether a bounded or a resisting row was held at its cap over the last
+/// substep, or is new, `saturated` (`Kind::External`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct At {
     pub(crate) c: f64,
@@ -552,4 +572,91 @@ fn body_travel(k: &kn_articulation::Link, j: kn_body::Sv, h: f64) -> (f64, f64, 
     let (start, free) = (k.rk.v_start.dot(j), k.v.dot(j));
     let was = if h > 0.0 { 2.0 * travel / h - free } else { start };
     (travel, was, travel - 0.5 * h * (start + free))
+}
+
+impl Part<'_> {
+    /// Where the links under each external row's bodies stand before the loops and couplings are projected, by row
+    /// (`None` for a side that is no body).
+    pub(crate) fn external_places(&mut self, rows: &[Row]) -> Vec<(usize, [Option<Pose>; 3])> {
+        let statics = self.statics;
+        let mut out = Vec::new();
+        for (i, row) in rows.iter().enumerate().filter(|(_, r)| matches!(r.kind, Kind::External { .. })) {
+            let mut poses = [None; 3];
+            for (slot, side) in poses.iter_mut().zip(&row.sides) {
+                if let Side::Body { tree, link, .. } = *side
+                    && let Some(t) = self.trees.get_mut(tree)
+                {
+                    t.fresh_path(statics, link);
+                    *slot = t.links.get(link).map(|l| l.pose);
+                }
+            }
+            if poses.iter().any(Option::is_some) {
+                out.push((i, poses));
+            }
+        }
+        out
+    }
+
+    /// Moves each row's end, and the travel its rates never carried, to where the projection left the bodies it had
+    /// placed `before` it ([`Part::external_places`]). Left out, a row held where the free motion's curvature had put its
+    /// body, though the loops then took it back: on a car whose wheels hang on double wishbones, whose light struts the
+    /// free motion throws a millimetre a substep, a parked tyre's carcass bent by 40 % of what its patch had moved, and
+    /// held the car down by a third of its side stiffness.
+    ///
+    /// A row between bodies alone, each on a tree that holds forces, is read whole from the substep's start, `J` times
+    /// what each has moved and turned since. A row on a body that stands still then reads where it stands: summed from
+    /// the free motion, the solve and the projection, each to first order in its own turn, a loop's row read 2 µm a
+    /// substep that its body never moved. A row with a joint's side adds what each body moved in the projection.
+    pub(crate) fn external_moves(&mut self, rows: &mut [Row], before: &[(usize, [Option<Pose>; 3])]) {
+        for (i, poses) in before {
+            let Some(row) = rows.get_mut(*i) else { continue };
+            let (mut shift, mut taken) = (0.0, false);
+            let (mut travel, mut whole) = (0.0, true);
+            for (side, was) in row.sides.iter().zip(poses) {
+                let (tree, link, j) = match *side {
+                    Side::Body { tree, link, j, .. } => (tree, link, j),
+                    Side::Dof { .. } => {
+                        whole = false;
+                        continue;
+                    }
+                    Side::Still => continue,
+                };
+                let (Some(was), Some(l)) = (*was, self.trees.get(tree).and_then(|t| t.links.get(link))) else {
+                    whole = false;
+                    continue;
+                };
+                if self.holds(tree) {
+                    travel += along(j, l.rk.pose_start, l.pose);
+                } else {
+                    whole = false;
+                }
+                // A body the projection left where it was moves by exactly nothing, not by rounding.
+                if l.pose != was {
+                    taken = true;
+                    shift += along(j, was, l.pose);
+                }
+            }
+            if let Kind::External { start, end: Some(end), curve, .. } = &mut row.kind
+                && taken
+            {
+                if whole {
+                    shift = *start + travel - *end;
+                }
+                *end += shift;
+                *curve += shift;
+            }
+        }
+    }
+}
+
+/// How far a link has gone along a row's direction `j` from one pose to another: `j`'s force along the way of its
+/// centre, which `j` is given about, and its moment along the turn. The turn of a wheel that rolls is so read as an arc
+/// of its tread, not as the way of one point of it.
+fn along(j: kn_body::Sv, from: Pose, to: Pose) -> f64 {
+    j.lin.dot(to.position - from.position) + j.ang.dot(turned(from, to))
+}
+
+/// The turn from one pose to another, a rotation vector in world axes.
+fn turned(from: Pose, to: Pose) -> kn_math::DVec3 {
+    kn_math::rotation_vector(to.rotation * from.rotation.inverse())
 }

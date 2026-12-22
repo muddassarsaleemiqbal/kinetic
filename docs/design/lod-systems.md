@@ -184,6 +184,9 @@ across 24 ticks of the 240 Hz clock, `~417` agents per tick = **`< 0.08 ms/frame
   to LOD3 — it stays at LOD2 or LOD4 Asleep until recovered!). All conserved quantities copy verbatim into
   `StatAgentState` and the `kn-physics`/`kn-net` handles are released.
 
+As built (decisions §555): the vehicle is a saved whole one, settled beforehand, set down rolling on the route's grade; its
+statistical twin keeps its lane, driver and books while it is near.
+
 ---
 
 ## 4. Sound and visuals hand-off (`PLAN.md` §14.1, §21, §22.1)

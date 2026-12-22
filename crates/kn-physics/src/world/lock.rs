@@ -253,6 +253,12 @@ impl World {
         lock.effort(if matches!(lock.q, JointPos::Travel(_)) { own.force.value() } else { own.torque.value() })
     }
 
+    /// A one-axis joint's drive at rest, N·m or N along its own freedom, as last set ([`World::set_joint_drive`]).
+    #[must_use]
+    pub fn joint_drive(&self, joint: JointId) -> Option<f64> {
+        self.joints.get(self.joint_at(joint)).map(|e| e.drive)
+    }
+
     /// A joint's lock, or the one it would have by `hold` where it stands.
     fn as_locked(&self, joint: JointId, hold: f64) -> Option<Lock> {
         let e = self.joints.get(self.joint_at(joint))?;

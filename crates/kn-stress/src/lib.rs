@@ -11,6 +11,7 @@
 //! - [`traction`]: the traction monster scenes (`tyres-tracks-rail.md` §6, plan 1.14), outside the core gate's scenes.
 //! - [`air_water`]: the air-and-water monster scenes AW1 to AW6 (`air-water.md` §5, plan 1.24).
 //! - [`damage`]: the damage-and-wear monster scenes DW1 to DW6 (`damage-wear.md` §5, plan 1.29).
+//! - [`lod`]: machines swapped for simpler ones and back (`lod-mechanical.md` §9, plan 1.38).
 //! - [`person`]: the person monster scenes P1 to P5 (`person.md` §5, plan 1.36).
 //! - [`shared`]: G1, the shared normal frame: every system in one world, each against its row (plan 1.41).
 //!

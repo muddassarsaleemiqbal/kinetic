@@ -13,7 +13,7 @@ mod stat;
 mod table;
 mod view;
 
-pub use stat::{Archetype, Driver, EngineMap, Ring, StatAgent, StatWorld, Stranded};
+pub use stat::{Archetype, Drawn, Driver, EngineMap, Ring, StatAgent, StatWorld, Stranded};
 pub use table::{AeroPolar, Afloat, HullSlice, HullTable};
 pub use view::{Keyframe, Pose, Track};
 

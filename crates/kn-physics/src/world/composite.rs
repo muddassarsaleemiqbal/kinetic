@@ -40,16 +40,21 @@ impl World {
         if !on {
             self.unmerged.clear();
             // A body that carries a load still rides its link (`set_body_payload`).
-            let carrying = self.payloads.keys().chain(self.shifted.keys());
+            let carrying = self.payloads.keys().chain(self.shifted.keys()).chain(self.stood.keys());
             for tree in carrying.filter_map(|&b| self.tree_of(b)).collect::<Vec<_>>() {
                 self.mark_unmerged(tree);
             }
         }
     }
 
+    /// Whether any body's link carries more than the body.
+    fn loaded(&self) -> bool {
+        !(self.payloads.is_empty() && self.shifted.is_empty() && self.stood.is_empty())
+    }
+
     /// Marks a tree to be merged before the next step.
     pub(crate) fn mark_unmerged(&mut self, tree: usize) {
-        if (self.composites || !self.payloads.is_empty() || !self.shifted.is_empty())
+        if (self.composites || self.loaded())
             && let Err(at) = self.unmerged.binary_search(&tree)
         {
             self.unmerged.insert(at, tree);
@@ -165,13 +170,13 @@ impl World {
     /// Merges each group of `tree`'s links joined to one another by welds into one composite link.
     /// A body that carries a load (`set_body_payload`) rides a link of its own, merged or not, so the link's frame is
     /// the body and its load's centre of mass and principal axes while the body's pose stays its own.
-    fn merge(&mut self, tree: usize) {
+    pub(super) fn merge(&mut self, tree: usize) {
         let welds = self.composites;
-        if !welds && self.payloads.is_empty() && self.shifted.is_empty() {
+        if !welds && !self.loaded() {
             return;
         }
         self.explode(tree);
-        let carried = carried(&self.payloads, &self.shifted);
+        let carried = carried(&self.payloads, [&self.shifted, &self.stood]);
         let (payloads, added, damping) = (carried.as_ref(), &self.added, &self.damping);
         let Some(t) = self.trees.get_mut(tree) else { return };
         // Each link's group, named by its top: the first link up its path joined by anything but a weld.
@@ -369,14 +374,17 @@ impl Group {
     }
 }
 
-/// What each body's link carries beside the body's mass at its origin, by body: its payload, and its own mass off it
-/// (`reshape.rs`).
-fn carried<'a>(payloads: &'a BTreeMap<usize, Load>, shifted: &BTreeMap<usize, Load>) -> Cow<'a, BTreeMap<usize, Load>> {
-    if shifted.is_empty() {
+/// What each body's link carries beside the body's mass at its origin, by body: its payload, its own mass off it
+/// (`reshape.rs`) and the parts taken out that it stands in for (`swap.rs`).
+fn carried<'a>(
+    payloads: &'a BTreeMap<usize, Load>,
+    others: [&BTreeMap<usize, Load>; 2],
+) -> Cow<'a, BTreeMap<usize, Load>> {
+    if others.iter().all(|o| o.is_empty()) {
         return Cow::Borrowed(payloads);
     }
     let mut all = payloads.clone();
-    for (&b, own) in shifted {
+    for (&b, own) in others.into_iter().flatten() {
         all.entry(b).and_modify(|p| *p = own.and(p)).or_insert(*own);
     }
     Cow::Owned(all)

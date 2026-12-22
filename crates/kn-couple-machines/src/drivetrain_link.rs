@@ -138,6 +138,12 @@ impl DrivelineLink {
         self.joints.get(shaft.index()).copied()
     }
 
+    /// Its rows in the world, in the order made: what is taken out of the world with it.
+    #[must_use]
+    pub fn rows(&self) -> &[ExternalRowId] {
+        &self.rows
+    }
+
     /// A row's external row in the world.
     #[must_use]
     pub fn row_of(&self, row: kn_drivetrain::RowId) -> Option<ExternalRowId> {
