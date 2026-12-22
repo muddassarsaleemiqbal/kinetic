@@ -129,8 +129,7 @@ fn nearest(kind: &Archetype, ratio: f64) -> usize {
 
 impl Power {
     /// Fits the engine `run`, run up beforehand ([`run_up`]) or taken out of a car, and its driveline to `car`, in the
-    /// gear and at the load its driver asks (`drawn`), brought to its wheels' speed. `None` if a part cannot be built or
-    /// the engine cannot give that.
+    /// gear and at the load its driver asks (`drawn`), brought to its wheels' speed. `None` if a part cannot be built.
     #[must_use]
     pub fn fit(
         car: &mut Car,
@@ -143,9 +142,8 @@ impl Power {
         let wheel = -hubs.iter().map(|&h| turning(&car.world, h).1).sum::<f64>() / 4.0;
         let gear = nearest(kind, drawn.ratio);
         let speed = (wheel * kind.gears.get(gear)?).max(IDLES);
-        if !run.brought(RadiansPerSecond::new(speed), drawn.engine, Seconds::new(SETTLES)) {
-            return None;
-        }
+        // Where its turbocharger lags what is asked now, it goes on from what it gives.
+        let heard = run.brought(RadiansPerSecond::new(speed), drawn.engine, Seconds::new(SETTLES)).value();
         let (mut joints, mut bodies) = (Vec::new(), Vec::new());
         let shafts =
             [(kind.flywheel.value(), speed), (SHAFT.0, speed), (SHAFT.0, wheel), (SHAFT.0, wheel), (SHAFT.0, wheel)];
@@ -159,7 +157,7 @@ impl Power {
         let mut line = Line::new(kind, gear);
         let link = DrivelineLink::new(&mut car.world, &mut line.parts, &joints).ok()?;
         let fuel = (agent.fuel.value(), run.engine.books.fuel);
-        let (heard, coolant) = (drawn.engine.value(), agent.engine);
+        let coolant = agent.engine;
         let change = Change::None(0.0);
         Some(Self { line, link, joints, bodies, gear, change, run, heard, coolant, fuel })
     }

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use kn_couple_lod::Running;
 use kn_lod_core::SimLod;
+use kn_lod_mech::Pace;
 use kn_lod_systems::{Archetype, Drawn, StatAgent};
 use kn_math::DVec3;
 use kn_units::{Kelvin, Kilograms, Meters, MetersPerSecond};
@@ -46,6 +47,10 @@ pub(super) struct Near {
     /// What its driver asks over the coming step, and what it did over the last: how far it went, and its speed.
     pub(super) drawn: Drawn,
     went: (f64, f64),
+    /// Its own clock: LOD1 is stepped at 60 Hz and LOD2 at 30.
+    pace: Pace,
+    /// Whether it steps now.
+    pub(super) steps: bool,
     /// Whether every tyre's rows were set and every change went through.
     pub(super) fine: bool,
 }
@@ -59,14 +64,25 @@ pub struct Jump {
     pub speed: f64,
 }
 
+/// The ticks between a tier's steps.
+fn rate(tier: SimLod) -> u32 {
+    match tier {
+        SimLod::Full => 1,
+        SimLod::Reduced => 4,
+        _ => 8,
+    }
+}
+
 impl Near {
     /// `car`, a reduced one off the pool, set down where agent `a`, number `k` of `street`, is. `None` if it cannot be.
     pub(super) fn arrive(
         (standing, mut car): (&Standing, Car),
         (street, k): (usize, usize),
         road: &Hills,
-        a: &StatAgent,
+        (id, a): (u64, &StatAgent),
     ) -> Option<Self> {
+        let mut pace = Pace::new(id, a.last);
+        pace.every(rate(SimLod::Lumped));
         standing.set_down(&mut car, road, a.at, a.speed).then(|| Self {
             street,
             k,
@@ -75,6 +91,8 @@ impl Near {
             spare: None,
             drawn: Drawn::default(),
             went: (0.0, a.speed.value()),
+            pace,
+            steps: false,
             fine: true,
         })
     }
@@ -82,6 +100,13 @@ impl Near {
     /// Takes up an engine run up for it.
     pub(super) fn take(&mut self, engine: Option<Running>) {
         self.spare = engine;
+    }
+
+    /// Whether a step falls due at tick `now`, and its world ready for it. `all` asks for one whatever its rate: before its
+    /// tier changes.
+    pub(super) fn due(&mut self, now: u64, all: bool) -> bool {
+        let h = if all { self.pace.catch_up(now) } else { self.pace.due(now) };
+        h.is_some_and(|h| self.car.world.set_step(h))
     }
 
     /// Changes it from `from` to the tier beside it, `to`; `kind` is what it is and `a` its books.
@@ -101,6 +126,7 @@ impl Near {
             (SimLod::Full, SimLod::Reduced) => self.spare = self.power.take().map(|p| p.take_out(&mut self.car)),
             _ => {}
         }
+        self.pace.every(rate(to));
         let (now, u, _) = self.car.motion();
         Jump { place: (now.position - was.position).length(), speed: (u - v).length() }
     }
@@ -131,7 +157,8 @@ impl Near {
     /// It as bytes.
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
         let power = self.power.as_ref().map(Power::save).transpose()?;
-        let kept = ((self.street, self.k), self.car.save()?, power, &self.spare, &self.drawn, self.went, self.fine);
+        let books = (&self.drawn, self.went, self.pace, self.fine);
+        let kept = ((self.street, self.k), self.car.save()?, power, &self.spare, books);
         part::write(&kept, "a near car")
     }
 
@@ -141,13 +168,14 @@ impl Near {
         standing: &Standing,
         kind: impl Fn(usize, usize) -> Option<&'a Archetype>,
     ) -> Result<Self, String> {
-        type Kept = ((usize, usize), Vec<u8>, Option<Vec<u8>>, Option<Running>, Drawn, (f64, f64), bool);
-        let ((street, k), body, power, spare, drawn, went, fine): Kept = part::read(bytes, "a near car")?;
+        type Books = (Drawn, (f64, f64), Pace, bool);
+        type Kept = ((usize, usize), Vec<u8>, Option<Vec<u8>>, Option<Running>, Books);
+        let ((street, k), body, power, spare, (drawn, went, pace, fine)): Kept = part::read(bytes, "a near car")?;
         let mut car = standing.car().ok_or("no car to read a near one over")?;
         car.read_back(&body)?;
         let kind = kind(street, k).ok_or("the save has a car this town has not")?;
         let power = power.map(|p| Power::read(kind, &p)).transpose()?;
-        Ok(Self { street, k, car, power, spare, drawn, went, fine })
+        Ok(Self { street, k, car, power, spare, drawn, went, pace, steps: false, fine })
     }
 
     /// Its crank's speed, rad/s, where its engine runs.

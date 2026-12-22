@@ -25,7 +25,7 @@ mod compile;
 mod swap;
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, JointId, Pose, SwapError, Swapped};
+use kn_physics::{BodyId, ExternalRowId, JointError, JointId, Pose, SwapError, Swapped};
 use kn_units::Meters;
 
 use crate::linkage::Linkage;
@@ -61,6 +61,8 @@ pub enum ReduceError {
     Not,
     /// The world refused the exchange.
     Swap(SwapError),
+    /// The world refused a slide's spring.
+    Spring(JointError),
 }
 
 /// One wheel's travel.
@@ -114,6 +116,11 @@ impl Table {
         self.values.last().copied().unwrap_or(0.0)
     }
 
+    /// How fast it falls about `x`, over a point's spacing either side.
+    fn fall(&self, x: f64) -> f64 {
+        (self.at(x - self.step) - self.at(x + self.step)) / (2.0 * self.step)
+    }
+
     /// Its last point.
     fn end(&self) -> f64 {
         self.values.iter().skip(1).fold(self.first, |x, _| x + self.step)
@@ -155,6 +162,8 @@ pub struct ReducedTree {
 struct Out {
     swapped: Swapped,
     slides: Vec<JointId>,
+    /// Each slide's spring: its row, and the stiffness it is set to now.
+    springs: Vec<(ExternalRowId, f64)>,
     stood: Vec<Vec<Pose>>,
 }
 

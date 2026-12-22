@@ -21351,12 +21351,12 @@ a far pickup's coolant fell 5 K behind a near one's in 90 s. That same share, me
 | Speed's move as its engine is fitted again | | 0.005 m/s | no spike |
 | Crank | | 197 rad/s and up | no stall |
 
-**Left.** The whole engine drives through one gear (§540 gives it a clutch and a box). The far
-engine gives its coolant one share at every load. LOD-16's ten freight trains: the statistical world has road vehicles only.
-The haul is 90 s where the design says 300 s, since both are steady after 40 s. Building the vehicle on another thread is
-for the game's streaming.
+**Left.** The whole engine drives through one gear (§544 gives it a clutch and a box). The far engine gives its coolant
+one share at every load. LOD-16's ten freight trains: the statistical world has road vehicles only. The haul is 90 s
+where the design says 300 s, since both are steady after 40 s. Building the vehicle on another thread is for the game's
+streaming.
 
-## 540. L1, the living town (plan 1.41, `lod.md` §5.1) (2026-12-22)
+## 544. L1, the living town (plan 1.41, `lod.md` §5.1) (2026-12-22)
 
 **Context.** L1 asks for a thousand vehicles in a town of 4 km by 4 km, ten thousand on the roads beyond it and a player
 driving through at 40 m/s, every tier changing all the time with no hitch. It gives 20 cars at LOD0, 180 at LOD1 and 800
@@ -21376,8 +21376,7 @@ rule the game does not have.
 same behind its engine's map; LOD2 its reduced tree. Each is a world of its own stepped as a task, as the fleet's islands
 are; its driver keeps it clear of the car ahead through its twin in the lane, near or far. Cars are built, and engines run
 up, off the simulation's threads and taken up 12 ticks after they were asked for; a promotion then only sets the car down
-or fits the engine, brought to the wheels' speed in half a second of running. LOD1 steps at 240 Hz until islands have
-rates of their own (#40).
+or fits the engine, brought to the wheels' speed in half a second of running. LOD1 steps at 60 Hz and LOD2 at 30 (§545).
 
 **Decision, its clutch and gears.** The near engine now drives through a dry clutch and a synchromesh box. Its driver takes the
 gear the statistical one picks, keeps each at least 1.5 s, and gives the torque asked at its own ratio: the clutch opens,
@@ -21394,3 +21393,43 @@ between 60 and 251 rad/s and loses 0.3 to 0.5 m/s at each change, as a real one 
 **Left.** The budgets (0.45 ms and 5.8 ms a frame) wait for the speed phase: on the cloud machine, busy, ×1 takes some 160 ms.
 Trains and ships: the statistical world has road vehicles only. The town's grid is L4's; L5 joins them. Cars keep their
 lanes and do not turn off.
+
+## 545. A far machine is stepped at 60 or 30 Hz in a world of its own (plan 1.38 part 3, `lod-mechanical.md` §7, LOD-04) (2026-12-22)
+
+**Context.** The design steps LOD1 at 60 Hz and LOD2 at 30, islands of one world each at their own rate, which waits for
+#40. But a machine apart is a world of its own already, as the fleet's islands are (§57) and the living town's cars
+(§544), and a world has one step.
+
+**Decision, the rate.** `World::set_step` changes a world's step between steps, its kept impulses scaled as the forces
+they were. `kn_lod_mech::Pace` is a machine's clock: its steps fall on every fourth or eighth tick by its id, so a
+crowd's are spread evenly, and before its tier changes or anything meets it one step of just the ticks it is behind
+brings it up to the master clock.
+
+**Decision, a meeting.** `guards_meet` says when two machines' boxes, each grown by eight ticks of its fastest point and
+2 m, overlap. The slower is then brought up, put whole and into the other's world (`World::absorb`), its count of steps
+made the other's (`World::recount`). The design's guard, as it is.
+
+**Decision, a reduced wheel's spring is a row.** At 30 Hz the reduced car stood 9 mm too high rolling and 5 mm too low
+parked, and at 60 Hz 2 mm off. Its slides' springs were their joints' own compliance, which the free motion carries: a
+wheel weighs 50 kg, and flung by its spring for a thirtieth of a second it is centimetres off before the road holds it,
+the spring's force falling all the way. The error goes with the step squared. The springs are now rows of the solver,
+solved with the tyres, at the linkage's own stiffness where the wheel is, and at their mean over the step so that they
+take no energy from the ride (§513).
+
+**Effect.** The reduced car stands within 0.01 mm of the same height at 240 Hz and at 30, and against the whole car it
+is 0.06 mm off where it was 0.12; bounce is 0.5 % and pitch 0.9 % low (0.6 % and 1.0 %), and the 5 cm bump lifts it 18.0
+mm as it does the whole one (17.5 mm). Twenty seconds over LOD-03's road at 20 m/s:
+
+| | Whole, 240 Hz | Whole, 60 Hz | Reduced, 30 Hz |
+|---|---|---|---|
+| Heave, RMS | 0.132 m/s | −4 % | 0 % |
+| Pitch, RMS | 0.109 rad/s | −13 % | −4 % |
+
+LOD-04: a 5 t car at 25 m/s into the back of a 2 t one at 15 m/s, stepped reduced at 30 Hz until their guards met: the
+blow falls on the same tick as with both whole at 240 Hz throughout, and half a second on both go within 0.001 % of as
+fast (1 % asked). Two boxes in free flight met so part as they would have, to 1e-9 m/s, their momentum to 1e-10 of
+itself. The living town's cars change tiers with nothing moved, as before, and it takes half the time.
+
+**Left.** LOD-06 is L2's. A whole car at 60 Hz stands 1.5 mm low for the same reason, its springs in its struts.
+Machines in one world still step together (#40). Nothing draws a car between its steps yet (`view/track.rs` is ready
+to).

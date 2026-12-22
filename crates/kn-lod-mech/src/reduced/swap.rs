@@ -2,15 +2,20 @@
 
 use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{
-    Compliance, Drive, JointDesc, JointId, JointKind, JointMotion, Payload, Placed, Pose, StandIn, World,
+    ExternalKind, JointDesc, JointId, JointKind, JointMotion, Payload, Placed, Pose, RowSide, StandIn, World,
 };
-use kn_units::{Joules, Kilograms, Meters, NewtonSecondsPerMeter, Newtons, NewtonsPerMeter};
+use kn_units::{Joules, Kilograms, Meters};
 
 use super::{Group, Out, ReduceError, ReducedTree, Strut};
 use crate::linkage::Twist;
 
 /// The least a slide's force changes by, as a share of its spring's over a centimetre: less than this wakes nothing.
 const FELT: f64 = 1e-3;
+/// The softest a slide's spring is set, as a share of where the vehicle stood: a linkage that softens with travel is still
+/// held by a spring.
+const SOFTEST: f64 = 0.01;
+/// The most a slide's spring gives, N: past any vehicle's.
+const MOST: f64 = 1e9;
 
 impl ReducedTree {
     /// Puts the reduced tree in the vehicle's place: its linkages' parts out of the world, a slide on each wheel. Returns
@@ -42,30 +47,49 @@ impl ReducedTree {
         loads.push((self.frame, self.frame_load(&stood)));
         let (swapped, slides) = world.swap_out(&self.spared(), &loads, &stands).map_err(ReduceError::Swap)?;
         let lost = swapped.energy();
-        self.out = Some(Out { swapped, slides, stood });
+        self.out = Some(Out { swapped, slides, springs: Vec::new(), stood });
+        self.springs(world)?;
         self.drive(world);
         Ok(lost)
     }
 
-    /// Sets the forces of its slides past their springs' straight lines, for the coming step: call it before each step
-    /// while the vehicle is reduced.
-    pub fn drive(&self, world: &mut World) {
-        let (Some(out), Some(frame)) = (&self.out, world.pose(self.frame)) else { return };
+    /// Puts a spring on each slide.
+    fn springs(&mut self, world: &mut World) -> Result<(), ReduceError> {
+        let Some(out) = &mut self.out else { return Err(ReduceError::Not) };
+        for (s, &slide) in self.struts.iter().zip(&out.slides) {
+            let side = RowSide::Joint { joint: slide, j: DVec3::X };
+            let row = world.add_external_row(&[side], s.spring(s.stiffness, 0.0)).map_err(ReduceError::Spring)?;
+            // It swings as slowly as the vehicle rides, which the steps resolve: it takes no energy of its own.
+            world.average_external_row(row, true);
+            out.springs.push((row, s.stiffness));
+        }
+        Ok(())
+    }
+
+    /// Sets its slides' springs for the coming step, to the linkages' own force and stiffness where the wheels' travels
+    /// have them: call it before each step while the vehicle is reduced.
+    ///
+    /// They are rows of the solver's and not the slides' own compliance, so that they are solved with the tyres the
+    /// wheels stand on: a wheel weighs little, and stepped freely under its spring for a thirtieth of a second it is
+    /// centimetres off before the road holds it, the spring's force with it.
+    pub fn drive(&mut self, world: &mut World) {
+        let (Some(out), Some(frame)) = (&mut self.out, world.pose(self.frame)) else { return };
         let pull = frame.rotation.inverse() * world.settings().gravity;
         let moves: Vec<(f64, f64)> = self.struts.iter().zip(&out.slides).map(|(s, &j)| s.travel(world, j)).collect();
-        for (i, (s, &slide)) in self.struts.iter().zip(&out.slides).enumerate() {
+        for (i, (s, (row, set))) in self.struts.iter().zip(&mut out.springs).enumerate() {
             let (z, _) = moves.get(i).copied().unwrap_or((s.free, 0.0));
-            let mut force = s.push.at(z) - s.stiffness * (s.free - z) + s.lean.dot(pull);
+            let mut force = s.push.at(z) + s.lean.dot(pull);
             for t in self.ties.iter().filter(|t| t.on == i) {
                 let (z, rate) = moves.get(t.by).copied().unwrap_or((t.from, 0.0));
                 force -= t.stiffness * (z - t.from) + t.damping * rate;
             }
             force += s.side(world, &frame) * s.bend.at(z);
+            let stiffness = kn_math::det::max(s.push.fall(z), SOFTEST * s.stiffness);
             let least = FELT * 0.01 * s.stiffness;
-            let was = world.joint_drive(slide).unwrap_or(0.0);
-            if (force - was).abs() > least {
-                let drive = Drive::Force { force: Newtons::new(force), damping: NewtonSecondsPerMeter::new(0.0) };
-                world.set_joint_drive(slide, drive);
+            let was = world.external_row_position(*row).map_or(0.0, |x| -*set * x);
+            if (force - was).abs() > least || (stiffness - *set).abs() > FELT * s.stiffness {
+                *set = stiffness;
+                world.set_external_row(*row, s.spring(stiffness, force));
             }
         }
     }
@@ -94,11 +118,15 @@ impl ReducedTree {
                 placed.push(Placed { body, pose, velocity, spin: turn + frame.rotation * v.turn });
             }
         }
-        let Some(out) = self.out.take() else { return Err(ReduceError::Not) };
+        let Some(mut out) = self.out.take() else { return Err(ReduceError::Not) };
+        for (row, _) in out.springs.drain(..) {
+            world.remove_external_row(row);
+        }
         match world.swap_back(out.swapped, &placed) {
             Ok(lost) => Ok(lost),
             Err((why, swapped)) => {
                 self.out = Some(Out { swapped, ..out });
+                self.springs(world)?;
                 Err(ReduceError::Swap(why))
             }
         }
@@ -149,11 +177,13 @@ impl Strut {
         desc.anchor_parent = point - self.axis * (point.dot(self.reads) - self.free);
         desc.frame_parent = along;
         desc.frame_child = (carrier.rotation.inverse() * along).normalize();
-        desc.with_compliance(Compliance {
-            linear_stiffness: NewtonsPerMeter::new(self.stiffness),
-            linear_damping: NewtonSecondsPerMeter::new(self.damping),
-            ..Compliance::default()
-        })
+        desc
+    }
+
+    /// Its spring and damper as a row on its slide, pushing `force` where the slide is now.
+    fn spring(&self, stiffness: f64, force: f64) -> ExternalKind {
+        let (least, most) = (-MOST, MOST);
+        ExternalKind::Compliant { stiffness, damping: self.damping, position: -force / stiffness, least, most }
     }
 
     /// How hard its wheel pushed it across the vehicle over the last step, N, by its hinge's load along its axle, which

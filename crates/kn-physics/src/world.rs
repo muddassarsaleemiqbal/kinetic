@@ -36,6 +36,7 @@ mod loosened;
 mod mounted;
 mod now;
 mod overlap;
+mod pace;
 mod parting;
 mod payload;
 mod pool;

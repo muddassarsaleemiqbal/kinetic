@@ -3,8 +3,8 @@
 //! level-of-detail manager decides, sixty times a second, which cars are what:
 //!
 //! - **LOD0** within 30 m: the whole car, its engine cylinder by cylinder behind its clutch and box ([`super::Power`]).
-//! - **LOD1** within 70 m: the whole car behind its engine's map.
-//! - **LOD2** within 320 m: its reduced tree behind its engine's map.
+//! - **LOD1** within 70 m: the whole car behind its engine's map, at 60 Hz.
+//! - **LOD2** within 320 m: its reduced tree behind its engine's map, at 30 Hz.
 //! - **LOD3** beyond, every car having a driver on its street: a statistical vehicle, as all the world's traffic is.
 //!
 //! Each car near by is a world of its own, stepped as a task beside the others: its driver keeps it clear of the car
@@ -48,7 +48,8 @@ const OPEN_SPEED: f64 = 25.0;
 /// A car's dampers, N·s/m, and how long it stands before it is copied, steps.
 const DAMPING: f64 = 4_000.0;
 const STANDS: usize = 960;
-/// A car's cost a frame, work units: 12 a link or a tyre (`lod.md` §3.3) and an engine's cylinders; and a change's.
+/// A car's cost a frame at 240 Hz, work units: 12 a link or a tyre (`lod.md` §3.3) and an engine's cylinders; and a
+/// change's.
 const LINK: u64 = 12;
 const ENGINE: u64 = 140;
 const SWITCH: u64 = 300;
@@ -270,6 +271,8 @@ impl LivingTown {
 
     /// Changes one car from a tier to the one beside it at tick `now`.
     fn change(&mut self, id: SimEntityId, (from, to): (SimLod, SimLod), now: u64) {
+        // Brought up to the clock before anything about it changes.
+        self.drive(now, Some(id));
         let (s, k) = named(id);
         let Some(street) = self.streets.get_mut(s) else { return };
         match (from, to) {
@@ -279,7 +282,7 @@ impl LivingTown {
                     Built::Engine(_) => None,
                 });
                 let Some((car, a)) = car.zip(street.traffic.bring_near(k, now)) else { return };
-                if let Some(n) = Near::arrive((&self.standing, car), (s, k), &street.road, &a) {
+                if let Some(n) = Near::arrive((&self.standing, car), (s, k), &street.road, (id.0, &a)) {
                     self.near.insert(id, n);
                 }
             }
@@ -307,6 +310,31 @@ impl LivingTown {
         }
     }
 
+    /// The near cars whose steps fall due at tick `now`, or car `only` whatever its rate, stepped to it: what each driver
+    /// asks, the steps side by side, and their twins told.
+    fn drive(&mut self, now: u64, only: Option<SimEntityId>) {
+        for (&id, n) in &mut self.near {
+            n.steps = only.is_none_or(|o| o == id) && n.due(now, only.is_some());
+            if n.steps {
+                let drawn = self.streets.get_mut(n.street).and_then(|s| s.traffic.drive(n.k, now));
+                n.drawn = drawn.unwrap_or_default();
+            }
+        }
+        let (streets, kinds) = (&self.streets, &self.kinds);
+        self.near.par_iter_mut().filter(|(_, n)| n.steps).for_each(|(_, n)| {
+            let Some(street) = streets.get(n.street) else { return };
+            let a = street.traffic.agents().get(n.k);
+            if let Some(kind) = a.and_then(|a| kinds.get(usize::try_from(a.archetype).ok()?)) {
+                n.step(&street.road, kind);
+            }
+        });
+        for n in self.near.values().filter(|n| n.steps) {
+            if let Some(s) = self.streets.get_mut(n.street) {
+                n.tell(s);
+            }
+        }
+    }
+
     /// One 240 Hz step.
     pub fn step(&mut self) {
         let started = Instant::now();
@@ -317,23 +345,7 @@ impl LivingTown {
         let beyond = &mut self.beyond;
         let streets = &mut self.streets;
         rayon::join(|| beyond.tick(now), || streets.par_iter_mut().for_each(|s| s.traffic.tick(now)));
-        for n in self.near.values_mut() {
-            let drawn = self.streets.get_mut(n.street).and_then(|s| s.traffic.drive(n.k, now));
-            n.drawn = drawn.unwrap_or_default();
-        }
-        let (streets, kinds) = (&self.streets, &self.kinds);
-        self.near.par_iter_mut().for_each(|(_, n)| {
-            let Some(street) = streets.get(n.street) else { return };
-            let a = street.traffic.agents().get(n.k);
-            if let Some(kind) = a.and_then(|a| kinds.get(usize::try_from(a.archetype).ok()?)) {
-                n.step(&street.road, kind);
-            }
-        });
-        for n in self.near.values() {
-            if let Some(s) = self.streets.get_mut(n.street) {
-                n.tell(s);
-            }
-        }
+        self.drive(now, None);
         self.reading.steps = now;
         self.reading.total = started.elapsed().as_secs_f64();
     }
@@ -392,5 +404,5 @@ fn costs(car: &Car) -> TierCosts {
     let whole = LINK * (parts + 4);
     // Its frame, wheels and carriers.
     let reduced = LINK * (9 + 4);
-    TierCosts([whole + ENGINE, whole, reduced, 0, 0].map(WorkUnits))
+    TierCosts([whole + ENGINE, whole / 4, reduced / 8, 0, 0].map(WorkUnits))
 }

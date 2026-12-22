@@ -115,14 +115,15 @@ pub struct Running {
 pub fn engine_at(spec: &EngineSpec, speed: RadiansPerSecond, torque: NewtonMeters, settle: Seconds) -> Option<Running> {
     let engine = Engine::new(spec.clone(), 0.0, 101_325.0, 293.15, 363.15).ok()?;
     let mut run = Running { engine, angle: 0.0, rack: 0.5, to_coolant: 0.0, walls: 0.0 };
-    run.brought(speed, torque, settle).then_some(run)
+    let gave = run.brought(speed, torque, settle);
+    (gave.value() > torque.value() - 0.1 * torque.value().abs().max(LEAST)).then_some(run)
 }
 
 impl Running {
     /// Runs it on a dynamometer at `speed` until it gives `torque` steadily, over `settle` seconds, its rack turned by a
     /// governor on what the mean torque misses, its walls kept as warm as long running at that load would have them (they
-    /// take a minute or so to get there). False if it still gives less than that.
-    pub fn brought(&mut self, speed: RadiansPerSecond, torque: NewtonMeters, settle: Seconds) -> bool {
+    /// take a minute or so to get there). The mean torque it gives by then: less where its turbocharger still lags.
+    pub fn brought(&mut self, speed: RadiansPerSecond, torque: NewtonMeters, settle: Seconds) -> NewtonMeters {
         let (w, want) = (speed.value(), torque.value());
         // Two crank turns, a four-stroke's cycle, at a time.
         let cycle = (4.0 * core::f64::consts::PI / w).max(DT);
@@ -149,6 +150,6 @@ impl Running {
             self.engine.soak(self.walls, (warm.t_coolant, warm.t_oil));
             spent += steps * DT;
         }
-        mean > want - 0.1 * want.abs().max(LEAST)
+        NewtonMeters::new(mean)
     }
 }

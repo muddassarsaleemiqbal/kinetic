@@ -100,7 +100,7 @@ impl Car {
 
     /// One step on `road` with its wheels driven as they are. False where a tyre's row could not be set.
     pub(super) fn go(&mut self, road: &impl Road) -> bool {
-        if let Some(r) = &self.reduced {
+        if let Some(r) = &mut self.reduced {
             r.drive(&mut self.world);
         }
         let mut fine = true;

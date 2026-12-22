@@ -5,10 +5,13 @@
 //!   rigid parts it is, and hands each back the moment its load asks.
 //! - [`ReducedTree`] stands in for a vehicle's suspension: a slide on each wheel with the linkage's own spring, damper
 //!   and mass, and the linkage put back where the wheels' travels have it when the vehicle is near again.
+//! - [`Pace`] steps a far machine at 60 or 30 Hz, and brings it up to the clock before anything meets it.
 
 mod linkage;
 mod lock;
+mod pace;
 mod reduced;
 
 pub use lock::{LOCK_AFTER, LOCK_BELOW, LOCK_SHARE, Locker};
+pub use pace::{Pace, guards_meet};
 pub use reduced::{ReduceError, ReducedTree, Vehicle, Wheel};

@@ -155,6 +155,12 @@ impl Tyre {
         &self.size
     }
 
+    /// Renumbers its wheel and rows, its world taken into another ([`World::absorb`]).
+    pub fn renumber(&mut self, ids: &kn_physics::Absorbed) {
+        self.wheel = ids.body(self.wheel);
+        self.rows = self.rows.map(|r| ids.external_row(r));
+    }
+
     /// Whether it touched its road over the last step.
     #[must_use]
     pub const fn touching(&self) -> bool {

@@ -61,6 +61,13 @@ impl Reload {
     }
 }
 
+impl Reload {
+    /// Its change's step moved as `moved` says ([`World::recount`]).
+    pub(super) fn recount(&mut self, moved: impl Fn(u64) -> u64) {
+        self.at = moved(self.at);
+    }
+}
+
 impl World {
     /// Gives a sleeping link `mass` without waking it, if the change is slow and small ([`QUIET_RATE`]); whether it
     /// did. A rider of a composite is not changed so: its composite is split first ([`World::set_mass`]).

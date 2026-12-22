@@ -278,7 +278,7 @@ impl World {
     /// substep of 1/240 s carried into one of 1/480 s pushed with twice its force. The substep count changes from
     /// step to step with the joints' rates. A loop joint's linear
     /// impulses keep their own length (`lambda_step`) and are left alone.
-    fn rescale_impulses(&mut self, h: f64) {
+    pub(super) fn rescale_impulses(&mut self, h: f64) {
         let old = self.impulse_step;
         self.impulse_step = h;
         if old <= 0.0 || old == h {
