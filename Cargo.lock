@@ -4088,6 +4088,7 @@ name = "kn-lab-terrain"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "kn-couple-terrain",
  "kn-math",
  "kn-physics",
  "kn-shell",

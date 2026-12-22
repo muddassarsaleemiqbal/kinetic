@@ -12,6 +12,7 @@ use kn_terrain_soil::SoilKind;
 use kn_terrain_world::ParcelId;
 use kn_units::Meters;
 
+use crate::extent;
 use crate::follow::{FRAME, Follow, eye};
 use crate::palette;
 use crate::sim::Lab;
@@ -67,6 +68,12 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
     if let Ok(mut flyer) = camera.single_mut() {
         if let Some(p) = subject {
             flyer.aim(eye(p, FRAME), p);
+        } else if bodies.is_empty() {
+            // Nothing but ground: what is drawn of it.
+            let window = extent::window(&lab.site, [0.0; 2]).0;
+            let [x, z] = window.middle;
+            let middle = DVec3::new(x, 0.0, z);
+            flyer.aim(eye(middle, 0.6 * window.side), middle);
         } else if lo.x <= hi.x {
             let (middle, size) = ((lo + hi) * 0.5, (hi - lo).max_element().clamp(6.0, 120.0));
             flyer.aim(eye(middle, size), middle);

@@ -95,6 +95,31 @@ fn what_nothing_is_near_is_drawn_in_its_turn() {
     assert!(beats.count() < usize::try_from(TURN).unwrap());
 }
 
+/// Two grounds drawn one after the other: each is gone round whole.
+#[test]
+fn each_of_two_grounds_has_its_turn() {
+    fn both(ground: Res<Ground>, mut land: Land) {
+        for n in 0..2 {
+            land.show(n, (ground.window, DVec3::ZERO), &[], ground.look, |_, _| Point {
+                high: ground.pit.map_or(0.0, |_| -0.3),
+                colour: [1.0; 4],
+            });
+        }
+    }
+    let mut app = App::new();
+    app.init_resource::<Assets<Mesh>>().init_resource::<Assets<StandardMaterial>>().init_resource::<Lands>();
+    // One tile a side, so that no neighbour's change brings it up to date.
+    let window = Window { middle: [2.0, 2.0], side: 1.0, quad: 0.25 };
+    app.insert_resource(Ground { pit: None, near: vec![], window, look: Look::Missing });
+    app.add_systems(Update, both);
+    app.update();
+    app.insert_resource(Ground { pit: Some([0.0; 2]), near: vec![], window, look: Look::Beat });
+    for _ in 0..TURN {
+        app.update();
+    }
+    assert!(corners(&mut app).iter().all(|(_, high)| *high < -0.2));
+}
+
 #[test]
 fn a_window_that_moves_leaves_what_is_drawn_where_it_is() {
     let mut app = app();

@@ -7,6 +7,7 @@ mod ground;
 mod pick;
 mod plates;
 mod press;
+mod rain;
 mod shear;
 mod slopes;
 mod strips;

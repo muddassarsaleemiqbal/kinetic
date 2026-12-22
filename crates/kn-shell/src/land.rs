@@ -87,6 +87,15 @@ pub enum Look {
     All,
 }
 
+/// What a drawn ground is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Skin {
+    /// Soil, rock or a road: each triangle flat, and dull.
+    Ground,
+    /// Water over one of them: level to the light, a little shiny, and seen through as far as its points' colours say.
+    Water,
+}
+
 /// A tile as it is drawn.
 struct Tile {
     entity: Entity,
@@ -101,8 +110,10 @@ pub struct Lands {
     quads: HashMap<usize, f64>,
     /// The tiles something was near in the last beat: what fell there is no longer near anything.
     worked: HashMap<usize, Vec<[i32; 2]>>,
-    paint: Option<Handle<StandardMaterial>>,
-    beats: u32,
+    paints: HashMap<Skin, Handle<StandardMaterial>>,
+    /// How many beats each ground has been drawn after: one count for all would have a ground of two looked at in every
+    /// other turn only, and half of it never.
+    beats: HashMap<usize, u32>,
 }
 
 /// The grounds a lab draws.
@@ -125,6 +136,29 @@ impl Land<'_, '_> {
         look: Look,
         at: impl Fn(f64, f64) -> Point,
     ) {
+        self.lay((n, Skin::Ground), (window, aside), near, look, at);
+    }
+
+    /// The same of water standing or running on a ground, as a ground of its own.
+    pub fn flood(
+        &mut self,
+        n: usize,
+        place: (Window, DVec3),
+        near: &[([f64; 2], f64)],
+        look: Look,
+        at: impl Fn(f64, f64) -> Point,
+    ) {
+        self.lay((n, Skin::Water), place, near, look, at);
+    }
+
+    fn lay(
+        &mut self,
+        (n, skin): (usize, Skin),
+        (window, aside): (Window, DVec3),
+        near: &[([f64; 2], f64)],
+        look: Look,
+        at: impl Fn(f64, f64) -> Point,
+    ) {
         if self.lands.quads.insert(n, window.quad).is_some_and(|q| q.to_bits() != window.quad.to_bits()) {
             self.take(|(k, _), _| *k == n);
             self.lands.worked.remove(&n);
@@ -133,20 +167,21 @@ impl Land<'_, '_> {
         let wanted: HashSet<[i32; 2]> = window.tiles().collect();
         let mut due: Vec<[i32; 2]> = wanted.iter().copied().filter(|t| !self.lands.on.contains_key(&(n, *t))).collect();
         if look == Look::Beat {
-            self.lands.beats = self.lands.beats.wrapping_add(1);
+            let beats = self.lands.beats.entry(n).or_default();
+            *beats = beats.wrapping_add(1);
             let now: Vec<[i32; 2]> = near.iter().flat_map(|&(p, reach)| window.round(p, reach)).collect();
             due.extend(&now);
             due.extend(self.lands.worked.insert(n, now).unwrap_or_default());
         }
         if look != Look::Missing {
-            let turn = self.lands.beats % TURN;
+            let turn = self.lands.beats.get(&n).map_or(0, |b| b % TURN);
             let drawn = self.lands.on.keys().filter(|(k, _)| *k == n).map(|(_, t)| *t);
             due.extend(drawn.filter(|t| look == Look::All || turned(*t) == turn));
         }
         let mut seen: HashSet<[i32; 2]> = HashSet::default();
         while let Some(tile) = due.pop() {
             let within = wanted.contains(&tile) || self.lands.on.contains_key(&(n, tile));
-            if within && seen.insert(tile) && self.tile((n, tile), (&window, aside), &at) {
+            if within && seen.insert(tile) && self.tile(((n, tile), skin), (&window, aside), &at) {
                 // Its edges are its neighbours' too: brought up to date alone, it would gape at them.
                 let [x, z] = tile;
                 due.extend((-1..=1).flat_map(|i| (-1..=1).map(move |j| [x + i, z + j])));
@@ -157,7 +192,7 @@ impl Land<'_, '_> {
     /// Brings a tile up to date; whether one already drawn had changed.
     fn tile(
         &mut self,
-        key: (usize, [i32; 2]),
+        (key, skin): ((usize, [i32; 2]), Skin),
         (window, aside): (&Window, DVec3),
         at: &impl Fn(f64, f64) -> Point,
     ) -> bool {
@@ -173,17 +208,16 @@ impl Land<'_, '_> {
                 return false;
             }
             // The handle is held here, so its place in the store is still there.
-            let _ = self.meshes.insert(&tile.mesh, mesh(&points, window.quad));
+            let _ = self.meshes.insert(&tile.mesh, mesh(&points, window.quad, skin));
+            self.commands.entity(tile.entity).insert(seen(&points, skin));
             tile.points = points;
             return true;
         }
-        let paint = self.lands.paint.get_or_insert_with(|| {
-            let ground = StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, ..default() };
-            self.materials.add(ground)
-        });
-        let made = self.meshes.add(mesh(&points, window.quad));
+        let paint = self.lands.paints.entry(skin).or_insert_with(|| self.materials.add(paint(skin)));
+        let made = self.meshes.add(mesh(&points, window.quad, skin));
         let place = Placed::at(aside + DVec3::new(west, 0.0, north));
-        let entity = self.commands.spawn((Mesh3d(made.clone()), MeshMaterial3d(paint.clone()), place)).id();
+        let entity =
+            self.commands.spawn((Mesh3d(made.clone()), MeshMaterial3d(paint.clone()), place, seen(&points, skin))).id();
         self.lands.on.insert(key, Tile { entity, mesh: made, points });
         false
     }
@@ -208,6 +242,7 @@ pub fn clear(mut commands: Commands, mut lands: ResMut<Lands>) {
     }
     lands.quads.clear();
     lands.worked.clear();
+    lands.beats.clear();
 }
 
 /// The beat of [`TURN`] a tile is looked at in, when nothing is near it.
@@ -215,8 +250,24 @@ fn turned([x, z]: [i32; 2]) -> u32 {
     x.wrapping_mul(7).wrapping_add(z.wrapping_mul(13)).unsigned_abs() % TURN
 }
 
-/// A tile's mesh, each triangle flat and of its own colours, from its north-west corner.
-fn mesh(points: &[Point], quad: f64) -> Mesh {
+/// A skin's paint; its colours are its points'.
+fn paint(skin: Skin) -> StandardMaterial {
+    let (perceptual_roughness, alpha_mode) = match skin {
+        Skin::Ground => (0.95, AlphaMode::Opaque),
+        Skin::Water => (0.25, AlphaMode::Blend),
+    };
+    StandardMaterial { base_color: Color::WHITE, perceptual_roughness, alpha_mode, ..default() }
+}
+
+/// Whether there is anything to see of a tile: of water, a point that is not clear.
+fn seen(points: &[Point], skin: Skin) -> Visibility {
+    let clear = |p: &Point| p.colour[3] <= 0.0;
+    if skin == Skin::Water && points.iter().all(clear) { Visibility::Hidden } else { Visibility::Inherited }
+}
+
+/// A tile's mesh, from its north-west corner: each triangle of its own colours, and flat. Water's is level to the light
+/// whatever it runs over: its ripples are finer than a quad, and facets would glint as it runs.
+fn mesh(points: &[Point], quad: f64, skin: Skin) -> Mesh {
     use bevy::mesh::PrimitiveTopology;
     let (mut positions, mut colours) = (Vec::new(), Vec::new());
     let n = SIDE + 1;
@@ -233,7 +284,13 @@ fn mesh(points: &[Point], quad: f64) -> Mesh {
     let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours);
-    mesh.compute_flat_normals();
+    match skin {
+        Skin::Ground => mesh.compute_flat_normals(),
+        Skin::Water => {
+            let level = vec![[0.0, 1.0, 0.0]; mesh.count_vertices()];
+            mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, level);
+        }
+    }
     mesh
 }
 

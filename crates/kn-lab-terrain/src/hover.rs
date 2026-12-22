@@ -16,8 +16,10 @@ const FAR: f64 = 400.0;
 const STEP: f64 = 0.1;
 
 /// Finds what is under the pointer and shows its reading.
-pub(crate) fn read(lab: Res<Lab>, mut pointer: Pointer) {
-    let reading = pointer.ray().and_then(|ray| reading(&lab.site, ray));
+pub(crate) fn read(mut lab: ResMut<Lab>, mut pointer: Pointer) {
+    let ray = pointer.ray();
+    let reading = ray.and_then(|ray| reading(&lab.site, ray));
+    lab.at = ray.and_then(|ray| met(lab.site.terrain().world(), ray)).map(|(_, cell)| cell);
     pointer.say(reading);
 }
 

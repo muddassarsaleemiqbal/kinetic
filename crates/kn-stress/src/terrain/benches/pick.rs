@@ -1,7 +1,7 @@
 //! Which bench, and how wet its own ground is.
 
 use super::super::{Site, TerrainKind, trench};
-use super::{blades, plates, slopes, strips};
+use super::{blades, plates, rain, slopes, strips};
 
 /// How wet a bench's own ground is (`terrain.md` §9.2, the lab's `M` key): its saturation before weather.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,7 +47,7 @@ impl Wetness {
     }
 }
 
-/// One of the lab's six benches (`terrain.md` §9.2).
+/// One of the lab's benches: the six of `terrain.md` §9.2, and the running water's (`air-water-hydro.md` §2.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bench {
     /// Bench 1: a plate on each of the eight soils, loaded, unloaded and reloaded, its sinkage beside Bekker's.
@@ -62,6 +62,8 @@ pub enum Bench {
     Slopes,
     /// Bench 6: one of the monster scenes T1–T6, at a scale.
     Monster(TerrainKind, u32),
+    /// Bench 7: a cloudburst on heaps of sand, loam and clay beside their pits, a ditch let out on each.
+    Rain,
 }
 
 impl Bench {
@@ -75,6 +77,7 @@ impl Bench {
             4 => Some(Self::Blades),
             5 => Some(Self::Slopes),
             6 => Some(Self::Monster(TerrainKind::Trench, 1)),
+            7 => Some(Self::Rain),
             _ => None,
         }
     }
@@ -89,15 +92,16 @@ impl Bench {
             Self::Blades => "4  Dozer, plough and ripper".to_owned(),
             Self::Slopes => "5  Outrigger and mat; sand and clay faces".to_owned(),
             Self::Monster(kind, k) => format!("6  {} at x{k}", kind.name()),
+            Self::Rain => "7  Rain on heaps of sand, loam and clay".to_owned(),
         }
     }
 
-    /// Whether [`Self::build`] wets its ground as asked: benches 1, 2 and 5 build their own ground at that wetness;
+    /// Whether [`Self::build`] wets its ground as asked: benches 1, 2, 5 and 7 build their own ground at that wetness;
     /// benches 3 and 4 and the monster scenes build theirs as their scenes set it, and take no wetness.
     #[must_use]
     pub const fn wets(self) -> bool {
         match self {
-            Self::Plates | Self::Wheels | Self::Slopes => true,
+            Self::Plates | Self::Wheels | Self::Slopes | Self::Rain => true,
             Self::Trench | Self::Blades | Self::Monster(..) => false,
         }
     }
@@ -112,6 +116,7 @@ impl Bench {
             Self::Blades => blades::bench(),
             Self::Slopes => slopes::bench(wet),
             Self::Monster(kind, k) => kind.build(k),
+            Self::Rain => rain::bench(wet),
         }
     }
 }

@@ -12,7 +12,7 @@ use crate::ground::GroundLook;
 use crate::sim::Lab;
 
 /// Lines the panel holds.
-const LINES: usize = 17;
+const LINES: usize = 19;
 /// Machines listed at most.
 const MACHINES: usize = 9;
 const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
@@ -147,12 +147,19 @@ pub(crate) fn refresh(
         ),
         if balanced { PLAIN } else { RED },
     ));
+    let spare = lab.site.spare();
+    if spare > 0.05 {
+        out.push((format!("{spare:.0} kg of soil on the spade\n"), PLAIN));
+    }
+    if let Some((water, soil)) = lab.site.water() {
+        out.push((format!("{water:.2} m3 of water on the ground, {soil:.1} kg of soil in it\n"), PLAIN));
+    }
     for line in lab.site.describe().into_iter().take(MACHINES) {
         out.push((format!("{line}\n"), PLAIN));
     }
     out.push((
         format!(
-            "1-6 bench  Tab T1-T6  [ ] scale  M wetness  V shading  F follow  {}  R rebuild  F3 panel",
+            "1-7 bench  Tab T1-T6  [ ] scale  M wetness  V shading  F follow  {}  X dig  C lay  R rebuild  F3 panel",
             arrows.describe()
         ),
         PLAIN,

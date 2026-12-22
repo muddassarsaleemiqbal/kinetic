@@ -4,6 +4,7 @@
 
 use bevy::prelude::*;
 use kn_math::DVec3;
+use kn_shell::land::Window;
 use kn_stress::terrain::Site;
 use kn_terrain_world::{CELL, PATCH_CELLS};
 
@@ -11,7 +12,7 @@ use kn_terrain_world::{CELL, PATCH_CELLS};
 mod tests;
 
 /// Quads along each side of the height field.
-pub(crate) const QUADS: u32 = 160;
+const QUADS: u32 = 160;
 /// The margin round what is shown, and the square's least and greatest side, m.
 const MARGIN: f64 = 6.0;
 const LEAST: f64 = 16.0;
@@ -77,16 +78,30 @@ fn metres(cells: i64) -> f64 {
     i32::try_from(cells).map_or(0.0, |c| f64::from(c) * CELL.value())
 }
 
-/// The square to draw: its west and north edges and its quad's side, m. The box `shown`, with a margin, where it
+/// Quads along each side where water runs, a cell to a quad: a gully is a cell or two wide.
+const FINE: u32 = 240;
+
+/// The ground to draw, in quads: round everything `site` has on it, or round `focus` where that is more than is drawn;
+/// where water is let out, round its springs.
+pub(crate) fn window(site: &Site, focus: [f64; 2]) -> (Window, u32) {
+    let springs =
+        site.springs().map(|cell| [metres(cell.x), metres(cell.z)]).map(|p| Span::new(p, p)).reduce(Span::join);
+    let quads = if springs.is_some() { FINE } else { QUADS };
+    let (west, north, quad) = square(springs.or_else(|| shown(site)), focus, quads);
+    let half = 0.5 * quad * f64::from(quads);
+    (Window { middle: [west + half, north + half], side: 2.0 * half, quad }, quads)
+}
+
+/// The square to draw: its west and north edges and its quad's side, m, `quads` of them to a side. The box `shown`, with a margin, where it
 /// fits in [`MOST`]; otherwise [`MOST`] round `focus`, the point the camera is on.
-pub(crate) fn square(shown: Option<Span>, focus: [f64; 2]) -> (f64, f64, f64) {
+pub(crate) fn square(shown: Option<Span>, focus: [f64; 2], quads: u32) -> (f64, f64, f64) {
     let (mid, side) = match shown {
         Some(s) if s.side() + 2.0 * MARGIN <= MOST => (s.middle(), (s.side() + 2.0 * MARGIN).max(LEAST)),
         _ => (focus, MOST),
     };
     let cell = CELL.value();
-    let quad = cell * libm::ceil(side / f64::from(QUADS) / cell);
-    let whole = quad * f64::from(QUADS);
+    let quad = cell * libm::ceil(side / f64::from(quads) / cell);
+    let whole = quad * f64::from(quads);
     let [x, z] = mid;
     (x - 0.5 * whole, z - 0.5 * whole, quad)
 }

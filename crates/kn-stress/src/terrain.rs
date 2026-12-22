@@ -14,6 +14,7 @@ pub mod keep;
 pub(crate) mod mud;
 pub(crate) mod roads;
 mod site;
+mod spade;
 pub(crate) mod steering;
 pub(crate) mod tillage;
 pub(crate) mod trench;

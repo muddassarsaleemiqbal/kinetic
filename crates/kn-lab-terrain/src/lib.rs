@@ -1,14 +1,15 @@
 //! The terrain lab (`--lab terrain`, `terrain.md` §9.2; plan 1.10): the six benches of the deformable ground in the
 //! game, to watch the soil and to time it.
 //!
-//! - **Benches** (`1` to `6`): plates on the eight soils, one pressed, drawn back and pressed again beside Bekker's
+//! - **Benches** (`1` to `7`): plates on the eight soils, one pressed, drawn back and pressed again beside Bekker's
 //!   pressure and one drawn along beside Janosi and Hanamoto's shear, both charted as they go (`chart`); the test-wheel vehicle round a loop on sand, loam, mud, peat and snow; the excavator's trench and spoil heap; a dozer,
-//!   a plough and a ripper side by side; an outrigger and a mat under one load, and cut faces in sand and clay; and one
-//!   of the monster scenes T1–T6.
+//!   a plough and a ripper side by side; an outrigger and a mat under one load, and cut faces in sand and clay; one
+//!   of the monster scenes T1–T6; and a cloudburst on heaps of sand, loam and clay, with a stream let out on top of each.
 //! - **Keys:** `Tab` steps bench 1's chart through the soils and bench 6 through T1–T6 and `[` and `]` halve and double its scale (1 to 8 times, T5 to 2);
-//!   `M` makes a bench's own ground dry, moist or saturated (benches 1, 2 and 5; the others keep their scene's); `V`
+//!   `M` makes a bench's own ground dry, moist or saturated (benches 1, 2, 5 and 7; the others keep their scene's); `V`
 //!   colours the ground by its soil, its wetness, its height or the pressure it remembers; `T` draws the forces on
-//!   every body as arrows; `F` steps the machine the camera follows; `R` builds
+//!   every body as arrows; `F` steps the machine the camera follows; `X`, held, digs the ground under the pointer and `C`, held, lays that soil
+//!   down there, to lead water off or bank it up; `R` builds
 //!   the bench again. The camera flies as in the other labs (WASD, the right mouse button held to look, Q and E,
 //!   Shift), and on bench 6 it is carried with the first machine as it drives.
 //! - **Point and read:** the pointer over the ground reads that cell (soil, height, loose soil, wetness, remembered
@@ -22,6 +23,7 @@
 //! - **Drawing:** every body from the shape the solver collides and weighs; the ground as a height field read from the
 //!   terrain's own surface (solid and loose) round the bodies and the ground they have made, or round the machine
 //!   followed where that is wider than is drawn, made again twice a second; and the soil in flight as small cubes.
+//!   Running water is drawn over the ground at its own depth, brown with the soil in it (`water`).
 //!   Colours are picked in sRGB and the camera exposed for the sun (`palette`).
 //!
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, `kn-physics`, the
@@ -39,6 +41,7 @@ mod palette;
 mod panel;
 mod plugin;
 mod sim;
+mod water;
 
 pub use benches::benches;
 pub use plugin::TerrainLabPlugin;

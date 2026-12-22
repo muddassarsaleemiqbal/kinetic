@@ -16,7 +16,7 @@ fn bench_5_draws_both_pits_and_their_spoil() {
     // (`kn_stress::terrain::benches::slopes`); before the fix the square ended about 18 m south, round the two pads.
     let site = Bench::numbered(5).unwrap().build(Wetness::Moist);
     let span = shown(&site).unwrap();
-    let sq = square(Some(span), [0.0; 2]);
+    let sq = square(Some(span), [0.0; 2], QUADS);
     for (lo, hi) in [([2.0, 24.0], [6.0, 28.0]), ([2.0, 40.0], [6.0, 44.0]), ([8.0, 24.0], [12.0, 44.0])] {
         assert!(holds(sq, lo, hi), "{sq:?} misses {lo:?}-{hi:?}");
     }
@@ -27,9 +27,9 @@ fn bench_5_draws_both_pits_and_their_spoil() {
 
 #[test]
 fn the_square_keeps_its_least_and_greatest_side() {
-    let (_, _, quad) = square(None, [0.0; 2]);
+    let (_, _, quad) = square(None, [0.0; 2], QUADS);
     assert!(quad * f64::from(QUADS) >= 16.0);
-    let (_, _, quad) = square(Some(Span::new([0.0, 0.0], [200.0, 10.0])), [0.0; 2]);
+    let (_, _, quad) = square(Some(Span::new([0.0, 0.0], [200.0, 10.0])), [0.0; 2], QUADS);
     let whole = quad * f64::from(QUADS);
     assert!((212.0..260.0).contains(&whole), "{whole}");
 }
@@ -46,7 +46,7 @@ fn t5s_ground_is_drawn_round_the_vehicle_followed() {
         let at: Vec<[f64; 2]> = lanes.iter().map(|[x, z]| [x + 40.0 * t, *z]).collect();
         let span = at.iter().map(|&p| Span::new(p, p)).reduce(Span::join);
         for v in &at {
-            let sq = square(span, *v);
+            let sq = square(span, *v, QUADS);
             // The vehicle and 100 m round it, ahead and behind, are on the drawn ground.
             assert!(holds(sq, [v[0] - 100.0, v[1] - 100.0], [v[0] + 100.0, v[1] + 100.0]), "{sq:?} misses {v:?}");
         }

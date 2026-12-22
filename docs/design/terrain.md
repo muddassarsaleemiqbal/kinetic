@@ -1048,7 +1048,7 @@ hydraulic element never touches any terrain crate.
 
 ### 9.2 `--lab terrain` for the agent player
 
-`kinetic --lab terrain` boots into six interactive benches (keys `1`–`6`, `[`/`]` scale, `R` reset, `V` cycles visual
+`kinetic --lab terrain` boots into seven interactive benches (keys `1`–`7`, `[`/`]` scale, `R` reset, `V` cycles visual
 overlays, `M` cycles moisture dry/moist/saturated, `F` toggles freeze/thaw, `F3` performance & budget panel, hover
 point-and-read on every cell/tool):
 
@@ -1068,13 +1068,16 @@ point-and-read on every cell/tool):
    beside a spread cribbing mat holding steady, next to a clay cut bank that caves when rain saturates it.
 6. **Bench 6 — Monster Stress Preview:** Live view of T1 (100 m trench) and T2 (100 vehicles in mud) at 1×–8× with
    green/red F3 budget lines and live `Δmass = 0` ledger readout.
+7. **Bench 7 — Rain and Running Water (`air-water-hydro.md` §2.4):** A cloudburst on three spoil heaps of sand, loam and
+   clay beside their pits, a stream let out on top of each: the water cuts gullies, runs brown and fills the pits. A spade
+   (`X` digs, `C` lays, in any bench) leads it off or banks it up.
 
 **Visual overlays (`V`):** PBR surface → soil kind & loose depth → moisture & frost depth → compaction/pre-consolidation
 stress → live tool force vectors (`H`, `V`, McKyes failure wedge `β*`, Terzaghi `p / q_u`).
 
 **Agent-player visual checklist (`docs/agent-player.md`):** zero cracks or Z-fighting at 4 m fine-patch seams; visible
 sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking through bedrock; green F3 budget bars and
-`Δmass = 0` across all six benches.
+`Δmass = 0` across all seven benches.
 
 ---
 

@@ -21712,3 +21712,29 @@ the scenes they show, L2 (§543) and L4 (§530), are on main.
 - **`H`** runs the bench afresh for 60 frames on one thread and on ten and compares the hashes, for any bench.
 - A build under way sits behind a lock nobody waits for (`kn-lod-manager`, `prep.rs`), since a scene that is a resource of the game
   is shared between its threads.
+
+## 999. Rain and running water to watch, and a spade to turn them (`kn-lab-terrain` bench 7; `air-water-hydro.md` §2.4, plan 1.20) (2026-12-22)
+
+**Context.** Water runs over dug ground and carves it (§544), but only the tests saw it.
+
+**Decision.** Bench 7 of the terrain lab: heaps of sand, loam and clay, each of the 6 m³ dug from the pit beside it, under
+100 mm of rain an hour, with 2 L/s let out on top of each.
+
+- **The water is drawn as the ground is** (`kn_shell::land::Land::flood`, §546): the ground's own points, raised by the water's
+  depth there, in the beat it moved. What clods hold back, a millimetre, is wet soil and not drawn, and water just over
+  it is all but clear, so what comes and goes at that depth does not flash; its edge goes under the ground beside it, so the two never lie in one plane. Its light
+  is a level surface's: facets would glint as it runs.
+- **Its colour is its load:** clear to dark with depth, and brown up to 60 kg of soil in a cubic metre.
+- **A spade in every bench** (`Works::{dig, lay}`): `X` takes 5 mm a beat off a square of three cells and keeps it, `C` lays it
+  down. It works the ground between two steps as running water does, and what it holds is the site's spare soil, so the ledger
+  balances and nothing can be laid that was not dug. It is a person's hand on the scene, not a tool with a force on it: the
+  person's own digging is `kn-person`'s.
+- Where water is let out the ground is drawn a cell to a quad, 30 m across, since a gully is one or two cells wide.
+- **A fault found on the way:** `Land` counted its beats for all grounds together, so with two grounds each was gone round in
+  every other turn only, and half of what nothing works was never looked at again. Each ground has a count of its own.
+
+**Measured.** In 40 s the streams bring 21 kg of sand, 50 kg of loam and 36 kg of clay down into the pits, and no tick is lost.
+Sand gives way most easily (WEPP's `K_r`, §544) and yet comes down least, most likely because its 0.2 mm grains settle out on
+the slope where loam's fine aggregates hang on in the water to the pit; which of the two rules was not taken apart.
+
+**Left.** The ripples, the splash of the drops and the sound of it are the look's (`look-sky-water.md`, Phase 3).

@@ -63,6 +63,12 @@ impl Drainage {
         self.index(cell).map_or([0.0; 2], |i| self.run.velocity(i))
     }
 
+    /// The soil hanging in the water on `cell`, ticks by kind in the ledger's order; none off the site.
+    #[must_use]
+    pub fn load(&self, cell: CellPos) -> [u32; KINDS] {
+        self.index(cell).map_or([0; KINDS], |i| self.run.load(i))
+    }
+
     /// Moves the site to the player at `x` east and `z` south once they are over two patches from its middle. What moves
     /// over the ground it keeps goes on moving; the water it leaves stands still, and its soil comes down.
     pub fn follow(&mut self, terrain: &mut Terrain, x: Meters, z: Meters) {

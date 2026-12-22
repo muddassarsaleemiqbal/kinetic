@@ -7,7 +7,7 @@ use super::wetness;
 
 #[test]
 fn benches_that_wet_their_ground_name_the_wetness() {
-    for n in [1, 2, 5] {
+    for n in [1, 2, 5, 7] {
         let bench = Bench::numbered(n).unwrap();
         assert_eq!(wetness(bench, Wetness::Dry), "dry ground", "bench {n}");
         assert_eq!(wetness(bench, Wetness::Saturated), "saturated ground", "bench {n}");

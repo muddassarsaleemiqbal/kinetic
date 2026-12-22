@@ -9,6 +9,7 @@ use kn_shell::Cast;
 use kn_shell::camera::Flyer;
 use kn_stress::terrain::benches::{Bench, Wetness};
 use kn_stress::terrain::{Site, TerrainKind};
+use kn_terrain_world::CellPos;
 
 use crate::look::Thing;
 use crate::palette;
@@ -25,6 +26,13 @@ pub(crate) struct Frame {
     pub(crate) ground: f64,
 }
 
+/// What a person does with the spade.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spade {
+    Dig,
+    Lay,
+}
+
 /// The lab's state.
 #[derive(Resource)]
 pub(crate) struct Lab {
@@ -35,6 +43,9 @@ pub(crate) struct Lab {
     pub(crate) frames: Vec<Frame>,
     /// Asked to build the bench again.
     rebuild: bool,
+    /// The cell under the pointer (`hover`), and what the spade does there.
+    pub(crate) at: Option<CellPos>,
+    spade: Option<Spade>,
     /// Its bodies are drawn.
     pub(crate) drawn: bool,
 }
@@ -43,7 +54,16 @@ impl Lab {
     /// The lab on bench 1, the plates, moist: light enough to open on.
     pub(crate) fn new() -> Self {
         let (bench, wet) = (Bench::Plates, Wetness::Moist);
-        Self { site: bench.build(wet), bench, wet, frames: Vec::new(), rebuild: false, drawn: false }
+        Self {
+            site: bench.build(wet),
+            bench,
+            wet,
+            frames: Vec::new(),
+            rebuild: false,
+            at: None,
+            spade: None,
+            drawn: false,
+        }
     }
 
     /// The monster scene and scale bench 6 is on, if it is on it.
@@ -87,7 +107,15 @@ fn after(kind: TerrainKind) -> TerrainKind {
 
 /// The keys: a bench by its number, the monster scene and its scale, the ground's wetness, the bench built again.
 pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
-    let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
+    let digits = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+    ];
     for (n, key) in (1..).zip(digits) {
         if keys.just_pressed(key)
             && let Some(bench) = Bench::numbered(n)
@@ -117,6 +145,11 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         lab.wet = lab.wet.next();
         lab.rebuild = true;
     }
+    lab.spade = match (keys.pressed(KeyCode::KeyX), keys.pressed(KeyCode::KeyC)) {
+        (true, false) => Some(Spade::Dig),
+        (false, true) => Some(Spade::Lay),
+        _ => None,
+    };
     if keys.just_pressed(KeyCode::KeyR) {
         lab.rebuild = true;
     }
@@ -146,6 +179,11 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
         return;
     }
     let start = Instant::now();
+    match lab.at.zip(lab.spade) {
+        Some((cell, Spade::Dig)) => lab.site.dig(cell),
+        Some((cell, Spade::Lay)) => lab.site.lay(cell),
+        None => {}
+    }
     let s = lab.site.frame();
     let total = start.elapsed().as_secs_f64() * 1e3;
     lab.frames.push(Frame { total, physics: s.physics, terrain: s.terrain, ground: s.ground });

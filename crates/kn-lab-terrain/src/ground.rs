@@ -6,14 +6,15 @@
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_shell::draw::f32_of;
-use kn_shell::land::{Land, Look, Point, Window};
+use kn_shell::land::{Land, Look, Point};
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CellPos, World as Ground};
 use kn_units::Meters;
 
-use crate::extent::{self, QUADS};
+use crate::extent;
 use crate::palette;
 use crate::sim::Lab;
+use crate::water;
 
 /// How far round a body or a parcel in flight the ground it works moves, m.
 const BESIDE: f64 = 0.75;
@@ -94,9 +95,8 @@ fn show(lab: &Lab, mut look: ResMut<GroundLook>, mut land: Land, what: Look) {
     }
     let world = &lab.site.world;
     let ground = lab.site.terrain().world();
-    let (west, north, quad) = extent::square(extent::shown(&lab.site), look.focus);
-    let half = 0.5 * quad * f64::from(QUADS);
-    let window = Window { middle: [west + half, north + half], side: 2.0 * half, quad };
+    let (window, quads) = extent::window(&lab.site, look.focus);
+    let [west, north] = window.middle.map(|m| m - 0.5 * window.side);
     let bodies = world.bodies().filter_map(|b| {
         let shape = world.shape(b).filter(|s| s.volume().value() < 1e6)?;
         let p = world.pose(b)?.position;
@@ -112,7 +112,7 @@ fn show(lab: &Lab, mut look: ResMut<GroundLook>, mut land: Land, what: Look) {
         look.range = None;
     }
     if look.shade == Shade::Height && look.range.is_none() {
-        let lattice = (0..=QUADS).flat_map(|i| (0..=QUADS).map(move |j| [i, j].map(|k| quad * f64::from(k))));
+        let lattice = (0..=quads).flat_map(|i| (0..=quads).map(move |j| [i, j].map(|k| window.quad * f64::from(k))));
         let heights = lattice.map(|[x, z]| ground.surface(cell(west + x, north + z)));
         look.range = Some(heights.fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(y), h.max(y))));
     }
@@ -129,6 +129,9 @@ fn show(lab: &Lab, mut look: ResMut<GroundLook>, mut land: Land, what: Look) {
         });
         Point { high: y, colour }
     });
+    if let Some(run) = lab.site.drainage() {
+        water::show(&mut land, ground, run, window, what);
+    }
 }
 
 /// `V` changes the shading.

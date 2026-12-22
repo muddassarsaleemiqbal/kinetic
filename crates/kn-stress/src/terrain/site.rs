@@ -7,12 +7,14 @@ use kn_couple_terrain::{Drainage, DrainageSaved};
 use kn_physics::World;
 use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
-use kn_terrain_soil::{Ledger, SoilKind};
-use kn_terrain_world::World as Ground;
+use kn_terrain_soil::{Ledger, SoilKind, TICK};
+use kn_terrain_world::{CELL, CellPos, PatchKey, World as Ground};
 use kn_units::{Meters, Seconds};
 
 use crate::Hasher;
 use crate::save::part;
+
+use super::spade;
 
 /// Works' save as read back: the terrain's bytes, each machine's, the weather, the soil no machine took and the soil
 /// laid when they were built, what streaming has done, and the water running over it.
@@ -90,7 +92,7 @@ pub struct Works {
     terrain: Terrain,
     weather: Weather,
     machines: Vec<Box<dyn Machine>>,
-    /// Cut soil no machine took (none should be), kept so no tick is lost.
+    /// Cut soil no machine took (none should be), and what a person's spade holds, kept so no tick is lost.
     held: Ledger,
     /// Loose soil laid on the ground when the scene was built, from no bank.
     placed: Ledger,
@@ -102,6 +104,8 @@ pub struct Works {
     streamed: Streamed,
     /// The water running over its ground, where it does.
     drainage: Option<Drainage>,
+    /// The cells water is let out on, and how much on each a step, nm.
+    springs: Vec<(CellPos, u32)>,
 }
 
 /// A terrain scene: a multibody world and the works in it.
@@ -126,6 +130,7 @@ impl Works {
             drift: 0.0,
             streamed: Streamed::default(),
             drainage: None,
+            springs: Vec::new(),
         }
     }
 
@@ -135,11 +140,38 @@ impl Works {
         Self { drainage: Some(Drainage::new(x, z)), ..self }
     }
 
+    /// The same works with `each` nm of water let out on `cell` every step, a ditch's or a hose's.
+    #[must_use]
+    pub fn pouring(mut self, cell: CellPos, each: u32) -> Self {
+        self.springs.push((cell, each));
+        self
+    }
+
     /// Moves the water on its ground for a step, where it runs, after [`Works::after`].
     pub fn drain(&mut self) {
+        for &(cell, nm) in &self.springs {
+            let stands = self.terrain.world().patch(PatchKey::of(cell)).and_then(|p| p.puddle_nm(cell)).unwrap_or(0);
+            let _ = self.terrain.set_water(cell, stands.saturating_add(nm));
+        }
         if let Some(d) = &mut self.drainage {
             let _ = d.step(&mut self.terrain);
         }
+    }
+
+    /// How much water stands and runs on its ground, m³, and how much soil hangs in it, kg, where water runs.
+    #[must_use]
+    pub fn water(&self) -> Option<(f64, f64)> {
+        let run = self.drainage.as_ref()?;
+        let ground = self.terrain.world();
+        let deep: f64 = ground
+            .patch_keys()
+            .iter()
+            .filter_map(|&k| ground.patch(k))
+            .flat_map(|p| p.puddles())
+            .map(|&nm| f64::from(nm))
+            .sum();
+        let hangs = run.carried().iter().map(|&n| f64::from(u32::try_from(n).unwrap_or(u32::MAX))).sum::<f64>();
+        Some((deep * 1e-9 * CELL.value() * CELL.value(), hangs * TICK.value()))
     }
 
     /// The water running over its ground, where it does.
@@ -194,6 +226,27 @@ impl Works {
     #[must_use]
     pub fn machines(&self) -> usize {
         self.machines.len()
+    }
+
+    /// Digs a spade's stroke out from under the cell `at`, between two steps, and keeps the soil.
+    pub fn dig(&mut self, at: CellPos) {
+        spade::dig(&mut self.terrain, at, &mut self.held);
+    }
+
+    /// Lays a stroke's worth of the soil kept on the cell `at`, between two steps.
+    pub fn lay(&mut self, at: CellPos) {
+        spade::lay(&mut self.terrain, at, &mut self.held);
+    }
+
+    /// The soil kept: what the spade dug and has not laid, and what no machine took, kg.
+    #[must_use]
+    pub fn spare(&self) -> f64 {
+        self.held.mass().value()
+    }
+
+    /// The cells water is let out on.
+    pub fn springs(&self) -> impl Iterator<Item = CellPos> {
+        self.springs.iter().map(|(cell, _)| *cell)
     }
 
     /// Phase 1, before the world's step: the ground near the machines brought in, where the works stream it, and every
@@ -371,6 +424,18 @@ impl Site {
     #[must_use]
     pub fn with_placed(self, placed: Ledger) -> Self {
         Self { works: self.works.with_placed(placed), ..self }
+    }
+
+    /// The same site, its water running ([`Works::draining`]).
+    #[must_use]
+    pub fn draining(self, x: Meters, z: Meters) -> Self {
+        Self { works: self.works.draining(x, z), ..self }
+    }
+
+    /// The same site with water let out on it ([`Works::pouring`]).
+    #[must_use]
+    pub fn pouring(self, cell: CellPos, each: u32) -> Self {
+        Self { works: self.works.pouring(cell, each), ..self }
     }
 
     /// One 240 Hz step: the machines read the ground and set their rows, the multibody world steps, the machines
