@@ -12,7 +12,8 @@
 //! `f_u / β_w`, which here is the break.
 //!
 //! Beside them, in this folder: a bolt under tension as well as shear and the plate it bears on ([`Bearing`]), pin
-//! lugs ([`Lug`]), rivets ([`Rivet`]), and the joints that give to peel and shear together ([`SpotWeld`], [`Bond`]).
+//! lugs ([`Lug`]), rivets ([`Rivet`]), nuts that work loose ([`Nut`]), aluminium softened beside
+//! a weld ([`Tempered`]), and the joints that give to peel and shear together ([`SpotWeld`], [`Bond`]).
 //!
 //! **A seam** is a fillet laid all round a member's end, a box's or a tube's, where it is welded to the next part. It
 //! carries the joint's load as a weld group of lines (Blodgett, *Design of Welded Structures*, 1966, §7.4): the axial
@@ -22,11 +23,15 @@
 //! safe side.
 
 mod axial;
+mod heated;
+mod loosen;
 mod lug;
 mod peel;
 mod rivet;
 
 pub use axial::{Across, Along, Bearing};
+pub use heated::Tempered;
+pub use loosen::Nut;
 pub use lug::{Lug, LugStrength};
 pub use peel::{Bond, SpotWeld};
 pub use rivet::Rivet;

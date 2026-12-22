@@ -1,0 +1,121 @@
+//! A nut that works loose (`damage-wear-structure.md` §4.1 item 4).
+//!
+//! **Why it turns.** A thread is a slope, and the bolt's pull is always trying to slide the nut down it with the torque
+//! `F P / 2π`; friction holds it several times over. Friction points against the slip, though, and once the joint slips
+//! sideways under the nut it is spent on that slip and has little left against the turning: the nut creeps back a little
+//! with every stroke (Junker, *New criteria for self-loosening of fasteners under vibration*, SAE 690055, 1969). A joint
+//! that never slips never lets its nut go, whatever shakes it, which is why the cure is preload.
+//!
+//! **The law.** Slipping `s` sideways turns the nut back by `θ = k s / r_km`, `r_km` its friction radius. `k` is fitted:
+//! an M10 at 25 kN on 30 mm of steel loses its preload in some hundreds of strokes of ±0.3 mm on Junker's machine (DIN
+//! 65151; the published curves run from about 200 to 1,000), which is `k ≈ 0.005`. Each turn of the nut lets the bolt
+//! shorten by the pitch, so the preload falls by `P θ / (2π δ)`, `δ` the bolt's and the plates' give together (VDI 2230's
+//! `δ_S + δ_P`), and is gone after some tens of degrees. A nut with nothing left to clamp rattles on, ten times as readily
+//! (an estimate), until it has walked off its thread.
+//!
+//! **What holds it.** A locking nut resists turning by its own torque whatever it clamps, so it stops where the thread's
+//! `F P / 2π` has fallen to that: it keeps part of its preload and never comes off. A split pin or a cured thread locker
+//! holds for good.
+
+use core::f64::consts::PI;
+
+use kn_units::{Meters, NewtonMeters, Newtons, NewtonsPerMeter, Radians};
+
+use super::Bolt;
+
+/// The nut's turn over the slip's, `k`, while it clamps, and once it does not.
+const CREEP: f64 = 0.005;
+const RATTLE: f64 = 0.05;
+
+/// A nut on its bolt: how it was tightened and how far it has turned back since.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Nut {
+    /// The bolt it is on.
+    pub bolt: Bolt,
+    /// The preload it was tightened to.
+    pub tightened: Newtons,
+    /// The bolt's and the plates' stiffness in series, `1 / (δ_S + δ_P)`.
+    pub stiffness: NewtonsPerMeter,
+    /// The length of thread it holds by.
+    pub engaged: Meters,
+    /// The torque its own lock resists turning with: none on a plain nut, without end under a split pin.
+    pub locked: NewtonMeters,
+    /// How far it has turned back.
+    turned: f64,
+}
+
+impl Nut {
+    /// A plain nut on `bolt`, tightened with `torque`, on a joint of `stiffness`, with `engaged` of thread in it.
+    #[must_use]
+    pub fn tightened(bolt: Bolt, torque: NewtonMeters, stiffness: NewtonsPerMeter, engaged: Meters) -> Self {
+        let unit = bolt.torque(Newtons::new(1.0)).value();
+        let tightened = Newtons::new(if unit > 0.0 { torque.value().max(0.0) / unit } else { 0.0 });
+        Self { bolt, tightened, stiffness, engaged, locked: NewtonMeters::new(0.0), turned: 0.0 }
+    }
+
+    /// The same nut with a lock that resists turning by `torque`.
+    #[must_use]
+    pub const fn with_lock(mut self, torque: NewtonMeters) -> Self {
+        self.locked = torque;
+        self
+    }
+
+    /// How far it has turned back since it was tightened.
+    #[must_use]
+    pub const fn turned(&self) -> Radians {
+        Radians::new(self.turned)
+    }
+
+    /// How far it has come back along its thread.
+    fn back(&self) -> f64 {
+        self.bolt.pitch.value() * self.turned / (2.0 * PI)
+    }
+
+    /// How far a pull stretches the bolt and squeezes the plates.
+    fn stretch(&self, pull: f64) -> f64 {
+        let k = self.stiffness.value();
+        if k > 0.0 { pull / k } else { 0.0 }
+    }
+
+    /// What it clamps with now.
+    #[must_use]
+    pub fn preload(&self) -> Newtons {
+        Newtons::new((self.tightened.value() - self.back() * self.stiffness.value()).max(0.0))
+    }
+
+    /// The gap it has left between itself and what it clamped.
+    #[must_use]
+    pub fn gap(&self) -> Meters {
+        Meters::new((self.back() - self.stretch(self.tightened.value())).max(0.0))
+    }
+
+    /// Whether it has walked off its thread.
+    #[must_use]
+    pub fn off(&self) -> bool {
+        self.gap() >= self.engaged
+    }
+
+    /// Lets the joint under it slip `slip` sideways, back and forth added up. Its own lock stops it where the thread's
+    /// pull no longer beats it.
+    pub fn slip(&mut self, slip: Meters) {
+        let (s, r) = (slip.value().max(0.0), self.bolt.head_radius.value());
+        if !s.is_finite() || r <= 0.0 || self.off() {
+            return;
+        }
+        let lead = self.bolt.pitch.value() / (2.0 * PI);
+        let pull = self.preload().value();
+        let held = self.locked.value();
+        if held > 0.0 && pull * lead <= held {
+            return;
+        }
+        // Where it stops: at the preload its lock holds, or a plain one's end of clamping, from where it only rattles.
+        let least = if held > 0.0 { held / lead } else { 0.0 };
+        let clamped = (self.stretch((self.tightened.value() - least).max(0.0)) / lead - self.turned).max(0.0);
+        let creep = CREEP * s / r;
+        self.turned += if creep <= clamped || held > 0.0 {
+            creep.min(clamped)
+        } else {
+            clamped + (creep - clamped) * RATTLE / CREEP
+        };
+    }
+}

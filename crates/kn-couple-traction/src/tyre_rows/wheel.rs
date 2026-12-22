@@ -95,6 +95,9 @@ pub struct Tyre {
     /// The mud packed between its lugs; a [`super::GroundTyre`] packs it.
     #[serde(default)]
     pub(super) mud: Mud,
+    /// How it leans on its hub ([`Tyre::set_lean`]).
+    #[serde(default)]
+    pub(super) lean: DVec3,
     /// Its air, heat and tread, where it has its own ([`Tyre::live`]).
     pub(super) life: Option<Life>,
 }
@@ -166,6 +169,7 @@ impl Tyre {
             alignment: Alignment::default(),
             rim: Rim::default(),
             mud: Mud::default(),
+            lean: DVec3::ZERO,
             life: None,
         })
     }
@@ -228,6 +232,12 @@ impl Tyre {
     /// Sets the carcass's temperature, which the rolling resistance follows, on a tyre with no life of its own.
     pub fn set_carcass_temperature(&mut self, temperature: Kelvin) {
         self.carcass = temperature;
+    }
+
+    /// Leans it on its hub by `lean`, radians toward the axle's end at the rim it points to, in the wheel's own frame: a
+    /// wheel loose on its studs or its bearing, which wobbles as it turns. Nothing for one that runs true.
+    pub fn set_lean(&mut self, lean: DVec3) {
+        self.lean = if lean.is_finite() { lean } else { DVec3::ZERO };
     }
 
     /// The wheel.

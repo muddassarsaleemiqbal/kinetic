@@ -1,8 +1,12 @@
 //! STR-04 and STR-05 by hand.
 
-use kn_units::{Meters, Newtons, Pascals, SquareMeters};
+use kn_units::{Meters, NewtonMeters, Newtons, NewtonsPerMeter, Pascals, SquareMeters};
 
-use super::{Bolt, Bolted, Clamp, Fillet};
+use kn_body::Material;
+use kn_math::DVec3;
+
+use super::{Bolt, Bolted, Clamp, Fillet, Nut, Tempered};
+use crate::{Member, Section};
 
 /// `a` within `tolerance` (a fraction) of `b`.
 fn near(a: f64, b: f64, tolerance: f64) -> bool {
@@ -77,4 +81,54 @@ fn str_11_a_root_seam_against_the_members_yield() {
         let wanted = if throat < 4.5e-3 { (true, false) } else { (false, true) };
         assert_eq!(order, wanted, "{throat} m throat at {p} N");
     }
+}
+
+/// A plain M10 nut (P 1.5 mm, d₂ 9.026 mm, r_km 7 mm) at 25 kN on 30 mm of steel under Junker's machine, ±0.3 mm a
+/// stroke: it holds most of its clamp for the first fifty strokes, has none after some hundreds (DIN 65151's published
+/// curves: 200 to 1,000), and walks off its thread in the end. A locking nut keeps what its own torque holds, whatever
+/// comes; and slipping is what does it.
+#[test]
+fn a_nut_works_loose_only_where_its_joint_slips() {
+    let bolt = Bolt {
+        pitch: Meters::new(1.5e-3),
+        pitch_diameter: Meters::new(9.026e-3),
+        stress_area: SquareMeters::new(58e-6),
+        head_radius: Meters::new(7e-3),
+        thread_friction: 0.12,
+        head_friction: 0.12,
+        ultimate: Pascals::new(800e6),
+        shear_factor: 0.6,
+    };
+    let torque = bolt.torque(Newtons::new(25e3));
+    let new = Nut::tightened(bolt, torque, NewtonsPerMeter::new(2.5e8), Meters::new(8e-3));
+    let strokes = |mut nut: Nut, n: u32| {
+        (0..n).for_each(|_| nut.slip(Meters::new(4.0 * 0.3e-3)));
+        nut
+    };
+    assert!(near(new.preload().value(), 25e3, 1e-9));
+    let early = strokes(new, 50).preload().value() / 25e3;
+    let gone = (1..2_000).find(|&n| strokes(new, n).preload().value() <= 0.0).expect("it comes loose");
+    println!("{early:.3} left after 50 strokes, none after {gone}");
+    assert!((0.7..0.97).contains(&early) && (200..1_000).contains(&gone));
+    let walked = strokes(new, 60_000);
+    assert!(walked.off() && !strokes(new, 2_000).off());
+    // A nylon ring's 3 N·m stands against the thread's F P / 2π at 12.6 kN.
+    let locked = strokes(new.with_lock(NewtonMeters::new(3.0)), 60_000);
+    assert!(near(locked.preload().value(), 3.0 * 2.0 * core::f64::consts::PI / 1.5e-3, 1e-6) && !locked.off());
+}
+
+/// EN 1999-1-1 §6.1.6: a 6082-T6 tube butt-welded all round gives at the weld at 125 MPa in place of 260, 5083-O at what
+/// it always did; one 5 mm bead along an 80 × 5 mm tube (11.8 cm²) softens 2 cm² of it, a sixth.
+#[test]
+fn a_weld_takes_aluminiums_temper() {
+    let tube = Section::Tube { outer_diameter: Meters::new(0.08), wall: Meters::new(0.005) };
+    let member = |alloy: Tempered, share| Member { section: tube, material: alloy.of(Material::ALUMINIUM, share) };
+    let holds = |m: Member| m.section.plastic_moment(DVec3::Z, 0.0, m.material.yield_strength).value();
+    let (sound, welded) = (member(Tempered::AL_6082_T6, 0.0), member(Tempered::AL_6082_T6, 1.0));
+    assert!(near(holds(welded) / holds(sound), 125.0 / 260.0, 1e-12));
+    assert_eq!(member(Tempered::AL_5083_O, 0.0), member(Tempered::AL_5083_O, 1.0));
+    let along = Tempered::along(&sound, 1, Meters::new(0.005));
+    assert!(near(along, 2.0 / 11.78, 1e-3), "{along}");
+    let yields = member(Tempered::AL_6082_T6, along).material.yield_strength.value();
+    assert!(near(yields, 260e6 - 135e6 * along, 1e-12));
 }

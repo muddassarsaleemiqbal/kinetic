@@ -16,6 +16,7 @@
 //! 4, [`FireBay`], bench 5, and [`WornYard`], bench 7; [`Wreck`] is bench 2's second station, what comes after a crash, and [`FireYard`] bench 5's.
 
 mod bay;
+mod beams;
 pub mod bench;
 mod budget;
 mod collapse;
@@ -38,6 +39,7 @@ mod wreck;
 mod yard;
 
 pub use bay::{Fighting, FireBay, Reading};
+pub use beams::{Tipping, Tubes};
 pub use budget::{DamageBudget, DamageKind};
 pub use collapse::{Structure, dw1};
 pub use cranes::{Cranes, YEAR, dw3};

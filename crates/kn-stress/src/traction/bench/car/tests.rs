@@ -134,3 +134,37 @@ fn each_vehicle_drives_onto_the_ferry_and_sets_it_down_by_its_weight() {
         assert!(r.loads.iter().all(|l| *l > 0.0));
     }
 }
+
+/// A wheel left hand-tight loses its clamp, wobbles and comes off, its corner drops onto the road and the car slides to
+/// a halt on it without rolling over; the same nuts as they should be never let go (`kn_couple_damage`'s own test).
+#[test]
+fn a_wheel_left_loose_comes_off() {
+    let mut c = Cars::new(Kind::Sedan, Test::Loose).unwrap();
+    let (mut gone, mut leaned, mut rolled) = (None, 0.0_f64, 0.0_f64);
+    for n in 0..60 * RATE {
+        c.step();
+        let r = c.reading();
+        let nuts = r.nuts.unwrap();
+        leaned = leaned.max(nuts.lean);
+        rolled = rolled.max(r.roll.abs());
+        if nuts.off && gone.is_none() {
+            gone = Some((f64::from(n) / f64::from(RATE), r.speed));
+        }
+        if r.over {
+            break;
+        }
+    }
+    let r = c.reading();
+    println!(
+        "off at {gone:?}, leaned {:.1}°, body {:.1}°, {:.0} m: {r:?}",
+        leaned.to_degrees(),
+        rolled.to_degrees(),
+        r.distance
+    );
+    let (at, speed) = gone.expect("the wheel comes off");
+    assert!((3.0..30.0).contains(&at) && speed > 12.0 && leaned.to_degrees() > 3.0);
+    assert!(r.over && r.roll.abs() < 0.3 && c.at().y < 0.55, "{r:?}");
+    // The wheel rolls on ahead of the car it left.
+    let wheel = c.world().pose(c.wheels()[1].0).unwrap().position;
+    assert!(wheel.x > c.at().x + 5.0, "{wheel:?} {:?}", c.at());
+}

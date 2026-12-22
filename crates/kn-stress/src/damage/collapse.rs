@@ -47,6 +47,8 @@ const PITCH: f64 = SPAN.x + GAP;
 /// A column's height, m, and mass, kg.
 const COLUMN_HEIGHT: f64 = 8.0;
 const COLUMN_MASS: f64 = 3000.0;
+/// The columns' yield strength, Pa.
+const YIELD: f64 = 355e6;
 /// When the columns are blasted, s, and which.
 const BLAST: f64 = 2.0;
 const BLASTED: [usize; 2] = [4, 5];
@@ -80,7 +82,7 @@ fn group(world: &mut World, size: DVec3, (mass, parts): (f64, [usize; 3]), at: D
     world.add_body(&desc).ok()
 }
 
-/// A column's buckling resistance, N.
+/// A column's buckling resistance, N, its thin walls rippled (EN 1993-1-5 §4.4).
 fn buckling() -> f64 {
     let profile = Profile::Box {
         height: Meters::new(0.25),
@@ -89,9 +91,9 @@ fn buckling() -> f64 {
         corner: Meters::new(0.0),
     };
     let column = Column {
-        section: profile.properties(),
+        section: profile.pressed(Pascals::new(YIELD)),
         modulus: Pascals::new(210e9),
-        yield_strength: Pascals::new(355e6),
+        yield_strength: Pascals::new(YIELD),
         length: Meters::new(COLUMN_HEIGHT),
     };
     column.resistance(Curve::B).value()

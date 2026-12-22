@@ -6,6 +6,7 @@
 //! - [`vapour`]: wet brake fluid boiling in a hot caliper as a vapour pocket in the caliper's volume.
 //! - [`contact`]: a relay's contacts eroding with every switching and welding on an inrush.
 //! - [`fatigue`]: a welded body's weld toes tired by the loads the world puts on it, its frame ringing under them.
+//! - [`nuts`]: a wheel's nuts working loose until it comes off.
 //! - [`pin`]: a pin worn loose in its bush by the load it carries and the way it turns, so that it knocks.
 //! - [`rod`]: a cylinder's rod buckling at the reach it is pushed at, and folding from there.
 //! - [`roller`]: a hinge's rolling bearing spending its life, dragging as it spalls and seizing at the end.
@@ -18,6 +19,7 @@ pub mod fatigue;
 pub mod fuse;
 pub mod judder;
 pub mod leak;
+pub mod nuts;
 pub mod pin;
 pub mod rod;
 pub mod roller;
@@ -30,6 +32,7 @@ pub use fatigue::{Hold, Port, WeldFatigue, WeldedFrame};
 pub use fuse::FuseSlot;
 pub use judder::DiscBrake;
 pub use leak::Leak;
+pub use nuts::WheelNuts;
 pub use pin::WornPin;
 pub use rod::RodColumn;
 pub use roller::WornBearing;

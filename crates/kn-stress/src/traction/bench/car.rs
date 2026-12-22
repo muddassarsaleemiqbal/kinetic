@@ -14,10 +14,12 @@ mod course;
 mod design;
 mod driver;
 mod ferry;
+mod nuts;
 mod run;
 #[cfg(test)]
 mod tests;
 
 pub use course::{Lane, lanes};
 pub use design::Kind;
+pub use nuts::Nuts;
 pub use run::{Cars, Hands, Reading, Stop, Test};

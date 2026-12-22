@@ -23893,3 +23893,35 @@ stands 3.5 s later; the bare bar breaks in its fifth year. `Q` fits new parts, a
 
 **Left.** The bearing's play and its heat into a network (the step returns the heat); roller bearings' exponent; a wheel that seizes on a
 driven axle in a vehicle scene.
+
+## 901. Wheel nuts that work loose, and the wheel that comes off (`kn_structure::Nut`, `kn_couple_damage::WheelNuts`; `damage-wear-structure.md` §4.1 item 4) (2026-12-22)
+
+**Context.** The design promised Junker's self-loosening; nothing did it, and its formula takes a force as a slip.
+
+**Decision.**
+
+- **The nut's state is one angle**, how far it has turned back. Its preload, the gap it leaves and whether it is off its thread all follow from it. Slipping `s`
+  sideways turns it by `k s / r_km`, `k = 0.005` fitted to Junker's machine (an M10 at 25 kN has nothing left after 489 strokes of ±0.3 mm; the published curves
+  run from 200 to 1,000), and ten times as readily once it clamps nothing (an estimate). A joint that does not slip never loosens. A locking nut stops where the
+  thread's own `F P / 2π` falls to its torque.
+- **A wheel slips on its hub** when its load and the brake's torque pass the face's friction `n μ F`: round its studs' clearance once a turn, and across it each time
+  the torque changes sides. At a car's 110 N·m five M12 hold 41 kN and never move; at 30 N·m the weight holds and hard braking does not; at 10 the weight alone
+  works them loose.
+- **It wobbles, then goes.** `Tyre::set_lean` leans a wheel by the nuts' gap across their circle, a camber that turns with it; with the nuts off the hub's
+  joint breaks (`World::break_joint_now`).
+
+**Shown** on the traction lab's bench 2, `T` to its sixth test: a saloon at 50 km/h whose front right wheel was left hand-tight, at 300 times life's pace. The wheel
+goes after some seconds and rolls on, the corner drops, and the car slides 84 m to a halt on it.
+
+**Left.** The nuts of a wheel go together. Studs tiring and breaking under a loose wheel, which in service often comes first, are not modelled.
+
+## 902. Beams that tip sideways, thin walls that ripple, and aluminium beside a weld (`kn_structure::{Unbraced, effective_width, Tempered}`; `damage-wear-structure.md` §3.2, §4.2) (2026-12-22)
+
+- **Sideways** (EN 1993-1-1 §6.3.2.2): `M_cr` in closed form for a doubly symmetric section, `χ_LT` by the column curves' own formula, now `Curve::reduction`. A 6 m
+  IPE 200 with nothing holding it carries a quarter of its plastic moment under an even bending. Rolled over it carries what its weak axis does.
+- **Thin walls** (EN 1993-1-5 §4.4): `Profile::pressed` gives a column its effective area. DW1's 250 × 250 × 6.3 mm columns were taken whole and lose a tenth of it.
+- **Welded aluminium** (EN 1999-1-1 table 3.2b): `Tempered` gives a member's `Material` with any share of its section in a weld's heat. 6082-T6 falls from 260 to
+  125 MPa, exactly what plain 5083-O has all along. The share weighs the strengths, not the thickness the standard thins, which is the same for a full weld.
+- **Shown** as two more stations of the damage lab's bench 1: two steel beams under the same rams, one braced; and three aluminium tubes in the world on their own
+  plastic hinges, where the welded 6082 bends at 3.5 kN of the clamped one's 7.2 and tears off first.
+- **Left.** The world's own members do not know what holds them sideways, so a beam in it tips only where its builder says so through its strength.

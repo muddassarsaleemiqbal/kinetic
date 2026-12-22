@@ -1,4 +1,4 @@
-//! The structural testing machine (`damage-wear.md` §8.2, bench 1): six stations, each a specimen loaded by a ram at a
+//! The structural testing machine (`damage-wear.md` §8.2, bench 1): eight stations, each a specimen loaded by a ram at a
 //! steady rate until it gives, its load and response read as it goes.
 //!
 //! - **Bend:** a 1 m cantilever of SHS 100 × 100 × 5 mm in S355, its tip pushed down 20 mm a second to 150 mm and let
@@ -15,6 +15,7 @@
 //!
 //! - **Jib:** STR-10's twelve-bay lattice jib pulled down at its head until it folds ([`super::jib`]).
 //! - **Skin:** a door's skin struck harder and harder by a ball until it tears ([`super::doorskin`]).
+//! - **Tip** and **Alloy:** a beam nothing holds sideways, and aluminium tubes welded and not ([`super::beams`]).
 //!
 //! The first four specimens stand in the world to be seen; their response is read, not drawn.
 
@@ -23,6 +24,7 @@ use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
 use kn_structure::{Bolt, Bolted, Clamp, Column, Curve, Fillet, Hinge, Profile};
 use kn_units::{Meters, NewtonMeters, NewtonMetersPerRadian, Newtons, Pascals, Radians, SquareMeters};
 
+use super::beams::{Alloys, Tip, Tipping, Tubes};
 use super::doorskin::{DoorSkin, Skinned};
 use super::jib::{JibPull, Standing};
 
@@ -52,6 +54,10 @@ pub enum Station {
     Jib,
     /// The door skin's dents.
     Skin,
+    /// Two beams, one held sideways.
+    Tip,
+    /// Aluminium tubes, welded and not.
+    Alloy,
 }
 
 impl Station {
@@ -64,7 +70,9 @@ impl Station {
             Self::Bolt => Self::Weld,
             Self::Weld => Self::Jib,
             Self::Jib => Self::Skin,
-            Self::Skin => Self::Bend,
+            Self::Skin => Self::Tip,
+            Self::Tip => Self::Alloy,
+            Self::Alloy => Self::Bend,
         }
     }
 }
@@ -118,6 +126,10 @@ pub enum Gauge {
     Jib(Standing),
     /// The door skin.
     Skin(Skinned),
+    /// The beam that tips.
+    Tip(Tipping),
+    /// The aluminium tubes.
+    Alloy(Tubes),
 }
 
 /// One station's specimen and where its test stands.
@@ -128,6 +140,8 @@ enum Test {
     Weld { fillet: Fillet, force: f64 },
     Jib(Box<JibPull>),
     Skin(Box<DoorSkin>),
+    Tip(Box<Tip>),
+    Alloy(Box<Alloys>),
 }
 
 /// The testing machine.
@@ -193,6 +207,8 @@ impl Test {
             }
             Station::Weld => weld,
             Station::Jib => JibPull::new().map_or(weld, |jib| Self::Jib(Box::new(jib))),
+            Station::Tip => Self::Tip(Box::new(Tip::new())),
+            Station::Alloy => Alloys::new().map_or(weld, |tubes| Self::Alloy(Box::new(tubes))),
             Station::Skin => DoorSkin::new().map_or(weld, |skin| Self::Skin(Box::new(skin))),
         }
     }
@@ -241,6 +257,8 @@ impl Test {
             }
             Self::Jib(jib) => jib.frame(),
             Self::Skin(skin) => skin.frame(),
+            Self::Tip(tip) => tip.frame(),
+            Self::Alloy(tubes) => tubes.frame(),
         }
     }
 
@@ -270,6 +288,8 @@ impl Test {
             },
             Self::Jib(jib) => Gauge::Jib(jib.standing()),
             Self::Skin(skin) => Gauge::Skin(skin.standing()),
+            Self::Tip(tip) => Gauge::Tip(tip.standing()),
+            Self::Alloy(tubes) => Gauge::Alloy(tubes.standing()),
         }
     }
 }
@@ -279,6 +299,16 @@ impl TestingMachine {
     #[must_use]
     pub fn new(station: Station) -> Self {
         let mut world = World::new(Settings::default());
+        let test = Test::new(station);
+        if station == Station::Tip {
+            // Its beams, six metres long, lie on two sleepers of their own.
+            for x in [-3.0, 3.0] {
+                let sleeper = Shape::cuboid(DVec3::new(0.2, 1.38, 2.4));
+                let _ =
+                    world.add_body(&BodyDesc::fixed(sleeper, Material::CONCRETE, Pose::at(DVec3::new(x, 0.69, 0.0))));
+            }
+            return Self { world, test, station };
+        }
         let fixed = |size: DVec3, at: DVec3| BodyDesc::fixed(Shape::cuboid(size), Material::STEEL, Pose::at(at));
         // The machine's bed and its frame's two posts and crosshead, and the specimen between them.
         let _ = world.add_body(&fixed(DVec3::new(3.0, 0.3, 1.0), DVec3::Y * 0.15));
@@ -290,10 +320,10 @@ impl TestingMachine {
             Station::Bend => (DVec3::new(ARM, 0.1, 0.1), DVec3::new(-0.6 + ARM / 2.0, 1.5, 0.0)),
             Station::Press => (DVec3::new(0.0603, 2.0, 0.0603), DVec3::Y * 1.3),
             Station::Bolt => (DVec3::new(0.4, 0.02, 0.1), DVec3::Y * 1.5),
-            Station::Weld | Station::Jib | Station::Skin => (DVec3::new(0.2, 0.1, 0.1), DVec3::Y * 1.5),
+            _ => (DVec3::new(0.2, 0.1, 0.1), DVec3::Y * 1.5),
         };
         let _ = world.add_body(&fixed(specimen.0, specimen.1));
-        Self { world, test: Test::new(station), station }
+        Self { world, test, station }
     }
 
     /// The world, to draw.
@@ -302,14 +332,19 @@ impl TestingMachine {
         match &self.test {
             Test::Jib(jib) => jib.world(),
             Test::Skin(skin) => skin.world(),
+            Test::Alloy(tubes) => tubes.world(),
             _ => &self.world,
         }
     }
 
-    /// What stands on it that no body shows, as boxes: the jib's members.
+    /// What stands on it that no body shows, as boxes: the jib's members, the beam that tips.
     #[must_use]
     pub fn parts(&self) -> Vec<(DVec3, Pose)> {
-        if let Test::Jib(jib) = &self.test { jib.parts() } else { Vec::new() }
+        match &self.test {
+            Test::Jib(jib) => jib.parts(),
+            Test::Tip(tip) => tip.parts(),
+            _ => Vec::new(),
+        }
     }
 
     /// One 60 fps frame of the ram.

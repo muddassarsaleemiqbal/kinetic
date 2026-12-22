@@ -72,7 +72,7 @@ impl Tyre {
         let forward = n.cross(axle).try_normalize()?;
         let across = forward.cross(n);
         // The in-plane normal `n − a (n · a)` leans toward `across` by `−n · a` of its length `cos γ`.
-        let camber = -n.dot(axle) + aside / self.size.free.value();
+        let camber = -n.dot(axle) + aside / self.size.free.value() + self.lean.dot(down);
         Some(Contact { centre, point, frame: [n, forward, across], camber, deflection, loaded, down, road: found })
     }
 

@@ -204,6 +204,35 @@ fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
             ];
             ("skin: 0.7 mm door steel, a 7 kg ball twice as hard each time", lines)
         }
+        Gauge::Tip(tip) => {
+            let state = if tip.roll > 0.0 {
+                format!("the far one has rolled over by {:.0} degrees", tip.roll.to_degrees())
+            } else {
+                "both stand".to_owned()
+            };
+            let lines = vec![
+                format!(
+                    "push {:.1} kN; held sideways it takes {:.0} kN, free {:.1}\n",
+                    tip.push / 1e3,
+                    tip.held_takes / 1e3,
+                    tip.free_takes / 1e3
+                ),
+                format!("{state}\n"),
+            ];
+            ("tip: two 6 m IPE 200 beams, the near one held every metre", lines)
+        }
+        Gauge::Alloy(tubes) => {
+            let how = |n: usize| match (tubes.off.get(n), tubes.bent_at.get(n)) {
+                (Some(true), _) => "torn off".to_owned(),
+                (_, Some(Some(at))) => format!("bending since {:.1} kN", at / 1e3),
+                _ => "straight".to_owned(),
+            };
+            let lines = vec![
+                format!("{:.1} kN at each end; 6082-T6 clamped: {}\n", tubes.load / 1e3, how(0)),
+                format!("6082-T6 welded: {}; 5083 welded: {}\n", how(1), how(2)),
+            ];
+            ("alloy: three 80x5 aluminium tubes, a metre out from the wall", lines)
+        }
     };
     let mut out = vec![(format!("Bench 1, testing machine; {title}\n"), PLAIN)];
     out.extend(lines.into_iter().map(|l| (l, PLAIN)));

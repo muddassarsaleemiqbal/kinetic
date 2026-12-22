@@ -1,6 +1,6 @@
 //! Bench 2's vehicles and tests: what a key does to each, its frame, and what it shows.
 
-use kn_stress::traction::bench::car::{Cars, Hands, Kind, Test};
+use kn_stress::traction::bench::car::{Cars, Hands, Kind, Nuts, Test};
 
 use super::Act;
 use crate::palette::Tone;
@@ -20,6 +20,7 @@ enum Which {
     Brake,
     Park,
     Ferry,
+    Loose,
     Free,
 }
 
@@ -53,6 +54,7 @@ impl Garage {
             Which::Brake => Test::Brake { wet: self.wet, worn: self.worn, abs: self.abs },
             Which::Park => Test::Park,
             Which::Ferry => Test::Ferry,
+            Which::Loose => Test::Loose,
             Which::Free => Test::Free,
         }
     }
@@ -76,7 +78,8 @@ impl Garage {
                     Which::Pad => Which::Brake,
                     Which::Brake => Which::Park,
                     Which::Park => Which::Ferry,
-                    Which::Ferry => Which::Free,
+                    Which::Ferry => Which::Loose,
+                    Which::Loose => Which::Free,
                     Which::Free => Which::Lane,
                 };
             }
@@ -97,7 +100,7 @@ impl Garage {
     pub(crate) const fn keys(&self) -> &'static str {
         match self.which {
             Which::Lane => "[ ] speed",
-            Which::Pad | Which::Park | Which::Ferry => "",
+            Which::Pad | Which::Park | Which::Ferry | Which::Loose => "",
             Which::Brake => "G wet  L worn  P ABS",
             Which::Free => "arrows drive  B back",
         }
@@ -161,11 +164,24 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
             );
             (words, if r.over { Tone::Good } else { Tone::Plain })
         }
+        Test::Loose => nuts(&r.nuts.unwrap_or_default()),
         Test::Free => (format!("wheels turned {:.0}°", r.steer.to_degrees()), Tone::Plain),
     });
     let each = |xs: [f64; 4], by: f64| xs.map(|x| format!("{:.0}", x * by)).join(" ");
     out.push((format!("loads {} kN, slips {} %", each_tenth(r.loads), each(r.slips, 100.0)), Tone::Plain));
     out
+}
+
+/// What the front right wheel's nuts are doing.
+fn nuts(n: &Nuts) -> (String, Tone) {
+    let (gap, lean) = (n.gap * 1e3, n.lean.to_degrees());
+    if n.off {
+        ("the front right wheel is off".to_owned(), Tone::Bad)
+    } else if n.clamp > 0.0 {
+        (format!("the front right wheel's nuts clamp it with {:.1} kN each, due 54", n.clamp / 1e3), Tone::Plain)
+    } else {
+        (format!("no clamp left: its nuts {gap:.1} mm back, the wheel wobbling {lean:.1}°"), Tone::Bad)
+    }
 }
 
 /// The loads in kN, a decimal each.
@@ -188,6 +204,7 @@ fn title(test: Test) -> String {
         Test::Stop(stop) => format!("stop from {:.0} km/h", stop.from.value() * 3.6),
         Test::Park => "braked on a 20° slope".to_owned(),
         Test::Ferry => "over a ramp onto a pontoon afloat".to_owned(),
+        Test::Loose => "a front wheel's nuts only hand-tight, 300 times life's pace".to_owned(),
         Test::Free => "yours to drive".to_owned(),
     }
 }

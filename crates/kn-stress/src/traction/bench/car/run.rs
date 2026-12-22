@@ -13,6 +13,7 @@ use super::course::{Lane, RADIUS, lanes, line};
 use super::design::Kind;
 use super::driver::{Bicycle, Channel, LOCK, turned};
 use super::ferry::{EDGE, Ferry, Quay};
+use super::nuts::{Loose, Nuts};
 
 const G: f64 = 9.806_65;
 /// How long a test rolls or stands before it begins, s: a vehicle set down has settled on its springs.
@@ -27,6 +28,8 @@ const AFTER: f64 = 3.0;
 const WATER: Meters = Meters::new(0.001);
 /// Each brake's torque at a full pedal: this many times what would lock its wheel at rest.
 const STRONG: f64 = 1.6;
+/// A drive through town, m/s.
+const TOWN: f64 = 50.0 / 3.6;
 /// A held speed's pull, N a kg for each m/s off it.
 const HOLD: f64 = 1.5;
 /// A body leaning this far has rolled over, rad.
@@ -59,6 +62,8 @@ pub enum Test {
     Park,
     /// Over a ramp onto a pontoon afloat, to stop on it.
     Ferry,
+    /// Driven straight on with a front wheel's nuts only run up by hand.
+    Loose,
     /// Driven by hand.
     Free,
 }
@@ -87,7 +92,7 @@ impl Test {
                 worn,
             }),
             Self::Stop(stop) => Some(stop),
-            Self::LaneChange(_) | Self::Skidpad | Self::Park | Self::Ferry | Self::Free => None,
+            Self::LaneChange(_) | Self::Skidpad | Self::Park | Self::Ferry | Self::Loose | Self::Free => None,
         }
     }
 }
@@ -139,6 +144,8 @@ pub struct Reading {
     /// The ferry's pontoon: how far down it stands, m, how far it is pitched, its far end down, rad, and how far off its
     /// moorings it is, m.
     pub afloat: Option<[f64; 3]>,
+    /// The front right wheel's nuts, where they were left loose.
+    pub nuts: Option<Nuts>,
     /// Whether its test is over.
     pub over: bool,
 }
@@ -149,6 +156,7 @@ pub struct Cars {
     test: Test,
     car: Car,
     ferry: Option<Ferry>,
+    nuts: Option<Loose>,
     clock: f64,
     steer: f64,
     channels: [Channel; 4],
@@ -175,6 +183,7 @@ impl Cars {
             Test::Skidpad => PAD.0,
             Test::Brake { .. } | Test::Stop(_) => test.stop().map_or(0.0, |s| s.from.value()),
             Test::Ferry => ABOARD.0,
+            Test::Loose => TOWN,
             Test::Park | Test::Free => 0.0,
         };
         let design = kind.design();
@@ -182,6 +191,7 @@ impl Cars {
         let road = (if test == Test::Park { SLOPE } else { 0.0 }, aboard.then_some(EDGE));
         let mut car = Car::new(design, road, speed)?;
         let ferry = if aboard { Some(Ferry::new(&mut car.world)?) } else { None };
+        let nuts = if test == Test::Loose { Some(Loose::new(&car)?) } else { None };
         let learnt = car.learnt();
         Some(Self {
             kind,
@@ -189,6 +199,7 @@ impl Cars {
             start: car.pose().position,
             car,
             ferry,
+            nuts,
             clock: 0.0,
             steer: 0.0,
             channels: [Channel(1.0); 4],
@@ -242,6 +253,9 @@ impl Cars {
             let quay = Quay { plane: road(t, stop, speed, slope), edge };
             laid.over(quay, Shoe::Rubber)
         });
+        if let Some(nuts) = self.nuts.as_mut() {
+            nuts.step(&mut self.car);
+        }
         self.read(begun, dt);
         self.ended.is_some_and(|at| self.clock - at > AFTER)
     }
@@ -251,7 +265,7 @@ impl Cars {
         let asked = match self.test {
             Test::Free => self.hands.wheel * LOCK,
             Test::Park => 0.0,
-            Test::LaneChange(_) | Test::Skidpad | Test::Brake { .. } | Test::Stop(_) | Test::Ferry => {
+            Test::LaneChange(_) | Test::Skidpad | Test::Brake { .. } | Test::Stop(_) | Test::Ferry | Test::Loose => {
                 self.preview(pose, speed)
             }
         };
@@ -297,6 +311,8 @@ impl Cars {
             Test::Brake { .. } | Test::Stop(_) if !begun => {
                 (hold(self.test.stop().map_or(0.0, |s| s.from.value())), 0.0)
             }
+            // The driver lifts off once the wheel has gone.
+            Test::Loose => (if self.reading.nuts.is_some_and(|n| n.off) { 0.0 } else { hold(TOWN) }, 0.0),
             Test::Ferry => {
                 let left = self.ferry.as_ref().map_or(0.0, Ferry::stop) - self.car.pose().position.x;
                 let (cruise, slowing) = ABOARD;
@@ -354,6 +370,7 @@ impl Cars {
                 *slip = if speed > 1.0 { 1.0 - self.car.rim(n) / v.dot(ahead) } else { 0.0 };
             }
         }
+        r.nuts = self.nuts.as_ref().map(Loose::reading);
         r.afloat = self.ferry.as_ref().map(|f| f.sits(&self.car.world));
         if begun && self.ended.is_none() {
             self.follow(&pose, speed);
@@ -388,6 +405,11 @@ impl Cars {
                 self.reading.distance = gone.x;
                 self.reading.off = pose.position.z;
                 speed < 0.05 && self.ferry.as_ref().is_some_and(|f| pose.position.x > f.stop() - 2.0)
+            }
+            Test::Loose => {
+                self.reading.distance = gone.length();
+                self.reading.off = pose.position.z;
+                speed < 0.2 && self.reading.nuts.is_some_and(|n| n.off)
             }
             Test::Park => {
                 self.reading.distance = gone.length();

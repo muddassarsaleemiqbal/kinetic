@@ -4,6 +4,15 @@
 //! factor on the five buckling curves, which the strength checks use. A column past its buckle carries less: its
 //! kinked middle is a plastic hinge, and `P δ = M_p` falls as it bows (the collapse mechanism of Horne, *Plastic
 //! Theory of Structures*, 1971, ch. 7).
+//!
+//! Beside it: a beam that tips sideways under its bending ([`Unbraced`]) and thin walls that ripple
+//! ([`effective_width`], [`crate::Profile::pressed`]).
+
+mod lateral;
+mod local;
+
+pub use lateral::Unbraced;
+pub use local::{Held, effective_width};
 
 mod stepped;
 
@@ -42,6 +51,18 @@ impl Curve {
             Self::C => 0.49,
             Self::D => 0.76,
         }
+    }
+
+    /// The reduction factor `χ` of a part that would yield whole at `whole` and buckle elastically at `critical`:
+    /// `λ̄ = √(whole / critical)`, `φ = ½ (1 + α (λ̄ − 0.2) + λ̄²)`, `χ = 1 / (φ + √(φ² − λ̄²))`, at most 1.
+    #[must_use]
+    pub fn reduction(self, whole: f64, critical: f64) -> f64 {
+        if critical <= 0.0 {
+            return 0.0;
+        }
+        let bar = det::sqrt(whole / critical);
+        let phi = 0.5 * (1.0 + self.alpha() * (bar - 0.2) + bar * bar);
+        det::min(1.0 / (phi + det::sqrt(det::max(phi * phi - bar * bar, 0.0))), 1.0)
     }
 }
 
@@ -121,6 +142,8 @@ impl Column {
     #[must_use]
     pub fn reduction(&self, curve: Curve) -> f64 {
         reduction(self.section.area.value() * self.yield_strength.value(), self.euler().value(), curve)
+        let squash = self.section.area.value() * self.yield_strength.value();
+        curve.reduction(squash, self.euler().value())
     }
 
     /// EN 1993-1-1's buckling resistance `χ A f_y` (material factor 1).

@@ -3,6 +3,7 @@
 mod brake;
 mod hose;
 mod judder;
+mod nuts;
 mod pin;
 mod relay;
 mod rust;

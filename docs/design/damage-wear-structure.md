@@ -194,6 +194,9 @@ case on the frame's own factors, so its neighbours take what it sheds and nothin
 returns every member's load, or nothing once the frame cannot stand. STR-10's jib runs in `kn-structure`'s tests and
 folds in `--lab damage`'s bench 1.
 
+**As built (`decisions.md` §902).** `Unbraced` is item 2 (`C₁` 1.35 for a push at the middle), `effective_width` and `Profile::pressed` item 3 for even
+pressing (`ψ = 1`). Two beams, one braced, stand on the bench's `tip` station.
+
 ---
 
 ## 4. Bolted joints, welds, pins, rivets and bonds
@@ -239,6 +242,7 @@ the builder's torque spec or the player's `wrench_set` torque wrench in the work
    transverse slip cycles ($F_V > \mu_f F_K$), each slip micro-cycle unwinds preload by
    $\Delta F_M = -k_{\text{Junker}} \frac{P}{2\pi r_{km}} (F_V - \mu_f F_K) / \delta_{\text{tot}}$ until the nut walks
    loose — reproducing loose wheel nuts (`M-HUB` wobbling wheel!) and loose chassis bolts naturally from under-torque!
+   **As built (§901):** `Nut` turns back by `θ = k s / r_km` with the slip `s` itself, `k = 0.005` fitted to DIN 65151's curves; `WheelNuts` slips a wheel on its hub.
 5. **Shear bolts (`torque_limiter`, `pto.md`):**
    Modelled as a single un-preloaded precision bolt in double shear at known radius $r_{\text{pin}}$ with calibrated
    $\tau_{\text{shear}} = \alpha_v R_m$ (verified by `DT-07` in [`machines-drivetrain.md`](machines-drivetrain.md)); fitting
@@ -277,6 +281,7 @@ the builder's torque spec or the player's `wrench_set` torque wrench in the work
    Heat-treated 6000/7000-series alloys (`6061-T6`, `6082-T6`) lose strength inside the 20–30 mm heat-affected zone
    adjacent to TIG/MIG welds ($\rho_{o,\text{haz}} = 0.50\text{–}0.65$, so `6082-T6` drops from $f_o = 260\text{ MPa}$ to
    $\sim 125\text{ MPa}$ at the weld toe). Non-heat-treated marine `5083` retains $\rho_{o,\text{haz}} \approx 0.95$.
+   **As built (§902):** `Tempered`, by table 3.2b's strengths: 5083-O keeps all of its own, its hardened H116 falls to O's (0.58).
 3. **Resistance spot welds (`body_member`, `panel_skin`):**
    Nugget diameter $d_n$ (4–7 mm) checked against coupled shear ($F_s$) and cross-tension/peel ($F_n$) elliptical
    criterion (Lin et al. 2002, *Int. J. Solids Struct.* 39(1)): $(F_s / F_{s,u})^2 + (F_n / F_{n,u})^2 \ge 1$ with peel strength

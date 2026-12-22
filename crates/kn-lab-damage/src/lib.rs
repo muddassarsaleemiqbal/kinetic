@@ -4,7 +4,8 @@
 //! - **Bench 1, the testing machine** (`1`): `Tab` the next station, a cantilever bent past its plastic hinge and let
 //!   go, a column pressed until it buckles, a bolted lap joint slipping and shearing off, a fillet weld pulled apart, a
 //!   lattice jib pulled down until its laces buckle and it folds, a
-//!   door's skin struck by a ball, twice as hard each time, that lies in each dent until one tears it.
+//!   door's skin struck by a ball, twice as hard each time, that lies in each dent until one tears it, two steel beams pushed
+//!   down of which the one nothing holds sideways rolls over, and three aluminium tubes, two of them welded.
 //! - **Bench 2, the crash rig** (`2`): a 1500 kg car with its crush zones, glass, radiator, starter cable and bonnet
 //!   driven unbraked into a rigid wall; `[` and `]` its speed, 15 to 90 km/h, and it is driven in again. `Tab`, what comes after:
 //!   the car with its diesel running on, which boils dry past a holed radiator, dies past a cut fuel line and, driven hard
