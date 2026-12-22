@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use kn_shell::{LabPlugin, Roll, camera};
 
-use crate::{look, panel, sim};
+use crate::{look, meadow, panel, sim};
 
 /// The damage lab.
 pub struct DamageLabPlugin;
@@ -16,7 +16,7 @@ impl Plugin for DamageLabPlugin {
             .init_resource::<look::Skins>()
             .init_resource::<look::Floor>()
             .add_systems(Startup, (camera::spawn, panel::spawn, kn_shell::daylight::day))
-            .add_systems(FixedUpdate, (sim::step, look::show).chain())
+            .add_systems(FixedUpdate, (sim::step, look::show, meadow::smoke).chain())
             .add_systems(
                 Update,
                 (

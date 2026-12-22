@@ -27530,7 +27530,7 @@ Rivers and lakes never froze. `kn_weather_surface::LakeIce` is one lake's water,
 - **The grass's own water** is Simard's settling moisture (1968), reached with an hour's lag, the class's own name.
 - **The wind at the flames** is Albini and Baughman's share (INT-221, 1979) of the wind 10 m up: 0.38 in tall grass.
 - **Checked** against Anderson's table (INT-122, 1982) at 5 mi/h and 8 % water: short grass 81 chains an hour and 4.1 ft of flame against 78 and 4, tall grass 102 and 12.1 against 104 and 12.
-- **Left:** brush and forest, whose live leaves and thicker sticks need his full sum over sizes; fire in tree crowns; sparks carried ahead by the wind, which start most fires past a wide road.
+- **Brush and forest** came with §945, tree crowns and flying sparks with §946.
 
 ## 936. A field that burns (`damage-wear-impacts.md` §7) (2026-12-22)
 
@@ -27563,3 +27563,26 @@ Rivers and lakes never froze. `kn_weather_surface::LakeIce` is one lake's water,
 - **`Taps::fells`** is a tree that brings a span down, and **`Taps::leaks`** what each fallen line passes to the ground, which `Kindling` takes.
 - **Dry ground hides it.** An 11 kV wire on ground of 3 Ω passes 2 kA, and its breaker cuts that too soon for the grass. On 500 Ω it passes 12.7 A, which a 250 A breaker carries for ever, and the grass is alight in a tenth of a second. That is how such lines start bush fires, and why Victoria made its lines cut out on half an ampere.
 - **In the lab's meadow** `W` drops such a wire, `V` one on a line whose earth protection cuts in 50 ms, and `E` leaves the pickup's engine idling with its exhaust at 450 °C in the grass (an estimate, after a hard drive).
+
+## 945. Fire in brush, litter and slash (`damage-wear-impacts.md` §7.3) (2026-12-22)
+
+`kn_fire::Bed` now holds dead sticks of two sizes and green leaves beside the fine dead fuel, and `Front` sums over them as F. A. Albini set Rothermel's sums out (USDA INT-30, 1976).
+
+- **Green leaves** hold their own weight in water and burn only as far as the dead fuel among them can dry them: their moisture of extinction is `2.9 W (1 − M/M_x) − 0.226`, with `W` the dead fuel's heating against theirs.
+- **Ten beds** with Anderson's loads: grass short, tall and under open timber, brush tall, green and dry, needles, leaf litter, undergrowth and slash.
+- **Checked** against his table for all ten at 5 mi/h: flames within 8 %, speeds within 9 %, but for young green brush, 14.5 chains an hour against 18. That bed's green leaves hold almost as much water as they can burn with, so a small difference in it counts. What differs in his is not known.
+- **Left:** sticks that go on glowing after the front has passed; leaves that dry through a summer.
+
+## 946. Crowns that take fire and throw it (`damage-wear-impacts.md` §7.3) (2026-12-22)
+
+- **A conifer's crown lights** by C. E. Van Wagner's rule (1977), from how strong the ground fire is, how high the crown begins and how wet its needles are, or from the next tree's flame. It burns whole in half a minute (an estimate), its fuel 0.15 kg in each cubic metre of crown, in the range that Scott and Reinhardt give (RMRS-RP-29, 2001).
+- **It throws flakes of bark**, one that matters to each kilogram, 1 to 10 mm thick (estimates). Each rides Heskestad's plume for what is left of the crown's fire, then falls at its own speed through the wind. Under 4 mm it burns out in the air.
+- **One that lands glowing lights the grass** as often as Schroeder found (1969): 6 in 10 in grass with 5 % of water at 30 °C, 1 in 100 at 25 %.
+- **No chance in it.** Thickness, sideways throw and luck step on by the golden ratio's fraction and its like, by the flake's number, so two runs burn alike.
+- **Van Wagner's rule in numbers:** with a crown that begins 2 m up a front of 476 kW/m is enough, with one 8 m up it takes 3.8 MW/m.
+- **Smoke** (`Smoke`) is 8.3 g of particles to a kilogram burnt, each gram hiding 4.5 m² (Andreae and Merlet 2001; Reid et al. 2005), in puffs that rise by Briggs's bent-over plume. The lab draws it as the dust is drawn, in its own colour.
+- **Left:** what smoke does to somebody who breathes it; crown fire that runs through a closed forest faster than the fire on its floor; the trees of `kn_couple_tree`, whose stems the caller gives crowns to by hand; the wind that a large fire makes for itself.
+
+## 947. Spruces by the meadow's road (`damage-wear.md` §8.2, bench 5) (2026-12-22)
+
+`T` in the damage lab's meadow plants five spruces along the near side of its road. The road that stops the grass fire does not stop theirs: they take fire and their flakes light the grass on its far side.

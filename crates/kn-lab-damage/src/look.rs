@@ -50,6 +50,8 @@ const fn colour(part: Part) -> [u8; 3] {
         Part::Grass => [196, 172, 96],
         Part::Soaked => [92, 104, 52],
         Part::Track => [126, 100, 70],
+        Part::Trunk => [88, 66, 46],
+        Part::Needles => [44, 78, 48],
     }
 }
 

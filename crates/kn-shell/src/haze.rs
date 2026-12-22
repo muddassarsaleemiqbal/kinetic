@@ -29,7 +29,9 @@ const TEXELS: u32 = 64;
 /// The least a puff hides that is drawn: half a step of an 8-bit screen.
 const FAINT: f64 = 0.002;
 /// Dry dust in daylight, sRGB.
-const DUST: Color = Color::srgb(0.76, 0.67, 0.53);
+pub const DUST: Color = Color::srgb(0.76, 0.67, 0.53);
+/// Smoke off grass and wood, sRGB.
+pub const SMOKE: Color = Color::srgb(0.66, 0.65, 0.64);
 
 /// A puff to draw.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,6 +44,8 @@ pub struct Wisp {
     pub wide: [f64; 2],
     /// The share of the light a metre of its middle hides.
     pub hides: f64,
+    /// Its colour in daylight.
+    pub paint: Color,
 }
 
 /// The puffs in the lab's air, as its last beat left them.
@@ -58,6 +62,7 @@ impl Haze {
             goes: p.goes,
             wide: p.wide.map(Meters::value),
             hides: p.veil().value(),
+            paint: DUST,
         }));
     }
 }
@@ -72,6 +77,7 @@ struct Seen {
     middle: DVec3,
     sides: [f64; 2],
     hides: f64,
+    paint: LinearRgba,
 }
 
 impl Wisp {
@@ -92,6 +98,7 @@ impl Wisp {
             middle: at - way * (off * nearer),
             sides: [side, libm::hypot(high * level, side * way.y)].map(|w| REACH * w * (1.0 - nearer)),
             hides: hides * ahead,
+            paint: self.paint.to_linear(),
         })
     }
 }
@@ -112,7 +119,6 @@ pub(crate) fn spawn(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let paint = StandardMaterial {
-        base_color: DUST,
         base_color_texture: Some(images.add(picture())),
         unlit: true,
         alpha_mode: AlphaMode::Blend,
@@ -164,7 +170,7 @@ fn mesh(seen: &[Seen], (right, up): (Vec3, Vec3), stage: &Stage) -> Mesh {
         for [u, v] in [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0_f32]] {
             positions.push((middle + right * (u * wide) + up * (v * high)).to_array());
             uvs.push([0.5 + 0.5 * u, 0.5 - 0.5 * v]);
-            colours.push([1.0, 1.0, 1.0, f32_of(s.hides)]);
+            colours.push([s.paint.red, s.paint.green, s.paint.blue, f32_of(s.hides)]);
         }
         indices.extend([0_u32, 1, 2, 0, 2, 3].map(|k| k.saturating_add(first)));
     }
@@ -206,7 +212,7 @@ mod tests {
     /// gone, from above `√τ` m and 22 %. A puff all round the eye hides only what is ahead of it.
     #[test]
     fn a_puff_hides_by_the_way_it_is_looked_through() {
-        let puff = Wisp { at: DVec3::ZERO, goes: DVec3::ZERO, wide: [2.0, 1.0], hides: 0.1 };
+        let puff = Wisp { at: DVec3::ZERO, goes: DVec3::ZERO, wide: [2.0, 1.0], hides: 0.1, paint: DUST };
         let from = |eye: DVec3| puff.from(eye, Moment::default()).map_or((0.0, [0.0; 2]), |s| (s.hides, s.sides));
         let (side, [wide, high]) = from(DVec3::X * 50.0);
         assert!((side - 0.394).abs() < 1e-3 && (wide / high - 2.0).abs() < 1e-9, "{side} {wide} {high}");

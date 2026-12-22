@@ -42,7 +42,7 @@ pub mod tip;
 pub use beat::{BEAT, Before, Leap, Moment};
 pub use boot::Steady;
 pub use cast::{Actor, Cast, Dress, Paint, Roll, Wardrobe};
-pub use haze::{Haze, Wisp};
+pub use haze::{Haze, SMOKE, Wisp};
 pub use kn_agent::{Bench, round};
 pub use lab::LabPlugin;
 pub use overlay::{OverlayLines, OverlayPlugin};

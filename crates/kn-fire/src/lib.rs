@@ -3,7 +3,8 @@
 //!
 //! - [`extinguisher`]: a bottle of powder, how long it lasts and how large a fire it puts out.
 //! - [`kindling`]: how long a live wire's arc or a hot exhaust takes to light dry grass.
-//! - [`grass`]: fire that runs through grass, how fast, how tall and what stops it.
+//! - [`crown`]: when a tree's crown takes fire, and the burning flakes it throws ahead.
+//! - [`grass`]: fire that runs through grass, brush and litter, how fast, how tall and what stops it.
 //! - [`ignition`]: when a fuel lights: oxygen, and a hot surface, a spark into its vapour or lightning.
 //! - [`spill`]: fuel spilt on the ground, fed by a leak, running out thin, burning off and soaking in.
 //! - [`solid`]: a tyre, a tank or a plank that the heat falling on it lights, and that burns over a growing face.
@@ -19,6 +20,7 @@
 
 pub mod blast;
 pub mod cells;
+pub mod crown;
 pub mod extinguisher;
 pub mod grass;
 pub mod ignition;
@@ -31,6 +33,7 @@ pub mod steel;
 
 pub use blast::{Blast, Headspace};
 pub use cells::Venting;
+pub use crown::{Brand, Crown};
 pub use extinguisher::Extinguisher;
 pub use grass::{Bed, Dead, Front};
 pub use ignition::{Source, ignites};

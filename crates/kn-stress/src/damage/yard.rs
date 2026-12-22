@@ -88,6 +88,10 @@ pub enum Part {
     Soaked,
     /// A farm track's bare earth.
     Track,
+    /// A tree's trunk.
+    Trunk,
+    /// A conifer's needles.
+    Needles,
 }
 
 /// A part of the yard that its world does not hold: a box, or a cylinder along its own x axis, a metre each way and stretched

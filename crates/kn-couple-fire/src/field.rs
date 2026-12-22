@@ -49,6 +49,8 @@ pub struct Alight {
     open: bool,
     /// The pace it came at.
     pace: MetersPerSecond,
+    /// What a metre of its front gives, W/m.
+    pub line: f64,
     /// What it gives.
     pub heat: Watts,
     /// How long its flames are.
@@ -195,7 +197,7 @@ impl Field {
                 && let Some(bed) = square.bed
                 && det::hypot(off.x, off.z) <= reach.value()
             {
-                square.moisture += water.value() / det::max(bed.load.value() * square.left, 1e-6);
+                square.moisture += water.value() / det::max(bed.all().value() * square.left, 1e-6);
             }
         }
     }
@@ -259,6 +261,7 @@ impl Field {
             let burns = det::min(dt / lasts, left);
             let gives = front.flux.value() * front.stays.value() * self.side * self.side;
             fire.heat = Watts::new(gives * burns / dt);
+            fire.line = if burns > 0.0 { front.intensity(pace) } else { 0.0 };
             fire.flames = if burns > 0.0 { front.flames(pace) } else { Meters::new(0.0) };
             all += fire.heat.value();
             if fire.open {
@@ -316,7 +319,7 @@ impl Field {
     /// The share of what grows here that has burnt.
     #[must_use]
     pub fn burnt(&self) -> f64 {
-        let grows = || self.squares.iter().filter_map(|s| Some((s.bed?.load.value(), s.left)));
+        let grows = || self.squares.iter().filter_map(|s| Some((s.bed?.all().value(), s.left)));
         let all: f64 = grows().map(|(load, _)| load).sum();
         grows().map(|(load, left)| load * (1.0 - left)).sum::<f64>() / det::max(all, 1e-12)
     }
@@ -325,7 +328,7 @@ impl Field {
 impl Alight {
     /// A fire that came at `pace` and has run `ran` already.
     const fn new(pace: MetersPerSecond, ran: [f64; 16]) -> Self {
-        Self { ran, open: true, pace, heat: Watts::new(0.0), flames: Meters::new(0.0) }
+        Self { ran, open: true, pace, line: 0.0, heat: Watts::new(0.0), flames: Meters::new(0.0) }
     }
 }
 

@@ -22,7 +22,7 @@
 //!   `P` held sprays powder, `C` floods the room with CO₂, `F` covers the pool with foam (`C` and `F` again stop). `Tab`, the fire yard, a lorry over a
 //!   leaking diesel line; `Tab` again, a meadow of dry grass with a pickup in it, a track and a road across it: `L` lights it, `W` drops a live wire into it and `V` one on a line that cuts out fast, `E`
 //!   leaves the pickup's engine idling, `[` `]` turn the wind down and up, `F`
-//!   soaks a strip, `H` has a damp day or a dry one.
+//!   soaks a strip, `H` has a damp day or a dry one, `T` plants spruces along the road.
 //! - **Bench 6, the monster preview** (`6`, where the lab opens): `Tab` the next scene (DW1 the collapse, DW2 the
 //!   pile-up, DW3 the crane yard, DW4 the fleet, DW5 the fires, DW6 all at once); `[` and `]` halve and double its
 //!   scale, 1 to 8 times; `T` skips thirty days of calendar time for its wear and fatigue, `Y` a year; `H` runs the

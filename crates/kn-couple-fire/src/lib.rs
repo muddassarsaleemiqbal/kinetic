@@ -7,6 +7,8 @@
 //! - [`flame`]: that gas leaning in the wind, and what falls on a thing anywhere round it.
 //! - [`blaze`]: spills, tyres, plastic and battery packs that light each other, fed by leaks, in the wind.
 //! - [`field`]: grass that burns square by square in the wind, up to a road or a wetted strip, and lights what stands in it.
+//! - [`smoke`]: what that field's fire sends up, and what it hides.
+//! - [`timber`]: conifers on that field, whose crowns take fire over it and throw burning flakes on ahead.
 //! - [`steel`]: a welded steel joint over a fire, its steel heating in the plume's gas and its weld's strength falling
 //!   by EN 1993-1-2 until the world breaks it.
 //!
@@ -17,11 +19,15 @@ pub mod field;
 pub mod fire;
 pub mod flame;
 pub mod plume;
+pub mod smoke;
 pub mod steel;
+pub mod timber;
 
 pub use blaze::{Blaze, Burning, PackFire, Puddle};
 pub use field::{Alight, Field, Square};
 pub use fire::{Agent, Fire};
 pub use flame::Flame;
 pub use plume::{Exposed, Plume, radiant_flux};
+pub use smoke::{Billow, Smoke};
 pub use steel::SteelJoint;
+pub use timber::{Conifer, Flake, Timber};

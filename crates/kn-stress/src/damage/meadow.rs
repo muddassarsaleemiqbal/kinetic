@@ -1,13 +1,13 @@
 //! A grass fire (`damage-wear-impacts.md` §7, bench 5's third station): a meadow of tall dry grass with a pickup left in it, a farm track 3 m wide across
 //! it and a road 12 m wide past that. Lit along its upwind end it runs with the wind, reaches over the track, takes the pickup's tyres as it passes and stops
-//! at the road, with more grass on its far side.
+//! at the road, with more grass on its far side. With spruces along the road's near side their crowns take fire too, and the flakes they throw light that grass over the road.
 //!
 //! Two things light it by themselves (`kn_fire::kindling`): an 11 kV wire that hangs down from its pole into the grass and passes 12 A to the dry ground, which no
 //! fuse notices and a fast earth protection cuts in time, and the pickup's own exhaust, left idling where it stands.
 //!
 //! What a hand does: light it, let the wire fall or start the engine, turn the wind up or down, soak a strip in front of the track, and have a dry day or a damp one.
 
-use kn_couple_fire::{Blaze, Burning, Field, Square};
+use kn_couple_fire::{Blaze, Burning, Conifer, Field, Smoke, Square, Timber};
 use kn_fire::{Bed, Kindling, Solid, Stuff};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
@@ -43,6 +43,10 @@ const HOLDS: f64 = 9.0;
 const LIES: DVec3 = DVec3::new(9.5, 0.0, 9.5);
 const EARTHS: Amps = Amps::new(12.0);
 const FAST: f64 = 0.05;
+/// The spruces: how far along they stand and where across, m, how high their crowns begin, how wide and high those are, m, and the water in their needles.
+const SPRUCES: [f64; 5] = [2.5, 7.0, 12.0, 17.0, 21.5];
+const NEAR: f64 = 45.0;
+const SPRUCE: (Meters, [Meters; 2], f64) = (Meters::new(1.0), [Meters::new(3.6), Meters::new(9.0)], 1.0);
 /// Where the exhaust's catalyst hangs in the grass, and its shell's temperature at idle after a hard drive, °C (estimate).
 const EXHAUST: DVec3 = DVec3::new(38.5, 0.3, 12.5);
 const SHELL: f64 = 450.0;
@@ -50,11 +54,15 @@ const SHELL: f64 = 450.0;
 const TUFT: f64 = 0.86;
 /// How far what stands on the ground is drawn into it, m, so that no foot lies in its face.
 const SUNK: f64 = 0.05;
+/// How far a pole and a trunk are, deeper than the tufts round them.
+const ROOT: f64 = 0.15;
 
-/// Where the wheels', the ground's and the squares' ids start, and how many a square has.
+/// Where the wheels', the ground's, the spruces' and the squares' ids start (a square has two), and the flakes', after all of those.
 const THINGS: usize = 10;
 const GROUND: usize = 20;
+const TREES: usize = 40;
 const FIELD: usize = 100;
+const FLAKES: usize = FIELD + 2 * SQUARES[0] * SQUARES[1];
 
 /// What the meadow's readouts show.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -77,6 +85,10 @@ pub struct MeadowReading {
     pub wire: (bool, bool),
     /// Whether the pickup's engine idles.
     pub idles: bool,
+    /// How many of the spruces burn or have, and how many fires their flakes have started.
+    pub trees: (usize, u32),
+    /// The share of the light that gets through the smoke along the road, end to end at a driver's height.
+    pub clear: f64,
     /// What falls on someone on the road's far edge, kW/m², and the most that has.
     pub person: (f64, f64),
 }
@@ -85,6 +97,8 @@ pub struct MeadowReading {
 pub struct Meadow {
     world: World,
     field: Field,
+    timber: Timber,
+    smoke: Smoke,
     blaze: Blaze,
     damp: bool,
     /// How long the wire has lain there, s, and how long it is let.
@@ -98,14 +112,14 @@ pub struct Meadow {
 
 impl Default for Meadow {
     fn default() -> Self {
-        Self::new(false)
+        Self::new(false, false)
     }
 }
 
 impl Meadow {
-    /// The meadow on a dry day, or a `damp` one, unlit in a wind of 5 m/s.
+    /// The meadow on a dry day, or a `damp` one, unlit in a wind of 5 m/s, bare of trees or with `spruces` along its road.
     #[must_use]
-    pub fn new(damp: bool) -> Self {
+    pub fn new(damp: bool, spruces: bool) -> Self {
         let mut world = World::new(Settings::default());
         let [long, wide] = [96.0, 32.0];
         let middle = DVec3::new(36.0, 0.0, 12.0);
@@ -128,8 +142,24 @@ impl Meadow {
         let mut blaze = Blaze::windy(DVec3::X * 5.0);
         blaze.air = air();
         blaze.things = WHEELS.map(|[x, z]| Burning::new(PICKUP + DVec3::new(x, 0.36, z), tyre)).to_vec();
+        let (base, size, water) = SPRUCE;
+        let trees =
+            SPRUCES.iter().filter(|_| spruces).map(|z| Conifer::new(DVec3::new(NEAR, 0.0, *z), base, size, water));
+        let timber = Timber::new(trees.collect());
         let kindling = [Kindling::default(); 2];
-        Self { world, field, blaze, damp, wire: None, idles: false, kindling, most: 0.0, frames: 0 }
+        Self {
+            world,
+            field,
+            timber,
+            smoke: Smoke::default(),
+            blaze,
+            damp,
+            wire: None,
+            idles: false,
+            kindling,
+            most: 0.0,
+            frames: 0,
+        }
     }
 
     /// The world, to draw: the ground and the pickup.
@@ -138,10 +168,22 @@ impl Meadow {
         &self.world
     }
 
+    /// The smoke over it.
+    #[must_use]
+    pub const fn smoke(&self) -> &Smoke {
+        &self.smoke
+    }
+
     /// Whether its day is damp.
     #[must_use]
     pub const fn damp(&self) -> bool {
         self.damp
+    }
+
+    /// Whether spruces stand along its road.
+    #[must_use]
+    pub fn wooded(&self) -> bool {
+        !self.timber.trees.is_empty()
     }
 
     /// Lights it along its upwind end: whether any of it took.
@@ -201,11 +243,14 @@ impl Meadow {
             let flames: Vec<_> = self.blaze.flames().map(|(_, f)| f).collect();
             self.field.lights(&flames);
             self.field.step(wind, DT * f64::from(EVERY));
-            self.blaze.round = self.field.flames(wind).collect();
+            self.timber.step(&mut self.field, wind, air(), DT * f64::from(EVERY));
+            self.blaze.round = self.field.flames(wind).chain(self.timber.flames(wind)).collect();
             self.most = self.most.max(self.blaze.flux(PERSON));
         }
         self.kindle();
         self.blaze.step(&mut [], DT);
+        let fires = self.blaze.round.iter().copied().chain(self.blaze.flames().map(|(_, f)| f));
+        self.smoke.step(fires.map(|f| (f.base, f.plume.heat)), self.blaze.wind, DT);
         self.frames += 1;
     }
 
@@ -229,6 +274,11 @@ impl Meadow {
             tyres: self.blaze.things.iter().filter(|t| t.solid.burns()).count(),
             wire: (self.wire.is_some(), self.wire.is_some_and(|(lain, most)| lain <= most)),
             idles: self.idles,
+            trees: (self.timber.trees.iter().filter(|t| t.burns.is_some()).count(), self.timber.started),
+            clear: {
+                let along = |z: f64| DVec3::new(0.5 * (ROAD[0] + ROAD[1]), 1.2, z);
+                self.smoke.lets_through(along(0.0), along(f64::from(u32::try_from(SQUARES[1]).unwrap_or(0))))
+            },
             person: (self.blaze.flux(PERSON) / 1e3, self.most / 1e3),
         }
     }
@@ -247,8 +297,8 @@ impl Meadow {
             GROUND + 2,
             Part::Plastic,
             false,
-            DVec3::new(0.25, HOLDS + SUNK, 0.25),
-            Pose::at(POLE + DVec3::Y * 0.5 * (HOLDS - SUNK)),
+            DVec3::new(0.25, HOLDS + ROOT, 0.25),
+            Pose::at(POLE + DVec3::Y * 0.5 * (HOLDS - ROOT)),
         );
         if self.wire.is_some() {
             let hangs = LIES - POLE - DVec3::Y * HOLDS;
@@ -260,6 +310,36 @@ impl Meadow {
         for (k, t) in self.blaze.things.iter().enumerate() {
             let part = if t.solid.mass.value() <= 0.0 { Part::Char } else { Part::Rubber };
             put(THINGS + k, part, true, DVec3::new(0.25, 0.72, 0.72), Pose { position: t.at, rotation: lying });
+        }
+        for (k, tree) in self.timber.trees.iter().enumerate() {
+            let ([wide, high], base) = (tree.size.map(Meters::value), tree.crown.base.value());
+            let up = |foot: f64, tall: f64| Pose {
+                position: tree.at + DVec3::Y * (foot + 0.5 * tall),
+                rotation: DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2),
+            };
+            let id = TREES + 5 * k;
+            let tall = base + 0.9 * high + ROOT;
+            put(id, Part::Trunk, true, DVec3::new(tall, 0.26, 0.26), up(-ROOT, tall));
+            // Its needles in three tiers, until they are gone.
+            if tree.burns.is_none_or(|s| s.value() > 0.0) {
+                for (tier, share) in [(0, 1.0), (1, 0.66), (2, 0.33)] {
+                    let foot = base + high / 3.0 * f64::from(tier);
+                    let id = id + 1 + usize::try_from(tier).unwrap_or(0);
+                    put(
+                        id,
+                        Part::Needles,
+                        true,
+                        DVec3::new(0.31 * high, share * wide, share * wide),
+                        up(foot, 0.31 * high),
+                    );
+                }
+            }
+        }
+        for (k, flake) in self.timber.flakes.iter().enumerate() {
+            let gone = 1.0 - flake.left.value() / flake.flies.value();
+            // It rides the plume up and comes down again.
+            let up = DVec3::Y * (4.0 * flake.flies.value() * gone * (1.0 - gone));
+            put(FLAKES + k, Part::Flame, true, DVec3::splat(0.12), Pose::at(flake.from.lerp(flake.to, gone) + up));
         }
         for (k, (at, square)) in self.field.squares().enumerate() {
             let Some(bed) = square.bed else { continue };
@@ -277,7 +357,8 @@ impl Meadow {
         let wheels = self.blaze.flames().map(|(k, f)| (THINGS + 5 + k, f));
         let grass = self.field.squares().enumerate().filter(|(_, (_, s))| s.fire.is_some_and(|f| f.heat.value() > 0.0));
         let grass = grass.map(|(k, _)| FIELD + 2 * k + 1).zip(self.field.flames(self.blaze.wind));
-        for (id, f) in wheels.chain(grass) {
+        let crowns = self.timber.trees.iter().enumerate().filter(|(_, t)| t.alight()).map(|(k, _)| TREES + 5 * k + 4);
+        for (id, f) in wheels.chain(grass).chain(crowns.zip(self.timber.flames(self.blaze.wind))) {
             let along = f.tip() - f.base;
             let long = along.length().max(0.2);
             let turn = DQuat::from_rotation_arc(DVec3::X, along.normalize_or(DVec3::Y));
@@ -321,11 +402,20 @@ mod tests {
     /// burnt at once.
     #[test]
     fn it_jumps_the_track_takes_the_pickup_and_stops_at_the_road() {
-        let mut meadow = Meadow::new(false);
+        let mut meadow = Meadow::new(false, false);
         assert!(meadow.light());
         let r = burns(meadow, 200);
         assert!(r.past == (true, false) && r.tyres > 0 && r.front.2 > 0.7);
         assert!((0.5..20.0).contains(&r.person.1), "{:?}", r.person);
+    }
+
+    /// With spruces along the road its fire gets over it: their crowns take it and throw it.
+    #[test]
+    fn spruces_carry_it_over_the_road() {
+        let mut meadow = Meadow::new(false, true);
+        assert!(meadow.light() && meadow.wooded());
+        let r = burns(meadow, 200);
+        assert!(r.trees.0 == SPRUCES.len() && r.trees.1 > 0 && r.past == (true, true));
     }
 
     /// Dry ground passes too little of a fallen wire's current for a fuse to notice, and the grass is alight within a tenth of a second; a protection that cuts it in 50 ms is in time.
@@ -333,7 +423,7 @@ mod tests {
     #[test]
     fn a_wire_or_an_exhaust_starts_it() {
         let lit = |start: &dyn Fn(&mut Meadow), seconds: u32| {
-            let mut meadow = Meadow::new(false);
+            let mut meadow = Meadow::new(false, false);
             start(&mut meadow);
             burns(meadow, seconds)
         };
@@ -346,11 +436,11 @@ mod tests {
     /// A soaked strip keeps it off the pickup, and on a damp day the grass does not light at all.
     #[test]
     fn water_stops_it() {
-        let mut meadow = Meadow::new(false);
+        let mut meadow = Meadow::new(false, false);
         meadow.soak();
         assert!(meadow.light());
         let r = burns(meadow, 120);
         assert!(r.past == (false, false) && r.tyres == 0 && r.heat < 1e-9);
-        assert!(!Meadow::new(true).light() || burns(Meadow::new(true), 1).heat < 1e-9);
+        assert!(!Meadow::new(true, false).light() || burns(Meadow::new(true, false), 1).heat < 1e-9);
     }
 }

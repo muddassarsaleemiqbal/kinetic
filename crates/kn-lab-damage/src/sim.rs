@@ -74,10 +74,12 @@ pub(crate) enum Fifth {
     Bay,
     /// The fire yard.
     Yard,
-    /// The meadow, on a damp day or a dry one.
+    /// The meadow.
     Meadow {
-        /// Whether it is damp.
+        /// Whether its day is damp.
         damp: bool,
+        /// Whether spruces stand along its road.
+        wooded: bool,
     },
 }
 
@@ -266,12 +268,12 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         Rig::Yard(yard) => {
             yard_keys(&keys, yard);
             if keys.just_pressed(KeyCode::Tab) {
-                (lab.fifth, lab.rebuild) = (Fifth::Meadow { damp: false }, true);
+                (lab.fifth, lab.rebuild) = (Fifth::Meadow { damp: false, wooded: false }, true);
             }
         }
         Rig::Meadow(meadow) => {
-            if meadow::keys(&keys, meadow) {
-                (lab.fifth, lab.rebuild) = (Fifth::Meadow { damp: !meadow.damp() }, true);
+            if let Some((damp, wooded)) = meadow::keys(&keys, meadow) {
+                (lab.fifth, lab.rebuild) = (Fifth::Meadow { damp, wooded }, true);
             }
             if keys.just_pressed(KeyCode::Tab) {
                 (lab.fifth, lab.rebuild) = (Fifth::Bay, true);
@@ -465,7 +467,7 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
         5 => match lab.fifth {
             Fifth::Bay => Rig::Fire(Box::new(FireBay::new())),
             Fifth::Yard => Rig::Yard(Box::new(FireYard::new())),
-            Fifth::Meadow { damp } => Rig::Meadow(Box::new(Meadow::new(damp))),
+            Fifth::Meadow { damp, wooded } => Rig::Meadow(Box::new(Meadow::new(damp, wooded))),
         },
         7 => match lab.seventh {
             Seventh::Worn => worn(lab.serviced),

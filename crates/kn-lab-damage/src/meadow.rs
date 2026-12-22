@@ -1,10 +1,28 @@
 //! Bench 5's third station: its keys and its lines.
 
 use bevy::prelude::*;
+use kn_shell::{Haze, SMOKE, Wisp};
 use kn_stress::damage::Meadow;
 
-/// The meadow's keys: light it, a wire that falls into it (`V`, on a line with a fast earth protection), the pickup's engine, the wind, a soaked strip; and whether a damp day was asked for in place of a dry one, or the other way.
-pub(crate) fn keys(keys: &ButtonInput<KeyCode>, meadow: &mut Meadow) -> bool {
+use crate::sim::{Lab, Rig};
+
+/// Draws the smoke over it, and none over any other bench.
+pub(crate) fn smoke(lab: Res<Lab>, mut haze: ResMut<Haze>) {
+    haze.0.clear();
+    if let Rig::Meadow(meadow) = &lab.rig {
+        haze.0.extend(meadow.smoke().puffs().iter().map(|p| Wisp {
+            at: p.at,
+            goes: p.goes,
+            wide: p.wide,
+            hides: p.veil().value(),
+            paint: SMOKE,
+        }));
+    }
+}
+
+/// The meadow's keys: light it, a wire that falls into it (`V`, on a line with a fast earth protection), the pickup's engine, the wind, a soaked strip; and what to build it again with, if
+/// that was asked for: a damp day for a dry one or the other way, and spruces along its road or none.
+pub(crate) fn keys(keys: &ButtonInput<KeyCode>, meadow: &mut Meadow) -> Option<(bool, bool)> {
     if keys.just_pressed(KeyCode::KeyL) {
         meadow.light();
     }
@@ -24,7 +42,8 @@ pub(crate) fn keys(keys: &ButtonInput<KeyCode>, meadow: &mut Meadow) -> bool {
             meadow.blow(stronger);
         }
     }
-    keys.just_pressed(KeyCode::KeyH)
+    let [day, trees] = [KeyCode::KeyH, KeyCode::KeyT].map(|k| keys.just_pressed(k));
+    (day || trees).then(|| (meadow.damp() != day, meadow.wooded() != trees))
 }
 
 /// Its lines, and whether each is bad news.
@@ -50,6 +69,14 @@ pub(crate) fn lines(meadow: &Meadow) -> Vec<(String, bool)> {
         (format!("fire {:.0} m along, flames up to {flames:.1} m, {:.0} MW, {past}\n", front, r.heat), r.past.1),
         (format!("{:.0} % of the grass burnt; {} of the pickup's 4 tyres burn\n", 100.0 * burnt, r.tyres), r.tyres > 0),
         (
+            if meadow.wooded() {
+                format!("{} of 5 spruces have taken fire, their flakes started {} more fires\n", r.trees.0, r.trees.1)
+            } else {
+                "no trees by the road\n".to_owned()
+            },
+            r.trees.0 > 0,
+        ),
+        (
             format!(
                 "wire {}; the pickup's engine {}\n",
                 match r.wire {
@@ -63,13 +90,15 @@ pub(crate) fn lines(meadow: &Meadow) -> Vec<(String, bool)> {
         ),
         (
             format!(
-                "someone across the road takes {:.1} kW/m2, {:.1} at most (2.5 is pain, 10 burns in seconds)\n",
-                r.person.0, r.person.1
+                "someone across the road takes {:.1} kW/m2, {:.1} at most (2.5 is pain, 10 burns in seconds); smoke along it lets {:.0} % through\n",
+                r.person.0,
+                r.person.1,
+                100.0 * r.clear
             ),
             r.person.0 > 2.5,
         ),
         (
-            "Tab bay  L light  W wire falls  V the same with fast protection  E engine  [ ] wind  F soak a strip  H dry or damp day  R rebuild  1-7 benches  F3 panel"
+            "Tab bay  L light  W wire falls  V the same with fast protection  E engine  [ ] wind  F soak a strip  H dry or damp day  T spruces  R rebuild  1-7 benches  F3 panel"
                 .to_owned(),
             false,
         ),
