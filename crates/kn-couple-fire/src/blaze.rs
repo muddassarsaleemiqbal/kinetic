@@ -211,8 +211,8 @@ impl Blaze {
     /// The heat falling on a thing at `p` from every flame, those round it too, W/m².
     #[must_use]
     pub fn flux(&self, p: DVec3) -> f64 {
-        let own: f64 = self.flames().map(|(_, f)| f.flux(p)).sum();
-        (own + self.round.iter().map(|f| f.flux(p)).sum::<f64>()).min(engulfed())
+        let flames = self.flames().map(|(_, f)| f).chain(self.round.iter().copied());
+        flames.map(|f| f.flux(p)).fold(0.0, |all, one| all + one).min(engulfed())
     }
 
     /// The hottest gas at `p` of any flame's.

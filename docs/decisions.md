@@ -27530,7 +27530,7 @@ Rivers and lakes never froze. `kn_weather_surface::LakeIce` is one lake's water,
 - **The grass's own water** is Simard's settling moisture (1968), reached with an hour's lag, the class's own name.
 - **The wind at the flames** is Albini and Baughman's share (INT-221, 1979) of the wind 10 m up: 0.38 in tall grass.
 - **Checked** against Anderson's table (INT-122, 1982) at 5 mi/h and 8 % water: short grass 81 chains an hour and 4.1 ft of flame against 78 and 4, tall grass 102 and 12.1 against 104 and 12.
-- **Left:** brush and forest, whose live leaves and thicker sticks need his full sum over sizes; fire in tree crowns; sparks carried ahead by the wind, which start most fires past a wide road; a hot exhaust that lights the grass under a parked car.
+- **Left:** brush and forest, whose live leaves and thicker sticks need his full sum over sizes; fire in tree crowns; sparks carried ahead by the wind, which start most fires past a wide road.
 
 ## 936. A field that burns (`damage-wear-impacts.md` §7) (2026-12-22)
 
@@ -27548,3 +27548,18 @@ Rivers and lakes never froze. `kn_weather_surface::LakeIce` is one lake's water,
 
 - **It runs over the track, not over the road,** in a wind of 5 m/s, and lights the pickup's tyres as it passes.
 - **What a hand does:** light it, turn the wind, soak a strip in front of the track, which stops it, or have a damp day, on which nothing lights.
+
+## 938. What starts a grass fire without a flame (`damage-wear-impacts.md` §7.1) (2026-12-22)
+
+`kn_fire::Kindling` is a place in the grass with something hot in it, and the share of the time that takes to light it which has gone.
+
+- **An arc** from a live wire on the ground: 125 ms at 4 A, 55 ms at 50 A, 45 ms at 200 A, from the State of Victoria's powerline trials (Marxsen, 2016), and straight lines through those on logarithmic scales in between. Under 0.5 A nothing lights.
+- **A hot surface:** ten minutes at 300 °C, three at 400 and five seconds at 500 (SAE 2017-01-1354, whose "a few seconds" that is), and nothing under 290 °C (NIST TN 1481).
+- **Wetter grass** takes longer by Rothermel's heat of preignition, the trials' own grass being taken as 5 % water, which neither says.
+- **Left:** sparks off a grinder, a blade on a stone or a dragging chain.
+
+## 939. A fallen line on dry ground (`weather.md` §2) (2026-12-22)
+
+- **`Taps::fells`** is a tree that brings a span down, and **`Taps::leaks`** what each fallen line passes to the ground, which `Kindling` takes.
+- **Dry ground hides it.** An 11 kV wire on ground of 3 Ω passes 2 kA, and its breaker cuts that too soon for the grass. On 500 Ω it passes 12.7 A, which a 250 A breaker carries for ever, and the grass is alight in a tenth of a second. That is how such lines start bush fires, and why Victoria made its lines cut out on half an ampere.
+- **In the lab's meadow** `W` drops such a wire, `V` one on a line whose earth protection cuts in 50 ms, and `E` leaves the pickup's engine idling with its exhaust at 450 °C in the grass (an estimate, after a hard drive).

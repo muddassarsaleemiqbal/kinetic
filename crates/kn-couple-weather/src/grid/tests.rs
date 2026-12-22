@@ -141,6 +141,49 @@ fn a_span_that_parts_under_ice_is_a_fault_until_it_is_mended() {
     assert!(!taps.taps[0].span.down && taps.save().iced.is_empty());
 }
 
+/// A tree brings an 11 kV line down. On ground that earths it well, 3 Ω, its breaker sees 2 kA and cuts it in the step it flows, too soon for the grass; on dry ground, 500 Ω,
+/// it passes 6,351 V / 500 Ω = 12.7 A, which a 250 A breaker carries for ever, and the grass is alight within a tenth of a second.
+#[test]
+fn dry_ground_hides_a_fallen_line_until_it_lights_the_grass() {
+    let burns = |ground: f64| {
+        let mut net = Network::<Complex>::default();
+        let mut nodes = |n: usize| -> Vec<Node> { (0..n).map(|_| net.node(Domain::Electric)).collect() };
+        let (hv, end) = (nodes(3), nodes(3));
+        let (rated, volts) = (VoltAmperes::new(20e6), Volts::new(11e3));
+        let emf = Volts::new(11e3 / libm::sqrt(3.0));
+        let earth = Node::REFERENCE;
+        let g = net.add(Generator::new(
+            [hv[0], hv[1], hv[2], earth],
+            rated,
+            volts,
+            4,
+            RadiansPerSecond::new(SPEED),
+            0.12,
+            emf,
+        ));
+        net.set_motion(g, PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(SPEED) });
+        net.set_frequency(RadiansPerSecond::new(OMEGA));
+        let ends = [hv[0], hv[1], hv[2], end[0], end[1], end[2]];
+        let breaker = net.add(Breaker::moulded_case(ends, Amps::new(250.0), Amps::new(1250.0)));
+        let fault = net.add(Fault::new([end[0], end[1], end[2], earth]).through(Ohms::new(ground)));
+        let mut taps = tap(fault, None);
+        net.step(DT).unwrap();
+        assert!(taps.leaks(&net).is_empty() && taps.fells(7, &mut net) && !taps.fells(7, &mut net));
+        let (mut grass, mut lit, mut most) = (kn_fire::Kindling::default(), false, 0.0_f64);
+        for _ in 0..30 {
+            net.step(DT).unwrap();
+            let current = taps.leaks(&net)[0].1;
+            most = most.max(current.value());
+            lit |= grass.step(kn_fire::Kindling::arc_takes(current, 0.05), DT);
+        }
+        println!("{ground} ohm: {most:.1} A, breaker {}, alight {lit}", net.get(breaker).unwrap().closed());
+        (most, net.get(breaker).unwrap().closed(), lit)
+    };
+    let (wet, dry) = (burns(3.0), burns(500.0));
+    assert!(wet.0 > 1_250.0 && !wet.1 && !wet.2, "{wet:?}");
+    assert!((dry.0 - 12.7).abs() < 0.2 && dry.1 && dry.2, "{dry:?}");
+}
+
 /// A pole rotted 90 mm deep is blown over under 10 mm of ice in 25 m/s: no wire parts, but its line lies to earth, in the save too,
 /// until a new pole is set.
 #[test]

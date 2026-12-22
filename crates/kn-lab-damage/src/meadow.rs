@@ -3,13 +3,21 @@
 use bevy::prelude::*;
 use kn_stress::damage::Meadow;
 
-/// The meadow's keys: light it, the wind, a soaked strip; and whether a damp day was asked for in place of a dry one, or the other way.
+/// The meadow's keys: light it, a wire that falls into it (`V`, on a line with a fast earth protection), the pickup's engine, the wind, a soaked strip; and whether a damp day was asked for in place of a dry one, or the other way.
 pub(crate) fn keys(keys: &ButtonInput<KeyCode>, meadow: &mut Meadow) -> bool {
     if keys.just_pressed(KeyCode::KeyL) {
         meadow.light();
     }
     if keys.just_pressed(KeyCode::KeyF) {
         meadow.soak();
+    }
+    for (key, fast) in [(KeyCode::KeyW, false), (KeyCode::KeyV, true)] {
+        if keys.just_pressed(key) {
+            meadow.drop_wire(fast);
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyE) {
+        meadow.idles = !meadow.idles;
     }
     for (key, stronger) in [(KeyCode::BracketLeft, false), (KeyCode::BracketRight, true)] {
         if keys.just_pressed(key) {
@@ -43,13 +51,25 @@ pub(crate) fn lines(meadow: &Meadow) -> Vec<(String, bool)> {
         (format!("{:.0} % of the grass burnt; {} of the pickup's 4 tyres burn\n", 100.0 * burnt, r.tyres), r.tyres > 0),
         (
             format!(
+                "wire {}; the pickup's engine {}\n",
+                match r.wire {
+                    (false, _) => "up",
+                    (_, true) => "down, 12 A to earth",
+                    _ => "down and cut off in 50 ms",
+                },
+                if r.idles { "idles, its exhaust at 450 C in the grass" } else { "is off" }
+            ),
+            r.wire.1 || r.idles,
+        ),
+        (
+            format!(
                 "someone across the road takes {:.1} kW/m2, {:.1} at most (2.5 is pain, 10 burns in seconds)\n",
                 r.person.0, r.person.1
             ),
             r.person.0 > 2.5,
         ),
         (
-            "Tab bay  L light  [ ] wind  F soak a strip  H dry or damp day  R rebuild  1-7 benches  F3 panel"
+            "Tab bay  L light  W wire falls  V the same with fast protection  E engine  [ ] wind  F soak a strip  H dry or damp day  R rebuild  1-7 benches  F3 panel"
                 .to_owned(),
             false,
         ),

@@ -344,7 +344,7 @@ Heat-release rate:     Q̇   = χ · ṁ_f · ΔH_c          (W)
 
 `kn_fire::grass` and `kn_couple_fire::Field` (decisions §935, §936): Rothermel's model of 1972 for how fast a front goes through dead grass, in wind, up a slope and by the grass's own water, on ground laid
 out in squares. Roads, ploughed strips and wetted grass stop it where they are wider than one and a half of its flame lengths. Its flames light what stands in it, and any fire that touches dry grass lights that.
-Not yet: brush, forest and crowns, sparks carried ahead by the wind, and the hot exhaust of a car parked in dry grass.
+`kn_fire::Kindling` (decisions §938, §939) is what starts it without a flame: a fallen wire's arc, and a hot exhaust in the grass. Not yet: brush, forest and crowns, and sparks carried ahead by the wind.
 
 ---
 

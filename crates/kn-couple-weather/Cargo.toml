@@ -30,6 +30,7 @@ kn-weather-surface.workspace = true
 kn-weather-synoptic.workspace = true
 
 [dev-dependencies]
+kn-fire.workspace = true
 kn-align.workspace = true
 kn-person-body.workspace = true
 kn-rail.workspace = true

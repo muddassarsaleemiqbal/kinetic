@@ -256,29 +256,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
                 rig.skip_year();
             }
         }
-        Rig::Workshop(bay) => {
-            if keys.just_pressed(KeyCode::Tab) {
-                bay.stand = bay.stand.next();
-                bay.run = 0.0;
-            }
-            if keys.just_pressed(KeyCode::KeyQ) {
-                bay.service();
-            }
-            if bay.stand == Stand::Drums && keys.just_pressed(KeyCode::KeyB) {
-                bay.dunk();
-            }
-            if bay.stand == Stand::Brakes {
-                if keys.just_pressed(KeyCode::KeyB) {
-                    bay.dunk();
-                }
-                if keys.just_pressed(KeyCode::KeyP) {
-                    bay.next_pads();
-                }
-                if keys.just_pressed(KeyCode::KeyN) {
-                    bay.night_out();
-                }
-            }
-        }
+        Rig::Workshop(bay) => workshop_keys(&keys, bay),
         Rig::Fire(bay) => {
             fire_keys(&keys, bay);
             if keys.just_pressed(KeyCode::Tab) {
@@ -375,6 +353,31 @@ fn crash_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
     if keys.just_pressed(KeyCode::KeyL) {
         lab.driven = (lab.driven + 1) % DRIVEN.len();
         lab.rebuild = true;
+    }
+}
+
+/// Bench 4's keys: the next stand, the quick service, the brake in water, its next pads, a night out in the rain.
+fn workshop_keys(keys: &ButtonInput<KeyCode>, bay: &mut Workshop) {
+    if keys.just_pressed(KeyCode::Tab) {
+        bay.stand = bay.stand.next();
+        bay.run = 0.0;
+    }
+    if keys.just_pressed(KeyCode::KeyQ) {
+        bay.service();
+    }
+    if bay.stand == Stand::Drums && keys.just_pressed(KeyCode::KeyB) {
+        bay.dunk();
+    }
+    if bay.stand == Stand::Brakes {
+        if keys.just_pressed(KeyCode::KeyB) {
+            bay.dunk();
+        }
+        if keys.just_pressed(KeyCode::KeyP) {
+            bay.next_pads();
+        }
+        if keys.just_pressed(KeyCode::KeyN) {
+            bay.night_out();
+        }
     }
 }
 

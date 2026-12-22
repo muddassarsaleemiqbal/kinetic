@@ -236,6 +236,27 @@ impl Taps {
         }
     }
 
+    /// A tree brings down the span of the line that `target` is, a fault that stays on `net` until it is mended: whether it stood.
+    pub fn fells(&mut self, target: u32, net: &mut Network<Complex>) -> bool {
+        let Some(tap) = self.taps.iter_mut().find(|t| t.target == target && !t.span.down) else { return false };
+        tap.span.down = true;
+        if let Some(fault) = net.get_mut(tap.fault) {
+            fault.kind = FaultKind::LineToEarth;
+        }
+        true
+    }
+
+    /// What each line that lies on the ground passes to it now, by its target: what `kn_fire::Kindling` lights dry grass with. The ground's own resistance is the
+    /// fault's ([`Fault::through`]); dry ground passes too little for a fuse to notice.
+    pub fn leaks(&self, net: &Network<Complex>) -> Vec<(u32, Amps)> {
+        let lies = self.earthed();
+        let on = |t: &LineTap| {
+            let most = net.get(t.fault)?.currents().iter().map(|i| i.value()).fold(0.0, f64::max);
+            lies.contains(&t.fault).then(|| (t.target, Amps::new(most)))
+        };
+        self.taps.iter().filter_map(on).collect()
+    }
+
     /// The faults of the lines with a span down or a pole broken.
     fn earthed(&self) -> Vec<Handle<Fault>> {
         let parted = self.taps.iter().filter(|t| t.span.down).map(|t| t.fault);

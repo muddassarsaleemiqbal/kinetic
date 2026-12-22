@@ -160,6 +160,12 @@ impl Field {
         [along([1, 0]), along([0, 1])]
     }
 
+    /// The square at `at`.
+    #[must_use]
+    pub fn at(&self, at: DVec3) -> Option<&Square> {
+        self.squares.get(self.under(at)?)
+    }
+
     /// Lights what stands at `at`: whether it took.
     pub fn light(&mut self, at: DVec3) -> bool {
         let Some(square) = self.under(at).and_then(|k| self.squares.get_mut(k)) else { return false };

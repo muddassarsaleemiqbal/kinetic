@@ -2,13 +2,16 @@
 //! it and a road 12 m wide past that. Lit along its upwind end it runs with the wind, reaches over the track, takes the pickup's tyres as it passes and stops
 //! at the road, with more grass on its far side.
 //!
-//! What a hand does: light it, turn the wind up or down, soak a strip in front of the track, and have a dry day or a damp one.
+//! Two things light it by themselves (`kn_fire::kindling`): an 11 kV wire that hangs down from its pole into the grass and passes 12 A to the dry ground, which no
+//! fuse notices and a fast earth protection cuts in time, and the pickup's own exhaust, left idling where it stands.
+//!
+//! What a hand does: light it, let the wire fall or start the engine, turn the wind up or down, soak a strip in front of the track, and have a dry day or a damp one.
 
 use kn_couple_fire::{Blaze, Burning, Field, Square};
-use kn_fire::{Bed, Solid, Stuff};
+use kn_fire::{Bed, Kindling, Solid, Stuff};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
-use kn_units::{Kelvin, Kilograms, KilogramsPerSquareMeter, Meters, Seconds, SquareMeters};
+use kn_units::{Amps, Kelvin, Kilograms, KilogramsPerSquareMeter, Meters, Seconds, SquareMeters};
 
 use crate::damage::yard::{Part, YardPart};
 
@@ -33,8 +36,20 @@ const AIR: f64 = 30.0;
 const HUMID: [f64; 2] = [0.25, 0.95];
 /// The wind's steps and its most, m/s, 10 m up.
 const WIND: (f64, f64) = (1.0, 12.0);
+/// The line's pole, m, how high it holds its wire, where that lies in the grass, what it passes to earth there (11 kV over some 500 Ω of dry ground), and how soon a
+/// fast earth protection cuts it, s.
+const POLE: DVec3 = DVec3::new(9.5, 0.0, 1.5);
+const HOLDS: f64 = 9.0;
+const LIES: DVec3 = DVec3::new(9.5, 0.0, 9.5);
+const EARTHS: Amps = Amps::new(12.0);
+const FAST: f64 = 0.05;
+/// Where the exhaust's catalyst hangs in the grass, and its shell's temperature at idle after a hard drive, °C (estimate).
+const EXHAUST: DVec3 = DVec3::new(38.5, 0.3, 12.5);
+const SHELL: f64 = 450.0;
 /// How much of its square a tuft is drawn over.
 const TUFT: f64 = 0.86;
+/// How far what stands on the ground is drawn into it, m, so that no foot lies in its face.
+const SUNK: f64 = 0.05;
 
 /// Where the wheels', the ground's and the squares' ids start, and how many a square has.
 const THINGS: usize = 10;
@@ -58,6 +73,10 @@ pub struct MeadowReading {
     pub past: (bool, bool),
     /// How many of the pickup's tyres burn.
     pub tyres: usize,
+    /// Whether the wire is down, and whether it passes current.
+    pub wire: (bool, bool),
+    /// Whether the pickup's engine idles.
+    pub idles: bool,
     /// What falls on someone on the road's far edge, kW/m², and the most that has.
     pub person: (f64, f64),
 }
@@ -68,6 +87,11 @@ pub struct Meadow {
     field: Field,
     blaze: Blaze,
     damp: bool,
+    /// How long the wire has lain there, s, and how long it is let.
+    wire: Option<(f64, f64)>,
+    /// Whether the engine idles.
+    pub idles: bool,
+    kindling: [Kindling; 2],
     most: f64,
     frames: u32,
 }
@@ -104,7 +128,8 @@ impl Meadow {
         let mut blaze = Blaze::windy(DVec3::X * 5.0);
         blaze.air = air();
         blaze.things = WHEELS.map(|[x, z]| Burning::new(PICKUP + DVec3::new(x, 0.36, z), tyre)).to_vec();
-        Self { world, field, blaze, damp, most: 0.0, frames: 0 }
+        let kindling = [Kindling::default(); 2];
+        Self { world, field, blaze, damp, wire: None, idles: false, kindling, most: 0.0, frames: 0 }
     }
 
     /// The world, to draw: the ground and the pickup.
@@ -137,6 +162,31 @@ impl Meadow {
         }
     }
 
+    /// The wire parts and falls into the grass, on a line with a `fast` earth protection or with fuses only.
+    pub fn drop_wire(&mut self, fast: bool) {
+        self.wire = Some((0.0, if fast { FAST } else { f64::MAX }));
+    }
+
+    /// What the wire and the exhaust do to the grass they lie in over a frame.
+    fn kindle(&mut self) {
+        let mut arcs = false;
+        if let Some((lain, most)) = &mut self.wire {
+            *lain += DT.value();
+            arcs = *lain <= *most;
+        }
+        let shell = Kelvin::from_celsius(SHELL).filter(|_| self.idles);
+        let wet = |at| self.field.at(at).map_or(1.0, |s| s.moisture);
+        let takes = [
+            if arcs { Kindling::arc_takes(EARTHS, wet(LIES)) } else { None },
+            shell.and_then(|t| Kindling::touch_takes(t, wet(EXHAUST))),
+        ];
+        for ((place, takes), at) in self.kindling.iter_mut().zip(takes).zip([LIES, EXHAUST]) {
+            if place.step(takes, DT) {
+                self.field.light(at);
+            }
+        }
+    }
+
     /// The wind a step stronger or weaker.
     pub fn blow(&mut self, stronger: bool) {
         let (step, most) = WIND;
@@ -154,6 +204,7 @@ impl Meadow {
             self.blaze.round = self.field.flames(wind).collect();
             self.most = self.most.max(self.blaze.flux(PERSON));
         }
+        self.kindle();
         self.blaze.step(&mut [], DT);
         self.frames += 1;
     }
@@ -168,7 +219,7 @@ impl Meadow {
             time: f64::from(self.frames) * DT.value(),
             wind: self.blaze.wind.x,
             moisture: grass().fold(f64::MAX, f64::min),
-            heat: burns().map(|(_, f)| f.heat.value()).sum::<f64>() / 1e6,
+            heat: burns().map(|(_, f)| f.heat.value()).fold(0.0, |a, b| a + b) / 1e6,
             front: (
                 burns().map(|(x, _)| x).fold(0.0, f64::max),
                 burns().map(|(_, f)| f.flames.value()).fold(0.0, f64::max),
@@ -176,6 +227,8 @@ impl Meadow {
             ),
             past: (past(TRACK[1]), past(ROAD[1])),
             tyres: self.blaze.things.iter().filter(|t| t.solid.burns()).count(),
+            wire: (self.wire.is_some(), self.wire.is_some_and(|(lain, most)| lain <= most)),
+            idles: self.idles,
             person: (self.blaze.flux(PERSON) / 1e3, self.most / 1e3),
         }
     }
@@ -189,6 +242,19 @@ impl Meadow {
         for (k, (part, [from, to])) in [(Part::Track, TRACK), (Part::Road, ROAD)].into_iter().enumerate() {
             let at = DVec3::new(0.5 * (from + to), 0.0, 0.5 * across);
             put(GROUND + k, part, false, DVec3::new(to - from, 0.04, across), Pose::at(at));
+        }
+        put(
+            GROUND + 2,
+            Part::Plastic,
+            false,
+            DVec3::new(0.25, HOLDS + SUNK, 0.25),
+            Pose::at(POLE + DVec3::Y * 0.5 * (HOLDS - SUNK)),
+        );
+        if self.wire.is_some() {
+            let hangs = LIES - POLE - DVec3::Y * HOLDS;
+            let turn = DQuat::from_rotation_arc(DVec3::X, hangs.normalize_or(DVec3::X));
+            let at = Pose { position: POLE + DVec3::Y * HOLDS + hangs * 0.5, rotation: turn };
+            put(GROUND + 3, Part::Rubber, true, DVec3::new(hangs.length(), 0.04, 0.04), at);
         }
         let lying = DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2);
         for (k, t) in self.blaze.things.iter().enumerate() {
@@ -205,7 +271,8 @@ impl Meadow {
             let high = (bed.depth.value() * square.left).max(0.03);
             // No two tufts stand quite as high.
             let high = high * (1.0 - 0.02 * f64::from(u32::try_from(k * 7 % 11).unwrap_or(0)));
-            put(FIELD + 2 * k, part, false, DVec3::new(TUFT, high, TUFT), Pose::at(at + DVec3::Y * 0.5 * high));
+            let up = DVec3::Y * (0.5 * (high - SUNK));
+            put(FIELD + 2 * k, part, false, DVec3::new(TUFT, high + SUNK, TUFT), Pose::at(at + up));
         }
         let wheels = self.blaze.flames().map(|(k, f)| (THINGS + 5 + k, f));
         let grass = self.field.squares().enumerate().filter(|(_, (_, s))| s.fire.is_some_and(|f| f.heat.value() > 0.0));
@@ -259,6 +326,21 @@ mod tests {
         let r = burns(meadow, 200);
         assert!(r.past == (true, false) && r.tyres > 0 && r.front.2 > 0.7);
         assert!((0.5..20.0).contains(&r.person.1), "{:?}", r.person);
+    }
+
+    /// Dry ground passes too little of a fallen wire's current for a fuse to notice, and the grass is alight within a tenth of a second; a protection that cuts it in 50 ms is in time.
+    /// The pickup left idling lights the grass under it within a minute or so, and burns first.
+    #[test]
+    fn a_wire_or_an_exhaust_starts_it() {
+        let lit = |start: &dyn Fn(&mut Meadow), seconds: u32| {
+            let mut meadow = Meadow::new(false);
+            start(&mut meadow);
+            burns(meadow, seconds)
+        };
+        let (slow, fast) = (lit(&|m| m.drop_wire(false), 20), lit(&|m| m.drop_wire(true), 5));
+        assert!(slow.heat > 1.0 && slow.wire == (true, true) && fast.heat < 1e-9 && fast.wire == (true, false));
+        let idles = lit(&|m| m.idles = true, 100);
+        assert!(idles.tyres > 0 && idles.front.0 > 38.0);
     }
 
     /// A soaked strip keeps it off the pickup, and on a damp day the grass does not light at all.
