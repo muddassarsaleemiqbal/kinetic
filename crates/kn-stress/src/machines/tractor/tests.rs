@@ -57,3 +57,78 @@ fn dt04_the_powershift_steps_under_load_behind_the_real_engine() {
     assert_eq!((r.group, r.range), (4, 2));
     assert!((r.ratio / (1.31 * 2.4) - 1.0).abs() < 1e-9);
 }
+
+/// The output torque that stalls the loader's converter with a bucket full of bank, N·m, and an easy carry.
+const BANK: f64 = 8000.0;
+const CARRY: f64 = 1500.0;
+
+/// A loader carrying its load along: past the coupling point its converter's lock-up clutch shuts and holds, the slip's
+/// heat is gone and the same engine turns the wheels faster than with the clutch switched off.
+#[test]
+fn a_loader_carries_with_its_converter_locked_up() {
+    let mut t = Tractor::loader(CARRY).unwrap();
+    t.run(6.0);
+    let locked = t.reading();
+    assert_eq!(t.switch_lock(), Some(false));
+    t.run(6.0);
+    let open = t.reading();
+    println!("locked: {locked:?}\nopen: {open:?}");
+    let (l, o) = (locked.transmission.unwrap(), open.transmission.unwrap());
+    assert!(l.holding && (l.ratio - 1.0).abs() < 1e-3, "locked at {}", l.ratio);
+    assert!(!o.shut && o.ratio < 0.97, "open at {}", o.ratio);
+    assert!(l.heat < o.heat - 2500.0, "{} W against {} W: what is left is the box's own", l.heat, o.heat);
+    assert!(locked.output_rpm > 1.02 * open.output_rpm, "{} against {} rpm", locked.output_rpm, open.output_rpm);
+}
+
+/// The bucket driven into the bank stalls the output, not the engine: the clutch lets go, the converter multiplies, and
+/// all of the engine's power goes into the oil. Its cooler carries a third of that, so the oil passes its warning light
+/// inside three minutes, sooner with the cooler blocked; eased off, it cools again.
+#[test]
+fn a_stalled_loader_cooks_its_transmission_oil() {
+    let light = |blocked: bool| {
+        let mut t = Tractor::loader(CARRY).unwrap();
+        if blocked {
+            assert_eq!(t.block_cooler(), Some(true));
+        }
+        t.run(3.0);
+        t.set_load(BANK);
+        t.run(5.0);
+        let r = t.reading();
+        let g = r.transmission.unwrap();
+        println!("stalled: {r:?}");
+        assert!(r.output_rpm.abs() < 1.0 && r.engine_rpm > 1200.0, "{} rpm out, {} in", r.output_rpm, r.engine_rpm);
+        assert!(g.ratio < 0.02, "the turbine stalls with it: {}", g.ratio);
+        assert!(!g.shut && g.heat > 40e3, "{} W", g.heat);
+        while !t.reading().transmission.unwrap().hot && t.reading().time < 240.0 {
+            t.step();
+        }
+        (t.reading().time, t)
+    };
+    let (clear, mut t) = light(false);
+    let (blocked, _) = light(true);
+    println!("the light comes on at {clear:.0} s, with the cooler blocked at {blocked:.0} s");
+    assert!(clear < 180.0 && blocked < 0.95 * clear);
+    t.set_load(CARRY);
+    let was = t.reading().transmission.unwrap().celsius;
+    t.run(60.0);
+    assert!(t.reading().transmission.unwrap().celsius < was - 5.0);
+}
+
+/// Oil cooked to 200 °C is too thin for its pump: under a hard pull the lock-up clutch it feeds slips, where on oil at
+/// 80 °C it holds.
+#[test]
+fn oil_cooked_thin_lets_the_lock_up_clutch_slip() {
+    let pull = |celsius: f64| {
+        let mut t = Tractor::loader(CARRY).unwrap();
+        t.run(4.0);
+        assert!(t.reading().transmission.unwrap().holding);
+        t.warm(celsius);
+        t.set_load(3000.0);
+        t.run(1.5);
+        t.reading().transmission.unwrap()
+    };
+    let (warm, cooked) = (pull(80.0), pull(230.0));
+    println!("80 °C: {warm:?}\n230 °C: {cooked:?}");
+    assert!(warm.holding && warm.bar > 13.9);
+    assert!(!cooked.holding && cooked.bar < 8.0);
+}

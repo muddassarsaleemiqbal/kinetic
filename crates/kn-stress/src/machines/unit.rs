@@ -19,8 +19,16 @@ use super::specs::four_five;
 use super::stand::Stand;
 use super::tractor::box_spec;
 
+mod transmission;
+use transmission::Transmission;
+pub use transmission::TransmissionReading;
+
 /// The torque the controller knows settles over this, s.
 const KNOWN: f64 = 0.1;
+/// A loader's packs, N·m: half as much again as its converter's stall puts on the last of them (1,500 N·m).
+const LOADER_PACKS: f64 = 2250.0;
+/// The output's speed the absorber gives its whole torque from, rad/s.
+const CRAWL: f64 = 0.1;
 
 /// What a unit's engine does.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,6 +39,8 @@ pub struct UnitSpec {
     pub droop: f64,
     /// Through a torque converter (a loader's) or straight onto the box's shuttle pack (a tractor's).
     pub converter: bool,
+    /// Whether that converter has a lock-up clutch, and an oil that its transmission heats.
+    pub locks: bool,
     /// The group and range the box starts in, from 0.
     pub gear: (usize, usize),
     /// The absorber's torque at the output, N·m.
@@ -41,14 +51,20 @@ impl UnitSpec {
     /// Bench 4's tractor: 2,200 rpm rated (2,376 rpm at no load, 7.5 % droop), no converter, group 3, range 2.
     #[must_use]
     pub const fn tractor(load: f64) -> Self {
-        Self { rated: 2200.0 * PI / 30.0, droop: 0.075, converter: false, gear: (2, 1), load }
+        Self { rated: 2200.0 * PI / 30.0, droop: 0.075, converter: false, locks: false, gear: (2, 1), load }
     }
 
     /// A wheel loader's driveline: the same engine rated at 2,100 rpm through a 300 mm converter (stall ratio 2.2),
     /// group 2, range 1 (the box standing in for a loader's own powershift; an estimate).
     #[must_use]
     pub const fn loader(load: f64) -> Self {
-        Self { rated: 2100.0 * PI / 30.0, droop: 0.075, converter: true, gear: (1, 0), load }
+        Self { rated: 2100.0 * PI / 30.0, droop: 0.075, converter: true, locks: false, gear: (1, 0), load }
+    }
+
+    /// That loader with its converter's lock-up clutch and its transmission's oil: bench 4's.
+    #[must_use]
+    pub const fn locking(load: f64) -> Self {
+        Self { locks: true, ..Self::loader(load) }
     }
 }
 
@@ -60,6 +76,7 @@ pub struct Unit {
     shafts: [Shaft; 4],
     gearbox: Handle<Powershift>,
     converter: Option<Handle<Converter>>,
+    transmission: Option<Transmission>,
     load: f64,
     known: f64,
 }
@@ -76,7 +93,11 @@ impl Unit {
         let rated = spec.rated;
         let governor = Governor::placed(1.08 * rated, spec.droop, 3.0, 600.0, 6.0);
         let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
-        let bx = box_spec();
+        let mut bx = box_spec();
+        if spec.locks {
+            // A converter's stall torque goes through its packs, over twice the engine's.
+            bx.capacity = NewtonMeters::new(LOADER_PACKS);
+        }
         let (g, r) = (bx.group.get(spec.gear.0).copied()?, bx.range.get(spec.gear.1).copied()?);
         let we = 0.98 * rated;
         let crank = stand.shaft(3.0, we)?;
@@ -93,7 +114,11 @@ impl Unit {
         gearbox.shift_group(spec.gear.0);
         gearbox.set_range(spec.gear.1);
         let gearbox = stand.line.add(gearbox);
-        Some(Self { engine, crank, shafts, gearbox, converter, load: spec.load, known: 0.0 })
+        let transmission = match converter.filter(|_| spec.locks) {
+            Some(c) => Some(Transmission::new(stand, [crank, input], (c, gearbox), rated)?),
+            None => None,
+        };
+        Some(Self { engine, crank, shafts, gearbox, converter, transmission, load: spec.load, known: 0.0 })
     }
 
     /// The engine.
@@ -119,6 +144,29 @@ impl Unit {
     pub const fn ends(&self) -> (Shaft, Shaft) {
         let [_, _, _, output] = self.shafts;
         (self.crank, output)
+    }
+
+    /// What its transmission shows, if it has one that locks up.
+    #[must_use]
+    pub fn transmission(&self, stand: &Stand) -> Option<TransmissionReading> {
+        self.transmission.as_ref().map(|t| t.read(stand))
+    }
+
+    /// Lets the lock-up clutch work or holds it open, and says which. `None` without one.
+    pub fn switch_lock(&mut self) -> Option<bool> {
+        self.transmission.as_mut().map(Transmission::switch)
+    }
+
+    /// Blocks its transmission oil's cooler or clears it, and says which. `None` without one.
+    pub fn block_cooler(&mut self) -> Option<bool> {
+        self.transmission.as_mut().map(Transmission::block)
+    }
+
+    /// Sets its transmission oil's temperature, °C.
+    pub fn warm(&mut self, celsius: f64) {
+        if let Some(t) = &mut self.transmission {
+            t.warm(celsius);
+        }
     }
 
     /// The absorber's torque at the output, N·m.
@@ -150,7 +198,10 @@ impl Unit {
         let (theta, omega) = stand.motion(self.crank);
         let out = self.engine.step(&Inputs::warm(theta, omega, dt, 1.0));
         let at_input = match self.converter.and_then(|c| stand.line.get(c)) {
-            Some(c) => c.turbine_torque().value().abs(),
+            Some(c) => {
+                let locked = self.transmission.as_ref().map_or(0.0, |t| t.carried(stand));
+                c.turbine_torque().value().abs() + locked
+            }
             None => out.torque - out.damping * omega,
         };
         if at_input.is_finite() {
@@ -158,7 +209,16 @@ impl Unit {
         }
         stand.line.apply(self.crank, out.torque, out.damping);
         let [_, _, _, output] = self.shafts;
-        stand.line.apply(output, -self.load, 0.0);
+        // The absorber holds back what turns and never turns it: at a crawl its torque goes as the speed.
+        let turning = stand.motion(output).1;
+        if turning.abs() < CRAWL {
+            stand.line.apply(output, 0.0, self.load / CRAWL);
+        } else {
+            stand.line.apply(output, -self.load * turning.signum(), 0.0);
+        }
+        if let Some(t) = &mut self.transmission {
+            t.drive(stand, dt);
+        }
         if let Some(b) = stand.line.get_mut(self.gearbox) {
             b.set_input_torque(NewtonMeters::new(self.known));
         }

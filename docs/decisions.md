@@ -24011,3 +24011,29 @@ about 50 s on the cloud machine, which is the speed phase's.
 
 **Left.** Its speed: about 0.7 s a frame on four busy cores here, most of it the search for failing crests under every
 pressed patch, as T6's. The soil's fall into the bed is not followed.
+
+## 700. A converter locks up, and its transmission's oil heats, thins and ages (`kn_drivetrain::converter::LockUp`, `kn_couple_machines::GearOil`, `machines-drivetrain.md` §3.1) (2026-12-22)
+
+**Context.** The converter counted its heat and nothing took it, and a machine carrying a load along slipped for good:
+the design has a lock-up clutch beside the fluid and an oil that a stall cooks.
+
+**Decision.**
+
+- **Lock-up** (`LockUp`): a `WetClutch` from pump to turbine and its valve. It shuts past the converter's coupling point
+  (0.85), beyond which the fluid multiplies nothing, and only with the turbine fast enough to carry the engine
+  (1,200 rpm); it opens under 1,000 rpm, so a machine driven into a bank goes back on the fluid before its engine is
+  pulled down, and while the box shifts. The controller of the box is told the clutch's torque with the turbine's.
+- **Oil** (`GearOil`): one lump, the oil with the iron it washes, stepped by its own exponential (exact at any step),
+  fed by what the converter, the box's packs and the lock-up clutch made. The design's `HeatSource` on a network is for
+  a machine whose cooling circuit is one; a lump needs no solver.
+- **What heat does.** Oil thins by ASTM D341, and a gear pump's clearances leak as pressure over viscosity, so past one
+  viscosity the relief shuts and the pressure falls with viscosity and speed. The lock-up clutch gets that pressure and
+  slips when it is not enough, which makes more heat. The oil oxidises twice as fast for each 10 K (`kn_wear::Oil`).
+- **The dyno's absorber** gives its torque as the speed under 0.1 rad/s: it holds a stalled output instead of turning
+  it backward.
+
+**Shown** on bench 4: `Enter` puts a loader's driveline on the dyno in place of the tractor's, `=` drives its bucket into
+the bank, `K` switches the lock-up off, `P` blocks the oil's cooler.
+
+**Left.** The box's own packs still get their full pressure whatever the oil's. The converter's law keeps its density as
+the oil warms. M4's fleet keeps its loaders on the fluid, as its scene says.

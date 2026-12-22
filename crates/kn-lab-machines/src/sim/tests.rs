@@ -332,3 +332,27 @@ fn bench_one_wears_out_a_starter() {
     assert!((brushes(&mut lab, 4) - 1.0).abs() < 1e-12);
     assert!(brushes(&mut lab, 1) < 0.01);
 }
+
+#[test]
+fn bench_four_swaps_the_tractor_for_a_loader_and_locks_its_converter_up() {
+    let mut lab = on(4);
+    lab.act(Act::Weaken);
+    assert!(lab.note.contains("no converter"), "{}", lab.note);
+    assert!(lab.act(Act::Start));
+    lab.build();
+    for _ in 0..240 {
+        lab.frame();
+    }
+    let seen = |lab: &Lab| {
+        let Rig::Tractor(t) = &lab.rig else { unreachable!() };
+        t.reading().transmission.unwrap()
+    };
+    assert!(seen(&lab).holding);
+    assert!(!lab.act(Act::Weaken) && !lab.act(Act::Pump));
+    for _ in 0..60 {
+        lab.frame();
+    }
+    assert!(!seen(&lab).shut && seen(&lab).blocked);
+    let text: String = crate::panel::lines(&lab).into_iter().map(|(l, _)| l + "\n").collect();
+    assert!(text.contains("switched off") && text.contains("cooler blocked"), "{text}");
+}

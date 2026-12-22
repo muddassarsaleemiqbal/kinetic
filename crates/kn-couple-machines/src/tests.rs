@@ -8,6 +8,7 @@ mod diff;
 mod gear;
 mod gearbox;
 mod hub;
+mod lockup;
 mod park;
 mod pto;
 mod pto_shaft;

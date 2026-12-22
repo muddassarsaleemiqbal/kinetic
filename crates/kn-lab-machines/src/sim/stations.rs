@@ -385,6 +385,30 @@ impl Lab {
     /// Does what a key asks on bench 4's stations; returns whether the bench must be built again.
     fn act_drive(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
+            (Act::Start, Rig::Tractor(_)) => {
+                self.loader = !self.loader;
+                // A carry on the loader, the plough on the tractor.
+                self.dyno_load = if self.loader { 2 } else { 10 };
+                true
+            }
+            (Act::Weaken, Rig::Tractor(t)) => {
+                let word = match t.switch_lock() {
+                    Some(true) => "the converter may lock up",
+                    Some(false) => "the converter's lock-up clutch is switched off",
+                    None => "the tractor has no converter: Enter for the loader",
+                };
+                word.clone_into(&mut self.note);
+                false
+            }
+            (Act::Pump, Rig::Tractor(t)) => {
+                let word = match t.block_cooler() {
+                    Some(true) => "the oil cooler is blocked with chaff",
+                    Some(false) => "the oil cooler is blown clear",
+                    None => "only the loader's oil cooler is here: Enter for it",
+                };
+                word.clone_into(&mut self.note);
+                false
+            }
             (Act::NextStation, Rig::Tractor(_) | Rig::Split(_) | Rig::Pto(_) | Rig::Truck(_)) => {
                 self.drive_station = (self.drive_station + 1) % DRIVE_STATIONS;
                 true

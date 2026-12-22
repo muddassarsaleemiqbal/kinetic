@@ -11,7 +11,7 @@ use kn_drivetrain::gearbox::{Powershift, PowershiftSpec};
 use kn_units::{KilogramMetersSquared, Meters, NewtonMeters, Newtons, PascalSeconds, Seconds, SquareMeters};
 
 use super::stand::Stand;
-use super::unit::{Unit, UnitSpec};
+use super::unit::{TransmissionReading, Unit, UnitSpec};
 
 const DT: f64 = 1.0 / 240.0;
 /// MECH-05's rated speed, rad/s.
@@ -70,6 +70,8 @@ pub struct TractorReading {
     pub boost: f64,
     /// The engine's rack, 0 to 1.
     pub rack: f64,
+    /// The loader's transmission, its converter and its oil. `None` on the tractor.
+    pub transmission: Option<TransmissionReading>,
 }
 
 /// The powershift dyno.
@@ -85,8 +87,19 @@ impl Tractor {
     /// `None` if the engine or the stand cannot be built.
     #[must_use]
     pub fn new(load: f64) -> Option<Self> {
+        Self::on(UnitSpec::tractor(load))
+    }
+
+    /// The dyno with a wheel loader's driveline on it: the engine through a converter that locks up into the box in
+    /// group 2, range 1 (6.96:1). `None` as for the tractor.
+    #[must_use]
+    pub fn loader(load: f64) -> Option<Self> {
+        Self::on(UnitSpec::locking(load))
+    }
+
+    fn on(spec: UnitSpec) -> Option<Self> {
         let mut stand = Stand::new(DT)?;
-        let unit = Unit::new(&mut stand, UnitSpec::tractor(load))?;
+        let unit = Unit::new(&mut stand, spec)?;
         Some(Self { stand, unit, time: 0.0, reading: TractorReading::default() })
     }
 
@@ -112,6 +125,21 @@ impl Tractor {
         self.unit.shift(&mut self.stand, by);
     }
 
+    /// Lets the loader's lock-up clutch work or holds it open, and says which. `None` on the tractor.
+    pub fn switch_lock(&mut self) -> Option<bool> {
+        self.unit.switch_lock()
+    }
+
+    /// Blocks the loader's transmission oil cooler or clears it, and says which. `None` on the tractor.
+    pub fn block_cooler(&mut self) -> Option<bool> {
+        self.unit.block_cooler()
+    }
+
+    /// Sets the loader's transmission oil's temperature, °C.
+    pub fn warm(&mut self, celsius: f64) {
+        self.unit.warm(celsius);
+    }
+
     /// One 240 Hz step.
     pub fn step(&mut self) {
         self.unit.drive(&mut self.stand, DT);
@@ -135,6 +163,7 @@ impl Tractor {
             ratio: b.map_or(0.0, Powershift::ratio),
             boost: (engine.air.p_boost - 101_325.0) / 1e5,
             rack: engine.rack,
+            transmission: self.unit.transmission(&self.stand),
         };
     }
 

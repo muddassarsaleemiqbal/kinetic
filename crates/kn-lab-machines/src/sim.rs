@@ -38,6 +38,8 @@ pub(crate) const STEPS: usize = 4;
 /// Bench 4's dyno load at the box's output, N·m, and its step: about 380 N·m of engine torque in group 3, range 2,
 /// stepped by a tenth.
 const PLOUGH: f64 = 380.0 * 1.51 * 2.4;
+/// The loader's there, N·m: its bucket in the bank, past what its converter turns against.
+const BANK: f64 = 8000.0;
 /// The largest scale a scene is built at here: M1 at 1× is already far over a frame (§311).
 const LARGEST: usize = 8;
 
@@ -158,6 +160,8 @@ pub(crate) struct Lab {
     /// Bench 2's load, tenths of a set's rating; bench 4's, tenths of the plough's.
     pub(crate) farm_load: u8,
     pub(crate) dyno_load: u8,
+    /// Whether the dyno has the loader's driveline on it instead of the tractor's.
+    pub(crate) loader: bool,
     pub(crate) scene: (MachineKind, usize),
     /// Bench 3's station (the four starts, then the e-axle) and its accelerator, tenths (−10 to 10).
     pub(crate) motor_station: usize,
@@ -212,6 +216,7 @@ impl Lab {
             sharing: Sharing::Droop,
             farm_load: 0,
             dyno_load: 10,
+            loader: false,
             scene: (Self::FIRST_SCENE, 1),
             motor_station: 0,
             demand: 10,
@@ -245,7 +250,11 @@ impl Lab {
             }),
             3 => stations::build_motor(self.motor_station, self.demand),
             4 => match self.drive_station {
-                0 => Tractor::new(PLOUGH * f64::from(self.dyno_load) / 10.0).map(|t| Rig::Tractor(Box::new(t))),
+                0 => {
+                    let load = dyno_torque(self.loader, self.dyno_load);
+                    let dyno = if self.loader { Tractor::loader(load) } else { Tractor::new(load) };
+                    dyno.map(|t| Rig::Tractor(Box::new(t)))
+                }
                 n => stations::build_drive(n, self.diff),
             },
             5 => stations::build_storage(self.storage_station, self.crank_cold, self.braking),
@@ -305,7 +314,7 @@ impl Lab {
             }
             (Act::LoadDown | Act::LoadUp, Rig::Tractor(t)) => {
                 self.dyno_load = step_tenths(self.dyno_load, act == Act::LoadUp).max(1);
-                t.set_load(PLOUGH * f64::from(self.dyno_load) / 10.0);
+                t.set_load(dyno_torque(self.loader, self.dyno_load));
                 false
             }
             (Act::ShiftUp | Act::ShiftDown, Rig::Tractor(t)) => {
@@ -379,6 +388,11 @@ impl Lab {
 /// A tenth up or down, inside 0 to 10.
 fn step_tenths(tenths: u8, up: bool) -> u8 {
     if up { tenths.saturating_add(1).min(10) } else { tenths.saturating_sub(1) }
+}
+
+/// The dyno's torque at `tenths` of the plough's, or on the loader of the bank's.
+fn dyno_torque(loader: bool, tenths: u8) -> f64 {
+    (if loader { BANK } else { PLOUGH }) * f64::from(tenths) / 10.0
 }
 
 /// The sun, the sky's fill light and a sky.

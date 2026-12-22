@@ -169,9 +169,13 @@ Stator reaction:   τ_st   = −(τ_p + τ_t)                           (absorbe
   exactly and match a 24 kHz reference to 3 decimals. The same applies to viscous fan clutches, viscous LSDs (§5.2) and
   wet-clutch drag (§2.3).
 - **Lock-up clutch:** Parallel `clutch_wet` bounded row across `(ω_p, ω_t)` driven by transmission oil pressure,
-  eliminating slip loss in highway cruise and wheel-loader load-and-carry (`coverage-machines.md`).
+  eliminating slip loss in highway cruise and wheel-loader load-and-carry (`coverage-machines.md`). Built 2026-12-22
+  (`converter::LockUp`, decisions §700): shut past the coupling point above a least turbine speed, open under a lower
+  one and while the box shifts, its pressure never more than the oil's supply.
 - **Heat into oil:** `P_heat = (−τ_p) ω_p − τ_t ω_t ≥ 0` injects directly into the transmission oil `HeatSource` in
-  `kn-net-heat`; prolonged converter stall cooks transmission fluid quickly without an oil cooler.
+  `kn-net-heat`; prolonged converter stall cooks transmission fluid quickly without an oil cooler. Built 2026-12-22 as
+  one lump with its own exact step, no network needed (`kn_couple_machines::GearOil`, §700): it thins until its pump
+  loses the pressure the clutches live on, and it oxidises.
 
 ### 3.2 Hydrodynamic & electromagnetic retarders (`retarder`)
 

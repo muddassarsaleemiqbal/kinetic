@@ -13,6 +13,7 @@
 //! - [`fuel`]: an engine's fuel system as a placed circuit, from the tank's pick-up to the rail.
 //! - [`service`]: its air filter and its oil wearing out, and the harm that does its rings.
 //! - [`PtoShaft`]: a tractor's drive shaft to its implement, bent, telescoped and pulled apart by the hitch between them.
+//! - [`GearOil`]: a transmission's oil, heated by what its parts lose, thinning until its pump cannot hold its pressure.
 //! - [`lube`]: an engine's lubrication as a placed oil circuit, its gallery's pressure what the bearings run on.
 //!
 //! It depends on `kn-drivetrain`, `kn-engine`, `kn-storage`, `kn-electric-machine`, `kn-net-ac`, `kn-net-dc`,
@@ -27,6 +28,8 @@ pub mod cooling;
 mod drivetrain_link;
 pub mod flow;
 pub mod fuel;
+
+mod gear_oil;
 pub mod grid;
 mod heat;
 pub mod intake;
@@ -41,6 +44,7 @@ pub use cooling::{Cooling, CoolingFaults, CoolingInputs, CoolingSpec};
 pub use drivetrain_link::DrivelineLink;
 pub use flow::{EngineMeter, Loss, MachineMeter, PackMeter, PowerBalance};
 pub use fuel::{FuelFaults, FuelInputs, FuelSpec, FuelSystem};
+pub use gear_oil::{GearOil, GearOilSpec};
 pub use grid::{GeneratorLink, PackLink, PackReading, Terminal};
 pub use heat::{Heats, MotorHeat};
 pub use intake::{IntakeAir, IntakeMouth, intake_air};
