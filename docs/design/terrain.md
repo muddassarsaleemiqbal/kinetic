@@ -309,7 +309,9 @@ z_total = z_0 + z_s,     z_s = min(z_s_max, k_s · z_0 · |i| / (1 − min(|i|, 
 dz_s/dt ≤ α_exc · |v_slip|     (excavation rate bounded by lug/tread sweep, α_exc ≈ 0.05–0.18)
 ```
 
-  where `k_s ≈ 0.25–0.55` for sand/loam/mud, `0.15–0.35` for snow, and `0` for rigid surfaces.
+  where `k_s ≈ 0.25–0.55` for sand/loam/mud, `0.15–0.35` for snow, and `0` for rigid surfaces. *As built*
+  (`decisions.md` §740): `z_s_max` is 2.78 `z_0`, measured on a model track (Baek et al., *Applied Sciences* 10(9), 2020,
+  3175), and the soil comes out behind the tread.
 - **Volume-conserving rut displacement (compaction vs lateral berms):**
   - Each soil has a maximum void-ratio compaction fraction `ε_comp_max` (0.04–0.08 for dense bank sand/gravel,
     0.12–0.22 for loose loam/tilled soil, 0.50–0.75 for fresh snow, **0.01–0.03 for saturated undrained mud/clay**

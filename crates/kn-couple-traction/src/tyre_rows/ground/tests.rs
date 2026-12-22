@@ -65,6 +65,16 @@ fn laid_over(bar: f64, steps: u32, (terrain, edits): (&mut Terrain, Vec<Commit>)
 
 /// [`rolled_out`] over `terrain`, flat at height 0.
 pub(super) fn rolled_over(bar: f64, steps: u32, terrain: &mut Terrain) -> (f64, f64, GroundTyre, f64, u64) {
+    drawn(bar, (SPEED, None), steps, terrain)
+}
+
+/// [`rolled_over`], drawn at `speed`, its wheel turned by an engine at `turning` rad/s forward from when its load is on.
+fn drawn(
+    bar: f64,
+    (speed, turning): (f64, Option<f64>),
+    steps: u32,
+    terrain: &mut Terrain,
+) -> (f64, f64, GroundTyre, f64, u64) {
     let mut w = World::new(Settings::default());
     let size = Generated::from(&Designation::parse("LT265/75R16 123S").unwrap(), None).unwrap();
     let pressure = Pascals::from_bar(bar);
@@ -89,13 +99,18 @@ pub(super) fn rolled_over(bar: f64, steps: u32, terrain: &mut Terrain) -> (f64, 
     let hub = w.add_joint(fork, wheel, &joint(JointKind::Hinge { limits: None }, DVec3::Z)).unwrap();
     let mut tyre = GroundTyre::new(&mut w, (wheel, hub, 1), DVec3::Z, size, pressure).unwrap();
     let side = [RowSide::Body { body: sled, force: DVec3::X, point: centre, moment: DVec3::ZERO }];
-    w.add_external_row(&side, ExternalKind::Bounded { cap: 1e7, slope: 0.0, rate: SPEED }).unwrap();
+    w.add_external_row(&side, ExternalKind::Bounded { cap: 1e7, slope: 0.0, rate: speed }).unwrap();
+    let idle = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
+    let engine = w.add_external_row(&[RowSide::Joint { joint: hub, j: DVec3::X }], idle).unwrap();
     let weight = (FORK + WHEEL) * -w.settings().gravity.y;
     let (mut sunk, mut drag, mut n, mut most) = (0.0, 0.0, 0.0, 0.0_f64);
     for k in 0..steps {
         let ramp = 0.5 - 0.5 * libm::cos(core::f64::consts::PI * (f64::from(k) / 240.0).min(1.0));
         let on = w.pose(fork).unwrap().position;
         w.apply_force(fork, DVec3::Y * -(ramp * LOAD - weight).max(0.0), on);
+        if let Some(rate) = turning.filter(|_| k == 240) {
+            assert!(w.set_external_row(engine, ExternalKind::Bounded { cap: 1e5, slope: 0.0, rate: -rate }));
+        }
         assert!(tyre.prepare(&mut w, terrain.world()));
         w.step();
         tyre.finish(&w);
@@ -290,4 +305,25 @@ fn a_tyre_goes_through_a_torn_peat_mat() {
     };
     let (mat, torn) = (over(0), over(6_250) - 0.25);
     assert!(mat > 0.0 && mat < 0.2 && torn > mat + 0.1, "{mat} on the mat, {torn} without it");
+}
+
+/// Held on the spot and turned at 2 m/s of tread, the tyre digs itself in: all the slip it has lowers it by 2.78
+/// times what its load alone sinks it to (Baek et al. 2020, `terrain.md` §3.3), and no faster than 0.115 of its
+/// tread's speed. Pulling at 1 m/s with a slip of 0.2 it goes a tenth of that depth deeper at most, for the ground under
+/// it is new.
+#[test]
+fn a_spinning_tyre_digs_itself_in() {
+    let loam = || Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    let radius = 0.4;
+    let (stands, ..) = drawn(3.5, (0.0, None), 480, &mut loam());
+    let (soon, ..) = drawn(3.5, (0.0, Some(2.0 / radius)), 240 + 60, &mut loam());
+    let (deep, _, tyre, ..) = drawn(3.5, (0.0, Some(2.0 / radius)), 1_680, &mut loam());
+    let size = *tyre.tyre().size();
+    let hand = 3.78 * rigid(tyre.tyre().load().value(), size.tread.value(), size.free.value());
+    let (rolls, ..) = drawn(3.5, (1.0, None), 720, &mut loam());
+    let (pulls, ..) = drawn(3.5, (1.0, Some(1.25 / radius)), 720, &mut loam());
+    println!("stands {stands:.4} m deep, spinning {soon:.4} and then {deep:.4}; rolls {rolls:.4}, pulling {pulls:.4}");
+    assert!((deep / hand - 1.0).abs() < 0.07, "{deep} m for {hand}");
+    assert!(soon - stands < 0.115 * 2.0 * 0.25 && soon > 1.1 * stands, "{soon}");
+    assert!(pulls > rolls && pulls < 1.12 * rolls, "{pulls} for {rolls}");
 }

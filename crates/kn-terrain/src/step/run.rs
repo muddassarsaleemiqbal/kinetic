@@ -62,6 +62,19 @@ pub enum Edit {
         /// The right berm's share, of 65,535.
         right: u16,
     },
+    /// Digs `cell` down to `floor` (40 µm units) as a slipping tread carries its soil out from under itself (`terrain.md`
+    /// §3.3, slip-sinkage): what stands above the floor is heaped from `to` on, away from `cell` ([`World::heap`]), and
+    /// the cell remembers `pressure`.
+    Dig {
+        /// The cell.
+        cell: CellPos,
+        /// The floor it is dug to.
+        floor: i64,
+        /// The pressure on it.
+        pressure: Pascals,
+        /// The first cell past the tread's end, where the soil comes out.
+        to: CellPos,
+    },
     /// Forgets the pressure `cell` has carried (its pre-consolidation, `terrain.md` §3.7): a ripper's shank or a
     /// plough's share broke the ground up.
     Loosen {
@@ -160,6 +173,7 @@ impl Edit {
             | Self::Cut { cell, .. }
             | Self::Shift { cell, .. }
             | Self::Press { cell, .. }
+            | Self::Dig { cell, .. }
             | Self::Loosen { cell }
             | Self::Till { cell }
             | Self::Clear { cell, .. }
@@ -333,6 +347,10 @@ impl Terrain {
                 let across = [right.x - left.x, right.z - left.z];
                 self.world.heap(right, across, to_right);
                 self.world.heap(left, across.map(|n| -n), to_left);
+            }
+            Edit::Dig { cell, floor, pressure, to } => {
+                let out = self.world.press(cell, floor, (pressure, CELL));
+                self.world.heap(to, [to.x - cell.x, to.z - cell.z], out);
             }
             Edit::Loosen { cell } => self.world.forget(cell),
             Edit::Till { cell } => self.world.till(cell),

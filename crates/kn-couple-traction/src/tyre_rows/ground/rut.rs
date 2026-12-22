@@ -1,5 +1,6 @@
 //! The rut a tyre leaves where the soil yielded under it (`tyres.md` §5.2 item 4).
 
+use kn_math::DVec3;
 use kn_physics::World;
 use kn_terrain::{Commit, Edit, plane_rut_edits, remembered_each, rolled_edits, standing, within_capacity};
 use kn_terrain_contact::{PatchCommit, SurfaceClass};
@@ -7,7 +8,9 @@ use kn_terrain_world::{PRESSURE_HIGH, UNIT, World as Ground};
 use kn_tyre::patch::half_length;
 use kn_units::{Meters, Newtons, Pascals};
 
-use super::press::GroundTyre;
+use super::press::{Found, GroundTyre};
+use super::support::soft;
+use crate::dig::{Slipping, deeper, dug_out, standing_load};
 
 /// How near its cap the ground's row must carry for the soil to have yielded under it: the solve's own tolerance on a
 /// capped row, a thousandth.
@@ -58,8 +61,25 @@ impl GroundTyre {
             .collect()
     }
 
+    /// How far its tread's slip lowers the floor under it this step, `depth` under the ground as it first lay (`crate::dig`).
+    fn digs(&self, world: &World, found: &Found, depth: f64) -> f64 {
+        let size = self.tyre.size;
+        let soft = soft(&size, Pascals::new(self.tyre.pressure));
+        let law = found.sample.bekker.law;
+        let alone = soft.sink(&law, Newtons::new(self.bore), found.sample.bedrock_clearance).sinkage;
+        deeper(depth, (alone, found.sample.slip_sinkage_k, size.free.value()), self.slipping(world, found))
+    }
+
+    /// How its tread moves over the ground: the ground's speed past it is its rolling and its slip ahead together.
+    fn slipping(&self, world: &World, found: &Found) -> Slipping {
+        let forward = DVec3::from_array(found.query.forward);
+        let ground = world.velocity(self.tyre.wheel).map_or(0.0, |(v, _)| v.dot(forward));
+        Slipping { ground, tread: ground - self.tyre.state.ahead, step: world.settings().step.value() }
+    }
+
     /// The rut's own edits ([`Self::commits`]).
     fn rut(&mut self, world: &World, ground: &Ground) -> Vec<Edit> {
+        self.bore = standing_load(self.bore, self.tyre.state.load, world.settings().step.value());
         let Some(found) =
             self.found.filter(|f| f.sample.surface_class != SurfaceClass::Rigid && self.tyre.state.touching)
         else {
@@ -76,19 +96,37 @@ impl GroundTyre {
         let give = if yielded { (contact.deflection - carcass.value()).max(0.0) / n.y.max(1e-6) } else { 0.0 };
         let rock = found.sample.surface_height.value() - found.sample.bedrock_clearance.value();
         let road = found.plane.road.point.y;
+        let length = (2.0 * half_length(size.free, carcass, size.construction).value()).max(found.query.length.value());
         let floor = (road - give).max(rock);
-        self.stood = self.stood.map(|_| found.datum - floor);
+        let dug = self.digs(world, &found, found.datum - found.over - floor).min(floor - rock);
+        self.stood = self.stood.map(|_| found.datum - floor + dug);
         // Nothing to press where the soil held and no ground under the patch stands over the floor.
         let tilt = found.plane.road.normal.to_array();
         let highest = standing(&found.query, &found.sample, Meters::new(floor), tilt).value();
-        if road - floor < UNIT.value() && highest < UNIT.value() {
-            return Vec::new();
+        let mut edits = Vec::new();
+        if road - floor >= UNIT.value() || highest >= UNIT.value() {
+            edits = self.left(ground, &found, (floor, give, length), yielded);
         }
-        let half = half_length(size.free, carcass, size.construction).value();
-        let q = found.query;
+        if dug > 0.0 {
+            let deeper = self.left(ground, &found, (floor - dug, give + dug, length), true);
+            if let Some(out) = self.slipping(world, &found).throws(DVec3::from_array(found.query.forward)) {
+                // The soil comes off the tread as it rises behind the wheel, the wheel's radius out.
+                let end = DVec3::from_array(found.query.centre.map(Meters::value)).dot(out) + size.free.value();
+                edits.extend(dug_out(deeper, (out, end)));
+            } else {
+                edits.extend(deeper);
+            }
+        }
+        edits
+    }
+
+    /// The rut under its patch, `length` long, on a `floor` it pressed by `give` for good: no deeper than the soil's
+    /// bearing capacity reaches unless it `yielded` or was dug.
+    fn left(&self, ground: &Ground, found: &Found, (floor, give, length): (f64, f64, f64), yielded: bool) -> Vec<Edit> {
+        let (q, n) = (found.query, found.plane.road.normal);
         let mut centre = q.centre;
         centre[1] = Meters::new(floor);
-        let width = size.tread;
+        let width = self.tyre.size.tread;
         let most = found.sample.bearing.embedded;
         let reached = Meters::new((found.datum - floor).max(0.0) * n.y);
         let peak = found.sample.bekker.law.pressure(width, reached).value().min(most.value()).max(0.0);
@@ -98,14 +136,14 @@ impl GroundTyre {
             centre,
             forward: q.forward,
             right: q.right,
-            length: Meters::new((2.0 * half).max(q.length.value())),
+            length: Meters::new(length),
             width,
             peak_pressure: Pascals::new(peak),
             plastic_sinkage: Meters::new(give),
             slip_displacement: [Meters::new(0.0); 2],
             lateral_berm_bias: 0.0,
         };
-        let edits = plane_rut_edits(&commit, tilt);
+        let edits = plane_rut_edits(&commit, n.to_array());
         let edits = if yielded { edits } else { within_capacity(ground, edits, width, most) };
         remembered_each(ground, edits, width, PRESSURE_HIGH)
     }

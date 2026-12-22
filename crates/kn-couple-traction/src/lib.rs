@@ -16,6 +16,7 @@
 pub mod brake_rows;
 pub mod coupler_rows;
 mod decks;
+mod dig;
 pub mod rail_rows;
 pub mod track_rows;
 pub mod tyre_rows;

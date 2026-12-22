@@ -463,6 +463,7 @@ When `PatchSample.surface_class` is `Deformable`, `SnowOverSoil`, or `Submerged`
    **The slip-sinkage law needs a cited form:** the design defers to terrain's `slip_sinkage_k`, and `terrain.md` §3.3's
    expression is not taken from a stated equation. Pick a published one (Lyasko 2010, or Ding et al., *J.
    Terramechanics* 48(1), 2011), verify its form from the paper, and validate it before tyres and tracks use it.
+   *As built* (`decisions.md` §740): the form stays the design's, held to the most a track was measured to dig.
 5. **As built (2026-12-18, `docs/decisions.md` §335):** in the rows (`kn-couple-traction`'s `tyre_rows/soil.rs`) the
    tread's along and across compliance on soil is the secant of Janosi's thrust–slip curve over the tyre's own flat
    `2a`, at the last step's resultant slip over the soil's speed through the contact (the larger of the rolling and
@@ -473,7 +474,7 @@ When `PatchSample.surface_class` is `Deformable`, `SnowOverSoil`, or `Submerged`
    radius while the soil there carries less than `p_g`, no cap once it carries `p_g`, so it sinks to Wong's lesser
    of the two modes. It presses its patch to its deflected bottom, the cells remembering the pressure, and a bounded
    row along its heading carries the compaction resistance of the ground ahead. TY-06's two pressures match Wong's
-   modes to the millimetre on loam. The sunk contour's longer shear contact and slip-sinkage are still to come.
+   modes to the millimetre on loam. Slip-sinkage: §740. The sunk contour's longer shear contact is still to come.
 
 ---
 

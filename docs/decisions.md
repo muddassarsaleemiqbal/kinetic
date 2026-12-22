@@ -24286,3 +24286,39 @@ and the twin clutch stands. In park they hold on 20 %, and the twin clutch, whic
 **Left.** The belt is quickest because its engine sits at its best speed at once; a real one is held back for the noise. The
 packs are not made to fail on this bench, the car's tyres are one friction limit, and the inertias, the pack sizes, the belt's loss and the
 shift thresholds are estimates.
+
+## 740. Wheels and tracks dig themselves in when they slip (`terrain.md` §3.3, `tyres.md` §5.2, `tracks.md` §5) (2026-12-22)
+
+**Context.** `kn_terrain_contact::slip_sinkage` and each soil's `k_s` stood in the code with no user: a wheel could spin on
+loam for a minute and stand no deeper than it was parked. `tyres.md` asks for a published form before any use.
+
+**What could be read.** Lyasko's paper (2010) is behind a paywall and its formula was not read. Baek et al. (*Applied
+Sciences* 10(9), 2020, 3175, open) sheared a grousered model track over silty sand at three densities under three loads:
+their fit through them all levels off at 2.78 times the static sinkage, `z₀`, dug by slip.
+
+**Decision.**
+
+- **How deep** (`kn_couple_traction::dig`): the design's `z_s = k_s z₀ i / (1 − min(i, 0.92))`, no more than the measured
+  2.78 `z₀` in place of the 4.6 the design's own cap lets through, and no faster than `α |v_slip|`. `k_s` and `α` stay the
+  design's estimates. A tread slipping under 40 µm a step, 1 cm/s, digs nothing: a crawler braked on a 30° slope rocks on
+  its soil by less, and dug itself 15 cm in within a minute. `z₀` is read from
+  the soil's law under the load of the last second, not from the depth the tread stands at, so a second wheel in the first
+  one's rut doesn't take the first's digging for its own sinkage. The depth is under the ground as it first lay
+  (`GroundPoint::lay`, §661). The virgin datum climbs with what falls back in and is trodden in, 11 mm in six seconds of
+  spinning, and measured from there the wheel stopped 9 % short.
+- **Which slip:** the tread's along its heading, as Reece and Lyasko mean it, by the machine's speed where the tread is. A
+  crawler pivoting on the spot slips little that way, and digs little; what it scuffs aside is the shear rows' and the
+  berms' business. Read from the whole slip at the machine's middle, a pivot dug its tracks' ends out from under it, and
+  its turning moment fell by two fifths under Wong's.
+- **A track's `z₀`** is under its rollers, where its shoes press (`Borne`), as it stands; the frame hangs on its belly at
+  0.45 m, a 20 t machine's clearance, until its hull meets the ground by itself.
+- **Where the soil goes** (`Edit::Dig`): out behind a driving tread, a wheel's radius past its end, and heaped from there.
+  Laid beside the rut as a press does, it stood as a wall and fell back in, and the belt stood in its own 25 mm rut for
+  ever. A braked tread comes over what it scrapes up the next moment, so its soil is pressed out beside it as a rut's is.
+  Heaped ahead of it, a millimetre at a time, it lay as lumps under the lower track of an excavator turning down a firm
+  hillside, whose rollers bounced on them until the upper track climbed off its idler.
+- **The link chain** digs under each quarter of each shoe as it bears, and its print carries it when the shoe lifts off.
+
+**Test.** Held on the spot with its tread at 2 m/s, a light truck's tyre on loam goes from 33 mm to 3.78 times
+Bekker's rigid wheel. A 20 t crawler run at 0.5 m/s stands 46 mm deep on its link chain and 50 on its analytic belt after
+two seconds.

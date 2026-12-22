@@ -143,3 +143,23 @@ fn tr07_the_two_tiers_resist_a_pivot_alike() {
     eprintln!("belt {simple:.0} N m, links {full:.0} N m");
     assert!((simple - full).abs() < 0.1 * full, "belt {simple} N m against links {full} N m");
 }
+
+/// Held on the spot, its belt run round at 0.5 m/s, the machine digs itself in (`terrain.md` §3.3), and in two seconds
+/// twice as deep as it stood on either tier, both alike within a fifth: no faster than 0.115 of its belt's speed
+/// and never past 3.78 times the depth its load presses it to (Baek et al. 2020).
+#[test]
+fn a_spinning_track_digs_itself_in() {
+    let deep = [false, true].map(|links| {
+        let mut rig = Rig::new(&LOAM, chain(), links);
+        rig.set_down();
+        rig.carry(0.0, 0.0, 0.5);
+        for _ in 0..480 {
+            rig.step();
+        }
+        1.0 - rig.world.pose(rig.frame).unwrap().position.y
+    });
+    let [belt, links] = deep;
+    eprintln!("belt {:.1} mm deep, links {:.1} mm", belt * 1e3, links * 1e3);
+    assert!((belt / links - 1.0).abs() < 0.2);
+    assert!(deep.iter().all(|&z| z > 0.04 && z < 0.026 * 3.78), "{deep:?}");
+}

@@ -43,6 +43,8 @@ pub(in crate::track_rows) struct Found {
     /// The station's normal stiffness on the soil's elasticity, N/m, below its yield; infinite where the soil stands
     /// rigid until it yields.
     pub stiffness: f64,
+    /// The share of its cell that bears on the soil under a roller ([`Borne`]).
+    pub run: f64,
 }
 
 /// A crawler track on the terrain's ground.
@@ -58,6 +60,9 @@ pub struct GroundTrack {
     way: f64,
     /// Each station's answer, in the stations' order.
     pub(super) found: Vec<Option<Found>>,
+    /// The load each station has stood under over the last second or so, N (`crate::dig`).
+    #[serde(default)]
+    pub(super) bore: Vec<f64>,
 }
 
 impl GroundTrack {
@@ -73,7 +78,7 @@ impl GroundTrack {
         let side = RowSide::Body { body: frame, force: DVec3::X, point: at, moment: DVec3::ZERO };
         let resist = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
         let found = vec![None; track.stations.len()];
-        Ok(Self { track, id, sub: 0, resist, way: 1.0, found })
+        Ok(Self { track, id, sub: 0, resist, way: 1.0, found, bore: Vec::new() })
     }
 
     /// Takes the track's rows out of `world`, its last step in it.
@@ -330,7 +335,7 @@ pub(in crate::track_rows) fn probe(
     // Their elastic press, along their face's normal, straight down.
     let back = if stiffness.is_finite() { load.max(0.0) / (stiffness * n.y.max(1e-6)) } else { 0.0 };
     let rut = bearing.map_or(datum - (point.y + back).min(floor), |b| b.sunk - back).max(0.0);
-    let found = Found { sample: found, query: *query, road, datum, rut, stiffness };
+    let found = Found { sample: found, query: *query, road, datum, rut, stiffness, run };
     Probed { found, footing: Footing { road, soil }, ground_is, points, pressed: area * share }
 }
 

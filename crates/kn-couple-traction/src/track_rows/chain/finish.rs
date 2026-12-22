@@ -7,10 +7,11 @@ use kn_terrain_contact::SurfaceClass;
 use kn_terrain_world::{CELL, UNIT, World as Ground};
 use kn_units::{Meters, Newtons};
 
-use super::super::ground::{Found, borne, commits, left};
+use super::super::ground::{Found, borne, commits, digs, left};
 use super::mesh::SETTLING;
 use super::shoes::Shoe;
 use super::{Floor, LinkTrack, Print, Rail, Row};
+use crate::dig::Slipping;
 
 /// The print of `shoe`, `pitch` long, on the `floors` its quarters pressed: the plane through its two ends' and its two
 /// sides' floors. `None` while a quarter has touched nothing.
@@ -31,6 +32,11 @@ impl LinkTrack {
     pub fn finish(&mut self, world: &World) {
         let read = |row: &Row| row.and_then(|r| world.external_row_force(r)).unwrap_or(0.0);
         let h = world.settings().step.value();
+        // The frame's speed over the ground at the chain: turning, the machine carries its two tracks opposite ways.
+        let frame = world.velocity(self.mount.frame).zip(world.pose(self.mount.frame));
+        let frame = frame.map_or(0.0, |((v, w), pose)| {
+            (v + w.cross(pose.rotation * self.mount.origin)).dot(pose.rotation * self.mount.heading)
+        });
         for slot in self.wheels.iter_mut().flat_map(|w| &mut w.slots).filter(|s| s.link.is_some()) {
             slot.load = slot.treads.iter().map(read).sum();
         }
@@ -62,6 +68,13 @@ impl LinkTrack {
             state.slip = libm::hypot(slip[0], slip[1]);
             place.rate = slip;
             place.slid += slip[1].abs() * h;
+            // A slipping shoe digs, each quarter of it as the whole.
+            if let Some(found) = place.found.filter(|_| state.load > 0.0) {
+                let moves = Slipping { ground: frame, tread: frame - slip[0], step: h };
+                for floor in &mut place.floors {
+                    floor.pressed = floor.pressed.map(|p| p + digs(&found, p, state.load, moves));
+                }
+            }
             if let (true, Some(found), Some(shoe)) = (state.load > 0.0, place.found, shoe) {
                 place.print = print(found, &shoe, &place.floors, self.link.pitch).or(place.print);
                 if place.slid > CELL.value() {

@@ -6,6 +6,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, ExternalKind, JointDesc, JointKind, MassProperties, Material, Pose, RowSide};
 use kn_physics::{Settings, Shape, World};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
+use kn_terrain_contact::slip_sinkage;
 use kn_terrain_soil::{SoilKind, wetted};
 use kn_terrain_world::{CellPos, MacroMap, Strata, UNIT};
 use kn_tyre::size::{Designation, Generated};
@@ -180,7 +181,8 @@ fn a_front_tyre_rolls_on_beside_a_furrow_it_meets() {
 
 /// A light truck's tyre, an LT265/75R16 under a quarter of a 2.2 t pickup's weight, rolled at a plough's speed over dry
 /// sand, sinks to the depth Wong's modes give for its load, as the tractor's tyre does on loam (Wong 2008, eq. 2.54, or
-/// its elastic mode's depth where the sand carries its ground pressure first), within 3 %, and carries its load there.
+/// its elastic mode's depth where the sand carries its ground pressure first) and as deep again as its skid digs it, for
+/// the sand drags on it (Lyasko 2010, `terrain.md` §3.3), within 3 %, and carries its load there.
 /// It fell 7 m through the sand, carrying nothing: its tread's outer lanes read ground its rut never reached, the sand's
 /// capacity was read at the surface however deep it stood, and its rut's memory stopped at that capacity, so the
 /// ground's virgin datum followed it down (C1, `docs/decisions.md` §484).
@@ -202,7 +204,9 @@ fn a_light_truck_tyre_settles_in_sand_at_wongs_sinkage() {
     } else {
         libm::pow(ground / k, 1.0 / law.n)
     };
-    eprintln!("sank {fourth} m against {want} m, carrying {carried} N");
+    let skid = tyre.tyre().slip_speed().value() / SPEED;
+    let want = want + slip_sinkage(Meters::new(want), skid, 0.4, Meters::new(r)).value();
+    eprintln!("skids {skid}, sank {fourth} m against {want} m, carrying {carried} N");
     assert!((carried - load).abs() < 0.03 * load, "carried {carried} N");
     assert!((fourth - want).abs() < 0.03 * want, "sank {fourth} against {want}");
 }

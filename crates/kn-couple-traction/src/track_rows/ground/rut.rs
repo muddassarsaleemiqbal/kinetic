@@ -8,6 +8,11 @@ use kn_terrain_world::{UNIT, World as Ground};
 use kn_units::{Meters, Newtons, Pascals};
 
 use super::press::{Found, GroundTrack};
+use crate::dig::{Slipping, deeper, dug_out, standing_load};
+
+/// How deep a crawler's tracks go before it hangs on its belly, m: its ground clearance, 0.4 to 0.5 m on excavators and
+/// dozers of 20 t.
+const BELLY: f64 = 0.45;
 
 impl GroundTrack {
     /// After the step ([`Self::finish`]): the rut each station's cell that stands on its floor leaves on `ground` where
@@ -21,15 +26,51 @@ impl GroundTrack {
     #[must_use]
     pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         let Some(pose) = world.pose(self.track.gear.frame) else { return Vec::new() };
+        let heading = pose.rotation * self.track.gear.heading;
+        // The frame's speed over the ground at the track's middle: turning, the machine carries its two tracks opposite ways.
+        let count = self.track.stations.iter().map(|_| 1.0).sum::<f64>().max(1.0);
+        let middle = self.track.stations.iter().map(|s| s.local).sum::<DVec3>() / count;
+        let arm = pose.rotation * middle;
+        let passes = world.velocity(self.track.gear.frame).map_or(0.0, |(v, w)| (v + w.cross(arm)).dot(heading));
+        let tread = self.track.speed;
+        let step = world.settings().step.value();
+        let moves = Slipping { ground: passes, tread, step };
+        // A driving belt's soil falls off its shoes as they turn up round its rear wheel, a radius out.
+        let throws = moves.throws(DVec3::new(heading.x, 0.0, heading.z).normalize_or_zero()).map(|out| {
+            let ends = self.track.stations.iter().map(|s| pose.transform_point(s.local).dot(out));
+            (out, ends.fold(f64::NEG_INFINITY, f64::max) + 0.5 * self.track.cell + self.track.gear.radius.value())
+        });
         let mut edits = Vec::new();
-        for (station, found) in self.track.stations.iter().zip(&self.found) {
-            if let Some(found) = found {
-                edits.extend(pressed(ground, found, pose.transform_point(station.local), station.state.load));
-                edits.extend(borne(ground, found, station.state.load));
+        self.bore.resize(self.track.stations.len(), 0.0);
+        for ((station, found), bore) in self.track.stations.iter().zip(&self.found).zip(&mut self.bore) {
+            let load = station.state.load;
+            *bore = standing_load(*bore, load, step);
+            let Some(found) = found else { continue };
+            if let Some((floor, give)) = sunk(found, pose.transform_point(station.local), load) {
+                edits.extend(pressed(ground, found, (floor, give)));
+                let dug = digs(found, found.datum - floor, *bore, moves).min(floor - rock(found));
+                if dug > 0.0 {
+                    let at = (found.query.centre.map(Meters::value), floor - dug, give + dug);
+                    let deeper = left(ground, found, at, found.road.normal.to_array());
+                    match throws {
+                        Some(way) => edits.extend(dug_out(deeper, way)),
+                        None => edits.extend(deeper),
+                    }
+                }
             }
+            edits.extend(borne(ground, found, load));
         }
         commits(edits, self.id, &mut self.sub)
     }
+}
+
+/// How far a patch of shoes that the ground answered `found`, `depth` under the virgin ground and bearing `load`, digs
+/// itself down this step as it `moves` ([`crate::dig`]).
+pub(in crate::track_rows) fn digs(found: &Found, depth: f64, load: f64, moves: Slipping) -> f64 {
+    let (q, sample) = (&found.query, &found.sample);
+    let pressure = Pascals::new(load.max(0.0) / (q.length.value() * q.width.value() * found.run).max(1e-9));
+    let alone = sample.bekker.law.sinkage(q.width, pressure);
+    deeper(depth, (alone, sample.slip_sinkage_k, BELLY), moves)
 }
 
 /// What a cell of a track that the ground answered `found` bears down with under `load`, for the faces near it, and the
@@ -54,28 +95,33 @@ pub(in crate::track_rows) fn commits(edits: Vec<Edit>, id: u32, sub: &mut u32) -
         .collect()
 }
 
-/// The rut a rigid patch of shoes leaves on `ground` where the soil yielded under it ([`GroundTrack::commits`]): the
-/// patch the ground answered `found` before the step, its `bottom` where the step left it under `load`.
-pub(in crate::track_rows) fn pressed(ground: &Ground, found: &Found, bottom: DVec3, load: f64) -> Vec<Edit> {
-    if found.sample.surface_class == SurfaceClass::Rigid {
-        return Vec::new();
-    }
+/// The bedrock's height under `found`, m.
+fn rock(found: &Found) -> f64 {
+    found.sample.surface_height.value() - found.sample.bedrock_clearance.value()
+}
+
+/// The floor a rigid patch of shoes stands on after the step under `load`, its `bottom` where the step left it, and how
+/// far the soil gave for good to it; `None` for a patch clear of its ground or on ground that does not press.
+fn sunk(found: &Found, bottom: DVec3, load: f64) -> Option<(f64, f64)> {
     let n = found.road.normal;
     // A patch clear of its floor presses nothing.
     let past = (found.road.point - bottom).dot(n);
-    if past < -UNIT.value() {
-        return Vec::new();
+    if found.sample.surface_class == SurfaceClass::Rigid || past < -UNIT.value() {
+        return None;
     }
     // The soil springs back from its elastic press: only the rest yielded.
     let elastic = if found.stiffness > 0.0 { load.max(0.0) / found.stiffness } else { 0.0 };
     let give = (past - elastic).max(0.0) / n.y.max(1e-6);
-    let rock = found.sample.surface_height.value() - found.sample.bedrock_clearance.value();
-    let road = found.road.point.y;
-    let floor = (road - give).max(rock);
+    Some(((found.road.point.y - give).max(rock(found)), give))
+}
+
+/// The rut a rigid patch of shoes leaves on `ground` where the soil yielded under it ([`GroundTrack::commits`]): the
+/// patch the ground answered `found` before the step, pressed by `give` to `floor` ([`sunk`]).
+fn pressed(ground: &Ground, found: &Found, (floor, give): (f64, f64)) -> Vec<Edit> {
     // Nothing to press where the soil held and no ground under the cell stands over the floor.
     let tilt = found.road.normal.to_array();
     let highest = standing(&found.query, &found.sample, Meters::new(floor), tilt).value();
-    if road - floor < UNIT.value() && highest < UNIT.value() {
+    if found.road.point.y - floor < UNIT.value() && highest < UNIT.value() {
         return Vec::new();
     }
     left(ground, found, (found.query.centre.map(Meters::value), floor, give), tilt)

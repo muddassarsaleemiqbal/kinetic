@@ -38,6 +38,10 @@ pub(super) struct Found {
     pub plane: Plane,
     /// The virgin datum's height under the patch's centre.
     pub datum: f64,
+    /// How far over the ground as it first lay that datum stands ([`kn_terrain::GroundPoint::lay`]): soil that falls back
+    /// into a rut and is trodden in lifts its floor, and the memory of its pressure with it.
+    #[serde(default)]
+    pub over: f64,
     /// The load the soil carried, newtons (infinite where it holds whatever it is given).
     pub cap: f64,
 }
@@ -56,6 +60,9 @@ pub struct GroundTyre {
     pub(super) found: Option<Found>,
     /// How deep under the virgin ground it stood after the last step, where it stood on soil: what it climbs from.
     pub(super) stood: Option<f64>,
+    /// The load it has stood under over the last second or so, N (`crate::dig`).
+    #[serde(default)]
+    pub(super) bore: f64,
 }
 
 /// A road that is nowhere: the tyre's rows idle on it.
@@ -86,7 +93,7 @@ impl GroundTyre {
         let pose = world.pose(wheel).ok_or(JointError::NoSuchBody)?;
         let side = RowSide::Body { body: wheel, force: DVec3::X, point: pose.position, moment: DVec3::ZERO };
         let resist = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
-        Ok(Self { tyre, id, sub: 0, resist, way: 1.0, found: None, stood: None })
+        Ok(Self { tyre, id, sub: 0, resist, way: 1.0, found: None, stood: None, bore: 0.0 })
     }
 
     /// The tyre.
@@ -234,7 +241,9 @@ impl GroundTyre {
         };
         let resist = resist + self.cover(ground, (ahead, right), (found.water_depth, v.dot(forward)));
         self.stood = onto.is_some().then_some(depth);
-        self.found = Some(Found { sample: found, query, plane, datum, cap });
+        let count = f64::from(u32::try_from(points.len().max(1)).unwrap_or(1));
+        let over = points.iter().map(|p| p.datum.value() - p.lay.value()).sum::<f64>() / count;
+        self.found = Some(Found { sample: found, query, plane, datum, over, cap });
         // The compaction resists along the ground.
         let normal = DVec3::from_array(ground_is.normal);
         let along = (forward - normal * normal.dot(forward)).normalize_or(forward);
