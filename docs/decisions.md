@@ -25521,3 +25521,11 @@ The design gave dug basins to seepage and a placed pump. The terrain had a water
   In half a minute the sand's pit, its walls running in, has up to 12 cm in it and the clay's 4 mm of ditch water; its pump then takes 11.5 L/s.
 - **Left:** no water table over a map (a site is given one height), no capillary fringe, no uplift on a pit's floor, no flow down through a clay bed into sand under it.
 - **Faces were slow:** each cell of wet ground sought the height it could stand to by 124 trials. It now asks first whether it stands as it is, one trial, and seeks only where it falls. The ground comes out the same to the bit.
+
+## 757. The weather lab says how cold the wind feels, and when skin freezes in it (`weather-precip.md` §6.1) (2026-12-22)
+
+`wind_chill` had no caller. The person's own body works by the wind itself (Gagge's two nodes, §1.2 of the person's design), which stays so: a wind chill is a
+forecast's number and drives nothing. The weather lab's line for the map's centre now gives it beside the air's temperature.
+
+- `frostbite`: Environment and Climate Change Canada's scale of the index: bare skin freezes within 30 minutes from −28 °C, 10 from −40, 5 from −48
+  and 2 from −55. No formula of minutes: the one in use could not be read at its source.

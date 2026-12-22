@@ -4177,6 +4177,7 @@ dependencies = [
  "kn-units",
  "kn-weather",
  "kn-weather-lightning",
+ "kn-weather-surface",
  "kn-weather-synoptic",
 ]
 

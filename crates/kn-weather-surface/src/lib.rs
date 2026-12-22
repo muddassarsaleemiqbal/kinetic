@@ -6,7 +6,7 @@
 //! - [`snow`]: fresh snow's density, the pack settling, and melt by its energy balance.
 //! - [`runoff`]: a catchment's quick and slow flow to its river, and rut healing.
 //! - [`drift`]: the snow a wind carries along the ground.
-//! - [`comfort`]: the wind chill.
+//! - [`comfort`]: the wind chill, and how soon it freezes bare skin.
 
 pub mod comfort;
 pub mod drift;

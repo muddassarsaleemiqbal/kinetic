@@ -3,8 +3,9 @@
 
 use kn_stress::machines::cold::Phase;
 use kn_stress::weather::{Item, Lanes, Stand, Storm, WeatherBench};
-use kn_units::Meters;
+use kn_units::{Kelvin, Meters, MetersPerSecond};
 use kn_weather_lightning::{LightningStrikeEvent, TargetKind, thunder_delay};
+use kn_weather_surface::comfort::{frostbite, wind_chill};
 use kn_weather_synoptic::PrecipKind;
 
 use crate::sim::Lab;
@@ -40,9 +41,10 @@ pub(crate) fn centre(storm: &Storm) -> String {
     let Some(w) = storm.weather().weather(east, north) else { return "no weather at the centre".to_owned() };
     let cloud = w.cloud.iter().copied().fold(0.0, kn_math::det::max);
     format!(
-        "centre: {:.1} hPa, {:.1} °C, wind {:.1} m/s, {} {:.1} mm/h, cloud {:.0} %, sight {:.1} km, storm {:.0} J/kg",
+        "centre: {:.1} hPa, {:.1} °C{}, wind {:.1} m/s, {} {:.1} mm/h, cloud {:.0} %, sight {:.1} km, storm {:.0} J/kg",
         w.pressure.value() / 100.0,
         w.temperature.value() - 273.15,
+        felt(w.temperature, w.wind.speed()),
         w.wind.speed().value(),
         falling(w.kind),
         w.rate.value() * 3_600.0,
@@ -50,6 +52,16 @@ pub(crate) fn centre(storm: &Storm) -> String {
         storm.weather().sight(east, north, EYES).unwrap_or(w.visibility).value() / 1_000.0,
         w.energy.value(),
     )
+}
+
+/// How cold the wind makes air at `air` feel, in words, and how soon it freezes bare skin; nothing where it feels no colder.
+fn felt(air: Kelvin, wind: MetersPerSecond) -> String {
+    let felt = wind_chill(air, wind);
+    if felt.value() > air.value() - 0.5 {
+        return String::new();
+    }
+    let bites = frostbite(felt).map_or(String::new(), |t| format!(", freezing skin in {:.0} min", t.value() / 60.0));
+    format!(" (feels {:.0} °C{bites})", felt.to_celsius())
 }
 
 /// How fast the bench's clock runs against the real one, each frame being a 60th of a second of weather and

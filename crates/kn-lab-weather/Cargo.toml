@@ -19,6 +19,7 @@ kn-stress.workspace = true
 kn-units.workspace = true
 kn-weather.workspace = true
 kn-weather-lightning.workspace = true
+kn-weather-surface.workspace = true
 kn-weather-synoptic.workspace = true
 
 [lints]
