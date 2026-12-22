@@ -69,6 +69,26 @@ impl StatWorld {
         &self.agents
     }
 
+    /// Gives every vehicle of archetype `kind` another driver: one told to stop, or to go on.
+    pub fn set_driver(&mut self, kind: usize, driver: super::Driver) {
+        if let Some(k) = self.kinds.get_mut(kind) {
+            k.driver = driver;
+        }
+    }
+
+    /// Puts vehicle `k` where and as `agent` has it, in its own lane, as a finer tier that carries it hands it back.
+    /// `false` if there is no such vehicle, or it is of another archetype or lane.
+    pub fn put(&mut self, k: usize, agent: StatAgent) -> bool {
+        let at = kn_units::Meters::new(self.ring.wrap(agent.at.value()));
+        match self.agents.get_mut(k) {
+            Some(a) if a.archetype == agent.archetype && a.lane == agent.lane => {
+                *a = StatAgent { at, ..agent };
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Its route.
     #[must_use]
     pub fn ring(&self) -> &Ring {

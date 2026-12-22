@@ -151,6 +151,13 @@ impl PairState {
         self.colliders = colliders_of(bodies);
     }
 
+    /// Makes body `i`'s collider again after its shape changed.
+    pub(crate) fn rebuild_collider(&mut self, i: usize, bodies: &[Body]) {
+        if let (Some(c), Some(b)) = (self.colliders.get_mut(i), bodies.get(i)) {
+            *c = b.pieces.iter().map(|p| collider(&p.shape)).collect();
+        }
+    }
+
     /// Builds collider cache and detects whether any moving pair can collide.
     pub(crate) fn new(bodies: &[Body], jointed_pairs: &[(usize, usize)]) -> Self {
         let mut jointed: Vec<(usize, usize)> =

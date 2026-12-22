@@ -28,6 +28,7 @@ const TOGGLED: usize = 100;
 pub struct Harness {
     pub(crate) net: usize,
     switches: Vec<Handle<Switch>>,
+    batteries: Vec<Handle<Battery>>,
     pub(crate) fuses: Vec<Handle<Fuse>>,
     rng: Rng,
 }
@@ -72,14 +73,19 @@ impl Harness {
 
     /// Builds a harness of scale `k` into `stage`, its network solved with `settings`.
     pub(crate) fn add_with(stage: &mut Stage, k: u32, seed: u64, settings: kn_net::Settings) -> Self {
+        Self::zoned(stage, ZONES * usize::try_from(k.max(1)).unwrap_or(1), seed, settings)
+    }
+
+    /// A harness of `zones` zones, its network solved with `settings`.
+    pub(crate) fn zoned(stage: &mut Stage, zones: usize, seed: u64, settings: kn_net::Settings) -> Self {
         let mut rng = Rng::new(seed ^ 0xC0FF_EE00);
         let mut c = Coupled::new(Network::<f64>::new(settings));
-        let (mut switches, mut fuses) = (Vec::new(), Vec::new());
-        let zones = ZONES * usize::try_from(k.max(1)).unwrap_or(1);
+        let (mut switches, mut fuses, mut batteries) = (Vec::new(), Vec::new(), Vec::new());
         for _ in 0..zones {
             let net = &mut c.net;
             let (pos, fed, bus) = (net.node(Domain::Electric), net.node(Domain::Electric), net.node(Domain::Electric));
-            net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.004), Coulombs::from_amp_hours(200.0)));
+            let capacity = Coulombs::from_amp_hours(200.0);
+            batteries.push(net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.004), capacity)));
             fuses.push(net.add(Fuse::blade(pos, fed, Amps::new(300.0))));
             cable(net, fed, bus, 2.0, 35.0);
             for _ in 0..PER_ZONE {
@@ -97,7 +103,22 @@ impl Harness {
             }
         }
         stage.nets.push(c);
-        Self { net: stage.nets.len() - 1, switches, fuses, rng }
+        Self { net: stage.nets.len() - 1, switches, batteries, fuses, rng }
+    }
+
+    /// The batteries' charge together, C.
+    pub(crate) fn charge(&self, net: &Network<f64>) -> f64 {
+        self.batteries.iter().filter_map(|&b| net.get(b)).map(|b| b.charge().value()).sum()
+    }
+
+    /// Where its switching stands.
+    pub(crate) const fn at(&self) -> &Rng {
+        &self.rng
+    }
+
+    /// Where its switching stands, to put back.
+    pub(crate) fn switching(&mut self) -> &mut Rng {
+        &mut self.rng
     }
 
     /// Fuses blown so far.

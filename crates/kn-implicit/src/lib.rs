@@ -36,11 +36,13 @@ mod rows;
 mod save;
 mod settle;
 mod solver;
+mod state;
 mod step;
 mod touches;
 
 pub use model::{BodyDesc, CouplingDesc, JointDesc, Kind, Model, RopeDesc, RopeNode, RopePlace, Settings, Spool};
 pub use solver::{ReactionIndex, ReactionLoad, Solver, Stats};
+pub use state::BodyState;
 pub use touches::Touch;
 
 #[cfg(test)]

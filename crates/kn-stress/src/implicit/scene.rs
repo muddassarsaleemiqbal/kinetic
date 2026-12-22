@@ -3,6 +3,8 @@
 //! (`F-everything`).
 
 mod save;
+mod tiers;
+pub(crate) use tiers::{ParkedRig, SavedIsland};
 
 use std::time::Instant;
 
@@ -19,7 +21,7 @@ use crate::scene::{Info, Metrics, Scene};
 use crate::scenes::hydraulics::{self, Rig240};
 use crate::scenes::machine::{Machine, coupled_world};
 use crate::scenes::pickups::One as PickupOne;
-use crate::scenes::vehicle::train::Train;
+use crate::scenes::vehicle::train::{Train, WAGONS};
 use crate::stage::{Split, Stage};
 use crate::{Coupled, Part, time_of};
 
@@ -100,8 +102,14 @@ impl ImplicitIsland {
     /// reaction-load recovery for welded-group stress screening).
     #[must_use]
     pub fn build_train(k: u32, origin: DVec3, shares: usize) -> Option<Self> {
+        let size = (usize::try_from(k.max(1)).ok()?, WAGONS);
+        Self::lay_train(size, origin, shares, true)
+    }
+
+    /// [`ImplicitIsland::build_train`] of so many rows of so many wagons, with its welds' frames if `framed`.
+    pub(crate) fn lay_train(size: (usize, usize), origin: DVec3, shares: usize, framed: bool) -> Option<Self> {
         let mut stage = Stage::new(coupled_world());
-        let train = Train::add(&mut stage, k, origin)?;
+        let train = Train::lay_down(&mut stage, size, origin, framed)?;
         let counts = train.counts();
         let coupled = Coupled::new(kn_net::Network::default());
         let mut imp = Self::from_world(&stage.world, coupled, Driver::Train(Box::new(train)), counts, shares);
@@ -161,15 +169,20 @@ impl ImplicitIsland {
     }
 
     fn step(&mut self) -> Split {
-        let t = time_of(self.steps, self.dt);
+        let split = self.go(time_of(self.steps, self.dt), self.steps);
+        self.steps += 1;
+        split
+    }
+
+    /// One step at scene time `t` (s), numbered `step`.
+    fn go(&mut self, t: f64, step: u64) -> Split {
         if let Driver::Train(train) = &mut self.driver {
             let t_ctl = Instant::now();
-            let event = train.control_implicit(&mut self.solver, &mut self.shapes, t, self.steps);
+            let event = train.control_implicit(&mut self.solver, &mut self.shapes, t, step);
             let control = t_ctl.elapsed().as_secs_f64() * 1e3;
             let t_phys = Instant::now();
             self.solver.step();
             let physics = t_phys.elapsed().as_secs_f64() * 1e3;
-            self.steps += 1;
             return Split { physics, networks: 0.0, coupling: 0.0, control, event };
         }
         let t_ctl = Instant::now();
@@ -219,7 +232,6 @@ impl ImplicitIsland {
 
         let gap = self.loops.iter().map(|&k| self.solver.joint_gap(k)).fold(0.0, kn_math::det::max);
         self.loop_gap = kn_math::det::max(self.loop_gap, gap);
-        self.steps += 1;
 
         Split { physics, networks: net1 + net2, coupling: cpl1 + cpl2 + cpl3, control, event }
     }

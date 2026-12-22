@@ -32,7 +32,7 @@ impl PrepKind {
 }
 
 /// A job's identity: its number, in the order asked, its entity and when it is taken up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Job {
     /// Its number: jobs are numbered in the order they are asked for.
     pub id: u64,
@@ -42,10 +42,26 @@ pub struct Job {
     pub take_up: u64,
 }
 
+/// A job's result: still to come, or here ([`PrepPool::wait`]).
+enum Outcome<T> {
+    Coming(Receiver<T>),
+    Here(Option<T>),
+}
+
+impl<T> Outcome<T> {
+    /// The result, waited for if it is still to come; `None` if its work panicked.
+    fn get(self) -> Option<T> {
+        match self {
+            Self::Coming(receive) => receive.recv().ok(),
+            Self::Here(result) => result,
+        }
+    }
+}
+
 /// The pool, preparing results of type `T`.
 pub struct PrepPool<T: Send + 'static> {
     pool: Option<rayon::ThreadPool>,
-    waiting: Vec<(Job, Receiver<T>)>,
+    waiting: Vec<(Job, Outcome<T>)>,
     next: u64,
 }
 
@@ -76,16 +92,8 @@ impl<T: Send + 'static> PrepPool<T> {
     ) -> Job {
         let job = Job { id: self.next, entity, take_up: now.saturating_add(kind.delay()) };
         self.next += 1;
-        let (send, receive) = channel();
-        let run = move || {
-            // The receiver is only gone if the pool was dropped: then nobody wants the result.
-            let _ = send.send(work());
-        };
-        match &self.pool {
-            Some(pool) => pool.spawn(run),
-            None => run(),
-        }
-        self.waiting.push((job, receive));
+        let receive = self.start(work);
+        self.waiting.push((job, Outcome::Coming(receive)));
         job
     }
 
@@ -96,7 +104,47 @@ impl<T: Send + 'static> PrepPool<T> {
         self.waiting = later;
         let mut due = due;
         due.sort_by_key(|(job, _)| job.id);
-        due.into_iter().map(|(job, receive)| (job, receive.recv().ok())).collect()
+        due.into_iter().map(|(job, outcome)| (job, outcome.get())).collect()
+    }
+
+    /// Waits for every job due by tick `by`, keeping its result to be taken up at its tick. For a bench, which steps
+    /// through a job's lead time in less than the time it stands for: what it then waits for is not the game's.
+    pub fn wait(&mut self, by: u64) {
+        for (_, outcome) in self.waiting.iter_mut().filter(|(job, _)| job.take_up <= by) {
+            let result = core::mem::replace(outcome, Outcome::Here(None)).get();
+            *outcome = Outcome::Here(result);
+        }
+    }
+
+    /// The jobs not yet taken up, in the order asked, and the next job's number: what a save keeps of the pool.
+    #[must_use]
+    pub fn waiting(&self) -> (Vec<Job>, u64) {
+        (self.waiting.iter().map(|(job, _)| *job).collect(), self.next)
+    }
+
+    /// Puts back jobs a save kept ([`PrepPool::waiting`]), each with its work to run again, in place of any waiting:
+    /// taken up at the ticks they were to be, they give what they would have.
+    pub fn resume(&mut self, jobs: Vec<(Job, Box<dyn FnOnce() -> T + Send>)>, next: u64) {
+        self.waiting.clear();
+        for (job, work) in jobs {
+            let receive = self.start(work);
+            self.waiting.push((job, Outcome::Coming(receive)));
+        }
+        self.next = next;
+    }
+
+    /// Runs `work` on the pool, or here without one; where its result comes.
+    fn start(&self, work: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
+        let (send, receive) = channel();
+        let run = move || {
+            // The receiver is only gone if the pool was dropped: then nobody wants the result.
+            let _ = send.send(work());
+        };
+        match &self.pool {
+            Some(pool) => pool.spawn(run),
+            None => run(),
+        }
+        receive
     }
 
     /// Jobs not yet taken up.

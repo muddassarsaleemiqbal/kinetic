@@ -6,7 +6,7 @@ use kn_lod_core::{SimEntityId, SimLod};
 use super::Manager;
 
 /// One entity's kept state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Kept {
     /// The entity.
     pub id: SimEntityId,

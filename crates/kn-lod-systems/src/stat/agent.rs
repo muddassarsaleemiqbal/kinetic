@@ -4,7 +4,7 @@
 use kn_units::{Coulombs, Kelvin, Kilograms, Meters, MetersPerSecond, Radians, Seconds};
 
 /// Why a statistical vehicle has stopped for good, if it has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Stranded {
     /// It runs.
     #[default]
@@ -14,7 +14,7 @@ pub enum Stranded {
 }
 
 /// A statistical vehicle.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StatAgent {
     /// Its persistent id: its phase among the 24 ticks of a 10 Hz step.
     pub id: u32,

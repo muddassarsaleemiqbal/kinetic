@@ -35,8 +35,8 @@ pub struct Change {
 }
 
 /// Takes the changes this frame allows, in `(urgency, priority, entity)` order: every urgent one; promotions within
-/// the allowance (an oversized one only into an otherwise empty frame, or it would never fit); demotions within what
-/// is left and at most [`DEMOTION_WU`] together. Gives the taken and the deferred.
+/// the allowance; demotions within what is left and at most [`DEMOTION_WU`] together; and a promotion or a demotion too
+/// big for its allowance only into an otherwise empty frame, or it would never fit. Gives the taken and the deferred.
 #[must_use]
 pub fn take(mut changes: Vec<Change>) -> (Vec<Change>, Vec<Change>) {
     changes.sort_by_key(|c| (c.urgency, c.priority, c.entity));
@@ -46,7 +46,9 @@ pub fn take(mut changes: Vec<Change>) -> (Vec<Change>, Vec<Change>) {
         let fits = match c.urgency {
             Urgency::Now => true,
             Urgency::Promotion => spent + c.cost <= MAX_TRANSITION_WU || spent == WorkUnits(0),
-            Urgency::Demotion => spent + c.cost <= MAX_TRANSITION_WU && demoted + c.cost <= DEMOTION_WU,
+            Urgency::Demotion => {
+                (spent + c.cost <= MAX_TRANSITION_WU && demoted + c.cost <= DEMOTION_WU) || spent == WorkUnits(0)
+            }
         };
         if fits {
             if c.urgency == Urgency::Demotion {

@@ -505,6 +505,15 @@ impl Solver {
         }
     }
 
+    /// Queues an external world moment `moment` (N·m) on model body `body` for the next step.
+    pub fn apply_moment(&mut self, body: usize, moment: DVec3) {
+        let group = self.members.get(body).map(|m| m.group);
+        if let Some(b) = group.and_then(|g| self.bodies.get_mut(g)).filter(|b| !b.fixed && moment != DVec3::ZERO) {
+            b.ext_torque += moment;
+            (b.asleep, b.still) = (false, 0.0);
+        }
+    }
+
     /// Updates model body `body`'s mass (kg) and principal inertia (kg·m², in the model body's local axes).
     pub fn set_mass(&mut self, body: usize, mass: f64, inertia: DVec3) {
         let Some(&m) = self.members.get(body) else { return };

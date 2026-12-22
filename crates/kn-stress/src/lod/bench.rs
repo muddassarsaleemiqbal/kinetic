@@ -1,6 +1,6 @@
-//! A level-of-detail scene measured: its frame times against its budget, and its hashes on one thread and ten.
+//! L4 measured: its frame times against its budget.
 
-use super::{LodKind, TownReading};
+use super::{GridTown, Tiers, TownReading};
 use crate::save::Whole;
 
 /// One run of a scene.
@@ -24,10 +24,18 @@ pub struct LodMeasure {
     pub hash: u64,
 }
 
-/// Runs `kind` at `scale` for `warm` frames, then measures `frames`; `None` if it cannot be built.
+impl GridTown {
+    /// L4 at scale `k`; `None` if it cannot be built.
+    #[must_use]
+    pub fn whole(k: u32) -> Option<Self> {
+        Self::new(k, 1, Tiers::Reduced)
+    }
+}
+
+/// Runs L4 at `scale` for `warm` frames, then measures `frames`; `None` if it cannot be built.
 #[must_use]
-pub fn measure(kind: LodKind, scale: u32, warm: u32, frames: u32) -> Option<LodMeasure> {
-    let mut town = kind.build(scale)?;
+pub fn measure(scale: u32, warm: u32, frames: u32) -> Option<LodMeasure> {
+    let mut town = GridTown::whole(scale)?;
     for _ in 0..warm {
         town.frame();
     }
@@ -52,19 +60,4 @@ pub fn measure(kind: LodKind, scale: u32, warm: u32, frames: u32) -> Option<LodM
     (out.lod, out.average) = (out.lod / n, out.average / n);
     (out.reading, out.faults, out.hash) = (town.reading(), town.faults(), town.hash());
     Some(out)
-}
-
-/// The scene's hash after `frames` frames on one thread and on ten.
-#[must_use]
-pub fn determinism(kind: LodKind, scale: u32, frames: u32) -> [Option<u64>; 2] {
-    [1, 10].map(|threads| {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
-        pool.install(|| {
-            let mut town = kind.build(scale)?;
-            for _ in 0..frames {
-                town.frame();
-            }
-            Some(town.hash())
-        })
-    })
 }

@@ -23,7 +23,7 @@ pub struct Schedule {
 pub const SIXTY_HERTZ: Schedule = Schedule { every: 4, jump: 1.25 };
 
 /// One group's last check.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Watch {
     /// The step it was last checked at, none before its first.
     step: Option<u64>,

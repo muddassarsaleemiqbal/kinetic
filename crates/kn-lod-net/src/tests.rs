@@ -206,3 +206,31 @@ fn a_network_at_a_coarser_cadence_keeps_its_time_and_its_oil() {
     assert!(moved > 1e-5, "oil passed: {moved}");
     assert!((first(&fast, &fast_tanks) - first(&slow, &slow_tanks)).abs() <= 0.01 * moved);
 }
+
+#[test]
+fn a_network_put_away_goes_on_from_what_it_held() {
+    // LOD3's networks: put away with oil running, taken out into one built the same way, and stepped on beside the
+    // original. Bringing back what it held brings the same flow; nothing of the solver was kept, so to its tolerance.
+    use kn_units::{Seconds, SquareMeters};
+    let h = Seconds::new(1.0 / 240.0);
+    let ((mut a, orifice, held), (mut b, _, _)) = (tanks(), tanks());
+    if let Some(x) = a.get_mut(orifice) {
+        x.set_area(SquareMeters::new(20e-6));
+    }
+    for _ in 0..240 {
+        a.step(h).unwrap();
+    }
+    b.take_out(&a.put_away().unwrap()).unwrap();
+    let oil = |net: &kn_net_core::Network<f64>| net.get(held[0]).map_or(0.0, |x| x.contents().value());
+    assert_eq!(oil(&a).to_bits(), oil(&b).to_bits());
+    let start = oil(&a);
+    for _ in 0..240 {
+        a.step(h).unwrap();
+        b.step(h).unwrap();
+    }
+    let moved = start - oil(&a);
+    assert!(moved > 1e-6 && (oil(&a) - oil(&b)).abs() < 1e-6 * moved, "{moved} m3 moved, {} apart", oil(&a) - oil(&b));
+    // One of another size takes nothing.
+    let mut other = kn_net_core::Network::<f64>::default();
+    assert!(other.take_out(&a.put_away().unwrap()).is_err());
+}

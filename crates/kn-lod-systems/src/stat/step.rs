@@ -57,6 +57,9 @@ pub(crate) fn advance(
     let force =
         kn_math::det::clamp(eff * wants + resist, -m * kind.braking.value(), most * ratio * kind.efficiency / r)
             .min(capped.max(-m * kind.braking.value()));
+    // Standing with no wish to go on, its brakes hold it: its engine idles instead of pushing against a rolling
+    // resistance that a still wheel does not have.
+    let force = if v == 0.0 && wants <= 0.0 { resist.min(0.0) } else { force };
     let mut v1 = (v + h * (force - resist) / eff).max(0.0);
     let mut run = 0.5 * (v + v1) * h;
     if run > room {

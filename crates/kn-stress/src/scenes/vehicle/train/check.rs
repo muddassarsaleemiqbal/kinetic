@@ -30,6 +30,18 @@ pub(super) struct Motion {
     response: Response,
 }
 
+impl Motion {
+    /// The response, if it is frame `f`'s.
+    pub(super) fn on(&self, f: usize) -> Option<Response> {
+        (self.frame == Some(f)).then(|| self.response.clone())
+    }
+
+    /// Frame `f`'s modes going on as `response` had them.
+    pub(super) const fn resuming(f: usize, response: Response) -> Self {
+        Self { frame: Some(f), response }
+    }
+}
+
 /// What a body is read as on a step: where it is, the loads the solver read on it (its joints' first, then a load
 /// for each of its touches), a pull on it, and its turning rate and gravity (world frame).
 pub(super) struct Read<'a, K> {

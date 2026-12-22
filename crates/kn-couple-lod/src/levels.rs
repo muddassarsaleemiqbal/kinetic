@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use kn_lod_core::{SimEntityId, SimLod, WorkUnits};
-use kn_lod_manager::{Evaluation, Inputs, Job, Manager, PrepKind, PrepPool};
+use kn_lod_manager::{Evaluation, Inputs, Job, Kept, Manager, PrepKind, PrepPool};
 
 /// Master ticks in a 60 Hz frame.
 const FRAME_TICKS: u64 = 4;
@@ -19,6 +19,15 @@ pub struct Levels<T: Send + 'static> {
     prep: PrepPool<T>,
     /// The tier each pending build prepares, by job.
     building: BTreeMap<u64, (SimEntityId, SimLod)>,
+}
+
+/// What a save keeps of [`Levels`]: what the manager holds of its entities, and each build not yet taken up with the entity and the tier it
+/// prepares.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct LevelsSave {
+    manager: Vec<Kept>,
+    jobs: Vec<(Job, SimLod)>,
+    next: u64,
 }
 
 /// What a frame boundary did.
@@ -69,5 +78,37 @@ impl<T: Send + 'static> Levels<T> {
             self.building.insert(job.id, (entity, tier));
         }
         Some(Boundary { built, evaluation })
+    }
+
+    /// Waits for every build due by tick `by` ([`PrepPool::wait`]).
+    pub fn wait(&mut self, by: u64) {
+        self.prep.wait(by);
+    }
+
+    /// What a save keeps: the manager and the builds under way, not their results.
+    #[must_use]
+    pub fn save(&self) -> LevelsSave {
+        let (jobs, next) = self.prep.waiting();
+        let tier = |j: &Job| self.building.get(&j.id).map(|&(_, tier)| (*j, tier));
+        LevelsSave { manager: self.manager.kept(), jobs: jobs.iter().filter_map(tier).collect(), next }
+    }
+
+    /// Goes back to `save`, each build it had under way run again (`build` giving its work, from what the entity was
+    /// when it was asked for) and taken up at the tick it was to be. Whether the save was of the entities registered
+    /// here; nothing changes where not.
+    pub fn restore<W>(&mut self, save: LevelsSave, mut build: impl FnMut(SimEntityId, SimLod) -> W) -> bool
+    where
+        W: FnOnce() -> T + Send + 'static,
+    {
+        if !self.manager.restore(&save.manager) {
+            return false;
+        }
+        self.building = save.jobs.iter().map(|(job, tier)| (job.id, (job.entity, *tier))).collect();
+        let jobs = save.jobs.into_iter().map(|(job, tier)| {
+            let work: Box<dyn FnOnce() -> T + Send> = Box::new(build(job.entity, tier));
+            (job, work)
+        });
+        self.prep.resume(jobs.collect(), save.next);
+        true
     }
 }

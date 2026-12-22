@@ -262,6 +262,11 @@ impl Frames {
         }
     }
 
+    /// The step the frame in slot `i` is taken up at, if it is still being built.
+    pub(super) fn due(&self, i: usize) -> Option<u64> {
+        self.pending.iter().find(|p| p.0 == i).map(|p| p.1)
+    }
+
     /// The frame in slot `i` and its table, if it is built and taken up.
     pub(super) fn frame(&self, i: usize) -> Option<(&Frame, Option<&Influence>)> {
         self.frames.get(i).and_then(Option::as_ref).map(|(f, t, _)| (f, t.as_ref()))

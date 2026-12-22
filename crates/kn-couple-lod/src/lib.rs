@@ -26,7 +26,7 @@ mod step;
 pub use compile::{EngineSweep, aero_polar, engine_map, hull_table};
 pub use domain::Domain;
 pub use fatigue::TieredSpot;
-pub use levels::{Boundary, Levels};
+pub use levels::{Boundary, Levels, LevelsSave};
 pub use phase::Phase;
 pub use split::Split;
 pub use step::step;

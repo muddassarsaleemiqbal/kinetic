@@ -270,6 +270,17 @@ pub(crate) fn combine(descs: &[(usize, &BodyDesc)]) -> Body {
     }
 }
 
+impl Body {
+    /// Gives a body of one piece another shape, its centre at `at` in the body's frame. `false` for one of more or none.
+    pub(crate) fn reshape(&mut self, shape: Shape, at: DVec3) -> bool {
+        let [piece] = self.pieces.as_mut_slice() else { return false };
+        (piece.shape, piece.at, piece.radius) = (shape, at, shape_radius(shape));
+        self.bound_radius = at.length() + piece.radius;
+        (self.local_center, self.local_half) = local_aabb(&self.pieces);
+        true
+    }
+}
+
 /// Tight local-frame AABB `(center, half_extents)` enclosing `pieces`.
 fn local_aabb(pieces: &[Piece]) -> (DVec3, DVec3) {
     if pieces.is_empty() {

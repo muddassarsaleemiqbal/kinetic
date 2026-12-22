@@ -20921,3 +20921,44 @@ within 1 %, on one jack, two or four; on one it rose at 7.8 mm/s while reading 2
 **Left.** Such a tree's flight is first order in the substep (`½ g h t`, 2 cm in a second's fall at 240 Hz) while the line is
 stiff. The branch-by-branch step declines it (`dynamics/branches.rs`), so a large machine's free motion runs on one
 thread: for the speed phase.
+
+## 543. L2, the 100,000-part vehicle approached, boarded, edited and left (plan 1.41, `lod.md` §5.1) (2026-12-22)
+
+**Context.** Scene I's vehicle (100,080 welded parts, 640 cylinders, 4,400 circuits) runs whole all the time. Nothing took it
+through the tiers, which is where its bulk hurts: its bodies, its networks' factors and its welds' frames take 0.7 s to make.
+
+**Decision.** `kn-stress` `lod/monster` is L2, one vehicle a scale: the player comes from 4 km at 40 m/s, the train is told to
+stop, they board it, its machinery works, a part goes at 2 s and a wagon's end breaks off at 3 s, and they fly 4 km off again.
+`just forge run l2`.
+
+- **LOD3** is the statistical vehicle and 4.7 MB: the welds broken and parts gone, each body's place about the cab, and what
+  the networks hold (`Network::put_away`: potentials, stores, elements' states; no factors). **LOD2** is every body and network at
+  30 Hz with no frames, **LOD1** at 60 Hz with its welds checked, **LOD0** scene I at 240 Hz.
+- **No reduced tree at LOD2.** The train has no suspension or held joint to fold: its wheels and hitches all move. Stepping it
+  eight times less often is the whole gain (`Solver::set_step`, which carries the contact forces across a change of step).
+- **Heavy parts are built and dropped off the simulation's thread**, taken up 480 ticks after they were asked for. On the way back
+  the harness steps through the time it was away in eight long steps, so its batteries gave what its lamps drew.
+- **One driver at every tier.** The statistical vehicle's engine and driver decide the near train's forces at 10 Hz from the speed its
+  bodies have. Its engine is M1's, eight on a shaft.
+- **The hydraulics rest at every tier** once nothing in them has moved for a second and nobody works them, and step at 240 Hz until
+  then; the vehicle cannot go to LOD3 before (about 50 s, its pump rotors running down).
+- **It runs on a guideway**, kerbs holding each wagon's axles. Undriven across, it wandered off its road; steered by its head it
+  snaked, since a wagon that turns about its middle and draws the next by its tail passes a sway on undamped.
+
+**Faults found on the way.**
+
+- **A wagon that lost its end kept the end's box** (since scene I), so the piece started inside it and was thrown out: welds at 2.8
+  times their ultimate strength four steps after the break. `Solver::set_shape` cuts it. Scene I's hash moves from the break on.
+- **A demotion dearer than 1,600 work units never happened**: the vehicle stayed at LOD0 for good. It may now go into an otherwise
+  empty frame, as a promotion may (`kn-lod-manager`, `queue.rs`).
+- **A standing statistical vehicle pushed against its own rolling resistance** and burnt fuel for it. Its brakes hold it now.
+
+**Effect.** In CI a small one (5,560 parts) makes the visit and is met again: it never strays 5 mm from where its speed takes it, its
+batteries give the same current away as near to 2 %, its breaks come back, and its worst weld takes the same load to 5 % (rolling
+before, standing after). It goes on bit for bit from a save taken with builds under way, and hashes the same on 1 and 10
+threads. On this VM (4 cores, not the gate machine) a visit averages 2.3 ms a frame against 7.2: LOD0 17.9, LOD1 6.9, LOD2 0.9, LOD3
+0.001. Changing tiers takes 0.006 ms on average and 19 ms at worst. The slowest build takes 0.8 s of its 2.
+
+**Left, for the speed phase:** the frame after an edit or a break waits for the new weld frame (§99), 0.36 s here against 14.5 ms.
+**Left:** on `kn-physics`'s own path (scene I lifted, the tests) a broken wagon still keeps its whole box; a body's shape cannot be
+off its centre there.

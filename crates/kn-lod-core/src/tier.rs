@@ -1,7 +1,7 @@
 //! The five simulation tiers (`lod.md` §2).
 
 /// How finely an entity is simulated, from full detail down to asleep. Ordered so that a larger tier is coarser.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum SimLod {
     /// LOD0, full: the whole tree at 240 Hz with its stress, contacts and networks.
     #[default]

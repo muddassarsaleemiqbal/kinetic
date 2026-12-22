@@ -21,6 +21,7 @@ kn-units.workspace = true
 libm.workspace = true
 kn-physics.workspace = true
 rayon.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

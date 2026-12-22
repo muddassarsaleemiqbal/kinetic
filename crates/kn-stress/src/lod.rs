@@ -1,24 +1,29 @@
 //! The level of detail's monster scenes (`docs/design/lod.md` §5; plan 1.41). Built so far:
 //!
+//! - **L2** ([`monster::RoadTrain`]): scene I's 100,080-part road train approached from 4 km, boarded, edited, broken
+//!   and left again.
 //! - **L4** ([`GridTown`]): a 5,000-bus town grid whose streets are reduced to exact equivalents while nobody is near,
 //!   with a hundred vehicles on it, woken by lightning.
 //!
-//! L1, L2, L3 and L5 need the mechanical level of detail (plan 1.38).
+//! L1, L3 and L5 need the mechanical level of detail (plan 1.38).
 
 pub mod bench;
 mod ev;
 mod genset;
+pub mod monster;
 mod storm;
 mod street;
 mod town;
 
 pub use town::{GridTown, Tiers, TownReading, TownSize};
 
-use crate::save::{RoundTrip, go_on};
+use crate::save::{RoundTrip, Whole, go_on};
 
 /// The level-of-detail scenes built here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LodKind {
+    /// L2: the 100,080-part vehicle approached, boarded and edited.
+    Monster,
     /// L4: the town's grid woken by faults.
     Grid,
 }
@@ -38,12 +43,13 @@ pub struct LodBudget {
 
 impl LodKind {
     /// Every scene built, in the design's order.
-    pub const ALL: [Self; 1] = [Self::Grid];
+    pub const ALL: [Self; 2] = [Self::Monster, Self::Grid];
 
     /// Its short name.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
+            Self::Monster => "L2-monster",
             Self::Grid => "L4-wake",
         }
     }
@@ -62,15 +68,8 @@ impl LodKind {
     #[must_use]
     pub const fn budget(self) -> LodBudget {
         match self {
+            Self::Monster => LodBudget { lod: 0.35, total: (7.2, 14.5), scaled: [14.0, 28.0, 55.0], ratio: 8.2 },
             Self::Grid => LodBudget { lod: 0.25, total: (2.8, 8.5), scaled: [5.6, 11.2, 22.5], ratio: 8.2 },
-        }
-    }
-
-    /// The scene at scale `k`; `None` if a part of it cannot be built.
-    #[must_use]
-    pub fn build(self, k: u32) -> Option<GridTown> {
-        match self {
-            Self::Grid => GridTown::new(k, 1, Tiers::Reduced),
         }
     }
 }
@@ -79,8 +78,31 @@ impl LodKind {
 /// that cannot be built.
 #[must_use]
 pub fn round_trip(kind: LodKind, scale: u32, before: u32, after: u32) -> Option<Result<RoundTrip, String>> {
-    let (a, b) = (kind.build(scale)?, kind.build(scale)?);
-    Some(go_on(a, b, before, after).map_err(|e| format!("{}: {e}", kind.name())))
+    let r = match kind {
+        LodKind::Monster => go_on(monster::RoadTrain::whole(scale)?, monster::RoadTrain::whole(scale)?, before, after),
+        LodKind::Grid => go_on(GridTown::whole(scale)?, GridTown::whole(scale)?, before, after),
+    };
+    Some(r.map_err(|e| format!("{}: {e}", kind.name())))
+}
+
+/// `kind`'s hash at `scale` after `frames` frames on one thread and on ten.
+#[must_use]
+pub fn determinism(kind: LodKind, scale: u32, frames: u32) -> [Option<u64>; 2] {
+    [1, 10].map(|threads| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
+        pool.install(|| match kind {
+            LodKind::Monster => run(monster::RoadTrain::whole(scale)?, frames),
+            LodKind::Grid => run(GridTown::whole(scale)?, frames),
+        })
+    })
+}
+
+/// `scene`'s hash after `frames` frames.
+fn run(mut scene: impl Whole, frames: u32) -> Option<u64> {
+    for _ in 0..frames {
+        scene.frame();
+    }
+    Some(scene.hash())
 }
 
 #[cfg(test)]
