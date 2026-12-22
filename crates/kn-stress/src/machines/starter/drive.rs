@@ -10,18 +10,18 @@ use kn_net::ac::{Rectifier, Source};
 use kn_net::{Domain, Handle, Network, Node};
 use kn_units::{Amps, Farads, Henries, Hertz, NewtonMeters, Ohms, RadiansPerSecond, Seconds, Volts, Watts};
 
-use super::{DT, FULL_LOAD, FULL_SLIP, LOWEST, PHASE, StarterReading};
+use super::{DT, LOWEST, PHASE, Rated, StarterReading};
 use crate::machines::specs::OMEGA_50;
 
-/// Its boost, V, line to line (an estimate of a fan drive's setting).
-const BOOST: f64 = 20.0;
+/// Its boost: this many times what the motor's stator drops at its rated current (an estimate, under the drive's 1.5 times rated
+/// current, which a stator without its field would else draw at once and never leave).
+const BOOST: f64 = 1.4;
 /// Its efficiency from its DC link to the motor (an estimate for a 15 kW drive), its link's capacitance and its
 /// rectifier's commutation resistance (estimates).
 const EFFICIENCY: f64 = 0.97;
 const LINK: f64 = 2e-3;
 const RECTIFIER: f64 = 0.05;
-/// AC-04's full-load torque, N·m, by which it knows its motor's slip, and the filter on that, s.
-const FULL_TORQUE: f64 = 82.367;
+/// The filter on the torque by which it knows its motor's slip, s.
 const SLIP_LAG: f64 = 0.1;
 
 /// The drive.
@@ -30,35 +30,40 @@ pub(super) struct Vfd {
     law: VfLaw,
     front: Front,
     slip: Option<SlipCompensation>,
+    /// The slip and the torque of its motor at full load, as its plate has them.
+    plate: (f64, f64),
     /// Its current limit and overload trip.
     pub(super) limit: CurrentLimit,
 }
 
 impl Vfd {
-    /// Rated at AC-04's full-load current.
-    pub(super) fn new() -> Self {
+    /// A drive set for the motor `rated`.
+    pub(super) fn new(rated: &Rated) -> Self {
         let link = DcLink::new(
             Farads::new(LINK),
             Feed::Rectifier(Volts::new(400.0), Ohms::new(RECTIFIER)),
             Volts::new(800.0),
             Volts::new(1.35 * 400.0),
         );
+        let drop = 1.732_050_807_568_877_2 * rated.amps * rated.circuit.r1.value();
         Self {
             link,
-            law: VfLaw { rated: Volts::new(400.0), base: Hertz::new(50.0), boost: Volts::new(BOOST) },
+            law: VfLaw { rated: Volts::new(400.0), base: Hertz::new(50.0), boost: Volts::new(BOOST * drop) },
             front: Front::new(),
             slip: None,
-            limit: CurrentLimit::new(Amps::new(FULL_LOAD)),
+            plate: (rated.slip, rated.torque),
+            limit: CurrentLimit::new(Amps::new(rated.amps)),
         }
     }
 
     /// Has it make up the motor's slip, or stop, and says which.
     pub(super) fn compensate(&mut self) -> bool {
+        let (slip, torque) = self.plate;
         self.slip = match self.slip {
             Some(_) => None,
             None => Some(SlipCompensation::new(
-                Hertz::new(50.0 * FULL_SLIP),
-                NewtonMeters::new(FULL_TORQUE),
+                Hertz::new(50.0 * slip),
+                NewtonMeters::new(torque),
                 2.0,
                 Seconds::new(SLIP_LAG),
             )),

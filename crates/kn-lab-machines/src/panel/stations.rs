@@ -141,7 +141,15 @@ pub(super) fn motor_lines(m: &MotorStart) -> Vec<(String, Tone)> {
     };
     let up = r.started.map_or_else(String::new, |t| format!(", up in {t:.2} s"));
     vec![
-        (format!("bench 3, 15 kW motor on its fan, {}: {word} at {:.1} s{up}", m.method().name(), r.time), tone),
+        (
+            format!(
+                "bench 3, {} of 15 kW on its fan, {}: {word} at {:.1} s{up}",
+                m.model().name(),
+                m.method().name(),
+                r.time
+            ),
+            tone,
+        ),
         (
             format!(
                 "{:.0} rpm, slip {:.4}, {:.0} N·m; {:.1} A (peak {:.1} A)",

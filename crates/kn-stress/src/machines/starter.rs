@@ -12,9 +12,12 @@
 //!   later (an open transition's dead time).
 //! - **Soft starter** (AC-06): from half voltage to full over 5 s, then bypassed; stopped, back down over as long.
 //! - **VFD** (AC-07): the motor on the drive's own output, its frequency ramped from 0.5 to 50 Hz over 5 s on a
-//!   constant `V/f` law with a 20 V boost (`drive::vf`), the drive's DC link (`drive::dc_link`) fed by a six-pulse
+//!   constant `V/f` law with a boost of 1.4 times its stator's own drop (`drive::vf`), the drive's DC link (`drive::dc_link`) fed by a six-pulse
 //!   rectifier that draws from the line on a network of its own (`kn_net::ac::Rectifier`). The drive protects the motor
 //!   itself (`drive::limit`), so its line has no contactor here.
+//!
+//! [`Model::Catalogue`] puts another motor of the same power on the same bench, a present-day one found from its catalogue line
+//! ([`kn_net::ac::MotorPlate`]): it slips half as much, and its two cages start it as hard.
 //!
 //! The motor warms with what it loses (`kn_couple_machines::MotorHeat`), and past its insulation's end a winding burns through
 //! to its frame. A jammed shaft shows it: the relay is there to trip first, and [`MotorStart::block_relay`] takes it away.
@@ -30,19 +33,17 @@ use kn_net::ac::{CLASS_10, Contactor, Fault, InductionMotor, SoftStarter, Source
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
 use kn_units::{Amps, Henries, Kelvin, Ohms, Radians, RadiansPerSecond, Seconds, Volts};
 
-use super::specs::{OMEGA_50, ac04, ac04_heat};
+use super::specs::OMEGA_50;
 
 mod drive;
+mod model;
 use drive::Vfd;
+pub use model::Model;
+use model::Rated;
 
 const DT: f64 = 1.0 / 240.0;
 /// 400 V line to line, per phase.
 const PHASE: f64 = 400.0 / 1.732_050_807_568_877_2;
-/// The rotor and fan's inertia, kg·m² (`kn-net-ac`'s estimate for this motor and its load).
-const INERTIA: f64 = 0.12;
-/// AC-04's full-load current (the relay's setting), A, and its slip there.
-const FULL_LOAD: f64 = 22.05;
-const FULL_SLIP: f64 = 0.028;
 /// The star contactor opens at this share of synchronous speed.
 const STAR_UNTIL: f64 = 0.8;
 /// The open transition's dead time, steps (50 ms).
@@ -54,8 +55,6 @@ const LOWEST: f64 = 0.5;
 /// share of the speed (of 1 rad/s below it).
 const TRIES: u32 = 12;
 const CLOSE: f64 = 1e-3;
-/// What a winding burnt through half-way along leaves between its line and the frame, Ω: half of AC-04's 0.35.
-const BURNT: f64 = 0.175;
 
 /// The air round it, °C: a workshop's, where AC-04's resistances stand as given.
 const AIR: f64 = 20.0;
@@ -156,6 +155,8 @@ enum Wiring {
 /// The motor-start bench.
 pub struct MotorStart {
     method: Method,
+    model: Model,
+    rated: Rated,
     net: Network<Complex>,
     source: Handle<Source>,
     /// The line contactor and its overload relay (none behind a VFD).
@@ -174,16 +175,12 @@ fn turning(w: f64) -> PortMotion {
     PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(w) }
 }
 
-/// The fan's torque against its shaft: `82.367 (ω / ω_fl)²`, which meets AC-04's motor at its full-load point.
-fn fan(omega: f64) -> f64 {
-    let full = (1.0 - FULL_SLIP) * OMEGA_50 / 2.0;
-    82.367 * (omega / full) * (omega / full).abs()
-}
-
 impl MotorStart {
-    /// The bench wired for `method`, stopped.
+    /// The bench with `model` wired for `method`, stopped. `None` if no circuit fits the model's plate.
     #[must_use]
-    pub fn new(method: Method) -> Self {
+    pub fn new(method: Method, model: Model) -> Option<Self> {
+        let air = Kelvin::from_celsius(AIR).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        let rated = Rated::new(model, air)?;
         let mut net = Network::<Complex>::default();
         let mut node = || net.node(Domain::Electric);
         let lines = [node(), node(), node()];
@@ -197,11 +194,11 @@ impl MotorStart {
         );
         let source = net.add(source);
         net.set_frequency(RadiansPerSecond::new(OMEGA_50));
-        let relay = |c: Contactor| c.with_overload(Amps::new(FULL_LOAD), CLASS_10);
+        let relay = |c: Contactor| c.with_overload(Amps::new(rated.amps), CLASS_10);
         let (supply, motor, wiring) = match method {
             Method::Direct | Method::Drive => {
                 let [a, b, c, n] = [0; 4].map(|_| net.node(Domain::Electric));
-                let motor = InductionMotor::star([a, b, c, n], ac04());
+                let motor = InductionMotor::star([a, b, c, n], rated.circuit);
                 let direct = method == Method::Direct;
                 let motor = net.add(if direct { motor.with_rotor_flux() } else { motor });
                 if direct {
@@ -213,13 +210,14 @@ impl MotorStart {
                     if let Some(c) = net.get_mut(k) {
                         c.close();
                     }
-                    (None, motor, Wiring::Drive(Box::new(Vfd::new())))
+                    (None, motor, Wiring::Drive(Box::new(Vfd::new(&rated))))
                 }
             }
             Method::StarDelta => {
                 let [u1, v1, w1, u2, v2, w2, star] = [0; 7].map(|_| net.node(Domain::Electric));
-                let motor =
-                    net.add(InductionMotor::new([u1, v1, w1, u2, v2, w2], ac04().delta_from_star()).with_rotor_flux());
+                let motor = net.add(
+                    InductionMotor::new([u1, v1, w1, u2, v2, w2], rated.circuit.delta_from_star()).with_rotor_flux(),
+                );
                 let k = net.add(relay(Contactor::new([l1, l2, l3, u1, v1, w1])));
                 let star = net.add(Contactor::new([u2, v2, w2, star, star, star]));
                 let delta = net.add(Contactor::new([u2, v2, w2, v1, w1, u1]));
@@ -227,7 +225,7 @@ impl MotorStart {
             }
             Method::Soft => {
                 let [x, y, z, a, b, c, n] = [0; 7].map(|_| net.node(Domain::Electric));
-                let motor = net.add(InductionMotor::star([a, b, c, n], ac04()).with_rotor_flux());
+                let motor = net.add(InductionMotor::star([a, b, c, n], rated.circuit).with_rotor_flux());
                 let k = net.add(relay(Contactor::new([l1, l2, l3, x, y, z])));
                 let soft = net.add(
                     SoftStarter::new([x, y, z, a, b, c], 0.5, Seconds::new(RAMP)).with_soft_stop(Seconds::new(RAMP)),
@@ -236,9 +234,8 @@ impl MotorStart {
             }
         };
         let [a, b, c] = net.get(motor).map_or([Node::REFERENCE; 3], InductionMotor::starts);
-        let burns = net.add(Fault::new([a, b, c, Node::REFERENCE]).through(Ohms::new(BURNT)));
-        let air = Kelvin::from_celsius(AIR).unwrap_or(Kelvin::STANDARD_AMBIENT);
-        let heat = MotorHeat::new(ac04_heat(air), motor, Some(burns));
+        let burns = net.add(Fault::new([a, b, c, Node::REFERENCE]).through(rated.burnt()));
+        let heat = MotorHeat::new(rated.heat.clone(), motor, Some(burns));
         let reading = StarterReading {
             time: 0.0,
             run: Run::Stopped,
@@ -259,7 +256,14 @@ impl MotorStart {
             insulation: Insulation::Normal,
             jammed: false,
         };
-        Self { method, net, source, supply, motor, heat, wiring, omega: 0.0, time: 0.0, from: None, reading }
+        let (omega, time) = (0.0, 0.0);
+        Some(Self { method, model, rated, net, source, supply, motor, heat, wiring, omega, time, from: None, reading })
+    }
+
+    /// Which motor it starts.
+    #[must_use]
+    pub const fn model(&self) -> Model {
+        self.model
     }
 
     /// How it is started.
@@ -425,7 +429,8 @@ impl MotorStart {
         self.transition();
         let line = self.solve_at(self.omega);
         let (torque, damping) = line.unwrap_or((0.0, 0.0));
-        let mut next = (INERTIA * self.omega + DT * (torque - fan(self.omega))) / (INERTIA + DT * damping);
+        let inertia = self.rated.inertia;
+        let mut next = (inertia * self.omega + DT * (torque - self.rated.fan(self.omega))) / (inertia + DT * damping);
         if !next.is_finite() {
             next = 0.0;
         }
@@ -470,8 +475,8 @@ impl MotorStart {
     /// flat at standstill and gone a radian a second later, so the first line overshoots synchronous speed.
     fn taken_again(&mut self, line: Option<(f64, f64)>, mut next: f64) -> f64 {
         let Some((_, first)) = line else { return next };
-        let load = fan(self.omega);
-        let mut search = Search::new(vec![first.max(INERTIA / DT)]);
+        let (load, inertia) = (self.rated.fan(self.omega), self.rated.inertia);
+        let mut search = Search::new(vec![first.max(inertia / DT)]);
         let mut at = self.omega;
         for _ in 0..TRIES {
             if (next - at).abs() <= CLOSE * self.omega.abs().max(1.0) {
@@ -479,7 +484,7 @@ impl MotorStart {
             }
             let Some(&[rate]) = search.next(&[at], &[next]).first_chunk() else { break };
             let Some((torque, damping)) = self.solve_at(rate) else { break };
-            let end = (INERTIA * self.omega + DT * (torque - load)) / (INERTIA + DT * damping);
+            let end = (inertia * self.omega + DT * (torque - load)) / (inertia + DT * damping);
             if !end.is_finite() {
                 break;
             }
@@ -525,7 +530,7 @@ impl MotorStart {
         } else if self.from.is_some() && drive.is_some_and(CurrentLimit::tripped) {
             r.run = Run::Tripped;
             self.from = None;
-        } else if r.run == Run::Starting && self.omega >= 0.95 * (1.0 - FULL_SLIP) * OMEGA_50 / 2.0 {
+        } else if r.run == Run::Starting && r.rpm >= 0.95 * self.rated.rpm() {
             r.run = Run::Running;
             r.started = self.from.map(|t0| self.time - t0);
         }

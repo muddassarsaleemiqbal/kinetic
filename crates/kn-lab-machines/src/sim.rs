@@ -17,7 +17,7 @@ use kn_stress::machines::mounted::{Build, MountedEngine};
 use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
 use kn_stress::machines::split::SplitAxle;
-use kn_stress::machines::starter::MotorStart;
+use kn_stress::machines::starter::{Model, MotorStart};
 use kn_stress::machines::tractor::Tractor;
 use kn_stress::machines::trouble::{Trouble, TroubledEngine};
 use kn_stress::machines::truck::TruckRig;
@@ -175,6 +175,8 @@ pub(crate) struct Lab {
     pub(crate) scene: (MachineKind, usize),
     /// Bench 3's station (the four starts, then the e-axle) and its accelerator, tenths (−10 to 10).
     pub(crate) motor_station: usize,
+    /// The motor its starts start.
+    pub(crate) model: Model,
     pub(crate) demand: i8,
     /// Bench 4's station (the dyno, the split-μ axle, the PTO, the truck) and the axle's differential (of `split::STATIONS`).
     pub(crate) drive_station: usize,
@@ -231,6 +233,7 @@ impl Lab {
             gearing: Gearing::Automatic,
             scene: (Self::FIRST_SCENE, 1),
             motor_station: 0,
+            model: Model::Textbook,
             demand: 10,
             drive_station: 0,
             diff: 0,
@@ -265,7 +268,7 @@ impl Lab {
                 f.set_load(f64::from(self.farm_load) / 10.0);
                 Rig::Farm(Box::new(f))
             }),
-            3 => stations::build_motor(self.motor_station, self.demand),
+            3 => stations::build_motor(self.motor_station, self.demand, self.model),
             4 => match self.drive_station {
                 0 => {
                     let load = dyno_torque(self.loader, self.dyno_load);

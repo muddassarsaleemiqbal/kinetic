@@ -22,9 +22,16 @@
 //! - **The rotor's flux** follows its circuit at once, or, for a motor above about 5 kW, is a state of its own
 //!   ([`InductionMotor::with_rotor_flux`], `motor/flux.rs`; EM-06).
 //!
-//! Not modelled: deep-bar or double-cage rotors (`R₂'` and `X₂'` fixed), saturation, the stator's own transient.
+//! - **A second cage** ([`MotorCircuit::outer`]): a rotor with a high-resistance cage near the air gap and a low-resistance one
+//!   under it (or deep bars, whose current crowds to the top as the slip rises, and which the same two branches stand for) starts
+//!   hard on the one and runs with little slip on the other. Its two branches lie in parallel, `Y_r = Σ s / (R + j s X)`, which is
+//!   one branch whose resistance rises and whose reactance falls with the slip (Boldea & Nasar, *The Induction Machine
+//!   Handbook*, ch. 9). `motor/plate.rs` fits both cages to a rating plate.
+//!
+//! Not modelled: saturation, the stator's own transient.
 
 mod flux;
+mod plate;
 
 use kn_math::Complex;
 use kn_units::{Amps, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, Watts};
@@ -33,6 +40,7 @@ use super::phase;
 use flux::Flux;
 use kn_net_core::stamp::{add, at};
 use kn_net_core::{Ctx, Element, Node, PortKind};
+pub use plate::{FittedMotor, MotorPlate};
 
 /// Copper's temperature coefficient of resistance at 20 °C, /K (IEC 60028), and a cast cage's aluminium's (IEC 60889).
 const COPPER_ALPHA: f64 = 0.003_93;
@@ -50,6 +58,15 @@ pub(crate) fn cage_factor(temperature: Kelvin) -> f64 {
     kn_math::det::max(1.0 + CAGE_ALPHA * (temperature.to_celsius() - 20.0), 0.1)
 }
 
+/// A rotor's cage referred to the stator.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Cage {
+    /// Its resistance at 20 °C.
+    pub r: Ohms,
+    /// Its leakage reactance at the rated frequency.
+    pub x: Ohms,
+}
+
 /// A motor's per-winding equivalent circuit at its rated frequency.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MotorCircuit {
@@ -57,10 +74,13 @@ pub struct MotorCircuit {
     pub r1: Ohms,
     /// Stator leakage reactance `X₁`.
     pub x1: Ohms,
-    /// Rotor resistance referred to the stator, `R₂'`.
+    /// Rotor resistance referred to the stator, `R₂'`: the inner cage's, if it has two.
     pub r2: Ohms,
     /// Rotor leakage reactance referred to the stator, `X₂'`.
     pub x2: Ohms,
+    /// The cage near the air gap that it starts on, if it has two or deep bars.
+    #[serde(default)]
+    pub outer: Option<Cage>,
     /// Magnetising reactance `X_m`.
     pub xm: Ohms,
     /// Core-loss resistance `R_c`; `None` neglects core loss.
@@ -81,10 +101,26 @@ impl MotorCircuit {
             x1: k(self.x1),
             r2: k(self.r2),
             x2: k(self.x2),
+            outer: self.outer.map(|c| Cage { r: k(c.r), x: k(c.x) }),
             xm: k(self.xm),
             rc: self.rc.map(k),
             ..self
         }
+    }
+
+    /// The rotor's resistance and reactance as one branch, Ω, its cages `hot` times their resistance at 20 °C and `slip` its
+    /// currents' frequency over the rated one.
+    pub(super) fn rotor(&self, slip: f64, hot: f64) -> (f64, f64) {
+        let (ri, xi) = (self.r2.value() * hot, self.x2.value());
+        let Some(outer) = self.outer else {
+            return (ri, xi);
+        };
+        let (ro, xo) = (outer.r.value() * hot, outer.x.value());
+        // (Rᵢ + j s Xᵢ)(Rₒ + j s Xₒ) / (Rᵢ + Rₒ + j s (Xᵢ + Xₒ)), its imaginary part over s so that it stands at s = 0.
+        let (r, x, square) = (ri + ro, xi + xo, slip * slip);
+        let (real, cross) = (ri * ro - square * xi * xo, ri * xo + ro * xi);
+        let below = r * r + square * x * x;
+        ((real * r + square * cross * x) / below, (cross * r - real * x) / below)
     }
 }
 
@@ -174,11 +210,6 @@ impl InductionMotor {
         self.hot_cage = cage_factor(temperature);
     }
 
-    /// The cage's resistance now, referred to the stator, Ω.
-    fn cage(&self) -> f64 {
-        self.circuit.r2.value() * self.hot_cage
-    }
-
     fn pole_pairs(&self) -> f64 {
         f64::from(self.circuit.poles) / 2.0
     }
@@ -189,12 +220,18 @@ impl InductionMotor {
         (w - self.pole_pairs() * self.rate) / w
     }
 
+    /// The electrical frequency `omega` over the rated one.
+    fn per_unit(&self, omega: f64) -> f64 {
+        kn_math::det::max(omega.abs(), OMEGA_FLOOR) / kn_math::det::max(self.circuit.rated.value(), OMEGA_FLOOR)
+    }
+
     /// One sequence's circuit at slip `s` and electrical frequency `omega`.
     fn sequence(&self, s: f64, omega: f64) -> Sequence {
         let c = &self.circuit;
-        let k = kn_math::det::max(omega.abs(), OMEGA_FLOOR) / kn_math::det::max(c.rated.value(), OMEGA_FLOOR);
+        let k = self.per_unit(omega);
         let stator = Complex::new(c.r1.value() * self.hot, k * c.x1.value());
-        let rotor = Complex::real(s) / Complex::new(self.cage(), s * k * c.x2.value());
+        let (r2, x2) = c.rotor(s * k, self.hot_cage);
+        let rotor = Complex::real(s) / Complex::new(r2, s * k * x2);
         let core = c.rc.map_or(0.0, |r| 1.0 / r.value());
         let shunt = Complex::new(core, -1.0 / (k * c.xm.value())) + rotor;
         // Z = Z₁ + 1/Y_shunt; the air gap carries 1/Y_shunt of Z's voltage.
@@ -206,7 +243,7 @@ impl InductionMotor {
     /// The zero sequence's admittance: the stator's own impedance.
     fn zero(&self, omega: f64) -> Complex {
         let c = &self.circuit;
-        let k = kn_math::det::max(omega.abs(), OMEGA_FLOOR) / kn_math::det::max(c.rated.value(), OMEGA_FLOOR);
+        let k = self.per_unit(omega);
         Complex::ONE / Complex::new(c.r1.value() * self.hot, k * c.x1.value())
     }
 
@@ -275,9 +312,12 @@ impl InductionMotor {
             let (ef, eb) = (uf * f.gap, ub * b.gap);
             ([ef * f.rotor, eb * b.rotor], [ef, eb])
         };
-        let square = |[f, b]: [Complex; 2]| 3.0 * (f.norm_sqr() + b.norm_sqr());
+        let omega = ctx.omega.value();
+        let (s, k) = (self.slip_at(omega), self.per_unit(omega));
+        let [cage, back] = [s, 2.0 - s].map(|s| self.circuit.rotor(s * k, self.hot_cage).0);
+        let ([rf, rb], [gf, gb]) = (rotor, gap);
         let core = self.circuit.rc.map_or(0.0, |r| 1.0 / r.value());
-        (square(rotor) * self.cage(), square(gap) * core)
+        (3.0 * (rf.norm_sqr() * cage + rb.norm_sqr() * back), 3.0 * (gf.norm_sqr() + gb.norm_sqr()) * core)
     }
 
     /// Each winding's current (RMS), from its start to its end.

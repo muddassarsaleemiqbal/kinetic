@@ -23,6 +23,7 @@ pub(crate) const AC04: MotorCircuit = MotorCircuit {
     x1: Ohms::new(0.85),
     r2: Ohms::new(0.30),
     x2: Ohms::new(0.85),
+    outer: None,
     xm: Ohms::new(28.0),
     rc: None,
     poles: 4,

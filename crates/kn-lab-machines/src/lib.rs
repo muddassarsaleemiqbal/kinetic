@@ -11,7 +11,7 @@
 //!   `F` force it shut out of step, `K` cut its fuel, `X` fail its
 //!   exciter, `H` droop or the load-share line; on bench 3, `Tab` the next station (direct on line, star–delta, soft starter,
 //!   VFD, a workshop's single-phase motor, e-axle), `Enter` start the motor, `P` lose a phase, `J` jam its shaft, `K` take
-//!   its overload relay away (it burns out), `-` and `=` the e-axle's accelerator, `U` unplug its
+//!   its overload relay away (it burns out), `N` put a catalogue's motor in its place, `-` and `=` the e-axle's accelerator, `U` unplug its
 //!   pack, `G` its inverter off or shorting its machine, `T` a tow, `H` its coolant hotter; on bench 4, `Tab` the next station (dyno, split-μ axle, PTO), `-` and `=` the dyno's load, the up and down
 //!   arrows a group step under load or the axle's next differential, `Enter` engage or brake the PTO, `J` jam the
 //!   baler, and past it a truck, an articulated truck and a car with three gearboxes, with keys of their own on the panel; on bench 5, `Tab`

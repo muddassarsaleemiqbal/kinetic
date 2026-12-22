@@ -370,7 +370,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Farm(_) => {
             "- = load  Enter synchronise  F force it on  K its fuel  X its field  N its sensing lead  O open  H sharing  U cut the line"
         }
-        Rig::Motor(_) => "Tab station  Enter start or stop  P lose a phase  J jam  K no overload trip  H slip",
+        Rig::Motor(_) => {
+            "Tab station  Enter start or stop  P lose a phase  J jam  K no overload trip  H slip  N another motor"
+        }
         Rig::Workshop(_) => "Tab station  Enter switch  P capacitor  K its switch  J jam  U protector  [ ] push it",
         Rig::Axle(_) => {
             "Tab station  - = accelerator  U unplug  Enter plug in  K spoil pre-charge  J wet the pack  X mend  \

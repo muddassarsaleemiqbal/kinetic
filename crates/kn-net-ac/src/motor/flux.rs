@@ -121,7 +121,9 @@ impl InductionMotor {
         let c = &self.circuit;
         let w = kn_math::det::max(ctx.omega.value().abs(), OMEGA_FLOOR);
         let base = kn_math::det::max(c.rated.value(), OMEGA_FLOOR);
-        let (lm, l2) = (c.xm.value() / base, c.x2.value() / base);
+        // Two cages, or deep bars, are taken at the slip's own frequency: their own currents settle in a few milliseconds.
+        let (r2, x2) = c.rotor(s * w / base, self.hot_cage);
+        let (lm, l2) = (c.xm.value() / base, x2 / base);
         let rotor = lm + l2;
         let core = c.rc.map_or(0.0, |r| 1.0 / r.value());
         let stator = Complex::new(c.r1.value() * self.hot, w * c.x1.value() / base);
@@ -131,8 +133,8 @@ impl InductionMotor {
         let turn = Complex::new(0.0, w * lm / rotor);
         let z = stator + raise * leak;
         let back = raise * turn;
-        let g = Complex::real(self.cage() * lm / rotor) / z;
-        let a = Complex::new(self.cage() / rotor, s * w) + g * back;
+        let g = Complex::real(r2 * lm / rotor) / z;
+        let a = Complex::new(r2 / rotor, s * w) + g * back;
         let step = ctx.dt.value();
         let decay = Complex::polar(exp(-a.re * step), -a.im * step);
         let (mean, mean_square) = if step > 0.0 {

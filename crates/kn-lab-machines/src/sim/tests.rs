@@ -5,7 +5,7 @@ use kn_stress::machines::crank::{Load, RATES};
 use kn_stress::machines::farm::Sharing;
 use kn_stress::machines::mounted::Build;
 use kn_stress::machines::scenes::MachineKind;
-use kn_stress::machines::starter::Run;
+use kn_stress::machines::starter::{Model, Run};
 use kn_stress::machines::trouble::Trouble;
 
 use super::stations::{HELD, MOTOR_STATIONS};
@@ -92,6 +92,15 @@ fn bench_three_starts_the_motor_four_ways_then_drives_the_axle() {
     assert_eq!(m.reading().run, Run::Running);
     assert!(!lab.act(Act::LosePhase));
     assert!(lab.note.is_empty(), "{}", lab.note);
+    // Another motor in its place starts too.
+    assert!(lab.act(Act::Nail));
+    lab.build();
+    lab.act(Act::Start);
+    for _ in 0..120 {
+        lab.frame();
+    }
+    let Rig::Motor(m) = &lab.rig else { unreachable!() };
+    assert!(m.model() == Model::Catalogue && m.reading().run == Run::Running);
     // The axle at the default full accelerator; down two steps, and unplugged.
     for _ in 0..5 {
         lab.act(Act::NextStation);

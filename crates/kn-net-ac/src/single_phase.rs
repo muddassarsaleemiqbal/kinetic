@@ -188,7 +188,10 @@ impl SinglePhaseMotor {
         let slip = (w - self.pole_pairs() * self.rate) / w;
         // Each rotor branch as an admittance, smooth through its field's own speed.
         let field = |s: f64| {
-            let rotor = Complex::real(s) / Complex::new(c.r2.value() * self.hot_cage, s * k * c.x2.value());
+            let rotor = {
+                let (r2, x2) = c.rotor(s * k, self.hot_cage);
+                Complex::real(s) / Complex::new(r2, s * k * x2)
+            };
             (Complex::ONE / (Complex::new(0.0, -1.0 / (k * c.xm.value())) + rotor)).scale(0.5)
         };
         let fields = Fields { forward: field(slip), backward: field(2.0 - slip) };

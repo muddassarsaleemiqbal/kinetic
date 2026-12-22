@@ -28,6 +28,7 @@ fn bench(rate: f64) -> (Network<Complex>, MotorHeat, Handle<Fault>) {
         x1: ohms(0.85),
         r2: ohms(0.30),
         x2: ohms(0.85),
+        outer: None,
         xm: ohms(28.0),
         rc: None,
         poles: 4,

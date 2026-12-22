@@ -24402,3 +24402,33 @@ control that searches for the rail's best creep instead of being told it.
 **Test.** A 22.6 t wagon with a series motor on each of two axles, 300 A from 530 V of cells, gathers 1.1249 m/s² on a dry
 rail, by hand 1.1254. On leaves its wheels run away to 9.3 m/s over its speed and it gains 3.5 m/s in ten seconds; with
 its control they stay within 1 m/s and it gains 4.8.
+
+## 710. A motor from its rating plate, and rotors with two cages (`kn_net_ac::{MotorPlate, Cage}`, `machines-electric.md` §3.1) (2026-12-22)
+
+**Context.** Every induction motor in the engine was one textbook's circuit. The plan promises that a part built from a datasheet
+behaves as that product (`PLAN.md` §24.1), and the design asks for a deep-bar or double-cage rotor and a solver from the plate.
+With one cage no circuit has a real motor's small slip and its hard start at once.
+
+**Choice.**
+- `MotorCircuit::outer` is a second cage beside the first. The two are one branch whose resistance rises and whose reactance
+  falls with the slip, in closed form, so the steady circuit, the rotor-flux state and the single-phase motor all take it by the
+  same function. In the flux model the cages' own exchange, a few milliseconds, is taken as settled.
+- `MotorPlate` takes the plate's power, voltage, speed, efficiency and power factor and the catalogue's `I_s/I_n`, `T_l/T_n` and
+  `T_b/T_n`. The losses and the slip give what they can by hand. Six numbers are then searched for by damped least squares
+  against the four that are left, with a weak pull towards usual leakages for the two over.
+- A plate no such circuit has gets the nearest one, and `FittedMotor::miss` says how near. One that contradicts itself gets none.
+
+**Why not the published method.** Newton's method on the same equations converges for 17 to 48 % of catalogue motors (IEC and NEMA
+sets of 6,380 motors, in the papers after Pedra and Córcoles).
+
+**Checked** on twelve ABB motors of four poles, IE2 and IE3 (EM-08). From 37 kW up, and the 15 kW IE3, the circuit has the speed,
+current, power factor, efficiency, pull-out torque and start to 0.1 %. The 5.5 and 15 kW ones miss by up to 3 %, the two
+of 1.1 kW by 5 and 11 %: their iron saturates as they start. Their efficiency at three-quarter and half load, which the fit is not
+told, comes within 1.2 points of the catalogue's.
+
+Bench 3 starts a catalogue's 15 kW motor in place of the textbook's (`N`): after three hours on its fan it runs at its plate's speed
+and current. Its stator has two thirds of the textbook's resistance, so the VFD's 20 V boost put it on its current limit at half a hertz
+for good; the boost is now 1.4 times the motor's own drop at rated current, as a drive's set-up measures it.
+
+**Left.** Saturation of the leakage and the main field. The share of the losses that is the drag and the start of the stator's
+share are estimates, chosen on these motors.

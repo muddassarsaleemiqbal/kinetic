@@ -149,6 +149,8 @@ the magnetising branch `1 / (R_1 + j X_1 + (j X_m ∥ R_c))` at exact synchronou
 - **Nameplate parameter estimator (`PLAN.md` §24.1):** When a player or maker enters datasheet nameplate ratings
   (`P_rated`, `V_LL`, `f`, `N_rated`, `η`, `cos φ`, `I_LRA/I_n`, `T_LRA/T_n`, `T_max/T_n`) in the engineering view, an
   offline/load-time algebraic solver fits `(R_1, X_1, R_2', X_2', X_m, R_c)` to IEC 60034 parameters within `±1%`.
+  Built: `kn_net_ac::MotorPlate::fit`, with the second cage it needs (`MotorCircuit::outer`), `docs/decisions.md` §710; the
+  smallest motors come within 5 to 12 %, and `miss` says so.
 
 ### 3.2 Starting methods (`DOL`, `Star-Delta`, `Soft Starter`, `VFD`)
 
@@ -396,6 +398,7 @@ far below the 6 GB ceiling).
 | **`EM-04`** | Out-of-phase synchronising (`Δθ = 120°`) vs in-sync (`Δθ = 5°`): sync-check 25 blocks `120°`; forced close spikes torque `> 4× T_rated` & trips breaker | IEEE 1547; Kundur §12 | Exact relay block/pass; transient torque within `10%` of analytical `2 E / X″` | **CI** |
 | **`EM-06`** | Induction motor re-acceleration after a 30 % voltage dip, and a genset taking a motor block load, with the third-order model | Kundur (1994) §7.2; a fine-step reference of the same model | Speed and current traces within 2 % of the reference; DOL run-up time within 1 % | **CI** |
 | **`EM-07`** | Starter solenoid on a sagging battery | Plunger dynamics with hysteresis | One click per pull-in/drop-out; no sub-plunger-time-constant flipping | **CI** |
+| **`EM-08`** | Twelve catalogue motors, 1.1 to 200 kW, found from their plates | ABB process performance motors catalogue (2016), IE2 and IE3 | Rated point, starting current and torque `0.1%` from 37 kW up, `3%` from 5.5 kW; efficiency at 75 % and 50 % load, not fitted, within 1.2 points | **CI** |
 | **`EM-05`** | Interior PMSM (`L_d = 0.25 mH, L_q = 0.60 mH`) MTPA base torque, constant-power field weakening to `3× ω_base`, and regen trip on battery disconnect | Morimoto et al. (1994); Krause ch. 6 | `1%` vs exact MTPA/FW analytical envelope; zero NaN on DC-link OV trip | **CI** |
 
 ### 8.2 Edge cases

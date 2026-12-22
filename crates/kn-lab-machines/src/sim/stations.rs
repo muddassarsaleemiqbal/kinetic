@@ -11,7 +11,7 @@ use kn_stress::machines::farm::Sharing;
 use kn_stress::machines::mounted::{Build, MountedEngine};
 use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::split::{self, SplitAxle};
-use kn_stress::machines::starter::{Method, MotorStart};
+use kn_stress::machines::starter::{Method, Model, MotorStart};
 use kn_stress::machines::trouble::Trouble;
 use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::wagon::Pair;
@@ -55,10 +55,10 @@ pub(crate) fn build_mounted(build: Build, mounts: usize) -> Option<Rig> {
     MountedEngine::new(build, HEAVES.get(mounts).copied()?).map(|m| Rig::Mounted(Box::new(m)))
 }
 
-/// Bench 3's station `k`.
-pub(crate) fn build_motor(station: usize, demand: i8) -> Option<Rig> {
+/// Bench 3's station `k`, its starts with the motor `model`.
+pub(crate) fn build_motor(station: usize, demand: i8, model: Model) -> Option<Rig> {
     match Method::ALL.get(station) {
-        Some(m) => Some(Rig::Motor(Box::new(MotorStart::new(*m)))),
+        Some(m) => MotorStart::new(*m, model).map(|m| Rig::Motor(Box::new(m))),
         None if station == Method::ALL.len() => Some(Rig::Workshop(Box::new(Workshop::new()))),
         None => Axle::new().map(|mut a| {
             a.set_demand(f64::from(demand) / 10.0);
@@ -135,6 +135,10 @@ impl Lab {
                 m.block_relay();
                 "its overload protection is gone".clone_into(&mut self.note);
                 false
+            }
+            (Act::Nail, Rig::Motor(_)) => {
+                self.model = if self.model == Model::Textbook { Model::Catalogue } else { Model::Textbook };
+                true
             }
             (Act::LosePhase, Rig::Motor(m)) => {
                 if !m.lose_phase() {

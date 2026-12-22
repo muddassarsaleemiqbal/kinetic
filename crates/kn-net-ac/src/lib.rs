@@ -33,7 +33,7 @@ pub use generator::Generator;
 pub use line::Line;
 pub use load::Load;
 pub use monitor::InsulationMonitor;
-pub use motor::{InductionMotor, MotorCircuit};
+pub use motor::{Cage, FittedMotor, InductionMotor, MotorCircuit, MotorPlate};
 use phase::phase;
 pub use rcd::ResidualCurrentDevice;
 pub use rectifier::Rectifier;

@@ -1,7 +1,7 @@
 //! Bench 3's starts against AC-04 to AC-07 and EM-02: each method's first current against its hand figure, a run up
 //! to AC-04's full-load point, and single-phasing tripping the relay.
 
-use super::{FULL_LOAD, Insulation, Method, MotorStart, Run};
+use super::{Insulation, Method, Model, MotorStart, Run};
 
 /// `true` if `got` is within `tolerance` (a fraction) of `want`.
 fn close(got: f64, want: f64, tolerance: f64) -> bool {
@@ -23,7 +23,7 @@ fn every_method_starts_the_motor_and_settles_at_full_load() {
         (Method::Soft, None),
         (Method::Drive, None),
     ] {
-        let mut b = MotorStart::new(method);
+        let mut b = MotorStart::new(method, Model::Textbook).unwrap();
         b.run(0.5);
         assert_eq!(b.reading().run, Run::Stopped);
         b.start();
@@ -65,7 +65,7 @@ fn every_method_starts_the_motor_and_settles_at_full_load() {
 /// their locked-rotor share at once), and it is up as its ramp ends.
 #[test]
 fn the_vfd_starts_on_little_more_than_full_load_current() {
-    let mut b = MotorStart::new(Method::Drive);
+    let mut b = MotorStart::new(Method::Drive, Model::Textbook).unwrap();
     b.start();
     b.run(12.0);
     let r = b.reading();
@@ -83,7 +83,7 @@ fn the_vfd_starts_on_little_more_than_full_load_current() {
 /// tell, never backwards, and brakes on nothing (§545; one linear step overshot to −300 rpm and back).
 #[test]
 fn the_vfd_starts_from_half_a_hertz_without_overshoot() {
-    let mut b = MotorStart::new(Method::Drive);
+    let mut b = MotorStart::new(Method::Drive, Model::Textbook).unwrap();
     b.start();
     let mut last = 0.0;
     for step in 0..240 {
@@ -102,7 +102,7 @@ fn the_vfd_starts_from_half_a_hertz_without_overshoot() {
 /// drawing more than the relay's pickup, and the relay trips within ten minutes. The VFD refuses the fault.
 #[test]
 fn a_lost_phase_trips_the_relay() {
-    let mut b = MotorStart::new(Method::Direct);
+    let mut b = MotorStart::new(Method::Direct, Model::Textbook).unwrap();
     b.start();
     b.run(60.0);
     assert!(b.lose_phase());
@@ -119,7 +119,7 @@ fn a_lost_phase_trips_the_relay() {
     println!("single-phased at {single:.1} A: tripped {t:.0} s after the loss");
     assert_eq!(b.reading().run, Run::Tripped, "not tripped after {t} s");
     assert!(b.reading().amps < 1e-3, "the relay opened every pole");
-    assert!(!MotorStart::new(Method::Drive).lose_phase());
+    assert!(!MotorStart::new(Method::Drive, Model::Textbook).unwrap().lose_phase());
 }
 
 /// A jammed shaft: the relay takes the motor off the line before its winding is past its insulation, from cold and again at
@@ -128,7 +128,7 @@ fn a_lost_phase_trips_the_relay() {
 #[test]
 fn a_jammed_motor_is_saved_by_its_relay_and_burns_out_without_it() {
     let stall = |relay: bool| {
-        let mut b = MotorStart::new(Method::Direct);
+        let mut b = MotorStart::new(Method::Direct, Model::Textbook).unwrap();
         if !relay {
             b.block_relay();
         }
@@ -160,7 +160,7 @@ fn a_jammed_motor_is_saved_by_its_relay_and_burns_out_without_it() {
 #[test]
 fn a_drive_makes_up_the_motors_slip() {
     let speed = |made_up: bool| {
-        let mut b = MotorStart::new(Method::Drive);
+        let mut b = MotorStart::new(Method::Drive, Model::Textbook).unwrap();
         assert!(!made_up || b.compensate() == Some(true));
         b.start();
         b.run(15.0);
@@ -169,7 +169,7 @@ fn a_drive_makes_up_the_motors_slip() {
     let ((bare, _), (up, hertz)) = (speed(false), speed(true));
     println!("{bare:.1} rpm, made up {up:.1} rpm at {hertz:.2} Hz");
     assert!((1_450.0..1_465.0).contains(&bare) && (up - 1_500.0).abs() < 4.0 && (51.2..51.8).contains(&hertz));
-    assert!(MotorStart::new(Method::Direct).compensate().is_none());
+    assert!(MotorStart::new(Method::Direct, Model::Textbook).unwrap().compensate().is_none());
 }
 
 /// Each start stops and starts again. Off the line the motor's current is gone at once; the soft starter's comes down its ramp,
@@ -177,7 +177,7 @@ fn a_drive_makes_up_the_motors_slip() {
 #[test]
 fn a_motor_stops_and_starts_again() {
     for method in Method::ALL {
-        let mut b = MotorStart::new(method);
+        let mut b = MotorStart::new(method, Model::Textbook).unwrap();
         b.start();
         b.run(12.0);
         assert_eq!(b.reading().run, Run::Running, "{}", method.name());
@@ -199,7 +199,7 @@ fn a_motor_stops_and_starts_again() {
 /// burns the motor in the end.
 #[test]
 fn a_drive_holds_a_jammed_motor_to_its_current_limit_and_trips() {
-    let mut b = MotorStart::new(Method::Drive);
+    let mut b = MotorStart::new(Method::Drive, Model::Textbook).unwrap();
     b.start();
     b.run(60.0);
     assert!(b.reading().run == Run::Running && !b.reading().limiting, "{:?}", b.reading());
@@ -208,7 +208,7 @@ fn a_drive_holds_a_jammed_motor_to_its_current_limit_and_trips() {
     b.run(1.0);
     let held = b.reading();
     println!("held: {held:?}");
-    assert!(held.limiting && held.amps < 1.7 * FULL_LOAD && held.hertz < 10.0);
+    assert!(held.limiting && held.amps < 1.7 * 22.05 && held.hertz < 10.0);
     while b.reading().run != Run::Tripped && b.reading().time < jammed + 200.0 {
         b.step();
     }
@@ -221,4 +221,40 @@ fn a_drive_holds_a_jammed_motor_to_its_current_limit_and_trips() {
     b.start();
     b.run(10.0);
     assert_eq!(b.reading().run, Run::Running);
+}
+
+/// The catalogue's motor of the same 15 kW, direct on line on the same bench: 7 to 8 times its rated current as it starts, up in a
+/// tenth of a second and then at its plate's speed, current and power, its winding under class B's rise.
+#[test]
+fn a_catalogue_motor_runs_as_its_plate_says() {
+    let mut b = MotorStart::new(Method::Direct, Model::Catalogue).unwrap();
+    b.start();
+    b.run(3.0);
+    let r = b.reading();
+    println!("{r:.4?}");
+    assert_eq!(r.run, Run::Running);
+    assert!(r.started.unwrap() < 0.6 && r.peak > 6.5 * 28.7, "{r:?}");
+    // Cold, its cage slips less than warm.
+    assert!((1_477.0..1_483.0).contains(&r.rpm), "{r:?}");
+    b.run(3.0 * 3_600.0);
+    let r = b.reading();
+    println!("{r:.4?}");
+    assert!((r.rpm - 1_477.0).abs() < 2.5 && (r.amps / 28.67 - 1.0).abs() < 0.02, "{r:?}");
+    assert!(
+        (r.line / (15e3 / 0.921) - 1.0).abs() < 0.01 && r.winding < 105.0 && r.insulation == Insulation::Normal,
+        "{r:?}"
+    );
+}
+
+/// Every way of starting it starts the catalogue's motor too.
+#[test]
+fn every_method_starts_the_catalogue_motor() {
+    for method in Method::ALL {
+        let mut b = MotorStart::new(method, Model::Catalogue).unwrap();
+        b.start();
+        b.run(9.0);
+        let r = b.reading();
+        println!("{}: {r:.3?}", method.name());
+        assert_eq!(r.run, Run::Running, "{}", method.name());
+    }
 }
