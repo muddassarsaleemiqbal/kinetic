@@ -86,7 +86,7 @@ outer skin, leaving a small elastic rebound $e_{\text{eff}} \approx 0.08\text{โ€
    - **Rate.** A crush row costs about 50 ns more than a plain contact row (estimate). In the research prototype, a
      1,400 kg car at 10 km/h on two crash boxes gave 41.9 mm of residual crush at 240 Hz and 45.9 mm at 2,400 Hz, with
      a 12 g peak at both: 240 Hz is adequate within 9 % in a simple integrator, and the real solver must do better for
-     IMP-02.
+     IMP-02. As built (decision ยง562) it is within 1 %: the depth is the crush work over the force, not the body's place.
 
 ---
 

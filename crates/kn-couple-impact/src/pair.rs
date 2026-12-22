@@ -6,7 +6,8 @@
 //! separation along the lane: touching once the tips, less what both have folded, meet; capped at the weaker force at
 //! the closing speed; its stroke what both have left. After the step, [`Pair::account`] adds the row's work, its
 //! impulse times the mean of the closing speeds before and after, to the crush while stroke was left and the rest to
-//! the stop, and gives the depth folded over the step to the zone that folded.
+//! the stop, and gives the depth folded over the step, that work over the force, to the zone that folded (as
+//! [`crate::zone`] has it).
 
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, ExternalRowId, JointError, RowSide, World};
@@ -31,8 +32,12 @@ pub struct Pair {
     before: f64,
     /// The stroke left when the step began, m.
     left: f64,
-    /// The cap over the step, N.
+    /// The tubes' force over the step, N, and the share of the step they give it for.
     cap: f64,
+    /// See `cap`.
+    share: f64,
+    /// How far the tips have been pressed past where they met, as their bodies' places have it, m.
+    pressed: f64,
     /// Which zone folds this step: the front (true) or the rear.
     front_folds: bool,
 }
@@ -59,6 +64,8 @@ impl Pair {
             before: 0.0,
             left: 0.0,
             cap: 0.0,
+            share: 1.0,
+            pressed: 0.0,
             front_folds: true,
         }
     }
@@ -71,7 +78,11 @@ impl Pair {
     pub fn prepare(&mut self, world: &mut World) -> Result<(), JointError> {
         let ((a, va), (b, vb)) = tip(world, &self.front).zip(tip(world, &self.rear)).ok_or(JointError::NoSuchBody)?;
         let apart = (b - a).dot(self.lane);
-        let folded = self.front.crushed + self.rear.crushed;
+        let force = self.row.and_then(|r| world.external_row_force(r)).unwrap_or(0.0);
+        if apart > -self.pressed && force == 0.0 {
+            self.pressed = self.front.crushed + self.rear.crushed;
+        }
+        self.pressed = self.pressed.max(-apart);
         let closing = (va - vb).dot(self.lane);
         let (left_f, left_r) =
             ((self.front.stroke() - self.front.crushed).max(0.0), (self.rear.stroke() - self.rear.crushed).max(0.0));
@@ -80,7 +91,10 @@ impl Pair {
         self.cap = if self.front_folds { force_f } else { force_r };
         self.left = left_f + left_r;
         self.before = closing;
-        let kind = ExternalKind::Crush { gap: apart + folded, cap: self.cap, stroke: self.left };
+        // In the step they meet in, the tubes push only from when they touch.
+        let (gap, run) = (apart + self.pressed, closing * world.settings().step.value());
+        self.share = if gap > 0.0 && gap < run { 1.0 - gap / run } else { 1.0 };
+        let kind = ExternalKind::Crush { gap, cap: self.cap * self.share, stroke: self.left };
         let sides = [
             RowSide::Body { body: self.front.body, force: -self.lane, point: a, moment: DVec3::ZERO },
             RowSide::Body { body: self.rear.body, force: self.lane, point: b, moment: DVec3::ZERO },
@@ -97,7 +111,7 @@ impl Pair {
 
     /// Adds the step's work and folds the zone that folded, after the world has stepped.
     pub fn account(&mut self, world: &World) {
-        let (Some(row), Some(((a, va), (b, vb)))) = (self.row, tip(world, &self.front).zip(tip(world, &self.rear)))
+        let (Some(row), Some(((_, va), (_, vb)))) = (self.row, tip(world, &self.front).zip(tip(world, &self.rear)))
         else {
             return;
         };
@@ -105,16 +119,15 @@ impl Pair {
         let after = (va - vb).dot(self.lane);
         let travel = 0.5 * (self.before + after) * world.settings().step.value();
         let work = force * travel;
-        let folded = (self.cap.min(force) * travel.clamp(0.0, self.left)).min(work.max(0.0));
+        let folded = ((self.cap * self.share).min(force) * travel.clamp(0.0, self.left)).min(work.max(0.0));
         self.crush_work += folded;
         self.stop_work += work - folded;
-        // The depth the tips have overlapped beyond what was folded is what folded this step.
-        let over = (-(b - a).dot(self.lane) - self.front.crushed - self.rear.crushed).max(0.0);
-        if over > 0.0 {
+        if self.cap > 0.0 {
+            let depth = folded / self.cap;
             let zone = if self.front_folds { &mut self.front } else { &mut self.rear };
             let room = (zone.stroke() - zone.crushed).max(0.0);
-            zone.crushed += over.min(room);
-            let rest = over - over.min(room);
+            zone.crushed += depth.min(room);
+            let rest = depth - depth.min(room);
             let other = if self.front_folds { &mut self.rear } else { &mut self.front };
             other.crushed += rest.min((other.stroke() - other.crushed).max(0.0));
         }

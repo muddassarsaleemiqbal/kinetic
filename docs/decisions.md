@@ -21572,3 +21572,46 @@ only on patches that are made.
 **Checked.** 15 m/s at −10 °C carries 18.70 g/(m·s), by hand; a lane across the wind catches it to 3 %, and one along the wind stays
 open. The blade leaves 40 mm where its edge is 40 mm up. The tyre's drag, 78.1 N, is the hand figure to 2 %. The ploughed field keeps
 its 19.2 t of snow to 10 g.
+
+## 562. The designs' cases that nothing tested, built, and the five faults they found (HYDW-11, HYDW-12, IMP-08, EM-07, ENG-07, ENG-09, DT-08, DT-10, DT-11, LV-10, LV-11, PER-22) (2026-12-22)
+
+**Context.** The designs number about 500 validation cases. Matching each number against the tests left some twenty of
+Phase 1's that no test named. Some were covered under another number; the rest had never been run, and five of them
+failed.
+
+**Decision.** Each is a test against its hand figure or a finer reference, and what failed is mended where the fault is:
+
+- **A light plate dropped flat on water (HYDW-11) went through it.** The added inertia came in as the hull went under, but
+  the water it stands for came in already moving with the hull, so nothing was given up to it. Now `d(m_A v)/dt` is taken
+  from the hull as its share comes in (von Kármán, NACA TN 321, 1929), and a hull that leaves gives the water up with its
+  momentum. A 1 kg, 0.5 m² plate carries 101 kg of water and goes from 5.16 to 0.09 m/s.
+- **A crash box folded 11 % short at 240 Hz (IMP-08).** Its depth was read off its body's place, which goes by the speed
+  at each step's end and so stops half a step's travel early, and in the step it arrived in it pushed from before it
+  touched. The depth is now the crush work over the force, and that step's push lasts from the touch. 35.5 mm at 240 Hz,
+  35.8 at 2,400, from 10 km/h. Two zones struck together fold the same way.
+- **A starter's solenoid (EM-07)** was a switch with the relay's rules. `kn_net::dc::Solenoid` is two windings on one
+  plunger with a place and a speed of its own: the pull-in winding has the battery at both ends once the contacts close,
+  the hold-in one holds alone, and on a flat battery it lets go and pulls in again. Where the contacts touch or part in
+  a step, the plunger waits there for the battery's answer and is given the time back: 32.5 ms a click at 240 Hz, 31.6 at
+  24 kHz; carrying on through the step was 45 % slow. The cold-start bench cranks through it: one battery half charged
+  at −18 °C clicks 141 times in 15 s and starts nothing.
+- **A traffic car near by could roll where it stood, and stall (found by LV-10).** Its brakes were a torque, which holds
+  nothing at rest. They are its tyres' own friction brakes now, its driver keeps them on while standing, presses them
+  only for what the engine does not already hold back, keeps the clutch down until it means to go, and lets it in as
+  fast as the engine takes it up. It stands on 5 % for ten seconds within a centimetre and pulls away in first.
+- **An empty tank fed the engine near by (LV-10).** It starves now. Cut at 20 m/s, a car stands after 12.8 s whole, 13.5 s
+  behind its map or as its reduced tree, and 13.4 s as a statistical vehicle, within the second asked.
+
+A person touching a live part (PER-22) is `kn_net::ac::Touch`, a part of the network that passes nothing until a hand is on
+it: IEC 60479-1's resistance from hand to feet by the voltage across the body, wet or dry, with the shoes and the floor in
+series. 236 mA dry, 460 mA wet, and 34 mA in shoes trip a real 30 mA device by its own law in 20 ms; 10 mA in thick boots
+does not. The standard's table is from memory and marked so.
+
+**Effect.** Passing as they stood: a frame of wind sea (HYDW-12), a clutch's judder and shuffle and a creeping launch
+(DT-08, 10, 11), the closed cycle's work against a crank-angle model (ENG-09, 0.2 %), cold starts against 24 kHz (ENG-07:
+the start within 9 %, the battery's lowest within 0.05 V, the speed cranked at within 0.3 %), and the short steps' cap at
+60 Hz (LV-11).
+
+**Left.** STR-15, WTH-16 and LV-2, 3, 4 and 9 are covered by tests under other names. LV-5 to LV-8 are times, for the speed
+phase. MKR-01, MKR-05 and MECH-08 are Phase 3's. A hand in the world does not set `Touch::touching` yet, nor let go at
+10 mA. A stalled engine near by has no starter to turn it again.

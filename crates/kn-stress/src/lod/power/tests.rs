@@ -1,4 +1,4 @@
-//! LOD-13: a loaded pickup hauled up a grade, near by all the way and far and back.
+//! LOD-13: a loaded pickup hauled up a grade, near by all the way and far and back. LV-10: its fuel cut at every tier.
 
 use kn_couple_lod::engine_at;
 use kn_lod_systems::{Archetype, Ring, StatAgent, StatWorld, Stranded};
@@ -201,4 +201,101 @@ fn a_car_changes_gear_through_its_clutch_and_box() {
     let (a, b) = (near.world.agents()[0], far.world.agents()[0]);
     assert!((a.speed.value() - b.speed.value()).abs() < 1.5, "{} m/s against {}", a.speed, b.speed);
     assert!((a.at.value() - 500.0) / (b.at.value() - 500.0) > 0.9, "{} m against {}", a.at, b.at);
+}
+
+/// LV-10: a car's fuel cut at every tier, at 20 m/s on the level. Behind its own cylinders (LOD0), behind their map
+/// (LOD1), as its reduced tree (LOD2) and as a statistical vehicle (LOD3) it pulls no more from that moment, its crank's
+/// cylinders run down, it stands within a second of its LOD0 twin, and nothing moves it again. Its battery stops none of
+/// them: its engine is a diesel on a mechanical pump, which runs on without one.
+#[test]
+fn lv_10_a_car_whose_fuel_is_cut_stops_at_every_tier() {
+    let car = settled(4_000.0);
+    let mut kind = car.archetype().unwrap();
+    kind.driver.desired = MetersPerSecond::new(20.0);
+    let standing = car.standing().unwrap();
+    let road = Hills(Ring::new(Meters::new(10.0), &[Meters::new(0.0); 400]).unwrap());
+    let stood = [0, 1, 2, 3].map(|tier| {
+        let mut p = Pickup::new(&kind, &road, MetersPerSecond::new(20.0));
+        if tier < 3 {
+            p.come(&standing, &road, 0);
+        }
+        if tier == 2 {
+            p.body.as_mut().unwrap().0.reduce().unwrap();
+        }
+        let mut now = 0;
+        let mut run = |p: &mut Pickup, seconds: usize, stands: bool| {
+            for _ in 0..seconds * SECOND {
+                now += 1;
+                p.step(&road, &kind, now, tier == 0);
+                if stands && p.world.agents()[0].speed.value() < 0.01 {
+                    break;
+                }
+            }
+            now
+        };
+        let cut = run(&mut p, 3, false);
+        assert!(p.world.agents()[0].speed.value() > 19.0, "LOD{tier} slowed before its fuel was cut");
+        let agent = StatAgent { fuel: Kilograms::new(0.0), ..p.world.agents()[0] };
+        assert!(p.world.restore(&[(agent, tier < 3)]));
+        if let Some((_, Some(power))) = &mut p.body {
+            power.fuel = (0.0, power.run.engine.books.fuel);
+        }
+        let seconds = Seconds::new(f64::from(u32::try_from(run(&mut p, 30, true) - cut).unwrap()) / 240.0);
+        let (at, hours) = (p.world.agents()[0].at.value(), p.world.agents()[0].hours);
+        run(&mut p, 2, false);
+        let a = p.world.agents()[0];
+        println!("LOD{tier}: stood after {seconds} and {:.1} m", at - 560.0);
+        assert!(a.speed.value() < 0.01 && (a.at.value() - at).abs() < 0.01, "LOD{tier} moved again");
+        assert_eq!((a.fuel.value(), a.hours), (0.0, hours), "LOD{tier}: its engine ran on");
+        if let Some((car, Some(power))) = &p.body {
+            let (crank, pulls) = power.running(car);
+            assert!(crank.abs() < 1.0 && pulls < 1.0, "its crank still turns at {crank} rad/s, giving {pulls} N·m");
+        }
+        seconds.value()
+    });
+    for (tier, t) in stood.iter().enumerate() {
+        assert!((t - stood[0]).abs() < 1.0, "LOD{tier} stood after {t} s, LOD0 after {}", stood[0]);
+    }
+}
+
+/// The car stops on a hill of 5 % and pulls away again, behind its own engine and behind its map: standing, its driver
+/// keeps the brakes on and the clutch down, so it stays where it stopped with its engine idling, and then it pulls away
+/// without stalling.
+#[test]
+fn a_car_stands_on_a_hill_and_pulls_away() {
+    let car = settled(4_000.0);
+    let mut kind = car.archetype().unwrap();
+    let standing = car.standing().unwrap();
+    let climb = |k: u32| Meters::new(0.5 * f64::from(k.min(400 - k)));
+    let road = Hills(Ring::new(Meters::new(10.0), &(0..400).map(climb).collect::<Vec<_>>()).unwrap());
+    for whole in [true, false] {
+        let mut p = Pickup::new(&kind, &road, MetersPerSecond::new(10.0));
+        p.come(&standing, &road, 0);
+        let mut now = 0;
+        let (mut stood, mut slowest) = (None, f64::INFINITY);
+        for s in 0..24 * SECOND {
+            now += 1;
+            // Its driver wants to stand from 2 s to 14 s, and then to go.
+            let wants = if (2 * SECOND..14 * SECOND).contains(&s) { 1e-9 } else { 12.0 };
+            kind.driver.desired = MetersPerSecond::new(wants);
+            let kept = p.world.kept();
+            p.world = Pickup::new(&kind, &road, MetersPerSecond::new(0.0)).world;
+            assert!(p.world.restore(&kept));
+            p.step(&road, &kind, now, whole);
+            let a = p.world.agents()[0];
+            if s == 11 * SECOND {
+                stood = Some(a.at.value());
+            }
+            if s == 14 * SECOND {
+                let moved = a.at.value() - stood.unwrap();
+                assert!(moved.abs() < 0.01 && a.speed.value() < 0.01, "it moved {moved} m standing");
+            }
+            if let Some((car, Some(power))) = &p.body {
+                slowest = slowest.min(power.running(car).0);
+            }
+        }
+        let v = p.world.agents()[0].speed.value();
+        println!("whole {whole}: {v:.2} m/s ten seconds after it pulls away, crank at least {slowest:.1} rad/s");
+        assert!(v > 6.0 && slowest > 30.0, "{v} m/s, its crank down to {slowest} rad/s");
+    }
 }

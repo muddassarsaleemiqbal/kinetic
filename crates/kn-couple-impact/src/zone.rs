@@ -8,7 +8,10 @@
 //! after (exact for one row, §2.1, and so counting a rigid stop's loss within one step too): the cap times the travel
 //! within the stroke that was left to the crush work, the rest to the stop's.
 //!
-//! The folded depth is the deepest the tip has passed the barrier. The barrier is a plane, so the zone strikes it
+//! The folded depth is that travel under the cap, so the cap times the depth is the crush work at any step: a body's place
+//! goes by its speed at each step's end, which left a car stopped from 10 km/h half a step's travel, 4 of 36 mm, short at
+//! 240 Hz (IMP-08). The row reads the tip where the body has it, and once it leaves the barrier it is as short as it is
+//! folded. The barrier is a plane, so the zone strikes it
 //! square; an oblique strike, and a crush between two bodies, wait for the contact's own crush cap.
 
 use kn_impact::{RateLaw, Tube};
@@ -57,6 +60,8 @@ pub struct Zone {
     pub rate: RateLaw,
     /// The depth folded so far, m.
     pub crushed: f64,
+    /// How far its tip has been pressed past where it began, as its body's place has it, m.
+    pressed: f64,
     /// The work the tubes have taken, J.
     pub crush_work: f64,
     /// The work the stop has taken once the tubes bottomed out, J.
@@ -67,8 +72,10 @@ pub struct Zone {
     before: f64,
     /// The stroke left when the step began, m.
     left: f64,
-    /// The cap the row had over the step, N.
+    /// The tubes' force over the step, N, and the share of the step they give it for.
     cap: f64,
+    /// See `cap`.
+    share: f64,
 }
 
 impl Zone {
@@ -81,12 +88,14 @@ impl Zone {
             stages,
             rate,
             crushed: 0.0,
+            pressed: 0.0,
             crush_work: 0.0,
             stop_work: 0.0,
             row: None,
             before: 0.0,
             left: 0.0,
             cap: 0.0,
+            share: 1.0,
         }
     }
 
@@ -128,12 +137,19 @@ impl Zone {
     pub fn prepare(&mut self, world: &mut World, barrier: &Barrier) -> Result<(), JointError> {
         let (tip, velocity) = self.tip_motion(world).ok_or(JointError::NoSuchBody)?;
         let height = (tip - barrier.point).dot(barrier.normal);
-        self.crushed = self.crushed.max(-height);
+        if height > -self.pressed && self.last_force(world) == 0.0 {
+            self.pressed = self.crushed;
+        }
+        self.pressed = self.pressed.max(-height);
+        self.crushed = self.crushed.max(self.pressed);
         let left = (self.stroke() - self.crushed).max(0.0);
         let closing = -velocity.dot(barrier.normal);
         self.before = closing;
         (self.left, self.cap) = (left, self.force(closing));
-        let kind = ExternalKind::Crush { gap: height + self.crushed, cap: self.cap, stroke: left };
+        // In the step it arrives in, the tubes push only from when it touches.
+        let (gap, run) = (height + self.pressed, closing * world.settings().step.value());
+        self.share = if gap > 0.0 && gap < run { 1.0 - gap / run } else { 1.0 };
+        let kind = ExternalKind::Crush { gap, cap: self.cap * self.share, stroke: left };
         match self.row {
             Some(row) => {
                 let side = RowSide::Body { body: self.body, force: barrier.normal, point: tip, moment: DVec3::ZERO };
@@ -158,8 +174,11 @@ impl Zone {
         let travel = 0.5 * (self.before + after) * world.settings().step.value();
         // The tubes fold at their cap for the stroke that was left; what the row took beyond it, the stop took.
         let work = force * travel;
-        let folded = (self.cap.min(force) * travel.clamp(0.0, self.left)).min(work.max(0.0));
+        let folded = ((self.cap * self.share).min(force) * travel.clamp(0.0, self.left)).min(work.max(0.0));
         self.crush_work += folded;
+        if self.cap > 0.0 {
+            self.crushed = (self.crushed + folded / self.cap).min(self.stroke());
+        }
         self.stop_work += work - folded;
     }
 

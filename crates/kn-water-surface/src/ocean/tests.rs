@@ -107,3 +107,28 @@ fn the_normal_follows_the_slope() {
     let want = kn_math::DVec3::new(-a * k, 1.0, 0.0).normalize();
     assert!((got.x / want.x - 1.0).abs() < 0.04 && got.z.abs() < 1e-12, "{got:?} against {want:?}");
 }
+
+/// HYDW-12: a second of the two-band sea at 60 frames a second, made by ten threads at once, each on its own, is the
+/// same to the bit as made by one; its cost is printed.
+#[test]
+fn hydw_12_the_sea_is_the_same_on_any_thread() {
+    let second = || {
+        let ocean = Ocean::new(42, &hydw_02_sea(), None);
+        (0..60_u32).fold(0xcbf2_9ce4_8422_2325_u64, |hash, k| {
+            let frame = ocean.frame(Seconds::new(f64::from(k) / 60.0));
+            let read = |hash: u64, x: &f64| (hash ^ x.to_bits()).wrapping_mul(0x0100_0000_01b3);
+            frame.bands.iter().fold(hash, |hash, b| {
+                let fields = [&b.height, &b.rise, &b.lift, &b.flow[0], &b.flow[1], &b.shift[0], &b.shift[1]];
+                fields.into_iter().flatten().fold(hash, read)
+            })
+        })
+    };
+    let start = std::time::Instant::now();
+    let one = second();
+    println!("a frame of the sea: {:.3} ms", start.elapsed().as_secs_f64() * 1e3 / 60.0);
+    let ten = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..10).map(|_| s.spawn(second)).collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect::<Vec<_>>()
+    });
+    assert!(ten.iter().all(|h| *h == one), "{ten:x?} against {one:x}");
+}

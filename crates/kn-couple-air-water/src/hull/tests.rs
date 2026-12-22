@@ -171,3 +171,39 @@ fn a_boat_driven_hard_keeps_its_bow_up() {
     let (open, closed) = (most(true), most(false));
     assert!(open < 0.1 && closed > 0.5, "{open} with its transom's wake, {closed} without");
 }
+
+/// HYDW-11: a 1 kg plate, 0.5 m² and 10 mm thick, dropped flat into still water at 5 m/s, its added mass and memory from
+/// its own sections. The water it sets moving takes its share of the plate's momentum as it strikes (von Kármán 1929:
+/// `m v = (m + m_A) v'`), so it goes on at `5 m / (m + m_A)`, and the plate and its water never hold more energy than the
+/// plate brought: 12.5 J and what gravity gives it on its way down. It comes to rest afloat.
+#[test]
+fn hydw_11_a_light_plate_dropped_flat_gains_nothing() {
+    let size = DVec3::new(1.0, 0.01, 0.5);
+    let mut world = World::new(Settings { gravity: DVec3::Y * -G, ..Settings::default() });
+    let material = Material { density: KilogramsPerCubicMeter::new(1.0 / 0.005), ..Material::WOOD };
+    let mut desc = BodyDesc::dynamic(Shape::cuboid(size), material, Pose::new(DVec3::Y * 0.1, DQuat::IDENTITY));
+    desc.velocity = DVec3::Y * -5.0;
+    let body = world.add_body(&desc).unwrap();
+    let floating = CubicMeters::new(1.0 / SEA);
+    let water = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(G));
+    let mut hull = HullBody::estimated(body, HydroMesh::cuboid(size), floating, water);
+    let carried = hull.added.mass.y_axis.y;
+    let (mut most, mut struck) = (0.0_f64, None);
+    for _ in 0..240 * 20 {
+        let before = world.velocity(body).unwrap().0.y;
+        assert!(hull.load(&mut world, water.0, &|_| Meters::new(0.0)));
+        world.step();
+        let (y, v) = (world.pose(body).unwrap().position.y, world.velocity(body).unwrap().0.y);
+        let share = hull.set.mass.y_axis.y;
+        if struck.is_none() && share > 0.0 {
+            struck = Some((before, v));
+        }
+        most = most.max(0.5 * (1.0 + share) * v * v + G * (y - 0.1));
+    }
+    let (before, after) = struck.unwrap();
+    let (y, v) = (world.pose(body).unwrap().position.y, world.velocity(body).unwrap().0.y);
+    println!("carries {carried:.1} kg: {before:.3} m/s to {after:.4}; most {most:.3} J; at {y:.4} m, {v:.2e} m/s");
+    assert!((after - before / (1.0 + carried)).abs() < 0.05, "struck at {before}, went on at {after} m/s");
+    assert!(most <= 12.5 + 1e-6, "{most} J");
+    assert!(v.abs() < 1e-3 && (y - (0.005 - 1.0 / (SEA * 0.5))).abs() < 1e-3, "at {y} m, {v} m/s");
+}

@@ -21,6 +21,7 @@ mod rcd;
 mod rectifier;
 mod soft_starter;
 mod source;
+mod touch;
 mod transformer;
 
 pub use breaker::{Breaker, Trip};
@@ -37,6 +38,7 @@ pub use rcd::ResidualCurrentDevice;
 pub use rectifier::Rectifier;
 pub use soft_starter::SoftStarter;
 pub use source::Source;
+pub use touch::Touch;
 pub use transformer::{Plate, Transformer, VectorGroup};
 
 #[cfg(test)]

@@ -10,7 +10,7 @@
 //! body's own. A body with added inertia is stepped by the general solver, as the packed one holds diagonal inertias.
 
 use kn_body::{Place, Si};
-use kn_math::DMat3;
+use kn_math::{DMat3, DVec3};
 
 use super::{BodyId, World};
 
@@ -30,6 +30,13 @@ pub struct AddedInertia {
 impl AddedInertia {
     /// None.
     pub const NONE: Self = Self { mass: DMat3::ZERO, coupling: DMat3::ZERO, inertia: DMat3::ZERO };
+
+    /// The momentum of the water it is, its body's centre moving at `velocity` and turning at `spin` (body axes): along
+    /// them, and about its centre.
+    #[must_use]
+    pub fn momentum(&self, velocity: DVec3, spin: DVec3) -> (DVec3, DVec3) {
+        (self.mass * velocity + self.coupling * spin, self.coupling.transpose() * velocity + self.inertia * spin)
+    }
 
     /// As the engine's spatial inertia, angular first: `[[A₂₂, A₁₂ᵀ], [A₁₂, A₁₁]]`.
     fn spatial(&self) -> Si {

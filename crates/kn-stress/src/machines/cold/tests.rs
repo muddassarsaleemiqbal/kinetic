@@ -43,9 +43,51 @@ fn eng02_two_full_batteries_start_the_cold_diesel_and_sag_under_the_crank() {
 fn st02_a_half_charged_battery_sags_below_its_rating_and_cannot_start_it() {
     let weak = ColdSettings { charge: 0.5, batteries: 1, ..ColdSettings::default() };
     let (r, started) = start(weak, 22.0);
-    println!("−18 °C, one half charged: {:?}; least {:.2} V", r.phase, r.least_volts);
+    println!("−18 °C, one half charged: {:?}; least {:.2} V, {} clicks", r.phase, r.least_volts, r.clicks);
     assert_eq!(r.phase, Phase::Failed);
     assert!(started.is_none() && r.least_volts < 7.2, "least {} V", r.least_volts);
+}
+
+/// How a crank of `seconds` went: the mean crank speed over it, rad/s; the least battery voltage; and when it started, s
+/// from the key.
+fn cranked(settings: ColdSettings, step: f64, seconds: f64) -> (f64, f64, Option<f64>) {
+    let mut bench = ColdStart::at(settings, step).unwrap();
+    let from = if settings.glow { settings.pre_glow } else { 0.0 };
+    bench.run(from);
+    let (theta, mut started) = (bench.theta, None);
+    while bench.time < from + seconds - 0.5 * step {
+        bench.step();
+        if started.is_none() && bench.phase == Phase::Running {
+            started = Some(bench.time - from);
+        }
+    }
+    ((bench.theta - theta) / seconds, bench.reading().least_volts, started)
+}
+
+/// ENG-07: cold starts at 240 Hz against the same bench at 24 kHz. Two full batteries at −18 °C and at −5 °C start it, and
+/// so do they unglowed at −25 °C; one full one there, or one half charged at −18 °C, only cranks it. Whether it starts is
+/// the same each time; the battery's lowest is within 0.15 V, a start within 10 %, and the speed cranked at, where it does
+/// not start, within 3 %.
+#[test]
+fn eng07_a_cold_start_is_its_fine_reference() {
+    let cold = ColdSettings { pre_glow: 2.0, ..ColdSettings::default() };
+    for (settings, starts) in [
+        (cold, true),
+        (ColdSettings { celsius: -5.0, ..cold }, true),
+        (ColdSettings { celsius: -25.0, glow: false, ..cold }, true),
+        (ColdSettings { celsius: -25.0, glow: false, batteries: 1, ..cold }, false),
+        (ColdSettings { charge: 0.5, batteries: 1, ..cold }, false),
+    ] {
+        let (a, b) = (cranked(settings, 1.0 / 240.0, 2.0), cranked(settings, 1.0 / 24_000.0, 2.0));
+        let at = format!("{:.0} °C, {} at {:.1}", settings.celsius, settings.batteries, settings.charge);
+        println!("{at}: {a:.3?} against {b:.3?}");
+        assert!((a.1 - b.1).abs() < 0.15, "{at}: down to {} V against {}", a.1, b.1);
+        match (a.2, b.2) {
+            (Some(x), Some(y)) if starts => assert!((x / y - 1.0).abs() < 0.1, "{at}: started at {x} s against {y}"),
+            (None, None) if !starts => assert!((a.0 / b.0 - 1.0).abs() < 0.03, "{at}: {} rad/s against {}", a.0, b.0),
+            (x, y) => panic!("{at}: started at {x:?} s against {y:?}"),
+        }
+    }
 }
 
 /// The bench is deterministic: two runs read the same to the bit.

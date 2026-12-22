@@ -17,6 +17,11 @@
 //! filters take the body's own vertical speed and pitch rate and give back the force and moment of the waves it has
 //! made, faded with the added inertia.
 //!
+//! A hull striking the water sets the water it takes up moving, out of its own momentum: `d(m_A v)/dt` as its added
+//! inertia comes in (von Kármán, *The Impact on Seaplane Floats During Landing*, NACA TN 321, 1929), so a light plate
+//! dropped flat all but stops at once. Leaving, it gives up that water with the momentum the water has, and keeps its
+//! own speed.
+//!
 //! The physics gives the added inertia Kirchhoff's whole equations, the Munk moment with them, as for a body the water
 //! closes behind. Under way, the water a transom's section has set moving goes off into the wake instead, and takes
 //! `U a` of momentum a second for each metre a second that section heaves or sways: a drag on the hull's trailing end
@@ -53,6 +58,8 @@ pub struct HullBody {
     pub ends: [End; 2],
     last: Wetted,
     set: AddedInertia,
+    /// The share of its added inertia it carries, unknown until it is first loaded: one put down afloat has not struck.
+    share: Option<f64>,
     heave: Memory,
     pitch: Memory,
 }
@@ -70,6 +77,7 @@ impl HullBody {
             ends: [End::default(); 2],
             last: Wetted::default(),
             set: AddedInertia::NONE,
+            share: None,
             heave: Memory::default(),
             pitch: Memory::default(),
         }
@@ -93,10 +101,11 @@ impl HullBody {
         Self { radiation, ends, ..Self::new(body, shell, added, floating) }
     }
 
-    /// Forgets the waves the hull has made, for a body put somewhere new (§9.2).
+    /// Forgets the waves the hull has made and the water it carried, for a body put somewhere new (§9.2).
     pub fn forget(&mut self) {
         self.heave.clear();
         self.pitch.clear();
+        self.share = None;
     }
 
     /// What the water did at the last step, world axes, the moment about the centre of mass.
@@ -158,7 +167,14 @@ impl HullBody {
         if added != self.set && !world.set_added_inertia(self.body, added) {
             return false;
         }
-        self.set = added;
+        let struck = self.share.map_or(0.0, |before| share - before);
+        if struck > 0.0 {
+            // The still water it newly carries is set moving with it, out of its own momentum.
+            let (push, twist) = self.added.momentum(speed, turn);
+            wetted.force -= pose.rotation * push * (struck / step);
+            wetted.moment -= pose.rotation * twist * (struck / step);
+        }
+        (self.set, self.share) = (added, Some(share));
         apply(world, self.body, pose.position, wetted.force, wetted.moment);
         self.last = wetted;
         true

@@ -1,16 +1,16 @@
-//! IMP-02: a 1500 kg car on two front crush zones into a rigid barrier.
+//! IMP-02 and IMP-08: a car on two front crush zones into a rigid barrier.
 
 use kn_impact::{RateLaw, Tube};
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, MassProperties, Material, Pose, Settings, Shape, World};
-use kn_units::{KilogramsPerCubicMeter, Meters, Pascals};
+use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, Seconds};
 
 use super::{Barrier, Stage, Zone};
 
-/// A square tube of side `side` and wall `wall`, mm, `length` m long, in mild steel of flow stress 297.5 MPa.
-fn stage(side: f64, wall: f64, length: f64) -> Stage {
+/// A square tube of side `side` and wall `wall`, mm, `length` m long, in steel of flow stress `flow`, MPa.
+fn stage((side, wall): (f64, f64), length: f64, flow: f64) -> Stage {
     let tube = Tube::Box { a: Meters::new(side / 1e3), b: Meters::new(side / 1e3), wall: Meters::new(wall / 1e3) };
-    Stage { tube, length: Meters::new(length), flow: Pascals::new(297.5e6) }
+    Stage { tube, length: Meters::new(length), flow: Pascals::new(flow * 1e6) }
 }
 
 /// What a crash gave.
@@ -27,26 +27,34 @@ struct Crash {
     duration: f64,
     /// The greatest deceleration in a step, in g.
     peak: f64,
+    /// How deep its zones stay folded, m.
+    folded: f64,
 }
 
-/// A 4.5 × 1.8 × 1.4 m car of 1500 kg, its two zones at the front corners of its frame, ±0.5 m off its centre line:
-/// each an 80 × 80 × 2 mm crash box 0.4 m long, then a 100 × 100 × 3 mm rail 0.7 m long. It runs at `speed` into a
-/// barrier 50 mm ahead, no gravity, until it stops or two seconds pass.
+/// IMP-02's car of 1500 kg, in steel of flow stress 297.5 MPa: each zone an 80 × 80 × 2 mm crash box 0.4 m long, then a
+/// 100 × 100 × 3 mm rail 0.7 m long, at 240 Hz.
 fn crash(speed: f64) -> Crash {
-    let mut world = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    into_barrier(1500.0, &[stage((80.0, 2.0), 0.4, 297.5), stage((100.0, 3.0), 0.7, 297.5)], speed, 240.0)
+}
+
+/// A 4.5 × 1.8 × 1.4 m car of `mass`, kg, a zone of `stages` at each front corner of its frame, ±0.5 m off its centre
+/// line. It runs at `speed` into a barrier 50 mm ahead, no gravity, stepped at `rate` Hz until it stops or two seconds
+/// pass.
+fn into_barrier(mass: f64, stages: &[Stage], speed: f64, rate: f64) -> Crash {
+    let step = Seconds::new(1.0 / rate);
+    let mut world = World::new(Settings { gravity: DVec3::ZERO, step, ..Settings::default() });
     let size = DVec3::new(4.5, 1.8, 1.4);
     let shape = Shape::cuboid(size);
     let material =
-        Material { density: KilogramsPerCubicMeter::new(1500.0 / (size.x * size.y * size.z)), ..Material::STEEL };
+        Material { density: KilogramsPerCubicMeter::new(mass / (size.x * size.y * size.z)), ..Material::STEEL };
     let mass = MassProperties::of(&shape, &material).mass.value();
     let mut desc = BodyDesc::dynamic(shape, material, Pose::at(DVec3::ZERO));
     desc.velocity = DVec3::X * speed;
     let car = world.add_body(&desc).expect("the car");
     let barrier = Barrier { point: DVec3::X * 2.30, normal: -DVec3::X };
-    let stages = vec![stage(80.0, 2.0, 0.4), stage(100.0, 3.0, 0.7)];
     let mut zones: Vec<Zone> = [0.5, -0.5]
         .iter()
-        .map(|&y| Zone::new(car, DVec3::new(2.25, y, 0.0), stages.clone(), RateLaw::MILD_STEEL))
+        .map(|&y| Zone::new(car, DVec3::new(2.25, y, 0.0), stages.to_vec(), RateLaw::MILD_STEEL))
         .collect();
     let h = world.settings().step.value();
     let (mut touched, mut stopped, mut peak) = (None, None, 0.0_f64);
@@ -81,6 +89,7 @@ fn crash(speed: f64) -> Crash {
         stop: zones.iter().map(|z| z.stop_work).sum(),
         duration: stopped.unwrap_or(f64::INFINITY) - touched.unwrap_or(0.0),
         peak,
+        folded: zones.iter().map(|z| z.crushed).fold(0.0, f64::max),
     }
 }
 
@@ -117,4 +126,22 @@ fn a_crash_past_the_tubes_bottoms_out_and_the_stop_takes_the_rest() {
     assert!(c.stop > 0.0, "never bottomed out: {} {} {} {}", c.crush, c.stop, c.end, c.start);
     let sum = c.crush + c.stop + c.end;
     assert!((sum / c.start - 1.0).abs() < 0.01, "{} + {} + {} against {}", c.crush, c.stop, c.end, c.start);
+}
+
+/// IMP-08: a 1,400 kg car at 10 km/h (5.40 kJ) on two 70 × 70 × 1.8 mm crash boxes 0.2 m long of flow stress 280 MPa. By
+/// hand, each folds at `13.06 σ₀ b^⅓ t^(5/3)` = 40.1 kN, 1.97 times that at 2.78 m/s (Cowper and Symonds at 34 /s), so the
+/// two take the car's energy in 34 mm and somewhat more as it slows: inside Campbell 1974's 15–45 mm. At 240 Hz the
+/// crush is the 2,400 Hz one within 5 %, and the energy closes within 1 % at both.
+#[test]
+fn imp_08_a_low_speed_crush_is_in_campbells_band_at_any_rate() {
+    let run = |rate: f64| {
+        let c = into_barrier(1400.0, &[stage((70.0, 1.8), 0.2, 280.0)], 10.0 / 3.6, rate);
+        println!("{rate} Hz: {:.1} mm, {:.1} g, {:.0} of {:.0} J", c.folded * 1e3, c.peak, c.crush, c.start);
+        assert!((0.015..=0.045).contains(&c.folded), "{rate} Hz: folded {} m", c.folded);
+        assert!(((c.crush + c.stop + c.end) / c.start - 1.0).abs() < 0.01, "{} of {} J", c.crush, c.start);
+        assert!(c.stop.abs() < 1e-6 * c.start, "bottomed out");
+        c.folded
+    };
+    let (coarse, fine) = (run(240.0), run(2_400.0));
+    assert!((coarse / fine - 1.0).abs() < 0.05, "{coarse} m against {fine}");
 }

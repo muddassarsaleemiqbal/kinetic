@@ -85,6 +85,8 @@ Electromagnetic:   τ_e = k_e · Φ(i_f) · i_a
     loop's `L/R` (about 2 ms) is under a step, so the exact ZOH stamp is required and sufficient. In the cold-start
     prototype (2.8 L diesel, 760 CCA battery, 45:1 series starter) cranking speed matched a 24 kHz reference within
     1.5 % and the battery minimum within 0.1 V.
+  - **As built (decision §562):** `kn_net::dc::Solenoid`, two windings on one plunger of a place and a speed, its pull a
+    gapped magnet's; `kn_stress::machines::ColdStart` cranks through it.
 - **Vehicle alternator (`alternator_vehicle`):** Claw-pole synchronous generator feeding a 6-diode rectifier into the
   DC bus (`V_B+`), represented as a single nonlinear DC `Element<f64>` with an internal excitation state `i_f` driven
   by the voltage regulator (`V_reg = 14.4 V` at `25 °C` with `−4 mV/°C/cell` temperature compensation, or LIN-commanded):

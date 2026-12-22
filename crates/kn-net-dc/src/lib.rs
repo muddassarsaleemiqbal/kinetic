@@ -16,6 +16,7 @@ mod motor;
 mod reactive;
 mod relay;
 mod resistor;
+mod solenoid;
 
 pub use alternator::{Alternator, DiodeFault};
 pub use battery::Battery;
@@ -29,6 +30,7 @@ pub use motor::DcMotor;
 pub use reactive::{Capacitor, Inductor};
 pub use relay::Relay;
 pub use resistor::{Resistor, Switch};
+pub use solenoid::{Solenoid, SolenoidSpec};
 
 #[cfg(test)]
 mod tests;

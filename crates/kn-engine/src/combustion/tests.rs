@@ -96,3 +96,76 @@ fn delays_have_their_published_scales() {
     let r = end_gas_delay(50e5, 850.0, 98.0) / end_gas_delay(50e5, 850.0, 87.0);
     assert!((r - (98.0f64 / 87.0).powf(3.402)).abs() < 1e-9 && (r - 1.50).abs() < 0.01, "{r}");
 }
+
+/// The gross work, J, of the cycle of [`run`] and its peak pressure, Pa, by a crank-angle model of its own: the first law
+/// `m c_v(T) dT = dQ − h A (T − T_w) dt − p dV` at a tenth of a degree by the midpoint rule, its burn, its delay and
+/// Woschni's heat transfer from the same published laws and nothing else shared.
+fn by_angle(
+    g: &Geometry,
+    (soi, duration): (f64, f64),
+    heat: f64,
+    env: &Surroundings,
+    (p0, t0): (f64, f64),
+) -> (f64, f64) {
+    let (ivc, evo) = (-150f64.to_radians(), 140f64.to_radians());
+    let (v0, n) = (g.volume(ivc), 2_900_u32);
+    let m = p0 * v0 / (gas::R * t0);
+    let step = (evo - ivc) / f64::from(n);
+    let (mut t, mut work, mut most) = (t0, 0.0, p0);
+    let (mut delay, mut start): (f64, Option<f64>) = (0.0, None);
+    // Wiebe's law with a = 5 and m = 1.
+    let burned =
+        |x: f64, start: Option<f64>| start.map_or(0.0, |s| 1.0 - (-5.0 * ((x - s) / duration).max(0.0).powi(2)).exp());
+    for k in 0..n {
+        let x = ivc + f64::from(k) * step;
+        let dt = step / env.omega;
+        let slope = |x: f64, t: f64, burning: bool| {
+            let (v, p) = (g.volume(x), m * gas::R * t / g.volume(x));
+            let motored = p0 * (v0 / v).powf(1.35);
+            let c2 = if burning { 3.24e-3 * env.swept * t0 / (p0 * v0) } else { 0.0 };
+            let w = 2.28 * env.piston_speed + c2 * (p - motored);
+            let h = env.woschni * (1e-3 * p * w).powf(0.8) * t.powf(-0.55);
+            let dv = (g.volume(x + 1e-6) - g.volume(x - 1e-6)) / 2e-6;
+            (-h * g.wall_area(x) * (t - env.wall) / env.omega - p * dv, p * dv)
+        };
+        if start.is_none() && x >= soi {
+            delay += dt / diesel_delay(m * gas::R * t / g.volume(x), t - 15.0);
+            start = (delay >= 1.0).then_some(x + step);
+        }
+        let burning = start.is_some();
+        let fire = heat * (burned(x + step, start) - burned(x, start));
+        let half = t + 0.5 * (step * slope(x, t, burning).0 + fire) / (m * gas::cv(t));
+        let (rate, push) = slope(x + 0.5 * step, half, burning);
+        t += (step * rate + fire) / (m * gas::cv(half));
+        work += step * push;
+        most = most.max(m * gas::R * t / g.volume(x + step));
+    }
+    (work, most)
+}
+
+/// ENG-09: the event's cycle, 64 graded steps, against that crank-angle model, for a warm boosted diesel at 1,000, 2,000
+/// and 3,000 rpm, part and full load: gross indicated work within 2 % and peak pressure within 3 %. What an event costs
+/// is printed.
+#[test]
+fn eng_09_the_events_cycle_does_the_crank_angle_models_work() {
+    let g = four();
+    for (rpm, fuel) in [(1_000.0, 0.10e-3), (2_000.0, 0.05e-3), (2_000.0, 0.15e-3), (3_000.0, 0.12e-3)] {
+        let e = env(&g, rpm, true, 0.0);
+        let (soi, duration) = (-8f64.to_radians(), 50f64.to_radians());
+        let burn = Burn::Diesel { soi, duration, aid: 0.0, cooling: 15.0 };
+        let clock = std::time::Instant::now();
+        let (c, _) = run(&g, burn, fuel, &e, 2.6e5, 330.0);
+        let cost = clock.elapsed();
+        let (work, most) = by_angle(&g, (soi, duration), fuel * 42.6e6 * 0.985, &e, (2.6e5, 330.0));
+        println!(
+            "{rpm} rpm, {:.0} mg: {:.2} bar against {:.2}, peak {:.1} against {:.1}; {cost:?}",
+            1e6 * fuel,
+            c.work / g.swept() / 1e5,
+            work / g.swept() / 1e5,
+            c.p_max / 1e5,
+            most / 1e5
+        );
+        assert!((c.work / work - 1.0).abs() < 0.02, "{} J against {work}", c.work);
+        assert!((c.p_max / most - 1.0).abs() < 0.03, "{} Pa against {most}", c.p_max);
+    }
+}

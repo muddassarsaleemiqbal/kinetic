@@ -88,14 +88,25 @@ impl Car {
         Some(Self { world, frame, vehicle, tyres, reduced: None })
     }
 
-    /// One step on `road`, `torque` N·m driving each wheel ahead. False where a tyre's row could not be set.
+    /// One step on `road`, `torque` N·m driving each wheel ahead, or its brake pressed for that much where it is negative:
+    /// a brake slows a wheel and then holds it. False where a tyre's row could not be set.
     pub fn step(&mut self, road: &impl Road, torque: f64) -> bool {
         for &Wheel { hub, .. } in &self.vehicle.wheels {
-            let drive =
-                Drive::Torque { torque: NewtonMeters::new(-torque), damping: NewtonMeterSecondsPerRadian::new(0.0) };
+            let drive = Drive::Torque {
+                torque: NewtonMeters::new(-torque.max(0.0)),
+                damping: NewtonMeterSecondsPerRadian::new(0.0),
+            };
             self.world.set_joint_drive(hub, drive);
         }
+        self.brakes(torque);
         self.go(road)
+    }
+
+    /// Its brakes pressed for what of `torque` N·m a wheel is negative.
+    pub(super) fn brakes(&mut self, torque: f64) {
+        for t in &mut self.tyres {
+            t.set_brake(NewtonMeters::new((-torque).max(0.0)));
+        }
     }
 
     /// One step on `road` with its wheels driven as they are. False where a tyre's row could not be set.

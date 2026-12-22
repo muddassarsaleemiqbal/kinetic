@@ -384,7 +384,9 @@ impl kn_net_core::Element<f64> for Fussy {
 
 /// Short steps have a budget (the round 10a review, finding 6): a part that fails at every step longer than a
 /// 2,048th of the whole would take some 4,000 Newton solves alternating between failing and succeeding at the
-/// shortest, a stalled frame; it gives up within its budget and the step is reported unconverged.
+/// shortest, a stalled frame; it gives up within its budget and the step is reported unconverged. LV-11's cap: stepped at
+/// 60 Hz, as at LOD1, a frame of it costs its solve and its commit at most a whole step's hundred iterations and 64 short
+/// steps' thirty each, and none ever converges.
 #[test]
 fn a_part_that_folds_at_every_step_gives_up_within_its_budget() {
     let mut net = Network::<f64>::default();
@@ -395,6 +397,11 @@ fn a_part_that_folds_at_every_step_gives_up_within_its_budget() {
     assert!(!report.converged, "a part that converged only at the shortest step was reported converged");
     assert!(report.gave_up > 0, "its short steps did not give up");
     assert!(report.substeps <= 64, "{} short steps", report.substeps);
+    for _ in 0..10 {
+        let frame = net.step(Seconds::new(1.0 / 60.0)).unwrap();
+        assert!(!frame.converged && frame.gave_up > 0, "reported converged");
+        assert!(frame.iterations <= 2 * (100 + 64 * 30), "{} iterations in a frame", frame.iterations);
+    }
 }
 
 /// A 400 V battery (200 lead-acid cells, 1 mΩ) through a closed switch (1 mΩ) into a 1 kΩ load: every ampere the

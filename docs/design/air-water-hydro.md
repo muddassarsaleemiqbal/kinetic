@@ -332,6 +332,9 @@ upright shell, each section's beam, draft and area sliced from its triangles and
 sway, pitch, yaw and their couplings, with surge, roll and sway–roll left at nothing. `HullBody::estimated` sets it.
 HYDW-03's box gets 11 484 kg against the 12 t typed in, and bobs at its own period within 3 %.
 
+*As built (decision §562):* as a hull goes under, the water its added inertia newly stands for is set moving out of the
+hull's own momentum (von Kármán 1929), so a light plate dropped flat stops at the surface (HYDW-11).
+
 *As built (plan 1.23, part 15, `decisions.md` §316):* `kn-hydro::radiation` takes each section's heave damping from its
 waves' energy flux with Jensen, Mansour and Olsen's closed-form wave amplitude, sums it over the stations for heave and
 pitch, and fits each curve's filter by its area (Ogilvie's `K(0)`) and its peak. `HullBody::estimated` steps both

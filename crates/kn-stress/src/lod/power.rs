@@ -49,10 +49,14 @@ const CLOSES: f64 = 0.4;
 const KEEPS: f64 = 1.5;
 /// The hand on the gear lever, N at the fork.
 const HAND: f64 = 1_000.0;
-/// The crank's least speed with the clutch in, rad/s, what it idles at with it out, and the rack a rad/s below asks.
+/// The crank's least speed with the clutch in, rad/s, what it idles at with it out, what it is brought to for pulling away,
+/// and the rack a rad/s below asks.
 const STALLS: f64 = 70.0;
 const IDLES: f64 = 85.0;
+const LAUNCHES: f64 = 150.0;
 const GOVERNS: f64 = 0.01;
+/// Over how many rad/s above its idle the clutch is let in as fast as it may be.
+const FEELS: f64 = 15.0;
 
 /// Where a change of gear stands.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -61,7 +65,7 @@ enum Change {
     None(f64),
     /// The clutch out, the box finding its gear.
     Out,
-    /// The clutch coming in, for so many seconds.
+    /// The clutch coming in, so much of it, 0 to 1.
     In(f64),
 }
 
@@ -86,10 +90,9 @@ pub struct Power {
 /// The car's driveline: its shafts and what joins them.
 struct Line {
     parts: Driveline,
-    /// The crank, the shaft on the centre differential and the four wheels'.
+    /// The crank and the shaft on the centre differential.
     crank: Shaft,
     centre: Shaft,
-    wheels: [Shaft; 4],
     clutch: Handle<Clutch>,
     gears: Handle<SynchroBox>,
 }
@@ -108,7 +111,7 @@ impl Line {
             let d = Differential::new(&mut line, carrier, sides, Bias::Open);
             line.add(d);
         }
-        Self { parts: line, crank, centre, wheels: [fl, fr, rl, rr], clutch, gears }
+        Self { parts: line, crank, centre, clutch, gears }
     }
 }
 
@@ -171,7 +174,7 @@ impl Power {
     /// The fuel left and its coolant's temperature, for the car's books ([`kn_lod_systems::StatWorld::keep`]).
     #[must_use]
     pub fn left(&self) -> (Kilograms, Kelvin) {
-        (Kilograms::new(self.fuel.0 - (self.run.engine.books.fuel - self.fuel.1)), self.coolant)
+        (Kilograms::new((self.fuel.0 - (self.run.engine.books.fuel - self.fuel.1)).max(0.0)), self.coolant)
     }
 
     /// The gear it is in, from 0, and whether the clutch is all in.
@@ -228,13 +231,30 @@ impl Power {
                 }
             }
             Change::Out => {
-                if self.line.parts.get(self.line.gears).is_some_and(|b| b.state() == Synchro::Engaged(self.gear)) {
+                // Standing with no wish to go, or slowing past what the gear can be let in at, its foot stays down.
+                let goes = drawn.torque.value() > 0.0 || centre * ratio > STALLS;
+                if wanted != self.gear {
+                    self.gear = wanted;
+                    if let Some(b) = self.line.parts.get_mut(self.line.gears) {
+                        b.select(Some(wanted), Newtons::new(HAND));
+                    }
+                }
+                let gears = self.line.parts.get(self.line.gears);
+                if goes && gears.is_some_and(|b| b.state() == Synchro::Engaged(self.gear)) {
                     self.change = Change::In(0.0);
                 }
             }
-            Change::In(spent) => {
-                let share = (spent / CLOSES).min(1.0);
-                self.change = if share < 1.0 { Change::In(spent + h) } else { Change::None(0.0) };
+            Change::In(share) => {
+                // Let in as the engine takes it up, and eased out again where that would stall it.
+                let feels = ((crank - IDLES) / FEELS).clamp(-1.0, 1.0);
+                let feels = if centre * ratio > IDLES + FEELS { 1.0 } else { feels };
+                self.change = if share >= 1.0 {
+                    Change::None(0.0)
+                } else if share <= 0.0 && feels < 0.0 {
+                    Change::Out
+                } else {
+                    Change::In((share + feels * h / CLOSES).clamp(0.0, 1.0))
+                };
                 if let Some(c) = self.line.parts.get_mut(self.line.clutch) {
                     c.set_clamp(full(c) * share);
                 }
@@ -244,20 +264,21 @@ impl Power {
             let asked = drawn.engine.value() * drawn.ratio / ratio;
             (self.run.rack + TRIM * (asked - self.heard) * h).clamp(0.0, 1.0)
         } else {
-            (GOVERNS * ((centre * ratio).max(IDLES) - crank)).clamp(0.0, 1.0)
+            let least = if drawn.torque.value() > 0.0 { LAUNCHES } else { IDLES };
+            (GOVERNS * ((centre * ratio).max(least) - crank)).clamp(0.0, 1.0)
         };
+        // Its pump draws nothing from an empty tank, whatever the rack.
+        if self.left().0.value() <= 0.0 {
+            self.run.rack = 0.0;
+        }
     }
 
-    /// The torques on its shafts for the coming step: the engine's `(torque, damping)`, the alternator's, its gears' loss
-    /// and its brakes.
+    /// The torques on its shafts for the coming step: the engine's `(torque, damping)`, the alternator's and its gears' loss.
     fn turned(&mut self, kind: &Archetype, drawn: &Drawn, (torque, damping): (f64, f64)) {
         let ratio = kind.gears.get(self.gear).copied().unwrap_or(1.0);
         self.line.parts.apply(self.line.crank, drawn.alternator.value() - torque, damping);
         let through = if matches!(self.change, Change::None(_)) { self.heard - drawn.alternator.value() } else { 0.0 };
         self.line.parts.apply(self.line.centre, (1.0 - kind.efficiency) * through.max(0.0) * ratio, 0.0);
-        for w in self.line.wheels {
-            self.line.parts.apply(w, -0.25 * drawn.torque.value().min(0.0), 0.0);
-        }
     }
 }
 
@@ -299,6 +320,10 @@ impl Car {
             power.coolant = kind.warmed(power.coolant, Watts::new(out.q_coolant), air, Seconds::new(h));
         }
         power.turned(kind, drawn, (out.torque, out.damping));
+        // Its driver presses the brakes for what its engine, dragged round, does not hold back of itself.
+        let ratio = kind.gears.get(power.gear).copied().unwrap_or(1.0);
+        let dragged = if matches!(power.change, Change::None(_)) { power.heard.min(0.0) * ratio } else { 0.0 };
+        self.brakes(0.25 * (drawn.torque.value() - dragged));
         power.link.before(&mut self.world, &mut power.line.parts);
         let fine = self.go(road);
         power.link.after(&self.world, &mut power.line.parts);

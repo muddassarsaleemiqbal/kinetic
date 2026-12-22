@@ -4,7 +4,9 @@
 use kn_math::Complex;
 use kn_units::{Amps, Farads, Henries, Ohms, RadiansPerSecond, Seconds, Volts, Watts};
 
-use crate::{Breaker, CapacitorStar, Fault, FaultKind, InsulationMonitor, Line, Load, ResidualCurrentDevice, Source};
+use crate::{
+    Breaker, CapacitorStar, Fault, FaultKind, InsulationMonitor, Line, Load, ResidualCurrentDevice, Source, Touch,
+};
 use kn_net_core::{Domain, Handle, Network, Node};
 use kn_net_protection::{Curve, Residual};
 
@@ -165,4 +167,44 @@ fn ac_12_c_it_first_fault_alarms_and_second_trips() {
     let i = net.get(second).unwrap().currents()[0].value();
     assert!(close(i, 400.0 / 0.80, 0.01), "{i} A on the second fault");
     assert!(!net.get(mcb).unwrap().closed(), "the second fault left the breaker closed");
+}
+
+/// PER-22: a hand on a live 230 V part of a TN-S circuit behind a 30 mA residual-current device, feet on earth. IEC 60479-1
+/// by hand: on a bare wet floor, dry skin at 230 V is 0.8 (1,225 − 5 × 275 / 175) = 974 Ω, 236 mA; wet, 500 Ω, 460 mA. Both
+/// are past 5 `IΔn`, and the device opens by its law, once 20 ms have passed, inside IEC 61008-1's 40 ms. In shoes on a dry
+/// floor of 5 kΩ, 33.8 mA (the body's share 61 V, at 1,820 Ω) still opens it. In boots of 20 kΩ, 10.2 mA (26 V, at 2,580 Ω)
+/// is under its 22.5 mA: it holds for as long as they hang on. 1.2 %.
+#[test]
+fn per_22_a_touch_trips_a_real_residual_current_device() {
+    let dt = Seconds::new(1.0 / 240.0);
+    for (floor, wet, want, trips) in
+        [(0.0, 0.0, 0.236, true), (0.0, 1.0, 0.460, true), (5e3, 0.0, 0.0338, true), (20e3, 0.0, 0.0102, false)]
+    {
+        let mut net = Network::<Complex>::default();
+        let phases = supply(&mut net, Node::REFERENCE);
+        let after = [net.node(Domain::Electric), net.node(Domain::Electric)];
+        let line = [phases[0], Node::REFERENCE];
+        let law = Residual::general(Amps::new(0.030));
+        let rcd = net.add(ResidualCurrentDevice::new(&line, &after, law));
+        // A 2 kW heater beside them, from the phase to the neutral past the device.
+        resistor(&mut net, after[0], after[1], U0 * U0 / 2e3);
+        let person = net.add(Touch::new([after[0], Node::REFERENCE], Ohms::new(floor)));
+        net.get_mut(person).unwrap().wet = wet;
+        for _ in 0..24 {
+            net.step(dt).unwrap();
+        }
+        assert!(net.get(rcd).unwrap().residual().value() < 1e-6 && net.get(person).unwrap().current().value() == 0.0);
+        net.get_mut(person).unwrap().touching = true;
+        assert!(net.step(dt).unwrap().converged);
+        let (through, seen) = (net.get(person).unwrap().current(), net.get(rcd).unwrap().residual());
+        assert!(close(through.value(), want, 0.012), "{through} through {floor} Ω of floor, not {want}");
+        assert!(close(seen.value(), through.value(), 1e-4), "the device reads {seen} of {through}");
+        let opened = time_to_open(&mut net, dt, |n| !n.get(rcd).unwrap().closed()).map(|t| t + dt.value());
+        assert_eq!(opened.is_some(), trips, "{through} through its core");
+        if let Some(t) = opened {
+            assert!(t >= 0.02 && t < 0.02 + dt.value() + 1e-9, "opened after {t} s, not its law's 20 ms");
+            net.step(dt).unwrap();
+            assert!(net.get(person).unwrap().current().value() < 1e-6, "still shocked");
+        }
+    }
 }

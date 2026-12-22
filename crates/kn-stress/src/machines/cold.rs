@@ -1,6 +1,6 @@
 //! Bench 1's cold start (`machines.md` §6.2; ENG-02, EM-01, ST-02 together): MECH-05's 4.5 L diesel, cold-soaked, on
 //! a shaft with its starter through the ring gear; the starter a series DC machine on a DC network fed by a lead-acid
-//! battery through the Norton handoff; the engine breathing the air `kn-atmo` gives at its intake. The glow plugs
+//! battery through the Norton handoff, by the key and its solenoid's contacts, which let go when the battery sags; the engine breathing the air `kn-atmo` gives at its intake. The glow plugs
 //! draw from the same battery before and during the crank, so the battery's sag is the starter's and the plugs' load.
 //!
 //! Each step, in the five-phase order (machines.md §2.2): the battery stamps its Thevenin line; the network solves at
@@ -15,7 +15,7 @@ use kn_couple_machines::{IntakeAir, IntakeMouth, PackLink, intake_air};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
 use kn_math::DVec3;
-use kn_net::dc::{DcMachine, Resistor, Switch};
+use kn_net::dc::{DcMachine, Resistor, Solenoid, SolenoidSpec, Switch};
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
 use kn_storage::pack::Pack;
 use kn_units::{DeltaKelvin, Meters, MetersPerSecond, Ohms, Pascals, Radians, RadiansPerSecond, Seconds};
@@ -91,6 +91,8 @@ pub struct ColdReading {
     pub phase: Phase,
     /// The rack, 0 to 1.
     pub rack: f64,
+    /// How often the starter's solenoid has clicked.
+    pub clicks: u32,
 }
 
 /// The cold-start bench.
@@ -99,7 +101,9 @@ pub struct ColdStart {
     engine: Engine,
     packs: Vec<(Pack, PackLink)>,
     net: Network<f64>,
-    solenoid: Handle<Switch>,
+    key: Handle<Switch>,
+    solenoid: Handle<Solenoid>,
+    step: f64,
     glow: Handle<Switch>,
     starter: Handle<DcMachine>,
     air: Air<'static>,
@@ -136,6 +140,11 @@ impl ColdStart {
     /// The bench, everything soaked at `settings.celsius`. `None` if the engine or the battery cannot be built.
     #[must_use]
     pub fn new(settings: ColdSettings) -> Option<Self> {
+        Self::at(settings, DT)
+    }
+
+    /// The bench stepping `step` seconds, for a finer reference of itself.
+    pub(super) fn at(settings: ColdSettings, step: f64) -> Option<Self> {
         let air = day(settings.celsius);
         let mouth = IntakeMouth::still(DVec3::new(0.0, 1.5, 0.0), DVec3::Y, Meters::ZERO);
         let sampled = intake_air(&air, &mouth, Seconds::ZERO);
@@ -159,7 +168,9 @@ impl ColdStart {
             }
             packs.push((pack, PackLink::new(&mut net, battery, Node::REFERENCE)));
         }
-        let solenoid = net.add(Switch::new(battery, motor));
+        let turned = net.node(Domain::Electric);
+        let key = net.add(Switch::new(battery, turned));
+        let solenoid = net.add(Solenoid::new([battery, turned, motor, Node::REFERENCE], SolenoidSpec::heavy()));
         let starter = net.add(starter(motor));
         let glow = net.add(Switch::new(battery, plugs));
         net.add(Resistor::new(plugs, Node::REFERENCE, Ohms::new(GLOW_PLUGS)));
@@ -175,13 +186,16 @@ impl ColdStart {
             intake: t,
             phase,
             rack: 0.0,
+            clicks: 0,
         };
         Some(Self {
             settings,
             engine,
             packs,
             net,
+            key,
             solenoid,
+            step,
             glow,
             starter,
             air,
@@ -230,13 +244,14 @@ impl ColdStart {
 
     /// One 240 Hz step.
     pub fn step(&mut self) {
-        let dt = Seconds::new(DT);
+        let h = self.step;
+        let dt = Seconds::new(h);
         if self.phase == Phase::Glowing && self.time >= self.crank_from {
             self.phase = Phase::Cranking;
         }
         let engaged = self.engaged();
         let glowing = self.settings.glow && matches!(self.phase, Phase::Glowing | Phase::Cranking);
-        if let Some(s) = self.net.get_mut(self.solenoid) {
+        if let Some(s) = self.net.get_mut(self.key) {
             s.closed = engaged;
         }
         if let Some(s) = self.net.get_mut(self.glow) {
@@ -255,7 +270,7 @@ impl ColdStart {
             _ => (0.0, 0.0),
         };
         let air: IntakeAir = intake_air(&self.air, &self.mouth, Seconds::new(self.time));
-        let mut inputs = Inputs::warm(self.theta, self.omega, DT, 0.0);
+        let mut inputs = Inputs::warm(self.theta, self.omega, h, 0.0);
         air.apply(&mut inputs);
         let soak = self.settings.celsius + 273.15;
         let jacket = self.settings.jacket.map_or(soak, |c| c + 273.15);
@@ -264,7 +279,7 @@ impl ColdStart {
         let out = self.engine.step(&inputs);
         let j = self.engine.spec.inertia + if engaged { n * n * STARTER_INERTIA } else { 0.0 };
         let w0 = self.omega;
-        let mut w1 = (j * w0 + DT * (out.torque + tau)) / (j + DT * (out.damping + damping));
+        let mut w1 = (j * w0 + h * (out.torque + tau)) / (j + h * (out.damping + damping));
         // The hold at or through rest (`kn-engine`'s rig): breakaway friction holds the gas, inertia and starter torque.
         if (w0 * w1 <= 0.0 || w1.abs() < 0.05) && w1.abs() < 1.0 && (out.gas + out.inertia + tau).abs() <= out.hold {
             w1 = 0.0;
@@ -273,7 +288,7 @@ impl ColdStart {
             w1 = 0.0;
         }
         self.omega = w1;
-        self.theta += w1 * DT;
+        self.theta += w1 * h;
         self.move_starter(n * self.theta, n * self.omega);
         if solved {
             self.net.commit();
@@ -283,7 +298,7 @@ impl ColdStart {
             let b = link.after(&self.net, pack, dt);
             (volts, amps) = (b.voltage.value(), amps + b.current.value());
         }
-        self.time += DT;
+        self.time += h;
         if engaged {
             if self.omega > RELEASE {
                 self.phase = Phase::Running;
@@ -305,6 +320,7 @@ impl ColdStart {
         r.intake = air.temperature.value();
         r.phase = self.phase;
         r.rack = self.engine.rack;
+        r.clicks = self.net.get(self.solenoid).map_or(0, Solenoid::clicks);
     }
 
     fn move_starter(&mut self, angle: f64, rate: f64) {
@@ -315,7 +331,7 @@ impl ColdStart {
     /// Runs `seconds` more.
     pub fn run(&mut self, seconds: f64) {
         let end = self.time + seconds;
-        while self.time < end - 0.5 * DT {
+        while self.time < end - 0.5 * self.step {
             self.step();
         }
     }

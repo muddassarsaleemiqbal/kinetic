@@ -125,13 +125,18 @@ struct Launch {
 
 /// Builds the launch; `rowed` puts the clutch as a bounded row, otherwise it is left for an explicit torque.
 fn launch(rowed: bool) -> Launch {
-    let mut rig = Rig::new();
+    // A droop governor's line, 400 N·m at 120 rad/s falling to none at 200 rad/s (1,900 rpm).
+    launch_at(1.0 / 240.0, (1000.0, 5.0), rowed)
+}
+
+/// [`launch`] stepping `step` seconds, its engine giving `torque` less `droop` of its speed.
+fn launch_at(step: f64, (torque, droop): (f64, f64), rowed: bool) -> Launch {
+    let mut rig = Rig::at(step);
     let engine = rig.shaft(0.25, 120.0);
     let input = rig.shaft(0.03, 0.0);
     let axle = rig.shaft(0.1, 0.0);
     let wheel = rig.shaft(318.0, 0.0);
-    // Engine: a droop governor's line, 400 N·m at 120 rad/s falling to none at 200 rad/s (1,900 rpm).
-    rig.line.apply(engine, 1000.0, 5.0);
+    rig.line.apply(engine, torque, droop);
     rig.line.apply(wheel, 0.0, 5.0);
     rig.line.couple(&[(input, 1.0), (axle, -14.8)]);
     let half_shaft = TorsionSpec {
@@ -207,4 +212,114 @@ fn an_explicit_clutch_chatters_on_the_same_launch() {
         last = now;
     }
     assert!(flips > 50, "explicit friction flipped its slip only {flips} times");
+}
+
+/// Runs the pedal launch at `rate` steps a second: when the clutch locks, its stick/slip flips, and when the half-shaft's
+/// two ends pass each other's speed after that, s.
+fn shuffled(rate: u32) -> (f64, u64, Vec<f64>) {
+    let h = 1.0 / f64::from(rate);
+    let mut l = launch_at(h, (250.0, 0.2), true);
+    let c = l.clutch.unwrap();
+    let (mut locked, mut met, mut last) = (None, Vec::new(), 0.0_f64);
+    for k in 1..=3 * rate {
+        let t = f64::from(k) * h;
+        let clutch = l.rig.line.get_mut(c).unwrap();
+        let clamp = clutch.clamp_for(NewtonMeters::new(pedal(t)));
+        clutch.set_clamp(clamp);
+        l.rig.step();
+        let winding = l.rig.rate(l.input) / 14.8 - l.rig.rate(l.wheel);
+        if locked.is_none() && l.rig.line.get(c).unwrap().sticking() {
+            locked = Some(t);
+        } else if locked.is_some_and(|at| t > at + 2.0 * h) && winding * last < 0.0 {
+            met.push(t - h * winding / (winding - last));
+        }
+        last = winding;
+    }
+    (locked.unwrap(), l.rig.line.get(c).unwrap().flips(), met)
+}
+
+/// DT-11: the 1 s pedal launch in first gear on an engine at a steady throttle, its half-shaft compliant and lashed. At 240 Hz the clutch locks within
+/// 5 ms of the same model at 2.4 kHz, neither flips again after, and the vehicle then shuffles on its half-shaft at the
+/// same frequency, from the half-swings between the shaft's ends passing each other's speed, within 5 %.
+#[test]
+fn dt_11_a_launch_shuffles_as_its_fine_reference() {
+    let (coarse, fine) = (shuffled(240), shuffled(2_400));
+    let frequency = |met: &[f64]| {
+        let n = met.len().min(4);
+        f64::from(u32::try_from(n - 1).unwrap()) / (2.0 * (met[n - 1] - met[0]))
+    };
+    let (a, b) = (frequency(&coarse.2), frequency(&fine.2));
+    println!("locked at {:.4} s, reference {:.4}; shuffles at {a:.3} Hz, reference {b:.3}", coarse.0, fine.0);
+    println!("{:.3?} against {:.3?}", coarse.2, fine.2);
+    assert_eq!((coarse.1, fine.1), (1, 1), "flips after lock-up");
+    assert!((coarse.0 - fine.0).abs() < 5e-3, "locked at {} s against {}", coarse.0, fine.0);
+    assert!((a / b - 1.0).abs() < 0.05, "{a} Hz against {b}");
+}
+
+/// A clutch creeping a vehicle up a grade at `rate` steps a second: an engine held near 1.5 rad/s of slip over the input
+/// its half-shaft (4 kN·m/rad) and first gear (14.8:1) hold still, the plates clamped to carry the grade on a falling
+/// friction curve. The half-shaft's twist, rad, each step of its last 4 s of 6.
+fn creeping(rate: u32) -> Vec<f64> {
+    let h = 1.0 / f64::from(rate);
+    let mut rig = Rig::at(h);
+    let (engine, input) = (rig.shaft(1e4, 1.5), rig.shaft(0.03, 0.0));
+    let (axle, wheel) = (rig.shaft(0.1, 0.0), rig.shaft(1e6, 0.0));
+    rig.line.couple(&[(input, 1.0), (axle, -14.8)]);
+    let spec = TorsionSpec {
+        stiffness: Some(NewtonMetersPerRadian::new(4_000.0)),
+        damping: NewtonMeterSecondsPerRadian::new(4.0),
+        lash: Radians::new(0.0),
+    };
+    let shaft = Torsion::new(&mut rig.line, (axle, 1.0), (wheel, -1.0), spec);
+    let shaft = rig.line.add(shaft);
+    let mut c = Clutch::new(&mut rig.line, engine, Some(input), disc(Stribeck::organic(0.45, 0.35), 0.03));
+    c.set_clamp(c.clamp_for(NewtonMeters::new(120.0)));
+    rig.line.add(c);
+    let mut twist = Vec::new();
+    for k in 0..6 * rate {
+        rig.step();
+        if k >= 2 * rate {
+            twist.push(rig.line.get(shaft).unwrap().twist().value());
+        }
+    }
+    twist
+}
+
+/// DT-10: that creeping clutch judders, its friction falling as it slips faster. Its stick-slip frequency, from the
+/// twist's crossings of its mean, is that of the same model at 24 kHz within 10 %; the amplitude at 240 Hz is reported.
+#[test]
+fn dt_10_a_creeping_clutch_judders_at_its_fine_references_frequency() {
+    let judder = |rate: u32| {
+        let twist = creeping(rate);
+        let mean = twist.iter().sum::<f64>() / f64::from(u32::try_from(twist.len()).unwrap());
+        let (low, high) = twist.iter().fold((f64::MAX, f64::MIN), |(l, h), x| (l.min(*x), h.max(*x)));
+        let up: Vec<_> = (1..twist.len()).filter(|&k| twist[k - 1] < mean && twist[k] >= mean).collect();
+        let turns = f64::from(u32::try_from(up.len() - 1).unwrap());
+        let span = f64::from(u32::try_from(up[up.len() - 1] - up[0]).unwrap()) / f64::from(rate);
+        (turns / span, 1e3 * (high - low))
+    };
+    let (coarse, fine) = (judder(240), judder(24_000));
+    println!("judders at {:.3} Hz, {:.1} mrad; reference {:.3} Hz, {:.1} mrad", coarse.0, coarse.1, fine.0, fine.1);
+    assert!((coarse.0 / fine.0 - 1.0).abs() < 0.10, "{} Hz against {}", coarse.0, fine.0);
+}
+
+/// DT-08: a driveline's shafts at a pickup's 130 km/h in top gear (2,700 rpm at the engine, its propeller shaft and
+/// half-shafts with it) and a genset's crank at 1,500 rpm, each stepped with the world's own substeps: no shaft splits
+/// the step.
+#[test]
+fn dt_08_no_shaft_splits_the_step() {
+    let mut rig = Rig::new();
+    let engine = 2_700.0 * core::f64::consts::PI / 30.0;
+    let wheel = 130.0 / 3.6 / 0.37;
+    let shafts = [(0.25, engine), (0.03, engine), (0.05, 3.73 * wheel), (1.5, wheel), (1.5, wheel), (12.0, 157.08)];
+    for (inertia, rate) in shafts {
+        rig.shaft(inertia, rate);
+    }
+    let mut still = Rig::new();
+    still.shaft(1.0, 0.0);
+    for _ in 0..24 {
+        rig.step();
+        still.step();
+        assert_eq!(rig.substeps(), still.substeps(), "a shaft split the step");
+    }
 }

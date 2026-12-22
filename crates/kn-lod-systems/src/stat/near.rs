@@ -57,8 +57,14 @@ impl StatWorld {
         let h = seconds(now - a.last);
         let (kind, around) = (self.kind(&a)?, self.around(k)?);
         let asked = asks(&a, kind, around, self.ahead(k), h);
+        // Standing with no wish to go on, its driver keeps the brakes pressed, on a hill too.
+        let torque = if a.speed.value() == 0.0 && asked.force <= 0.0 {
+            -kind.weighs(a.fuel) * kind.braking.value() * kind.radius.value()
+        } else {
+            asked.at_wheels(kind)
+        };
         let drawn = Drawn {
-            torque: NewtonMeters::new(asked.at_wheels(kind)),
+            torque: NewtonMeters::new(torque),
             push: Newtons::new(asked.force),
             drag: Newtons::new(asked.drag),
             engine: NewtonMeters::new(asked.at_crank()),
