@@ -128,6 +128,12 @@ impl World {
         self.patches.get(PatchKey::of(cell)).map_or(0.0, |p| f64::from(p.flood_mm(cell)) * 1e-3)
     }
 
+    /// How far up from `cell` a bank beside it is soaked through by the open water that stands there, or has left the ground full, m.
+    #[must_use]
+    pub fn soaked(&self, cell: CellPos) -> f64 {
+        self.patches.get(PatchKey::of(cell)).map_or(0.0, |p| f64::from(p.soaked_mm(cell)) * 1e-3)
+    }
+
     /// Lays open water `mm` deep on each cell of the made patch `key`, row by row, none over all of it for an empty
     /// `depths`: what it covers fills with water, and the faces about whatever it has newly covered or left, or whose
     /// depth it has changed by a tenth of a metre, are checked for caving.
@@ -147,6 +153,7 @@ impl World {
                     && let Some((_, frost)) = patch.moisture_frost(cell)
                 {
                     patch.set_moisture_frost(cell, u8::MAX, frost);
+                    patch.soak(cell, now.max(patch.soaked_mm(cell)));
                 }
                 if (was == 0) != (now == 0) || was / 100 != now / 100 {
                     moved.push(cell);

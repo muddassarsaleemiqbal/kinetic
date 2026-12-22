@@ -48,6 +48,9 @@ pub struct FinePatch {
     /// state, laid every second, so not in a region's delta.
     #[serde(skip)]
     pub(crate) flood_mm: Vec<u16>,
+    /// The deepest open water that stood over each cell since the ground there was last short of full, in millimetres: what the banks beside
+    /// it are soaked up to. Empty until some does.
+    pub(crate) soaked_mm: Vec<u16>,
 }
 
 impl FinePatch {
@@ -80,6 +83,7 @@ impl FinePatch {
             strata,
             road: RoadFilm::default(),
             flood_mm: Vec::new(),
+            soaked_mm: Vec::new(),
         }
     }
 
@@ -120,6 +124,7 @@ impl FinePatch {
             && [&self.compaction, &self.snow_mm].iter().all(|v| v.iter().all(|&x| x == 0))
             && self.snow_density.iter().all(|&x| x == 0)
             && self.puddle_nm.iter().all(|&x| x == 0)
+            && self.soaked_mm.iter().all(|&x| x == 0)
     }
 
     /// The strata profile at `cell`, in the macro map's palette.
@@ -216,6 +221,22 @@ impl FinePatch {
     #[must_use]
     pub fn flood_mm(&self, cell: CellPos) -> u16 {
         self.flood_mm.get(cell.in_patch()).copied().unwrap_or(0)
+    }
+
+    /// How far up from `cell` the open water that stands there, or has left it full, has soaked a bank beside it, in millimetres.
+    #[must_use]
+    pub fn soaked_mm(&self, cell: CellPos) -> u16 {
+        self.soaked_mm.get(cell.in_patch()).copied().unwrap_or(0)
+    }
+
+    /// Soaks what stands beside `cell` up to `mm`.
+    pub(crate) fn soak(&mut self, cell: CellPos, mm: u16) {
+        if self.soaked_mm.is_empty() && mm > 0 {
+            self.soaked_mm = vec![0; PATCH_AREA];
+        }
+        if let Some(v) = self.soaked_mm.get_mut(cell.in_patch()) {
+            *v = mm;
+        }
     }
 
     /// The standing water on every cell, row by row, in nanometres.

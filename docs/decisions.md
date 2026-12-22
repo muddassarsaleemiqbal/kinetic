@@ -25363,6 +25363,8 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
   hold to ask more of their drums than mud lets those pass.
 - **A band on a drum** (`tracks.md` §6.2) held each station of the belt to its share of what the drum passes, so the shoes just laid
   down, not sheared yet, left their share unused and the belt pulled less than the drum could. What they leave over now goes to the others.
+- **Mud and flooded ground are one law.** Open water that soaks the ground (§665, §666) came to main with a strength of its own for full soils: 8.28 kPa for clay and 4.01 for loam, Wong's rows as shares of our dry soils. The same clay full of rain had 20.69 kPa and the same loam 1.38, the rows themselves. Ground under water now takes the rows too, so it is no weaker or stronger for having a lake on it than for being as full from rain; sand and gravel hold nothing together once full, either way. What is left to the open water is the weight it carries.
+- **A bank beside open water is soaked as far up as the water has reached**, and stays so until the ground at its foot has lost 3 % of its pores' water: minutes for sand, about twenty for loam, two days for clay. A 1 m canal in loam stands dry (1.94 m by Culmann), stands full (1.06) and caves when it is let out (0.55). A trench floor wet by rain no longer counts as a flood, since a shower wets the top 0.3 m and not the wall.
 
 ## 722. The sun and the night sky on a machine (plan 1.32, `weather-radiation.md` §3.3)
 

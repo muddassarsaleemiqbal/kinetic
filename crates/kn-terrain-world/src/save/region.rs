@@ -48,6 +48,7 @@ struct PatchDelta {
     snow_density: Vec<(u16, u8)>,
     puddle_nm: Vec<(u16, u32)>,
     strata: Vec<(u16, u16)>,
+    soaked_mm: Vec<(u16, u16)>,
 }
 
 /// What a region holds that the macro ground does not.
@@ -103,6 +104,7 @@ impl World {
                     snow_density: encode(&patch.snow_density),
                     puddle_nm: encode(&patch.puddle_nm),
                     strata: encode(&patch.strata),
+                    soaked_mm: encode(&patch.soaked_mm),
                 });
             }
         }
@@ -148,6 +150,9 @@ impl World {
             p.snow_density = decode(&d.snow_density, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.puddle_nm = decode(&d.puddle_nm, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.strata = decode(&d.strata, PATCH_AREA).ok_or(SaveError::Patch)?;
+            if !d.soaked_mm.is_empty() {
+                p.soaked_mm = decode(&d.soaked_mm, PATCH_AREA).ok_or(SaveError::Patch)?;
+            }
             patches.push((key, p));
         }
         self.patches.retain(|k, _| RegionKey::of_patch(k) != region);

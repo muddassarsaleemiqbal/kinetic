@@ -1,9 +1,13 @@
 //! One caving pass over the patches marked unstable: every crest planned from one snapshot in parallel, then
 //! applied in patch order.
+//!
+//! Water weakens a face (`terrain.md` §3.6): beside open water, or where it has just stood, a bank is soaked through as far up as the water
+//! reached. There it holds by its wet strength and weighs what a full soil does, but the buoyant soil's weight as far up as the water still stands. So a face stands
+//! while a flood holds it up and caves as it drains away.
 
 use rayon::prelude::*;
 
-use kn_terrain_soil::SoilKind;
+use kn_terrain_soil::{SoilKind, buoyant_density, saturated_density};
 use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 
 use crate::cave::face::{GRAVITY, stable_height, stands};
@@ -77,6 +81,21 @@ impl Weathered {
         Self { held: world.held(cell, kind), gamma: kind.params().bank_density.value() * GRAVITY }
     }
 
+    /// The same `high` units over a `toe` that open water stands on, or has just left; none where none has.
+    fn over(world: &World, [cell, toe]: [CellPos; 2], kind: SoilKind, high: f64) -> Option<Self> {
+        let metres = high * UNIT.value();
+        let (soaked, under) = (world.soaked(toe).min(metres), world.flooded(toe).min(metres));
+        if soaked <= 0.0 {
+            return None;
+        }
+        let dry = if world.flooded(cell) > 0.0 { 0.0 } else { metres - soaked };
+        let full = metres - dry - under;
+        let weight = dry * kind.params().bank_density.value()
+            + full * saturated_density(kind).value()
+            + under * buoyant_density(kind).value();
+        Some(Self { held: world.held_over(cell, kind, dry), gamma: weight / metres * GRAVITY })
+    }
+
     /// The height, 40 µm units, that it holds over a `run`, m, down a face `high` units; `high` itself where that stands.
     fn holds(&self, (high, run): (f64, f64)) -> f64 {
         let metres = high * UNIT.value();
@@ -128,7 +147,10 @@ fn plan_cell(world: &World, cell: CellPos, holds: &Holds, shores: &[Shore]) -> O
                 state.get_or_insert_with(|| (!world.plain(cell, kind)).then(|| Weathered::of(world, cell, kind)));
             let step = if d.diagonal { libm::sqrt(2.0) } else { 1.0 };
             let face = (top - surface, f64::from(cells) * step * CELL.value());
-            let hold = state.as_ref().map_or(hold, |s| s.holds(face));
+            let hold = match Weathered::over(world, [cell, toe], kind, top - surface) {
+                Some(wet) => wet.holds(face),
+                None => state.as_ref().map_or(hold, |s| s.holds(face)),
+            };
             let need = top - surface - hold;
             if need > SETTLE {
                 drop = drop.max(need);

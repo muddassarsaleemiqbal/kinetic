@@ -62,12 +62,12 @@ fn the_tide_softens_a_sand_flat() {
     assert!((wet.bearing.ultimate.value() / 22.1e3 - 1.0).abs() < 0.01, "{wet:?}");
 }
 
-/// The bank that has caved off the walls of a canal 1.6 m deep in loam, in ticks, after three seconds with its water at the
+/// The bank that has caved off the walls of a canal 1 m deep in loam, in ticks, after three seconds with its water at the
 /// first level and three more at each one after it.
 fn caved(levels: &[f64]) -> u64 {
     let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 5 * METRE)])));
     let cells = (-8..8).flat_map(|z| (0..12).map(move |x| CellPos::new(x, z)));
-    let cuts = cells.map(|cell| Commit { body: 0, sub: 0, edit: Edit::Cut { cell, units: 40_000 } }).collect();
+    let cuts = cells.map(|cell| Commit { body: 0, sub: 0, edit: Edit::Cut { cell, units: 25_000 } }).collect();
     let _ = terrain.step(cuts, &Weather::default(), DT);
     for &surface in levels {
         let outline = vec![[-0.5, -1.5], [2.0, -1.5], [2.0, 1.5], [-0.5, 1.5]];
@@ -77,8 +77,8 @@ fn caved(levels: &[f64]) -> u64 {
     terrain.world().total().total()
 }
 
-/// Culmann's upright bank, `4c/γ tan(45° + φ/2)` (Das 2010, §10), in this loam of 5 kPa and 28°: 1.70 m dry; 2.18 m with the
-/// water that softened it to 4.01 kPa holding it up; 1.21 m soaked through once that is let out. A canal 1.6 m deep stands dry,
+/// Culmann's upright bank, `4c/γ tan(45° + φ/2)` (Das 2010, §10), in this loam of 5 kPa and 28°: 1.94 m dry; 1.06 m with the
+/// water that softened it to Wong's 1.38 kPa and 38° holding it up; 0.55 m soaked through once that is let out. A canal 1 m deep stands dry,
 /// stands full, and caves when it is drained.
 #[test]
 fn a_canals_walls_cave_when_it_is_drained() {
