@@ -12,7 +12,7 @@ use kn_physics::{
 };
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_world::{CellPos, MacroMap, RoadFilm, Strata};
-use kn_tyre::gas::{ATMOSPHERE, DISCHARGE, GAMMA, R_AIR};
+use kn_tyre::gas::{ATMOSPHERE, AirLine, DISCHARGE, GAMMA, R_AIR};
 use kn_tyre::size::{Designation, Generated};
 use kn_tyre::thermal::{ABRADABILITY, Tread};
 use kn_tyre::wet::wet_grip;
@@ -319,6 +319,9 @@ fn a_rim_turns_in_its_loose_tyre() {
     assert!(firm > 2.5 * loose && fast == 0.0);
     assert!((loose / hand - 1.0).abs() < 0.03, "{loose} for {hand}");
     assert!((-turned / (2.0 * speed / radius) - 1.0).abs() < 0.1, "{turned}");
+    // The bead rubs with its force times the road's speed.
+    let rubs = burst.life().bead_heat().value();
+    assert!((rubs / (loose * speed) - 1.0).abs() < 0.05, "{rubs} W");
 }
 
 /// Rolling at 15 m/s into 10 mm of water a tyre is held back by `0.75 ½ ρ V² b d` (NASA TN D-552, 1960) over its tread.
@@ -444,4 +447,32 @@ fn a_hot_brake_warms_its_tyre() {
     println!("the rim gave {taken:.0} J of {:.0}; gas {:.1} K, {:.3} bar", first - held(&net), gas, after * 1e-5);
     assert!(((first - held(&net)) / taken - 1.0).abs() < 1e-6 && gas > start + 40.0);
     assert!(((after / before) / (gas / start) - 1.0).abs() < 0.01);
+}
+
+/// Off its bead a tyre standing jacked up takes no air from a workshop's line, 7 bar through a 4 mm valve: its gap lets it all out. A blast
+/// tank's 25 mm nozzle pushes the bead home, and the line then fills it to its own pressure.
+#[test]
+fn a_blast_of_air_seats_a_bead_that_a_hose_cannot() {
+    let bore = |d: f64| SquareMeters::new(0.25 * core::f64::consts::PI * d * d);
+    let mut r = steered(5.0, Radians::new(0.1745));
+    let size = *r.tyre.size();
+    r.tyre.live(Life::new(&size, Pascals::new(5.0e3), Kelvin::new(COLD).unwrap()));
+    r.run(2.0);
+    assert!(r.life().unseated());
+    let hose = AirLine { supply: Pascals::new(2.2e5), bore: bore(0.004) };
+    r.tyre.life_mut().unwrap().connect(Some(hose));
+    r.run(5.0);
+    println!("the hose raises it to {:.0} Pa", r.tyre.pressure().value());
+    assert!(r.life().unseated() && r.tyre.pressure().value() < 5e3);
+    r.tyre.life_mut().unwrap().connect(Some(AirLine { supply: Pascals::new(7.0e5), bore: bore(0.025) }));
+    let mut blown = 0.0;
+    while r.life().unseated() && blown < 2.0 {
+        r.run(0.05);
+        blown += 0.05;
+    }
+    println!("seated after {blown:.2} s of the blast at {:.0} Pa", r.tyre.pressure().value());
+    assert!(!r.life().unseated() && blown < 1.0);
+    r.tyre.life_mut().unwrap().connect(Some(hose));
+    r.run(5.0);
+    assert!(r.tyre.pressure().value() > 1.0e5);
 }

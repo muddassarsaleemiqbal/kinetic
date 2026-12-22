@@ -22,7 +22,7 @@
 //! §3.1).
 
 use kn_physics::World;
-use kn_tyre::gas::{BEAD_GAP, Bead, Cavity, RENT, bleed, burst_pressure};
+use kn_tyre::gas::{AirLine, Bead, Cavity, RENT, SEATS, bleed, burst_pressure};
 use kn_tyre::patch::half_length;
 use kn_tyre::size::Generated;
 use kn_tyre::thermal::{AIR_HEAT, GripWindow, Heat, Surroundings, Temperatures, ThermalNetwork, Tread};
@@ -73,6 +73,9 @@ struct Done {
     worn: f64,
     /// The carcass's rolling resistance and damping, J.
     flexed: f64,
+    /// The rim's rubbing in the bead it slips in, J.
+    #[serde(default)]
+    rubbed: f64,
     /// `worn` times how much more of its load the half toward `across` carried.
     #[serde(default)]
     leaning: f64,
@@ -102,6 +105,12 @@ pub struct Life {
     lopsided: f64,
     around: Around,
     done: Done,
+    /// The air line on it.
+    #[serde(default)]
+    line: Option<AirLine>,
+    /// The heat its rim makes rubbing in its bead, W.
+    #[serde(default)]
+    rubs: f64,
 }
 
 impl Life {
@@ -127,6 +136,8 @@ impl Life {
             around: Around::at(temperature),
             lopsided: 0.0,
             done: Done::default(),
+            line: None,
+            rubs: 0.0,
         }
     }
 
@@ -177,6 +188,12 @@ impl Life {
         }
     }
 
+    /// Puts an air line on it, or takes it off: from the next tick on it fills, and seats a loose bead if it blows the air in faster
+    /// than the gap lets it out. A burst tyre holds none.
+    pub const fn connect(&mut self, line: Option<AirLine>) {
+        self.line = line;
+    }
+
     /// Mends it: its holes plugged, its bead seated, and filled again to `gauge` at its gas's temperature. A burst one is
     /// past mending.
     pub fn mend(&mut self, gauge: Pascals) {
@@ -200,12 +217,19 @@ impl Life {
         &self.around
     }
 
-    /// The heat it takes from its rim, through its beads and its air; less than nothing where it is the hotter.
+    /// The heat it takes from its rim, through its beads and its air; less than nothing where it is the hotter. Half of what the
+    /// rim makes by turning in its bead goes into the rim, the other half into the tyre.
     #[must_use]
     pub fn from_rim(&self) -> Watts {
         let rim = self.around.rim.value();
         let beads = self.network.carcass_rim * (rim - self.heat.carcass.value());
-        Watts::new(beads + self.network.gas_rim * (rim - self.heat.gas.value()))
+        Watts::new(beads + self.network.gas_rim * (rim - self.heat.gas.value()) - 0.5 * self.rubs)
+    }
+
+    /// The heat its rim makes by turning in its bead.
+    #[must_use]
+    pub const fn bead_heat(&self) -> Watts {
+        Watts::new(self.rubs)
     }
 
     /// Its tread's surface, its carcass and its gas.
@@ -265,7 +289,8 @@ impl Life {
     /// The heat, the wear and the leak of the work done since the last tick, on a tyre of `size` rolling at `speed`
     /// with a patch `half` long to its middle and its air in `volume`.
     fn tick(&mut self, size: &Generated, (speed, half): (f64, Meters), volume: CubicMeters) {
-        let Done { seconds, slid, worn, flexed, leaning } = core::mem::take(&mut self.done);
+        let Done { seconds, slid, worn, flexed, rubbed, leaning } = core::mem::take(&mut self.done);
+        self.rubs = rubbed / seconds;
         let step = Seconds::new(seconds);
         let around = Surroundings {
             air: self.around.air,
@@ -283,7 +308,7 @@ impl Life {
         self.tread = self.tread.worn(whole);
         let most = 2.0 * self.tread.depth.value();
         self.lopsided = (self.lopsided - uneven).clamp(-most, most);
-        let heat = Heat::of(Watts::new(slid / seconds), Watts::new(flexed / seconds));
+        let heat = Heat::of(Watts::new(slid / seconds), Watts::new((flexed + 0.5 * rubbed) / seconds));
         self.heat = self.network.step(self.heat, heat, &around, step);
         let gauge = Cavity::gauge(Cavity::pressure(self.air, self.heat.gas, volume));
         let held = burst_pressure(size.placard, self.heat.carcass).value();
@@ -292,8 +317,15 @@ impl Life {
             self.tread.depth = Meters::new(0.0);
             self.puncture(RENT);
         }
-        let gap = if self.unseated { BEAD_GAP.value() } else { 0.0 };
-        self.air = bleed(self.air, SquareMeters::new(self.hole.value() + gap), (volume, self.heat.gas), step);
+        let inside = (volume, self.heat.gas);
+        if let Some(line) = self.line.filter(|_| !self.burst) {
+            self.air = Kilograms::new(self.air.value() + line.gives(self.air, inside, step).value());
+            let gauge = Cavity::gauge(Cavity::pressure(self.air, self.heat.gas, volume));
+            self.unseated &= gauge.value() < SEATS.value();
+        }
+        let gauge = Cavity::gauge(Cavity::pressure(self.air, self.heat.gas, volume));
+        let gap = if self.unseated { Bead::gap(gauge).value() } else { 0.0 };
+        self.air = bleed(self.air, SquareMeters::new(self.hole.value() + gap), inside, step);
     }
 }
 
@@ -365,6 +397,7 @@ impl Tyre {
         life.done.slid += work.slid;
         life.done.worn += work.worn;
         life.done.flexed += work.flexed;
+        life.done.rubbed += work.rubbed;
         life.done.leaning += work.worn * self.state.lopsided;
         life.turned += turned;
         if self.state.touching && life.bead.unseats(gauge, Newtons::new(side), half) {
@@ -389,7 +422,8 @@ impl Tyre {
         let force = |row| world.external_row_force(row).unwrap_or(0.0);
         let rate = |row| world.external_row_rate(row).unwrap_or(0.0);
         // What a rim slips in its tyre wears the bead, not the tread.
-        let tread = if self.rim_slips() { 0.0 } else { force(along) * rate(along) };
+        let pulled = force(along) * rate(along);
+        let (tread, rubbed) = if self.rim_slips() { (0.0, pulled.abs() * h) } else { (pulled, 0.0) };
         let slid = (tread + force(across) * rate(across)).abs() * h;
         let squeeze = rate(normal);
         Done {
@@ -397,6 +431,7 @@ impl Tyre {
             slid: if self.state.soft { 0.0 } else { slid },
             worn: slid * self.state.abrasive,
             leaning: 0.0,
+            rubbed,
             flexed: ((force(rolling) * rate(rolling)).abs() + self.state.damper * squeeze * squeeze) * h,
         }
     }

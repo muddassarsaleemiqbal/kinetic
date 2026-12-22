@@ -9,8 +9,8 @@ mod spring;
 #[cfg(test)]
 mod tests;
 
-pub use bead::{BEAD_GAP, Bead, LOOSE};
+pub use bead::{BEAD_GAP, Bead, LOOSE, SEATS};
 pub use burst::{RENT, burst_pressure};
 pub use cavity::{ATMOSPHERE, Cavity, R_AIR};
-pub use leak::{CRITICAL_RATIO, DISCHARGE, GAMMA, PERMEATION, bleed, mass_flow};
+pub use leak::{AirLine, CRITICAL_RATIO, DISCHARGE, GAMMA, PERMEATION, bleed, mass_flow};
 pub use spring::VerticalSpring;

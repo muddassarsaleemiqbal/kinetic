@@ -12,11 +12,17 @@
 //! on every metre round the rim, so the pair pass a torque of `4π r² k_bead (p_gauge + p_fit)` on a rim of radius `r`:
 //! ten times a car's brakes when it is blown up, less than they ask when it is flat. A loose bead passes only what the
 //! load presses on it, [`LOOSE`] of it at the rim's radius.
+//!
+//! Air blown in faster than the gap lets it out pushes the bead home again at [`SEATS`]. An ordinary air line cannot, a blast tank can.
 
 use kn_units::{Meters, NewtonMeters, Newtons, Pascals, SquareMeters};
 
 /// The gap an unseated bead opens.
 pub const BEAD_GAP: SquareMeters = SquareMeters::new(400e-6);
+
+/// The gauge pressure that pushes a loose bead home (an estimate: fitters see car and truck beads pop on between some 0.7 and 1.7 bar,
+/// and may not go past 2.75).
+pub const SEATS: Pascals = Pascals::new(100e3);
 
 /// The friction of a loose bead on its rim: the seat's own 0.35 (`tyres.md` §3.2).
 pub const LOOSE: f64 = 0.35;
@@ -46,6 +52,12 @@ impl Bead {
     #[must_use]
     pub const fn new(unseat: f64) -> Self {
         Self { unseat: Pascals::new(unseat), fit: Pascals::new(15e3), friction: Meters::new(0.35) }
+    }
+
+    /// The gap a loose bead leaves with the tyre at gauge pressure `gauge`: its own, closing as the air pushes it out toward its seat.
+    #[must_use]
+    pub fn gap(gauge: Pascals) -> SquareMeters {
+        BEAD_GAP * (1.0 - gauge.value() / SEATS.value()).clamp(0.0, 1.0)
     }
 
     /// The lateral load the seat holds at gauge pressure `gauge` with a patch `half_length` long.

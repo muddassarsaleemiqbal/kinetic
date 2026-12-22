@@ -42,12 +42,17 @@ fn choked_factor() -> f64 {
 /// The mass flow out of a hole of area `hole` from air at `absolute` pressure and `temperature` into the atmosphere.
 #[must_use]
 pub fn mass_flow(hole: SquareMeters, absolute: Pascals, temperature: Kelvin) -> KilogramsPerSecond {
-    let (p, t, a) = (absolute.value(), temperature.value(), hole.value());
-    if p <= ATMOSPHERE.value() || t.is_nan() || t <= 0.0 || a.is_nan() || a <= 0.0 {
+    flow(hole, (absolute, ATMOSPHERE), temperature)
+}
+
+/// The mass flow through a hole of area `hole` from air at `from` to where it stands at `to`, both absolute, at `temperature`.
+fn flow(hole: SquareMeters, (from, to): (Pascals, Pascals), temperature: Kelvin) -> KilogramsPerSecond {
+    let (p, t, a) = (from.value(), temperature.value(), hole.value());
+    if p.is_nan() || p <= to.value() || t.is_nan() || t <= 0.0 || a.is_nan() || a <= 0.0 {
         return KilogramsPerSecond::new(0.0);
     }
     let choked = DISCHARGE * a * p * choked_factor() / libm::sqrt(R_AIR * t);
-    let r = ATMOSPHERE.value() / p;
+    let r = to.value() / p;
     if r <= CRITICAL_RATIO {
         return KilogramsPerSecond::new(choked);
     }
@@ -71,4 +76,25 @@ pub fn bleed(
     let absolute = Cavity::pressure(air, temperature, volume);
     let rate = mass_flow(hole, absolute, temperature).value() / excess + 1.0 / PERMEATION.value();
     Kilograms::new(ambient + excess * libm::exp(-rate * step.value().max(0.0)))
+}
+
+/// An air line on a tyre's valve, or a blast tank's nozzle at its bead.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AirLine {
+    /// The gauge pressure it holds.
+    pub supply: Pascals,
+    /// The narrowest it is.
+    pub bore: SquareMeters,
+}
+
+impl AirLine {
+    /// The air it gives in a step of `step` to `air` in `volume` at `temperature`: its orifice's flow, and no more than evens the two
+    /// pressures out.
+    #[must_use]
+    pub fn gives(&self, air: Kilograms, (volume, temperature): (CubicMeters, Kelvin), step: Seconds) -> Kilograms {
+        let from = Pascals::new(self.supply.value() + ATMOSPHERE.value());
+        let rate = flow(self.bore, (from, Cavity::pressure(air, temperature, volume)), temperature).value();
+        let even = Cavity::fill(self.supply, temperature, volume).value() - air.value();
+        Kilograms::new((rate * step.value().max(0.0)).min(even.max(0.0)))
+    }
 }

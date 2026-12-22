@@ -239,9 +239,8 @@ impl GroundTyre {
         let onto = on_soil.then(|| ground_ahead(ground, (ahead, right), tread));
         // It stands on its rut's floor, or over it where it has climbed out of it onto the ground ahead.
         let mut depth = datum - ground_is.floor.value();
-        let over = |cell: CellPos| i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
         if let (Some(onto), Some(stood)) = (&onto, self.stood) {
-            let surface = onto.iter().map(|&(cell, _)| over(cell)).sum::<f64>() / 4.0;
+            let surface = onto.iter().map(|&(cell, _)| bank(ground, cell)).sum::<f64>() / 4.0;
             let virgin = plane_height((DVec3::new(centre.x, datum, centre.z), ground_is.normal), ahead).value();
             let carries = |z: f64| carried(layers(z), &soft, most);
             let mean = layers(depth).last().map_or(1.0, |c| (3.0 - c.law.n) / 3.0);
@@ -259,14 +258,13 @@ impl GroundTyre {
         let level = (DVec3::new(centre.x, floor, centre.z), DVec3::from_array(ground_is.normal));
         let (point, normal) = ledge.unwrap_or(level);
         let onto = onto.filter(|_| ledge.is_none());
-        // How high the ground it comes onto stands over the floor, which runs on along the ground's slope: its tread wraps it.
+        // The floor runs on along the ground's slope to the ground ahead.
         let under = |cell| plane_height((point, ground_is.normal), cell_middle(cell)).value();
-        let climb = onto.iter().flatten().map(|&(cell, _)| over(cell) - under(cell)).sum::<f64>() / 4.0;
         let soil = (found.surface_class != SurfaceClass::Rigid && ledge.is_none()).then_some(Soil {
             shear: found.shear,
             class: found.surface_class,
             unit_weight: found.bearing.unit_weight,
-            climb: Meters::new(climb.max(0.0)),
+            climb: climbs(ground, onto.as_ref(), under),
         });
         let grip = if soil.is_none() { self.on_rock(&found, v.dot(forward)) } else { 1.0 };
         let road = RoadPoint {
@@ -463,6 +461,17 @@ impl GroundTyre {
 fn trodden(points: &[GroundPoint]) -> f64 {
     let count = f64::from(u32::try_from(points.len().max(1)).unwrap_or(1));
     points.iter().map(|p| p.datum.value() - p.lay.value()).sum::<f64>() / count
+}
+
+/// The bank's height on `cell`.
+fn bank(ground: &Ground, cell: CellPos) -> f64 {
+    i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value()
+}
+
+/// How high the ground a tyre comes `onto` stands over its rut's floor there, `under`, in the mean: its tread wraps it.
+fn climbs(ground: &Ground, onto: Option<&[(CellPos, Meters); 4]>, under: impl Fn(CellPos) -> f64) -> Meters {
+    let over = onto.into_iter().flatten().map(|&(cell, _)| bank(ground, cell) - under(cell)).sum::<f64>();
+    Meters::new((over / 4.0).max(0.0))
 }
 
 /// The field's own slope along the level direction `toward` at `at`: the ground as it lay before any tool or wheel cut
