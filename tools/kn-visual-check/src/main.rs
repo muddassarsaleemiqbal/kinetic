@@ -1,9 +1,11 @@
-//! `kn-visual-check [--game PATH] [--out FOLDER] [--port N] [--quick] [--keep] [--look] [LAB [BENCH]]`: films every bench
+//! `kn-visual-check [--game PATH] [--out FOLDER] [--port N] [--quick] [--keep] [--look] [--played] [LAB [BENCH]]`: films every bench
 //! of every lab, or of one, at the world's origin and 60 km from it, and finds what flickers. Prints a line a bench and
 //! writes a page of what it found, the clips kept with `--keep` and looked through again with `--look`; fails when a
-//! bench is not clean or a planted fault is missed. `just flicker` runs it.
+//! bench is not clean or a planted fault is missed. `just flicker` runs it. With `--played` it presses every key of each
+//! bench instead and finds what stops the game, what it writes as an error and what flickers after it.
 
 mod bench;
+mod play;
 
 use std::process::ExitCode;
 use std::time::Instant;
@@ -25,6 +27,7 @@ fn run() -> Result<bool, String> {
         keep: false,
         look: false,
     };
+    let mut played = false;
     let mut only = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -35,6 +38,7 @@ fn run() -> Result<bool, String> {
             "--quick" => s.lengths = QUICK,
             "--keep" => s.keep = true,
             "--look" => s.look = true,
+            "--played" => played = true,
             _ => only.push(arg),
         }
     }
@@ -50,7 +54,7 @@ fn run() -> Result<bool, String> {
     let mut outcomes = Vec::new();
     for b in &benches {
         let started = Instant::now();
-        let outcome = check(&s, b);
+        let outcome = if played { play::play(&s, b) } else { check(&s, b) };
         println!("{} ({:.0} s)", outcome.line(), started.elapsed().as_secs_f64());
         outcomes.push(outcome);
     }

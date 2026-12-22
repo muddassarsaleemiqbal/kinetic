@@ -5,7 +5,7 @@
 use crate::fault::Kind;
 use crate::frame::Frame;
 use crate::moving::{Motion, faults};
-use crate::{hole, still, twin};
+use crate::{empty, hole, still, twin};
 
 const SIZE: (usize, usize) = (96, 64);
 const GROUND: [u8; 3] = [120, 130, 110];
@@ -130,4 +130,14 @@ fn a_far_twin_is_the_same_and_a_shaken_block_shows() {
         })
         .collect();
     assert_eq!(twin::differs(&steady, &shaken, Kind::Far).iter().map(|f| f.kind).collect::<Vec<_>>(), [Kind::Far]);
+}
+
+/// The sky with a speck in it is an empty picture; a scene, or one box a tenth of its width, is not.
+#[test]
+fn a_picture_of_nothing_is_told() {
+    let mut sky = Frame { size: SIZE, pixels: vec![[140, 172, 209]; SIZE.0 * SIZE.1] };
+    paint(&mut sky, (40.0, 40), (5.0, 6), BLOCK);
+    assert_eq!(empty::empty(&sky, 0).map(|f| (f.kind, f.pixels)), Some((Kind::Empty, 30)));
+    paint(&mut sky, (40.0, 40), (10.0, 10), BLOCK);
+    assert!(empty::empty(&sky, 0).is_none() && empty::empty(&glide()[0], 0).is_none());
 }

@@ -193,6 +193,10 @@ of different paint in one plane over more than a square centimetre of a held sce
 in each picture, which must be the same after the bench is built again five times (CK-7). The agent player has no part in
 it. Each has a unit test with its fault made on purpose.
 
+**As built** (`decisions.md` §659): `just flicker --played [lab] [bench]` presses every key on the bench, twice each, and looks at
+what each leaves: the game's end, an error, a held picture that changes, a running one that flickers. A picture that shows under
+1 % of anything but its background is a fault too (`empty`).
+
 A change one pixel wide is not reported: a face seen edge on comes and goes between a pixel's four samples as the camera
 slides, which is MS-19's to cure (2.08c).
 

@@ -4,8 +4,11 @@
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Shape};
+use kn_shell::beat::seen;
 use kn_shell::camera::Flyer;
+use kn_shell::draw::f32_of;
 use kn_shell::{Cast, Paint, Placed};
+use kn_stress::air_water::Sweep;
 
 use crate::props;
 use crate::scenery::laid;
@@ -20,6 +23,10 @@ pub(crate) enum Thing {
     Part(usize),
     /// The ice on a blade, by its place in the bench's list.
     Ice(usize),
+    /// A blade of a rotor.
+    Blade(usize, usize),
+    /// The disc a rotor's blades sweep, and whether they have ice on.
+    Disc(usize, bool),
     /// The bench's hull, drawn from its own shell.
     Hull,
     /// The bench's water.
@@ -29,9 +36,16 @@ pub(crate) enum Thing {
 /// Ice's colour.
 const ICE: [u8; 3] = [236, 244, 250];
 
+/// The craft's, which shows against the water.
+const RED: Paint = Paint { rgb: [214, 92, 64], metal: false };
+/// How many times more a rotor's disc covers of what is behind it than its blades do, so that it shows.
+const SHOWS: f32 = 6.0;
+
 /// What a thing is drawn from.
 enum Look {
     Solid(Shape, Paint),
+    /// A disc that lets this share of what is behind it be covered, and its colour.
+    Disc(f32, [u8; 3]),
     Shell,
 }
 
@@ -62,6 +76,26 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut cast: Cast<Thing>, mut camera: Que
     lab.drawn = true;
 }
 
+/// A rotor as an eye sees it: its blades while they turn slowly, narrower as they go faster, and in their place the disc they
+/// sweep, which would otherwise be blades that jump a third of a circle from one picture to the next.
+fn rotor(n: usize, sweep: &Sweep, iced: bool) -> Vec<(Thing, Placed, Look)> {
+    let share = seen(sweep.rate);
+    let mut out = Vec::new();
+    if share > 0.0 {
+        out.extend(sweep.blades.iter().enumerate().map(|(b, (size, pose))| {
+            let size = size.as_vec3() * Vec3::new(1.0, share, 1.0);
+            (Thing::Blade(n, b), Placed::of(pose).scaled(size), Look::Solid(Shape::cuboid(DVec3::ONE), RED))
+        }));
+    }
+    if share < 1.0 {
+        let wide = 2.0 * f32_of(sweep.radius) * (1.0 - share);
+        let rgb = if iced { ICE } else { RED.rgb };
+        let look = Look::Disc((SHOWS * f32_of(sweep.covers)).min(0.5), rgb);
+        out.push((Thing::Disc(n, iced), Placed::of(&sweep.disc).scaled(Vec3::new(0.01, wide, wide)), look));
+    }
+    out
+}
+
 /// Draws the bench's bodies, its loose parts as boxes, its hull and its water, where it has them.
 pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
     let bodies = lab.rig.world().into_iter().flat_map(|world| {
@@ -75,22 +109,26 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
             Some((Thing::Body(b), Placed::of(&world.pose(b)?), Look::Solid(world.shape(b)?, paint)))
         })
     });
-    let red = Paint { rgb: [214, 92, 64], metal: false };
     let parts = lab.rig.parts().into_iter().enumerate().map(|(i, (size, pose))| {
         let cube = Shape::cuboid(DVec3::ONE);
-        (Thing::Part(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, red))
+        (Thing::Part(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, RED))
     });
+    let sweeps = lab.rig.sweeps();
     let white = Paint { rgb: ICE, metal: false };
-    let ice = lab.rig.ice().into_iter().enumerate().map(|(i, (size, pose))| {
+    let ice = if sweeps.iter().any(|s| seen(s.rate) >= 1.0) { lab.rig.ice() } else { Vec::new() };
+    let iced = !lab.rig.ice().is_empty();
+    let rotors = sweeps.iter().enumerate().flat_map(|(n, sweep)| rotor(n, sweep, iced));
+    let ice = ice.into_iter().enumerate().map(|(i, (size, pose))| {
         let cube = Shape::cuboid(DVec3::ONE);
         (Thing::Ice(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, white))
     });
     let hull = lab.rig.hull();
     let afloat = !hull.is_empty();
     let hull = afloat.then(|| (Thing::Hull, props::stand(&lab.rig), Look::Shell));
-    cast.show(bodies.chain(parts).chain(ice).chain(hull), |look, wardrobe| {
+    cast.show(bodies.chain(parts).chain(rotors).chain(ice).chain(hull), |look, wardrobe| {
         Some(match look {
             Look::Solid(shape, paint) => wardrobe.plain(shape, paint),
+            Look::Disc(covers, rgb) => props::disc(wardrobe, covers, rgb),
             Look::Shell => props::hull(wardrobe),
         })
     });

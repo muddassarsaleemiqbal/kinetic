@@ -40,18 +40,20 @@ pub(crate) const AGAIN: (u32, u32, u32) = (4, 6, 12);
 /// The clips' folders under a bench's own.
 pub const CLIPS: [&str; 3] = ["still", "glide", "running"];
 
-fn key(code: &str, down: bool) -> Command {
+pub(crate) fn key(code: &str, down: bool) -> Command {
     Command::Key { code: code.to_owned(), down }
 }
 
-/// Everything the hands do to film `bench` into `folder`.
-#[must_use]
-pub fn movement(bench: &Bench, folder: &Path, lengths: Lengths) -> Command {
-    let press = |code: &str| [key(code, true), key(code, false)];
-    let wait = |frames| Command::Wait { frames };
-    let [still, glide, running] = CLIPS.map(|c| folder.join(c).to_string_lossy().into_owned());
-    let record = |frames, path, dx| Command::Record { frames, path, dx, dy: 0.0 };
-    let look = |down| Command::MouseButton { button: Button::Right, down };
+pub(crate) fn press(code: &str) -> [Command; 2] {
+    [key(code, true), key(code, false)]
+}
+
+pub(crate) const fn wait(frames: u32) -> Command {
+    Command::Wait { frames }
+}
+
+/// The steps that open `bench`, build it afresh, let it run for `settle` frames and clear its panels.
+pub(crate) fn open(bench: &Bench, settle: u32) -> Vec<Command> {
     let mut steps = vec![wait(10)];
     for code in &bench.keys {
         steps.extend(press(code));
@@ -61,8 +63,18 @@ pub fn movement(bench: &Bench, folder: &Path, lengths: Lengths) -> Command {
     // A bench the lab opens on has run since the game started, for as many frames as this machine took to say so: it
     // is built again, so that it starts from its first beat here like every other.
     steps.extend(press("KeyR"));
-    steps.push(wait(lengths.settle));
+    steps.push(wait(settle));
     steps.extend(press("F4"));
+    steps
+}
+
+/// Everything the hands do to film `bench` into `folder`.
+#[must_use]
+pub fn movement(bench: &Bench, folder: &Path, lengths: Lengths) -> Command {
+    let [still, glide, running] = CLIPS.map(|c| folder.join(c).to_string_lossy().into_owned());
+    let record = |frames, path, dx| Command::Record { frames, path, dx, dy: 0.0 };
+    let look = |down| Command::MouseButton { button: Button::Right, down };
+    let mut steps = open(bench, lengths.settle);
     steps.extend(press("Space"));
     steps.push(wait(3));
     steps.push(record(lengths.still, still, 0.0));
@@ -78,7 +90,6 @@ pub fn movement(bench: &Bench, folder: &Path, lengths: Lengths) -> Command {
 /// Building the bench again and again (`R`), for the count of what each leaves behind ([`crate::inside`]).
 fn again() -> Command {
     let (times, between, settled) = AGAIN;
-    let wait = |frames| Command::Wait { frames };
     let once = [key("KeyR", true), key("KeyR", false), wait(between)];
     let mut steps = once.to_vec();
     steps.push(wait(settled));
@@ -109,7 +120,7 @@ pub struct Shoot {
 /// Why it could not be filmed.
 pub fn film(game: &str, bench: &Bench, shoot: &Shoot) -> Result<PathBuf, String> {
     let (lab, arguments) = (Some(bench.lab.clone()), shoot.arguments.clone());
-    let options = Options { game: game.to_owned(), port: shoot.port, lab, steady: true, arguments };
+    let options = Options { game: game.to_owned(), port: shoot.port, lab, steady: true, arguments, log: None };
     let folder = std::path::absolute(&shoot.folder).map_err(|e| e.to_string())?;
     let mut game = Game::start(&options)?;
     game.play(&movement(bench, &folder, shoot.lengths))?;

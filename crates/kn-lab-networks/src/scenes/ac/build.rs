@@ -167,8 +167,8 @@ fn train(kit: &mut Kit) -> Option<JointId> {
 fn furniture(kit: &mut Kit) {
     kit.prop(cuboid(3.2, 0.06, 0.9), v(-1.3, 0.03, 0.0), Paint::Rgb([70, 72, 60], true), None);
     kit.prop(cuboid(0.6, 1.0, 0.5), v(-3.3, 0.5, -0.3), Paint::Rgb([45, 47, 52], false), Some(probe::BANK));
-    kit.prop(cuboid(0.5, 0.8, 0.35), v(-2.5, 0.4, -0.6), Paint::Rgb([70, 90, 120], false), Some(probe::DRIVE));
-    kit.prop(sphere(0.025), v(-2.4, 0.7, -0.42), Paint::Glow(3, [80, 255, 80]), Some(probe::DRIVE));
+    kit.prop(cuboid(0.5, 0.8, 0.35), v(-2.5, 0.4, -0.65), Paint::Rgb([70, 90, 120], false), Some(probe::DRIVE));
+    kit.prop(sphere(0.025), v(-2.4, 0.7, -0.47), Paint::Glow(3, [80, 255, 80]), Some(probe::DRIVE));
     kit.prop(cylinder(0.18, 0.4), v(-1.8, 0.6, 0.0), Paint::Rgb([30, 60, 120], false), Some(probe::MOTOR));
     kit.prop(cuboid(0.3, 0.4, 0.3), v(-1.8, 0.26, 0.0), Paint::Rgb([30, 60, 120], false), Some(probe::MOTOR));
     kit.prop(cylinder(0.24, 0.5), v(-0.5, 0.6, 0.0), Paint::Rgb([40, 110, 60], false), Some(probe::GENERATOR));
@@ -227,10 +227,10 @@ fn furniture(kit: &mut Kit) {
 fn wires(kit: &mut Kit) {
     let hv = |k: u8, n: u16| (Carrier::Ac(k), f32::from(k) / 3.0, n);
     let dc = [
-        [v(-3.05, 0.95, -0.15), v(-2.9, 0.55, -0.3), v(-2.6, 0.55, -0.42)],
-        [v(-2.62, 0.45, -0.42), v(-2.95, 0.45, -0.2), v(-3.1, 0.95, -0.15)],
-        [v(-2.35, 0.5, -0.45), v(-2.05, 0.35, -0.25), v(-1.85, 0.78, -0.06)],
-        [v(-1.75, 0.78, -0.06), v(-1.98, 0.3, -0.25), v(-2.32, 0.45, -0.45)],
+        [v(-3.05, 0.95, -0.15), v(-2.9, 0.55, -0.3), v(-2.6, 0.55, -0.47)],
+        [v(-2.62, 0.45, -0.47), v(-2.95, 0.45, -0.2), v(-3.1, 0.95, -0.15)],
+        [v(-2.35, 0.5, -0.47), v(-2.05, 0.35, -0.25), v(-1.85, 0.78, -0.06)],
+        [v(-1.75, 0.78, -0.06), v(-1.98, 0.3, -0.25), v(-2.32, 0.45, -0.47)],
     ];
     for (n, path) in dc.iter().enumerate() {
         kit.wire(path, 0.007, Carrier::DcHigh, probe::CABLES + u16::try_from(n).unwrap_or(0));

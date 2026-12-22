@@ -5,8 +5,10 @@
 use bevy::math::DVec2;
 use bevy::prelude::*;
 use kn_math::DVec3;
+use kn_physics::Shape;
 use kn_shell::draw::flat_mesh;
 use kn_shell::{Dress, Leap, Placed, Wardrobe};
+use kn_units::Meters;
 
 use crate::rig::Rig;
 use crate::scenery::{GRID, Scenery, coloured_mesh, grid, shades, spawn_mesh};
@@ -56,6 +58,20 @@ pub(crate) fn hull(wardrobe: &mut Wardrobe) -> Dress {
         ..default()
     });
     Dress { mesh: Handle::default(), paint, mark: None, leap: Leap::default() }
+}
+
+/// A rotor's disc, a drum one wide along its own `x`, that covers this share of what is behind it.
+pub(crate) fn disc(wardrobe: &mut Wardrobe, covers: f32, rgb: [u8; 3]) -> Dress {
+    let half = Meters::new(0.5);
+    let mesh = wardrobe.shape(Shape::Cylinder { radius: half, half_length: half });
+    let [r, g, b] = rgb.map(|c| f32::from(c) / 255.0);
+    let paint = wardrobe.materials.add(StandardMaterial {
+        base_color: Color::srgba(r, g, b, covers),
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        ..default()
+    });
+    Dress { mesh, paint, mark: None, leap: Leap::default() }
 }
 
 /// The water's: some of what is under it shows.

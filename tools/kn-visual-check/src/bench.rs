@@ -8,7 +8,7 @@ use kn_visual_check::film::{CLIPS, Lengths, Shoot, film};
 use kn_visual_check::frame::{Frame, clip};
 use kn_visual_check::moving::{Motion, faults};
 use kn_visual_check::report::{Outcome, Shown, cut};
-use kn_visual_check::{hole, inside, still, twin};
+use kn_visual_check::{empty, hole, inside, still, twin};
 
 /// How far the far twin stands, m.
 const FAR: f64 = 60_000.0;
@@ -81,7 +81,14 @@ pub(crate) fn check(s: &Settings, bench: &Bench) -> Outcome {
 /// What is wrong with the `n`th of a place's clips by itself.
 fn search(n: usize, frames: &[Frame]) -> Vec<Fault> {
     match n {
-        0 => [still::unsteady(frames), frames.first().map(|f| hole::holes(f, 0)).unwrap_or_default()].concat(),
+        0 => {
+            let mut found = still::unsteady(frames);
+            if let Some(first) = frames.first() {
+                found.extend(hole::holes(first, 0));
+                found.extend(empty::empty(first, 0));
+            }
+            found
+        }
         1 => faults(frames, Motion::Glide),
         _ => faults(frames, Motion::Running),
     }

@@ -23815,3 +23815,34 @@ D-2056); neither report gives the law, so it is held at the onset's. A wheel in 
 gets the same law up to any depth; the body above it is the wading machine's own drag.
 
 **Test.** At 15 m/s in 10 mm of water a 205/55R16's row holds 141.8 N, the law's.
+
+## 659. The labs are played by machine: every key pressed on every bench, and a bench that shows nothing is a fault (`kn-visual-check --played`; plan 1.41 to 1.43; design look-stability.md §4) (2026-12-22)
+
+`just flicker` films each bench as it opens. Most of what a person sees comes after a key, so `just flicker --played`:
+
+- opens a bench, clears its panels and presses every key of the board that is not the camera's, another bench's, the hold or the
+  rebuild, twice each, so that what a press turned on is off again for the next key. No lab gives a list of its keys: one that
+  is added is pressed the same day. A key without a meaning costs a second.
+- After each press the bench runs on for a third of a second, is held for a clip that must not change by a level, and runs for one that
+  must not flicker; the checks from inside the run (whole meshes, one plane, one placing) go on all the while.
+- What the game writes as an error, or its end, is told with the key it came after, and the bench is opened again for the keys
+  left.
+
+**A bench that shows nothing is a fault** (`empty`), in both ways of running: under 1 % of the picture other than its commonest colour. The
+crash rig's bench had shown a speck since it was built: its camera framed the 1 m³ block its slider hangs from, 50 m under the
+car, and nothing in such a picture can flicker. The damage lab now frames what moves.
+
+**CK-7 counts the least of eight pictures**, not one: a door's skin that a ball dents wears its old mesh and holds its next for
+one picture, and the count taken there read as one mesh left behind.
+
+**A rotor is drawn as an eye sees it.** The helicopter's two blades turn 50° from one picture to the next, so they blinked in and out all
+round the mast. Past a quarter of a radian a beat a thing's bars and blades go and by half a radian they are gone (`kn_shell::beat::seen`, the
+traction lab's rule for wheels, now every lab's), and a rotor's blades give way to the disc they sweep: a faint see-through one in the
+plane the tips go round in, so that it tilts and cones with them, six times as dense as the blades cover it, or it would not show.
+It is white with ice on the blades. Slowing or broken, the blades are back.
+
+Found and left for the renderer: cables and crane bracing thinner than a pixel shimmer as the camera moves (the networks and stress labs, under 35
+levels of 255). MS-19 widens them; it comes with 2.08c.
+
+Left: `--played` takes about ten minutes a bench on the cloud machine, so it is run over a lab after a change to it and not over all
+of them in one go; the owner's M4 draws far faster.

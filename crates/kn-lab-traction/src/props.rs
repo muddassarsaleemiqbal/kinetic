@@ -5,11 +5,12 @@
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::Shape;
+use kn_shell::beat::seen;
 use kn_shell::draw::f32_of;
 use kn_shell::{BEAT, Dress, Leap, Placed, Wardrobe};
 use kn_stress::traction::bench::flat::{FlatTrack, Ground};
 
-use crate::look::{LEFT, matt, seen};
+use crate::look::{LEFT, matt};
 use crate::sim::Rig;
 
 mod tracks;

@@ -18,6 +18,14 @@ use crate::stage::Placed;
 
 /// A beat: four of the solver's steps at 240 Hz. The agent player's steady clock counts pictures of this very length.
 pub const BEAT: Duration = Duration::from_nanos(16_666_667);
+
+/// How much of a bar across a thing that turns `rate` rad/s is seen, 0 to 1. One that turns most of the way to the next
+/// place it looks the same in a beat seems to jump about, or to turn backwards, where an eye sees a blur: past a
+/// quarter of a radian a beat it goes, and by half a radian it is gone.
+#[must_use]
+pub fn seen(rate: f64) -> f32 {
+    (2.0 - crate::draw::f32_of(rate.abs() * BEAT.as_secs_f64()) / 0.25).clamp(0.0, 1.0)
+}
 /// The most beats one picture may wait for, a fifteenth of a second; past that the lab goes slower than real time
 /// rather than falling ever further behind.
 const MOST: u32 = 4;

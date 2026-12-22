@@ -1,12 +1,16 @@
 //! What the run found from inside (`kn-look-check`): the faults it wrote, and whether building the bench again and
 //! again leaves anything behind (CK-7).
 
-use std::path::Path;
+use std::io::{Read as _, Seek as _, SeekFrom};
+use std::path::{Path, PathBuf};
 
 use kn_agent::Bench;
 use serde::Deserialize;
 
 use crate::film::AGAIN;
+
+/// How many pictures the count of what is drawn is taken over.
+const FEW: usize = 8;
 
 /// A line of its file, as `kn-look-check` writes it.
 #[derive(Deserialize)]
@@ -24,6 +28,44 @@ pub struct Inside {
     pub faults: Vec<String>,
     /// What was not looked at, and why.
     pub left: Vec<String>,
+}
+
+/// The file read as it grows.
+#[derive(Clone, Debug)]
+pub struct Book {
+    file: PathBuf,
+    read: u64,
+}
+
+impl Book {
+    /// The one at `file`, none of it read.
+    #[must_use]
+    pub const fn new(file: PathBuf) -> Self {
+        Self { file, read: 0 }
+    }
+
+    /// The faults written since the last time.
+    ///
+    /// # Errors
+    ///
+    /// That it cannot be read.
+    pub fn news(&mut self) -> Result<Vec<String>, String> {
+        let told = |e: std::io::Error| format!("cannot read {}: {e}", self.file.display());
+        let mut file = std::fs::File::open(&self.file).map_err(told)?;
+        file.seek(SeekFrom::Start(self.read)).map_err(told)?;
+        let mut text = String::new();
+        file.read_to_string(&mut text).map_err(told)?;
+        // A line still being written waits for the next time.
+        let whole = text.rfind('\n').map_or("", |end| text.get(..=end).unwrap_or(""));
+        self.read += u64::try_from(whole.len()).unwrap_or(0);
+        Ok(whole
+            .lines()
+            .filter_map(|l| match serde_json::from_str(l) {
+                Ok(Line::Fault { check, what, .. }) => Some(format!("{check}: {what}")),
+                _ => None,
+            })
+            .collect())
+    }
 }
 
 /// The check that must find the fault planted on a bench beside the film, if one must.
@@ -63,8 +105,15 @@ fn judge(lines: &[Line], planted: Option<&str>) -> Result<Inside, String> {
     // The last picture, and the one as long after the bench was first built again as the last is after the last time.
     let (times, between, settled) = AGAIN;
     let back = usize::try_from(times * (between + 2) + settled).unwrap_or(0);
-    let first = counts.len().checked_sub(1 + back).and_then(|i| counts.get(i));
-    let (Some(first), Some(last)) = (first, counts.last()) else { return Err("too few pictures counted".into()) };
+    // The least of a few pictures at each: a surface that is changing has its next mesh beside the one it wears.
+    let least = |end: usize| {
+        let few = counts.get(end.checked_sub(FEW)?..end)?;
+        Some([0, 1, 2].map(|n| few.iter().filter_map(|c| c.get(n)).copied().min().unwrap_or(0)))
+    };
+    let first = counts.len().checked_sub(back).and_then(least);
+    let (Some(first), Some(last)) = (first, least(counts.len())) else {
+        return Err("too few pictures counted".into());
+    };
     for ((what, a), b) in ["drawn meshes", "meshes kept", "paints kept"].iter().zip(first).zip(last) {
         if a != b {
             out.faults.push(format!("CK-7: built again {times} times, {a} {what} became {b}"));

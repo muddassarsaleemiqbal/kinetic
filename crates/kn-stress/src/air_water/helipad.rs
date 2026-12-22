@@ -10,7 +10,7 @@ use kn_couple_air_water::RotorMount;
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Pose, World};
 
-use super::fleet::PER_FRAME;
+use super::fleet::{PER_FRAME, STEPS};
 use super::light::{LightHelicopter, Phase, Reading, SPEED};
 
 /// The bench's lanes.
@@ -61,6 +61,23 @@ pub struct Helipad {
     craft: Option<LightHelicopter>,
     /// Whether the lane's one act has been done.
     acted: bool,
+    /// Where each rotor's first blade pointed a step before now ([`tips`]).
+    swept: [Option<DVec3>; 2],
+}
+
+/// A rotor's blades and the disc they sweep, for a drawing that shows one or the other by how fast they turn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sweep {
+    /// The blades, as boxes (size, m, and place), at their flap and as long as they are left.
+    pub blades: Vec<(DVec3, Pose)>,
+    /// How fast they turn, rad/s.
+    pub rate: f64,
+    /// The disc's middle and radius, m; its normal is its own `x`.
+    pub disc: Pose,
+    /// The disc's radius, m.
+    pub radius: f64,
+    /// The share of the disc the blades cover at 0.7 of its radius.
+    pub covers: f64,
 }
 
 /// What the bench's readouts show.
@@ -97,7 +114,7 @@ impl Helipad {
             Lane::EngineOut | Lane::PushOver | Lane::Icing => LightHelicopter::new(150.0, SPEED),
             Lane::Post => LightHelicopter::new(POST.1.0, 0.0),
         };
-        let mut out = Self { lane, craft, acted: false };
+        let mut out = Self { lane, craft, acted: false, swept: [None; 2] };
         match (lane, &mut out.craft) {
             (Lane::Descent, Some(craft)) => craft.pilot.sink(SINK.0),
             (Lane::Post, Some(craft)) => {
@@ -142,6 +159,7 @@ impl Helipad {
     pub fn frame(&mut self) {
         let Some(craft) = &mut self.craft else { return };
         for _ in 0..PER_FRAME {
+            self.swept = [&craft.main, &craft.tail].map(|m| tips(craft, m).map(|(_, out)| out));
             let _ = craft.step();
         }
     }
@@ -193,26 +211,44 @@ impl Helipad {
             .collect()
     }
 
-    /// What the world's bodies do not show, as boxes (size, m, and place): the main and tail rotors' blades at their
-    /// flap, as long as they are left, and the swashplate under the main rotor, raised by the collective and tilted by
-    /// the cyclic.
+    /// The main and tail rotors' blades and discs, those still on.
+    #[must_use]
+    pub fn sweeps(&self) -> Vec<Sweep> {
+        let Some(craft) = &self.craft else { return Vec::new() };
+        let mounts = [&craft.main, &craft.tail].into_iter().zip(self.swept);
+        mounts
+            .filter(|(mount, _)| !craft.world.is_broken(mount.shaft))
+            .filter_map(|(mount, before)| {
+                let blade = &mount.rotor.blade;
+                let (radius, chord) = (blade.radius.value(), blade.chord.value());
+                let blades = (0..blade.count)
+                    .filter_map(|b| {
+                        let radius = radius * mount.state.left(b);
+                        Some((DVec3::new(radius, chord, 0.02), along(craft, mount, b, DVec3::X * (radius / 2.0))?))
+                    })
+                    .collect();
+                let (middle, out) = tips(craft, mount)?;
+                let across = before.unwrap_or(out).cross(out);
+                let hub = craft.world.pose(mount.carrier)?.compose(&mount.hub).rotation * DVec3::Z;
+                let normal = across.try_normalize().map_or(hub, |n| n * n.dot(hub).signum());
+                let turned = before.map_or(0.0, |b| across.length().atan2(b.dot(out)));
+                Some(Sweep {
+                    blades,
+                    rate: turned * f64::from(STEPS),
+                    disc: Pose::new(middle, DQuat::from_rotation_arc(DVec3::X, normal)),
+                    radius: out.length(),
+                    covers: f64::from(blade.count) * chord / (core::f64::consts::TAU * 0.7 * radius),
+                })
+            })
+            .collect()
+    }
+
+    /// What the world's bodies and the rotors do not show, as boxes (size, m, and place): the swashplate under the main
+    /// rotor, raised by the collective and tilted by the cyclic.
     #[must_use]
     pub fn parts(&self) -> Vec<(DVec3, Pose)> {
         let Some(craft) = &self.craft else { return Vec::new() };
         let mut out = Vec::new();
-        for mount in [&craft.main, &craft.tail] {
-            let blade = &mount.rotor.blade;
-            let (radius, chord) = (blade.radius.value(), blade.chord.value());
-            if craft.world.is_broken(mount.shaft) {
-                continue;
-            }
-            for b in 0..blade.count {
-                let radius = radius * mount.state.left(b);
-                if let Some(blade) = along(craft, mount, b, DVec3::X * (radius / 2.0)) {
-                    out.push((DVec3::new(radius, chord, 0.02), blade));
-                }
-            }
-        }
         if let Some(carrier) = craft.world.pose(craft.main.carrier) {
             let set = craft.run.controls();
             // A blade's pitch is the ring's height at its azimuth over a 0.1 m arm: up at ψ = 90° for the sine.
@@ -226,6 +262,16 @@ impl Helipad {
     }
 }
 
+/// The middle of a rotor's blade tips, and the way from it to the first blade's: in the plane the tips go round in, however
+/// the blades cone and tilt.
+fn tips(craft: &LightHelicopter, mount: &RotorMount) -> Option<(DVec3, DVec3)> {
+    let blade = &mount.rotor.blade;
+    let tip = |b| Some(along(craft, mount, b, DVec3::X * (blade.radius.value() * mount.state.left(b)))?.position);
+    let tips: Vec<DVec3> = (0..blade.count).filter_map(tip).collect();
+    let middle = tips.iter().sum::<DVec3>() / f64::from(blade.count.max(1));
+    Some((middle, *tips.first()? - middle))
+}
+
 /// The place `at` on blade `b` of `mount`, in the blade's own axes: `x` out along it, `y` toward its leading edge and `z`
 /// up its normal, at its azimuth and flap now.
 fn along(craft: &LightHelicopter, mount: &RotorMount, b: u32, at: DVec3) -> Option<Pose> {
@@ -235,4 +281,35 @@ fn along(craft: &LightHelicopter, mount: &RotorMount, b: u32, at: DVec3) -> Opti
     // Out along the blade, up by its flap about the axis −e_T.
     let turn = DQuat::from_rotation_z(psi) * DQuat::from_rotation_y(-mount.state.flap(&mount.rotor, b));
     Some(hub.compose(&Pose::new(turn * at, turn)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Helipad, Lane};
+
+    /// In the hover the two-bladed rotor turns 0.9 of a radian a picture; its disc lies in the plane its tips go round in, so it
+    /// does not wobble with where the blades happen to be, is as wide as they reach and stands on the mast's top.
+    #[test]
+    fn a_rotors_disc_lies_where_its_tips_go_round() {
+        let mut pad = Helipad::new(Lane::Hover);
+        assert!(pad.sweeps().iter().all(|s| s.rate.abs() < 1e-9), "nothing has turned yet");
+        let mut last = None;
+        for n in 0..120 {
+            pad.frame();
+            let sweeps = pad.sweeps();
+            assert_eq!(sweeps.iter().map(|s| s.blades.len()).collect::<Vec<_>>(), [2, 2]);
+            let main = &sweeps[0];
+            let normal = main.disc.rotation * kn_math::DVec3::X;
+            assert!((35.0..70.0).contains(&main.rate) && normal.y > 0.95, "{main:?}");
+            for (size, pose) in &main.blades {
+                let tip = pose.transform_point(kn_math::DVec3::X * (0.5 * size.x)) - main.disc.position;
+                assert!(tip.dot(normal).abs() < 0.01 * main.radius && (tip.length() / main.radius - 1.0).abs() < 0.01);
+            }
+            if let Some(last) = last.replace(normal)
+                && n > 30
+            {
+                assert!(normal.angle_between(last) < 0.02, "{n}: {normal} {last}");
+            }
+        }
+    }
 }

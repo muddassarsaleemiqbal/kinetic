@@ -22,6 +22,8 @@ pub enum Kind {
     Far,
     /// It looked different with what is out of view drawn too: something in view had been left out.
     Culled,
+    /// It showed nothing but its background.
+    Empty,
 }
 
 impl Kind {
@@ -36,6 +38,7 @@ impl Kind {
             Self::Hole => "hole",
             Self::Far => "far",
             Self::Culled => "culled",
+            Self::Empty => "empty",
         }
     }
 }

@@ -2,8 +2,8 @@
 
 use std::io::{BufRead, BufReader, Lines, Write};
 use std::net::TcpStream;
-use std::path::Path;
-use std::process::{Child, Command as Process};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command as Process, Stdio};
 use std::time::Duration;
 
 use kn_agent::{Bench, Command, Reply};
@@ -23,11 +23,20 @@ pub struct Options {
     pub steady: bool,
     /// What else it is told on its command line.
     pub arguments: Vec<String>,
+    /// The file what it prints goes to, if not here.
+    pub log: Option<PathBuf>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { game: "target/debug/kinetic".into(), port: 47_011, lab: None, steady: false, arguments: Vec::new() }
+        Self {
+            game: "target/debug/kinetic".into(),
+            port: 47_011,
+            lab: None,
+            steady: false,
+            arguments: Vec::new(),
+            log: None,
+        }
     }
 }
 
@@ -55,6 +64,10 @@ impl Game {
             game.args(["--lab", lab]);
         }
         game.args(&o.arguments);
+        if let Some(log) = &o.log {
+            let file = std::fs::File::create(log).map_err(|e| format!("cannot write {}: {e}", log.display()))?;
+            game.stdout(Stdio::from(file.try_clone().map_err(|e| e.to_string())?)).stderr(Stdio::from(file));
+        }
         let mut child = game.env("KINETIC_SILENT", "1").spawn().map_err(|e| format!("cannot start {}: {e}", o.game))?;
         for _ in 0..600 {
             if let Ok(stream) = TcpStream::connect(&address) {

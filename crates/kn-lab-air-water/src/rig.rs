@@ -5,8 +5,8 @@
 use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_stress::air_water::{
-    AirWaterKind, FORD, Ford, Helipad, Inclining, JetBoat, Lane, Model, Runabout, Scene, ScrewStand, Tow, Tunnel,
-    Twins, Wakes, riverbed,
+    AirWaterKind, FORD, Ford, Helipad, Inclining, JetBoat, Lane, Model, Runabout, Scene, ScrewStand, Sweep, Tow,
+    Tunnel, Twins, Wakes, riverbed,
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
@@ -133,6 +133,11 @@ impl Rig {
             Self::Barges(rig) => rig.parts(),
             _ => Vec::new(),
         }
+    }
+
+    /// Its rotors' blades and the discs they sweep.
+    pub(crate) fn sweeps(&self) -> Vec<Sweep> {
+        if let Self::Helipad(rig) = self { rig.sweeps() } else { Vec::new() }
     }
 
     /// The ice on its blades, as boxes: size, m, and place.

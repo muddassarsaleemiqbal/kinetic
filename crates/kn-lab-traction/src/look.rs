@@ -5,9 +5,10 @@ use bevy::camera::Exposure;
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Material, Pose, Shape};
+use kn_shell::beat::seen;
 use kn_shell::camera::Flyer;
 use kn_shell::draw::f32_of;
-use kn_shell::{BEAT, Cast, Dress, Paint, Placed};
+use kn_shell::{Cast, Dress, Paint, Placed};
 use kn_stress::traction::train::profile::RADIUS;
 
 use crate::palette;
@@ -110,13 +111,6 @@ impl Default for Follow {
 /// Where a body at `pose` is, its world laid `aside`.
 fn place(pose: &Pose, aside: DVec3) -> Placed {
     Placed::at(pose.position + aside).turned(pose.rotation)
-}
-
-/// How much of a bar across a wheel that turns `rate` rad/s is seen, 0 to 1. One that turns most of the way to the next
-/// place it looks the same in a beat seems to jump about, or to turn backwards, where an eye sees a blur: past a
-/// quarter of a radian a beat it goes, and by half a radian it is gone.
-pub(crate) fn seen(rate: f64) -> f32 {
-    (2.0 - f32_of(rate.abs() * BEAT.as_secs_f64()) / 0.25).clamp(0.0, 1.0)
 }
 
 /// The bars across a wheel's two faces, `[long, high]`, their middles `out` from the wheel's own along its axle, so that

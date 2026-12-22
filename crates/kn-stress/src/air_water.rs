@@ -54,7 +54,7 @@ pub use crew::{Count, Crew, Scene, Sea, Step};
 pub use fleet::{Fleet, aw1, storm};
 pub use ford::{FORD, Ford, Wading, riverbed};
 pub use heli::{Helicopter, Role};
-pub use helipad::{Helipad, Instruments, Lane};
+pub use helipad::{Helipad, Instruments, Lane, Sweep};
 pub use jetboat::{JetBoat, Underway};
 pub use keep::round_trip;
 pub use light::{LightHelicopter, Phase, Reading};
