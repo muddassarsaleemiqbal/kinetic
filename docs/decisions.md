@@ -20862,3 +20862,33 @@ some hundreds would show two beats or none. *A system set each lab orders its ow
 **Left.** A film of every bench with this build is under way on the cloud machine: the flicker lab's six are right and the terrain
 lab's first ten clean, near and far; it caught bench 3's road wheels in one plane with the sprocket in the traction lab, cured
 here. That machine draws in software, so the owner's Mac (Metal) needs its own `just flicker`.
+
+## 541. A stop is held through the free motion only as hard as its joint leans on it (#43) (2026-12-22)
+
+**What was wrong.** A joint stop's last impulse is held as a force through the next free motion (`kn-constraint`, `held.rs`),
+a guess that the joint leans on it as it did. After an impact it does not: the impulse was momentum, spent. On a joint
+that sees a light part between heavy ones the push then throws it (121 kN on sub-gram sliders between heavy links, 248 m/s
+in one free motion). The same fault was tried as a scaling of the held forces four ways before (#43's table), each fixing some
+chains and breaking others or tests.
+
+**Decided.** A stop only pushes, and only while its joint does not leave it, so the most it can be holding is the push that
+keeps the joint from leaving, given every other held force (Signorini's conditions on accelerations; Featherstone 2008,
+§11.2). `Tree::trim_stops` finds those pushes at the substep's start, all of a tree's together, from the articulated-body
+pass's exact responses, and cuts each kept push that is more. A push within 2 % of it is left alone, bit for bit, so a
+steady load's stops do not move. The row then takes back only what was held.
+
+**A floor under external rows.** What a muscle, a tyre or a hand puts on a tree is an external row, no part of the free
+motion, so a joint such a row presses onto its stop looks free. Cut to nothing there, a person pressing a button, stepping
+to catch a push and pushing up from the ground each failed its test. In a tree with an external row a stop keeps what
+persisted of its push over two substeps. A stop solved with a loop joint keeps the rule it had (what persisted, as the
+loop's own force is held; #98): cut further, scene A's steering slammed into its stop opened a loop by 6 mm.
+
+**Effect.** The fuzzer's chains, 600 seeds (100000–100796 and 200000–201596 by 4): 17 failed before, 8 after. New tests:
+`trim/tests.rs` (two sliders by hand: a steady push kept to the bit, an impact's cut to the weight on it, a joint leaving let
+go) and `chains_struck_on_their_stops_hold` (four seeds that failed).
+
+**Cost.** One more articulated-body pass a substep for a tree with a stop pushing, and one a stop where any may be cut (its
+joint's acceleration off it against its own answer to a force).
+
+**Left on #43.** Eight seeds (100380, 100484, 100696, 200008, 200028, 200328, 200468, 200976), of more than one kind: 100380 is a loop jammed between two bars turning 0.9 rad a substep, whose
+held 9.7 kN points the wrong way by the substep's end; most of the others hold with springs or weak welds off.

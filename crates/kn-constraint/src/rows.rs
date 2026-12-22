@@ -421,12 +421,12 @@ impl Scene<'_> {
             };
             if let (Some(q), Some([lo, hi])) = (q, stops(j.desc.kind)) {
                 for (upper, c) in [(false, q - lo), (true, hi - q)] {
-                    let at = if upper { 4 } else { 3 };
+                    let (at, held) = if upper { (4, j.held[1]) } else { (3, j.held[0]) };
                     let kept = j.lambda.get(at).copied().unwrap_or(0.0);
                     // A stop with a kept impulse has its row, which takes back the force held through the free
                     // motion (`held.rs`) and keeps the impulse current.
                     if c < LIMIT_MARGIN || kept != 0.0 || coupled {
-                        rows.push(stop_row(ji, (tree, link), upper, c, Self::held_stop(j, at, h)));
+                        rows.push(stop_row(ji, (tree, link), upper, c, held));
                     }
                 }
             }

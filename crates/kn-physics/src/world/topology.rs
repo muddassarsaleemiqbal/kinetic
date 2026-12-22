@@ -109,6 +109,7 @@ impl World {
             lambda_step: 0.0,
             before: [0.0; 6],
             persist: false,
+            held: [0.0; 2],
             drive: 0.0,
             drive_damping: 0.0,
         };

@@ -58,6 +58,10 @@ pub struct JointEntry {
     /// Whether its stops' kept impulses are held only as far as they persisted: they were kept in an island with a
     /// loop joint's rows, solved with them (`kn-constraint`, `held.rs`).
     pub persist: bool,
+    /// The impulses its stops (lower, upper) held through the current substep's free motion (`kn-constraint`,
+    /// `held.rs`): their rows start from these.
+    #[serde(default)]
+    pub held: [f64; 2],
     /// A generalized drive force on the joint (a motor's torque), held until changed.
     pub drive: f64,
     /// The drive's fall per unit of joint rate (N·m·s/rad or N·s/m), solved implicitly.

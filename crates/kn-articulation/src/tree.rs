@@ -339,6 +339,18 @@ pub struct Held {
     pub moment: DVec3,
     /// A generalized force on the link's joint, in its rates' axes.
     pub tau: DVec3,
+    /// The joint stop it is, if it is one's.
+    pub stop: Option<HeldStop>,
+}
+
+/// A joint stop's push among the held forces, which the tree lets go of where the joint would not lean on it
+/// ([`Tree::trim_stops`]).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct HeldStop {
+    /// The joint, by its index in the world.
+    pub joint: usize,
+    /// The least of its push held whatever the free motion would do, N·m or N.
+    pub floor: f64,
 }
 
 /// The free root's Runge-Kutta bookkeeping for one substep (centre-of-mass position and velocity, rotation and

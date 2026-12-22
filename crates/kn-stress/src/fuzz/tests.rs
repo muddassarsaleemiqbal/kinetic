@@ -229,3 +229,14 @@ fn chain_100040_weighs_its_graft_against_the_cube() {
     let outcome = super::run(100_040, false);
     assert!(outcome.is_ok(), "{:?}", outcome.err());
 }
+
+/// Chains an impact on their joints' stops used to throw apart: held whole through the next free motion, the stops'
+/// impulses threw sub-gram sliders between heavy links at hundreds of metres a second (`kn_articulation`, `trim.rs`; #43).
+/// 100104 failed at step 140, 100284 at 65, 100328 at 2 and 200704 at 168.
+#[test]
+fn chains_struck_on_their_stops_hold() {
+    for seed in [100_104, 100_284, 100_328, 200_704] {
+        let outcome = super::run(seed, false);
+        assert!(outcome.is_ok(), "seed {seed}: {:?}", outcome.err());
+    }
+}
