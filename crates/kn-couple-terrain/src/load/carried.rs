@@ -88,6 +88,11 @@ impl Load {
         volume(&self.soil)
     }
 
+    /// The floor's area, m².
+    pub(crate) const fn floor_area(&self) -> f64 {
+        self.width * self.length
+    }
+
     fn payload_of(&self, soil: &Ledger) -> Payload {
         let mass = soil.mass().value();
         if mass <= 0.0 {

@@ -4,7 +4,7 @@ use kn_aero_rotor::{Axial, Blade, Twist};
 use kn_aero_surface::Section;
 use kn_couple_lod::{hull_drag, marine_screw, propeller};
 use kn_hydro::{BSeries, Hull, Water};
-use kn_lod_systems::{Against, Archetype, Drive, Driver, EngineMap};
+use kn_lod_systems::{Against, Archetype, Drive, Driver, EngineMap, Limits};
 use kn_units::{
     Amps, Coulombs, CubicMeters, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
     KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Newtons,
@@ -82,6 +82,7 @@ fn craft(
         to_coolant: 0.3,
         cooling: (WattsPerKelvin::new(50.0 * size), WattsPerKelvin::new(1_500.0 * size)),
         thermostat: Kelvin::from_celsius(80.0)?,
+        limits: Limits::default(),
         driver,
     })
 }
@@ -168,6 +169,8 @@ fn aircraft(density: KilogramsPerCubicMeter) -> Option<Archetype> {
     Some(Archetype {
         tank: Some(Kilograms::new(AIRCRAFT.fuel)),
         drag_area: SquareMeters::new(0.5),
+        // Air rushes through its cowl: its engine at full power stays 60 K over it.
+        cooling: (WattsPerKelvin::new(25.0), WattsPerKelvin::new(2_000.0)),
         ..craft(1_100.0, 0.5, engine((60.0, 290.0), 450.0, 0.32)?, driver(55.0, (0.5, 0.3), (60.0, 1_000.0)), ways)?
     })
 }

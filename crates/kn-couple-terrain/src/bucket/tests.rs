@@ -9,7 +9,7 @@
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, RowSide, Settings, Shape, World};
 use kn_terrain::{Terrain, Weather};
-use kn_terrain_soil::SoilKind;
+use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_tool::{Tool, cut, tip};
 use kn_terrain_world::{MacroMap, Strata};
 use kn_units::{Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians, Seconds, SquareMeters};
@@ -152,4 +152,68 @@ fn a_blunt_bucket_pulls_harder_and_blunts_on() {
     assert!((blunt / plain - 1.0 - more).abs() < 1e-3 * more, "{} against {more}", blunt / plain - 1.0);
     let hand = 2e-3 * 0.05 * blunt / (2e-3 * 500.0 * 9.806_65e6);
     assert!((worn - hand).abs() < 1e-3 * hand && none == 0.0, "{worn} m against {hand}");
+}
+
+/// A tonne of each soil in a bucket 1 m across and 1 m deep, 4 m² inside, turned over its lip at 20° a second. By hand: dry
+/// sand starts out at its angle of repose and leaves nothing; clay at its stickiest (0.15 of 6 kPa) is held to the tilt `θ` at
+/// which `ρ h g (sin θ − cos θ tan 35°)` passes it, and upside down keeps a coat of `τ A / g`; shaken up and down at 3 g and
+/// more, it is left with less than half of that.
+#[test]
+fn sand_runs_out_at_its_repose_and_sticky_clay_has_to_be_shaken_out() {
+    let g = 9.806_65;
+    for (kind, wet, cling) in [(SoilKind::Sand, 0.1, 0.0), (SoilKind::Clay, 0.75, 0.15 * 6e3)] {
+        let mut w = World::new(Settings::default());
+        let body = w
+            .add_body(&BodyDesc::dynamic(
+                Shape::cuboid(DVec3::new(1.0, 0.6, 1.0)),
+                Material::STEEL,
+                Pose::at(DVec3::ZERO),
+            ))
+            .unwrap();
+        let ends = [DVec3::new(0.5, -0.3, -0.5), DVec3::new(0.5, -0.3, 0.5)];
+        let floor = (DVec3::Y * -0.3, Meters::new(1.0), Meters::new(1.0));
+        let mut bucket = Bucket::new(&mut w, (body, 9), ends, Radians::new(1.0), floor).unwrap();
+        bucket.open(SquareMeters::new(4.0));
+        let mut soil = Ledger::new();
+        assert!(soil.add(kind, 1_600_000_000) && bucket.lade(&mut w, &mut soil, wet));
+        let rows: Vec<_> = DVec3::AXES
+            .into_iter()
+            .flat_map(|a| [(a, DVec3::ZERO), (DVec3::ZERO, a)])
+            .map(|(force, moment)| {
+                let side = [RowSide::Body { body, force, point: DVec3::ZERO, moment }];
+                w.add_external_row(&side, ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate: 0.0 }).unwrap()
+            })
+            .collect();
+        let params = kind.params();
+        let (mut starts, mut coat) = (None, 0.0);
+        for k in 0..12 * 240 {
+            let t = f64::from(k) / 240.0;
+            // Over to upside down in nine seconds, a second still, then two shaken, 5 cm at 4 Hz.
+            let turn = if t < 9.0 { -20f64.to_radians() } else { 0.0 };
+            let beat = 8.0 * core::f64::consts::PI;
+            let lift = if t > 10.0 { 0.05 * beat * (beat * (t - 10.0)).cos() } else { 0.0 };
+            for (row, rate) in [(rows[5], turn), (rows[2], lift)] {
+                assert!(w.set_external_row(row, ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate }));
+            }
+            w.step();
+            if !bucket.discharge(&mut w).is_empty() && starts.is_none() {
+                starts = Some(20f64.to_radians() * t);
+            }
+            if k == 10 * 240 {
+                coat = bucket.load().soil().mass().value();
+            }
+        }
+        let deep = 1000.0 / params.loose_density.value();
+        let holds = |tilt: f64| {
+            cling - params.loose_density.value() * deep * g * (tilt.sin() - tilt.cos() * params.repose.value().tan())
+        };
+        let by_hand = (0..1800).map(|k| f64::from(k).to_radians() * 0.1).find(|&a| holds(a) < 0.0).unwrap();
+        let starts = starts.unwrap();
+        assert!((starts - by_hand).abs() < 0.03, "{kind:?} starts at {starts}, by hand {by_hand}");
+        let film = cling * 4.0 / g;
+        // The jolt of its stopping takes a little off.
+        assert!((coat - film).abs() < 0.03 * film + 1.0, "{kind:?} keeps {coat} kg against {film}");
+        let left = bucket.load().soil().mass().value();
+        assert!(left <= 0.5 * film, "{kind:?} shaken keeps {left} kg of {film}");
+    }
 }

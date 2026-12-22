@@ -3,7 +3,7 @@
 use kn_math::DVec3;
 use kn_physics::World;
 use kn_terrain::{Commit, Edit};
-use kn_terrain_soil::SoilKind;
+use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_tool::{CellIndex, Stroke};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, MetersPerSecond};
@@ -24,11 +24,14 @@ pub(crate) struct Scoop {
     before: Option<[DVec3; 2]>,
     /// Commits made, for their order.
     sub: u32,
+    /// How wet the soil it carries is, and what it cut last, saturation 0 to 1.
+    pub(crate) wet: f64,
+    cut_wet: f64,
 }
 
 impl Scoop {
     pub(crate) fn new(id: u32, load: Load, ends: [DVec3; 2]) -> Self {
-        Self { id, load, stroke: Stroke::new(CELL), ends, before: None, sub: 0 }
+        Self { id, load, stroke: Stroke::new(CELL), ends, before: None, sub: 0, wet: 0.0, cut_wet: 0.0 }
     }
 
     /// The lip's two ends now, world.
@@ -68,7 +71,24 @@ impl Scoop {
         if cells.is_empty() && !under_bank(ground, &from) && !under_bank(ground, &to) {
             self.stroke = Stroke::new(CELL);
         }
+        let units: i64 = cells.iter().map(|(_, n)| n).sum();
+        if units > 0 {
+            let wet = |at: &CellIndex| f64::from(ground.moisture(CellPos::new(at.x, at.z))) / 255.0;
+            self.cut_wet = cells.iter().map(|(at, n)| wet(at) * f64_of(*n)).sum::<f64>() / f64_of(units);
+        }
         cells.into_iter().map(|(at, units)| self.commit(Edit::Cut { cell: CellPos::new(at.x, at.z), units })).collect()
+    }
+
+    /// Takes in `soil`, as wet as `wet`, or as what it cut last. False, and nothing moved, as [`Load::fill`].
+    pub(crate) fn fill(&mut self, world: &mut World, soil: &mut Ledger, wet: Option<f64>) -> bool {
+        let (has, more) = (self.load.soil().mass().value(), soil.mass().value());
+        if !self.load.fill(world, soil) {
+            return false;
+        }
+        if has + more > 0.0 {
+            self.wet = (self.wet * has + wet.unwrap_or(self.cut_wet) * more) / (has + more);
+        }
+        true
     }
 
     /// Lets go `ticks` of the load (or all it has) from the lip's middle at the lip's velocity, as parcels in flight, one

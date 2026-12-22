@@ -11,7 +11,8 @@
 //! fuel is counted. The grade is the mean over the stretch the step covers, so a long step gives the climb's work.
 
 use kn_units::{
-    Coulombs, Kelvin, Kilograms, Meters, MetersPerSecond, NewtonMeters, Radians, RadiansPerSecond, Seconds, Watts,
+    Coulombs, CubicMeters, Kelvin, Kilograms, Meters, MetersPerSecond, NewtonMeters, Radians, RadiansPerSecond,
+    Seconds, Watts,
 };
 
 use super::drive::{self, Given, Need};
@@ -69,7 +70,7 @@ impl Asked {
 /// What vehicle `a` gives itself over a step of `h` seconds, the vehicle ahead (if any) `gap` metres off at its speed.
 pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: Option<(f64, f64)>, h: f64) -> Asked {
     let v = a.speed.value();
-    let running = a.fuel.value() > 0.0;
+    let running = runs(a);
     let wants = if running {
         driver(a, kind, around, ahead, h).max(kind.against.least(v, h))
     } else {
@@ -79,7 +80,7 @@ pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: O
     let climb = around.ring.climb(a.at.value(), run_guess, kind.against.along(kind.length));
     let sin = kn_math::det::clamp(climb / run_guess, -0.999, 0.999);
     let cos = libm::sqrt(1.0 - sin * sin);
-    let m = kind.weighs(a.fuel);
+    let m = kind.weighs(a);
     let q = 0.5 * around.air * v * v.abs();
     let drag = kind.drag_area.value() * q;
     let more = kind.against.more(v, m * G * cos, q);
@@ -97,6 +98,11 @@ pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: O
     let force = if v == 0.0 && wants <= 0.0 { resist.min(0.0) } else { force };
     let shaft = if running && given.w > 0.0 { alternator / given.w } else { 0.0 };
     Asked { given, resist, drag: drag + more, force, crank: drive::crank(kind, need, &given, force), into, shaft }
+}
+
+/// Whether vehicle `a`'s engine runs: fuelled, and not stopped for good.
+fn runs(a: &StatAgent) -> bool {
+    a.fuel.value() > 0.0 && a.stranded == Stranded::No
 }
 
 /// The acceleration a vehicle's driver asks for, m/s²: by the vehicle ahead, or on a signalled way by its signals.
@@ -119,7 +125,7 @@ fn room(ahead: Option<(f64, f64)>, h: f64) -> f64 {
 /// Vehicle `a`'s books after a step of `h` seconds in which it gave itself `asked`: its fuel, charge, heat, engine
 /// hours and gear, where it is and how fast left as they were.
 pub(crate) fn booked(a: &StatAgent, kind: &Archetype, ambient: f64, asked: &Asked, h: f64) -> StatAgent {
-    let running = a.fuel.value() > 0.0;
+    let running = runs(a);
     let torque = if running { asked.at_crank() } else { 0.0 };
     let flow = if running {
         kind.engine.fuel(RadiansPerSecond::new(asked.given.w), NewtonMeters::new(torque)).value()
@@ -128,13 +134,30 @@ pub(crate) fn booked(a: &StatAgent, kind: &Archetype, ambient: f64, asked: &Aske
     };
     let fuel = (a.fuel.value() - flow * h).max(0.0);
     let engine = heat(a.engine.value(), kind, kind.to_coolant * flow * kind.heat_value.value(), (ambient, h));
+    let charge = a.charge.value() + asked.into * h;
+    let pumped = if running { kind.limits.pumps.value() } else { 0.0 };
+    let flooded = (a.flooded.value() + (a.breach.floods().value() - pumped) * h).max(0.0);
+    let why = if flooded > kind.limits.reserve.value() {
+        Some(Stranded::Foundered)
+    } else if !running {
+        None
+    } else if fuel <= 0.0 {
+        Some(Stranded::NoFuel)
+    } else if charge <= 0.0 && kind.limits.electric && kind.charging.value() < kind.drawn.value() {
+        Some(Stranded::NoCharge)
+    } else if engine >= kind.limits.boils.value() {
+        Some(Stranded::Overheated)
+    } else {
+        None
+    };
     StatAgent {
         fuel: Kilograms::new(fuel),
-        charge: Coulombs::new(a.charge.value() + asked.into * h),
+        charge: Coulombs::new(charge),
+        flooded: CubicMeters::new(flooded),
         engine: Kelvin::new(engine).unwrap_or(a.engine),
         hours: Seconds::new(a.hours.value() + if running { h } else { 0.0 }),
         gear: asked.given.gear,
-        stranded: if fuel > 0.0 { a.stranded } else { kind.against.out_of_fuel() },
+        stranded: why.map_or(a.stranded, |why| kind.against.stopped(why)),
         ..*a
     }
 }
@@ -159,8 +182,11 @@ pub(crate) fn advance(
     ahead: Option<(f64, f64)>,
     h: f64,
 ) -> StatAgent {
-    if a.stranded == Stranded::Aloft {
-        return *a;
+    if a.stranded.gone() {
+        return StatAgent {
+            speed: if a.stranded == Stranded::Aloft { a.speed } else { MetersPerSecond::new(0.0) },
+            ..*a
+        };
     }
     let v = a.speed.value();
     let asked = asks(a, kind, around, ahead, h);

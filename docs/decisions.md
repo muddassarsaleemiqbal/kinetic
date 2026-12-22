@@ -22588,7 +22588,7 @@ stays a fault and is in the save.
 **Left.** The bearing's play and its heat into a network (the step returns the heat); roller bearings' exponent; a wheel that seizes on a
 driven axle in a vehicle scene.
 
-## 596. Boulders lie hidden in the ground until something digs down to one (`kn_couple_terrain::Boulders`, `terrain.md` §3.9) (2026-12-22)
+## 600. Boulders lie hidden in the ground until something digs down to one (`kn_couple_terrain::Boulders`, `terrain.md` §3.9) (2026-12-22)
 
 **Decision.** A bed of ground (a soil kind) holds a share of its volume in stones between two sizes.
 - **Where they are** is a function of the world's coordinates and a seed, so ground nobody digs costs nothing and every machine finds the
@@ -22607,7 +22607,7 @@ accounted for. A spade does the same. Terrain lab, key `8`.
 
 **Left.** Tree roots; a stone on a heap sinks through it to the bank; stones are blocks, not round; blasting one; frost heaving them up.
 
-## 597. A shovel goes in along its face, and is levered out (`kn_couple_terrain::Shovel`, `terrain.md` §4.2 E, PER-20) (2026-12-22)
+## 601. A shovel goes in along its face, and is levered out (`kn_couple_terrain::Shovel`, `terrain.md` §4.2 E, PER-20) (2026-12-22)
 
 **Context.** The design has a shovel cut as a bucket does. A bucket's lip shears the bank ahead of it all the way; a shovel's blade slides
 in edge first and shears nothing until the shaft is pulled down. With a bucket's row a person could not have pushed it in.
@@ -22626,7 +22626,7 @@ fifth or so of it that muscles turn to work, the design's 500 to 600 W.
 
 **Left.** The person's own arms and legs on it; the wedge does not feel the free face the last stroke left, so it is held a little too hard.
 
-## 598. A lip that goes down as it cuts takes what lay over its path (`kn_terrain_tool::Stroke`) (2026-12-22)
+## 602. A lip that goes down as it cuts takes what lay over its path (`kn_terrain_tool::Stroke`) (2026-12-22)
 
 **Context.** A stroke kept each cell's depth at the lip's first contact and took that share of it. A shovel going in at 60° touches a
 cell at no depth and leaves it 0.1 m under: it took a fifth of the soil it had passed under. A bucket digging in lost the same on every cell
@@ -22635,8 +22635,65 @@ it went down through, and one coming up took too much.
 **Decision.** Each step adds the share of the cell newly swept times the lip's depth then, under the ground as it stood before the pass. A
 level lip cuts what it did. The depth a caller gives is now how far the lip is under the cell as it stands.
 
-## 599. A row that drives slower than the sleep speed keeps its body awake (`kn-physics` `world/sleep.rs`) (2026-12-22)
+## 603. A row that drives slower than the sleep speed keeps its body awake (`kn-physics` `world/sleep.rs`) (2026-12-22)
 
 A body pushed at 2 cm/s by a row (a jack, a winch, a boot on a shovel) slept after half a second and stopped dead: under 5 cm/s a body counts
 as still. Joint drives were already read by how far they had moved it, not how fast; rows that hold a rate are now too.
+
+## 604. Soil clings in a bucket by how wet it is, and is shaken out (`kn_couple_terrain::Bucket::discharge`, `kn_terrain_soil::{cling, repose}`; `terrain.md` §4.2 A) (2026-12-22)
+
+**Context.** A bucket let go what its script told it to, whatever its tilt, and mud came off it as cleanly as sand.
+
+**Decision.** One force balance on the layer in the bucket, under gravity less the bucket's own acceleration: it runs over the lip once
+`ρ h a_t > τ + ρ h a_n tan θ`, at Beverloo's rate through a slot as deep as the layer, and leaves a coat `τ A / a` on the steel. The design's `Δθ_stick` up to
+25° and its shaking rule `a > c_a A / m` both follow from it. The cling `τ` is 0.15 of the soil's adhesion `c_a` at its stickiest (saturation
+0.75), none below 0.35, and 0.3 of that as a slurry, which also runs at 10°. The soil in a bucket keeps the wetness of the ground it was cut from.
+
+**The 0.15 is an estimate** from one published figure: adhesive soil costs an excavator 20 to 30 % of its rated load (*Biomimetics* 9(11):686,
+2024). The whole `c_a` would hold a bucket's load up against gravity upside down.
+
+**Seen** (lab bench 10, 800 kg each, turned over in 9 s): dry sand runs at 33°, moist loam at 36°, sticky clay at 45°, slurry at 12°; upside
+down they keep 0, 48, 252 and 77 kg, and after three seconds' shaking at 3 g 0, 18, 67 and 41 kg.
+
+**Left.** The digging scenes still pour by their scripts; clods; soil that freezes to the steel.
+
+## 605. An angled blade casts its soil to the side (`kn-couple-terrain` `blade/cast.rs`, `terrain.md` §4.2 B) (2026-12-22)
+
+**Context.** Shoved soil went to the nearest cell ahead of the face, so it followed the grid's lines: a blade turned 30° pushed a heap straight
+ahead for good, and one turned 45° sent it off at 45°.
+
+**Decision.** The face pushes soil square to itself and drags it along by its friction, so soil leaves the blade's way by its turn less the
+friction angle, `ψ − δ`, and goes with the blade where the turn is less. What each cell's move falls short along the edge is made up by the
+next, so the mean is right on any grid. In sand (`δ` 20°) blades turned 15°, 30° and 45° send it at 0°, 10° and 25°, within 2°.
+
+**Left.** The face's friction is not yet in the blade's own side force.
+
+## 606. Wet brakes (`kn_wear::Pad::soak`; `air-water-hydro.md` §7) (2026-12-22)
+
+**Decision.** A pad under water has a film on its face at once and its pores (15 % of the lining) full within a minute or two. With water on its
+face it gives half its dry friction, and what the pores hold keeps the face wet in proportion, so the grip comes back as braking boils
+the water off: 0.15 of a brake's work goes into it. A soaked front pad of a 1.6 t car is back to its whole grip by the fifth stop from 30 mph, FMVSS
+105's water recovery test. `Pad::friction_at` carries it, so whatever brakes with a pad has it; whoever wades calls `soak`.
+
+**Estimates:** the half (from that test's allowed pedal force) and the 0.15 (from its five stops).
+
+**To watch it:** the damage lab's brake dyno (bench 4), `B` stands the brake in water.
+
+**Left.** Vehicles that ford do not brake with pads yet; a wet pad left alone takes hours to dry, and here does not.
+
+## 607. A far vehicle stops for good from heat, a flat battery or a holed hull too (`kn_lod_systems::{Limits, Breach, Stranded}`; `lod-systems.md` §3.1) (2026-12-22)
+
+**Context.** The statistical tier kept a vehicle's engine temperature and its battery's charge, and only an empty tank ever stopped it. A ship
+holed near the player sailed on once it was far.
+
+**Decision.** An archetype has its `Limits`, and a step's books strand a vehicle for the reason they find: its coolant reaches the 129 °C it boils at under
+a 1 bar cap and its driver stops it; its battery is flat while its alternator no longer carries its load, and its engine dies with it; or more water
+has come in through its `Breach` (`0.6 A √(2 g h)`, less what its pumps throw out while its engine runs) than its hull can float, and it
+founders and is out of everyone's way. The water in it weighs on it from the start. By hand to 0.5 %: a pickup with a dead alternator 5,040 s,
+one with a choked radiator 24 minutes, a ship with a 200 cm² hole and half the pumps it needs 31 minutes.
+
+**Found:** the scenes' trucks had a pickup's radiator on four times its engine.
+
+**Left.** The sea's push falls as the water rises inside; a hull lying deeper drags more; the coupling that brings a holed ship near fills its own
+compartments anew.
 

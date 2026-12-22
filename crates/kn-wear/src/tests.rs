@@ -32,6 +32,24 @@ fn wr_01_a_stop_wears_the_archard_depth_and_fades_when_hot() {
     assert!(ratio > 10.0 && close(ratio, 21.15, 1e-2), "hot wear ×{ratio}");
 }
 
+/// A pad two minutes under water gives half its grip, and gets it back a stop at a time, all of it by the fifth from 30 mph
+/// (FMVSS 105 §5.1.5's water recovery): a 1.6 t car's front pad takes 25 kJ of each. Its water is what 9 mm of lining and its
+/// face hold, `50 cm² (0.15 × 9 mm × (1 − e⁻²) + 0.1 mm)`, 6.3 g, and a stop boils off `0.15 × 25 kJ / 2.59 MJ/kg`, 1.45 g.
+#[test]
+fn a_soaked_pad_dries_out_within_five_stops() {
+    let mut pad = front_pad();
+    pad.soak(Seconds::new(120.0));
+    let mut grips = vec![pad.friction_at(celsius(20.0))];
+    for _ in 0..5 {
+        pad.absorb(Joules::new(25e3), celsius(80.0));
+        grips.push(pad.friction_at(celsius(80.0)));
+    }
+    assert!(close(grips[0], 0.20, 1e-9) && close(grips[5], 0.40, 1e-9), "{grips:?}");
+    // After two, the film and 2.4 g of the 5.8 g in the pores are gone, of the 6.75 g they can hold.
+    assert!(close(grips[2], 0.40 * (1.0 - 0.5 * (6.336 - 2.0 * 1.448) / 6.75), 5e-3), "{grips:?}");
+    assert!(grips.windows(2).all(|g| g[0] < g[1]));
+}
+
 /// WR-15: on the research's mixed drive a front pad takes 33 kJ a kilometre. At k = 1.5 × 10⁻¹⁴ a 9 mm lining
 /// lasts 9 mm × 50 cm² / (k × 33 kJ / 0.40) = 36,364 km, at 0.9 × 10⁻¹⁴ 60,606 km: both inside the 30,000–70,000 km
 /// that real pads last (service data from memory, as the design says).

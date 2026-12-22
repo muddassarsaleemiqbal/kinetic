@@ -240,7 +240,7 @@ impl Shovel {
 
     /// Phase 4: takes in `soil` the terrain cut for it. False, and nothing moved, as [`Load::fill`].
     pub fn fill(&mut self, world: &mut World, soil: &mut Ledger) -> bool {
-        self.scoop.load.fill(world, soil)
+        self.scoop.fill(world, soil, None)
     }
 
     /// Throws all it has from its edge at the speed that has, as parcels in flight.

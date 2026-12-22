@@ -87,9 +87,9 @@ impl Against {
         if let Self::Track { .. } = self { length.value() } else { 0.0 }
     }
 
-    /// What becomes of it when its fuel runs out.
-    pub(crate) fn out_of_fuel(&self) -> Stranded {
-        if let Self::Air { .. } = self { Stranded::Aloft } else { Stranded::NoFuel }
+    /// What becomes of it when its engine stops for `why`.
+    pub(crate) const fn stopped(&self, why: Stranded) -> Stranded {
+        if let Self::Air { .. } = self { Stranded::Aloft } else { why }
     }
 
     /// The least acceleration that keeps it at the slowest it may go over a step of `h` from `v`, m/s².

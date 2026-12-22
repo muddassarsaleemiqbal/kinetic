@@ -605,6 +605,9 @@ rakes), so the tests cover edge minima.
     integer mass) that fall under gravity and deposit onto the cell they hit.
   - Wet sticky clay increases `Δθ_stick` up to +25°; rapid bucket acceleration ("shaking the bucket" `|a_bucket| >
     c_a A_inner / m_soil`) breaks the adhesion bond and drops the clod.
+  - **Built (2026-12-22):** `Bucket::{open, discharge}`: the load runs once its layer's pull along the floor passes its own
+    friction and its cling, and a coat `τ A / a` stays until the bucket is shaken. A bucket's soil keeps the wetness it was dug
+    at. The falling rate, the coat and the tilt come from one force balance in place of a set `Δθ_stick`. Lab bench 10.
 - **Tipping bodies are not buckets.** A dump truck's or trailer's body does not discharge as orifice flow (Beverloo is
   for a bucket mouth). Its load slides out **as a mass** once the body angle passes the load–steel friction angle (`δ`
   and `c_a` of §3.5), and the moving CoM of the sliding load drives the real rollover hazard of tipping on a slope. The
@@ -626,6 +629,8 @@ rakes), so the tests cover edge minima.
   - Soil that the relaxation (§4.3) carries past the blade's ends forms **windrows** on the ground.
   - If the blade is angled by yaw `ψ` (motor grader or angle-dozer), the mouldboard pushes cells laterally across the
     blade and off the trailing wing in proportion to `sin ψ`, forming a clean continuous roadside windrow.
+    **Built (2026-12-22):** soil leaves the blade's way by `ψ − δ`, its turn less the soil's friction on the face, and
+    not at all below that.
   - When the blade lifts clear or reverses, the pile is simply left where it stands, conserving exact mass.
 
 #### C. Rippers (`ToolKind::Ripper`)
@@ -1061,7 +1066,7 @@ hydraulic element never touches any terrain crate.
 
 ### 9.2 `--lab terrain` for the agent player
 
-`kinetic --lab terrain` boots into nine interactive benches (keys `1`–`9`, `[`/`]` scale, `R` reset, `V` cycles visual
+`kinetic --lab terrain` boots into ten interactive benches (keys `1`–`9` and `0`, `[`/`]` scale, `R` reset, `V` cycles visual
 overlays, `M` cycles moisture dry/moist/saturated, `F` toggles freeze/thaw, `F3` performance & budget panel, hover
 point-and-read on every cell/tool):
 
@@ -1088,13 +1093,15 @@ point-and-read on every cell/tool):
    each hidden until the bucket or the spade (`X`) comes down to it.
 9. **Bench 9 — Hand Shovel (§4.2 E):** a shovel digs a trench in loam at ten strokes a minute with a person's strength; the
    panel reads the kilograms on it, the bank dug an hour and the watts it takes.
+10. **Bench 10 — Tipped Buckets (§4.2 A):** dry sand, moist loam, sticky clay and slurry in four like buckets, turned over,
+   held and shaken; the panel reads the tilt each ran at and what is left in it.
 
 **Visual overlays (`V`):** PBR surface → soil kind & loose depth → moisture & frost depth → compaction/pre-consolidation
 stress → live tool force vectors (`H`, `V`, McKyes failure wedge `β*`, Terzaghi `p / q_u`).
 
 **Agent-player visual checklist (`docs/agent-player.md`):** zero cracks or Z-fighting at 4 m fine-patch seams; visible
 sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking through bedrock; green F3 budget bars and
-`Δmass = 0` across all nine benches.
+`Δmass = 0` across all ten benches.
 
 ---
 

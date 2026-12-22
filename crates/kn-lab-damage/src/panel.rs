@@ -261,10 +261,13 @@ fn fatigue_lines(rig: &FatigueRig) -> Vec<(String, Color)> {
 fn workshop_lines(bay: &Workshop) -> Vec<(String, Color)> {
     let hours = bay.run / 3600.0;
     let (title, lines): (&str, Vec<String>) = match bay.instruments() {
-        Instruments::Brakes { disc, friction, worn } => (
+        Instruments::Brakes { disc, friction, worn, wet } => (
             "brake dyno at 10x: a pad holding 7.4 kW on its disc",
             vec![
-                format!("disc {disc:.0} C, pad friction {friction:.2} (0.40 cold), lining worn {worn:.2} mm\n"),
+                format!(
+                    "disc {disc:.0} C, pad friction {friction:.2} (0.40 cold), lining worn {worn:.2} mm, {:.0} % wet (B dunks it)\n",
+                    wet * 100.0
+                ),
                 format!("run {:.0} s\n", bay.run),
             ],
         ),

@@ -362,6 +362,12 @@ impl Works {
         ok && sum == want
     }
 
+    /// The soil each machine carries.
+    #[must_use]
+    pub fn loads(&self) -> Vec<Ledger> {
+        self.machines.iter().map(|m| m.carried()).collect()
+    }
+
     /// Each machine's own account of where it is in its work.
     #[must_use]
     pub fn describe(&self) -> Vec<String> {

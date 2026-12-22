@@ -5,15 +5,34 @@
 //! barely moves below the fade onset and climbs steeply past it, the severe-wear transition of Lim & Ashby's wear
 //! maps (1987, *Acta Metall.* 35(1), 1–24). Friction holds its operating value to the onset and falls linearly to
 //! the compound's hot value over the next 150 K. Worn to the backing plate, steel rubs on iron at μ = 0.18.
+//!
+//! Under water ([`Pad::soak`]) a film covers the disc at once and the lining's pores fill over a minute. Water on the face carries
+//! part of the load, and the pads give half their dry grip until braking has boiled it off: first the film, then what the
+//! pores feed it, so the grip comes back a stop at a time.
 
 use kn_math::det;
-use kn_units::{Joules, Kelvin, Meters, Newtons, SquareMeters};
+use kn_units::{Joules, Kelvin, Meters, Newtons, Seconds, SquareMeters};
 
 /// How far past the fade onset friction reaches its hot value, in kelvin.
 const FADE_SPAN: f64 = 150.0;
 
 /// Steel backing plate on an iron disc.
 const BACKING_PLATE: f64 = 0.18;
+
+/// The share of its dry friction a pad gives with water on its face. A car's brakes, wet through, may ask a driver for about twice
+/// the pedal before they have recovered (FMVSS 105 §5.1.5's 45 lb over a dry stop's); an estimate from that.
+const WET: f64 = 0.5;
+/// The share of a lining's volume that is pores (an organic lining's 10 to 20 %), and how long they take to fill, s.
+const PORES: f64 = 0.15;
+const FILLS: f64 = 60.0;
+/// The water a face holds between itself and the disc, m.
+const FILM: f64 = 1e-4;
+/// What it takes to boil a kilogram of it off from 20 °C, J: 0.335 MJ to warm it and 2.257 MJ of latent heat.
+const BOILS: f64 = 2.59e6;
+/// The share of a brake's work that goes into the water at its face: what has a soaked car's brakes back within FMVSS 105's
+/// five stops from 30 mph.
+const DRIES: f64 = 0.15;
+const WATER: f64 = 1_000.0;
 
 /// A brake pad or block's friction material.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -36,6 +55,9 @@ pub struct Pad {
     pub hot_friction: f64,
     /// The thickness worn so far, in metres.
     worn: f64,
+    /// The water on its face, and in its pores, kg.
+    #[serde(default)]
+    wet: [f64; 2],
 }
 
 impl Pad {
@@ -53,12 +75,14 @@ impl Pad {
             friction: 0.40,
             hot_friction: 0.30,
             worn: 0.0,
+            wet: [0.0; 2],
         }
     }
 
     /// Fits new pads of the same lining: a service insert swapped (`damage-wear-wear-faults.md` §4.2).
     pub fn renew(&mut self) {
         self.worn = 0.0;
+        self.wet = [0.0; 2];
     }
 
     /// The thickness worn so far.
@@ -73,14 +97,45 @@ impl Pad {
         self.worn >= self.lining.value()
     }
 
-    /// The friction coefficient at this interface temperature.
+    /// The most water its face and its pores hold, kg.
+    fn holds(&self) -> [f64; 2] {
+        let area = self.area.value() * WATER;
+        [area * FILM, area * PORES * (self.lining.value() - self.worn).max(0.0)]
+    }
+
+    /// How wet it is, 0 dry to 1 with water on all its face.
+    #[must_use]
+    pub fn wetness(&self) -> f64 {
+        let full = self.holds();
+        self.wet.iter().zip(full).map(|(w, f)| if f > 0.0 { (w / f).min(1.0) } else { 0.0 }).fold(0.0, det::max)
+    }
+
+    /// Stands under water for `time`.
+    pub fn soak(&mut self, time: Seconds) {
+        let [film, pores] = self.holds();
+        let [_, held] = self.wet;
+        self.wet = [film, held + (pores - held).max(0.0) * (1.0 - det::exp(-time.value().max(0.0) / FILLS))];
+    }
+
+    /// Boils off what `energy` of braking does: what is on the face, then what is in the pores.
+    fn dry(&mut self, energy: Joules) {
+        let mut gone = DRIES * energy.value().abs() / BOILS;
+        for w in &mut self.wet {
+            let off = gone.min(*w);
+            *w -= off;
+            gone -= off;
+        }
+    }
+
+    /// The friction coefficient at this interface temperature, as wet as it is.
     #[must_use]
     pub fn friction_at(&self, temperature: Kelvin) -> f64 {
         if self.on_backing() {
             return BACKING_PLATE;
         }
         let past = det::clamp((temperature.value() - self.fade.value()) / FADE_SPAN, 0.0, 1.0);
-        self.friction + (self.hot_friction - self.friction) * past
+        let dry = self.friction + (self.hot_friction - self.friction) * past;
+        dry * (1.0 - (1.0 - WET) * self.wetness())
     }
 
     /// Archard's coefficient at this interface temperature, in m³/(N·m).
@@ -99,6 +154,7 @@ impl Pad {
     /// Absorbs `energy` of braking at this temperature: the normal force times the slide is the energy over μ.
     pub fn absorb(&mut self, energy: Joules, temperature: Kelvin) -> Meters {
         let work = energy.value().abs() / self.friction_at(temperature);
+        self.dry(energy);
         self.rub(Newtons::new(work), Meters::new(1.0), temperature)
     }
 }

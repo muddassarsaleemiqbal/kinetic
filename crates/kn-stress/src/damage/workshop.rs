@@ -4,7 +4,7 @@
 //! - **Brake dyno**, at ten times real time: one of DW4's organic pads held on an 8 kg disc, taking a 2.5 t vehicle's
 //!   share of holding 12 m/s down a 10 % grade (`m g s v / 4` = 7.4 kW). The disc heats at that power less its cooling,
 //!   `C dT/dt = P − h (T − T_air)` with DW4's `C` = 3680 J/K and `h` = 15 W/K, toward `T_air + P / h` ≈ 510 °C; past
-//!   300 °C the pad fades from μ 0.40 toward 0.30 and wears faster.
+//!   300 °C the pad fades from μ 0.40 toward 0.30 and wears faster. Dunked, it gives half that until its own heat has dried it.
 //! - **Filter and bearing**, at ten minutes a frame: a hydraulic return filter (β 75, 0.1 kg capacity, a bypass
 //!   cracking at 3.5 bar) taking 1 L/s of oil carrying 10 mg/L of dirt, feeding a 6208 deep-groove bearing (C 32.5 kN,
 //!   fatigue load 1.37 kN) at 3 kN and κ 1. While the element filters, the oil past it is clean (ISO 281's `e_c` 0.6);
@@ -93,6 +93,8 @@ pub enum Instruments {
         friction: f64,
         /// The lining worn, mm.
         worn: f64,
+        /// How wet the pad is, 0 to 1.
+        wet: f64,
     },
     /// The filter and its bearing.
     Filter {
@@ -220,6 +222,12 @@ impl Workshop {
         }
     }
 
+    /// Stands the brake two minutes in water, as a ford or a flooded road does.
+    pub fn dunk(&mut self) {
+        self.pad.soak(Seconds::new(120.0));
+        self.disc = AIR;
+    }
+
     /// The quick service: a new pad on a cooled disc, a new element and a new hose.
     pub fn service(&mut self) {
         self.pad.renew();
@@ -243,6 +251,7 @@ impl Workshop {
                 disc: self.disc - 273.15,
                 friction: self.pad.friction_at(Kelvin::new(self.disc).unwrap_or(Kelvin::STANDARD_AMBIENT)),
                 worn: self.pad.worn().value() * 1e3,
+                wet: self.pad.wetness(),
             },
             Stand::Filter => {
                 let hours =

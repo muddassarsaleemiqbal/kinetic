@@ -1,6 +1,7 @@
 //! A dozer's or grader's blade: its edge cuts the bank, and its pile stays loose terrain shoved ahead of it
 //! (`terrain.md` §4.2 B).
 
+mod cast;
 mod shove;
 
 #[cfg(test)]

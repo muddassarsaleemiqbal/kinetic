@@ -3,11 +3,11 @@
 //! them from what was built. Nothing here is typed in for a class of vehicle.
 
 use kn_units::{
-    Amps, Coulombs, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms, Meters,
-    MetersPerSecondSquared, SquareMeters, Volts, WattsPerKelvin,
+    Amps, Coulombs, CubicMeters, CubicMetersPerSecond, JoulesPerKelvin, JoulesPerKilogram, Kelvin,
+    KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, SquareMeters, Volts, WattsPerKelvin,
 };
 
-use super::{Against, Drive, Driver, EngineMap};
+use super::{Against, Drive, Driver, EngineMap, StatAgent};
 
 /// What a statistical vehicle is.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,13 +63,43 @@ pub struct Archetype {
     pub cooling: (WattsPerKelvin, WattsPerKelvin),
     /// Where its thermostat opens.
     pub thermostat: Kelvin,
+    /// What stops it for good.
+    pub limits: Limits,
     /// Its driver.
     pub driver: Driver,
 }
 
+/// What stops a vehicle for good beside an empty tank.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limits {
+    /// Where its coolant boils and its driver stops it.
+    pub boils: Kelvin,
+    /// Whether its engine dies with its electrics: anything but a diesel with a mechanical pump.
+    pub electric: bool,
+    /// The water its hull can take in and still float.
+    pub reserve: CubicMeters,
+    /// What its pumps throw out while its engine runs.
+    pub pumps: CubicMetersPerSecond,
+}
+
+impl Default for Limits {
+    /// Half glycol under a 1 bar cap boils at about 129 °C (its 107 °C at one atmosphere, raised as water's is); no hull.
+    fn default() -> Self {
+        Self {
+            boils: Kelvin::from_celsius(129.0).unwrap_or(Kelvin::STANDARD_AMBIENT),
+            electric: true,
+            reserve: CubicMeters::new(f64::INFINITY),
+            pumps: CubicMetersPerSecond::new(0.0),
+        }
+    }
+}
+
+/// Sea water's density, kg/m³.
+const SEA: f64 = 1_025.0;
+
 impl Archetype {
-    /// Its mass with `fuel` aboard, kg.
-    pub(super) fn weighs(&self, fuel: Kilograms) -> f64 {
-        self.mass.value() - self.tank.map_or(0.0, |full| full.value() - fuel.value())
+    /// Vehicle `a`'s mass with its fuel and the water in it, kg.
+    pub(super) fn weighs(&self, a: &StatAgent) -> f64 {
+        self.mass.value() - self.tank.map_or(0.0, |full| full.value() - a.fuel.value()) + SEA * a.flooded.value()
     }
 }

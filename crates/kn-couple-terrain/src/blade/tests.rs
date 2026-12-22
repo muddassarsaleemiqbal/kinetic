@@ -14,6 +14,7 @@ use kn_terrain_world::{CELL, CellPos, MacroMap, SnowCover, Strata};
 use kn_units::{KilogramsPerCubicMeter, KilogramsPerSquareMeter, Meters, Radians, Seconds};
 
 use super::Blade;
+use crate::cutter::centre;
 
 const DT: Seconds = Seconds::new(1.0 / 240.0);
 
@@ -146,4 +147,62 @@ fn a_blade_clears_the_snow_down_to_its_edge() {
     assert!((pushed - cleared).abs() < 1e-3 && cleared > 60.0, "{pushed} kg of {cleared}");
     let least = pushed * w.settings().gravity.length() * libm::tan(38f64.to_radians());
     assert!(b.cutter().draft(&w).value() > 0.5 * least, "{:?} against {least}", b.cutter().draft(&w));
+}
+
+/// A blade 4 m wide turned by `turn` from square to its way, driven along +x over a handful of loose sand in front of its
+/// middle for `far` metres: how far the sand's middle went, `[x, z]`.
+fn cast(turn: f64, far: f64) -> [f64; 2] {
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 50_000)])));
+    let layer = (0u32..).zip((0..2).flat_map(|x| (0..2).map(move |z| CellPos::new(x, z))));
+    let sand = layer.map(|(sub, cell)| Commit {
+        body: 0,
+        sub,
+        edit: Edit::Deposit { cell, kind: SoilKind::Sand, ticks: 750_000 },
+    });
+    let _ = terrain.step(sand.collect(), &Weather::default(), DT);
+    let middle = |t: &Terrain| {
+        let (mut sum, mut at) = (0.0, [0.0; 2]);
+        for (x, z) in (-10..80).flat_map(|x| (-40..60).map(move |z| (x, z))) {
+            let cell = CellPos::new(x, z);
+            let n = f64::from(t.world().loose_ticks(cell)[SoilKind::Sand.index()]);
+            sum += n;
+            at = [at[0] + n * centre(cell).x, at[1] + n * centre(cell).z];
+        }
+        at.map(|a| a / sum)
+    };
+    let before = middle(&terrain);
+    let mut w = World::new(Settings::default());
+    let rotation = kn_math::DQuat::from_rotation_y(-turn);
+    let start = DVec3::new(0.125, 0.5 + 40e-6, 0.125) - rotation * DVec3::X * 0.7;
+    let shape = Shape::cuboid(DVec3::new(1.0, 1.0, 4.0));
+    let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::new(start, rotation))).unwrap();
+    let ends = [DVec3::new(0.5, -0.5, -2.0), DVec3::new(0.5, -0.5, 2.0)];
+    let mut b = Blade::new(&mut w, (body, 3), ends, Radians::new(55f64.to_radians()), Meters::new(1.0)).unwrap();
+    let held = [(DVec3::X, DVec3::ZERO, 1.0), (DVec3::Y, DVec3::ZERO, 0.0), (DVec3::Z, DVec3::ZERO, 0.0)];
+    let turns = [DVec3::X, DVec3::Y, DVec3::Z].map(|m| (DVec3::ZERO, m, 0.0));
+    for (force, moment, rate) in held.into_iter().chain(turns) {
+        let side = [RowSide::Body { body, force, point: start, moment }];
+        w.add_external_row(&side, ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate }).unwrap();
+    }
+    let mut steps = 0.0;
+    while steps < far * 240.0 {
+        assert!(b.prepare(&mut w, terrain.world()));
+        w.step();
+        let commits = b.commits(&w, terrain.world());
+        let _ = terrain.step(commits, &Weather::default(), DT);
+        steps += 1.0;
+    }
+    let after = middle(&terrain);
+    [after[0] - before[0], after[1] - before[1]]
+}
+
+/// The soil goes off the way the blade drives by its turn less the sand's friction on steel, 20°, and not at all where that is
+/// more (Coulomb's friction along the face).
+#[test]
+fn an_angled_blade_casts_its_soil_aside() {
+    for (turn, by) in [(0.0, 0.0), (15.0, 0.0), (30.0, 10.0), (45.0, 25.0), (-45.0, -25.0)] {
+        let [x, z] = cast(f64::to_radians(turn), 2.0);
+        let went = (z / x).atan().to_degrees();
+        assert!((went - by).abs() < 2.0, "turned {turn}°, the sand goes at {went}°, not {by}°");
+    }
 }

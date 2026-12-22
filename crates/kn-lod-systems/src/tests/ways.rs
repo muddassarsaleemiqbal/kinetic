@@ -1,13 +1,15 @@
 //! Trains, ships and aircraft against hand calculations.
 
 use kn_units::{
-    Kelvin, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond,
-    MetersPerSecondSquared, NewtonMeters, Newtons, RadiansPerSecond, Seconds, SquareMeters,
+    CubicMeters, CubicMetersPerSecond, Kelvin, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter,
+    KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Newtons, RadiansPerSecond,
+    Seconds, SquareMeters,
 };
 
 use super::{AIR, G, INDICATED, LHV, agent, flat, vehicle};
 use crate::{
-    Against, Archetype, Drive, Driver, EngineMap, HullDrag, Ring, Route, Screw, StatAgent, StatWorld, Stranded,
+    Against, Archetype, Breach, Drive, Driver, EngineMap, HullDrag, Limits, Ring, Route, Screw, StatAgent, StatWorld,
+    Stranded,
 };
 
 /// A Willans-line engine with `most` N·m between two speeds (rad/s) and `friction` N·m; its flow, by hand, is
@@ -36,6 +38,8 @@ fn mover(
         engine: map,
         charging: kn_units::Amps::new(0.0),
         drawn: kn_units::Amps::new(0.0),
+        // Cooling for any engine.
+        cooling: (vehicle(false).cooling.0, kn_units::WattsPerKelvin::new(1e6)),
         against,
         drive,
         driver: Driver {
@@ -220,6 +224,28 @@ fn a_ship_burns_what_its_screw_asks() {
     }
     println!("half its torque: {v:.3} m/s at {:.1} rpm", n * 60.0);
     assert!((loads(n, v).0 - resists(v)).abs() < 1e-3 * resists(v), "{} N at {v} m/s", loads(n, v).0);
+
+    // Holed, 200 cm² 4 m under its waterline: `0.6 A √(2 g h)` = 0.1063 m³/s comes in. Pumps that throw out half of
+    // that let it go down once 100 m³ are in it; pumps that throw out more keep it dry.
+    let breach = Breach { area: SquareMeters::new(0.02), under: Meters::new(4.0) };
+    let comes = 0.6 * 0.02 * (2.0 * 9.806_65 * 4.0f64).sqrt();
+    for (pumps, sinks) in [(0.5 * comes, Some(200.0 / comes)), (1.1 * comes, None)] {
+        let limits =
+            Limits { reserve: CubicMeters::new(100.0), pumps: CubicMetersPerSecond::new(pumps), ..Limits::default() };
+        let mut w = alone(Archetype { limits, ..ship(1.5e6) }, flat(50), rho, None);
+        w.add(StatAgent { breach, ..agent(0, (1, 8), 0.0, 7.0, 1e5) }).unwrap();
+        for now in 1..=2_400 * 240 {
+            w.tick(now);
+        }
+        let a = w.agents()[0];
+        match sinks {
+            Some(by) => {
+                assert_eq!((a.stranded, a.speed.value()), (Stranded::Foundered, 0.0));
+                assert!((a.hours.value() - by).abs() < 0.2, "it sank after {} s, by hand {by}", a.hours.value());
+            }
+            None => assert!(a.stranded == Stranded::No && a.flooded.value() == 0.0 && a.speed.value() > 6.9),
+        }
+    }
 }
 
 /// A 1,100 kg aircraft with 60 kg of fuel aboard, 0.5 m² of drag area and `e b²` of 96.8 m², at 55 m/s in air of

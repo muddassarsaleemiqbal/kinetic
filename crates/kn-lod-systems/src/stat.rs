@@ -13,8 +13,8 @@ mod step;
 mod world;
 
 pub use against::{Against, HullDrag};
-pub use agent::{StatAgent, Stranded};
-pub use archetype::Archetype;
+pub use agent::{Breach, StatAgent, Stranded};
+pub use archetype::{Archetype, Limits};
 pub use drive::{Drive, Screw};
 pub use driver::Driver;
 pub use map::EngineMap;

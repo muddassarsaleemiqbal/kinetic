@@ -4,12 +4,12 @@ mod view;
 mod ways;
 
 use kn_units::{
-    Amps, Coulombs, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
+    Amps, Coulombs, CubicMeters, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
     KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Radians,
     RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
 };
 
-use crate::{Against, Archetype, Drive, Driver, EngineMap, Ring, StatAgent, StatWorld, Stranded};
+use crate::{Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Ring, StatAgent, StatWorld, Stranded};
 
 const G: f64 = 9.806_65;
 const AIR: f64 = 1.225;
@@ -62,8 +62,9 @@ fn vehicle(heavy: bool) -> Archetype {
         capacity: Coulombs::from_amp_hours(70.0),
         heating: JoulesPerKelvin::new(120e3),
         to_coolant: 0.3,
-        cooling: (WattsPerKelvin::new(50.0), WattsPerKelvin::new(1_500.0)),
+        cooling: (WattsPerKelvin::new(50.0), WattsPerKelvin::new(if heavy { 6_000.0 } else { 1_500.0 })),
         thermostat: Kelvin::new(363.15).unwrap(),
+        limits: Limits::default(),
         driver: Driver {
             desired: MetersPerSecond::new(if heavy { 22.0 } else { 25.0 }),
             headway: Seconds::new(1.5),
@@ -90,6 +91,8 @@ fn agent(id: u32, (kind, lane): (u32, u32), at: f64, speed: f64, fuel: f64) -> S
         wheel: Radians::new(0.0),
         gear: 0,
         stranded: Stranded::No,
+        breach: Breach::default(),
+        flooded: CubicMeters::new(0.0),
         last: 0,
     }
 }
@@ -298,4 +301,40 @@ fn a_pickup_that_runs_dry_rolls_to_a_stop() {
     assert!((a.at.value() - want).abs() <= 0.005 * want, "stopped at {} m, by hand {want}", a.at.value());
     assert!((a.hours.value() - dry).abs() < 0.2, "ran {} s", a.hours.value());
     assert!(a.engine.value() < 363.15 * 0.999);
+}
+
+/// How far it rolls from 25 m/s at its driver's comfortable 1.5 m/s², m.
+const ROLLS: f64 = 625.0 / 3.0;
+
+/// The dry pickup's twins, one with a dead alternator and one with a choked radiator. The first's 35 A h carry its 25 A load for
+/// 5,040 s; its engine dies with them. The second warms on `0.3 × 1.391 g/s × 42.8 MJ/kg` = 17.9 kW: by
+/// `C dT/dt = q − UA (T − T_air)`, 532 s from 20 °C to its thermostat's 90 °C with 50 W/K, then 907 s to the 129 °C its coolant boils at
+/// with the 130 W/K left of its radiator. Each rolls to a stop and stands. Tolerance 0.5 %.
+#[test]
+fn a_dead_alternator_and_a_choked_radiator_stop_a_pickup_for_good() {
+    let sound = vehicle(false);
+    let dead = Archetype { charging: Amps::new(0.0), ..sound.clone() };
+    let choked = Archetype { cooling: (sound.cooling.0, WattsPerKelvin::new(130.0)), ..sound.clone() };
+    let ambient = Kelvin::new(288.15).unwrap();
+    let mut w = StatWorld::new(flat(10), vec![dead, choked], KilogramsPerCubicMeter::new(AIR), ambient);
+    w.add(agent(0, (0, 0), 0.0, 25.0, 50.0));
+    w.add(agent(1, (1, 1), 0.0, 25.0, 50.0));
+    for now in 1..=5_200 * 240 {
+        w.tick(now);
+    }
+    let (ratio, force) = (0.69 * 3.73, 0.012 * 2_500.0 * G + 0.5 * AIR * 625.0);
+    let omega = 25.0 * ratio / 0.38;
+    let q = 0.3 * LHV * burn(omega, force * 0.38 / (ratio * 0.92) + 14.0 * 60.0 / 0.55 / omega);
+    let warms = |ua: f64, from: f64, to: f64| {
+        let settle = 288.15 + q / ua;
+        120e3 / ua * ((settle - from) / (settle - to)).ln()
+    };
+    let boils = warms(50.0, 293.15, 363.15) + warms(130.0, 363.15, 402.15);
+    for (a, why, ran) in [(w.agents()[0], Stranded::NoCharge, 5_040.0), (w.agents()[1], Stranded::Overheated, boils)] {
+        assert_eq!((a.stranded, a.speed.value()), (why, 0.0));
+        let went = 25.0 * ran + ROLLS;
+        assert!((a.hours.value() - ran).abs() <= 0.005 * ran, "{why:?}: ran {} s, by hand {ran}", a.hours.value());
+        assert!((a.odometer.value() - went).abs() <= 0.005 * went, "{why:?}: {} m, by hand {went}", a.odometer.value());
+        assert!(a.fuel.value() > 40.0);
+    }
 }

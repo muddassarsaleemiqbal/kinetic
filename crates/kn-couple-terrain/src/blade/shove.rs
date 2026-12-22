@@ -2,8 +2,8 @@
 //!
 //! The pile ahead of the mouldboard is never held outside the terrain: it stays loose cells, so other machines can
 //! drive on it and it spills past the blade's ends as windrows by the ground's own relaxation (§4.3). Each step the
-//! loose soil on every cell whose centre the blade's foot swept over is shoved to the cell just ahead of the face at
-//! the same place along the blade ([`kn_terrain::Edit::Shift`]); bank the edge cuts is dropped there too, a step later.
+//! loose soil on every cell whose centre the blade's foot swept over is shoved to a cell just ahead of the face, square
+//! to it but for the face's friction ([`Face`], [`kn_terrain::Edit::Shift`]); bank the edge cuts is dropped there too, a step later.
 //! The relaxation does not know the mouldboard is a wall, and a tall pile against it slumps both ways; so the soil on
 //! the two cells behind the face, along its width, is shoved ahead too, as the mouldboard holds it in life (two cells:
 //! a 60 Hz tick's two relaxation passes move soil at most a cell each; counted from the face's own cell, whose middle may
@@ -27,6 +27,7 @@ use kn_units::{
     PascalsPerMeter, Radians, SquareMeters,
 };
 
+use super::cast::Face;
 use crate::cutter::{centre, f64_of, forward, whole};
 use crate::{Cutter, Teeth};
 
@@ -53,6 +54,9 @@ pub struct Blade {
     /// The pile's push found for the coming step, N.
     push: f64,
     sub: u32,
+    /// How far along the edge the soil it shoved fell short of its way, m ([`Face::shoves`]).
+    #[serde(default)]
+    owed: f64,
     /// The draft the edge alone was set for the last step, as a share of the blade's: what of the row wears it.
     #[serde(default)]
     share: f64,
@@ -88,6 +92,7 @@ impl Blade {
             cut: Ledger::default(),
             push: 0.0,
             sub: 0,
+            owed: 0.0,
             share: 0.0,
             teeth: None,
         })
@@ -218,19 +223,11 @@ impl Blade {
         for (at, units) in self.stroke.sweep([flat(from[0]), flat(from[1])], [flat(to[0]), flat(to[1])], depth) {
             out.push(Edit::Cut { cell: CellPos::new(at.x, at.z), units });
         }
-        let ahead = forward(to);
-        let along = (to[1] - to[0]).normalize_or_zero();
-        let mid = (to[0] + to[1]) * 0.5;
         // Backing away, the face leaves its pile where it stands.
-        let advance = (mid - (from[0] + from[1]) * 0.5).dot(ahead);
-        let advanced = advance > 0.0;
-        let front = |p: DVec3| {
-            let t = (p - mid).dot(along);
-            let q = mid + along * t + ahead * (0.75 * CELL.value());
-            CellPos::under(Meters::new(q.x), Meters::new(q.z))
-        };
+        let face = Face::new(from, to);
+        let advanced = face.advance > 0.0;
         let mut shoved = if advanced { swept(from, to) } else { Vec::new() };
-        for cell in if advanced { behind(to, 2.5 * CELL.value() + advance) } else { Vec::new() } {
+        for cell in if advanced { behind(to, 2.5 * CELL.value() + face.advance) } else { Vec::new() } {
             if let Err(at) = shoved.binary_search_by_key(&(cell.z, cell.x), |c| (c.z, c.x)) {
                 shoved.insert(at, cell);
             }
@@ -239,14 +236,20 @@ impl Blade {
             // The cover goes first: a pile stands on it, and is shoved on after.
             let under = f64_of(ground.solid_units(cell)) * UNIT.value();
             let leave = Meters::new(((to[0].y + to[1].y) * 0.5 - under).max(0.0));
-            if ground.snow(cell).depth().value() > leave.value() {
-                out.push(Edit::Clear { cell, leave, to: front(centre(cell)) });
+            let cleared = ground.snow(cell).depth().value() > leave.value();
+            let loose = ground.loose_ticks(cell);
+            if !cleared && loose.iter().all(|&n| n == 0) {
+                continue;
             }
-            if ground.loose_ticks(cell).iter().any(|&n| n > 0) {
-                out.push(Edit::Shift { cell, to: front(centre(cell)) });
+            let to = face.shoves(cell, drag(loose), &mut self.owed);
+            if cleared {
+                out.push(Edit::Clear { cell, leave, to });
+            }
+            if loose.iter().any(|&n| n > 0) {
+                out.push(Edit::Shift { cell, to });
             }
         }
-        out.extend(self.drop_cut(to, &front));
+        out.extend(self.drop_cut(to, &face));
         out.into_iter()
             .map(|edit| {
                 self.sub = self.sub.wrapping_add(1);
@@ -256,7 +259,7 @@ impl Blade {
     }
 
     /// The bank the edge cut, dropped in equal shares on the cells just ahead of the face along its width.
-    fn drop_cut(&mut self, to: [DVec3; 2], front: &impl Fn(DVec3) -> CellPos) -> Vec<Edit> {
+    fn drop_cut(&mut self, to: [DVec3; 2], face: &Face) -> Vec<Edit> {
         let mut out = Vec::new();
         if self.cut.total() == 0 {
             return out;
@@ -265,7 +268,7 @@ impl Blade {
         let n = (1u32..).take(4096).find(|&k| f64::from(k) * CELL.value() >= (to[1] - to[0]).length()).unwrap_or(1);
         for k in 0..n {
             let p = to[0] + (to[1] - to[0]) * ((f64::from(k) + 0.5) / f64::from(n));
-            let c = front(p);
+            let c = face.front(p);
             if cells.last() != Some(&c) {
                 cells.push(c);
             }
@@ -298,6 +301,17 @@ impl Blade {
     /// Phase 4: takes in `soil` the terrain cut for this blade, to drop ahead of it next step.
     pub fn fill(&mut self, soil: &mut Ledger) -> bool {
         self.cut.absorb(soil)
+    }
+}
+
+/// The friction of `loose` soil on the face, `tan δ`, by its kinds' shares: snow's where there is none.
+fn drag(loose: [u32; 8]) -> f64 {
+    let all: f64 = loose.iter().map(|&n| f64::from(n)).sum();
+    let tan = |kind: SoilKind| libm::tan(kind.params().steel_friction.value());
+    if all > 0.0 {
+        SoilKind::ALL.into_iter().zip(loose).map(|(kind, n)| tan(kind) * f64::from(n) / all).sum()
+    } else {
+        tan(SoilKind::Snow)
     }
 }
 

@@ -77,6 +77,7 @@ impl Car {
             to_coolant: 0.3,
             cooling: (WattsPerKelvin::new(50.0), WattsPerKelvin::new(1_500.0)),
             thermostat: Kelvin::new(363.15)?,
+            limits: kn_lod_systems::Limits::default(),
             driver: Driver {
                 desired: MetersPerSecond::new(25.0),
                 headway: Seconds::new(1.5),

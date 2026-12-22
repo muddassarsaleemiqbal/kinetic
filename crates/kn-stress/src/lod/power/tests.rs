@@ -45,6 +45,8 @@ impl Pickup {
             hours: Seconds::new(0.0),
             wheel: Radians::new(0.0),
             gear: 0,
+            breach: kn_lod_systems::Breach::default(),
+            flooded: kn_units::CubicMeters::new(0.0),
             stranded: Stranded::No,
             last: 0,
         };

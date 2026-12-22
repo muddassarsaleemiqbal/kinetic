@@ -14,7 +14,8 @@ mod table;
 mod view;
 
 pub use stat::{
-    Against, Archetype, Drawn, Drive, Driver, EngineMap, HullDrag, Ring, Route, Screw, StatAgent, StatWorld, Stranded,
+    Against, Archetype, Breach, Drawn, Drive, Driver, EngineMap, HullDrag, Limits, Ring, Route, Screw, StatAgent,
+    StatWorld, Stranded,
 };
 pub use table::{AeroPolar, Afloat, HullSlice, HullTable};
 pub use view::{Keyframe, Pose, Track};

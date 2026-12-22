@@ -5,9 +5,11 @@
 //! tier but who moves.
 
 use kn_couple_lod::{EngineSweep, engine_map};
-use kn_lod_systems::{Against, Archetype, Drive, Driver, EngineMap, Ring, StatAgent, StatWorld, Stranded};
+use kn_lod_systems::{
+    Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Ring, StatAgent, StatWorld, Stranded,
+};
 use kn_units::{
-    Amps, Coulombs, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
+    Amps, Coulombs, CubicMeters, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
     KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Radians,
     RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
 };
@@ -129,6 +131,7 @@ impl Road {
             to_coolant: 0.3,
             cooling: (WattsPerKelvin::new(400.0), WattsPerKelvin::new(12_000.0)),
             thermostat: Kelvin::new(358.15)?,
+            limits: Limits::default(),
             driver,
         };
         let flat = [Meters::new(0.0); 2];
@@ -149,6 +152,8 @@ impl Road {
             wheel: Radians::new(0.0),
             gear: 0,
             stranded: Stranded::No,
+            breach: Breach::default(),
+            flooded: CubicMeters::new(0.0),
             last: 0,
         })?;
         let moved = mass + inertia / (WHEEL.0 * WHEEL.0);

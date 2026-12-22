@@ -22,8 +22,9 @@ use kn_terrain::Commit;
 use kn_terrain_soil::Ledger;
 use kn_terrain_tool::{Cut, Tool, cut};
 use kn_terrain_world::{CellPos, UNIT};
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians, SquareMeters};
 
+use super::mouth::Mouth;
 use crate::cutter::{forward, whole};
 use crate::scoop::Scoop;
 use crate::{Cutter, Load, Teeth};
@@ -38,6 +39,9 @@ pub struct Bucket {
     cutter: Cutter,
     /// The rake of its face.
     rake: Radians,
+    /// Its mouth, where it is open.
+    #[serde(default)]
+    mouth: Option<Mouth>,
     /// Its teeth, where they wear.
     #[serde(default)]
     teeth: Option<Teeth>,
@@ -60,7 +64,7 @@ impl Bucket {
         let lip = (ends[0] + ends[1]) * 0.5;
         let cutter = Cutter::new(world, body, lip, forward(ends))?;
         let load = Load::new(body, floor.0, floor.1, floor.2).ok_or(JointError::NoSuchBody)?;
-        Ok(Self { scoop: Scoop::new(id, load, ends), cutter, rake, teeth: None })
+        Ok(Self { scoop: Scoop::new(id, load, ends), cutter, rake, mouth: None, teeth: None })
     }
 
     /// Its number in the terrain's commits.
@@ -149,7 +153,28 @@ impl Bucket {
 
     /// Phase 4: takes in `soil` the terrain cut for this bucket. False, and nothing moved, as [`Load::fill`].
     pub fn fill(&mut self, world: &mut World, soil: &mut Ledger) -> bool {
-        self.scoop.load.fill(world, soil)
+        self.scoop.fill(world, soil, None)
+    }
+
+    /// Takes in `soil` from elsewhere than its own cut, `wet` (saturation, 0 to 1). False, and nothing moved, as
+    /// [`Load::fill`].
+    pub fn lade(&mut self, world: &mut World, soil: &mut Ledger, wet: f64) -> bool {
+        self.scoop.fill(world, soil, Some(wet.clamp(0.0, 1.0)))
+    }
+
+    /// Opens its mouth, for [`Self::discharge`]: `inside` is the steel its soil touches.
+    pub fn open(&mut self, inside: SquareMeters) {
+        self.mouth = Some(Mouth::new(inside));
+    }
+
+    /// Phase 5, for a bucket whose mouth is open: lets go what its tilt and its shaking bring over the lip in the step
+    /// just taken (the module `mouth`), as parcels in flight. Call it every step.
+    pub fn discharge(&mut self, world: &mut World) -> Vec<Commit> {
+        let across = Meters::new((self.scoop.ends[1] - self.scoop.ends[0]).length());
+        let toward = forward(self.scoop.ends);
+        let Some(mouth) = &mut self.mouth else { return Vec::new() };
+        let ticks = mouth.lets_go(world, &self.scoop.load, self.scoop.wet, (toward, across));
+        if ticks > 0 { self.scoop.pour(world, ticks) } else { Vec::new() }
     }
 
     /// Phase 5: tips `ticks` of the load (or all it has) straight into another carrier held under the bucket, and

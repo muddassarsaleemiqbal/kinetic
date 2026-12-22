@@ -1,12 +1,12 @@
 //! The terrain lab (`--lab terrain`, `terrain.md` §9.2; plan 1.10): the benches of the deformable ground in the
 //! game, to watch the soil and to time it.
 //!
-//! - **Benches** (`1` to `9`): plates on the eight soils, one pressed, drawn back and pressed again beside Bekker's
+//! - **Benches** (`1` to `9`, and `0`): plates on the eight soils, one pressed, drawn back and pressed again beside Bekker's
 //!   pressure and one drawn along beside Janosi and Hanamoto's shear, both charted as they go (`chart`); the test-wheel vehicle round a loop on sand, loam, mud, peat and snow; the excavator's trench and spoil heap; a dozer,
 //!   a plough and a ripper side by side; an outrigger and a mat under one load, and cut faces in sand and clay; one
 //!   of the monster scenes T1–T6; a cloudburst on heaps of sand, loam and clay, with a stream let out on top of each; the
-//!   excavator's trench again, through clay full of boulders, which `X` digs up too; and a hand shovel digging a trench as fast as
-//!   a person does, with a person's strength.
+//!   excavator's trench again, through clay full of boulders, which `X` digs up too; a hand shovel digging a trench as fast as
+//!   a person does, with a person's strength; and buckets of sand, loam, sticky clay and slurry tipped out and shaken.
 //! - **Keys:** `Tab` steps bench 1's chart through the soils and bench 6 through T1–T6 and `[` and `]` halve and double its scale (1 to 8 times, T5 to 2);
 //!   `M` makes a bench's own ground dry, moist or saturated (benches 1, 2, 5 and 7; the others keep their scene's); `V`
 //!   colours the ground by its soil, its wetness, its height or the pressure it remembers; `T` draws the forces on

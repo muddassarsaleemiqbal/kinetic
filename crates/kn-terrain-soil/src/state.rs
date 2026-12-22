@@ -2,9 +2,11 @@
 
 mod frost;
 mod moisture;
+mod stick;
 
 #[cfg(test)]
 mod tests;
 
 pub use frost::{LATENT_HEAT_OF_FUSION, MELTING_POINT, WATER_DENSITY, frost_advance, mat_capacity};
 pub use moisture::wetted;
+pub use stick::{cling, repose};

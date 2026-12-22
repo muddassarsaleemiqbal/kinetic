@@ -13,5 +13,6 @@ mod shovel;
 mod slopes;
 mod stony;
 mod strips;
+mod tipped;
 
 pub use pick::{Bench, Wetness};

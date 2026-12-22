@@ -639,7 +639,8 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
    cutting traction in `kn-tyre`/`kn-track`; in a fast $2.5\text{ m/s}$ river crossing, cross-flow hydrodynamic drag
    plus buoyancy can lift and wash a light pickup downstream while a heavy tracked excavator stays planted!
 2. **Hydrodynamic wheel/chassis drag & wet brakes:** Submerged chassis panels and spinning wheels pay real water drag
-   and churning torque; submerged brake discs/drums drop pad friction temporarily until dried by brake heat.
+   and churning torque; submerged brake discs/drums drop pad friction temporarily until dried by brake heat. Built:
+   `kn_wear::Pad::soak` (2026-12-22).
 3. **Electrical IP-rating ingress:** Submerged unsealed connectors (`E-CONN` below IP67), open alternators and low
    battery terminals leak conductance to chassis earth through `kn-net-dc` (proportional to water conductivity —
    seawater $\approx 5\text{ S/m}$ shorts far harder than freshwater $\approx 0.05\text{ S/m}$!).

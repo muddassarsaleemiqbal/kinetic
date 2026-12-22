@@ -4,9 +4,11 @@
 
 mod fleet;
 
-use kn_lod_systems::{Ring, Route, StatAgent, StatWorld, Stranded};
+use kn_lod_systems::{Breach, Ring, Route, StatAgent, StatWorld, Stranded};
 use kn_math::det;
-use kn_units::{Coulombs, Kelvin, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians, Seconds};
+use kn_units::{
+    Coulombs, CubicMeters, Kelvin, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians, Seconds,
+};
 
 use fleet::{AIRCRAFT, Craft, PICKUP, SHIP, TRAIN, TRUCK};
 
@@ -95,6 +97,8 @@ impl Craft {
             wheel: Radians::new(0.0),
             gear: 0,
             stranded: Stranded::No,
+            breach: Breach::default(),
+            flooded: CubicMeters::new(0.0),
             last: 0,
         }
     }

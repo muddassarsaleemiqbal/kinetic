@@ -1,7 +1,10 @@
 //! One statistical vehicle's state (`lod-systems.md` §5's `StatAgentState`): where it is on its route, how fast it
 //! goes, and the conserved ledger it carries back to full detail.
 
-use kn_units::{Coulombs, Kelvin, Kilograms, Meters, MetersPerSecond, Radians, Seconds};
+use kn_units::{
+    Coulombs, CubicMeters, CubicMetersPerSecond, Kelvin, Kilograms, Meters, MetersPerSecond, Radians, Seconds,
+    SquareMeters,
+};
 
 /// Why a statistical vehicle has stopped for good, if it has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -11,9 +14,43 @@ pub enum Stranded {
     No,
     /// It ran out of fuel and coasted to a stop.
     NoFuel,
-    /// It ran out of fuel in the air. A point on an airway cannot glide down, so it waits as it was at that moment to be
+    /// Its battery ran flat with an alternator that no longer carries its load, and its engine died with it.
+    NoCharge,
+    /// Its coolant boiled, and its driver stopped it.
+    Overheated,
+    /// Its engine stopped in the air. A point on an airway cannot glide down, so it waits as it was at that moment to be
     /// brought near and flown.
     Aloft,
+    /// More water came into its hull than it can float with, and it went down where it was.
+    Foundered,
+}
+
+impl Stranded {
+    /// Whether it is out of everyone's way: in the air, or on the bottom.
+    pub(super) const fn gone(self) -> bool {
+        matches!(self, Self::Aloft | Self::Foundered)
+    }
+}
+
+/// A hole in a hull under the water.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Breach {
+    /// How big it is.
+    pub area: SquareMeters,
+    /// How far its middle is under the waterline.
+    pub under: Meters,
+}
+
+/// A sharp-edged hole's discharge coefficient, as `kn-flood` has its openings' (0.6).
+const DISCHARGE: f64 = 0.6;
+
+impl Breach {
+    /// What comes in through it: Torricelli's `C_d A √(2 g h)`, against no water inside it yet.
+    #[must_use]
+    pub fn floods(&self) -> CubicMetersPerSecond {
+        let fall = 2.0 * 9.806_65 * self.under.value().max(0.0);
+        CubicMetersPerSecond::new(DISCHARGE * self.area.value().max(0.0) * libm::sqrt(fall))
+    }
 }
 
 /// A statistical vehicle.
@@ -43,6 +80,12 @@ pub struct StatAgent {
     pub wheel: Radians,
     /// The gear it is in, from 0.
     pub gear: u8,
+    /// The hole in its hull.
+    #[serde(default)]
+    pub breach: Breach,
+    /// The water that has come in.
+    #[serde(default)]
+    pub flooded: CubicMeters,
     /// Whether it has stopped for good.
     pub stranded: Stranded,
     /// The master 240 Hz tick its state stands at.

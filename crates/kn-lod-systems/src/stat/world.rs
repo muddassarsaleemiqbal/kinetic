@@ -8,7 +8,7 @@ use kn_units::{Kelvin, KilogramsPerCubicMeter};
 
 use super::ring::count;
 use super::step::{Around, advance};
-use super::{Archetype, Ring, Route, StatAgent, Stranded};
+use super::{Archetype, Ring, Route, StatAgent};
 
 /// The master clock's ticks in a statistical step (240 Hz to 10 Hz).
 const GROUPS: u64 = 24;
@@ -261,7 +261,7 @@ impl StatWorld {
         }
         let leader = self.agents.get(*lane.get((self.place.get(k)? + 1) % lane.len())?)?;
         let kind = self.kinds.get(usize::try_from(leader.archetype).ok()?)?;
-        if leader.stranded == Stranded::Aloft {
+        if leader.stranded.gone() {
             return None;
         }
         // The leader where it is at the follower's time: they step on different ticks.

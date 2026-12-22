@@ -8,11 +8,13 @@
 
 use kn_lod_core::{PinMask, SIM_BUDGET_WU, SimEntityId, SimLod, TierCosts, WorkUnits};
 use kn_lod_manager::{Inputs, Kept, Manager, Seen};
-use kn_lod_systems::{Against, Archetype, Drive, Driver, EngineMap, Ring, StatAgent, StatWorld, Stranded};
+use kn_lod_systems::{
+    Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Ring, StatAgent, StatWorld, Stranded,
+};
 use kn_math::{DVec3, det};
 use kn_physics::World;
 use kn_units::{
-    Amps, Coulombs, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
+    Amps, Coulombs, CubicMeters, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
     KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Radians,
     RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
 };
@@ -53,11 +55,8 @@ pub struct Held {
     pub changes: u64,
 }
 
-/// One statistical vehicle's state as a save keeps it: its id, kind and lane; its place, speed, fuel, charge, engine's
-/// temperature, odometer, hours and wheel's angle; its gear; whether it is out of fuel; and its last step's tick.
-pub(super) type KeptAgent = ([u32; 3], [f64; 8], u8, bool, u64);
 /// What a save keeps of the tiers: each entity's id, tier, last change and prepared tier; the traffic; the changes.
-pub(super) type KeptTiers = (Vec<(u64, usize, u64, usize)>, Vec<KeptAgent>, u64);
+pub(super) type KeptTiers = (Vec<(u64, usize, u64, usize)>, Vec<StatAgent>, u64);
 
 /// The manager and its traffic.
 pub(super) struct Tiers {
@@ -102,8 +101,9 @@ pub(crate) fn kind(heavy: bool) -> Option<Archetype> {
         capacity: Coulombs::from_amp_hours(70.0),
         heating: JoulesPerKelvin::new(120e3),
         to_coolant: 0.3,
-        cooling: (WattsPerKelvin::new(50.0), WattsPerKelvin::new(1_500.0)),
+        cooling: (WattsPerKelvin::new(50.0), WattsPerKelvin::new(pick(1_500.0, 6_000.0))),
         thermostat: Kelvin::from_celsius(90.0)?,
+        limits: Limits::default(),
         driver: Driver {
             desired: MetersPerSecond::new(pick(25.0, 22.0)),
             headway: Seconds::new(1.5),
@@ -146,6 +146,8 @@ fn traffic() -> Option<StatWorld> {
             wheel: Radians::new(0.0),
             gear: 0,
             stranded: Stranded::No,
+            breach: Breach::default(),
+            flooded: CubicMeters::new(0.0),
             last: 0,
         };
         world.add(agent)?;
@@ -241,24 +243,7 @@ impl Tiers {
     /// What a save keeps.
     pub(super) fn kept(&self) -> KeptTiers {
         let entity = |k: Kept| (k.id.0, k.tier.index(), k.since, k.prepared.index());
-        let agent = |a: &StatAgent| {
-            let state = [
-                a.at.value(),
-                a.speed.value(),
-                a.fuel.value(),
-                a.charge.value(),
-                a.engine.value(),
-                a.odometer.value(),
-                a.hours.value(),
-                a.wheel.value(),
-            ];
-            ([a.id, a.archetype, a.lane], state, a.gear, a.stranded == Stranded::NoFuel, a.last)
-        };
-        (
-            self.manager.kept().into_iter().map(entity).collect(),
-            self.traffic.agents().iter().map(agent).collect(),
-            self.changes,
-        )
+        (self.manager.kept().into_iter().map(entity).collect(), self.traffic.agents().to_vec(), self.changes)
     }
 
     /// Takes back what [`Tiers::kept`] gave. `None`, and nothing taken, where it is not such a save.
@@ -274,25 +259,8 @@ impl Tiers {
             KilogramsPerCubicMeter::new(1.2),
             Kelvin::STANDARD_AMBIENT,
         );
-        for ([id, archetype, lane], [at, speed, fuel, charge, engine, odometer, hours, wheel], gear, dry, last) in
-            agents
-        {
-            traffic.add(StatAgent {
-                id,
-                archetype,
-                lane,
-                at: Meters::new(at),
-                speed: MetersPerSecond::new(speed),
-                fuel: Kilograms::new(fuel),
-                charge: Coulombs::new(charge),
-                engine: Kelvin::new(engine)?,
-                odometer: Meters::new(odometer),
-                hours: Seconds::new(hours),
-                wheel: Radians::new(wheel),
-                gear,
-                stranded: if dry { Stranded::NoFuel } else { Stranded::No },
-                last,
-            })?;
+        for agent in agents {
+            traffic.add(agent)?;
         }
         if !self.manager.restore(&entities) {
             return None;

@@ -59,7 +59,7 @@ impl StatWorld {
         let asked = asks(&a, kind, around, self.ahead(k), h);
         // Standing with no wish to go on, its driver keeps the brakes pressed, on a hill too.
         let torque = if a.speed.value() == 0.0 && asked.force <= 0.0 {
-            -kind.weighs(a.fuel) * kind.braking.value() * kind.radius.value()
+            -kind.weighs(&a) * kind.braking.value() * kind.radius.value()
         } else {
             asked.at_wheels(kind)
         };
