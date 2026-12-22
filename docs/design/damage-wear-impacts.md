@@ -197,6 +197,9 @@ panel of thickness $t$, yield stress $f_y$, ultimate stress $f_u$, and fracture 
      - `kn-net-fluid` punctured tank/radiator outflow!
      - visual hole/torn-edge rendering!
 
+> **As built (`decisions.md` §563).** The hole's area, centre and height go to the hull's flooding opening
+> (`kn_couple_impact::Breaches`), and a broken pane's and an open door's with them.
+
 ### 4.3 Collision shape co-deformation (`PLAN.md` §17.6a)
 
 "Collision shapes dent with the mesh" is enforced without expensive per-frame convex decomposition:

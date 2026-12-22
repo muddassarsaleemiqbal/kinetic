@@ -102,6 +102,13 @@ impl Fascia {
         self.mount.rotation * DVec3::Z
     }
 
+    /// Its torn triangles' corners as they stand, in the body's axes.
+    pub fn torn(&self) -> impl Iterator<Item = [DVec3; 3]> + '_ {
+        let at: Vec<DVec3> = self.cage.positions().iter().map(|&p| self.mount.transform_point(p)).collect();
+        let corner = move |i: usize| at.get(i).copied().unwrap_or(DVec3::ZERO);
+        self.cage.triangles().filter(|&(_, torn)| torn).map(move |(t, _)| t.map(&corner))
+    }
+
     /// The step's blows, after it, `before` read before it: dents the cage and hands the world the face it has now.
     /// Gives the plastic work of the step.
     pub fn struck(&mut self, world: &mut World, before: &Before) -> Joules {

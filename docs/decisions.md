@@ -21969,3 +21969,29 @@ smoothly. Rain that fell on the windward side is not taken from the vapour of th
 
 **Checked.** WTH-05's ridge: over twice the rain before the crest, under half of it behind, 1.5 K of föhn. Queney's bell of a mountain, a
 quarter faster and slower at 10 m/s and a half at 2 m/s, to 2 %. A summer afternoon's breeze, 3.64 m/s by hand.
+
+## 563. A torn side, a broken window and an open door let the water in (plan 1.23, 1.26) (2026-12-22)
+
+**Context.** The flooding law and the plates that tear were both built, and the designs say the one feeds the other
+(`air-water-hydro.md` §6.1, `damage-wear-impacts.md` §4.2). Nothing joined them: a hull flooded only through a round hole
+of a size typed in, and a door passed all or nothing.
+
+**Decision.** `kn_couple_impact::Breaches` holds a hull's ways in, each driving one `kn_flood::Opening`, and reads them
+before the water moves:
+
+- **A sheet** opens by the area its cage has torn, in the sheet's own face and not over the dent's stretch, about the torn
+  triangles' own centre, from their lowest corner to their highest.
+- **A pane** opens its frame once diced, and only what tore of it while its interlayer holds.
+- **A leaf on a hinge** opens the gap at its free edge, `2 b sin(θ/2)` over its height, and the two triangles above and
+  below, `b² sin θ` together, until the frame itself is the smaller. One that slides opens what it has slid clear of.
+
+The area is a way for water by the opening's own law (its height decides when it is a weir), so nothing in `kn-flood`
+changed.
+
+**Effect.** A torn side lets in Torricelli's flow for its torn area within 1 %, and a 0.9 by 2 m door 20° open passes
+1.037 m². In the scene a 12 t bow runs into a laden barge's side (5 mm plate on frames 0.8 m apart): at 0.8 m/s the plate
+dents and stays whole; at 8 m/s it tears 0.2 m², and the undivided barge goes over 18 s later while the one with
+bulkheads floats on with one room flooded.
+
+**Left.** Wind and rain through a broken window into a cab. A hatch lying flat in a deck: an opening's height is taken
+upright, so such a one floods as a slot. A tear's edge is the cage's triangles', so its area comes in steps of one of them.

@@ -41,7 +41,7 @@ mod wheel;
 
 pub use aircraft::Aircraft;
 pub use airfield::{Airfield, aw5};
-pub use barge::{Afloat, BARGE, Barge, HURRY, Inclining, Twins};
+pub use barge::{Afloat, BARGE, Barge, HURRY, Inclining, Rammed, Twins};
 pub use boat::{Boat, Class};
 pub use budget::{AirWaterBudget, AirWaterKind};
 pub use coast::{COAST, aw6, offshore};

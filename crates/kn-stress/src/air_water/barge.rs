@@ -22,6 +22,10 @@ use super::crew::Scene;
 use super::fleet::{PER_FRAME, STEPS};
 use super::shell::compartments_at;
 
+mod rammed;
+
+pub use rammed::Rammed;
+
 /// Its length, depth and beam, m.
 pub const BARGE: DVec3 = DVec3::new(10.0, 2.0, 4.0);
 /// Its mass with its cargo, kg, and its centre of mass over the keel, m.

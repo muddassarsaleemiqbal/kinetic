@@ -3691,6 +3691,8 @@ dependencies = [
 name = "kn-couple-impact"
 version = "0.1.0"
 dependencies = [
+ "kn-flood",
+ "kn-hydro",
  "kn-impact",
  "kn-math",
  "kn-net-core",

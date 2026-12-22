@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+kn-flood.workspace = true
 kn-impact.workspace = true
 kn-math.workspace = true
 kn-net-core.workspace = true
@@ -16,6 +17,9 @@ kn-net-fluid.workspace = true
 kn-physics.workspace = true
 kn-units.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
+kn-hydro.workspace = true
 
 [lints]
 workspace = true

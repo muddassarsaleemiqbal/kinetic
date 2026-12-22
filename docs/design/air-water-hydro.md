@@ -560,6 +560,10 @@ At build/re-split time, `kn-flood` partitions the interior of any closed hull/su
   - **structural breach holes** created dynamically by `kn-structure` impact / slamming / grounding damage (sized by
     force and material, plan §17.6a!).
 
+> **As built (`decisions.md` §563).** `kn_couple_impact::Breaches` gives each opening the area, place and height its torn
+> sheet, broken pane, hinged or sliding leaf has now. A barge rammed in the side floods by the tear. A hatch lying flat in
+> a deck is still taken as upright.
+
 ### 6.2 Orifice flow, trapped air and free-surface capsize
 
 **Flooding is a `kn-net-fluid` network** (pre-validation 2026-12-12): compartments are tanks with capacitance from

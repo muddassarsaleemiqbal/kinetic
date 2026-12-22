@@ -10,14 +10,17 @@
 //!   real element of its network.
 //! - [`panel`]: a panel on a box body's face, dented by the blows the world's contacts give it, its dents and holes the
 //!   body's collision shape.
+//! - [`breach`]: what lets the water into a hull: torn sheets, broken panes, doors and hatches as far as they stand open.
 //!
 //! No Bevy.
 
+pub mod breach;
 pub mod intrusion;
 pub mod pair;
 pub mod panel;
 pub mod zone;
 
+pub use breach::{Breaches, Frame, Way};
 pub use intrusion::{Intrusion, Struck};
 pub use pair::Pair;
 pub use panel::{Before, Fascia};
