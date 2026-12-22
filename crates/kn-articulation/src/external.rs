@@ -141,7 +141,7 @@ pub struct Coulomb {
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExternalEntry {
     /// Its sides; a side that is gone (a removed body, a broken joint) stands still.
-    pub sides: [Option<ExternalSide>; 2],
+    pub sides: [Option<ExternalSide>; 3],
     /// What it is.
     pub kind: ExternalKind,
     /// Its impulse, kept across substeps and steps.
@@ -177,7 +177,7 @@ pub struct ExternalEntry {
 impl ExternalEntry {
     /// A row of `kind` on `sides`, holding nothing yet.
     #[must_use]
-    pub const fn new(sides: [Option<ExternalSide>; 2], kind: ExternalKind) -> Self {
+    pub const fn new(sides: [Option<ExternalSide>; 3], kind: ExternalKind) -> Self {
         Self {
             sides,
             kind,

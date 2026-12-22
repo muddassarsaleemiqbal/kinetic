@@ -23,7 +23,7 @@ pub(crate) use chain::Chain;
 use contact::{SETTLED, Sweep};
 pub(crate) use disk::disk_block;
 
-/// The largest speed at which overlap is pushed out, in m/s.
+/// The largest speed at which overlap is pushed out, in m/s, where a body has none of its own (`BodyEntry::push_out`).
 pub(crate) const MAX_PUSH: f64 = 3.0;
 
 /// The most turns the contacts and the joint blocks take in one pass of a part where a block's rows stand on a tree a
@@ -581,12 +581,12 @@ impl Scene<'_> {
 }
 
 /// A one-sided row's bias and softness: a gap closes at most to zero this substep (speculative), an overlap is
-/// pushed out softly while biased.
-pub(crate) fn speculative(c: f64, h: f64, bias: bool, soft: Soft) -> (f64, Soft) {
+/// pushed out softly while biased, at no more than `push` m/s.
+pub(crate) fn speculative(c: f64, h: f64, bias: bool, (soft, push): (Soft, f64)) -> (f64, Soft) {
     if c > 0.0 {
         (c / h, Soft::RIGID)
     } else if bias {
-        (max(soft.bias_rate * c, -MAX_PUSH), soft)
+        (max(soft.bias_rate * c, -push), soft)
     } else {
         (0.0, Soft::RIGID)
     }

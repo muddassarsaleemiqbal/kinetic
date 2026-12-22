@@ -21763,3 +21763,101 @@ as `K_r` and `τ_c`: 0.87, 2.94, 1.70 and 1.26 million kg s/m⁴ for sand, loam,
 the formula under a 0.99 mm film, and none without `K_i`. No tick is lost.
 
 **Left.** Soil flung through the air by the splash itself, crusts and plants, which take from `K_i` with time and cover.
+
+## 568. Rain, grease and ice between bodies: friction by what lies on them (`consistency.md` §2, "per-pair materials") (2026-12-22)
+
+**Context.** Tyres, rails and hands read a wet or iced surface; two bodies touching did not. A crate on an iced truck bed held to
+its dry 0.6. No step had the row of the design's table that asks for it.
+
+**Decision.**
+
+- **`kn_body::Film`** is what lies on a body: the shares of its surface under water, grease and ice. `World::set_film` lays it, and what
+  touches the body grips by it from the next step and wakes.
+- **Dry friction stays the geometric mean** of the two materials' own, bit for bit, so no scene without a film changes.
+- **Wet and greased keep a share of the dry friction, by pair,** from the middle of each range of the VDI 2700 table for loads on truck
+  beds (GDV *Container Handbook* §4.4.5) and, for rubber, the *Engineering ToolBox*: wood wet 0.64 and greased 0.29 of dry, metal on wood
+  0.64 and 0.17, metal on metal 0.86 and 0.31, rubber wet 0.83.
+- **Ice is not a share:** what slides on it slides at its own friction there, whatever is under the ice: steel 0.03, wood 0.05, rubber
+  and stone 0.1. A material's kind is read from its stiffness, which puts decades between rubber, wood, stone and metal.
+- **`kn_couple_weather::Decks`** keeps the road's film (`Cover`: rain, drainage, drying, black ice) on listed bodies and tells the world
+  when a share has moved 2 %, so a load in the rain is not woken by every drop. A film counts whole at half the surface's texture
+  depth, where `kn-tyre` counts a road's ice.
+
+**Effect.** A crate on a tilted bed holds at 0.9 of the friction its film leaves and slides at 1.4, by `g (sin a − μ cos a)`, for steel, wood
+and rubber under each film. A load on a tipper's bed at 12° holds through the rain and goes when the wet bed freezes. In the physics lab
+key G builds four ramps: dry, wet, greased, iced.
+
+**Estimates:** stone's shares and its friction on ice, greased rubber. **Left:** ice's grip rising as it gets colder; snow under a load; one
+film a body, not a part's; `kn-implicit` reads dry friction.
+
+
+## 569. A ball joint's limits, and rows that kept their partners when two worlds joined (`consistency.md` §2) (2026-12-22)
+
+**Context.** A ball joint turned as far as it liked: a trailer's hitch right through its drawbar. The person's joints stop
+by rows its own crate sets (§339); nothing did it for anyone else.
+
+**Decision.**
+
+- **`World::set_ball_limits(joint, BallLimits)`**: a cone about the parent's axis that the child's may swing in, and a range
+  its twist may take, twist being what is left once the child is swung straight back by the shortest way (swing-twist
+  decomposition). `World::ball_turn` reads both.
+- **Each stop is one of the world's one-sided rows,** not a new row in the tree's own block: the solver, sleep, saves and the
+  implicit pass know those already, so nothing in the solve changed and no scene without a limit moves by a bit. They are set
+  to where the joint stands as a step starts, only once it has strayed from them (0.1 mrad at the stop, 5 % of the gap away from
+  it), so a joint at rest on its stop sleeps. They go when the joint breaks, and with it to a new body when one is split off.
+
+**Found and fixed.** Joining two worlds (`World::absorb`) renumbered every row but not the rows they name: a tyre's or a
+friction row's partner in the joined world was a row of the first one. The joining test holds such a pair now, and fails
+without the fix.
+
+**Effect.** A mast pushed over any way round stops on its cone within 2 mrad, with no bounce, and sleeps there; a disc driven
+round its axis stops at both ends of its range, straight or swung 40° over. Physics lab, key H: a drawbar on a coupling head
+stops 20° down and 90° round, the least UN Regulation 55 has a class B head give (Annex 5, 2.4); one on a bare ball drops.
+
+**Left.** The cone is round: a stop with its own angle each way (a shoulder, a fifth wheel's 12° against 3°) needs an
+elliptic one. The stops have no friction, so a bar can go on turning round its cone.
+
+## 570. How fast an overlap is pushed out, body by body (`person.md` §2.2, `person-body-balance.md` §2) (2026-12-22)
+
+**Context.** The core pushes any overlap out at up to 3 m/s. The person's design asks for 0.5 m/s on a person, whom a machine's
+part would otherwise throw.
+
+**Decision.** `World::set_push_out(body, speed)`: a pair is pushed apart at the slower of its two bodies' speeds, 3 m/s where
+neither has one. What a push leaves is place, not speed: the relaxing pass takes the velocity back, as it did. The packed
+solver pushes every overlap out alike, so a lone body with a speed of its own has its contacts in the general solver, as one a
+rope holds has; a scene with no such body does not change by a bit, nor cost more.
+
+**Effect.** A lone box and a hinged pair sunk 0.1 m into the ground rise at 0.5 m/s and stand; a box with no speed of its own
+beside them comes up at twice that.
+
+**Left.** The person's crate does not use it yet. External one-sided rows still push at the common speed.
+
+## 571. Tyres and tracks on something that moves (`tyres-tracks-rail.md` §9 Q5) (2026-12-22)
+
+**Context.** A tyre stood on the ground or on a road plane, and gave neither its forces back. On a low-loader, a ferry or a ramp a
+vehicle had to fall back on its wheels' rigid shapes, or push nothing.
+
+**Decision.**
+
+- **`Decks`** names the bodies of a world that wheels and tracks run on. `Decks::look` takes their surfaces as a step starts;
+  `Laid::over` lays them over any road, and `GroundTyre::prepare_over` and `GroundTrack::prepare_over` over the terrain. The
+  higher of the two under a wheel's middle, or a shoe's, is what it stands on.
+- **The surface is the body's own shape**, asked straight down, so a ramp's slope and a deck's edge are where they are drawn. Its
+  grip is that of rubber (or steel shoes) on the body's material, wet, greased or iced as it is (§568), over the same tread's
+  on concrete, which the reference road stands for.
+- **Every row gives back what it gives.** Each of the tyre's five road rows and a station's three has the deck for a side, at the
+  same point, with the opposite sign. A track's thrust already had two sides, the frame and the sprocket, so an external row
+  may have three now; the solver's rows always could.
+- Crossing an edge makes the rows anew on the other body; the carcass's bend, the patch and the shoes' shear go on. The
+  wheel's own shape ignores the deck only while its tyre stands on it, so a wheel still meets a deck's side as a step.
+
+**Effect.** A 1.5 t car locks its wheels at 5 m/s on a free steel deck: they end at the speed their momentum gives them, the
+momentum kept to 1e-6 at every step. A 20 t crawler walking along a free pontoon sets it running back by its share. The deck taken
+out of the world, the car falls and its tyres go on.
+
+Traction lab, bench 2, a new test (T): each vehicle drives off a quay over a hinged ramp onto a pontoon afloat (a box barge's
+hydrostatics) and stops there; the pontoon dips at the end it comes on by, goes off its moorings as it is braked on, and
+stands lower by the vehicle's weight within 5 %.
+
+**Left.** The chain of whole links (`LinkTrack`) reads the ground alone. A tyre half over a deck's edge stands on what is under its
+middle. Rail wheels run on their track, not on a ferry's rails.

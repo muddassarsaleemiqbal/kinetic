@@ -12,6 +12,7 @@ use super::life::FLAT_ROLLING;
 use super::soil::sheared;
 use super::wheel::{IDLE_NORMAL, IDLE_SERIES, State, Tyre};
 use super::{Road, RoadPoint};
+use crate::decks::Sides;
 
 /// Standard gravity, m/s² (ISO 80000-3), to read the load the tyre carries as a mass.
 const GRAVITY: f64 = 9.806_65;
@@ -42,10 +43,14 @@ impl Tyre {
     /// normal). The contact point is the rim's lowest point toward the road in the wheel's plane, `r_l` from the centre
     /// along the normal's part in that plane (a cambered wheel's patch centre, Pacejka 2012, §4.3).
     pub(super) fn contact(&self, world: &World, road: &impl Road) -> Option<Contact> {
+        self.contact_on(world, road.under(world.pose(self.wheel)?.position)?)
+    }
+
+    /// [`Self::contact`] on the road `found` under its centre.
+    fn contact_on(&self, world: &World, found: RoadPoint) -> Option<Contact> {
         let pose = world.pose(self.wheel)?;
         let centre = pose.position;
         let axle = pose.rotation * self.axle;
-        let found = road.under(centre)?;
         let n = found.normal.try_normalize()?;
         let height = (centre - found.point).dot(n);
         let in_plane = n - axle * n.dot(axle);
@@ -75,7 +80,12 @@ impl Tyre {
     /// [`Self::prepare`] on a road that carries no more than `most` newtons along its normal: the gas spring in series
     /// with a ground that yields at that load and pushes nothing back (`super::ground`).
     pub(super) fn prepare_held(&mut self, world: &mut World, road: &impl Road, most: f64) -> bool {
-        let Some(c) = self.contact(world, road) else { return self.idle(world) };
+        let Some(pose) = world.pose(self.wheel) else { return false };
+        let found = road.under(pose.position);
+        if !self.stand_on(world, found.and_then(|f| f.on)) {
+            return false;
+        }
+        let Some(c) = found.and_then(|f| self.contact_on(world, f)) else { return self.idle(world) };
         let Some((_, spin)) = world.velocity(self.wheel) else { return false };
         let h = world.settings().step.value();
         let size = self.size;
@@ -154,14 +164,20 @@ impl Tyre {
         // Every row acts at the patch's rolling radius below the centre, so a stuck patch moves the hub `r dθ` for each
         // turn `dθ` whatever the load does meanwhile (`State::radius`).
         let lever = (c.point - c.centre) * (self.state.radius / c.loaded);
-        let side =
-            |force: DVec3| [RowSide::Body { body: self.wheel, force, point: c.centre, moment: lever.cross(force) }];
-        let spin_side = [RowSide::Body { body: self.wheel, force: DVec3::ZERO, point: c.centre, moment: axle }];
+        // On a deck each row gives back what it gives the wheel, at the patch (`crate::decks`).
+        let foot = c.centre + lever;
+        let side = |force: DVec3| {
+            let own = RowSide::Body { body: self.wheel, force, point: c.centre, moment: lever.cross(force) };
+            Sides::new((own, None), self.on, (force, foot, DVec3::ZERO))
+        };
+        let turning_side = |moment: DVec3| {
+            let own = RowSide::Body { body: self.wheel, force: DVec3::ZERO, point: c.centre, moment };
+            Sides::new((own, None), self.on, (DVec3::ZERO, foot, moment))
+        };
         // About the normal less its part along the axle: the wheel's own rolling spin is no turn slip, since the
         // camber's
         // effect is already the tread's drift `k_γ sin γ` (Pacejka's camber term `(1 − ε_γ) Ω sin γ` with `ε_γ = 1`).
         let twist = n - axle * n.dot(axle);
-        let turn_side = [RowSide::Body { body: self.wheel, force: DVec3::ZERO, point: c.centre, moment: twist }];
         let [r_normal, r_along, r_across, r_rolling, r_brake, r_turn] = self.rows;
         let held = |cap: f64| ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 };
         self.state.touching = true;
@@ -170,11 +186,11 @@ impl Tyre {
             Some(SurfaceClass::SnowOverSoil) => (true, SNOW_ABRASION),
             Some(_) => (true, SOIL_ABRASION),
         };
-        world.set_external_row_sides(r_normal, &side(n))
-            && world.set_external_row_sides(r_along, &side(forward))
-            && world.set_external_row_sides(r_across, &side(across))
-            && world.set_external_row_sides(r_rolling, &spin_side)
-            && world.set_external_row_sides(r_turn, &turn_side)
+        world.set_external_row_sides(r_normal, side(n).all())
+            && world.set_external_row_sides(r_along, side(forward).all())
+            && world.set_external_row_sides(r_across, side(across).all())
+            && world.set_external_row_sides(r_rolling, turning_side(axle).all())
+            && world.set_external_row_sides(r_turn, turning_side(twist).all())
             && world.set_external_row(r_normal, normal)
             && world.set_external_row(r_along, series(0))
             && world.set_external_row(r_across, series(1))

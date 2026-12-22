@@ -344,5 +344,6 @@ pub(super) fn dry(point: DVec3, normal: DVec3) -> RoadPoint {
         young: Pascals::new(ASPHALT_MODULUS),
         poisson: ASPHALT_POISSON,
         soil: None,
+        on: None,
     }
 }

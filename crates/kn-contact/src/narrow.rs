@@ -209,7 +209,7 @@ impl Narrow<'_> {
         {
             return Some(Found { relative, reach: nearest });
         }
-        let friction = (ea.material.friction * eb.material.friction).sqrt();
+        let friction = kn_body::friction((&ea.material, &ea.film), (&eb.material, &eb.film));
         let old = old.map(|(points, _)| points);
         let mut taken = 0_u64;
         if [ea, eb].iter().any(|e| e.skin.is_some() || e.parts.is_some()) {

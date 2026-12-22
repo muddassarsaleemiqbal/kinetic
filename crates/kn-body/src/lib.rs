@@ -7,6 +7,7 @@
 
 mod assembly;
 mod body;
+mod film;
 mod mass;
 mod material;
 mod pose;
@@ -14,6 +15,7 @@ pub mod spatial;
 
 pub use assembly::{Assembly, combined, steiner};
 pub use body::{BodyEntry, Place, Rides};
+pub use film::{Film, friction};
 pub use kn_math::profile;
 pub use mass::MassProperties;
 pub use material::Material;

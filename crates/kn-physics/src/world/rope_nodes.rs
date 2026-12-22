@@ -214,6 +214,8 @@ impl World {
         let entry = BodyEntry {
             skin: None,
             parts: None,
+            film: kn_body::Film::DRY,
+            push_out: None,
             shape,
             material: Material::STEEL,
             collider: kn_geom::collider(&shape),

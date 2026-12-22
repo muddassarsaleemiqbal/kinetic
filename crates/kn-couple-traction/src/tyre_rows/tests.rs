@@ -4,6 +4,7 @@ mod brake;
 mod camber;
 mod car;
 mod corner;
+mod deck;
 mod heat;
 mod hold;
 mod life;

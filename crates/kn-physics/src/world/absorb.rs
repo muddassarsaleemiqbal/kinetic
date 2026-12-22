@@ -277,8 +277,11 @@ impl World {
             }
             c
         }));
+        let before = self.externals.len();
         self.externals.extend(other.externals.iter().map(|e| {
             let mut e = *e;
+            e.partner = e.partner.map(|p| p + before);
+            e.coulomb = e.coulomb.map(|c| kn_articulation::Coulomb { normal: c.normal + before, ..c });
             for side in e.sides.iter_mut().flatten() {
                 match side {
                     kn_articulation::ExternalSide::Body { body: b, .. } => *b = body(*b),
@@ -314,6 +317,7 @@ impl World {
         self.shifted.extend(other.shifted.iter().map(|(&b, &p)| (body(b), p)));
         self.added.extend(other.added.iter().map(|(&b, &a)| (body(b), a)));
         self.yielding.extend(other.yielding.iter().map(|(&j, &y)| (j + joints, y)));
+        self.ball_stops.extend(other.ball_stops.iter().map(|(&j, s)| (j + joints, s.shifted(before))));
         self.damping.extend(other.damping.iter().map(|(&b, &a)| (body(b), a)));
         self.stood.extend(other.stood.iter().map(|(&b, &l)| (body(b), l)));
         self.locks.extend(other.locks.iter().map(|(&j, &l)| (j + joints, l)));

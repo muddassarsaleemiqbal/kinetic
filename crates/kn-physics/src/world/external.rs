@@ -1,7 +1,7 @@
 //! External rows (`docs/design/consistency.md` §2, `ExternalRow`): rows a world's user puts to the solver beside the
 //! joints' own, for what the engine's joints do not model themselves: a clutch or a brake that sticks and slips, a
 //! freewheel or a pawl, a gear's lash, a torque converter's or a viscous coupling's damping, a soil's elastoplastic
-//! support, a crush zone. Each is one scalar velocity constraint `J v` on one or two sides, each a body (a force
+//! support, a crush zone. Each is one scalar velocity constraint `J v` on one to three sides, each a body (a force
 //! through a point and a moment) or a tree joint's coordinates, solved exactly with the joint rows of its island
 //! (`kn-constraint`, `external.rs`, where each kind's equation and its source are given).
 //!
@@ -59,7 +59,7 @@ impl RowSide {
 }
 
 impl World {
-    /// Adds an external row of `kind` on `sides` (one, or two whose rates add), holding nothing yet.
+    /// Adds an external row of `kind` on `sides` (one, or up to three whose rates add), holding nothing yet.
     ///
     /// # Errors
     ///
@@ -285,11 +285,11 @@ impl World {
     }
 
     /// The engine's sides for the interface's, checked.
-    fn external_sides(&self, sides: &[RowSide]) -> Result<[Option<ExternalSide>; 2], JointError> {
-        if sides.is_empty() || sides.len() > 2 {
+    fn external_sides(&self, sides: &[RowSide]) -> Result<[Option<ExternalSide>; 3], JointError> {
+        if sides.is_empty() || sides.len() > 3 {
             return Err(JointError::BadExternalRow);
         }
-        let mut out = [None, None];
+        let mut out = [None; 3];
         let mut moves = false;
         for (slot, side) in out.iter_mut().zip(sides) {
             *slot = Some(match *side {

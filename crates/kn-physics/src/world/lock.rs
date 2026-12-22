@@ -189,7 +189,7 @@ impl World {
     }
 
     /// [`World::unlock_joint`] by index.
-    fn unlock(&mut self, ji: usize) -> bool {
+    pub(super) fn unlock(&mut self, ji: usize) -> bool {
         let Some(lock) = self.locks.remove(&ji) else { return false };
         let Some(entry) = self.joints.get(ji) else { return false };
         self.edits += 1;

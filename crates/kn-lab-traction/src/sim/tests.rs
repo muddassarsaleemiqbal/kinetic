@@ -50,13 +50,15 @@ fn bench_two_takes_its_vehicles_through_their_tests() {
     let mut lab = Lab::new();
     assert!(lab.act(Act::Bench(2)));
     // Each test's own keys build it again, the others leave it: speed, wet, worn, ABS.
-    for keys in [[true, false, false, false], [false; 4], [false, true, true, true], [false; 4], [false; 4]] {
+    for keys in [[true, false, false, false], [false; 4], [false, true, true, true], [false; 4], [false; 4], [false; 4]]
+    {
         lab.build();
         lab.frame();
         assert!(!lab.rebuild && lab.rig.round().len() == 4 && lab.rig.rails().is_none());
         let Rig::Cars(cars) = &lab.rig else { unreachable!() };
         let (marks, cones) = cars::layout(cars);
-        assert!(marks.len() > 40);
+        // The ferry's quay ends after two.
+        assert!(marks.len() > if cars.edge().is_some() { 1 } else { 40 });
         // ISO 3888-2's lanes of 12, 11 and 12 m have a cone every 3 m or so on either side.
         assert_eq!(cones.len(), if keys[0] { 2 * (5 + 5 + 5) } else { 0 });
         assert_eq!([Act::More, Act::Ground, Act::Wear, Act::Puncture].map(|a| lab.act(a)), keys);

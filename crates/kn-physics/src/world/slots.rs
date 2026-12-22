@@ -260,6 +260,7 @@ impl World {
         }
         self.deferred_breaks.retain(|&(_, b)| b != j);
         self.yielding.remove(&j);
+        self.drop_ball_stops(j);
         if let Some(cargo) = &mut self.cargo {
             cargo.forget_joint(j);
         }
@@ -269,7 +270,7 @@ impl World {
     /// Gives back external row `r`'s place, and unties the rows that followed it.
     pub(super) fn free_external(&mut self, r: usize) {
         if let Some(e) = self.externals.get_mut(r) {
-            *e = ExternalEntry::new([None, None], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 });
+            *e = ExternalEntry::new([None; 3], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 });
         }
         for e in &mut self.externals {
             if e.partner == Some(r) {

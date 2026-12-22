@@ -5,6 +5,8 @@ use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSi
 use kn_track::shoe::Plate;
 use kn_units::{Meters, NewtonMeters, Newtons};
 
+use crate::decks::Sides;
+
 /// The frame a track hangs on and the sprocket that drives its belt.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Gear {
@@ -56,7 +58,30 @@ pub(super) struct Station {
     pub local: DVec3,
     /// Normal, along and across.
     pub rows: [ExternalRowId; 3],
+    /// The deck they push back on (`crate::decks`), `None` on the ground.
+    #[serde(default)]
+    pub on: Option<BodyId>,
     pub state: State,
+}
+
+/// A station's rows on the track of `gear`, its shoe's middle at `point` and its sprocket's at `hub` (world), pushing back
+/// on deck `on`, holding nothing yet.
+fn station_rows(
+    world: &mut World,
+    gear: &Gear,
+    (point, hub): (DVec3, DVec3),
+    on: Option<BodyId>,
+) -> Result<[ExternalRowId; 3], JointError> {
+    // The along row's second side turns the sprocket: the belt it drives (`prepare`).
+    let belt = RowSide::Body { body: gear.sprocket, force: DVec3::ZERO, point: hub, moment: DVec3::ZERO };
+    let side = |force: DVec3, second: Option<RowSide>| {
+        let own = RowSide::Body { body: gear.frame, force, point, moment: DVec3::ZERO };
+        Sides::new((own, second), on, (force, point, DVec3::ZERO))
+    };
+    let normal = world.add_external_row(side(DVec3::Y, None).all(), IDLE_NORMAL)?;
+    let along = world.add_external_row(side(DVec3::X, Some(belt)).all(), IDLE_SERIES)?;
+    let across = world.add_external_row(side(DVec3::Z, None).all(), IDLE_SERIES)?;
+    if world.pair_external_rows(along, across) { Ok([normal, along, across]) } else { Err(JointError::BadExternalRow) }
 }
 
 /// A crawler track on its frame, in the analytic belt's tier on firm ground.
@@ -108,23 +133,10 @@ impl Track {
         }
         let pose = world.pose(gear.frame).ok_or(JointError::NoSuchBody)?;
         let hub_at = world.pose(gear.sprocket).ok_or(JointError::NoSuchBody)?.position;
-        // The along row's second side turns the sprocket: the belt it drives (`prepare`).
-        let belt = RowSide::Body { body: gear.sprocket, force: DVec3::ZERO, point: hub_at, moment: DVec3::ZERO };
         let mut stations = Vec::new();
         for local in &run.stations {
-            let side = |force: DVec3| RowSide::Body {
-                body: gear.frame,
-                force,
-                point: pose.transform_point(*local),
-                moment: DVec3::ZERO,
-            };
-            let normal = world.add_external_row(&[side(DVec3::Y)], IDLE_NORMAL)?;
-            let along = world.add_external_row(&[side(DVec3::X), belt], IDLE_SERIES)?;
-            let across = world.add_external_row(&[side(DVec3::Z)], IDLE_SERIES)?;
-            if !world.pair_external_rows(along, across) {
-                return Err(JointError::BadExternalRow);
-            }
-            stations.push(Station { local: *local, rows: [normal, along, across], state: State::default() });
+            let rows = station_rows(world, &gear, (pose.transform_point(*local), hub_at), None)?;
+            stations.push(Station { local: *local, rows, on: None, state: State::default() });
         }
         let mut order: Vec<usize> = (0..stations.len()).collect();
         let along = |k: &usize| stations.get(*k).map_or(0.0, |s: &Station| s.local.dot(heading));
@@ -143,6 +155,41 @@ impl Track {
             links: None,
             turn: 1.0,
         })
+    }
+
+    /// Puts each station's rows on the deck it stands over, `decks` in the stations' order, where they are not there
+    /// already; the frame's and the sprocket's own shapes and a deck's leave each other alone meanwhile. False if the
+    /// world refused a row.
+    pub(super) fn stand_on(&mut self, world: &mut World, decks: impl Iterator<Item = Option<BodyId>>) -> bool {
+        let gear = self.gear;
+        let (Some(frame), Some(sprocket)) = (world.pose(gear.frame), world.pose(gear.sprocket)) else { return false };
+        let under = |t: &Self| t.stations.iter().filter_map(|s| s.on).collect::<Vec<_>>();
+        let before = under(self);
+        let mut ok = true;
+        for (station, on) in self.stations.iter_mut().zip(decks) {
+            // A deck taken out of the world took the rows on it along.
+            if on == station.on && (on.is_none() || world.external_row_rate(station.rows[0]).is_some()) {
+                continue;
+            }
+            for row in station.rows {
+                world.remove_external_row(row);
+            }
+            station.on = on;
+            match station_rows(world, &gear, (frame.transform_point(station.local), sprocket.position), on) {
+                Ok(rows) => station.rows = rows,
+                Err(_) => ok = false,
+            }
+        }
+        let after = under(self);
+        for body in [gear.frame, gear.sprocket] {
+            for &deck in before.iter().filter(|b| !after.contains(b)) {
+                world.allow_contacts(body, deck);
+            }
+            for &deck in after.iter().filter(|b| !before.contains(b)) {
+                world.ignore_contacts(body, deck);
+            }
+        }
+        ok
     }
 
     /// The same track on links: `tension` is its ground run's static tension (`tracks.md` §3.2), and between two rollers

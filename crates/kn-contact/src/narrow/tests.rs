@@ -9,6 +9,8 @@ fn body(shape: Shape) -> BodyEntry {
     BodyEntry {
         skin: None,
         parts: None,
+        film: kn_body::Film::DRY,
+        push_out: None,
         collider: collider(&shape),
         shape,
         material: Material::STEEL,

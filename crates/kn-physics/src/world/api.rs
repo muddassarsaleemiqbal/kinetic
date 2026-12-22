@@ -137,6 +137,7 @@ impl World {
             stood: std::collections::BTreeMap::new(),
             locks: std::collections::BTreeMap::new(),
             yielding: std::collections::BTreeMap::new(),
+            ball_stops: std::collections::BTreeMap::new(),
             has_riders: false,
             since_detect: 0,
             escape_pending: false,
@@ -196,6 +197,8 @@ impl World {
             collider: kn_geom::collider(&desc.shape),
             skin: None,
             parts: None,
+            film: kn_body::Film::DRY,
+            push_out: None,
             place,
             rider: None,
         };
@@ -244,6 +247,16 @@ impl World {
         }
         self.contacts.retain(|a, b| (a, b) != pair);
         self.edits += 1;
+    }
+
+    /// Lets two bodies touch again that [`World::ignore_contacts`] kept apart; what they touch with is found at the next
+    /// search.
+    pub fn allow_contacts(&mut self, a: BodyId, b: BodyId) {
+        let (ai, bi) = (self.at(a), self.at(b));
+        if let Ok(at) = self.ignored.binary_search(&(ai.min(bi), ai.max(bi))) {
+            self.ignored.remove(at);
+            self.edits += 1;
+        }
     }
 
     /// Puts a body in a collision group: bodies in the same group (other than 0, no group) never touch each other.

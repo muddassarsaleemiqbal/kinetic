@@ -7,6 +7,7 @@ use kn_tyre::size::Generated;
 use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeters, Newtons, Pascals, Watts};
 
 use super::life::Life;
+use crate::decks::Sides;
 
 /// The carcass temperature the rolling resistance is read at on a tyre with no life of its own: 50 °C, the
 /// temperature its coefficient is quoted at (`kn_tyre::load::RollingResistance`).
@@ -63,6 +64,9 @@ pub struct Tyre {
     /// The spin axis in the wheel's frame, a unit vector.
     pub(super) axle: DVec3,
     pub(super) size: Generated,
+    /// The deck its rows push back on (`crate::decks`), `None` on the ground.
+    #[serde(default)]
+    pub(super) on: Option<BodyId>,
     /// The gauge pressure.
     pub(super) pressure: f64,
     pub(super) stiffness: CarcassStiffness,
@@ -85,6 +89,31 @@ pub(super) const IDLE_NORMAL: ExternalKind =
 pub(super) const IDLE_SERIES: ExternalKind =
     ExternalKind::Series { stiffness: 0.0, damping: 0.0, deflection: 0.0, tread: 0.0, drift: 0.0, cap: 0.0 };
 
+/// The rows a tyre's road acts through on `wheel`, whose axle lies along `axle` (world), and back on deck `on`, holding
+/// nothing yet: normal, along, across, rolling resistance and turn.
+fn road_rows(
+    world: &mut World,
+    (wheel, axle): (BodyId, DVec3),
+    on: Option<BodyId>,
+) -> Result<[ExternalRowId; 5], JointError> {
+    let point = world.pose(wheel).ok_or(JointError::NoSuchBody)?.position;
+    let held = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
+    let mut row = |force: DVec3, moment: DVec3, kind: ExternalKind| {
+        let own = RowSide::Body { body: wheel, force, point, moment };
+        world.add_external_row(Sides::new((own, None), on, (force, point, moment)).all(), kind)
+    };
+    let normal = row(DVec3::Y, DVec3::ZERO, IDLE_NORMAL)?;
+    let along = row(DVec3::X, DVec3::ZERO, IDLE_SERIES)?;
+    let across = row(DVec3::Z, DVec3::ZERO, IDLE_SERIES)?;
+    let rolling = row(DVec3::ZERO, axle, held)?;
+    let turn = row(DVec3::ZERO, DVec3::Y, IDLE_SERIES)?;
+    if world.pair_external_rows(along, across) {
+        Ok([normal, along, across, rolling, turn])
+    } else {
+        Err(JointError::BadExternalRow)
+    }
+}
+
 impl Tyre {
     /// A tyre of `size` at gauge pressure `pressure` on `wheel`, which spins about `axle` (its own frame) on the hinge
     /// `hub`. Its rows are added to `world`, holding nothing until [`Self::prepare`] finds its road.
@@ -102,24 +131,14 @@ impl Tyre {
     ) -> Result<Self, JointError> {
         let axle = axle.try_normalize().ok_or(JointError::BadExternalRow)?;
         let pose = world.pose(wheel).ok_or(JointError::NoSuchBody)?;
-        let side = |force: DVec3| RowSide::Body { body: wheel, force, point: pose.position, moment: DVec3::ZERO };
         let held = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
-        let normal = world.add_external_row(&[side(DVec3::Y)], IDLE_NORMAL)?;
-        let along = world.add_external_row(&[side(DVec3::X)], IDLE_SERIES)?;
-        let across = world.add_external_row(&[side(DVec3::Z)], IDLE_SERIES)?;
-        let spin =
-            RowSide::Body { body: wheel, force: DVec3::ZERO, point: pose.position, moment: pose.rotation * axle };
-        let rolling = world.add_external_row(&[spin], held)?;
         let brake = world.add_external_row(&[RowSide::Joint { joint: hub, j: DVec3::X }], held)?;
-        let twist = RowSide::Body { body: wheel, force: DVec3::ZERO, point: pose.position, moment: DVec3::Y };
-        let turn = world.add_external_row(&[twist], IDLE_SERIES)?;
-        if !world.pair_external_rows(along, across) {
-            return Err(JointError::BadExternalRow);
-        }
+        let [normal, along, across, rolling, turn] = road_rows(world, (wheel, pose.rotation * axle), None)?;
         Ok(Self {
             wheel,
             axle,
             size,
+            on: None,
             pressure: pressure.value(),
             stiffness: size.carcass(),
             rows: [normal, along, across, rolling, brake, turn],
@@ -128,6 +147,38 @@ impl Tyre {
             state: State::default(),
             life: None,
         })
+    }
+
+    /// Puts its road's rows on deck `on` or, with none, on the ground alone, where they are not there already. The wheel's
+    /// own shape and the deck's leave each other alone meanwhile. False if the world refused a row.
+    pub(super) fn stand_on(&mut self, world: &mut World, on: Option<BodyId>) -> bool {
+        let [normal, along, across, rolling, brake, turn] = self.rows;
+        // A deck taken out of the world took the rows on it along.
+        if on == self.on && (on.is_none() || world.external_row_rate(normal).is_some()) {
+            return true;
+        }
+        let Some(pose) = world.pose(self.wheel) else { return false };
+        for row in [normal, along, across, rolling, turn] {
+            world.remove_external_row(row);
+        }
+        for (deck, held) in [(self.on, false), (on, true)] {
+            if let Some(deck) = deck {
+                if held { world.ignore_contacts(self.wheel, deck) } else { world.allow_contacts(self.wheel, deck) }
+            }
+        }
+        self.on = on;
+        let Ok([normal, along, across, rolling, turn]) = road_rows(world, (self.wheel, pose.rotation * self.axle), on)
+        else {
+            return false;
+        };
+        self.rows = [normal, along, across, rolling, brake, turn];
+        true
+    }
+
+    /// The deck it stands over, `None` over the ground.
+    #[must_use]
+    pub const fn deck(&self) -> Option<BodyId> {
+        self.on
     }
 
     /// Sets the brake's torque from the next step on: it holds the wheel on its hub up to it, and slips at it.
@@ -158,6 +209,7 @@ impl Tyre {
     /// Renumbers its wheel and rows, its world taken into another ([`World::absorb`]).
     pub fn renumber(&mut self, ids: &kn_physics::Absorbed) {
         self.wheel = ids.body(self.wheel);
+        self.on = self.on.map(|b| ids.body(b));
         self.rows = self.rows.map(|r| ids.external_row(r));
     }
 

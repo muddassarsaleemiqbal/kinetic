@@ -12,6 +12,8 @@ fn crate_box() -> (Shape, BodyEntry) {
     let entry = BodyEntry {
         skin: None,
         parts: None,
+        film: kn_body::Film::DRY,
+        push_out: None,
         collider: collider(&shape),
         shape,
         material: Material::WOOD,

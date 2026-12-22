@@ -1,6 +1,7 @@
 //! What stands between two points (#147): the first body a hand, or whatever goes from one to the other, would meet.
 
 use kn_body::Place;
+use kn_contact::probe::Face;
 use kn_math::DVec3;
 use kn_units::Meters;
 
@@ -37,5 +38,13 @@ impl World {
             }
         }
         first.map(|(i, share)| (self.body_id(i), share))
+    }
+
+    /// A body's surface as it stands now ([`Face::met`]), whatever it collides with; `None` for a body not in this world.
+    #[must_use]
+    pub fn face(&self, body: BodyId) -> Option<Face> {
+        let bi = self.at(body);
+        let entry = self.bodies.get(bi).filter(|b| !matches!(b.place, Place::Removed))?;
+        Some(Face::of(entry, self.pose_of(bi)))
     }
 }

@@ -57,12 +57,12 @@ impl Part<'_> {
         };
         let idle = row.lambda == 0.0 && row.mass.is_nan();
         let new = match row.kind {
-            Kind::Normal { .. } => {
+            Kind::Normal { push, .. } => {
                 let v = read(self, &row);
                 // The biased pass reads where the row was built, with its drift; the relaxing one reads the
                 // positions already moved.
                 let s = if st.bias { row.c } else { self.gap(&row.kind) };
-                let (b, soft) = speculative(s, st.h, st.bias, st.contact);
+                let (b, soft) = speculative(s, st.h, st.bias, (st.contact, push));
                 // A row with no impulse that its velocity does not close stays at none, whatever its mass.
                 if idle && v + b >= 0.0 {
                     return 0.0;

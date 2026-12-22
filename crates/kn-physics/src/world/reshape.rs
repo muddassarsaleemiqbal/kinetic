@@ -153,6 +153,7 @@ impl World {
             _ => None,
         };
         let (q, bent) = (at(self), self.yielding.get(&ji).copied());
+        let limits = self.ball_stops.get(&ji).map(super::swing::Stops::limits);
         self.break_joint(ji);
         let (back, mut desc) = (frame.inverse(), old.desc);
         let (mut parent, mut child) = (old.parent, old.child);
@@ -173,6 +174,9 @@ impl World {
         }
         if let Some(bent) = bent {
             self.yielding.insert(ji, bent);
+        }
+        if let Some(limits) = limits {
+            self.stop_ball(ji, limits);
         }
         // A hinge counts its turns: found again from its frames, it had lost the whole ones.
         if let (Some(JointPos::Angle(was)), Some(JointPlace::Tree { tree, link })) =

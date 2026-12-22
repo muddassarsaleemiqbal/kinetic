@@ -6,7 +6,7 @@ use kn_body::{BodyEntry, Pose};
 use kn_math::DVec3;
 use parry3d_f64::math::Pose as PPose;
 use parry3d_f64::query::{Ray, ShapeCastOptions};
-use parry3d_f64::shape::Ball;
+use parry3d_f64::shape::{Ball, SharedShape};
 
 /// A pose as parry's.
 fn parry(p: Pose) -> PPose {
@@ -55,4 +55,28 @@ pub fn struck(body: &BodyEntry, pose: Pose, (from, to): (DVec3, DVec3), radius: 
 #[must_use]
 pub fn outside(body: &BodyEntry, pose: Pose, point: DVec3) -> f64 {
     body.collider.as_ref().distance_to_point(&parry(pose), point, true)
+}
+
+/// A body's surface as it stands now, kept apart from its world: what a wheel or a track rolling onto it asks where it is.
+#[derive(Clone)]
+pub struct Face {
+    collider: SharedShape,
+    pose: Pose,
+}
+
+impl Face {
+    /// `body`'s at `pose`.
+    #[must_use]
+    pub fn of(body: &BodyEntry, pose: Pose) -> Self {
+        Self { collider: body.collider.clone(), pose }
+    }
+
+    /// Where the straight way from `from` to `to` (world) first meets it, and its outward normal there. `None` if the way
+    /// passes it by or starts inside it.
+    #[must_use]
+    pub fn met(&self, from: DVec3, to: DVec3) -> Option<(DVec3, DVec3)> {
+        let way = to - from;
+        let hit = self.collider.cast_ray_and_get_normal(&parry(self.pose), &Ray::new(from, way), 1.0, true)?;
+        (hit.time_of_impact > 0.0).then_some((from + way * hit.time_of_impact, hit.normal))
+    }
 }

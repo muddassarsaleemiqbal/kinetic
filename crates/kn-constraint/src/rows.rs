@@ -7,6 +7,7 @@ use rayon::prelude::*;
 
 use crate::Scene;
 use crate::part::Islands;
+use crate::solve::MAX_PUSH;
 use crate::view::View;
 use kn_articulation::JointEntry;
 use kn_articulation::JointKind;
@@ -44,6 +45,8 @@ pub(crate) enum Kind {
         round: [f64; 2],
         centre: [DVec3; 2],
         tied: bool,
+        /// The fastest its overlap is pushed out, m/s: the slower of its two bodies' (`BodyEntry::push_out`).
+        push: f64,
     },
     /// A contact's friction along the world direction `t`, bounded by `μ` times the normal row's impulse.
     Friction { normal: usize, mu: f64, t: DVec3 },
@@ -326,10 +329,13 @@ impl Scene<'_> {
             let held = |body: usize| tree_of(body).is_some_and(|t| self.lone.tree_tied(t));
             let general = |body: usize| tree_of(body).is_some_and(|t| !self.lone.tree_packed(t));
             let tied = held(a) && !general(b) || held(b) && !general(a);
+            let cap = |body: usize| self.bodies.get(body).and_then(|e| e.push_out).unwrap_or(MAX_PUSH);
+            let push = kn_math::det::min(cap(a), cap(b));
             for (k, p) in self.contacts.points_of(pair).iter().enumerate() {
                 let point = pair.start() + k;
                 let (local_a, local_b, n, round) = (p.local_a, p.local_b, p.normal, p.round);
-                let kind = Kind::Normal { a, b, local_a, local_b, n, round, centre: [p.centre_a, p.centre_b], tied };
+                let kind =
+                    Kind::Normal { a, b, local_a, local_b, n, round, centre: [p.centre_a, p.centre_b], tied, push };
                 let (s, n, xa, xb) = self.separation(&kind);
                 let normal = rows.len();
                 // Both sides' rows act at one point (`kn_contact::shared_point`): at each side's own anchor, the

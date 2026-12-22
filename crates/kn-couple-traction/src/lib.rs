@@ -15,12 +15,14 @@
 
 pub mod brake_rows;
 pub mod coupler_rows;
+mod decks;
 pub mod rail_rows;
 pub mod track_rows;
 pub mod tyre_rows;
 
 pub use brake_rows::{Hose, Lining, Rigging};
 pub use coupler_rows::{Buffered, Buffers, Coupler, Hitch};
+pub use decks::{Decks, Laid, Over, Tread};
 pub use rail_rows::{Axle, Rails, Wheelset};
 pub use track_rows::{
     Chain, End, Gear, GroundTrack, Guides, Held, Link, LinkTrack, Mount, Roller, Run, Track, pin_drag,

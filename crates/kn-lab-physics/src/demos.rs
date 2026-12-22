@@ -2,7 +2,9 @@
 
 mod catalogue;
 mod failure;
+mod hitch;
 mod loose;
+mod ramps;
 mod readouts;
 mod structures;
 mod tables;

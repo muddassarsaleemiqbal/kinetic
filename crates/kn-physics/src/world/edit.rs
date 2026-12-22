@@ -2,9 +2,10 @@
 //! when a part is deleted or breaks off (its body's mass changes, a body goes), and to find its welds' loads from
 //! its supports' reactions (`kn-structure`'s frame).
 
-use kn_body::Place;
+use kn_body::{Film, Place};
 use kn_geom::Skin;
 use kn_math::DVec3;
+use kn_units::MetersPerSecond;
 
 use super::{BodyId, ExternalRowId, World};
 use crate::MassProperties;
@@ -87,6 +88,50 @@ impl World {
     #[must_use]
     pub fn skin(&self, body: BodyId) -> Option<&Skin> {
         self.bodies.get(self.at(body))?.skin.as_deref()
+    }
+
+    /// Lays `film` on a body's surface: what touches it grips by it from the next step ([`kn_body::friction`]), and it and
+    /// whatever touches it wake. The same film again changes nothing. `false`, and nothing changes, for a removed body or
+    /// a share that is not from 0 to 1.
+    pub fn set_film(&mut self, body: BodyId, film: Film) -> bool {
+        let bi = self.at(body);
+        let Some(b) = self.bodies.get_mut(bi).filter(|b| b.place != Place::Removed && film.is_valid()) else {
+            return false;
+        };
+        if b.film == film {
+            return true;
+        }
+        b.film = film;
+        self.contacts.stale(bi);
+        self.wake_touching(bi);
+        self.lone.resident = false;
+        self.edits += 1;
+        true
+    }
+
+    /// What lies on a body's surface.
+    #[must_use]
+    pub fn film(&self, body: BodyId) -> Option<Film> {
+        self.bodies.get(self.at(body)).filter(|b| b.place != Place::Removed).map(|b| b.film)
+    }
+
+    /// The fastest what overlaps a body is pushed out of it (3 m/s where neither has a speed of its own, the slower of the
+    /// two where both have): a person a machine's part has caught is moved off it at a walk and not shot from it, the shove
+    /// itself being the velocities' own. `None` gives the body the common one again. `false`, and nothing changes, for a
+    /// body that is fixed or removed or a speed that is not over 0 and at most the common one.
+    pub fn set_push_out(&mut self, body: BodyId, speed: Option<MetersPerSecond>) -> bool {
+        let bi = self.at(body);
+        let speed = speed.map(MetersPerSecond::value);
+        let valid = speed.is_none_or(|v| v > 0.0 && v <= 3.0);
+        let Some(b) = self.bodies.get_mut(bi).filter(|b| matches!(b.place, Place::Link { .. }) && valid) else {
+            return false;
+        };
+        if b.push_out != speed {
+            b.push_out = speed;
+            self.lone.resident = false;
+            self.edits += 1;
+        }
+        true
     }
 
     /// Wakes `body`'s tree and every one it touches.

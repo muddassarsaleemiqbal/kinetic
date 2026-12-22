@@ -73,9 +73,10 @@ fn body(
 }
 
 /// The road as a slab the body lands on if it rolls over; the tyres stand on the road by their own rows.
-fn ground(world: &mut World, place: &Place) -> Option<()> {
+/// It ends just short of `edge` along `x`, where there is one, clear of what hangs there.
+fn ground(world: &mut World, place: &Place, edge: Option<f64>) -> Option<()> {
     let shape = Shape::cuboid(DVec3::new(4e3, 1.0, 4e3));
-    let pose = place.pose(DVec3::new(0.0, -0.5, 0.0));
+    let pose = place.pose(DVec3::new(edge.map_or(0.0, |x| x - 0.1 - 2e3), -0.5, 0.0));
     world.add_body(&BodyDesc::fixed(shape, Material::STEEL, pose)).ok().map(|_| ())
 }
 
@@ -86,8 +87,8 @@ fn lump(mass: f64) -> DVec3 {
 
 impl Car {
     /// `design` standing at the origin on a road rising toward `+x` at `slope` radians, heading up it at `speed`, its
-    /// tyres at their free radius on the road. `None` if it cannot be built.
-    pub fn new(design: Design, slope: f64, speed: f64) -> Option<Self> {
+    /// tyres at their free radius on the road, which ends at `edge` where that is given. `None` if it cannot be built.
+    pub fn new(design: Design, (slope, edge): (f64, Option<f64>), speed: f64) -> Option<Self> {
         let d = design;
         let mut world = World::new(Settings::default());
         let place = Place { tilt: DQuat::from_rotation_z(slope), speed };
@@ -105,7 +106,7 @@ impl Car {
         let inertia = [h * h + w * w, l * l + w * w, l * l + h * h].map(|s| sprung * s / 12.0);
         let ahead = place.tilt * DVec3::X * speed;
         let centre = DVec3::new(forward, height, 0.0);
-        ground(&mut world, &place)?;
+        ground(&mut world, &place, edge)?;
         let chassis =
             body(&mut world, (sprung, DVec3::new(l, h, w)), inertia, place.pose(centre), [ahead, DVec3::ZERO])?;
         let mut corners = Vec::new();

@@ -2,6 +2,7 @@
 //! its elasticity.
 
 use kn_math::DVec3;
+use kn_physics::BodyId;
 use kn_terrain_contact::{ShearLocal, SurfaceClass};
 use kn_tyre::brush::Savkoor;
 use kn_units::{Pascals, PascalsPerMeter, Radians};
@@ -31,6 +32,9 @@ pub struct RoadPoint {
     pub poisson: f64,
     /// The soil a shoe shears, where the surface is soil; `None` for a rigid surface, which holds by friction alone.
     pub soil: Option<Soil>,
+    /// The body whose surface it is, which gets back every force it gives; `None` for the ground.
+    #[serde(default)]
+    pub on: Option<BodyId>,
 }
 
 /// A soil surface as a shoe's shear sees it: its strength and shear law, its class and its weight
@@ -49,6 +53,12 @@ pub struct Soil {
 pub trait Road {
     /// The road under `at`, world; `None` where there is none.
     fn under(&self, at: DVec3) -> Option<RoadPoint>;
+}
+
+impl<R: Road> Road for &R {
+    fn under(&self, at: DVec3) -> Option<RoadPoint> {
+        (**self).under(at)
+    }
 }
 
 /// A flat road, endless.
@@ -74,6 +84,7 @@ impl Plane {
                 young: Pascals::new(ASPHALT_MODULUS),
                 poisson: ASPHALT_POISSON,
                 soil: None,
+                on: None,
             },
         }
     }

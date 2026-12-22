@@ -156,6 +156,9 @@ pub struct World {
     /// The joints holding tough members: how each is bent and whether it turns now (`world/yielding.rs`).
     #[serde(default)]
     pub(crate) yielding: std::collections::BTreeMap<usize, super::yielding::Yielding>,
+    /// The ball joints with limits, and the rows that hold them there (`world/swing.rs`).
+    #[serde(default)]
+    pub(crate) ball_stops: std::collections::BTreeMap<usize, super::swing::Stops>,
     /// Whether any link may have riders (set when a composite is merged, never cleared): a world with none skips the
     /// composites' passes.
     pub(crate) has_riders: bool,
@@ -238,7 +241,10 @@ impl World {
         if !self.shifted.is_empty() {
             write!(out, " {:?}", self.shifted)?;
         }
-        if self.yielding.is_empty() { Ok(()) } else { write!(out, " {:?}", self.yielding) }
+        if !self.yielding.is_empty() {
+            write!(out, " {:?}", self.yielding)?;
+        }
+        if self.ball_stops.is_empty() { Ok(()) } else { write!(out, " {:?}", self.ball_stops) }
     }
 
     /// The world as the constraint solvers see it, lent for one pass.

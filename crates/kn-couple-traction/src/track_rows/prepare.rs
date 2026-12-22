@@ -13,6 +13,7 @@ use kn_terrain_soil::Elastic;
 
 use super::crawler::{IDLE_NORMAL, IDLE_SERIES, State, Station, Track};
 use super::soil::{Shear, sheared};
+use crate::decks::Sides;
 use crate::{Road, RoadPoint};
 
 /// A series row's terms that carry nothing.
@@ -165,6 +166,10 @@ impl Track {
     pub(super) fn prepare_on(&mut self, world: &mut World, grounds: &[Option<Footing>]) -> bool {
         let Some(frame) = world.pose(self.gear.frame) else { return false };
         let Some(sprocket) = world.pose(self.gear.sprocket) else { return false };
+        let decks = grounds.iter().map(|g| g.and_then(|f| f.road.on));
+        if !self.stand_on(world, decks) {
+            return false;
+        }
         let r = self.gear.radius.value();
         let h = world.settings().step.value();
         let carried = self.stations.iter().map(|s| s.state.load).sum::<f64>();
@@ -206,14 +211,18 @@ impl Track {
         footing: &Footing,
         (belt, spin): (RowSide, DVec3),
     ) -> bool {
-        let at = |force: DVec3, moment: DVec3| RowSide::Body { body: self.gear.frame, force, point, moment };
+        // On a deck each row gives back what it gives the track, at the shoe (`crate::decks`).
+        let at = |force: DVec3, moment: DVec3, second: Option<RowSide>| {
+            let own = RowSide::Body { body: self.gear.frame, force, point, moment };
+            Sides::new((own, second), station.on, (force, point, DVec3::ZERO))
+        };
         let gap = (point - footing.road.point).dot(n);
         let area = self.cell * self.plate.width.value();
         let [along, sideways] = shear_laws(&self.plate, self.cell, &station.state, footing, gap);
         let [r_normal, r_along, r_across] = station.rows;
-        world.set_external_row_sides(r_normal, &[at(n, DVec3::ZERO)])
-            && world.set_external_row_sides(r_along, &[at(forward, -spin), belt])
-            && world.set_external_row_sides(r_across, &[at(across, DVec3::ZERO)])
+        world.set_external_row_sides(r_normal, at(n, DVec3::ZERO, None).all())
+            && world.set_external_row_sides(r_along, at(forward, -spin, Some(belt)).all())
+            && world.set_external_row_sides(r_across, at(across, DVec3::ZERO, None).all())
             && world.set_external_row(r_normal, normal_law(footing, area, gap, 1.0))
             && world.set_external_row(r_along, along)
             && world.set_external_row(r_across, sideways)

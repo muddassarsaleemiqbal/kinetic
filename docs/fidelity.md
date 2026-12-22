@@ -74,11 +74,11 @@ departure listed here as accepted stands until then; a gap is a bug, fixed befor
 |---|---|---|---|
 | Bodies and joints | Featherstone tree (`kn-articulation`), one constraint solver for contacts, loops and rows (`kn-constraint`), `kn-physics::World` | A machine's own parts may sit 1 mm inside each other. `kn-implicit`, a second (maximal-coordinate) solver, exists only as the P3 spike in `kn-stress`, never in the game's world | §85, §156 |
 | Structure | `kn-structure`: axial, bending, torsion and shear per member; buckling, VDI 2230 bolts, welds, plastic hinges | An impact is read as an energy-equivalent static load with three elastic modes; a weld is judged by its member's section until the builder places seams (Phase 2); one plastic hinge at a time | §105, §109, §407, §408 |
-| Damage | `kn-impact` (crush, dents, glazing, the cage), `kn-couple-impact`, `kn-fire` | No soft-body solver: energy-based crush rows plus a local plastic shell cage (the design's choice); the dented collider waits for a non-primitive shape | §412, §414, §423, §451 |
+| Damage | `kn-impact` (crush, dents, glazing, the cage), `kn-couple-impact`, `kn-fire` | No soft-body solver: energy-based crush rows plus a local plastic shell cage (the design's choice); a dent collides as its own surface, a broken body as the shapes it has left | §412, §414, §423, §451, §549 |
 | Wear | `kn-wear`, `kn-corrosion`, `kn-fault`, tyre wear in `kn-tyre` | Brake fluid takes up water by elapsed time with a fixed time constant (no humidity input yet); many rates are estimates awaiting sources | §353, §354 |
 | Ground | `kn-terrain*`: Bekker–Reece sinkage, Janosi–Hanamoto/Wong shear, ruts, digging, snow | Moisture only through the published wet rows for clay and loam; rigid unloading; frost's law built but left out of the tick until frozen soils' numbers are cited | §129, §130, §175 |
 | Tyres | `kn-tyre`: brush model, gas spring with leak and puncture, three-node heat, wear, hydroplaning | Pressure acts through deflection and hydroplaning, not on the stiffnesses (no cited value) | §165, §170, §172 |
-| Tracks and rails | Analytic belt (one station a road wheel) with Dahl grouser shear; rail by Hertz and Polach on Kalker, flange and spin creep | Track links on rollers (TR-07, TR-08) not yet built; no track compliance, so stiffer than real; leaves and sanded adhesion fitted | §230, §238, §301, §349 |
+| Tracks and rails | Analytic belt (one station a road wheel) with Dahl grouser shear; rail by Hertz and Polach on Kalker, flange and spin creep | The links on their rollers (TR-07, TR-08) run in a rig, the belt stands in for them in scenes; no track compliance, so stiffer than real; leaves and sanded adhesion fitted | §230, §238, §301, §349 |
 | Engines | `kn-engine`: per-cylinder cycles at crank angle, Wolfer delay, Woschni heat, turbo map with deep surge, cold start, PI governor | Greitzer's large-B surge (no mild surge); rocking couples not computed; several constants estimates | §215, §217, §218, §245, §246 |
 | Drivetrain | `kn-drivetrain` linked to the solver: hinges, backlash as one-sided springs, clutches, converter, Hooke joint, differentials | Gears and planets are ratio couplings, not bodies; mesh loss a step late; gearbox oil churning not modelled (only a wet clutch's drag) | §203, §207 |
 | Networks | One solver (`kn-net-core`): DC, phasor AC, hydraulics, fuel, coolant, heat, pneumatics | Past r = 0.999 a valve's law turns laminar; spools keep a fixed 0.2 bar transition; the network's battery is a linear rest voltage behind a resistance (KiBaM lives in `kn-storage`) | §330, §456, §458 |
@@ -96,9 +96,7 @@ mechanical LOD's slower rates (1.38; its joint locking and reduced trees are bui
 
 ### Gaps against "Never faked" or the two rules
 
-| Gap | Row or rule | Issue |
-|---|---|---|
-| The statistical tier charges batteries at a fixed rate with no torque or fuel cost, drops charge past capacity, and cuts speed after the step's fuel is burned | Far away is simpler | #150 |
+None is open: #147 to #151, listed here on 21 December, are closed (`decisions.md` §473 says what each was).
 
 **Scenes, not vehicles.** Several stress scenes stand in for parts the builder has not made yet: T1, T2 and T6 drive
 wheels with ideal rows, C2's sprockets hold a speed, scene I breaks a wagon's welds at a set time, DW1 removes blasted

@@ -19,6 +19,7 @@ enum Which {
     Pad,
     Brake,
     Park,
+    Ferry,
     Free,
 }
 
@@ -51,6 +52,7 @@ impl Garage {
             Which::Pad => Test::Skidpad,
             Which::Brake => Test::Brake { wet: self.wet, worn: self.worn, abs: self.abs },
             Which::Park => Test::Park,
+            Which::Ferry => Test::Ferry,
             Which::Free => Test::Free,
         }
     }
@@ -73,7 +75,8 @@ impl Garage {
                     Which::Lane => Which::Pad,
                     Which::Pad => Which::Brake,
                     Which::Brake => Which::Park,
-                    Which::Park => Which::Free,
+                    Which::Park => Which::Ferry,
+                    Which::Ferry => Which::Free,
                     Which::Free => Which::Lane,
                 };
             }
@@ -94,7 +97,7 @@ impl Garage {
     pub(crate) const fn keys(&self) -> &'static str {
         match self.which {
             Which::Lane => "[ ] speed",
-            Which::Pad | Which::Park => "",
+            Which::Pad | Which::Park | Which::Ferry => "",
             Which::Brake => "G wet  L worn  P ABS",
             Which::Free => "arrows drive  B back",
         }
@@ -148,6 +151,16 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
             let mm = r.distance * 1e3;
             (format!("crept {mm:.3} mm (0.5 allowed)"), if mm < 0.5 { Tone::Good } else { Tone::Bad })
         }
+        Test::Ferry => {
+            let [down, pitch, off] = r.afloat.unwrap_or_default();
+            let words = format!(
+                "the pontoon {:.0} mm down, pitched {:.2}°, {:.0} mm off its moorings",
+                down * 1e3,
+                pitch.to_degrees(),
+                off * 1e3
+            );
+            (words, if r.over { Tone::Good } else { Tone::Plain })
+        }
         Test::Free => (format!("wheels turned {:.0}°", r.steer.to_degrees()), Tone::Plain),
     });
     let each = |xs: [f64; 4], by: f64| xs.map(|x| format!("{:.0}", x * by)).join(" ");
@@ -174,6 +187,7 @@ fn title(test: Test) -> String {
         ),
         Test::Stop(stop) => format!("stop from {:.0} km/h", stop.from.value() * 3.6),
         Test::Park => "braked on a 20° slope".to_owned(),
+        Test::Ferry => "over a ramp onto a pontoon afloat".to_owned(),
         Test::Free => "yours to drive".to_owned(),
     }
 }

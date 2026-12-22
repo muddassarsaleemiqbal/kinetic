@@ -1,9 +1,10 @@
 //! Two worlds stepped apart and then joined go on as one world that held both from the start would.
 
 use kn_math::DVec3;
+use kn_units::{Newtons, Radians};
 
 use super::{ground, sixtieth};
-use crate::{BodyDesc, JointDesc, JointKind, Material, Pose, Shape, World};
+use crate::{BallLimits, BodyDesc, ExternalKind, JointDesc, JointKind, Material, Pose, RowSide, Shape, World};
 
 /// A falling hinged pair and a stack of three boxes, around `x`.
 fn scene(w: &mut World, x: f64) {
@@ -24,6 +25,36 @@ fn scene(w: &mut World, x: f64) {
     }
 }
 
+/// A bar swinging to its ball's limits off the ground's body, and a block sliding by the friction of one row on another,
+/// around `x`.
+fn held(w: &mut World, x: f64) {
+    let ground = w.bodies().next().unwrap();
+    let at = |dx: f64, y: f64| Pose::at(DVec3::new(x + dx, y, 0.0));
+    let size = DVec3::new(0.4, 0.1, 0.1);
+    let mast = w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, at(4.0, 2.0))).unwrap();
+    let ball = JointDesc::new(
+        JointKind::Ball,
+        w.pose(ground).unwrap().inverse().transform_point(DVec3::new(x + 3.8, 2.0, 0.0)),
+        DVec3::X * -0.2,
+        DVec3::X,
+    );
+    let ball = w.add_joint(ground, mast, &ball).unwrap();
+    let limits = BallLimits { swing: Radians::new(0.3 + 0.01 * x), twist: [Radians::new(-0.2), Radians::new(0.2)] };
+    assert!(w.set_ball_limits(ball, Some(limits)));
+    let sliding = BodyDesc {
+        velocity: DVec3::new(3.0, 0.0, 0.0),
+        ..BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1 + 0.01 * x)), Material::STEEL, at(6.0, 2.0))
+    };
+    let block = w.add_body(&sliding).unwrap();
+    let mut row = |force: DVec3, kind| {
+        let side = RowSide::Body { body: block, force, point: DVec3::new(x + 6.0, 2.0, 0.0), moment: DVec3::ZERO };
+        w.add_external_row(&[side], kind).unwrap()
+    };
+    let normal = row(DVec3::Y, ExternalKind::Unilateral { gap: 0.0 });
+    let friction = row(DVec3::X, ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate: 0.0 });
+    assert!(w.tie_friction(friction, normal, 0.1, Newtons::new(0.0)));
+}
+
 fn state(w: &World) -> String {
     let mut out = String::new();
     w.write_state(&mut out).unwrap();
@@ -37,12 +68,16 @@ fn two_worlds_joined_go_on_as_one_world() {
     let mut both = World::default();
     ground(&mut both);
     scene(&mut both, 0.0);
+    held(&mut both, 0.0);
     scene(&mut both, 20.0);
+    held(&mut both, 20.0);
     let (mut a, mut b) = (World::default(), World::default());
     ground(&mut a);
     ground(&mut b);
     scene(&mut a, 0.0);
+    held(&mut a, 0.0);
     scene(&mut b, 20.0);
+    held(&mut b, 20.0);
     for _ in 0..90 {
         sixtieth(&mut both);
         sixtieth(&mut a);
@@ -51,7 +86,7 @@ fn two_worlds_joined_go_on_as_one_world() {
     let ids: Vec<_> = b.bodies().collect();
     let joined = a.absorb(&b).unwrap();
     let moved: Vec<_> = ids.into_iter().map(|id| joined.body(id)).collect();
-    assert_eq!(moved, a.bodies().take(1).chain(a.bodies().skip(6)).collect::<Vec<_>>());
+    assert_eq!(moved, a.bodies().take(1).chain(a.bodies().skip(8)).collect::<Vec<_>>());
     for _ in 0..90 {
         sixtieth(&mut both);
         sixtieth(&mut a);

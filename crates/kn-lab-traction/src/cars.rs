@@ -11,6 +11,9 @@ use crate::sim::{Lab, Rig};
 
 /// The asphalt's side, m.
 const ROAD: f32 = 4e3;
+/// The quay wall's height and where the water stands, m, under the quay's top.
+const WALL: f32 = 3.0;
+const WATER: f32 = -0.75;
 /// Between two marks along the road and round the circle, m; how many along it, and a mark's length and width.
 const EVERY: f64 = 6.0;
 const MARKS: u32 = 120;
@@ -33,7 +36,10 @@ pub(crate) fn layout(cars: &Cars) -> (Vec<(Vec3, f32)>, Vec<Vec3>) {
             .collect()
     } else {
         // Beside the vehicle's own line, on its right.
-        (0..MARKS).map(|k| (Vec3::new(f32_of(EVERY * f64::from(k)), 0.0, 6.0), 0.0)).collect()
+        (0..MARKS)
+            .take_while(|k| cars.edge().is_none_or(|x| EVERY * f64::from(*k) + 1.5 < x))
+            .map(|k| (Vec3::new(f32_of(EVERY * f64::from(k)), 0.0, 6.0), 0.0))
+            .collect()
     };
     let cones = cars.cones_at().map_or_else(Vec::new, |(lanes, along)| {
         lanes.iter().flat_map(|l| l.cones()).map(|[x, z]| Vec3::new(f32_of(x + along), 0.0, f32_of(z))).collect()
@@ -46,12 +52,31 @@ pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe
     let Rig::Cars(cars) = &lab.rig else { return };
     let tilt = Quat::from_rotation_z(f32_of(cars.slope()));
     let road = wardrobe.paint(matt([96, 96, 100]));
+    // At a quay the asphalt ends, its wall under it, and the water lies beyond.
+    let edge = cars.edge().map(f32_of);
+    let back = edge.map_or(0.0, |x| x - 0.5 * ROAD);
     commands.spawn((
         Laid,
         Mesh3d(wardrobe.meshes.add(Cuboid::new(ROAD, 0.02, ROAD))),
         MeshMaterial3d(road),
-        Placed::from(Transform::from_translation(tilt * Vec3::new(0.0, -0.015, 0.0)).with_rotation(tilt)),
+        Placed::from(Transform::from_translation(tilt * Vec3::new(back, -0.015, 0.0)).with_rotation(tilt)),
     ));
+    if let Some(edge) = edge {
+        let wall = wardrobe.paint(matt([128, 126, 120]));
+        let water = wardrobe.paint(matt([38, 78, 96]));
+        commands.spawn((
+            Laid,
+            Mesh3d(wardrobe.meshes.add(Cuboid::new(0.4, WALL, ROAD))),
+            MeshMaterial3d(wall),
+            Placed::from(Transform::from_xyz(edge - 0.21, -0.03 - 0.5 * WALL, 0.0)),
+        ));
+        commands.spawn((
+            Laid,
+            Mesh3d(wardrobe.meshes.add(Cuboid::new(ROAD, 0.02, ROAD))),
+            MeshMaterial3d(water),
+            Placed::from(Transform::from_xyz(edge + 0.5 * ROAD, WATER, 0.0)),
+        ));
+    }
     let (marks, cones) = layout(cars);
     let (white, orange) = (wardrobe.paint(matt([225, 225, 215])), wardrobe.paint(matt([236, 96, 28])));
     let mark = wardrobe.meshes.add(Cuboid::from_size(MARK));

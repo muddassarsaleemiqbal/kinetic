@@ -1,5 +1,8 @@
-//! The five tests against `tyres-tracks-rail.md` §5.1's bands and hand figures.
+//! The six tests against `tyres-tracks-rail.md` §5.1's bands and hand figures.
 
+use kn_physics::{Settings, World};
+
+use super::ferry::Ferry;
 use super::{Cars, Kind, Reading, Test};
 
 const ALL: [Kind; 4] = [Kind::Sedan, Kind::Coupe, Kind::Pickup, Kind::Truck];
@@ -93,4 +96,41 @@ fn hands_on_the_wheel_drive_it() {
     }
     println!("{:.1} m/s, then {:.2} rad/s, then {:.3} m/s", fast.speed, turning.yaw, c.reading().speed);
     assert!(fast.speed > 15.0 && turning.yaw > 0.1 && c.reading().speed < 0.05);
+}
+
+/// Each vehicle drives over the ramp onto the pontoon and stops there, all four tyres on its deck, which stands lower by
+/// its weight (Archimedes) and goes off its moorings as it is braked on.
+#[test]
+fn each_vehicle_drives_onto_the_ferry_and_sets_it_down_by_its_weight() {
+    // Where the ramp alone sets it.
+    let mut empty = World::new(Settings::default());
+    let ferry = Ferry::new(&mut empty).unwrap();
+    for _ in 0..40 * RATE {
+        empty.step();
+    }
+    let [ramp, ..] = ferry.sits(&empty);
+    for kind in ALL {
+        let mut c = Cars::new(kind, Test::Ferry).unwrap();
+        let (mut most, mut over): (f64, bool) = (0.0, false);
+        for _ in 0..40 * RATE {
+            c.step();
+            let [_, _, off] = c.reading().afloat.unwrap();
+            most = most.max(off);
+            over |= c.reading().over;
+        }
+        let r = *c.reading();
+        let [down, pitch, _] = r.afloat.unwrap();
+        let down = down - ramp;
+        let want = Ferry::sinks(kind.design().mass);
+        println!(
+            "{kind:?}: down {:.1} mm of {:.1}, pitched {:.2}°, {:.1} mm off",
+            down * 1e3,
+            want * 1e3,
+            pitch.to_degrees(),
+            most * 1e3
+        );
+        assert!(over && r.speed < 0.02 && r.off.abs() < 0.05, "{kind:?}: {r:?}");
+        assert!((down - want).abs() < 0.05 * want && most > 1e-3, "{kind:?}: {down} m against {want}");
+        assert!(r.loads.iter().all(|l| *l > 0.0));
+    }
 }

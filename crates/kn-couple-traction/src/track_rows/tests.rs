@@ -2,6 +2,7 @@
 //! surface), and on soil against Janosi and Hanamoto's (TR-01's thrust, TR-06 on sand).
 
 pub(super) mod crawler;
+mod deck;
 mod pivot;
 mod slope;
 mod soil;

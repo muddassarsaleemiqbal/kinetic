@@ -15,6 +15,7 @@ use kn_units::{Meters, Newtons};
 use super::super::Track;
 use super::super::prepare::{Footing, Yield, flat_punch, soil_punch};
 use super::rest::{bear, covered, resting};
+use crate::decks::{Laid, Tread};
 use crate::{ASPHALT_MODULUS, ASPHALT_POISSON, RoadPoint, Soil};
 
 /// The least upright part of the normal of a face that lies on the ground's columns as a plate: 45° off level. Laid
@@ -113,6 +114,12 @@ impl GroundTrack {
     /// Sets the rows for the coming step from what lies under each station on `ground`. False where the frame is gone
     /// or the world refused a row.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
+        self.prepare_over(world, ground, &Laid::default())
+    }
+
+    /// [`Self::prepare`] with decks over the ground (`crate::Decks`): a station over one that lies higher than the ground
+    /// under it stands on the deck and leaves the ground alone.
+    pub fn prepare_over(&mut self, world: &mut World, ground: &Ground, decks: &Laid) -> bool {
         let frame = self.track.gear.frame;
         let (Some(pose), Some((v, _))) = (world.pose(frame), world.velocity(frame)) else { return false };
         let heading = pose.rotation * self.track.gear.heading;
@@ -139,6 +146,13 @@ impl GroundTrack {
         let (mut drag, mut moment, mut along) = (0.0, DVec3::ZERO, DVec3::ZERO);
         for (k, station) in self.track.stations.iter().enumerate() {
             let point = pose.transform_point(station.local);
+            if let Some(road) = decks.above(ground, point, Tread::Steel) {
+                grounds.push(Some(Footing { road, soil: None }));
+                if let Some(slot) = self.found.get_mut(k) {
+                    *slot = None;
+                }
+                continue;
+            }
             let query = shoe_query((self.id, k), (cell, &self.track.plate), point, (forward, right));
             let Probed { found, footing, ground_is, pressed, .. } =
                 probe(ground, &query, (point, flat), (station.state.load, (over, borne)));
@@ -327,5 +341,6 @@ fn road_on(found: &PatchSample, point: DVec3, normal: [f64; 3]) -> RoadPoint {
         young: kn_units::Pascals::new(ASPHALT_MODULUS),
         poisson: ASPHALT_POISSON,
         soil,
+        on: None,
     }
 }

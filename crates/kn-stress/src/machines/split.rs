@@ -61,6 +61,7 @@ impl Road for Split {
             young: Pascals::new(ASPHALT_MODULUS),
             poisson: ASPHALT_POISSON,
             soil: None,
+            on: None,
         })
     }
 }

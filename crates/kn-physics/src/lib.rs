@@ -32,18 +32,19 @@ pub use kn_articulation::{
     Bushing, Compliance, Drive, Effort, ExternalKind, JointDesc, JointFriction, JointKind, JointMotion, Mount,
     Mounting, Snubber,
 };
-pub use kn_body::{Assembly, MassProperties, Material, Pose, profile};
+pub use kn_body::{Assembly, Film, MassProperties, Material, Pose, friction, profile};
 pub use kn_constraint::Settings;
+pub use kn_contact::probe::Face;
 pub use kn_geom::{Part, Parts, Shape, Skin};
 pub use kn_rope::{Anchor, Drum, Grip, Place as RopePlace, Sense, Sheave, Spool as RopeSpool, TwoBlock};
 pub use kn_structure::{Bent, Ductility, JointLoad, Member, Section, Stress};
 pub use limits::BodyError;
 pub use world::{
-    AbsorbError, Absorbed, AddedInertia, BodyDamping, BodyDesc, BodyExport, BodyId, BodyKind, BodyLoad, Cargo,
-    CargoCounts, ContactLayers, CouplingDesc, CouplingId, Export, Extent, ExternalRowId, JointError, JointExport,
-    JointId, LoadCount, LoadIndex, LockError, MOST_ROW_JOINTS, MountForce, Payload, Piece, Placed, RopeDesc,
-    RopeExport, RopeId, RowPush, RowSide, StandIn, SwapError, Swapped, TeleportError, Touch, World, set_thread_start,
-    wide,
+    AbsorbError, Absorbed, AddedInertia, BallLimits, BodyDamping, BodyDesc, BodyExport, BodyId, BodyKind, BodyLoad,
+    Cargo, CargoCounts, ContactLayers, CouplingDesc, CouplingId, Export, Extent, ExternalRowId, JointError,
+    JointExport, JointId, LoadCount, LoadIndex, LockError, MOST_ROW_JOINTS, MountForce, Payload, Piece, Placed,
+    RopeDesc, RopeExport, RopeId, RowPush, RowSide, StandIn, SwapError, Swapped, TeleportError, Touch, World,
+    set_thread_start, wide,
 };
 
 #[cfg(test)]

@@ -493,7 +493,7 @@ track road-wheel pressure & catenary tension → stiction/active-set state indic
    with full brush/track physics instead of falling back to rigid-box friction? *(Recommended: Yes.)* **Cost**
    (pre-validation 2026-12-12): it is not "about 40 lines" of cost. Each sample needs a ray or shape query against the
    deck body's collider: 9–16 parry queries at about 0.3–1 µs each, so **3–15 µs a tyre on a deck** (estimate). Budget
-   it as a separate path. *(Resolved in [`consistency.md`](consistency.md) §2: `deck_velocity` added to `PatchSample`; the person's boots use it too.)*
+   it as a separate path. *(Resolved in [`consistency.md`](consistency.md) §2: `deck_velocity` added to `PatchSample`; the person's boots use it too. **Built** for tyres and tracks as rows with the deck for a side, `decisions.md` §571, so no velocity need be read.)*
 
 ---
 

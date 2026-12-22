@@ -323,6 +323,7 @@ impl World {
         self.lone.resident = false;
         self.edits += 1;
         self.yielding.remove(&joint);
+        self.drop_ball_stops(joint);
         // On links a body: a weld inside a composite is a tree joint again (`composite.rs`).
         if let Some(j) = self.joints.get(joint) {
             let child = j.child;

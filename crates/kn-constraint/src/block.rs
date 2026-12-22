@@ -202,10 +202,10 @@ impl Part<'_> {
             // A contact's normal on a lone body a rope holds: its soft step (`solve/contact.rs`) as a compliance, `γ =
             // A_ii i / m` with `m` and `i` its mass and impulse scales (the fixed point of Catto's update, `Δλ = −m (J v
             // + b) / A_ii − i λ`, is `J v + b + γ λ = 0`), here relative to its diagonal, which `solve_blocks` scales.
-            Kind::Normal { tied: true, .. } => {
+            Kind::Normal { tied: true, push, .. } => {
                 let s = if relaxing { self.gap(&row.kind) } else { row.c };
                 let soft = Soft::new(contact_hertz(h, self.contact_scale()), CONTACT_DAMPING, h);
-                let (b, soft) = speculative(s, h, !relaxing, soft);
+                let (b, soft) = speculative(s, h, !relaxing, (soft, push));
                 let relative = if soft.mass_scale > 0.0 { soft.impulse_scale / soft.mass_scale } else { 0.0 };
                 Terms { r: v + b, lo: 0.0, hi: f64::INFINITY, soft: relative }
             }

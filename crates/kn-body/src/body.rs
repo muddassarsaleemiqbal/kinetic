@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use kn_geom::{Parts, Shape, SharedShape, Skin};
 
-use crate::{Material, Pose};
+use crate::{Film, Material, Pose};
 
 /// Where a body lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -40,6 +40,10 @@ pub struct BodyEntry {
     pub skin: Option<Arc<Skin>>,
     /// The shapes it collides as at their own places, where it is made of several ([`BodyEntry::set_parts`]).
     pub parts: Option<Arc<Parts>>,
+    /// What lies on its surface.
+    pub film: Film,
+    /// The fastest an overlap with it is pushed out, m/s; `None` for as fast as any other body's.
+    pub push_out: Option<f64>,
     /// Where it lives.
     pub place: Place,
     /// Welded into its link with others (a composite link, `kn-articulation`'s `Rider`): its index among the link's
@@ -54,6 +58,8 @@ struct BodyRecord {
     material: Material,
     skin: Option<Skin>,
     parts: Option<Parts>,
+    film: Film,
+    push_out: Option<f64>,
     place: Place,
     rider: Option<Rides>,
 }
@@ -66,6 +72,8 @@ impl From<BodyRecord> for BodyEntry {
             material: r.material,
             skin: None,
             parts: None,
+            film: r.film,
+            push_out: r.push_out,
             place: r.place,
             rider: r.rider,
         };
@@ -84,6 +92,8 @@ impl From<BodyEntry> for BodyRecord {
             material: e.material,
             skin: e.skin.map(Arc::unwrap_or_clone),
             parts: e.parts.map(Arc::unwrap_or_clone),
+            film: e.film,
+            push_out: e.push_out,
             place: e.place,
             rider: e.rider,
         }

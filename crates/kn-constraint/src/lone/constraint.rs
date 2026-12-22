@@ -107,6 +107,23 @@ impl Scene<'_> {
         }
     }
 
+    /// Whether a body has a push-out speed of its own (`BodyEntry::push_out`).
+    fn capped(&self, body: usize) -> bool {
+        self.bodies.get(body).is_some_and(|b| b.push_out.is_some())
+    }
+
+    /// Shares the packed bodies of `pair` that have a push-out speed of their own with the general solver, which has
+    /// their contacts.
+    fn share_capped(&self, pair: [usize; 2], lone: &mut Lone) {
+        for body in pair.into_iter().filter(|&b| self.capped(b)) {
+            if let Role::Lone(i) = self.role(body, lone)
+                && let Ok(i) = usize::try_from(i)
+            {
+                lone.shared.push(i);
+            }
+        }
+    }
+
     /// Sorts the step's touching pairs between the packed solver (lone bodies and composites, each one rigid body,
     /// against lone, still or static ones) and the general one, packs the former's constraints, and colours them.
     ///
@@ -172,11 +189,12 @@ impl Scene<'_> {
         self.plan_ropes(&mut lone);
         // Each pair's sides' roles and its number of constraints, found on the thread pool: each is a look into a
         // body's tree, scattered in memory. A packed body a general rope holds has its contacts in the general solver,
-        // solved in its rope's block (`Lone::tied`).
+        // solved in its rope's block (`Lone::tied`); so has one with a push-out speed of its own, the packed solver
+        // pushing every overlap out alike.
         let pairs = self.contacts.pairs();
         let mut plan = core::mem::take(&mut lone.plan);
         let pair_role = |body: usize| match self.role(body, &lone) {
-            Role::Lone(i) if lone.is_tied(i) => Role::General,
+            Role::Lone(i) if lone.is_tied(i) || self.capped(body) => Role::General,
             r => r,
         };
         pairs
@@ -200,6 +218,7 @@ impl Scene<'_> {
                         lone.shared.push(i);
                     }
                 }
+                self.share_capped(pairs.get(pi).map_or([usize::MAX; 2], |p| [p.a, p.b]), &mut lone);
             }
         }
         let mut heads = core::mem::take(&mut lone.heads);

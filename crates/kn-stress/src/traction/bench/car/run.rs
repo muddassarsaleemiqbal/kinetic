@@ -1,6 +1,6 @@
-//! The five tests run and read.
+//! The six tests run and read.
 
-use kn_couple_traction::{Plane, Tyre};
+use kn_couple_traction::{Laid, Plane, Tread as Shoe, Tyre};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, World};
 use kn_tyre::road::road_grip;
@@ -12,6 +12,7 @@ use super::build::Car;
 use super::course::{Lane, RADIUS, lanes, line};
 use super::design::Kind;
 use super::driver::{Bicycle, Channel, LOCK, turned};
+use super::ferry::{EDGE, Ferry, Quay};
 
 const G: f64 = 9.806_65;
 /// How long a test rolls or stands before it begins, s: a vehicle set down has settled on its springs.
@@ -32,6 +33,8 @@ const HOLD: f64 = 1.5;
 const OVER: f64 = 0.8;
 /// The park's slope, rad.
 const SLOPE: f64 = 20.0 * core::f64::consts::PI / 180.0;
+/// The speed onto the ferry, m/s, and how hard its driver stops on it, m/s².
+const ABOARD: (f64, f64) = (2.5, 1.0);
 
 /// A test.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -54,6 +57,8 @@ pub enum Test {
     Stop(Stop),
     /// Standing braked on 20°.
     Park,
+    /// Over a ramp onto a pontoon afloat, to stop on it.
+    Ferry,
     /// Driven by hand.
     Free,
 }
@@ -82,7 +87,7 @@ impl Test {
                 worn,
             }),
             Self::Stop(stop) => Some(stop),
-            Self::LaneChange(_) | Self::Skidpad | Self::Park | Self::Free => None,
+            Self::LaneChange(_) | Self::Skidpad | Self::Park | Self::Ferry | Self::Free => None,
         }
     }
 }
@@ -131,6 +136,9 @@ pub struct Reading {
     pub distance: f64,
     /// The understeer gradient, degrees a g, once the circle's straight part has been driven.
     pub gradient: Option<f64>,
+    /// The ferry's pontoon: how far down it stands, m, how far it is pitched, its far end down, rad, and how far off its
+    /// moorings it is, m.
+    pub afloat: Option<[f64; 3]>,
     /// Whether its test is over.
     pub over: bool,
 }
@@ -140,6 +148,7 @@ pub struct Cars {
     kind: Kind,
     test: Test,
     car: Car,
+    ferry: Option<Ferry>,
     clock: f64,
     steer: f64,
     channels: [Channel; 4],
@@ -165,16 +174,21 @@ impl Cars {
             Test::LaneChange(v) => v,
             Test::Skidpad => PAD.0,
             Test::Brake { .. } | Test::Stop(_) => test.stop().map_or(0.0, |s| s.from.value()),
+            Test::Ferry => ABOARD.0,
             Test::Park | Test::Free => 0.0,
         };
         let design = kind.design();
-        let car = Car::new(design, if test == Test::Park { SLOPE } else { 0.0 }, speed)?;
+        let aboard = test == Test::Ferry;
+        let road = (if test == Test::Park { SLOPE } else { 0.0 }, aboard.then_some(EDGE));
+        let mut car = Car::new(design, road, speed)?;
+        let ferry = if aboard { Some(Ferry::new(&mut car.world)?) } else { None };
         let learnt = car.learnt();
         Some(Self {
             kind,
             test,
             start: car.pose().position,
             car,
+            ferry,
             clock: 0.0,
             steer: 0.0,
             channels: [Channel(1.0); 4],
@@ -222,7 +236,12 @@ impl Cars {
         self.pedals(speed, begun, dt);
         let stop = self.test.stop();
         let slope = if self.test == Test::Park { SLOPE } else { 0.0 };
-        let _ = self.car.step(|t| road(t, stop, speed, slope));
+        let laid = self.ferry.as_ref().map_or_else(Laid::default, |f| f.decks.look(&self.car.world));
+        let edge = self.ferry.as_ref().map(|_| EDGE);
+        let _ = self.car.step(|t| {
+            let quay = Quay { plane: road(t, stop, speed, slope), edge };
+            laid.over(quay, Shoe::Rubber)
+        });
         self.read(begun, dt);
         self.ended.is_some_and(|at| self.clock - at > AFTER)
     }
@@ -232,7 +251,9 @@ impl Cars {
         let asked = match self.test {
             Test::Free => self.hands.wheel * LOCK,
             Test::Park => 0.0,
-            Test::LaneChange(_) | Test::Skidpad | Test::Brake { .. } | Test::Stop(_) => self.preview(pose, speed),
+            Test::LaneChange(_) | Test::Skidpad | Test::Brake { .. } | Test::Stop(_) | Test::Ferry => {
+                self.preview(pose, speed)
+            }
         };
         self.steer = turned(self.steer, asked, dt);
         self.car.steer(self.steer);
@@ -275,6 +296,11 @@ impl Cars {
             Test::Skidpad => (hold(PAD.0 + PAD.1 * (self.clock - SETTLE).max(0.0)), 0.0),
             Test::Brake { .. } | Test::Stop(_) if !begun => {
                 (hold(self.test.stop().map_or(0.0, |s| s.from.value())), 0.0)
+            }
+            Test::Ferry => {
+                let left = self.ferry.as_ref().map_or(0.0, Ferry::stop) - self.car.pose().position.x;
+                let (cruise, slowing) = ABOARD;
+                if left > 0.5 * cruise * cruise / slowing { (hold(cruise), 0.0) } else { (0.0, slowing / (STRONG * G)) }
             }
             Test::Brake { .. } | Test::Stop(_) | Test::Park => (0.0, 1.0),
             Test::Free => {
@@ -328,6 +354,7 @@ impl Cars {
                 *slip = if speed > 1.0 { 1.0 - self.car.rim(n) / v.dot(ahead) } else { 0.0 };
             }
         }
+        r.afloat = self.ferry.as_ref().map(|f| f.sits(&self.car.world));
         if begun && self.ended.is_none() {
             self.follow(&pose, speed);
         }
@@ -356,6 +383,11 @@ impl Cars {
                 self.reading.distance = gone.length();
                 self.reading.off = pose.position.z;
                 speed < 0.05
+            }
+            Test::Ferry => {
+                self.reading.distance = gone.x;
+                self.reading.off = pose.position.z;
+                speed < 0.05 && self.ferry.as_ref().is_some_and(|f| pose.position.x > f.stop() - 2.0)
             }
             Test::Park => {
                 self.reading.distance = gone.length();
@@ -450,6 +482,12 @@ impl Cars {
     #[must_use]
     pub fn circle(&self) -> Option<f64> {
         (self.test == Test::Skidpad).then_some(RADIUS)
+    }
+
+    /// Where the road ends along `x`, m, at a quay; nothing in another test.
+    #[must_use]
+    pub fn edge(&self) -> Option<f64> {
+        self.ferry.as_ref().map(|_| EDGE)
     }
 
     /// The road's slope, rad, rising toward `+x`.

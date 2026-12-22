@@ -18,6 +18,7 @@ use super::super::{ASPHALT_MODULUS, ASPHALT_POISSON, Around, Life, Plane, Road, 
 use super::climb::climbed;
 use super::lanes::rested;
 use super::support::{carried, soft};
+use crate::decks::{Laid, Tread as Shoe};
 
 /// The tread of a tyre with no life of its own: a car tyre's 8 mm, new (`kn_tyre::wet`).
 const NEW_TREAD: Tread = Tread::new(Meters::new(0.008), 1.0);
@@ -219,6 +220,7 @@ impl GroundTyre {
             young: Pascals::new(ASPHALT_MODULUS),
             poisson: ASPHALT_POISSON,
             soil,
+            on: None,
         };
         let plane = Plane { road };
         let (cap, resist) = if let Some(onto) = &onto {
@@ -241,6 +243,16 @@ impl GroundTyre {
         touching
             && world.set_external_row_sides(self.resist, &side)
             && world.set_external_row(self.resist, hold(resist))
+    }
+
+    /// [`Self::prepare`] with decks over the ground (`crate::Decks`): over one that lies higher than the ground under its
+    /// middle it stands on the deck and leaves the ground alone.
+    pub fn prepare_over(&mut self, world: &mut World, ground: &Ground, decks: &Laid) -> bool {
+        let Some(pose) = world.pose(self.tyre.wheel) else { return false };
+        let Some(road) = decks.above(ground, pose.position, Shoe::Rubber) else { return self.prepare(world, ground) };
+        (self.found, self.stood) = (None, None);
+        let free = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
+        world.set_external_row(self.resist, free) && self.tyre.prepare(world, &Plane { road })
     }
 
     /// Whether soil is left between `floor` and the bedrock under the patch `found` answered for: more than a 40 µm
