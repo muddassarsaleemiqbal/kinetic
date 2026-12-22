@@ -21,5 +21,5 @@ pub use frost::{
 };
 pub use moisture::{sticks, wet_strength, wetted};
 pub use proctor::{Proctor, compacted, footing_strength, packed_sinkage, packed_strength};
-pub use stick::{cling, repose};
+pub use stick::{cling, repose, scours};
 pub use water::{SoilWater, TOPSOIL, damp_hold};

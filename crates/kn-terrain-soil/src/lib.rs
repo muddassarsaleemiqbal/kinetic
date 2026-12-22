@@ -30,6 +30,6 @@ pub use stability::{Slice, Slip, culmann_height, flooded_crack, tension_crack_de
 pub use state::{
     Condition, LATENT_HEAT_OF_FUSION, MAT_DEPTH, MELTING_POINT, Proctor, SoilWater, TOPSOIL, TORN_MAT, WATER_DENSITY,
     buoyant_density, cling, compacted, conductivity, damp_hold, footing_strength, front_advance, frost_advance,
-    frozen_cohesion, mat_capacity, packed_sinkage, packed_strength, repose, saturated_density, sticks, wet_strength,
-    wetted,
+    frozen_cohesion, mat_capacity, packed_sinkage, packed_strength, repose, saturated_density, scours, sticks,
+    wet_strength, wetted,
 };

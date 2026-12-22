@@ -27368,3 +27368,28 @@ sides. Zero until a tyre is given its own, as §656's.
 not give the load; at that tyre's usual test load of about 4 kN the share is 0.001.
 
 **Test.** On the sedan's tyre 0.0011 gives its moment by hand within 2 %, forward and backward, with no push sideways.
+
+## 902. A plough that does not scour pushes its slice along (`kn-couple-terrain`'s `tine::board`; `docs/catalogue/farm.md`) (2026-12-22)
+
+**Context.** The catalogue asks for a mouldboard that wet clay or rust keeps from scouring. Every plough turned every soil.
+
+**Decision.** The slice slides over the board where its hold on the steel is less than its own strength, the two that P. C. J. Payne and
+E. R. Fountaine weigh ("The mechanism of scouring for cultivation implements", 1954): `c_a + p tan δ < c + p tan φ`, with `p` what
+the turning slice presses the board with, `ρ v² d ψ / ℓ`. Clay between 0.65 and 0.85 of its pores full sticks to steel harder than to itself, as
+it does to a tread (`kn_terrain_soil::sticks`). In our soils that leaves dry and moist ground scouring, and sticky clay and soaked loam not.
+
+Where it does not, soil builds up on the board within about a metre and comes off as soon. The slice then shears over soil: soil's friction and
+cohesion along the board, in place of steel's. It is pushed along at the plough's speed, and lies in its own furrow instead of a furrow over.
+On clean steel the slice now also holds to the board by its adhesion, `c_a w ℓ / ψ`, which the plough left out; it was
+already lighter to pull than ASABE's (§131).
+
+Rust is soil on soil too, over its share of the board. Rubbing takes it off by the soil's grit: half a kilometre of sand takes it down to `1/e`, clay
+hardly ever. More than half rusted, a board does not scour in soil that holds together. `Tine::rust` leaves one rusty and `Tine::scrape`
+cleans it.
+
+**Estimates.** The metre, the 0.2 MJ/m² that takes rust off, and the half.
+
+**Left.** No scene leaves a plough out to rust yet, so nothing calls `Tine::rust`.
+
+**Tests.** `a_clogged_board_pushes_its_slice_and_shears_soil_on_soil`, `a_plough_that_does_not_scour_pushes_its_slice_along`,
+`a_rusty_board_scours_when_the_slice_has_rubbed_it_bright`.

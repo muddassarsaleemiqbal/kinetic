@@ -4,6 +4,8 @@ use kn_units::{Pascals, Radians};
 
 use crate::SoilKind;
 
+use super::moisture::sticks;
+
 /// Where a cohesive soil starts to cling, where it clings the most, and what share of that is left when it is saturated and
 /// slides on its own water (`terrain.md` §3.6: a peak near 0.75, a slurry at 1; the ends are estimates).
 const STARTS: f64 = 0.35;
@@ -55,4 +57,21 @@ pub fn repose(kind: SoilKind, saturation: f64) -> Radians {
     let runs = matches!(kind, SoilKind::Clay | SoilKind::Loam | SoilKind::Silt);
     let soaked = if runs { ((saturation - RUNS) / (1.0 - RUNS)).clamp(0.0, 1.0) } else { 0.0 };
     Radians::new(own + (RUNNING - own) * soaked)
+}
+
+/// Whether `kind` at `saturation`, `own` strong within itself (cohesion and friction), slides over steel that holds it by `steel`
+/// (adhesion and friction) under `pressure`: its hold on the steel is less than its own strength, and it is not clay in the state that
+/// sticks to steel harder than to itself ([`sticks`]). Where it does not slide it stays on, and soil shears over soil.
+///
+/// The two holds are those P. C. J. Payne and E. R. Fountaine weigh against each other ("The mechanism of scouring for cultivation
+/// implements", 1954).
+#[must_use]
+pub fn scours(
+    (kind, saturation): (SoilKind, f64),
+    own: (Pascals, Radians),
+    steel: (Pascals, Radians),
+    pressure: Pascals,
+) -> bool {
+    let hold = |(c, angle): (Pascals, Radians)| c.value() + pressure.value().max(0.0) * libm::tan(angle.value());
+    !sticks(kind, saturation) && hold(steel) < hold(own)
 }

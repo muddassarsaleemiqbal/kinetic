@@ -25,6 +25,9 @@ fn body(speed: f64) -> PloughBody {
             speed: MetersPerSecond::new(speed),
         },
         turn: deg(40.0),
+        board: Meters::new(0.0),
+        rust: 0.0,
+        clogged: 0.0,
     }
 }
 
@@ -45,4 +48,20 @@ fn a_plough_adds_the_slices_turning_and_friction_to_its_share() {
     assert!((force.lateral.value() - 315.791).abs() < 1e-2, "{force:?}");
     assert!((force.draft.value() - share.draft.value() - 371.406).abs() < 1e-2, "{force:?}");
     assert_eq!(force.vertical, share.vertical);
+}
+
+/// By hand, the same slice over a board 0.7 m long, wholly clogged: nothing is turned, the slice shears over soil at
+/// `tan 30° ṁ v + c w ℓ / ψ` = 242.487 + 1,754.683 N, and is pushed at `ṁ v` = 420 N. Lateral `F (1 − cos ψ)` = 467.249 N; draft over
+/// the share's `420 + F sin ψ + μ L` = 1,921.638 N. Half as much rust, still scouring, only roughens half the board.
+#[test]
+fn a_clogged_board_pushes_its_slice_and_shears_soil_on_soil() {
+    let clean = PloughBody { board: Meters::new(0.7), ..body(2.0) };
+    let share = cut(&clean.share).unwrap().draft.value();
+    let clogged = plough(&PloughBody { clogged: 1.0, ..clean }).unwrap();
+    assert!((clogged.lateral.value() - 467.249).abs() < 1e-2, "{clogged:?}");
+    assert!((clogged.draft.value() - share - 1_921.638).abs() < 1e-2, "{clogged:?} over {share}");
+    let rough = 0.5 * (libm::tan(30_f64.to_radians()) + libm::tan(25_f64.to_radians())) * 420.0 + 0.5 * 1_754.683;
+    let rusty = plough(&PloughBody { rust: 0.5, ..clean }).unwrap();
+    let hand = 420.0 * libm::sin(40_f64.to_radians()) + rough * (1.0 - libm::cos(40_f64.to_radians()));
+    assert!((rusty.lateral.value() - hand).abs() < 1e-2, "{rusty:?} against {hand}");
 }

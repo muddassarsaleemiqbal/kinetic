@@ -93,6 +93,8 @@ pub(crate) fn tractor() -> Kind {
     Kind { size, mass: 10_000.0, wheels, shoes: Vec::new(), tines, swath: 2.1, axles: Some([-1.0, 1.6]) }
 }
 
+/// How long a mouldboard is along the slice it turns: a 0.35 m furrow's, about twice its width.
+const BOARD: Meters = Meters::new(0.7);
 /// How deep the plough's bodies work, m.
 pub(crate) const FURROW: f64 = 0.2;
 
@@ -103,7 +105,7 @@ pub(crate) fn plough(ground: f64) -> Vec<TineAt> {
             at: DVec3::new(-3.0 - 0.8 * f64::from(i), ground - FURROW, 0.875 - 0.35 * f64::from(i)),
             width: 0.35,
             rake: 25.0,
-            throw: Throw::Turned { turn: Radians::new(40f64.to_radians()), side: Meters::new(0.35) },
+            throw: Throw::Turned { turn: Radians::new(40f64.to_radians()), side: Meters::new(0.35), board: BOARD },
         })
         .collect()
 }

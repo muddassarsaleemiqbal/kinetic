@@ -13,11 +13,12 @@
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, ExternalKind, Material, Pose, RowSide, Settings, Shape, World};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
-use kn_terrain_soil::SoilKind;
+use kn_terrain_soil::{SoilKind, scours};
 use kn_terrain_tool::{PloughBody, Tool, plough, rip};
 use kn_terrain_world::{CELL, CellPos, MacroMap, Strata};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, PascalsPerMeter, Radians, Seconds};
 
+use super::board::Board;
 use super::{Throw, Tine};
 
 const DT: Seconds = Seconds::new(1.0 / 240.0);
@@ -25,6 +26,8 @@ const DT: Seconds = Seconds::new(1.0 / 240.0);
 const LINE: f64 = 8.5 * 0.125;
 /// The pressure that pressed the strip.
 const PRESSED: f64 = 200e3;
+/// The length of a mouldboard.
+const BOARD: Meters = Meters::new(0.7);
 
 /// Loam `depth` deep at 1 m/s under a lip `width` wide at `rake`.
 fn loam(depth: f64, width: f64, rake: f64) -> Tool {
@@ -52,11 +55,17 @@ struct Run {
     draft: f64,
     terrain: Terrain,
     held: u64,
+    clogged: f64,
 }
 
 /// Drives a tine `depth` deep, `width` wide at `rake`, laying its soil by `throw`, 1 m through pressed loam.
 fn run(depth: f64, width: f64, rake: f64, throw: Throw) -> Run {
-    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 50_000)])));
+    run_in(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 50_000)])), (depth, width, rake), throw)
+}
+
+/// [`run`] in the ground of `map`.
+fn run_in(map: MacroMap, (depth, width, rake): (f64, f64, f64), throw: Throw) -> Run {
+    let mut terrain = Terrain::new(map);
     let mut pressed = Vec::new();
     for z in 2..16 {
         for x in 0..24 {
@@ -99,7 +108,7 @@ fn run(depth: f64, width: f64, rake: f64, throw: Throw) -> Run {
             assert!(tine.fill(&mut soil));
         }
     }
-    Run { draft: tine.draft(&w).value(), held: tine.held().total(), terrain }
+    Run { draft: tine.draft(&w).value(), held: tine.held().total(), terrain, clogged: tine.board()[1] }
 }
 
 /// The run's checks but the draft: laid soil equals the bank's loss; its middle is `side` over from the lip's line;
@@ -118,6 +127,7 @@ fn check_ground(r: &Run, side: f64) {
         }
     }
     let middle = moment / mass;
+    println!("laid {:.3} m over", middle - LINE);
     assert!((middle - (LINE + side)).abs() < 0.5 * CELL.value(), "laid about z = {middle}");
     for x in 7..13 {
         assert_eq!(ground.preconsolidation(CellPos::new(x, 8)).value(), 0.0, "cell {x} remembers");
@@ -135,10 +145,70 @@ fn a_shank_resists_at_godwin_and_spoors_draft_and_heaves_its_slot_in_place() {
 
 #[test]
 fn a_plough_body_resists_at_its_share_mouldboard_and_landside_and_turns_its_slice_a_furrow_over() {
-    let throw = Throw::Turned { turn: Radians::new(40f64.to_radians()), side: Meters::new(0.35) };
+    let throw = Throw::Turned { turn: Radians::new(40f64.to_radians()), side: Meters::new(0.35), board: BOARD };
     let r = run(0.2, 0.35, 25.0, throw);
-    let body = PloughBody { share: loam(0.2, 0.35, 25.0), turn: Radians::new(40f64.to_radians()) };
+    let body = PloughBody {
+        share: loam(0.2, 0.35, 25.0),
+        turn: Radians::new(40f64.to_radians()),
+        board: BOARD,
+        rust: 0.0,
+        clogged: 0.0,
+    };
     let want = plough(&body).unwrap().draft.value();
     assert!((r.draft - want).abs() < 1e-6 * want, "carried {} against {want}", r.draft);
     check_ground(&r, 0.35);
+}
+
+/// In clay wet enough to stick, 0.75 of its pores full, the slice stays on the board: after a metre, `1 − 1/e` of the board is
+/// clogged, and the soil lies as much less far over, the mean of `1 / e^x` over that metre of the furrow's width (`docs/catalogue/farm.md`).
+#[test]
+fn a_plough_that_does_not_scour_pushes_its_slice_along() {
+    let throw = Throw::Turned { turn: Radians::new(40f64.to_radians()), side: Meters::new(0.35), board: BOARD };
+    let map = |wet: u8| MacroMap::flat(0, Strata::new(&[(SoilKind::Clay, 50_000)])).with_moisture(wet);
+    let (sticky, crumbly) = (run_in(map(191), (0.2, 0.35, 25.0), throw), run_in(map(102), (0.2, 0.35, 25.0), throw));
+    let left = libm::exp(-1.0);
+    assert!((sticky.clogged - (1.0 - left)).abs() < 0.01 && crumbly.clogged == 0.0, "clogged {}", sticky.clogged);
+    check_ground(&sticky, 0.35 * (1.0 - left));
+    check_ground(&crumbly, 0.35);
+}
+
+/// What sticks and what slides, and a rusty board: sand rubs it bright, `1 / e` of the rust left for every 0.2 MJ/m² its quartz has
+/// rubbed it with; loam that holds together stays on it until half of it is bright.
+#[test]
+fn a_rusty_board_scours_when_the_slice_has_rubbed_it_bright() {
+    let clear = |kind: SoilKind, wet: f64| {
+        let s = kn_terrain_soil::Condition::wet(wet).soil(kind, Meters::new(0.1));
+        scours((kind, wet), (s.cohesion, s.friction), (s.adhesion, s.steel_friction), Pascals::new(2_000.0))
+    };
+    let kinds = [(SoilKind::Clay, 0.4, true), (SoilKind::Clay, 0.75, false), (SoilKind::Loam, 0.35, true)];
+    for (kind, wet, want) in [&kinds[..], &[(SoilKind::Loam, 0.7, false), (SoilKind::Sand, 0.5, true)]].concat() {
+        assert_eq!(clear(kind, wet), want, "{kind:?} at {wet}");
+    }
+    let sand = SoilKind::Sand.params();
+    let share = |kind| Tool {
+        cohesion: SoilKind::params(kind).cohesion,
+        friction: SoilKind::params(kind).friction,
+        tool_friction: SoilKind::params(kind).steel_friction,
+        adhesion: SoilKind::params(kind).adhesion,
+        density: SoilKind::params(kind).bank_density,
+        speed: MetersPerSecond::new(2.0),
+        ..loam(0.2, 0.35, 25.0)
+    };
+    let turn = Radians::new(40f64.to_radians());
+    let mut board = Board { rust: 1.0, clogged: 0.0 };
+    let presses = sand.bank_density.value() * 4.0 * 0.2 * turn.value() / 0.7;
+    let way = 2.0e5 / (0.7 * presses * libm::tan(sand.steel_friction.value()));
+    for _ in 0..1000 {
+        let _ = board
+            .turns(share(SoilKind::Sand), (turn, BOARD), (SoilKind::Sand, 0.0), Meters::new(way / 1000.0))
+            .unwrap();
+    }
+    println!("bright after {way:.0} m of sand");
+    assert!((board.rust - libm::exp(-1.0)).abs() < 1e-9 && board.clogged == 0.0, "{board:?}");
+    let mut half = |rust| {
+        board = Board { rust, clogged: 0.0 };
+        let _ = board.turns(share(SoilKind::Loam), (turn, BOARD), (SoilKind::Loam, 0.0), Meters::new(5.0)).unwrap();
+        board.clogged
+    };
+    assert!(half(0.6) > 0.99 && half(0.4) == 0.0);
 }

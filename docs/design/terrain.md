@@ -683,6 +683,8 @@ rakes), so the tests cover edge minima.
 - **Mouldboard friction and landside** (pre-validation 2026-12-12): the share alone gives 0.45–0.58 of ASABE D497's
   draft in the prototype. The soil–steel friction along the mouldboard and the landside's friction against the furrow
   wall must be added before the ±15 % plough test (§8 test 10) can pass.
+- **A board that does not scour** (`decisions.md` §902): sticky clay, soaked loam or a rusty board hold the slice, which shears over
+  soil instead of steel and is pushed along its furrow instead of turned.
 - **Terrain effect:** Cuts bank strip at the share, resets compaction `κ → 0`, and leaves the inverted furrow slice as
   swelled bank at `κ = 0` shifted laterally by `w_s` (§3.7), with the furrow pattern drawn parametrically per field.
   Draft forces transmit straight through the tractor's three-point hitch links for real draft-control hydraulics

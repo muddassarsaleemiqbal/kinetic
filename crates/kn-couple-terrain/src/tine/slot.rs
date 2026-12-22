@@ -3,7 +3,7 @@
 //! Its resistance is one row capped at the soil's failure load on it (as a bucket's or a blade's, [`Cutter`]): for a
 //! ripper's shank, Godwin and Spoor's two failures, a crescent to the surface over a lateral flow round the shank below
 //! their critical depth (`kn_terrain_tool::rip`); for a plough's body, the share's cut with the mouldboard turning the
-//! slice and the landside's friction (`kn_terrain_tool::plough`). The plough's lateral force, the turned slice
+//! slice, or soil stuck to it pushing it along ([`super::board`]), and the landside's friction (`kn_terrain_tool::plough`). The plough's lateral force, the turned slice
 //! pressing the body toward the land, is carried by the landside against the furrow wall: both act on the one body,
 //! equal and opposite, so neither enters the solve, and the landside's friction is in the draft already.
 //!
@@ -23,7 +23,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, JointError, World};
 use kn_terrain::{Commit, Edit};
 use kn_terrain_soil::{Ledger, SoilKind};
-use kn_terrain_tool::{CellIndex, Cut, PloughBody, Rotors, Stirred, Stroke, Tool, cut, plough, rip};
+use kn_terrain_tool::{CellIndex, Cut, Rotors, Stirred, Stroke, Tool, cut, rip};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{
     KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, PascalsPerMeter, Radians, RadiansPerSecond,
@@ -32,6 +32,8 @@ use kn_units::{
 use super::stir::{self, Stirs};
 use crate::cutter::{centre, f64_of, forward, whole};
 use crate::{Cutter, Teeth};
+
+use super::board::Board;
 
 /// Below this speed the tine is taken as still.
 const STILL: f64 = 1e-6;
@@ -52,6 +54,8 @@ pub enum Throw {
         turn: Radians,
         /// How far along the lip the slice lands.
         side: Meters,
+        /// How long the mouldboard is along the slice's way over it.
+        board: Meters,
     },
 }
 
@@ -82,6 +86,9 @@ pub struct Tine {
     /// A power harrow's rotors in its place, where it has them.
     #[serde(default)]
     stirs: Option<Stirs>,
+    /// Its mouldboard's rust and the soil stuck to it, where it is a plough's.
+    #[serde(default)]
+    board: Board,
 }
 
 impl Tine {
@@ -114,6 +121,7 @@ impl Tine {
             sub: 0,
             teeth: None,
             stirs: None,
+            board: Board::default(),
         })
     }
 
@@ -172,6 +180,23 @@ impl Tine {
         self.stirs.map_or_else(Stirred::default, |s| s.took)
     }
 
+    /// Leaves its mouldboard rusted over `share` of it (0 to 1), as a wet month outside does; the soil it turns scours it
+    /// bright again ([`super::board`]).
+    pub fn rust(&mut self, share: f64) {
+        self.board.rust = if share.is_finite() { share.clamp(0.0, 1.0) } else { 0.0 };
+    }
+
+    /// Scrapes its mouldboard clean of the soil stuck to it.
+    pub const fn scrape(&mut self) {
+        self.board.clogged = 0.0;
+    }
+
+    /// The shares of its mouldboard that are rust and that soil sticks to.
+    #[must_use]
+    pub const fn board(&self) -> [f64; 2] {
+        [self.board.rust, self.board.clogged]
+    }
+
     fn ends_now(&self, world: &World) -> Option<[DVec3; 2]> {
         let pose = world.pose(self.body)?;
         Some([pose.transform_point(self.ends[0]), pose.transform_point(self.ends[1])])
@@ -208,7 +233,8 @@ impl Tine {
             return None;
         }
         let kind = ground.kind_at(cell, whole(tip.y / UNIT.value())).unwrap_or(SoilKind::Loam);
-        let soil = ground.condition(cell).soil(kind, Meters::new(depth));
+        let state = ground.condition(cell);
+        let soil = state.soil(kind, Meters::new(depth));
         let density = soil.bank_density.value();
         let g = world.settings().gravity.length();
         let tool = Tool {
@@ -231,7 +257,11 @@ impl Tine {
         }
         let (draft, vertical) = match self.throw {
             Throw::InPlace => rip(&tool).map(|r| (r.draft, r.vertical))?,
-            Throw::Turned { turn, .. } => plough(&PloughBody { share: tool, turn }).map(|p| (p.draft, p.vertical))?,
+            Throw::Turned { turn, board, .. } => {
+                let driven = Meters::new(speed.max(0.0) * world.settings().step.value());
+                let force = self.board.turns(tool, (turn, board), (kind, state.saturation), driven)?;
+                (force.draft, force.vertical)
+            }
         };
         let plane = cut(&tool).map_or(Radians::new(0.0), |c| c.plane);
         let mut found = Cut { plane, force: draft, draft, vertical };
@@ -250,16 +280,21 @@ impl Tine {
             let flat = |p: DVec3| [Meters::new(p.x), Meters::new(p.z)];
             let lip = whole(0.5 * (to[0].y + to[1].y) / UNIT.value());
             let depth = |at: CellIndex| ground.solid_units(CellPos::new(at.x, at.z)) - lip;
-            let shift = match self.throw {
-                Throw::InPlace => DVec3::ZERO,
-                Throw::Turned { side, .. } => (to[1] - to[0]).normalize_or_zero() * side.value(),
+            // What a clogged board pushes along stays in its furrow.
+            let (shift, turned) = match self.throw {
+                Throw::InPlace => (DVec3::ZERO, 1.0),
+                Throw::Turned { side, .. } => {
+                    ((to[1] - to[0]).normalize_or_zero() * side.value(), 1.0 - self.board.clogged)
+                }
             };
             for (at, units) in self.stroke.sweep([flat(from[0]), flat(from[1])], [flat(to[0]), flat(to[1])], depth) {
                 let cell = CellPos::new(at.x, at.z);
                 out.push(Edit::Cut { cell, units });
                 out.push(Edit::Loosen { cell });
                 let c = centre(cell) + shift;
-                self.from.push((CellPos::under(Meters::new(c.x), Meters::new(c.z)), units));
+                let over = whole(f64_of(units) * turned).clamp(0, units.max(0));
+                let laid = [(CellPos::under(Meters::new(c.x), Meters::new(c.z)), over), (cell, units - over)];
+                self.from.extend(laid.into_iter().filter(|&(_, n)| n != 0));
             }
         }
         out.into_iter()

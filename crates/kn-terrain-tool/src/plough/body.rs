@@ -6,18 +6,24 @@
 //! Coulomb friction `μ = tan δ` acts along the face wherever the stream presses on it. On a face that turns the
 //! stream at an even rate, the pressing force sums to `ṁ v ψ` and the friction along the local tangents sums to
 //! `μ ṁ v sin ψ` against travel and `μ ṁ v (1 − cos ψ)` toward the thrown side. The landside carries the lateral
-//! force against the furrow wall, with friction `μ` times it:
+//! force against the furrow wall, with friction `μ` times it. Along the board's length `ℓ` the slice, `w` wide, also holds by
+//! the soil's adhesion `c_a`, whatever presses it:
 //!
 //! ```text
-//! H_turn = ṁ v (1 − cos ψ),   L_turn = ṁ v sin ψ
-//! H_face = μ ṁ v sin ψ,       L_face = μ ṁ v (1 − cos ψ)
-//! L = L_turn + L_face,        H = H_share + H_turn + H_face + μ L
+//! H_turn = ṁ v (1 − cos ψ),                        L_turn = ṁ v sin ψ
+//! H_face = (μ_f ṁ v + τ_f w ℓ / ψ) sin ψ,          L_face = (μ_f ṁ v + τ_f w ℓ / ψ) (1 − cos ψ)
+//! L = L_turn + L_face,                             H = H_share + H_turn + H_face + μ L
 //! ```
+//!
+//! **A board that does not scour** (`docs/decisions.md` §902). Over the share `s` of the board that soil sticks to, or rust
+//! roughens, the slice shears over soil: `μ_f = μ + s (tan φ − μ)` and `τ_f = c_a + s (c − c_a)`. And the share of the slice
+//! that a clogged board holds is not turned but pushed along at the plough's own speed: `H_turn` is `ṁ v` for it, and `L_turn`
+//! nothing.
 //!
 //! The slowing of the stream by its own friction (the capstan factor `e^(−μψ)`) and the work of lifting the slice
 //! over are left out; `docs/decisions.md` §131 records both and the check against ASABE D497 this leaves open.
 
-use kn_units::{Newtons, Radians};
+use kn_units::{Meters, Newtons, Radians};
 
 use crate::cutting::{Tool, cut};
 
@@ -28,6 +34,12 @@ pub struct PloughBody {
     pub share: Tool,
     /// The mouldboard's turning angle `ψ`.
     pub turn: Radians,
+    /// The mouldboard's length `ℓ` along the slice's way over it.
+    pub board: Meters,
+    /// The share of the mouldboard that is rough with rust.
+    pub rust: f64,
+    /// The share of it that soil sticks to.
+    pub clogged: f64,
 }
 
 /// The soil's forces on one plough body.
@@ -51,7 +63,15 @@ pub fn plough(body: &PloughBody) -> Option<PloughForce> {
     let psi = body.turn.value();
     let mu = libm::tan(share.tool_friction.value());
     let (sin_p, cos_p) = (libm::sin(psi), libm::cos(psi));
-    let lateral = flux * v * (sin_p + mu * (1.0 - cos_p));
-    let draft = share_cut.draft.value() + flux * v * ((1.0 - cos_p) + mu * sin_p) + mu * lateral;
+    let [rust, clogged] = [body.rust, body.clogged].map(|s| if s.is_finite() { s.clamp(0.0, 1.0) } else { 0.0 });
+    let rough = 1.0 - (1.0 - rust) * (1.0 - clogged);
+    let rubs = mu + rough * (libm::tan(share.friction.value()) - mu);
+    let (sticks, holds) = (share.adhesion.value(), share.cohesion.value());
+    let area = share.width.value() * body.board.value().max(0.0);
+    let bend = if psi > 0.0 { psi } else { 1.0 };
+    let face = rubs * flux * v + (sticks + rough * (holds - sticks)) * area / bend;
+    let turned = 1.0 - clogged;
+    let lateral = flux * v * turned * sin_p + face * (1.0 - cos_p);
+    let draft = share_cut.draft.value() + flux * v * (1.0 - turned * cos_p) + face * sin_p + mu * lateral;
     Some(PloughForce { draft: Newtons::new(draft), vertical: share_cut.vertical, lateral: Newtons::new(lateral) })
 }
