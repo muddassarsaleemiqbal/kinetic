@@ -6,11 +6,12 @@
 //! spike above 85 % of working pressure spends 1 / N(p) of that life, N(p) = N_imp (1.33 p_w / p)^5, a Basquin
 //! line through the rated point. Heat ages the elastomer on the Arrhenius clock that insulation uses: 10,000 h at the
 //! compound's temperature limit, halving every 10 K. The worse of the two lowers the burst pressure from 4 p_w
-//! toward p_w. Past 80 % elastomer age the crimp weeps; above its burst pressure the hose splits, a hole half the
+//! toward p_w. Rubbed on a steel edge ([`Hose::chafe`]) it loses its cover first, by Archard's law, and then its braid, wire by
+//! wire, and with the braid the pressure it holds. Past 80 % elastomer age the crimp weeps; above its burst pressure the hose splits, a hole half the
 //! bore. The fluid network turns either into a real orifice.
 
 use kn_math::det;
-use kn_units::{DeltaKelvin, Kelvin, Pascals, Seconds, SquareMeters};
+use kn_units::{DeltaKelvin, Kelvin, Meters, Newtons, Pascals, Seconds, SquareMeters};
 
 use crate::ageing;
 
@@ -25,6 +26,15 @@ const SLOPE: f64 = 5.0;
 
 /// The elastomer age past which the crimp weeps.
 const WEEPS: f64 = 0.8;
+
+/// The cover's thickness and the braid's, m (EN 853 2SN DN12's: 1.5 mm of cover at the least, two layers of 0.3 mm wire).
+const COVER: f64 = 1.5e-3;
+const BRAID: f64 = 0.6e-3;
+/// What rubbing on an edge takes off each, m³/(N·m): rubber on steel, a five-hundredth of what the abrasion drum takes from a
+/// cover (ISO 4649, some 200 mm³ in 40 m under 10 N), and dry steel on steel (Rabinowicz's mild wear): both estimates.
+const RUBBED: [f64; 2] = [1e-12, 1e-13];
+/// The patch an edge rubs on, m².
+const PATCH: f64 = 1e-4;
 
 /// A hose elastomer and its temperature limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -70,6 +80,9 @@ pub struct Hose {
     age: f64,
     /// The impulse life spent.
     fatigue: f64,
+    /// How deep an edge has worn into it, m.
+    #[serde(default)]
+    chafed: f64,
     /// Whether it has burst.
     burst: bool,
 }
@@ -96,6 +109,7 @@ impl Hose {
             weep: SquareMeters::new(0.05e-6),
             age: 0.0,
             fatigue: 0.0,
+            chafed: 0.0,
             burst: false,
         }
     }
@@ -105,6 +119,28 @@ impl Hose {
         let rated = Seconds::new(10_000.0 * 3600.0);
         let life = ageing::life(rated, self.elastomer.limit(), DeltaKelvin::new(10.0), temperature);
         self.age = (self.age + step.value().max(0.0) / life.value()).min(1.0);
+    }
+
+    /// Rubs it on an edge that presses on it with `press`, `slide` back and forth in all.
+    pub fn chafe(&mut self, press: Newtons, slide: Meters) {
+        let mut work = press.value().abs() * slide.value().abs() / PATCH;
+        for (rate, to) in RUBBED.into_iter().zip([COVER, COVER + BRAID]) {
+            let deep = det::min(work * rate, det::max(to - self.chafed, 0.0));
+            self.chafed += deep;
+            work -= deep / rate;
+        }
+    }
+
+    /// The share of its braid that an edge has worn through.
+    #[must_use]
+    pub fn frayed(&self) -> f64 {
+        det::clamp((self.chafed - COVER) / BRAID, 0.0, 1.0)
+    }
+
+    /// Whether its cover is worn through and the wire shows.
+    #[must_use]
+    pub fn bare(&self) -> bool {
+        self.chafed >= COVER
     }
 
     /// The impulse cycles to failure at a spike of this peak pressure; infinite below the gate.
@@ -129,10 +165,11 @@ impl Hose {
         now
     }
 
-    /// The pressure it bursts at now: 4 p_w new, falling to p_w as age or impulse fatigue reaches its end.
+    /// The pressure it bursts at now: 4 p_w new, falling to p_w as age or impulse fatigue reaches its end, and by the braid
+    /// worn through.
     #[must_use]
     pub fn burst_pressure(&self) -> Pascals {
-        Pascals::new(self.working.value() * (4.0 - 3.0 * self.age.max(self.fatigue)))
+        Pascals::new(self.working.value() * (4.0 - 3.0 * self.age.max(self.fatigue)) * (1.0 - self.frayed()))
     }
 
     /// The elastomer age.

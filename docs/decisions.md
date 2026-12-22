@@ -23880,7 +23880,7 @@ Tests: `damage::wreck` (what each speed breaks and leaves; hot against warm; the
 Left: the under-bonnet's shelter, where oil lit at 404 °C in full-scale tests, is not modelled; the fire does not burn the engine's own
 hoses; the hoses' depths are the rig's, not placed parts', which is Phase 2's.
 
-## 569. A bearing that seizes, and the worn yard (`damage-wear-wear-faults.md` §2.4, `damage-wear.md` §8.2 bench 7) (2026-12-22)
+## 690. A bearing that seizes, and the worn yard (`damage-wear-wear-faults.md` §2.4, `damage-wear.md` §8.2 bench 7) (2026-12-22)
 
 **Decision.** `kn_couple_damage::WornBearing` is a hinge's ball bearing: the hinge's load and rate spend its ISO 281 life each step, and
 its state is the hinge's own dry friction. Sound, `½ μ P d` with SKF's μ = 0.0015; from 80 % of its life, 1.5 to 3 times that; at the end the
@@ -23894,7 +23894,7 @@ stands 3.5 s later; the bare bar breaks in its fifth year. `Q` fits new parts, a
 **Left.** The bearing's play and its heat into a network (the step returns the heat); roller bearings' exponent; a wheel that seizes on a
 driven axle in a vehicle scene.
 
-## 901. Wheel nuts that work loose, and the wheel that comes off (`kn_structure::Nut`, `kn_couple_damage::WheelNuts`; `damage-wear-structure.md` §4.1 item 4) (2026-12-22)
+## 691. Wheel nuts that work loose, and the wheel that comes off (`kn_structure::Nut`, `kn_couple_damage::WheelNuts`; `damage-wear-structure.md` §4.1 item 4) (2026-12-22)
 
 **Context.** The design promised Junker's self-loosening; nothing did it, and its formula takes a force as a slip.
 
@@ -23915,7 +23915,7 @@ goes after some seconds and rolls on, the corner drops, and the car slides 84 m 
 
 **Left.** The nuts of a wheel go together. Studs tiring and breaking under a loose wheel, which in service often comes first, are not modelled.
 
-## 902. Beams that tip sideways, thin walls that ripple, and aluminium beside a weld (`kn_structure::{Unbraced, effective_width, Tempered}`; `damage-wear-structure.md` §3.2, §4.2) (2026-12-22)
+## 692. Beams that tip sideways, thin walls that ripple, and aluminium beside a weld (`kn_structure::{Unbraced, effective_width, Tempered}`; `damage-wear-structure.md` §3.2, §4.2) (2026-12-22)
 
 - **Sideways** (EN 1993-1-1 §6.3.2.2): `M_cr` in closed form for a doubly symmetric section, `χ_LT` by the column curves' own formula, now `Curve::reduction`. A 6 m
   IPE 200 with nothing holding it carries a quarter of its plastic moment under an even bending. Rolled over it carries what its weak axis does.
@@ -23925,3 +23925,24 @@ goes after some seconds and rolls on, the corner drops, and the car slides 84 m 
 - **Shown** as two more stations of the damage lab's bench 1: two steel beams under the same rams, one braced; and three aluminium tubes in the world on their own
   plastic hinges, where the welded 6082 bends at 3.5 kN of the clamped one's 7.2 and tears off first.
 - **Left.** The world's own members do not know what holds them sideways, so a beam in it tips only where its builder says so through its strength.
+
+## 693. The rest of what wears: hot bearings, bad earths, ball studs, chafed hoses, snapped teeth, scored discs (`damage-wear-wear-faults.md` §2.2, §2.4, §2.5, §2.8, §2.9) (2026-12-22)
+
+**Context.** A line-by-line reading of the wear design against the code found these promised and not built.
+
+- **Bearings heat** (`WornBearing`): what one drags warms it, its film thins as a VG 100 oil's does, and it drags more. Its seats give off ISO 15312's
+  reference flow, 320 W/(m² K). Oiled it settles, 19 K up in the test's hand figure; dry under load it runs away and seizes at 180 °C long before its
+  ISO 281 life is spent. `Bearing` is also a tapered roller's or a slewing ring's now, each with its own equivalent load, life exponent and `a_ISO`.
+- **Terminals** (`Terminal`): a lug's resistance goes as `1 / √clamp` (Holm) and grows e-fold for each 17 µm rusted under it, an estimate that puts three
+  salted winters at 45 mΩ. The machines lab's cold start has one as the engine's earth strap (`F`, a winter at a time): after four the starter gets a few volts
+  and the batteries read full. ST-02's half-charged battery is now 0.45, off the edge where 50 µΩ decides whether it starts.
+- **Ball studs** (`BallStud`, `WornStud`): what pulls one out of its socket falls to nothing as it wears by its lip's overlap; the joint knocks first, then
+  parts.
+- **Hoses chafe** (`Hose::chafe`): the cover first, then the braid, and with the braid goes the pressure it holds.
+- **Teeth snap** (`Teeth::that_snap`, `Bucket::strike`): each is a brittle cantilever, 233 kN on a 20 t excavator's. Contacts are evened over a sixtieth of a second, the
+  boom's give, so that the answer does not hang on the step. Its adapter's nose digs on.
+- **Discs** are worn by their pads' compound (`Pad::scrapes`; ceramic, semi-metallic and sintered pads beside the organic), twenty-five times as fast by a bare backing
+  plate, and flash-rust in the rain until scraped (`Disc::stand_wet`). Bench 4 of the damage lab: `P` other pads, `N` a night in the rain.
+
+**Left.** Bolts rusted fast wait for the workshop that undoes them; oil thinned by fuel or milky with coolant waits for the engine's faults to feed it. A spalled
+bearing's play is not in its joint: a hinge with play has lost its friction, which matters more. No machine in a scene has teeth that snap yet.

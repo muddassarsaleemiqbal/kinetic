@@ -1,6 +1,10 @@
 //! Plain pins, bushes and ball joints: Archard's law in pressure-and-sliding form,
 //! dh = k · (F_r / (D L)) · (½ D |Δθ|), with the clearance growing by the depth worn (`damage-wear-wear-faults.md`
 //! §2.4). Fresh grease keeps k at its greased value; a dry joint working in dust wears fifteen times faster.
+//!
+//! **A ball joint** ([`BallStud`]) is kept in its socket by the lip rolled over its ball. As ball and lining wear the ball stands
+//! smaller in that lip, and what pulls it out falls in step, from tens of kilonewtons new to nothing once it has worn by the
+//! lip's own overlap: the wheel it steers folds under the car.
 
 use kn_units::{Meters, Newtons, Radians};
 
@@ -50,5 +54,35 @@ impl Bush {
     #[must_use]
     pub const fn clearance_now(&self) -> Meters {
         Meters::new(self.clearance.value() + self.worn)
+    }
+}
+
+/// A ball stud in its socket: a steering rod's or a suspension arm's.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BallStud {
+    /// The ball's wear in its socket: its diameter for both of a bush's sizes.
+    pub bush: Bush,
+    /// How far the lip stands in over the ball's radius.
+    pub lip: Meters,
+    /// What pulls a new one out of its socket.
+    pub pull_out: Newtons,
+}
+
+impl BallStud {
+    /// A car's lower arm's: a 27 mm ball with 0.05 mm of play, wearing 5 × 10⁻¹⁶ m²/N greased, a lip 0.8 mm over it and 25 kN to
+    /// pull it out (estimates of its class).
+    #[must_use]
+    pub const fn car() -> Self {
+        let ball = Meters::new(0.027);
+        let bush = Bush::new(ball, ball, 5e-16, Meters::new(5e-5));
+        Self { bush, lip: Meters::new(8e-4), pull_out: Newtons::new(25e3) }
+    }
+
+    /// What pulls it out now.
+    #[must_use]
+    pub fn holds(&self) -> Newtons {
+        let worn = self.bush.clearance_now().value() - self.bush.clearance.value();
+        let left = if self.lip.value() > 0.0 { 1.0 - worn / self.lip.value() } else { 0.0 };
+        self.pull_out * left.max(0.0)
     }
 }

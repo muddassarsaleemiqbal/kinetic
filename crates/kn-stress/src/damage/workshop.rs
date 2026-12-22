@@ -1,10 +1,12 @@
 //! The wear and fault workshop bay (`damage-wear.md` §8.2, bench 4): a vehicle's worn parts on stands, each run at its
 //! duty faster than real time until it fails, read by the workshop's own instruments, and put right by a quick service.
 //!
-//! - **Brake dyno**, at ten times real time: one of DW4's organic pads held on an 8 kg disc, taking a 2.5 t vehicle's
+//! - **Brake dyno**, at ten times real time: one of DW4's organic pads, or one of three other kinds, held on a 22 mm, 8 kg disc, taking a 2.5 t vehicle's
 //!   share of holding 12 m/s down a 10 % grade (`m g s v / 4` = 7.4 kW). The disc heats at that power less its cooling,
-//!   `C dT/dt = P − h (T − T_air)` with DW4's `C` = 3680 J/K and `h` = 15 W/K, toward `T_air + P / h` ≈ 510 °C; past
-//!   300 °C the pad fades from μ 0.40 toward 0.30 and wears faster. Dunked, it gives half that until its own heat has dried it.
+//!   `C dT/dt = P − h (T − T_air)` with DW4's `C` = 3680 J/K, less as it wears thin, and `h` = 15 W/K, toward `T_air + P / h` ≈ 510 °C; past
+//!   300 °C the pad fades from μ 0.40 toward 0.30 and wears faster. Dunked, it gives half that until its own heat has dried it, and a disc
+//!   hot enough cracks. Worn to its backing plate it scores the disc, which is soon too thin. A night in the rain leaves the disc brown,
+//!   until the pads have scraped it.
 //! - **Filter and bearing**, at ten minutes a frame: a hydraulic return filter (β 75, 0.1 kg capacity, a bypass
 //!   cracking at 3.5 bar) taking 1 L/s of oil carrying 10 mg/L of dirt, feeding a 6208 deep-groove bearing (C 32.5 kN,
 //!   fatigue load 1.37 kN) at 3 kN and κ 1. While the element filters, the oil past it is clean (ISO 281's `e_c` 0.6);
@@ -21,17 +23,18 @@
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
 use kn_units::{
-    CubicMetersPerSecond, Joules, Kelvin, Kilograms, KilogramsPerCubicMeter, Meters, Newtons, PascalSeconds, Pascals,
-    Seconds, SquareMeters,
+    CubicMeters, CubicMetersPerSecond, Joules, Kelvin, Kilograms, KilogramsPerCubicMeter, Meters, Newtons,
+    PascalSeconds, Pascals, Seconds, SquareMeters,
 };
-use kn_wear::{Bearing, Filter, Hose, Insulation, Pad};
+use kn_wear::{Bearing, Disc, Filter, Hose, Insulation, Pad};
 
 /// A frame, s.
 const FRAME: f64 = 1.0 / 60.0;
 /// The air, K.
 const AIR: f64 = 293.15;
-/// A disc's heat capacity, J/K, and its cooling, W/K (DW4's).
-const DISC: (f64, f64) = (3680.0, 15.0);
+/// A disc's cooling, W/K (DW4's), its thickness new and least, m, and what its pads sweep of a face, m²: 3,680 J/K, DW4's.
+const COOLS: f64 = 15.0;
+const DISC: [f64; 3] = [0.022, 0.020, 0.0465];
 /// The brake power on one disc, W: a quarter of 2500 kg × 9.81 m/s² × 0.1 × 12 m/s.
 const POWER: f64 = 2500.0 * 9.81 * 0.1 * 12.0 / 4.0;
 /// Each station's time a frame, s.
@@ -95,6 +98,12 @@ pub enum Instruments {
         worn: f64,
         /// How wet the pad is, 0 to 1.
         wet: f64,
+        /// Its compound.
+        kind: &'static str,
+        /// The disc's thickness, mm, how much that varies round it, µm, and its flash rust, µm.
+        iron: [f64; 3],
+        /// Whether the disc is cracked, and whether it is too thin.
+        spent: [bool; 2],
     },
     /// The filter and its bearing.
     Filter {
@@ -137,6 +146,9 @@ pub struct Workshop {
     /// Time run on it, s.
     pub run: f64,
     pad: Pad,
+    /// The pads' compound, by its place in [`COMPOUNDS`].
+    compound: usize,
+    iron: Disc,
     disc: f64,
     filter: Filter,
     drop: f64,
@@ -146,9 +158,24 @@ pub struct Workshop {
     winding: Insulation,
 }
 
-/// A new pad, element and hose.
-fn pad() -> Pad {
-    Pad::organic(SquareMeters::new(0.004), Meters::new(0.010))
+/// How a kind of pad is made, of a face and a lining.
+type Compound = fn(SquareMeters, Meters) -> Pad;
+/// The pads there are.
+const COMPOUNDS: [(&str, Compound); 4] = [
+    ("organic", Pad::organic),
+    ("ceramic", Pad::ceramic),
+    ("semi-metallic", Pad::semi_metallic),
+    ("sintered", Pad::sintered),
+];
+
+/// A new pad of compound `kind`, disc, element and hose.
+fn pad(kind: usize) -> Pad {
+    let (area, lining) = (SquareMeters::new(0.004), Meters::new(0.010));
+    COMPOUNDS.get(kind).map_or_else(|| Pad::organic(area, lining), |(_, new)| new(area, lining))
+}
+const fn iron() -> Disc {
+    let [new, least, swept] = DISC;
+    Disc::new(Meters::new(new), Meters::new(least), SquareMeters::new(swept))
 }
 fn filter() -> Filter {
     let rated = (CubicMetersPerSecond::new(FLOW.0), PascalSeconds::new(FLOW.1));
@@ -178,7 +205,9 @@ impl Workshop {
             world,
             stand,
             run: 0.0,
-            pad: pad(),
+            pad: pad(0),
+            compound: 0,
+            iron: iron(),
             disc: AIR,
             filter: filter(),
             drop: 0.0,
@@ -203,9 +232,12 @@ impl Workshop {
             Stand::Brakes => {
                 // Ten sub-steps of a real frame each, so the disc's heating stays as finely stepped as DW4's.
                 for _ in 0..10 {
-                    self.pad
-                        .absorb(Joules::new(POWER * FRAME), Kelvin::new(self.disc).unwrap_or(Kelvin::STANDARD_AMBIENT));
-                    self.disc += (POWER - DISC.1 * (self.disc - AIR)) * FRAME / DISC.0;
+                    let work = Joules::new(POWER * FRAME);
+                    let depth = self.pad.absorb(work, self.hot());
+                    // Two pads, one a face.
+                    self.iron.wear(CubicMeters::new(2.0 * depth.value() * self.pad.area.value()), self.pad.scrapes());
+                    self.iron.scrape(work);
+                    self.disc += (POWER - COOLS * (self.disc - AIR)) * FRAME / self.iron.holds().value().max(100.0);
                 }
             }
             Stand::Filter => {
@@ -222,15 +254,36 @@ impl Workshop {
         }
     }
 
-    /// Stands the brake two minutes in water, as a ford or a flooded road does.
+    /// How hot the disc is.
+    fn hot(&self) -> Kelvin {
+        Kelvin::new(self.disc).unwrap_or(Kelvin::STANDARD_AMBIENT)
+    }
+
+    /// Fits new pads of the next compound.
+    pub fn next_pads(&mut self) {
+        self.compound = (self.compound + 1) % COMPOUNDS.len();
+        self.pad = pad(self.compound);
+    }
+
+    /// Leaves the brake a night out in the rain.
+    pub fn night_out(&mut self) {
+        self.iron.stand_wet(Seconds::new(12.0 * 3600.0));
+        self.disc = AIR;
+    }
+
+    /// Stands the brake two minutes in water, as a ford or a flooded road does: a disc hot enough cracks and warps.
     pub fn dunk(&mut self) {
+        let _ = self.iron.splash(self.hot());
         self.pad.soak(Seconds::new(120.0));
         self.disc = AIR;
     }
 
-    /// The quick service: a new pad on a cooled disc, a new element and a new hose.
+    /// The quick service: a new pad, and a new disc where it is cracked or too thin, a new element and a new hose.
     pub fn service(&mut self) {
         self.pad.renew();
+        if self.iron.is_cracked() || self.iron.is_worn_out() {
+            self.iron = iron();
+        }
         self.disc = AIR;
         self.filter.renew();
         (self.drop, self.bypassed) = (0.0, 0.0);
@@ -249,9 +302,16 @@ impl Workshop {
         match self.stand {
             Stand::Brakes => Instruments::Brakes {
                 disc: self.disc - 273.15,
-                friction: self.pad.friction_at(Kelvin::new(self.disc).unwrap_or(Kelvin::STANDARD_AMBIENT)),
+                friction: self.pad.friction_at(self.hot()) * self.iron.grabs(),
                 worn: self.pad.worn().value() * 1e3,
                 wet: self.pad.wetness(),
+                kind: COMPOUNDS.get(self.compound).map_or("", |(name, _)| name),
+                iron: [
+                    self.iron.thickness().value() * 1e3,
+                    self.iron.warp().value() * 1e6,
+                    self.iron.rust().value() * 1e6,
+                ],
+                spent: [self.iron.is_cracked(), self.iron.is_worn_out()],
             },
             Stand::Filter => {
                 let hours =
@@ -278,5 +338,46 @@ impl Workshop {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Held down the grade the organic pad is through its lining within an hour or so of its ten-fold time, its disc hardly marked;
+    /// left on, its backing plate has the disc too thin twenty-five times as fast; and a ceramic one is hardly begun by then.
+    #[test]
+    fn a_pad_run_to_its_backing_scores_its_disc() {
+        let lasts = |bay: &mut Workshop| {
+            (1..200_000).find(|_| {
+                bay.frame();
+                bay.pad.on_backing()
+            })
+        };
+        let mut bay = Workshop::new(Stand::Brakes);
+        let organic = lasts(&mut bay).unwrap();
+        let left = |bay: &Workshop| bay.iron.new.value() - bay.iron.thickness().value();
+        // 6 % of two pads' 80 cm³ over the 465 cm² they sweep.
+        let marked = left(&bay);
+        assert!((marked / (0.06 * 8e-5 / 0.0465) - 1.0).abs() < 0.01, "{marked}");
+        let more = (1..200_000).find(|_| {
+            bay.frame();
+            bay.iron.is_worn_out()
+        });
+        println!("organic {organic} frames, its disc {:.3} mm down, spent {more:?} on", marked * 1e3);
+        assert!(more.unwrap() < 2 * organic);
+        bay.service();
+        assert!(!bay.iron.is_worn_out() && !bay.pad.on_backing());
+        bay.next_pads();
+        // The 510 °C it settles at is 210 past an organic pad's fade and 10 past a ceramic one's.
+        (0..organic).for_each(|_| bay.frame());
+        println!("ceramic {:.3} mm in that time", bay.pad.worn().value() * 1e3);
+        assert!(bay.pad.worn().value() < 0.02 * bay.pad.lining.value());
+        // A night in the rain, scraped off within a few stops' work.
+        bay.night_out();
+        assert!(bay.iron.rust().value() > 9e-6 && bay.iron.grabs() > 1.09);
+        (0..60).for_each(|_| bay.frame());
+        assert!(bay.iron.rust().value() < 5e-6, "{:?}", bay.iron.rust());
     }
 }

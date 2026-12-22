@@ -7,7 +7,7 @@
 //!   split-μ road and a PTO spinning up a baler; an EV pack's cell lab, a cold-crank rig and two tank wagons braking;
 //!   and one of the monster scenes M1, M3, M4 (its machines on the ground) and M5 (its wagons on rails).
 //! - **Keys:** on bench 1, `[` and `]` the day's temperature, `B` one or two batteries, `C` their charge, `G` the glow
-//!   plugs; on bench 2, `-` and `=` a load block off or on, `Enter` synchronise the second set, `O` open its breaker,
+//!   plugs, `F` a winter more on its earth strap; on bench 2, `-` and `=` a load block off or on, `Enter` synchronise the second set, `O` open its breaker,
 //!   `F` force it shut out of step, `K` cut its fuel, `X` fail its
 //!   exciter, `H` droop or the load-share line; on bench 3, `Tab` the next station (direct on line, star–delta, soft starter,
 //!   VFD, a workshop's single-phase motor, e-axle), `Enter` start the motor, `P` lose a phase, `J` jam its shaft, `K` take

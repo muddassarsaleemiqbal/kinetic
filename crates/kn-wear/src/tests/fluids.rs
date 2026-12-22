@@ -1,8 +1,8 @@
 //! WR-02, WR-05, WR-06 and WR-12: the fluid side's wear against hand values.
 
 use kn_units::{
-    CubicMetersPerSecond, Kelvin, Kilograms, KilogramsPerCubicMeter, PascalSeconds, Pascals, Seconds, SquareMeters,
-    SquareMetersPerSecond,
+    CubicMetersPerSecond, Kelvin, Kilograms, KilogramsPerCubicMeter, Meters, Newtons, PascalSeconds, Pascals, Seconds,
+    SquareMeters, SquareMetersPerSecond,
 };
 
 use crate::{BrakeFluid, Filter, Grade, Hose, Oil};
@@ -36,6 +36,26 @@ fn wr_02_three_year_old_brake_fluid_boils_on_a_long_descent() {
     assert!((skipped.boiling_point().value() - celsius(155.0).value()).abs() < 2.0);
     assert!(skipped.boils(celsius(175.0)));
     assert!((skipped.superheat(celsius(175.0)).value() - 20.0).abs() < 1e-6);
+}
+
+/// A hose laid over a frame's edge, pressed on it with 20 N and shaken 2 mm to and fro thirty times a second, slides 432 m an hour and
+/// loses `10⁻¹² · 20 · 432 / 10⁻⁴` = 0.0864 mm of cover: its wire shows after 17.4 h, and then a tenth as fast it frays, holding
+/// less by the wire that is gone, until its own working pressure splits it.
+#[test]
+fn a_hose_that_rubs_wears_to_its_braid_and_then_bursts() {
+    let mut hose = Hose::braided(Pascals::new(275e5), SquareMeters::new(1.23e-4));
+    let hour = |hose: &mut Hose| hose.chafe(Newtons::new(20.0), Meters::new(432.0));
+    let until = |hose: &mut Hose, done: fn(&Hose) -> bool| {
+        (1..500).find(|_| {
+            hour(hose);
+            done(hose)
+        })
+    };
+    assert_eq!(until(&mut hose, Hose::bare), Some(18));
+    assert!(close(hose.burst_pressure().value(), 1_100e5, 0.02));
+    let more = until(&mut hose, |h| h.burst_pressure().value() < 275e5).unwrap();
+    assert!((50..56).contains(&more), "{more} h");
+    assert!(hose.check(Pascals::new(275e5)) && hose.frayed() > 0.75);
 }
 
 /// WR-05: a 2SN DN12 hose, 275 bar working. (a) Nitrile at 80 °C lives 44,999 h on its Arrhenius clock (B = 9,910 K),

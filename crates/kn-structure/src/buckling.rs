@@ -10,11 +10,10 @@
 
 mod lateral;
 mod local;
+mod stepped;
 
 pub use lateral::Unbraced;
 pub use local::{Held, effective_width};
-
-mod stepped;
 
 use core::f64::consts::PI;
 
@@ -64,16 +63,6 @@ impl Curve {
         let phi = 0.5 * (1.0 + self.alpha() * (bar - 0.2) + bar * bar);
         det::min(1.0 / (phi + det::sqrt(det::max(phi * phi - bar * bar, 0.0))), 1.0)
     }
-}
-
-/// EN 1993-1-1 §6.3.1.2's `χ` for a column of squash load `squash` and critical load `critical`.
-fn reduction(squash: f64, critical: f64, curve: Curve) -> f64 {
-    if critical <= 0.0 {
-        return 0.0;
-    }
-    let bar = det::sqrt(squash / critical);
-    let phi = 0.5 * (1.0 + curve.alpha() * (bar - 0.2) + bar * bar);
-    det::min(1.0 / (phi + det::sqrt(det::max(phi * phi - bar * bar, 0.0))), 1.0)
 }
 
 /// A pin-ended (or `K`-factored) column of one profile and steel.
@@ -141,7 +130,6 @@ impl Column {
     /// √(φ² − λ̄²))`, at most 1, with `λ̄ = √(A f_y / N_cr)`.
     #[must_use]
     pub fn reduction(&self, curve: Curve) -> f64 {
-        reduction(self.section.area.value() * self.yield_strength.value(), self.euler().value(), curve)
         let squash = self.section.area.value() * self.yield_strength.value();
         curve.reduction(squash, self.euler().value())
     }

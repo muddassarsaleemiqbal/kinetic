@@ -315,7 +315,7 @@ fn wreck_lines(lab: &Lab, wreck: &Wreck) -> Vec<(String, Color)> {
             format!("{} tyres burning, front {}; all of it gives {:.2} MW\n", r.burning.0, word(r.burning.1), r.heat),
             PLAIN,
         ),
-        ("Tab crash rig  [ ] speed  L how driven  Q key  F foam  T time x8  R again  1-6 benches".to_owned(), PLAIN),
+        ("Tab crash rig  [ ] speed  L how driven  Q key  F foam  T time x8  R again  1-7 benches".to_owned(), PLAIN),
     ]
 }
 
@@ -345,13 +345,22 @@ fn fatigue_lines(rig: &FatigueRig) -> Vec<(String, Color)> {
 fn workshop_lines(bay: &Workshop) -> Vec<(String, Color)> {
     let hours = bay.run / 3600.0;
     let (title, lines): (&str, Vec<String>) = match bay.instruments() {
-        Instruments::Brakes { disc, friction, worn, wet } => (
+        Instruments::Brakes { disc, friction, worn, wet, kind, iron, spent } => (
             "brake dyno at 10x: a pad holding 7.4 kW on its disc",
             vec![
                 format!(
-                    "disc {disc:.0} C, pad friction {friction:.2} (0.40 cold), lining worn {worn:.2} mm, {:.0} % wet (B dunks it)\n",
+                    "disc {disc:.0} C, {kind} pad friction {friction:.2}, lining worn {worn:.2} of 10 mm, {:.0} % wet\n",
                     wet * 100.0
                 ),
+                format!(
+                    "disc {:.2} mm thick (20 at the least){}{}, warped {:.0} um, rust {:.0} um\n",
+                    iron[0],
+                    if spent[1] { ", too thin" } else { "" },
+                    if spent[0] { ", cracked" } else { "" },
+                    iron[1],
+                    iron[2]
+                ),
+                "B dunks it  P other pads  N a night in the rain\n".to_owned(),
                 format!("run {:.0} s\n", bay.run),
             ],
         ),

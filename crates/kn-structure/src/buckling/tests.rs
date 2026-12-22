@@ -2,8 +2,7 @@
 
 use kn_units::{Meters, Newtons, Pascals, Radians};
 
-use super::{Column, Curve, Stepped};
-use super::{Column, Curve, Held, Unbraced, effective_width};
+use super::{Column, Curve, Held, Stepped, Unbraced, effective_width};
 use crate::Profile;
 
 /// The column at effective length `length`, m.
@@ -68,6 +67,8 @@ fn a_hydraulic_rod_buckles_as_a_column_of_two_sections() {
     let bow = (first * first + 0.1 * 2.7 / 2.0).sqrt();
     assert!(near(stepped.after(Meters::new(0.1), held).value(), 500e6 * 0.028f64.powi(3) / 6.0 / bow, 1e-12));
     assert!(near(stepped.after(Meters::new(0.0), held).value(), held.value(), 1e-12));
+}
+
 /// An IPE 200 in S355 (makers' tables: `I_z` 142.4 cm⁴, `I_t` 6.98 cm⁴, `I_w` 12,990 cm⁶, `W_pl,y` 220.6 cm³) by hand
 /// under an even moment, nothing holding it sideways: over 6 m `M_cr` = 22.91 kN·m and it tips at `χ_LT` 0.257 of its
 /// plastic 78.3 kN·m, over 3 m at 0.522 of it under 53.25, over 1 m it all but keeps it. A box as deep, as wide and as

@@ -347,7 +347,7 @@ kn-lab-damage          game       32
 6. **Bench 6 — Monster Stress Preview (DW1–DW6):** Live toggle across 100k-part collapse, 100-vehicle pile-up, crane
    year fatigue, 100-vehicle fleet wear, fire cascade, and Everything-at-Once at `1×..8×` with F3 budgets and 1-vs-10-thread
    determinism check.
-7. **Bench 7 — The Worn Yard (`decisions.md` §569):** three pairs at the same work, a sound part and a worn one: two rams
+7. **Bench 7 — The Worn Yard (`decisions.md` §690):** three pairs at the same work, a sound part and a worn one: two rams
    holding two tonnes (a worn piston seal), two flywheels on their bearings (one near the end of its life), two bars over
    the coast (one painted, one bare). `T` skips a year, `Q` fits new parts.
 

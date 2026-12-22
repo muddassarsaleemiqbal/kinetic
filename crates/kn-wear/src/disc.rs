@@ -7,9 +7,13 @@
 //! strength the skin cracks, and what it strained beyond stays in it: the wet place stands proud of the rest by that share
 //! of the disc's thickness (this crate's estimate), a disc thickness variation once round. A 22 mm disc stands it from 500
 //! degrees and not from much more.
+//!
+//! **Left out in the rain** its bare iron flash-rusts, a film that grows as `15 µm (1 − e^(−t / 12 h))` while it is wet (this crate's
+//! estimate from discs brown after a night), and the pads scrape it off in the next few stops, gripping a little harder on it while
+//! it lasts.
 
 use kn_math::det;
-use kn_units::{CubicMeters, JoulesPerKelvin, Kelvin, Meters, SquareMeters};
+use kn_units::{CubicMeters, Joules, JoulesPerKelvin, Kelvin, Meters, Seconds, SquareMeters};
 
 /// EN-GJL-250: Young's modulus, Pa, expansion, 1/K, Poisson's ratio, tensile strength, Pa, conductivity hot, W/(m·K), and
 /// heat held, J/(m³·K).
@@ -22,6 +26,14 @@ const HOLDS: f64 = 7200.0 * 500.0;
 /// Water boiling off a hot face, W/(m²·K), and what it holds the face at, K (nucleate boiling; Incropera and DeWitt).
 const BOILING: f64 = 1e4;
 const BOILS_AT: f64 = 373.15;
+
+/// The most a wet disc's flash rust comes to, m, how long it takes, s, and what it adds to the pads' grip at that.
+const RUST: f64 = 15e-6;
+const RUSTS_IN: f64 = 12.0 * 3600.0;
+const GRABS: f64 = 0.15;
+/// The work that scrapes a square metre of it a metre deep, J/m³: 15 µm off both faces of a car's disc in two or three easy stops
+/// of 50 kJ a wheel.
+const SCRAPED: f64 = 1.2e11;
 
 /// A brake disc.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -37,13 +49,16 @@ pub struct Disc {
     /// How much its thickness varies round it, thickest over thinnest, m.
     warp: f64,
     cracked: bool,
+    /// The flash rust on its faces, m.
+    #[serde(default)]
+    rust: f64,
 }
 
 impl Disc {
     /// A new disc of thickness `new`, fit to wear to `least`, its pads sweeping `swept` of each face.
     #[must_use]
     pub const fn new(new: Meters, least: Meters, swept: SquareMeters) -> Self {
-        Self { new, least, swept, worn: 0.0, warp: 0.0, cracked: false }
+        Self { new, least, swept, worn: 0.0, warp: 0.0, cracked: false, rust: 0.0 }
     }
 
     /// Its mean thickness now.
@@ -79,6 +94,28 @@ impl Disc {
     /// Wears both its faces by `share` of the lining its pads lost.
     pub fn wear(&mut self, lining: CubicMeters, share: f64) {
         self.worn += share * lining.value() / self.swept.value();
+    }
+
+    /// Stands wet for `time`.
+    pub fn stand_wet(&mut self, time: Seconds) {
+        self.rust = RUST + (self.rust - RUST) * det::exp(-time.value().max(0.0) / RUSTS_IN);
+    }
+
+    /// Scrapes its faces with `energy` of braking.
+    pub fn scrape(&mut self, energy: Joules) {
+        self.rust = det::max(self.rust - energy.value().abs() / (SCRAPED * 2.0 * self.swept.value()), 0.0);
+    }
+
+    /// The flash rust on it.
+    #[must_use]
+    pub const fn rust(&self) -> Meters {
+        Meters::new(self.rust)
+    }
+
+    /// How many times their grip on clean iron its pads have on it.
+    #[must_use]
+    pub fn grabs(&self) -> f64 {
+        1.0 + GRABS * self.rust / RUST
     }
 
     /// The tension water on it puts in its skin at `temperature`, Pa.

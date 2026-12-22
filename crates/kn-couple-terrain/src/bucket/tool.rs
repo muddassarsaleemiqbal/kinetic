@@ -96,6 +96,12 @@ impl Bucket {
         self.teeth.as_ref()
     }
 
+    /// After the world's step: what rock has struck its teeth with; gives how many have snapped off ([`Teeth::that_snap`]).
+    pub fn strike(&mut self, world: &World) -> usize {
+        let Some(ends) = self.scoop.ends_now(world) else { return 0 };
+        self.teeth.as_mut().map_or(0, |t| t.strike(world, self.scoop.load.body(), ends, forward(ends)))
+    }
+
     /// Phase 1: sets the cutting row for the coming step from the ground half a step ahead of the lip, and notes
     /// where the lip is. False where the world refused the row.
     pub fn prepare(&mut self, world: &mut World, ground: &kn_terrain_world::World) -> bool {

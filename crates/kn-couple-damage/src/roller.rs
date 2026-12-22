@@ -2,24 +2,44 @@
 //! way it turns spend its [`Bearing`]'s life by ISO 281, and what that life is worth is the hinge's own dry friction
 //! ([`World::set_joint_friction`]).
 //!
-//! Sound, it drags by `½ μ P d` (SKF, *Rolling bearings*, PUB BU/P1 17000, "Estimating the frictional moment": μ =
-//! 0.0015 for a deep-groove ball bearing). Its raceways spalling, from 80 % of its life on, that grows from half as
-//! much again to three times; and at the end it seizes: its rings are one, and the hinge turns only where what drives
-//! it slips a ring on its seat.
+//! **Its drag** is `½ μ P d` (SKF, *Rolling bearings*, PUB BU/P1 17000, "Estimating the frictional moment": μ = 0.0015 for a
+//! deep-groove ball bearing in good order), up to ten times that as its film thins and metal meets metal (an estimate). Its
+//! raceways spalling, from 80 % of its life on, it drags half as much again to three times; and at the end it seizes: its
+//! rings are one, and the hinge turns only where what drives it slips a ring on its seat.
+//!
+//! **Its heat.** What it drags it warms by, and it gives off 320 W for each square metre of its rings' seats and each kelvin
+//! over what is round it, ISO 15312's reference flow (16 kW/m² at 50 K). Its film thins as it warms, as a VG 100 oil
+//! does, a third for each 11 K or so, and it drags more. A bearing with a sound film settles; a dry or a spalled one under load can run
+//! away, and past 180 °C, where its grease is coke and its inner ring has grown into its balls, it seizes long
+//! before its life is spent.
 
+use kn_math::det;
 use kn_physics::{JointFriction, JointId, JointMotion, World};
-use kn_units::{Meters, NewtonMeters, Newtons, Watts};
+use kn_units::{Kelvin, Meters, NewtonMeters, Newtons, Watts};
 use kn_wear::{Bearing, BearingStage};
 
-/// The coefficient of friction of a deep-groove ball bearing, on its bore's radius.
+/// The coefficient of friction of a rolling bearing with a full film, on its bore's radius, and how many times that it is with
+/// none.
 const ROLLING: f64 = 0.0015;
+const DRY: f64 = 10.0;
+/// How fast metal parts as the film ratio κ grows: all but whole at 1.
+const PARTS: f64 = 4.0;
 /// How many times that a bearing drags with its first spall, and with its last.
 const SPALLED: [f64; 2] = [1.5, 3.0];
 /// The share of its life its raceways start to spall at.
 const SPALLING: f64 = 0.8;
-/// ISO 281's equivalent load for a deep-groove ball bearing at a middling axial load (`f₀ F_a / C₀` = 1.03, Table 3):
-/// the radial load alone up to `F_a / F_r` = 0.28, and `0.56 F_r + 1.55 F_a` past it.
-const AXIAL: [f64; 3] = [0.28, 0.56, 1.55];
+/// The temperature its film ratio is given at, 70 °C, and the rise that thins it e-fold: 100 mm²/s at 40 °C, 11 at 100.
+const WARM: f64 = 343.15;
+const THINS: f64 = 27.0;
+/// The heat its seats pass on, W/(m² K) (ISO 15312:2018's reference), and the temperature it seizes at.
+const SEATS: f64 = 320.0;
+const HOTTEST: f64 = 453.15;
+/// A bearing's outside and its width over its bore (the 62 series' about its middle sizes), and the share of the ring between
+/// that is steel.
+const SHAPE: [f64; 2] = [1.9, 0.4];
+const STEEL: f64 = 0.6;
+/// Steel's heat capacity a cubic metre, J/(m³ K).
+const HEAT: f64 = 7_850.0 * 465.0;
 /// The change in its friction, as a share, that its joint is told of.
 const TOLD: f64 = 0.02;
 
@@ -34,30 +54,51 @@ pub struct WornBearing {
     pub bore: Meters,
     /// The torque a ring turns on its seat at: what a seized one still passes.
     pub seat: NewtonMeters,
-    /// Its lubricant's viscosity over the least it needs, κ: 1 or more in good order, 0.1 dry.
+    /// Its lubricant's viscosity at 70 °C over the least it needs, κ: 1 or more in good order, 0.1 dry.
     pub viscosity: f64,
     /// ISO 281's contamination factor, `e_c`: 0.6 for filtered oil, 0.05 for a torn seal.
     pub cleanness: f64,
+    /// What is round it.
+    pub ambient: Kelvin,
+    /// How much warmer than that it is, K.
+    warmer: f64,
     /// The friction its joint has been given, N·m.
     told: f64,
-}
-
-/// ISO 281's equivalent load on it for a radial and an axial load.
-fn equivalent(radial: f64, axial: f64) -> f64 {
-    let [limit, x, y] = AXIAL;
-    if axial > limit * radial { radial.max(x * radial + y * axial) } else { radial }
 }
 
 impl WornBearing {
     /// The bearing of the hinge `joint`: new or part worn, its bore, and the torque its seat holds; well oiled and clean.
     #[must_use]
     pub const fn new(joint: JointId, bearing: Bearing, bore: Meters, seat: NewtonMeters) -> Self {
-        Self { joint, bearing, bore, seat, viscosity: 1.0, cleanness: 0.6, told: 0.0 }
+        Self {
+            joint,
+            bearing,
+            bore,
+            seat,
+            viscosity: 1.0,
+            cleanness: 0.6,
+            ambient: Kelvin::STANDARD_AMBIENT,
+            warmer: 0.0,
+            told: 0.0,
+        }
+    }
+
+    /// How hot it is.
+    #[must_use]
+    pub fn temperature(&self) -> Kelvin {
+        Kelvin::new(self.ambient.value() + self.warmer).unwrap_or(self.ambient)
+    }
+
+    /// Its film ratio κ as hot as it is.
+    #[must_use]
+    pub fn film(&self) -> f64 {
+        self.viscosity * det::exp((WARM - self.ambient.value() - self.warmer) / THINS)
     }
 
     /// Its drag under an equivalent load of `load`, N·m.
     fn drag(&self, load: f64) -> f64 {
-        let rolling = 0.5 * ROLLING * load * self.bore.value();
+        let metal = det::exp(-PARTS * self.film());
+        let rolling = 0.5 * ROLLING * (1.0 + (DRY - 1.0) * metal) * load * self.bore.value();
         match self.bearing.stage() {
             BearingStage::Sound => rolling,
             BearingStage::Spalling => {
@@ -69,8 +110,21 @@ impl WornBearing {
         }
     }
 
-    /// Spends the life of the step `world` has just taken, and gives the hinge the friction it has now; returns the heat
-    /// it made. A hinge that has broken wears no more.
+    /// Warms it by `heat` for `step`, s: exactly, over the step at that heat.
+    fn warm(&mut self, heat: f64, step: f64) {
+        let [outside, wide] = SHAPE;
+        let (d, pi) = (self.bore.value(), core::f64::consts::PI);
+        let passes = SEATS * pi * wide * d * d * (1.0 + outside);
+        let holds = HEAT * STEEL * 0.25 * pi * (outside * outside - 1.0) * wide * d * d * d;
+        if passes <= 0.0 || holds <= 0.0 {
+            return;
+        }
+        let settles = heat / passes;
+        self.warmer = settles + (self.warmer - settles) * det::exp(-passes * step / holds);
+    }
+
+    /// Spends the life of the step `world` has just taken, warms it, and gives the hinge the friction it has now; returns
+    /// the heat it made. A hinge that has broken wears no more.
     pub fn step(&mut self, world: &mut World) -> Watts {
         let (Some(JointMotion::Turning { rate, .. }), Some(load)) =
             (world.joint_motion(self.joint), world.joint_load(self.joint))
@@ -78,25 +132,33 @@ impl WornBearing {
             return Watts::new(0.0);
         };
         // The joint's x axis is the shaft's.
-        let load = equivalent(libm::hypot(load.force.y, load.force.z), load.force.x.abs());
-        let turned = rate.value().abs() * world.settings().step.value() / core::f64::consts::TAU;
+        let radial = Newtons::new(libm::hypot(load.force.y, load.force.z));
+        let tips = NewtonMeters::new(libm::hypot(load.moment.y, load.moment.z));
+        let load = self.bearing.equivalent(radial, Newtons::new(load.force.x), tips);
+        let (rate, step) = (rate.value().abs(), world.settings().step.value());
+        let turned = rate * step / core::f64::consts::TAU;
         if turned > 0.0 {
-            self.bearing.turn(turned, Newtons::new(load), self.viscosity, self.cleanness);
+            self.bearing.turn(turned, load, self.film(), self.cleanness);
         }
-        let drag = self.drag(load);
+        let drag = self.drag(load.value());
         if (drag - self.told).abs() > TOLD * self.told {
             let friction = JointFriction { torque: NewtonMeters::new(drag), force: Newtons::new(0.0) };
             if world.set_joint_friction(self.joint, friction) {
                 self.told = drag;
             }
         }
-        Watts::new(self.told * rate.value().abs())
+        let heat = self.told * rate;
+        self.warm(heat, step);
+        if self.temperature().value() > HOTTEST {
+            self.bearing.seize();
+        }
+        Watts::new(heat)
     }
 
-    /// Fits a new one in its place, and frees the hinge.
+    /// Fits a new one in its place, well oiled and clean, and frees the hinge.
     pub fn renew(&mut self, world: &mut World) {
-        self.bearing = Bearing::ball(self.bearing.dynamic, self.bearing.fatigue_limit);
-        self.told = 0.0;
+        self.bearing.renew();
+        (self.viscosity, self.cleanness, self.warmer, self.told) = (1.0, 0.6, 0.0, 0.0);
         let _ = world.set_joint_friction(self.joint, JointFriction::default());
     }
 }

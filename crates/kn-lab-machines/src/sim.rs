@@ -55,6 +55,8 @@ pub(crate) enum Act {
     Charge,
     /// Glow plugs on or off (bench 1).
     Glow,
+    /// The engine's earth strap another year on salted roads, or new (bench 1).
+    Strap,
     /// A load step off or on (benches 2 and 4).
     LoadDown,
     LoadUp,
@@ -283,6 +285,10 @@ impl Lab {
                 self.cold.glow = !self.cold.glow;
                 true
             }
+            (Act::Strap, Rig::Cold(_)) => {
+                self.cold.strap_years = if self.cold.strap_years < 4.0 { self.cold.strap_years + 1.0 } else { 0.0 };
+                true
+            }
             (Act::Start | Act::Weaken | Act::Nail | Act::Unplug, Rig::Cold(c)) => {
                 match act {
                     Act::Start => c.again(),
@@ -413,7 +419,14 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         (KeyCode::KeyJ, Act::Jam),
         (KeyCode::KeyK, if bench == 2 { Act::Fuel } else { Act::Weaken }),
         (KeyCode::KeyN, Act::Nail),
-        (KeyCode::KeyF, if bench == 2 || bench == 4 { Act::Force } else { Act::Barrier }),
+        (
+            KeyCode::KeyF,
+            match bench {
+                1 => Act::Strap,
+                2 | 4 => Act::Force,
+                _ => Act::Barrier,
+            },
+        ),
         (KeyCode::KeyX, if bench == 2 { Act::Excite } else { Act::Reset }),
         (
             KeyCode::KeyT,

@@ -31,10 +31,10 @@ pub mod lot;
 pub mod oil;
 pub mod seal;
 
-pub use bearing::{Bearing, BearingStage};
+pub use bearing::{Bearing, BearingStage, Rolling};
 pub use brake::Pad;
 pub use brake_fluid::{BrakeFluid, Grade};
-pub use bush::Bush;
+pub use bush::{BallStud, Bush};
 pub use clutch::{Clutch, Cover};
 pub use contact::{Contact, Load};
 pub use disc::Disc;

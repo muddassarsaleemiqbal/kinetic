@@ -7,16 +7,20 @@
 //! cell's swept area.
 
 use kn_math::DVec3;
-use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, RowSide, Settings, Shape, World};
+use kn_physics::{
+    BodyDesc, BodyId, ExternalKind, ExternalRowId, MassProperties, Material, Pose, RowSide, Settings, Shape, World,
+};
 use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_tool::{Tool, cut, tip};
 use kn_terrain_world::{MacroMap, Strata};
-use kn_units::{Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians, Seconds, SquareMeters};
+use kn_units::{
+    KilogramMetersSquared, Kilograms, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians, Seconds, SquareMeters,
+};
 use kn_wear::Edge;
 
 use super::Bucket;
-use crate::Teeth;
+use crate::{Teeth, Tooth};
 
 const DT: Seconds = Seconds::new(1.0 / 240.0);
 
@@ -216,4 +220,44 @@ fn sand_runs_out_at_its_repose_and_sticky_clay_has_to_be_shaken_out() {
         let left = bucket.load().soil().mass().value();
         assert!(left <= 0.5 * film, "{kind:?} shaken keeps {left} kg of {film}");
     }
+}
+
+/// A two-tonne bucket's lip brought down on a rock under its third tooth: set down on it, or let go from a hand's breadth, its five
+/// teeth stand (233 kN each, `1.6 GPa · 70 mm · 50² mm² / 6 · 200 mm`); dropped at 6 m/s, the one that meets the rock snaps, and that fifth
+/// of its lip digs on the adapter's nose.
+#[test]
+fn a_blow_on_rock_snaps_the_tooth_that_meets_it() {
+    assert!((Tooth::TWENTY_TONNES.breaks_at().value() / 233.3e3 - 1.0).abs() < 1e-3);
+    let lost = |speed: f64| {
+        let mut w = World::new(Settings::default());
+        let shape = Shape::cuboid(DVec3::new(0.5, 0.4, 1.0));
+        let volume = shape.volume();
+        let mass = MassProperties {
+            mass: Kilograms::new(2_000.0),
+            inertia: [300.0, 300.0, 100.0].map(KilogramMetersSquared::new),
+            volume,
+        };
+        let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::Y * 0.201)).with_mass(mass);
+        desc.velocity = DVec3::NEG_Y * speed;
+        let body = w.add_body(&desc).unwrap();
+        let rock = Shape::cuboid(DVec3::splat(0.1));
+        w.add_body(&BodyDesc::fixed(rock, Material::CONCRETE, Pose::at(DVec3::new(0.2, -0.05, 0.0)))).unwrap();
+        let ends = [DVec3::new(0.25, -0.2, -0.5), DVec3::new(0.25, -0.2, 0.5)];
+        let floor = (DVec3::ZERO, Meters::new(0.5), Meters::new(1.0));
+        let mut bucket = Bucket::new(&mut w, (body, 9), ends, Radians::new(1.0), floor).unwrap();
+        let steel = Edge::brinell(500.0);
+        let edge = Edge::new(SquareMeters::new(2e-3), steel, 2e-3, (Meters::new(2e-3), Meters::new(25e-3)));
+        let teeth = Teeth::new(edge, Meters::new(0.35)).that_snap(5, Tooth::TWENTY_TONNES);
+        bucket.set_teeth(Some(teeth));
+        let mut lost = 0;
+        for _ in 0..60 {
+            w.step();
+            lost += bucket.strike(&w);
+        }
+        assert_eq!(bucket.teeth().unwrap().gone(), lost);
+        lost
+    };
+    let all = [0.0, 0.5, 6.0].map(lost);
+    println!("{all:?}");
+    assert_eq!(all, [0, 0, 1]);
 }

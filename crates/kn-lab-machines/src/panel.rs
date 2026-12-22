@@ -116,6 +116,15 @@ fn cold_lines(c: &ColdStart) -> Vec<(String, Tone)> {
             ),
             if r.burnt || r.brushes >= 1.0 { Tone::Bad } else { Tone::Plain },
         ),
+        (
+            format!(
+                "earth strap {:.0} winters on salted roads: {:.1} mΩ, {:.0} W in it",
+                s.strap_years,
+                r.strap.0 * 1e3,
+                r.strap.1
+            ),
+            if r.strap.0 > 5e-3 { Tone::Bad } else { Tone::Plain },
+        ),
         (format!("intake air {:.1} K from the atmosphere", r.intake), Tone::Plain),
     ]
 }
@@ -314,7 +323,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     let keys = match &lab.rig {
         Rig::Cold(_) => {
-            "Tab station  [ ] temperature  B batteries  C charge  G glow  Enter key  K hold it  U fuel  N brushes"
+            "Tab station  [ ] temperature  B batteries  C charge  G glow  F earth strap  Enter key  K hold it  U fuel  N brushes"
         }
         Rig::Troubled(_) => {
             "Tab station  Enter key  - = brake  Up Down trouble  J make it happen  F intake flap  T faster"

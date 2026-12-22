@@ -5,8 +5,7 @@
 //! decides when a stressed joint breaks (`kn-physics`).
 //!
 //! The strength of steel members and their joints (plan 1.25): rolled and hollow [`Profile`]s and their
-//! [`Properties`]; a [`Column`]'s buckling (Euler, Johnson, EN 1993-1-1), an
-//! [`Unbraced`] beam's sideways, and thin walls' rippling; a [`Twisted`] member's warping torsion;
+//! [`Properties`]; a [`Column`]'s buckling (Euler, Johnson, EN 1993-1-1), an [`Unbraced`] beam's sideways, and thin walls' rippling; a [`Twisted`] member's warping torsion;
 //! a frame's [`Struts`] that buckle and shed their load, and the [`Lattice`] jib made of them;
 //! a plastic [`Hinge`] that keeps its bend, and a tough member's own ([`Bent`]); [`Bolt`]s to VDI 2230, and [`Fillet`] welds and all-round [`Seam`]s to EN 1993-1-8.
 //!
@@ -24,8 +23,7 @@ mod plastic;
 mod profile;
 mod warping;
 
-pub use buckling::{Column, Curve, Stepped};
-pub use buckling::{Column, Curve, Held, Unbraced, effective_width};
+pub use buckling::{Column, Curve, Held, Stepped, Unbraced, effective_width};
 pub use check::{SIXTY_HERTZ, Schedule, Watch};
 pub use fastening::{
     Across, Along, Bearing, Bolt, Bolted, Bond, Clamp, Fillet, Lug, LugStrength, Nut, Outline, Rivet, Seam, SpotWeld,

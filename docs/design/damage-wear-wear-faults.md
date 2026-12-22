@@ -143,9 +143,10 @@ inspection, service-insert, and save ledger via read/write trait adapters:
        rumble/whine!
      - $D_{\text{brg}} \ge 1.0$ or thermal runaway ($T_{\text{brg}} > 180\,^\circ\text{C}$ when dry): **Seizure / cage
        collapse** — joint friction locks up in `kn-physics` (smokes/breaks shaft or locks wheel!).
-   **Built** (`docs/decisions.md` §569): `kn_couple_damage::WornBearing` spends a hinge's `Bearing` by its own load and
+   **Built** (`docs/decisions.md` §690): `kn_couple_damage::WornBearing` spends a hinge's `Bearing` by its own load and
    turning and gives the joint its friction (`World::set_joint_friction`): `½ μ P d` sound, 1.5 to 3 times that spalling, the
-   torque its rings slip on their seats at once seized. Its growing play and the 180 °C runaway are not built.
+   torque its rings slip on their seats at once seized. It warms by its drag, thins its
+   film and seizes past 180 °C; `Bearing` is a tapered roller's and a slewing ring's too (`docs/decisions.md` §693). Its growing play is not built.
 2. **Plain bearings, pin bushes & ball joints (`bearing_plain`, `pin_joint`, `pin_lug`, `ball_joint`, `linear_guide`):**
    Archard sliding wear driven by real $P \cdot V$ contact load and sliding speed:
    ```text
@@ -157,7 +158,8 @@ inspection, service-insert, and save ledger via read/write trait adapters:
      (giving the audible boom/bucket **knock** of a worn excavator and loose steering feel on a worn ball joint — and
      if a ball joint wears past its socket retention lip, the stud separates!). **Built** (`docs/decisions.md` §534):
      `kn_couple_damage::WornPin` wears a hinge's `Bush` by its own load and turning and gives the joint its play
-     (`World::set_joint_clearance`) once it is twice the new one.
+     (`World::set_joint_clearance`) once it is twice the new one. `WornStud` does the same for a ball joint and parts it where its lip
+     no longer holds the pull (§693).
 
 ### 2.5 Seals, gaskets and hose ageing (real leaks in `kn-net-fluid`)
 
@@ -253,7 +255,8 @@ fraction `PatchSample.abrasiveness` from [`terrain.md` §4](terrain.md#4-tools-i
   high impact force (`F_imp > F_tooth_u`) snaps an individual tooth off its adapter!
 - **Built** (`docs/decisions.md` §581): `kn_couple_terrain::Teeth` on a bucket, blade or tine, its radius bearing on the
   ground by `kn_terrain_tool::tip`: 35 to 52 % more draft in loam and clay from 18 to 25 mm, twice the draft in dry gravel.
-  A tooth snapped off by rock is not built.
+  A tooth snaps off on rock past `f_u W / L`
+  (`Teeth::that_snap`, `Bucket::strike`, §693).
 
 ### 2.9 Electrical contacts, brushes and insulation ageing
 
@@ -311,7 +314,8 @@ L₁₀ and a_ISO from κ, e_c and C_u/P, damage by revolutions over L₁₀ₘ,
 `Bush` (pressure × sliding, a dry joint ×15, clearance grows by the depth), `Edge` (Rabinowicz with a quartz
 fraction, the tip rounding from sharp to blunt) and `Insulation` (IEC 60085 Arrhenius life from the class, halving
 every 10 K, consumed fraction D, resistance 500 MΩ × (1/500)^D, breakdown at D = 1). Tests WR-01, 03, 04, 07, 09 and
-15. Disc wear and other pad compounds come later.
+15. Discs' wear, their scoring and flash rust and the other pad compounds are `decisions.md`
+§693's (`Pad::{ceramic, semi_metallic, sintered, scrapes}`, `Disc::{stand_wet, scrape}`); carbon-ceramic ones and rail blocks (`kn-rail`'s) are not here.
 
 **As built, part 3 (`decisions.md` §354).** `kn-wear` also holds `BrakeFluid` (FMVSS 116 dry and wet points, water
 approaching 4 % with τ = 1.158 years so new fluid holds 3.7 % at three years), `Hose` (an Arrhenius elastomer clock
@@ -386,7 +390,7 @@ the anode of a galvanic pair wet with salt (C5, CX). A live `tick` and `advance_
 class a segment give the same wall, WR-10 and WR-14 within 1e-6. Zinc has its own ISO 9224 exponent, B = 0.813
 (`decisions.md` §443).
 Section thinning and rusted pipes are the coupling's (`kn_couple_damage::{RustedMember, RustedPipe}`, `decisions.md` §581);
-seized fasteners and surface dirt are not built.
+a corroded or loose terminal is `kn_couple_damage::Terminal` (§693); seized fasteners and surface dirt are not built.
 
 ---
 

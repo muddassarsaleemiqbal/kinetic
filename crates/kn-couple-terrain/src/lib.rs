@@ -40,5 +40,5 @@ pub use shoe::Shoe;
 pub use shore::{Plate, Shoring};
 pub use shovel::{Hold, Shovel, ShovelBlade};
 pub use take::{Taken, take};
-pub use teeth::{Teeth, grit};
+pub use teeth::{Teeth, Tooth, grit};
 pub use tine::{Throw, Tine};

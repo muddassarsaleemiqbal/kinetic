@@ -4,7 +4,7 @@
 //! - **Two rams** hold two tonnes each on 100/56 mm cylinders, their rod ends open to tank. The worn one's piston seal
 //!   is 20 µm past its squeeze ([`WornSeals`]): its load sinks at 37 mm/s while the other hangs still.
 //! - **Two flywheels** of 200 kg run down from 1500 rpm on ball bearings a tenth the size they need. The worn one starts
-//!   with 0.7 % of its life left, spalled and dragging three times as hard, and seizes a quarter of a minute on ([`WornBearing`]).
+//!   with half a per cent of its life left, spalled and dragging three times as hard, and seizes a quarter of a minute on ([`WornBearing`]).
 //! - **Two bars** 20 mm square carry 57 kg a metre out on the coast (C5), one painted and one bare: at nine tenths of
 //!   their strength new. The bare one breaks in its fifth year ([`RustedMember`]); years go by when skipped.
 
@@ -133,7 +133,7 @@ fn wheel(world: &mut World, x: f64, worn: bool) -> Option<Wheel> {
     let mut ball = Bearing::ball(Newtons::new(1.0e3), Newtons::new(40.0));
     if worn {
         let load = Newtons::new(2.0e3);
-        ball.turn(0.993 * ball.modified_life(load, 1.0, 0.6), load, 1.0, 0.6);
+        ball.turn(0.9945 * ball.modified_life(load, 1.0, 0.6), load, 1.0, 0.6);
     }
     let bearing = WornBearing::new(hinge, ball, Meters::new(0.02), NewtonMeters::new(400.0));
     Some(Wheel { body, bearing })

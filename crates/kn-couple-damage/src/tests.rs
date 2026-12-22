@@ -6,7 +6,9 @@ mod judder;
 mod nuts;
 mod pin;
 mod relay;
+mod roller;
 mod rust;
+mod stud;
 mod welds;
 mod workshop;
 

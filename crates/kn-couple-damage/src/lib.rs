@@ -3,6 +3,8 @@
 //!
 //! - [`judder`]: a warped brake disc pushing its caliper's piston back each turn, so that its brake pulses.
 //! - [`leak`]: a hose's weep or burst as an orifice from its line to the atmosphere.
+//! - [`stud`]: a ball joint worn until its stud pulls out of its socket.
+//! - [`terminal`]: a cable end or an earth strap eaten by the weather or left loose, as a resistance in its circuit.
 //! - [`vapour`]: wet brake fluid boiling in a hot caliper as a vapour pocket in the caliper's volume.
 //! - [`contact`]: a relay's contacts eroding with every switching and welding on an inrush.
 //! - [`fatigue`]: a welded body's weld toes tired by the loads the world puts on it, its frame ringing under them.
@@ -25,6 +27,8 @@ pub mod rod;
 pub mod roller;
 pub mod rust;
 pub mod seal;
+pub mod stud;
+pub mod terminal;
 pub mod vapour;
 
 pub use contact::RelayWear;
@@ -38,6 +42,8 @@ pub use rod::RodColumn;
 pub use roller::WornBearing;
 pub use rust::{RustedMember, RustedPipe, thinned};
 pub use seal::WornSeals;
+pub use stud::WornStud;
+pub use terminal::Terminal;
 pub use vapour::VapourLock;
 
 #[cfg(test)]

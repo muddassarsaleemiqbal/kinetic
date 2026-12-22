@@ -1,8 +1,8 @@
 //! WR-01, 03, 04, 07, 09 and 15 against their hand and published values.
 
-use kn_units::{Joules, Kelvin, Meters, Newtons, Radians, Seconds, SquareMeters};
+use kn_units::{Joules, Kelvin, Meters, NewtonMeters, Newtons, Radians, Seconds, SquareMeters};
 
-use crate::{Bearing, BearingStage, Bush, Edge, Insulation, Pad};
+use crate::{Bearing, BearingStage, Bush, Edge, Insulation, Pad, Rolling};
 
 fn celsius(value: f64) -> Kelvin {
     Kelvin::from_celsius(value).unwrap_or(Kelvin::STANDARD_AMBIENT)
@@ -89,6 +89,20 @@ fn wr_03_a_6208_bearing_lives_its_iso_281_hours_clean_and_dirty() {
         running.turn(0.2 * hours * per_hour, load, 1.0, contamination);
         assert_eq!(running.stage(), BearingStage::Seized);
     }
+}
+
+/// By hand: a hub's tapered roller of `C` 60 kN and `C_u` 7 kN under 6 kN lives `10^(10/3)` million turns, ×2.806 in clean oil at κ
+/// 1; a slewing ring 1 m across under 100 kN of weight, 20 kN of side pull and 150 kN·m of tipping carries `100 + 15 + 300` kN.
+#[test]
+fn rollers_and_slewing_rings_carry_their_own_way() {
+    let (n, m) = (Newtons::new, Meters::new);
+    let hub = Bearing::ball(n(60e3), n(7e3)).of(Rolling::Roller);
+    assert!(close(hub.rating_life(n(6e3)), 2154.4e6, 1e-3) && close(hub.life_factor(n(6e3), 1.0, 0.6), 2.8056, 1e-3));
+    let no_moment = NewtonMeters::new(0.0);
+    assert!(close(hub.equivalent(n(5e3), n(3e3), no_moment).value(), 0.4 * 5e3 + 1.6 * 3e3, 1e-12));
+    let ring = Bearing::ball(n(400e3), n(30e3)).of(Rolling::Slewing(m(1.0)));
+    assert!(close(ring.equivalent(n(20e3), n(100e3), NewtonMeters::new(150e3)).value(), 415e3, 1e-12));
+    assert!(close(ring.life_factor(n(100e3), 1.0, 0.6), 1.3641, 1e-3));
 }
 
 /// WR-04: a 90 × 90 mm bronze boom bush under 80 kN swinging ±0.5 rad a thousand times (2,000 rad of turning):

@@ -1,6 +1,7 @@
 //! Bench 1's cold start (`machines.md` §6.2; ENG-02, EM-01, ST-02 together): MECH-05's 4.5 L diesel, cold-soaked, on
 //! a shaft with its starter through the ring gear; the starter a series DC machine on a DC network fed by a lead-acid
-//! battery through the Norton handoff, by the key and its solenoid's contacts, which let go when the battery sags; the engine breathing the air `kn-atmo` gives at its intake. The glow plugs
+//! battery through the Norton handoff, by the key and its solenoid's contacts, which let go when the battery sags, and back by the
+//! engine's earth strap, which the road's salt eats ([`kn_couple_damage::Terminal`]); the engine breathing the air `kn-atmo` gives at its intake. The glow plugs
 //! draw from the same battery before and during the crank, so the battery's sag is the starter's and the plugs' load.
 //!
 //! Each step, in the five-phase order (machines.md §2.2): the battery stamps its Thevenin line; the network solves at
@@ -11,6 +12,10 @@
 use core::f64::consts::PI;
 
 use kn_atmo::{Air, Cloud, SurfaceWeather};
+use kn_corrosion::layer::YEAR;
+use kn_corrosion::{Class, Segment};
+use kn_couple_damage::Terminal;
+use kn_couple_damage::terminal::CLEAN;
 use kn_couple_machines::{IntakeAir, IntakeMouth, MotorHeat, PackLink, intake_air};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
@@ -49,12 +54,14 @@ pub struct ColdSettings {
     pub jacket: Option<f64>,
     /// Starting batteries in parallel (a diesel of this size in a cold climate carries two).
     pub batteries: usize,
+    /// How many years the engine's earth strap has hung over salted roads, never cleaned.
+    pub strap_years: f64,
 }
 
 impl Default for ColdSettings {
     /// −18 °C (SAE J537's cranking temperature), two full batteries, 5 s of pre-glow.
     fn default() -> Self {
-        Self { celsius: -18.0, charge: 1.0, glow: true, pre_glow: 5.0, jacket: None, batteries: 2 }
+        Self { celsius: -18.0, charge: 1.0, glow: true, pre_glow: 5.0, jacket: None, batteries: 2, strap_years: 0.0 }
     }
 }
 
@@ -102,6 +109,8 @@ pub struct ColdReading {
     pub burnt: bool,
     /// The share of the starter's brushes gone.
     pub brushes: f64,
+    /// The earth strap's resistance, Ω, and the heat it makes, W.
+    pub strap: (f64, f64),
 }
 
 /// The cold-start bench.
@@ -114,6 +123,7 @@ pub struct ColdStart {
     solenoid: Handle<Solenoid>,
     step: f64,
     glow: Handle<Switch>,
+    strap: Terminal,
     starter: Handle<DcMachine>,
     heat: MotorHeat<DcMachine>,
     held: bool,
@@ -181,12 +191,19 @@ impl ColdStart {
             }
             packs.push((pack, PackLink::new(&mut net, battery, Node::REFERENCE)));
         }
+        // Everything on the engine goes to earth by its strap: drawn here in the way there, which is the same circuit.
+        let live = net.node(Domain::Electric);
+        let mut strap = Terminal::new(net.add(Resistor::new(battery, live, CLEAN)));
+        // Salted roads all the year: ISO 9223's C4.
+        let hung = Seconds::new(settings.strap_years.max(0.0) * YEAR);
+        strap.weather(hung, &[Segment { duration: hung, class: Class::C4 }]);
+        strap.apply(&mut net);
         let turned = net.node(Domain::Electric);
-        let key = net.add(Switch::new(battery, turned));
-        let solenoid = net.add(Solenoid::new([battery, turned, motor, Node::REFERENCE], SolenoidSpec::heavy()));
+        let key = net.add(Switch::new(live, turned));
+        let solenoid = net.add(Solenoid::new([live, turned, motor, Node::REFERENCE], SolenoidSpec::heavy()));
         let starter = net.add(starter(motor));
         let heat = MotorHeat::new(starter_heat(Kelvin::from_celsius(settings.celsius)?), starter, None);
-        let glow = net.add(Switch::new(battery, plugs));
+        let glow = net.add(Switch::new(live, plugs));
         net.add(Resistor::new(plugs, Node::REFERENCE, Ohms::new(GLOW_PLUGS)));
         let phase = if settings.glow && settings.pre_glow > 0.0 { Phase::Glowing } else { Phase::Cranking };
         let reading = ColdReading {
@@ -204,6 +221,7 @@ impl ColdStart {
             starter_celsius: settings.celsius,
             burnt: false,
             brushes: 0.0,
+            strap: (strap.resistance().value(), 0.0),
         };
         Some(Self {
             settings,
@@ -214,6 +232,7 @@ impl ColdStart {
             solenoid,
             step,
             glow,
+            strap,
             starter,
             heat,
             held: false,
@@ -385,6 +404,7 @@ impl ColdStart {
         r.clicks = self.net.get(self.solenoid).map_or(0, Solenoid::clicks);
         r.starter_celsius = self.heat.heat().winding().to_celsius();
         r.burnt = motor.is_some_and(DcMachine::open);
+        r.strap.1 = self.strap.heat(&self.net).value();
         r.brushes = motor.map_or(0.0, DcMachine::brushes_worn);
     }
 

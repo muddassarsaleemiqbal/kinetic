@@ -85,7 +85,7 @@ impl Stepped {
     #[must_use]
     pub fn resistance(&self) -> Newtons {
         let critical = self.critical().value();
-        Newtons::new(self.squash() * super::reduction(self.squash(), critical, Curve::C))
+        Newtons::new(self.squash() * Curve::C.reduction(self.squash(), critical))
     }
 
     /// What it carries once buckled at `buckled_at` and shortened by `shortened` since: its rod folds at a plastic hinge,

@@ -213,8 +213,16 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
             if keys.just_pressed(KeyCode::KeyQ) {
                 bay.service();
             }
-            if keys.just_pressed(KeyCode::KeyB) && bay.stand == Stand::Brakes {
-                bay.dunk();
+            if bay.stand == Stand::Brakes {
+                if keys.just_pressed(KeyCode::KeyB) {
+                    bay.dunk();
+                }
+                if keys.just_pressed(KeyCode::KeyP) {
+                    bay.next_pads();
+                }
+                if keys.just_pressed(KeyCode::KeyN) {
+                    bay.night_out();
+                }
             }
         }
         Rig::Fire(bay) => {

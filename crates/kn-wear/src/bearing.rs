@@ -1,10 +1,16 @@
 //! Rolling bearings by ISO 281:2007: the basic rating life L₁₀ = (C / P)^p million revolutions, and the modified
-//! life L₁₀ₘ = a₁ a_ISO L₁₀ with the life modification factor for radial ball bearings (ISO 281:2007 §9.3, its
-//! closed form for κ from 0.1 to 4). Each revolution consumes 1 / L₁₀ₘ of the life, Palmgren–Miner style.
-//! Spalling begins at 80 % and the bearing seizes at 100 % (`damage-wear-wear-faults.md` §2.4).
+//! life L₁₀ₘ = a₁ a_ISO L₁₀ with the life modification factor of each kind (ISO 281:2007 §9.3.3, its closed
+//! forms for κ from 0.1 to 4). Each revolution consumes 1 / L₁₀ₘ of the life, Palmgren–Miner style.
+//! Spalling begins at 80 % and the bearing seizes at 100 % (`damage-wear-wear-faults.md` §2.4), or at once where it is
+//! run too hot ([`Bearing::seize`]).
+//!
+//! The equivalent load P: a deep-groove ball bearing's `0.56 F_r + 1.55 F_a` past `F_a = 0.28 F_r` (Table 3 at a middling axial
+//! load), a tapered roller's `0.4 F_r + 1.6 F_a` past 0.37 (Table 7 at a 14° contact), and a slewing ring's
+//! `F_a + 0.75 F_r + 2 M / d_m` under the moment that tips what stands on it (Harris, Rumbarger and Butterfield, *Wind
+//! Turbine Design Guideline DG03*, NREL/TP-500-42362, 2009, §5).
 
 use kn_math::det;
-use kn_units::Newtons;
+use kn_units::{Meters, NewtonMeters, Newtons};
 
 /// The consumed share at which the raceways begin to spall.
 const SPALLING: f64 = 0.8;
@@ -20,9 +26,24 @@ pub enum BearingStage {
     Seized,
 }
 
-/// A radial ball bearing.
+/// A bearing's kind: how it takes its load, and how its life falls with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Rolling {
+    /// A deep-groove ball bearing.
+    #[default]
+    Ball,
+    /// A tapered roller bearing, or a pair of them: a wheel hub's.
+    Roller,
+    /// A ball slewing ring of this mean diameter: a crane's or an excavator's.
+    Slewing(Meters),
+}
+
+/// A rolling bearing.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Bearing {
+    /// Its kind.
+    #[serde(default)]
+    pub kind: Rolling,
     /// The basic dynamic load rating, C.
     pub dynamic: Newtons,
     /// The fatigue load limit, C_u.
@@ -31,8 +52,9 @@ pub struct Bearing {
     consumed: f64,
 }
 
-/// The life exponent of ball bearings.
+/// The life exponent of ball bearings, and of rollers.
 const BALL: f64 = 3.0;
+const ROLLER: f64 = 10.0 / 3.0;
 
 /// ISO 281's bounds on a_ISO.
 const LEAST_FACTOR: f64 = 0.1;
@@ -42,33 +64,75 @@ impl Bearing {
     /// A new radial ball bearing with these ratings.
     #[must_use]
     pub const fn ball(dynamic: Newtons, fatigue_limit: Newtons) -> Self {
-        Self { dynamic, fatigue_limit, consumed: 0.0 }
+        Self { kind: Rolling::Ball, dynamic, fatigue_limit, consumed: 0.0 }
+    }
+
+    /// The same bearing of another kind.
+    #[must_use]
+    pub const fn of(mut self, kind: Rolling) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    /// Fits a new one in its place.
+    pub fn renew(&mut self) {
+        self.consumed = 0.0;
+    }
+
+    /// Ends its life: run so hot that its rings have closed on its balls.
+    pub fn seize(&mut self) {
+        self.consumed = det::max(self.consumed, 1.0);
+    }
+
+    /// The dynamic equivalent load of a `radial` and an `axial` force on it and, on a slewing ring, a `moment` that tips it.
+    #[must_use]
+    pub fn equivalent(&self, radial: Newtons, axial: Newtons, moment: NewtonMeters) -> Newtons {
+        let (r, a) = (radial.value().abs(), axial.value().abs());
+        let past = |limit: f64, x: f64, y: f64| if a > limit * r { det::max(r, x * r + y * a) } else { r };
+        Newtons::new(match self.kind {
+            Rolling::Ball => past(0.28, 0.56, 1.55),
+            Rolling::Roller => past(0.37, 0.4, 1.6),
+            Rolling::Slewing(d) => a + 0.75 * r + 2.0 * moment.value().abs() / det::max(d.value(), 1e-3),
+        })
     }
 
     /// The basic rating life L₁₀ at an equivalent load, in revolutions.
     #[must_use]
     pub fn rating_life(&self, load: Newtons) -> f64 {
-        1e6 * det::pow(self.dynamic.value() / load.value(), BALL)
+        let exponent = if self.kind == Rolling::Roller { ROLLER } else { BALL };
+        1e6 * det::pow(self.dynamic.value() / load.value(), exponent)
     }
 
-    /// The life modification factor a_ISO for radial ball bearings at viscosity ratio κ and contamination factor
-    /// e_c, clamped to [0.1, 50].
+    /// The life modification factor a_ISO at viscosity ratio κ and contamination factor e_c, clamped to [0.1, 50]: each
+    /// kind's own constants (ISO 281:2007 eq. 31 to 42).
     #[must_use]
     pub fn life_factor(&self, load: Newtons, viscosity_ratio: f64, contamination: f64) -> f64 {
         let kappa = det::clamp(viscosity_ratio, 0.1, 4.0);
+        // `a − b / κ^c`, in the three bands of κ.
+        let (a, b) = match self.kind {
+            Rolling::Ball | Rolling::Slewing(_) => (2.5671, [2.2649, 1.9987, 1.9987]),
+            Rolling::Roller => (1.5859, [1.3993, 1.2348, 1.2348]),
+        };
+        let [low, middle, high] = b;
         let lubrication = if kappa < 0.4 {
-            2.5671 - 2.2649 / det::pow(kappa, 0.054_381)
+            a - low / det::pow(kappa, 0.054_381)
         } else if kappa < 1.0 {
-            2.5671 - 1.9987 / det::pow(kappa, 0.190_87)
+            a - middle / det::pow(kappa, 0.190_87)
         } else {
-            2.5671 - 1.9987 / det::pow(kappa, 0.071_739)
+            a - high / det::pow(kappa, 0.071_739)
         };
         let fatigue = det::max(contamination, 0.0) * self.fatigue_limit.value() / load.value();
-        let inner = 1.0 - det::pow(det::max(lubrication, 0.0), 0.83) * det::pow(fatigue, 1.0 / 3.0);
+        // A thrust ball bearing's load counts three times against its limit.
+        let (of_film, of_load, power, fatigue) = match self.kind {
+            Rolling::Ball => (0.83, 1.0 / 3.0, -9.3, fatigue),
+            Rolling::Slewing(_) => (0.83, 1.0 / 3.0, -9.3, fatigue / 3.0),
+            Rolling::Roller => (1.0, 0.4, -9.185, fatigue),
+        };
+        let inner = 1.0 - det::pow(det::max(lubrication, 0.0), of_film) * det::pow(fatigue, of_load);
         if inner <= 0.0 {
             return MOST_FACTOR;
         }
-        det::clamp(0.1 * det::pow(inner, -9.3), LEAST_FACTOR, MOST_FACTOR)
+        det::clamp(0.1 * det::pow(inner, power), LEAST_FACTOR, MOST_FACTOR)
     }
 
     /// The modified rating life L₁₀ₘ at 90 % reliability (a₁ = 1), in revolutions.

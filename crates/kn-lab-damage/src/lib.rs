@@ -14,7 +14,7 @@
 //!   steel plates on the coast, painted, chipped and galvanised; `T` skips a year for both.
 //! - **Bench 4, the workshop bay** (`4`): `Tab` the next stand, a brake dyno, a filter feeding a bearing, a hose in hot
 //!   oil and a motor winding under an insulation tester, each run faster than real time; `Q` the quick service, `B` stands
-//!   the brake in water.
+//!   the brake in water, `P` fits it with the next kind of pads, `N` leaves it a night in the rain.
 //! - **Bench 5, the fire bay** (`5`): a diesel pool under a loaded steel portal frame in a closed room. `L` lights it,
 //!   `P` held sprays powder, `C` floods the room with CO₂, `F` covers the pool with foam (`C` and `F` again stop).
 //! - **Bench 6, the monster preview** (`6`, where the lab opens): `Tab` the next scene (DW1 the collapse, DW2 the
