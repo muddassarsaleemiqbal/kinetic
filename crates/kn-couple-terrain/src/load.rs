@@ -7,4 +7,5 @@ mod carried;
 mod tests;
 
 pub use bed::{BedLoad, Floor};
+pub(crate) use carried::Aboard;
 pub use carried::Load;

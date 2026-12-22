@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use kn_couple_machines::IntakeAir;
-use kn_couple_terrain::{Boulders, Drainage, DrainageSaved};
+use kn_couple_terrain::{Boulders, Bucket, Drainage, DrainageSaved};
 use kn_physics::World;
 use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
@@ -54,6 +54,10 @@ pub trait Machine: Send + Sync {
     fn weathered(&mut self, _: &Sample, _: &World, _: Seconds) {}
     /// The soil it carries.
     fn carried(&self) -> Ledger;
+    /// Its digging bucket, which small stones go into with the soil (`terrain.md` §3.9).
+    fn bucket(&mut self) -> Option<&mut Bucket> {
+        None
+    }
     /// Where it is in its work, for a person reading the bench.
     fn describe(&self) -> String;
     /// What it has measured so far beside the hand formula, for an instrument that plots a curve.
@@ -392,6 +396,11 @@ impl Works {
                 let _ = m.fill(world, id, &mut soil);
             }
             let _ = self.held.absorb(&mut soil);
+        }
+        if let Some(b) = &mut self.boulders {
+            for bucket in self.machines.iter_mut().filter_map(|m| m.bucket()) {
+                b.ride(world, bucket);
+            }
         }
         ground
     }

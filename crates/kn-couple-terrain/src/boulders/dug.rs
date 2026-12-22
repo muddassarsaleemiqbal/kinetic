@@ -24,7 +24,7 @@ use crate::cutter::{centre, f64_of, share, whole};
 
 /// Rock: granite's 2,650 kg/m³ and steel's friction on it (Barton, "The shear strength of rock and rock joints", 1976:
 /// a basic friction angle of 30 to 35° for most rocks, `tan 31° = 0.6`).
-pub(super) const ROCK: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(2_650.0);
+pub(crate) const ROCK: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(2_650.0);
 const FRICTION: f64 = 0.6;
 /// The soil left over a stone at the least, m: less, and it would stand out of ground nobody dug.
 const COVER: f64 = 0.05;

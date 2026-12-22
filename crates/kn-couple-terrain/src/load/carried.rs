@@ -6,12 +6,33 @@
 //! it (Meriam & Kraige, *Engineering Mechanics: Dynamics*, 7th ed., 2012, Appendix D). The payload goes on the body
 //! through `World::set_body_payload` (§6.3), never `set_mass`, so the packed solver is left alone. Soil that comes in
 //! from the bank comes at rest, so the body pays the momentum to bring it to its own speed; soil poured out leaves at
-//! the body's own velocity at the load's centre, so pouring gives no kick.
+//! the body's own velocity at the load's centre, so pouring gives no kick. Stones in it (`crate::boulders`) add their own weight and bulk.
 
 use kn_math::{DMat3, DVec3};
 use kn_physics::{BodyId, Payload, World};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_units::{Kilograms, Meters};
+
+use crate::boulders::ROCK;
+
+/// A stone in a load (`crate::boulders`).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Aboard {
+    /// Half its sides, m.
+    pub(crate) half: DVec3,
+    /// The bottom of the pit it lay in, m, and what blows have put into it, J, as it had them on the ground.
+    pub(crate) floor: f64,
+    pub(crate) struck: f64,
+    /// The loose volume of the soil under it, m³.
+    pub(crate) over: f64,
+}
+
+impl Aboard {
+    /// Its volume, m³.
+    pub(crate) fn volume(&self) -> f64 {
+        8.0 * self.half.x * self.half.y * self.half.z
+    }
+}
 
 /// The soil a body carries on a floor of its own.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -21,6 +42,11 @@ pub struct Load {
     width: f64,
     length: f64,
     soil: Ledger,
+    /// The stones in it, and those that have gone over its edge and are not yet bodies.
+    #[serde(default)]
+    stones: Vec<Aboard>,
+    #[serde(default)]
+    over: Vec<Aboard>,
 }
 
 impl Load {
@@ -31,7 +57,7 @@ impl Load {
     pub fn new(body: BodyId, floor: DVec3, width: Meters, length: Meters) -> Option<Self> {
         let (width, length) = (width.value(), length.value());
         let real = floor.is_finite() && width.is_finite() && length.is_finite() && width > 0.0 && length > 0.0;
-        real.then_some(Self { body, floor, width, length, soil: Ledger::new() })
+        real.then_some(Self { body, floor, width, length, soil: Ledger::new(), stones: Vec::new(), over: Vec::new() })
     }
 
     /// The soil carried, by kind.
@@ -51,7 +77,9 @@ impl Load {
     pub fn fill(&mut self, world: &mut World, soil: &mut Ledger) -> bool {
         let mut next = self.soil;
         let mut from = *soil;
-        if !next.absorb(&mut from) || !world.set_body_payload(self.body, self.payload_of(&next), DVec3::ZERO) {
+        if !next.absorb(&mut from)
+            || !world.set_body_payload(self.body, self.payload_of(&next, &self.stones), DVec3::ZERO)
+        {
             return false;
         }
         self.soil = next;
@@ -64,7 +92,10 @@ impl Load {
     pub fn pour(&mut self, world: &mut World, ticks: u64) -> Ledger {
         let mut next = self.soil;
         let out = next.take(ticks);
-        let after = self.payload_of(&next);
+        // A stone goes with the soil it lies on.
+        let left = volume(&next) * (1.0 + 1e-9);
+        let (stay, go): (Vec<Aboard>, Vec<Aboard>) = self.stones.iter().partition(|s| s.over < left);
+        let after = self.payload_of(&next, &stay);
         // Where the body's own point leaves: the remaining load's centre, or the whole load's when it all goes
         // (`set_body_payload` measures the exchange there).
         let at = if after.mass.value() > 0.0 { after.centre } else { self.payload().centre };
@@ -73,19 +104,50 @@ impl Load {
             return Ledger::new();
         }
         self.soil = next;
+        self.stones = stay;
+        self.over.extend(go);
         out
+    }
+
+    /// Takes in `stone`, moving at `velocity`, on the soil it has. False, and nothing moved, where the body takes no payload.
+    pub(crate) fn board(&mut self, world: &mut World, stone: Aboard, velocity: DVec3) -> bool {
+        let mut stones = self.stones.clone();
+        stones.push(Aboard { over: volume(&self.soil), ..stone });
+        if !world.set_body_payload(self.body, self.payload_of(&self.soil, &stones), velocity) {
+            return false;
+        }
+        self.stones = stones;
+        true
+    }
+
+    /// The stones it carries: how many, and their mass.
+    #[must_use]
+    pub fn stones(&self) -> (usize, Kilograms) {
+        (self.stones.len(), Kilograms::new(rock(&self.stones) * ROCK.value()))
+    }
+
+    /// The next stone that has gone over its edge, still to be made a body.
+    pub(crate) fn next_over(&self) -> Option<&Aboard> {
+        self.over.first()
+    }
+
+    /// Forgets that stone: it is one now.
+    pub(crate) fn went_over(&mut self) {
+        if !self.over.is_empty() {
+            self.over.remove(0);
+        }
     }
 
     /// The payload the load puts on its body.
     #[must_use]
     pub fn payload(&self) -> Payload {
-        self.payload_of(&self.soil)
+        self.payload_of(&self.soil, &self.stones)
     }
 
-    /// Its loose volume, m³.
+    /// Its loose volume, m³, its stones' among it.
     #[must_use]
     pub fn volume(&self) -> f64 {
-        volume(&self.soil)
+        volume(&self.soil) + rock(&self.stones)
     }
 
     /// The floor's sides, along the body's `x` and its `z`, m.
@@ -98,17 +160,22 @@ impl Load {
         self.width * self.length
     }
 
-    fn payload_of(&self, soil: &Ledger) -> Payload {
-        let mass = soil.mass().value();
+    fn payload_of(&self, soil: &Ledger, stones: &[Aboard]) -> Payload {
+        let mass = soil.mass().value() + rock(stones) * ROCK.value();
         if mass <= 0.0 {
             return Payload::NONE;
         }
         let (b, c) = (self.width, self.length);
-        let h = volume(soil) / (b * c);
+        let h = (volume(soil) + rock(stones)) / (b * c);
         let k = mass / 12.0;
         let inertia = DMat3::from_diagonal(DVec3::new(k * (h * h + c * c), k * (b * b + c * c), k * (b * b + h * h)));
         Payload { mass: Kilograms::new(mass), centre: self.floor + DVec3::Y * (0.5 * h), inertia }
     }
+}
+
+/// The volume of `stones`, m³.
+fn rock(stones: &[Aboard]) -> f64 {
+    stones.iter().map(Aboard::volume).sum()
 }
 
 /// The loose volume of `soil`, m³: each kind's mass over its loose density.

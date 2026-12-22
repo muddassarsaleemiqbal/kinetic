@@ -242,6 +242,7 @@ row is static friction by itself and a parked machine holds on 30° (TR-06).
   - On **rigid asphalt/concrete** (`SurfaceClass::Rigid`): grouser height adds zero side-wall shear and steel-on-asphalt
     friction drops to `μ_steel ≈ 0.45–0.55` (dry) / `0.30–0.40` (wet), whereas rubber-pad shoes or rubber tracks hold
     `μ_rubber ≈ 0.80–0.95`! (Steel grousers on dry concrete skid and scratch, just like real excavators.)
+  *As built* (decisions §848): `GroundTrack::wearing` grinds the bars down by what the shoes slip on the soil's grit.
 - **Wong brittle hump softening (`K_r < 1`):** Tracking cumulative scalar slip `j_i` per shoe while on the ground run
   modulates peak-to-residual shear multiplier `η_hump(j_i, K_r, K_w)` from `PatchSample.shear` so spinning tracks on
   turf, firm clay or crusted snow lose 15–40% peak traction past `j_i > K_w`.

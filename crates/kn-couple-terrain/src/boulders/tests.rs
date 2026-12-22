@@ -47,8 +47,12 @@ struct Site {
 
 impl Site {
     fn new() -> Self {
+        Self::with(TILL)
+    }
+
+    fn with(till: Stones) -> Self {
         let terrain = Terrain::new(ground());
-        let boulders = Boulders::new(900, 7, vec![(SoilKind::Clay, TILL)]);
+        let boulders = Boulders::new(900, 7, vec![(SoilKind::Clay, till)]);
         let near = boulders.latent(terrain.world(), DVec3::new(-20.0, -1.6, -20.0), DVec3::new(20.0, 0.0, 20.0));
         let stone = *near.iter().max_by(|a, b| a.volume().total_cmp(&b.volume())).unwrap();
         Self { terrain, boulders, world: World::new(Settings::default()), stone }
@@ -77,6 +81,9 @@ impl Site {
                 _ if id == self.boulders.id() => assert!(self.boulders.fill(&mut soil)),
                 _ => {}
             }
+        }
+        if let Some(b) = &mut bucket {
+            self.boulders.ride(&mut self.world, b);
         }
     }
 
@@ -198,12 +205,84 @@ fn a_stone_breaks_under_blows_and_a_charge() {
     let average = sizes.iter().sum::<f64>() / f64::from(u32::try_from(sizes.len()).unwrap());
     assert!(pieces.len() > 1 && (average / mean - 1.0).abs() < 0.2, "{average} m for {mean}");
     assert!((mass(&site) - whole).abs() < 1e-9 * whole);
-    for _ in 0..1_440 {
+    let mut lay = Vec::new();
+    for k in 0..1_440 {
         site.step(None, Vec::new());
+        if k == 960 {
+            lay = site.boulders.bodies().map(|b| site.world.pose(b).unwrap().position).collect();
+        }
     }
-    for b in site.boulders.bodies() {
-        let (v, _) = site.world.velocity(b).unwrap();
-        assert!(v.length() < 0.02, "a piece still goes at {v}");
+    // They lie where they came to rest two seconds before; those that lean on each other shiver by a tenth of a millimetre.
+    for (b, was) in site.boulders.bodies().zip(lay) {
+        let moved = (site.world.pose(b).unwrap().position - was).length();
+        assert!(moved < 5e-3, "a piece crept {moved} m");
     }
     assert_eq!(site.world.faults(), 0);
+}
+
+/// A metre-wide bucket run at 0.5 m/s under a stone a quarter of a metre long takes it in with the soil: the stone is no body any more, the load weighs its soil and
+/// it, and the bucket is as heavy. Poured out, the soil goes and the stone after it, a body again of the same weight that falls to the ground.
+#[test]
+fn a_small_stone_rides_in_the_bucket_and_comes_out_with_the_soil() {
+    let mut site = Site::with(Stones { share: 0.02, sizes: [Meters::new(0.14), Meters::new(0.22)] });
+    let start = site.stone.pose.position - DVec3::X * 1.2 - DVec3::Y * 0.05;
+    let w = &mut site.world;
+    let shape = Shape::cuboid(DVec3::new(0.5, 0.5, 1.0));
+    let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start))).unwrap();
+    let ends = [DVec3::new(0.25, 0.0, -0.5), DVec3::new(0.25, 0.0, 0.5)];
+    let floor = (DVec3::new(0.0, -0.25, 0.0), Meters::new(0.5), Meters::new(1.0));
+    let mut bucket = Bucket::new(w, (body, 9), ends, Radians::new(60f64.to_radians()), floor).unwrap();
+    let mut row = |force: DVec3, moment: DVec3, cap: f64, rate: f64| {
+        let side = [RowSide::Body { body, force, point: start, moment }];
+        w.add_external_row(&side, ExternalKind::Bounded { cap, slope: 0.0, rate }).unwrap()
+    };
+    let drive = row(DVec3::X, DVec3::ZERO, 1e6, 0.5);
+    let lift = row(DVec3::Y, DVec3::ZERO, 1e9, 0.0);
+    row(DVec3::Z, DVec3::ZERO, 1e9, 0.0);
+    for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
+        row(DVec3::ZERO, axis, 1e9, 0.0);
+    }
+    for _ in 0..960 {
+        site.step(Some(&mut bucket), Vec::new());
+    }
+    let (count, rock) = bucket.load().stones();
+    let hand = site.stone.volume() * 2_650.0;
+    println!(
+        "{count} stones aboard, {:.1} kg, the first {hand:.1}; {:.0} kg of soil",
+        rock.value(),
+        bucket.load().soil().mass().value()
+    );
+    assert!(count >= 1 && rock.value() >= hand * (1.0 - 1e-9), "{count} aboard, {} kg", rock.value());
+    let all = rock.value() + bucket.load().soil().mass().value();
+    assert!((bucket.load().payload().mass.value() - all).abs() < 1e-9 * all);
+    assert!((site.world.body_payload(body).unwrap().mass.value() - all).abs() < 1e-9 * all);
+    // Up out of the ground, then all of it poured.
+    for (row, rate) in [(drive, 0.0), (lift, 1.0)] {
+        assert!(site.world.set_external_row(row, ExternalKind::Bounded { cap: 1e6, slope: 0.0, rate }));
+    }
+    for _ in 0..600 {
+        site.step(Some(&mut bucket), Vec::new());
+    }
+    assert!(site.world.set_external_row(lift, ExternalKind::Bounded { cap: 1e6, slope: 0.0, rate: 0.0 }));
+    let before = site.boulders.bodies().count();
+    let poured = bucket.pour(&mut site.world, u64::MAX);
+    site.step(Some(&mut bucket), poured);
+    for _ in 0..600 {
+        site.step(Some(&mut bucket), Vec::new());
+    }
+    let out: Vec<_> = site.boulders.bodies().skip(before).collect();
+    let mass: f64 = out.iter().map(|&b| site.world.mass(b).unwrap().mass.value()).sum();
+    println!("out again: {} of {mass:.1} kg", out.len());
+    assert!(out.len() == count && (mass - rock.value()).abs() < 1e-9 * mass && bucket.load().stones().0 == 0);
+    for b in out {
+        // Down on the soil that was poured, well under the lip.
+        let height = site.world.pose(b).unwrap().position.y;
+        assert!(height < site.world.pose(body).unwrap().position.y - 0.5, "{height} m up yet");
+    }
+    let ground = site.terrain.world();
+    let mut sum = Ledger::new();
+    for mut part in [*bucket.load().soil(), ground.total(), *site.boulders.held(), *site.boulders.never()] {
+        assert!(sum.absorb(&mut part));
+    }
+    assert_eq!(Some(sum), ground.dug());
 }

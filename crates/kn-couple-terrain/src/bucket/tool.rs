@@ -28,6 +28,7 @@ use kn_units::{CubicMeters, Meters, Radians, SquareMeters};
 use super::dig::{self, Way};
 use super::mouth::Mouth;
 use crate::cutter::{forward, share};
+use crate::load::Aboard;
 use crate::scoop::Scoop;
 use crate::{Cutter, Load, Teeth};
 
@@ -35,6 +36,8 @@ use crate::{Cutter, Load, Teeth};
 const STILL: f64 = 1e-6;
 /// How far past full a heaped bucket goes before what is over runs off it at once.
 const SPILLS: f64 = 1.01;
+/// Rock's friction on its steel floor, as the ground's stones have it (`crate::boulders`).
+const ROCK_ON_STEEL: f64 = 0.6;
 /// How many places along its lip that runs off at.
 const SPREADS: u32 = 8;
 
@@ -96,6 +99,38 @@ impl Bucket {
     #[must_use]
     pub fn full(&self) -> Option<f64> {
         self.holds.map(|v| self.scoop.load.volume() / v.value().max(1e-9))
+    }
+
+    /// The way its lip goes and its two ends, where it goes forward with its face up or ahead: what it runs under goes in.
+    pub(crate) fn gathering(&self, world: &World) -> Option<(DVec3, [DVec3; 2])> {
+        let ends = self.scoop.ends_now(world)?;
+        let ahead = forward(ends);
+        let face = world.pose(self.scoop.load.body())?.rotation * DVec3::Y;
+        let on = self.scoop.lip(world)?.1.dot(ahead) > 0.0 && face.dot(ahead + DVec3::Y) > 0.0;
+        on.then_some((ahead, ends))
+    }
+
+    /// Whether it has room for `more` m³.
+    pub(crate) fn takes(&self, more: f64) -> bool {
+        self.holds.is_none_or(|v| self.scoop.load.volume() + more <= v.value())
+    }
+
+    /// Takes in `stone`, moving at `velocity`. False, and nothing moved, where its body takes no payload.
+    pub(crate) fn take_stone(&mut self, world: &mut World, stone: Aboard, velocity: DVec3) -> bool {
+        self.scoop.load.board(world, stone, velocity)
+    }
+
+    /// The next stone that has gone over its lip, still to be made a body, with where it is, just past the lip's middle, and the lip's speed.
+    pub(crate) fn next_over(&self, world: &World) -> Option<(Aboard, DVec3, DVec3)> {
+        let stone = *self.scoop.load.next_over()?;
+        let (lip, speed) = self.scoop.lip(world)?;
+        let ahead = forward(self.scoop.ends_now(world)?);
+        Some((stone, lip + ahead * (stone.half.length() + 0.5 * CELL.value()), speed))
+    }
+
+    /// Forgets that stone: it is a body now.
+    pub(crate) fn went_over(&mut self) {
+        self.scoop.load.went_over();
     }
 
     /// Its number in the terrain's commits.
@@ -218,6 +253,13 @@ impl Bucket {
     pub fn discharge(&mut self, world: &mut World) -> Vec<Commit> {
         let across = Meters::new((self.scoop.ends[1] - self.scoop.ends[0]).length());
         let toward = forward(self.scoop.ends);
+        let slides = |up: DVec3, ahead: DVec3| up.dot(ahead) > ROCK_ON_STEEL * up.y;
+        if self.scoop.load.soil().total() == 0
+            && let (Some(pose), Some(ends)) = (world.pose(self.scoop.load.body()), self.scoop.ends_now(world))
+            && slides(pose.rotation * DVec3::Y, forward(ends))
+        {
+            let _ = self.scoop.load.pour(world, 0);
+        }
         let Some(mouth) = &mut self.mouth else { return Vec::new() };
         let ticks = mouth.lets_go(world, &self.scoop.load, self.scoop.wet, (toward, across));
         if ticks > 0 { self.scoop.pour(world, ticks) } else { Vec::new() }

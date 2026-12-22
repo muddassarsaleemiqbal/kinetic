@@ -522,8 +522,8 @@ Real ground holds rocks and roots, and a bucket meets them as hard contacts (pla
   is stone and the least and most size; sizes follow `N(> D) ∝ D^−2.5`. A stone is met when the ground over it is dug down
   to its top: it becomes a body in a pit its own size, stands on the bank under it, and shoved through the ground is held
   by the passive pressure ahead of it. Every scene with its excavator (`Site::stony`) can have them; bench 8 does. A
-  breaker's blows and a charge break one (`Boulders::{strike, blast}`, Bond's and Kuznetsov's laws, decisions §846). Left:
-  one that rides in a bucket's payload once it is small enough to.
+  breaker's blows and a charge break one (`Boulders::{strike, blast}`, Bond's and Kuznetsov's laws, decisions §846), and
+  one no longer than a third of the lip rides in the bucket with the soil (`Boulders::ride`, decisions §847).
 - **Root plates.** A tree's stem, wood strength and breaking are `world-buildings-vegetation.md`'s. Terrain supplies its
   anchorage: the root plate's soil mass and the soil's resistance to overturning, from published tree-pulling tests
   (for example Coutts, "Components of tree stability in Sitka spruce on peaty gley soil", *Forestry* 59(2), 1986;

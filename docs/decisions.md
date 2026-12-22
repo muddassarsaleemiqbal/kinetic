@@ -26549,3 +26549,22 @@ A stone dug up stayed whole whatever struck it, so one too big for the bucket co
 - **A charge** (`Boulders::blast`) leaves pieces of Kuznetsov's mean size (1973; Cunningham 1983, the Kuz-Ram model) with its factor for hard rock of few fissures: a tenth of a kilogram of TNT leaves a cubic metre in pieces of 56 cm. The stone is halved until its pieces are that size, so all come out near the mean: the model's spread is for a bench of many holes, and one block's is not published. How far they fly is not modelled.
 - Nothing breaks smaller than 0.1 m, which is gravel. Each piece is a body of its own that weighs what it did, goes on as that part of the stone went, and stands on the ground and is shoved as whole stones are.
 
+## 847. Small stones ride in the bucket with the soil (`terrain.md` §3.9) (2026-12-22)
+
+Every stone dug up stayed a body, so a digging bucket, a solid box to the solver, could shove a stone the size of a loaf and never lift it.
+
+- A stone whose longest side is no more than a third of the lip goes in once the lip has run under its middle, forward and face up, and the bucket has room (`Boulders::ride`). A third is the trade's own rule for choosing a bucket (an estimate from practice: some three times as wide as the largest stone to dig); a longer one is met as before.
+- In the bucket it is part of the load (`Load::stones`): its 2,650 kg/m³ on the payload, its bulk taking the room of soil. Kept as a body on the bucket's floor it would have needed the bucket hollow, and a few dozen stones jostling in every load, for the same weight in the same place.
+- It lies on the soil that was in before it, so it goes over the lip when that much is left, or, alone, when the floor tips past rock's friction on steel (0.6). It is a body again just past the lip, at the lip's speed, and falls into the pile or the truck.
+
+## 848. A crawler's shoes lose their bars to grit (`tracks.md` §4.2) (2026-12-22)
+
+A track pulled for good on the bars it was built with. They are now ground down (`GroundTrack::wearing`, `kn_track::shoe::Grousers`) by Rabinowicz's abrasion, the law of our digging teeth: the ground's load on every station times what its shoes slipped, by the soil's grit (`kn_terrain_soil::grit`, moved there from the teeth), over the tips of all the shoes on the chain, since each takes its turn on the ground. Lower bars shear less soil beside them and stand less deep in it. The coefficient is the caller's; with a tooth's 2e-3 a track that slips 3 % loses 1.5 µm a kilometre on gravel, far less than fleets report, because the scuff of a shoe as it seats and lifts, and turning on hard ground, are what wear them in practice, and only the second is in the law. **Not taken:** idlers' and rollers' treads, whose wear changes nothing we compute, and a flat on a seized roller, whose drag we have (§650).
+
+## 849. Grease in a curve travels from flange to rail to flange (`rail.md` §3.1) (2026-12-22)
+
+A flange was dry or lubricated by its caller's word, the same everywhere. An edge that keeps its heads now keeps the grease on each rail's gauge face too, a `Lubricator` by the track pumps some on for each axle, and a flange that rubs there takes part of it along.
+
+- **How it spreads:** two films that meet in a rolling contact leave it split in half between the two surfaces, the even split between equal rollers. So a wheel comes toward the rail it runs along and the rail toward the wheel, by their lengths (a wheel's 2.9 m round, the rail's 2 m cell), and nothing is made or lost but a hundredth a pass, squeezed out and burnt (a choice: a greased curve then stays so for some hundred axles). How far grease carries down the line is then an outcome.
+- **What it does:** the flange slides at the lubricated face's 0.12 on what is covered by either film and at 0.35 on the rest (`Adhesion::greased`), which lowers the drag of a sharp curve and raises Nadal's limit there.
+

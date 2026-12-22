@@ -298,6 +298,10 @@ impl Machine for Excavator {
         soil
     }
 
+    fn bucket(&mut self) -> Option<&mut Bucket> {
+        Some(&mut self.bucket)
+    }
+
     fn describe(&self) -> String {
         let load = self.bucket.load().soil().mass().value();
         format!("pass {} leg {} load {load:.0} kg {}", self.pass, self.leg, self.carrier.describe())

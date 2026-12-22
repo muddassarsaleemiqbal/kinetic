@@ -168,6 +168,7 @@ Per-segment rail-head surface condition (updated by weather & seasonal leaf-fall
 - **As built** (`decisions.md` §649): `Network::keep_heads` keeps water, leaves and sand every 2 m of an edge,
   `Wheelset::wear_track` scrubs them and `Sander` sands. `kn_couple_weather::Rails` (§754) wets them with rain, dew,
   frost and snow from a rail's own heat balance, and drops leaves on them from the woods beside the line in autumn.
+  A `Lubricator` greases the gauge face and the flanges carry the grease on (decisions §849).
 
 ### 3.2 Wheel flats from locked slides
 

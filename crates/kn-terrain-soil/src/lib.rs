@@ -12,6 +12,7 @@
 //! Every pressure, length, angle and density the laws take or give is typed.
 
 mod bearing;
+mod grit;
 mod ledger;
 mod shear;
 mod sinkage;
@@ -20,6 +21,7 @@ mod stability;
 mod state;
 
 pub use bearing::{Factors, Footing, Shape, capacity, factors, local_shear};
+pub use grit::grit;
 pub use ledger::{Ledger, TICK, ticks_in};
 pub use shear::{brittle, ductile, strength};
 pub use sinkage::{Bekker, REFERENCE_WIDTH, Reload, Rut, compaction_resistance};
