@@ -2,8 +2,11 @@
 //! shell in 24 watertight compartments, four shafted screws, two bow thrusters holding its heading, and 256 panels of
 //! superstructure in the wind. Two seconds in, two bow compartments are holed; at three, the weld line under the
 //! superstructure breaks, the parts are split into groups again (the re-split hitch is what is timed), the hull keeps
-//! its own parts' mass (its body's origin staying where the whole ship's centre of mass was) and the superstructure
+//! its own parts' mass about their own centre (`World::reshape`: its body's axes stay where they were) and the superstructure
 //! rides on the deck on a body of its own, which floats if it goes over the side.
+//!
+//! Two [`Rudders`] stand in the inner screws' wash and steer it, four [`Crane`]s work containers on its deck, and its [`Plant`], which its
+//! owner keeps beside it, gives the cranes and the bilge pumps their power.
 //!
 //! The ship is a generic box with a tapered bow and lattices of parts, not a built vessel (R1): the scene times the
 //! water's and the welds' models on the design's counts.
@@ -11,20 +14,29 @@
 use std::time::Instant;
 
 use kn_aero_surface::Shape as AeroShape;
-use kn_couple_air_water::{Hold, HullBody, Swell};
+use kn_couple_air_water::{Hold, HullBody, Jet, Swell};
 use kn_flood::{Compartment, Flooding, Opening, Room};
-use kn_hydro::{BSeries, Immersion};
-use kn_math::{DQuat, DVec3, det};
-use kn_physics::{BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
+use kn_geom::{Part, Parts};
+use kn_hydro::{BSeries, Immersion, propeller::slipstream};
+use kn_math::{DMat3, DQuat, DVec3, det};
+use kn_physics::{Assembly, BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
     CubicMeters, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond,
-    MetersPerSecondSquared, Pascals, RadiansPerSecond, Seconds,
+    MetersPerSecondSquared, Newtons, Pascals, RadiansPerSecond, Seconds,
 };
 
 use super::aero::{blow, superstructure};
 use super::boat::{GRAVITY, SEA, water};
 use super::shell::{compartments_at, shell, shell_cut};
 use super::weldment::{Group, Weldment};
+
+mod crane;
+mod plant;
+mod steering;
+
+pub use crane::Crane;
+pub use plant::Plant;
+pub use steering::Rudders;
 
 /// The hull's box: length (x), height (y) and beam (z), m.
 pub const SIZE: DVec3 = DVec3::new(120.0, 12.0, 20.0);
@@ -53,6 +65,11 @@ const THRUSTER: (BSeries, f64, DVec3) = (
 /// The heading hold's gains: thruster rev/s per radian off course, and per radian a second of swing.
 const HOLD: [f64; 2] = [80.0, 400.0];
 
+/// The deck cranes' feet along the ship, m from amidships, and what each is into its minute's work, s.
+const CRANES: [(f64, f64); 4] = [(44.0, 0.0), (22.0, 15.0), (0.0, 30.0), (-22.0, 45.0)];
+/// Where the bilge pumps' hoses go out through the hull's side, m aft of amidships and over its middle.
+const OUTLETS: [f64; 2] = [30.0, 5.0];
+
 /// The superstructure after it has broken away: a floating box on its own body.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Wreck {
@@ -71,6 +88,10 @@ pub struct Ship {
     hold: Hold,
     aero: AeroShape,
     wreck: Option<Wreck>,
+    /// Its rudders.
+    pub rudders: Rudders,
+    /// Its deck cranes.
+    pub cranes: Vec<Crane>,
     heading: f64,
     /// The four screws' last summed thrust, N.
     pub thrust: f64,
@@ -91,9 +112,18 @@ impl Ship {
         let draft = whole.mass / (SEA * SIZE.x * SIZE.z);
         let rotation = DQuat::from_rotation_y(-heading);
         let position = at + DVec3::Y * (0.5 * SIZE.y - draft) + rotation * centre;
-        let collider = Shape::cuboid(DVec3::new(SIZE.x, 2.0 * (0.5 * SIZE.y - centre.y), SIZE.z));
-        let desc = BodyDesc::dynamic(collider, Material::STEEL, Pose::new(position, rotation)).with_mass(mass(&whole));
+        let desc = BodyDesc::dynamic(Shape::cuboid(SIZE), Material::STEEL, Pose::new(position, rotation))
+            .with_mass(mass(&whole));
         let body = world.add_body(&desc)?;
+        if let Some(made) = boxed(&whole, centre) {
+            world.reshape(body, &made);
+        }
+        let cranes = CRANES
+            .into_iter()
+            .filter_map(|(x, into)| Crane::stand(world, body, DVec3::new(x, 0.5 * SIZE.y, 0.0) - centre, into))
+            .collect();
+        let [_, port, starboard, _] =
+            SCREW.2.map(|z| screw_at(z) - centre - DVec3::X * (0.5 * SCREW.0.diameter.value()));
         let hull_shell = shell_cut(SIZE, CUTS, -centre);
         let rho_g = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(GRAVITY));
         let hull =
@@ -107,6 +137,8 @@ impl Ship {
             hold: Hold::new(rooms(centre)),
             aero: superstructure(house_centre - centre, house),
             wreck: None,
+            rudders: Rudders::new(body, [port, starboard]),
+            cranes,
             heading,
             thrust: 0.0,
             groups: groups.len(),
@@ -129,6 +161,22 @@ impl Ship {
     #[must_use]
     pub const fn groups(&self) -> usize {
         self.groups
+    }
+
+    /// The power plant a ship like this has, its pumps on this one's compartments. `None` if a set cannot be built.
+    #[must_use]
+    pub fn plant(&self) -> Option<Plant> {
+        let outlets = OUTLETS.map(|x| DVec3::new(-x, 0.4 * SIZE.y, 0.5 * SIZE.z) - self.centre);
+        Plant::new(&self.hold.flooding, outlets)
+    }
+
+    /// Works its cranes on `plant` and runs that, and its pumps on the ship's compartments, for the coming step of
+    /// 1/240 s with the sea at `sea` around it.
+    pub fn work(&mut self, world: &mut World, plant: &mut Plant, sea: Meters) {
+        let Some(pose) = world.pose(self.body()) else { return };
+        let (powered, dt) = (plant.powered(), world.settings().step.value());
+        let cranes: f64 = self.cranes.iter_mut().map(|c| c.work(world, powered, dt)).sum();
+        plant.run(&mut self.hold.flooding, (pose.position, pose.rotation), sea, cranes);
     }
 
     /// Opens the holes in the two bow compartments.
@@ -163,8 +211,8 @@ impl Ship {
                         .dragged(water().viscosity);
                     self.wreck = Some(Wreck { hull, aero: superstructure(DVec3::ZERO, size) });
                 }
-            } else {
-                let _ = world.set_mass(self.body(), mass(g));
+            } else if let Some(made) = boxed(g, self.centre) {
+                let _ = world.reshape(self.body(), &made);
             }
         }
         self.aero = AeroShape::default();
@@ -190,14 +238,17 @@ impl Ship {
         let along = v.dot(ahead);
         let (screw, revs, across) = SCREW;
         self.thrust = 0.0;
-        for z in across {
-            let at = DVec3::new(-0.5 * SIZE.x, -0.5 * SIZE.y - 0.3 * screw.diameter.value(), z) - self.centre;
-            let thrust =
-                push(world, self.body(), (screw, revs), (pose.position + pose.rotation * at, ahead, along), surface);
+        // A screw's wash runs aft from it, faster than the water it works in.
+        let wash = across.map(|z| {
+            let at = pose.position + pose.rotation * (screw_at(z) - self.centre);
+            let thrust = push(world, self.body(), (screw, revs), (at, ahead, along), surface);
             self.thrust += thrust;
-        }
+            let jet = slipstream(Newtons::new(thrust), MetersPerSecond::new(along), screw.diameter, density);
+            Jet { start: at, axis: -ahead, radius: jet.radius.value(), gain: jet.speed.value() - det::max(along, 0.0) }
+        });
         let course = det::atan2(ahead.z, ahead.x);
         let off = det::atan2(det::sin(course - self.heading), det::cos(course - self.heading));
+        self.rudders.steer(world, (off, w.y), (swell.orbit, &wash), dt.value());
         let command = -(HOLD[0] * off - HOLD[1] * w.y);
         let (thruster, top, place) = THRUSTER;
         let side = pose.rotation * DVec3::Z * command.signum();
@@ -238,6 +289,22 @@ fn push(
     let thrust = loads.thrust.value();
     world.apply_force(body, along * thrust, place);
     thrust
+}
+
+/// Where a main screw stands, `z` across the beam, in the box's frame.
+fn screw_at(z: f64) -> DVec3 {
+    DVec3::new(-0.5 * SIZE.x, -0.5 * SIZE.y - 0.3 * SCREW.0.diameter.value(), z)
+}
+
+/// The hull's box weighing what `group`'s parts do about their own centre, in the axes of a body whose origin is at `origin` in the box's
+/// frame.
+fn boxed(group: &Group, origin: DVec3) -> Option<Assembly> {
+    Some(Assembly {
+        parts: Parts::new(vec![Part::new(Shape::cuboid(SIZE), -origin)])?,
+        mass: Kilograms::new(group.mass),
+        centre: group.centre - origin,
+        inertia: DMat3::from_diagonal(DVec3::from_array(group.inertia)),
+    })
 }
 
 /// A group's mass properties.
@@ -295,3 +362,6 @@ fn rooms(centre: DVec3) -> Flooding {
         .to_vec();
     Flooding::new(rooms, openings)
 }
+
+#[cfg(test)]
+mod tests;

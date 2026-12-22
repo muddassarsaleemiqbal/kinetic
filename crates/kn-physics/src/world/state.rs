@@ -36,7 +36,7 @@ impl core::fmt::Debug for JointId {
 }
 
 /// A rope in a [`World`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct RopeId(pub(crate) usize);
 
 /// A ratio coupling (gears, belt, chain, rack, differential) in a [`World`].

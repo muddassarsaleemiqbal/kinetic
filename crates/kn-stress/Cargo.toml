@@ -37,6 +37,7 @@ kn-electric-machine.workspace = true
 kn-engine.workspace = true
 kn-fatigue.workspace = true
 kn-flood.workspace = true
+kn-geom.workspace = true
 kn-hydro.workspace = true
 kn-net-core.workspace = true
 kn-net-dc.workspace = true

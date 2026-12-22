@@ -23233,3 +23233,25 @@ Left: no scene's machine carries an aftertreatment line yet; the late fuel is no
 - **A hatch lying flat** (`Opening::facing`) takes shallow water over its whole rim and deeper water as an orifice, changing where the two
   laws give the same flow, `1.5 A / P`, as a street's grate is rated (HEC-22). Between flat and upright the rim opens with the square
   of the lean, a choice. `Frame::facing` says how a frame lies, and a torn sheet's comes from its own triangles.
+
+## 632. The 100,000-part ship steers, works its cranes and runs its pumps on its own power (2026-12-22, `air-water.md` §5.1, AW2, plan 1.24)
+
+What §386 left out of AW2 is built.
+
+- **Rudders:** two 4.9 m² blades (DNV's least area for a ship this size) behind the inner screws, in their wash, on a steering gear at SOLAS's
+  least speed and a proportional and derivative helm. Before way is on, the wash alone turns the ship. At 0.2 rad their side force is 166 kN
+  against 190 by hand for blades wholly in the wash.
+- **Four deck cranes** of bodies, hinges and a wire rope each: tower, boom, winch and a 20 t container, slewing, luffing and hoisting on a minute's
+  cycle while the ship rolls. The rope is the world's, so its load swings, and its tension stays a one-sided row beside a 12,000 t hull. Their
+  masses, speeds and torques are estimates.
+- **Two 250 kVA sets** (`specs::Genset::TwoFifty`) are MECH-06's 100 kVA one made larger by similarity (Heywood §2.13), as the dozer's engine was: six
+  cylinders for four, each 1.67 times as large, the same per-unit alternator. It takes ISO 8528-5's block loads as the small one does: a 60 %
+  step dips the frequency 4.6 %. The gensets' farm (`machines::farm`) now takes the size of its sets, so the ship runs the same code as bench 2.
+- **Load let go:** all the ship's load at once on cold sets pulled them down to 10 Hz and held them there, as a real overload would. The plant drops
+  everything under 80 % voltage or 45 Hz and lets it back on by a tenth a second, up to what the sets still on the bus are rated for. With one set out of
+  fuel the pumps carry on and the cranes stay on their brakes.
+- **Two bilge pumps** at SOLAS's least bilge main, 100 m³ an hour each, on 15 kW motors, drawing from whichever rooms are wettest. Two 0.8 m holes
+  bring in a hundred times that, which is right: bilge pumps do not save a holed ship, bulkheads do. `BilgePump` is now a battery motor on a `SumpPump`, which
+  takes any motor's torque.
+- **The hull's centre of mass** moves when the superstructure goes: `World::reshape` keeps the body's axes and shifts its mass, so nothing fixed to the hull
+  moves. Its collider is also the hull's own box now; it was centred on the centre of mass.

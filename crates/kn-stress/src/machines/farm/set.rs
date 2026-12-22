@@ -9,7 +9,7 @@ use kn_net::ac::Breaker;
 use kn_net::{Domain, Handle, Network, Node};
 use kn_units::{Amps, Radians, RadiansPerSecond, Seconds};
 
-use crate::machines::specs::{GENSET_INERTIA, OMEGA_50, SET_SPEED, alternator, genset_engine, regulator};
+use crate::machines::specs::{Genset, OMEGA_50, SET_SPEED, regulator};
 
 /// The balance's window, s.
 const WINDOW: f64 = 1.0;
@@ -48,6 +48,7 @@ pub struct SetReading {
 /// One genset on a farm.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Set {
+    make: Genset,
     pub(super) engine: Engine,
     pub(super) machine: SyncMachine,
     pub(super) avr: Avr,
@@ -71,10 +72,16 @@ pub struct Set {
 }
 
 impl Set {
-    /// A set at `rpm` on `bus` through its own breaker, its governor's droop `droop`; `None` if its engine cannot be
+    /// A `make` of set at `rpm` on `bus` through its own breaker, its governor's droop `droop`; `None` if its engine cannot be
     /// built.
-    pub(crate) fn new(net: &mut Network<Complex>, bus: [Node; 3], rpm: f64, droop: f64, closed: bool) -> Option<Self> {
-        let mut spec = genset_engine(droop)?;
+    pub(crate) fn new(
+        net: &mut Network<Complex>,
+        make: Genset,
+        bus: [Node; 3],
+        (rpm, droop): (f64, f64),
+        closed: bool,
+    ) -> Option<Self> {
+        let mut spec = make.engine(droop)?;
         let omega = rpm * core::f64::consts::PI / 30.0;
         if let Some(g) = spec.governor.as_mut() {
             g.setpoint = omega;
@@ -82,11 +89,12 @@ impl Set {
         let engine = Engine::new(spec, 0.0, 101_325.0, 298.15, 363.15).ok()?;
         let own: [Node; 3] = core::array::from_fn(|_| net.node(Domain::Electric));
         let link = GeneratorLink::new(net, [own[0], own[1], own[2], Node::REFERENCE]);
-        // A 250 A moulded-case breaker (the set's 144 A rated current, one size up), its instantaneous release at 10 In.
+        // A moulded-case breaker one size over the set's rated current, its instantaneous release at 10 In.
+        let rated = make.breaker();
         let mut breaker = Breaker::moulded_case(
             [own[0], own[1], own[2], bus[0], bus[1], bus[2]],
-            Amps::new(250.0),
-            Amps::new(2500.0),
+            rated,
+            Amps::new(10.0 * rated.value()),
         );
         if !closed {
             breaker.open();
@@ -94,8 +102,9 @@ impl Set {
         let breaker = net.add(breaker);
         let books = engine.books;
         Some(Self {
+            make,
             engine,
-            machine: SyncMachine::new(alternator(), 1.0),
+            machine: SyncMachine::new(make.alternator(), 1.0),
             avr: Avr::new(regulator(0.0), 1.0),
             link,
             breaker,
@@ -155,7 +164,7 @@ impl Set {
         let out = self.engine.step(&Inputs { fuel_on: self.fuelled, ..Inputs::warm(self.theta, self.omega, dt, 0.0) });
         self.engine_meter.record(&out, rate, h);
         let drive = self.machine.drive();
-        let j = GENSET_INERTIA;
+        let j = self.make.inertia();
         let w = (j * self.omega + dt * (out.torque + drive.torque.value()))
             / (j + dt * (out.damping + drive.damping.value()));
         self.omega = if w.is_finite() { w.max(0.0) } else { 0.0 };

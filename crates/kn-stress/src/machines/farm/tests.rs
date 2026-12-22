@@ -4,8 +4,8 @@ use super::*;
 
 /// One set takes a block load from no load to `to` at 5 s; returns the frequency's dip (%), its recovery into ±2 %
 /// (s), the voltage's dip (per unit) and the last reading.
-fn block(to: f64) -> (f64, f64, f64, FarmReading) {
-    let mut farm = Farm::single().unwrap();
+fn block(make: Genset, to: f64) -> (f64, f64, f64, FarmReading) {
+    let mut farm = Farm::build(make, (&[1500.0], 0.0), 1, 1).unwrap();
     farm.run(5.0);
     farm.set_load(to);
     let (mut dip, mut vdip, mut outside) = (0.0_f64, 0.0_f64, 5.0);
@@ -24,13 +24,14 @@ fn block(to: f64) -> (f64, f64, f64, FarmReading) {
 /// MECH-06 through the coupling: the isochronous set with its real alternator and AVR on `kn-net-ac` takes 0 → 40 %
 /// and 0 → 60 % blocks (0.8 PF) inside ISO 8528-5's G2 (frequency dip within 10 %, back inside ±2 % within 5 s; the
 /// stand-in load's figures were −4.4 % / 0.22 s and −7.7 % / 0.75 s, §244), settles inside ±1.5 %, and its AVR brings
-/// the voltage back within 1 %.
+/// the voltage back within 1 %. So does a ship's, two and a half times as large by similarity.
 #[test]
 fn mech06_block_loads_through_the_alternator_stay_inside_g2() {
-    for to in [0.4, 0.6] {
-        let (dip, recovery, vdip, last) = block(to);
+    for (make, to) in [(Genset::Hundred, 0.4), (Genset::Hundred, 0.6), (Genset::TwoFifty, 0.4), (Genset::TwoFifty, 0.6)]
+    {
+        let (dip, recovery, vdip, last) = block(make, to);
         println!(
-            "0 → {:.0} %: frequency {dip:.2} %, into ±2 % in {recovery:.2} s; voltage dip {:.1} %; at 15 s {:.3} Hz, {:.4} pu",
+            "{make:?} 0 → {:.0} %: frequency {dip:.2} %, into ±2 % in {recovery:.2} s; voltage dip {:.1} %; at 15 s {:.3} Hz, {:.4} pu",
             100.0 * to,
             100.0 * vdip,
             last.hertz,

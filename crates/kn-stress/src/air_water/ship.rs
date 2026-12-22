@@ -12,7 +12,7 @@ use kn_units::Meters;
 
 use super::crew::{Count, Crew, Scene, Sea, Step};
 use super::scene::FleetSplit;
-use super::vessel::{SIZE, Ship};
+use super::vessel::{Plant, SIZE, Ship};
 use crate::hash::Hasher;
 use crate::save::part;
 
@@ -24,6 +24,7 @@ const EVENTS: [u64; 2] = [480, 720];
 /// Ships in a shared world, holed and broken on cue.
 pub struct Ships {
     ships: Vec<Ship>,
+    plants: Vec<Plant>,
 }
 
 /// AW2 at `scale`: `scale` ships abreast in the storm.
@@ -39,16 +40,23 @@ impl Ships {
     /// `count` ships abreast from `origin`, heading along x.
     #[must_use]
     pub fn launch(world: &mut World, count: u32, origin: DVec3) -> Self {
-        let ships = (0..count)
+        let ships: Vec<Ship> = (0..count)
             .filter_map(|i| Ship::launch(world, origin + DVec3::new(0.0, 0.0, SPACING * f64::from(i)), 0.0).ok())
             .collect();
-        Self { ships }
+        let plants = ships.iter().filter_map(Ship::plant).collect();
+        Self { ships, plants }
     }
 
     /// The ships.
     #[must_use]
     pub fn ships(&self) -> &[Ship] {
         &self.ships
+    }
+
+    /// Their power plants.
+    #[must_use]
+    pub fn plants(&self) -> &[Plant] {
+        &self.plants
     }
 }
 
@@ -68,10 +76,11 @@ impl Crew for Ships {
         let dt = world.settings().step;
         let (frame, k, wind) = (sea.frame(), sea.wavenumber(), sea.wind());
         let surface = |p: DVec3| Meters::new(frame.surface(p.x, p.z).height);
-        for ship in &mut self.ships {
+        for (ship, plant) in self.ships.iter_mut().zip(&mut self.plants) {
             let centre = world.pose(ship.body()).map_or(DVec3::ZERO, |p| p.position);
             let here = frame.surface(centre.x, centre.z);
             let swell = Swell { lift: here.lift, wavenumber: k, orbit: here.velocity, ..Swell::CALM };
+            ship.work(world, plant, Meters::new(here.height));
             ship.load(world, &surface, (swell, wind), dt);
         }
         split.water = started.elapsed().as_secs_f64() * 1e3;
@@ -82,15 +91,28 @@ impl Crew for Ships {
         for ship in &self.ships {
             h.f64(ship.flooded());
             h.u64(u64::try_from(ship.groups()).unwrap_or(u64::MAX));
+            h.f64(ship.rudders.angle());
+        }
+        for plant in &self.plants {
+            h.f64(plant.bus().hertz);
+            h.f64(plant.pumped());
         }
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
-        part::write(&self.ships, "the ships")
+        let plants = self.plants.iter().map(Plant::save).collect::<Result<Vec<_>, _>>()?;
+        part::write(&(&self.ships, plants), "the ships")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        part::over(bytes, &mut self.ships, "the ships")
+        let (ships, plants): (Vec<Ship>, Vec<Vec<u8>>) = part::read(bytes, "the ships")?;
+        part::same("the ships", ships.len(), self.ships.len())?;
+        part::same("their plants", plants.len(), self.plants.len())?;
+        for (plant, saved) in self.plants.iter_mut().zip(&plants) {
+            plant.load(saved)?;
+        }
+        self.ships = ships;
+        Ok(())
     }
 
     fn count(&self, world: &World, out: &mut Count) {

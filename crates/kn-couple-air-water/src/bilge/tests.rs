@@ -10,7 +10,7 @@ use kn_units::{
     MetersPerSecondSquared, Ohms, RadiansPerSecond, Seconds, VoltSecondsPerRadian,
 };
 
-use super::{BilgePump, Place, Rating};
+use super::{BilgePump, Impeller, Place, Rating};
 
 const POSE: (DVec3, DQuat) = (DVec3::ZERO, DQuat::IDENTITY);
 const DT: Seconds = Seconds::new(1.0 / 60.0);
@@ -19,14 +19,16 @@ const DT: Seconds = Seconds::new(1.0 / 60.0);
 /// 70.5 A of a 0.036 V·s/rad motor, which wants `10.8 + 1.4` V: what a charged battery holds at that current.
 fn rating() -> Rating {
     Rating {
-        speed: RadiansPerSecond::new(300.0),
-        flow: CubicMetersPerSecond::new(1.0 / 60.0),
-        head: Meters::new(2.5),
-        efficiency: 0.55,
-        hose: Meters::new(0.5),
+        impeller: Impeller {
+            speed: RadiansPerSecond::new(300.0),
+            flow: CubicMetersPerSecond::new(1.0 / 60.0),
+            head: Meters::new(2.5),
+            efficiency: 0.55,
+            hose: Meters::new(0.5),
+            inertia: KilogramMetersSquared::new(1e-3),
+        },
         motor: VoltSecondsPerRadian::new(0.036),
         armature: (Ohms::new(0.02), Henries::new(1e-4)),
-        inertia: KilogramMetersSquared::new(1e-3),
         fuse: Amps::new(120.0),
     }
 }
@@ -66,7 +68,7 @@ impl Boat {
         for _ in 0..seconds * 60 {
             self.pump.ask(&mut self.net, &self.hold, POSE);
             self.net.step(DT).unwrap();
-            out += self.pump.pump(&self.net, &mut self.hold, POSE, around, DT).value();
+            out += self.pump.turn(&self.net, &mut self.hold, POSE, around, DT).value();
         }
         out
     }
@@ -78,12 +80,12 @@ impl Boat {
 fn it_empties_its_room_on_its_battery_and_stops() {
     let mut boat = Boat::new(4.0, 1.2, true);
     assert!(boat.run(10) > 0.1);
-    let (flow, current) = (boat.pump.flow().value(), boat.net.get(boat.battery).unwrap().current().value());
-    println!("{:.2} L/s, {current:.1} A, {:.0} rad/s", flow * 1e3, boat.pump.speed().value());
+    let (flow, current) = (boat.pump.pump.flow().value(), boat.net.get(boat.battery).unwrap().current().value());
+    println!("{:.2} L/s, {current:.1} A, {:.0} rad/s", flow * 1e3, boat.pump.pump.speed().value());
     assert!((flow * 60.0 - 1.0).abs() < 0.06 && (current / 70.5 - 1.0).abs() < 0.06, "{flow} m³/s, {current} A");
     let _ = boat.run(300);
     let left = boat.hold.water().value();
-    assert!((left - 0.2).abs() < 0.01 && boat.pump.speed().value() < 5.0, "{left} m³ left");
+    assert!((left - 0.2).abs() < 0.01 && boat.pump.pump.speed().value() < 5.0, "{left} m³ left");
     let drawn = 1.0 - boat.net.get(boat.battery).unwrap().state_of_charge();
     assert!((drawn * 200.0 * 3_600.0 / 70.5 / (3.8 * 60.0) - 1.0).abs() < 0.15, "{drawn} drawn");
 }

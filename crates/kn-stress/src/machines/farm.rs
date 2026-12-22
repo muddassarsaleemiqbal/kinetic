@@ -27,7 +27,7 @@ use kn_units::{Hertz, KilogramMetersSquared, Radians, RadiansPerSecond, Seconds,
 use set::NOMINAL;
 pub use set::{Set, SetReading};
 
-use crate::machines::specs::{GENSET_INERTIA, SET_SPEED, alternator};
+use crate::machines::specs::{Genset, SET_SPEED};
 use crate::save::part;
 
 const DT: f64 = 1.0 / 240.0;
@@ -62,6 +62,7 @@ pub struct FarmReading {
 
 /// A farm of gensets on one bus.
 pub struct Farm {
+    make: Genset,
     net: Network<Complex>,
     bus: [Node; 3],
     sets: Vec<Set>,
@@ -82,27 +83,33 @@ impl Farm {
     /// cannot be built.
     #[must_use]
     pub fn new(rpms: &[f64], droop: f64, closed: usize) -> Option<Self> {
-        Self::build(rpms, droop, closed, 1)
+        Self::build(Genset::Hundred, (rpms, droop), closed, 1)
     }
 
     /// `count` sets on 4 % droop, all on the bus, the load blocks each a tenth of the farm's rating: scene M3's.
     #[must_use]
     pub fn fleet(count: usize) -> Option<Self> {
+        Self::fleet_of(Genset::Hundred, count)
+    }
+
+    /// [`Self::fleet`] of another size of set.
+    #[must_use]
+    pub fn fleet_of(make: Genset, count: usize) -> Option<Self> {
         let rpms = vec![SET_SPEED * 30.0 / core::f64::consts::PI; count];
-        Self::build(&rpms, 0.04, count, count)
+        Self::build(make, (&rpms, 0.04), count, count)
     }
 
     /// The farm, its blocks each a tenth of `rated` sets' rating.
-    fn build(rpms: &[f64], droop: f64, closed: usize, rated: usize) -> Option<Self> {
+    fn build(make: Genset, (rpms, droop): (&[f64], f64), closed: usize, rated: usize) -> Option<Self> {
         let mut net = Network::<Complex>::default();
         net.set_frequency(RadiansPerSecond::new(NOMINAL));
         let bus: [Node; 3] = core::array::from_fn(|_| net.node(Domain::Electric));
         let mut sets = Vec::with_capacity(rpms.len());
         for (k, &rpm) in rpms.iter().enumerate() {
-            sets.push(Set::new(&mut net, bus, rpm, droop, k < closed)?);
+            sets.push(Set::new(&mut net, make, bus, (rpm, droop), k < closed)?);
         }
-        let phase = alternator().phase_voltage();
-        let block = Watts::new(0.8 * alternator().rating.value() * count(rated) / f64::from(10_u8) / 3.0);
+        let phase = make.alternator().phase_voltage();
+        let block = Watts::new(0.8 * make.alternator().rating.value() * count(rated) / f64::from(10_u8) / 3.0);
         let blocks = (0..BLOCKS)
             .map(|_| {
                 let mut load =
@@ -113,6 +120,7 @@ impl Farm {
             .collect();
         let reading = FarmReading { time: 0.0, hertz: 50.0, volts: 0.0, load: 0.0, scope: None };
         Some(Self {
+            make,
             net,
             bus,
             sets,
@@ -144,6 +152,12 @@ impl Farm {
     #[must_use]
     pub const fn dt() -> f64 {
         DT
+    }
+
+    /// Its network and its bus, for a load of the caller's own (a motor's motion is set before [`Self::step_with`], which hands back the
+    /// network to read its torque).
+    pub(crate) const fn wiring(&mut self) -> (&mut Network<Complex>, [Node; 3]) {
+        (&mut self.net, self.bus)
     }
 
     /// The sets.
@@ -235,6 +249,11 @@ impl Farm {
 
     /// One 240 Hz step.
     pub fn step(&mut self) {
+        self.step_with(|_| {});
+    }
+
+    /// [`Self::step`], `read` looking at the network once it is solved and before it is committed: what a motor on it gives its shaft.
+    pub(crate) fn step_with(&mut self, read: impl FnOnce(&Network<Complex>)) {
         let on: Vec<bool> = (0..self.sets.len()).map(|k| self.closed(k)).collect();
         let rotors: Vec<Rotor> = self
             .sets
@@ -242,8 +261,8 @@ impl Farm {
             .zip(&on)
             .filter(|(_, c)| **c)
             .map(|(s, _)| Rotor {
-                inertia: KilogramMetersSquared::new(GENSET_INERTIA),
-                poles: alternator().poles,
+                inertia: KilogramMetersSquared::new(self.make.inertia()),
+                poles: self.make.alternator().poles,
                 speed: RadiansPerSecond::new(s.omega),
             })
             .collect();
@@ -255,7 +274,10 @@ impl Farm {
             s.stamp(&mut self.net, f);
         }
         let solve = std::time::Instant::now();
-        let _ = self.net.step(Seconds::new(DT));
+        if self.net.solve(Seconds::new(DT)).is_ok() {
+            read(&self.net);
+            self.net.commit();
+        }
         self.solving += solve.elapsed().as_secs_f64();
         for (s, &f) in self.sets.iter_mut().zip(&frames) {
             s.advance(&self.net, f, DT);
@@ -279,7 +301,7 @@ impl Farm {
         self.reading = FarmReading {
             time: self.time,
             hertz: self.frame.1 / (2.0 * core::f64::consts::PI),
-            volts: v.abs() / alternator().phase_voltage(),
+            volts: v.abs() / self.make.alternator().phase_voltage(),
             load: self.load,
             scope,
         };
@@ -293,10 +315,10 @@ impl Farm {
         let bus = self.net.potential(a).abs();
         let set = self.sets.get_mut(k)?;
         let target = self.frame.1 + 2.0 * core::f64::consts::PI * SLIP;
-        let p = f64::from(alternator().poles) / 2.0;
+        let p = f64::from(self.make.alternator().poles) / 2.0;
         let trim = 0.5 * (target - set.electrical()) / p;
         set.set_setpoint(set.setpoint() + DT * trim);
-        set.set_voltage(bus / alternator().phase_voltage());
+        set.set_voltage(bus / self.make.alternator().phase_voltage());
         if bus > 0.0 && self.check.permits(&r) {
             if let Some(b) = self.net.get_mut(set.breaker) {
                 b.close();
@@ -309,7 +331,7 @@ impl Farm {
 
     /// The load-share line: each closed set's set speed moves toward the mean per-unit load and the bus toward 50 Hz.
     fn share(&mut self, on: &[bool]) {
-        let rated = 0.8 * alternator().rating.value();
+        let rated = 0.8 * self.make.alternator().rating.value();
         let closed: Vec<f64> =
             self.sets.iter().zip(on).filter(|(_, c)| **c).map(|(s, _)| s.reading().power / rated).collect();
         if closed.is_empty() {

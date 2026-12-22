@@ -8,7 +8,7 @@
 //! geometry, and so does what stills its roll: the water its own bottom and sides push aside
 //! ([`HullBody::dragged`]).
 
-use kn_couple_air_water::bilge::{BilgePump, Place, Rating};
+use kn_couple_air_water::bilge::{BilgePump, Impeller, Place, Rating};
 use kn_couple_air_water::{Hold, HullBody};
 use kn_flood::{Compartment, Flooding, Opening, Room};
 use kn_hydro::HydroMesh;
@@ -41,14 +41,16 @@ const STOWED: f64 = 1.0;
 const BREACH: f64 = 0.1;
 /// The bilge pump: 60 m³ an hour against 2.5 m of head, half a metre of it the hose's, off a 12 V motor taking 70 A.
 const PUMP: Rating = Rating {
-    speed: RadiansPerSecond::new(300.0),
-    flow: CubicMetersPerSecond::new(1.0 / 60.0),
-    head: Meters::new(2.5),
-    efficiency: 0.55,
-    hose: Meters::new(0.5),
+    impeller: Impeller {
+        speed: RadiansPerSecond::new(300.0),
+        flow: CubicMetersPerSecond::new(1.0 / 60.0),
+        head: Meters::new(2.5),
+        efficiency: 0.55,
+        hose: Meters::new(0.5),
+        inertia: KilogramMetersSquared::new(1e-3),
+    },
     motor: VoltSecondsPerRadian::new(0.036),
     armature: (Ohms::new(0.02), Henries::new(1e-4)),
-    inertia: KilogramMetersSquared::new(1e-3),
     fuse: Amps::new(120.0),
 };
 /// Its battery's charge, A·h, and internal resistance, Ω.
@@ -166,7 +168,7 @@ impl Barge {
             pump.ask(net, &self.hold.flooding, placed);
             if net.step(Seconds::new(dt)).is_ok() {
                 let around = (sea.0, MetersPerSecondSquared::new(GRAVITY), sea.1);
-                pump.pump(net, &mut self.hold.flooding, placed, around, Seconds::new(dt));
+                pump.turn(net, &mut self.hold.flooding, placed, around, Seconds::new(dt));
             }
         }
         let _ = self.hold.load(world, self.hull.body, sea, Seconds::new(dt));
@@ -176,7 +178,7 @@ impl Barge {
     #[must_use]
     pub fn bilge(&self) -> Option<(f64, f64)> {
         let bilge = self.bilge.as_ref()?;
-        Some((bilge.pump.flow().value(), bilge.net.get(bilge.battery)?.state_of_charge()))
+        Some((bilge.pump.pump.flow().value(), bilge.net.get(bilge.battery)?.state_of_charge()))
     }
 
     /// Opens its hatches.

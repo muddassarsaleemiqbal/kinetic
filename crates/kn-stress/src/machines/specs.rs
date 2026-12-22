@@ -93,28 +93,42 @@ pub fn four_five(governor: Option<Governor>) -> Option<EngineSpec> {
 #[must_use]
 pub fn ten_four(governor: Option<Governor>) -> Option<EngineSpec> {
     const LENGTH: f64 = 1.155;
-    let four = four_five(governor)?;
+    let cylinder = LENGTH * LENGTH * LENGTH;
+    let six = grown(four_five(governor)?, LENGTH, 6, 1.5 * LENGTH * LENGTH)?;
+    Some(EngineSpec {
+        pump: OilPump::sized(4.0e5, 1900.0 * PI / 30.0, 5.0e5),
+        injection: Injection { soc: six.injection.soc, ..Injection::common_rail(0.100e-3 * cylinder) },
+        ..six
+    })
+}
+
+/// A four like `four` made larger by similarity (Heywood, §2.13): every length `length` times the four's, with `cylinders`, and taking
+/// `air` times its air. Its oil pump, its injection and its governor stay the four's.
+fn grown(four: EngineSpec, length: f64, cylinders: usize, air: f64) -> Option<EngineSpec> {
+    let g = four.geometry;
     let geometry = Geometry::new(
-        Meters::new(0.108 * LENGTH),
-        Meters::new(0.123 * LENGTH),
-        Meters::new(0.203 * LENGTH),
-        17.0,
-        6,
-        Cycle::FourStroke,
+        Meters::new(g.bore * length),
+        Meters::new(g.stroke * length),
+        Meters::new(g.rod * length),
+        g.compression_ratio,
+        cylinders,
+        g.cycle,
     )
     .ok()?;
-    let cylinder = LENGTH * LENGTH * LENGTH;
-    let (all, air) = (1.5 * cylinder, 1.5 * LENGTH * LENGTH);
-    let wheel = 0.053 * libm::sqrt(air);
-    let turbo = four.air.turbo.map(|t| Turbo {
-        compressor: Compressor::typical(wheel),
-        turbine: Turbine {
-            diameter: t.turbine.diameter * libm::sqrt(air),
-            area: t.turbine.area * air,
-            wastegate: t.turbine.wastegate * air,
-            ..t.turbine
-        },
-        rotor: Rotor::scaled(wheel),
+    let cylinder = length * length * length;
+    let all = f64::from(u8::try_from(cylinders).ok()?) / f64::from(u8::try_from(g.cylinders).ok()?) * cylinder;
+    let turbo = four.air.turbo.map(|t| {
+        let wheel = t.compressor.diameter * libm::sqrt(air);
+        Turbo {
+            compressor: Compressor::typical(wheel),
+            turbine: Turbine {
+                diameter: t.turbine.diameter * libm::sqrt(air),
+                area: t.turbine.area * air,
+                wastegate: t.turbine.wastegate * air,
+                ..t.turbine
+            },
+            rotor: Rotor::scaled(wheel),
+        }
     });
     Some(EngineSpec {
         geometry,
@@ -128,11 +142,9 @@ pub fn ten_four(governor: Option<Governor>) -> Option<EngineSpec> {
             exhaust_volume: four.air.exhaust_volume * all,
             ..four.air
         },
-        pump: OilPump::sized(4.0e5, 1900.0 * PI / 30.0, 5.0e5),
         reciprocating: four.reciprocating * cylinder,
-        inertia: four.inertia * all * LENGTH * LENGTH,
+        inertia: four.inertia * all * length * length,
         leak: four.leak * air,
-        injection: Injection { soc: four.injection.soc, ..Injection::common_rail(0.100e-3 * cylinder) },
         ..four
     })
 }
@@ -210,6 +222,72 @@ pub const fn alternator() -> SyncParams {
         td0_2: Seconds::new(0.03),
         tq0_2: Seconds::new(0.05),
         damping: 2.0,
+    }
+}
+
+/// The sizes of generating set the benches have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Genset {
+    /// MECH-06's: 100 kVA.
+    Hundred,
+    /// A ship's: 250 kVA, MECH-06's made larger by similarity at the same speed: a 9.0 L six, 116 × 142 mm, taking 2.5 times the air and
+    /// the fuel, on an alternator with the same per-unit constants.
+    TwoFifty,
+}
+
+impl Genset {
+    /// How many of MECH-06's it is.
+    const fn size(self) -> f64 {
+        match self {
+            Self::Hundred => 1.0,
+            Self::TwoFifty => 2.5,
+        }
+    }
+
+    /// Its engine, its governor's droop `droop`. `None` if it cannot be built.
+    #[must_use]
+    pub fn engine(self, droop: f64) -> Option<EngineSpec> {
+        // Six cylinders for four, each `2.5 / 1.5` times as large.
+        const LENGTH: f64 = 1.185_631;
+        let four = genset_engine(droop)?;
+        if self == Self::Hundred {
+            return Some(four);
+        }
+        let (size, fuel) = (self.size(), 0.115e-3 * LENGTH * LENGTH * LENGTH);
+        let six = grown(four, LENGTH, 6, size)?;
+        Some(EngineSpec {
+            pump: OilPump::sized(4.0e5, SET_SPEED, 5.0e5),
+            inertia: self.inertia(),
+            injection: Injection {
+                soc: six.injection.soc,
+                smoke_lambda: six.injection.smoke_lambda,
+                ..Injection::common_rail(fuel)
+            },
+            governor: Some(Governor::placed(SET_SPEED, droop, self.inertia(), 650.0 * size, 10.0)),
+            ..six
+        })
+    }
+
+    /// Its alternator.
+    #[must_use]
+    pub const fn alternator(self) -> SyncParams {
+        let small = alternator();
+        SyncParams { rating: VoltAmperes::new(100e3 * self.size()), ..small }
+    }
+
+    /// Its turning parts' inertia, kg·m²: `H` = 0.30 s whatever its size.
+    #[must_use]
+    pub const fn inertia(self) -> f64 {
+        GENSET_INERTIA * self.size()
+    }
+
+    /// Its breaker's rated current, one size over its own (144 A, 361 A).
+    #[must_use]
+    pub const fn breaker(self) -> Amps {
+        match self {
+            Self::Hundred => Amps::new(250.0),
+            Self::TwoFifty => Amps::new(400.0),
+        }
     }
 }
 

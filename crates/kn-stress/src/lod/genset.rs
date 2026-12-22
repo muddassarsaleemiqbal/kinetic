@@ -13,7 +13,7 @@ use kn_net::{Handle, Network};
 use kn_units::{Radians, RadiansPerSecond};
 
 use crate::machines::farm::Set;
-use crate::machines::specs::{OMEGA_50, SET_SPEED, alternator};
+use crate::machines::specs::{self, OMEGA_50, SET_SPEED, alternator};
 
 /// What a set carries on the grid, a share of its rated 80 kW, and how fast its set speed and voltage move toward it
 /// (per second, per unit of the error; estimates).
@@ -51,7 +51,7 @@ impl Genset {
     ) -> Option<Self> {
         let [a, b, c, _] = bus;
         let rpm = SET_SPEED * 30.0 / core::f64::consts::PI;
-        let mut set = Set::new(net, [a, b, c], rpm, DROOP, false)?;
+        let mut set = Set::new(net, specs::Genset::Hundred, [a, b, c], (rpm, DROOP), false)?;
         set.turn(turned);
         Some(Self { set, street, ways, bus: a, live: None, joined: 0 })
     }

@@ -260,8 +260,9 @@ their neighbours, one rigid group on one 12,000 t body; a 512-triangle shell; 24
 20 m/s wind. At 2 s two bow compartments are holed (0.8 m each); at 3 s the weld line under the superstructure breaks
 and the groups are found again by union-find. Measured on the 4-thread container: 8.3 ms a frame of air and water at
 ×1 against 0.8 (about 4.5 ms of it the ocean's two bands), the re-split hitch 8.6 ms against 2, physics 0.7 ms; 37 ms at
-×8 (ratio 4.5); the hashes match on 1 and 10 threads. Not built yet: the rudders, the four deck cranes, the bilge pumps
-and gensets, and moving the hull body's centre of mass when the superstructure goes.
+×8 (ratio 4.5); the hashes match on 1 and 10 threads. Since 2026-12-22 (`decisions.md` §632) it also has its two rudders in the inner
+screws' wash, four deck cranes working 20 t containers on wire ropes, two 250 kVA sets on one bus feeding them and two bilge pumps, and a
+hull whose centre of mass moves when the superstructure goes.
 
 **As built (AW3, 2026-12-18, `decisions.md` §387).** Fifty generic helicopters, 40 m apart in rows of ten: a
 1,700 kg 8 × 2 × 2 m box fuselage with its panels in the wind, a three-blade 5 m articulated main rotor at 42 rad/s

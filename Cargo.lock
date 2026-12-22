@@ -4527,6 +4527,7 @@ dependencies = [
  "kn-fatigue",
  "kn-fire",
  "kn-flood",
+ "kn-geom",
  "kn-hydro",
  "kn-impact",
  "kn-implicit",
