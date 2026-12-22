@@ -59,6 +59,12 @@ impl WeatherWorld {
         })
     }
 
+    /// The sea's surface temperature at `time` (`Climate::sea`).
+    #[must_use]
+    pub fn sea(&self, time: Seconds) -> Kelvin {
+        Climate::default().sea(&self.driver.settings().calendar, time)
+    }
+
     /// The ground's temperature `depth` down at (`east`, `north`) at `time`: the season's wave in the climate's mean air,
     /// less the air's lapse to the ground's height.
     #[must_use]

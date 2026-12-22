@@ -24,6 +24,13 @@ const LAG_DAYS: f64 = 28.0;
 /// The hour of the warmest air, past local noon.
 const WARMEST_HOUR: f64 = 15.0;
 
+/// The sea's mixed layer, m deep over the year (C. de Boyer Montégut and others, *J. Geophys. Res.* 109, 2004: 20 m in a middle latitude's summer, past 100 m in its
+/// winter), its water's heat capacity, J/(m³·K), and how freely it gives its heat to air over it that is colder, W/(m²·K): R. L. Haney, "Surface
+/// thermal boundary condition for ocean circulation models", *J. Phys. Oceanogr.* 1, 1971.
+const MIXED: f64 = 50.0;
+const SEA_WATER: f64 = 1_025.0 * 3_990.0;
+const SEA_GIVES: f64 = 35.0;
+
 /// How far cloud cover C damps the day's swing: by 1 − 0.72 C.
 const CLOUD_DAMPING: f64 = 0.72;
 
@@ -120,6 +127,17 @@ impl Climate {
         let late = reach / (2.0 * core::f64::consts::PI) * calendar.year().value();
         let season = calendar.season(Seconds::new(time.value() - late));
         self.temperature(season * det::exp(-reach), continentality)
+    }
+
+    /// The sea's surface temperature at `time`: its mixed layer follows the coast's mean air as one well-stirred slab, `C dT/dt = λ (T_air − T)`, so its
+    /// year swings `1/√(1 + (ωτ)²)` as far and `atan(ωτ)/ω` later, warmest in mid September and coldest in mid March. It holds the day's sun
+    /// without showing it (`weather-radiation.md` §3.2). The year is the real one, as [`Self::ground`]'s is.
+    #[must_use]
+    pub fn sea(&self, calendar: &Calendar, time: Seconds) -> Kelvin {
+        let turns = 2.0 * core::f64::consts::PI / (YEAR_DAYS * DAY) * MIXED * SEA_WATER / SEA_GIVES;
+        let late = det::atan2(turns, 1.0) / (2.0 * core::f64::consts::PI) * calendar.year().value();
+        let season = calendar.season(Seconds::new(time.value() - late));
+        self.temperature(season / (1.0 + turns * turns).sqrt(), 0.0)
     }
 
     /// The daily swing about the mean at `hour` under `cloud` cover (0 to 1): warmest at 15:00, damped by cloud and

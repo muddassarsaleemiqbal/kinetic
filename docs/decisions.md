@@ -25357,3 +25357,9 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
 - `kn_net_heat::Outside` is a surface out of doors on a heat network: sunlight in, `ε σ T⁴` out, longwave in, and the wind's `h A`. It is solved with the network, not lagged a step behind.
 - `kn_couple_weather::Soaked` gives each panel its sunlight by the way it faces (`Plane::hdkr`), its share of sky and ground, and the wind past the machine as it drives. Glass passes light to what is behind it. WTH-10's roof settles at 68.48 °C by day and −4.36 °C by night through it.
 - Its panels do not shade each other, and the light bounced inside a cab is not followed: an estimate good to the glass's own share.
+
+## 723. The sea keeps its own temperature, and warm air over it makes fog (plan 1.32, `weather-radiation.md` §3.2, `weather-synoptic.md` §4)
+
+- `Climate::sea` is the mixed layer as one slab, 50 m deep, following the coast's mean air at Haney's 35 W/(m²·K): 14.7 °C in mid September and 6.3 °C in mid March. A step by step heat balance per cell gives the same year for a state to save, and its day's swing is a few hundredths of a kelvin.
+- Damp air over colder water is cooled half way to it, and the vapour it cannot then hold is fog, up to 0.3 g/m³ (Gultepe and others 2007). Winds over 10 m/s lift it, and it thins out 5 km ashore. Half way and 5 km are estimates.
+- **Left:** lakes as places on the weather's map, so ice on them too.

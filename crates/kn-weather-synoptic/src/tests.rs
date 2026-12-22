@@ -137,6 +137,16 @@ fn the_ground_keeps_the_season_late_and_dampened() {
 /// Queney's bell of a mountain, 500 m high and 10 km to half its height, in 10 m/s: the wind changes by N H a x / (x² + a²), most
 /// where x = ±a, by N H / 2 = 2.5 m/s, a quarter less up the windward side and a quarter more down the lee, and not at the crest.
 /// Over 400 km of ground, 2 % for its cut-off ends. In 2 m/s the air crosses only its top 200 m, and the change is a half.
+/// The sea's slab by hand: 50 m of 1,025 kg/m³ and 3,990 J/(kg·K) giving 35 W/(m²·K) lags by `τ` = 67.6 days, `ωτ` = 1.163, so the coast's 6.5 K swing
+/// comes to 4.24 K, 50 days late: 14.74 °C on 17 September, day 260.7 of the year.
+#[test]
+fn the_sea_keeps_the_summer_into_september() {
+    let (climate, calendar) = (Climate::default(), Calendar::default());
+    let at = |day: f64| climate.sea(&calendar, Seconds::new(day / 365.25 * calendar.year().value())).to_celsius();
+    assert!((at(260.7) - 14.74).abs() < 0.01 && (at(260.7 - 182.625) - 6.26).abs() < 0.01, "{}", at(260.7));
+    assert!(at(230.0) < at(260.7) && at(290.0) < at(260.7));
+}
+
 #[test]
 fn the_wind_comes_down_the_lee_faster() {
     let heights: Vec<Meters> = (0..401_u32)

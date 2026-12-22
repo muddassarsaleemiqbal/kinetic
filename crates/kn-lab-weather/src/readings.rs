@@ -153,6 +153,7 @@ fn sky(storm: &Storm) -> Vec<String> {
             light.sunlight.diffuse.value(),
             light.longwave.value(),
         ),
+        format!("the sea off the coast {:.1} °C", storm.weather().sea(storm.now()).to_celsius()),
     ];
     out.extend(storm.yard().into_iter().flat_map(kn_stress::weather::Yard::readings).map(|s| crate::yard::words(&s)));
     if let Some(yard) = storm.yard() {

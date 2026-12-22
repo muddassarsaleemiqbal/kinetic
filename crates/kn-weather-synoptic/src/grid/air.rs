@@ -19,6 +19,8 @@ use crate::wind::{Wind, geostrophic, gradient_wind, surface};
 
 /// Dry air's gas constant, J/(kg K).
 const DRY_GAS: f64 = 287.04;
+/// The gas constant of water vapour, J/(kg·K).
+const VAPOUR_GAS: f64 = 461.5;
 
 /// Relative humidity above which low cloud forms (Sundqvist, Berge and Kristjánsson 1989).
 const CLOUD_HUMIDITY: f64 = 0.8;
@@ -155,7 +157,9 @@ pub fn sample(
     let energy = 1_600.0 * weights.warm_sector * summer * daytime + 400.0 * weights.cold_rain;
     let rate = KilogramsPerSquareMeterSecond::new((total / 3_600.0 + lie.rain.value()).max(0.0));
     let kind = precipitation(rate, convective, energy, temperature, NOSE * weights.nose, humidity);
-    let visibility = seen(rate, kind, humidity, wind.speed().value());
+    let speed = wind.speed().value();
+    let drifted = sea_fog((temperature, dew_point), climate.sea(&settings.calendar, time), speed, ground.coast);
+    let visibility = seen(rate, kind, fog_water(humidity, speed).max(drifted));
     let gust = (wind.speed().value() / 25.0 + 0.5 * weights.cold_rain).clamp(0.0, 1.0);
     Sample {
         pressure,
@@ -198,13 +202,32 @@ fn fog_water(humidity: f64, wind: f64) -> f64 {
     2.0e-4 * wet * calm
 }
 
-/// How far one can see through clean air, what falls and fog.
-fn seen(rate: KilogramsPerSquareMeterSecond, kind: PrecipKind, humidity: f64, wind: f64) -> Meters {
+/// The most water a sea fog holds, kg/m³ (I. Gultepe and others, "Fog research: a review", *Pure Appl. Geophys.* 164, 2007: 0.02 to 0.3 g/m³), and how far
+/// inland the last of it reaches, m (an estimate: a haar lies over the shore's few kilometres).
+const SEA_FOG: f64 = 3.0e-4;
+const ASHORE: f64 = 5_000.0;
+
+/// Sea fog's water, kg/m³: air of `temperature` and `dew` drifted over a sea at `water` cools from under (G. I. Taylor, "The formation of fog and mist",
+/// *Q. J. R. Meteorol. Soc.* 43, 1917), taken half way to it, and what vapour it can then not hold hangs in it. A wind over 10 m/s begins to lift it off as low
+/// cloud, and by 15 has; `coast` inland it thins to nothing.
+pub(super) fn sea_fog((temperature, dew): (Kelvin, Kelvin), water: Kelvin, wind: f64, coast: Meters) -> f64 {
+    if water.value() >= dew.value() {
+        return 0.0;
+    }
+    let cooled = 0.5 * (temperature.value() + water.value());
+    let Some(cooled) = Kelvin::new(cooled) else { return 0.0 };
+    let over = (saturation(dew).value() - saturation(cooled).value()).max(0.0) / (VAPOUR_GAS * cooled.value());
+    let stays = ((15.0 - wind) / 5.0).clamp(0.0, 1.0) * (1.0 - coast.value() / ASHORE).clamp(0.0, 1.0);
+    over.min(SEA_FOG) * stays
+}
+
+/// How far one can see through clean air, what falls and fog of `mist` water, kg/m³.
+fn seen(rate: KilogramsPerSquareMeterSecond, kind: PrecipKind, mist: f64) -> Meters {
     let falling = match kind {
         PrecipKind::None => 0.0,
         PrecipKind::DrySnow | PrecipKind::WetSnow => snow(rate).value(),
         _ => rain(rate).value(),
     };
-    let mist = fog(KilogramsPerCubicMeter::new(fog_water(humidity, wind))).value();
+    let mist = fog(KilogramsPerCubicMeter::new(mist)).value();
     range(CLEAN_AIR + kn_units::PerMeter::new(falling + mist))
 }

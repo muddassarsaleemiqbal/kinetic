@@ -1,6 +1,6 @@
 //! The grid: winds round a lone low and WTH-06's bit-identical grid over threads and skips.
 
-use kn_units::{Meters, MetersPerSecond, Pascals, Seconds};
+use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, Seconds};
 
 use crate::driver::{PressureSystem, Settings, SynopticDriver};
 use crate::grid::{Grid, Ground, Lie, sample};
@@ -54,4 +54,20 @@ fn wth_06_grid_is_bit_identical() {
     assert_eq!(one.digest(), ten.digest());
     let middle = one.at(Meters::new(64_000.0), Meters::new(64_000.0)).unwrap();
     assert!(middle.pressure.value() > 92_000.0 && middle.visibility.value() > 0.0, "{middle:?}");
+}
+
+/// Air at 15 °C with a 14.6 °C dew point over a 14 °C sea is taken to 14.5 °C, where it holds 1,650 of its 1,661 Pa of vapour: 10.7 Pa over at 461.5 J/(kg·K) is
+/// 0.081 g/m³ of fog. Half of it is gone in a 12.5 m/s wind, half again 2.5 km ashore, and there is none over a sea warmer than the dew point.
+#[test]
+fn sea_fog_hangs_in_air_cooled_over_the_water() {
+    let at = |t: f64| Kelvin::from_celsius(t).unwrap();
+    let fog = |water: f64, wind: f64, coast: f64| {
+        1e3 * super::air::sea_fog((at(15.0), at(14.6)), at(water), wind, Meters::new(coast))
+    };
+    let hand = fog(14.0, 5.0, 0.0);
+    assert!((hand - 0.081).abs() < 0.002, "{hand} g/m³");
+    assert!(
+        (fog(14.0, 12.5, 0.0) - 0.5 * hand).abs() < 1e-12 && (fog(14.0, 12.5, 2_500.0) - 0.25 * hand).abs() < 1e-12
+    );
+    assert!(fog(14.7, 5.0, 0.0) == 0.0);
 }
