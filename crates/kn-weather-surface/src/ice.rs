@@ -28,9 +28,6 @@ const PER_PERCENT: f64 = 0.66;
 /// The deepest the salt lowers the freezing point, K (`weather-precip.md` §2.4).
 const DEEPEST: f64 = 10.0;
 
-/// Passes of freezing, each at the brine's new freezing point.
-const PASSES: usize = 6;
-
 impl Film {
     /// The film's freezing point: 0 °C less 0.66 K per percent of salt in its water, at most 10 K less.
     #[must_use]
@@ -41,27 +38,38 @@ impl Film {
         kelvin(FREEZING - (PER_PERCENT * percent).min(DEEPEST))
     }
 
-    /// Freezes water or melts ice on a surface at `skin` holding `storage` of heat per kelvin, as far as the skin's
-    /// heat past the freezing point allows; returns the skin's temperature after the latent heat.
+    /// Freezes water or melts ice on a surface at `skin` holding `storage` of heat per kelvin, until what is left liquid stands
+    /// at its own freezing point or nothing is left to change; returns the skin's temperature after the latent heat.
     pub fn settle(&mut self, skin: Kelvin, storage: JoulesPerSquareMeterKelvin) -> Kelvin {
         let storage = storage.value().max(1.0);
-        let mut temperature = skin.value();
-        for _ in 0..PASSES {
-            let point = self.freezing_point().value();
-            let (water, ice) = (self.water.value(), self.ice.value());
-            let change = if temperature < point {
-                ((point - temperature) * storage / FUSION).min(water)
-            } else {
-                -((temperature - point) * storage / FUSION).min(ice)
-            };
-            if change == 0.0 {
-                break;
-            }
-            self.water = KilogramsPerSquareMeter::new(water - change);
-            self.ice = KilogramsPerSquareMeter::new(ice + change);
-            temperature += change * FUSION / storage;
+        let (water, ice) = (self.water.value(), self.ice.value());
+        let all = water + ice;
+        if all <= 0.0 {
+            return skin;
         }
-        kelvin(temperature)
+        let left = self.liquid(skin.value(), storage).clamp(0.0, all);
+        self.water = KilogramsPerSquareMeter::new(left);
+        self.ice = KilogramsPerSquareMeter::new(all - left);
+        kelvin(skin.value() + (water - left) * FUSION / storage)
+    }
+
+    /// The water that ends liquid, kg/m², were there ice and water enough: where the skin, warmed from `skin` by the latent
+    /// heat of what froze, `c (T − T_s) = L (w_0 − w)`, is at the brine's freezing point, `T = T_0 − a S / (S + w)` for `a` 66 K.
+    /// In `u = S + w` that is `L u² + (c (T_0 − T_s) − L (w_0 + S)) u − c a S = 0`, whose one positive root it is. (Passes that
+    /// each froze at the last one's freezing point went past it and back: a salted road in a hard frost froze whole and
+    /// thawed again every step.)
+    fn liquid(&self, skin: f64, storage: f64) -> f64 {
+        let (water, salt) = (self.water.value().max(0.0), self.salt.value().max(0.0));
+        let fall = 100.0 * PER_PERCENT * salt;
+        let half = 0.5 * (storage * (FREEZING - skin) / FUSION - water - salt);
+        let root = det::sqrt(half * half + storage * fall / FUSION);
+        // The root that adds, so that nothing cancels.
+        let u = if half > 0.0 { storage * fall / FUSION / (half + root) } else { root - half };
+        if fall > DEEPEST * u {
+            // Stronger than the salt's deepest.
+            return water - storage * (FREEZING - DEEPEST - skin) / FUSION;
+        }
+        u - salt
     }
 }
 

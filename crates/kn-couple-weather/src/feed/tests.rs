@@ -140,7 +140,8 @@ fn winter() -> (WeatherWorld, Feed, Terrain) {
 
 /// A thaw, then a frosty night under a clearing sky, ten minutes at a time. The wet road freezes and takes hoarfrost; the road
 /// under a canopy, where no rain fell and no sky draws its heat, stays bare; and a patch the gritter has been over, 20 g/m² at
-/// dusk, has a brine of 5 % that freezes at −3 °C, and stronger as ice leaves it: it is still wet at dawn, at −5 °C.
+/// dusk, has a brine of 5 % that freezes at −3 °C, and stronger as ice leaves it: at dawn, at −5.4 °C, what is left of it holds the
+/// 5.4/66 of salt by weight that freezes there, and is still wet.
 #[test]
 fn a_winters_night_ices_the_road_but_not_under_a_canopy_or_where_salt_lies() {
     use kn_terrain_world::Roof;
@@ -161,7 +162,9 @@ fn a_winters_night_ices_the_road_but_not_under_a_canopy_or_where_salt_lies() {
     assert!(open.ice_nm > 300_000 && open.temperature_ck < 27_000, "{open:?}");
     assert_eq!((roofed.ice_nm, roofed.water_nm), (0, 0));
     let brine = feed.salted(gritted.0, gritted.1).unwrap().film();
-    assert!(brine.water.value() > 0.25 && salted.ice_nm < open.ice_nm / 2, "{brine:?} {salted:?}");
+    let hand = 66.0 * 0.02 / (273.15 - f64::from(salted.temperature_ck) / 100.0) - 0.02;
+    assert!((brine.water.value() / hand - 1.0).abs() < 0.01 && hand > 0.2, "{hand} kg/m² in {brine:?}");
+    assert!(f64::from(salted.ice_nm) < 0.6 * f64::from(open.ice_nm), "{salted:?} {open:?}");
 }
 
 /// Snow falls past a canopy and not under it, but for its windward edge; where it has blown in it melts with the rest.

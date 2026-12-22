@@ -5,6 +5,7 @@
 
 pub mod bench;
 mod benches;
+mod bridge;
 pub(crate) mod budget;
 mod cabs;
 mod fittings;
@@ -25,6 +26,7 @@ mod traffic;
 mod yard;
 
 pub use benches::WeatherBench;
+pub use bridge::{Bridge, Crossing, Run, Seen};
 pub use budget::{WeatherBudget, WeatherKind};
 pub use cabs::Driven;
 pub use fittings::{Fitted, Fittings, Powered};

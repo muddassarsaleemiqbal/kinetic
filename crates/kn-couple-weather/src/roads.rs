@@ -35,6 +35,9 @@ const SUBGRADE: Meters = Meters::new(1.5);
 /// How long a road first entered has stood under the weather as it is, s.
 const SOAKED: f64 = 2.0 * 86_400.0;
 
+/// The salt under which a surface is unsalted again, kg/m²: a hundredth of a gritter's 10 g/m².
+const WASHED: f64 = 1e-4;
+
 /// A road's or a bridge deck's surface: its column of heat, and the water, ice, salt and frost on it.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Surface {
@@ -90,6 +93,23 @@ impl Surface {
             (wet.water, wet.ice) = (film.water, film.ice);
             settled
         });
+    }
+
+    /// `dt` to `now` of `weather` on a salted surface at (`east`, `north`), draining as `road`: whether salt still lies on it.
+    /// One that slept through more than a stretch goes back to its road.
+    pub(crate) fn step_salted(
+        &mut self,
+        road: &Road,
+        (weather, now): (&WeatherWorld, Seconds),
+        dt: Seconds,
+        (east, north): (Meters, Meters),
+    ) -> bool {
+        let Some(around) = weather.around(now, east, north) else { return false };
+        if !(0.0..=STRETCH).contains(&dt.value()) {
+            return false;
+        }
+        self.step(road, dt, &around, weather.cover(east, north).unwrap_or_default().melting);
+        self.film.salt.value() > WASHED
     }
 
     /// Two days pass over it under the weather at (`east`, `north`) as it is, dry, up to `now`; then `film` lies on it

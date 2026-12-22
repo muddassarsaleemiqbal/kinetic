@@ -37,7 +37,7 @@ const RIDE: f64 = 1.3;
 const DAMPING: f64 = 0.3;
 /// Its running gear: wheels of 45 kg on arms of 15 kg and 0.5 m, its front hubs, knuckles and brakes 20 kg, its springs
 /// chosen for its own weight, 2,200 kg less those.
-pub(super) const MAKE: Make = Make {
+pub(crate) const MAKE: Make = Make {
     mass: MASS,
     axles: AXLES,
     track: TRACK,

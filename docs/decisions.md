@@ -26916,3 +26916,28 @@ a third in half a millimetre.
 **Short of the mark.** At half and a quarter of the step the damped coach hunts gently at 300, so its critical speed there is under Dusza's; the yaw dampers' 200 kN·s/m
 and their mounts are what the model hangs on, and only that paper gives them. At 350 km/h the normal step still throws it off, where half a step holds it: a train past 320 wants the
 finer step.
+## 920. A gritter spreads its salt as it goes, on the road and on a bridge (`weather-precip.md` §2.4) (2026-12-22)
+
+Salt was strewn by a call for one patch of ground, by nobody, and a bridge's deck could not be salted at all.
+
+- **The spreader** (`kn_couple_weather::Gritter`): a hopper, a rate and a band. Its controls feed the disc by the road gone over, so a square metre gets the same salt at any speed. It throws every half metre, at points half a metre apart across the band; what lands over a deck goes to the deck and the rest to the ground's patches, and what is laid is what the hopper lost. The salt is damped with brine, as gritters throw it, so none is taken to bounce off.
+- **A deck** (`Spans`) that salt lies on has a surface of its own until it is washed off, as a patch of ground does; one step serves both (`Surface::step_salted`).
+- **The disc's speed** is ballistics: to throw 3 m each way from half a metre up the salt leaves at 9.4 m/s, 359 turns a minute for a disc of 0.25 m.
+- **Left:** wheels do not carry brine on from a salted road to a bare one, and the bin's weight does not go down in the scene.
+
+## 921. A salted road freezes to where its brine freezes no more (`weather-precip.md` §2.4) (2026-12-22)
+
+`Film::settle` froze a film in six passes, each at the freezing point the last one had left. Freezing makes the brine stronger and lowers that point, so in a hard frost a pass went past the end, the next came back, and a deck salted at −7 °C was all ice and part brine in turn, ten minutes at a time, all night.
+
+The end is now solved for: the skin, warmed by the latent heat of what froze, stands at the freezing point of the brine that is left. With the design's straight fall of 66 K for each part of salt by weight that is a quadratic with one positive root. Past the ten kelvin the design lets salt do, what is left freezes. On unsalted roads nothing changes. The winter's night of §805 leaves its salted patch with 0.222 kg/m² of brine at −5.45 °C, which is 66 × 0.02 / 5.45 − 0.02.
+
+## 922. The lab's bridge in the frost (`weather.md` §8.2, bench 3) (2026-12-22)
+
+Nothing drove over a bridge that ices, which is what the bridge's own column of heat is for.
+
+- **The night is the weather's own,** not a film set by hand: low ground in a hard winter, rain in the evening, down to −8 °C, and a thaw before noon. The ground clears the road first; the deck, with air on both faces, is still all ice at 11:05, the road at 0.1 °C.
+- **The run:** a pickup comes at 50 km/h and brakes at the 3.4 m/s² road design takes for a comfortable stop, 15 m short of the deck. Two such roads lie side by side, one gritted at ten at night by a pickup with a spreader, on the ice, since the evening's rain would have washed salt off. On the gritted road it stops in 26.4 m, `v² / 2 a` to 0.1 %. On the bare one its wheels lock on the deck, it slows at 1.1 m/s² (0.11 g) and stands 50.8 m on, twice as far.
+- **The road is kept ploughed:** the night brings a little snow, whose slush alone left the clear road a fifth of its grip; it is taken off at each tick, as a road crew has it off by then.
+- **Bridges ice before roads less often than drivers are told:** over a whole year of the generator's weather on this ground the deck was icy and the road clear for a few hours in all, in the first frosts of autumn and in thaws. In a hard winter both freeze within the hour.
+- Bench 3 draws both (`F` lets the night pass again).
+- **Left:** a deck keeps no snow.

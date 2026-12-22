@@ -407,7 +407,8 @@ has the four braking lanes (`B` brakes again, `N` on worn treads or new) and a s
 temperature, bare, on glow plugs and with a jacket heater (`K` cranks). Bench 5 has two earthed masts, on dry soil and on
 wet, each over a shed, with a crane under neither: `M` brings a round of strokes at 10, 31 and 100 kA in turn, drawn with
 the shelter its rolling sphere leaves; `G` takes the town's arresters off or fits new ones; and the last strike's thunder
-counts down to the map's centre.
+counts down to the map's centre. Bench 3 also has two roads with a bridge in them, one bare and one gritted in
+the night: the next noon the road is clear, the bare deck still iced, and a pickup brakes on to each (`F` lets the night pass again; §922).
 
 **Fixed from the owner's run on the Mac (2026-12-18, `docs/decisions.md` §390).** The panel spells every unit in the
 font's own characters; the backdrop follows the sun and the cloud, and bench 2 shows the sun and dims the map at night;

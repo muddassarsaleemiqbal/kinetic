@@ -21,8 +21,8 @@ mod vehicle;
 pub(crate) use ground::{bands_from, crossings};
 pub use scene::{BUDGET, Reading, Scene, determinism, measure, round_trip};
 pub(crate) use scene::{Gauge, pickups, round};
-pub(crate) use vehicle::BODY as OUTLINE;
 pub use vehicle::Pickup;
+pub(crate) use vehicle::{BODY as OUTLINE, MAKE as PICKUP};
 
 #[cfg(test)]
 mod bogs;

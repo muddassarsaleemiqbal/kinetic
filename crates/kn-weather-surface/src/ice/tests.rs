@@ -38,6 +38,34 @@ fn wth_14_black_ice_and_salt() {
     assert!(salted.ice.value() == 0.0 && (salted.water.value() - 0.5).abs() < 1e-12, "{salted:?}");
 }
 
+/// 20 g/m² of salt on half a millimetre of ice at −6 °C: on a skin whose heat is without end the brine ends at 6/66 of salt by
+/// weight, `0.02 (66/6 − 1)` = 0.2 kg/m² of it water. On 44 kJ/(m²·K) of road the ice that melts takes its heat from the
+/// skin, `c ΔT = L w`, and the brine stands at its own freezing point; settled again, nothing moves. At −12 °C, past the ten
+/// kelvin salt is good for, all of it freezes.
+#[test]
+fn salt_melts_ice_until_its_brine_freezes_no_more() {
+    let film =
+        Film { ice: KilogramsPerSquareMeter::new(0.5), salt: KilogramsPerSquareMeter::new(0.02), ..Film::default() };
+    let at = |celsius: f64| Kelvin::new(FREEZING + celsius).unwrap();
+    let mut endless = film;
+    let _ = endless.settle(at(-6.0), JoulesPerSquareMeterKelvin::new(1e12));
+    assert!((endless.water.value() - 0.2).abs() < 1e-6, "{endless:?}");
+    let road = JoulesPerSquareMeterKelvin::new(44_000.0);
+    let mut brine = film;
+    let skin = brine.settle(at(-6.0), road);
+    let (water, fell) = (brine.water.value(), -6.0 - (skin.value() - FREEZING));
+    assert!((water * 3.34e5 - fell * 44_000.0).abs() < 1e-6 && water > 0.1, "{brine:?}, {fell} K colder");
+    assert!(
+        (skin.value() - brine.freezing_point().value()).abs() < 1e-9 && (water + brine.ice.value() - 0.5).abs() < 1e-12
+    );
+    let mut again = brine;
+    let after = again.settle(skin, road);
+    assert!((again.water.value() - water).abs() < 1e-12 && (after.value() - skin.value()).abs() < 1e-9);
+    let mut hard = brine;
+    let _ = hard.settle(at(-12.0), road);
+    assert!(hard.water.value() == 0.0 && (hard.ice.value() - 0.5).abs() < 1e-12, "{hard:?}");
+}
+
 #[test]
 fn wth_14_jones_wire_glaze() {
     let rain = KilogramsPerSquareMeterSecond::new(5.0 / 3600.0);

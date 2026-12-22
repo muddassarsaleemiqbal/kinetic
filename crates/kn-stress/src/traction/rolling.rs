@@ -2,7 +2,7 @@
 //! its front wheels on steered knuckles, its wheels on their generated tyres on the terrain's ground
 //! (`kn_couple_traction::GroundTyre`), its brakes in its hubs.
 
-use kn_couple_traction::{GroundTyre, Life};
+use kn_couple_traction::{GroundTyre, Laid, Life};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
     BodyId, Compliance, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, Pose, RowSide, World,
@@ -259,6 +259,13 @@ impl Rolling {
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) {
         for tyre in &mut self.tyres {
             let _ = if self.far { tyre.prepare_far(world, ground) } else { tyre.prepare(world, ground) };
+        }
+    }
+
+    /// [`Self::prepare`] with decks over the ground, such as a bridge's.
+    pub fn prepare_over(&mut self, world: &mut World, ground: &Ground, decks: &Laid) {
+        for tyre in &mut self.tyres {
+            let _ = tyre.prepare_over(world, ground, decks);
         }
     }
 

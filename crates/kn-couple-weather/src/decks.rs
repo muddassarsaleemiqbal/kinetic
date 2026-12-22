@@ -6,16 +6,21 @@
 //! `kn-tyre` reads ice on a road by. What a load covers is taken to be as wet as the rest: water creeps under it.
 //!
 //! A bridge's deck is a road over open air ([`Spans`]): the bridge surface of the weather cell it stands in
-//! ([`crate::roads`]), which freezes before the road that leads to it.
+//! ([`crate::roads`]), which freezes before the road that leads to it. One that a gritter has gone over ([`crate::Gritter`]) has
+//! a surface of its own until its salt is washed off.
 
+use std::collections::BTreeMap;
+
+use kn_math::DVec3;
 use kn_physics::{BodyId, Film, World};
-use kn_units::{KilogramsPerSquareMeter, Meters, Seconds};
+use kn_units::{Kilograms, KilogramsPerSquareMeter, Meters, Seconds};
 use kn_weather::WeatherWorld;
 use kn_weather::ground::{Cover, Sky};
 use kn_weather_surface::{Film as WeatherFilm, Road};
 use kn_weather_synoptic::Sample;
 
 use crate::Feed;
+use crate::roads::Surface;
 
 /// How far a share of a film changes before the world is told, so that a load standing in the rain is not woken by every
 /// drop.
@@ -23,6 +28,8 @@ const TOLD: f64 = 0.02;
 /// Water's and ice's densities, kg/m³.
 const WATER: f64 = 1000.0;
 const ICE: f64 = 917.0;
+/// How far over and under a deck's top salt is thrown from still lands on it, m.
+const FALLS: f64 = 1.0;
 
 /// One body under the sky.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -43,10 +50,16 @@ pub struct Decks {
 }
 
 /// The bridge decks that wheels run on, by body.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Spans {
     /// Each deck's body.
     pub list: Vec<BodyId>,
+    /// The decks that salt lies on, which go their own way until it is washed off.
+    #[serde(default)]
+    salted: BTreeMap<BodyId, Surface>,
+    /// When they were last stepped.
+    #[serde(default)]
+    clock: Option<Seconds>,
 }
 
 /// The shares under water and under ice of a surface whose texture is `texture`, `film` and `frost` lying on it.
@@ -84,18 +97,71 @@ impl Deck {
 }
 
 impl Spans {
+    /// The decks `list`, bare of salt.
+    #[must_use]
+    pub fn new(list: Vec<BodyId>) -> Self {
+        Self { list, ..Self::default() }
+    }
+
     /// Lays the bridge surface of `feed`'s roads under `weather`, as they were last stepped, on every deck in `world`, whose
-    /// terrain the feed lays its weather on. A deck whose body is gone is dropped.
+    /// terrain the feed lays its weather on; a salted deck has its own. A deck whose body is gone is dropped.
     pub fn lay(&mut self, weather: &WeatherWorld, feed: &mut Feed, world: &mut World) {
-        self.list.retain(|&body| {
-            let (Some(was), Some(pose)) = (world.film(body), world.pose(body)) else { return false };
-            let (east, north) = feed.place(Meters::new(pose.position.x), Meters::new(pose.position.z));
+        let now = feed.clock();
+        let dt = now.zip(self.clock).map_or(Seconds::new(0.0), |(now, before)| now - before);
+        self.clock = now;
+        let Self { list, salted, .. } = self;
+        list.retain(|&body| {
+            let (Some(was), Some(pose)) = (world.film(body), world.pose(body)) else {
+                salted.remove(&body);
+                return false;
+            };
+            let place = feed.place(Meters::new(pose.position.x), Meters::new(pose.position.z));
+            if let Some(surface) = salted.get_mut(&body)
+                && !surface.step_salted(feed.roads().road(), (weather, now.unwrap_or_default()), dt, place)
+            {
+                salted.remove(&body);
+            }
             let texture = feed.roads().road().texture;
-            if let Some(stretch) = feed.roads().at(weather, east, north) {
-                tell(world, body, was, shares(texture, stretch.bridge.film(), stretch.bridge.frost()));
+            let bridge = salted.get(&body).or_else(|| Some(&feed.roads().at(weather, place.0, place.1)?.bridge));
+            if let Some(surface) = bridge {
+                tell(world, body, was, shares(texture, surface.film(), surface.frost()));
             }
             true
         });
+    }
+
+    /// The deck whose top lies at `at`, or a little under or over it.
+    #[must_use]
+    pub fn under(&self, world: &World, at: DVec3) -> Option<BodyId> {
+        let (from, to) = (at + DVec3::Y * FALLS, at - DVec3::Y * FALLS);
+        self.list.iter().copied().find(|&body| world.face(body).is_some_and(|face| face.met(from, to).is_some()))
+    }
+
+    /// Strews `salt` over the deck `body`, whose brine runs over all of it. False, and nothing strewn, where it is none of
+    /// these.
+    pub fn strew(
+        &mut self,
+        weather: &WeatherWorld,
+        feed: &mut Feed,
+        (world, body): (&World, BodyId),
+        salt: Kilograms,
+    ) -> bool {
+        let (true, Some(shape), Some(pose)) = (self.list.contains(&body), world.shape(body), world.pose(body)) else {
+            return false;
+        };
+        let (east, north) = feed.place(Meters::new(pose.position.x), Meters::new(pose.position.z));
+        let Some(stretch) = feed.roads().at(weather, east, north) else { return false };
+        let half = shape.local_half_extents();
+        let area = kn_math::det::max(4.0 * half.x * half.z, 1e-6);
+        let surface = self.salted.entry(body).or_insert_with(|| stretch.bridge.clone());
+        surface.strew(KilogramsPerSquareMeter::new(salt.value() / area));
+        true
+    }
+
+    /// The surface of the deck `body`, where salt still lies on it.
+    #[must_use]
+    pub fn salted(&self, body: BodyId) -> Option<&Surface> {
+        self.salted.get(&body)
     }
 }
 

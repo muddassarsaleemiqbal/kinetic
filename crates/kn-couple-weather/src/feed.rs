@@ -11,13 +11,13 @@ use std::collections::BTreeMap;
 
 use kn_terrain::Terrain;
 use kn_terrain_world::{CELL, CellPos, FinePatch, PATCH_CELLS, PatchKey, Roof, SnowCover, UNIT};
-use kn_units::{Kelvin, KilogramsPerCubicMeter, KilogramsPerSquareMeter, Meters, Seconds};
+use kn_units::{Kelvin, Kilograms, KilogramsPerCubicMeter, KilogramsPerSquareMeter, Meters, Seconds};
 use kn_weather::WeatherWorld;
 use kn_weather::ground::Cover;
 use kn_weather_surface::Road;
 use kn_weather_surface::snow::fresh_density;
 
-use crate::roads::{Roads, STRETCH, Surface};
+use crate::roads::{Roads, Surface};
 use crate::terrain::{SNOW_FALLS, drained, drift, falls, road_film, whole};
 
 /// How fast snow melts for each kelvin the air is over freezing, kg/(m²·s·K): 4 mm a day, amid the 2.5 to 5.5 measured on
@@ -25,9 +25,6 @@ use crate::terrain::{SNOW_FALLS, drained, drift, falls, road_film, whole};
 const DEGREE_DAY: f64 = 4.0 / 86_400.0;
 /// Water's freezing point, K.
 const FREEZING: f64 = 273.15;
-
-/// The salt under which a patch is unsalted road again, kg/m²: a hundredth of a gritter's 10 g/m².
-const WASHED: f64 = 1e-4;
 
 /// The least rain a patch's ruts are smoothed by, kg/m²: a hundredth of what takes a loam's to 1/e.
 const WORTH: f64 = 2.0;
@@ -116,13 +113,20 @@ impl Feed {
         self.place(at(origin.x), at(origin.z))
     }
 
-    /// Spreads `salt` on the road round the terrain's (`x`, `z`), on the patch of a few metres that holds it, as a gritter
-    /// does going over it: it melts what ice its brine can, and the rain washes it off again.
-    pub fn salt(&mut self, weather: &WeatherWorld, (x, z): (Meters, Meters), salt: KilogramsPerSquareMeter) {
+    /// Spreads `salt` on the road round the terrain's (`x`, `z`), over the patch of a few metres that holds it: it melts what ice
+    /// its brine can, and the rain washes it off again. False off the weather's map.
+    pub fn salt(&mut self, weather: &WeatherWorld, (x, z): (Meters, Meters), salt: KilogramsPerSquareMeter) -> bool {
         let key = PatchKey::of(CellPos::under(x, z));
         let (east, north) = self.middle(key);
-        let Some(stretch) = self.roads.at(weather, east, north) else { return };
+        let Some(stretch) = self.roads.at(weather, east, north) else { return false };
         self.salted.entry(key).or_insert_with(|| stretch.road.clone()).strew(salt);
+        true
+    }
+
+    /// [`Self::salt`] with so much of it in all, which the wheels and its own brine carry over the whole patch.
+    pub fn strew(&mut self, weather: &WeatherWorld, at: (Meters, Meters), salt: Kilograms) -> bool {
+        let side = real(i64::from(u32::try_from(PATCH_CELLS).unwrap_or(32))) * CELL.value();
+        self.salt(weather, at, KilogramsPerSquareMeter::new(salt.value() / (side * side)))
     }
 
     /// The road on the patch round the terrain's (`x`, `z`), where salt still lies on it.
@@ -133,18 +137,14 @@ impl Feed {
 
     /// `dt` to `now` of `weather` on the salted patches; one whose salt is gone is the road's again.
     fn step_salted(&mut self, weather: &WeatherWorld, now: Seconds, dt: Seconds) {
-        if !(0.0..=STRETCH).contains(&dt.value()) {
-            self.salted.clear();
-        }
         let mut salted = core::mem::take(&mut self.salted);
-        salted.retain(|&key, surface| {
-            let (east, north) = self.middle(key);
-            let Some(around) = weather.around(now, east, north) else { return false };
-            let melting = weather.cover(east, north).unwrap_or_default().melting;
-            surface.step(self.roads.road(), dt, &around, melting);
-            surface.film().salt.value() > WASHED
-        });
+        salted.retain(|&key, surface| surface.step_salted(self.roads.road(), (weather, now), dt, self.middle(key)));
         self.salted = salted;
+    }
+
+    /// When it last laid the weather.
+    pub(crate) const fn clock(&self) -> Option<Seconds> {
+        self.clock
     }
 
     /// Smooths the ruts of the patches the most rain has beaten since they last were, each given with that rain: no more
