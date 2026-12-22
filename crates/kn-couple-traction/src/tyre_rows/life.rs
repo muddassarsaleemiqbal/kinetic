@@ -12,11 +12,14 @@
 //! - **Air** ([`bleed`]): permeation, and every hole as an orifice (ISO 6358-1:2013). Below its unseating pressure a
 //!   sideways load past its bead's hold unseats the tyre ([`Bead`]), and the open bead is a hole of its own.
 //!
+//! - **Burst** ([`burst_pressure`]): past what its cords hold, less as they heat, the tyre rents open, throws its tread and
+//!   comes off its bead: overfilled, or run hot on too little air, past its critical speed or behind a glowing brake.
+//!
 //! A tyre whose rim is down on its sidewalls keeps half its grip and rolls at four times its resistance (`tyres.md`
 //! §3.1).
 
 use kn_physics::World;
-use kn_tyre::gas::{BEAD_GAP, Bead, Cavity, bleed};
+use kn_tyre::gas::{BEAD_GAP, Bead, Cavity, RENT, bleed, burst_pressure};
 use kn_tyre::patch::half_length;
 use kn_tyre::size::Generated;
 use kn_tyre::thermal::{GripWindow, Heat, Surroundings, Temperatures, ThermalNetwork, Tread};
@@ -74,6 +77,9 @@ pub struct Life {
     hole: SquareMeters,
     bead: Bead,
     unseated: bool,
+    /// Whether it has burst.
+    #[serde(default)]
+    burst: bool,
     network: ThermalNetwork,
     heat: Temperatures,
     window: GripWindow,
@@ -96,6 +102,7 @@ impl Life {
             hole: SquareMeters::new(0.0),
             bead: size.class.bead(),
             unseated: false,
+            burst: false,
             network: ThermalNetwork::of(size.width, size.free, size.rim, size.tread, air.value()),
             heat: Temperatures::at(temperature),
             window,
@@ -127,8 +134,19 @@ impl Life {
         }
     }
 
-    /// Mends it: its holes plugged, its bead seated, and filled again to `gauge` at its gas's temperature.
+    /// Cuts it with slits of area `bite`, unless it is let down as fast already.
+    pub(super) fn pinch(&mut self, bite: SquareMeters) {
+        if self.hole.value() < bite.value() {
+            self.hole = bite;
+        }
+    }
+
+    /// Mends it: its holes plugged, its bead seated, and filled again to `gauge` at its gas's temperature. A burst one is
+    /// past mending.
     pub fn mend(&mut self, gauge: Pascals) {
+        if self.burst {
+            return;
+        }
         self.hole = SquareMeters::new(0.0);
         self.unseated = false;
         let volume = self.cavity.gas_volume(Meters::new(0.0), Meters::new(0.0), Meters::new(0.0));
@@ -170,6 +188,12 @@ impl Life {
         self.unseated
     }
 
+    /// Whether it has burst.
+    #[must_use]
+    pub const fn has_burst(&self) -> bool {
+        self.burst
+    }
+
     /// The share of its road's grip its rubber gives as warm as it is, its rim down on its sidewalls or not.
     pub(super) fn grip(&self, bottomed: bool) -> f64 {
         self.window.grip(self.heat.grip()) * if bottomed { FLAT_GRIP } else { 1.0 }
@@ -193,6 +217,13 @@ impl Life {
         self.tread = self.tread.worn(self.tread.loss(Joules::new(worn), 1.0, blister, (size.tread, size.free)));
         let heat = Heat::of(Watts::new(slid / seconds), Watts::new(flexed / seconds));
         self.heat = self.network.step(self.heat, heat, &around, step);
+        let gauge = Cavity::gauge(Cavity::pressure(self.air, self.heat.gas, volume));
+        let held = burst_pressure(size.placard, self.heat.carcass).value();
+        if !self.burst && (gauge.value() > held || held <= 0.0) {
+            (self.burst, self.unseated) = (true, true);
+            self.tread.depth = Meters::new(0.0);
+            self.puncture(RENT);
+        }
         let gap = if self.unseated { BEAD_GAP.value() } else { 0.0 };
         self.air = bleed(self.air, SquareMeters::new(self.hole.value() + gap), (volume, self.heat.gas), step);
     }

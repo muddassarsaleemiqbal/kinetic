@@ -35,6 +35,8 @@ pub(super) struct Contact {
     /// The radial deflection, the loaded radius.
     pub(super) deflection: f64,
     pub(super) loaded: f64,
+    /// From the centre toward the road, in the wheel's own frame.
+    pub(super) down: DVec3,
     pub(super) road: RoadPoint,
 }
 
@@ -59,7 +61,10 @@ impl Tyre {
             return None;
         }
         let loaded = height / share;
-        let deflection = self.size.free.value() - loaded;
+        // A dented rim's free radius is less where the dent comes round, and its plane leans by what is pushed aside.
+        let down = pose.rotation.inverse() * (in_plane * (-1.0 / share));
+        let (dent, aside) = self.rim.toward(down);
+        let deflection = self.size.free.value() - dent - loaded;
         if deflection.is_nan() || deflection <= 0.0 {
             return None;
         }
@@ -67,8 +72,8 @@ impl Tyre {
         let forward = n.cross(axle).try_normalize()?;
         let across = forward.cross(n);
         // The in-plane normal `n − a (n · a)` leans toward `across` by `−n · a` of its length `cos γ`.
-        let camber = -n.dot(axle);
-        Some(Contact { centre, point, frame: [n, forward, across], camber, deflection, loaded, road: found })
+        let camber = -n.dot(axle) + aside / self.size.free.value();
+        Some(Contact { centre, point, frame: [n, forward, across], camber, deflection, loaded, down, road: found })
     }
 
     /// Sets the rows for the coming step from `road` under the wheel: all idle where it stands clear. False where the
@@ -180,7 +185,7 @@ impl Tyre {
         let twist = n - axle * n.dot(axle);
         let [r_normal, r_along, r_across, r_rolling, r_brake, r_turn] = self.rows;
         let held = |cap: f64| ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 };
-        self.state.touching = true;
+        (self.state.touching, self.state.down) = (true, c.down);
         (self.state.soft, self.state.abrasive) = match c.road.soil.map(|s| s.class) {
             None | Some(SurfaceClass::Rigid) => (false, 1.0),
             Some(SurfaceClass::SnowOverSoil) => (true, SNOW_ABRASION),

@@ -7,6 +7,7 @@ use kn_tyre::size::Generated;
 use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeters, Newtons, Pascals, Watts};
 
 use super::life::Life;
+use super::rim::Rim;
 use crate::decks::Sides;
 
 /// The carcass temperature the rolling resistance is read at on a tyre with no life of its own: 50 °C, the
@@ -53,8 +54,10 @@ pub(super) struct State {
     /// (`super::life`).
     pub soft: bool,
     pub abrasive: f64,
-    /// Whether the tyre touched its road this step.
+    /// Whether the tyre touched its road this step, and the way toward it from the wheel's centre, in the wheel's frame.
     pub touching: bool,
+    #[serde(default)]
+    pub down: DVec3,
 }
 
 /// A pneumatic tyre on a wheel body, the wheel's centre at the body's origin.
@@ -77,6 +80,9 @@ pub struct Tyre {
     /// The carcass's temperature.
     pub(super) carcass: Kelvin,
     pub(super) state: State,
+    /// Its rim's dents (`super::rim`).
+    #[serde(default)]
+    pub(super) rim: Rim,
     /// Its air, heat and tread, where it has its own ([`Tyre::live`]).
     pub(super) life: Option<Life>,
 }
@@ -145,6 +151,7 @@ impl Tyre {
             brake: 0.0,
             carcass: Kelvin::new(WARM).unwrap_or(Kelvin::STANDARD_AMBIENT),
             state: State::default(),
+            rim: Rim::default(),
             life: None,
         })
     }

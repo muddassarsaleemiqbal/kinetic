@@ -19,7 +19,7 @@ use kn_units::{
     Seconds, SquareMeters,
 };
 
-use crate::{GroundTyre, Life, Plane, Tyre};
+use crate::{Around, GroundTyre, Life, Plane, Tyre};
 
 const STEP: f64 = 1.0 / 240.0;
 /// The mass on the wheel, kg.
@@ -248,4 +248,87 @@ fn a_worn_tyre_keeps_less_of_a_wet_road() {
     println!("wet grip {new:.4} new, {bald:.4} worn");
     assert!((new - by_new).abs() < 1e-9 && (bald - by_bald).abs() < 1e-9);
     assert!(bald < 0.9 * new);
+}
+
+/// Drawn on a hot day (35 °C) at 66 m/s, its speed symbol's own, the tyre lasts at its own pressure; let down to 0.25 bar it runs past the
+/// speed its carcass's waves travel at, heats, and bursts: its air is gone within a tenth of a second, its rim comes
+/// down on its sidewalls and it drags four times as hard. Filled cold past six times its placard it bursts where it
+/// stands. A burst tyre is past mending.
+#[test]
+fn a_tyre_run_on_too_little_air_bursts_and_so_does_an_overfilled_one() {
+    let speed = 66.0;
+    let hot = Kelvin::new(308.15).unwrap();
+    let mut kept = rig(speed);
+    kept.tyre.life_mut().unwrap().set_around(Around::at(hot));
+    kept.run(120.0);
+    assert!(!kept.life().has_burst(), "{:?}", kept.life().temperatures());
+    let mut soft = rig(speed);
+    let size = *soft.tyre.size();
+    soft.tyre.live(Life::new(&size, Pascals::new(0.25e5), Kelvin::new(COLD).unwrap()));
+    soft.tyre.life_mut().unwrap().set_around(Around::at(hot));
+    let mut seconds = 0.0;
+    while !soft.life().has_burst() && seconds < 600.0 {
+        soft.run(0.05);
+        seconds += 0.05;
+    }
+    println!("burst after {seconds:.0} s at {:?}", soft.life().temperatures());
+    assert!(soft.life().has_burst() && seconds > 20.0, "after {seconds} s: {:?}", soft.life().temperatures());
+    soft.run(0.1);
+    assert!(soft.tyre.pressure().value() < 1e3 && soft.life().unseated(), "{:?}", soft.tyre.pressure());
+    soft.run(0.5);
+    let down = soft.height();
+    assert!(down < size.free.value() - 0.9 * size.spring.rim_travel.value(), "stands {down} m up");
+    let mut over = rig(0.0);
+    over.tyre.live(Life::new(&size, Pascals::new(6.1 * size.placard.value()), Kelvin::new(COLD).unwrap()));
+    over.run(0.2);
+    assert!(over.life().has_burst() && over.tyre.pressure().value() < 1e3);
+    over.tyre.life_mut().unwrap().mend(Pascals::new(FILLED));
+    over.run(0.2);
+    assert!(over.tyre.pressure().value() < 1e3);
+}
+
+/// Run over a kerb 100 mm high at 10 m/s, the wheel's rim comes down through its tyre: it is dented, the tyre is cut and
+/// goes flat within half a minute. On a new tyre the dent stays: the load swings once a turn, more than ten times what it
+/// swung before, and twice as often at twice the speed. A 30 mm kerb does it nothing.
+#[test]
+fn a_kerb_bends_the_rim_and_cuts_the_tyre_and_the_wheel_shakes_after() {
+    let up = |r: &mut Rig, by: f64| r.road.road.point += DVec3::Y * by;
+    // The load's swing over a second, N, and how often it passes its middle upward.
+    let swing = |r: &mut Rig| {
+        let loads: Vec<f64> = (0..240)
+            .map(|_| {
+                r.step();
+                r.tyre.load().value()
+            })
+            .collect();
+        let mean = loads.iter().sum::<f64>() / 240.0;
+        let least = loads.iter().copied().fold(f64::INFINITY, f64::min);
+        let most = loads.iter().copied().fold(0.0, f64::max);
+        let turns = loads.windows(2).filter(|w| w[0] < mean && w[1] >= mean).count();
+        (most - least, turns)
+    };
+    let mut low = rig(10.0);
+    up(&mut low, 0.03);
+    low.run(1.0);
+    assert!(low.tyre.dented() == 0.0 && low.tyre.pressure().value() > FILLED);
+    for (speed, turns) in [(5.0, 2..=3), (10.0, 4..=6)] {
+        let mut r = rig(speed);
+        let (before, _) = swing(&mut r);
+        up(&mut r, 0.1);
+        r.run(1.0);
+        let dent = r.tyre.dented();
+        println!("{speed} m/s: {:.1} mm", dent * 1e3);
+        r.run(30.0);
+        assert!((1e-3..0.03).contains(&dent), "{dent}");
+        assert!(r.tyre.pressure().value() < 0.2 * FILLED, "{:?}", r.tyre.pressure());
+        let size = *r.tyre.size();
+        r.tyre.live(Life::new(&size, Pascals::new(FILLED), Kelvin::new(COLD).unwrap()));
+        r.run(3.0);
+        let (after, times) = swing(&mut r);
+        println!("swings {before:.0} N, then {after:.0} N, {times} times a second");
+        assert!(after > 10.0 * before.max(1.0) && turns.contains(&times), "{before} then {after}, {times}");
+        r.tyre.mend_rim();
+        r.run(2.0);
+        assert!(swing(&mut r).0 < 0.2 * after);
+    }
 }

@@ -293,7 +293,7 @@ against the hand value's 203.4 N·m.
   - **Standing waves at sustained overspeed (`φ_sw`):** Above critical belt wave speed `v_crit = √(T_belt / ρ_belt)`
     (approximated as `1.20 · v_speed_symbol · √(p / p₀)`), standing waves form behind the contact patch, multiplying
     `f_rr` by `1 + 12 · ((|v_x| − v_crit) / v_crit)²` and dumping massive hysteresis heat into `T_c` until carcass
-    delamination/blowout (`T_c > 145 °C`)!
+    delamination/blowout (`T_c > 145 °C`), **built** with the pressure the hot cords still hold (`decisions.md` §566).
 
 ---
 
@@ -331,7 +331,8 @@ p_gauge = max(0, p_abs − p_atm)                           (p_atm = 101,325 Pa)
   month; NHTSA FMVSS 138, 2005).
 - **Punctures & sidewall cuts (ISO 6358-1:2013):** Sharp-edged orifice outflow `ṁ_out = C_d A_hole p_abs · Ψ(p_atm/p_abs)`
   with `C_d = 0.60`, choked when `p_atm / p_abs ≤ 0.5283` and subsonic below. A slow nail puncture (`0.2 mm²`) empties a
-  car tyre in ~15 min; a 6 mm tread cut empties it in ~10 s; a sharp-object sidewall cut (`> 50 mm²`) blows out in <1 s.
+  car tyre in ~15 min; a 6 mm tread cut empties it in ~10 s; a sharp-object sidewall cut (`50 mm²`) takes 6 s to let two
+  thirds of it out. A burst (`decisions.md` §566) rents 0.01 m² open and is over in 0.1 s.
 - **Bead unseating:** Without beadlocks, a tyre unseats when gauge pressure drops below `p_unseat` (`45–60 kPa` car/LT,
   `80 kPa` truck, `35 kPa` ag radial; `10–15 kPa` with beadlocks) **and** lateral load exceeds bead-seat friction:
   ```text

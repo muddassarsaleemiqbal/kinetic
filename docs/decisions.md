@@ -22063,3 +22063,28 @@ of the ground it lifts 1.3 % more than its weight.
 **Left.** Dust, grass and spray raised by the wash (`Wash::at` is what they would ask). The slipstream's core still runs down to the
 ground under its jet, where a real one spreads above it. Propellers' slipstreams stay the jets their own aircraft's wings feel
 (`Jet`).
+
+## 566. Tyres that burst, and rims a kerb bends (`tyres.md` §2.6, §3.1–3.2, `damage-wear-impacts.md` §6) (2026-12-22)
+
+**Context.** A living tyre heated, wore and leaked, and could be run on no air at 240 km/h for ever; a wheel driven into a kerb came
+down on its rim and was as good as new after.
+
+**Decision.** Both are the living tyre's own (`Tyre::live`), so nothing that has none changes.
+
+- **Burst** (`kn_tyre::gas::burst_pressure`): the cords hold six times the placard pressure cold (207 psi on used 15-inch passenger
+  tyres, US DOT), less in a straight line from 100 °C to nothing at 145 °C, where the design has the carcass come apart. Past it
+  the tyre rents 0.01 m² open, loses its tread and its bead, and runs on its rim; `Life::mend` cannot mend it.
+- **A bent rim** (`tyre_rows/rim.rs`): on hard ground, a rim pushed on past half of the force ISO 7141's striker raises on it (39 kN
+  for a 615 kg car wheel) gives by the excess over its stiffness, for good. A dent takes the free radius down as it comes round and
+  leans the wheel by its part along the axle, so the wheel shakes once a turn. Up to four dents; `Tyre::mend_rim` puts a new one on.
+- **The tyre pinched** between rim and kerb is cut where the push has done 294 J, the plunger test's least for a car's radial (49 CFR
+  571.109, Table I-C).
+
+**Effect.** On a 35 °C day at 66 m/s, a 205/55R16's own rated speed, it lasts at its own pressure and bursts after 102 s at 0.25 bar,
+its carcass at 143 °C. A 100 mm kerb at 5 or 10 m/s bends its rim 13 mm and lets it down in half a minute; on a new tyre the load then
+swings 4.1 kN once a turn. A 30 mm kerb does nothing.
+
+**Estimates:** the fall of strength with heat, other classes at six times and at 294 J, the half at which a rim starts to bend, the
+sizes of the rent and the bite. **Corrected:** `tyres.md` §3.2 said a 50 mm² cut empties a car tyre in under a second; by its own
+orifice law it takes 6 s to lose two thirds.
+**Left.** A thrown tread as bodies; a bent suspension arm's toe (the members' own bends are, §529).

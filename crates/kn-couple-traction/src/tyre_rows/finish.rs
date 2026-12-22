@@ -17,6 +17,7 @@ impl Tyre {
         self.state.heat = (read(brake) * rate(brake)).abs();
         if self.state.touching {
             self.read_contact(world);
+            self.strike();
         }
         self.age(world);
     }
