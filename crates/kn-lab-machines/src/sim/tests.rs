@@ -298,6 +298,17 @@ fn bench_fours_truck_goes_by_its_keys() {
     let Rig::Truck(t) = &lab.rig else { unreachable!() };
     assert!(!t.reading().broken);
     assert!(lab.act(Act::NextStation));
+    lab.build();
+    let Rig::Artic(_) = &lab.rig else { panic!("the fifth station is the articulated truck") };
+    (0..5).for_each(|_| assert!(!lab.act(Act::LoadUp)));
+    run(&mut lab, 600);
+    lab.act(Act::Open);
+    assert!(lab.note.contains("air line leaks"), "{}", lab.note);
+    let text: String = crate::panel::lines(&lab).into_iter().map(|(l, _)| l + "\n").collect();
+    assert!(text.contains("BOX AIR 4.0"), "{text}");
+    let Rig::Artic(a) = &lab.rig else { unreachable!() };
+    assert!(a.reading().road > 15.0 && a.reading().changes > 1, "{:?}", a.reading());
+    assert!(lab.act(Act::NextStation));
     assert_eq!(lab.drive_station, 0, "round to the dyno");
 }
 

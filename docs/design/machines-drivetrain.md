@@ -239,6 +239,9 @@ Three cascaded mechanical stages in one case (`gearboxes.md`; Naunheimer et al. 
    — the range valve cannot pressurise while any main-section dog is engaged. Low air pressure (`< 5.5 bar` from
    `kn-net-fluid` pneumatic circuit) leaves splitter and range stuck in their current section.
 
+Built: `CompoundBox`, and on bench 4 a 40 t truck with a clutch brake and an automated box's controller (`docs/decisions.md`
+§708).
+
 ### 4.4 `gearbox_powershift` (Machine & farm tractor powershift transmissions)
 
 Includes **both** converter-fed construction powershifts (4F/3R wheel loader, 6F/3R backhoe, 8F/4R ADT, 3F/3R

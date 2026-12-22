@@ -2,6 +2,7 @@
 //! dyno (built in `sim`), split-μ axle, PTO and truck; bench 5's cell lab, crank rig and tank wagons. What their keys do and
 //! how a frame steps them.
 
+use kn_stress::machines::artic::Artic;
 use kn_stress::machines::axle::{Axle, Gates};
 use kn_stress::machines::cells::{self, CellLab, Duty};
 use kn_stress::machines::crank::{CHARGERS, CrankRig, Lid, Load, RATES};
@@ -15,7 +16,7 @@ use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::Workshop;
 
-use super::truck::act_truck;
+use super::truck::{act_artic, act_truck};
 use super::{Act, Lab, Rig, STEPS};
 
 /// Bench 1's stations: the cold start, the engine on its mounts, the engine with its circuits and their troubles.
@@ -34,7 +35,7 @@ const HELD_MOST: f64 = 400.0;
 /// Bench 3's stations: the four starts, the workshop's single-phase motor, then the e-axle.
 pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 2;
 /// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO, the truck.
-pub(crate) const DRIVE_STATIONS: usize = 4;
+pub(crate) const DRIVE_STATIONS: usize = 5;
 /// Bench 5's stations: the cell lab, the crank rig, the wagons.
 pub(crate) const STORAGE_STATIONS: usize = 3;
 /// The time warps of the cell lab and the crank rig: real time, a minute a second, ten minutes a second.
@@ -65,12 +66,13 @@ pub(crate) fn build_motor(station: usize, demand: i8) -> Option<Rig> {
     }
 }
 
-/// Bench 4's station `k` past the dyno: the split-μ axle with differential `diff`, the PTO, or the truck.
+/// Bench 4's station `k` past the dyno: the split-μ axle with differential `diff`, the PTO, the truck, or the articulated one.
 pub(crate) fn build_drive(station: usize, diff: usize, limiter: Limiter) -> Option<Rig> {
     match station {
         1 => SplitAxle::station(diff).map(|a| Rig::Split(Box::new(a))),
         2 => PtoRig::with(limiter).map(|p| Rig::Pto(Box::new(p))),
-        _ => TruckRig::new().map(|t| Rig::Truck(Box::new(t))),
+        3 => TruckRig::new().map(|t| Rig::Truck(Box::new(t))),
+        _ => Artic::new().map(|a| Rig::Artic(Box::new(a))),
     }
 }
 
@@ -443,7 +445,7 @@ impl Lab {
                 word.clone_into(&mut self.note);
                 false
             }
-            (Act::NextStation, Rig::Tractor(_) | Rig::Split(_) | Rig::Pto(_) | Rig::Truck(_)) => {
+            (Act::NextStation, Rig::Tractor(_) | Rig::Split(_) | Rig::Pto(_) | Rig::Truck(_) | Rig::Artic(_)) => {
                 self.drive_station = (self.drive_station + 1) % DRIVE_STATIONS;
                 true
             }
@@ -474,6 +476,10 @@ impl Lab {
             }
             (Act::Jam, Rig::Pto(p)) => {
                 p.jam();
+                false
+            }
+            (_, Rig::Artic(a)) => {
+                act_artic(act, a, &mut self.note);
                 false
             }
             (_, Rig::Truck(t)) => {
@@ -515,6 +521,7 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Split(a) => a.step(),
             Rig::Pto(p) => p.step(),
             Rig::Truck(t) => t.step(),
+            Rig::Artic(a) => a.step(),
             _ => return false,
         }
     }

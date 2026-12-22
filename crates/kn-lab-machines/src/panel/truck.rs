@@ -3,6 +3,7 @@
 use kn_couple_machines::ClutchState;
 use kn_drivetrain::gearbox::Synchro;
 use kn_drivetrain::shaft::Whirling;
+use kn_stress::machines::artic::{Artic, Phase, place};
 use kn_stress::machines::truck::{NAMES, TruckReading, TruckRig};
 
 use crate::palette::Tone;
@@ -85,6 +86,57 @@ pub(super) fn truck_lines(t: &TruckRig) -> Vec<(String, Tone)> {
             },
         ),
         brake_line(&r),
+    ]
+}
+
+/// Bench 4's articulated truck: its box and what its controller does.
+pub(super) fn artic_lines(a: &Artic) -> Vec<(String, Tone)> {
+    let r = a.reading();
+    let (split, main, range) = place(r.gear - 1);
+    let does = match r.phase {
+        Phase::Waiting => "standing, clutch open",
+        Phase::Away => "pulling away on the clutch",
+        Phase::Driving => "in gear",
+        Phase::Opening => "opening the clutch",
+        Phase::Matching => "in neutral, matching speeds",
+        Phase::Closing => "closing the clutch",
+    };
+    let bad = |b: bool| if b { Tone::Bad } else { Tone::Plain };
+    vec![
+        (format!("bench 4, 40 t truck on a {:.0} % hill: {:.0} km/h", 100.0 * r.hill, r.road), Tone::Plain),
+        (
+            format!(
+                "engine {:.0} rpm, {:.0} N·m, accelerator {:.0} %",
+                r.engine.0,
+                r.engine.1,
+                100.0 * a.accelerator()
+            ),
+            Tone::Plain,
+        ),
+        (
+            format!(
+                "gear {} of 12 (main {}, splitter {}, range {}): {does}",
+                r.gear,
+                main + 1,
+                if split == 0 { "low" } else { "high" },
+                if range == 1 { "low" } else { "high" }
+            ),
+            if matches!(r.phase, Phase::Driving | Phase::Waiting) { Tone::Good } else { Tone::Busy },
+        ),
+        (
+            format!(
+                "{} changes, the last broke the drive for {:.2} s; {}",
+                r.changes,
+                r.change,
+                if r.brake { "clutch brake good" } else { "CLUTCH BRAKE WORN OUT" }
+            ),
+            bad(!r.brake),
+        ),
+        (
+            if r.air { "box air 8.5 bar" } else { "BOX AIR 4.0 bar: the splitter and range stay where they are" }
+                .to_owned(),
+            bad(!r.air),
+        ),
     ]
 }
 

@@ -1,5 +1,6 @@
 //! What the keys do to bench 4's truck.
 
+use kn_stress::machines::artic::Artic;
 use kn_stress::machines::truck::{GEARS, NAMES, TruckRig};
 
 use super::Act;
@@ -17,6 +18,31 @@ fn next_gear(at: Option<usize>, up: bool) -> Option<usize> {
     let k = LEVER.iter().position(|g| *g == at).unwrap_or(1);
     let to = if up { (k + 1).min(LEVER.len() - 1) } else { k.saturating_sub(1) };
     LEVER.get(to).copied().flatten()
+}
+
+/// The hill's step under the articulated truck.
+const GRADE: f64 = 0.02;
+
+/// Does what a key asks of the articulated truck, and says it.
+pub(super) fn act_artic(act: Act, a: &mut Artic, note: &mut String) {
+    let word = match act {
+        Act::LoadDown | Act::LoadUp => {
+            a.accelerate(a.accelerator() + if act == Act::LoadUp { 0.2 } else { -0.2 });
+            return;
+        }
+        Act::Colder | Act::Warmer => {
+            a.slope(a.reading().hill + if act == Act::Warmer { GRADE } else { -GRADE });
+            return;
+        }
+        Act::Jam if a.brake() => "the brakes are on",
+        Act::Jam => "the brakes are off",
+        Act::Open if a.bleed() => "the box has its air again",
+        Act::Open => "the box's air line leaks: its splitter and range will not move",
+        Act::Batteries if a.wear_brake() => "a new clutch brake",
+        Act::Batteries => "the clutch brake is worn out",
+        _ => return,
+    };
+    word.clone_into(note);
 }
 
 /// Does what a key asks of the truck, and says it.

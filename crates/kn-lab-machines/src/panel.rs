@@ -267,6 +267,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Split(a) => stations::split_lines(a, lab.diff),
         Rig::Pto(p) => stations::pto_lines(p),
         Rig::Truck(t) => truck::truck_lines(t),
+        Rig::Artic(a) => truck::artic_lines(a),
         Rig::Cells(c) => stations::cell_lines(c, lab.warp()),
         Rig::Crank(c) => stations::crank_lines(c, lab.warp()),
         Rig::Wagons(p) => stations::wagon_lines(p),
@@ -381,6 +382,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
             "Tab station  Up Down gear  F ram it  - = accelerator  J brakes  K ride the clutch  [ ] hill  \
              H hold the speed  P retarder  U brakes anew  O oil  N wear  B prop bearing  X mend  Enter starter"
         }
+        Rig::Artic(_) => "Tab station  - = accelerator  [ ] hill  J brakes  O the box's air  B clutch brake",
         Rig::Cells(_) => "Tab station  Enter duty  K weak  N nail  F barriers  P pump  X reset  T warp",
         Rig::Crank(_) => {
             "Tab station  Enter crank  - = rate  C charger  N a month on  P water  F box  J spark  [ ] bath  T warp"

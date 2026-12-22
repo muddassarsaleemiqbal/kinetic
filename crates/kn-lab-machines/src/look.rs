@@ -115,7 +115,9 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
                 out.push(Dial { rpm, tone: if w.speed() > 0.0 { Tone::Busy } else { Tone::Good } });
             }
         }
-        Rig::Tractor(_) | Rig::Split(_) | Rig::Pto(_) | Rig::Truck(_) => drive_dials(&lab.rig, &mut out),
+        Rig::Tractor(_) | Rig::Split(_) | Rig::Pto(_) | Rig::Truck(_) | Rig::Artic(_) => {
+            drive_dials(&lab.rig, &mut out)
+        }
         Rig::Scene(s) => scene_dials(s, &mut out),
         Rig::Broken => {}
     }
@@ -148,6 +150,14 @@ fn drive_dials(rig: &Rig, out: &mut Vec<Dial>) {
             };
             out.push(Dial { rpm: r.engine_rpm, tone: Tone::Good });
             out.push(Dial { rpm: r.rotor_rpm, tone: rotor });
+        }
+        Rig::Artic(a) => {
+            let r = a.reading();
+            let (input, output) = a.turning();
+            let tone = |good: bool| if good { Tone::Good } else { Tone::Bad };
+            out.push(Dial { rpm: r.engine.0, tone: Tone::Good });
+            out.push(Dial { rpm: input, tone: tone(r.brake) });
+            out.push(Dial { rpm: output, tone: tone(r.air) });
         }
         Rig::Truck(t) => {
             let r = t.reading();

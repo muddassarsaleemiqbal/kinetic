@@ -22,6 +22,7 @@
 //! - [`scenes`]: the monster scenes M1, M3, M4 and M5, timed against their budgets; M4's machines on the ground and M5's
 //!   wagons on rails.
 
+pub mod artic;
 pub mod axle;
 pub mod cells;
 pub mod cold;

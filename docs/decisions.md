@@ -24182,3 +24182,20 @@ retarder on, it does not.
 
 **Left.** The four wheels brake as one, and the retarder's current is not drawn from the truck's batteries. The discs' and pistons' heat
 capacities and coolings are estimates.
+
+## 708. An articulated truck whose controller works a compound box (`kn_stress::machines::artic`, `machines-drivetrain.md` §4.3) (2026-12-22)
+
+**Context.** The compound box (splitter, dog gears, range, their air and their interlock) passed its tests and drove nothing,
+and the clutch brake the design puts beside it was not built.
+
+**Choice.** Bench 4's fifth station is a 40 t truck on the 10.4 L six with the common twelve ratios. Its clutch brake is a
+clutch from the input to the housing. A controller breaks the drive, moves the splitter and range in neutral, brings the input
+to the new gear's speed (the clutch brake going up, the engine through a lightly closed clutch going down) and only then offers the
+dogs. It works out the road's pull from the engine's torque less what sped the truck up, and goes up only where the engine
+can still carry that, so it does not hunt on a hill. With no air it picks among the main gears of the section it is stuck in.
+
+**Checked.** From rest to 80 km/h in some 80 s on the flat, no dog offered at the wrong speed, each change under a second; with
+the clutch brake worn out each takes three. Up 6 % it settles in a middle gear.
+
+**Left.** The wheels do not slip, and the clutch neither heats nor wears here (the 7.5 t truck's does). The inertias, the clutch,
+the brake and the controller's thresholds are estimates.

@@ -6,6 +6,7 @@ use std::time::Instant;
 use bevy::camera::Exposure;
 use bevy::prelude::*;
 use kn_shell::camera::Flyer;
+use kn_stress::machines::artic::Artic;
 use kn_stress::machines::axle::Axle;
 use kn_stress::machines::cells::CellLab;
 use kn_stress::machines::cold::{ColdSettings, ColdStart};
@@ -130,6 +131,8 @@ pub(crate) enum Rig {
     Pto(Box<PtoRig>),
     /// Bench 4's truck, its clutch and its box.
     Truck(Box<TruckRig>),
+    /// Bench 4's articulated truck and its automated box.
+    Artic(Box<Artic>),
     /// Bench 5's cell lab.
     Cells(Box<CellLab>),
     /// Bench 5's crank rig.
