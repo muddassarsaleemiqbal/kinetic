@@ -62,7 +62,9 @@ fn a_damped_body_falls_at_its_terminal_speed_and_stops_turning() {
     let (mut w, body, m, i) = cube(DVec3::Y * g, DQuat::IDENTITY, DVec3::ZERO, DVec3::Z * 0.1);
     let (c, d) = (500.0, 4.0);
     let (linear, angular) = (DMat3::from_diagonal(DVec3::splat(c)), DMat3::from_diagonal(DVec3::splat(d)));
-    assert!(w.set_body_damping(body, BodyDamping { linear, angular, ..BodyDamping::NONE }));
+    // A third of it its wings', the rest its hull's: it feels the sum.
+    let share = |s: f64| BodyDamping { linear: linear * s, angular: angular * s, ..BodyDamping::NONE };
+    assert!(w.set_body_damping(body, share(1.0 / 3.0)) && w.set_body_drag(body, share(2.0 / 3.0)));
     let h = w.settings().step.value();
     let terminal = g * m / c;
     let mut spin = 0.1;

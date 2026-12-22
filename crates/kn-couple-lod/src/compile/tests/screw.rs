@@ -2,7 +2,7 @@
 
 use kn_aero_rotor::{Axial, Blade, Twist};
 use kn_aero_surface::Section;
-use kn_hydro::resist::{form_factor, viscous, wave_making};
+use kn_hydro::resist::{form_factor, transom, viscous, wave_making};
 use kn_hydro::{BSeries, Hull, Water};
 use kn_units::{
     CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, PascalSeconds, Radians,
@@ -87,7 +87,9 @@ fn a_far_hulls_resistance_is_its_near_ones() {
     };
     let far = hull_drag(&hull, &sea, (MetersPerSecond::new(9.0), 36), 4e-4).unwrap();
     for v in [2.2, 3.75, 5.3, 6.75, 7.2, 8.25, 8.9].map(MetersPerSecond::new) {
-        let near = viscous(&hull, &sea, v, form_factor(&hull), 4e-4).value() + wave_making(&hull, &sea, v).value();
+        let near = viscous(&hull, &sea, v, form_factor(&hull), 4e-4).value()
+            + wave_making(&hull, &sea, v).value()
+            + transom(&hull, &sea, v).value();
         let off = far.at(v).value() / near - 1.0;
         println!("{} m/s: {:.0} kN, off by {:+.3} %", v.value(), near / 1e3, 100.0 * off);
         assert!(off.abs() < 0.005, "off by {off} at {} m/s", v.value());

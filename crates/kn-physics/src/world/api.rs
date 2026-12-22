@@ -134,6 +134,7 @@ impl World {
             shifted: std::collections::BTreeMap::new(),
             added: std::collections::BTreeMap::new(),
             damping: std::collections::BTreeMap::new(),
+            damped: std::collections::BTreeMap::new(),
             stood: std::collections::BTreeMap::new(),
             locks: std::collections::BTreeMap::new(),
             yielding: std::collections::BTreeMap::new(),

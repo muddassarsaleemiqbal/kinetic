@@ -381,9 +381,9 @@ water closes behind: without it a 10 m boat stood on its nose past 6 m/s.
 (density, dynamic viscosity `μ = ρν`, gravity). `friction_line` is item 1's ITTC line and `viscous` its `R_V`, with the
 form factor and roughness allowance passed in. `form_factor` and `wave_making` are Holtrop & Mennen's 1982
 regression for `1 + k₁` and item 2's `R_W` in the displacement regime, with no bulbous bow (`c₂ = 1`) and the
-paper's piecewise coefficients for slender and full hulls. Above `Fn ≈ 0.45` the same regression is kept until §4.3's
-planing lift takes over. Measuring the particulars from the wetted shell is the next part. Items 3 and 4 (squat,
-cross-flow drag) are not built yet.
+paper's piecewise coefficients for slender and full hulls. Above `Fn` 0.55 Holtrop's 1984 fit to fast hulls
+takes over, straight between the two (decision §573); the 1982 one climbs without end there. Measuring the particulars from the wetted shell is the next part. Item 3 (squat) is not built yet; item 4
+is `kn_hydro::drag` (decision §573): 1.17 over each face and its back, and the ITTC line along it, taken implicitly.
 
 **As built (decision §289, plan 1.23 part 4).** `resist::measure` reads a `Hull` from the shell itself, clipped
 at the surface as for its pressure, given the direction of travel. `L` and `B` come from the waterline's extents, `T`
@@ -423,15 +423,17 @@ A box and a V-section prism give their hand values to 10⁻⁹.
 **As built (decision §290, plan 1.23 part 5).** `kn-hydro`'s `planing` gives item 1's Savitsky equations for a
 prismatic bottom (`Planing`: chine beam and deadrise): `lift_coefficient`, `pressure_centre` and `bottom_speed`, and
 `equilibrium`, the running trim, wetted length and resistance of a hull whose weight, thrust and friction pass through
-its centre of gravity. The bottom friction uses §4.2's ITTC line at the mean bottom speed. Applying the lift to a
-moving hull, with `τ`, `λ` and `β` read from its wetted shell, and the spray drag of item 2 are not built yet.
+its centre of gravity. The bottom friction uses §4.2's ITTC line at the mean bottom speed. A free
+hull runs on them (`HullBody::planing`, decision §573), `β` and `B` read from its shell and `τ` and `λ` from where it
+stands, with item 2's drag (`planing::spray`); the spray's volume is not given out yet.
 
 **As built (decision §291, plan 1.23 part 6).** `kn-hydro`'s `slam` gives item 3's pressure with Wagner's factor
 taken at the panel's deadrise and its speed down through the surface. In place of the clamp at `C_s,max = 40`, the
 deadrise is floored at 4° (`C_s ≈ 505`): a clamp at 40 would act from 13.9° down and cut HYDW-06's 10° case in half.
 `Slamming` keeps each triangle's wetness from the last step and reports every downward-facing triangle that has just
-entered the water, moving down faster than a threshold, with its pressure, deadrise, area, centre and normal. Turning
-those into the hull's impulse and the plates' stresses is not built yet.
+entered the water, moving down faster than a threshold, with its pressure, deadrise, area, centre and normal. The
+hull's impulse is its added inertia coming in (§562); `Fascia::slammed` bows the plates between their frames by the
+mean over the wetted width (decision §573).
 
 ### 4.4 Kelvin wakes acting on other boats (plan §17.6a)
 
@@ -560,7 +562,7 @@ At build/re-split time, `kn-flood` partitions the interior of any closed hull/su
   - **structural breach holes** created dynamically by `kn-structure` impact / slamming / grounding damage (sized by
     force and material, plan §17.6a!).
 
-> **As built (`decisions.md` §563).** `kn_couple_impact::Breaches` gives each opening the area, place and height its torn
+> **As built (`decisions.md` §572).** `kn_couple_impact::Breaches` gives each opening the area, place and height its torn
 > sheet, broken pane, hinged or sliding leaf has now. A barge rammed in the side floods by the tear. A hatch lying flat in
 > a deck is still taken as upright.
 

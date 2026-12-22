@@ -4,7 +4,7 @@
 use kn_math::{DQuat, DVec3};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians};
 
-use super::{Slamming, slam_pressure, wagner_factor};
+use super::{Slamming, mean_pressure, slam_pressure, wagner_factor};
 use crate::HydroMesh;
 
 const SEA: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(1025.0);
@@ -20,6 +20,12 @@ fn hydw_06_a_10_degree_bottom_slams_about_seven_times_harder_than_a_25_degree_on
     let p = |degrees: f64| slam_pressure(SEA, Radians::from_degrees(degrees), MetersPerSecond::new(4.0)).value();
     // By hand: 10°, 650.8 kPa; 25°, 93.05 kPa; 6.99 times.
     assert!(((p(10.0) - wagner(10.0, 4.0)) / wagner(10.0, 4.0)).abs() < 1e-12, "{}", p(10.0));
+    // Over the wetted width it is `2 tan β` of that: 229.5 kPa at 10°.
+    let mean = mean_pressure(SEA, Radians::from_degrees(10.0), MetersPerSecond::new(4.0)).value();
+    assert!(
+        (mean / (2.0 * 10.0_f64.to_radians().tan() * p(10.0)) - 1.0).abs() < 1e-12
+            && (mean / 229.5e3 - 1.0).abs() < 1e-3
+    );
     assert!(((p(25.0) - wagner(25.0, 4.0)) / wagner(25.0, 4.0)).abs() < 1e-12);
     let ratio = p(10.0) / p(25.0);
     assert!((6.9..7.1).contains(&ratio), "{ratio}");

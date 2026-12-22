@@ -21972,6 +21972,8 @@ quarter faster and slower at 10 m/s and a half at 2 m/s, to 2 %. A summer aftern
 
 ## 563. A torn side, a broken window and an open door let the water in (plan 1.23, 1.26) (2026-12-22)
 
+## 572. A torn side, a broken window and an open door let the water in (plan 1.23, 1.26) (2026-12-22)
+
 **Context.** The flooding law and the plates that tear were both built, and the designs say the one feeds the other
 (`air-water-hydro.md` §6.1, `damage-wear-impacts.md` §4.2). Nothing joined them: a hull flooded only through a round hole
 of a size typed in, and a door passed all or nothing.
@@ -21995,3 +21997,44 @@ bulkheads floats on with one room flooded.
 
 **Left.** Wind and rain through a broken window into a cab. A hatch lying flat in a deck: an opening's height is taken
 upright, so such a one floods as a slot. A tear's edge is the cage's triangles', so its area comes in steps of one of them.
+
+## 573. A free hull is dragged, planes and slams by its own shape (plan 1.23) (2026-12-22)
+
+**Context.** A floating body had its pressure and its added mass, and nothing took its way off: a crate drifted for ever, a
+barge's roll was damped by a number typed in, and every boat scene added a resistance of its own along its keel. Savitsky's
+planing ran one boat on a carriage. Slams were read and touched nothing (`air-water-hydro.md` §4.2 item 4, §4.3).
+
+**Decision.**
+
+- **Drag** (`kn_hydro::drag`). Each wetted face takes half a flat plate's 1.17 by the water's speed square to it, and the
+  ITTC line's friction along it. The sum is the damping of the body's motion, positive semidefinite, so the physics takes it
+  implicitly (`World::set_body_drag`, beside `set_body_damping` for wings and rudders: a body may have both). The speed runs
+  linearly over a face, so each is cut where it changes sign and summed exactly by a rule of six points.
+- **A hull** (`HullBody::keeled`) has Holtrop and Mennen's resistance along its keel instead, now with the transom's. Their
+  regression runs away outside the hulls it was made from: a full stern with a fine bow had a form factor of 48. Its form is
+  read at the nearest edge of 0.55 to 0.85. Above Froude 0.55 Holtrop's 1984 fit takes over; the 1982 one had a hull's waves
+  cost its whole weight at Froude 1 where they cost a tenth. A box with no bow is dragged as any body is (`dragged`).
+  The waves' push goes through the longitudinal metacentre, which lifts the bow at the hump.
+- **Planing** (`HullBody::planing`). `Bottom::of` reads the beam, deadrise and keel from the shell. As the transom runs dry
+  (draught Froude number 2.5) Savitsky's lift, centre and friction take over from the buoyancy, with Martin's strips for
+  heave and pitch and the same strips sideways, in place of Kirchhoff's terms, which had a boat on the plane spin out in a
+  minute. What the hull displaces beyond Savitsky's wedge is still lifted as at rest: without that a boat sank at its hump.
+- **Slams.** The speed Wagner's wedge falls at now counts a panel's way over the water, not only its drop: at 15 m/s in
+  0.4 m head waves the hardest is 178 kPa, 6 without. `Panel::press` bows a bay of plate between its frames as far as its own stretch
+  holds the pressure (Jones 2012, §2.9) or the slam's work lets it: what a hull and the water it takes up lose in coming to
+  one speed. `Fascia::slammed` lays it on a hull's plating.
+
+The boats, the ship, its wreck, the barges, the towed hull, the runabout and the wading truck all go by it, and their own
+copies are gone.
+
+**Effect.** A 1 m cube comes up to a 2 m/s stream by the hand figure within 2 %. A barge's roll dies at 4.6 % of critical at 13° and
+2 % at 7°, the quadratic drag's own figures, where 10 % was typed in at any. A free 3 t boat let go at rest squats, climbs its
+hump and runs at 14.17 m/s at 3.82° against Savitsky's 3.85°, with 4,959 N against 4,940. A flat 3 mm bottom dropped 4 m bows 31 mm
+between its frames, a 22° V 15.
+
+**Rejected.** Taking the larger of buoyancy and planing lift, as the runabout did: a boat starting from rest never left the
+first. Limiting the slam by its pressure alone: a flat bottom's was enough to split any plate, with more work than the boat had.
+
+**Left.** The whisker spray's formula is from memory of the 2007 paper. Squat in shallow water (§4.2 item 3). A bench in the lab for the
+dropped boat. A slam's work is not taken back out of the hull's fall. Savitsky's lift is an upright bottom's, moved to the low side as the
+buoyancy goes. A hull with no fin yaws about its course under way, as one does.

@@ -4,7 +4,7 @@
 
 use kn_aero_rotor::{Axial, Blade};
 use kn_hydro::propeller::MOST_ADVANCE;
-use kn_hydro::resist::{form_factor, viscous, wave_making};
+use kn_hydro::resist::{form_factor, transom, viscous, wave_making};
 use kn_hydro::{BSeries, Hull, Water};
 use kn_lod_systems::{HullDrag, Screw};
 use kn_units::{Meters, MetersPerSecond};
@@ -62,7 +62,7 @@ pub fn hull_drag(hull: &Hull, water: &Water, (top, steps): (MetersPerSecond, u32
             if k == 0 {
                 kn_units::Newtons::new(0.0)
             } else {
-                viscous(hull, water, v, form, roughness) + wave_making(hull, water, v)
+                viscous(hull, water, v, form, roughness) + wave_making(hull, water, v) + transom(hull, water, v)
             }
         })
         .collect();

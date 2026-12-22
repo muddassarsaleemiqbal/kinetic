@@ -4,15 +4,14 @@
 //!
 //! The barge rides on its shell's pressure ([`kn_couple_air_water::HullBody`]) and its rooms' water weighs on it where
 //! it lies ([`kn_flood::Flooding`]), so its stability and the free surface that takes it away both come from the
-//! geometry. Its roll is damped at a tenth of critical, about what eddies off a barge's square bilges give (Y. Himeno,
-//! *Prediction of Ship Roll Damping: State of the Art*, University of Michigan, 1981); the cross-flow model that
-//! would give it from the hull itself is not built (`air-water-hydro.md` §4.2, item 4).
+//! geometry, and so does what stills its roll: the water its own bottom and sides push aside
+//! ([`HullBody::dragged`]).
 
 use kn_couple_air_water::HullBody;
 use kn_flood::{Compartment, Flooding, Opening, Room};
 use kn_hydro::HydroMesh;
-use kn_math::{DMat3, DVec3, det};
-use kn_physics::{BodyDamping, BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
+use kn_math::{DVec3, det};
+use kn_physics::{BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
     CubicMeters, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared, Seconds,
 };
@@ -30,8 +29,6 @@ pub use rammed::Rammed;
 pub const BARGE: DVec3 = DVec3::new(10.0, 2.0, 4.0);
 /// Its mass with its cargo, kg, and its centre of mass over the keel, m.
 const LADEN: (f64, f64) = (40_000.0, 1.65);
-/// Its roll damping over critical.
-const ROLL: f64 = 0.1;
 /// The breach's diameter, m, and its centre over the keel, m, in the starboard side amidships of the end room.
 const BREACH: (f64, f64) = (0.1, 0.25);
 /// The bilge pump's flow, m³/s: 60 m³ an hour.
@@ -80,12 +77,7 @@ impl Barge {
         let body = world.add_body(&desc).ok()?;
         let water = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(GRAVITY));
         let shell = HydroMesh::block(offset - BARGE / 2.0, offset + BARGE / 2.0);
-        let hull = HullBody::estimated(body, shell, volume, water);
-        let stiffness = mass * GRAVITY * metacentric().max(0.0);
-        let [roll, _, _] = inertia;
-        let damping = 2.0 * ROLL * det::sqrt(stiffness * roll);
-        let angular = DMat3::from_diagonal(DVec3::new(damping, 0.0, 0.0));
-        let _ = world.set_body_damping(body, BodyDamping { angular, ..BodyDamping::NONE });
+        let hull = HullBody::estimated(body, shell, volume, water).dragged(super::boat::water().viscosity);
         let hold: Vec<Compartment> = compartments_at(BARGE, rooms, offset)
             .into_iter()
             .map(|s| Compartment::new(s, CubicMeters::new(0.0)))
@@ -321,6 +313,8 @@ impl Twins {
 
 #[cfg(test)]
 mod tests {
+    use kn_math::DVec3;
+
     use super::{Inclining, Twins, metacentric};
 
     /// The heel a weight moved across the deck gives finds the metacentric height the box's own shape has.
@@ -331,9 +325,50 @@ mod tests {
         for _ in 0..60 * 40 {
             test.frame();
         }
-        let (_, found, own) = test.found().unwrap();
-        let found = found.unwrap();
+        // Still swinging a little about it, as a real one does: the swings' mean is read.
+        let (mut heel, frames) = (0.0, 60 * 40);
+        for _ in 0..frames {
+            test.frame();
+            heel += test.found().unwrap().0 / f64::from(frames);
+        }
+        let (_, _, own) = test.found().unwrap();
+        let found = 400.0 * 1.5 / (40_000.0 * heel.tan());
         assert!((own - metacentric()).abs() < 1e-12 && (found / own - 1.0).abs() < 0.05, "{found} against {own}");
+    }
+
+    /// Pushed over 20° and left, its own bottom and sides still its roll: a drag of `q ω²`, so each half swing of
+    /// amplitude `A` is damped at `4 q A / 3π I` of critical (Himeno 1981), `q = ½ ρ (C/2) (L B⁴/32 + L (d₁⁴ − d₀⁴)/2)` =
+    /// 34,800 N·m·s² for a bottom 4 m wide and two sides from `d₀` = 0.67 m to `d₁` = 1.65 m under its centre: 3.6 % at
+    /// 13°, 1.8 % at 7°, and up to a hundredth more for the sway that comes with it.
+    #[test]
+    fn its_own_bottom_and_sides_still_its_roll() {
+        let mut test = Inclining::new();
+        let barge = test.barge.as_ref().unwrap();
+        let (body, inertia) = (barge.body(), 40_000.0 * 20.0 / 12.0 + barge.hull.added.inertia.x_axis.x);
+        let world = test.scene.world_mut();
+        let at = world.pose(body).unwrap().position;
+        let push = DVec3::Y * (0.35 * 80_000.0 * 240.0);
+        world.apply_force(body, push, at - DVec3::Z);
+        world.apply_force(body, -push, at + DVec3::Z);
+        let half = 0.5 * 1_025.0 * 0.5 * kn_hydro::drag::PLATE;
+        let q = half * 10.0 * (256.0 / 32.0 + 0.5 * (1.65_f64.powi(4) - (1.65 - 40.0 / 41.0_f64).powi(4)));
+        assert!((q / 34_800.0 - 1.0).abs() < 1e-3, "{q}");
+        let (mut last, mut peak, mut rising) = (0.0_f64, 0.0_f64, true);
+        for _ in 0..60 * 40 {
+            test.frame();
+            let heel = test.barge.as_ref().unwrap().afloat(test.world()).unwrap().heel;
+            if (heel > last) != rising {
+                let damped = (peak / last).abs().ln() / core::f64::consts::PI;
+                let mean = 0.5 * (peak.abs() + last.abs());
+                let by_hand = 4.0 * q * mean / (3.0 * core::f64::consts::PI * inertia);
+                println!("{mean:.3} rad: {damped:.4} of critical, by hand {by_hand:.4}");
+                // The first push is no swing, and past 14° its bottom is coming out of the water.
+                assert!(peak == 0.0 || mean > 0.25 || (0.0..0.0105).contains(&(damped - by_hand)));
+                (peak, rising) = (last, !rising);
+            }
+            last = heel;
+        }
+        assert!(peak.abs() < 0.13 && peak != 0.0, "{peak}");
     }
 
     /// Holed alike, the undivided barge's own water rolls it over; bulkheads and a pump keep the other up.

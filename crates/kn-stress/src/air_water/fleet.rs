@@ -102,7 +102,7 @@ impl Fleet {
             let (Some(pose), Some((v, _))) = (world.pose(boat.body()), world.velocity(boat.body())) else {
                 continue;
             };
-            let Some(hull) = &boat.particulars else { continue };
+            let Some(hull) = &boat.particulars() else { continue };
             let speed = MetersPerSecond::new(DVec3::new(v.x, 0.0, v.z).length());
             let making = kn_hydro::resist::wave_making(hull, &water(), speed);
             let amplitude = kn_hydro::wake::amplitude(making, hull.beam, density, gravity);
@@ -124,7 +124,9 @@ impl Crew for Fleet {
             let rise = boat.felt.0;
             let surface = |p: DVec3| Meters::new(frame.surface(p.x, p.z).height + rise);
             let centre = world.pose(boat.body()).map_or(DVec3::ZERO, |p| p.position);
-            let swell = Swell { lift: frame.surface(centre.x, centre.z).lift, wavenumber: k };
+            let here = frame.surface(centre.x, centre.z);
+            let orbit = here.velocity + boat.felt.1;
+            let swell = Swell { lift: here.lift, wavenumber: k, orbit, ..Swell::CALM };
             let _ = boat.load(world, &surface, swell, dt);
         }
         self.emit(world, step.now);

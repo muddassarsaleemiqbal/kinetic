@@ -13,7 +13,7 @@ use std::time::Instant;
 use kn_aero_surface::Shape as AeroShape;
 use kn_couple_air_water::{HullBody, Swell};
 use kn_flood::{Compartment, Flooding, Opening, Room};
-use kn_hydro::{BSeries, Hull, Immersion};
+use kn_hydro::{BSeries, Immersion};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
@@ -68,7 +68,6 @@ pub struct Ship {
     /// The hull's centre of mass in the box's frame at launch: the body's origin.
     centre: DVec3,
     hull: HullBody,
-    particulars: Option<Hull>,
     flooding: Flooding,
     aero: AeroShape,
     wreck: Option<Wreck>,
@@ -97,17 +96,14 @@ impl Ship {
         let body = world.add_body(&desc)?;
         let hull_shell = shell_cut(SIZE, CUTS, -centre);
         let rho_g = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(GRAVITY));
-        let hull = HullBody::estimated(body, hull_shell.clone(), CubicMeters::new(whole.mass / SEA), rho_g);
-        let rest = DVec3::Y * (0.5 * SIZE.y - draft) + centre;
-        let level = |_: DVec3| Meters::new(0.0);
-        let particulars = kn_hydro::resist::measure(&hull_shell, (rest, DQuat::IDENTITY), &level, DVec3::X);
+        let hull =
+            HullBody::estimated(body, hull_shell, CubicMeters::new(whole.mass / SEA), rho_g).keeled(water().viscosity);
         let (house, house_centre) = HOUSE;
         Ok(Self {
             parts,
             houses,
             centre,
             hull,
-            particulars,
             flooding: rooms(centre),
             aero: superstructure(house_centre - centre, house),
             wreck: None,
@@ -163,7 +159,8 @@ impl Ship {
                 desc.angular_velocity = w;
                 if let Ok(body) = world.add_body(&desc) {
                     let rho_g = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(GRAVITY));
-                    let hull = HullBody::estimated(body, shell(size), CubicMeters::new(g.mass / SEA), rho_g);
+                    let hull = HullBody::estimated(body, shell(size), CubicMeters::new(g.mass / SEA), rho_g)
+                        .dragged(water().viscosity);
                     self.wreck = Some(Wreck { hull, aero: superstructure(DVec3::ZERO, size) });
                 }
             } else {
@@ -174,8 +171,8 @@ impl Ship {
         started.elapsed().as_secs_f64() * 1e3
     }
 
-    /// Puts the water's and the wind's forces on the ship for the coming step: the shell's pressure under `surface`
-    /// with the waves' `swell`, the screws and thrusters, the calm-water resistance, the flooded water's weight and
+    /// Puts the water's and the wind's forces on the ship for the coming step: the shell's pressure and drag under `surface`
+    /// with the waves' `swell`, the screws and thrusters, the flooded water's weight and
     /// `wind` (world frame, m/s) on the superstructure, wherever it is; steps the flooding over `dt`.
     pub fn load(
         &mut self,
@@ -206,14 +203,6 @@ impl Ship {
         let side = pose.rotation * DVec3::Z * command.signum();
         let bow = pose.position + pose.rotation * (place - self.centre);
         let _ = push(world, self.body(), (thruster, command.abs().min(top)), (bow, side, 0.0), surface);
-        if let Some(hull) = &self.particulars {
-            let speed = MetersPerSecond::new(along.abs());
-            let w = water();
-            let form = kn_hydro::resist::form_factor(hull);
-            let drag = kn_hydro::resist::viscous(hull, &w, speed, form, 0.0).value()
-                + kn_hydro::resist::wave_making(hull, &w, speed).value();
-            world.apply_force(self.body(), -ahead * (drag * along.signum()), pose.position);
-        }
         blow(world, self.body(), &self.aero, wind);
         let placed = (pose.position, pose.rotation);
         let g = MetersPerSecondSquared::new(GRAVITY);

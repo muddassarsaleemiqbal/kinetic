@@ -27,13 +27,23 @@
 //! `U a` of momentum a second for each metre a second that section heaves or sways: a drag on the hull's trailing end
 //! that steadies its pitch and yaw (Salvesen, Tuck and Faltinsen 1970, the transom terms of their speed-dependent
 //! coefficients; [`kn_hydro::ends`]).
+//!
+//! The water it moves through drags on it ([`HullBody::dragged`], [`HullBody::keeled`]): the form drag and friction of
+//! its own wetted faces, and for a hull its resistance along the keel (`hull/drag.rs`).
+//! One made to plane ([`HullBody::planing`]) rises on its bottom's lift as its transom runs dry (`hull/planing.rs`).
 
-use kn_hydro::{End, HydroMesh, Memory, Radiation, Wetted, wet};
+use kn_hydro::{End, HydroMesh, Impact, Memory, Radiation, Wetted, wet};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{AddedInertia, BodyId, World};
-use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared};
+use kn_units::{CubicMeters, Joules, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared};
 
 use crate::body::apply;
+
+mod drag;
+mod planing;
+
+pub use drag::Dragged;
+use planing::Motion;
 
 /// The stations strip theory cuts a hull at (§4.1).
 const STATIONS: u32 = 10;
@@ -56,12 +66,16 @@ pub struct HullBody {
     pub radiation: Radiation,
     /// Its aft and fore end sections' added mass, nothing for a hull given only its added inertia.
     pub ends: [End; 2],
+    /// How the water drags on it, not at all unless asked for.
+    pub dragged: Option<Dragged>,
     last: Wetted,
     set: AddedInertia,
     /// The share of its added inertia it carries, unknown until it is first loaded: one put down afloat has not struck.
     share: Option<f64>,
     heave: Memory,
     pitch: Memory,
+    /// How much it planed at the last step, and on how long a bottom.
+    planed: (f64, f64),
 }
 
 impl HullBody {
@@ -75,11 +89,13 @@ impl HullBody {
             floating,
             radiation: Radiation::NONE,
             ends: [End::default(); 2],
+            dragged: None,
             last: Wetted::default(),
             set: AddedInertia::NONE,
             share: None,
             heave: Memory::default(),
             pitch: Memory::default(),
+            planed: (0.0, 0.0),
         }
     }
 
@@ -108,10 +124,32 @@ impl HullBody {
         self.share = None;
     }
 
-    /// What the water did at the last step, world axes, the moment about the centre of mass.
+    /// What the water did at the last step, world axes, the moment about the centre of mass, but for the drag on its
+    /// motion, which the physics takes with the step.
     #[must_use]
     pub fn last(&self) -> Wetted {
         self.last
+    }
+
+    /// How much of its lift was a planing bottom's at the last step, none to one, and that bottom's mean wetted length over
+    /// its beam: nothing for a hull with none ([`HullBody::planing`]).
+    #[must_use]
+    pub const fn on_plane(&self) -> (f64, f64) {
+        self.planed
+    }
+
+    /// The work a slam ([`kn_hydro::Slamming`]) has behind it on one of this hull's panels, `mass` the hull's: what is lost
+    /// as the hull and the water it takes up come to one speed, `½ M A v²/(M + A)`, by the panel's share of the waterplane.
+    /// Water that nothing gives way to throws it up as spray; a plate that bows takes it.
+    #[must_use]
+    pub fn blow(&self, mass: Kilograms, slam: &Impact) -> Joules {
+        let (hull, water) = (mass.value(), self.added.mass.y_axis.y);
+        let below: f64 = self.shell.triangles().map(|[a, b, c]| (0.5 * (b - a).cross(c - a).y).min(0.0).abs()).sum();
+        if hull + water <= 0.0 || below <= 0.0 {
+            return Joules::new(0.0);
+        }
+        let (v, share) = (slam.speed.value(), slam.area.value() * slam.normal.y.abs() / below);
+        Joules::new(0.5 * hull * water / (hull + water) * v * v * share)
     }
 
     /// Puts the water's pressure and added inertia on the body for the coming step, in water of `density` whose
@@ -146,24 +184,37 @@ impl HullBody {
         let share =
             kn_math::det::clamp(wetted.volume.value() / (HELD_FROM * self.floating.value().max(1e-12)), 0.0, 1.0);
         let (speed, turn) = (pose.rotation.inverse() * v, pose.rotation.inverse() * w);
+        let added = AddedInertia {
+            mass: self.added.mass * share,
+            coupling: self.added.coupling * share,
+            inertia: self.added.inertia * share,
+        };
+        let past = v - swell.flow_at(&wetted, surface);
+        let motion = Motion { past, speed: v, turn: w, added };
+        let plane = self.dragged.as_ref().map(|d| {
+            let placed = (position, rotation);
+            d.plane(placed, &motion, (density, gravity), surface, (&wetted, self.ends[0].sway, self.floating.value()))
+        });
+        // On the plane its lift takes the place of the pressure at rest and of the strips' heave and pitch.
+        let plane = plane.unwrap_or_default();
+        self.planed = (plane.share, plane.wetted);
+        let afloat = 1.0 - plane.share;
+        wetted.force = wetted.force * afloat + plane.force * plane.share;
+        wetted.moment = wetted.moment * afloat + plane.moment * plane.share;
         let step = world.settings().step.value();
-        let heave = self.heave.push(self.radiation.heave, speed.y, step) * share;
-        let pitch = self.pitch.push(self.radiation.pitch, turn.z, step) * share;
+        let heave = self.heave.push(self.radiation.heave, speed.y, step) * share * afloat;
+        let pitch = self.pitch.push(self.radiation.pitch, turn.z, step) * share * afloat;
         wetted.force -= pose.rotation * (DVec3::Y * heave);
         wetted.moment -= pose.rotation * (DVec3::Z * pitch);
         // What the trailing end's section leaves in the wake.
         let [aft, fore] = self.ends;
         let end = if speed.x >= 0.0 { aft } else { fore };
         let left = speed.x.abs() * share;
-        let drag =
-            DVec3::new(0.0, -end.heave * (speed.y + turn.z * end.at), -end.sway * (speed.z - turn.y * end.at)) * left;
+        let drag = DVec3::new(0.0, -end.heave * (speed.y + turn.z * end.at), -end.sway * (speed.z - turn.y * end.at))
+            * left
+            * afloat;
         wetted.force += pose.rotation * drag;
         wetted.moment += pose.rotation * (DVec3::X * end.at).cross(drag);
-        let added = AddedInertia {
-            mass: self.added.mass * share,
-            coupling: self.added.coupling * share,
-            inertia: self.added.inertia * share,
-        };
         if added != self.set && !world.set_added_inertia(self.body, added) {
             return false;
         }
@@ -175,6 +226,19 @@ impl HullBody {
             wetted.moment -= pose.rotation * twist * (struck / step);
         }
         (self.set, self.share) = (added, Some(share));
+        if let Some(dragged) = &self.dragged {
+            let placed = (&self.shell, (position, rotation), &wetted);
+            let (push, twist) = dragged.set(
+                world,
+                self.body,
+                placed,
+                (density, gravity),
+                surface,
+                (speed, pose.rotation.inverse() * past, turn, &plane),
+            );
+            wetted.force += pose.rotation * push;
+            wetted.moment += pose.rotation * twist;
+        }
         apply(world, self.body, pose.position, wetted.force, wetted.moment);
         self.last = wetted;
         true
@@ -189,11 +253,26 @@ pub struct Swell {
     pub lift: f64,
     /// The wavenumber its fall with depth goes by, rad/m.
     pub wavenumber: f64,
+    /// The water's velocity in the waves at the surface, m/s: it falls with depth as their acceleration does.
+    pub orbit: DVec3,
+    /// The current it all rides on, m/s, the same at any depth.
+    pub current: DVec3,
 }
 
 impl Swell {
     /// Still water.
-    pub const CALM: Self = Self { lift: 0.0, wavenumber: 0.0 };
+    pub const CALM: Self = Self { lift: 0.0, wavenumber: 0.0, orbit: DVec3::ZERO, current: DVec3::ZERO };
+
+    /// How much of the waves' motion is left at the wetted volume's centre: `e^{−k d}`.
+    fn left(self, wetted: &Wetted, surface: &impl Fn(DVec3) -> Meters) -> f64 {
+        let depth = (surface(wetted.centre).value() - wetted.centre.y).max(0.0);
+        kn_math::det::exp(-self.wavenumber.max(0.0) * depth)
+    }
+
+    /// The water's velocity at the wetted volume's centre.
+    fn flow_at(self, wetted: &Wetted, surface: &impl Fn(DVec3) -> Meters) -> DVec3 {
+        if self.orbit == DVec3::ZERO { self.current } else { self.current + self.orbit * self.left(wetted, surface) }
+    }
 
     /// Froude–Krylov's dynamic push on the wetted volume `wetted`: the pressure gradient `−ρ a` of the water's own
     /// acceleration over the displaced volume, fallen by `e^{−k d}` at the centre of buoyancy's depth `d` (Newman,
@@ -206,8 +285,7 @@ impl Swell {
         if volume <= 0.0 || self.lift == 0.0 {
             return DVec3::ZERO;
         }
-        let depth = (surface(wetted.centre).value() - wetted.centre.y).max(0.0);
-        DVec3::Y * (density.value() * volume * self.lift * kn_math::det::exp(-self.wavenumber.max(0.0) * depth))
+        DVec3::Y * (density.value() * volume * self.lift * self.left(wetted, surface))
     }
 }
 

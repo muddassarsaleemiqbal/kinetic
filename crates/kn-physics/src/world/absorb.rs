@@ -319,6 +319,7 @@ impl World {
         self.yielding.extend(other.yielding.iter().map(|(&j, &y)| (j + joints, y)));
         self.ball_stops.extend(other.ball_stops.iter().map(|(&j, s)| (j + joints, s.shifted(before))));
         self.damping.extend(other.damping.iter().map(|(&b, &a)| (body(b), a)));
+        self.damped.extend(other.damped.iter().map(|(&b, &a)| (body(b), a)));
         self.stood.extend(other.stood.iter().map(|(&b, &l)| (body(b), l)));
         self.locks.extend(other.locks.iter().map(|(&j, &l)| (j + joints, l)));
         self.has_riders |= other.has_riders;

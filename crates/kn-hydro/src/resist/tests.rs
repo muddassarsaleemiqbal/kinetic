@@ -5,7 +5,7 @@ use kn_units::{
     CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, PascalSeconds, SquareMeters,
 };
 
-use super::{Hull, Water, form_factor, friction_line, viscous, wave_making};
+use super::{Hull, Water, form_factor, friction_line, resistance, transom, viscous, wave_making};
 
 /// Sea water at the design's `ν = 1.188 × 10⁻⁶ m²/s`.
 const SEA: Water = Water {
@@ -52,12 +52,15 @@ fn hydw_04_the_ittc_line_gives_the_designs_friction_at_6_m_per_s() {
 
 #[test]
 fn hydw_04_the_wave_resistance_climbs_the_hump_at_hull_speed() {
-    // By hand from Holtrop & Mennen's equations: 1 + k₁ = 1.356015, R_W(Fn 0.40) = 2739.953 N, R_W(0.45) = 7466.389 N.
+    // By hand from Holtrop & Mennen's equations: 1 + k₁ = 1.356015, R_W(Fn 0.40) = 2739.953 N, R_W(0.45) = 5166.878 N,
+    // a third of the way from it to the 1984 fit's 10 020.729 N at 0.55.
     assert!(near(form_factor(&HULL), 1.356_015_344_919_455, 1e-9));
     let rw = |fn_: f64| wave_making(&HULL, &SEA, at(fn_)).value();
     let rf = |fn_: f64| viscous(&HULL, &SEA, at(fn_), 1.0, 0.0).value();
     assert!(near(rw(0.40), 2_739.953_095_360_556, 1e-9), "R_W {}", rw(0.40));
-    assert!(near(rw(0.45), 7_466.388_778_091_212, 1e-9));
+    assert!(near(rw(0.55), 10_020.729_168_534_004, 1e-9) && near(rw(0.45), 5_166.878_453_085_039, 1e-9));
+    // Driven over its hump it pays a tenth of its weight, 16.27 kN at Fn 1, not all of it.
+    assert!(near(rw(1.0), 16_272.986_988_310_513, 1e-9));
     // Below hull speed the waves cost less than the friction; at it they cost over three times as much.
     assert!(rw(0.25) < rf(0.25));
     assert!(rw(0.40) > 3.0 * rf(0.40));
@@ -65,4 +68,31 @@ fn hydw_04_the_wave_resistance_climbs_the_hump_at_hull_speed() {
     assert!(rw(0.45) / rw(0.40) > (0.45_f64 / 0.40).powi(4));
     // At rest there is none.
     assert!(wave_making(&HULL, &SEA, MetersPerSecond::new(0.0)).value().abs() < 1e-12);
+}
+
+/// A box barge, 24 by 7 by 1.7 m, has no run at all and lies far outside the regression's hulls: read at their edge its form
+/// factor stays a full hull's (under 2), and all it resists at 4 m/s, less than a flat plate its midship's size held square.
+/// Its transom, 2 m² under a 3 m beam, by hand: `Fn_T` = 3/√(2 · 9.81 · 0.3810) = 1.0973, `c₆` = 0.15611, 1,440.1 N at 3 m/s.
+#[test]
+fn a_box_is_read_at_the_edge_of_the_regressions_hulls() {
+    let boxy = Hull {
+        length: Meters::new(24.0),
+        beam: Meters::new(7.0),
+        draft: Meters::new(1.7),
+        volume: CubicMeters::new(24.0 * 7.0 * 1.7),
+        wetted: SquareMeters::new(24.0 * 7.0 + 2.0 * 31.0 * 1.7),
+        prismatic: 1.0,
+        midship: 1.0,
+        waterplane: 1.0,
+        centre: 0.0,
+        transom: SquareMeters::new(11.9),
+    };
+    let form = form_factor(&boxy);
+    let all = resistance(&boxy, &SEA, MetersPerSecond::new(4.0)).value();
+    let plate = 0.5 * 1025.0 * 16.0 * 1.17 * 11.9;
+    println!("form factor {form}, {all} N against a plate's {plate}");
+    assert!((1.0..2.0).contains(&form) && all < plate, "form factor {form}, {all} N against a plate's {plate}");
+    let stern = Hull { beam: Meters::new(3.0), transom: SquareMeters::new(2.0), ..HULL };
+    let drag = transom(&stern, &SEA, MetersPerSecond::new(3.0)).value();
+    assert!(near(drag, 1_440.1, 1e-3), "{drag}");
 }

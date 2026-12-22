@@ -21,7 +21,7 @@ const PLATED: f64 = 280.0;
 const BULB: f64 = 0.35;
 const LONG: f64 = 1.65;
 const BOW: f64 = 12_000.0;
-const STRIKES: f64 = 0.6;
+const STRIKES: f64 = 0.4;
 /// How long after the blow the ram has backed off, s.
 const BACKS: u32 = 1;
 

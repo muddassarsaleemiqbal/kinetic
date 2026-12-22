@@ -12,9 +12,9 @@
 //! one ([`crate::zone`]).
 
 use kn_impact::{Cage, Panel};
-use kn_math::{DQuat, DVec3};
+use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyId, Pose, Shape, Skin, Touch, World};
-use kn_units::{Joules, Meters};
+use kn_units::{Joules, Meters, Pascals};
 
 /// The cosine a contact's normal must have to the face's to be on the face: 60°.
 const FACING: f64 = 0.5;
@@ -144,6 +144,44 @@ impl Fascia {
         Joules::new(total)
     }
 
+    /// A slam of `pressure` over the triangle `corners` (world axes) of the hull this panel plates, `work` behind it: each bay
+    /// of the plate under it, its frames twice the panel's reach apart, bows as far as its own stretch and that work let it
+    /// ([`Cage::press`]). Gives the plastic work it took.
+    pub fn slammed(&mut self, world: &mut World, corners: [DVec3; 3], pressure: Pascals, work: Joules) -> Joules {
+        let (Some(pose), Some(Shape::Box { half_extents: h })) = (world.pose(self.body), world.shape(self.body)) else {
+            return Joules::new(0.0);
+        };
+        let (h, back) = (h, pose.compose(&self.mount).inverse());
+        let [a, b, c] = corners.map(|p| back.transform_point(p));
+        let area = 0.5 * (b - a).cross(c - a).length();
+        let bay = 2.0 * self.panel.reach.value();
+        if area <= 0.0 || bay <= 0.0 {
+            return Joules::new(0.0);
+        }
+        let turn = self.mount.rotation;
+        let half = [DVec3::X, DVec3::Y].map(|local| (turn * local).abs().dot(h));
+        let middles = half.map(|half| {
+            let count = det::max((2.0 * half / bay).round(), 1.0);
+            let step = 2.0 * half / count;
+            core::iter::successors(Some(0.5 * step - half), move |x| Some(x + step)).take_while(move |x| *x < half)
+        });
+        let [across, down] = middles;
+        let mut taken = 0.0;
+        for y in down {
+            for x in across.clone() {
+                if within([a, b, c], x, y) {
+                    let at = DVec3::new(x, y, 0.0);
+                    taken += self.cage.press(&self.panel, at, pressure, work.value() / area).value();
+                }
+            }
+        }
+        self.work += taken;
+        if self.cage.moved() {
+            self.dress(world);
+        }
+        Joules::new(taken)
+    }
+
     /// Hands the world the panel's face as the cage has it, torn triangles left open. Does nothing where no triangle is
     /// left, for the caller to take the body away.
     pub fn dress(&mut self, world: &mut World) {
@@ -154,6 +192,21 @@ impl Fascia {
             world.set_skin(self.body, Some(skin));
         }
     }
+}
+
+/// Whether `(x, y)` lies in the triangle seen along z. A point on an edge two triangles share is in one of them only: the
+/// one whose edge, taken round it to the left, goes up, or level and back.
+fn within([a, b, c]: [DVec3; 3], x: f64, y: f64) -> bool {
+    let turned = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    let round = if turned < 0.0 { [a, c, b] } else { [a, b, c] };
+    let [a, b, c] = round;
+    [(a, b), (b, c), (c, a)].into_iter().all(|(p, q)| {
+        let (dx, dy) = (q.x - p.x, q.y - p.y);
+        let side = dx * (y - p.y) - dy * (x - p.x);
+        // A mapped edge is off its place by a rounding.
+        let level = 1e-9 * (dx * dx + dy * dy);
+        side > level || (side >= -level && (dy > 0.0 || (dy == 0.0 && dx < 0.0)))
+    })
 }
 
 /// How fast the other body closed on `body` at `t` before the step, m/s.

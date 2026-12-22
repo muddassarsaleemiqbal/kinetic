@@ -1,12 +1,13 @@
 //! HYDW-05 (`docs/design/air-water-hydro.md` §9.1): a 6 m hard-chine hull planing at 16 m/s, against Savitsky's
 //! equations solved by hand.
 
+use kn_math::DVec3;
 use kn_units::{
     Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, PascalSeconds, Radians,
 };
 
-use super::{Planing, equilibrium, lift_coefficient, pressure_centre};
-use crate::Water;
+use super::{Bottom, Planing, equilibrium, lift_coefficient, pressure_centre, spray};
+use crate::{HydroMesh, Water};
 
 const SEA: Water = Water {
     density: KilogramsPerCubicMeter::new(1025.0),
@@ -40,4 +41,50 @@ fn hydw_05_a_planing_hull_runs_at_savitskys_trim_wetted_length_and_resistance() 
     assert!(near(pressure_centre(run.wetted, cv) * run.wetted * 2.1, 1.5, 1e-9));
     // A centre of gravity beyond any centre of pressure has no equilibrium.
     assert!(equilibrium(&hull, Kilograms::new(1400.0), Meters::new(20.0), speed, &SEA).is_none());
+}
+
+/// The whisker spray at 4° of trim and 20° of deadrise, by hand: `α` = 16.79°, `Θ` = 35.73°, `Δλ` = 0.3905. At 15 m/s
+/// under a 2.2 m beam its path is 1.058 m, its `C_F` 0.002 855 by the ITTC line, and its drag 621.9 N.
+#[test]
+fn the_whisker_spray_drags_by_the_area_it_wets() {
+    let hull = Planing { beam: Meters::new(2.2), deadrise: Radians::from_degrees(20.0) };
+    let drag = spray(&hull, Radians::from_degrees(4.0), MetersPerSecond::new(15.0), &SEA).value();
+    assert!(near(drag, 621.897, 1e-6), "{drag}");
+    let flat = Planing { deadrise: Radians::new(0.0), ..hull };
+    assert!(spray(&flat, Radians::from_degrees(4.0), MetersPerSecond::new(15.0), &SEA).value() == 0.0);
+}
+
+/// A prism's own beam, deadrise and keel come out of its shell, and it stands in the water by them: trimmed 4° with its
+/// transom 0.5 m deep, its keel is wet for 7.168 m, its chines dry for 3.645, and `λ` is 2.430.
+#[test]
+fn a_bottom_is_read_from_its_shell() {
+    let (rise, half) = (1.1 * kn_math::det::tan(0.349_065_85), 1.1);
+    let section = [(-0.6, 0.0), (-0.6 + rise, half), (0.6, half), (0.6, -half), (-0.6 + rise, -half)];
+    let at = |x: f64| section.map(|(y, z)| DVec3::new(x, y, z));
+    let mut triangles = Vec::new();
+    for k in 0..5 {
+        let n = (k + 1) % 5;
+        triangles.extend([[k, k + 5, n + 5], [k, n + 5, n]]);
+    }
+    for k in 1..4 {
+        triangles.extend([[0, k, k + 1], [5, k + 6, k + 5]]);
+    }
+    let shell = HydroMesh::new([at(-3.0), at(5.0)].concat(), triangles).unwrap();
+    let bottom = Bottom::of(&shell).unwrap();
+    assert!(near(bottom.planing.beam.value(), 2.2, 1e-12) && near(bottom.planing.deadrise.value(), 0.349_065_85, 1e-9));
+    assert!((bottom.keel - DVec3::new(-3.0, -0.6, 0.0)).length() < 1e-12 && near(bottom.length.value(), 8.0, 1e-12));
+    let stance = bottom.stance(0.5, Radians::from_degrees(4.0).value());
+    assert!(near(stance.keel, 7.168, 1e-3) && near(stance.dry, 3.645, 1e-3) && near(stance.wetted, 2.430, 1e-3));
+    // Under its waterline there, by sections summed: a triangle to the chines 0.4004 m up, then the whole beam.
+    let (volume, centre) = bottom.wedge(0.5, Radians::from_degrees(4.0).value());
+    let slope = kn_math::det::tan(Radians::from_degrees(4.0).value());
+    let (mut sum, mut first, n) = (0.0, 0.0, 20_000);
+    for i in 0..n {
+        let x = (f64::from(i) + 0.5) * 0.5 / slope / f64::from(n);
+        let h = 0.5 - x * slope;
+        let area = if h < rise { h * h / (rise / half) } else { 2.2 * h - half * rise };
+        sum += area * 0.5 / slope / f64::from(n);
+        first += area * x * 0.5 / slope / f64::from(n);
+    }
+    assert!(near(volume, sum, 1e-6) && near(centre, first / sum, 1e-6), "{volume} {centre} against {sum}");
 }

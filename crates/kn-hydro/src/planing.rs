@@ -14,6 +14,11 @@
 //!
 //! The equations hold for `2° ≤ τ ≤ 15°`, `λ ≤ 4` and `0.6 ≤ C_V ≤ 13` (Savitsky 1964); outside them they are
 //! extrapolated, and the equilibrium is searched for between 0.5° and 20° of trim.
+//!
+//! [`Bottom`] reads the beam, the deadrise and the keel from a built shell, and [`spray`] is the drag of the whisker
+//! spray thrown out ahead of where the bottom's water parts (D. Savitsky, M. DeLorme and R. Datla, "Inclusion of whisker
+//! spray drag in performance prediction method for high-speed planing hulls", *Marine Technology* 44 (1), 2007), which
+//! the equilibrium leaves out.
 
 use kn_math::det;
 use kn_units::{Kilograms, Meters, MetersPerSecond, Newtons, Radians};
@@ -21,8 +26,12 @@ use kn_units::{Kilograms, Meters, MetersPerSecond, Newtons, Radians};
 use crate::Water;
 use crate::resist::friction_line;
 
+mod bottom;
+
+pub use bottom::{Bottom, Stance};
+
 /// A prismatic planing bottom: its chine beam and deadrise.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Planing {
     /// The beam between the chines, `b`.
     pub beam: Meters,
@@ -104,12 +113,36 @@ pub fn equilibrium(
     )?;
     let wetted = wetted_at(tau)?;
     let trim = Radians::from_degrees(tau);
-    let v1 = bottom_speed(speed, trim, wetted, hull.deadrise).value();
-    let reynolds = water.density.value() * v1 * wetted * b / water.viscosity.value();
-    let friction = 0.5 * water.density.value() * v1 * v1 * wetted * b * b * friction_line(reynolds)
-        / det::cos(hull.deadrise.value());
+    let friction = friction(hull, (trim, wetted), speed, water).value();
     let resistance = weight * det::tan(trim.value()) + friction / det::cos(trim.value());
     Some(Equilibrium { trim, wetted, friction: Newtons::new(friction), resistance: Newtons::new(resistance) })
+}
+
+/// The bottom's friction `D_f = ½ ρ V₁² λ b² C_F / cos β` at `trim` and mean wetted length ratio `wetted`, along it.
+#[must_use]
+pub fn friction(hull: &Planing, (trim, wetted): (Radians, f64), speed: MetersPerSecond, water: &Water) -> Newtons {
+    let (b, density) = (hull.beam.value(), water.density.value());
+    let v1 = bottom_speed(speed, trim, wetted, hull.deadrise).value();
+    let line = friction_line(density * v1 * wetted * b / water.viscosity.value());
+    Newtons::new(0.5 * density * v1 * v1 * wetted * b * b * line / det::cos(hull.deadrise.value()))
+}
+
+/// The whisker spray's drag along the bottom at `trim`: `½ ρ V² Δλ b² C_F` with `Δλ = cos Θ / (4 sin 2α cos β)`,
+/// `tan α = π tan τ / (2 tan β)` the spray root's angle to the keel in plan and `Θ = 2α / cos β` the angle the spray leaves
+/// it at; past square to the keel it pushes instead, which is left out. `C_F` is the ITTC line's along the spray's mean
+/// path, `b / (4 sin 2α cos β)`. A flat bottom throws none. The formula is from memory of the paper: its area was checked
+/// against its geometry, not its text.
+#[must_use]
+pub fn spray(hull: &Planing, trim: Radians, speed: MetersPerSecond, water: &Water) -> Newtons {
+    let (b, rise, v) = (hull.beam.value(), det::tan(hull.deadrise.value()), speed.value());
+    let alpha = det::atan2(0.5 * core::f64::consts::PI * det::tan(trim.value()), rise);
+    let across = 4.0 * det::sin(2.0 * alpha) * det::cos(hull.deadrise.value());
+    let leaving = det::cos(det::min(2.0 * alpha / det::cos(hull.deadrise.value()), core::f64::consts::PI));
+    if across <= 1e-3 || leaving <= 0.0 {
+        return Newtons::new(0.0);
+    }
+    let reynolds = water.density.value() * v * b / across / water.viscosity.value();
+    Newtons::new(0.5 * water.density.value() * v * v * b * b * leaving / across * friction_line(reynolds))
 }
 
 /// The root of `f` between `lo` and `hi` by bisection, or `None` when `f` does not change sign between them.

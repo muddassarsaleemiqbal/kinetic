@@ -70,7 +70,8 @@ impl Crew for Ships {
         let surface = |p: DVec3| Meters::new(frame.surface(p.x, p.z).height);
         for ship in &mut self.ships {
             let centre = world.pose(ship.body()).map_or(DVec3::ZERO, |p| p.position);
-            let swell = Swell { lift: frame.surface(centre.x, centre.z).lift, wavenumber: k };
+            let here = frame.surface(centre.x, centre.z);
+            let swell = Swell { lift: here.lift, wavenumber: k, orbit: here.velocity, ..Swell::CALM };
             ship.load(world, &surface, (swell, wind), dt);
         }
         split.water = started.elapsed().as_secs_f64() * 1e3;

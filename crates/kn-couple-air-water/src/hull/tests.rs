@@ -1,9 +1,12 @@
 //! A hull in the water: §9.1's HYDW-03.
 
-use kn_hydro::HydroMesh;
+use kn_hydro::{HydroMesh, Water, planing, resist};
 use kn_math::{DMat3, DQuat, DVec3};
-use kn_physics::{AddedInertia, BodyDesc, BodyId, Material, Pose, Settings, Shape, World};
-use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared};
+use kn_physics::{AddedInertia, BodyDesc, BodyId, MassProperties, Material, Pose, Settings, Shape, World};
+use kn_units::{
+    CubicMeters, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond,
+    MetersPerSecondSquared, PascalSeconds,
+};
 
 use super::{HullBody, Swell};
 
@@ -108,7 +111,7 @@ fn under_a_crest_the_water_lifts_a_hull_less_than_still_water_would() {
     assert!(hull.load(&mut world, rho, &|_| Meters::new(0.0)));
     let calm = hull.last().force.y;
     let (eta, k) = (0.01, 0.05);
-    let swell = Swell { lift: -G * k * eta, wavenumber: k };
+    let swell = Swell { lift: -G * k * eta, wavenumber: k, ..Swell::CALM };
     assert!(hull.load_in(&mut world, rho, &|_| Meters::new(eta), swell));
     let more = hull.last().force.y - calm;
     let wet = draft + eta;
@@ -207,4 +210,137 @@ fn hydw_11_a_light_plate_dropped_flat_gains_nothing() {
     assert!((after - before / (1.0 + carried)).abs() < 0.05, "struck at {before}, went on at {after} m/s");
     assert!(most <= 12.5 + 1e-6, "{most} J");
     assert!(v.abs() < 1e-3 && (y - (0.005 - 1.0 / (SEA * 0.5))).abs() < 1e-3, "at {y} m, {v} m/s");
+}
+
+/// A 1 m cube of water's own weight let go still, deep in a stream running at 2 m/s: the stream takes it along, and
+/// what is left of the difference is `u₀ / (1 + C u₀ t / 2 L)`, 0.2920 m/s after 5 s with a plate's `C` = 1.17 (friction
+/// left out by a thousandth of water's viscosity, within 1 % of nothing).
+#[test]
+fn a_stream_takes_a_body_along_by_its_drag() {
+    let mut world = World::new(Settings { gravity: DVec3::Y * -G, ..Settings::default() });
+    let material = Material { density: KilogramsPerCubicMeter::new(1_000.0), ..Material::WOOD };
+    let pose = Pose::new(DVec3::Y * -50.0, DQuat::IDENTITY);
+    let body = world.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), material, pose)).unwrap();
+    let mut hull = HullBody::new(body, HydroMesh::cuboid(DVec3::ONE), AddedInertia::NONE, CubicMeters::new(1.0))
+        .dragged(PascalSeconds::new(1e-6));
+    let swell = Swell { current: DVec3::X * 2.0, ..Swell::CALM };
+    for _ in 0..1_200 {
+        assert!(hull.load_in(&mut world, KilogramsPerCubicMeter::new(1_000.0), &|_| Meters::new(0.0), swell));
+        world.step();
+    }
+    let left = 2.0 - world.velocity(body).unwrap().0.x;
+    let by_hand: f64 = 2.0 / (1.0 + 1.17 * 2.0 * 5.0 / 2.0);
+    assert!((by_hand - 0.2920_f64).abs() < 1e-4 && (left / by_hand - 1.0).abs() < 0.02, "{left} against {by_hand}");
+}
+
+/// An 8 by 2 by 2 m hull whose last two metres come to a stem, about its box's centre.
+fn stemmed() -> HydroMesh {
+    let plan = [(-4.0, 1.0), (2.0, 1.0), (4.0, 0.0), (2.0, -1.0), (-4.0, -1.0)];
+    let level = |y: f64| plan.map(|(x, z)| DVec3::new(x, y, z));
+    let vertices = [level(-1.0), level(1.0)].concat();
+    let mut triangles = Vec::new();
+    for i in 0..5 {
+        let j = (i + 1) % 5;
+        triangles.extend([[i, j, j + 5], [i, j + 5, i + 5]]);
+    }
+    for i in 1..4 {
+        triangles.extend([[0, i + 1, i], [5, i + 5, i + 6]]);
+    }
+    HydroMesh::new(vertices, triangles).unwrap()
+}
+
+/// A 10 t hull pushed along its keel by its own resistance at 3 m/s makes 3 m/s within 3 %, yawing as a hull with no fin does; pushed the same
+/// across it, swinging as it goes, a plate's drag on its sides lets it make no more than `√(2 F / ρ C L T)`.
+#[test]
+fn a_hull_makes_its_resistances_speed_ahead_and_far_less_across() {
+    let size = DVec3::new(8.0, 2.0, 2.0);
+    let floating = CubicMeters::new(10_000.0 / SEA);
+    let water = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(G));
+    let mut made = [DVec3::X, DVec3::Z].map(|way| {
+        let mut world = World::new(Settings { gravity: DVec3::Y * -G, ..Settings::default() });
+        let material = Material { density: KilogramsPerCubicMeter::new(10_000.0 / 32.0), ..Material::WOOD };
+        let draft = floating.value() / 14.0;
+        let pose = Pose::new(DVec3::Y * (1.0 - draft), DQuat::IDENTITY);
+        let body = world.add_body(&BodyDesc::dynamic(Shape::cuboid(size), material, pose)).unwrap();
+        let mut hull = HullBody::estimated(body, stemmed(), floating, water).keeled(PascalSeconds::new(1.19e-3));
+        let particulars = hull.dragged.unwrap().hull.unwrap();
+        let w = Water { density: water.0, viscosity: PascalSeconds::new(1.19e-3), gravity: water.1 };
+        let at = MetersPerSecond::new(3.0);
+        let push = resist::resistance(&particulars, &w, at).value();
+        let still = |_: DVec3| Meters::new(0.0);
+        for _ in 0..240 * 60 {
+            assert!(hull.load(&mut world, water.0, &still));
+            let pose = world.pose(body).unwrap();
+            world.apply_force(body, pose.rotation * way * push, hull.last().centre);
+            world.step();
+        }
+        let across = (2.0 * push / (SEA * kn_hydro::drag::PLATE * 8.0 * draft)).sqrt();
+        println!("{push:.0} N along {way}: {:.3}, a plate's {across:.3} m/s", world.velocity(body).unwrap().0);
+        (world.velocity(body).unwrap().0.length(), across)
+    });
+    let [(ahead, _), (aside, plate)] = &mut made;
+    assert!((*ahead / 3.0 - 1.0).abs() < 0.03, "{ahead} m/s");
+    assert!(*aside < *plate && *aside > 0.5 * *plate, "{aside} against {plate}");
+}
+
+/// A deep-V boat's shell: a prism 8 m long and 2.2 m wide of 20° deadrise, 1.2 m deep, its forefoot rising over its last
+/// 3 m, its keel 0.6 m under its centre of mass and its transom 3 m aft of it.
+fn deep_v() -> HydroMesh {
+    let rise = 1.1 * 0.363_970_234_266_202_4;
+    let ring = |x: f64, up: f64, half: f64| {
+        [(up, 0.0), (up + rise * half / 1.1, half), (0.6, half), (0.6, -half), (up + rise * half / 1.1, -half)]
+            .map(|(y, z)| DVec3::new(x, y, z))
+    };
+    let rings = [ring(-3.0, -0.6, 1.1), ring(2.0, -0.6, 1.1), ring(4.0, -0.3, 0.7), ring(5.0, 0.2, 0.1)];
+    let mut triangles = Vec::new();
+    for i in 0..3 {
+        for k in 0..5 {
+            let (a, b, n) = (5 * i, 5 * (i + 1), (k + 1) % 5);
+            triangles.extend([[a + k, b + k, b + n], [a + k, b + n, a + n]]);
+        }
+    }
+    for k in 1..4 {
+        triangles.extend([[0, k, k + 1], [15, 16 + k, 15 + k]]);
+    }
+    HydroMesh::new(rings.concat(), triangles).unwrap()
+}
+
+/// A free 3 t deep-V, let go still on a heading of its own and pushed level through its centre of mass, 6 kN for each m/s
+/// short of 15 and 12 kN at most: it squats by the stern at its hump, climbs, and within ten seconds runs straight and
+/// upright at Savitsky's equilibrium for the speed it makes, its trim within 0.05° of his 3.85° and its resistance, with
+/// his whisker spray's, within 1 % of 4.94 kN.
+#[test]
+fn a_free_boat_climbs_onto_the_plane_at_savitskys_trim() {
+    let (density, gravity) = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(G));
+    let water = Water { density, viscosity: PascalSeconds::new(1.19e-3), gravity };
+    let mut world = World::new(Settings { gravity: DVec3::Y * -G, ..Settings::default() });
+    let inertia = [1_500.0, 12_500.0, 12_500.0].map(KilogramMetersSquared::new);
+    let mass = MassProperties { mass: Kilograms::new(3_000.0), inertia, volume: CubicMeters::new(8.0) };
+    let place = Pose::new(DVec3::Y * 0.15, DQuat::from_rotation_y(0.8));
+    let shape = Shape::cuboid(DVec3::new(4.0, 0.5, 2.0));
+    let body = world.add_body(&BodyDesc::dynamic(shape, Material::ALUMINIUM, place).with_mass(mass)).unwrap();
+    let floating = CubicMeters::new(3_000.0 / SEA);
+    let mut hull = HullBody::estimated(body, deep_v(), floating, (density, gravity)).planing(water.viscosity);
+    let bottom = hull.dragged.unwrap().bottom.unwrap().0;
+    let (course, mut push, mut least) = (place.rotation * DVec3::X, 0.0, 1.0_f64);
+    for _ in 0..240 * 15 {
+        assert!(hull.load(&mut world, density, &|_| Meters::new(0.0)));
+        let (pose, (v, _)) = (world.pose(body).unwrap(), world.velocity(body).unwrap());
+        push = (6_000.0 * (15.0 - v.dot(course))).clamp(0.0, 12_000.0);
+        least = least.min((pose.rotation * DVec3::X).y);
+        world.apply_force(body, course * push, pose.position);
+        world.step();
+    }
+    let (turned, (v, _)) = (world.pose(body).unwrap().rotation, world.velocity(body).unwrap());
+    let speed = MetersPerSecond::new(v.length());
+    let run = planing::equilibrium(&bottom.planing, Kilograms::new(3_000.0), Meters::new(3.0), speed, &water).unwrap();
+    let trim = (turned * DVec3::X).y.asin();
+    let all = (run.resistance + planing::spray(&bottom.planing, run.trim, speed, &water)).value();
+    println!(
+        "{speed:.2}: trim {:.3}° against {:.3}°, {push:.0} N against {all:.0} N",
+        trim.to_degrees(),
+        run.trim.to_degrees()
+    );
+    assert!((trim - run.trim.value()).abs() < 0.05_f64.to_radians() && (push / all - 1.0).abs() < 0.01);
+    assert!(least > -0.01 && (turned * DVec3::Z).y.abs() < 1e-3 && v.normalize().dot(course) > 0.999_99);
 }

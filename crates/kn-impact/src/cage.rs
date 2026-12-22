@@ -106,7 +106,7 @@ impl Cage {
     }
 
     /// The depth the panel already has at `at`, from its nearest vertex, m.
-    fn depth_at(&self, at: DVec3) -> f64 {
+    pub(crate) fn depth_at(&self, at: DVec3) -> f64 {
         let mut best = (f64::INFINITY, 0.0);
         for (p, &d) in self.rest.iter().zip(&self.depth) {
             let r = p.distance_squared(at);
@@ -192,7 +192,7 @@ impl Cage {
     /// The hole: the torn triangles' area, m².
     #[must_use]
     pub fn hole(&self) -> SquareMeters {
-        SquareMeters::new(self.triangles().filter(|(_, torn)| *torn).map(|(t, _)| self.area(t)).sum())
+        SquareMeters::new(self.triangles().filter(|(_, torn)| *torn).map(|(t, _)| self.area(t)).fold(0.0, |a, b| a + b))
     }
 
     /// Whether any vertex has moved [`SYNC`] or more since the collider last took the cage.

@@ -4,6 +4,7 @@
 //! - [`mesh`]: a closed, outward-wound triangle shell in body axes, the hull as the water sees it.
 //! - [`wet`]: the shell clipped at the free surface each step, its hydrostatic pressure integrated exactly over the
 //!   wetted triangles: buoyancy, the righting moment, the displaced volume and its centre, and the wetted area.
+//! - [`drag`]: any shell's form drag and friction in moving water, a drifting hull's cross-flow drag with them.
 //! - [`planing`]: Savitsky's lift, centre of pressure, trim and resistance of a planing bottom.
 //! - [`propeller`]: a Wageningen B-series screw's thrust and torque, with back cavitation and ventilation.
 //! - [`radiation`]: the hull's wave radiation damping in heave and pitch from its own sections, and its Cummins memory
@@ -21,6 +22,7 @@
 //! Every model cites its published source in its module's doc comment; nothing is taken from any game. The §9.1
 //! validation cases are tests beside the models they check.
 
+pub mod drag;
 pub mod mesh;
 pub mod planing;
 pub mod propeller;
@@ -32,8 +34,9 @@ pub mod wake;
 pub mod waterjet;
 pub mod wet;
 
+pub use drag::{Drag, drag};
 pub use mesh::{HydroMesh, MeshError};
-pub use planing::{Equilibrium, Planing};
+pub use planing::{Bottom, Equilibrium, Planing};
 pub use propeller::{BSeries, Immersion, Loads};
 pub use radiation::{Kernel, Memory, Radiation, radiation};
 pub use resist::{Hull, Water};

@@ -92,8 +92,6 @@ pub struct Boat {
     pub class: Class,
     /// Its hull in the water.
     pub hull: HullBody,
-    /// Its particulars at its floating draft, for its resistance.
-    pub particulars: Option<Hull>,
     /// Its compartments and breach, for a boat taking on water.
     pub flooding: Option<Flooding>,
     /// The other boats' wakes at its centre, read each 60 Hz frame: the rise and the water's velocity.
@@ -138,15 +136,13 @@ impl Boat {
         let floating = CubicMeters::new(class.mass() / SEA);
         let hull = HullBody::estimated(
             body,
-            hull_shell.clone(),
+            hull_shell,
             floating,
             (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(GRAVITY)),
-        );
-        let level = |_: DVec3| Meters::new(0.0);
-        let rest = DVec3::Y * (0.5 * size.y - draft);
-        let particulars = kn_hydro::resist::measure(&hull_shell, (rest, DQuat::IDENTITY), &level, DVec3::X);
+        )
+        .keeled(PascalSeconds::new(VISCOSITY));
         let flooding = breached.then(|| breach(class));
-        Ok(Self { class, hull, particulars, flooding, felt: (0.0, DVec3::ZERO), shaft: class.shaft(), thrust: 0.0 })
+        Ok(Self { class, hull, flooding, felt: (0.0, DVec3::ZERO), shaft: class.shaft(), thrust: 0.0 })
     }
 
     /// Its body.
@@ -156,7 +152,7 @@ impl Boat {
     }
 
     /// Puts the water's forces on the body for the coming step: the shell's pressure under `surface` with the
-    /// waves' `swell`, the screw's thrust, the calm-water resistance, and the flooded water's weight; steps the
+    /// waves' `swell`, the drag of the water it moves through, the screw's thrust, and the flooded water's weight; steps the
     /// flooding over `dt`. Returns `false` for a body the world no longer moves.
     pub fn load(&mut self, world: &mut World, surface: &impl Fn(DVec3) -> Meters, swell: Swell, dt: Seconds) -> bool {
         let density = KilogramsPerCubicMeter::new(SEA);
@@ -180,9 +176,6 @@ impl Boat {
         let loads = self.class.screw().loads(density, turning, inflow, &immersion);
         self.thrust = if depth > 0.0 { loads.thrust.value() } else { 0.0 };
         world.apply_force(self.body(), ahead * self.thrust, stern);
-        let along = v.dot(ahead);
-        let [viscous, wave] = self.resistance(along.abs());
-        world.apply_force(self.body(), -ahead * ((viscous + wave) * along.signum()), pose.position);
         let body = self.body();
         if let Some(flooding) = &mut self.flooding {
             let placed = (pose.position, pose.rotation);
@@ -198,10 +191,10 @@ impl Boat {
         true
     }
 
-    /// Its calm-water resistance at `speed` m/s, viscous and wave-making, N.
+    /// Its particulars afloat, what its resistance and its wake go by.
     #[must_use]
-    pub fn resistance(&self, speed: f64) -> [f64; 2] {
-        self.particulars.as_ref().map_or([0.0; 2], |hull| calm(hull, speed))
+    pub fn particulars(&self) -> Option<Hull> {
+        self.hull.dragged?.hull
     }
 
     /// The water in its compartments, m³.

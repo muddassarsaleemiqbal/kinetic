@@ -117,7 +117,9 @@ impl Tow {
         let desc = BodyDesc::dynamic(fits, Material::STEEL, Pose::at(afloat)).with_mass(properties);
         let water = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(GRAVITY));
         let body = scene.world_mut().add_body(&desc).ok();
-        let hull = body.map(|b| HullBody::estimated(b, shell, CubicMeters::new(volume), water));
+        let hull = body.map(|b| {
+            HullBody::estimated(b, shell, CubicMeters::new(volume), water).keeled(super::boat::water().viscosity)
+        });
         Self { scene, hull, particulars, mass, pick: 0, line: 0.0 }
     }
 
@@ -141,7 +143,7 @@ impl Tow {
                 // The carriage makes up what the hull has just met and corrects what is left of the speed, no harder
                 // than 1 m/s².
                 self.line = drag + det::clamp(GRIP * (aim - along), -1.0, 1.0) * self.mass;
-                world.apply_force(hull.body, ahead * (self.line - drag), pose.position);
+                world.apply_force(hull.body, ahead * self.line, pose.position);
             }
             let _ = self.scene.step();
         }
@@ -256,15 +258,18 @@ impl Wakes {
             let wake = &self.wake;
             let world = self.scene.world_mut();
             let surface = |p: DVec3| wake.at(p, now, gravity).height;
-            let _ = still.load(world, &surface, Swell::CALM, dt);
+            let at = world.pose(still.body()).map_or(DVec3::ZERO, |p| p.position);
+            // A wake's waves keep pace with the boat that made them: `k = g/U²`.
+            let orbit = wake.at(at, now, gravity).velocity;
+            let swell = Swell { orbit, wavenumber: GRAVITY / (PASS.0 * PASS.0), ..Swell::CALM };
+            let _ = still.load(world, &surface, swell, dt);
             let _ = runner.load(world, &|_| Meters::new(0.0), Swell::CALM, dt);
             if let (Some(pose), Some((v, _))) = (world.pose(runner.body()), world.velocity(runner.body())) {
                 // Driven at its speed, its waves from its own wave-making resistance (as in [`super::fleet`]).
-                let [_, making] = runner.resistance(v.length());
-                let push =
-                    GRIP * (PASS.0 - v.x) * runner.class.mass() + runner.resistance(v.length()).iter().sum::<f64>();
+                let [rubs, making] = runner.particulars().map_or([0.0; 2], |hull| calm(&hull, v.length()));
+                let push = GRIP * (PASS.0 - v.x) * runner.class.mass() + rubs + making;
                 world.apply_force(runner.body(), DVec3::X * push, pose.position);
-                if let Some(hull) = &runner.particulars {
+                if let Some(hull) = &runner.particulars() {
                     let density = KilogramsPerCubicMeter::new(water().density.value());
                     let amplitude =
                         kn_hydro::wake::amplitude(kn_units::Newtons::new(making), hull.beam, density, gravity);

@@ -225,6 +225,7 @@ impl World {
         self.stood.remove(&i);
         self.added.remove(&i);
         self.damping.remove(&i);
+        self.damped.remove(&i);
         for pairs in [&mut self.jointed, &mut self.ignored, &mut self.parting] {
             pairs.retain(|&(a, b)| a != i && b != i);
         }

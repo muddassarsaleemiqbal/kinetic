@@ -147,6 +147,9 @@ pub struct World {
     pub(crate) added: std::collections::BTreeMap<usize, kn_body::Si>,
     /// Each body's damping, in its own axes about its centre of mass (`world/damping.rs`).
     pub(crate) damping: std::collections::BTreeMap<usize, kn_body::Si>,
+    /// What that is the sum of: its wings' and its hull's.
+    #[serde(default)]
+    pub(crate) damped: std::collections::BTreeMap<usize, [kn_body::Si; 2]>,
     /// What bodies carry for parts taken out of the world (`world/swap.rs`).
     #[serde(default)]
     pub(crate) stood: std::collections::BTreeMap<usize, kn_articulation::Load>,

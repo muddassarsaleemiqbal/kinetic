@@ -8,7 +8,7 @@
 //! cylinders those of `kn-couple-air-water`'s hydrolock case. A simple driver holds 12 m/s and its lane.
 
 use kn_aero_surface::{Panel, Shape as AeroShape};
-use kn_couple_air_water::{AeroBody, EngineIntake, HullBody, Medium};
+use kn_couple_air_water::{AeroBody, EngineIntake, HullBody, Medium, Swell};
 use kn_flood::hydrolock::buckling;
 use kn_flood::{Cylinder, Intake};
 use kn_hydro::HydroMesh;
@@ -18,7 +18,7 @@ use kn_physics::{
 };
 use kn_units::{
     CubicMeters, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared,
-    MetersToFourth, NewtonMeterSecondsPerRadian, NewtonMeters, Pascals,
+    MetersToFourth, NewtonMeterSecondsPerRadian, NewtonMeters, PascalSeconds, Pascals,
 };
 
 use super::cooling::Cooling;
@@ -47,7 +47,7 @@ const POWER: f64 = 120_000.0;
 pub const CRUISE: (f64, f64) = (12.0, 2.5);
 /// The depth the driver slows for, m, and how far ahead the driver looks for it, m.
 const DEEP: (f64, f64) = (0.3, 25.0);
-/// The drag coefficient of what is under the water (Hoerner, *Fluid-Dynamic Drag*, 1965, ch. 3: a bluff body).
+/// The drag coefficient of its wheels and axles in the water (Hoerner, *Fluid-Dynamic Drag*, 1965, ch. 3: a bluff body).
 const WADING_DRAG: f64 = 1.0;
 /// Fresh water, kg/m³, and gravity, m/s².
 const WATER: (f64, f64) = (1_000.0, 9.806_65);
@@ -179,7 +179,7 @@ impl Truck {
         let intake = EngineIntake::new((chassis, crank), mouth, CubicMeters::new(0.002), (cyl, 4), rod);
         let shell = HydroMesh::block(SEALED.0, SEALED.1);
         let floating = shell.volume();
-        let hull = HullBody::new(chassis, shell, AddedInertia::NONE, floating);
+        let hull = HullBody::new(chassis, shell, AddedInertia::NONE, floating).dragged(PascalSeconds::new(1.0e-3));
         let aero = AeroBody::new(chassis, skin(size, [7, 2, 2]), Vec::new());
         let wheels = MOUNTS.map(|(x, z)| Wheel { mount: DVec3::new(x, MOUNT_HEIGHT, z), steered: x > 0.0 });
         let cooling = Cooling::new(360.0)?;
@@ -218,10 +218,12 @@ impl Truck {
         let _ = self.cooling.step((air, medium.density), pulley, heat, dt);
     }
 
-    /// The water for the coming step: the sealed underbody's lift, the drag on what is under, and the intake.
+    /// The water for the coming step: the sealed underbody's lift and drag, the drag on its wheels, and the intake.
     pub fn wade(&mut self, world: &mut World, course: Course<'_>) {
         let density = KilogramsPerCubicMeter::new(WATER.0);
-        let _ = self.hull.load(world, density, &|p| Meters::new(course(p).level));
+        let at = world.pose(self.chassis).map_or(DVec3::ZERO, |p| p.position);
+        let swell = Swell { current: course(at).flow, ..Swell::CALM };
+        let _ = self.hull.load_in(world, density, &|p| Meters::new(course(p).level), swell);
         let _ = self.intake.sample(
             world,
             &|p| Meters::new(course(p).level),
@@ -239,12 +241,16 @@ impl Truck {
         if speed <= 0.0 {
             return;
         }
-        // What is under: the wheels and axles to 0.5 m, half solid, then the body's side.
-        let under = 0.5 * det::min(depth, 0.5) + det::clamp(depth - 0.5, 0.0, CHASSIS.0.y);
+        // The wheels and axles to 0.5 m, half solid; the body over them is its hull's.
+        let under = 0.5 * det::min(depth, 0.5);
         let along = pose.rotation.inverse() * relative / speed;
         let area = under * (along.x.abs() * CHASSIS.0.z + along.z.abs() * CHASSIS.0.x);
         let force = relative * (0.5 * WATER.0 * WADING_DRAG * area * speed);
-        world.apply_force(self.chassis, force, DVec3::new(pose.position.x, here.bed + 0.5 * depth, pose.position.z));
+        world.apply_force(
+            self.chassis,
+            force,
+            DVec3::new(pose.position.x, here.bed + 0.5 * det::min(depth, 0.5), pose.position.z),
+        );
     }
 
     /// The driver and the road for the coming step: the governor on the crank, the steering toward its lane, and

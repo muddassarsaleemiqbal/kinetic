@@ -9,6 +9,9 @@
 //! `air-water.md` §1) is stable at any step. The rest of the linearisation, and `F₀ + C v₀`, is the caller's explicit
 //! force (`air-water-aero.md` §6.1): forcing a real Jacobian symmetric would erase galloping and stall flutter. A
 //! damped body is stepped by the general solver, as the packed one holds no damping.
+//!
+//! What is worked out by two hands (the water on a hull, and the air or the water on the wings and rudders fixed to it)
+//! is set apart, [`World::set_body_damping`] and [`World::set_body_drag`], and the body feels their sum.
 
 use kn_math::DMat3;
 
@@ -44,7 +47,31 @@ impl World {
     /// not move (static, removed, never made) or a damping that is not finite, symmetric and positive semidefinite;
     /// that refusal is counted ([`World::refused`]).
     pub fn set_body_damping(&mut self, body: BodyId, damping: BodyDamping) -> bool {
+        self.set_damped(body, &damping, 0)
+    }
+
+    /// Sets the drag of the water on `body`'s hull, a damping that adds to [`World::set_body_damping`]'s, on the same
+    /// terms.
+    pub fn set_body_drag(&mut self, body: BodyId, drag: BodyDamping) -> bool {
+        self.set_damped(body, &drag, 1)
+    }
+
+    /// Sets one of `body`'s two dampings, and their sum on its link.
+    fn set_damped(&mut self, body: BodyId, damping: &BodyDamping, which: usize) -> bool {
         let valid = is_symmetric_psd(damping.linear, damping.coupling, damping.angular);
-        self.set_spatial(body, valid.then(|| damping.spatial()), Hook::Damping)
+        let bi = self.at(body);
+        let mut both = self.damped.get(&bi).copied().unwrap_or([Si::ZERO; 2]);
+        if let Some(one) = both.get_mut(which) {
+            *one = damping.spatial();
+        }
+        let [wings, hull] = both;
+        let sum = Si { aa: wings.aa + hull.aa, al: wings.al + hull.al, ll: wings.ll + hull.ll };
+        let set = self.set_spatial(body, valid.then_some(sum), Hook::Damping);
+        if set && sum == Si::ZERO {
+            self.damped.remove(&bi);
+        } else if set {
+            self.damped.insert(bi, both);
+        }
+        set
     }
 }
