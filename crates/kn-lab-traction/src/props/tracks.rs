@@ -1,0 +1,110 @@
+//! Bench 3's tracks, which the solver has as rows and no bodies: each road wheel on its shoes, coloured by its load; the
+//! top run hanging over its two carrier rollers by its sag, red and swung out from the end it came off; the idler; and
+//! over each wheel a bar as tall as its load, [`BAR`] for the mean of them. Its hull is drawn between them, where its belly
+//! is: the solver's shape stands over the tracks as the whole machine does, and would hide them.
+
+use bevy::prelude::*;
+use kn_shell::draw::f32_of;
+use kn_stress::traction::bench::crawl::{Crawl, End, Frame, Side};
+
+use super::{Form, Prop};
+
+/// A bar's height for the mean load, m.
+const BAR: f64 = 0.4;
+/// Pieces a span of the top run is drawn in, and the spans its carrier rollers part it into.
+const PIECES: u8 = 6;
+const SPANS: u8 = 3;
+/// A track's shoes, a road wheel's radius, and how far a track that is off lies beside its wheel, m.
+const THICK: f64 = 0.05;
+const ROLLER: f64 = 0.16;
+const ASIDE: f64 = 0.35;
+/// Between the hull and the shoes, m.
+const GAP: f64 = 0.05;
+const HULL: [u8; 3] = [214, 168, 46];
+const STEEL: [u8; 3] = [92, 88, 86];
+const CHAIN: [u8; 3] = [64, 62, 60];
+const OFF: [u8; 3] = [208, 52, 40];
+
+/// The tracks of `rig`: a machine's, always as many.
+pub(super) fn props(rig: &Crawl) -> Vec<Prop> {
+    let Some(frame) = rig.frame() else { return Vec::new() };
+    let r = rig.reading();
+    let mean = r.loads.iter().sum::<f64>() / f64::from(u32::try_from(r.loads.len()).unwrap_or(1).max(1));
+    let inside = 2.0 * (frame.gauge - 0.5 * frame.width - GAP);
+    let mut out = vec![frame.block(HULL, [frame.hull.x, frame.hull.y, inside], [0.0, -frame.bottom, 0.0], 0.0)];
+    let each = r.loads.len().div_ceil(2).max(1);
+    for ((side, loads), z) in r.sides.iter().zip(r.loads.chunks(each)).zip([-frame.gauge, frame.gauge]) {
+        let cell = frame.run / f64::from(u32::try_from(each).unwrap_or(1));
+        for (k, &load) in (0u32..).zip(loads) {
+            let x = (f64::from(k) + 0.5) * cell - 0.5 * frame.run;
+            let share = if mean > 0.0 { load / mean } else { 0.0 };
+            out.push(frame.block(heat(share), [0.92 * cell, THICK, frame.width], [x, 0.5 * THICK, z], 0.0));
+            out.push(frame.drum([ROLLER, 0.5 * frame.width], [x, THICK + ROLLER, z]));
+            let high = BAR * share;
+            let foot = 2.0 * frame.radius + 0.15 + 0.5 * high;
+            out.push(frame.block(heat(share), [0.1, high, 0.1], [x, foot, z], 0.0));
+        }
+        out.push(frame.drum([frame.radius, 0.5 * frame.width], [0.5 * frame.run, frame.radius, z]));
+        top(&mut out, &frame, side, z);
+    }
+    out
+}
+
+/// The top run at `z`, from its sprocket to its idler.
+fn top(out: &mut Vec<Prop>, frame: &Frame, side: &Side, z: f64) {
+    let pieces = f64::from(SPANS) * f64::from(PIECES);
+    let out_by = |s: f64| match side.off {
+        None => 0.0,
+        Some(End::Idler) => z.signum() * ASIDE * s,
+        Some(End::Sprocket) => z.signum() * ASIDE * (1.0 - s),
+    };
+    // A span hangs as a parabola, by its sag at its middle.
+    let at = |k: f64| {
+        let along = (k / f64::from(PIECES)).fract();
+        let s = k / pieces;
+        [frame.run * (s - 0.5), 2.0 * frame.radius - 4.0 * side.sag * along * (1.0 - along), z + out_by(s)]
+    };
+    let rgb = if side.off.is_some() { OFF } else { CHAIN };
+    for k in (0..SPANS * PIECES).map(f64::from) {
+        let ([x0, y0, z0], [x1, y1, z1]) = (at(k), at(k + 1.0));
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let middle = [0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1)];
+        out.push(frame.block(rgb, [libm::hypot(dx, dy), THICK, frame.width], middle, libm::atan2(dy, dx)));
+    }
+}
+
+/// Placing a track's parts: `at` along the hull, over the tracks' bottom and across, m.
+trait Placing {
+    /// A box of `size`, its nose raised by `pitch`.
+    fn block(&self, rgb: [u8; 3], size: [f64; 3], at: [f64; 3], pitch: f64) -> Prop;
+    /// A steel drum of a radius and a width, across the hull.
+    fn drum(&self, size: [f64; 2], at: [f64; 3]) -> Prop;
+}
+
+impl Placing for Frame {
+    fn block(&self, rgb: [u8; 3], size: [f64; 3], at: [f64; 3], pitch: f64) -> Prop {
+        let turn = Quat::from_rotation_z(f32_of(pitch));
+        Prop { form: Form::Block, rgb, place: place(self, size, at, turn) }
+    }
+
+    fn drum(&self, [radius, wide]: [f64; 2], at: [f64; 3]) -> Prop {
+        Prop { form: Form::Drum, rgb: STEEL, place: place(self, [radius, radius, wide], at, Quat::IDENTITY) }
+    }
+}
+
+fn place(frame: &Frame, size: [f64; 3], [x, y, z]: [f64; 3], turn: Quat) -> Transform {
+    let at = frame.pose.transform_point(kn_math::DVec3::new(x, frame.bottom + y, z));
+    Transform {
+        translation: at.as_vec3(),
+        rotation: frame.pose.rotation.as_quat() * turn,
+        scale: Vec3::from_array(size.map(f32_of)),
+    }
+}
+
+/// The colour of a load `share` times the mean: blue for none, through yellow at the mean, to red at twice it.
+fn heat(share: f64) -> [u8; 3] {
+    const STEPS: [[u8; 3]; 7] =
+        [[52, 96, 190], [70, 150, 190], [110, 184, 130], [226, 200, 70], [236, 160, 52], [232, 104, 44], [208, 52, 40]];
+    let step = libm::round(share.clamp(0.0, 2.0) * 3.0);
+    (0u8..).zip(STEPS).find(|(k, _)| f64::from(*k) >= step).map_or([208, 52, 40], |(_, c)| c)
+}

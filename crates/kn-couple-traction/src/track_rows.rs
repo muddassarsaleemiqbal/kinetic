@@ -35,6 +35,7 @@
 mod crawler;
 mod finish;
 mod ground;
+mod guides;
 mod prepare;
 mod soil;
 #[cfg(test)]
@@ -42,3 +43,4 @@ mod tests;
 
 pub use crawler::{Gear, Run, Track};
 pub use ground::GroundTrack;
+pub use guides::{End, Guides, Held};

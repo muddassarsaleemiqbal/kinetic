@@ -1,4 +1,4 @@
-//! Bench 1 drawn: the belt with its marks and its kerb, the wheel on its fork, and on the belt the friction ellipse
+//! What has no body of its own to draw: bench 3's tracks ([`tracks`]), and bench 1: the belt with its marks and its kerb, the wheel on its fork, and on the belt the friction ellipse
 //! and the ground's force in it. Each is a unit box or cylinder stretched to its size ([`Prop`], a plain function of
 //! the rig), so a frame only moves them; one with no size is not seen.
 
@@ -9,6 +9,8 @@ use kn_stress::traction::bench::flat::{FlatTrack, Ground};
 
 use crate::look::{Drawn, Looks};
 use crate::sim::{Lab, Rig};
+
+mod tracks;
 
 /// The belt's length and width, m, and a mark's.
 const BELT: [f32; 2] = [4.0, 1.4];
@@ -29,7 +31,7 @@ pub(crate) enum Form {
     Drum,
 }
 
-/// Something drawn on bench 1.
+/// Something drawn that is no body.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Prop {
     pub(crate) form: Form,
@@ -54,8 +56,8 @@ const fn belt(ground: Ground) -> [u8; 3] {
     }
 }
 
-/// Everything drawn for `rig`, always as many and in the same order. The wheel's heading is `+x` and its left `−z`.
-pub(crate) fn props(rig: &FlatTrack) -> Vec<Prop> {
+/// Bench 1's props. The wheel's heading is `+x` and its left `−z`.
+fn tyre(rig: &FlatTrack) -> Vec<Prop> {
     let (w, r) = (rig.wheel(), rig.reading());
     let [length, width] = BELT;
     let mut out = vec![block(belt(rig.setting().1), Vec3::new(length, 0.1, width), Vec3::new(0.0, -0.05, 0.0))];
@@ -85,8 +87,8 @@ pub(crate) fn props(rig: &FlatTrack) -> Vec<Prop> {
         rgb,
         place: Transform { translation: centre, rotation: turned, scale: Vec3::new(radius, radius, wide) },
     };
-    let tyre = if r.unseated { [150, 40, 34] } else { [38, 38, 42] };
-    out.push(drum(tyre, free, wide));
+    let rubber = if r.unseated { [150, 40, 34] } else { [38, 38, 42] };
+    out.push(drum(rubber, free, wide));
     out.push(drum([188, 192, 200], rim, wide * 1.02));
     // A spoke, so its turning shows, and the fork that holds it.
     out.push(Prop {
@@ -109,6 +111,15 @@ pub(crate) fn props(rig: &FlatTrack) -> Vec<Prop> {
     }
     force(&mut out, (r.force, r.most, r.load), steer);
     out
+}
+
+/// Everything drawn for `rig` beside its bodies, always as many and in the same order.
+pub(crate) fn props(rig: &Rig) -> Vec<Prop> {
+    match rig {
+        Rig::Tyre(rig) => tyre(rig),
+        Rig::Crawl(rig) => tracks::props(rig),
+        _ => Vec::new(),
+    }
 }
 
 /// The friction ellipse as a ring of points on the belt round the contact, and the force along and across in it.
@@ -134,7 +145,7 @@ fn force(out: &mut Vec<Prop>, (force, most, load): ([f64; 2], [f64; 2], f64), st
     }
 }
 
-/// Spawns bench 1's props when it has just been built.
+/// Spawns the bench's props when it has just been built.
 pub(crate) fn draw(
     mut commands: Commands,
     lab: Res<Lab>,
@@ -145,26 +156,24 @@ pub(crate) fn draw(
     if lab.drawn {
         return;
     }
-    let Rig::Tyre(rig) = &lab.rig else { return };
     let cube = meshes.add(Cuboid::from_length(1.0));
     let lie = Quat::from_rotation_x(core::f32::consts::FRAC_PI_2);
     let drum = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(48).build().rotated_by(lie));
-    for (n, p) in props(rig).into_iter().enumerate() {
+    for (n, p) in props(&lab.rig).into_iter().enumerate() {
         let mesh = if p.form == Form::Block { cube.clone() } else { drum.clone() };
         let material = looks.material(&mut materials, p.rgb);
         commands.spawn((Drawn(None), Piece(n), Mesh3d(mesh), MeshMaterial3d(material), Placed::from(p.place)));
     }
 }
 
-/// Moves bench 1's props to where the rig has them, and recolours those whose colour changed.
+/// Moves the bench's props to where the rig has them, and recolours those whose colour changed.
 pub(crate) fn sync(
     lab: Res<Lab>,
     mut looks: ResMut<Looks>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut placed: Query<(&Piece, &mut Placed, &mut MeshMaterial3d<StandardMaterial>)>,
 ) {
-    let Rig::Tyre(rig) = &lab.rig else { return };
-    let now = props(rig);
+    let now = props(&lab.rig);
     for (n, mut t, mut m) in &mut placed {
         let Some(p) = now.get(n.0) else { continue };
         *t = Placed::from(p.place);

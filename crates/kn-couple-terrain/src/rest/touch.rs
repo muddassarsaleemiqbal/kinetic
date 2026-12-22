@@ -80,6 +80,10 @@ pub(crate) fn box_touches(ground: &World, half: DVec3, position: DVec3, rotation
     let r = kn_math::DMat3::from_quat(rotation);
     let extent = r.x_axis.abs() * half.x + r.y_axis.abs() * half.y + r.z_axis.abs() * half.z;
     for cell in cells_under(position - extent, position + extent) {
+        // A prism that ends under the box has no corner in it.
+        if ground.surface(cell) < position.y - extent.y {
+            continue;
+        }
         let prism = Prism::at(ground, cell);
         let [x0, z0] = prism.lo();
         for (k, (cx, cz)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
@@ -148,10 +152,10 @@ pub(crate) fn sphere_touches(ground: &World, radius: f64, centre: DVec3, margin:
 /// The touch of the body's point `p` with the prism it is over, if it is within `margin` of it.
 fn point_in_ground(ground: &World, p: DVec3, margin: f64) -> Option<Touch> {
     let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
-    let prism = Prism::at(ground, cell);
-    if p.y >= prism.top + margin {
+    if p.y >= ground.surface(cell) + margin {
         return None;
     }
+    let prism = Prism::at(ground, cell);
     if p.y >= prism.top {
         return Some(Touch { point: p, normal: DVec3::Y, gap: p.y - prism.top, key: (0, [0; 3]) });
     }

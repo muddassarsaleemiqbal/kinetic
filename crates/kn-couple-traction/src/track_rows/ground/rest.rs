@@ -33,14 +33,17 @@ pub(super) struct Bearing {
 /// What the soil under a station's face carries: at each of the face's ground `points` that the face presses, the
 /// pressure the soil yields at, `pressure(cell, datum, low)` where the face has reached `low` under that point's virgin
 /// `datum` (Bekker's `p = k zⁿ`, Bekker 1969; Wong 2008, §2.2, read point by point over the plate). The face lies through the
-/// station's `point` square to `n`, its floor `highest` over it along `n` ([`resting`]); on elastic soil the face
-/// stands under its floor by its elastic press and the depth is read at the deeper of the two, on soil rigid until it
-/// yields at the floor's. A point is pressed where its ground reaches the face. Points the face clears, over a pit,
-/// carry nothing.
+/// station's `point` square to `n`, its floor `highest` over it along `n` ([`resting`]); on elastic soil, which
+/// gives `give` metres a pascal, the face stands under its floor by its elastic press and the depth is read at the deeper
+/// of the two, on soil rigid until it yields at the floor's. A point is pressed where its ground reaches the face. Points
+/// the face clears, over a pit, carry nothing. Between the two, elastic soil carries a share that falls to nothing as the
+/// face clears it by its own press at its yield: a rut's height is known no nearer than that, since each cell came back by
+/// its own press and the rut records the station's. Counted whole or not at all, half a station's points came and went by
+/// 40 µm as a parked crawler rocked, its yield with them, and that kept it rocking and walked it down a 30° slope.
 pub(super) fn bear(
     points: &[GroundPoint],
     (point, n, highest): (DVec3, DVec3, f64),
-    elastic: bool,
+    give: Option<f64>,
     pressure: impl Fn(CellPos, f64, f64) -> f64,
 ) -> Bearing {
     let up = n.y.max(1e-6);
@@ -48,15 +51,19 @@ pub(super) fn bear(
     for g in points {
         let face = point.y - (n.x * g.at.x + n.z * g.at.z) / up;
         let floor = face + highest / up;
-        let low = if elastic { face.min(floor) } else { floor };
-        if g.surface.value() < low - UNIT.value() {
+        let low = if give.is_some() { face.min(floor) } else { floor };
+        let clear = low - g.surface.value();
+        let bearing = pressure(g.cell, g.datum.value(), low).max(0.0);
+        let reach = give.map_or(0.0, |c| c * bearing);
+        let part = if clear <= UNIT.value() { 1.0 } else { 1.0 - ((clear - UNIT.value()) / reach).min(1.0) };
+        if part <= 0.0 {
             continue;
         }
-        sum += pressure(g.cell, g.datum.value(), low).max(0.0);
-        pressed += 1.0;
+        sum += part * bearing;
+        pressed += part;
         sunk = sunk.max(g.datum.value() - face);
-        depth += g.datum.value() - face;
+        depth += part * (g.datum.value() - face);
     }
     let all = f64::from(u32::try_from(points.len()).unwrap_or(u32::MAX)).max(1.0);
-    Bearing { pressure: sum / all, share: pressed / all, sunk: sunk.max(0.0), depth: depth / pressed.max(1.0) }
+    Bearing { pressure: sum / all, share: pressed / all, sunk: sunk.max(0.0), depth: depth / pressed.max(1e-3) }
 }

@@ -3,8 +3,8 @@
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, ExternalRowId, JointError, RowSide, World};
 use kn_terrain::{
-    Springing, compaction_ahead, compaction_springing, ground_ahead, ground_points, plane_height, sample, virgin,
-    virgin_pressure,
+    Springing, cell_middle, compaction_ahead, compaction_springing, ground_ahead, ground_points, plane_height, sample,
+    virgin, virgin_pressure,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_world::{CELL, UNIT, World as Ground};
@@ -15,6 +15,13 @@ use super::super::Track;
 use super::super::prepare::{Footing, Yield, soil_punch};
 use super::rest::{bear, resting};
 use crate::{ASPHALT_MODULUS, ASPHALT_POISSON, RoadPoint, Soil};
+
+/// The least upright part of the normal of a face that lies on the ground's columns as a plate: 45° off level. Laid
+/// along a steeper face, a rut falls more than a cell's width from one cell to the next, faster than a height field
+/// can hold it, and its cells run down to the bedrock. A track standing steeper than that, on its nose or on its
+/// side, stands on its edge, and the ground pushes an edge back along the ground's own normal (Johnson, *Contact
+/// Mechanics*, 1985, §1.1: where one surface has no tangent plane, the other's gives the contact's).
+const STEEP: f64 = core::f64::consts::FRAC_1_SQRT_2;
 
 /// What the ground answered one station for the coming step.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -92,7 +99,7 @@ impl GroundTrack {
     /// The compaction resistance's force along its heading over the last step.
     #[must_use]
     pub fn compaction(&self, world: &World) -> Option<Newtons> {
-        world.external_row_force(self.resist).map(Newtons::new)
+        world.external_row_force(self.resist).map(|f| Newtons::new(f * self.way))
     }
 
     /// Sets the rows for the coming step from what lies under each station on `ground`. False where the frame is gone
@@ -116,6 +123,9 @@ impl GroundTrack {
         }
         let (cell, width) = (self.track.cell, self.track.plate.width);
         let face = self.face(world, heading);
+        let flat = face.filter(|f| f.y >= STEEP);
+        // A track past [`STEEP`] stands on its shoes' ends: only their share seen from above is over ground.
+        let over = if flat.is_none() { face.map_or(1.0, |f| f.y) } else { 1.0 };
         let mut grounds = Vec::with_capacity(self.track.stations.len());
         let (mut drag, mut moment) = (0.0, DVec3::ZERO);
         for (k, station) in self.track.stations.iter().enumerate() {
@@ -124,16 +134,16 @@ impl GroundTrack {
             let found = sample(ground, &query);
             let ground_is = virgin(ground, &query, &found, width);
             let points = ground_points(ground, &query, &found, width);
-            let n = face.unwrap_or_else(|| DVec3::from_array(ground_is.normal));
+            let n = flat.unwrap_or_else(|| DVec3::from_array(ground_is.normal));
             let highest = resting(&points, (point, n)).unwrap_or(ground_is.floor.value() - point.y);
             let floor = point.y + highest / n.y.max(1e-6);
             let road = road_on(&found, DVec3::new(point.x, floor, point.z), n.to_array());
             let rock = found.surface_height.value() - found.bedrock_clearance.value();
-            let area = cell * width.value();
+            let area = cell * width.value() * over;
             let bearing = (road.soil.is_some() && floor - rock > UNIT.value()).then(|| {
-                let elastic = found.bearing.elastic.is_some();
+                let give = found.bearing.elastic.map(|e| area / soil_punch(&road, e, area));
                 let most = found.bearing.embedded.value();
-                bear(&points, (point, n, highest), elastic, |cell, datum, low| {
+                bear(&points, (point, n, highest), give, |cell, datum, low| {
                     virgin_pressure(ground, cell, (datum, low), width).value().min(most)
                 })
             });
@@ -155,7 +165,7 @@ impl GroundTrack {
                 // to press it there and the soil's coming back; what it presses its leader's rut in it is given back.
                 let under = DVec3::new(point.x, ground_is.floor.value(), point.z);
                 let ahead = under + forward * (self.way * 0.5 * (cell + CELL.value()));
-                let low = plane_height((under, ground_is.normal), ahead);
+                let low = |cell, _| plane_height((under, ground_is.normal), cell_middle(cell));
                 let onto = ground_ahead(ground, (ahead, right), width);
                 let r = if stiffness.is_finite() {
                     let give = area * share / stiffness;
@@ -186,12 +196,11 @@ impl GroundTrack {
     }
 
     /// The shoes' face, world: square to the track's `heading` (world) and its sprocket's axle, rising. None where the
-    /// sprocket is gone or the face stands on its edge.
+    /// sprocket is gone.
     fn face(&self, world: &World, heading: DVec3) -> Option<DVec3> {
         let axle = world.pose(self.track.gear.sprocket)?.rotation * self.track.gear.axle;
         let face = heading.cross(axle).try_normalize()?;
-        let face = if face.y < 0.0 { -face } else { face };
-        (face.y > 1e-6).then_some(face)
+        Some(if face.y < 0.0 { -face } else { face })
     }
 
     /// The query for station `k`'s cell centred under `point` along `forward`: sixteen points on a 4 × 4 grid at the

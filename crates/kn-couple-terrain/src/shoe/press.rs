@@ -24,6 +24,10 @@
 //! A shoe's rows act at its patch's centre; a free-rolling wheel's support and resistance act at its axle, through
 //! which a rigid wheel's ground force passes. One contact carries no moment: a body stands on several.
 //!
+//! A belly pan ([`Shoe::pan`]) is a shoe of bare steel that a machine drags: its sideways row and its resistance hold it
+//! by the soil's friction and adhesion on steel instead (`A c_a + N tan δ`; Hettiaratchi, Witney & Reece 1966, the
+//! soil-tool interface), the resistance over the ground's compaction.
+//!
 //! After the step, where the support carried a load, the contact commits its patch: the rut is pressed to its lowest
 //! point and its soil pushed to the berms ([`kn_terrain::rut_edits`]), and the ground remembers the virgin pressure at
 //! the depth reached (capped by `q_u`). So the sinkage lives in the ground: the next wheel in the rut finds the rut
@@ -60,6 +64,8 @@ pub struct Shoe {
     width: f64,
     /// A wheel, or a flat shoe.
     wheel: bool,
+    /// A bare steel pan a machine drags over the soil, rather than a shoe that shears it.
+    pan: bool,
     /// Support, shear and resistance.
     rows: [ExternalRowId; 3],
     /// What the ground answered for the coming step, and the patch it was asked for.
@@ -98,6 +104,21 @@ impl Shoe {
         size: [Meters; 2],
     ) -> Result<Self, JointError> {
         Self::make(world, (body, id), local, size, false)
+    }
+
+    /// A steel pan on `body`, a machine's belly: a flat shoe ([`Self::new`]) that slides on the soil along itself and
+    /// across, held by the soil's friction and adhesion on steel.
+    ///
+    /// # Errors
+    ///
+    /// The world's refusal of a row: a body not in it, or a size that is not positive.
+    pub fn pan(
+        world: &mut World,
+        (body, id): (BodyId, u32),
+        local: DVec3,
+        size: [Meters; 2],
+    ) -> Result<Self, JointError> {
+        Ok(Self { pan: true, ..Self::make(world, (body, id), local, size, false)? })
     }
 
     /// A rigid wheel on `body`, numbered `id`: its axle at `local` in the body's frame, rolling along the body's `x`
@@ -143,6 +164,7 @@ impl Shoe {
             length,
             width,
             wheel,
+            pan: false,
             rows,
             found: None,
             ground: None,
@@ -161,6 +183,18 @@ impl Shoe {
     #[must_use]
     pub const fn id(&self) -> u32 {
         self.id
+    }
+
+    /// Its place in its body's frame: a shoe's patch centre, a wheel's axle.
+    #[must_use]
+    pub const fn local(&self) -> DVec3 {
+        self.local
+    }
+
+    /// A shoe's length and width; a wheel's radius and width.
+    #[must_use]
+    pub const fn size(&self) -> [Meters; 2] {
+        [Meters::new(self.length), Meters::new(self.width)]
     }
 
     /// The support's force over the last step.
@@ -351,11 +385,15 @@ impl Shoe {
         } else {
             gap
         };
-        let shear = &found.shear;
-        let strength = area * shear.cohesion.value() + carried * libm::tan(shear.friction.value());
-        // The ground ahead is pressed from its own datum to the hill at the lowest point's depth, along the normal.
-        let stood = mean(onto.iter().map(|&(_, d)| d.value()));
-        let to = Meters::new(stood - (stood - under) * n.y);
+        // What holds it across: the soil's own strength, or on a pan its hold on steel.
+        let law = self.hold(ground, &found, low, area);
+        let strength = law.1 + carried * law.0;
+        // The ground ahead is pressed from its own datum to the hill at the lowest point's depth, along the normal: each
+        // point across the contact to the hill over its own cell.
+        let to = |cell: CellPos, datum: Meters| {
+            let under = low.y + lie.rise(middle(cell) - low);
+            Meters::new(datum.value() - (datum.value() - under) * n.y)
+        };
         let resist = compaction_ahead(ground, &onto, Meters::new(self.width), to).value();
         self.found = Some((found, patch));
         let side = |force: DVec3, moment: DVec3| [RowSide::Body { body: self.body, force, point: at, moment }];
@@ -368,13 +406,26 @@ impl Shoe {
             && world.set_external_row_sides(along, &side(lie.heading(), DVec3::ZERO));
         let hold = |cap: f64| ExternalKind::Bounded { cap: cap.max(0.0), slope: 0.0, rate: 0.0 };
         // The shear's cap is Mohr–Coulomb's on the support's force as the step is solved (#112); `strength`, on the
-        // load it carried the step before, stands only where the two are not solved together.
-        let law = (libm::tan(shear.friction.value()), Newtons::new(area * shear.cohesion.value()));
+        // load it carried the step before, stands only where the two are not solved together, and on a pan, which the
+        // soil holds by its adhesion first: its row need not wait for the support's.
+        let drag = if self.pan { strength } else { 0.0 };
         moved
             && world.set_external_row(support, ExternalKind::Crush { gap, cap: load, stroke })
             && world.set_external_row(sideways, hold(strength))
-            && world.tie_friction(sideways, support, law.0, law.1)
-            && world.set_external_row(along, hold(resist))
+            && (self.pan || world.tie_friction(sideways, support, law.0, Newtons::new(law.1)))
+            && world.set_external_row(along, hold(resist + drag))
+    }
+
+    /// What holds the contact along the ground: its friction coefficient on the soil and its cohesion's force over the
+    /// `area` it stands on, N. The soil's own strength (Mohr-Coulomb), or under a pan its hold on steel.
+    fn hold(&self, ground: &Ground, found: &PatchSample, low: DVec3, area: f64) -> (f64, f64) {
+        let shear = &found.shear;
+        if !self.pan {
+            return (libm::tan(shear.friction.value()), area * shear.cohesion.value());
+        }
+        let cell = CellPos::under(Meters::new(low.x), Meters::new(low.z));
+        let steel = ground.kind_at(cell, ground.solid_units(cell)).map(|kind| kind.params().steel_friction);
+        (libm::tan(steel.unwrap_or(shear.friction).value()), area * shear.adhesion.value())
     }
 
     /// Lifts the contact clear of the ground for the coming step, as a plough body's heel is when its share leaves

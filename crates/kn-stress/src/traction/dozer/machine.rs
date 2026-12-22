@@ -21,7 +21,7 @@ use crate::terrain::{Machine, Site};
 use crate::traction::crawler::{Spec, Undercarriage, body, box_inertia, set_down};
 
 /// The machine's mass, kg, and each sprocket's: a 40 t crawler dozer, T3's.
-const MASS: f64 = 40_000.0;
+pub(in crate::traction) const MASS: f64 = 40_000.0;
 const SPROCKET: f64 = 400.0;
 /// Each track: eight road-wheel stations over 3.22 m on the ground, T3's (about 100 kPa under the 40 t: a crawler dozer
 /// of this weight carries 60-110 kPa; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, ch. 5), its sprocket of
@@ -36,7 +36,7 @@ const PLATE: Plate =
 /// The sprocket motors' stiffness, N m s/rad: a hydrostatic drive holding its speed.
 const MOTOR: f64 = 2.0e6;
 /// The undercarriage they make.
-const SPEC: Spec = Spec {
+pub(in crate::traction) const SPEC: Spec = Spec {
     stations: STATIONS,
     run: RUN,
     radius: RADIUS,

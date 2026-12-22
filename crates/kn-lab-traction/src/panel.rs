@@ -6,7 +6,7 @@ use bevy::text::FontSize;
 use kn_stress::traction::bench::flat::FlatTrack;
 
 use crate::palette::{self, Tone};
-use crate::sim::{Lab, Limits, Monster, Rig, car_lines};
+use crate::sim::{Lab, Limits, Monster, Rig, car_lines, crawl_lines};
 
 #[cfg(test)]
 mod tests;
@@ -160,9 +160,10 @@ fn check_line(lab: &Lab) -> Option<(String, Tone)> {
 pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let mut out = match &lab.rig {
         Rig::Tyre(rig) => tyre_lines(rig),
-        Rig::Cars(_) | Rig::Farm(_) | Rig::Railway(_) => {
+        Rig::Cars(_) | Rig::Crawl(_) | Rig::Farm(_) | Rig::Railway(_) => {
             let mut out = match &lab.rig {
                 Rig::Cars(cars) => car_lines(cars),
+                Rig::Crawl(rig) => crawl_lines(rig),
                 Rig::Farm(farm) => farm.lines(&lab.yard),
                 Rig::Railway(rig) => rig.lines(),
                 _ => Vec::new(),
@@ -181,11 +182,12 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let keys = match &lab.rig {
         Rig::Tyre(_) => "Tab tyre  G ground  T sweep  [ ] speed  - = air  P nail  L tread".to_owned(),
         Rig::Cars(_) => format!("Tab vehicle  T test  {}  F follow", lab.garage.keys()),
+        Rig::Crawl(_) => "Tab machine  G ground  T move  P grease out  L track back  F follow".to_owned(),
         Rig::Farm(_) => "Tab work  - = tyres 0.8 or 1.6 bar  F follow".to_owned(),
         Rig::Railway(_) => format!("Tab station  {}  F follow", lab.railway.station.keys()),
         Rig::Monster(_) | Rig::Broken => "Tab scene  [ ] size  H check  F follow".to_owned(),
     };
-    out.push((format!("1 2 4 5 6 bench  {keys}  R again  F3 panel"), Tone::Plain));
+    out.push((format!("1-6 bench  {keys}  R again  F3 panel"), Tone::Plain));
     out
 }
 

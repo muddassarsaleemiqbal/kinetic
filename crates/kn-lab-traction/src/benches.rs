@@ -18,6 +18,15 @@ pub fn benches() -> Vec<Bench> {
     add(4, round(Work::default(), Work::next).iter().map(|s| format!("{s:?}")).collect());
     add(5, round(Station::Sway, Station::next).iter().map(|s| format!("{s:?}")).collect());
     add(6, round(Kind::Crawlers, Kind::next).iter().map(|s| format!("{s:?}")).collect());
+    // Bench 3's two machines on loam, then the bulldozer in mud and on the hillside.
+    for (name, keys) in [
+        ("3-excavator", &["Digit3"][..]),
+        ("3-dozer", &["Digit3", "Tab"]),
+        ("3-mud", &["Digit3", "Tab", "KeyG"]),
+        ("3-slope", &["Digit3", "Tab", "KeyG", "KeyG"]),
+    ] {
+        out.push(Bench::new(name, keys));
+    }
     // Bench 2's other tests, with its first vehicle.
     for (presses, name) in (1..).zip(["skidpad", "brake", "slope", "free"]) {
         let keys: Vec<&str> = core::iter::once("Digit2").chain(core::iter::repeat_n("KeyT", presses)).collect();

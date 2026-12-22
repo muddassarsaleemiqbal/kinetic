@@ -161,8 +161,10 @@ pub(crate) fn draw(
             else {
                 continue;
             };
-            // A lone wheelset is seen without the load on its boxes, which would hide it.
-            if shape.volume().value() > DRAWN || (alone && !round.iter().any(|(b, _)| *b == body)) {
+            // A lone wheelset is seen without the load on its boxes, and a bench's crawler without the box round its
+            // tracks (`props::tracks` draws its hull): they would hide them.
+            let bare = alone || matches!(lab.rig, Rig::Crawl(_));
+            if shape.volume().value() > DRAWN || (bare && !round.iter().any(|(b, _)| *b == body)) {
                 continue;
             }
             let kind = round.iter().find(|(b, _)| *b == body).map(|(_, kind)| *kind);
@@ -195,7 +197,7 @@ pub(crate) fn draw(
             flyer.aim(DVec3::new(3.0 + r, 1.0 + 2.0 * r, 2.2 + 3.0 * r), DVec3::new(0.0, r, 0.0));
         } else if let Some(p) = lab.rig.subject() {
             let from = match lab.rig {
-                Rig::Cars(_) => BESIDE,
+                Rig::Cars(_) | Rig::Crawl(_) => BESIDE,
                 _ if alone => NEAR,
                 _ => FRAME,
             };

@@ -27,20 +27,21 @@ pub struct Springing {
 }
 
 /// The compaction resistance [`super::compaction_ahead`] gives of the ground ahead, on soil that springs back: `low`
-/// the floor of the rut the contact leaves there, once the soil has come back behind it. A contact in its leader's rut
+/// the floor of the rut the contact leaves over each point's cell, once the soil has come back behind it. A contact in its leader's rut
 /// that leaves it no deeper pays nothing, however deep the soil gives under it.
 #[must_use]
 pub fn compaction_springing(
     world: &World,
     ahead: &[(CellPos, Meters); 4],
-    (width, low): (Meters, Meters),
+    (width, low): (Meters, impl Fn(CellPos, Meters) -> Meters),
     soil: Springing,
 ) -> Newtons {
     let sum: f64 = ahead
         .iter()
         .map(|&(cell, datum)| {
+            let floor = low(cell, datum).value();
             let datum = datum.value();
-            let (rut, was) = (datum - low.value(), pressed_depth(world, cell, width).value());
+            let (rut, was) = (datum - floor, pressed_depth(world, cell, width).value());
             if rut <= was {
                 return 0.0;
             }

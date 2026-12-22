@@ -58,18 +58,26 @@ pub fn ground_ahead(world: &World, (ahead, right): (DVec3, DVec3), width: Meters
 
 /// The compaction resistance of the ground ahead, its points' datums `ahead` ([`ground_ahead`]): the mean over them of
 /// `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49), summed over the layers of that point's own
-/// bank the contact's lowest point `low` presses it down through ([`crossed`]): `z` the depth it presses of the layer
-/// and `s` the depth of it that point's ground has already yielded ([`pressed_depth`]). With rigid unloading (issue
+/// bank the contact presses it down through ([`crossed`]), to its bottom over that point's cell, `low` of the cell and
+/// its datum: on a hillside a flat contact's bottom climbs with the ground across it. `z` is the depth it presses of the
+/// layer and `s` the depth of it that point's ground has already yielded ([`pressed_depth`]). With rigid unloading (issue
 /// #109), the ground above `s` reloads without work and only what passes it yields along the virgin curve, so a
 /// contact in its leader's rut pays for nothing it does not press deeper. Soil that springs back is
 /// [`super::compaction_springing`]'s.
 #[must_use]
-pub fn compaction_ahead(world: &World, ahead: &[(CellPos, Meters); 4], width: Meters, low: Meters) -> Newtons {
+pub fn compaction_ahead(
+    world: &World,
+    ahead: &[(CellPos, Meters); 4],
+    width: Meters,
+    low: impl Fn(CellPos, Meters) -> Meters,
+) -> Newtons {
     let sum: f64 = ahead
         .iter()
         .map(|&(cell, datum)| {
             let yielded = pressed_depth(world, cell, width).value();
-            crossed(world, cell, datum.value(), low.value()).map(|c| work_between(&c, width, yielded)).sum::<f64>()
+            crossed(world, cell, datum.value(), low(cell, datum).value())
+                .map(|c| work_between(&c, width, yielded))
+                .sum::<f64>()
         })
         .sum();
     Newtons::new(width.value() * sum / 4.0)
@@ -129,7 +137,7 @@ pub fn ground_points(world: &World, q: &PatchQuery, found: &PatchSample, width: 
             let p = centre + forward * f.value() + right * r.value();
             let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
             let datum = h.value() - l.value() + pressed_depth(world, cell, width).value();
-            GroundPoint { at: middle(cell) - centre, surface: *h, datum: Meters::new(datum), cell }
+            GroundPoint { at: cell_middle(cell) - centre, surface: *h, datum: Meters::new(datum), cell }
         })
         .collect()
 }
@@ -175,14 +183,15 @@ pub fn standing(q: &PatchQuery, found: &PatchSample, floor: Meters, normal: [f64
     let most =
         q.sample_offsets.iter().zip(&found.point_heights).take(count).fold(f64::NEG_INFINITY, |most, (&(f, r), h)| {
             let p = centre + forward * f.value() + right * r.value();
-            let at = middle(CellPos::under(Meters::new(p.x), Meters::new(p.z))) - centre;
+            let at = cell_middle(CellPos::under(Meters::new(p.x), Meters::new(p.z))) - centre;
             most.max(h.value() - floor.value() - rise(n, at))
         });
     Meters::new(most)
 }
 
 /// A cell's centre, level at height 0.
-fn middle(cell: CellPos) -> DVec3 {
+#[must_use]
+pub fn cell_middle(cell: CellPos) -> DVec3 {
     DVec3::new((f64_of(cell.x) + 0.5) * CELL.value(), 0.0, (f64_of(cell.z) + 0.5) * CELL.value())
 }
 
@@ -213,7 +222,7 @@ pub fn remembered_on(
         .into_iter()
         .map(|edit| match edit {
             Edit::Press { cell, floor, berms, right, .. } => {
-                let over = plane_height(datum, middle(cell)).value();
+                let over = plane_height(datum, cell_middle(cell)).value();
                 let virgin = virgin_pressure(world, cell, (over, rut_height(floor).value()), width);
                 let pressure = Pascals::new(virgin.value().min(most.value()).max(0.0));
                 Edit::Press { cell, floor, pressure, berms, right }

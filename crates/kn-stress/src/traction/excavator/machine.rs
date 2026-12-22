@@ -20,7 +20,7 @@ use crate::traction::crawler::{Spec, Undercarriage, body, box_inertia, set_down}
 
 /// The machine's mass, kg; its bucket's, a 1 m³ digging bucket's, and each sprocket's. A 20 t class crawler
 /// excavator: its upper works, boom and arm are the carrier's mass here, the arm itself massless.
-const MASS: f64 = 20_000.0;
+pub(in crate::traction) const MASS: f64 = 20_000.0;
 const BUCKET: f64 = 800.0;
 const SPROCKET: f64 = 300.0;
 /// The carrier's box: 4.5 m long, 1.2 m tall, 2.9 m wide.
@@ -29,7 +29,7 @@ pub(crate) const HULL: DVec3 = DVec3::new(4.5, 1.2, 2.9);
 /// triple grousers 26 mm tall at 0.19 m pitch: about 45 kPa under the 20 t, as a 20 t excavator on 600 mm shoes
 /// carries 40-50 kPa (Wong, *Theory of Ground Vehicles*, 4th ed., 2008, ch. 5). Its sprocket of 0.35 m pitch radius
 /// at the rear; the stations 0.3 m under the carrier's bottom.
-const SPEC: Spec = Spec {
+pub(in crate::traction) const SPEC: Spec = Spec {
     stations: 9,
     run: 3.65,
     radius: 0.35,

@@ -8,12 +8,14 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_rail_network::Network;
 use kn_stress::traction::bench::car::Cars;
+use kn_stress::traction::bench::crawl::Crawl;
 use kn_stress::traction::bench::flat::{FlatTrack, Ground, Specimen, Sweep};
 use kn_terrain_world::World as Soil;
 
 use crate::look::Drawn;
 
 mod cars;
+mod crawl;
 mod farm;
 mod monster;
 mod railway;
@@ -21,6 +23,7 @@ mod railway;
 mod tests;
 
 pub(crate) use cars::{Garage, lines as car_lines};
+pub(crate) use crawl::{Site, lines as crawl_lines};
 pub(crate) use farm::{Farm, Work, Yard};
 pub(crate) use monster::{Kind, Limits, Monster};
 pub(crate) use railway::{Railway, Setting, Station};
@@ -35,19 +38,20 @@ const CHECKED: u32 = 30;
 pub(crate) enum Act {
     /// A bench by its number.
     Bench(u8),
-    /// The next tyre (bench 1), vehicle (bench 2), work (bench 4), station (bench 5) or scene (bench 6).
+    /// The next tyre (bench 1), vehicle (bench 2), machine (bench 3), work (bench 4), station (bench 5) or scene (bench 6).
     Next,
     /// The belt slower or faster (bench 1); the lane change's speed (bench 2); less or more speed, push or tractive effort (bench 5); the scene smaller
     /// or larger (bench 6).
     Less,
     More,
-    /// The next ground, the next sweep (bench 1); a wet road, the next test (bench 2); the sand or the grease, the turnout's blades (bench 5).
+    /// The next ground, the next sweep (bench 1); a wet road, the next test (bench 2); the next ground, the next move (bench 3); the sand or the grease, the turnout's blades (bench 5).
     Ground,
     Sweep,
     /// Air out of the tyre, or in (benches 1 and 4).
     Deflate,
     Inflate,
-    /// A nail, a worn tread (bench 1, and bench 5's treads); ABS and worn treads (bench 2).
+    /// A nail, a worn tread (bench 1, and bench 5's treads); ABS and worn treads (bench 2); a track's grease let out, a
+    /// track put back (bench 3).
     Puncture,
     Wear,
     /// The determinism check (bench 6).
@@ -71,6 +75,8 @@ pub(crate) enum Rig {
     Tyre(Box<FlatTrack>),
     /// Bench 2.
     Cars(Box<Cars>),
+    /// Bench 3.
+    Crawl(Box<Crawl>),
     /// Bench 4.
     Farm(Farm),
     /// Bench 5.
@@ -93,6 +99,7 @@ impl Rig {
     pub(crate) fn views(&self) -> Vec<View<'_>> {
         match self {
             Self::Cars(c) => vec![View { world: c.world(), aside: DVec3::ZERO, soil: None }],
+            Self::Crawl(c) => vec![View { world: c.world(), aside: DVec3::ZERO, soil: Some(c.ground()) }],
             Self::Farm(f) => vec![f.view()],
             Self::Railway(r) => vec![r.view()],
             Self::Monster(m) => m.views(),
@@ -104,6 +111,7 @@ impl Rig {
     pub(crate) fn subject(&self) -> Option<DVec3> {
         match self {
             Self::Cars(c) => Some(c.at()),
+            Self::Crawl(c) => Some(c.at()),
             Self::Farm(f) => f.subject(),
             Self::Railway(r) => Some(r.subject()),
             Self::Monster(m) => m.subject(),
@@ -116,7 +124,7 @@ impl Rig {
         match self {
             Self::Railway(r) => Some(r.rails()),
             Self::Monster(m) => m.rails(),
-            Self::Tyre(_) | Self::Cars(_) | Self::Farm(_) | Self::Broken => None,
+            Self::Tyre(_) | Self::Cars(_) | Self::Crawl(_) | Self::Farm(_) | Self::Broken => None,
         }
     }
 
@@ -127,6 +135,7 @@ impl Rig {
         let sets = |axles: Vec<BodyId>| axles.into_iter().map(|b| (b, Round::Wheelset)).collect();
         match self {
             Self::Cars(c) => tyres(c.wheels()),
+            Self::Crawl(c) => tyres(c.sprockets()),
             Self::Farm(f) => tyres(f.wheels()),
             Self::Railway(r) => sets(r.axles()),
             Self::Monster(m) => [sets(m.axles()), tyres(m.wheels())].concat(),
@@ -157,6 +166,8 @@ pub(crate) struct Lab {
     pub(crate) tyre: (Specimen, Ground, Sweep),
     /// Bench 2's setting.
     pub(crate) garage: Garage,
+    /// Bench 3's setting.
+    pub(crate) site: Site,
     /// Bench 4's setting.
     pub(crate) yard: Yard,
     /// Bench 5's setting.
@@ -179,6 +190,7 @@ impl Lab {
             bench: 1,
             tyre: Default::default(),
             garage: Garage::default(),
+            site: Site::default(),
             yard: Yard::default(),
             railway: Setting::default(),
             scene: (Kind::Crawlers, 0),
@@ -198,6 +210,7 @@ impl Lab {
         self.rig = match self.bench {
             1 => FlatTrack::new(specimen, ground, sweep).map(|r| Rig::Tyre(Box::new(r))),
             2 => self.garage.build().map(|c| Rig::Cars(Box::new(c))),
+            3 => self.site.build().map(|c| Rig::Crawl(Box::new(c))),
             4 => self.yard.build().map(Rig::Farm),
             5 => Railway::new(&self.railway).map(|r| Rig::Railway(Box::new(r))),
             _ => Monster::new(self.scene.0, self.scene.1).map(|m| Rig::Monster(Box::new(m))),
@@ -210,7 +223,7 @@ impl Lab {
     /// Does what a key asks; returns whether the bench must be built again.
     pub(crate) fn act(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
-            (Act::Bench(n @ (1 | 2 | 4 | 5 | 6)), _) => {
+            (Act::Bench(n @ (1..=6)), _) => {
                 let new = self.bench != n;
                 self.bench = n;
                 new
@@ -239,6 +252,7 @@ impl Lab {
                 false
             }
             (_, Rig::Cars(_)) => self.garage.act(act),
+            (_, Rig::Crawl(rig)) => self.site.act(act, rig),
             (_, Rig::Farm(_)) => self.yard.act(act),
             (_, Rig::Railway(rig)) => rig.act(act, &mut self.railway),
             (Act::Next, Rig::Monster(_)) => {
@@ -276,6 +290,11 @@ impl Lab {
                 let ms = start.elapsed().as_secs_f64() * 1e3;
                 Frame { traction: ms, total: ms }
             }
+            Rig::Crawl(rig) => {
+                crawl::frame(rig);
+                let ms = start.elapsed().as_secs_f64() * 1e3;
+                Frame { traction: ms, total: ms }
+            }
             Rig::Farm(farm) => {
                 self.rebuild |= farm.frame(&mut self.yard);
                 let ms = start.elapsed().as_secs_f64() * 1e3;
@@ -301,6 +320,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     for (key, act) in [
         (KeyCode::Digit1, Act::Bench(1)),
         (KeyCode::Digit2, Act::Bench(2)),
+        (KeyCode::Digit3, Act::Bench(3)),
         (KeyCode::Digit4, Act::Bench(4)),
         (KeyCode::Digit5, Act::Bench(5)),
         (KeyCode::Digit6, Act::Bench(6)),

@@ -8,10 +8,7 @@ use crate::{cars, ground, props, rails};
 #[test]
 fn bench_one_takes_its_keys_and_draws_the_same_things_whatever_it_shows() {
     let mut lab = Lab::new();
-    let count = |lab: &Lab| match &lab.rig {
-        Rig::Tyre(rig) => props::props(rig).len(),
-        _ => 0,
-    };
+    let count = |lab: &Lab| props::props(&lab.rig).len();
     let drawn = count(&lab);
     assert!(drawn > 0);
     for act in [Act::Ground, Act::Sweep, Act::More, Act::Deflate, Act::Wear, Act::Puncture, Act::Ground, Act::Ground] {
@@ -26,7 +23,7 @@ fn bench_one_takes_its_keys_and_draws_the_same_things_whatever_it_shows() {
     assert!(lab.act(Act::Next));
     lab.build();
     assert_eq!(lab.tyre.0, Specimen::Truck);
-    assert!(lab.frames.is_empty() && !lab.act(Act::Bench(3)));
+    assert!(lab.frames.is_empty() && !lab.act(Act::Bench(7)));
 }
 
 #[test]
@@ -67,6 +64,25 @@ fn bench_two_takes_its_vehicles_through_their_tests() {
     }
     let kind = lab.garage.kind;
     assert!(lab.act(Act::Next) && lab.garage.kind != kind);
+}
+
+#[test]
+fn bench_three_drives_its_crawlers_and_puts_a_track_back() {
+    let mut lab = Lab::new();
+    assert!(lab.act(Act::Bench(3)));
+    for _ in 0..2 {
+        lab.build();
+        // Drawn before its first frame, then moved.
+        let drawn = props::props(&lab.rig);
+        lab.frame();
+        assert!(lab.rig.views().iter().all(|v| v.soil.is_some()) && lab.rig.round().len() == 2);
+        assert_eq!(props::props(&lab.rig).len(), drawn.len());
+        // Its hull; each wheel's shoes, roller and bar; on either track an idler and three spans of six pieces.
+        let Rig::Crawl(rig) = &lab.rig else { unreachable!() };
+        assert_eq!(drawn.len(), 1 + 3 * rig.reading().loads.len() + 2 * (1 + 18));
+        assert_eq!([Act::Puncture, Act::Wear, Act::Ground, Act::Sweep].map(|a| lab.act(a)), [false, false, true, true]);
+        assert!(lab.act(Act::Next));
+    }
 }
 
 #[test]

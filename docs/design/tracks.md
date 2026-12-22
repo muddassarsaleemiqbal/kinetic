@@ -204,9 +204,17 @@ row is static friction by itself and a parked machine holds on 30° (TR-06).
   loam: sinkage within 3.5 % of Wong's uniform-pressure `z₀`, compaction within 1.4 % of the rut's.
 - **On the terrain's slope (decisions §358):** where Das gives the soil's elasticity a station stands on its elastic
   punch under the yield, Bekker's pressure read at the whole depth it reached, and the rut it leaves is what yielded;
-  the ground's heights, ruts and memory lie along the slope. TR-06 on 30° of the terrain's loam: drift under 0.01 µm
-  in the minute, the shoes and the compaction row holding `W sin θ` within 0.01 %. TR-01: sinkage +2.3 %, compaction
+  the ground's heights, ruts and memory lie along the slope. TR-06 on 30° of the terrain's loam: drift under 0.05 µm
+  in the minute, the shoes and the compaction row holding `W sin θ` within 0.6 %, its rear sunk 9 mm deeper than its
+  front (§537). TR-01: sinkage +2.3 %, compaction
   that of the rut left.
+- **Across a slope and on end (decisions §537):** the ground ahead is charged for each point across the shoes to the
+  shoes' own plane there, not to one height for all of them; a track tipped past 45° stands on its edge, pushed back
+  along the ground's normal. A crawler's belly is steel plates between its tracks (`Shoe::pan`), which carry it once
+  its tracks have sunk that far.
+- **De-tracking (decisions §537):** `Guides` holds each end of a track on its flange at the chain's settled tension.
+  TR-05 on 25° of firm clay: a 20 t excavator set to 45 mm of sag turns a quarter turn down it, its tracks on; bled, it
+  throws the outer one off its idler.
 
 - **Grouser traction enhancement (Bekker 1956; Wong 2008, eqs. 2.41–2.44):**
   On deformable soil, each grouser of height `h_g` (`0.025–0.075 m` for single/double/triple steel grousers, `0` for flat

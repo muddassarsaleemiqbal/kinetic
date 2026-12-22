@@ -3,6 +3,7 @@
 //! toward the speed its operator asks; the machine steers by skidding, the inner track slower. And the hull set down
 //! on the ground's map, its stations just clear of it.
 
+use kn_couple_terrain::Shoe;
 use kn_couple_traction::{Gear, GroundTrack, Run, Track};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
@@ -54,6 +55,12 @@ impl Spec {
 /// The steps a machine is set down over: 1 s at 240 Hz.
 const LOWER: u32 = 240;
 
+/// The belly's plates: no longer than this along the hull, m, and two across it, numbered from here in the terrain's
+/// commits; each asks the ground only while it hangs less than this over it, m.
+const PAN: f64 = 1.7;
+const PAN_ID: u32 = 1_000_000;
+const NEAR: f64 = 0.15;
+
 /// Two tracks under a hull, and their sprockets' hinges.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Undercarriage {
@@ -61,8 +68,9 @@ pub struct Undercarriage {
     /// Left (−z) then right.
     tracks: Vec<GroundTrack>,
     hubs: Vec<JointId>,
-    /// The hull, and its stations' bottoms in its frame.
+    /// The hull, its belly between the tracks, and its stations' bottoms in its frame.
     hull: BodyId,
+    belly: Vec<Shoe>,
     feet: Vec<DVec3>,
     /// The hand that sets the machine down (its lift, then its holds against pitch and roll), the machine's weight,
     /// N, and the steps it has let go over.
@@ -109,7 +117,8 @@ impl Undercarriage {
         let tip = weight * spec.run;
         let hand =
             [row(DVec3::Y, DVec3::ZERO, weight)?, row(DVec3::ZERO, DVec3::X, tip)?, row(DVec3::ZERO, DVec3::Z, tip)?];
-        Some(Self { spec, tracks, hubs, hull, feet, hand: Some(hand), weight, lowered: 0 })
+        let belly = belly(world, (hull, id), &spec)?;
+        Some(Self { spec, tracks, hubs, hull, belly, feet, hand: Some(hand), weight, lowered: 0 })
     }
 
     /// Sets each sprocket's motor toward the hull's `speed` along its heading, m/s, and its `yaw` rate, rad/s.
@@ -123,6 +132,22 @@ impl Undercarriage {
                 damping: NewtonMeterSecondsPerRadian::new(self.spec.motor),
             };
             world.set_joint_drive(*hub, drive);
+        }
+    }
+
+    /// The tracks, left (−z) then right.
+    #[must_use]
+    pub fn tracks(&self) -> &[GroundTrack] {
+        &self.tracks
+    }
+
+    /// Track `side`'s sprocket let go by its motor and held by `torque`: a track off its wheels, wedged under its
+    /// rollers.
+    pub fn wedge(&mut self, world: &mut World, side: usize, torque: NewtonMeters) {
+        if let (Some(hub), Some(track)) = (self.hubs.get(side), self.tracks.get_mut(side)) {
+            let none = NewtonMeterSecondsPerRadian::new(0.0);
+            world.set_joint_drive(*hub, Drive::Torque { torque: NewtonMeters::new(0.0), damping: none });
+            track.track_mut().set_brake(torque);
         }
     }
 
@@ -146,6 +171,10 @@ impl Undercarriage {
         for t in &mut self.tracks {
             let _ = t.prepare(world, ground);
         }
+        let Some(pose) = world.pose(self.hull) else { return };
+        for pan in &mut self.belly {
+            let _ = if near(ground, pose, pan) { pan.prepare(world, ground) } else { pan.lift(world) };
+        }
     }
 
     /// Phase 3: the tracks' step finished, and their ruts as the terrain's commits.
@@ -153,6 +182,9 @@ impl Undercarriage {
         for t in &mut self.tracks {
             t.finish(world);
             out.extend(t.commits(world, ground));
+        }
+        for pan in &mut self.belly {
+            out.extend(pan.commits(world, ground));
         }
     }
 
@@ -181,6 +213,12 @@ impl Undercarriage {
         &self.feet
     }
 
+    /// The ground's push up on its belly over the last step, N: nothing until the tracks are in the ground up to it.
+    #[must_use]
+    pub fn belly(&self, world: &World) -> f64 {
+        self.belly.iter().filter_map(|pan| pan.force(world)).map(|n| n.value()).sum()
+    }
+
     /// Whether the hand has let go.
     #[must_use]
     pub const fn down(&self) -> bool {
@@ -194,6 +232,33 @@ impl Undercarriage {
         let n = f64::from(u32::try_from(sunk.len()).unwrap_or(1).max(1));
         sunk.iter().sum::<f64>() / n
     }
+}
+
+/// The belly of machine `id` under `hull`: steel plates between the tracks, as long as the hull. They carry nothing until
+/// the tracks are in the ground up to them; then they sink on the soil's own curve, and a machine whose tracks sink no
+/// further than its belly hangs on it, bogged.
+fn belly(world: &mut World, (hull, id): (BodyId, u32), spec: &Spec) -> Option<Vec<Shoe>> {
+    let Shape::Box { half_extents: half } = world.shape(hull)? else { return None };
+    let wide = half.z.min(spec.gauge - 0.5 * spec.plate.width.value());
+    let along = (1..=16u32).find(|&n| f64::from(n) * PAN >= 2.0 * half.x).unwrap_or(16);
+    let long = 2.0 * half.x / f64::from(along);
+    let mut out = Vec::new();
+    for (k, i) in (0..along).flat_map(|i| [(2 * i, i), (2 * i + 1, i)]) {
+        let z = if k % 2 == 0 { -0.5 * wide } else { 0.5 * wide };
+        let local = DVec3::new((f64::from(i) + 0.5) * long - half.x, -half.y, z);
+        let number = PAN_ID + id * 100 + k;
+        out.push(Shoe::pan(world, (hull, number), local, [long, wide].map(Meters::new)).ok()?);
+    }
+    Some(out)
+}
+
+/// Whether `pan`, under a hull at `pose`, hangs within [`NEAR`] of the ground at its middle or a corner.
+fn near(ground: &Ground, pose: Pose, pan: &Shoe) -> bool {
+    let (at, [long, wide]) = (pan.local(), pan.size().map(|s| 0.5 * s.value()));
+    [(0.0, 0.0), (-long, -wide), (-long, wide), (long, -wide), (long, wide)].iter().any(|&(x, z)| {
+        let p = pose.transform_point(at + DVec3::new(x, 0.0, z));
+        ground.surface(CellPos::under(Meters::new(p.x), Meters::new(p.z))) > p.y - NEAR
+    })
 }
 
 /// A body of `mass` and `size` with `inertia` about its centre at `pose`, in collision group `group`.

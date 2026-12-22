@@ -152,11 +152,11 @@ fn slope(angle: f64) -> MacroMap {
 }
 
 /// TR-06 on the terrain (`tracks.md` §8): the braked 20 t crawler parked on 30° of the soil table's sandy loam, a
-/// brittle soil, standing on the terrain's own ground. A hand under its frame takes its weight and lets go by a half
-/// cosine over 10 s, so its stations sink to their depth and the slope's pull comes onto its shoes slowly, as a machine
+/// brittle soil, standing on the terrain's own ground. A hand under its frame holds it level with the slope, takes
+/// its weight and lets go by a half cosine over 10 s, so its stations sink to their depth and the slope's pull comes onto its shoes slowly, as a machine
 /// driven there and stopped would have pressed and sheared its soil; it settles for 20 s, then holds for 60 s,
-/// drifting under 0.5 mm in all, its shoes carrying the slope's pull `W sin θ` (within 1 %, the rest the compaction
-/// row's static share).
+/// drifting under 0.5 mm in all, its shoes and the compaction row carrying the slope's pull `W sin θ` (within 1 %, the
+/// rest their faces' third of a degree to the slope, its rear sunk deeper than its front).
 #[test]
 #[expect(clippy::as_conversions, reason = "test arithmetic: whole counts of steps from seconds")]
 fn tr06_braked_crawler_holds_on_30_degrees_of_the_terrains_loam_for_a_minute() {
@@ -173,12 +173,15 @@ fn tr06_braked_crawler_holds_on_30_degrees_of_the_terrains_loam_for_a_minute() {
     let weight = MASS * c.world.settings().gravity.length();
     let up = RowSide::Body { body: c.frame, force: DVec3::Y, point: c.at(), moment: DVec3::ZERO };
     let hand = c.world.add_external_row(&[up], ExternalKind::Bounded { cap: weight, slope: 0.0, rate: 0.0 }).unwrap();
+    let tilt = RowSide::Body { body: c.frame, force: DVec3::ZERO, point: c.at(), moment: DVec3::Z };
+    let held = |cap: f64| ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 };
+    let tilt = c.world.add_external_row(&[tilt], held(weight * RUN)).unwrap();
     for k in 0..ease {
         let cap = weight * (0.5 + 0.5 * libm::cos(core::f64::consts::PI * f64::from(k) / f64::from(ease)));
-        assert!(c.world.set_external_row(hand, ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 }));
+        assert!(c.world.set_external_row(hand, held(cap)) && c.world.set_external_row(tilt, held(cap * RUN)));
         step(&mut c, &mut tracks, &mut terrain);
     }
-    assert!(c.world.remove_external_row(hand));
+    assert!(c.world.remove_external_row(hand) && c.world.remove_external_row(tilt));
     for _ in 0..settle {
         step(&mut c, &mut tracks, &mut terrain);
     }
@@ -191,7 +194,7 @@ fn tr06_braked_crawler_holds_on_30_degrees_of_the_terrains_loam_for_a_minute() {
     let shoes: f64 = tracks.iter().flat_map(|t| t.track().forces()).map(|f| f[0].value()).sum();
     let ahead: f64 = tracks.iter().map(|t| t.compaction(&c.world).unwrap().value()).sum();
     eprintln!("shoes {shoes:.0} N, compaction {ahead:.0} N along the level");
-    let held = shoes.abs() + ahead.abs() * libm::cos(angle);
+    let held = shoes + ahead * libm::cos(angle);
     let sunk: Vec<f64> = tracks.iter().flat_map(|t| t.sinkage()).map(|z| z.value() * 1e3).collect();
     eprintln!("drift {:.5} mm; held {held:.0} N of {pull:.0} N; sinkage {sunk:.2?} mm", drift * 1e3);
     assert!(drift < 0.5e-3, "drift {drift}");
@@ -235,4 +238,28 @@ fn a_station_half_over_a_pit_stands_on_the_ground_beside_it() {
     let others = loads[1..6].iter().sum::<f64>() / 5.0;
     eprintln!("front station {:.0} N; the middle five {others:.0} N each; loads {loads:.0?}", loads[6]);
     assert!(loads[6] > 0.25 * others, "the station over the pit carries {} N against {others} N", loads[6]);
+}
+
+/// A machine standing on end in soft ground presses it no deeper than its lowest station stands: a shoe's rut laid
+/// along a face 80° off level fell 0.7 m a cell and ran down to the bedrock 5 m under it, whose stiffness then
+/// threw the machine out (`docs/decisions.md` §537).
+#[test]
+fn a_track_on_end_presses_the_ground_no_deeper_than_it_stands() {
+    let mut c = crawler(Radians::new(80f64.to_radians()));
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&LOAM)));
+    let mut tracks: Vec<GroundTrack> =
+        c.tracks.drain(..).zip(1..).map(|(t, id)| GroundTrack::new(&mut c.world, t, id).unwrap()).collect();
+    let mut lowest = f64::INFINITY;
+    for _ in 0..60 {
+        let pose = c.world.pose(c.frame).unwrap();
+        let bottoms = tracks.iter().flat_map(|t| t.track().stations.iter().map(|s| pose.transform_point(s.local).y));
+        lowest = bottoms.fold(lowest, f64::min);
+        step(&mut c, &mut tracks, &mut terrain);
+    }
+    let cells = (-24..=24).flat_map(|x| (-24..=24).map(move |z| CellPos::new(x, z)));
+    let deepest = cells.map(|cell| terrain.world().surface(cell)).fold(f64::INFINITY, f64::min);
+    let speed = c.world.velocity(c.frame).unwrap().0.length();
+    eprintln!("the ground stands down to {deepest:.3} m, the lowest station to {lowest:.3} m; {speed:.2} m/s");
+    assert!(lowest < -0.5 && deepest > lowest - 0.05, "{deepest} against {lowest}");
+    assert!(speed < 3.0, "{speed} m/s");
 }

@@ -336,7 +336,7 @@ fn ground_in_layers_is_pressed_layer_by_layer() {
     let ahead = (DVec3::new(0.4375, 0.0, 0.4375), DVec3::Z);
     let resist = |t: &Terrain| {
         let onto = ground_ahead(t.world(), ahead, Meters::new(0.1));
-        (onto, compaction_ahead(t.world(), &onto, width, Meters::new(-0.2)).value())
+        (onto, compaction_ahead(t.world(), &onto, width, |_, _| Meters::new(-0.2)).value())
     };
     close(resist(&terrain).1, work(snow, 0.15) + work(loam, 0.05), 1e-9);
     // Pressed there, the cell remembers it: its datum is the snow's surface still, and pressing it as deep again is no
@@ -400,7 +400,7 @@ fn soil_that_springs_back_costs_its_loading_loop() {
     let (cell, ahead) = (CellPos::new(3, 3), (DVec3::new(0.4375, 0.0, 0.4375), DVec3::Z));
     let drag = |t: &Terrain, rut: f64, soil: Springing| {
         let onto = ground_ahead(t.world(), ahead, width);
-        compaction_springing(t.world(), &onto, (width, Meters::new(-rut)), soil).value()
+        compaction_springing(t.world(), &onto, (width, |_, _| Meters::new(-rut)), soil).value()
     };
     let mut terrain = Terrain::new(loam());
     // The loop, walked: the soil is pressed a micrometre at a time against the lower of its line and the curve.
@@ -416,7 +416,7 @@ fn soil_that_springs_back_costs_its_loading_loop() {
     // Between the work to the rut and to the depth it was pressed to.
     let bekker = |to: f64| {
         let onto = ground_ahead(terrain.world(), ahead, width);
-        compaction_ahead(terrain.world(), &onto, width, Meters::new(-to)).value()
+        compaction_ahead(terrain.world(), &onto, width, |_, _| Meters::new(-to)).value()
     };
     assert!(bekker(0.01) < whole && whole < bekker(z), "{whole} N outside {} to {}", bekker(0.01), bekker(z));
     close(drag(&terrain, 0.01, Springing { give: 1e-14, ..soil }), bekker(0.01), 1e-3);

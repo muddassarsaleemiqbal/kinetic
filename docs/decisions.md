@@ -20702,3 +20702,46 @@ falling 3.0 % where it fell 3.5 %. A step costs nothing more unless a loop joint
 
 **A slipping hinge in a loop** (§533's mean rate) gives way to the loop and to a stop: they say where it stands already.
 Asked for its mean travel too, scene A's loops stood 1.2 mm open as its steering met its stop.
+
+## 537. Crawlers on a hillside, on end and on their bellies, and what keeps a track on (plan 1.14, bench 3) (2026-12-22)
+
+**Context.** The traction lab's third bench drives C2's 20 t excavator and 40 t bulldozer on loam, wet clay and across a
+25° clay slope. It showed two faults and a gap. Across the slope neither machine moved at all: 165 kN of thrust and no
+speed, and it slid down instead. On wet clay the bulldozer, at 100 kPa on its tracks, sank past its belly, which touched
+nothing, stood on end in its rut and was thrown out at 100 m/s. And nothing held a track on its wheels or let one come
+off.
+
+**Decision.**
+
+- **`compaction_ahead` takes the contact's bottom per cell.** It took one height for the four points across the shoes.
+  On a 25° cross slope a 0.6 m shoe's uphill edge meets ground 14 cm over its middle, and the track paid Bekker's work
+  to dig that away at every station. The track, the tyre and the shoe now give their own plane's height over each
+  point's cell. Level ground is as it was.
+- **Ground a station's face has just cleared bears a falling share.** With that false drag gone, a crawler parked on 30°
+  of loam crept 24 mm a minute: half a station's points came and went as its face passed them by 40 µm, its yield with
+  them, and the jump kept it rocking at 12 Hz and walked it downhill on the shoes' bristles. On elastic soil a point's
+  share now falls to nothing over the soil's own press at its yield, which is as near as a rut's height is known.
+- **A track steeper than 45° stands on its edge.** Its stations laid their ruts along their face; at 85° that face falls
+  more than a metre from one ground cell to the next, the rut's cells ran down to the bedrock, and its stiffness, a
+  metre overlapped, threw the machine. Past 45°, where a face falls over a cell's width a cell, a height field cannot
+  hold the face: the ground's own normal gives the push (Johnson, *Contact Mechanics*, 1985: an edge has no tangent
+  plane) and only the shoes' plan area bears.
+- **A belly.** `Shoe::pan` is a flat steel shoe a machine drags: Bekker's support and rut as any shoe's, held along and
+  across by the soil's friction and adhesion on steel (`SoilParams::steel_friction`, `adhesion`) rather than its own
+  strength. `Undercarriage` lays plates under the hull between the tracks, asked for only within 15 cm of the ground. A
+  rigid `Rest` was tried first: it stood on the berms' loose crests and rang to 2 MN.
+- **`Guides`** (`track_rows/guides.rs`): each end's outer three shoes push the chain across against Nadal's limit at the
+  load the chain's runs press it on its wheel with, the tension settled from the grease (`kn_track::running`), and it
+  climbs as far as that end slides. Over the flange the track is off and drags wedged under its rollers until it is
+  refitted.
+
+**Effect.** The crawler parked on 30° (TR-06) drifts 0.01 µm in its minute. Along the slope both machines hold 0.600 m/s
+and their height within 2 mm in 1.8 m. The bulldozer sinks 0.39 m into the clay, rests 23 kN on its belly and drags
+itself on at 0.59 m/s. TR-03 on loam: the excavator's and the bulldozer's turning moments are 0.89 and 0.92 of `μ_t W L
+/ 4` at their end shoes' friction, the shoes by the middle having sheared less. TR-05: the excavator set to 45 mm of sag
+turns a quarter turn down the slope with its tracks on; with the outer adjuster bled that track is off its idler 0.7 s
+into the turn. The bulldozer throws its outer track in that turn even when set: 25° of firm clay holds its shoes harder
+than its flange holds its chain. On loam at 25° both slide: once sheared it holds 0.55 of the load, the slope asks 0.47
+across, and the drive takes the rest. In the lab it is key `3`: the machine, its ground and its move by `Tab`, `G` and
+`T`, its grease by `P` and `L`; shoes and a bar over each road wheel coloured by its load, the top run hanging by its
+sag, a thrown track red beside its idler.
