@@ -11,6 +11,8 @@ use kn_terrain_world::{GRAVITY, World as Ground};
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Radians};
 
+use super::air::Air;
+use super::drive::Halt;
 use crate::Hasher;
 use crate::save::part;
 use crate::terrain::Machine;
@@ -25,7 +27,7 @@ const REAR: (f64, DVec3) = (6_000.0 + LOAD, DVec3::new(5.6, 1.5, 2.6));
 const LOAD: f64 = 22_000.0;
 const YOKE: (f64, DVec3) = (300.0, DVec3::new(0.4, 0.8, 0.8));
 const BEAM: (f64, DVec3) = (350.0, DVec3::new(1.9, 0.3, 0.2));
-const WHEEL: f64 = 750.0;
+pub(super) const WHEEL: f64 = 750.0;
 const ARM: (f64, DVec3) = (200.0, DVec3::new(ARM_LENGTH, 0.2, 0.2));
 /// The front axle's suspension: each wheel at the end of a leading arm, 1 m from its pivot, on a strut of 1.6 Hz at two
 /// fifths of critical damping (Gillespie, *Fundamentals of Vehicle Dynamics*, 1992, ch. 5, has road vehicles at 1 to 1.5
@@ -98,6 +100,12 @@ pub(crate) struct Hauler {
     pub(super) time: f64,
     /// What its driver's foot asks of the engine beside the miss in its speed, N at the wheels.
     pub(super) throttle: f64,
+    /// Where on its lane it stops next to be loaded, if it does, m, and what its driver is doing about it.
+    pub(super) stop: Option<f64>,
+    pub(super) halt: Halt,
+    /// Its brakes' air; its state is saved apart.
+    #[serde(skip)]
+    pub(super) air: Option<Air>,
 }
 
 /// The parts being joined.
@@ -207,7 +215,16 @@ impl Hauler {
             s,
             time: 0.0,
             throttle: 0.0,
+            stop: None,
+            halt: Halt::Rolling,
+            air: Some(Air::new()?),
         })
+    }
+
+    /// The same hauler, stopping `place` metres round its lane every time it comes there.
+    pub(crate) fn stopping_at(mut self, place: f64) -> Self {
+        self.stop = Some(self.s + (place - self.s).rem_euclid(self.lane.length()));
+        self
     }
 
     /// Its front frame.
@@ -259,11 +276,17 @@ impl Machine for Hauler {
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
-        part::write(self, "a hauler")
+        let air = self.air.as_ref().map(Air::save).transpose()?;
+        part::write(&(self, air), "a hauler")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        *self = part::read(bytes, "a hauler")?;
+        let (hauler, kept): (Self, Option<Vec<u8>>) = part::read(bytes, "a hauler")?;
+        let mut air = self.air.take();
+        if let Some((air, kept)) = air.as_mut().zip(kept) {
+            air.load(&kept)?;
+        }
+        *self = Self { air, ..hauler };
         Ok(())
     }
 
@@ -271,6 +294,9 @@ impl Machine for Hauler {
         h.f64(self.s);
         h.f64(self.time);
         h.f64(self.throttle);
+        for bar in self.air.iter().flat_map(Air::tanks) {
+            h.f64(bar);
+        }
     }
 
     fn place(&self, world: &World) -> Option<(Meters, Meters)> {

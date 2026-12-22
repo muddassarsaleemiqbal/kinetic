@@ -66,7 +66,7 @@ impl Diaphragm {
     }
 
     /// What it pushes the slack adjuster with at stroke `x`, N.
-    fn push(&self, x: f64) -> f64 {
+    pub(super) fn push(&self, x: f64) -> f64 {
         self.foundation * kn_math::det::max(x - self.clearance.value(), 0.0)
     }
 }

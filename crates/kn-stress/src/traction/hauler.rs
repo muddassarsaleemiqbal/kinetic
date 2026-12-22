@@ -6,9 +6,13 @@
 //! wheels: two cylinders fold it at the joint, and it follows its road by pure pursuit. Open differentials give all six
 //! wheels the same torque. Its tyres are 23.5R25s on the terrain's ground (`kn_couple_traction::GroundTyre`).
 //!
+//! Every wheel has a drum brake worked by compressed air, two service circuits and a parking one (`air.rs`). It stops to be
+//! loaded where its site says, parks on its spring brakes, and goes on.
+//!
 //! Its bed carries its load as a part of the rear frame: a crew's excavator filling a truck and the truck tipping are
 //! scene T6's (`crate::terrain::hauler`), on rigid wheels.
 
+mod air;
 mod build;
 mod drive;
 

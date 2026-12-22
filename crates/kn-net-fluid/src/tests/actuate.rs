@@ -13,10 +13,10 @@ use crate::{
     Valve, Walls, mixing_ratio, saturation,
 };
 
-const AMBIENT: Kelvin = Kelvin::STANDARD_AMBIENT;
-const DT: f64 = 1.0 / 240.0;
+pub(super) const AMBIENT: Kelvin = Kelvin::STANDARD_AMBIENT;
+pub(super) const DT: f64 = 1.0 / 240.0;
 
-fn sonic(c: f64) -> CubicMetersPerSecondPascal {
+pub(super) fn sonic(c: f64) -> CubicMetersPerSecondPascal {
     CubicMetersPerSecondPascal::new(c)
 }
 
@@ -24,13 +24,13 @@ fn ctx() -> Ctx {
     Ctx { dt: Seconds::new(DT), omega: RadiansPerSecond::ZERO }
 }
 
-fn charged(node: Node, litres: f64, bar: f64) -> Receiver {
+pub(super) fn charged(node: Node, litres: f64, bar: f64) -> Receiver {
     Receiver::new(node, CubicMeters::new(litres * 1e-3), AIR, Walls::Isothermal, AMBIENT)
         .charged(Pascals::from_bar(bar))
 }
 
 /// Steps `net` for `seconds`, every step converged.
-fn run(net: &mut Network<f64>, seconds: f64) {
+pub(super) fn run(net: &mut Network<f64>, seconds: f64) {
     let mut left = (seconds / DT).round();
     while left > 0.0 {
         assert!(net.step(Seconds::new(DT)).unwrap().converged);
@@ -39,7 +39,7 @@ fn run(net: &mut Network<f64>, seconds: f64) {
 }
 
 /// Every slope an element gives Newton's method is its flows' own, against a central difference, to 1e-6 of the largest.
-fn slopes_hold<const N: usize>(name: &str, element: &impl Element<f64>, points: &[[f64; N]]) {
+pub(super) fn slopes_hold<const N: usize>(name: &str, element: &impl Element<f64>, points: &[[f64; N]]) {
     let eval = |v: &[f64; N]| {
         let (mut flows, mut jac) = (vec![0.0; N], vec![0.0; N * N]);
         element.eval(&ctx(), v, &mut flows, &mut jac);

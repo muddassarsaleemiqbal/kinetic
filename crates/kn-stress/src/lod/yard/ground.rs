@@ -26,6 +26,8 @@ const LEVELLING: f64 = 120.0;
 /// The haul road's loop: its middle line, its straights' ends, its half circles' radius, and its haulers a site.
 const ROAD: Lane = Lane { z: 320.0, ends: [40.0, 460.0], radius: 20.0 };
 const HAULERS: u32 = 15;
+/// Where along the road each stops to be loaded, m: 66 m behind one another, each has gone on before the next comes.
+const LOADING: f64 = 210.0;
 /// The rock floor about it, m along z either side of its middle.
 const FLOOR: f64 = 28.0;
 /// The numbers the machines' tools, tracks, tyres and collision groups go by, each kind's its own (a crawler's tracks
@@ -102,7 +104,7 @@ impl Ground {
         for k in 0..size.haulers {
             let road = Lane { z: ROAD.z + SITE * f64::from(k / HAULERS), ..ROAD };
             let s = road.length() * f64::from(k % HAULERS) / f64::from(HAULERS);
-            let hauler = Hauler::new(world, HAULER + k, (road, s), SPEED)?;
+            let hauler = Hauler::new(world, HAULER + k, (road, s), SPEED)?.stopping_at(LOADING);
             bodies.push(hauler.front());
             machines.push(Box::new(hauler));
         }

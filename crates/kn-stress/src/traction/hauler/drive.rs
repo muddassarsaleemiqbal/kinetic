@@ -1,5 +1,5 @@
-//! The hauler's driver: its place along its road, its fold by pure pursuit through the steering cylinders, and one
-//! torque to all six wheels.
+//! The hauler's driver: its place along its road, its fold by pure pursuit through the steering cylinders, one torque to
+//! all six wheels, and its stops.
 
 use kn_math::DVec3;
 use kn_physics::{Drive, ExternalKind, RowSide, World};
@@ -28,7 +28,56 @@ const FOOT: f64 = 0.25;
 /// Each wheel's drive line's fall with its rate, N·m·s/rad: the converter's slip and the hub reductions' oil.
 const SLIP: f64 = 1.5e3;
 
+/// How hard it is braked for a stop, m/s², how long it stands there, s, and the speed it is parked from, m/s.
+const EASE: f64 = 1.2;
+const STAY: f64 = 6.0;
+const STOPPED: f64 = 0.05;
+/// How long the driver's foot stays on the pedal once the hand brake is on, s.
+const HOLD: f64 = 1.0;
+/// The tank pressure under which its driver, warned, lifts off the engine and stops, bar: 49 CFR §571.121
+/// S5.1.5 has the warning on below 60 psi.
+const WARNED: f64 = 4.14;
+
+/// What its driver is about.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) enum Halt {
+    /// Driving on.
+    Rolling,
+    /// Braking to its stop.
+    Stopping,
+    /// Parked until this time, s.
+    Standing(f64),
+    /// Its brakes let off, waiting for the springs to be held back.
+    Leaving,
+}
+
 impl Hauler {
+    /// Follows its stops: how far down the pedal is, whether the hand brake is on, and whether the engine drives.
+    /// `v` is its speed, m/s.
+    fn follow(&mut self, v: f64) -> (f64, bool, bool) {
+        let Some(air) = &self.air else { return (0.0, false, true) };
+        let warned = air.tanks().into_iter().skip(1).any(|bar| bar < WARNED);
+        let left = self.stop.map_or(f64::INFINITY, |stop| stop - self.s);
+        let ease = |left: f64| v * v / (2.0 * left.max(0.1));
+        match self.halt {
+            Halt::Rolling if warned || ease(left) >= EASE => self.halt = Halt::Stopping,
+            Halt::Stopping if v < STOPPED => self.halt = Halt::Standing(self.time + STAY),
+            Halt::Standing(until) if self.time >= until && !warned => {
+                self.stop = self.stop.map(|s| s + self.lane.length());
+                self.halt = Halt::Leaving;
+            }
+            Halt::Leaving if air.torque() == 0.0 => (self.halt, self.throttle) = (Halt::Rolling, 0.0),
+            _ => {}
+        }
+        let radius = self.wheels.first().map_or(1.0, |w| w.radius);
+        let pedal = match self.halt {
+            Halt::Stopping => air.pedal_for(MASS * if warned { EASE } else { ease(left) } * radius),
+            Halt::Standing(until) if self.time < until - STAY + HOLD => air.pedal_for(MASS * EASE * radius),
+            _ => 0.0,
+        };
+        (pedal, matches!(self.halt, Halt::Standing(_)), self.halt == Halt::Rolling)
+    }
+
     /// Moves its place on its road on, lets the cranes go over its first [`LOWER`] seconds, folds it toward the road
     /// ahead and drives its wheels. False where its body is gone or the world refused a row.
     pub(super) fn drive(&mut self, world: &mut World) -> bool {
@@ -53,11 +102,15 @@ impl Hauler {
         let most = RIMPULL * MASS * GRAVITY;
         let slow = SPEED - v.dot(ahead);
         let wants = MASS * PULL * slow + self.throttle;
-        // His foot moves on toward what the road asks while the engine has it to give.
-        if wants.abs() < most {
+        let (pedal, parked, drives) = self.follow(v.dot(ahead));
+        if let Some(air) = &mut self.air {
+            ok &= air.step((pedal, parked), &mut self.tyres, h);
+        }
+        // The foot moves on toward what the road asks while the engine has it to give.
+        if drives && wants.abs() < most {
             self.throttle += MASS * FOOT * slow * h;
         }
-        let force = wants.clamp(-most, most);
+        let force = if drives { wants.clamp(-most, most) } else { 0.0 };
         for w in &self.wheels {
             let rolls = -v.dot(ahead) / w.radius;
             let torque = NewtonMeters::new(SLIP * rolls - force * w.radius / 6.0);

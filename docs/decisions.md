@@ -23001,3 +23001,34 @@ in the crank's own pin, to 1 %: by virtual work they are one torque. A loose bal
 at `5 / I`.
 
 **Left.** A bushing's stops and a worn pin's own stops. A pin's friction does not follow its load (`μ r N`), in a tree either.
+
+## 618. A truck's air system: spring brakes, protection valve, governor, dryer, and the site's haulers on it (§526's Left; plan 1.04, 1.41) (2026-12-22)
+
+**Context.** The gas domain had service chambers and the valves that make them quick (§526), and no vehicle used them. L3's haulers
+never stopped.
+
+**Decision.**
+
+- **`SpringBrake`** is a service chamber and a parking one on one pushrod. The rod stands where both, the return spring and the
+  drum balance; the spring's piston pushes it or stands off. Four straight pieces, so its stroke is found exactly, and both
+  chambers' volumes follow it. Pedal and springs add, as in a real one.
+- **`ProtectionValve`**: each circuit's overflow valve lifts on `r p₁ + (1 − r) p₂ > p_c`, one force balance that gives the
+  two pressures a maker quotes, `p_c` shut and `p_c / r` open into an empty circuit, and the filling order after a burst.
+- **`Governor`** loads and unloads the compressor between two pressures behind its own check valve.
+- **`Dryer`** is a column of twelve stages with a linear isotherm. One stage alone passed on two fifths of the water however it was
+  purged: a dryer works because the wet front moves up it and back.
+- **`SCam`** (`kn-couple-traction`) turns a chamber's push into its drum's torque from the shoes' moments. Both shoes lift alike, so the
+  friction's share of the push cancels between them and no self-gripping is left.
+- **The haulers have the whole system** (`hauler/air.rs`): two service circuits, a parking circuit, 24 and 30/30 chambers, 26 inch
+  drums. Each stops once a lap to be loaded, parks on its springs for six seconds and goes on. Their driver stops when a tank is
+  under the 60 psi the standard's warning comes on at.
+
+**Rejected:** hydraulic wet discs, as the newest haulers have: the air system is the part no vehicle had, and older ones and every
+road truck have it.
+
+**Effect.** A 30/30 parks at 33.8 mm and 6.6 kN and lets go at 3.8 bar, by hand. Of four charged circuits, one burst takes the two
+that can give air back to 6.3 bar and no lower; refilled, they stand at the 7.3 at which the burst one opens. A cartridge purged
+with half as much again as Skarstrom's rule asks leaves 0.3 % of the water, at half of it 52 %. A 43 t hauler stops within 2 cm of its mark;
+with its parking line burst its springs bring it from 5 m/s to rest by themselves and would hold it on a 20 % grade.
+
+**Left.** The compressor turns at one speed, not its engine's. The brakes' heat and fade, and a trailer's coupling. No dryer is on the haulers.

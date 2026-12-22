@@ -5,7 +5,8 @@ use kn_terrain::{Terrain, Weather};
 use kn_terrain_world::{MacroMap, Strata};
 
 use super::Hauler;
-use super::build::MASS;
+use super::build::{MASS, WHEEL};
+use super::drive::Halt;
 use crate::terrain::mud::Lane;
 use crate::terrain::{Machine, Works};
 
@@ -58,4 +59,88 @@ fn a_laden_hauler_folds_round_its_road() {
     assert!((1.0..1.2).contains(&(fold.abs().to_degrees() / kinematic)), "{} degrees", fold.to_degrees());
     assert!(most < 0.8, "{most} m off its road");
     assert_eq!(world.faults(), 0);
+}
+
+/// A laden hauler on a road of rock at 5 m/s, stopping `stop` metres round it.
+fn on_the_road(stop: Option<f64>) -> (World, Works, Hauler) {
+    let mut world = World::new(Settings::default());
+    let terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[])));
+    let lane = Lane { z: 0.0, ends: [0.0, 90.0], radius: 20.0 };
+    let hauler = Hauler::new(&mut world, 1, (lane, 8.0), super::drive::SPEED).unwrap();
+    let hauler = match stop {
+        Some(place) => hauler.stopping_at(place),
+        None => hauler,
+    };
+    (world, Works::new(terrain, Weather::default(), vec![]), hauler)
+}
+
+/// Steps it for `seconds`, `watch` seeing its speed after each step.
+fn go((world, works, hauler): &mut (World, Works, Hauler), seconds: f64, mut watch: impl FnMut(&Hauler, f64)) {
+    let mut left = (seconds * 240.0).round();
+    while left > 0.0 {
+        left -= 1.0;
+        hauler.prepare(world, works.terrain().world());
+        world.step();
+        let mut commits = Vec::new();
+        hauler.commits(world, works.terrain().world(), &mut commits);
+        let _ = works.terrain_mut().step(commits, &Weather::default(), world.settings().step);
+        let speed = world.velocity(hauler.front()).unwrap().0.length();
+        watch(hauler, speed);
+    }
+    assert_eq!(world.faults(), 0);
+}
+
+/// Told to stop at 40 m, it stands there within half a metre on its spring brakes, does not move while parked, and is
+/// back at its speed after.
+#[test]
+fn a_hauler_stops_parks_and_goes_on() {
+    let mut site = on_the_road(Some(40.0));
+    go(&mut site, 13.0, |_, _| {});
+    let (at, torque) = (site.2.s, site.2.air.as_ref().unwrap().torque());
+    assert!((at - 40.0).abs() < 0.5, "stands at {at} m");
+    // Four spring brakes of 6.6 kN each, the service air gone from both.
+    assert!((torque / 70_430.0 - 1.0).abs() < 0.02, "{torque} N·m");
+    go(&mut site, 1.0, |h, v| assert!(v < 5e-3 && (h.s - at).abs() < 1e-3, "{v} m/s at {} m", h.s));
+    go(&mut site, 12.0, |_, _| {});
+    let speed = site.0.velocity(site.2.front()).unwrap().0.length();
+    assert!((speed - 5.0).abs() < 0.2, "{speed} m/s");
+}
+
+/// Its parking line burst, its springs come on by themselves. With no foot on either pedal it loses the speed their torque
+/// takes off its mass and its wheels', and its tyres' rolling resistance, 1 to 3 % of its weight, and stands. Their hold at
+/// the road is over the 20 % grade 49 CFR §571.121 S5.6.2 asks a parked vehicle to stand on. One service circuit burst
+/// leaves the others their air, by the protection valve.
+#[test]
+fn a_hauler_that_loses_its_air_is_braked() {
+    let mut site = on_the_road(None);
+    go(&mut site, 4.0, |_, _| {});
+    site.2.air.as_mut().unwrap().burst(2);
+    while site.2.air.as_ref().unwrap().torque() == 0.0 {
+        go(&mut site, 1.0 / 240.0, |_, _| {});
+    }
+    // The driver's feet are off both pedals from the moment the springs bite.
+    site.2.halt = Halt::Leaving;
+    let radius = site.2.wheels[0].radius;
+    let hold = |h: &Hauler| h.air.as_ref().unwrap().torque() / radius;
+    // Its speed's fall, and what the springs take off it, while it slows from 3.5 to 1 m/s: its wheels turn with it.
+    let turning = MASS + 6.0 * WHEEL * 0.7 * 0.7;
+    let (mut fell, mut held, mut lasted, mut was) = (0.0, 0.0, 0.0, 5.0);
+    go(&mut site, 8.0, |h, v| {
+        if (1.0..3.5).contains(&v) {
+            fell += was - v;
+            held += hold(h) / turning / 240.0;
+            lasted += 1.0 / 240.0;
+        }
+        was = v;
+    });
+    let rolling = (fell - held) / lasted / 9.81;
+    assert!((0.01..0.03).contains(&rolling), "{fell} m/s lost, {held} to its brakes: {rolling} of its weight");
+    assert!(was < 5e-3, "{was} m/s");
+    let hold = hold(&site.2);
+    assert!(hold / (MASS * 9.81) > 0.196, "{hold} N");
+    let mut site = on_the_road(None);
+    site.2.air.as_mut().unwrap().burst(0);
+    go(&mut site, 12.0, |_, _| {});
+    let [_, front, rear, parking] = site.2.air.as_ref().unwrap().tanks();
+    assert!(front < 0.3 && rear > 5.5 && parking > 5.5, "{front}, {rear}, {parking} bar");
 }
