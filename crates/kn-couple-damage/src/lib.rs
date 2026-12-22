@@ -8,6 +8,7 @@
 //! - [`fatigue`]: a welded body's weld toes tired by the loads the world puts on it, its frame ringing under them.
 //! - [`pin`]: a pin worn loose in its bush by the load it carries and the way it turns, so that it knocks.
 //! - [`rod`]: a cylinder's rod buckling at the reach it is pushed at, and folding from there.
+//! - [`roller`]: a hinge's rolling bearing spending its life, dragging as it spalls and seizing at the end.
 //! - [`rust`]: a joint's member and a steel pipe losing wall to the air, until they break or burst.
 //! - [`seal`]: a cylinder's worn seals as the gaps its oil passes them by, so that a load it holds sinks.
 //! - [`fuse`]: a fuse in its holder as a workshop service insert ([`kn_fault`]).
@@ -19,6 +20,7 @@ pub mod judder;
 pub mod leak;
 pub mod pin;
 pub mod rod;
+pub mod roller;
 pub mod rust;
 pub mod seal;
 pub mod vapour;
@@ -30,6 +32,7 @@ pub use judder::DiscBrake;
 pub use leak::Leak;
 pub use pin::WornPin;
 pub use rod::RodColumn;
+pub use roller::WornBearing;
 pub use rust::{RustedMember, RustedPipe, thinned};
 pub use seal::WornSeals;
 pub use vapour::VapourLock;

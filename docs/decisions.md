@@ -23879,3 +23879,17 @@ Tests: `damage::wreck` (what each speed breaks and leaves; hot against warm; the
 
 Left: the under-bonnet's shelter, where oil lit at 404 °C in full-scale tests, is not modelled; the fire does not burn the engine's own
 hoses; the hoses' depths are the rig's, not placed parts', which is Phase 2's.
+
+## 569. A bearing that seizes, and the worn yard (`damage-wear-wear-faults.md` §2.4, `damage-wear.md` §8.2 bench 7) (2026-12-22)
+
+**Decision.** `kn_couple_damage::WornBearing` is a hinge's ball bearing: the hinge's load and rate spend its ISO 281 life each step, and
+its state is the hinge's own dry friction. Sound, `½ μ P d` with SKF's μ = 0.0015; from 80 % of its life, 1.5 to 3 times that; at the end the
+hinge is held by the torque its rings slip on their seats at, which the part gives, since the fit and not the bearing decides it. An axial
+load counts by ISO 281's Table 3 at its middle row (`f₀F_a / C₀` = 1.03).
+
+**To watch it:** the damage lab's bench 7, the worn yard: a sound part and a worn one side by side at the same work, two rams, two flywheels
+and two bars out over the coast. The worn ram's load sinks 0.9 m in 25 s; the worn wheel seizes at 1500 rpm after a quarter of a minute and
+stands 3.5 s later; the bare bar breaks in its fifth year. `Q` fits new parts, and all six hold.
+
+**Left.** The bearing's play and its heat into a network (the step returns the heat); roller bearings' exponent; a wheel that seizes on a
+driven axle in a vehicle scene.

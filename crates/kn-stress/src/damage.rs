@@ -13,7 +13,7 @@
 //!
 //! The damage lab's benches (`damage-wear.md` §8.2) stand here too:
 //! [`TestingMachine`], bench 1, [`CrashRig`], bench 2, [`FatigueRig`], bench 3, [`Workshop`], bench
-//! 4, and [`FireBay`], bench 5; [`Wreck`] is bench 2's second station, what comes after a crash, and [`FireYard`] bench 5's.
+//! 4, [`FireBay`], bench 5, and [`WornYard`], bench 7; [`Wreck`] is bench 2's second station, what comes after a crash, and [`FireYard`] bench 5's.
 
 mod bay;
 pub mod bench;
@@ -33,6 +33,7 @@ mod machine;
 mod pileup;
 mod supply;
 mod workshop;
+mod worn;
 mod wreck;
 mod yard;
 
@@ -53,5 +54,6 @@ pub use machine::{Gauge, Station, TestingMachine};
 pub use pileup::{PileUp, dw2};
 pub use supply::Supply;
 pub use workshop::{Instruments, Stand, Workshop};
+pub use worn::{Worn, WornYard};
 pub use wreck::{DRIVEN, Wreck, WreckReading};
 pub use yard::{FireYard, Part, YardPart, YardReading};

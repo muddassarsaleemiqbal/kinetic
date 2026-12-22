@@ -1,5 +1,5 @@
 //! The damage lab (`--lab damage`, `damage-wear.md` §8.2; plan 1.29): the damage-and-wear benches and monster scenes in
-//! the game, to watch them and to time them. Its six benches are picked with `1` to `6`.
+//! the game, to watch them and to time them. Its seven benches are picked with `1` to `7`.
 //!
 //! - **Bench 1, the testing machine** (`1`): `Tab` the next station, a cantilever bent past its plastic hinge and let
 //!   go, a column pressed until it buckles, a bolted lap joint slipping and shearing off, a fillet weld pulled apart, a
@@ -20,6 +20,9 @@
 //!   pile-up, DW3 the crane yard, DW4 the fleet, DW5 the fires, DW6 all at once); `[` and `]` halve and double its
 //!   scale, 1 to 8 times; `T` skips thirty days of calendar time for its wear and fatigue, `Y` a year; `H` runs the
 //!   scene's determinism check, its hash after two seconds on one thread and on ten (the frame waits for it).
+//! - **Bench 7, the worn yard** (`7`): three pairs side by side, a sound part and a worn one at the same work: two rams
+//!   holding two tonnes each, two flywheels running down on their bearings, two bars out over the coast; `T` skips a
+//!   year, `Q` fits new parts.
 //! - `R` builds the bench again. The camera flies as in the other labs.
 //! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
 //!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so
@@ -31,7 +34,8 @@
 //!   release, the room's oxygen, the hottest steel and the share of its strength it keeps, the welds broken and the
 //!   block's drop; on bench 6 the damage and wear crates' average and worst frame over the last 120 frames against the
 //!   scene's budget (`damage-wear.md` §5.2), green within it and red past it, the physics' and the networks' share,
-//!   what has happened in the scene and the last determinism check.
+//!   what has happened in the scene and the last determinism check; on bench 7 how far each ram stands out and its
+//!   pressure, each wheel's speed and its bearing's life, and each bar's side and the share of its strength in use.
 //! - **Drawing:** every body from the shape the solver collides and weighs, one mesh and one material per shape and
 //!   colour, shared, so Bevy draws each kind instanced; a body taken out of the world (a blasted or buckled column) is
 //!   hidden, and a dented one is drawn from its skin.

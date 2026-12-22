@@ -14,5 +14,6 @@ pub fn benches() -> Vec<Bench> {
     out.extend(Bench::stations("Digit4", round(Stand::Brakes, Stand::next).iter().map(|s| format!("4-{s:?}"))));
     out.extend(Bench::stations("Digit5", ["5-fire-bay", "5-fire-yard"].map(str::to_owned)));
     out.extend(Bench::stations("Digit6", round(FIRST, next).iter().map(|kind| format!("6-{kind:?}"))));
+    out.push(Bench::new("7-worn-yard", &["Digit7"]));
     out
 }

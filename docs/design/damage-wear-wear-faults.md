@@ -143,6 +143,9 @@ inspection, service-insert, and save ledger via read/write trait adapters:
        rumble/whine!
      - $D_{\text{brg}} \ge 1.0$ or thermal runaway ($T_{\text{brg}} > 180\,^\circ\text{C}$ when dry): **Seizure / cage
        collapse** — joint friction locks up in `kn-physics` (smokes/breaks shaft or locks wheel!).
+   **Built** (`docs/decisions.md` §569): `kn_couple_damage::WornBearing` spends a hinge's `Bearing` by its own load and
+   turning and gives the joint its friction (`World::set_joint_friction`): `½ μ P d` sound, 1.5 to 3 times that spalling, the
+   torque its rings slip on their seats at once seized. Its growing play and the 180 °C runaway are not built.
 2. **Plain bearings, pin bushes & ball joints (`bearing_plain`, `pin_joint`, `pin_lug`, `ball_joint`, `linear_guide`):**
    Archard sliding wear driven by real $P \cdot V$ contact load and sliding speed:
    ```text

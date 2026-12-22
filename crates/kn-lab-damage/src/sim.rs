@@ -9,7 +9,7 @@ use kn_physics::{Pose, World};
 use kn_shell::Cast;
 use kn_stress::damage::{
     CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Scene, Stand, Station,
-    TestingMachine, Workshop, Wreck, YEAR, YardPart, bench,
+    TestingMachine, Workshop, WornYard, Wreck, YEAR, YardPart, bench,
 };
 use kn_units::Seconds;
 
@@ -49,6 +49,8 @@ pub(crate) enum Rig {
     Yard(Box<FireYard>),
     /// Bench 6, a monster scene.
     Scene(Box<Scene>),
+    /// Bench 7, the worn yard.
+    Worn(Box<WornYard>),
 }
 
 impl Rig {
@@ -63,6 +65,7 @@ impl Rig {
             Self::Fire(bay) => bay.world(),
             Self::Yard(yard) => yard.world(),
             Self::Scene(scene) => scene.world(),
+            Self::Worn(yard) => yard.world(),
         }
     }
 
@@ -77,14 +80,18 @@ impl Rig {
 
     /// What its world does not show, as boxes: size, m, and place.
     pub(crate) fn parts(&self) -> Vec<(DVec3, Pose)> {
-        if let Self::Machine(machine) = self { machine.parts() } else { Vec::new() }
+        match self {
+            Self::Machine(machine) => machine.parts(),
+            Self::Worn(yard) => yard.parts(),
+            _ => Vec::new(),
+        }
     }
 }
 
 /// The lab's state.
 #[derive(Resource)]
 pub(crate) struct Lab {
-    /// The bench's number, 1 to 6.
+    /// The bench's number, 1 to 7.
     pub(crate) bench: u8,
     pub(crate) rig: Rig,
     /// Bench 1's station.
@@ -109,6 +116,8 @@ pub(crate) struct Lab {
     pub(crate) checked: Option<(DamageKind, u32, [Option<u64>; 2])>,
     /// Asked to build the bench again.
     rebuild: bool,
+    /// With new parts, on bench 7.
+    serviced: bool,
     /// Its bodies are drawn.
     pub(crate) drawn: bool,
 }
@@ -132,6 +141,7 @@ impl Lab {
             skipped: None,
             checked: None,
             rebuild: false,
+            serviced: false,
             drawn: false,
         }
     }
@@ -140,6 +150,11 @@ impl Lab {
 /// `kind` at `scale`; an empty scene for one not built.
 fn scene(kind: DamageKind, scale: u32) -> Scene {
     kind.scene(scale).unwrap_or_default()
+}
+
+/// The worn yard, with new parts where `serviced`.
+fn worn(serviced: bool) -> Rig {
+    WornYard::new(serviced).map_or_else(|| Rig::Scene(Box::default()), |yard| Rig::Worn(Box::new(yard)))
 }
 
 /// The sun, and a sky.
@@ -167,6 +182,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         (KeyCode::Digit4, 4),
         (KeyCode::Digit5, 5),
         (KeyCode::Digit6, 6),
+        (KeyCode::Digit7, 7),
     ] {
         if keys.just_pressed(key) && lab.bench != bench {
             lab.bench = bench;
@@ -214,6 +230,15 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
             }
         }
         Rig::Scene(_) => scene_keys(&keys, &mut lab),
+        Rig::Worn(yard) => {
+            if keys.just_pressed(KeyCode::KeyT) {
+                yard.skip_year();
+            }
+            if keys.just_pressed(KeyCode::KeyQ) {
+                lab.serviced = true;
+                lab.rebuild = true;
+            }
+        }
     }
 }
 
@@ -328,10 +353,12 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
         4 => Rig::Workshop(Box::new(Workshop::new(Stand::Brakes))),
         5 if lab.yard => Rig::Yard(Box::new(FireYard::new())),
         5 => Rig::Fire(Box::new(FireBay::new())),
+        7 => worn(lab.serviced),
         _ => Rig::Scene(Box::new(scene(lab.kind, lab.scale))),
     };
     lab.frames.clear();
     lab.skipped = None;
+    lab.serviced = false;
     lab.rebuild = false;
     lab.drawn = false;
 }
@@ -384,6 +411,11 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
         Rig::Fire(bay) => {
             let started = Instant::now();
             bay.frame();
+            DamageSplit { damage: 0.0, physics: started.elapsed().as_secs_f64() * 1e3, networks: 0.0 }
+        }
+        Rig::Worn(yard) => {
+            let started = Instant::now();
+            yard.frame();
             DamageSplit { damage: 0.0, physics: started.elapsed().as_secs_f64() * 1e3, networks: 0.0 }
         }
     };

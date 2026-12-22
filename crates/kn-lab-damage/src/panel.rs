@@ -8,7 +8,7 @@ use kn_fatigue::Stage;
 use kn_impact::Pane;
 use kn_stress::damage::{
     Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Instruments, Scene, TestingMachine, Workshop,
-    Wreck,
+    WornYard, Wreck,
 };
 use kn_structure::Bolted;
 
@@ -135,7 +135,7 @@ fn scene_lines(lab: &Lab, scene: &Scene) -> Vec<(String, Color)> {
         let text = format!("{} x{scale}: hash on 1 thread {one:x?}, on 10 {ten:x?}\n", kind.name());
         out.push((text, tone(same)));
     }
-    out.push(("1-5 benches  Tab scene  [ ] scale  R rebuild  T 30 days  Y year  H check  F3".to_owned(), PLAIN));
+    out.push(("1-7 benches  Tab scene  [ ] scale  R rebuild  T 30 days  Y year  H check  F3".to_owned(), PLAIN));
     out
 }
 
@@ -207,7 +207,7 @@ fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
     };
     let mut out = vec![(format!("Bench 1, testing machine; {title}\n"), PLAIN)];
     out.extend(lines.into_iter().map(|l| (l, PLAIN)));
-    out.push(("Tab station  R again  1-6 benches  F3 panel".to_owned(), PLAIN));
+    out.push(("Tab station  R again  1-7 benches  F3 panel".to_owned(), PLAIN));
     out
 }
 
@@ -232,7 +232,7 @@ fn crash_lines(lab: &Lab, rig: &CrashRig) -> Vec<(String, Color)> {
     }
     let [frame, _] = avg_worst(lab.frames.iter().map(|f| f.physics));
     out.push((format!("frame {frame:.3} ms\n"), PLAIN));
-    out.push(("Tab what comes after  [ ] speed  R again  1-6 benches  F3 panel".to_owned(), PLAIN));
+    out.push(("Tab what comes after  [ ] speed  R again  1-7 benches  F3 panel".to_owned(), PLAIN));
     out
 }
 
@@ -308,7 +308,7 @@ fn fatigue_lines(rig: &FatigueRig) -> Vec<(String, Color)> {
             PLAIN,
         ),
         (format!("galvanised plate's zinc left {:.0} um of 85\n", r.zinc), PLAIN),
-        ("T skip a year  R again  1-6 benches  F3 panel".to_owned(), PLAIN),
+        ("T skip a year  R again  1-7 benches  F3 panel".to_owned(), PLAIN),
     ]
 }
 
@@ -353,7 +353,7 @@ fn workshop_lines(bay: &Workshop) -> Vec<(String, Color)> {
     };
     let mut out = vec![(format!("Bench 4, workshop bay; {title}\n"), PLAIN)];
     out.extend(lines.into_iter().map(|l| (l, PLAIN)));
-    out.push(("Tab stand  Q quick service  R new parts  1-6 benches  F3 panel".to_owned(), PLAIN));
+    out.push(("Tab stand  Q quick service  R new parts  1-7 benches  F3 panel".to_owned(), PLAIN));
     out
 }
 
@@ -374,7 +374,7 @@ fn fire_lines(lab: &Lab, bay: &FireBay) -> Vec<(String, Color)> {
         (format!("hottest steel holding {:.0} C, keeps {:.0} % of its yield\n", r.steel, r.strength * 100.0), PLAIN),
         (format!("welds broken {}, block dropped {:.0} mm, hose split {}\n", r.broken, r.sag, r.leaking), PLAIN),
         (format!("frame {frame:.3} ms, worst {worst:.3} ms\n"), PLAIN),
-        ("Tab yard  L light  P powder (hold)  C CO2  F foam  R rebuild  1-6 benches  F3 panel".to_owned(), PLAIN),
+        ("Tab yard  L light  P powder (hold)  C CO2  F foam  R rebuild  1-7 benches  F3 panel".to_owned(), PLAIN),
     ]
 }
 
@@ -419,8 +419,32 @@ fn yard_lines(lab: &Lab, yard: &FireYard) -> Vec<(String, Color)> {
         ),
         (format!("a person 4 m upwind takes {:.1} kW/m2 (2.5 is pain, 10 burns in seconds)\n", r.person), PLAIN),
         (format!("frame {frame:.3} ms, worst {worst:.3} ms\n"), PLAIN),
-        ("Tab bay  L light  [ ] wind  Q leak  F foam  R rebuild  1-6 benches  F3 panel".to_owned(), PLAIN),
+        ("Tab bay  L light  [ ] wind  Q leak  F foam  R rebuild  1-7 benches  F3 panel".to_owned(), PLAIN),
     ]
+}
+
+/// Bench 7's lines.
+fn worn_lines(yard: &WornYard) -> Vec<(String, Color)> {
+    let r = yard.reading();
+    let wheel = |(speed, spent, seized): (f64, f64, bool)| {
+        let state =
+            if seized { "seized".to_owned() } else { format!("{:.1} % of its life left", (1.0 - spent) * 100.0) };
+        format!("{speed:.0} rpm, {state}")
+    };
+    let bar = |(side, used, broken): (f64, f64, bool)| {
+        if broken { "broken".to_owned() } else { format!("{side:.2} mm, {:.0} % of its strength in use", used * 100.0) }
+    };
+    let [rams, wheels, bars] =
+        [r.rams.map(|(out, bar)| format!("{out:.0} mm out at {bar:.1} bar")), r.wheels.map(wheel), r.bars.map(bar)];
+    let mut out =
+        vec![("Bench 7, the worn yard: of each pair the left one is sound, the right one worn\n".to_owned(), PLAIN)];
+    for (what, [sound, worn]) in [("rams", rams), ("flywheels", wheels), ("bars", bars)] {
+        out.push((format!("{what}: {sound}\n"), PLAIN));
+        out.push((format!("   worn: {worn}\n"), PLAIN));
+    }
+    out.push((format!("{} years on the coast\n", r.years), PLAIN));
+    out.push(("T skip a year  Q new parts  R again  1-7 benches  F3 panel".to_owned(), PLAIN));
+    out
 }
 
 /// The panel's lines.
@@ -434,6 +458,7 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
         Rig::Fire(bay) => fire_lines(lab, bay),
         Rig::Yard(yard) => yard_lines(lab, yard),
         Rig::Scene(scene) => scene_lines(lab, scene),
+        Rig::Worn(yard) => worn_lines(yard),
     }
 }
 
