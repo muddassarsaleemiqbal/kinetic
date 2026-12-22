@@ -397,7 +397,7 @@ impl Party {
             } else {
                 Activity::STANDING
             };
-            self.people.expose(*id, activity, around, around.temperature);
+            self.people.expose(*id, activity, around);
         }
         let standing = self.riders.iter().map(|(_, id)| *id).chain(self.climbers.iter().map(|(_, id)| *id));
         let seated = self.cabs.iter().map(|(_, id)| *id).chain(self.drivers.iter().map(|(_, id)| *id));
@@ -411,7 +411,7 @@ impl Party {
             .chain(seated.map(|id| (id, Activity::SEATED, within)))
             .collect();
         for (id, activity, around) in all {
-            self.people.expose(id, activity, around, around.temperature);
+            self.people.expose(id, activity, around);
         }
     }
 

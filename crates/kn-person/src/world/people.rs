@@ -34,7 +34,6 @@ struct Person {
     intent: Intent,
     activity: Activity,
     around: Surroundings,
-    wbgt: Kelvin,
     readout: Readout,
 }
 
@@ -68,7 +67,6 @@ impl PersonWorld {
             intent: Intent::default(),
             activity: Activity::STANDING,
             around: Surroundings::still_air(air),
-            wbgt: air,
             readout: physio.readout(),
         });
         PersonId(u32::try_from(self.people.len() - 1).unwrap_or(u32::MAX))
@@ -110,11 +108,10 @@ impl PersonWorld {
     }
 
     /// What a person did and where they are, as the coupling reads it from the body, the weather and the cab.
-    pub fn expose(&mut self, id: PersonId, activity: Activity, around: Surroundings, wbgt: Kelvin) {
+    pub fn expose(&mut self, id: PersonId, activity: Activity, around: Surroundings) {
         if let Some(p) = self.person_mut(id) {
             p.activity = activity;
             p.around = around;
-            p.wbgt = wbgt;
         }
     }
 
@@ -134,7 +131,7 @@ impl PersonWorld {
         }
         if self.step.is_multiple_of(STEPS_PER_SECOND) {
             for p in &mut self.people {
-                p.readout = p.physio.step(&p.activity, &p.around, p.wbgt, Seconds::new(1.0));
+                p.readout = p.physio.step(&p.activity, &p.around, Seconds::new(1.0));
             }
         }
     }

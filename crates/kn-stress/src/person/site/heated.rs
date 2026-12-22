@@ -107,7 +107,7 @@ mod tests {
                 ..Surroundings::still_air(celsius(COLD))
             };
             for _ in 0..600 {
-                body.step(&Activity::STANDING, &storm, storm.temperature, Seconds::new(1.0));
+                body.step(&Activity::STANDING, &storm, Seconds::new(1.0));
             }
             let mut skin = [body.body().skin().to_celsius(); 3];
             let mut cab = Heated::new();
@@ -117,7 +117,7 @@ mod tests {
                 for _ in 0..1_500 {
                     cab.second();
                     let around = cab.around();
-                    body.step(&Activity::SEATED, &around, around.temperature, Seconds::new(1.0));
+                    body.step(&Activity::SEATED, &around, Seconds::new(1.0));
                 }
                 *at = body.body().skin().to_celsius();
             }

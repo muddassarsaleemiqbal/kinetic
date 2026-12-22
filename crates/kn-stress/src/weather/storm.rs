@@ -8,8 +8,9 @@ use std::time::Instant;
 
 use kn_atmo::{Air, Cloud, SurfaceWeather};
 use kn_couple_weather::drift::{Blow, EVERY, drift};
-use kn_couple_weather::{Feed, Gusts, Lie, River, air_weather, cup_wind, ground_weather};
+use kn_couple_weather::{Feed, Gusts, Lie, River, air_weather, cup_wind, ground_weather, outdoors};
 use kn_math::DVec3;
+use kn_person::physio::thermal::Surroundings;
 use kn_physics::BodyId;
 use kn_units::{Meters, MetersPerSecond, Seconds};
 use kn_weather::{Burst, WeatherWorld};
@@ -20,7 +21,7 @@ use super::offshore::Offshore;
 use super::parked::{HOUR, Parked};
 use super::scenario::{real, whole};
 use super::town::Town;
-use super::yard::{STRETCH, Yard};
+use super::yard::{STRETCH, Yard, day};
 use crate::Hasher;
 use crate::terrain::Site;
 
@@ -324,6 +325,12 @@ impl Storm {
     #[must_use]
     pub const fn weather(&self) -> &WeatherWorld {
         &self.weather
+    }
+
+    /// What a person out at `at` on the map has stood in for the last minute, in the sun or `shaded` from it.
+    #[must_use]
+    pub fn outdoors(&self, at: (Meters, Meters), shaded: bool) -> Option<Surroundings> {
+        Some(outdoors(&day(&self.weather, at, (self.now(), Seconds::new(60.0)))?, shaded))
     }
 
     /// The terrain site, if it has one.

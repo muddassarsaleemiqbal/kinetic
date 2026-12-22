@@ -26810,3 +26810,13 @@ quiet. `Enter` pays the first's chain out until it brings up.
 **Rejected.** A chain of bodies: a hundred links at 240 Hz to find what a catenary gives, when a boat swings over ten seconds. The rope of `kn-rope` stays for what is hauled and wound.
 
 **Left.** The chain's drag in the water and its snatch as a sea lifts the bow, the windlass, rope rodes, drogues, and an anchor fouled by its own chain as she swings.
+
+## 766. Heat stress is read off what a person stands in, and the sun is most of it (`person-physiology-camera.md` §1.2; WBGT, ISO 7243) (2026-12-22)
+
+**Context.** A person's critical power was cut by a wet-bulb globe temperature that every caller gave as the air's own, so a dry 38 °C cut as much as a wet one, and the sun and the shade were the same.
+
+**Decision.** `Surroundings::wbgt` solves the index's two instruments, the globe and the wetted wick, by their own heat balances in the air, wind, damp and radiation the body is in (Liljegren and others 2008), and
+`Physio::step` asks for nothing beside those. `kn_couple_weather::outdoors` makes them of a day: half sky, half ground, scattered light, what the ground throws back, and the beam on 0.31 to 0.08 of an upright body by the sun's height
+(VDI 3787). A desert noon at 38 °C and 20 % is 65 °C all round in the sun and 54 where a post keeps the beam off. The weather lab's line for the map's centre gives both indices once heavy work feels them.
+
+**Left.** A person faints of nothing yet: the design's rule is that heat slows and never fells.

@@ -45,7 +45,7 @@ pub(crate) fn centre(storm: &Storm) -> String {
         "centre: {:.1} hPa, {:.1} °C{}, wind {:.1} m/s, {} {:.1} mm/h, cloud {:.0} %, sight {:.1} km, storm {:.0} J/kg",
         w.pressure.value() / 100.0,
         w.temperature.value() - 273.15,
-        felt(w.temperature, w.wind.speed()),
+        felt(w.temperature, w.wind.speed()) + &heat(storm, (east, north)),
         w.wind.speed().value(),
         falling(w.kind),
         w.rate.value() * 3_600.0,
@@ -63,6 +63,13 @@ fn felt(air: Kelvin, wind: MetersPerSecond) -> String {
     }
     let bites = frostbite(felt).map_or(String::new(), |t| format!(", freezing skin in {:.0} min", t.value() / 60.0));
     format!(" (feels {:.0} °C{bites})", felt.to_celsius())
+}
+
+/// The heat a person works in out there, as ISO 7243's index in the sun and in the shade, where it weighs on heavy work; nothing under 23 °C.
+fn heat(storm: &Storm, at: (Meters, Meters)) -> String {
+    let index = |shaded| storm.outdoors(at, shaded).map_or(f64::NAN, |around| around.wbgt().to_celsius());
+    let (sun, shade) = (index(false), index(true));
+    if sun > 23.0 { format!(" (WBGT {sun:.0} °C, {shade:.0} in the shade)") } else { String::new() }
 }
 
 /// How fast the bench's clock runs against the real one, each frame being a 60th of a second of weather and

@@ -8,6 +8,7 @@
 //! - [`wbgt`]: ISO 7243's wet-bulb globe temperature from its three readings.
 
 mod environment;
+mod globe;
 mod two_node;
 
 pub use environment::{Clothing, Medium, Surroundings, body_area, wbgt};

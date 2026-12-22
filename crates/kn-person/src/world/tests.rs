@@ -56,7 +56,7 @@ fn play(w: &mut PersonWorld, from: u32, to: u32, player: &mut DVec3) {
         *player += v / 240.0;
         let speed = MetersPerSecond::new(v.length());
         let around = Surroundings::still_air(Kelvin::from_celsius(5.0).unwrap_or(Kelvin::STANDARD_AMBIENT));
-        w.expose(id, Activity::moving(speed), around, around.temperature);
+        w.expose(id, Activity::moving(speed), around);
         w.step(*player, &ground, &mut changes);
     }
 }

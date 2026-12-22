@@ -33,7 +33,7 @@ fn a_cold_carry_then_the_cab() {
     };
     let mut r = p.readout();
     for _ in 0..60 {
-        r = p.step(&carry, &gale, k(-10.0), Seconds::new(1.0));
+        r = p.step(&carry, &gale, Seconds::new(1.0));
     }
     eprintln!(
         "after a minute's carry: {:.1} W, W′ {:.0} J, exertion {:.2}",
@@ -43,12 +43,12 @@ fn a_cold_carry_then_the_cab() {
     );
     assert!((r.metabolic.value() - 1_277.3).abs() < 1.0 && r.exertion > 0.4 && r.mist);
     for _ in 0..600 {
-        r = p.step(&Activity::STANDING, &gale, k(-10.0), Seconds::new(1.0));
+        r = p.step(&Activity::STANDING, &gale, Seconds::new(1.0));
     }
     assert!(r.cold);
     let cab = Surroundings::still_air(k(20.0));
     for _ in 0..120 {
-        r = p.step(&Activity::SEATED, &cab, k(15.0), Seconds::new(1.0));
+        r = p.step(&Activity::SEATED, &cab, Seconds::new(1.0));
     }
     assert!(r.exertion < 0.01 && !r.mist);
     let mut soaked = p.clothing();

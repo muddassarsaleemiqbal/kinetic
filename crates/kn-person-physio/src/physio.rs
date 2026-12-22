@@ -138,15 +138,15 @@ impl Physio {
     }
 
     /// Advances over `dt` (the design steps once a second): the metabolic rate from `activity` with shivering, the
-    /// reserve against critical power cut by the heat of `wbgt`, and the body in `around`.
-    pub fn step(&mut self, activity: &Activity, around: &Surroundings, wbgt: Kelvin, dt: Seconds) -> Readout {
+    /// reserve against critical power cut by the heat of `around` ([`Surroundings::wbgt`]), and the body in it.
+    pub fn step(&mut self, activity: &Activity, around: &Surroundings, dt: Seconds) -> Readout {
         let terrain = activity.surface.factor();
         let moving = locomotion(self.mass, activity.load, activity.speed, activity.grade, terrain);
         let moving = if activity.posture == Posture::Seated { Watts::new(0.0) } else { moving };
         let work = total(activity.posture, moving, activity.mechanical, activity.holding);
         let exchange = self.body.step((self.area, self.mass), work, activity.mechanical, around, self.clothing, dt);
         self.metabolic = work + exchange.shivering;
-        let capacity = self.capacity.in_heat(wbgt);
+        let capacity = self.capacity.in_heat(around.wbgt());
         self.reserve.step(capacity, self.metabolic, activity.resting, dt);
         self.mist = around.medium == Medium::Air && around.temperature.to_celsius() < MIST_BELOW;
         self.readout()
