@@ -1,7 +1,7 @@
 //! The rut a tyre leaves where the soil yielded under it (`tyres.md` §5.2 item 4).
 
 use kn_physics::World;
-use kn_terrain::{Commit, Edit, plane_rut_edits, remembered_each, standing, within_capacity};
+use kn_terrain::{Commit, Edit, plane_rut_edits, remembered_each, rolled_edits, standing, within_capacity};
 use kn_terrain_contact::{PatchCommit, SurfaceClass};
 use kn_terrain_world::{PRESSURE_HIGH, UNIT, World as Ground};
 use kn_tyre::patch::half_length;
@@ -15,8 +15,8 @@ const YIELDED: f64 = 1e-3;
 
 impl GroundTyre {
     /// After the step ([`Self::finish`]): the rut its patch leaves on `ground` where the soil yielded, as the terrain's
-    /// commits, and nothing where it held; the snow cover under it packed; and what it bears down with, for the faces
-    /// near it.
+    /// commits, and nothing where it held; the snow cover under it packed; what it bears down with, for the faces
+    /// near it; and the loose soil and fill it rolls ([`rolled_edits`]).
     ///
     /// The tyre stands `δ` past the floor of the step's road, its geometric deflection; its carcass's spring carries
     /// the part `F` of the load the solve found that its damper does not, with `δ_c(F)` of it
@@ -41,10 +41,13 @@ impl GroundTyre {
             _ => Vec::new(),
         };
         edits.extend(self.rut(world, ground));
-        if let Some(found) = self.found.as_ref().filter(|f| f.sample.surface_class != SurfaceClass::Rigid) {
+        if let Some(found) = self.found.as_ref() {
             let q = &found.query;
             let down = if self.tyre.state.touching { self.tyre.state.load * found.plane.road.normal.y } else { 0.0 };
-            edits.extend(Edit::bears(q.centre, down, q.length.value() * q.width.value()));
+            edits.extend(rolled_edits(ground, (q.centre, q.forward, q.right), (q.length, q.width), Newtons::new(down)));
+            if found.sample.surface_class != SurfaceClass::Rigid {
+                edits.extend(Edit::bears(q.centre, down, q.length.value() * q.width.value()));
+            }
         }
         edits
             .into_iter()

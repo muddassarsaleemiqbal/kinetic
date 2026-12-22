@@ -6,6 +6,7 @@ mod bearing;
 mod cover;
 mod law;
 mod memory;
+mod roll;
 mod rut;
 mod sample;
 mod springing;
@@ -20,6 +21,7 @@ pub use memory::{
     GroundPoint, Virgin, cell_middle, compaction_ahead, ground_ahead, ground_points, pressed_depth, remembered,
     remembered_each, remembered_on, standing, virgin, within_capacity,
 };
+pub use roll::rolled_edits;
 pub use rut::{plane_height, plane_rut_edits, rim_rut_edits, rut_edits, rut_floor, rut_height};
 pub use sample::{SURFACE_TEMPERATURE, sample};
 pub use springing::{Springing, compaction_springing};

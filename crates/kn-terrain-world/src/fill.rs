@@ -2,6 +2,7 @@
 //! and its exact mass, from the loose density a plough leaves it at to its bank density where wheels have pressed it.
 
 mod layer;
+mod roll;
 
 #[cfg(test)]
 mod tests;

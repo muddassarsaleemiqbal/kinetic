@@ -1,8 +1,10 @@
 //! A cell's fill: its layers, and what the world does with them (`docs/decisions.md` §493).
 
 use kn_terrain_soil::{Ledger, SoilKind};
+use kn_units::KilogramsPerCubicMeter;
 
-use crate::coord::{CellPos, PatchKey};
+use super::roll::Rolled;
+use crate::coord::{CellPos, PatchKey, UNIT};
 use crate::relax::floor_u64;
 use crate::save::RegionKey;
 use crate::world::World;
@@ -32,14 +34,15 @@ impl Layer {
     }
 
     /// Whether it stands at its loose density, as it was tilled, to the ticks.
-    fn is_tilled(&self) -> bool {
+    pub(super) fn is_tilled(&self) -> bool {
         density(self.kind.params().loose_density.value())
             .is_some_and(|rho| u64::from(self.units) * u64::from(rho) == u64::from(self.ticks))
     }
 
-    /// The least thickness its mass takes, at its bank density: a whole unit up.
-    fn dense(&self) -> u32 {
-        density(self.kind.params().bank_density.value()).map_or(self.units, |rho| self.ticks.div_ceil(rho))
+    /// Its density.
+    #[must_use]
+    pub fn density(&self) -> KilogramsPerCubicMeter {
+        KilogramsPerCubicMeter::new(f64::from(self.ticks) / f64::from(self.units.max(1)))
     }
 
     /// The ticks in its top `units`: their share of its mass, whole ticks, and all of it for all its units.
@@ -205,14 +208,16 @@ impl World {
         self.shaken(cell);
     }
 
-    /// Squeezes the fill at `cell` by up to `units`, its top layers first, none past its soil's bank density, keeping
-    /// every tick in the cell, and lowers the ground by what it gave (`terrain.md` §3.3, §3.7: soil compacted in
-    /// place). Returns the units it gave.
-    pub(crate) fn squeeze(&mut self, cell: CellPos, units: i64) -> i64 {
+    /// Squeezes the fill at `cell` by up to `units`, its top layers first, none past the density `load` leaves it at,
+    /// keeping every tick in the cell, and lowers the ground by what it gave (`terrain.md` §3.3, §3.7: soil compacted
+    /// in place). Returns the units it gave.
+    pub(crate) fn squeeze(&mut self, cell: CellPos, units: i64, load: &Rolled) -> i64 {
         let mut layers = self.fill(cell).to_vec();
         let mut left = units.max(0);
+        let mut depth = 0.0;
         for layer in layers.iter_mut().rev() {
-            let room = layer.units.saturating_sub(layer.dense());
+            let room = layer.units - load.leaves(layer, depth);
+            depth += f64::from(layer.units) * UNIT.value();
             let give = u32::try_from(left).map_or(room, |n| n.min(room));
             layer.units -= give;
             left -= i64::from(give);

@@ -7,7 +7,7 @@ use kn_physics::{
     Settings, Shape, World,
 };
 use kn_terrain::{Commit, Edit, Terrain, Weather};
-use kn_terrain_soil::{SoilKind, wetted};
+use kn_terrain_soil::{SoilKind, TICK, wetted};
 use kn_terrain_world::{CellPos, MacroMap, Strata};
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonSecondsPerMeter, Pascals, Seconds};
@@ -53,9 +53,14 @@ fn rolled_on(bar: f64, steps: u32, edits: Vec<Commit>) -> (f64, f64, GroundTyre,
 /// [`rolled_on`], and the ticks of soil left lying loose.
 fn rolled_out(bar: f64, steps: u32, edits: Vec<Commit>) -> (f64, f64, GroundTyre, f64, u64) {
     let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    laid_over(bar, steps, (&mut terrain, edits))
+}
+
+/// [`rolled_out`] over `terrain` with `edits` made to it first.
+fn laid_over(bar: f64, steps: u32, (terrain, edits): (&mut Terrain, Vec<Commit>)) -> (f64, f64, GroundTyre, f64, u64) {
     let step = Settings::default().step.value();
     let _ = terrain.step(edits, &Weather::default(), Seconds::new(step));
-    rolled_over(bar, steps, &mut terrain)
+    rolled_over(bar, steps, terrain)
 }
 
 /// [`rolled_out`] over `terrain`, flat at height 0.
@@ -194,30 +199,60 @@ fn a_tyre_half_over_a_furrow_rides_on_the_ground_beside_it() {
 /// A tyre on ploughed land, loam broken 0.25 m deep and tilled (`kn_terrain::Edit::Till`), stands on the soil the plough
 /// turned (`terrain.md` §3.7; issue #146): it sinks into it as Bekker's rigid wheel into fresh loam, within TY-06's 3 %,
 /// carries its load all the way, and squeezes the soil in its rut rather than pushing it out, as the rut is shallower
-/// than the soil can give before it is as dense as its bank (`1 − ρ_loose / ρ_bank`, a fifth of the layer). Lying in the
-/// loose ledger, that soil carried nothing and the tyre fell to the furrow's floor.
+/// than moist loam packs under it. Lying in the loose ledger, that soil carried nothing and the tyre fell to the furrow's floor.
 #[test]
 fn a_tyre_on_ploughed_land_stands_on_the_soil_the_plough_turned() {
-    let (dug, loam) = (6_250u32, SoilKind::Loam);
-    let loose = 1_400;
-    assert!((loam.params().loose_density.value() - f64::from(loose)).abs() < 1e-9);
-    let tilled = |cell: CellPos| {
-        [
-            Edit::Bank { cell, units: -i32::try_from(dug).unwrap() },
-            Edit::Deposit { cell, kind: loam, ticks: dug * loose },
-            Edit::Till { cell },
-        ]
-    };
-    let field: Vec<Commit> = (-8..=44)
-        .flat_map(|x| (-4..=11).flat_map(move |z| tilled(CellPos::new(x, z))))
-        .zip(0u32..)
-        .map(|(edit, sub)| Commit { body: 9, sub, edit })
-        .collect();
-    let (sunk, _, tyre, most, pushed) = rolled_out(3.5, 720, field);
+    let mut field = moist_loam();
+    let (sunk, _, tyre, most, pushed) = laid_over(3.5, 720, (&mut field, turned(true)));
     let size = tyre.tyre().size();
     let load = tyre.tyre().load().value();
     let want = rigid(load, size.tread.value(), size.free.value());
     assert!((load - LOAD).abs() < 0.02 * LOAD && most < 1.5 * LOAD, "carries {load}, at most {most}");
     assert!((sunk - want).abs() < 0.03 * want, "sank {sunk} against {want}");
-    assert_eq!(pushed, 0, "ticks pushed out of the rut");
+    // The rut's soil at its loose density, over the 3 m it rolled.
+    let rut = sunk * size.tread.value() * 3.0 * 1_400.0 / TICK.value();
+    let share = f64::from(u32::try_from(pushed).unwrap()) / rut;
+    assert!(share < 0.01, "pushed {share} of the rut's soil out of it");
+}
+
+/// Moist loam, 0.35 of its pores full: near Proctor's optimum.
+fn moist_loam() -> Terrain {
+    Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])).with_moisture(89))
+}
+
+/// The edits that dig 0.25 m of loam from all the ground a tyre rolls over and lay as thick a lift of it back loose,
+/// tilled after where `till`.
+fn turned(till: bool) -> Vec<Commit> {
+    let (dug, loam) = (6_250u32, SoilKind::Loam);
+    let loose = 1_400;
+    assert!((loam.params().loose_density.value() - f64::from(loose)).abs() < 1e-9);
+    let each = |cell: CellPos| {
+        let laid = [
+            Edit::Bank { cell, units: -i32::try_from(dug).unwrap() },
+            Edit::Deposit { cell, kind: loam, ticks: dug * loose },
+        ];
+        laid.into_iter().chain(till.then_some(Edit::Till { cell }))
+    };
+    (-8..=44)
+        .flat_map(|x| (-4..=11).flat_map(move |z| each(CellPos::new(x, z)).collect::<Vec<_>>()))
+        .zip(0u32..)
+        .map(|(edit, sub)| Commit { body: 9, sub, edit })
+        .collect()
+}
+
+/// A tyre driven onto a lift of loose moist loam 0.25 m thick, spread and not tilled, stands on it as on ploughed land
+/// (`terrain.md` §3.7): what it comes onto is ground from then on, denser where it has rolled than beside its track, and
+/// it carries its load to the end. It used to fall through to the ground under the lift.
+#[test]
+fn a_tyre_packs_the_loose_lift_it_drives_onto() {
+    let mut site = moist_loam();
+    let (sunk, _, tyre, most, _) = laid_over(3.5, 720, (&mut site, turned(false)));
+    let load = tyre.tyre().load().value();
+    let world = site.world();
+    let density = |z: i64| world.fill(CellPos::new(8, z)).last().map(|l| l.density().value());
+    eprintln!("sank {sunk} m, at most {most} N; under it {:?}, beside it {:?}", density(4), density(8));
+    assert!((load - LOAD).abs() < 0.03 * LOAD && most < 1.6 * LOAD, "carries {load}, at most {most}");
+    assert!(sunk > 0.02 && sunk < 0.08, "sank {sunk}");
+    assert!(density(4).unwrap() > 1.08 * 1_400.0, "{:?}", density(4));
+    assert_eq!(density(8), None);
 }

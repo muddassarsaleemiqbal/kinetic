@@ -94,7 +94,7 @@ impl LinkTrack {
             }
         }
         let standing = self.ground.iter().filter(|g| g.link.is_some());
-        edits.extend(standing.filter_map(|g| borne(g.found.as_ref()?, g.state.load)));
+        edits.extend(standing.filter_map(|g| Some(borne(ground, g.found.as_ref()?, g.state.load))).flatten());
         commits(edits, self.id, &mut self.sub)
     }
 

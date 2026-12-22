@@ -460,6 +460,9 @@ air temperature `T_air` (K), solar/evaporation flux `E` (m/s), and local water-t
   does not compact at all, so it must dry (or be mixed with drier fill) first. Each soil kind gets an optimum moisture
   and a maximum dry density per compaction effort, from the cited Proctor data (pre-validation 2026-12-12; the fixed
   200 kPa threshold ignored moisture).
+  *As built (decisions §644):* a contact makes fill of the loose soil it drives onto and packs it by its pressure, its
+  depth and the soil's moisture; the threshold is the pressure at which that density passes the one it has. Packed
+  fill takes the cited cohesion and friction of compacted soils; its moduli stay its bank's until they are cited.
 - **Loosening by rippers & ploughs:** A ripper shank or plough share resets `κ → 0.0` along its swept furrow. The
   fractured soil **stays bank** at `κ = 0` with its swelled height, rather than moving into the loose ledger: storing
   every furrow slice as loose soil costs 2.9 GiB/km² (a 50 ha farm ≈ 1.5 GB resident), against ~1.16 GiB/km² or less

@@ -2,10 +2,10 @@
 
 use kn_math::DVec3;
 use kn_physics::World;
-use kn_terrain::{Commit, Edit, plane_rut_edits, remembered_each, standing};
+use kn_terrain::{Commit, Edit, plane_rut_edits, remembered_each, rolled_edits, standing};
 use kn_terrain_contact::{PatchCommit, SurfaceClass};
 use kn_terrain_world::{UNIT, World as Ground};
-use kn_units::{Meters, Pascals};
+use kn_units::{Meters, Newtons, Pascals};
 
 use super::press::{Found, GroundTrack};
 
@@ -25,18 +25,22 @@ impl GroundTrack {
         for (station, found) in self.track.stations.iter().zip(&self.found) {
             if let Some(found) = found {
                 edits.extend(pressed(ground, found, pose.transform_point(station.local), station.state.load));
-                edits.extend(borne(found, station.state.load));
+                edits.extend(borne(ground, found, station.state.load));
             }
         }
         commits(edits, self.id, &mut self.sub)
     }
 }
 
-/// What a cell of a track that the ground answered `found` bears down with under `load`, for the faces near it.
-pub(in crate::track_rows) fn borne(found: &Found, load: f64) -> Option<Edit> {
-    let q = &found.query;
-    let soft = found.sample.surface_class != SurfaceClass::Rigid;
-    soft.then(|| Edit::bears(q.centre, load * found.road.normal.y, q.length.value() * q.width.value())).flatten()
+/// What a cell of a track that the ground answered `found` bears down with under `load`, for the faces near it, and the
+/// loose soil and fill under it that it treads ([`rolled_edits`]).
+pub(in crate::track_rows) fn borne(ground: &Ground, found: &Found, load: f64) -> Vec<Edit> {
+    let (q, down) = (&found.query, load * found.road.normal.y);
+    let mut edits = rolled_edits(ground, (q.centre, q.forward, q.right), (q.length, q.width), Newtons::new(down));
+    if found.sample.surface_class != SurfaceClass::Rigid {
+        edits.extend(Edit::bears(q.centre, down, q.length.value() * q.width.value()));
+    }
+    edits
 }
 
 /// `edits` as commits of contact `id`, numbered on from `sub`.

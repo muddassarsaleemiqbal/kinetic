@@ -173,7 +173,7 @@ impl Shape {
         total
     }
 
-    /// The middles its air is read at: every panel's, rod's and bar's.
+    /// The middles its air is read at: every panel's, rod's, bar's and lattice's.
     pub fn middles(&self) -> impl Iterator<Item = DVec3> + '_ {
         let bars = self.cylinders.iter().map(|c| c.centre).chain(self.prisms.iter().map(|p| p.centre));
         let bars = bars.chain(self.lattices.iter().map(|l| l.centre));

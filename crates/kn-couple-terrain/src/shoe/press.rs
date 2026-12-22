@@ -38,7 +38,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
 use kn_terrain::{
     Commit, Edit, compaction_ahead, firm_beside, ground_ahead, plane_rut_edits, remembered_on, rim_rut_edits,
-    rut_floor, sample, snow_ahead,
+    rolled_edits, rut_floor, sample, snow_ahead,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
@@ -462,7 +462,7 @@ impl Shoe {
             return Vec::new();
         };
         let low = self.lowest(at);
-        let Some((found, patch)) = self.found.as_ref().filter(|_| force.value() > 0.0) else { return Vec::new() };
+        let Some((found, patch)) = self.found.as_ref() else { return Vec::new() };
         // The soil under it yielded to the depth the contact reached, and carried the virgin pressure there: that is
         // what the ground remembers, not the step's mean force, which met the soil at the step's start and would
         // leave the memory a step's travel behind the rut. The depth is the rut's floor, as cut, under the datum:
@@ -478,6 +478,19 @@ impl Shoe {
             Pascals::new(law.pressure(width, reached).value().min(most).max(0.0))
         };
         let pressure = carried(&found.bekker.law, floor).value();
+        let level = [patch.centre.x, low.y, patch.centre.z].map(Meters::new);
+        let size = (Meters::new(patch.length), Meters::new(self.width));
+        let rolled = rolled_edits(ground, (level, forward.to_array(), right.to_array()), size, force);
+        let mut number = |edits: Vec<Edit>| {
+            let commit = |edit| {
+                self.sub = self.sub.wrapping_add(1);
+                Commit { body: self.id, sub: self.sub, edit }
+            };
+            edits.into_iter().map(commit).collect::<Vec<_>>()
+        };
+        if force.value() <= 0.0 {
+            return number(rolled);
+        }
         let centre = DVec3::new(patch.centre.x, low.y + self.lie.rise(patch.centre - low), patch.centre.z);
         let commit = PatchCommit {
             owner: ContactOwner(u64::from(self.id)),
@@ -501,16 +514,11 @@ impl Shoe {
             plane_rut_edits(&commit, normal)
         };
         let on = DVec3::new(low.x, datum, low.z);
-        // And what it bears down with, for the faces near it.
-        let borne = Edit::bears(patch.centre.to_array().map(Meters::new), force.value(), patch.length * self.width);
-        remembered_on(ground, edits, (on, normal), width, Pascals::new(most))
-            .into_iter()
-            .chain(borne)
-            .map(|edit| {
-                self.sub = self.sub.wrapping_add(1);
-                Commit { body: self.id, sub: self.sub, edit }
-            })
-            .collect()
+        let mut edits = remembered_on(ground, edits, (on, normal), width, Pascals::new(most));
+        // And what it bears down with, for the faces near it, and the loose soil and fill it rolls.
+        edits.extend(Edit::bears(patch.centre.to_array().map(Meters::new), force.value(), patch.length * self.width));
+        edits.extend(rolled);
+        number(edits)
     }
 }
 

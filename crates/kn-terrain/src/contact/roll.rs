@@ -1,0 +1,53 @@
+//! What a contact does to loose soil and fill under it as it passes (`terrain.md` §3.7): it stands on the soil lying
+//! loose where it comes, which is ground from then on, and kneads the soil laid under it denser.
+
+use kn_terrain_world::{CELL, World};
+use kn_units::{Meters, Newtons, Pascals};
+
+use super::rut::cells_under;
+use crate::Edit;
+
+/// How far before and behind its patch a contact's loose soil is made ground, in cells: what it looks at of the ground
+/// ahead of it ([`super::ground_ahead`]), and a cell for its next step.
+const AHEAD: f64 = 2.0;
+
+/// How far over loose soil a contact comes to be on it by its next step: what it falls at 12 m/s.
+const NEAR: f64 = 0.05;
+
+/// The edits of a contact on the soil lying loose or laid in its way, in cell order; none on ground with neither. Its
+/// patch is at `centre`, its lowest point's height, `length` along `forward` and `width` along `right`, and presses
+/// `load` straight down.
+///
+/// It comes onto the loose soil it is over or meets ahead no steeper than one in one ([`Edit::TreadIn`]): steeper than
+/// that, as soil tipped round a wheel that stands, or a wheel already deep in a heap, it is in the soil and not on it,
+/// and pushes it aside.
+#[must_use]
+pub fn rolled_edits(
+    ground: &World,
+    axes: ([Meters; 3], [f64; 3], [f64; 3]),
+    (length, width): (Meters, Meters),
+    load: Newtons,
+) -> Vec<Edit> {
+    let ([_, low, _], ..) = axes;
+    let breadth = Meters::new(width.value().min(length.value()));
+    let reach = Meters::new(length.value() + 2.0 * AHEAD * CELL.value());
+    let half = 0.5 * length.value();
+    let mut out = Vec::new();
+    for under in cells_under(axes, (reach, width)) {
+        let cell = under.cell;
+        if ground.loose_ticks(cell).iter().all(|&n| n == 0) {
+            continue;
+        }
+        let over = ground.surface(cell) - low.value();
+        if over > -NEAR && over <= under.along.abs().max(half) {
+            out.push(Edit::TreadIn { cell, breadth });
+        }
+    }
+    let area = length.value() * width.value();
+    if load.value() > 0.0 && area > 0.0 {
+        let pressure = Pascals::new(load.value() / area);
+        let laid = cells_under(axes, (length, width)).into_iter().filter(|u| !ground.fill(u.cell).is_empty());
+        out.extend(laid.map(|u| Edit::Knead { cell: u.cell, pressure, breadth }));
+    }
+    out
+}

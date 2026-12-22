@@ -11,6 +11,6 @@ mod tests;
 pub use memory::{PRESSURE_HIGH, PRESSURE_LOW};
 
 /// `n` as an `f64` (exact below 2³¹; the ground's heights and steps are far inside it).
-fn f64_of(n: i64) -> f64 {
+pub(crate) fn f64_of(n: i64) -> f64 {
     i32::try_from(n).map_or_else(|_| if n < 0 { f64::from(i32::MIN) } else { f64::from(i32::MAX) }, f64::from)
 }

@@ -6,9 +6,9 @@ use kn_terrain_contact::{
     BearingLocal, BekkerLocal, MAX_SAMPLES, PatchQuery, PatchSample, ShearLocal, SurfaceClass, SurfaceTexture,
     slip_sinkage_k,
 };
-use kn_terrain_soil::{Footing, SoilKind, capacity, wetted};
+use kn_terrain_soil::{Footing, SoilKind, capacity, packed_strength, wetted};
 use kn_terrain_world::{CELL, CellPos, FinePatch, GRAVITY, PatchKey, UNIT, World};
-use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, PascalsPerMeter};
+use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
 
 /// The surface's temperature until the weather carries one: the ISA's sea-level 15 °C (ISO 2533:1975).
 pub const SURFACE_TEMPERATURE: Kelvin = match Kelvin::new(288.15) {
@@ -50,6 +50,7 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let half = 0.5 * CELL.value();
     let kind = kind_under(world, middle);
     let soil = kind.params();
+    let (cohesion, friction) = packed(world, middle, kind);
     let patch = world.patch(PatchKey::of(middle));
     let saturation = f64::from(world.moisture(middle)) / 255.0;
     let law = wetted(kind, saturation);
@@ -59,7 +60,8 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let footing = Footing::new(q.width, q.length);
     let clearance = world
         .strata(middle)
-        .map_or(0, |s| s.soil_depth() - (world.original_units(middle) - world.solid_units(middle)).max(0));
+        .map_or(0, |s| s.soil_depth() - (world.original_units(middle) - world.solid_units(middle)).max(0))
+        .max(world.fill_units(middle));
     let water = patch.and_then(|p| p.puddle_nm(middle)).map_or(0.0, |nm| f64::from(nm) * 1e-9);
     let snow = patch.and_then(|p| p.snow_mm(middle)).map_or(0.0, |mm| f64::from(mm) * 1e-3);
     let class = if clearance <= 0 {
@@ -95,21 +97,15 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
             preconsolidation,
         },
         shear: ShearLocal {
-            cohesion: soil.cohesion,
-            friction: soil.friction,
+            cohesion,
+            friction,
             modulus: soil.shear_modulus,
             residual: soil.residual_ratio,
             adhesion: soil.adhesion,
         },
         bearing: BearingLocal {
-            ultimate: capacity(&footing, Meters::new(0.0), soil.cohesion, soil.friction, unit_weight),
-            embedded: capacity(
-                &footing,
-                embedment(&footing, left, right_wall),
-                soil.cohesion,
-                soil.friction,
-                unit_weight,
-            ),
+            ultimate: capacity(&footing, Meters::new(0.0), cohesion, friction, unit_weight),
+            embedded: capacity(&footing, embedment(&footing, left, right_wall), cohesion, friction, unit_weight),
             unit_weight,
             elastic: soil.elastic,
         },
@@ -138,6 +134,14 @@ fn weather_film(patch: Option<&FinePatch>, class: SurfaceClass) -> (f64, f64, Ke
 /// shallow footing, `D` no more than its width `B` (Das 2010, §3.2), so the depth is held to that.
 fn embedment(footing: &Footing, left: Meters, right: Meters) -> Meters {
     Meters::new(left.value().min(right.value()).clamp(0.0, footing.width.value()))
+}
+
+/// What `kind`, the soil a contact meets at `cell`, holds together with: more than its bank's where it is fill rolled
+/// denser than that ([`packed_strength`]).
+fn packed(world: &World, cell: CellPos, kind: SoilKind) -> (Pascals, Radians) {
+    let soil = kind.params();
+    let top = world.fill(cell).last().filter(|l| l.kind == kind);
+    top.map_or((soil.cohesion, soil.friction), |l| packed_strength(kind, l.density()))
 }
 
 /// The soil a contact meets at `cell`: the loose kind it holds most of, or the bank's kind at its surface.

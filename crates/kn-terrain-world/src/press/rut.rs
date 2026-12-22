@@ -1,14 +1,15 @@
 //! A rut pressed into a cell: everything above the rut's floor, loose soil first and then bank, is pushed aside
 //! (`terrain.md` §3.3, "volume-conserving rut displacement").
 //!
-//! Tilled soil (the cell's fill, §2.4) is first compacted in place, down to its bank density (§3.7): it keeps its mass
-//! in the cell and only what the rut is deeper than that goes to the berms (`docs/decisions.md` §493). Of native bank
+//! Tilled soil (the cell's fill, §2.4) is first compacted in place, down to the density the load leaves it at by its
+//! moisture (§3.7): it keeps its mass in the cell and only what the rut is deeper than that goes to the berms
+//! (`docs/decisions.md` §493, §644). Of native bank
 //! the design compacts a fraction `ε_comp_max` of the rut's volume in place; here every tick of it goes to the berms
 //! (§140), which stand higher than the design's by that fraction (at most 8 % of the rut's volume on bank sand and
 //! gravel, 3 % on wet clay), and no tick is lost.
 
 use kn_terrain_soil::SoilKind;
-use kn_units::Pascals;
+use kn_units::{Meters, Pascals};
 
 use crate::coord::CellPos;
 use crate::press::f64_of;
@@ -18,8 +19,9 @@ use crate::world::World;
 impl World {
     /// Presses `cell` down to `floor` (40 µm units) under `pressure`: the loose soil above the floor is lifted off
     /// in proportion to its height, the fill under it is squeezed, and the bank still above it is cut to the floor
-    /// (never below bedrock); the cell remembers the pressure. Returns the ticks pushed out, by kind, for the berms.
-    pub fn press(&mut self, cell: CellPos, floor: i64, pressure: Pascals) -> [u64; 8] {
+    /// (never below bedrock); the cell remembers the pressure. The contact is `breadth` broad. Returns the ticks pushed
+    /// out, by kind, for the berms.
+    pub fn press(&mut self, cell: CellPos, floor: i64, (pressure, breadth): (Pascals, Meters)) -> [u64; 8] {
         let mut out = [0u64; 8];
         let solid = self.solid_units(cell);
         let loose = self.loose_ticks(cell);
@@ -38,7 +40,8 @@ impl World {
                 self.deposit_wide(cell, kind, u64::from(n) - take.min(u64::from(n)));
             }
         }
-        let solid = if floor < solid { solid - self.squeeze(cell, solid - floor) } else { solid };
+        let load = self.rolled(cell, pressure, breadth);
+        let solid = if floor < solid { solid - self.squeeze(cell, solid - floor, &load) } else { solid };
         if floor < solid
             && let Some((lower, ticks)) = self.cut_ticks(cell, solid - floor)
             && let Ok(bank) = i32::try_from(solid - lower)

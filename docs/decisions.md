@@ -19326,7 +19326,7 @@ the native bank lost; saves and regions put away keep it.
 
 Not built: tilled soil has its kind's own Bekker law and cohesion, as no source gives its loose values (#109), so a tyre
 sinks into it as into fresh ground, not deeper; wheels do not consolidate loose soil into the fill; Proctor's
-moisture is not read. A tilled cell does not slump at its repose angle: it holds a face as its kind's bank does.
+moisture is not read (both built since, §644). A tilled cell does not slump at its repose angle: it holds a face as its kind's bank does.
 
 **Test.** `a_tyre_on_ploughed_land_stands_on_the_soil_the_plough_turned`: a light truck's tyre rolling over loam tilled
 0.25 m deep sinks as Bekker's rigid wheel does into fresh loam (3.4 cm, within 3 %), carries its load and pushes nothing
@@ -23525,3 +23525,40 @@ stiffer than a quarter of the body's mass over a step squared, so a light sheet 
 **Left out.** Soil strength lost to water (the caving pass has the same one strength a kind, §129); the rest rows' carriers
 (`Rest`), which stand on the ground's columns without a contact patch; loose soil, which still flows through a plate's line;
 friction and bending of the plates.
+
+## 644. Traffic and rollers pack loose soil into ground, by its moisture (audit D9; `terrain.md` §3.7) (2026-12-22)
+
+**Context.** Soil tipped or spread on a site stayed loose for ever and carried nothing: a truck driving onto a lift of
+fill fell through to the ground under it, so no road or embankment could be built. Ploughed soil packed to its bank
+density under any load, however wet (§493).
+
+**Decision.**
+- **Loose soil a contact drives onto is ground.** A tyre, a track's shoe or a steel shoe or drum makes fill of the loose
+  soil it is over or meets ahead no steeper than one in one (`Edit::TreadIn`, `World::tread_in`), at its loose density,
+  and stands on it. Three kinds stay loose and are pushed aside as before: a cover thinner than a quarter of the
+  contact's breadth, soil that has slid back into a rut in the native bank and stands no more than that over its brim,
+  and soil that reaches higher than that round a wheel, which is in it and not on it. Heaps no one drives on stay loose, so stockpiles still slump and load as before.
+- **A load packs fill as far as it can.** `kn_terrain_soil::compacted` gives the density a kind ends at under a pressure
+  at a moisture: Proctor's greatest dry density at its optimum water, from UFC 3-220-01N Table 8-3.1 (after NAVFAC DM
+  7.02); wet of it, no denser than leaves the pores as full as at the optimum, along the zero-air-voids line; dry of it,
+  a straight line down to a fifth less with no water; and with the logarithm of the pressure (Larson, Gupta and Useche
+  1980) from the loose density at 10 kPa to the whole at 650 kPa, a pneumatic roller's tyres. The pressure falls with
+  depth by the 2:1 method, so thick lifts stay loose underneath. Clean sand and gravel drain, so their moisture is not
+  read. Every tick stays in the cell.
+- **Passes.** The load closes the gap to that density with a time constant of 0.4 s on the soil (`Edit::Knead`), a third
+  of it in one pass of a roller at 6 km/h and 95 % in eight.
+- **Strength.** Fill denser than its bank holds together as the table's compacted soils do (`packed_strength`): loam
+  goes from its bank's cohesion to 65 kPa.
+
+Choices of this design, where no source gives a number: the fifth lost with no water, the two pressures at the ends of
+the logarithm, and the 0.4 s. Not built: the sinkage moduli of packed fill (`terrain.md` asks for 2 to 4 times the
+bank's, uncited), so a contact sinks into it as into its bank until it remembers the load; drums that vibrate; loose
+soil's own softer moduli (#109); a lift spread over a rut in native ground up to the level it lay at, which stays loose.
+Before the brim was allowed for, snow slid back a millimetre over a rut's edge was new ground, the loam under it forgot
+the wheels it had carried, and a pickup crossing scene C1's snow dug itself 0.7 m into the field and stopped.
+
+**Test.** Loam lifts of 0.2 m at 16 % water reach 97 % of Proctor's greatest in twelve passes at 650 kPa, three quarters
+of the gain in the first four; a 1.5 m lift stays at 89 % on the mean; dry loam packs to 79 %; at 0.9 of its pores full
+it packs nothing and a rut in it goes to the berms. A light truck's tyre driven onto a loose lift 0.25 m thick, which it
+fell through before, carries its load, sinks 3.4 cm as in ploughed loam and leaves 1,620 kg/m³ under it for 1,400.
+Twelve lifts rolled one on the other are one layer of fill.

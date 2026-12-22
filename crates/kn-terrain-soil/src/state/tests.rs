@@ -1,8 +1,8 @@
 //! `terrain.md` §8, case 12 (the mud states at Wong's rows) and the frost step against Stefan's exact solution.
 
-use kn_units::{Kelvin, Meters, NewtonsPerMeter, Seconds, SquareMeters};
+use kn_units::{Kelvin, KilogramsPerCubicMeter, Meters, NewtonsPerMeter, Pascals, Seconds, SquareMeters};
 
-use super::{frost_advance, mat_capacity, wetted};
+use super::{compacted, frost_advance, mat_capacity, packed_strength, wetted};
 use crate::{SoilKind, TABLE_2_3};
 
 fn row(name: &str, moisture: &str) -> crate::Bekker {
@@ -56,4 +56,44 @@ fn a_peat_mat_bears_its_edge_strength_over_its_area() {
     // A 0.5 × 2 m track patch, m_m = 4 kN/m: 4000 · 5 / 1 = 20 kPa.
     let p = mat_capacity(NewtonsPerMeter::new(4_000.0), Meters::new(5.0), SquareMeters::new(1.0));
     assert!((p.value() - 20_000.0).abs() < 1e-9);
+}
+
+/// Loosened soil rolled at the pressure that gives Proctor's greatest density reaches it at its optimum moisture and at
+/// no other: dry it falls short by a straight line's share, wet it stops where its water fills as much of its pores as at
+/// the optimum. The numbers are worked by hand from UFC 3-220-01N's Table 8-3.1: loam of 1,760 kg/m³ at 17 % weighs
+/// 2,059.2 with its water; its loose 1,400 hold 46.5 % of water at most.
+#[test]
+fn soil_packs_best_at_proctors_optimum_and_wet_clay_not_at_all() {
+    let rolled = Pascals::new(650e3);
+    let at = |kind, saturation, p| compacted(kind, saturation, p).value();
+    let full = 999.84 * 1.17 / 1_400.0 - 1.0 / 2.7;
+    let best = 0.17 / full;
+    assert!((at(SoilKind::Loam, best, rolled) - 2_059.2).abs() < 0.01);
+    assert!((at(SoilKind::Loam, 0.0, rolled) - 0.8 * 2_059.2).abs() < 0.01);
+    // 25.6 % of water at 0.55: 1 / (1 / 2,699.57 + 0.255,87 / 859.66) = 1,496.8 dry.
+    assert!((at(SoilKind::Loam, 0.55, rolled) - 1_496.8 * 1.17).abs() < 0.5, "{}", at(SoilKind::Loam, 0.55, rolled));
+    // Clay nearly full of water pumps; half full it packs, short of the bank it was dug from.
+    assert_eq!(at(SoilKind::Clay, 0.88, rolled), SoilKind::Clay.params().loose_density.value());
+    let half = at(SoilKind::Clay, 0.55, rolled);
+    assert!(half > 1_800.0 && half < SoilKind::Clay.params().bank_density.value(), "{half}");
+    // Clean sand packs the same dry and wet.
+    assert_eq!(at(SoilKind::Sand, 0.0, rolled), at(SoilKind::Sand, 1.0, rolled));
+    // A light load packs less, a straight line in the pressure's logarithm; no more than the most past it.
+    let part = (at(SoilKind::Loam, best, Pascals::new(65e3)) - 1_400.0) / 659.2;
+    assert!((part - 6.5f64.ln() / 65.0f64.ln()).abs() < 1e-9);
+    assert_eq!(at(SoilKind::Loam, best, Pascals::new(5e3)), 1_400.0);
+    assert!((at(SoilKind::Loam, best, Pascals::new(5e6)) - 2_059.2).abs() < 0.01);
+}
+
+/// Fill rolled denser than its bank holds together as the table's compacted soil does; as loose as its bank or looser it
+/// keeps its kind's own strength.
+#[test]
+fn rolled_fill_is_stronger_than_its_bank() {
+    let loam = SoilKind::Loam.params();
+    let strength = |rho: f64| packed_strength(SoilKind::Loam, KilogramsPerCubicMeter::new(rho));
+    assert_eq!(strength(1_500.0), (loam.cohesion, loam.friction));
+    let (cohesion, friction) = strength(1_760.0 * 1.17);
+    assert!((cohesion.value() - 65e3).abs() < 1e-6 && (friction.value() - 32.0f64.to_radians()).abs() < 1e-12);
+    let half = strength(0.5 * (1_750.0 + 1_760.0 * 1.17)).0.value();
+    assert!((half - 0.5 * (loam.cohesion.value() + 65e3)).abs() < 1e-6);
 }

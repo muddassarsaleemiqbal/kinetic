@@ -67,16 +67,48 @@ pub fn rut_height(units: i64) -> Meters {
 /// The edits of `commit`'s rut, each cell pressed to `floor_at` its centre (at the patch centre's height), in cell
 /// order.
 fn edits(commit: &PatchCommit, floor_at: impl Fn(DVec3) -> i64) -> Vec<Edit> {
-    let centre = DVec3::new(commit.centre[0].value(), commit.centre[1].value(), commit.centre[2].value());
-    let forward = DVec3::new(commit.forward[0], 0.0, commit.forward[2]).normalize_or_zero();
     let right = DVec3::new(commit.right[0], 0.0, commit.right[2]).normalize_or_zero();
-    let (half_l, half_w) = (0.5 * commit.length.value(), 0.5 * commit.width.value());
+    let berm = |p: DVec3| CellPos::under(Meters::new(p.x), Meters::new(p.z));
+    let share = ((commit.lateral_berm_bias.clamp(-1.0, 1.0) + 1.0) * 0.5 * 65_535.0).clamp(0.0, 65_535.0);
+    let right_share = (0u16..=u16::MAX).find(|&k| f64::from(k) >= libm::floor(share)).unwrap_or(u16::MAX);
+    let side = right * (0.5 * (commit.width.value() + CELL.value()));
+    cells_under((commit.centre, commit.forward, commit.right), (commit.length, commit.width))
+        .into_iter()
+        .map(|u| Edit::Press {
+            cell: u.cell,
+            floor: floor_at(u.middle),
+            pressure: commit.peak_pressure,
+            berms: [berm(u.on_line - side), berm(u.on_line + side)],
+            right: right_share,
+        })
+        .collect()
+}
+
+/// A cell whose middle lies under a patch.
+pub(super) struct Under {
+    /// The cell.
+    pub cell: CellPos,
+    /// Its middle, at the patch's height.
+    pub middle: DVec3,
+    /// The point of the patch's own line abreast of it.
+    pub on_line: DVec3,
+    /// How far along that line from the patch's middle.
+    pub along: f64,
+}
+
+/// The cells whose middles lie under a patch at `centre`, `length` along `forward` and `width` along `right`, in cell
+/// order.
+pub(super) fn cells_under(
+    (centre, forward, right): ([Meters; 3], [f64; 3], [f64; 3]),
+    (length, width): (Meters, Meters),
+) -> Vec<Under> {
+    let centre = DVec3::from_array(centre.map(Meters::value));
+    let forward = DVec3::new(forward[0], 0.0, forward[2]).normalize_or_zero();
+    let right = DVec3::new(right[0], 0.0, right[2]).normalize_or_zero();
+    let (half_l, half_w) = (0.5 * length.value(), 0.5 * width.value());
     let reach = half_l.hypot(half_w);
     let under = |p: DVec3| CellPos::under(Meters::new(p.x), Meters::new(p.z));
     let (lo, hi) = (under(centre - DVec3::new(reach, 0.0, reach)), under(centre + DVec3::new(reach, 0.0, reach)));
-    let share = ((commit.lateral_berm_bias.clamp(-1.0, 1.0) + 1.0) * 0.5 * 65_535.0).clamp(0.0, 65_535.0);
-    let right_share = (0u16..=u16::MAX).find(|&k| f64::from(k) >= libm::floor(share)).unwrap_or(u16::MAX);
-    let side = half_w + 0.5 * CELL.value();
     let mut out = Vec::new();
     for z in lo.z..=hi.z {
         for x in lo.x..=hi.x {
@@ -86,14 +118,7 @@ fn edits(commit: &PatchCommit, floor_at: impl Fn(DVec3) -> i64) -> Vec<Edit> {
             if along.abs() > half_l || across.abs() > half_w {
                 continue;
             }
-            let at = centre + forward * along;
-            out.push(Edit::Press {
-                cell,
-                floor: floor_at(c),
-                pressure: commit.peak_pressure,
-                berms: [under(at - right * side), under(at + right * side)],
-                right: right_share,
-            });
+            out.push(Under { cell, middle: c, on_line: centre + forward * along, along });
         }
     }
     out

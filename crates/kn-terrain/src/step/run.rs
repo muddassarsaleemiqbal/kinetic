@@ -2,8 +2,8 @@
 
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{
-    Bearing, CellPos, FinePatch, MacroMap, PatchKey, SaveError, Shore, World, advance_parcels, bear_pass, cave_pass,
-    relax_pass,
+    Bearing, CELL, CellPos, FinePatch, MacroMap, PatchKey, SaveError, Shore, World, advance_parcels, bear_pass,
+    cave_pass, relax_pass,
 };
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
 
@@ -73,6 +73,23 @@ pub enum Edit {
     Till {
         /// The cell.
         cell: CellPos,
+    },
+    /// Makes ground of the loose soil lying on `cell` as a contact `breadth` broad comes onto it ([`World::tread_in`]).
+    TreadIn {
+        /// The cell.
+        cell: CellPos,
+        /// The contact's breadth.
+        breadth: Meters,
+    },
+    /// Kneads the soil laid on `cell` through this step, `pressure` over a contact `breadth` broad: it packs as far as
+    /// that load and its moisture allow ([`World::knead`]).
+    Knead {
+        /// The cell.
+        cell: CellPos,
+        /// The pressure on it.
+        pressure: Pascals,
+        /// The contact's breadth.
+        breadth: Meters,
     },
     /// Drops loose soil on `cell`.
     Deposit {
@@ -148,6 +165,8 @@ impl Edit {
             | Self::Clear { cell, .. }
             | Self::Pack { cell, .. }
             | Self::Bear { cell, .. }
+            | Self::TreadIn { cell, .. }
+            | Self::Knead { cell, .. }
             | Self::Deposit { cell, .. } => *cell,
             Self::Launch { position: [x, _, z], .. } => CellPos::under(*x, *z),
         }
@@ -252,7 +271,7 @@ impl Terrain {
         };
         let loads: Vec<Bearing> = commits.iter().filter_map(bears).collect();
         for c in commits {
-            self.apply(c);
+            self.apply(c, dt);
         }
         let mut report = StepReport::default();
         if self.step.is_multiple_of(RELAX_EVERY) {
@@ -289,7 +308,7 @@ impl Terrain {
         core::mem::take(&mut self.cut)
     }
 
-    fn apply(&mut self, commit: Commit) {
+    fn apply(&mut self, commit: Commit, dt: Seconds) {
         match commit.edit {
             Edit::Bank { cell, units } => self.world.set_bank(cell, units),
             Edit::Cut { cell, units } => self.cut_bank(commit.body, cell, units),
@@ -301,7 +320,10 @@ impl Terrain {
             }
             Edit::Press { cell, floor, pressure, berms: [left, right], right: share } => {
                 self.world.pack_snow(cell, TRODDEN);
-                let out = self.world.press(cell, floor, pressure);
+                // The berms lie a cell's middle out from either edge of the contact.
+                let [x, z] = [right.x - left.x, right.z - left.z].map(|n| i32::try_from(n).map_or(0.0, f64::from));
+                let breadth = Meters::new((x.hypot(z) - 1.0).max(1.0) * CELL.value());
+                let out = self.world.press(cell, floor, (pressure, breadth));
                 let to_right =
                     out.map(|n| u64::try_from(u128::from(n) * u128::from(share) / 65_535).unwrap_or(n).min(n));
                 let mut to_left = out;
@@ -314,6 +336,8 @@ impl Terrain {
             }
             Edit::Loosen { cell } => self.world.forget(cell),
             Edit::Till { cell } => self.world.till(cell),
+            Edit::TreadIn { cell, breadth } => self.world.tread_in(cell, breadth),
+            Edit::Knead { cell, pressure, breadth } => self.world.knead(cell, (pressure, breadth), dt),
             Edit::Clear { cell, leave, to } => self.world.clear_snow(cell, leave, to),
             Edit::Pack { cell, density } => self.world.pack_snow(cell, density),
             Edit::Deposit { cell, kind, ticks } => self.world.deposit_wide(cell, kind, u64::from(ticks)),
