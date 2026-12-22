@@ -12,6 +12,11 @@ const REACH: usize = 10;
 pub(super) const APART: f64 = 0.003;
 /// Samples either side for a contact's parabolic vertex.
 const VERTEX: usize = 5;
+/// Either way for the envelope's slope.
+const SLOPE: f64 = 2.5e-4;
+/// How steep a wheel's root rises before it is its flange: the slope of half a radian, about 29°, over every tread and
+/// under every flange's face (EN 13715: 70° and more).
+const FACE: f64 = 0.546;
 
 /// The rail as its side sees it: outward `X` from the track's centre, height `H`.
 pub(super) struct Rail {
@@ -73,7 +78,7 @@ impl Rail {
     }
 
     /// The envelope's height at `x`, `None` off the rail.
-    fn height(&self, x: f64) -> Option<f64> {
+    pub(super) fn height(&self, x: f64) -> Option<f64> {
         let f = (x - self.start) / BIN;
         let i = usize_of(f.floor())?;
         let h0 = *self.heights.get(i)?;
@@ -82,6 +87,16 @@ impl Rail {
             return None;
         }
         Some(h0 + (h1 - h0) * (f - f.floor()))
+    }
+
+    /// The envelope's slope at `x`, over a quarter of a millimetre either way: nought off the rail.
+    pub(super) fn slope(&self, x: f64) -> f64 {
+        let (a, b) = (x - SLOPE, x + SLOPE);
+        match (self.height(a), self.height(x), self.height(b)) {
+            (Some(p), _, Some(q)) => (q - p) / (2.0 * SLOPE),
+            (None, Some(p), Some(q)) | (Some(p), Some(q), None) => (q - p) / SLOPE,
+            _ => 0.0,
+        }
     }
 }
 
@@ -98,6 +113,25 @@ pub(crate) fn usize_of(x: f64) -> Option<usize> {
 impl Wheel {
     pub(super) fn new(section: &Section, taping: f64) -> Self {
         Wheel { points: section.points().iter().map(|&[u, r]| [taping + u, -r, r]).collect() }
+    }
+
+    /// How far out from the track's centre its flange's face begins, inward of its taping line at `taping`: the first
+    /// place there as steep as [`FACE`]. `None` for a wheel with no flange.
+    pub(super) fn root(&self, taping: f64) -> Option<f64> {
+        let steep = |pair: &[[f64; 3]]| match pair {
+            [a, b] if (a[0] - b[0]).abs() > 0.0 => (b[1] - a[1]) / (b[0] - a[0]) > FACE,
+            _ => false,
+        };
+        let faces = self.points.windows(2).filter(|p| steep(p)).filter_map(|p| p.first()).map(|p| p[0]);
+        faces.filter(|y| *y < taping).reduce(f64::max)
+    }
+
+    /// Its points, `(Y, r, dy)`, each with the width it stands for.
+    pub(super) fn widths(&self) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
+        self.points.iter().enumerate().map(|(i, &[y, _, r])| {
+            let at = |j: usize| self.points.get(j).map_or(y, |p| p[0]);
+            (y, r, 0.5 * (at(i + 1) - at(i.saturating_sub(1))).abs())
+        })
     }
 
     fn placed(&self, centre: f64, lift: f64, roll: f64) -> impl Iterator<Item = (f64, f64, f64)> + '_ {

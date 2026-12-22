@@ -8,6 +8,7 @@ use libm::sin;
 use super::leap;
 use super::side::{APART, usize_of};
 use super::solve::{Contact, Entry, Pair, Seat, Second, Sides};
+use super::zones::Zones;
 
 /// The widest shift tabulated, either way.
 const WIDEST: f64 = 0.015;
@@ -25,7 +26,8 @@ const PERIOD: f64 = 256.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContactTable {
     entries: Vec<Entry>,
-    seats: Vec<Seat>,
+    /// One wheel alone at each offset: its tread's place and its flange's.
+    seats: Vec<Zones>,
     /// Where one wheel's flange tops its rail, where it has a flange.
     crest: Option<Meters>,
 }
@@ -60,7 +62,8 @@ impl ContactTable {
     }
 
     /// One wheel alone, unrolled, at `offset` outward from its place centred on the track: the axle's height at which
-    /// it just touches, and its places, each place's height read on its own across a leap (`leap`); held at the ends.
+    /// it just touches, and its places, its tread's and its flange's, each smooth in the offset (`zones`); held at the
+    /// ends.
     #[must_use]
     pub fn seat(&self, offset: Meters) -> Seat {
         let f = (offset.value().clamp(-SEATS, SEATS) + SEATS) / (2.0 * SEATS) * SEAT_INTERVALS;
@@ -69,7 +72,7 @@ impl ContactTable {
         let a = self.seats.get(index).copied().unwrap_or_default();
         let b = self.seats.get(index + 1).copied().unwrap_or(a);
         let t = (f - base).clamp(0.0, 1.0);
-        leap::seat(offset, &a, &b, t).unwrap_or(if t < 0.5 { Seat { offset, ..a } } else { Seat { offset, ..b } })
+        a.mix(&b, t).seat(offset)
     }
 
     /// The widest shift either way that the table covers.
@@ -176,7 +179,13 @@ impl ContactTable {
 
 /// Outward from its centred place, the first offset at which the wheel stands as high as it ever does; `None` where it
 /// never rises steeper than one in one, a tread with no flange.
-fn crest(seats: &[Seat]) -> Option<Meters> {
+fn crest(zones: &[Zones]) -> Option<Meters> {
+    let mut i = -1.0;
+    let seat = |z: &Zones| {
+        i += 1.0;
+        z.seat(Meters::new(-SEATS + 2.0 * SEATS * i / SEAT_INTERVALS))
+    };
+    let seats: Vec<Seat> = zones.iter().map(seat).collect();
     let outward = || seats.iter().filter(|s| s.offset.value() > 0.0);
     let steep = outward()
         .zip(outward().skip(1))

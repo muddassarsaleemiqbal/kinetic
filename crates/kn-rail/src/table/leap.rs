@@ -12,7 +12,7 @@
 use kn_units::{Meters, Radians};
 
 use super::side::APART;
-use super::solve::{Contact, Entry, Seat, Second};
+use super::solve::{Contact, Entry, Second};
 
 /// One place on a wheel: its contact, and the axle's rigid height on it alone, `lift + out roll − gap`.
 #[derive(Clone, Copy)]
@@ -101,23 +101,5 @@ pub(super) fn across(y: Meters, a: &Entry, b: &Entry, t: f64) -> Option<Entry> {
         roll: Radians::new(roll),
         left: contact(left, left_other, 1.0),
         right: contact(right, right_other, -1.0),
-    })
-}
-
-/// One wheel alone at `offset` between seats `a` and `b` at `t`, on its higher place: `None` where its places do not
-/// match from one seat to the other.
-pub(super) fn seat(offset: Meters, a: &Seat, b: &Seat, t: f64) -> Option<Seat> {
-    let pose = |s: &Seat| (s.lift.value(), 0.0);
-    let (on, other) = wheel((pose(a), &a.contact), (pose(b), &b.contact), 1.0, t)?;
-    Some(Seat {
-        offset,
-        lift: Meters::new(on.height),
-        contact: Contact {
-            across: on.at.across,
-            angle: on.at.angle,
-            radius: on.at.radius,
-            curvature: on.at.curvature,
-            second: other.map(|o| Second { gap: Meters::new((on.height - o.height).max(0.0)), ..o.at }),
-        },
     })
 }

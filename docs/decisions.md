@@ -26222,3 +26222,25 @@ laid up, read as tonnes on its empty hook: 20 mm is 1.5 t of ice, worth 0.74 t t
 `kn-electric-machine`. **Effect.** A 60 % block dips the voltage 12.3 % and the frequency 5.2 %, back inside 2 % in 0.65 s; at 40 % 8.6 % and 3.5 %. Two
 sets still synchronise and share. EM-04 now takes the bus's frequency over a second, since each firing swings the crank by 0.7 % either way.
 **Left.** The quadrature damper's time constant, the damping and the regulator's gains, which its sheet does not give.
+
+## 854. The labs' trains run on S1002 wheels and 60E1 rails, and a wheel's places move smoothly (`kn_rail::table::zones`, #117) (2026-12-22)
+
+**Context.** §774 drew the real profiles, and the labs' trains still ran on a plain cone. On the real pair a wheelset in a 150 m curve hopped, its
+outer wheel's load swinging between nothing and 600 kN. The S1002 lies so close along its rail that its nearest point leaps millimetres for a
+tenth of a millimetre's shift, three places lie within a loaded wheel's give of each other, and the table kept the nearest two of them, at least 3 mm
+apart: a third came and went under load, and each time gave the wheel energy.
+
+**Decision.** `table()` is the S1002 on the 60E1 at 1,435 mm and 1:40; the hunting bench keeps its cones. One wheel alone (`ContactTable::seat`, which
+the rows read) now has two places at every offset, its tread with the root up to half a radian, and its flange. Each is the quasi-elastic contact of
+Schupp, Weidemann and Mauer (*Vehicle System Dynamics* 41(5), 2004, §3.2): points weighed by `exp(−g / ε)`. The height's slope is then the mean slope the
+place pushes at, so going up and coming down cost the same. The whole wheelset's rigid pose (`ContactTable::at`, the equivalent conicity) stays rigid, as
+EN 15302 has it.
+
+**Effect.** The wheelset rides the curve steadily and climbs at Nadal's limit; the locomotive on leaves puts down 75 kN with sand where it had hopped
+along on 15.
+
+**Estimate.** `ε` = 10 µm, a tenth of what a loaded wheel is pressed in; the paper gives none. A place much flatter or sharper than a tread on its crown
+stands some hundredths of a millimetre high or low by it. **Left.** The worn S1002, AAR's 1B.
+
+**Also.** §776's cooler slow cylinder leaves less water in the blown gasket's bench (`trouble`): 0.34 to 0.87 L by where the crank stops, where its test
+asked for half a litre at every stop. It asks for 0.3 L.

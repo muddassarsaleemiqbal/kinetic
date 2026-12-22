@@ -18,6 +18,7 @@ mod side;
 mod solve;
 #[cfg(test)]
 mod tests;
+mod zones;
 
 pub(crate) use side::usize_of as index;
 

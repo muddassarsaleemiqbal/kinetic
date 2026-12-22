@@ -3,6 +3,7 @@
 use kn_units::{Meters, Radians};
 
 use super::side::{Near, Rail, Wheel, least, nearest};
+use super::zones::{Shared, Zones};
 use crate::section::Section;
 
 /// Bisection steps on the roll: 2⁻⁵⁰ of the range.
@@ -86,24 +87,19 @@ pub struct Seat {
 pub(super) struct Sides {
     rail: Rail,
     wheel: Wheel,
+    shared: Shared,
 }
 
 impl Sides {
     pub(super) fn new(pair: &Pair) -> Self {
-        Sides {
-            rail: Rail::new(&pair.rail, pair.rail_at.value(), pair.incline.value()),
-            wheel: Wheel::new(&pair.wheel, pair.taping.value()),
-        }
+        let wheel = Wheel::new(&pair.wheel, pair.taping.value());
+        let shared = Shared::new(&wheel, pair.taping.value());
+        Sides { rail: Rail::new(&pair.rail, pair.rail_at.value(), pair.incline.value()), wheel, shared }
     }
 
-    /// One wheel alone at `offset` outward and no roll: the axle's height at which it just touches, and where.
-    pub(super) fn alone(&self, offset: f64) -> Seat {
-        let lift = self.lift(offset, 0.0);
-        Seat {
-            offset: Meters::new(offset),
-            lift: Meters::new(lift),
-            contact: contact(nearest(&self.rail, &self.wheel, (offset, lift, 0.0))),
-        }
+    /// One wheel alone at `offset` outward and no roll: its tread's place and its flange's.
+    pub(super) fn alone(&self, offset: f64) -> Zones {
+        self.shared.at(&self.rail, offset)
     }
 
     /// The left wheel's lift at which it just touches, with its shift and roll.

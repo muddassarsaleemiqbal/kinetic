@@ -1,12 +1,15 @@
-//! The wheel and rail profiles every wheelset runs on, and their contact table: `kn_rail`'s flanged wheel (a 1:40
-//! tread from 60 mm out of its taping line, a 15 mm root and a 70° flange 20 mm long, its tip rounded at S1002's 12 mm) on its crowned rail head (a
-//! 300 mm crown and 13 mm corners down to 1:20 faces), the rails inclined 1:40 and their taping lines 0.75 m either
-//! side of the track's centre, as `kn-rail`'s table tests and `kn-couple-traction`'s RL-04 and RL-06 cases lay them
-//! (`rail.md` §2.1). The flange's 70° and Nadal's limit on it are those cases' too.
+//! The wheel and rail profiles every wheelset runs on, and their contact table: the S1002 wheel on the 60E1 rail
+//! (`kn_rail::profile`), the rails inclined 1:40 at 1,435 mm and the wheels' taping lines 0.75 m either side of the
+//! track's centre (`rail.md` §2.1).
+//!
+//! The hunting bench has a wheel of its own, a cone of any slope ([`table_of`]): a 15 mm root and a 70° flange 20 mm
+//! long, its tip rounded at S1002's 12 mm, on a crowned rail head (a 300 mm crown and 13 mm corners down to 1:20 faces),
+//! as `kn-rail`'s table tests lay them.
 
 use std::f64::consts::PI;
 
 use kn_align::{Piece, Plan, Pose};
+use kn_rail::profile::{rail_60e1, rail_at, s1002};
 use kn_rail::section::Section;
 use kn_rail::table::{ContactTable, Pair};
 use kn_units::{Meters, Radians, RadiansPerMeter};
@@ -16,6 +19,8 @@ use libm::{asin, atan, sqrt};
 pub const RADIUS: f64 = 0.46;
 /// How far either taping line is from the track's centre.
 const TAPING: f64 = 0.75;
+/// The track's gauge.
+const GAUGE: f64 = 1.435;
 /// The profiles' sampling.
 const SAMPLE: f64 = 5e-5;
 
@@ -63,7 +68,9 @@ fn crowned() -> Option<Section> {
 /// The pair's contact table. `None` if a profile or the table cannot be built.
 #[must_use]
 pub fn table() -> Option<ContactTable> {
-    table_of(1.0 / 40.0)
+    let (rail, incline) = (rail_60e1()?, Radians::new(atan(1.0 / 40.0)));
+    let rail_at = rail_at(&rail, m(GAUGE), incline)?;
+    ContactTable::new(&Pair { wheel: s1002(m(RADIUS))?, rail, taping: m(TAPING), rail_at, incline })
 }
 
 /// The contact table of wheels whose treads are cones of `cone`, on the same rails: more than the new 1:40, a worn
