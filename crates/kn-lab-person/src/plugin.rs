@@ -23,7 +23,8 @@ impl Plugin for PersonLabPlugin {
                     sim::keys,
                     camera::fly,
                     sim::rebuild,
-                    (look::frame, look::show).chain().run_if(sim::fresh),
+                    (look::frame, look::show, look::rivers).chain().run_if(sim::fresh),
+                    look::flow,
                     // Asked for or let go while the lab is held, it is seen at once.
                     view::first_person.run_if(view::turned),
                     look::overlay,

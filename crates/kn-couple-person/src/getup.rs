@@ -8,8 +8,11 @@
 //! hands never moved. Pushed from beside the chest, the body comes up onto its hands and feet, the hips high, the
 //! centre of mass past §4.4's 0.40 of its standing height.
 //!
-//! The rise from there is [`crate::lunge`]'s. The roll of a body lying face up is not driven yet: the body holds its
-//! brace, and the fall machine's stuck guard asks for the stand-clear prompt after 3 s.
+//! The palms are laid flat, the fingers ahead: a hand still lying on its edge or folded back is lifted over its place and
+//! set down again, and the arms wait for both hands and a body lying still (§711). Pushed off a folded hand the body
+//! came up skewed and the rise fell.
+//!
+//! The rise from there is [`crate::lunge`]'s; a body lying face up first rolls over ([`crate::roll`]).
 
 use kn_math::{DMat3, DQuat, DVec3, det};
 use kn_person_body::Joint;
@@ -22,11 +25,26 @@ use crate::step::flat;
 /// How long the hands are given to come beside the chest before the arms push, s (estimate: §4.4 gives the whole
 /// push-up 0.5–0.7 s).
 pub const PLACING: f64 = 0.4;
+/// The last part of [`PLACING`], s, which runs only once both hands are down and the body lies still, but for this share of
+/// its speed: a hand that cannot get down holds the push up for about a second (estimates, §711).
+const SETTLES: f64 = 0.06;
+const WAITS: f64 = 0.06;
+/// How near its place a hand counts as down, m, after a fall onto the front and after a roll, whose hands come from farther
+/// and stop short on an edge or folded; and the centre of mass's speed under which the body lies still, m/s
+/// (estimates, §711).
+const PLACED: f64 = 0.09;
+const PLACED_ROLLED: f64 = 0.04;
+const STILL: f64 = 0.08;
 /// Where each hand is placed: out from the shoulder, back from it toward the feet, and the wrist's height over the
 /// ground, m (estimates: a push-up's hands, the palm's thickness).
 const OUT: f64 = 0.12;
 const BACK: f64 = 0.05;
-const WRIST: f64 = 0.04;
+const WRIST: f64 = 0.03;
+/// How high over its place a hand that is not yet over it, palm down, is carried there, m, how near counts as over it, m,
+/// and how level the palm is then, the cosine of its tilt (estimates, §711).
+const CARRIED: f64 = 0.1;
+const OVER: f64 = 0.06;
+const LEVEL: f64 = 0.8;
 /// The shoulders, elbows and wrists, left then right.
 const ARMS: [(Joint, Joint, Joint, f64); 2] = [
     (Joint::ShoulderLeft, Joint::ElbowLeft, Joint::WristLeft, 1.0),
@@ -47,8 +65,10 @@ impl Person {
         if t < PLACING {
             for (shoulder, elbow, wrist, side) in ARMS {
                 let out = flat(left * side).normalize_or(DVec3::ZERO);
-                let Some(s) = self.anchor(world, shoulder) else { continue };
-                let at = flat(s) + out * OUT - ahead * BACK + DVec3::Y * WRIST;
+                let Some(place) = self.palm_place(world, shoulder, ahead, out) else { continue };
+                let there = self.anchor(world, wrist).is_some_and(|w| flat(w - place).length() < OVER);
+                let at = if there && self.palm_down(world, wrist) > LEVEL { place } else { place + DVec3::Y * CARRIED };
+                set(wrist, self.palm_flat(world, wrist, ahead, side));
                 if let Some((q_s, q_e)) = self.arm_to(world, (shoulder, elbow, wrist), at, out + DVec3::Y) {
                     set(shoulder, Some(q_s));
                     set(elbow, Some(q_e));
@@ -62,7 +82,46 @@ impl Person {
         for joint in [Joint::KneeLeft, Joint::KneeRight] {
             set(joint, self.child_toward(world, joint, -ahead));
         }
+        for (_, _, wrist, side) in ARMS {
+            set(wrist, self.palm_flat(world, wrist, ahead, side));
+        }
         posture
+    }
+
+    /// The offset of `wrist` that lays its hand flat on the ground, the palm down and the fingers `ahead`, on the left
+    /// (`side` +1) or the right (−1).
+    fn palm_flat(&self, world: &World, wrist: Joint, ahead: DVec3, side: f64) -> Option<DQuat> {
+        let forearm = world.pose(self.body(wrist.parent())?)?.rotation;
+        // The hand hangs with its long axis (local x) down, its thumb (y) forward and its palm (∓z) toward the body.
+        let palm = DVec3::NEG_Y * side;
+        let want = DQuat::from_mat3(&DMat3::from_cols(ahead, palm.cross(ahead), palm));
+        Some(forearm.inverse() * want * self.rest.get(wrist.index())?.inverse())
+    }
+
+    /// How level the hand of `wrist` lies: 1 flat, palm down or up, 0 on its edge.
+    fn palm_down(&self, world: &World, wrist: Joint) -> f64 {
+        self.body(wrist.child()).and_then(|b| world.pose(b)).map_or(0.0, |p| (p.rotation * DVec3::Z).y.abs())
+    }
+
+    /// Where the hand of `shoulder` is placed for the push, its wrist's, the body's side toward `out`.
+    fn palm_place(&self, world: &World, shoulder: Joint, ahead: DVec3, out: DVec3) -> Option<DVec3> {
+        Some(flat(self.anchor(world, shoulder)?) + out * OUT - ahead * BACK + DVec3::Y * WRIST)
+    }
+
+    /// The time into the push-up a step of the world after `t`, run slow while the push waits for the hands ([`SETTLES`]).
+    pub(crate) fn push_up_time(&self, world: &World, t: f64, ahead: DVec3, left: DVec3) -> f64 {
+        let dt = world.settings().step.value();
+        if !(PLACING - SETTLES..PLACING).contains(&t) {
+            return t + dt;
+        }
+        let near = if self.roll.is_some() { PLACED_ROLLED } else { PLACED };
+        let down = |(shoulder, _, wrist, side): (Joint, Joint, Joint, f64)| {
+            let out = flat(left * side).normalize_or(DVec3::ZERO);
+            let at = self.palm_place(world, shoulder, ahead, out).zip(self.anchor(world, wrist));
+            at.is_none_or(|(place, wrist)| (place - wrist).length() < near)
+        };
+        let still = self.centre_of_mass(world).1.length() < STILL;
+        t + if still && ARMS.into_iter().all(down) { dt } else { WAITS * dt }
     }
 
     /// The shoulder's and the elbow's offsets that put the wrist at `at` (world), the elbow bent toward `hint`, for
@@ -89,8 +148,9 @@ impl Person {
         let f = (s + w * d - (s + u * l1)).normalize_or(u);
         let bend = det::acos(det::clamp(u.dot(f), -1.0, 1.0));
         // The upper arm's spawn frame (its long axis and the elbow's axis), carried onto (u, n).
-        let d0 = (a_e - a_s).normalize_or(DVec3::NEG_Y);
-        let a0 = self.layout.joint(elbow)?.axis;
+        let faces = self.turned();
+        let d0 = faces * (a_e - a_s).normalize_or(DVec3::NEG_Y);
+        let a0 = faces * self.layout.joint(elbow)?.axis;
         let a0 = (a0 - d0 * a0.dot(d0)).normalize_or(DVec3::Z);
         let n = if bend > 1e-3 { u.cross(f).normalize_or(a0) } else { a0 };
         let turn = DMat3::from_cols(u, n, u.cross(n)) * DMat3::from_cols(d0, a0, d0.cross(a0)).transpose();

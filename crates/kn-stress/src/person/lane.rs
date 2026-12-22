@@ -123,6 +123,17 @@ impl Lane {
         })
     }
 
+    /// The water of [`Self::water`] as a box, for a picture: its middle and its size, world, m; from the bank's edge to the
+    /// strip's end, over the strip's width, down to the bed.
+    #[must_use]
+    pub fn water_box(&self) -> Option<(DVec3, DVec3)> {
+        let level = self.water()?.level;
+        let end = self.start + RUN + 4.0;
+        let from = if self.kind == LaneKind::River { self.start + LEAD_IN } else { self.start - 2.0 };
+        let middle = DVec3::new(0.5 * (from + end), level - 0.5 * RIVER_DEPTH, self.z);
+        Some((middle, DVec3::new(end - from, RIVER_DEPTH, 2.0 * HALF_WIDTH + 0.4)))
+    }
+
     /// The ground's normal at the start, world.
     #[must_use]
     pub fn normal(&self) -> DVec3 {

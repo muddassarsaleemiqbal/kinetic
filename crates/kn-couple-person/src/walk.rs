@@ -47,7 +47,7 @@ mod lift;
 mod pitch;
 mod spot;
 mod swing;
-mod turn;
+pub(crate) mod turn;
 mod wade;
 
 pub(crate) use high::high_step;

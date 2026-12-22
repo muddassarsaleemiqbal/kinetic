@@ -1,11 +1,12 @@
 //! PER-02 (c) in the world: a push the person cannot step out of, a braced fall, and lying still.
 
-use kn_math::DVec3;
+use kn_math::{DQuat, DVec3};
 use kn_person_balance::fall::{Stage, State};
-use kn_person_body::Segment;
-use kn_physics::Settings;
+use kn_person_body::{Build, Joint, Layout, Segment};
+use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
 
 use super::{stand, standing_with};
+use crate::Person;
 
 /// What came of a push under the fall machine.
 #[derive(Debug)]
@@ -114,6 +115,55 @@ fn per02c_gets_up_after_other_falls() {
         let took = got_up(&fell);
         eprintln!("{impulse} N·s: up in {took:?} s");
         assert!(took.is_some_and(|t| t <= 3.5), "{impulse} N·s: {fell:?}");
+    }
+}
+
+/// Pushed over backward, or forward and aside, facing any way, the person rolls over if they must and stands up at the
+/// first try (`docs/decisions.md` §711).
+#[test]
+fn gets_up_after_falls_all_ways() {
+    let falls = [
+        (0.0, -220.0, 0.0, 0.7),
+        (0.0, -240.0, -60.0, 0.7),
+        (2.4, -250.0, 30.0, 0.6),
+        (-1.3, -280.0, 50.0, 0.8),
+        (3.1, 230.0, 0.0, 0.7),
+        (-0.6, 250.0, 40.0, 0.6),
+    ];
+    for (yaw, ahead, aside, friction) in falls {
+        let turn = DQuat::from_rotation_y(yaw);
+        let heading = turn * DVec3::X;
+        let mut world = World::new(Settings::default());
+        let at = Pose { position: DVec3::ZERO, rotation: turn };
+        let mut person = Person::spawn(&mut world, Layout::standing(Build::REFERENCE), at, DVec3::Y, 1).expect("spawn");
+        let sole =
+            person.ankles(&world).expect("ankles").y - person.layout().joint(Joint::AnkleLeft).expect("ankle").anchor.y;
+        let floor = Pose::at(DVec3::Y * (sole - 0.5));
+        let ground = Shape::cuboid(DVec3::new(20.0, 1.0, 20.0));
+        world.add_body(&BodyDesc::fixed(ground, Material { friction, ..Material::CONCRETE }, floor)).expect("floor");
+        let step = |person: &mut Person, world: &mut World| {
+            let posture = person.balance_posture(world, heading);
+            person.hold(world, &posture);
+            world.step();
+            person.fall_state()
+        };
+        for _ in 0..120 {
+            step(&mut person, &mut world);
+        }
+        let pelvis = person.body(Segment::Pelvis).expect("pelvis");
+        let at = world.pose(pelvis).expect("pose").position;
+        world.apply_force(pelvis, turn * DVec3::new(ahead, 0.0, aside) * 240.0, at);
+        let mut states = vec![step(&mut person, &mut world)];
+        for _ in 0..(6 * 240) {
+            let state = step(&mut person, &mut world);
+            if states.last() != Some(&state) {
+                states.push(state);
+            }
+        }
+        eprintln!("{yaw} rad, ({ahead}, {aside}) N·s: {states:?}");
+        assert_eq!(states.last(), Some(&State::Standing), "{yaw} {ahead} {aside}");
+        assert_eq!(states.iter().filter(|s| matches!(s, State::Falling)).count(), 1, "{yaw} {ahead} {aside}");
+        assert_eq!(states.contains(&State::GettingUp(Stage::Roll)), ahead < 0.0, "{yaw} {ahead} {aside}");
     }
 }
 

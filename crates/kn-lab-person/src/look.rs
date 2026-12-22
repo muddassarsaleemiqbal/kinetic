@@ -49,6 +49,47 @@ pub(crate) fn show(lab: Res<LabRes>, mut cast: Cast<BodyId>) {
     cast.show(bodies, |(shape, material), wardrobe| Some(wardrobe.plain(shape, paint(&material))));
 }
 
+/// A river's water, and its middle, world.
+#[derive(Component)]
+pub(crate) struct River(DVec3);
+
+/// How far the water stands in from its channel's faces and under its bank's top, m: two faces in one place flicker.
+const INSET: f64 = 0.01;
+
+/// Puts in the water of the scene just built, seen through, and takes the last scene's out.
+pub(crate) fn rivers(
+    lab: Res<LabRes>,
+    old: Query<Entity, With<River>>,
+    mut commands: Commands,
+    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+) {
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    for (middle, size) in lab.0.site.walkers().filter_map(|w| w.lane.water_box()) {
+        let size = (size - DVec3::splat(2.0 * INSET)).as_vec3();
+        let paint = StandardMaterial {
+            base_color: Color::srgba(0.16, 0.36, 0.42, 0.55),
+            perceptual_roughness: 0.1,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        };
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::from_size(size))),
+            MeshMaterial3d(materials.add(paint)),
+            Transform::default(),
+            River(middle),
+        ));
+    }
+}
+
+/// Keeps the water where it is as the picture's own middle moves.
+pub(crate) fn flow(stage: Res<Stage>, mut water: Query<(&River, &mut Transform)>) {
+    for (river, mut at) in &mut water {
+        at.set_if_neq(Transform::from_translation(stage.point(river.0)));
+    }
+}
+
 /// A ring laid on the ground, or a line, drawn over the bench.
 #[derive(Clone, Copy, Debug)]
 struct Mark {

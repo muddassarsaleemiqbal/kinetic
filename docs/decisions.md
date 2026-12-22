@@ -24432,6 +24432,38 @@ for good; the boost is now 1.4 times the motor's own drop at rated current, as a
 
 **Left.** Saturation of the leakage and the main field. The share of the losses that is the drag and the start of the stator's
 share are estimates, chosen on these motors.
+## 711. A person fallen on their back rolls over and gets up, whichever way they face (`kn-couple-person` `roll.rs`, `getup.rs`, `lunge/`, `kn-person-balance` `fall/machine.rs`; PER-02 (c)) (2026-12-22)
+
+**Before.** A body lying face up held its brace until the stand-clear prompt (§401). One that fell forward and aside, or
+faced any way but +x, stood at the first try in 10 of 24 falls: §539 and §583 tried straight falls facing +x.
+
+**Decision.**
+- **The roll is four poses gone through in 1.0 s**, each a direction for every limb in the trunk's or the pelvis's frame: the
+  far arm and knee are thrown across, the trunk twists after them. Searched for in the engine for the quickest roll that ends
+  on the front; mirrored to the side the body already leans to. No force is put on the body.
+- **They get up the way they lie.** Until the arms push, the person's facing follows the lying trunk, and the rise and its
+  balance go by it. Standing, they turn on the spot to the way asked (over 0.35 rad off; less was never turned back).
+- **Palms flat, then push.** The hands had been folded back under their wrists, or lay on an edge, and the push went aside.
+  Now the hand is laid palm down, fingers ahead, lifted over its place first where it lies otherwise. The last 0.06 s of the
+  0.4 s it is given runs only with both hands down (40 mm after a roll, 90 mm after a fall onto the front) and the body
+  still, and at 0.06 of its speed otherwise, so a hand that cannot get down holds the push up for a second at most. The
+  elbow's axis is turned with the way the body faces: it was the spawn's, facing +x.
+- **The foot that steps up is the one the body does not drift from**: the left where it drifts to the right faster than
+  0.1 m/s, else the right. With the right foot alone, bodies rolled to one side fell and their mirror images stood.
+- **The machine** ends a push-up run past its 0.7 s as soon as the body is up on all fours, not 0.5 s after the stage starts
+  over; and settles for hands and knees only once the body has stopped coming up for 0.1 s.
+- **The rise's numbers were searched for again** over 14 falls of all kinds, not straight ones.
+
+**Checked.** 128 falls the search never saw (pushes of 220 to 320 N·s forward or back with up to 60 aside, facing any way,
+friction 0.5 to 0.9): 62 of 64 forward and 63 of 64 backward stand at the first try; before the last four points, 10 of 24
+and 1 of 24. Straight forward the push-up keeps its 0.7 s (§4.4). `gets_up_after_falls_all_ways` keeps six.
+
+**Left.** The hardest falls (over 300 N·s) can tip as they come up; they lie down and try again. Rolling over on a slope,
+in mud or between obstacles is not tried.
+
+In passing: the river of bench 2 in the person lab is drawn (`kn-lab-person` `look.rs`), from `Lane::water_box`, the box the
+physics' water fills, 10 mm inside its channel so no two faces share a place.
+
 
 ## 675. A soot filter on a machine (`kn-couple-machines` `exhaust_line.rs`; bench 1's engine in the machines lab) (2026-12-22)
 

@@ -14,6 +14,8 @@ use crate::step::{Gait, flat};
 /// The least a deep step's foot lands ahead of the other for its landing to be a lunge, m (estimate,
 /// `docs/decisions.md` §583).
 const AHEAD: f64 = 0.2;
+/// The speed to the right past which a rise steps up with the left foot, m/s (estimate, §711).
+const DRIFTS: f64 = 0.1;
 
 impl Person {
     /// A lunge of `kind` on foot `front`, from the body as it stands.
@@ -70,22 +72,23 @@ impl Person {
         Some(Lunge { place: Some(place), ..lunge })
     }
 
-    /// The rise from hands and feet: the right foot steps up under the body along `heading`, the hands planted where
-    /// they are.
+    /// The rise from hands and feet: a foot steps up under the body along `heading`, the hands planted where they are. It
+    /// is the right foot, or the left where the body drifts to the right, so it comes to stand over the rear one's side.
     pub(crate) fn rising(&self, world: &World, heading: DVec3) -> Option<Lunge> {
-        let (front, rear) = (1, Leg::of(0));
+        let across = DVec3::Y.cross(heading);
+        let (c, v) = self.centre_of_mass(world);
+        let front = usize::from(v.dot(across) > -DRIFTS);
+        let (rear, side) = (Leg::of(1 - front), if front == 0 { 1.0 } else { -1.0 });
         let kind = Kind::Up;
         let [ahead, inward] = kind.tuning().step;
         let sole = self.sole_plan();
         // The ground, under the rear toes.
         let foot = world.pose(self.body(rear.foot)?)?.rotation;
         let level = (self.ankle(world, rear.ankle)? + foot * DVec3::new(sole.toe.value(), -sole.ankle.value(), 0.0)).y;
-        let across = DVec3::Y.cross(heading);
-        let (c, _) = self.centre_of_mass(world);
         let hip = self.anchor(world, Leg::of(front).hip)?;
         let to = flat(c)
             + heading * ahead
-            + across * ((hip - c).dot(across) - inward)
+            + across * ((hip - c).dot(across) - side * inward)
             + DVec3::Y * (level + sole.ankle.value());
         let from = self.ankle(world, Leg::of(front).ankle)?;
         let path = SwingPath::over(from, to, heading, &sole, &|_: f64, _: f64| level);

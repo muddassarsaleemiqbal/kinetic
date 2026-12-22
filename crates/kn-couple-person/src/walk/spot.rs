@@ -94,7 +94,7 @@ impl Person {
 
     /// Turns the standing person on the spot toward `asked`, and brings them to `place` if one is given, moved on by a
     /// step of the world: the heading the balance laws hold meanwhile, or none once the person is there (or walks).
-    pub(super) fn stand_facing(
+    pub(crate) fn stand_facing(
         &mut self,
         world: &World,
         asked: DVec3,

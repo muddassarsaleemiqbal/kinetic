@@ -33,7 +33,7 @@ const SHARP: f64 = 0.3;
 const SHARP_SPEED: f64 = 1.2;
 
 /// The turn about +y from `from` to `to`, both level, rad: positive to the left.
-pub(super) fn between(from: DVec3, to: DVec3) -> f64 {
+pub(crate) fn between(from: DVec3, to: DVec3) -> f64 {
     det::atan2(from.cross(to).y, from.dot(to))
 }
 
@@ -46,7 +46,7 @@ impl Person {
     }
 
     /// Turns the way the person faces by `by` rad about +y: the pelvis's upright and every segment's rest in the world.
-    pub(super) fn face(&mut self, by: f64) {
+    pub(crate) fn face(&mut self, by: f64) {
         let turn = DQuat::from_rotation_y(by);
         self.upright = turn * self.upright;
         for q in &mut self.spawned {

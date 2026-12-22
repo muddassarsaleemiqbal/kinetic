@@ -108,6 +108,8 @@ const RISEN: f64 = 0.85;
 const STUCK_TIME: u64 = 3000;
 /// The least rise that counts as progress, over the standing height: estimate.
 const PROGRESS: f64 = 0.02;
+/// How long without progress the push-up has come as far as it will, ms (estimate, `docs/decisions.md` §711).
+const HALTED: u64 = 100;
 /// Facing up or down past this dot product counts as supine or prone.
 const FACE: f64 = 0.5;
 
@@ -235,8 +237,12 @@ impl Fall {
             (Stage::Roll, true) => Some(State::GettingUp(Stage::PushUp)),
             (Stage::PushUp, true) => Some(State::GettingUp(Stage::Rise)),
             (Stage::Rise, true) => Some(State::Standing),
-            // Up on hands and knees only: the rise goes from there.
-            (Stage::PushUp, false) if self.held >= self.steps(most) && sense.height >= ON_KNEES => {
+            // Up on hands and knees only, and no longer coming up: the rise goes from there.
+            (Stage::PushUp, false)
+                if self.held >= self.steps(most)
+                    && sense.height >= ON_KNEES
+                    && self.since_progress >= self.steps(HALTED) =>
+            {
                 Some(State::GettingUp(Stage::Rise))
             }
             // A stage that has run its longest without its goal starts again: from the roll if the body lies face
@@ -247,7 +253,12 @@ impl Fall {
             (_, false) => None,
         };
         if let Some(n) = next {
+            let again = n == self.state;
             self.enter(n);
+            // The same stage run on may end as soon as its goal is met.
+            if again {
+                self.held = self.steps(least);
+            }
         }
     }
 

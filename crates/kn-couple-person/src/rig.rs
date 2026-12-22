@@ -92,6 +92,8 @@ pub struct Person {
     pub(crate) stops: [Option<(ExternalRowId, DVec3)>; 2],
     /// The time since the push-up began, s ([`crate::getup`]).
     pub(crate) getup: Option<f64>,
+    /// The roll from face up to face down under way, or gone through ([`crate::roll`]).
+    pub(crate) roll: Option<crate::roll::Roll>,
     /// A drop's landing under way ([`crate::land`]).
     pub(crate) drop: Option<crate::land::Phase>,
     /// An item carried in the hands and its mass, kg, counted in the centre of mass the balance laws hold
@@ -224,6 +226,7 @@ impl Person {
             sink: 0.0,
             stops: [None; 2],
             getup: None,
+            roll: None,
             drop: None,
             walk: None,
             lean: 0.0,

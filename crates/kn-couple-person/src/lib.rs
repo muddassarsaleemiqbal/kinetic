@@ -47,6 +47,7 @@ pub mod lunge;
 pub mod rail;
 pub mod reduced;
 pub mod rig;
+mod roll;
 pub mod seat;
 pub mod stand;
 pub mod statics;

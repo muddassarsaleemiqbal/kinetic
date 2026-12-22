@@ -9,8 +9,8 @@
 //! of its standing stiffness (15 %) at its damping ratio (0.7), and the protective reflex reaches both arms down and
 //! ahead along the fall, 45° below the horizontal, so the hands meet the ground first (Hsiao & Robinovitch 1998).
 //! Once the body lies still the machine goes on to get up: face down, the push-up onto hands and feet
-//! ([`crate::getup`]), then a foot stepped up under the chest and the body carried up over it ([`crate::lunge`]). The roll
-//! of a body lying face up is not driven yet (§401).
+//! ([`crate::getup`]), then a foot stepped up under the chest and the body carried up over it ([`crate::lunge`]); face up,
+//! first the roll onto the front ([`crate::roll`]).
 
 use kn_math::{DMat3, DQuat, DVec3, det};
 use kn_person_balance::fall::{Fall, Mode, Sense, Stage, State};
@@ -22,6 +22,10 @@ use crate::hold::Posture;
 use crate::leg::Leg;
 use crate::rig::Person;
 use crate::step::Gait;
+use crate::walk::turn::between;
+
+/// How far from the way asked a person may face and still balance about it, rad (estimate, §711): a fall's twist.
+const FACES: f64 = 0.35;
 
 /// What the senses keep from one step to the next.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -42,6 +46,7 @@ impl Person {
     /// horizontal unit vector, world.
     #[must_use]
     pub fn balance_posture(&mut self, world: &World, heading: DVec3) -> Posture {
+        let heading = self.faced(world, heading);
         let sense = self.sense(world, heading);
         let mode = self.fall.step(&sense);
         self.fall_mode = mode;
@@ -50,11 +55,18 @@ impl Person {
         }
         match mode.state {
             State::Standing | State::Airborne | State::Landing => self.standing_posture(world, heading),
-            // Face up, the roll is not driven yet: the body holds its brace (§401).
-            State::Falling | State::Lying { .. } | State::GettingUp(Stage::Roll) => {
+            State::Falling | State::Lying { .. } => {
+                self.gait = Gait::Standing;
+                (self.getup, self.roll) = (None, None);
+                self.braced(world, &mode)
+            }
+            // Face up, the roll onto the front, gone through whole before the push-up (`crate::roll`).
+            State::GettingUp(Stage::Roll | Stage::PushUp)
+                if self.roll.map_or(mode.state == State::GettingUp(Stage::Roll), |r| !r.over()) =>
+            {
                 self.gait = Gait::Standing;
                 self.getup = None;
-                self.braced(world, &mode)
+                self.rolling(world)
             }
             // On hands and feet, a foot steps up under the chest and the body comes up over it (`crate::lunge`).
             State::GettingUp(Stage::Rise) => {
@@ -70,13 +82,30 @@ impl Person {
             // Face down, the push-up (`crate::getup`).
             State::GettingUp(_) => {
                 self.gait = Gait::Standing;
-                let dt = world.settings().step.value();
-                let t = self.getup.map_or(0.0, |t| t + dt);
-                self.getup = Some(t);
                 let (ahead, left) = self.lying_frame(world);
+                // A body that rolled over, or fell twisted, lies another way than it stood: it gets up that way.
+                if self.getup.is_none_or(|t| t < crate::getup::PLACING) {
+                    self.face(between(self.facing(), ahead));
+                }
+                let t = self.getup.map_or(0.0, |t| self.push_up_time(world, t, ahead, left));
+                self.getup = Some(t);
                 self.pushing_up(world, t, ahead, left)
             }
         }
+    }
+
+    /// The heading to balance about: `asked`, or, got up facing another way ([`FACES`]), the way the person faces, turning
+    /// on the spot toward `asked` once they stand (§711).
+    fn faced(&mut self, world: &World, asked: DVec3) -> DVec3 {
+        let toward = crate::step::flat(asked).normalize_or(DVec3::X);
+        let down = matches!(self.fall.state(), State::GettingUp(_));
+        if !down && between(self.facing(), toward).abs() <= FACES && !self.is_turning() {
+            return asked;
+        }
+        let level = self.ground_height(world, 0);
+        let turning = self.fall.state() == State::Standing;
+        let turned = if turning { self.stand_facing(world, toward, None, &|_: f64, _: f64| level) } else { None };
+        turned.unwrap_or_else(|| self.facing())
     }
 
     /// The fall machine's state.
@@ -184,7 +213,7 @@ impl Person {
     }
 
     /// The way the head lies from the hips on the ground plane, and the trunk's left side, world.
-    fn lying_frame(&self, world: &World) -> (DVec3, DVec3) {
+    pub(crate) fn lying_frame(&self, world: &World) -> (DVec3, DVec3) {
         let (Some(pose), Some(spawned)) =
             (self.body(Segment::Torso).and_then(|b| world.pose(b)), self.spawned.get(Segment::Torso.index()))
         else {
