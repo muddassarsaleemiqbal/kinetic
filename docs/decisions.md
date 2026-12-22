@@ -26674,3 +26674,16 @@ A pack's surroundings were a number. The solar shed's battery now stands in a bl
 **Shown** on the damage lab's bench 2 (`Tab` to the sled, `B` the belt, `G` the bag, `[ ]` the speed).
 
 **Left.** Passenger, side and curtain bags; a bag against someone sitting too near; the squib and the clock spring as parts of a car's own net.
+
+## 894. A power harrow and the packer behind it (`kn-terrain-tool` `harrow.rs`, `kn-couple-terrain` `tine/stir.rs`, `kn-stress` `terrain/harrow.rs`; `docs/catalogue/farm.md`) (2026-12-22)
+
+- **A tine's way is a trochoid,** so its bite is not a number to set: it takes `2π v / (z ω) cos θ` of standing soil on the front half of its circle and stirs loose soil the rest of the way round. How much of
+  its force is the standing soil's is that bite over the strip a tine breaks by itself, its thickness and half its depth to either side; the force is Godwin and Spoor's in each, with Swick and Perumpral's speed term.
+- **Checked** against Balsari and others (*Biosystems Engineering* 202, 2021), a 3 m harrow in silt loam: 114, 214, 213 and 374 N·m where they measured 108, 205, 201 and 392, with loam's own numbers here and nothing fitted.
+  In a field it works by the roller, 9 cm deep at 6 km/h, it takes 23 kW where theirs took about 22.
+- **Twelve rotors** are twelve bodies geared one against the next; the PTO turns the first through a slip clutch. A stone between two tines stops them all and the clutch slips.
+- **The packer** rides on arms behind the tines, so its bottom sets how deep they go. What they stirred is ground again as soon as the board has passed, so the roller presses it and it stays pressed.
+
+**Left.** Clods and how fine they come out (the ground has no clod size yet); tines that wear short; a packer that clogs in wet clay.
+
+**Shown** on the terrain lab's bench 4, the fourth lane.

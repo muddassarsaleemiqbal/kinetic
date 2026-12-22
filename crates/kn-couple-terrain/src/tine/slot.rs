@@ -23,10 +23,13 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, JointError, World};
 use kn_terrain::{Commit, Edit};
 use kn_terrain_soil::{Ledger, SoilKind};
-use kn_terrain_tool::{CellIndex, Cut, PloughBody, Stroke, Tool, cut, plough, rip};
+use kn_terrain_tool::{CellIndex, Cut, PloughBody, Rotors, Stirred, Stroke, Tool, cut, plough, rip};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, PascalsPerMeter, Radians};
+use kn_units::{
+    KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, PascalsPerMeter, Radians, RadiansPerSecond,
+};
 
+use super::stir::{self, Stirs};
 use crate::cutter::{centre, f64_of, forward, whole};
 use crate::{Cutter, Teeth};
 
@@ -76,6 +79,9 @@ pub struct Tine {
     /// Its teeth, where they wear.
     #[serde(default)]
     teeth: Option<Teeth>,
+    /// A power harrow's rotors in its place, where it has them.
+    #[serde(default)]
+    stirs: Option<Stirs>,
 }
 
 impl Tine {
@@ -107,6 +113,7 @@ impl Tine {
             resting: Vec::new(),
             sub: 0,
             teeth: None,
+            stirs: None,
         })
     }
 
@@ -145,6 +152,26 @@ impl Tine {
         self.teeth.as_ref()
     }
 
+    /// Puts a power harrow's `rotors` in its place: they stir the ground over its lip's width where it goes, and turn as they are told ([`Self::turn`]).
+    #[must_use]
+    pub fn that_stirs(mut self, rotors: Rotors) -> Self {
+        self.stirs = Some(Stirs::new(rotors));
+        self
+    }
+
+    /// Tells its rotors how fast they turn over the coming step.
+    pub const fn turn(&mut self, omega: RadiansPerSecond) {
+        if let Some(s) = &mut self.stirs {
+            s.omega = omega;
+        }
+    }
+
+    /// What the ground takes from its rotors over the coming step, where it has some; nothing out of the ground.
+    #[must_use]
+    pub fn stirred(&self) -> Stirred {
+        self.stirs.map_or_else(Stirred::default, |s| s.took)
+    }
+
     fn ends_now(&self, world: &World) -> Option<[DVec3; 2]> {
         let pose = world.pose(self.body)?;
         Some([pose.transform_point(self.ends[0]), pose.transform_point(self.ends[1])])
@@ -162,12 +189,15 @@ impl Tine {
     /// The failure load for the coming step as a cut (draft and vertical); `None` where the tine is still or out of
     /// the bank.
     fn force(&mut self, world: &World, ground: &Ground) -> Option<Cut> {
+        if let Some(s) = &mut self.stirs {
+            s.took = Stirred::default();
+        }
         let [a, b] = self.ends_now(world)?;
         let (v, w) = world.velocity(self.body)?;
         let centre = world.pose(self.body)?.position;
         let mid = (a + b) * 0.5;
         let speed = (v + w.cross(mid - centre)).dot(forward([a, b]));
-        if speed.is_nan() || speed < STILL {
+        if speed.is_nan() || (speed < STILL && self.stirs.is_none()) {
             return None;
         }
         let tip = self.cutter.ahead(world)?;
@@ -194,8 +224,11 @@ impl Tine {
             surcharge: Pascals::new(0.0),
             heaped: Newtons::new(0.0),
             density: KilogramsPerCubicMeter::new(density),
-            speed: MetersPerSecond::new(speed),
+            speed: MetersPerSecond::new(speed.max(0.0)),
         };
+        if let Some(s) = &mut self.stirs {
+            return s.meets(&tool, kind);
+        }
         let (draft, vertical) = match self.throw {
             Throw::InPlace => rip(&tool).map(|r| (r.draft, r.vertical))?,
             Throw::Turned { turn, .. } => plough(&PloughBody { share: tool, turn }).map(|p| (p.draft, p.vertical))?,
@@ -262,13 +295,14 @@ impl Tine {
         }
         let held = self.cut.take(self.cut.total());
         for &(cell, _) in &from {
+            let rest = if self.stirs.is_some() { stir::LEVELLED } else { REST };
             match self.resting.binary_search_by_key(&cell, |(c, _)| *c) {
                 Ok(at) => {
                     if let Some((_, left)) = self.resting.get_mut(at) {
-                        *left = REST;
+                        *left = rest;
                     }
                 }
-                Err(at) => self.resting.insert(at, (cell, REST)),
+                Err(at) => self.resting.insert(at, (cell, rest)),
             }
         }
         for kind in SoilKind::ALL {

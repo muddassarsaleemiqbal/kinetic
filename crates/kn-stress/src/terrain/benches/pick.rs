@@ -70,7 +70,7 @@ pub enum Bench {
     /// Bench 3: a crawler excavator digging T1's trench through loam, clay and sand to bedrock on its own engine and oil,
     /// its operator's levers or a person's opening its valves.
     Trench,
-    /// Bench 4: a dozer pushing T3's heap, a tractor ploughing and a dozer ripping, side by side.
+    /// Bench 4: a dozer pushing T3's heap, a tractor ploughing, a dozer ripping and a power harrow, side by side.
     Blades,
     /// Bench 5: a narrow outrigger and a wide mat under one load on soft clay, and cut faces in sand and clay.
     Slopes,
@@ -112,7 +112,7 @@ impl Bench {
             Self::Plates => "1  Plates on the eight soils".to_owned(),
             Self::Wheels => "2  A test tyre and tracks on sand, loam, mud, peat and snow".to_owned(),
             Self::Trench => "3  Excavator trench and spoil heap".to_owned(),
-            Self::Blades => "4  Dozer, plough and ripper".to_owned(),
+            Self::Blades => "4  Dozer, plough, ripper and power harrow".to_owned(),
             Self::Slopes => "5  Outrigger and mat; sand and clay faces".to_owned(),
             Self::Monster(kind, k) => format!("6  {} at x{k}", kind.name()),
             Self::Rain => "7  Rain on heaps of sand, loam and clay".to_owned(),

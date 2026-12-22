@@ -1,15 +1,19 @@
-//! Bench 4 (`terrain.md` §9.2): three lanes side by side on T1's ground: T3's 40 t dozer pushing its 50 m³ heap 40 m
+//! Bench 4 (`terrain.md` §9.2): four lanes side by side on T1's ground: T3's 40 t dozer pushing its 50 m³ heap 40 m
 //! and back, and on a strip of field pressed by earlier traffic, T4's tractor ploughing and T4's dozer ripping, each the
-//! rig its own scene built (§143, §152), with the ideal drives plan 1.10 gives them until 1e.
+//! rig its own scene built (§143, §152), with the ideal drives plan 1.10 gives them until 1e; and beside them a power harrow with its packer
+//! over 60 m of the same field ([`Harrow`]).
 
 use kn_physics::{Settings, World};
 use kn_terrain::{Terrain, Weather};
 
+use super::super::harrow::{Harrow, Works};
 use super::super::{Machine, Site, dozer, tillage, trench};
 
 /// The dozer's lane along z, m, and the field's first strip's edge.
 const LANE: f64 = 0.0;
 const FIELD: f64 = 24.0;
+/// How far past the strips the harrow's lane lies, m.
+const HARROWED: f64 = 3.0;
 
 /// Bench 4.
 pub(super) fn bench() -> Site {
@@ -26,8 +30,11 @@ pub(super) fn bench() -> Site {
             machines.push(Box::new(r));
         }
     }
+    if let Some(h) = Harrow::new(&mut world, 4, Works::default(), (FIELD + 2.0 * strip + HARROWED, 15.0, 75.0)) {
+        machines.push(Box::new(h));
+    }
     let mut terrain = Terrain::new(map);
     let placed = dozer::heap(&mut terrain, &[LANE]);
-    tillage::press_fields(&mut terrain, &[(FIELD, 2.0 * strip)]);
+    tillage::press_fields(&mut terrain, &[(FIELD, 2.0 * strip + 2.0 * HARROWED)]);
     Site::new(world, terrain, Weather::default(), machines).with_placed(placed)
 }
