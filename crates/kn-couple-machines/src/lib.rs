@@ -48,7 +48,7 @@ pub use block::EngineBlock;
 pub use carburettor::Carburettor;
 pub use carried_tank::CarriedTank;
 pub use clutch::{ClutchState, DryClutch, DryClutchSpec};
-pub use cooling::{Cooling, CoolingFaults, CoolingInputs, CoolingSpec};
+pub use cooling::{Cooling, CoolingFaults, CoolingInputs, CoolingSpec, Ford};
 pub use drivetrain_link::DrivelineLink;
 pub use exhaust_line::ExhaustLine;
 pub use flow::{EngineMeter, Loss, MachineMeter, PackMeter, PowerBalance};

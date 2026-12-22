@@ -108,6 +108,8 @@ pub struct Wading {
     pub drawn: f64,
     /// The current the river takes from its battery's posts, A.
     pub leak: f64,
+    /// Its cooling fan's speed, rad/s, and whether it has its blades.
+    pub fan: (f64, bool),
 }
 
 impl Default for Ford {
@@ -147,7 +149,7 @@ impl Ford {
         let dt = self.world.settings().step.value();
         for _ in 0..PER_FRAME {
             for truck in &mut self.trucks {
-                truck.air(&mut self.world, &self.medium, dt);
+                truck.air(&mut self.world, &self.medium, &riverbed, dt);
                 truck.wade(&mut self.world, &riverbed);
                 truck.drive(&mut self.world, &riverbed);
             }
@@ -173,6 +175,7 @@ impl Ford {
                 running: truck.running(),
                 drawn: truck.drowned() * 1e6,
                 leak: electrics.leak(),
+                fan: (truck.cooling.fan_speed, truck.cooling.sound.0),
             })
         };
         self.trucks.iter().zip(&self.electrics).filter_map(read).collect()
@@ -188,10 +191,11 @@ mod tests {
     #[test]
     fn the_stock_truck_drowns_and_the_snorkel_crosses() {
         let mut ford = Ford::new();
-        let mut lifted = 0.0_f64;
+        let (mut lifted, mut slowest) = (0.0_f64, f64::INFINITY);
         for _ in 0..40 * 60 {
             ford.frame();
             let now = ford.instruments();
+            slowest = slowest.min(now[1].fan.0);
             lifted = lifted.max(now[1].floating);
             if now[1].at > FORD.0[1] + 5.0 {
                 break;
@@ -203,6 +207,8 @@ mod tests {
         assert!(stock.at > FORD.0[0] && stock.at < FORD.0[1], "{stock:?}");
         assert!(snorkel.running && snorkel.at > FORD.0[1], "{snorkel:?}");
         assert!((0.3..0.7).contains(&lifted), "the water carried {lifted}");
+        // The river stalls its fan on the clutch and bends no blade into the core; out of it, it turns again.
+        assert!(slowest < 10.0 && snorkel.fan.0 > 2.0 * slowest && snorkel.fan.1, "{slowest} rad/s, {snorkel:?}");
         // The stock truck stands with its posts under: 12.7 V over the 126 Ω of a river round 20 cm² of metal.
         assert!((stock.leak - 0.1008).abs() < 0.001 && snorkel.leak < 1e-6, "{stock:?} {snorkel:?}");
     }

@@ -4,11 +4,14 @@ use core::f64::consts::PI;
 
 use kn_math::DVec3;
 use kn_net_core::{Network, Settings};
-use kn_units::{CubicMeters, Kelvin, KilogramsPerCubicMeter, Meters, RadiansPerSecond, Seconds, SquareMeters, Watts};
+use kn_units::{
+    CubicMeters, Kelvin, KilogramsPerCubicMeter, Meters, NewtonMeterSecondsPerRadian, RadiansPerSecond, Seconds,
+    SquareMeters, Watts,
+};
 
 use kn_engine::engine::{Engine, EngineSpec, Inputs};
 
-use super::{Cooling, CoolingInputs, CoolingSpec};
+use super::{Cooling, CoolingInputs, CoolingSpec, Ford};
 use crate::intake::tests::petrol_four;
 
 const DT: f64 = 1.0 / 240.0;
@@ -233,5 +236,40 @@ fn a_sound_engine_with_warm_water_stands_any_speed() {
         assert!(e.grip < 1e-9 && e.condition(0).unwrap().gasket <= 0.0, "{rpm}: {wall} °C, grip {}", e.grip);
         assert!((120.0..270.0).contains(&wall) && wall > last, "{rpm}: {wall} °C");
         last = wall;
+    }
+}
+
+/// A diesel at 2,200 rpm and full load in 35 °C drives into a river, its radiator going under at 0.25 m/s to half its fan. The fan slows on its
+/// viscous clutch to under a twentieth of its pulley's speed, the cooled bimetal letting it go, and nothing breaks: the water takes the
+/// heat and the thermostat holds the coolant within its band. Bolted straight to its pulley, it bends its blades past their gap and
+/// cuts the core, whose coolant runs out.
+#[test]
+fn a_viscous_fan_fords_a_river_and_a_fixed_one_cuts_its_core() {
+    for solid in [false, true] {
+        let mut b = Bench::new(88.0, 70e3, 35.0);
+        if solid {
+            b.cooling.spec.air.2.cold = NewtonMeterSecondsPerRadian::new(5.0);
+        }
+        b.run(60, |_| ());
+        let (full, was) = (b.cooling.liquid(&b.net).value(), b.now()[1]);
+        for k in 0..30 * 240_u32 {
+            b.cooling.wade(Some(Ford {
+                depth: Meters::new((0.25 * f64::from(k) * DT).min(0.3)),
+                density: KilogramsPerCubicMeter::new(1_000.0),
+                temperature: celsius(12.0),
+                past: -DVec3::X * 1.6,
+            }));
+            b.cooling.drive(&mut b.net, &b.inputs, Seconds::new(DT));
+            assert!(b.net.step(Seconds::new(DT)).unwrap().converged, "at {k}");
+        }
+        let (fan, pulley) = (b.cooling.fan(b.inputs.omega).0, 1.3 * b.inputs.omega);
+        let (now, left, faults) = (b.now()[1], b.cooling.liquid(&b.net).value(), b.cooling.faults);
+        let told = format!("{was} to {now} °C, {fan} of {pulley} rad/s, {left} of {full} m³, {faults:?}");
+        if solid {
+            assert!(!faults.fan && faults.hole.value() > 0.0 && left < 0.8 * full, "{told}");
+        } else {
+            assert!(faults.fan && faults.hole.value() <= 0.0 && fan < 0.05 * pulley, "{told}");
+            assert!(now < was && now > 80.0, "{told}");
+        }
     }
 }

@@ -285,8 +285,9 @@ fan-and-radiator loop (`kn-aero-duct`'s grille, fan and viscous clutch over an �
 25 m/s crosswind with Dryden gusts behind a windbreak, through two 0.15 m puddles and across a 40 m, 1 m deep river
 flowing at 1 m/s, slowing to a 2.5 m/s wade. In 8 s the snorkel trucks cross at about 1.6 m/s and the stock trucks
 hydrolock. Measured on the 4-thread container: air and water 173 ms a frame at ×1 against 1.5 (worst 205 against 2.5),
-physics 10.5 ms, 1,612 ms at ×8 (ratio 9.3); the hashes match on 1 and 10 threads. Not built yet: wheel bodies, a
-drivetrain and gearbox, the fan in water, the puddles as a heightfield and the town's buildings as shelter.
+physics 10.5 ms, 1,612 ms at ×8 (ratio 9.3); the hashes match on 1 and 10 threads. The river stalls each
+fan on its clutch and chills the core (§738). Not built yet: wheel bodies, a drivetrain and gearbox, the puddles as a
+heightfield and the town's buildings as shelter.
 
 **As built (AW5, 2026-12-18, `decisions.md` §397).** Twenty generic light singles (11 m span, 1,175 kg), each a box
 fuselage of six round-edged panels carrying a 12-strip main wing, a 6-strip tailplane and a 4-strip fin on one

@@ -130,7 +130,7 @@ impl Crew for Convoy {
             let [u, side, up] = dryden.step(key, &scale, speed, Meters::new(5.2), dt).linear;
             let lee = shelter(&self.shelters, pose.position, Meters::new(pose.position.y), self.medium.wind);
             let wind = (self.medium.wind + along * u + across * side + DVec3::Y * up) * lee;
-            truck.air(world, &Medium { wind, ..self.medium }, dt.value());
+            truck.air(world, &Medium { wind, ..self.medium }, &here, dt.value());
             truck.wade(world, &here);
         }
         let air = started.elapsed().as_secs_f64() * 1e3;
@@ -145,6 +145,7 @@ impl Crew for Convoy {
         for (truck, _) in &self.trucks {
             h.f64(truck.cooling.coolant);
             h.f64(truck.cooling.fan_speed);
+            h.f64(truck.cooling.sound.1);
         }
     }
 

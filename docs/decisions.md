@@ -25071,3 +25071,26 @@ round it rather than move it.
 
 **Effect.** `a_passing_wake_pitches_and_rolls_the_boat_it_reaches`; AW1's hash changes.
 **Left.** Nothing here.
+
+## 738. A radiator and its fan under water (AW4; plan 1.21, 1.24) (2026-12-22)
+
+**Context.** AW4's trucks ford a river a metre deep with their fans turning as in air (`air-water.md`'s "not built yet"). Drivers take a fixed
+fan's belt off before a ford because the water bends its blades into the radiator; nothing here could show it.
+
+**Decision.**
+- `kn_aero_duct::Dip` splits the path into its sunk share, which passes water, and the rest, which passes air, each by the path's own
+  closed-form point: the affinity laws hold in any fluid. The fan can draw the water behind the core down no further than its own depth, so
+  no more comes than that head and the ram drive through the core's losses; asked for more, it churns water and air in that ratio.
+- `Dip::spin` steps the fan's speed implicitly by halving a bracket, since water stops a fan within a step.
+- `Blades::bend` takes a blade as a cantilever, a thin parabolic arc in section, its wet outer part loaded: its tip's travel and root stress.
+- `kn_couple_machines::Cooling::wade` puts an engine's radiator in a `Ford`: the water's flow cools the core, five times as well as air for the
+  same sunk face, as the air's side is about four fifths of its resistance. A tip that travels past its gap cuts the core and loses
+  the fan; a root past its strength loses the fan. AW4's trucks do the same in their own smaller loop.
+
+**Rejected.** A flat strip for the blade: a fifth of the stiffness its camber gives it, and every fan broke at walking pace. Unlimited water at the
+blades: it broke fans that only skimmed the surface.
+
+**Effect.** At 2,200 rpm in 35 °C a viscous fan drops to a twentieth of its pulley's speed, the cooled bimetal letting it go, and survives; the same
+fan bolted to its pulley cuts its core. AW4's hash changes. The blades (80 × 4 mm nylon, 8 mm cambered), the 35 mm gap, the hole they cut (1 cm²) and
+the core's factor of five are estimates.
+**Left.** An electric fan's current as it stalls; the alternator and the belt in the spray (the belt's slip is §608's).

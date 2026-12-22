@@ -2,9 +2,10 @@
 //! (`kn_aero_duct`: the duct's closed-form operating point, the fan's affinity laws and the clutch's bimetal), through
 //! one cross-flow radiator by ε–NTU (`kn_net_heat::effectiveness`; Incropera & DeWitt, *Fundamentals of Heat and Mass
 //! Transfer*, 6th ed., 2007, eq. 11.32), into one lump of coolant that the engine heats. The fan's speed and the
-//! coolant's temperature are stepped explicitly; the bimetal reads the air leaving the core.
+//! coolant's temperature are stepped explicitly; the bimetal reads the air leaving the core. Part under water
+//! (`kn_aero_duct::Dip`), the fan slows on its clutch, or bends its blades into the core and leaves the coolant to run out.
 
-use kn_aero_duct::{Duct, Fan, ViscousClutch};
+use kn_aero_duct::{Blades, Dip, Duct, Fan, ViscousClutch};
 use kn_math::{DVec3, det};
 use kn_net_heat::effectiveness;
 use kn_units::{Kelvin, KilogramsPerCubicMeter, Meters, NewtonMeterSecondsPerRadian, RadiansPerSecond, SquareMeters};
@@ -19,6 +20,11 @@ const LIQUID: f64 = 1.2 * 4_186.0;
 const CORE: f64 = 1_800.0;
 /// Air's specific heat, J/(kg·K).
 const AIR_HEAT: f64 = 1_005.0;
+/// Water's, J/(kg·K), its temperature in the ford, K, and how many times the core gives its heat with water on its fins
+/// (`kn_couple_machines::Cooling`'s).
+const FORD: (f64, f64, f64) = (4_186.0, 285.0, 5.0);
+/// The gap from the blades to the core, m, and the share of the coolant that a core they cut loses in a second.
+const CUT: (f64, f64) = (0.035, 0.05);
 /// The air outside, K.
 pub const AMBIENT: f64 = 300.0;
 
@@ -34,6 +40,19 @@ pub struct Cooling {
     pub coolant: f64,
     /// The air's temperature leaving the core, K.
     pub leaving: f64,
+    /// Whether the fan has its blades, and the share of its coolant that is left.
+    pub sound: (bool, f64),
+}
+
+/// The water round the fan.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wet {
+    /// How deep the fan's lowest point is under, m.
+    pub depth: f64,
+    /// The water's density.
+    pub density: KilogramsPerCubicMeter,
+    /// Its velocity past the truck, the truck's axes, m/s.
+    pub past: DVec3,
 }
 
 impl Cooling {
@@ -50,22 +69,53 @@ impl Cooling {
             engage: Kelvin::new(320.0)?,
             locked: Kelvin::new(340.0)?,
         };
-        Some(Self { duct, fan, clutch, fan_speed: 0.0, coolant, leaving: AMBIENT })
+        Some(Self { duct, fan, clutch, fan_speed: 0.0, coolant, leaving: AMBIENT, sound: (true, 1.0) })
     }
 
-    /// Steps `dt` s with the air at `air` relative to the truck (its axes, m/s) of `density`, the fan's pulley at
-    /// `pulley` rad/s and the engine putting `heat` W into the coolant. Returns the heat the core gave the air, W.
-    pub fn step(&mut self, (air, density): (DVec3, KilogramsPerCubicMeter), pulley: f64, heat: f64, dt: f64) -> f64 {
+    /// Steps `dt` s with the air at `air` relative to the truck (its axes, m/s) of `density`, the `wet` round the fan if any, the
+    /// fan's pulley at `pulley` rad/s and the engine putting `heat` W into the coolant. Returns the heat the core gave, W.
+    pub fn step(
+        &mut self,
+        (air, density): (DVec3, KilogramsPerCubicMeter),
+        wet: Option<Wet>,
+        pulley: f64,
+        heat: f64,
+        dt: f64,
+    ) -> f64 {
+        let (depth, water, past) = wet.map_or((0.0, density, air), |w| (w.depth, w.density, w.past));
+        let depth = Meters::new(depth);
+        let dip = Dip { disc: (self.fan.diameter, depth), density: [density, water], past: [air, past] };
+        let sunk = dip.sunk().0;
+        let grip = Kelvin::new(self.leaving).map_or(0.0, |air| self.clutch.damping(air).value());
+        let whole = self.sound.0.then_some(&self.fan);
         let speed = RadiansPerSecond::new(self.fan_speed);
-        let point = self.duct.operate(density, air, Some(&self.fan), speed);
-        let pulley = RadiansPerSecond::new(pulley);
-        let drag = Kelvin::new(self.leaving).map_or(0.0, |air| self.clutch.torque(pulley, speed, air).value());
-        self.fan_speed += dt * (drag - point.torque.value()) / FAN_INERTIA;
-        let air_rate = det::max(point.mass_flow.value(), 0.0) * AIR_HEAT;
-        let (low, high) = (det::min(LIQUID, air_rate), det::max(LIQUID, air_rate));
-        let given = effectiveness(low, high, CORE) * low * (self.coolant - AMBIENT);
+        let point = dip.operate(&self.duct, whole, speed);
+        self.fan_speed = match whole {
+            Some(fan) if sunk > 0.0 => {
+                dip.spin((&self.duct, fan), speed, FAN_INERTIA, |w| grip * (pulley - w), dt).value()
+            }
+            _ => self.fan_speed + dt * (grip * (pulley - self.fan_speed) - point.torque.value()) / FAN_INERTIA,
+        };
+        if whole.is_some() && sunk > 0.0 {
+            let pressure = dip.operate(&self.duct, whole, RadiansPerSecond::new(self.fan_speed)).pressure;
+            let bent = Blades::NYLON.bend(&self.fan, pressure, depth);
+            self.sound.0 = bent.tip.value() < CUT.0 && bent.stress.value() < Blades::NYLON.material.1.value();
+        } else if whole.is_none() {
+            self.sound.1 = det::max(self.sound.1 - CUT.1 * dt, 0.0);
+        }
+        let [dry, wade] = point.flow.map(|m| det::max(m.value(), 0.0));
+        let (air_rate, water_rate) = (dry * AIR_HEAT, wade * FORD.0);
+        let rate = air_rate + water_rate;
+        let into = if rate > 0.0 { (air_rate * AMBIENT + water_rate * FORD.1) / rate } else { AMBIENT };
+        let liquid = LIQUID * self.sound.1;
+        let (low, high) = (det::min(liquid, rate), det::max(liquid, rate));
+        let given = if low > 0.0 {
+            effectiveness(low, high, CORE * (1.0 + (FORD.2 - 1.0) * sunk)) * low * (self.coolant - into)
+        } else {
+            0.0
+        };
         self.coolant += dt * (heat - given) / COOLANT;
-        self.leaving = if air_rate > 0.0 { AMBIENT + given / air_rate } else { self.coolant };
+        self.leaving = if rate > 0.0 { into + given / rate } else { self.coolant };
         given
     }
 }

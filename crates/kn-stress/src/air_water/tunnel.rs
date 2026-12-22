@@ -293,7 +293,7 @@ impl Tunnel {
             && self.model == Model::Radiator
         {
             for _ in 0..PER_FRAME * RADIATOR.2 {
-                self.taken = cooling.step((-DVec3::X * wind, density), RADIATOR.0, heat, 1.0 / f64::from(STEPS));
+                self.taken = cooling.step((-DVec3::X * wind, density), None, RADIATOR.0, heat, 1.0 / f64::from(STEPS));
             }
         }
     }

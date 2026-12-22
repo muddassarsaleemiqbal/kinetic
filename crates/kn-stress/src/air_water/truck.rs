@@ -21,7 +21,7 @@ use kn_units::{
     MetersToFourth, NewtonMeterSecondsPerRadian, NewtonMeters, PascalSeconds, Pascals,
 };
 
-use super::cooling::Cooling;
+use super::cooling::{Cooling, Wet};
 use super::heli::hinge;
 use super::wheel::{Strut, Wheel};
 
@@ -39,6 +39,8 @@ const SEALED: (DVec3, DVec3) = (DVec3::new(-1.8, -0.65, -0.55), DVec3::new(1.8, 
 const MOUTH: (DVec3, DVec3) = (DVec3::new(2.2, -0.45, 0.6), DVec3::new(1.2, 1.0, 0.85));
 /// The flywheel's place in the chassis, its mass, kg, and polar moment, kg·m².
 const FLYWHEEL: (DVec3, f64, f64) = (DVec3::new(1.8, -0.2, 0.0), 15.0, 0.3);
+/// The fan's lowest point, chassis axes: 0.6 m off the ground behind the core.
+const FAN: DVec3 = DVec3::new(2.2, -0.55, 0.0);
 /// The governor: the crank's speed, rad/s (2,100 rpm), N·m per rad/s of droop, and the most torque, N·m.
 const GOVERNOR: (f64, f64, f64) = (220.0, 4.0, 350.0);
 /// The engine's power at the wheels, W.
@@ -207,8 +209,8 @@ impl Truck {
     }
 
     /// The air for the coming step: the wind on its panels in `medium` (its gust and shelter already in the wind) and
-    /// the cooling loop stepped `dt` s.
-    pub fn air(&mut self, world: &mut World, medium: &Medium, dt: f64) {
+    /// the cooling loop stepped `dt` s, its fan in what water of `course` reaches it.
+    pub fn air(&mut self, world: &mut World, medium: &Medium, course: Course<'_>, dt: f64) {
         let _ = self.aero.load(world, medium);
         let (Some(pose), Some((v, _))) = (world.pose(self.chassis), world.velocity(self.chassis)) else { return };
         let pulley = match world.joint_motion(self.crank) {
@@ -217,7 +219,14 @@ impl Truck {
         };
         let heat = 12_000.0 + 0.9 * det::max(self.drive * v.dot(pose.rotation * DVec3::X), 0.0);
         let air = pose.rotation.inverse() * (medium.wind - v);
-        let _ = self.cooling.step((air, medium.density), pulley, heat, dt);
+        let foot = pose.position + pose.rotation * FAN;
+        let there = course(foot);
+        let wet = (there.depth() > 0.0 && there.level > foot.y).then(|| Wet {
+            depth: there.level - foot.y,
+            density: KilogramsPerCubicMeter::new(WATER.0),
+            past: pose.rotation.inverse() * (there.flow - v),
+        });
+        let _ = self.cooling.step((air, medium.density), wet, pulley, heat, dt);
     }
 
     /// The water for the coming step: the sealed underbody's lift and drag, the drag on its wheels, and the intake.

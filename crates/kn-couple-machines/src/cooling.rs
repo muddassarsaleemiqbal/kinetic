@@ -14,6 +14,8 @@
 //! - **Boiling** (`steam`): coolant hotter than it can be at the header's pressure flashes, as much as its spare heat
 //!   makes. The steam presses the header's gas together until the cap lifts: first the air goes, then the coolant the
 //!   steam pushes ahead of it, and once that is out, the steam. What is gone is gone: the circuit cools down short.
+//! - **Fording** ([`Cooling::wade`]): the core's and the fan's sunk share pass water (`kn_aero_duct::Dip`), which cools the
+//!   core all at once, all but stops the fan on its clutch and bends its blades forward; far enough and they cut the core.
 //! - **Gas in the water** (steam, air drawn in after a leak, or a failed gasket's gas) uncovers the jacket's walls from the
 //!   top and robs the pump of its head, so an engine short of water stops cooling well before it is dry.
 //!
@@ -23,7 +25,7 @@ mod steam;
 #[cfg(test)]
 mod tests;
 
-use kn_aero_duct::{Duct, Fan, ViscousClutch};
+use kn_aero_duct::{Blades, Dip, Duct, Fan, ViscousClutch};
 use kn_math::{DVec3, det};
 use kn_net_core::{Domain, Handle, Network, Node};
 use kn_net_fluid::{COOLANT, Header, Impeller, Orifice, Thermostat};
@@ -38,6 +40,8 @@ use steam::Gases;
 
 /// Air's specific heat, J/(kg·K).
 const AIR_HEAT: f64 = 1_005.0;
+/// Water's, J/(kg·K).
+const WATER_HEAT: f64 = 4_186.0;
 /// A 50 % glycol coolant's volume expansion, 1/K (ASHRAE *Handbook: Fundamentals*, ch. 31, from its density at 20 and
 /// 90 °C).
 const SWELLS: f64 = 6.0e-4;
@@ -52,6 +56,11 @@ const GRAVITY: f64 = 9.806_65;
 /// header 0.3 m up).
 const HEAD: f64 = 0.6;
 const STANDS: f64 = 3e3;
+/// How many times the core gives its heat with water on its fins instead of air: the air's side is about four fifths of its
+/// resistance (Kays and London, *Compact Heat Exchangers*, 3rd ed., 1984, ch. 2), and water all but takes that away.
+const WET_CORE: f64 = 5.0;
+/// The hole the blades cut in the core, m² (estimate: a few tubes), and how far below the top hose, m.
+const CUT: (f64, f64) = (1e-4, 0.4);
 /// The cap's opening once lifted, m² (an 8 mm hole).
 const CAP: f64 = 5e-5;
 
@@ -82,6 +91,8 @@ pub struct CoolingSpec {
     pub air: (Duct, Fan, ViscousClutch),
     /// The fan's moment of inertia, kg·m², and its pulley's turns to one of the crank's.
     pub fan: (f64, f64),
+    /// The fan's blades, and the gap from their tips to the core.
+    pub blades: (Blades, Meters),
     /// The pressure the cap lifts at.
     pub cap: Pascals,
 }
@@ -125,6 +136,7 @@ impl CoolingSpec {
             core: WattsPerKelvin::new(3.2e3 * x),
             air: (duct, fan, clutch),
             fan: (0.10 * x * x, 1.3),
+            blades: (Blades::NYLON, Meters::new(0.035)),
             cap: Pascals::new(1.1e5),
         })
     }
@@ -160,12 +172,35 @@ pub struct CoolingFaults {
     pub depth: Meters,
     /// False with the cap off or its spring broken.
     pub cap: bool,
+    /// False once the fan has lost its blades.
+    pub fan: bool,
 }
 
 impl Default for CoolingFaults {
     fn default() -> Self {
-        Self { belt: true, thermostat: None, covered: 0.0, hole: SquareMeters::ZERO, depth: Meters::ZERO, cap: true }
+        Self {
+            belt: true,
+            thermostat: None,
+            covered: 0.0,
+            hole: SquareMeters::ZERO,
+            depth: Meters::ZERO,
+            cap: true,
+            fan: true,
+        }
     }
+}
+
+/// The water round a radiator.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Ford {
+    /// How deep the fan's lowest point is under.
+    pub depth: Meters,
+    /// The water's density.
+    pub density: KilogramsPerCubicMeter,
+    /// Its temperature.
+    pub temperature: Kelvin,
+    /// Its velocity past the machine, the machine's axes, m/s.
+    pub past: DVec3,
 }
 
 /// An engine's cooling circuit laid in a network.
@@ -177,6 +212,7 @@ pub struct Cooling {
     pub faults: CoolingFaults,
     parts: Parts,
     gases: Gases,
+    ford: Option<Ford>,
     fan: f64,
     leaving: f64,
     before: f64,
@@ -256,6 +292,7 @@ impl Cooling {
             faults: CoolingFaults::default(),
             parts,
             gases: Gases::air(room - spec.fill.clamp(0.0, 0.95) * room),
+            ford: None,
             fan: 0.0,
             leaving: t,
             before: t,
@@ -323,23 +360,59 @@ impl Cooling {
         }
     }
 
-    /// Turns the fan and draws the air through the core.
+    /// The water its radiator stands in from now on, or none.
+    pub const fn wade(&mut self, ford: Option<Ford>) {
+        self.ford = ford;
+    }
+
+    /// Turns the fan and draws the air, and the water it stands in, through the core.
     fn blow(&mut self, net: &mut Network<f64>, i: &CoolingInputs, turning: f64, dt: f64) {
         let (mut duct, fan, clutch) = self.spec.air;
         let (inertia, ratio) = self.spec.fan;
         duct.shutter = 1.0 - self.faults.covered.clamp(0.0, 1.0);
         let (air, density, t_air) = i.air;
-        let point = duct.operate(density, air, Some(&fan), RadiansPerSecond::new(self.fan));
-        // Implicit in the clutch's drag, which holds a light fan far more tightly than a step.
+        let ford = self.ford.filter(|f| f.depth.value() > 0.0);
+        let depth = ford.map_or(Meters::ZERO, |f| f.depth);
+        let (water, past, t_water) = ford.map_or((density, air, t_air), |f| (f.density, f.past, f.temperature));
+        let dip = Dip { disc: (fan.diameter, depth), density: [density, water], past: [air, past] };
+        let sunk = dip.sunk().0;
+        let bladed = self.faults.fan.then_some(&fan);
         let grip = Kelvin::new(self.leaving).map_or(0.0, |t| clutch.damping(t).value());
-        let inertia = inertia.max(1e-6);
-        self.fan = ((inertia * self.fan + dt * (grip * ratio * turning - point.torque.value()))
-            / (inertia + dt * grip))
-            .max(0.0);
+        let point = dip.operate(&duct, bladed, RadiansPerSecond::new(self.fan));
+        self.fan = match bladed {
+            // Water stops it within a step, so its own torque is implicit there too.
+            Some(fan) if sunk > 0.0 => {
+                let drive = |w: f64| grip * (ratio * turning - w);
+                dip.spin((&duct, fan), RadiansPerSecond::new(self.fan), inertia.max(1e-6), drive, dt).value()
+            }
+            // Implicit in the clutch's drag, which holds a light fan far more tightly than a step.
+            _ => {
+                let inertia = inertia.max(1e-6);
+                ((inertia * self.fan + dt * (grip * ratio * turning - point.torque.value())) / (inertia + dt * grip))
+                    .max(0.0)
+            }
+        };
+        let (blades, gap) = self.spec.blades;
+        let pressure = dip.operate(&duct, bladed, RadiansPerSecond::new(self.fan)).pressure;
+        // Dry, the air bends the whole of them.
+        let wet = if sunk > 0.0 { depth } else { fan.diameter };
+        let bent = blades.bend(&fan, pressure, wet);
+        if self.faults.fan && (bent.tip.value() > gap.value() || bent.stress.value() > blades.material.1.value()) {
+            self.faults.fan = false;
+            if bent.tip.value() > gap.value() {
+                self.faults.hole = SquareMeters::new(self.faults.hole.value().max(CUT.0));
+                self.faults.depth = Meters::new(self.faults.depth.value().max(CUT.1));
+            }
+        }
+        let [through, wet] = point.flow.map(|m| m.value().max(0.0));
+        // The water beside the air, as so much more air of the same heat capacity.
+        let as_air = wet * WATER_HEAT / AIR_HEAT;
+        let all = through + as_air;
+        let share = if all > 0.0 { as_air / all } else { 0.0 };
         if let Some(core) = net.get_mut(self.parts.radiator) {
-            core.air_flow = KilogramsPerSecond::new(point.mass_flow.value().max(0.0));
-            core.air_in = t_air;
-            core.ua = WattsPerKelvin::new(self.spec.core.value() * duct.shutter);
+            core.air_flow = KilogramsPerSecond::new(all);
+            core.air_in = Kelvin::new(t_air.value() + share * (t_water.value() - t_air.value())).unwrap_or(t_air);
+            core.ua = WattsPerKelvin::new(self.spec.core.value() * duct.shutter * (1.0 + (WET_CORE - 1.0) * sunk));
             self.leaving = core.air_out().value();
         }
         if let Some(skin) = net.get_mut(self.parts.skin) {

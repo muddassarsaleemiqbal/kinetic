@@ -393,7 +393,7 @@ water closes behind: without it a 10 m boat stood on its nose past 6 m/s.
 form factor and roughness allowance passed in. `form_factor` and `wave_making` are Holtrop & Mennen's 1982
 regression for `1 + k₁` and item 2's `R_W` in the displacement regime, with no bulbous bow (`c₂ = 1`) and the
 paper's piecewise coefficients for slender and full hulls. Above `Fn` 0.55 Holtrop's 1984 fit to fast hulls
-takes over, straight between the two (decision §577); the 1982 one climbs without end there. Measuring the particulars from the wetted shell is the next part. Item 3 (squat) is not built yet; item 4
+takes over, straight between the two (decision §577); the 1982 one climbs without end there. Measuring the particulars from the wetted shell is the next part. Item 3, squat, is decision §665; item 4
 is `kn_hydro::drag` (decision §577): 1.17 over each face and its back, and the ITTC line along it, taken implicitly.
 
 **As built (decision §289, plan 1.23 part 4).** `resist::measure` reads a `Hull` from the shell itself, clipped
