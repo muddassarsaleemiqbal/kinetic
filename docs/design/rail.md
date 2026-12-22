@@ -288,6 +288,7 @@ Owned by `kn-rail-network` (zero dependency on `kn-physics` or `kn-terrain`, usa
 ### 6.1 Topological graph and exact arc-length splines
 
 - **`TrackNode`:** Endpoints, spline joins, turnout toes/heels, diamond crossings, and buffer stops.
+  *As built* (`decisions.md` §743): `BufferStop` stands fast or slides on its shoes, and takes a vehicle on its buffers.
 - **`TrackEdge`:** Directed centreline curve parameterised strictly by **exact arc-length `s ∈ [0, L]`**, composed of
   analytical primitives (`Straight`, `CircularArc`, `Clothoid` Euler transition spiral) paired with piecewise parabolic
   vertical gradient `z(s)`, cant/superelevation `φ_cant(s)` (up to `150 mm` / `6°`), gauge delta `ΔG(s)`, and rail

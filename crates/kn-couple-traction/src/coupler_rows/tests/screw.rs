@@ -16,13 +16,13 @@ const SLACK: f64 = 0.010;
 /// Its drawgear's stiffness (`rail.md` §5.1: 2.5 to 4 MN/m).
 const DRAW: f64 = 3.0e6;
 /// A buffer's plunger and casing: a steel section of 100 cm² over 2 m, `E A / L` with `E` 210 GPa.
-const PLUNGER: f64 = 210.0e9 * 0.01 / 2.0;
+pub(super) const PLUNGER: f64 = 210.0e9 * 0.01 / 2.0;
 
 /// Dry heads' friction (`rail.md` §5.1).
 const DRY: f64 = 0.35;
 
 /// A category A buffer: 105 mm to 1 MN from nothing, giving back 35 % (EN 15551; as `kn_rail`'s own test).
-fn spring() -> Draft {
+pub(super) fn spring() -> Draft {
     Draft { preload: Newtons::new(0.0), solid: Newtons::new(1.0e6), stroke: Meters::new(0.105), returned: 0.35 }
 }
 

@@ -16,6 +16,8 @@
 //! - **sticking:** the shank alone, the force held between the two lines;
 //! - **opening:** the returned slope in series with the shank, down from the opening line.
 //!
+//! At the end of a track a vehicle's buffers meet a stop, built fast or sliding on its rails ([`BufferStop`], `stop.rs`).
+//!
 //! A buffer's ring spring is the same loop, one way. After each step the gear's closure is read back from the hitches'
 //! separation less the shank's stretch, and the branch from the hitches' rate and where the force stands between the
 //! lines. The shank's stiffness is the part's own (its steel's `E A / L`); the car body's centre sill in series with it
@@ -26,9 +28,11 @@ mod hitch;
 mod link;
 mod rub;
 mod screw;
+mod stop;
 #[cfg(test)]
 pub(crate) mod tests;
 
 pub use hitch::Coupler;
 pub use link::Hitch;
 pub use screw::{Buffered, Buffers};
+pub use stop::BufferStop;

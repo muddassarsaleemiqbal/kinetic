@@ -24367,3 +24367,15 @@ half thrown and the next train is derailed at it. Blades rusted past what the cl
 are never proved. Not built: the machine that lets a trailing train push its blades over.
 
 **Test.** Fed from 60 lead-acid cells through a bridge of four contacts it goes over in 4.5 s and back in 4.5.
+
+## 743. Buffer stops take a train on its buffers and on their own shoes (`rail.md` §6.1) (2026-12-22)
+
+**Context.** A track's end was marked as a buffer stop on the network, and a train went through it.
+
+**Decision.** `BufferStop` meets a vehicle's two buffers with the friction springs its couplings use (§314), one-sided,
+against the ground. Built fast, that is all. Clamped to the rails, its push is held to its shoes' grip, and what the
+buffers would close beyond it the stop slides, so its slide is read from the vehicle and it needs no body. At its run's end
+it stands fast. The stop's own few tonnes, which a train has to set moving first, are left out.
+
+**Test.** 20 t at 5 m/s against shoes of 200 kN push it 1.2447 m, `(½ m v² − 2 E_b) / F` to four figures at 240 and 960
+Hz. A stop built fast takes the same blow at 9.6 MN, its buffers solid.

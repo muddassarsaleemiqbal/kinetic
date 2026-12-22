@@ -2,5 +2,6 @@
 
 mod knuckle;
 mod screw;
+mod stop;
 pub(crate) mod vehicles;
 mod wave;
