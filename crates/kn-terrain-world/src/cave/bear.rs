@@ -235,8 +235,9 @@ fn strength(world: &World, cell: CellPos, height: f64) -> (f64, f64, f64) {
     let units = libm::floor(height / UNIT.value());
     let units = if units >= 0.0 { whole(units) } else { -whole(-units) };
     let Some(kind) = world.kind_at(cell, units) else { return (22e3, 1e9, 1.0) };
-    let p = kind.params();
-    (p.bank_density.value() * GRAVITY, p.cohesion.value(), libm::tan(p.friction.value()))
+    let under = Meters::new((float(world.solid_units(cell)) * UNIT.value() - height).max(0.0));
+    let (cohesion, friction) = world.hold(cell, kind, [under, under]);
+    (kind.params().bank_density.value() * GRAVITY, cohesion.value(), libm::tan(friction.value()))
 }
 
 /// Turns the bank over the block's slip into loose soil where it stands, and returns its ticks.

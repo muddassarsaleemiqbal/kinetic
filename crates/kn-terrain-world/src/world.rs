@@ -2,6 +2,7 @@
 //! still have soil to settle.
 
 mod cover;
+mod hold;
 mod store;
 
 pub use store::World;

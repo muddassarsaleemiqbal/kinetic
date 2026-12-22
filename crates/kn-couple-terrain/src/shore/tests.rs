@@ -108,7 +108,7 @@ fn soil_goes_from_active_to_passive() {
         let (c, phi) = (p.cohesion.value(), p.friction.value());
         let over = p.bank_density.value() * GRAVITY * 2.0;
         let tan = (core::f64::consts::FRAC_PI_4 - 0.5 * phi).tan();
-        let states = super::Rankine::new(kind).states(over);
+        let states = super::Rankine::new(kind, (kind.params().cohesion, kind.params().friction)).states(over);
         let active = (tan * tan * over - 2.0 * c * tan).max(0.0);
         let near = |a: f64, b: f64| (a - b).abs() < 1e-9 * over;
         assert!(near(super::between(states, -0.002), active));

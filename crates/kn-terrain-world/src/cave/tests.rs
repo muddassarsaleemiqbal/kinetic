@@ -4,6 +4,7 @@ use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 use crate::cave::{GRAVITY, cave_pass, stable_height};
 use crate::coord::CellPos;
 use crate::macro_tile::MacroMap;
+use crate::patch::Depths;
 use crate::relax::relax_pass;
 use crate::strata::Strata;
 use crate::world::World;
@@ -42,7 +43,12 @@ fn a_cohesive_face_stands_at_culmanns_height_for_its_own_slope() {
 
 /// Ground of `kind` 5 m deep with a trench `depth` metres deep, 1 m wide, 5 m long, dug by a tool.
 pub(super) fn trench(kind: SoilKind, depth: i64) -> World {
-    let mut w = World::new(MacroMap::flat(0, Strata::new(&[(kind, 5 * PER_METER)])));
+    dug(MacroMap::flat(0, Strata::new(&[(kind, 5 * PER_METER)])), depth)
+}
+
+/// [`trench`] in `ground`.
+fn dug(ground: MacroMap, depth: i64) -> World {
+    let mut w = World::new(ground);
     for z in -20..20 {
         for x in 0..8 {
             let c = CellPos::new(x, z);
@@ -113,4 +119,35 @@ fn caving_gives_the_same_ground_on_one_thread_and_on_ten() {
         })
     };
     assert_eq!(run(1), run(10));
+}
+
+/// A metre of loam stands by its own 5 kPa and 28°, `(4c/γ) tan(45° + φ/2)` of which is 1.94 m, and wet through, at Wong's 1.38 kPa and 38°, by 0.66 m: it
+/// comes down. A shower's 0.3 m of wet over dry loam leaves it 3.9 kPa on the mean, 1.5 m, and it stands.
+#[test]
+fn a_loam_trench_stands_a_shower_and_falls_in_soaked_ground() {
+    let loam = || MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 5 * PER_METER)]));
+    let wet = 166;
+    assert_eq!(settle(&mut dug(loam(), 1)), 0);
+    let mut showered = dug(loam(), 1);
+    for (x, z) in (-24..32).flat_map(|x| (-44..44).map(move |z| (x, z))) {
+        showered.set_ground(CellPos::new(x, z), wet, Depths::default());
+    }
+    assert!(showered.unstable_count() > 0);
+    assert_eq!(settle(&mut showered), 0);
+    assert!(settle(&mut dug(loam().with_moisture(wet), 1)) > 0);
+}
+
+/// Frost to its floor holds up a face in damp sand that sand alone cannot, and the thaw brings it down.
+#[test]
+fn a_frozen_sand_face_stands_until_it_thaws() {
+    let mut w = dug(MacroMap::flat(0, Strata::new(&[(SoilKind::Sand, 5 * PER_METER)])), 1);
+    let ground = |w: &mut World, depths: Depths| {
+        for (x, z) in (-24..32).flat_map(|x| (-44..44).map(move |z| (x, z))) {
+            w.set_ground(CellPos::new(x, z), 100, depths);
+        }
+    };
+    ground(&mut w, Depths { frozen: 1_500_000_000, ..Depths::default() });
+    assert_eq!(settle(&mut w), 0);
+    ground(&mut w, Depths { frozen: 1_500_000_000, thawed: 1_200_000_000, ..Depths::default() });
+    assert!(settle(&mut w) > 0);
 }

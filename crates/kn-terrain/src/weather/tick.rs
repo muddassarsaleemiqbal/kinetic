@@ -143,9 +143,7 @@ fn set_ground(world: &mut World, cell: CellPos, (moisture, depths): (u8, Depths)
     let was = (patch.moisture_frost(cell), patch.compaction(cell).unwrap_or(0));
     let pressed = was.1 > 0 && was.0 != Some((moisture, depths.frost_cm()));
     let before = pressed.then(|| world.condition(cell));
-    if let Some(patch) = world.patch_mut(key) {
-        patch.set_ground(cell, moisture, depths);
-    }
+    world.set_ground(cell, moisture, depths);
     let Some(before) = before else { return };
     let (after, kind) = (world.condition(cell), bank_kind(world, cell, world.solid_units(cell)));
     let (old, new) = (before.law(kind, before.hard()), after.law(kind, after.hard()));

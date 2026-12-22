@@ -25350,7 +25350,7 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
 - **Digging:** buckets, blades, spades, tines and stones read the soil of the cell they cut, over the depth they cut. Soil broken up loses its frost.
 - **Where a bench had dry clay's numbers in its hand calculation** it now reads the cell's.
 - **A belly dragged full adhesion with nothing on it.** Under wet clay's true strength §537's bogged bulldozer stuck fast: the plates under its hull held by the clay's adhesion over their whole area even where they carried nothing. They now hold over the share the soil has yielded under to carry them (Bowden and Tabor 1950), and the bulldozer drags itself on at 0.6 m/s.
-- **Left:** trench walls by their water and frost; the soil's lowest layers; and the cost, a whole patch ticked each second, for the speed phase.
+- **Left:** the soil under the topsoil keeps the map's own moisture, whatever the season; and the cost, a whole patch ticked each second, for the speed phase.
 
 ## 722. The sun and the night sky on a machine (plan 1.32, `weather-radiation.md` §3.3)
 
@@ -25363,3 +25363,12 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
 - `Climate::sea` is the mixed layer as one slab, 50 m deep, following the coast's mean air at Haney's 35 W/(m²·K): 14.7 °C in mid September and 6.3 °C in mid March. A step by step heat balance per cell gives the same year for a state to save, and its day's swing is a few hundredths of a kelvin.
 - Damp air over colder water is cooled half way to it, and the vapour it cannot then hold is fog, up to 0.3 g/m³ (Gultepe and others 2007). Winds over 10 m/s lift it, and it thins out 5 km ashore. Half way and 5 km are estimates.
 - **Left:** lakes as places on the weather's map, so ice on them too.
+
+## 724. A trench's wall stands by the water and the frost in it (plan 1.08, `terrain.md` §3.6, §4.3)
+
+- `World::hold` is what a bank holds together with between two depths, on the mean: the topsoil as the weather has left it, the map's own moisture under
+  it, and frost where it lies. The caving pass, the slips under a load beside a cut and the press of soil on a shoring plate all read it.
+- A metre of loam that stands dry comes down in soaked ground, a shower alone does not bring it down, and frozen sand stands straight until it thaws.
+- Weather has a patch's faces looked at again each time its moisture has moved by 3 % of its pores, or its frost by a centimetre.
+  Ground in its own state is read from the same table as before, to the bit.
+- Frost goes down from the surface only, so a trench's own wall does not freeze inward.

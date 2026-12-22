@@ -24,7 +24,7 @@ use kn_math::{DVec3, det};
 use kn_physics::{BodyId, World};
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{Bearing, CELL, CellPos, GRAVITY, Shore, UNIT, World as Ground};
-use kn_units::{Meters, Pascals};
+use kn_units::{Meters, Pascals, Radians};
 
 /// How far apart a plate is read, m: two cells along it, one deep.
 const ALONG: f64 = 0.25;
@@ -80,16 +80,16 @@ struct Rankine {
 }
 
 impl Rankine {
-    fn new(kind: SoilKind) -> Self {
-        let p = kind.params();
-        let sin = libm::sin(p.friction.value());
+    /// `kind`'s, holding together with `cohesion` and `friction`.
+    fn new(kind: SoilKind, (cohesion, friction): (Pascals, Radians)) -> Self {
+        let sin = libm::sin(friction.value());
         let active = (1.0 - sin) / (1.0 + sin);
         Self {
             active,
             rest: 1.0 - sin,
             passive: 1.0 / active,
-            cohesion: p.cohesion.value(),
-            unit_weight: p.bank_density.value() * GRAVITY,
+            cohesion: cohesion.value(),
+            unit_weight: kind.params().bank_density.value() * GRAVITY,
         }
     }
 
@@ -269,7 +269,7 @@ fn soil(ground: &Ground, (at, out): (DVec3, DVec3), loads: &[Bearing]) -> Option
     }
     let height = i64::from(whole(libm::floor(at.y / UNIT.value())));
     let kind = ground.kind_at(cell, height).or_else(|| ground.kind_at(cell, ground.solid_units(cell)))?;
-    let soil = Rankine::new(kind);
+    let soil = Rankine::new(kind, ground.hold(cell, kind, [depth, depth].map(Meters::new)));
     let over = soil.unit_weight * depth + loads.iter().map(|l| spread(l, (at, out), depth)).sum::<f64>();
     Some((soil.states(over), depth))
 }

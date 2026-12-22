@@ -1,14 +1,10 @@
 //! One caving pass over the patches marked unstable: every crest planned from one snapshot in parallel, then
 //! applied in patch order.
-//!
-//! Water weakens a face (`terrain.md` §3.6): one whose toe stands in open water, or whose crest or toe is soaked through,
-//! has its soil's saturated strength, and its weight is the saturated soil's, but the buoyant soil's for the share of its
-//! height that is under water. So a face stands while a flood holds it up and caves as it drains away.
 
 use rayon::prelude::*;
 
-use kn_terrain_soil::{SoilKind, buoyant_density, saturated_density, wet_strength};
-use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, PascalsPerMeter, Radians};
+use kn_terrain_soil::SoilKind;
+use kn_units::{Meters, PascalsPerMeter};
 
 use crate::cave::face::{GRAVITY, stable_height};
 use crate::cave::shore::{Shore, toe_height};
@@ -26,9 +22,8 @@ struct Cave {
     ticks: [u64; 8],
 }
 
-/// The height each kind's face holds over each run, in 40 µm units: `[kind][state][diagonal][cells − 1]`, its state the
-/// ground as it lies, soaked through, and under water.
-type Holds = [[[[f64; 8]; 2]; 3]; 8];
+/// The height each kind's face holds over each run, in 40 µm units: `[kind][diagonal][cells − 1]`.
+type Holds = [[[f64; 8]; 2]; 8];
 
 /// Checks every crest in the unstable patches, drops the ones that fail, and returns the ticks of bank they turned
 /// into loose soil.
@@ -55,33 +50,27 @@ pub fn cave_pass(world: &mut World) -> u64 {
 
 /// The height table for every kind and run.
 fn holds() -> Holds {
-    let mut out = [[[[0.0; 8]; 2]; 3]; 8];
-    for (states, kind) in out.iter_mut().zip(SoilKind::ALL) {
+    let mut out = [[[0.0; 8]; 2]; 8];
+    for (row, kind) in out.iter_mut().zip(SoilKind::ALL) {
         let p = kind.params();
-        let (cohesion, friction) = wet_strength(kind, 1.0);
-        let soils = [
-            (p.cohesion, p.friction, p.bank_density),
-            (cohesion, friction, saturated_density(kind)),
-            (cohesion, friction, buoyant_density(kind)),
-        ];
-        for (row, soil) in states.iter_mut().zip(soils) {
-            *row = held(soil);
+        let gamma = PascalsPerMeter::new(p.bank_density.value() * GRAVITY);
+        for (diagonal, runs) in row.iter_mut().enumerate() {
+            let step = if diagonal == 1 { libm::sqrt(2.0) } else { 1.0 };
+            for (cells, h) in (1u32..).zip(runs.iter_mut()) {
+                let run = Meters::new(f64::from(cells) * step * CELL.value());
+                *h = stable_height(p.cohesion, p.friction, gamma, run).value() / UNIT.value();
+            }
         }
     }
     out
 }
 
-/// The heights a soil of a cohesion, a friction and a density holds.
-fn held((cohesion, friction, density): (Pascals, Radians, KilogramsPerCubicMeter)) -> [[f64; 8]; 2] {
-    let gamma = PascalsPerMeter::new(density.value() * GRAVITY);
-    [1.0, libm::sqrt(2.0)].map(|step| {
-        let mut runs = [0.0; 8];
-        for (cells, h) in (1u32..).zip(runs.iter_mut()) {
-            let run = Meters::new(f64::from(cells) * step * CELL.value());
-            *h = stable_height(cohesion, friction, gamma, run).value() / UNIT.value();
-        }
-        runs
-    })
+/// The height, 40 µm units, that `cell`'s bank of `kind` holds over a `run`, m, with the water and frost in it down a face `high` units.
+fn weathered(world: &World, cell: CellPos, kind: SoilKind, (high, run): (f64, f64)) -> f64 {
+    let face = [0.0, high * UNIT.value()].map(Meters::new);
+    let (cohesion, friction) = world.hold(cell, kind, face);
+    let gamma = PascalsPerMeter::new(kind.params().bank_density.value() * GRAVITY);
+    stable_height(cohesion, friction, gamma, Meters::new(run)).value() / UNIT.value()
 }
 
 /// The crests of patch `key` that fail.
@@ -103,23 +92,22 @@ fn plan_patch(world: &World, key: PatchKey, holds: &Holds) -> Vec<Cave> {
 fn plan_cell(world: &World, cell: CellPos, holds: &Holds, shores: &[Shore]) -> Option<Cave> {
     let bank = world.solid_units(cell);
     let kind = world.kind_at(cell, bank)?;
-    let [lying, soaked, under] = holds.get(kind.index())?;
+    let table = holds.get(kind.index())?;
     let top = exact(bank)?;
-    let full = |cell: CellPos| world.moisture(cell) == u8::MAX;
-    let crest = full(cell);
+    let plain = world.plain(cell, kind);
     let mut drop = 0.0f64;
     for d in &DIRS {
-        let way = usize::from(d.diagonal);
+        let runs = table.get(usize::from(d.diagonal))?;
         let mut toe = cell;
-        for ((&dry, &wet), &below) in lying.get(way)?.iter().zip(soaked.get(way)?).zip(under.get(way)?) {
+        for (cells, &hold) in (1u32..).zip(runs) {
             toe = toe.step(*d);
             let surface = exact(world.solid_units(toe))? + loose_units(world.loose_ticks(toe));
             let surface = if shores.is_empty() { surface } else { toe_height(shores, cell, toe, surface) };
-            let hold = if crest || full(toe) {
-                let share = (world.flooded(toe) / UNIT.value() / (top - surface).max(1.0)).min(1.0);
-                wet + (below - wet) * share
+            let hold = if plain || top - surface <= SETTLE {
+                hold
             } else {
-                dry
+                let step = if d.diagonal { libm::sqrt(2.0) } else { 1.0 };
+                weathered(world, cell, kind, (top - surface, f64::from(cells) * step * CELL.value()))
             };
             let need = top - surface - hold;
             if need > SETTLE {

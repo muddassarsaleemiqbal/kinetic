@@ -1,0 +1,64 @@
+//! What the bank holds together with down a face, by the water and the frost in it (`terrain.md` §3.6, §4.3): the weather's in the topsoil, the
+//! macro ground's own moisture under it.
+
+use kn_terrain_soil::{Condition, SoilKind, TOPSOIL};
+use kn_units::{Meters, Pascals, Radians};
+
+use super::World;
+use crate::coord::{CellPos, PatchKey};
+use crate::patch::Depths;
+
+/// How many steps of its moisture byte a cell's soil changes by before its faces are looked at again: 3 % of its pores, under 7 % of a
+/// clay's cohesion.
+const NOTICED: u8 = 8;
+
+impl World {
+    /// The cohesion and friction of `cell`'s bank, of `kind`, on the mean between two depths under its surface.
+    #[must_use]
+    pub fn hold(&self, cell: CellPos, kind: SoilKind, [top, foot]: [Meters; 2]) -> (Pascals, Radians) {
+        let state = self.condition(cell);
+        let deep = f64::from(self.ground.base_moisture(cell)) / 255.0;
+        let (top, foot) = (top.value().max(0.0), foot.value().max(top.value() + 1e-3));
+        let mut ends = [TOPSOIL, state.thawed, state.frozen].map(|d| d.value().clamp(top, foot));
+        ends.sort_unstable_by(f64::total_cmp);
+        let (mut from, mut cohesion, mut slope) = (top, 0.0, 0.0);
+        for to in ends.into_iter().chain([foot]) {
+            let middle = 0.5 * (from + to);
+            let saturation = if middle < TOPSOIL.value() { state.saturation } else { deep };
+            let hard = middle > state.thawed.value() && middle < state.frozen.value();
+            let frozen = Meters::new(if hard { f64::INFINITY } else { 0.0 });
+            let layer = Condition { saturation, frozen, thawed: Meters::new(0.0), chill: state.chill };
+            let soil = layer.soil(kind, Meters::new(1.0));
+            cohesion += (to - from) * soil.cohesion.value();
+            slope += (to - from) * libm::tan(soil.friction.value());
+            from = to;
+        }
+        let deep = foot - top;
+        (Pascals::new(cohesion / deep), Radians::new(libm::atan(slope / deep)))
+    }
+
+    /// Whether neither water nor frost has changed what `kind` holds together with at `cell` from what it does in its own state.
+    #[must_use]
+    pub fn plain(&self, cell: CellPos, kind: SoilKind) -> bool {
+        let (own, state) = (kind.params(), self.condition(cell));
+        let deep = Condition::wet(f64::from(self.ground.base_moisture(cell)) / 255.0);
+        let same = |c: Condition| {
+            let soil = c.soil(kind, TOPSOIL);
+            soil.cohesion == own.cohesion && soil.friction == own.friction
+        };
+        state.frozen.value() <= 0.0 && same(state) && same(deep)
+    }
+
+    /// Sets the moisture byte and the frost of `cell`, and has its patch's faces looked at where that has changed what they hold by.
+    pub fn set_ground(&mut self, cell: CellPos, moisture: u8, depths: Depths) {
+        let key = PatchKey::of(cell);
+        let Some(patch) = self.patches.get_mut(key) else { return };
+        let was = (patch.moisture_frost(cell), patch.depths(cell));
+        patch.set_ground(cell, moisture, depths);
+        let wetter = was.0.is_some_and(|(byte, _)| byte / NOTICED != moisture / NOTICED);
+        let centimetres = |d: Depths| (d.frozen / 10_000_000, d.thawed / 10_000_000);
+        if wetter || centimetres(was.1) != centimetres(depths) {
+            self.unsettle(key);
+        }
+    }
+}
