@@ -2,9 +2,12 @@
 //! clutch ([`kn_couple_machines::DryClutch`]) and a five-speed synchromesh box with teeth that break, up a hill.
 //!
 //! The driveline is the crank (3 kg·m²) → a 330 mm organic clutch → its disc (0.03 kg·m²) and two-stage hub damper → the
-//! box's input and gears (0.035 kg·m²) → the box → its output, the truck's mass at its driven wheels seen through a 4.1 axle, 71 kg·m². The hill's pull, the
-//! rolling resistance and the air's drag act there, and the brakes hold it. The truck, its box's ratios and its teeth are
-//! **estimates** of the class.
+//! box's input and gears (0.035 kg·m²) → the box → its prop shaft → the truck's mass at its driven wheels seen through a 4.1
+//! axle, 71 kg·m². The hill's pull, the rolling resistance and the air's drag act there, and the brakes hold it. The
+//! truck, its box's ratios and its teeth are **estimates** of the class.
+//!
+//! The prop shaft is in two halves on a centre bearing. With the bearing torn out it is one long shaft with a loose joint
+//! in its middle, whose critical speed the truck meets at some 80 km/h: it shakes, and then it tears itself off.
 //!
 //! A driver works it: a gear change is the pedal down, the lever through neutral, the ring's work, and the pedal up
 //! again, slow through the bite. Asked to, the same driver rides the clutch on the hill, or rams a gear in past its ring.
@@ -12,9 +15,9 @@
 use core::f64::consts::PI;
 
 use kn_couple_machines::{ClutchState, DryClutch, DryClutchSpec};
-use kn_drivetrain::clutch::{Clutch, ClutchSpec, Cover, Cushion, Diaphragm, Release, Stribeck};
+use kn_drivetrain::clutch::{Clutch, ClutchSpec, Cover, Cushion, Diaphragm, Release, ShearBolt, Stribeck};
 use kn_drivetrain::gearbox::{BoxStrength, GearTeeth, Synchro, SynchroBox, SynchroSpec, Tooth};
-use kn_drivetrain::shaft::{HubDamper, HubStage};
+use kn_drivetrain::shaft::{HubDamper, HubStage, ShaftTube, Whirl, Whirling};
 use kn_drivetrain::{Handle, Shaft};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
@@ -109,6 +112,13 @@ fn hub() -> [HubStage; 2] {
     [stage(30.0, 0.17, 1.0), stage(2_500.0, 0.58, 20.0)]
 }
 
+/// Its prop shaft, 90 by 84 mm of S355 and 2.6 m from box to axle, held at its middle by its bearing or not. Loose, its
+/// middle joint hangs a millimetre off its axis (an **estimate**).
+fn prop(held: bool) -> ShaftTube {
+    let tube = |length: f64| ShaftTube::s355(Meters::new(0.090), Meters::new(0.084), Meters::new(length));
+    if held { tube(1.3) } else { ShaftTube { unbalance: Meters::new(1e-3), ..tube(2.6) } }
+}
+
 /// What the station shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TruckReading {
@@ -154,6 +164,12 @@ pub struct TruckReading {
     pub braked: bool,
     /// Whether the engine has stalled.
     pub stalled: bool,
+    /// Whether the prop shaft's centre bearing holds it, how far it bows, m, and how it stands.
+    pub bearing: bool,
+    /// Its bow.
+    pub bow: f64,
+    /// Its state.
+    pub prop: Whirling,
 }
 
 /// The truck station.
@@ -163,6 +179,12 @@ pub struct TruckRig {
     crank: Shaft,
     disc: Shaft,
     output: Shaft,
+    /// The truck's mass, behind the prop shaft.
+    wheels: Shaft,
+    joint: Handle<ShearBolt>,
+    whirl: Whirl,
+    bearing: bool,
+    prop: Whirling,
     hub: Handle<HubDamper>,
     clutch: Handle<Clutch>,
     dry: DryClutch,
@@ -188,7 +210,10 @@ impl TruckRig {
         let (mass, wheel, axle) = TRUCK;
         let crank = stand.shaft(3.0, idle)?;
         let (disc, input) = (stand.shaft(DISC, 0.0)?, stand.shaft(strength().inertia.value(), 0.0)?);
-        let output = stand.shaft(mass * wheel * wheel / (axle * axle), 0.0)?;
+        let output = stand.shaft(0.05, 0.0)?;
+        let wheels = stand.shaft(mass * wheel * wheel / (axle * axle), 0.0)?;
+        let joint = ShearBolt::rated(&mut stand.line, (output, wheels), prop(true).breaks());
+        let joint = stand.line.add(joint);
         let spec = clutch();
         let make = ClutchSpec {
             faces: spec.facing.faces,
@@ -219,7 +244,7 @@ impl TruckRig {
             friction: Stribeck::flat(0.4),
             runaway: KilogramMetersSquared::new(0.0),
         };
-        let b = Clutch::new(&mut stand.line, output, None, shoe);
+        let b = Clutch::new(&mut stand.line, wheels, None, shoe);
         let brakes = stand.line.add(b);
         Some(Self {
             stand,
@@ -227,6 +252,11 @@ impl TruckRig {
             crank,
             disc,
             output,
+            wheels,
+            joint,
+            whirl: Whirl::new(prop(true)),
+            bearing: true,
+            prop: Whirling::Straight,
             hub,
             clutch,
             dry,
@@ -302,9 +332,20 @@ impl TruckRig {
         self.dry.facing_mut().slip(Joules::new(launches * 40e3), cool);
     }
 
-    /// Fits a new disc and new gears.
+    /// Tears the prop shaft's centre bearing out of its bracket, or puts it back; and says whether it holds.
+    pub fn unhang(&mut self) -> bool {
+        self.bearing = !self.bearing;
+        self.whirl.hold(prop(self.bearing));
+        self.bearing
+    }
+
+    /// Fits a new disc, new gears and a new prop shaft on its bearing.
     pub fn mend(&mut self) {
         self.dry.renew();
+        (self.bearing, self.prop, self.whirl) = (true, Whirling::Straight, Whirl::new(prop(true)));
+        if let Some(j) = self.stand.line.get_mut(self.joint) {
+            j.refit();
+        }
         if let Some(b) = self.stand.line.get_mut(self.gears) {
             b.renew();
         }
@@ -360,14 +401,22 @@ impl TruckRig {
         let out = self.engine.step(&Inputs::warm(theta, omega, DT, 1.0));
         let (stall, slope) = if self.cranking { (STARTER.0, STARTER.0 / STARTER.1) } else { (0.0, 0.0) };
         self.stand.line.apply(self.crank, out.torque + stall, out.damping + slope);
-        let road = self.road(self.stand.motion(self.output).1);
-        self.stand.line.apply(self.output, -road, 0.0);
+        let road = self.road(self.stand.motion(self.wheels).1);
+        self.stand.line.apply(self.wheels, -road, 0.0);
         self.hold();
         self.dry.press(&mut self.stand.line, Meters::new(self.driver.travel()));
         self.stand.step();
         let housing = Kelvin::from_celsius(HOUSING).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let speed = RadiansPerSecond::new(self.stand.motion(self.crank).1);
         self.dry.settle(&self.stand.line, speed, housing, Seconds::new(DT));
+        self.prop = self.whirl.step(RadiansPerSecond::new(self.stand.motion(self.output).1), Seconds::new(DT));
+        if let Some(j) = self.stand.line.get_mut(self.joint) {
+            if self.prop == Whirling::Gone {
+                j.cut();
+            } else if j.sheared() {
+                self.prop = Whirling::Gone;
+            }
+        }
         self.time += DT;
         self.torque += (out.torque - out.damping * omega - self.torque) * DT / SMOOTH;
         let carried = self.stand.line.get(self.clutch).map_or(0.0, |c| -c.torque().value());
@@ -390,7 +439,7 @@ impl TruckRig {
             time: self.time,
             engine_rpm: rate(self.crank) * rpm,
             engine_torque: self.torque,
-            road: rate(self.output) * wheel / axle * 3.6,
+            road: rate(self.wheels) * wheel / axle * 3.6,
             output_rpm: rate(self.output) * rpm,
             pedal: self.driver.pedal(),
             slip: (rate(self.crank) - rate(self.disc)) * rpm,
@@ -408,6 +457,9 @@ impl TruckRig {
             hill: self.hill,
             braked: self.braked,
             stalled: rate(self.crank) < 0.3 * SPEEDS.0 / rpm,
+            bearing: self.bearing,
+            bow: self.whirl.bow().value(),
+            prop: self.prop,
         }
     }
 

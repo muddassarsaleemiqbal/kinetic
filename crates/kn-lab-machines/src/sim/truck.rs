@@ -49,9 +49,18 @@ pub(super) fn act_truck(act: Act, t: &mut TruckRig, note: &mut String) {
             t.wear(LAUNCHES);
             "ten thousand launches on".clone_into(note);
         }
+        Act::Batteries => {
+            let held = t.unhang();
+            let word = if held {
+                "the prop shaft's centre bearing is back"
+            } else {
+                "the prop shaft's centre bearing is torn out"
+            };
+            word.clone_into(note);
+        }
         Act::Reset => {
             t.mend();
-            "a new clutch disc and new gears".clone_into(note);
+            "a new clutch disc, new gears and a new prop shaft".clone_into(note);
         }
         _ => {}
     }

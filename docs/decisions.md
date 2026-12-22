@@ -24088,3 +24088,29 @@ supply (so a broken lead starved it instead), and a line could not be cut.
   own pickup against the other's, and at half load is turned as a motor 71 s later.
 
 **Shown** on bench 2: `N` breaks the second set's sensing lead, `U` cuts its load-share line (`H` for the line).
+
+## 704. Overload clutches, shafts that twist off or whirl, and packs that live on their oil (`kn-drivetrain`, `machines-drivetrain.md` §2.3, §5.1) (2026-12-22)
+
+**Context.** Of the design's three torque limiters only the shear bolt was built, no shaft could break or whirl, and a
+powershift's packs got whatever pressure they asked for however hot or cold their oil.
+
+**Decision.**
+
+- **Slip clutch** (`SlipClutch`): a clutch at its springs' setting whose plates are one lump. Past 250 °C its facings fade
+  and half of that fade is for good. A winter's rust multiplies its hold until it has slipped a turn or so (`e^(−φ/1.5)`,
+  an estimate): then a jam finds the next weakest part.
+- **Cam clutch** (`CamClutch`): thrown out at its setting it drags at a twentieth of it, and it goes back in at a notch once
+  its input is slower than 200 rpm.
+- **A shaft's strength** (`ShaftTube`): yield at its surface, and the fully plastic torque of its ultimate shear, at which a
+  `ShearBolt::rated` row lets go for good.
+- **Whirl** (`Whirl`): the Jeffcott rotor's bow at the shaft's own critical speed, a first-order state growing over
+  `1/(ζ ω_c)` and not a spinning body, since the critical speed is far over the step. Its bending stress says when it
+  shakes (a tenth of yield), bends (its set becomes unbalance) and tears off.
+- **Packs on the oil** (`Powershift::set_oil`): no more pressure than the pump holds, and the oil's viscosity between open
+  plates. At −10 °C the box drags the engine down as a cold machine's does, and warms itself; at 230 °C it slips.
+
+**Shown** on bench 4: on the PTO `Up` and `Down` change the limiter and `N` rusts it; on the truck `B` tears out the prop
+shaft's centre bearing, and it goes at 82 km/h.
+
+**Left.** The torn shaft does not flail or hit anything (the bench has no bodies there). Gears' own churning is not
+modelled: the packs' drag is most of a powershift's loss in cold oil.

@@ -9,10 +9,13 @@
 
 use kn_math::det;
 use kn_units::{
-    Joules, JoulesPerKelvin, Kelvin, Pascals, RadiansPerSecond, Seconds, SquareMetersPerSecond, WattsPerKelvin,
+    Joules, JoulesPerKelvin, Kelvin, PascalSeconds, Pascals, RadiansPerSecond, Seconds, SquareMetersPerSecond,
+    WattsPerKelvin,
 };
 use kn_wear::Oil;
 
+/// A mineral oil's density, kg/m³.
+const DENSITY: f64 = 860.0;
 /// How hard a transmission shears its oil, of [`Oil::run`]'s hard running.
 const SHEARING: f64 = 1.0;
 
@@ -87,6 +90,12 @@ impl GearOil {
     /// Sets what its cooler and case give the air a kelvin (a blocked core, a fan off).
     pub const fn set_cooler(&mut self, to: WattsPerKelvin) {
         self.spec.cooler = to;
+    }
+
+    /// Its viscosity now.
+    #[must_use]
+    pub fn viscosity(&self) -> PascalSeconds {
+        PascalSeconds::new(DENSITY * self.oil.viscosity(self.temperature).value())
     }
 
     /// The oil and its age.

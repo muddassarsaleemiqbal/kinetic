@@ -5,6 +5,7 @@ mod diaphragm;
 mod freewheel;
 mod friction;
 mod limiter;
+mod overload;
 mod plate;
 mod wet;
 
@@ -12,6 +13,7 @@ pub use diaphragm::{Cover, Cushion, Diaphragm, Release};
 pub use freewheel::Freewheel;
 pub use friction::Stribeck;
 pub use limiter::ShearBolt;
+pub use overload::{CamClutch, CamClutchSpec, SlipClutch, SlipClutchSpec};
 pub(crate) use plate::stuck;
 pub use plate::{Clutch, ClutchSpec};
 pub use wet::{WetClutch, WetSpec};

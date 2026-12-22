@@ -92,3 +92,68 @@ fn dt07_with_an_engine_the_rotor_coasts_when_the_pto_brakes() {
     assert!(stopped.is_some_and(|t| t < 1.0), "the brake stops the stub");
     assert!((r.rotor_rpm / want - 1.0).abs() < 1e-2, "rotor {} against {want}", r.rotor_rpm);
 }
+
+/// With `limiter` in the bolt's place, the baler running at speed.
+fn running(limiter: Limiter, rusted: bool) -> PtoRig {
+    let mut p = PtoRig::with(limiter).unwrap();
+    assert_eq!(rusted && p.winter(), rusted);
+    p.run(1.0);
+    p.toggle();
+    p.run(12.0);
+    let r = p.reading();
+    assert!(r.locked && r.rotor_rpm > 540.0 && r.shaft.is_some_and(|s| !s.1), "{r:?}");
+    p
+}
+
+/// A jam slips the slip clutch at its 1,500 N·m and spares the shaft; two seconds of it and it is warm, left at it it
+/// burns: its plates pass 250 °C inside a quarter of a minute and it holds less, and less for good once cool.
+#[test]
+fn a_slip_clutch_saves_the_shaft_and_burns_if_left_to_slip() {
+    let mut p = running(Limiter::Slip, false);
+    p.jam();
+    p.run(2.0);
+    let r = p.reading();
+    let ((peak, off), (slipping, warm, holds, _)) = (r.shaft.unwrap(), r.slip.unwrap());
+    println!(
+        "jammed 2 s: shaft {peak:.0} N·m, plates {warm:.0} °C, holding {holds:.0} N·m, engine {:.0} rpm",
+        r.engine_rpm
+    );
+    assert!(slipping && !off && peak < 1.12 * SETTING && warm < 250.0);
+    p.run(13.0);
+    let (_, hot, burnt, _) = p.reading().slip.unwrap();
+    println!("15 s: plates {hot:.0} °C, holding {burnt:.0} N·m");
+    assert!(hot > 250.0 && burnt < 0.9 * SETTING);
+}
+
+/// Rusted over a winter, the slip clutch holds past what the shaft can stand, and the jam twists the shaft off.
+#[test]
+fn a_slip_clutch_rusted_over_winter_twists_the_shaft_off() {
+    let mut p = running(Limiter::Slip, true);
+    assert!(p.reading().slip.unwrap().3, "still seized");
+    p.jam();
+    p.run(1.0);
+    let (peak, off) = p.reading().shaft.unwrap();
+    println!("rusted: the shaft carried {peak:.0} N·m of {:.0}", tube().breaks().value());
+    assert!(off && (peak / tube().breaks().value() - 1.0).abs() < 0.01);
+}
+
+/// A jam throws the cam clutch out: the shaft turns on at next to no torque and the engine stays governed. Freed, it stays
+/// out while the PTO turns; the PTO braked, it drops back in, and engaged again it drives.
+#[test]
+fn a_cam_clutch_cuts_out_and_comes_back_when_the_shaft_is_slowed() {
+    let mut p = running(Limiter::Cam, false);
+    p.jam();
+    let least = least(&mut p, 2.0);
+    let r = p.reading();
+    println!("jammed: {r:?}");
+    assert!(r.cut_out == Some(true) && r.stub_rpm > 540.0 && least > 0.95 * RATED && !r.shaft.unwrap().1);
+    p.jam();
+    p.run(2.0);
+    assert_eq!(p.reading().cut_out, Some(true), "it stays out at speed");
+    p.toggle();
+    p.run(3.0);
+    assert_eq!(p.reading().cut_out, Some(false), "slowed, it is back in");
+    p.toggle();
+    p.run(12.0);
+    assert!(p.reading().rotor_rpm > 540.0 && p.reading().driving, "{:?}", p.reading());
+}

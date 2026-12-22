@@ -65,6 +65,11 @@ impl WetClutch {
         Self { spec, plates, drag, pressure: 0.0, drag_start: 0.0, drag_heat: 0.0 }
     }
 
+    /// Sets the viscosity of the oil between its plates, at the oil's temperature now.
+    pub const fn set_oil(&mut self, viscosity: PascalSeconds) {
+        self.spec.oil = viscosity;
+    }
+
     /// Sets the apply pressure (from the valve body).
     pub fn set_pressure(&mut self, pressure: Pascals) {
         self.pressure = pressure.value();

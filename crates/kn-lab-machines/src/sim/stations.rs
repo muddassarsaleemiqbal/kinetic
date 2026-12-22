@@ -7,7 +7,7 @@ use kn_stress::machines::cells::{self, CellLab, Duty};
 use kn_stress::machines::crank::{CHARGERS, CrankRig, Load, RATES};
 use kn_stress::machines::farm::Sharing;
 use kn_stress::machines::mounted::{Build, MountedEngine};
-use kn_stress::machines::pto::PtoRig;
+use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::split::{self, SplitAxle};
 use kn_stress::machines::starter::{Method, MotorStart};
 use kn_stress::machines::trouble::Trouble;
@@ -66,10 +66,10 @@ pub(crate) fn build_motor(station: usize, demand: i8) -> Option<Rig> {
 }
 
 /// Bench 4's station `k` past the dyno: the split-μ axle with differential `diff`, the PTO, or the truck.
-pub(crate) fn build_drive(station: usize, diff: usize) -> Option<Rig> {
+pub(crate) fn build_drive(station: usize, diff: usize, limiter: Limiter) -> Option<Rig> {
     match station {
         1 => SplitAxle::station(diff).map(|a| Rig::Split(Box::new(a))),
-        2 => PtoRig::new().map(|p| Rig::Pto(Box::new(p))),
+        2 => PtoRig::with(limiter).map(|p| Rig::Pto(Box::new(p))),
         _ => TruckRig::new().map(|t| Rig::Truck(Box::new(t))),
     }
 }
@@ -441,6 +441,22 @@ impl Lab {
             }
             (Act::Start, Rig::Pto(p)) => {
                 p.toggle();
+                false
+            }
+            (Act::ShiftUp | Act::ShiftDown, Rig::Pto(_)) => {
+                let n = Limiter::ALL.len();
+                let by = if act == Act::ShiftUp { 1 } else { n - 1 };
+                self.limiter = (self.limiter + by) % n;
+                self.note = format!("the baler's drive on {}", self.limiter().name());
+                true
+            }
+            (Act::Nail, Rig::Pto(p)) => {
+                let word = if p.winter() {
+                    "a winter out of doors: the slip clutch has rusted together"
+                } else {
+                    "only a slip clutch rusts together: Up or Down for one"
+                };
+                word.clone_into(&mut self.note);
                 false
             }
             (Act::Jam, Rig::Pto(p)) => {

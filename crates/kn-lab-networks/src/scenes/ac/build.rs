@@ -293,13 +293,14 @@ fn wires(kit: &mut Kit) {
             drop,
         );
     }
-    // The heater bank's four-core cable: L1, L2, L3, N.
+    // The heater bank's four cores, L1, L2, L3, N, as far apart as the bus's own tails: closer, they shimmer against
+    // the pixels as the camera moves.
     for k in 0..4u8 {
-        let dz = 0.02 * f64::from(k);
+        let dz = 0.045 * f64::from(k);
         let (c, ph, _) = hv(k, 0);
         let ph = if k == 3 { 0.0 } else { ph };
         kit.wire_phased(
-            &[v(2.66 + dz, 0.62, -0.55), v(2.7 + dz, 0.08, -0.3), v(2.95 + dz, 0.08, 0.3), v(2.95 + dz, 0.2, 0.47)],
+            &[v(2.59 + dz, 0.62, -0.55), v(2.65 + dz, 0.08, -0.3), v(2.92 + dz, 0.08, 0.3), v(2.93 + dz, 0.2, 0.47)],
             0.005,
             c,
             ph,

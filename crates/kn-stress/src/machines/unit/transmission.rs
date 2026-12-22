@@ -146,8 +146,8 @@ impl Transmission {
         stand.line.get(self.lock).map_or(0.0, |l| l.clutch().torque().value().abs())
     }
 
-    /// Before the stand's step: the last one's heat into the oil, and the oil's pressure and the box's shifts to the
-    /// clutch's valve.
+    /// Before the stand's step: the last one's heat into the oil, and the oil's pressure to the box's packs and
+    /// to the clutch's valve.
     pub(super) fn drive(&mut self, stand: &mut Stand, dt: f64) {
         let made = stand.line.get(self.converter).map_or(0.0, Part::heat)
             + stand.line.get(self.gearbox).map_or(0.0, Part::heat)
@@ -158,6 +158,10 @@ impl Transmission {
             self.oil.step(Joules::new(made), air, Seconds::new(dt));
         }
         let supply = self.oil.pressure(RadiansPerSecond::new(stand.motion(self.pump).1));
+        let viscosity = self.oil.viscosity();
+        if let Some(b) = stand.line.get_mut(self.gearbox) {
+            b.set_oil(supply, viscosity);
+        }
         let shifting = stand.line.get(self.gearbox).is_some_and(Powershift::shifting);
         if let Some(l) = stand.line.get_mut(self.lock) {
             l.set_supply(supply);

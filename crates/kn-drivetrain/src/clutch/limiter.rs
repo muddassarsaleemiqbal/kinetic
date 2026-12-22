@@ -36,6 +36,13 @@ impl ShearBolt {
         Self { row, strength, sheared: false, peak: 0.0 }
     }
 
+    /// Anything that lets go for good at `strength`: a shaft's own (`shaft::ShaftTube::breaks`).
+    pub fn rated(line: &mut Driveline, (input, output): (Shaft, Shaft), strength: NewtonMeters) -> Self {
+        let strength = strength.value();
+        let row = line.row((input, 1.0), Some((output, -1.0)), RowKind::friction(strength));
+        Self { row, strength, sheared: false, peak: 0.0 }
+    }
+
     /// The torque that shears it, `n τ_u A_s r`.
     #[must_use]
     pub const fn strength(&self) -> NewtonMeters {
@@ -52,6 +59,11 @@ impl ShearBolt {
     #[must_use]
     pub const fn peak(&self) -> NewtonMeters {
         NewtonMeters::new(self.peak)
+    }
+
+    /// Cuts it: it has failed by something other than its torque.
+    pub const fn cut(&mut self) {
+        self.sheared = true;
     }
 
     /// Fits a new bolt.

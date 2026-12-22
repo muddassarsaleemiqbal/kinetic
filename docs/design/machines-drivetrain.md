@@ -124,7 +124,7 @@ Impulse bounds:        λ_clutch ∈ [−τ_cap · h, +τ_cap · h]
   τ_cap   = N_faces · μ_wet(T_oil, ω_rel) · F_clamp · r_eff
   ```
   where `p_apply` comes directly from the hydraulic valve body (`kn-net-fluid`), so low/hot oil or a jammed solenoid
-  reduces `τ_cap` and burns clutch packs! When open (`F_clamp = 0`), Petroff hydrodynamic oil shear imposes cold drag
+  reduces `τ_cap` and burns clutch packs (a powershift's packs on `GearOil`'s pressure and viscosity, `decisions.md` §704)! When open (`F_clamp = 0`), Petroff hydrodynamic oil shear imposes cold drag
   torque `τ_drag = N_faces · μ_oil(T_oil) · (π (r_o⁴ − r_i⁴) / (2 h_gap)) · (ω_in − ω_out)`, carried by a **symmetric
   damper row** between the two shafts (a compliant row with zero stiffness), because a port drive's damping is diagonal
   only and cannot carry the cross term (§3.1).
@@ -138,6 +138,7 @@ Impulse bounds:        λ_clutch ∈ [−τ_cap · h, +τ_cap · h]
   - *Friction slip clutch:* Spring-preloaded `clutch_friction` (seizes solid if rusted over winter until freed!).
   - *Cam / ratchet automatic clutch:* Releases cleanly when `|τ| > τ_set` and re-engages only after `ω_in` drops below
     re-engagement threshold (or pulses ratcheting torque every cam lobe).
+  - Built: `ShearBolt`, `SlipClutch` with its heat and its rust, `CamClutch` (`decisions.md` §704), on bench 4's PTO.
 
 ---
 
@@ -292,7 +293,7 @@ converter):
   - Backlash is a **deadband with a side bit** (which flank is in contact), part of the row API `consistency.md` §2
     must provide; each lash's side and twist are saved state.
   - **Whirl critical speed:** Builder & runtime check `ω_crit = (π/L)² √(E I / (ρ A))` and warn/vibrate/fail above
-    `0.8 ω_crit` if a long shaft lacks a centre bearing.
+    `0.8 ω_crit` if a long shaft lacks a centre bearing. Built: `shaft::{ShaftTube, Whirl}` (§704), on bench 4's truck.
 - **Universal joint (`universal_joint`, Hooke's kinematics):** a **variable-ratio coupling row** between the two
   shafts' leaf hinges, never a loop joint between bodies (§1.1). At joint articulation angle `β` (read live from the
   suspension/axle pose), instantaneous shaft speed ratio varies at twice shaft frequency:

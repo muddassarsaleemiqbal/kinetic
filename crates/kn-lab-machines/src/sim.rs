@@ -12,7 +12,7 @@ use kn_stress::machines::cold::{ColdSettings, ColdStart};
 use kn_stress::machines::crank::CrankRig;
 use kn_stress::machines::farm::{Farm, Sharing};
 use kn_stress::machines::mounted::{Build, MountedEngine};
-use kn_stress::machines::pto::PtoRig;
+use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
 use kn_stress::machines::split::SplitAxle;
 use kn_stress::machines::starter::MotorStart;
@@ -162,6 +162,8 @@ pub(crate) struct Lab {
     pub(crate) dyno_load: u8,
     /// Whether the dyno has the loader's driveline on it instead of the tractor's.
     pub(crate) loader: bool,
+    /// Bench 4's PTO's limiter, an index into `Limiter::ALL`.
+    pub(crate) limiter: usize,
     pub(crate) scene: (MachineKind, usize),
     /// Bench 3's station (the four starts, then the e-axle) and its accelerator, tenths (−10 to 10).
     pub(crate) motor_station: usize,
@@ -217,6 +219,7 @@ impl Lab {
             farm_load: 0,
             dyno_load: 10,
             loader: false,
+            limiter: 0,
             scene: (Self::FIRST_SCENE, 1),
             motor_station: 0,
             demand: 10,
@@ -237,6 +240,11 @@ impl Lab {
         lab
     }
 
+    /// The PTO's limiter.
+    pub(crate) fn limiter(&self) -> Limiter {
+        Limiter::ALL.get(self.limiter).copied().unwrap_or_default()
+    }
+
     /// Builds the bench afresh from its settings.
     pub(crate) fn build(&mut self) {
         self.rig = match self.bench {
@@ -255,7 +263,7 @@ impl Lab {
                     let dyno = if self.loader { Tractor::loader(load) } else { Tractor::new(load) };
                     dyno.map(|t| Rig::Tractor(Box::new(t)))
                 }
-                n => stations::build_drive(n, self.diff),
+                n => stations::build_drive(n, self.diff, self.limiter()),
             },
             5 => stations::build_storage(self.storage_station, self.crank_cold, self.braking),
             _ => self.scene.0.build(self.scene.1).map(|s| Rig::Scene(Box::new(s))),

@@ -10,7 +10,7 @@
 //! `release` times the input torque, then lets go; once the oncoming pack locks it gets full pressure. A range or a
 //! shuttle change swaps its packs at once (a synchronised range is shifted stopped or clutched, not under load).
 
-use kn_units::{NewtonMeters, Pascals, Seconds};
+use kn_units::{NewtonMeters, PascalSeconds, Pascals, Seconds};
 
 use crate::clutch::{WetClutch, WetSpec};
 use crate::line::{Driveline, Motion, Part, Plan, Shaft, Solved};
@@ -57,6 +57,8 @@ pub struct Powershift {
     gear: [usize; 3],
     step: Option<Step>,
     input_torque: f64,
+    /// The most its oil can press its packs with, Pa.
+    supply: f64,
 }
 
 impl Powershift {
@@ -68,7 +70,16 @@ impl Powershift {
         let shuttle = make(line, engine, input, &spec.shuttle);
         let groups = make(line, input, middle, &spec.group);
         let ranges = make(line, middle, output, &spec.range);
-        Self { spec, shuttle, groups, ranges, gear: [0, 0, 0], step: None, input_torque: 0.0 }
+        Self { spec, shuttle, groups, ranges, gear: [0, 0, 0], step: None, input_torque: 0.0, supply: f64::MAX }
+    }
+
+    /// The oil its packs live on: the most pressure it can give them and its viscosity now. Without this they get what they
+    /// ask for in the oil of their make.
+    pub fn set_oil(&mut self, supply: Pascals, viscosity: PascalSeconds) {
+        self.supply = supply.value().max(0.0);
+        for p in self.shuttle.iter_mut().chain(&mut self.groups).chain(&mut self.ranges) {
+            p.set_oil(viscosity);
+        }
     }
 
     /// The engine's torque as the controller knows it.
@@ -162,28 +173,28 @@ impl Powershift {
     }
 }
 
-/// Sets a pack's pressure for a capacity on its input side.
-fn hold(pack: &mut WetClutch, torque: f64) {
-    let p = if torque > 0.0 { pack.pressure_for(NewtonMeters::new(torque)) } else { Pascals::new(0.0) };
-    pack.set_pressure(p);
+/// Sets a pack's pressure for a capacity on its input side, as far as the oil's `supply` goes.
+fn hold(pack: &mut WetClutch, torque: f64, supply: f64) {
+    let p = if torque > 0.0 { pack.pressure_for(NewtonMeters::new(torque)).value() } else { 0.0 };
+    pack.set_pressure(Pascals::new(p.min(supply)));
 }
 
 impl Part for Powershift {
     fn prepare(&mut self, motion: &Motion<'_>, plan: &mut Plan<'_>) {
-        let full = self.spec.capacity.value();
+        let (full, supply) = (self.spec.capacity.value(), self.supply);
         let caps = self.group_caps(motion.step());
         if let Some(s) = &mut self.step {
             s.since += motion.step();
         }
         let [sh, _, r] = self.gear;
         for (k, p) in self.shuttle.iter_mut().enumerate() {
-            hold(p, if k == sh { full } else { 0.0 });
+            hold(p, if k == sh { full } else { 0.0 }, supply);
         }
         for (p, c) in self.groups.iter_mut().zip(caps) {
-            hold(p, c);
+            hold(p, c, supply);
         }
         for (k, p) in self.ranges.iter_mut().enumerate() {
-            hold(p, if k == r { full } else { 0.0 });
+            hold(p, if k == r { full } else { 0.0 }, supply);
         }
         for p in self.shuttle.iter_mut().chain(&mut self.groups).chain(&mut self.ranges) {
             p.prepare(motion, plan);

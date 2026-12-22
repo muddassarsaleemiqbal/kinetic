@@ -132,3 +132,28 @@ fn oil_cooked_thin_lets_the_lock_up_clutch_slip() {
     assert!(warm.holding && warm.bar > 13.9);
     assert!(!cooked.holding && cooked.bar < 8.0);
 }
+
+/// The box's packs live on the same oil. Cold at −10 °C it drags on every open pack, so the loader carries slower and its
+/// engine works harder than at 80 °C, and the drag warms it; cooked to 230 °C, its packs cannot hold a stall's torque and
+/// the turbine turns on behind a stopped output.
+#[test]
+fn cold_oil_drags_and_cooked_oil_lets_the_packs_slip() {
+    let carry = |celsius: f64, load: f64| {
+        let mut t = Tractor::loader(load).unwrap();
+        t.warm(celsius);
+        t.run(4.0);
+        (t.reading(), t.reading().transmission.unwrap())
+    };
+    let ((warm, w), (cold, c)) = (carry(80.0, CARRY), carry(-10.0, CARRY));
+    println!(
+        "80 °C: {:.0} N·m, {:.0} W; −10 °C: {:.0} N·m, {:.0} W",
+        warm.engine_torque, w.heat, cold.engine_torque, c.heat
+    );
+    assert!(cold.engine_torque > warm.engine_torque + 20.0 && c.heat > 1.5 * w.heat && c.celsius > -10.0);
+    let ((_, w), (_, c)) = (carry(80.0, BANK), carry(230.0, BANK));
+    println!(
+        "stalled: the turbine at {:.3} of the pump at 80 °C, {:.3} at 230 °C on {:.1} bar",
+        w.ratio, c.ratio, c.bar
+    );
+    assert!(w.ratio < 0.02 && c.ratio > 0.1);
+}

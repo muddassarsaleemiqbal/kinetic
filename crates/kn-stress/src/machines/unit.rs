@@ -13,7 +13,7 @@ use kn_drivetrain::gearbox::Powershift;
 use kn_drivetrain::{Handle, Shaft};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
-use kn_units::NewtonMeters;
+use kn_units::{NewtonMeters, SquareMeters};
 
 use super::specs::four_five;
 use super::stand::Stand;
@@ -27,6 +27,8 @@ pub use transmission::TransmissionReading;
 const KNOWN: f64 = 0.1;
 /// A loader's packs, N·m: half as much again as its converter's stall puts on the last of them (1,500 N·m).
 const LOADER_PACKS: f64 = 2250.0;
+/// Their pistons: that torque at 12 of the transmission's 14 bar.
+const LOADER_PISTON: SquareMeters = SquareMeters::new(0.018);
 /// The output's speed the absorber gives its whole torque from, rad/s.
 const CRAWL: f64 = 0.1;
 
@@ -97,6 +99,7 @@ impl Unit {
         if spec.locks {
             // A converter's stall torque goes through its packs, over twice the engine's.
             bx.capacity = NewtonMeters::new(LOADER_PACKS);
+            bx.pack.piston = LOADER_PISTON;
         }
         let (g, r) = (bx.group.get(spec.gear.0).copied()?, bx.range.get(spec.gear.1).copied()?);
         let we = 0.98 * rated;

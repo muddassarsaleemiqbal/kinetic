@@ -12,12 +12,15 @@
 
 use core::f64::consts::PI;
 
+use kn_drivetrain::clutch::{CamClutch, CamClutchSpec, SlipClutch, SlipClutchSpec};
 use kn_drivetrain::clutch::{Clutch, ClutchSpec, Freewheel, ShearBolt, Stribeck, WetSpec};
 use kn_drivetrain::pto::TractorPto;
+use kn_drivetrain::shaft::ShaftTube;
 use kn_drivetrain::{Handle, Shaft};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
-use kn_units::{KilogramMetersSquared, Meters, NewtonMeters, Newtons, PascalSeconds, Pascals, Seconds, SquareMeters};
+use kn_units::{JoulesPerKelvin, Kelvin, KilogramMetersSquared, Meters, NewtonMeters, Newtons, PascalSeconds, Pascals};
+use kn_units::{RadiansPerSecond, Seconds, SquareMeters, WattsPerKelvin};
 
 use super::specs::four_five;
 use super::stand::Stand;
@@ -55,6 +58,68 @@ fn pack(faces: f64) -> WetSpec {
     }
 }
 
+/// What saves the baler's drive from a jam, each set at 1,500 N·m.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Limiter {
+    /// DT-07's shear bolt.
+    #[default]
+    Bolt,
+    /// A spring-loaded slip clutch.
+    Slip,
+    /// A cam clutch that cuts out.
+    Cam,
+}
+
+impl Limiter {
+    /// Each, in the order the lab steps round them.
+    pub const ALL: [Self; 3] = [Self::Bolt, Self::Slip, Self::Cam];
+
+    /// Its name on a panel.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Bolt => "a shear bolt",
+            Self::Slip => "a slip clutch",
+            Self::Cam => "a cam clutch",
+        }
+    }
+}
+
+/// What every limiter is set for, N·m.
+const SETTING: f64 = 1500.0;
+/// How many times its setting a winter's rust adds to a slip clutch.
+const WINTER: f64 = 3.0;
+
+/// The PTO shaft's tube, 42 by 35 mm of S355, a metre between its joints (a size-four shaft's, an **estimate**): it twists
+/// off at 2.4 kN·m.
+const fn tube() -> ShaftTube {
+    ShaftTube::s355(Meters::new(0.042), Meters::new(0.035), Meters::new(1.0))
+}
+
+/// The slip clutch: four faces of 160 by 100 mm and 8 kg of plates (**estimates**).
+fn slip_clutch() -> SlipClutchSpec {
+    SlipClutchSpec {
+        plates: ClutchSpec {
+            faces: 4.0,
+            outer: Meters::new(0.080),
+            inner: Meters::new(0.050),
+            friction: Stribeck::organic(0.35, 0.32),
+            runaway: KilogramMetersSquared::new(0.05),
+        },
+        setting: NewtonMeters::new(SETTING),
+        capacity: JoulesPerKelvin::new(8.0 * 460.0),
+        cooling: WattsPerKelvin::new(15.0),
+    }
+}
+
+/// The limiter fitted, and the PTO shaft before it, which the bolt's station has none of (DT-07's).
+#[derive(Clone, Copy)]
+enum Fitted {
+    Bolt(Handle<ShearBolt>),
+    Slip(Handle<SlipClutch>, Handle<ShearBolt>),
+    Cam(Handle<CamClutch>, Handle<ShearBolt>),
+}
+
 /// What the station shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PtoReading {
@@ -80,6 +145,13 @@ pub struct PtoReading {
     pub jammed: bool,
     /// Whether the overrunning clutch is carrying the drive.
     pub driving: bool,
+    /// The slip clutch, if that is what is fitted: whether it slips, its plates' temperature, °C, the torque it holds now,
+    /// N·m, and whether rust has seized it.
+    pub slip: Option<(bool, f64, f64, bool)>,
+    /// The cam clutch, if that is what is fitted: whether it is cut out.
+    pub cut_out: Option<bool>,
+    /// The PTO shaft's highest torque, N·m, and whether it has twisted off, where a limiter other than the bolt is fitted.
+    pub shaft: Option<(f64, bool)>,
 }
 
 /// The PTO station.
@@ -90,7 +162,7 @@ pub struct PtoRig {
     stub: Shaft,
     rotor: Shaft,
     pto: Handle<TractorPto>,
-    bolt: Handle<ShearBolt>,
+    limiter: Fitted,
     free: Handle<Freewheel>,
     jam: Handle<Clutch>,
     jammed: bool,
@@ -109,6 +181,16 @@ impl PtoRig {
     /// The station with the governor's no-load speed at `over` × 2,000 rpm.
     #[must_use]
     pub fn set(over: f64) -> Option<Self> {
+        Self::build(over, Limiter::Bolt)
+    }
+
+    /// The station with `limiter` in place of the bolt.
+    #[must_use]
+    pub fn with(limiter: Limiter) -> Option<Self> {
+        Self::build(NO_LOAD, limiter)
+    }
+
+    fn build(over: f64, limiter: Limiter) -> Option<Self> {
         let mut stand = Stand::new(DT)?;
         let governor = Governor::placed(over * AT_540, 0.075, 3.0, 600.0, 6.0);
         let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
@@ -123,19 +205,7 @@ impl PtoRig {
             Seconds::new(SOFT),
         );
         let pto = stand.line.add(pto);
-        // One M8 class 8.8 bolt in double shear: `A_s` = 36.6 mm² (ISO 898-1), `τ_u = α_v R_m` = 0.6 × 800 MPa
-        // (EN 1993-1-8 Table 3.4), at the radius that rates it 1,500 N·m.
-        let (area, shear) = (36.6e-6, 0.6 * 800e6);
-        let radius = 1500.0 / (2.0 * shear * area);
-        let bolt = ShearBolt::new(
-            &mut stand.line,
-            (stub, line),
-            2.0,
-            Pascals::new(shear),
-            SquareMeters::new(area),
-            Meters::new(radius),
-        );
-        let bolt = stand.line.add(bolt);
+        let limiter = fit(&mut stand, limiter, (stub, line))?;
         let free = Freewheel::new(&mut stand.line, line, Some(rotor));
         let free = stand.line.add(free);
         let spec = ClutchSpec {
@@ -155,7 +225,7 @@ impl PtoRig {
             stub,
             rotor,
             pto,
-            bolt,
+            limiter,
             free,
             jam,
             jammed: false,
@@ -188,6 +258,15 @@ impl PtoRig {
         }
     }
 
+    /// Rusts the slip clutch together, as a winter out of doors does. `false` with none fitted.
+    pub fn winter(&mut self) -> bool {
+        let Fitted::Slip(c, _) = self.limiter else { return false };
+        if let Some(c) = self.stand.line.get_mut(c) {
+            c.seize(WINTER);
+        }
+        true
+    }
+
     /// Jams the rotor, or frees it.
     pub fn jam(&mut self) {
         self.jammed = !self.jammed;
@@ -207,7 +286,11 @@ impl PtoRig {
         self.torque += (out.torque - out.damping * omega - self.torque) * DT / SMOOTH;
         let rpm = |s: Shaft| self.stand.motion(s).1 * 30.0 / PI;
         let pto = self.stand.line.get(self.pto);
-        let bolt = self.stand.line.get(self.bolt);
+        let line = &self.stand.line;
+        let bolt = if let Fitted::Bolt(b) = self.limiter { line.get(b) } else { None };
+        let slip = if let Fitted::Slip(c, _) = self.limiter { line.get(c) } else { None };
+        let cam = if let Fitted::Cam(c, _) = self.limiter { line.get(c) } else { None };
+        let shaft = if let Fitted::Slip(_, s) | Fitted::Cam(_, s) = self.limiter { line.get(s) } else { None };
         self.reading = PtoReading {
             time: self.time,
             engine_rpm: rpm(self.crank),
@@ -219,7 +302,10 @@ impl PtoRig {
             bolt_peak: bolt.map_or(0.0, |b| b.peak().value()),
             sheared: bolt.is_some_and(ShearBolt::sheared),
             jammed: self.jammed,
-            driving: self.stand.line.get(self.free).is_some_and(Freewheel::locked),
+            driving: line.get(self.free).is_some_and(Freewheel::locked),
+            slip: slip.map(|c| (c.slipping(), c.temperature().to_celsius(), c.holds().value(), c.seized())),
+            cut_out: cam.map(CamClutch::out),
+            shaft: shaft.map(|s| (s.peak().value(), s.sheared())),
         };
     }
 
@@ -230,6 +316,42 @@ impl PtoRig {
             self.step();
         }
     }
+}
+
+/// Fits `limiter` from the PTO's stub to the implement's shaft.
+fn fit(stand: &mut Stand, limiter: Limiter, (stub, line): (Shaft, Shaft)) -> Option<Fitted> {
+    if limiter == Limiter::Bolt {
+        // One M8 class 8.8 bolt in double shear: `A_s` = 36.6 mm² (ISO 898-1), `τ_u = α_v R_m` = 0.6 × 800 MPa
+        // (EN 1993-1-8 Table 3.4), at the radius that rates it 1,500 N·m.
+        let (area, shear) = (36.6e-6, 0.6 * 800e6);
+        let radius = SETTING / (2.0 * shear * area);
+        let bolt = ShearBolt::new(
+            &mut stand.line,
+            (stub, line),
+            2.0,
+            Pascals::new(shear),
+            SquareMeters::new(area),
+            Meters::new(radius),
+        );
+        return Some(Fitted::Bolt(stand.line.add(bolt)));
+    }
+    let hub = stand.shaft(0.05, 0.0)?;
+    let shaft = ShearBolt::rated(&mut stand.line, (stub, hub), tube().breaks());
+    let shaft = stand.line.add(shaft);
+    Some(if limiter == Limiter::Slip {
+        let air = Kelvin::from_celsius(20.0)?;
+        let c = SlipClutch::new(&mut stand.line, (hub, line), slip_clutch(), air);
+        Fitted::Slip(stand.line.add(c), shaft)
+    } else {
+        let spec = CamClutchSpec {
+            setting: NewtonMeters::new(SETTING),
+            drag: 0.05,
+            returns: RadiansPerSecond::new(200.0 * PI / 30.0),
+            notches: 1.0,
+        };
+        let c = CamClutch::new(&mut stand.line, (hub, line), spec);
+        Fitted::Cam(stand.line.add(c), shaft)
+    })
 }
 
 #[cfg(test)]

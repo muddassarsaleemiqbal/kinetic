@@ -2,6 +2,7 @@
 
 use kn_couple_machines::ClutchState;
 use kn_drivetrain::gearbox::Synchro;
+use kn_drivetrain::shaft::Whirling;
 use kn_stress::machines::truck::{NAMES, TruckRig};
 
 use crate::palette::Tone;
@@ -24,6 +25,12 @@ pub(super) fn truck_lines(t: &TruckRig) -> Vec<(String, Tone)> {
     };
     let oil = if t.dry().facing().oil > 0.0 { ", oil on it" } else { "" };
     let clash = if r.clash > 0.0 { format!("; last clash {:.0} N·m at its input", r.clash) } else { String::new() };
+    let prop = match r.prop {
+        Whirling::Straight => "straight".to_owned(),
+        Whirling::Shaking => format!("SHAKING, bowed {:.1} mm", 1e3 * r.bow),
+        Whirling::Bent => format!("BENT, bowed {:.0} mm", 1e3 * r.bow),
+        Whirling::Gone => "TORN OFF, no drive".to_owned(),
+    };
     vec![
         (
             format!(
@@ -64,6 +71,18 @@ pub(super) fn truck_lines(t: &TruckRig) -> Vec<(String, Tone)> {
                 r.hub.to_degrees()
             ),
             Tone::Plain,
+        ),
+        (
+            format!(
+                "prop shaft {prop}, {:.0} rpm{}",
+                r.output_rpm,
+                if r.bearing { "" } else { ", its centre bearing out" }
+            ),
+            match r.prop {
+                Whirling::Straight => Tone::Plain,
+                Whirling::Shaking => Tone::Busy,
+                Whirling::Bent | Whirling::Gone => Tone::Bad,
+            },
         ),
     ]
 }

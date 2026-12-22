@@ -6,7 +6,7 @@ use kn_stress::machines::axle::{Axle, Gates, Region};
 use kn_stress::machines::cells::CellLab;
 use kn_stress::machines::crank::{CRANK_SECONDS, CrankRig, Load};
 use kn_stress::machines::mounted::MountedEngine;
-use kn_stress::machines::pto::PtoRig;
+use kn_stress::machines::pto::{PtoReading, PtoRig};
 use kn_stress::machines::split::{self, MU, SPUN, SplitAxle};
 use kn_stress::machines::starter::{Insulation, MotorStart, Run};
 use kn_stress::machines::trouble::{Trouble, TroubledEngine};
@@ -439,14 +439,46 @@ pub(super) fn pto_lines(p: &PtoRig) -> Vec<(String, Tone)> {
             ),
             Tone::Plain,
         ),
-        (
-            format!(
-                "shear bolt peak {:.0} of 1,500 N·m{}{}",
-                r.bolt_peak,
-                if r.sheared { ", sheared" } else { "" },
-                if r.jammed { "; rotor jammed" } else { "" }
-            ),
-            if r.sheared { Tone::Bad } else { Tone::Plain },
-        ),
+        limiter_line(&r),
     ]
+}
+
+/// What saves the baler's drive, and how it stands.
+fn limiter_line(r: &PtoReading) -> (String, Tone) {
+    let jammed = if r.jammed { "; rotor jammed" } else { "" };
+    let shaft = match r.shaft {
+        Some((_, true)) => "; the PTO shaft TWISTED OFF".to_owned(),
+        Some((peak, false)) => format!("; the PTO shaft has carried {peak:.0} of 2,400 N·m"),
+        None => String::new(),
+    };
+    let off = r.sheared || r.shaft.is_some_and(|s| s.1);
+    if let Some((slipping, celsius, holds, seized)) = r.slip {
+        let state = match (seized, slipping && r.engaged && r.locked) {
+            (true, _) => "RUSTED together",
+            (false, true) => "slipping",
+            (false, false) => "holding",
+        };
+        let tone = if off || celsius > 250.0 {
+            Tone::Bad
+        } else if seized || slipping {
+            Tone::Busy
+        } else {
+            Tone::Plain
+        };
+        return (format!("slip clutch {state}: {celsius:.0} °C, good for {holds:.0} N·m{shaft}{jammed}"), tone);
+    }
+    if let Some(out) = r.cut_out {
+        let state = if out { "CUT OUT until the shaft is slowed" } else { "driving" };
+        let tone = if off {
+            Tone::Bad
+        } else if out {
+            Tone::Busy
+        } else {
+            Tone::Plain
+        };
+        return (format!("cam clutch {state}{shaft}{jammed}"), tone);
+    }
+    let sheared = if r.sheared { ", sheared" } else { "" };
+    let tone = if off { Tone::Bad } else { Tone::Plain };
+    (format!("shear bolt peak {:.0} of 1,500 N·m{sheared}{jammed}", r.bolt_peak), tone)
 }

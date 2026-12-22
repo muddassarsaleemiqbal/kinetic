@@ -117,3 +117,40 @@ fn oil_and_wear_weaken_the_clutch() {
     let mended = t.reading().holds;
     assert!((mended / new - 1.0).abs() < 1e-6, "{mended} of {new}");
 }
+
+/// Down a hill in fifth past 90 km/h the prop shaft on its bearing stays straight; with the bearing torn out the same run
+/// shakes it, and tears it off near its critical speed, 82 km/h: the engine then turns nothing, and the truck still has
+/// its brakes.
+#[test]
+fn a_prop_shaft_without_its_bearing_tears_itself_off() {
+    let run = |held: bool| {
+        let mut t = moving(3, 1.0, -0.12);
+        if !held {
+            assert!(!t.unhang());
+        }
+        t.change(Some(4));
+        let (mut shook, end) = (None, t.reading().time + 60.0);
+        while t.reading().time < end && t.reading().road < 95.0 && t.reading().prop != Whirling::Gone {
+            t.step();
+            let r = t.reading();
+            if shook.is_none() && r.prop == Whirling::Shaking {
+                shook = Some(r.road);
+            }
+        }
+        (t, shook)
+    };
+    let (sound, shook) = run(true);
+    println!("held: {:.0} km/h, {:?}", sound.reading().road, sound.reading().prop);
+    assert!(sound.reading().road >= 95.0 && shook.is_none());
+    let (mut torn, shook) = run(false);
+    let r = torn.reading();
+    println!("loose: shook from {shook:?} km/h and went at {:.0} km/h, {:.0} rpm", r.road, r.output_rpm);
+    assert!(r.prop == Whirling::Gone && (70.0..90.0).contains(&r.road) && shook.is_some_and(|v| v < r.road));
+    torn.slope(0.0);
+    torn.brake(true);
+    torn.run(10.0);
+    let r = torn.reading();
+    assert!(r.road.abs() < 0.1 && r.engine_rpm > 2000.0, "{r:?}");
+    torn.mend();
+    assert_eq!(torn.reading().prop, Whirling::Straight);
+}
