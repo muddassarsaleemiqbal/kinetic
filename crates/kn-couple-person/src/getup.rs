@@ -8,8 +8,8 @@
 //! hands never moved. Pushed from beside the chest, the body comes up onto its hands and feet, the hips high, the
 //! centre of mass past §4.4's 0.40 of its standing height.
 //!
-//! The rise from there, and the roll of a body lying face up, are not driven yet: the body holds its hands and feet,
-//! or its brace, and the fall machine's stuck guard asks for the stand-clear prompt after 3 s.
+//! The rise from there is [`crate::lunge`]'s. The roll of a body lying face up is not driven yet: the body holds its
+//! brace, and the fall machine's stuck guard asks for the stand-clear prompt after 3 s.
 
 use kn_math::{DMat3, DQuat, DVec3, det};
 use kn_person_body::Joint;
@@ -68,7 +68,7 @@ impl Person {
     /// The shoulder's and the elbow's offsets that put the wrist at `at` (world), the elbow bent toward `hint`, for
     /// the arm's `(shoulder, elbow, wrist)`: the two-link solve by the cosine rule, the upper arm then turned from its
     /// spawn so its long axis lies along the solve and the elbow's axis across its plane.
-    fn arm_to(
+    pub(crate) fn arm_to(
         &self,
         world: &World,
         (shoulder, elbow, wrist): (Joint, Joint, Joint),

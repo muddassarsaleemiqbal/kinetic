@@ -10,10 +10,6 @@ use crate::rig::Person;
 
 /// Where the person is in a step.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one per person, copied in place each step; boxing the swing would allocate at every lift-off"
-)]
 pub(crate) enum Gait {
     /// On both feet, the ankles' and hips' law in charge.
     Standing,
@@ -21,6 +17,8 @@ pub(crate) enum Gait {
     Reacting { side: usize, left: u32 },
     /// A foot swings.
     Swinging(Swing),
+    /// Coming up over one foot, the other behind ([`crate::lunge`]).
+    Lunging(crate::lunge::Lunge),
 }
 
 /// A swing's phase.
@@ -205,6 +203,11 @@ impl Person {
         }
         if swing.plan.is_some() {
             self.walk_landed();
+            if let Some(lunge) = self.mounting(world, swing.side) {
+                self.gait = Gait::Lunging(lunge);
+                self.rise = None;
+                return;
+            }
         }
         let leg = Leg::of(swing.side);
         let ankle = self.ankle(world, leg.ankle).map_or(DVec3::ZERO, flat);

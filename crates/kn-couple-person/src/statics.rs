@@ -14,13 +14,21 @@ use kn_physics::World;
 
 use crate::rig::Person;
 
-/// A foot's support: where the ground's push acts (world) and how hard, N, straight up.
+/// A foot's support: where the ground's push acts and the push, world, N.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Support {
     /// The centre of pressure.
     pub at: DVec3,
     /// The push.
-    pub load: f64,
+    pub force: DVec3,
+}
+
+impl Support {
+    /// A support bearing `load`, N, straight up at `at`.
+    #[must_use]
+    pub fn up(at: DVec3, load: f64) -> Self {
+        Self { at, force: DVec3::Y * load }
+    }
 }
 
 impl Person {
@@ -68,7 +76,7 @@ impl Person {
                 if let Some(sp) = support
                     && beyond(*foot, *joint)
                 {
-                    moment += (sp.at - a).cross(DVec3::Y * sp.load);
+                    moment += (sp.at - a).cross(sp.force);
                 }
             }
             for (hand, load) in [Segment::HandLeft, Segment::HandRight].iter().zip(hands) {

@@ -10,6 +10,7 @@ mod pendulum;
 mod polygon;
 mod push;
 mod release;
+mod share;
 mod step;
 mod strategy;
 
@@ -17,6 +18,7 @@ pub use pendulum::{G, LOWEST_HEIGHT, Pendulum, capture_point, omega};
 pub use polygon::SupportPolygon;
 pub use push::{PushOutcome, push_recovery};
 pub use release::{lean_release_limit, recovers_lean};
+pub use share::{Contact, Push, share};
 pub use step::{capture_step, walk_offset, zmp_target};
 pub use strategy::{FootRange, Stance};
 

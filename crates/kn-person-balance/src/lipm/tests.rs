@@ -124,3 +124,27 @@ fn per02e_lean_and_release() {
     let women = lean_release_limit(&Stance::of(&Layout::standing(women))).value().to_degrees();
     assert!((women - 30.7).abs() <= 3.0, "{women}");
 }
+
+/// A push shared between contacts by hand: two contacts 0.6 m apart, 0.4 m of height between them, bear 785 N straight
+/// down with no moment about a centre of mass 0.2 m from the lower one by the lever rule, 523 N and 262 N; a sideways
+/// push wanted past the friction cone is given as far as the cone reaches, 0.5 of the weight, once the moment costs
+/// nothing.
+#[test]
+fn a_push_is_shared_by_the_lever_rule_and_held_to_the_cone() {
+    let contact = |x: f64, y: f64| Contact { at: DVec3::new(x, y, 0.0), normal: DVec3::Y, friction: 0.5 };
+    let two = [contact(0.0, 0.0), contact(0.6, 0.4)];
+    let centre = DVec3::new(0.2, 1.0, 0.0);
+    let want = Push { force: DVec3::Y * 785.0, moment: DVec3::ZERO, lever: 0.3, heed: (DVec3::Z, 1.0) };
+    let f = share(&two, centre, &want);
+    let (low, high) = (f[0], f[1]);
+    assert!((low + high - want.force).length() < 1.0, "{low:?} {high:?}");
+    let moment = (two[0].at - centre).cross(low) + (two[1].at - centre).cross(high);
+    assert!(moment.length() < 1.0, "{moment:?}");
+    // Straight up or leaning on each other, the vertical parts follow from the moment about the higher contact once
+    // the horizontal ones are known: 0.6 N_low = 0.4 · 785 + 0.4 H.
+    assert!((0.6 * low.y - (0.4 * 785.0 + 0.4 * low.x)).abs() < 1.0, "{low:?}");
+    let one = [Contact { at: centre - DVec3::Y, normal: DVec3::Y, friction: 0.5 }];
+    let push = Push { force: DVec3::new(2000.0, 785.0, 0.0), lever: 1e6, ..want };
+    let f = share(&one, centre, &push);
+    assert!((f[0].x - 0.5 * f[0].y).abs() < 1e-6 && f[0].x > 0.0, "{:?}", f[0]);
+}

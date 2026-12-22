@@ -46,7 +46,7 @@ impl Person {
         let mut posture = self.seat_shape(s, lean);
         let weight = Stance::of(&self.layout).mass.value() * G;
         for (slot, ankle) in posture.feet.iter_mut().zip([Joint::AnkleLeft, Joint::AnkleRight]) {
-            *slot = self.ankle(world, ankle).map(|at| Support { at, load: 0.5 * weight });
+            *slot = self.ankle(world, ankle).map(|at| Support::up(at, 0.5 * weight));
         }
         posture
     }
@@ -61,7 +61,7 @@ impl Person {
             (Joint::AnkleRight, [Segment::ShankRight, Segment::FootRight, Segment::ThighRight]),
         ]) {
             let [shank, foot, thigh] = leg.map(|s| self.layout.segment(s).map_or(0.0, |b| b.mass.value()));
-            *slot = self.ankle(world, ankle).map(|at| Support { at, load: (shank + foot + 0.5 * thigh) * G });
+            *slot = self.ankle(world, ankle).map(|at| Support::up(at, (shank + foot + 0.5 * thigh) * G));
         }
         posture
     }

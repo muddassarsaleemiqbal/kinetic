@@ -48,6 +48,9 @@ pub struct Posture {
     /// Whether each arm bears the body, left then right: its shoulder, elbow and wrist, and the lumbar with either,
     /// then hold on the bearing gains ([`crate::Gain::bearing`]).
     pub bearing: [bool; 2],
+    /// Each leg's drives, left then right, where it yields under forces fed forward to it ([`crate::lunge`]): its hip's
+    /// and knee's share of their standing stiffness, and their damping ratio.
+    pub yielding: [Option<(f64, f64)>; 2],
     /// The drives' stiffness share of their own (1 standing; a braced fall's sixth).
     pub stiffness: f64,
     /// The drives' damping ratio.
@@ -66,8 +69,18 @@ impl Default for Posture {
             hands: [None; 2],
             free: [false; 2],
             bearing: [false; 2],
+            yielding: [None; 2],
             stiffness: 1.0,
             damping_ratio: 1.0,
+        }
+    }
+}
+
+impl Posture {
+    /// Sets `joint`'s offset.
+    pub(crate) fn set(&mut self, joint: Joint, offset: DQuat) {
+        if let Some(o) = self.offsets.get_mut(joint.index()) {
+            *o = offset;
         }
     }
 }
@@ -156,7 +169,13 @@ impl Person {
             return;
         };
         let Some(pp) = world.pose(parent) else { return };
-        let g = gain.scaled(posture.stiffness, posture.damping_ratio);
+        let own = match joint {
+            Joint::HipLeft | Joint::KneeLeft => posture.yielding.first().copied().flatten(),
+            Joint::HipRight | Joint::KneeRight => posture.yielding.get(1).copied().flatten(),
+            _ => None,
+        };
+        let (share, ratio) = own.unwrap_or((posture.stiffness, posture.damping_ratio));
+        let g = gain.scaled(share, ratio);
         let hinge = rows.get(1).is_some_and(Option::is_none);
         let sole = match joint {
             Joint::AnkleLeft => posture.soles.first().copied().flatten(),

@@ -76,10 +76,13 @@ impl Person {
                 let (mut posture, ..) = self.both_feet(world, heading);
                 // The anticipatory shift: the legs press the swing foot harder, so the ground's push moves the body
                 // toward the stance foot before the swing foot lifts.
+                // A walk setting off takes long enough about it to need the law across the heading instead: the
+                // shift leaves what the body is off its middle to grow until the first footfall (§539).
                 let weight = Stance::of(&self.layout).mass.value() * G;
-                for (i, f) in posture.feet.iter_mut().enumerate() {
+                let feet = if self.walk.is_some() { &mut [] } else { posture.feet.as_mut_slice() };
+                for (i, f) in feet.iter_mut().enumerate() {
                     if let Some(f) = f {
-                        f.load = weight * if i == side { ANTICIPATION } else { 1.0 - ANTICIPATION };
+                        f.force = DVec3::Y * (weight * if i == side { ANTICIPATION } else { 1.0 - ANTICIPATION });
                     }
                 }
                 for j in [Joint::HipLeft, Joint::HipRight] {
@@ -95,6 +98,7 @@ impl Person {
                 posture
             }
             Gait::Swinging(_) => self.swing_posture(world, heading),
+            Gait::Lunging(lunge) => self.lunging(world, lunge, heading),
         }
     }
 
@@ -148,10 +152,8 @@ impl Person {
                 *o = Some(*last);
             }
         }
-        let feet = [
-            cop(0).map(|(a, d, load)| Support { at: a + d, load }),
-            cop(1).map(|(a, d, load)| Support { at: a + d, load }),
-        ];
+        let feet =
+            [cop(0).map(|(a, d, load)| Support::up(a + d, load)), cop(1).map(|(a, d, load)| Support::up(a + d, load))];
         (Posture { soles, ankle_torques: out, feet, ..Posture::default() }, xi - shift, heel, toe)
     }
 

@@ -9,7 +9,8 @@
 //! of its standing stiffness (15 %) at its damping ratio (0.7), and the protective reflex reaches both arms down and
 //! ahead along the fall, 45° below the horizontal, so the hands meet the ground first (Hsiao & Robinovitch 1998).
 //! Once the body lies still the machine goes on to get up: face down, the push-up onto hands and feet
-//! ([`crate::getup`]); the rise from there, and the roll of a body lying face up, are not driven yet (§401).
+//! ([`crate::getup`]), then a foot stepped up under the chest and the body carried up over it ([`crate::lunge`]). The roll
+//! of a body lying face up is not driven yet (§401).
 
 use kn_math::{DMat3, DQuat, DVec3, det};
 use kn_person_balance::fall::{Fall, Mode, Sense, Stage, State};
@@ -55,14 +56,23 @@ impl Person {
                 self.getup = None;
                 self.braced(world, &mode)
             }
-            // Face down, the push-up (`crate::getup`); the rise is not driven yet, and the body holds the push's
-            // posture on its hands and feet (§401).
-            State::GettingUp(stage) => {
+            // On hands and feet, a foot steps up under the chest and the body comes up over it (`crate::lunge`).
+            State::GettingUp(Stage::Rise) => {
+                if !matches!(self.gait, Gait::Lunging(_)) {
+                    match self.rising(world, heading) {
+                        Some(lunge) => self.gait = Gait::Lunging(lunge),
+                        None => return self.braced(world, &mode),
+                    }
+                }
+                self.getup = None;
+                self.standing_posture(world, heading)
+            }
+            // Face down, the push-up (`crate::getup`).
+            State::GettingUp(_) => {
                 self.gait = Gait::Standing;
                 let dt = world.settings().step.value();
                 let t = self.getup.map_or(0.0, |t| t + dt);
                 self.getup = Some(t);
-                let t = if stage == Stage::Rise { det::max(t, crate::getup::PLACING) } else { t };
                 let (ahead, left) = self.lying_frame(world);
                 self.pushing_up(world, t, ahead, left)
             }
@@ -178,23 +188,28 @@ impl Person {
         let (Some(pose), Some(spawned)) =
             (self.body(Segment::Torso).and_then(|b| world.pose(b)), self.spawned.get(Segment::Torso.index()))
         else {
-            return (self.upright * DVec3::X, DVec3::NEG_Z);
+            return (self.facing(), DVec3::NEG_Z);
         };
         let turn = pose.rotation * spawned.inverse();
-        let ahead = crate::step::flat(turn * DVec3::Y).normalize_or(self.upright * DVec3::X);
+        let ahead = crate::step::flat(turn * DVec3::Y).normalize_or(self.facing());
         (ahead, turn * (self.upright * DVec3::NEG_Z))
     }
 
     /// The trunk's forward axis dotted with up: positive face up.
-    fn facing_up(&self, world: &World) -> f64 {
+    pub(crate) fn facing_up(&self, world: &World) -> f64 {
         let (Some(pose), Some(spawned)) =
             (self.body(Segment::Torso).and_then(|b| world.pose(b)), self.spawned.get(Segment::Torso.index()))
         else {
             return 0.0;
         };
-        // The trunk faced along the spawn's forward axis standing; its forward now, dotted with up.
-        let forward = self.upright * DVec3::X;
+        let forward = self.facing();
         (pose.rotation * (spawned.inverse() * forward)).y
+    }
+
+    /// The way the person faced at the spawn, horizontal, world: the pelvis's own axis back to front (its local −y, its
+    /// x running up the trunk).
+    pub(crate) fn facing(&self) -> DVec3 {
+        crate::step::flat(self.upright * DVec3::NEG_Y).normalize_or(DVec3::X)
     }
 
     /// Whether `segment` touches anything that is not the person's own.
@@ -211,7 +226,7 @@ impl Person {
         let mut posture =
             Posture { stiffness: mode.stiffness, damping_ratio: mode.damping_ratio, ..Posture::default() };
         let (_, v) = self.centre_of_mass(world);
-        let ahead = DVec3::new(v.x, 0.0, v.z).normalize_or(self.upright * DVec3::X);
+        let ahead = DVec3::new(v.x, 0.0, v.z).normalize_or(self.facing());
         let reach = (ahead - DVec3::Y).normalize_or(DVec3::NEG_Y);
         for shoulder in [Joint::ShoulderLeft, Joint::ShoulderRight] {
             if let (Some(o), Some(q)) =

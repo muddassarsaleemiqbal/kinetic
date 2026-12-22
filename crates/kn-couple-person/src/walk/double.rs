@@ -35,7 +35,7 @@ impl Person {
         let left = det::max(walk.cadence.double.value(), DOUBLE) - sw.t + next.time(walk.cadence.swing.value());
         let (xi, w) = self.whole_capture(world, sw.ground);
         let base = flat(st);
-        let high = super::high_step(&next).map(|_| base + heading * stance.lead.value());
+        let high = super::high_step(&next).map(|_| Self::held_over(base, flat(next.to), heading, stance.lead.value()));
         let goal = goal(base, flat(next.to), heading, w, &walk.cadence, high);
         let e = det::exp(w * det::max(left, LEAST_LEFT));
         let p = (goal - xi * e) / (1.0 - e) - heading * pitch::pull(st, next.to, heading, w);
@@ -60,7 +60,7 @@ impl Person {
             }
         }
         if let Some(slot) = posture.feet.get_mut(fi) {
-            *slot = Some(Support { at: combined, load: weight });
+            *slot = Some(Support::up(combined, weight));
         }
         if let Some(slot) = posture.soles.get_mut(fi) {
             *slot = self.sole_support(world, front.foot, &stance, 1.0);

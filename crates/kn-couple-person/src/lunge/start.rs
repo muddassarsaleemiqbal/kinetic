@@ -1,0 +1,68 @@
+//! How a lunge starts: a high step's landing, or a rise from hands and feet.
+
+use kn_math::{DVec3, det};
+use kn_person_body::{Joint, Segment};
+use kn_person_motion::gait::SwingPath;
+use kn_person_motion::gait::swing::HIGH_FACE;
+use kn_physics::World;
+
+use super::{Kind, Lunge, Phase};
+use crate::leg::Leg;
+use crate::rig::Person;
+use crate::step::{Gait, flat};
+
+impl Person {
+    /// A lunge of `kind` on foot `front`, from the body as it stands.
+    fn lunge(&self, world: &World, (kind, phase): (Kind, Phase), front: usize, foot: DVec3, lean: f64) -> Lunge {
+        let (c, v) = self.centre_of_mass(world);
+        Lunge { kind, phase, front, foot, from: c, at: c, going: v, lean, path: None, wrists: [None; 2], t: 0.0 }
+    }
+
+    /// The pelvis's forward lean along `heading`, rad: past π/2 with the hips over the shoulders, and on past π rather than
+    /// round to −π, so a body folded down onto its hands comes back up the way it went.
+    fn leaning(&self, world: &World, heading: DVec3) -> f64 {
+        let pelvis = self.body(Segment::Pelvis).and_then(|b| world.pose(b)).map_or(self.upright, |p| p.rotation);
+        let up = pelvis * self.upright.inverse() * DVec3::Y;
+        let lean = det::atan2(up.dot(heading), up.y);
+        if lean < -core::f64::consts::FRAC_PI_2 { lean + core::f64::consts::TAU } else { lean }
+    }
+
+    /// The lunge a walking step's touchdown on foot `front` starts, if it landed a face higher than [`HIGH_FACE`] over
+    /// the other.
+    pub(crate) fn mounting(&self, world: &World, front: usize) -> Option<Lunge> {
+        let rise = self.ground_height(world, front) - self.ground_height(world, 1 - front);
+        let foot = self.ankle(world, Leg::of(front).ankle)?;
+        let lean = self.walk.map_or(0.0, |w| w.lean);
+        (rise > HIGH_FACE).then(|| self.lunge(world, (Kind::Step, Phase::Both), front, foot, lean))
+    }
+
+    /// The rise from hands and feet: the right foot steps up under the body along `heading`, the hands planted where
+    /// they are.
+    pub(crate) fn rising(&self, world: &World, heading: DVec3) -> Option<Lunge> {
+        let (front, rear) = (1, Leg::of(0));
+        let kind = Kind::Up;
+        let [ahead, inward] = kind.tuning().step;
+        let sole = self.sole_plan();
+        // The ground, under the rear toes.
+        let foot = world.pose(self.body(rear.foot)?)?.rotation;
+        let level = (self.ankle(world, rear.ankle)? + foot * DVec3::new(sole.toe.value(), -sole.ankle.value(), 0.0)).y;
+        let across = DVec3::Y.cross(heading);
+        let (c, _) = self.centre_of_mass(world);
+        let hip = self.anchor(world, Leg::of(front).hip)?;
+        let to = flat(c)
+            + heading * ahead
+            + across * ((hip - c).dot(across) - inward)
+            + DVec3::Y * (level + sole.ankle.value());
+        let from = self.ankle(world, Leg::of(front).ankle)?;
+        let path = SwingPath::over(from, to, heading, &sole, &|_: f64, _: f64| level);
+        let lunge = self.lunge(world, (kind, Phase::Reach(0.0)), front, to, self.leaning(world, heading));
+        let wrists = [Joint::WristLeft, Joint::WristRight].map(|j| self.anchor(world, j));
+        Some(Lunge { path: Some(path), wrists, ..lunge })
+    }
+
+    /// Whether the person is coming up over one foot: a high step's mount, a rise from the ground or a deep landing.
+    #[must_use]
+    pub fn is_lunging(&self) -> bool {
+        matches!(self.gait, Gait::Lunging(_))
+    }
+}

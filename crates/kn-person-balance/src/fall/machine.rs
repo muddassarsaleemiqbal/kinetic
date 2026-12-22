@@ -100,6 +100,8 @@ const PUSH_UP_TIME: (u64, u64) = (500, 700);
 const RISE_TIME: (u64, u64) = (600, 900);
 /// The push-up stage ends with the centre of mass this high over standing: estimate (`docs/decisions.md` §344).
 const ON_ALL_FOURS: f64 = 0.40;
+/// On hands and knees it stands at least this high, over standing: estimate (`docs/decisions.md` §539).
+const ON_KNEES: f64 = 0.32;
 /// Standing again: the centre of mass at 85 % of its standing height (§4.4).
 const RISEN: f64 = 0.85;
 /// Pinned: no upward progress for 3 s (§4.4), ms.
@@ -233,6 +235,10 @@ impl Fall {
             (Stage::Roll, true) => Some(State::GettingUp(Stage::PushUp)),
             (Stage::PushUp, true) => Some(State::GettingUp(Stage::Rise)),
             (Stage::Rise, true) => Some(State::Standing),
+            // Up on hands and knees only: the rise goes from there.
+            (Stage::PushUp, false) if self.held >= self.steps(most) && sense.height >= ON_KNEES => {
+                Some(State::GettingUp(Stage::Rise))
+            }
             // A stage that has run its longest without its goal starts again: from the roll if the body lies face
             // up, else the same stage.
             (_, false) if self.held >= self.steps(most) => {

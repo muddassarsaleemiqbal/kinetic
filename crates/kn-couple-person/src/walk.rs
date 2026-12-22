@@ -40,9 +40,12 @@ use crate::rig::Person;
 use crate::step::{Gait, flat};
 
 mod double;
+mod high;
 mod lift;
 mod pitch;
 mod swing;
+
+pub(crate) use high::high_step;
 
 /// How far past the ankles' midpoint the capture point runs before the first foot lifts, m (estimate,
 /// `docs/decisions.md` §416).
@@ -78,17 +81,6 @@ const UPHILL_SHORTER: f64 = 2.0;
 const STEEPEST_SHORTENED: f64 = 0.25;
 /// The least run over which the ground's rise ahead is read, m.
 const LEAST_RUN: f64 = 0.1;
-/// How far behind a high step's nose the footfall before it is placed at the most, ankle to nose, m (estimate,
-/// `docs/decisions.md` §468): with the body held over that foot, the swing foot's ankle stands about 0.2 m ahead of
-/// the hip as its toe passes the nose, so its shank is no further from upright than the ankle's dorsiflexion.
-const APPROACH: f64 = 0.6;
-/// How far toward the stance toe, over the sole's reach ahead of the ankle, the capture point is held while a high
-/// step's foot swings up (estimate, §468).
-const HOLD: f64 = 0.6;
-/// The most a footfall may rise or fall and still count as on its stance foot's level, m (estimate, §468).
-const LEVEL: f64 = 0.05;
-/// The shortest step taken to hold a footfall back from a high step, m (estimate, §468).
-const LEAST_APPROACH: f64 = 0.1;
 /// The footfalls after which the walk's own speed is read for its pace (estimate, §503).
 const PACE_FROM: u32 = 2;
 /// The time over which the walk's own speed is low-passed, s: about two steps (estimate, §503).
@@ -146,6 +138,7 @@ impl Person {
         let asked = speed.value() > 0.0;
         // A refused step holds the walk stopped until the command is let go.
         let going = asked && self.walk.is_none_or(|w| w.refused.is_none());
+        let speed = self.before_a_high_step(world, heading, speed, ground);
         if self.walk.is_none() && going && self.gait == Gait::Standing {
             let cadence = Cadence::at(speed, self.layout.build.stature());
             self.walk = Some(Walk {
@@ -188,6 +181,7 @@ impl Person {
                 }
             }
             Gait::Reacting { side, .. } => self.launching(world, side, heading),
+            Gait::Lunging(lunge) => self.plan_beside(world, &lunge, heading, ground),
             Gait::Swinging(sw) if sw.phase == crate::step::Phase::Shift && going && walk.next.is_none() => {
                 self.plan_step(world, sw.side, heading, 1.0, ground);
             }
@@ -300,40 +294,8 @@ impl Person {
         self.walk = Some(walk);
     }
 
-    /// `step` (from the stance foot's ground point `from`, its ankle `st`, the new foot `aside` of it, along
-    /// `heading`), held back to [`APPROACH`] short of a high step's nose when the step after it is one (§468): the
-    /// body is held over this foot while the next swings up, and the next foot's shank clears the nose only with the
-    /// hip that far behind it.
-    fn approach(
-        &self,
-        step: Step,
-        (from, st): (DVec3, DVec3),
-        (aside, heading): (DVec3, DVec3),
-        walk: &Walk,
-        ground: &impl Ground,
-    ) -> Step {
-        let Step::Walk(f) = step else { return step };
-        if f.rise.value().abs() > LEVEL {
-            return step;
-        }
-        let sole = self.sole_plan();
-        let full = walk.cadence.length;
-        let Step::Walk(g) = plan::next(f.at, -aside, heading, full, &sole, &Envelope::PERSON, ground) else {
-            return step;
-        };
-        let lift = DVec3::Y * sole.ankle.value();
-        let path = SwingPath::over(st, g.at + lift, heading, &sole, ground);
-        let Some(nose) = high_step(&path) else { return step };
-        let along = (f.at - from).dot(heading);
-        let held = det::max((nose - flat(from)).dot(heading) - APPROACH, LEAST_APPROACH);
-        if held >= along {
-            return step;
-        }
-        plan::next(from, aside, heading, Meters::new(held), &sole, &Envelope::PERSON, ground)
-    }
-
     /// The boot's sole for the plan.
-    fn sole_plan(&self) -> Sole {
+    pub(crate) fn sole_plan(&self) -> Sole {
         let (length, _) = self.layout.sole();
         let heel = self.layout.heel_behind_ankle();
         let ankle = self.layout.joint(kn_person_body::Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y);
@@ -377,7 +339,7 @@ impl Person {
         let Some(walk) = self.walk.filter(|w| w.going) else { return false };
         let Some(next) = walk.next else { return false };
         let dt = world.settings().step.value();
-        if sw.t >= det::max(walk.cadence.double.value(), DOUBLE) {
+        if sw.t >= det::max(walk.cadence.double.value(), DOUBLE) || self.passed_across(world, sw, (&next, heading)) {
             self.lift_planned(world, sw.side, heading, next);
         } else {
             self.gait = Gait::Swinging(crate::step::Swing { t: sw.t + dt, ..*sw });
@@ -417,7 +379,8 @@ impl Person {
         let (target, swing) = (flat(path.to), path.time(cadence));
         let (xi, w) = self.whole_capture(world, sw.ground);
         let base = flat(st);
-        let high = high_step(&path).map(|_| base + heading * (HOLD * stance.foot.ahead.value()));
+        let high =
+            high_step(&path).map(|_| Self::held_over(base, target, heading, high::HOLD * stance.foot.ahead.value()));
         let goal = goal(base, target, heading, w, &walk.cadence, high);
         let e = det::exp(w * det::max(left, LEAST_LEFT));
         // Over a slope, the centre of pressure further back uphill, ahead downhill ([`pitch`]); up steep ground the
@@ -441,7 +404,8 @@ impl Person {
         let e_step = det::exp(w * walk.cadence.time.value());
         let lat = |v: DVec3| (v - base).dot(across);
         let predicted = aside + (lat(xi) - aside) * e;
-        let placed = out * det::clamp(out * (predicted + out * width / (e_step + 1.0)), NARROWEST, WIDEST);
+        let [narrowest, widest] = if high.is_some() { high::HIGH_WIDTHS } else { [NARROWEST, WIDEST] };
+        let placed = out * det::clamp(out * (predicted + out * width / (e_step + 1.0)), narrowest, widest);
         // Along it the same way, once the swing is far enough on for the pendulum's prediction to hold (early in a
         // swing the body's vault runs the capture point ahead slower than the linear pendulum does): the capture point at
         // touchdown less the goal's lead, blended in from [`ALONG_FROM`] to [`ALONG_FULL`] of the swing at
@@ -471,12 +435,7 @@ fn goal(base: DVec3, target: DVec3, heading: DVec3, omega: f64, cadence: &Cadenc
     let out = (target - base).dot(across);
     let goal = target + heading * (b + COLLISION) - across * (out * (1.0 - (e - 1.0) / (e + 1.0)) * 0.5);
     match high {
-        Some(hold) => goal + heading * (flat(hold) - goal).dot(heading),
+        Some(hold) => flat(hold),
         None => goal,
     }
-}
-
-/// A high step's nose: a swing up a face higher than a stair's riser ([`SwingPath::high`]).
-pub(crate) fn high_step(path: &SwingPath) -> Option<DVec3> {
-    path.nose.filter(|_| path.high()).map(|(at, ..)| at)
 }

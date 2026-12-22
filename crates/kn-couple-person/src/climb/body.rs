@@ -334,7 +334,7 @@ impl Person {
         let count = |n: usize| f64::from(u32::try_from(n).unwrap_or(1).max(1));
         for (i, at) in &feet {
             if let Some(slot) = posture.feet.get_mut(*i) {
-                *slot = Some(Support { at: *at, load: weight / count(feet.len()) });
+                *slot = Some(Support::up(*at, weight / count(feet.len())));
             }
         }
         let mean_y = |v: &[(usize, DVec3)]| v.iter().map(|(_, p)| p.y).sum::<f64>() / count(v.len());

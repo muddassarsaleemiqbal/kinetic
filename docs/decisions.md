@@ -20776,3 +20776,53 @@ against Bekker's: within 6 % on loam, clay, sand and peat.
 **Left.** Rain that soaks the cut bank until it caves and a freeze and thaw key need water moving in the soil and frozen
 strengths, with sources (#109). Controls by hand for bench 3 come with 1.19's machines. A ring that shears one patch round and
 round needs a contact that turns on its place; the plate's 15 cm reach past every soil's peak but peat's.
+
+## 539. The body carried over one foot and up onto it: the 380 mm step and the rise from the ground (`kn-couple-person`, `lunge/`; `kn-person-balance`, `lipm/share.rs`; PER-05, PER-02 (c)) (2026-12-22)
+
+**Before.** Walking up a truck's 380 mm step, the lead foot landed on it and the body fell back off (§468); knocked down,
+the person pushed up onto hands and feet and stayed there (§401). §448, §468 and §504 tried a walk's stance leg with a
+stronger knee, a rear ankle pushing, a lean of the trunk, one at a time. Each fails for one reason: the pendulum over
+one leg has no word for the weight passing between two feet at different heights with both knees working.
+
+**Decision.** One controller, [`lunge`], for every movement that ends on one deep-kneed foot ahead with the other on its
+toes behind: a high step's landing and the rise from the ground.
+- **The body is asked for a push, not the joints for angles.** Each step a critically damped reference path, up and
+  over the front foot, gives the force the centre of mass needs, and a spring to its lean the pelvis's moment.
+  `share` finds forces at the corners of the soles (and the hands, while they bear) that make both, each inside its
+  friction cone, by non-negative least squares over the cone's edges (Lawson & Hanson 1974; the friction asked for is
+  0.5 under the boot's 0.7). The forces go to the joints as their static torques, and the legs' own springs are soft
+  under them (after Pratt et al. 2001 and Kuindersma et al. 2016). Every torque is clamped to a person's strength as
+  before; no force acts from outside the body.
+- **Its phases** are the foot stepping up under the chest (from the ground), both feet, the front foot alone, and both
+  side by side; then standing law takes over. The rear foot lands beside the front one, further ahead or out if the
+  capture point has run past the front foot's edge, and whole on the step. If the capture point leaves both feet, the
+  lunge gives way to the capture step.
+- **Its numbers were searched for** in the world itself, by covariance matrix adaptation (Hansen & Ostermeier 2001):
+  for the step over 24 starts at once (faces of 0.27 to 0.4 m, 0.75 to 2.6 m off, walking at 0.35 to 1.3 m/s), for the
+  rise over 7 falls (pushes of 145 to 260 N·s, builds of 1.6 m and 57 kg to 1.86 m and 97 kg).
+- **The walk arrives ready for it.** The weight can only be passed on if the body comes near the line between the feet.
+  So with a high face within 1.5 m the walk slows to 0.6 m/s; from farther than 0.52 m off the nose it takes a short
+  step up to it first; the rear foot lifts as soon as the capture point has come over the front one, not at the double
+  support's end (until it lifts, its share of the weight goes on pushing the body out past the front foot: that alone
+  put the capture point 6 cm outside it); and the point is held 0.3 of the way to the other side while the foot swings
+  up. The body now meets the step the same way, to about 5 mm sideways, from every start tried.
+- **Up from hands and knees too.** A push-up that only reaches the knees goes on to the rise after its longest time,
+  if the centre of mass is past 0.32 of its standing height. Before it pushed for ever.
+
+- **A walk sets off steadily.** While a walk's first foot waited to lift, the feet were pressed four to one to shift the
+  weight, and no law held the body across the heading: whatever it was off its middle grew until the first footfall
+  (one start in twelve fell so, walking on along the platform). The standing law's own shares stay in charge there now.
+
+**A fault found on the way.** Whether a fallen person lies face down was read from the trunk's long axis, not its
+front (`fall.rs`): right by luck for a fall straight forward. It is read from the front now, and tested both ways.
+
+**Checked.** PER-05's 380 mm step from 1 m off at 0.6 m/s: the person is up on the platform and walking on, the pelvis
+never under 0.77 of its standing height and no foot in the riser (`per05_climbs_the_380_step`, no longer ignored), and
+four more starts, one a 400 mm step (`per05_climbs_high_steps_at_other_paces`). Of the 24 starts searched over and 12
+more, 35 of 36 climb and walk 1.2 m on; before, none did. PER-02 (c): after the 200 N·s fall the person stands 2.2 s
+after starting to get up (asked: 3.5 s; `per02c_full_get_up`, no longer ignored), and after 190, 215 and 240 N·s
+(`per02c_gets_up_after_other_falls`); 20 falls of 20 tried end standing. Every other person test as before.
+
+**Left.** The roll of a body lying face up (§401). PER-02 (e)'s single step from a 32.5° lean: the same controller
+is being tried on its deep capture step. One start of the 36 (0.3 m from 0.9 m
+off) still falls a second after the mount.

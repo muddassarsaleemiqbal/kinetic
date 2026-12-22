@@ -96,14 +96,54 @@ fn per02c_push_up_onto_hands_and_feet() {
     assert!(rising - pushing <= 0.7 + 1.0 / 240.0, "{fell:?}");
 }
 
-/// PER-02 (c), the whole get-up: standing again, physically, within 3.5 s of starting to get up.
-///
-/// Ignored: the rise from hands and feet is not driven (`docs/decisions.md` §401; the pose it starts from, §405).
+/// PER-02 (c), the whole get-up: standing again, physically, within 3.5 s of starting to get up (`docs/decisions.md`
+/// §539).
 #[test]
-#[ignore = "the rise from hands and feet is not driven yet (§401)"]
 fn per02c_full_get_up() {
-    let fell = push_and_watch(200.0, 8.0, Settings::default().substeps);
-    let getting = entered(&fell, |s| matches!(s, State::GettingUp(_))).expect("getting up");
-    let stood = fell.states.iter().find(|(s, t)| *s == State::Standing && *t > getting).map(|(_, t)| *t);
-    assert!(stood.is_some_and(|t| t - getting <= 3.5), "{fell:?}");
+    let fell = push_and_watch(200.0, 7.0, Settings::default().substeps);
+    let took = got_up(&fell);
+    eprintln!("200 N·s: up in {took:?} s, {fell:?}");
+    assert!(took.is_some_and(|t| t <= 3.5), "{fell:?}");
+}
+
+/// The same after harder and softer falls.
+#[test]
+fn per02c_gets_up_after_other_falls() {
+    for impulse in [190.0, 215.0, 240.0] {
+        let fell = push_and_watch(impulse, 7.0, Settings::default().substeps);
+        let took = got_up(&fell);
+        eprintln!("{impulse} N·s: up in {took:?} s");
+        assert!(took.is_some_and(|t| t <= 3.5), "{impulse} N·s: {fell:?}");
+    }
+}
+
+/// How long after starting to get up the person stood, s: none if they never did, or fell again.
+fn got_up(fell: &Fell) -> Option<f64> {
+    let getting = entered(fell, |s| matches!(s, State::GettingUp(_)))?;
+    let stood = fell.states.last().filter(|(s, t)| *s == State::Standing && *t > getting)?;
+    Some(stood.1 - getting)
+}
+
+/// The trunk's facing is read right: pushed over forward the person lies face down, backward face up.
+#[test]
+fn a_fall_forward_lies_face_down_and_one_backward_face_up() {
+    for (impulse, up) in [(200.0, false), (-200.0, true)] {
+        let (mut world, mut person) = standing_with(DVec3::Y, Settings::default());
+        stand(&mut world, &mut person, 240);
+        let pelvis = person.body(Segment::Pelvis).expect("pelvis");
+        let at = world.pose(pelvis).expect("pose").position;
+        let rate = 1.0 / world.settings().step.value();
+        world.apply_force(pelvis, DVec3::X * impulse * rate, at);
+        for _ in 0..(5 * 240) {
+            let posture = person.balance_posture(&world, DVec3::X);
+            person.hold(&mut world, &posture);
+            world.step();
+            if matches!(person.fall_state(), State::Lying { .. }) {
+                break;
+            }
+        }
+        assert!(matches!(person.fall_state(), State::Lying { .. }), "{:?}", person.fall_state());
+        let facing = person.facing_up(&world);
+        assert!(if up { facing > 0.7 } else { facing < -0.7 }, "{impulse} N·s: {facing}");
+    }
 }

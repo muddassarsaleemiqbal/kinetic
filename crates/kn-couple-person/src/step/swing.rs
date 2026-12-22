@@ -331,7 +331,7 @@ impl Person {
             *slot = self.sole_support(world, other.foot, stance, 1.0);
         }
         if let Some(slot) = posture.feet.get_mut(1 - sw.side) {
-            *slot = Some(Support { at, load: weight });
+            *slot = Some(Support::up(at, weight));
         }
         posture
     }

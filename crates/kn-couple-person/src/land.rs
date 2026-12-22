@@ -140,7 +140,7 @@ impl Person {
             *t *= force;
         }
         for f in posture.feet.iter_mut().flatten() {
-            f.load *= force;
+            f.force *= force;
         }
         let mut bent = 0.0;
         for side in [0, 1] {

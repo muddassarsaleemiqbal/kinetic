@@ -18,12 +18,18 @@ pub(crate) fn block(world: &mut kn_physics::World, x: f64, size: DVec3) {
 /// walk), so the person stops short of it and stands, the face never touched.
 #[test]
 fn per05_refuses_the_480_block() {
+    refuses(1.0);
+    refuses(0.6);
+}
+
+/// Walks at `speed` toward a 480 mm block and checks the walk refused it and the person stands short of it.
+fn refuses(speed: f64) {
     let (mut world, mut person) = standing_on(DVec3::Y);
     stand(&mut world, &mut person, 240);
     let (x0, rise) = (2.0, 0.48);
     block(&mut world, x0, DVec3::new(1.0, rise, 2.0));
     let ground = move |x: f64, z: f64| if x >= x0 && x < x0 + 1.0 && z.abs() < 1.0 { rise } else { 0.0 };
-    let w = walk(&mut world, &mut person, 1.0, 5.0, &ground);
+    let w = walk(&mut world, &mut person, speed, 5.0, &ground);
     let refused = person.refused_step();
     let settle = walk(&mut world, &mut person, 0.0, 2.0, &ground);
     let (c, v) = person.centre_of_mass(&world);
@@ -91,25 +97,37 @@ fn per05_climbs_180_stairs() {
     assert!(w.lowest > 0.7 && w.clip < 0.005, "{} {}", w.lowest, w.clip);
 }
 
-/// PER-05 in the world: walking at 0.6 m/s onto a 380 mm step (a truck's `step`; ISO 2867's limit is 400 mm) and a 2 m
-/// platform. The plan takes it as a walked step (§415); the person should come up onto the platform with the pelvis
-/// as on the stairs and no foot through the riser. Ignored (`docs/decisions.md` §448, §468): the lead foot now lands
-/// whole and level on the platform, but the body, held over the rear foot while it swung, is not carried over the lead
-/// foot: the rear foot lifts with the centre of mass 0.46 m behind the lead ankle and the body falls back off the step
-/// at about 3.2 s.
+/// PER-05 in the world: walking at 0.6 m/s onto a 380 mm step (a truck's `step`; ISO 2867's limit is 400 mm) and
+/// a platform, the person comes up onto the platform with the pelvis as on the stairs and no foot through the riser: the
+/// lead foot lands whole on the platform (§468) and the body is carried over it and up (`docs/decisions.md` §539).
 #[test]
-#[ignore = "PER-05's 380 mm step: the lead foot lands, the body is not carried over it (§468)"]
 fn per05_climbs_the_380_step() {
+    climbs(0.38, 1.0, 0.6, 8.0);
+}
+
+/// The same from other places and paces, either foot first: a 400 mm step at 0.6 m/s, 380 mm at 0.4 and at 0.8 m/s, and
+/// 300 mm, a face just over a stair's (§539).
+#[test]
+fn per05_climbs_high_steps_at_other_paces() {
+    for (rise, x0, speed, seconds) in
+        [(0.4, 1.2, 0.6, 7.0), (0.38, 1.2, 0.4, 6.5), (0.38, 0.9, 0.8, 7.0), (0.3, 1.05, 0.6, 7.0)]
+    {
+        climbs(rise, x0, speed, seconds);
+    }
+}
+
+/// Walks for `seconds` at `speed` onto a step `rise` high whose riser stands `x0` ahead, and checks the person came up
+/// onto it and walked on.
+fn climbs(rise: f64, x0: f64, speed: f64, seconds: f64) {
     let (mut world, mut person) = standing_on(DVec3::Y);
     stand(&mut world, &mut person, 240);
-    let (x0, rise) = (1.0, 0.38);
-    block(&mut world, x0, DVec3::new(2.0, rise, 2.0));
-    let ground = move |x: f64, z: f64| if x >= x0 && x < x0 + 2.0 && z.abs() < 1.0 { rise } else { 0.0 };
-    let w = walk(&mut world, &mut person, 0.6, 6.0, &ground);
+    block(&mut world, x0, DVec3::new(6.0, rise, 2.0));
+    let ground = move |x: f64, z: f64| if x >= x0 && x < x0 + 6.0 && z.abs() < 1.0 { rise } else { 0.0 };
+    let w = walk(&mut world, &mut person, speed, seconds, &ground);
     let (c, _) = person.centre_of_mass(&world);
     eprintln!(
-        "footfalls {}, centre at ({:.2}, {:.2}), pelvis down to {:.2}, feet {:.1} mm through the riser, refused {:?}",
-        w.footfalls,
+        "{rise} m at {speed} m/s from {x0} m: centre at ({:.2}, {:.2}), pelvis down to {:.2}, feet {:.1} mm \
+         through the riser, refused {:?}",
         c.x,
         c.y,
         w.lowest,
@@ -117,7 +135,7 @@ fn per05_climbs_the_380_step() {
         person.refused_step()
     );
     assert!(person.refused_step().is_none());
-    assert!(c.x > x0 + 0.3 && c.y - rise > 0.8, "{c:?}");
+    assert!(c.x >= x0 + 0.5 && c.y - rise > 0.8, "{c:?}");
     assert!(w.lowest > 0.7 && w.clip < 0.005, "{} {}", w.lowest, w.clip);
 }
 
