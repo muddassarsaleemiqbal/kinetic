@@ -25359,8 +25359,8 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
   before it, and every slip tried under a load read its soils again. A face is now asked first whether it stands as it is,
   and each cell's layers are read once: the ground comes out the same to the bit.
 - **A crawler in it.** §537's 40 t dozer sinks to its belly and sticks: 20.7 kPa and 6° under 3.9 m² of track hold 117 kN at most,
-  and its tracks slip on that and dig (§740). The belted tractor's mud on the lab's bench is at 75 %, where its belts still find the
-  hold to ask more of their drums than mud lets those pass.
+  and its tracks slip on that and dig (§740). The belted tractor's mud on the lab's bench is a wet loam field's: clay that
+  weak never lets its belts ask more of their drums than mud lets those pass.
 - **A band on a drum** (`tracks.md` §6.2) held each station of the belt to its share of what the drum passes, so the shoes just laid
   down, not sheared yet, left their share unused and the belt pulled less than the drum could. What they leave over now goes to the others.
 - **Mud and flooded ground are one law.** Open water that soaks the ground (§665, §666) came to main with a strength of its own for full soils: 8.28 kPa for clay and 4.01 for loam, Wong's rows as shares of our dry soils. The same clay full of rain had 20.69 kPa and the same loam 1.38, the rows themselves. Ground under water now takes the rows too, so it is no weaker or stronger for having a lake on it than for being as full from rain; sand and gravel hold nothing together once full, either way. What is left to the open water is the weight it carries.

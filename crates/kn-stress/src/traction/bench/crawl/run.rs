@@ -30,8 +30,8 @@ const ASTRAY: f64 = 0.5;
 const SLOPE: f64 = 25.0;
 /// The mud's moisture byte, saturation 0.88: T2's.
 const MUD: u8 = 225;
-/// The mud under the belted tractor, saturation 0.67, just wet enough to smear: at T2's its belts find so little hold in clay as weak
-/// as Wong's wet rows have it that they never ask their drums for what mud lets those pass.
+/// The mud under the belted tractor, a loam field's at a saturation of 0.67, wet enough to smear: it rubs at Wong's 38° still, where wet
+/// clay has so little hold that the belts never ask their drums for what mud lets those pass.
 const SMEARING: u8 = 170;
 /// 40 µm units in a metre.
 const PER_METER: i64 = 25_000;
@@ -63,7 +63,7 @@ pub enum Lie {
     /// Firm loam, level.
     #[default]
     Loam,
-    /// Heavy clay wet to mud, level.
+    /// Ground wet to mud, level: heavy clay, and under the farm tractor a loam field.
     Mud,
     /// Firm clay on a 25° slope, which it drives along: a loam's grip, 0.55 of the load once its shoes slide, holds
     /// the 0.47 that the slope asks only while they pull at nothing else, and a machine that drives on it slides down.
@@ -392,11 +392,12 @@ fn fresh(machine: Machine) -> Option<Guides> {
 
 /// The ground of `lie`: level, or rising toward −z, the driver's left.
 fn ground(lie: Lie, machine: Machine) -> MacroMap {
-    let kind = if lie == Lie::Loam { SoilKind::Loam } else { SoilKind::Clay };
+    let field = lie == Lie::Mud && machine == Machine::Tractor;
+    let kind = if lie == Lie::Loam || field { SoilKind::Loam } else { SoilKind::Clay };
     let map = MacroMap::flat(0, Strata::new(&[(kind, 5 * PER_METER)]));
     match lie {
         Lie::Loam => map,
-        Lie::Mud => map.with_moisture(if machine == Machine::Tractor { SMEARING } else { MUD }),
+        Lie::Mud => map.with_moisture(if field { SMEARING } else { MUD }),
         Lie::Slope => {
             let mut map = map;
             let side = MACRO_CELLS_PER_TILE;

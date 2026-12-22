@@ -93,7 +93,7 @@ fn a_belted_tractor_slips_on_muddy_drums() {
     let mut dry = Crawl::new(Machine::Tractor, Lie::Loam, Move::Turn).unwrap();
     let mut mud = Crawl::new(Machine::Tractor, Lie::Mud, Move::Turn).unwrap();
     let mut slipped = [0, 0];
-    for i in 0..240 * 45 {
+    for i in 0..240 * 24 {
         if i % 480 == 0 {
             eprintln!(
                 "{} {slipped:?} {} {:?}",

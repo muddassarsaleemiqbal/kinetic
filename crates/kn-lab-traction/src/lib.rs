@@ -12,7 +12,7 @@
 //!   the arrow keys (`B` backs), its wheel straightening itself when they are let go. A test that is over starts again by itself.
 //! - **Bench 3, the crawlers** (`3`): `Tab` a 20 t excavator's undercarriage, a 40 t bulldozer's or a 16 t
 //!   tractor's on rubber belts, `G` its ground,
-//!   firm loam, clay wet to mud or a 25° clay hillside, `T` its move, straight on, a turn or a turn on the spot. `P`
+//!   firm loam, ground wet to mud or a 25° clay hillside, `T` its move, straight on, a turn or a turn on the spot. `P`
 //!   opens and shuts its outer track's grease valve and `L` pumps both up and puts a thrown track back. Its road wheels'
 //!   shoes are coloured by their load, blue to red, with a bar over each as tall; the top run hangs by its own sag. On
 //!   the hillside a set track stays on through the turn, and a slack one comes off its idler. In mud the tractor's

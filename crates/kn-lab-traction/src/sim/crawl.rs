@@ -77,7 +77,7 @@ pub(crate) fn lines(rig: &Crawl) -> Vec<(String, Tone)> {
     };
     let ground = match lie {
         Lie::Loam => "firm loam",
-        Lie::Mud => "clay wet to mud",
+        Lie::Mud => "ground wet to mud",
         Lie::Slope => "a 25° clay hillside",
     };
     let what = match (what, lie) {
