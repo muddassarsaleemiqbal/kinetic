@@ -2,6 +2,7 @@
 
 mod actuate;
 mod air;
+mod line;
 mod oil;
 
 use crate::case::{Case, Tier};
@@ -15,6 +16,14 @@ pub(super) const CASES: &[Case] = &[
         tier: Tier::Ci,
         run: oil::orifice,
         outside: &[],
+    },
+    Case {
+        id: "HYD-02",
+        about: "a line's loss, laminar and turbulent",
+        source: "White, Fluid Mechanics, section 6.5; Haaland, J. Fluids Eng. 105(1), 1983",
+        tier: Tier::Ci,
+        run: line::line,
+        outside: &[Outside::Modelica("HYD02", line::line_model)],
     },
     Case {
         id: "HYD-03",
@@ -63,6 +72,22 @@ pub(super) const CASES: &[Case] = &[
         tier: Tier::Ci,
         run: air::fill,
         outside: &[Outside::Modelica("PNE01", air::fill_model)],
+    },
+    Case {
+        id: "PNE-02",
+        about: "air through a valve by its sonic conductance",
+        source: "ISO 6358-1:2013, section 5.2; Beater, Pneumatic Drives, section 3.2",
+        tier: Tier::Ci,
+        run: line::valve,
+        outside: &[Outside::Modelica("PNE02", line::valve_model)],
+    },
+    Case {
+        id: "PNE-03",
+        about: "a long air hose's drop, compressible and isothermal",
+        source: "ISO 6358-1:2013; White, section 9.3; Beater, section 2.5",
+        tier: Tier::Ci,
+        run: line::air_line,
+        outside: &[Outside::Modelica("PNE03", line::air_line_model)],
     },
     Case {
         id: "PNE-04",

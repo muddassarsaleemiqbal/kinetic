@@ -27142,3 +27142,39 @@ no allowance for the machine standing on a slope or for the bucket's own tilt, a
 - **A heart that has stopped** leaves the body with nothing to hold it up: they are out (`Person::put_out`, §911), and it falls where it stands, here against the machine, still holding on. Whether the game lets it come to that is the game's to say; `person-physiology-camera.md` wants a warning.
 - **Person lab bench 7**: three machines with the same failed insulation. A whole earth wire trips its breaker before anyone comes; a broken one behind a residual-current device costs a jolt of some 101 mA for 40 ms; a broken one with only its breaker, which 101 mA never trips, stops the heart after nearly four seconds. `K` switches the supply off.
 - **Not taken:** legs that give way or throw the body as their own muscles cramp (no threshold found that could be checked), burns where the hand grips, direct current, and both hands across a circuit (`Touch` goes from a hand to the feet).
+
+## 873. Three line and valve cases move into the comparison tool (`tools/validate`; `validation.md` §2.3, §2.4)
+
+**What.** `HYD-02` (a line's loss, laminar and turbulent), `PNE-02` (air through a valve by its sonic conductance) and
+`PNE-03` (a long air hose's drop) are now cases of `kn-validate` with a model each for the outside solver, in place of
+the `elsewhere` entries that pointed at their unit tests. Every Phase 1 case is still held exactly once, which
+`elsewhere.rs`'s own test checks.
+
+**Why.** The three are plain two-node circuits whose answers are published laws, so they belong where the tool can read
+them against an outside solver as well as against their hand values. Until now nothing compared the engine's line and
+valve laws with anything but itself. The unit tests they came from stay where they are; they are no longer what holds
+the case.
+
+**What they read.** Against the hand values of `validation.md` and against SciPy, through `models/flat.py`:
+
+| Case | The engine | The published value |
+| --- | --- | --- |
+| `HYD-02` laminar | 0.529668 bar | 0.5297 bar (Hagen-Poiseuille, `128 μ L Q / (π d⁴)`) |
+| `HYD-02` turbulent | 0.943619 bar | 0.9436 bar (Haaland's `f` = 0.02783, `f (L/d) ρ v² / 2`) |
+| `PNE-02` choked | 16.586 g/s | 16.590 g/s (`ρ₀ C p₁`) |
+| `PNE-02` subsonic | 12.301 g/s | 12.311 g/s (ISO 6358's elliptic law at `r` = 0.7857) |
+| `PNE-02` hot supply | 15.559 g/s | 15.562 g/s (`√(T₀/T₁)` at 60 °C) |
+| `PNE-03` drop | 0.2785 bar | 0.2778 bar (the isothermal compressible pipe law) |
+
+**The models.** `HYD02` and `PNE02` write their laws out as algebra for the solver. `PNE03` does not: it integrates
+`dp/dx` along the hose's twenty metres, so the outside solver walks the pipe rather than being handed the answer, and
+the engine's own pipe is read against that walk.
+
+**One doc put right.** `validation.md` §2.7's third audit item said that `Hose` summed laminar and a fixed `f` = 0.03 at
+all Reynolds numbers, which was true when the audit was written and is not true now: the hose blends `64/Re` below
+2,300 with Haaland above 4,000, solved by Newton's method on the Reynolds number. The item now says so, and `HYD-02` is
+what holds it. The note on the `HYD-02` row that quoted the old 0.794 bar is gone.
+
+**Left out.** No Modelica compiler is needed for any of the three: the flat solver reads them. `HYD-04`, `HYD-08` and
+`HYD-09` stay with their unit tests, which exercise circuits (a relief at an end stop, a counterbalance valve's pilot, a
+starved chamber) rather than one element's law.
