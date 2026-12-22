@@ -21,7 +21,7 @@ pub struct Rails<'a> {
     /// The rail head's friction under the tread (`kn_rail::creep::Railhead::adhesion`), on an edge whose heads the network
     /// keeps no film for.
     pub head: Adhesion,
-    /// The friction between the flange and the rail's gauge face (`Railhead::FlangeDry` or `FlangeLubricated`).
+    /// The friction between the flange and the rail's gauge face where neither carries grease (`Railhead::FlangeDry`).
     pub flange: Adhesion,
 }
 
@@ -121,6 +121,9 @@ pub struct Wheelset {
     /// The switch it ran through against its blades in the last step, not yet damaged (`blades.rs`).
     #[serde(default)]
     pub(super) forced: Option<SwitchId>,
+    /// The grease on each wheel's flange, the share of its face it covers (`heads.rs`).
+    #[serde(default)]
+    pub(super) grease: [f64; 2],
 }
 
 /// A normal row that touches nothing.
@@ -173,6 +176,7 @@ impl Wheelset {
             treads: [Tread::default(); 2],
             worn: Default::default(),
             forced: None,
+            grease: [0.0; 2],
         })
     }
 

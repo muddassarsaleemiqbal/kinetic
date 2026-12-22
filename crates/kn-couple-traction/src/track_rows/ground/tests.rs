@@ -7,7 +7,8 @@ use kn_physics::{ExternalKind, RowSide};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{SoilKind, wetted};
 use kn_terrain_world::{CellPos, MACRO_CELLS_PER_TILE, MacroCell, MacroMap, MacroTile, Strata};
-use kn_units::{Meters, NewtonMeters, Radians, Seconds};
+use kn_track::shoe::Grousers;
+use kn_units::{Meters, NewtonMeters, Pascals, Radians, Seconds};
 
 use super::GroundTrack;
 use crate::track_rows::tests::crawler::{Crawler, MASS, RUN, crawler};
@@ -262,4 +263,64 @@ fn a_track_on_end_presses_the_ground_no_deeper_than_it_stands() {
     eprintln!("the ground stands down to {deepest:.3} m, the lowest station to {lowest:.3} m; {speed:.2} m/s");
     assert!(lowest < -0.5 && deepest > lowest - 0.05, "{deepest} against {lowest}");
     assert!(speed < 3.0, "{speed} m/s");
+}
+
+/// Spinning at a stand on gravel, a crawler's bars wear by Rabinowicz's law for its whole weight and all it slips, spread over every shoe of
+/// its chains; and with them ground off it pulls less by the shear of the soil beside them.
+#[test]
+fn bars_grind_down_as_a_crawler_spins_and_it_pulls_less_without_them() {
+    let gravel = [(SoilKind::Gravel, 125_000)];
+    let bars = Grousers {
+        chain: Meters::new(9.3),
+        tip: Meters::new(0.03),
+        hardness: Pascals::new(400.0 * 9.806_65e6),
+        abrasion: 2e-3,
+    };
+    let pulled = |kind: [(SoilKind, i64); 1], height: Option<f64>, steps: u32| {
+        let mut c = crawler(Radians::new(0.0));
+        let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&kind)));
+        let mut tracks: Vec<GroundTrack> = c
+            .tracks
+            .drain(..)
+            .zip(1..)
+            .map(|(t, id)| GroundTrack::new(&mut c.world, t, id).unwrap().wearing(bars))
+            .collect();
+        for t in &mut tracks {
+            t.wear_bars_to(height.map(Meters::new));
+        }
+        let tie = RowSide::Body { body: c.frame, force: DVec3::X, point: c.at(), moment: DVec3::ZERO };
+        let tie =
+            c.world.add_external_row(&[tie], ExternalKind::Bounded { cap: 1.0e9, slope: 0.0, rate: 0.0 }).unwrap();
+        let engines: Vec<_> = tracks
+            .iter()
+            .map(|t| {
+                let side = RowSide::Joint { joint: t.track().gear.hub, j: DVec3::X };
+                c.world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 }).unwrap()
+            })
+            .collect();
+        let (before, mut work, mut pull, mut n) = (tracks[0].bars().value(), 0.0, 0.0, 0.0);
+        for k in 0..steps {
+            if k == 240 {
+                for (row, t) in engines.iter().zip(&tracks) {
+                    let rate = -t.track().turn * 1.0 / t.track().gear.radius.value();
+                    assert!(c.world.set_external_row(*row, ExternalKind::Bounded { cap: 1.0e6, slope: 0.0, rate }));
+                }
+            }
+            step(&mut c, &mut tracks, &mut terrain);
+            work += tracks[0].track().stations.iter().map(|s| s.state.load * s.state.slip / 240.0).sum::<f64>();
+            if k + 60 >= steps {
+                pull += c.world.external_row_force(tie).unwrap().abs();
+                n += 1.0;
+            }
+        }
+        (before - tracks[0].bars().value(), work, pull / n)
+    };
+    let (worn, work, _) = pulled(gravel, None, 720);
+    let plate = crawler(Radians::new(0.0)).tracks[0].plate;
+    let hand = 2e-3 * 0.9 * work / (400.0 * 9.806_65e6 * 0.03 * plate.width.value() * 9.3 / plate.pitch.value());
+    println!("{:.3} um worn for {:.3} by {work:.0} J", worn * 1e6, hand * 1e6);
+    assert!(work > 1e5 && (worn / hand - 1.0).abs() < 1e-6, "{worn} for {hand}");
+    let ((.., new), (.., bare)) = (pulled(LOAM, None, 720), pulled(LOAM, Some(0.0), 720));
+    println!("pulls {new:.0} N on new bars, {bare:.0} N bare");
+    assert!(bare < 0.95 * new, "{bare} for {new}");
 }

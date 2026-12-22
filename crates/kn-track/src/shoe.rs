@@ -7,8 +7,10 @@ mod strength;
 #[cfg(test)]
 mod tests;
 mod uniform;
+mod worn;
 
 pub use belt::{Belt, Slot, Wrench};
 pub use bristle::{Bristle, hump, phi};
 pub use strength::Plate;
 pub use uniform::{compaction, sinkage, thrust};
+pub use worn::Grousers;

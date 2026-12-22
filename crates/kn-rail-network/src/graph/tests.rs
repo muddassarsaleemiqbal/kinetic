@@ -114,3 +114,26 @@ fn rough_track_strays_by_its_class() {
         assert_eq!(rough.lie(Side::Inner, m(at), length), Lie::default());
     }
 }
+
+/// A clean flange that rubs over two metres of full grease takes half of what passes under it and spreads it round its wheel, so the two
+/// films hold together what the rail held, less the hundredth they squeeze out; and a flange as greasy as its rail changes nothing but that.
+#[test]
+fn a_flange_takes_half_the_grease_it_rolls_over() {
+    let mut network = Network::new();
+    let edge = network.add(straight((0.0, 0.0), 0.0, 40.0));
+    assert!(network.keep_heads(edge));
+    let heads = network.heads_mut(edge).unwrap();
+    heads.lubricate(Side::Outer, m(5.0), 1.0);
+    let mut flange = 0.0;
+    for _ in 0..2_000 {
+        flange = heads.rub(Side::Outer, m(5.0), m(1e-3), flange);
+    }
+    let rail = heads.grease(Side::Outer, m(5.0));
+    // Both run toward one film: d/ds of their difference is −½ (1/2 + 1/2.9) of it, over 2 m.
+    let apart = (-0.5 * (1.0 / 2.0 + 1.0 / 2.9) * 2.0_f64).exp();
+    let held = 2.0 * rail + 2.9 * flange;
+    println!("rail {rail:.4}, flange {flange:.4}, together {held:.4} of 2");
+    assert!((rail - flange - apart).abs() < 0.01, "{rail} {flange} {apart}");
+    assert!(held < 2.0 && held > 1.98, "{held}");
+    assert_eq!(heads.grease(Side::Inner, m(5.0)), 0.0);
+}

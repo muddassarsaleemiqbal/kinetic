@@ -41,6 +41,7 @@
 mod press;
 mod rest;
 mod rut;
+mod shoes;
 #[cfg(test)]
 mod tests;
 

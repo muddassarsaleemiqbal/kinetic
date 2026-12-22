@@ -26,6 +26,7 @@ impl GroundTrack {
     #[must_use]
     pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         let Some(pose) = world.pose(self.track.gear.frame) else { return Vec::new() };
+        self.grind(ground, world.settings().step);
         let heading = pose.rotation * self.track.gear.heading;
         // The frame's speed over the ground at the track's middle: turning, the machine carries its two tracks opposite ways.
         let count = self.track.stations.iter().map(|_| 1.0).sum::<f64>().max(1.0);

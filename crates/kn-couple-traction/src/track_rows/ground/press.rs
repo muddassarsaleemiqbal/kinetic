@@ -9,7 +9,7 @@ use kn_terrain::{
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
-use kn_track::shoe::Plate;
+use kn_track::shoe::{Grousers, Plate};
 use kn_tyre::brush::Savkoor;
 use kn_units::{Meters, Newtons};
 
@@ -63,6 +63,9 @@ pub struct GroundTrack {
     /// The load each station has stood under over the last second or so, N (`crate::dig`).
     #[serde(default)]
     pub(super) bore: Vec<f64>,
+    /// Its shoes' bars, where they wear, and how high they stood when new (`super::shoes`).
+    #[serde(default)]
+    pub(super) bars: Option<(Grousers, Meters)>,
 }
 
 impl GroundTrack {
@@ -78,7 +81,7 @@ impl GroundTrack {
         let side = RowSide::Body { body: frame, force: DVec3::X, point: at, moment: DVec3::ZERO };
         let resist = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
         let found = vec![None; track.stations.len()];
-        Ok(Self { track, id, sub: 0, resist, way: 1.0, found, bore: Vec::new() })
+        Ok(Self { track, id, sub: 0, resist, way: 1.0, found, bore: Vec::new(), bars: None })
     }
 
     /// Takes the track's rows out of `world`, its last step in it.

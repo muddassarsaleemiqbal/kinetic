@@ -82,6 +82,13 @@ impl Adhesion {
         )
     }
 
+    /// This flange face's friction with a share `grease` of it greased: that of a lubricated one there, its own on the rest.
+    #[must_use]
+    pub fn greased(self, grease: f64) -> Self {
+        let share = if grease.is_finite() { grease.clamp(0.0, 1.0) } else { 0.0 };
+        Railhead::FlangeLubricated.adhesion().mixed(self, share)
+    }
+
     /// `share` of this surface and the rest of `other`.
     fn mixed(self, other: Self, share: f64) -> Self {
         let mix = |a: f64, b: f64| b * (1.0 - share) + a * share;

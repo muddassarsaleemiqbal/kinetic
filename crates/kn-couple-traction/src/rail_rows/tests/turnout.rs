@@ -11,11 +11,12 @@ use kn_align::{Piece, Plan, Pose as Place};
 use kn_math::DVec3;
 use kn_rail::creep::Railhead;
 use kn_rail::derail::climb::nadal;
-use kn_rail_network::{Edge, EdgeEnd, EdgeId, End, Network, SwitchState};
-use kn_units::{Meters, Radians, RadiansPerMeter};
+use kn_rail_network::{Edge, EdgeEnd, EdgeId, End, Network, Side, SwitchState};
+use kn_units::{Kilograms, Meters, Radians, RadiansPerMeter};
 
 use super::climb::table;
 use super::wagon::{BODY, SET, START, Wagon, placed};
+use crate::Lubricator;
 
 /// The turnout's reverse radius (`rail.md` §6.2, a 1:9 yard turnout).
 const RADIUS: f64 = 190.0;
@@ -113,4 +114,48 @@ fn wagon_curves_a_yard_turnout_at_forty() {
     assert!((held - 1.0).abs() < 0.03, "the rails hold {held} of m v²/R");
     assert!(sliding < limit, "a wheel's Y/Q over 2 m reached {sliding} against Nadal's {limit}");
     assert!(reach < leap + 0.002, "a wheelset rode {reach} m out, past its flange at {leap} m");
+}
+
+/// A bar that greases the outer rail 12 m into the curve pumps once for each of a wagon's two axles; the flanges that rub there carry the grease
+/// on down the curve, thinner the further; and over a curve greased all the way the wagon keeps more of its speed than on a dry one.
+#[test]
+fn a_lubricator_greases_the_curve_behind_it() {
+    let run = |each: f64, all: bool| {
+        let (mut network, approach, reverse) = yard();
+        assert!(network.keep_heads(reverse));
+        for cell in 0..if all { 50 } else { 0 } {
+            let at = Meters::new(2.0 * f64::from(cell) + 1.0);
+            network.heads_mut(reverse).unwrap().lubricate(Side::Outer, at, 1.0);
+        }
+        let mut bar = Lubricator {
+            edge: reverse,
+            station: Meters::new(12.0),
+            side: Side::Outer,
+            grease: Kilograms::new(0.1),
+            each: Kilograms::new(each),
+        };
+        let mut w = placed(table(), (network, approach), (0.0, 0.0), SPEED, Railhead::Dry);
+        let mut pumped = 0;
+        while w.sets[1].cursor().edge != reverse || w.sets[1].cursor().station.value() < CURVE - 10.0 {
+            w.step();
+            let mut network = std::mem::take(&mut w.network);
+            for s in &mut w.sets {
+                s.wear_track(&mut network);
+                pumped += u32::from(bar.step(&mut network, s));
+            }
+            w.network = network;
+        }
+        let film = [12.0, 16.0, 30.0, 60.0, 85.0]
+            .map(|s| w.network.heads(reverse).unwrap().grease(Side::Outer, Meters::new(s)));
+        assert_eq!(w.network.heads(reverse).unwrap().grease(Side::Inner, Meters::new(16.0)), 0.0);
+        (pumped, w.world.velocity(w.body).unwrap().0.length(), film, bar.grease.value())
+    };
+    let (_, dry, none, _) = run(0.0, false);
+    let (pumped, _, film, left) = run(1.1e-3, false);
+    let (_, greased, ..) = run(0.0, true);
+    println!("{dry:.3} m/s dry, {greased:.3} all greased; film from the bar {film:.4?}");
+    assert!(none == [0.0; 5] && pumped == 2 && (left - 0.0978).abs() < 1e-9, "{none:?}, {pumped}, {left}");
+    assert!(film[0] > film[1] && film[1] > film[2] && film[2] > film[3] && film[1] > 0.03, "{film:?}");
+    // The flanges' grinding is some of the curve's drag, and grease takes two thirds of it.
+    assert!(greased > dry + 0.02, "{greased} for {dry}");
 }

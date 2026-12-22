@@ -49,7 +49,7 @@ mod spread;
 mod tests;
 mod wheelset;
 
-pub use heads::Sander;
+pub use heads::{Lubricator, Sander};
 pub use motored::{Motored, SlipControl};
 pub use points::PointMachine;
 pub use wheelset::{Axle, Rails, Wheelset};
