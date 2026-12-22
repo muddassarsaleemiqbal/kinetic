@@ -40,6 +40,9 @@ const STRAIGHT: f64 = 0.95;
 const RISE: f64 = 0.6;
 /// How far toward a point out of reach the hand is reached, over the arm's reach.
 const REACH_MOST: f64 = 0.97;
+/// How far a critically damped drive trails a target that moves steadily, s: `2 / ω` at the arms' bearing gains'
+/// 2.5 Hz (§447, §584).
+const LAG: f64 = 2.0 / (2.5 * core::f64::consts::TAU);
 /// A gust's height over the feet, m: the reduced climber's.
 const GUST_HEIGHT: f64 = 1.0;
 
@@ -53,9 +56,12 @@ impl Person {
         points: &[Option<DVec3>; 4],
         posture: &mut Posture,
     ) {
-        // The arms hold the body to the ladder and upright, at the height it has: the legs lift it.
-        if let Some(frame) =
-            self.climbing_frame(world, climb).map(|f| Frame { should: DVec3 { y: f.now.y, ..f.should }, ..f })
+        // The arms hold the body to the ladder and upright, at the height it has: the legs lift it. While it rises the
+        // height is read [`LAG`] ahead, or the arms, trailing, push the hands up off their rungs (§584).
+        let rising = self.centre_of_mass(world).1.y;
+        if let Some(frame) = self
+            .climbing_frame(world, climb)
+            .map(|f| Frame { should: DVec3 { y: f.now.y + LAG * rising, ..f.should }, ..f })
         {
             for limb in [0, 2] {
                 if let Some(point) = points.get(limb).copied().flatten() {

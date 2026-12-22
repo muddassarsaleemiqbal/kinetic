@@ -19,23 +19,23 @@ const BACK_RECLINE: f64 = 0.1745;
 /// The trunk's recline asked once seated, rad: the backrest's.
 const RECLINE: f64 = 0.1745;
 
-/// A stand-in seat behind the standing person (facing +x): a fixed cushion box and a backrest plate reclined
-/// [`BACK_RECLINE`], both stand-ins for `cab.md`'s `seat` (no catalogue seat exists yet).
-fn seat(world: &mut World, floor: f64) -> (BodyId, BodyId) {
+/// A stand-in seat behind a person standing with their ankles' middle over `at` on the floor, facing `heading`: a fixed
+/// cushion box and a backrest plate reclined [`BACK_RECLINE`], both stand-ins for `cab.md`'s `seat` (no catalogue seat
+/// exists yet).
+pub(super) fn seat(world: &mut World, at: DVec3, heading: DVec3) -> (BodyId, BodyId) {
     let material = Material { friction: 0.6, ..Material::CONCRETE };
-    let top = floor + CUSHION_TOP;
-    let cushion = DVec3::new(-FRONT - 0.5 * DEPTH, top - 0.05, 0.0);
+    let faced = Pose { position: at, rotation: DQuat::from_rotation_arc(DVec3::X, heading) };
+    let cushion = faced.compose(&Pose::at(DVec3::new(-FRONT - 0.5 * DEPTH, CUSHION_TOP - 0.05, 0.0)));
     let cushion = world
-        .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(DEPTH, 0.1, 0.5)), material, Pose::at(cushion)))
+        .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(DEPTH, 0.1, 0.5)), material, cushion))
         .expect("cushion");
     // The backrest's lower front edge at the cushion's back, leaning back as it rises.
     let rotation = DQuat::from_rotation_z(BACK_RECLINE);
     let half = DVec3::new(0.03, 0.35, 0.25);
-    let foot = DVec3::new(-FRONT - DEPTH, top, 0.0);
+    let foot = DVec3::new(-FRONT - DEPTH, CUSHION_TOP, 0.0);
     let centre = foot + rotation * DVec3::new(-half.x, half.y, 0.0);
-    let back = world
-        .add_body(&BodyDesc::fixed(Shape::cuboid(2.0 * half), material, Pose { position: centre, rotation }))
-        .expect("back");
+    let back = faced.compose(&Pose { position: centre, rotation });
+    let back = world.add_body(&BodyDesc::fixed(Shape::cuboid(2.0 * half), material, back)).expect("back");
     (cushion, back)
 }
 
@@ -59,6 +59,51 @@ fn loads(world: &World, person: &Person, cushion: BodyId, back: BodyId) -> (f64,
     (seat, rest, floor)
 }
 
+/// What a seated person rests on, the mean over a second, N.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Seated {
+    /// The cushion's part.
+    pub(super) seat: f64,
+    /// The backrest's.
+    pub(super) back: f64,
+    /// The floor's, under the feet.
+    pub(super) floor: f64,
+}
+
+impl Seated {
+    /// PER-11 (a)'s seat load: the three carry the weight within 1 %, and the cushion 75–85 % of it.
+    pub(super) fn check(&self) {
+        let weight = 80.0 * 9.806_65;
+        let all = self.seat + self.back + self.floor;
+        eprintln!(
+            "{self:.1?}, in all {all:.1} N of {weight:.1} N; the cushion's share {:.1} %",
+            100.0 * self.seat / weight
+        );
+        assert!((all / weight - 1.0).abs() < 0.01, "{self:?}");
+        assert!((0.75..=0.85).contains(&(self.seat / weight)), "{self:?}");
+    }
+}
+
+/// Sits the standing person down over 2 s and has them sit 3 s with relaxed legs; the last second's loads.
+pub(super) fn sit(world: &mut World, person: &mut Person, (cushion, back): (BodyId, BodyId)) -> Seated {
+    for k in 0..=480 {
+        let posture = person.sitting_posture(world, f64::from(k) / 480.0, RECLINE);
+        person.hold(world, &posture);
+        world.step();
+    }
+    let mut mean = Seated { seat: 0.0, back: 0.0, floor: 0.0 };
+    for k in 0..720 {
+        let posture = person.seated_posture(world, RECLINE);
+        person.hold(world, &posture);
+        world.step();
+        if k >= 480 {
+            let (s, b, f) = loads(world, person, cushion, back);
+            mean = Seated { seat: mean.seat + s / 240.0, back: mean.back + b / 240.0, floor: mean.floor + f / 240.0 };
+        }
+    }
+    mean
+}
+
 /// PER-11 (a)'s seat load: from standing in front of the seat, the person sits down over 2 s and then sits 3 s with
 /// relaxed legs, the trunk on the backrest. Over the last second the cushion, the backrest and the floor carry the
 /// weight within 1 %, and the cushion carries 75–85 % of it with the feet on the floor (the design's band, from
@@ -68,36 +113,10 @@ fn loads(world: &World, person: &Person, cushion: BodyId, back: BodyId) -> (f64,
 fn per11a_seat_load() {
     let (mut world, mut person) = standing_on(DVec3::Y);
     stand(&mut world, &mut person, 120);
-    let (cushion, back) = seat(&mut world, 0.0);
-    let n = 480;
-    for k in 0..=n {
-        let posture = person.sitting_posture(&world, f64::from(k) / f64::from(n), RECLINE);
-        person.hold(&mut world, &posture);
-        world.step();
-    }
-    let mut sums = Vec::new();
-    for k in 0..720 {
-        let posture = person.seated_posture(&world, RECLINE);
-        person.hold(&mut world, &posture);
-        world.step();
-        if k >= 480 {
-            sums.push(loads(&world, &person, cushion, back));
-        }
-    }
-    let count = f64::from(u32::try_from(sums.len()).expect("count"));
-    let (s, b, f) = sums.iter().fold((0.0, 0.0, 0.0), |a, x| (a.0 + x.0 / count, a.1 + x.1 / count, a.2 + x.2 / count));
-    let weight = 80.0 * 9.806_65;
+    let at = person.ankles(&world).expect("ankles").with_y(0.0);
+    let seat = seat(&mut world, at, DVec3::X);
+    sit(&mut world, &mut person, seat).check();
     let hip = person.anchor(&world, Joint::HipLeft).expect("hip");
     let knee = person.anchor(&world, Joint::KneeLeft).expect("knee");
-    eprintln!(
-        "over the last 1 s: cushion {s:.1} N, backrest {b:.1} N, floor {f:.1} N, in all {:.1} N of {weight:.1} N; the \
-         cushion's share {:.1} %; hips at {:.2} m, knees at {:.2} m",
-        s + b + f,
-        100.0 * s / weight,
-        hip.y,
-        knee.y
-    );
-    assert!(((s + b + f) / weight - 1.0).abs() < 0.01);
-    assert!((0.75..=0.85).contains(&(s / weight)), "{}", s / weight);
     assert!((hip.y - knee.y).abs() < 0.05 && hip.x < -FRONT, "{hip:?} {knee:?}");
 }

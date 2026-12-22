@@ -209,3 +209,25 @@ fn per04c_walking_drag_in_the_world() {
     assert!(in_mud.lowest > 0.85 && on_asphalt.lowest > 0.85);
     assert!(in_mud.distance > 4.0, "{}", in_mud.distance);
 }
+
+/// Walking 8 s in snow the boot sinks 0.22 m into: the footprints' work drags at the walk with 90 to 140 N, a seventh of
+/// the body's weight, and the body leans into it (`docs/decisions.md` §586; §497: every walker fell about 2 s in).
+#[test]
+fn walks_in_snow() {
+    let snow = &kn_terrain_soil::SoilKind::Snow.params().sinkage;
+    for speed in [0.5, 0.8, 1.0, 1.3] {
+        let (mut world, mut person) = standing_on(DVec3::Y);
+        stand(&mut world, &mut person, 240);
+        let flat = |_: f64, _: f64| 0.0;
+        let soil = Some(crate::ground::Underfoot::Soil(snow));
+        let (w, impulse) = walk_on(&mut world, &mut person, speed, 8.0, (&flat, &flat), soil);
+        eprintln!(
+            "{speed} m/s in snow: drag {:.0} N, {:.2} m/s, {} footfalls, pelvis down to {:.2}",
+            impulse / 8.0,
+            w.speed,
+            w.footfalls,
+            w.lowest
+        );
+        assert!(w.lowest > 0.85 && w.speed > 0.8 * speed && impulse / 8.0 > 60.0, "{speed} m/s");
+    }
+}

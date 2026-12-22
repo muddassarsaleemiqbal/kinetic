@@ -97,6 +97,32 @@ fn per05_climbs_180_stairs() {
     assert!(w.lowest > 0.7 && w.clip < 0.005, "{} {}", w.lowest, w.clip);
 }
 
+/// The same flight met from other places and at other paces, and walked on from its top for 3 m: a walk at any pace
+/// comes to stairs at a stair's pace, each foot's heel just over its nose, and the knee still bent from the last riser
+/// straightens onto the landing (`docs/decisions.md` §585). Of 48 such climbs 46 stand at their end, 8 before; of these
+/// eight at most one may fall, whichever a change elsewhere in the solver makes it.
+#[test]
+fn per05_walks_on_from_the_top_of_stairs() {
+    let (rise, tread, steps) = (0.18, 0.28, 6);
+    let mut fell = 0;
+    let starts = [(0.4, 0.9), (0.5, 1.1), (0.6, 0.8), (0.6, 1.4), (0.8, 1.1), (1.0, 1.0), (1.2, 0.8), (1.2, 1.3)];
+    for (speed, x0) in starts {
+        let (mut world, mut person) = standing_on(DVec3::Y);
+        stand(&mut world, &mut person, 240);
+        let ground = flight(&mut world, x0, rise, tread, steps);
+        block(&mut world, x0 + tread * 5.0, DVec3::new(9.0, rise * f64::from(steps), 2.0));
+        let (end, mut seconds) = (x0 + tread * 6.0 + 3.0, 0.0);
+        while person.centre_of_mass(&world).0.x < end && seconds < 24.0 {
+            let _ = walk(&mut world, &mut person, speed, 0.5, &ground);
+            seconds += 0.5;
+        }
+        let (c, _) = person.centre_of_mass(&world);
+        eprintln!("{speed} m/s from {x0} m: at ({:.2}, {:.2}) after {seconds} s", c.x, c.y);
+        fell += u32::from(c.x < end || c.y - rise * f64::from(steps) < 0.85);
+    }
+    assert!(fell <= 1, "{fell} of {} fell", starts.len());
+}
+
 /// PER-05 in the world: walking at 0.6 m/s onto a 380 mm step (a truck's `step`; ISO 2867's limit is 400 mm) and
 /// a platform, the person comes up onto the platform with the pelvis as on the stairs and no foot through the riser: the
 /// lead foot lands whole on the platform (§468) and the body is carried over it and up (`docs/decisions.md` §539).

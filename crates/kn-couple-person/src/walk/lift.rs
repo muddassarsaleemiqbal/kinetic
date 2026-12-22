@@ -49,6 +49,9 @@ const LEAN_RATE: f64 = 0.5;
 const GENTLE: f64 = 0.12;
 /// The pitch from which the stance knee carries it all: about 11.3° (estimate, §441).
 const STEEP: f64 = 0.20;
+/// How much shorter than straight the stance leg stands, over its length, when the lift begins to straighten it on level
+/// ground too, and wholly at twice that: a knee bent past about 45° (estimate, §585). A walk's own landing bends it less.
+const BENT: f64 = 0.08;
 
 /// The stance knee's lift under way: the leg, the hip–ankle distance asked and its rate.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -66,7 +69,8 @@ pub(crate) fn steepness(k: f64) -> f64 {
 impl Person {
     /// The stance knee's offset for leg `side` walking to `to` (the next footfall's ankle, world) along `heading`:
     /// `gentle` (the knee's return from its landing, [`Person::knee_return`]'s) turned toward the lift's by the line's
-    /// [`steepness`], and the lift moved on by a step of the world. None (and no lift kept) over gentle ground.
+    /// [`steepness`], or by how bent the knee still is ([`BENT`]), and the lift moved on by a step of the world. None (and
+    /// no lift kept) over gentle ground on a leg near straight.
     pub(crate) fn stance_lift(
         &mut self,
         world: &World,
@@ -77,15 +81,17 @@ impl Person {
         let leg = Leg::of(side);
         let (a, h) = (self.ankle(world, leg.ankle)?, self.anchor(world, leg.hip)?);
         let k = pitch::pitch(a, to, heading);
-        let steep = steepness(k);
+        let (l1, l2) = self.leg_lengths(leg)?;
+        let full = l1 + l2;
+        // Onto a flight's top the line is level, but the knee that came up the last riser is still bent.
+        let short = 1.0 - (h - a).length() / full;
+        let steep = det::max(steepness(k), det::clamp((short - BENT) / BENT, 0.0, 1.0));
         let mut walk = self.walk?;
         if steep <= 0.0 {
             walk.lift = None;
             self.walk = Some(walk);
             return None;
         }
-        let (l1, l2) = self.leg_lengths(leg)?;
-        let full = l1 + l2;
         let wanted =
             det::clamp(det::hypot(flat(h - a).length(), k * (h - a).dot(heading) + full), SHORTEST * full, full);
         let dt = world.settings().step.value();

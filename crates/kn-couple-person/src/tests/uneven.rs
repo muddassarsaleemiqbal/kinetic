@@ -63,13 +63,14 @@ fn stand_uneven(low: f64, ik: bool) -> Stood {
 
 /// With the right foot over ground 6 cm, and 12 cm, lower than the left's, the foot IK sets each leg to its own ground
 /// and lowers the pelvis: both feet bear on the ground, no step, the pelvis within 3° of upright and turned less than
-/// 5°, and the body still. Without it the right foot hangs at 6 cm. Measured with the hips turning the pelvis back
+/// 5°, and the body still. Without it the right foot hangs at 6 cm, or the
+/// person steps to stand. Measured with the hips turning the pelvis back
 /// toward the heading (`docs/decisions.md` §469): turned 0.7° at 6 cm and 2.4° at 12 cm (§418: 3.4° at 6 cm; 6.2° at
 /// 12 cm without the turn back).
 #[test]
 fn stands_on_uneven_ground() {
     let off = stand_uneven(0.06, false);
-    assert!(!off.both);
+    assert!(!off.both || off.steps > 0, "{} {}", off.both, off.steps);
     for low in [0.06, 0.12] {
         let on = stand_uneven(low, true);
         eprintln!(

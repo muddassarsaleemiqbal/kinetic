@@ -167,7 +167,7 @@ impl Person {
     }
 
     /// The hip `joint`'s offset that holds the pelvis at the world rotation `pelvis`, the thigh as it stands.
-    fn pelvis_held(&self, world: &World, joint: Joint, pelvis: DQuat) -> Option<DQuat> {
+    pub(crate) fn pelvis_held(&self, world: &World, joint: Joint, pelvis: DQuat) -> Option<DQuat> {
         let thigh = world.pose(self.body(joint.child())?)?.rotation;
         let rest = *self.rest.get(joint.index())?;
         Some(pelvis.inverse() * thigh * rest.inverse())

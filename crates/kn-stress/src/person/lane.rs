@@ -132,7 +132,7 @@ impl Lane {
     }
 
     /// Builds its ground in `world`: a floor strip from 2 m before its start to 4 m past its run (tilted, for a
-    /// ramp), and its stairs on it.
+    /// ramp), and its stairs on it to the strip's end.
     ///
     /// # Errors
     ///
@@ -141,7 +141,9 @@ impl Lane {
         let length = RUN + 6.0;
         let rotation = DQuat::from_rotation_arc(DVec3::Y, self.normal());
         let middle = DVec3::new(self.start - 2.0 + 0.5 * length, 0.0, self.z);
-        let top = DVec3::new(middle.x, self.height_at(middle.x), self.z);
+        // The flight stands on the strip; a ramp is the strip.
+        let level = if self.kind == LaneKind::Stairs { self.floor } else { self.height_at(middle.x) };
+        let top = DVec3::new(middle.x, level, self.z);
         let centre = top - self.normal() * 0.5;
         let strip = Shape::cuboid(DVec3::new(length / self.normal().y, 1.0, 2.0 * HALF_WIDTH + 0.4));
         world.add_body(&BodyDesc::fixed(strip, FLOOR, Pose { position: centre, rotation }))?;
@@ -150,7 +152,8 @@ impl Lane {
             for k in 1..=STAIRS {
                 let x = x0 + TREAD * f64::from(k - 1);
                 let rise = RISE * f64::from(k);
-                let size = DVec3::new(TREAD * f64::from(STAIRS - k + 1) + 4.0, rise, 2.0 * HALF_WIDTH);
+                // Each to the strip's end, so the run's last metres are on the flight's top.
+                let size = DVec3::new(self.start - 2.0 + length - x, rise, 2.0 * HALF_WIDTH);
                 let at = DVec3::new(x + 0.5 * size.x, self.floor + 0.5 * rise, self.z);
                 world.add_body(&BodyDesc::fixed(Shape::cuboid(size), FLOOR, Pose::at(at)))?;
             }
@@ -167,7 +170,10 @@ impl Ground for Lane {
 
 #[cfg(test)]
 mod tests {
-    use super::{Lane, LaneKind, RISE, STAIRS};
+    use kn_physics::{Settings, World};
+
+    use super::{Lane, LaneKind, RISE, RUN, STAIRS};
+    use crate::person::Walker;
 
     /// The stairs rise a riser a tread from their foot and stop at the top; a ramp's height is its grade's.
     #[test]
@@ -177,5 +183,40 @@ mod tests {
         assert!((stairs.height_at(30.0) - RISE * f64::from(STAIRS)).abs() < 1e-12);
         let ramp = Lane { kind: LaneKind::Ramp(5.0), start: 0.0, z: 0.0, floor: 1.0 };
         assert!((ramp.height_at(4.0) - 1.0 - 4.0 * 5.0_f64.to_radians().tan()).abs() < 1e-12);
+    }
+
+    /// A worker walks a whole run of every lane on foot, on its feet to the end and at the height the lane says: the
+    /// ground they walk is the ground their walk plans over.
+    #[test]
+    fn every_lane_is_walked_to_its_end() {
+        for kind in [
+            LaneKind::Level,
+            LaneKind::Stairs,
+            LaneKind::Mud,
+            LaneKind::Snow,
+            LaneKind::Ramp(5.0),
+            LaneKind::Ramp(10.0),
+        ] {
+            let lane = Lane { kind, start: 0.0, z: 0.0, floor: 0.0 };
+            let mut world = World::new(Settings::default());
+            lane.build(&mut world).expect("lane");
+            let mut w = Walker::new(&mut world, lane, 2, 0).expect("walker");
+            let standing = w.person.pelvis(&world).expect("pelvis").y;
+            let (mut far, mut over) = (0.0_f64, 0.0);
+            for _ in 0..crate::person::walker::steps(RUN / kind.speed() + 16.0) {
+                w.control(&mut world);
+                world.step();
+                let p = w.person.pelvis(&world).expect("pelvis");
+                if p.x > far {
+                    (far, over) = (p.x, (p.y - lane.height_at(p.x)) / standing);
+                }
+                w.advance(&mut world).expect("advanced");
+                if w.laps + w.falls > 0 {
+                    break;
+                }
+            }
+            eprintln!("{kind:?}: {} laps, {} falls, {far:.1} m, the pelvis at {over:.2} there", w.laps, w.falls);
+            assert!(w.laps == 1 && w.falls == 0 && far > RUN && over > 0.8, "{kind:?}");
+        }
     }
 }

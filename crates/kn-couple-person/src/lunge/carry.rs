@@ -43,12 +43,17 @@ impl Person {
         let short = (hip - ra).length() - (thigh + shank - NEARLY_STRAIGHT);
         let toes = match lunge.phase {
             Phase::Reach(_) => true,
+            // A standing step's stance is as wide as it is long: a heel raised there would push the body back.
+            Phase::Both if lunge.kind == Kind::Shift => false,
             Phase::Both => short > RUNS_OUT || self.heel_up(world, 1 - lunge.front) > RISEN,
             _ => false,
         };
         let shared = self.lunge_push(world, &lunge, heading, (acceleration, pelvis, toes));
         let posture = self.lunge_posture(world, &mut lunge, &shared, (heading, pelvis, toes.then_some(short)));
         lunge.t += dt;
+        if lunge.phase == Phase::Beside {
+            lunge.stood += dt;
+        }
         self.gait = match self.next_phase(world, lunge, heading, ((fa, ra), top)) {
             Some(lunge) => Gait::Lunging(lunge),
             None => {
@@ -71,7 +76,7 @@ impl Person {
         let [past, held, held_lean] = k.reaching;
         let goal = match lunge.phase {
             Phase::Reach(_) => flat(lunge.foot) + heading * past,
-            Phase::Both => flat(lunge.foot) + heading * k.over,
+            Phase::Both => flat(lunge.foot) + heading * k.over + across * (toward * k.aside),
             Phase::Alone(_) => flat(lunge.foot) + heading * k.alone + across * (toward * k.inward),
             Phase::Beside => flat(fa + ra) * 0.5 + heading * stance.lead.value(),
         };
@@ -79,7 +84,7 @@ impl Person {
         // On both feet the rise follows the way over the front foot.
         let high = match lunge.phase {
             Phase::Reach(_) => level + held,
-            Phase::Both => {
+            Phase::Both if lunge.kind != Kind::Shift => {
                 let whole = det::max((goal - lunge.from).dot(heading), LEAST_WAY);
                 let way = det::clamp((lunge.at - lunge.from).dot(heading) / whole, 0.0, 1.0);
                 let [begins, ends] = k.rise;

@@ -6,6 +6,7 @@ use kn_person_body::Joint;
 use kn_physics::World;
 use kn_units::Seconds;
 
+use super::deep;
 use super::gait::{Gait, Phase, Swing, flat};
 use crate::hold::Posture;
 use crate::leg::{Bend, Leg};
@@ -159,6 +160,8 @@ impl Person {
         let clear = self
             .ankle(world, leg.ankle)
             .is_some_and(|a| a.y - level >= CLEAR * CLEARANCE * self.layout.build.stature().value());
+        // A deep step's foot comes down as soon as it nears its place ([`super::deep`]).
+        let nears = sw.deep.is_some() && here.is_some_and(|p| (target - p).dot(heading) < deep::NEAR);
         let phase = match sw.phase {
             // The planned swing over, the knee reaches out only once the foot is clear, or at the latest at
             // [`TUCK_LONGEST`]: reached out at once, a foot skimming the ground under a body thrown forward hard
@@ -166,7 +169,7 @@ impl Person {
             Phase::Tuck if (near(|b| b.hip) || sw.t >= swing) && (clear || sw.t >= TUCK_LONGEST * swing) => {
                 Phase::Reach
             }
-            Phase::Reach if (near(|b| b.knee) && over) || past || sw.t >= LATE * swing => Phase::Lower,
+            Phase::Reach if (near(|b| b.knee) && over) || nears || past || sw.t >= LATE * swing => Phase::Lower,
             p => p,
         };
         let lowering = if sw.phase == Phase::Lower { sw.lowering + dt } else { 0.0 };
@@ -214,7 +217,8 @@ impl Person {
             let longest = stance.longest_step.value();
             let along = (end - base).dot(heading);
             // Short of it, but never past the stance foot the other way (§400).
-            let short = if along >= 0.0 { det::max(along - SHORT_AHEAD, 0.0) } else { det::min(along + SHORT, 0.0) };
+            let ahead = sw.deep.map_or(SHORT_AHEAD, deep::short);
+            let short = if along >= 0.0 { det::max(along - ahead, 0.0) } else { det::min(along + SHORT, 0.0) };
             let reach = det::clamp(short, -longest, longest);
             // Across the heading, the capture point too, but never nearer the stance foot than the feet stood.
             let width = sw.aside.length();
@@ -278,7 +282,10 @@ impl Person {
                 self.over(world, leg, aim, sw.ground, 0.0).map(|b| Bend { knee: det::max(b.knee, TUCK), ..b })
             }
             Phase::Reach => self.over(world, leg, aim, sw.ground, 0.0),
-            Phase::Lower => self.over(world, leg, aim, sw.ground, minimum_jerk(sw.lowering / LOWERING)),
+            Phase::Lower => {
+                let time = if sw.deep.is_some() { deep::LOWERING } else { LOWERING };
+                self.over(world, leg, aim, sw.ground, minimum_jerk(sw.lowering / time))
+            }
             // Resting on the ground, not pressed into it: pressed, the foot that closes up carries the weight, and
             // ahead of the stance foot after a step back it holds the body falling back over the heel (§378).
             Phase::Shift => {
@@ -299,7 +306,8 @@ impl Person {
         if sw.phase != Phase::Shift {
             set(leg.ankle, self.foot_offset(world, leg, sw.sole));
         }
-        set(other.hip, self.pelvis_upright(world, other.hip));
+        let riding = sw.deep.and_then(|kind| self.pelvis_riding(world, other.hip, kind));
+        set(other.hip, riding.or_else(|| self.pelvis_upright(world, other.hip)));
         set(other.knee, self.knee_return(world, 1 - sw.side));
         // A capture step whose target lies beyond the free leg's reach from the hip where it stands: the stance knee
         // bends to bring the hip down until it reaches, as far as [`SINK`]; only for a step back, which a straight

@@ -21,6 +21,9 @@ use kn_terrain_contact::{ContactOwner, PatchCommit};
 use kn_terrain_soil::{Bekker, Reload, RigidSurface, Rut, SoilParams, compaction_resistance};
 use kn_units::{Meters, Newtons, Pascals, PascalsPerMeter};
 
+/// The time over which the footprints' work is averaged into the drag, s: about two steps (estimate, §586).
+const PAID_OVER: f64 = 1.0;
+
 /// How far a boot of sole `sole` carrying `load` N sinks into virgin `soil`, m.
 #[must_use]
 pub fn sinkage(sole: &BootSole, soil: &SoilParams, load: f64) -> Meters {
@@ -66,16 +69,27 @@ impl crate::Person {
     /// the whole weight at the walk's step length) applied for this step of the world against the heading
     /// `heading` at the pelvis, the body's motion paying the soil's compaction work (PER-04 (c)); the force applied,
     /// N (none standing, or on rigid ground).
-    pub fn drag_underfoot(&self, world: &mut kn_physics::World, ground: Underfoot<'_>, heading: DVec3) -> Newtons {
+    ///
+    /// Footprints are pressed one at a time and none before the first step lands, so the drag is their mean over about
+    /// [`PAID_OVER`]. The walk leans into it as into its ground's own acceleration (§586).
+    pub fn drag_underfoot(&mut self, world: &mut kn_physics::World, ground: Underfoot<'_>, heading: DVec3) -> Newtons {
         let Some(walk) = self.walk else { return Newtons::new(0.0) };
         let sole = BootSole::of(&self.layout);
         let weight = self.layout.build.mass().value() * kn_person_balance::lipm::G;
-        let drag = walking_drag(&sole, ground, weight, walk.cadence.length);
+        // No footprint is pressed before the first step lands.
+        let print =
+            if walk.footfalls > 0 { walking_drag(&sole, ground, weight, walk.cadence.length).value() } else { 0.0 };
+        let k = 1.0 - kn_math::det::exp(-world.settings().step.value() / PAID_OVER);
+        let drag = Newtons::new(walk.drag + (print - walk.drag) * k);
+        if let Some(w) = self.walk.as_mut() {
+            w.drag = drag.value();
+        }
         let along = DVec3::new(heading.x, 0.0, heading.z).normalize_or(DVec3::ZERO);
         if let Some((pelvis, at)) =
             self.body(kn_person_body::Segment::Pelvis).and_then(|b| Some((b, world.pose(b)?.position)))
         {
             world.apply_force(pelvis, -along * drag.value(), at);
+            self.support.drag = along * (drag.value() / (self.layout.build.mass().value() + self.carried_mass()));
         }
         drag
     }

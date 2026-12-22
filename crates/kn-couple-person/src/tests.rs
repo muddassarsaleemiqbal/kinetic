@@ -2,6 +2,7 @@
 
 mod belt;
 mod button;
+mod cab;
 mod carry;
 mod climb;
 mod deck;
@@ -14,6 +15,7 @@ mod push;
 mod stairs;
 mod stand;
 mod truck;
+mod turn;
 mod uneven;
 mod walk;
 mod water;

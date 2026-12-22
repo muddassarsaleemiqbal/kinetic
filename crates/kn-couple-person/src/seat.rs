@@ -23,6 +23,7 @@ use crate::hold::Posture;
 use crate::leg::{Bend, Leg};
 use crate::rig::Person;
 use crate::statics::Support;
+use crate::step::flat;
 
 /// The seated hip flexion, rad: thighs level (90°).
 const HIP: f64 = core::f64::consts::FRAC_PI_2;
@@ -32,6 +33,9 @@ const KNEE: f64 = core::f64::consts::FRAC_PI_2;
 const SHOULDER: f64 = 0.52;
 /// The elbows' flexion once seated, rad (estimate, §449): the forearms over the thighs.
 const ELBOW: f64 = 1.05;
+/// How stiffly seated legs hold their shape, over a standing leg's springs: a quarter, so feet that stand a few
+/// centimetres off neither prop the thighs up nor hang from them (estimate, §587).
+const RESTING: f64 = 0.25;
 /// The trunk's forward lean at the middle of sitting down, rad (estimate, §449): about 30°, the trunk flexion of
 /// rising from a chair at seat-off (Schenkman et al. 1990, the figure from memory).
 const FORWARD: f64 = 0.5;
@@ -45,10 +49,25 @@ impl Person {
         let lean = FORWARD * det::sin(core::f64::consts::PI * s) - recline * s;
         let mut posture = self.seat_shape(s, lean);
         let weight = Stance::of(&self.layout).mass.value() * G;
-        for (slot, ankle) in posture.feet.iter_mut().zip([Joint::AnkleLeft, Joint::AnkleRight]) {
-            *slot = self.ankle(world, ankle).map(|at| Support::up(at, 0.5 * weight));
+        // Each foot bears what the body's place between them puts on it.
+        let left = self.over_left(world);
+        for (slot, (ankle, share)) in
+            posture.feet.iter_mut().zip([(Joint::AnkleLeft, left), (Joint::AnkleRight, 1.0 - left)])
+        {
+            *slot = self.ankle(world, ankle).map(|at| Support::up(at, share * weight));
         }
         posture
+    }
+
+    /// How far the centre of mass stands from the right ankle to the left, 0 to 1.
+    fn over_left(&self, world: &World) -> f64 {
+        let (Some(l), Some(r)) = (self.ankle(world, Joint::AnkleLeft), self.ankle(world, Joint::AnkleRight)) else {
+            return 0.5;
+        };
+        let apart = flat(l - r);
+        let (c, _) = self.centre_of_mass(world);
+        let span = apart.length_squared();
+        if span > 0.0 { det::clamp((c - r).dot(apart) / span, 0.0, 1.0) } else { 0.5 }
     }
 
     /// The seated posture with relaxed legs, the trunk reclined `recline` rad back from upright.
@@ -56,6 +75,7 @@ impl Person {
     pub fn seated_posture(&self, world: &World, recline: f64) -> Posture {
         let mut posture = self.seat_shape(1.0, -recline);
         posture.free = [true, true];
+        posture.yielding = [Some((RESTING, 1.0)); 2];
         for (slot, (ankle, leg)) in posture.feet.iter_mut().zip([
             (Joint::AnkleLeft, [Segment::ShankLeft, Segment::FootLeft, Segment::ThighLeft]),
             (Joint::AnkleRight, [Segment::ShankRight, Segment::FootRight, Segment::ThighRight]),

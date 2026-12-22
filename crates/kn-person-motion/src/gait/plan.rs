@@ -11,6 +11,8 @@
 use kn_math::{DVec3, det};
 use kn_units::Meters;
 
+use super::swing::HIGH_FACE;
+
 /// The ground's height at a point of the ground plane, world.
 pub trait Ground {
     /// The height at `(x, z)`.
@@ -122,7 +124,10 @@ pub fn next(
             let last = e2 - SPACING - toe - FIT;
             let level = at(e1);
             if last >= first {
-                det::clamp(length.value(), first, last)
+                let rise = level - at(e1 - SPACING);
+                // Up a stair's riser the foot goes no farther than its heel over the nose, onto a landing as onto a
+                // tread: a stride past it would leave the body a whole step behind and a riser under its foot.
+                if rise > 0.0 && rise <= HIGH_FACE { first } else { det::clamp(length.value(), first, last) }
             } else if at(e1 - SPACING) < level && at(e2) >= level {
                 // A tread shorter than the sole going up: the toe against the next riser, the heel over the lower
                 // ground behind, the ankle still over the tread.

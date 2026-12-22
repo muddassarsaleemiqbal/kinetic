@@ -59,6 +59,8 @@ pub(crate) struct Swing {
     pub(crate) sole: DQuat,
     /// A capture step (aimed at the capture point), or the closing step (beside the stance foot).
     pub(crate) capture: bool,
+    /// A capture step out of a deep lean, and the lunge it lands as ([`super::deep`]).
+    pub(crate) deep: Option<crate::lunge::Kind>,
     /// A walking step's planned swing, lift-off to footfall, ankle to ankle ([`crate::walk`]).
     pub(crate) plan: Option<kn_person_motion::gait::SwingPath>,
 }
@@ -176,6 +178,7 @@ impl Person {
             Some((aside, sole)) => (aside, sole, false),
             None => (off - heading * off.dot(heading), foot, true),
         };
+        let deep = if capture { self.leans_deep(world, st, heading) } else { None };
         self.gait = Gait::Swinging(Swing {
             side,
             t: 0.0,
@@ -188,6 +191,7 @@ impl Person {
             aloft: false,
             sole,
             capture,
+            deep,
             plan: None,
         });
     }
@@ -215,6 +219,13 @@ impl Person {
         self.landing = Some(Landing { predicted: swing.predicted, ankle, capture, swing: swing.t });
         self.rise = self.flexion(world, leg.knee).map(|from| Rise { side: swing.side, from, t: 0.0 });
         self.steps = self.steps.saturating_add(1);
+        if let Some(kind) = swing.deep
+            && let Some(lunge) = self.catching(world, swing.side, kind)
+        {
+            self.gait = Gait::Lunging(lunge);
+            self.rise = None;
+            return;
+        }
         let rear = Leg::of(1 - swing.side);
         let Some(from) = self.ankle(world, rear.ankle) else {
             self.gait = Gait::Standing;
@@ -232,6 +243,7 @@ impl Person {
             aloft: false,
             sole: swing.sole,
             capture: false,
+            deep: None,
             plan: None,
         });
     }

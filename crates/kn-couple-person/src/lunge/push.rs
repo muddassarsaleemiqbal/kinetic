@@ -5,7 +5,7 @@ use kn_person_balance::lipm::{Contact, G, Push, Stance, share};
 use kn_person_body::Segment;
 use kn_physics::World;
 
-use super::{Lunge, Phase};
+use super::{Kind, Lunge, Phase};
 use crate::leg::Leg;
 use crate::rig::Person;
 
@@ -13,8 +13,10 @@ use crate::rig::Person;
 /// `docs/decisions.md` §539), and the palms', less.
 const SOLE_FRICTION: f64 = 0.5;
 const PALM_FRICTION: f64 = 0.35;
-/// The inertia the pelvis's spring turns, kg·m²: about the trunk's about the hips (estimate, §539).
+/// The inertia the pelvis's spring turns, kg·m², world: about the trunk's about the hips (estimate, §539), and about the
+/// upright, turning on the spot, the trunk's and the thighs' (estimate, §582).
 const TURNED: f64 = 8.0;
+const TURNED_ROUND: f64 = 2.0;
 /// The greatest acceleration asked of the body, m/s² (estimate, §539).
 const HARDEST: f64 = 8.0;
 /// How near over its place the front ankle counts as standing there, m (estimate, §539).
@@ -69,6 +71,7 @@ impl Person {
         let [w, ratio] = k.pelvis;
         let off = rotation_vector(pelvis * pose.rotation.inverse());
         let moment = (off * w * w - turning * 2.0 * w * ratio) * TURNED;
+        let moment = if lunge.kind == Kind::Shift { moment.with_y(moment.y * TURNED_ROUND / TURNED) } else { moment };
         let [w, ratio] = k.body;
         let toward = reference + (lunge.at - c) * w * w + (lunge.going - v) * 2.0 * w * ratio;
         let mass = stance.mass.value() + self.carried_mass();

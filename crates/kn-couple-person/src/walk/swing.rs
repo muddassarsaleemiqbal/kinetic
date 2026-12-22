@@ -84,6 +84,12 @@ impl Person {
             Some(least) => ankle.with_y(det::max(ankle.y, least)),
             None => ankle,
         };
+        // The leg's swing twists the pelvis, which carries the foot in across the heading (by up to 0.1 m, §582). In a
+        // turn, where the body falls to the outside, the aim leans out by the miss once the placement is held.
+        let ankle = match here {
+            Some(a) if walk.turned && s >= HOLD_FROM => ankle + across * (ankle - a).dot(across),
+            _ => ankle,
+        };
         if let Some((hip, knee)) = self.bend_to(world, leg, ankle).and_then(|b| self.bend_offsets(world, leg, b)) {
             if let Some(o) = posture.offsets.get_mut(leg.hip.index()) {
                 *o = hip;

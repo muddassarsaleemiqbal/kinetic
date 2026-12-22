@@ -7,7 +7,7 @@ use kn_physics::World;
 
 use super::carry::NEAREST;
 use super::push::{From, Shared};
-use super::{Lunge, Phase};
+use super::{Kind, Lunge, Phase};
 use crate::hold::Posture;
 use crate::leg::Leg;
 use crate::rig::Person;
@@ -70,7 +70,8 @@ impl Person {
             let at = at.unwrap_or(ankle - DVec3::Y * self.sole_plan().ankle.value());
             let toes = short.filter(|_| side != lunge.front);
             if let Some(slot) = posture.feet.get_mut(side) {
-                *slot = Some(Support { at, force });
+                let twist = (moment - (at - ankle).cross(force)).y;
+                *slot = Some(Support { at, force, twist });
             }
             if let Some(slot) = posture.yielding.get_mut(side) {
                 let [stiffness, damping] = k.legs;
@@ -122,7 +123,7 @@ impl Person {
     ) -> Option<(DVec3, DQuat)> {
         let k = lunge.kind.tuning();
         let leg = Leg::of(side);
-        let level = self.level(leg);
+        let level = self.landing_level(lunge, leg);
         let lifted = self.ground_under(world, leg.foot).is_none();
         let on_path = |path: kn_person_motion::gait::SwingPath, t: f64, time: f64, press: f64| {
             if t < time {
@@ -166,6 +167,15 @@ impl Person {
     /// `leg`'s foot's rotation standing level, world.
     fn level(&self, leg: Leg) -> DQuat {
         self.spawned.get(leg.foot.index()).copied().unwrap_or_default()
+    }
+
+    /// `leg`'s foot's rotation as it comes down off the ground: level, and in a standing step along the step's heading.
+    fn landing_level(&self, lunge: &Lunge, leg: Leg) -> DQuat {
+        let level = self.level(leg);
+        match self.course.filter(|_| lunge.kind == Kind::Shift) {
+            Some(course) => DQuat::from_rotation_arc(self.facing(), course) * level,
+            None => level,
+        }
     }
 
     /// The arms of a rise from the ground: a hand that bears keeps its wrist where it is planted, its load fed forward,

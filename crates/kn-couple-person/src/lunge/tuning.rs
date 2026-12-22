@@ -13,6 +13,8 @@ pub struct Tuning {
     pub fastest: f64,
     /// How far past the front ankle the centre of mass is brought on both feet, m.
     pub over: f64,
+    /// How far toward the rear foot across the heading the body is brought on both feet, m.
+    pub aside: f64,
     /// How far past it on the front foot alone, m.
     pub alone: f64,
     /// How far toward the rear foot across the heading on the front foot alone, m.
@@ -41,6 +43,8 @@ pub struct Tuning {
     pub press: f64,
     /// How far past the front heel's reach the capture point stands when the rear foot lifts, m.
     pub lifts: f64,
+    /// The centre of mass's least height when the rear foot lifts, over its quiet standing height.
+    pub lifts_above: f64,
     /// The foot's least time in the air, s.
     pub swing: f64,
     /// How far ahead of the front foot the rear one lands, m.
@@ -62,6 +66,7 @@ const STEP: Tuning = Tuning {
     up: 3.41,
     fastest: 11.2,
     over: 0.127,
+    aside: 0.0,
     alone: 0.0377,
     inward: 0.0226,
     rise: [0.552, 1.08],
@@ -76,6 +81,7 @@ const STEP: Tuning = Tuning {
     heed: 2.9,
     press: 72.2,
     lifts: 0.0108,
+    lifts_above: 0.0,
     swing: 0.658,
     beside: -0.0656,
     toes: 0.05,
@@ -90,6 +96,7 @@ const UP: Tuning = Tuning {
     up: 6.21,
     fastest: 9.82,
     over: 0.0499,
+    aside: 0.0,
     alone: 0.0265,
     inward: 0.0,
     rise: [0.22, 0.798],
@@ -104,12 +111,103 @@ const UP: Tuning = Tuning {
     heed: 2.33,
     press: 42.8,
     lifts: 0.0603,
+    lifts_above: 0.0,
     swing: 0.257,
     beside: -0.1,
     toes: 0.05,
     step: [-0.204, -0.0592],
     reaching: [0.155, 0.672, 1.59],
     hands_off: 0.709,
+};
+
+/// Landing a long step out of a deep lean.
+const CATCH: Tuning = Tuning {
+    along: 2.62,
+    up: 7.67,
+    fastest: 12.9,
+    over: 0.0294,
+    aside: 0.0,
+    alone: 0.0517,
+    inward: 0.0,
+    rise: [0.297, 0.635],
+    height: 0.934,
+    body: [2.83, 0.625],
+    pelvis: [5.98, 0.545],
+    lean: [0.275, 4.7],
+    trunk: -0.133,
+    legs: [0.645, 0.66],
+    lever: 0.63,
+    inside: 0.05,
+    heed: 4.88,
+    press: 58.0,
+    lifts: -0.0512,
+    lifts_above: 0.797,
+    swing: 0.311,
+    beside: -0.1,
+    toes: 0.13,
+    step: [0.0, 0.0],
+    reaching: [0.0, 0.0, 0.0],
+    hands_off: 0.0,
+};
+
+/// Landing the longest steps, out of the deepest leans.
+const CATCH_FAR: Tuning = Tuning {
+    along: 2.0,
+    up: 6.55,
+    fastest: 11.4,
+    over: -0.0255,
+    aside: 0.0,
+    alone: -0.00356,
+    inward: 0.0,
+    rise: [0.277, 0.835],
+    height: 0.944,
+    body: [2.0, 0.773],
+    pelvis: [5.87, 0.682],
+    lean: [0.0592, 5.03],
+    trunk: 0.0234,
+    legs: [0.684, 0.859],
+    lever: 0.453,
+    inside: 0.05,
+    heed: 4.56,
+    press: 40.0,
+    lifts: -0.1,
+    lifts_above: 0.788,
+    swing: 0.374,
+    beside: -0.0879,
+    toes: 0.15,
+    step: [0.0, 0.0],
+    reaching: [0.0, 0.0, 0.0],
+    hands_off: 0.0,
+};
+
+/// A standing step.
+const SHIFT: Tuning = Tuning {
+    along: 6.6,
+    up: 4.18,
+    fastest: 5.3,
+    over: 0.0562,
+    aside: 0.0562,
+    alone: 0.0684,
+    inward: 0.0414,
+    rise: [0.0, 1.0],
+    height: 0.975,
+    body: [6.09, 1.17],
+    pelvis: [12.0, 0.92],
+    lean: [0.0, 1.0],
+    trunk: 0.0,
+    legs: [0.631, 0.712],
+    lever: 0.338,
+    inside: 0.0887,
+    heed: 1.0,
+    press: 21.0,
+    lifts: 0.0103,
+    lifts_above: 0.0,
+    swing: 0.374,
+    beside: 0.0,
+    toes: 0.0111,
+    step: [0.0, 0.0],
+    reaching: [0.0, 0.0, 0.0],
+    hands_off: 0.0,
 };
 
 impl Kind {
@@ -119,6 +217,9 @@ impl Kind {
         match self {
             Self::Step => &STEP,
             Self::Up => &UP,
+            Self::Catch => &CATCH,
+            Self::CatchFar => &CATCH_FAR,
+            Self::Shift => &SHIFT,
         }
     }
 }

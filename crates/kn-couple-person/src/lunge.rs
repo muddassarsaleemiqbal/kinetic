@@ -1,9 +1,10 @@
 //! The body carried over one foot and up onto it (`docs/decisions.md` §539).
 //!
-//! Two movements end the same way: the foot ahead stands flat with its knee deep, the other foot is behind on its toes,
+//! Three movements end the same way: the foot ahead stands flat with its knee deep, the other foot is behind on its toes,
 //! and the body has to come up over the front foot before the rear one can leave the ground. They are a step up a face
-//! higher than a stair's (a truck's 380 mm step), and the rise from hands and feet once a foot has stepped up under the
-//! chest. The walk's law, a pendulum over one straight leg, can do neither: the weight must pass between two feet at
+//! higher than a stair's (a truck's 380 mm step), the rise from hands and feet once a foot has stepped up under the
+//! chest, and the landing of a long step out of a deep lean (§583). A standing step's shift of the weight from
+//! foot to foot is the same on level ground (§582). The walk's law, a pendulum over one straight leg, can do neither: the weight must pass between two feet at
 //! different heights, both knees working.
 //!
 //! - **The push.** Each step the body is asked for a force and a moment: the force that brings its centre of mass along
@@ -40,6 +41,12 @@ pub enum Kind {
     Step,
     /// Getting up from hands and feet.
     Up,
+    /// The front foot landed a long step out of a deep lean.
+    Catch,
+    /// The same out of the deepest leans, the body lower and faster.
+    CatchFar,
+    /// A standing step: the front foot stays and the other goes to a place near by ([`crate::walk`]).
+    Shift,
 }
 
 /// Where a lunge stands.
@@ -75,6 +82,10 @@ pub(crate) struct Lunge {
     pub(crate) path: Option<SwingPath>,
     /// The wrists as planted, left then right, while they bear.
     pub(crate) wrists: [Option<DVec3>; 2],
+    /// A standing step's place for the ankle of the foot that goes, world.
+    pub(crate) place: Option<DVec3>,
     /// Seconds in the phase [`Phase::Both`].
     pub(crate) t: f64,
+    /// Seconds in the phase [`Phase::Beside`].
+    pub(crate) stood: f64,
 }

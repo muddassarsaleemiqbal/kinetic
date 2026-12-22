@@ -25,6 +25,8 @@
 //!   held back from the nose and the body over that foot while the lead foot swings up.
 //! - **Pace** (`docs/decisions.md` §503). On level ground the cadence is set for a little more than the speed asked
 //!   while the walk's own speed falls short of it, so a fast walk reaches its speed.
+//! - **Turning** ([`turn`], §582). The heading changes a step at a time; standing, the person turns, and steps to a
+//!   place near by, on the spot ([`spot`]).
 //! - **Stopping.** At speed zero (or where the plan refuses a step: a mantle, a drop or a face) no further step is
 //!   planned: the step under way lands, and the rear foot closes up beside it as after a capture step.
 
@@ -43,7 +45,9 @@ mod double;
 mod high;
 mod lift;
 mod pitch;
+mod spot;
 mod swing;
+mod turn;
 
 pub(crate) use high::high_step;
 
@@ -113,6 +117,8 @@ pub(crate) struct Walk {
     pub(crate) going: bool,
     /// The swing's footfall as the capture point last placed it, on the ground plane, world ([`swing`]).
     pub(crate) placed: Option<DVec3>,
+    /// Whether the step planned last turned from the one before it ([`turn`]).
+    pub(crate) turned: bool,
     /// The stance knee's lift under way ([`lift`]).
     pub(crate) lift: Option<lift::Lift>,
     /// The pelvis's forward lean, rad ([`lift`]).
@@ -120,6 +126,27 @@ pub(crate) struct Walk {
     /// The walk's own speed along the heading, low-passed, and how long it has been read over level ground, s
     /// ([`Person::paced`]).
     pub(crate) pace: Option<(f64, f64)>,
+    /// The ground's drag on the walk, the mean its last footprints cost, N ([`Person::drag_underfoot`]).
+    pub(crate) drag: f64,
+}
+
+impl Walk {
+    /// A walk at its start, at `cadence`.
+    fn begun(cadence: Cadence, going: bool) -> Self {
+        Self {
+            cadence,
+            next: None,
+            refused: None,
+            footfalls: 0,
+            going,
+            placed: None,
+            turned: false,
+            lift: None,
+            lean: 0.0,
+            pace: None,
+            drag: 0.0,
+        }
+    }
 }
 
 impl Person {
@@ -134,24 +161,22 @@ impl Person {
         speed: MetersPerSecond,
         ground: &impl Ground,
     ) -> Posture {
-        let heading = flat(heading).normalize_or(DVec3::X);
+        let toward = flat(heading).normalize_or(DVec3::X);
+        // Standing, or in the middle of a step on the spot, the person turns on the spot ([`spot`]).
+        if (speed.value() <= 0.0 || self.is_turning())
+            && let Some(heading) = self.stand_facing(world, toward, None, ground)
+        {
+            return self.standing_posture(world, heading);
+        }
+        let speed = self.turning_speed(toward, speed);
+        let heading = self.step_heading(world, toward);
         let asked = speed.value() > 0.0;
         // A refused step holds the walk stopped until the command is let go.
         let going = asked && self.walk.is_none_or(|w| w.refused.is_none());
-        let speed = self.before_a_high_step(world, heading, speed, ground);
+        let speed = self.before_a_step(world, heading, speed, ground);
         if self.walk.is_none() && going && self.gait == Gait::Standing {
             let cadence = Cadence::at(speed, self.layout.build.stature());
-            self.walk = Some(Walk {
-                cadence,
-                next: None,
-                refused: None,
-                footfalls: 0,
-                going,
-                placed: None,
-                lift: None,
-                lean: 0.0,
-                pace: None,
-            });
+            self.walk = Some(Walk::begun(cadence, going));
         }
         let Some(mut walk) = self.walk else {
             return self.standing_posture(world, heading);

@@ -8,7 +8,6 @@
 use kn_math::{DVec3, det};
 use kn_person_motion::gait::SwingPath;
 use kn_person_motion::gait::plan::{self, Envelope, Ground, Step};
-use kn_person_motion::gait::swing::HIGH_FACE;
 use kn_units::{Meters, MetersPerSecond};
 
 use super::{DOUBLE, Walk};
@@ -31,12 +30,17 @@ const INSIDE: f64 = 0.3;
 const PASSED: f64 = 0.02;
 /// The nearest and the widest a high step's foot lands to the stance foot across the heading, m (searched, §539).
 pub(super) const HIGH_WIDTHS: [f64; 2] = [0.10, 0.22];
-/// The fastest the walk comes to a high step, m/s (searched, §539).
+/// The fastest the walk comes to a high step (searched, §539) and climbs stairs (§585), m/s.
 const HIGH_PACE: f64 = 0.6;
 /// How far ahead a high step's face is looked for, as probes of the ground this far apart, m (estimate, §539): two steps
 /// of a brisk walk.
 const FACE_SPACING: f64 = 0.05;
-const FACE_PROBES: u32 = 30;
+const FACE_PROBES: i32 = 30;
+/// How far behind the body a face still holds the pace, as such probes: 0.3 m, a tread's length, so a flight's last step is
+/// taken as the others were (estimate, §585).
+const BEHIND_PROBES: i32 = 6;
+/// The lowest face the walk slows for, m: under a stair's 150 mm riser and over a doorstep (estimate, §585).
+const LEAST_FACE: f64 = 0.1;
 /// The most a footfall may rise or fall and still count as on its stance foot's level, m (estimate, §468).
 const LEVEL: f64 = 0.05;
 /// How much farther than [`APPROACH`] from its nose a high step is still taken, m (estimate, §539).
@@ -45,9 +49,11 @@ const NEAR_ENOUGH: f64 = 0.05;
 const LEAST_APPROACH: f64 = 0.1;
 
 impl Person {
-    /// `speed`, held to [`HIGH_PACE`] with a high step's face among the [`FACE_PROBES`] ahead along `heading`: a person
-    /// slows for a truck's step, and the body comes to it near enough the line between the feet to be carried up it.
-    pub(super) fn before_a_high_step(
+    /// `speed`, held to [`HIGH_PACE`] with a step's face among the [`FACE_PROBES`] ahead along `heading` or the
+    /// [`BEHIND_PROBES`] behind: a person slows for a truck's step, and the body comes to it near enough the line between
+    /// the feet to be carried up it; and climbs stairs at about that pace whatever their pace on the level (people climb
+    /// at 0.4 to 0.6 m/s along the stair, Fujiyama & Tyler 2004, the figure from memory, to verify).
+    pub(super) fn before_a_step(
         &self,
         world: &kn_physics::World,
         heading: DVec3,
@@ -58,13 +64,14 @@ impl Person {
             return speed;
         }
         let (c, _) = self.centre_of_mass(world);
-        let height = |n: u32| {
+        // From a tread behind to two steps ahead, the ground's rise from one probe to the next.
+        let height = |n: i32| {
             let p = c + heading * (f64::from(n) * FACE_SPACING);
             ground.height(p.x, p.z)
         };
         // Only a face the walk takes: at a higher one it stops ([`Envelope`]).
-        let steps_up = |rise: f64| rise > HIGH_FACE && rise <= Envelope::PERSON.walk.value();
-        let near = (1..=FACE_PROBES).any(|n| steps_up(height(n) - height(n - 1)));
+        let steps_up = |rise: f64| rise > LEAST_FACE && rise <= Envelope::PERSON.walk.value();
+        let near = (1 - BEHIND_PROBES..=FACE_PROBES).any(|n| steps_up(height(n) - height(n - 1)));
         if near { MetersPerSecond::new(HIGH_PACE) } else { speed }
     }
 

@@ -25,9 +25,11 @@
 //!   bent by the landing, comes back straight along a minimum-jerk path over 0.4 s rather than springing back and
 //!   lifting the body off the foot. Once the capture point is at the quiet-stance point, the knee is back and the body
 //!   neither rises nor sinks (or after 1 s), the rear foot lifts (`docs/decisions.md` §375).
+//! - **A deep lean.** A step ahead out of a lean past about 13° is a long one, landed as a lunge ([`deep`], §583).
 //! - **Closing.** The rear foot swings up beside the stance foot, as far across as the feet stood, the stance foot
 //!   bringing the capture point toward it. When it lands the person stands again on both feet.
 
+mod deep;
 mod gait;
 mod swing;
 

@@ -1,4 +1,4 @@
-//! How a lunge starts: a high step's landing, or a rise from hands and feet.
+//! How a lunge starts: a high step's landing, a long step's out of a deep lean, or a rise from hands and feet.
 
 use kn_math::{DVec3, det};
 use kn_person_body::{Joint, Segment};
@@ -11,11 +11,29 @@ use crate::leg::Leg;
 use crate::rig::Person;
 use crate::step::{Gait, flat};
 
+/// The least a deep step's foot lands ahead of the other for its landing to be a lunge, m (estimate,
+/// `docs/decisions.md` §583).
+const AHEAD: f64 = 0.2;
+
 impl Person {
     /// A lunge of `kind` on foot `front`, from the body as it stands.
     fn lunge(&self, world: &World, (kind, phase): (Kind, Phase), front: usize, foot: DVec3, lean: f64) -> Lunge {
         let (c, v) = self.centre_of_mass(world);
-        Lunge { kind, phase, front, foot, from: c, at: c, going: v, lean, path: None, wrists: [None; 2], t: 0.0 }
+        Lunge {
+            kind,
+            phase,
+            front,
+            foot,
+            from: c,
+            at: c,
+            going: v,
+            lean,
+            path: None,
+            wrists: [None; 2],
+            place: None,
+            t: 0.0,
+            stood: 0.0,
+        }
     }
 
     /// The pelvis's forward lean along `heading`, rad: past π/2 with the hips over the shoulders, and on past π rather than
@@ -34,6 +52,22 @@ impl Person {
         let foot = self.ankle(world, Leg::of(front).ankle)?;
         let lean = self.walk.map_or(0.0, |w| w.lean);
         (rise > HIGH_FACE).then(|| self.lunge(world, (Kind::Step, Phase::Both), front, foot, lean))
+    }
+
+    /// The lunge of `kind` a deep capture step's touchdown on foot `front` starts, if it landed well ahead of the other.
+    pub(crate) fn catching(&self, world: &World, front: usize, kind: Kind) -> Option<Lunge> {
+        let heading = self.facing();
+        let foot = self.ankle(world, Leg::of(front).ankle)?;
+        let rear = self.ankle(world, Leg::of(1 - front).ankle)?;
+        let lean = self.leaning(world, heading);
+        ((foot - rear).dot(heading) > AHEAD).then(|| self.lunge(world, (kind, Phase::Both), front, foot, lean))
+    }
+
+    /// The standing step of the other foot to `place`, its ankle's, the weight carried over foot `stays`.
+    pub(crate) fn shifting(&self, world: &World, stays: usize, place: DVec3) -> Option<Lunge> {
+        let foot = self.ankle(world, Leg::of(stays).ankle)?;
+        let lunge = self.lunge(world, (Kind::Shift, Phase::Both), stays, foot, 0.0);
+        Some(Lunge { place: Some(place), ..lunge })
     }
 
     /// The rise from hands and feet: the right foot steps up under the body along `heading`, the hands planted where

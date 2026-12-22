@@ -1,0 +1,243 @@
+//! Standing steps: turning on the spot, and stepping to a place near by (`docs/decisions.md` §582).
+//!
+//! One foot at a time: the body is carried over the foot that stays, the other lifts, turns by at most [`PIVOT`] and comes
+//! down where it is wanted, at most [`REACH`] from beside the first, and the body comes back between them: a lunge on
+//! level ground ([`crate::lunge`], [`Kind::Shift`]). The foot on the inside of the turn, or on the side of the place,
+//! goes first and the other follows it, so the legs never cross. The standing law takes over only once both feet are
+//! there: its straight legs hold no wider or longer stance than the quiet one.
+
+use kn_math::{DQuat, DVec3, det};
+use kn_person_body::{Joint, Segment};
+use kn_person_motion::gait::plan::{Envelope, Ground};
+use kn_physics::World;
+use kn_units::MetersPerSecond;
+
+use super::turn::{FACED, between};
+use crate::hold::Posture;
+use crate::leg::Leg;
+use crate::lunge::{Kind, Phase};
+use crate::rig::Person;
+use crate::step::{Gait, flat};
+
+/// The most a foot turns in one step on the spot, rad: 43° (searched, `docs/decisions.md` §582), within the hip's
+/// rotation.
+const PIVOT: f64 = 0.755;
+/// The farthest a foot comes down from its place beside the other, m (searched, §582).
+const REACH: f64 = 0.211;
+/// The farthest behind the other foot, m (searched, §582): the body does not lean back over its heels to follow.
+const BACK: f64 = 0.06;
+/// How fast the pelvis turns toward the middle of the feet, rad/s (searched, §582).
+const TURN_RATE: f64 = 1.4;
+/// How still, m/s, the body is before the first foot lifts (estimate, §582), and how long both feet stand between one
+/// step and the next, s (searched, §582).
+const STILL: f64 = 0.1;
+const BETWEEN: f64 = 0.0244;
+/// How far inside a foot the capture point has come before that foot lifts, m (estimate, §582).
+const OFF: f64 = 0.03;
+/// How near the middle between its feet across the facing the body is as the standing law takes over, m (estimate, §582).
+const MIDDLE: f64 = 0.03;
+/// How near the heading both feet and the pelvis point once the person faces it, rad (estimates, §582).
+const FEET_FACING: f64 = 0.12;
+const PELVIS_FACING: f64 = 0.3;
+/// How near its place each foot stands once the person is there, m (estimate, §582).
+const PLACED: f64 = 0.04;
+/// How far apart the feet may point, rad, before the one behind follows the other (estimate, §582).
+const APART: f64 = 0.1;
+
+/// What is left to do for each foot, left then right, and the pelvis.
+#[derive(Clone, Copy, Debug)]
+struct Left {
+    /// The pelvis's turn, rad.
+    pelvis: f64,
+    /// Each foot's turn, counted the same way round, rad.
+    feet: [f64; 2],
+    /// Each foot's way to its place, on the ground plane.
+    ways: [DVec3; 2],
+}
+
+impl Left {
+    /// Whether nothing is left that a step would mend.
+    fn nothing(&self) -> bool {
+        self.feet.iter().all(|f| f.abs() < FEET_FACING)
+            && self.pelvis.abs() < PELVIS_FACING
+            && self.ways.iter().all(|w| w.length() < PLACED)
+    }
+}
+
+impl Person {
+    /// The posture that brings the person to stand with their ankles' middle at `place`, facing `heading` (both world),
+    /// by standing steps over `ground`; a walk under way is stopped first. For a place within a step or two: farther off,
+    /// walk there ([`Self::walking_posture`]). Moves the steps on by a step of the world.
+    #[must_use]
+    pub fn placing_posture(&mut self, world: &World, place: DVec3, heading: DVec3, ground: &impl Ground) -> Posture {
+        if self.walk.is_some() {
+            let course = self.course.unwrap_or_else(|| self.facing());
+            return self.walking_posture(world, course, MetersPerSecond::new(0.0), ground);
+        }
+        let toward = flat(heading).normalize_or(DVec3::X);
+        let facing = self.stand_facing(world, toward, Some(place), ground).unwrap_or(toward);
+        self.standing_posture(world, facing)
+    }
+
+    /// Whether the person stands on both feet with each within 4 cm of its place about `place`, facing `heading`.
+    #[must_use]
+    pub fn stands_at(&self, world: &World, place: DVec3, heading: DVec3) -> bool {
+        let toward = flat(heading).normalize_or(DVec3::X);
+        self.gait == Gait::Standing && self.walk.is_none() && self.left(world, toward, Some(place)).nothing()
+    }
+
+    /// Whether the person is stepping on the spot.
+    #[must_use]
+    pub fn is_turning(&self) -> bool {
+        matches!(self.gait, Gait::Lunging(l) if l.kind == Kind::Shift)
+    }
+
+    /// Turns the standing person on the spot toward `asked`, and brings them to `place` if one is given, moved on by a
+    /// step of the world: the heading the balance laws hold meanwhile, or none once the person is there (or walks).
+    pub(super) fn stand_facing(
+        &mut self,
+        world: &World,
+        asked: DVec3,
+        place: Option<DVec3>,
+        ground: &impl Ground,
+    ) -> Option<DVec3> {
+        if self.walk.is_some() || !(self.gait == Gait::Standing || self.is_turning()) {
+            return None;
+        }
+        let left = self.left(world, asked, place);
+        match self.gait {
+            Gait::Standing if left.nothing() => {
+                // What is left the pelvis turns over the feet.
+                if left.pelvis.abs() > FACED {
+                    return Some(self.face_middle(world, [0.0; 2], left.pelvis));
+                }
+                self.course = Some(asked);
+                return None;
+            }
+            Gait::Standing => {
+                let (_, v) = self.centre_of_mass(world);
+                if (v - self.support.velocity).length() < STILL {
+                    self.step_on_the_spot(world, asked, &left, ground);
+                }
+            }
+            Gait::Lunging(l) if l.phase == Phase::Beside && l.stood > BETWEEN => {
+                if !left.nothing() {
+                    self.step_on_the_spot(world, asked, &left, ground);
+                } else if self.settled(world) {
+                    self.gait = Gait::Standing;
+                }
+            }
+            _ => {}
+        }
+        // The foot in the air counts where it will land.
+        let mut feet = left.feet;
+        if let (Gait::Lunging(l), Some(course)) = (self.gait, self.course)
+            && l.phase != Phase::Beside
+            && let Some(f) = feet.get_mut(1 - l.front)
+        {
+            *f = left.pelvis + between(course, self.facing());
+        }
+        Some(self.face_middle(world, feet, left.pelvis))
+    }
+
+    /// Whether the body stands still over the middle between its feet, for the standing law to take over.
+    fn settled(&self, world: &World) -> bool {
+        let (c, v) = self.centre_of_mass(world);
+        let across = DVec3::Y.cross(self.facing());
+        (v - self.support.velocity).length() < STILL
+            && self.ankles(world).is_some_and(|mid| (c - mid).dot(across).abs() < MIDDLE)
+    }
+
+    /// What is left to turn to `asked` and to go to `place`.
+    fn left(&self, world: &World, asked: DVec3, place: Option<DVec3>) -> Left {
+        let pelvis = between(self.facing(), asked);
+        let feet = [Segment::FootLeft, Segment::FootRight].map(|f| {
+            let toes = self.body(f).and_then(|b| world.pose(b)).map(|p| flat(p.rotation * DVec3::X));
+            pelvis + toes.map_or(0.0, |t| between(t.normalize_or(asked), self.facing()))
+        });
+        let half = DVec3::Y.cross(asked) * (0.5 * self.layout.stance_width().value());
+        let ways = [(Joint::AnkleLeft, half), (Joint::AnkleRight, -half)]
+            .map(|(ankle, out)| place.zip(self.ankle(world, ankle)).map_or(DVec3::ZERO, |(p, a)| flat(p + out - a)));
+        Left { pelvis, feet, ways }
+    }
+
+    /// Begins the next step on the spot: a foot that lags the other in the turn comes after it; both alike, the one on the
+    /// inside of the turn goes first; the turn done, the one farther from its place, or on its side.
+    fn step_on_the_spot(&mut self, world: &World, asked: DVec3, left: &Left, ground: &impl Ground) {
+        let ([l, r], [wl, wr]) = (left.feet, left.ways);
+        let mid = 0.5 * (l + r);
+        let onward = mid - det::clamp(mid, -PIVOT, PIVOT);
+        let (side, to) = if (l - r).abs() > APART {
+            if l.abs() > r.abs() { (0, r) } else { (1, l) }
+        } else if mid.abs() > FEET_FACING {
+            (usize::from(mid <= 0.0), onward)
+        } else if (wl.length() - wr.length()).abs() > PLACED {
+            (usize::from(wl.length() < wr.length()), onward)
+        } else {
+            (usize::from((wl + wr).dot(DVec3::Y.cross(asked)) <= 0.0), onward)
+        };
+        let course = DQuat::from_rotation_y(-to) * asked;
+        // The turn first, then the way: a step does one or the other.
+        let turning = to.abs() > FACED || (l - r).abs() > APART || mid.abs() > FEET_FACING;
+        let way = if turning {
+            DVec3::ZERO
+        } else if side == 0 {
+            wl
+        } else {
+            wr
+        };
+        // The foot the body leans over stays down until the weight has come off it.
+        if self.leans_over(world, side) {
+            return;
+        }
+        // Nowhere to put the foot down: the person stays.
+        let Some(at) = self.place_on_the_spot(world, side, course, way, ground) else { return };
+        if let Some(lunge) = self.shifting(world, 1 - side, at) {
+            self.course = Some(course);
+            self.gait = Gait::Lunging(lunge);
+        }
+    }
+
+    /// Whether the capture point stands over foot `side` or past it, away from the other foot.
+    fn leans_over(&self, world: &World, side: usize) -> bool {
+        let [Some(free), Some(st)] = [side, 1 - side].map(|s| self.ankle(world, Leg::of(s).ankle)) else {
+            return false;
+        };
+        let (xi, _) = self.whole_capture(world, st.y - self.sole_plan().ankle.value());
+        let out = flat(free - st).normalize_or_zero();
+        (xi - flat(free)).dot(out) > -OFF
+    }
+
+    /// Where foot `side`'s ankle goes: beside the other foot along `course`, from there toward the place its whole `way`
+    /// leads to by at most [`REACH`]; none where the ground there is past a walked step's rise or fall.
+    fn place_on_the_spot(
+        &self,
+        world: &World,
+        side: usize,
+        course: DVec3,
+        way: DVec3,
+        ground: &impl Ground,
+    ) -> Option<DVec3> {
+        let [free, st] = [side, 1 - side].map(|s| self.ankle(world, Leg::of(s).ankle));
+        let (free, st) = (free?, st?);
+        let across = DVec3::Y.cross(course) * if side == 0 { 1.0 } else { -1.0 };
+        let beside = flat(st) + across * self.layout.stance_width().value();
+        let past = if way.length() > 0.0 { flat(free) + way - beside } else { DVec3::ZERO };
+        // Out from the other foot by its width at least, so the legs never cross.
+        let past = past - across * det::min(past.dot(across), 0.0);
+        let past = past - course * det::min(past.dot(course) + BACK, 0.0);
+        let at = beside + past.clamp_length_max(REACH);
+        let level = ground.height(at.x, at.z);
+        let rise = level - ground.height(st.x, st.z);
+        (rise.abs() < Envelope::PERSON.walk.value()).then(|| at + DVec3::Y * (level + self.sole_plan().ankle.value()))
+    }
+
+    /// The pelvis turned by a step of the world toward the middle of the feet, `feet` what each has left to turn and
+    /// `pelvis` what it has; the way it then faces.
+    fn face_middle(&mut self, world: &World, feet: [f64; 2], pelvis: f64) -> DVec3 {
+        let most = TURN_RATE * world.settings().step.value();
+        let [l, r] = feet;
+        self.face(det::clamp(pelvis - 0.5 * (l + r), -most, most));
+        self.facing()
+    }
+}

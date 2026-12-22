@@ -182,7 +182,7 @@ fn per12a_climbs_dry() {
 
 /// PER-12 (b) in the world: icy rungs (the hands' pull-off 45 % lower) and a 15 m/s gust (about 96 N on the torso, away
 /// from the ladder): three or four holds at every step, slower than dry, the hands' rows never past their icy cap and
-/// no hold lost.
+/// no hold lost or slid 40 mm (`docs/decisions.md` §582).
 #[test]
 fn per12b_climbs_icy_in_a_gust() {
     // 15 m/s on about 0.7 m² of drag area: ½ ρ v² C_d A with ρ 1.225 kg/m³ (the reduced climber's).
@@ -206,7 +206,7 @@ fn per12b_climbs_icy_in_a_gust() {
     );
     assert!(c.finite && c.least >= 3);
     assert!(climbed(&c).zip(climbed(&d)).is_some_and(|(icy, dry)| icy > 1.5 * dry), "{:?}", climbed(&c));
-    assert!(c.hand_row <= pull_off(1.0, 1.0, false).value() + 1e-6 && c.slip < 0.1);
+    assert!(c.hand_row <= pull_off(1.0, 1.0, false).value() + 1e-6 && c.slip < 0.04);
 }
 
 /// PER-12 (c) in the world: mid-climb, the rung the right hand holds breaks. Its rows go at once, the other limbs hold

@@ -68,9 +68,10 @@ pub struct Person {
     pub(crate) ankle_torques: [Option<DVec3>; 2],
     /// The hip strategy's pike: its direction along the heading and the time left of its hold and return, s.
     pub(crate) pike: (f64, f64),
-    /// The pelvis's world rotation at the spawn: upright in quiet stance, facing the spawn's heading.
+    /// The pelvis's world rotation upright in quiet stance, facing the way the person faces: the spawn's heading,
+    /// turned since as they turn ([`crate::walk`]).
     pub(crate) upright: DQuat,
-    /// Each segment's world rotation at the spawn.
+    /// Each segment's world rotation at the spawn, turned since with [`Self::upright`].
     pub(crate) spawned: [DQuat; 15],
     /// The fall machine ([`crate::fall`]) and what its senses keep between steps.
     pub(crate) fall: Fall,
@@ -100,6 +101,8 @@ pub struct Person {
     pub(crate) walk: Option<crate::walk::Walk>,
     /// How far ahead of the quiet-stance point the standing law leans the capture point, m: a walk's launch.
     pub(crate) lean: f64,
+    /// The heading of the walk's step under way, or the last one ([`crate::walk`]); none before the first.
+    pub(crate) course: Option<DVec3>,
     /// How far a push the hands brace against moves the standing law's equilibrium ahead, m ([`crate::brace`]).
     pub(crate) brace: f64,
     /// Each hand's reach trim, world, left then right, and the grip it was last asked for ([`crate::hands`]).
@@ -222,6 +225,7 @@ impl Person {
             drop: None,
             walk: None,
             lean: 0.0,
+            course: None,
             carried: None,
             reach_trim: [(DVec3::ZERO, None); 2],
             brace: 0.0,

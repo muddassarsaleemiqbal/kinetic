@@ -22123,3 +22123,145 @@ both ports shut the load sinks until the chambers stand at one pressure, `W / A_
 and stand at 79.6 bar. With the rod end open to tank a gap of 20 µm lets them down at 37 mm/s.
 
 **Estimates:** how much of each soil wears steel (gravel 0.9 and loam 0.15 are the design's, the rest between them by their sand).
+
+## 582. A person turns: a step at a time while walking, a foot at a time on the spot (`kn-couple-person`, `walk/turn.rs`; plan 1.34, 1.36; PER-11 (a) needs it) (2026-12-22)
+
+**Before.** The full body walked and stood the way it was spawned (§504's and the crowd hand-off's "Left"): a player
+could not steer, and nobody could sit down in a cab entered sideways.
+
+**Decision.**
+- **One heading a step.** The balance laws are written along a heading. Turning that heading smoothly during a step
+  (tried first) moves the frame under a capture point already on its way: 13 of 30 trial walks stood. Held for a whole
+  step and changed only as the next step is planned, 21 of 30 did, and with the limits below 25 of 25.
+- **How far.** At most 20° when the foot inside the turn swings, 9° when the outside one does (it would cross the
+  stance foot), less in proportion past 0.55 m/s. Past 1.2 m/s a sharp turn slows the walk to 1.2.
+- **What turns.** The pelvis's upright and the segments' rest turn together (`Person::face`), so every pose the
+  body is asked for turns with them; the stance hip's twist does the work. The foot in the air turns at 3 rad/s and
+  lands along the new heading.
+- **The foot lands where it was placed.** A fast swing twists the pelvis by up to 20° and carries the foot up to 0.1 m
+  in across the heading. In a turn, where the body falls to the outside, that was the fall; the aim now leans out by
+  the miss. Straight walks keep §416's aim, bit for bit (`a_faced_heading_is_no_turn`): the lean applied to all of them
+  failed the slopes and the high steps, which are tuned to it.
+- **On the spot, and to a place near by** (`walk/spot.rs`, `Person::placing_posture`). A walk of no length went unstable
+  after about six steps, and leg angles that sway the body over one foot fell sideways. A standing step is a lunge on
+  level ground instead (§539's law, `Kind::Shift`): the body is carried over the foot that stays, the other lifts, turns
+  by at most 43° and comes down, and the body comes back between them. Its 25 numbers were searched over 14 moves at once
+  (CMA-ES in the engine, as §539's). A move is turned first and stepped after: steps that did both at once reached 54 of
+  80 random places, one or the other 68. No step goes more than 6 cm behind the other foot. A foot the body leans over
+  stays down. The ground's twist on the sole is fed to the leg's joints with its push, and the pelvis's turn about the
+  upright is held as 2 kg·m², not the 8 of its tilt; with these 77, then 79, of the 80 were reached.
+
+**Checked** (`tests/turn.rs`). Walks at 0.5 to 1.3 m/s turn 45° to 180° either way and go on within 20° of the heading; in
+25 more trials (0.9 to 1.3 m/s) none fell. Standing, 30° to 180° either way ends within 10°, a quarter turn in 1.8 s and a
+half in 4.5. Of 160 random places up to 0.6 m off, facing any way, 159 were reached, in 5 s on average.
+
+**Left.** A walked quarter turn takes about 7 s, where people take 1.5 to 2. A walk's path drifts up to 15° from its
+heading after a fast turn (nothing holds the line across it). At 1.4 m/s, past the pace a walk holds (§503), a left turn
+falls. A foot that stands for seconds creeps round by about half a degree a second, and past 7° the person steps to
+mend it.
+
+**Estimates (no public source in hand):** the angles, rates and times named above.
+
+## 583. Recovery from a lean of 32.5° in one step (`kn-couple-person`, `step/deep.rs`, `lunge/`; PER-02 (e)) (2026-12-22)
+
+**Before.** The largest lean recovered in one step was 25.2° against Thelen et al.'s 32.5° ± 3°; §504 read it as a front
+knee past its strength, the body having dropped to 0.65 m by touchdown.
+
+**Why it dropped.** The body was in free fall. As the swing leg flies forward and the stance hip turns the trunk
+upright, both turn backward about the centre of mass, and only a push forward at the ground can pay for that. Under a
+leg already 40° from upright that push is past friction (0.7): the stance foot slid 5 cm back, its load went, and the
+centre of mass fell at close to 9.8 m/s² from 0.15 s on.
+
+**Decision.** In a step ahead lifted at more than 13° of lean:
+- the trunk rides with the falling body instead of being held upright (the hip asks for 1.11 of its own tilt);
+- the foot comes down as soon as it is within 5 cm of its place, in 0.04 s;
+- the landing is §539's lunge, with its own numbers (`Kind::Catch`), and past 26° others (`Kind::CatchFar`),
+  found by the same search over ten leans at once.
+At a 30° lean the centre of mass is at 0.81 m at its lowest, 0.64 before.
+
+**Checked.** `per02e_largest_single_step_recovery`, no longer ignored: every lean from 10° to 34° by 2° ends standing
+after one step.
+The largest, 34.9° at release, is inside the 32.5° ± 3° asked. At 36° and more it falls.
+
+**Left.** Between those leans about 4 in 90 still fall (11.9°, 15.5°, 31.4° and 31.7° at release): a foot lands a
+centimetre off and the search did not see it.
+
+## 584. A climber's arms lead the body's rise, and a hand on ice slides 27 mm, not 85 (`kn-couple-person`, `climb/body.rs`; PER-12 (b)) (2026-12-22)
+
+§447 left the lone hand sliding up to 85 mm on icy rungs while the other moved, and §504 tried feeding the law the hand's
+pull. Traced, the row at its cap was the vertical one: the legs lift the body at up to 0.6 m/s, the arm is asked for its
+reach at the height the body has now, and a critically damped drive trails a moving target by `2 / ω`, 0.127 s at the
+bearing gains' 2.5 Hz. Trailing, the arm pushed its hand up off the rung. The arm is now asked for its reach at the
+height the body will have `2 / ω` later. No number was fitted.
+
+Icy, 15 m/s gust: slip 27 mm (85), a hand's row at its cap 20 % of the steps (33 %), top in 21.0 s as before; dry 13.3 s
+(13.7). The test now asks for less than 40 mm. Moving the hips toward the lone hand first (5 cm) was tried too: 71 mm
+alone and nothing more with the lead, so it is not kept.
+
+## 585. Stairs from any pace, and on from their top; the stairs lane stood in its own floor (`kn-couple-person`, `kn-person-motion`, `kn-stress` `person/lane.rs`; PER-05, plan 1.36) (2026-12-22)
+
+**Found by looking.** The first pictures of the person lab showed bench 1's stair climber standing to the waist in
+concrete: `Lane::build` set the strip under a flight at the flight's top, 1.08 m up. The walker was wedged there and never
+fell, so the counts of §497 did not show it. The flight also ended 5 m short of the run. With both mended the climber
+reached the top and fell on the landing, and so did most others: of 48 climbs (0.4 to 1.2 m/s, the first riser 0.7 to
+1.4 m off) 8 stood 11 m on. PER-05's own test is one of the 8.
+
+**Decision.**
+- **Up a riser a foot goes no farther than its heel over the nose** (`plan::next`), on a landing as on a tread. A full
+  stride onto the landing or the first tread left the body most of a step behind (23 of 48, with the next).
+- **Stairs are climbed at a stair's pace.** A walk asked for more than 0.6 m/s slows to it with a riser within 1.5 m ahead
+  or 0.3 m behind, as §539 has it for a high step.
+- **The knee finishes its lift on the landing.** Past the last riser the line to the next footfall is level, so the lift
+  (§441) stopped with the knee bent and the hips 0.2 m low, and the next step dropped off it. The lift now goes on while the
+  stance leg is shorter than straight by more than 8 %, wholly at 16 %.
+
+**Checked.** 46 of the 48 stand at the end; the other two fall at the first riser, at 0.4 and 0.5 m/s.
+`per05_walks_on_from_the_top_of_stairs`, and `every_lane_is_walked_to_its_end`: the ground each lane builds is the ground
+its walk plans over, on the level, stairs, mud, snow and ramps.
+
+**Left.** Walking down stairs is not asked yet. A walk drifts sideways, up to 0.5 m in 14 (nothing holds its line), and on a
+2 m flight one climb in the test's eight walks off the landing's edge.
+
+**Estimates (no public source in hand):** the pace, the probes' reach and the bend.
+
+## 586. A walk leans into the ground's drag, and people walk in snow (`kn-couple-person` `ground.rs`; PER-04 (c), plan 1.36) (2026-12-22)
+
+**Before.** In 0.22 m of snow the footprints' work (§379) drags at the pelvis with about 110 N, a seventh of the weight, and
+every walker fell backward about 2 s in (§497).
+
+**Decision.**
+- **The drag is felt as an accelerating floor is** (§342): a pull `F` on a body of mass `m` moves the point it can hold still
+  over by `F / (m ω²)`, 0.13 m here, just as a floor's acceleration `F / m` does. It is fed to the same place, so the
+  capture point, the footfalls and the standing law all lean into it, and nothing new is tuned.
+- **It comes on as the prints are pressed.** None is pressed before the first step lands, and from then the drag is the
+  prints' mean over about a second (two steps). Put on whole at the launch, it pulled a person standing still over on
+  their back; whole at the first landing, it tipped walks slower than 0.8 and faster than 1.0 m/s.
+
+**Checked** (`walks_in_snow`). 0.5 to 1.3 m/s, 15 s and more each, drag 84 to 140 N, the pelvis no lower than 0.87 of its
+height. Mud's 0.35 N changes nothing.
+
+**Left.** At 0.4 m/s the steps are so short that the drag passes 150 N, and the walk falls. The legs are not lifted out of
+their holes, so the high step of deep snow is not seen. P5 can have its snow lanes back (§499).
+
+## 587. Into the cab, whole: door, step, turn, seat (`kn-couple-person` `tests/cab.rs`, `seat.rs`; PER-11 (a)) (2026-12-22)
+
+One person in one world opens an 0.85 m, 25 kg door by its handle, stands off clear of it, walks up onto a 0.38 m floor,
+turns to the cab's front, steps back until the seat is behind the calves, and sits. Seat, backrest and floor then carry
+784.5 N of 784.5, the seat 82.9 % (75–85 % asked).
+
+**What it took.**
+- The turning, the standing steps and §539's high step, above.
+- The hand turns against the door as it draws it (its rest kept, the wrist ran out at 25°; 49° now); the door swings on to
+  its 70° stop by itself. The person stands to the handle's side: in front of it, the door met their shoulder.
+- Clear of the cushion first and then back onto it: stepping sideways along it, the calf caught its edge.
+- Sitting down, each foot is fed the weight the body's place puts on it, not half: after a turn the feet are a few
+  centimetres uneven, and fed halves the body went down onto one thigh.
+- Once seated the legs hold their shape with a quarter of a standing leg's springs. Stiffer, feet a few centimetres off
+  their place propped the thighs up or pressed the floor, and the seat's share fell to 73 % (§449's own scene moves from
+  79.9 to 84.2 %).
+
+**Checked** from nine moments of the first stand: eight come to the seat and sit, seven of them with the seat's share
+inside the band and one at 85.9 %; one does not come to stand before the seat.
+
+**Left.** The person sits up to 7 cm off the seat's middle. The cab has no roof to duck under, and no catalogue door, seat or
+floor exists yet to stand in.

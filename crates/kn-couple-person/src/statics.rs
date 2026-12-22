@@ -21,13 +21,15 @@ pub struct Support {
     pub at: DVec3,
     /// The push.
     pub force: DVec3,
+    /// The ground's twist on the sole about the upright through `at`, N·m: what the friction under its ends makes.
+    pub twist: f64,
 }
 
 impl Support {
     /// A support bearing `load`, N, straight up at `at`.
     #[must_use]
     pub fn up(at: DVec3, load: f64) -> Self {
-        Self { at, force: DVec3::Y * load }
+        Self { at, force: DVec3::Y * load, twist: 0.0 }
     }
 }
 
@@ -76,7 +78,7 @@ impl Person {
                 if let Some(sp) = support
                     && beyond(*foot, *joint)
                 {
-                    moment += (sp.at - a).cross(sp.force);
+                    moment += (sp.at - a).cross(sp.force) + DVec3::Y * sp.twist;
                 }
             }
             for (hand, load) in [Segment::HandLeft, Segment::HandRight].iter().zip(hands) {

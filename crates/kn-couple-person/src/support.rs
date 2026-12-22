@@ -29,6 +29,9 @@ pub(crate) struct Support {
     pub(crate) shift_across: f64,
     /// How far across the legs' lean carries the centre of mass, m (§376).
     pub(crate) lean: f64,
+    /// What the ground's drag on the walk asks of the body's lean, as an acceleration of the support would, world
+    /// ([`crate::Person::drag_underfoot`]): fed once, by the next step's reading.
+    pub(crate) drag: DVec3,
     gate: Gate,
 }
 
@@ -49,7 +52,8 @@ impl Person {
             _ => DVec3::ZERO,
         };
         let flat = DVec3::new(accel.x, 0.0, accel.z);
-        self.support.feed = self.support.gate.push(world.steps(), flat, Seconds::new(dt.value()));
+        let drag = core::mem::take(&mut self.support.drag);
+        self.support.feed = self.support.gate.push(world.steps(), flat, Seconds::new(dt.value())) + drag;
         self.support.velocity = now.map_or(DVec3::ZERO, |(_, v)| v);
         self.support.last = now;
     }

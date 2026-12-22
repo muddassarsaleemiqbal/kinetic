@@ -40,6 +40,9 @@ impl Person {
 
     /// Where the rear ankle lands beside the front one.
     pub(super) fn beside(&self, lunge: &Lunge, heading: DVec3) -> DVec3 {
+        if let Some(place) = lunge.place {
+            return place;
+        }
         let across = self.rear_side(lunge, heading) * self.layout.stance_width().value();
         lunge.foot + across + heading * lunge.kind.tuning().beside
     }
@@ -75,7 +78,7 @@ impl Person {
         let toes = stance.foot.ahead.value();
         let ahead = (runs_out(heading, toes) - toes) * FARTHER;
         let edge = crate::stand::SIDE_REACH * stance.sole_width.value();
-        let aside = runs_out(side, edge) - self.layout.stance_width().value();
+        let aside = runs_out(side, edge) - flat(to - lunge.foot).dot(side);
         let [far, wide] = FARTHEST;
         to + heading * det::clamp(ahead, 0.0, far) + side * det::clamp(aside, 0.0, wide)
     }
