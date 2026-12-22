@@ -27455,3 +27455,31 @@ is ice and does not run. It wakes when its top thaws, and slumps to what its wat
 **Rejected.** Letting a frozen heap stand at any angle: what a bucket drops on frozen ground is not frozen itself, and would have stood as a tower.
 
 **Test.** `damp_and_frost_hold_a_heap_up`.
+
+## 908. The plough's three-point linkage, and a face that curves up (`kn-stress`'s `traction/plough/hitch.rs`, `kn_terrain_tool::plough`; `terrain.md` §4.2 D) (2026-12-22)
+
+**Context.** C4's plough hung on one hinge 0.8 m ahead of its first body. Tipped to reach its depth, its first body cut 16 cm deep and its last 4.
+Its driver read the land in the cell its shares were already in, half cut, so he saw 10 cm where they ran at 19, and let the plough down onto its
+heels. And the soil drew it down with half to two thirds of its draft.
+
+**Decision.**
+- **The linkage.** Two lower links as one body, hinged to the tractor and to the plough's pins, with the lift's torque on them; and a top link from the tractor to
+  the top of the mast, a stiff two-way row as long as the driver has screwed it. Their pins are those measured on a John Deere 5036C (G. V. Prasanna Kumar,
+  *Res. Agr. Eng.* 61:47, 2015) at 1.37 times the size, with ISO 730's mast for category 3. The plough goes up and down nearly level. The driver screws the top
+  link, within its thread, until a straight line through the bodies' depths is level.
+- **The land is read two cells ahead of the shares**, where no lip has been.
+- **The shares lead their heels** by 2.4 mm, the middle of the 1.6 to 3.2 mm of down suction that ploughs are set to (T. Cleaver and R. I. Shawl, *Better Plowing*,
+  Illinois Circular 450, 1936).
+- **The slice bears on a curved face.** `kn_terrain_tool::plough` cuts at the chord of a circle from the share's rake at its edge to upright at the
+  height a slice stands on edge, 46° for a 25° share 0.2 m deep, not at the edge's own 25°. In the test's loam the pull down is a third of the draft, where 0.35 to 0.45 is
+  measured in fine sandy loam and more in sand (H. Raheman, *Design of Farm Machinery*, NPTEL, lecture 3). The draft comes up by a fifth, toward ASABE D497's (§131).
+- **The lower pins feel a signed pull.** A plough that hangs from the links pushes on them, and one deep in the ground pulls. Draft control raises the plough from its lever by no
+  more than its own depth.
+
+**Found.** In a band of heavy clay the plough held in its place stops the tractor, its wheels spinning; on draft control it comes up 4 cm and the tractor drives on
+through at nine tenths of its speed.
+
+**Rejected.** Letting draft control raise the plough right out: with the soil's hold on it the lift then raises the tractor's nose instead.
+
+**Tests.** `a_slice_bears_on_a_face_that_curves_up`; `c4_a_tractor_pulls_its_plough_steadily_against_its_draft`, now 200 ± 5 mm deep;
+`draft_control_takes_the_plough_through_clay_that_stops_it_held`.

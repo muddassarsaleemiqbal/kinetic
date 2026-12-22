@@ -8,30 +8,32 @@
 
 use super::scene::determinism;
 use super::{CLAY, Holds, Scene};
-use crate::terrain::tillage::SPEED;
+use crate::terrain::tillage::{FURROW, SPEED};
 
 #[test]
 fn c4_a_tractor_pulls_its_plough_steadily_against_its_draft() {
     let Some(mut scene) = Scene::with(1, &[0]) else { panic!("the tractor was not built") };
-    let (mut n, mut speed, mut pull, mut held) = (0.0, 0.0, 0.0, 0.0);
+    let (mut n, mut speed, mut pull, mut held, mut depth) = (0.0, 0.0, 0.0, 0.0, 0.0);
     let mut slips = Vec::new();
     for f in 0..760 {
         let _ = scene.frame();
         if f >= 700 {
             let r = scene.readings()[0].clone();
             speed += r.speed;
+            depth += r.depth;
             pull += r.thrust.iter().sum::<f64>();
             held += r.draft + r.drag + r.resist.iter().map(|c| c.abs()).sum::<f64>();
             slips.extend(r.slip);
             n += 1.0;
         }
     }
-    let (speed, pull, held) = (speed / n, pull / n, held / n);
+    let (speed, pull, held, depth) = (speed / n, pull / n, held / n, depth / n);
     eprintln!(
-        "speed {speed} m/s, pull {pull} N against {held} N, slips from {:?} to {:?}",
+        "{depth:.3} m deep, speed {speed} m/s, pull {pull} N against {held} N, slips from {:?} to {:?}",
         slips.iter().copied().reduce(f64::min),
         slips.iter().copied().reduce(f64::max)
     );
+    assert!((depth - FURROW).abs() < 0.005, "{depth} m deep");
     assert!(held > 5000.0, "nothing held it back: {held} N");
     assert!((speed - SPEED).abs() < 0.02 * SPEED, "{speed} m/s");
     assert!(slips.iter().all(|s| *s > 0.0 && *s < 0.15), "{slips:?}");
@@ -78,14 +80,15 @@ fn c4_a_tractor_ploughs_on_its_own_engine() {
     assert!((0.5..0.75).contains(&(plough / axles)), "{plough} of {axles} W");
 }
 
-/// A band of clay across the loam pulls harder on the plough. With the lift holding the plough's place its depth stays and the pull goes up; following the
-/// pull, the lift brings the plough up in the clay and lets it back down behind it, and the pull goes up by much less.
+/// A band of clay across the loam pulls harder on the plough than the tractor's tyres can. With the lift holding the plough's place it comes to a
+/// stand in the band, its wheels spinning. Following the pull, the lift brings the plough up some centimetres as the clay loads it, and the tractor goes on through at nearly its
+/// speed: what the draft control of British patent 253,566 is for.
 #[test]
-fn draft_control_lifts_the_plough_through_a_band_of_clay() {
-    // The mean depth, m, and pull, N, in the loam before the band and well into it.
+fn draft_control_takes_the_plough_through_clay_that_stops_it_held() {
+    // The mean depth, m, and pull, N, in the loam before the band and well into it, and where the plough is at the end and its tractor's speed.
     let through = |holds: Holds| {
         let mut scene = Scene::banded(1, &[2], None).unwrap();
-        let mut means = [[0.0; 3]; 2];
+        let (mut means, mut end) = ([[0.0; 3]; 2], (0.0, 0.0));
         for f in 0..1_600 {
             let _ = scene.frame();
             let r = scene.readings().remove(0);
@@ -97,20 +100,23 @@ fn draft_control_lifts_the_plough_through_a_band_of_clay() {
             for (m, (from, to)) in
                 means.iter_mut().zip([(CLAY[0] - 8.0, CLAY[0] - 3.0), (CLAY[0] + 6.0, CLAY[1] - 3.0)])
             {
-                if (from..to).contains(&bodies) && r.working && f > 960 && r.speed > 0.0 {
+                if (from..to).contains(&bodies) && r.working && f > 960 {
                     *m = [m[0] + r.depth, m[1] + r.draft, m[2] + 1.0];
                 }
             }
-            if bodies > CLAY[1] {
-                break;
-            }
+            end = (bodies, r.speed);
         }
-        means.map(|[d, p, n]| [d / n, p / n])
+        (means.map(|[d, p, n]| [d / n, p / n]), end)
     };
-    let (place, pull) = (through(Holds::Place), through(Holds::Pull));
-    eprintln!("position control: {place:.3?}; draft control: {pull:.3?}");
-    let [[loam, light], [clay, heavy]] = place;
-    assert!(heavy > 1.8 * light && (clay - loam).abs() < 0.015);
-    let [[loam, light], [clay, heavy]] = pull;
-    assert!(heavy < 1.2 * light && clay < loam - 0.01);
+    let (place, pull) = std::thread::scope(|s| {
+        let place = s.spawn(|| through(Holds::Place));
+        let pull = through(Holds::Pull);
+        (place.join().unwrap(), pull)
+    });
+    println!("position control: {place:.3?}; draft control: {pull:.3?}");
+    let ([[loam, light], _], (at, speed)) = place;
+    assert!((loam - FURROW).abs() < 0.005 && at < CLAY[0] + 8.0 && speed.abs() < 0.1, "at {at} m, {speed} m/s");
+    let ([[before, _], [clay, heavy]], (at, speed)) = pull;
+    assert!((before - loam).abs() < 0.005 && (0.02..0.08).contains(&(before - clay)), "{clay} m deep");
+    assert!(heavy > 1.5 * light && at > CLAY[0] + 10.0 && speed > 0.8 * SPEED, "at {at} m, {speed} m/s");
 }

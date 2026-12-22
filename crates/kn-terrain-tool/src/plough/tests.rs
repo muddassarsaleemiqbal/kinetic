@@ -1,6 +1,6 @@
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
 
-use super::body::{PloughBody, plough};
+use super::body::{PloughBody, face, plough};
 use crate::cutting::{Tool, cut};
 
 fn deg(d: f64) -> Radians {
@@ -38,13 +38,13 @@ fn body(speed: f64) -> PloughBody {
 fn a_plough_adds_the_slices_turning_and_friction_to_its_share() {
     let still = body(0.0);
     let at_rest = plough(&still).unwrap();
-    let share = cut(&still.share).unwrap();
+    let share = cut(&face(&still.share)).unwrap();
     assert_eq!(at_rest.draft, share.draft);
     assert_eq!(at_rest.lateral.value(), 0.0);
 
     let moving = body(2.0);
     let force = plough(&moving).unwrap();
-    let share = cut(&moving.share).unwrap();
+    let share = cut(&face(&moving.share)).unwrap();
     assert!((force.lateral.value() - 315.791).abs() < 1e-2, "{force:?}");
     assert!((force.draft.value() - share.draft.value() - 371.406).abs() < 1e-2, "{force:?}");
     assert_eq!(force.vertical, share.vertical);
@@ -56,7 +56,7 @@ fn a_plough_adds_the_slices_turning_and_friction_to_its_share() {
 #[test]
 fn a_clogged_board_pushes_its_slice_and_shears_soil_on_soil() {
     let clean = PloughBody { board: Meters::new(0.7), ..body(2.0) };
-    let share = cut(&clean.share).unwrap().draft.value();
+    let share = cut(&face(&clean.share)).unwrap().draft.value();
     let clogged = plough(&PloughBody { clogged: 1.0, ..clean }).unwrap();
     assert!((clogged.lateral.value() - 467.249).abs() < 1e-2, "{clogged:?}");
     assert!((clogged.draft.value() - share - 1_921.638).abs() < 1e-2, "{clogged:?} over {share}");
@@ -64,4 +64,19 @@ fn a_clogged_board_pushes_its_slice_and_shears_soil_on_soil() {
     let rusty = plough(&PloughBody { rust: 0.5, ..clean }).unwrap();
     let hand = 420.0 * libm::sin(40_f64.to_radians()) + rough * (1.0 - libm::cos(40_f64.to_radians()));
     assert!((rusty.lateral.value() - hand).abs() < 1e-2, "{rusty:?} against {hand}");
+}
+
+/// By hand: from 25° at its edge a 0.35 m high face of radius 0.35 / cos 25° = 0.38618 m comes to 67.14° at 0.2 m, 0.19265 m behind the edge: a
+/// chord of 46.07°. In fine sandy loam the pull down on a bottom is measured at 0.35 to 0.45 of its draft, and more in sand (H. Raheman, *Design of
+/// Farm Machinery*, NPTEL, lecture 3).
+#[test]
+fn a_slice_bears_on_a_face_that_curves_up() {
+    let still = body(0.0);
+    assert!((face(&still.share).rake.value() - deg(46.07).value()).abs() < 1e-4);
+    let loam = PloughBody { board: Meters::new(0.7), ..body(1.5) };
+    let share = Tool { tool_friction: deg(20.0), adhesion: Pascals::new(1_000.0), ..loam.share };
+    let force = plough(&PloughBody { share, ..loam }).unwrap();
+    let down = force.vertical.value() / force.draft.value();
+    println!("{force:?}, {down}");
+    assert!((0.25..0.45).contains(&down), "{down}");
 }

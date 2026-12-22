@@ -14,15 +14,18 @@
 //! Position control on a mounted plough, its depth set by the
 //! hitch and so following the tractor's pitch on its tyres, is one of the standard set-ups (ASABE S217.12, *Three-Point
 //! Free-Link Attachment for Hitching Implements to Agricultural Wheel Tractors*; Srivastava, Goering, Rohrbach and
-//! Buckmaster, *Engineering Principles of Agricultural Machines*, 2nd ed., ASABE 2006, ch. 3 and 4). The linkage is
-//! taken as one hinge at the lower links' pivot (it lifts the plough as an arc, not parallel), an estimate.
+//! Buckmaster, *Engineering Principles of Agricultural Machines*, 2nd ed., ASABE 2006, ch. 3 and 4).
+//!
+//! **The linkage** (`docs/decisions.md` §908): the two lower links are one body, hinged to the tractor and to the plough's lower pins, with the lift's
+//! arms on it; the top link is a rod from the tractor to the top of the plough's mast, as long as the driver has screwed it. So the plough goes up and
+//! down nearly level, and tips its tail up only as it is raised out. The driver screws the top link until the first body runs as deep as the last.
 
 use kn_couple_terrain::{Shoe, Tine};
-use kn_math::DVec3;
+use kn_math::{DQuat, DVec3};
 use kn_physics::{
     BodyId, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, Pose, RowSide, World,
 };
-use kn_terrain_world::{CellPos, UNIT, World as Ground};
+use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, Radians};
 
 use crate::terrain::dozer::f64_of;
@@ -35,20 +38,35 @@ pub(super) const PLOUGH: f64 = 1500.0;
 /// The plough's frame, m, and its centre in the tractor's frame from the ground under the rear axle.
 const BEAM: DVec3 = DVec3::new(5.0, 0.6, 2.2);
 pub(super) const CENTRE: DVec3 = DVec3::new(-5.0, 0.3, 0.0);
-/// The lower links' pivot in the tractor's frame, m: 1.2 m behind the rear axle, 0.6 m over the ground under it.
-const PIVOT: DVec3 = DVec3::new(-2.2, 0.6, 0.0);
+/// The linkage in the tractor's frame from the ground under the rear axle, m: where the lower links and the top link are pinned to the
+/// tractor, and to the plough at work. A 730 mm lower link's tractor has them 95 mm behind and 170 mm under its rear axle and 285 mm behind and 245 mm over it,
+/// with a top link of 533 to 630 mm (G. V. Prasanna Kumar on a John Deere 5036C, *Res. Agr. Eng.* 61:47, 2015); the class's
+/// links are 1 m long, and all of it is taken 1.37 times as large. The mast is ISO 730's 685 mm for category 3.
+const LOWER: DVec3 = DVec3::new(-1.13, 0.675, 0.0);
+const UPPER: DVec3 = DVec3::new(-1.39, 1.24, 0.0);
+const PINS: DVec3 = DVec3::new(-2.12, 0.55, 0.0);
+const MAST: f64 = 0.685;
+/// How far the top link screws either way of its middle, m (the same table's).
+const SCREW: f64 = 0.066;
+/// The top link's stiffness, N/m, and its damping, N·s/m: a 40 mm steel rod 0.73 m long is 3.4e8, and its screw and
+/// ball ends give more than it does (an estimate); a tenth of critical on the plough.
+const ROD: [f64; 2] = [5.0e7, 5.5e4];
+/// The lower links' mass, kg, with their share of the lift's rods, and their size, m.
+const LINKS: f64 = 90.0;
+const LINK: DVec3 = DVec3::new(1.0, 0.1, 0.9);
 /// A body's landside heel, m: 0.5 m long and 0.1 m across, its middle 0.35 m behind the share's edge and 0.125 m
-/// from the body's middle toward the land, its bottom at the share's edge (manufacturers' parts lists for the class
-/// give 0.6–0.75 m landsides with a heel iron about 0.1 m wide).
+/// from the body's middle toward the land (manufacturers' parts lists for the class
+/// give 0.6–0.75 m landsides with a heel iron about 0.1 m wide). Its bottom stands over the share's edge by the share's down suction, 1.6 to 3.2 mm
+/// (T. Cleaver and R. I. Shawl, *Better Plowing*, Illinois Circular 450, 1936), which has the share lead it into the ground.
 const HEEL: [f64; 2] = [0.5, 0.1];
-const HEEL_AT: DVec3 = DVec3::new(-0.35, 0.0, -0.125);
-/// The lift's greatest torque at the pivot, N·m: a 150 kW tractor's rear lift raises 7–10 t at its lower links' ends
-/// (manufacturers' tables for the class), about 1.1 m behind the pivot.
+const HEEL_AT: DVec3 = DVec3::new(-0.35, 0.0024, -0.125);
+/// The lift's greatest torque on the lower links, N·m: a 150 kW tractor's rear lift raises 7–10 t at their ends
+/// (manufacturers' tables for the class).
 const LIFT: f64 = 1.0e5;
 /// How far the lift raises the plough out of work, rad, how fast its valve takes up a miss, 1/s, and the most its
 /// flow moves the links, rad/s: a rear lift raises its links through their travel (about 0.7 rad) in about 2 s
 /// (manufacturers' tables for the class), and its lowering valve is set to let them down no faster.
-const RAISED: f64 = 0.35;
+const RAISED: f64 = 0.6;
 const RAISING: f64 = 2.0;
 const FLOW: f64 = 0.35;
 /// How long the driver takes to reset the lift's lever to a miss in the bodies' depth, s: four times the lift's own
@@ -58,10 +76,10 @@ const RESET: f64 = 2.0;
 /// How quickly the links' pins and their amplifier follow the pull, s, and how slowly the driver takes what is usual, s (estimates).
 const FEELS: f64 = 0.15;
 const USUAL: f64 = 1.0;
-/// The pull that a radian of the lift is worth, N: six bodies' 25 kN at 0.2 m, some 4.5 m behind the pivot in the middle.
-const WORTH: f64 = 5.0e5;
-/// How far under the lever draft control lets the plough go, rad: some 5 cm at the middle body.
-const DEEPER: f64 = 0.011;
+/// The pull that a radian of the lift is worth, N: six bodies' 25 kN at 0.2 m, the links 1 m long.
+const WORTH: f64 = 1.25e5;
+/// How far under the lever draft control lets the plough go, rad: some 5 cm.
+const DEEPER: f64 = 0.05;
 
 /// What the lift's valve follows while ploughing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -77,8 +95,13 @@ pub enum Holds {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Hitch {
     pub(super) plough: BodyId,
+    /// The lower links' hinge on the tractor.
     joint: JointId,
     lift: ExternalRowId,
+    /// The top link: its row, where it is pinned to the frame and to the plough, and how long the driver has screwed it, m.
+    rod: ExternalRowId,
+    eyes: [DVec3; 2],
+    long: f64,
     /// Each body's heel, in the bodies' order.
     pub(super) heels: Vec<Shoe>,
     /// Where the driver has set the lift's lever for work, rad raised.
@@ -90,9 +113,8 @@ pub(super) struct Hitch {
     wanted: f64,
     /// The bodies' mean depth in the land ahead of them over the last step, m.
     depth: f64,
-    /// The tractor's frame and the pivot in it.
+    /// The tractor's frame.
     frame: BodyId,
-    pivot: DVec3,
 }
 
 impl Hitch {
@@ -103,9 +125,19 @@ impl Hitch {
         let centre = base + CENTRE;
         let at = Pose::new(pose.transform_point(centre), pose.rotation);
         let plough_body = body(world, (PLOUGH, BEAM), box_inertia(PLOUGH, BEAM), at, id)?;
-        let pivot = base + PIVOT;
-        let hinge = JointDesc::new(JointKind::Hinge { limits: None }, pivot, pivot - centre, DVec3::Z);
-        let joint = world.add_joint(frame, plough_body, &hinge).ok()?;
+        let hinge = |a, b| JointDesc::new(JointKind::Hinge { limits: None }, a, b, DVec3::Z);
+        let (lower, pins, along) = (base + LOWER, base + PINS, PINS - LOWER);
+        let lies = DQuat::from_rotation_z(libm::atan2(-along.y, -along.x));
+        let middle = Pose::new(base + (LOWER + PINS) * 0.5, lies);
+        let links = body(world, (LINKS, LINK), box_inertia(LINKS, LINK), pose.compose(&middle), id)?;
+        let end = DVec3::X * (0.5 * along.length());
+        let joint = world.add_joint(frame, links, &hinge(lower, end)).ok()?;
+        let _ = world.add_joint(links, plough_body, &hinge(-end, pins - centre)).ok()?;
+        let eyes = [base + UPPER, pins + DVec3::Y * MAST - centre];
+        let long = (eyes[1] + centre - eyes[0]).length();
+        let slack = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
+        let (rod_sides, _) = rod(world, (frame, plough_body), eyes)?;
+        let rod = world.add_external_row(&rod_sides, slack).ok()?;
         let side = [RowSide::Joint { joint, j: DVec3::NEG_X }];
         let lift = world.add_external_row(&side, ExternalKind::Resist { cap: 0.0, rate: 0.0 }).ok()?;
         let (mut tines, mut heels) = (Vec::new(), Vec::new());
@@ -122,16 +154,17 @@ impl Hitch {
                 plough: plough_body,
                 joint,
                 lift,
+                rod,
+                eyes,
+                long,
                 heels,
-                held: 0.0,
+                held: -libm::atan2(-along.y, -along.x),
                 holds: Holds::Place,
                 felt: 0.0,
                 usual: 0.0,
                 wanted: 0.0,
                 depth: 0.0,
-
                 frame,
-                pivot,
             },
             tines,
         ))
@@ -171,45 +204,68 @@ impl Hitch {
         self.wanted = self.usual;
     }
 
-    /// The pull back along the tractor that the links carry, N, from the last step.
+    /// The pull back along the tractor that the lower links carry, N, from the last step.
     fn links(&self, world: &World) -> f64 {
         let (Some(load), Some(at), Some(frame)) =
             (world.joint_load(self.joint), world.joint_frame(self.joint), world.pose(self.frame))
         else {
             return 0.0;
         };
-        (at.rotation * load.force).dot(frame.rotation * DVec3::X).abs()
+        (at.rotation * load.force).dot(frame.rotation * DVec3::X)
+    }
+
+    /// Sets the top link for the coming step. False where the world refused its row.
+    fn brace(&self, world: &mut World) -> bool {
+        let Some((sides, now)) = rod(world, (self.frame, self.plough), self.eyes) else { return false };
+        let [stiffness, damping] = ROD;
+        let (position, most) = (now - self.long, f64::INFINITY);
+        let kind = ExternalKind::Compliant { stiffness, damping, position, least: -most, most };
+        world.set_external_row_sides(self.rod, &sides) && world.set_external_row(self.rod, kind)
     }
 
     /// Sets the lift for the coming step: holding the plough raised out of work, or at its working place, the lever the
     /// driver resets as the bodies of `tines` that are in the ground run deeper or shallower than `FURROW` in the land
     /// ahead of them (the tractor sits back on its tyres under the plough and the draft, and the hitch, holding the
-    /// plough to the tractor, lets it follow). False where the world refused the row.
+    /// plough to the tractor, lets it follow), and the top link, screwed as the last of them run deeper or shallower than the first. False where the world refused
+    /// a row.
     pub(super) fn set(&mut self, world: &mut World, ground: &Ground, up: bool, tines: &[Tine]) -> bool {
         let raised = self.raised(world);
         let h = world.settings().step.value();
         self.felt += (self.links(world) - self.felt) * (h / FEELS).min(1.0);
         self.depth = 0.0;
         if !up {
-            let pivot = world.pose(self.frame).map(|p| p.transform_point(self.pivot));
-            let (mut miss, mut reach, mut n) = (0.0, 0.0, 0.0);
+            let front = world.pose(self.plough);
+            let (mut miss, mut n) = (0.0, 0.0);
+            // How far back each body stands and how deep it is: the sums of a straight line through them.
+            let [mut back, mut square, mut both] = [0.0; 3];
+            // The land is read two cells on, where no lip has cut into it yet.
+            let on = front.map_or(DVec3::ZERO, |p| p.rotation * DVec3::X * (2.0 * CELL.value()));
             for lip in tines.iter().filter_map(|t| t.cutter().ahead(world)) {
-                let cell = CellPos::under(Meters::new(lip.x), Meters::new(lip.z));
+                let cell = CellPos::under(Meters::new(lip.x + on.x), Meters::new(lip.z + on.z));
                 let depth = f64_of(ground.solid_units(cell)) * UNIT.value() - lip.y;
                 if depth <= 0.0 {
                     // Out of the ground, as it comes down onto the land: nothing yet to set the depth by.
                     continue;
                 }
                 miss += depth - FURROW;
-                reach += pivot.map_or(0.0, |p| DVec3::new(p.x - lip.x, 0.0, p.z - lip.z).length());
+                let at = front.map_or(0.0, |p| (p.rotation * DVec3::NEG_X).dot(lip - p.position));
+                back += at;
+                square += at * at;
+                both += at * (depth - FURROW);
                 n += 1.0;
             }
             if n > 0.0 {
                 self.depth = FURROW + miss / n;
             }
             let place = self.holds == Holds::Place;
-            if n > 0.0 && reach > 0.0 && place {
-                self.held += miss / reach * h / RESET;
+            if n > 0.0 && place {
+                self.held += miss / n / LINK.x * h / RESET;
+                let spread = square - back * back / n;
+                if n > 1.0 && spread > 0.0 {
+                    let steep = (both - back * miss / n) / spread;
+                    let middle = (PINS + DVec3::Y * MAST - UPPER).length();
+                    self.long = (self.long - steep * MAST * h / RESET).clamp(middle - SCREW, middle + SCREW);
+                }
                 self.usual += (self.felt - self.usual) * h / USUAL;
             }
             if n > 0.0 && place && self.push(world) <= 0.0 {
@@ -223,9 +279,18 @@ impl Hitch {
         let held = match self.holds {
             _ if up => RAISED,
             Holds::Place => self.held,
-            Holds::Pull => (raised + (self.felt - self.wanted) / WORTH).clamp(self.held - DEEPER, RAISED),
+            Holds::Pull => (raised + (self.felt - self.wanted) / WORTH).clamp(self.held - DEEPER, self.held + FURROW),
         };
         let rate = ((held - raised) * RAISING).clamp(-FLOW, FLOW);
-        world.set_external_row(self.lift, ExternalKind::Resist { cap: LIFT, rate })
+        self.brace(world) && world.set_external_row(self.lift, ExternalKind::Resist { cap: LIFT, rate })
     }
+}
+
+/// The top link between `eyes`, the first in the first of `ends` and the other in the second: its row's sides, which push them apart,
+/// and how long it is, m.
+fn rod(world: &World, ends: (BodyId, BodyId), eyes: [DVec3; 2]) -> Option<([RowSide; 2], f64)> {
+    let [a, b] = [world.pose(ends.0)?.transform_point(eyes[0]), world.pose(ends.1)?.transform_point(eyes[1])];
+    let way = (b - a).normalize_or_zero();
+    let side = |body, force, point| RowSide::Body { body, force, point, moment: DVec3::ZERO };
+    Some(([side(ends.0, -way, a), side(ends.1, way, b)], (b - a).length()))
 }

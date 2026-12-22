@@ -1,6 +1,7 @@
 //! The forces on one plough body.
 //!
-//! The share cuts the furrow slice by Reece's equation with Swick and Perumpral's speed term ([`crate::cut`]). The
+//! The share cuts the furrow slice by Reece's equation with Swick and Perumpral's speed term ([`crate::cut`]). Its face curves up into
+//! the board's, so the slice bears on it at a mean angle ([`face`], `docs/decisions.md` §908). The
 //! mouldboard then turns the slice, a stream of mass flux `ṁ = ρ v w d`, through `ψ` at constant speed, as a jet on
 //! a curved vane (the momentum equation for a control volume; White, *Fluid Mechanics*, §3.4), and soil–steel
 //! Coulomb friction `μ = tan δ` acts along the face wherever the stream presses on it. On a face that turns the
@@ -53,11 +54,23 @@ pub struct PloughForce {
     pub lateral: Newtons,
 }
 
+/// `share` with the rake its slice bears on over its whole depth: a circle's chord, from the share's own rake at its edge to upright as high
+/// as the body is wide, which is as high as a slice turned over stands on its edge.
+#[must_use]
+pub fn face(share: &Tool) -> Tool {
+    let (edge, d) = (share.rake.value(), share.depth.value());
+    let radius = share.width.value() / libm::cos(edge);
+    let top = libm::acos((libm::cos(edge) - d / radius).max(0.0));
+    let run = radius * (libm::sin(top) - libm::sin(edge));
+    let rake = if run > 0.0 && d > 0.0 { libm::atan2(d, run) } else { edge };
+    Tool { rake: Radians::new(rake), ..*share }
+}
+
 /// The forces on `body`; `None` where the share's cut is not defined.
 #[must_use]
 pub fn plough(body: &PloughBody) -> Option<PloughForce> {
     let share = &body.share;
-    let share_cut = cut(share)?;
+    let share_cut = cut(&face(share))?;
     let v = share.speed.value();
     let flux = share.density.value() * v * share.width.value() * share.depth.value();
     let psi = body.turn.value();
