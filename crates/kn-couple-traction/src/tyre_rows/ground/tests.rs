@@ -1,7 +1,7 @@
 //! TY-06 (`tyres.md` §7): a light-truck tyre rolling on loam, at its placard pressure and aired down, against Wong's
 //! rigid and elastic modes (Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §2.5.2).
 
-use kn_math::DVec3;
+use kn_math::{DQuat, DVec3};
 use kn_physics::{
     BodyDesc, BodyId, Compliance, ExternalKind, JointDesc, JointKind, MassProperties, Material, Pose, RowSide,
     Settings, Shape, World,
@@ -9,6 +9,7 @@ use kn_physics::{
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{SoilKind, TICK, wetted};
 use kn_terrain_world::{CellPos, MacroMap, Strata};
+use kn_tyre::patch::half_length;
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonSecondsPerMeter, Pascals, Seconds};
 
@@ -72,7 +73,18 @@ pub(super) fn rolled_over(bar: f64, steps: u32, terrain: &mut Terrain) -> (f64, 
 /// from afar (`super::far`) where `far`.
 pub(super) fn drawn(
     bar: f64,
+    how: (f64, Option<f64>, bool),
+    steps: u32,
+    terrain: &mut Terrain,
+) -> (f64, f64, GroundTyre, f64, u64) {
+    leaning(bar, how, 0.0, steps, terrain)
+}
+
+/// [`drawn`], leaning by `lean` rad toward `-z`.
+fn leaning(
+    bar: f64,
     (speed, turning, far): (f64, Option<f64>, bool),
+    lean: f64,
     steps: u32,
     terrain: &mut Terrain,
 ) -> (f64, f64, GroundTyre, f64, u64) {
@@ -97,8 +109,9 @@ pub(super) fn drawn(
         ..Compliance::default()
     };
     w.add_joint(sled, fork, &joint(slide, DVec3::Y).with_compliance(damper)).unwrap();
-    let hub = w.add_joint(fork, wheel, &joint(JointKind::Hinge { limits: None }, DVec3::Z)).unwrap();
-    let mut tyre = GroundTyre::new(&mut w, (wheel, hub, 1), DVec3::Z, size, pressure).unwrap();
+    let axle = DQuat::from_rotation_x(-lean) * DVec3::Z;
+    let hub = w.add_joint(fork, wheel, &joint(JointKind::Hinge { limits: None }, axle)).unwrap();
+    let mut tyre = GroundTyre::new(&mut w, (wheel, hub, 1), axle, size, pressure).unwrap();
     let side = [RowSide::Body { body: sled, force: DVec3::X, point: centre, moment: DVec3::ZERO }];
     w.add_external_row(&side, ExternalKind::Bounded { cap: 1e7, slope: 0.0, rate: speed }).unwrap();
     let idle = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
@@ -329,4 +342,28 @@ fn a_spinning_tyre_digs_itself_in() {
     assert!((deep / hand - 1.0).abs() < 0.07, "{deep} m for {hand}");
     assert!(soon - stands < 0.115 * 2.0 * 0.25 && soon > 1.1 * stands, "{soon}");
     assert!(pulls > rolls && pulls < 1.12 * rolls, "{pulls} for {rolls}");
+}
+
+/// A wheel leaning 10° leaves a rut whose floor leans with it, by hand as far as two springs in a line share the lean: the
+/// carcass's, `W / δ_c`, against the loam's at the depth pressed, `n k z^(n − 1) b l`. One that stands upright leaves it level.
+#[test]
+fn a_leaning_wheel_leaves_a_leaning_rut() {
+    let floor = |lean: f64| {
+        let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+        let (sunk, _, tyre, ..) = leaning(0.8, (SPEED, None, false), lean, 720, &mut terrain);
+        // The cells under the tread's middle half metre back: 0.125 m apart across it, about the wheel's line z = 0.5.
+        let height = |z| terrain.world().surface(CellPos::new(8, z));
+        ((height(4) - height(3)) / 0.125, sunk, tyre)
+    };
+    let (level, ..) = floor(0.0);
+    let (leans, sunk, tyre) = floor(10.0_f64.to_radians());
+    let (size, law, load) = (tyre.tyre().size(), wetted(SoilKind::Loam, 0.0), tyre.tyre().load());
+    let (b, carcass) = (size.tread, size.spring.deflection(load, Pascals::from_bar(0.8)));
+    let length = 2.0 * half_length(size.free, carcass, size.construction).value();
+    let soil = law.n * law.modulus(b) * libm::pow(sunk, law.n - 1.0) * b.value() * length;
+    let hand = 10.0_f64.to_radians() * load.value() / carcass.value();
+    let hand = hand / (load.value() / carcass.value() + soil);
+    println!("{level} level, {leans} leaning against {hand} by hand, {sunk} m deep");
+    assert!(level.abs() < 1e-3, "{level}");
+    assert!((leans.abs() / hand - 1.0).abs() < 0.15, "{leans} against {hand}");
 }

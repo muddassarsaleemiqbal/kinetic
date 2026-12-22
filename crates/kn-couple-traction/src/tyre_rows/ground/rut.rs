@@ -15,6 +15,8 @@ use crate::dig::{Slipping, deeper, dug_out, standing_load};
 /// How near its cap the ground's row must carry for the soil to have yielded under it: the solve's own tolerance on a
 /// capped row, a thousandth.
 const YIELDED: f64 = 1e-3;
+/// The most a rut's floor leans with its wheel, as a sine: 30°, a bike's in a bend; past it the wheel lies on its side.
+const STEEPEST: f64 = 0.5;
 
 impl GroundTyre {
     /// After the step ([`Self::finish`]): the rut its patch leaves on `ground` where the soil yielded, as the terrain's
@@ -105,14 +107,15 @@ impl GroundTyre {
         let dug = self.digs(world, &found, found.datum - found.over - floor).min(floor - rock);
         self.stood = self.stood.map(|_| found.datum - floor + dug);
         // Nothing to press where the soil held and no ground under the patch stands over the floor.
-        let tilt = found.plane.road.normal.to_array();
+        let floors = self.leaned(&found, (contact.camber, contact.frame), (floor, carcass.value(), length));
+        let tilt = floors.to_array();
         let highest = standing(&found.query, &found.sample, Meters::new(floor), tilt).value();
         let mut edits = Vec::new();
         if road - floor >= UNIT.value() || highest >= UNIT.value() {
-            edits = self.left(ground, &found, (floor, give, length), yielded);
+            edits = self.left(ground, (&found, floors), (floor, give, length), yielded);
         }
         if dug > 0.0 {
-            let deeper = self.left(ground, &found, (floor - dug, give + dug, length), true);
+            let deeper = self.left(ground, (&found, floors), (floor - dug, give + dug, length), true);
             if let Some(out) = self.slipping(world, &found).throws(DVec3::from_array(found.query.forward)) {
                 // The soil comes off the tread as it rises behind the wheel, the wheel's radius out.
                 let end = DVec3::from_array(found.query.centre.map(Meters::value)).dot(out) + size.free.value();
@@ -124,9 +127,33 @@ impl GroundTyre {
         edits
     }
 
+    /// The normal of the floor it presses at the height `floor` over `length`, leaning as the wheel does as far as the soil lets
+    /// it: a tread that leans presses deeper to that side, and its carcass, squeezed by `carcass`, and the soil under it turn
+    /// against each other as two springs in a line, each as stiff across the tread as it is up and down.
+    fn leaned(&self, found: &Found, (camber, [n, _, across]): (f64, [DVec3; 3]), at: (f64, f64, f64)) -> DVec3 {
+        let (floor, carcass, length) = at;
+        let (law, width) = (found.sample.bekker.law, self.tyre.size.tread);
+        let deep = ((found.datum - floor) * n.y).max(UNIT.value());
+        let presses = |z: f64| law.pressure(width, Meters::new(z)).value();
+        // By Bekker's own slope there, over a hundredth of the depth.
+        let soil = (presses(deep * 1.01) - presses(deep)) / (0.01 * deep) * length * width.value();
+        let tyre = self.tyre.state.load / carcass.max(UNIT.value());
+        let share = tyre / (tyre + soil);
+        if !share.is_finite() {
+            return n;
+        }
+        (n + across * (camber.clamp(-STEEPEST, STEEPEST) * share)).normalize()
+    }
+
     /// The rut under its patch, `length` long, on a `floor` it pressed by `give` for good: no deeper than the soil's
     /// bearing capacity reaches unless it `yielded` or was dug.
-    fn left(&self, ground: &Ground, found: &Found, (floor, give, length): (f64, f64, f64), yielded: bool) -> Vec<Edit> {
+    fn left(
+        &self,
+        ground: &Ground,
+        (found, floors): (&Found, DVec3),
+        (floor, give, length): (f64, f64, f64),
+        yielded: bool,
+    ) -> Vec<Edit> {
         let (q, n) = (found.query, found.plane.road.normal);
         let mut centre = q.centre;
         centre[1] = Meters::new(floor);
@@ -147,7 +174,7 @@ impl GroundTyre {
             slip_displacement: [Meters::new(0.0); 2],
             lateral_berm_bias: 0.0,
         };
-        let edits = plane_rut_edits(&commit, n.to_array());
+        let edits = plane_rut_edits(&commit, floors.to_array());
         let edits = if yielded { edits } else { within_capacity(ground, edits, width, most) };
         remembered_each(ground, edits, width, PRESSURE_HIGH)
     }

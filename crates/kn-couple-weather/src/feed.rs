@@ -18,7 +18,7 @@ use kn_weather_surface::Road;
 use kn_weather_surface::snow::fresh_density;
 
 use crate::roads::{Roads, STRETCH, Surface};
-use crate::terrain::{SNOW_FALLS, drift, road_film, whole};
+use crate::terrain::{SNOW_FALLS, drained, drift, falls, road_film, whole};
 
 /// How fast snow melts for each kelvin the air is over freezing, kg/(m²·s·K): 4 mm a day, amid the 2.5 to 5.5 measured on
 /// seasonal snow (R. Hock, "Temperature index melt modelling in mountain areas", *J. Hydrology* 282, 2003, table 1).
@@ -95,10 +95,12 @@ impl Feed {
                     thaws.push((key, KilogramsPerSquareMeter::new(bank)));
                 }
             }
-            if let Some(surface) = self.salted.get(&key) {
-                patch.set_road(road_film(surface, self.roads.road()));
-            } else if let Some(film) = self.roads.film(weather, (east, north), under(&roofs, key, patch)) {
-                patch.set_road(film);
+            let film = match self.salted.get(&key) {
+                Some(surface) => Some(road_film(surface, self.roads.road())),
+                None => self.roads.film(weather, (east, north), under(&roofs, key, patch)),
+            };
+            if let Some(film) = film {
+                patch.set_road(drained(film, self.roads.road(), falls(patch)));
             }
         });
         for (key, melt) in thaws {

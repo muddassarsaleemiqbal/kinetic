@@ -8,7 +8,7 @@
 
 use kn_math::det;
 use kn_terrain::{Shade, Shades, Weather};
-use kn_terrain_world::RoadFilm;
+use kn_terrain_world::{CELL, FinePatch, PATCH_CELLS, RoadFilm, UNIT};
 use kn_units::{Kelvin, Meters, MetersPerSecond, Seconds, WattsPerSquareMeter};
 use kn_weather::WeatherWorld;
 use kn_weather::ground::{Sky, bare_skin, drying};
@@ -30,6 +30,9 @@ const STEFAN: f64 = 5.670_374_419e-8;
 /// The sun's lowest stand that a roof's shadow is followed at, radians from straight up: 5.7° over the horizon, its shadow
 /// ten times as long as it is high.
 const LOWEST: f64 = 1.47;
+
+/// The least a road falls by: what stands on it still finds a way off (`weather-precip.md` §9).
+const LEVEL: f64 = 0.001;
 
 /// 2⁵², where a double's last bit is worth one.
 const TWO52: f64 = 4_503_599_627_370_496.0;
@@ -96,6 +99,37 @@ pub fn road_film(surface: &Surface, road: &Road) -> RoadFilm {
         ice_nm: nanometres((film.ice + surface.frost()).value() / ICE),
         temperature_ck: u16::try_from(whole(surface.temperature().value() * 100.0)).unwrap_or(u16::MAX),
     }
+}
+
+/// `film`, a road's that falls by `road`'s camber, where the ground falls by `falls`: Gallaway's depth goes by that to the
+/// −0.42 (`weather-precip.md` §2.1), from the texture's floor up. Ground laid dead level is a road drawn flat, and keeps the
+/// road's camber.
+#[must_use]
+pub fn drained(film: RoadFilm, road: &Road, falls: f64) -> RoadFilm {
+    if falls <= 0.0 || film.water_nm == 0 {
+        return film;
+    }
+    let deeper = det::pow(road.slope.max(LEVEL) / falls.max(LEVEL), 0.42);
+    let texture = road.texture.value();
+    let whole = (texture + f64::from(film.water_nm) * 1e-9) * deeper;
+    RoadFilm { water_nm: nanometres((whole - texture).max(0.0)), ..film }
+}
+
+/// How the ground of `patch` falls, m/m: the mean of its quarters', so that a road's crown down its middle is no level place.
+pub(crate) fn falls(patch: &FinePatch) -> f64 {
+    let side = usize::try_from(PATCH_CELLS).unwrap_or(32);
+    let half = side / 2;
+    let height = |x: usize, z: usize| patch.banks().get(z * side + x).map_or(0.0, |&u| f64::from(u) * UNIT.value());
+    let run = CELL.value() * f64::from(u32::try_from(half * (half - 1)).unwrap_or(1));
+    let quarter = |x0: usize, z0: usize| {
+        let (mut dx, mut dz) = (0.0, 0.0);
+        for k in 0..half {
+            dx += height(x0 + half - 1, z0 + k) - height(x0, z0 + k);
+            dz += height(x0 + k, z0 + half - 1) - height(x0 + k, z0);
+        }
+        det::sqrt(dx * dx + dz * dz) / run
+    };
+    0.25 * [(0, 0), (half, 0), (0, half), (half, half)].map(|(x, z)| quarter(x, z)).iter().sum::<f64>()
 }
 
 /// A depth in metres as whole nanometres, held to what a `u32` holds (4.29 m).

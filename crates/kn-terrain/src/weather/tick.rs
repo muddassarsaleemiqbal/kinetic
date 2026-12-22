@@ -9,6 +9,7 @@ use kn_terrain_world::{CELL, CellPos, Depths, PATCH_CELLS, PUDDLE_MAX_NM, PatchK
 use kn_units::{Kelvin, Meters, MetersPerSecond, Seconds};
 
 use super::ground::{Cell, Falls};
+use super::paved::{Lay, standing};
 use crate::contact::bank_kind;
 
 /// The weather over the terrain, as the weather systems (plan 1.30, 1.31) will pass it; for now the caller's.
@@ -120,6 +121,7 @@ pub(crate) fn weather_over(world: &mut World, weather: &Weather, dt: Seconds, ke
     for &key in keys {
         let origin = key.origin();
         let mut cells = Vec::with_capacity(1024);
+        let mut lay = None;
         for z in 0..PATCH_CELLS {
             for x in 0..PATCH_CELLS {
                 let cell = CellPos::new(origin.x + x, origin.z + z);
@@ -128,7 +130,11 @@ pub(crate) fn weather_over(world: &mut World, weather: &Weather, dt: Seconds, ke
                 if !world.roofs().is_empty() {
                     falls = kept_off(world, &weather.shades, cell, falls);
                 }
-                cells.extend(weathered(world, weather, cell, &falls));
+                if surface_kind(world, cell).is_none() {
+                    cells.extend(on_paving(world, &mut lay, cell, &falls));
+                } else {
+                    cells.extend(weathered(world, weather, cell, &falls));
+                }
             }
         }
         for (cell, now, standing) in cells {
@@ -177,6 +183,24 @@ fn weathered(world: &World, weather: &Weather, cell: CellPos, falls: &Falls) -> 
     }
     let now = was.weathered(falls);
     Some((cell, (now.moisture, now.depths), now.standing))
+}
+
+/// The ground of `cell`, bare rock or paving, as it was, and the water standing on it after `falls`; none where it is dry and
+/// stays so. `lay` is its patch's, made once one of its cells is wet.
+fn on_paving(
+    world: &World,
+    lay: &mut Option<Lay>,
+    cell: CellPos,
+    falls: &Falls,
+) -> Option<(CellPos, (u8, Depths), u32)> {
+    let key = PatchKey::of(cell);
+    let patch = world.patch(key)?;
+    let was = patch.puddle_nm(cell)?;
+    if (was == 0 && falls.rain == 0) || patch.flood_mm(cell) > 0 {
+        return None;
+    }
+    let lay = lay.get_or_insert_with(|| Lay::of(world, key));
+    Some((cell, (patch.moisture_frost(cell)?.0, patch.depths(cell)), standing(lay, cell, was, falls)))
 }
 
 /// Sets `cell`'s ground, the depth it was pressed to left as it was.

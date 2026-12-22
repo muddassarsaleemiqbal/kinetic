@@ -26847,3 +26847,17 @@ answered where it comes in, among the rows, at one place, so the two cancel. The
 
 **Effect.** Four of the person's 77 tests stood close to a limit and moved. A seated person's cushion carries 86.8 % at one substep; before, 84.2 at one and 86.6 at two, so the step size matters less now. The largest lean recovered in one step is 31.1°,
 nearer the measured 32.5 ± 3 than the 34.9 before; a push's step lands 52 mm from the capture point, 2 mm past the bound; and a walk stopped at a block sways a second longer.
+
+## 769. A road drains by its own fall, and its ruts hold water; a leaning wheel's rut leans (`weather-precip.md` §2.1, §9; `terrain.md` §3.3) (2026-12-22)
+
+**Context.** Every paved patch carried the one film its weather cell's road carried at the default 2 % camber, on a hill or in a dip, and nothing stood in a worn wheel track. A wheel leaning into soil left a rut as level as
+an upright one's.
+
+**Decision.** A patch's film is Gallaway's at the fall its own cells have, by the −0.42 power, no flatter than the design's 0.001; ground drawn dead level is a road drawn flat and keeps the camber. On paving a cell that has ground over it within a
+metre on both sides lies in a rut (`kn_terrain`'s `paved.rs`): three times its own rain gathers there, up to its lower shoulder where it is as good as level or closed at its ends, and as deep as Manning's sheet from ten metres of lane runs down
+a fall. 30 mm/h fills a level 10 mm rut within half an hour and it dries at the puddles' own rate; on 3 % it carries 1.5 mm while it rains. The water stands as every puddle does, so tyres, the run-off round the player and the look read it already.
+A tyre's rut leans by the wheel's camber as far as the soil lets it, the carcass and the ground two springs in a line: 10° of lean at 0.8 bar on dry loam leave 5°.
+
+**Rejected.** Running the shallow-water run-off over every road: it follows the player's 50 m, and a road is wet for miles.
+
+**Left.** Water thrown out of a rut by the wheels that go through it.
