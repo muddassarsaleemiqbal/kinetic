@@ -457,6 +457,7 @@ When `PatchSample.surface_class` is `Deformable`, `SnowOverSoil`, or `Submerged`
    - Compaction drag `R_c = b_eff ∫[0..z_0] p(z) dz`, longitudinal bulldozing `R_b` from `PatchSample.ahead_step`
      (Hegedus 1960), mud/water viscous drag from `PatchSample.viscous_drag`, and lateral rut-wall passive resistance from
      `side_rut_left` / `side_rut_right`.
+   *As built* (`decisions.md` §658): water's drag is `kn_tyre::wet::drag`; mud's is its compaction's.
 4. **Commit back to terrain:** Emits `PatchCommit` with `peak_pressure = min(p_g, p_soil(z_0))`, `plastic_sinkage = z_0 + z_s`
    (including Lyasko slip-sinkage `z_s` using `PatchSample.slip_sinkage_k`), `slip_displacement`, and `lateral_berm_bias`.
    **The slip-sinkage law needs a cited form:** the design defers to terrain's `slip_sinkage_k`, and `terrain.md` §3.3's

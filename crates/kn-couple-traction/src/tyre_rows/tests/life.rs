@@ -315,6 +315,28 @@ fn a_rim_turns_in_its_loose_tyre() {
     assert!((-turned / (2.0 * speed / radius) - 1.0).abs() < 0.1, "{turned}");
 }
 
+/// Rolling at 15 m/s into 10 mm of water a tyre is held back by `0.75 ½ ρ V² b d` (NASA TN D-552, 1960) over its tread.
+#[test]
+fn water_holds_a_tyre_back() {
+    let film = RoadFilm { water_nm: 10_000_000, ice_nm: 0, temperature_ck: 28_815 };
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[])));
+    let made = Commit { body: 0, sub: 0, edit: Edit::Bank { cell: CellPos::new(120, 0), units: 0 } };
+    let _ = terrain.step(vec![made], &Weather::default(), Seconds::new(STEP));
+    terrain.lay_weather(|_, patch| patch.set_road(film));
+    let mut r = rig(15.0);
+    let size = *r.tyre.size();
+    let hub = r.hub;
+    let mut tyre = GroundTyre::new(&mut r.world, (r.wheel, hub, 1), DVec3::Z, size, size.placard).unwrap();
+    assert!(tyre.prepare(&mut r.world, terrain.world()));
+    let deep = tyre.found().unwrap().water_depth.value();
+    r.world.step();
+    tyre.finish(&r.world);
+    let got = tyre.compaction(&r.world).unwrap().value().abs();
+    let hand = 0.75 * 0.5 * 1_000.0 * 225.0 * size.tread.value() * deep;
+    println!("{:.0} mm of water holds {got:.1} N against {hand:.1}", deep * 1e3);
+    assert!(deep > 0.009 && (got / hand - 1.0).abs() < 0.01, "{got} against {hand}");
+}
+
 /// Run over a kerb 100 mm high at 10 m/s, the wheel's rim comes down through its tyre: it is dented, the tyre is cut and
 /// goes flat within half a minute. On a new tyre the dent stays: the load swings once a turn, more than ten times what it
 /// swung before, and twice as often at twice the speed. A 30 mm kerb does it nothing.

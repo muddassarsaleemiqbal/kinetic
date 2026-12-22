@@ -23800,3 +23800,15 @@ Not built: the heat a slipping bead makes in the rim, and the bead that seats it
 
 **Test.** Locked at 15 m/s, a blown up car tyre drags 3,299 N, its rim fast in it. A burst one drags 1,098 against
 `0.35 F_z r_rim / r`, 1,099, and its rim turns backward in it by the road run over that radius.
+
+## 658. Water holds a tyre back (`tyres.md` §5.2 item 3) (2026-12-22)
+
+**Context.** Standing water took a tyre's grip and cost it nothing to run through.
+
+**Decision.** `kn_tyre::wet::drag` is NASA's law for a tyre in water or slush, `C_D ½ ρ V² b d` with `C_D` 0.75 on the
+tread's width by the water's depth (Horne, Joyner and Leland, TN D-552, 1960), and `GroundTyre` adds it to the row that
+carries the ground's own resistance. Past the hydroplaning speed the drag falls as the tyre rises on the water (TN
+D-2056); neither report gives the law, so it is held at the onset's. A wheel in water over its tread's few centimetres
+gets the same law up to any depth; the body above it is the wading machine's own drag.
+
+**Test.** At 15 m/s in 10 mm of water a 205/55R16's row holds 141.8 N, the law's.

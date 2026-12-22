@@ -11,7 +11,7 @@ use kn_tyre::patch::half_length;
 use kn_tyre::road::road_grip;
 use kn_tyre::size::Generated;
 use kn_tyre::thermal::Tread;
-use kn_tyre::wet::grip;
+use kn_tyre::wet::{drag, drainage, grip, hydroplaning_speed};
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
 
 use super::super::{ASPHALT_MODULUS, ASPHALT_POISSON, Around, Life, Plane, Road, RoadPoint, Soil, Tyre};
@@ -132,6 +132,16 @@ impl GroundTyre {
         world.external_row_force(self.resist).map(Newtons::new)
     }
 
+    /// The drag of what lies on the ground: the snow at `at`, its lanes laid along `right` ([`super::snow::drag`]), and
+    /// water `depth` deep at `speed` ([`kn_tyre::wet::drag`]).
+    fn cover(&self, ground: &Ground, (at, right): (DVec3, DVec3), (depth, speed): (Meters, f64)) -> f64 {
+        let width = self.tyre.size.tread;
+        let tread = self.tyre.life().map_or(&NEW_TREAD, Life::tread);
+        let onset = hydroplaning_speed(Pascals::new(self.tyre.pressure), depth, drainage(tread));
+        let water = drag(depth, width, MetersPerSecond::new(speed), onset).value();
+        super::snow::drag(ground, (at, right), width) + water
+    }
+
     /// Sets the rows for the coming step from what lies under the patch on `ground`. False where the wheel is gone or
     /// the world refused a row.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
@@ -229,7 +239,7 @@ impl GroundTyre {
         } else {
             (f64::INFINITY, 0.0)
         };
-        let resist = resist + super::snow::drag(ground, (ahead, right), tread);
+        let resist = resist + self.cover(ground, (ahead, right), (found.water_depth, v.dot(forward)));
         self.stood = onto.is_some().then_some(depth);
         self.found = Some(Found { sample: found, query, plane, datum, cap });
         // The compaction resists along the ground.

@@ -13,8 +13,19 @@
 //! 1.0 mm the tread's loss comes in, and it grows linearly with wear, 1.65 times the new tyre's at the 1.6 mm limit
 //! and on toward bald. The new tyre's loss, 0.339, is the one that makes a 1.6 mm tyre stop 1.5 times as far as an
 //! 8 mm one, ADAC's ~32 m against ~48 m from 80 km/h (§173).
+//!
+//! **Water's drag** (Horne, Joyner and Leland, *Studies of the Retardation Force Developed on an Aircraft Tire Rolling in
+//! Slush or Water*, NASA TN D-552, 1960): a tyre throws the water in its way aside, and pays for it by the square of its
+//! speed on the area it cuts, its width by the water's depth,
+//!
+//! ```text
+//! D = C_D ½ ρ V² b d_w                    C_D = 0.70 to 0.75
+//! ```
+//!
+//! Past hydroplaning it rises on the water and cuts less of it, and the drag falls off (TN D-2056); here it is held at
+//! what it was at the onset, as neither report gives the law it falls by.
 
-use kn_units::{Meters, MetersPerSecond, Pascals};
+use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
 
 use crate::thermal::Tread;
 
@@ -32,6 +43,12 @@ pub const WORN_LOSS: f64 = 1.65;
 
 /// The grip left well past the hydroplaning speed.
 pub const AQUAPLANE_GRIP: f64 = 0.10;
+
+/// The drag coefficient of a tyre in standing water.
+pub const WATER_DRAG: f64 = 0.75;
+
+/// Water's density, kg/m³.
+const WATER: f64 = 1_000.0;
 
 /// The least drainage a tread keeps: a bald tyre still sheds some water at its shoulders.
 const LEAST_DRAINAGE: f64 = 0.1;
@@ -87,6 +104,15 @@ pub fn wet_grip(tread: &Tread, water: Meters) -> f64 {
 #[must_use]
 pub fn grip(tread: &Tread, water: Meters, gauge: Pascals, speed: MetersPerSecond) -> f64 {
     wet_grip(tread, water) * aquaplane(speed, hydroplaning_speed(gauge, water, drainage(tread)))
+}
+
+/// The drag of water `water` deep on a tyre `width` wide rolling through it at `speed`, hydroplaning from `onset`.
+#[must_use]
+pub fn drag(water: Meters, width: Meters, speed: MetersPerSecond, onset: MetersPerSecond) -> Newtons {
+    let v = speed.value().abs().min(onset.value());
+    let area = water.value().max(0.0) * width.value().max(0.0);
+    let force = WATER_DRAG * 0.5 * WATER * v * v * area;
+    Newtons::new(if force.is_finite() { force } else { 0.0 })
 }
 
 #[cfg(test)]

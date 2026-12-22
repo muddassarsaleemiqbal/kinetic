@@ -2,7 +2,7 @@
 
 use kn_units::{Meters, MetersPerSecond, Pascals};
 
-use super::{aquaplane, drainage, grip, hydroplaning_speed, wet_grip};
+use super::{aquaplane, drag, drainage, grip, hydroplaning_speed, wet_grip};
 use crate::reference::simpson;
 use crate::thermal::Tread;
 
@@ -60,4 +60,17 @@ fn a_worn_tread_stops_half_as_far_again_in_the_wet() {
     let t = Tread::new(Meters::new(8e-3), 1.0);
     assert!(wet_grip(&t.worn(Meters::new(6.4e-3)), Meters::new(0.3e-3)) == 1.0);
     assert!((drainage(&t.worn(Meters::new(8e-3))) - 0.1).abs() < 1e-12);
+}
+
+/// 25 mm of water on a 0.2 m tread at 20 m/s: 0.75 × ½ × 1,000 × 400 × 0.005 = 750 N, and no more past the onset.
+#[test]
+fn water_drags_by_the_square_of_the_speed() {
+    let (water, width) = (Meters::new(0.025), Meters::new(0.2));
+    let at = |v: f64, onset: f64| drag(water, width, MetersPerSecond::new(v), MetersPerSecond::new(onset)).value();
+    assert!((at(20.0, f64::INFINITY) - 750.0).abs() < 1e-9 && (at(-10.0, 25.0) - 187.5).abs() < 1e-9);
+    assert!((at(40.0, 20.0) - 750.0).abs() < 1e-9);
+    assert_eq!(
+        drag(Meters::new(0.0), width, MetersPerSecond::new(20.0), MetersPerSecond::new(f64::INFINITY)).value(),
+        0.0
+    );
 }
