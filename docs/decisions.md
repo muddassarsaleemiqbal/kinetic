@@ -23690,3 +23690,16 @@ even while it slips, so a tractor whose drum slips shows it by pulling no harder
 
 **Test.** The 20 t crawler on bands at 20 kN, its drums locked on a 10° slope: at 0.5 it stands; at 0.1 it slides down at
 1.080 m/s², `g sin θ` less the 12.4 kN its two bands pass.
+
+## 652. Buffer heads rub (`rail.md` §5.1) (2026-12-22)
+
+**Context.** The two heads of a buffer pair pushed on one another and slid freely, so coupled coaches hunted, bounced and
+rolled each by itself; the design has their friction damp that.
+
+**Decision.** Each pair of heads has two rows across the buffers' line, on one friction circle of `μ` times the push of
+the step before (`coupler_rows/rub.rs`), at the middle of the two heads. `Buffers::friction` is the caller's: 0.15 greased,
+0.35 dry, the design's figures. Before they slide the heads give sideways as their plungers do lengthwise, a choice of
+this design with no source: it is stiff beside any suspension, so only the friction shows.
+
+**Test.** Two 20 t vehicles pressed together by 200 kN, one set rolling at 0.2 rad/s: the heads bring them to roll as one
+in the `ω I / 2 / (μ N 0.875 m)` of Coulomb's law, within 3 %, and they go on at half the speed.

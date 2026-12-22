@@ -251,8 +251,8 @@ Two mechanical families from [`docs/catalogue/rail.md`](../catalogue/rail.md) co
   - Buffer-head sliding friction (`μ_buf ≈ 0.15` greased, `0.35` dry) opposing relative vertical/lateral motion —
     physically damping yaw hunting between coupled coaches!
 - **As built** (`kn-couple-traction`, `coupler_rows::Buffered`, `decisions.md` §314): the hook and each buffer are a
-  compliant row along the hooks' line; each buffer is the draft gear's friction loop, one way; the heads' sliding
-  friction is still to come.
+  compliant row along the hooks' line; each buffer is the draft gear's friction loop, one way; the heads slide on a
+  friction circle across it (`decisions.md` §652).
 
 ### 5.2 AAR Type E / F automatic knuckle coupler and draft gear (AAR S-100 / M-211)
 

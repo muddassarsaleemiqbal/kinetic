@@ -24,6 +24,7 @@
 mod gear;
 mod hitch;
 mod link;
+mod rub;
 mod screw;
 #[cfg(test)]
 pub(crate) mod tests;

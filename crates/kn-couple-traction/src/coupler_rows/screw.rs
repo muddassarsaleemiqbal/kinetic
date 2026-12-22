@@ -1,6 +1,6 @@
 //! A screw coupling between twin side buffers (`rail.md` §5.1; EN 15551, EN 15566): the hook pulls only, past its
 //! slack, through its drawgear's spring, breaking at 1.25 times its proof load; each buffer pushes only, through its
-//! friction spring.
+//! friction spring, and its two heads rub where they slide over one another ([`super::rub`]).
 
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, JointError, World};
@@ -9,6 +9,7 @@ use kn_units::{Meters, Newtons, NewtonsPerMeter};
 
 use super::gear::{Gear, IDLE, Set, Ways};
 use super::link::{Hitch, Link};
+use super::rub::Rub;
 
 /// A screw coupling and its two pairs of buffers.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +20,8 @@ pub struct Buffered {
     pull: f64,
     broken: bool,
     buffers: [(Link, Gear); 2],
+    /// Each pair of heads' sliding.
+    rubs: [Rub; 2],
 }
 
 /// The buffers' rows, as the screw's.
@@ -29,6 +32,8 @@ pub struct Buffers {
     pub spring: Draft,
     /// The stiffness of each buffer's plunger and casing in series with it.
     pub plunger: NewtonsPerMeter,
+    /// The heads' friction on one another: about 0.15 greased and 0.35 dry (`rail.md` §5.1).
+    pub friction: f64,
 }
 
 impl Buffered {
@@ -40,15 +45,19 @@ impl Buffered {
     /// The world's refusal of a row, a body that is not in it, a plunger that is not stiff, or two hooks at one point.
     pub fn new(world: &mut World, hooks: [Hitch; 2], screw: Screw, buffers: &Buffers) -> Result<Self, JointError> {
         let k = buffers.plunger.value();
-        if k.is_nan() || k <= 0.0 || !k.is_finite() || screw.stiffness.value().is_nan() {
+        let rough = buffers.friction;
+        let bad = screw.stiffness.value().is_nan() || !rough.is_finite() || rough < 0.0;
+        if bad || !k.is_finite() || k <= 0.0 {
             return Err(JointError::BadExternalRow);
         }
         let e = line(world, hooks).ok_or(JointError::BadExternalRow)?;
         let hook = Link::new(world, hooks, e, IDLE)?;
         let gear = Gear::new(buffers.spring, 0.0, k, Ways::Buff);
         let [left, right] = buffers.heads;
+        let rub = |world: &mut World, heads| Rub::new(world, heads, e, (k, buffers.friction));
+        let rubs = [rub(world, left)?, rub(world, right)?];
         let buffers = [(Link::new(world, left, e, IDLE)?, gear), (Link::new(world, right, e, IDLE)?, gear)];
-        Ok(Self { hook, screw, pull: 0.0, broken: false, buffers })
+        Ok(Self { hook, screw, pull: 0.0, broken: false, buffers, rubs })
     }
 
     /// Sets the rows for the coming step along the hooks' line as it stands. False where a vehicle is gone or the world
@@ -72,9 +81,10 @@ impl Buffered {
         };
         let mut set = self.hook.set(world, &along.sides, kind);
         let h = world.settings().step.value();
-        for (link, gear) in &mut self.buffers {
+        for ((link, gear), rub) in self.buffers.iter_mut().zip(&mut self.rubs) {
             let Some(along) = link.along(world, e) else { return false };
             set &= link.set(world, &along.sides, gear.kind(along.x, along.rate, h));
+            set &= rub.prepare(world, link.points(world), e, gear.force());
         }
         set
     }
@@ -90,6 +100,9 @@ impl Buffered {
             if let Some(along) = link.along(world, e) {
                 gear.read(link.force(world), along.x, along.rate);
             }
+        }
+        for rub in &mut self.rubs {
+            rub.finish(world);
         }
     }
 

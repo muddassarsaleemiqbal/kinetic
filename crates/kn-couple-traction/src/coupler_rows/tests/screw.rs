@@ -1,5 +1,6 @@
 //! Two 20 t vehicles joined by a screw coupling between EN 15551 side buffers (`rail.md` §5.1): a buff impact on the
-//! buffers gives back their returned share, a snatch on the hook its spring's whole work, and a hard snatch breaks it.
+//! buffers gives back their returned share, a snatch on the hook its spring's whole work, a hard snatch breaks it, and a
+//! vehicle rolling beside the other is stopped by its buffers' heads.
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
@@ -17,6 +18,9 @@ const DRAW: f64 = 3.0e6;
 /// A buffer's plunger and casing: a steel section of 100 cm² over 2 m, `E A / L` with `E` 210 GPa.
 const PLUNGER: f64 = 210.0e9 * 0.01 / 2.0;
 
+/// Dry heads' friction (`rail.md` §5.1).
+const DRY: f64 = 0.35;
+
 /// A category A buffer: 105 mm to 1 MN from nothing, giving back 35 % (EN 15551; as `kn_rail`'s own test).
 fn spring() -> Draft {
     Draft { preload: Newtons::new(0.0), solid: Newtons::new(1.0e6), stroke: Meters::new(0.105), returned: 0.35 }
@@ -29,7 +33,7 @@ fn coupled(v: f64, step: f64) -> (World, [BodyId; 2], Buffered) {
     let hooks = [at(a, 5.5, 0.0), at(b, -5.5, 0.0)];
     let heads = [[at(a, 6.0, 0.875), at(b, -6.0, 0.875)], [at(a, 6.0, -0.875), at(b, -6.0, -0.875)]];
     let screw = Screw { slack: Meters::new(SLACK), stiffness: NewtonsPerMeter::new(DRAW), proof: Newtons::new(850e3) };
-    let buffers = Buffers { heads, spring: spring(), plunger: NewtonsPerMeter::new(PLUNGER) };
+    let buffers = Buffers { heads, spring: spring(), plunger: NewtonsPerMeter::new(PLUNGER), friction: DRY };
     let c = Buffered::new(&mut w, hooks, screw, &buffers).unwrap();
     (w, [a, b], c)
 }
@@ -147,4 +151,50 @@ fn a_hard_snatch_breaks_the_hook() {
             assert!(c.pull().value().abs() < 1e-9);
         }
     }
+}
+
+/// Pressed together by 200 kN, the second rolling on the line at 0.2 rad/s: the heads, 0.875 m to either side, slide on
+/// one another and turn the two with `μ N 0.875` each way until they roll as one, `ω I / 2 / (μ N 0.875)` later and half
+/// as fast, and hold there. Parted, they roll freely.
+#[test]
+fn buffer_heads_stop_a_vehicle_rolling_beside_the_other() {
+    const PRESS: f64 = 200.0e3;
+    const ROLL: f64 = 0.2;
+    let (mut w, [a, b], mut c) = coupled(0.0, 1.0 / 240.0);
+    let press = |w: &mut World, force: f64| {
+        for (body, x) in [(a, force), (b, -force)] {
+            let at = w.pose(body).unwrap().position;
+            w.apply_force(body, DVec3::X * x, at);
+        }
+    };
+    // Pressed on slowly, so that the friction springs close and stand.
+    for i in 0..1_200 {
+        press(&mut w, PRESS * (f64::from(i) / 900.0).min(1.0));
+        step_once(&mut w, &mut c);
+    }
+    let pushes = c.pushes().map(Newtons::value);
+    assert!((pushes[0] + pushes[1] - PRESS).abs() < 0.02 * PRESS, "{pushes:?}");
+    // Set rolling by a couple in one step.
+    let at = w.pose(b).unwrap().position;
+    for side in [1.0, -1.0] {
+        w.apply_force(b, DVec3::Y * (side * 0.5 * MASS * 10.0 * ROLL * 240.0), at + DVec3::NEG_Z * side);
+    }
+    press(&mut w, PRESS);
+    step_once(&mut w, &mut c);
+    let roll = |w: &World, body| w.velocity(body).unwrap().1.x;
+    let torque = DRY * PRESS * 0.875;
+    let stop = 0.5 * ROLL * MASS * 10.0 / torque;
+    let mut t = 0.0;
+    while roll(&w, b) - roll(&w, a) > 0.01 * ROLL && t < 10.0 * stop {
+        press(&mut w, PRESS);
+        step_once(&mut w, &mut c);
+        t += 1.0 / 240.0;
+    }
+    eprintln!("rolling as one after {t:.3} s against {stop:.3}");
+    assert!((t - stop).abs() < 0.03 * stop + 1.0 / 240.0, "{t} s against {stop}");
+    for _ in 0..240 {
+        press(&mut w, PRESS);
+        step_once(&mut w, &mut c);
+    }
+    assert!((roll(&w, a) - 0.5 * ROLL).abs() < 0.02 * ROLL && (roll(&w, b) - 0.5 * ROLL).abs() < 0.02 * ROLL);
 }
