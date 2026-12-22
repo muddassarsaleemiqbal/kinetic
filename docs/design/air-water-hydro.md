@@ -541,8 +541,8 @@ A rudder is an `AeroBody` in the water on its own body, its stock's torque the w
 ---
 
 **As built (decision §292, plan 1.23 part 7).** `kn-hydro`'s `waterjet` gives the jet's momentum thrust
-`ρ Q (Q / A_n − V_in)` from the pump's flow; the pump, its head and losses, the reversing bucket and the tunnel
-thrusters are not built yet.
+`ρ Q (Q / A_n − V_in)` from the pump's flow, with the reversing bucket. Its `pump` gives that flow, the shaft's torque and
+the suction it lacks (§628).
 
 ## 6. Flooding compartments and damaged stability
 
@@ -617,8 +617,8 @@ At **60 Hz** (every 4th physics step), the laws the network carries:
 > law (the low side taken no lower than the opening's centre) and a free weir over the sill, each integrated in
 > closed form over the step, so the flow stops where the levels meet. It is not yet a `kn-net-fluid` network: the
 > layers keep `airwater` from `networks`, and the network's orifice, regularised below 20 kPa, passes 66 % of the
-> square-root flow at a 1 m head. Joining the two is the coupling's. Trapped air, the drowned weir, slosh and the
-> capsize split are still to come.
+> square-root flow at a 1 m head. Joining the two is the coupling's. Trapped air is `kn_flood::air`, and the
+> water's mass and slosh ride the hull through `kn_couple_air_water::Hold` (§629); the drowned weir is still to come.
 >
 > **As built (plan 1.23, part 9, `decisions.md` §296).** `kn-flood::stability` floats a hull at a heel in heave and
 > trim on its own shell, held water as added weight at its sounded centre (the free surface once) and open

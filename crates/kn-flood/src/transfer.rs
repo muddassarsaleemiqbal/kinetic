@@ -32,6 +32,17 @@ pub struct Side {
     pub water: CubicMeters,
     /// The room it has left to take.
     pub space: CubicMeters,
+    /// The air shut in over it.
+    pub air: Pocket,
+}
+
+/// The air shut in over a side's water ([`crate::air`]): nothing where the side is open to the air above.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pocket {
+    /// Its pressure over the air's outside, as a head of the water.
+    pub head: Meters,
+    /// How much that head grows for each cubic metre of water that comes in, m/m³.
+    pub stiffness: f64,
 }
 
 impl Side {
@@ -39,7 +50,7 @@ impl Side {
     #[must_use]
     pub fn sea(level: Meters) -> Self {
         let unbounded = CubicMeters::new(f64::INFINITY);
-        Self { level, area: None, water: unbounded, space: unbounded }
+        Self { level, area: None, water: unbounded, space: unbounded, air: Pocket::default() }
     }
 
     fn inverse_area(&self) -> f64 {
@@ -54,6 +65,9 @@ const PHASES: usize = 4;
 /// `gravity`.
 #[must_use]
 pub fn transfer(placed: &Placed, (a, b): (Side, Side), dt: Seconds, gravity: MetersPerSecondSquared) -> CubicMeters {
+    if a.air != Pocket::default() || b.air != Pocket::default() {
+        return pressed(placed, (a, b), dt, gravity);
+    }
     let (high, low, sign) = if a.level.value() >= b.level.value() { (a, b, 1.0) } else { (b, a, -1.0) };
     let (inv_high, inv_low) = (high.inverse_area(), low.inverse_area());
     let g = gravity.value();
@@ -71,6 +85,21 @@ pub fn transfer(placed: &Placed, (a, b): (Side, Side), dt: Seconds, gravity: Met
             break;
         }
     }
+    let most = high.water.value().min(low.space.value());
+    CubicMeters::new(sign * moved.clamp(0.0, most.max(0.0)))
+}
+
+/// [`transfer`] where shut-in air presses on a side. Each side stands at the opening with its level, no lower than the
+/// opening's centre, and its air's head: water goes from the higher to the lower by the orifice law, over the share of
+/// the opening the water it leaves covers, and both the levels and the air's pressures close the gap as it goes.
+fn pressed(placed: &Placed, (a, b): (Side, Side), dt: Seconds, gravity: MetersPerSecondSquared) -> CubicMeters {
+    let stands = |s: &Side| s.level.value().max(placed.centre) + s.air.head.value();
+    let (high, low, sign) = if stands(&a) >= stands(&b) { (a, b, 1.0) } else { (b, a, -1.0) };
+    let covered = ((high.level.value() - placed.sill) / (placed.top - placed.sill).max(1e-9)).clamp(0.0, 1.0);
+    let k = placed.coefficient * placed.area * covered * det::sqrt(2.0 * gravity.value());
+    let closes = |s: &Side| s.air.stiffness + if s.level.value() > placed.centre { s.inverse_area() } else { 0.0 };
+    let rate = k * (closes(&high) + closes(&low));
+    let (moved, _) = orifice((stands(&high) - stands(&low), k, rate), f64::INFINITY, dt.value(), true);
     let most = high.water.value().min(low.space.value());
     CubicMeters::new(sign * moved.clamp(0.0, most.max(0.0)))
 }

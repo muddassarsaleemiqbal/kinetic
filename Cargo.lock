@@ -3650,6 +3650,7 @@ dependencies = [
  "kn-hydro",
  "kn-math",
  "kn-net-core",
+ "kn-net-dc",
  "kn-net-heat",
  "kn-physics",
  "kn-units",

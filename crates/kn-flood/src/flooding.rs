@@ -6,24 +6,48 @@
 //! unbounded. The design's 60 Hz rate (every fourth physics step) is the caller's.
 
 use kn_math::{DQuat, DVec3};
-use kn_units::{CubicMeters, Meters, MetersPerSecondSquared, Seconds};
+use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared, Pascals, Seconds};
 
+use crate::air::{Outside, pockets};
 use crate::opening::{Opening, Room};
 use crate::sounding::Compartment;
-use crate::transfer::{Side, transfer};
+use crate::transfer::{Pocket, Side, transfer};
 
 /// A hull's watertight compartments and the openings into and between them.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Flooding {
     compartments: Vec<Compartment>,
     openings: Vec<Opening>,
+    /// The water's density and the air's pressure on it, which only rooms that shut their air in feel.
+    #[serde(default = "sea_water")]
+    outside: (KilogramsPerCubicMeter, Pascals),
+}
+
+/// Sea water at 15 °C (ITTC 2011) under a standard atmosphere.
+const fn sea_water() -> (KilogramsPerCubicMeter, Pascals) {
+    (KilogramsPerCubicMeter::new(1025.0), Pascals::new(101_325.0))
 }
 
 impl Flooding {
     /// The hull's `compartments` and `openings`; an opening naming a compartment the hull lacks passes nothing.
     #[must_use]
     pub fn new(compartments: Vec<Compartment>, openings: Vec<Opening>) -> Self {
-        Self { compartments, openings }
+        Self { compartments, openings, outside: sea_water() }
+    }
+
+    /// The same in water of `density` under air at `atmosphere`, in place of the sea's at 15 °C and a standard
+    /// atmosphere.
+    #[must_use]
+    pub const fn within(mut self, density: KilogramsPerCubicMeter, atmosphere: Pascals) -> Self {
+        self.outside = (density, atmosphere);
+        self
+    }
+
+    /// Opens every room's hatches: its air is the atmosphere's from now on.
+    pub fn vent(&mut self) {
+        for compartment in &mut self.compartments {
+            compartment.air = None;
+        }
     }
 
     /// The compartments.
@@ -51,6 +75,14 @@ impl Flooding {
         moved
     }
 
+    /// Pours up to `volume` into compartment `room`, as much as it has space for; what went in.
+    pub fn pour(&mut self, room: usize, volume: CubicMeters) -> CubicMeters {
+        let Some(compartment) = self.compartments.get_mut(room) else { return CubicMeters::new(0.0) };
+        let moved = CubicMeters::new(volume.value().clamp(0.0, compartment.space().value()));
+        compartment.fill(moved);
+        moved
+    }
+
     /// All the water inside.
     #[must_use]
     pub fn water(&self) -> CubicMeters {
@@ -67,10 +99,14 @@ impl Flooding {
         gravity: MetersPerSecondSquared,
     ) -> Vec<CubicMeters> {
         let mut flows = Vec::with_capacity(self.openings.len());
+        let (density, atmosphere) = self.outside;
+        let outside = Outside::new(atmosphere, density, gravity, sea);
+        let pockets = pockets(&mut self.compartments, &self.openings, pose, &outside);
         let compartments = &mut self.compartments;
         for opening in &self.openings {
             let [first, second] = opening.between;
-            let sides = (side(compartments, first, pose, sea), side(compartments, second, pose, sea));
+            let sides =
+                (side((compartments, &pockets), first, pose, sea), side((compartments, &pockets), second, pose, sea));
             let moved = match sides {
                 (Some(a), Some(b)) if first != second => transfer(&opening.place(pose), (a, b), dt, gravity),
                 _ => CubicMeters::new(0.0),
@@ -84,7 +120,12 @@ impl Flooding {
 }
 
 /// One side of an opening at `pose`.
-fn side(compartments: &[Compartment], room: Room, pose: (DVec3, DQuat), sea: Meters) -> Option<Side> {
+fn side(
+    (compartments, pockets): (&[Compartment], &[Pocket]),
+    room: Room,
+    pose: (DVec3, DQuat),
+    sea: Meters,
+) -> Option<Side> {
     match room {
         Room::Sea => Some(Side::sea(sea)),
         Room::Compartment(i) => {
@@ -95,7 +136,8 @@ fn side(compartments: &[Compartment], room: Room, pose: (DVec3, DQuat), sea: Met
                 level: sounding.level,
                 area: Some(sounding.area),
                 water,
-                space: CubicMeters::new(compartment.capacity().value() - water.value()),
+                space: compartment.space(),
+                air: pockets.get(i).copied().unwrap_or_default(),
             })
         }
     }

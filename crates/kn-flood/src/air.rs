@@ -1,0 +1,153 @@
+//! Air shut in over a compartment's water (§6.2, item 2).
+//!
+//! A room with no vent keeps its air as the water comes in, and the air holds the water back: squeezed slowly it stays at
+//! the water's temperature, so its pressure times its volume does not change, and water stops coming in once the air
+//! presses as hard as the sea does at the hole (Ruponen, *Progressive Flooding of a Damaged Passenger Ship*, 2007). That
+//! is how a holed hull with its hatches battened floats on, and why opening one sinks it.
+//!
+//! - **Rooms share their air** through any opening whose top stands above the water on both sides, and share the
+//!   atmosphere's through one to the sea or to a vented room.
+//! - **Air bubbles out** of an opening that the water inside does not cover, once it presses harder than the water
+//!   outside at the opening's top. So a hole in a side lets water in and air out past each other until the water inside
+//!   covers it, and only then does the air left hold.
+
+use kn_math::{DQuat, DVec3};
+use kn_units::{Joules, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared, Pascals};
+
+use crate::opening::{Opening, Room};
+use crate::sounding::Compartment;
+use crate::transfer::Pocket;
+
+/// The pressures the rooms' air stands at.
+pub(crate) struct Outside {
+    /// The air's pressure on the sea.
+    pub atmosphere: Pascals,
+    /// The water's weight, N/m³.
+    pub weight: f64,
+    /// The sea's surface.
+    pub sea: f64,
+}
+
+impl Outside {
+    pub fn new(
+        atmosphere: Pascals,
+        density: KilogramsPerCubicMeter,
+        gravity: MetersPerSecondSquared,
+        sea: Meters,
+    ) -> Self {
+        Self { atmosphere, weight: (density.value() * gravity.value()).max(1e-9), sea: sea.value() }
+    }
+}
+
+/// Lets the rooms' air share, escape and settle through `openings` with the hull at `pose`, and gives each room's.
+pub(crate) fn pockets(
+    compartments: &mut [Compartment],
+    openings: &[Opening],
+    pose: (DVec3, DQuat),
+    outside: &Outside,
+) -> Vec<Pocket> {
+    if compartments.iter().all(|c| c.air.is_none()) {
+        return compartments.iter().map(|_| Pocket::default()).collect();
+    }
+    let atmosphere = outside.atmosphere.value();
+    let levels: Vec<f64> = compartments.iter().map(|c| c.sound(pose).level.value()).collect();
+    let vented: Vec<bool> = compartments.iter().map(|c| c.air.is_none()).collect();
+    let mut airs = groups(&levels, &vented, openings, pose, outside.sea);
+    for air in &mut airs {
+        let (mut held, mut volume) = (0.0, 0.0);
+        for room in air.rooms.iter().filter_map(|&r| compartments.get(r)) {
+            held += room.air.map_or(0.0, Joules::value);
+            volume += room.space().value();
+        }
+        air.volume = volume.max(1e-9);
+        air.pressure = if air.open { atmosphere } else { held / air.volume };
+    }
+    // What presses harder than the water over an opening its own room's water leaves bare bubbles out of it.
+    for opening in openings {
+        let top = opening.place(pose).top;
+        let [a, b] = opening.between;
+        for (from, to) in [(a, b), (b, a)] {
+            let Room::Compartment(i) = from else { continue };
+            let bare = levels.get(i).is_some_and(|&l| l < top);
+            let Some(mine) = airs.iter().position(|x| x.rooms.contains(&i)) else { continue };
+            let over = match to {
+                Room::Sea => Some((atmosphere, outside.sea)),
+                Room::Compartment(j) => {
+                    airs.iter().find(|x| x.rooms.contains(&j)).and_then(|x| Some((x.pressure, levels.get(j).copied()?)))
+                }
+            };
+            let (Some((pressure, level)), Some(air)) = (over, airs.get_mut(mine)) else { continue };
+            let most = pressure + outside.weight * (level - top).max(0.0);
+            if bare && !air.open && air.pressure > most {
+                air.pressure = most;
+            }
+        }
+    }
+    let mut out: Vec<Pocket> = compartments.iter().map(|_| Pocket::default()).collect();
+    for air in &airs {
+        for &r in &air.rooms {
+            let Some(room) = compartments.get_mut(r) else { continue };
+            if room.air.is_some() {
+                room.air = Some(Joules::new(air.pressure * room.space().value()));
+            }
+            if let Some(pocket) = out.get_mut(r).filter(|_| !air.open) {
+                *pocket = Pocket {
+                    head: Meters::new((air.pressure - atmosphere) / outside.weight),
+                    stiffness: air.pressure / (outside.weight * air.volume),
+                };
+            }
+        }
+    }
+    out
+}
+
+/// One body of air: the rooms that share it, and whether it is the atmosphere's.
+struct Shared {
+    rooms: Vec<usize>,
+    open: bool,
+    volume: f64,
+    pressure: f64,
+}
+
+/// The rooms whose air is one, by the openings that stand clear of the water on both sides.
+fn groups(levels: &[f64], vented: &[bool], openings: &[Opening], pose: (DVec3, DQuat), sea: f64) -> Vec<Shared> {
+    let mut airs: Vec<Shared> = vented
+        .iter()
+        .enumerate()
+        .map(|(i, &open)| Shared { rooms: vec![i], open, volume: 0.0, pressure: 0.0 })
+        .collect();
+    let level = |room: Room| match room {
+        Room::Sea => Some(sea),
+        Room::Compartment(i) => levels.get(i).copied(),
+    };
+    for opening in openings {
+        let [a, b] = opening.between;
+        let (Some(la), Some(lb)) = (level(a), level(b)) else { continue };
+        if opening.area.value() <= 0.0 || opening.place(pose).top <= la.max(lb) {
+            continue;
+        }
+        let of = |airs: &[Shared], room: Room| match room {
+            Room::Sea => None,
+            Room::Compartment(i) => airs.iter().position(|x| x.rooms.contains(&i)),
+        };
+        match (of(&airs, a), of(&airs, b)) {
+            (Some(i), Some(j)) if i != j => {
+                let taken = airs.swap_remove(i.max(j));
+                if let Some(kept) = airs.get_mut(i.min(j)) {
+                    kept.rooms.extend(taken.rooms);
+                    kept.open |= taken.open;
+                }
+            }
+            (Some(i), None) | (None, Some(i)) => {
+                if let Some(air) = airs.get_mut(i) {
+                    air.open = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    airs
+}
+
+#[cfg(test)]
+mod tests;

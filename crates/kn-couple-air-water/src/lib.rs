@@ -6,27 +6,36 @@
 //! - [`split`]: that split, a 6 × 6 symmetric eigendecomposition by Jacobi rotations.
 //! - [`rotor`]: a rotor on a body, stepped at its carrier's motion and loading its spinning leaf, and a freewheel
 //!   from an engine's shaft (plan 1.22).
+//! - [`swash`]: the rods from a pilot's hands to the swashplate, which the blades' own moments bend and overpower.
 //! - [`icing`]: the air's supercooled water grown as ice on wings and blades, its weight, and what the blades throw off.
 //! - [`hull`]: a hull's shell in the water, its hydrostatic pressure applied each step and the water it carries set
 //!   as added inertia (plan 1.23).
+//! - [`hold`]: the water in a hull's rooms, flooding, swinging and carried as the hull's payload.
+//! - [`bilge`]: a bilge pump on its boat's battery, its float switch, hose and outlet.
 //! - [`wading`]: an engine's intake on a wading machine, the water it breathes drawn into its cylinders and a locked
 //!   cylinder stopping its crank (plan 1.23).
 //! - [`cooling`]: a cooling path's air fed through its stacked radiator cores in the heat network.
 
+pub mod bilge;
 pub mod body;
 pub mod cooling;
+pub mod hold;
 pub mod hull;
 pub mod icing;
 pub mod rotor;
 pub mod split;
+pub mod swash;
 pub mod wading;
 pub mod wash;
 
+pub use bilge::BilgePump;
 pub use body::{AeroBody, Jet, Medium, Mounted};
 pub use cooling::CoolingPath;
+pub use hold::Hold;
 pub use hull::{HullBody, Swell};
 pub use icing::{Thrown, icing};
 pub use rotor::{Piece, RotorMount, Strike, freewheel};
 pub use split::Split;
+pub use swash::ControlRun;
 pub use wading::{EngineIntake, Lock};
 pub use wash::Wash;

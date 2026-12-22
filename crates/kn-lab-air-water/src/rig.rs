@@ -83,7 +83,8 @@ impl Rig {
             Self::Wakes(rig) => rig.act(),
             Self::Screw(rig) => rig.act(),
             Self::Jet(rig) => rig.act(),
-            Self::Barges(_) | Self::Ford(_) | Self::Scene(_) => {}
+            Self::Barges(rig) => rig.vent(),
+            Self::Ford(_) | Self::Scene(_) => {}
         }
     }
 

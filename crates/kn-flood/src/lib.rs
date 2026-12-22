@@ -7,6 +7,7 @@
 //!   its sill.
 //! - [`transfer`]: the exact pairwise square-root step, which moves water through one opening over a step and stops
 //!   at equal levels, with no reversal.
+//! - [`air`]: the air a room without a vent shuts in over its water, which holds the sea out and bubbles away.
 //! - [`flooding`]: a hull's compartments and openings stepped together against the sea.
 //! - [`hydrolock`]: water drawn in through an engine's air intake, and the cylinder it locks: the piston's stop and
 //!   the rod's load against Euler's.
@@ -20,6 +21,7 @@
 //! The crate is water geometry and flow alone: no bodies, no world, no Bevy (`airwater` group). Every law cites its
 //! published source in its module's doc comment; nothing is taken from any game.
 
+pub mod air;
 pub mod flooding;
 pub mod hydrolock;
 pub mod opening;
@@ -34,4 +36,4 @@ pub use opening::{Opening, Room};
 pub use slosh::{Motion, Slosh};
 pub use sounding::{Compartment, Moments, Sounding};
 pub use stability::{Floating, Ship, float, float_at};
-pub use transfer::Side;
+pub use transfer::{Pocket, Side};

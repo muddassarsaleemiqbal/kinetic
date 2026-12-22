@@ -1,20 +1,42 @@
 //! The jet boat (`air-water.md` §8.2, bench 4): the 10 m workboat of [`super::boat`] on its hull with its screw
 //! stopped and a waterjet through its transom ([`kn_hydro::waterjet`]), whose bucket drops over the nozzle to bring the
-//! boat up and back it away with the pump running all the while.
+//! boat up and back it away with the pump running all the while. An engine turns the pump
+//! ([`kn_hydro::waterjet::pump`]): opened up from rest it revs past what the still water feeds, and cavitates until the
+//! boat's way rams the pump full.
 
 use kn_hydro::waterjet::bucket_thrust;
+use kn_hydro::waterjet::pump::{Intake, Pump, Running};
 use kn_math::{DVec3, det};
 use kn_physics::World;
-use kn_units::{CubicMetersPerSecond, KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians, Seconds};
+use kn_units::{
+    CubicMetersPerSecond, KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, Radians, RadiansPerSecond, Seconds,
+};
 
 use super::boat::{Boat, Class, SEA};
 use super::crew::Scene;
 use super::fleet::{PER_FRAME, STEPS};
 use kn_couple_air_water::Swell;
 
-/// The nozzle's diameter, m, the pump's flow, m³/s, and the bucket's angle right down, rad (140°): the jet it turns
-/// clears the transom.
-const JET: (f64, f64, f64) = (0.25, 0.8, 2.443_460_95);
+/// The pump: 0.8 m³/s through a 0.25 m nozzle at 110 rad/s, whose 16.3 m/s jet and its losses ask for 13.8 m of head.
+const PUMP: Pump = Pump {
+    nozzle: Meters::new(0.25),
+    speed: RadiansPerSecond::new(110.0),
+    flow: CubicMetersPerSecond::new(0.8),
+    head: Meters::new(13.81),
+    efficiency: 0.88,
+    shut_off: 1.6,
+    suction: 4.0,
+    losses: (0.3, 0.02),
+};
+/// The bucket's angle right down, rad (140°): the jet it turns clears the transom.
+const DOWN: f64 = 2.443_460_95;
+/// The engine at the pump's shaft: its power, W, its most torque, N·m, the speed its governor holds, rad/s, the
+/// governor's droop, N·m per rad/s, and its flywheel and pump's inertia, kg·m².
+const ENGINE: (f64, f64, f64, f64, f64) = (260e3, 2_200.0, 135.0, 400.0, 6.0);
+/// The intake's mouth, fore and aft, m: it lies in the bottom, and a stern that lifts clears it over this height.
+const MOUTH: f64 = 0.3;
+/// Standard air pressure and sea water's vapour pressure at 15 °C, Pa.
+const PRESSURES: (Pascals, Pascals) = (Pascals::new(101_325.0), Pascals::new(1_671.0));
 /// How fast the bucket swings, rad/s: about two seconds over.
 const SWING: f64 = 1.2;
 
@@ -26,9 +48,12 @@ pub struct JetBoat {
     pub reversed: bool,
     bucket: f64,
     thrust: f64,
+    /// The pump's shaft speed, rad/s, and what the pump did last.
+    shaft: f64,
+    pump: Running,
 }
 
-/// What it shows: speed through the water, m/s, the jet's thrust, N, and the bucket's angle, rad.
+/// What it shows: speed through the water, m/s, the jet's thrust, N, the bucket's angle, rad, and the pump.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Underway {
     /// Speed ahead, m/s.
@@ -37,6 +62,10 @@ pub struct Underway {
     pub thrust: f64,
     /// The bucket's angle from clear of the jet, rad.
     pub bucket: f64,
+    /// The pump's shaft speed, rad/s.
+    pub shaft: f64,
+    /// What the pump does.
+    pub pump: Running,
 }
 
 impl Default for JetBoat {
@@ -54,7 +83,7 @@ impl JetBoat {
         if let Some(boat) = &mut boat {
             boat.shaft = 0.0;
         }
-        Self { scene, boat, reversed: false, bucket: 0.0, thrust: 0.0 }
+        Self { scene, boat, reversed: false, bucket: 0.0, thrust: 0.0, shaft: 0.0, pump: Running::default() }
     }
 
     /// Drops or lifts the bucket.
@@ -65,26 +94,32 @@ impl JetBoat {
     /// One 60 fps frame.
     pub fn frame(&mut self) {
         let Some(boat) = &mut self.boat else { return };
-        let (nozzle, flow, down) = JET;
         let dt = 1.0 / f64::from(STEPS);
         for _ in 0..PER_FRAME {
-            let aim = if self.reversed { down } else { 0.0 };
+            let aim = if self.reversed { DOWN } else { 0.0 };
             self.bucket += det::clamp(aim - self.bucket, -SWING * dt, SWING * dt);
             let world = self.scene.world_mut();
             let _ = boat.load(world, &|_| Meters::new(0.0), Swell::CALM, Seconds::new(dt));
             if let (Some(pose), Some((v, _))) = (world.pose(boat.body()), world.velocity(boat.body())) {
                 let ahead = pose.rotation * DVec3::X;
-                self.thrust = bucket_thrust(
-                    KilogramsPerCubicMeter::new(SEA),
-                    Meters::new(nozzle),
-                    CubicMetersPerSecond::new(flow),
-                    MetersPerSecond::new(v.dot(ahead)),
-                    Radians::new(self.bucket),
-                )
-                .value();
+                let way = MetersPerSecond::new(v.dot(ahead));
                 let size = boat.class.size();
-                // Just over the keel at the transom.
+                // Just over the keel at the transom, over calm water at y 0.
                 let stern = pose.position + pose.rotation * DVec3::new(-0.5 * size.x, 0.15 - 0.5 * size.y, 0.0);
+                let intake = Intake {
+                    density: KilogramsPerCubicMeter::new(SEA),
+                    pressures: PRESSURES,
+                    depth: Meters::new(-stern.y),
+                    wet: det::clamp(0.5 - stern.y / MOUTH, 0.0, 1.0),
+                    way,
+                };
+                self.pump = PUMP.run(RadiansPerSecond::new(self.shaft), &intake);
+                let (power, most, governed, droop, inertia) = ENGINE;
+                let pull = det::min(power / det::max(self.shaft, 1.0), most);
+                let engine = det::clamp(droop * (governed - self.shaft), 0.0, pull);
+                self.shaft = det::max(self.shaft + (engine - self.pump.torque.value()) * dt / inertia, 0.0);
+                let wet = KilogramsPerCubicMeter::new(SEA * intake.wet);
+                self.thrust = bucket_thrust(wet, PUMP.nozzle, self.pump.flow, way, Radians::new(self.bucket)).value();
                 world.apply_force(boat.body(), ahead * self.thrust, stern);
             }
             let _ = self.scene.step();
@@ -108,7 +143,13 @@ impl JetBoat {
     pub fn underway(&self) -> Option<Underway> {
         let body = self.boat.as_ref()?.body();
         let (pose, (v, _)) = (self.world().pose(body)?, self.world().velocity(body)?);
-        Some(Underway { speed: v.dot(pose.rotation * DVec3::X), thrust: self.thrust, bucket: self.bucket })
+        Some(Underway {
+            speed: v.dot(pose.rotation * DVec3::X),
+            thrust: self.thrust,
+            bucket: self.bucket,
+            shaft: self.shaft,
+            pump: self.pump,
+        })
     }
 }
 
@@ -116,20 +157,37 @@ impl JetBoat {
 mod tests {
     use super::JetBoat;
 
-    /// The bucket stops the running boat and backs it away, the pump never slowing.
+    /// Opened up from rest, the engine revs the pump past what the still water feeds and it cavitates; the boat's way
+    /// feeds it, and the bucket then stops the boat and backs it away with the pump never stopping.
     #[test]
-    fn the_bucket_stops_the_boat_and_backs_it_away() {
+    fn it_cavitates_from_rest_and_the_bucket_backs_it_away() {
         let mut jet = JetBoat::new();
-        for _ in 0..60 * 15 {
+        let mut starved = 0;
+        for frame in 0..60 * 20 {
             jet.frame();
+            let now = jet.underway().unwrap();
+            if now.pump.margin < 1.0 {
+                starved = frame;
+            }
+            if frame % 60 == 0 {
+                println!(
+                    "{:.1} m/s, {:.0} rad/s, {:.1} kN, margin {:.2}, {:.0} kW",
+                    now.speed,
+                    now.shaft,
+                    now.thrust / 1e3,
+                    now.pump.margin,
+                    now.shaft * now.pump.torque.value() / 1e3
+                );
+            }
         }
         let ahead = jet.underway().unwrap();
-        assert!(ahead.speed > 3.0 && ahead.thrust > 0.0, "{ahead:?}");
+        assert!((60..60 * 15).contains(&starved), "starved until frame {starved}");
+        assert!(ahead.speed > 5.0 && ahead.pump.margin > 1.0, "{ahead:?}");
         jet.act();
         for _ in 0..60 * 15 {
             jet.frame();
         }
         let astern = jet.underway().unwrap();
-        assert!(astern.speed < -1.0 && astern.thrust < 0.0, "{astern:?}");
+        assert!(astern.speed < -1.0 && astern.thrust < 0.0 && astern.shaft > 100.0, "{astern:?}");
     }
 }

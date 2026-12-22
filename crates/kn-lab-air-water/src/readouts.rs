@@ -132,6 +132,7 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
             "collective {collective:.1}, cyclic {cosine:.1} / {sine:.1}, blade flap {:.1} degrees",
             i.flap.to_degrees()
         )),
+        plain(format!("the hands hold {:.0} N on the collective, {:.0} N on the stick", i.hands[0], i.hands[1])),
         judged(format!("in its own wake {ring:.0} %{warning}"), r.ring <= 0.1),
     ];
     if blows > 0 || gone {
@@ -265,13 +266,20 @@ fn jet(rig: &JetBoat) -> (String, Vec<Line>) {
             plain(format!("bucket {:.0} degrees down", r.bucket.to_degrees())),
             plain(format!("jet {:.1} kN {}", r.thrust.abs() / 1e3, if r.thrust < 0.0 { "astern" } else { "ahead" })),
             plain(format!("speed {:.2} m/s {}", r.speed.abs(), if r.speed < 0.0 { "astern" } else { "ahead" })),
+            plain(format!(
+                "pump {:.0} rpm, {:.2} m3/s, {:.0} kW",
+                r.shaft * 60.0 / core::f64::consts::TAU,
+                r.pump.flow.value(),
+                r.shaft * r.pump.torque.value() / 1e3
+            )),
+            judged(format!("suction {:.0} % of what it needs", 100.0 * r.pump.margin.min(9.99)), r.pump.margin >= 1.0),
         ],
     )
 }
 
 /// Bench 4's barges.
 fn barges(rig: &Twins) -> (String, Vec<Line>) {
-    let names = ["undivided", "five rooms and a 60 m3/h pump"];
+    let names = ["undivided", "five rooms and a 60 m3/h pump", "undivided, cargo low, hatches shut"];
     let lines = rig.afloat().into_iter().zip(names).filter_map(|(a, name)| {
         let a = a?;
         let state = if a.over() { "CAPSIZED" } else { "afloat" };
@@ -282,7 +290,10 @@ fn barges(rig: &Twins) -> (String, Vec<Line>) {
     });
     let mut out = vec![plain(format!("{:.0} s since the hole, {HURRY:.0} times real time", rig.elapsed()))];
     out.extend(lines);
-    ("Bench 4, two 40 t barges with a 10 cm hole each".to_owned(), out)
+    if let Some((flow, charge)) = rig.barges.iter().flatten().find_map(kn_stress::air_water::Barge::bilge) {
+        out.push(plain(format!("bilge pump {:.1} L/s, battery {:.0} % charged", flow * 1e3, 100.0 * charge)));
+    }
+    ("Bench 4, three 40 t barges with a 10 cm hole in the bottom (Enter opens the shut one's hatches)".to_owned(), out)
 }
 
 /// Bench 5's lines.

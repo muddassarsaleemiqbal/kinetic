@@ -4,7 +4,9 @@
 //! Intake and nozzle losses fall on the pump's head, not here. A reversing bucket turns the jet by an angle `θ` behind
 //! the nozzle and keeps its speed, so the water leaves with `v_j cos θ` along the hull: `T = ṁ (v_j cos θ − V_in)`,
 //! no push past 90° but a pull, with the pump turning the same way throughout. A real bucket's jet loses a little
-//! speed on it, which is left out.
+//! speed on it, which is left out. [`pump`] gives the flow.
+
+pub mod pump;
 
 use kn_math::det;
 use kn_units::{CubicMetersPerSecond, KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Radians};

@@ -14,7 +14,7 @@ fn until(craft: &mut LightHelicopter, seconds: u32, done: impl Fn(&LightHelicopt
 
 /// Mast bumping (§4.4): ten seconds of cruise keep the blades clear of their teeter stops, and so does the first second
 /// of a push-over, though it unloads the rotor to nothing. The full cyclic that fights the roll then swings the unloaded
-/// disc onto the stops, and what they take from the blades, over 40 kN·m for a step, breaks the 10 kN·m mast: the rotor
+/// disc onto the stops, and what they take from the blades, over 30 kN·m for a step, breaks the 10 kN·m mast: the rotor
 /// leaves and the fuselage falls.
 #[test]
 fn a_push_over_bumps_the_mast_off() {
@@ -27,7 +27,7 @@ fn a_push_over_bumps_the_mast_off() {
     assert!(thrust.abs() < 0.1 * 620.0 * 9.81, "the rotor still carries {thrust} N");
     let after = until(&mut craft, 4, LightHelicopter::beheaded);
     let bump = craft.main.state.bump();
-    assert!(craft.beheaded() && bump > 40e3, "after {after} s, {bump} N m");
+    assert!(craft.beheaded() && bump > 30e3, "after {after} s, {bump} N m");
     let climb = craft.reading().unwrap().climb;
     let _ = until(&mut craft, 1, |_| false);
     let fell = climb - craft.reading().unwrap().climb;

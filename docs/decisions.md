@@ -23166,3 +23166,50 @@ Tested: 7 g/L burnt to 1 in 12.6 minutes on 0.9 kg of late fuel behind the 6.7 L
 burns; the crack; ash misread until it is washed.
 
 Left: no scene's machine carries an aftertreatment line yet; the late fuel is not yet taken from its tank.
+
+## 627. The blades' own moments come back down the pitch links (2026-12-22, `air-water-aero.md` §4.1, plan 1.22)
+
+- **What the links hold** (`kn_aero_rotor`'s `links.rs`): each blade's feathering equation, `I_θ (θ̈ + Ω² sin θ cos θ) − M`. The
+  centrifugal flattening loads the collective; under cyclic pitch the blade's own swing cancels it; the section's moment is
+  small until it stalls, when its centre of pressure runs back and the load climbs many times over. `M` has thin-airfoil
+  theory's pitch damping.
+- **On the controls by virtual work,** as the moments against the collective and the cyclic's two parts, so no linkage geometry
+  has to be made up: a hand that moves `s` for each radian carries the moment over `s`.
+- **`kn_couple_air_water::ControlRun`** is the run of rods: a spring as stiff as five cycles a turn of blade twist (an
+  estimate), pushed at its far end by the boost to its limit and then by the pilot to 14 CFR 27.397's limit forces. Past both
+  the swashplate is carried off by the load: servo transparency, found in a hard pull at 60 m/s and not put in.
+- **`I_θ`** is a thin plate's, `m c² / 12`, from the blade's flapping inertia. Real blades carry a nose weight, which lowers it.
+- The light helicopter has no boost, as its kind has none: its pilot holds 24 N on the lever in the hover. Its run gives a
+  little under the load, which softened the mast's blow in a push-over from 40 to 35 kN·m; the test asks for 30.
+- Not built: friction locks and trim springs, a tail rotor's pedals through the same run, and a failed boost on a bench.
+
+## 628. A waterjet has a pump, which starves (2026-12-22, `air-water-hydro.md` §5.3, plan 1.23)
+
+- `kn_hydro::waterjet::pump::Pump`: head by the affinity laws about a design point against the jet's own head and losses, less
+  the boat's ram; torque by an efficiency parabola; and cavitation by suction specific speed. Past what the suction feeds, the
+  flow is held at what it does feed and the shaft's load falls with it, so revving harder pushes less.
+- A sharp hold is a choice: a real pump's head falls over a few per cent of suction head. The design's form was the same.
+- An intake partly out of the water passes a lighter mixture. Losing its prime for good is not modelled.
+- The lab's jet boat now has an engine: opened up from rest it starves until its way feeds the pump.
+
+## 629. The water in a hull is carried by it, swings in it, and is held out by shut-in air (2026-12-22, `air-water-hydro.md` §6.2, plan 1.23)
+
+- **Shut-in air** (`kn_flood::air`): a room marked `sealed` keeps `p V`. Rooms share their air through openings clear of the
+  water, and air bubbles out of a hole the water inside does not cover. So a hull holed at its floor with its hatches shut stops
+  flooding at a few centimetres, one holed in its side fills to the hole, and opening a hatch sinks either. Rooms are vented
+  unless marked: every built hull so far keeps what it did.
+- **The step stays exact and pairwise:** the air's stiffness joins the free surfaces' in closing the head, so flow stops where
+  the pressures meet, with no chatter.
+- **`kn_couple_air_water::Hold`** replaces three copies of "weigh the water": the water is now the hull's payload, so it has mass as well as
+  weight, takes up momentum as it comes in, and its centre swings with the first sloshing mode along the hull and across it. The
+  mode's own acceleration pushing on the hull (a few per cent) is left out.
+- **A bilge pump on its battery** (`kn_couple_air_water::BilgePump`): a fuse, a float switch and a motor in an electric network
+  other loads may share, a centrifugal pump by the affinity laws on the motor's shaft, a hose, and an outlet that lets the
+  sea siphon back when it is drowned with no check valve. It took the place of a fixed 60 m³/h on the lab's divided barge,
+  whose pump now runs its 200 A·h down at 70 A.
+- **A flat battery** (`kn_net_dc::Battery`) no longer pushes its whole current at its last charge: a tenth of its resistance is
+  Shepherd's (1965) polarisation, which grows with the inverse of what is left. The pump slows in its last minute and stops.
+- **The holed barges** are three, holed alike in the bottom. Shut-in air alone does not save an undivided one: the little water
+  that comes in runs to one side and takes it over as surely, so the third also has its cargo stowed low. It lolls at 10.7°
+  (10° by hand) with 7 m³ aboard, and Enter opens its hatches. A hull with no list and a level sea is balanced on a knife edge, so each starts with a hundredth of a radian of
+  roll. The water's payload made the bench more symmetric than the forces it replaced, whose rounding had tipped it.

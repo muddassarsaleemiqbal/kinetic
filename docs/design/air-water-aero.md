@@ -288,8 +288,9 @@ No rotor thrust is ever faked from stick inputs (`docs/catalogue/aero.md`, plan 
   the shaft hinge's angle each step, and puts the wrench on the leaf at the hub's centre, its moment as a couple; the
   freewheel is one `OneWay` row on the engine's and the rotor's hinge rates. A hinged rotor's blades are not a
   gyroscope on the mast: the leaf is given `ω × N_b I_b Ω z` as the air's load, since the air swings the disc round
-  through the flapping (§491). The pitch links and the non-rotating ring
-  are still to come with the swashplate part.
+  through the flapping (§491). What the pitch
+  links hold comes back to the controls as moments (`kn_aero_rotor::Links`), and `ControlRun` gives and is overpowered under
+  them (§627); the ring is not a body, since nothing else would read it.
 
 ### 4.2 Blade Element Momentum Theory (BEMT)
 
@@ -440,7 +441,7 @@ air's, less each hinge's moment about its own axis.
 for a teetering beam), as a moment over the sub-interval (`State::bump`). The rig's mast is a `kn-structure` member on
 the shaft's hinge with its bearing 0.3 m under the hub, so the hub's moment and its side force both bend it. The light
 helicopter (stops at 10°) cruises clear of them; pushed over to no thrust and then given full cyclic it bumps with over
-40 kN·m and breaks its 10 kN·m mast.
+35 kN·m and breaks its 10 kN·m mast.
 
 ### 4.5 Vortex Ring State (VRS) and Autorotation
 

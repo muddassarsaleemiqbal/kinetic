@@ -29,7 +29,7 @@ use kn_units::{Meters, MetersPerSecondSquared, Radians, RadiansPerSecondSquared,
 pub const DAMPING: f64 = 0.1;
 
 /// A compartment's first sloshing mode across one horizontal direction.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Slosh {
     width: f64,
     depth: f64,

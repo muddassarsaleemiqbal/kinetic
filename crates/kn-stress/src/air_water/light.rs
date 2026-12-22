@@ -19,7 +19,7 @@ mod tests;
 
 use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_SLOPE, Rotor, Twist, tip_factor};
 use kn_aero_surface::{Section, Shape as AeroShape};
-use kn_couple_air_water::{AeroBody, Medium, RotorMount, Strike, Wash, freewheel};
+use kn_couple_air_water::{AeroBody, ControlRun, Medium, RotorMount, Strike, Wash, freewheel};
 use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{
     BodyDesc, BodyId, Drive, ExternalKind, JointDesc, JointId, JointMotion, MassProperties, Material, Pose, RowSide,
@@ -27,7 +27,7 @@ use kn_physics::{
 };
 use kn_units::{
     KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian,
-    NewtonMeters, NewtonMetersPerRadian, PascalSeconds, Radians,
+    NewtonMeters, NewtonMetersPerRadian, PascalSeconds, Radians, RadiansPerSecond,
 };
 
 pub use cloud::Cloud;
@@ -57,6 +57,9 @@ const MAIN: (DVec3, f64, f64) = (DVec3::new(0.0, 1.3, 0.0), 35.0, 35.0);
 const ENGINE: (DVec3, f64, f64) = (DVec3::new(0.0, 0.3, 0.0), 55.0, 0.6);
 /// The tail rotor's hub on the fuselage, its leaf's mass, kg, and its speed over the main rotor's (267 rad/s, AERO-11).
 const TAIL: (DVec3, f64, f64) = (DVec3::new(-4.4, 0.5, 0.0), 4.0, 267.0 / NOMINAL);
+/// How far the pilot's hand moves for each radian of pitch, m: 0.22 m of lever over 14° of collective, and 0.3 m of stick
+/// over 20° of cyclic.
+const HANDS: (Meters, Meters) = (Meters::new(0.9), Meters::new(0.86));
 /// The engine governor's droop, N·m per rad/s, the most torque the engine gives at the rotor's speed, N·m (92 kW), and
 /// the dead engine's drag, N·m per rad/s.
 const GOVERNOR: f64 = 1_000.0;
@@ -104,6 +107,8 @@ pub struct LightHelicopter {
     pub engine: JointId,
     /// Its pilot.
     pub pilot: Pilot,
+    /// The rods from the pilot's hands to the main rotor's swashplate, with no boost.
+    pub run: ControlRun,
     /// Loose boxes on the ground about it, in the air it moves.
     pub loose: Vec<AeroBody>,
     struck: Vec<Strike>,
@@ -246,7 +251,8 @@ impl LightHelicopter {
         let skin = AeroShape::cuboid(size, Meters::new(0.3));
         let (pilot, loose, wash) = (Pilot::holding(height, speed), Vec::new(), Wash::default());
         let struck = Vec::new();
-        Some(Self { world, main, tail, engine, pilot, loose, struck, flown: 0, wash, cloud: None, skin, medium })
+        let run = ControlRun::new(&main.rotor, RadiansPerSecond::new(NOMINAL), HANDS, &pilot.controls());
+        Some(Self { world, main, tail, engine, pilot, run, loose, struck, flown: 0, wash, cloud: None, skin, medium })
     }
 
     /// Stands a box of `size` weighing `mass`, kg, on the ground at `(x, z)`, loose in the wind.
@@ -302,6 +308,7 @@ impl LightHelicopter {
         let pose = self.world.pose(self.main.carrier)?;
         let motion = self.world.velocity(self.main.carrier)?;
         let (main, pedal) = self.pilot.fly(&now, pose, motion, self.world.settings().step.value());
+        let main = self.run.step(&main, &self.main.state.links(), self.world.settings().step);
         let engine = if !self.pilot.powered() {
             drive(0.0, DRAG)
         } else if GOVERNOR * (SET - now.engine) * NOMINAL > MOST {

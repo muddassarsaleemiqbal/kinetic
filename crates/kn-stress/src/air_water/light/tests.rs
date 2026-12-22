@@ -134,3 +134,21 @@ fn ice_costs_power_and_shakes_until_the_heaters_clear_it() {
     let left = craft.main.state.ice(&craft.main.rotor).value();
     assert!(left == 0.0 && (after / clean - 1.0).abs() < 0.03, "{left} kg left, {after} W of {clean} W");
 }
+
+/// With no boost, the pilot of a light helicopter holds the blades flat against their flattening: two blades of
+/// `3 · 35 / 3.85² = 7.1` kg, `I_θ = 7.1 · 0.18² / 12 = 0.0191` kg·m², at 55.5 rad/s and the hover's 9° or so of
+/// collective ask for `2 I_θ Ω² sin θ cos θ` = 19 N·m, 21 N in a hand that moves 0.9 m a radian.
+#[test]
+fn its_pilot_holds_the_blades_against_their_flattening() {
+    let mut craft = LightHelicopter::new(30.0, 0.0).unwrap();
+    let mut hand = 0.0;
+    for step in 0..20 * 240 {
+        craft.step().unwrap();
+        if step >= 15 * 240 {
+            hand += craft.run.hands()[0].value() / (5.0 * 240.0);
+        }
+    }
+    let pitch = craft.run.controls().collective.value();
+    println!("{hand:.1} N at {:.1} degrees, stick {:.1} N", pitch.to_degrees(), craft.run.hands()[1].value());
+    assert!((15.0..30.0).contains(&hand), "{hand} N at {pitch} rad");
+}

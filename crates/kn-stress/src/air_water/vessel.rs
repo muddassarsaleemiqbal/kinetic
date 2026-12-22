@@ -11,7 +11,7 @@
 use std::time::Instant;
 
 use kn_aero_surface::Shape as AeroShape;
-use kn_couple_air_water::{HullBody, Swell};
+use kn_couple_air_water::{Hold, HullBody, Swell};
 use kn_flood::{Compartment, Flooding, Opening, Room};
 use kn_hydro::{BSeries, Immersion};
 use kn_math::{DQuat, DVec3, det};
@@ -68,7 +68,7 @@ pub struct Ship {
     /// The hull's centre of mass in the box's frame at launch: the body's origin.
     centre: DVec3,
     hull: HullBody,
-    flooding: Flooding,
+    hold: Hold,
     aero: AeroShape,
     wreck: Option<Wreck>,
     heading: f64,
@@ -104,7 +104,7 @@ impl Ship {
             houses,
             centre,
             hull,
-            flooding: rooms(centre),
+            hold: Hold::new(rooms(centre)),
             aero: superstructure(house_centre - centre, house),
             wreck: None,
             heading,
@@ -122,7 +122,7 @@ impl Ship {
     /// The water in its compartments, m³.
     #[must_use]
     pub fn flooded(&self) -> f64 {
-        self.flooding.water().value()
+        self.hold.flooding.water().value()
     }
 
     /// The rigid groups its parts make now.
@@ -133,7 +133,7 @@ impl Ship {
 
     /// Opens the holes in the two bow compartments.
     pub fn hole(&mut self) {
-        for o in self.flooding.openings_mut() {
+        for o in self.hold.flooding.openings_mut() {
             *o = Opening::round(o.centre, Meters::new(HOLED.1), o.between);
         }
     }
@@ -204,15 +204,8 @@ impl Ship {
         let bow = pose.position + pose.rotation * (place - self.centre);
         let _ = push(world, self.body(), (thruster, command.abs().min(top)), (bow, side, 0.0), surface);
         blow(world, self.body(), &self.aero, wind);
-        let placed = (pose.position, pose.rotation);
-        let g = MetersPerSecondSquared::new(GRAVITY);
-        let _ = self.flooding.step(placed, surface(pose.position), dt, g);
-        for compartment in self.flooding.compartments() {
-            let water = compartment.water().value();
-            if water > 0.0 {
-                world.apply_force(self.body(), DVec3::Y * (-SEA * GRAVITY * water), compartment.sound(placed).centre);
-            }
-        }
+        let body = self.body();
+        let _ = self.hold.load(world, body, (density, surface(pose.position)), dt);
         if let Some(wreck) = &mut self.wreck
             && wreck.hull.load_in(world, density, surface, swell)
         {

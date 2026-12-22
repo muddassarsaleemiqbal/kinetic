@@ -1,19 +1,25 @@
 //! A box barge, 10 × 4 × 2 m with cargo on its deck, for the lab's benches (`air-water.md` §8.2): the tilt test that
-//! finds its metacentric height (bench 3), and a pair of them holed alike, one undivided and one with bulkheads and a
-//! bilge pump (bench 4).
+//! finds its metacentric height (bench 3), and three of them holed alike, one undivided, one with bulkheads and a
+//! bilge pump on its own battery, and one undivided with its cargo stowed low and its
+//! hatches shut on its air (bench 4).
 //!
-//! The barge rides on its shell's pressure ([`kn_couple_air_water::HullBody`]) and its rooms' water weighs on it where
-//! it lies ([`kn_flood::Flooding`]), so its stability and the free surface that takes it away both come from the
+//! The barge rides on its shell's pressure ([`kn_couple_air_water::HullBody`]) and it carries its rooms' water where
+//! it lies ([`kn_couple_air_water::Hold`]), so its stability and the free surface that takes it away both come from the
 //! geometry, and so does what stills its roll: the water its own bottom and sides push aside
 //! ([`HullBody::dragged`]).
 
-use kn_couple_air_water::HullBody;
+use kn_couple_air_water::bilge::{BilgePump, Place, Rating};
+use kn_couple_air_water::{Hold, HullBody};
 use kn_flood::{Compartment, Flooding, Opening, Room};
 use kn_hydro::HydroMesh;
 use kn_math::{DVec3, det};
+use kn_net_core::{Domain, Handle, Network, Node};
+use kn_net_dc::Battery;
 use kn_physics::{BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
-    CubicMeters, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared, Seconds,
+    Amps, Coulombs, CubicMeters, CubicMetersPerSecond, Henries, KilogramMetersSquared, Kilograms,
+    KilogramsPerCubicMeter, Meters, MetersPerSecondSquared, Ohms, Pascals, RadiansPerSecond, Seconds,
+    VoltSecondsPerRadian,
 };
 
 use super::boat::{GRAVITY, SEA};
@@ -29,10 +35,24 @@ pub use rammed::Rammed;
 pub const BARGE: DVec3 = DVec3::new(10.0, 2.0, 4.0);
 /// Its mass with its cargo, kg, and its centre of mass over the keel, m.
 const LADEN: (f64, f64) = (40_000.0, 1.65);
-/// The breach's diameter, m, and its centre over the keel, m, in the starboard side amidships of the end room.
-const BREACH: (f64, f64) = (0.1, 0.25);
-/// The bilge pump's flow, m³/s: 60 m³ an hour.
-const PUMP: f64 = 60.0 / 3_600.0;
+/// That centre with the cargo stowed low in the hold, m.
+const STOWED: f64 = 1.0;
+/// The breach's diameter, m, in the bottom amidships of the end room.
+const BREACH: f64 = 0.1;
+/// The bilge pump: 60 m³ an hour against 2.5 m of head, half a metre of it the hose's, off a 12 V motor taking 70 A.
+const PUMP: Rating = Rating {
+    speed: RadiansPerSecond::new(300.0),
+    flow: CubicMetersPerSecond::new(1.0 / 60.0),
+    head: Meters::new(2.5),
+    efficiency: 0.55,
+    hose: Meters::new(0.5),
+    motor: VoltSecondsPerRadian::new(0.036),
+    armature: (Ohms::new(0.02), Henries::new(1e-4)),
+    inertia: KilogramMetersSquared::new(1e-3),
+    fuse: Amps::new(120.0),
+};
+/// Its battery's charge, A·h, and internal resistance, Ω.
+const BATTERY: (f64, f64) = (200.0, 0.005);
 /// How much faster than real time the holed barges' water runs. A 10 cm hole takes half an hour to fill the undivided
 /// one; the hull, which rolls in seconds, follows either way.
 pub const HURRY: f64 = 20.0;
@@ -47,18 +67,53 @@ pub fn metacentric() -> f64 {
 }
 
 /// One barge.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Barge {
     hull: HullBody,
-    flooding: Flooding,
-    pumped: Option<usize>,
+    hold: Hold,
+    bilge: Option<Bilge>,
+    /// Its centre of mass over its keel, m.
+    centre: f64,
+}
+
+/// A bilge pump and its battery.
+struct Bilge {
+    net: Network<f64>,
+    battery: Handle<Battery>,
+    pump: BilgePump,
+}
+
+impl core::fmt::Debug for Bilge {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Bilge").field("pump", &self.pump).finish_non_exhaustive()
+    }
+}
+
+impl Bilge {
+    /// A pump in the first room, its hose out through the side just under the deck.
+    fn new(middle: f64, centre: f64) -> Self {
+        let mut net = Network::<f64>::default();
+        let supply = net.node(Domain::Electric);
+        let (charge, internal) = (Coulombs::from_amp_hours(BATTERY.0), Ohms::new(BATTERY.1));
+        let battery = net.add(Battery::lead_acid(supply, Node::REFERENCE, 6, internal, charge));
+        let place = Place {
+            room: 0,
+            sump: DVec3::new(middle, -centre, 0.0),
+            float: Meters::new(0.05),
+            outlet: DVec3::new(middle, BARGE.y - 0.2 - centre, -0.5 * BARGE.z),
+            check: true,
+        };
+        let pump = BilgePump::new(&mut net, supply, PUMP, place);
+        Self { net, battery, pump }
+    }
 }
 
 impl Barge {
     /// A barge floating upright at `at` on the sea, its hold split into `rooms`, with a breach into the first of them
-    /// when `breached` and a bilge pump there when `pumped`.
-    fn launch(world: &mut World, at: DVec3, rooms: u32, breached: bool, pumped: bool) -> Option<Self> {
-        let (mass, centre) = LADEN;
+    /// when `breached`, a bilge pump there when `kept` pumped, and its hatches shut on its air when sealed.
+    fn launch(world: &mut World, at: DVec3, rooms: u32, breached: bool, kept: Kept) -> Option<Self> {
+        let (mass, high) = LADEN;
+        let centre = if kept == Kept::Sealed { STOWED } else { high };
         let volume = CubicMeters::new(mass / SEA);
         let draft = volume.value() / (BARGE.x * BARGE.z);
         let (box_, offset) = (BARGE * BARGE, DVec3::Y * (0.5 * BARGE.y - centre));
@@ -71,7 +126,7 @@ impl Barge {
         };
         // The collider keeps to the shape's own centre at the centre of mass, so it is the box from the deck that
         // fits about it; nothing touches the barge here.
-        let fits = DVec3::new(BARGE.x, 2.0 * (BARGE.y - centre), BARGE.z);
+        let fits = DVec3::new(BARGE.x, 2.0 * (BARGE.y - centre).min(centre), BARGE.z);
         let place = Pose::at(at + DVec3::Y * (centre - draft));
         let desc = BodyDesc::dynamic(Shape::cuboid(fits), Material::STEEL, place).with_mass(properties);
         let body = world.add_body(&desc).ok()?;
@@ -81,12 +136,18 @@ impl Barge {
         let hold: Vec<Compartment> = compartments_at(BARGE, rooms, offset)
             .into_iter()
             .map(|s| Compartment::new(s, CubicMeters::new(0.0)))
+            .map(|room| if kept == Kept::Sealed { room.sealed(Pascals::new(101_325.0)) } else { room })
             .collect();
         let middle = -0.5 * BARGE.x + 0.5 * BARGE.x / f64::from(rooms.max(1));
-        let hole = DVec3::new(middle, BREACH.1 - centre, 0.5 * BARGE.z);
+        let hole = DVec3::new(middle, 0.5 * BREACH - centre, 0.0);
         let between = [Room::Sea, Room::Compartment(0)];
-        let openings = if breached { vec![Opening::round(hole, Meters::new(BREACH.0), between)] } else { Vec::new() };
-        Some(Self { hull, flooding: Flooding::new(hold, openings), pumped: pumped.then_some(0) })
+        let openings = if breached { vec![Opening::round(hole, Meters::new(BREACH), between)] } else { Vec::new() };
+        Some(Self {
+            hull,
+            hold: Hold::new(Flooding::new(hold, openings)),
+            bilge: (kept == Kept::Pumped).then(|| Bilge::new(middle, centre)),
+            centre,
+        })
     }
 
     /// Its body.
@@ -99,19 +160,28 @@ impl Barge {
     fn load(&mut self, world: &mut World, dt: f64) {
         let level = |_: DVec3| Meters::new(0.0);
         let _ = self.hull.load(world, KilogramsPerCubicMeter::new(SEA), &level);
-        let Some(pose) = world.pose(self.body()) else { return };
-        let placed = (pose.position, pose.rotation);
-        let gravity = MetersPerSecondSquared::new(GRAVITY);
-        let _ = self.flooding.step(placed, Meters::new(0.0), Seconds::new(dt), gravity);
-        if let Some(room) = self.pumped {
-            self.flooding.pump(room, CubicMeters::new(PUMP * dt));
-        }
-        for room in self.flooding.compartments() {
-            let water = room.water().value();
-            if water > 0.0 {
-                world.apply_force(self.hull.body, DVec3::Y * (-SEA * GRAVITY * water), room.sound(placed).centre);
+        let sea = (KilogramsPerCubicMeter::new(SEA), Meters::new(0.0));
+        if let (Some(Bilge { net, pump, .. }), Some(pose)) = (&mut self.bilge, world.pose(self.hull.body)) {
+            let placed = (pose.position, pose.rotation);
+            pump.ask(net, &self.hold.flooding, placed);
+            if net.step(Seconds::new(dt)).is_ok() {
+                let around = (sea.0, MetersPerSecondSquared::new(GRAVITY), sea.1);
+                pump.pump(net, &mut self.hold.flooding, placed, around, Seconds::new(dt));
             }
         }
+        let _ = self.hold.load(world, self.hull.body, sea, Seconds::new(dt));
+    }
+
+    /// Its bilge pump's flow, m³/s, and its battery's state of charge, 0 to 1, if it has one.
+    #[must_use]
+    pub fn bilge(&self) -> Option<(f64, f64)> {
+        let bilge = self.bilge.as_ref()?;
+        Some((bilge.pump.flow().value(), bilge.net.get(bilge.battery)?.state_of_charge()))
+    }
+
+    /// Opens its hatches.
+    pub fn vent(&mut self) {
+        self.hold.flooding.vent();
     }
 
     /// What it shows.
@@ -122,7 +192,7 @@ impl Barge {
         let across = pose.rotation * DVec3::Z;
         Some(Afloat {
             heel: det::atan2(-across.y, up.y),
-            water: self.flooding.water().value(),
+            water: self.hold.flooding.water().value(),
             displaced: self.hull.last().volume.value(),
         })
     }
@@ -131,9 +201,23 @@ impl Barge {
     #[must_use]
     pub fn parts(&self, world: &World) -> Vec<(DVec3, Pose)> {
         let Some(pose) = world.pose(self.body()) else { return Vec::new() };
-        let offset = DVec3::Y * (0.5 * BARGE.y - LADEN.1);
+        let offset = DVec3::Y * (0.5 * BARGE.y - self.centre);
         vec![(BARGE, pose.compose(&Pose::at(offset)))]
     }
+}
+
+/// The ripple's push on each holed barge's sides for one step, N.
+const NUDGE: f64 = 280e3;
+
+/// How a barge keeps the sea out, if it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kept {
+    /// It does not.
+    Open,
+    /// With a bilge pump.
+    Pumped,
+    /// With its cargo low and its hatches shut on its air.
+    Sealed,
 }
 
 /// How a barge floats.
@@ -180,7 +264,7 @@ impl Inclining {
     #[must_use]
     pub fn new() -> Self {
         let mut scene = Scene::new(None);
-        let barge = Barge::launch(scene.world_mut(), DVec3::ZERO, 1, false, false);
+        let barge = Barge::launch(scene.world_mut(), DVec3::ZERO, 1, false, Kept::Open);
         Self { scene, barge, shift: 0.0, aim: 0.0 }
     }
 
@@ -249,12 +333,12 @@ impl Inclining {
     }
 }
 
-/// The two barges holed alike, side by side: the first undivided, the second with four bulkheads and a pump in the
-/// holed room.
+/// The barges holed alike, side by side: the first undivided, the second with four bulkheads and a pump in the holed
+/// room, the third undivided like the first, but with its cargo stowed low and its hatches shut on its air.
 pub struct Twins {
     scene: Scene,
-    /// The undivided barge and the divided one.
-    pub barges: [Option<Barge>; 2],
+    /// The undivided barge, the divided one and the shut one.
+    pub barges: [Option<Barge>; 3],
     clock: u64,
 }
 
@@ -265,14 +349,24 @@ impl Default for Twins {
 }
 
 impl Twins {
-    /// Both afloat, just holed.
+    /// All afloat, just holed.
     #[must_use]
     pub fn new() -> Self {
         let mut scene = Scene::new(None);
         let world = scene.world_mut();
-        let undivided = Barge::launch(world, DVec3::Z * -5.0, 1, true, false);
-        let divided = Barge::launch(world, DVec3::Z * 5.0, 5, true, true);
-        Self { scene, barges: [undivided, divided], clock: 0 }
+        let undivided = Barge::launch(world, DVec3::Z * -7.0, 1, true, Kept::Open);
+        let divided = Barge::launch(world, DVec3::ZERO, 5, true, Kept::Pumped);
+        let shut = Barge::launch(world, DVec3::Z * 7.0, 1, true, Kept::Sealed);
+        let barges = [undivided, divided, shut];
+        // No barge lies dead still: a ripple's nudge, a hundredth of a radian of roll, for what is unstable to grow from.
+        let world = scene.world_mut();
+        for body in barges.iter().flatten().map(Barge::body) {
+            if let Some(at) = world.pose(body).map(|p| p.position) {
+                world.apply_force(body, DVec3::Y * NUDGE, at - DVec3::Z);
+                world.apply_force(body, DVec3::Y * -NUDGE, at + DVec3::Z);
+            }
+        }
+        Self { scene, barges, clock: 0 }
     }
 
     /// One 60 fps frame, the water running [`HURRY`] times as fast.
@@ -298,13 +392,20 @@ impl Twins {
         HURRY * f64::from(u32::try_from(self.clock).unwrap_or(u32::MAX)) / f64::from(STEPS)
     }
 
+    /// Opens the shut barge's hatches.
+    pub fn vent(&mut self) {
+        if let Some(shut) = self.barges.last_mut().and_then(Option::as_mut) {
+            shut.vent();
+        }
+    }
+
     /// How each floats.
     #[must_use]
-    pub fn afloat(&self) -> [Option<Afloat>; 2] {
+    pub fn afloat(&self) -> [Option<Afloat>; 3] {
         self.barges.each_ref().map(|b| b.as_ref()?.afloat(self.world()))
     }
 
-    /// Both hulls, to draw.
+    /// The hulls, to draw.
     #[must_use]
     pub fn parts(&self) -> Vec<(DVec3, Pose)> {
         self.barges.iter().flatten().flat_map(|b| b.parts(self.world())).collect()
@@ -371,15 +472,29 @@ mod tests {
         assert!(peak.abs() < 0.13 && peak != 0.0, "{peak}");
     }
 
-    /// Holed alike, the undivided barge's own water rolls it over; bulkheads and a pump keep the other up.
+    /// Holed alike, the undivided barge's own water rolls it over; bulkheads and a pump keep the second up. Shut-in air
+    /// stops the third filling, and with its cargo low it lolls on what came in, by hand about 10°, until its hatches open and
+    /// it goes on filling.
     #[test]
     fn the_undivided_barge_goes_over_and_the_divided_one_floats() {
         let mut twins = Twins::new();
         for _ in 0..60 * 40 {
             twins.frame();
         }
-        let [undivided, divided] = twins.afloat().map(Option::unwrap);
+        let [undivided, divided, shut] = twins.afloat().map(Option::unwrap);
+        println!("{undivided:?}\n{divided:?} {:?}\n{shut:?}", twins.barges[1].as_ref().unwrap().bilge());
         assert!(undivided.over(), "{undivided:?}");
         assert!(!divided.over() && divided.heel.abs() < 0.2 && divided.water < 10.0, "{divided:?}");
+        let lolls = shut.heel.abs().to_degrees();
+        assert!((3.0..20.0).contains(&lolls) && (6.0..9.0).contains(&shut.water), "{shut:?}");
+        let (flow, charge) = twins.barges[1].as_ref().unwrap().bilge().unwrap();
+        assert!(flow > 0.005 && charge < 0.95, "{flow} m³/s, {charge} left");
+        twins.vent();
+        for _ in 0..60 * 40 {
+            twins.frame();
+        }
+        let shut = twins.afloat()[2].unwrap();
+        println!("{shut:?}");
+        assert!(shut.water > 15.0, "{shut:?}");
     }
 }

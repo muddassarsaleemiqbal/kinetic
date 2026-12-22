@@ -7,7 +7,7 @@
 //! The boats are generic boxes, not built vehicles (R1): the scene times the water's models on the design's counts
 //! (128 triangles, 4–6 compartments, a screw each), not a particular boat.
 
-use kn_couple_air_water::{HullBody, Swell};
+use kn_couple_air_water::{Hold, HullBody, Swell};
 use kn_flood::{Compartment, Flooding, Opening, Room};
 use kn_hydro::{BSeries, Hull, HydroMesh, Immersion, Water};
 use kn_math::{DQuat, DVec3};
@@ -93,7 +93,7 @@ pub struct Boat {
     /// Its hull in the water.
     pub hull: HullBody,
     /// Its compartments and breach, for a boat taking on water.
-    pub flooding: Option<Flooding>,
+    pub hold: Option<Hold>,
     /// The other boats' wakes at its centre, read each 60 Hz frame: the rise and the water's velocity.
     pub felt: (f64, DVec3),
     /// Its shaft's speed, rad/s: its class's from the launch.
@@ -141,8 +141,8 @@ impl Boat {
             (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(GRAVITY)),
         )
         .keeled(PascalSeconds::new(VISCOSITY));
-        let flooding = breached.then(|| breach(class));
-        Ok(Self { class, hull, flooding, felt: (0.0, DVec3::ZERO), shaft: class.shaft(), thrust: 0.0 })
+        let hold = breached.then(|| Hold::new(breach(class)));
+        Ok(Self { class, hull, hold, felt: (0.0, DVec3::ZERO), shaft: class.shaft(), thrust: 0.0 })
     }
 
     /// Its body.
@@ -177,16 +177,8 @@ impl Boat {
         self.thrust = if depth > 0.0 { loads.thrust.value() } else { 0.0 };
         world.apply_force(self.body(), ahead * self.thrust, stern);
         let body = self.body();
-        if let Some(flooding) = &mut self.flooding {
-            let placed = (pose.position, pose.rotation);
-            let _ = flooding.step(placed, surface(pose.position), dt, MetersPerSecondSquared::new(GRAVITY));
-            for compartment in flooding.compartments() {
-                let water = compartment.water().value();
-                if water > 0.0 {
-                    let centre = compartment.sound(placed).centre;
-                    world.apply_force(body, DVec3::Y * (-SEA * GRAVITY * water), centre);
-                }
-            }
+        if let Some(hold) = &mut self.hold {
+            let _ = hold.load(world, body, (density, surface(pose.position)), dt);
         }
         true
     }
@@ -200,7 +192,7 @@ impl Boat {
     /// The water in its compartments, m³.
     #[must_use]
     pub fn flooded(&self) -> f64 {
-        self.flooding.as_ref().map_or(0.0, |f| f.water().value())
+        self.hold.as_ref().map_or(0.0, |h| h.flooding.water().value())
     }
 }
 

@@ -1,5 +1,7 @@
 //! One blade's air loads in hub axes, summed over its elements.
 
+use core::f64::consts::FRAC_PI_8;
+
 use kn_aero_surface::{Ice, Section};
 use kn_math::{DVec3, det};
 use kn_units::Radians;
@@ -35,6 +37,8 @@ pub(super) struct Loads {
     pub moment: DVec3,
     /// The moment about the flap hinge's axis `a = −e_T`.
     pub hinge: f64,
+    /// The moment its pitch link holds it with, toward more pitch ([`super::links`]).
+    pub link: f64,
     /// The thrust (along the shaft) and its first moments `Σ dT r sin ψ_w`, `Σ dT r cos ψ_w` in wind axes, N.
     pub thrust: f64,
     pub sine: f64,
@@ -56,6 +60,11 @@ impl Air<'_> {
         let pitch = c.collective.value() + c.cosine.value() * cos_psi + c.sine.value() * sin_psi
             - self.rotor.pitch_flap * (beta - self.rotor.precone.value());
         let (sin_wind, cos_wind) = det::sin_cos(psi - self.wind);
+        // The blade's turning about its own length: the swashplate's, and the hub's and shaft's along it.
+        let turning = self.spin * (c.sine.value() * cos_psi - c.cosine.value() * sin_psi)
+            - self.rotor.pitch_flap * rate
+            + (self.rate + DVec3::Z * self.spin).dot(along);
+        let cyclic = c.cosine.value() * cos_psi + c.sine.value() * sin_psi;
         let mut loads = Loads::default();
         if left <= blade.root {
             return loads;
@@ -66,6 +75,7 @@ impl Air<'_> {
         let lifting = span(GAUSS_8, blade.root, tip).zip(sections).map(|((r, w), s)| (r, w, s, true));
         let dragging = span(&GAUSS_2, tip, left).map(|(r, w)| (r, w, outer, false));
         let radius = blade.radius.value();
+        let (mut flattening, mut twist) = (0.0, 0.0);
         for (r, weight, section, lifts) in lifting.chain(dragging) {
             let at = along * (r * radius);
             let induced = self.inflow.at(r, psi - self.wind) * self.scale;
@@ -75,6 +85,8 @@ impl Air<'_> {
                 - (DVec3::Z * self.spin).cross(at)
                 - normal * (r * radius * rate);
             let (ut, up) = (-air.dot(tangent), -air.dot(normal));
+            let (sin_theta, cos_theta) = det::sin_cos(blade.pitch(Radians::new(pitch), r));
+            flattening += weight * sin_theta * cos_theta;
             let speed2 = ut * ut + up * up;
             if speed2 < 1.0e-12 {
                 continue;
@@ -83,6 +95,8 @@ impl Air<'_> {
             let alpha = blade.pitch(Radians::new(pitch), r) - det::atan2(up, ut);
             let coefficients = section.coefficients(Radians::new(alpha), speed / self.sound);
             let q = 0.5 * self.density * speed * blade.chord.value() * radius * weight;
+            let damping = FRAC_PI_8 * blade.chord.value() * turning / speed;
+            twist += q * speed * blade.chord.value() * (coefficients.moment - damping);
             let lift = if lifts { coefficients.lift } else { 0.0 };
             let force =
                 (normal * ut - tangent * up) * (q * lift) - (tangent * ut + normal * up) * (q * coefficients.drag);
@@ -95,6 +109,9 @@ impl Air<'_> {
             loads.sine += thrust * r * sin_wind;
             loads.cosine += thrust * r * cos_wind;
         }
+        // The cut-out's share of the plate turns at the lifting part's mean pitch.
+        let mean = flattening / (left - blade.root);
+        loads.link = self.rotor.feathering().value() * left * self.spin * self.spin * (mean - cyclic) - twist;
         loads
     }
 }

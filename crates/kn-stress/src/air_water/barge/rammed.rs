@@ -55,7 +55,7 @@ impl Rammed {
     pub fn new(rooms: u32, speed: f64) -> Option<Self> {
         let mut scene = Scene::new(None);
         let world = scene.world_mut();
-        let mut barge = Barge::launch(world, DVec3::ZERO, rooms, false, false)?;
+        let mut barge = Barge::launch(world, DVec3::ZERO, rooms, false, super::Kept::Open)?;
         let hull = world.pose(barge.body())?;
         let keel = |up: f64, out: f64| hull.transform_point(DVec3::new(0.0, up - LADEN.1, 0.5 * BARGE.z + out));
         let strake = weigh(Shape::cuboid(STRAKE), PLATED, Pose::at(keel(MIDDLE, 0.5 * STRAKE.z)), DVec3::ZERO);
@@ -67,7 +67,7 @@ impl Rammed {
         // The middle room, the one it strikes.
         let room = usize::try_from(rooms / 2).ok()?;
         let whole = Opening::round(DVec3::ZERO, Meters::new(0.0), [Room::Sea, Room::Compartment(room)]);
-        barge.flooding = Flooding::new(barge.flooding.compartments().to_vec(), vec![whole]);
+        barge.hold.flooding = Flooding::new(barge.hold.flooding.compartments().to_vec(), vec![whole]);
         let breaches = Breaches { hull: barge.body(), ways: vec![(0, Way::Sheet(0))] };
         let turned = DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2);
         let start = Pose::new(keel(STRIKES, STRAKE.z + BULB + LONG + 0.02), turned);
@@ -87,7 +87,7 @@ impl Rammed {
             {
                 world.remove_body(ram);
             }
-            self.breaches.read(world, &self.side, &[], &mut self.barge.flooding);
+            self.breaches.read(world, &self.side, &[], &mut self.barge.hold.flooding);
             self.barge.load(world, 1.0 / f64::from(STEPS));
             self.before.read(world);
             let _ = self.scene.step();

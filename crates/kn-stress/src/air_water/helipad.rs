@@ -76,6 +76,8 @@ pub struct Instruments {
     pub flap: f64,
     /// The swashplate: collective, and its tilt fore-and-aft and sideways, rad.
     pub swashplate: [f64; 3],
+    /// What the pilot's hands hold against the blades: up on the collective lever, and on the stick, N.
+    pub hands: [f64; 2],
     /// What the pilot is doing.
     pub phase: Phase,
     /// How many blows its blades have struck, and whether its mast has broken.
@@ -149,13 +151,14 @@ impl Helipad {
     pub fn instruments(&self) -> Option<Instruments> {
         let craft = self.craft.as_ref()?;
         let state = &craft.main.state;
-        let set = craft.pilot.controls();
+        let set = craft.run.controls();
         Some(Instruments {
             reading: craft.reading()?,
             thrust: craft.main.last().force.z,
             inflow: state.inflow.states[0] * state.scale(),
             flap: state.flap(&craft.main.rotor, 0),
             swashplate: [set.collective.value(), set.sine.value(), set.cosine.value()],
+            hands: craft.run.hands().map(kn_units::Newtons::value),
             phase: craft.pilot.phase(),
             damage: (craft.struck().len(), craft.beheaded()),
             ice: craft.cloud.as_ref().map(|cloud| {
@@ -211,7 +214,7 @@ impl Helipad {
             }
         }
         if let Some(carrier) = craft.world.pose(craft.main.carrier) {
-            let set = craft.pilot.controls();
+            let set = craft.run.controls();
             // A blade's pitch is the ring's height at its azimuth over a 0.1 m arm: up at ψ = 90° for the sine.
             let normal = DVec3::new(-set.cosine.value(), -set.sine.value(), 1.0).normalize();
             let tilt = DQuat::from_rotation_arc(DVec3::Z, normal);

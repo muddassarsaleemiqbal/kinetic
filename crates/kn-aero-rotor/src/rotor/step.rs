@@ -75,6 +75,7 @@ impl State {
         let unbalance = self.unbalance(rotor, spin, self.azimuth.value(), dt.value());
         let mut total = Wrench::default();
         self.bump = 0.0;
+        self.links = [0.0; 3];
         let mut done = 0.0;
         while done < pieces - 0.5 {
             let wrench = self.piece(rotor, motion, controls, &flapping, h);
@@ -83,6 +84,7 @@ impl State {
             done += 1.0;
         }
         self.bump /= pieces;
+        self.links = self.links.map(|l| l / pieces);
         self.azimuth = kn_units::Radians::new(self.azimuth.value().rem_euclid(TAU));
         let (force, moment) = self.rough(rotor, motion, total.force.z, dt.value());
         total.force += force + unbalance;
@@ -139,9 +141,11 @@ impl State {
         let spring = rotor.spring.value();
         let lefts = &self.left;
         let left = |b: usize| lefts.get(b).copied().unwrap_or(1.0);
+        let mut held = DVec3::ZERO;
         // `flap` is a hinged blade's angle from its spring's rest: the hinge passes on the spring's moment alone.
         let mut add = |loads: &Loads, psi: f64, flap: Option<f64>| {
             let axis = DVec3::new(det::sin(psi), -det::cos(psi), 0.0);
+            held += DVec3::new(1.0, -axis.y, axis.x) * loads.link;
             sum.force += loads.force;
             sum.moment += loads.moment;
             if let Some(angle) = flap {
@@ -207,6 +211,7 @@ impl State {
         if self.is_broken() {
             sum.force += self.imbalance(rotor, flapping.spin, mid, spacing);
         }
+        self.links = (DVec3::from_array(self.links) + held).to_array();
         self.advance_inflow(rotor, motion, &sum, inflow.states[0], h);
         self.azimuth = kn_units::Radians::new(self.azimuth.value() + flapping.spin * h);
         Wrench { force: sum.force, moment: sum.moment }

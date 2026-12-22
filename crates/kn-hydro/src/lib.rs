@@ -14,7 +14,7 @@
 //! - [`slam`]: Wagner's slamming pressure on each panel as it strikes the water.
 //! - [`strip`]: the hull's infinite-frequency added mass by strip theory, from Lewis forms fitted to its own sections.
 //! - [`wake`]: a moving hull's Kelvin wake as a ring buffer of wave packets, felt by every other hull.
-//! - [`waterjet`]: a waterjet's momentum thrust.
+//! - [`waterjet`]: a waterjet's momentum thrust, and its pump's flow, torque and cavitation.
 //!
 //! The crate is the water's forces alone: no bodies, no world (`airwater` group). A caller gives the shell's pose and
 //! the water's surface height and density, and gets forces and moments back.

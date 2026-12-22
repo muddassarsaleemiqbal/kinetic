@@ -19,7 +19,7 @@
 use kn_hydro::HydroMesh;
 use kn_hydro::wet::clip;
 use kn_math::{DQuat, DVec3};
-use kn_units::{CubicMeters, Meters, MetersToFourth, SquareMeters};
+use kn_units::{CubicMeters, Joules, Meters, MetersToFourth, Pascals, SquareMeters};
 
 /// The free surface's second moments about its own centroid, in world `x` and `z`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -134,6 +134,10 @@ pub struct Compartment {
     shell: HydroMesh,
     water: CubicMeters,
     capacity: CubicMeters,
+    /// The air shut in over the water: its pressure times its volume, which stays the same at one temperature. None in a
+    /// room open to the air above.
+    #[serde(default)]
+    pub(crate) air: Option<Joules>,
 }
 
 /// How many halvings the level's bisection takes at most: `2⁻⁶⁰` of the compartment's height is below `f64`'s
@@ -145,7 +149,20 @@ impl Compartment {
     #[must_use]
     pub fn new(shell: HydroMesh, water: CubicMeters) -> Self {
         let capacity = shell.volume();
-        Self { shell, water: CubicMeters::new(water.value().clamp(0.0, capacity.value())), capacity }
+        Self { shell, water: CubicMeters::new(water.value().clamp(0.0, capacity.value())), capacity, air: None }
+    }
+
+    /// The compartment with its hatches shut and no vent, full of air at `pressure` over its water ([`crate::air`]).
+    #[must_use]
+    pub fn sealed(mut self, pressure: Pascals) -> Self {
+        self.air = Some(Joules::new(pressure.value() * self.space().value()));
+        self
+    }
+
+    /// The room its water leaves.
+    #[must_use]
+    pub fn space(&self) -> CubicMeters {
+        CubicMeters::new(self.capacity.value() - self.water.value())
     }
 
     /// Its shell, body axes.
