@@ -29,6 +29,10 @@ pub(crate) fn convex(shape: &Shape) -> (PPose, SharedShape) {
             let h = half_length.value();
             straight(SharedShape::capsule(DVec3::new(-h, 0.0, 0.0), DVec3::new(h, 0.0, 0.0), radius.value()))
         }
+        Shape::RoundBox { radius, .. } => {
+            let core = shape.core();
+            straight(SharedShape::round_cuboid(core.x, core.y, core.z, radius.value()))
+        }
         Shape::Cylinder { half_length, radius } => {
             // parry's cylinder stands along y; turned a quarter about z it lies along x.
             let turn = kn_math::DQuat::from_rotation_z(-core::f64::consts::FRAC_PI_2);

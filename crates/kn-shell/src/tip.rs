@@ -79,7 +79,7 @@ impl Pointer<'_, '_> {
 #[must_use]
 pub fn hit_shape((origin, dir): (DVec3, DVec3), shape: Shape, at: DVec3, rotation: DQuat) -> Option<f64> {
     let half = match shape {
-        Shape::Box { half_extents } => half_extents,
+        Shape::Box { half_extents } | Shape::RoundBox { half_extents, .. } => half_extents,
         Shape::Sphere { radius } => return hit_sphere((origin, dir), at, radius.value()),
         Shape::Capsule { half_length, radius } => {
             let r = radius.value();

@@ -88,7 +88,9 @@ fn body(site: &Site, b: BodyId, shape: Shape) -> Option<String> {
     let world = &site.world;
     let mass = shape.volume().value() * world.material(b)?.density.value();
     let size = match shape {
-        Shape::Box { half_extents: h } => format!("{:.2} x {:.2} x {:.2} m", 2.0 * h.x, 2.0 * h.y, 2.0 * h.z),
+        Shape::Box { half_extents: h } | Shape::RoundBox { half_extents: h, .. } => {
+            format!("{:.2} x {:.2} x {:.2} m", 2.0 * h.x, 2.0 * h.y, 2.0 * h.z)
+        }
         Shape::Sphere { radius } => format!("a ball {:.2} m across", 2.0 * radius.value()),
         Shape::Capsule { half_length, radius } | Shape::Cylinder { half_length, radius } => {
             format!("{:.2} m across, {:.2} m long", 2.0 * radius.value(), 2.0 * half_length.value())

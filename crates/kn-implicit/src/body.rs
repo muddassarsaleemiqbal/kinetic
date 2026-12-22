@@ -20,6 +20,7 @@ pub(crate) struct Piece {
 pub(crate) fn shape_radius(shape: Shape) -> f64 {
     match shape {
         Shape::Box { half_extents } => half_extents.length(),
+        Shape::RoundBox { radius, .. } => shape.core().length() + radius.value(),
         Shape::Sphere { radius } => radius.value(),
         Shape::Capsule { half_length, radius } => half_length.value() + radius.value(),
         Shape::Cylinder { half_length, radius } => kn_math::det::hypot(half_length.value(), radius.value()),
@@ -290,7 +291,7 @@ fn local_aabb(pieces: &[Piece]) -> (DVec3, DVec3) {
     for p in pieces {
         let r = DMat3::from_quat(p.rot);
         let h = match p.shape {
-            Shape::Box { half_extents } => half_extents,
+            Shape::Box { half_extents } | Shape::RoundBox { half_extents, .. } => half_extents,
             Shape::Sphere { radius } => DVec3::splat(radius.value()),
             Shape::Capsule { half_length, radius } => {
                 DVec3::new(half_length.value() + radius.value(), radius.value(), radius.value())

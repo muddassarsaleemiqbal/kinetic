@@ -14,6 +14,8 @@ pub(crate) struct Readouts {
     pub(crate) breakers: Vec<JointId>,
     /// Each boom being loaded to failure.
     pub(crate) feeders: Vec<Feeder>,
+    /// The tables whose legs can break.
+    pub(crate) tables: Vec<super::Table>,
     /// Each gear train.
     pub(crate) trains: Vec<Train>,
 }

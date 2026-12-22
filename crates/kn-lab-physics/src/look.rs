@@ -1,7 +1,7 @@
 //! How a body is drawn: a mesh made from the very shape the solver collides and weighs, coloured by its material.
 
 use bevy::prelude::*;
-use kn_physics::{BodyId, Material, Shape};
+use kn_physics::{BodyId, Material, Pose, Shape};
 
 use super::gears::GearSpec;
 use kn_shell::draw::{f32_of, shape_mesh as plain};
@@ -24,8 +24,10 @@ pub(super) enum Look {
 pub(super) struct Visual {
     /// The body.
     pub(super) body: BodyId,
-    /// Its shape.
+    /// Its shape, or one of its parts'.
     pub(super) shape: Shape,
+    /// Where that sits in the body.
+    pub(super) at: Pose,
     /// Its material, for its colour.
     pub(super) material: Material,
     /// How it is drawn.

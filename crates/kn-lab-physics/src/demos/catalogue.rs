@@ -3,7 +3,7 @@
 use bevy::prelude::KeyCode;
 use kn_math::DVec3;
 
-use super::{failure, loose, structures, train};
+use super::{failure, loose, structures, tables, train};
 use crate::sim::Lab;
 
 /// A demo in the spawn menu.
@@ -19,6 +19,7 @@ pub(crate) enum Demo {
     Boom,
     Break,
     Failure,
+    Tables,
     Gears,
     Thousand,
     TenThousand,
@@ -26,7 +27,7 @@ pub(crate) enum Demo {
 
 impl Demo {
     /// Every demo, in menu order.
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::Boxes,
         Self::Spheres,
         Self::Stack,
@@ -37,6 +38,7 @@ impl Demo {
         Self::Boom,
         Self::Break,
         Self::Failure,
+        Self::Tables,
         Self::Gears,
         Self::Thousand,
         Self::TenThousand,
@@ -55,6 +57,7 @@ impl Demo {
             Self::Boom => "Loaded boom",
             Self::Break => "Break demo",
             Self::Failure => "Boom to failure",
+            Self::Tables => "Tables that break",
             Self::Gears => "Gear train",
             Self::Thousand => "1,000 boxes",
             Self::TenThousand => "10,000 boxes",
@@ -74,6 +77,7 @@ impl Demo {
             Self::Boom => KeyCode::Digit8,
             Self::Break => KeyCode::Digit9,
             Self::Failure => KeyCode::KeyM,
+            Self::Tables => KeyCode::KeyT,
             Self::Gears => KeyCode::Digit0,
             Self::Thousand => KeyCode::KeyB,
             Self::TenThousand => KeyCode::KeyN,
@@ -93,6 +97,7 @@ impl Demo {
             Self::Boom => "8",
             Self::Break => "9",
             Self::Failure => "M",
+            Self::Tables => "T",
             Self::Gears => "0",
             Self::Thousand => "B",
             Self::TenThousand => "N",
@@ -116,6 +121,7 @@ pub(crate) fn spawn(lab: &mut Lab, demo: Demo, at: DVec3) {
         Demo::Boom => structures::boom(lab, at),
         Demo::Break => structures::breaking(lab, at),
         Demo::Failure => failure::boom_to_failure(lab, at),
+        Demo::Tables => tables::tables(lab, at),
         Demo::Gears => train::gear_train(lab, at),
     }
 }

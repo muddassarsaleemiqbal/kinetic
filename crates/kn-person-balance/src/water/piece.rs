@@ -26,7 +26,7 @@ impl Piece {
             Shape::Capsule { half_length, radius } | Shape::Cylinder { half_length, radius } => {
                 (half_length.value() + radius.value(), radius.value())
             }
-            Shape::Box { half_extents } => {
+            Shape::Box { half_extents } | Shape::RoundBox { half_extents, .. } => {
                 (half_extents.x, det::sqrt(4.0 * half_extents.y * half_extents.z / core::f64::consts::PI))
             }
             Shape::Sphere { radius } => (radius.value(), radius.value()),

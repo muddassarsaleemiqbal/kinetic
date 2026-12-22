@@ -458,3 +458,32 @@ fn a_round_part_is_round_about_its_own_centre() {
         assert!((p.normal - DVec3::Y).length() < 1e-12);
     }
 }
+
+/// A round box lying on a floor stands on its inner box's corners and is flat there; tipped onto an edge it is round
+/// about that edge's axis, wherever it has tipped to.
+#[test]
+fn a_round_box_is_flat_on_its_face_and_round_on_its_edge() {
+    let floor = body(Shape::cuboid(DVec3::new(4.0, 1.0, 4.0)));
+    let (h, r) = (DVec3::new(0.4, 0.1, 0.3), 0.03);
+    let sole = body(Shape::RoundBox { half_extents: h, radius: Meters::new(r) });
+    let flat = on(&floor, &sole, Pose::at(DVec3::Y * 0.5999));
+    assert_eq!(flat.len(), 4, "{flat:#?}");
+    for p in &flat {
+        assert!((p.local_b.abs() - DVec3::new(h.x - r, h.y, h.z - r)).length() < 1e-9, "{p:?}");
+        assert!(p.round == [0.0; 2] && (p.normal - DVec3::Y).length() < 1e-12);
+    }
+    for tip in [0.1, 0.4, 0.7] {
+        let turn = DQuat::from_rotation_z(-tip);
+        // The toe's edge: its axis a radius over the floor.
+        let axis = DVec3::new(h.x - r, -(h.y - r), 0.0);
+        let pose = Pose::new(DVec3::Y * (0.5 + r - 1e-4 - (turn * axis).y), turn);
+        // The heel's points, higher up, are its own.
+        let tipped: Vec<_> = on(&floor, &sole, pose).into_iter().filter(|p| p.local_b.x > 0.0).collect();
+        assert_eq!(tipped.len(), 2, "{tip}: {tipped:#?}");
+        for p in &tipped {
+            assert!((p.round[1] - r).abs() < 1e-12 && (p.normal - DVec3::Y).length() < 1e-12, "{tip}: {p:?}");
+            let centre = p.centre_b - DVec3::Z * p.centre_b.z;
+            assert!((centre - axis).length() < 1e-9 && (p.centre_b.z.abs() - (h.z - r)).abs() < 1e-9, "{tip}: {p:?}");
+        }
+    }
+}

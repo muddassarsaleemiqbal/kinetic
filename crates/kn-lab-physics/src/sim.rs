@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::{BodyDesc, BodyId, Material, Pose, Shape, World};
+use kn_physics::{Assembly, BodyDesc, BodyId, Material, Pose, Shape, World};
 
 use super::demos::Readouts;
 use super::look::{Look, Looks, Visual};
@@ -20,6 +20,8 @@ pub(crate) struct Lab {
     pub(super) readouts: Readouts,
     /// Bodies made since the last frame, still to be drawn.
     pub(super) pending: Vec<Visual>,
+    /// Drawn parts that went to another body since the last beat: the body and the place in it they had, and have now.
+    pub(super) moved: Vec<((BodyId, Pose), (BodyId, Pose))>,
     /// Asked to start again.
     pub(super) reset: bool,
     accumulator: f64,
@@ -51,6 +53,7 @@ impl Lab {
             world: World::default(),
             readouts: Readouts::default(),
             pending: Vec::new(),
+            moved: Vec::new(),
             reset: false,
             accumulator: 0.0,
             step_ms: 0.0,
@@ -75,14 +78,24 @@ impl Lab {
     /// Adds a body and queues it to be drawn; none if the core refuses it (outside `kn_physics::limits`).
     pub(super) fn add(&mut self, desc: BodyDesc, look: Look) -> Option<BodyId> {
         let body = self.world.add_body(&desc).ok()?;
-        self.pending.push(Visual { body, shape: desc.shape, material: desc.material, look });
+        self.pending.push(Visual { body, shape: desc.shape, at: Pose::IDENTITY, material: desc.material, look });
+        Some(body)
+    }
+
+    /// Adds a body made of several parts, as [`Lab::add`]; `like` as `World::add_assembly` takes it.
+    pub(super) fn add_parts(&mut self, made: &Assembly, like: &BodyDesc) -> Option<BodyId> {
+        let (body, _) = self.world.add_assembly(made, like).ok()?;
+        for p in self.world.parts(body)?.list() {
+            let at = Pose::new(p.at, p.turn);
+            self.pending.push(Visual { body, shape: p.shape, at, material: like.material, look: Look::Plain });
+        }
         Some(body)
     }
 }
 
-/// A drawn body.
+/// A drawn body, or a part of one, and where it sits in it.
 #[derive(Component)]
-pub(super) struct Drawn(BodyId);
+pub(super) struct Drawn(BodyId, Pose);
 
 /// The sun, and a sky to see the world against.
 pub(super) fn spawn_light(mut commands: Commands) {
@@ -104,10 +117,10 @@ pub(super) fn draw_new(
     for visual in core::mem::take(&mut lab.pending) {
         let pose = lab.world.pose(visual.body).unwrap_or(Pose::IDENTITY);
         let mut body = commands.spawn((
-            Drawn(visual.body),
+            Drawn(visual.body, visual.at),
             Mesh3d(looks.mesh(&mut meshes, visual.shape, visual.look)),
             MeshMaterial3d(looks.material(&mut materials, &visual)),
-            Placed::of(&pose),
+            Placed::of(&pose.compose(&visual.at)),
         ));
         if let Look::Gear(spec) = visual.look {
             let (mesh, paint) = looks.mark(&mut meshes, &mut materials, &spec);
@@ -128,7 +141,7 @@ pub(super) fn reset(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query<E
 }
 
 /// Steps the solver through a beat, then puts every body where it is.
-pub(super) fn step(time: Res<Time>, mut lab: ResMut<Lab>, mut drawn: Query<(&Drawn, &mut Placed)>) {
+pub(super) fn step(time: Res<Time>, mut lab: ResMut<Lab>, mut drawn: Query<(&mut Drawn, &mut Placed)>) {
     // What a demo is made of is drawn before it is stepped.
     if lab.since.fresh {
         return;
@@ -142,6 +155,7 @@ pub(super) fn step(time: Res<Time>, mut lab: ResMut<Lab>, mut drawn: Query<(&Dra
         lab.world.step();
         let ms = start.elapsed().as_secs_f64() * 1e3;
         super::demos::feed(lab);
+        super::demos::snap(lab);
         lab.step_ms = if lab.step_ms == 0.0 { ms } else { 0.9 * lab.step_ms + 0.1 * ms };
         if lab.world.counts().1 > 0 {
             let since = &mut lab.since;
@@ -152,9 +166,15 @@ pub(super) fn step(time: Res<Time>, mut lab: ResMut<Lab>, mut drawn: Query<(&Dra
         lab.accumulator -= dt;
         lab.steps_last_beat += 1;
     }
-    for (d, mut place) in &mut drawn {
+    let moved = core::mem::take(&mut lab.moved);
+    for (mut d, mut place) in &mut drawn {
+        for (was, now) in &moved {
+            if (d.0, d.1) == *was {
+                (d.0, d.1) = *now;
+            }
+        }
         if let Some(pose) = lab.world.pose(d.0) {
-            place.set_if_neq(Placed::of(&pose));
+            place.set_if_neq(Placed::of(&pose.compose(&d.1)));
         }
     }
 }

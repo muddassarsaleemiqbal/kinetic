@@ -96,6 +96,15 @@ fn features(p: &Piece, body: &Body) -> ([(usize, DVec3, bool); 8], usize) {
             }
             (out, 8)
         }
+        Shape::RoundBox { radius, .. } => {
+            let e = p.shape.core();
+            for (i, slot) in out.iter_mut().enumerate() {
+                let s = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
+                let corner = at + rot * DVec3::new(s(1) * e.x, s(2) * e.y, s(4) * e.z);
+                *slot = (i, corner - DVec3::Y * radius.value(), false);
+            }
+            (out, 8)
+        }
         Shape::Sphere { radius } => {
             out[0] = (0, at - DVec3::Y * radius.value(), true);
             (out, 1)

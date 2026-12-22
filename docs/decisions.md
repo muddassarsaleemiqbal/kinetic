@@ -21159,3 +21159,20 @@ P4 are unchanged.
 **Left:** one friction a body, not a part's own; the contacts of a piece start afresh, without their last impulses; external rows and
 ropes on a piece are their owners' to move; `kn-implicit` reads a body of parts as the box round it (its own bodies have
 pieces already).
+
+## 550. The round box (`person.md` §2.2), and tables that lose their legs (physics lab, key T) (2026-12-22)
+
+**Decision.**
+
+- **`Shape::RoundBox`** is a box whose edges and corners have a radius: every point within it of a smaller box. It collides as
+  parry's round cuboid and weighs by Steiner's formula, its inertia summed over the box, slabs, quarter cylinders and
+  eighths of a ball it is made of.
+- **It touches flat within 1° of a face and round past that,** about the inner box's edge or corner, so a sole's friction holds at
+  a point while it stands and lets it roll as it tips over its toe. The flat point is off by under 2e-4 of the radius there.
+- **The person's soles and torso stay as they are** until the person's own session changes them: its gaits are tuned on them.
+- **Tables that break** (`--lab physics`, key T) is one body of five parts a table. What touches a leg bends it at its top
+  and presses along it; past the wood's strength the leg breaks off by `World::split_body` and the table goes on with the rest. The
+  drawn leg goes to the new body in the beat it breaks in, so nothing is drawn twice.
+
+**Effect.** A round box all radius rolls beside a ball to 1 mm over 4 m; one thrown down comes to rest on a face. The formula agrees
+with a box, a ball and a capsule at its ends to 1e-12 and with a count of cells between them.

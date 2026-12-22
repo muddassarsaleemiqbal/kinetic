@@ -29,6 +29,7 @@ pub fn shape_mesh(shape: Shape) -> Mesh {
     let lie = Quat::from_rotation_z(-core::f32::consts::FRAC_PI_2);
     match shape {
         Shape::Box { half_extents } => Cuboid::from_size(half_extents.as_vec3() * 2.0).mesh().build(),
+        Shape::RoundBox { radius, .. } => round_box(shape.core().as_vec3(), f32_of(radius.value())),
         Shape::Sphere { radius } => Sphere::new(f32_of(radius.value())).mesh().uv(32, 18),
         Shape::Capsule { half_length, radius } => {
             Capsule3d::new(f32_of(radius.value()), f32_of(2.0 * half_length.value())).mesh().build().rotated_by(lie)
@@ -41,6 +42,38 @@ pub fn shape_mesh(shape: Shape) -> Mesh {
                 .rotated_by(lie)
         }
     }
+}
+
+/// A box of half extents `core` grown by `r` all round, smooth: on each face a net whose lines lie on the inner box's edges
+/// and, past them, turn round the edge in equal angles to where the next face takes over.
+fn round_box(core: Vec3, r: f32) -> Mesh {
+    const TURNS: u8 = 4;
+    // Each line across a face: which side of the inner box it is on, and how far it leans, tan of the angle.
+    let lean = |k: u8| (core::f32::consts::FRAC_PI_4 * f32::from(k) / f32::from(TURNS)).tan();
+    let lines: Vec<(f32, f32)> =
+        (0..=TURNS).rev().map(|k| (-1.0, -lean(k))).chain((0..=TURNS).map(|k| (1.0, lean(k)))).collect();
+    let (mut at, mut normals, mut triangles) = (Vec::new(), Vec::new(), Vec::new());
+    for out in [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z] {
+        let u = out.any_orthonormal_vector();
+        let v = out.cross(u);
+        let base = u32::try_from(at.len()).unwrap_or(0);
+        let row = u32::try_from(lines.len()).unwrap_or(1);
+        for (j, &(sv, tv)) in (0_u32..).zip(&lines) {
+            for (i, &(su, tu)) in (0_u32..).zip(&lines) {
+                let n = (out + u * tu + v * tv).normalize();
+                at.push(((out + u * su + v * sv) * core + n * r).to_array());
+                normals.push(n.to_array());
+                if i + 1 < row && j + 1 < row {
+                    let k = base + j * row + i;
+                    triangles.extend([k, k + 1, k + row + 1, k, k + row + 1, k + row]);
+                }
+            }
+        }
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_indices(Indices::U32(triangles))
 }
 
 /// A triangle mesh from positions alone, with flat normals.

@@ -112,10 +112,25 @@ pub(super) fn flat(shape: &Shape, n: DVec3) -> Option<DVec3> {
                 DVec3::Z * sign(n.z)
             })
         }
+        Shape::RoundBox { .. } => {
+            let a = n.abs();
+            let along = if a.x >= a.y && a.x >= a.z {
+                DVec3::X * sign(n.x)
+            } else if a.y >= a.z {
+                DVec3::Y * sign(n.y)
+            } else {
+                DVec3::Z * sign(n.z)
+            };
+            (along.dot(n) > ON_FACE).then_some(along)
+        }
         Shape::Cylinder { .. } if n.x.abs() > 0.99 => Some(DVec3::X * sign(n.x)),
         _ => None,
     }
 }
+
+/// A round box touches with a face while its outward normal is within 1° of the face's; past that with its rounded edge or
+/// corner. The face's plane is then off by under 2e-4 of the radius.
+const ON_FACE: f64 = 0.999_847_695_156_391_2;
 
 /// A cylinder's contact is round while its outward normal's part square to its axis (`√(1 − n_x²)`, the cosine of
 /// the camber) is above this: up to 60° of camber. Past it the cylinder lies nearly on its end, on its rim's edge or
@@ -136,7 +151,9 @@ fn curvature(shape: &Shape, n: DVec3) -> f64 {
     match *shape {
         Shape::Sphere { radius } | Shape::Capsule { radius, .. } => radius.value(),
         Shape::Cylinder { radius, .. } if square > ROUND_PART => radius.value() / square,
-        Shape::Box { .. } | Shape::Cylinder { .. } => 0.0,
+        // Flat on a face; past it, round an edge or a corner, about the inner box's.
+        Shape::RoundBox { radius, .. } if n.abs().max_element() <= ON_FACE => radius.value(),
+        Shape::Box { .. } | Shape::RoundBox { .. } | Shape::Cylinder { .. } => 0.0,
     }
 }
 
@@ -156,6 +173,6 @@ fn centre(shape: &Shape, local: DVec3, inward: DVec3, round: f64) -> DVec3 {
         }
         // Where the normal through the point meets the axis: level with it on the side, beyond the rim under camber.
         Shape::Cylinder { .. } => DVec3::new(local.x + inward.x * round, 0.0, 0.0),
-        Shape::Box { .. } => local + inward * round,
+        Shape::Box { .. } | Shape::RoundBox { .. } => local + inward * round,
     }
 }

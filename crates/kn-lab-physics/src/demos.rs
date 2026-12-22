@@ -5,10 +5,12 @@ mod failure;
 mod loose;
 mod readouts;
 mod structures;
+mod tables;
 mod train;
 
 pub(super) use catalogue::{Demo, spawn};
 pub(super) use failure::{Feeder, feed};
 pub(super) use loose::throw;
 pub(super) use readouts::{Readouts, motor_torque, speed};
+pub(super) use tables::{Table, snap};
 pub(super) use train::Train;

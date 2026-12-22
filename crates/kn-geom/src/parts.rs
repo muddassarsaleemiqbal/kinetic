@@ -63,6 +63,9 @@ impl Part {
         let r = |radius: kn_units::Meters| radius.value() + ON;
         match self.shape {
             Shape::Box { half_extents } => q.abs().cmple(half_extents + DVec3::splat(ON)).all(),
+            Shape::RoundBox { radius, .. } => {
+                (q.abs() - self.shape.core()).max(DVec3::ZERO).length_squared() <= r(radius) * r(radius)
+            }
             Shape::Sphere { radius } => q.length_squared() <= r(radius) * r(radius),
             Shape::Capsule { half_length, radius } => {
                 let along = kn_math::det::clamp(q.x, -half_length.value(), half_length.value());

@@ -249,3 +249,36 @@ fn parts_that_do_not_exist_are_refused() {
     assert_eq!((w.refused(), w.parts(body)), (refused + 3, Some(&sound.settled().0.parts)));
     assert_eq!(w.bodies().count(), 1);
 }
+
+/// A round box thrown down tumbles to rest on a face at its half height, and a ball it is all radius rolls as a ball does.
+#[test]
+fn a_round_box_comes_to_rest_and_an_all_round_one_rolls() {
+    let mut w = World::new(Settings::default());
+    let floor = Shape::cuboid(DVec3::new(20.0, 1.0, 20.0));
+    w.add_body(&BodyDesc::fixed(floor, Material::STEEL, Pose::at(DVec3::Y * -0.5))).unwrap();
+    let h = DVec3::new(0.3, 0.1, 0.2);
+    let cushion = Shape::RoundBox { half_extents: h, radius: Meters::new(0.04) };
+    let tilt = DQuat::from_rotation_z(0.7) * DQuat::from_rotation_x(0.4);
+    let mut thrown = BodyDesc::dynamic(cushion, Material::WOOD, Pose::new(DVec3::new(-4.0, 1.0, 0.0), tilt));
+    thrown.angular_velocity = DVec3::new(2.0, 1.0, -3.0);
+    let cushion = w.add_body(&thrown).unwrap();
+    let r = Meters::new(0.15);
+    let rolling = |w: &mut World, z: f64, shape: Shape| {
+        let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(-2.0, 0.15, z)));
+        (desc.velocity, desc.angular_velocity) = (DVec3::X, DVec3::Z * (-1.0 / 0.15));
+        w.add_body(&desc).unwrap()
+    };
+    let ball = rolling(&mut w, 2.0, Shape::Sphere { radius: r });
+    let round = rolling(&mut w, -2.0, Shape::RoundBox { half_extents: DVec3::splat(0.15), radius: r });
+    for _ in 0..240 {
+        sixtieth(&mut w);
+    }
+    let pose = w.pose(cushion).unwrap();
+    let up = (pose.rotation.conjugate() * DVec3::Y).abs();
+    assert!(up.max_element() > 1.0 - 1e-6, "{up}");
+    assert!((pose.position.y - up.dot(h)).abs() < 1e-3, "{pose:?}");
+    let (v, spin) = w.velocity(cushion).unwrap();
+    assert!(v.length() + spin.length() < 1e-3);
+    let (a, b) = (w.pose(ball).unwrap().position, w.pose(round).unwrap().position);
+    assert!((a.x - 2.0).abs() < 0.02 && (a.x - b.x).abs() < 1e-3 && (b.z + 2.0).abs() < 1e-3, "{a} against {b}");
+}

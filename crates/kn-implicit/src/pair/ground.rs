@@ -61,6 +61,14 @@ fn piece_ground_points(shape: Shape, at: DVec3, rot: kn_math::DQuat) -> ([DVec3;
             }
             (pts, 8)
         }
+        Shape::RoundBox { radius, .. } => {
+            let e = shape.core();
+            for (i, slot) in pts.iter_mut().enumerate() {
+                let s = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
+                *slot = at + rot * DVec3::new(s(1) * e.x, s(2) * e.y, s(4) * e.z) - DVec3::Y * radius.value();
+            }
+            (pts, 8)
+        }
         Shape::Sphere { radius } => {
             let [p0, ..] = &mut pts;
             *p0 = at - DVec3::Y * radius.value();
