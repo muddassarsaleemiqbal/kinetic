@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/kinetic", "crates/*", "tools/kn-play", "tools/kn-forge"]
+members = ["apps/kinetic", "crates/*", "tools/kn-play", "tools/kn-forge", "tools/validate"]
 
 [workspace.package]
 edition = "2024"

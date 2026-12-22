@@ -121,7 +121,7 @@ impl Winch {
         let omega = DELIVERY * ETA_V / DISPLACEMENT * core::f64::consts::TAU;
         let dp = WEIGHT * DRUM / (RATIO * GEAR_EFFICIENCY) / (ETA_HM * DISPLACEMENT / core::f64::consts::TAU);
         let d = CubicMetersPerRadian::from_cc_per_rev(DISPLACEMENT * 1e6);
-        let slip = (1.0 - ETA_V) / ETA_V;
+        let slip = 1.0 - ETA_V;
         let motor_el = net.add(HydraulicMotor::new(l, wb, d, ETA_HM, slip, Pascals::new(dp), omega));
         let every = vec![tank, inlet, outlet, p, r, va, vb, wa, l, wb];
         let lines = [(tank, inlet, 0.025, 0.6), (outlet, p, 0.013, 1.0), (r, tank, 0.016, 1.0)];

@@ -25,11 +25,13 @@ pub(crate) struct Lap {
     pub(crate) target: f64,
 }
 
-/// What a lap passes: the flow supply to delivery with its slopes in the supply's and the delivery's pressures, and the
-/// flow delivery to exhaust with its slopes in the delivery's and the exhaust's.
+/// What a lap passes: the flow supply to delivery with its slopes in the supply's and the delivery's pressures, the
+/// flow delivery to exhaust with its slopes in the delivery's and the exhaust's, and both flows' slopes in the set
+/// pressure.
 pub(crate) struct Passed {
     pub(crate) fed: [f64; 3],
     pub(crate) vented: [f64; 3],
+    pub(crate) by_target: [f64; 2],
 }
 
 impl Lap {
@@ -37,8 +39,9 @@ impl Lap {
         Self { inlet: Orifice::new(inlet, critical), exhaust: Orifice::new(exhaust, critical), target: 0.0 }
     }
 
-    /// The share open of the inlet and of the exhaust at delivery pressure `d`, and their slopes in it.
-    fn openings(&self, d: f64) -> ((f64, f64), (f64, f64)) {
+    /// The share open of the inlet and of the exhaust at delivery pressure `d` and set pressure `target`, and their
+    /// slopes in the delivery's.
+    fn openings(target: f64, d: f64) -> ((f64, f64), (f64, f64)) {
         let open = |x: f64| {
             if x <= 0.0 {
                 (0.0, 0.0)
@@ -48,17 +51,26 @@ impl Lap {
                 (x / BAND, 1.0 / BAND)
             }
         };
-        let (i, di) = open(self.target - d);
-        let (e, de) = open(d - self.target);
+        let (i, di) = open(target - d);
+        let (e, de) = open(d - target);
         ((i, -di), (e, de))
     }
 
     /// At supply, delivery and exhaust gauge pressures.
     pub(crate) fn pass(&self, s: f64, d: f64, x: f64) -> Passed {
-        let ((i, di), (e, de)) = self.openings(d);
+        self.pass_at(self.target, (s, d, x))
+    }
+
+    /// The same, held at `target` (a pilot line's) rather than at its own.
+    pub(crate) fn pass_at(&self, target: f64, (s, d, x): (f64, f64, f64)) -> Passed {
+        let ((i, di), (e, de)) = Self::openings(target, d);
         let (q, qs, qd) = self.inlet.law(s, d);
         let (w, wd, wx) = self.exhaust.one_way(d, x);
-        Passed { fed: [i * q, i * qs, i * qd + di * q], vented: [e * w, e * wd + de * w, e * wx] }
+        Passed {
+            fed: [i * q, i * qs, i * qd + di * q],
+            vented: [e * w, e * wd + de * w, e * wx],
+            by_target: [-di * q, -de * w],
+        }
     }
 }
 

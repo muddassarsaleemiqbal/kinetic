@@ -13,6 +13,7 @@ mod fuse;
 mod lamp;
 mod machine;
 mod motor;
+mod reactive;
 mod relay;
 mod resistor;
 
@@ -25,6 +26,7 @@ pub use fuse::Fuse;
 pub use lamp::Lamp;
 pub use machine::{DcMachine, Field, Saturation};
 pub use motor::DcMotor;
+pub use reactive::{Capacitor, Inductor};
 pub use relay::Relay;
 pub use resistor::{Resistor, Switch};
 

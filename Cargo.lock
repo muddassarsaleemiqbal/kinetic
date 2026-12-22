@@ -4588,6 +4588,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-validate"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-net-ac",
+ "kn-net-core",
+ "kn-net-dc",
+ "kn-net-fluid",
+ "kn-net-heat",
+ "kn-net-protection",
+ "kn-units",
+ "kn-wear",
+ "libm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kn-water-surface"
 version = "0.1.0"
 dependencies = [

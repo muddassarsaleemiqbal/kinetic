@@ -30,6 +30,12 @@ use kn_body::Sv;
 use kn_math::DVec3;
 use replay::Replay;
 
+/// How far a loop may stand open after a pass over the blocks before its block is projected again, m (its misalignment,
+/// rad), and how many times it is. A micrometre: two solves a rounding apart can fall either side of it, and are then
+/// parted by no more than it (at 0.1 mm the split and the whole solve of a see-saw came 54 µm apart in a step).
+const OPEN: f64 = 1e-6;
+const REPEATS: usize = 3;
+
 /// Position-level passes over the active contacts.
 const CONTACT_PASSES: usize = 3;
 
@@ -197,10 +203,48 @@ impl Part<'_> {
                 r.finish(self);
             }
         });
+        self.shut_loops(rows, blocks, h);
         // The blocks left their trees' poses behind their joints (`displace_block`); the ropes and the contacts read them all.
         let statics = self.statics;
         for (_, t) in self.trees.mine_mut() {
             t.refresh_poses(statics);
+        }
+    }
+
+    /// Projects again the blocks whose loops still stand open by more than [`OPEN`]: Newton's method on the positions,
+    /// on the matrix of its first step. One step is exact only while the displacement is small beside the bodies' reach.
+    /// A 5 kg ring between slings at 130 kN is thrown a quarter of a metre by the free motion alone, and brought back
+    /// along the arc's tangent it left scene A's sling 1.5 mm open for a step.
+    fn shut_loops(&mut self, rows: &[Row], blocks: &[Block], h: f64) {
+        let loops: Vec<&Block> =
+            blocks.iter().filter(|b| b.rows.iter().any(|&r| rows.get(r).is_some_and(is_loop))).collect();
+        for _ in 0..REPEATS {
+            let mut open = false;
+            for &block in &loops {
+                self.refresh_block(rows, block);
+                let gap = |r: &usize| rows.get(*r).filter(|r| is_loop(r)).and_then(|r| self.row_position(r));
+                if block.rows.iter().filter_map(gap).any(|g| g.abs() > OPEN) {
+                    open = true;
+                    self.project_block(rows, block, h, None);
+                }
+            }
+            if !open {
+                break;
+            }
+        }
+    }
+
+    /// Brings the poses a block's rows read up to the last block's displacement.
+    fn refresh_block(&mut self, rows: &[Row], block: &Block) {
+        let statics = self.statics;
+        for row in block.rows.iter().filter_map(|&ri| rows.get(ri)) {
+            for side in &row.sides {
+                if let Side::Body { tree, link, .. } = *side
+                    && let Some(t) = self.trees.get_mut(tree)
+                {
+                    t.fresh_path(statics, link);
+                }
+            }
         }
     }
 
@@ -247,17 +291,7 @@ impl Part<'_> {
 
     /// Projects a block's active rows exactly: `A y = −(position − target)`.
     fn project_block(&mut self, rows: &[Row], block: &Block, h: f64, replay: Option<&mut Replay>) {
-        // The poses its rows read, brought up to the last block's displacement.
-        let statics = self.statics;
-        for row in block.rows.iter().filter_map(|&ri| rows.get(ri)) {
-            for side in &row.sides {
-                if let Side::Body { tree, link, .. } = *side
-                    && let Some(t) = self.trees.get_mut(tree)
-                {
-                    t.fresh_path(statics, link);
-                }
-            }
-        }
+        self.refresh_block(rows, block);
         let n = block.rows.len();
         let active: Vec<(usize, Row, f64)> = block
             .rows
@@ -368,6 +402,11 @@ impl Part<'_> {
             }
         }
     }
+}
+
+/// Whether a row holds a loop joint shut.
+fn is_loop(row: &Row) -> bool {
+    matches!(row.owner, Owner::Loop { .. })
 }
 
 /// Whether a friction row sticks: its contact pushes and its impulse is inside the friction cone's bound, so the

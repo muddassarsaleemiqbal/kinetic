@@ -4,7 +4,7 @@ use kn_units::{Amps, Ohms, Seconds};
 
 use kn_net_core::stamp::{at, between};
 use kn_net_core::{Branch, Ctx, Element, Node};
-use kn_net_protection::{BLADE_FUSE, InverseTime};
+use kn_net_protection::{BLADE_FUSE, GG_FUSE, InverseTime};
 
 /// A fuse.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -39,6 +39,12 @@ impl Fuse {
             blew_after: None,
             decay: (Seconds::ZERO, 1.0),
         }
+    }
+
+    /// An industrial gG cartridge fuse of `rating` (IEC 60269-1, 16 to 100 A): about 80 mV dropped at its rating.
+    #[must_use]
+    pub fn cartridge(a: Node, b: Node, rating: Amps) -> Self {
+        Self { resistance: Ohms::new(0.08 / rating.value()), law: GG_FUSE, ..Self::blade(a, b, rating) }
     }
 
     /// Its rating.

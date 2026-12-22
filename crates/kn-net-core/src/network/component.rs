@@ -489,6 +489,7 @@ impl<S: Scalar> Component<S> {
             }
             self.work.step = step;
             report.residual = self.scaled_residual(around);
+            self.refine(lu, around, report);
             report.converged = report.residual <= 1.0;
             // The residual just found is the one at the answer, which the commit's check would find again by
             // evaluating every element at the same potentials (bit for bit).
@@ -577,6 +578,39 @@ impl<S: Scalar> Component<S> {
         }
         report.residual = self.scaled_residual(around);
         Ok(())
+    }
+
+    /// Steps a linear part's answer again on the factorisation just made while it is out of tolerance and each step
+    /// halves its residual (iterative refinement; Moler, *J. ACM* 14(2), 1967). A conserved domain's shunts are in its
+    /// matrix alone, so one solve from far away leaves a ten-billionth of its diagonal's flow out of balance: a pump
+    /// and a motor on a 200 bar line were over their tolerance on their first step, and the step was given up. An answer
+    /// within tolerance is left as it is, to the bit.
+    fn refine(&mut self, lu: &mut Lu<S>, around: Around<'_, S>, report: &mut Report) {
+        while report.residual > 1.0 && report.residual.is_finite() {
+            // `scaled_residual` left every node's sum of flows in `work.sums`.
+            let mut step = core::mem::take(&mut self.work.step);
+            step.clear();
+            for (i, (d, &sum)) in self.domains.iter().zip(&self.work.sums).enumerate().skip(1) {
+                let shunt = if d.conserves() { 0.0 } else { self.shunts.get(i - 1).copied().unwrap_or(0.0) };
+                step.push(S::ZERO - sum - S::real(shunt) * self.x.get(i).copied().unwrap_or(S::ZERO));
+            }
+            lu.solve(&mut step);
+            for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {
+                *xi += s;
+            }
+            let before = report.residual;
+            report.iterations += 1;
+            report.residual = self.scaled_residual(around);
+            if !report.residual.is_finite() || report.residual > 0.5 * before {
+                for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {
+                    *xi -= s;
+                }
+                report.residual = self.scaled_residual(around);
+                self.work.step = step;
+                break;
+            }
+            self.work.step = step;
+        }
     }
 
     /// Stamps at the present potentials and returns the right-hand side and the residual there. If they came by a

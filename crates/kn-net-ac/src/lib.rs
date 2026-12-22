@@ -37,7 +37,7 @@ pub use rcd::ResidualCurrentDevice;
 pub use rectifier::Rectifier;
 pub use soft_starter::SoftStarter;
 pub use source::Source;
-pub use transformer::Transformer;
+pub use transformer::{Plate, Transformer, VectorGroup};
 
 #[cfg(test)]
 mod cost_tests;

@@ -51,6 +51,11 @@ stress-machines *args:
 forge *args:
     cargo run --release -p kn-forge -- {{args}}
 
+# The validation cases of docs/design/validation.md, the long ones too, compared with ngspice and SciPy where they are
+# installed (`just validate hyd ac-03 --readings`; `just validate --list`). Not part of `ci`, which runs the quick ones.
+validate *args:
+    cargo run --release -p kn-validate -- {{args}}
+
 # The fuzzer, optimised, for `minutes` (seeded and deterministic; prints each failure's seed). Not part of `ci`.
 fuzz minutes first="1":
     cargo run --release -p kn-stress --example fuzz -- {{minutes}} {{first}}

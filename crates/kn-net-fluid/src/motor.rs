@@ -43,7 +43,9 @@ impl HydraulicMotor {
         rated: Pascals,
         rated_speed: f64,
     ) -> Self {
-        let leakage = slip * displacement.value() * rated_speed / rated.value();
+        // Of the flow it swallows, `D ω / (1 − slip)`, not of the `D ω` that turns it.
+        let share = kn_math::det::clamp(slip, 0.0, 0.99);
+        let leakage = share / (1.0 - share) * displacement.value() * rated_speed / rated.value();
         Self {
             terminals: [a, b],
             displacement,

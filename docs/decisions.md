@@ -20357,3 +20357,105 @@ loaded and stopped by hand, its lean drawn 20 times over.
 **Left.** A vee's facing cylinders are taken abreast (their rod-width offset rocks a real V8 slightly). A mount's stiffness
 does not rise with frequency, as a hydraulic mount's does. A tick at 240 Hz follows a mount's force at 50 Hz to 15 %, its
 impulse exactly. The machine scenes M1 to M5 keep their cranks on fixed stands.
+
+## 525. The comparison tool: the core's networks beside ngspice and SciPy (plan 1.04, `validation.md` §3) (2026-12-22)
+
+**Context.** `validation.md` §2 lists 52 cases for what is built, and 1.04 asks for the tool that sets the engine beside
+an outside simulator. Some cases had tests; nothing said which, and nothing outside the project had solved any of them.
+
+**Decision.**
+
+- **`tools/validate` (`kn-validate`, `just validate`).** A case is Rust: it builds the engine's own network, reads named
+  values off it, and holds each to a hand calculation or a standard's band. Beside it stands an outside description: a
+  SPICE deck for `ngspice -b`, or a flat Modelica model. The outside answer is held to the same tolerance.
+- **Not `validation.md` §3.2's TOML and CSV.** A neutral circuit file needs a builder of its own, checked by nothing, and a
+  committed trace goes stale without a sign. The deck and the model are the independent description, and are solved afresh.
+- **Modelica without a compiler.** The models are flat, their own equations and no library, so `models/flat.py` reads them in
+  a hundred lines and SciPy's Radau method solves them. `KINETIC_MODELICA` names a real compiler's wrapper where there is
+  one. The Modelica Standard Library's own models are so far not run.
+- **Developer tools only.** Without ngspice or SciPy a case is still held to its hand values, and says it was not compared;
+  `--strict` makes that a failure. `cargo nextest` runs the CI tier on the engine alone in under a second.
+- **Every case is held once.** `elsewhere.rs` names the test that holds each case not built here; a test fails if one of the
+  52 is in neither place or in both.
+- **What the cases needed that was not built:** `Capacitor` and `Inductor` (`kn-net-dc`); the gG cartridge fuse's curve
+  (`GG_FUSE`), one law that passes IEC 60269-1's gates from 16 to 100 A; transformers in Yyn0 and Yd1 beside Dyn11
+  (IEC 60076-1); and load sensing: a pump whose swash integrates its margin's error, and pressure compensators before or
+  after a spool (HYD-07).
+
+**What they found.**
+
+- **A linear part far from its answer was given up.** A conserved domain's shunts are in its matrix alone, so one solve from
+  200 bar away leaves a ten-billionth of the flow unbalanced: over the tolerance, so the step failed. `refine` steps the
+  answer again on the same factorisation while it is out of tolerance. An answer already within it keeps its bits.
+- **A hydraulic motor's slip was of its shaft's flow, not of what it swallows** as its documentation says: 0.25 % off at 5 %.
+  It is `slip / (1 − slip)` of the shaft's now, which moves the hashes of scenes with slipping motors.
+- **`validation.md`'s DC-11 row was wrong.** It took the gG gates' least currents for melting ones. Corrected from
+  IS 13703-1:1993, the same text as IEC 60269-1.
+
+**Effect.** 30 cases pass, and 16 are solved outside too: DC-01 to DC-05 and AC-01, AC-02, AC-03 and AC-13 by ngspice 42;
+HYD-06, HYD-10, PNE-01, PNE-04, PNE-06, THM-01 and THM-03 by SciPy. Every reading compared agrees. **Left:** the machines'
+cases (MKR and beyond) join as their labs ask for them.
+
+## 526. Air cylinders, brake chambers, quick valves and the water in compressed air (PNE-04 to PNE-06; plan 1.04) (2026-12-22)
+
+**Context.** The gas domain (§330, §331) had receivers, valves and lines. Nothing in it moved, so a truck had no brakes.
+
+**Decision.**
+
+- **One moving volume (`gas/space.rs`)** carries mass, pressure and temperature by the first law with its wall's work, over
+  a step whose flow is linear in the pressure. `GasCylinder` has two of them and a rod's port; `BrakeChamber` has one.
+- **A brake chamber needs no pushrod body.** The rod weighs grams against kilonewtons, so its stroke is where its return
+  spring, its linings' clearance and the drum's give balance the diaphragm. What it pushes the slack adjuster with is what a
+  wheel's brake is to be given. A lining worn past the stroke leaves the rod on its stop and the brake weak.
+- **`PilotRelay`, `QuickRelease`, `GasCheck`** pass air by ISO 6358 as every valve here does. The relay is `Relay`'s own lap,
+  held at a line's pressure instead of a set one.
+- **Water is a volume's own books (`Moisture`)**, moved by the air that crossed, not another unknown at every node.
+- **PNE-06 is a truck** of two 60 L reservoirs, a quick-release valve on its steer axle, a relay on four type 30 chambers, and
+  a 15 m trailer line to the standard's 50 in³ volume; and one chamber filled and emptied against its own equations.
+
+**Effect.** The cylinder stalls at 1,820 N and moves at 0.1423 m/s metered out. 8 bar air made from a 70 % humid day has a
+pressure dew point of 57.1 °C and drops 209.7 g/h at 20 °C. The truck's chambers reach 60 psi in 0.149 and 0.147 s of the
+0.45 FMVSS 121 allows and fall to 5 in 0.171 and 0.204 of 0.55; the trailer's line takes 0.262 of 0.60 and 0.601 of 1.20.
+One chamber's fill and release are within 0.09 bar of SciPy's. **Left:** no vehicle has these brakes yet; spring brakes,
+the four-circuit protection valve, the dryer and the governor come with the first truck that does.
+
+## 527. A loop still open is projected again (`kn-constraint`, `project.rs`) (2026-12-22)
+
+**Context.** §525's motor slip moved scene A by a hair, and the ring between its slings came 1.5 mm apart for one step, at
+4.9 s of its ten-second test. With a slip a hair to either side nothing did. The ring weighs a few kilograms between slings at
+130 kN: the free motion alone throws it a quarter of a metre in a substep, and the projection brought it back by one linear
+step, exact only for small displacements.
+
+**Decision.** After the pass over the blocks, a block whose loop still stands open by more than a micrometre (or 1e-6 rad) is
+projected again, up to three times, on the same matrix: Newton's method on the positions with its first Jacobian kept. A
+block already shut is not touched, so nothing changes where one step was enough. The limit is that fine because two solves a
+rounding apart may fall either side of it: at 0.1 mm, one step parted the split solve from the whole one by 54 µm.
+
+**Effect.** Over scene A's ten seconds, at four slips from 1.9 to 2.1 %, no loop is wider than 0.15 mm, where the widest had
+been 0.39 mm and once 1.54. Its test holds every loop to 0.3 mm now, not 1.
+
+## 528. The ×100 tier: 100 times the first game's biggest circuits and vehicles (plan 1.03, `PLAN.md` §17.1a) (2026-12-22)
+
+**Context.** The owner's bar is 100 times the first game's biggest creations at 8 ms a frame, no frame over 16.7. The plan
+gives each a scene and a scale; `just stress` ran 1, 2, 4 and 8 of every scene and judged none of them by that bar. The grid
+had no scale that was it: scene D is four islands of 1,250 cables, each its generator's.
+
+**Decision.**
+
+- **Scene J, a town on one system** (`kn-stress` `scenes/town.rs`): a 250 MVA 10 kV bus, two ring mains of eight 630 kVA
+  Dyn11 substations, thirteen streets of forty homes at each: 8,338 cables, 34,627 nodes, one connected part. D's controls
+  fault a street every half second and close what trips. It is in this tier alone, not among the gate's eleven.
+- **`Kind::HUNDREDFOLD`**, run by `just stress hundred` and judged by the bar (`x100 frame average`, `x100 every frame`)
+  beside each scene's own budget: C at 2 and at 6, J, E at 16, I. `just forge run j` runs J too.
+- **C at 6 as well as the plan's 2.** At 2 the harness has the plan's 21,000 nodes but 4,488 cables with a wire's heat; the
+  row it stands for is 12,800 power cables, which takes 6 (13,464). Signal wires carry no power and are the computers'
+  (`computers.md` S1), not this network's.
+- **`stress`'s thread check** runs at the first scale asked for, so a tier scene is checked at its own size.
+
+**Effect.** Every scene of the tier runs with no fault, no failed or unconverged solve, and the same hash on one thread and
+four. A three-phase fault in the town opens that street's breaker and no other, and the rest stay within EN 50160's 10 %.
+Times on a 4-core cloud machine, for shape and not for the gate, average and worst frame: C×2 3.8 and 8.0 ms, C×6 9.6 and
+19.9, J 2.3 and 37.2, I 14.3 and 160. **Left, for the speed phase:** J's worst frames are its faults, each a refactorisation of
+the one matrix; and E at 16 takes 19 s a frame, all of it in the joint solve: 0.006, 0.3 and 6 s at ×1, ×4 and ×8, about the
+fourth power of its size. Two rotors turn every pump, so every cylinder is in one of two blocks, and `block/path.rs`
+assembles a coupling's rows side by side by side.

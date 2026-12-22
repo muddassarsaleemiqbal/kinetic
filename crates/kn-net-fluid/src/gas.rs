@@ -4,18 +4,27 @@
 //! Drives*, Springer 2007, ch. 2).
 
 mod air;
+mod chamber;
+mod cylinder;
 mod distributor;
+mod moisture;
 mod orifice;
 mod pipe;
 mod receiver;
 mod relay;
+mod release;
+mod space;
 mod supply;
 mod valve;
 
 pub use air::{AIR, ATMOSPHERE, Gas, REFERENCE_DENSITY, REFERENCE_TEMPERATURE};
+pub use chamber::{BrakeChamber, Diaphragm};
+pub use cylinder::GasCylinder;
 pub use distributor::{Distributor, Graduation};
+pub use moisture::{Moisture, dew_point, mixing_ratio, saturation};
 pub use pipe::Pipe;
 pub use receiver::{Receiver, Walls};
 pub use relay::Relay;
+pub use release::{GasCheck, PilotRelay, QuickRelease};
 pub use supply::Supply;
 pub use valve::Valve;

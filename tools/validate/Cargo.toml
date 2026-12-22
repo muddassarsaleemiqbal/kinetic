@@ -1,0 +1,25 @@
+[package]
+name = "kn-validate"
+version = "0.1.0"
+description = "The validation cases (docs/design/validation.md) run on the engine's own networks, against hand values, standards and outside simulators."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-net-ac.workspace = true
+kn-net-core.workspace = true
+kn-net-dc.workspace = true
+kn-net-fluid.workspace = true
+kn-net-heat.workspace = true
+kn-net-protection.workspace = true
+kn-units.workspace = true
+kn-wear.workspace = true
+libm.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

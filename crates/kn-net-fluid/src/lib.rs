@@ -18,6 +18,7 @@ mod motor;
 mod orifice;
 mod pump;
 mod sectional;
+mod sensing;
 mod shaft;
 mod tank;
 mod valve;
@@ -29,8 +30,9 @@ pub use burner::Burner;
 pub use counterbalance::Counterbalance;
 pub use cylinder::Cylinder;
 pub use gas::{
-    AIR, ATMOSPHERE, Distributor, Gas, Graduation, Pipe, REFERENCE_DENSITY, REFERENCE_TEMPERATURE, Receiver, Relay,
-    Supply, Valve, Walls,
+    AIR, ATMOSPHERE, BrakeChamber, Diaphragm, Distributor, Gas, GasCheck, GasCylinder, Graduation, Moisture,
+    PilotRelay, Pipe, QuickRelease, REFERENCE_DENSITY, REFERENCE_TEMPERATURE, Receiver, Relay, Supply, Valve, Walls,
+    dew_point, mixing_ratio, saturation,
 };
 pub use hose::Hose;
 pub use leak::Leak;
@@ -39,6 +41,7 @@ pub use motor::HydraulicMotor;
 pub use orifice::Orifice;
 pub use pump::Pump;
 pub use sectional::SectionalValve;
+pub use sensing::{Compensator, Sensing, SensingPump};
 pub use tank::Tank;
 pub use valve::DirectionalValve;
 pub use valves::{Check, Relief, Thermostat};

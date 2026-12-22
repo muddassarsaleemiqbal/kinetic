@@ -8,6 +8,11 @@
 //!   at 110 % no opening in 100 h; 135 % within 0.75 s to 600 s; 200 % within 0.15 s to 5 s; 350 % within 0.06 s
 //!   to 0.5 s; 600 % within 0.02 s to 0.1 s). With `a = 2.5`, `k = 1.2` and `τ = 3 s` this law opens at 135 % in
 //!   4.1 s, at 200 % in 0.98 s, at 350 % in 0.21 s and at 600 % in 0.054 s, inside every band.
+//! - [`GG_FUSE`]: industrial cartridge fuses of class gG (IEC 60269-1): at 1.25 In no melting within the conventional
+//!   time (1 h to 63 A, 2 h to 160 A), at 1.6 In melting within it (Table 2), and Table 3's gates, for 32 A: at 75 A not
+//!   within 10 s, at 150 A within 5 s, at 200 A not within 0.1 s, at 350 A within 0.1 s. With `a = 4.5`, `k = 1.45`
+//!   and `τ = 330 s` one law passes every gate from 16 A to 100 A; its exponent is above the blade fuse's because the
+//!   gates fall faster than the square of the current.
 //! - [`MCB_THERMAL`]: a miniature breaker's bimetal (IEC 60898-1, Table 7): `k = 1.35`, `τ = 60 s` holds 1.13 In
 //!   indefinitely, trips at 1.45 In in about two minutes (the standard: within an hour) and at 2.55 In in 20 s
 //!   (1 to 60 s).
@@ -27,5 +32,5 @@
 mod law;
 mod residual;
 
-pub use law::{BLADE_FUSE, Curve, InverseTime, MCB_THERMAL, MCCB_THERMAL};
+pub use law::{BLADE_FUSE, Curve, GG_FUSE, InverseTime, MCB_THERMAL, MCCB_THERMAL};
 pub use residual::{Delay, PICKUP, Residual};

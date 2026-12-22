@@ -15,6 +15,8 @@ pub struct InverseTime {
 
 /// An automotive blade fuse (ISO 8820-3), see the module's notes.
 pub const BLADE_FUSE: InverseTime = InverseTime { exponent: 2.5, k: 1.2, tau: Seconds::new(3.0) };
+/// An industrial gG cartridge fuse, 16 to 100 A (IEC 60269-1, Tables 2 and 3), see the module's notes.
+pub const GG_FUSE: InverseTime = InverseTime { exponent: 4.5, k: 1.45, tau: Seconds::new(330.0) };
 /// A miniature breaker's thermal release (IEC 60898-1).
 pub const MCB_THERMAL: InverseTime = InverseTime { exponent: 2.0, k: 1.35, tau: Seconds::new(60.0) };
 /// A moulded-case breaker's thermal release (IEC 60947-2).
