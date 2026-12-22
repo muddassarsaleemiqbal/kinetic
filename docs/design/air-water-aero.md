@@ -84,8 +84,9 @@ $q = \frac{1}{2} \rho V^2$, incidence cosine $c_n = -\hat{\mathbf{u}} \cdot \hat
 **As built (decision §264, plan 1.21).** Windward `q A C_wind c_n²` with the face-averaged `C_wind = 0.80` falling to
 0.30 at `r/D = 0.10` (no linear deflection term); base `q A C_base |c_n|^1.5` with `C_base` −0.37, −0.25, −0.20 at
 `L/D` 0, 1 and 3 and past, length corner to corner and width from the windward area the air reaches; these are fits to
-Hoerner's plate, cube and box-truck values. A porous panel is loaded on its solid fraction. Not yet built: item 5's
-underbody ground effect and the taper-dependent base pressure.
+Hoerner's plate, cube and box-truck values. A porous panel is loaded on its solid fraction. **Items 2 and 5 as built
+(decision §646):** a tail the flow follows, fitted to Ahmed's body, and a floor over the road as a thin channel open at its
+sides, not a closed Venturi, which gives ten times the measured downforce.
 
 ---
 

@@ -8,6 +8,7 @@
 //! - [`panel`]: a built shape's skin panels, rods and square bars, loaded by pressure, base suction, skin friction and
 //!   the square bar's galloping cross force.
 //! - [`occlusion`]: how much of each panel the air reaches from each of 26 directions, so hidden parts feel no wind.
+//! - [`underbody`]: a vehicle's floor over the road, the channel between them and its diffuser.
 //!
 //! The crate is the air's forces alone: no bodies, no world (`airwater` group). A caller gives each strip or panel
 //! the air's velocity relative to it, the density and the speed of sound, and gets forces and moments back.
@@ -20,6 +21,7 @@ pub mod ice;
 pub mod occlusion;
 pub mod panel;
 pub mod section;
+pub mod underbody;
 pub mod wing;
 
 pub use flap::Flap;
@@ -27,4 +29,5 @@ pub use ice::{Ice, Icing, LeadingEdge};
 pub use occlusion::Occlusion;
 pub use panel::{Cylinder, Flow, Lattice, Panel, Prism, Shape, Wrench};
 pub use section::{Coefficients, Section};
+pub use underbody::{Floor, Over};
 pub use wing::{Strip, Wing, WingLoads};

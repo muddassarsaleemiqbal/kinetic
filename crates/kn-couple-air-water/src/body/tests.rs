@@ -214,3 +214,28 @@ fn a_uniform_field_is_wind_to_the_wings() {
     assert!(gap <= 1e-9 * b.force.length().max(1.0), "{a:?} against {b:?}");
     assert!(b.force.length() > 100.0, "the wing carries {b:?}");
 }
+
+/// A 4.4 × 1.8 × 1.2 m car's box held at 50 m/s with its floor 120 mm over a road, level and then with its nose 30 mm down and its
+/// tail 30 mm up: the road under it pulls it down where the air alone does not, more so with its nose down, and by the square
+/// of its speed. Over a hole in the road, or 4 m up, the air under it is open again.
+#[test]
+fn a_road_under_a_floor_pulls_a_car_down_by_the_square_of_its_speed() {
+    let down = |lift: f64, pitch: f64, speed: f64, hole: bool| {
+        let (mut world, mut car) = boxed(DVec3::ZERO, DVec3::new(4.4, 1.2, 1.8), 200.0);
+        car.over_road(DVec3::X, DVec3::Y);
+        let pose = Pose::new(DVec3::Y * (0.6 + lift), DQuat::from_rotation_z(-pitch));
+        world.teleport(car.body, pose, DVec3::X * speed, DVec3::ZERO).unwrap();
+        car.above(&world, |p| (!hole || p.x.abs() > 0.3).then(|| Meters::new(0.0)));
+        assert!(car.load(&mut world, &air(DVec3::ZERO)));
+        -(pose.rotation * car.last().force).y
+    };
+    let rake = 0.03 / 2.2;
+    let [open, high, level, raked] = [(0.12, rake, true), (4.0, rake, false), (0.12, 0.0, false), (0.12, rake, false)]
+        .map(|(h, p, o)| down(h, p, 50.0, o));
+    let slow = down(0.12, rake, 25.0, false);
+    println!("open {open:.0} N, high {high:.0}, level {level:.0}, raked {raked:.0}, at half the speed {slow:.0}");
+    assert!((open - high).abs() < 1e-6 * raked, "{open} N and {high} N");
+    assert!(level > 0.0 && raked > level + 150.0 && raked > 1.5 * open, "{level} N level, {raked} N raked");
+    // The skin's friction goes by a little less than the square.
+    assert!((slow * 4.0 / raked - 1.0).abs() < 0.02, "{slow} N against {raked}");
+}

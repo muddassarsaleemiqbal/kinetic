@@ -180,7 +180,8 @@ impl Truck {
         let shell = HydroMesh::block(SEALED.0, SEALED.1);
         let floating = shell.volume();
         let hull = HullBody::new(chassis, shell, AddedInertia::NONE, floating).dragged(PascalSeconds::new(1.0e-3));
-        let aero = AeroBody::new(chassis, skin(size, [7, 2, 2]), Vec::new());
+        let mut aero = AeroBody::new(chassis, skin(size, [7, 2, 2]), Vec::new());
+        aero.over_road(DVec3::X, DVec3::Y);
         let wheels =
             MOUNTS.map(|(x, z)| Wheel { mount: DVec3::new(x, MOUNT_HEIGHT, z), steered: x > 0.0, strut: Strut::TRUCK });
         let cooling = Cooling::new(360.0)?;
@@ -257,6 +258,8 @@ impl Truck {
     /// The driver and the road for the coming step: the governor on the crank, the steering toward its lane, and
     /// each wheel's spring, tyre and drive on `course`'s ground, wet where water stands on it.
     pub fn drive(&mut self, world: &mut World, course: Course<'_>) {
+        // The road or the water under its floor, for its air.
+        self.aero.above(world, |p| Some(Meters::new(det::max(course(p).level, course(p).bed))));
         let running = self.running();
         let torque = match world.joint_motion(self.crank) {
             Some(JointMotion::Turning { rate, .. }) if running => {

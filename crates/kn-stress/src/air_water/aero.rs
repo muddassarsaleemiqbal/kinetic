@@ -71,7 +71,7 @@ pub fn blow_through(
     let (Some(pose), Some((v, w))) = (world.pose(body), world.velocity(body)) else { return };
     let back = pose.rotation.inverse();
     let flow = Flow { air: back * (wind - v), spin: back * w, density, viscosity };
-    let load = shape.loads_in(&flow, None, &|at| back * field(pose.transform_point(at)));
+    let load = shape.loads_in(&flow, None, &|at| back * field(pose.transform_point(at)), None);
     apply(world, body, (pose.position, pose.rotation), load);
 }
 

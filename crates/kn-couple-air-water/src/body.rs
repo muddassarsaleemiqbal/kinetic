@@ -9,10 +9,10 @@
 //! so over the step the body feels `F₀ − P (x₁ − x₀)`: the whole force at `x₀`, its stiff part backward Euler, and the
 //! rest of the Jacobian (the skew and negative parts that make galloping and stall flutter) explicit.
 
-use kn_aero_surface::{Flow, Occlusion, Shape, Wing, WingLoads, Wrench};
+use kn_aero_surface::{Floor, Flow, Occlusion, Over, Shape, Wing, WingLoads, Wrench};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDamping, BodyId, World};
-use kn_units::{KilogramsPerCubicMeter, MetersPerSecond, PascalSeconds};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds};
 
 use crate::Split;
 
@@ -82,6 +82,11 @@ pub struct AeroBody {
     /// Its wings.
     pub wings: Vec<Mounted>,
     occlusion: Occlusion,
+    /// Its floor, and the road's distance below each of the floor's places, m, where it has one close.
+    #[serde(default)]
+    floor: Option<Floor>,
+    #[serde(default)]
+    gaps: Vec<f64>,
     length: f64,
     last: Wrench,
 }
@@ -95,6 +100,8 @@ impl AeroBody {
             shape: Shape::default(),
             wings,
             occlusion: Occlusion::default(),
+            floor: None,
+            gaps: Vec::new(),
             length: 1.0,
             last: Wrench::default(),
         };
@@ -102,7 +109,8 @@ impl AeroBody {
         out
     }
 
-    /// Changes the shape (a door opened, a panel torn off) and builds its occlusion table again.
+    /// Changes the shape (a door opened, a panel torn off) and builds its occlusion table again. Its floor is found again by
+    /// [`AeroBody::over_road`].
     pub fn reshape(&mut self, shape: Shape) {
         self.occlusion = Occlusion::build(&shape);
         let panels = shape.panels.iter().map(|p| p.centroid.length());
@@ -112,6 +120,29 @@ impl AeroBody {
         let reach = panels.chain(rods).chain(bars).chain(booms).fold(0.0, f64::max);
         self.length = kn_math::det::max(reach * 2.0, 0.1);
         self.shape = shape;
+        (self.floor, self.gaps) = (None, Vec::new());
+    }
+
+    /// Reads its floor's air as a channel over the road from now on ([`kn_aero_surface::underbody`]): it goes `ahead` and stands
+    /// `up`, unit vectors in its own axes. Again after [`AeroBody::reshape`].
+    pub fn over_road(&mut self, ahead: DVec3, up: DVec3) {
+        self.floor = Floor::of(&self.shape, ahead, up);
+        self.gaps.clear();
+    }
+
+    /// Finds the road under its floor as it stands in `world`: `road` gives the road's height, m, under a point. No road, or none
+    /// under some part of it, is open air.
+    pub fn above(&mut self, world: &World, road: impl Fn(DVec3) -> Option<Meters>) {
+        self.gaps.clear();
+        let Some((floor, pose)) = self.floor.as_ref().zip(world.pose(self.body)) else { return };
+        for &p in floor.points() {
+            let at = pose.transform_point(p);
+            let Some(height) = road(at) else {
+                self.gaps.clear();
+                return;
+            };
+            self.gaps.push(at.y - height.value());
+        }
     }
 
     /// The wrench applied at the last step, body axes about its centre, at the motion it started from.
@@ -203,7 +234,8 @@ impl AeroBody {
         let medium = moving.medium;
         let flow = Flow { air, spin, density: medium.density, viscosity: medium.viscosity };
         let skin = |at: DVec3| moving.skin.iter().find(|(p, _)| *p == at).map_or(DVec3::ZERO, |&(_, v)| v);
-        let mut total = self.shape.loads_in(&flow, Some(&self.occlusion), &skin);
+        let over = self.floor.as_ref().filter(|_| !self.gaps.is_empty()).map(|floor| Over { floor, gaps: &self.gaps });
+        let mut total = self.shape.loads_in(&flow, Some(&self.occlusion), &skin, over.as_ref());
         // Each wing in the others' wash (`wash.rs`), as they were last solved, until all have settled.
         let wash = Wash::new(wings, air, spin);
         let mut loads = vec![WingLoads::default(); wings.len()];

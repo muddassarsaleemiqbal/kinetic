@@ -20,12 +20,14 @@ impl Windage {
     /// Panels on each of `vehicles`: its body and its outline, m.
     pub(crate) fn new(vehicles: impl Iterator<Item = (BodyId, DVec3)>) -> Self {
         let panelled = |(body, size): (BodyId, DVec3)| {
-            (AeroBody::new(body, skin(size, [7, 2, 2]), Vec::new()), Meters::new(size.x))
+            let mut aero = AeroBody::new(body, skin(size, [7, 2, 2]), Vec::new());
+            aero.over_road(DVec3::X, DVec3::Y);
+            (aero, Meters::new(size.x))
         };
         Self { bodies: vehicles.map(panelled).collect() }
     }
 
-    /// The wind's loads for the coming step in `air` over a site at `ground` above the sea, at time `now`.
+    /// The wind's loads for the coming step in `air` over a site at `ground` above the sea, the world's height 0, at time `now`.
     pub(crate) fn load(&mut self, world: &mut World, air: &Air<'_>, ground: Meters, now: Seconds) {
         for (body, span) in &mut self.bodies {
             let Some(pose) = world.pose(body.body) else { continue };
@@ -43,6 +45,7 @@ impl Windage {
                 viscosity: here.dynamic_viscosity,
                 sound: here.speed_of_sound,
             };
+            body.above(world, |_| Some(Meters::new(0.0)));
             let _ = body.load(world, &medium);
         }
     }

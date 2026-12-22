@@ -24871,3 +24871,32 @@ than its twin, over twice what LOD-13 allows; LOD-13's own case is a laden climb
 and LOD-13's haul stays within 0.2 %. Away and back in 55 s and 893 m, the
 bench's car has burnt 0.4 % more than its twin, is 1.6 m behind it, at its speed to 0.02 m/s, with its coolant 0.7 K warmer and
 its ride to 0.02 mm. The 1.6 m is the far car's rolling resistance, which is read at one speed.
+
+## 646. A car's floor over the road, and a tail the air follows (`air-water-aero.md` §1.2 items 2 and 5, plan 1.21) (2026-12-22)
+
+**Context.** §264 left two of the design's own items out of a built shape's drag: the ground effect under a vehicle's floor,
+and a base pressure that follows the taper of its tail. So a splitter, a diffuser, a low ride and a nose-down pitch did
+nothing, and a fastback dragged and lifted as a van does.
+
+**Decision, the floor** (`kn_aero_surface::{Floor, Over}`, `AeroBody::{over_road, above}`). The design names a 1D Venturi. Closed
+at its sides, one gives 3.7 of downforce where the measured body has 0.36: the gap is open at the sides, and air comes in
+there. So the gap is potential flow in a thin channel (Widnall & Barrows 1970), a tridiagonal solve along the floor for each of
+four cosines across it, the outside's pressure at its nose and sides and the base's behind it. The floor and its gap are read
+off the shape's own panels and the road under them, so ride, pitch, a diffuser and a hole in the road all count. A diffuser
+stalls where Ruhrmann and Zhang (2003) measured it to, at a height of 0.65 of half the floor's width times its angle, and
+gives less below. The channel fades out between a quarter and half of the floor's width.
+
+**Decision, the tail.** A leeward face the flow turns onto by up to 30° is followed, and pulled on by `0.128 + 1.70 sin²`; past 35°
+the flow has let go and the face is in the wake, which has one pressure whatever way a face in it looks (`|c_n|^1.5` is gone).
+What outline a followed tail has drawn in raises the base's pressure. All three are fitted to Ahmed, Ramm and Faltin's
+slants and bases (SAE 840300, 1984: the 25° row from two theses that print it, the 5° and 30° rows from the paper's shares).
+
+**Rejected.** A quasi-1D channel with inflow at the sides, marched from the nose: it has no steady answer that can be found
+forward, since more air coming in lowers the pressure that draws it.
+
+**Effect.** Southampton's body with a 6.2° diffuser 40 mm up has 0.27 of downforce from its floor against 0.360 measured on the
+whole of it; the edges' two vortices are the rest. Its 16.3° diffuser makes most at 37 mm. A 4.4 m car's box at 50 m/s,
+120 mm over the road, is pulled down by 263 N level and 440 N with 0.8° of rake. Ahmed's body at 25° has 0.247 of tail and skin
+drag against 0.210 of tail alone, 0.30 of lift against 0.28, its most drag at 30° and its least near 12.5°. The box truck
+and the cube, whose sides are square, are as they were. **Left:** the edges' vortices, the wheels in the channel, the
+boundary layers of a gap under 2 cm, and how the drag peak at 30° depends on a slant's width over its length.
