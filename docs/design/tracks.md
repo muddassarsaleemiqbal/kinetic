@@ -334,6 +334,9 @@ and shallow rubber lugs lower the limit by the same law (a 40° lug holds 0.46 o
 | Road traction / damage | Low steel-on-asphalt grip (`μ ≈ 0.45–0.55`); high vibration & noise | High rubber grip (`μ ≈ 0.80–0.92`); low noise & zero road scarring |
 | Failure modes | Pin/bush pitch elongation, roller seizure, de-tracking | Cord snapping from sharp rock cuts/overload (instant belt break!), chunking, easier de-tracking (`~0.5× F_y,cap`) |
 
+**As built** (decisions §651): `Track::set_drum` holds a friction-driven band to `2 T₀ tanh(μθ/2)`, the capstan limit with
+the two runs' tensions together kept at the band's stretch.
+
 ---
 
 ## 7. Cost at 240 Hz (excavator and bulldozer)

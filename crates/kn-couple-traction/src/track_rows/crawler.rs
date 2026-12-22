@@ -2,8 +2,9 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
+use kn_track::rubber::{capstan_limit, friction_drive};
 use kn_track::shoe::Plate;
-use kn_units::{Meters, NewtonMeters, Newtons};
+use kn_units::{Meters, NewtonMeters, Newtons, Radians};
 
 use crate::decks::Sides;
 
@@ -84,6 +85,27 @@ fn station_rows(
     if world.pair_external_rows(along, across) { Ok([normal, along, across]) } else { Err(JointError::BadExternalRow) }
 }
 
+/// The drum that drives a rubber track by friction alone, an agricultural tractor's (`tracks.md` §6.2).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Drum {
+    /// The tension the band is stretched to round its wheels with nothing pulling: `kn_track::rubber::Band::tension_at`'s.
+    pub tension: Newtons,
+    /// How far round the drum it lies.
+    pub wrap: Radians,
+    /// The friction between them: some 0.5 dry, a tenth or two with wet mud between.
+    pub friction: f64,
+}
+
+impl Drum {
+    /// The most the drum passes to the band. The band's stretch, and so the tight and the slack runs' tensions together,
+    /// stays what it was, `T₁ + T₂ = 2 T₀`, and the slack one falls to `2 T₀ / (1 + e^{μθ})` before the band slips.
+    #[must_use]
+    pub fn limit(&self) -> Newtons {
+        let one = capstan_limit(Newtons::new(1.0), self.wrap, self.friction).value();
+        friction_drive(self.tension * (2.0 / (1.0 + one)), self.wrap, self.friction)
+    }
+}
+
 /// A crawler track on its frame, in the analytic belt's tier on firm ground.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Track {
@@ -101,6 +123,9 @@ pub struct Track {
     /// What its worn running gear drags on the belt over a sound one, N.
     #[serde(default)]
     pub(super) drag: f64,
+    /// The drum that drives it by friction; `None` for a sprocket's teeth.
+    #[serde(default)]
+    pub(super) drum: Option<Drum>,
     /// The belt's speed over the frame over the last step, forward positive.
     pub(super) speed: f64,
     /// The ground run's tension, where the belt is links between its rollers ([`Track::on_links`]); `None` for a belt
@@ -155,6 +180,7 @@ impl Track {
             hub,
             brake: 0.0,
             drag: 0.0,
+            drum: None,
             speed: 0.0,
             links: None,
             turn: 1.0,
@@ -216,6 +242,19 @@ impl Track {
         if !self.brake.is_finite() {
             self.brake = 0.0;
         }
+    }
+
+    /// Drives the track by friction on `drum` from the next step on, or by its sprocket's teeth again with none. Past what
+    /// the drum passes ([`Drum::limit`]) the band slips on it, and so the track pulls no harder.
+    pub fn set_drum(&mut self, drum: Option<Drum>) {
+        self.drum = drum;
+    }
+
+    /// Whether its band slipped on its drum over the last step: the ground pushed it as hard as the drum passes.
+    #[must_use]
+    pub fn slips(&self) -> bool {
+        let push: f64 = self.stations.iter().map(|s| s.state.force[0]).sum();
+        self.drum.is_some_and(|d| push.abs() >= 0.999 * d.limit().value())
     }
 
     /// Sets what its worn running gear drags on the belt from the next step on ([`super::Guides::drag`]), over the sound

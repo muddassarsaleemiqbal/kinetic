@@ -23673,3 +23673,20 @@ does not turn, the sprocket's own wear, and the same at full detail, whose joint
 **Test.** The test crawler coasts to a stop at 0.2334 m/s² by Bekker's law and by hand alike; with dry joints and three of
 seven rollers a side seized it slows at 0.818, by the 11.9 kN of drag they add. A chain worn 3 % hangs its top run a third
 and more slacker until half the growth is pumped out at the idler.
+
+## 651. A rubber track slips on its friction drum (`tracks.md` §6.2) (2026-12-22)
+
+**Context.** An agricultural tractor's rubber track is turned by friction on a drum, with no teeth. `kn_track::rubber` had
+the capstan law for it, and in the world every track pulled as if it had a sprocket.
+
+**Decision.** `Track::set_drum` gives a track a `Drum`: the tension its band is stretched to, how far round the drum it
+lies and the friction between them. The band's stretch keeps the two runs' tensions together at `T₁ + T₂ = 2 T₀`, so the
+drum passes `2 T₀ tanh(μθ/2)` before the band slips (Euler–Eytelwein's capstan limit, as `kn_track::rubber` cites it). The
+stations' rows along the ground are capped at their shares of that by load, and
+`Track::slips` says when they stand at it. The friction is the caller's: some 0.5 dry, a tenth or two muddy.
+
+Not built: the heat the slipping makes in the band, and the drum running ahead of the band: the belt has the drum's speed
+even while it slips, so a tractor whose drum slips shows it by pulling no harder, not by its engine running up.
+
+**Test.** The 20 t crawler on bands at 20 kN, its drums locked on a 10° slope: at 0.5 it stands; at 0.1 it slides down at
+1.080 m/s², `g sin θ` less the 12.4 kN its two bands pass.

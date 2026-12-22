@@ -220,6 +220,7 @@ impl Track {
         let gap = (point - footing.road.point).dot(n);
         let area = self.cell * self.plate.width.value();
         let [along, sideways] = shear_laws(&self.plate, self.cell, &station.state, footing, gap);
+        let along = self.driven(along, station.state.load);
         let [r_normal, r_along, r_across] = station.rows;
         world.set_external_row_sides(r_normal, at(n, DVec3::ZERO, None).all())
             && world.set_external_row_sides(r_along, at(forward, -spin, Some(belt)).all())
@@ -231,6 +232,19 @@ impl Track {
 }
 
 impl Track {
+    /// A station's along row under `load`, held to its share of what a friction drum passes to the band ([`super::Drum`]).
+    fn driven(&self, along: ExternalKind, load: f64) -> ExternalKind {
+        let Some(drum) = self.drum else { return along };
+        let carried: f64 = self.stations.iter().map(|s| s.state.load).sum();
+        let most = if carried > 0.0 { drum.limit().value() * load / carried } else { 0.0 };
+        match along {
+            ExternalKind::Series { stiffness, damping, deflection, tread, drift, cap } => {
+                ExternalKind::Series { stiffness, damping, deflection, tread, drift, cap: cap.min(most) }
+            }
+            other => other,
+        }
+    }
+
     /// Brings fresh shoes under the stations as the belt runs over a step `h`: each shoe touches down unsheared at the
     /// front of the run (rear, running backward) and carries its shear and sheared travel rearward with the belt
     /// (`kn_track::shoe::Belt`; Janosi & Hanamoto 1961, the shear `j = i x` grown along the run). A station's shoes are

@@ -3,6 +3,7 @@
 
 pub(super) mod crawler;
 mod deck;
+mod drum;
 mod pivot;
 mod slope;
 mod soil;
