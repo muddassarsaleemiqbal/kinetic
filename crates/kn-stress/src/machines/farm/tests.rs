@@ -82,7 +82,14 @@ fn em04_a_second_set_synchronises_closes_and_shares_the_load() {
     println!("on the line: {shared:.0?} W at {:.3} Hz", farm.reading().hertz);
     let (a, b) = (shared[0], shared[1]);
     assert!((a / b - 1.0).abs() < 0.05, "{a} and {b} W");
-    assert!((farm.reading().hertz - 50.0).abs() < 0.1, "{} Hz", farm.reading().hertz);
+    // Over a second: within a turn each firing swings the crank 0.7 % either way.
+    let (mut hertz, mut steps) = (0.0, 0.0);
+    while steps < 240.0 {
+        farm.step();
+        hertz += farm.reading().hertz;
+        steps += 1.0;
+    }
+    assert!((hertz / steps - 50.0).abs() < 0.05, "{} Hz", hertz / steps);
 }
 
 /// Two sets sharing half a set's load; the second's fuel is cut. The first turns it as a motor, taking its engine's friction and

@@ -205,9 +205,10 @@ pub fn genset_engine(droop: f64) -> Option<EngineSpec> {
     })
 }
 
-/// MECH-06's alternator: 100 kVA, 400 V, four poles, AC-08's per-unit machine (`X_d = X_q = 1.2`, `R_a = 0.03`,
-/// validation.md) with an amortisseur; the transient parameters and the damping are typical of a set of this size
-/// (estimates, as `kn-electric-machine`'s AC-09 sets).
+/// MECH-06's alternator: 100 kVA, 400 V, four poles, with the per-unit reactances and time constants its maker gives a machine of 85 kVA (Stamford
+/// UCI224G, winding 311, at 400 V and 50 Hz: `X_d` 2.20, `X_q` 1.01, `X'_d` 0.17, `X''_d` 0.12, `T'_do` 0.75 s, `T''_d` 8 ms, so
+/// `T''_do = T''_d X'_d / X''_d`; 0.055 Ω a phase). The quadrature damper's time constant and the damping are not in it
+/// (estimates). AC-08's machine of `validation.md` is `kn-electric-machine`'s.
 #[must_use]
 pub const fn alternator() -> SyncParams {
     SyncParams {
@@ -215,13 +216,13 @@ pub const fn alternator() -> SyncParams {
         line: Volts::new(400.0),
         poles: 4,
         rated: RadiansPerSecond::new(OMEGA_50),
-        xd: 1.2,
-        xq: 1.2,
-        xd1: 0.25,
-        xd2: 0.15,
+        xd: 2.20,
+        xq: 1.01,
+        xd1: 0.17,
+        xd2: 0.12,
         ra: 0.03,
-        td0: Seconds::new(2.0),
-        td0_2: Seconds::new(0.03),
+        td0: Seconds::new(0.75),
+        td0_2: Seconds::new(0.0113),
         tq0_2: Seconds::new(0.05),
         damping: 2.0,
     }

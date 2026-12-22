@@ -26213,3 +26213,12 @@ so their load and their shielding, and hangs a ring of ice on each as a force; t
 laid up, read as tonnes on its empty hook: 20 mm is 1.5 t of ice, worth 0.74 t there, and half as much wind again.
 
 **Left out:** rime, and ice that falls off.
+
+## 853. The benches' generator has its maker's reactances (`kn-stress` `machines/specs.rs`, issue #113) (2026-12-22)
+
+**Context.** MECH-06's alternator had AC-08's `X_d = X_q = 1.2`, a figure for checking a phasor by hand, and guessed transients.
+
+**Decision.** It takes the per-unit figures Stamford gives an 85 kVA machine (UCI224G, winding 311, at 400 V and 50 Hz). AC-08 keeps its own in
+`kn-electric-machine`. **Effect.** A 60 % block dips the voltage 12.3 % and the frequency 5.2 %, back inside 2 % in 0.65 s; at 40 % 8.6 % and 3.5 %. Two
+sets still synchronise and share. EM-04 now takes the bus's frequency over a second, since each firing swings the crank by 0.7 % either way.
+**Left.** The quadrature damper's time constant, the damping and the regulator's gains, which its sheet does not give.

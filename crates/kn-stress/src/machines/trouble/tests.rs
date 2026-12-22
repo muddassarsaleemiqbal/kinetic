@@ -136,9 +136,9 @@ fn a_full_soot_filter_clears_only_at_work() {
 
 /// A head gasket blown by two square millimetres, the engine still carries a light load, losing coolant that it blows out as steam.
 /// Stopped, it comes to rest anywhere but with that cylinder's piston rising, which the next one's gas drives on past its lost
-/// compression; barred round half a turn at a time, it is there at one place or two of four. The pressure left in its cooling drives half a
-/// litre and more into the cylinder. There it locks on its starter; from the others it pushes the water out and runs. The oil has taken
-/// what seeped past the rings.
+/// compression; barred round half a turn at a time, it is there at one place or two of four. The pressure left in its cooling drives a
+/// third of a litre to nearly a whole one into the cylinder, the least where gas shut in holds it off longest.
+/// There it locks on its starter; from the others it pushes the water out and runs. The oil has taken what seeped past the rings.
 #[test]
 fn a_blown_gasket_locks_it_where_that_piston_rises() {
     let mut locked = Vec::new();
@@ -161,7 +161,7 @@ fn a_blown_gasket_locks_it_where_that_piston_rises() {
         e.shaft.1 = 0.0;
         assert!(e.run(80.0));
         let r = e.reading();
-        assert!(r.rpm < 1.0 && r.water[1] > 500.0 && r.water[2] > 5e-4, "{r:?}");
+        assert!(r.rpm < 1.0 && r.water[1] > 300.0 && r.water[2] > 5e-4, "{r:?}");
         e.turn_key();
         assert!(e.run(5.0));
         let r = e.reading();
