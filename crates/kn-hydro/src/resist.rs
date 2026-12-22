@@ -7,15 +7,21 @@
 //! - [`friction`]: the ITTC 1957 line and the viscous resistance `(1 + k) ½ ρ V² S (C_F + ΔC_F)`.
 //! - [`wave`]: Holtrop & Mennen's form factor `1 + k₁` and wave-making resistance `R_W`, and an immersed
 //!   transom's `R_TR`; [`resistance`] is the whole.
+//! - [`behind`]: what the hull does to the screws behind it: the wake they work in and the thrust they lose to it.
+//! - [`rough`]: the friction that paint, slime and barnacles add.
 
+pub mod behind;
 pub mod friction;
 pub mod hull;
 pub mod measure;
+pub mod rough;
 pub mod wave;
 
+pub use behind::{Behind, behind};
 pub use friction::{friction_line, viscous};
 pub use hull::{Hull, Water};
 pub use measure::measure;
+pub use rough::{Fouling, allowance};
 pub use wave::{form_factor, transom, wave_making};
 
 use kn_units::{MetersPerSecond, Newtons};

@@ -1,9 +1,9 @@
-//! A boat's engine and screw (`air-water-hydro.md` §5.1): a governed marine diesel of `kn-engine`, its reduction gear, and a B-series screw on
+//! A boat's engine and screw (`air-water-hydro.md` §5.1): a governed marine diesel of `kn-engine`, its reduction gear, and a screw on
 //! the shaft, whose torque the engine has to find. A screw that loads up as the boat slows pulls the engine down off its governor; one
 //! that comes out of a wave lets it race until the governor catches it.
 
 use kn_engine::engine::{Engine, EngineSpec, Inputs};
-use kn_hydro::{BSeries, Immersion, Loads};
+use kn_hydro::{Immersion, Loads, Screw};
 use kn_math::det;
 use kn_units::{KilogramsPerCubicMeter, MetersPerSecond, RadiansPerSecond};
 
@@ -13,7 +13,7 @@ use super::boat::SEA;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Drive {
     engine: Engine,
-    screw: BSeries,
+    screw: Screw,
     /// Engine turns a turn of the screw.
     gear: f64,
     /// The engine's, the gear's and the screw's inertia at the crank, kg·m².
@@ -26,7 +26,7 @@ impl Drive {
     /// The engine of `spec` on its governor's speed, turning `screw` through `gear`; the turning parts' `inertia` at the crank, kg·m². `None`
     /// for an engine with no governor or one that cannot be built.
     #[must_use]
-    pub fn new(spec: EngineSpec, screw: BSeries, gear: f64, inertia: f64) -> Option<Self> {
+    pub fn new(spec: EngineSpec, screw: Screw, gear: f64, inertia: f64) -> Option<Self> {
         let omega = spec.governor?.setpoint;
         let engine = Engine::new(spec, 0.0, 101_325.0, 288.15, 363.15).ok()?;
         Some(Self { engine, screw, gear, inertia, theta: 0.0, omega })
@@ -40,7 +40,7 @@ impl Drive {
 
     /// Its screw.
     #[must_use]
-    pub const fn screw(&self) -> BSeries {
+    pub const fn screw(&self) -> Screw {
         self.screw
     }
 

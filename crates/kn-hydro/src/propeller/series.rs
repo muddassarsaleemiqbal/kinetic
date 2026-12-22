@@ -12,13 +12,25 @@ use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeters, Ne
 use super::quadrant::{stalled, star};
 use super::table::{THRUST, TORQUE};
 use crate::propeller::cavitation::{Immersion, back_cavitation, cavitation_number, stalled_kept, thrust_kept};
-use crate::propeller::ventilation::submerged_share;
+use crate::propeller::ventilation::{Working, kept_near};
 
 /// The highest advance ratio the polynomials may be read at, beyond any B-series screw's zero thrust: past it they turn
 /// back up.
 pub const MOST_ADVANCE: f64 = 1.6;
 /// The greatest advance ratio reported, ahead or astern: a stopped screw's has no end.
 const FARTHEST: f64 = 100.0;
+
+/// The power of the thrust it keeps near the surface that an open screw's torque keeps.
+const OPEN: f64 = 0.85;
+
+/// The advance ratio of a screw whose turns carry its pitch circle's measure `n D` at `turned`, in water coming at `ahead`.
+pub(super) fn advance(turned: f64, ahead: f64) -> f64 {
+    if turned.abs() * FARTHEST <= ahead.abs() {
+        FARTHEST * ahead.signum() * if turned < 0.0 { -1.0 } else { 1.0 }
+    } else {
+        ahead / turned
+    }
+}
 
 /// A Wageningen B-series screw.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -44,7 +56,7 @@ pub struct Loads {
     pub advance: f64,
     /// The back-cavitation extent on Burrill's diagram, per cent; none for blades that are stalled.
     pub cavitation: f64,
-    /// The share of thrust and torque kept, from cavitation and the disc's share under water.
+    /// The share of its thrust kept, from cavitation and how near the surface it works.
     pub kept: f64,
 }
 
@@ -107,11 +119,7 @@ impl BSeries {
                 kept: 1.0,
             };
         }
-        let advance = if n.abs() * d * FARTHEST <= va.abs() {
-            FARTHEST * va.signum() * if n < 0.0 { -1.0 } else { 1.0 }
-        } else {
-            va / (n * d)
-        };
+        let advance = advance(n * d, va);
         let [open, turning] = if n > 0.0 && (0.0..=self.pitch_ratio).contains(&advance) {
             let scale = density.value() * n * n * d * d * d * d;
             [scale * self.thrust_coefficient(advance), scale * d * self.torque_coefficient(advance)]
@@ -125,11 +133,22 @@ impl BSeries {
         let loading = open.abs() / det::max(projected * dynamic, 1e-9);
         let stall = stalled(self.pitch_ratio, advance);
         let working = back_cavitation(sigma, loading);
-        let share = submerged_share(immersion.depth, self.diameter);
-        let kept = share * (thrust_kept(working) * (1.0 - stall) + stalled_kept(sigma, loading) * stall);
+        let solid = thrust_kept(working) * (1.0 - stall) + stalled_kept(sigma, loading) * stall;
+        let near = kept_near(
+            &Working {
+                depth: immersion.depth,
+                diameter: self.diameter,
+                area_ratio: self.area_ratio,
+                advance,
+                thrust: open.abs() / det::max(density.value() * n * n * d * d * d * d, 1e-9),
+                speed2: va * va + speed_07 * speed_07,
+            },
+            immersion.gravity,
+        );
+        let kept = near * solid;
         Loads {
             thrust: Newtons::new(open * kept),
-            torque: NewtonMeters::new(turning * kept),
+            torque: NewtonMeters::new(turning * solid * det::pow(near, OPEN)),
             advance,
             cavitation: working * (1.0 - stall),
             kept,

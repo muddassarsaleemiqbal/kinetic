@@ -16,7 +16,8 @@ use std::time::Instant;
 use kn_aero_surface::Shape as AeroShape;
 use kn_couple_air_water::{Hold, HullBody, Jet, Swell};
 use kn_flood::{Compartment, Flooding, Opening, Room};
-use kn_hydro::{BSeries, Immersion, propeller::slipstream};
+use kn_hydro::propeller::{jet_speed, push_left, slipstream};
+use kn_hydro::{BSeries, Immersion};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Assembly, BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
@@ -241,13 +242,22 @@ impl Ship {
         let along = v.dot(ahead);
         let (screw, revs, across) = SCREW;
         self.thrust = 0.0;
+        let water = (density, MetersPerSecondSquared::new(GRAVITY));
+        let behind = self.hull.behind(water, MetersPerSecond::new(along), (across.len(), screw.diameter));
+        let inflow = behind.inflow(MetersPerSecond::new(along));
         // A screw's wash runs aft from it, faster than the water it works in.
         let wash = across.map(|z| {
             let at = pose.position + pose.rotation * (screw_at(z) - self.centre);
-            let thrust = push(world, self.body(), (screw, revs), (at, ahead, along), surface);
+            let thrust = screwed((screw, revs), inflow, surface(at).value() - at.y);
+            world.apply_force(self.body(), ahead * thrust * (1.0 - behind.deduction), at);
             self.thrust += thrust;
-            let jet = slipstream(Newtons::new(thrust), MetersPerSecond::new(along), screw.diameter, density);
-            Jet { start: at, axis: -ahead, radius: jet.radius.value(), gain: jet.speed.value() - det::max(along, 0.0) }
+            let jet = slipstream(Newtons::new(thrust), inflow, screw.diameter, density);
+            Jet {
+                start: at,
+                axis: -ahead,
+                radius: jet.radius.value(),
+                gain: jet.speed.value() - det::max(inflow.value(), 0.0),
+            }
         });
         let course = det::atan2(ahead.z, ahead.x);
         let off = det::atan2(det::sin(course - self.heading), det::cos(course - self.heading));
@@ -256,7 +266,10 @@ impl Ship {
         let (thruster, top, place) = THRUSTER;
         let side = pose.rotation * DVec3::Z * command.signum();
         let bow = pose.position + pose.rotation * (place - self.centre);
-        let _ = push(world, self.body(), (thruster, command.abs().min(top)), (bow, side, 0.0), surface);
+        let depth = surface(bow).value() - bow.y;
+        let push = screwed((thruster, command.abs().min(top)), MetersPerSecond::new(0.0), depth);
+        let jet = jet_speed(Newtons::new(push), thruster.diameter, density);
+        world.apply_force(self.body(), side * push * push_left(MetersPerSecond::new(along), jet, true), bow);
         blow(world, self.body(), &self.aero, wind);
         let body = self.body();
         let _ = self.hold.load(world, body, (density, surface(pose.position)), dt);
@@ -268,16 +281,9 @@ impl Ship {
     }
 }
 
-/// A screw of `(propeller, rev/s)` at `(place, along, inflow)` pushing along the unit vector `along` with `inflow`
-/// m/s coming into it; its thrust, N, none when it is out of the water.
-fn push(
-    world: &mut World,
-    body: BodyId,
-    (propeller, revs): (BSeries, f64),
-    (place, along, inflow): (DVec3, DVec3, f64),
-    surface: &impl Fn(DVec3) -> Meters,
-) -> f64 {
-    let depth = surface(place).value() - place.y;
+/// The thrust, N, of a screw of `(propeller, rev/s)` its shaft `depth` m deep with the water coming at `inflow`; none when it is out of
+/// the water.
+fn screwed((propeller, revs): (BSeries, f64), inflow: MetersPerSecond, depth: f64) -> f64 {
     if depth <= 0.0 || revs <= 0.0 {
         return 0.0;
     }
@@ -288,10 +294,7 @@ fn push(
         gravity: MetersPerSecondSquared::new(GRAVITY),
     };
     let turning = RadiansPerSecond::new(core::f64::consts::TAU * revs);
-    let loads = propeller.loads(KilogramsPerCubicMeter::new(SEA), turning, MetersPerSecond::new(inflow), &immersion);
-    let thrust = loads.thrust.value();
-    world.apply_force(body, along * thrust, place);
-    thrust
+    propeller.loads(KilogramsPerCubicMeter::new(SEA), turning, inflow, &immersion).thrust.value()
 }
 
 /// Where a main screw stands, `z` across the beam, in the box's frame.

@@ -11,9 +11,9 @@
 //! its keel lies nearer level than upright and some of it is dry; a hull gone under, or on end, is dragged as any other body is.
 
 use kn_hydro::drag::{ACROSS, WHOLE};
-use kn_hydro::resist::{form_factor, transom, viscous, wave_making};
+use kn_hydro::resist::{allowance, form_factor, transom, viscous, wave_making};
 use kn_hydro::squat::deep_speed;
-use kn_hydro::{Bottom, Drag, Hull, HydroMesh, Squat, Water, Wetted, drag, resist};
+use kn_hydro::{Behind, Bottom, Drag, Fouling, Hull, HydroMesh, Squat, Water, Wetted, drag, resist};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDamping, BodyId, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, PascalSeconds, SquareMeters};
@@ -41,13 +41,16 @@ pub struct Dragged {
     pub bottom: Option<(Bottom, Meters)>,
     /// How shallow water draws it down, for a hull.
     pub squat: Squat,
+    /// What grows on its bottom.
+    pub fouling: Fouling,
 }
 
 impl HullBody {
     /// Dragged by water of `viscosity` whichever way it moves, as any closed shell is: a crate, a car, a wreck.
     #[must_use]
     pub fn dragged(self, viscosity: PascalSeconds) -> Self {
-        Self { dragged: Some(Dragged { viscosity, hull: None, bottom: None, squat: Squat::default() }), ..self }
+        let (squat, fouling) = (Squat::default(), Fouling::Smooth);
+        Self { dragged: Some(Dragged { viscosity, hull: None, bottom: None, squat, fouling }), ..self }
     }
 
     /// Dragged by water of `viscosity` as a hull: its resistance along its keel (the body's x axis) from the
@@ -59,7 +62,7 @@ impl HullBody {
         let hull = resist::measure(&self.shell, (DVec3::ZERO, DQuat::IDENTITY), &|_| level, DVec3::X);
         let hull = hull.filter(|h| h.prismatic < FULLEST);
         let squat = Squat::of(&self.shell, level);
-        Self { dragged: Some(Dragged { viscosity, hull, bottom: None, squat }), ..self }
+        Self { dragged: Some(Dragged { viscosity, hull, bottom: None, squat, fouling: Fouling::Smooth }), ..self }
     }
 
     /// [`HullBody::keeled`] for a hull that rises onto the plane, on the bottom its own shell has ([`Bottom::of`]).
@@ -70,9 +73,31 @@ impl HullBody {
         let keeled = self.keeled(viscosity);
         Self { dragged: keeled.dragged.map(|d| Dragged { bottom, ..d }), ..keeled }
     }
+
+    /// Its bottom as foul as `fouling` where it runs as a hull ([`HullBody::keeled`]).
+    pub const fn foul(&mut self, fouling: Fouling) {
+        if let Some(dragged) = &mut self.dragged {
+            dragged.fouling = fouling;
+        }
+    }
 }
 
 impl Dragged {
+    /// What this hull does at `speed` along its keel, in water of `(density, gravity)`, to its `screws` of `diameter`
+    /// ([`resist::behind`]), nothing for what is no hull.
+    #[must_use]
+    pub fn behind(
+        &self,
+        (density, gravity): (KilogramsPerCubicMeter, MetersPerSecondSquared),
+        speed: MetersPerSecond,
+        screws: (usize, Meters),
+    ) -> Behind {
+        let water = Water { density, viscosity: self.viscosity, gravity };
+        self.hull.map_or_else(Behind::default, |hull| {
+            resist::behind(&hull, &water, speed, screws, allowance(&hull, &water, speed, self.fouling.sand()))
+        })
+    }
+
     /// Its planing bottom's lift and drag, its transom's section carrying `sway` sideways; no share of the whole for a hull that has none.
     pub(super) fn plane(
         &self,
@@ -113,7 +138,8 @@ impl Dragged {
             // In shallow water it is held back as it would be faster in deep.
             let midship = SquareMeters::new(hull.volume.value() / (hull.prismatic * hull.length.value()));
             let v = deep_speed(&water, depth, midship, MetersPerSecond::new(past.x));
-            let rubs = viscous(&hull, &water, v, form_factor(&hull), 0.0).value();
+            let rough = allowance(&hull, &water, v, self.fouling.sand());
+            let rubs = viscous(&hull, &water, v, form_factor(&hull), rough).value();
             let afloat = 1.0 - plane.share;
             // On the plane only what it displaces beyond its bottom's wedge makes waves of its own.
             let making = afloat * wetted.volume.value() / hull.volume.value() + plane.share * plane.beyond;

@@ -12,7 +12,7 @@ use kn_couple_air_water::{Hold, HullBody, Jet, Swell};
 use kn_engine::engine::EngineSpec;
 use kn_engine::governor::Governor;
 use kn_flood::{Compartment, Flooding, Opening, Room};
-use kn_hydro::{BSeries, Hull, HydroMesh, Immersion, Slamming, Water, propeller::slipstream};
+use kn_hydro::{BSeries, Ducted, Hull, HydroMesh, Immersion, Screw, Slamming, Water, propeller::slipstream};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
@@ -86,12 +86,14 @@ impl Class {
         }
     }
 
-    /// Its screws (Wageningen B-series; Oosterveld & van Oossanen 1975).
+    /// Its screws: the workboat's open, of Wageningen's B-series; the trawler's in a nozzle, for its pull on a net.
     #[must_use]
-    pub const fn screw(self) -> BSeries {
+    pub const fn screw(self) -> Screw {
         match self {
-            Self::Workboat => BSeries { diameter: Meters::new(0.6), pitch_ratio: 1.0, area_ratio: 0.55, blades: 3 },
-            Self::Trawler => BSeries { diameter: Meters::new(2.2), pitch_ratio: 0.8, area_ratio: 0.55, blades: 4 },
+            Self::Workboat => {
+                Screw::Open(BSeries { diameter: Meters::new(0.6), pitch_ratio: 1.0, area_ratio: 0.55, blades: 3 })
+            }
+            Self::Trawler => Screw::Ducted(Ducted { diameter: Meters::new(2.2), pitch_ratio: 0.9 }),
         }
     }
 
@@ -238,7 +240,7 @@ impl Boat {
             Class::Workboat => hull.planing(PascalSeconds::new(VISCOSITY)),
             Class::Trawler => hull.keeled(PascalSeconds::new(VISCOSITY)),
         };
-        let behind = DVec3::X * (0.5 * class.screw().diameter.value());
+        let behind = DVec3::X * (0.5 * class.screw().diameter().value());
         let stocks: Vec<DVec3> = class.shafts().iter().map(|&z| screw_at(class, z) - behind).collect();
         Ok(Self {
             class,
@@ -272,7 +274,10 @@ impl Boat {
         let (Some(pose), Some((v, w))) = (world.pose(body), world.velocity(body)) else { return false };
         let ahead = pose.rotation * DVec3::X;
         let past = v - swell.orbit - swell.current;
-        let inflow = MetersPerSecond::new(past.dot(ahead));
+        let way = MetersPerSecond::new(past.dot(ahead));
+        let screws = (self.drives.len(), self.class.screw().diameter());
+        let behind = self.hull.behind((density, MetersPerSecondSquared::new(GRAVITY)), way, screws);
+        let inflow = behind.inflow(way);
         self.thrust = 0.0;
         let mut wash = Vec::with_capacity(self.drives.len());
         for (drive, &z) in self.drives.iter_mut().zip(self.class.shafts()) {
@@ -286,8 +291,8 @@ impl Boat {
             });
             let Some(loads) = drive.run(inflow, immersion.as_ref(), dt.value()) else { continue };
             self.thrust += loads.thrust.value();
-            world.apply_force(body, ahead * loads.thrust.value(), at);
-            let jet = slipstream(loads.thrust, inflow, drive.screw().diameter, density);
+            world.apply_force(body, ahead * loads.thrust.value() * (1.0 - behind.deduction), at);
+            let jet = slipstream(loads.thrust, inflow, drive.screw().diameter(), density);
             let gain = jet.speed.value() - det::max(inflow.value(), 0.0);
             wash.push(Jet { start: at, axis: -ahead, radius: jet.radius.value(), gain });
         }
@@ -330,7 +335,7 @@ pub(super) fn calm(hull: &Hull, speed: f64) -> [f64; 2] {
 
 /// Where `class`'s screw stands, `z` across the beam, about its centre of mass: under the transom.
 fn screw_at(class: Class, z: f64) -> DVec3 {
-    let (size, down) = (class.size(), 0.3 * class.screw().diameter.value());
+    let (size, down) = (class.size(), 0.3 * class.screw().diameter().value());
     class.amidships() + DVec3::new(-0.5 * size.x, -0.5 * size.y - down, z)
 }
 

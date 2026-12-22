@@ -7,21 +7,30 @@
 //!   B-series' measured four-quadrant series.
 //! - [`cavitation`]: the cavitation number and thrust loading at 0.7 R, the back-cavitation extent they give on
 //!   Burrill's diagram, and the thrust kept.
-//! - [`ventilation`]: the share of the disc under the water.
+//! - [`ventilation`]: what is left of it near the surface, where it makes waves, comes out of the water and draws air down.
+//! - [`duct`]: a Ka4-70 screw in a nozzle 19A, the whole and the nozzle's part, in all four quadrants.
+//! - [`tunnel`]: what way on takes from a thruster's push.
 //! - [`slipstream`]: the jet behind the disc by momentum theory, which a rudder sits in.
 
 mod angles;
 pub mod cavitation;
+pub mod duct;
+mod nozzle;
 mod quadrant;
+mod screw;
 pub mod series;
 pub mod slipstream;
 pub mod table;
+pub mod tunnel;
 pub mod ventilation;
 
 pub use cavitation::{Immersion, back_cavitation, cavitation_number, thrust_kept};
+pub use duct::Ducted;
+pub use screw::Screw;
 pub use series::{BSeries, Loads, MOST_ADVANCE};
 pub use slipstream::{Slipstream, slipstream};
-pub use ventilation::submerged_share;
+pub use tunnel::{jet_speed, push_left};
+pub use ventilation::{Working, kept_near, near_surface};
 
 #[cfg(test)]
 mod tests;

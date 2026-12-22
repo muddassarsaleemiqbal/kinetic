@@ -28,7 +28,7 @@ const AT_07: f64 = 0.7 * core::f64::consts::PI;
 pub(super) type Star = [f64; 2];
 
 /// Where `x` lies among the rising `at`: the two either side of it and the second's share, held at the ends.
-fn between<'a, T>(at: &[f64], what: &'a [T], x: f64) -> Option<(&'a T, &'a T, f64)> {
+pub(super) fn between<'a, T>(at: &[f64], what: &'a [T], x: f64) -> Option<(&'a T, &'a T, f64)> {
     let last = at.len().checked_sub(1)?;
     let i = at.iter().take(last).rposition(|&a| a <= x).unwrap_or(0);
     let (a, b) = (at.get(i)?, at.get(i + 1)?);

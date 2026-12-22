@@ -401,6 +401,7 @@ at the surface as for its pressure, given the direction of travel. `L` and `B` c
 from the deepest wetted point, `A_WP` from the area the waterline encloses, and `A_M` from the wetted shell's cut at
 mid-length. `lcb` comes from the centre of buoyancy, and the transom from the wetted area facing within 45° of aft.
 A box and a V-section prism give their hand values to 10⁻⁹.
+`Fouling` is a hull's bottom, from fresh paint to a crust of barnacles, and `rough` its `ΔC_F` (§720).
 
 ### 4.3 Planing hydrodynamics, spray drag and wave slamming
 
@@ -509,8 +510,11 @@ polynomials over 20° so that neither force jumps. Astern at bollard it gives 75
 stream it drags, and driven by the stream it turns its engine. Stalled blades keep what their wake carries at vapour
 pressure, `C_D (0) (1 + σ)`. Cavitation reads the back-sheet
 extent from Carmichael's fit to Burrill's diagram, as MIT's 2.611 notes give it. Thrust and torque are kept whole to
-10 % and fall linearly to 0.35 at 50 %, a chosen shape. Ventilation scales them by the disc's submerged share, with no
-drawdown. The wake fraction, thrust deduction, noise and erosion are left to the coupling.
+10 % and fall linearly to 0.35 at 50 %, a chosen shape. The noise and erosion are left to the coupling.
+
+**As built (`decisions.md` §720).** Near the surface a screw keeps Minsaas's share (1983), less what the air it draws down
+takes; behind a hull it works in Holtrop's wake and loses his deduction (`kn_hydro::behind`, `HullBody::behind`). A `Screw` is
+open or a Ka4-70 in nozzle 19A (`Ducted`), in all four quadrants.
 
 ### 5.2 Rudders in propeller slipstream
 
@@ -547,7 +551,8 @@ A rudder is an `AeroBody` in the water on its own body, its stock's torque the w
 - **Tunnel bow/stern thrusters (`thruster`, Chislett & Björheden 1966):**
   Momentum thrust $T = \rho_w A_{\text{tun}} v_{\text{jet}}^2$ attenuated by forward crossflow
   $\eta_{\text{cross}}(V / v_{\text{jet}}) = 1 / (1 + 2.2 (V / v_{\text{jet}})^{1.6})$ — effective while docking,
-  fading naturally past $4\text{–}5\text{ knots}$.
+  fading naturally past $4\text{–}5\text{ knots}$. *As built (§720):* `kn_hydro::propeller::push_left`,
+  `exp(−7 (V / v_jet)²)` forward and `exp(−3 …)` aft (Palmer, Hearn and Stevenson 2009).
 
 ---
 

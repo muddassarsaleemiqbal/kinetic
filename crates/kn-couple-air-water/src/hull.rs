@@ -35,7 +35,9 @@
 use kn_hydro::{End, HydroMesh, Impact, Memory, Radiation, Wetted, wet};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{AddedInertia, BodyId, World};
-use kn_units::{CubicMeters, Joules, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared};
+use kn_units::{
+    CubicMeters, Joules, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared,
+};
 
 use crate::body::apply;
 
@@ -136,6 +138,20 @@ impl HullBody {
     #[must_use]
     pub const fn on_plane(&self) -> (f64, f64) {
         self.planed
+    }
+
+    /// What it does to its `screws` of `diameter`, making `way` along its keel in water of `density` under `gravity`: the wake they work
+    /// in and the thrust they lose to it, less as it rises onto the plane and leaves them clean water. Nothing for a body that is no hull.
+    #[must_use]
+    pub fn behind(
+        &self,
+        water: (KilogramsPerCubicMeter, MetersPerSecondSquared),
+        way: MetersPerSecond,
+        screws: (usize, Meters),
+    ) -> kn_hydro::Behind {
+        let afloat = 1.0 - self.planed.0;
+        let full = self.dragged.map_or_else(kn_hydro::Behind::default, |d| d.behind(water, way, screws));
+        kn_hydro::Behind { wake: full.wake * afloat, deduction: full.deduction * afloat }
     }
 
     /// The work a slam ([`kn_hydro::Slamming`]) has behind it on one of this hull's panels, `mass` the hull's: what is lost

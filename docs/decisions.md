@@ -25330,3 +25330,10 @@ pins' heat capacity and loss. **Left:** its mains side is a figure in watts, not
 A nozzle's body is pushed back by `ρ Q v`, and what the jet lands on takes what it still carries. It falls on its way and slows
 as the air tears it, by an **estimated** 1,600 diameters to a natural log, which puts a 38 mm monitor's jet down some 50 m off. A 2,000 L/min
 one pushes its cart with 980 N. A burst hose is this jet on the hose's last body. **Left:** no scene has a monitor yet.
+## 720. A screw works behind a hull, near the surface, in a nozzle or a tunnel, and a foul bottom drags (plan 1.23)
+
+- **Behind the hull:** the wake fraction and thrust deduction are Holtrop and Mennen's for twin screws and for one at an open stern (1982), `kn_hydro::behind`, from the hull's own particulars. Their single-screw formula for a full stern is left out: it needs an aperture, a skeg and a stern coefficient that a built box has not got, and gives any number for a box. Both fade as a hull rises onto the plane.
+- **Near the surface:** Minsaas, Faltinsen and Persson's `β` (1983) replaces the disc's dry share, which gave half the thrust half out of the water where they measured a third. Air drawn down cuts a loaded screw's blades to a quarter of their lift. Its onset, from `h/R` 1.2 and gone by `J` 0.5, is an estimate.
+- **In a nozzle:** the Ka4-70 in nozzle 19A by the four-quadrant series of the report the B-series' came from. Two entries of its scanned table cannot be right beside their neighbours, and are read as `0.0104` for `−1.04` and `0.0039` for `0.039`. The storm's trawlers have one, as trawlers do.
+- **In a tunnel:** a thruster's push falls as `exp(−7 (u/u_j)²)` forward and `exp(−3 …)` aft (Palmer, Hearn and Stevenson 2009), in place of the design's `1/(1 + 2.2 …)`, whose source could not be found.
+- **Foul bottoms:** Schlichting's fully rough plate at Schultz's sand height for each kind of growth (2007). In the narrow band where the roughness only begins to stand out of the film it gives a little too much. How fast growth comes waits for a world with seasons in it: the hull's state is set, not grown.

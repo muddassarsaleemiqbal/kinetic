@@ -5,7 +5,9 @@ use kn_units::{
     KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, Newtons, Pascals, RadiansPerSecond,
 };
 
-use super::{BSeries, Immersion, back_cavitation, slipstream, submerged_share};
+use super::{
+    BSeries, Ducted, Immersion, Working, back_cavitation, jet_speed, kept_near, near_surface, push_left, slipstream,
+};
 
 const SEA: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(1025.0);
 
@@ -58,15 +60,57 @@ fn hydw_07_thrust_falls_once_the_screw_passes_burrills_limit() {
     assert!(faster.thrust.value() < fast.thrust.value());
 }
 
+/// Minsaas's losses by hand: whole from 1.3 radii down, 0.893 162 at one, 0.325 half out of the water, nothing 0.48 of a radius up. A
+/// B4-70 at bollard with its shaft at the surface drives its blades in air: a quarter of that, 0.081 25; half a radius down, at a tip
+/// speed that makes `2 g h/V²` 0.016 899, `1 − 7/12 (1 − 0.25 − 1.05 × 0.016 899/0.454 739)` of 0.633 434.
 #[test]
-fn a_disc_half_out_of_the_water_grips_with_half_its_area() {
-    let d = Meters::new(0.6);
-    assert!((submerged_share(Meters::new(0.0), d) - 0.5).abs() < 1e-12);
-    assert!((submerged_share(Meters::new(0.3), d) - 1.0).abs() < 1e-12);
-    assert!(submerged_share(Meters::new(-0.3), d).abs() < 1e-12);
-    // A quarter of the diameter down: (acos(−½) + ½ · √¾) / π = 0.8045.
-    let quarter = (core::f64::consts::FRAC_PI_3 * 2.0 + 0.5 * 0.75_f64.sqrt()) / core::f64::consts::PI;
-    assert!((submerged_share(Meters::new(0.15), d) - quarter).abs() < 1e-12);
+fn a_screw_near_the_surface_loses_thrust_to_waves_and_air() {
+    let (d, g) = (Meters::new(0.6), MetersPerSecondSquared::new(9.80665));
+    for (depth, kept) in [(0.4, 1.0), (0.3, 0.893_162), (0.0, 0.325), (-0.15, 0.0)] {
+        assert!((near_surface(Meters::new(depth), d) - kept).abs() < 1e-6, "{depth} m");
+    }
+    let at = |depth: f64, advance: f64| {
+        let tip = 0.7 * core::f64::consts::PI * 10.0 * 0.6;
+        let working = Working {
+            depth: Meters::new(depth),
+            diameter: d,
+            area_ratio: 0.7,
+            advance,
+            thrust: 0.454_739,
+            speed2: tip * tip,
+        };
+        kept_near(&working, g)
+    };
+    assert!((at(0.0, 0.0) - 0.081_25).abs() < 1e-9 && (at(0.0, 0.6) - 0.325).abs() < 1e-9);
+    assert!((at(0.15, 0.0) - 0.370_724).abs() < 1e-6, "{}", at(0.15, 0.0));
+}
+
+/// A 2 m Ka4-70 of `P/D` 1.0 in its nozzle at 3 rev/s, 30 m down so that it does not cavitate, against the report's table summed apart from this
+/// crate: 76.853 kN at bollard, 39.642 kN of it the nozzle's, for 15.186 kN m; 35.898 kN at 3 m/s; astern at 2 rev/s, −20.266 kN. On the same power
+/// it pulls a third more than the open B4-70: the merits `(K_T/π)^1.5/K_Q` are 1.313 and 0.816, to the power two thirds.
+#[test]
+fn a_nozzle_gives_half_the_thrust_at_bollard() {
+    let ducted = Ducted { diameter: Meters::new(2.0), pitch_ratio: 1.0 };
+    let deep = Immersion { depth: Meters::new(30.0), ..METRE_DOWN };
+    let run = |rev: f64, way: f64| {
+        let shaft = RadiansPerSecond::new(rev * core::f64::consts::TAU);
+        ducted.loads(SEA, shaft, MetersPerSecond::new(way), &deep)
+    };
+    let (bollard, nozzle) = run(3.0, 0.0);
+    assert!(near(bollard.thrust.value(), 76_853.2, 1e-5) && near(nozzle.value(), 39_641.8, 1e-5), "{bollard:?}");
+    assert!(near(bollard.torque.value(), 15_186.2, 1e-5) && near(run(3.0, 3.0).0.thrust.value(), 35_898.1, 1e-5));
+    assert!(near(run(-2.0, 0.0).0.thrust.value(), -20_265.95, 1e-5), "{:?}", run(-2.0, 0.0));
+}
+
+/// 20 kN from a 1.2 m tunnel: `√(T / ρ A)` = 4.153 3 m/s of jet. A hull doing a third of that leaves a bow thruster `e^{−7/9}` = 0.459 of
+/// its push and a stern one `e^{−1/3}` = 0.717.
+#[test]
+fn way_on_takes_a_thrusters_push() {
+    let jet = jet_speed(Newtons::new(20_000.0), Meters::new(1.2), SEA);
+    assert!((jet.value() - 4.153_3).abs() < 1e-3, "{jet:?}");
+    for (forward, left) in [(true, 0.459_426), (false, 0.716_531)] {
+        assert!((push_left(jet / 3.0, jet, forward) - left).abs() < 1e-6);
+    }
 }
 
 /// The slipstream of a 0.6 m screw giving 10 kN in sea water: at bollard pull `√(2T/(ρ A))` = 8.3073 m/s, narrowed to

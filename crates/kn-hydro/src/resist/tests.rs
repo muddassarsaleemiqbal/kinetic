@@ -5,7 +5,9 @@ use kn_units::{
     CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, PascalSeconds, SquareMeters,
 };
 
-use super::{Hull, Water, form_factor, friction_line, resistance, transom, viscous, wave_making};
+use super::{
+    Fouling, Hull, Water, allowance, behind, form_factor, friction_line, resistance, transom, viscous, wave_making,
+};
 
 /// Sea water at the design's `ν = 1.188 × 10⁻⁶ m²/s`.
 const SEA: Water = Water {
@@ -95,4 +97,39 @@ fn a_box_is_read_at_the_edge_of_the_regressions_hulls() {
     let stern = Hull { beam: Meters::new(3.0), transom: SquareMeters::new(2.0), ..HULL };
     let drag = transom(&stern, &SEA, MetersPerSecond::new(3.0)).value();
     assert!(near(drag, 1_440.1, 1e-3), "{drag}");
+}
+
+/// A twin-screw ship of 50 × 12 × 3.2 m and 900 m³, its screws 3.231 m across, at 25 knots, by hand: the deduction 0.054 060, and on a smooth
+/// bottom `C_V` = 1.296 99 × 0.001 654 62 and a wake fraction of 0.035 216, to which an allowance of 0.000 64 adds `10 ΔC C_B`, 0.003.
+/// One screw at an open stern: 0.050 685 and 0.1. Going astern it meets water untouched.
+#[test]
+fn a_screw_works_in_its_hulls_wake() {
+    let ship = Hull {
+        length: Meters::new(50.0),
+        beam: Meters::new(12.0),
+        draft: Meters::new(3.2),
+        volume: CubicMeters::new(900.0),
+        wetted: SquareMeters::new(584.9),
+        prismatic: 900.0 / (0.78 * 12.0 * 3.2 * 50.0),
+        midship: 0.78,
+        waterplane: 0.8,
+        centre: -4.5,
+        transom: SquareMeters::new(10.0),
+    };
+    let sea = Water { viscosity: PascalSeconds::new(1.22e-3), ..SEA };
+    let (speed, size) = (MetersPerSecond::new(12.86), Meters::new(3.231));
+    let twin = behind(&ship, &sea, speed, (2, size), 0.0);
+    assert!((twin.deduction - 0.054_060).abs() < 1e-6 && (twin.wake - 0.035_216).abs() < 1e-5, "{twin:?}");
+    let rough = behind(&ship, &sea, speed, (2, size), 0.000_64);
+    assert!((rough.wake - twin.wake - 0.003).abs() < 1e-9, "{rough:?}");
+    let single = behind(&ship, &sea, speed, (1, size), 0.0);
+    assert!((single.wake - 0.050_685).abs() < 1e-5 && single.deduction == 0.1, "{single:?}");
+    let (ahead, astern) = (single.inflow(speed).value(), single.inflow(-speed).value());
+    assert!((ahead - 12.86 * (1.0 - single.wake)).abs() < 1e-12 && astern == -12.86);
+    // Weed a millimetre high: Schlichting's (1.89 + 1.62 log₁₀ 50 000)^−2.5 = 0.003 592 73 over the smooth line's 0.001 654 62.
+    let weed = allowance(&ship, &sea, speed, Fouling::Weed.sand());
+    assert!(
+        (weed - 0.001_938_11).abs() < 1e-7 && allowance(&ship, &sea, speed, Fouling::Smooth.sand()) == 0.0,
+        "{weed}"
+    );
 }
