@@ -1,10 +1,12 @@
-//! What every lab has: a stage its things are placed on, the flying camera's transform, and `Space` to hold it.
+//! What every lab has: a stage its things are placed on, beats its world goes on in, the flying camera's transform, and
+//! `Space` to hold it.
 
 use bevy::input::InputSystems;
 use bevy::prelude::*;
+use bevy::time::TimeSystems;
 use bevy::transform::TransformSystems;
 
-use crate::{boot, hold, stage};
+use crate::{beat, boot, cast, hold, stage};
 
 /// The labs' shared part; each lab's plugin adds it.
 pub struct LabPlugin;
@@ -12,9 +14,15 @@ pub struct LabPlugin;
 impl Plugin for LabPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<stage::Stage>()
-            .init_resource::<hold::Held>()
             .init_resource::<boot::Steady>()
+            .init_resource::<beat::Moment>()
+            .init_resource::<beat::Pace>()
+            .init_resource::<cast::Made>()
+            .insert_resource(Time::<Fixed>::from_duration(beat::BEAT))
+            .add_systems(First, beat::allow.before(TimeSystems))
             .add_systems(PreUpdate, (hold::toggle.after(InputSystems), stage::settle))
-            .add_systems(PostUpdate, stage::place.before(TransformSystems::Propagate));
+            .add_systems(FixedFirst, beat::begin)
+            .add_systems(FixedLast, beat::end)
+            .add_systems(PostUpdate, (beat::stand, stage::place).chain().before(TransformSystems::Propagate));
     }
 }

@@ -1,0 +1,258 @@
+//! The one owner of drawn bodies (`docs/design/look-stability.md`, MS-12).
+//!
+//! A lab says which bodies it has and where, after every beat; [`Cast`] draws those and no others. A body that came in
+//! is dressed and drawn in that very picture, one that is there is moved, and one that went is taken away: none is drawn
+//! twice and none is left behind. One whose shape changes wears a mesh of its own that is changed in its place (MS-11):
+//! taken away and made again, it could miss a picture between the two.
+
+use core::hash::Hash;
+
+use bevy::ecs::system::SystemParam;
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+use kn_body::Material;
+use kn_geom::Shape;
+
+use crate::beat::{Before, Leap};
+use crate::draw::shape_mesh;
+use crate::stage::Placed;
+
+/// A drawn body, by what its lab calls it.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Actor<K: Send + Sync + 'static>(pub K);
+
+/// What a body is drawn with: its mesh and its paint, and a mark on it if it has one.
+#[derive(Clone, Debug)]
+pub struct Dress {
+    /// Its mesh.
+    pub mesh: Handle<Mesh>,
+    /// Its paint.
+    pub paint: Handle<StandardMaterial>,
+    /// A small part fixed to it, with its own paint.
+    pub mark: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
+    /// How far it may go in a beat and still be on its way there.
+    pub leap: Leap,
+}
+
+/// A paint: its colour, and whether it is bare metal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Paint {
+    /// Its colour, sRGB.
+    pub rgb: [u8; 3],
+    /// Bare metal shines; anything else is dull.
+    pub metal: bool,
+}
+
+impl Paint {
+    /// Aluminium's colour.
+    pub const ALUMINIUM: [u8; 3] = [190, 196, 204];
+
+    /// A material's own look, by its density: steel, aluminium, concrete, rubber, wood.
+    #[must_use]
+    pub fn of(material: &Material) -> Self {
+        let d = material.density.value();
+        let rgb = if d > 7000.0 {
+            [150, 158, 170]
+        } else if d > 2500.0 {
+            Self::ALUMINIUM
+        } else if d > 2000.0 {
+            [160, 156, 148]
+        } else if d > 800.0 {
+            [40, 40, 44]
+        } else {
+            [176, 128, 78]
+        };
+        Self { rgb, metal: d > 2500.0 }
+    }
+
+    /// The same, of another colour.
+    #[must_use]
+    pub const fn coloured(self, rgb: [u8; 3]) -> Self {
+        Self { rgb, ..self }
+    }
+}
+
+/// The meshes and paints made so far, each shared by every body that wears it, so that Bevy draws them together.
+#[derive(Resource, Default)]
+pub(crate) struct Made {
+    shapes: Vec<(Shape, Handle<Mesh>)>,
+    paints: Vec<(Paint, Handle<StandardMaterial>)>,
+}
+
+/// Where a body's dress comes from.
+#[derive(SystemParam)]
+pub struct Wardrobe<'w> {
+    made: ResMut<'w, Made>,
+    /// The meshes, for one made for this body.
+    pub meshes: ResMut<'w, Assets<Mesh>>,
+    /// The materials, for one mixed for this body.
+    pub materials: ResMut<'w, Assets<StandardMaterial>>,
+}
+
+impl Wardrobe<'_> {
+    /// A solver's shape, painted.
+    pub fn plain(&mut self, shape: Shape, paint: Paint) -> Dress {
+        Dress { mesh: self.shape(shape), paint: self.paint(paint), mark: None, leap: Leap::default() }
+    }
+
+    /// The mesh of a solver's shape.
+    pub fn shape(&mut self, shape: Shape) -> Handle<Mesh> {
+        if let Some((_, h)) = self.made.shapes.iter().find(|(s, _)| *s == shape) {
+            return h.clone();
+        }
+        let h = self.meshes.add(shape_mesh(shape));
+        self.made.shapes.push((shape, h.clone()));
+        h
+    }
+
+    /// A paint.
+    pub fn paint(&mut self, paint: Paint) -> Handle<StandardMaterial> {
+        if let Some((_, h)) = self.made.paints.iter().find(|(p, _)| *p == paint) {
+            return h.clone();
+        }
+        let [r, g, b] = paint.rgb.map(|c| f32::from(c) / 255.0);
+        let h = self.materials.add(StandardMaterial {
+            base_color: Color::srgb(r, g, b),
+            perceptual_roughness: if paint.metal { 0.45 } else { 0.85 },
+            metallic: if paint.metal { 0.6 } else { 0.0 },
+            ..default()
+        });
+        self.made.paints.push((paint, h.clone()));
+        h
+    }
+}
+
+/// A body that is on.
+struct On {
+    entity: Entity,
+    /// The showing it was last in; none for a sheet, which stays until the stage is cleared.
+    last: Option<u64>,
+    /// The mesh that is its own, once it has worn one.
+    own: Option<Handle<Mesh>>,
+}
+
+/// Who is on.
+#[derive(Resource)]
+pub struct Roll<K: Send + Sync + 'static> {
+    on: HashMap<K, On>,
+    showing: u64,
+}
+
+impl<K: Send + Sync + 'static> Default for Roll<K> {
+    fn default() -> Self {
+        Self { on: HashMap::default(), showing: 0 }
+    }
+}
+
+/// What of a body changes while it is on.
+type Worn =
+    (&'static mut Placed, &'static mut Before, &'static mut Mesh3d, &'static mut MeshMaterial3d<StandardMaterial>);
+
+/// The bodies a lab draws, known by `K`.
+#[derive(SystemParam)]
+pub struct Cast<'w, 's, K: Copy + Eq + Hash + Send + Sync + 'static> {
+    commands: Commands<'w, 's>,
+    roll: ResMut<'w, Roll<K>>,
+    wardrobe: Wardrobe<'w>,
+    worn: Query<'w, 's, Worn, With<Actor<K>>>,
+}
+
+impl<K: Copy + Eq + Hash + Send + Sync + 'static> Cast<'_, '_, K> {
+    /// Draws `bodies` and no others, each where it is; `dress` is asked for each that is new, from what its lab says of
+    /// it.
+    pub fn show<T>(
+        &mut self,
+        bodies: impl IntoIterator<Item = (K, Placed, T)>,
+        mut dress: impl FnMut(T, &mut Wardrobe) -> Option<Dress>,
+    ) {
+        let roll = &mut *self.roll;
+        roll.showing += 1;
+        for (key, place, what) in bodies {
+            if let Some(on) = roll.on.get_mut(&key) {
+                on.last = Some(roll.showing);
+                if let Ok((mut placed, ..)) = self.worn.get_mut(on.entity) {
+                    placed.set_if_neq(place);
+                }
+                continue;
+            }
+            let Some(d) = dress(what, &mut self.wardrobe) else { continue };
+            let mut body = self.commands.spawn((Actor(key), Mesh3d(d.mesh), MeshMaterial3d(d.paint), d.leap, place));
+            if let Some((mesh, paint)) = d.mark {
+                body.with_child((Mesh3d(mesh), MeshMaterial3d(paint)));
+            }
+            roll.on.insert(key, On { entity: body.id(), last: Some(roll.showing), own: None });
+        }
+        let (showing, commands) = (roll.showing, &mut self.commands);
+        roll.on.retain(|_, on| {
+            let stays = on.last.is_none_or(|last| last == showing);
+            if !stays {
+                commands.entity(on.entity).despawn();
+            }
+            stays
+        });
+    }
+
+    /// Puts `mesh` on a body that is on, for no other to wear, where its last one was.
+    pub fn wear(&mut self, key: K, mesh: Mesh) {
+        let Some(on) = self.roll.on.get_mut(&key) else { return };
+        if let Some(own) = &on.own {
+            // The handle is held here, so its place in the store is still there.
+            let _ = self.wardrobe.meshes.insert(own, mesh);
+            return;
+        }
+        let made = self.wardrobe.meshes.add(mesh);
+        if let Ok((_, _, mut worn, _)) = self.worn.get_mut(on.entity) {
+            worn.0 = made.clone();
+        } else {
+            // It came on in this very run of the lab's systems.
+            self.commands.entity(on.entity).insert(Mesh3d(made.clone()));
+        }
+        on.own = Some(made);
+    }
+
+    /// Paints a body that is on. Taken away and dressed again in another colour, it would not be on its way from where
+    /// it was, and would jump.
+    pub fn paint(&mut self, key: K, paint: Paint) {
+        let Some(on) = self.roll.on.get(&key) else { return };
+        if let Ok((.., mut worn)) = self.worn.get_mut(on.entity) {
+            let made = self.wardrobe.paint(paint);
+            worn.set_if_neq(MeshMaterial3d(made));
+        }
+    }
+
+    /// Lays a sheet, a mesh that stands somewhere of its own (ground, water, a map), at `place`: the first time with
+    /// `paint`, and after that in the place of the last one, all at once.
+    pub fn lay(
+        &mut self,
+        key: K,
+        place: Placed,
+        mesh: Mesh,
+        paint: impl FnOnce(&mut Wardrobe) -> Handle<StandardMaterial>,
+    ) {
+        if let Some(on) = self.roll.on.get(&key) {
+            if let Ok((mut placed, mut before, ..)) = self.worn.get_mut(on.entity) {
+                // It does not go there from where it was.
+                (*placed, *before) = (place, Before(None));
+            }
+            self.wear(key, mesh);
+            return;
+        }
+        let paint = paint(&mut self.wardrobe);
+        let own = self.wardrobe.meshes.add(mesh);
+        let entity = self.commands.spawn((Actor(key), Mesh3d(own.clone()), MeshMaterial3d(paint), place)).id();
+        self.roll.on.insert(key, On { entity, last: None, own: Some(own) });
+    }
+
+    /// Whether `key` is on.
+    #[must_use]
+    pub fn has(&self, key: K) -> bool {
+        self.roll.on.contains_key(&key)
+    }
+
+    /// Takes every body away: another bench comes on, whose bodies may be called the same.
+    pub fn clear(&mut self) {
+        for (_, on) in self.roll.on.drain() {
+            self.commands.entity(on.entity).despawn();
+        }
+    }
+}

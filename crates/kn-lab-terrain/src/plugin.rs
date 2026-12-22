@@ -1,7 +1,7 @@
 //! The terrain lab's plugin: its bench, camera, light and panel, and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_shell::{LabPlugin, camera, hold, tip};
+use kn_shell::{LabPlugin, Roll, camera, tip};
 
 use crate::{arrows, chart, follow, ground, hover, look, panel, sim};
 
@@ -12,7 +12,7 @@ impl Plugin for TerrainLabPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(LabPlugin)
             .insert_resource(sim::Lab::new())
-            .init_resource::<look::Looks>()
+            .init_resource::<Roll<look::Thing>>()
             .init_resource::<ground::GroundLook>()
             .init_resource::<follow::Follow>()
             .init_resource::<chart::Chart>()
@@ -28,18 +28,18 @@ impl Plugin for TerrainLabPlugin {
                     sim::spawn_light,
                 ),
             )
+            .add_systems(FixedUpdate, (sim::step, look::show, follow::carry).chain())
             .add_systems(
                 Update,
                 (
                     camera::fly,
                     sim::keys,
                     sim::rebuild,
-                    look::draw,
-                    sim::step.run_if(hold::running),
-                    look::sync,
-                    follow::carry,
+                    (look::frame, look::show).chain().run_if(sim::fresh),
+                    follow::pick,
+                    follow::focus,
+                    ground::shade,
                     ground::draw,
-                    ground::parcels,
                     panel::refresh,
                     chart::refresh,
                     (hover::read, arrows::draw),

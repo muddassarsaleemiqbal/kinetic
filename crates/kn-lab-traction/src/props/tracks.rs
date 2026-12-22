@@ -4,6 +4,8 @@
 //! is: the solver's shape stands over the tracks as the whole machine does, and would hide them.
 
 use bevy::prelude::*;
+use kn_math::DVec3;
+use kn_shell::Placed;
 use kn_shell::draw::f32_of;
 use kn_stress::traction::bench::crawl::{Crawl, End, Frame, Side};
 
@@ -39,7 +41,8 @@ pub(super) fn props(rig: &Crawl) -> Vec<Prop> {
             let x = (f64::from(k) + 0.5) * cell - 0.5 * frame.run;
             let share = if mean > 0.0 { load / mean } else { 0.0 };
             out.push(frame.block(heat(share), [0.92 * cell, THICK, frame.width], [x, 0.5 * THICK, z], 0.0));
-            out.push(frame.drum([ROLLER, 0.5 * frame.width], [x, THICK + ROLLER, z]));
+            // Narrower than the sprocket and the idler, which the end wheels reach into: their faces are not in one plane.
+            out.push(frame.drum([ROLLER, 0.44 * frame.width], [x, THICK + ROLLER, z]));
             let high = BAR * share;
             let foot = 2.0 * frame.radius + 0.15 + 0.5 * high;
             out.push(frame.block(heat(share), [0.1, high, 0.1], [x, foot, z], 0.0));
@@ -92,13 +95,10 @@ impl Placing for Frame {
     }
 }
 
-fn place(frame: &Frame, size: [f64; 3], [x, y, z]: [f64; 3], turn: Quat) -> Transform {
-    let at = frame.pose.transform_point(kn_math::DVec3::new(x, frame.bottom + y, z));
-    Transform {
-        translation: at.as_vec3(),
-        rotation: frame.pose.rotation.as_quat() * turn,
-        scale: Vec3::from_array(size.map(f32_of)),
-    }
+fn place(frame: &Frame, size: [f64; 3], [x, y, z]: [f64; 3], turn: Quat) -> Placed {
+    let at = frame.pose.transform_point(DVec3::new(x, frame.bottom + y, z));
+    let turned = frame.pose.rotation * turn.as_dquat().normalize();
+    Placed::at(at).turned(turned).scaled(Vec3::from_array(size.map(f32_of)))
 }
 
 /// The colour of a load `share` times the mean: blue for none, through yellow at the mean, to red at twice it.

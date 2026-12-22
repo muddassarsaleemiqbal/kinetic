@@ -4,7 +4,7 @@ use kn_math::DVec3;
 use kn_stress::terrain::TerrainKind;
 use kn_stress::terrain::benches::{Bench, Wetness};
 
-use super::{FRAME, carried, eye, next, subjects};
+use super::{FRAME, eye, gone, next, subjects};
 
 #[test]
 fn the_machines_are_the_heavy_bodies() {
@@ -56,12 +56,11 @@ fn the_camera_keeps_its_place_by_the_dozer_out_40_m_and_back() {
         .chain((0..=400).rev().map(|i| f64::from(u16::try_from(i).unwrap()) * 0.1));
     for x in path {
         let now = start + DVec3::new(x, 0.02 * x.sin(), 0.0);
-        camera = carried(camera, last, Some(now));
+        camera += gone(last, Some(now));
         last = Some(now);
         let off = camera - now;
         assert!((off - (eye(DVec3::ZERO, FRAME))).length() < 1e-3, "offset {off} at {x} m");
     }
     // Nothing followed: it stays.
-    assert_eq!(carried(camera, last, None), camera);
-    assert_eq!(carried(camera, None, Some(DVec3::ONE)), camera);
+    assert_eq!((gone(last, None), gone(None, Some(DVec3::ONE))), (DVec3::ZERO, DVec3::ZERO));
 }

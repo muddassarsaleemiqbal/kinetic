@@ -1,17 +1,17 @@
 //! How a scene's bodies are drawn: each from the very shape the solver collides and weighs, coloured by its material,
-//! one mesh and one material per kind shared by every body of that kind (so Bevy instances them), moved to where the
-//! solver has it every frame; the light; and the camera, carried with the scene's first machine while `F` holds it.
+//! moved to where the solver has it every beat ([`Cast`]); the light; and the camera, carried with the scene's first machine while `F` holds it.
 
 use bevy::camera::Exposure;
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::{BodyId, Pose, Shape};
-use kn_shell::Placed;
+use kn_physics::{BodyId, Material, Pose, Shape};
 use kn_shell::camera::Flyer;
-use kn_shell::draw::{f32_of, shape_mesh};
+use kn_shell::draw::f32_of;
+use kn_shell::{Cast, Dress, Paint, Placed};
 use kn_stress::traction::train::profile::RADIUS;
 
 use crate::palette;
+use crate::props;
 use crate::sim::{Lab, Rig, Round};
 
 /// The largest body drawn, m³: grounds and roads are left out.
@@ -27,45 +27,30 @@ const WHEELS: [u8; 3] = [92, 88, 86];
 /// A tyre's.
 const RUBBER: [u8; 3] = [44, 44, 48];
 
-/// A drawn thing, cleared with the bench: a body of one of its worlds, or something else.
+/// Something laid once for a bench and cleared with it.
 #[derive(Component)]
-pub(crate) struct Drawn(pub(crate) Option<(usize, BodyId)>);
+pub(crate) struct Laid;
 
-/// Meshes and materials made so far.
-#[derive(Resource, Default)]
-pub(crate) struct Looks {
-    meshes: Vec<(Shape, Handle<Mesh>)>,
-    materials: Vec<([u8; 3], Handle<StandardMaterial>)>,
+/// What a bench draws that moves or changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Thing {
+    /// A body of one of its worlds.
+    Body(usize, BodyId),
+    /// One of the bench's props, by its place in their list.
+    Piece(usize),
+    /// The ground of one of its worlds.
+    Ground(usize),
 }
 
-impl Looks {
-    fn mesh(&mut self, meshes: &mut Assets<Mesh>, shape: Shape) -> Handle<Mesh> {
-        if let Some((_, h)) = self.meshes.iter().find(|(s, _)| *s == shape) {
-            return h.clone();
-        }
-        let h = meshes.add(shape_mesh(shape));
-        self.meshes.push((shape, h.clone()));
-        h
-    }
+/// What something is dressed by.
+enum What<'a> {
+    Body(Option<Round>, Shape, Material),
+    Prop(&'a props::Prop),
+}
 
-    /// The matt material of colour `rgb`.
-    pub(crate) fn material(
-        &mut self,
-        materials: &mut Assets<StandardMaterial>,
-        rgb: [u8; 3],
-    ) -> Handle<StandardMaterial> {
-        if let Some((_, h)) = self.materials.iter().find(|(c, _)| *c == rgb) {
-            return h.clone();
-        }
-        let [r, g, b] = rgb.map(|c| f32::from(c) / 255.0);
-        let h = materials.add(StandardMaterial {
-            base_color: Color::srgb(r, g, b),
-            perceptual_roughness: 0.8,
-            ..default()
-        });
-        self.materials.push((rgb, h.clone()));
-        h
-    }
+/// A matt paint.
+pub(crate) const fn matt(rgb: [u8; 3]) -> Paint {
+    Paint { rgb, metal: false }
 }
 
 /// The sun, the sky's fill light and a sky.
@@ -138,59 +123,8 @@ fn tyre_mesh([radius, wide]: [f32; 2]) -> Mesh {
     mesh
 }
 
-/// Draws every body of a bench just built, and frames it.
-pub(crate) fn draw(
-    mut commands: Commands,
-    mut lab: ResMut<Lab>,
-    mut looks: ResMut<Looks>,
-    mut follow: ResMut<Follow>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut camera: Query<&mut Flyer>,
-) {
-    if lab.drawn {
-        return;
-    }
-    let round = lab.rig.round();
-    let alone = matches!(round.as_slice(), [(_, Round::Wheelset)]);
-    let mut wheels: Vec<(Round, Handle<Mesh>)> = Vec::new();
-    for (n, view) in lab.rig.views().iter().enumerate() {
-        let world = view.world;
-        for body in world.bodies() {
-            let (Some(shape), Some(material), Some(pose)) = (world.shape(body), world.material(body), world.pose(body))
-            else {
-                continue;
-            };
-            // A lone wheelset is seen without the load on its boxes, and a bench's crawler without the box round its
-            // tracks (`props::tracks` draws its hull): they would hide them.
-            let bare = alone || matches!(lab.rig, Rig::Crawl(_));
-            if shape.volume().value() > DRAWN || (bare && !round.iter().any(|(b, _)| *b == body)) {
-                continue;
-            }
-            let kind = round.iter().find(|(b, _)| *b == body).map(|(_, kind)| *kind);
-            let (mesh, rgb) = match kind {
-                None => (looks.mesh(&mut meshes, shape), palette::body(material.density.value())),
-                Some(kind) => {
-                    let made = wheels.iter().find(|(k, _)| *k == kind).map(|(_, h)| h.clone());
-                    let mesh = made.unwrap_or_else(|| {
-                        let h = meshes.add(match kind {
-                            Round::Wheelset => wheelset_mesh(),
-                            Round::Tyre(size) => tyre_mesh(size.map(f32_of)),
-                        });
-                        wheels.push((kind, h.clone()));
-                        h
-                    });
-                    (mesh, if kind == Round::Wheelset { WHEELS } else { RUBBER })
-                }
-            };
-            commands.spawn((
-                Drawn(Some((n, body))),
-                Mesh3d(mesh),
-                MeshMaterial3d(looks.material(&mut materials, rgb)),
-                place(&pose, view.aside),
-            ));
-        }
-    }
+/// Frames a bench just built.
+pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera: Query<&mut Flyer>) {
     if let Ok(mut flyer) = camera.single_mut() {
         if let Rig::Tyre(rig) = &lab.rig {
             let r = rig.wheel().size[0];
@@ -198,7 +132,7 @@ pub(crate) fn draw(
         } else if let Some(p) = lab.rig.subject() {
             let from = match lab.rig {
                 Rig::Cars(_) | Rig::Crawl(_) => BESIDE,
-                _ if alone => NEAR,
+                _ if alone(&lab.rig.round()) => NEAR,
                 _ => FRAME,
             };
             flyer.aim(p + from, p);
@@ -208,35 +142,64 @@ pub(crate) fn draw(
     lab.drawn = true;
 }
 
-/// Moves every drawn body to where the solver has it.
-pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Placed)>) {
+/// Whether the bench is one wheelset by itself: it is seen without the load on its boxes, which would hide it.
+fn alone(round: &[(BodyId, Round)]) -> bool {
+    matches!(round, [(_, Round::Wheelset)])
+}
+
+/// Draws the bench's bodies and props where it has them.
+pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
+    let round = lab.rig.round();
+    // A lone wheelset is seen without the load on its boxes, and a bench's crawler without the box round its tracks
+    // (`props::tracks` draws its hull): they would hide them. Bench 1's wheel is drawn whole by its props.
+    let bare = alone(&round) || matches!(lab.rig, Rig::Crawl(_) | Rig::Tyre(_));
+    let props = props::props(&lab.rig);
     let views = lab.rig.views();
-    for (d, mut t) in &mut drawn {
-        let Some((n, body)) = d.0 else { continue };
-        if let Some(view) = views.get(n)
-            && let Some(pose) = view.world.pose(body)
-        {
-            *t = place(&pose, view.aside);
-        }
+    let bodies = views.iter().enumerate().flat_map(|(n, view)| {
+        let round = &round;
+        view.world.bodies().filter_map(move |body| {
+            let (shape, material) = (view.world.shape(body)?, view.world.material(body)?);
+            let kind = round.iter().find(|(b, _)| *b == body).map(|(_, kind)| *kind);
+            if shape.volume().value() > DRAWN || (bare && kind.is_none()) {
+                return None;
+            }
+            let place = place(&view.world.pose(body)?, view.aside);
+            Some((Thing::Body(n, body), place, What::Body(kind, shape, material)))
+        })
+    });
+    let pieces = props.iter().enumerate().map(|(n, p)| (Thing::Piece(n), p.place, What::Prop(p)));
+    cast.show(bodies.chain(pieces), |what, wardrobe| {
+        let (kind, shape, material) = match what {
+            What::Prop(prop) => return Some(prop.dress(wardrobe)),
+            What::Body(kind, shape, material) => (kind, shape, material),
+        };
+        let made = match kind {
+            None => return Some(wardrobe.plain(shape, matt(palette::body(material.density.value())))),
+            Some(Round::Wheelset) => (wheelset_mesh(), WHEELS),
+            Some(Round::Tyre(size)) => (tyre_mesh(size.map(f32_of)), RUBBER),
+        };
+        let (mesh, rgb) = made;
+        Some(Dress { mesh: wardrobe.meshes.add(mesh), ..wardrobe.plain(shape, matt(rgb)) })
+    });
+    for (n, p) in props.iter().enumerate() {
+        cast.paint(Thing::Piece(n), matt(p.rgb));
     }
 }
 
-/// `F` holds the camera to the scene's first machine or lets it go; held, it is carried as far as the machine moved
-/// since the last frame, so the machine stays where it was in the view.
-pub(crate) fn carry(
-    keys: Res<ButtonInput<KeyCode>>,
-    lab: Res<Lab>,
-    mut follow: ResMut<Follow>,
-    mut camera: Query<&mut Flyer>,
-) {
+/// `F` holds the camera to the scene's first machine or lets it go.
+pub(crate) fn hold(keys: Res<ButtonInput<KeyCode>>, mut follow: ResMut<Follow>) {
     if keys.just_pressed(KeyCode::KeyF) {
         follow.on = !follow.on;
     }
+}
+
+/// Held, the camera is carried as far as the machine moved in the beat, so the machine stays where it was in the view.
+pub(crate) fn carry(lab: Res<Lab>, mut follow: ResMut<Follow>, mut camera: Query<&mut Flyer>) {
     let now = lab.rig.subject();
     if follow.on
         && let (Some(from), Some(to), Ok(mut flyer)) = (follow.last, now, camera.single_mut())
     {
-        flyer.eye += to - from;
+        flyer.carry(to - from);
     }
     follow.last = now;
 }

@@ -1,0 +1,80 @@
+//! A run with one of each fault, and one with none.
+
+use bevy::input::InputPlugin;
+use bevy::prelude::*;
+use kn_math::DVec3;
+use kn_shell::{LabPlugin, OverlayLines, Placed};
+
+use super::LookCheckPlugin;
+use crate::finding::Finding;
+
+/// Runs an app with what `fill` puts in it, four pictures and then two held, and returns the faults found by their
+/// checks.
+fn found(name: &str, fill: impl Fn(&mut World)) -> Vec<(String, String)> {
+    let file = std::env::temp_dir().join(format!("kn-look-check-{name}-{}.jsonl", std::process::id()));
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), InputPlugin, TransformPlugin))
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_resource::<OverlayLines>()
+        .add_plugins((LabPlugin, LookCheckPlugin(file.to_string_lossy().into_owned())));
+    fill(app.world_mut());
+    for _ in 0..4 {
+        app.update();
+    }
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    app.update();
+    app.update();
+    let text = std::fs::read_to_string(&file).expect("the findings");
+    let _ = std::fs::remove_file(&file);
+    let lines: Vec<Finding> = text.lines().map(|l| serde_json::from_str(l).expect("a finding")).collect();
+    let pictures = lines.iter().filter(|l| matches!(l, Finding::Count { .. })).count();
+    assert_eq!(pictures, 6);
+    lines
+        .into_iter()
+        .filter_map(|l| if let Finding::Fault { check, what, .. } = l { Some((check, what)) } else { None })
+        .collect()
+}
+
+/// A box of `size` with its own paint, shown.
+fn slab(world: &mut World, size: Vec3) -> (Mesh3d, MeshMaterial3d<StandardMaterial>, InheritedVisibility) {
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(Cuboid::from_size(size));
+    let paint = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::default());
+    (Mesh3d(mesh), MeshMaterial3d(paint), InheritedVisibility::VISIBLE)
+}
+
+#[test]
+fn a_whole_scene_is_clean() {
+    let faults = found("clean", |world| {
+        for x in [0.0, 1.0, 5.0] {
+            let slab = slab(world, Vec3::ONE);
+            world.spawn((slab, Placed::at(DVec3::new(x, 0.5 * x, 0.0))));
+        }
+    });
+    assert_eq!(faults, []);
+}
+
+#[test]
+fn a_mesh_nothing_placed_a_broken_one_and_two_in_one_plane_are_found() {
+    let stray = found("stray", |world| {
+        let slab = slab(world, Vec3::ONE);
+        world.spawn((slab, Transform::from_xyz(3.0, 0.0, 0.0)));
+    });
+    assert!(stray.iter().all(|(check, _)| check == "CK-4") && !stray.is_empty(), "{stray:?}");
+    let broken = found("broken", |world| {
+        let slab = slab(world, Vec3::new(1.0, 0.0, 1.0));
+        world.spawn((slab, Placed::at(DVec3::ZERO)));
+    });
+    assert!(broken.iter().any(|(check, what)| check == "CK-3" && what.contains("without area")), "{broken:?}");
+    let fighting = found("fighting", |world| {
+        for x in [0.0, 0.4] {
+            let slab = slab(world, Vec3::ONE);
+            world.spawn((slab, Placed::at(DVec3::X * x)));
+        }
+    });
+    // Their tops, bottoms, fronts and backs.
+    assert!(
+        matches!(fighting.as_slice(), [(check, what)] if check == "CK-5" && what.contains("2.4000")),
+        "{fighting:?}"
+    );
+}

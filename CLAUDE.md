@@ -86,3 +86,4 @@ steps, screenshots, expected and actual.
 
 - Trunk-based on `main`. Small, focused commits. `just ci` before every push (the pre-push hook runs it).
 - Bugs and tasks are GitHub issues with a label per core system.
+- A new lab: [`docs/new-lab.md`](docs/new-lab.md). A change to what a lab draws: `just flicker NAME`, clean.

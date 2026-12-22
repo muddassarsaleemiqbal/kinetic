@@ -5,7 +5,9 @@
 //! - [`OverlayPlugin`]: the performance overlay (plan, R9), F3, with lines other systems add ([`OverlayLines`]); F4
 //!   clears every panel off the picture.
 //! - [`ScenePlugin`]: phase 0's default scene.
-//! - [`LabPlugin`]: what every lab has: the [`Stage`] its things are [`Placed`] on, and `Space` to hold it ([`hold`]).
+//! - [`LabPlugin`]: what every lab has: the [`Stage`] its things are [`Placed`] on, the beats its world goes on in and
+//!   the blending between them ([`beat`]), and `Space` to hold it.
+//! - [`cast`]: the one owner of the bodies a lab draws ([`Cast`]).
 //! - [`camera`]: the free-flying camera the labs use.
 //! - [`draw`]: a solver shape as a mesh, flat meshes, metres as the renderer's single precision.
 //! - [`text`]: readings spelt in the characters the interface's font has.
@@ -14,11 +16,13 @@
 //! It depends only on Bevy, `kn-math`, `kn-geom` and `kn-body` (the shapes it draws and where), `kn-agent` (the labs'
 //! list, [`Bench`]) and `memory-stats`.
 
+pub mod beat;
 pub mod boot;
 pub mod camera;
+pub mod cast;
 pub mod draw;
 mod hide;
-pub mod hold;
+mod hold;
 mod lab;
 mod overlay;
 mod scene;
@@ -27,8 +31,9 @@ mod stamp;
 pub mod text;
 pub mod tip;
 
+pub use beat::{Before, Leap, Moment};
 pub use boot::Steady;
-pub use hold::Held;
+pub use cast::{Actor, Cast, Dress, Paint, Roll, Wardrobe};
 pub use kn_agent::{Bench, round};
 pub use lab::LabPlugin;
 pub use overlay::{OverlayLines, OverlayPlugin};

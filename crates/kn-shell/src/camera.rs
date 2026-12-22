@@ -5,6 +5,8 @@ use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use kn_math::{DQuat, DVec3};
 
+use crate::beat::Moment;
+
 /// Flying speed, in metres a second.
 const SPEED: f32 = 6.0;
 /// Turn per mouse count, in radians.
@@ -16,8 +18,12 @@ const LOOK: f32 = 0.003;
 pub struct Flyer {
     /// Its eye, m.
     pub eye: DVec3,
-    /// A view it shows instead of its own this frame: someone's eye and how their head is turned.
+    /// A view it shows instead of its own from the last beat on: someone's eye and how their head is turned.
     pub through: Option<(DVec3, DQuat)>,
+    /// The view of a beat ago.
+    seen: Option<(DVec3, DQuat)>,
+    /// How far it was carried in the last beat, m.
+    ride: DVec3,
     yaw: f32,
     pitch: f32,
 }
@@ -29,7 +35,7 @@ pub fn spawn(mut commands: Commands) {
 
 /// Moves and turns the camera from the keys and mouse.
 pub fn fly(
-    time: Res<Time>,
+    time: Res<Time<Real>>,
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
@@ -66,6 +72,19 @@ impl Flyer {
         self.yaw = (-d.x).atan2(-d.z);
         self.pitch = d.y.clamp(-1.0, 1.0).asin();
         self.eye = eye;
+        self.ride = DVec3::ZERO;
+    }
+
+    /// Carries the camera by `way`, as far as what it follows went in this beat.
+    pub fn carry(&mut self, way: DVec3) {
+        self.eye += way;
+        self.ride += way;
+    }
+
+    /// A beat begins: the last one's view is the one before.
+    pub(crate) const fn turn_over(&mut self) {
+        self.ride = DVec3::ZERO;
+        self.seen = self.through;
     }
 
     /// How it is turned.
@@ -80,9 +99,13 @@ impl Flyer {
         self.rotation() * Vec3::NEG_Z
     }
 
-    /// The eye and the turn the picture is drawn from.
-    pub(crate) fn view(&self) -> (DVec3, Quat) {
-        self.through.map_or_else(|| (self.eye, self.rotation()), |(eye, turned)| (eye, turned.as_quat()))
+    /// The eye and the turn the picture of `moment` is drawn from.
+    pub(crate) fn view(&self, moment: Moment) -> (DVec3, Quat) {
+        let Some((eye, turned)) = self.through else {
+            return (moment.between(self.eye - self.ride, self.eye), self.rotation());
+        };
+        let (before, first) = self.seen.unwrap_or((eye, turned));
+        (moment.between(before, eye), moment.turned(first, turned).as_quat())
     }
 }
 

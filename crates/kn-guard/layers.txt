@@ -136,6 +136,7 @@ kn-lab-air-water game 32
 kn-lab-damage game 32
 kn-lab-traction game 32
 kn-lab-person game 32
+kn-look-check game 31
 kn-lab-flicker game 32
 
 kn-platform-mac app 38

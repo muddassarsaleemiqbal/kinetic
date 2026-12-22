@@ -21,13 +21,13 @@ pub struct Options {
     pub lab: Option<String>,
     /// On the steady clock, which counts frames instead of seconds.
     pub steady: bool,
-    /// How far from the world's origin the lab stands, m.
-    pub far: Option<f64>,
+    /// What else it is told on its command line.
+    pub arguments: Vec<String>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { game: "target/debug/kinetic".into(), port: 47_011, lab: None, steady: false, far: None }
+        Self { game: "target/debug/kinetic".into(), port: 47_011, lab: None, steady: false, arguments: Vec::new() }
     }
 }
 
@@ -54,9 +54,7 @@ impl Game {
         if let Some(lab) = &o.lab {
             game.args(["--lab", lab]);
         }
-        if let Some(far) = o.far {
-            game.args(["--far", &far.to_string()]);
-        }
+        game.args(&o.arguments);
         let mut child = game.env("KINETIC_SILENT", "1").spawn().map_err(|e| format!("cannot start {}: {e}", o.game))?;
         for _ in 0..600 {
             if let Ok(stream) = TcpStream::connect(&address) {

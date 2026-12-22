@@ -73,40 +73,42 @@ pub(crate) fn eye(target: DVec3, size: f64) -> DVec3 {
     target + DVec3::new(0.0, 0.5 * size, 0.9 * size)
 }
 
-/// `F` steps the subject; the camera is carried by as far as its subject moved since the last frame, so the machine
-/// stays where it was in the view however far it drives; and the ground's focus is set to the subject, or to the
-/// ground ahead of a free camera.
-pub(crate) fn carry(
+/// `F` steps the subject and frames the next.
+pub(crate) fn pick(
     keys: Res<ButtonInput<KeyCode>>,
     lab: Res<Lab>,
     mut follow: ResMut<Follow>,
-    mut look: ResMut<GroundLook>,
     mut camera: Query<&mut Flyer>,
 ) {
-    if !lab.drawn {
+    let Ok(mut flyer) = camera.single_mut() else { return };
+    if !lab.drawn || !keys.just_pressed(KeyCode::KeyF) {
         return;
     }
-    let Ok(mut flyer) = camera.single_mut() else { return };
-    let at = |b: BodyId| lab.site.world.pose(b).map(|p| p.position);
-    if keys.just_pressed(KeyCode::KeyF) {
-        follow.on = next(follow.on, follow.subjects.len());
-        follow.last = None;
-        if let Some(p) = follow.subject().and_then(at) {
-            flyer.aim(eye(p, FRAME), p);
-        }
+    follow.on = next(follow.on, follow.subjects.len());
+    follow.last = None;
+    if let Some(p) = follow.subject().and_then(|b| lab.site.world.pose(b)).map(|p| p.position) {
+        flyer.aim(eye(p, FRAME), p);
     }
-    let now = follow.subject().and_then(at);
-    flyer.eye = carried(flyer.eye, follow.last, now);
+}
+
+/// The camera is carried by as far as its subject moved in the beat, so the machine stays where it was in the view
+/// however far it drives.
+pub(crate) fn carry(lab: Res<Lab>, mut follow: ResMut<Follow>, mut camera: Query<&mut Flyer>) {
+    let Ok(mut flyer) = camera.single_mut() else { return };
+    let now = follow.subject().and_then(|b| lab.site.world.pose(b)).map(|p| p.position);
+    flyer.carry(gone(follow.last, now));
     follow.last = now;
+}
+
+/// The ground is drawn round the subject, or round the ground ahead of a free camera.
+pub(crate) fn focus(lab: Res<Lab>, follow: Res<Follow>, mut look: ResMut<GroundLook>, camera: Query<&Flyer>) {
+    let Ok(flyer) = camera.single() else { return };
     let subject = follow.subject().and_then(|b| lab.site.world.pose(b)).map(|p| [p.position.x, p.position.z]);
     look.focus = subject.unwrap_or_else(|| extent::ahead(flyer.eye, flyer.forward()));
 }
 
-/// The camera at `camera`, carried by as far as its subject moved from `last` to `now`; left where it is when either
-/// is unknown (nothing followed, or the first frame of a subject).
-pub(crate) fn carried(camera: DVec3, last: Option<DVec3>, now: Option<DVec3>) -> DVec3 {
-    match (last, now) {
-        (Some(last), Some(now)) => camera + (now - last),
-        _ => camera,
-    }
+/// How far a subject went from `last` to `now`; nowhere when either is unknown (nothing followed, or the first beat of a
+/// subject).
+pub(crate) fn gone(last: Option<DVec3>, now: Option<DVec3>) -> DVec3 {
+    last.zip(now).map_or(DVec3::ZERO, |(last, now)| now - last)
 }

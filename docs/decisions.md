@@ -20826,3 +20826,39 @@ after starting to get up (asked: 3.5 s; `per02c_full_get_up`, no longer ignored)
 **Left.** The roll of a body lying face up (§401). PER-02 (e)'s single step from a 32.5° lean: the same controller
 is being tried on its deep capture step. One start of the 36 (0.3 m from 0.9 m
 off) still falls a second after the mount.
+
+## 540. One moment for the whole picture, one owner of what is drawn, and the look checked from inside (`kn-shell` `beat.rs`, `cast.rs`; `kn-look-check`) (roadmap 1.44, #155) (2026-12-22)
+
+**Context.** §532's film finds what flickers in a picture. The rules behind it (`look-stability.md` §3.1 to 3.4) were still broken in
+the labs: most stepped their world once a picture, so they ran at twice real time on a 120 Hz display and never blended
+between steps; each of six labs had its own copy of the code that spawns, dresses, moves and clears bodies, and they
+differed in what they forgot; and the ground was despawned and spawned again twice a second.
+
+**Decision, beats (MS-2, MS-3).** A lab's world goes on in beats of a sixtieth of a second, four solver steps, in Bevy's
+`FixedUpdate`. `kn-shell` keeps where each `Placed` thing was a beat ago and draws everything, the camera too, the same
+fraction of the way between the last two: positions straight, turns by slerp, in `f64` before the anchor is taken away. A
+camera that follows something is *carried* in the beat, and blended with it. A thing that leaps (a belt's mark come round
+again) or is new is drawn where it is. A picture waits for at most four beats, and for one where even the quickest of the last eight beats was long: a
+heavy scene goes slower than real time, evenly, instead of stopping to catch up. `Space` stops the clock itself.
+
+**Decision, one owner (MS-12, MS-11).** `Cast` draws the bodies a lab says it has after each beat and no others, by the key the
+lab knows them by: a new one is dressed and drawn in that picture, one that went is taken away in it. One that
+changes colour is painted where it is (dressed again, it would jump). A mesh that changes
+(ground, water, a dented panel, a hull) is changed in its own place in the store, so there is no picture without it. Six
+copies of the drawing code are gone.
+
+**Decision, checks from inside.** A film cannot show a normal turned inside out, or a leak. `kinetic --check FILE` adds
+`kn-look-check`, which is in no other run: every mesh whole (CK-3), every drawn thing where it was put and put there by
+`Placed` (CK-4), no two surfaces of different paint in one plane (CK-5, once a scene is held), and a count each picture
+(CK-7). `just flicker` starts each bench a third time with it and with `--uncull`, which draws what is out of view too: the
+film must be the same bit for bit (CK-8). The agent player still gets pictures only; the file is read by `kn-visual-check`.
+`kn-guard` refuses a position narrowed by hand, or a `Transform` written, in any crate that draws.
+
+**Rejected.** *Beats of one solver step*: the scenes' frames are four steps, and none needs less than a sixtieth of a second to
+answer a key. *Drawing the last beat as it is when the display runs at 60 Hz*: pictures never come exactly then, and one in
+some hundreds would show two beats or none. *A system set each lab orders its own way*: that is what each had.
+*Smooth normals for rebuilt ground*: it is 2.08b's look, not a fault.
+
+**Left.** A film of every bench with this build is under way on the cloud machine: the flicker lab's six are right and the terrain
+lab's first ten clean, near and far; it caught bench 3's road wheels in one plane with the sprocket in the traction lab, cured
+here. That machine draws in software, so the owner's Mac (Metal) needs its own `just flicker`.

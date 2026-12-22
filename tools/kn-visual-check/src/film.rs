@@ -34,6 +34,9 @@ impl Default for Lengths {
 /// past.
 const TURN: f32 = -0.6;
 
+/// How often the bench is built again (`R`) after it was once, the frames between, and those it is given to settle.
+pub(crate) const AGAIN: (u32, u32, u32) = (4, 6, 12);
+
 /// The clips' folders under a bench's own.
 pub const CLIPS: [&str; 3] = ["still", "glide", "running"];
 
@@ -69,22 +72,46 @@ pub fn movement(bench: &Bench, folder: &Path, lengths: Lengths) -> Command {
     Command::Together { steps }
 }
 
-/// Films `bench` with the game at `game`, the lab standing `far` metres from the origin if so asked, and returns the
-/// folder of its clips.
+/// Building the bench again and again (`R`), for the count of what each leaves behind ([`crate::inside`]).
+fn again() -> Command {
+    let (times, between, settled) = AGAIN;
+    let wait = |frames| Command::Wait { frames };
+    let once = [key("KeyR", true), key("KeyR", false), wait(between)];
+    let mut steps = once.to_vec();
+    steps.push(wait(settled));
+    steps.extend((0..times).flat_map(|_| once.clone()));
+    steps.push(wait(settled));
+    Command::Together { steps }
+}
+
+/// How one filming of a bench goes.
+#[derive(Clone, Debug)]
+pub struct Shoot {
+    /// Where its clips go.
+    pub folder: PathBuf,
+    /// The port the game listens on.
+    pub port: u16,
+    /// What else the game is told on its command line.
+    pub arguments: Vec<String>,
+    /// How long its parts are.
+    pub lengths: Lengths,
+    /// The bench is built again and again after it.
+    pub again: bool,
+}
+
+/// Films `bench` with the game at `game` and returns the folder of its clips.
 ///
 /// # Errors
 ///
 /// Why it could not be filmed.
-pub fn film(
-    game: &str,
-    bench: &Bench,
-    folder: PathBuf,
-    port: u16,
-    far: Option<f64>,
-    lengths: Lengths,
-) -> Result<PathBuf, String> {
-    let options = Options { game: game.to_owned(), port, lab: Some(bench.lab.clone()), steady: true, far };
-    let folder = std::path::absolute(folder).map_err(|e| e.to_string())?;
-    Game::start(&options)?.play(&movement(bench, &folder, lengths))?;
+pub fn film(game: &str, bench: &Bench, shoot: &Shoot) -> Result<PathBuf, String> {
+    let (lab, arguments) = (Some(bench.lab.clone()), shoot.arguments.clone());
+    let options = Options { game: game.to_owned(), port: shoot.port, lab, steady: true, arguments };
+    let folder = std::path::absolute(&shoot.folder).map_err(|e| e.to_string())?;
+    let mut game = Game::start(&options)?;
+    game.play(&movement(bench, &folder, shoot.lengths))?;
+    if shoot.again {
+        game.play(&again())?;
+    }
     Ok(folder)
 }

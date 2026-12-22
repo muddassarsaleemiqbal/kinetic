@@ -3,8 +3,9 @@
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
-use kn_shell::Stage;
+use kn_shell::{Actor, Before, Leap, Moment, Placed, Stage};
 
+use crate::look::Thing;
 use crate::sim::Lab;
 
 /// Forces that act on a body within this of one another are drawn as one, m.
@@ -38,7 +39,8 @@ pub(crate) fn over(mut store: ResMut<GizmoConfigStore>) {
 pub(crate) fn draw(
     keys: Res<ButtonInput<KeyCode>>,
     lab: Res<Lab>,
-    stage: Res<Stage>,
+    (stage, moment): (Res<Stage>, Res<Moment>),
+    drawn: Query<(&Actor<Thing>, &Placed, &Before, &Leap)>,
     mut arrows: ResMut<Arrows>,
     mut gizmos: Gizmos,
 ) {
@@ -57,7 +59,13 @@ pub(crate) fn draw(
     if !(LEAST * LONGEST..=LONGEST).contains(&long) {
         arrows.scale = scale(most);
     }
-    for (_, at, force) in forces.into_iter().filter(|f| f.2.length() > SMALL * most) {
+    // The force is the last beat's; its body is drawn on the way there.
+    let behind = |body: BodyId| {
+        let on = drawn.iter().find(|(actor, ..)| actor.0 == Thing::Body(body));
+        on.map_or(DVec3::ZERO, |(_, now, before, leap)| moment.of(before.0, *now, *leap).position - now.position)
+    };
+    for (body, at, force) in forces.into_iter().filter(|f| f.2.length() > SMALL * most) {
+        let at = at + behind(body);
         gizmos.arrow(stage.point(at), stage.point(at + force / arrows.scale), COLOUR);
     }
 }

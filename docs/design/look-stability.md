@@ -57,8 +57,9 @@ find them. A machine that looks at every frame, in every condition, can.
 - every lab turned the solver's `f64` world positions straight into `f32` world positions (`as_vec3()` on a pose),
   the exact cause of the cabin's flicker; the terrain lab's T5 already spreads vehicles kilometres apart. **Cured**
   (`decisions.md` §532): every lab places things through `kn_shell::Placed`;
-- the terrain and traction labs delete the ground's mesh and spawn a new one, every half second in the terrain lab;
-- only the physics lab blends between two solver steps; the others draw the last whole step;
+- the terrain and traction labs deleted the ground's mesh and spawned a new one every half second. **Cured** (1.44);
+- only the physics lab blended between two solver steps; the others drew the last whole step, and stepped once a
+  picture, so twice as fast on a 120 Hz display. **Cured** (1.44);
 - some scenery is laid millimetres apart (a sleeper 4 mm up, a ground plane 15 mm down).
 
 None of this hurts a lab near the origin. All of it would hurt a world.
@@ -75,7 +76,7 @@ that builds the check; the rule holds from that step on.
 | # | Rule | What it prevents | Check | Built in |
 | --- | --- | --- | --- | --- |
 | **MS-1** | **One function places a mesh.** `kn-shell`'s `Stage` (a thing is given a `Placed` in `f64`) subtracts the camera's anchor in `f64` first and only then narrows to `f32`. No other code turns a world position into `f32`; `kn-guard` refuses `as_vec3()` on one. The anchor is `rendering.md` §1.4's, snapped to 256 m. When the anchor moves, every history (last frame's transform, temporal filter, probes, cached shadows) moves with it in the same frame | Shaking and flicker far from the origin. An `f32` metre steps by 0.015 mm up to 256 m from the anchor, 0.5 mm at 6.6 km, 4 mm at 60 km and 31 mm at 400 km | CK-1, CK-4 | 1.43, 1.44 |
-| **MS-2** | **One moment for the whole picture.** Every mesh in a frame is drawn from the same pair of solver steps, blended by the same fraction (positions straight, turns by slerp). The camera reads the same pair. No system reads "the latest" step on its own | A cab that jitters against its own seat; a wheel that lags its hub; stutter when the display's rate and the solver's do not divide | CK-4 | 1.44 |
+| **MS-2** | **One moment for the whole picture.** Every mesh in a frame is drawn from the same pair of solver steps (the labs': of beats of four steps, a sixtieth of a second), blended by the same fraction (positions straight, turns by slerp). The camera reads the same pair. No system reads "the latest" step on its own | A cab that jitters against its own seat; a wheel that lags its hub; stutter when the display's rate and the solver's do not divide | CK-4 | 1.44 |
 | **MS-3** | **Solved poses, never chains.** Each moving part is drawn from its own world pose in the solver, not from its parent's transform times an offset. A part with no body of its own (a bolt, a badge) is baked into its rigid group's mesh | Hinged pieces drifting, one frame of delay per level of parents | CK-4 | 1.44 |
 | **MS-4** | **Shapes that stretch are rebuilt from their own nodes.** Hoses, ropes, belts and cables are swept along the solver's nodes with a fixed cross-section and a frame carried along the curve without twist. Track links are rigid copies, one per solved link. A person's skin follows the 15 solved segments (`person.md`), with corrective shapes at elbow, knee, hip and shoulder. A mesh is never scaled to span two moving points | Hoses thinning, tracks turning to rubber, arms twisting like a wrapper | CK-3, CK-4 | 1.44, 2.08b |
 
@@ -140,7 +141,7 @@ CK-5 have a few small unit tests of their own arithmetic, which do.
 | **CK-5** | **The coplanar search** | Over all pairs of meshes in a scene, find triangles within 1° of parallel that overlap and lie closer than MS-6 allows. Run at bake time for the world | None, or a gap written down with its reason |
 | **CK-6** | **The pop test** | A dolly from 5 to 400 m and back past each family, on the glide's detectors, plus each level drawn against the next at its switch distance | `rendering.md` §3.7 check 5 |
 | **CK-7** | **The life check** | Break, mend, spawn, remove, and rebuild 1,000 times; count drawn meshes, bodies, GPU buffers and one-frame gaps | Counts return to the start; no gaps |
-| **CK-8** | **The culling twin** | Draw a frame normally and with all culling off | Identical |
+| **CK-8** | **The culling twin** | Draw a frame normally and with all culling off | Identical, but for a level in 255 where two surfaces meet: they are drawn in another order |
 | **CK-9** | **Bad numbers** | Count non-finite values per pass on the GPU | 0 |
 | **CK-10** | **The far twin** | Draw the same scene at the origin and moved 60 km away, by whole steps of the anchor's grid | Identical, bit for bit |
 
@@ -183,6 +184,14 @@ fault planted each. `just flicker` fails if a planted fault is missed or anythin
 | *step* | A change that stays, though only the camera moved | What a frame has and the one before had not, or the other way round, filling a square wider than the most any two things moved apart: a moving edge can uncover no more | — |
 | *hole* | A value that is not a number | A speck of pure black with bright pixels all round | A lamp of 2 cm whose light is not a number |
 | *far* | Placed in single precision too soon | The far clip differs from the near one in any pixel | A block placed as every lab once placed everything |
+| *culled* | Something in view left out for being out of view (CK-8) | The clip drawn with no culling (`kinetic --uncull`) differs from the near one in any pixel | — |
+
+**From inside the run** (`kn-look-check`, step 1.44): the run without culling is also started with `--check FILE`, and writes
+what a film cannot show: a mesh that is not whole (CK-3: points, indices, areas, normals; joined edges and stretch come
+with 2.08b's dents and hoses), a drawn thing that is not where its lab put it or that nothing placed (CK-4), two surfaces
+of different paint in one plane over more than a square centimetre of a held scene (CK-5), and how many meshes there are
+in each picture, which must be the same after the bench is built again five times (CK-7). The agent player has no part in
+it. Each has a unit test with its fault made on purpose.
 
 A change one pixel wide is not reported: a face seen edge on comes and goes between a pixel's four samples as the camera
 slides, which is MS-19's to cure (2.08c).

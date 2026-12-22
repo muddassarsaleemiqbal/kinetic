@@ -5,11 +5,12 @@ use std::time::Instant;
 
 use bevy::camera::Exposure;
 use bevy::prelude::*;
+use kn_shell::Cast;
 use kn_shell::camera::Flyer;
 use kn_stress::terrain::benches::{Bench, Wetness};
 use kn_stress::terrain::{Site, TerrainKind};
 
-use crate::look::Drawn;
+use crate::look::Thing;
 use crate::palette;
 
 /// Frames the panel's averages and worsts run over.
@@ -122,13 +123,11 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
 }
 
 /// Builds the bench again when asked, clearing what was drawn.
-pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query<Entity, With<Drawn>>) {
+pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
     if !lab.rebuild {
         return;
     }
-    for entity in &drawn {
-        commands.entity(entity).despawn();
-    }
+    cast.clear();
     let (bench, wet) = (lab.bench, lab.wet);
     lab.site = bench.build(wet);
     lab.frames.clear();
@@ -136,7 +135,12 @@ pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query
     lab.drawn = false;
 }
 
-/// One frame's four steps, in full, and their times.
+/// Whether a bench was just built and is not drawn yet.
+pub(crate) fn fresh(lab: Res<Lab>) -> bool {
+    !lab.drawn
+}
+
+/// One beat's four steps, in full, and their times.
 pub(crate) fn step(mut lab: ResMut<Lab>) {
     if !lab.drawn {
         return;

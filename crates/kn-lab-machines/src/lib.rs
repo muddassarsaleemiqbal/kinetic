@@ -17,8 +17,10 @@
 //!   a nail, `F` fire barriers, `P` the coolant pump, `X` reset the BMS, `-` and `=` the rig's rate or the wagons'
 //!   braking, `[` and `]` the rig's bath, `T` the time warp; on bench 6, `Tab` the next scene and `[` and `]` its
 //!   scale. `R` starts the bench again. The camera flies as in the other labs.
-//! - **Stepping:** every frame runs the bench's four 240 Hz steps for one 60 fps frame in full, so the frame rate shows
-//!   what the bench costs; the cell lab and the crank rig can warp time sixty or six hundred times, in longer steps.
+//! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
+//!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so
+//!   the frame rate shows what it costs. The cell lab and the crank
+//!   rig can warp time sixty or six hundred times, in longer steps.
 //! - **Panel** (F3): what the bench shows (speeds, volts, amps, frequency, the synchroscope, the box's gear), the
 //!   frame's time, and on bench 6 the machines' share and the whole against the scene's budget, green or red, and the
 //!   process's resident memory beside the scene's own budget for it.

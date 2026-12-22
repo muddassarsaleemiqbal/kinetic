@@ -13,8 +13,9 @@
 //!   Shift), and on bench 6 it is carried with the first machine as it drives.
 //! - **Point and read:** the pointer over the ground reads that cell (soil, height, loose soil, wetness, remembered
 //!   pressure, water and snow), over a body its size, mass, speed and the forces on it.
-//! - **Stepping:** every frame runs the site's four 240 Hz steps for one 60 fps frame in full, so the frame rate shows
-//!   what the bench costs; nothing is skipped to keep up.
+//! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
+//!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so
+//!   the frame rate shows what it costs.
 //! - **Panel** (F3): the frame's time by side (the multibody solve, the terrain's phases, the ground's own step),
 //!   against a monster scene's terrain budget (§7.2) in green or red; whether the soil's ledger balances; and each
 //!   machine's own account of its work.

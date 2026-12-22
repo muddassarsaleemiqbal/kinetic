@@ -6,10 +6,11 @@ use std::time::Instant;
 use bevy::prelude::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use kn_math::DVec3;
+use kn_shell::Cast;
 use kn_stress::air_water::{AirWaterKind, AirWaterScene, FleetSplit};
 
 use crate::gpu::{self, Gap};
-use crate::look::Drawn;
+use crate::look::Thing;
 use crate::rig::{Rig, STATIONS};
 use crate::scenery::Scenery;
 
@@ -131,15 +132,18 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     }
 }
 
-/// What a rebuild clears: the drawn bodies and the scenery.
-type Cleared<'w, 's> = Query<'w, 's, Entity, Or<(With<Drawn>, With<Scenery>)>>;
-
 /// Builds the bench again when asked, clearing what was drawn and laid.
-pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Cleared) {
+pub(crate) fn rebuild(
+    mut commands: Commands,
+    mut lab: ResMut<Lab>,
+    mut cast: Cast<Thing>,
+    laid: Query<Entity, With<Scenery>>,
+) {
     if !lab.rebuild {
         return;
     }
-    for entity in &drawn {
+    cast.clear();
+    for entity in &laid {
         commands.entity(entity).despawn();
     }
     if lab.bench == 6 {
@@ -154,7 +158,12 @@ pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Clear
     lab.laid = false;
 }
 
-/// One 60 fps frame of the bench, in full, and its times.
+/// Whether a bench was just built, or stood up again, and is not drawn yet.
+pub(crate) fn fresh(lab: Res<Lab>) -> bool {
+    !lab.drawn
+}
+
+/// One beat of the bench, in full, and its times.
 pub(crate) fn step(mut lab: ResMut<Lab>) {
     if !lab.drawn {
         return;

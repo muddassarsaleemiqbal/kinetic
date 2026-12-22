@@ -1,28 +1,25 @@
 //! The ground as a height field read from the terrain's own surface (solid and loose, `World::surface`) over the
 //! square round the bench's bodies and the ground it has made (`extent`), made again every half second as the
-//! machines press and cut it; coloured by the soil at its top, its wetness, its height or the pressure it
-//! remembers (`V`); and the soil in
-//! flight as small cubes.
+//! machines press and cut it; coloured by the soil at its top, its wetness, its height or the pressure it remembers
+//! (`V`).
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_shell::Placed;
 use kn_shell::draw::f32_of;
+use kn_shell::{Cast, Placed};
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CellPos, World as Ground};
 use kn_units::Meters;
 
 use crate::extent::{self, QUADS};
-use crate::look::Drawn;
+use crate::look::Thing;
 use crate::palette;
 use crate::sim::Lab;
 
-/// Frames between two height fields: half a second at 60 fps.
-const EVERY: u32 = 30;
-/// Parcels drawn at most.
-const PARCELS: usize = 400;
+/// Time between two height fields, s.
+const EVERY: f64 = 0.5;
 
 /// What the ground is coloured by.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,26 +56,18 @@ impl Shade {
     }
 }
 
-/// The ground's look: its shading, the point it is drawn round, its material, the parcels' mesh and material, and
-/// the frames to the next field.
+/// The ground's look: its shading, the point it is drawn round, and when it was last made.
 #[derive(Resource, Default)]
 pub(crate) struct GroundLook {
     pub(crate) shade: Shade,
     /// The point the ground is drawn round where the bench spans more than is drawn: the machine the camera follows,
     /// or the ground the camera looks at (`follow::carry`).
     pub(crate) focus: [f64; 2],
-    material: Option<Handle<StandardMaterial>>,
-    parcel: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
-    wait: u32,
+    /// `V` was pressed since.
+    turned: bool,
+    /// When it was made, s.
+    made: f64,
 }
-
-/// The drawn ground.
-#[derive(Component)]
-pub(crate) struct Field(Handle<Mesh>);
-
-/// A drawn parcel.
-#[derive(Component)]
-pub(crate) struct Flying;
 
 /// The soil at the top of `cell`: the loose kind with the most ticks lying on it, or the bank's layer at the depth
 /// it has been cut to; `None` on bedrock.
@@ -139,75 +128,22 @@ fn field(lab: &Lab, shade: Shade, focus: [f64; 2]) -> (Placed, Mesh) {
 /// Makes the ground again every half second, or at once when the bench was built again or `V` changed its shading;
 /// where the bench spans more than is drawn (T5's vehicles, kilometres apart), round the machine the camera follows,
 /// or else the ground ahead of the camera.
-pub(crate) fn draw(
-    mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
-    lab: Res<Lab>,
-    mut look: ResMut<GroundLook>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    fields: Query<(Entity, &Field)>,
-) {
-    if !lab.drawn {
+pub(crate) fn draw(time: Res<Time<Real>>, lab: Res<Lab>, mut look: ResMut<GroundLook>, mut cast: Cast<Thing>) {
+    let due = time.elapsed_secs_f64() - look.made >= EVERY;
+    if !lab.drawn || !(due || look.turned || !cast.has(Thing::Ground)) {
         return;
     }
-    let mut now = fields.is_empty();
-    if keys.just_pressed(KeyCode::KeyV) {
-        look.shade = look.shade.next();
-        now = true;
-    }
-    look.wait = look.wait.saturating_sub(1);
-    if !now && look.wait > 0 {
-        return;
-    }
-    look.wait = EVERY;
-    for (entity, f) in &fields {
-        commands.entity(entity).despawn();
-        meshes.remove(&f.0);
-    }
-    let material = look
-        .material
-        .get_or_insert_with(|| {
-            materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, ..default() })
-        })
-        .clone();
+    (look.made, look.turned) = (time.elapsed_secs_f64(), false);
     let (place, mesh) = field(&lab, look.shade, look.focus);
-    let mesh = meshes.add(mesh);
-    commands.spawn((Drawn::other(), Field(mesh.clone()), Mesh3d(mesh), MeshMaterial3d(material), place));
+    cast.lay(Thing::Ground, place, mesh, |wardrobe| {
+        wardrobe.materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, ..default() })
+    });
 }
 
-/// Draws the soil in flight, the first [`PARCELS`] parcels, as small cubes where they are.
-pub(crate) fn parcels(
-    mut commands: Commands,
-    lab: Res<Lab>,
-    mut look: ResMut<GroundLook>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    flying: Query<Entity, With<Flying>>,
-) {
-    for entity in &flying {
-        commands.entity(entity).despawn();
-    }
-    if !lab.drawn {
-        return;
-    }
-    let (mesh, material) = look
-        .parcel
-        .get_or_insert_with(|| {
-            let [r, g, b] = palette::soil(SoilKind::Loam);
-            (
-                meshes.add(Cuboid::new(0.15, 0.15, 0.15)),
-                materials.add(StandardMaterial { base_color: Color::srgb(r, g, b), ..default() }),
-            )
-        })
-        .clone();
-    for p in lab.site.terrain().world().parcels().iter().take(PARCELS) {
-        commands.spawn((
-            Drawn::other(),
-            Flying,
-            Mesh3d(mesh.clone()),
-            MeshMaterial3d(material.clone()),
-            Placed::at(DVec3::from_array(p.position.map(Meters::value))),
-        ));
+/// `V` changes the shading.
+pub(crate) fn shade(keys: Res<ButtonInput<KeyCode>>, mut look: ResMut<GroundLook>) {
+    if keys.just_pressed(KeyCode::KeyV) {
+        look.shade = look.shade.next();
+        look.turned = true;
     }
 }

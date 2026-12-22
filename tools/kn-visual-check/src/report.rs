@@ -5,6 +5,7 @@ use std::path::Path;
 
 use crate::fault::{Area, Fault};
 use crate::frame::Frame;
+use crate::inside::Inside;
 
 /// The least side of a cut-out, pixels, and the room round the fault.
 const LEAST: usize = 160;
@@ -32,6 +33,8 @@ pub struct Outcome {
     pub shown: Vec<Shown>,
     /// How many there are in all.
     pub found: usize,
+    /// What was found from inside the run.
+    pub inside: Inside,
     /// Why it could not be filmed, if it could not.
     pub error: Option<String>,
 }
@@ -42,6 +45,7 @@ impl Outcome {
     pub fn right(&self) -> bool {
         let mut kinds = self.shown.iter().map(|s| s.fault.kind.name());
         self.error.is_none()
+            && self.inside.faults.is_empty()
             && match &self.plant {
                 None => self.found == 0,
                 Some(plant) => self.found > 0 && kinds.all(|k| k == plant),
@@ -65,6 +69,12 @@ impl Outcome {
         } else if self.found > 0 {
             let worst = self.shown.first().map(|s| describe(&s.clip, &s.fault)).unwrap_or_default();
             let _ = write!(out, ": {} found; worst: {worst}", self.found);
+        }
+        if let Some(first) = self.inside.faults.first() {
+            let _ = write!(out, "; {} from inside: {first}", self.inside.faults.len());
+        }
+        if let Some(first) = self.inside.left.first() {
+            let _ = write!(out, "; not searched: {first}");
         }
         out
     }
@@ -116,6 +126,9 @@ pub fn write(folder: &Path, stamp: &str, outcomes: &[Outcome]) -> Result<(), Str
     for o in bad {
         let class = if o.right() { "ok" } else { "bad" };
         let _ = write!(page, "<h2 class={class}>{}</h2>", o.line());
+        for line in o.inside.faults.iter().chain(&o.inside.left) {
+            let _ = write!(page, "<p>{line}</p>");
+        }
         for s in &o.shown {
             let _ = write!(page, "<p>{}<br>", describe(&s.clip, &s.fault));
             for p in &s.pictures {

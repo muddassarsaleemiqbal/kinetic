@@ -6,13 +6,14 @@ use std::time::Instant;
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::{Pose, World};
+use kn_shell::Cast;
 use kn_stress::damage::{
     CrashRig, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, Scene, Stand, Station, TestingMachine, Workshop,
     YEAR, bench,
 };
 use kn_units::Seconds;
 
-use crate::look::Shown;
+use crate::look::Thing;
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;
@@ -232,13 +233,11 @@ fn scene_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
 }
 
 /// Builds the bench again when asked, clearing what was drawn.
-pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query<Entity, Shown>) {
+pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
     if !lab.rebuild {
         return;
     }
-    for entity in &drawn {
-        commands.entity(entity).despawn();
-    }
+    cast.clear();
     lab.rig = match lab.bench {
         1 => Rig::Machine(Box::new(TestingMachine::new(lab.station))),
         2 => Rig::Crash(Box::new(CrashRig::new(lab.speed))),
@@ -253,7 +252,12 @@ pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query
     lab.drawn = false;
 }
 
-/// One frame's four steps, in full, and their times.
+/// Whether a bench was just built and is not drawn yet.
+pub(crate) fn fresh(lab: Res<Lab>) -> bool {
+    !lab.drawn
+}
+
+/// One beat's four steps, in full, and their times.
 pub(crate) fn step(mut lab: ResMut<Lab>) {
     if !lab.drawn {
         return;

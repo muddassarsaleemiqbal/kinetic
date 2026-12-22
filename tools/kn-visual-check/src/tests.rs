@@ -95,9 +95,22 @@ fn a_held_scene_is_exact_and_a_black_speck_is_a_hole() {
 }
 
 #[test]
+fn the_culling_twin_may_be_a_level_off_and_leave_nothing_out() {
+    let clip = glide();
+    let twin = |by: u8| {
+        let mut twin = clip.clone();
+        twin[2].pixels[20 * SIZE.0 + 70][1] += by;
+        twin
+    };
+    let kinds = |by, kind| twin::differs(&clip, &twin(by), kind).iter().map(|f| f.kind).collect::<Vec<_>>();
+    assert_eq!((kinds(1, Kind::Culled), kinds(2, Kind::Culled)), (vec![], vec![Kind::Culled]));
+    assert_eq!(kinds(1, Kind::Far), [Kind::Far]);
+}
+
+#[test]
 fn a_far_twin_is_the_same_and_a_shaken_block_shows() {
     let near = glide();
-    assert_eq!(twin::differs(&near, &near.clone()), []);
+    assert_eq!(twin::differs(&near, &near.clone(), Kind::Far), []);
     let shaken: Vec<Frame> = (0..12)
         .map(|k| {
             let mut f = near[k].clone();
@@ -113,5 +126,5 @@ fn a_far_twin_is_the_same_and_a_shaken_block_shows() {
             f
         })
         .collect();
-    assert_eq!(twin::differs(&steady, &shaken).iter().map(|f| f.kind).collect::<Vec<_>>(), [Kind::Far]);
+    assert_eq!(twin::differs(&steady, &shaken, Kind::Far).iter().map(|f| f.kind).collect::<Vec<_>>(), [Kind::Far]);
 }

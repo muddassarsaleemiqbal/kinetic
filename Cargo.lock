@@ -3489,6 +3489,7 @@ dependencies = [
  "kn-lab-terrain",
  "kn-lab-traction",
  "kn-lab-weather",
+ "kn-look-check",
  "kn-shell",
  "serde_json",
 ]
@@ -4173,6 +4174,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-look-check"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-math",
+ "kn-shell",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kn-math"
 version = "0.1.0"
 dependencies = [
@@ -4633,6 +4645,7 @@ dependencies = [
  "kn-play",
  "png",
  "rayon",
+ "serde",
  "serde_json",
 ]
 

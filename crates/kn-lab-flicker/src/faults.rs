@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_shell::draw::f32_of;
-use kn_shell::{Placed, Stage};
+use kn_shell::{Leap, Placed, Stage};
 
 use crate::benches::Fault;
 use crate::scene::{Bench, Drawn, EVERY, Patch, patch_place};
@@ -41,7 +41,8 @@ pub(crate) fn plant(
         Fault::Shake => {
             let at = DVec3::new(-0.6, 1.4, 3.0);
             let block = Mesh3d(meshes.add(Cuboid::new(0.8, 0.5, 0.4)));
-            commands.spawn((Drawn, Shaken(at), block, light, Placed::at(at)));
+            // Drawn where it is put, whatever the moment.
+            commands.spawn((Drawn, Shaken(at), block, light, Leap(0.0), Placed::at(at)));
         }
         Fault::None | Fault::Gap | Fault::Jump => {}
     }

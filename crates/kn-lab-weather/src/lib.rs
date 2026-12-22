@@ -11,9 +11,10 @@
 //!   one thread and on ten and compares their hashes; `V` colours the map by pressure, by temperature under the cloud,
 //!   by the ground's water, ice and snow, or by the rain and the storms; `R` builds the bench again. The camera flies
 //!   as in the other labs (WASD, the right mouse button held to look, Q and E, Shift).
-//! - **Stepping:** every frame runs the bench's four 240 Hz steps for one 60 fps frame in full, so the frame rate
-//!   shows what it costs; nothing is skipped to keep up. W4 skips a day only when asked, as a day's skip takes
-//!   minutes until the speed pass.
+//! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
+//!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so
+//!   the frame rate shows what it costs. W4 skips a day only when
+//!   asked, as a day's skip takes minutes until the speed pass.
 //! - **Panel** (F3): the frame's time by side (the weather, the site's solve and terrain, the town's grid), a monster
 //!   scene's weather budget (§5.2) in green or red, the weather at the map's centre, and each bench's own readings:
 //!   the sun and the light, the ground's water, ice and snow, the boom tip's and the mast's wind against the crane's

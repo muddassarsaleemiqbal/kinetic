@@ -20,8 +20,9 @@
 //!   the boats float on ([`gpu`]).
 //! - `R` builds the bench again; `Space` holds it. The camera flies as in the other labs (WASD, the right mouse button
 //!   held to look, Q and E, Shift) and goes along with a craft under way.
-//! - **Stepping:** every frame runs one 60 fps frame of the bench in full (four steps at 240 Hz), so the frame rate
-//!   shows what it costs; nothing is skipped to keep up.
+//! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
+//!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so
+//!   the frame rate shows what it costs.
 //! - **Panel** (F3): the bench's instruments; on bench 6 the air and water's own time over the last 120 frames against
 //!   the scene's budget (§5.2), green within it and red past it, the physics' and the re-split's time, the sea's wave
 //!   height and what the craft did.

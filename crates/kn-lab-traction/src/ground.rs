@@ -5,19 +5,19 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_shell::Placed;
 use kn_shell::camera::Flyer;
 use kn_shell::draw::f32_of;
+use kn_shell::{Cast, Placed};
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CELL, CellPos, World as Soil};
 use kn_units::Meters;
 
-use crate::look::Drawn;
+use crate::look::Thing;
 use crate::palette;
 use crate::sim::{Lab, View};
 
-/// Frames between two height fields.
-const EVERY: u32 = 30;
+/// Time between two height fields, s.
+const EVERY: f64 = 0.5;
 /// Quads along each side of the field, and the most it covers, m.
 const QUADS: u32 = 160;
 const MOST: f64 = 160.0;
@@ -25,16 +25,11 @@ const MOST: f64 = 160.0;
 const MARGIN: f64 = 8.0;
 const LEAST: f64 = 32.0;
 
-/// The ground's material and the frames to its next field.
+/// When the ground was last made, s.
 #[derive(Resource, Default)]
 pub(crate) struct GroundLook {
-    material: Option<Handle<StandardMaterial>>,
-    wait: u32,
+    made: f64,
 }
-
-/// The drawn ground.
-#[derive(Component)]
-pub(crate) struct Field(Handle<Mesh>);
 
 /// The soil at the top of `cell`: the loose kind with the most lying on it, or the bank's at the depth it is cut to;
 /// `None` on bedrock.
@@ -103,42 +98,29 @@ fn field(view: &View<'_>, ground: &Soil, focus: [f64; 2]) -> (Placed, Mesh) {
 
 /// Makes the ground again every half second, or at once when the bench was built again.
 pub(crate) fn draw(
-    mut commands: Commands,
+    time: Res<Time<Real>>,
     lab: Res<Lab>,
     mut look: ResMut<GroundLook>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut cast: Cast<Thing>,
     camera: Query<&Flyer>,
-    fields: Query<(Entity, &Field)>,
 ) {
-    if !lab.drawn {
-        return;
-    }
-    look.wait = look.wait.saturating_sub(1);
-    if !fields.is_empty() && look.wait > 0 {
-        return;
-    }
     let views = lab.rig.views();
-    if views.iter().all(|v| v.soil.is_none()) {
+    let now = time.elapsed_secs_f64();
+    if !lab.drawn || (now - look.made < EVERY && cast.has(Thing::Ground(0))) {
         return;
     }
-    look.wait = EVERY;
-    for (entity, f) in &fields {
-        commands.entity(entity).despawn();
-        meshes.remove(&f.0);
-    }
-    let material = look
-        .material
-        .get_or_insert_with(|| {
-            materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, ..default() })
-        })
-        .clone();
     let eye = camera.single().map_or(DVec3::ZERO, |f| f.eye);
     let focus = lab.rig.subject().unwrap_or(eye);
-    for view in &views {
+    for (n, view) in views.iter().enumerate() {
         let Some(ground) = view.soil else { continue };
+        look.made = now;
         let (place, mesh) = field(view, ground, [focus.x, focus.z]);
-        let mesh = meshes.add(mesh);
-        commands.spawn((Drawn(None), Field(mesh.clone()), Mesh3d(mesh), MeshMaterial3d(material.clone()), place));
+        cast.lay(Thing::Ground(n), place, mesh, |wardrobe| {
+            wardrobe.materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                perceptual_roughness: 0.95,
+                ..default()
+            })
+        });
     }
 }

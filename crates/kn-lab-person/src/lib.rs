@@ -17,7 +17,9 @@
 //! - `R` builds the bench again; `V` looks through the first person's eyes (`kn-camera`'s first-person camera) and
 //!   back to the flying camera; `O` cycles the overlays (balance: each body's centre of mass and capture point on the
 //!   ground; reach: the hands' lines; comfort: physiology in the panel); `F3` hides and shows the panel.
-//! - **Stepping:** every frame runs the bench's four 240 Hz steps in full, so the frame rate shows what it costs.
+//! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
+//!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so
+//!   the frame rate shows what it costs.
 //! - **Drawing:** every body from the shape the solver collides and weighs, one mesh and material per shape and
 //!   colour, shared; a body taken out of the world (a fallen worker replaced) is hidden.
 //!

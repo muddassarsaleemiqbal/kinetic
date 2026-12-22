@@ -51,13 +51,18 @@ pub(crate) fn frame_of(person: &Person, world: &World) -> Option<Frame> {
     })
 }
 
-/// The view this frame, if the lab looks through someone's eyes.
+/// The view this beat, if the lab looks through someone's eyes.
 pub(crate) fn view(lab: &mut Lab, dt: f64) -> Option<View> {
     if !lab.first_person {
         return None;
     }
     let frame = frame_of(lab.site.first_person()?, lab.site.world())?;
     Some(lab.camera.update(&frame, &Settings::default(), dt))
+}
+
+/// Whether the first person's view was asked for and is not shown, or is shown and no longer asked for.
+pub(crate) fn turned(lab: Res<LabRes>, camera: Query<&Flyer>) -> bool {
+    camera.iter().any(|f| f.through.is_some() != lab.0.first_person)
 }
 
 /// Writes the first person's view to the camera, over the flying camera's.

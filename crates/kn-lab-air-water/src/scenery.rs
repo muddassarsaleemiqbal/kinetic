@@ -1,4 +1,4 @@
-//! What the monster scenes stand on, drawn (the benches' water and ground are [`crate::props`]'s): the sea's surface, its heights set again every frame from the scene's own ocean
+//! What the monster scenes stand on, drawn (the benches' water and ground are [`crate::props`]'s): the sea's surface, its heights set again every beat from the scene's own ocean
 //! (the scene's surface at its last 60 Hz frame); the ridge the aircraft fly over; and the trucks' road with its
 //! ford and puddles. Only for looking: the craft feel the scene's own water and ground, never these meshes.
 
@@ -69,6 +69,14 @@ pub(crate) fn shades(positions: &[[f32; 3]], (low, high): ([f32; 3], [f32; 3]), 
         .collect()
 }
 
+/// A mesh of `positions`, `indices` and `colours`.
+pub(crate) fn coloured_mesh(positions: Vec<[f32; 3]>, indices: Vec<u32>, colours: Vec<[f32; 4]>) -> Mesh {
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
+        .with_inserted_indices(Indices::U32(indices))
+}
+
 /// An unlit mesh of `positions` from `corner`, `indices` and `colours`, laid as scenery.
 pub(crate) fn spawn_mesh(
     commands: &mut Commands,
@@ -76,11 +84,7 @@ pub(crate) fn spawn_mesh(
     corner: DVec2,
     (positions, indices, colours): (Vec<[f32; 3]>, Vec<u32>, Vec<[f32; 4]>),
 ) -> Handle<Mesh> {
-    let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
-        .with_inserted_indices(Indices::U32(indices));
-    let handle = meshes.add(mesh);
+    let handle = meshes.add(coloured_mesh(positions, indices, colours));
     let material = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         unlit: true,
@@ -157,7 +161,7 @@ pub(crate) fn lay(
     }
 }
 
-/// Sets the sea's heights from the scene's ocean every frame.
+/// Sets the sea's heights from the scene's ocean every beat.
 pub(crate) fn waves(lab: Res<Lab>, sea: Res<Sea>, mut meshes: ResMut<Assets<Mesh>>) {
     let (Rig::Scene(scene), Some(handle)) = (&lab.rig, sea.mesh.as_ref()) else { return };
     let Some(ocean) = scene.sea() else { return };

@@ -1,0 +1,127 @@
+//! One moment for the whole picture (`docs/design/look-stability.md`, MS-2).
+//!
+//! A lab's world goes on in beats of a sixtieth of a second, four solver steps, however fast pictures are drawn: the
+//! systems that step it and that move what is drawn run in Bevy's `FixedUpdate`, never in `Update`. What is drawn is then
+//! blended between the last two beats, everything by the same fraction and the camera too. So a truck moves evenly at
+//! 60, at 120 and at an uneven number of pictures a second; stepped once a picture, as most labs once were, it went
+//! twice as fast on a display that is twice as fast.
+
+use core::time::Duration;
+use std::time::Instant;
+
+use bevy::prelude::*;
+use kn_math::{DQuat, DVec3};
+
+use crate::boot::Steady;
+use crate::camera::Flyer;
+use crate::stage::Placed;
+
+/// A beat: four of the solver's steps at 240 Hz. The agent player's steady clock counts pictures of this very length.
+pub const BEAT: Duration = Duration::from_nanos(16_666_667);
+/// The most beats one picture may wait for, a fifteenth of a second; past that the lab goes slower than real time
+/// rather than falling ever further behind.
+const MOST: u32 = 4;
+/// The wall time a picture's beats may take before the next is given fewer: at 30 a second a picture has 33 ms, and
+/// drawing takes the rest.
+const BUDGET: Duration = Duration::from_millis(12);
+
+/// Where a placed thing was a beat ago; `None` until it has seen one begin.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Before(pub Option<Placed>);
+
+/// How far a thing may go in one beat and still be blended, m: one that goes further was put elsewhere, like a mark on
+/// a belt that comes round again.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Leap(pub f64);
+
+impl Default for Leap {
+    /// 20 m, 1,200 m/s.
+    fn default() -> Self {
+        Self(20.0)
+    }
+}
+
+/// How far the picture is from the last beat but one to the last, 0 to 1.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Moment(f64);
+
+impl Moment {
+    /// Between a point of the last beat but one and the same of the last.
+    #[must_use]
+    pub fn between(self, before: DVec3, now: DVec3) -> DVec3 {
+        before + (now - before) * self.0
+    }
+
+    /// Between two turns, the short way round.
+    #[must_use]
+    pub fn turned(self, before: DQuat, now: DQuat) -> DQuat {
+        before.slerp(now, self.0)
+    }
+
+    /// Where a thing is in the picture.
+    #[must_use]
+    pub fn of(self, before: Option<Placed>, now: Placed, leap: Leap) -> Placed {
+        let Some(before) = before.filter(|b| *b != now && (now.position - b.position).length() < leap.0) else {
+            return now;
+        };
+        let position = self.between(before.position, now.position);
+        let rotation = self.turned(before.rotation, now.rotation);
+        Placed { position, rotation, scale: before.scale.lerp(now.scale, crate::draw::f32_of(self.0)) }
+    }
+}
+
+/// When the beat under way began, and the wall time of the last eight.
+#[derive(Resource, Default)]
+pub(crate) struct Pace {
+    began: Option<Instant>,
+    took: [Duration; 8],
+}
+
+impl Pace {
+    /// Another beat took `wall`.
+    fn note(&mut self, wall: Duration) {
+        self.took.rotate_right(1);
+        if let Some(newest) = self.took.first_mut() {
+            *newest = wall;
+        }
+    }
+
+    /// How many beats fit in a picture, by the quickest of the last eight: a scene that is heavy has no quick one, and
+    /// one beat the machine was busy in does not make the scene stumble.
+    fn fits(&self) -> u32 {
+        let quickest = self.took.iter().min().map_or(0, Duration::as_micros);
+        let fits = BUDGET.as_micros().checked_div(quickest).unwrap_or(u128::from(MOST));
+        u32::try_from(fits).unwrap_or(MOST).clamp(1, MOST)
+    }
+}
+
+/// Before a beat's work: where everything is becomes where it was.
+pub(crate) fn begin(mut pace: ResMut<Pace>, mut placed: Query<(&Placed, &mut Before)>, mut camera: Query<&mut Flyer>) {
+    pace.began = Some(Instant::now());
+    placed.par_iter_mut().for_each(|(now, mut before)| {
+        before.set_if_neq(Before(Some(*now)));
+    });
+    for mut flyer in &mut camera {
+        flyer.turn_over();
+    }
+}
+
+/// After a beat's work: how long it took.
+pub(crate) fn end(mut pace: ResMut<Pace>) {
+    let wall = pace.began.take().map_or(Duration::ZERO, |b| b.elapsed());
+    pace.note(wall);
+}
+
+/// Before the clock is read: how many beats the next picture may wait for, so that a scene whose beat takes long is
+/// drawn after each instead of after several.
+pub(crate) fn allow(pace: Res<Pace>, steady: Res<Steady>, mut time: ResMut<Time<Virtual>>) {
+    time.set_max_delta(BEAT * if steady.0 { MOST } else { pace.fits() });
+}
+
+/// After the beats: where the picture stands between the last two.
+pub(crate) fn stand(time: Res<Time<Fixed>>, mut moment: ResMut<Moment>) {
+    moment.set_if_neq(Moment(time.overstep_fraction_f64()));
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,14 +1,16 @@
-//! What has no body of its own to draw: bench 3's tracks ([`tracks`]), and bench 1: the belt with its marks and its kerb, the wheel on its fork, and on the belt the friction ellipse
-//! and the ground's force in it. Each is a unit box or cylinder stretched to its size ([`Prop`], a plain function of
+//! What has no body of its own to draw: bench 3's tracks ([`tracks`]), and bench 1: the belt with its marks and its
+//! kerb, the wheel on its fork, and on the belt the friction ellipse and the ground's force in it. Each is a unit box or cylinder stretched to its size ([`Prop`], a plain function of
 //! the rig), so a frame only moves them; one with no size is not seen.
 
 use bevy::prelude::*;
-use kn_shell::Placed;
+use kn_math::DVec3;
+use kn_physics::Shape;
 use kn_shell::draw::f32_of;
+use kn_shell::{Dress, Leap, Placed, Wardrobe};
 use kn_stress::traction::bench::flat::{FlatTrack, Ground};
 
-use crate::look::{Drawn, Looks};
-use crate::sim::{Lab, Rig};
+use crate::look::matt;
+use crate::sim::Rig;
 
 mod tracks;
 
@@ -21,6 +23,9 @@ const ROUND: u8 = 24;
 const ARROW: f32 = 1.0;
 /// How far over the belt the arrows lie, m.
 const LIFT: f32 = 0.012;
+/// How far a prop goes in one beat at most: the belt at its fastest runs 0.93 m, and a mark come round again goes back
+/// its length.
+const LEAP: Leap = Leap(1.0);
 
 /// What a prop is made from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,15 +41,26 @@ pub(crate) enum Form {
 pub(crate) struct Prop {
     pub(crate) form: Form,
     pub(crate) rgb: [u8; 3],
-    pub(crate) place: Transform,
+    pub(crate) place: Placed,
 }
 
-/// A drawn prop, by its place in [`props`].
-#[derive(Component)]
-pub(crate) struct Piece(usize);
+impl Prop {
+    /// What it is drawn with.
+    pub(crate) fn dress(&self, wardrobe: &mut Wardrobe) -> Dress {
+        let cube = Dress { leap: LEAP, ..wardrobe.plain(Shape::cuboid(DVec3::ONE), matt(self.rgb)) };
+        match self.form {
+            Form::Block => cube,
+            Form::Drum => {
+                let lie = Quat::from_rotation_x(core::f32::consts::FRAC_PI_2);
+                let drum = Cylinder::new(1.0, 1.0).mesh().resolution(48).build().rotated_by(lie);
+                Dress { mesh: wardrobe.meshes.add(drum), ..cube }
+            }
+        }
+    }
+}
 
 fn block(rgb: [u8; 3], size: Vec3, at: Vec3) -> Prop {
-    Prop { form: Form::Block, rgb, place: Transform::from_translation(at).with_scale(size) }
+    Prop { form: Form::Block, rgb, place: Transform::from_translation(at).with_scale(size).into() }
 }
 
 /// The belt's colour under each ground.
@@ -85,7 +101,7 @@ fn tyre(rig: &FlatTrack) -> Vec<Prop> {
     let drum = |rgb, radius: f32, wide: f32| Prop {
         form: Form::Drum,
         rgb,
-        place: Transform { translation: centre, rotation: turned, scale: Vec3::new(radius, radius, wide) },
+        place: Transform { translation: centre, rotation: turned, scale: Vec3::new(radius, radius, wide) }.into(),
     };
     let rubber = if r.unseated { [150, 40, 34] } else { [38, 38, 42] };
     out.push(drum(rubber, free, wide));
@@ -98,7 +114,8 @@ fn tyre(rig: &FlatTrack) -> Vec<Prop> {
             translation: centre,
             rotation: turned,
             scale: Vec3::new(1.8 * rim, 0.12 * rim, wide * 1.05),
-        },
+        }
+        .into(),
     });
     for side in [-1.0, 1.0] {
         let arm = centre + steer * Vec3::new(0.0, 0.7 * free, side * (0.5 * wide + 0.06));
@@ -106,7 +123,7 @@ fn tyre(rig: &FlatTrack) -> Vec<Prop> {
         out.push(Prop {
             form: Form::Block,
             rgb: [214, 168, 46],
-            place: Transform { translation: arm, rotation: steer, scale: size },
+            place: Transform { translation: arm, rotation: steer, scale: size }.into(),
         });
     }
     force(&mut out, (r.force, r.most, r.load), steer);
@@ -140,46 +157,7 @@ fn force(out: &mut Vec<Prop>, (force, most, load): ([f64; 2], [f64; 2], f64), st
         out.push(Prop {
             form: Form::Block,
             rgb,
-            place: Transform { translation: on(0.5 * x, 0.5 * y) + Vec3::Y * lift, rotation: turn, scale: size },
+            place: Transform { translation: on(0.5 * x, 0.5 * y) + Vec3::Y * lift, rotation: turn, scale: size }.into(),
         });
-    }
-}
-
-/// Spawns the bench's props when it has just been built.
-pub(crate) fn draw(
-    mut commands: Commands,
-    lab: Res<Lab>,
-    mut looks: ResMut<Looks>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    if lab.drawn {
-        return;
-    }
-    let cube = meshes.add(Cuboid::from_length(1.0));
-    let lie = Quat::from_rotation_x(core::f32::consts::FRAC_PI_2);
-    let drum = meshes.add(Cylinder::new(1.0, 1.0).mesh().resolution(48).build().rotated_by(lie));
-    for (n, p) in props(&lab.rig).into_iter().enumerate() {
-        let mesh = if p.form == Form::Block { cube.clone() } else { drum.clone() };
-        let material = looks.material(&mut materials, p.rgb);
-        commands.spawn((Drawn(None), Piece(n), Mesh3d(mesh), MeshMaterial3d(material), Placed::from(p.place)));
-    }
-}
-
-/// Moves the bench's props to where the rig has them, and recolours those whose colour changed.
-pub(crate) fn sync(
-    lab: Res<Lab>,
-    mut looks: ResMut<Looks>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut placed: Query<(&Piece, &mut Placed, &mut MeshMaterial3d<StandardMaterial>)>,
-) {
-    let now = props(&lab.rig);
-    for (n, mut t, mut m) in &mut placed {
-        let Some(p) = now.get(n.0) else { continue };
-        *t = Placed::from(p.place);
-        let material = looks.material(&mut materials, p.rgb);
-        if m.0 != material {
-            m.0 = material;
-        }
     }
 }

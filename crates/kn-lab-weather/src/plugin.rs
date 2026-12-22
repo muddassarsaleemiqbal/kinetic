@@ -14,13 +14,14 @@ impl Plugin for WeatherLabPlugin {
             .insert_resource(sim::Lab::new())
             .init_resource::<map::MapLook>()
             .add_systems(Startup, ((camera::spawn, sim::aim).chain(), panel::spawn, sim::spawn_light, sky::spawn))
+            .add_systems(FixedUpdate, sim::step)
             .add_systems(
                 Update,
                 (
                     camera::fly,
                     sim::keys,
                     sim::rebuild,
-                    sim::step,
+                    sim::strike,
                     map::draw,
                     marks::gauges,
                     marks::lines,

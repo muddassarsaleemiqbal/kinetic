@@ -5,7 +5,6 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_shell::Held;
 use kn_shell::camera::Flyer;
 use kn_stress::weather::bench::determinism;
 use kn_stress::weather::{Scenario, Storm, StormSplit, WeatherBench, WeatherKind};
@@ -204,8 +203,9 @@ fn aimed(targets: &[Target], n: u64) -> u64 {
     if n % 5 == 4 { pick(TargetKind::Machine, n / 5) } else { pick(TargetKind::Line, n.wrapping_mul(LIVE_STRIDE)) }
 }
 
-/// The live strikes asked for, each on the town after the frame's own (held or not), so its bolt is drawn.
-fn strike_live(lab: &mut Lab) {
+/// The live strikes asked for, each on the town after the beat's own, held or not, so its bolt is drawn.
+pub(crate) fn strike(mut lab: ResMut<Lab>) {
+    let lab = &mut *lab;
     while lab.asked > 0 {
         lab.asked = lab.asked.saturating_sub(1);
         let n = lab.live;
@@ -216,10 +216,9 @@ fn strike_live(lab: &mut Lab) {
     }
 }
 
-/// One frame's four steps, in full, and their times; nothing while held or on W4.
-pub(crate) fn step(mut lab: ResMut<Lab>, held: Res<Held>, time: Res<Time<Real>>) {
-    if held.0 || lab.skipping() {
-        strike_live(&mut lab);
+/// One beat's four steps, in full, and their times; nothing on W4.
+pub(crate) fn step(mut lab: ResMut<Lab>, time: Res<Time<Real>>) {
+    if lab.skipping() {
         return;
     }
     let start = Instant::now();
@@ -232,5 +231,4 @@ pub(crate) fn step(mut lab: ResMut<Lab>, held: Res<Held>, time: Res<Time<Real>>)
     if lab.frames.len() > WINDOW {
         lab.frames.remove(0);
     }
-    strike_live(&mut lab);
 }

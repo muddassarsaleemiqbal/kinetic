@@ -8,12 +8,12 @@ use kn_shell::camera::Flyer;
 use crate::benches::Fault;
 use crate::faults;
 
-/// Frames between two makings of the ground patch.
+/// Beats between two makings of the ground patch.
 pub(crate) const EVERY: u32 = 30;
-/// One frame in this many the planted crate is drawn aside.
+/// One beat in this many the planted crate is drawn aside.
 const JUMP: u32 = 40;
 
-/// The bench on show and how many frames it has run.
+/// The bench on show and how many beats it has run.
 #[derive(Resource)]
 pub(crate) struct Bench {
     pub(crate) fault: Fault,
@@ -39,7 +39,7 @@ pub(crate) struct Crate;
 #[derive(Component)]
 pub(crate) struct Wheel;
 
-/// The patch of ground made again every [`EVERY`] frames.
+/// The patch of ground made again every [`EVERY`] beats.
 #[derive(Component)]
 pub(crate) struct Patch;
 
@@ -111,12 +111,12 @@ pub(crate) fn build(
     faults::plant(&mut commands, bench.fault, &mut meshes, &mut materials);
 }
 
-/// One frame of the bench.
+/// One beat of the bench.
 pub(crate) fn step(mut bench: ResMut<Bench>) {
     bench.frames = bench.frames.wrapping_add(1);
 }
 
-/// Puts the crate and the wheel where the bench's frame has them.
+/// Puts the crate and the wheel where the bench's beat has them.
 pub(crate) fn sync(
     bench: Res<Bench>,
     mut crates: Query<&mut Placed, (With<Crate>, Without<Wheel>)>,

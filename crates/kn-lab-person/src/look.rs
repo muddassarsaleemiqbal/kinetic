@@ -1,101 +1,35 @@
 //! How the scene's bodies are drawn: each from the very shape the solver collides and weighs, coloured by its
-//! material, one mesh and one material per kind shared by every body of that kind (so Bevy instances them), and
-//! moved to where the solver has it every frame; a body taken out of the world is hidden.
+//! material, and moved to where the solver has it every beat ([`Cast`]).
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::{BodyId, Material, Pose, Shape};
+use kn_physics::{BodyId, Material};
 use kn_shell::camera::Flyer;
-use kn_shell::draw::shape_mesh;
-use kn_shell::{Placed, Stage};
+use kn_shell::{Cast, Moment, Paint, Placed, Stage};
 
 use crate::sim::{LabRes, Overlay};
 
 /// The largest body framed when a scene opens, m³: the grounds and roads are left out.
 const FRAMED: f64 = 2000.0;
 
-/// A drawn body.
-#[derive(Component)]
-pub(crate) struct Drawn(BodyId);
-
-/// Meshes and materials made so far.
-#[derive(Resource, Default)]
-pub(crate) struct Looks {
-    meshes: Vec<(Shape, Handle<Mesh>)>,
-    materials: Vec<([u8; 3], Handle<StandardMaterial>)>,
+/// A material's paint; a person's clothed limbs and boots (rubber's density) in a work jacket's orange.
+fn paint(material: &Material) -> Paint {
+    let own = Paint::of(material);
+    if (material.density.value() - 1100.0).abs() < 200.0 && material.friction <= 0.7 {
+        return own.coloured([226, 120, 40]);
+    }
+    own
 }
 
-impl Looks {
-    fn mesh(&mut self, meshes: &mut Assets<Mesh>, shape: Shape) -> Handle<Mesh> {
-        if let Some((_, h)) = self.meshes.iter().find(|(s, _)| *s == shape) {
-            return h.clone();
-        }
-        let h = meshes.add(shape_mesh(shape));
-        self.meshes.push((shape, h.clone()));
-        h
-    }
-
-    fn material(&mut self, materials: &mut Assets<StandardMaterial>, material: &Material) -> Handle<StandardMaterial> {
-        let rgb = colour(material);
-        if let Some((_, h)) = self.materials.iter().find(|(c, _)| *c == rgb) {
-            return h.clone();
-        }
-        let [r, g, b] = rgb.map(|c| f32::from(c) / 255.0);
-        let metal = material.density.value() > 2500.0;
-        let h = materials.add(StandardMaterial {
-            base_color: Color::srgb(r, g, b),
-            perceptual_roughness: if metal { 0.45 } else { 0.85 },
-            metallic: if metal { 0.6 } else { 0.0 },
-            ..default()
-        });
-        self.materials.push((rgb, h.clone()));
-        h
-    }
-}
-
-/// A material's colour, by its density: steel, aluminium, concrete, rubber, wood; a person's clothed limbs and boots
-/// (rubber's density) in a work jacket's orange.
-fn colour(material: &Material) -> [u8; 3] {
-    let d = material.density.value();
-    if (d - 1100.0).abs() < 200.0 && material.friction <= 0.7 {
-        return [226, 120, 40];
-    }
-    if d > 7000.0 {
-        [150, 158, 170]
-    } else if d > 2500.0 {
-        [190, 196, 204]
-    } else if d > 2000.0 {
-        [160, 156, 148]
-    } else if d > 800.0 {
-        [40, 40, 44]
-    } else {
-        [176, 128, 78]
-    }
-}
-
-/// Draws every body of a scene just built, and frames it: the camera back and above the box its bodies span (the
-/// grounds and roads left out), looking at its middle.
-pub(crate) fn draw(
-    mut commands: Commands,
-    mut lab: ResMut<LabRes>,
-    mut looks: ResMut<Looks>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut camera: Query<&mut Flyer>,
-) {
+/// Frames a scene just built: the camera back and above the box its bodies span (the grounds and roads left out),
+/// looking at its middle.
+pub(crate) fn frame(mut lab: ResMut<LabRes>, mut camera: Query<&mut Flyer>) {
     let lab = &mut lab.0;
-    if lab.drawn {
-        return;
-    }
     let world = lab.site.world();
-    let bodies: Vec<(BodyId, Shape, Material, Pose)> =
-        world.bodies().filter_map(|b| Some((b, world.shape(b)?, world.material(b)?, world.pose(b)?))).collect();
     let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
-    for (_, shape, _, pose) in &bodies {
-        if shape.volume().value() < FRAMED {
-            let p = pose.position;
-            (lo, hi) = (lo.min(p), hi.max(p));
-        }
+    let small = world.bodies().filter(|b| world.shape(*b).is_some_and(|s| s.volume().value() < FRAMED));
+    for pose in small.filter_map(|b| world.pose(b)) {
+        (lo, hi) = (lo.min(pose.position), hi.max(pose.position));
     }
     if lo.x <= hi.x
         && let Ok(mut flyer) = camera.single_mut()
@@ -103,52 +37,45 @@ pub(crate) fn draw(
         let (middle, size) = ((lo + hi) * 0.5, (hi - lo).max_element().max(5.0));
         flyer.aim(middle + DVec3::new(0.0, 0.5 * size, 0.9 * size), middle);
     }
-    for (body, shape, material, pose) in bodies {
-        commands.spawn((
-            Drawn(body),
-            Mesh3d(looks.mesh(&mut meshes, shape)),
-            MeshMaterial3d(looks.material(&mut materials, &material)),
-            Placed::of(&pose),
-        ));
-    }
     lab.drawn = true;
 }
 
-/// Moves every drawn body to where the solver has it, and hides one the world no longer holds.
-pub(crate) fn sync(
-    mut commands: Commands,
-    mut lab: ResMut<LabRes>,
-    mut looks: ResMut<Looks>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut drawn: Query<(&Drawn, &mut Placed, &mut Visibility)>,
-) {
-    let lab = &mut lab.0;
-    let world = lab.site.world();
-    // Bodies put in since the bench was drawn (a fallen worker's replacement, a crowd person promoted) are drawn too.
-    let known = drawn.iter().map(|(d, ..)| d.0).max();
-    for b in world.bodies().filter(|b| known.is_none_or(|k| *b > k)) {
-        if let (Some(shape), Some(material), Some(pose)) = (world.shape(b), world.material(b), world.pose(b)) {
-            commands.spawn((
-                Drawn(b),
-                Mesh3d(looks.mesh(&mut meshes, shape)),
-                MeshMaterial3d(looks.material(&mut materials, &material)),
-                Placed::of(&pose),
-            ));
-        }
-    }
-    for (d, mut t, mut v) in &mut drawn {
-        match world.pose(d.0) {
-            Some(p) => *t = Placed::of(&p),
-            None => *v = Visibility::Hidden,
-        }
-    }
+/// Draws the scene's bodies where the solver has them: those put in since (a fallen worker's replacement, a crowd
+/// person promoted) too, and none it no longer holds.
+pub(crate) fn show(lab: Res<LabRes>, mut cast: Cast<BodyId>) {
+    let world = lab.0.site.world();
+    let bodies =
+        world.bodies().filter_map(|b| Some((b, Placed::of(&world.pose(b)?), (world.shape(b)?, world.material(b)?))));
+    cast.show(bodies, |(shape, material), wardrobe| Some(wardrobe.plain(shape, paint(&material))));
 }
 
-/// The overlay: on balance, each full body's centre of mass on the ground (a white ring) and its capture point
+/// A ring laid on the ground, or a line, drawn over the bench.
+#[derive(Clone, Copy, Debug)]
+struct Mark {
+    /// The overlay it belongs to.
+    of: Overlay,
+    /// Its ends; a ring's middle twice.
+    ends: [DVec3; 2],
+    /// A ring's radius, m.
+    ring: Option<f32>,
+    colour: Color,
+}
+
+/// The overlays' marks at the last two beats.
+#[derive(Resource, Default)]
+pub(crate) struct Marks {
+    before: Vec<Mark>,
+    now: Vec<Mark>,
+}
+
+/// The overlays: on balance, each full body's centre of mass on the ground (a white ring) and its capture point
 /// (`x + v / ω`, ω = √(g / h), a yellow ring) joined by a line; on reach, a line from each worker's shoulders to their
 /// hands.
-pub(crate) fn overlay(lab: Res<LabRes>, stage: Res<Stage>, mut gizmos: Gizmos) {
+pub(crate) fn mark(lab: Res<LabRes>, mut marks: ResMut<Marks>) {
+    use kn_person::body::{Joint, Segment};
+    let marks = &mut *marks;
+    core::mem::swap(&mut marks.before, &mut marks.now);
+    marks.now.clear();
     let lab = &lab.0;
     let world = lab.site.world();
     let people = lab
@@ -158,34 +85,48 @@ pub(crate) fn overlay(lab: Res<LabRes>, stage: Res<Stage>, mut gizmos: Gizmos) {
         .chain(lab.site.riders().map(|r| &r.person))
         .chain(lab.site.drivers().map(|d| &d.person))
         .chain(lab.site.climbers().map(|c| &c.person));
+    let (white, yellow, cyan) = (Color::WHITE, Color::srgb(1.0, 0.85, 0.1), Color::srgb(0.3, 0.9, 1.0));
     for p in people {
-        match lab.overlay {
-            Overlay::Balance => {
-                let (c, v) = p.centre_of_mass(world);
-                let Some(feet) = p.ankles(world) else { continue };
-                let h = (c.y - feet.y).max(0.3);
-                let omega = kn_math::det::sqrt(9.806_65 / h);
-                let ground = DVec3::new(c.x, feet.y - 0.08, c.z);
-                let capture = ground + DVec3::new(v.x, 0.0, v.z) / omega;
-                let flat = Isometry3d::new(Vec3::ZERO, Quat::from_rotation_x(core::f32::consts::FRAC_PI_2));
-                let ring = |at: DVec3| Isometry3d { translation: stage.point(at).into(), ..flat };
-                gizmos.circle(ring(ground), 0.05, Color::WHITE);
-                gizmos.circle(ring(capture), 0.07, Color::srgb(1.0, 0.85, 0.1));
-                gizmos.line(stage.point(ground), stage.point(capture), Color::srgb(1.0, 0.85, 0.1));
+        let (c, v) = p.centre_of_mass(world);
+        if let Some(feet) = p.ankles(world) {
+            let h = (c.y - feet.y).max(0.3);
+            let omega = kn_math::det::sqrt(9.806_65 / h);
+            let ground = DVec3::new(c.x, feet.y - 0.08, c.z);
+            let capture = ground + DVec3::new(v.x, 0.0, v.z) / omega;
+            let of = Overlay::Balance;
+            marks.now.extend([
+                Mark { of, ends: [ground; 2], ring: Some(0.05), colour: white },
+                Mark { of, ends: [capture; 2], ring: Some(0.07), colour: yellow },
+                Mark { of, ends: [ground, capture], ring: None, colour: yellow },
+            ]);
+        }
+        for (shoulder, hand) in [(Joint::ShoulderLeft, Segment::HandLeft), (Joint::ShoulderRight, Segment::HandRight)] {
+            let hand = p.body(hand).and_then(|b| world.pose(b)).map(|q| q.position);
+            if let Some((s, h)) = p.anchor(world, shoulder).zip(hand) {
+                marks.now.push(Mark { of: Overlay::Reach, ends: [s, h], ring: None, colour: cyan });
             }
-            Overlay::Reach => {
-                use kn_person::body::{Joint, Segment};
-                for (shoulder, hand) in
-                    [(Joint::ShoulderLeft, Segment::HandLeft), (Joint::ShoulderRight, Segment::HandRight)]
-                {
-                    if let (Some(s), Some(h)) =
-                        (p.anchor(world, shoulder), p.body(hand).and_then(|b| world.pose(b)).map(|q| q.position))
-                    {
-                        gizmos.line(stage.point(s), stage.point(h), Color::srgb(0.3, 0.9, 1.0));
-                    }
-                }
+        }
+    }
+}
+
+/// Draws the marks of the overlay asked for, where they are at the picture's moment.
+pub(crate) fn overlay(
+    lab: Res<LabRes>,
+    marks: Res<Marks>,
+    (stage, moment): (Res<Stage>, Res<Moment>),
+    mut gizmos: Gizmos,
+) {
+    let flat = Isometry3d::new(Vec3::ZERO, Quat::from_rotation_x(core::f32::consts::FRAC_PI_2));
+    // Someone who came or went changes whose mark is whose: then they are drawn where they are.
+    let before = if marks.before.len() == marks.now.len() { &marks.before } else { &marks.now };
+    for (b, n) in before.iter().zip(&marks.now).filter(|(_, n)| n.of == lab.0.overlay) {
+        let ([b0, b1], [n0, n1]) = (b.ends, n.ends);
+        let (from, to) = (stage.point(moment.between(b0, n0)), stage.point(moment.between(b1, n1)));
+        match n.ring {
+            Some(radius) => {
+                gizmos.circle(Isometry3d { translation: from.into(), ..flat }, radius, n.colour);
             }
-            Overlay::Comfort => {}
+            None => gizmos.line(from, to, n.colour),
         }
     }
 }

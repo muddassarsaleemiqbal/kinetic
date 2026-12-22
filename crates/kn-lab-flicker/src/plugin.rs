@@ -1,7 +1,7 @@
 //! The flicker lab's plugin and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_shell::{LabPlugin, camera, hold};
+use kn_shell::{LabPlugin, camera};
 
 use crate::{faults, scene};
 
@@ -13,17 +13,7 @@ impl Plugin for FlickerLabPlugin {
         app.add_plugins(LabPlugin)
             .init_resource::<scene::Bench>()
             .add_systems(Startup, (camera::spawn, scene::spawn_light))
-            .add_systems(
-                Update,
-                (
-                    camera::fly,
-                    scene::keys,
-                    scene::build,
-                    (scene::step, faults::gap).chain().run_if(hold::running),
-                    scene::sync,
-                    faults::shake,
-                )
-                    .chain(),
-            );
+            .add_systems(FixedUpdate, (scene::step, faults::gap, scene::sync).chain())
+            .add_systems(Update, (camera::fly, scene::keys, scene::build, faults::shake).chain());
     }
 }

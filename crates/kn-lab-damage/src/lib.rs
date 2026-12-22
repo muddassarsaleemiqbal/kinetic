@@ -18,8 +18,9 @@
 //!   scale, 1 to 8 times; `T` skips thirty days of calendar time for its wear and fatigue, `Y` a year; `H` runs the
 //!   scene's determinism check, its hash after two seconds on one thread and on ten (the frame waits for it).
 //! - `R` builds the bench again. The camera flies as in the other labs.
-//! - **Stepping:** every frame runs the scene's four 240 Hz steps for one 60 fps frame in full, so the frame rate shows
-//!   what it costs; nothing is skipped to keep up.
+//! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
+//!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so
+//!   the frame rate shows what it costs.
 //! - **Panel** (F3): on bench 1 the station's load and response and its state; on bench 2 the car's speed, how far its
 //!   front folded and the work it took, the radiator, the fuse, the glass and the bonnet's dent; on bench 3 the weld
 //!   toe's Miner sum and crack and the plates' loss; on bench 4 the stand's instruments; on bench 5 the fire's heat

@@ -1,7 +1,7 @@
 //! The damage lab's plugin: its scene, camera, light and panel, and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_shell::{LabPlugin, camera, hold};
+use kn_shell::{LabPlugin, Roll, camera};
 
 use crate::{look, panel, sim};
 
@@ -12,19 +12,17 @@ impl Plugin for DamageLabPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(LabPlugin)
             .insert_resource(sim::Lab::new())
-            .init_resource::<look::Looks>()
+            .init_resource::<Roll<look::Thing>>()
+            .init_resource::<look::Skins>()
             .add_systems(Startup, (camera::spawn, panel::spawn, sim::spawn_light))
+            .add_systems(FixedUpdate, (sim::step, look::show).chain())
             .add_systems(
                 Update,
                 (
                     camera::fly,
                     sim::keys,
                     sim::rebuild,
-                    look::frame,
-                    sim::step.run_if(hold::running),
-                    look::add,
-                    look::sync,
-                    look::parts,
+                    (look::frame, look::show).chain().run_if(sim::fresh),
                     panel::refresh,
                 )
                     .chain(),

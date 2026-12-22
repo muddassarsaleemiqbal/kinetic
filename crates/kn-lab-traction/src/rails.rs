@@ -4,11 +4,11 @@
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_rail_network::{Edge, EdgeId, Network};
-use kn_shell::Placed;
 use kn_shell::draw::{f32_of, flat_mesh};
+use kn_shell::{Placed, Wardrobe};
 use kn_units::Meters;
 
-use crate::look::{Drawn, Looks};
+use crate::look::{Laid, matt};
 use crate::sim::{Lab, Rig};
 
 /// Between two cross-sections along the track, m.
@@ -59,21 +59,12 @@ pub(crate) fn strips(network: &Network) -> Vec<(bool, Vec<[f32; 3]>, Vec<u32>)> 
 }
 
 /// Lays the rails of a bench just built.
-pub(crate) fn draw(
-    mut commands: Commands,
-    lab: Res<Lab>,
-    mut looks: ResMut<Looks>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    if lab.drawn {
-        return;
-    }
+pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe) {
     let Some(network) = lab.rig.rails() else { return };
     // Both faces are drawn: a strip has no thickness.
     let mut both = |rgb: [u8; 3]| {
-        let h = looks.material(&mut materials, rgb);
-        if let Some(mut m) = materials.get_mut(&h) {
+        let h = wardrobe.paint(matt(rgb));
+        if let Some(mut m) = wardrobe.materials.get_mut(&h) {
             m.cull_mode = None;
             m.double_sided = true;
         }
@@ -84,28 +75,28 @@ pub(crate) fn draw(
     for (rail, points, triangles) in strips(network) {
         let material = if rail { steel.clone() } else { stone.clone() };
         commands.spawn((
-            Drawn(None),
-            Mesh3d(meshes.add(flat_mesh(points, triangles))),
+            Laid,
+            Mesh3d(wardrobe.meshes.add(flat_mesh(points, triangles))),
             MeshMaterial3d(material),
             level,
         ));
     }
     let Rig::Railway(railway) = &lab.rig else { return };
-    let land = looks.material(&mut materials, [112, 128, 84]);
+    let land = wardrobe.paint(matt([112, 128, 84]));
     commands.spawn((
-        Drawn(None),
-        Mesh3d(meshes.add(Cuboid::new(LAND, 0.02, LAND))),
+        Laid,
+        Mesh3d(wardrobe.meshes.add(Cuboid::new(LAND, 0.02, LAND))),
         MeshMaterial3d(land),
         Placed::at(DVec3::new(0.0, -RAIL.1 - 0.02, 0.0)),
     ));
     let Some([from, to]) = railway.leaves() else { return };
     // Their track is straight along `x` from the origin.
-    let (film, half) = (looks.material(&mut materials, [58, 40, 26]), 0.5 * 1.435 + 0.5 * RAIL.0);
+    let (film, half) = (wardrobe.paint(matt([58, 40, 26])), 0.5 * 1.435 + 0.5 * RAIL.0);
     let size = Vec3::new(f32_of(to - from), 0.004, f32_of(RAIL.0));
     for side in [half, -half] {
         commands.spawn((
-            Drawn(None),
-            Mesh3d(meshes.add(Cuboid::from_size(size))),
+            Laid,
+            Mesh3d(wardrobe.meshes.add(Cuboid::from_size(size))),
             MeshMaterial3d(film.clone()),
             Placed::at(DVec3::new(0.5 * (from + to), 0.004, side)),
         ));

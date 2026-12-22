@@ -3,7 +3,8 @@
 //! It films every bench of every lab as the agent player ([`film`]) and looks through the clips for what the first
 //! game's owner saw: a mesh gone for a frame, surfaces that fight, a body drawn out of its place, a black speck where a
 //! number went bad ([`still`], [`moving`], [`hole`]), and a picture that changes when the same bench stands 60 km from
-//! the world's origin ([`twin`]). [`report`] writes what was found, each with its frames cut out.
+//! the world's origin ([`twin`]). What no film shows, a mesh that is not whole or something
+//! left behind, the run itself writes ([`inside`]). [`report`] writes what was found, each with its frames cut out.
 //!
 //! The arithmetic is plain and has no Bevy in it, so it also runs on a film from anywhere else.
 
@@ -12,6 +13,7 @@ pub mod fault;
 pub mod film;
 pub mod frame;
 pub mod hole;
+pub mod inside;
 pub mod moving;
 pub mod report;
 pub mod still;

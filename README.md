@@ -98,7 +98,8 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-couple-lod` | The one 240 Hz step driver: the world and its coupled domains in their fixed phases, and the level-of-detail manager at each frame boundary. |
 | stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`); the terrain's, the traction's, the machines', the weather's, the air-and-water and the damage-and-wear benches and scenes. |
 | stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`); the terrain's, the machines', the weather's, the air-and-water, the damage-and-wear and the person's benches and scenes. |
-| game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers; what every lab shares: the stage its things are placed on in `f64`, and `Space` to hold it. |
+| game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers; what every lab shares: the stage its things are placed on in `f64`, the beats its world goes on in and the blending between them, the one owner of the bodies it draws, and `Space` to hold it. |
+| | `kn-look-check` | The look's checks from inside a run (`--check`, `--uncull`), for the flicker test alone. |
 | | `kn-agent-host` | The agent player's link, offscreen picture and input injection. |
 | | `kn-flowview` | The flow view's material, shader and tubes. |
 | | `kn-camera` | The person's first-person camera: the eye on the balance plan with the head's own motion scaled and clamped as feel, the horizon held (Horizon Lock), no spin in a fall, the field of view and the inspect zoom. |

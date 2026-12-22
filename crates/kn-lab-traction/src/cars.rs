@@ -2,11 +2,11 @@
 //! speed, the lane change's cones and the skidpad's circle.
 
 use bevy::prelude::*;
-use kn_shell::Placed;
 use kn_shell::draw::f32_of;
+use kn_shell::{Placed, Wardrobe};
 use kn_stress::traction::bench::car::Cars;
 
-use crate::look::{Drawn, Looks};
+use crate::look::{Laid, matt};
 use crate::sim::{Lab, Rig};
 
 /// The asphalt's side, m.
@@ -42,36 +42,26 @@ pub(crate) fn layout(cars: &Cars) -> (Vec<(Vec3, f32)>, Vec<Vec3>) {
 }
 
 /// Draws the ground of a bench just built.
-pub(crate) fn draw(
-    mut commands: Commands,
-    lab: Res<Lab>,
-    mut looks: ResMut<Looks>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    if lab.drawn {
-        return;
-    }
+pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe) {
     let Rig::Cars(cars) = &lab.rig else { return };
     let tilt = Quat::from_rotation_z(f32_of(cars.slope()));
-    let road = looks.material(&mut materials, [96, 96, 100]);
+    let road = wardrobe.paint(matt([96, 96, 100]));
     commands.spawn((
-        Drawn(None),
-        Mesh3d(meshes.add(Cuboid::new(ROAD, 0.02, ROAD))),
+        Laid,
+        Mesh3d(wardrobe.meshes.add(Cuboid::new(ROAD, 0.02, ROAD))),
         MeshMaterial3d(road),
         Placed::from(Transform::from_translation(tilt * Vec3::new(0.0, -0.015, 0.0)).with_rotation(tilt)),
     ));
     let (marks, cones) = layout(cars);
-    let (white, orange) =
-        (looks.material(&mut materials, [225, 225, 215]), looks.material(&mut materials, [236, 96, 28]));
-    let mark = meshes.add(Cuboid::from_size(MARK));
+    let (white, orange) = (wardrobe.paint(matt([225, 225, 215])), wardrobe.paint(matt([236, 96, 28])));
+    let mark = wardrobe.meshes.add(Cuboid::from_size(MARK));
     for (at, turn) in marks {
         let place = Transform::from_translation(tilt * at).with_rotation(tilt * Quat::from_rotation_y(turn));
-        commands.spawn((Drawn(None), Mesh3d(mark.clone()), MeshMaterial3d(white.clone()), Placed::from(place)));
+        commands.spawn((Laid, Mesh3d(mark.clone()), MeshMaterial3d(white.clone()), Placed::from(place)));
     }
-    let cone = meshes.add(Cone { radius: CONE.1, height: CONE.0 });
+    let cone = wardrobe.meshes.add(Cone { radius: CONE.1, height: CONE.0 });
     for at in cones {
         let place = Transform::from_translation(at + Vec3::Y * 0.5 * CONE.0);
-        commands.spawn((Drawn(None), Mesh3d(cone.clone()), MeshMaterial3d(orange.clone()), Placed::from(place)));
+        commands.spawn((Laid, Mesh3d(cone.clone()), MeshMaterial3d(orange.clone()), Placed::from(place)));
     }
 }

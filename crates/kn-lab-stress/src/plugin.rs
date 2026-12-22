@@ -1,7 +1,7 @@
 //! The stress lab's plugin: its scene, camera, light and panel, and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_shell::{LabPlugin, camera, hold};
+use kn_shell::{LabPlugin, Roll, camera};
 
 use crate::{look, panel, sim};
 
@@ -12,17 +12,16 @@ impl Plugin for StressLabPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(LabPlugin)
             .insert_resource(sim::Lab::new())
-            .init_resource::<look::Looks>()
+            .init_resource::<Roll<look::Body>>()
             .add_systems(Startup, (camera::spawn, panel::spawn, sim::spawn_light))
+            .add_systems(FixedUpdate, (sim::step, look::show).chain())
             .add_systems(
                 Update,
                 (
                     camera::fly,
                     sim::keys,
                     sim::rebuild,
-                    look::draw,
-                    sim::step.run_if(hold::running),
-                    look::sync,
+                    (look::frame, look::show).chain().run_if(sim::fresh),
                     panel::refresh,
                 )
                     .chain(),

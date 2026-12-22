@@ -4,6 +4,7 @@
 //!   workspace crate is in the table. It reads `cargo metadata --no-deps`, so it costs a fraction of a second.
 //! - `lints`: every crate inherits the workspace's lint table, or (an audited `unsafe` boundary) copies it denying
 //!   `unsafe_code` rather than forbidding it.
+//! - `places`: only `kn-shell`'s stage turns a place in the world into the renderer's single precision.
 //!
 //! The crate has no code of its own: its tests are the checks. It depends on nothing in the workspace.
 
@@ -11,3 +12,5 @@
 mod layers;
 #[cfg(test)]
 mod lints;
+#[cfg(test)]
+mod places;

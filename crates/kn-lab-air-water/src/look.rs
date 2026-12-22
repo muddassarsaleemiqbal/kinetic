@@ -1,100 +1,47 @@
-//! How the scene's bodies are drawn: each from the very shape the solver collides and weighs, coloured by its
-//! material, one mesh and one material per kind shared by every body of that kind (so Bevy instances them), and
-//! moved to where the solver has it every frame.
+//! How the bench's bodies are drawn: each from the very shape the solver collides and weighs, coloured by its
+//! material, and moved to where the solver has it every beat ([`Cast`]).
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::{BodyId, Material, Shape};
-use kn_shell::Placed;
+use kn_physics::{BodyId, Shape};
 use kn_shell::camera::Flyer;
-use kn_shell::draw::shape_mesh;
+use kn_shell::{Cast, Paint, Placed};
 
+use crate::props;
+use crate::scenery::laid;
 use crate::sim::Lab;
 
-/// A drawn body.
-#[derive(Component)]
-pub(crate) struct Drawn(BodyId);
-
-/// Meshes and materials made so far.
-#[derive(Resource, Default)]
-pub(crate) struct Looks {
-    meshes: Vec<(Shape, Handle<Mesh>)>,
-    materials: Vec<([u8; 3], Handle<StandardMaterial>)>,
+/// What a bench draws that moves or changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Thing {
+    /// A solver's body.
+    Body(BodyId),
+    /// A loose part, by its place in the bench's list.
+    Part(usize),
+    /// The bench's hull, drawn from its own shell.
+    Hull,
+    /// The bench's water.
+    Water,
 }
 
-impl Looks {
-    fn mesh(&mut self, meshes: &mut Assets<Mesh>, shape: Shape) -> Handle<Mesh> {
-        if let Some((_, h)) = self.meshes.iter().find(|(s, _)| *s == shape) {
-            return h.clone();
-        }
-        let h = meshes.add(shape_mesh(shape));
-        self.meshes.push((shape, h.clone()));
-        h
-    }
-
-    fn material(&mut self, materials: &mut Assets<StandardMaterial>, material: &Material) -> Handle<StandardMaterial> {
-        let rgb = colour(material);
-        if let Some((_, h)) = self.materials.iter().find(|(c, _)| *c == rgb) {
-            return h.clone();
-        }
-        let [r, g, b] = rgb.map(|c| f32::from(c) / 255.0);
-        let metal = material.density.value() > 2500.0;
-        let h = materials.add(StandardMaterial {
-            base_color: Color::srgb(r, g, b),
-            perceptual_roughness: if metal { 0.45 } else { 0.85 },
-            metallic: if metal { 0.6 } else { 0.0 },
-            ..default()
-        });
-        self.materials.push((rgb, h.clone()));
-        h
-    }
+/// What a thing is drawn from.
+enum Look {
+    Solid(Shape, Paint),
+    Shell,
 }
 
-/// A material's colour, by its density: steel, aluminium, concrete, rubber, wood.
-fn colour(material: &Material) -> [u8; 3] {
-    let d = material.density.value();
-    if d > 7000.0 {
-        [150, 158, 170]
-    } else if d > 2500.0 {
-        [214, 92, 64]
-    } else if d > 2000.0 {
-        [160, 156, 148]
-    } else if d > 800.0 {
-        [40, 40, 44]
-    } else {
-        [176, 128, 78]
-    }
-}
-
-/// Draws every body of a bench just built, and frames it: the bench's own view, or for a scene the camera back and
-/// above the box its bodies span (anything over 100 m across left out), looking at its middle.
-pub(crate) fn draw(
-    mut commands: Commands,
-    mut lab: ResMut<Lab>,
-    mut looks: ResMut<Looks>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut camera: Query<&mut Flyer>,
-    old: Query<Entity, With<Drawn>>,
-) {
-    if lab.drawn {
-        return;
-    }
-    // A bench whose act stands another model up is drawn again over what stood.
-    for entity in &old {
-        commands.entity(entity).despawn();
-    }
-    let bodies: Vec<_> = lab.rig.world().map_or_else(Vec::new, |world| {
-        world.bodies().filter_map(|b| Some((b, world.shape(b)?, world.material(b)?, world.pose(b)?))).collect()
-    });
+/// Frames a bench just built: the bench's own view, or for a scene the camera back and above the box its bodies span
+/// (anything over 100 m across left out), looking at its middle. A bench whose act stands another model up is drawn
+/// afresh, and the camera stays where it was flown to.
+pub(crate) fn frame(mut lab: ResMut<Lab>, mut cast: Cast<Thing>, mut camera: Query<&mut Flyer>) {
+    cast.clear();
     let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
-    for (_, shape, _, pose) in &bodies {
-        if shape.volume().value() < 1e6 {
-            let p = pose.position;
-            (lo, hi) = (lo.min(p), hi.max(p));
+    if let Some(world) = lab.rig.world() {
+        let small = world.bodies().filter(|b| world.shape(*b).is_some_and(|s| s.volume().value() < 1e6));
+        for pose in small.filter_map(|b| world.pose(b)) {
+            (lo, hi) = (lo.min(pose.position), hi.max(pose.position));
         }
     }
-    // The first drawing of a bench frames it; drawn again, the camera stays where it was flown to.
     if !lab.laid
         && let Ok(mut flyer) = camera.single_mut()
     {
@@ -106,33 +53,47 @@ pub(crate) fn draw(
         }
         lab.followed = lab.rig.followed();
     }
-    for (body, shape, material, pose) in bodies {
-        commands.spawn((
-            Drawn(body),
-            Mesh3d(looks.mesh(&mut meshes, shape)),
-            MeshMaterial3d(looks.material(&mut materials, &material)),
-            Placed::of(&pose),
-        ));
-    }
     lab.span = (lo, hi);
     lab.drawn = true;
 }
 
-/// Moves every drawn body to where the solver has it.
-pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Placed)>) {
-    let Some(world) = lab.rig.world() else { return };
-    for (d, mut t) in &mut drawn {
-        if let Some(p) = world.pose(d.0) {
-            *t = Placed::of(&p);
-        }
+/// Draws the bench's bodies, its loose parts as boxes, its hull and its water, where it has them.
+pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
+    let bodies = lab.rig.world().into_iter().flat_map(|world| {
+        world.bodies().filter_map(move |b| {
+            let paint = Paint::of(&world.material(b)?);
+            // Aluminium, the craft's, in a red that shows against the water.
+            let paint = if paint.rgb == Paint::ALUMINIUM { paint.coloured([214, 92, 64]) } else { paint };
+            Some((Thing::Body(b), Placed::of(&world.pose(b)?), Look::Solid(world.shape(b)?, paint)))
+        })
+    });
+    let red = Paint { rgb: [214, 92, 64], metal: false };
+    let parts = lab.rig.parts().into_iter().enumerate().map(|(i, (size, pose))| {
+        let cube = Shape::cuboid(DVec3::ONE);
+        (Thing::Part(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, red))
+    });
+    let hull = lab.rig.hull();
+    let afloat = !hull.is_empty();
+    let hull = afloat.then(|| (Thing::Hull, props::stand(&lab.rig), Look::Shell));
+    cast.show(bodies.chain(parts).chain(hull), |look, wardrobe| {
+        Some(match look {
+            Look::Solid(shape, paint) => wardrobe.plain(shape, paint),
+            Look::Shell => props::hull(wardrobe),
+        })
+    });
+    if afloat {
+        cast.wear(Thing::Hull, props::shell(&lab.rig));
+    }
+    if let Some((corner, water)) = props::patch(&lab.rig) {
+        cast.lay(Thing::Water, laid(corner), water, props::clear);
     }
 }
 
-/// Moves the camera along with the craft its bench follows, as far as it has gone since the last frame.
+/// Moves the camera along with the craft its bench follows, as far as it went in the beat.
 pub(crate) fn follow(mut lab: ResMut<Lab>, mut camera: Query<&mut Flyer>) {
     let now = lab.rig.followed();
     if let (Some(now), Some(before), Ok(mut flyer)) = (now, lab.followed, camera.single_mut()) {
-        flyer.eye += now - before;
+        flyer.carry(now - before);
     }
     lab.followed = now;
 }

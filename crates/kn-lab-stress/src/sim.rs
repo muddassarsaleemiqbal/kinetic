@@ -2,9 +2,10 @@
 //! frame, each frame's time kept for the panel.
 
 use bevy::prelude::*;
+use kn_shell::Cast;
 use kn_stress::{Kind, Scene, Split, build};
 
-use crate::look::Drawn;
+use crate::look::Body;
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;
@@ -103,13 +104,11 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
 }
 
 /// Builds the scene again when asked, clearing what was drawn.
-pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query<Entity, With<Drawn>>) {
+pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Body>) {
     if !lab.rebuild {
         return;
     }
-    for entity in &drawn {
-        commands.entity(entity).despawn();
-    }
+    cast.clear();
     let (kind, scale) = (lab.kind, lab.scale);
     lab.scene = build(kind, scale, SEED);
     lab.frames.clear();
@@ -117,7 +116,12 @@ pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query
     lab.drawn = false;
 }
 
-/// One frame's world steps, in full, and their times.
+/// Whether a scene was just built and is not drawn yet.
+pub(crate) fn fresh(lab: Res<Lab>) -> bool {
+    !lab.drawn
+}
+
+/// One beat's world steps, in full, and their times.
 pub(crate) fn step(mut lab: ResMut<Lab>) {
     if !lab.drawn {
         return;

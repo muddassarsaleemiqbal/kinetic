@@ -1,111 +1,69 @@
 //! How the bench's bodies are drawn: each from the very shape the solver collides and weighs, coloured by its
-//! material, one mesh and one material per kind shared by every body of that kind (so Bevy instances them), and
-//! moved to where the solver has it every frame.
+//! material, and
+//! moved to where the solver has it every beat ([`Cast`]).
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::{BodyId, Material, Pose, Shape};
-use kn_shell::Placed;
+use kn_physics::{BodyId, Material, Shape};
 use kn_shell::camera::Flyer;
-use kn_shell::draw::shape_mesh;
+use kn_shell::{Cast, Paint, Placed};
 use kn_stress::terrain::benches::Bench;
+use kn_terrain_soil::SoilKind;
+use kn_terrain_world::ParcelId;
+use kn_units::Meters;
 
 use crate::follow::{FRAME, Follow, eye};
+use crate::palette;
 use crate::sim::Lab;
 
-/// A drawn body.
-#[derive(Component)]
-pub(crate) struct Drawn {
-    body: Option<BodyId>,
+/// Parcels drawn at most.
+const PARCELS: usize = 400;
+/// A drawn parcel's side, m.
+const GRAIN: f64 = 0.15;
+
+/// What the bench draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Thing {
+    /// A solver's body.
+    Body(BodyId),
+    /// A parcel of soil in flight.
+    Parcel(ParcelId),
+    /// The ground.
+    Ground,
 }
 
-impl Drawn {
-    /// A drawn thing that is no body (the ground, a parcel), cleared with the bench all the same.
-    pub(crate) const fn other() -> Self {
-        Self { body: None }
-    }
-}
-
-/// Meshes and materials made so far.
-#[derive(Resource, Default)]
-pub(crate) struct Looks {
-    meshes: Vec<(Shape, Handle<Mesh>)>,
-    materials: Vec<([u8; 3], Handle<StandardMaterial>)>,
-}
-
-impl Looks {
-    fn mesh(&mut self, meshes: &mut Assets<Mesh>, shape: Shape) -> Handle<Mesh> {
-        if let Some((_, h)) = self.meshes.iter().find(|(s, _)| *s == shape) {
-            return h.clone();
-        }
-        let h = meshes.add(shape_mesh(shape));
-        self.meshes.push((shape, h.clone()));
-        h
-    }
-
-    fn material(&mut self, materials: &mut Assets<StandardMaterial>, material: &Material) -> Handle<StandardMaterial> {
-        let rgb = colour(material);
-        if let Some((_, h)) = self.materials.iter().find(|(c, _)| *c == rgb) {
-            return h.clone();
-        }
-        let [r, g, b] = rgb.map(|c| f32::from(c) / 255.0);
-        let metal = material.density.value() > 2500.0;
-        let h = materials.add(StandardMaterial {
-            base_color: Color::srgb(r, g, b),
-            perceptual_roughness: if metal { 0.45 } else { 0.85 },
-            metallic: if metal { 0.6 } else { 0.0 },
-            ..default()
-        });
-        self.materials.push((rgb, h.clone()));
-        h
-    }
-}
-
-/// A material's colour, by its density: steel in a machine's yellow, aluminium, concrete, rubber, and anything
-/// lighter (a bench's light rigs) in grey.
-fn colour(material: &Material) -> [u8; 3] {
+/// A material's paint: steel in a machine's yellow, and anything lighter than rubber (a bench's light rigs) in grey.
+fn paint(material: &Material) -> Paint {
     let d = material.density.value();
+    let own = Paint::of(material);
     if d > 7000.0 {
-        [214, 168, 46]
-    } else if d > 2500.0 {
-        [190, 196, 204]
-    } else if d > 2000.0 {
-        [160, 156, 148]
-    } else if d > 800.0 {
-        [40, 40, 44]
+        own.coloured([214, 168, 46])
+    } else if d <= 800.0 {
+        own.coloured([120, 124, 132])
     } else {
-        [120, 124, 132]
+        own
     }
 }
 
-/// Draws every body of a bench just built, and frames it: on bench 6, whose machines drive about their scene, the
-/// camera follows the first machine (`follow`); elsewhere it stands back and above the box the bodies span (anything
-/// over 100 m across left out), looking at its middle.
-pub(crate) fn draw(
-    mut commands: Commands,
-    mut lab: ResMut<Lab>,
-    mut looks: ResMut<Looks>,
-    mut follow: ResMut<Follow>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut camera: Query<&mut Flyer>,
-) {
+/// Frames a bench just built: on bench 6, whose machines drive about their scene, the camera follows the first machine
+/// (`follow`); elsewhere it stands back and above the box the bodies span (anything over 100 m across left out), looking
+/// at its middle.
+pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera: Query<&mut Flyer>) {
     if lab.drawn {
         return;
     }
     let world = &lab.site.world;
-    let bodies: Vec<(BodyId, Shape, Material, Pose)> = world
+    let bodies: Vec<(BodyId, f64, DVec3)> = world
         .bodies()
-        .filter_map(|b| Some((b, world.shape(b)?, world.material(b)?, world.pose(b)?)))
-        .filter(|(_, shape, _, _)| shape.volume().value() < 1e6)
+        .filter_map(|b| Some((b, world.shape(b)?.volume().value(), world.material(b)?, world.pose(b)?)))
+        .filter(|(_, volume, ..)| *volume < 1e6)
+        .map(|(b, volume, m, pose)| (b, volume * m.density.value(), pose.position))
         .collect();
-    let masses: Vec<(BodyId, f64)> =
-        bodies.iter().map(|(b, shape, m, _)| (*b, shape.volume().value() * m.density.value())).collect();
+    let masses: Vec<(BodyId, f64)> = bodies.iter().map(|(b, mass, _)| (*b, *mass)).collect();
     follow.start(&masses, matches!(lab.bench, Bench::Monster(..)));
     let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
-    for (_, _, _, pose) in &bodies {
-        let p = pose.position;
-        (lo, hi) = (lo.min(p), hi.max(p));
+    for (.., p) in &bodies {
+        (lo, hi) = (lo.min(*p), hi.max(*p));
     }
     let subject = follow.subject().and_then(|b| world.pose(b)).map(|p| p.position);
     if let Ok(mut flyer) = camera.single_mut() {
@@ -116,22 +74,28 @@ pub(crate) fn draw(
             flyer.aim(eye(middle, size), middle);
         }
     }
-    for (body, shape, material, pose) in bodies {
-        commands.spawn((
-            Drawn { body: Some(body) },
-            Mesh3d(looks.mesh(&mut meshes, shape)),
-            MeshMaterial3d(looks.material(&mut materials, &material)),
-            Placed::of(&pose),
-        ));
-    }
     lab.drawn = true;
 }
 
-/// Moves every drawn body to where the solver has it.
-pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Placed)>) {
-    for (d, mut t) in &mut drawn {
-        if let Some(p) = d.body.and_then(|b| lab.site.world.pose(b)) {
-            *t = Placed::of(&p);
-        }
-    }
+/// Draws the bench's bodies, and the soil in flight as small cubes, the first [`PARCELS`] parcels, where they are.
+pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
+    let world = &lab.site.world;
+    let bodies = world.bodies().filter_map(|b| {
+        let shape = world.shape(b).filter(|s| s.volume().value() < 1e6)?;
+        Some((Thing::Body(b), Placed::of(&world.pose(b)?), (shape, paint(&world.material(b)?))))
+    });
+    let cube = Shape::cuboid(DVec3::splat(GRAIN));
+    let grain = Paint { rgb: soil(), metal: false };
+    let flying = lab.site.terrain().world().parcels().iter().take(PARCELS).map(|p| {
+        let at = Placed::at(DVec3::from_array(p.position.map(Meters::value)));
+        (Thing::Parcel(p.id), at, (cube, grain))
+    });
+    cast.show(bodies.chain(flying), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
+}
+
+/// Loam's colour.
+fn soil() -> [u8; 3] {
+    let [r, g, b] = palette::soil(SoilKind::Loam);
+    let [r, g, b, _] = Srgba::rgb(r, g, b).to_u8_array();
+    [r, g, b]
 }

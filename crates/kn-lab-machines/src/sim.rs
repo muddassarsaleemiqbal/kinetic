@@ -29,7 +29,7 @@ mod tests;
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;
-/// Steps a 60 fps frame: four at 240 Hz.
+/// Steps a beat: four at 240 Hz.
 pub(crate) const STEPS: usize = 4;
 /// Bench 4's dyno load at the box's output, N·m, and its step: about 380 N·m of engine torque in group 3, range 2,
 /// stepped by a tenth.
@@ -425,7 +425,7 @@ pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query
     lab.rebuild = false;
 }
 
-/// One frame's four steps, once the bench is drawn.
+/// One beat's four steps, once the bench is drawn.
 pub(crate) fn step(mut lab: ResMut<Lab>) {
     if lab.drawn {
         lab.frame();

@@ -12,6 +12,7 @@ kn-agent.workspace = true
 kn-play.workspace = true
 png.workspace = true
 rayon.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [lints]

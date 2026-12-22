@@ -5,6 +5,8 @@
 //!
 //! - `--lab NAME` opens a lab; `--benches` prints every lab's benches and their keys, and ends;
 //! - `--far METRES` stands the lab that far from the world's origin, which must change nothing that is seen;
+//! - `--check FILE` checks every mesh and where it is drawn, and writes what it finds; `--uncull` draws what is out of
+//!   view too, which must change nothing that is seen (`kn-look-check`);
 //! - `--agent ADDRESS` lets the agent player in, and `--steady` beside it runs on a clock that counts frames.
 
 use bevy::prelude::*;
@@ -100,6 +102,12 @@ fn main() -> AppExit {
     match lab {
         Some(lab) => (lab.add)(&mut app),
         None => plug(&mut app, kn_shell::ScenePlugin),
+    }
+    if let Some(file) = after("--check") {
+        app.add_plugins(kn_look_check::LookCheckPlugin(file));
+    }
+    if std::env::args().any(|arg| arg == "--uncull") {
+        app.add_plugins(kn_look_check::UncullPlugin);
     }
     if let Some(link) = agent {
         app.add_plugins(kn_agent_host::AgentPlugin(link));

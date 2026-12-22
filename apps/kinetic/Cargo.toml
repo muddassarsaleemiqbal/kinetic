@@ -24,6 +24,7 @@ kn-lab-air-water.workspace = true
 kn-lab-damage.workspace = true
 kn-lab-traction.workspace = true
 kn-lab-person.workspace = true
+kn-look-check.workspace = true
 kn-shell.workspace = true
 
 [features]

@@ -7,7 +7,8 @@ use kn_math::DVec3;
 use kn_stress::person::bench::determinism;
 use kn_stress::person::{PersonBench, PersonKind, Site, SiteSplit};
 
-use crate::look::Drawn;
+use kn_physics::BodyId;
+use kn_shell::Cast;
 
 #[cfg(test)]
 mod tests;
@@ -265,17 +266,20 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<LabRes>) {
 }
 
 /// Builds the bench again when asked, clearing what was drawn.
-pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<LabRes>, drawn: Query<Entity, With<Drawn>>) {
+pub(crate) fn rebuild(mut lab: ResMut<LabRes>, mut cast: Cast<BodyId>) {
     if !lab.0.rebuild {
         return;
     }
-    for entity in &drawn {
-        commands.entity(entity).despawn();
-    }
+    cast.clear();
     lab.0.build();
 }
 
-/// One frame of the bench, once drawn.
+/// Whether a scene was just built and is not drawn yet.
+pub(crate) fn fresh(lab: Res<LabRes>) -> bool {
+    !lab.0.drawn
+}
+
+/// One beat of the bench, once drawn.
 pub(crate) fn step(mut lab: ResMut<LabRes>) {
     if lab.0.drawn {
         lab.0.frame();

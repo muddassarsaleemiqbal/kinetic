@@ -20,6 +20,8 @@ pub enum Kind {
     Hole,
     /// The same bench 60 km from the origin looked different.
     Far,
+    /// It looked different with what is out of view drawn too: something in view had been left out.
+    Culled,
 }
 
 impl Kind {
@@ -33,6 +35,7 @@ impl Kind {
             Self::Step => "step",
             Self::Hole => "hole",
             Self::Far => "far",
+            Self::Culled => "culled",
         }
     }
 }

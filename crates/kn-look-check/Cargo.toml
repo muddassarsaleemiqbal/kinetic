@@ -1,0 +1,18 @@
+[package]
+name = "kn-look-check"
+version = "0.1.0"
+description = "The look's checks from inside a run: every mesh whole, every drawn thing where its lab put it, no two surfaces in one plane, nothing left behind."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+kn-math.workspace = true
+kn-shell.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

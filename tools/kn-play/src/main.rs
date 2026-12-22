@@ -20,7 +20,7 @@ fn options() -> Result<(Options, Option<String>), String> {
             "--lab" => o.lab = Some(args.next().ok_or("--lab needs a name")?),
             "--port" => o.port = args.next().and_then(|p| p.parse().ok()).ok_or("--port needs a number")?,
             "--steady" => o.steady = true,
-            "--far" => o.far = Some(args.next().and_then(|m| m.parse().ok()).ok_or("--far needs metres")?),
+            "--far" => o.arguments.extend([arg, args.next().ok_or("--far needs metres")?]),
             _ => script = Some(arg),
         }
     }

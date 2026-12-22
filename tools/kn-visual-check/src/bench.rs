@@ -1,14 +1,14 @@
-//! One bench filmed near and far, and its clips looked through.
+//! One bench filmed near, far and with nothing culled, and its clips looked through.
 
 use std::path::{Path, PathBuf};
 
 use kn_agent::Bench;
-use kn_visual_check::fault::Fault;
-use kn_visual_check::film::{CLIPS, Lengths, film};
+use kn_visual_check::fault::{Fault, Kind};
+use kn_visual_check::film::{CLIPS, Lengths, Shoot, film};
 use kn_visual_check::frame::{Frame, clip};
 use kn_visual_check::moving::{Motion, faults};
 use kn_visual_check::report::{Outcome, Shown, cut};
-use kn_visual_check::{hole, still, twin};
+use kn_visual_check::{hole, inside, still, twin};
 
 /// How far the far twin stands, m.
 const FAR: f64 = 60_000.0;
@@ -36,7 +36,8 @@ impl Clips {
     }
 }
 
-/// Films `bench` at the origin and far from it, both at once, and says what is wrong with it.
+/// Films `bench` at the origin, far from it, and at the origin with everything drawn and checked from inside, all at
+/// once, and says what is wrong with it.
 pub(crate) fn check(s: &Settings, bench: &Bench) -> Outcome {
     let name = format!("{}/{}", bench.lab, bench.name);
     let folder = s.out.join(&bench.lab).join(&bench.name);
@@ -44,42 +45,64 @@ pub(crate) fn check(s: &Settings, bench: &Bench) -> Outcome {
     if !s.look {
         let _ = std::fs::remove_dir_all(&folder);
     }
-    let shoot = |place: &str, port, far| {
-        if s.look { Ok(folder.join(place)) } else { film(&s.game, bench, folder.join(place), port, far, s.lengths) }
+    let book = folder.join("inside.jsonl");
+    let shoot = |place: &str, port, arguments, again| {
+        let folder = folder.join(place);
+        let shoot = Shoot { folder: folder.clone(), port, arguments, lengths: s.lengths, again };
+        if s.look { Ok(folder) } else { film(&s.game, bench, &shoot) }
     };
-    let (near, far) = std::thread::scope(|scope| {
-        let far = scope.spawn(|| shoot("far", s.port + 1, Some(FAR)));
-        (shoot("near", s.port, None), far.join().unwrap_or_else(|_| Err("the far filming failed".into())))
+    let clips = std::thread::scope(|scope| -> Result<[Clips; 3], String> {
+        let _ = std::fs::create_dir_all(&folder);
+        let book = std::path::absolute(&book).map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+        let far = scope.spawn(|| shoot("far", s.port + 1, vec!["--far".into(), FAR.to_string()], false));
+        let all = scope.spawn(|| shoot("all", s.port + 2, vec!["--uncull".into(), "--check".into(), book], true));
+        let near = shoot("near", s.port, Vec::new(), false);
+        let done = |filming: std::thread::ScopedJoinHandle<Result<PathBuf, String>>| {
+            Clips::read(&filming.join().unwrap_or_else(|_| Err("a filming failed".into()))?)
+        };
+        let (far, all) = (done(far), done(all));
+        Ok([Clips::read(&near?)?, far?, all?])
     });
-    match near.and_then(|n| Ok((n, far?))).and_then(|(n, f)| Ok((Clips::read(&n)?, Clips::read(&f)?))) {
-        Ok((near, far)) => look(s, &folder, &near, &far, &mut outcome),
+    match clips.and_then(|clips| Ok((clips, inside::read(&book, bench)?))) {
+        Ok((clips, inside)) => {
+            outcome.inside = inside;
+            look(s, &folder, &clips, &mut outcome);
+        }
         Err(e) => outcome.error = Some(e),
     }
     if !s.keep && !s.look {
-        for place in ["near", "far"] {
+        for place in ["near", "far", "all"] {
             let _ = std::fs::remove_dir_all(folder.join(place));
         }
     }
     outcome
 }
 
-/// Looks through both places' clips and cuts out the worst of what is found.
-fn look(s: &Settings, folder: &Path, near: &Clips, far: &Clips, outcome: &mut Outcome) {
+/// What is wrong with the `n`th of a place's clips by itself.
+fn search(n: usize, frames: &[Frame]) -> Vec<Fault> {
+    match n {
+        0 => [still::unsteady(frames), frames.first().map(|f| hole::holes(f, 0)).unwrap_or_default()].concat(),
+        1 => faults(frames, Motion::Glide),
+        _ => faults(frames, Motion::Running),
+    }
+}
+
+/// Looks through the clips and cuts out the worst of what is found.
+fn look(s: &Settings, folder: &Path, [near, far, all]: &[Clips; 3], outcome: &mut Outcome) {
     let mut found: Vec<(&str, usize, Fault, &[Frame])> = Vec::new();
     for (place, clips) in [("near", near), ("far", far)] {
-        let Clips([still, glide, running]) = clips;
-        let holes = still.first().map(|f| hole::holes(f, 0)).unwrap_or_default();
-        let each = [
-            (0, [still::unsteady(still), holes].concat(), still),
-            (1, faults(glide, Motion::Glide), glide),
-            (2, faults(running, Motion::Running), running),
-        ];
-        for (n, list, frames) in each {
-            found.extend(list.into_iter().map(|f| (place, n, f, frames.as_slice())));
+        for (n, frames) in clips.0.iter().enumerate() {
+            // A far clip that is the near one bit for bit has nothing new to look for.
+            if place == "near" || near.0.get(n) != Some(frames) {
+                found.extend(search(n, frames).into_iter().map(|f| (place, n, f, frames.as_slice())));
+            }
         }
     }
-    for (n, (a, b)) in near.0.iter().zip(&far.0).enumerate().take(2) {
-        found.extend(twin::differs(a, b).into_iter().map(|f| ("far", n, f, b.as_slice())));
+    // The same from 60 km out, and the same with nothing left undrawn for being out of view.
+    for (place, kind, twin) in [("far", Kind::Far, far), ("all", Kind::Culled, all)] {
+        for (n, (a, b)) in near.0.iter().zip(&twin.0).enumerate() {
+            found.extend(twin::differs(a, b, kind).into_iter().map(|f| (place, n, f, b.as_slice())));
+        }
     }
     outcome.found = found.len();
     found.sort_by_key(|(.., f, _)| core::cmp::Reverse(f.weight()));
