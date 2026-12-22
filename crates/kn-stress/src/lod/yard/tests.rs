@@ -7,7 +7,8 @@ use crate::save::go_on;
 
 /// A crane parked on its jacks and brakes has the joints of its outriggers, slew, winches, lift and boom sections locked
 /// within a second and a half. A gauge put on it frees every one, and reads what its oil bears: the lift cylinder's
-/// pressure within 1 % of what it was locked at. The gauge off, they lock again. Its networks settle at every step.
+/// pressure within 1.5 % of what it was locked at, for its boom sways the oil by 5 % until just before it locks and lets
+/// it down another 1 % once it is free. The gauge off, they lock again. Its networks settle at every step.
 #[test]
 fn a_parked_crane_locks_and_a_gauge_reads_it_live() {
     let mut crane = Crane::new(0).unwrap();
@@ -23,7 +24,7 @@ fn a_parked_crane_locks_and_a_gauge_reads_it_live() {
     crane.gauged = true;
     let (none, read) = run(&mut crane, 32, 36);
     assert_eq!(none, 0);
-    assert!((read / held - 1.0).abs() < 0.01, "{read} Pa of {held}");
+    assert!((read / held - 1.0).abs() < 0.015, "{read} Pa of {held}");
     crane.gauged = false;
     let (again, _) = run(&mut crane, 36, 39);
     assert!(again >= 16, "{again} joints locked again");

@@ -23401,6 +23401,9 @@ links of a few milligrams, and seed 201020, a rod of 0.1 g squeezed after its we
 fourth from 400000) 3 do: 400124 and 400252 throw a light link at thousands of m/s, and 400944 gains 15.5 kJ of 35.2.
 They stay open under #43.
 
+It moved by 0.4 % what a parked all-terrain crane's lift oil bears when its joints lock, for its boom sways the oil by 5 %
+until just before; the test of its gauge takes 1.5 % for 1 %.
+
 ## 640. What a train does to its wheels and its track: flats, spread rails and bent blades (rail.md §3.2, §4.2, §6.2; audit D14)
 
 Wear, the fastenings' yield and the damaged switch each had their law in `kn-rail` or `kn-rail-network`, and no wheelset
