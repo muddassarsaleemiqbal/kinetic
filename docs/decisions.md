@@ -22064,8 +22064,6 @@ of the ground it lifts 1.3 % more than its weight.
 ground under its jet, where a real one spreads above it. Propellers' slipstreams stay the jets their own aircraft's wings feel
 (`Jet`).
 
-## 566. Tyres that burst, and rims a kerb bends (`tyres.md` §2.6, §3.1–3.2, `damage-wear-impacts.md` §6) (2026-12-22)
-
 ## 579. Tyres that burst, and rims a kerb bends (`tyres.md` §2.6, §3.1–3.2, `damage-wear-impacts.md` §6) (2026-12-22)
 
 **Context.** A living tyre heated, wore and leaked, and could be run on no air at 240 km/h for ever; a wheel driven into a kerb came
