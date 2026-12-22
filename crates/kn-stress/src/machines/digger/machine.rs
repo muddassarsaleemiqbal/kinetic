@@ -3,13 +3,14 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use kn_couple_terrain::Shoe;
 use kn_engine::engine::Engine;
 use kn_engine::governor::Governor;
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_terrain::Commit;
 use kn_terrain_world::{MacroMap, World as Ground};
-use kn_units::NewtonMeters;
+use kn_units::{Meters, NewtonMeters};
 
 use super::build::{self, BUCKET_MASS, Frame};
 use super::oil::{Oil, RATED, slew_flow, travel_flow};
@@ -18,8 +19,8 @@ use crate::Hasher;
 use crate::machines::hydrostat::{turning, work};
 use crate::machines::specs::four_five;
 use crate::save::part;
-use crate::terrain::trench::{Carrier, Excavator, LIP, POURING, STAND, start, wielded};
-use crate::traction::crawler::{Undercarriage, set_down};
+use crate::terrain::trench::{BUCKET, Carrier, Excavator, LIP, POURING, STAND, start, wielded};
+use crate::traction::crawler::{Undercarriage, near, set_down};
 use crate::traction::excavator::machine::SPEC;
 
 /// How near its place along the trench it must stand to dig, and how far off it may be before it travels again, m; how
@@ -29,15 +30,29 @@ const CLOSE: f64 = 1.5;
 const TRAVEL: f64 = 0.8;
 /// How fast it turns on its tracks at most, rad/s.
 const TURN: f64 = 0.2;
+/// How far off its trench's line it may stand, and how far askew of it, before it sets itself right, and how near it then
+/// comes to them: m, and rad. A person can leave it anywhere.
+const ASIDE: [f64; 2] = [0.1, 0.3];
+const ASKEW: [f64; 2] = [0.03, 0.2];
 /// How near its target the teeth count as there, m: as its operator places them.
 const REACH: f64 = 0.06;
 /// Where it tips, m: this much nearer than the segment's middle, so it carries a full bucket at 4.8 m from its slewing ring
 /// and not at 6.3; and a truck stands this much farther out than the spoil line, clear of its counterweight, whose
 /// corners sweep 3.0 m from the ring.
 const PLACES: [f64; 2] = [2.0, 1.0];
-/// The bucket's floor's slope past which its soil runs out, as the cosine of it from level: 40°, over every soil's
+/// How much higher than it carried it he holds the bucket to tip it, m: its teeth, which swing down as it opens, stay out
+/// of the heap.
+const CLEAR: f64 = 1.0;
+/// The bucket's floor's slope down to its teeth past which its soil runs out, as the sine of it: 40°, over every soil's
 /// angle of repose here.
-const RUNS: f64 = 0.766;
+const RUNS: f64 = 0.643;
+/// The bucket's floors' numbers in the terrain's commits, from the undercarriages' own.
+const FLOOR_ID: u32 = 2_000_000;
+/// What of the bucket's floor bears on the ground, m: its length from its back, and its width.
+const BEARING: [f64; 2] = [0.6, 0.8];
+/// How level it must be to bear, as the cosine of its lean: about 35°, past which its teeth or its back are what is in the
+/// ground.
+const FLAT: f64 = 0.82;
 /// A track's parking brake, N m: over what holds the machine on its steepest slope (`machines/digger/oil.rs`'s drawbar).
 const BRAKE: f64 = 40e3;
 
@@ -66,6 +81,10 @@ pub struct Reading {
     pub at: DVec3,
     /// That tilt.
     pub tilt: f64,
+    /// How far each track's sprocket has turned, rad: the left one's (−z), then the right one's.
+    pub hubs: [f64; 2],
+    /// The ground's push up on the bucket's floor, N.
+    pub floor: f64,
     /// Network steps that failed or did not converge.
     pub unsolved: u32,
 }
@@ -78,12 +97,16 @@ struct Kept {
     operator: Operator,
     target: (DVec3, f64, Leg),
     travels: bool,
+    /// The bucket's floor on the ground: the arm can press it down and lift the machine on it.
+    floor: Shoe,
 }
 
 /// A digger.
 pub struct Digger {
     frame: Frame,
     oil: Oil,
+    /// Its trench's middle line, z.
+    line: f64,
     kept: Kept,
     gauge: Gauge,
 }
@@ -121,17 +144,21 @@ impl Digger {
         let there = pose.inverse().transform_point(start(line)) - DVec3::Y * (0.5 * build::CHASSIS.y);
         let slew = libm::atan2(-there.z, there.x);
         let teeth = [libm::hypot(there.x, there.z) - build::FOOT.x, there.y - build::FOOT.y];
-        let frame = build::frame(world, (id, pose), (slew, teeth), RATED, bucket)?;
+        let mut frame = build::frame(world, (id, pose), (slew, teeth), RATED, bucket)?;
         let tracks = build::tracks(world, (frame.bodies.chassis, pose), SPEC, id)?;
         let [left, right] = tracks.hubs() else { return None };
+        frame.sprockets = [left, right].into_iter().filter_map(|j| Some(world.joint_bodies(*j)?.1)).collect();
         let oil = Oil::new(&frame, [*left, *right])?;
         // Rated power at 2,000 rpm, 7 % over it with no load.
         let governor = Governor::placed(1.07 * RATED, 0.07, 3.0, 600.0, 6.0);
         let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
         let bucket = frame.bodies.bucket;
         let target = (start(line), 0.0, Leg::Enter);
-        let kept = Kept { engine, tracks, operator: Operator::default(), target, travels: false };
-        Some((Self { frame, oil, kept, gauge: Gauge::default() }, bucket))
+        // Its floor behind its teeth, clear of the cells they are still cutting.
+        let beneath = DVec3::new(-0.5 * (BUCKET.x - BEARING[0]), -0.5 * BUCKET.y, 0.0);
+        let floor = Shoe::pan(world, (bucket, FLOOR_ID + id), beneath, BEARING.map(Meters::new)).ok()?;
+        let kept = Kept { engine, tracks, operator: Operator::default(), target, travels: false, floor };
+        Some((Self { frame, oil, line, kept, gauge: Gauge::default() }, bucket))
     }
 
     /// The machine as its operator sees it.
@@ -170,23 +197,44 @@ impl Digger {
             torque: pump.map_or(0.0, |p| p.torque().value()),
             angles: self.angles(world),
             rams: self.oil.forces(),
+            hubs: self
+                .kept
+                .tracks
+                .hubs()
+                .iter()
+                .map(|j| turning(world, *j).0)
+                .collect::<Vec<_>>()
+                .try_into()
+                .unwrap_or([0.0; 2]),
+            floor: self.kept.floor.force(world).map_or(0.0, |n| n.value()),
             unsolved: c.failures + c.unconverged,
         }
     }
 
     /// The tracks' share of the levers: toward `x` along the trench, straight along it; both nought once it stands
-    /// there. Its speed and turning rate, m/s and rad/s.
+    /// there. Its speed and turning rate, m/s and rad/s. Left off the line, it turns to face its place there, or away from
+    /// it if that is nearer, goes to it, and turns along the trench again.
     fn travel(&mut self, world: &World, x: f64) -> Option<(f64, f64)> {
         let pose = world.pose(self.frame.bodies.chassis)?;
-        let miss = x - pose.position.x;
-        let [near, far] = THERE;
-        self.kept.travels = miss.abs() > if self.kept.travels { near } else { far };
+        let (miss, aside) = (x - pose.position.x, self.line - pose.position.z);
+        let ahead = pose.rotation * DVec3::X;
+        let yaw = libm::atan2(-ahead.z, ahead.x);
+        let k = usize::from(!self.kept.travels);
+        let past = |off: f64, [near, far]: [f64; 2]| off.abs() > if k == 0 { near } else { far };
+        let stray = past(aside, ASIDE);
+        self.kept.travels = past(miss, THERE) || stray || past(yaw, ASKEW);
         if !self.kept.travels {
             return None;
         }
-        let ahead = pose.rotation * DVec3::X;
-        let yaw = (-wrapped(libm::atan2(-ahead.z, ahead.x)) * CLOSE).clamp(-TURN, TURN);
-        Some(((miss * CLOSE).clamp(-TRAVEL, TRAVEL), yaw))
+        let turn = |off: f64| (off * CLOSE).clamp(-TURN, TURN);
+        if !stray {
+            return Some(((miss * CLOSE).clamp(-TRAVEL, TRAVEL) * libm::cos(yaw), turn(-wrapped(yaw))));
+        }
+        let to = wrapped(libm::atan2(-aside, miss) - yaw);
+        let (way, off) = if libm::cos(to) < 0.0 { (-1.0, wrapped(to + core::f64::consts::PI)) } else { (1.0, to) };
+        // It drives once it faces within a fifth of a radian of its way.
+        let facing = (1.0 - off.abs() / 0.2).max(0.0);
+        Some((way * facing * (libm::hypot(miss, aside) * CLOSE).min(TRAVEL), turn(off)))
     }
 
     /// The levers' flows for the joints' rates, `asked`, and the tracks', `travel`.
@@ -228,6 +276,11 @@ impl Digger {
 impl Carrier for Digger {
     fn prepare(&mut self, world: &mut World, ground: &Ground, x: f64) {
         self.kept.tracks.prepare(world, ground);
+        if let Some(pose) = world.pose(self.frame.bodies.bucket) {
+            let floor = &mut self.kept.floor;
+            let flat = (pose.rotation * DVec3::Y).y > FLAT && near(ground, pose, floor);
+            let _ = if flat { floor.prepare(world, ground) } else { floor.lift(world) };
+        }
         let h = world.settings().step.value();
         let Some(seen) = self.seen(world) else { return };
         let hands = self.gauge.lock().unwrap_or_else(PoisonError::into_inner).hands;
@@ -255,6 +308,7 @@ impl Carrier for Digger {
 
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
         self.kept.tracks.commits(world, ground, out);
+        out.extend(self.kept.floor.commits(world, ground));
         let h = world.settings().step.value();
         self.oil.coupled.settle(world, h);
         self.oil.coupled.commit();
@@ -298,12 +352,17 @@ impl Carrier for Digger {
             _ if leg >= POURING => Leg::Tip,
             _ => Leg::Carry,
         };
-        self.kept.target = (target, speed, leg);
+        let lift = if leg == Leg::Tip { DVec3::Y * CLEAR } else { DVec3::ZERO };
+        self.kept.target = (target + lift, speed, leg);
         true
     }
 
     fn open(&self, world: &World) -> bool {
-        world.pose(self.frame.bodies.bucket).is_some_and(|p| (p.rotation * DVec3::Y).y < RUNS)
+        world.pose(self.frame.bodies.bucket).is_some_and(|p| (p.rotation * DVec3::X).y < -RUNS)
+    }
+
+    fn by_hand(&self) -> bool {
+        self.gauge.lock().unwrap_or_else(PoisonError::into_inner).hands.is_some()
     }
 
     fn reach(&self) -> f64 {

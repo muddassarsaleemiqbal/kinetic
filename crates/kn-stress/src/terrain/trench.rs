@@ -21,7 +21,7 @@ use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
 use kn_terrain_tool::circular_discharge;
 use kn_terrain_world::{CellPos, MacroMap, Strata, World as Ground};
-use kn_units::{KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, Radians};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, Radians, SquareMeters};
 
 use super::{Machine, Site};
 use crate::Hasher;
@@ -61,7 +61,11 @@ pub(crate) const POURING: u32 = 5;
 const DRIVE: f64 = 1e8;
 
 /// The bucket: a 1 m by 0.6 m by 1 m steel box; its lip along the front face's bottom edge.
-const BUCKET: DVec3 = DVec3::new(1.0, 0.6, 1.0);
+pub(crate) const BUCKET: DVec3 = DVec3::new(1.0, 0.6, 1.0);
+/// The bucket's steel that its soil touches, m²: its floor, its back and its two sides.
+const INSIDE: f64 = 1.0 + 0.6 + 2.0 * 0.6;
+/// Soil no more than sticks to that steel, kg: not worth a trip to the spoil line.
+const COAT: f64 = 50.0;
 pub(crate) const LIP: DVec3 = DVec3::new(0.5, -0.3, 0.0);
 
 /// One excavator.
@@ -86,6 +90,10 @@ pub(crate) struct Excavator {
     pub(super) ready: bool,
     into: bool,
     tipped: Ledger,
+    /// Whether a person has its levers, and whether what they left in its bucket is still to be tipped before it takes
+    /// up its pass again.
+    taken: bool,
+    theirs: bool,
 }
 
 impl Excavator {
@@ -175,6 +183,21 @@ impl Excavator {
         ok
     }
 
+    /// A person has its levers, or has just let go of them. While they have, it leaves the cycle where it stood. Once it is
+    /// given back it tips what they left in its bucket and digs the pass it was on from its start.
+    fn heed(&mut self, held: bool) {
+        if held {
+            if !self.taken {
+                self.bucket.open(SquareMeters::new(INSIDE));
+            }
+            (self.taken, self.into) = (true, false);
+        } else if self.taken {
+            self.taken = false;
+            self.theirs = self.bucket.load().soil().mass().value() > COAT;
+            self.leg = if self.theirs { 3 } else { 0 };
+        }
+    }
+
     /// The ticks to pour this step: Beverloo's flow through the mouth, of the kind the load holds most of.
     fn pour_ticks(&mut self, world: &World) -> u64 {
         let load = self.bucket.load().soil();
@@ -191,6 +214,12 @@ impl Excavator {
 
 impl Machine for Excavator {
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
+        self.heed(self.carrier.by_hand());
+        if self.taken {
+            self.carrier.prepare(world, ground, self.face() + AHEAD);
+            let _ = self.bucket.prepare(world, ground);
+            return;
+        }
         let lip = world.pose(self.body).map(|p| p.transform_point(LIP));
         if let (Some((target, speed)), Some(lip)) = (self.target(), lip) {
             let pouring = self.leg >= POURING;
@@ -216,6 +245,10 @@ impl Machine for Excavator {
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
         out.extend(self.bucket.commits(world, ground));
         self.carrier.commits(world, ground, out);
+        if self.taken {
+            out.extend(self.bucket.discharge(world));
+            return;
+        }
         let reached = self
             .target()
             .zip(world.pose(self.body))
@@ -230,7 +263,8 @@ impl Machine for Excavator {
                 out.extend(self.bucket.pour(world, ticks));
             }
             if self.bucket.load().soil().total() == 0 {
-                self.pass += 1;
+                self.pass += u32::from(!self.theirs);
+                self.theirs = false;
                 self.leg = 0;
                 self.spare = 0.0;
                 self.into = false;
@@ -329,7 +363,8 @@ impl Excavator {
         carrier: Box<dyn Carrier>,
     ) -> Self {
         let (ready, into, tipped) = (false, false, Ledger::default());
-        Self { line, bucket, body, drive, carrier, pass: 0, leg: 0, spare: 0.0, ready, into, tipped }
+        let (taken, theirs) = (false, false);
+        Self { line, bucket, body, drive, carrier, pass: 0, leg: 0, spare: 0.0, ready, into, tipped, taken, theirs }
     }
 }
 
@@ -416,6 +451,10 @@ pub(crate) trait Carrier: Send + Sync {
     /// Whether the bucket is open enough for its soil to fall out, once over where it tips.
     fn open(&self, _world: &World) -> bool {
         true
+    }
+    /// Whether a person has its levers: the digging cycle then waits, and the bucket lets its soil go by its tilt.
+    fn by_hand(&self) -> bool {
+        false
     }
     /// How near its target, m, the bucket's lip counts as there: a micrometre on an ideal carrier that stands still,
     /// where the drives put it there exactly.

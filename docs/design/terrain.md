@@ -1092,7 +1092,7 @@ point-and-read on every cell/tool):
    and crawler track making 4 consecutive passes across strips of sand, loam, 40% MC clay mud, peat and snow — showing
    multi-pass hardening, slip-sinkage, belly-out high-centring, and airing-down recovery.
 3. **Bench 3 — Excavator Trench & Spoil Heap:** Coupled hydraulic crawler excavator (`kn-net-fluid` + `kn-physics` +
-   `kn-terrain`) with manual controls and a toggleable scripted dig cycle (`Space`) excavating layered loam/clay/sand
+   `kn-terrain`) with manual controls (its levers on keys, `G` back to the scripted dig cycle) excavating layered loam/clay/sand
    to bedrock, pouring ballistic streams onto a repose-angle spoil heap, and demonstrating sand caving vs vertical clay
    walls.
 4. **Bench 4 — Dozer, Ripper & Tractor Plough:** Three parallel test lanes: a 40 t dozer pushing a 50 m³ pile with

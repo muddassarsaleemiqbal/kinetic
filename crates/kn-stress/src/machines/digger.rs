@@ -28,6 +28,7 @@ use kn_terrain::{Terrain, Weather};
 
 use crate::terrain::trench::{ground, pit};
 use crate::terrain::{Machine, Site};
+use crate::traction::crawler::Spec;
 
 /// Trenches apart at scale `k`, m: T1's.
 const SPACING: f64 = 12.0;
@@ -36,6 +37,13 @@ const SPACING: f64 = 12.0;
 pub struct Scene {
     /// The site: the world, the terrain and the diggers.
     pub site: Site,
+    /// The diggers' cabs.
+    pub cabs: Cabs,
+}
+
+/// The diggers' cabs: what their instruments show, and their levers.
+#[derive(Clone, Default)]
+pub struct Cabs {
     gauges: Vec<Gauge>,
     frames: Vec<Frame>,
 }
@@ -56,9 +64,12 @@ impl Scene {
             gauges.push(gauge);
             frames.push(frame);
         }
-        Some(Self { site: Site::new(world, terrain, Weather::default(), machines), gauges, frames })
+        let site = Site::new(world, terrain, Weather::default(), machines);
+        Some(Self { site, cabs: Cabs { gauges, frames } })
     }
+}
 
+impl Cabs {
     /// Each digger's instruments after the last step.
     #[must_use]
     pub fn readings(&self) -> Vec<Reading> {
@@ -72,12 +83,21 @@ impl Scene {
         }
     }
 
+    /// Whether a person has digger `k`'s levers.
+    #[must_use]
+    pub fn taken(&self, k: usize) -> bool {
+        self.gauges.get(k).is_some_and(|g| g.lock().unwrap_or_else(PoisonError::into_inner).hands.is_some())
+    }
+
     /// Each digger's bodies and joints.
     #[must_use]
     pub fn frames(&self) -> &[Frame] {
         &self.frames
     }
 }
+
+/// The diggers' tracks, and their chassis's height, m.
+pub const TRACKS: (Spec, f64) = (crate::traction::excavator::machine::SPEC, build::CHASSIS.y);
 
 /// [`Scene`]'s site at scale `k`; the bare ground if the world refused a digger.
 #[must_use]

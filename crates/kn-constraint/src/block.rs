@@ -508,7 +508,14 @@ fn pivot(
         })
         .collect();
     let mut x = start.to_vec();
+    // Which rows are free, and at which bound the others are, decides the answer and the changes after it: a set met
+    // before is a cycle, which more changes would only go round again.
+    let mut met: Vec<Vec<State>> = Vec::new();
     for _ in 0..MAX_CHANGES {
+        if met.contains(&state) {
+            break;
+        }
+        met.push(state.clone());
         if kn_body::profile::ENABLED {
             kn_body::profile::count("blocks: active-set solves", 1);
         }

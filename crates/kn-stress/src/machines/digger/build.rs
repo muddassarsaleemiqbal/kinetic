@@ -72,6 +72,8 @@ pub struct Frame {
     pub built: [f64; 4],
     /// The crank's hinge in the house.
     pub crank: JointId,
+    /// The tracks' sprockets, once it stands on them: left (−z), right.
+    pub sprockets: Vec<BodyId>,
     /// The bodies the boom carries, itself among them: the stick, the bucket, their rams and the linkage.
     pub carried: Vec<BodyId>,
     /// The rams: two on the boom, the stick's, the bucket's.
@@ -163,6 +165,7 @@ pub fn frame(
         joints: [ring, boom_pin, stick_pin, bucket_pin],
         built: [slew, boom_at, stick_at, bucket_at],
         crank,
+        sprockets: Vec::new(),
         carried,
         rams,
     })

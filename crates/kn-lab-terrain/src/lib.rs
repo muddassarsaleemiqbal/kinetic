@@ -2,10 +2,10 @@
 //! game, to watch the soil and to time it.
 //!
 //! - **Benches** (`1` to `9`, and `0`): plates on the eight soils, one pressed, drawn back and pressed again beside Bekker's
-//!   pressure and one drawn along beside Janosi and Hanamoto's shear, both charted as they go (`chart`); the test-wheel vehicle round a loop on sand, loam, mud, peat and snow; the excavator's trench and spoil heap; a dozer,
+//!   pressure and one drawn along beside Janosi and Hanamoto's shear, both charted as they go (`chart`); the test-wheel vehicle round a loop on sand, loam, mud, peat and snow; a crawler excavator digging a trench on its own engine and oil; a dozer,
 //!   a plough and a ripper side by side; an outrigger and a mat under one load, and cut faces in sand and clay; one
 //!   of the monster scenes T1–T6; a cloudburst on heaps of sand, loam and clay, with a stream let out on top of each; the
-//!   excavator's trench again, through clay full of boulders, which `X` digs up too; a hand shovel digging a trench as fast as
+//!   T1's excavator, on ideal drives, in clay full of boulders, which `X` digs up too; a hand shovel digging a trench as fast as
 //!   a person does, with a person's strength; and buckets of sand, loam, sticky clay and slurry tipped out and shaken.
 //! - **Keys:** `Tab` steps bench 1's chart through the soils and bench 6 through T1–T6 and `[` and `]` halve and double its scale (1 to 8 times, T5 to 2);
 //!   `M` makes a bench's own ground dry, moist or saturated (benches 1, 2, 5 and 7; the others keep their scene's); `V`
@@ -14,6 +14,10 @@
 //!   down there, to lead water off or bank it up; `R` builds
 //!   the bench again. The camera flies as in the other labs (WASD, the right mouse button held to look, Q and E,
 //!   Shift), and on bench 6 it is carried with the first machine as it drives.
+//! - **By hand:** bench 3's excavator is worked by its levers (`levers`): the arrows swing the house and push the stick out
+//!   and in, `I` and `K` raise and lower the boom, `J` and `L` curl and open the bucket, `Y` and `H` drive ahead and back
+//!   and `B` and `N` turn. Any of them takes the levers; `G` gives them back to the operator, who tips what is in the
+//!   bucket, drives back to the trench and digs on.
 //! - **Point and read:** the pointer over the ground reads that cell (soil, height, loose soil, wetness, remembered
 //!   pressure, water and snow), over a body its size, mass, speed and the forces on it.
 //! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
@@ -38,6 +42,7 @@ mod extent;
 mod follow;
 mod ground;
 mod hover;
+mod levers;
 mod look;
 mod palette;
 mod panel;

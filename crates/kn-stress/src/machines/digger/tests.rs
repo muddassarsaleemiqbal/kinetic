@@ -25,7 +25,7 @@ fn the_arm_reaches_back_to_its_angles() {
 /// The weight and its moment about the boom's foot of what the boom carries, N and N m: the parts by their masses, the
 /// rams and the linkage by their steel, and `load`, kg of soil on the bucket's floor.
 fn carried(scene: &Scene, load: f64) -> f64 {
-    let (world, frame) = (&scene.site.world, &scene.frames()[0]);
+    let (world, frame) = (&scene.site.world, &scene.cabs.frames()[0]);
     let b = frame.bodies;
     let house = world.pose(b.house).unwrap();
     let foot = house.transform_point(FOOT - HOUSE_AT);
@@ -48,12 +48,12 @@ fn carried(scene: &Scene, load: f64) -> f64 {
 #[test]
 fn let_go_the_boom_rams_hold_the_arm_by_statics() {
     let mut scene = Scene::new(1).unwrap();
-    scene.take(0, Some(Hands::default()));
+    scene.cabs.take(0, Some(Hands::default()));
     let (mut rams, mut statics, mut angles) = (0.0, 0.0, Vec::new());
     for step in 0..960 {
         let _ = scene.site.step();
         if step >= 720 {
-            let r = scene.readings().remove(0);
+            let r = scene.cabs.readings().remove(0);
             rams += (r.rams[0] + r.rams[1]) / 240.0;
             statics += carried(&scene, 0.0) / arm::lever(arm::boom_ram, r.angles[1]) / 240.0;
             angles.push(r.angles[1]);
@@ -73,15 +73,15 @@ fn let_go_the_boom_rams_hold_the_arm_by_statics() {
 fn a_digger_digs_a_bucketful_by_its_own_oil() {
     let mut scene = Scene::new(1).unwrap();
     let (mut most, mut left, mut off) = (0.0_f64, f64::INFINITY, 0.0_f64);
-    let place = scene.site.world.pose(scene.frames()[0].bodies.chassis).unwrap().position.x;
+    let place = scene.site.world.pose(scene.cabs.frames()[0].bodies.chassis).unwrap().position.x;
     for step in 0..8000 {
         match step {
-            240 => scene.take(0, Some(Hands { arm: [0.0; 4], tracks: [1.0, 0.0] })),
-            960 => scene.take(0, None),
+            240 => scene.cabs.take(0, Some(Hands { arm: [0.0; 4], tracks: [1.0, 0.0] })),
+            960 => scene.cabs.take(0, None),
             _ => {}
         }
         let _ = scene.site.step();
-        let r = scene.readings().remove(0);
+        let r = scene.cabs.readings().remove(0);
         off = off.max(r.at.x - place);
         assert!(r.unsolved == 0 && r.rpm > 1500.0 && r.torque < 1.01 * 420.0, "{step}: {r:?}");
         assert!(r.tilt < 0.05, "{step}: {r:?}");
@@ -103,4 +103,53 @@ fn a_digger_goes_on_bit_for_bit_from_a_save() {
     let site = || Scene::new(1).unwrap().site;
     let r = crate::save::go_on(site(), site(), 20, 20).unwrap();
     assert_eq!(r.after[0], r.after[1], "{r:?}");
+}
+
+/// The levers held as `arm` and `tracks` for so many steps, and the readings after them.
+fn hold(scene: &mut Scene, arm: [f64; 4], tracks: [f64; 2], steps: u32) -> super::Reading {
+    scene.cabs.take(0, Some(Hands { arm, tracks }));
+    for _ in 0..steps {
+        let _ = scene.site.step();
+    }
+    let r = scene.cabs.readings().remove(0);
+    assert!(r.unsolved == 0 && r.rpm > 1200.0, "{r:?}");
+    r
+}
+
+/// A person works it by its levers alone, on fresh ground beside the trench: with the teeth down the boom presses the
+/// bucket into the ground and, once its floor bears, lifts the near track off it by its own weight; the stick and the
+/// bucket drag it full; opened high up, it lets the soil go. They leave it askew off its line with a coat of soil in the
+/// bucket, and its operator brings it back to its line, square to the trench, and digs the pass they were on. The soil is
+/// all accounted for.
+#[test]
+fn a_person_digs_with_it_and_its_operator_takes_over_again() {
+    let mut scene = Scene::new(1).unwrap();
+    let (none, stay) = ([0.0; 4], [0.0; 2]);
+    hold(&mut scene, none, stay, 360);
+    hold(&mut scene, [1.0, 0.0, 0.0, 0.0], stay, 360);
+    hold(&mut scene, none, stay, 240);
+    hold(&mut scene, [0.0, 0.0, 0.0, 1.0], stay, 144);
+    let r = hold(&mut scene, [0.0, -1.0, 0.0, 0.0], stay, 240);
+    assert!(r.floor > 30e3 && r.teeth.y < -0.3, "the ground bears {} N, teeth at {}", r.floor, r.teeth.y);
+    let r = hold(&mut scene, [0.0, 0.0, -1.0, -0.3], stay, 240);
+    assert!(r.tilt > 0.05, "leans {} rad", r.tilt);
+    hold(&mut scene, [0.0, 0.2, -1.0, -1.0], stay, 480);
+    hold(&mut scene, [0.0, 1.0, 0.0, -0.3], stay, 360);
+    let dug = scene.site.carried();
+    assert!(dug > 300.0, "dug {dug} kg");
+    hold(&mut scene, [1.0, 0.0, 0.0, 0.0], stay, 240);
+    hold(&mut scene, [0.0, 0.0, 0.0, 1.0], stay, 680);
+    let left = scene.site.carried();
+    assert!(left < 0.25 * dug, "{left} kg of {dug} left in it");
+    hold(&mut scene, none, [0.3, 1.0], 600);
+    let r = hold(&mut scene, none, [1.0, 0.0], 600);
+    assert!(r.at.z < -0.32, "driven to {}", r.at);
+    scene.cabs.take(0, None);
+    let digs = (0..12_000).any(|_| {
+        let _ = scene.site.step();
+        scene.site.carried() > left + 300.0
+    });
+    let pose = scene.site.world.pose(scene.cabs.frames()[0].bodies.chassis).unwrap();
+    assert!(digs && pose.position.z.abs() < 0.15 && (pose.rotation * DVec3::X).z.abs() < 0.06, "{digs}, at {pose:?}");
+    assert!(scene.site.balanced(), "the soil's ledger");
 }

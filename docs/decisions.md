@@ -24572,3 +24572,45 @@ its stud draws, and on 30 m of 6 mm hose to 800 N·m, however long it is held th
 **Left.** Ice in a motor's exhaust and wear of dry vanes; what a breaker's steel does to concrete (with the hydraulic hammer); grinders and
 drills, which are an `AirMotor` with a disc or a bit; air horns, whose sound is Phase 2's. The piston's mass, the hammer's and the
 socket's figures, the screw's losses and the air spring's sizes are estimates.
+
+## 770. The digger's levers in a person's hands (#116, terrain.md §9.2's bench 3) (2026-12-22)
+
+**Context.** The terrain lab's bench 3 was T1's excavator on ideal drives, with nothing for a person to do. The digger that
+works by its own engine and oil had levers a hand could hold (`Hands`), but no keys, and its digging cycle went on under them.
+
+**Decision.** Bench 3 is the real digger, and so are its keys (`kn_lab_terrain::levers`): the arrows, `I K J L`, `Y H` and
+`B N` put its levers over, `G` gives them back. `Space` holds every lab's time, so it could not be the switch terrain.md asked
+for.
+
+- **While a person has the levers** the digging cycle waits, and the bucket lets its soil go by its tilt, as §600's buckets do.
+- **The bucket's floor bears on the ground** (`Shoe::pan`, 0.6 by 0.8 m behind its teeth, clear of the cells they still
+  cut, while it lies within 35° of level): nothing held the bucket up before, and a person's boom pushed it through the soil
+  as through air. So the arm now presses it down and lifts the machine on it: 45 kN under the bucket and its near track
+  0.15 m up, 5° over, and it goes right over if the boom is held down.
+- **Given back**, its operator tips more than 50 kg first, turns to face the trench's line, drives to it, turns along it and
+  digs the pass again from its start. He knew only how far along the trench he was before.
+- **He tips a metre higher.** The bucket's teeth swing 1.3 m down as it opens and went into the heap, which its floor now
+  feels.
+- **Its tracks are drawn** (`kn_shell::crawler`): each shoe going round by its sprocket's angle, the wheels, and the frame, for
+  any crawler. A shoe on the ground stands still while the machine drives over it, which the test holds.
+
+**Effect.** By its levers alone it digs 0.4 to 0.5 t of loam beside the trench and lets it go from 3 m up; left off its line and
+askew, its operator is back within 0.15 m of it and digging. Seen in the lab on the cloud machine.
+
+**Left.** Bench 2's load, inflation and slip by hand. The bucket is still a solid box to look at.
+
+## 771. A block that has met a working set before is going round in a circle (2026-12-22)
+
+**Context.** The digger turning on its tracks with its boom against its stop took half a second a step. Its block of 113
+rows holds pins whose friction rows the rest all but repeat: such a row at its cap asked to be let go by 2.6e-8, and let go it
+went to 600 times its cap, and back, until the 32 changes a solve may take were spent. The answer was then refined for 64
+rounds, each taking 1e-12 of what was left.
+
+**Decision.** Which rows are free and at which bound the others are decides the next answer and the next changes, so a set met
+before is a cycle: the active set stops there (`block.rs`). Nothing it would still have tried is new, so the answer is the
+same to the last bit. And the refining stops once a round takes less than 1e-11 of the objective (`fallback.rs`): what the
+rounds left out could still take is under 64 times that, two millionths of a joule for the 20 t machine.
+
+**Effect.** Those steps take some 45 ms, a tenth of it. Blocks that settle are untouched.
+
+**Left.** The same steps still take 6 times an ordinary one's 7 ms; the rows that all but repeat one another are the speed phase's.

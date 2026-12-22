@@ -9,6 +9,7 @@ use kn_stress::terrain::benches::{Bench, Wetness};
 use crate::arrows::Arrows;
 use crate::follow::Follow;
 use crate::ground::GroundLook;
+use crate::levers;
 use crate::sim::Lab;
 
 /// Lines the panel holds.
@@ -154,8 +155,9 @@ pub(crate) fn refresh(
     if let Some((water, soil)) = lab.site.water() {
         out.push((format!("{water:.2} m3 of water on the ground, {soil:.1} kg of soil in it\n"), PLAIN));
     }
-    for line in lab.site.describe().into_iter().take(MACHINES) {
-        out.push((format!("{line}\n"), PLAIN));
+    match &lab.cabs {
+        Some(cabs) => out.extend(levers::lines(cabs).into_iter().map(|line| (line, PLAIN))),
+        None => out.extend(lab.site.describe().into_iter().take(MACHINES).map(|line| (format!("{line}\n"), PLAIN))),
     }
     out.push((
         format!(

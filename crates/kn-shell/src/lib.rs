@@ -8,18 +8,20 @@
 //! - [`LabPlugin`]: what every lab has: the [`Stage`] its things are [`Placed`] on, the beats its world goes on in and
 //!   the blending between them ([`beat`]), and `Space` to hold it.
 //! - [`cast`]: the one owner of the bodies a lab draws ([`Cast`]).
+//! - [`crawler`]: a crawler's tracks going round, which have no bodies of their own.
 //! - [`camera`]: the free-flying camera the labs use.
 //! - [`draw`]: a solver shape as a mesh, flat meshes, metres as the renderer's single precision.
 //! - [`text`]: readings spelt in the characters the interface's font has.
 //! - [`tip`]: point and read: the ray under the pointer and a reading beside it.
 //!
-//! It depends only on Bevy, `kn-math`, `kn-geom` and `kn-body` (the shapes it draws and where), `kn-agent` (the labs'
+//! It depends only on Bevy, `kn-math`, `kn-units`, `kn-geom` and `kn-body` (the shapes it draws and where), `libm`, `kn-agent` (the labs'
 //! list, [`Bench`]) and `memory-stats`.
 
 pub mod beat;
 pub mod boot;
 pub mod camera;
 pub mod cast;
+pub mod crawler;
 pub mod draw;
 mod hide;
 mod hold;

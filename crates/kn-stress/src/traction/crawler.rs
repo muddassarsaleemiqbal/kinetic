@@ -285,7 +285,7 @@ fn belly(world: &mut World, (hull, id): (BodyId, u32), spec: &Spec) -> Option<Ve
 }
 
 /// Whether `pan`, under a hull at `pose`, hangs within [`NEAR`] of the ground at its middle or a corner.
-fn near(ground: &Ground, pose: Pose, pan: &Shoe) -> bool {
+pub(crate) fn near(ground: &Ground, pose: Pose, pan: &Shoe) -> bool {
     let (at, [long, wide]) = (pan.local(), pan.size().map(|s| 0.5 * s.value()));
     [(0.0, 0.0), (-long, -wide), (-long, wide), (long, -wide), (long, wide)].iter().any(|&(x, z)| {
         let p = pose.transform_point(at + DVec3::new(x, 0.0, z));

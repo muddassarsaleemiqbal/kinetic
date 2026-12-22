@@ -7,6 +7,7 @@ use bevy::camera::Exposure;
 use bevy::prelude::*;
 use kn_shell::Cast;
 use kn_shell::camera::Flyer;
+use kn_stress::machines::digger::Cabs;
 use kn_stress::terrain::benches::{Bench, Wetness};
 use kn_stress::terrain::{Site, TerrainKind};
 use kn_terrain_world::CellPos;
@@ -37,6 +38,8 @@ enum Spade {
 #[derive(Resource)]
 pub(crate) struct Lab {
     pub(crate) site: Site,
+    /// The cabs of the diggers on it, whose levers the keys take (`levers`).
+    pub(crate) cabs: Option<Cabs>,
     pub(crate) bench: Bench,
     pub(crate) wet: Wetness,
     /// The last frames' times, oldest first.
@@ -54,16 +57,8 @@ impl Lab {
     /// The lab on bench 1, the plates, moist: light enough to open on.
     pub(crate) fn new() -> Self {
         let (bench, wet) = (Bench::Plates, Wetness::Moist);
-        Self {
-            site: bench.build(wet),
-            bench,
-            wet,
-            frames: Vec::new(),
-            rebuild: false,
-            at: None,
-            spade: None,
-            drawn: false,
-        }
+        let (site, cabs) = bench.open(wet);
+        Self { site, cabs, bench, wet, frames: Vec::new(), rebuild: false, at: None, spade: None, drawn: false }
     }
 
     /// The monster scene and scale bench 6 is on, if it is on it.
@@ -165,7 +160,7 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
     }
     cast.clear();
     let (bench, wet) = (lab.bench, lab.wet);
-    lab.site = bench.build(wet);
+    (lab.site, lab.cabs) = bench.open(wet);
     lab.frames.clear();
     lab.rebuild = false;
     lab.drawn = false;

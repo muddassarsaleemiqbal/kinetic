@@ -13,6 +13,8 @@ kn-agent.workspace = true
 kn-body.workspace = true
 kn-geom.workspace = true
 kn-math.workspace = true
+kn-units.workspace = true
+libm.workspace = true
 memory-stats.workspace = true
 
 [lints]

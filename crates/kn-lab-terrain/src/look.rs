@@ -6,7 +6,9 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Material, Pose, Shape, World};
 use kn_shell::camera::Flyer;
+use kn_shell::crawler::{Crawler, Part};
 use kn_shell::{Cast, Paint, Placed};
+use kn_stress::machines::digger::{Cabs, TRACKS};
 use kn_stress::terrain::benches::Bench;
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::ParcelId;
@@ -17,6 +19,10 @@ use crate::follow::{FRAME, Follow, eye};
 use crate::palette;
 use crate::sim::Lab;
 
+/// How far a digger's bench is seen from at least, m.
+const REACH: f64 = 13.0;
+/// Between a digger's chassis and its tracks, m.
+const GAP: f64 = 0.05;
 /// Parcels drawn at most.
 const PARCELS: usize = 400;
 /// A drawn parcel's side, m.
@@ -29,6 +35,8 @@ pub(crate) enum Thing {
     Body(BodyId),
     /// One of the parts of a body made of several.
     Part(BodyId, usize),
+    /// A part of a digger's tracks, by its place in their list.
+    Track(usize),
     /// A parcel of soil in flight.
     Parcel(ParcelId),
 }
@@ -77,7 +85,9 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
             let middle = DVec3::new(x, 0.0, z);
             flyer.aim(eye(middle, 0.6 * window.side), middle);
         } else if lo.x <= hi.x {
-            let (middle, size) = ((lo + hi) * 0.5, (hi - lo).max_element().clamp(6.0, 120.0));
+            // A digger's whole reach round it is in the picture, wherever its house is swung.
+            let least = if lab.cabs.is_some() { REACH } else { 6.0 };
+            let (middle, size) = ((lo + hi) * 0.5, (hi - lo).max_element().clamp(least, 120.0));
             flyer.aim(eye(middle, size), middle);
         }
     }
@@ -87,14 +97,50 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
 /// Draws the bench's bodies, and the soil in flight as small cubes, the first [`PARCELS`] parcels, where they are.
 pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
     let world = &lab.site.world;
-    let bodies = world.bodies().flat_map(|b| drawn(world, b));
+    // A digger's sprockets are drawn as part of its tracks.
+    let frames = lab.cabs.iter().flat_map(Cabs::frames);
+    let sprockets: Vec<BodyId> = frames.flat_map(|f| f.sprockets.iter().copied()).collect();
+    // The solver's chassis stands over the tracks as the whole undercarriage does, and would hide them: it is drawn
+    // between them.
+    let hulls: Vec<BodyId> = lab.cabs.iter().flat_map(Cabs::frames).map(|f| f.bodies.chassis).collect();
+    let between = 2.0 * (TRACKS.0.gauge - GAP) - TRACKS.0.plate.width.value();
+    let slim = |shape: Shape| match shape {
+        Shape::Box { half_extents: h } => Shape::cuboid(DVec3::new(2.0 * h.x, 2.0 * h.y, between)),
+        other => other,
+    };
+    let bodies = world.bodies().filter(|b| !sprockets.contains(b)).flat_map(|b| {
+        let mut parts = drawn(world, b);
+        if hulls.contains(&b) {
+            parts.iter_mut().for_each(|(.., (shape, _))| *shape = slim(*shape));
+        }
+        parts
+    });
     let cube = Shape::cuboid(DVec3::splat(GRAIN));
     let grain = Paint { rgb: soil(), metal: false };
     let flying = lab.site.terrain().world().parcels().iter().take(PARCELS).map(|p| {
         let at = Placed::at(DVec3::from_array(p.position.map(Meters::value)));
         (Thing::Parcel(p.id), at, (cube, grain))
     });
-    cast.show(bodies.chain(flying), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
+    let tracks =
+        tracks(&lab).into_iter().enumerate().map(|(i, (at, shape, paint))| (Thing::Track(i), at, (shape, paint)));
+    cast.show(bodies.chain(tracks).chain(flying), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
+}
+
+/// The diggers' tracks.
+fn tracks(lab: &Lab) -> Vec<Part> {
+    let Some(cabs) = &lab.cabs else { return Vec::new() };
+    let (spec, high) = TRACKS;
+    let shape = Crawler {
+        run: spec.run,
+        radius: spec.radius,
+        gauge: spec.gauge,
+        shoe: [spec.plate.width.value(), spec.plate.pitch.value()],
+        bottom: -0.5 * high - spec.drop,
+        wheels: spec.stations,
+    };
+    let hulls = cabs.frames().iter().map(|f| lab.site.world.pose(f.bodies.chassis));
+    let each = hulls.zip(cabs.readings()).filter_map(|(hull, r)| Some(shape.parts(&hull?, r.hubs)));
+    each.flatten().collect()
 }
 
 /// What `body` is drawn as: its shape, or each of the parts it is made of at its own place.

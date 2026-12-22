@@ -46,6 +46,12 @@ const HALVINGS: usize = 12;
 /// A round that moves no impulse by more than this fraction of the block's largest settles it.
 const SETTLED: f64 = 1e-12;
 
+/// So does one that lowers `f` by no more than this fraction of it. Rows that all but repeat one another leave `f` a
+/// valley with a floor all but flat, along which the sweeps creep by the same step every round for as long as they are
+/// let: 113 rows of a crawler that turns on its tracks, its boom against its stop, went 64 rounds for 1e-12 of `f` each.
+/// What the rounds left out could still take off is under `ROUNDS` times this.
+const FLAT: f64 = 1e-11;
+
 /// The block's objective `f(x) = ½ xᵀ M x + baseᵀ x` (see the module's documentation).
 fn objective(m: &[f64], base: &[f64], x: &[f64], n: usize) -> f64 {
     (0..n)
@@ -89,7 +95,7 @@ impl Tried {
                 least = Some((f, x));
             }
         }
-        let mut x = least.map_or_else(|| vec![0.0; n], |(_, x)| x);
+        let (mut f, mut x) = least.unwrap_or_else(|| (0.0, vec![0.0; n]));
         for _ in 0..ROUNDS {
             let start = x.clone();
             for _ in 0..SWEEPS {
@@ -98,9 +104,11 @@ impl Tried {
             subspace((m, base), (terms, alone), &mut x, n);
             let size = x.iter().fold(0.0, |s, v| kn_math::det::max(s, v.abs()));
             let moved = x.iter().zip(&start).fold(0.0, |s, (a, b)| kn_math::det::max(s, (a - b).abs()));
-            if moved <= SETTLED * size {
+            let now = objective(m, base, &x, n);
+            if moved <= SETTLED * size || f - now <= FLAT * now.abs() {
                 break;
             }
+            f = now;
         }
         x
     }
