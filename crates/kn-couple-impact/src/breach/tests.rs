@@ -77,7 +77,7 @@ fn a_door_passes_what_it_stands_open() {
     let edge = DVec3::new(-0.5, 0.0, 0.0);
     let hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, edge, DVec3::Y);
     let joint = world.add_joint(hull, door, &hinge).unwrap();
-    let frame = Frame { centre: DVec3::X * 0.5, width: Meters::new(1.0), height: Meters::new(2.0) };
+    let frame = Frame { centre: DVec3::X * 0.5, width: Meters::new(1.0), height: Meters::new(2.0), facing: None };
     let breaches = Breaches { hull, ways: vec![(0, Way::Leaf { joint, shut: 0.0, frame })] };
     let mut open = |world: &World| {
         breaches.read(world, &[], &[], &mut flooding);
@@ -100,7 +100,7 @@ fn a_door_passes_what_it_stands_open() {
 #[test]
 fn a_broken_window_lets_in_what_broke_of_it() {
     let (world, hull, mut flooding) = hull();
-    let frame = Frame { centre: DVec3::Z * 2.0, width: Meters::new(0.8), height: Meters::new(0.5) };
+    let frame = Frame { centre: DVec3::Z * 2.0, width: Meters::new(0.8), height: Meters::new(0.5), facing: None };
     let breaches = Breaches { hull, ways: vec![(0, Way::Pane(0, frame))] };
     let mut open = |pane: Glazing| {
         breaches.read(&world, &[], &[pane], &mut flooding);

@@ -47,7 +47,7 @@ impl Intake {
         let g = gravity.value();
         let q = match placed.regime(surface.value(), f64::NEG_INFINITY, g) {
             Regime::Dry => 0.0,
-            Regime::Weir { over, coefficient } => coefficient * over * det::sqrt(over),
+            Regime::Weir { over, coefficient, .. } => coefficient * over * det::sqrt(over),
             Regime::Orifice { head, coefficient, .. } => {
                 let suction = vacuum.value().max(0.0) / (density.value() * g);
                 coefficient * det::sqrt(head + suction)

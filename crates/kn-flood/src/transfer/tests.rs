@@ -43,6 +43,7 @@ fn a_free_weir_over_a_sill_matches_the_hand_formula() {
         height: Meters::new(0.4),
         coefficient: SHARP,
         between: [Room::Sea, Room::Compartment(0)],
+        facing: None,
     };
     let q = sill.place(IDENTITY).flow(Meters::new(0.0), Meters::new(-1.0), gravity()).value();
     let hand = 2.0 / 3.0 * SHARP * 0.5 * det::sqrt(2.0 * G) * 0.05 * det::sqrt(0.05);
@@ -97,6 +98,7 @@ fn two_rooms_equalise_through_a_door_without_reversing() {
         height: Meters::new(0.4),
         coefficient: SHARP,
         between: [Room::Compartment(0), Room::Compartment(1)],
+        facing: None,
     };
     let mut flooding = Flooding::new(vec![left, right], vec![door]);
     let meet = 2.0 / (SHARP * 0.2 * det::sqrt(2.0 * G) * 0.1);
@@ -115,4 +117,57 @@ fn two_rooms_equalise_through_a_door_without_reversing() {
     let [a, b] = [0, 1].map(|i| flooding.compartments().get(i).map_or(0.0, |c| c.water().value()));
     assert!(close(a, 20.0, 1e-9) && close(b, 20.0, 1e-9), "{a} and {b}");
     assert!(close(a + b, 40.0, 1e-12), "water was not conserved: {}", a + b);
+}
+
+/// A 1 m wide door with its sill at 0, 0.4 m of water on one side and 0.3 m on the other: Villemonte's
+/// `(1 − 0.75^{3/2})^{0.385}` = 0.6679 of the free weir's `(2/3) C_d b √(2g) 0.4^{3/2}`. Between two rooms the levels meet and stay
+/// met, with no flow back.
+#[test]
+fn a_drowned_weir_passes_villemontes_share_and_stops_where_the_levels_meet() {
+    let door = Opening {
+        area: SquareMeters::new(2.0),
+        height: Meters::new(2.0),
+        ..Opening::round(DVec3::Y, Meters::new(1.0), [Room::Compartment(0), Room::Compartment(1)])
+    };
+    let q = door.place(IDENTITY).flow(Meters::new(0.4), Meters::new(0.3), gravity()).value();
+    let hand = 2.0 / 3.0 * SHARP * det::sqrt(2.0 * G) * 0.4_f64.powf(1.5) * 0.6679;
+    assert!(close(q, hand, 1e-3), "{q} against {hand}");
+    let shell = |x: f64| room(DVec3::new(x, -0.5, -2.0), DVec3::new(x + 5.0, 3.0, 2.0));
+    let rooms = vec![
+        Compartment::new(shell(-5.0), CubicMeters::new(26.0)),
+        Compartment::new(shell(0.0), CubicMeters::new(0.0)),
+    ];
+    let mut flooding = Flooding::new(rooms, vec![door]);
+    let mut last = f64::INFINITY;
+    for step in 0..60 * 60_u32 {
+        let flows = flooding.step(IDENTITY, Meters::new(-10.0), Seconds::new(1.0 / 60.0), gravity());
+        let flow = flows.first().map_or(0.0, |v| v.value());
+        assert!(flow >= -1e-12 && flow <= last + 1e-6, "step {step}: {flow} after {last}");
+        last = flow;
+    }
+    // 26 m³ over two rooms of 20 m² stand at 0.65 m over their floors, 15 cm over the sill.
+    let water = flooding.compartments().iter().map(|c| c.water().value()).collect::<Vec<_>>();
+    assert!(close(water[0], 13.0, 1e-9) && close(water[0] + water[1], 26.0, 1e-12), "{water:?}");
+}
+
+/// A 0.6 × 0.6 m hatch flat in a deck, 5 cm of water over it: a weir over its 2.4 m of rim, `(2/3) C_d P √(2g) h^{3/2}` = 49.1 L/s,
+/// where an orifice would pass twice that. Under 0.4 m, past `1.5 A / P` = 0.225 m, it is the orifice,
+/// `C_d A √(2 g h)`, and on its side again an upright one.
+#[test]
+fn a_hatch_flat_in_a_deck_takes_water_over_its_rim_then_whole() {
+    let hatch = Opening {
+        area: SquareMeters::new(0.36),
+        height: Meters::new(0.6),
+        ..Opening::round(DVec3::ZERO, Meters::new(1.0), [Room::Sea, Room::Compartment(0)]).facing(DVec3::Y)
+    };
+    let q = |h: f64| hatch.place(IDENTITY).flow(Meters::new(h), Meters::new(-1.0), gravity()).value();
+    let root = det::sqrt(2.0 * G);
+    let (rim, whole) = (2.0 / 3.0 * SHARP * 2.4 * root * 0.05_f64.powf(1.5), SHARP * 0.36 * root * 0.4_f64.sqrt());
+    assert!(close(q(0.05), rim, 1e-9) && close(rim, 0.0491, 0.01), "{} against {rim}", q(0.05));
+    assert!(close(q(0.4), whole, 1e-9), "{} against {whole}", q(0.4));
+    assert!(close(q(0.2249), q(0.2251), 2e-3), "{} and {}", q(0.2249), q(0.2251));
+    let over = (DVec3::ZERO, DQuat::from_rotation_x(core::f64::consts::FRAC_PI_2));
+    let upright = Opening { facing: None, ..hatch };
+    let [side, plain] = [&hatch, &upright].map(|o| o.place(over).flow(Meters::new(0.1), Meters::new(-1.0), gravity()));
+    assert!(close(side.value(), plain.value(), 1e-9), "{side:?} and {plain:?}");
 }

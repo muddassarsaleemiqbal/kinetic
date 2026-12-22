@@ -11,7 +11,9 @@
 //! - an orifice whose jet falls free (the low side below its centre): the same with `c = k / A_high`, until the low
 //!   side reaches the centre;
 //! - a free weir, `dh/dt = −w h^{3/2} / A_high`: `h(t)^{−1/2} = h₀^{−1/2} + w t / (2 A_high)`, until the low side
-//!   reaches the sill.
+//!   reaches the sill;
+//! - a drowned weir, the same with the share of its flow that the low side's water lets by at the step's start, until the levels
+//!   meet.
 //!
 //! When a regime's end falls inside the step the rest of the step goes on in the next regime, so a breach filling a
 //! compartment passes from the free jet to the drowned orifice exactly where the inside water reaches it.
@@ -115,13 +117,16 @@ fn phase(
     let raise = |height: f64| if inv_low > 0.0 { (height - l) / inv_low } else { f64::INFINITY };
     match regime {
         Regime::Dry => (0.0, left),
-        Regime::Weir { over, coefficient } => weir(over, coefficient, inv_high, raise(placed.sill), left),
+        Regime::Weir { over, coefficient, drowned } => {
+            let end = if drowned { (h - l) / (inv_high + inv_low) } else { raise(placed.sill) };
+            weir(over, coefficient, inv_high, end, left)
+        }
         Regime::Orifice { head, coefficient, free } => {
             if free {
                 let rate = coefficient * inv_high;
                 // The low side reaching the centre ends the free jet; with the low side at or under the sill the
                 // high side falling to the top turns it into a weir.
-                let top = if l <= placed.sill && inv_high > 0.0 { (h - placed.top) / inv_high } else { f64::INFINITY };
+                let top = if l <= placed.sill && inv_high > 0.0 { (h - placed.brim) / inv_high } else { f64::INFINITY };
                 let end = raise(placed.centre).min(top.max(0.0));
                 orifice((head, coefficient, rate), end, left, false)
             } else {

@@ -564,7 +564,7 @@ At build/re-split time, `kn-flood` partitions the interior of any closed hull/su
 
 > **As built (`decisions.md` §576).** `kn_couple_impact::Breaches` gives each opening the area, place and height its torn
 > sheet, broken pane, hinged or sliding leaf has now. A barge rammed in the side floods by the tear. A hatch lying flat in
-> a deck is still taken as upright.
+> a deck takes water over its rim (§631).
 
 ### 6.2 Orifice flow, trapped air and free-surface capsize
 
@@ -618,7 +618,8 @@ At **60 Hz** (every 4th physics step), the laws the network carries:
 > closed form over the step, so the flow stops where the levels meet. It is not yet a `kn-net-fluid` network: the
 > layers keep `airwater` from `networks`, and the network's orifice, regularised below 20 kPa, passes 66 % of the
 > square-root flow at a 1 m head. Joining the two is the coupling's. Trapped air is `kn_flood::air`, and the
-> water's mass and slosh ride the hull through `kn_couple_air_water::Hold` (§629); the drowned weir is still to come.
+> water's mass and slosh ride the hull through `kn_couple_air_water::Hold` (§629); the drowned weir and the hatch
+> that lies flat are §631's.
 >
 > **As built (plan 1.23, part 9, `decisions.md` §296).** `kn-flood::stability` floats a hull at a heel in heave and
 > trim on its own shell, held water as added weight at its sounded centre (the free surface once) and open

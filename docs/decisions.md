@@ -23224,3 +23224,12 @@ Left: no scene's machine carries an aftertreatment line yet; the late fuel is no
   otherwise by the degree-day, 4 mm a day per kelvin (Hock 2003 has 2.5 to 5.5 on seasonal snow), off each cell's top. Its steep
   sides, which catch more sun and wind, are not counted.
 - **Left:** a tyre still stands on the ground under its track of 27 mm, and suspended snow is still not counted.
+
+## 631. A drowned doorway and a hatch lying flat (2026-12-22, `air-water-hydro.md` §6.2, plan 1.23)
+
+- **Drowned weir:** with water over the sill on both sides and the top clear, a doorway passed a whole orifice's flow, or none of its own
+  law. It now passes Villemonte's (1947) share of the free weir's, which falls to nothing as the levels meet. The share is held over a
+  step and the step stops where the levels meet, so no water comes back.
+- **A hatch lying flat** (`Opening::facing`) takes shallow water over its whole rim and deeper water as an orifice, changing where the two
+  laws give the same flow, `1.5 A / P`, as a street's grate is rated (HEC-22). Between flat and upright the rim opens with the square
+  of the lean, a choice. `Frame::facing` says how a frame lies, and a torn sheet's comes from its own triangles.
