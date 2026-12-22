@@ -26295,3 +26295,46 @@ burns for 0.9 s and leaves 112 J/cm² at arm's length by the usual settings, 9 w
 cans beside a 300 kW drive carry 1.5 times their current and five of six are lost in five minutes; behind reactors none.
 
 **Left.** The harmonics' own drop in the supply, inrush in a neighbour (sympathetic), an open current transformer's voltage, the arc's pressure, tap changing.
+
+## 823. Contacts that move and an electric jack (`kn_net_dc::{SlipRing, Plug}`; `kn_drivetrain::screw`; `kn_stress::machines::searchlight`; `docs/catalogue/electrical-protection.md`, `electrical.md`, `electric-machines.md`) (2026-12-22)
+
+**Context.** The catalogue asks for slip rings whose dirt makes signals come and go, a connector that opens on bumps when it is half latched, and screw actuators that
+hold, stall at their ends and freeze. Nothing built them.
+
+**Decision.**
+- **Dirt lies on a ring in places,** 64 pieces of it in a fixed order, so contact goes at the same angles each turn. A chance of failing a step would have flickered
+  with the step's length and not with the turning.
+- **A plug is a mass on friction** with its harness pulling on it. "Half latched" is where it stands and that its latch is not caught; a bad road walks it out. What it slides
+  frets its plating.
+- **The jack** is one body at its motor with the screw's own two torques (Shigley 8-1 and 8-2) as dry friction, so holding a load with no power and a ball screw running back
+  are the same line of code. Its ends are rigid and its ice a bond to tear.
+
+**Checked.** Shigley's example 8-1 to its last figure (15.94 and −0.466 N·m). Nine tenths of a ring dirty: 11 breaks a turn, 21 in two. A plug at 60 m/s² of grip stands 30 and
+walks out at 70. The searchlight's jack lifts 0.5 to 3 kN, stalls at 54 A with its limit switches bridged and blows its fuse.
+
+**Shown** on machines bench 2's fourth station.
+
+**Left.** Water in a connector's cavity, a data ring's bit errors, a jack's clutch.
+
+## 824. An air line's filter, regulator and lubricator (`kn_net_fluid::{Treatment, condensate}`; `docs/catalogue/pneumatics.md`, `air_treatment`) (2026-12-22)
+
+**Decision.** One element: two ISO 6358 restrictions, the second a poppet that stands open by how far its outlet is under its setting. The droop is that and nothing else. The
+bowl's water is what the air cannot hold at the line's pressure; full, it lets the water by; under freezing it is ice. The lubricator's oil keeps a film on a vane motor, whose
+loss takes up to a fifth of its torque (`AirMotor::set_film`).
+
+**Checked.** 809 and 4,028 L/min at 0.9 bar under a setting of 6.3, against the 800 and 4,000 that such sizes are sold by; 9.9 g of water a kilogram from air at 20 °C and 80 %.
+
+**Shown** on machines bench 4's compressor: `N` puts a unit on the wrench's lead, `X` drains it, `H` brings frost. Behind an airbrush's the wrench has 4.7 bar and not 6.2 and does its nut up to 742 N·m
+and not 904.
+
+**Left.** The compressor's own aftercooler and receiver drains; the breakers' hoses, which freeze by their exhausts.
+
+## 825. A spool's own oil shuts it (`kn_net_fluid::SectionalValve::{flow_force, on_solenoid}`; `docs/catalogue/hydraulics.md`, `valve_directional`) (2026-12-22)
+
+**Decision.** Merritt's steady flow force on every open path, read back as what a hand feels on a lever; and, for a valve on a solenoid with so many newtons, what its spool moves by. Valves
+without one go where they are told as before, to the bit. The transient part (the oil's own inertia in the bore) is left out: it is a few newtons at these strokes.
+
+**Checked.** 225 N on 50 mm² at 100 and 5 bar, 0.43 of the drop on the opening. A small valve's flow limit falls as `1/√Δp` from 43 L/min at 40 bar a land to 20 at 250, the shape that every
+maker's sheet has.
+
+**Shown** on bench 4's log splitter: `H` puts a small solenoid valve in place of its lever's.

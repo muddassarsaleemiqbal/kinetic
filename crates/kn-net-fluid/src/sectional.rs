@@ -27,13 +27,19 @@
 //! below the load's pressure, and without the check the load falls back through the spool until the pump has caught up (Parker, *Mobile
 //! Hydraulic Valves*, "load hold check").
 //!
+//! **Its oil pushes its spool shut.** Leaving a land at 69° the jets carry momentum along the spool, and the land they left lacks their pressure: each
+//! open path pulls toward its closing with `F = 2 C_d C_v A Δp cos 69°`, 0.43 of the pressure drop on its opening (Merritt, section 5.6; von
+//! Mises' angle). [`SectionalValve::flow_force`] is what a hand feels on its lever. On a solenoid
+//! ([`SectionalValve::on_solenoid`]) with so many newtons and no more, that is its limit: past some `Q √Δp` it does not open all the way, or lets go,
+//! which is the curve that every maker's sheet has for its small valves.
+//!
 //! The tank gallery is not the open-centre passage. A stack whose sections passed their return into the next one's
 //! pressure port vented each motor spool into the oil driving the sections downstream (core stress gate, round 8).
 
-use kn_units::{CubicMetersPerSecond, SquareMeters};
+use kn_units::{CubicMetersPerSecond, Newtons, SquareMeters};
 
 use super::Fluid;
-use super::orifice::{VALVE_TRANSITION, orifice_flow};
+use super::orifice::{CD, VALVE_TRANSITION, orifice_flow};
 use kn_net_core::stamp::{at, between};
 use kn_net_core::{Ctx, Element, Node};
 
@@ -62,6 +68,23 @@ enum Fourth {
 /// The leak through a cylinder spool's closed land: some 10 mL/min at 100 bar through a land of 50 mm² (a maker's sheet allows 5 to 20).
 const SEALED: f64 = 4e-5;
 
+/// `2 C_v cos 69°` over `2 C_d`: what a path's flow force is of `ρ Q²/A` (Merritt, section 5.6, with `C_v` 0.98).
+const JET: f64 = 0.98 * 0.358_367_949_545_300_3 / CD;
+
+/// A solenoid on a spool: its push held in, and its spring's against it at the centre and over a full stroke.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SpoolSolenoid {
+    /// Its push.
+    pub push: Newtons,
+    /// Its centring spring's push at the centre and at the end of its stroke.
+    pub spring: (Newtons, Newtons),
+}
+
+impl SpoolSolenoid {
+    /// A size 6 valve's wet-pin DC solenoid (estimates of the class).
+    pub const SIZE_6: Self = Self { push: Newtons::new(70.0), spring: (Newtons::new(20.0), Newtons::new(32.0)) };
+}
+
 /// Path terminal pairs: C→N, P→A, B→T, P→B, A→T.
 const PATHS: [(usize, usize); 5] = [(0, 1), (2, 4), (5, 3), (2, 5), (4, 3)];
 
@@ -83,6 +106,9 @@ pub struct SectionalValve {
     /// Whether a load check keeps its ports' oil out of the gallery.
     #[serde(default)]
     checked: bool,
+    /// What moves its spool, where that is not strong enough to be taken for granted.
+    #[serde(default)]
+    solenoid: Option<SpoolSolenoid>,
     spool: f64,
     /// The solenoids' command, −1 to 1: B, centre, A; −2 floats a section that can, 2 regenerates one that can.
     pub command: f64,
@@ -107,6 +133,7 @@ impl SectionalValve {
             leak: LEAK,
             fourth,
             checked: false,
+            solenoid: None,
             spool: 0.0,
             command: 0.0,
             flows: [0.0; 5],
@@ -145,6 +172,40 @@ impl SectionalValve {
     #[must_use]
     pub const fn checked(self) -> Self {
         Self { checked: true, ..self }
+    }
+
+    /// The section on `solenoid`: its spool goes only as far as that can push it.
+    #[must_use]
+    pub const fn on_solenoid(self, solenoid: SpoolSolenoid) -> Self {
+        Self { solenoid: Some(solenoid), ..self }
+    }
+
+    /// Puts another in its place whose work paths open to `area`, on a solenoid or a lever, centred.
+    pub const fn refit(&mut self, area: SquareMeters, solenoid: Option<SpoolSolenoid>) {
+        (self.area, self.solenoid, self.spool) = (area, solenoid, 0.0);
+    }
+
+    /// The force of its oil on its spool at the last commit, toward its centre: every open path of its work ports.
+    #[must_use]
+    pub fn flow_force(&self) -> Newtons {
+        let rho = self.fluid.density.value();
+        let shut = 2.0 * self.leak * self.area.value();
+        let paths = self.openings().into_iter().zip(self.flows).skip(1).filter(|(a, _)| *a > shut);
+        Newtons::new(paths.map(|(a, q)| JET * rho * q * q / a).sum())
+    }
+
+    /// Where its solenoid takes its spool from here with `most` of travel to go: toward `target` by what it has over its spring and its oil.
+    fn pulled(&self, s: SpoolSolenoid, target: f64, most: f64) -> f64 {
+        let at = self.spool.abs();
+        let spring = s.spring.0.value() + (s.spring.1.value() - s.spring.0.value()) * at;
+        let on = target.abs() > 1e-9 && target * self.spool >= 0.0;
+        let push = if on { s.push.value() } else { 0.0 };
+        // At its centre its spring only holds it; the oil's own pull is against its opening.
+        let net = push - spring - self.flow_force().value();
+        let by = most * kn_math::det::clamp(net / s.push.value(), -1.0, 1.0);
+        let to = kn_math::det::clamp(at + by, 0.0, 1.0);
+        let way = if at > 0.0 { self.spool.signum() } else { target.signum() };
+        way * if on { kn_math::det::min(to, kn_math::det::max(target.abs(), at)) } else { to }
     }
 
     /// How far it may go past the ends of its work travel: past −1 and past 1.
@@ -252,6 +313,9 @@ impl Element<f64> for SectionalValve {
         let [least, most] = self.ends();
         let target = kn_math::det::clamp(self.command, least, most);
         let most = ctx.dt.value() / STROKE;
-        self.spool += kn_math::det::max(kn_math::det::min(target - self.spool, most), -most);
+        self.spool = match self.solenoid {
+            Some(s) => self.pulled(s, target, most),
+            None => self.spool + kn_math::det::max(kn_math::det::min(target - self.spool, most), -most),
+        };
     }
 }

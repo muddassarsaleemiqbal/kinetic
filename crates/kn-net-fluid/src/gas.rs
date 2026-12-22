@@ -22,6 +22,7 @@ mod screw;
 mod space;
 mod spring_brake;
 mod supply;
+mod treatment;
 mod valve;
 mod vane;
 
@@ -42,5 +43,6 @@ pub use release::{GasCheck, PilotRelay, QuickRelease};
 pub use screw::{ScrewCompressor, ScrewSpec};
 pub use spring_brake::{PowerSpring, SpringBrake};
 pub use supply::Supply;
+pub use treatment::{Treatment, TreatmentSpec, condensate};
 pub use valve::Valve;
 pub use vane::{AirMotor, AirMotorSpec};

@@ -9,6 +9,8 @@
 //!   delivery; with the seventh and eighth the line sinks until what they all take is what it gives, and all of them hit softer.
 //! - **The wrench**, on 10 m of hose, brings the nut up to what its hammer has in it at the pressure that reaches it, and no
 //!   further: on a long thin hose ([`SiteAir::thin`]) to about a sixth less than on a short one.
+//! - **What its air goes through** ([`Unit`]): nothing, and the water that the line's air drops washes the oil off its vanes; a filter, regulator and
+//!   lubricator of its size, whose bowl has to be drained; or an airbrush's small one, behind which it starves.
 
 use core::f64::consts::PI;
 
@@ -17,7 +19,7 @@ use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
 use kn_net::fluid::{
     AIR, ATMOSPHERE, AirHammer, AirMotor, AirMotorSpec, GasCheck, HammerSpec, Pipe, REFERENCE_DENSITY, Receiver,
-    ScrewCompressor, ScrewSpec, Valve, Walls,
+    ScrewCompressor, ScrewSpec, Treatment, TreatmentSpec, Valve, Walls,
 };
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
 use kn_structure::{Bolt, Nut};
@@ -27,6 +29,10 @@ use kn_units::{
 };
 
 use super::specs::four_five;
+
+mod treated;
+use treated::Treated;
+pub use treated::Unit;
 
 const DT: f64 = 1.0 / 240.0;
 const RPM: f64 = PI / 30.0;
@@ -89,6 +95,10 @@ pub struct AirReading {
     pub breakers: (usize, f64, f64, f64),
     /// The pressure that reaches the wrench, bar, its exhaust, °C, its blows and its last one's torque, N·m.
     pub wrench: (f64, f64, u64, f64),
+    /// The wrench's unit's bowl of water and its oil, 0 to 1, and whether the bowl is ice.
+    pub bowl: (f64, f64, bool),
+    /// The film of oil on the wrench's vanes, 0 to 1, and whether it freezes.
+    pub film: (f64, bool),
     /// The wheel nut's preload, kN, the torque on it, N·m, and whether its stud has parted.
     pub nut: (f64, f64, bool),
     /// Whether every step's network has settled.
@@ -109,6 +119,7 @@ pub struct SiteAir {
     lead: Node,
     leads: [Handle<Valve>; 2],
     thin: bool,
+    treated: Treated,
     wrenching: Wrenching,
     nut: Nut,
     /// The crank's angle and speed.
@@ -171,10 +182,16 @@ impl SiteAir {
                 (net.add(AirHammer::new(end, HammerSpec::PAVING, AIR, warm)), end)
             })
             .collect();
-        // The wrench's two hoses, one shut off at a time.
+        // What the wrench's air goes through, or the pipe round it.
+        let fed = net.node(Domain::Pneumatic);
+        net.add(hold(fed, 2e-4));
+        let plain = net.add(Valve::new(line, fed, sonic(1.2e-6), 0.35));
+        let unit = net.add(Treatment::new(line, fed, TreatmentSpec::HALF, Treated::set()));
+        let treated = Treated::new(&mut net, unit, plain);
+        // Its two hoses, one shut off at a time.
         let leads = LEADS.map(|size| {
             let start = net.node(Domain::Pneumatic);
-            let tap = net.add(Valve::new(line, start, sonic(6e-7), 0.35));
+            let tap = net.add(Valve::new(fed, start, sonic(6e-7), 0.35));
             net.add(hold(start, 2e-4));
             hose(&mut net, start, lead, size);
             tap
@@ -197,6 +214,7 @@ impl SiteAir {
             lead,
             leads,
             thin: false,
+            treated,
             wrenching: Wrenching::Idle,
             nut: wheel_nut(),
             shaft: (0.3, 0.0),
@@ -281,6 +299,27 @@ impl SiteAir {
         self.lay_lead(!self.thin);
     }
 
+    /// Which unit is on the wrench's lead.
+    #[must_use]
+    pub const fn unit(&self) -> Unit {
+        self.treated.unit()
+    }
+
+    /// Puts `unit` on it.
+    pub fn fit(&mut self, unit: Unit) {
+        self.treated.fit(&mut self.net, unit);
+    }
+
+    /// Drains its unit's bowl: `None` with no unit on it, and otherwise whether it would drain.
+    pub fn drain(&mut self) -> Option<bool> {
+        self.treated.drain(&mut self.net)
+    }
+
+    /// A frosty night, or a mild day again; says whether it is cold.
+    pub const fn weather(&mut self) -> bool {
+        self.treated.weather()
+    }
+
     fn lay_lead(&mut self, thin: bool) {
         self.thin = thin;
         for (k, tap) in self.leads.iter().enumerate() {
@@ -331,6 +370,8 @@ impl SiteAir {
         let nut = (way.abs() > 0.0).then_some(&mut self.nut);
         self.wrench.step(&mut self.net, nut, way, dt);
         self.net.commit();
+        let line = self.net.get(self.separator).map_or(Pascals::ZERO, |r| r.pressure());
+        self.treated.step(&mut self.net, line, self.wrench.motor(), dt);
         self.reading.time += DT;
         self.reading.settled &= solved;
         self.read();
@@ -369,6 +410,8 @@ impl SiteAir {
             delivery,
             breakers,
             wrench: (bar(self.lead), cold, blows, torque.value()),
+            bowl: self.treated.bowls(&self.net),
+            film: (self.treated.film(), self.treated.cold()),
             nut: (1e-3 * self.nut.preload().value(), self.nut.resists(true).value(), self.nut.parted()),
             ..self.reading
         };

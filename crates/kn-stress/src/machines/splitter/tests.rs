@@ -125,3 +125,26 @@ fn a_rag_over_its_strainer_starves_it() {
     s.run(0.4);
     assert!((s.reading().ram.1 - free).abs() < 0.1 * free);
 }
+
+/// With a small solenoid valve in place of its lever's it still goes, its oil taking most of what the solenoid has over its spring, but both ways cost ten
+/// times the pressure and the motor half as much again; and on the way back that is enough to let the large gear go, so the ram is slower.
+#[test]
+fn a_small_solenoid_valve_is_near_its_limit() {
+    let does = |button: bool| {
+        let mut s = Splitter::new().unwrap();
+        s.switch();
+        s.run(2.0);
+        assert!(!button || s.swap_valve());
+        s.push_lever(1.0);
+        s.run(1.5);
+        let out = s.reading();
+        s.push_lever(-1.0);
+        s.run(0.8);
+        println!("button {button}: out {out:.2?}\nback {:.2?}", s.reading());
+        (out, s.reading())
+    };
+    let ((out, back), (slow, slower)) = (does(false), does(true));
+    assert!(slow.spool.1 > 30.0 && slow.spool.1 < 38.0 && out.spool.1 < 15.0);
+    assert!(slow.oil.0 > 5.0 * out.oil.0 && slow.motor.1 > 1.3 * out.motor.1);
+    assert!(slower.oil.2 && !back.oil.2 && slower.ram.1.abs() < 0.8 * back.ram.1.abs());
+}

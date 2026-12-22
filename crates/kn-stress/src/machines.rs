@@ -17,6 +17,7 @@
 //! - [`pto`]: bench 4's PTO station: DT-07's PTO, shear bolt and baler behind the 4.5 L diesel on its governor.
 //! - [`digger`]: a 20 t excavator worked by its engine, pump, valves and rams, digging T1's trench.
 //! - [`yard`]: a switchyard: a transformer's inrush under its relay, an arc on the board, and a bank that resonates with a drive.
+//! - [`searchlight`]: a light on a turntable, its slip rings, its plug and its electric jack.
 //! - [`tail_lift`]: a truck's tail lift on a 12 V hydraulic power pack.
 //! - [`hoist`]: bench 3's hoist on a variable-frequency drive, its braking resistor and its brake.
 //! - [`offroad`]: a pickup through a part-time or a full-time transfer case, on snow, crossed humps and hills.
@@ -51,6 +52,7 @@ pub mod powertrain;
 pub mod pto;
 mod ram;
 pub mod scenes;
+pub mod searchlight;
 pub mod specs;
 pub mod split;
 pub mod splitter;

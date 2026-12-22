@@ -18,7 +18,9 @@ use kn_couple_damage::OilCare;
 use kn_impact::{Log, Wood};
 use kn_math::Complex;
 use kn_net::ac::{CLASS_10, Contactor, InductionMotor, MotorPlate, Source};
-use kn_net::fluid::{Check, Cylinder, HYDRAULIC_OIL as OIL, Pump, Relief, SectionalValve, Unloader, Volume};
+use kn_net::fluid::{
+    Check, Cylinder, HYDRAULIC_OIL as OIL, Pump, Relief, SectionalValve, SpoolSolenoid, Unloader, Volume,
+};
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
 use kn_units::{
     Amps, CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Henries, Hertz, Kelvin, Kilograms, Meters, Ohms,
@@ -36,6 +38,8 @@ const SPEED: f64 = 1_460.0 * PI / 30.0;
 const INERTIA: f64 = 0.035;
 /// What each gear of the pump gives at that speed, L/min, and where the valve lets the large one go and takes it back, bar.
 const GEARS: [f64; 2] = [36.0, 14.0];
+/// Its lever valve's lands, mm², and a small solenoid valve's.
+const PORTS: (f64, f64) = (60.0, 18.0);
 const UNLOADS: [f64; 2] = [45.0, 38.0];
 const RELIEF: f64 = 200.0;
 /// The ram's bore, rod and stroke, m, and its wedge's mass, kg; the wedge's half-angle's tangent; and the logs' length and how far off the
@@ -111,6 +115,8 @@ pub struct SplitterReading {
     pub ram: (f64, f64, f64),
     /// How deep the wedge is in the log and how far its crack has run ahead, m.
     pub log: (f64, f64),
+    /// How far its valve's spool stands open, −1 to 1, and the oil's pull on it toward shut, N.
+    pub spool: (f64, f64),
     /// The most push the log has taken, kN, and whether it is split.
     pub most: f64,
     /// Whether the log is in two.
@@ -136,6 +142,7 @@ pub struct Splitter {
     speed: f64,
     drag: f64,
     lever: f64,
+    button: bool,
     wooden: Wooden,
     log: Log,
     stuck: bool,
@@ -190,6 +197,7 @@ impl Splitter {
             speed: 0.0,
             drag: fitted.drag.value(),
             lever: 0.0,
+            button: false,
             wooden: Wooden::Beech,
             log: Wooden::Beech.log(),
             stuck: false,
@@ -269,6 +277,25 @@ impl Splitter {
         self.care.spill(Kilograms::new(PINCH));
     }
 
+    /// Swaps its lever valve for a small solenoid valve and a button, or back; says whether it has the button.
+    pub fn swap_valve(&mut self) -> bool {
+        self.button = !self.button;
+        if let Some(v) = self.oil.get_mut(self.valve) {
+            if self.button {
+                v.refit(SquareMeters::new(1e-6 * PORTS.1), Some(SpoolSolenoid::SIZE_6));
+            } else {
+                v.refit(SquareMeters::new(1e-6 * PORTS.0), None);
+            }
+        }
+        self.button
+    }
+
+    /// Whether a solenoid moves its valve.
+    #[must_use]
+    pub const fn button(&self) -> bool {
+        self.button
+    }
+
     /// Lays a rag over the strainer, or takes it off; says whether one lies there.
     pub fn rag(&mut self) -> bool {
         let covered = if self.care.covered() > 0.0 { 0.0 } else { RAG };
@@ -341,6 +368,7 @@ impl Splitter {
             *at = wear.gap();
         }
         r.gears.1 = self.pumps.first().and_then(|&p| self.oil.get(p)).map_or(1.0, Pump::full);
+        r.spool = self.oil.get(self.valve).map_or((0.0, 0.0), |v| (v.spool(), v.flow_force().value()));
         r.ram = (self.ram.at, self.ram.speed, 1e-3 * wood);
         r.log = (self.log.travel().value(), self.log.crack().value());
     }
@@ -375,7 +403,7 @@ fn circuit() -> (Network<f64>, Parts) {
     let mm2 = |a: f64| SquareMeters::new(1e-6 * a);
     let [opens, shuts] = UNLOADS.map(Pascals::from_bar);
     let unloader = oil.add(Unloader::new([large, back, line], opens, shuts, mm2(60.0), OIL));
-    let valve = oil.add(SectionalValve::new([line, back, line, back, cap, rod], mm2(60.0), mm2(90.0), OIL));
+    let valve = oil.add(SectionalValve::new([line, back, line, back, cap, rod], mm2(PORTS.0), mm2(90.0), OIL));
     let [bore, d, stroke] = RAM.map(Meters::new);
     let ram = oil.add(Cylinder::new(cap, rod, bore, d, stroke, OIL));
     // A spin-on element of its class: β10 = 200, 12 g to 3.5 bar, 0.35 bar clean.

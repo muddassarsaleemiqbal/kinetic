@@ -49,6 +49,13 @@ pub(super) fn act_splitter(act: Act, s: &mut Splitter, note: &mut String) {
                 "the strainer is clear"
             }
         }
+        Act::Sharing => {
+            if s.swap_valve() {
+                "a small solenoid valve in place of its lever"
+            } else {
+                "its own lever valve"
+            }
+        }
         Act::Reset => {
             s.service();
             "new oil, a new filter and a new pump"

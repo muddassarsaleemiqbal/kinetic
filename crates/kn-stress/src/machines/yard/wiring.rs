@@ -41,7 +41,6 @@ pub(super) struct Step {
 /// The parts that every one of its networks has.
 pub(super) struct Wires {
     pub(super) net: Network<Complex>,
-    pub(super) feeder: Handle<Source>,
     /// The yard's breaker and the board's.
     pub(super) breakers: [Handle<Breaker>; 2],
     pub(super) transformer: Handle<Transformer>,
@@ -69,7 +68,7 @@ pub(super) fn lay(order: u32, detuned: bool) -> Wires {
     let r = z / libm::sqrt(1.0 + FEEDER.1 * FEEDER.1);
     let emf = Volts::new(if order == 1 { HIGH / ROOT3 } else { 0.0 });
     let inductance = Henries::new(r * FEEDER.1 / OMEGA_50);
-    let feeder = net.add(Source::balanced(star(incoming, t), emf, 0.0, Ohms::new(r), inductance));
+    net.add(Source::balanced(star(incoming, t), emf, 0.0, Ohms::new(r), inductance));
     // The yard's own breaker has no release: its relay opens it.
     let never = Amps::new(1e6);
     let yard = net.add(Breaker::moulded_case(six(incoming, high), never, never));
@@ -101,7 +100,7 @@ pub(super) fn lay(order: u32, detuned: bool) -> Wires {
             Step { switch, cans: net.add(CapacitorStar::new(star(at, point), Farads::new(farads))) }
         })
         .collect();
-    Wires { net, feeder, breakers: [yard, main], transformer, bank, high, bars }
+    Wires { net, breakers: [yard, main], transformer, bank, high, bars }
 }
 
 /// What only the 50 Hz network has: the core's branch, the drive's bridge and the arc on the bars.

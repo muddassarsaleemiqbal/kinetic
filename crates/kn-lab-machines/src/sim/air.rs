@@ -1,6 +1,6 @@
 //! Bench 4's towed compressor: its keys.
 
-use kn_stress::machines::air::{SiteAir, Wrenching};
+use kn_stress::machines::air::{SiteAir, Unit, Wrenching};
 
 use super::Act;
 
@@ -32,6 +32,26 @@ pub(super) fn act_air(act: Act, s: &mut SiteAir, note: &mut String) {
         Act::Unplug => {
             s.swap_lead();
             if s.thin() { "the wrench is on 30 m of 6 mm hose" } else { "the wrench is on 10 m of 13 mm hose" }
+        }
+        Act::Nail => {
+            s.fit(s.unit().next());
+            match s.unit() {
+                Unit::None => "nothing between the wrench and the line",
+                Unit::Large => "the wrench is behind a filter, regulator and lubricator of its size",
+                Unit::Small => "the wrench is behind an airbrush's small regulator",
+            }
+        }
+        Act::Reset => match s.drain() {
+            Some(true) => "its bowl is drained",
+            Some(false) => "its bowl is ICE: it will not drain",
+            None => "it has no bowl to drain",
+        },
+        Act::Sharing => {
+            if s.weather() {
+                "a frosty night"
+            } else {
+                "a mild day"
+            }
         }
         _ => return,
     };

@@ -29,6 +29,9 @@ const LEAKS: f64 = 0.5;
 /// The rated output and speed there of the motor [`AirMotorSpec::of`] scales, W and rad/s.
 const RATED: (f64, f64) = (710.0, 1_047.2);
 
+/// The share of its torque that a motor with no oil on its vanes loses to them (makers give their oil-free ones a tenth to a fifth less).
+const DRY: f64 = 0.2;
+
 /// An air motor's size.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AirMotorSpec {
@@ -99,6 +102,9 @@ pub struct AirMotor {
     angle: f64,
     flow: f64,
     torque: f64,
+    /// How dry its vanes are, 0 to 1.
+    #[serde(default)]
+    dry: f64,
 }
 
 impl AirMotor {
@@ -110,12 +116,17 @@ impl AirMotor {
         ports.set_temperature(air);
         leaks.set_temperature(air);
         let (valve, rate, angle, flow, torque) = (0.0, 0.0, 0.0, 0.0, 0.0);
-        Self { terminals: [inlet, exhaust], spec, ports, leaks, gas, valve, air, rate, angle, flow, torque }
+        Self { terminals: [inlet, exhaust], spec, ports, leaks, gas, valve, air, rate, angle, flow, torque, dry: 0.0 }
     }
 
     /// Opens its valve to `share`, −1 to 1: backwards below nothing.
     pub fn set_valve(&mut self, share: f64) {
         self.valve = kn_math::det::clamp(share, -1.0, 1.0);
+    }
+
+    /// Tells it how much of the oil film on its vanes is left, 0 to 1.
+    pub fn set_film(&mut self, share: f64) {
+        self.dry = 1.0 - kn_math::det::clamp(share, 0.0, 1.0);
     }
 
     /// The air through it at the last commit.
@@ -184,7 +195,7 @@ impl AirMotor {
         let follow = |d: f64| if dc < 0.0 { -d / dc } else { 0.0 };
         let (_, into, back) = self.ports.law(p1, pc);
         let slopes = [open * (into + back * follow(d1)), open * back * follow(d2)];
-        Point { flow, slopes, torque: way * self.spec.torque * (pc - p2) + drag }
+        Point { flow, slopes, torque: way * (1.0 - DRY * self.dry) * self.spec.torque * (pc - p2) + drag }
     }
 }
 

@@ -1,6 +1,6 @@
 //! Bench 4's towed compressor, its breakers and its wrench.
 
-use kn_stress::machines::air::{SiteAir, Wrenching};
+use kn_stress::machines::air::{SiteAir, Unit, Wrenching};
 
 use super::Tone;
 
@@ -43,6 +43,7 @@ pub(super) fn air_lines(s: &SiteAir) -> Vec<(String, Tone)> {
             ),
             Tone::Plain,
         ),
+        treated(s),
         (
             if parted {
                 "the wheel nut's stud HAS PARTED".to_owned()
@@ -52,4 +53,21 @@ pub(super) fn air_lines(s: &SiteAir) -> Vec<(String, Tone)> {
             if parted || preload <= 0.0 { Tone::Bad } else { Tone::Plain },
         ),
     ]
+}
+
+/// What stands on the wrench's lead, and what the water does.
+fn treated(s: &SiteAir) -> (String, Tone) {
+    let r = s.reading();
+    let (water, oil, iced) = r.bowl;
+    let (film, cold) = r.film;
+    let unit = match s.unit() {
+        Unit::None => "no unit on its lead".to_owned(),
+        Unit::Large => format!("its own unit: bowl {:.0} % water, oil {:.0} %", 100.0 * water, 100.0 * oil),
+        Unit::Small => format!("an airbrush's unit: bowl {:.0} % water, oil {:.0} %", 100.0 * water, 100.0 * oil),
+    };
+    let ice = if iced { ", FROZEN" } else { "" };
+    (
+        format!("{unit}{ice}; {:.0} % of the oil on its vanes, {}", 100.0 * film, if cold { "frost" } else { "mild" }),
+        if iced || film < 0.5 { Tone::Bad } else { Tone::Plain },
+    )
 }

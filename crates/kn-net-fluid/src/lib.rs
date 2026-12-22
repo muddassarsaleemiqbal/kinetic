@@ -39,7 +39,8 @@ pub use gas::{
     AIR, ATMOSPHERE, AirHammer, AirMotor, AirMotorSpec, AirSpring, BellowsSpec, BrakeChamber, Diaphragm, Distributor,
     Dryer, Gas, GasCheck, GasCylinder, Governor, Graduation, HammerSpec, LevellingValve, Moisture, Overflow,
     PilotRelay, Pipe, PowerSpring, ProtectionValve, QuickRelease, REFERENCE_DENSITY, REFERENCE_TEMPERATURE, Receiver,
-    Relay, ScrewCompressor, ScrewSpec, SpringBrake, Supply, Valve, Walls, dew_point, mixing_ratio, saturation,
+    Relay, ScrewCompressor, ScrewSpec, SpringBrake, Supply, Treatment, TreatmentSpec, Valve, Walls, condensate,
+    dew_point, mixing_ratio, saturation,
 };
 pub use header::Header;
 pub use hose::Hose;
@@ -55,7 +56,7 @@ pub use oil::{
 pub use orifice::Orifice;
 pub use pump::Pump;
 pub use reservoir::Reservoir;
-pub use sectional::SectionalValve;
+pub use sectional::{SectionalValve, SpoolSolenoid};
 pub use sensing::{Compensator, Sensing, SensingPump};
 pub use swash::{SwashSpec, SwashUnit};
 pub use tank::Tank;

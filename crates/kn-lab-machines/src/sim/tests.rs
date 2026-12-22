@@ -260,7 +260,29 @@ fn bench_twos_site_rides_a_mains_failure() {
     assert!(text(&lab).contains("on the set"), "{}", text(&lab));
     assert!(lab.act(Act::NextStation) && lab.power_station == 2);
     switchyard(&mut lab);
+    assert!(lab.act(Act::NextStation) && lab.power_station == 3);
+    searchlight(&mut lab);
     assert!(lab.act(Act::NextStation) && lab.power_station == 0);
+}
+
+/// The searchlight's jack goes, and its light goes out with its plug on a bad road, by its keys.
+fn searchlight(lab: &mut Lab) {
+    lab.build();
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    lab.act(Act::LoadUp);
+    lab.act(Act::ShiftUp);
+    run(lab, 240);
+    let Rig::Searchlight(s) = &lab.rig else { panic!("the fourth station is the searchlight") };
+    assert!(s.reading().rod.0 > 20.0 && s.reading().table.1 > 0.0, "{:?}", s.reading());
+    lab.act(Act::Nail);
+    assert!(text(lab).contains("30 % dirty"), "{}", text(lab));
+    lab.act(Act::Unplug);
+    lab.act(Act::Sharing);
+    run(lab, 1_800);
+    assert!(text(lab).contains("NOT LATCHED") && text(lab).contains(" 0 W"), "{}", text(lab));
+    lab.act(Act::Excite);
+    run(lab, 120);
+    assert!(text(lab).contains("latched, 0.1 mm") || text(lab).contains("latched, 0.0 mm"), "{}", text(lab));
 }
 
 /// The yard's transformer is switched on, a spanner falls on the board with its maintenance switch on, and its bank is changed, by its keys.

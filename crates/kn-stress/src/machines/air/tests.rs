@@ -1,6 +1,6 @@
 //! The site's air: a start, a full line, breakers past what the compressor gives, and a wheel nut.
 
-use super::{SiteAir, Wrenching};
+use super::{SiteAir, Unit, Wrenching};
 
 fn running() -> SiteAir {
     let mut s = SiteAir::new().unwrap();
@@ -82,4 +82,41 @@ fn a_thin_hose_makes_a_weak_wrench() {
     assert!(cold < -10.0, "its exhaust is cold: {cold}, {first:?}");
     let (undone, _) = goes(false, Wrenching::Off, 15.0);
     assert!(undone.nut.0 <= 0.0, "{undone:?}");
+}
+
+/// Behind a unit of its own size the wrench has its 6.3 bar less a little; behind an airbrush's it starves and does the nut up to less. Its bowl
+/// fills, drains, and once frozen neither drains nor lets the wrench have its pressure. With no unit the water washes its vanes, and oil brings it back.
+#[test]
+fn a_small_regulator_starves_it() {
+    let does = |unit: Unit| {
+        let mut s = running();
+        s.fit(unit);
+        s.run(30.0);
+        s.wrench(Wrenching::On);
+        let (mut mean, mut least) = (0.0, f64::MAX);
+        for _ in 0..4_800 {
+            s.step();
+            mean += s.reading().wrench.0 / 4_800.0;
+            least = least.min(s.reading().wrench.0);
+        }
+        println!("{unit:?}: mean {mean:.2} least {least:.2} {:.2?}", s.reading());
+        (s.reading(), s)
+    };
+    let ((bare, _), (large, mut kept), (small, _)) = (does(Unit::None), does(Unit::Large), does(Unit::Small));
+    assert!(large.wrench.0 > 5.0 && large.wrench.0 < 6.3 && small.wrench.0 < 0.8 * large.wrench.0);
+    assert!(small.nut.1 < 0.87 * large.nut.1 && large.nut.1 < bare.nut.1);
+    assert!(bare.film.0 < 0.95 && large.film.0 > 0.99 && small.bowl.0 > large.bowl.0);
+    kept.run(300.0);
+    let wet = kept.reading().bowl.0;
+    assert!(wet > 0.2, "{wet}");
+    assert!(kept.weather());
+    kept.run(10.0);
+    let iced = kept.reading();
+    println!("iced: {iced:.2?}");
+    assert!(iced.bowl.2 && kept.drain() == Some(false) && iced.wrench.0 < 0.85 * large.wrench.0);
+    assert!(!kept.weather());
+    kept.run(1.0);
+    assert_eq!(kept.drain(), Some(true));
+    kept.run(10.0);
+    assert!(kept.reading().bowl.0 < 0.1 && kept.reading().wrench.0 > 5.0 && kept.reading().settled);
 }

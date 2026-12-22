@@ -26,6 +26,7 @@ use super::air::act_air;
 use super::hoist::act_hoist;
 use super::hydraulics::{act_backhoe, act_splitter, act_tail_lift, tail_lift};
 use super::offroad::act_offroad;
+use super::searchlight::act_searchlight;
 use super::standby::act_standby;
 use super::truck::{act_artic, act_car, act_truck};
 use super::yard::act_yard;
@@ -51,7 +52,7 @@ const HOISTED: f64 = 2_500.0;
 /// Bench 3's stations: the four starts, the workshop's single-phase motor, the e-axle, then the hoist.
 pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 3;
 /// Bench 2's stations: the pair of sets, the site with standby power.
-const POWER_STATIONS: usize = 3;
+const POWER_STATIONS: usize = 4;
 /// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO, the truck.
 pub(crate) const DRIVE_STATIONS: usize = 11;
 /// Bench 5's stations: the cell lab, the crank rig, the wagons.
@@ -412,12 +413,18 @@ impl Lab {
 
     /// Does what a key asks of bench 2's second set, or of its site; returns whether the bench must be built again.
     fn act_farm(&mut self, act: Act) -> bool {
-        if act == Act::NextStation && matches!(self.rig, Rig::Farm(_) | Rig::Standby(_) | Rig::Yard(_)) {
+        if act == Act::NextStation
+            && matches!(self.rig, Rig::Farm(_) | Rig::Standby(_) | Rig::Yard(_) | Rig::Searchlight(_))
+        {
             self.power_station = (self.power_station + 1) % POWER_STATIONS;
             return true;
         }
         if let Rig::Standby(s) = &mut self.rig {
             act_standby(act, s, &mut self.note);
+            return false;
+        }
+        if let Rig::Searchlight(s) = &mut self.rig {
+            act_searchlight(act, s, &mut self.note);
             return false;
         }
         if let Rig::Yard(y) = &mut self.rig {
@@ -637,6 +644,7 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Splitter(s) => s.step(),
             Rig::Standby(s) => s.step(),
             Rig::Yard(y) => y.step(),
+            Rig::Searchlight(s) => s.step(),
             Rig::Backhoe(b) => b.step(),
             Rig::Offroad(o) => o.step(),
             Rig::TailLift(t) => t.step(),

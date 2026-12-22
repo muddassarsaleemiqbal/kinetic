@@ -185,7 +185,7 @@ mod tests {
         }
         // The mean over each turn, 4.8 steps.
         let turns: Vec<f64> =
-            got.chunks_exact(24).flat_map(|c| [0, 5, 10, 14, 19].map(|k| mean(&c[k..k + 5]))).collect();
+            got.as_chunks::<24>().0.iter().flat_map(|c| [0, 5, 10, 14, 19].map(|k| mean(&c[k..k + 5]))).collect();
         println!("{turns:.0?}\n{want:.0?}, peak {peak:.0}");
         for (got, want) in turns.iter().skip(1).zip(want.windows(2).map(mean)) {
             assert!((got / want - 1.0).abs() < 0.12, "{got} for {want}");

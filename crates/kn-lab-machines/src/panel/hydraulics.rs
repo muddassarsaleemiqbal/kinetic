@@ -36,6 +36,15 @@ pub(super) fn splitter_lines(s: &Splitter) -> Vec<(String, Tone)> {
             ),
             if let_go { Tone::Busy } else { Tone::Plain },
         ),
+        (
+            format!(
+                "{} spool {:+.2}, its oil pulls it shut with {:.0} N",
+                if s.button() { "solenoid valve's" } else { "lever's" },
+                r.spool.0,
+                r.spool.1
+            ),
+            if s.button() && r.spool.1 > 30.0 { Tone::Busy } else { Tone::Plain },
+        ),
         (format!("ram {:.0} mm out, {:.0} mm/s, pushing {push:.0} kN", 1e3 * at, 1e3 * speed), Tone::Plain),
         (
             format!(

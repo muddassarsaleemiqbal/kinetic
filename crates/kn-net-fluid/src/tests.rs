@@ -18,6 +18,7 @@ mod pump;
 mod sectional;
 mod sensing;
 mod tools;
+mod treatment;
 mod truck_air;
 
 /// `true` if `got` is within `tolerance` (a fraction) of `want`.

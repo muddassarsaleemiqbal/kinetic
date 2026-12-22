@@ -5,7 +5,7 @@ use kn_units::{CubicMetersPerSecond, Meters, MetersPerSecond, Newtons, Radians, 
 
 use super::super::actuate::slopes_hold;
 use super::{DT, LPM, OIL, area, nodes, pump, run};
-use crate::{Cushion, Cylinder, Orifice, QuickCoupling, SectionalValve};
+use crate::{Cushion, Cylinder, Orifice, QuickCoupling, SectionalValve, SpoolSolenoid};
 
 const BAR: f64 = 1e5;
 
@@ -105,4 +105,45 @@ fn a_load_check_keeps_a_load_up() {
     let (feeds, fed) = (through(v(), 110.0), through(v().checked(), 110.0));
     println!("{back:.1} and {held:.4} L/min back, {feeds:.1} and {fed:.1} in");
     assert!(back < -80.0 && held > -0.05 && held < 0.0 && feeds > 20.0 && (feeds - fed).abs() < 1e-9);
+}
+
+/// 50 mm² open on 100 bar and 5 bar: `0.43 · 50e-6 · 105e5` = 226 N, Merritt's own number for the two lands. On a size 6 valve's solenoid the same
+/// spool, of 18 mm², opens all the way on 20 bar a land and by an eighth on 250, and the flow it can hold falls as `1/√Δp`.
+#[test]
+fn its_oil_shuts_its_spool() {
+    let n = Node::REFERENCE;
+    let ctx = super::Ctx { dt: super::Seconds::new(DT), omega: RadiansPerSecond::ZERO };
+    let settles = |mut v: SectionalValve, drops: [f64; 2], command: f64| {
+        v.command = command;
+        let at = [0.0, 0.0, drops[0] * BAR + 1e5, 0.0, 1e5, drops[1] * BAR];
+        (0..2_400).for_each(|_| super::Element::commit(&mut v, &ctx, &at));
+        (v.spool(), v.path_flows()[1].value() / LPM, v.flow_force().value())
+    };
+    let by_hand = SectionalValve::new([n; 6], area(50.0), area(200.0), OIL).blocked();
+    let (_, _, force) = settles(by_hand, [100.0, 5.0], 1.0);
+    println!("{force:.0} N on its lever's spool");
+    assert!((force / (0.43 * 50e-6 * 105e5) - 1.0).abs() < 0.02);
+    let small =
+        || SectionalValve::new([n; 6], area(18.0), area(80.0), OIL).blocked().on_solenoid(SpoolSolenoid::SIZE_6);
+    let mut last = f64::MAX;
+    for bar in [20.0, 40.0, 80.0, 160.0, 250.0] {
+        let (spool, flow, force) = settles(small(), [bar, bar], 1.0);
+        println!("{bar} bar a land: spool at {spool:.2}, {flow:.0} L/min, its oil pulls {force:.0} N");
+        if spool > 0.99 {
+            assert!(bar < 60.0);
+            continue;
+        }
+        let limit = flow * f64::sqrt(bar);
+        assert!(last == f64::MAX || (limit / last - 1.0).abs() < 0.12, "{limit} after {last}");
+        last = limit;
+    }
+    assert!(last < f64::MAX && settles(small(), [40.0, 40.0], -1.0).0 < -0.99);
+    let mut v = small();
+    v.command = 1.0;
+    let rest = [0.0; 6];
+    (0..60).for_each(|_| super::Element::commit(&mut v, &ctx, &rest));
+    assert!(v.spool() > 0.99);
+    v.command = 0.0;
+    (0..120).for_each(|_| super::Element::commit(&mut v, &ctx, &rest));
+    assert_eq!(v.spool(), 0.0);
 }

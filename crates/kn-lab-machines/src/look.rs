@@ -64,6 +64,12 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
                 out.push(Dial { rpm, tone: if rpm > 30.0 { Tone::Busy } else { Tone::Plain } });
             }
         }
+        Rig::Searchlight(s) => {
+            // Its turntable, red while its light is out, and its jack's motor.
+            let r = s.reading();
+            out.push(Dial { rpm: r.table.1, tone: if r.lamp.1 > 0.5 { Tone::Good } else { Tone::Bad } });
+            out.push(Dial { rpm: r.motor.1, tone: if r.fuses[1] { Tone::Bad } else { Tone::Plain } });
+        }
         Rig::Yard(y) => {
             // Its two breakers, green closed, and its board, red while an arc burns on it. Nothing here turns.
             let r = y.reading();

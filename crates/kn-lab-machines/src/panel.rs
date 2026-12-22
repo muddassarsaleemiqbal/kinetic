@@ -17,6 +17,7 @@ mod air;
 mod hoist;
 mod hydraulics;
 mod offroad;
+mod searchlight;
 mod standby;
 mod stations;
 #[cfg(test)]
@@ -290,6 +291,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Splitter(s) => hydraulics::splitter_lines(s),
         Rig::Standby(s) => standby::standby_lines(s),
         Rig::Yard(y) => yard::yard_lines(y),
+        Rig::Searchlight(s) => searchlight::searchlight_lines(s),
         Rig::Backhoe(b) => hydraulics::backhoe_lines(b),
         Rig::Offroad(o) => offroad::lines(o),
         Rig::TailLift(t) => hydraulics::tail_lift_lines(t),
@@ -395,6 +397,10 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Standby(_) => {
             "Tab station  Enter the mains out or back  - = what runs into the pit  U the panel off the UPS  K the set's tank dry"
         }
+        Rig::Searchlight(_) => {
+            "Tab station  - = the jack  Up Down the turntable  N dirt on its rings  U its plug  H a bad road  \
+             Enter another weight  J its limit switches  K ice on its rod  X mend"
+        }
         Rig::Yard(_) => {
             "Tab station  Enter the yard's breaker  O the board's  - = the drive  N drop a spanner  J the relay's setting  \
              H maintenance switch  U the other bank  X new cans"
@@ -423,11 +429,12 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
              G hole its condenser  N part its timing belt  X mend"
         }
         Rig::Air(_) => {
-            "Tab station  Enter start or stop  - = breakers  P do the nut up  J undo it  U the wrench's other hose"
+            "Tab station  Enter start or stop  - = breakers  P do the nut up  J undo it  U the wrench's other hose  \
+             N its air's unit  X drain its bowl  H a frosty night"
         }
         Rig::Splitter(_) => {
             "Tab station  Enter motor  - = the ram back or out  Up Down another log  J stick the unloading valve  \
-             N dust in the tank  U a rag on the strainer  X service it"
+             N dust in the tank  U a rag on the strainer  X service it  H a solenoid valve"
         }
         Rig::Offroad(_) => {
             "Tab station  - = speed  [ ] steer  P four wheels  H low range  J lock the rear  Up Down hill  N ground  U other case  Enter starter"
