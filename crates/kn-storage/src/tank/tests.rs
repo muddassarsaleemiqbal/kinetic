@@ -8,22 +8,28 @@ use core::f64::consts::PI;
 use kn_math::DVec3;
 use kn_units::CubicMeters;
 
-use super::{BAFFLED, BARE, Tank, TankSpec, volume};
+use super::{BAFFLED, BARE, Shape, Tank, TankSpec, volume};
 
 const G: f64 = 9.81;
 const DT: f64 = 1.0 / 240.0;
 
 /// A rail tank wagon's barrel as a box, 14 × 2.6 × 2.6 m (about 95 m³), of diesel, half full, with `baffles`.
 fn wagon(baffles: u16) -> Tank {
-    let spec =
-        TankSpec { size: DVec3::new(14.0, 2.6, 2.6), density: 840.0, baffles, pickup: DVec3::new(0.0, -1.28, 0.0) };
+    let spec = TankSpec {
+        shape: Shape::Box,
+        walls: 0,
+        size: DVec3::new(14.0, 2.6, 2.6),
+        density: 840.0,
+        baffles,
+        pickup: DVec3::new(0.0, -1.28, 0.0),
+    };
     Tank::new(spec, CubicMeters::new(0.5 * 14.0 * 2.6 * 2.6))
 }
 
 /// Brakes the wagon at `a` (m/s²) from rest for `seconds`; the sloshing force along it at every step, N.
 fn brake(tank: &mut Tank, a: f64, seconds: f64) -> Vec<f64> {
     let f = DVec3::new(-a, G, 0.0);
-    (0..(seconds / DT) as usize).map(|_| tank.advance(f, DT)[0].0.x).collect()
+    (0..(seconds / DT) as usize).map(|_| tank.advance(f, DT).push[0].0.x).collect()
 }
 
 /// The closed forms (Abramson, SP-106 ch. 6): `ω² = (π g / L) tanh(π h / L)` and `m₁ = m (8/π³)(L/h) tanh(π h/L)`.
@@ -91,8 +97,14 @@ fn st06_baffles_cut_the_braking_surge() {
 /// after a step held there), starving where it turns negative.
 #[test]
 fn st06_pickup_starves_at_the_exact_depth() {
-    let spec =
-        TankSpec { size: DVec3::new(2.0, 0.5, 0.6), density: 840.0, baffles: 0, pickup: DVec3::new(0.9, -0.23, 0.0) };
+    let spec = TankSpec {
+        shape: Shape::Box,
+        walls: 0,
+        size: DVec3::new(2.0, 0.5, 0.6),
+        density: 840.0,
+        baffles: 0,
+        pickup: DVec3::new(0.9, -0.23, 0.0),
+    };
     let mut tank = Tank::new(spec, CubicMeters::new(0.4 * 2.0 * 0.5 * 0.6));
     let (h, area) = (0.2, 0.4);
     let (mut fed, mut starved) = (false, false);
@@ -108,7 +120,7 @@ fn st06_pickup_starves_at_the_exact_depth() {
         let (n, d) = tank.surface();
         assert!((volume(n, d, spec.size) - 0.24).abs() < 1e-12);
         // Held there, a step changes nothing and the slosh adds no force: the rigid payload carries it all.
-        let push = tank.advance(f, DT);
+        let push = tank.advance(f, DT).push;
         assert!((tank.pickup_depth() - want).abs() < 1e-9);
         assert!(push.iter().all(|(force, _)| force.length() < 1e-9), "{push:?}");
         assert_eq!(tank.starved(), want <= 0.0);
@@ -122,12 +134,75 @@ fn st06_pickup_starves_at_the_exact_depth() {
 /// volume is held.
 #[test]
 fn an_upturned_tank_starves_its_pickup() {
-    let spec =
-        TankSpec { size: DVec3::new(1.0, 0.5, 0.5), density: 840.0, baffles: 0, pickup: DVec3::new(0.0, -0.23, 0.0) };
+    let spec = TankSpec {
+        shape: Shape::Box,
+        walls: 0,
+        size: DVec3::new(1.0, 0.5, 0.5),
+        density: 840.0,
+        baffles: 0,
+        pickup: DVec3::new(0.0, -0.23, 0.0),
+    };
     let mut tank = Tank::new(spec, CubicMeters::new(0.1));
     assert!(!tank.starved());
     tank.advance(DVec3::new(0.0, -G, 0.0), DT);
     let (n, d) = tank.surface();
     assert!(tank.starved() && (volume(n, d, spec.size) - 0.1).abs() < 1e-12, "{n} {d}");
     assert!((tank.pickup_depth() + 0.28).abs() < 1e-9, "{}", tank.pickup_depth());
+}
+
+/// A road tanker's barrel, 8 m of a 2 m cylinder, half full: sideways its liquid swings at `ω² R / g = 1.3557` (Lamb
+/// §259; McIver 1989), `m₁ = m ω² d / g` of it with `d = 4 R / 3π`, pressing through the axis. A plane through the
+/// middle halves it whichever way it leans; one that leans along it holds what its slices do.
+#[test]
+fn a_lying_barrel_swings_as_lamb_has_it() {
+    let size = DVec3::new(8.0, 2.0, 2.0);
+    let spec = TankSpec {
+        shape: Shape::Lying,
+        size,
+        density: 840.0,
+        baffles: 0,
+        walls: 0,
+        pickup: DVec3::new(0.0, -0.98, 0.0),
+    };
+    let mut tank = Tank::new(spec, CubicMeters::new(0.5 * spec.capacity().value()));
+    let mode = tank.mode(1, G);
+    assert!((mode.omega * mode.omega / G - 1.3557).abs() < 0.002, "{mode:?}");
+    let m = 840.0 * tank.liquid().value();
+    let first = tank.advance(DVec3::new(0.0, G, 1.0), 1e-6);
+    let hand = 1.3557 * 4.0 / (3.0 * PI) * m;
+    assert!((first.push[1].0.z - hand).abs() < 0.003 * hand && first.push[1].1.length() < 1e-9, "{first:?} for {hand}");
+    assert!(first.moment.x.abs() < 1e-9);
+    for lean in [DVec3::new(0.0, 0.8, 0.6), DVec3::new(0.1, 0.9, 0.3), DVec3::NEG_Y] {
+        tank.settle(G * lean.normalize());
+        assert!(tank.surface().1.abs() < 1e-9, "{:?}", tank.surface());
+    }
+    // A plane that rises 0.2 along, a third of a radius over the axis at the middle, by slices.
+    let n = DVec3::new(-0.2, 1.0, 0.0).normalize();
+    let slices: f64 = (0..8000)
+        .map(|k| {
+            let x = (f64::from(k) + 0.5) * 1e-3 - 4.0;
+            let up = (0.3 + 0.2 * x).clamp(-1.0, 1.0);
+            let phi = (-up).acos();
+            1e-3 * (phi - phi.sin() * phi.cos())
+        })
+        .sum();
+    let held = spec.volume(n, 0.3 * n.y);
+    assert!((held - slices).abs() < 1e-5 * slices, "{held} for {slices}");
+}
+
+/// On a 5° bank a box's liquid goes `W² tan θ / 12 h` to the low side and half that times `tan θ` up, exactly: its weight's
+/// moment about where it stood level is the whole force at that arm.
+#[test]
+fn a_banked_box_carries_its_liquids_weight_aside() {
+    let size = DVec3::new(4.0, 1.5, 2.0);
+    let spec =
+        TankSpec { shape: Shape::Box, size, density: 1000.0, baffles: 0, walls: 0, pickup: DVec3::new(0.0, -0.7, 0.0) };
+    let mut tank = Tank::new(spec, CubicMeters::new(4.0 * 2.0 * 0.6));
+    let (sin, cos) = 5.0_f64.to_radians().sin_cos();
+    let f = G * DVec3::new(0.0, cos, sin);
+    tank.settle(f);
+    let got = tank.advance(f, DT).moment;
+    let aside = -4.0 * (sin / cos) / (12.0 * 0.6);
+    let hand = DVec3::new(0.0, -0.5 * aside * sin / cos, aside).cross(-4800.0 * f);
+    assert!((got - hand).length() < 1e-9 * hand.length(), "{got} for {hand}");
 }

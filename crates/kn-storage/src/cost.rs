@@ -15,7 +15,7 @@ use crate::cell::Chemistry;
 use crate::lead_acid::cranking_cell;
 use crate::lithium::cell;
 use crate::pack::{Bms, Pack, Thermal};
-use crate::tank::{Tank, TankSpec};
+use crate::tank::{Shape, Tank, TankSpec};
 
 const DT: f64 = 1.0 / 240.0;
 
@@ -64,12 +64,19 @@ fn m5_storage_cost_a_step() {
     let mut crank = Pack::new(spec, 6, cooling(273.15 - 18.0));
     let lead = time(2400, &mut |_| crank.advance(Amps::new(black_box(300.0)), Seconds::new(DT)).value());
     let mut wagon = Tank::new(
-        TankSpec { size: DVec3::new(14.0, 2.6, 2.6), density: 840.0, baffles: 3, pickup: DVec3::new(6.5, -1.25, 0.0) },
+        TankSpec {
+            shape: Shape::Box,
+            walls: 0,
+            size: DVec3::new(14.0, 2.6, 2.6),
+            density: 840.0,
+            baffles: 3,
+            pickup: DVec3::new(6.5, -1.25, 0.0),
+        },
         CubicMeters::new(0.5 * 14.0 * 2.6 * 2.6),
     );
     let tank = time(2400, &mut |i| {
         let f = DVec3::new(-1.5 * f64::from(i % 2), 9.81, 0.0);
-        wagon.advance(black_box(f), DT)[0].0.x + wagon.pickup_depth()
+        wagon.advance(black_box(f), DT).push[0].0.x + wagon.pickup_depth()
     });
     // Where a pack's cell goes: its electrochemistry alone, and its three runaway reactions alone.
     let nmc = cell(Chemistry::Nmc, 60.0);

@@ -4,7 +4,7 @@
 //! brake is a force that decelerates the laden wagon at a set rate until it stops, and a stopped wagon is held.
 
 use kn_math::DVec3;
-use kn_storage::tank::{Tank, TankSpec};
+use kn_storage::tank::{Shape, Tank, TankSpec};
 use kn_units::CubicMeters;
 
 const G: f64 = 9.81;
@@ -29,8 +29,14 @@ impl Wagon {
     /// `speed` (m/s) whose brake goes on at `brake_at` (s) to decelerate it at `braking` (m/s²).
     #[must_use]
     pub fn new(baffles: u16, speed: f64, brake_at: f64, braking: f64) -> Self {
-        let spec =
-            TankSpec { size: DVec3::new(14.0, 2.6, 2.6), density: 840.0, baffles, pickup: DVec3::new(0.0, -1.28, 0.0) };
+        let spec = TankSpec {
+            shape: Shape::Box,
+            walls: 0,
+            size: DVec3::new(14.0, 2.6, 2.6),
+            density: 840.0,
+            baffles,
+            pickup: DVec3::new(0.0, -1.28, 0.0),
+        };
         let mut tank = Tank::new(spec, CubicMeters::new(0.5 * 14.0 * 2.6 * 2.6));
         tank.settle(DVec3::new(0.0, G, 0.0));
         Self { tank, speed, distance: 0.0, push: 0.0, brake_at, braking }
@@ -46,7 +52,7 @@ impl Wagon {
         let a = if self.speed > 0.0 { (force + self.push) / mass } else { 0.0 };
         self.speed = (self.speed + a * dt).max(0.0);
         self.distance += self.speed * dt;
-        let [along, _] = self.tank.advance(DVec3::new(a, G, 0.0), dt);
+        let [along, _] = self.tank.advance(DVec3::new(a, G, 0.0), dt).push;
         self.push = along.0.x;
         self.push
     }

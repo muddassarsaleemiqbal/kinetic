@@ -24525,3 +24525,19 @@ much at 3 %; past the tips it passes nothing. `Guides::teeth` gives the most to 
 - **No friction on the flanks**, on the safe side: with it a tooth holds more.
 - A chain set as its maker asks does not skip even worn out; it takes a slack one too, as `tracks.md` has it under a heavy push.
 - **Not built:** the knock of each skipped tooth, and the sprocket's own wear.
+## 684. Lying barrels, and the weight of what sloshes (`kn-storage` `tank/lying.rs`, `kn-couple-machines` `carried_tank.rs`; `machines-storage.md` §5) (2026-12-22)
+
+Only box tanks were built (§189), and a tank's modes pushed on it without their liquid's weight going with them: a banked half-full tanker
+stood as if its load were frozen level. Both are mended.
+
+- **`Tank::advance` returns `Slosh`**: the modes' pushes, and the moment of the whole force at the place each mode has carried the liquid's
+  centre to, `m₁ q / m` aside and half that times its tilt up. In a box at rest on a bank that is the exact centroid.
+- **A lying cylinder** (`Shape::Lying`) is a pendulum sideways: a round wall presses only through its axis. Its payload rides on the axis and
+  turns nothing about it. `ω² R / g` is a fit within 0.12 % to values worked from the potential flow here (Ritz, twenty harmonic
+  polynomials), which give Lamb's and McIver's 1.3557 half full. `m₁ = m ω² d / g`, `d` the liquid's centre's depth, so all higher modes'
+  share is in the first and a barrel at rest on a bank is exact.
+- **Lengthwise baffles** (`walls`) part a box as the transverse ones do.
+- **`CarriedTank`** puts a tank on any body.
+
+Tested: a 6 t chassis with 10.6 t in a half-full 2 m barrel tips past 34.5°, by hand and in the world; the same load made fast stands to 40.1°.
+Not built: elliptical barrels, and the liquid's own share of a pitching barrel's sideways momentum.

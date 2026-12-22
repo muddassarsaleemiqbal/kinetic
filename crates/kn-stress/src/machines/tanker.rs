@@ -21,7 +21,7 @@ use kn_physics::{BodyId, Settings, World};
 use kn_rail::creep::{Adhesion, Railhead};
 use kn_rail::table::ContactTable;
 use kn_rail_network::{Edge, EdgeId, Network};
-use kn_storage::tank::{Tank, TankSpec};
+use kn_storage::tank::{Shape, Tank, TankSpec};
 use kn_units::{CubicMeters, Meters, Radians};
 
 use crate::save::part;
@@ -43,8 +43,14 @@ const G: f64 = 9.81;
 
 /// ST-06's barrel: 14 × 2.6 × 2.6 m of diesel, half full, with `baffles`.
 fn barrel(baffles: u16) -> Tank {
-    let spec =
-        TankSpec { size: DVec3::new(14.0, 2.6, 2.6), density: 840.0, baffles, pickup: DVec3::new(0.0, -1.28, 0.0) };
+    let spec = TankSpec {
+        shape: Shape::Box,
+        walls: 0,
+        size: DVec3::new(14.0, 2.6, 2.6),
+        density: 840.0,
+        baffles,
+        pickup: DVec3::new(0.0, -1.28, 0.0),
+    };
     let mut tank = Tank::new(spec, CubicMeters::new(0.5 * 14.0 * 2.6 * 2.6));
     tank.settle(DVec3::new(0.0, G, 0.0));
     tank
@@ -243,7 +249,7 @@ impl Siding {
             w.velocity = velocity;
             w.acceleration = acceleration.x;
             let felt = pose.rotation.inverse() * (acceleration + DVec3::new(0.0, G, 0.0));
-            let [along, _] = w.tank.advance(felt, self.dt);
+            let [along, _] = w.tank.advance(felt, self.dt).push;
             w.push = along;
             if w.stopped.is_none() && w.braked.is_some() && velocity.x <= 0.0 {
                 w.stopped = Some(self.time);

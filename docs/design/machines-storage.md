@@ -216,6 +216,8 @@ ch. 6; Dodge 2000 ch. 3; Ibrahim 2005):
    Placing `N_baf` transverse baffle planes cuts effective span `L_b,x = L_x / (N_baf + 1)`, raising `ω_s,x`, shrinking
    slosh amplitude, and boosting damping ratio `ζ_baffle` from `~0.015` (unbaffled steel barrel — violent braking
    surge!) to `~0.18–0.35` (perforated baffles per ADR/RID 6.8).
+   *As built* (`decisions.md` §684): a lying cylinder's sideways mode is worked from the potential flow (`Shape::Lying`), and the
+   liquid's weight goes with each mode.
 2. **2-DOF damped oscillator per tank (integrated analytically / semi-implicitly at 240 Hz):**
    For each axis `α ∈ {x, z}` with displacement `q_α` (bounded to tank half-span `±q_max` with soft wall impact
    damping when hitting bulkheads):

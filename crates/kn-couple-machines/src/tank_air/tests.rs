@@ -1,13 +1,15 @@
 //! A tank's breath and the water it leaves, by hand.
 
 use super::*;
-use kn_storage::tank::TankSpec;
+use kn_math::DVec3;
+use kn_storage::tank::{Shape, TankSpec};
 
 const DAY: u32 = 24;
 
 fn tank(litres: f64) -> Tank {
     let pickup = DVec3::new(0.0, -0.24, 0.0);
-    let spec = TankSpec { size: DVec3::new(0.8, 0.5, 0.5), density: 835.0, baffles: 1, pickup };
+    let spec =
+        TankSpec { shape: Shape::Box, walls: 0, size: DVec3::new(0.8, 0.5, 0.5), density: 835.0, baffles: 1, pickup };
     Tank::new(spec, CubicMeters::new(1e-3 * litres))
 }
 

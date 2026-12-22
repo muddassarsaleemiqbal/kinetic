@@ -10,9 +10,9 @@
 //!
 //! The fuel's own vapour is left out: diesel has next to none. A petrol tank's needs its own law.
 
-use kn_math::{DVec3, det};
+use kn_math::det;
 use kn_net_fluid::{Moisture, mixing_ratio, saturation};
-use kn_storage::tank::{Tank, level};
+use kn_storage::tank::Tank;
 use kn_units::{CubicMeters, Kelvin, Kilograms, Pascals, Seconds};
 
 /// The vacuum at which its cap lets air in and the pressure at which it lets it out, Pa (estimates: of the order caps are
@@ -107,7 +107,7 @@ impl TankAir {
     pub fn drawn(&self, tank: &Tank) -> bool {
         let (normal, _) = tank.surface();
         let spec = tank.spec();
-        self.water > 0.0 && level(normal, self.water, spec.size) > normal.dot(spec.pickup)
+        self.water > 0.0 && spec.level(normal, self.water) > normal.dot(spec.pickup)
     }
 
     /// One step of `dt` over what `tank` holds, the air in it at `inside`.
@@ -141,8 +141,7 @@ impl TankAir {
 
 /// The room over what `tank` holds, m³, never quite none.
 fn space(tank: &Tank) -> f64 {
-    let DVec3 { x, y, z } = tank.spec().size;
-    let whole = x * y * z;
+    let whole = tank.spec().capacity().value();
     (whole - tank.liquid().value()).max(1e-3 * whole)
 }
 

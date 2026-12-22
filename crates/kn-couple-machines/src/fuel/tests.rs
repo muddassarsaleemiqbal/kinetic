@@ -5,7 +5,7 @@ use core::f64::consts::PI;
 use kn_math::DVec3;
 use kn_net_core::Settings;
 use kn_net_fluid::DIESEL;
-use kn_storage::tank::{Tank, TankSpec};
+use kn_storage::tank::{Shape, Tank, TankSpec};
 
 use super::*;
 use crate::tank_air::{Outside, TankAir};
@@ -133,8 +133,14 @@ fn a_dry_tank_leaves_air_that_has_to_be_bled() {
 /// line's volume and stands. Its tank gives exactly what the system took.
 #[test]
 fn a_low_tank_on_a_slope_stops_the_engine() {
-    let spec =
-        TankSpec { size: DVec3::new(0.9, 0.5, 0.5), density: 835.0, baffles: 1, pickup: DVec3::new(0.0, -0.24, 0.2) };
+    let spec = TankSpec {
+        shape: Shape::Box,
+        walls: 0,
+        size: DVec3::new(0.9, 0.5, 0.5),
+        density: 835.0,
+        baffles: 1,
+        pickup: DVec3::new(0.0, -0.24, 0.2),
+    };
     let mut tank = Tank::new(spec, CubicMeters::new(0.020));
     let mut b = Bench::new(true);
     let mut run = |tilt: f64, seconds: u32, b: &mut Bench| {
@@ -176,7 +182,8 @@ fn port_injectors_live_on_the_pump() {
 #[test]
 fn a_blocked_cap_starves_the_engine() {
     let size = DVec3::new(0.8, 0.5, 0.5);
-    let spec = TankSpec { size, density: 835.0, baffles: 1, pickup: DVec3::new(0.0, -0.24, 0.0) };
+    let spec =
+        TankSpec { shape: Shape::Box, walls: 0, size, density: 835.0, baffles: 1, pickup: DVec3::new(0.0, -0.24, 0.0) };
     let warm = Kelvin::from_celsius(20.0).unwrap();
     let outside = Outside { pressure: Pascals::new(101_325.0), temperature: warm, humidity: 0.6 };
     let run = |blocked: bool| {

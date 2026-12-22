@@ -4,6 +4,7 @@
 //! - [`EngineBlock`]: an engine's block on its mounts, shaken and rocked by its pistons (plan 1.18).
 //! - [`intake`]: the air an engine breathes, sampled from `kn-atmo` at its intake's mouth, with the ram it meets.
 //! - [`carburettor`]: the ice that petrol's chill grows round a throttle from the air's moisture, and how it chokes it.
+//! - [`CarriedTank`]: a tank on a body, its liquid carried and sloshing.
 //! - [`grid`]: a pack and a synchronous machine on a network by the Norton handoff, the machine's sensitivity to its own
 //!   EMF from the network's factorisation.
 //! - [`flow`]: each machine's power balance for the flow view, from the terms its own model computes.
@@ -25,6 +26,7 @@
 
 mod block;
 pub mod carburettor;
+mod carried_tank;
 mod clutch;
 pub mod cooling;
 mod drivetrain_link;
@@ -42,6 +44,7 @@ pub mod tank_air;
 
 pub use block::EngineBlock;
 pub use carburettor::Carburettor;
+pub use carried_tank::CarriedTank;
 pub use clutch::{ClutchState, DryClutch, DryClutchSpec};
 pub use cooling::{Cooling, CoolingFaults, CoolingInputs, CoolingSpec};
 pub use drivetrain_link::DrivelineLink;

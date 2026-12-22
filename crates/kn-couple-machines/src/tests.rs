@@ -19,4 +19,5 @@ pub(crate) mod rig;
 mod shaft;
 mod shift;
 mod synchro;
+mod tanker;
 mod winch;

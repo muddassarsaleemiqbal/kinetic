@@ -16,7 +16,7 @@ use kn_engine::governor::Governor;
 use kn_math::DVec3;
 use kn_net::fluid::{DIESEL, HYDRAULIC_OIL};
 use kn_net::{Network, Settings};
-use kn_storage::tank::{Tank, TankSpec};
+use kn_storage::tank::{Shape, Tank, TankSpec};
 use kn_units::{
     CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Kelvin, Kilograms, KilogramsPerCubicMeter,
     KilogramsPerSecond, Meters, Pascals, RadiansPerSecond, Seconds, SquareMeters, SquareMetersPerSecond, Watts,
@@ -177,6 +177,8 @@ impl TroubledEngine {
         let grade = (SquareMetersPerSecond::new(110e-6), SquareMetersPerSecond::new(14.8e-6));
         let service = Service::new(0.17, Kilograms::new(OIL.0 * oil.sump.2.value()), grade);
         let box_tank = TankSpec {
+            shape: Shape::Box,
+            walls: 0,
             size: DVec3::new(0.9, 0.5, 0.5),
             density: DIESEL.density.value(),
             baffles: 1,
