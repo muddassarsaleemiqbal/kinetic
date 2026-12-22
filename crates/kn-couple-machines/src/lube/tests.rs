@@ -64,3 +64,21 @@ fn an_oil_circuit_gives_the_pump_law_and_falls_with_a_filter_or_a_cut() {
     let (cut, left) = run(rpm(1500.0), 1.0, 0.0, 20e-6);
     assert!(cut < 0.5 * warm && left < 0.006 - 0.1e-3, "cut {cut} Pa, sump {left} m³");
 }
+
+/// An engine that burns its oil keeps its pressure until its pick-up comes out of what is left, and then has none.
+#[test]
+fn a_sump_burnt_empty_gives_no_pressure() {
+    let mut net = Network::<f64>::new(Settings::default());
+    let lube = Lubrication::lay(&mut net, &pump(), &spec(), HYDRAULIC_OIL);
+    let omega = 1500.0 * core::f64::consts::PI / 30.0;
+    let mut second = |lost: f64| {
+        lube.lose(&mut net, CubicMeters::new(lost));
+        for _ in 0..240 {
+            lube.drive(&mut net, (omega, 0.0), 1.0);
+            net.step(Seconds::new(1.0 / 240.0)).unwrap();
+        }
+        lube.pressure(&net)
+    };
+    let (full, low, empty) = (second(0.0), second(5.0e-3), second(1.0e-3));
+    assert!((low / full - 1.0).abs() < 5e-3 && empty < 0.05 * full, "{full} {low} {empty}");
+}

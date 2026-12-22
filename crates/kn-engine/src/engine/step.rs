@@ -4,9 +4,11 @@ use core::f64::consts::PI;
 
 use kn_math::det;
 
+use super::condition::{Condition, closing, grip};
 use super::cylinder::{Cylinder, Event};
 use super::io::{Books, Inputs, Outputs};
 use super::spec::EngineSpec;
+use super::turbo::{Shaft, Working};
 use crate::air::{AirInputs, AirState};
 use crate::combustion::{Burn, Surroundings, Table};
 use crate::crank::{Balance, ToothSensor};
@@ -21,6 +23,10 @@ use crate::spec::{SpecError, cylinders};
 const DECIDE: f64 = 45.0 * PI / 180.0;
 /// The earliest injection the ECU commands, rad before TDC (inside the fuel decision at 45°).
 pub(super) const EARLIEST: f64 = 40.0 * PI / 180.0;
+/// The friction of pistons fast in their bores, as a mean effective pressure, Pa (as a seized crank's, `friction::bearings`).
+const GRIPPED: f64 = 40e5;
+/// The share of its charge an engine still gets past the shut flap in its intake (estimate).
+const SHUT: f64 = 0.03;
 /// Below this speed friction is a stiff ramp through zero, rad/s; the hold covers rest.
 const STICK: f64 = 2.0;
 /// Below this crank speed the bearings count as filmed while the oil is supplied, rad/s (about 500 rpm).
@@ -42,6 +48,8 @@ pub struct Engine {
     pub table: Table,
     /// The air path's state.
     pub air: AirState,
+    /// The turbocharger's bearings and seals, if it has one.
+    pub shaft: Shaft,
     cylinders: Vec<Cylinder>,
     /// The pistons' inertia and the block's balance.
     pub balance: Balance,
@@ -65,6 +73,8 @@ pub struct Engine {
     pub lambda: f64,
     /// The last cycle's fuel, kg per cylinder.
     pub last_fuel: f64,
+    /// The fuel the last cycle's decision asked for, kg per cylinder.
+    pub(super) asked: f64,
     /// The cycles' mean peak pressure, Pa.
     pub p_max: f64,
     /// Mean-value exhaust temperature, K.
@@ -72,6 +82,10 @@ pub struct Engine {
     pub(super) t_cycle: f64,
     /// What this step's finished cycles made, kg (in `Emissions`' fields).
     pub(super) made: Emissions,
+    /// How hard the pistons grip their bores, the mean of the cylinders', 0 to 1.
+    pub grip: f64,
+    /// The gas this step's finished cycles lost past the rings and through the gasket, kg.
+    pub(super) leaked: [f64; 2],
     /// Smoke, smoothed.
     smoke: Emissions,
     fuel_rate: f64,
@@ -98,6 +112,7 @@ impl Engine {
             governor: spec.governor,
             sensor: ToothSensor::new(table.period / n, theta),
             air: AirState::ambient(p, t),
+            shaft: Shaft::default(),
             cylinders: Vec::with_capacity(g.cylinders),
             balance,
             rack: 0.0,
@@ -108,10 +123,13 @@ impl Engine {
             retard: 0.0,
             lambda: 100.0,
             last_fuel: 0.0,
+            asked: 0.0,
             p_max: p,
             t_exhaust: t,
             t_cycle: t,
             made: Emissions::default(),
+            grip: 0.0,
+            leaked: [0.0; 2],
             smoke: Emissions::default(),
             fuel_rate: 0.0,
             time: 0.0,
@@ -121,7 +139,7 @@ impl Engine {
             table,
             spec,
         };
-        let env = engine.surroundings(0.0, t_block, p);
+        let env = engine.surroundings(0.0, (t_block, &Condition::default()), p);
         for c in &layout {
             let start = c.fire + engine.table.ivc();
             let shift = ((theta - start) / engine.table.period).floor();
@@ -134,15 +152,16 @@ impl Engine {
         Ok(engine)
     }
 
-    /// What a cylinder works in at `omega` with its walls at `wall`.
-    pub(super) fn surroundings(&self, omega: f64, wall: f64, p_crankcase: f64) -> Surroundings {
+    /// What a cylinder works in at `omega` with its walls at `wall` K and in its `condition`.
+    pub(super) fn surroundings(&self, omega: f64, c: (f64, &Condition), p_crankcase: f64) -> Surroundings {
         let g = &self.spec.geometry;
+        let (wall, condition) = c;
         Surroundings {
             omega,
             piston_speed: g.stroke * omega.abs() / PI,
             wall,
             crankcase: p_crankcase,
-            leak: self.spec.leak * g.bore,
+            leak: condition.leak(self.spec.leak * g.bore),
             woschni: 3.26 * det::pow(g.bore, -0.2),
             swept: g.swept(),
         }
@@ -182,10 +201,14 @@ impl Engine {
         };
         let lag = if self.spec.fuel.is_diesel() { self.spec.injection.lag } else { 0.0 };
         self.rack += (command - self.rack) * dt / (lag + dt);
-        let mu = self.viscosity(i.t_oil);
+        let mu = self.viscosity(i.t_oil) * i.oil_age.max(0.0);
+        let oil_pressure = i.oil_pressure.unwrap_or_else(|| self.spec.pump.pressure(w.abs(), mu, i.oil_supply));
+        let oil_lost = self.step_shaft(i, oil_pressure);
+        let i = &Inputs { oil_mist: i.oil_mist + 0.5 * oil_lost, ..*i };
         self.step_air(i, mu);
         let ahead = theta + 1.5 * w.max(0.0) * dt + 1e-9;
         self.made = Emissions::default();
+        self.leaked = [0.0; 2];
         let knock = self.events(i, ahead);
         // The angle average over the step's predicted span (a small centred span at rest).
         let span = w * dt;
@@ -193,7 +216,6 @@ impl Engine {
         let (gas, stale) = self.gas(a, b, i.p_ambient, if w.abs() < REST { dt } else { 0.0 });
         self.books.wall += stale * span.abs();
         let inertia = self.balance.torque(a, b, w);
-        let oil_pressure = i.oil_pressure.unwrap_or_else(|| self.spec.pump.pressure(w.abs(), mu, i.oil_supply));
         // Below a fast idle the shells run on the films the last run left and the cranking squeeze: they are starved
         // only when the oil itself is cut, not because the pump turns too slowly to make its pressure.
         let film = if i.oil_supply > 0.0 && w.abs() < FILMED { oil_pressure.max(STARVED) } else { oil_pressure };
@@ -201,6 +223,7 @@ impl Engine {
         let friction = fric(self, w);
         let damping = ((fric(self, w + 0.1) - fric(self, w - 0.1)) / 0.2).max(0.0);
         let hold = self.friction_magnitude(0.0, mu, film);
+        let gone = self.leaked.map(|kg| kg / dt.max(1e-9));
         let (q_coolant, q_oil) = self.step_heat(i, friction * w, film);
         self.books.shaft += gas * span;
         self.books.friction += friction * span;
@@ -209,6 +232,7 @@ impl Engine {
         self.t_exhaust += (self.t_cycle - self.t_exhaust) * ex;
         let rate = self.spec.geometry.count() * self.last_fuel * w.max(0.0) / self.table.period;
         self.fuel_rate += (rate - self.fuel_rate) * ex;
+        self.made.blue += 0.5 * oil_lost * dt;
         let emissions = self.emissions(dt, ex);
         Outputs {
             torque: gas + inertia - friction + damping * w,
@@ -224,6 +248,10 @@ impl Engine {
             oil_pressure,
             reaction: self.balance.reaction(a, b, w, gas),
             knock,
+            gas_to_coolant: gone[1],
+            blowby: gone[0],
+            fuel_asked: self.spec.geometry.count() * self.asked * w.max(0.0) / self.table.period,
+            oil_lost,
             emissions,
         }
     }
@@ -278,7 +306,8 @@ impl Engine {
         let g = &self.spec.geometry;
         let sp = g.stroke * omega.abs() / PI;
         let fmep = self.spec.friction.fmep(self.p_max, sp, mu) * Bearings::multiplier(oil_pressure)
-            + self.bearings.seize_fmep();
+            + self.bearings.seize_fmep()
+            + GRIPPED * self.grip;
         fmep * g.swept() * g.count() / self.table.period
     }
 
@@ -302,7 +331,7 @@ impl Engine {
             p_ambient: i.p_ambient,
             t_ambient: i.t_ambient,
             omega: i.omega,
-            breathing: self.breathing(),
+            breathing: self.breathing() * if i.shut { SHUT } else { 1.0 },
             exhaust_flow: self.air.flow_cylinders.max(0.0) + self.fuel_rate,
             t_exhaust: self.t_exhaust,
             p_after: i.p_ambient + i.back_pressure,
@@ -312,9 +341,27 @@ impl Engine {
             egr: i.egr,
             t_coolant: i.t_coolant,
             t_sink: i.t_ambient,
-            bearing: det::pow(mu.max(1e-3), 0.3),
+            filter: i.filter,
+            bearing: det::pow(mu.max(1e-3), 0.3) * self.shaft.drag(),
         };
         path.step(&mut self.air, &inputs, i.dt);
+        if !self.shaft.turns() {
+            self.air.omega_tc = 0.0;
+        }
+    }
+
+    /// The turbocharger's shaft over the step, at `oil_pressure` in the gallery: the oil it loses, kg/s.
+    fn step_shaft(&mut self, i: &Inputs, oil_pressure: f64) -> f64 {
+        let Some(turbo) = self.spec.air.turbo else { return 0.0 };
+        let diameter = turbo.compressor.diameter;
+        let working = Working {
+            wheel: (self.air.omega_tc, diameter),
+            oil: (oil_pressure, i.t_oil),
+            gas: (self.t_exhaust, i.t_ambient),
+            turning: i.omega.abs() > REST,
+        };
+        self.shaft.wear(&working, i.dt);
+        self.shaft.seeps(oil_pressure, diameter)
     }
 
     /// Works every cylinder's events due before `ahead`; true if a finished cycle knocked.
@@ -326,10 +373,12 @@ impl Engine {
             for _ in 0..4 {
                 match c.due(&self.table, ahead, self.decide_angle) {
                     Some(Event::Trap) => {
-                        let env = self.surroundings(i.omega, c.wall, i.p_ambient);
+                        let env = self.surroundings(i.omega, (c.wall, &c.condition), i.p_ambient);
                         let mass = self.breathing() * self.table.period / self.spec.geometry.count()
                             * self.air.p_intake
-                            / self.air.t_intake;
+                            / self.air.t_intake
+                            * closing(i.omega, self.spec.float_speed())
+                            * if i.shut { SHUT } else { 1.0 };
                         // The charge fills the IVC volume at the manifold's pressure: what η_v takes from the
                         // manifold's density is the residual gas's and the ports' heating, so it sets the temperature.
                         let v = self.table.volume.first().copied().unwrap_or(0.0);
@@ -349,6 +398,22 @@ impl Engine {
         knock
     }
 
+    /// The state cylinder `k` is in, by the layout's numbering; `None` past the last.
+    #[must_use]
+    pub fn condition(&self, k: usize) -> Option<&Condition> {
+        self.cylinders.get(k).map(|c| &c.condition)
+    }
+
+    /// The same to change: a fault put in, or mended.
+    pub fn condition_mut(&mut self, k: usize) -> Option<&mut Condition> {
+        self.cylinders.get_mut(k).map(|c| &mut c.condition)
+    }
+
+    /// The cylinders' gas-side walls, K.
+    pub fn walls(&self) -> impl Iterator<Item = f64> {
+        self.cylinders.iter().map(|c| c.wall)
+    }
+
     /// One cylinder's wall heat capacity, J/K.
     pub(super) fn wall_capacity(&self) -> f64 {
         let g = &self.spec.geometry;
@@ -361,12 +426,16 @@ impl Engine {
         let litres = 1e3 * self.spec.geometry.swept();
         let (gc, go, cap) = (th.coolant * litres, th.oil * litres, self.wall_capacity());
         let (mut qc, mut qo) = (0.0, 0.0);
+        let (limit, mut tight) = (self.spec.hottest_wall(), 0.0);
         for c in &mut self.cylinders {
             let t = (cap * c.wall + i.dt * (gc * i.t_coolant + go * i.t_oil)) / (cap + i.dt * (gc + go));
             c.wall = t;
+            tight += grip(t, i.t_coolant);
+            c.condition.heated((t, i.t_coolant), limit, i.dt);
             qc += gc * (t - i.t_coolant);
             qo += go * (t - i.t_oil);
         }
+        self.grip = tight / self.spec.geometry.count();
         let p = p_fric.max(0.0);
         let share = Bearings::share(oil_pressure);
         let litres_engine = litres * self.spec.geometry.count();

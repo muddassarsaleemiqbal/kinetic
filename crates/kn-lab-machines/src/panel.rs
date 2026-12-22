@@ -202,6 +202,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
     match &lab.rig {
         Rig::Cold(c) => cold_lines(c),
         Rig::Mounted(m) => stations::mounted_lines(m),
+        Rig::Troubled(e) => stations::troubled_lines(e, lab.trouble, lab.hurry()),
         Rig::Farm(f) => farm_lines(f, lab.sharing),
         Rig::Motor(m) => stations::motor_lines(m),
         Rig::Workshop(w) => stations::workshop_lines(w),
@@ -302,6 +303,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     let keys = match &lab.rig {
         Rig::Cold(_) => "Tab station  [ ] temperature  B batteries  C charge  G glow",
+        Rig::Troubled(_) => {
+            "Tab station  Enter key  - = brake  Up Down trouble  J make it happen  F intake flap  T faster"
+        }
         Rig::Mounted(_) => "Tab station  Enter key  T throttle  - = load  [ ] mounts  Up Down engine",
         Rig::Farm(_) => "- = load  Enter synchronise  F force it on  K its fuel  X its field  O open  H sharing",
         Rig::Motor(_) => "Tab station  Enter start  P lose a phase  J jam  K no overload relay",

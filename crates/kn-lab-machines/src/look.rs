@@ -13,6 +13,7 @@ use kn_stress::machines::mounted::MountedEngine;
 use kn_stress::machines::scenes::MachineScene;
 use kn_stress::machines::split::SPUN;
 use kn_stress::machines::starter::{Insulation, Run};
+use kn_stress::machines::trouble::TroubledEngine;
 
 use crate::palette::{self, Tone};
 use crate::sim::{Lab, Rig};
@@ -39,6 +40,7 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
     match &lab.rig {
         Rig::Cold(c) => out.push(cold_dial(c)),
         Rig::Mounted(m) => out.push(mounted_dial(m)),
+        Rig::Troubled(e) => out.push(troubled_dial(e)),
         Rig::Farm(f) => {
             for (k, s) in f.sets().iter().enumerate() {
                 let r = s.reading();
@@ -180,6 +182,22 @@ fn mounted_dial(m: &MountedEngine) -> Dial {
         (true, _) => Tone::Busy,
         (false, true) => Tone::Good,
         (false, false) => Tone::Plain,
+    };
+    Dial { rpm: r.rpm, tone }
+}
+
+/// The troubled engine's dial: harmed, starting or stopped, running.
+fn troubled_dial(e: &TroubledEngine) -> Dial {
+    let r = e.reading();
+    let [gasket, grip, rings] = r.harm;
+    let tone = if gasket > 0.0 || grip > 0.0 || rings > 2.0 || (r.key && r.oil.0 < 0.5 && !r.cranking) {
+        Tone::Bad
+    } else if r.cranking || (r.rpm > 5.0 && !r.key) {
+        Tone::Busy
+    } else if r.key {
+        Tone::Good
+    } else {
+        Tone::Plain
     };
     Dial { rpm: r.rpm, tone }
 }

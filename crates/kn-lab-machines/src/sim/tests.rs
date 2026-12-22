@@ -6,6 +6,7 @@ use kn_stress::machines::farm::Sharing;
 use kn_stress::machines::mounted::Build;
 use kn_stress::machines::scenes::MachineKind;
 use kn_stress::machines::starter::Run;
+use kn_stress::machines::trouble::Trouble;
 
 use super::stations::{HELD, MOTOR_STATIONS};
 use super::{Act, Lab, Rig};
@@ -47,6 +48,19 @@ fn bench_ones_engine_stands_on_its_mounts() {
     assert!(lab.act(Act::Warmer) && lab.act(Act::Warmer) && !lab.act(Act::Warmer));
     assert!(lab.act(Act::ShiftDown));
     assert_eq!(lab.mounted, Build::Six);
+    // The third is the engine with its circuits: started, its belt off, run faster than time.
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    for act in [Act::Start, Act::LoadUp, Act::Jam, Act::ShiftDown, Act::Throttle, Act::Barrier, Act::Barrier] {
+        assert!(!lab.act(act));
+    }
+    assert_eq!(lab.trouble, Trouble::None);
+    for _ in 0..60 {
+        lab.frame();
+    }
+    let Rig::Troubled(e) = &lab.rig else { panic!("the third station is the engine with its troubles") };
+    let r = e.reading();
+    assert!((r.time - 8.0).abs() < 1e-6 && r.rpm > 1_000.0 && e.trouble() == Trouble::Belt, "{r:?}");
     assert!(lab.act(Act::NextStation));
     lab.build();
     assert!(matches!(lab.rig, Rig::Cold(_)));

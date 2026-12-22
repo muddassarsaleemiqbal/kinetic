@@ -17,6 +17,7 @@ use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
 use kn_stress::machines::split::SplitAxle;
 use kn_stress::machines::starter::MotorStart;
 use kn_stress::machines::tractor::Tractor;
+use kn_stress::machines::trouble::{Trouble, TroubledEngine};
 use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::Workshop;
@@ -69,13 +70,13 @@ pub(crate) enum Act {
     /// A group step up or down under load (bench 4).
     ShiftUp,
     ShiftDown,
-    /// Open the hand throttle or shut it (bench 1's mounted engine).
+    /// Open the hand throttle or shut it (bench 1's mounted engine), or run the troubled engine faster than time.
     Throttle,
     /// The next station (benches 1, 3, 4 and 5).
     NextStation,
     /// Turn the mounted engine's key (bench 1); start the motor (bench 3); engage or brake the PTO (bench 4); the cell lab's next duty, the rig's crank (bench 5).
     Start,
-    /// Jam the motor's shaft (bench 3) or the baler's rotor (bench 4), or free it.
+    /// Make the picked trouble happen (bench 1); jam the motor's shaft (bench 3) or the baler's rotor (bench 4), or free it.
     Jam,
     /// Lose a phase (bench 3).
     LosePhase,
@@ -107,6 +108,8 @@ pub(crate) enum Rig {
     Cold(Box<ColdStart>),
     /// Bench 1's engine on its mounts.
     Mounted(Box<MountedEngine>),
+    /// Bench 1's engine with its circuits and what goes wrong with them.
+    Troubled(Box<TroubledEngine>),
     /// Bench 2.
     Farm(Box<Farm>),
     /// Bench 3's motor starts.
@@ -146,6 +149,9 @@ pub(crate) struct Lab {
     pub(crate) engine_station: usize,
     pub(crate) mounted: Build,
     pub(crate) mounts: usize,
+    /// The trouble picked for bench 1's third station, and whether that runs faster than time.
+    pub(crate) trouble: Trouble,
+    pub(crate) hurried: bool,
     pub(crate) sharing: Sharing,
     /// Bench 2's load, tenths of a set's rating; bench 4's, tenths of the plough's.
     pub(crate) farm_load: u8,
@@ -196,6 +202,8 @@ impl Lab {
             engine_station: 0,
             mounted: Build::FourBare,
             mounts: 1,
+            trouble: Trouble::Belt,
+            hurried: false,
             sharing: Sharing::Droop,
             farm_load: 0,
             dyno_load: 10,
@@ -223,6 +231,7 @@ impl Lab {
     pub(crate) fn build(&mut self) {
         self.rig = match self.bench {
             1 if self.engine_station == 1 => stations::build_mounted(self.mounted, self.mounts),
+            1 if self.engine_station == 2 => TroubledEngine::new().map(|e| Rig::Troubled(Box::new(e))),
             1 => ColdStart::new(self.cold).map(|c| Rig::Cold(Box::new(c))),
             2 => Farm::pair().map(|mut f| {
                 f.set_sharing(self.sharing);
@@ -308,7 +317,7 @@ impl Lab {
     /// One frame's four steps, timed, the flywheels turned.
     pub(crate) fn frame(&mut self) {
         let start = Instant::now();
-        let warp = self.warp();
+        let warp = if matches!(self.rig, Rig::Troubled(_)) { self.hurry() } else { self.warp() };
         let split = match &mut self.rig {
             Rig::Cold(c) => {
                 for _ in 0..STEPS {

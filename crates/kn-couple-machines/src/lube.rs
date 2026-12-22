@@ -22,6 +22,9 @@ const EFFICIENCY: f64 = 0.85;
 /// The fastest crank speed the relief is sized to pass the whole delivery at, rad/s (about 6,700 rpm).
 const FASTEST: f64 = 700.0;
 
+/// The sump's fill below which its pick-up's mouth comes out of the oil (estimate).
+const MOUTH: f64 = 0.1;
+
 /// How an engine's lubrication circuit is built.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LubeSpec {
@@ -73,8 +76,10 @@ impl Lubrication {
     /// Drives the pump at the crank's speed `omega` (rad/s) and angle `angle`, and sets the oil's viscosity over its
     /// warm value (`kn_engine::engine::Engine::viscosity`), for the coming step.
     pub fn drive(&self, net: &mut Network<f64>, (omega, angle): (f64, f64), viscosity: f64) {
+        // A pick-up out of the oil draws air: what the pump then moves of oil is the share of its mouth still under.
+        let under = net.get(self.sump).map_or(0.0, |t| (t.fill() / MOUTH).min(1.0));
         if let Some(p) = net.get_mut(self.pump) {
-            p.set_motion(omega, angle);
+            p.set_motion(omega * under, angle);
         }
         for leak in [self.filter, self.bearings] {
             if let Some(l) = net.get_mut(leak) {
@@ -94,6 +99,14 @@ impl Lubrication {
     pub fn cut(&self, net: &mut Network<f64>, area: SquareMeters) {
         if let Some(o) = net.get_mut(self.cut) {
             o.set_area(area);
+        }
+    }
+
+    /// Takes `volume` of oil out of the sump that the engine burnt or blew out past a turbocharger's seals
+    /// (`kn_engine::engine::Outputs::oil_lost`); an empty one gives the pump none.
+    pub fn lose(&self, net: &mut Network<f64>, volume: CubicMeters) {
+        if let Some(t) = net.get_mut(self.sump) {
+            let _ = t.take(volume);
         }
     }
 

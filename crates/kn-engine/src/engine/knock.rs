@@ -16,7 +16,7 @@ const DT: f64 = 1.0 / 240.0;
 
 /// A 2.0 L turbocharged, charge-cooled, port-injected petrol four (86 × 86 mm, `r_c` 9.5) at `advance` (degrees
 /// before TDC) on `ron`.
-fn petrol(ron: f64, advance: f64, control: bool, limit: f64) -> EngineSpec {
+pub(super) fn petrol(ron: f64, advance: f64, control: bool, limit: f64) -> EngineSpec {
     let geometry =
         Geometry::new(Meters::new(0.086), Meters::new(0.086), Meters::new(0.145), 9.5, 4, Cycle::FourStroke).unwrap();
     let rated = 0.16;

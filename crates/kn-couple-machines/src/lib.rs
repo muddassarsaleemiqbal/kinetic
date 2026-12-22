@@ -9,31 +9,41 @@
 //! - [`flow`]: each machine's power balance for the flow view, from the terms its own model computes.
 //! - [`MotorHeat`]: a motor heated by its own losses, slower and weaker for it, and burnt out past its insulation.
 //! - [`DryClutch`]: a dry clutch's cover, facings and iron: its slip heats, fades and wears it.
+//! - [`cooling`]: an engine's cooling as a placed circuit, from its walls to the air, and what overheating does.
+//! - [`fuel`]: an engine's fuel system as a placed circuit, from the tank's pick-up to the rail.
+//! - [`service`]: its air filter and its oil wearing out, and the harm that does its rings.
 //! - [`lube`]: an engine's lubrication as a placed oil circuit, its gallery's pressure what the bearings run on.
 //!
-//! It depends on `kn-drivetrain`, `kn-engine`, `kn-storage`, `kn-electric-machine`, `kn-net-ac`, `kn-net-core`, `kn-net-fluid`,
-//! `kn-wear`, `kn-atmo`, `kn-physics`, `kn-math` and `kn-units`; its tests also on `kn-net-dc` and `kn-couple`.
+//! It depends on `kn-drivetrain`, `kn-engine`, `kn-storage`, `kn-electric-machine`, `kn-net-ac`, `kn-net-core`,
+//! `kn-net-fluid`, `kn-net-heat`, `kn-aero-duct`, `kn-atmo`, `kn-physics`, `kn-wear`, `kn-math` and `kn-units`; its tests
+//! also on `kn-net-dc` and `kn-couple`.
 //! No Bevy.
 
 mod block;
 pub mod carburettor;
 mod clutch;
+pub mod cooling;
 mod drivetrain_link;
 pub mod flow;
+pub mod fuel;
 pub mod grid;
 mod heat;
 pub mod intake;
 pub mod lube;
+pub mod service;
 
 pub use block::EngineBlock;
 pub use carburettor::Carburettor;
 pub use clutch::{ClutchState, DryClutch, DryClutchSpec};
+pub use cooling::{Cooling, CoolingFaults, CoolingInputs, CoolingSpec};
 pub use drivetrain_link::DrivelineLink;
 pub use flow::{EngineMeter, Loss, MachineMeter, PackMeter, PowerBalance};
+pub use fuel::{FuelFaults, FuelInputs, FuelSpec, FuelSystem};
 pub use grid::{GeneratorLink, PackLink, PackReading, Terminal};
 pub use heat::{Heats, MotorHeat};
 pub use intake::{IntakeAir, IntakeMouth, intake_air};
 pub use lube::{LubeSpec, Lubrication};
+pub use service::Service;
 
 #[cfg(test)]
 mod tests;

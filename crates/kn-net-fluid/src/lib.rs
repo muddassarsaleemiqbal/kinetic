@@ -11,7 +11,9 @@ mod compress;
 mod counterbalance;
 mod cylinder;
 mod gas;
+mod header;
 mod hose;
+mod impeller;
 mod leak;
 mod liquid;
 mod motor;
@@ -34,7 +36,9 @@ pub use gas::{
     PilotRelay, Pipe, QuickRelease, REFERENCE_DENSITY, REFERENCE_TEMPERATURE, Receiver, Relay, Supply, Valve, Walls,
     dew_point, mixing_ratio, saturation,
 };
+pub use header::Header;
 pub use hose::Hose;
+pub use impeller::Impeller;
 pub use leak::Leak;
 pub use liquid::{COOLANT, DIESEL, Fluid, HYDRAULIC_OIL};
 pub use motor::HydraulicMotor;

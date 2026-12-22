@@ -10,7 +10,10 @@
 mod boost;
 #[cfg(test)]
 mod cases;
+mod condition;
 mod cylinder;
+#[cfg(test)]
+mod faults;
 mod fuel;
 #[cfg(test)]
 mod genset;
@@ -25,8 +28,11 @@ mod spec;
 mod step;
 #[cfg(test)]
 mod tests;
+mod turbo;
 
 pub use boost::Boost;
+pub use condition::Condition;
 pub use io::{Books, Inputs, Outputs};
 pub use spec::{EngineSpec, Injection, Spark, Thermal};
 pub use step::Engine;
+pub use turbo::Shaft;

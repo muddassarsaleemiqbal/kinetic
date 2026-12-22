@@ -22697,3 +22697,84 @@ one with a choked radiator 24 minutes, a ship with a 200 cm² hole and half the 
 **Left.** The sea's push falls as the water rises inside; a hull lying deeper drags more; the coupling that brings a holed ship near fills its own
 compartments anew.
 
+## 608. What goes wrong with an engine: cooling, overheating, one cylinder's faults, over-revving, a failed turbocharger and a runaway (audit M1, M6, M7, M8; design machines-engines.md §2.3, §3.2, §3.3, §5) (2026-12-22)
+
+**Before.** An engine's water temperature was a number set by hand, whatever its fan, belt or radiator did. Every cylinder
+was as good as the next for ever, valves followed their cams at any speed, knock made a noise and harmed nothing, and a
+turbocharger with no oil went on turning.
+
+**Cooling (`kn_couple_machines::Cooling`).** A placed circuit in the network solver: a centrifugal pump on the crank, the
+jacket, the thermostat and its bypass, the core, a header with a spring cap, a fan on its viscous clutch in the way of the
+air, and the block's metal, which the engine takes for its water. New elements: `kn_net_fluid::{Impeller, Header}`.
+- A pump whose head falls as the square of its flow, alone in a ring of square-law pipes, sent Newton's method round in
+  circles at rest. The water in the ring has inertia (`ρ l / A`), and with it solved together with the head in closed form
+  every step converges. The tests assert that.
+- Water over its boiling point at the header's pressure flashes as much as its spare heat makes. The steam pushes water
+  out past the cap; what is gone is gone. Gas uncovers the jacket and robs the pump, so an engine a quarter empty stops
+  cooling while its gauge, its bulb in still water, reads well.
+
+**Overheating.** The hottest wall, the deck between the valves, is taken 1.2 times as far over the water as the mean of the
+walls that the engine keeps. Heywood gives the limits (§12.1: iron 400 °C, aluminium 300 °C). Past them the gasket opens,
+a square millimetre for each 2,700 kelvin-seconds, and leaks its gas into the water; from 40 K past aluminium's the
+pistons grip. The first try, 2.2 times, seized a sound petrol engine at 4,000 rpm; a test now holds a sound one at every
+speed to 6,000.
+
+**One cylinder (`Condition`).** A dead plug, a worn or shut injector, worn rings, a valve or a gasket that leaks: each acts
+where it is, in that cylinder's cycle, so the engine shakes, smokes and loses power as the cycle says. Leaking gas goes to
+the crankcase, the ports or the water by the holes' share.
+
+**Over-revving and knock.** Valves float from a mean piston speed of 15 m/s (diesel) or 23 (petrol), lose their charge, and
+at a quarter more meet the pistons and bend. Knock over an intensity of a half breaks the ring lands in about a minute of
+a hard-knocking engine; with knock control it does not come to that.
+
+**The turbocharger's shaft (`Shaft`).** Under half a bar of oil its bearings drag a hundred times harder and are gone in
+seconds; a stop straight from full load bakes the oil in them, one to two hundredths of their life each time; a rim past
+620 m/s bursts. Worn out, it stands, and its seals let oil into the exhaust and the intake. A diesel burns that with its
+rack shut: the 4.5 L four goes from idle to 3,600 rpm, where its valves float, in four seconds, and stops only when the
+flap in its intake is shut (`Inputs::shut`).
+
+**Effect.** A 2 L petrol four at full load whose belt is cut boils over in a minute and a half, opens its gasket and
+seizes after about seven minutes. A diesel's circuit warms in under four minutes and holds 83 to 93 °C from −20 to 50 °C
+outside. With nothing wrong
+the engines give what they gave, but for the filter's drag, which now follows the flow through a short duct: taken from the
+compressor's own flow it set a clogged filter off into a false surge.
+
+**Estimates,** all named in the code: the hot spot's 1.2, the gasket's rate, where pistons grip, the float speeds, the
+knocking a ring land stands, how a dribbling injector burns, dry bearings' life, coking above 550 K, the seals' gap, and
+the circuit's sizes in proportion to its heat.
+
+**Left.** Coolant that gets into a cylinder or the oil does nothing there.
+
+## 609. The fuel system that feeds an engine, its air filter and its oil (audit M2, M9; design machines-engines.md §2.2, §3.1, machines-storage.md §5.1) (2026-12-22)
+
+**Before.** An engine had whatever fuel it asked for. A tank knew when its pick-up was out of the fuel and nothing asked it.
+`kn_wear`'s filters and oil wore, and no engine had either.
+
+**The fuel system (`kn_couple_machines::FuelSystem`).** A circuit in the network solver: strainer, lift pump, filter, a bleed
+back to the tank, the injection pump and the rail. What it can give is the engine's `Inputs::fuel_supply`; what the engine
+asks is its new output `fuel_asked`.
+- **The lift pump is a diaphragm's,** a new kind of `Impeller`: a spring sets its pressure at any speed and what it moves goes
+  with the speed. A centrifugal one on a crank gave a hundredth of its pressure at cranking speed, and nothing ever started.
+- **The rail** fills by `β/V` and its injectors open at 200 bar, so a start waits about a second at 200 rpm.
+- **Air** travels: down the line, into the filter, where it mixes. Past a tenth of gas the injection pump moves nothing. A
+  4.5 L diesel at full load goes on for 6.5 s after its pick-up comes out of the fuel; filled again it still does not
+  start until a hand on the primer, or an electric pump with the key on, has driven the air out, in about three minutes.
+- **Cold.** Diesel 6 K below its plugging point (EN 116) shuts the filter with its wax: summer's −5 °C, winter's −20 °C.
+- The injection pump takes what it wants at any pressure over 0.15 bar and in proportion below it. A filter four fifths
+  clogged costs nothing at full load; at 98 % the engine stops at full load and runs on at a tenth of it.
+
+**The air filter and the oil (`Service`).** Dust loads the element by its own law, and its drag over a clean one's is the
+engine's `filter`; the dust it lets by, all of it with the element torn, opens the rings. The oil's viscosity over a new
+oil's is the engine's `oil_age`: heat and soot thicken it, running thins it. Open rings send more soot into it. What a
+turbocharger's seals let out (`Outputs::oil_lost`) comes out of the placed sump by `Lubrication::lose`, and a pick-up out of
+the oil gives no pressure.
+
+**Estimates,** all named in the code: the circuit's sizes in proportion to what the engine burns, the gas that locks a pump,
+the wax's range, the dust that wears an engine out (some 33 g for each litre it sweeps), the 2 % of the soot that goes to
+the oil, and a soaked element's twelve times (the design's own bound).
+
+**To watch.** The machines lab, bench 1, third station (`kn_stress::machines::trouble`): the 4.5 L diesel with its cooling, oil
+and fuel in one network, against a brake, and ten things to make go wrong, up to eight times faster than time. Every step
+of every trouble settles.
+
+**Left.** The machines that drive and dig do not carry these circuits yet. Water in the fuel, a carburettor, and petrol thinning the oil are not built.

@@ -34,6 +34,17 @@ pub struct Inputs {
     pub fuel_on: bool,
     /// True while the glow plugs are on.
     pub glow: bool,
+    /// The air filter's drag over a clean one's.
+    pub filter: f64,
+    /// The share of the fuel the engine asks for that its fuel system can give, `[0, 1]`.
+    pub fuel_supply: f64,
+    /// Oil drawn in with the air (a turbocharger's failed seal, an overfull sump), kg/s: a diesel burns it whether it is
+    /// asked to or not.
+    pub oil_mist: f64,
+    /// The oil's viscosity over a new oil's of its grade: soot thickens it, shearing and fuel thin it.
+    pub oil_age: f64,
+    /// True with the flap in the intake shut: what stops a diesel that runs away on its own oil.
+    pub shut: bool,
     /// Back pressure of the aftertreatment and silencer over ambient, Pa.
     pub back_pressure: f64,
 }
@@ -56,6 +67,11 @@ impl Inputs {
             egr: 0.0,
             fuel_on: true,
             glow: false,
+            filter: 1.0,
+            fuel_supply: 1.0,
+            oil_mist: 0.0,
+            oil_age: 1.0,
+            shut: false,
             back_pressure: 0.0,
         }
     }
@@ -90,6 +106,14 @@ pub struct Outputs {
     pub reaction: Wrench,
     /// True if a cycle finished this step knocked.
     pub knock: bool,
+    /// Gas driven through a failed head gasket into the coolant, kg/s.
+    pub gas_to_coolant: f64,
+    /// Gas past the rings into the crankcase, kg/s.
+    pub blowby: f64,
+    /// The fuel the engine asks its fuel system for, kg/s: what it burns is that by `Inputs::fuel_supply`.
+    pub fuel_asked: f64,
+    /// Oil out of the sump through the turbocharger's seals, kg/s.
+    pub oil_lost: f64,
     /// The exhaust after the turbine.
     pub emissions: Emissions,
 }

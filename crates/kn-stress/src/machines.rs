@@ -40,6 +40,7 @@ pub mod stand;
 pub mod starter;
 pub mod tanker;
 pub mod tractor;
+pub mod trouble;
 pub mod truck;
 pub mod unit;
 pub mod wagon;

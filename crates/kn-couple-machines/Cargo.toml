@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+kn-aero-duct.workspace = true
 kn-atmo.workspace = true
 kn-drivetrain.workspace = true
 kn-electric-machine.workspace = true
@@ -16,6 +17,7 @@ kn-math.workspace = true
 kn-net-ac.workspace = true
 kn-net-core.workspace = true
 kn-net-fluid.workspace = true
+kn-net-heat.workspace = true
 kn-physics.workspace = true
 kn-storage.workspace = true
 kn-units.workspace = true

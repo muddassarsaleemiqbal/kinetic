@@ -76,6 +76,7 @@ fn a_shut_throttle_on_a_spooled_compressor_surges() {
         wastegate: 0.0,
         egr: 0.0,
         t_coolant: 360.0,
+        filter: 1.0,
         t_sink: ta,
         bearing: 1.0,
     };

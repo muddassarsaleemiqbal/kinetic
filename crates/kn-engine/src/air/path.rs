@@ -94,6 +94,8 @@ pub struct AirInputs {
     pub egr: f64,
     /// The coolant the EGR cooler rejects into, K.
     pub t_coolant: f64,
+    /// The air filter's drag over a clean one's.
+    pub filter: f64,
     /// The charge cooler's sink (ambient air, or its own coolant), K.
     pub t_sink: f64,
     /// The rotor's bearing-loss multiplier.
@@ -105,6 +107,8 @@ pub struct AirInputs {
 pub struct AirState {
     /// Compressor duct flow, kg/s.
     pub flow: f64,
+    /// The flow through the air filter: the compressor's, evened out by the duct between them, kg/s.
+    pub drawn: f64,
     /// Boost plenum pressure, Pa.
     pub p_boost: f64,
     /// Intake manifold pressure, Pa.
@@ -151,6 +155,7 @@ impl AirState {
     pub fn ambient(p: f64, t: f64) -> Self {
         Self {
             flow: 0.0,
+            drawn: 0.0,
             p_boost: p,
             p_intake: p,
             p_exhaust: p,
@@ -174,6 +179,10 @@ impl AirState {
     }
 }
 
+/// How long the duct between the air filter and the engine evens the flow through the filter out over, s (an estimate: a
+/// few litres of air at a kilopascal or two of the filter's drag).
+const DUCT: f64 = 0.02;
+
 /// One linearly implicit step of `dp/dt = f(p)`.
 fn implicit(p: f64, dt: f64, f: impl Fn(f64) -> f64) -> f64 {
     let f0 = f(p);
@@ -189,8 +198,10 @@ impl AirPath {
 
     /// Steps the path over `dt`.
     pub fn step(&self, s: &mut AirState, i: &AirInputs, dt: f64) {
-        let k_f = self.filter;
-        let p1 = i.p_ambient - k_f * kn_math::det::pow(s.flow.abs().max(1e-6), 1.75);
+        let k_f = self.filter * i.filter.max(0.0);
+        // Against the flow, which in surge comes back out through it.
+        s.drawn += (s.flow - s.drawn) * dt / (DUCT + dt);
+        let p1 = i.p_ambient - s.drawn.signum() * k_f * kn_math::det::pow(s.drawn.abs().max(1e-6), 1.75);
         let t1 = i.t_ambient;
         let egr_out = |p3: f64, pm: f64, t3: f64, tm: f64| {
             gas::orifice(self.egr * i.egr.clamp(0.0, 1.0), p3, t3, pm, tm, GAMMA_EXHAUST).max(0.0)

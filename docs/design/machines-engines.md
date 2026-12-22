@@ -395,6 +395,13 @@ Every engine outputs an `ExhaustState` struct every 240 Hz step, propagated thro
 ## 5. Cooling and lubrication networks
 
 Both circuits live natively inside `kn-net-fluid` and `kn-net-heat` (`docs/decisions.md` #4):
+
+**As built** (decision §608): `kn_couple_machines::Cooling` lays the coolant circuit (pump, jacket, thermostat and bypass,
+core, header and cap, fan and clutch); what overheating, over-revving, knock, one cylinder's faults and a turbocharger
+without oil do is in `kn_engine::engine::{Condition, Shaft}`. The fuel circuit of §3.1 is `kn_couple_machines::FuelSystem`,
+the air filter's loading (§2.2) and the oil's ageing are `kn_couple_machines::Service` (decision §609). Coolant that leaks into a cylinder or the oil does nothing
+there yet.
+
 - **Coolant circuit (`Domain::Coolant` + `Domain::Thermal`):**
   - Engine water jacket is a flow impedance (`kn-net-fluid`) coupled to a lumped metal/coolant `HeatCapacity` + `HeatSource`
     (`Q̇_coolant`) + `Transport` (`ṁ_cool c_p T`) in `kn-net-heat`.

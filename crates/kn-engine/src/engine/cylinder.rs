@@ -1,5 +1,6 @@
 //! One cylinder's held cycles and its two events: the trap at IVC and the fuel decision before TDC.
 
+use super::condition::{Condition, Shares};
 use crate::combustion::{Burn, Closed, EVO, Surroundings, Table, exchange};
 use crate::crank::{Traces, i64_to_f64};
 use crate::spec::Cycle;
@@ -42,6 +43,10 @@ pub(super) struct Finished {
     pub t_max: f64,
     /// True if the end gas auto-ignited.
     pub knock: bool,
+    /// The knock's intensity: its integral less one, none without knock.
+    pub intensity: f64,
+    /// Where the gas that leaked by went.
+    pub leaked: Shares,
 }
 
 /// A cylinder.
@@ -61,12 +66,23 @@ pub(super) struct Cylinder {
     pub wall: f64,
     /// Time the crank has stood near rest since this cylinder trapped its charge, s.
     pub rest: f64,
+    /// What faults and wear have left of it.
+    pub condition: Condition,
 }
 
 impl Cylinder {
     /// A cylinder whose cycle 0 starts at `start`, its walls at `wall`.
     pub fn new(start: f64, wall: f64) -> Self {
-        Self { start, traces: Traces::new(0), closed: Closed::default(), built: 0, fueled: false, wall, rest: 0.0 }
+        Self {
+            start,
+            traces: Traces::new(0),
+            closed: Closed::default(),
+            built: 0,
+            fueled: false,
+            wall,
+            rest: 0.0,
+            condition: Condition::default(),
+        }
     }
 
     /// The absolute angle of cycle `n`'s IVC.
@@ -141,6 +157,8 @@ impl Cylinder {
             p_max: c.p_max,
             t_max: c.t_max,
             knock: c.knock >= 1.0,
+            intensity: (c.knock - 1.0).max(0.0),
+            leaked: Shares::default(),
         }
     }
 }

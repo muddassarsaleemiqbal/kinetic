@@ -15,6 +15,11 @@ use crate::spec::Ignition;
 
 /// Combustion efficiency of a lean or stoichiometric charge (Heywood 2018, Fig. 3.9: 95–98 %).
 const COMBUSTION: f64 = 0.985;
+/// What a dribbling injector does where a good one's spray does nothing: its burn longer by this part, this share of its
+/// fuel left unburnt, and this many times more soot on top (estimates).
+const DRIBBLE: [f64; 3] = [0.6, 0.15, 6.0];
+/// The leanest mixture a spark lights, by `λ` (Heywood 2018, §9.4: a spark engine's lean limit is about 1.3 to 1.5).
+const LEANEST: f64 = 1.45;
 /// The least crank speed the ECU injects at, rad/s (60 rpm).
 const CRANKING: f64 = 60.0 * PI / 30.0;
 /// Diesel's heat of vaporisation, J/kg (about 250 kJ/kg; Heywood 2018, Table D.4).
@@ -31,35 +36,47 @@ impl Engine {
     pub(super) fn fuel(&mut self, c: &mut Cylinder, i: &Inputs) -> Finished {
         let s = &self.spec;
         let air = c.closed.m_ivc * (1.0 - self.air.x_egr);
+        let spray = c.condition.spray.clamp(0.0, 1.0);
+        let (injector, supply) = (c.condition.injector.max(0.0), i.fuel_supply.clamp(0.0, 1.0));
+        // The oil mist one cylinder draws in a cycle.
+        let mist = i.oil_mist.max(0.0) * self.table.period / (s.geometry.count() * i.omega.max(CRANKING));
         // The ECU injects only once the crank turns at cranking speed and the cam is read.
         let on = i.fuel_on && i.omega > CRANKING;
-        let (mass, burn) = match s.fuel.ignition {
+        let (asked, mass, burn) = match s.fuel.ignition {
             Ignition::Compression { .. } => {
                 let limit = air / (s.fuel.stoich * s.injection.smoke_lambda);
-                let m = if on { (self.rack * s.injection.full).min(limit).max(0.0) } else { 0.0 };
+                let asked = if on { (self.rack * s.injection.full).min(limit).max(0.0) } else { 0.0 };
+                let asked = asked * injector;
+                let m = asked * supply + mist.min(air / s.fuel.stoich);
                 let phi = m * s.fuel.stoich / air.max(1e-12);
-                let duration = (25.0 + 35.0 * det::sqrt(phi)) * PI / 180.0;
+                let duration = (25.0 + 35.0 * det::sqrt(phi)) * PI / 180.0 * (1.0 + DRIBBLE[0] * (1.0 - spray));
                 let heat = LATENT + LIQUID * (BOILING - i.t_ambient).max(0.0);
                 let cooling = m * heat / (c.closed.m_ivc * gas::cv(800.0)).max(1e-12);
                 let aid = if i.glow { s.injection.glow } else { 0.0 };
                 let soi = self.injection_timing(c, aid - cooling, i.omega);
-                (m, if m > 0.0 { Burn::Diesel { soi, duration, aid, cooling } } else { Burn::None })
+                (asked, m, if m > 0.0 { Burn::Diesel { soi, duration, aid, cooling } } else { Burn::None })
             }
             Ignition::Spark { ron } => {
-                let m = if on { air / (s.fuel.stoich * s.spark.lambda) } else { 0.0 };
+                let asked = if on { air / (s.fuel.stoich * s.spark.lambda) * injector } else { 0.0 };
+                let m = asked * supply;
+                let fires = m > 0.0 && c.condition.spark && air < m * s.fuel.stoich * LEANEST;
                 let spark = -(s.spark.advance - self.retard);
-                (m, if m > 0.0 { Burn::Spark { spark, duration: s.spark.duration, ron } } else { Burn::None })
+                (asked, m, if fires { Burn::Spark { spark, duration: s.spark.duration, ron } } else { Burn::None })
             }
         };
         let lambda = if mass > 0.0 { air / (mass * s.fuel.stoich) } else { 100.0 };
         let chemical = mass * s.fuel.lhv;
-        let available = chemical * COMBUSTION * lambda.min(1.0);
-        let env = self.surroundings(i.omega, c.wall, i.p_ambient);
+        let burns = !matches!(burn, Burn::None);
+        let available =
+            if burns { chemical * COMBUSTION * lambda.min(1.0) * (1.0 - DRIBBLE[1] * (1.0 - spray)) } else { 0.0 };
+        let env = self.surroundings(i.omega, (c.wall, &c.condition), i.p_ambient);
         let cycle = s.geometry.cycle;
-        let f =
+        let mut f =
             c.fuel(&self.table, cycle, burn, (mass, chemical, available), &env, self.air.p_exhaust, self.air.p_intake);
+        f.leaked = c.condition.shares(s.leak * s.geometry.bore);
         self.lambda = lambda;
         self.last_fuel = mass;
+        self.asked = asked;
         f
     }
 
@@ -92,11 +109,18 @@ impl Engine {
         self.t_cycle = ((charge + f.exhaust) / (f.exhaust_mass.max(1e-12) * CP_EXHAUST)).max(200.0);
         c.wall += f.wall / self.wall_capacity();
         let lhv = self.spec.fuel.lhv;
+        c.condition.knocked(f);
+        c.condition.revved(self.sensor.speed, self.spec.float_speed());
+        let past = [f.leaked.rings, f.leaked.gasket].map(|share| share * f.blowby_mass);
+        for (sum, kg) in self.leaked.iter_mut().zip(past) {
+            *sum += kg;
+        }
         let made = &mut self.made;
-        made.soot += f.fuel * soot_index(self.lambda);
+        let spray = c.condition.spray.clamp(0.0, 1.0);
+        made.soot += f.fuel * soot_index(self.lambda) * (1.0 + DRIBBLE[2] * (1.0 - spray));
         made.unburnt += (f.chemical - f.released) / lhv;
         made.nox += if f.fuel > 0.0 { f.fuel * nox_index(f.t_max) } else { 0.0 };
-        made.blue += OIL_MIST * f.blowby_mass;
+        made.blue += OIL_MIST * past[0];
         let s = self.spec.spark;
         if !self.spec.fuel.is_diesel() && s.knock_control {
             self.retard = if f.knock { self.retard + s.retard_step } else { (self.retard - s.recover_step).max(0.0) };

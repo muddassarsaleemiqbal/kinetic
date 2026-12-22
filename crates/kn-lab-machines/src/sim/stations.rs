@@ -1,4 +1,4 @@
-//! The benches that are rows of stations: bench 1's engine on its mounts beside its cold start; bench 3's motor started four ways and the e-axle; bench 4's powershift
+//! The benches that are rows of stations: bench 1's engine on its mounts and with its troubles beside its cold start; bench 3's motor started four ways and the e-axle; bench 4's powershift
 //! dyno (built in `sim`), split-μ axle, PTO and truck; bench 5's cell lab, crank rig and tank wagons. What their keys do and
 //! how a frame steps them.
 
@@ -10,6 +10,7 @@ use kn_stress::machines::mounted::{Build, MountedEngine};
 use kn_stress::machines::pto::PtoRig;
 use kn_stress::machines::split::{self, SplitAxle};
 use kn_stress::machines::starter::{Method, MotorStart};
+use kn_stress::machines::trouble::Trouble;
 use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::Workshop;
@@ -17,13 +18,17 @@ use kn_stress::machines::workshop::Workshop;
 use super::truck::act_truck;
 use super::{Act, Lab, Rig, STEPS};
 
-/// Bench 1's stations: the cold start, the engine on its mounts.
-pub(crate) const ENGINE_STATIONS: usize = 2;
+/// Bench 1's stations: the cold start, the engine on its mounts, the engine with its circuits and their troubles.
+pub(crate) const ENGINE_STATIONS: usize = 3;
+/// How many times faster than time the last of them can run: its troubles take minutes.
+pub(crate) const HURRY: u32 = 8;
 /// The mounts it can stand on, by the frequency they heave it at, Hz: soft hydraulic mounts, a vehicle's rubber, a
 /// tractor's stiff blocks, and next to bolted down.
 pub(crate) const HEAVES: [f64; 4] = [6.0, 9.0, 18.0, 36.0];
 /// The dynamometer's step on it, N·m.
 pub(crate) const HELD: f64 = 100.0;
+/// The troubled engine's brake's step, N·m.
+const BRAKE: f64 = 50.0;
 /// Its most, N·m.
 const HELD_MOST: f64 = 400.0;
 /// Bench 3's stations: the four starts, the workshop's single-phase motor, then the e-axle.
@@ -254,12 +259,40 @@ impl Lab {
     /// Does what a key asks on bench 1's stations; returns whether the bench must be built again.
     fn act_engine(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
-            (Act::NextStation, Rig::Cold(_) | Rig::Mounted(_)) => {
+            (Act::NextStation, Rig::Cold(_) | Rig::Mounted(_) | Rig::Troubled(_)) => {
                 self.engine_station = (self.engine_station + 1) % ENGINE_STATIONS;
                 true
             }
             (Act::Start, Rig::Mounted(m)) => {
                 m.key();
+                false
+            }
+            (Act::Start, Rig::Troubled(e)) => {
+                e.turn_key();
+                false
+            }
+            (Act::Barrier, Rig::Troubled(e)) => {
+                e.shut();
+                false
+            }
+            (Act::Jam, Rig::Troubled(e)) => {
+                e.make(self.trouble);
+                false
+            }
+            (Act::Throttle, Rig::Troubled(_)) => {
+                self.hurried = !self.hurried;
+                false
+            }
+            (Act::LoadDown | Act::LoadUp, Rig::Troubled(e)) => {
+                let by = if act == Act::LoadUp { BRAKE } else { -BRAKE };
+                e.set_load(e.load() + by);
+                false
+            }
+            (Act::ShiftUp | Act::ShiftDown, Rig::Troubled(_)) => {
+                let n = Trouble::ALL.len();
+                let at = Trouble::ALL.iter().position(|t| *t == self.trouble).unwrap_or(0);
+                let to = if act == Act::ShiftUp { at + 1 } else { at + n - 1 } % n;
+                self.trouble = Trouble::ALL.get(to).copied().unwrap_or(Trouble::None);
                 false
             }
             (Act::Throttle, Rig::Mounted(m)) => {
@@ -355,6 +388,11 @@ impl Lab {
         }
     }
 
+    /// How many times faster than time the troubled engine runs.
+    pub(crate) fn hurry(&self) -> f64 {
+        if self.hurried { f64::from(HURRY) } else { 1.0 }
+    }
+
     /// The time warp, a multiple of real time.
     pub(crate) fn warp(&self) -> f64 {
         WARPS.get(self.warp).copied().unwrap_or(1.0)
@@ -367,6 +405,11 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
     for _ in 0..STEPS {
         match rig {
             Rig::Mounted(m) => m.step(),
+            Rig::Troubled(e) => {
+                for _ in 0..if warp > 1.0 { HURRY } else { 1 } {
+                    let _ = e.step();
+                }
+            }
             Rig::Motor(m) => m.step(),
             Rig::Axle(a) => a.step(),
             Rig::Workshop(w) => w.step(),

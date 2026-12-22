@@ -151,6 +151,8 @@ pub struct Thermostat {
     lag: Seconds,
     wax: f64,
     coolant: f64,
+    /// Where it has stuck, if it has.
+    stuck: Option<f64>,
     flow: CubicMetersPerSecond,
 }
 
@@ -177,6 +179,7 @@ impl Thermostat {
             lag,
             wax: t,
             coolant: t,
+            stuck: None,
             flow: CubicMetersPerSecond::ZERO,
         }
     }
@@ -186,9 +189,17 @@ impl Thermostat {
         self.coolant = t.value();
     }
 
+    /// Sticks it `opening` open, 0 to 1, whatever its wax does; `None` frees it.
+    pub fn stick(&mut self, opening: Option<f64>) {
+        self.stuck = opening.map(|x| kn_math::det::max(kn_math::det::min(x, 1.0), 0.0));
+    }
+
     /// How far open it is, 0 to 1.
     #[must_use]
     pub fn opening(&self) -> f64 {
+        if let Some(stuck) = self.stuck {
+            return stuck;
+        }
         let span = self.full.value() - self.opens.value();
         kn_math::det::max(kn_math::det::min((self.wax - self.opens.value()) / span, 1.0), 0.0)
     }

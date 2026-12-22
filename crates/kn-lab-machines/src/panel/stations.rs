@@ -9,6 +9,7 @@ use kn_stress::machines::mounted::MountedEngine;
 use kn_stress::machines::pto::PtoRig;
 use kn_stress::machines::split::{self, MU, SPUN, SplitAxle};
 use kn_stress::machines::starter::{Insulation, MotorStart, Run};
+use kn_stress::machines::trouble::{Trouble, TroubledEngine};
 use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::{Switch, Workshop};
 
@@ -52,6 +53,64 @@ pub(super) fn mounted_lines(m: &MountedEngine) -> Vec<(String, Tone)> {
             if r.snubbed > 0 { Tone::Bad } else { Tone::Plain },
         ),
         (format!("pistons shake it by ±{:.0} N; the mounts pass the floor ±{:.0} N", r.shaking, r.passed), Tone::Plain),
+    ]
+}
+
+/// Bench 1's engine with its circuits, the trouble picked next and how much faster than time it runs.
+pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> Vec<(String, Tone)> {
+    let r = e.reading();
+    let (word, tone) = match (r.cranking, r.key, r.rpm > 5.0) {
+        (true, ..) => ("cranking", Tone::Busy),
+        (false, true, true) => ("running", Tone::Good),
+        (false, false, true) => ("turning with its key off", Tone::Busy),
+        (false, true, false) => ("stalled", Tone::Bad),
+        (false, false, false) => ("stopped", Tone::Plain),
+    };
+    let flap = if e.is_shut() { "; intake flap shut" } else { "" };
+    let bad = |b: bool| if b { Tone::Bad } else { Tone::Plain };
+    let [water, block, oil] = r.celsius;
+    let [gasket, grip, rings] = r.harm;
+    let [black, white, blue] = r.smoke;
+    let (share, gas, tank) = r.fuel;
+    vec![
+        (format!("bench 1, engine and its circuits: {}; next {}", e.trouble().name(), next.name()), Tone::Plain),
+        (
+            format!(
+                "{word}: {:.0} rpm, {:.0} N·m on the brake, {:.0} s at {hurry:.0}x time{flap}",
+                r.rpm, r.brake, r.time
+            ),
+            tone,
+        ),
+        (
+            format!(
+                "coolant {water:.0} °C at the gauge, {:.1} L, {:.2} bar; block {block:.0} °C",
+                r.coolant.0, r.coolant.1
+            ),
+            bad(block > 115.0 || r.coolant.0 < 14.0),
+        ),
+        (
+            format!("oil {oil:.0} °C, {:.1} bar, {:.1} L in the sump", r.oil.0, r.oil.1),
+            bad(r.oil.0 < 0.5 && r.rpm > 300.0),
+        ),
+        (
+            format!(
+                "fuel {:.0} % of what it asks, {:.0} % gas in the filter, {tank:.1} L in the tank",
+                100.0 * share,
+                100.0 * gas
+            ),
+            bad(share < 0.9),
+        ),
+        (
+            format!("boost {:.2} bar; smoke {black:.2} black, {white:.2} white, {blue:.2} blue g/s", r.boost),
+            Tone::Plain,
+        ),
+        (
+            format!(
+                "gasket open {gasket:.2} mm², pistons grip {:.0} %, rings {rings:.1} times a new gap",
+                100.0 * grip
+            ),
+            bad(gasket > 0.0 || grip > 0.0 || rings > 2.0),
+        ),
     ]
 }
 

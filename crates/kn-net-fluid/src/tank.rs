@@ -78,6 +78,17 @@ impl Tank {
         Pascals::new(self.density * G * self.level().value())
     }
 
+    /// Takes up to `volume` straight out of it: a spill, or what an engine burns of its own oil. A fitting on a store the
+    /// network keeps gives nothing this way.
+    pub fn take(&mut self, volume: CubicMeters) -> CubicMeters {
+        if self.store.is_some() {
+            return CubicMeters::ZERO;
+        }
+        let taken = volume.clamp(CubicMeters::ZERO, self.contents);
+        self.contents -= taken;
+        taken
+    }
+
     fn flow(&self, p: f64) -> f64 {
         let q = OUTLET * (p - self.head().value());
         // An empty tank delivers nothing: only inflow is allowed.

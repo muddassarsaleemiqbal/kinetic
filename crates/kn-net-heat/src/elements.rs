@@ -65,6 +65,11 @@ impl Conductance {
         Self { terminals: [a, b], g, flow: Watts::ZERO }
     }
 
+    /// Sets its conductance, as the flow over a wetted wall changes it.
+    pub fn set(&mut self, g: WattsPerKelvin) {
+        self.g = g;
+    }
+
     /// The heat flowing from `a` to `b`.
     #[must_use]
     pub fn flow(&self) -> Watts {
@@ -110,6 +115,11 @@ impl Convection {
     #[must_use]
     pub fn new(node: Node, ua: WattsPerKelvin, air: Kelvin) -> Self {
         Self { terminals: [node], ua, air, flow: Watts::ZERO }
+    }
+
+    /// Sets the air's temperature.
+    pub fn set_air(&mut self, air: Kelvin) {
+        self.air = air;
     }
 
     /// The heat it gives the air.
