@@ -32,6 +32,11 @@ struct Lone {
 
 /// The wheelset at `START` on track of `curvature`, heading straight along it there, `start` to the track's lateral.
 fn lone(curvature: f64, start: f64) -> Lone {
+    lone_at(curvature, start, SPEED)
+}
+
+/// [`lone`], rolling at `speed`.
+fn lone_at(curvature: f64, start: f64, speed: f64) -> Lone {
     let table = table();
     let mut network = Network::new();
     let pose = Place { x: Meters::new(0.0), z: Meters::new(0.0), heading: Radians::new(-curvature * START) };
@@ -47,13 +52,13 @@ fn lone(curvature: f64, start: f64) -> Lone {
     assert!((tangent - DVec3::X).length() < 1e-9 && (lateral - DVec3::Z).length() < 1e-9);
     let lift = table.at(Meters::new(start)).lift.value();
     let origin = DVec3::from(f.position.map(Meters::value)) + lateral * start;
-    let v = tangent * SPEED;
+    let v = tangent * speed;
     let mut world = World::new(Settings::default());
     let place = Pose { position: origin + up * lift, rotation: DQuat::IDENTITY };
     let size = DVec3::new(0.4, 0.4, 2.0 * S0);
     let boxes = body(&mut world, (BOXES, size), [BOXES * 0.1, BOXES * 0.4, BOXES * 0.4], place, (v, DVec3::ZERO));
     let side = SET * (3.0 * S0 * S0 + R0 * R0) / 3.0;
-    let spin = DVec3::Z * (-SPEED / R0);
+    let spin = DVec3::Z * (-speed / R0);
     let set = body(&mut world, (SET, DVec3::new(2.0 * R0, 2.0 * R0, 2.0 * S0)), [side, side, SPIN], place, (v, spin));
     let hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::Z);
     let joint = world.add_joint(boxes, set, &hinge).unwrap();
@@ -284,4 +289,55 @@ fn a_wheelset_rides_and_follows_rough_track() {
     );
     assert!(strays > 0.003 && rides < 0.1 * strays && rolls < 5e-4);
     assert!(line > 0.005 && off < 0.2 * line);
+}
+
+/// Derailed at 1.9 m/s, too slow to leave the sleepers, the wheelset rolls off each one's edge and strikes the next's, a
+/// rimless wheel: turning about the edge it left, `v = ω r`, it keeps `(cos 2α + κ) / (1 + κ)` of its speed about the edge
+/// it meets, `sin α` half the gap over the flange's radius and `κ = I / m r²` of the wheelset's spin (Coleman, *A Study of
+/// 3D Passive-Dynamic Walking*, PhD thesis, Cornell, 1998, ch. 2, with the boxes not turning).
+#[test]
+fn a_derailed_wheelset_drops_between_sleepers() {
+    use super::super::derail::{SLEEPER, SPACING};
+
+    let radius = R0 + 0.028;
+    let alpha = libm::asin(0.5 * (SPACING - SLEEPER) / radius);
+    let kappa = SPIN / ((BOXES + SET) * radius * radius);
+    let keeps = (libm::cos(2.0 * alpha) + kappa) / (1.0 + kappa);
+    let drop = 2.0 * 9.806_65 * radius * (1.0 - libm::cos(alpha)) / (1.0 + kappa);
+    // Its speed at each sleeper's middle, from `v`.
+    let speeds = |v: f64| {
+        let mut l = lone_at(0.0, 0.0, v);
+        l.wheelset.derailed = true;
+        let (mut last, mut speeds) = (START, Vec::new());
+        for _ in 0..1_200 {
+            let (along, _) = l.step();
+            if libm::floor(along / SPACING) > libm::floor(last / SPACING) {
+                speeds.push(l.world.velocity(l.set).unwrap().0.x);
+            }
+            last = along;
+        }
+        speeds
+    };
+    let slow = speeds(3.0);
+    let hand: Vec<f64> = slow.iter().map(|v| libm::sqrt((keeps * keeps * (v * v + drop) - drop).max(0.0))).collect();
+    eprintln!("keeps {keeps:.3} at an edge; speeds {slow:.3?}, each to be {hand:.3?} next");
+    let mut checked = 0;
+    for (next, hand) in slow.iter().skip(1).zip(&hand).filter(|(_, h)| (0.4..1.5).contains(*h)) {
+        assert!((next - hand).abs() < 0.07, "{next} m/s for {hand}");
+        checked += 1;
+    }
+    assert!(checked >= 3);
+    // Faster, it flies part of each gap. A bogie derailed at full scale onto a slab with humps slowed at 0.97 m/s² from
+    // 28 km/h and 1.48 from 55 ("Full-scale train derailment testing and analysis of post-derailment behavior of casting
+    // bogie", *Applied Sciences* 10, 2020, 59); the wheelset here is of the same order.
+    let slows = |v: f64| {
+        let s = speeds(v);
+        let (first, last) = (s[0], s[s.len() - 1]);
+        (first * first - last * last) / (2.0 * SPACING * f64::from(u32::try_from(s.len()).unwrap() - 1))
+    };
+    for (v, measured) in [(28.08 / 3.6, 0.97), (55.05 / 3.6, 1.48)] {
+        let loses = slows(v);
+        eprintln!("slows at {loses:.2} m/s² from {v:.1} m/s, a bogie at {measured}");
+        assert!((0.5 * measured..2.0 * measured).contains(&loses), "{loses} from {v}");
+    }
 }

@@ -23751,3 +23751,24 @@ surface and 18 ft for the line (FRA/ORD-83/03.1, Table 2-4).
 far. A wheelset on class 6 track rides the mean of its rails within 0.15 mm of 7.9, is rolled by their cross-level and its
 own cones within 0.3 mrad, and steers 26 mm to either side after the line as Klingel's equation does, within 4 mm over
 60 m: the 16.5 m waves of the line shake it at its own.
+
+## 655. A derailed wheelset drops between the sleepers (`rail.md` §4.1) (2026-12-22)
+
+**Context.** A derailed wheelset ran on a flat bed at the sleepers' height, so nothing but its axle boxes slowed it, and a
+derailed train ran on for ever.
+
+**Decision.** The bed is the sleepers: 260 mm of wood (EN 13145) every 0.6 m. Over one, a wheel stands on its flange's
+lowest steel as before; between two, on whichever's edge is nearer, along the line from that edge to its axle. It rolls
+off one edge, falls and strikes the next, whose bed is damped critically, so it loses there what a rimless wheel loses at
+its next spoke, and no drag is put in by hand. The edge bears what C50/60 concrete does (50 MPa, EN 1992-1-1) on the
+flange tip's 30 mm and as much of its length as is in it, and is cut past that: borne without a limit, an edge struck at
+40 m/s threw a 6 t wheelset 40 cm up over its rails.
+
+The ballast between the sleepers is left out: under a flange's tip 30 mm wide it bears about a kilonewton by Terzaghi's
+formula, beside the tens a wheel carries. So are the sleepers' cuts once a wheel has gone by, and sleepers broken and
+shoved along.
+
+**Test.** Under 2 m/s, too slow to fly, a wheelset's speed over each sleeper follows the rimless wheel's by hand within
+0.07 m/s, faster by what the cut edges take off the climb. From 7.8 and 15.3 m/s it slows at 0.72 and 0.77 m/s²; a bogie
+derailed at full scale onto a slab with humps lost 0.97 and 1.48 (*Applied Sciences* 10, 2020, 59). At 40 m/s it hops from
+sleeper to sleeper, a few centimetres high, and loses 4 m/s in two seconds.

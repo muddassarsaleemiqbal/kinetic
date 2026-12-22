@@ -35,7 +35,8 @@ fn across(checked: bool, back_to_back: f64) -> (bool, f64) {
     }
     let push = (BODY + 2.0 * SET) * 9.806_65 / 6.0;
     let mut most = 0.0_f64;
-    while w.along() < START + 17.0 {
+    // A wheel that has picked the nose has left its rails, and drops between the sleepers.
+    while w.along() < START + 17.0 && !w.sets.iter().any(|s| s.picked_nose()) {
         let centre = w.world.pose(w.body).unwrap().position;
         w.world.apply_force(w.body, w.lateral * push, centre);
         w.step();

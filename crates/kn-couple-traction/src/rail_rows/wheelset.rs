@@ -48,6 +48,9 @@ pub(super) struct State {
     pub bend: [f64; 2],
     /// The wheel's slip velocity over the rail along and across, at the end of the step.
     pub slip: [f64; 2],
+    /// How deep a derailed wheel has cut into the sleeper it stands on (`derail.rs`).
+    #[serde(default)]
+    pub cut: f64,
     /// What a slide grinds the wheel's tread on (`flats.rs`).
     pub ground: Ground,
     /// The contact point the step's rows acted at, from the axle's centre where the step began.

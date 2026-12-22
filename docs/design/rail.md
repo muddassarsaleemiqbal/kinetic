@@ -223,6 +223,9 @@ A `Derailed` wheelset switches off its rail contact rows and activates its rigid
 ballast and terrain heightfield (`kn-physics` + `kn-terrain`), dragging ties, kicking up ballast, and transmitting real
 crash/coupler loads down the train!
 
+*(As built, decisions §655: the wheels' flange tips stand on the sleepers, drop between them onto their edges and strike
+the next, which slows a derailed wheelset at about a tenth of its weight; the ballast it throws is not modelled.)*
+
 - **Gauge spread on poor/rotten yard track (`world.md` `rail_track`):** Each track edge has a lateral rail-fastening
   stiffness `k_gauge` and yield load `Y_spread` (`150–250 kN` concrete sleepers; `55–85 kN` aged timber yard track).
   Sustained `Y > Y_spread` permanently widens local track gauge `ΔG` — if `ΔG > 35 mm`, the inner wheel drops off the

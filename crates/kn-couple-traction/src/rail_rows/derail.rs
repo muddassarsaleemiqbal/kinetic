@@ -5,18 +5,22 @@
 //!   offset at which its flange's tip stands on the rail's crown (or its 30 mm end, the tip then level on the crown), has nothing left to climb: the next bit of travel
 //!   drops it over the far side, and the other wheel into the four-foot. The wheelset is derailed from then on; putting
 //!   it back on its rails is a recovery crane's work, a new [`Wheelset`].
-//! - **On the sleepers:** each wheel stands on its flange's tip on a flat bed one rail's height, [`RAIL`], under the
+//! - **On the sleepers:** each wheel stands on its flange's tip on the sleepers, one rail's height, [`RAIL`], under the
 //!   rails' datum: a one-sided spring as stiff as the ballast under a sleeper's end, [`BALLAST`], and a pair of
-//!   tangential rows on the friction circle at steel on stone, [`FRICTION`]. A flange that lands breaks into the
+//!   tangential rows on the friction circle at steel on stone, [`FRICTION`]. Between two sleepers it sinks until it lies
+//!   on their edges, and it strikes the next one's edge and climbs it: what it loses there, a rimless wheel's loss at
+//!   its next spoke, is most of what stops a derailed vehicle. A flange that lands breaks into the
 //!   sleeper and is not thrown back, so the bed is damped critically. The design has the wheelset's rigid body collide
 //!   with the sleepers instead; a wheelset's body is a box or a cylinder standing for its mass, not its wheels' rims,
 //!   so the rims are met here.
-//! - **Left out:** the ballast ploughed and the sleepers broken, whose drag no source at hand gives a figure for, so a
-//!   derailed vehicle here runs further than a real one.
+//! - **Left out:** the ballast ploughed between the sleepers, which bears about a kilonewton under a flange's tip beside
+//!   the tens a wheel carries, and the sleepers broken and shoved along, whose drag no source at hand gives a figure
+//!   for, so a derailed vehicle here may still run further than a real one.
 
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, RowSide, World};
 use kn_units::Meters;
+use libm::{hypot, sqrt};
 
 use super::prepare::{Under, idle};
 use super::wheelset::{Patch, Rails, State, Wheelset};
@@ -25,11 +29,19 @@ use super::wheelset::{Patch, Rails, State, Wheelset};
 const RAIL: f64 = 0.172;
 /// How far a flange's tip reaches past the wheel's tread, m: S1002's 28 mm flange (EN 13715).
 const FLANGE: f64 = 0.028;
+/// The sleepers' spacing along the track, middle to middle, and a sleeper's breadth, m: 0.6 m on main lines, and a wooden
+/// sleeper's 260 mm (EN 13145).
+pub(super) const SPACING: f64 = 0.6;
+pub(super) const SLEEPER: f64 = 0.26;
 /// The ballast's stiffness under one end of a sleeper, N/m: 25.5 MN/m (Kouroussis et al.'s track, as used in
 /// arXiv 2301.01524, table 1).
 const BALLAST: f64 = 25.5e6;
 /// Its damping, N·s/m: critical for half a 22.5 t axle, EN 15528's category D, on that stiffness, `2 √(k m)`.
 const CRUSH: f64 = 1.07e6;
+/// What a sleeper's concrete bears under a flange's tip, Pa: C50/60's own strength (EN 1992-1-1, Table 3.1), with none of
+/// the help of concrete round it, for a wheel cuts it at its edge; and the tip's width, m.
+const BEARS: f64 = 50.0e6;
+const TIP: f64 = 0.030;
 /// Steel sliding on sleepers and stones: the friction `tracks.md` §4.2 gives a steel shoe on paving.
 const FRICTION: f64 = 0.5;
 
@@ -55,42 +67,90 @@ impl Wheelset {
         let down = (left * u.up.dot(left) - u.up).try_normalize().unwrap_or(-u.up);
         let along = left.cross(u.up).try_normalize().unwrap_or(u.tangent);
         let along = if along.dot(u.tangent) >= 0.0 { along } else { -along };
-        let across = u.up.cross(along).try_normalize().unwrap_or(u.lateral);
         let contact = rails.table.seat(Meters::new(0.0)).contact;
         let (radius, place) = (contact.radius.value() + FLANGE, contact.across.value());
         let mut ok = true;
         for (wheel, side) in self.wheels.iter_mut().zip([1.0, -1.0]) {
-            let lever = left * (side * place) + down * radius;
-            let sunk = -((pose.position + lever - u.point).dot(u.up) + RAIL);
+            let arm = left * (side * place);
+            let centre = pose.position + arm - u.point;
+            let on = sleeper(self.cursor.station.value() + centre.dot(u.tangent), centre.dot(u.up) + RAIL, radius);
+            // Over a sleeper it stands on its lowest steel; at an edge, on the steel nearest the edge.
+            let (down, n) = match on {
+                Some(Edge { ahead, below }) => {
+                    let to = u.tangent * ahead - u.up * below;
+                    let to = (to - left * to.dot(left)).try_normalize().unwrap_or(down);
+                    (to, -to)
+                }
+                None => (down, u.up),
+            };
+            let along = left.cross(n).try_normalize().unwrap_or(along);
+            let along = if along.dot(u.tangent) >= 0.0 { along } else { -along };
+            let across = n.cross(along).try_normalize().unwrap_or(u.lateral);
+            let lever = arm + down * radius;
+            let sunk = match on {
+                Some(Edge { ahead, below }) => radius - hypot(ahead, below),
+                None => -((pose.position + lever - u.point).dot(u.up) + RAIL),
+            };
             let [tread, flange] = &mut wheel.patches;
             let sides = |dir: DVec3| {
                 [RowSide::Body { body: self.axle.body, force: dir, point: pose.position, moment: lever.cross(dir) }]
             };
-            ok &= stand(world, tread, (lever, [u.up, along, across]), sunk, sides) && idle(world, flange);
+            ok &= stand(world, tread, (lever, [n, along, across]), (sunk, radius, on.is_some()), sides)
+                && idle(world, flange);
         }
         ok
     }
 }
 
-/// One wheel's rows on the bed, its flange's tip `sunk` into it.
+/// A sleeper's edge under a wheel: how far ahead of its axle along the track, and how far below.
+struct Edge {
+    ahead: f64,
+    below: f64,
+}
+
+/// The sleeper's edge nearest a wheel's rim, of a wheel of `radius` at `station`, its axle `height` over the sleepers'
+/// tops; `None` where it is over a sleeper's top. The sleepers lie evenly from the edge's start.
+fn sleeper(station: f64, height: f64, radius: f64) -> Option<Edge> {
+    let from = station - SPACING * libm::floor(station / SPACING + 0.5);
+    let gap = SPACING - SLEEPER;
+    if from.abs() <= 0.5 * SLEEPER || height <= 0.0 || height > radius + gap {
+        return None;
+    }
+    // The nearer of the two edges it lies between.
+    let ahead = if from > 0.0 { 0.5 * SLEEPER - from } else { -0.5 * SLEEPER - from };
+    Some(Edge { ahead, below: height })
+}
+
+/// One wheel's rows on the bed, its flange's tip `sunk` into it on a wheel of `radius` there, at a sleeper's `edge` or on
+/// its top. What the concrete bears grows with the tip's length in it, `√(2 r z)` either way from its lowest steel, and
+/// what is crushed stays crushed until the wheel leaves the sleeper: struck at speed, an edge is cut through and throws
+/// the wheel hardly up.
 fn stand(
     world: &mut World,
     patch: &mut Patch,
     (lever, frame): (DVec3, [DVec3; 3]),
-    sunk: f64,
+    (sunk, radius, edge): (f64, f64, bool),
     sides: impl Fn(DVec3) -> [RowSide; 1],
 ) -> bool {
     // Off the bed the wheel keeps no deflection.
     if patch.state.load <= 0.0 {
         patch.state = State::default();
     }
+    // Another sleeper than the last step's is whole.
+    if (edge && patch.state.frame[0].dot(frame[0]) < 0.99) || sunk <= 0.0 {
+        patch.state.cut = 0.0;
+    }
     let on = sunk > 0.0;
+    let long = sqrt(2.0 * radius * sunk.max(0.0)) * if edge { 1.0 } else { 2.0 };
+    let most = BEARS * TIP * long;
+    patch.state.cut = patch.state.cut.max(sunk - most / BALLAST);
+    let sunk = sunk - patch.state.cut;
     let normal = ExternalKind::Compliant {
         stiffness: BALLAST,
         damping: if on { CRUSH } else { 0.0 },
         position: -sunk,
         least: 0.0,
-        most: f64::INFINITY,
+        most: if on { most } else { f64::INFINITY },
     };
     let cap = if on { FRICTION * patch.state.load } else { 0.0 };
     let [r_normal, r_along, r_across] = patch.rows;

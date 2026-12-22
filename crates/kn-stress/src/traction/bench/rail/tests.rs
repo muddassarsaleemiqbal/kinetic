@@ -2,6 +2,7 @@
 //! bogies.
 
 use super::{Climb, Leaves, Sway, Turnout};
+use crate::traction::train::profile::RADIUS;
 use kn_rail::creep::Railhead;
 
 /// The physics steps a second.
@@ -25,14 +26,20 @@ fn a_wheelset_sways_at_klingels_wavelength() {
 fn a_worn_wheelset_derails_at_speed_and_runs_on_the_bed() {
     let mut s = Sway::new(40.0, true).unwrap();
     let mut left = 0;
+    let (mut low, mut high) = (f64::MAX, 0.0_f64);
     while left < 2 * RATE {
         assert!(!s.step());
         left += u32::from(s.reading().derailed);
+        if left > RATE / 4 {
+            (low, high) = (low.min(s.front().y), high.max(s.front().y));
+        }
     }
-    // Its axle a flange's tip and a rail's height lower than on the rails, 0.46 + 0.028 − 0.172 m, less the bed's give.
-    let high = s.front().y;
-    println!("on the bed at {high:.4} m");
-    assert!((0.310..0.320).contains(&high), "{high}");
+    // Its axle stands 0.46 + 0.028 − 0.172 = 0.316 m high on the sleepers, a flange's tip and a rail's height lower than
+    // on the rails. It cuts into their edges as it strikes them and hops from one to another, never back up to the rails.
+    let speed = s.reading().speed;
+    println!("on the sleepers at {low:.3} to {high:.3} m, down to {speed:.1} m/s");
+    assert!(low > 0.27 && low < 0.33 && high < RADIUS, "{low} to {high}");
+    assert!((30.0..38.5).contains(&speed), "{speed}");
 }
 
 #[test]
