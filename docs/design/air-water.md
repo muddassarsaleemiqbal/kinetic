@@ -252,7 +252,7 @@ breached. Measured on a 4-thread cloud container, not the M4: 84 ms a frame of a
 106 against 5.5) and 166 ms at ×2, physics 5.3 ms; the sea's Hs is 5.28 m; the hashes match on 1 and 10 threads. Most
 of the cost is the hulls' surface reads, 384 a hull a step. Since 2026-12-22 (`decisions.md` §633) the workboats plane on 15° of
 deadrise with two screws, every screw has its own governed diesel and a rudder in its wash, and bottom panels read their slams.
-Not built yet: the wake felt anywhere but at each hull's centre.
+Another boat's wake lifts, pitches and rolls it (§737).
 
 **As built (AW2, 2026-12-18, `decisions.md` §386).** The ship is a generic 120 × 12 × 20 m box with a tapered bow:
 100,000 point-mass parts on two lattices (90,000 in the hull, 10,000 in a 20 × 10 × 16 m superstructure aft) welded to

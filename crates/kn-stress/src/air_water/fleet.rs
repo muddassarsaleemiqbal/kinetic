@@ -13,7 +13,7 @@ use kn_units::{Meters, MetersPerSecond, MetersPerSecondSquared, Radians, Seconds
 use kn_water_surface::SeaState;
 use rayon::prelude::*;
 
-use super::boat::{Boat, Class, GRAVITY, SEA, water};
+use super::boat::{Boat, Class, Felt, GRAVITY, SEA, water};
 use super::crew::{Count, Crew, Scene, Sea, Step};
 use super::scene::FleetSplit;
 use crate::hash::Hasher;
@@ -81,16 +81,18 @@ impl Fleet {
         &self.boats
     }
 
-    /// Each 60 Hz frame: the others' wakes at each boat's centre, boat by boat in parallel (each reads only the
+    /// Each 60 Hz frame: the others' wakes under each boat, boat by boat in parallel (each reads only the
     /// wakes and its own pose, so the thread count changes nothing).
     fn sixty(&mut self, world: &World, now: Seconds) {
         let gravity = MetersPerSecondSquared::new(GRAVITY);
         let wakes = &self.wakes;
         self.boats.par_iter_mut().enumerate().for_each(|(i, boat)| {
-            let centre = world.pose(boat.body()).map_or(DVec3::ZERO, |p| p.position);
-            let own = u32::try_from(i).ok();
-            let sample = kn_hydro::wake::sample(wakes, centre, now, gravity, own);
-            boat.felt = (sample.height.value(), sample.velocity);
+            let (Some(pose), own) = (world.pose(boat.body()), u32::try_from(i).ok()) else { return };
+            let size = boat.class.size();
+            boat.felt = Felt::read(&pose, (size.x, size.z), |p| {
+                let sample = kn_hydro::wake::sample(wakes, p, now, gravity, own);
+                (sample.height.value(), sample.velocity)
+            });
         });
     }
 
@@ -121,11 +123,11 @@ impl Crew for Fleet {
         let dt = world.settings().step;
         let (frame, k) = (sea.frame(), sea.wavenumber());
         for boat in &mut self.boats {
-            let rise = boat.felt.0;
-            let surface = |p: DVec3| Meters::new(frame.surface(p.x, p.z).height + rise);
+            let felt = boat.felt;
+            let surface = |p: DVec3| Meters::new(frame.surface(p.x, p.z).height + felt.at(p));
             let centre = world.pose(boat.body()).map_or(DVec3::ZERO, |p| p.position);
             let here = frame.surface(centre.x, centre.z);
-            let orbit = here.velocity + boat.felt.1;
+            let orbit = here.velocity + felt.orbit;
             let swell = Swell { lift: here.lift, wavenumber: k, orbit, ..Swell::CALM };
             let _ = boat.load(world, &surface, swell, dt);
         }
@@ -136,7 +138,7 @@ impl Crew for Fleet {
     fn hash(&self, _: &World, h: &mut Hasher) {
         for boat in &self.boats {
             h.f64(boat.flooded());
-            h.f64(boat.felt.0);
+            h.f64(boat.felt.rise);
             h.f64(boat.slam);
             boat.drives.iter().for_each(|d| h.f64(d.speed()));
         }

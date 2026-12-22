@@ -2,11 +2,12 @@
 
 use kn_couple_air_water::Swell;
 use kn_hydro::Planing;
-use kn_math::{DVec3, det};
+use kn_math::{DQuat, DVec3, det};
+use kn_physics::Pose;
 use kn_units::{Kilograms, Meters, MetersPerSecond, Radians, Seconds};
 
 use super::super::boat::water;
-use super::{Boat, Class, Fleet, Scene, Sea};
+use super::{Boat, Class, Felt, Fleet, Scene, Sea};
 
 /// `class` on calm water told to come 0.5 rad round, after a minute: its speed and trim, and itself.
 fn underway(class: Class) -> (f64, f64, Boat) {
@@ -39,6 +40,25 @@ fn a_workboat_planes_and_a_trawler_does_not() {
     assert!((trim / steady.trim.value() - 1.0).abs() < 0.2, "{trim} against {steady:?}");
     let (speed, _, boat) = underway(Class::Trawler);
     assert!(boat.drives.len() == 1 && speed > 3.0 && speed < 6.1, "{speed} m/s");
+}
+
+/// Another boat's 40 m waves under a 10 m workboat where they cross the calm level: they turn it by the slope of the plane nearest
+/// them over its length, `3 (sin u − u cos u) / (u² L / 2)` for a wave a metre high, `u = π L / λ`, which the four points read
+/// within 3 %; beam on, they roll it by as much as their own slope, and head on not at all.
+#[test]
+fn a_passing_wake_pitches_and_rolls_the_boat_it_reaches() {
+    let k = core::f64::consts::TAU / 40.0;
+    let wave = |p: DVec3| (det::sin(k * p.x), DVec3::ZERO);
+    let u = 5.0 * k;
+    let hand = 3.0 * (det::sin(u) - u * det::cos(u)) / (u * u * 5.0);
+    let head = Felt::read(&Pose::IDENTITY, (10.0, 3.2), wave);
+    let pitch = head.at(DVec3::X) - head.at(DVec3::ZERO);
+    assert!((pitch / hand - 1.0).abs() < 0.03 && head.rise.abs() < 1e-12, "{pitch} against {hand}");
+    assert!((head.at(DVec3::Z) - head.rise).abs() < 1e-12);
+    let beam =
+        Felt::read(&Pose::new(DVec3::ZERO, DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2)), (10.0, 3.2), wave);
+    let roll = beam.at(DVec3::X) - beam.at(DVec3::ZERO);
+    assert!((roll / k - 1.0).abs() < 0.01, "{roll} against {k}");
 }
 
 /// Ten of them for four seconds in the storm: some panel strikes hard, the screws come out of the water, and nothing goes wrong.

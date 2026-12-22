@@ -25054,3 +25054,20 @@ hold the belt all the way round, not at the patch.
 
 **Effect.** 2.8 kN·m/rad for the 205/55R16 at 4 kN, its bore torque reached at 5° for §168's 7 to 8°. The bore torque itself is unchanged.
 **Left.** Measured torque against angle for a parked tyre: the papers found print it as curves with no figures.
+
+## 737. Another boat's wake lifts, pitches and rolls the boat it reaches (AW1; plan 1.24) (2026-12-22)
+
+**Context.** A boat of AW1 read the other boats' wakes at its middle alone, so a wake lifted it bodily and never turned it, however it
+crossed it (`air-water.md`'s "not built yet").
+
+**Decision.** `kn_stress::air_water::boat::Felt` reads the wakes at four points each 60 Hz frame, fore and aft of the boat's middle and to each
+side by its waterplane's radii of gyration, `L / √12` and `B / √12`, and keeps the plane through them. Each panel of the hull takes the
+sea's own surface plus that plane at its place. A plane read at the radii of gyration turns the hull as the least-squares plane over the whole
+waterplane does for any wave long against the boat: within 3 % for 40 m waves under a 10 m boat, where the exact slope is
+`3 (sin u − u cos u) / (u² L / 2)` with `u = π L / λ`.
+
+**Rejected.** The wakes at every panel, 384 a hull a step: forty times the reads for the waves shorter than the boat, which bend
+round it rather than move it.
+
+**Effect.** `a_passing_wake_pitches_and_rolls_the_boat_it_reaches`; AW1's hash changes.
+**Left.** Nothing here.

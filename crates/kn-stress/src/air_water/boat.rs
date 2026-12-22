@@ -134,6 +134,42 @@ impl Class {
     }
 }
 
+/// The other boats' wakes under a boat, as the level plane nearest them over its waterplane: they lift it, pitch it and roll
+/// it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Felt {
+    /// Where its centre was, world.
+    centre: DVec3,
+    /// The rise there, m, and how it slopes along x and z.
+    pub rise: f64,
+    slope: DVec3,
+    /// The water's velocity there, m/s.
+    pub orbit: DVec3,
+}
+
+impl Felt {
+    /// The wakes `wake` gives, height and velocity, under a waterplane `length` by `beam` at `pose`: read at four points as far
+    /// from its middle as its own radii of gyration, `L / √12` and `B / √12`, so that the plane through them turns the hull
+    /// as the plane nearest the whole surface would.
+    pub fn read(pose: &Pose, (length, beam): (f64, f64), wake: impl Fn(DVec3) -> (f64, DVec3)) -> Self {
+        let level = |v: DVec3| DVec3::new(v.x, 0.0, v.z).normalize_or_zero();
+        let (ahead, aside) = (level(pose.rotation * DVec3::X), level(pose.rotation * DVec3::Z));
+        let mut out = Self { centre: pose.position, ..Self::default() };
+        for (axis, reach) in [(ahead, length / det::sqrt(12.0)), (aside, beam / det::sqrt(12.0))] {
+            let [(up, on), (down, off)] = [reach, -reach].map(|d| wake(pose.position + axis * d));
+            out.rise += 0.25 * (up + down);
+            out.orbit += 0.25 * (on + off);
+            out.slope += axis * ((up - down) / (2.0 * reach));
+        }
+        out
+    }
+
+    /// The rise at `p`, m.
+    pub fn at(&self, p: DVec3) -> f64 {
+        self.rise + self.slope.dot(p - self.centre)
+    }
+}
+
 /// One boat.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Boat {
@@ -143,8 +179,8 @@ pub struct Boat {
     pub hull: HullBody,
     /// Its compartments and breach, for a boat taking on water.
     pub hold: Option<Hold>,
-    /// The other boats' wakes at its centre, read each 60 Hz frame: the rise and the water's velocity.
-    pub felt: (f64, DVec3),
+    /// The other boats' wakes under it, read each 60 Hz frame.
+    pub felt: Felt,
     /// Its engines and screws.
     pub drives: Vec<Drive>,
     /// Its rudders.
@@ -208,7 +244,7 @@ impl Boat {
             class,
             hull,
             hold: breached.then(|| Hold::new(breach(class))),
-            felt: (0.0, DVec3::ZERO),
+            felt: Felt::default(),
             drives: class.shafts().iter().filter_map(|_| class.drive()).collect(),
             rudders: Rudders::new(body, &stocks, class.gear()),
             heading,
