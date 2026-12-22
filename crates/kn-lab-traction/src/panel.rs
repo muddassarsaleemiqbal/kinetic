@@ -88,7 +88,7 @@ fn tyre_lines(rig: &FlatTrack) -> Vec<(String, Tone)> {
         (format!("force along {fx:+.2} kN, across {fy:+.2} kN, aligning {:+.0} N·m, {trail}", r.aligning), Tone::Plain),
         (
             format!("{:.0} % of its grip used, {:.0} % of the patch sliding", 100.0 * r.used, 100.0 * r.sliding),
-            if r.used > 0.99 { Tone::Busy } else { Tone::Plain },
+            if r.used > 0.95 { Tone::Busy } else { Tone::Plain },
         ),
         (format!("peak so far: {:.2} of its load along, {:.2} across", r.peak[0], r.peak[1]), Tone::Plain),
         air,
@@ -160,9 +160,10 @@ fn check_line(lab: &Lab) -> Option<(String, Tone)> {
 pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let mut out = match &lab.rig {
         Rig::Tyre(rig) => tyre_lines(rig),
-        Rig::Cars(_) | Rig::Railway(_) => {
+        Rig::Cars(_) | Rig::Farm(_) | Rig::Railway(_) => {
             let mut out = match &lab.rig {
                 Rig::Cars(cars) => car_lines(cars),
+                Rig::Farm(farm) => farm.lines(&lab.yard),
                 Rig::Railway(rig) => rig.lines(),
                 _ => Vec::new(),
             };
@@ -180,10 +181,11 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let keys = match &lab.rig {
         Rig::Tyre(_) => "Tab tyre  G ground  T sweep  [ ] speed  - = air  P nail  L tread".to_owned(),
         Rig::Cars(_) => format!("Tab vehicle  T test  {}  F follow", lab.garage.keys()),
+        Rig::Farm(_) => "Tab work  - = tyres 0.8 or 1.6 bar  F follow".to_owned(),
         Rig::Railway(_) => format!("Tab station  {}  F follow", lab.railway.station.keys()),
         Rig::Monster(_) | Rig::Broken => "Tab scene  [ ] size  H check  F follow".to_owned(),
     };
-    out.push((format!("1 2 5 6 bench  {keys}  R again  F3 panel"), Tone::Plain));
+    out.push((format!("1 2 4 5 6 bench  {keys}  R again  F3 panel"), Tone::Plain));
     out
 }
 

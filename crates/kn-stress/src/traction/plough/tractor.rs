@@ -112,8 +112,8 @@ fn wheel(
 
 impl Tractor {
     /// The tractor numbered `id` on `path`, standing on its tyres' free radius on flat ground at height zero, its
-    /// readings on `gauge`.
-    pub(super) fn new(world: &mut World, id: u32, path: Path, gauge: Arc<Gauge>) -> Option<Self> {
+    /// readings on `gauge`, its tyres at `bar` gauge or at their placards' where none is given.
+    pub(super) fn new(world: &mut World, id: u32, (path, bar): (Path, Option<f64>), gauge: Arc<Gauge>) -> Option<Self> {
         let [rear, front] = [size(SIZES[0])?, size(SIZES[1])?];
         let (x, z, heading, _, _) = path.at(0, 0.0);
         let rotation = DQuat::from_rotation_y(heading);
@@ -152,13 +152,19 @@ impl Tractor {
                 knuckles.push((pivot, row));
                 world.add_joint(knuckle, rim, &hinge(DVec3::ZERO, DVec3::Z)).ok()?
             };
-            let pressure = Pascals::new(size.placard.value());
+            let pressure = bar.map_or(size.placard, Pascals::from_bar);
             tyres.push(GroundTyre::new(world, (rim, hub, id * 100 + n), DVec3::Z, size, pressure).ok()?);
             wheels.push(Wheel { body: rim, hub, place, radius: size.free.value() });
         }
         let (hitch, tines) = Hitch::new(world, frame, pose, ground, id)?;
         let lift = [RowSide::Body { body: frame, force: DVec3::Y, point: pose.position, moment: DVec3::ZERO }];
         let crane = world.add_external_row(&lift, ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 }).ok()?;
+        let round = |t: &GroundTyre| {
+            let size = t.tyre().size();
+            (t.tyre().wheel(), [size.free.value(), size.width.value()])
+        };
+        gauge.name_wheels(tyres.iter().map(round).collect());
+        gauge.set(Reading { at: pose.position, ..Reading::default() });
         let knuckles = [*knuckles.first()?, *knuckles.get(1)?];
         Some(Self {
             path,

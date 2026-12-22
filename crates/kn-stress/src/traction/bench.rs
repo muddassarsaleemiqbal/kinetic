@@ -4,9 +4,11 @@
 //! - **Bench 1** ([`flat`]): the flat-track tyre rig, one loaded wheel swept through slip on a moving belt.
 //! - **Bench 2** ([`car`]): a sedan, a sports coupe, a pickup and a truck through a lane change, round a skidpad, braked,
 //!   parked on a slope or driven by hand.
+//! - **Bench 4** ([`drawbar`]): a tractor's drawbar test on concrete and loam, its tyres at 1.6 bar or let down to 0.8.
 //! - **Bench 5** ([`rail`]): a wheelset swaying on its cones, a train pulling through leaves, a flange climbing in a
 //!   curve and a turnout thrown under a wagon.
 
 pub mod car;
+pub mod drawbar;
 pub mod flat;
 pub mod rail;

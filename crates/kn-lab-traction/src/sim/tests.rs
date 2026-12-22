@@ -2,7 +2,7 @@
 
 use kn_stress::traction::bench::flat::Specimen;
 
-use super::{Act, Kind, Lab, Monster, Rig, Station};
+use super::{Act, Kind, Lab, Monster, Rig, Station, Work};
 use crate::{cars, ground, props, rails};
 
 #[test]
@@ -67,6 +67,20 @@ fn bench_two_takes_its_vehicles_through_their_tests() {
     }
     let kind = lab.garage.kind;
     assert!(lab.act(Act::Next) && lab.garage.kind != kind);
+}
+
+#[test]
+fn bench_four_pulls_on_concrete_and_loam_and_ploughs() {
+    let mut lab = Lab::new();
+    assert!(lab.act(Act::Bench(4)));
+    for work in [Work::Concrete, Work::Loam, Work::Plough] {
+        lab.build();
+        assert_eq!(lab.yard.work, work);
+        lab.frame();
+        assert!(lab.rig.views().iter().all(|v| v.soil.is_some()) && lab.rig.round().len() == 4 && !lab.rebuild);
+        assert!(lab.act(Act::Deflate) && !lab.act(Act::Deflate) && lab.act(Act::Inflate));
+        assert!(lab.act(Act::Next));
+    }
 }
 
 #[test]

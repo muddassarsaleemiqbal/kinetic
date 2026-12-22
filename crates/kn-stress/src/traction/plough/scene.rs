@@ -2,11 +2,11 @@
 //! tractors' strips, `k` fields side by side at scale `k`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use kn_math::DVec3;
-use kn_physics::{Settings, World};
+use kn_physics::{BodyId, Settings, World};
 use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{MacroMap, Strata};
@@ -69,6 +69,8 @@ pub struct Reading {
 pub struct Gauge {
     clock: AtomicU64,
     reading: Mutex<Reading>,
+    /// Its wheels' bodies, each with its tyre's free radius and width, m.
+    wheels: OnceLock<Vec<(BodyId, [f64; 2])>>,
 }
 
 impl Gauge {
@@ -79,6 +81,10 @@ impl Gauge {
 
     pub(super) fn set(&self, reading: Reading) {
         *self.reading.lock().unwrap_or_else(PoisonError::into_inner) = reading;
+    }
+
+    pub(super) fn name_wheels(&self, wheels: Vec<(BodyId, [f64; 2])>) {
+        let _ = self.wheels.set(wheels);
     }
 
     fn reading(&self) -> Reading {
@@ -103,6 +109,12 @@ impl Scene {
     /// `k` fields with tractors on the strips `strips` of each (T4's tractors work strips 0, 2, 3 and 5).
     #[must_use]
     pub fn with(k: u32, strips: &[u32]) -> Option<Self> {
+        Self::aired(k, strips, None)
+    }
+
+    /// [`Scene::with`], its tractors' tyres at `bar` gauge where one is given.
+    #[must_use]
+    pub fn aired(k: u32, strips: &[u32], bar: Option<f64>) -> Option<Self> {
         let m = |x: i64| x * PER_METER;
         let map = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, m(3) / 10), (SoilKind::Clay, m(3))]));
         let mut world = World::new(Settings::default());
@@ -114,7 +126,8 @@ impl Scene {
             for j in strips.iter().filter(|j| **j < STRIPS) {
                 let middle = z0 + STRIP * (f64::from(*j) + 0.5);
                 let gauge = Arc::new(Gauge::default());
-                let t = Tractor::new(&mut world, id, path(&kind, middle, STRIP, inner()), Arc::clone(&gauge))?;
+                let path = path(&kind, middle, STRIP, inner());
+                let t = Tractor::new(&mut world, id, (path, bar), Arc::clone(&gauge))?;
                 machines.push(Box::new(t));
                 gauges.push(gauge);
                 id += 1;
@@ -134,6 +147,12 @@ impl Scene {
         let total = start.elapsed().as_secs_f64() * 1e3;
         let after: u64 = self.gauges.iter().map(|g| g.clock.load(Ordering::Relaxed)).sum();
         (total, u32::try_from(after.saturating_sub(before) / 1000).map_or(f64::MAX, f64::from) / 1e3)
+    }
+
+    /// Every tractor's wheels' bodies, each with its tyre's free radius and width, m.
+    #[must_use]
+    pub fn wheels(&self) -> Vec<(BodyId, [f64; 2])> {
+        self.gauges.iter().filter_map(|g| g.wheels.get()).flatten().copied().collect()
     }
 
     /// What each tractor showed after the last step.

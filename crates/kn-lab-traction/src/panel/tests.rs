@@ -22,6 +22,14 @@ fn every_bench_and_ground_fits_the_panel_and_names_its_keys() {
         assert!(l.len() <= LINES && l.first().is_some_and(|(t, _)| t.starts_with("bench 2")), "{l:?}");
         lab.act(Act::Sweep);
     }
+    lab.act(Act::Bench(4));
+    for _ in 0..3 {
+        lab.build();
+        lab.frame();
+        let l = lines(&lab);
+        assert!(l.len() <= LINES && l.first().is_some_and(|(t, _)| t.starts_with("bench 4")), "{l:?}");
+        lab.act(Act::Next);
+    }
     lab.act(Act::Bench(5));
     for _ in 0..4 {
         lab.build();

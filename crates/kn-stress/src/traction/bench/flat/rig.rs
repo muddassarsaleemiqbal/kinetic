@@ -1,6 +1,6 @@
 //! The rig: its state, a frame of it and what it reads.
 
-use kn_tyre::brush::{Savkoor, Slip};
+use kn_tyre::brush::{Axis, Savkoor, Slip};
 use kn_tyre::envelope::{RoadEdge, TandemCam, layout};
 use kn_tyre::gas::{BEAD_GAP, Bead, Cavity, bleed};
 use kn_tyre::load::scrub_moment;
@@ -334,7 +334,8 @@ impl FlatTrack {
         // pushes the wheel to the left.
         let f = brush.force(Slip::from_practical(kappa, tan), load, ratio);
         let aligning = f.aligning.value() + scrub_moment(f.force, t.carcass().spring[1]).value();
-        let [mx, my] = brush.friction.map(|m| m * load.value());
+        // Its grip is the peak it can reach at this speed, not its static friction.
+        let [mx, my] = [Axis::Along, Axis::Across].map(|a| brush.peak(load, &Savkoor::DRY, v, a) * load.value());
         let [fx, fy] = f.force.map(Newtons::value);
         let road = if self.ground == Ground::Kerb { self.kerb(stand) } else { (0.0, 0.0) };
         let [sx, sy] = f.sliding.map(Newtons::value);

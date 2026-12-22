@@ -20225,3 +20225,22 @@ anything.
 
 **Left.** P5's soak still grows in its first 20 s, with this or without; whether it goes flat after is for the
 four-hour run on the gate machine (§6.7).
+
+## 521. The traction lab's bench 4: a tractor's drawbar test and its plough lane (plan 1.14, `tyres-tracks-rail.md` §5.1, §8.2, VH-04) (2026-12-22)
+
+**Decision** (`kn_stress::traction::bench::drawbar`).
+- **The tractor** is an estimate of VH-04's 120 kW class: 9 t on C4's tyres three quarters full of liquid, 40 % of it on
+  the front axle, its four wheels geared together, its drawbar 0.5 m up as in the Nebraska tests.
+- **The test** runs as OECD Code 2 does, straight on at 5 km/h, the loading car's pull growing by 2 % of its weight a
+  second until its wheels slip by 30 %. Slip is the travel lost for each turn of the rear wheels against a run with
+  nothing behind, so the give in the drive does not count.
+- **Concrete** is bare rock at the reference road's grip; the loam is C4's field before its traffic, 0.3 m of it on
+  clay: "firm tilled loam", as VH-04 asks.
+- **The plough lane** is one of C4's tractors on one strip (`plough::Scene::aired`), its tyres' pressure given.
+- **Bench 1's grip** is now read against the tyre's own peak at the belt's speed, not its static friction (§514).
+
+**Effect.** On concrete it pulls 0.44 of its weight at 2 % slip, 0.92 at 10 % and 0.93 at 15 %, inside VH-04's
+0.87–0.99. On loam 0.50 at 12 % and 0.51 at 18 %, inside 0.45–0.60. Let down to 0.8 bar it pulls 11 % more at 15 % slip
+(VH-04: 10–18 %) and stands 19 mm deep where it stood 46, 58 % less, more than VH-04's 25–40 %. C1's rut climbing
+(§518) was needed for that: without it the soft tyre stood deeper than the hard one. On C4's field, pressed by its
+traffic at 200 kPa, either tyre stands only its lugs deep and letting it down gains 4 %.

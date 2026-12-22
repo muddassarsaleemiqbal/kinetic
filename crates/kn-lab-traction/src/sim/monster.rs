@@ -176,6 +176,14 @@ impl Monster {
         }
     }
 
+    /// The bodies of it that are on tyres, each with its tyre's radius and width.
+    pub(super) fn wheels(&self) -> Vec<(BodyId, [f64; 2])> {
+        match self {
+            Self::Plough(scene) => scene.wheels(),
+            Self::Crawlers(..) | Self::Train(_) => Vec::new(),
+        }
+    }
+
     /// Where its first machine is.
     pub(super) fn subject(&self) -> Option<DVec3> {
         match self {

@@ -1,0 +1,196 @@
+//! Bench 4's tractor: its drawbar test on concrete or loam and its plough lane, on tyres at 1.6 bar or let down to 0.8;
+//! what a key does to each, its frame, and what it shows.
+
+use kn_math::DVec3;
+use kn_physics::BodyId;
+use kn_stress::traction::bench::drawbar::{Drawbar, Field, Mark};
+use kn_stress::traction::plough::Scene;
+
+use super::{Act, View};
+use crate::palette::Tone;
+
+/// Steps a 60 fps frame.
+const STEPS: u32 = 4;
+/// The tyres' pressures, bar: a road's and a field's.
+const BARS: [f64; 2] = [1.6, 0.8];
+/// The slip the runs are compared at.
+const COMPARED: f64 = 0.15;
+/// C4's strip the plough lane works.
+const LANE: [u32; 1] = [2];
+
+/// What the tractor does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Work {
+    /// Its drawbar test on concrete.
+    #[default]
+    Concrete,
+    /// Its drawbar test on loam.
+    Loam,
+    /// Ploughing six furrows.
+    Plough,
+}
+
+/// What the bench is built with, and what its drawbar runs came to.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Yard {
+    pub(crate) work: Work,
+    /// Whether its tyres are let down.
+    pub(crate) down: bool,
+    /// The last whole run's pull at [`COMPARED`], over its weight: on concrete and on loam, at each pressure.
+    runs: [[Option<f64>; 2]; 2],
+}
+
+impl Yard {
+    fn bar(&self) -> f64 {
+        if self.down { BARS[1] } else { BARS[0] }
+    }
+
+    /// The tractor at its work. `None` if it cannot be built.
+    pub(super) fn build(&self) -> Option<Farm> {
+        Some(match self.work {
+            Work::Concrete => Farm::Drawbar(Box::new(Drawbar::new(Field::Concrete, self.bar())?)),
+            Work::Loam => Farm::Drawbar(Box::new(Drawbar::new(Field::Loam, self.bar())?)),
+            Work::Plough => Farm::Plough(Box::new(Scene::aired(1, &LANE, Some(self.bar()))?)),
+        })
+    }
+
+    /// Does what a key asks; returns whether the bench must be built again.
+    pub(super) fn act(&mut self, act: Act) -> bool {
+        let before = *self;
+        match act {
+            Act::Next => {
+                self.work = match self.work {
+                    Work::Concrete => Work::Loam,
+                    Work::Loam => Work::Plough,
+                    Work::Plough => Work::Concrete,
+                };
+            }
+            Act::Deflate => self.down = true,
+            Act::Inflate => self.down = false,
+            _ => {}
+        }
+        *self != before
+    }
+
+    /// Keeps what a finished run came to.
+    fn keep(&mut self, run: &Drawbar) {
+        let field = usize::from(run.setting().0 == Field::Loam);
+        if let Some(kept) = self.runs.get_mut(field).and_then(|r| r.get_mut(usize::from(self.down))) {
+            *kept = run.pull_at(COMPARED);
+        }
+    }
+
+    /// The kept runs on `field`, for the panel.
+    fn kept(&self, field: Field) -> Option<(String, Tone)> {
+        let [high, low] = *self.runs.get(usize::from(field == Field::Loam))?;
+        let one = |bar: f64, pull: Option<f64>| pull.map(|p| format!("{p:.2} at {bar:.1} bar"));
+        let runs: Vec<String> = [one(BARS[0], high), one(BARS[1], low)].into_iter().flatten().collect();
+        if runs.is_empty() {
+            return None;
+        }
+        let gain =
+            high.zip(low).map_or_else(String::new, |(h, l)| format!(": {:+.0} % let down", 100.0 * (l / h - 1.0)));
+        Some((format!("at 15 % slip it pulled {} of its weight{gain}", runs.join(" and ")), Tone::Good))
+    }
+}
+
+/// The bench on the stand.
+pub(crate) enum Farm {
+    /// The drawbar test.
+    Drawbar(Box<Drawbar>),
+    /// The plough lane.
+    Plough(Box<Scene>),
+}
+
+impl Farm {
+    /// One 60 fps frame. True once a run is over and must start again.
+    pub(super) fn frame(&mut self, yard: &mut Yard) -> bool {
+        match self {
+            Self::Drawbar(d) => {
+                let over = (0..STEPS).fold(false, |over, _| d.step() || over);
+                if over {
+                    yard.keep(d);
+                }
+                over
+            }
+            Self::Plough(p) => {
+                let _ = p.frame();
+                false
+            }
+        }
+    }
+
+    /// Its world and its ground, to draw.
+    pub(super) fn view(&self) -> View<'_> {
+        let (world, soil) = match self {
+            Self::Drawbar(d) => (d.world(), d.ground()),
+            Self::Plough(p) => (&p.site.world, p.site.terrain().world()),
+        };
+        View { world, aside: DVec3::ZERO, soil: Some(soil) }
+    }
+
+    /// Where the tractor is.
+    pub(super) fn subject(&self) -> Option<DVec3> {
+        match self {
+            Self::Drawbar(d) => Some(d.at()),
+            Self::Plough(p) => p.readings().first().map(|r| r.at),
+        }
+    }
+
+    /// Its wheels, each with its tyre's radius and width.
+    pub(super) fn wheels(&self) -> Vec<(BodyId, [f64; 2])> {
+        match self {
+            Self::Drawbar(d) => d.wheels(),
+            Self::Plough(p) => p.wheels(),
+        }
+    }
+
+    /// What the tractor is doing.
+    pub(crate) fn lines(&self, yard: &Yard) -> Vec<(String, Tone)> {
+        let bar = yard.bar();
+        match self {
+            Self::Drawbar(d) => {
+                let field = d.setting().0;
+                let r = d.reading();
+                let on = if field == Field::Concrete { "concrete" } else { "firm loam" };
+                let Mark { slip, pull } = r.now;
+                let mut out = vec![
+                    (format!("bench 4, a tractor's drawbar test on {on}, tyres at {bar:.1} bar"), Tone::Plain),
+                    (
+                        format!(
+                            "pulls {pull:.2} of its weight at {:.1} % slip, {:.1} km/h",
+                            100.0 * slip,
+                            3.6 * r.speed
+                        ),
+                        if slip > 0.2 { Tone::Bad } else { Tone::Plain },
+                    ),
+                    (each(r.loads, r.sinkage), Tone::Plain),
+                ];
+                out.extend(yard.kept(field));
+                out
+            }
+            Self::Plough(p) => {
+                let mut out = vec![(format!("bench 4, ploughing six furrows, tyres at {bar:.1} bar"), Tone::Plain)];
+                let readings = p.readings();
+                let Some(r) = readings.first() else { return out };
+                let four = |xs: &[f64]| <[f64; 4]>::try_from(xs).unwrap_or_default();
+                let slip = four(&r.slip).map(|s| format!("{:.0}", 100.0 * s)).join(" ");
+                let state = if r.working { "ploughing" } else { "turning" };
+                out.push((
+                    format!("{state} at {:.1} km/h, {:.1} kN of draft", 3.6 * r.speed, r.draft / 1e3),
+                    if r.working { Tone::Good } else { Tone::Plain },
+                ));
+                out.push((format!("wheels slipping {slip} %"), Tone::Plain));
+                out.push((each(four(&r.loads), four(&r.sinkage)), Tone::Plain));
+                out
+            }
+        }
+    }
+}
+
+/// Each tyre's load and depth: rear left, rear right, front left, front right.
+fn each(loads: [f64; 4], depths: [f64; 4]) -> String {
+    let loads = loads.map(|x| format!("{:.1}", x / 1e3)).join(" ");
+    let depths = depths.map(|x| format!("{:.0}", x * 1e3)).join(" ");
+    format!("loads {loads} kN, {depths} mm deep")
+}
