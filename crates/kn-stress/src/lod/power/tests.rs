@@ -9,8 +9,8 @@ use kn_units::{
     Seconds,
 };
 
-use super::Power;
-use crate::lod::car::tests::SECOND;
+use super::{Power, run_up};
+use crate::lod::car::tests::{SECOND, settled};
 use crate::lod::{Car, Hills, Standing, Waves};
 use crate::machines::specs::four_five;
 
@@ -25,7 +25,7 @@ struct Pickup {
 }
 
 impl Pickup {
-    fn new(kind: &Archetype, road: &Hills) -> Self {
+    fn new(kind: &Archetype, road: &Hills, speed: MetersPerSecond) -> Self {
         let mut world = StatWorld::new(
             road.0.clone(),
             vec![kind.clone()],
@@ -37,7 +37,7 @@ impl Pickup {
             archetype: 0,
             lane: 0,
             at: Meters::new(500.0),
-            speed: MetersPerSecond::new(21.0),
+            speed,
             fuel: Kilograms::new(40.0),
             charge: kind.capacity,
             engine: Kelvin::new(345.0).unwrap(),
@@ -66,9 +66,10 @@ impl Pickup {
         let (from, v, _) = car.motion();
         car.world.apply_force(car.frame, v.normalize_or(DVec3::X) * -drawn.drag.value(), from.position);
         if whole && power.is_none() {
-            *power = Some(Power::fit(car, kind, (&self.world.agents()[0], &drawn)).unwrap());
+            let a = &self.world.agents()[0];
+            *power = Some(Power::fit(car, kind, run_up(kind, a, &drawn).unwrap(), (a, &drawn)).unwrap());
         } else if !whole && let Some(p) = power.take() {
-            p.take_out(car);
+            let _ = p.take_out(car);
         }
         if let Some(p) = power {
             assert!(car.driven(road, p, kind, &drawn));
@@ -114,7 +115,8 @@ fn lod_13_a_pickup_hauls_uphill_far_and_back() {
     let climb = |k: u32| Meters::new(0.04 * 10.0 * f64::from(k.min(1_600 - k)));
     let road = Hills(Ring::new(Meters::new(10.0), &(0..1_600).map(climb).collect::<Vec<_>>()).unwrap());
 
-    let (mut near, mut far) = (Pickup::new(&kind, &road), Pickup::new(&kind, &road));
+    let speed = MetersPerSecond::new(21.0);
+    let (mut near, mut far) = (Pickup::new(&kind, &road, speed), Pickup::new(&kind, &road, speed));
     for p in [&mut near, &mut far] {
         p.come(&standing, &road, 0);
     }
@@ -155,4 +157,48 @@ fn lod_13_a_pickup_hauls_uphill_far_and_back() {
     assert!((a.engine.value() - b.engine.value()).abs() < 2.0, "coolant at {:?} and {:?}", a.engine, b.engine);
     assert!((b.odometer.value() / a.odometer.value() - 1.0).abs() < 5e-3);
     assert!(jolt < 0.1 && slowest > 150.0, "its speed moved {jolt} m/s, its crank fell to {slowest} rad/s");
+}
+
+/// The unladen car from 9 m/s on the level to its driver's 20 m/s and over a rise of 5 %, behind its engine, clutch and
+/// box, and a twin behind its engine's map: it changes up and down through its gears, its crank neither stalls nor
+/// overspeeds, turns with the wheels at its gear's ratio whenever the clutch is in, and the two keep together.
+#[test]
+fn a_car_changes_gear_through_its_clutch_and_box() {
+    let car = settled(4_000.0);
+    let mut kind = car.archetype().unwrap();
+    kind.driver.desired = MetersPerSecond::new(20.0);
+    let standing = car.standing().unwrap();
+    let climb = |k: u32| Meters::new(0.5 * f64::from(k.clamp(65, 85) - 65) - 0.5 * f64::from(k.clamp(300, 320) - 300));
+    let road = Hills(Ring::new(Meters::new(10.0), &(0..400).map(climb).collect::<Vec<_>>()).unwrap());
+    let speed = MetersPerSecond::new(9.0);
+    let (mut near, mut far) = (Pickup::new(&kind, &road, speed), Pickup::new(&kind, &road, speed));
+    for p in [&mut near, &mut far] {
+        p.come(&standing, &road, 0);
+    }
+    let (mut changes, mut was) = (Vec::new(), None);
+    let (mut least, mut most) = (f64::INFINITY, 0.0_f64);
+    for step in 0..24 * SECOND {
+        let now = u64::try_from(step + 1).unwrap();
+        near.step(&road, &kind, now, true);
+        far.step(&road, &kind, now, false);
+        let (car, power) = near.body.as_ref().unwrap();
+        let power = power.as_ref().unwrap();
+        let ((gear, held), crank) = (power.gear(), power.running(car).0);
+        if was != Some(gear) {
+            changes.push((step, gear));
+            was = Some(gear);
+        }
+        (least, most) = (least.min(crank), most.max(crank));
+        let v = near.world.agents()[0].speed.value();
+        if held && step % 60 == 0 {
+            let turns = v * kind.gears[gear] / kind.radius.value();
+            assert!((crank / turns - 1.0).abs() < 0.05, "in gear {gear} at {v} m/s its crank turns at {crank} rad/s");
+        }
+    }
+    let gears: Vec<usize> = changes.iter().map(|c| c.1).collect();
+    assert!(gears.windows(2).any(|g| g[1] < g[0]) && *gears.iter().max().unwrap() == 5, "{changes:?}");
+    assert!(least > 60.0 && most < 251.0, "its crank turned between {least} and {most} rad/s");
+    let (a, b) = (near.world.agents()[0], far.world.agents()[0]);
+    assert!((a.speed.value() - b.speed.value()).abs() < 1.5, "{} m/s against {}", a.speed, b.speed);
+    assert!((a.at.value() - 500.0) / (b.at.value() - 500.0) > 0.9, "{} m against {}", a.at, b.at);
 }

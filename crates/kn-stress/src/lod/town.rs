@@ -319,6 +319,19 @@ impl GridTown {
         (nodes, self.streets.iter().map(Street::eliminated).sum())
     }
 
+    /// What went on in it, in words.
+    pub(super) fn notes(&mut self) -> Vec<(&'static str, String)> {
+        let (r, (nodes, reduced)) = (self.reading(), self.size());
+        vec![
+            ("bus nodes", format!("{nodes}, {reduced} reduced")),
+            ("streets reduced now", r.reduced.to_string()),
+            ("strikes", format!("{}, {} woke a street", r.strikes, r.woken)),
+            ("breaker trips", r.trips.to_string()),
+            ("cars charging", r.charging.to_string()),
+            ("gensets on the grid", format!("{}, {:.0} kW", r.joined, r.output / 1e3)),
+        ]
+    }
+
     /// Solves that failed or did not settle, and the largest conservation error at the last commit.
     #[must_use]
     pub fn faults(&self) -> (u32, u32, f64) {

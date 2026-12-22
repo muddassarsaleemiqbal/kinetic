@@ -1,7 +1,8 @@
-//! The level of detail's scenes (`lod.md` §5, plan 1.41): the whole step against its budget, reducing and waking
+//! The level of detail's scenes (`lod.md` §5, plan 1.41): the whole step against its budget, its own work
 //! apart, and what the town went through.
 
-use kn_stress::lod::{LodKind, bench, determinism, monster, round_trip};
+use kn_stress::lod::bench::{LodMeasure, measure};
+use kn_stress::lod::{GridTown, LivingTown, LodKind, determinism, monster, round_trip};
 
 use super::budget::Shape;
 use super::{Family, Opts};
@@ -10,10 +11,10 @@ use crate::report::{Check, Line, Report, Trip};
 /// The level-of-detail family.
 pub const FAMILY: Family = Family {
     name: "lod",
-    about: "the level of detail's scenes, L2 and L4 so far: a 100,000-part vehicle approached and boarded, a town's grid woken by lightning",
+    about: "the level of detail's scenes: L1 a living town, L2 a 100,000-part vehicle boarded, L4 a grid woken by lightning",
     scenes: || LodKind::ALL.iter().map(|k| k.name()).collect(),
     find: |s| LodKind::by_name(s).map(LodKind::name),
-    // L2's whole visit, 4 km in, aboard and 4 km out; L4's half minute.
+    // L2's whole visit, 4 km in, aboard and 4 km out; the towns' half minute.
     defaults: |s| if LodKind::by_name(s) == Some(LodKind::Monster) { (13_000, 0) } else { (600, 1800) },
     measure: run,
     hashes,
@@ -23,15 +24,16 @@ pub const FAMILY: Family = Family {
 fn run(name: &str, o: &Opts) -> Option<Report> {
     let kind = LodKind::by_name(name)?;
     let (whole, worst, found) = match kind {
+        LodKind::Living => town(measure(LivingTown::whole(o.scale)?, o.warm, o.frames)),
         LodKind::Monster => vehicle(o)?,
-        LodKind::Grid => grid(o)?,
+        LodKind::Grid => town(measure(GridTown::whole(o.scale)?, o.warm, o.frames)),
     };
     let b = kind.budget();
     let shape = Shape { average: b.total.0, worst: b.total.1, scaled: b.scaled, ratio: b.ratio };
     let mut lines = shape.lines("whole", o.scale, whole, worst);
     lines.extend(found.lines);
     let mut notes =
-        vec![("reducing and waking".to_owned(), format!("{:.3} ms average, budget {:.2}", found.lod, b.lod))];
+        vec![("level of detail's own work".to_owned(), format!("{:.3} ms average, budget {:.2}", found.lod, b.lod))];
     notes.extend(found.notes);
     Some(Report {
         family: FAMILY.name,
@@ -56,28 +58,12 @@ struct Found {
     hash: u64,
 }
 
-/// L4's run: its average and worst frames, and the rest.
-fn grid(o: &Opts) -> Option<(f64, f64, Found)> {
-    let m = bench::measure(o.scale, o.warm, o.frames)?;
-    let r = m.reading;
-    let found = Found {
-        lines: vec![
-            Line::faults("failed solves", u64::from(m.faults.0)),
-            Line::faults("unsettled solves", u64::from(m.faults.1)),
-        ],
-        lod: m.lod,
-        notes: vec![
-            ("worst frame a strike woke a street".to_owned(), format!("{:.3} ms", m.waking)),
-            ("bus nodes".to_owned(), format!("{}, {} reduced", m.size.0, m.size.1)),
-            ("streets reduced now".to_owned(), r.reduced.to_string()),
-            ("strikes".to_owned(), format!("{}, {} woke a street", r.strikes, r.woken)),
-            ("breaker trips".to_owned(), r.trips.to_string()),
-            ("cars charging".to_owned(), r.charging.to_string()),
-            ("gensets on the grid".to_owned(), format!("{}, {:.0} kW", r.joined, r.output / 1e3)),
-        ],
-        hash: m.hash,
-    };
-    Some((m.average, m.worst, found))
+/// L1's or L4's run: its average and worst frames, and the rest.
+fn town(m: LodMeasure) -> (f64, f64, Found) {
+    let mut notes = vec![("worst frame something woke or came near".to_owned(), format!("{:.3} ms", m.waking))];
+    notes.extend(m.notes);
+    let lines = m.faults.iter().map(|&(what, n)| Line::faults(what, n)).collect();
+    (m.average, m.worst, Found { lines, lod: m.lod, notes, hash: m.hash })
 }
 
 /// L2's run: its average and worst frames, and the rest.

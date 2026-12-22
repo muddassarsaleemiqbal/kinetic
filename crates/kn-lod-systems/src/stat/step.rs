@@ -44,7 +44,7 @@ pub(crate) struct Asked {
     w: f64,
     into: f64,
     /// The alternator's torque on the engine, N·m.
-    shaft: f64,
+    pub(crate) shaft: f64,
 }
 
 impl Asked {

@@ -21351,7 +21351,46 @@ a far pickup's coolant fell 5 K behind a near one's in 90 s. That same share, me
 | Speed's move as its engine is fitted again | | 0.005 m/s | no spike |
 | Crank | | 197 rad/s and up | no stall |
 
-**Left.** The whole engine drives through one gear: changing it on the move waits for a gearbox in a stress scene. The far
+**Left.** The whole engine drives through one gear (§540 gives it a clutch and a box). The far
 engine gives its coolant one share at every load. LOD-16's ten freight trains: the statistical world has road vehicles only.
 The haul is 90 s where the design says 300 s, since both are steady after 40 s. Building the vehicle on another thread is
 for the game's streaming.
+
+## 540. L1, the living town (plan 1.41, `lod.md` §5.1) (2026-12-22)
+
+**Context.** L1 asks for a thousand vehicles in a town of 4 km by 4 km, ten thousand on the roads beyond it and a player
+driving through at 40 m/s, every tier changing all the time with no hitch. It gives 20 cars at LOD0, 180 at LOD1 and 800
+at LOD2, numbers older than the bands of `lod.md` §3.3.
+
+**Decision, the town.** Three carriageways each way across and two along, each of a hundred cars a lane 40 m apart, the
+last two over the others on 6.5 m bridges with ramps of 5 %, so no two streets meet on the level. A street is a
+statistical route whose traffic leaves at one edge and comes in at the other, 2 km from the player and always statistical
+there. Ten thousand cars drive a 128 km road of hills beyond. The scale multiplies the streets; past ×1 the bridges are one
+viaduct.
+
+**Decision, the tiers are the manager's.** Every car has a driver on its street, so beyond 320 m it is statistical (§3.3),
+and what is near is what the bands say: at ×1 some 6 cars at LOD0, 12 at LOD1, 41 at LOD2. Holding 800 at LOD2 would test a
+rule the game does not have.
+
+**Decision, a car near by.** LOD0 is the whole car (29 bodies on four tyres) behind its engine cylinder by cylinder; LOD1 the
+same behind its engine's map; LOD2 its reduced tree. Each is a world of its own stepped as a task, as the fleet's islands
+are; its driver keeps it clear of the car ahead through its twin in the lane, near or far. Cars are built, and engines run
+up, off the simulation's threads and taken up 12 ticks after they were asked for; a promotion then only sets the car down
+or fits the engine, brought to the wheels' speed in half a second of running. LOD1 steps at 240 Hz until islands have
+rates of their own (#40).
+
+**Decision, its clutch and gears.** The near engine now drives through a dry clutch and a synchromesh box. Its driver takes the
+gear the statistical one picks, keeps each at least 1.5 s, and gives the torque asked at its own ratio: the clutch opens,
+the cone brings the input shaft to the gear, and the clutch comes in over 0.4 s with the engine brought to meet it. The
+alternator, the gears' loss and the brakes act where they are.
+
+**Effect.** Half the cars, nine seconds: 105 changes across all three boundaries, none moving a car by more than 1e-12 m or
+2.2e-4 m/s, no two cars closer than 73 m, no fault. Beside the same town with nobody in it, the cars have run 0.03 %
+farther on 0.05 % less fuel. The same to the bit on one thread and on four, with builders or without, and from a save with
+builds under way, which are run again from what they were asked. A car pulling away through its gears keeps its crank
+between 60 and 251 rad/s and loses 0.3 to 0.5 m/s at each change, as a real one does and its twin does not: in 24 s it is
+8 % behind it.
+
+**Left.** The budgets (0.45 ms and 5.8 ms a frame) wait for the speed phase: on the cloud machine, busy, ×1 takes some 160 ms.
+Trains and ships: the statistical world has road vehicles only. The town's grid is L4's; L5 joins them. Cars keep their
+lanes and do not turn off.

@@ -13,6 +13,7 @@ kn-lod-core.workspace = true
 kn-math.workspace = true
 kn-physics.workspace = true
 kn-units.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

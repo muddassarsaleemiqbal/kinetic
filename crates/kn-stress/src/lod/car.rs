@@ -20,6 +20,7 @@ use kn_units::{
 };
 
 use crate::rig::{Rig, along, cuboid, cylinder};
+use crate::save::part;
 
 /// Its axles before and behind its centre, its wheels to each side, and the frame's centre over the hubs, m.
 const HALF_BASE: f64 = 1.5;
@@ -136,6 +137,20 @@ impl Car {
         let lost = tree.restore(&mut self.world)?;
         self.reduced = None;
         Ok(lost)
+    }
+
+    /// It as bytes: its world, its tyres and its reduced tree.
+    pub(super) fn save(&self) -> Result<Vec<u8>, String> {
+        let world = self.world.save().map_err(|e| format!("saving a car: {e}"))?;
+        part::write(&(world, &self.tyres, &self.reduced), "a car")
+    }
+
+    /// Reads [`Car::save`]'s bytes over this one, another of the same.
+    pub(super) fn read_back(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (world, tyres, reduced): (Vec<u8>, _, _) = part::read(bytes, "a car")?;
+        self.world = World::restore(&world).map_err(|e| format!("reading a car: {e}"))?;
+        (self.tyres, self.reduced) = (tyres, reduced);
+        Ok(())
     }
 
     /// This car in `world`, a copy of its own.

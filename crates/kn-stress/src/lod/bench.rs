@@ -1,27 +1,69 @@
-//! L4 measured: its frame times against its budget.
+//! The town scenes, L1 and L4, measured: their frame times against their budgets. L2 has a bench of its own.
 
-use super::{GridTown, Tiers, TownReading};
+use super::{GridTown, LivingTown, Tiers};
 use crate::save::Whole;
 
 /// One run of a scene.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LodMeasure {
-    /// Reducing and waking, on average, ms a frame.
+    /// What the level of detail does (choosing tiers, reducing, waking), on average, ms a frame.
     pub lod: f64,
     /// The whole simulation's average and worst frames, ms.
     pub average: f64,
     /// See `average`.
     pub worst: f64,
-    /// The worst frame a strike woke a street in, ms.
+    /// The worst frame in which something came to a finer tier, ms.
     pub waking: f64,
-    /// What happened by the end.
-    pub reading: TownReading,
-    /// The buses' nodes, and those the reductions take out.
-    pub size: (usize, usize),
-    /// Solves that failed, solves that did not settle, and the largest conservation error at the last commit.
-    pub faults: (u32, u32, f64),
+    /// What must not have happened, each with how often it did.
+    pub faults: Vec<(&'static str, u64)>,
+    /// What went on, in words.
+    pub notes: Vec<(String, String)>,
     /// The scene's hash at the end.
     pub hash: u64,
+}
+
+/// A scene this bench runs.
+pub trait Scene: Whole {
+    /// One 240 Hz step.
+    fn step(&mut self);
+    /// Seconds the last step took: what the level of detail did, and altogether.
+    fn times(&mut self) -> (f64, f64);
+    /// How many things have come to a finer tier so far.
+    fn woken(&mut self) -> u32;
+    /// What must not have happened, each with how often it did.
+    fn faults(&self) -> Vec<(&'static str, u64)>;
+    /// What went on in it, in words.
+    fn notes(&mut self) -> Vec<(&'static str, String)>;
+}
+
+impl LivingTown {
+    /// L1 at scale `k`; `None` if it cannot be built.
+    #[must_use]
+    pub fn whole(k: u32) -> Option<Self> {
+        Self::new(k)
+    }
+}
+
+impl Scene for LivingTown {
+    fn step(&mut self) {
+        self.step();
+    }
+
+    fn times(&mut self) -> (f64, f64) {
+        (self.reading().lod, self.reading().total)
+    }
+
+    fn woken(&mut self) -> u32 {
+        self.reading().finer.iter().sum()
+    }
+
+    fn faults(&self) -> Vec<(&'static str, u64)> {
+        vec![("cars whose change or tyres failed", u64::try_from(self.faults()).unwrap_or(u64::MAX))]
+    }
+
+    fn notes(&mut self) -> Vec<(&'static str, String)> {
+        Self::notes(self)
+    }
 }
 
 impl GridTown {
@@ -32,32 +74,55 @@ impl GridTown {
     }
 }
 
-/// Runs L4 at `scale` for `warm` frames, then measures `frames`; `None` if it cannot be built.
-#[must_use]
-pub fn measure(scale: u32, warm: u32, frames: u32) -> Option<LodMeasure> {
-    let mut town = GridTown::whole(scale)?;
-    for _ in 0..warm {
-        town.frame();
+impl Scene for GridTown {
+    fn step(&mut self) {
+        self.step();
     }
-    let mut out = LodMeasure { size: town.size(), ..LodMeasure::default() };
+
+    fn times(&mut self) -> (f64, f64) {
+        (self.reading().lod, self.reading().total)
+    }
+
+    fn woken(&mut self) -> u32 {
+        self.reading().woken
+    }
+
+    fn faults(&self) -> Vec<(&'static str, u64)> {
+        let (failed, unsettled, _) = self.faults();
+        vec![("failed solves", failed.into()), ("unsettled solves", unsettled.into())]
+    }
+
+    fn notes(&mut self) -> Vec<(&'static str, String)> {
+        Self::notes(self)
+    }
+}
+
+/// Runs `scene` for `warm` frames, then measures `frames`.
+#[must_use]
+pub fn measure(mut scene: impl Scene, warm: u32, frames: u32) -> LodMeasure {
+    for _ in 0..warm {
+        scene.frame();
+    }
+    let mut out = LodMeasure::default();
     for _ in 0..frames {
-        let woken = town.reading().woken;
+        let woken = scene.woken();
         let (mut lod, mut total) = (0.0, 0.0);
         for _ in 0..4 {
-            town.step();
-            let r = town.reading();
-            lod += r.lod * 1e3;
-            total += r.total * 1e3;
+            scene.step();
+            let t = scene.times();
+            lod += t.0 * 1e3;
+            total += t.1 * 1e3;
         }
         out.lod += lod;
         out.average += total;
         out.worst = out.worst.max(total);
-        if town.reading().woken > woken {
+        if scene.woken() > woken {
             out.waking = out.waking.max(total);
         }
     }
     let n = f64::from(frames.max(1));
     (out.lod, out.average) = (out.lod / n, out.average / n);
-    (out.reading, out.faults, out.hash) = (town.reading(), town.faults(), town.hash());
-    Some(out)
+    let notes = scene.notes().into_iter().map(|(what, how)| (what.to_owned(), how));
+    (out.faults, out.notes, out.hash) = (scene.faults(), notes.collect(), scene.hash());
+    out
 }

@@ -31,7 +31,7 @@ use kn_units::Meters;
 use crate::linkage::Linkage;
 
 /// A vehicle, as its reduced tree is made from it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Vehicle {
     /// Its frame.
     pub frame: BodyId,
@@ -42,7 +42,7 @@ pub struct Vehicle {
 }
 
 /// A wheel of a [`Vehicle`].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Wheel {
     /// The hinge it turns on.
     pub hub: JointId,
@@ -64,7 +64,7 @@ pub enum ReduceError {
 }
 
 /// One wheel's travel.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Strut {
     /// The hinge its wheel turns on, and the body that hinge is on.
     hub: JointId,
@@ -92,7 +92,7 @@ struct Strut {
 }
 
 /// A function given at evenly spaced points.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 struct Table {
     first: f64,
     step: f64,
@@ -121,7 +121,7 @@ impl Table {
 }
 
 /// What one wheel's travel does to another's force: an anti-roll bar's or a rigid axle's.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Tie {
     /// The wheel pushed, and the wheel whose travel past `from` pushes it.
     on: usize,
@@ -132,7 +132,7 @@ struct Tie {
 }
 
 /// One linkage and the bodies its parts are, with the struts of its hubs.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Group {
     linkage: Linkage,
     bodies: Vec<BodyId>,
@@ -140,7 +140,7 @@ struct Group {
 }
 
 /// What a vehicle becomes far away.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ReducedTree {
     frame: BodyId,
     groups: Vec<Group>,
@@ -151,7 +151,7 @@ pub struct ReducedTree {
 }
 
 /// The parts taken out.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Out {
     swapped: Swapped,
     slides: Vec<JointId>,

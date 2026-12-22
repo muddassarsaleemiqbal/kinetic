@@ -12,6 +12,8 @@ use kn_units::{KilogramsPerSecond, NewtonMeters, RadiansPerSecond, Seconds};
 const DT: f64 = 1.0 / 240.0;
 /// The rack its governor turns a cycle for a torque that misses by the whole.
 const GAIN: f64 = 0.1;
+/// The least torque its governor takes a miss as a share of, N·m.
+const LEAST: f64 = 100.0;
 
 /// How an engine is swept.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,7 +95,7 @@ fn fuel_at(points: &[(f64, f64)], t: f64) -> f64 {
 
 /// An engine as it runs warm at a steady speed under a steady load, for a vehicle that comes near: its turbocharger spun
 /// up, its walls soaked, its cylinders part way through their cycles.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Running {
     /// The engine.
     pub engine: Engine,
@@ -103,40 +105,50 @@ pub struct Running {
     pub rack: f64,
     /// The share of its fuel's heat that its coolant takes.
     pub to_coolant: f64,
+    /// What its cylinders give its walls, W.
+    walls: f64,
 }
 
-/// The engine of `spec` run up at `speed` until it gives `torque` steadily, over `settle` seconds, its rack turned by a
-/// governor on what the mean torque misses, its walls kept as warm as long running at that load would have them (they
-/// take a minute or so to get there). `None` if it cannot be built, or gives less than that at its full rack.
+/// The engine of `spec` run up at `speed` until it gives `torque` steadily, over `settle` seconds
+/// ([`Running::brought`]). `None` if it cannot be built, or gives less than that at its full rack.
 #[must_use]
 pub fn engine_at(spec: &EngineSpec, speed: RadiansPerSecond, torque: NewtonMeters, settle: Seconds) -> Option<Running> {
-    let mut engine = Engine::new(spec.clone(), 0.0, 101_325.0, 293.15, 363.15).ok()?;
-    let (w, want) = (speed.value(), torque.value());
-    // Two crank turns, a four-stroke's cycle, at a time.
-    let cycle = (4.0 * core::f64::consts::PI / w).max(DT);
-    let steps = libm::ceil(cycle / DT);
-    let warm = Inputs::warm(0.0, w, DT, 0.0);
-    let (mut angle, mut rack, mut spent) = (0.0, 0.5, 0.0);
-    let (mut mean, mut share, mut walls) = (0.0, 0.0, 0.0);
-    while spent < settle.value() {
-        let (chemical, gave, mut heat) = (engine.books.chemical, engine.books.wall, 0.0);
-        let mut n = 0.0;
-        mean = 0.0;
-        while n < steps {
-            let out = engine.step(&Inputs::warm(angle, w, DT, rack));
-            angle += w * DT;
-            mean += (out.torque - out.damping * w) / steps;
-            heat += out.q_coolant * DT;
-            n += 1.0;
+    let engine = Engine::new(spec.clone(), 0.0, 101_325.0, 293.15, 363.15).ok()?;
+    let mut run = Running { engine, angle: 0.0, rack: 0.5, to_coolant: 0.0, walls: 0.0 };
+    run.brought(speed, torque, settle).then_some(run)
+}
+
+impl Running {
+    /// Runs it on a dynamometer at `speed` until it gives `torque` steadily, over `settle` seconds, its rack turned by a
+    /// governor on what the mean torque misses, its walls kept as warm as long running at that load would have them (they
+    /// take a minute or so to get there). False if it still gives less than that.
+    pub fn brought(&mut self, speed: RadiansPerSecond, torque: NewtonMeters, settle: Seconds) -> bool {
+        let (w, want) = (speed.value(), torque.value());
+        // Two crank turns, a four-stroke's cycle, at a time.
+        let cycle = (4.0 * core::f64::consts::PI / w).max(DT);
+        let steps = libm::ceil(cycle / DT);
+        let warm = Inputs::warm(0.0, w, DT, 0.0);
+        let (mut mean, mut spent) = (0.0, 0.0);
+        while spent < settle.value() {
+            let (chemical, gave, mut heat) = (self.engine.books.chemical, self.engine.books.wall, 0.0);
+            let mut n = 0.0;
+            mean = 0.0;
+            while n < steps {
+                let out = self.engine.step(&Inputs::warm(self.angle, w, DT, self.rack));
+                self.angle += w * DT;
+                mean += (out.torque - out.damping * w) / steps;
+                heat += out.q_coolant * DT;
+                n += 1.0;
+            }
+            self.rack = kn_math::det::clamp(self.rack + GAIN * (want - mean) / want.abs().max(LEAST), 0.0, 1.0);
+            let burnt = self.engine.books.chemical - chemical;
+            if burnt > 0.0 {
+                self.to_coolant += (heat / burnt - self.to_coolant) * 0.1;
+            }
+            self.walls += ((self.engine.books.wall - gave) / (steps * DT) - self.walls) * 0.1;
+            self.engine.soak(self.walls, (warm.t_coolant, warm.t_oil));
+            spent += steps * DT;
         }
-        rack = kn_math::det::clamp(rack + GAIN * (want - mean) / want.abs().max(1.0), 0.0, 1.0);
-        let burnt = engine.books.chemical - chemical;
-        if burnt > 0.0 {
-            share += (heat / burnt - share) * 0.1;
-        }
-        walls += ((engine.books.wall - gave) / (steps * DT) - walls) * 0.1;
-        engine.soak(walls, (warm.t_coolant, warm.t_oil));
-        spent += steps * DT;
+        mean > want - 0.1 * want.abs().max(LEAST)
     }
-    (mean > 0.9 * want).then_some(Running { engine, angle, rack, to_coolant: share })
 }

@@ -20,7 +20,7 @@ const CLOSED: f64 = 1e-10;
 const STRIDE: f64 = 0.02;
 
 /// A part of the linkage: its mass (kg), principal inertia (kg·m²) and where it stood when it was read.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Part {
     pub mass: f64,
     pub inertia: DVec3,
@@ -28,7 +28,7 @@ pub(crate) struct Part {
 }
 
 /// A joint of the linkage between two parts, or a part and the frame (`None`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Pin {
     pub parent: Option<usize>,
     pub child: Option<usize>,
@@ -36,7 +36,7 @@ pub(crate) struct Pin {
 }
 
 /// A wheel's hub: a point of one part, whose place along `axis` (of any length) is the wheel's travel.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Hub {
     pub part: usize,
     pub point: DVec3,
@@ -69,7 +69,7 @@ struct Row {
 }
 
 /// The bodies between a frame and its wheels.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Linkage {
     pub parts: Vec<Part>,
     pub pins: Vec<Pin>,

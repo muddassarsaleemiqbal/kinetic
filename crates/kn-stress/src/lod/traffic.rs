@@ -89,11 +89,20 @@ impl Standing {
     /// The car set down at `along` on `road`, rolling at `speed`. `None` if it cannot be.
     #[must_use]
     pub fn at(&self, road: &Hills, along: Meters, speed: MetersPerSecond) -> Option<Car> {
-        let mut car = self.car.over(kn_physics::World::restore(&self.world).ok()?);
-        let under = road.pose(along);
-        let radius = car.vehicle.wheels.first()?.radius;
-        arrive(&mut car.world, &car.vehicle, (under, self.frame), (speed, radius)).ok()?;
-        Some(car)
+        let mut car = self.car()?;
+        self.set_down(&mut car, road, along, speed).then_some(car)
+    }
+
+    /// The car as it stands, to be set down: the work of a while. `None` if its world cannot be read back.
+    #[must_use]
+    pub fn car(&self) -> Option<Car> {
+        Some(self.car.over(kn_physics::World::restore(&self.world).ok()?))
+    }
+
+    /// Sets `car`, one of these, whole or reduced, down at `along` on `road`, rolling at `speed`. False if it cannot be.
+    pub fn set_down(&self, car: &mut Car, road: &Hills, along: Meters, speed: MetersPerSecond) -> bool {
+        let Some(radius) = car.vehicle.wheels.first().map(|w| w.radius) else { return false };
+        arrive(&mut car.world, &car.vehicle, (road.pose(along), self.frame), (speed, radius)).is_ok()
     }
 
     /// How far `car`'s frame is over where it would stand on `road`, m.

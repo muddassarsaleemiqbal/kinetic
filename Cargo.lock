@@ -4159,6 +4159,7 @@ dependencies = [
  "kn-math",
  "kn-physics",
  "kn-units",
+ "serde",
 ]
 
 [[package]]

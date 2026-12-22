@@ -1,5 +1,7 @@
 //! The level of detail's monster scenes (`docs/design/lod.md` §5; plan 1.41). Built so far:
 //!
+//! - **L1** ([`LivingTown`]): a thousand cars on a town's streets and ten thousand on the roads beyond, each as whole or as
+//!   simple as the player's drive through them makes it.
 //! - **L2** ([`monster::RoadTrain`]): scene I's 100,080-part road train approached from 4 km, boarded, edited, broken
 //!   and left again.
 //! - **L4** ([`GridTown`]): a 5,000-bus town grid whose streets are reduced to exact equivalents while nobody is near,
@@ -7,13 +9,14 @@
 //!
 //! And the whole machine the mechanical and subsystem cases run on (`lod-mechanical.md` §9, `lod-systems.md` §6; plans
 //! 1.38, 1.40): a four-wheel-drive car on double wishbones ([`Car`]), driven as itself and as its reduced tree
-//! ([`kn_lod_mech::ReducedTree`]) over the same road, and set down from the statistical world ([`Standing`]). L1 and L3
-//! build on it.
+//! ([`kn_lod_mech::ReducedTree`]) over the same road, and set down from the statistical world ([`Standing`]). L3 is
+//! still to build on it.
 
 pub mod bench;
 mod car;
 mod ev;
 mod genset;
+mod living;
 pub mod monster;
 mod power;
 mod storm;
@@ -22,7 +25,8 @@ mod town;
 mod traffic;
 
 pub use car::{Car, Waves};
-pub use power::Power;
+pub use living::{Jump, LivingReading, LivingSize, LivingTown};
+pub use power::{Power, run_up};
 pub use town::{GridTown, Tiers, TownReading, TownSize};
 pub use traffic::{Hills, Standing};
 
@@ -31,6 +35,8 @@ use crate::save::{RoundTrip, Whole, go_on};
 /// The level-of-detail scenes built here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LodKind {
+    /// L1: the living town.
+    Living,
     /// L2: the 100,080-part vehicle approached, boarded and edited.
     Monster,
     /// L4: the town's grid woken by faults.
@@ -52,12 +58,13 @@ pub struct LodBudget {
 
 impl LodKind {
     /// Every scene built, in the design's order.
-    pub const ALL: [Self; 2] = [Self::Monster, Self::Grid];
+    pub const ALL: [Self; 3] = [Self::Living, Self::Monster, Self::Grid];
 
     /// Its short name.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
+            Self::Living => "L1-town",
             Self::Monster => "L2-monster",
             Self::Grid => "L4-wake",
         }
@@ -77,6 +84,7 @@ impl LodKind {
     #[must_use]
     pub const fn budget(self) -> LodBudget {
         match self {
+            Self::Living => LodBudget { lod: 0.45, total: (5.8, 10.5), scaled: [10.5, 19.5, 38.0], ratio: 7.2 },
             Self::Monster => LodBudget { lod: 0.35, total: (7.2, 14.5), scaled: [14.0, 28.0, 55.0], ratio: 8.2 },
             Self::Grid => LodBudget { lod: 0.25, total: (2.8, 8.5), scaled: [5.6, 11.2, 22.5], ratio: 8.2 },
         }
@@ -88,6 +96,7 @@ impl LodKind {
 #[must_use]
 pub fn round_trip(kind: LodKind, scale: u32, before: u32, after: u32) -> Option<Result<RoundTrip, String>> {
     let r = match kind {
+        LodKind::Living => go_on(LivingTown::whole(scale)?, LivingTown::whole(scale)?, before, after),
         LodKind::Monster => go_on(monster::RoadTrain::whole(scale)?, monster::RoadTrain::whole(scale)?, before, after),
         LodKind::Grid => go_on(GridTown::whole(scale)?, GridTown::whole(scale)?, before, after),
     };
@@ -100,6 +109,7 @@ pub fn determinism(kind: LodKind, scale: u32, frames: u32) -> [Option<u64>; 2] {
     [1, 10].map(|threads| {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
         pool.install(|| match kind {
+            LodKind::Living => run(LivingTown::whole(scale)?, frames),
             LodKind::Monster => run(monster::RoadTrain::whole(scale)?, frames),
             LodKind::Grid => run(GridTown::whole(scale)?, frames),
         })

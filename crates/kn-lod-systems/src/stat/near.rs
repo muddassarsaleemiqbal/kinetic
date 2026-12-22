@@ -9,7 +9,7 @@ use super::step::{asks, booked, moved};
 use super::{StatAgent, StatWorld};
 
 /// What a near vehicle's own body is given over a step.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Drawn {
     /// The torque on its driven wheels, all of them, ahead: its engine's through its gears, or its brakes' (negative).
     pub torque: NewtonMeters,
@@ -21,6 +21,8 @@ pub struct Drawn {
     pub engine: NewtonMeters,
     /// See `engine`.
     pub ratio: f64,
+    /// The alternator's share of `engine`.
+    pub alternator: NewtonMeters,
 }
 
 impl StatWorld {
@@ -58,6 +60,7 @@ impl StatWorld {
             drag: Newtons::new(asked.drag),
             engine: NewtonMeters::new(asked.at_crank(kind)),
             ratio: asked.ratio,
+            alternator: NewtonMeters::new(asked.shaft),
         };
         let b = StatAgent { last: now, ..booked(&a, kind, around.ambient, &asked, h) };
         self.set(k, b, true);
@@ -86,6 +89,33 @@ impl StatWorld {
         if let Some(a) = self.agents().get(k).copied() {
             self.set(k, a, false);
         }
+    }
+
+    /// Every vehicle's state and whether it is near, in the order they were added: what a save keeps.
+    #[must_use]
+    pub fn kept(&self) -> Vec<(StatAgent, bool)> {
+        self.agents().iter().enumerate().map(|(k, a)| (*a, self.is_near(k))).collect()
+    }
+
+    /// Takes back what [`StatWorld::kept`] gave, in a world of the same vehicles. Whether it had them all and no other;
+    /// the world is left as it was where not.
+    pub fn restore(&mut self, kept: &[(StatAgent, bool)]) -> bool {
+        let same =
+            |(a, (b, _)): (&StatAgent, &(StatAgent, bool))| (a.id, a.lane, a.archetype) == (b.id, b.lane, b.archetype);
+        if kept.len() != self.agents().len() || !self.agents().iter().zip(kept).all(same) {
+            return false;
+        }
+        for (k, &(a, near)) in kept.iter().enumerate() {
+            self.set(k, a, near);
+        }
+        true
+    }
+
+    /// The least room between two vehicles of a lane, bumper to bumper; [`f64::INFINITY`] with no two in any.
+    #[must_use]
+    pub fn least_room(&self) -> Meters {
+        let gaps = (0..self.agents().len()).filter_map(|k| self.ahead(k));
+        Meters::new(gaps.map(|(gap, _)| gap).fold(f64::INFINITY, f64::min))
     }
 }
 
