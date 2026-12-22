@@ -402,7 +402,8 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
             "Tab station  Enter start or stop  - = breakers  P do the nut up  J undo it  U the wrench's other hose"
         }
         Rig::Splitter(_) => {
-            "Tab station  Enter motor  - = the ram back or out  Up Down another log  J stick the unloading valve"
+            "Tab station  Enter motor  - = the ram back or out  Up Down another log  J stick the unloading valve  \
+             N dust in the tank  U a rag on the strainer  X service it"
         }
         Rig::Backhoe(_) => {
             "Tab station  - = lift  Up Down bucket  [ ] steer  J stabiliser  P breaker  Enter H throttle  N burst a hose  U drain"

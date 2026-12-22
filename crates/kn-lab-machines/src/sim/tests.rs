@@ -395,6 +395,12 @@ fn hydraulics(lab: &mut Lab) {
     lab.act(Act::LoadUp);
     run(lab, 300);
     assert!(text(lab).contains("IN TWO"), "{}", text(lab));
+    lab.act(Act::Nail);
+    lab.act(Act::Unplug);
+    run(lab, 60);
+    assert!(text(lab).contains("RATTLES") && lab.note.contains("bubbles"), "{}", text(lab));
+    lab.act(Act::Reset);
+    assert!(lab.note.contains("new pump"));
     assert!(lab.act(Act::NextStation));
     lab.build();
     lab.act(Act::LoadUp);

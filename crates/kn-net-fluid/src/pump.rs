@@ -7,7 +7,13 @@
 //! Its displacement is fixed until [`Pump::set_stroke`] tilts its swash plate: a hydrostatic drive's pump goes over
 //! centre, and at a negative stroke, turning the same way, takes its oil in at its outlet and delivers at its inlet
 //! (Merritt, section 3.10: the same laws at the displacement the plate's angle leaves). Its leakage, which is the
-//! pressure's across fixed gaps, stays.
+//! pressure's across fixed gaps, stays; [`Pump::set_wear`] opens them.
+//!
+//! **Starved.** Mineral oil holds a tenth of its volume of air at the atmosphere's pressure (its Bunsen coefficient, 0.09: Totten, *Handbook
+//! of Hydraulic Fluid Technology*, 2nd ed. 2012, ch. 7) and lets it go as the pressure over it falls, which swells as it does: at an
+//! absolute inlet pressure `p` each litre brings `0.09 (p_a − p)/p` litres of bubbles that take up the pump's room (Henry's and Boyle's
+//! laws, all of it let go by the time it is in the teeth). A pump that [draws](Pump::drawing) so loses 8 % at half an atmosphere, a quarter
+//! at a fifth and more than half at a twentieth: behind a blocked strainer it starves instead of pulling a vacuum.
 
 use kn_units::{CubicMetersPerRadian, CubicMetersPerSecond, NewtonMeters, Pascals};
 
@@ -15,6 +21,12 @@ use kn_net_core::stamp::{add, at};
 use kn_net_core::{Ctx, Element, Node, PortKind};
 
 use crate::shaft;
+
+/// A standard atmosphere (ISO 2533), and the pressure where an oil's lightest parts boil off, Pa.
+const ATMOSPHERE: f64 = 101_325.0;
+const VAPOUR: f64 = 2e3;
+/// Oil's Bunsen coefficient for air.
+const DISSOLVED: f64 = 0.09;
 
 /// A pump. Terminals: inlet, outlet.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -29,6 +41,15 @@ pub struct Pump {
     /// The share of what it draws in that is air.
     #[serde(default)]
     air: f64,
+    /// Whether its inlet's pressure decides how full it draws.
+    #[serde(default)]
+    draws: bool,
+    /// Its leakage's gain as its gaps open, in a new one's.
+    #[serde(default)]
+    opened: f64,
+    /// How full it drew at the last commit.
+    #[serde(default)]
+    full: f64,
     /// The width of the switch between pumping and motoring in `Δp ω`, Pa·rad/s (`shaft.rs`).
     width: f64,
     rate: f64,
@@ -57,6 +78,9 @@ impl Pump {
             displacement,
             stroke: 1.0,
             air: 0.0,
+            draws: false,
+            opened: 0.0,
+            full: 1.0,
             leakage,
             efficiency: shaft::efficiency(efficiency),
             width: shaft::width(rated, rated_speed),
@@ -84,15 +108,55 @@ impl Pump {
         self.air = kn_math::det::clamp(share, 0.0, 1.0);
     }
 
-    fn delivery(&self, v: &[f64]) -> f64 {
-        (1.0 - self.air) * self.stroke * self.displacement.value() * self.rate - self.leakage * (at(v, 1) - at(v, 0))
+    /// The same pump drawing its oil in from its inlet node, and starving as the pressure there falls under the atmosphere's.
+    #[must_use]
+    pub const fn drawing(mut self) -> Self {
+        self.draws = true;
+        self
     }
 
-    /// The torque it takes from its shaft at pressure rise `rise` (outlet over inlet) and its present rate.
-    fn taken(&self, rise: f64) -> f64 {
+    /// Opens its gaps until they leak `times` what they did new.
+    pub fn set_wear(&mut self, times: f64) {
+        self.opened = kn_math::det::max(times - 1.0, 0.0);
+    }
+
+    /// How full it drew at the last commit: 1 full, less where it starves.
+    #[must_use]
+    pub const fn full(&self) -> f64 {
+        self.full
+    }
+
+    /// What it displaces at its stroke and speed, inlet to outlet, bubbles and all.
+    fn swept(&self) -> f64 {
+        (1.0 - self.air) * self.stroke * self.displacement.value() * self.rate
+    }
+
+    fn leaks(&self) -> f64 {
+        self.leakage * (1.0 + self.opened)
+    }
+
+    /// How full it draws at potentials `v`, and that against its inlet's pressure.
+    fn filling(&self, v: &[f64]) -> (f64, f64) {
+        let inlet = at(v, 0);
+        if !self.draws || inlet >= 0.0 || self.swept() <= 0.0 {
+            return (1.0, 0.0);
+        }
+        let over = kn_math::det::max(ATMOSPHERE - VAPOUR + inlet, 10.0);
+        let full = 1.0 / (1.0 - DISSOLVED * inlet / over);
+        let slope = if over > 10.0 { DISSOLVED * (over - inlet) / (over * over) } else { DISSOLVED / over };
+        (full, full * full * slope)
+    }
+
+    fn delivery(&self, v: &[f64]) -> f64 {
+        self.filling(v).0 * self.swept() - self.leaks() * (at(v, 1) - at(v, 0))
+    }
+
+    /// The torque it takes from its shaft at pressure rise `rise` (outlet over inlet) and its present rate, `full` of oil: what is bubbles pushes back
+    /// only as they are squeezed, at the outlet's end of a turn.
+    fn taken(&self, rise: f64, full: f64) -> f64 {
         // Over centre the rotation pushes the oil the other way, so the pressure it raises is the other way about.
         let rise = if self.stroke < 0.0 { -rise } else { rise };
-        let displacement = self.stroke.abs() * self.displacement.value();
+        let displacement = full * self.stroke.abs() * self.displacement.value();
         shaft::taken(self.efficiency, self.width, displacement, rise, self.rate)
     }
 
@@ -111,7 +175,7 @@ impl Pump {
     /// The torque it takes from its shaft (negative where its oil drives the shaft), at the last commit.
     #[must_use]
     pub fn torque(&self) -> NewtonMeters {
-        NewtonMeters::new(self.taken(self.rise.value()))
+        NewtonMeters::new(self.taken(self.rise.value(), self.full))
     }
 
     /// Its shaft angle (the multibody solver's), for drawing its rotor.
@@ -130,16 +194,18 @@ impl Element<f64> for Pump {
         let q = self.delivery(v);
         add(flows, 0, q);
         add(flows, 1, -q);
-        // ∂q/∂p_in = +leak, ∂q/∂p_out = −leak.
-        add(jac, 0, self.leakage);
-        add(jac, 1, -self.leakage);
-        add(jac, 2, -self.leakage);
-        add(jac, 3, self.leakage);
+        // ∂q/∂p_in = +leak and what it draws the fuller, ∂q/∂p_out = −leak.
+        let (leaks, draws) = (self.leaks(), self.filling(v).1 * self.swept());
+        add(jac, 0, leaks + draws);
+        add(jac, 1, -leaks);
+        add(jac, 2, -leaks - draws);
+        add(jac, 3, leaks);
     }
 
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
         self.flow = CubicMetersPerSecond::new(self.delivery(v));
         self.rise = Pascals::new(at(v, 1) - at(v, 0));
+        self.full = self.filling(v).0;
     }
 
     fn port(&self) -> Option<PortKind> {
@@ -156,6 +222,6 @@ impl Element<f64> for Pump {
     }
 
     fn effort(&self, _: &Ctx, v: &[f64]) -> f64 {
-        -self.taken(at(v, 1) - at(v, 0))
+        -self.taken(at(v, 1) - at(v, 0), self.filling(v).0)
     }
 }

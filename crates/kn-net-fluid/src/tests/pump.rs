@@ -2,6 +2,7 @@
 
 use kn_units::{CubicMetersPerRadian, Pascals, RadiansPerSecond, Seconds};
 
+use super::actuate::slopes_hold;
 use super::close;
 use crate::Pump;
 use kn_net_core::{Ctx, Element, Node};
@@ -82,4 +83,25 @@ pub(super) fn across_the_switch(p: &mut impl Element<f64>, d: f64, width: f64) {
             last = effort;
         }
     }
+}
+
+/// A pump that draws its oil in starves as the pressure at its inlet falls, by what the oil's own air takes up: by hand, `1/(1 + 0.09 ·
+/// (p_a − p)/(p − 2 kPa))` of its delivery. Its slopes are its flows', full, starved and worn.
+#[test]
+fn a_pump_starves_behind_a_vacuum() {
+    let (cc, bar) = (CubicMetersPerRadian::from_cc_per_rev(20.0), Pascals::from_bar(200.0));
+    let mut pump = Pump::new(Node::REFERENCE, Node::REFERENCE, cc, 0.9, 0.05, bar, 150.0).drawing();
+    pump.set_motion(150.0, 0.0);
+    for (under, full) in
+        [(0.0, 1.0), (-0.5 * 101_325.0, 0.914), (-0.8 * 101_325.0, 0.7146), (-0.95 * 101_325.0, 0.2614)]
+    {
+        pump.commit(&CTX, &[under, under]);
+        println!("{under:.0} Pa: {:.3} full", pump.full());
+        assert!((pump.full() - full).abs() < 2e-3, "{} for {full} at {under}", pump.full());
+        assert!((pump.flow().value() / (cc.value() * 150.0) - full).abs() < 2e-3);
+    }
+    let points = [[2e5, 100e5], [-3e4, 100e5], [-8e4, 5e5]];
+    slopes_hold("a drawing pump", &pump, &points);
+    pump.set_wear(8.0);
+    slopes_hold("a worn one", &pump, &points);
 }

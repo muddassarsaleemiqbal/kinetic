@@ -8,18 +8,23 @@
 //!   its rated load either way. With its unloading valve stuck shut both push on, and at a hard log the motor stalls.
 //! - **The logs** are `kn_impact`'s: clear beech, spruce, and logs with knots that need three and eight times the push. The last stops the
 //!   ram on the relief valve.
+//! - **Its oil** (40 L) is drawn through a strainer and comes back through a 10 µm filter with a bypass valve at 1.7 bar
+//!   ([`kn_couple_damage::OilCare`]). A pinch of dust in the tank costs the pump a little if it is at work, and nothing if it idles until
+//!   the filter has it; a handful fills the filter, goes round it, and grinds the gears until they push no more. A rag over the strainer starves them, and they rattle.
 
 use core::f64::consts::PI;
 
+use kn_couple_damage::OilCare;
 use kn_impact::{Log, Wood};
 use kn_math::Complex;
 use kn_net::ac::{CLASS_10, Contactor, InductionMotor, MotorPlate, Source};
 use kn_net::fluid::{Check, Cylinder, HYDRAULIC_OIL as OIL, Pump, Relief, SectionalValve, Unloader, Volume};
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
 use kn_units::{
-    Amps, CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Henries, Hertz, Kelvin, Meters, Ohms, Pascals,
-    Radians, RadiansPerSecond, Seconds, SquareMeters, Volts, Watts,
+    Amps, CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Henries, Hertz, Kelvin, Kilograms, Meters, Ohms,
+    PascalSeconds, Pascals, Radians, RadiansPerSecond, Seconds, SquareMeters, Volts, Watts,
 };
+use kn_wear::{Dirt, Filter};
 
 use super::ram::Ram;
 use super::specs::OMEGA_50;
@@ -42,6 +47,12 @@ const LENGTH: f64 = 0.45;
 const OFF: f64 = 0.08;
 /// The least length of ram that pushes the halves clear, m.
 const CLEAR: f64 = 0.30;
+
+/// The oil in it, m³, and a pinch of dust, kg.
+const OILED: f64 = 0.040;
+const PINCH: f64 = 0.003;
+/// How much of the strainer a rag covers.
+const RAG: f64 = 0.985;
 
 /// What lies before the wedge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -92,6 +103,10 @@ pub struct SplitterReading {
     pub motor: (f64, f64, f64, bool),
     /// The line's pressure and the large gear's, bar, and whether that one is let go.
     pub oil: (f64, f64, bool),
+    /// The oil's ISO 4406 code, the drop over its filter, bar, the share that goes round that, and whether its red button is up.
+    pub filter: ([u8; 3], f64, f64, bool),
+    /// The gap in the large gear's faces and the small one's, in new ones, and how full they draw.
+    pub gears: ([f64; 2], f64),
     /// Where the ram stands, m, its speed, m/s, and its push on the wood, kN.
     pub ram: (f64, f64, f64),
     /// How deep the wedge is in the log and how far its crack has run ahead, m.
@@ -114,6 +129,7 @@ pub struct Splitter {
     oil: Network<f64>,
     pumps: [Handle<Pump>; 2],
     ends: [Node; 2],
+    care: OilCare,
     unloader: Handle<Unloader>,
     valve: Handle<SectionalValve>,
     ram: Ram,
@@ -158,7 +174,7 @@ impl Splitter {
         let switch = line.add(switch);
         let motor = line.add(InductionMotor::star([a, b, c, n], fitted.circuit));
         let (oil, parts) = circuit();
-        let (pumps, ends, unloader, valve, cylinder) = parts;
+        let (pumps, care, ends, unloader, valve, cylinder) = parts;
         let ram = Ram { cylinder, mass: WEDGE, stroke: RAM[2], at: 0.0, speed: 0.0 };
         Some(Self {
             line,
@@ -166,6 +182,7 @@ impl Splitter {
             motor,
             oil,
             pumps,
+            care,
             ends,
             unloader,
             valve,
@@ -247,6 +264,23 @@ impl Splitter {
         self.stuck
     }
 
+    /// Drops a pinch of dust, 3 g, into the tank.
+    pub fn spill(&mut self) {
+        self.care.spill(Kilograms::new(PINCH));
+    }
+
+    /// Lays a rag over the strainer, or takes it off; says whether one lies there.
+    pub fn rag(&mut self) -> bool {
+        let covered = if self.care.covered() > 0.0 { 0.0 } else { RAG };
+        self.care.cover(&mut self.oil, covered);
+        covered > 0.0
+    }
+
+    /// New oil, a new filter and a new pump.
+    pub fn service(&mut self) {
+        self.care.service(&mut self.oil, Dirt::CLEAN);
+    }
+
     /// One 240 Hz step.
     pub fn step(&mut self) {
         if let Some(v) = self.oil.get_mut(self.valve) {
@@ -283,6 +317,7 @@ impl Splitter {
         self.log.go(Meters::new(self.ram.at - OFF));
         self.line.commit();
         self.oil.commit();
+        self.care.sample(&mut self.oil, dt);
         self.reading.time += DT;
         self.reading.settled &= settled;
         self.read(wood);
@@ -300,6 +335,12 @@ impl Splitter {
         r.most = r.most.max(1e-3 * wood);
         r.motor = (self.speed * 30.0 / PI, amps, heat, tripped);
         r.oil = (bar(self.ends[1]), bar(self.ends[0]), let_go);
+        let (drop, round, up) = self.care.drop(&self.oil);
+        r.filter = (self.care.dirt.code(), 1e-5 * drop.value(), round, up);
+        for (at, wear) in r.gears.0.iter_mut().zip(self.care.wear()) {
+            *at = wear.gap();
+        }
+        r.gears.1 = self.pumps.first().and_then(|&p| self.oil.get(p)).map_or(1.0, Pump::full);
         r.ram = (self.ram.at, self.ram.speed, 1e-3 * wood);
         r.log = (self.log.travel().value(), self.log.crack().value());
     }
@@ -313,31 +354,43 @@ impl Splitter {
     }
 }
 
-type Parts = ([Handle<Pump>; 2], [Node; 2], Handle<Unloader>, Handle<SectionalValve>, Handle<Cylinder>);
+type Parts = ([Handle<Pump>; 2], OilCare, [Node; 2], Handle<Unloader>, Handle<SectionalValve>, Handle<Cylinder>);
 
 /// The oil's circuit, its tank the reference.
 fn circuit() -> (Network<f64>, Parts) {
     let mut oil = Network::<f64>::default();
     let t = Node::REFERENCE;
-    let [large, line, cap, rod] = [(); 4].map(|()| oil.node(Domain::Hydraulic));
-    for (n, litres) in [(large, 0.2), (line, 0.5), (cap, 0.3), (rod, 0.3)] {
+    let [large, line, cap, rod, suction, back] = [(); 6].map(|()| oil.node(Domain::Hydraulic));
+    for (n, litres) in [(large, 0.2), (line, 0.5), (cap, 0.3), (rod, 0.3), (suction, 0.3), (back, 0.3)] {
         oil.add(Volume::new(n, CubicMeters::new(1e-3 * litres), OIL));
     }
     let mut pump = |to: Node, lpm: f64| {
         let d = CubicMetersPerRadian::new(lpm * LPM / SPEED / 0.95);
-        oil.add(Pump::new(t, to, d, 0.9, 0.05, Pascals::from_bar(RELIEF), SPEED))
+        oil.add(Pump::new(suction, to, d, 0.9, 0.05, Pascals::from_bar(RELIEF), SPEED).drawing())
     };
     let pumps = [pump(large, GEARS[0]), pump(line, GEARS[1])];
     let rated = CubicMetersPerSecond::new((GEARS[0] + GEARS[1]) * LPM);
     oil.add(Check::new(large, line, Pascals::from_bar(0.3), rated));
-    oil.add(Relief::new(line, t, Pascals::from_bar(RELIEF), rated));
+    oil.add(Relief::new(line, back, Pascals::from_bar(RELIEF), rated));
     let mm2 = |a: f64| SquareMeters::new(1e-6 * a);
     let [opens, shuts] = UNLOADS.map(Pascals::from_bar);
-    let unloader = oil.add(Unloader::new([large, t, line], opens, shuts, mm2(60.0), OIL));
-    let valve = oil.add(SectionalValve::new([line, t, line, t, cap, rod], mm2(60.0), mm2(90.0), OIL));
+    let unloader = oil.add(Unloader::new([large, back, line], opens, shuts, mm2(60.0), OIL));
+    let valve = oil.add(SectionalValve::new([line, back, line, back, cap, rod], mm2(60.0), mm2(90.0), OIL));
     let [bore, d, stroke] = RAM.map(Meters::new);
     let ram = oil.add(Cylinder::new(cap, rod, bore, d, stroke, OIL));
-    (oil, (pumps, [large, line], unloader, valve, ram))
+    // A spin-on element of its class: β10 = 200, 12 g to 3.5 bar, 0.35 bar clean.
+    let element = Filter::new(
+        200.0,
+        Kilograms::new(0.012),
+        (Pascals::from_bar(0.35), Pascals::from_bar(3.5)),
+        (rated, PascalSeconds::new(0.04)),
+        Some(Pascals::from_bar(1.7)),
+    );
+    let mut care = OilCare::new(&mut oil, [t, suction, back], element, (CubicMeters::new(OILED), Dirt::CLEAN));
+    for (pump, lpm) in pumps.into_iter().zip(GEARS) {
+        care.watch(pump, CubicMeters::new(lpm * LPM / SPEED / 0.95 * 2.0 * PI));
+    }
+    (oil, (pumps, care, [large, line], unloader, valve, ram))
 }
 
 #[cfg(test)]

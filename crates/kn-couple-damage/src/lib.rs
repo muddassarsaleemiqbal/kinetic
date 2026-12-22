@@ -10,6 +10,7 @@
 //! - [`fatigue`]: a welded body's weld toes tired by the loads the world puts on it, its frame ringing under them.
 //! - [`nuts`]: a wheel's nuts working loose until it comes off.
 //! - [`flange`]: a bolted pipe flange weeping where its gasket is no longer pressed, and parting.
+//! - [`oil_care`]: a hydraulic tank's dirt, its strainer, its filter with a bypass, and the pumps the dirt grinds open.
 //! - [`pin`]: a pin worn loose in its bush by the load it carries and the way it turns, so that it knocks.
 //! - [`rod`]: a cylinder's rod buckling at the reach it is pushed at, and folding from there.
 //! - [`roller`]: a hinge's rolling bearing spending its life, dragging as it spalls and seizing at the end.
@@ -25,6 +26,7 @@ pub mod fuse;
 pub mod judder;
 pub mod leak;
 pub mod nuts;
+pub mod oil_care;
 pub mod pin;
 pub mod rod;
 pub mod roller;
@@ -42,6 +44,7 @@ pub use fuse::FuseSlot;
 pub use judder::DiscBrake;
 pub use leak::Leak;
 pub use nuts::WheelNuts;
+pub use oil_care::OilCare;
 pub use pin::WornPin;
 pub use rod::RodColumn;
 pub use roller::WornBearing;

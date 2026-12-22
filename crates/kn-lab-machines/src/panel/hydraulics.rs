@@ -11,6 +11,8 @@ pub(super) fn splitter_lines(s: &Splitter) -> Vec<(String, Tone)> {
     let (line, large, let_go) = r.oil;
     let (at, speed, push) = r.ram;
     let (deep, crack) = r.log;
+    let (code, drop, round, up) = r.filter;
+    let (gaps, full) = r.gears;
     let motor = if tripped {
         "TRIPPED: Enter resets it"
     } else if s.on() && rpm < 1_000.0 {
@@ -44,6 +46,26 @@ pub(super) fn splitter_lines(s: &Splitter) -> Vec<(String, Tone)> {
                 r.most
             ),
             if r.split { Tone::Good } else { Tone::Plain },
+        ),
+        (
+            format!(
+                "oil {}/{}/{} (ISO 4406); filter {drop:.1} bar{}, {:.0} % goes round it",
+                code[0],
+                code[1],
+                code[2],
+                if up { ", ITS RED BUTTON UP" } else { "" },
+                100.0 * round
+            ),
+            if up || code[1] > 21 { Tone::Bad } else { Tone::Plain },
+        ),
+        (
+            format!(
+                "pump's gaps {:.2} and {:.2} of new, {}",
+                gaps[0],
+                gaps[1],
+                if full < 0.9 { format!("RATTLES: draws {:.0} % oil", 100.0 * full) } else { "draws full".to_owned() }
+            ),
+            if full < 0.9 || gaps[1] > 1.4 { Tone::Bad } else { Tone::Plain },
         ),
         (format!("{} logs split", r.done), Tone::Plain),
     ]

@@ -25591,3 +25591,27 @@ twenty seconds of mains (set short for the bench).
 
 **Left.** Motors here lose their flux at once when the switch opens, so none meets the other supply on its own dying voltage. Closed transition
 (both supplies joined for a moment). Harmonics of a UPS's rectifier.
+
+## 715. Dirt in the oil: codes, a filter that fills, a strainer that starves, pumps ground open (`kn_wear::{Dirt, PumpWear, bearing_factor}`, `kn_couple_damage::OilCare`, `kn_net_fluid::Pump::{drawing, set_wear}`; `PLAN.md` §23.1, `damage-wear-wear-faults.md` §2.6) (2026-12-22)
+
+**Context.** §23.1 asks for contamination, cavitation, filters and their bypasses "as real failures". A filter's own law was built (WR-06), and no
+circuit had dirt in it; a pump behind a blocked strainer drew its full flow out of a vacuum.
+
+**Decision.**
+- **Dirt is two masses in the tank's oil,** sharp dust as it fell in and the fines it is ground to. With one mass alone the two published numbers
+  could not both hold: 5 g of test dust ruined a pump in five minutes, and the same rig with three times that rate of its own fine wear took
+  624 hours to do a quarter of it. Fitted to dust alone, a pump in clean oil would last ten hours.
+- **The code** (ISO 4406) is read from the mass by Hydac's table, the sizes in the usual ratio. A size distribution that a filter changes is not kept.
+- **A pump's harm is its gaps'** growth, their leak its cube; there is no "health". Its push goes when the leak at its relief's pressure is all it gives.
+- **A strainer's harm is air:** the oil lets go of the air dissolved in it as its pressure falls, and that takes the pump's room. It is asked for
+  (`Pump::drawing`), so that pumps drawn straight from a tank's node cost and give what they did.
+- **`OilCare`** holds the two and the filter for a circuit, and only moves the network's own elements: the strainer's and the filter's `Leak`, a
+  `Relief` round it, and the pumps' leakage.
+
+**Checked.** The test rig's two pumps (87 to 11 % in 5.3 min, 83 to 65 % in 624 h); 8,000 hours or so in clean oil at 200 bar follows and was not
+fitted. Hydac's table to a code. A starved pump by hand: 92 % full at half an atmosphere.
+
+**Shown** on machines bench 4's log splitter: a pinch of dust while it idles is in the filter in minutes and does nothing; under load it costs a
+tenth of a gap; a handful fills the filter, opens its bypass and ends the pump; a rag over the strainer makes it rattle and creep; a service mends it.
+
+**Left.** Dirt that jams a spool (silting), water in the oil, dirt that comes in past a worn wiper seal by itself.

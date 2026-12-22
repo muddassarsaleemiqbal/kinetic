@@ -70,3 +70,58 @@ fn it_goes_back_for_the_next_log() {
     s.push_lever(0.0);
     assert!(s.lay(Wooden::Spruce) && s.reading().done == 1);
 }
+
+/// Dust in the tank: a pinch while it idles goes into the filter and does nothing; one while it pushes opens its small gear's gap by a
+/// tenth or so. A handful fills the filter, whose bypass valve lets the rest by, and the gears it grinds let the fork's push go. New oil,
+/// filter and pump mend it.
+#[test]
+fn a_handful_of_dust_wears_out_its_pump() {
+    let mut s = at(Wooden::Fork);
+    s.push_lever(0.0);
+    s.spill();
+    let dirty = s.reading().filter.0;
+    s.run(240.0);
+    let idle = s.reading();
+    println!("{dirty:?}, then idle {idle:.2?}");
+    assert!(idle.gears.0[1] < 1.02 && idle.filter.0[1] < 18);
+    s.push_lever(1.0);
+    s.run(6.0);
+    let new = s.reading();
+    s.spill();
+    s.run(120.0);
+    let one = s.reading();
+    println!("one {one:.2?}");
+    assert!((1.05..1.3).contains(&one.gears.0[1]) && one.ram.2 > 0.95 * new.ram.2 && !one.filter.3);
+    for _ in 0..18 {
+        s.spill();
+        s.run(30.0);
+    }
+    let many = s.reading();
+    println!("many {many:.2?}");
+    assert!(many.filter.2 > 0.2 && many.filter.3 && many.ram.2 < 0.9 * new.ram.2 && many.settled);
+    s.service();
+    s.run(5.0);
+    assert!(s.reading().ram.2 > 0.97 * new.ram.2, "{:.2?}", s.reading());
+}
+
+/// A rag over its strainer: the pump draws bubbles, and the ram creeps; off again, it runs as it did.
+#[test]
+fn a_rag_over_its_strainer_starves_it() {
+    let mut s = at(Wooden::Beech);
+    s.run(0.4);
+    let free = s.reading().ram.1;
+    assert!(s.rag());
+    s.push_lever(-1.0);
+    s.run(1.5);
+    s.push_lever(1.0);
+    s.run(0.5);
+    let r = s.reading();
+    println!("free {free:.3} m/s, starved {r:.2?}");
+    assert!(r.ram.1 < 0.6 * free && r.gears.1 < 0.7 && r.settled);
+    assert!(!s.rag());
+    s.push_lever(-1.0);
+    s.run(6.0);
+    s.push_lever(1.0);
+    s.run(0.4);
+    assert!((s.reading().ram.1 - free).abs() < 0.1 * free);
+}

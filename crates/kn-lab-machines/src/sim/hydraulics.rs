@@ -36,6 +36,21 @@ pub(super) fn act_splitter(act: Act, s: &mut Splitter, note: &mut String) {
                 "the unloading valve is free"
             }
         }
+        Act::Nail => {
+            s.spill();
+            "a pinch of dust falls into the tank"
+        }
+        Act::Unplug => {
+            if s.rag() {
+                "a rag lies over the strainer: the pump draws bubbles"
+            } else {
+                "the strainer is clear"
+            }
+        }
+        Act::Reset => {
+            s.service();
+            "new oil, a new filter and a new pump"
+        }
         _ => return,
     };
     word.clone_into(note);

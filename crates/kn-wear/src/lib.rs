@@ -8,6 +8,7 @@
 //! - [`insulation`]: winding and cable insulation by IEC 60085's Arrhenius ageing.
 //! - [`brake_fluid`]: glycol brake fluid taking up water and boiling lower (FMVSS 116).
 //! - [`hose`]: hoses ageing, fatiguing under pressure spikes, weeping and bursting.
+//! - [`dirt`]: dirt in a circuit's oil, its ISO 4406 code, and the pump it grinds open.
 //! - [`filter`]: liquid and air filters loading with dirt until they restrict or bypass.
 //! - [`seal`]: a cylinder's seals wearing through their squeeze until oil passes them.
 //! - [`contact`]: switching contacts eroding by Holm's arc law and welding on inrush.
@@ -22,6 +23,7 @@ pub mod brake_fluid;
 pub mod bush;
 pub mod clutch;
 pub mod contact;
+pub mod dirt;
 pub mod disc;
 pub mod edge;
 pub mod filter;
@@ -37,6 +39,7 @@ pub use brake_fluid::{BrakeFluid, Grade};
 pub use bush::{BallStud, Bush};
 pub use clutch::{Clutch, Cover};
 pub use contact::{Contact, Load};
+pub use dirt::{Dirt, PumpWear};
 pub use disc::Disc;
 pub use edge::Edge;
 pub use filter::{Filter, Pass};

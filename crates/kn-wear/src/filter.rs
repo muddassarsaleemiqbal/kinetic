@@ -70,6 +70,20 @@ impl Filter {
         1.0 - 1.0 / self.beta.max(1.0)
     }
 
+    /// How open it still is: the share of its clean flow that it passes at the same drop.
+    #[must_use]
+    pub fn open(&self) -> f64 {
+        self.clean.value() / self.element_drop(self.flow, self.viscosity).value().max(1e-9)
+    }
+
+    /// Takes its share out of `brought`, the dirt in the oil that went through its element (in a network that knows what went round it),
+    /// and says how much that was.
+    pub fn trap(&mut self, brought: Kilograms) -> Kilograms {
+        let kept = self.efficiency() * brought.value().max(0.0);
+        self.dirt += kept;
+        Kilograms::new(kept)
+    }
+
     /// The dirt held.
     #[must_use]
     pub const fn dirt(&self) -> Kilograms {
