@@ -52,13 +52,19 @@ impl Camber {
     }
 }
 
-/// A tyre's built-in steer: ply-steer and conicity.
+/// A tyre's built-in steer: ply-steer and conicity, and the moment it keeps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Alignment {
     /// Ply-steer `α_ply` (about ±0.15°), reversing with the rolling direction.
     pub ply_steer: Radians,
     /// Conicity `α_con` (about ±0.08°), the same either way.
     pub conicity: Radians,
+    /// The moment about the road's normal it keeps where it pushes neither way, over its load times its free radius (`q_Dz6` of
+    /// Pacejka, *Tire and Vehicle Dynamics*, 3rd ed. 2012, §4.3.2), positive turning it to the left. A 195/60 R15's was measured
+    /// at 1.4 N m, running straight at 0.26° (US patent 5,944,082), about 0.001. It comes with the ply-steer: the belt's outer cords
+    /// twist it as they stretch over the patch, and turned end for end the tyre is the same, so it keeps its side rolling backward.
+    #[serde(default)]
+    pub residual: f64,
 }
 
 impl Alignment {
@@ -67,6 +73,15 @@ impl Alignment {
     pub fn slip(&self, forward: bool) -> f64 {
         let ply = if forward { self.ply_steer.value() } else { -self.ply_steer.value() };
         libm::tan(ply + self.conicity.value())
+    }
+
+    /// The moment it keeps under `load` on a tyre of free radius `free` that pushes sideways with the share `used` of what the
+    /// road holds: `q F_z r₀ cos(arctan(C_α tan α / (μ F_z)))` (Pacejka 2012, §4.3.2), the slip that of the brush
+    /// whose force is that share, `1 − (1 − C_α tan α / (3 μ F_z))³` (his §3.2).
+    #[must_use]
+    pub fn moment(&self, load: Newtons, free: Meters, used: f64) -> NewtonMeters {
+        let slip = 3.0 * (1.0 - libm::cbrt(1.0 - used.abs().min(1.0)));
+        NewtonMeters::new(self.residual * load.value().max(0.0) * free.value() / libm::sqrt(1.0 + slip * slip))
     }
 
     /// The slip offset of camber `camber` under `camber_law` with this alignment: what the series rows' bias carries

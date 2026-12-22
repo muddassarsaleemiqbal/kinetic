@@ -5,7 +5,7 @@ use kn_math::DVec3;
 use kn_physics::BodyId;
 use kn_terrain_contact::{ShearLocal, SurfaceClass};
 use kn_tyre::brush::Savkoor;
-use kn_units::{Pascals, PascalsPerMeter, Radians};
+use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 
 /// Asphalt concrete's elastic modulus at 20 °C: 450 000 psi, the modulus of AASHTO's structural layer coefficient
 /// `a₁ = 0.44` (AASHTO, *Guide for Design of Pavement Structures*, 1993, Part II, Fig. 2.5).
@@ -47,6 +47,10 @@ pub struct Soil {
     pub class: SurfaceClass,
     /// Its unit weight `γ`, which the passive wedge ahead of a shoe's edge lifts.
     pub unit_weight: PascalsPerMeter,
+    /// How high the ground a tyre comes onto stands over the bottom of its rut, which its tread wraps ahead of its flat
+    /// (`tyre_rows::soil`).
+    #[serde(default)]
+    pub climb: Meters,
 }
 
 /// What a tyre stands on.

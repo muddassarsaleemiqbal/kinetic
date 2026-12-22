@@ -37,6 +37,7 @@ fn ground(kind: SoilKind, angle: Radians) -> Plane {
         },
         class: SurfaceClass::Deformable,
         unit_weight: PascalsPerMeter::new(s.bank_density.value() * G),
+        climb: Meters::new(0.0),
     });
     plane
 }
@@ -49,7 +50,11 @@ fn wong(car: &Car, k: usize, plane: &Plane, i: f64) -> f64 {
     let size = t.size();
     let height = (car.world.pose(t.wheel()).unwrap().position - plane.road.point).dot(plane.road.normal);
     let deflection = size.free.value() - height;
-    let l = 2.0 * half_length(size.free, Meters::new(deflection), size.construction).value();
+    let half = half_length(size.free, Meters::new(deflection), size.construction).value();
+    // From the back of its flat to where its round tread comes down through the ground ahead, a circle's half chord.
+    let climb = plane.road.soil.unwrap().climb.value();
+    let front = libm::sqrt((deflection + climb) * (2.0 * size.free.value() - deflection - climb));
+    let l = half + if climb > 0.0 { front } else { half };
     let b = size.tread.value();
     let sigma = Pascals::new(t.load().value() / (b * l));
     let walls = grouser_side_shear(size.lugs, Meters::new(l), soil.cohesion, sigma, soil.friction).value();
@@ -60,9 +65,10 @@ fn wong(car: &Car, k: usize, plane: &Plane, i: f64) -> f64 {
 
 /// The sedan on flat dense sand, drawn at 0.5 m/s by a drawbar at the ground under its centre, its four wheels driven
 /// for slip near `target`: each tyre's mean thrust and slip `1 − V / (ω r)` over a second, at the patch's rolling
-/// radius, against the hand thrust at that slip.
-fn thrust_at(target: f64) {
-    let plane = ground(SoilKind::Sand, Radians::new(0.0));
+/// radius, against the hand thrust at that slip; in ruts whose ends ahead stand `climb` metres over their floor.
+fn thrust_at(target: f64, climb: f64) {
+    let mut plane = ground(SoilKind::Sand, Radians::new(0.0));
+    plane.road.soil.as_mut().unwrap().climb = Meters::new(climb);
     let mut car = sedan_at(Radians::new(0.0), SPEED);
     let below = car.at() * DVec3::new(1.0, 0.0, 1.0);
     let side = RowSide::Body { body: car.body, force: DVec3::X, point: below, moment: DVec3::ZERO };
@@ -103,12 +109,18 @@ fn thrust_at(target: f64) {
 
 #[test]
 fn tyre_thrust_follows_janosi_at_low_slip() {
-    thrust_at(0.05);
+    thrust_at(0.05, 0.0);
+}
+
+/// Sunk 0.1 m, the tyres' contacts run half as long again, up the ground ahead of them, and at the same slip shear the sand further.
+#[test]
+fn sunk_tyres_pull_over_the_ground_ahead_of_them_too() {
+    thrust_at(0.05, 0.1);
 }
 
 #[test]
 fn tyre_thrust_follows_janosi_at_high_slip() {
-    thrust_at(0.2);
+    thrust_at(0.2, 0.0);
 }
 
 /// A sedan with its wheels locked on 35° of dense sand, which its tyres cannot hold: sand's 31° leaves their strength

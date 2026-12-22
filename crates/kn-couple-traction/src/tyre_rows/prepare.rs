@@ -126,7 +126,7 @@ impl Tyre {
             let ground = speed.value() + self.state.ahead;
             // The lugs stand out of the mud packed between them by less.
             let size = Generated { lugs: Meters::new(size.lugs.value() * self.mud.open()), ..size };
-            sheared(&size, &soil, half, load, (speed.value().abs().max(ground.abs()), self.state.slip))
+            sheared(&size, &soil, (half, deflection), load, (speed.value().abs().max(ground.abs()), self.state.slip))
         });
         if let Some(shear) = soil {
             (own, tread, cap) = ([0.0; 2], [shear.tread; 2], [shear.cap; 2]);

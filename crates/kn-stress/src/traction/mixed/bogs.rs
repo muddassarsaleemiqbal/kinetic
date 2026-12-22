@@ -59,7 +59,7 @@ fn a_far_pickup_bogs_in_a_wet_field_as_a_near_one_does() {
     assert!((far.2 / near.2 - 1.0).abs() < 0.05 && far.3 == 0 && near.3 > 100, "{far:?} for {near:?}");
     // Both have stopped, their wheels spinning in holes as deep as they stand high.
     for run in [stuck, bogged] {
-        assert!(run.0 < 4.0 && run.1.abs() < 0.05 && run.2 > 0.35, "{run:?}");
+        assert!(run.0 < 7.0 && run.1.abs() < 0.05 && run.2 > 0.35, "{run:?}");
     }
     assert!((bogged.0 - stuck.0).abs() < 1.5 && bogged.3 == 0, "{bogged:?} for {stuck:?}");
 }

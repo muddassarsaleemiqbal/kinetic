@@ -39,6 +39,7 @@ fn ground(kind: SoilKind, angle: Radians, (young, poisson): (f64, f64)) -> Plane
         },
         class: SurfaceClass::Deformable,
         unit_weight: PascalsPerMeter::new(s.bank_density.value() * G),
+        climb: Meters::new(0.0),
     });
     plane
 }

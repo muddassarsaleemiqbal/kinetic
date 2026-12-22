@@ -239,8 +239,8 @@ impl GroundTyre {
         let onto = on_soil.then(|| ground_ahead(ground, (ahead, right), tread));
         // It stands on its rut's floor, or over it where it has climbed out of it onto the ground ahead.
         let mut depth = datum - ground_is.floor.value();
+        let over = |cell: CellPos| i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
         if let (Some(onto), Some(stood)) = (&onto, self.stood) {
-            let over = |cell: CellPos| i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
             let surface = onto.iter().map(|&(cell, _)| over(cell)).sum::<f64>() / 4.0;
             let virgin = plane_height((DVec3::new(centre.x, datum, centre.z), ground_is.normal), ahead).value();
             let carries = |z: f64| carried(layers(z), &soft, most);
@@ -259,10 +259,14 @@ impl GroundTyre {
         let level = (DVec3::new(centre.x, floor, centre.z), DVec3::from_array(ground_is.normal));
         let (point, normal) = ledge.unwrap_or(level);
         let onto = onto.filter(|_| ledge.is_none());
+        // How high the ground it comes onto stands over the floor, which runs on along the ground's slope: its tread wraps it.
+        let under = |cell| plane_height((point, ground_is.normal), cell_middle(cell)).value();
+        let climb = onto.iter().flatten().map(|&(cell, _)| over(cell) - under(cell)).sum::<f64>() / 4.0;
         let soil = (found.surface_class != SurfaceClass::Rigid && ledge.is_none()).then_some(Soil {
             shear: found.shear,
             class: found.surface_class,
             unit_weight: found.bearing.unit_weight,
+            climb: Meters::new(climb.max(0.0)),
         });
         let grip = if soil.is_none() { self.on_rock(&found, v.dot(forward)) } else { 1.0 };
         let road = RoadPoint {
@@ -276,10 +280,8 @@ impl GroundTyre {
             on: None,
         };
         let plane = Plane { road };
-        // The floor runs on along the ground's slope to the ground ahead.
         let (cap, resist) = if let Some(onto) = &onto {
-            let under = |cell, _| plane_height((point, ground_is.normal), cell_middle(cell));
-            let resist = compaction_ahead(ground, onto, tread, under).value();
+            let resist = compaction_ahead(ground, onto, tread, |cell, _| Meters::new(under(cell))).value();
             (carried(layers(depth), &soft, most), resist)
         } else {
             (f64::INFINITY, 0.0)

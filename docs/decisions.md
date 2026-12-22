@@ -27332,3 +27332,39 @@ of the cell's 255 on to the next cells, so slow polishing is not lost.
 goes by the soil, and shoes and soles by theirs.
 
 **Test.** `a_spinning_tyre_polishes_the_snow`.
+
+## 900. A sunk tyre pulls over the ground ahead of it too (`tyres.md` §5.2) (2026-12-22)
+
+**Context.** A tyre in a deep rut sheared the soil over its own flat alone, as on firm land, though its round tread meets the
+ground well ahead of that. In mud it pulled too little for its slip.
+
+**Decision.** Its contact runs from the back of its flat to where its free radius comes down through the ground ahead,
+`x_e = √(r₀² − (r₀ − δ − z)²)`, as in both of Wong's modes (2008, §2.5.2). `z` is how high the ground it rolls onto stands
+over its rut's floor, read at the same four points its compaction resistance is. In its own rut again, or on firm land, `z` is nothing and
+the contact is the flat. The load is spread over the longer contact, so sand's strength is the same and met at less slip, and
+clay's grows with the length. The force comes in further forward by as much.
+
+Left as it was: the patch that presses the ground is still the flat, because its depth comes from the load by Bekker's law and not
+from the patch's length.
+
+A tyre far from the player (§845) leaves no rut, so it cannot tell whether it leads or follows one in a rut: it takes half the climb, the mean of
+the two. With it a far pickup in full clay bogs after 6.1 m where a near one does after 5.8.
+
+**Test.** The sedan on sand, its tyres 0.1 m down, pulls by Janosi and Hanamoto's law over the longer contact within TY-06's 3 %;
+the light truck's tyre in loam reads the ground ahead as high as it is sunk, within 3 %.
+
+## 901. A tyre keeps a moment when it runs straight (`tyres.md` §2.5) (2026-12-22)
+
+**Context.** A car on real tyres still tugs at its steering wheel when it is steered so that nothing pushes it sideways. The
+outer belt's cords twist the tyre as they stretch over the patch. Ours had the push of ply-steer and conicity, and no such moment.
+
+**Decision.** `Alignment::residual` is that moment over the load times the free radius, as Pacejka's `q_Dz6` is (2012, §4.3.2). It
+fades as the tyre comes to slide, by his `cos(arctan(C_α tan α / (μ F_z)))`, with the slip read from the share of the grip the
+tyre's sideways force uses. The turn row carries it as it carries the camber's moment, so it goes as the wheel stops. Turned
+end for end such a tyre is the same tyre, so the moment keeps its side when it rolls backward, where the push of ply-steer changes
+sides. Zero until a tyre is given its own, as §656's.
+
+**Number.** 1.4 N m on a 195/60 R15, running straight at 0.26° (US patent 5,944,082, a Michelin MX4). The patent does
+not give the load; at that tyre's usual test load of about 4 kN the share is 0.001.
+
+**Test.** On the sedan's tyre 0.0011 gives its moment by hand within 2 %, forward and backward, with no push sideways.

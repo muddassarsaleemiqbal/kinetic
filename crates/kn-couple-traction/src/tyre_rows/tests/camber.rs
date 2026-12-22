@@ -8,7 +8,7 @@
 use kn_math::DVec3;
 use kn_tyre::brush::Slip;
 use kn_tyre::load::{Alignment, Camber};
-use kn_units::{Meters, Pascals, Radians};
+use kn_units::{Meters, Newtons, Pascals, Radians};
 
 use super::car::{Layout, build};
 use crate::Plane;
@@ -84,4 +84,32 @@ fn a_tyres_own_pull_steers_the_car() {
     assert!(steered < -0.005 && turns(20.0, 0.0, none).abs() < 1e-6);
     assert!((by_ply / steered - 1.0).abs() < 0.02 && by_ply == by_cone);
     assert!(back_ply * back_cone < 0.0 && (back_ply + back_cone).abs() < 0.02 * back_cone.abs());
+}
+
+/// A tyre that runs straight keeps a moment about its road's normal: 0.0011 of its load times its free radius, 1.4 N m on
+/// the car tyre of US patent 5,944,082. Rolling backward it keeps its side, as the same tyre turned end for end would, and
+/// pushing sideways with half its grip it keeps `1 / √(1 + 9 (1 − ∛½)²)` of it (`tyres.md` §2.5).
+#[test]
+fn a_tyre_keeps_a_moment_when_it_runs_straight() {
+    let road = Plane::slope(Radians::new(0.0));
+    let residual = 0.0011;
+    let kept = |speed: f64| {
+        let mut car = build(Radians::new(0.0), speed, Layout { front: 0.6, steer: 0.0, camber: 0.0 });
+        for t in &mut car.tyres {
+            t.set_alignment(Alignment { residual, ..Alignment::default() });
+        }
+        for _ in 0..steps(3.0) {
+            car.step(&road);
+        }
+        let t = &car.tyres[0];
+        assert!(t.force()[1].value().abs() < 0.01 * t.load().value(), "pushes {} N", t.force()[1].value());
+        (t.turn_torque().value(), residual * t.load().value() * t.size().free.value())
+    };
+    for (got, hand) in [kept(20.0), kept(-5.0)] {
+        eprintln!("keeps {got:.3} N m against {hand:.3}");
+        assert!(hand > 1.0 && (got - hand).abs() < 0.02 * hand, "{got} against {hand}");
+    }
+    let of = |used| Alignment { residual, ..Alignment::default() }.moment(Newtons::new(4000.0), Meters::new(0.3), used);
+    let half = 1.0 / libm::sqrt(1.0 + 9.0 * libm::pow(1.0 - libm::cbrt(0.5), 2.0));
+    assert!((of(0.5).value() / of(0.0).value() - half).abs() < 1e-9);
 }

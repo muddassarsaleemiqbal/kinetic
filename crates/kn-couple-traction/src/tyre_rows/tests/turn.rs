@@ -153,6 +153,7 @@ fn a_tyre_steered_at_a_standstill_on_sand_slips_at_the_soils_disc_torque() {
         },
         class: SurfaceClass::Deformable,
         unit_weight: PascalsPerMeter::new(s.bank_density.value() * 9.806_65),
+        climb: Meters::new(0.0),
     });
     let mut r = rig();
     r.steer(0.0, 3.0, &road);

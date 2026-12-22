@@ -286,7 +286,8 @@ against the hand value's 203.4 N·m.
   - Ply-steer (`α_ply ≈ ±0.15°`, reverses sign when rolling backward) and conicity (`α_con ≈ ±0.08°`, constant sign,
     derived deterministically from part seed / uneven wear) add directly to `α_eff`, creating subtle realistic road-crown
     and alignment pull without pulling a properly aligned car off line.
-    *As built* (`decisions.md` §656): `Tyre::set_alignment`, zero until a tyre is given its own.
+    *As built* (`decisions.md` §656, §901): `Tyre::set_alignment`, zero until a tyre is given its own, with the moment it
+    keeps when it pushes neither way (`q_Dz6 ≈ 0.001`).
 - **Rolling resistance (SAE J2452; Grover, SAE 980251, 1998; Wong 2008, §1.1):**
   ```text
   f_rr = f_rr0 · (p / p₀)^α_p · (F_z / F_z0)^(β_F − 1) · (1 + k_v1 |v_x| + k_v2 v_x²) · φ_T(T_c) · φ_sw(v_x)
@@ -482,7 +483,8 @@ When `PatchSample.surface_class` is `Deformable`, `SnowOverSoil`, or `Submerged`
    radius while the soil there carries less than `p_g`, no cap once it carries `p_g`, so it sinks to Wong's lesser
    of the two modes. It presses its patch to its deflected bottom, the cells remembering the pressure, and a bounded
    row along its heading carries the compaction resistance of the ground ahead. TY-06's two pressures match Wong's
-   modes to the millimetre on loam. Slip-sinkage: §740. The sunk contour's longer shear contact is still to come.
+   modes to the millimetre on loam. Slip-sinkage: §740. Its tread shears the soil from
+   the back of its flat to where its free radius meets the ground ahead: §900.
 
 ---
 

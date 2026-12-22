@@ -175,6 +175,9 @@ fn ty06_at_its_placard_pressure_a_tyre_sinks_in_loam_as_a_rigid_wheel() {
     assert!((sunk - want).abs() < 0.03 * want, "sank {sunk} against {want}");
     let resist = compaction(b, sunk);
     assert!((drag - resist).abs() < 0.02 * resist, "compaction {drag} against {resist}");
+    // The ground ahead of it stands over its rut's floor by as much, which its tread wraps.
+    let climb = tyre.found.unwrap().plane.road.soil.unwrap().climb.value();
+    assert!((climb - sunk).abs() < 0.03 * sunk, "climbs {climb}, sunk {sunk}");
 }
 
 /// Aired down to 0.8 bar the tyre is softer than the loam: it flattens on it at its ground pressure `p_g` and sinks to

@@ -21,10 +21,14 @@
 //! way it points, so `i` is the resultant slip and both rows share the one compliance, each carrying its part
 //! `a_k / |a|` of `F(i)`, as the tracks' rows do (§334). The cap is the strength.
 //!
-//! **What stays elsewhere:** the contact here is the tyre's own flat `2a` from its deflection, the elastic-wheel mode
-//! with the soil's sinkage left out. The tyre's sinkage into the soil, its entry arc and its compaction resistance
-//! (Bekker, `kn_tyre::soft::contact`) belong to the soil's normal support in `kn-couple-terrain` (§175), and join these
-//! rows in the traction lab. Camber thrust is a tread's deformation on a road that holds it, so it has no part on soil.
+//! **The contact's length** (`docs/decisions.md` §900): `l` runs from the rear of the tyre's flat `2a` to where its free
+//! radius comes down through the ground ahead, `x_e = √(r₀² − (r₀ − δ − z)²)` ahead of its axle with the ground it comes
+//! onto standing `z` over its rut's floor ([`Soil::climb`]; Wong 2008, §2.5.2, the front arc of both his modes). The rear
+//! half of the arc carries nothing, as the soil does not spring back. So a tyre in deep mud shears it over more ground than
+//! on firm land, and comes nearer its whole strength at the same slip; the shear comes in further forward too.
+//!
+//! **What stays elsewhere:** the tyre's sinkage and its compaction resistance are the ground's (`super::ground`). Camber
+//! thrust is a tread's deformation on a road that holds it, so it has no part on soil.
 
 use kn_terrain_contact::grouser_side_shear;
 use kn_terrain_soil::strength;
@@ -48,10 +52,25 @@ pub(super) struct Shear {
     pub trail: f64,
 }
 
-/// The shear of `size`'s tread on `soil` over a flat contact `2 half` long under `load` newtons, the soil passing
-/// through it at `speed` with the contact's slip speed `slip` (both m/s, the last step's).
-pub(super) fn sheared(size: &Generated, soil: &Soil, half: Meters, load: f64, (speed, slip): (f64, f64)) -> Shear {
-    let (b, l) = (size.tread.value(), 2.0 * half.value());
+/// Where the contact of a tyre of free radius `free` begins ahead of its axle: the front of its flat, `half` ahead, or
+/// where its round tread, its middle `deflection` nearer the floor than its free radius, meets ground `climb` over it.
+fn entry(free: Meters, half: Meters, deflection: Meters, climb: Meters) -> Meters {
+    let r = free.value();
+    let up = (r - deflection.value() - climb.value()).clamp(0.0, r);
+    Meters::new(libm::sqrt(r * r - up * up).max(half.value()))
+}
+
+/// The shear of `size`'s tread on `soil` over a contact with a flat `2 half` long, `deflection` up its tread, under `load`
+/// newtons, the soil passing through it at `speed` with the contact's slip speed `slip` (both m/s, the last step's).
+pub(super) fn sheared(
+    size: &Generated,
+    soil: &Soil,
+    (half, deflection): (Meters, Meters),
+    load: f64,
+    (speed, slip): (f64, f64),
+) -> Shear {
+    let entry = if soil.climb.value() > 0.0 { entry(size.free, half, deflection, soil.climb) } else { half };
+    let (b, l) = (size.tread.value(), half.value() + entry.value());
     let none = Shear { tread: 0.0, cap: 0.0, trail: 0.0 };
     if !(b > 0.0 && l > 0.0 && load > 0.0) {
         return none;
@@ -65,14 +84,7 @@ pub(super) fn sheared(size: &Generated, soil: &Soil, half: Meters, load: f64, (s
         return none;
     }
     let i = if speed > 0.0 { (slip.abs() / speed).max(LEAST_SLIP) } else { LEAST_SLIP };
-    let sunk = Sunk {
-        mode: Mode::Elastic,
-        sinkage: Meters::new(0.0),
-        deflection: Meters::new(0.0),
-        entry: half,
-        flat: half,
-        peak: sigma,
-    };
+    let sunk = Sunk { mode: Mode::Elastic, sinkage: soil.climb, deflection, entry, flat: half, peak: sigma };
     let share = thrust(shear, &sunk, (size.tread, Meters::new(0.0)), Newtons::new(load), i).value() / tread_most;
     let force = most * share;
     let tread = if force > 0.0 { speed.max(0.0) * i / force } else { 0.0 };

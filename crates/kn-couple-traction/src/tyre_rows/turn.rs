@@ -19,7 +19,8 @@
 //!
 //! A wheel rolling at a camber on a road would roll round a cone; held straight, its tread twists it toward its lean by
 //! `M_γ = c_Mγ F_z a sin γ` ([`Camber::moment`]). That is the row's own drift, `M_γ` times the tread's compliance, so it
-//! goes as the wheel stops.
+//! goes as the wheel stops. The moment a tyre keeps with no force across (`Alignment::moment`, `docs/decisions.md` §901)
+//! is carried the same way.
 
 use kn_physics::ExternalKind;
 use kn_tyre::load::Camber;
@@ -54,8 +55,11 @@ impl Tyre {
                 let tread = if spin > 0.0 { speed.abs() / spin } else { 0.0 };
                 let lean = Camber::of(self.size.construction).moment(load, half, camber).value();
                 let cap = bore_torque(mu, load, SquareMeters::new(b * l)).value();
+                let held = mu * load.value();
+                let used = if held > 0.0 { self.state.force[1] / held } else { 1.0 };
+                let kept = self.alignment.moment(load, self.size.free, used).value();
                 // Toward `across` is down about the normal, and rolling back it is up.
-                (tread, cap, -lean * speed.signum() * tread)
+                (tread, cap, (kept - lean * speed.signum()) * tread)
             }
         };
         if !(torsion > 0.0 && tread.is_finite() && cap.is_finite()) {

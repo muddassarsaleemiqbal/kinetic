@@ -388,6 +388,7 @@ fn road_on(found: &PatchSample, point: DVec3, normal: [f64; 3]) -> RoadPoint {
         shear: found.shear,
         class: found.surface_class,
         unit_weight: found.bearing.unit_weight,
+        climb: Meters::new(0.0),
     });
     RoadPoint {
         point,

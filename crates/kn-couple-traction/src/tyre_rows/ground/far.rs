@@ -81,6 +81,9 @@ impl GroundTyre {
             shear: found.shear,
             class: found.surface_class,
             unit_weight: found.bearing.unit_weight,
+            // A leading tyre comes onto ground as high as what it presses, and one behind it onto a rut's floor. It cannot tell
+            // which it is, so it takes the mean (`docs/decisions.md` §900).
+            climb: Meters::new(0.5 * (depth - held).max(0.0)),
         });
         let road = RoadPoint {
             point: DVec3::new(centre.x, datum - depth, centre.z),
