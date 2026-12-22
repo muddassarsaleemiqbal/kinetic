@@ -7,8 +7,8 @@ use bevy::text::FontSize;
 use kn_fatigue::Stage;
 use kn_impact::Pane;
 use kn_stress::damage::{
-    Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Hung, Instruments, Rider, Scene, Sectioned, Sled,
-    TestingMachine, Tipping, Tubes, Workshop, WornYard, Wreck,
+    Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Hung, Instruments, Pulled, Rider, Scene,
+    Sectioned, Sled, TestingMachine, Tipped, Tipping, Tubes, Whipped, Workshop, WornYard, Wreck,
 };
 use kn_structure::Bolted;
 
@@ -265,6 +265,9 @@ fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
         Gauge::Sections(beams) => {
             ("sections: six steel beams of one weight, a metre out from the wall", section_lines(&beams))
         }
+        Gauge::Lashed(deck) => ("lashed: a deck that tips under three crates of a tonne", lashed_lines(&deck)),
+        Gauge::Rigged(gear) => ("rigged: lifting gear for a tonne, pulled until it gives", rigged_lines(&gear)),
+        Gauge::Parting(ropes) => ("parting: three ropes drawn from their posts until they part", parting_lines(&ropes)),
     };
     let mut out = vec![(format!("Bench 1, testing machine; {title}\n"), PLAIN)];
     out.extend(lines.into_iter().map(|l| (l, PLAIN)));
@@ -283,6 +286,48 @@ fn section_lines(beams: &Sectioned) -> Vec<String> {
         format!("{:.0} kN at each end; I-beam on edge: {}; laid flat: {}\n", beams.load / 1e3, how(0), how(1)),
         format!("box: {}; solid bar: {}\n", how(2), how(3)),
         format!("loaded off to a side, I-beam: {}; box: {}\n", how(4), how(5)),
+    ]
+}
+
+/// What the crates on the tipping deck have done.
+fn lashed_lines(deck: &Tipped) -> Vec<String> {
+    let how = |n: usize| match deck.went_at.get(n) {
+        Some(Some(at)) => format!("slid at {:.0} degrees", at.to_degrees()),
+        _ => "stays".to_owned(),
+    };
+    let [_, slack, tight] = deck.pulls;
+    vec![
+        format!("deck at {:.0} degrees; no strap: {}\n", deck.slope.to_degrees(), how(0)),
+        format!("strap drawn by hand, {:.1} kN: {}\n", slack / 1e3, how(1)),
+        format!("strap ratcheted, {:.1} kN: {}\n", tight / 1e3, how(2)),
+    ]
+}
+
+/// What the lifting gear has done.
+fn rigged_lines(gear: &Pulled) -> Vec<String> {
+    let how = |n: usize| match gear.gave_at.get(n) {
+        Some(Some(at)) => format!("gave at {:.0} kN", at / 1e3),
+        _ => "holds".to_owned(),
+    };
+    vec![
+        format!("{:.0} kN on each; shackle in line: {}; at 45 degrees: {}\n", gear.pull / 1e3, how(0), how(1)),
+        format!("shackle square across: {}; hook {:.0} % open: {}\n", how(2), gear.opened * 100.0, how(3)),
+        format!("wire sling round a drum: {}; over a plate's edge: {}\n", how(4), how(5)),
+    ]
+}
+
+/// What the ropes have done.
+fn parting_lines(ropes: &Whipped) -> Vec<String> {
+    let how = |n: usize| match ropes.parted.get(n) {
+        Some(Some([pull, speed, work])) => {
+            format!("parted at {:.0} kN, its ends at {speed:.0} m/s with {:.0} kJ", pull / 1e3, work / 1e3)
+        }
+        _ => "holds".to_owned(),
+    };
+    vec![
+        format!("{:.0} kN on each; 16 mm wire, new: {}\n", ropes.pull / 1e3, how(0)),
+        format!("the same, nine tenths of its bends used: {}\n", how(1)),
+        format!("28 mm nylon: {}\n", how(2)),
     ]
 }
 
@@ -444,6 +489,17 @@ fn workshop_lines(bay: &Workshop) -> Vec<(String, Color)> {
                 format!("run {:.0} s\n", bay.run),
             ],
         ),
+        Instruments::Drums(r) => {
+            let [disc, apart, linked] = r.lines.map(|p| p / 1e5);
+            (
+                "three brakes at 10x, each holding a car down a hill",
+                vec![
+                    format!("iron {:.0} C, linings' friction {:.2}, {:.0} % wet\n", r.hot, r.friction, r.wet * 100.0),
+                    format!("line at the disc {disc:.0} bar, drum {apart:.0} bar, duo-servo drum {linked:.0} bar\n"),
+                    format!("hot drums' pistons go {:.1} mm farther; B dunks them\n", r.longer * 1e3),
+                ],
+            )
+        }
         Instruments::Filter { drop, bypassed, dirt, life } => (
             "filter feeding a 6208 bearing, 10 min a frame",
             vec![
@@ -491,7 +547,13 @@ fn fire_lines(lab: &Lab, bay: &FireBay) -> Vec<(String, Color)> {
         (format!("fire {fire}, {fighting}; oxygen {:.1} %\n", r.oxygen * 100.0), PLAIN),
         (format!("hottest steel holding {:.0} C, keeps {:.0} % of its yield\n", r.steel, r.strength * 100.0), PLAIN),
         (format!("welds broken {}, block dropped {:.0} mm, hose split {}\n", r.broken, r.sag, r.leaking), PLAIN),
-        (format!("frame {frame:.3} ms, worst {worst:.3} ms\n"), PLAIN),
+        (
+            format!(
+                "{:.1} kg of powder left, gauge {:.0} bar; frame {frame:.3} ms, worst {worst:.3} ms\n",
+                r.powder.0, r.powder.1
+            ),
+            PLAIN,
+        ),
         ("Tab yard  L light  P powder (hold)  C CO2  F foam  R rebuild  1-7 benches  F3 panel".to_owned(), PLAIN),
     ]
 }

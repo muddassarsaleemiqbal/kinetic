@@ -1,7 +1,7 @@
 //! Bench 10: four buckets of the same size tipped side by side (`terrain.md` §4.2 A): dry sand, moist loam, clay at its
 //! stickiest and clay run to slurry, 800 kg of each. Each is turned over its lip in nine seconds, held upside down, then
 //! shaken. The sand and the slurry run out clean, the sand at a steeper tilt; the sticky clay holds on to the steepest, and
-//! keeps a coat that only the shaking brings down.
+//! keeps a coat that only the shaking brings down. Beyond them hang three hoppers of sand and clay ([`super::hoppers`]).
 
 use kn_couple_terrain::Bucket;
 use kn_math::{DVec3, det};
@@ -14,6 +14,7 @@ use kn_terrain_world::{MacroMap, Strata, World as Ground};
 use kn_units::{Kilograms, Meters, Radians, SquareMeters};
 
 use super::super::{Machine, Site};
+use super::hoppers;
 use crate::Hasher;
 use crate::save::part;
 
@@ -50,6 +51,12 @@ pub(super) fn bench() -> Site {
         if let Some(t) = tipper(&mut world, i, soil) {
             laid.absorb(&mut t.carried());
             machines.push(Box::new(t));
+        }
+    }
+    for i in 0..hoppers::COUNT {
+        if let Some(h) = hoppers::hopper(&mut world, i, DVec3::new(4.0, HIGH, 2.0 + APART * f64::from(4 + i))) {
+            laid.absorb(&mut h.carried());
+            machines.push(Box::new(h));
         }
     }
     let ground = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 75_000)]));
@@ -93,20 +100,25 @@ fn tipper(world: &mut World, i: u32, (label, kind, wet): (&str, SoilKind, f64)) 
     if !(soil.add(kind, ticks) && bucket.lade(world, &mut soil, wet)) {
         return None;
     }
+    let rows = rig(world, body, at)?;
+    Some(Tipper { label: label.to_owned(), body, bucket, rows, time: 0.0, ran: None })
+}
+
+/// A rig that holds `body` where it is, at `at`: along x, y and z, then about them.
+pub(super) fn rig(world: &mut World, body: BodyId, at: DVec3) -> Option<[ExternalRowId; 6]> {
     let mut row = |force: DVec3, moment: DVec3| {
         let side = RowSide::Body { body, force, point: at, moment };
         world.add_external_row(&[side], ExternalKind::Bounded { cap: RIG, slope: 0.0, rate: 0.0 }).ok()
     };
     let none = DVec3::ZERO;
-    let rows = [
+    Some([
         row(DVec3::X, none)?,
         row(DVec3::Y, none)?,
         row(DVec3::Z, none)?,
         row(none, DVec3::X)?,
         row(none, DVec3::Y)?,
         row(none, DVec3::Z)?,
-    ];
-    Some(Tipper { label: label.to_owned(), body, bucket, rows, time: 0.0, ran: None })
+    ])
 }
 
 impl Tipper {
@@ -189,6 +201,8 @@ mod tests {
         println!("{:#?}", site.describe());
         assert!(site.balanced() && site.world.faults() == 0);
         let shaken = left(&site);
+        // The hoppers: the sand is out, the clay hangs over the narrow gate but for what was knocked down, and is out of the wide one.
+        assert!(held[4] < 1.0 && (400.0..700.0).contains(&held[5]) && held[6] < 1.0, "{held:?}");
         assert!(held[0] < 1.0 && held[1] < held[2] && held[3] < held[2] && shaken[2] < 0.5 * held[2]);
         let mut twin = bench();
         twin.load(&site.save().unwrap()).unwrap();

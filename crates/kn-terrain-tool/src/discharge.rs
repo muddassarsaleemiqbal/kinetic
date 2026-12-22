@@ -2,7 +2,7 @@
 
 mod beverloo;
 
-pub use beverloo::{BEVERLOO_C, BEVERLOO_K, circular_discharge, slot_discharge};
+pub use beverloo::{BEVERLOO_C, BEVERLOO_K, arch, circular_discharge, slot_discharge};
 
 #[cfg(test)]
 mod tests;

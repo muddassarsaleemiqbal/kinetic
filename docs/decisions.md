@@ -26724,3 +26724,58 @@ one to nine of them: 137 reach the bottom and walk on; all 48 on 170 by 290 mm s
 `walks_down_other_stairs` and `walks_down_kerbs` keep seven.
 
 **Left.** A hand on the rail. Turning on a stair. Low steps of 60 to 75 mm on wide treads fall most often (three of the seven).
+
+## 834. Loads strapped to a deck (`kn_couple_rigging::Lashing`; catalogue `load_restraint`) (2026-12-22)
+
+**Context.** Nothing held a load on a deck but its own friction or a joint.
+
+**Choice.** A web strap is a length of polyester over the load's edges between two anchors. Its runs to the anchors are the world's one-sided spring rows;
+what lies on the load is only a length. Web moves over an edge once one side pulls `e^(μ β)` times the other, with `μ` = 0.22, which gives EN 12195-1:2003's half
+of the ratchet's pull on the far side of a square load. So a strap holds by what it presses down, loses most of its pull when the load settles 10 mm, and is sawn
+by an edge sharper than it is thick, by the friction work of its own slip.
+
+**What came of it.** The damage lab's tipping deck: a tonne of crate goes at 25° loose, 27° under a hand-tight strap and 42° under 5 kN. **Estimates:** 5 % of stretch at the
+rated pull (the standard allows 7), 150 J to saw a strap through. **Left out:** creep, and nets.
+
+## 835. Lifting gear by how it is used (`kn_couple_rigging::gear`; catalogue `hook`, `rigging_hardware`, `sling`) (2026-12-22)
+
+**Choice.** A shackle's side pull is The Crosby Group's own chart, read between its bands' far ends, on a design factor of 6. A hook's throat opens by a steep power of its load
+through 1 % at its proof load and 25 % as it breaks, and past 10 % its latch holds nothing (`Coupling::opened`). A wire sling keeps `1 − 0.5 / √(D/d)` over a bend. A web
+left in the sun loses 30 % in its first year and no more, as the Web Sling and Tie Down Association found. **Estimates:** the hook's shares.
+
+**Left out:** choker hitches, which a rope's own friction gives once a sling is laid as a rope.
+
+## 836. A car's drum brakes (`kn_couple_traction::Shoes`; catalogue `brake_drum`) (2026-12-22)
+
+**Choice.** Each shoe by Shigley's long-shoe moments about its heel, checked against his example 16-2 (366 and 162 N·m). A duo-servo's second shoe is pushed by the first's heel. Fade needs
+no law of its own: friction down a quarter takes a third of the one's torque and half of the other's. A shoe that needs no push gives an infinite torque: the wheel locks. The
+drum's growth with heat is a longer pedal.
+
+**What came of it.** The workshop bay's new stand has a disc and both drums hold one car down one hill, at 23, 25 and 9 bar cold, and 31, 38 and 18 hot; in water the duo-servo needs over
+four times its cold pressure. **Left out:** the change of the pressure's shape as a hot drum grows away from its shoes' curve.
+
+## 837. A powder extinguisher that runs out (`kn_fire::Extinguisher`; catalogue `extinguisher`) (2026-12-22)
+
+**Context.** The fire bay's powder never ended.
+
+**Choice.** Powder leaves by the root of its gas's pressure, which falls as it goes: 6 kg in 15 s. What it puts out goes by its rate, 61 g/s for a square metre, from EN 3-7's rating of
+233B for 6 kg. The fire bay has three of them. CO₂ and foam stay as they were, a flood and a blanket. **Estimate:** 2 % of pressure lost a year.
+
+## 838. Hoppers (`kn_couple_terrain::Hopper`, `kn_terrain_tool::arch`; catalogue `discharge_gate`) (2026-12-22)
+
+**Choice.** Beverloo's rate through a slot, whatever stands over it, and Jenike's arch: soil that holds itself hangs over any gate narrower than `f_c / ρ g`. Its hold is what the terrain already
+has, suction for sand and gravel and cling for the rest, so sticky clay hangs over 0.2 m and runs through 0.45 m, slurry or dry clods run through both, and damp sand
+hangs over no more than 58 mm. A blow brings
+down as much as stands under the next arch.
+
+**Left out:** caking with time, and rat-holes.
+
+## 839. Ropes that tire, part and whip back (`kn_couple_rigging::Cable`, `World::part_rope`; catalogue `rope`) (2026-12-22)
+
+**Context.** A rope of the world never broke and never wore.
+
+**Choice.** Feyrer's bending life, piece by piece of half a metre, counted as each runs over a sheave; what is left of its strength falls by the fourth power of the bends used (an estimate:
+a tenth gone where its broken wires would have it taken off). A span past what is left parts, and the two ends become bodies that fly for what holds them at `T / √(E A m')`, the
+speed that turns a spring's work into its own motion. Nylon gives back half its work, which has it at the 800 km/h seafarers are warned of.
+
+**Left out:** kinks, birdcages and drum crush; the whip's sideways lash, which the straight flight stands in for.

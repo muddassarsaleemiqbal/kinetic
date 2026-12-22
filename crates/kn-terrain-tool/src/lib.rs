@@ -17,7 +17,7 @@ mod sweep;
 pub use blade::{BladeForce, Pile, blade};
 pub use bucket::{heap_volume, heaped_volume};
 pub use cutting::{Cut, CutFactors, MAX_RAKE, Tool, cut, cut_factors, tip};
-pub use discharge::{BEVERLOO_C, BEVERLOO_K, circular_discharge, slot_discharge};
+pub use discharge::{BEVERLOO_C, BEVERLOO_K, arch, circular_discharge, slot_discharge};
 pub use harrow::{Rotors, Stirred};
 pub use plough::{PloughBody, PloughForce, plough};
 pub use ripper::{RipForce, lateral_factors, rip};

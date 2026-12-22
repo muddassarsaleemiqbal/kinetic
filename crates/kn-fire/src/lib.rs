@@ -1,6 +1,7 @@
 //! Fire (`damage-wear-impacts.md` §7; plan 1.27), with no Bevy and no physics of its own: the world says what is
 //! burning and where, and this says how hard, what it uses up, what puts it out and what it does to steel.
 //!
+//! - [`extinguisher`]: a bottle of powder, how long it lasts and how large a fire it puts out.
 //! - [`ignition`]: when a fuel lights: oxygen, and a hot surface, a spark into its vapour or lightning.
 //! - [`spill`]: fuel spilt on the ground, fed by a leak, running out thin, burning off and soaking in.
 //! - [`solid`]: a tyre, a tank or a plank that the heat falling on it lights, and that burns over a growing face.
@@ -16,6 +17,7 @@
 
 pub mod blast;
 pub mod cells;
+pub mod extinguisher;
 pub mod ignition;
 pub mod pool;
 pub mod room;
@@ -25,6 +27,7 @@ pub mod steel;
 
 pub use blast::{Blast, Headspace};
 pub use cells::Venting;
+pub use extinguisher::Extinguisher;
 pub use ignition::{Source, ignites};
 pub use pool::{Fuel, Pool};
 pub use room::Room;

@@ -243,6 +243,9 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
             if keys.just_pressed(KeyCode::KeyQ) {
                 bay.service();
             }
+            if bay.stand == Stand::Drums && keys.just_pressed(KeyCode::KeyB) {
+                bay.dunk();
+            }
             if bay.stand == Stand::Brakes {
                 if keys.just_pressed(KeyCode::KeyB) {
                     bay.dunk();

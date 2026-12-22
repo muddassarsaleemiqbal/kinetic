@@ -10,6 +10,7 @@
 //! a hand shovel goes in along its own face, is levered up and lifted with what it cut ([`Shovel`]);
 //! its teeth or edge wear on the way and pull harder blunt ([`Teeth`]);
 //! and sheet piles, trench boxes and walls hold faces up and carry the soil's push ([`Shoring`]);
+//! a hopper lets its soil out through a gate, or stands arched over it ([`Hopper`]);
 //! and the rain standing on the ground runs over it, cuts it and lets its soil down again ([`Drainage`]);
 //! and a sea, a lake or a river soaks the ground it stands on, which then bears less and caves sooner ([`soak`]);
 //! and the ground water under it fills a pit dug below its table ([`Groundwater`]) for a pump to draw from ([`Sump`]).
@@ -20,6 +21,7 @@ mod bucket;
 mod cutter;
 mod drainage;
 mod groundwater;
+mod hopper;
 mod load;
 mod pad;
 mod rest;
@@ -38,6 +40,7 @@ pub use bucket::Bucket;
 pub use cutter::Cutter;
 pub use drainage::{Drainage, DrainageSaved, erodible};
 pub use groundwater::{Groundwater, Sump};
+pub use hopper::{Hopper, Outlet};
 pub use load::{BedLoad, Floor, Load};
 pub use pad::{Ground, Pad};
 pub use rest::Rest;

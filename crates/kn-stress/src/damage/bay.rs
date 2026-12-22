@@ -4,14 +4,15 @@
 //! strength and stiffness, the welds give way once their loads pass it, and the block on the beam drops.
 //!
 //! What a hand does: light the pool, put powder, CO₂ or foam on it, or stop. Powder knocks the flame down while it is
-//! sprayed, and a surface still past the fuel's autoignition lights it again once it stops; CO₂ floods the room, at
+//! sprayed, and a surface still past the fuel's autoignition lights it again once it stops: three 6 kg extinguishers hang there, a
+//! quarter of a minute each; CO₂ floods the room, at
 //! the rate that leaves it two thirds air after a minute; foam covers the pool. The same physics as DW5's sites.
 
 use kn_couple_fire::{Agent, Fire};
-use kn_fire::{Fuel, Pool, Room, Source};
+use kn_fire::{Extinguisher, Fuel, Pool, Room, Source};
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, Material, Pose, Settings, Shape, World};
-use kn_units::{CubicMeters, Kelvin, Pascals, SquareMeters};
+use kn_units::{CubicMeters, Kelvin, Pascals, Seconds, SquareMeters};
 use kn_wear::Hose;
 
 use super::crew::{GRAVITY, PER_FRAME, STEPS};
@@ -50,6 +51,8 @@ pub struct Reading {
     pub oxygen: f64,
     /// Whether the hose has split.
     pub leaking: bool,
+    /// The powder left in all the extinguishers, kg, and the gauge of the one in hand, bar.
+    pub powder: (f64, f64),
 }
 
 /// The fire bay.
@@ -59,6 +62,7 @@ pub struct FireBay {
     /// The block on the beam, and its height at the start, m.
     block: Option<(BodyId, f64)>,
     steps: u64,
+    bottles: [Extinguisher; 3],
     /// How the pool is fought now.
     pub fighting: Fighting,
 }
@@ -90,7 +94,7 @@ impl FireBay {
             hose: (hose, 1.5),
             heat: 0.0,
         };
-        Self { world, site, block, steps: 0, fighting: Fighting::None }
+        Self { world, site, block, steps: 0, bottles: [Extinguisher::powder(); 3], fighting: Fighting::None }
     }
 
     /// The world, to draw.
@@ -113,7 +117,7 @@ impl FireBay {
     pub fn frame(&mut self) {
         let now = crate::time_of(self.steps, 1.0 / f64::from(STEPS));
         let agent = match self.fighting {
-            Fighting::Powder => Some(Agent::Powder),
+            Fighting::Powder => self.powder().then_some(Agent::Powder),
             Fighting::Foam => Some(Agent::Foam { cover: 1.0 }),
             Fighting::None | Fighting::Carbon => None,
         };
@@ -122,6 +126,13 @@ impl FireBay {
             self.world.step();
             self.steps += 1;
         }
+    }
+
+    /// A frame's spray from the first extinguisher that still has any; whether it is enough for the pool.
+    fn powder(&mut self) -> bool {
+        let frame = Seconds::new(f64::from(PER_FRAME) / f64::from(STEPS));
+        let area = self.site.fire.pool.area.value();
+        self.bottles.iter_mut().map(|b| b.spray(frame).value()).find(|&a| a > 0.0).is_some_and(|a| a >= area)
     }
 
     /// What the readouts show.
@@ -141,6 +152,10 @@ impl FireBay {
             broken: self.site.welds.iter().filter(|(w, _)| self.world.is_broken(w.joint)).count(),
             oxygen: self.site.room.map_or(0.2095, |r| r.oxygen),
             leaking: self.site.hose.0.leak().value() > 0.0,
+            powder: (
+                self.bottles.iter().map(|b| b.left().value()).sum(),
+                self.bottles.iter().map(|b| b.gauge().value() / 1e5).find(|&bar| bar > 5.0).unwrap_or(0.0),
+            ),
         }
     }
 }

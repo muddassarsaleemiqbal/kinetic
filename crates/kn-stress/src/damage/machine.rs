@@ -1,4 +1,4 @@
-//! The structural testing machine (`damage-wear.md` §8.2, bench 1): nine stations, each a specimen loaded by a ram at a
+//! The structural testing machine (`damage-wear.md` §8.2, bench 1): thirteen stations, each a specimen loaded by a ram at a
 //! steady rate until it gives, its load and response read as it goes.
 //!
 //! - **Bend:** a 1 m cantilever of SHS 100 × 100 × 5 mm in S355, its tip pushed down 20 mm a second to 150 mm and let
@@ -18,6 +18,9 @@
 //! - **Tip** and **Alloy:** a beam nothing holds sideways, and aluminium tubes welded and not ([`super::beams`]).
 //! - **Door:** a car door whose frame is racked until it jams, and is pried open ([`super::jammed`]).
 //! - **Sections:** six steel beams of one weight and six shapes and loads ([`super::sections`]).
+//! - **Lashed:** three crates on a deck that tips, two of them strapped ([`super::lashed`]).
+//! - **Rigged:** shackles, a hook and wire slings pulled until they give ([`super::rigged`]).
+//! - **Parting:** wire and nylon ropes drawn until they part and whip back ([`super::parting`]).
 //!
 //! The first four specimens stand in the world to be seen; their response is read, not drawn.
 
@@ -30,6 +33,9 @@ use super::beams::{Alloys, Tip, Tipping, Tubes};
 use super::doorskin::{DoorSkin, Skinned};
 use super::jammed::{CarDoor, Hung};
 use super::jib::{JibPull, Standing};
+use super::lashed::{Lashed, Tipped};
+use super::parting::{Parting, Whipped};
+use super::rigged::{Pulled, Rigged};
 use super::sections::{Sectioned, Sections};
 
 /// A frame, s.
@@ -66,6 +72,12 @@ pub enum Station {
     Door,
     /// Steel beams of one weight and several sections.
     Sections,
+    /// Crates on a tipping deck, strapped and not.
+    Lashed,
+    /// Lifting gear pulled until it gives.
+    Rigged,
+    /// Ropes drawn until they part.
+    Parting,
 }
 
 impl Station {
@@ -82,7 +94,10 @@ impl Station {
             Self::Tip => Self::Alloy,
             Self::Alloy => Self::Door,
             Self::Door => Self::Sections,
-            Self::Sections => Self::Bend,
+            Self::Sections => Self::Lashed,
+            Self::Lashed => Self::Rigged,
+            Self::Rigged => Self::Parting,
+            Self::Parting => Self::Bend,
         }
     }
 }
@@ -144,6 +159,12 @@ pub enum Gauge {
     Door(Hung),
     /// The beams of several sections.
     Sections(Sectioned),
+    /// The crates on their deck.
+    Lashed(Tipped),
+    /// The lifting gear.
+    Rigged(Pulled),
+    /// The ropes.
+    Parting(Whipped),
 }
 
 /// One station's specimen and where its test stands.
@@ -158,6 +179,9 @@ enum Test {
     Alloy(Box<Alloys>),
     Door(Box<CarDoor>),
     Sections(Box<Sections>),
+    Lashed(Box<Lashed>),
+    Rigged(Box<Rigged>),
+    Parting(Box<Parting>),
 }
 
 /// The testing machine.
@@ -226,6 +250,9 @@ impl Test {
             Station::Tip => Self::Tip(Box::new(Tip::new())),
             Station::Alloy => Alloys::new().map_or(weld, |tubes| Self::Alloy(Box::new(tubes))),
             Station::Sections => Sections::new().map_or(weld, |beams| Self::Sections(Box::new(beams))),
+            Station::Lashed => Lashed::new().map_or(weld, |deck| Self::Lashed(Box::new(deck))),
+            Station::Rigged => Rigged::new().map_or(weld, |gear| Self::Rigged(Box::new(gear))),
+            Station::Parting => Parting::new().map_or(weld, |ropes| Self::Parting(Box::new(ropes))),
             Station::Skin => DoorSkin::new().map_or(weld, |skin| Self::Skin(Box::new(skin))),
             Station::Door => CarDoor::new().map_or(weld, |door| Self::Door(Box::new(door))),
         }
@@ -279,6 +306,9 @@ impl Test {
             Self::Alloy(tubes) => tubes.frame(),
             Self::Door(door) => door.frame(),
             Self::Sections(beams) => beams.frame(),
+            Self::Lashed(deck) => deck.frame(),
+            Self::Rigged(gear) => gear.frame(),
+            Self::Parting(ropes) => ropes.frame(),
         }
     }
 
@@ -312,6 +342,9 @@ impl Test {
             Self::Alloy(tubes) => Gauge::Alloy(tubes.standing()),
             Self::Door(door) => Gauge::Door(door.standing()),
             Self::Sections(beams) => Gauge::Sections(beams.standing()),
+            Self::Lashed(deck) => Gauge::Lashed(deck.standing()),
+            Self::Rigged(gear) => Gauge::Rigged(gear.standing()),
+            Self::Parting(ropes) => Gauge::Parting(ropes.standing()),
         }
     }
 }
@@ -357,6 +390,9 @@ impl TestingMachine {
             Test::Alloy(tubes) => tubes.world(),
             Test::Door(door) => door.world(),
             Test::Sections(beams) => beams.world(),
+            Test::Lashed(deck) => deck.world(),
+            Test::Rigged(gear) => gear.world(),
+            Test::Parting(ropes) => ropes.world(),
             _ => &self.world,
         }
     }
@@ -368,6 +404,9 @@ impl TestingMachine {
             Test::Jib(jib) => jib.parts(),
             Test::Tip(tip) => tip.parts(),
             Test::Sections(beams) => beams.parts(),
+            Test::Lashed(deck) => deck.parts(),
+            Test::Rigged(gear) => gear.parts(),
+            Test::Parting(ropes) => ropes.parts(),
             _ => Vec::new(),
         }
     }

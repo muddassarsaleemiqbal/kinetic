@@ -54,6 +54,26 @@ impl World {
         Ok(RopeId(self.ropes.len() - 1))
     }
 
+    /// Parts a rope, as one drawn past its strength does: it holds nothing any more, and what it held wakes. False for a rope already cut, or not in this world.
+    pub fn part_rope(&mut self, rope: RopeId) -> bool {
+        let Some(bodies) = self.ropes.get(rope.0).filter(|r| !r.segments.is_empty()).map(|r| {
+            let mut bodies: Vec<usize> = r.nodes.iter().map(|n| n.body).collect();
+            bodies.dedup();
+            bodies
+        }) else {
+            return false;
+        };
+        self.cut_rope(rope.0);
+        for b in bodies {
+            if let Some(t) = self.tree_of(b).and_then(|t| self.trees.get_mut(t)) {
+                (t.asleep, t.still_time, t.poked) = (false, 0.0, true);
+            }
+        }
+        self.lone.resident = false;
+        self.edits += 1;
+        true
+    }
+
     /// Hangs each rope span's weight, half at each of its tangent points, on the awake bodies there for this step,
     /// as gravity acts through the free motion (`kn-rope`, `weight.rs`). A sleeping body's rope hangs in balance and
     /// wakes nothing: its weight is not added while it sleeps, and the rope's rows hold it as they hold its own.

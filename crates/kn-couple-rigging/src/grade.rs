@@ -27,6 +27,9 @@ pub struct Grade {
     pub body: Newtons,
     /// The pull toward the mouth its release still works under, the lock's friction beyond a hand.
     pub release: Newtons,
+    /// The working load limit of a hook, whose throat opens as it is loaded past its proof ([`crate::gear::hook_opens`]); none for a coupling that breaks
+    /// before it bends.
+    pub limit: Option<Newtons>,
     /// How stiff it and what it is mounted on are: what a knock on it comes to (`coupling.rs`).
     pub stiffness: NewtonsPerMeter,
 }
@@ -48,6 +51,7 @@ impl Grade {
             lock: Newtons::new(G * (towed.value() + nose.value())),
             body: d_value(towing, towed) * OVER_D,
             release: Newtons::new(500.0),
+            limit: None,
             // A tow bar and an A-frame, bent (an estimate: 10 kN bends the pair some 2 mm).
             stiffness: NewtonsPerMeter::new(5e6),
         }
@@ -58,13 +62,19 @@ impl Grade {
     pub fn fifth_wheel(d: Newtons) -> Self {
         let body = d * OVER_D;
         // Two frames bending and the plate's rubber bushes (an estimate).
-        Self { lock: body, body, release: Newtons::new(5e3), stiffness: NewtonsPerMeter::new(2e7) }
+        Self { lock: body, body, release: Newtons::new(5e3), limit: None, stiffness: NewtonsPerMeter::new(2e7) }
     }
 
     /// A clevis or pintle rated `d`, whose pin or beak keeps the drawbar's ring in.
     #[must_use]
     pub fn pintle(d: Newtons) -> Self {
-        Self { lock: d * PIN_LOCK, body: d * OVER_D, release: Newtons::new(1e3), stiffness: NewtonsPerMeter::new(1e7) }
+        Self {
+            lock: d * PIN_LOCK,
+            body: d * OVER_D,
+            release: Newtons::new(1e3),
+            limit: None,
+            stiffness: NewtonsPerMeter::new(1e7),
+        }
     }
 
     /// A lifting hook of working load limit `wll`: its bowl bears four times it, and its spring latch only keeps a slack
@@ -73,6 +83,12 @@ impl Grade {
     pub fn hook(wll: Kilograms) -> Self {
         let limit = Newtons::new(G * wll.value());
         // A sling's wire gives far more than the hook does (an estimate for a short one).
-        Self { lock: limit * 0.05, body: limit * HOOK, release: limit * 0.01, stiffness: NewtonsPerMeter::new(5e6) }
+        Self {
+            lock: limit * 0.05,
+            body: limit * HOOK,
+            release: limit * 0.01,
+            limit: Some(limit),
+            stiffness: NewtonsPerMeter::new(5e6),
+        }
     }
 }

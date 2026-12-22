@@ -194,6 +194,9 @@ fn a_hook_bears_its_load_and_breaks_when_it_is_snatched() {
     assert_eq!(gently(&mut w, &mut c, DVec3::NEG_X * 3.0 * limit), None);
     let borne = c.load().0.value();
     assert!((borne / (3.0 * limit) - 1.0).abs() < 0.01, "{borne}");
+    // It is past its proof load of 2.5, and stays 3 to 4 % wider.
+    assert_eq!(run(&mut w, &mut c, 240, DVec3::ZERO), None);
+    assert!((0.03..0.04).contains(&c.opened()), "{}", c.opened());
     let (mut w, mut c) = hooked();
     assert!(matches!(gently(&mut w, &mut c, DVec3::X * 0.1 * limit), Some(Event::Opened(_))));
     let (mut w, mut c) = hooked();

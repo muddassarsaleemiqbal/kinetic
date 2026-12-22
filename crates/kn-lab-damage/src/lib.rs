@@ -5,7 +5,9 @@
 //!   go, a column pressed until it buckles, a bolted lap joint slipping and shearing off, a fillet weld pulled apart, a
 //!   lattice jib pulled down until its laces buckle and it folds, a
 //!   door's skin struck by a ball, twice as hard each time, that lies in each dent until one tears it, two steel beams pushed
-//!   down of which the one nothing holds sideways rolls over, and three aluminium tubes, two of them welded.
+//!   down of which the one nothing holds sideways rolls over, and three aluminium tubes, two of them welded,
+//!   three crates on a deck that tips, two of them strapped, lifting gear pulled until it gives,
+//!   and ropes that part and whip back.
 //! - **Bench 2, the crash rig** (`2`): a 1500 kg car with its crush zones, glass, radiator, starter cable and bonnet
 //!   driven unbraked into a rigid wall; `[` and `]` its speed, 15 to 90 km/h, and it is driven in again. `Tab`, a crash sled
 //!   with somebody in it, their belt (`B`) and airbag (`G`) as asked, beside somebody with neither. `Tab` again, what comes after:
@@ -13,7 +15,7 @@
 //!   before (`L`), sets its own oil and diesel alight; `Q` its key, `F` foam, `T` time eight times as fast.
 //! - **Bench 3, the fatigue rig** (`3`): an excavator boom's weld toe cycled at a hundred times its duty, and three
 //!   steel plates on the coast, painted, chipped and galvanised; `T` skips a year for both.
-//! - **Bench 4, the workshop bay** (`4`): `Tab` the next stand, a brake dyno, a filter feeding a bearing, a hose in hot
+//! - **Bench 4, the workshop bay** (`4`): `Tab` the next stand, a brake dyno, a disc and two drum brakes on one hill, a filter feeding a bearing, a hose in hot
 //!   oil and a motor winding under an insulation tester, each run faster than real time; `Q` the quick service, `B` stands
 //!   the brake in water, `P` fits it with the next kind of pads, `N` leaves it a night in the rain.
 //! - **Bench 5, the fire bay** (`5`): a diesel pool under a loaded steel portal frame in a closed room. `L` lights it,

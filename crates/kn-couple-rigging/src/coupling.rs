@@ -10,7 +10,7 @@
 //! The two bodies touch each other away from it (`World::set_joint_folding`), so a rig folds until its bodies meet.
 //!
 //! **It gives way by force.** What the coupling carries is the joint's own load. Toward the mouth the lock holds it,
-//! any other way the neck, the pin or the hook's bowl ([`Grade`]). A knock is a momentum, not a force: the load that
+//! any other way the neck, the pin or the hook's bowl ([`Grade`]). A hook opens first, and then its latch no longer reaches ([`crate::gear`]). A knock is a momentum, not a force: the load that
 //! steel sees from one is `J √(k / m)`, the peak of the reduced mass `m` on the coupling's stiffness `k` (Harris and
 //! Piersol, *Shock and Vibration Handbook*, 5th ed., McGraw-Hill 2002, ch. 8: a pulse far shorter than the period). The
 //! world's joints are rigid and take a momentum within one step, `J / dt`; read through a lag of `√(m / k)` a pulse
@@ -21,6 +21,7 @@ use kn_physics::{BallLimits, BodyId, JointDesc, JointError, JointId, JointKind, 
 use kn_units::{Meters, Newtons, Radians};
 
 use crate::Grade;
+use crate::gear::{LATCH, hook_opens};
 
 /// How a latched coupling lets its two bodies move.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -115,6 +116,8 @@ pub struct Coupling {
     last: Option<DVec3>,
     /// What the steel feels of the load on the eye's body, in the jaw's body's axes, N.
     felt: DVec3,
+    /// How much wider a hook's throat stands than it was made, as a share.
+    opened: f64,
 }
 
 impl Jaw {
@@ -190,7 +193,17 @@ impl Coupling {
     /// An open coupling between a jaw and an eye on `bodies`, ready to latch.
     #[must_use]
     pub const fn new(bodies: [BodyId; 2], jaw: Jaw, eye: Eye, hold: Hold, grade: Grade) -> Self {
-        Self { bodies, jaw, eye, hold, grade, state: State::Open { ready: true }, last: None, felt: DVec3::ZERO }
+        Self {
+            bodies,
+            jaw,
+            eye,
+            hold,
+            grade,
+            state: State::Open { ready: true },
+            last: None,
+            felt: DVec3::ZERO,
+            opened: 0.0,
+        }
     }
 
     /// How it stands.
@@ -206,6 +219,12 @@ impl Coupling {
             State::Shut(j) => Some(j),
             _ => None,
         }
+    }
+
+    /// How much wider a hook's throat stands than it was made, as a share of itself: past [`crate::gear::LATCH`] its latch keeps nothing in.
+    #[must_use]
+    pub const fn opened(&self) -> f64 {
+        self.opened
     }
 
     /// What it carries, as its steel feels it, and how much of that pulls the eye toward the mouth (less than nothing
@@ -316,7 +335,11 @@ impl Coupling {
         let lag = det::sqrt(self.mass(world) / self.grade.stiffness.value());
         self.felt += (now - self.felt) * (1.0 - det::exp(-step / lag));
         let (all, out) = self.load();
-        let gone = if out > self.grade.lock {
+        if let Some(limit) = self.grade.limit {
+            self.opened = self.opened.max(hook_opens(all, limit));
+        }
+        let lock = if self.opened > LATCH { Newtons::ZERO } else { self.grade.lock };
+        let gone = if out > lock {
             self.state = State::Open { ready: false };
             Event::Opened(out)
         } else if all > self.grade.body {

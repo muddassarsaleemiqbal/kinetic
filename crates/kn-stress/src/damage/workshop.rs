@@ -7,6 +7,7 @@
 //!   300 °C the pad fades from μ 0.40 toward 0.30 and wears faster. Dunked, it gives half that until its own heat has dried it, and a disc
 //!   hot enough cracks. Worn to its backing plate it scores the disc, which is soon too thin. A night in the rain leaves the disc brown,
 //!   until the pads have scraped it.
+//! - **Three brakes**, at ten times real time: a disc and two kinds of drum holding a car down the same hill ([`super::drums`]).
 //! - **Filter and bearing**, at ten minutes a frame: a hydraulic return filter (β 75, 0.1 kg capacity, a bypass
 //!   cracking at 3.5 bar) taking 1 L/s of oil carrying 10 mg/L of dirt, feeding a 6208 deep-groove bearing (C 32.5 kN,
 //!   fatigue load 1.37 kN) at 3 kN and κ 1. While the element filters, the oil past it is clean (ISO 281's `e_c` 0.6);
@@ -19,6 +20,8 @@
 //!   60085's Arrhenius form; a 1 kV insulation tester reads its resistance and leakage, from 500 MΩ new to a breakdown.
 //!
 //! The quick service renews the pad, the filter's element and the hose; a winding is rewound, not serviced.
+
+use super::drums::{Compared, Drums};
 
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
@@ -38,7 +41,7 @@ const DISC: [f64; 3] = [0.022, 0.020, 0.0465];
 /// The brake power on one disc, W: a quarter of 2500 kg × 9.81 m/s² × 0.1 × 12 m/s.
 const POWER: f64 = 2500.0 * 9.81 * 0.1 * 12.0 / 4.0;
 /// Each station's time a frame, s.
-const PACES: [f64; 4] = [10.0 * FRAME, 600.0, 36_000.0, 36_000.0];
+const PACES: [f64; 5] = [10.0 * FRAME, 10.0 * FRAME, 600.0, 36_000.0, 36_000.0];
 /// The filter's flow, m³/s, the oil's viscosity, Pa·s, and its dirt, kg/m³.
 const FLOW: (f64, f64, f64) = (1e-3, 0.03, 0.01);
 /// The bearing's load, N, and speed, rev/min.
@@ -54,6 +57,8 @@ pub enum Stand {
     /// The brake dyno.
     #[default]
     Brakes,
+    /// A disc and two drums on one hill.
+    Drums,
     /// The filter feeding its bearing.
     Filter,
     /// The hose in hot oil.
@@ -67,7 +72,8 @@ impl Stand {
     #[must_use]
     pub const fn next(self) -> Self {
         match self {
-            Self::Brakes => Self::Filter,
+            Self::Brakes => Self::Drums,
+            Self::Drums => Self::Filter,
             Self::Filter => Self::Hose,
             Self::Hose => Self::Winding,
             Self::Winding => Self::Brakes,
@@ -78,9 +84,10 @@ impl Stand {
     const fn index(self) -> usize {
         match self {
             Self::Brakes => 0,
-            Self::Filter => 1,
-            Self::Hose => 2,
-            Self::Winding => 3,
+            Self::Drums => 1,
+            Self::Filter => 2,
+            Self::Hose => 3,
+            Self::Winding => 4,
         }
     }
 }
@@ -105,6 +112,8 @@ pub enum Instruments {
         /// Whether the disc is cracked, and whether it is too thin.
         spent: [bool; 2],
     },
+    /// The three brakes.
+    Drums(Compared),
     /// The filter and its bearing.
     Filter {
         /// The drop across the housing, bar.
@@ -150,6 +159,7 @@ pub struct Workshop {
     compound: usize,
     iron: Disc,
     disc: f64,
+    drums: Drums,
     filter: Filter,
     drop: f64,
     bypassed: f64,
@@ -209,6 +219,7 @@ impl Workshop {
             compound: 0,
             iron: iron(),
             disc: AIR,
+            drums: Drums::new(),
             filter: filter(),
             drop: 0.0,
             bypassed: 0.0,
@@ -240,6 +251,7 @@ impl Workshop {
                     self.disc += (POWER - COOLS * (self.disc - AIR)) * FRAME / self.iron.holds().value().max(100.0);
                 }
             }
+            Stand::Drums => (0..10).for_each(|_| self.drums.step(FRAME)),
             Stand::Filter => {
                 let (flow, viscosity) = (CubicMetersPerSecond::new(FLOW.0), PascalSeconds::new(FLOW.1));
                 let pass = self.filter.pass(flow, viscosity, KilogramsPerCubicMeter::new(FLOW.2), Seconds::new(step));
@@ -273,6 +285,9 @@ impl Workshop {
 
     /// Stands the brake two minutes in water, as a ford or a flooded road does: a disc hot enough cracks and warps.
     pub fn dunk(&mut self) {
+        if self.stand == Stand::Drums {
+            return self.drums.dunk();
+        }
         let _ = self.iron.splash(self.hot());
         self.pad.soak(Seconds::new(120.0));
         self.disc = AIR;
@@ -281,6 +296,7 @@ impl Workshop {
     /// The quick service: a new pad, and a new disc where it is cracked or too thin, a new element and a new hose.
     pub fn service(&mut self) {
         self.pad.renew();
+        self.drums.renew();
         if self.iron.is_cracked() || self.iron.is_worn_out() {
             self.iron = iron();
         }
@@ -313,6 +329,7 @@ impl Workshop {
                 ],
                 spent: [self.iron.is_cracked(), self.iron.is_worn_out()],
             },
+            Stand::Drums => Instruments::Drums(self.drums.reading()),
             Stand::Filter => {
                 let hours =
                     |e_c: f64| self.bearing.modified_life(Newtons::new(BEARING.0), 1.0, e_c) / (BEARING.1 * 60.0);
