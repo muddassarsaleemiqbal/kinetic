@@ -13,6 +13,7 @@ mod invariants;
 mod latency;
 mod linear;
 mod motor;
+mod oil;
 mod pump;
 mod sectional;
 mod sensing;

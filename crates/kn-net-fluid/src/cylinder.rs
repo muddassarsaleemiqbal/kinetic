@@ -12,7 +12,7 @@
 use kn_units::{Meters, Newtons, Pascals};
 
 use super::Fluid;
-use super::compress::stored;
+use super::compress::{squeezed, stored};
 use kn_net_core::stamp::{at, shunt};
 use kn_net_core::{Ctx, Element, Node, PortKind};
 
@@ -37,6 +37,9 @@ pub struct Cylinder {
     force: Newtons,
     /// Whether its rod is jammed in its gland ([`Cylinder::seize`]).
     seized: bool,
+    /// The bubbles' share of its oil, at the atmosphere's pressure.
+    #[serde(default)]
+    air: f64,
 }
 
 impl Cylinder {
@@ -61,7 +64,15 @@ impl Cylinder {
             previous: [0.0; 2],
             force: Newtons::ZERO,
             seized: false,
+            air: 0.0,
         }
+    }
+
+    /// Sets the share of its oil that is bubbles of air, taken at the atmosphere's pressure ([`AirInOil`](crate::AirInOil)). They come and go
+    /// with the oil that carries them, so its pressures stay.
+    pub fn set_air(&mut self, share: f64) {
+        self.air = kn_math::det::clamp(share, 0.0, 1.0);
+        self.oil = self.held_by_each(self.previous, self.volumes(self.start));
     }
 
     /// Jams its piston where it stands, its rod bent and wedged in the gland: its oil pushes the barrel alone, and
@@ -106,8 +117,9 @@ impl Cylinder {
 
     /// The oil a chamber of volume `vol` holds at gauge pressure `p`, m³ at gauge zero, and its derivative in `p`.
     fn held(&self, p: f64, vol: f64) -> (f64, f64) {
-        let (squeezed, slope) = stored(p, vol / self.bulk);
-        (vol + squeezed, slope)
+        let (pressed, slope) = stored(p, vol / self.bulk);
+        let (room, more) = squeezed(p, self.air * vol);
+        (vol + pressed + room, slope + more)
     }
 
     /// The oil each chamber holds at pressures `p` and volumes `vol`.

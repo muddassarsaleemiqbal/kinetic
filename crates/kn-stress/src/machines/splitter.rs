@@ -1,0 +1,344 @@
+//! Bench 4's log splitter (`PLAN.md` §23.1, §24's makers): a 5.5 kW motor on a two-stage pump, an open-centre lever valve, and a ram that
+//! drives a wedge into logs.
+//!
+//! - **The motor** is a catalogue's, found from its rating plate (ABB's 5.5 kW of class IE2), direct on a 400 V line behind a contactor and
+//!   its class 10 overload relay.
+//! - **The pump** gives 50 L/min in two gears on one shaft. The ram runs out on both at 0.1 m/s; at 45 bar the unloading valve lets the
+//!   36 L/min of the large one go, and the small one's 14 L/min push on, to the relief valve's 200 bar and 157 kN. The motor has about
+//!   its rated load either way. With its unloading valve stuck shut both push on, and at a hard log the motor stalls.
+//! - **The logs** are `kn_impact`'s: clear beech, spruce, and logs with knots that need three and eight times the push. The last stops the
+//!   ram on the relief valve.
+
+use core::f64::consts::PI;
+
+use kn_impact::{Log, Wood};
+use kn_math::Complex;
+use kn_net::ac::{CLASS_10, Contactor, InductionMotor, MotorPlate, Source};
+use kn_net::fluid::{Check, Cylinder, HYDRAULIC_OIL as OIL, Pump, Relief, SectionalValve, Unloader, Volume};
+use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
+use kn_units::{
+    Amps, CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Henries, Hertz, Kelvin, Meters, Ohms, Pascals,
+    Radians, RadiansPerSecond, Seconds, SquareMeters, Volts, Watts,
+};
+
+use super::ram::Ram;
+use super::specs::OMEGA_50;
+
+const DT: f64 = 1.0 / 240.0;
+const LPM: f64 = 1.0 / 6e4;
+/// The motor's speed at full load, rad/s, and its rotor's inertia with the pump's gears, kg·m² (estimate).
+const SPEED: f64 = 1_460.0 * PI / 30.0;
+const INERTIA: f64 = 0.035;
+/// What each gear of the pump gives at that speed, L/min, and where the valve lets the large one go and takes it back, bar.
+const GEARS: [f64; 2] = [36.0, 14.0];
+const UNLOADS: [f64; 2] = [45.0, 38.0];
+const RELIEF: f64 = 200.0;
+/// The ram's bore, rod and stroke, m, and its wedge's mass, kg; the wedge's half-angle's tangent; and the logs' length and how far off the
+/// wedge they lie, m.
+const RAM: [f64; 3] = [0.100, 0.045, 0.60];
+const WEDGE: f64 = 90.0;
+const TAPER: f64 = 0.268;
+const LENGTH: f64 = 0.45;
+const OFF: f64 = 0.08;
+/// The least length of ram that pushes the halves clear, m.
+const CLEAR: f64 = 0.30;
+
+/// What lies before the wedge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wooden {
+    /// Beech, 30 cm, clear.
+    #[default]
+    Beech,
+    /// Spruce, 40 cm, clear.
+    Spruce,
+    /// Beech, 35 cm, with a knot that needs three times the push.
+    Knot,
+    /// Beech, 40 cm, a fork of it, that needs eight.
+    Fork,
+}
+
+impl Wooden {
+    /// All of them, in the bench's order.
+    pub const ALL: [Self; 4] = [Self::Beech, Self::Spruce, Self::Knot, Self::Fork];
+
+    /// Its name on a panel.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Beech => "30 cm of clear beech",
+            Self::Spruce => "40 cm of clear spruce",
+            Self::Knot => "35 cm of beech with a knot",
+            Self::Fork => "a 40 cm fork of beech",
+        }
+    }
+
+    fn log(self) -> Log {
+        let (wood, diameter, knots) = match self {
+            Self::Beech => (Wood::BEECH, 0.30, 1.0),
+            Self::Spruce => (Wood::SPRUCE, 0.40, 1.0),
+            Self::Knot => (Wood::BEECH, 0.35, 9.0),
+            Self::Fork => (Wood::BEECH, 0.40, 64.0),
+        };
+        Log::new(wood, Meters::new(diameter), Meters::new(LENGTH), TAPER).knotty(knots)
+    }
+}
+
+/// What the bench shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SplitterReading {
+    /// Time, s.
+    pub time: f64,
+    /// The motor's speed, r/min, its line current, A, its overload relay's heat as a share of its trip, and whether that has tripped.
+    pub motor: (f64, f64, f64, bool),
+    /// The line's pressure and the large gear's, bar, and whether that one is let go.
+    pub oil: (f64, f64, bool),
+    /// Where the ram stands, m, its speed, m/s, and its push on the wood, kN.
+    pub ram: (f64, f64, f64),
+    /// How deep the wedge is in the log and how far its crack has run ahead, m.
+    pub log: (f64, f64),
+    /// The most push the log has taken, kN, and whether it is split.
+    pub most: f64,
+    /// Whether the log is in two.
+    pub split: bool,
+    /// The logs split.
+    pub done: u32,
+    /// Whether every step's networks have settled.
+    pub settled: bool,
+}
+
+/// The splitter.
+pub struct Splitter {
+    line: Network<Complex>,
+    switch: Handle<Contactor>,
+    motor: Handle<InductionMotor>,
+    oil: Network<f64>,
+    pumps: [Handle<Pump>; 2],
+    ends: [Node; 2],
+    unloader: Handle<Unloader>,
+    valve: Handle<SectionalValve>,
+    ram: Ram,
+    speed: f64,
+    drag: f64,
+    lever: f64,
+    wooden: Wooden,
+    log: Log,
+    stuck: bool,
+    reading: SplitterReading,
+}
+
+fn turning(rate: f64) -> PortMotion {
+    PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(rate) }
+}
+
+impl Splitter {
+    /// The splitter standing, its first log laid on. `None` if no circuit fits the motor's plate.
+    #[must_use]
+    pub fn new() -> Option<Self> {
+        let plate = MotorPlate {
+            power: Watts::new(5.5e3),
+            volts: Volts::new(400.0),
+            frequency: Hertz::new(50.0),
+            speed: RadiansPerSecond::new(SPEED),
+            efficiency: 0.89,
+            power_factor: 0.80,
+            start_current: 6.7,
+            start_torque: 2.2,
+            peak_torque: 3.2,
+        };
+        let fitted = plate.fit(Kelvin::from_celsius(90.0)?)?;
+        let mut line = Network::<Complex>::default();
+        line.set_frequency(RadiansPerSecond::new(OMEGA_50));
+        let mut node = || line.node(Domain::Electric);
+        let ([l1, l2, l3], [a, b, c, n]) = ([node(), node(), node()], [node(), node(), node(), node()]);
+        let phase = Volts::new(400.0 / 1.732_050_807_568_877_2);
+        // A workshop's cable: 0.3 Ω a phase or so.
+        let (cable, coil) = (Ohms::new(0.3), Henries::new(1e-4));
+        line.add(Source::balanced([l1, l2, l3, Node::REFERENCE], phase, 0.0, cable, coil));
+        let switch = Contactor::new([l1, l2, l3, a, b, c]).with_overload(Amps::new(plate.current().value()), CLASS_10);
+        let switch = line.add(switch);
+        let motor = line.add(InductionMotor::star([a, b, c, n], fitted.circuit));
+        let (oil, parts) = circuit();
+        let (pumps, ends, unloader, valve, cylinder) = parts;
+        let ram = Ram { cylinder, mass: WEDGE, stroke: RAM[2], at: 0.0, speed: 0.0 };
+        Some(Self {
+            line,
+            switch,
+            motor,
+            oil,
+            pumps,
+            ends,
+            unloader,
+            valve,
+            ram,
+            speed: 0.0,
+            drag: fitted.drag.value(),
+            lever: 0.0,
+            wooden: Wooden::Beech,
+            log: Wooden::Beech.log(),
+            stuck: false,
+            reading: SplitterReading { settled: true, ..SplitterReading::default() },
+        })
+    }
+
+    /// The step, s.
+    #[must_use]
+    pub const fn dt() -> f64 {
+        DT
+    }
+
+    /// The last reading.
+    #[must_use]
+    pub const fn reading(&self) -> SplitterReading {
+        self.reading
+    }
+
+    /// Switches the motor on or off; after a trip, resets the relay first.
+    pub fn switch(&mut self) {
+        if let Some(k) = self.line.get_mut(self.switch) {
+            if k.tripped() {
+                k.reset();
+            } else if k.closed() {
+                k.open();
+            } else {
+                k.close();
+            }
+        }
+    }
+
+    /// Whether the motor is switched on.
+    #[must_use]
+    pub fn on(&self) -> bool {
+        self.line.get(self.switch).is_some_and(Contactor::closed)
+    }
+
+    /// The lever: 1 the ram out at the wood, −1 back, 0 let go.
+    pub fn push_lever(&mut self, to: f64) {
+        self.lever = to.clamp(-1.0, 1.0);
+    }
+
+    /// Where the lever stands.
+    #[must_use]
+    pub const fn lever(&self) -> f64 {
+        self.lever
+    }
+
+    /// Lays `wooden` on, the wedge drawn back clear of it. Refused, `false`, with the wedge where the log is to lie.
+    pub fn lay(&mut self, wooden: Wooden) -> bool {
+        if self.ram.at > OFF {
+            return false;
+        }
+        (self.wooden, self.log) = (wooden, wooden.log());
+        (self.reading.most, self.reading.split) = (0.0, false);
+        true
+    }
+
+    /// What lies on it.
+    #[must_use]
+    pub const fn wooden(&self) -> Wooden {
+        self.wooden
+    }
+
+    /// Sticks the unloading valve shut, or frees it; says whether it is stuck.
+    pub fn stick(&mut self) -> bool {
+        self.stuck = !self.stuck;
+        if let Some(u) = self.oil.get_mut(self.unloader) {
+            u.stick(self.stuck);
+        }
+        self.stuck
+    }
+
+    /// One 240 Hz step.
+    pub fn step(&mut self) {
+        if let Some(v) = self.oil.get_mut(self.valve) {
+            v.command = self.lever;
+        }
+        let dt = Seconds::new(DT);
+        self.line.set_motion(self.motor, turning(self.speed));
+        for p in self.pumps {
+            self.oil.set_motion(p, turning(self.speed));
+        }
+        self.ram.sense(&mut self.oil);
+        let settled = self.line.solve(dt).is_ok_and(|r| r.converged) && self.oil.solve(dt).is_ok_and(|r| r.converged);
+        let (mut push, mut eases) = (0.0, 0.0);
+        let mut take = |drive: Option<PortDrive>| {
+            if let Some(PortDrive::Torque { torque, damping }) = drive {
+                push += torque.value();
+                eases += damping.value();
+            }
+        };
+        take(self.line.drive(self.motor));
+        self.pumps.iter().for_each(|&p| take(self.oil.drive(p)));
+        let next = (INERTIA * self.speed + DT * push) / (INERTIA + DT * (eases + self.drag / SPEED));
+        // A gear pump does not turn back on its own oil past its own friction.
+        self.speed = next.max(0.0);
+        self.line.set_motion(self.motor, turning(self.speed));
+        for p in self.pumps {
+            self.oil.set_motion(p, turning(self.speed));
+        }
+        let deep = Meters::new(self.ram.at - OFF);
+        let (wood, stiff) = self.log.push(deep);
+        let wood = wood.value();
+        // The wood's push at the end of the step, where it grows with the wedge's way in.
+        self.ram.step(&mut self.oil, (-wood, 400.0 + DT * stiff.max(0.0)), DT);
+        self.log.go(Meters::new(self.ram.at - OFF));
+        self.line.commit();
+        self.oil.commit();
+        self.reading.time += DT;
+        self.reading.settled &= settled;
+        self.read(wood);
+    }
+
+    fn read(&mut self, wood: f64) {
+        let bar = |n: Node| 1e-5 * self.oil.potential(n);
+        let amps = self.line.get(self.motor).map_or(0.0, |m| m.currents()[0].value());
+        let (heat, tripped) = self.line.get(self.switch).map_or((0.0, false), |k| (k.heat(), k.tripped()));
+        let let_go = self.oil.get(self.unloader).is_some_and(Unloader::unloads);
+        let split = self.log.split() && self.ram.at > CLEAR;
+        let r = &mut self.reading;
+        r.done += u32::from(split && !r.split);
+        r.split |= split;
+        r.most = r.most.max(1e-3 * wood);
+        r.motor = (self.speed * 30.0 / PI, amps, heat, tripped);
+        r.oil = (bar(self.ends[1]), bar(self.ends[0]), let_go);
+        r.ram = (self.ram.at, self.ram.speed, 1e-3 * wood);
+        r.log = (self.log.travel().value(), self.log.crack().value());
+    }
+
+    /// Runs `seconds` more.
+    pub fn run(&mut self, seconds: f64) {
+        let end = self.reading.time + seconds;
+        while self.reading.time < end - 0.5 * DT {
+            self.step();
+        }
+    }
+}
+
+type Parts = ([Handle<Pump>; 2], [Node; 2], Handle<Unloader>, Handle<SectionalValve>, Handle<Cylinder>);
+
+/// The oil's circuit, its tank the reference.
+fn circuit() -> (Network<f64>, Parts) {
+    let mut oil = Network::<f64>::default();
+    let t = Node::REFERENCE;
+    let [large, line, cap, rod] = [(); 4].map(|()| oil.node(Domain::Hydraulic));
+    for (n, litres) in [(large, 0.2), (line, 0.5), (cap, 0.3), (rod, 0.3)] {
+        oil.add(Volume::new(n, CubicMeters::new(1e-3 * litres), OIL));
+    }
+    let mut pump = |to: Node, lpm: f64| {
+        let d = CubicMetersPerRadian::new(lpm * LPM / SPEED / 0.95);
+        oil.add(Pump::new(t, to, d, 0.9, 0.05, Pascals::from_bar(RELIEF), SPEED))
+    };
+    let pumps = [pump(large, GEARS[0]), pump(line, GEARS[1])];
+    let rated = CubicMetersPerSecond::new((GEARS[0] + GEARS[1]) * LPM);
+    oil.add(Check::new(large, line, Pascals::from_bar(0.3), rated));
+    oil.add(Relief::new(line, t, Pascals::from_bar(RELIEF), rated));
+    let mm2 = |a: f64| SquareMeters::new(1e-6 * a);
+    let [opens, shuts] = UNLOADS.map(Pascals::from_bar);
+    let unloader = oil.add(Unloader::new([large, t, line], opens, shuts, mm2(60.0), OIL));
+    let valve = oil.add(SectionalValve::new([line, t, line, t, cap, rod], mm2(60.0), mm2(90.0), OIL));
+    let [bore, d, stroke] = RAM.map(Meters::new);
+    let ram = oil.add(Cylinder::new(cap, rod, bore, d, stroke, OIL));
+    (oil, (pumps, [large, line], unloader, valve, ram))
+}
+
+#[cfg(test)]
+mod tests;

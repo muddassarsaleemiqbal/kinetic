@@ -10,7 +10,7 @@
 use kn_units::{CubicMeters, Pascals};
 
 use super::Fluid;
-use super::compress::stored;
+use super::compress::{squeezed, stored};
 use kn_net_core::stamp::{at, shunt};
 use kn_net_core::{Ctx, Element, Node};
 
@@ -27,6 +27,10 @@ pub struct Volume {
     vapour: f64,
     #[serde(default)]
     saturation: f64,
+    /// The volume, and the bubbles in it, m³ at the atmosphere's pressure.
+    volume: f64,
+    #[serde(default)]
+    air: f64,
 }
 
 /// The pressure band over which a vapour pocket condenses, Pa.
@@ -38,7 +42,8 @@ impl Volume {
     pub fn new(node: Node, volume: CubicMeters, fluid: Fluid) -> Self {
         let capacitance = volume.value() / fluid.bulk_modulus.value();
         let stored_before = stored(0.0, capacitance).0;
-        Self { terminals: [node], capacitance, previous: 0.0, stored_before, vapour: 0.0, saturation: 0.0 }
+        let (volume, air) = (volume.value(), 0.0);
+        Self { terminals: [node], capacitance, previous: 0.0, stored_before, vapour: 0.0, saturation: 0.0, volume, air }
     }
 
     /// Sets the vapour pocket a boiling liquid holds here and the gauge pressure it condenses at; zero clears it.
@@ -46,6 +51,13 @@ impl Volume {
     pub fn set_vapour(&mut self, vapour: CubicMeters, saturation: Pascals) {
         self.vapour = vapour.value().max(0.0);
         self.saturation = saturation.value();
+    }
+
+    /// Sets the share of its liquid that is bubbles of air, taken at the atmosphere's pressure ([`AirInOil`](crate::AirInOil)). They come
+    /// and go with the liquid that carries them, so its pressure stays.
+    pub fn set_air(&mut self, share: f64) {
+        self.air = self.volume * kn_math::det::clamp(share, 0.0, 1.0);
+        self.stored_before = self.held(self.previous).0;
     }
 
     /// The vapour pocket.
@@ -58,6 +70,8 @@ impl Volume {
     /// below its saturation pressure, and its derivative.
     fn held(&self, p: f64) -> (f64, f64) {
         let (liquid, slope) = stored(p, self.capacitance);
+        let (room, more) = squeezed(p, self.air);
+        let (liquid, slope) = (liquid + room, slope + more);
         if self.vapour <= 0.0 {
             return (liquid, slope);
         }

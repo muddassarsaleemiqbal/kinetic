@@ -9,13 +9,19 @@
 //! Hydraulic Valves*, the open-centre parallel circuit). Its spool is a motor spool: in the centre A and B open to
 //! the tank gallery, so no pressure is trapped in its lines, as a counterbalance valve on them needs (Sun Hydraulics,
 //! *Counterbalance Valves*, technical tips: "the directional valve should have its A and B ports open to tank in
-//! neutral"). A closed land leaks through its radial clearance, 0.1 % of full area. The spool moves toward its
+//! neutral"); [`SectionalValve::blocked`] is the other kind, a cylinder spool, which shuts them. A closed land leaks through its radial
+//! clearance, 0.1 % of full area. The spool moves toward its
 //! command at a finite rate (full stroke in 60 ms).
 //!
 //! The open-centre passage is its own bore, cored larger than the work ports: with every spool centred the pump's
 //! whole flow threads it through each section in turn, so a bank's neutral drop is a few bar, not a work port's
 //! metering drop a section (core stress gate, round 9: scene A's sections, their passage sized as their work ports,
 //! idled the pumps at about 117 bar centred).
+//!
+//! A section may have a **fourth position** past the end of its work travel. [`SectionalValve::floating`]: a loader's lift, pushed on past
+//! lower, opens both its ports to the tank and its passage again, so the bucket rides on the ground by its own weight. And
+//! [`SectionalValve::regenerative`]: a bucket's dump, pushed on past dump, joins the rod end's oil to the pump's on its way to the cap, so
+//! the rod runs out at `Q / (A_A − A_B)`, twice as fast or more, with only the rod's own area to push with (Merritt, section 5.2).
 //!
 //! The tank gallery is not the open-centre passage. A stack whose sections passed their return into the next one's
 //! pressure port vented each motor spool into the oil driving the sections downstream (core stress gate, round 8).
@@ -37,6 +43,21 @@ const STROKE: f64 = 0.06;
 const NOTCH: [f64; 2] = [0.03, 0.1];
 /// The least share of its flow its driver answers.
 const STILL: f64 = 2e-3;
+/// What a section's fourth position does, past the end of its work travel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum Fourth {
+    /// It has none.
+    #[default]
+    None,
+    /// Past −1: both work ports stand open to the tank and the passage opens again, so what they hold follows the ground.
+    Float,
+    /// Past 1: B's oil joins the gallery's into A, so a rod runs out faster on the rod end's own oil and pushes less.
+    Regenerative,
+}
+
+/// The leak through a cylinder spool's closed land: some 10 mL/min at 100 bar through a land of 50 mm² (a maker's sheet allows 5 to 20).
+const SEALED: f64 = 4e-5;
+
 /// Path terminal pairs: C→N, P→A, B→T, P→B, A→T.
 const PATHS: [(usize, usize); 5] = [(0, 1), (2, 4), (5, 3), (2, 5), (4, 3)];
 
@@ -50,17 +71,27 @@ pub struct SectionalValve {
     fluid: Fluid,
     /// The travel its vents close over, and their area fully open as a share of the work paths'.
     vent: [f64; 2],
+    /// The leak through a closed land, as a share of full area.
+    #[serde(default = "motor_leak")]
+    leak: f64,
+    #[serde(default)]
+    fourth: Fourth,
     spool: f64,
-    /// The solenoids' command, −1 to 1: B, centre, A.
+    /// The solenoids' command, −1 to 1: B, centre, A; −2 floats a section that can, 2 regenerates one that can.
     pub command: f64,
     flows: [f64; 5],
+}
+
+const fn motor_leak() -> f64 {
+    LEAK
 }
 
 impl SectionalValve {
     /// A section whose work paths open to `area` and whose open-centre passage to `centre`, centred.
     #[must_use]
     pub fn new(terminals: [Node; 6], area: SquareMeters, centre: SquareMeters, fluid: Fluid) -> Self {
-        Self { terminals, area, centre, fluid, vent: [1.0, 1.0], spool: 0.0, command: 0.0, flows: [0.0; 5] }
+        let (vent, fourth) = ([1.0, 1.0], Fourth::None);
+        Self { terminals, area, centre, fluid, vent, leak: LEAK, fourth, spool: 0.0, command: 0.0, flows: [0.0; 5] }
     }
 
     /// The section with a proportional spool: its vents are notches that close over the first [`NOTCH`] of its travel,
@@ -69,6 +100,35 @@ impl SectionalValve {
     #[must_use]
     pub const fn proportional(self) -> Self {
         Self { vent: NOTCH, ..self }
+    }
+
+    /// The section with a cylinder spool: centred, it shuts both work ports off, so a loader's lift or a stabiliser stays where the lever
+    /// was let go but for what leaks past its lands.
+    #[must_use]
+    pub const fn blocked(self) -> Self {
+        Self { vent: [1.0, 0.0], leak: SEALED, ..self }
+    }
+
+    /// The section with a float position past −1, as a loader's lift has: both work ports open to the tank.
+    #[must_use]
+    pub const fn floating(self) -> Self {
+        Self { fourth: Fourth::Float, ..self }
+    }
+
+    /// The section with a regenerative position past 1, as a dump cylinder's has: the oil that B sends out goes into A with the pump's, so
+    /// the rod runs out at the pump's flow over its own area, and pushes with the pressure on that area alone.
+    #[must_use]
+    pub const fn regenerative(self) -> Self {
+        Self { fourth: Fourth::Regenerative, ..self }
+    }
+
+    /// How far it may go past the ends of its work travel: past −1 and past 1.
+    const fn ends(&self) -> [f64; 2] {
+        match self.fourth {
+            Fourth::None => [-1.0, 1.0],
+            Fourth::Float => [-2.0, 1.0],
+            Fourth::Regenerative => [-1.0, 2.0],
+        }
     }
 
     /// The command that opens a [`proportional`](Self::proportional) section's work paths to `share` of full, −1 to 1: past
@@ -92,23 +152,35 @@ impl SectionalValve {
     /// Each path's opening: C→N, P→A, B→T, P→B, A→T. The motor spool's A→T and B→T open toward the centre as its
     /// open-centre passage does, or over its notches' travel.
     fn openings(&self) -> [f64; 5] {
-        let s = self.spool;
+        let leak = self.leak;
+        // How far it stands into its fourth position, 0 to 1, and where that leaves its work travel.
+        let past = kn_math::det::max(self.spool.abs() - 1.0, 0.0);
+        let s = kn_math::det::clamp(self.spool, -1.0, 1.0);
         let a = kn_math::det::max(s, 0.0);
         let b = kn_math::det::max(-s, 0.0);
         let centre = 1.0 - s.abs();
         let work = self.area.value();
         let [travel, share] = self.vent;
         let vent = share * kn_math::det::max(1.0 - s.abs() / travel, 0.0);
+        let passage = self.centre.value();
+        if past > 0.0 && matches!(self.fourth, Fourth::Float) {
+            let [on, off] = [work * (1.0 + leak), work * (1.0 - past + leak)];
+            return [passage * (past + leak), work * leak, work * (past + leak), off, on];
+        }
+        if past > 0.0 {
+            let [on, off] = [work * (1.0 + leak), work * (1.0 - past + leak)];
+            return [passage * leak, on, off, work * (past + leak), work * leak];
+        }
         [
-            self.centre.value() * (centre + LEAK),
-            work * (a + LEAK),
-            work * (a + vent + LEAK),
-            work * (b + LEAK),
-            work * (b + vent + LEAK),
+            passage * (centre + leak),
+            work * (a + leak),
+            work * (a + vent + leak),
+            work * (b + leak),
+            work * (b + vent + leak),
         ]
     }
 
-    /// The spool's position, −1 to 1.
+    /// The spool's position, −1 to 1, and on to ±2 in a fourth position.
     #[must_use]
     pub fn spool(&self) -> f64 {
         self.spool
@@ -143,7 +215,8 @@ impl Element<f64> for SectionalValve {
         for ((&(p, q), area), out) in PATHS.iter().zip(self.openings()).zip(&mut self.flows) {
             *out = orifice_flow(area, at(v, p) - at(v, q), rho, VALVE_TRANSITION).0;
         }
-        let target = kn_math::det::max(kn_math::det::min(self.command, 1.0), -1.0);
+        let [least, most] = self.ends();
+        let target = kn_math::det::clamp(self.command, least, most);
         let most = ctx.dt.value() / STROKE;
         self.spool += kn_math::det::max(kn_math::det::min(target - self.spool, most), -most);
     }

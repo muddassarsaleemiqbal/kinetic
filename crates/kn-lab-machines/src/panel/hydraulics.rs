@@ -1,0 +1,103 @@
+//! Bench 4's log splitter and its backhoe loader on the panel.
+
+use kn_stress::machines::backhoe::{Backhoe, Function};
+use kn_stress::machines::splitter::Splitter;
+
+use super::Tone;
+
+pub(super) fn splitter_lines(s: &Splitter) -> Vec<(String, Tone)> {
+    let r = s.reading();
+    let (rpm, amps, heat, tripped) = r.motor;
+    let (line, large, let_go) = r.oil;
+    let (at, speed, push) = r.ram;
+    let (deep, crack) = r.log;
+    let motor = if tripped {
+        "TRIPPED: Enter resets it"
+    } else if s.on() && rpm < 1_000.0 {
+        "STALLING"
+    } else if s.on() {
+        "on"
+    } else {
+        "off"
+    };
+    let bad = tripped || (s.on() && rpm < 1_000.0);
+    vec![
+        (
+            format!("bench 4, a log splitter: motor {motor}, {rpm:.0} rpm, {amps:.1} A, relay {:.0} %", 100.0 * heat),
+            if bad { Tone::Bad } else { Tone::Good },
+        ),
+        (
+            format!(
+                "line {line:.0} bar; the large gear {}",
+                if let_go { format!("let go at {large:.0} bar") } else { "pushes too".to_owned() }
+            ),
+            if let_go { Tone::Busy } else { Tone::Plain },
+        ),
+        (format!("ram {:.0} mm out, {:.0} mm/s, pushing {push:.0} kN", 1e3 * at, 1e3 * speed), Tone::Plain),
+        (
+            format!(
+                "{}: {}, wedge {:.0} mm in, crack {:.0} mm ahead, took {:.0} kN",
+                s.wooden().name(),
+                if r.split { "IN TWO" } else { "whole" },
+                1e3 * deep,
+                1e3 * crack,
+                r.most
+            ),
+            if r.split { Tone::Good } else { Tone::Plain },
+        ),
+        (format!("{} logs split", r.done), Tone::Plain),
+    ]
+}
+
+pub(super) fn backhoe_lines(b: &Backhoe) -> Vec<(String, Tone)> {
+    let r = b.reading();
+    let (flow, line, bank) = r.pump;
+    let [steers, rest] = r.shares;
+    let [steering, lift, bucket, leg] = r.rams;
+    let [under, stands] = r.holds;
+    let [guard, check] = r.valves;
+    let mm = |(at, speed): (f64, f64)| format!("{:.0} mm, {:+.0} mm/s", 1e3 * at, 1e3 * speed);
+    let (tank, air) = r.tank;
+    let (at_breaker, rate, energy) = r.breaker;
+    let word = match b.lever(Function::Lift) {
+        l if l < -1.0 => "floating",
+        l if l < 0.0 => "down",
+        l if l > 0.0 => "up",
+        _ => "let go",
+    };
+    let shut = guard < 0.5;
+    vec![
+        (
+            format!(
+                "bench 4, a backhoe loader: {:.0} rpm, {:.0} N·m; pump {flow:.0} L/min at {line:.0} bar",
+                r.engine.0, r.engine.1
+            ),
+            Tone::Plain,
+        ),
+        (
+            format!(
+                "steering first {steers:.0} L/min, the rest {rest:.0} at {bank:.0} bar; steering rod {}",
+                mm(steering)
+            ),
+            if steers > 5.0 { Tone::Busy } else { Tone::Plain },
+        ),
+        (
+            format!("lift {word}: {}, {under:.0} bar{}", mm(lift), if shut { ", ITS BURST VALVE SHUT" } else { "" }),
+            if shut { Tone::Bad } else { Tone::Plain },
+        ),
+        (format!("bucket {}; spool {:+.1}", mm(bucket), r.spools[1]), Tone::Plain),
+        (
+            format!("stabiliser {}, {stands:.0} bar, check {}", mm(leg), if check > 0.5 { "open" } else { "shut" }),
+            Tone::Plain,
+        ),
+        (
+            format!(
+                "breaker {at_breaker:.0} bar, {rate:.0} blows/s of {energy:.0} J, {:.0} mm in; {:.0} L broken off",
+                1e3 * r.slab.0,
+                r.slab.1
+            ),
+            if rate > 0.0 { Tone::Busy } else { Tone::Plain },
+        ),
+        (format!("tank {tank:.0} L, {:.1} % air in it", 100.0 * air), if air > 0.02 { Tone::Bad } else { Tone::Plain }),
+    ]
+}

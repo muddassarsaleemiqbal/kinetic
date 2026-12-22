@@ -5,6 +5,7 @@
 use kn_stress::machines::air::SiteAir;
 use kn_stress::machines::artic::Artic;
 use kn_stress::machines::axle::{Axle, Gates};
+use kn_stress::machines::backhoe::Backhoe;
 use kn_stress::machines::car::{CarRig, Gearing};
 use kn_stress::machines::cells::{self, CellLab, Duty};
 use kn_stress::machines::crank::{CHARGERS, CrankRig, Lid, Load, RATES};
@@ -12,6 +13,7 @@ use kn_stress::machines::farm::Sharing;
 use kn_stress::machines::mounted::{Build, MountedEngine};
 use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::split::{self, SplitAxle};
+use kn_stress::machines::splitter::Splitter;
 use kn_stress::machines::starter::{Method, Model, MotorStart};
 use kn_stress::machines::trouble::Trouble;
 use kn_stress::machines::truck::TruckRig;
@@ -19,6 +21,7 @@ use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::Workshop;
 
 use super::air::act_air;
+use super::hydraulics::{act_backhoe, act_splitter};
 use super::truck::{act_artic, act_car, act_truck};
 use super::{Act, Lab, Rig, STEPS};
 
@@ -40,7 +43,7 @@ const HELD_MOST: f64 = 400.0;
 /// Bench 3's stations: the four starts, the workshop's single-phase motor, then the e-axle.
 pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 2;
 /// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO, the truck.
-pub(crate) const DRIVE_STATIONS: usize = 7;
+pub(crate) const DRIVE_STATIONS: usize = 9;
 /// Bench 5's stations: the cell lab, the crank rig, the wagons.
 pub(crate) const STORAGE_STATIONS: usize = 3;
 /// The time warps of the cell lab and the crank rig: real time, a minute a second, ten minutes a second.
@@ -71,8 +74,8 @@ pub(crate) fn build_motor(station: usize, demand: i8, model: Model) -> Option<Ri
     }
 }
 
-/// Bench 4's station `k` past the dyno: the split-μ axle with differential `diff`, the PTO, the truck, the articulated one, the car on `gearing`, or the
-/// towed compressor.
+/// Bench 4's station `k` past the dyno: the split-μ axle with differential `diff`, the PTO, the truck, the articulated one, the car on `gearing`, the
+/// towed compressor, the log splitter or the backhoe loader.
 pub(crate) fn build_drive(station: usize, diff: usize, limiter: Limiter, gearing: Gearing) -> Option<Rig> {
     match station {
         1 => SplitAxle::station(diff).map(|a| Rig::Split(Box::new(a))),
@@ -80,6 +83,8 @@ pub(crate) fn build_drive(station: usize, diff: usize, limiter: Limiter, gearing
         3 => TruckRig::new().map(|t| Rig::Truck(Box::new(t))),
         4 => Artic::new().map(|a| Rig::Artic(Box::new(a))),
         6 => SiteAir::new().map(|a| Rig::Air(Box::new(a))),
+        7 => Splitter::new().map(|s| Rig::Splitter(Box::new(s))),
+        8 => Backhoe::new().map(|b| Rig::Backhoe(Box::new(b))),
         _ => CarRig::new(gearing).map(|c| Rig::Car(Box::new(c))),
     }
 }
@@ -482,7 +487,9 @@ impl Lab {
                 | Rig::Truck(_)
                 | Rig::Artic(_)
                 | Rig::Car(_)
-                | Rig::Air(_),
+                | Rig::Air(_)
+                | Rig::Splitter(_)
+                | Rig::Backhoe(_),
             ) => {
                 self.drive_station = (self.drive_station + 1) % DRIVE_STATIONS;
                 true
@@ -523,8 +530,8 @@ impl Lab {
                 self.gearing.name().clone_into(&mut self.note);
                 true
             }
-            (_, Rig::Air(s)) => {
-                act_air(act, s, &mut self.note);
+            (_, rig @ (Rig::Air(_) | Rig::Splitter(_) | Rig::Backhoe(_))) => {
+                act_power(act, rig, &mut self.note);
                 false
             }
             (_, Rig::Car(c)) => {
@@ -551,6 +558,16 @@ impl Lab {
     /// The time warp, a multiple of real time.
     pub(crate) fn warp(&self) -> f64 {
         WARPS.get(self.warp).copied().unwrap_or(1.0)
+    }
+}
+
+/// Does `act` to bench 4's air and oil: its compressor, its splitter or its backhoe loader.
+fn act_power(act: Act, rig: &mut Rig, note: &mut String) {
+    match rig {
+        Rig::Air(s) => act_air(act, s, note),
+        Rig::Splitter(s) => act_splitter(act, s, note),
+        Rig::Backhoe(b) => act_backhoe(act, b, note),
+        _ => {}
     }
 }
 
@@ -582,6 +599,8 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Artic(a) => a.step(),
             Rig::Car(c) => c.step(),
             Rig::Air(s) => s.step(),
+            Rig::Splitter(s) => s.step(),
+            Rig::Backhoe(b) => b.step(),
             _ => return false,
         }
     }

@@ -18,6 +18,7 @@ mod impeller;
 mod leak;
 mod liquid;
 mod motor;
+mod oil;
 mod orifice;
 mod pump;
 mod reservoir;
@@ -47,6 +48,10 @@ pub use impeller::Impeller;
 pub use leak::Leak;
 pub use liquid::{COOLANT, DIESEL, Fluid, HYDRAULIC_OIL};
 pub use motor::HydraulicMotor;
+pub use oil::{
+    AirInOil, BreakerSpec, BurstValve, DividerSpool, HydraulicHammer, Joystick, PilotCheck, PriorityValve, Reducer,
+    SpoolCaps, Unloader,
+};
 pub use orifice::Orifice;
 pub use pump::Pump;
 pub use reservoir::Reservoir;

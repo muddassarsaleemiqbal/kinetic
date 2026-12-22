@@ -11,6 +11,8 @@
 
 /// A standard atmosphere, Pa (ISO 2533).
 const ATMOSPHERE: f64 = 101_325.0;
+/// Air's ratio of specific heats.
+const GAMMA: f64 = 1.4;
 /// Where the cavity forms (gauge, Pa) and the width over which it sets in.
 const FLOOR: f64 = -ATMOSPHERE + 5000.0;
 const WIDTH: f64 = 1000.0;
@@ -22,6 +24,18 @@ const CAVITY: f64 = 5e-7;
 /// (1e-10 m³/s), and its compliance 2e-24 m³/Pa is under 1e-8 of a millilitre's. Finding it cost every volume an
 /// `exp` and a `log1p` at every stamp, a ninth of a hydraulic rig's network step (core stress gate, round 6).
 const FAR: f64 = 40.0;
+
+/// The liquid that `air` (m³ at the atmosphere's pressure) makes room for by shrinking under gauge pressure `p`, and its derivative:
+/// `1 − (p_a/p)^{1/n}` of it, as a gas squeezed too fast to lose its heat (Merritt, section 2.3). Below the atmosphere's pressure it
+/// swells and pushes liquid out.
+pub(crate) fn squeezed(p: f64, air: f64) -> (f64, f64) {
+    if air <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let whole = kn_math::det::max(p + ATMOSPHERE, 1e3);
+    let left = libm::pow(ATMOSPHERE / whole, 1.0 / GAMMA);
+    (air * (1.0 - left), if p + ATMOSPHERE > 1e3 { air * left / (GAMMA * whole) } else { 0.0 })
+}
 
 /// The volume stored at gauge pressure `p` by a volume of compliance `cap` (V/β, m³/Pa), and its derivative.
 pub(crate) fn stored(p: f64, cap: f64) -> (f64, f64) {

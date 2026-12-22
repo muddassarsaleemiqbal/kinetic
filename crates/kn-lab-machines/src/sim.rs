@@ -9,6 +9,7 @@ use kn_shell::camera::Flyer;
 use kn_stress::machines::air::SiteAir;
 use kn_stress::machines::artic::Artic;
 use kn_stress::machines::axle::Axle;
+use kn_stress::machines::backhoe::Backhoe;
 use kn_stress::machines::car::{CarRig, Gearing};
 use kn_stress::machines::cells::CellLab;
 use kn_stress::machines::cold::{ColdSettings, ColdStart};
@@ -19,6 +20,7 @@ use kn_stress::machines::mower::Mower;
 use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
 use kn_stress::machines::split::SplitAxle;
+use kn_stress::machines::splitter::Splitter;
 use kn_stress::machines::starter::{Model, MotorStart};
 use kn_stress::machines::tractor::Tractor;
 use kn_stress::machines::trouble::{Trouble, TroubledEngine};
@@ -30,6 +32,7 @@ use crate::look::Drawn;
 use crate::palette;
 
 mod air;
+mod hydraulics;
 mod stations;
 mod truck;
 pub(crate) use stations::{DRIVE_STATIONS, ENGINE_STATIONS, MOTOR_STATIONS, STORAGE_STATIONS};
@@ -143,6 +146,10 @@ pub(crate) enum Rig {
     Car(Box<CarRig>),
     /// Bench 4's towed compressor and what it feeds.
     Air(Box<SiteAir>),
+    /// Bench 4's log splitter.
+    Splitter(Box<Splitter>),
+    /// Bench 4's backhoe loader.
+    Backhoe(Box<Backhoe>),
     /// Bench 5's cell lab.
     Cells(Box<CellLab>),
     /// Bench 5's crank rig.

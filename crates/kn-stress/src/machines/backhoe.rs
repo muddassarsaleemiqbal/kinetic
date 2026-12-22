@@ -1,0 +1,348 @@
+//! Bench 4's backhoe loader (`PLAN.md` §23.1's hydraulics on one machine; `docs/catalogue/hydraulics.md`): a 4.5 L diesel on one gear pump,
+//! whose oil goes to the steering first and then through a pilot-operated bank to the loader, a stabiliser and a breaker.
+//!
+//! - **The steering is first.** A load-sensing priority valve gives the steering unit what it meters and the bank the rest: turned
+//!   hard while the loader lifts, the lift slows and the wheels do not.
+//! - **Joysticks** set pressure-reducing valves, whose pilot oil moves the bank's spools against their springs. The lift pushed past lower
+//!   **floats**; the bucket pushed past dump **regenerates**, twice as fast.
+//! - **Load holding.** The stabiliser's leg stands on a pilot-operated check with its lever let go. The lift has a **burst valve** in
+//!   its port: with its hose burst the load stops where it was, and the pump, if the lever is left up, empties the tank on the ground.
+//! - **Air in the oil.** With the tank low its suction draws air. The oil goes milky, the pump gives less, and the rams spring.
+//! - **The breaker** takes 50 to 80 L/min, less than the pump gives at full speed, so it is run with the engine let down; its point goes
+//!   into a slab of concrete and breaks its edge off piece by piece (`kn_impact::Breaking`).
+
+use core::f64::consts::PI;
+
+use kn_engine::engine::{Engine, Inputs};
+use kn_engine::governor::Governor;
+use kn_impact::{Breaking, Point};
+use kn_net::fluid::{AirInOil, BreakerSpec, Joystick};
+use kn_net::{Node, PortDrive};
+use kn_units::{CubicMeters, CubicMetersPerSecond, Meters, Pascals, Seconds, SquareMeters};
+
+use super::specs::four_five;
+
+mod oil;
+pub use oil::Function;
+use oil::{Circuit, lay, turning};
+
+const DT: f64 = 1.0 / 240.0;
+const RPM: f64 = PI / 30.0;
+/// The hand throttle's steps, r/min, and the crank's inertia with its flywheel, kg·m² (estimate).
+pub const SPEEDS: [f64; 4] = [900.0, 1_200.0, 1_700.0, 2_200.0];
+const INERTIA: f64 = 1.8;
+/// The tank's oil, L, its floor, m², and its suction pipe's bore and how high it stands off the floor, m.
+const TANK: (f64, f64) = (60.0, 0.15);
+const MOUTH: (f64, f64) = (0.050, 0.03);
+/// What rests on the lift's rod, N: its arms and bucket; on the leg's, a corner of the machine. Where the ground takes them, m.
+const WEIGHTS: (f64, f64) = (48e3, 30e3);
+const GROUND: (f64, f64) = (0.04, 0.30);
+/// The ground under either: its stiffness, N/m, and damping, N·s/m.
+const EARTH: (f64, f64) = (3e6, 6e4);
+/// What the lift's pins and seals and its arms' spring take from it, N·s/m: a tenth of its load at its working speed (estimate).
+const PINS: f64 = 3e4;
+/// The tyres' scrub on the steering's rod, N, and the speed it comes in over, m/s.
+const SCRUB: (f64, f64) = (18e3, 0.01);
+/// The bucket's weight on its rod as it hangs, N.
+const HANGS: f64 = 4e3;
+/// The hole a burst leaves in the lift's hose, m².
+const HOLE: f64 = 150e-6;
+/// The slab: its strength, Pa, thickness and how far in the point is set, m; and what setting the breaker anew takes, s.
+const SLAB: (f64, f64, f64) = (30e6, 0.20, 0.25);
+const RESET: f64 = 4.0;
+
+/// What the bench shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BackhoeReading {
+    /// Time, s.
+    pub time: f64,
+    /// The engine's speed, r/min, and its torque over its pulses, N·m.
+    pub engine: (f64, f64),
+    /// The pump's flow, L/min, and its line's pressure and the bank's, bar.
+    pub pump: (f64, f64, f64),
+    /// The steering's and the bank's shares of it, L/min.
+    pub shares: [f64; 2],
+    /// Each function's spool, −2 to 2.
+    pub spools: [f64; 4],
+    /// The travel, m, and speed, m/s, of the steering's rod, the lift's, the bucket's and the leg's.
+    pub rams: [(f64, f64); 4],
+    /// The pressure under the lift and the leg, bar.
+    pub holds: [f64; 2],
+    /// How far open the lift's burst valve and the leg's check stand, 0 to 1.
+    pub valves: [f64; 2],
+    /// The oil left in the tank, L, and the share of air in it.
+    pub tank: (f64, f64),
+    /// The breaker's line, bar, its blows a second and the energy of each, J.
+    pub breaker: (f64, f64, f64),
+    /// How deep its point is, m, and the concrete broken off, L.
+    pub slab: (f64, f64),
+    /// Whether every step's network has settled.
+    pub settled: bool,
+}
+
+/// The backhoe loader.
+pub struct Backhoe {
+    engine: Engine,
+    oil: Circuit,
+    air: AirInOil,
+    /// The oil out of the tank and on the ground, m³.
+    lost: f64,
+    burst: bool,
+    levers: [f64; 4],
+    wheel: f64,
+    speed: usize,
+    shaft: (f64, f64),
+    slab: Breaking,
+    /// How long until the breaker stands on its next place, s.
+    moves: f64,
+    broken: f64,
+    torque: f64,
+    reading: BackhoeReading,
+}
+
+impl Backhoe {
+    /// The machine idling at 1,700 r/min with its bucket on the ground. `None` if its engine cannot be built.
+    #[must_use]
+    pub fn new() -> Option<Self> {
+        let speed = 2;
+        let rate = SPEEDS.get(speed).copied()? * RPM;
+        let governor = Governor::placed(rate, 0.04, INERTIA, 500.0, 6.0);
+        let engine = Engine::new(four_five(Some(governor))?, 0.3, 101_325.0, 293.15, 353.15).ok()?;
+        let point = Point::moil(BreakerSpec::LIGHT.tool);
+        let slab = Breaking::new(point, Pascals::new(SLAB.0), Meters::new(SLAB.1), Meters::new(SLAB.2));
+        Some(Self {
+            engine,
+            oil: lay(),
+            air: AirInOil::default(),
+            lost: 0.0,
+            burst: false,
+            levers: [0.0; 4],
+            wheel: 0.0,
+            speed,
+            shaft: (0.3, rate),
+            slab,
+            moves: 0.0,
+            broken: 0.0,
+            torque: 0.0,
+            reading: BackhoeReading { settled: true, ..BackhoeReading::default() },
+        })
+    }
+
+    /// The step, s.
+    #[must_use]
+    pub const fn dt() -> f64 {
+        DT
+    }
+
+    /// The last reading.
+    #[must_use]
+    pub const fn reading(&self) -> BackhoeReading {
+        self.reading
+    }
+
+    /// Tips `function`'s lever to `to`, −1 to 1: out, up or on first. Past either end its detent holds it: −2 floats the lift, 2 regenerates
+    /// the bucket.
+    pub fn tip(&mut self, function: Function, to: f64) {
+        for (lever, _) in self.levers.iter_mut().zip(Function::ALL).filter(|(_, f)| *f == function) {
+            *lever = to.clamp(-2.0, 2.0);
+        }
+    }
+
+    /// Where `function`'s lever stands.
+    #[must_use]
+    pub fn lever(&self, function: Function) -> f64 {
+        self.levers.iter().zip(Function::ALL).find(|(_, f)| *f == function).map_or(0.0, |(l, _)| *l)
+    }
+
+    /// Turns the steering wheel at `rate`, −1 to 1 of a hard turn.
+    pub fn steer(&mut self, rate: f64) {
+        self.wheel = rate.clamp(-1.0, 1.0);
+    }
+
+    /// Which way the steering wheel is being turned.
+    #[must_use]
+    pub const fn wheel(&self) -> f64 {
+        self.wheel
+    }
+
+    /// The hand throttle a step up or down.
+    pub fn throttle(&mut self, up: bool) {
+        self.speed = if up { (self.speed + 1).min(SPEEDS.len() - 1) } else { self.speed.saturating_sub(1) };
+        let rate = SPEEDS.get(self.speed).copied().unwrap_or(900.0) * RPM;
+        if let Some(g) = self.engine.governor.as_mut() {
+            g.setpoint = rate * (1.0 + g.droop * g.output);
+        }
+    }
+
+    /// Bursts the lift's hose, or puts a new one on and fills the tank; says whether it is burst.
+    pub fn burst(&mut self) -> bool {
+        self.burst = !self.burst;
+        if !self.burst {
+            self.lost = 0.0;
+        }
+        let hole = if self.burst { HOLE } else { 0.0 };
+        if let Some(h) = self.oil.net.get_mut(self.oil.burst) {
+            h.set_area(SquareMeters::new(hole));
+        }
+        self.burst
+    }
+
+    /// Lets `litres` out of the tank.
+    pub fn drain(&mut self, litres: f64) {
+        self.lost = (self.lost + 1e-3 * litres).clamp(0.0, 1e-3 * TANK.0);
+    }
+
+    /// One 240 Hz step.
+    pub fn step(&mut self) {
+        let dt = Seconds::new(DT);
+        self.pilot();
+        self.aerate(dt);
+        let (theta, omega) = self.shaft;
+        for p in self.oil.pumps {
+            self.oil.net.set_motion(p, turning(omega.max(0.0)));
+        }
+        for r in &self.oil.rams {
+            r.sense(&mut self.oil.net);
+        }
+        let settled = self.oil.net.solve(dt).is_ok_and(|r| r.converged);
+        let (mut load, mut eases) = (0.0, 0.0);
+        for p in self.oil.pumps {
+            if let Some(PortDrive::Torque { torque, damping }) = self.oil.net.drive(p) {
+                load += torque.value();
+                eases += damping.value();
+            }
+        }
+        let out = self.engine.step(&Inputs::warm(theta, omega, DT, 0.0));
+        let next = (INERTIA * omega + DT * (out.torque + load)) / (INERTIA + DT * (out.damping + eases));
+        self.shaft = (theta + next.max(0.0) * DT, next.max(0.0));
+        self.torque += (out.torque - out.damping * next - self.torque) * DT / 0.25;
+        let pushes = self.pushes();
+        for (r, push) in self.oil.rams.iter_mut().zip(pushes) {
+            r.step(&mut self.oil.net, push, DT);
+        }
+        self.oil.net.commit();
+        self.strike();
+        if self.burst {
+            let out = self.oil.net.get(self.oil.burst).map_or(0.0, |h| h.flow().value());
+            self.drain(1e3 * out.max(0.0) * DT);
+        }
+        self.reading.time += DT;
+        self.reading.settled &= settled;
+        self.read();
+    }
+
+    /// The levers' reducers, and the spools where the pilot oil has put them; a lever in its detent carries its spool on past its end.
+    fn pilot(&mut self) {
+        let mut levers = self.levers;
+        let [.., breaker] = &mut levers;
+        // The driver lets it go while the point is set anew.
+        *breaker = if self.moves > 0.0 { 0.0 } else { *breaker };
+        let net = &mut self.oil.net;
+        for (section, lever) in self.oil.sections.iter().zip(levers) {
+            for (r, p) in section.reducers.iter().zip(Joystick::MACHINE.asks(lever)) {
+                if let Some(r) = net.get_mut(*r) {
+                    r.set(p);
+                }
+            }
+            let spool = net.get(section.caps).map_or(0.0, |c| c.spool());
+            let held = lever.abs() > 1.0 && spool.abs() >= 0.95;
+            if let Some(v) = net.get_mut(section.valve) {
+                v.command = if held { lever } else { spool };
+            }
+        }
+        if let Some(v) = net.get_mut(self.oil.steering) {
+            v.command = self.wheel;
+        }
+    }
+
+    /// The tank's level, the air its suction draws, and the bubbles through the circuit.
+    fn aerate(&mut self, dt: Seconds) {
+        let left = 1e-3 * TANK.0 - self.lost;
+        let over = Meters::new((left / TANK.1 - MOUTH.1).max(0.0));
+        let flow = CubicMetersPerSecond::new(self.reading.pump.0 / 6e4);
+        let drawn = AirInOil::drawn(over, Meters::new(MOUTH.0), flow);
+        self.air.step(CubicMeters::new(left.max(5e-3)), flow * drawn, dt);
+        let share = self.air.share();
+        let net = &mut self.oil.net;
+        for p in self.oil.pumps {
+            if let Some(p) = net.get_mut(p) {
+                p.set_air(1.0 - (1.0 - drawn) * (1.0 - share));
+            }
+        }
+        for &v in &self.oil.volumes {
+            if let Some(v) = net.get_mut(v) {
+                v.set_air(share);
+            }
+        }
+        for r in &self.oil.rams {
+            if let Some(c) = net.get_mut(r.cylinder) {
+                c.set_air(share);
+            }
+        }
+    }
+
+    /// What works on each rod but its oil: a force out, N, and a drag, N·s/m.
+    fn pushes(&self) -> [(f64, f64); 4] {
+        let [steers, lift, bucket, leg] = self.oil.rams;
+        let rests = |r: super::ram::Ram, weight: f64, ground: f64| {
+            let in_it = ground - r.at;
+            if in_it > 0.0 { (EARTH.0 * in_it - weight, EARTH.1) } else { (-weight, PINS) }
+        };
+        // The leg stands out to the ground and takes its corner from there on: the other way about.
+        let stands = (leg.at - GROUND.1).max(0.0);
+        let holds = (EARTH.0 * stands).min(WEIGHTS.1);
+        [
+            (0.0, SCRUB.0 / (steers.speed.abs() + SCRUB.1)),
+            rests(lift, WEIGHTS.0, GROUND.0),
+            (HANGS * (0.5 - bucket.at / bucket.stroke), 3e3),
+            (-holds, if stands > 0.0 { EARTH.1 } else { 2e3 }),
+        ]
+    }
+
+    /// The breaker on its slab: pressed on it while its section is open and it stands somewhere.
+    fn strike(&mut self) {
+        self.moves = (self.moves - DT).max(0.0);
+        let on = self.lever(Function::Breaker) > 0.0 && self.moves <= 0.0;
+        let Some(h) = self.oil.net.get_mut(self.oil.hammer) else { return };
+        h.press(on);
+        let (blows, energy) = h.struck();
+        for _ in 0..blows {
+            let off = self.slab.blow(energy).off.value();
+            if off > 0.0 {
+                self.broken += 1e3 * off;
+                self.moves = RESET;
+            }
+        }
+    }
+
+    fn read(&mut self) {
+        let net = &self.oil.net;
+        let bar = |n: Node| 1e-5 * net.potential(n);
+        let [p, bank, lifts, legs, line] = self.oil.gauges.map(bar);
+        let [main, _] = self.oil.pumps;
+        let r = &mut self.reading;
+        r.engine = (self.shaft.1 / RPM, self.torque);
+        r.pump = (net.get(main).map_or(0.0, |p| 6e4 * p.flow().value()), p, bank);
+        r.shares = net.get(self.oil.priority).map_or([0.0; 2], |v| v.flows().map(|q| 6e4 * q.value()));
+        r.spools = self.oil.sections.each_ref().map(|s| net.get(s.valve).map_or(0.0, |v| v.spool()));
+        r.rams = self.oil.rams.map(|r| (r.at, r.speed));
+        r.holds = [lifts, legs];
+        let guard = net.get(self.oil.guard).map_or(1.0, |v| v.open());
+        r.valves = [guard, net.get(self.oil.check).map_or(0.0, |v| v.open())];
+        r.tank = (TANK.0 - 1e3 * self.lost, self.air.share());
+        let (rate, energy) = net.get(self.oil.hammer).map_or((0.0, 0.0), |h| (h.rate().value(), h.struck().1.value()));
+        r.breaker = (line, rate, energy);
+        r.slab = (self.slab.depth().value(), self.broken);
+    }
+
+    /// Runs `seconds` more.
+    pub fn run(&mut self, seconds: f64) {
+        let end = self.reading.time + seconds;
+        while self.reading.time < end - 0.5 * DT {
+            self.step();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

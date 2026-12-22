@@ -2,6 +2,7 @@
 //! world's contacts give it the force and the work, and it says how a part gives way.
 //!
 //! - [`bay`]: a plate between its frames under a pressure spread over it, a slam's, by its own stretch (Jones).
+//! - [`breaking`]: a breaker's point driven into concrete blow by blow, till a crack reaches the edge.
 //! - [`closure`]: a door's latch, and the racked frame that jams it.
 //! - [`crush`]: a thin-walled tube folding progressively along its axis, its mean force and stroke (Wierzbicki and
 //!   Abramowicz; Abramowicz and Jones), stronger at speed by Cowper and Symonds's law.
@@ -11,18 +12,23 @@
 //!   hangs on and the collider follows.
 //! - [`glazing`]: toughened glass that dices whole and laminated glass that cracks and holds until its interlayer
 //!   tears (UN ECE R43), and either broken by its frame wrenched out of square.
+//! - [`splitting`]: a wedge pushed into a log, and the crack that runs ahead of it.
 //!
 //! It depends only on `kn-units`, `kn-math` and `libm`.
 
 pub mod bay;
+pub mod breaking;
 pub mod cage;
 pub mod closure;
 pub mod crush;
 pub mod dent;
 pub mod glazing;
+pub mod splitting;
 
+pub use breaking::{Bite, Breaking, Point};
 pub use cage::{Binding, Cage};
 pub use closure::{Catch, Latch, Opening};
 pub use crush::{RateLaw, Tube};
 pub use dent::{Character, Dent, Panel, Punch};
 pub use glazing::{Glazing, Kind, Pane, Rebate};
+pub use splitting::{Log, Wood};

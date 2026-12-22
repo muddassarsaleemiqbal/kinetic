@@ -25529,3 +25529,36 @@ forecast's number and drives nothing. The weather lab's line for the map's centr
 
 - `frostbite`: Environment and Climate Change Canada's scale of the index: bare skin freezes within 30 minutes from −28 °C, 10 from −40, 5 from −48
   and 2 from −55. No formula of minutes: the one in use could not be read at its source.
+
+## 713. Hydraulics' special valves, a breaker on concrete and a wedge in wood (`kn_net_fluid` `oil/`, `SectionalValve::{blocked, floating, regenerative}`, `kn_impact::{Breaking, Log}`, `kn_stress::machines::{splitter, backhoe}`; `PLAN.md` §23.1) (2026-12-22)
+
+**Context.** §23.1 asks for every real circuit type. Built were pumps, load sensing, compensators before and after a spool, a torque limit,
+counterbalance valves and hydrostatic drives. Missing were a priority valve, a joystick's pilot stage, float and regeneration, a pilot-operated
+check, a hose-burst valve, an unloading valve and the two-stage pump round it, a flow divider, a hammer, and air in the oil.
+
+**Decision.**
+- **Valves whose spool balances pressures** (`PriorityValve`, `Reducer`, `DividerSpool`) take their place from the step's own pressures,
+  with their slopes, as the compensators of §694's neighbours do. **Valves that snap** (`PilotCheck`, `BurstValve`, `Unloader`) hold their
+  opening through a step and move toward where the pressures at its end send them, at a stroke time from a maker's sheet: such a
+  valve is open or shut for a whole range of one pressure, and solved for within the step its balance folds. Their real faults come with
+  it: a pilot check chatters under a load that runs away, and a burst valve under a heavy load that nothing damps hops down.
+- **A spool's kind** is part of the section: a motor spool vents its ports in the centre (as before), a cylinder spool (`blocked`) shuts them, and a
+  fourth position past the end floats or regenerates.
+- **A hammer** is its maker's row: oil sets the rate, gas the energy. From least flow to most the rows' pressure times oil a blow
+  stays within a tenth, which nothing was fitted to.
+- **Air in the oil** is one share a tank keeps, drawn in when the suction's mouth is shallower than the Hydraulic Institute's submergence and
+  let go in minutes. Volumes and cylinders give by it and pumps deliver less. It is one share for the whole circuit, not carried along
+  its hoses.
+- **Concrete:** Forrestal's resistance on the point's cone gives the depth from a blow's work, Lawn and Fuller's penny crack how far it
+  splits, and a crack at the edge takes a piece off. An 1,800 kg breaker makes 21 m³ an hour of a 0.3 m slab with ten seconds between
+  places, where a maker's list gives 12 to 28 for its size of tool. Reinforcement is not here.
+- **Wood:** two half-round beams with a crack between them. Its toughness is set by a published test at 30 cm (20 and 22 kN); at 35 cm it then
+  gives beech's 26 kN to a hundredth and spruce's 37 a fifth low.
+
+**Checked.** By hand and against makers' rows as above; every new valve's Jacobian by differences.
+
+**Shown** on machines bench 4: a **log splitter** (5.5 kW motor from its plate, two-stage pump; a fork stops it on its relief valve, and with
+its unloading valve stuck the motor stalls and trips) and a **backhoe loader** (steering before the lift, joysticks, float, regenerating dump, a
+stabiliser on its check, a hose that bursts, a tank that runs low and foams, a breaker on a slab).
+
+**Left.** Combining flows (a divider run backwards), a hammer's blank blows, bars in the concrete, air carried along a hose.

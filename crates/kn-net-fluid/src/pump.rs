@@ -26,6 +26,9 @@ pub struct Pump {
     /// Leakage from outlet to inlet, m³/(s·Pa).
     leakage: f64,
     efficiency: f64,
+    /// The share of what it draws in that is air.
+    #[serde(default)]
+    air: f64,
     /// The width of the switch between pumping and motoring in `Δp ω`, Pa·rad/s (`shaft.rs`).
     width: f64,
     rate: f64,
@@ -53,6 +56,7 @@ impl Pump {
             terminals: [inlet, outlet],
             displacement,
             stroke: 1.0,
+            air: 0.0,
             leakage,
             efficiency: shaft::efficiency(efficiency),
             width: shaft::width(rated, rated_speed),
@@ -74,8 +78,14 @@ impl Pump {
         self.stroke
     }
 
+    /// Sets the share of what it draws in that is bubbles of air at its inlet's pressure: they take that much of its displacement, and on
+    /// their way through are squeezed to next to nothing.
+    pub fn set_air(&mut self, share: f64) {
+        self.air = kn_math::det::clamp(share, 0.0, 1.0);
+    }
+
     fn delivery(&self, v: &[f64]) -> f64 {
-        self.stroke * self.displacement.value() * self.rate - self.leakage * (at(v, 1) - at(v, 0))
+        (1.0 - self.air) * self.stroke * self.displacement.value() * self.rate - self.leakage * (at(v, 1) - at(v, 0))
     }
 
     /// The torque it takes from its shaft at pressure rise `rise` (outlet over inlet) and its present rate.

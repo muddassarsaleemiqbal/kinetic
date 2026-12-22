@@ -356,8 +356,42 @@ fn bench_fours_truck_goes_by_its_keys() {
     assert!(r.engine.0 > 1_800.0 && r.breakers.0 == 8 && r.line < 6.5 && r.nut.1 > 500.0, "{r:?}");
     let text: String = crate::panel::lines(&lab).into_iter().map(|(l, _)| l + "\n").collect();
     assert!(text.contains("8 breakers at"), "{text}");
+    hydraulics(&mut lab);
     assert!(lab.act(Act::NextStation));
     assert_eq!(lab.drive_station, 0, "round to the dyno");
+}
+
+/// The panel's text.
+fn text(lab: &Lab) -> String {
+    crate::panel::lines(lab).into_iter().map(|(l, _)| l + "\n").collect()
+}
+
+/// Bench 4's log splitter splits a log, and its backhoe loader lifts, bursts its hose and breaks concrete, by their keys.
+fn hydraulics(lab: &mut Lab) {
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    assert!(!lab.act(Act::Start) && lab.note.contains("on"));
+    run(lab, 60);
+    lab.act(Act::ShiftUp);
+    assert!(lab.note.contains("spruce"), "{}", lab.note);
+    lab.act(Act::LoadUp);
+    run(lab, 300);
+    assert!(text(lab).contains("IN TWO"), "{}", text(lab));
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    lab.act(Act::LoadUp);
+    run(lab, 180);
+    lab.act(Act::LoadDown);
+    lab.act(Act::Nail);
+    assert!(lab.note.contains("HAS BURST"));
+    run(lab, 60);
+    assert!(text(lab).contains("ITS BURST VALVE SHUT"), "{}", text(lab));
+    lab.act(Act::Soak);
+    lab.act(Act::Pump);
+    run(lab, 600);
+    let Rig::Backhoe(b) = &lab.rig else { panic!("the ninth station is the backhoe") };
+    assert!(b.reading().slab.1 > 10.0, "{:?}", b.reading());
 }
 
 #[test]

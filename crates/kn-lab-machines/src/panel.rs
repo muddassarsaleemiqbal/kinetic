@@ -14,6 +14,7 @@ use crate::palette::{self, Tone};
 use crate::sim::{Lab, Rig};
 
 mod air;
+mod hydraulics;
 mod stations;
 #[cfg(test)]
 mod tests;
@@ -272,6 +273,8 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Artic(a) => truck::artic_lines(a),
         Rig::Car(c) => truck::car_lines(c),
         Rig::Air(s) => air::air_lines(s),
+        Rig::Splitter(s) => hydraulics::splitter_lines(s),
+        Rig::Backhoe(b) => hydraulics::backhoe_lines(b),
         Rig::Cells(c) => stations::cell_lines(c, lab.warp()),
         Rig::Crank(c) => stations::crank_lines(c, lab.warp()),
         Rig::Wagons(p) => stations::wagon_lines(p),
@@ -392,6 +395,12 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Car(_) => "Tab station  Up Down gearbox  Enter park or drive  - = accelerator  [ ] hill  J brakes",
         Rig::Air(_) => {
             "Tab station  Enter start or stop  - = breakers  P do the nut up  J undo it  U the wrench's other hose"
+        }
+        Rig::Splitter(_) => {
+            "Tab station  Enter motor  - = the ram back or out  Up Down another log  J stick the unloading valve"
+        }
+        Rig::Backhoe(_) => {
+            "Tab station  - = lift  Up Down bucket  [ ] steer  J stabiliser  P breaker  Enter H throttle  N burst a hose  U drain"
         }
         Rig::Artic(_) => "Tab station  - = accelerator  [ ] hill  J brakes  O the box's air  B clutch brake",
         Rig::Cells(_) => "Tab station  Enter duty  K weak  N nail  F barriers  P pump  X reset  T warp",
