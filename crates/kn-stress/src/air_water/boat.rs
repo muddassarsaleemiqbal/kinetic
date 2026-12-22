@@ -76,6 +76,12 @@ impl Class {
         }
     }
 
+    /// Its centre of mass's height over still water, afloat and level, m.
+    #[must_use]
+    pub fn rides(self) -> f64 {
+        -kn_hydro::waterline(&self.shell(), CubicMeters::new(self.mass() / SEA)).value()
+    }
+
     /// Its hull's shell, about its centre of mass.
     #[must_use]
     pub fn shell(self) -> HydroMesh {
@@ -222,14 +228,13 @@ impl Boat {
         let (size, mass) = (class.size(), Kilograms::new(class.mass()));
         let hull_shell = class.shell();
         let floating = CubicMeters::new(class.mass() / SEA);
-        let level = kn_hydro::waterline(&hull_shell, floating).value();
         let rotation = DQuat::from_rotation_y(-heading);
         // A solid box's about its middle.
         let square = size * size;
         let inertia = [square.y + square.z, square.x + square.z, square.x + square.y]
             .map(|s| KilogramMetersSquared::new(class.mass() * s / 12.0));
         let own = MassProperties { mass, inertia, volume: CubicMeters::new(size.x * size.y * size.z) };
-        let pose = Pose::new(at - DVec3::Y * level, rotation);
+        let pose = Pose::new(at + DVec3::Y * class.rides(), rotation);
         let body = world.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::WOOD, pose).with_mass(own))?;
         if let Some(made) = weighed((size, class.amidships()), mass, DVec3::ZERO, inertia) {
             let _ = world.reshape(body, &made);

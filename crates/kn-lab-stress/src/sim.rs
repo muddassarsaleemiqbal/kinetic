@@ -50,15 +50,6 @@ impl Lab {
     }
 }
 
-/// The sun, and a sky.
-pub(crate) fn spawn_light(mut commands: Commands) {
-    commands.insert_resource(ClearColor(Color::srgb(0.55, 0.68, 0.82)));
-    commands.spawn((
-        DirectionalLight { illuminance: 18_000.0, shadow_maps_enabled: false, ..default() },
-        Transform::from_xyz(8.0, 14.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
-}
-
 /// The largest scale a scene is built at here. Scene I, the 100,000-part train, steps a frame in about 0.4 s at ×2
 /// and 1.7 s at ×8 (decisions §18) and peaks at 236 MB at ×1 and 301 MB at ×2 headless: ×2 keeps it watchable and
 /// its memory small.

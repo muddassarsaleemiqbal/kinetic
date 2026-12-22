@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use kn_math::{DQuat, DVec3};
 
 use crate::beat::Moment;
+use crate::daylight;
 
 /// Flying speed, in metres a second.
 const SPEED: f32 = 6.0;
@@ -30,7 +31,11 @@ pub struct Flyer {
 
 /// Spawns the flying camera a little above the ground, looking slightly down.
 pub fn spawn(mut commands: Commands) {
-    commands.spawn((Camera3d::default(), Flyer { eye: DVec3::new(0.0, 3.0, 12.0), pitch: -0.25, ..Flyer::default() }));
+    commands.spawn((
+        Camera3d::default(),
+        daylight::lens(),
+        Flyer { eye: DVec3::new(0.0, 3.0, 12.0), pitch: -0.25, ..Flyer::default() },
+    ));
 }
 
 /// Moves and turns the camera from the keys and mouse.

@@ -22,6 +22,7 @@ pub mod boot;
 pub mod camera;
 pub mod cast;
 pub mod crawler;
+pub mod daylight;
 pub mod draw;
 mod hide;
 mod hold;

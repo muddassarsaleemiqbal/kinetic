@@ -97,15 +97,6 @@ impl Lab {
 #[derive(Component)]
 pub(super) struct Drawn(BodyId, Pose);
 
-/// The sun, and a sky to see the world against.
-pub(super) fn spawn_light(mut commands: Commands) {
-    commands.insert_resource(ClearColor(Color::srgb(0.55, 0.68, 0.82)));
-    commands.spawn((
-        DirectionalLight { illuminance: 18_000.0, shadow_maps_enabled: true, ..default() },
-        Transform::from_xyz(8.0, 14.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
-}
-
 /// Gives each new body its mesh.
 pub(super) fn draw_new(
     mut commands: Commands,

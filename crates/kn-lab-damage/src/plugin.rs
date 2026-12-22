@@ -14,7 +14,7 @@ impl Plugin for DamageLabPlugin {
             .insert_resource(sim::Lab::new())
             .init_resource::<Roll<look::Thing>>()
             .init_resource::<look::Skins>()
-            .add_systems(Startup, (camera::spawn, panel::spawn, sim::spawn_light))
+            .add_systems(Startup, (camera::spawn, panel::spawn, kn_shell::daylight::day))
             .add_systems(FixedUpdate, (sim::step, look::show).chain())
             .add_systems(
                 Update,

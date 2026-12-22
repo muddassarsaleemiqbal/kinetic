@@ -14,7 +14,7 @@ impl Plugin for TractionLabPlugin {
             .insert_resource(sim::Lab::new())
             .init_resource::<Roll<look::Thing>>()
             .init_resource::<look::Follow>()
-            .add_systems(Startup, ((camera::spawn, look::expose).chain(), panel::spawn, look::spawn_light))
+            .add_systems(Startup, (camera::spawn, panel::spawn, kn_shell::daylight::day))
             .add_systems(FixedUpdate, (sim::step, look::show, ground::follow, look::carry).chain())
             .add_systems(
                 Update,

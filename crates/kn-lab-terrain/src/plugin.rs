@@ -19,14 +19,7 @@ impl Plugin for TerrainLabPlugin {
             .init_resource::<arrows::Arrows>()
             .add_systems(
                 Startup,
-                (
-                    (camera::spawn, sim::expose).chain(),
-                    panel::spawn,
-                    chart::spawn,
-                    tip::spawn,
-                    arrows::over,
-                    sim::spawn_light,
-                ),
+                (camera::spawn, panel::spawn, chart::spawn, tip::spawn, arrows::over, kn_shell::daylight::day),
             )
             .add_systems(FixedUpdate, (sim::step, look::show, ground::follow, follow::carry).chain())
             .add_systems(

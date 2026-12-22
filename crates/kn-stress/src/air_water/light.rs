@@ -48,7 +48,7 @@ const STOP: f64 = 0.174_532_9;
 /// The skids' depth under the fuselage's centre, m.
 const SKIDS: f64 = 1.3;
 /// The ground's box, m.
-const GROUND: DVec3 = DVec3::new(4_000.0, 1.0, 200.0);
+const GROUND: DVec3 = DVec3::new(4_000.0, 1.0, 4_000.0);
 /// The main rotor's hub on the fuselage, its spinning leaf's mass, kg, and one blade's inertia about the hub, kg·m².
 const MAIN: (DVec3, f64, f64) = (DVec3::new(0.0, 1.3, 0.0), 35.0, 35.0);
 /// The engine's flywheel on the fuselage: its place, mass, kg, and polar moment, kg·m² (its crank geared to the
@@ -65,7 +65,7 @@ const GOVERNOR: f64 = 1_000.0;
 const MOST: f64 = 92_000.0 / NOMINAL;
 const DRAG: f64 = 0.3;
 /// The ground's height, m: it meets the fuselage's box when the skids would meet y 0.
-const PAD: f64 = SKIDS - FUSELAGE.0.y / 2.0;
+pub const PAD: f64 = SKIDS - FUSELAGE.0.y / 2.0;
 /// The speed the governor droops from, over the nominal, so that it holds near the nominal in cruise.
 const SET: f64 = 1.02;
 
@@ -203,6 +203,32 @@ fn leaf(
 /// The torque `torque` on a shaft, with `damping` taken implicitly.
 const fn drive(torque: f64, damping: f64) -> Drive {
     Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(damping) }
+}
+
+/// What the fuselage's skin box leaves out of the airframe, as boxes (size, m, and place on the fuselage): the tail boom, the
+/// mast, and the skids on their legs.
+#[must_use]
+pub fn airframe() -> Vec<(DVec3, Pose)> {
+    let (size, main, tail) = (FUSELAGE.0, MAIN.0, TAIL.0);
+    let boom = [DVec3::new(-0.5 * size.x, 0.35, 0.0), DVec3::new(tail.x, tail.y, 0.0)];
+    let (middle, way) = (0.5 * (boom[0] + boom[1]), boom[1] - boom[0]);
+    let mut out = vec![
+        (
+            DVec3::new(way.length(), 0.22, 0.18),
+            Pose::new(middle, DQuat::from_rotation_arc(DVec3::NEG_X, way.normalize())),
+        ),
+        (DVec3::new(0.12, main.y - 0.5 * size.y, 0.12), Pose::at(DVec3::Y * (0.5 * main.y + 0.25 * size.y))),
+    ];
+    for side in [-0.75, 0.75] {
+        out.push((DVec3::new(2.6, 0.06, 0.06), Pose::at(DVec3::new(0.1, 0.03 - SKIDS, side))));
+        for x in [-0.6, 0.8] {
+            let leg = [DVec3::new(x, -0.5 * size.y, 0.6 * side), DVec3::new(x, 0.03 - SKIDS, side)];
+            let down = leg[1] - leg[0];
+            let turn = DQuat::from_rotation_arc(DVec3::NEG_Y, down.normalize());
+            out.push((DVec3::new(0.05, down.length(), 0.05), Pose::new(0.5 * (leg[0] + leg[1]), turn)));
+        }
+    }
+    out
 }
 
 impl LightHelicopter {

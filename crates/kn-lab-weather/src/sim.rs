@@ -131,12 +131,6 @@ impl Lab {
     }
 }
 
-/// A soft daylight and a sky; the map is drawn unlit, in its overlay's own colours.
-pub(crate) fn spawn_light(mut commands: Commands) {
-    commands.insert_resource(ClearColor(Color::srgb(0.07, 0.08, 0.1)));
-    commands.insert_resource(GlobalAmbientLight { brightness: 400.0, ..default() });
-}
-
 /// Puts the camera high over the map's south edge, looking at its middle.
 pub(crate) fn aim(mut camera: Query<&mut Flyer>) {
     for mut flyer in &mut camera {

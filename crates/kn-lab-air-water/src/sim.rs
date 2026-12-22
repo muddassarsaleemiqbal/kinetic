@@ -70,13 +70,9 @@ impl Lab {
     }
 }
 
-/// The sun, and a stormy sky.
-pub(crate) fn spawn_light(mut commands: Commands) {
+/// The day, under a stormy sky.
+pub(crate) fn storm(mut commands: Commands) {
     commands.insert_resource(ClearColor(Color::srgb(0.5, 0.58, 0.66)));
-    commands.spawn((
-        DirectionalLight { illuminance: 15_000.0, shadow_maps_enabled: false, ..default() },
-        Transform::from_xyz(8.0, 14.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
 }
 
 /// The largest scale a scene is built at here: the 100,000-part ship, the trucks (about 0.4 s a frame at ×2 on the

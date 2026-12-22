@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::time::TimeSystems;
 use bevy::transform::TransformSystems;
 
-use crate::{beat, boot, cast, hold, land, stage};
+use crate::{beat, boot, cast, daylight, hold, land, stage};
 
 /// The labs' shared part; each lab's plugin adds it.
 pub struct LabPlugin;
@@ -24,6 +24,7 @@ impl Plugin for LabPlugin {
             .add_systems(PreUpdate, (hold::toggle.after(InputSystems), stage::settle))
             .add_systems(FixedFirst, beat::begin)
             .add_systems(FixedLast, beat::end)
+            .add_systems(Update, (daylight::shade, daylight::clear))
             .add_systems(PostUpdate, (beat::stand, stage::place).chain().before(TransformSystems::Propagate));
     }
 }

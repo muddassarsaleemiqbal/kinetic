@@ -1,10 +1,10 @@
-//! The palette against what the issue asked (#123): soils told apart, wetness shaded across its range, colours in
-//! the space the renderer reads, and an exposure that keeps a lit surface its own colour.
+//! The palette against what the issue asked (#123): soils told apart, wetness shaded across its range, and colours
+//! in the space the renderer reads.
 
 use bevy::color::{Laba, Srgba};
 use kn_terrain_soil::SoilKind;
 
-use super::{ROCK, ambient, exposure, height, soil, vertex, wetness, white_on_flat};
+use super::{ROCK, height, soil, vertex, wetness};
 
 /// CIE ΔE76 between two sRGB colours: the distance in L*a*b* (Bevy's `Laba` holds L* / 100).
 fn delta_e(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -72,14 +72,4 @@ fn vertex_colours_are_linear() {
     let [r, g, b, a] = vertex([0.5, 0.0, 1.0]);
     assert!((r - 0.2140).abs() < 1e-3, "{r}");
     assert_eq!([g, b, a], [0.0, 1.0, 1.0]);
-}
-
-#[test]
-fn a_white_surface_in_full_sun_reads_one_before_tonemapping() {
-    // Before the fix the camera's exposure was Bevy's default, EV100 9.7, under the same 18,000 lx sun: a white
-    // surface on flat ground read about 4.8, four times over, and the tonemapper took every colour to near white.
-    let ev = exposure();
-    assert!((ev - 12.27).abs() < 0.01, "EV100 {ev}");
-    assert!((white_on_flat() - 1.0).abs() < 1e-4, "{}", white_on_flat());
-    assert!(ambient() > 1_000.0 && ambient() < 1_300.0, "{}", ambient());
 }

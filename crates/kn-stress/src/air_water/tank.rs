@@ -297,8 +297,7 @@ impl Wakes {
         let [still, runner] = self.boats.as_ref()?;
         let (pose, other) = (self.world().pose(still.body())?, self.world().pose(runner.body())?);
         let (ahead, across) = (pose.rotation * DVec3::X, pose.rotation * DVec3::Z);
-        let size = still.class.size();
-        let floating = 0.5 * size.y - still.class.mass() / (SEA * size.x * size.z);
+        let floating = still.class.rides();
         Some(Rocked {
             rise: self.rise(pose.position.x, pose.position.z),
             attitude: [det::asin(det::clamp(ahead.y, -1.0, 1.0)), det::asin(det::clamp(-across.y, -1.0, 1.0))],

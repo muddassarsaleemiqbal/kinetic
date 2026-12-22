@@ -11,7 +11,7 @@ use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Pose, World};
 
 use super::fleet::{PER_FRAME, STEPS};
-use super::light::{LightHelicopter, Phase, Reading, SPEED};
+use super::light::{LightHelicopter, Phase, Reading, SPEED, airframe};
 
 /// The bench's lanes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -243,7 +243,8 @@ impl Helipad {
             .collect()
     }
 
-    /// What the world's bodies and the rotors do not show, as boxes (size, m, and place): the swashplate under the main
+    /// What the world's bodies and the rotors do not show, as boxes (size, m, and place): the airframe round the fuselage's box, and
+    /// the swashplate under the main
     /// rotor, raised by the collective and tilted by the cyclic.
     #[must_use]
     pub fn parts(&self) -> Vec<(DVec3, Pose)> {
@@ -256,6 +257,7 @@ impl Helipad {
             let tilt = DQuat::from_rotation_arc(DVec3::Z, normal);
             let up = 0.1 * det::sin(set.collective.value()) - 0.3;
             let hub = carrier.compose(&craft.main.hub);
+            out.extend(airframe().into_iter().map(|(size, at)| (size, carrier.compose(&at))));
             out.push((DVec3::new(0.35, 0.35, 0.03), hub.compose(&Pose::new(DVec3::Z * up, tilt))));
         }
         out

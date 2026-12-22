@@ -21,6 +21,9 @@ const CLEAR: f32 = 0.55;
 /// The stakes: how far apart along the course, m, how many, and how far to its side, m.
 const STAKES: (f64, u32, f64) = (10.0, 300, 12.0);
 
+/// The fields' height: 5 cm over the ground the helicopter's world has.
+const HIGH: f32 = 0.7;
+
 /// Lays the ground and the stakes of a bench just built.
 pub(crate) fn lay(
     mut commands: Commands,
@@ -37,6 +40,9 @@ pub(crate) fn lay(
         let colours = shades(&positions, ([0.36, 0.31, 0.24], [0.45, 0.45, 0.43]), (-1.2, 0.0));
         spawn_mesh(&mut commands, (&mut meshes, &mut materials), corner, (positions, indices, colours));
     }
+    if matches!(lab.rig, Rig::Helipad(_)) {
+        spawn_mesh(&mut commands, (&mut meshes, &mut materials), DVec2::ZERO, fields());
+    }
     if lab.rig.followed().is_some() {
         let (apart, count, aside) = STAKES;
         let stake = meshes.add(Cuboid::new(0.15, 2.0, 0.15));
@@ -46,6 +52,28 @@ pub(crate) fn lay(
             commands.spawn((Scenery, Mesh3d(stake.clone()), MeshMaterial3d(white.clone()), place));
         }
     }
+}
+
+/// The country round the helicopter's strip as its pilot sees it from 150 m, by which it is seen to fly on and to sink: fields a
+/// hundred metres across, each in one of a few greens and browns.
+fn fields() -> (Vec<[f32; 3]>, Vec<u32>, Vec<[f32; 4]>) {
+    let crops = [[0.24, 0.36, 0.17], [0.33, 0.42, 0.2], [0.46, 0.44, 0.27], [0.29, 0.4, 0.24], [0.39, 0.33, 0.23]];
+    let (mut at, mut faces, mut colours) = (Vec::new(), Vec::new(), Vec::new());
+    let mut first = 0_u32;
+    for (i, k) in (-10_i16..39).flat_map(|i| (-19_i16..19).map(move |k| (i, k))) {
+        // The strip and its stakes keep their concrete.
+        if (-1..1).contains(&k) {
+            continue;
+        }
+        let (x, z) = (100.0 * f32::from(i), 100.0 * f32::from(k));
+        at.extend([[x, z], [x, z + 100.0], [x + 100.0, z + 100.0], [x + 100.0, z]].map(|[x, z]| [x, HIGH, z]));
+        faces.extend([0, 1, 2, 0, 2, 3].map(|v| first.saturating_add(v)));
+        first = first.saturating_add(4);
+        let which = usize::from((i.wrapping_mul(7) ^ k.wrapping_mul(13)).rem_euclid(5).unsigned_abs());
+        let [r, g, b] = crops.get(which).copied().unwrap_or([0.3; 3]);
+        colours.extend([[r, g, b, 1.0]; 4]);
+    }
+    (at, faces, colours)
 }
 
 /// The hull's paint, on a mesh it is about to be given ([`shell`]): seen from inside too.

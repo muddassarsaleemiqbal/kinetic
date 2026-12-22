@@ -3,9 +3,7 @@
 
 use std::time::Instant;
 
-use bevy::camera::Exposure;
 use bevy::prelude::*;
-use kn_shell::camera::Flyer;
 use kn_stress::machines::air::SiteAir;
 use kn_stress::machines::artic::Artic;
 use kn_stress::machines::axle::Axle;
@@ -33,7 +31,6 @@ use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::Workshop;
 
 use crate::look::Drawn;
-use crate::palette;
 
 mod air;
 mod hoist;
@@ -444,23 +441,6 @@ fn step_tenths(tenths: u8, up: bool) -> u8 {
 /// The dyno's torque at `tenths` of the plough's, or on the loader of the bank's.
 fn dyno_torque(loader: bool, tenths: u8) -> f64 {
     (if loader { BANK } else { PLOUGH }) * f64::from(tenths) / 10.0
-}
-
-/// The sun, the sky's fill light and a sky.
-pub(crate) fn spawn_light(mut commands: Commands) {
-    commands.insert_resource(ClearColor(Color::srgb(0.55, 0.68, 0.82)));
-    commands.insert_resource(GlobalAmbientLight { brightness: palette::ambient(), ..default() });
-    commands.spawn((
-        DirectionalLight { illuminance: palette::SUN, shadow_maps_enabled: false, ..default() },
-        Transform::from_translation(palette::SUN_FROM).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
-}
-
-/// Sets the camera's exposure for the sun (`palette::exposure`), once it is spawned.
-pub(crate) fn expose(mut commands: Commands, camera: Query<Entity, With<Flyer>>) {
-    for entity in &camera {
-        commands.entity(entity).insert(Exposure { ev100: palette::exposure() });
-    }
 }
 
 /// The keys, each as an [`Act`].

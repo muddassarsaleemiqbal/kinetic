@@ -13,7 +13,10 @@ impl Plugin for NetworksLabPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((LabPlugin, kn_flowview::FlowViewPlugin))
             .insert_resource(bench::Lab::new())
-            .add_systems(Startup, (look::spawn_camera, hud::spawn, tip::spawn, look::spawn_light))
+            .add_systems(
+                Startup,
+                (look::spawn_camera, hud::spawn, tip::spawn, look::spawn_ground, kn_shell::daylight::day),
+            )
             .add_systems(FixedUpdate, bench::step)
             .add_systems(
                 Update,

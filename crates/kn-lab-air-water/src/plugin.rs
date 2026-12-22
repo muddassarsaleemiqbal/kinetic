@@ -1,7 +1,7 @@
 //! The air-and-water lab's plugin: its scene, camera, light and panel, and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_shell::{LabPlugin, Roll, camera};
+use kn_shell::{LabPlugin, Roll, camera, daylight};
 
 use crate::{look, panel, props, scenery, sim};
 
@@ -14,7 +14,7 @@ impl Plugin for AirWaterLabPlugin {
             .insert_resource(sim::Lab::new())
             .init_resource::<Roll<look::Thing>>()
             .init_resource::<scenery::Sea>()
-            .add_systems(Startup, (camera::spawn, panel::spawn, sim::spawn_light))
+            .add_systems(Startup, (camera::spawn, panel::spawn, (daylight::day, sim::storm).chain()))
             .add_systems(FixedUpdate, (sim::step, look::show, look::follow, scenery::waves).chain())
             .add_systems(
                 Update,

@@ -39,6 +39,7 @@ pub(crate) fn spawn(mut commands: Commands) {
                 position_type: PositionType::Absolute,
                 top: px(8.0),
                 right: px(8.0),
+                max_width: percent(82.0),
                 padding: UiRect::all(px(6.0)),
                 ..default()
             },

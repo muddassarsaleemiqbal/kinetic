@@ -1,7 +1,6 @@
 //! How a scene's bodies are drawn: each from the very shape the solver collides and weighs, coloured by its material,
 //! moved to where the solver has it every beat ([`Cast`]); the light; and the camera, carried with the scene's first machine while `F` holds it.
 
-use bevy::camera::Exposure;
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Material, Pose, Shape};
@@ -76,23 +75,6 @@ enum What<'a> {
 /// A matt paint.
 pub(crate) const fn matt(rgb: [u8; 3]) -> Paint {
     Paint { rgb, metal: false }
-}
-
-/// The sun, the sky's fill light and a sky.
-pub(crate) fn spawn_light(mut commands: Commands) {
-    commands.insert_resource(ClearColor(Color::srgb(0.55, 0.68, 0.82)));
-    commands.insert_resource(GlobalAmbientLight { brightness: palette::ambient(), ..default() });
-    commands.spawn((
-        DirectionalLight { illuminance: palette::SUN, shadow_maps_enabled: false, ..default() },
-        Transform::from_translation(palette::SUN_FROM).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
-}
-
-/// Sets the camera's exposure for the sun, once it is spawned.
-pub(crate) fn expose(mut commands: Commands, camera: Query<Entity, With<Flyer>>) {
-    for entity in &camera {
-        commands.entity(entity).insert(Exposure { ev100: palette::exposure() });
-    }
 }
 
 /// Whether the camera is carried with the scene's first machine, and where that was when it last was.

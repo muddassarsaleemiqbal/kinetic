@@ -13,7 +13,7 @@ impl Plugin for PhysicsLabPlugin {
         app.add_plugins(LabPlugin)
             .insert_resource(sim::Lab::new())
             .init_resource::<look::Looks>()
-            .add_systems(Startup, (camera::spawn, menu::spawn, hud::spawn, sim::spawn_light))
+            .add_systems(Startup, (camera::spawn, menu::spawn, hud::spawn, kn_shell::daylight::day))
             .add_systems(FixedUpdate, sim::step)
             .add_systems(
                 Update,

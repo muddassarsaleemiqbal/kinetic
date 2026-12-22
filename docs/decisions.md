@@ -25856,3 +25856,23 @@ The belt that turns the water pump, the fan and the alternator was a switch, on 
 - Its life goes by hours, halved for every 10 K over 90 °C and tenfold faster with oil on it (all estimates).
 
 **Shown** on bench 4's car: `N` parts it, `X` puts a new belt on, and again a new head.
+## 762. One daylight for every lab (`docs/new-lab.md`, `look-light.md`) (2026-12-22)
+
+**Context.** Each lab lit itself: ten copies of a sun with its own key, fill, exposure and sky, half of them too dark in the shade and the rest washed out, so the same paint was another
+colour in each. §267 had made the terrain lab's right and said the others wanted it.
+
+**Decision.** `kn_shell::daylight` is the one: a sun of 18,000 lx from over the shoulder, the sky's fill, the lens stopped so that a white card reads as one (EV 12.27), and the sky's
+own colour behind. A lab adds `daylight::day` to its start-up and nothing else.
+
+- **Shadows** fall from everything that is not seen through (a rotor's disc and water threw solid ones), and are switched off past 4,000 drawn things, where the shadow map would cost more
+  than the scene.
+- The detail and flicker labs keep their own brighter suns, scaled so that they look as they did: the flicker test's thresholds were set by them.
+- The helicopter bench has a tail boom, a mast, skids and 4 km of fields under it, so its height and its drift can be seen.
+- Panels wrap before they cover the stats, and lines that read wrong say what they mean (a battery bench's infinite "least" voltage, an e-axle asked for +30000 %).
+- The wake bench read 284 mm of heave for a boat at rest: its rest height came from its box and not from its hull. `Class::rides` takes it from the hull's waterline.
+
+**Rejected.** The game's own sky and sun (`kn-render`'s, roadmap look-and-sound): it comes after Phase 1, and a lab is read by its numbers.
+
+**Effect.** 260 lines of lighting gone.
+
+**Left.** The labs' things are still boxes and discs: their looks are the look-and-sound plan's.

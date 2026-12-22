@@ -51,21 +51,15 @@ pub(super) fn spawn_camera(mut commands: Commands, lab: Res<Lab>) {
     let centre = lab.benches.first().map_or(DVec3::ZERO, |b| b.centre);
     let mut flyer = Flyer::default();
     flyer.aim(centre + DVec3::new(0.0, 1.8, 2.6), centre + DVec3::new(0.0, 0.9, 0.0));
-    commands.spawn((Camera3d::default(), flyer));
+    commands.spawn((Camera3d::default(), kn_shell::daylight::lens(), flyer));
 }
 
-/// The sun, the sky and the ground's surface.
-pub(super) fn spawn_light(
+/// The ground's surface.
+pub(super) fn spawn_ground(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    commands.insert_resource(ClearColor(Color::srgb(0.55, 0.68, 0.82)));
-    commands.spawn((
-        DirectionalLight { illuminance: 15_000.0, shadow_maps_enabled: true, ..default() },
-        Transform::from_xyz(8.0, 14.0, 9.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
-    commands.insert_resource(GlobalAmbientLight { brightness: 400.0, ..default() });
     commands.spawn((
         Mesh3d(meshes.add(Plane3d::default().mesh().size(200.0, 200.0))),
         MeshMaterial3d(materials.add(StandardMaterial {

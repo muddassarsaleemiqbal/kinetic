@@ -3,17 +3,14 @@
 
 use std::time::Instant;
 
-use bevy::camera::Exposure;
 use bevy::prelude::*;
 use kn_shell::Cast;
-use kn_shell::camera::Flyer;
 use kn_stress::machines::digger::Cabs;
 use kn_stress::terrain::benches::{Bench, Wetness};
 use kn_stress::terrain::{Site, TerrainKind};
 use kn_terrain_world::CellPos;
 
 use crate::look::Thing;
-use crate::palette;
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;
@@ -67,23 +64,6 @@ impl Lab {
             Bench::Monster(kind, k) => Some((kind, k)),
             _ => None,
         }
-    }
-}
-
-/// The sun, the sky's fill light and a sky.
-pub(crate) fn spawn_light(mut commands: Commands) {
-    commands.insert_resource(ClearColor(Color::srgb(0.55, 0.68, 0.82)));
-    commands.insert_resource(GlobalAmbientLight { brightness: palette::ambient(), ..default() });
-    commands.spawn((
-        DirectionalLight { illuminance: palette::SUN, shadow_maps_enabled: false, ..default() },
-        Transform::from_translation(palette::SUN_FROM).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
-}
-
-/// Sets the camera's exposure for the sun (`palette::exposure`), once it is spawned.
-pub(crate) fn expose(mut commands: Commands, camera: Query<Entity, With<Flyer>>) {
-    for entity in &camera {
-        commands.entity(entity).insert(Exposure { ev100: palette::exposure() });
     }
 }
 

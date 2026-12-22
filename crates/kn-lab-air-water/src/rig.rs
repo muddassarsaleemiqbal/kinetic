@@ -198,7 +198,7 @@ impl Rig {
     /// Where the camera looks and how far back it stands, m; none on the monster scenes, framed by their bodies.
     pub(crate) fn view(&self) -> Option<(DVec3, f64)> {
         let at = self.followed().unwrap_or(DVec3::ZERO);
-        let ([near, far], ..) = FORD;
+        let ([_, far], ..) = FORD;
         Some(match self {
             Self::Tunnel(_) => (DVec3::new(1.0, 1.5, 0.0), 9.0),
             Self::Helipad(_) => (at, 16.0),
@@ -210,7 +210,7 @@ impl Rig {
             Self::Screw(_) => (DVec3::new(-0.2, -0.8, 0.0), 4.0),
             Self::Jet(_) => (at, 18.0),
             Self::Barges(_) => (DVec3::ZERO, 22.0),
-            Self::Ford(_) => (DVec3::new(0.5 * (near + far), 0.0, 0.0), 34.0),
+            Self::Ford(_) => (DVec3::new(0.5 * far, 0.0, 0.0), 46.0),
             Self::Scene(_) => return None,
         })
     }

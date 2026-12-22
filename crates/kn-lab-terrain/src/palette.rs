@@ -1,25 +1,14 @@
-//! The ground's colours and the light they are seen in.
+//! The ground's colours.
 //!
 //! The colours are chosen in sRGB, the space a person picks colours in and the screen shows, and handed to the
 //! renderer as linear RGB, the space Bevy reads a mesh's vertex colours in (`Mesh::ATTRIBUTE_COLOR` goes straight
-//! into the shader's base colour, unconverted). The camera's exposure is set from the sun's illuminance, so a
-//! surface in full sun shows its own colour rather than four times it, washed out to white by the tonemapper
-//! (`docs/decisions.md` §267).
+//! into the shader's base colour, unconverted). A surface in full sun shows its own (`kn_shell::daylight`).
 
 use bevy::prelude::*;
 use kn_terrain_soil::SoilKind;
 
 #[cfg(test)]
 mod tests;
-
-/// The sun's illuminance, lux: a bright day (full sun is about 100,000 lx; Bevy's `light_consts::lux`).
-pub(crate) const SUN: f32 = 18_000.0;
-/// Where the sun shines from, towards the origin.
-pub(crate) const SUN_FROM: Vec3 = Vec3::new(8.0, 14.0, 5.0);
-/// Of a white surface's brightness on flat ground in full sun, the sun's share and the ambient light's: together
-/// 1.0, so flat ground in sun shows its own colour, and a face turned from the sun still shows a fifth of it.
-const KEY: f32 = 0.8;
-const FILL: f32 = 0.2;
 
 /// A soil's colour, sRGB: each set apart from the others by hue or lightness (at least 10 in CIE ΔE76, tested).
 pub(crate) const fn soil(kind: SoilKind) -> [f32; 3] {
@@ -73,30 +62,4 @@ fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 pub(crate) fn vertex(srgb: [f32; 3]) -> [f32; 4] {
     let [r, g, b] = srgb;
     Color::srgb(r, g, b).to_linear().to_f32_array()
-}
-
-/// The sun's cosine on flat ground.
-fn sun_on_flat() -> f32 {
-    SUN_FROM.normalize_or_zero().y
-}
-
-/// The camera's exposure, EV100, at which a white surface on flat ground lit by the sun alone reads [`KEY`]:
-/// Bevy's diffuse is `albedo / π · E · cos θ`, scaled by the exposure `2^-EV100 / 1.2` (Filament's physically based
-/// camera, which Bevy's `Exposure` follows), so `EV100 = log2(E cos θ / (π · 1.2 · KEY))`.
-pub(crate) fn exposure() -> f32 {
-    libm::log2f(SUN * sun_on_flat() / (core::f32::consts::PI * 1.2 * KEY))
-}
-
-/// The ambient light's brightness at that exposure for a white surface to read [`FILL`] from it alone: Bevy's
-/// ambient is `albedo · brightness`, scaled by the same exposure.
-pub(crate) fn ambient() -> f32 {
-    FILL * 1.2 * libm::exp2f(exposure())
-}
-
-/// What a white surface on flat ground in full sun reads before tonemapping, at [`exposure`] with [`ambient`]: the
-/// sun's share and the fill's.
-#[cfg(test)]
-fn white_on_flat() -> f32 {
-    let scale = libm::exp2f(-exposure()) / 1.2;
-    (SUN * sun_on_flat() / core::f32::consts::PI + ambient()) * scale
 }

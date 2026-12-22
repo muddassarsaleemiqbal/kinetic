@@ -96,10 +96,10 @@ pub(crate) enum Mark {
 /// The light.
 pub(crate) fn spawn(mut commands: Commands) {
     commands.insert_resource(ClearColor(Color::srgb(0.07, 0.08, 0.1)));
-    commands.insert_resource(GlobalAmbientLight { brightness: 500.0, ..default() });
+    commands.insert_resource(GlobalAmbientLight { brightness: 3_000.0, ..default() });
     let sun = DVec3::new(0.4, 1.0, 0.3);
     commands.spawn((
-        DirectionalLight { illuminance: 8_000.0, shadow_maps_enabled: false, ..default() },
+        DirectionalLight { illuminance: 48_000.0, shadow_maps_enabled: false, ..default() },
         Placed::from(Transform::from_translation(sun.as_vec3()).looking_at(Vec3::ZERO, Vec3::Y)),
     ));
 }

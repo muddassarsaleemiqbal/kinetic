@@ -1,8 +1,8 @@
-//! The palette: a lit white reads white, and the states are told apart at a glance.
+//! The palette: the states are told apart at a glance.
 
 use bevy::color::{Laba, Srgba};
 
-use super::{BED, MARK, STEEL, Tone, block, text, white_on_flat};
+use super::{BED, MARK, STEEL, Tone, block, text};
 
 /// CIE ΔE76 between two sRGB colours.
 fn delta_e(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -12,11 +12,6 @@ fn delta_e(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 const TONES: [Tone; 4] = [Tone::Plain, Tone::Good, Tone::Busy, Tone::Bad];
-
-#[test]
-fn a_white_surface_in_full_sun_reads_white() {
-    assert!((white_on_flat() - 1.0).abs() < 1e-4, "{}", white_on_flat());
-}
 
 #[test]
 fn the_states_differ_by_at_least_twenty_on_blocks_and_text() {
