@@ -97,18 +97,18 @@ impl Tree {
     /// Runs the three passes for one substep with gravity `g` and step `h`, storing every link's articulated
     /// quantities and accelerations. Returns `false` if the tree's inertia was singular (it is then left still).
     pub fn articulated_body(&mut self, statics: &[Pose], g: DVec3, h: f64) -> bool {
-        self.articulated_body_with(statics, g, (h, h), BALL_CONDITION)
+        self.articulated_body_with(statics, g, (h, h), Some(BALL_CONDITION))
     }
 
     /// [`Tree::articulated_body`], each ball's conditioning floor `condition` of its subtree's mean inertia (zero: its
-    /// own armature alone, for a solve refined to convergence, `momentum.rs`).
+    /// own armature alone, for a solve refined to convergence, `momentum.rs`; `None`: the floors it last had, `lean.rs`).
     /// `steps` is the step `h` and the substep its springs' armature is sized to (`compliance`).
     pub(crate) fn articulated_body_with(
         &mut self,
         statics: &[Pose],
         g: DVec3,
         steps: (f64, f64),
-        condition: f64,
+        condition: Option<f64>,
     ) -> bool {
         self.root_sv = Sv::new(self.root_w, self.root_v);
         self.outward_velocities(statics, g, steps);
@@ -149,7 +149,7 @@ impl Tree {
     }
 
     /// Pass 2: articulated inertias and bias forces, leaves to root.
-    fn inward_inertias(&mut self, condition: f64) {
+    fn inward_inertias(&mut self, condition: Option<f64>) {
         for i in (0..self.links.len()).rev() {
             let Some(link) = self.links.get_mut(i) else { continue };
             let (parent, at) = (link.parent, link.dyn_.at);
@@ -389,10 +389,10 @@ fn damping(link: &mut crate::Link, v: Sv, h: f64) -> (Si, Sv) {
 }
 
 /// Pass 2 for one link: its joint's `D⁻¹` and `u`, and the articulated inertia and bias force it passes to its
-/// parent (Featherstone 2008, table 7.1), a ball's with its conditioning floor `condition`. Shared as [`velocity`]
+/// parent (Featherstone 2008, table 7.1), a ball's with its conditioning floor `condition`, or the floor it last had. Shared as [`velocity`]
 /// is. Only a ball reads the link's inertia about its anchor: a hinge or a slider shifting it too spent a third of a
 /// free-motion step's spatial shifts for nothing (the `freemotion` spike).
-fn reduce(link: &mut crate::Link, condition: f64) -> (Si, Sv) {
+fn reduce(link: &mut crate::Link, condition: Option<f64>) -> (Si, Sv) {
     let dy = &mut link.dyn_;
     let ball = (dy.n == 3).then(|| ball_anchor(&dy.s));
     if let Some(anchor) = ball {
@@ -401,8 +401,11 @@ fn reduce(link: &mut crate::Link, condition: f64) -> (Si, Sv) {
         // joint's rate instead, it coupled the link's spin to its parent's: `q̈ = −(I + k)⁻¹ I α`, so a slender rod
         // under a heavy load on balls took 13/14 of its carrier's change of spin about its own axis, which a ball
         // carries no moment about (the round 20 review, finding 4).
-        let aa = dy.ia.shift(-anchor).aa;
-        dy.ia.aa += DMat3::IDENTITY * (condition * (aa.x_axis.x + aa.y_axis.y + aa.z_axis.z) / 3.0);
+        if let Some(condition) = condition {
+            let aa = dy.ia.shift(-anchor).aa;
+            dy.ball_floor = condition * (aa.x_axis.x + aa.y_axis.y + aa.z_axis.z) / 3.0;
+        }
+        dy.ia.aa += DMat3::IDENTITY * dy.ball_floor;
     }
     let ia_now = dy.ia;
     for (u, s) in dy.u.iter_mut().zip(&dy.s) {
@@ -424,7 +427,8 @@ fn reduce(link: &mut crate::Link, condition: f64) -> (Si, Sv) {
             d += slide.turn_armature;
         }
     }
-    dy.dinv = kn_body::spatial::inverse(d).unwrap_or(DMat3::ZERO);
+    // A joint its stop holds still answers no force (`lean.rs`).
+    dy.dinv = if dy.locked { DMat3::ZERO } else { kn_body::spatial::inverse(d).unwrap_or(DMat3::ZERO) };
     dy.uu = dy.tau - ut(&dy.s, dy.pa);
     let ia = if let Some((anchor, about_anchor)) = about {
         match &link.slide {

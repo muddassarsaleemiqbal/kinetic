@@ -21500,3 +21500,43 @@ without plugs on colder days than a real one (#115).
 **Checked.** WTH-10's 68.5 °C roof. The stops take 28.1 m dry, 40.7 in rain (60.7 on worn treads), 333.7 on ice and 28.1 salted:
 within 5 % of the dry stop over each film's grip, 6 % on ice. At −30 °C only the engine with the warm jacket starts. A 31 kA stroke
 lifts the mast's foot 1.39 MV on dry soil and 84 kV on wet.
+
+## 560. A stop is a constraint through the free motion, not a force (#43) (2026-12-22)
+
+**What was still wrong.** §541 cut a stop's held push to what its joint leaned with as the substep began, and held that
+through it. Eight of 600 fuzzer chains still failed. Four fail because the push a joint needs changes within the substep:
+a 171 kg load falling on a chain of gram sliders, each on its stop, straightens the chain, the push grows manyfold in
+milliseconds and then falls to nothing, and one held at any one value does work no stop does (the load was thrown up at
+80 m/s, seed 100696).
+
+**Decided.** The last impulse says only that the joint leans on its stop. How hard is found at every stage of every
+Runge-Kutta step of the free motion, as Signorini's conditions on accelerations have it: a joint held by its stop is no
+joint for the stage (`D⁻¹ = 0` in the articulated-body pass), its push is what is left of its equation of motion, and which
+joints are held is found by turns (Murty's least-index rule once all together has not settled it). The row takes back the
+mean of what was held. The stop then does no work, whatever the chain does, and a bob on a slider's stop swings as the one
+rigid pendulum it then makes, to 1e-9 rad after a second (`kn-articulation`, `lean.rs`, `lean/tests.rs`).
+
+**One mass matrix.** A ball's conditioning floor is 1e-8 of the inertia found beyond it, and holding a joint changes that
+inertia. Found anew at each pass, a joint could be pulled on when held and move onto its stop when let go, and a gram link
+under 64 kg gained speed at each change (seeds 200212, 200512). The floors are found once a free motion, with every leaned-on
+stop held, and kept. As with the armatures (#42), what the solver adds to the inertia must not change while the stages run.
+
+**Kept from §541:** the floor under a stop in a tree an external row acts on, and the old rule for a stop solved with a loop.
+
+**A jammed contact.** One of the eight (200468) was no stop's: a link on two pins wedged against a corner whose normal
+passes a hair from both axes. The normal row, solved first, held the 0.2 kg part with 2e7 N, friction cancelled that push's
+slip, and the pair stayed, holding nothing but each other, until a weld nearby broke and it gave the chain 1.5 kJ. A
+contact row on a tree hung from the world is now taken to answer an impulse at least a thousandth as much as the whole
+tree moved freely would (`Part::jammed`): under-relaxed, so the friction takes its share. The answer such rows settle to is
+the same, and no row of a free tree or of an ordinary machine is touched.
+
+**Rejected.** The push at each stage capped at the last impulse (a load coming onto the stop within the substep then sinks
+through it for the rest of it); the floors found with the stops let go (seeds 200512 and 200596 then failed); a lower cutoff for rows that move
+nothing (`BLOCKED`: it is where it is for a gram part on a 50 t turntable, the round 12 review's risk 8).
+
+**Effect.** The same 600 chains: 6 fail, where 8 did (100156, 100380, 100484, 200328, 200976, 201020; 100696, 200008,
+200028 and 200468 hold now, 100156 and 201020 are new). No other test of the workspace changed its result.
+
+**Left on #43.** 100380 and 100484 are loops, whose held force is still a constant one. 200328 is a second jam, two links of
+one chain wedged by the hinges between them, whose pair of forces grows as the chain turns. 200976 is 91 kg on parts of a
+milligram. 201020 is a 0.1 g rod broken off, faulting alone. 100156 reaches 250 m/s with no energy gained.

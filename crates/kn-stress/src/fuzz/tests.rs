@@ -230,13 +230,23 @@ fn chain_100040_weighs_its_graft_against_the_cube() {
     assert!(outcome.is_ok(), "{:?}", outcome.err());
 }
 
-/// Chains an impact on their joints' stops used to throw apart: held whole through the next free motion, the stops'
-/// impulses threw sub-gram sliders between heavy links at hundreds of metres a second (`kn_articulation`, `trim.rs`; #43).
-/// 100104 failed at step 140, 100284 at 65, 100328 at 2 and 200704 at 168.
+/// Chains an impact on their joints' stops used to throw apart: held at their last impulse through the next free motion,
+/// the stops threw sub-gram sliders between heavy links at hundreds of metres a second (`kn_articulation`, `lean.rs`; #43).
+/// 100104 failed at step 140, 100284 at 65, 100328 at 2 and 200704 at 168; and, cut to what the joint leaned with as the
+/// free motion began, 100696 at 28 (a 171 kg load caught by a straightening chain) and 200008 at 34.
 #[test]
 fn chains_struck_on_their_stops_hold() {
-    for seed in [100_104, 100_284, 100_328, 200_704] {
+    for seed in [100_104, 100_284, 100_328, 100_696, 200_008, 200_704] {
         let outcome = super::run(seed, false);
         assert!(outcome.is_ok(), "seed {seed}: {:?}", outcome.err());
     }
+}
+
+/// A chain whose second link is wedged against its anchor's corner, the contact's normal a hair from both its pins: the
+/// normal row alone held it with 2e7 N and friction took that back, a pair the next weld's break let go of with 1.5 kJ
+/// (`kn-constraint`, `Part::jammed`; #43). It failed at step 77.
+#[test]
+fn a_jammed_contact_stores_no_force() {
+    let outcome = super::run(200_468, false);
+    assert!(outcome.is_ok(), "{:?}", outcome.err());
 }

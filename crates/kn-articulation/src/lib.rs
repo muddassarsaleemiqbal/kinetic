@@ -19,6 +19,7 @@ mod entry;
 mod external;
 mod joint;
 mod kinematics;
+mod lean;
 mod meeting;
 mod momentum;
 mod mounts;
@@ -34,7 +35,6 @@ mod spin;
 mod stiff;
 mod transmitted;
 mod tree;
-mod trim;
 
 pub use closed::{TURN_SHARE, Totals};
 pub use composite::{Load, Rider};

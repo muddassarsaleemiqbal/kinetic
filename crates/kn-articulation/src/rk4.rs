@@ -188,7 +188,7 @@ impl Tree {
             if k > 0 {
                 self.stage_state(statics, c * h, &rates, root);
             }
-            if !self.articulated_body_with(statics, g, (h, substep), super::dynamics::BALL_CONDITION) {
+            if !self.leaning_pass(statics, g, (h, substep), weight * h) {
                 return false;
             }
             // A ball's rotation rate in its parent frame's axes: dR/dt = [R_p⁻¹ ω] R.
@@ -257,6 +257,7 @@ impl Tree {
         }
         self.root_rk.start = self.links.first().map_or(Pose::IDENTITY, |l| l.pose);
         self.keep_start();
+        self.begin_leaning();
         let by_end = self.links.iter().any(|l| l.rk.by_end_rate);
         let leaves = self.leaves();
         let mut children = vec![0_usize; self.links.len()];
@@ -275,14 +276,16 @@ impl Tree {
             let dt = self.next_meeting(statics, dt).map_or(dt, |met| kn_math::det::max(met, least));
             // A large free tree's single step runs branch by branch, bit for bit the same (`dynamics/branches.rs`).
             // A step it declines or that fails is left at its start for the serial path, with the same `dt`.
-            // A bushing's slide is the serial path's alone, and so is a tree with a joint moved by its end rate, which
-            // ends its free motion by `end_rate_positions` (the branch-by-branch step leaves it out).
+            // A bushing's slide is the serial path's alone, and so are a joint leaning on its stop (`lean.rs`) and a
+            // tree with a joint moved by its end rate, which ends its free motion by `end_rate_positions` (the
+            // branch-by-branch step leaves it out).
             if branches
                 && dt == h
                 && !by_end
                 && self.links.len() >= BRANCH_LINKS
                 && self.is_free()
                 && !self.has_slides()
+                && self.leaning.stops.is_empty()
                 && self.branch_step(g, h)
             {
                 return true;
@@ -290,10 +293,12 @@ impl Tree {
             if !self.rk4_step(statics, g, dt, h)
                 || !self.links.iter().all(|l| l.qd.is_finite() && l.slide.as_ref().is_none_or(|s| s.rate.is_finite()))
             {
+                self.end_leaning(h);
                 return false;
             }
             left -= dt;
         }
+        self.end_leaning(h);
         if by_end {
             self.end_rate_positions(statics, h);
         }

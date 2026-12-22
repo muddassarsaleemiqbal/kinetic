@@ -39,12 +39,13 @@
 //! `a_hinge_striking_its_stop_keeps_its_angular_momentum`, before a free tree's momentum was kept exactly, decisions
 //! §159): its first substep on the stop went without the steady push, and the projection took back the difference.
 //!
-//! **A stop holds no more than its joint leans on it** (#43, `kn_articulation`'s `trim.rs`, decisions §541). "Its own
+//! **A stop holds what its joint leans on it with** (#43, `kn_articulation`'s `lean.rs`, decisions §560). "Its own
 //! coordinate, at about the speed it struck" fails where the joint sees a light part between heavy ones: an impact's
-//! 400 N·s held on the stops of sub-gram sliders under a 171 kg load threw them at 248 m/s. Each stop's held push is cut to
-//! the push that keeps its joint from leaving it, given every other held force, before the free motion takes it. In a tree
-//! an external row acts on, what that row loads a stop with is no part of the free motion, so there a stop keeps what
-//! persisted of its push whatever the free motion says (a person's knees locked under their muscles' rows).
+//! 400 N·s held on the stops of sub-gram sliders under a 171 kg load threw them at 248 m/s. So the last impulse says only
+//! that the joint leans on its stop, and the free motion finds how hard at each of its stages, as a constraint; the row
+//! takes back the mean of that. In a tree an external row acts on, what that row loads a stop with is no part of the free
+//! motion, so there a stop holds at least what persisted of its push (a person's knees locked under their muscles' rows).
+//! A stop kept with a loop joint's rows is held as they are, at what persisted.
 //!
 //! **Contacts are not held.** They once were (a chain draped over a bar, pulled into it by its tension, rocked about
 //! its contacts for a whole substep and gained 1.9 kJ in 3 s), with the last substep's impulse and then the lesser of
@@ -233,9 +234,9 @@ impl Scene<'_> {
         trees
     }
 
-    /// Takes down what each stop held once its tree let go of what it would not lean on (`Tree::trim_stops`): its row
+    /// Takes down what each stop held through the free motion, as its tree found it (`kn_articulation`'s `lean.rs`): its row
     /// takes back no more (`rows.rs`).
-    pub(crate) fn keep_trimmed(&mut self, h: f64) {
+    pub(crate) fn keep_leaned(&mut self, h: f64) {
         for t in self.trees.iter() {
             for (stop, push) in t.held.iter().filter_map(|k| Some((k.stop?, k.tau.x))) {
                 if let Some(j) = self.joints.get_mut(stop.joint) {

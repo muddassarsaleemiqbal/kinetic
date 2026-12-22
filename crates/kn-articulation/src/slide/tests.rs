@@ -22,7 +22,7 @@ fn net_force(t: &crate::Tree) -> DVec3 {
 fn a_bushings_springs_move_no_momentum_into_its_tree() {
     for steps in [(0.0, 0.0), (1.0 / 240.0, 1.0 / 240.0)] {
         let mut t = bushed();
-        assert!(t.articulated_body_with(&[], DVec3::ZERO, steps, 0.0));
+        assert!(t.articulated_body_with(&[], DVec3::ZERO, steps, Some(0.0)));
         let scale: f64 = t.links.iter().map(|l| l.mass * l.dyn_.a.lin.length()).sum();
         let net = net_force(&t);
         assert!(net.length() <= 1e-12 * scale, "steps {steps:?}: net force {net} against {scale:.3e}");

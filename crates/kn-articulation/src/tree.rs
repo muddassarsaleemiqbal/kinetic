@@ -202,6 +202,13 @@ pub struct LinkDynamics {
     pub loop_design: f64,
     /// `u = τ − Sᵀ pᴬ`.
     pub uu: DVec3,
+    /// Whether the joint is held still by its stop at this stage of the free motion (`lean.rs`): false outside it.
+    #[serde(skip)]
+    pub locked: bool,
+    /// What a ball's conditioning floor (`BALL_CONDITION`) last came to, kg·m²: kept through a free motion in which joints
+    /// lean on their stops (`lean.rs`).
+    #[serde(skip)]
+    pub ball_floor: f64,
     /// The link's spatial acceleration.
     pub a: Sv,
     /// The joint's acceleration.
@@ -252,6 +259,8 @@ impl Default for LinkDynamics {
             geometric: 0.0,
             loop_design: 0.0,
             uu: DVec3::ZERO,
+            locked: false,
+            ball_floor: 0.0,
             a: Sv::ZERO,
             qdd: DVec3::ZERO,
             impulse: Sv::ZERO,
@@ -322,6 +331,9 @@ pub struct Tree {
     /// them; `None` for a tree that is not free. Not saved: they are kept again at the next substep's start.
     #[serde(skip)]
     pub start: Option<crate::Totals>,
+    /// The joint stops leaned on through the current free motion (`lean.rs`), empty outside it.
+    #[serde(skip)]
+    pub leaning: crate::lean::Leaning,
 }
 
 /// A force on a link held through a substep's free motion (see `held.rs` in `kn-constraint`): a loop joint's at a
@@ -343,8 +355,8 @@ pub struct Held {
     pub stop: Option<HeldStop>,
 }
 
-/// A joint stop's push among the held forces, which the tree lets go of where the joint would not lean on it
-/// ([`Tree::trim_stops`]).
+/// A joint stop's push among the held forces: through the free motion the tree finds, in its place, what the joint leans
+/// on the stop with (`lean.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HeldStop {
     /// The joint, by its index in the world.

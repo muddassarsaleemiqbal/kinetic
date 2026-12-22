@@ -115,7 +115,7 @@ impl Tree {
         // the dampers and drives add no implicit armature (`h c`), which would take their damping out of the motion
         // again (its bias terms are not used). Its pass also reads the links' velocities there at the rates as they
         // stand.
-        if !self.articulated_body_with(statics, g, (0.0, h), 0.0) {
+        if !self.articulated_body_with(statics, g, (0.0, h), Some(0.0)) {
             return;
         }
         self.move_to(&momenta, &held);
@@ -131,7 +131,7 @@ impl Tree {
         if self.is_lone() || self.links.is_empty() {
             return;
         }
-        if self.articulated_body_with(statics, DVec3::ZERO, (0.0, 0.0), 0.0) {
+        if self.articulated_body_with(statics, DVec3::ZERO, (0.0, 0.0), Some(0.0)) {
             self.move_to(p, &[]);
         }
     }

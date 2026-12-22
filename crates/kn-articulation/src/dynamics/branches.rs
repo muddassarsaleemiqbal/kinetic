@@ -223,7 +223,7 @@ impl Batch<'_> {
         self.to_root.clear();
         for i in (0..self.nodes.len()).rev() {
             let Some((prior, n)) = split(&mut self.nodes, i) else { continue };
-            let (ia, pa) = reduce(n.link, BALL_CONDITION);
+            let (ia, pa) = reduce(n.link, Some(BALL_CONDITION));
             let at = n.link.dyn_.at;
             match n.parent {
                 Some(p) => {
@@ -309,7 +309,7 @@ impl Tree {
                             root.dyn_.pa += pa;
                         }
                     }
-                    reduce(root, BALL_CONDITION);
+                    reduce(root, Some(BALL_CONDITION));
                     invert_spatial(&root.dyn_.ia)
                 })
             });

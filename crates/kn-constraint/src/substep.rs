@@ -89,7 +89,6 @@ impl Scene<'_> {
                 l.dyn_.drive = drive;
                 l.dyn_.drive_damping = damping;
             }
-            t.trim_stops(statics, g, h);
             if !t.is_lone() {
                 t.set_stiffness_armature(g, base);
             }
@@ -104,7 +103,7 @@ impl Scene<'_> {
             omega(t);
         });
         *self.faults += faults.into_inner();
-        self.keep_trimmed(h);
+        self.keep_leaned(h);
     }
 
     /// One substep. The packed solver (lone bodies' contacts) and the general one (every other row) take turns in
