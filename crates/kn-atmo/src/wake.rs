@@ -5,7 +5,7 @@ mod downwash;
 mod vortex;
 
 pub use downwash::DownwashEmitter;
-pub use vortex::{VortexSegment, core_radius, effective_span, initial_circulation, sink_speed, swirl};
+pub use vortex::{VortexSegment, core_radius, decay_time, effective_span, initial_circulation, sink_speed, swirl};
 
 #[cfg(test)]
 mod tests;

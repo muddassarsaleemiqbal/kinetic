@@ -12,5 +12,8 @@ kn-units.workspace = true
 kn-math.workspace = true
 serde.workspace = true
 
+[dev-dependencies]
+libm.workspace = true
+
 [lints]
 workspace = true

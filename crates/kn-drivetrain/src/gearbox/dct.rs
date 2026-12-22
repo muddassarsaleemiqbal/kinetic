@@ -6,8 +6,13 @@
 //!
 //! Each side is a [`Clutch`] and a [`SynchroBox`] the DCT owns and runs; the shift's clamps are linear in time across
 //! the ramp, with the engaged clutch held at `clamp` between shifts.
+//!
+//! **A launch** slips the driving clutch as a launch controller does: its clamp grows with the square of how far the
+//! engine is from `idle` up to `hold`, so the engine settles at the speed where the clutch carries its torque, keeps it
+//! while the car gathers way, and is clamped home once the slip is gone. Stood on at the kerb the clutch lets go again as
+//! the engine falls back to idle, so it never stalls it.
 
-use kn_units::{Joules, Newtons, Seconds};
+use kn_units::{Joules, Newtons, RadiansPerSecond, Seconds};
 
 use super::synchro::{Synchro, SynchroBox, SynchroSpec};
 use crate::clutch::{Clutch, ClutchSpec};
@@ -42,7 +47,15 @@ pub struct Dct {
     side: usize,
     shifting: Option<f64>,
     gear: usize,
+    /// The engine and the two input shafts, odd first.
+    engine: Shaft,
+    inputs: [Shaft; 2],
+    /// The launch under way: the engine speeds its clutch opens at and is clamped home at, rad/s.
+    launching: Option<(f64, f64)>,
 }
+
+/// The slip a launch ends at, as a share of the engine's speed.
+const HOME: f64 = 0.01;
 
 impl Dct {
     /// A DCT from `engine` through two input shafts `[odd, even]` to `output`, in first gear with its clutch open.
@@ -63,6 +76,9 @@ impl Dct {
             side: 0,
             shifting: None,
             gear: 0,
+            engine,
+            inputs: [odd, even],
+            launching: None,
         };
         dct.preselect(0);
         dct
@@ -82,16 +98,44 @@ impl Dct {
         }
     }
 
-    /// Engages the driving clutch (a launch), or opens it.
+    /// Moves off on the driving clutch, slipping it from `idle` up to `hold` of the engine's speed until it no longer
+    /// slips.
+    pub fn move_off(&mut self, idle: RadiansPerSecond, hold: RadiansPerSecond) {
+        self.launching = Some((idle.value(), hold.value().max(idle.value() + 1.0)));
+    }
+
+    /// Whether a launch is under way.
+    #[must_use]
+    pub const fn launching(&self) -> bool {
+        self.launching.is_some()
+    }
+
+    /// The launch's clamp at the speeds the shafts turn at.
+    fn slip_away(&mut self, motion: &Motion<'_>) {
+        let (Some((idle, hold)), Some(input)) = (self.launching, self.inputs.get(self.side)) else { return };
+        let (engine, input) = (motion.rate(self.engine), motion.rate(*input));
+        let open = ((engine - idle) / (hold - idle)).clamp(0.0, 1.0);
+        if engine > idle && (engine - input).abs() <= HOME * engine {
+            self.launching = None;
+        }
+        let share = if self.launching.is_some() { open * open } else { 1.0 };
+        if let Some(c) = self.clutches.get_mut(self.side) {
+            c.set_clamp(Newtons::new(self.clamp * share));
+        }
+    }
+
+    /// Clamps the driving clutch home at once, or opens it.
     pub fn drive(&mut self, on: bool) {
+        self.launching = None;
         let clamp = if on { self.clamp } else { 0.0 };
         if let Some(c) = self.clutches.get_mut(self.side) {
             c.set_clamp(Newtons::new(clamp));
         }
     }
 
-    /// Holds the driving clutch with `share` of its clamp, 0 to 1: a launch, or a crawl.
+    /// Holds the driving clutch with `share` of its clamp, 0 to 1: a launch by hand, or a crawl.
     pub fn launch(&mut self, share: f64) {
+        self.launching = None;
         let clamp = self.clamp * share.clamp(0.0, 1.0);
         if self.shifting.is_none()
             && let Some(c) = self.clutches.get_mut(self.side)
@@ -104,6 +148,7 @@ impl Dct {
     pub fn shift(&mut self) {
         let other = 1 - self.side;
         if self.shifting.is_none()
+            && self.launching.is_none()
             && let Some(Synchro::Engaged(g)) = self.boxes.get(other).map(SynchroBox::state)
         {
             self.shifting = Some(0.0);
@@ -144,6 +189,7 @@ impl Dct {
 
 impl Part for Dct {
     fn prepare(&mut self, motion: &Motion<'_>, plan: &mut Plan<'_>) {
+        self.slip_away(motion);
         if let Some(t) = self.shifting {
             let t = t + motion.step();
             let s = if self.ramp > 0.0 { (t / self.ramp).min(1.0) } else { 1.0 };

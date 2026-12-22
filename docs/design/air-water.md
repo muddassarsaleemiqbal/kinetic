@@ -273,9 +273,10 @@ descends at 7 m/s from 300 m and one has its engine cut at 1 s at 400 m and auto
 with Dryden gusts per craft. A small autopilot holds climb rate, attitude toward the role's speed and heading; it
 flies 20 s with the main rotor between 40 and 48 rad/s and the autorotating craft coming down at about 10 m/s.
 Measured on the 4-thread container: the rotors and the air 3.5 ms a frame at ×1 against 2.5 (worst 7.4 against 4),
-physics 6.1 ms, 28 ms at ×8 (ratio 7.9); the hashes match on 1 and 10 threads. Not built yet: the rotors' downwash on
-each other, the ground wall-jet, engine models, swashplate dynamics, vortex-ring checks and the tail rotor geared to
-the main one (it slows when the engine is cut).
+physics 6.1 ms, 28 ms at ×8 (ratio 7.9); the hashes match on 1 and 10 threads. Since then
+the rotors fly in each other's wash and wall-jets (`kn_couple_air_water::Wash`), flap on hinges off the shaft (§673), and the tail
+rotor is geared to the main one, so it turns on when the engine is cut (§733). Engines, a swashplate's own mass and vortex-ring
+checks are the light helicopter's (`light.rs`).
 
 **As built (AW4, 2026-12-18, `decisions.md` §389).** A hundred generic trucks in ten lanes of ten, each a 2,600 kg
 5.2 × 1.3 × 1.9 m box chassis with 64 occluded panels, four spring-damper brush-tyre wheels (front pair steered), a
@@ -304,7 +305,8 @@ line at a higher aspect ratio, which its test checks against Glauert's series). 
 Measured on the 4-thread container: air 40.5 ms a frame at ×1 against 1.2 (worst 54.3 against 2.2), physics 6.2 ms,
 359 ms at ×8 (ratio 8.9 against 8.8); the hashes match on 1 and 10 threads. Since 2026-12-22 (`decisions.md` §634) the
 landings flare, touch down on three sprung wheels and stop on their brakes, and the air is the standard atmosphere's at each aircraft's
-height. Not built yet: the tail's downwash from the main wing, the propeller's own wake as segments, and turbulence on the wakes' decay.
+height. Since then the wing's downwash
+reaches the tail (§641) and the wakes die as fast as the air's turbulence has it (§733). Not built: the propeller's own wake as segments.
 
 **As built (AW6 and the lab, 2026-12-18, `decisions.md` §398).** Every scene is now crews of craft in one shared
 world (`kn_stress::air_water::Scene`, `Crew`): each 240 Hz step the sea's surface once each 60 Hz frame, every crew's

@@ -9,6 +9,7 @@
 use kn_aero_rotor::Controls;
 use kn_aero_surface::Icing;
 use kn_atmo::isa::SurfaceWeather;
+use kn_atmo::turbulence::scales;
 use kn_atmo::wake::VortexSegment;
 use kn_couple_air_water::{AeroBody, Jet, Medium, RotorMount};
 use kn_math::{DVec3, det};
@@ -255,19 +256,25 @@ impl Aircraft {
         self.wake.shed(
             now,
             tips(centre, starboard, Meters::new(WING.0)),
-            &shedding(lift, speed, (air.wind, air.density)),
+            &shedding(lift, speed, (air.wind, air.density), centre.y),
         );
     }
 }
 
-/// What an aircraft's wake is shed from at `lift`, N, airspeed `speed`, m/s, and in `wind` of `density`.
+/// The turbulence's intensity aloft, m/s: light.
+const ALOFT: f64 = 1.5;
+
+/// What an aircraft's wake is shed from at `lift`, N, airspeed `speed`, m/s, and in `wind` of `density` `height` metres up,
+/// as rough as MIL-F-8785C has that wind there.
 #[must_use]
-pub fn shedding(lift: f64, speed: f64, (wind, density): (DVec3, KilogramsPerCubicMeter)) -> Shedding {
+pub fn shedding(lift: f64, speed: f64, (wind, density): (DVec3, KilogramsPerCubicMeter), height: f64) -> Shedding {
+    let mean = MetersPerSecond::new(wind.length());
     Shedding {
         lift: Newtons::new(lift.max(0.0)),
         span: Meters::new(WING.0),
         density,
         speed: MetersPerSecond::new(speed.max(1.0)),
         wind,
+        dissipation: scales(Meters::new(height), mean, MetersPerSecond::new(ALOFT)).dissipation(),
     }
 }

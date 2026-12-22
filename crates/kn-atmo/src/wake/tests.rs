@@ -3,7 +3,8 @@
 use kn_math::DVec3;
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Seconds};
 
-use super::{DownwashEmitter, VortexSegment, initial_circulation, swirl};
+use super::{DownwashEmitter, VortexSegment, decay_time, initial_circulation, swirl};
+use crate::turbulence::scales;
 
 fn close(got: f64, want: f64, rel: f64) -> bool {
     ((got - want) / want).abs() <= rel
@@ -87,4 +88,29 @@ fn a_hovering_rotor_blows_a_wall_jet_along_the_ground() {
     assert!(low.velocity_at(DVec3::new(0.0, -1.0, 0.0), Meters::ZERO) == DVec3::ZERO);
     let high = rotor(5.0 * r);
     assert!(high.velocity_at(DVec3::new(5.0 * r, 0.08 * 5.0 * r, 0.0), Meters::ZERO) == DVec3::ZERO);
+}
+
+/// A light aircraft's pair (11 m span, 21.8 m²/s: `b_eff` 8.64 m, sinking at 0.402 m/s, so 21.5 s a unit). In still air it
+/// lasts 9 units, 193.6 s, and falls by e in 430 s. 100 m up in a 12 m/s wind the turbulence is `σ_u` 1.656 m/s over 263 m,
+/// `0.634 σ³ / L` = 0.0110 m²/s³, so `ε*` = 1.135 and it lasts 0.731 of a unit and falls by e in 34.9 s. The law has no
+/// steps where its four parts meet.
+#[test]
+fn rough_air_ends_a_wake_sooner() {
+    let (gamma, span) = (21.8, Meters::new(11.0));
+    let still = decay_time(gamma, span, 0.0).value();
+    assert!(close(still, 430.1, 5e-3), "{still} s");
+    let rough = scales(Meters::new(100.0), MetersPerSecond::new(12.0), MetersPerSecond::new(1.5)).dissipation();
+    assert!(close(rough, 0.010_95, 5e-3), "{rough} m²/s³");
+    let gone = decay_time(gamma, span, rough).value();
+    assert!(close(gone, 34.9, 1e-2), "{gone} s");
+    let sinks = super::sink_speed(gamma, span).value();
+    for edge in [0.0121, 0.2535] {
+        let at = |e: f64| decay_time(gamma, span, (e * sinks).powi(3) / super::effective_span(span).value()).value();
+        assert!(
+            close(at(edge * 0.9999), at(edge * 1.0001), 5e-3),
+            "{} against {}",
+            at(edge * 0.9999),
+            at(edge * 1.0001)
+        );
+    }
 }

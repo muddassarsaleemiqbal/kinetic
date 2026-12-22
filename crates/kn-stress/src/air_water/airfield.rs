@@ -129,7 +129,7 @@ impl Airfield {
         let mut aircraft = Aircraft::new(world, parts, pilot);
         if leads {
             let wing = pose.transform_point(WING.3);
-            let from = shedding(MASS * GRAVITY, pilot.speed(), (air, density(at.y)));
+            let from = shedding(MASS * GRAVITY, pilot.speed(), (air, density(at.y)), at.y);
             let ends = tips(wing, pose.rotation * DVec3::Z, Meters::new(WING.0));
             aircraft.wake.seed(0.0, ends, ground_velocity, WAKE.0, &from);
         }

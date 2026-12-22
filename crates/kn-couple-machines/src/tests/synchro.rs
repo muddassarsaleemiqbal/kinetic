@@ -118,6 +118,37 @@ fn a_dct_shifts_with_no_gap_in_the_drive() {
     assert!(rig.line.get(d).unwrap().heat_made().value() > 0.0, "the shift's slip made no heat");
 }
 
+/// A launch between 80 and 250 rad/s: the clutch carries `0.12 · 6 kN · 8 · 85 mm` = 491 N·m clamped home, so the engine's 300
+/// N·m settle where `((ω − 80) / 170)²` of it is 300, at 213 rad/s, and stay there until first's 3.5:1 catches it up; it
+/// then drives locked. With the engine's torque taken away it falls to idle and is not dragged below.
+#[test]
+fn a_dct_moves_off_at_its_launch_speed() {
+    let mut rig = Rig::new();
+    let ([engine, _, _, output], d) = dct(&mut rig);
+    rig.line.apply(engine, 300.0, 0.0);
+    rig.line.get_mut(d).unwrap().move_off(RadiansPerSecond::new(80.0), RadiansPerSecond::new(250.0));
+    for _ in 0..240 {
+        rig.step();
+    }
+    let slipping = rig.rate(engine);
+    assert!((slipping - 212.9).abs() < 2.0, "{slipping} rad/s");
+    assert!(rig.line.get(d).unwrap().launching() && 3.5 * rig.rate(output) < 0.6 * slipping);
+    for _ in 0..480 {
+        rig.step();
+    }
+    assert!(!rig.line.get(d).unwrap().launching());
+    assert!((rig.rate(engine) - 3.5 * rig.rate(output)).abs() < 1e-6 * rig.rate(engine), "locked up");
+
+    let mut rig = Rig::new();
+    let ([engine, ..], d) = dct(&mut rig);
+    rig.line.get_mut(d).unwrap().move_off(RadiansPerSecond::new(80.0), RadiansPerSecond::new(250.0));
+    for _ in 0..960 {
+        rig.step();
+    }
+    let idle = rig.rate(engine);
+    assert!((80.0..90.0).contains(&idle), "{idle} rad/s");
+}
+
 /// A truck box's teeth: a 14-tooth first-gear pinion behind a 1.8:1 constant-mesh pair, snapping at 1,972 N·m, so at
 /// 1,096 N·m on the input; the direct fourth has none.
 fn strength() -> BoxStrength {

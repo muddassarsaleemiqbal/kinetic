@@ -42,6 +42,33 @@ fn a_parking_pawl_drops_in_slowly_and_holds_to_its_strength() {
     assert!((w - 1000.0).abs() < 0.01 * 1000.0, "past its tooth: {w} rad/s after 1 s");
 }
 
+/// Left on a hill with 1.5 kN·m on it, a pawl that draws out under 600 N·m stays in when it is deselected, until the
+/// brakes take all but 500 N·m of the weight; then the shaft is free.
+#[test]
+fn a_pawl_pinched_by_the_hill_waits_for_the_brakes() {
+    let mut rig = Rig::new();
+    let shaft = rig.shaft(1.0, 0.5);
+    let pawl = ParkingPawl::new(&mut rig.line, shaft, 9, RadiansPerSecond::new(1.0), NewtonMeters::new(2000.0))
+        .with_release(NewtonMeters::new(600.0));
+    let p: Handle<ParkingPawl> = rig.line.add(pawl);
+    rig.line.get_mut(p).unwrap().select(true);
+    for _ in 0..340 {
+        rig.step();
+    }
+    rig.line.apply(shaft, 1500.0, 0.0);
+    rig.step();
+    rig.line.get_mut(p).unwrap().select(false);
+    for _ in 0..24 {
+        rig.step();
+    }
+    assert!(rig.line.get(p).unwrap().locked() && rig.rate(shaft).abs() < 1e-6, "it let go under 1.5 kN·m");
+    rig.line.apply(shaft, 500.0, 0.0);
+    for _ in 0..24 {
+        rig.step();
+    }
+    assert!(!rig.line.get(p).unwrap().locked() && rig.rate(shaft) > 1.0, "it is still pinched");
+}
+
 /// The same pawl selected with the shaft at 20 rad/s, past its 1 rad/s engage speed: it ratchets over the notches
 /// (about 29 in one second) and the shaft keeps its speed.
 #[test]

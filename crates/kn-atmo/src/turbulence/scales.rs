@@ -25,6 +25,20 @@ pub struct Scales {
     pub sigma: [MetersPerSecond; 3],
 }
 
+/// Turbulence's dissipation over `σ_u³ / L_u`: von Kármán's along-wind spectrum, `σ² (2 L / π) (1.339 L Ω)^(−5/3)` at high
+/// wave numbers, meets Kolmogorov's `0.53 ε^⅔ Ω^(−5/3)` there (§4.1's spectra).
+const DISSIPATES: f64 = 0.634;
+
+impl Scales {
+    /// How fast it dissipates, `ε`, m²/s³.
+    #[must_use]
+    pub fn dissipation(&self) -> f64 {
+        let ([length, ..], [sigma, ..]) = (self.length, self.sigma);
+        let (l, s) = (length.value(), sigma.value());
+        if l > 0.0 { DISSIPATES * s * s * s / l } else { 0.0 }
+    }
+}
+
 /// The scales at `z_agl` under a 6.1 m wind `w20`, with `high_sigma` the weather's intensity aloft.
 #[must_use]
 pub fn scales(z_agl: Meters, w20: MetersPerSecond, high_sigma: MetersPerSecond) -> Scales {

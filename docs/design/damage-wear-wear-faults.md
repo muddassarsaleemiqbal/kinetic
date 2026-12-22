@@ -390,7 +390,12 @@ the anode of a galvanic pair wet with salt (C5, CX). A live `tick` and `advance_
 class a segment give the same wall, WR-10 and WR-14 within 1e-6. Zinc has its own ISO 9224 exponent, B = 0.813
 (`decisions.md` §443).
 Section thinning and rusted pipes are the coupling's (`kn_couple_damage::{RustedMember, RustedPipe}`, `decisions.md` §581);
-a corroded or loose terminal is `kn_couple_damage::Terminal` (§693); seized fasteners and surface dirt are not built.
+a corroded or loose terminal is `kn_couple_damage::Terminal` (§693);
+rusted bolts that seize, oil that
+frees them and shanks that twist off are `kn_couple_damage::RustedBolt` (`decisions.md` §731). The air's class comes from ISO 9223's
+dose-response (`kn_corrosion::Air`) at the weather's own warmth and damp with the sea wind's salt
+(`kn_couple_weather::open_air`), and what lies on a surface, dust, mud, salt and soot, washed by rain and splashed by the road, with its
+paint fading in the sun, is `kn_corrosion::Grime` (§730).
 
 ---
 

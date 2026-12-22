@@ -17,6 +17,8 @@
 //! - [`anemometer`]: a cup anemometer's reading anywhere, such as a crane's boom tip.
 //! - [`rail`]: a rail head's state for its adhesion, wet under rain, dew, ice or snow, from the cover where it runs.
 //! - [`drift`]: the wind drifting that snow into the lee of what stands over it, minute by minute.
+//! - [`rusting`]: the air a part left out rusts in, the salt the sea's wind and the road's spray lay on it, and the rain
+//!   and sun on its dirt and paint.
 //! - [`sea`]: the sea the wind has raised off a coast, by how long it has blown and over how much water.
 //! - [`rivers`]: rain and melt off the land above a river, the river it raises and the land that river floods.
 //! - [`screen`]: rain, snow, frost and ice on a windscreen, how much is seen through it, and a demister.
@@ -40,6 +42,7 @@ pub mod pole;
 pub mod rail;
 pub mod rivers;
 pub mod roads;
+pub mod rusting;
 pub mod screen;
 pub mod sea;
 pub mod solar;
@@ -64,6 +67,7 @@ pub use pole::{Fall, Pole, Row};
 pub use rail::{Line, rail_head};
 pub use rivers::{Catchment, River};
 pub use roads::{Roads, Stretch, Surface};
+pub use rusting::{open_air, road_spray, sea_salt, weathered};
 pub use screen::Screen;
 pub use sea::{WindSea, fetch};
 pub use solar::Tilted;

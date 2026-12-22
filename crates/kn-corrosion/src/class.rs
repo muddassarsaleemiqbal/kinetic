@@ -3,8 +3,8 @@
 
 use kn_units::Meters;
 
-/// An atmosphere's corrosivity class.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+/// An atmosphere's corrosivity class, in order of how hard it rusts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Class {
     /// A dry, heated workshop.
     C1,

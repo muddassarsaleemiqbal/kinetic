@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 kn-atmo.workspace = true
+kn-corrosion.workspace = true
 kn-impact.workspace = true
 kn-math.workspace = true
 kn-net.workspace = true

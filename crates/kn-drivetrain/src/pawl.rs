@@ -6,7 +6,9 @@
 //! loaded pawl's cam and the gear's chamfers are built for this; Naunheimer et al., *Automotive Transmissions*, 2nd
 //! ed. 2011, on parking locks; SAE J2208's lock speed, about 5 km/h for a passenger car). In its notch it is a rigid
 //! row holding the shaft still, up to `strength`, past which its tooth gives (`RowKind::Bounded`). Deselected, it
-//! lifts out.
+//! lifts out, unless the parked load pinches it: a car left on its pawl on a hill rubs the notch's flank on it with
+//! `μ` of the load, and the selector can draw it out only under the load `with_release` gives. It stays in until the
+//! brakes take the weight, as a driver who parks on a hill finds.
 
 use core::f64::consts::{PI, TAU};
 
@@ -22,6 +24,8 @@ pub struct ParkingPawl {
     notches: f64,
     engage: f64,
     strength: f64,
+    /// The load it can be drawn out under, N·m.
+    release: f64,
     selected: bool,
     locked: bool,
     /// The shaft's (wrapped) angle at the last step's start, and how far it has turned since the pawl was made.
@@ -47,6 +51,7 @@ impl ParkingPawl {
             notches: f64::from(notches.max(1)),
             engage: engage.value().abs(),
             strength: strength.value().abs(),
+            release: f64::INFINITY,
             selected: false,
             locked: false,
             last: None,
@@ -56,10 +61,22 @@ impl ParkingPawl {
         }
     }
 
-    /// Selects (park) or deselects it; deselected it lifts out of its notch.
+    /// It can be drawn out of its notch only under this much load.
+    #[must_use]
+    pub const fn with_release(mut self, release: NewtonMeters) -> Self {
+        self.release = release.value().abs();
+        self
+    }
+
+    /// Selects (park) or deselects it; deselected it lifts out of its notch as soon as its load lets it.
     pub fn select(&mut self, on: bool) {
         self.selected = on;
-        if !on {
+        self.let_go();
+    }
+
+    /// Lifts it out if it is deselected and its load lets it.
+    fn let_go(&mut self) {
+        if !self.selected && self.torque.abs() <= self.release {
             self.locked = false;
         }
     }
@@ -115,5 +132,6 @@ impl Part for ParkingPawl {
 
     fn settle(&mut self, _: &Motion<'_>, solved: &Solved<'_>) {
         self.torque = solved.force(self.row);
+        self.let_go();
     }
 }

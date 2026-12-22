@@ -151,3 +151,44 @@ impl Crew for Rotorcraft {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::air_water::heli::Helicopter;
+    use kn_physics::{JointId, JointMotion};
+
+    fn rate(world: &World, shaft: JointId) -> f64 {
+        match world.joint_motion(shaft) {
+            Some(JointMotion::Turning { rate, .. }) => rate.value(),
+            _ => 0.0,
+        }
+    }
+
+    /// One in each role for fifteen seconds, the last one's engine cut at 1 s: its tail rotor, geared to its main one,
+    /// turns on at five times its speed, so the pedals still hold its nose; the others' governors hold theirs just under
+    /// 42 rad/s, and every one stays upright.
+    #[test]
+    fn a_dead_engines_rotor_turns_its_tail_and_the_pedals_still_hold_it() {
+        let mut scene = Scene::new(None);
+        let craft = Rotorcraft::add(scene.world_mut(), 5, DVec3::ZERO, DVec3::Z * CROSSWIND);
+        let parts: Vec<_> =
+            craft.helicopters().map(|h: &Helicopter| (h.role, h.fuselage(), h.main.shaft, h.tail.shaft)).collect();
+        scene.add(Box::new(craft));
+        for _ in 0..15 * 240 {
+            let _ = scene.step();
+        }
+        for (role, body, main, tail) in parts {
+            let world = scene.world();
+            let (main, tail) = (rate(world, main), rate(world, tail));
+            let turned = world.pose(body).unwrap().rotation;
+            let (up, ahead) = ((turned * DVec3::Y).y, (turned * DVec3::X).x);
+            println!(
+                "{role:?}: {main:.2} and {tail:.2} rad/s, up {up:.3}, ahead {ahead:.3}, {:?}",
+                world.pose(body).unwrap().position
+            );
+            assert!((tail / main - 5.0).abs() < 0.01, "{role:?}: {tail} against {main}");
+            assert!((38.0..50.0).contains(&main) && up > 0.9 && ahead > 0.95, "{role:?}: {main} rad/s, {up}, {ahead}");
+        }
+    }
+}

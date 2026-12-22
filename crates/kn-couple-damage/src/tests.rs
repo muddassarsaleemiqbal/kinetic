@@ -9,6 +9,7 @@ mod pin;
 mod relay;
 mod roller;
 mod rust;
+mod seized;
 mod stud;
 mod welds;
 mod workshop;

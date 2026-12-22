@@ -1,9 +1,9 @@
 //! An aircraft's trailing wake (`air-water.md` §5.1, the "trailing vortex wake buffer"): the two tip vortices it
 //! sheds as straight Burnham–Hallock segments ([`kn_atmo::wake::VortexSegment`]) every quarter second, each drifting
-//! with the wind and sinking at the pair's own descent speed `Γ / (2π b_eff)`, decaying as `e^(−age/τ)` and dropped
-//! after [`LIFE`]. Another aircraft's wings read them through the aero body's field, which is what makes an encounter.
+//! with the wind and sinking at the pair's own descent speed `Γ / (2π b_eff)`, decaying as fast as the air's turbulence
+//! has it ([`kn_atmo::wake::decay_time`]) and dropped after [`LIFE`]. Another aircraft's wings read them through the aero body's field, which is what makes an encounter.
 
-use kn_atmo::wake::{VortexSegment, core_radius, effective_span, initial_circulation, sink_speed};
+use kn_atmo::wake::{VortexSegment, core_radius, decay_time, effective_span, initial_circulation, sink_speed};
 use kn_math::DVec3;
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Seconds};
 
@@ -11,8 +11,6 @@ use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Seconds
 pub const SHED: f64 = 0.25;
 /// How long a segment is kept, s.
 const LIFE: f64 = 40.0;
-/// The circulation's decay time in the ridge's light turbulence, s.
-const DECAY: f64 = 30.0;
 
 /// What a wake is shed from: the wing's lift and span and the air's density, speed past it and wind.
 #[derive(Clone, Copy, Debug)]
@@ -27,6 +25,8 @@ pub struct Shedding {
     pub speed: MetersPerSecond,
     /// The wind the wake drifts in, world axes, m/s.
     pub wind: DVec3,
+    /// The turbulence's dissipation there, m²/s³.
+    pub dissipation: f64,
 }
 
 /// One aircraft's wake.
@@ -63,7 +63,7 @@ impl Wake {
                 circulation: gamma,
                 core,
                 born: Seconds::new(now),
-                decay: Seconds::new(DECAY),
+                decay: decay_time(gamma, from.span, from.dissipation),
             };
             // Lift up: the port vortex turns forward along the flight (from old to new), the starboard one aft.
             self.segments.push((segment(port, tips[0]), drift));

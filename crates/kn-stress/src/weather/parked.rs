@@ -2,12 +2,14 @@
 //! unheated shed. Hour by hour each one's place gives:
 //!
 //! - its NMC pack, at half charge and as warm as the air, its calendar fade (Schmalstieg's law, `kn-storage`);
-//! - its chipped steel panel its rust, by ISO 9224 in the hour's air (`kn-corrosion`): dry, wet, or wet with road salt.
-//!   Under a roof the air is C2, ISO 9223:2012 annex C's class for unheated buildings;
+//! - its chipped steel panel its rust, by ISO 9224 in the hour's air (`kn_couple_weather::open_air`) and under the salt that
+//!   lies on it: the sea's wind and the passing traffic's spray bring it, and the rain washes it. Under a roof the air is C2,
+//!   ISO 9223:2012 annex C's class for unheated buildings;
 //! - and in the open its roof's temperature: a dark paint's energy balance under the sun, the sky and the wind
 //!   (WTH-10's roof), or the snow's where snow lies on it.
 
-use kn_corrosion::{Class, Finish, Metal, Surface};
+use kn_corrosion::{Class, Finish, Grime, Metal, Surface};
+use kn_couple_weather::{open_air, road_spray, weathered};
 use kn_storage::cell::Chemistry;
 use kn_storage::lithium::{Aged, Ageing, ageing, stress};
 use kn_units::{Kelvin, Meters, MetersPerSecond, Seconds};
@@ -25,6 +27,8 @@ const CELL: f64 = 5.0;
 /// A dark roof's absorptivity and emissivity (`weather-radiation.md` §5.1, WTH-10).
 const TAKES: f64 = 0.85;
 const EMITS: f64 = 0.90;
+/// How far the hour's traffic drives past a car through the road's film, as its spray reaches it, m.
+const PASSING: f64 = 1_000.0;
 /// The 2 m wind's share of the 10 m wind (FAO-56 eq. 47).
 const TWO_METRE: f64 = 0.748;
 
@@ -35,6 +39,8 @@ struct Car {
     indoors: bool,
     cell: Aged,
     panel: Surface,
+    /// What lies on it.
+    grime: Grime,
     /// Its roof's coldest and hottest hours, K.
     roof: (f64, f64),
 }
@@ -71,6 +77,7 @@ impl Parked {
             indoors: n % 2 == 1,
             cell: Aged::default(),
             panel,
+            grime: Grime::default(),
             roof: (f64::INFINITY, f64::NEG_INFINITY),
         };
         Self { cars: places.iter().enumerate().map(car).collect(), law: ageing(Chemistry::Nmc) }
@@ -87,11 +94,15 @@ impl Parked {
                 let _ = car.cell.gather(law, CELL, sample.temperature.value(), 0.0, dt.value());
                 let _ = car.cell.age(law, CELL, stress(CHARGE));
             }
-            let wet = cover.film.water.value() > 0.0;
-            let class = match (car.indoors, wet) {
-                (true, _) | (_, false) => Class::C2,
-                (false, true) if cover.film.salt.value() > 0.0 => Class::C4,
-                (false, true) => Class::C3,
+            let class = if car.indoors {
+                Class::C2
+            } else {
+                weathered(&mut car.grime, weather, car.at, now, dt);
+                let wet = cover.film.water.value() > 0.0;
+                if wet {
+                    car.grime.wet(&road_spray(&cover.film, Meters::new(PASSING)));
+                }
+                open_air(weather, car.at).map_or(Class::C2, |air| car.grime.class(&air, wet))
             };
             car.panel.tick(dt, class);
             if car.indoors {

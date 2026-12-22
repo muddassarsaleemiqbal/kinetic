@@ -24966,3 +24966,57 @@ drain shut too the speed reads height. Its heater melts the lip. A blocked stati
 **Effect.** At 100 m/s in half a gram of supercooled water a cubic metre at −4.5 °C a 4 mm mouth shuts in 80 s; a 100 W heater keeps it
 open. Shut at 3,000 m with its drain blocked and climbed to 4,000 m, it reads 143 m/s at any speed. **Left.** An aircraft scene's
 panel reading it.
+
+## 730. The air that rusts steel, and what lies on a surface (`damage-wear-wear-faults.md` §3, `weather-precip.md` §4, plan 1.28, 1.30) (2026-12-22)
+
+**Context.** `kn-corrosion` lost wall by ISO 9224 in whatever class it was handed, and nothing worked a class out: scenes named
+one, and W4's parked cars had three by hand. The design's coastal salt, its salted mud and its dirt, soot and faded paint were
+built nowhere.
+
+**Decision, the air.** `kn_corrosion::Air` is ISO 9223:2012's dose-response function of warmth, damp, sulphur dioxide and salt, and
+its class that standard's bands. `kn_couple_weather::open_air` reads it from the weather: wet where water lies, with a town's
+sulphur (8.6 mg/(m²·d), at which wet air at 10 °C gives the design's 40 µm a year) and the sea's salt.
+`sea_salt` is the design's `u³ e^(−d / 5 km)` with `d` measured upwind, so an offshore wind brings none, scaled so that a
+steady 6 m/s makes the shore C4.
+
+**Decision, the dirt.** `kn_corrosion::Grime` holds dust, mud, salt and soot by weight. One law takes them on and off: water
+running over a surface brings each layer to what the water carries in the depth it trades with. So rain washes, a road's brine
+(`road_spray`) and the sea salt, muddy water cakes and a pressure washer strips. Salt over ISO 8502-9's 50 mg/m² of chloride
+rusts as C4 whenever it is wet or the air is over the 75 % at which salt melts, and as C5 under mud: the design's unwashed salted
+mud. Paint loses half its gloss in 280 MJ/m² of ultraviolet.
+
+**Rejected.** The distance to the nearest coast, whatever the wind. The design's bytes for the layers: the salt in a byte cannot say
+when a surface is clean enough to paint.
+
+**Effect.** 1 mm of 5 % brine and 10 % mud leaves 5 g/m² of salt and 98 g/m² of mud, and 1 mm of clean rain takes the salt but not the
+mud. W4's parked cars take the sea's salt and the traffic's spray and are washed by their own rain; their panels in a shed still
+lose ISO 9224's C2. **Left.** The renderer reading `Grime::looks`, and terrain's dust and mud settling on machines that work in it.
+
+## 731. A bolt rust has seized (`damage-wear-wear-faults.md` §3.2) (2026-12-22)
+
+**Decision.** `kn_couple_damage::RustedBolt`: rust swells to 2.1 times the iron it came from and fills the threads' play, 6 % of the
+pitch; the share it fills is bonded at 30 MPa over the engaged thread, on top of the friction a clean bolt undoes at.
+Penetrating oil halves the bond. The shank twists off where the thread asks more than it holds plastic.
+
+**Effect.** An M12 of class 8.8 undoes at 69 N·m clean and 125 N·m after a year by the sea; a mild one in a tapped hole twists
+off at 83. The 30 MPa is chosen between those two, which is how workshops find them. **Left.** A wrench in a person's hands.
+
+## 732. A dual-clutch launch, and a parking pawl pinched by a hill (`machines-drivetrain.md` §4.1, §4.2) (2026-12-22)
+
+**Context.** §483 left four things out. The clash of a rushed shift and the cones' wear came with §595; these are the other two.
+
+**Decision.** `Dct::move_off` slips the driving clutch with a clamp that grows as the square of the engine's speed over idle, so the engine
+settles where the clutch carries its torque and is clamped home when the slip is gone. `ParkingPawl::with_release`: a pawl
+under more load than its selector can draw it from stays in until the brakes take the weight.
+
+**Effect.** 300 N·m launches at 213 rad/s against 212.9 by hand and locks up; an engine at idle is not stalled.
+
+## 733. A dead helicopter's rotor turns its tail, and wakes die sooner in rough air (`air-water.md` AW3, AW5; `air-water-atmosphere.md` §5.2) (2026-12-22)
+
+**Decision.** AW3's tail rotors are geared to their main ones as the light helicopter's is, and one governor drives both. Its tail
+rotors had a governor of their own, so an engine failure took the pedals with it. `kn_atmo::wake::decay_time` is Sarpkaya's
+time to demise from the turbulence's dissipation, `ε = 0.634 σ_u³ / L_u` by matching von Kármán's spectrum to Kolmogorov's; AW5's
+wakes had 30 s whatever the air.
+
+**Effect.** With its engine cut at 1 s a helicopter autorotates at 39 rad/s, its tail at five times that, and its nose stays on its
+course. A light aircraft's wake falls by e in 430 s of still air and in 35 s at 100 m in a 12 m/s wind.

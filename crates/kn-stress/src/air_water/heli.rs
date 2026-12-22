@@ -1,7 +1,8 @@
 //! One helicopter of AW3 (`air-water.md` §5.1): a fuselage box carrying a three-bladed articulated main rotor and a
 //! two-bladed rigid tail rotor, each a spinning leaf on a hinge stepped by `kn_couple_air_water::RotorMount`
-//! (blade-element loads with Pitt–Peters inflow and the blades' flap, `kn_aero_rotor`), each shaft held at its speed by
-//! a governor's torque, the fuselage's six panels in the wind, and a simple autopilot on the swashplate and the pedals.
+//! (blade-element loads with Pitt–Peters inflow and the blades' flap, `kn_aero_rotor`), the main shaft held at its speed by
+//! a governor's torque and the tail's geared to it, so that with the engine cut the air that turns the main rotor turns the
+//! tail; the fuselage's six panels in the wind, and a simple autopilot on the swashplate and the pedals.
 //!
 //! The helicopter is generic, not a built machine (R1): its rotor follows Leishman's light-helicopter examples
 //! (*Principles of Helicopter Aerodynamics*, 2nd ed., 2006: `R` 5 m, three blades, NACA 0012, −8° twist, Lock number
@@ -12,7 +13,8 @@ use kn_aero_surface::{Section, Shape as AeroShape};
 use kn_couple_air_water::{Medium, RotorMount, Wash};
 use kn_math::{DMat3, DQuat, DVec3, det};
 use kn_physics::{
-    BodyDesc, BodyId, Drive, JointDesc, JointId, JointKind, MassProperties, Material, Pose, Shape, World,
+    BodyDesc, BodyId, Drive, ExternalKind, JointDesc, JointId, JointKind, MassProperties, Material, Pose, RowSide,
+    Shape, World,
 };
 use kn_units::{
     KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, NewtonMeterSecondsPerRadian, NewtonMeters,
@@ -27,8 +29,10 @@ const FUSELAGE: (DVec3, f64) = (DVec3::new(8.0, 2.0, 2.0), 1_700.0);
 const MAIN: (f64, f64, u32, f64, DVec3) = (5.0, 0.3, 3, 42.0, DVec3::new(0.0, 1.5, 0.0));
 /// The tail rotor: radius, chord, m, blades, shaft speed, rad/s, and the hub's place on the fuselage.
 const TAIL: (f64, f64, u32, f64, DVec3) = (0.9, 0.15, 2, 210.0, DVec3::new(-6.5, 0.6, 0.0));
-/// The governors: N·m per rad/s of droop, and the most torque, N·m, on the main and the tail shaft.
-const GOVERNOR: [(f64, f64); 2] = [(3_000.0, 16_000.0), (60.0, 1_200.0)];
+/// The governor: N·m per rad/s of droop, and the most torque, N·m, on the main shaft, which drives the tail's too.
+const GOVERNOR: (f64, f64) = (3_000.0, 22_000.0);
+/// The most torque a tail rotor's gears pass, N·m: more than it ever takes.
+const GEARS: f64 = 5_000.0;
 /// The trimmed collectives, rad: main rotor and tail rotor.
 const TRIM: [f64; 2] = [0.16, 0.10];
 
@@ -143,6 +147,12 @@ pub(super) fn hinge_of(world: &World, (parent, child): (BodyId, BodyId), at: DVe
     Some(desc)
 }
 
+/// Gears that hold the shaft `tail` at `ratio` of the speed of `main`; false if the world refuses them.
+pub(super) fn gear(world: &mut World, main: JointId, tail: JointId, ratio: f64) -> bool {
+    let sides = [RowSide::Joint { joint: main, j: DVec3::X * ratio }, RowSide::Joint { joint: tail, j: -DVec3::X }];
+    world.add_external_row(&sides, ExternalKind::Bounded { cap: GEARS, slope: 0.0, rate: 0.0 }).is_ok()
+}
+
 /// A rotor's leaf of `(mass, polar moment)` spinning at `spin` about `axis` (world) through `at`, hinged to `carrier`.
 fn leaf(
     world: &mut World,
@@ -181,6 +191,9 @@ impl Helicopter {
         let tail_rotor = rotor((radius, chord, count), 0.0, Hub::Rigid);
         let polar = f64::from(count) * tail_rotor.inertia.value();
         let (tail_leaf, tail_shaft) = leaf(world, fuselage, (at + place, DVec3::Z), (8.0, polar), (speed, group))?;
+        if !gear(world, main_shaft, tail_shaft, speed / MAIN.3) {
+            return None;
+        }
         // Hub axes: z to starboard along the shaft, x aft.
         let side = DQuat::from_mat3(&DMat3::from_cols(-DVec3::X, -DVec3::Y, DVec3::Z));
         let tail =
@@ -195,13 +208,13 @@ impl Helicopter {
         self.main.carrier
     }
 
-    /// Cuts its engine: both governors stop, and the main rotor turns on the air alone.
+    /// Cuts its engine: the governor stops, and the rotors turn on the air alone.
     pub fn cut(&mut self) {
         self.engine = false;
     }
 
     /// Flies the coming step in `medium` with its own `gust` (world axes, m/s) added to the wind: the autopilot's
-    /// controls, the governors' torques, both rotors' loads and the wind on the fuselage. `ground` is the height of
+    /// controls, the governor's torque, both rotors' loads and the wind on the fuselage. `ground` is the height of
     /// the ground or sea under it, and `wash` every rotor's, with its own main rotor's place there; its tail rotor's
     /// is the next.
     pub fn fly(
@@ -214,16 +227,14 @@ impl Helicopter {
         let (Some(pose), Some((v, w))) = (world.pose(self.fuselage()), world.velocity(self.fuselage())) else { return };
         let air = Medium { wind: medium.wind + gust, ..*medium };
         let (main, pedal) = self.autopilot(pose, (v, w));
-        for (mount, (k, most), speed) in [(&self.main, GOVERNOR[0], MAIN.3), (&self.tail, GOVERNOR[1], TAIL.3)] {
-            let rate = match world.joint_motion(mount.shaft) {
-                Some(kn_physics::JointMotion::Turning { rate, .. }) => rate.value(),
-                _ => speed,
-            };
-            let torque = if self.engine { det::clamp(k * (speed - rate), 0.0, most) } else { 0.0 };
-            let drive =
-                Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(0.0) };
-            world.set_joint_drive(mount.shaft, drive);
-        }
+        let (droop, most) = GOVERNOR;
+        let rate = match world.joint_motion(self.main.shaft) {
+            Some(kn_physics::JointMotion::Turning { rate, .. }) => rate.value(),
+            _ => MAIN.3,
+        };
+        let torque = if self.engine { det::clamp(droop * (MAIN.3 - rate), 0.0, most) } else { 0.0 };
+        let drive = Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(0.0) };
+        world.set_joint_drive(self.main.shaft, drive);
         let hub = pose.position.y + MAIN.4.y - ground;
         let near = (hub < 2.0 * MAIN.0).then_some(Meters::new(hub.max(0.5)));
         let level = Meters::new(ground);

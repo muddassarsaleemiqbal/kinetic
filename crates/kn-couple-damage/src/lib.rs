@@ -15,6 +15,7 @@
 //! - [`roller`]: a hinge's rolling bearing spending its life, dragging as it spalls and seizing at the end.
 //! - [`rust`]: a joint's member and a steel pipe losing wall to the air, until they break or burst.
 //! - [`seal`]: a cylinder's worn seals as the gaps its oil passes them by, so that a load it holds sinks.
+//! - [`seized`]: a bolt rusted fast in its threads: the torque that undoes it, or twists it off.
 //! - [`fuse`]: a fuse in its holder as a workshop service insert ([`kn_fault`]).
 
 pub mod contact;
@@ -29,6 +30,7 @@ pub mod rod;
 pub mod roller;
 pub mod rust;
 pub mod seal;
+pub mod seized;
 pub mod stud;
 pub mod terminal;
 pub mod vapour;
@@ -45,6 +47,7 @@ pub use rod::RodColumn;
 pub use roller::WornBearing;
 pub use rust::{RustedMember, RustedPipe, thinned};
 pub use seal::WornSeals;
+pub use seized::{RustedBolt, Undoing};
 pub use stud::WornStud;
 pub use terminal::Terminal;
 pub use vapour::VapourLock;

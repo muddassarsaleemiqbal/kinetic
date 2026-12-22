@@ -22,8 +22,7 @@ use kn_aero_surface::{Section, Shape as AeroShape};
 use kn_couple_air_water::{AeroBody, ControlRun, Medium, RotorMount, Strike, Wash, freewheel};
 use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{
-    BodyDesc, BodyId, Drive, ExternalKind, JointDesc, JointId, JointMotion, MassProperties, Material, Pose, RowSide,
-    Settings, Shape, World,
+    BodyDesc, BodyId, Drive, JointDesc, JointId, JointMotion, MassProperties, Material, Pose, Settings, Shape, World,
 };
 use kn_units::{
     KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian,
@@ -35,7 +34,7 @@ pub use pilot::{Phase, Pilot};
 
 use super::aero::blow_through;
 use super::boat::GRAVITY;
-use super::heli::{hinge, hinge_of};
+use super::heli::{gear, hinge, hinge_of};
 
 /// The rotor's nominal speed, rad/s (AERO-04).
 pub const NOMINAL: f64 = 55.5;
@@ -69,8 +68,6 @@ const DRAG: f64 = 0.3;
 const PAD: f64 = SKIDS - FUSELAGE.0.y / 2.0;
 /// The speed the governor droops from, over the nominal, so that it holds near the nominal in cruise.
 const SET: f64 = 1.02;
-/// The most torque the tail rotor's gears pass, N·m: more than the tail rotor ever takes.
-const GEARS: f64 = 5_000.0;
 
 /// What a step left the helicopter doing.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -237,10 +234,9 @@ impl LightHelicopter {
         let polar = 2.0 * blades.inertia.value();
         let (disc, tail_shaft) =
             leaf(&mut world, fuselage, (at + place, DVec3::Z), (mass, polar), ratio * NOMINAL, false)?;
-        // The gears: the tail rotor's rate held at `ratio` of the main rotor's.
-        let sides =
-            [RowSide::Joint { joint: shaft, j: DVec3::X * ratio }, RowSide::Joint { joint: tail_shaft, j: -DVec3::X }];
-        world.add_external_row(&sides, ExternalKind::Bounded { cap: GEARS, slope: 0.0, rate: 0.0 }).ok()?;
+        if !gear(&mut world, shaft, tail_shaft, ratio) {
+            return None;
+        }
         // Hub axes: z to starboard along the shaft, x aft.
         let side = DQuat::from_mat3(&DMat3::from_cols(-DVec3::X, -DVec3::Y, DVec3::Z));
         let tail = RotorMount::new(blades, fuselage, disc, tail_shaft, Pose::new(place, side), Radians::new(0.0));

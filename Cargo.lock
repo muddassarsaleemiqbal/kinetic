@@ -3624,6 +3624,7 @@ version = "0.1.0"
 dependencies = [
  "kn-math",
  "kn-units",
+ "libm",
  "serde",
 ]
 
@@ -3826,6 +3827,7 @@ name = "kn-couple-weather"
 version = "0.1.0"
 dependencies = [
  "kn-atmo",
+ "kn-corrosion",
  "kn-impact",
  "kn-math",
  "kn-net",
