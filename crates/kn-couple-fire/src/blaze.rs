@@ -247,7 +247,7 @@ impl Blaze {
             };
             let lies = p.spill.mass.value() > 1e-6;
             let reached = flames.iter().any(|(j, f)| *j != k && near(f));
-            let hot = ignites(&p.spill.fuel, Source::Surface(p.surface), share);
+            let hot = ignites(&p.spill.fuel, Source::Dripping(p.surface), share);
             if !lies || p.foam >= 1.0 || factor <= 0.0 {
                 p.burning = false;
             } else if (reached || hot) && share >= kn_fire::room::LIMITING_OXYGEN {

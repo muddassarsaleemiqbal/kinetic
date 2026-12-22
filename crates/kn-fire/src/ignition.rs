@@ -3,7 +3,8 @@
 //! - Fuel: a liquid, or its vapour.
 //! - Oxygen: more than the limiting share, 0.14 for a hydrocarbon ([`crate::room::LIMITING_OXYGEN`]).
 //! - Heat enough, one of:
-//!   - a surface at or above the fuel's autoignition temperature (a glowing exhaust manifold under a diesel leak);
+//!   - a surface at or above the fuel's autoignition temperature, shut in with its vapour; in the open, where a leak
+//!     drips on a manifold and its vapour rises off, some 300 K hotter ([`Fuel::dripping`]);
 //!   - a spark of at least the minimum ignition energy, about 0.25 mJ for hydrocarbon vapour in air (NFPA 77, Annex;
 //!     Babrauskas, *Ignition Handbook*, 2003, ch. 4), into a liquid at or above its flash point, so that vapour is
 //!     there to light;
@@ -20,8 +21,10 @@ pub const LEAST_SPARK: f64 = 0.25e-3;
 /// What may light a fuel.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Source {
-    /// A hot surface at this temperature.
+    /// A hot surface at this temperature, or a flame.
     Surface(Kelvin),
+    /// A hot surface at this temperature in the open that the liquid drips on.
+    Dripping(Kelvin),
     /// A spark of this energy into the fuel at this temperature.
     Spark {
         /// The spark's energy.
@@ -41,6 +44,7 @@ pub fn ignites(fuel: &Fuel, source: Source, oxygen: f64) -> bool {
     }
     match source {
         Source::Surface(t) => t.value() >= fuel.autoignition.value(),
+        Source::Dripping(t) => t.value() >= fuel.dripping.value(),
         Source::Spark { energy, fuel: t } => energy.value() >= LEAST_SPARK && t.value() >= fuel.flash_point.value(),
         Source::Lightning => true,
     }

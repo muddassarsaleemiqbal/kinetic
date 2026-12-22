@@ -141,6 +141,12 @@ impl Gases {
         out
     }
 
+    /// Air comes in through a hole and bubbles up until it stands in `space` m³ at the atmosphere's pressure, if it stood
+    /// under it.
+    pub fn breathe(&mut self, space: f64) {
+        self.air += (space - self.content()).max(0.0);
+    }
+
     /// What of `space` m³ lies outside a header of `room` m³: the steam, which is where the heat is, and what air the header
     /// cannot hold.
     pub fn outside(&self, space: f64, room: f64) -> f64 {

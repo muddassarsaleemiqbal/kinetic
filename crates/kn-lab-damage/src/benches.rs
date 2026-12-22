@@ -9,7 +9,7 @@ use crate::sim::{FIRST, next};
 #[must_use]
 pub fn benches() -> Vec<Bench> {
     let mut out = Bench::stations("Digit1", round(Station::Bend, Station::next).iter().map(|s| format!("1-{s:?}")));
-    out.push(Bench::new("2-crash-rig", &["Digit2"]));
+    out.extend(Bench::stations("Digit2", ["2-crash-rig", "2-wreck"].map(str::to_owned)));
     out.push(Bench::new("3-fatigue-rig", &["Digit3"]));
     out.extend(Bench::stations("Digit4", round(Stand::Brakes, Stand::next).iter().map(|s| format!("4-{s:?}"))));
     out.extend(Bench::stations("Digit5", ["5-fire-bay", "5-fire-yard"].map(str::to_owned)));

@@ -8,8 +8,8 @@ use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_shell::Cast;
 use kn_stress::damage::{
-    CrashRig, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Scene, Stand, Station, TestingMachine,
-    Workshop, YEAR, YardPart, bench,
+    CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Scene, Stand, Station,
+    TestingMachine, Workshop, Wreck, YEAR, YardPart, bench,
 };
 use kn_units::Seconds;
 
@@ -25,6 +25,9 @@ const CHECKED: u32 = 120;
 /// The crash rig's speeds, km/h: from 15 to 90 in steps of 15.
 const SPEEDS: (f64, f64, f64) = (15.0, 90.0, 15.0);
 
+/// How many times faster the wreck's time runs when hurried: an engine takes ten minutes to boil dry.
+const HURRY: u32 = 8;
+
 /// The scene the lab opens on, DW5, the fires: the lightest.
 pub(crate) const FIRST: DamageKind = DamageKind::Fire;
 
@@ -34,6 +37,8 @@ pub(crate) enum Rig {
     Machine(Box<TestingMachine>),
     /// Bench 2, the crash rig.
     Crash(Box<CrashRig>),
+    /// Bench 2's second station, what comes after a crash.
+    Wreck(Box<Wreck>),
     /// Bench 3, the fatigue and corrosion rig.
     Fatigue(Box<FatigueRig>),
     /// Bench 4, the workshop bay.
@@ -52,6 +57,7 @@ impl Rig {
         match self {
             Self::Machine(machine) => machine.world(),
             Self::Crash(rig) => rig.world(),
+            Self::Wreck(wreck) => wreck.world(),
             Self::Fatigue(rig) => rig.world(),
             Self::Workshop(bay) => bay.world(),
             Self::Fire(bay) => bay.world(),
@@ -60,9 +66,13 @@ impl Rig {
         }
     }
 
-    /// The fire yard's parts that its world does not hold.
+    /// The fire yard's or the wreck's parts that its world does not hold.
     pub(crate) fn burning(&self) -> Vec<YardPart> {
-        if let Self::Yard(yard) = self { yard.parts() } else { Vec::new() }
+        match self {
+            Self::Yard(yard) => yard.parts(),
+            Self::Wreck(wreck) => wreck.parts(),
+            _ => Vec::new(),
+        }
     }
 
     /// What its world does not show, as boxes: size, m, and place.
@@ -81,8 +91,13 @@ pub(crate) struct Lab {
     pub(crate) station: Station,
     /// Bench 5's station: the fire yard, or the bay.
     pub(crate) yard: bool,
-    /// Bench 2's speed, km/h.
+    /// Bench 2's speed, km/h, its station: what comes after, or the crash; and how hard the car was driven, by its
+    /// place in [`DRIVEN`].
     pub(crate) speed: f64,
+    pub(crate) wreck: bool,
+    pub(crate) driven: usize,
+    /// Its time runs eight times as fast.
+    pub(crate) hurry: bool,
     /// Bench 6's scene and scale.
     pub(crate) kind: DamageKind,
     pub(crate) scale: u32,
@@ -107,7 +122,10 @@ impl Lab {
             rig: Rig::Scene(Box::new(scene(kind, 1))),
             station: Station::Bend,
             yard: false,
-            speed: 50.0,
+            speed: 60.0,
+            wreck: false,
+            driven: DRIVEN.len() - 1,
+            hurry: false,
             kind,
             scale: 1,
             frames: Vec::new(),
@@ -165,7 +183,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
                 lab.rebuild = true;
             }
         }
-        Rig::Crash(_) => crash_keys(&keys, &mut lab),
+        Rig::Crash(_) | Rig::Wreck(_) => crash_keys(&keys, &mut lab),
         Rig::Fatigue(rig) => {
             if keys.just_pressed(KeyCode::KeyT) {
                 rig.skip_year();
@@ -199,7 +217,8 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     }
 }
 
-/// Bench 2's keys: the speed a step slower or faster, the car driven in again at it.
+/// Bench 2's keys: the speed a step slower or faster, the car driven in again at it, its other station; there the engine's
+/// key, foam, time run faster, and how hard it was driven before.
 fn crash_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
     let (slowest, fastest, step) = SPEEDS;
     if keys.just_pressed(KeyCode::BracketLeft) && lab.speed > slowest {
@@ -208,6 +227,23 @@ fn crash_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
     }
     if keys.just_pressed(KeyCode::BracketRight) && lab.speed < fastest {
         lab.speed += step;
+        lab.rebuild = true;
+    }
+    if keys.just_pressed(KeyCode::Tab) {
+        (lab.wreck, lab.rebuild) = (!lab.wreck, true);
+    }
+    let Rig::Wreck(wreck) = &mut lab.rig else { return };
+    if keys.just_pressed(KeyCode::KeyQ) {
+        wreck.turn_key();
+    }
+    if keys.just_pressed(KeyCode::KeyF) {
+        wreck.foamed = !wreck.foamed;
+    }
+    if keys.just_pressed(KeyCode::KeyT) {
+        lab.hurry = !lab.hurry;
+    }
+    if keys.just_pressed(KeyCode::KeyL) {
+        lab.driven = (lab.driven + 1) % DRIVEN.len();
         lab.rebuild = true;
     }
 }
@@ -283,6 +319,10 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
     cast.clear();
     lab.rig = match lab.bench {
         1 => Rig::Machine(Box::new(TestingMachine::new(lab.station))),
+        2 if lab.wreck => {
+            let driven = DRIVEN.get(lab.driven).copied().unwrap_or(0.0);
+            Wreck::new(lab.speed, driven).map_or_else(|| Rig::Scene(Box::default()), |w| Rig::Wreck(Box::new(w)))
+        }
         2 => Rig::Crash(Box::new(CrashRig::new(lab.speed))),
         3 => FatigueRig::new().map_or_else(|| Rig::Scene(Box::default()), |rig| Rig::Fatigue(Box::new(rig))),
         4 => Rig::Workshop(Box::new(Workshop::new(Stand::Brakes))),
@@ -306,8 +346,16 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
     if !lab.drawn {
         return;
     }
+    let hurry = lab.hurry;
     let frame = match &mut lab.rig {
         Rig::Scene(scene) => scene.frame(),
+        Rig::Wreck(wreck) => {
+            let started = Instant::now();
+            for _ in 0..if hurry { HURRY } else { 1 } {
+                wreck.frame();
+            }
+            DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0, networks: 0.0 }
+        }
         Rig::Machine(machine) => {
             let started = Instant::now();
             machine.frame();

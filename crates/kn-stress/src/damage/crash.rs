@@ -7,7 +7,7 @@
 
 use kn_impact::Pane;
 use kn_math::DVec3;
-use kn_physics::{Settings, World};
+use kn_physics::{Pose, Settings, World};
 use kn_units::Seconds;
 
 use super::crew::{Crew, GRAVITY, PER_FRAME, STEPS, Step};
@@ -15,6 +15,8 @@ use super::pileup::PileUp;
 
 /// The gap between the car's nose and the wall when the rig starts, m.
 const GAP: f64 = 2.0;
+/// How far its nose is ahead of its middle, m.
+const NOSE: f64 = 2.7;
 
 /// What the rig's readouts show.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +63,18 @@ impl CrashRig {
     #[must_use]
     pub const fn world(&self) -> &World {
         &self.world
+    }
+
+    /// Where the car is; `None` if it could not be built.
+    #[must_use]
+    pub fn car(&self) -> Option<Pose> {
+        self.world.pose(self.car.first()?.body)
+    }
+
+    /// How far along the car's way the wall's face stands, m.
+    #[must_use]
+    pub const fn wall(&self) -> f64 {
+        NOSE + GAP
     }
 
     /// One 60 fps frame: its four steps.

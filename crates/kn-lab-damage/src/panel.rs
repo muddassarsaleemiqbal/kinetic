@@ -8,6 +8,7 @@ use kn_fatigue::Stage;
 use kn_impact::Pane;
 use kn_stress::damage::{
     Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Instruments, Scene, TestingMachine, Workshop,
+    Wreck,
 };
 use kn_structure::Bolted;
 
@@ -231,8 +232,62 @@ fn crash_lines(lab: &Lab, rig: &CrashRig) -> Vec<(String, Color)> {
     }
     let [frame, _] = avg_worst(lab.frames.iter().map(|f| f.physics));
     out.push((format!("frame {frame:.3} ms\n"), PLAIN));
-    out.push(("[ ] speed  R again  1-6 benches  F3 panel".to_owned(), PLAIN));
+    out.push(("Tab what comes after  [ ] speed  R again  1-6 benches  F3 panel".to_owned(), PLAIN));
     out
+}
+
+/// The wreck's lines.
+fn wreck_lines(lab: &Lab, wreck: &Wreck) -> Vec<(String, Color)> {
+    let Some(r) = wreck.reading() else { return vec![("the car could not be built\n".to_owned(), PLAIN)] };
+    let how = ["gently", "on a motorway", "up a mountain"].get(lab.driven).copied().unwrap_or("");
+    let names = ["radiator", "belt", "fuel line", "oil line"];
+    let broken: Vec<&str> = names.into_iter().zip(r.broken).filter_map(|(n, b)| b.then_some(n)).collect();
+    let word = |on: bool| if on { "burning" } else { "not alight" };
+    let e = r.engine;
+    let state = if e.harm[1] > 0.5 {
+        "its pistons seized"
+    } else if e.rpm <= 0.0 {
+        "stopped"
+    } else {
+        "running"
+    };
+    let [diesel, oil] = r.puddles;
+    let hurried = if lab.hurry { ", time x8" } else { "" };
+    vec![
+        (
+            format!("Bench 2, after a crash at {:.0} km/h, driven {how} before: {:.0} s{hurried}\n", lab.speed, r.time),
+            PLAIN,
+        ),
+        (
+            format!(
+                "front folded {:.0} mm; broken: {}\n",
+                r.impact.crushed * 1e3,
+                if broken.is_empty() { "nothing".to_owned() } else { broken.join(", ") }
+            ),
+            PLAIN,
+        ),
+        (
+            format!(
+                "engine {state}, {:.0} rpm, key {}; water {:.0} C, {:.1} L left; metal {:.0} C; oil {:.1} L, {:.1} bar\n",
+                e.rpm,
+                if e.key { "on" } else { "off" },
+                e.celsius[0],
+                e.coolant.0,
+                e.celsius[1],
+                e.oil.1,
+                e.oil.0
+            ),
+            PLAIN,
+        ),
+        (format!("turbine housing {:.0} C (dripping oil lights at 510, diesel at 543)\n", r.housing), PLAIN),
+        (format!("diesel {:.1} m2 {}, {:.0} g/s runs in\n", diesel.0, word(diesel.2), diesel.1), PLAIN),
+        (format!("oil {:.1} m2 {}, {:.0} g/s\n", oil.0, word(oil.2), oil.1), PLAIN),
+        (
+            format!("{} tyres burning, front {}; all of it gives {:.2} MW\n", r.burning.0, word(r.burning.1), r.heat),
+            PLAIN,
+        ),
+        ("Tab crash rig  [ ] speed  L how driven  Q key  F foam  T time x8  R again  1-6 benches".to_owned(), PLAIN),
+    ]
 }
 
 /// Bench 3's lines.
@@ -373,6 +428,7 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
     match &lab.rig {
         Rig::Machine(machine) => machine_lines(machine),
         Rig::Crash(rig) => crash_lines(lab, rig),
+        Rig::Wreck(wreck) => wreck_lines(lab, wreck),
         Rig::Fatigue(rig) => fatigue_lines(rig),
         Rig::Workshop(bay) => workshop_lines(bay),
         Rig::Fire(bay) => fire_lines(lab, bay),

@@ -23846,3 +23846,36 @@ levels of 255). MS-19 widens them; it comes with 2.08c.
 
 Left: `--played` takes about ten minutes a bench on the cloud machine, so it is run over a lab after a change to it and not over all
 of them in one go; the owner's M4 draws far faster.
+
+## 660. What a crash breaks leaks into the engine's own circuits, and burns (`kn_stress::damage::Wreck`; design damage-wear-impacts.md §6.1, §7.1; machines-engines.md §5) (2026-12-22)
+
+DW2's cars hole a radiator whose network stands alone. The crash rig's second station has the 4.5 L diesel running in the car on its
+cooling, oil and fuel circuits (§608, §609), and the front, as it folds, reaches four things at depths of 0.15, 0.30, 0.50 and 0.70 m
+(estimates): the radiator (50 mm²), the belt, the fuel line (8 mm) and the turbocharger's oil line (6 mm). Each becomes that circuit's own
+fault and nothing else; what follows is theirs:
+
+| Crash | Broken | Then |
+| --- | --- | --- |
+| 15 km/h | nothing | it runs on |
+| 30 km/h | radiator, belt | the coolant is down to the hole in 4 minutes; left running it boils dry in 8 and its metal climbs past 110 °C |
+| 45 km/h | and the fuel line | 39 g/s of diesel on the road for as long as the key is on; the engine starves in half a minute |
+| 60 km/h | and the oil line | 6 L of oil on the turbine's housing in 20 s: at 510 °C it lights, at 425 °C it does not |
+
+**A hole has a height** (`CoolingFaults::depth`, `Orifice::set_head`). A hole at the top hose of a stopped engine lost nothing and one in the
+radiator did not either, for the circuit had no levels. What stands over the hole now pushes at it (0.55 m from bottom to top,
+an estimate), and air comes in to take its place: 10 s of it is Torricelli's to 1 %, and it stops at the hole's own height. A hole never sucks
+coolant in.
+
+**A leak dripping on hot metal in the open lights far hotter than its autoignition temperature** (`Fuel::dripping`,
+`Source::Dripping`). `ignites` lit diesel on any surface over 210 °C, which is what it takes shut in with it (a heated crucible). In the
+open the vapour rises off first: on a steel plate diesel took 543 to 607 °C, engine oil 510 to 610 °C and petrol 613 to 663 °C (the
+University of Washington's vehicle fire tables, depts.washington.edu/vehfire, "recessed stainless steel plate"). A leak is many drops, so the
+least of each is taken. `Blaze`'s puddles read it; a flame offered, and a room's hot surfaces, keep the old one. So how hard an
+engine was driven decides whether its leak burns, by its turbine's housing, and oil, which lights 33 K lower than diesel, lights the diesel.
+
+Tests: `damage::wreck` (what each speed breaks and leaves; hot against warm; the key off starves the fire in a minute, foam at once),
+`kn-couple-machines` cooling (the low hole), `kn-fire` ignition. The damage lab's bench 2, `Tab`: `[` `]` speed, `L` how it was driven, `Q` key, `F` foam,
+`T` time eight times as fast.
+
+Left: the under-bonnet's shelter, where oil lit at 404 °C in full-scale tests, is not modelled; the fire does not burn the engine's own
+hoses; the hoses' depths are the rig's, not placed parts', which is Phase 2's.

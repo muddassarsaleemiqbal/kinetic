@@ -266,6 +266,8 @@ real transmitted force from the crushed zone:
      creates a real **low-resistance short to chassis earth** (`R_fault = 5–50 mΩ`) in `kn-net-dc`/`kn-net-ac` → sparks,
      arc heat, and **blows the real upstream fuse or breaker**! Stretched past conductor ultimate strain (`~15%` copper)
      opens the circuit cleanly (`R = ∞`).
+**As built** (decision §660): `kn_stress::damage::Wreck` holes an engine's radiator, fuel line and oil line, each at its
+   depth, in `kn_couple_machines`' own circuits, and what leaks burns in `kn_couple_fire::Blaze`.
 3. **Closure binding and latch release (`closure_panel`, `latch`):**
    If a door opening's frame diagonals rack by `> 6 mm`, the door's `M-LATCH` / `M-HINGE` joint friction ramps up
    (door jams shut and requires pry-bar force in workshop!). If crash load on the striker exceeds the latch's real
@@ -298,6 +300,8 @@ fire triangle hold simultaneously:
    not needed for Li-ion cathode oxygen release during thermal runaway!). Flooding an enclosure with CO₂ drops $Y_{O_2}$
    below `0.14` and snuffs hydrocarbon fire (while posing a real hypoxia hazard if the player stays inside!).
 3. **Ignition source above threshold:**
+   - **As built** (decision §660), the temperatures below hold shut in with the vapour; a leak dripping on metal in the open
+     takes some 300 K more (`Fuel::dripping`: diesel 543 °C, engine oil 510 °C, petrol 613 °C).
    - Surface temperature $T_{\text{surf}} \ge T_{\text{AIT}}$ (auto-ignition temperature: petrol `~280 °C`, diesel `~210 °C`
      on a glowing exhaust manifold/turbocharger!, hydraulic oil `~340 °C`, paper/wood `~250 °C`); **or**
    - Electrical arc / short-circuit spark energy $E_{\text{arc}} \ge E_{\text{ign}}$ near vapour above its flash point

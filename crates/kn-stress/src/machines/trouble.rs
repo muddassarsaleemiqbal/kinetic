@@ -17,7 +17,7 @@ use kn_net::fluid::{DIESEL, HYDRAULIC_OIL};
 use kn_net::{Network, Settings};
 use kn_storage::tank::{Tank, TankSpec};
 use kn_units::{
-    CubicMeters, CubicMetersPerRadian, Kelvin, Kilograms, KilogramsPerCubicMeter, KilogramsPerSecond, Pascals,
+    CubicMeters, CubicMetersPerRadian, Kelvin, Kilograms, KilogramsPerCubicMeter, KilogramsPerSecond, Meters, Pascals,
     RadiansPerSecond, Seconds, SquareMeters, SquareMetersPerSecond, Watts,
 };
 
@@ -39,6 +39,8 @@ pub const MOST: f64 = 450.0;
 const OIL: (f64, f64, [f64; 2]) = (870.0, 30e3, [450.0, 15.0]);
 /// The dust in a field behind a harvester, kg/m³ (estimate).
 const DUSTY: f64 = 1e-3;
+/// How far below the top hose a crash holes the radiator: its middle.
+const CORE: Meters = Meters::new(0.3);
 /// How deep the tank is filled, m³, and how steep the bench's slope is, rad.
 const FILLED: f64 = 0.030;
 const SLOPE: f64 = 0.44;
@@ -102,6 +104,25 @@ impl Trouble {
             Self::Slope => "on a slope with a low tank",
             Self::Dust => "a torn air filter in the dust",
         }
+    }
+}
+
+/// What a crash has broken of an engine's circuits; as built, nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Broken {
+    /// The holes in the radiator.
+    pub radiator: SquareMeters,
+    /// Whether the belt that turns the water pump and the fan is off.
+    pub belt: bool,
+    /// The hole in the fuel line after the lift pump.
+    pub line: SquareMeters,
+    /// The hole in the oil's line at the turbocharger.
+    pub feed: SquareMeters,
+}
+
+impl Default for Broken {
+    fn default() -> Self {
+        Self { radiator: SquareMeters::ZERO, belt: false, line: SquareMeters::ZERO, feed: SquareMeters::ZERO }
     }
 }
 
@@ -254,6 +275,33 @@ impl TroubledEngine {
             }
             Trouble::Dust => (self.service.sound, self.dust) = (false, DUSTY),
         }
+    }
+
+    /// Breaks what a crash reaches.
+    pub fn wreck(&mut self, broken: &Broken) {
+        let Broken { radiator, belt, line, feed } = *broken;
+        (self.cooling.faults.hole, self.cooling.faults.depth) = (radiator, CORE);
+        self.cooling.faults.belt &= !belt;
+        self.fuel.faults.hole = line;
+        self.lube.cut(&mut self.net, feed);
+    }
+
+    /// The fuel and the oil that run out of their lines, kg/s.
+    #[must_use]
+    pub fn spills(&self) -> [KilogramsPerSecond; 2] {
+        let [fuel, oil] = [self.fuel.spills(&self.net), self.lube.spills(&self.net)];
+        [fuel * DIESEL.density.value(), oil * OIL.0].map(|kg| KilogramsPerSecond::new(kg.max(0.0)))
+    }
+
+    /// Its turbocharger's turbine housing, the hottest thing a leak can drip on.
+    #[must_use]
+    pub fn housing(&self) -> Kelvin {
+        Kelvin::new(self.engine.shaft.metal[0]).unwrap_or(Kelvin::STANDARD_AMBIENT)
+    }
+
+    /// Lets it have run long as it runs now: its turbine housing as hot as its exhaust.
+    pub const fn heat_through(&mut self) {
+        self.engine.shaft.metal[0] = self.engine.t_exhaust;
     }
 
     /// Turns the key: starts it from rest, or cuts its fuel.

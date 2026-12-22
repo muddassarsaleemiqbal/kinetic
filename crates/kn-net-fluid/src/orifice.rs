@@ -11,7 +11,7 @@
 //! [`VALVE_TRANSITION`]: their opening is a thin annulus whose hydraulic diameter the valve does not carry, and they
 //! work at tens of bar, far above it (decisions §458).
 
-use kn_units::{CubicMetersPerSecond, SquareMeters};
+use kn_units::{CubicMetersPerSecond, Pascals, SquareMeters};
 
 use super::Fluid;
 use kn_net_core::stamp::{at, between};
@@ -60,6 +60,8 @@ pub struct Orifice {
     terminals: [Node; 2],
     area: SquareMeters,
     fluid: Fluid,
+    /// What the liquid standing over the first terminal's side adds there, Pa.
+    head: f64,
     flow: CubicMetersPerSecond,
 }
 
@@ -67,12 +69,18 @@ impl Orifice {
     /// An orifice of `area` for `fluid`.
     #[must_use]
     pub fn new(a: Node, b: Node, area: SquareMeters, fluid: Fluid) -> Self {
-        Self { terminals: [a, b], area, fluid, flow: CubicMetersPerSecond::ZERO }
+        Self { terminals: [a, b], area, fluid, head: 0.0, flow: CubicMetersPerSecond::ZERO }
     }
 
     /// Sets its area, as a leak opens or grows; zero shuts it.
     pub fn set_area(&mut self, area: SquareMeters) {
         self.area = SquareMeters::new(area.value().max(0.0));
+    }
+
+    /// Sets what the liquid standing over it on its first terminal's side adds to the pressure there: a hole low in a
+    /// vessel whose node is its top.
+    pub const fn set_head(&mut self, head: Pascals) {
+        self.head = head.value();
     }
 
     /// Its area.
@@ -90,7 +98,7 @@ impl Orifice {
     /// Its flow at pressure drop `dp` and the flow's slope.
     fn law(&self, dp: f64) -> (f64, f64) {
         let area = self.area.value();
-        orifice_flow(area, dp, self.fluid.density.value(), round_transition(area, &self.fluid))
+        orifice_flow(area, dp + self.head, self.fluid.density.value(), round_transition(area, &self.fluid))
     }
 }
 

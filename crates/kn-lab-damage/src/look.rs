@@ -16,8 +16,9 @@ use crate::sim::Lab;
 /// The largest body framed when a scene opens, m³: the grounds and roads are left out.
 const FRAMED: f64 = 2000.0;
 
-/// The least the camera frames, m.
+/// The least the camera frames, m, and with a fire in view: its flames stand metres high.
 const NEAREST: f64 = 5.0;
+const FIRES: f64 = 11.0;
 
 /// What the bench draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -40,6 +41,10 @@ const fn colour(part: Part) -> [u8; 3] {
         Part::Plastic => [214, 206, 180],
         Part::Char => [18, 17, 16],
         Part::Case => [70, 104, 150],
+        Part::Oil => [38, 28, 16],
+        Part::Coolant => [66, 176, 120],
+        Part::Road => [98, 98, 102],
+        Part::Wall => [176, 172, 164],
     }
 }
 
@@ -47,13 +52,14 @@ const fn colour(part: Part) -> [u8; 3] {
 #[derive(Resource, Default)]
 pub(crate) struct Skins(Vec<(BodyId, Vec<[DVec3; 3]>)>);
 
-/// Frames a scene just built: the camera back and above the box its bodies and
-/// loose parts span (the grounds and roads left out), looking at its middle.
+/// Frames a scene just built: the camera back and above the box its moving bodies and
+/// loose parts span (all of its bodies if none moves; the grounds and roads left out), looking at its middle.
 pub(crate) fn frame(mut lab: ResMut<Lab>, mut skins: ResMut<Skins>, mut camera: Query<&mut Flyer>) {
     let world = lab.rig.world();
     let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
     let small = world.bodies().filter(|&b| world.shape(b).is_some_and(|s| s.volume().value() < FRAMED));
-    let small = small.filter_map(|b| world.pose(b));
+    let moves = world.bodies().any(|b| world.mass(b).is_some());
+    let small = small.filter(|&b| !moves || world.mass(b).is_some()).filter_map(|b| world.pose(b));
     for pose in small.chain(lab.rig.parts().into_iter().map(|(_, pose)| pose)) {
         let p = pose.position;
         (lo, hi) = (lo.min(p), hi.max(p));
@@ -61,7 +67,8 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut skins: ResMut<Skins>, mut camera: 
     if lo.x <= hi.x
         && let Ok(mut flyer) = camera.single_mut()
     {
-        let (middle, size) = ((lo + hi) * 0.5, (hi - lo).max_element().max(NEAREST));
+        let least = if lab.rig.burning().is_empty() { NEAREST } else { FIRES };
+        let (middle, size) = ((lo + hi) * 0.5, (hi - lo).max_element().max(least));
         flyer.aim(middle + DVec3::new(0.0, 0.5 * size, 0.9 * size), middle);
     }
     skins.0.clear();
@@ -81,7 +88,9 @@ pub(crate) fn show(lab: Res<Lab>, mut skins: ResMut<Skins>, mut cast: Cast<Thing
     let parts = lab.rig.parts().into_iter().enumerate();
     let parts = parts.map(|(i, (size, pose))| (Thing::Part(i), Placed::of(&pose).scaled(size.as_vec3()), cube));
     let burning = lab.rig.burning().into_iter().map(|p| {
-        let shape = if p.round {
+        let shape = if p.part == Part::Flame {
+            Shape::Sphere { radius: Meters::new(0.5) }
+        } else if p.round {
             Shape::Cylinder { radius: Meters::new(0.5), half_length: Meters::new(0.5) }
         } else {
             Shape::cuboid(DVec3::ONE)

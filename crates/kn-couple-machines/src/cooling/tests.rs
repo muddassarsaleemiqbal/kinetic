@@ -4,7 +4,7 @@ use core::f64::consts::PI;
 
 use kn_math::DVec3;
 use kn_net_core::{Network, Settings};
-use kn_units::{CubicMeters, Kelvin, KilogramsPerCubicMeter, RadiansPerSecond, Seconds, SquareMeters, Watts};
+use kn_units::{CubicMeters, Kelvin, KilogramsPerCubicMeter, Meters, RadiansPerSecond, Seconds, SquareMeters, Watts};
 
 use kn_engine::engine::{Engine, EngineSpec, Inputs};
 
@@ -125,6 +125,28 @@ fn a_stuck_thermostat_and_a_covered_core() {
     assert!(stuck < 50.0 && good > 75.0, "{stuck} {good}");
     let (covered, clean) = (run(70e3, 35.0, |f| f.covered = 0.85), run(70e3, 35.0, |_| ()));
     assert!(covered > clean + 10.0 && clean < 90.0, "{covered} {clean}");
+}
+
+/// With the engine stopped a hole in the top hose keeps what is below it, and one 0.3 m lower lets that much run out by its
+/// own weight, 0.55 of the circuit; the first litres at Torricelli's rate.
+#[test]
+fn a_low_hole_drains_by_itself_to_its_own_height() {
+    let run = |depth: f64, seconds: u32| {
+        let mut b = Bench::new(60.0, 0.0, 25.0);
+        b.inputs.omega = 0.0;
+        let full = b.cooling.liquid(&b.net).value();
+        (b.cooling.faults.hole, b.cooling.faults.depth) = (SquareMeters::new(50e-6), Meters::new(depth));
+        b.run(seconds, |_| ());
+        (full, b.cooling.liquid(&b.net).value())
+    };
+    let (full, top) = run(0.0, 120);
+    assert!(top > 0.99 * full, "{top} of {full}");
+    let (full, slow) = run(0.3, 10);
+    let torricelli = 10.0 * 0.61 * 50e-6 * libm::sqrt(2.0 * 9.80665 * 0.3);
+    assert!(((full - slow) / torricelli - 1.0).abs() < 0.02, "{} of {torricelli}", full - slow);
+    let (_, low) = run(0.3, 900);
+    let stands = 0.015 * (1.0 - 0.3 / 0.55);
+    assert!((low / stands - 1.0).abs() < 0.02, "{low} of {full}, not {stands}");
 }
 
 /// A 6 mm² hole in the top hose lets the coolant out under the pump's head until there is too much air in its eye to throw

@@ -102,6 +102,12 @@ impl Lubrication {
         }
     }
 
+    /// What runs out of a cut line, m³/s.
+    #[must_use]
+    pub fn spills(&self, net: &Network<f64>) -> f64 {
+        net.get(self.cut).map_or(0.0, |o| o.flow().value())
+    }
+
     /// Takes `volume` of oil out of the sump that the engine burnt or blew out past a turbocharger's seals
     /// (`kn_engine::engine::Outputs::oil_lost`); an empty one gives the pump none.
     pub fn lose(&self, net: &mut Network<f64>, volume: CubicMeters) {

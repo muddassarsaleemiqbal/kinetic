@@ -74,6 +74,14 @@ pub enum Part {
     Char,
     /// The pack's case.
     Case,
+    /// Engine oil on the ground.
+    Oil,
+    /// Coolant on the ground.
+    Coolant,
+    /// The road.
+    Road,
+    /// A concrete wall.
+    Wall,
 }
 
 /// A part of the yard that its world does not hold: a box, or a cylinder along its own x axis, a metre each way and stretched

@@ -45,6 +45,9 @@ const SWELLS: f64 = 6.0e-4;
 const DRY: f64 = 0.25;
 /// The wall's conductance to coolant that stands still, over its rated flow's (estimate).
 const STILL: f64 = 0.08;
+/// How high the circuit stands from the bottom of the radiator to the top hose, m (estimate), and gravity.
+const HEIGHT: f64 = 0.55;
+const GRAVITY: f64 = 9.806_65;
 /// The cap's opening once lifted, m² (an 8 mm hole).
 const CAP: f64 = 5e-5;
 
@@ -147,15 +150,17 @@ pub struct CoolingFaults {
     pub thermostat: Option<f64>,
     /// The share of the core's face that chaff, mud or a sheet of cardboard covers.
     pub covered: f64,
-    /// A hole in a hose.
+    /// A hole in the top hose, or lower.
     pub hole: SquareMeters,
+    /// How far below the top hose that hole is: what stands over it runs out of it by its own weight.
+    pub depth: Meters,
     /// False with the cap off or its spring broken.
     pub cap: bool,
 }
 
 impl Default for CoolingFaults {
     fn default() -> Self {
-        Self { belt: true, thermostat: None, covered: 0.0, hole: SquareMeters::ZERO, cap: true }
+        Self { belt: true, thermostat: None, covered: 0.0, hole: SquareMeters::ZERO, depth: Meters::ZERO, cap: true }
     }
 }
 
@@ -191,6 +196,8 @@ struct Parts {
     back: Handle<Transport>,
     block: Node,
     coolant: Node,
+    /// The top hose.
+    water: Node,
 }
 
 impl Cooling {
@@ -237,6 +244,7 @@ impl Cooling {
             back,
             block,
             coolant,
+            water,
         };
         let t = start.value();
         Self {
@@ -276,8 +284,14 @@ impl Cooling {
         }
         // A hole at the top hose runs until the coolant is below it.
         let below = net.get(p.header).map_or(0.0, |h| (h.liquid().value() / (0.2 * circuit)).min(1.0));
+        // The rest of the way down to a lower one runs out by its own weight.
+        let level = HEIGHT * net.get(p.header).map_or(0.0, |h| (h.liquid().value() / circuit).min(1.0));
+        let over = (level - (HEIGHT - f.depth.value())).max(0.0);
+        let head = COOLANT.density.value() * GRAVITY * over;
+        let runs = net.potential(p.water) + head > 0.0;
         if let Some(hole) = net.get_mut(p.hole) {
-            hole.set_area(SquareMeters::new(f.hole.value() * below));
+            hole.set_area(SquareMeters::new(if runs { f.hole.value() * below } else { 0.0 }));
+            hole.set_head(Pascals::new(head));
         }
 
         let rho = COOLANT.density.value();
@@ -344,6 +358,9 @@ impl Cooling {
         let space = header.space().value();
         let steamed = self.gases.flash(space, t, holds);
         header.change(CubicMeters::new(-steamed / rho));
+        if self.faults.hole.value() > 0.0 {
+            self.gases.breathe(header.space().value());
+        }
         let cap = if self.faults.cap { self.spec.cap.value() } else { 0.0 };
         // The steam gathers in the jacket and drives the coolant ahead of it to the cap; it gets there itself once it
         // has the jacket and half the rest.

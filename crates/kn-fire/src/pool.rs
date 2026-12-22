@@ -25,8 +25,12 @@ pub struct Fuel {
     pub heat: f64,
     /// The burning's efficiency `χ`.
     pub efficiency: f64,
-    /// Its autoignition temperature: a surface this hot lights it with no spark.
+    /// Its autoignition temperature: shut in with a surface this hot it lights with no spark.
     pub autoignition: Kelvin,
+    /// How hot a surface has to be to light it as it drips on it in the open, where the vapour rises off before it is hot:
+    /// the least that lit it on a steel plate (the University of Washington's vehicle fire tables, depts.washington.edu/vehfire,
+    /// "recessed stainless steel plate"), for of many drops some light there.
+    pub dripping: Kelvin,
     /// Its flash point: below it the liquid gives off too little vapour for a spark to light.
     pub flash_point: Kelvin,
     /// Its density, kg/m³.
@@ -43,34 +47,40 @@ const fn celsius(c: f64) -> Kelvin {
 
 impl Fuel {
     /// Diesel: ṁ″_∞ 0.045 kg/(m²·s), kβ 2.1 1/m (Babrauskas 1983, table 1), ΔH_c 42.6 MJ/kg and χ 0.80 (the design's
-    /// §7.2); it lights by itself on a surface at 210 °C and gives off enough vapour for a spark above 55 °C (§7.1).
+    /// §7.2); it lights by itself at 210 °C, dripping on a surface at 543 °C (1,010 °F), and gives off enough
+    /// vapour for a spark above 55 °C (§7.1).
     pub const DIESEL: Self = Self {
         rate: 0.045,
         k_beta: 2.1,
         heat: 42.6e6,
         efficiency: 0.80,
         autoignition: celsius(210.0),
+        dripping: celsius(543.0),
         flash_point: celsius(55.0),
         density: 835.0,
     };
-    /// Petrol: ṁ″_∞ 0.055, kβ 2.1, ΔH_c 43.7 MJ/kg, χ 0.85; autoignition 280 °C, flash point −43 °C.
+    /// Petrol: ṁ″_∞ 0.055, kβ 2.1, ΔH_c 43.7 MJ/kg, χ 0.85; autoignition 280 °C, dripping 613 °C
+    /// (1,135 °F), flash point −43 °C.
     pub const PETROL: Self = Self {
         rate: 0.055,
         k_beta: 2.1,
         heat: 43.7e6,
         efficiency: 0.85,
         autoignition: celsius(280.0),
+        dripping: celsius(613.0),
         flash_point: celsius(-43.0),
         density: 745.0,
     };
     /// Mineral hydraulic oil, and near enough engine oil: ṁ″_∞ 0.035, ΔH_c 40.0 MJ/kg and an autoignition of 340 °C (the
-    /// design's §7.1–7.2), kβ 0.7 1/m (Babrauskas's for transformer oil), χ 0.80 and a flash point of 220 °C (typical).
+    /// design's §7.1–7.2), kβ 0.7 1/m (Babrauskas's for transformer oil), χ 0.80 and a flash point of 220 °C (typical);
+    /// dripping 510 °C (950 °F, engine oil's).
     pub const HYDRAULIC_OIL: Self = Self {
         rate: 0.035,
         k_beta: 0.7,
         heat: 40.0e6,
         efficiency: 0.80,
         autoignition: celsius(340.0),
+        dripping: celsius(510.0),
         flash_point: celsius(220.0),
         density: 870.0,
     };

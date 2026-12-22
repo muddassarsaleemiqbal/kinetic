@@ -6,7 +6,9 @@
 //!   lattice jib pulled down until its laces buckle and it folds, a
 //!   door's skin struck by a ball, twice as hard each time, that lies in each dent until one tears it.
 //! - **Bench 2, the crash rig** (`2`): a 1500 kg car with its crush zones, glass, radiator, starter cable and bonnet
-//!   driven unbraked into a rigid wall; `[` and `]` its speed, 15 to 90 km/h, and it is driven in again.
+//!   driven unbraked into a rigid wall; `[` and `]` its speed, 15 to 90 km/h, and it is driven in again. `Tab`, what comes after:
+//!   the car with its diesel running on, which boils dry past a holed radiator, dies past a cut fuel line and, driven hard
+//!   before (`L`), sets its own oil and diesel alight; `Q` its key, `F` foam, `T` time eight times as fast.
 //! - **Bench 3, the fatigue rig** (`3`): an excavator boom's weld toe cycled at a hundred times its duty, and three
 //!   steel plates on the coast, painted, chipped and galvanised; `T` skips a year for both.
 //! - **Bench 4, the workshop bay** (`4`): `Tab` the next stand, a brake dyno, a filter feeding a bearing, a hose in hot
@@ -23,7 +25,8 @@
 //!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so
 //!   the frame rate shows what it costs.
 //! - **Panel** (F3): on bench 1 the station's load and response and its state; on bench 2 the car's speed, how far its
-//!   front folded and the work it took, the radiator, the fuse, the glass and the bonnet's dent; on bench 3 the weld
+//!   front folded and the work it took, the radiator, the fuse, the glass and the bonnet's dent, or its engine, its
+//!   leaks and its fire; on bench 3 the weld
 //!   toe's Miner sum and crack and the plates' loss; on bench 4 the stand's instruments; on bench 5 the fire's heat
 //!   release, the room's oxygen, the hottest steel and the share of its strength it keeps, the welds broken and the
 //!   block's drop; on bench 6 the damage and wear crates' average and worst frame over the last 120 frames against the

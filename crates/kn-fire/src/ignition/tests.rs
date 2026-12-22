@@ -20,6 +20,9 @@ fn a_fuel_lights_only_with_fuel_oxygen_and_heat_together() {
     assert!(ignites(&diesel, Source::Surface(c(250.0)), air));
     assert!(!ignites(&diesel, Source::Surface(c(180.0)), air));
     assert!(!ignites(&petrol, Source::Surface(c(250.0)), air));
+    // In the open the vapour rises off before it is hot: a leak on a 400 °C housing smokes, on a 560 °C one it burns.
+    assert!(!ignites(&diesel, Source::Dripping(c(400.0)), air) && ignites(&diesel, Source::Dripping(c(560.0)), air));
+    assert!(!ignites(&petrol, Source::Dripping(c(560.0)), air));
     let spark = |mj: f64, t: f64| Source::Spark { energy: Joules::new(mj * 1e-3), fuel: c(t) };
     assert!(ignites(&petrol, spark(1.0, 20.0), air));
     assert!(!ignites(&diesel, spark(1.0, 20.0), air));
