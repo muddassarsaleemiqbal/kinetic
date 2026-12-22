@@ -287,6 +287,34 @@ fn a_tyre_run_on_too_little_air_bursts_and_so_does_an_overfilled_one() {
     assert!(over.tyre.pressure().value() < 1e3);
 }
 
+/// Braked to a stand at 15 m/s, a blown up tyre's wheel locks and its tread slides, its rim fast in it. A burst one's rim
+/// turns in its loose bead: the drag is the bead's `0.35 F_z r_rim` at the patch's rolling radius, a third of the other's,
+/// and the tyre goes on rolling round the locked rim, whose turning in it is the road's length run.
+#[test]
+fn a_rim_turns_in_its_loose_tyre() {
+    let speed = 15.0;
+    let drag = |r: &mut Rig| {
+        r.tyre.set_brake(NewtonMeters::new(5_000.0));
+        r.run(2.0);
+        (-r.tyre.force()[0].value(), r.life().turned().value())
+    };
+    let mut whole = rig(speed);
+    let (firm, fast) = drag(&mut whole);
+    let mut burst = rig(speed);
+    let size = *burst.tyre.size();
+    burst.tyre.live(Life::new(&size, Pascals::new(6.1 * size.placard.value()), Kelvin::new(COLD).unwrap()));
+    burst.run(0.5);
+    assert!(burst.life().has_burst());
+    let (loose, turned) = drag(&mut burst);
+    let deflection = size.spring.deflection(burst.tyre.load(), Pascals::new(0.0));
+    let radius = kn_tyre::patch::rolling_radius(size.free, deflection, size.rim * 0.5, size.construction).value();
+    let hand = 0.35 * burst.tyre.load().value() * 0.5 * size.rim.value() / radius;
+    println!("drags {firm:.0} N, {loose:.0} loose for {hand:.0}; turned {turned:.1}");
+    assert!(firm > 2.5 * loose && fast == 0.0);
+    assert!((loose / hand - 1.0).abs() < 0.03, "{loose} for {hand}");
+    assert!((-turned / (2.0 * speed / radius) - 1.0).abs() < 0.1, "{turned}");
+}
+
 /// Run over a kerb 100 mm high at 10 m/s, the wheel's rim comes down through its tyre: it is dented, the tyre is cut and
 /// goes flat within half a minute. On a new tyre the dent stays: the load swings once a turn, more than ten times what it
 /// swung before, and twice as often at twice the speed. A 30 mm kerb does it nothing.

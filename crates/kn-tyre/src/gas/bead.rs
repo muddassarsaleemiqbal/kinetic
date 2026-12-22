@@ -7,11 +7,19 @@
 //!
 //! with `p_fit ≈ 15 kPa` the interference fit and `k_bead ≈ 0.35 m` (§171: the design writes `k_bead ≈ 0.35` with no
 //! unit, and a force from a pressure and a length needs one more length). Unseating opens a 400 mm² gap.
+//!
+//! The same friction turns the tyre with its rim. Seated, each of the two beads holds `k_bead (p_gauge + p_fit)` newtons
+//! on every metre round the rim, so the pair pass a torque of `4π r² k_bead (p_gauge + p_fit)` on a rim of radius `r`:
+//! ten times a car's brakes when it is blown up, less than they ask when it is flat. A loose bead passes only what the
+//! load presses on it, [`LOOSE`] of it at the rim's radius.
 
-use kn_units::{Meters, Newtons, Pascals, SquareMeters};
+use kn_units::{Meters, NewtonMeters, Newtons, Pascals, SquareMeters};
 
 /// The gap an unseated bead opens.
 pub const BEAD_GAP: SquareMeters = SquareMeters::new(400e-6);
+
+/// The friction of a loose bead on its rim: the seat's own 0.35 (`tyres.md` §3.2).
+pub const LOOSE: f64 = 0.35;
 
 /// A bead's hold on its rim.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -45,6 +53,19 @@ impl Bead {
     pub fn hold(&self, gauge: Pascals, half_length: Meters) -> Newtons {
         let p = gauge.value().max(0.0) + self.fit.value();
         Newtons::new(self.friction.value() * p * 2.0 * half_length.value().max(0.0))
+    }
+
+    /// The torque its rim, of radius `rim`, passes to the tyre before it turns in it: seated at gauge pressure `gauge`, or
+    /// with its bead `loose` under `load`.
+    #[must_use]
+    pub fn torque(&self, gauge: Pascals, rim: Meters, (loose, load): (bool, Newtons)) -> NewtonMeters {
+        let r = rim.value();
+        NewtonMeters::new(if loose {
+            LOOSE * load.value().max(0.0) * r
+        } else {
+            let p = gauge.value().max(0.0) + self.fit.value();
+            4.0 * core::f64::consts::PI * r * r * self.friction.value() * p
+        })
     }
 
     /// Whether the bead unseats under lateral load `lateral` at gauge pressure `gauge`.

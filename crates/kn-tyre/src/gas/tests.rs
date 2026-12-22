@@ -180,6 +180,17 @@ fn the_bead_unseats_only_soft_and_pushed() {
     assert!(!Bead::BEADLOCK.unseats(Pascals::from_kilopascals(30.0), Newtons::new(1e5), a));
 }
 
+/// Two beads of a 16 inch car tyre: 2 × 0.35 m × 235 kPa on 1.277 m of rim at 0.2032 m is 42.7 kN m; flat, 2.7; loose
+/// under 4 kN, 0.35 × 4,000 × 0.2032 N m.
+#[test]
+fn the_bead_turns_its_tyre_by_its_friction() {
+    let (rim, seated) = (Meters::new(0.2032), (false, Newtons::new(4e3)));
+    let torque = |gauge, held| Bead::CAR.torque(Pascals::new(gauge), rim, held).value();
+    assert!((torque(2.2e5, seated) - 42.68e3).abs() < 20.0, "{}", torque(2.2e5, seated));
+    assert!((torque(0.0, seated) - 2_724.0).abs() < 2.0, "{}", torque(0.0, seated));
+    assert!((torque(2.2e5, (true, Newtons::new(4e3))) - 284.48).abs() < 1e-9);
+}
+
 #[test]
 fn liquid_ballast_weighs_the_wheel_and_stiffens_the_air() {
     // A 650/65R38 rear tractor tyre at 75 % fill, 1.1–1.28 t/m³ (the design's "~520 kg" is not what its formula

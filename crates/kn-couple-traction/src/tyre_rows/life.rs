@@ -10,7 +10,9 @@
 //!   temperature for the rolling resistance, and the compound's grip window at the tread's ([`GripWindow`]).
 //! - **Wear** ([`Tread::loss`]): the sliding work over the tread's band, times the ground's abrasiveness.
 //! - **Air** ([`bleed`]): permeation, and every hole as an orifice (ISO 6358-1:2013). Below its unseating pressure a
-//!   sideways load past its bead's hold unseats the tyre ([`Bead`]), and the open bead is a hole of its own.
+//!   sideways load past its bead's hold unseats the tyre ([`Bead`]), and the open bead is a hole of its own. A bead
+//!   with little or no air on it, or off its seat, passes the wheel's torque only up to its friction ([`Bead::torque`]):
+//!   braked or driven past it the rim turns in its tyre.
 //!
 //! - **Burst** ([`burst_pressure`]): past what its cords hold, less as they heat, the tyre rents open, throws its tread and
 //!   comes off its bead: overfilled, or run hot on too little air, past its critical speed or behind a glowing brake.
@@ -24,7 +26,8 @@ use kn_tyre::patch::half_length;
 use kn_tyre::size::Generated;
 use kn_tyre::thermal::{GripWindow, Heat, Surroundings, Temperatures, ThermalNetwork, Tread};
 use kn_units::{
-    CubicMeters, Joules, Kelvin, Kilograms, Meters, MetersPerSecond, Newtons, Pascals, Seconds, SquareMeters, Watts,
+    CubicMeters, Joules, Kelvin, Kilograms, Meters, MetersPerSecond, Newtons, Pascals, Radians, Seconds, SquareMeters,
+    Watts,
 };
 
 use super::Tyre;
@@ -77,6 +80,9 @@ pub struct Life {
     hole: SquareMeters,
     bead: Bead,
     unseated: bool,
+    /// How far the rim has turned in it, radians, forward.
+    #[serde(default)]
+    turned: f64,
     /// Whether it has burst.
     #[serde(default)]
     burst: bool,
@@ -102,6 +108,7 @@ impl Life {
             hole: SquareMeters::new(0.0),
             bead: size.class.bead(),
             unseated: false,
+            turned: 0.0,
             burst: false,
             network: ThermalNetwork::of(size.width, size.free, size.rim, size.tread, air.value()),
             heat: Temperatures::at(temperature),
@@ -188,6 +195,12 @@ impl Life {
         self.unseated
     }
 
+    /// How far its rim has turned in it, forward: a tyre with a tube has torn its valve off within a few degrees.
+    #[must_use]
+    pub const fn turned(&self) -> Radians {
+        Radians::new(self.turned)
+    }
+
     /// Whether it has burst.
     #[must_use]
     pub const fn has_burst(&self) -> bool {
@@ -254,6 +267,19 @@ impl Tyre {
         Pascals::new(self.pressure)
     }
 
+    /// Holds the along row's `cap` to what the bead passes under `load`, where that is less.
+    pub(super) fn hold_bead(&mut self, cap: &mut [f64; 2], load: f64) {
+        let rim = Meters::new(0.5 * self.size.rim.value());
+        let radius = self.state.radius;
+        self.state.bead = self.life.as_ref().filter(|_| radius > 0.0).and_then(|life| {
+            let torque = life.bead.torque(Pascals::new(self.pressure), rim, (life.unseated, Newtons::new(load)));
+            Some(torque.value() / radius).filter(|most| *most < cap[0])
+        });
+        if let Some(most) = self.state.bead {
+            cap[0] = most;
+        }
+    }
+
     /// Its pressure and its carcass's temperature from its life, deflected by `deflection` over a patch `half` long to
     /// its middle.
     fn stand(&mut self, deflection: Meters, half: Meters) {
@@ -274,6 +300,9 @@ impl Tyre {
         };
         let half = half_length(size.free, deflection, size.construction);
         let work = if self.state.touching { self.work(world, h) } else { Done::default() };
+        let along = world.external_row_rate(self.rows[1]).unwrap_or(0.0);
+        // A rim turning in its tyre slips by the row's rate: slower than the road when it is braked.
+        let turned = if self.rim_slips() { -along * h / self.state.radius } else { 0.0 };
         let (side, gauge) = (self.state.force[1], Pascals::new(self.pressure));
         let speed = world.velocity(self.wheel).map_or(0.0, |(v, _)| v.length());
         let Some(life) = &mut self.life else { return };
@@ -281,6 +310,7 @@ impl Tyre {
         life.done.slid += work.slid;
         life.done.worn += work.worn;
         life.done.flexed += work.flexed;
+        life.turned += turned;
         if self.state.touching && life.bead.unseats(gauge, Newtons::new(side), half) {
             life.unseated = true;
         }
@@ -291,13 +321,20 @@ impl Tyre {
         self.stand(deflection, half);
     }
 
+    /// Whether its rim turned in it over the last step.
+    fn rim_slips(&self) -> bool {
+        self.state.bead.is_some_and(|most| self.state.touching && self.state.force[0].abs() >= 0.999 * most)
+    }
+
     /// The step's work on its rubber: the tread's force along and across times its slip past the road, and the rolling
     /// resistance's and the radial damper's.
     fn work(&self, world: &World, h: f64) -> Done {
         let [normal, along, across, rolling, ..] = self.rows;
         let force = |row| world.external_row_force(row).unwrap_or(0.0);
         let rate = |row| world.external_row_rate(row).unwrap_or(0.0);
-        let slid = (force(along) * rate(along) + force(across) * rate(across)).abs() * h;
+        // What a rim slips in its tyre wears the bead, not the tread.
+        let tread = if self.rim_slips() { 0.0 } else { force(along) * rate(along) };
+        let slid = (tread + force(across) * rate(across)).abs() * h;
         let squeeze = rate(normal);
         Done {
             seconds: h,

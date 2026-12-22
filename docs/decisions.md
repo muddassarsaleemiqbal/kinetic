@@ -23784,3 +23784,19 @@ is left to whoever builds the car, because the same car is used where a test nee
 
 **Test.** Front tyres with 0.15° of either turn the sedan at 20 m/s as fast as front wheels steered by 0.15° do, within
 0.1 %; rolling backward the two pull opposite ways.
+
+## 657. A rim turns in a tyre its bead no longer holds (`tyres.md` §3.2) (2026-12-22)
+
+**Context.** An unseated or burst tyre let its air out and sat down on its rim, and still passed the wheel's whole torque to
+the road: a truck braked on a flat as hard as its rubber gripped.
+
+**Decision.** The bead's own friction turns the tyre (`kn_tyre::gas::Bead::torque`). Seated, each bead holds the design's
+`k_bead (p + p_fit)` on every metre of the rim, 43 kN m the pair on a blown up car tyre and 2.7 on a flat one; loose, it
+passes 0.35 of the load at the rim's radius. The along row's cap is that over the patch's rolling radius where it is less
+than the road's grip, so no body or row is added. Past it the rim turns in the tyre (`Life::turned`), the tread goes on
+rolling, and the slip wears and heats nothing on it.
+
+Not built: the heat a slipping bead makes in the rim, and the bead that seats itself again; a tyre is mended by hand.
+
+**Test.** Locked at 15 m/s, a blown up car tyre drags 3,299 N, its rim fast in it. A burst one drags 1,098 against
+`0.35 F_z r_rim / r`, 1,099, and its rim turns backward in it by the road run over that radius.

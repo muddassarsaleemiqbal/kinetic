@@ -147,6 +147,7 @@ impl Tyre {
         if let Some(shear) = soil {
             (own, tread, cap) = ([0.0; 2], [shear.tread; 2], [shear.cap; 2]);
         }
+        self.hold_bead(&mut cap, load);
         let [mu_x, mu_y] = brush.friction;
         let mu = ratio * (mu_x + mu_y) / 2.0;
         let turn = self.turn((fz, pressure), half, speed.value(), (mu, soil));

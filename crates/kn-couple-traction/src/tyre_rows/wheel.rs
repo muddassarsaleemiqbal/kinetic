@@ -44,6 +44,10 @@ pub(super) struct State {
     /// The contact point's slip velocity along the heading, positive forward: the ground's speed past the patch is
     /// the rolling speed plus it.
     pub ahead: f64,
+    /// The most its bead passes along the road before the rim turns in it, where that is less than the road's own grip,
+    /// newtons: nothing where the tread slides first (`super::life`).
+    #[serde(default)]
+    pub bead: Option<f64>,
     /// The normal force on the wheel.
     pub load: f64,
     /// The part of it the carcass's spring carries, its damper's taken out: what its deflection answers to.

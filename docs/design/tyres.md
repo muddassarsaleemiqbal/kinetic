@@ -344,6 +344,8 @@ p_gauge = max(0, p_abs − p_atm)                           (p_atm = 101,325 Pa)
 - **Rim slip and a flat on the ground** (pre-validation 2026-12-12): a loose bead is a scalar spin state between tyre
   and rim with friction, not a new body. A flat tyre's rim meets the ground through the rim-bottoming row (§3.1) on
   terrain and decks, and through the torus collider (§2.2) on other bodies.
+  *As built* (`decisions.md` §657): the bead's torque caps the tyre's force along the road, and past it the rim turns in
+  the tyre (`Life::turned`).
 
 ---
 
