@@ -287,7 +287,8 @@ differential locks.
 
 - **Peat / muskeg mat tearing** (Wong 2008, §2.2.3): Peat supports moderate loads through its surface root mat until
   contact pressure exceeds the mat's punching shear capacity `p_mat = m_m · (perimeter / area)` (`m_m ≈ 2–6 kN/m`),
-  after which `compaction` marks the mat torn and `k_c, k_φ` drop by 60–80% into underlying saturated peat bog.
+  after which `compaction` marks the mat torn and `k_c, k_φ` drop by 60–80% into underlying saturated peat bog. *As
+  built* (`decisions.md` §648): peat under a rut deeper than the mat's 0.2 m keeps 30 % of its cohesion.
 
 ### 3.3 Multi-pass effect, slip-sinkage and rutting
 

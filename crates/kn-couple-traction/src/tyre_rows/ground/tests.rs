@@ -274,3 +274,20 @@ fn a_slow_tyre_in_sticky_clay_packs_its_tread() {
     assert!(turns > 0.7 * whole && turns < 1.1 * whole, "{turns} of {whole}");
     assert_eq!(rolled(SoilKind::Loam).0, 0.0);
 }
+
+/// A light truck's tyre crosses a bog on its root mat, and where the mat is gone, a trench 0.25 m deep cut through it, it
+/// goes down into the peat below (`terrain.md` §3.2).
+#[test]
+fn a_tyre_goes_through_a_torn_peat_mat() {
+    let over = |cut: i32| {
+        let ground = MacroMap::flat(0, Strata::new(&[(SoilKind::Peat, 50_000), (SoilKind::Clay, 75_000)]));
+        let mut site = Terrain::new(ground.with_moisture(255));
+        let cells = (-8..=44).flat_map(|x| (-4..=11).map(move |z| CellPos::new(x, z)));
+        let bare = |(cell, sub)| Commit { body: 9, sub, edit: Edit::Bank { cell, units: -cut } };
+        let (sunk, _, tyre, most, _) = laid_over(0.8, 720, (&mut site, cells.zip(0u32..).map(bare).collect()));
+        eprintln!("cut {cut}: sank {sunk} m, carries {} N, at most {most}", tyre.tyre().load().value());
+        sunk
+    };
+    let (mat, torn) = (over(0), over(6_250) - 0.25);
+    assert!(mat > 0.0 && mat < 0.2 && torn > mat + 0.1, "{mat} on the mat, {torn} without it");
+}

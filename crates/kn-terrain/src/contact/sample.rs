@@ -6,7 +6,7 @@ use kn_terrain_contact::{
     BearingLocal, BekkerLocal, MAX_SAMPLES, PatchQuery, PatchSample, ShearLocal, SurfaceClass, SurfaceTexture,
     slip_sinkage_k,
 };
-use kn_terrain_soil::{Footing, SoilKind, capacity, packed_strength, wetted};
+use kn_terrain_soil::{Footing, MAT_DEPTH, SoilKind, TORN_MAT, capacity, packed_strength, wetted};
 use kn_terrain_world::{CELL, CellPos, FinePatch, GRAVITY, PatchKey, UNIT, World};
 use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
 
@@ -137,9 +137,13 @@ fn embedment(footing: &Footing, left: Meters, right: Meters) -> Meters {
 }
 
 /// What `kind`, the soil a contact meets at `cell`, holds together with: more than its bank's where it is fill rolled
-/// denser than that ([`packed_strength`]).
+/// denser than that ([`packed_strength`]), and on peat pressed or cut through its root mat only what the bog under it
+/// does: the roots were its cohesion ([`TORN_MAT`]).
 fn packed(world: &World, cell: CellPos, kind: SoilKind) -> (Pascals, Radians) {
     let soil = kind.params();
+    if kind == SoilKind::Peat && units_m(world.original_units(cell) - world.solid_units(cell)) > MAT_DEPTH.value() {
+        return (Pascals::new(TORN_MAT * soil.cohesion.value()), soil.friction);
+    }
     let top = world.fill(cell).last().filter(|l| l.kind == kind);
     top.map_or((soil.cohesion, soil.friction), |l| packed_strength(kind, l.density()))
 }

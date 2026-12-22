@@ -41,6 +41,14 @@ pub fn frost_advance(depth: Meters, air: Kelvin, conductivity: f64, water: f64, 
     Meters::new(z + conductivity * below * dt.value() / store)
 }
 
+/// How deep a bog's living root mat reaches (`terrain.md` §3.2): 0.2 m, within the 10 to 30 cm of the top peat layers
+/// that rise and fall with the water table.
+pub const MAT_DEPTH: Meters = Meters::new(0.2);
+
+/// How much of peat's cohesion the mat's roots give it: what is left once it is torn, the middle of the design's 60 to
+/// 80 % loss.
+pub const TORN_MAT: f64 = 0.3;
+
 /// The pressure a peat's root mat bears before it tears (Wong 2008, §2.2.3; Radforth's muskeg studies): its
 /// punching strength per unit of edge `m_m` (2–6 kN/m) times the footing's perimeter over its area.
 #[must_use]

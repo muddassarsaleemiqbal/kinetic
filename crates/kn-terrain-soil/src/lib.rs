@@ -26,6 +26,6 @@ pub use sinkage::{Bekker, REFERENCE_WIDTH, Reload, Rut, compaction_resistance};
 pub use soil::{Elastic, Reference, RigidSurface, SoilKind, SoilParams, TABLE_2_3};
 pub use stability::{Slice, Slip, culmann_height, tension_crack_depth};
 pub use state::{
-    LATENT_HEAT_OF_FUSION, MELTING_POINT, Proctor, WATER_DENSITY, cling, compacted, frost_advance, mat_capacity,
-    packed_strength, repose, sticks, wetted,
+    LATENT_HEAT_OF_FUSION, MAT_DEPTH, MELTING_POINT, Proctor, TORN_MAT, WATER_DENSITY, cling, compacted, frost_advance,
+    mat_capacity, packed_strength, repose, sticks, wetted,
 };

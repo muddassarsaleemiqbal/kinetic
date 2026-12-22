@@ -23617,3 +23617,19 @@ so), the wear the tension adds, and the same at full detail, where the links wou
 
 **Test.** `a_stone_drives_the_idler_back_on_its_spring` (kn-track) against the geometry and the balance by hand;
 `a_stone_rides_round_the_sprocket_and_drops_out`, `clay_cakes_on_the_wheels_and_tightens_the_chain`.
+
+## 648. A bog carries what its root mat carries, until something goes through it (`terrain.md` §3.2) (2026-12-22)
+
+**Decision.** Peat's cohesion is its living mat's, the top 0.2 m (`kn_terrain_soil::MAT_DEPTH`). Where a contact stands on
+peat more than that under where the bog's surface lay, pressed there or cut, the ground it finds keeps 30 % of the
+cohesion (`TORN_MAT`, the middle of the design's 60 to 80 % loss), and its bearing capacity and its grip fall with it. So
+a rut that wears through the mat gets much deeper with the next load, and a bog that carried one truck drops the third.
+
+The design marks the mat torn in the cell's memory of pressure and lowers `k_c` and `k_φ`. A cell's memory is a pressure
+read back into a depth through its soil's law (§161), so a law that softens under a cell would move its virgin ground up
+by centimetres to metres; the depth of the rut says as much and needs no mark. The moduli stay the peat's. `mat_capacity`,
+the punching strength round a footing's edge, still has no caller: read for each shoe of a track alone it would count the
+edges between the shoes, which carry nothing. A frozen bog is not told from a thawed one here, as before.
+
+**Test.** `a_tyre_goes_through_a_torn_peat_mat`: a light truck's tyre at 0.8 bar sinks 0.11 m on the mat, and 0.36 m in a
+trench cut 0.25 m deep through it.
