@@ -160,6 +160,24 @@ pub(super) fn act_backhoe(act: Act, b: &mut Backhoe, note: &mut String) {
             b.drain(10.0);
             "ten litres out of the tank"
         }
+        Act::Weaken => match b.reading().bucket.0 {
+            kg if kg < 1.0 => {
+                b.fill(600.0);
+                "600 kg in the bucket: lift it on a full lever to weigh it"
+            }
+            kg if kg < 700.0 => {
+                b.fill(1_200.0);
+                "1,200 kg in the bucket"
+            }
+            kg if kg < 1_300.0 => {
+                b.fill(2_000.0);
+                "2,000 kg in the bucket"
+            }
+            _ => {
+                b.fill(0.0);
+                "the bucket tipped out"
+            }
+        },
         _ => return,
     };
     word.clone_into(note);

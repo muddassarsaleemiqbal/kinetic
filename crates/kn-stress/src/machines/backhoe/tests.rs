@@ -137,3 +137,43 @@ fn a_coupling_under_pressure_does_not_go_together() {
     b.run(3.0);
     assert!(b.reading().coupling.0 && b.reading().slab.1 > 0.0 && b.reading().settled, "{:.2?}", b.reading());
 }
+
+/// The payload weigher reads what is in the loader's bucket off the lift's pressure as the arms rise through the band
+/// it is set up for: empty, and loads up to two tonnes, each within 10 kg. Nothing is weighed until the arms have been
+/// all the way through the band.
+#[test]
+fn the_weigher_reads_what_is_in_the_loaders_bucket() {
+    for load in [0.0, 600.0, 2_000.0] {
+        let mut b = machine();
+        b.fill(load);
+        b.tip(Function::Lift, 1.0);
+        b.run(1.2);
+        let early = b.reading();
+        b.run(2.8);
+        let r = b.reading();
+        println!("{load} kg: at {:.3} m, {:.3} m/s, weighed {:?}", r.rams[1].0, r.rams[1].1, r.bucket);
+        assert!(early.bucket.1.is_none(), "{load} kg was weighed before the arms had been through the band");
+        let Some(read) = r.bucket.1 else { panic!("{load} kg was not weighed at all") };
+        assert!((read - load).abs() < 10.0, "{load} kg read as {read:.0} kg");
+    }
+}
+
+/// Lifted at any other speed, the weigher has nothing to go on: at nine tenths of the lever the arms rise at three
+/// quarters of the speed it was set up for, and it says nothing until the lever is taken all the way.
+#[test]
+fn it_weighs_nothing_when_the_arms_rise_at_another_speed() {
+    let mut b = machine();
+    b.fill(900.0);
+    b.tip(Function::Lift, 0.9);
+    b.run(4.0);
+    let slow = b.reading();
+    println!("slow: at {:.3} m, {:.3} m/s, weighed {:?}", slow.rams[1].0, slow.rams[1].1, slow.bucket);
+    assert!(slow.rams[1].1 > 0.1 && slow.rams[1].1 < 0.14, "the arms rose at {:.3} m/s", slow.rams[1].1);
+    assert!(slow.bucket.1.is_none(), "it weighed a lift off its speed as {:?} kg", slow.bucket.1);
+    let mut again = machine();
+    again.fill(900.0);
+    again.tip(Function::Lift, 1.0);
+    again.run(4.0);
+    let Some(read) = again.reading().bucket.1 else { panic!("it weighed nothing at the lever it is set up for") };
+    assert!((read - 900.0).abs() < 10.0, "it read {read:.0} kg of 900");
+}

@@ -15,12 +15,13 @@
 
 use core::f64::consts::PI;
 
+use kn_couple_machines::{Weigher, WeigherSpec};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
 use kn_impact::{Breaking, Point};
 use kn_net::fluid::{AirInOil, BreakerSpec, Joystick};
 use kn_net::{Node, PortDrive};
-use kn_units::{CubicMeters, CubicMetersPerSecond, Meters, Newtons, Pascals, Seconds, SquareMeters};
+use kn_units::{CubicMeters, CubicMetersPerSecond, Meters, MetersPerSecond, Newtons, Pascals, Seconds, SquareMeters};
 
 use super::specs::four_five;
 
@@ -54,6 +55,11 @@ const SLAB: (f64, f64, f64) = (30e6, 0.20, 0.25);
 const RESET: f64 = 4.0;
 /// What a person pushes a coupling together with, both hands, N (estimate).
 const ARMS: f64 = 400.0;
+/// Gravity, m/s².
+const G: f64 = 9.806_65;
+/// Its weigher: the rod speeds it weighs between, m/s, and the travel it weighs over, m (this machine's set-up).
+const WEIGHS: (f64, f64) = (0.140, 0.185);
+const OVER: (f64, f64) = (0.25, 0.55);
 
 /// What the bench shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -82,8 +88,26 @@ pub struct BackhoeReading {
     pub coupling: (bool, f64),
     /// How deep its point is, m, and the concrete broken off, L.
     pub slab: (f64, f64),
+    /// What is in the loader's bucket, kg, and what the weigher last made of it.
+    pub bucket: (f64, Option<f64>),
     /// Whether every step's network has settled.
     pub settled: bool,
+}
+
+/// How the machine's payload weigher is set up: the lift's own sizes, what the empty arms and bucket take from its rod,
+/// and what its pins and seals take at the speed it weighs at. One kilogram in the bucket is one kilogram on the rod on
+/// this bench, where the arms work along the rod's line.
+fn weigher() -> WeigherSpec {
+    WeigherSpec {
+        bore: Meters::new(0.115),
+        rod: Meters::new(0.060),
+        rams: 1.0,
+        empty: Newtons::new(WEIGHTS.0),
+        friction: Newtons::new(PINS * 0.161),
+        band: (MetersPerSecond::new(WEIGHS.0), MetersPerSecond::new(WEIGHS.1)),
+        over: (Meters::new(OVER.0), Meters::new(OVER.1)),
+        lever: G,
+    }
 }
 
 /// The backhoe loader.
@@ -103,6 +127,9 @@ pub struct Backhoe {
     moves: f64,
     broken: f64,
     torque: f64,
+    /// What is in the loader's bucket, kg, and the weigher watching its arms.
+    load: f64,
+    weigher: Weigher,
     reading: BackhoeReading,
 }
 
@@ -130,6 +157,8 @@ impl Backhoe {
             moves: 0.0,
             broken: 0.0,
             torque: 0.0,
+            load: 0.0,
+            weigher: Weigher::new(weigher()),
             reading: BackhoeReading { settled: true, ..BackhoeReading::default() },
         })
     }
@@ -203,6 +232,19 @@ impl Backhoe {
         c.join(Newtons::new(ARMS))
     }
 
+    /// Puts `kg` in the loader's bucket, and forgets what the weigher last made of it.
+    pub fn fill(&mut self, kg: f64) {
+        self.load = kg.max(0.0);
+        self.weigher.clear();
+    }
+
+    /// What the weigher makes of the bucket's load from a weighing each way, kg, once the arms have been through its
+    /// band rising and falling.
+    #[must_use]
+    pub fn weighed_both_ways(&self) -> Option<f64> {
+        self.weigher.both().map(kn_units::Kilograms::value)
+    }
+
     /// Lets `litres` out of the tank.
     pub fn drain(&mut self, litres: f64) {
         self.lost = (self.lost + 1e-3 * litres).clamp(0.0, 1e-3 * TANK.0);
@@ -236,6 +278,7 @@ impl Backhoe {
         for (r, push) in self.oil.rams.iter_mut().zip(pushes) {
             r.step(&mut self.oil.net, push, DT);
         }
+        self.weigh(dt);
         self.oil.net.commit();
         self.strike();
         if self.burst {
@@ -309,7 +352,7 @@ impl Backhoe {
         let holds = (EARTH.0 * stands).min(WEIGHTS.1);
         [
             (0.0, SCRUB.0 / (steers.speed.abs() + SCRUB.1)),
-            rests(lift, WEIGHTS.0, GROUND.0),
+            rests(lift, WEIGHTS.0 + G * self.load, GROUND.0),
             (HANGS * (0.5 - bucket.at / bucket.stroke), 3e3),
             (-holds, if stands > 0.0 { EARTH.1 } else { 2e3 }),
         ]
@@ -331,6 +374,14 @@ impl Backhoe {
         }
     }
 
+    /// Shows the weigher the lift's pressures and how its rod stands, its tap being on that cylinder.
+    fn weigh(&mut self, dt: Seconds) {
+        let [_, lift, _, _] = self.oil.rams;
+        let Some(c) = self.oil.net.get(lift.cylinder) else { return };
+        let (at, speed) = (Meters::new(lift.at), MetersPerSecond::new(lift.speed));
+        self.weigher.watch(c.pressures(), at, speed, dt);
+    }
+
     fn read(&mut self) {
         let net = &self.oil.net;
         let bar = |n: Node| 1e-5 * net.potential(n);
@@ -350,6 +401,7 @@ impl Backhoe {
         r.breaker = (line, rate, energy);
         r.coupling = net.get(self.oil.coupling).map_or((true, 0.0), |c| (c.joined(), c.takes().value()));
         r.slab = (self.slab.depth().value(), self.broken);
+        r.bucket = (self.load, self.weigher.weighed().map(|w| w.load.value()));
     }
 
     /// Runs `seconds` more.

@@ -53,6 +53,7 @@ mod pto_shaft;
 pub mod service;
 pub mod tank_air;
 mod water_jet;
+mod weigher;
 
 mod ups;
 mod wet_air;
@@ -84,6 +85,7 @@ pub use tank_air::{Outside, TankAir};
 pub use water_jet::{Thrown, WaterJet};
 
 pub use ups::{Ups, UpsReading, UpsSpec, UpsState};
+pub use weigher::{Weigher, WeigherSpec, Weighing};
 pub use wet_air::{Crossed, WetAir};
 
 #[cfg(test)]

@@ -1,0 +1,157 @@
+//! A loader's payload weigher: what is in the bucket, worked out from the lift cylinders' pressure as the arms rise
+//! through a band of their travel at a steady speed, the way weighing systems on loaders and handlers work.
+//!
+//! A weigher taps both ends of the lift cylinders and watches the rods. While the arms rise through the band it was
+//! set up for, it averages the force the oil makes on the rods. Take away what the empty arms and bucket take, and
+//! what is left is the load, through the arms' leverage. The pins and seals take their share both ways, so a weighing
+//! on the way up reads high and one on the way down reads low by about the same; averaging the two cancels it, which
+//! is why a careful weighing is made in both directions. Weighed off the band, or with the arms being snatched about,
+//! it has nothing to go on and says so.
+//!
+//! Set-up and the sizes of the band are a machine's own, so they are the spec's. What a weigher reads is only as good
+//! as the leverage it was given: the arms' geometry changes through the travel, and a real system fits a curve to it.
+//! This one takes one number for the band it weighs over, which is what a band is for.
+
+use kn_units::{Kilograms, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
+
+/// How much of the band a weighing has to cover to count: a real system weighs over the whole of it, and this leaves
+/// a little for the arms settling at either end (estimate).
+const COVERS: f64 = 0.8;
+
+/// How a machine's weigher is set up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WeigherSpec {
+    /// The lift cylinders' bore.
+    pub bore: Meters,
+    /// Their rod.
+    pub rod: Meters,
+    /// How many of them work the arms.
+    pub rams: f64,
+    /// What the empty arms and bucket take from the rods over the band, N: the weigher's calibration.
+    pub empty: Newtons,
+    /// What the pins, seals and hoses take over the band, N, the same size either way.
+    pub friction: Newtons,
+    /// The rod speeds it will weigh between, m/s.
+    pub band: (MetersPerSecond, MetersPerSecond),
+    /// The rod travel it weighs over, m: from where it starts gathering to where it finishes.
+    pub over: (Meters, Meters),
+    /// What a kilogram in the bucket takes from the rods over the band, N/kg: gravity through the arms' leverage.
+    pub lever: f64,
+}
+
+impl WeigherSpec {
+    /// The force the oil makes along the rods at `pressures`, cap end first, N.
+    #[must_use]
+    pub fn force(&self, pressures: [Pascals; 2]) -> Newtons {
+        let area = |d: Meters| core::f64::consts::PI * 0.25 * d.value() * d.value();
+        let cap = area(self.bore);
+        let ring = cap - area(self.rod);
+        Newtons::new(self.rams * (pressures[0].value() * cap - pressures[1].value() * ring))
+    }
+}
+
+/// What a weighing came to and which way the arms were moving.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Weighing {
+    /// What the weigher made of the load, kg.
+    pub load: Kilograms,
+    /// True when the arms were rising.
+    pub rising: bool,
+}
+
+/// A payload weigher watching one machine's arms.
+#[derive(Clone, Copy, Debug)]
+pub struct Weigher {
+    spec: WeigherSpec,
+    /// The force gathered so far, N·s, and over how long, s.
+    sum: f64,
+    span: f64,
+    /// Where the rods stood when the gathering started and where they stand now, m.
+    from: f64,
+    to: f64,
+    /// Which way the arms were going when the gathering started.
+    rising: bool,
+    /// The last weighing each way, kg, and the last of all.
+    up: Option<f64>,
+    down: Option<f64>,
+    last: Option<Weighing>,
+}
+
+impl Weigher {
+    /// A weigher set up as `spec` says, with nothing weighed yet.
+    #[must_use]
+    pub fn new(spec: WeigherSpec) -> Self {
+        Self { spec, sum: 0.0, span: 0.0, from: 0.0, to: 0.0, rising: true, up: None, down: None, last: None }
+    }
+
+    /// How it is set up.
+    #[must_use]
+    pub fn spec(&self) -> WeigherSpec {
+        self.spec
+    }
+
+    /// What it last made of the load, until the arms move again off the band.
+    #[must_use]
+    pub fn weighed(&self) -> Option<Weighing> {
+        self.last
+    }
+
+    /// The load from a weighing each way, kg, with what the pins and seals take cancelled between them. `None` until
+    /// the arms have been weighed rising and falling.
+    #[must_use]
+    pub fn both(&self) -> Option<Kilograms> {
+        let (up, down) = (self.up?, self.down?);
+        Some(Kilograms::new(0.5 * (up + down)))
+    }
+
+    /// Forgets every weighing, as a fresh load asks for.
+    pub fn clear(&mut self) {
+        self.sum = 0.0;
+        self.span = 0.0;
+        self.up = None;
+        self.down = None;
+        self.last = None;
+    }
+
+    /// Watches the arms for `dt`: the lift cylinders' `pressures`, cap end first, and where the rods stand and how
+    /// fast they go. A weighing finishes when the rods leave the band of travel they were gathered over.
+    pub fn watch(&mut self, pressures: [Pascals; 2], at: Meters, speed: MetersPerSecond, dt: Seconds) {
+        let (low, high) = (self.spec.band.0.value(), self.spec.band.1.value());
+        let steady = (low..=high).contains(&speed.value().abs());
+        let (from, to) = (self.spec.over.0.value(), self.spec.over.1.value());
+        let inside = (from..=to).contains(&at.value());
+        if steady && inside {
+            if self.span == 0.0 {
+                self.rising = speed.value() > 0.0;
+                self.from = at.value();
+            }
+            if self.rising == (speed.value() > 0.0) {
+                self.sum += self.spec.force(pressures).value() * dt.value();
+                self.span += dt.value();
+                self.to = at.value();
+                return;
+            }
+        }
+        self.finish();
+    }
+
+    /// Works out the load from what was gathered, if most of the band was covered steadily.
+    fn finish(&mut self) {
+        let band = self.spec.over.1.value() - self.spec.over.0.value();
+        if self.span > 0.0 && (self.to - self.from).abs() >= COVERS * band {
+            let pins = if self.rising { self.spec.friction.value() } else { -self.spec.friction.value() };
+            let load = (self.sum / self.span - self.spec.empty.value() - pins) / self.spec.lever;
+            if self.rising {
+                self.up = Some(load);
+            } else {
+                self.down = Some(load);
+            }
+            self.last = Some(Weighing { load: Kilograms::new(load), rising: self.rising });
+        }
+        self.sum = 0.0;
+        self.span = 0.0;
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -121,6 +121,13 @@ pub(super) fn backhoe_lines(b: &Backhoe) -> Vec<(String, Tone)> {
             format!("lift {word}: {}, {under:.0} bar{}", mm(lift), if shut { ", ITS BURST VALVE SHUT" } else { "" }),
             if shut { Tone::Bad } else { Tone::Plain },
         ),
+        (
+            match r.bucket {
+                (kg, Some(read)) => format!("bucket: {kg:.0} kg in it, weighed at {read:.0} kg"),
+                (kg, None) => format!("bucket: {kg:.0} kg in it, not weighed on this lift"),
+            },
+            Tone::Plain,
+        ),
         (format!("bucket {}; spool {:+.1}", mm(bucket), r.spools[1]), Tone::Plain),
         (
             format!("stabiliser {}, {stands:.0} bar, check {}", mm(leg), if check > 0.5 { "open" } else { "shut" }),

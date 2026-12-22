@@ -27086,3 +27086,48 @@ Trees that fall on lines were left at §699. `kn_couple_tree::Wire` is a wire be
 - **It parts** at the conductor's strength. Three wires under a 20 m pine part within 0.05 s of one another, each 1.83 to 1.89 m down where the stretch by hand gives 1.83.
 - **A stem that comes up from below**, or a tree that stands under a line, does not hang on it: the stem has to have been over the wire the step before.
 - **Left:** the fault on the grid when a tree touches a live wire, the poles' share of the pull, and a crown that catches where the stem misses.
+
+## 872. A loader's payload weigher (`kn_couple_machines::weigher`; `docs/catalogue/computers.md` `sensor_load`)
+
+**What.** `kn_couple_machines::Weigher` with its `WeigherSpec`: a payload weigher that works out what is in a machine's
+bucket from the lift cylinders' pressure as the arms rise through a band of their travel, the way the weighing systems
+on wheel loaders, backhoe loaders and telehandlers work. The backhoe loader on bench 4 has one, with a load that can be
+tipped into its bucket (key `K`) and read on its panel.
+
+**How.** The weigher taps both ends of the lift cylinders and watches the rods. While the rods are inside the band of
+travel it is set up for, moving one way at a speed inside its band, it averages the force the oil makes along them,
+`rams × (p_cap × A_cap − p_rod × A_ring)`. When the rods leave that band it finishes the weighing: take away what the
+empty arms and bucket take from the rods, take away what the pins and seals take, and divide by what a kilogram in the
+bucket takes from them. A weighing counts only if it covered at least 80 % of the band (`COVERS`), which is what rules
+out a lift that was started late, let go in the middle, or snatched across the band.
+
+**Why a band and not a reading.** A weigher reads the load only while the arms are moving steadily: standing still, the
+pins and the hoses hold whatever they like, and while the arms are being snatched about the oil is holding the load's
+acceleration as well as its weight. That is why a loader's weigher weighs on the move, at a set lever and engine speed,
+over a set part of the lift. The same is why the arms' leverage is one number here: a band narrow enough to weigh over
+is narrow enough for one number to stand for it, and a real system fits a curve over a wider one.
+
+**Why a weighing each way.** The pins, seals and hoses take their share in the direction the arms are moving, so a
+weighing on the way up reads high by it and one on the way down reads low by about the same. `Weigher::both` averages
+the two, which cancels it; a careful weighing on a real machine is made in both directions for that reason. A weigher
+that is told what its own pins take (`WeigherSpec::friction`) comes right the first time, at the speed it was told about.
+
+**On the backhoe.** Its weigher is set up for a lift on a full lever: 0.140 to 0.185 m/s (`WEIGHS`), over 0.25 to 0.55 m
+of the lift's 0.80 m travel (`OVER`), allowing 48 kN for the empty arms and bucket (`WEIGHTS.0`, the bench's own number)
+and 3e4 × 0.161 N for its pins at that speed (`PINS`, the lift's drag). One kilogram in the bucket is one kilogram on
+the rod on this bench, where the arms work along the rod's line, so its leverage is gravity.
+
+**Checks.** `crates/kn-couple-machines/src/weigher/tests.rs`: a steady lift of 1,500 kg on a ten-tonne loader reads
+within 30 kg with the pump's ripple on the pressure; a weigher with no allowance for its pins reads over 1,700 kg going
+up and under 1,300 kg coming down, and the pair averages within 15 kg; a creeping lift, a snatched lift and half a pass
+are each weighed as nothing. `crates/kn-stress/src/machines/backhoe/tests.rs`: the backhoe weighs an empty bucket, 600 kg
+and 2,000 kg each within 10 kg, and weighs nothing until the arms have been through the band; lifted at nine tenths of
+the lever, where the arms rise at about 0.118 m/s, it says nothing until the lever is taken all the way.
+
+**Sources.** No public standard gives a loader weigher's accuracy or its method; OIML R 51 and the trade's own
+literature describe weighing on the move at a set speed, and the hysteresis between lifting and lowering is the plain
+result of friction in the pins and seals. The sizes above are this bench's own, marked as estimates where they are not
+the machine's own numbers.
+
+**Left out.** No calibration run that learns `empty` for itself, no curve of the arms' leverage over the whole travel,
+no allowance for the machine standing on a slope or for the bucket's own tilt, and no legal-for-trade weighing.
