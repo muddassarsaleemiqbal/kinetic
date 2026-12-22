@@ -6,15 +6,17 @@
 //!
 //! A hull under way along its keel has §4.2's resistance there instead, the ITTC line with Holtrop & Mennen's form
 //! factor, wave making and transom drag from its own particulars afloat, `R(|u|)` as the damping `R/|u|` along the keel through the
-//! centre of buoyancy, its friction by the area it has wet and its waves by the volume it displaces; the waves lift its bow besides. That holds while
+//! centre of buoyancy, its friction by the area it has wet and its waves by the volume it displaces; the waves lift its bow besides. In
+//! shallow water it is held back more and drawn down onto the bed ([`kn_hydro::squat`]). That holds while
 //! its keel lies nearer level than upright and some of it is dry; a hull gone under, or on end, is dragged as any other body is.
 
 use kn_hydro::drag::{ACROSS, WHOLE};
 use kn_hydro::resist::{form_factor, transom, viscous, wave_making};
-use kn_hydro::{Bottom, Drag, Hull, HydroMesh, Water, Wetted, drag, resist};
+use kn_hydro::squat::deep_speed;
+use kn_hydro::{Bottom, Drag, Hull, HydroMesh, Squat, Water, Wetted, drag, resist};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDamping, BodyId, World};
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, PascalSeconds};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, PascalSeconds, SquareMeters};
 
 use super::HullBody;
 use super::planing::{Motion, Plane, plane};
@@ -37,13 +39,15 @@ pub struct Dragged {
     pub hull: Option<Hull>,
     /// Its planing bottom and how deep its transom floats at rest, for a hull made to rise on it.
     pub bottom: Option<(Bottom, Meters)>,
+    /// How shallow water draws it down, for a hull.
+    pub squat: Squat,
 }
 
 impl HullBody {
     /// Dragged by water of `viscosity` whichever way it moves, as any closed shell is: a crate, a car, a wreck.
     #[must_use]
     pub fn dragged(self, viscosity: PascalSeconds) -> Self {
-        Self { dragged: Some(Dragged { viscosity, hull: None, bottom: None }), ..self }
+        Self { dragged: Some(Dragged { viscosity, hull: None, bottom: None, squat: Squat::default() }), ..self }
     }
 
     /// Dragged by water of `viscosity` as a hull: its resistance along its keel (the body's x axis) from the
@@ -54,7 +58,8 @@ impl HullBody {
         let level = kn_hydro::waterline(&self.shell, self.floating);
         let hull = resist::measure(&self.shell, (DVec3::ZERO, DQuat::IDENTITY), &|_| level, DVec3::X);
         let hull = hull.filter(|h| h.prismatic < FULLEST);
-        Self { dragged: Some(Dragged { viscosity, hull, bottom: None }), ..self }
+        let squat = Squat::of(&self.shell, level);
+        Self { dragged: Some(Dragged { viscosity, hull, bottom: None, squat }), ..self }
     }
 
     /// [`HullBody::keeled`] for a hull that rises onto the plane, on the bottom its own shell has ([`Bottom::of`]).
@@ -92,7 +97,7 @@ impl Dragged {
         (shell, placed, wetted): (&HydroMesh, (DVec3, DQuat), &Wetted),
         (density, gravity): (KilogramsPerCubicMeter, MetersPerSecondSquared),
         surface: &impl Fn(DVec3) -> Meters,
-        (speed, past, turn, plane): (DVec3, DVec3, DVec3, &Plane),
+        (speed, past, turn, (plane, depth)): (DVec3, DVec3, DVec3, (&Plane, Meters)),
     ) -> (DVec3, DVec3) {
         let water = Water { density, viscosity: self.viscosity, gravity };
         let (position, rotation) = placed;
@@ -101,35 +106,40 @@ impl Dragged {
         // On the plane, what its bottom feels in heave and pitch is its lift's.
         let free = if hull.is_some() { ACROSS - DVec3::Y * plane.share } else { WHOLE };
         let mut sum = drag(shell, placed, surface, (past, turn), (&water, free));
-        let mut climb = 0.0;
+        let (mut climb, mut drawn) = (0.0, 0.0);
         if let Some(hull) = hull
             && past.x != 0.0
         {
-            let v = MetersPerSecond::new(past.x.abs());
+            // In shallow water it is held back as it would be faster in deep.
+            let midship = SquareMeters::new(hull.volume.value() / (hull.prismatic * hull.length.value()));
+            let v = deep_speed(&water, depth, midship, MetersPerSecond::new(past.x));
             let rubs = viscous(&hull, &water, v, form_factor(&hull), 0.0).value();
             let afloat = 1.0 - plane.share;
             // On the plane only what it displaces beyond its bottom's wedge makes waves of its own.
             let making = afloat * wetted.volume.value() / hull.volume.value() + plane.share * plane.beyond;
             let waves = wave_making(&hull, &water, v).value() * making;
             let rest = transom(&hull, &water, v).value() + rubs * wetted.area.value() / hull.wetted.value();
-            sum.add((waves + rest * afloat) / v.value(), DVec3::X, rotation.inverse() * (wetted.centre - position));
+            let over = past.x.abs();
+            sum.add((waves + rest * afloat) / over, DVec3::X, rotation.inverse() * (wetted.centre - position));
             // The waves' push is its own pressure, square to the slope of the wave it climbs: it goes through the
             // longitudinal metacentre, `C_WP² B L³ / 12 ∇` over its buoyancy, and lifts its bow.
             let [length, beam] = [hull.length.value(), hull.beam.value()];
             let above =
                 hull.waterplane * hull.waterplane * beam * length * length * length / (12.0 * hull.volume.value());
-            climb = waves * above * past.x.signum();
+            let [lift, trim] = self.squat.load(&water, depth, MetersPerSecond::new(past.x));
+            climb = waves * above * past.x.signum() + trim * making;
+            drawn = lift * making;
         }
         sum.add(plane.drag * plane.share, DVec3::X, plane.at);
         sum.angular.x_axis.x += plane.roll * plane.share;
         let Drag { linear, coupling, angular } = sum;
         if world.set_body_drag(body, BodyDamping { linear, coupling, angular }) {
             let (force, moment) = sum.hold(speed - past, DVec3::ZERO);
-            (force, moment + DVec3::Z * climb)
+            (force + DVec3::Y * drawn, moment + DVec3::Z * climb)
         } else {
             // Not taken: pushed at the motion it starts the step with.
             let (force, moment) = sum.hold(past, turn);
-            (-force, DVec3::Z * climb - moment)
+            (DVec3::Y * drawn - force, DVec3::Z * climb - moment)
         }
     }
 }

@@ -10,7 +10,8 @@
 //!   is pushed over and its blades knock its mast off (`Enter`), and short of a post its blades break on (`Enter`), its
 //!   blades drawn at their flap over the swashplate the pilot tilts.
 //! - **Bench 3, the towing tank** (`3`): a barge's tilt test (`Enter` moves the weight), a hull on the tow line
-//!   (`Enter` the next speed), a planing boat (`Enter` head waves) and a boat rocked by another's wake (`Enter` again).
+//!   (`Enter` the next speed), a planing boat (`Enter` head waves) and a boat rocked by another's wake (`Enter` again), and a beach the sea breaks on with crates adrift in
+//!   its surf (`Enter` drops the tide and brings it back).
 //! - **Bench 4, propulsion and damage** (`4`): a screw and the rudder in its wash (`Enter` clean, cavitating, drawing
 //!   air, in still water, stopping a ship, held still), a boat on a waterjet (`Enter` its bucket), and two barges holed alike.
 //! - **Bench 5, the ford** (`5`): a 4×4 with its stock intake and one with a snorkel, driven into a river.

@@ -24727,3 +24727,53 @@ rim bent by it.
 **Tests.** Slid at 6 kN, a tyre rides up a 5 cm kerb and stops against a 15 cm one with 20 mm in its side. A pickup slid
 sideways on paving at 7 m/s leans 10.6° and stays up. Against a 15 cm kerb a stiff block of its size would need 5.70 m/s to
 turn over its tyres' edge, by hand; the pickup leans 27° and comes back at 0.8 of that, and rolls over at it and at 1.2.
+## 600. The sea on a shore, squat, and seas that ran against their wind (plan 1.20, 1.23, `air-water-hydro.md` §1.2, §4.2) (2026-12-22)
+
+**Context.** The ocean had one depth everywhere, so waves ran up a beach unchanged, and a hull went as well over a sandbank as in
+the deep. Putting crates in the surf to test it showed an old fault besides: they were carried out to sea.
+
+**Decision.**
+- *The wind's side of the sea.* A bin's `h₀(k) e^(iωt)` runs along `−k̂`, but its share of the directional spread was read for `+k̂`, so
+  every sea ran against its heading. The spread is read for the way the wave runs. Heights, periods and Parseval's sum were right all
+  along, which is why no case saw it; a test now measures the flow under the crests.
+- *Shoaling is read, not solved.* Each band is taken as one wave of its energy frequency and its fields are scaled at the point
+  asked for: a query costs two dispersion roots. A wave solver over the coast (SWAN's kind) would bend the crests round headlands
+  and is worth it only with a coast to run it on.
+- *The set-up's slope pushes nothing that floats.* The breaking waves hold it up; a hull's water is read with the depth at its middle.
+  Read point by point, the slope carried crates back out of the surf faster than the rollers brought them in.
+- *Squat from the hull's own sections*, not Barrass's or ICORELS's curves for merchant ships: the same integral gives the bow-down
+  trim of a full bow, and works for a barge or a launch. By hand it gives a parabolic ship 1.43, against 1.2 to 1.4 computed for
+  real ships by the same theory (Ha and Gourlay, Curtin University, 2017).
+
+**Effect.** `OceanFrame::{over, normal_over, setup, height, means, breaking}`, `Mean`, `WaterSample::broken`; `kn_hydro::Squat`,
+`squat::deep_speed`, `Swell::depth`. A 10 t hull that clears a bank by 0.1 m at 1 m/s grounds on it at 2 m/s. The lab's bench 3 has a
+beach in a blow. Every scene on a sea has new waves, so new hashes.
+
+**Left.** Waves that turn to the shore and crowd together; undertow; a channel's banks, which draw a ship down and sideways more than
+open shallows; the critical speed's own solitary waves. Lackenby's formula is used from memory of ISO 15016's text, its source not
+reached.
+
+## 601. Open water soaks the ground (`air-water.md` §3.1, `air-water-hydro.md` §2.2, `terrain.md` §3.6, audit W11) (2026-12-22)
+
+**Context.** The designs have the sea, lakes and rivers saturate the ground they cover, take its buoyant weight and cave flooded cuts.
+Only the weather's water table could wet the ground; under a metre of sea a beach was as firm as above it, and a wheel there was dry.
+
+**Decision.**
+- *The still water, once a second.* `kn_couple_terrain::soak` lays the tide, the set-up, lakes and rivers over every made patch.
+  Waves of a few seconds neither fill nor drain a bank, so they are left out; run-up on a beach face is not modelled.
+- *The depth is the terrain's own array*, in millimetres, not the puddle's: a puddle is moved by run-off and dried by the sun, and
+  neither may touch a sea. It is saved with the whole state, as the road film is, and left out of a region's delta.
+- *Strength from the rows we cite.* Clay and loam lose what Wong's Table 2.3 shows between two moistures of one soil; sand and
+  gravel lose the cohesion that damp gave them. The loam's friction, which rises there from 29° to 38°, is kept as it was: that is
+  two tests' scatter. Silt and peat keep theirs until rows are found.
+- *Only covered ground bears by its wet strength.* Rain-soaked ground keeps the shear it had for wheels: how traction falls with
+  moisture in between is issue #109. Caving uses the wet strength wherever a face is saturated, from rain too.
+- *A drained face is weaker than a full one.* Water in a trench carries the wall by `γ'` over the share it stands to, a straight
+  blend between Culmann's two heights rather than a wedge in two layers.
+
+**Effect.** `Terrain::flood`, `World::{flood, flooded}`, `Water::still`, `kn_terrain_soil::{saturated_density, buoyant_density,
+saturated_strength}`. A sole on a sand flat bears 84 kPa at low tide and 22 at high. A canal 1.6 m deep in loam stands dry, stands
+full and caves when it is emptied. Ground soaked by rain caves sooner, so scenes with cuts in the rain may have new hashes.
+
+**Left.** Seepage, so a pit beside a river stays dry; the run-off does not know the sea and runs over it as over land; no scene has a
+shore with diggers on it yet.

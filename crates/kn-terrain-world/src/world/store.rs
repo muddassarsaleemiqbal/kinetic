@@ -2,7 +2,7 @@
 
 use kn_terrain_soil::{Ledger, SoilKind};
 
-use crate::coord::{BlockKey, CellPos, PatchKey};
+use crate::coord::{BlockKey, CellPos, PATCH_CELLS, PatchKey};
 use crate::directory::Directory;
 use crate::loose::LooseBlock;
 use crate::macro_tile::MacroMap;
@@ -119,6 +119,43 @@ impl World {
             .get(PatchKey::of(cell))
             .and_then(|p| p.moisture_frost(cell))
             .map_or_else(|| self.ground.base_moisture(cell), |(m, _)| m)
+    }
+
+    /// How deep open water stands over `cell`, m.
+    #[must_use]
+    pub fn flooded(&self, cell: CellPos) -> f64 {
+        self.patches.get(PatchKey::of(cell)).map_or(0.0, |p| f64::from(p.flood_mm(cell)) * 1e-3)
+    }
+
+    /// Lays open water `mm` deep on each cell of the made patch `key`, row by row, none over all of it for an empty
+    /// `depths`: what it covers fills with water, and the faces about whatever it has newly covered or left, or whose
+    /// depth it has changed by a tenth of a metre, are checked for caving.
+    pub fn flood(&mut self, key: PatchKey, depths: Vec<u16>) {
+        let Some(patch) = self.patches.get_mut(key) else { return };
+        let depths = if depths.iter().all(|&mm| mm == 0) { Vec::new() } else { depths };
+        if patch.flood_mm.is_empty() && depths.is_empty() {
+            return;
+        }
+        let o = key.origin();
+        let mut moved = Vec::new();
+        for z in 0..PATCH_CELLS {
+            for x in 0..PATCH_CELLS {
+                let cell = CellPos::new(o.x + x, o.z + z);
+                let (was, now) = (patch.flood_mm(cell), depths.get(cell.in_patch()).copied().unwrap_or(0));
+                if now > 0
+                    && let Some((_, frost)) = patch.moisture_frost(cell)
+                {
+                    patch.set_moisture_frost(cell, u8::MAX, frost);
+                }
+                if (was == 0) != (now == 0) || was / 100 != now / 100 {
+                    moved.push(cell);
+                }
+            }
+        }
+        patch.flood_mm = depths;
+        for cell in moved {
+            self.shaken(cell);
+        }
     }
 
     /// Every made patch, in key order.

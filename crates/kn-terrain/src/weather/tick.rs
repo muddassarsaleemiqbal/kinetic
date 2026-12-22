@@ -128,7 +128,12 @@ pub(crate) fn weather_over(world: &mut World, weather: &Weather, dt: Seconds, ke
                 continue;
             };
             let soak = if moisture == SATURATED { 0 } else { soak };
-            let standing = water.saturating_add(rain).saturating_sub(soak).saturating_sub(evaporation);
+            // Under a sea or a lake rain and drying are that water's.
+            let standing = if patch.flood_mm(cell) > 0 {
+                water
+            } else {
+                water.saturating_add(rain).saturating_sub(soak).saturating_sub(evaporation)
+            };
             patch.set_moisture_frost(cell, moisture, frost);
             patch.set_puddle_nm(cell, standing);
         }

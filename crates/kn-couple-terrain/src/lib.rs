@@ -10,7 +10,8 @@
 //! a hand shovel goes in along its own face, is levered up and lifted with what it cut ([`Shovel`]);
 //! its teeth or edge wear on the way and pull harder blunt ([`Teeth`]);
 //! and sheet piles, trench boxes and walls hold faces up and carry the soil's push ([`Shoring`]);
-//! and the rain standing on the ground runs over it, cuts it and lets its soil down again ([`Drainage`]).
+//! and the rain standing on the ground runs over it, cuts it and lets its soil down again ([`Drainage`]);
+//! and a sea, a lake or a river soaks the ground it stands on, which then bears less and caves sooner ([`soak`]).
 
 mod blade;
 mod boulders;
@@ -24,6 +25,7 @@ mod scoop;
 mod shoe;
 mod shore;
 mod shovel;
+mod soak;
 mod take;
 mod teeth;
 mod tine;
@@ -39,6 +41,7 @@ pub use rest::Rest;
 pub use shoe::Shoe;
 pub use shore::{Plate, Shoring};
 pub use shovel::{Hold, Shovel, ShovelBlade};
+pub use soak::soak;
 pub use take::{Taken, take};
 pub use teeth::{Teeth, Tooth, grit};
 pub use tine::{Throw, Tine};

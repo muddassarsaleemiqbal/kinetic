@@ -1,7 +1,8 @@
 //! The whole terrain state: every region's delta, the regions put away, and what is in motion (the awake blocks, the faces to check, the
 //! parcels in the air), so a restored world goes on exactly as the saved one would have. A region's delta leaves out the
-//! weather's film on its hard ground, which the weather lays again each second; the whole state keeps it, or a world
-//! restored in the rain would have dry roads until that second came round.
+//! weather's film on its hard ground and the open water over it, which are laid again each second; the whole state keeps them,
+//! or a world restored in the rain would have dry roads until that second came round, and one restored under a sea would check
+//! every face as if the water had just come in.
 
 use kn_terrain_soil::Ledger;
 
@@ -9,7 +10,8 @@ use crate::bake::BakedLayer;
 use crate::coord::{BlockKey, PatchKey};
 use crate::macro_tile::MacroMap;
 use crate::parcel::Parcel;
-use crate::patch::RoadFilm;
+use crate::patch::{PATCH_AREA, RoadFilm};
+use crate::save::rle::{decode, encode};
 use crate::save::{RegionKey, SaveError};
 use crate::stow::Stowed;
 use crate::world::World;
@@ -26,6 +28,8 @@ struct Saved {
     baked: BakedLayer,
     stowed: Vec<(RegionKey, Stowed)>,
     films: Vec<(PatchKey, RoadFilm)>,
+    /// The open water over each patch, millimetres, as runs.
+    floods: Vec<(PatchKey, Vec<(u16, u16)>)>,
 }
 
 impl World {
@@ -40,6 +44,8 @@ impl World {
         }
         let film = |key: PatchKey| Some((key, self.patch(key)?.road()));
         let films = self.patch_keys().into_iter().filter_map(film).filter(|(_, f)| *f != RoadFilm::default()).collect();
+        let under = self.patches.iter().filter(|(_, p)| !p.flood_mm.is_empty());
+        let floods = under.map(|(k, p)| (k, encode(&p.flood_mm))).collect();
         let saved = Saved {
             regions,
             active: self.active.clone(),
@@ -50,6 +56,7 @@ impl World {
             baked: self.baked.clone(),
             stowed: self.stowed.iter().map(|(k, s)| (k, s.clone())).collect(),
             films,
+            floods,
         };
         kn_save::to_bytes(&saved).map_err(SaveError::Form)
     }
@@ -76,6 +83,11 @@ impl World {
         for (k, film) in saved.films {
             if let Some(patch) = world.patch_mut(k) {
                 patch.set_road(film);
+            }
+        }
+        for (k, runs) in &saved.floods {
+            if let Some(patch) = world.patches.get_mut(*k) {
+                patch.flood_mm = decode(runs, PATCH_AREA).ok_or(SaveError::Patch)?;
             }
         }
         Ok(world)

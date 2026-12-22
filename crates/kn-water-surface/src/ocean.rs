@@ -11,13 +11,16 @@
 //! The two bands of §1.2 split the wavenumbers at `π/4 rad/m` (8 m waves): the swell patch keeps those below, the chop
 //! patch those above, so no wave is counted twice. The Nyquist row and column are left empty. In water `h` deep the
 //! sea's significant height `4 √m₀` is held to McCowan's breaking limit `0.78 h` (McCowan, "On the highest wave of
-//! permanent type", Phil. Mag. 38, 1894) by scaling every amplitude alike.
+//! permanent type", Phil. Mag. 38, 1894) by scaling every amplitude alike. Over a bed that shelves from there the waves
+//! shoal, break and pile up the water point by point ([`OceanFrame::over`]).
 
 mod band;
 mod frame;
+mod shoal;
 
 pub use band::{Band, Frame, Wave};
 pub use frame::{OceanFrame, Surface};
+pub use shoal::Mean;
 
 use kn_math::Complex;
 use kn_units::{Meters, Seconds};
@@ -68,7 +71,8 @@ impl Ocean {
     /// Both bands' surface fields at `t`.
     #[must_use]
     pub fn frame(&self, t: Seconds) -> OceanFrame {
-        OceanFrame { bands: self.bands.each_ref().map(|b| b.frame(t)) }
+        let means = self.bands.each_ref().map(Band::mean);
+        OceanFrame { bands: self.bands.each_ref().map(|b| b.frame(t)), means, breaking: shoal::breaking_depth(&means) }
     }
 
     /// Each band's surface grid at `t`.

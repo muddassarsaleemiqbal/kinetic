@@ -2,8 +2,8 @@
 
 use bevy::prelude::Color;
 use kn_stress::air_water::{
-    Balance, Ford, HURRY, Helipad, Inclining, JetBoat, Lane, Phase, Rigged, Runabout, Running, ScrewStand, Tow, Tunnel,
-    Twins, Wakes,
+    Balance, Beach, Ford, HURRY, Helipad, Inclining, JetBoat, Lane, Phase, Rigged, Runabout, Running, ScrewStand, Tow,
+    Tunnel, Twins, Wakes,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
@@ -21,6 +21,7 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Tow(rig) => tow(rig),
         Rig::Plane(rig) => plane(rig),
         Rig::Wakes(rig) => wakes(rig),
+        Rig::Beach(rig) => beach(rig),
         Rig::Screw(rig) => screw(rig),
         Rig::Jet(rig) => jet(rig),
         Rig::Barges(rig) => barges(rig),
@@ -145,6 +146,22 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
         lines.push(judged(format!("sideways pull on the hub {pull:.0} N"), pull < 250.0));
     }
     (title, lines)
+}
+
+/// Bench 3's beach.
+fn beach(rig: &Beach) -> (String, Vec<Line>) {
+    let title = "Bench 3, a 1 in 20 beach in a 12 m/s wind (Enter: the tide out, and in)".to_owned();
+    let surf = rig.surf();
+    let [open, most] = surf.height;
+    let out = surf.crates.map(|x| format!("{x:.0}")).join(", ");
+    (
+        title,
+        vec![
+            plain(format!("waves {open:.2} m offshore, {most:.2} m at most on the beach")),
+            plain(format!("break where it is {:.2} m deep, pile the water {:.2} m up", surf.breaking, surf.setup)),
+            plain(format!("crates {out} m past the waterline")),
+        ],
+    )
 }
 
 /// Bench 3's tilt test.

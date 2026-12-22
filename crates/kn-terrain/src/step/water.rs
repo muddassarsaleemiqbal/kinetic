@@ -3,13 +3,25 @@
 
 use kn_terrain_soil::{SoilKind, TICK, ticks_in};
 use kn_terrain_world::{CELL, CellPos, PATCH_CELLS, PatchKey};
-use kn_units::{Kilograms, KilogramsPerSquareMeter, MetersPerSecond, Seconds};
+use kn_units::{Kilograms, KilogramsPerSquareMeter, Meters, MetersPerSecond, Seconds};
 
 use super::run::Terrain;
 use crate::weather::{nanometres, surface_kind};
 
 /// How much bank running water may turn up in one go, in 40 µm units: 1 mm.
 const TURNED: i64 = 25;
+
+/// A depth in metres in whole millimetres, up to 65.5 m; none for a height above the water.
+fn millimetres(depth: f64) -> u16 {
+    let (mut out, mut left) = (0u16, (depth * 1e3).clamp(0.0, f64::from(u16::MAX)).floor());
+    for bit in (0..16).rev() {
+        let w = f64::from(1u16 << bit);
+        if left >= w {
+            (out, left) = (out | 1 << bit, left - w);
+        }
+    }
+    out
+}
 
 impl Terrain {
     /// Makes the fine patch `key`, where it is not: water stands only on made ground, and rain falls only there.
@@ -50,6 +62,26 @@ impl Terrain {
     #[must_use]
     pub const fn thawed(&self) -> u64 {
         self.thawed
+    }
+
+    /// Lays open water, whose still surface stands at `level(x, z, ground)` where there is any, over every made patch: once a second,
+    /// as the weather ticks. What it covers is soaked through, bears by its buoyant weight and caves from under its faces.
+    pub fn flood(&mut self, level: impl Fn(Meters, Meters, Meters) -> Option<Meters>) {
+        for key in self.world.patch_keys() {
+            let o = key.origin();
+            let mut depths = Vec::with_capacity(1024);
+            for z in 0..PATCH_CELLS {
+                for x in 0..PATCH_CELLS {
+                    let cell = CellPos::new(o.x + x, o.z + z);
+                    let at = |i: i64| Meters::new((f64::from(i32::try_from(i).unwrap_or(0)) + 0.5) * CELL.value());
+                    let ground = self.world.surface(cell);
+                    let level = level(at(cell.x), at(cell.z), Meters::new(ground));
+                    let deep = level.map_or(0.0, |l| l.value() - ground);
+                    depths.push(millimetres(deep));
+                }
+            }
+            self.world.flood(key, depths);
+        }
     }
 
     /// The soil on top of `cell` and how many ticks of it [`Self::wash`] can take at once; `None` on bedrock and on frozen

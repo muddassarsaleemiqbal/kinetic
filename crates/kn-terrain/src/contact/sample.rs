@@ -6,7 +6,9 @@ use kn_terrain_contact::{
     BearingLocal, BekkerLocal, MAX_SAMPLES, PatchQuery, PatchSample, ShearLocal, SurfaceClass, SurfaceTexture,
     slip_sinkage_k,
 };
-use kn_terrain_soil::{Footing, MAT_DEPTH, SoilKind, TORN_MAT, capacity, packed_strength, wetted};
+use kn_terrain_soil::{
+    Footing, MAT_DEPTH, SoilKind, TORN_MAT, buoyant_density, capacity, packed_strength, saturated_strength, wetted,
+};
 use kn_terrain_world::{CELL, CellPos, FinePatch, GRAVITY, PatchKey, UNIT, World};
 use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
 
@@ -56,7 +58,18 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let law = wetted(kind, saturation);
     let preconsolidation = Pascals::new(pressed / n);
     let width = q.width.min(q.length);
-    let unit_weight = PascalsPerMeter::new(soil.bank_density.value() * GRAVITY);
+    // Under open water the ground bears by what is left of its weight, soaked through.
+    let flood = world.flooded(middle);
+    let density = if flood > 0.0 { buoyant_density(kind) } else { soil.bank_density };
+    let (cohesion, friction) = if flood > 0.0 {
+        // The water takes the same from ground packed denser, or from a torn bog, as from its bank.
+        let (soaked, turned) = saturated_strength(kind);
+        let kept = soaked.value() / soil.cohesion.value().max(1.0);
+        (cohesion * kept, friction + (turned - soil.friction))
+    } else {
+        (cohesion, friction)
+    };
+    let unit_weight = PascalsPerMeter::new(density.value() * GRAVITY);
     let footing = Footing::new(q.width, q.length);
     let clearance = soil_units(world, middle);
     let water = patch.and_then(|p| p.puddle_nm(middle)).map_or(0.0, |nm| f64::from(nm) * 1e-9);
@@ -80,7 +93,7 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
         side_rut_left: left,
         side_rut_right: right_wall,
         bedrock_clearance: Meters::new(units_m(clearance.max(0))),
-        water_depth: Meters::new(water + road_water),
+        water_depth: Meters::new(water + road_water + flood),
         snow_depth: Meters::new(snow),
         surface_temp,
         deck_velocity: [MetersPerSecond::new(0.0); 3],

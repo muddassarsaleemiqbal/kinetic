@@ -132,3 +132,22 @@ fn hydw_12_the_sea_is_the_same_on_any_thread() {
     });
     assert!(ten.iter().all(|h| *h == one), "{ten:x?} against {one:x}");
 }
+
+/// A sea runs the way its state heads: under a crest the water moves with the waves (Airy), so over the grid the height
+/// times the flow along the heading averages `ω a² / 2` a wave, near `ω_e m₀` for the band's
+/// mean wave, and across the heading little.
+#[test]
+fn a_sea_runs_the_way_it_heads() {
+    for heading in [0.0, 2.2] {
+        let sea = crate::SeaState { heading: kn_units::Radians::new(heading), spreading: 10.0, ..hydw_02_sea() };
+        let ocean = Ocean::new(9, &sea, None);
+        let frame = ocean.frame(Seconds::new(50.0));
+        let (band, mean) = (&frame.bands[0], frame.means[0]);
+        let along = |u: &[f64]| band.height.iter().zip(u).map(|(h, u)| h * u).sum::<f64>() / 4096.0;
+        let [x, z] = [along(&band.flow[0]), along(&band.flow[1])];
+        let (sin, cos) = kn_math::det::sin_cos(heading);
+        let whole = mean.omega * mean.variance;
+        let [ahead, aside] = [(x * cos + z * sin) / whole, (z * cos - x * sin) / whole];
+        assert!((0.6..1.4).contains(&ahead) && aside.abs() < 0.3, "{heading}: {ahead} {aside}");
+    }
+}

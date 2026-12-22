@@ -5,12 +5,12 @@
 use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_stress::air_water::{
-    AirWaterKind, FORD, Ford, Helipad, Inclining, JetBoat, Lane, Model, Runabout, Scene, ScrewStand, Sweep, Tow,
+    AirWaterKind, Beach, FORD, Ford, Helipad, Inclining, JetBoat, Lane, Model, Runabout, Scene, ScrewStand, Sweep, Tow,
     Tunnel, Twins, Wakes, riverbed,
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [5, 6, 4, 3, 1, 6];
+pub(crate) const STATIONS: [u8; 6] = [5, 6, 5, 3, 1, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -24,6 +24,8 @@ pub(crate) enum Rig {
     Tow(Box<Tow>),
     /// Bench 3, the planing boat.
     Plane(Box<Runabout>),
+    /// Bench 3, a beach in a blow.
+    Beach(Box<Beach>),
     /// Bench 3, the passing boat's wake.
     Wakes(Box<Wakes>),
     /// Bench 4, the screw and the rudder in its wash.
@@ -63,7 +65,8 @@ impl Rig {
             (3, 0) => Self::Tilt(Box::default()),
             (3, 1) => Self::Tow(Box::default()),
             (3, 2) => Self::Plane(Box::default()),
-            (3, _) => Self::Wakes(Box::default()),
+            (3, 3) => Self::Wakes(Box::default()),
+            (3, _) => Self::Beach(Box::default()),
             (4, 0) => Self::Screw(Box::default()),
             (4, 1) => Self::Jet(Box::default()),
             (4, _) => Self::Barges(Box::default()),
@@ -81,6 +84,7 @@ impl Rig {
             Self::Tow(rig) => rig.act(),
             Self::Plane(rig) => rig.act(),
             Self::Wakes(rig) => rig.act(),
+            Self::Beach(rig) => rig.act(),
             Self::Screw(rig) => rig.act(),
             Self::Jet(rig) => rig.act(),
             Self::Barges(rig) => rig.vent(),
@@ -102,6 +106,7 @@ impl Rig {
             Self::Tow(rig) => rig.frame(),
             Self::Plane(rig) => rig.frame(),
             Self::Wakes(rig) => rig.frame(),
+            Self::Beach(rig) => rig.frame(),
             Self::Screw(rig) => rig.frame(),
             Self::Jet(rig) => rig.frame(),
             Self::Barges(rig) => rig.frame(),
@@ -117,6 +122,7 @@ impl Rig {
             Self::Tunnel(rig) => Some(rig.world()),
             Self::Helipad(rig) => rig.world(),
             Self::Wakes(rig) => Some(rig.world()),
+            Self::Beach(rig) => Some(rig.world()),
             Self::Jet(rig) => Some(rig.world()),
             Self::Ford(rig) => Some(rig.world()),
             Self::Scene(rig) => Some(rig.world()),
@@ -162,6 +168,7 @@ impl Rig {
         match self {
             Self::Plane(rig) => Some(rig.surface(x)),
             Self::Wakes(rig) => Some(rig.rise(x, z)),
+            Self::Beach(rig) => Some(rig.water(x, z)),
             Self::Tilt(_) | Self::Tow(_) | Self::Screw(_) | Self::Jet(_) | Self::Barges(_) => Some(0.0),
             Self::Ford(_) => {
                 let under = riverbed(DVec3::new(x, 0.0, z));
@@ -199,6 +206,7 @@ impl Rig {
             Self::Tow(_) => (at, 30.0),
             Self::Plane(_) => (at, 13.0),
             Self::Wakes(_) => (DVec3::new(0.0, 0.0, 6.0), 34.0),
+            Self::Beach(_) => (DVec3::new(-16.0, 0.0, 0.0), 40.0),
             Self::Screw(_) => (DVec3::new(-0.2, -0.8, 0.0), 4.0),
             Self::Jet(_) => (at, 18.0),
             Self::Barges(_) => (DVec3::ZERO, 22.0),

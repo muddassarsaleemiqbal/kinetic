@@ -12,6 +12,7 @@
 //! - [`resist`]: a displacement hull's calm-water resistance from its particulars: ITTC 1957 friction and Holtrop &
 //!   Mennen's form factor and wave-making hump.
 //! - [`slam`]: Wagner's slamming pressure on each panel as it strikes the water.
+//! - [`squat`]: how shallow water draws a hull down and holds it back.
 //! - [`strip`]: the hull's infinite-frequency added mass by strip theory, from Lewis forms fitted to its own sections.
 //! - [`wake`]: a moving hull's Kelvin wake as a ring buffer of wave packets, felt by every other hull.
 //! - [`waterjet`]: a waterjet's momentum thrust, and its pump's flow, torque and cavitation.
@@ -29,6 +30,7 @@ pub mod propeller;
 pub mod radiation;
 pub mod resist;
 pub mod slam;
+pub mod squat;
 pub mod strip;
 pub mod wake;
 pub mod waterjet;
@@ -41,6 +43,7 @@ pub use propeller::{BSeries, Immersion, Loads};
 pub use radiation::{Kernel, Memory, Radiation, radiation};
 pub use resist::{Hull, Water};
 pub use slam::{Impact, Slamming};
+pub use squat::Squat;
 pub use strip::{AddedMass, End, added_mass, ends, waterline};
 pub use wake::{Wake, WakeSample};
 pub use wet::{Wetted, wet};

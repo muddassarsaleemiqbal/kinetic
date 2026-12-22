@@ -234,7 +234,7 @@ impl HullBody {
                 placed,
                 (density, gravity),
                 surface,
-                (speed, pose.rotation.inverse() * past, turn, &plane),
+                (speed, pose.rotation.inverse() * past, turn, (&plane, Meters::new(swell.depth))),
             );
             wetted.force += pose.rotation * push;
             wetted.moment += pose.rotation * twist;
@@ -257,11 +257,14 @@ pub struct Swell {
     pub orbit: DVec3,
     /// The current it all rides on, m/s, the same at any depth.
     pub current: DVec3,
+    /// How deep the still water is, m: infinite in deep water.
+    pub depth: f64,
 }
 
 impl Swell {
     /// Still water.
-    pub const CALM: Self = Self { lift: 0.0, wavenumber: 0.0, orbit: DVec3::ZERO, current: DVec3::ZERO };
+    pub const CALM: Self =
+        Self { lift: 0.0, wavenumber: 0.0, orbit: DVec3::ZERO, current: DVec3::ZERO, depth: f64::INFINITY };
 
     /// How much of the waves' motion is left at the wetted volume's centre: `e^{−k d}`.
     fn left(self, wetted: &Wetted, surface: &impl Fn(DVec3) -> Meters) -> f64 {

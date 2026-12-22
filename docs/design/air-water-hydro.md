@@ -79,6 +79,11 @@ desync floating boats from the drawn surface. Kinetic solves this with a **two-b
   $h = y_{\text{mean}} - y_{\text{seabed}} < L_{\text{wave}} / 2$, wave amplitude attenuates smoothly past the
   Miche / McCowan breaking limit $H_{\max} = 0.78 h$ (converting broken wave energy into coastal surf zone foam & shore
   surge velocity).
+  *As built (`decisions.md` §600):* `OceanFrame::over(x, z, depth)`, which `sample_water` reads. Each band shoals as its
+  energy wave (`√(c_g₀ / c_g)`, slopes by `k` and sideways motions by `coth kh` besides), the sea is held to `0.78 d`, the
+  mean level rises shoreward of the breaking depth (Longuet-Higgins and Stewart 1964), the breaking share is Battjes and
+  Janssen's (1978, `WaterSample::broken`) and its rollers drift the surface ahead (Svendsen 1984). The crests keep their
+  spacing and heading: the patch is periodic.
 - **Tides & regional currents (plan §17.6a):**
   - Astronomical tide adds a deterministic harmonic sea-level offset
     $y_{\text{tide}}(t) = A_{M2} \cos(\omega_{M2} t + \phi_{M2}) + A_{S2} \cos(\omega_{S2} t + \phi_{S2})$
@@ -125,6 +130,9 @@ saturation, puddles, and hydroplaning. **Clean ownership split:**
 - **Feedback to terrain:** Every `1 Hz` moisture tick, `kn-terrain` queries `WaterSample.surface_y` for active shoreline
   and riverbed fine patches; any cell below `surface_y` saturates ($S_r \to 1.0$) and switches its unit weight to
   buoyant $\gamma' = \gamma_{\text{sat}} - \gamma_w$ (wet beach sand, soft riverbeds, flooded trenches!).
+  *As built (decision §601):* `kn_couple_terrain::soak` lays the still water (`Water::still`: tide and set-up, no waves) over
+  every made patch once a second through `Terrain::flood`. Covered ground is saturated and bears by $\gamma'$ and its wet strength,
+  and `PatchSample::water_depth` holds the depth.
 - **On active fine patches the water depth is `kn-water-surface`'s** (§2.4): the run-off solver owns it there, and the
   terrain's `u8` puddle becomes a cache for tyres. Water deeper than the puddle's 255 mm in dug ground is a **level
   pool** (§2.4), which lifts the cap for trenches and pits (`terrain.md` §10.2 Q3).
@@ -372,6 +380,9 @@ water closes behind: without it a 10 m boat stood on its nose past 6 m/s.
    **Tuck (1966)** shallow-water blockage increases effective backflow speed $\Delta V / V$ (creating real hull sinkage
    **squat** that can ground a fast vessel in shallow channels!) and raises $R_W$ sharply near the critical speed
    $V_{\text{crit}} = \sqrt{g h}$.
+   *As built (`decisions.md` §600):* `kn_hydro::squat`, from the hull's own sections: Tuck's integral below the critical
+   speed and its supersonic counterpart above, `|1 − F²|` held to a tenth, and Lackenby's speed loss on the resistance. A
+   hull reads its depth from `Swell::depth`.
 4. **Cross-flow & viscous drag on submerged panels/keels:**
    Each submerged triangle also computes normal quadratic form drag $F_n = \frac{1}{2}\rho_w A_t C_{Dn} (\mathbf{v}_{\text{rel}} \cdot \hat{\mathbf{n}}_t)|\mathbf{v}_{\text{rel}} \cdot \hat{\mathbf{n}}_t|$ (providing natural yaw damping,
    roll bilge-keel damping, and drift resistance).

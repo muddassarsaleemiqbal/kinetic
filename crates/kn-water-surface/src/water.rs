@@ -14,7 +14,7 @@ pub use tide::Tide;
 use kn_math::DVec3;
 use kn_units::{KilogramsPerCubicMeter, Meters, Seconds};
 
-use crate::ocean::OceanFrame;
+use crate::ocean::{OceanFrame, Surface};
 
 /// Sea water's density, kg/m³ (§2.3).
 pub const SEA_WATER: f64 = 1025.0;
@@ -81,6 +81,25 @@ pub struct WaterSample {
     pub density: KilogramsPerCubicMeter,
     /// What it is.
     pub kind: WaterKind,
+    /// The share of a sea's waves that are breaking there, 0 to 1: surf.
+    pub broken: f64,
+}
+
+impl Water<'_> {
+    /// The still surface of the lake, river or sea over ground `ground` high at `(x, z)` at `now`: the sea's on its tide and
+    /// its set-up, without its waves. `None` where there is none over it.
+    #[must_use]
+    pub fn still(&self, (x, z): (f64, f64), ground: Meters, now: Seconds) -> Option<Meters> {
+        let over = |surface: f64| (surface > ground.value()).then(|| Meters::new(surface));
+        let lake = self.lakes.iter().find(|l| l.contains(x, z)).and_then(|l| over(l.surface.value()));
+        let river = || self.rivers.iter().find_map(|r| r.at(x, z).and_then(|(surface, _)| over(surface)));
+        let sea = || {
+            let mean = self.sea_level.value() + self.tide.level(now).value();
+            let setup = self.ocean.map_or(0.0, |o| o.setup(Meters::new(mean - ground.value())).value());
+            over(mean + setup)
+        };
+        lake.or_else(river).or_else(sea)
+    }
 }
 
 /// The water at `query` at time `now` (the ocean frame must be the one for `now`).
@@ -95,6 +114,7 @@ pub fn sample_water(water: &Water<'_>, query: &WaterQuery, now: Seconds) -> Wate
         lift: 0.0,
         density: KilogramsPerCubicMeter::new(FRESH_WATER),
         kind,
+        broken: 0.0,
     };
     if let Some(lake) = water.lakes.iter().find(|l| l.contains(x, z) && l.surface.value() > ground) {
         return fresh(lake.surface.value(), DVec3::ZERO, WaterKind::Lake);
@@ -103,18 +123,20 @@ pub fn sample_water(water: &Water<'_>, query: &WaterQuery, now: Seconds) -> Wate
         return fresh(surface, velocity, WaterKind::River);
     }
     let mean = water.sea_level.value() + water.tide.level(now).value();
-    if mean > ground {
-        let wave = water.ocean.map(|o| o.surface(x, z));
-        let (height, motion, lift) = wave.map_or((0.0, DVec3::ZERO, 0.0), |w| (w.height, w.velocity, w.lift));
-        let surface = mean + height;
+    let still = Meters::new(mean - ground);
+    if mean + water.ocean.map_or(0.0, |o| o.setup(still).value()) > ground {
+        let calm = Surface { height: 0.0, velocity: DVec3::ZERO, lift: 0.0, broken: 0.0 };
+        let wave = water.ocean.map_or(calm, |o| o.over(x, z, still));
+        let surface = mean + wave.height;
         return WaterSample {
             surface_y: Meters::new(surface),
             depth: Meters::new(kn_math::det::max(surface - ground, 0.0)),
-            normal: water.ocean.map_or(DVec3::Y, |o| o.normal(x, z)),
-            velocity: motion + water.current,
-            lift,
+            normal: water.ocean.map_or(DVec3::Y, |o| o.normal_over(x, z, still)),
+            velocity: wave.velocity + water.current,
+            lift: wave.lift,
             density: KilogramsPerCubicMeter::new(SEA_WATER),
             kind: WaterKind::Ocean,
+            broken: wave.broken,
         };
     }
     if query.puddle.value() > 0.0 {

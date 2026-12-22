@@ -38,6 +38,10 @@ pub struct FinePatch {
     /// The weather's film on its hard ground: the weather's state, so not in a region's delta.
     #[serde(skip)]
     pub(crate) road: RoadFilm,
+    /// How deep a sea, a lake or a river stands over each cell, in millimetres; empty where none does. The open water's
+    /// state, laid every second, so not in a region's delta.
+    #[serde(skip)]
+    pub(crate) flood_mm: Vec<u16>,
 }
 
 impl FinePatch {
@@ -68,6 +72,7 @@ impl FinePatch {
             puddle_nm: vec![0; PATCH_AREA],
             strata,
             road: RoadFilm::default(),
+            flood_mm: Vec::new(),
         }
     }
 
@@ -173,6 +178,12 @@ impl FinePatch {
     #[must_use]
     pub fn puddle_nm(&self, cell: CellPos) -> Option<u32> {
         self.puddle_nm.get(cell.in_patch()).copied()
+    }
+
+    /// How deep open water stands over `cell`, in millimetres.
+    #[must_use]
+    pub fn flood_mm(&self, cell: CellPos) -> u16 {
+        self.flood_mm.get(cell.in_patch()).copied().unwrap_or(0)
     }
 
     /// The standing water on every cell, row by row, in nanometres.

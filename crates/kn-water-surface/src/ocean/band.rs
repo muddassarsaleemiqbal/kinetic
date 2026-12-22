@@ -7,7 +7,7 @@ pub use motion::Frame;
 use kn_math::Complex;
 use kn_units::{Meters, RadiansPerMeter, RadiansPerSecond, Seconds};
 
-use super::evolve;
+use super::{Mean, evolve};
 use crate::dispersion::{frequency, group_speed};
 use crate::spectrum::{SeaState, spreading};
 
@@ -24,6 +24,8 @@ pub struct Band {
     power: Vec<f64>,
     /// The water's depth, `None` for deep.
     depth: Option<f64>,
+    /// The way the sea runs, along x and z.
+    heading: [f64; 2],
 }
 
 /// One bin's wave as the renderer's graphics card takes it ([`Band::waves`]).
@@ -75,8 +77,17 @@ impl Band {
         let n = if cells.is_power_of_two() { cells } else { 1 };
         let dk = 2.0 * core::f64::consts::PI / l;
         let water = depth.map(Meters::value);
-        let mut band =
-            Self { size: l, cells: n, amplitude: Vec::new(), omega: Vec::new(), power: Vec::new(), depth: water };
+        let (sin, cos) = kn_math::det::sin_cos(sea.heading.value());
+        let heading = [cos, sin];
+        let mut band = Self {
+            size: l,
+            cells: n,
+            amplitude: Vec::new(),
+            omega: Vec::new(),
+            power: Vec::new(),
+            depth: water,
+            heading,
+        };
         let mut bin = 0_u64;
         for j in 0..n {
             for i in 0..n {
@@ -112,8 +123,10 @@ impl Band {
             cells,
             amplitude: (0..cells * cells).map(|b| if b == bin { h0 } else { Complex::ZERO }).collect(),
             omega: (0..cells * cells).map(|b| if b == bin || b == mirror { omega } else { 0.0 }).collect(),
-            power: vec![0.0; cells * cells],
+            // A wave `2 |h₀|` high above the mean has the variance `2 |h₀|²`.
+            power: (0..cells * cells).map(|b| if b == bin { 2.0 * h0.norm_sqr() } else { 0.0 }).collect(),
             depth,
+            heading: [-1.0, 0.0],
         }
     }
 
@@ -133,6 +146,16 @@ impl Band {
     #[must_use]
     pub fn expected_variance(&self) -> f64 {
         self.power.iter().sum()
+    }
+
+    /// The band's mean wave: its energy frequency `m₀ / m₋₁`, its variance, the way the sea runs and the depth it was
+    /// made for.
+    #[must_use]
+    pub fn mean(&self) -> Mean {
+        let slow: f64 = self.power.iter().zip(&self.omega).filter(|(_, w)| **w > 0.0).map(|(p, w)| p / w).sum();
+        let variance = self.expected_variance();
+        let omega = if slow > 0.0 { variance / slow } else { 0.0 };
+        Mean { omega, variance, heading: self.heading, depth: self.depth }
     }
 
     /// Scales every amplitude (and the expected variance by its square).
@@ -187,7 +210,8 @@ fn bin_power(sea: &SeaState, depth: Option<Meters>, kx: f64, kz: f64, dk: f64, k
         return (0.0, omega.value());
     }
     let slope = group_speed(RadiansPerMeter::new(k), depth).value();
-    let angle = kn_math::det::atan2(kz, kx) - sea.heading.value();
+    // `h₀(k) e^(iωt)` runs along `−k̂`, so that is the way its share of the spreading is read.
+    let angle = kn_math::det::atan2(-kz, -kx) - sea.heading.value();
     let density = sea.density(RadiansPerSecond::new(omega.value())) * slope * spreading(angle, sea.spreading) / k;
     (density * dk * dk, omega.value())
 }

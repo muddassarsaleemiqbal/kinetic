@@ -233,10 +233,10 @@ fn a_stream_takes_a_body_along_by_its_drag() {
     assert!((by_hand - 0.2920_f64).abs() < 1e-4 && (left / by_hand - 1.0).abs() < 0.02, "{left} against {by_hand}");
 }
 
-/// An 8 by 2 by 2 m hull whose last two metres come to a stem, about its box's centre.
-fn stemmed() -> HydroMesh {
+/// An 8 by 2 by 2 m hull whose last two metres come to a stem, its box's centre `ahead` of its body's.
+fn stemmed(ahead: f64) -> HydroMesh {
     let plan = [(-4.0, 1.0), (2.0, 1.0), (4.0, 0.0), (2.0, -1.0), (-4.0, -1.0)];
-    let level = |y: f64| plan.map(|(x, z)| DVec3::new(x, y, z));
+    let level = |y: f64| plan.map(|(x, z)| DVec3::new(x + ahead, y, z));
     let vertices = [level(-1.0), level(1.0)].concat();
     let mut triangles = Vec::new();
     for i in 0..5 {
@@ -262,7 +262,7 @@ fn a_hull_makes_its_resistances_speed_ahead_and_far_less_across() {
         let draft = floating.value() / 14.0;
         let pose = Pose::new(DVec3::Y * (1.0 - draft), DQuat::IDENTITY);
         let body = world.add_body(&BodyDesc::dynamic(Shape::cuboid(size), material, pose)).unwrap();
-        let mut hull = HullBody::estimated(body, stemmed(), floating, water).keeled(PascalSeconds::new(1.19e-3));
+        let mut hull = HullBody::estimated(body, stemmed(0.0), floating, water).keeled(PascalSeconds::new(1.19e-3));
         let particulars = hull.dragged.unwrap().hull.unwrap();
         let w = Water { density: water.0, viscosity: PascalSeconds::new(1.19e-3), gravity: water.1 };
         let at = MetersPerSecond::new(3.0);
@@ -343,4 +343,52 @@ fn a_free_boat_climbs_onto_the_plane_at_savitskys_trim() {
     );
     assert!((trim - run.trim.value()).abs() < 0.05_f64.to_radians() && (push / all - 1.0).abs() < 0.01);
     assert!(least > -0.01 && (turned * DVec3::Z).y.abs() < 1e-3 && v.normalize().dot(course) > 0.999_99);
+}
+
+/// The 10 t hull floats 0.70 m deep, so over a bank 0.80 m down it has a hand's breadth to spare. Towed over it at 1 m/s
+/// it goes down by Tuck's 28 mm for its sections and passes clear; at 2 m/s it would go down by over a tenth of a metre,
+/// and strikes. Over deep water at 2 m/s it does not sink at all.
+#[test]
+fn a_hull_that_clears_a_bank_slowly_grounds_on_it_fast() {
+    let floating = CubicMeters::new(10_000.0 / SEA);
+    let water = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(G));
+    let tow = |speed: f64, depth: f64| {
+        let mut world = World::new(Settings { gravity: DVec3::Y * -G, ..Settings::default() });
+        let material = Material { density: KilogramsPerCubicMeter::new(10_000.0 / 32.0), ..Material::WOOD };
+        let rest = 1.0 - floating.value() / 14.0;
+        let place = Pose::new(DVec3::Y * rest, DQuat::IDENTITY);
+        let shape = Shape::cuboid(DVec3::new(8.0, 2.0, 2.0));
+        let body = world.add_body(&BodyDesc::dynamic(shape, material, place)).unwrap();
+        // 100 m under where the water is deep.
+        let bank = Pose::at(DVec3::Y * (-depth.min(100.0) - 0.5));
+        let slab = Shape::cuboid(DVec3::new(400.0, 1.0, 40.0));
+        let bank = world.add_body(&BodyDesc::fixed(slab, Material::CONCRETE, bank)).unwrap();
+        // Its weight under its buoyancy, 0.48 m aft of the box's middle by the stem it lacks, so it floats level.
+        let shell = stemmed(6.667 / 14.0);
+        let mut hull = HullBody::estimated(body, shell, floating, water).keeled(PascalSeconds::new(1.19e-3));
+        let (mut sunk, mut steps, mut struck) = (0.0, 0.0, false);
+        // Before it can roll over: as high as it is wide, it is not stable for long.
+        for step in 0..240 * 12 {
+            let swell = Swell { depth, ..Swell::CALM };
+            assert!(hull.load_in(&mut world, water.0, &|_| Meters::new(0.0), swell));
+            let pose = world.pose(body).unwrap();
+            let push = 20_000.0 * (speed - world.velocity(body).unwrap().0.x);
+            world.apply_force(body, DVec3::X * push, hull.last().centre + pose.rotation * DVec3::X * 6.0);
+            world.step();
+            struck |= world.deepest_overlap_among(&[body, bank]).is_some();
+            if step >= 240 * 8 {
+                (sunk, steps) = (sunk + rest - world.pose(body).unwrap().position.y, steps + 1.0);
+            }
+        }
+        (sunk / steps, struck, hull.dragged.unwrap().squat)
+    };
+    let (slow, struck, squat) = tow(1.0, 0.8);
+    let w = Water { density: water.0, viscosity: PascalSeconds::new(1.19e-3), gravity: water.1 };
+    let by_hand = |v: f64| -squat.load(&w, Meters::new(0.8), MetersPerSecond::new(v))[0] / (SEA * G * 14.0);
+    let (fast, hit, _) = tow(2.0, 0.8);
+    let (deep, _, _) = tow(2.0, f64::INFINITY);
+    println!("{slow:.4} of {:.4}, {struck}; {fast:.4} of {:.4}, {hit}; {deep:.4} m", by_hand(1.0), by_hand(2.0));
+    assert!((slow / by_hand(1.0) - 1.0).abs() < 0.03 && !struck, "{slow}");
+    assert!(by_hand(2.0) > 0.1 && hit);
+    assert!(deep.abs() < 2e-3, "{deep}");
 }
