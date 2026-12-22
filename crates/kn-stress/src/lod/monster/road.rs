@@ -87,11 +87,11 @@ fn engine() -> Option<EngineMap> {
     let sweep = EngineSweep {
         speeds: (RadiansPerSecond::new(90.0), RadiansPerSecond::new(210.0)),
         at: 4,
-        racks: 4,
-        loads: 4,
-        hold: (0.6, 0.3),
+        racks: 8,
+        loads: 8,
+        hold: (2.0, 1.0),
     };
-    ganged(&engine_map(&four_five(None)?, &sweep)?, &speeds, 4)
+    ganged(&engine_map(&four_five(None)?, &sweep)?, &speeds, 8)
 }
 
 impl Road {

@@ -116,6 +116,11 @@ impl Street {
         [self.from.0 + x * s - y * left, self.from.1 + y * s + x * left, self.road.0.height(at).value()]
     }
 
+    /// Its middle `share` of the way along it, east and north, m.
+    pub(super) fn along(&self, share: f64) -> (f64, f64) {
+        (self.from.0 + self.way.0 * TOWN * share, self.from.1 + self.way.1 * TOWN * share)
+    }
+
     /// The way it goes, east and north.
     pub(super) fn way(&self) -> (f64, f64) {
         self.way

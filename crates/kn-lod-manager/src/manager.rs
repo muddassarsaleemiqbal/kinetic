@@ -103,6 +103,12 @@ impl Manager {
         self.budget
     }
 
+    /// Gives it `budget` a frame from now on: what a scene with several managers leaves this one after the others. It must
+    /// follow from the simulation's own state, as every input here does.
+    pub const fn set_budget(&mut self, budget: WorkUnits) {
+        self.budget = budget;
+    }
+
     /// One 60 Hz evaluation at master tick `tick`, the player at `anchor` (mm), with each entity's inputs in any
     /// order (an entity given none is left where it is). Applies and gives the changes the frame allows.
     pub fn evaluate(&mut self, tick: u64, anchor: [i64; 3], inputs: &[(SimEntityId, Inputs)]) -> Evaluation {

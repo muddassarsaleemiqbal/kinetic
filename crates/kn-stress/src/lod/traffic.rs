@@ -51,7 +51,8 @@ impl Car {
         let warm = Kelvin::new(323.15)?;
         let rolling = size.rolling.coefficient_at(load, size.placard, MetersPerSecond::new(CRUISE), warm);
         let speed = |rpm: f64| RadiansPerSecond::new(rpm * core::f64::consts::PI / 30.0);
-        let sweep = EngineSweep { speeds: (speed(800.0), speed(2_400.0)), at: 6, racks: 6, loads: 8, hold: (3.0, 1.0) };
+        let sweep =
+            EngineSweep { speeds: (speed(800.0), speed(2_400.0)), at: 6, racks: 11, loads: 11, hold: (3.0, 2.0) };
         let spec = four_five(None)?;
         let engine = engine_map(&spec, &sweep)?;
         Some(Archetype {

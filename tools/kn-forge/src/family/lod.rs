@@ -2,7 +2,7 @@
 //! apart, and what the town went through.
 
 use kn_stress::lod::bench::{LodMeasure, measure};
-use kn_stress::lod::{GridTown, LivingTown, LodKind, determinism, measure_yard, monster, round_trip};
+use kn_stress::lod::{Everything, GridTown, LivingTown, LodKind, determinism, measure_yard, monster, round_trip};
 
 use super::budget::Shape;
 use super::{Family, Opts};
@@ -11,11 +11,14 @@ use crate::report::{Check, Line, Report, Trip};
 /// The level-of-detail family.
 pub const FAMILY: Family = Family {
     name: "lod",
-    about: "the level of detail's scenes: L1 a living town, L2 a 100,000-part vehicle boarded, L3 a site of fifty machines, L4 a grid woken by lightning",
+    about: "the level of detail's scenes: L1 a living town, L2 a 100,000-part vehicle boarded, L3 a site of fifty machines, L4 a grid woken by lightning, L5 all of them at once",
     scenes: || LodKind::ALL.iter().map(|k| k.name()).collect(),
     find: |s| LodKind::by_name(s).map(LodKind::name),
-    // L2's whole visit, 4 km in, aboard and 4 km out; half a minute of the others.
-    defaults: |s| if LodKind::by_name(s) == Some(LodKind::Monster) { (13_000, 0) } else { (600, 1800) },
+    // L2's whole visit, 4 km in, aboard and 4 km out, which is L5's too; half a minute of the others.
+    defaults: |s| match LodKind::by_name(s) {
+        Some(LodKind::Monster | LodKind::Everything) => (13_000, 0),
+        _ => (600, 1800),
+    },
     measure: run,
     hashes,
     save,
@@ -28,6 +31,7 @@ fn run(name: &str, o: &Opts) -> Option<Report> {
         LodKind::Monster => vehicle(o)?,
         LodKind::Site => site(o)?,
         LodKind::Grid => town(measure(GridTown::whole(o.scale)?, o.warm, o.frames)),
+        LodKind::Everything => town(measure(Everything::whole(o.scale)?, o.warm, o.frames)),
     };
     let b = kind.budget();
     let shape = Shape { average: b.total.0, worst: b.total.1, scaled: b.scaled, ratio: b.ratio };
@@ -59,7 +63,7 @@ struct Found {
     hash: u64,
 }
 
-/// L1's or L4's run: its average and worst frames, and the rest.
+/// L1's, L4's or L5's run: its average and worst frames, and the rest.
 fn town(m: LodMeasure) -> (f64, f64, Found) {
     let mut notes = vec![("worst frame something woke or came near".to_owned(), format!("{:.3} ms", m.waking))];
     notes.extend(m.notes);

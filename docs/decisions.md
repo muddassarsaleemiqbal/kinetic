@@ -24827,3 +24827,49 @@ by 0.4 kN at 10, and is pried out.
 
 **Left.** Hinges that tear out, though they are proved to the same loads; a door bent by the crash itself; frames racked by a crash,
 which wait for a vehicle whose cabin deforms (Phase 2 places latches).
+
+## 644. Everything at once under one player and one budget (L5, plan 1.41) (2026-12-22)
+
+**Context.** `lod.md` §5.1's L5 puts L1's town, L2's road train, L4's grid, twenty working machines and a stream of vehicles
+made and taken away into one scene. Each of the built three has its own player and its own budget, and the design does not say
+how one frame's work is shared between them.
+
+**Decision** (`kn_stress::lod::Everything`).
+
+- **One player**, L2's: they fly 4 km down the train's road, board it, break it and fly off. Its road runs through the town
+  half way between two carriageways, so the town's cars and the grid's streets are near or far from that same player.
+- **One budget**, the worst frame's 48,000 work units (§3.3), given out in one order: the train they board, as anything pinned
+  is served; the stream's cars, which are always whole; and the rest to the town's manager, frame by frame. The grid's cost is a
+  fixed load, as §3.3 has the networks', and is not priced in it.
+- **The stream**: two cars a second, made off the simulation's threads and set down twelve ticks after they were asked for,
+  whatever the machine; each drives its own stretch of road at 240 Hz for ten seconds and is freed.
+- L3's machines join when L3 is built.
+
+**Effect.** At a small size the player boards the train at LOD0 and leaves it at LOD2 behind them, cars cross all three
+boundaries both ways, the work held never passes the budget, and nothing fails; saved with cars and bodies being built and read
+back into a scene never stepped, it goes on bit for bit. `just forge run L5` runs the whole one and `--lab lod` shows it (`7`).
+**Left:** its frame times and the 4-hour soak, with the speed phase.
+
+## 645. A far engine burns what the near one does at a light load too (found by the LOD lab's bench 1, plan 1.41) (2026-12-22)
+
+**Context.** Bench 1 of `lod.md` §7.2 is two of a kind on one road, one never less than whole and one simplified as the player
+flies 3 km off and made whole as they come back, with what differs between them on the panel (`kn_stress::lod::FarAndBack`,
+key `1`). Each is the one car of a town of its own, driven by the same driver. At a steady 16 m/s the far one burnt 3.4 % more
+than its twin, over twice what LOD-13 allows; LOD-13's own case is a laden climb, which hid it.
+
+**Decision.** Three faults, each worth 1 to 2 % at 30 to 60 N·m, all in how the engine's map is made and read:
+
+- **Cold walls.** The dynamometer held each rack setting for 3 s, and cylinder walls take a minute to warm. They are now kept as
+  warm as long running at that load would have them, as an engine run up for a car come near already had. Each setting is
+  measured over whole cycles.
+- **Chords across the load.** Fuel against torque bends upward, and the sweep was read on straight lines between six settings.
+  It is read on the monotone cubic (Fritsch and Carlson 1980, Fritsch and Butland 1984) through eleven.
+- **Chords across the speed.** The map keeps fuel a second, which bends upward with speed where fuel a turn does not. The map
+  reads the fuel a turn between two speeds.
+
+**Rejected.** More points alone: sixteen settings and fifteen loads still read 1.5 % high between two speeds.
+
+**Effect.** At 1,000, 1,280 and 1,600 rpm and 30 to 120 N·m the map is within 0.2 % of the engine (it was 1.4 to 4.8 % high),
+and LOD-13's haul stays within 0.2 %. Away and back in 55 s and 893 m, the
+bench's car has burnt 0.4 % more than its twin, is 1.6 m behind it, at its speed to 0.02 m/s, with its coolant 0.7 K warmer and
+its ride to 0.02 mm. The 1.6 m is the far car's rolling resistance, which is read at one speed.

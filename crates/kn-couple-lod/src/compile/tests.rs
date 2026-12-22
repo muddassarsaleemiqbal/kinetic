@@ -11,9 +11,9 @@ use kn_engine::combustion::Timing;
 use kn_engine::engine::{Boost, Engine, EngineSpec, Injection, Inputs, Spark, Thermal};
 use kn_engine::friction::{ChenFlynn, OilGrade, OilPump};
 use kn_engine::spec::{Cycle, Fuel, Geometry, Layout};
-use kn_units::{Meters, NewtonMeters, RadiansPerSecond};
+use kn_units::{Meters, NewtonMeters, RadiansPerSecond, Seconds};
 
-use super::{EngineSweep, engine_map};
+use super::{EngineSweep, engine_at, engine_map};
 
 const DT: f64 = 1.0 / 240.0;
 
@@ -74,22 +74,25 @@ fn rpm(n: f64) -> f64 {
     n * PI / 30.0
 }
 
-/// The map of MECH-05's engine, 800 to 2,400 rpm, six speeds and six rack settings each held 3 s and measured 1 s.
+/// The map of MECH-05's engine, 800 to 2,400 rpm, six speeds and eleven rack settings each held 3 s and measured
+/// 2 s.
 /// Its most torque at 2,200 rpm is at least MECH-05's 450 N·m, and its fuel there gives MECH-05's 215 g/kWh ± 3 %
 /// (the engine's own published-class figure). Then a five-minute haul on the dynamometer: the full engine follows a
 /// climb's speed and torque (1,400 to 2,200 rpm, 200 to 430 N·m, its rack trimmed to the torque as `kn-engine`'s
 /// dyno trims it), and the map, read every step at the full engine's speed and its brake torque's mean over the
 /// last cycles (0.2 s; a far engine has no crank pulses, and read at the pulsing torque the map clips its peaks and
-/// burns 13 % too little), burns the same fuel within LOD-13's 1.5 %.
+/// burns 13 % too little), burns the same fuel within LOD-13's 1.5 %. And at the light loads a car cruises at, where the map
+/// lies between the speeds swept and just over its first rack setting, it reads within 0.5 % of what the engine burns once
+/// its walls are warm.
 #[test]
 fn a_far_engines_map_burns_what_the_engine_burns() {
     let spec = four_five();
     let sweep = EngineSweep {
         speeds: (RadiansPerSecond::new(rpm(800.0)), RadiansPerSecond::new(rpm(2_400.0))),
         at: 6,
-        racks: 6,
-        loads: 6,
-        hold: (3.0, 1.0),
+        racks: 11,
+        loads: 11,
+        hold: (3.0, 2.0),
     };
     let start = std::time::Instant::now();
     let map = engine_map(&spec, &sweep).unwrap();
@@ -104,7 +107,7 @@ fn a_far_engines_map_burns_what_the_engine_burns() {
     assert!(most >= 450.0, "most torque {most} N·m");
     assert!((bsfc - 215.0).abs() <= 0.03 * 215.0, "{bsfc} g/kWh");
     // The haul.
-    let mut e = Engine::new(spec, 0.0, 101_325.0, 293.15, 363.15).unwrap();
+    let mut e = Engine::new(spec.clone(), 0.0, 101_325.0, 293.15, 363.15).unwrap();
     let (mut theta, mut rack, mut mean, mut mapped) = (0.0, 0.3_f64, 0.0, 0.0);
     let steps = 300 * 240;
     for k in 0..steps {
@@ -128,4 +131,12 @@ fn a_far_engines_map_burns_what_the_engine_burns() {
     let full = e.books.fuel;
     println!("the haul: {full:.4} kg in the engine, {mapped:.4} kg from its map");
     assert!((mapped - full).abs() <= 0.015 * full, "map {mapped} kg against {full} kg");
+    for (n, torque) in [(1_000.0, 30.0), (1_280.0, 40.0), (1_600.0, 120.0)] {
+        let w = RadiansPerSecond::new(rpm(n));
+        let run = engine_at(&spec, w, NewtonMeters::new(torque), Seconds::new(20.0)).unwrap();
+        let (gave, burnt) = run.clone().hold(w.value(), 200.0);
+        let read = map.fuel(w, NewtonMeters::new(gave)).value();
+        println!("{n} rpm, {gave:.1} N·m: {:.4} g/s, off by {:+.2} %", burnt * 1e3, 100.0 * (read / burnt - 1.0));
+        assert!((read / burnt - 1.0).abs() < 5e-3, "{read} kg/s against {burnt} at {n} rpm");
+    }
 }

@@ -1,11 +1,15 @@
 //! The level of detail's monster scenes (`docs/design/lod.md` §5; plan 1.41). Built so far:
 //!
-//! - **L1** ([`LivingTown`]): a thousand cars on a town's streets and ten thousand on the roads beyond, each as whole or as
-//!   simple as the player's drive through them makes it.
+//! - **L1** ([`LivingTown`]): a thousand cars on a town's streets and ten thousand on the roads beyond, each as whole
+//!   or as simple as the player's drive through them makes it.
 //! - **L2** ([`monster::RoadTrain`]): scene I's 100,080-part road train approached from 4 km, boarded, edited, broken
 //!   and left again.
 //! - **L3** ([`Yard`]): a construction site of fifty working machines, its parked cranes' joints locked, a foreman
 //!   putting a gauge on one after another.
+//! - **L5** ([`Everything`]): L1's town, L2's train, L4's grid and a stream of cars that come and go, under one player
+//!   and one budget of work.
+//! - The lab's **bench 1** ([`FarAndBack`]): a car simplified as the player flies 3 km off and whole again as they come
+//!   back, against its twin that never is.
 //! - **L4** ([`GridTown`]): a 5,000-bus town grid whose streets are reduced to exact equivalents while nobody is near,
 //!   with a hundred vehicles on it, woken by lightning.
 //!
@@ -18,6 +22,7 @@ mod abroad;
 pub mod bench;
 mod car;
 mod ev;
+mod everything;
 mod genset;
 mod living;
 pub mod monster;
@@ -26,14 +31,17 @@ mod storm;
 mod street;
 mod town;
 mod traffic;
+mod twin;
 mod yard;
 
 pub use abroad::abroad;
 pub use car::{Car, Waves};
-pub use living::{Jump, LivingReading, LivingSize, LivingTown};
+pub use everything::{Everything, EverythingReading, EverythingSize};
+pub use living::{Jump, LivingMap, LivingReading, LivingSize, LivingTown, Player};
 pub use power::{Power, run_up};
 pub use town::{Arc, BreakerView, GridTown, Post, PostKind, StreetView, Tiers, TownReading, TownSize};
 pub use traffic::{Hills, Standing};
+pub use twin::{CarState, FarAndBack, Tail};
 pub use yard::{Lies, Stands, Yard, YardMeasure, YardPart, YardReading, YardSize, measure as measure_yard};
 
 use kn_math::DVec3;
@@ -51,6 +59,8 @@ pub enum LodKind {
     Site,
     /// L4: the town's grid woken by faults.
     Grid,
+    /// L5: all of them at once.
+    Everything,
 }
 
 /// A scene's budget (`lod.md` §5.2), ms a 60 fps frame of four steps.
@@ -68,7 +78,7 @@ pub struct LodBudget {
 
 impl LodKind {
     /// Every scene built, in the design's order.
-    pub const ALL: [Self; 4] = [Self::Living, Self::Monster, Self::Site, Self::Grid];
+    pub const ALL: [Self; 5] = [Self::Living, Self::Monster, Self::Site, Self::Grid, Self::Everything];
 
     /// Its short name.
     #[must_use]
@@ -78,6 +88,7 @@ impl LodKind {
             Self::Monster => "L2-monster",
             Self::Site => "L3-site",
             Self::Grid => "L4-wake",
+            Self::Everything => "L5-everything",
         }
     }
 
@@ -99,6 +110,7 @@ impl LodKind {
             Self::Monster => LodBudget { lod: 0.35, total: (7.2, 14.5), scaled: [14.0, 28.0, 55.0], ratio: 8.2 },
             Self::Site => LodBudget { lod: 0.40, total: (6.5, 11.5), scaled: [12.8, 25.5, 50.0], ratio: 8.1 },
             Self::Grid => LodBudget { lod: 0.25, total: (2.8, 8.5), scaled: [5.6, 11.2, 22.5], ratio: 8.2 },
+            Self::Everything => LodBudget { lod: 0.65, total: (8.0, 12.0), scaled: [15.8, 31.5, 62.0], ratio: 8.0 },
         }
     }
 }
@@ -112,6 +124,7 @@ pub fn round_trip(kind: LodKind, scale: u32, before: u32, after: u32) -> Option<
         LodKind::Monster => go_on(monster::RoadTrain::whole(scale)?, monster::RoadTrain::whole(scale)?, before, after),
         LodKind::Site => go_on(Yard::whole(scale)?, Yard::whole(scale)?, before, after),
         LodKind::Grid => go_on(GridTown::whole(scale)?, GridTown::whole(scale)?, before, after),
+        LodKind::Everything => go_on(Everything::whole(scale)?, Everything::whole(scale)?, before, after),
     };
     Some(r.map_err(|e| format!("{}: {e}", kind.name())))
 }
@@ -124,6 +137,7 @@ pub fn determinism(kind: LodKind, scale: u32, frames: u32) -> [Option<u64>; 2] {
         LodKind::Monster => agreement(|| monster::RoadTrain::whole(scale), frames),
         LodKind::Site => agreement(|| Yard::whole(scale), frames),
         LodKind::Grid => agreement(|| GridTown::whole(scale), frames),
+        LodKind::Everything => agreement(|| Everything::whole(scale), frames),
     }
 }
 

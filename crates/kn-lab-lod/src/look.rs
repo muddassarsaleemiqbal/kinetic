@@ -1,6 +1,8 @@
-//! What is drawn, a town's marks (`town`), a train's bodies (`train`) or a site's machines and ground (`site`), each repainted when what it shows changes
-//! ([`Cast`]); and the camera over the one or with the other's visitor.
+//! What is drawn, a town's marks (`town`), a train's bodies (`train`), two cars' (`cars`), a town's cars (`living`) or a site's machines
+//! and ground (`site`), each repainted when what it shows changes ([`Cast`]); and the camera over the one or with the other's visitor.
 
+mod cars;
+mod living;
 mod site;
 mod town;
 mod train;
@@ -85,6 +87,8 @@ pub(crate) enum Mark {
     Body((u32, Option<BodyId>)),
     /// A stake along the train's road, by where it stands.
     Stake(u64),
+    /// A body of the first or second of bench 1's cars, or the box a statistical one is.
+    Car(usize, Option<BodyId>),
     Player,
     Ground,
 }
@@ -124,12 +128,13 @@ const LAND: f32 = 80_000.0;
 /// with the train's visitor, looking at its cab.
 pub(crate) fn frame(mut lab: ResMut<Lab>, mut camera: Query<&mut Flyer>, mut cast: Cast<Mark>) {
     // A town's marks stand half a lab unit over it, and a train's wheels a centimetre.
-    let (low, eye, target) = match (lab.train(), lab.site()) {
-        (Some(train), _) => (0.01, train.watcher() + DVec3::Y * EYE, train.cab()),
+    let (low, eye, target) = match (lab.train(), lab.cars(), lab.site()) {
+        (Some(train), ..) => (0.01, train.watcher() + DVec3::Y * EYE, train.cab()),
+        (_, Some(_), _) => (0.01, DVec3::new(-6.0, 4.0, 11.0), DVec3::Y * 0.5),
         // A site has ground of its own; what lies under and about it is out of sight.
-        (None, Some(_)) => (site::UNDER, site::EYE, site::MIDDLE),
-        (None, None) => {
-            let half = lab.town().map_or(1_000.0, GridTown::half) * SCALE;
+        (.., Some(_)) => (site::UNDER, site::EYE, site::MIDDLE),
+        _ => {
+            let half = lab.town().map_or(2_000.0, GridTown::half) * SCALE;
             (0.5, DVec3::new(0.0, 0.6 * half, 0.9 * half), DVec3::ZERO)
         }
     };
@@ -176,6 +181,9 @@ pub(crate) fn show(lab: Res<Lab>, tint: Res<Tint>, mut cast: Cast<Mark>) {
         Some(Shown::Town(town)) => town::marks(town, *tint, lab.rides),
         Some(Shown::Train(train)) => train::marks(train, *tint, lab.rides),
         Some(Shown::Site(yard)) => site::marks(yard, *tint, lab.rides),
+        Some(Shown::Living(town)) => living::marks(town, *tint, lab.rides),
+        Some(Shown::Everything(all)) => living::all(all, *tint),
+        Some(Shown::Cars(two)) => cars::marks(two, *tint, lab.rides),
         None => Vec::new(),
     };
     cast.show(marks.iter().copied(), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));

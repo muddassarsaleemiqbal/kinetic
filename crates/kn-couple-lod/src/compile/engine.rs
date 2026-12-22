@@ -1,7 +1,7 @@
 //! An engine's quasi-steady map (`lod-systems.md` §2.1): its own event-resolved model run on a dynamometer at each
 //! speed of a grid from idle to the top, its rack stepped from shut to full and held at each until its turbocharger
 //! has settled, its mean brake torque and fuel flow measured there. Each speed's most torque is its full-rack torque,
-//! and its fuel flow at even shares of that torque is read off the rack sweep between the points either side, so a
+//! and its fuel flow at even shares of that torque is read off the rack sweep, on the curve through its settings, so a
 //! player's bore, stroke, turbocharger or clogged filter gives the far engine exactly what it gives the near one.
 
 use kn_engine::engine::{Engine, EngineSpec, Inputs};
@@ -14,6 +14,9 @@ const DT: f64 = 1.0 / 240.0;
 const GAIN: f64 = 0.1;
 /// The least torque its governor takes a miss as a share of, N·m.
 const LEAST: f64 = 100.0;
+
+/// Torques nearer than this are one, N·m.
+const SAME: f64 = 1e-3;
 
 /// How an engine is swept.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,40 +58,57 @@ pub fn engine_map(spec: &EngineSpec, sweep: &EngineSweep) -> Option<EngineMap> {
 
 /// The mean brake torque (N·m) and fuel flow (kg/s) at each rack setting, shut to full, at speed `w`.
 fn rack_sweep(spec: &EngineSpec, w: f64, sweep: &EngineSweep) -> Option<Vec<(f64, f64)>> {
-    let mut e = Engine::new(spec.clone(), 0.0, 101_325.0, 293.15, 363.15).ok()?;
-    let mut theta = 0.0;
-    let steps = |s: f64| libm::ceil(s / DT).max(1.0);
+    let mut run = Running::new(spec)?;
+    // Whole cycles, so that no half of one is measured.
+    let cycles = |s: f64| libm::ceil(s / cycle(w));
     let mut points = Vec::with_capacity(sweep.racks);
     for j in 0..sweep.racks {
         let rack = f64::from(u32::try_from(j).ok()?) / f64::from(u32::try_from(sweep.racks - 1).ok()?);
-        hold(&mut e, (&mut theta, w, rack), steps(sweep.hold.0));
-        let fuel0 = e.books.fuel;
-        let torque = hold(&mut e, (&mut theta, w, rack), steps(sweep.hold.1));
-        points.push((torque, (e.books.fuel - fuel0) / sweep.hold.1.max(DT)));
+        run.rack = rack;
+        let (torque, fuel) = run.hold(w, cycles(sweep.hold.0));
+        let (torque, fuel) = if sweep.hold.1 > 0.0 { run.hold(w, cycles(sweep.hold.1)) } else { (torque, fuel) };
+        points.push((torque, fuel));
     }
     Some(points)
 }
 
-/// Runs `e` at speed `w` with the rack at `rack` for `steps` steps from crank angle `theta`; its mean brake torque.
-fn hold(e: &mut Engine, (theta, w, rack): (&mut f64, f64, f64), steps: f64) -> f64 {
-    let (mut torque, mut n) = (0.0, 0.0);
-    while n < steps {
-        let out = e.step(&Inputs::warm(*theta, w, DT, rack));
-        *theta += w * DT;
-        torque += out.torque - out.damping * w;
-        n += 1.0;
-    }
-    torque / f64::max(n, 1.0)
+/// How long a four-stroke's cycle takes at `w` rad/s, two crank turns, s.
+fn cycle(w: f64) -> f64 {
+    (4.0 * core::f64::consts::PI / w).max(DT)
 }
 
-/// The fuel flow at brake torque `t` on a rack sweep, between the settings either side of it (held at the ends).
+/// The fuel flow at brake torque `t` on a rack sweep, on the monotone cubic through its settings (held at the ends): an
+/// engine burns more for each further N·m the harder it works, and a chord reads up to 2 % too much between two settings.
+/// Fritsch and Carlson, *SIAM J. Numer. Anal.* 17(2), 1980, with the slopes of Fritsch and Butland, *SIAM J. Sci. Stat.
+/// Comput.* 5(2), 1984.
 fn fuel_at(points: &[(f64, f64)], t: f64) -> f64 {
     let mut sorted: Vec<(f64, f64)> = points.to_vec();
     sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Two settings that give the same torque, past where the smoke limit holds the fuel, are one.
+    sorted.dedup_by(|a, b| a.0 - b.0 < SAME);
     let k = sorted.partition_point(|p| p.0 <= t);
-    match (k.checked_sub(1).and_then(|i| sorted.get(i)), sorted.get(k)) {
-        (Some(&(t0, f0)), Some(&(t1, f1))) if t1 > t0 => f0 + (f1 - f0) * (t - t0) / (t1 - t0),
-        (Some(&(_, f)), _) | (None, Some(&(_, f))) => f,
+    let at = |i: usize| sorted.get(i).copied();
+    let secant = |a: (f64, f64), b: (f64, f64)| (b.0 - a.0, (b.1 - a.1) / (b.0 - a.0));
+    // The slope at `b` between its neighbours; at an end, its one secant.
+    let slope = |a: Option<(f64, f64)>, b: (f64, f64), c: Option<(f64, f64)>| match (a, c) {
+        (Some(a), Some(c)) => {
+            let ((h0, d0), (h1, d1)) = (secant(a, b), secant(b, c));
+            if d0 * d1 > 0.0 { 3.0 * (h0 + h1) / ((2.0 * h1 + h0) / d0 + (h1 + 2.0 * h0) / d1) } else { 0.0 }
+        }
+        (Some(a), None) => secant(a, b).1,
+        (None, Some(c)) => secant(b, c).1,
+        (None, None) => 0.0,
+    };
+    match (k.checked_sub(1).and_then(at), at(k)) {
+        (Some(a), Some(b)) => {
+            let (h, _) = secant(a, b);
+            let before = k.checked_sub(2).and_then(at);
+            let (ma, mb) = (slope(before, a, Some(b)), slope(Some(a), b, at(k + 1)));
+            let u = (t - a.0) / h;
+            let v = 1.0 - u;
+            v * v * (1.0 + 2.0 * u) * a.1 + u * u * (1.0 + 2.0 * v) * b.1 + h * u * v * (v * ma - u * mb)
+        }
+        (Some((_, f)), None) | (None, Some((_, f))) => f,
         (None, None) => 0.0,
     }
 }
@@ -113,42 +133,59 @@ pub struct Running {
 /// ([`Running::brought`]). `None` if it cannot be built, or gives less than that at its full rack.
 #[must_use]
 pub fn engine_at(spec: &EngineSpec, speed: RadiansPerSecond, torque: NewtonMeters, settle: Seconds) -> Option<Running> {
-    let engine = Engine::new(spec.clone(), 0.0, 101_325.0, 293.15, 363.15).ok()?;
-    let mut run = Running { engine, angle: 0.0, rack: 0.5, to_coolant: 0.0, walls: 0.0 };
+    let mut run = Running::new(spec)?;
+    run.rack = 0.5;
     let gave = run.brought(speed, torque, settle);
     (gave.value() > torque.value() - 0.1 * torque.value().abs().max(LEAST)).then_some(run)
 }
 
 impl Running {
+    /// The engine of `spec` warm at sea level, its rack shut. `None` if it cannot be built.
+    fn new(spec: &EngineSpec) -> Option<Self> {
+        let engine = Engine::new(spec.clone(), 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        Some(Self { engine, angle: 0.0, rack: 0.0, to_coolant: 0.0, walls: 0.0 })
+    }
+
+    /// Runs it on a dynamometer at `w` rad/s with its rack where it is for `cycles` cycles (at least one), its walls kept
+    /// as warm as long running so would have them: they take a minute or so to get there, and burn more until they have.
+    /// Its mean brake torque, N·m, and fuel flow, kg/s, over them.
+    pub(super) fn hold(&mut self, w: f64, cycles: f64) -> (f64, f64) {
+        let warm = Inputs::warm(0.0, w, DT, 0.0);
+        let (fuel, from) = (self.engine.books.fuel, self.angle);
+        let (mut torque, mut done, mut all) = (0.0, 0.0, 0.0);
+        while done < cycles.max(1.0) {
+            let (chemical, gave, mut heat) = (self.engine.books.chemical, self.engine.books.wall, 0.0);
+            let mut n = 0.0;
+            // To the step past the cycle's end, so that over many the fraction over is one step's, not one in each.
+            while n < 1.0 || self.angle - from < (done + 1.0) * w * cycle(w) {
+                let out = self.engine.step(&Inputs::warm(self.angle, w, DT, self.rack));
+                self.angle += w * DT;
+                torque += out.torque - out.damping * w;
+                heat += out.q_coolant * DT;
+                n += 1.0;
+            }
+            let burnt = self.engine.books.chemical - chemical;
+            if burnt > 0.0 {
+                self.to_coolant += (heat / burnt - self.to_coolant) * 0.1;
+            }
+            self.walls += ((self.engine.books.wall - gave) / (n * DT) - self.walls) * 0.1;
+            self.engine.soak(self.walls, (warm.t_coolant, warm.t_oil));
+            done += 1.0;
+            all += n;
+        }
+        (torque / all, (self.engine.books.fuel - fuel) / (all * DT))
+    }
+
     /// Runs it on a dynamometer at `speed` until it gives `torque` steadily, over `settle` seconds, its rack turned by a
     /// governor on what the mean torque misses, its walls kept as warm as long running at that load would have them (they
     /// take a minute or so to get there). The mean torque it gives by then: less where its turbocharger still lags.
     pub fn brought(&mut self, speed: RadiansPerSecond, torque: NewtonMeters, settle: Seconds) -> NewtonMeters {
         let (w, want) = (speed.value(), torque.value());
-        // Two crank turns, a four-stroke's cycle, at a time.
-        let cycle = (4.0 * core::f64::consts::PI / w).max(DT);
-        let steps = libm::ceil(cycle / DT);
-        let warm = Inputs::warm(0.0, w, DT, 0.0);
         let (mut mean, mut spent) = (0.0, 0.0);
         while spent < settle.value() {
-            let (chemical, gave, mut heat) = (self.engine.books.chemical, self.engine.books.wall, 0.0);
-            let mut n = 0.0;
-            mean = 0.0;
-            while n < steps {
-                let out = self.engine.step(&Inputs::warm(self.angle, w, DT, self.rack));
-                self.angle += w * DT;
-                mean += (out.torque - out.damping * w) / steps;
-                heat += out.q_coolant * DT;
-                n += 1.0;
-            }
+            (mean, _) = self.hold(w, 1.0);
             self.rack = kn_math::det::clamp(self.rack + GAIN * (want - mean) / want.abs().max(LEAST), 0.0, 1.0);
-            let burnt = self.engine.books.chemical - chemical;
-            if burnt > 0.0 {
-                self.to_coolant += (heat / burnt - self.to_coolant) * 0.1;
-            }
-            self.walls += ((self.engine.books.wall - gave) / (steps * DT) - self.walls) * 0.1;
-            self.engine.soak(self.walls, (warm.t_coolant, warm.t_oil));
-            spent += steps * DT;
+            spent += libm::ceil(cycle(w) / DT) * DT;
         }
         NewtonMeters::new(mean)
     }

@@ -7,8 +7,10 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_shell::Cast;
 use kn_shell::camera::Flyer;
+use kn_stress::lod::bench::Scene;
 use kn_stress::lod::monster::RoadTrain;
-use kn_stress::lod::{GridTown, Yard};
+use kn_stress::lod::{FarAndBack, GridTown, Player, Yard};
+use kn_stress::save::Whole;
 
 use crate::benches::{LodBench, Shown};
 use crate::look::Mark;
@@ -40,14 +42,14 @@ pub(crate) struct Lab {
     pub(crate) build: u32,
     /// The bench built last is drawn, the camera over it.
     pub(crate) drawn: bool,
-    /// Whether the player goes their own way: in a town, on a drive while the camera is elsewhere; at a train or on a
-    /// site, with the camera along.
+    /// Whether the player goes their own way: from the car, away and back, and in a town, on a drive, while the
+    /// camera is elsewhere; at a train, on their visit, or on a site, with the camera along.
     pub(crate) rides: bool,
     /// The last hash check: one thread's and ten's.
     pub(crate) hashes: Option<[Option<u64>; 2]>,
     /// The camera is to be brought to the foreman's eyes.
     pub(crate) joins: bool,
-    /// `N` is held: the train's visitor flies ten times as fast.
+    /// `N` is held: the train's visitor, or the cars', flies ten times as fast.
     hurries: bool,
     rebuild: bool,
 }
@@ -89,6 +91,19 @@ impl Lab {
         }
     }
 
+    /// Whether what it shows is a town, drawn a lab unit to ten metres.
+    pub(crate) const fn at_town(&self) -> bool {
+        matches!(self.shown, Some(Shown::Town(_) | Shown::Living(_) | Shown::Everything(_)))
+    }
+
+    /// Its two cars, if it shows them.
+    pub(crate) fn cars(&self) -> Option<&FarAndBack> {
+        match &self.shown {
+            Some(Shown::Cars(two)) => Some(two),
+            _ => None,
+        }
+    }
+
     /// Its train, if it shows one.
     pub(crate) fn train(&self) -> Option<&RoadTrain> {
         match &self.shown {
@@ -122,11 +137,14 @@ fn under(p: DVec3) -> (f64, f64) {
 }
 
 /// The benches' keys.
-const KEYS: [(KeyCode, LodBench); 4] = [
+const KEYS: [(KeyCode, LodBench); 7] = [
+    (KeyCode::Digit1, LodBench::Twin),
     (KeyCode::Digit2, LodBench::Kron),
     (KeyCode::Digit3, LodBench::Train(1)),
     (KeyCode::Digit4, LodBench::Site(1)),
     (KeyCode::Digit5, LodBench::Town(1)),
+    (KeyCode::Digit6, LodBench::Living(1)),
+    (KeyCode::Digit7, LodBench::Everything(1)),
 ];
 
 /// The keys: a bench by its number, its scale, who the player is, a line brought down, a hash check, the bench
@@ -158,15 +176,27 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, camera
         lab.joins = lab.rides;
     }
     lab.hurries = keys.pressed(KeyCode::KeyN);
-    let Ok(at) = camera.single().map(|f| under(f.eye)) else { return };
+    let Ok(eye) = camera.single().map(|f| f.eye) else { return };
+    let at = under(eye);
     let bolted = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let brings_down = keys.just_pressed(KeyCode::KeyF);
     let stands = (!lab.rides).then_some(at);
-    if let Some(Shown::Town(town)) = &mut lab.shown {
-        town.stand(stands);
-        if brings_down {
-            town.flash_over(at, bolted);
+    let off = (!lab.rides).then(|| eye.length());
+    match &mut lab.shown {
+        Some(Shown::Town(town)) => {
+            town.stand(stands);
+            if brings_down {
+                town.flash_over(at, bolted);
+            }
         }
+        Some(Shown::Cars(two)) => two.fly(off),
+        Some(Shown::Living(town)) => {
+            let was = town.player().map_or(at, |p| p.place);
+            let velocity = (60.0 * (at.0 - was.0), 60.0 * (at.1 - was.1));
+            // They see all round: the camera's own way is not asked for.
+            town.stand(stands.map(|place| Player { place, way: (0.0, 1.0), velocity, eye: eye.y / SCALE }));
+        }
+        _ => {}
     }
 }
 
@@ -194,6 +224,16 @@ pub(crate) fn fresh(lab: Res<Lab>) -> bool {
     !lab.drawn
 }
 
+/// Four steps of `scene`, and what of their time went to its level of detail, ms.
+fn scene(scene: &mut impl Scene) -> f64 {
+    let mut lod = 0.0;
+    for _ in 0..4 {
+        scene.step();
+        lod += scene.times().0 * 1e3;
+    }
+    lod
+}
+
 /// One beat's four steps, in full, and their times.
 pub(crate) fn step(mut lab: ResMut<Lab>) {
     if !lab.drawn {
@@ -217,6 +257,18 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
             }
         }
         Some(Shown::Site(yard)) => lod += yard.frame().0,
+        Some(Shown::Living(town)) => lod += scene(town.as_mut()),
+        Some(Shown::Everything(all)) => {
+            for _ in 0..if hurries { HURRY } else { 1 } {
+                lod += scene(all.as_mut());
+            }
+        }
+        Some(Shown::Cars(two)) => {
+            for _ in 0..if hurries { HURRY } else { 1 } {
+                two.frame();
+                lod += two.lod() * 1e3;
+            }
+        }
         None => return,
     }
     let frame = Frame { lod, total: start.elapsed().as_secs_f64() * 1e3 };

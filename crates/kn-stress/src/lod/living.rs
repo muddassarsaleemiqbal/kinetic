@@ -53,6 +53,8 @@ const STANDS: usize = 960;
 const LINK: u64 = 12;
 const ENGINE: u64 = 140;
 const SWITCH: u64 = 300;
+/// The height of the eyes of a player on the ground, m.
+pub(super) const EYE: f64 = 1.5;
 /// The half angle the player sees, as its cosine, and a car's bounding radius, mm.
 const SEES: f64 = 0.7;
 const RADIUS: u64 = 3_000;
@@ -102,7 +104,33 @@ pub struct LivingTown {
     /// What the builds under way were asked for.
     asked: BTreeMap<(SimEntityId, SimLod), Request>,
     tour: Option<Tour>,
+    /// A player led by another scene or a camera, in place of the tour. Set again before each frame, and no part of a
+    /// save.
+    led: Option<Player>,
     reading: LivingReading,
+}
+
+/// The town's player: where they are, which way they look, and their velocity, each east and north, m and m/s; and
+/// their eye's height, m.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Player {
+    /// Where they are.
+    pub place: (f64, f64),
+    /// Which way they look.
+    pub way: (f64, f64),
+    /// Their velocity.
+    pub velocity: (f64, f64),
+    /// Their eye's height.
+    pub eye: f64,
+}
+
+/// What there is of the town to draw.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LivingMap {
+    /// Each street from end to end, east and north, m.
+    pub streets: Vec<[(f64, f64); 2]>,
+    /// Each car: where it is, east, north and up, m, the way it goes, and its tier.
+    pub cars: Vec<([f64; 3], (f64, f64), usize)>,
 }
 
 /// What an engine is run up to: its car as it was and what its driver asked. None for a car's body.
@@ -191,7 +219,7 @@ impl LivingTown {
         let reading = LivingReading { tiers: [0, 0, 0, 5 * size.streets * size.each], ..LivingReading::default() };
         let kinds = kinds.into_iter().map(Arc::new).collect();
         let tour = Some(Tour::new(size.streets));
-        Some(Self { streets, beyond, kinds, standing, levels, near, built, asked, tour, reading })
+        Some(Self { streets, beyond, kinds, standing, levels, near, built, asked, tour, led: None, reading })
     }
 
     /// Sends the player away: every car goes on as a statistical one.
@@ -201,9 +229,66 @@ impl LivingTown {
         self
     }
 
+    /// Leads the player, and leaves the town `budget` a frame.
+    pub(super) const fn lead(&mut self, player: Player, budget: WorkUnits) {
+        self.led = Some(player);
+        self.levels.manager.set_budget(budget);
+    }
+
+    /// Has the player be `led`, or drive their own way through the town.
+    pub const fn stand(&mut self, led: Option<Player>) {
+        self.led = led;
+    }
+
+    /// What there is of it to draw.
+    #[must_use]
+    pub fn map(&self) -> LivingMap {
+        let ends = |s: &Street| [0.0, 1.0].map(|share| s.along(share));
+        let cars = self.streets.iter().enumerate().flat_map(|(i, s)| {
+            let tier = move |k: usize| self.levels.manager.tier(id(i, k)).map_or(3, slot);
+            s.traffic.agents().iter().enumerate().map(move |(k, a)| (s.place(a.at, a.lane), s.way(), tier(k)))
+        });
+        LivingMap { streets: self.streets.iter().map(ends).collect(), cars: cars.collect() }
+    }
+
+    /// Where its player is.
+    #[must_use]
+    pub fn player(&self) -> Option<Player> {
+        let touring = self.tour.as_ref().map(|tour| {
+            let (place, way) = tour.at(crate::time_of(self.reading.steps, DT_COUPLED));
+            Player { place, way, velocity: (way.0 * streets::DRIVES, way.1 * streets::DRIVES), eye: EYE }
+        });
+        self.led.or(touring)
+    }
+
+    /// One of its cars standing, to copy.
+    pub(super) const fn standing(&self) -> &Arc<Standing> {
+        &self.standing
+    }
+
+    /// Car `k` of street `s`: its tier, its books, where it is on the map, m, and its body where it has one.
+    pub(super) fn car(&self, s: usize, k: usize) -> Option<(SimLod, &StatAgent, [f64; 3], Option<&Car>)> {
+        let street = self.streets.get(s)?;
+        let a = street.traffic.agents().get(k)?;
+        let near = self.near.get(&id(s, k)).map(|n| &n.car);
+        Some((self.levels.manager.tier(id(s, k))?, a, street.place(a.at, a.lane), near))
+    }
+
+    /// How far car `k` of street `s` rides over where it would stand, m. `None` where it is a statistical one.
+    pub(super) fn lift(&self, s: usize, k: usize) -> Option<f64> {
+        let car = &self.near.get(&id(s, k))?.car;
+        Some(self.standing.lift(car, &self.streets.get(s)?.road))
+    }
+
+    /// What car `k` of street `s` is to the statistical world.
+    pub(super) fn kind(&self, s: usize, k: usize) -> Option<&Archetype> {
+        let a = self.streets.get(s)?.traffic.agents().get(k)?;
+        Some(self.kinds.get(usize::try_from(a.archetype).ok()?)?.as_ref())
+    }
+
     /// The manager's view of every car of the town: where it is, how fast it closes, and whether the player sees it.
-    fn seen(&self, (player, way): ((f64, f64), (f64, f64)), eye: f64) -> ([i64; 3], Vec<(SimEntityId, Inputs)>) {
-        let speed = (way.0 * streets::DRIVES, way.1 * streets::DRIVES);
+    fn seen(&self, p: &Player) -> ([i64; 3], Vec<(SimEntityId, Inputs)>) {
+        let (player, way, speed) = (p.place, p.way, p.velocity);
         let mut out = Vec::new();
         for (s, street) in self.streets.iter().enumerate() {
             let along = street.way();
@@ -223,7 +308,7 @@ impl LivingTown {
                 out.push((id(s, k), Inputs { seen, pins: PinMask::NONE, route: true, asleep: false }));
             }
         }
-        ([mm(player.0), mm(player.1), mm(eye)], out)
+        ([mm(player.0), mm(player.1), mm(p.eye)], out)
     }
 
     /// The tiers chosen and changed before the step from tick `now`.
@@ -231,8 +316,8 @@ impl LivingTown {
         if !now.is_multiple_of(4) {
             return;
         }
-        let Some(tour) = &self.tour else { return };
-        let (anchor, inputs) = self.seen(tour.at(crate::time_of(now, DT_COUPLED)), 1.5);
+        let Some(player) = self.player() else { return };
+        let (anchor, inputs) = self.seen(&player);
         let (near, streets, asked) = (&self.near, &self.streets, &mut self.asked);
         let (kinds, standing) = (&self.kinds, &self.standing);
         let boundary = self.levels.boundary(now, (anchor, &inputs), |id, tier| {
@@ -310,8 +395,8 @@ impl LivingTown {
         }
     }
 
-    /// The near cars whose steps fall due at tick `now`, or car `only` whatever its rate, stepped to it: what each driver
-    /// asks, the steps side by side, and their twins told.
+    /// The near cars whose steps fall due at tick `now`, or car `only` whatever its rate, stepped to it: what each
+    /// driver asks, the steps side by side, and their twins told.
     fn drive(&mut self, now: u64, only: Option<SimEntityId>) {
         for (&id, n) in &mut self.near {
             n.steps = only.is_none_or(|o| o == id) && n.due(now, only.is_some());
@@ -383,8 +468,8 @@ impl LivingTown {
         ]
     }
 
-    /// What the town's cars have between them: the distance they have run, m, and the fuel they carry, kg; and the least
-    /// room between two in a lane, m.
+    /// What the town's cars have between them: the distance they have run, m, and the fuel they carry, kg; and the
+    /// least room between two in a lane, m.
     #[must_use]
     pub fn books(&self) -> ([f64; 2], f64) {
         let (mut sums, mut least) = ([0.0, 0.0], f64::INFINITY);

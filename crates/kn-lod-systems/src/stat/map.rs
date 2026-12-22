@@ -18,7 +18,7 @@ pub struct EngineMap {
 impl EngineMap {
     /// A map at rising `speeds` (at least two, from idle to the top), the `most` torque at each, and the fuel flow
     /// at each speed (rows) and `loads` even steps of load from none to the most (columns, at least two). `None` if
-    /// the sizes disagree or the speeds do not rise.
+    /// the sizes disagree, or the speeds do not rise from more than nothing.
     #[must_use]
     pub fn new(
         speeds: &[RadiansPerSecond],
@@ -27,7 +27,7 @@ impl EngineMap {
         fuel: &[KilogramsPerSecond],
     ) -> Option<Self> {
         let speeds: Vec<f64> = speeds.iter().map(|w| w.value()).collect();
-        let rising = speeds.windows(2).all(|w| w.first() < w.get(1));
+        let rising = speeds.first().is_some_and(|&w| w > 0.0) && speeds.windows(2).all(|w| w.first() < w.get(1));
         let fits = speeds.len() >= 2 && most.len() == speeds.len() && loads >= 2 && fuel.len() == speeds.len() * loads;
         (rising && fits).then(|| Self {
             speeds,
@@ -80,7 +80,12 @@ impl EngineMap {
         let at = |r: usize, c: usize| table.get(r * self.loads + c).copied().unwrap_or(0.0);
         let row = |r: usize| at(r, j) + (at(r, j + 1) - at(r, j)) * u;
         let next = (i + 1).min(self.speeds.len() - 1);
-        row(i) + (row(next) - row(i)) * t
+        // Between two speeds what an engine burns or makes a radian is what goes evenly: friction and load each take theirs by the
+        // turn, so the flow bends upward, and a chord across it reads 2 % too much at a light load.
+        let speed = |r: usize| self.speeds.get(r).copied().unwrap_or(1.0);
+        let (a, b) = (speed(i), speed(next));
+        let (first, second) = (row(i) / a, row(next) / b);
+        (first + (second - first) * t) * (a + (b - a) * t)
     }
 
     /// The interval of `w` in the speed axis and the fraction across it, held at the ends.

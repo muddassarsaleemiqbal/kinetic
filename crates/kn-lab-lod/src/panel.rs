@@ -4,7 +4,9 @@
 use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_stress::lod::monster::{Phase, RoadTrain, TrainReading};
-use kn_stress::lod::{GridTown, PostKind, TownReading, Yard};
+use kn_stress::lod::{
+    CarState, EverythingReading, FarAndBack, GridTown, LivingTown, PostKind, TownReading, Yard,
+};
 
 use crate::benches::{LodBench, Shown};
 use crate::look::Tint;
@@ -15,7 +17,7 @@ const LINES: usize = 14;
 const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
 const RED: Color = Color::srgb(1.0, 0.4, 0.35);
 const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
-const KEYS: &str = "2 3 4 5 bench  [ ] scale  F line to earth  Shift+F all phases  P player  N hurry (hold)  V colours  H hashes  R rebuild  \
+const KEYS: &str = "1 to 7 bench  [ ] scale  F line to earth  Shift+F all phases  P player  N hurry (hold)  V colours  H hashes  R rebuild  \
                     Space hold  F3";
 
 /// The panel.
@@ -152,6 +154,53 @@ fn site(yard: &Yard) -> Vec<String> {
     ]
 }
 
+/// The town of cars.
+fn living(town: &LivingTown) -> Vec<String> {
+    let (r, (cars, beyond), (_, room)) = (town.reading(), town.size(), town.books());
+    let [a, b, c, d] = r.tiers;
+    let ([nearer, mid, far], [off, less, gone]) = (r.finer, r.coarser);
+    vec![
+        format!("{cars} cars in the town: LOD0 {a}, LOD1 {b}, LOD2 {c}, LOD3 {d}; {beyond} beyond it"),
+        format!("came nearer across LOD0/1, 1/2, 2/3: {nearer}, {mid}, {far}; went farther: {off}, {less}, {gone}"),
+        format!("{} work units held; least room between two cars {room:.1} m", r.cost),
+        format!(
+            "a change moved a car {:.1e} m, {:.1e} m/s at most; {} failed",
+            r.jump.place,
+            r.jump.speed,
+            town.faults()
+        ),
+    ]
+}
+
+/// L5's train, stream and budget.
+fn everything(r: &EverythingReading) -> Vec<String> {
+    let ([train, stream, town, all], (came, went)) = (r.work, r.stream);
+    vec![
+        format!("train LOD{}; the player {}, {:.0} m from its cab", r.train.tier, visit(r.train.phase), r.train.gap),
+        format!("work units: train {train}, stream {stream}, town {town}, of {all}; {came} cars came, {went} went"),
+    ]
+}
+
+/// The two cars: what the whole one has, and by how much the other is off.
+fn cars(two: &FarAndBack) -> Vec<String> {
+    let Some([a, b]) = two.cars() else { return vec!["the cars are gone".to_owned()] };
+    let ([finer, coarser], failed) = two.changes();
+    let by = |of: fn(&CarState) -> f64| of(&b) - of(&a);
+    let ride = match (a.ride, b.ride) {
+        (Some(a), Some(b)) => format!("rides {:+.2} mm, off by {:+.3}", a * 1e3, (b - a) * 1e3),
+        _ => "no springs far away".to_owned(),
+    };
+    vec![
+        format!("LOD{} beside LOD{}; the player {:.0} m off", b.tier, a.tier, two.player().0),
+        format!("run {:.1} m, off by {:+.3}; {:.2} m/s, by {:+.4}", a.run, by(|c| c.run), a.speed, by(|c| c.speed)),
+        format!("energy of motion {:.1} kJ, off by {:+.3}", a.energy * 1e-3, by(|c| c.energy) * 1e-3),
+        format!("fuel {:.4} kg, off by {:+.2} g", a.fuel, by(|c| c.fuel) * 1e3),
+        format!("battery {:.2} kC, off by {:+.1} C", a.charge * 1e-3, by(|c| c.charge)),
+        format!("coolant {:.1} C, off by {:+.2}; {ride}", a.coolant - 273.15, by(|c| c.coolant)),
+        format!("tier changed {finer} finer, {coarser} coarser; {failed} failed"),
+    ]
+}
+
 /// The hash check's line.
 fn hashes(checked: Option<[Option<u64>; 2]>) -> (String, Color) {
     match checked {
@@ -172,13 +221,27 @@ fn lines(lab: &mut Lab, tint: Tint) -> Vec<(String, Color)> {
         }
         Some(Shown::Site(yard)) => out.extend(site(yard).into_iter().map(|l| (l, PLAIN))),
         Some(Shown::Train(t)) => out.extend(train(t, t.reading()).into_iter().map(|l| (l, PLAIN))),
+        Some(Shown::Living(t)) => out.extend(living(t).into_iter().map(|l| (l, PLAIN))),
+        Some(Shown::Everything(all)) => {
+            let found = living(all.town()).into_iter().chain(everything(&all.reading()));
+            out.extend(found.map(|l| (l, PLAIN)));
+        }
+        Some(Shown::Cars(two)) => out.extend(cars(two).into_iter().map(|l| (l, PLAIN))),
         None => out.push(("the bench could not be built".to_owned(), RED)),
     }
-    let at_train = lab.train().is_some();
+    let at_train = !lab.at_town();
     let on_site = lab.site().is_some();
     let camera = match (at_train, lab.rides) {
-        (false, true) if on_site => "the camera goes with the foreman",
-        (false, false) if on_site => "the camera is its own (the foreman is the amber post)",
+        (_, true) if on_site => "the camera goes with the foreman",
+        (_, false) if on_site => "the camera is its own (the foreman is the amber post)",
+        _ if lab.cars().is_some() && lab.rides => "the player flies off and back by themselves (the amber post)",
+        _ if matches!(lab.bench, LodBench::Everything(_)) => {
+            "the player goes to the train by themselves (the white post)"
+        }
+        _ if matches!(lab.bench, LodBench::Living(_)) && lab.rides => {
+            "the player drives round the middle (the white post)"
+        }
+        _ if lab.cars().is_some() => "the player is the camera: fly it away and back",
         (false, true) => "the player drives through the town (the amber post)",
         (false, false) => "the player is the camera",
         (true, true) => "the camera goes with the player",
@@ -225,7 +288,7 @@ mod tests {
         assert!(out.len() <= LINES, "{} lines", out.len());
         assert_eq!(out[1], ("frame 1.00 ms of 2.8, worst 1.00".to_owned(), GREEN));
         assert!(out[3].0.starts_with("8 of 8 streets reduced"), "{}", out[3].0);
-        lab.frames = vec![Frame { lod: 0.3, total: 9.0 }; 10];
+        lab.frames = vec![Frame { lod: 0.5, total: 9.0 }; 10];
         assert!(lines(&mut lab, Tint::Tier)[1..3].iter().all(|(_, c)| *c == RED));
     }
 
@@ -237,6 +300,16 @@ mod tests {
         let out = lines(&mut lab, Tint::State);
         assert!(out.len() <= LINES, "{} lines", out.len());
         assert_eq!(out[0].0, "bench 4, L3, fifty working machines, ×1");
+    }
+
+    /// The two cars' panel fits, and says what each is.
+    #[test]
+    fn the_panel_says_what_the_two_cars_are() {
+        let mut lab = Lab::new();
+        (lab.bench, lab.shown) = (LodBench::Twin, LodBench::Twin.build());
+        let out = lines(&mut lab, Tint::Tier);
+        assert!(out.len() <= LINES, "{} lines", out.len());
+        assert!(out[2].0.starts_with("LOD3 beside LOD3; the player 0 m off"), "{}", out[2].0);
     }
 
     /// The train's panel fits too, and says where its visit stands.

@@ -41,7 +41,7 @@ use visit::{BESIDE, Player};
 /// Master ticks a frame.
 const FRAME: u64 = 4;
 /// Where the first train starts along the road, m, and how far behind it each further one does.
-const START: f64 = 10_000.0;
+pub(super) const START: f64 = 10_000.0;
 const BEHIND: f64 = 1_000.0;
 /// The simulation's budget for one such vehicle and its costs at each tier, work units a frame: scene I's whole budget
 /// is the frame's (`PLAN.md` §17.3), a train at 60 and at 30 Hz a quarter and an eighth of its share, and a vehicle on
@@ -225,6 +225,12 @@ impl RoadTrain {
     #[must_use]
     pub const fn slowest(&self) -> f64 {
         self.slowest
+    }
+
+    /// What its vehicles cost a frame at the tiers they are at.
+    #[must_use]
+    pub fn cost(&self) -> WorkUnits {
+        self.vehicles.iter().fold(WorkUnits(0), |sum, v| sum + TierCosts(COSTS.map(WorkUnits)).at(v.tier()))
     }
 
     /// What there is to see of it.
