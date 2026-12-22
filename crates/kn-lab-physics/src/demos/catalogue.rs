@@ -3,7 +3,7 @@
 use bevy::prelude::KeyCode;
 use kn_math::DVec3;
 
-use super::{failure, hitch, loose, ramps, structures, tables, train};
+use super::{failure, hitch, loose, ramps, structures, tables, train, yard};
 use crate::sim::Lab;
 
 /// A demo in the spawn menu.
@@ -22,6 +22,7 @@ pub(crate) enum Demo {
     Tables,
     Ramps,
     Hitches,
+    Yard,
     Gears,
     Thousand,
     TenThousand,
@@ -29,7 +30,7 @@ pub(crate) enum Demo {
 
 impl Demo {
     /// Every demo, in menu order.
-    pub(crate) const ALL: [Self; 16] = [
+    pub(crate) const ALL: [Self; 17] = [
         Self::Boxes,
         Self::Spheres,
         Self::Stack,
@@ -43,6 +44,7 @@ impl Demo {
         Self::Tables,
         Self::Ramps,
         Self::Hitches,
+        Self::Yard,
         Self::Gears,
         Self::Thousand,
         Self::TenThousand,
@@ -64,6 +66,7 @@ impl Demo {
             Self::Tables => "Tables that break",
             Self::Ramps => "Wet, greased, iced ramps",
             Self::Hitches => "Tow balls, with and without a head",
+            Self::Yard => "Tug that couples its trailer",
             Self::Gears => "Gear train",
             Self::Thousand => "1,000 boxes",
             Self::TenThousand => "10,000 boxes",
@@ -86,6 +89,7 @@ impl Demo {
             Self::Tables => KeyCode::KeyT,
             Self::Ramps => KeyCode::KeyG,
             Self::Hitches => KeyCode::KeyH,
+            Self::Yard => KeyCode::KeyJ,
             Self::Gears => KeyCode::Digit0,
             Self::Thousand => KeyCode::KeyB,
             Self::TenThousand => KeyCode::KeyN,
@@ -108,6 +112,7 @@ impl Demo {
             Self::Tables => "T",
             Self::Ramps => "G",
             Self::Hitches => "H",
+            Self::Yard => "J",
             Self::Gears => "0",
             Self::Thousand => "B",
             Self::TenThousand => "N",
@@ -134,6 +139,7 @@ pub(crate) fn spawn(lab: &mut Lab, demo: Demo, at: DVec3) {
         Demo::Tables => tables::tables(lab, at),
         Demo::Ramps => ramps::ramps(lab, at),
         Demo::Hitches => drop(hitch::hitches(lab, at)),
+        Demo::Yard => drop(yard::yard(lab, at)),
         Demo::Gears => train::gear_train(lab, at),
     }
 }

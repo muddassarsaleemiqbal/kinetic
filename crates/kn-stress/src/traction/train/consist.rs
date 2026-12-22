@@ -14,14 +14,12 @@ use kn_units::{Meters, Newtons, NewtonsPerMeter};
 use super::brake::Air;
 use super::profile::table;
 use super::vehicle::{Design, LOCOMOTIVE, Laid, Vehicle, WAGON, add};
-use super::yard::{APPROACH, CREST, Yard};
+use super::yard::{CLEAR, CREST, Yard};
 use crate::Hasher;
 use crate::save::{Whole, part};
 
 /// The speed it runs through the ladder at, m/s: 60 km/h.
 pub const SPEED: f64 = 60.0 / 3.6;
-/// The leading vehicle's middle at the start, along the approach.
-const FRONT: f64 = APPROACH - 12.0;
 /// A knuckle pair's free slack each way (`rail.md` §5.2: 12–38 mm a pair).
 const SLACK: f64 = 0.025;
 /// A coupler's shank: a steel bar 150 by 120 mm over 0.6 m, `E A / L` with `E` 210 GPa.
@@ -78,14 +76,15 @@ impl Train {
     /// Two locomotives and `wagons` wagons on the approach at [`SPEED`], released. `None` if a part cannot be built.
     #[must_use]
     pub fn new(wagons: u32) -> Option<Self> {
-        let yard = Yard::new()?;
         let table = table()?;
         let lift = table.at(Meters::new(0.0)).lift.value();
         let mut world = World::new(Settings::default());
         let dt = world.settings().step.value();
         let mut designs = vec![LOCOMOTIVE, LOCOMOTIVE];
         designs.extend((0..wagons).map(|_| WAGON));
-        let (mut vehicles, mut mid, mut last) = (Vec::new(), FRONT, 0.0);
+        let yard = Yard::new(Meters::new(designs.iter().map(|d| d.length).sum()))?;
+        let front = yard.before.value() - CLEAR;
+        let (mut vehicles, mut mid, mut last) = (Vec::new(), front, 0.0);
         for d in &designs {
             mid -= 0.5 * (last + d.length);
             last = d.length;

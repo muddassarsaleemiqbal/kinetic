@@ -148,6 +148,9 @@ impl World {
         phase("narrow", || {
             let ctx = (self.now.as_slice(), self.bodies.as_slice(), dt);
             kn_contact::narrow_active(&mut self.contacts, &mut self.spare_contacts, &mut self.active.runs, &pairs, ctx);
+            if self.fold_contacts() {
+                self.active.runs = self.awake_runs();
+            }
         });
     }
 
@@ -165,15 +168,14 @@ impl World {
         self.active.mask = self.trees.iter().map(|t| t.asleep).collect();
         self.active.bodies = bodies;
         self.active.edges = self.active_edges();
-        let awake = |b: usize| self.now.get(b).is_some_and(|n| n.awake);
-        self.active.runs = self
-            .contacts
-            .pairs()
-            .iter()
-            .enumerate()
-            .filter_map(|(i, p)| (awake(p.a) || awake(p.b)).then_some(i))
-            .collect();
+        self.active.runs = self.awake_runs();
         self.active.valid = true;
+    }
+
+    /// The contact set's pairs with an awake side, by their places in it.
+    fn awake_runs(&self) -> Vec<usize> {
+        let awake = |b: usize| self.now.get(b).is_some_and(|n| n.awake);
+        self.contacts.pairs().iter().enumerate().filter_map(|(i, p)| (awake(p.a) || awake(p.b)).then_some(i)).collect()
     }
 
     /// The enlarged-box pairs with an awake side that pass the broad phase's filters (`Broad::pairs` and the welds'
@@ -188,7 +190,7 @@ impl World {
             .filter(|&(a, b)| {
                 (awake(a) || awake(b))
                     && (group(a) == 0 || group(a) != group(b))
-                    && self.jointed.binary_search(&(a, b)).is_err()
+                    && !self.joined_shut((a, b))
                     && self.ignored.binary_search(&(a, b)).is_err()
                     && self.layers_allow(a, b)
                     && self.parting.binary_search(&(a, b)).is_err()

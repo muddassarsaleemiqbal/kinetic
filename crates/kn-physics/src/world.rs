@@ -25,6 +25,7 @@ mod driven;
 mod edit;
 mod export;
 mod external;
+mod folding;
 mod grow;
 mod impact;
 mod islands;

@@ -13,8 +13,10 @@ use kn_align::{Grade, Piece, Plan, Pose, Profile};
 use kn_rail_network::{Edge, EdgeEnd, EdgeId, End, Network};
 use kn_units::{Meters, Radians, RadiansPerMeter};
 
-/// The approach's length.
+/// The approach's length for a train it holds; a longer one's is as long as it, and its run-out longer by as much.
 pub const APPROACH: f64 = 700.0;
+/// How far a train stands clear of the approach's ends.
+pub const CLEAR: f64 = 12.0;
 /// The main line between two turnouts' toes.
 const BETWEEN: f64 = 50.0;
 /// The turnouts.
@@ -34,6 +36,8 @@ pub struct Yard {
     pub network: Network,
     /// The approach.
     pub approach: EdgeId,
+    /// The approach's length.
+    pub before: Meters,
     /// The run-out.
     pub runout: EdgeId,
     /// The main line between the turnouts.
@@ -55,13 +59,15 @@ fn at(edge: EdgeId, end: End) -> EdgeEnd {
 }
 
 impl Yard {
-    /// The yard. `None` if an edge cannot be laid.
+    /// The yard for a train `train` long. `None` if an edge cannot be laid.
     #[must_use]
-    pub fn new() -> Option<Self> {
+    pub fn new(train: Meters) -> Option<Self> {
+        let length = APPROACH.max(train.value() + 2.0 * CLEAR);
+        let falls = RUNOUT - CREST + length - APPROACH;
         let mut network = Network::new();
         let line = |length: f64| Piece::Line { length: m(length) };
-        let approach = level(&mut network, (0.0, 0.0), &[line(APPROACH)])?;
-        let (mut before, mut x, mut ladder) = (approach, APPROACH, Vec::new());
+        let approach = level(&mut network, (0.0, 0.0), &[line(length)])?;
+        let (mut before, mut x, mut ladder) = (approach, length, Vec::new());
         for _ in 0..TURNOUTS {
             let main = level(&mut network, (x, 0.0), &[line(BETWEEN)])?;
             let lead = Piece::Arc { length: m(30.0), curvature: RadiansPerMeter::new(1.0 / 190.0) };
@@ -71,14 +77,14 @@ impl Yard {
             ladder.push(main);
             (before, x) = (main, x + BETWEEN);
         }
-        let plan = Plan::new(Pose { x: m(x), z: m(0.0), heading: Radians::new(0.0) }, &[line(RUNOUT)])?;
+        let plan = Plan::new(Pose { x: m(x), z: m(0.0), heading: Radians::new(0.0) }, &[line(CREST + falls)])?;
         let mut edge = Edge::level(plan, m(0.0), 0.0, m(GAUGE))?;
-        let pieces = [Grade { length: m(CREST), end: GRADE }, Grade { length: m(RUNOUT - CREST), end: GRADE }];
+        let pieces = [Grade { length: m(CREST), end: GRADE }, Grade { length: m(falls), end: GRADE }];
         edge.profile = Profile::new(m(0.0), 0.0, &pieces)?;
         let runout = network.add(edge);
         network.join(at(before, End::Finish), at(runout, End::Start));
         network.buffer(at(runout, End::Finish));
-        Some(Self { network, approach, runout, ladder })
+        Some(Self { network, approach, before: m(length), runout, ladder })
     }
 
     /// Whether `edge` is the main line between two turnouts.

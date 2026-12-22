@@ -18,6 +18,7 @@ impl World {
         let (mut found, mut spare) = (kn_contact::ContactSet::default(), kn_contact::ContactSet::default());
         let dt = self.settings.step.value();
         kn_contact::narrow_phase(&mut found, &mut spare, &pairs, &self.now, &self.bodies, dt);
+        self.drop_folded(&mut found);
         let mut deepest: Option<(BodyId, BodyId, f64)> = None;
         for pair in found.pairs() {
             let (Some(pa), Some(pb)) = (self.now(pair.a).pose, self.now(pair.b).pose) else { continue };

@@ -3,7 +3,7 @@
 use kn_physics::{JointId, JointMotion, World};
 use kn_units::NewtonMeters;
 
-use super::{Feeder, Train};
+use super::{Feeder, Train, Yard};
 
 /// The joints and trains the HUD reads.
 #[derive(Default)]
@@ -18,6 +18,8 @@ pub(crate) struct Readouts {
     pub(crate) tables: Vec<super::Table>,
     /// Each gear train.
     pub(crate) trains: Vec<Train>,
+    /// Each yard tug with its trailer.
+    pub(crate) yards: Vec<Yard>,
 }
 
 /// A hinge's speed in rad/s (zero for anything else).

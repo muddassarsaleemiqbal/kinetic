@@ -13,6 +13,13 @@
 //! 11.2), and the friction, whose rows answer as they ever did, takes its share first. Where a push that large is truly
 //! needed, a toggle's, the turns go on to it: only the way there changes, not what the rows ask for.
 //!
+//! **What the rows ask for is no more than the surfaces' own push.** A contact is a spring as stiff as makes the mass it
+//! moves ring at its set frequency (Catto's soft step, `solve.rs`), and that mass, for a contact its joints wedge, is the
+//! machine's lever over the hair by which the normal misses the pins: a gate of 785 kg let down on the ground and hung
+//! there on a hinge 1e-5 rad out of plumb pushed on the ground with 11.6 MN for the 70 µm its weight had sunk it, and
+//! its hinge held that down. The stiffness is the two surfaces' and not what the joints hold behind them, so it is never
+//! more than the whole mass parted would have ([`Part::stiffest`]): the gate goes on bearing on the ground by its weight.
+//!
 //! What a contact would part is the whole tree from the world it hangs in, or the lighter side of a tree from the other
 //! between two of its own links. A free tree against anything else answers with at least its whole mass's share already
 //! (its rigid motion is among those the push may choose), and is left alone, as is every row not wedged.
@@ -29,7 +36,32 @@ use crate::view::View;
 const JAMMED: f64 = 1e-3;
 const FOLDED: f64 = 0.1;
 
+/// The most a contact between two links of one tree is as stiff as, over the lighter side's mass moved freely: near the
+/// pins it has a real lever, and is to hold what the machine folds onto it with.
+const FOLDED_STIFF: f64 = 10.0;
+
 impl Part<'_> {
+    /// The most mass a contact row's stiffness is reckoned from, kg: that of the whole hung tree it presses on, or a few
+    /// times the lighter side's between two links of one tree. `None` where a free tree is on it, whose own mass is the
+    /// most it can answer with.
+    pub(super) fn stiffest(&self, row: &Row) -> Option<f64> {
+        let mut answers = 0.0;
+        for tree in row_trees(row).into_iter().flatten() {
+            let t = self.tree(tree)?;
+            let mut links = row.sides.iter().filter_map(|s| match *s {
+                Side::Body { tree: of, link, .. } if of == tree => Some(link),
+                _ => None,
+            });
+            let mass = match (links.next()?, links.next()) {
+                (a, Some(b)) if a != b => FOLDED_STIFF * parted(t, a, b)?,
+                _ if t.is_free() => return None,
+                _ => t.links.iter().map(|l| l.mass).sum::<f64>(),
+            };
+            answers += 1.0 / mass;
+        }
+        (answers > 0.0 && answers.is_finite()).then(|| 1.0 / answers)
+    }
+
     /// The least a contact row is taken to answer an impulse, 1/kg (module documentation).
     pub(super) fn jammed(&self, row: &Row) -> f64 {
         let least = |tree: usize| {

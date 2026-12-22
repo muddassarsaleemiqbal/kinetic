@@ -237,7 +237,7 @@ impl Part<'_> {
             let answer = kn_math::det::max(k, self.jammed(row));
             let mass = if k > 0.0 && k > BLOCKED * free { 1.0 / answer } else { 0.0 };
             let share = if normal && mass > 0.0 { self.link_share(tree, link, j) } else { 1.0 };
-            return (mass, share);
+            return (mass, if normal { self.own_share(row, mass, share) } else { share });
         }
         let h = self.substep();
         let free = self.free_scale(row);
@@ -273,7 +273,22 @@ impl Part<'_> {
         }
         let floor = free.map_or(1e-12, |f| BLOCKED * f);
         let jammed = if free.is_some() { self.jammed(row) } else { 0.0 };
-        if k > 0.0 && k > floor { (1.0 / kn_math::det::max(k, jammed), bodies_share(springs, k)) } else { (0.0, 1.0) }
+        if k > 0.0 && k > floor {
+            let mass = 1.0 / kn_math::det::max(k, jammed);
+            let share = bodies_share(springs, k);
+            (mass, if normal { self.own_share(row, mass, share) } else { share })
+        } else {
+            (0.0, 1.0)
+        }
+    }
+
+    /// The share of a contact's `mass` its stiffness is reckoned from: its bodies' own, `share`, and no more than the
+    /// mass it parts (`jammed.rs`).
+    fn own_share(&self, row: &Row, mass: f64, share: f64) -> f64 {
+        match self.stiffest(row) {
+            Some(most) if share * mass > most => most / mass,
+            _ => share,
+        }
     }
 
     /// The bodies' share of a contact's normal on one link of `tree` along `j` ([`Self::row_mass`]), from its response

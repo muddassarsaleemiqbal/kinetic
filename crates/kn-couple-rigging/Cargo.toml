@@ -1,0 +1,17 @@
+[package]
+name = "kn-couple-rigging"
+version = "0.1.0"
+description = "What hitches one machine to another or to its load, in the world: couplings and hooks that latch by their geometry, turn as their kind does, give way past their rating and let go when told, a trailer's overrun brakes, and what a rope loses over its sheaves."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-physics.workspace = true
+kn-units.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

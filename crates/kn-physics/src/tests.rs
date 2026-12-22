@@ -29,6 +29,7 @@ mod external_looped;
 mod external_sprung;
 mod external_stop;
 mod films;
+mod folding;
 mod found;
 mod fourbar;
 mod fracture;

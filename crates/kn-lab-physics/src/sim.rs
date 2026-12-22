@@ -156,6 +156,7 @@ pub(super) fn step(time: Res<Time>, mut lab: ResMut<Lab>, mut drawn: Query<(&mut
         let ms = start.elapsed().as_secs_f64() * 1e3;
         super::demos::feed(lab);
         super::demos::snap(lab);
+        super::demos::work(lab);
         lab.step_ms = if lab.step_ms == 0.0 { ms } else { 0.9 * lab.step_ms + 0.1 * ms };
         if lab.world.counts().1 > 0 {
             let since = &mut lab.since;

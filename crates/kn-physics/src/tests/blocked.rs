@@ -103,3 +103,34 @@ fn a_light_part_on_a_heavy_turntable_stops_it_on_a_stop() {
     assert!(turning.length() < 1e-3, "the turntable still turns at {} rad/s", turning.length());
     assert_eq!(w.faults(), 0);
 }
+
+/// A steel gate (2 m by 1 m, 50 mm thick, 785 kg) let down on the ground and hung there on a hinge out of plumb by 1e-5
+/// to 1e-3 rad: the ground's push is all but along the hinge, so the mass the gate answers it with is its lever over that
+/// hair, a billion times its own. The ground goes on bearing on it as it did, its hinge little; it bore 11.6 MN.
+#[test]
+fn a_gate_hung_as_it_stands_on_the_ground_pulls_little_on_its_hinge() {
+    for tilt in [0.0, 1e-5, 1e-4, 1e-3] {
+        let mut w = World::new(Settings::default());
+        let slab = Shape::cuboid(DVec3::new(10.0, 1.0, 10.0));
+        w.add_body(&BodyDesc::fixed(slab, Material::STEEL, Pose::at(DVec3::Y * -0.5))).unwrap();
+        let post = Shape::cuboid(DVec3::splat(0.1));
+        let post = w.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(DVec3::new(-1.2, 1.0, 0.0)))).unwrap();
+        let gate = Shape::cuboid(DVec3::new(2.0, 1.0, 0.05));
+        let gate = w.add_body(&BodyDesc::dynamic(gate, Material::STEEL, Pose::at(DVec3::Y * 0.5))).unwrap();
+        for _ in 0..60 {
+            w.step();
+        }
+        let plumb = DVec3::new(tilt, 1.0, 0.0);
+        let hinge = JointKind::Hinge { limits: None };
+        let hinge = joint_here(&w, hinge, post, gate, DVec3::new(-1.0, 1.0, 0.0), plumb);
+        let hinge = w.add_joint(post, gate, &hinge).unwrap();
+        let mut most = 0.0_f64;
+        for _ in 0..240 {
+            w.step();
+            most = most.max(w.joint_load(hinge).unwrap().force.length());
+        }
+        let weight = 785.0 * 9.806_65;
+        assert!(most < 1.5 * weight, "{tilt}: {most} N against {weight}");
+        assert!(w.faults() == 0 && w.velocity(gate).unwrap().1.length() < 1e-3, "{tilt}");
+    }
+}

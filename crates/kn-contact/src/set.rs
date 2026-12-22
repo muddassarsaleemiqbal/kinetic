@@ -258,6 +258,27 @@ impl ContactSet {
         }
     }
 
+    /// Keeps, of each pair `of` gives a test for, only the points that pass it, and every point of the other pairs;
+    /// whether any went.
+    pub fn sift<K: Fn(&ContactPoint) -> bool>(&mut self, of: impl Fn(usize, usize) -> Option<K>) -> bool {
+        let fails = |p: &PairEntry| of(p.a, p.b).is_some_and(|keep| !self.points_of(p).iter().all(keep));
+        if !self.pairs.iter().any(fails) {
+            return false;
+        }
+        let old = core::mem::take(self);
+        let mut kept = Vec::new();
+        for p in &old.pairs {
+            kept.clear();
+            let points = old.points_of(p);
+            match of(p.a, p.b) {
+                Some(keep) => kept.extend(points.iter().filter(|c| keep(c)).copied()),
+                None => kept.extend_from_slice(points),
+            }
+            self.push(p.a, p.b, &kept, p.found);
+        }
+        true
+    }
+
     /// This set's pairs and `other`'s, its bodies renumbered by `map` (a pair with a body `map` gives no number is
     /// dropped), in one sorted set, for two worlds joined into one. `None` when `map` would swap a pair's sides: a
     /// manifold is kept from its lower body's side ([`Found::relative`]), so its sides cannot be swapped.

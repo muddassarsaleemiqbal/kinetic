@@ -18,7 +18,8 @@ impl World {
         let dt = world.span();
         phase("broad.bounds", || broad.refresh(&mut now, &world.bodies, world.moves, dt, |b| world.now_of(b)));
         self.now = now;
-        let mut pairs = broad.pairs(&self.now, &self.jointed, &self.ignored, &self.groups);
+        let shut = self.shut_pairs();
+        let mut pairs = broad.pairs(&self.now, shut.as_deref().unwrap_or(&self.jointed), &self.ignored, &self.groups);
         self.broad = broad;
         // Bodies whose layers keep them apart (`layers.rs`).
         if !self.layers.is_empty() {
@@ -65,7 +66,10 @@ impl World {
             Some(Parent::Link(p)) => self.weld_of(tree, p),
             _ => None,
         };
-        la != lb && up(la) != Some(lb) && up(lb) != Some(la)
+        // A folding joint's two sides touch away from it (`folding.rs`).
+        la != lb
+            && (up(la) != Some(lb) || self.hangs_folding(tree, la))
+            && (up(lb) != Some(la) || self.hangs_folding(tree, lb))
     }
 
     /// The link `link` of tree `tree` is welded to (`welded_to`).
@@ -140,5 +144,6 @@ impl World {
     pub(crate) fn narrow_phase(&mut self, pairs: &[(usize, usize)]) {
         let dt = self.span();
         kn_contact::narrow_phase(&mut self.contacts, &mut self.spare_contacts, pairs, &self.now, &self.bodies, dt);
+        self.fold_contacts();
     }
 }

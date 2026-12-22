@@ -25207,3 +25207,80 @@ warms to the fins.
 Tested: 3 kW leaves by 81 g/s of air and still losses to 0.1 %, the fan takes an eighth at half the speed; machines lab, bench 1, fourth
 station: a 190 cm³ mower holds its blade to a tenth from bare air to the thickest grass with its fins at some 145 °C, and with its screen
 left to mat its oil thins under half a bar and its bearings seize.
+
+## 790. The freight yard is as long as its train (`kn-stress` `traction/train/yard.rs`) (2026-12-22)
+
+C3-train could not be built at twice its size: 80 wagons are longer than the 700 m approach they stood on. The approach is now
+the train's length and 12 m clear at each end, never under 700 m, and the run-out longer by as much. At its own size nothing
+moved.
+
+## 791. A coupled truck and trailer touch each other away from their coupling (`World::set_joint_folding`) (2026-12-22)
+
+**Context.** `PLAN.md` §17.6a asks that "coupled bodies collide, so jack-knife is a real contact". Two bodies a joint joins never
+touched anywhere, since their knuckles lie inside each other as built.
+
+**Choice.** A joint may be told a radius round its anchor. The two bodies, and what is welded to them, touch farther from it than
+that and nowhere nearer. The points inside it are dropped after the narrow phase, so a rig's own shapes need no change and a
+world with no folding joint does no work for it. Off for every joint until it is asked for: a door's knuckles, a boom's
+lugs and every scene so far are as they were.
+
+**Not done.** Leaving the coupling out as bodies of its own (a plate pitching on its bearings is one, and then the trailer is not
+joined to the chassis at all) works for a fifth wheel but not for a ball on a car's bumper.
+
+**Test.** A trailer pushed round by 100 kN·m stops with its front on its tractor's corner at 72.3°, within 0.002 rad of the hand
+sum, and its pin carries the corner's 128 kN and the push, within 1 %.
+
+## 792. A contact its joints wedge is no stiffer than the mass it parts (`kn-constraint` `solve/jammed.rs`) (2026-12-22)
+
+**Context.** A 785 kg gate let down on the ground and hung there on a hinge 1e-5 rad out of plumb pulled on that hinge with
+11.6 MN. A contact is a spring that makes the mass it moves ring at a set frequency, and the mass a gate answers with along its
+own hinge is its lever over that hair, a billion times its own. It stood 70 µm in the ground, as its weight had left it, and was pushed out of it by
+that spring. Any door, gate or machine jointed where it stands on something would break its joint by it.
+
+**Choice.** The spring is reckoned from no more than the mass of the whole hung tree, or ten times the lighter side between two
+links of one tree. How stiff two surfaces are is theirs, not that of what is held behind them. A free machine is left alone: its
+own mass is the most it can answer with.
+
+**Test.** The same gate at 0 to 1e-3 rad pulls under 1.5 times its weight. All of `kn-physics`, `kn-constraint` and
+`kn-contact` passes as before.
+
+## 793. Couplings that latch by their geometry and give way by force (`kn-couple-rigging`) (2026-12-22)
+
+**Context.** `PLAN.md` §17.6a: "couplings latch by their geometry; coupling strengths are real ratings". Every hitch so far was a
+joint made with its scene.
+
+**Choice.** A `Coupling` is a jaw on one body and an eye on another. The jaw's cheeks are shapes on its body, a V from the lips to
+the seat, so the pin is led home by contact or strikes a lip. The latch falls when the eye's middle passes within a few
+millimetres of the seat, from the mouth's side and upright. It then holds as its kind does: turning on the pin, round a ball's
+cone, or loose on a hook. A pull toward the mouth is the lock's to bear and any other the body's. It is let go only when the pull on
+the lock is small, and latches again once the eye has left it.
+
+**The load it judges by.** The world's joints are rigid, so a knock is a momentum taken within one step, `J / dt`, whatever the
+step. The steel feels `J √(k / m)`. A lag of `√(m / k)` on the load gives that for a knock and the load itself for a steady one.
+
+**Figures.** A coupling head's lock from UN Regulation 55's own test, `g (C + S)`; a pintle's from its 0.25 `D`; a hook's bowl from
+the four times its working load of EN 1677. **Estimates**, each marked: the steel round a lock at 3.5 `D`, the couplings'
+stiffnesses, the pull a release works under, and a hook's spring latch at a twentieth of its load.
+
+**Test.** A 1 t trailer backed on up to 0.15 m off line is led home and locked, and 0.2 m off is not. A head let down 20 mm off its
+ball finds it, holds 0.95 of 14.5 kN and lets go within 5 % of it. A 2 t hook holds three times its load laid on
+gently, and breaks under 20 kN let go through 40 mm of slack.
+
+## 794. What a rope loses over a turning sheave (`kn_couple_rigging::SheaveLoss`) (2026-12-22)
+
+A sheave had no loss at all, so a six-fall crane lifted as easily as it lowered. The loss is the sheave's hinge's own dry friction, set each
+step to `(1 − η) T R` from the rope's tighter side: 0.98 on rolling bearings, 0.96 on plain bushes (DIN 15020-1). The hinge is told
+only when it moves by more than 2 %, so a crane at rest sleeps. A 500 kg load stands for any pull within 1.5 % of its weight and
+moves past it as the hand sum has it, within 6 %. The wind on a hung load needed nothing new: an `AeroBody` on the load is it.
+**Left:** the scenes' cranes do not have the loss yet.
+
+## 795. Overrun brakes (`kn_couple_rigging::Overrun`) (2026-12-22)
+
+The head slides in the drawbar on a damper, past a threshold draws the rod, and each wheel's torque follows the rod. Every figure
+is the rule's for the trailer's weight `G` (71/320/EEC, Annex VIII, 9.2.3 and 9.3.1): a threshold of 0.03 `G` and brakes of 0.5
+`G` at a push of 0.10 `G`; the strokes are typical and marked so. Backing up, the drums carry their leading shoes off within half a radian and
+5 % is left, under the rule's 8 %. A breakaway cable draws the hand brake once the car is its length away.
+**Test.** With its car slowing at 0.2 and 0.5 `g` a 1.4 t trailer brakes itself as `β (D − K)`, `D = (m a + β K) / (1 + β)`,
+within 2 %.
+
+**Seen** in the physics lab, key `J`: a tug backs onto its trailer, locks, draws it, lets go, and does it again.

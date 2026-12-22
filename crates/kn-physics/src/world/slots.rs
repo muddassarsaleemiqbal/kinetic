@@ -262,6 +262,7 @@ impl World {
         self.deferred_breaks.retain(|&(_, b)| b != j);
         self.yielding.remove(&j);
         self.drop_ball_stops(j);
+        self.folding.remove(&j);
         if let Some(cargo) = &mut self.cargo {
             cargo.forget_joint(j);
         }

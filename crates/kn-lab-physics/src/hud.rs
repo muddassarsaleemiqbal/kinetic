@@ -50,6 +50,9 @@ pub(super) fn refresh(lab: Res<Lab>, mut hud: Query<(&mut Text, &mut Visibility)
         let kg = f64::from(f.dropped) * Feeder::block_kg();
         let _ = writeln!(out, "  {} blocks dropped into the hopper, {kg:.0} kg", f.dropped);
     }
+    for (n, yard) in lab.readouts.yards.iter().enumerate() {
+        let _ = writeln!(out, "Fifth wheel {}: {}", n + 1, yard.words());
+    }
     for (n, train) in lab.readouts.trains.iter().enumerate() {
         gears(&mut out, &lab.world, n + 1, train);
     }

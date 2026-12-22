@@ -162,6 +162,9 @@ pub struct World {
     /// The ball joints with limits, and the rows that hold them there (`world/swing.rs`).
     #[serde(default)]
     pub(crate) ball_stops: std::collections::BTreeMap<usize, super::swing::Stops>,
+    /// The joints whose bodies touch each other past a radius of their anchor, and that radius, m (`world/folding.rs`).
+    #[serde(default)]
+    pub(crate) folding: std::collections::BTreeMap<usize, f64>,
     /// Whether any link may have riders (set when a composite is merged, never cleared): a world with none skips the
     /// composites' passes.
     pub(crate) has_riders: bool,
@@ -246,6 +249,9 @@ impl World {
         }
         if !self.yielding.is_empty() {
             write!(out, " {:?}", self.yielding)?;
+        }
+        if !self.folding.is_empty() {
+            write!(out, " {:?}", self.folding)?;
         }
         if self.ball_stops.is_empty() { Ok(()) } else { write!(out, " {:?}", self.ball_stops) }
     }
