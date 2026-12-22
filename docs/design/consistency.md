@@ -183,6 +183,7 @@ crates below it in its own group; the groups it may use are in §1.2.
 | `kn-kit` | build | 16 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
 | `kn-assembly-file` | build | 17 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
 | `kn-build` | build | 18 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
+| `kn-tree` | world | 10 | [`world-buildings-vegetation.md`](world-buildings-vegetation.md) §2.4 | foundation |
 | `kn-world-core` | world | 10 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
 | `kn-world-geomorph` | world | 11 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
 | `kn-world-road` | world | 11 | [`world.md`](world.md) | kn-align, kn-world-core |
@@ -222,6 +223,7 @@ crates below it in its own group; the groups it may use are in §1.2.
 | `kn-couple-person` | couple | 21 | [`person.md`](person.md) | kn-couple, person, terrain, airwater |
 | `kn-couple-terrain` | couple | 21 | [`terrain.md`](terrain.md) | kn-couple, terrain, weather, airwater (water depth) |
 | `kn-couple-traction` | couple | 21 | [`tyres-tracks-rail.md`](tyres-tracks-rail.md) | kn-couple, traction, terrain, kn-net-core, kn-net-heat, kn-net-fluid |
+| `kn-couple-tree` | couple | 21 | [`world-buildings-vegetation.md`](world-buildings-vegetation.md) §2.4 | kn-tree, kn-physics |
 | `kn-couple-weather` | couple | 21 | [`weather.md`](weather.md) | kn-couple, weather, kn-atmo, terrain |
 | `kn-couple-world` | couple | 21 | [`world.md`](world.md) | kn-couple, world |
 | `kn-couple-lod` | couple | 22 | [`lod.md`](lod.md) | every rank-21 couple, lod |

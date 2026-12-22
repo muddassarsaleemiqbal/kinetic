@@ -118,6 +118,7 @@ pub(crate) fn bench(lab: &Lab) -> Vec<String> {
         WeatherBench::Wind => {
             let mut out = wind(storm);
             out.extend(lab.stand.iter().flat_map(|s| starts(s, lab.cranked)));
+            out.extend(lab.woods.iter().flat_map(crate::woods::words));
             out
         }
         WeatherBench::Lightning => lightning(lab),

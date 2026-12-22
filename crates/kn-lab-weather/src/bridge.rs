@@ -16,7 +16,7 @@ use crate::sim::Lab;
 
 /// Lab units a metre, how far south of the map's centre the first road lies, how far apart the two are, and how far over
 /// the relief.
-const SCALE: f64 = 0.5;
+pub(crate) const SCALE: f64 = 0.5;
 const SOUTH: f64 = 56.0;
 const APART: f64 = 7.0;
 const RAISE: f64 = 3.0;
@@ -52,7 +52,7 @@ fn at(lab: &Lab, n: usize, p: DVec3) -> DVec3 {
 }
 
 /// A shape at the drawing's scale.
-fn scaled(shape: Shape) -> Shape {
+pub(crate) fn scaled(shape: Shape) -> Shape {
     let by = |x: Meters| x * SCALE;
     match shape {
         Shape::Box { half_extents } => Shape::Box { half_extents: half_extents * SCALE },

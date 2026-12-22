@@ -215,6 +215,13 @@ Trees are **not** infinitely rigid static cylinders and **not** ghost meshes:
    - Felled logs can be delimbed, cut to length, winched by a tractor/skidder, and loaded onto a timber trailer with a
      hydraulic grapple crane.
 
+**As built (2026-12-22; `docs/decisions.md` §924 to §930).** `kn-tree` has a tree's mechanics: its taper, weight and sway, where
+and at what it breaks, what its roots hold by pulling tests (Nicoll and others 2006; Lundström and others 2007), which replace the
+`k_root · d³` above, and the wind on a crown that folds. `kn-couple-tree` puts it in the world: no body until something comes near or the wind loads
+it, then one body on its roots' springs that snaps, is uprooted or is sawn. The weather lab's bench 4 has a wood with a pickup, a saw
+and a gale. A tree that falls across a line is held up by its wires until they part (§930). Growing, placing and drawing trees, logging gear
+and the grid's fault under a fallen tree are still to come.
+
 ---
 
 ## 3. Data layouts (`kn-world-building`, `kn-world-veg`)

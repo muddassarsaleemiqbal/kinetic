@@ -1,0 +1,18 @@
+[package]
+name = "kn-couple-tree"
+version = "0.1.0"
+description = "Trees in the world: each stands on its roots without a body until something moves near it or the wind blows, gives under a blow by its wood's own work, snaps, turns out of the ground or is sawn, and leaves a stump and a log."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-physics.workspace = true
+kn-tree.workspace = true
+kn-units.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

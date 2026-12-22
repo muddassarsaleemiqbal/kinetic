@@ -10,12 +10,14 @@ publish.workspace = true
 [dependencies]
 bevy.workspace = true
 kn-atmo.workspace = true
+kn-couple-tree.workspace = true
 kn-couple-weather.workspace = true
 kn-geom.workspace = true
 kn-impact.workspace = true
 kn-math.workspace = true
 kn-shell.workspace = true
 kn-stress.workspace = true
+kn-tree.workspace = true
 kn-units.workspace = true
 kn-weather.workspace = true
 kn-weather-lightning.workspace = true

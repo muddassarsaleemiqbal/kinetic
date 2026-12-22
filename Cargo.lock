@@ -3861,6 +3861,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-couple-tree"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-physics",
+ "kn-tree",
+ "kn-units",
+ "serde",
+]
+
+[[package]]
 name = "kn-couple-weather"
 version = "0.1.0"
 dependencies = [
@@ -4201,12 +4212,14 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "kn-atmo",
+ "kn-couple-tree",
  "kn-couple-weather",
  "kn-geom",
  "kn-impact",
  "kn-math",
  "kn-shell",
  "kn-stress",
+ "kn-tree",
  "kn-units",
  "kn-weather",
  "kn-weather-lightning",
@@ -4610,6 +4623,7 @@ dependencies = [
  "kn-couple-rigging",
  "kn-couple-terrain",
  "kn-couple-traction",
+ "kn-couple-tree",
  "kn-couple-weather",
  "kn-drivetrain",
  "kn-dust",
@@ -4648,6 +4662,7 @@ dependencies = [
  "kn-terrain-tool",
  "kn-terrain-world",
  "kn-track",
+ "kn-tree",
  "kn-tyre",
  "kn-units",
  "kn-water-surface",
@@ -4750,6 +4765,15 @@ dependencies = [
  "kn-terrain-soil",
  "kn-units",
  "libm",
+ "serde",
+]
+
+[[package]]
+name = "kn-tree"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
  "serde",
 ]
 

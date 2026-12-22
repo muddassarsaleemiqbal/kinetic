@@ -107,6 +107,8 @@ kn-person-physio person 11
 kn-person-crowd person 13
 kn-person person 14
 
+kn-tree world 10
+
 kn-lod-core lod 15
 kn-lod-mech lod 16
 kn-lod-net lod 16
@@ -121,6 +123,7 @@ kn-couple-person couple 21
 kn-couple-damage couple 21
 kn-couple-weather couple 21
 kn-couple-dust couple 21
+kn-couple-tree couple 21
 kn-couple-impact couple 21
 kn-couple-fire couple 21
 kn-couple-rigging couple 21

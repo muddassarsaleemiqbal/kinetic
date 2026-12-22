@@ -27027,3 +27027,62 @@ So in a braced fall the neck now keeps all its strength and tips the head from t
 240, nobody's head strikes; thrown back harder (3.3 m/s and more) it does, and puts them out.
 
 **Left.** Between a scratch and HIC 1,000 nothing dazes. A person at a wheel who goes out is let go of by whoever holds their hands there; one on a ladder lets go and falls. The crush force is reported and fells nobody.
+## 924. What a tree weighs, bears and sways like (`world-buildings-vegetation.md` §2.4) (2026-12-22)
+
+A tree was in the design and in no crate: a car went through a wood as through air. `kn-tree` holds its mechanics and nothing of the solver.
+
+- **The stem** tapers as `(1 − z/H)^0.7`, so it is known from its breast height width and its height. Its green wood's density, strength and stiffness are the HWIND model's for spruce, pine and birch (Peltola and others 1999) and the Wood Handbook's for oak (table 5-3a). The crown is a lump of mass at its own middle, by HWIND's crown ratios.
+- **It breaks where it is bent most**, not always at the foot: `M(z) / W(z)` for a push at a height is greatest where the taper overtakes the lever, `at` in `Stem::breaks`. For a push low down that is the foot.
+- **A blow must do the wood's work.** Force alone is not enough to break a beam: it must also bend it that far. The Wood Handbook gives each species' work to its greatest load per volume of beam, and `Stem::blow` turns that into a force and how far the stem gives under it.
+- **Check:** the sway of four trees comes out at 0.23 to 0.30 Hz against 0.29 to 0.35 by the fit Moore and Maguire (2004) made to 602 measured conifers: low, because all of the crown's mass sits in one lump.
+
+## 925. What its roots hold (`world-buildings-vegetation.md` §2.4) (2026-12-22)
+
+The design had `k_root · d³` with a constant between 0.4 and 1.1 of the stem's. Pulling tests give more, so they are used.
+
+- **The most they hold** is 148.9 N·m for each kg of stem on drained mineral soil, 112.1 on waterlogged, 128.0 on peaty and 167.8 on deep peat, and 19.15 more where roots go past 0.8 m (Nicoll and others 2006). Drained ground that gets soaked is taken to go from the first to the second as its pores fill, which is ours.
+- **How far they turn for it** follows Lundström, Jonsson and Kalberer (2007): `2 x / (1 + x²)` of the most, `x` the turn over the turn at the peak. Past the peak they let go, and what they have turned they keep: a tree blown half over stands crooked after.
+- **The stem and the roots are two springs behind one another** (`Anchorage`), so one lean gives one moment, solved exactly each step by halving, and the roots never spring back past what they gave.
+- **Check:** the work to pull over a 0.2, 0.3 and 0.45 m spruce is 19.5, 34.5 and 61.2 kJ against 15.0, 36.2 and 82.6 of theirs, which vary by about as much from tree to tree.
+
+## 926. A standing tree has no body until something comes (`world-buildings-vegetation.md` §2.4) (2026-12-22)
+
+`kn-couple-tree` puts trees in the world. A wood of a hundred thousand must cost nothing, and a tree that is hit must be a real one.
+
+- **Raised when needed**: when something comes within a metre and a half, or the wind pulls with 3 % of what the roots hold. It is then one body on a ball in the ground, held by two springs that give the anchorage's moment. Still for two seconds with nothing near, it goes back to being a number, with the lean it was left with.
+- **What meets it** does so through a row and not through contacts: a contact would push with whatever force stops the car, and wood has a most. The row's force is the most the stem bears at that height and its stroke is the wood's work.
+- **The weaker of the two gives.** A vehicle's front folds round a trunk before a big trunk breaks (`Mover::front`). With a front as hard as steel a pickup at 40 km/h broke an oak 55 cm thick. With one that folds at 220 kN it stops against it in half a metre, as cars do. That force is an estimate: half the mean that a 2.2 t pickup's whole front takes at 56 km/h into a wall.
+- **The nearest point** is found by rays out of the stem's axis, then closer in by halving up and down it: a round boom between two of the heights was 7 cm nearer than any of them, and once slipped past the stem.
+- **Left:** a falling tree goes through a standing one's crown above 3 m, since rows are looked for only lower down. Branches do not catch.
+
+## 927. How a tree goes down (`world-buildings-vegetation.md` §2.4) (2026-12-22)
+
+- **Snapped:** what is above the break goes on as a log at the speed it had, what is below stands as a stump.
+- **Uprooted:** past a lean of 0.35 rad it touches the ground and other things as any body does, and past 1.3 rad its roots are out and hold it no more. A butt with roots stops at the ball it stands on: with a flat end down to the ground its rim propped it up at 20°.
+- **Sawn** (`Tree::fell`): a stump, a hinge of wood ahead of its middle and wedges that lift its back by 15 mm. Wedged only just past its balance it stood asleep. It goes over the hinge towards its notch in 4.3 s and lies on the line it was sent along. The hinge tears as the notch closes, at 60°.
+- **Left:** cutting up a log, and what a chain saw's bar does in the cut.
+
+## 928. The wind on a tree (`world-buildings-vegetation.md` §2.4; `air-water-atmosphere.md` §3) (2026-12-22)
+
+- **Drag on the crown's area** at its middle, by the air's speed over the crown's own: that is most of the damping of a swaying tree, and the stem's own share, 4 %, is Moore and Maguire's.
+- **The crown folds** by a fifth at 10 m/s and three fifths from 20 m/s, HWIND's rule from wind tunnel work.
+- **Check:** a lone 0.3 m spruce goes over at 43 m/s on drained soil and at 36 on soaked. The critical winds of forestry's models are much lower. They are for slender trees at a new clearing's edge, and they are hourly means with a gust factor put on; here the gusts come from the air.
+
+## 929. The lab's wood in a gale (`weather.md` §8.2, bench 4) (2026-12-22)
+
+`kn_stress::weather::woods` runs WLD-15's two hits and the gale of the design's felling part, drawn on bench 4 beside the masts; `F` starts it again.
+
+- **The pickup** at 40 km/h goes through a 6 cm sapling, snaps a 16 cm birch and stands against a 70 cm oak with its front folded.
+- **The saw** sends a pine across the road and on to an 11 kV line (§930).
+- **The gale** rises to 40 m/s over a minute. A spruce 36 cm thick stands as it was, and one of 28 cm on peaty ground is left crooked. Of two 20 cm thick, the one on soaked soil turns out with its roots and the one on drained soil snaps two thirds of a metre up.
+- **Left:** the pickup's dent on its drawn body.
+
+## 930. A tree that falls on a line (`world-buildings-vegetation.md` §4, `weather-precip.md` §2.4) (2026-12-22)
+
+Trees that fall on lines were left at §699. `kn_couple_tree::Wire` is a wire between two poles that a stem can lie on.
+
+- **It holds as a loaded string does:** `H d (1/a + 1/b)` for a stem `d` under the line between the poles, less the part of its own weight it held there at rest, so there is no jump as the stem touches. The tension comes from the wire's owner, given how much longer the stem has made it: for a power line that is `Overhead::pull`, the same law that ice and wind load.
+- **A row holds the tree**, a spring with the string's own stiffness at that depth, one for each wire.
+- **It parts** at the conductor's strength. Three wires under a 20 m pine part within 0.05 s of one another, each 1.83 to 1.89 m down where the stretch by hand gives 1.83.
+- **A stem that comes up from below**, or a tree that stands under a line, does not hang on it: the stem has to have been over the wire the step before.
+- **Left:** the fault on the grid when a tree touches a live wire, the poles' share of the pull, and a crown that catches where the stem misses.

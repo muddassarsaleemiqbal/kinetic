@@ -1,0 +1,16 @@
+[package]
+name = "kn-tree"
+version = "0.1.0"
+description = "Standing trees as structures: stem taper, green wood's strength and stiffness, root anchorage by soil and rooting depth, crown drag that streamlines in the wind, and what a blow or a saw cut leaves."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-units.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

@@ -23,6 +23,7 @@ mod stand;
 pub(crate) mod storm;
 mod town;
 mod traffic;
+pub mod woods;
 mod yard;
 
 pub use benches::WeatherBench;

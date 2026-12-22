@@ -44,6 +44,7 @@ kn-impact = { path = "crates/kn-impact" }
 kn-fire = { path = "crates/kn-fire" }
 kn-couple-impact = { path = "crates/kn-couple-impact" }
 kn-couple-fire = { path = "crates/kn-couple-fire" }
+kn-couple-tree = { path = "crates/kn-couple-tree" }
 kn-couple-rigging = { path = "crates/kn-couple-rigging" }
 kn-couple-sensors = { path = "crates/kn-couple-sensors" }
 kn-corrosion = { path = "crates/kn-corrosion" }
@@ -80,6 +81,7 @@ kn-terrain-tool = { path = "crates/kn-terrain-tool" }
 kn-terrain-contact = { path = "crates/kn-terrain-contact" }
 kn-tyre = { path = "crates/kn-tyre" }
 kn-track = { path = "crates/kn-track" }
+kn-tree = { path = "crates/kn-tree" }
 kn-align = { path = "crates/kn-align" }
 kn-rail-network = { path = "crates/kn-rail-network" }
 kn-rail = { path = "crates/kn-rail" }

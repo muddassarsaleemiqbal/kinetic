@@ -4,7 +4,7 @@
 //! - **Benches** (`1` to `6`): the 128 km island's weather as a map, skipped ahead by the hour or the day, with a
 //!   river on its west plain that rises over its banks after rain and a 72-hour forecast for its ford; the sun
 //!   and the sky over the map's centre, with parked pickups, their windscreens and air
-//!   filters, a shed under solar panels, a road and a bridge deck under them; T2's mud site under the weather; a 45 m boom tip's and a 10 m mast's wind beside a cold-start stand;
+//!   filters, a shed under solar panels, a road and a bridge deck under them; T2's mud site under the weather; a 45 m boom tip's and a 10 m mast's wind beside a cold-start stand and a wood in a gale;
 //!   Scene D's town under lightning; and one of the monster scenes W1–W5.
 //! - **Keys:** `C` steps benches 1 to 5 through clear weather, a storm front, a blizzard, freezing rain and a
 //!   thunderstorm (the design's `W` flies the camera); `Tab` steps bench 6 through W1–W5 and `[` and `]` halve and
@@ -25,7 +25,7 @@
 //! - **Drawing:** the map's 500 m cells as a relief a thousandth of its size (a lab unit is a kilometre), its height
 //!   four times over, each cell coloured by the overlay and made again each second; the cranes' gauges as red posts;
 //!   and each strike as a yellow bolt for half a second. South of the map's centre, larger than life, stand bench 2's
-//!   yard, each roof, road and deck coloured by its temperature and frost, bench 3's braking lanes, snowplough and frosty bridges, and bench 5's masts,
+//!   yard, each roof, road and deck coloured by its temperature and frost, bench 3's braking lanes, snowplough and frosty bridges, bench 4's wood, and bench 5's masts,
 //!   each read by pointing at it.
 //!
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, the weather's
@@ -50,6 +50,7 @@ mod river;
 mod sim;
 mod sky;
 mod wire;
+mod woods;
 mod yard;
 
 pub use benches::benches;
