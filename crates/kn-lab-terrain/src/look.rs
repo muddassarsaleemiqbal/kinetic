@@ -3,7 +3,9 @@
 //! moved to where the solver has it every frame.
 
 use bevy::prelude::*;
+use kn_math::DVec3;
 use kn_physics::{BodyId, Material, Pose, Shape};
+use kn_shell::Placed;
 use kn_shell::camera::Flyer;
 use kn_shell::draw::shape_mesh;
 use kn_stress::terrain::benches::Bench;
@@ -76,11 +78,6 @@ fn colour(material: &Material) -> [u8; 3] {
     }
 }
 
-/// A pose as a transform.
-fn transform(pose: &Pose) -> Transform {
-    Transform::from_translation(pose.position.as_vec3()).with_rotation(pose.rotation.as_quat())
-}
-
 /// Draws every body of a bench just built, and frames it: on bench 6, whose machines drive about their scene, the
 /// camera follows the first machine (`follow`); elsewhere it stands back and above the box the bodies span (anything
 /// over 100 m across left out), looking at its middle.
@@ -91,7 +88,7 @@ pub(crate) fn draw(
     mut follow: ResMut<Follow>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut camera: Query<(&mut Flyer, &mut Transform)>,
+    mut camera: Query<&mut Flyer>,
 ) {
     if lab.drawn {
         return;
@@ -105,18 +102,18 @@ pub(crate) fn draw(
     let masses: Vec<(BodyId, f64)> =
         bodies.iter().map(|(b, shape, m, _)| (*b, shape.volume().value() * m.density.value())).collect();
     follow.start(&masses, matches!(lab.bench, Bench::Monster(..)));
-    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
     for (_, _, _, pose) in &bodies {
-        let p = pose.position.as_vec3();
+        let p = pose.position;
         (lo, hi) = (lo.min(p), hi.max(p));
     }
-    let subject = follow.subject().and_then(|b| world.pose(b)).map(|p| p.position.as_vec3());
-    if let Ok((mut flyer, mut t)) = camera.single_mut() {
+    let subject = follow.subject().and_then(|b| world.pose(b)).map(|p| p.position);
+    if let Ok(mut flyer) = camera.single_mut() {
         if let Some(p) = subject {
-            flyer.aim(&mut t, eye(p, FRAME), p);
+            flyer.aim(eye(p, FRAME), p);
         } else if lo.x <= hi.x {
             let (middle, size) = ((lo + hi) * 0.5, (hi - lo).max_element().clamp(6.0, 120.0));
-            flyer.aim(&mut t, eye(middle, size), middle);
+            flyer.aim(eye(middle, size), middle);
         }
     }
     for (body, shape, material, pose) in bodies {
@@ -124,17 +121,17 @@ pub(crate) fn draw(
             Drawn { body: Some(body) },
             Mesh3d(looks.mesh(&mut meshes, shape)),
             MeshMaterial3d(looks.material(&mut materials, &material)),
-            transform(&pose),
+            Placed::of(&pose),
         ));
     }
     lab.drawn = true;
 }
 
 /// Moves every drawn body to where the solver has it.
-pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Transform)>) {
+pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Placed)>) {
     for (d, mut t) in &mut drawn {
         if let Some(p) = d.body.and_then(|b| lab.site.world.pose(b)) {
-            *t = transform(&p);
+            *t = Placed::of(&p);
         }
     }
 }

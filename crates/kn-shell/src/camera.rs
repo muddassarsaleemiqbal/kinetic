@@ -1,29 +1,30 @@
 //! The free-flying camera: WASD to fly where it looks, the right mouse button held to look around, Q and E down and
-//! up, Shift to go four times faster.
+//! up, Shift to go four times faster and Alt four times slower.
 
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
+use kn_math::{DQuat, DVec3};
 
 /// Flying speed, in metres a second.
 const SPEED: f32 = 6.0;
 /// Turn per mouse count, in radians.
 const LOOK: f32 = 0.003;
 
-/// The flying camera and where it looks.
+/// The flying camera: where its eye is, in the lab's coordinates, and where it looks. Its `Transform` is written from
+/// this ([`crate::stage`]).
 #[derive(Component, Default)]
 pub struct Flyer {
+    /// Its eye, m.
+    pub eye: DVec3,
+    /// A view it shows instead of its own this frame: someone's eye and how their head is turned.
+    pub through: Option<(DVec3, DQuat)>,
     yaw: f32,
     pitch: f32,
 }
 
 /// Spawns the flying camera a little above the ground, looking slightly down.
 pub fn spawn(mut commands: Commands) {
-    let (yaw, pitch) = (0.0, -0.25);
-    commands.spawn((
-        Camera3d::default(),
-        Flyer { yaw, pitch },
-        Transform::from_xyz(0.0, 3.0, 12.0).with_rotation(Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0)),
-    ));
+    commands.spawn((Camera3d::default(), Flyer { eye: DVec3::new(0.0, 3.0, 12.0), pitch: -0.25, ..Flyer::default() }));
 }
 
 /// Moves and turns the camera from the keys and mouse.
@@ -32,20 +33,20 @@ pub fn fly(
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
-    mut camera: Query<(&mut Flyer, &mut Transform)>,
+    mut camera: Query<&mut Flyer>,
 ) {
-    let Ok((mut flyer, mut t)) = camera.single_mut() else { return };
+    let Ok(mut flyer) = camera.single_mut() else { return };
     if buttons.pressed(MouseButton::Right) {
         flyer.yaw -= motion.delta.x * LOOK;
         flyer.pitch = (flyer.pitch - motion.delta.y * LOOK).clamp(-1.5, 1.5);
-        t.rotation = Quat::from_euler(EulerRot::YXZ, flyer.yaw, flyer.pitch, 0.0);
     }
+    let turned = flyer.rotation();
     let mut way = Vec3::ZERO;
     for (key, dir) in [
-        (KeyCode::KeyW, *t.forward()),
-        (KeyCode::KeyS, *t.back()),
-        (KeyCode::KeyA, *t.left()),
-        (KeyCode::KeyD, *t.right()),
+        (KeyCode::KeyW, turned * Vec3::NEG_Z),
+        (KeyCode::KeyS, turned * Vec3::Z),
+        (KeyCode::KeyA, turned * Vec3::NEG_X),
+        (KeyCode::KeyD, turned * Vec3::X),
         (KeyCode::KeyE, Vec3::Y),
         (KeyCode::KeyQ, Vec3::NEG_Y),
     ] {
@@ -54,23 +55,42 @@ pub fn fly(
         }
     }
     let fast = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) { 4.0 } else { 1.0 };
-    t.translation += way.normalize_or_zero() * SPEED * fast * time.delta_secs();
+    let slow = if keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]) { 0.25 } else { 1.0 };
+    flyer.eye += (way.normalize_or_zero() * SPEED * fast * slow * time.delta_secs()).as_dvec3();
 }
 
 impl Flyer {
-    /// Puts the camera at `eye`, looking at `target`.
-    pub fn aim(&mut self, t: &mut Transform, eye: Vec3, target: Vec3) {
-        let d = (target - eye).normalize_or(Vec3::NEG_Z);
+    /// Puts the camera at `eye`, looking at `target`, both in the lab's coordinates.
+    pub fn aim(&mut self, eye: DVec3, target: DVec3) {
+        let d = (target - eye).as_vec3().normalize_or(Vec3::NEG_Z);
         self.yaw = (-d.x).atan2(-d.z);
         self.pitch = d.y.clamp(-1.0, 1.0).asin();
-        *t = Transform::from_translation(eye).with_rotation(Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0));
+        self.eye = eye;
+    }
+
+    /// How it is turned.
+    #[must_use]
+    pub fn rotation(&self) -> Quat {
+        Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0)
+    }
+
+    /// The way it looks.
+    #[must_use]
+    pub fn forward(&self) -> Vec3 {
+        self.rotation() * Vec3::NEG_Z
+    }
+
+    /// The eye and the turn the picture is drawn from.
+    pub(crate) fn view(&self) -> (DVec3, Quat) {
+        self.through.map_or_else(|| (self.eye, self.rotation()), |(eye, turned)| (eye, turned.as_quat()))
     }
 }
 
 /// The point on the ground about eight metres ahead of the camera, where a demo appears.
 #[must_use]
-pub fn spot_ahead(t: &Transform) -> Vec3 {
-    let ahead = Vec3::new(t.forward().x, 0.0, t.forward().z).normalize_or(Vec3::NEG_Z);
-    let p = t.translation + ahead * 8.0;
-    Vec3::new((p.x * 2.0).round() / 2.0, 0.0, (p.z * 2.0).round() / 2.0)
+pub fn spot_ahead(flyer: &Flyer) -> DVec3 {
+    let f = flyer.forward();
+    let ahead = Vec3::new(f.x, 0.0, f.z).normalize_or(Vec3::NEG_Z);
+    let p = flyer.eye + ahead.as_dvec3() * 8.0;
+    DVec3::new((p.x * 2.0).round() / 2.0, 0.0, (p.z * 2.0).round() / 2.0)
 }

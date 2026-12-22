@@ -2,6 +2,8 @@
 //! day, and on bench 2 a sun stands over the map where the sun is and the map darkens with the light reaching it.
 
 use bevy::prelude::*;
+use kn_math::DVec3;
+use kn_shell::Placed;
 use kn_shell::draw::f32_of;
 use kn_stress::weather::WeatherBench;
 use kn_units::Meters;
@@ -16,7 +18,7 @@ const DAY: [f32; 3] = [0.38, 0.6, 0.9];
 const OVERCAST: [f32; 3] = [0.55, 0.57, 0.6];
 
 /// How far from the map's middle the sun is drawn, lab units, and its size.
-const SUN_DISTANCE: f32 = 110.0;
+const SUN_DISTANCE: f64 = 110.0;
 const SUN_SIZE: f32 = 3.0;
 
 /// Sunlight at which the map is drawn at its full colours, W/m², and its darkest share at night.
@@ -80,7 +82,7 @@ pub(crate) fn spawn(
         SunMark,
         Mesh3d(meshes.add(Sphere::new(SUN_SIZE))),
         MeshMaterial3d(materials.add(material)),
-        Transform::default(),
+        Placed::at(DVec3::ZERO),
         Visibility::Hidden,
     ));
 }
@@ -89,7 +91,7 @@ pub(crate) fn spawn(
 pub(crate) fn follow(
     lab: Res<Lab>,
     mut clear: ResMut<ClearColor>,
-    mut marks: Query<(&mut Transform, &mut Visibility), With<SunMark>>,
+    mut marks: Query<(&mut Placed, &mut Visibility), With<SunMark>>,
 ) {
     let Some((height, azimuth, _, cloud)) = sun(&lab) else { return };
     let [r, g, b] = backdrop(height, cloud);
@@ -98,7 +100,7 @@ pub(crate) fn follow(
     let (east, north, rise) = (azimuth.sin() * up.cos(), azimuth.cos() * up.cos(), up.sin());
     let shown = lab.bench == WeatherBench::Sky && height > -2.0;
     for (mut t, mut v) in &mut marks {
-        t.translation = Vec3::new(f32_of(east), f32_of(rise), -f32_of(north)) * SUN_DISTANCE;
+        t.position = DVec3::new(east, rise, -north) * SUN_DISTANCE;
         *v = if shown { Visibility::Inherited } else { Visibility::Hidden };
     }
 }

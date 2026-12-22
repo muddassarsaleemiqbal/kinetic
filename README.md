@@ -98,14 +98,13 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-couple-lod` | The one 240 Hz step driver: the world and its coupled domains in their fixed phases, and the level-of-detail manager at each frame boundary. |
 | stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`); the terrain's, the traction's, the machines', the weather's, the air-and-water and the damage-and-wear benches and scenes. |
 | stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`); the terrain's, the machines', the weather's, the air-and-water, the damage-and-wear and the person's benches and scenes. |
-| game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers. |
+| game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers; what every lab shares: the stage its things are placed on in `f64`, and `Space` to hold it. |
 | | `kn-agent-host` | The agent player's link, offscreen picture and input injection. |
 | | `kn-flowview` | The flow view's material, shader and tubes. |
 | | `kn-camera` | The person's first-person camera: the eye on the balance plan with the head's own motion scaled and clamped as feel, the horizon held (Horizon Lock), no spin in a fall, the field of view and the inspect zoom. |
-| | `kn-lab-physics`, `kn-lab-networks`, `kn-lab-stress`, `kn-lab-terrain`, `kn-lab-machines`, `kn-lab-weather`, `kn-lab-air-water`, `kn-lab-damage`, `kn-lab-traction` | The labs. |
-| | `kn-lab-physics`, `kn-lab-networks`, `kn-lab-stress`, `kn-lab-terrain`, `kn-lab-machines`, `kn-lab-weather`, `kn-lab-air-water`, `kn-lab-damage`, `kn-lab-person` | The labs. |
+| | `kn-lab-physics`, `kn-lab-networks`, `kn-lab-stress`, `kn-lab-terrain`, `kn-lab-machines`, `kn-lab-weather`, `kn-lab-air-water`, `kn-lab-damage`, `kn-lab-traction`, `kn-lab-person`, `kn-lab-flicker` (the flicker test's own test) | The labs. |
 | app | `kinetic` | `main.rs` and the build stamp. |
-| tools | `kn-play`, `kn-guard`, `kn-forge`, `kn-validate` | The agent player's client; the structural checks; the forge, the game's command line headless (every stress scene against its budget); the validation cases, against hand values, standards, ngspice and SciPy. |
+| tools | `kn-play`, `kn-visual-check`, `kn-guard`, `kn-forge`, `kn-validate` | The agent player's client; the flicker test (`just flicker`); the structural checks; the forge, the game's command line headless (every stress scene against its budget); the validation cases, against hand values, standards, ngspice and SciPy. |
 
 Inside a crate: feature folders, `foo.rs` beside `foo/`, roots that only index, tests in `foo/tests.rs`, files
 under 800 lines.

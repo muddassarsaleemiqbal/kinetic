@@ -136,6 +136,7 @@ kn-lab-air-water game 32
 kn-lab-damage game 32
 kn-lab-traction game 32
 kn-lab-person game 32
+kn-lab-flicker game 32
 
 kn-platform-mac app 38
 kn-loadbench app 39
@@ -145,3 +146,4 @@ kn-play tool 40
 kn-guard tool 40
 kn-forge tool 40
 kn-validate tool 40
+kn-visual-check tool 41

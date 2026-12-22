@@ -126,7 +126,7 @@ impl Bench for Hydraulic {
         "P pump motor on/off\nhold Up arrow: raise   hold Down arrow: lower"
     }
 
-    fn view(&self) -> (f32, f32, f32) {
+    fn view(&self) -> (f64, f64, f64) {
         (5.4, 2.3, 1.3)
     }
 

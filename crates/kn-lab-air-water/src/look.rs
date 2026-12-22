@@ -3,7 +3,9 @@
 //! moved to where the solver has it every frame.
 
 use bevy::prelude::*;
-use kn_physics::{BodyId, Material, Pose, Shape};
+use kn_math::DVec3;
+use kn_physics::{BodyId, Material, Shape};
+use kn_shell::Placed;
 use kn_shell::camera::Flyer;
 use kn_shell::draw::shape_mesh;
 
@@ -64,11 +66,6 @@ fn colour(material: &Material) -> [u8; 3] {
     }
 }
 
-/// A pose as a transform.
-pub(crate) fn transform(pose: &Pose) -> Transform {
-    Transform::from_translation(pose.position.as_vec3()).with_rotation(pose.rotation.as_quat())
-}
-
 /// Draws every body of a bench just built, and frames it: the bench's own view, or for a scene the camera back and
 /// above the box its bodies span (anything over 100 m across left out), looking at its middle.
 pub(crate) fn draw(
@@ -77,7 +74,7 @@ pub(crate) fn draw(
     mut looks: ResMut<Looks>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut camera: Query<(&mut Flyer, &mut Transform)>,
+    mut camera: Query<&mut Flyer>,
     old: Query<Entity, With<Drawn>>,
 ) {
     if lab.drawn {
@@ -90,22 +87,22 @@ pub(crate) fn draw(
     let bodies: Vec<_> = lab.rig.world().map_or_else(Vec::new, |world| {
         world.bodies().filter_map(|b| Some((b, world.shape(b)?, world.material(b)?, world.pose(b)?))).collect()
     });
-    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
     for (_, shape, _, pose) in &bodies {
         if shape.volume().value() < 1e6 {
-            let p = pose.position.as_vec3();
+            let p = pose.position;
             (lo, hi) = (lo.min(p), hi.max(p));
         }
     }
     // The first drawing of a bench frames it; drawn again, the camera stays where it was flown to.
     if !lab.laid
-        && let Ok((mut flyer, mut t)) = camera.single_mut()
+        && let Ok(mut flyer) = camera.single_mut()
     {
         if let Some((middle, back)) = lab.rig.view() {
-            flyer.aim(&mut t, middle + Vec3::new(0.0, 0.35 * back, 0.95 * back), middle);
+            flyer.aim(middle + DVec3::new(0.0, 0.35 * back, 0.95 * back), middle);
         } else if lo.x <= hi.x {
             let (middle, size) = ((lo + hi) * 0.5, (hi - lo).max_element().max(20.0));
-            flyer.aim(&mut t, middle + Vec3::new(0.0, 0.35 * size, 0.8 * size), middle);
+            flyer.aim(middle + DVec3::new(0.0, 0.35 * size, 0.8 * size), middle);
         }
         lab.followed = lab.rig.followed();
     }
@@ -114,7 +111,7 @@ pub(crate) fn draw(
             Drawn(body),
             Mesh3d(looks.mesh(&mut meshes, shape)),
             MeshMaterial3d(looks.material(&mut materials, &material)),
-            transform(&pose),
+            Placed::of(&pose),
         ));
     }
     lab.span = (lo, hi);
@@ -122,20 +119,20 @@ pub(crate) fn draw(
 }
 
 /// Moves every drawn body to where the solver has it.
-pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Transform)>) {
+pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Placed)>) {
     let Some(world) = lab.rig.world() else { return };
     for (d, mut t) in &mut drawn {
         if let Some(p) = world.pose(d.0) {
-            *t = transform(&p);
+            *t = Placed::of(&p);
         }
     }
 }
 
 /// Moves the camera along with the craft its bench follows, as far as it has gone since the last frame.
-pub(crate) fn follow(mut lab: ResMut<Lab>, mut camera: Query<&mut Transform, With<Flyer>>) {
+pub(crate) fn follow(mut lab: ResMut<Lab>, mut camera: Query<&mut Flyer>) {
     let now = lab.rig.followed();
-    if let (Some(now), Some(before), Ok(mut t)) = (now, lab.followed, camera.single_mut()) {
-        t.translation += now - before;
+    if let (Some(now), Some(before), Ok(mut flyer)) = (now, lab.followed, camera.single_mut()) {
+        flyer.eye += now - before;
     }
     lab.followed = now;
 }

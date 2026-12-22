@@ -25,6 +25,7 @@
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, the weather's
 //! facade, synoptic and lightning crates, `kn-units` and `kn-math`.
 
+mod benches;
 mod map;
 mod marks;
 mod overlay;
@@ -35,4 +36,5 @@ mod readings;
 mod sim;
 mod sky;
 
+pub use benches::benches;
 pub use plugin::WeatherLabPlugin;

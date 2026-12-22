@@ -3,6 +3,8 @@
 //! the ground overlay colours them. The site's own ground and its machines are the terrain lab's to draw.
 
 use bevy::prelude::*;
+use kn_math::DVec3;
+use kn_shell::Placed;
 use kn_stress::weather::WeatherBench;
 use kn_units::Meters;
 
@@ -12,7 +14,7 @@ use crate::sim::Lab;
 /// The plot's drawn width and thickness, lab units, and how far over the relief it stands.
 const WIDTH: f32 = 1.0;
 const THICK: f32 = 0.05;
-const RAISE: f32 = 0.3;
+const RAISE: f64 = 0.3;
 
 /// Bare mud's colour, sRGB.
 const MUD: [f32; 3] = [0.42, 0.3, 0.2];
@@ -32,7 +34,7 @@ pub(crate) fn draw(
     mut paint: Local<Paint>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut plots: Query<(&mut Transform, &mut Visibility), With<Plot>>,
+    mut plots: Query<(&mut Placed, &mut Visibility), With<Plot>>,
 ) {
     let shown = lab.bench == WeatherBench::Ground;
     let grid = lab.storm.weather().grid();
@@ -47,19 +49,19 @@ pub(crate) fn draw(
         let [r, g, b] = crate::overlay::wet(MUD, &cover);
         m.base_color = Color::srgb(r, g, b);
     }
-    let at = place(&lab, half, half, ground(&lab, half, half)) + Vec3::Y * RAISE;
+    let at = place(&lab, half, half, ground(&lab, half, half)) + DVec3::Y * RAISE;
     if plots.is_empty() {
         commands.spawn((
             Plot,
             Mesh3d(meshes.add(Cuboid::new(WIDTH, THICK, WIDTH))),
             MeshMaterial3d(material),
-            Transform::from_translation(at),
+            Placed::at(at),
             if shown { Visibility::Inherited } else { Visibility::Hidden },
         ));
         return;
     }
     for (mut t, mut v) in &mut plots {
-        t.translation = at;
+        t.position = at;
         *v = if shown { Visibility::Inherited } else { Visibility::Hidden };
     }
 }

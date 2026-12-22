@@ -3,6 +3,7 @@
 //! camera's subject or the ground ahead of the camera (`docs/decisions.md` §269, §271).
 
 use bevy::prelude::*;
+use kn_math::DVec3;
 use kn_stress::terrain::Site;
 use kn_terrain_world::{CELL, PATCH_CELLS};
 
@@ -92,11 +93,10 @@ pub(crate) fn square(shown: Option<Span>, focus: [f64; 2]) -> (f64, f64, f64) {
 
 /// The point on the ground the camera at `eye` looking along `forward` is on: where its view meets the ground at
 /// `y = 0`, but no further than [`REACH`] ahead; straight ahead [`REACH`] when it looks level or up.
-pub(crate) fn ahead(eye: Vec3, forward: Vec3) -> [f64; 2] {
+pub(crate) fn ahead(eye: DVec3, forward: Vec3) -> [f64; 2] {
     let level = Vec2::new(forward.x, forward.z);
     let run = level.length();
     let way = level.normalize_or(Vec2::new(0.0, -1.0));
-    let reach = if forward.y < 0.0 { f64::from(eye.y.max(0.0) * run / -forward.y).min(REACH) } else { REACH };
-    let [x, z] = [eye.x, eye.z].map(f64::from);
-    [x + reach * f64::from(way.x), z + reach * f64::from(way.y)]
+    let reach = if forward.y < 0.0 { (eye.y.max(0.0) * f64::from(run / -forward.y)).min(REACH) } else { REACH };
+    [eye.x + reach * f64::from(way.x), eye.z + reach * f64::from(way.y)]
 }

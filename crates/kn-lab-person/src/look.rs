@@ -3,9 +3,11 @@
 //! moved to where the solver has it every frame; a body taken out of the world is hidden.
 
 use bevy::prelude::*;
+use kn_math::DVec3;
 use kn_physics::{BodyId, Material, Pose, Shape};
 use kn_shell::camera::Flyer;
 use kn_shell::draw::shape_mesh;
+use kn_shell::{Placed, Stage};
 
 use crate::sim::{LabRes, Overlay};
 
@@ -71,11 +73,6 @@ fn colour(material: &Material) -> [u8; 3] {
     }
 }
 
-/// A pose as a transform.
-fn transform(pose: &Pose) -> Transform {
-    Transform::from_translation(pose.position.as_vec3()).with_rotation(pose.rotation.as_quat())
-}
-
 /// Draws every body of a scene just built, and frames it: the camera back and above the box its bodies span (the
 /// grounds and roads left out), looking at its middle.
 pub(crate) fn draw(
@@ -84,7 +81,7 @@ pub(crate) fn draw(
     mut looks: ResMut<Looks>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut camera: Query<(&mut Flyer, &mut Transform)>,
+    mut camera: Query<&mut Flyer>,
 ) {
     let lab = &mut lab.0;
     if lab.drawn {
@@ -93,25 +90,25 @@ pub(crate) fn draw(
     let world = lab.site.world();
     let bodies: Vec<(BodyId, Shape, Material, Pose)> =
         world.bodies().filter_map(|b| Some((b, world.shape(b)?, world.material(b)?, world.pose(b)?))).collect();
-    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
     for (_, shape, _, pose) in &bodies {
         if shape.volume().value() < FRAMED {
-            let p = pose.position.as_vec3();
+            let p = pose.position;
             (lo, hi) = (lo.min(p), hi.max(p));
         }
     }
     if lo.x <= hi.x
-        && let Ok((mut flyer, mut t)) = camera.single_mut()
+        && let Ok(mut flyer) = camera.single_mut()
     {
         let (middle, size) = ((lo + hi) * 0.5, (hi - lo).max_element().max(5.0));
-        flyer.aim(&mut t, middle + Vec3::new(0.0, 0.5 * size, 0.9 * size), middle);
+        flyer.aim(middle + DVec3::new(0.0, 0.5 * size, 0.9 * size), middle);
     }
     for (body, shape, material, pose) in bodies {
         commands.spawn((
             Drawn(body),
             Mesh3d(looks.mesh(&mut meshes, shape)),
             MeshMaterial3d(looks.material(&mut materials, &material)),
-            transform(&pose),
+            Placed::of(&pose),
         ));
     }
     lab.drawn = true;
@@ -124,7 +121,7 @@ pub(crate) fn sync(
     mut looks: ResMut<Looks>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut drawn: Query<(&Drawn, &mut Transform, &mut Visibility)>,
+    mut drawn: Query<(&Drawn, &mut Placed, &mut Visibility)>,
 ) {
     let lab = &mut lab.0;
     let world = lab.site.world();
@@ -136,13 +133,13 @@ pub(crate) fn sync(
                 Drawn(b),
                 Mesh3d(looks.mesh(&mut meshes, shape)),
                 MeshMaterial3d(looks.material(&mut materials, &material)),
-                transform(&pose),
+                Placed::of(&pose),
             ));
         }
     }
     for (d, mut t, mut v) in &mut drawn {
         match world.pose(d.0) {
-            Some(p) => *t = transform(&p),
+            Some(p) => *t = Placed::of(&p),
             None => *v = Visibility::Hidden,
         }
     }
@@ -151,7 +148,7 @@ pub(crate) fn sync(
 /// The overlay: on balance, each full body's centre of mass on the ground (a white ring) and its capture point
 /// (`x + v / ω`, ω = √(g / h), a yellow ring) joined by a line; on reach, a line from each worker's shoulders to their
 /// hands.
-pub(crate) fn overlay(lab: Res<LabRes>, mut gizmos: Gizmos) {
+pub(crate) fn overlay(lab: Res<LabRes>, stage: Res<Stage>, mut gizmos: Gizmos) {
     let lab = &lab.0;
     let world = lab.site.world();
     let people = lab
@@ -168,13 +165,13 @@ pub(crate) fn overlay(lab: Res<LabRes>, mut gizmos: Gizmos) {
                 let Some(feet) = p.ankles(world) else { continue };
                 let h = (c.y - feet.y).max(0.3);
                 let omega = kn_math::det::sqrt(9.806_65 / h);
-                let ground = kn_math::DVec3::new(c.x, feet.y - 0.08, c.z);
-                let capture = ground + kn_math::DVec3::new(v.x, 0.0, v.z) / omega;
+                let ground = DVec3::new(c.x, feet.y - 0.08, c.z);
+                let capture = ground + DVec3::new(v.x, 0.0, v.z) / omega;
                 let flat = Isometry3d::new(Vec3::ZERO, Quat::from_rotation_x(core::f32::consts::FRAC_PI_2));
-                let ring = |at: kn_math::DVec3| Isometry3d { translation: at.as_vec3().into(), ..flat };
+                let ring = |at: DVec3| Isometry3d { translation: stage.point(at).into(), ..flat };
                 gizmos.circle(ring(ground), 0.05, Color::WHITE);
                 gizmos.circle(ring(capture), 0.07, Color::srgb(1.0, 0.85, 0.1));
-                gizmos.line(ground.as_vec3(), capture.as_vec3(), Color::srgb(1.0, 0.85, 0.1));
+                gizmos.line(stage.point(ground), stage.point(capture), Color::srgb(1.0, 0.85, 0.1));
             }
             Overlay::Reach => {
                 use kn_person::body::{Joint, Segment};
@@ -184,7 +181,7 @@ pub(crate) fn overlay(lab: Res<LabRes>, mut gizmos: Gizmos) {
                     if let (Some(s), Some(h)) =
                         (p.anchor(world, shoulder), p.body(hand).and_then(|b| world.pose(b)).map(|q| q.position))
                     {
-                        gizmos.line(s.as_vec3(), h.as_vec3(), Color::srgb(0.3, 0.9, 1.0));
+                        gizmos.line(stage.point(s), stage.point(h), Color::srgb(0.3, 0.9, 1.0));
                     }
                 }
             }

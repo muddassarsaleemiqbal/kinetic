@@ -185,7 +185,7 @@ impl Bench for Thermal {
         "O burner on/off\nL coolant pump on/off"
     }
 
-    fn view(&self) -> (f32, f32, f32) {
+    fn view(&self) -> (f64, f64, f64) {
         (4.5, 2.2, 0.4)
     }
 

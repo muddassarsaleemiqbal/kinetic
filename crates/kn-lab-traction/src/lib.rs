@@ -39,6 +39,7 @@
 //! what it draws, the terrain's and the rail network's crates; the lab's logic is in plain, tested functions (`sim`,
 //! `panel`, `props`).
 
+mod benches;
 mod cars;
 mod ground;
 mod look;
@@ -49,4 +50,5 @@ mod props;
 mod rails;
 mod sim;
 
+pub use benches::benches;
 pub use plugin::TractionLabPlugin;

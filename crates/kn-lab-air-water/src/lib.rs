@@ -18,7 +18,7 @@
 //!   ship, the trucks and the coast to 2).
 //!   `G`, over a scene with a sea, works the same sea out on the graphics card and shows how far it lies from the one
 //!   the boats float on ([`gpu`]).
-//! - `R` builds the bench again; `Space` pauses. The camera flies as in the other labs (WASD, the right mouse button
+//! - `R` builds the bench again; `Space` holds it. The camera flies as in the other labs (WASD, the right mouse button
 //!   held to look, Q and E, Shift) and goes along with a craft under way.
 //! - **Stepping:** every frame runs one 60 fps frame of the bench in full (four steps at 240 Hz), so the frame rate
 //!   shows what it costs; nothing is skipped to keep up.
@@ -32,6 +32,7 @@
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, `kn-physics`,
 //! `kn-math`, `kn-units` and, for the ocean's own amplitudes, `kn-water-surface`.
 
+mod benches;
 mod gpu;
 mod look;
 mod panel;
@@ -42,4 +43,5 @@ mod rig;
 mod scenery;
 mod sim;
 
+pub use benches::benches;
 pub use plugin::AirWaterLabPlugin;

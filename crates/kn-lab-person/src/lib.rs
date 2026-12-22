@@ -24,10 +24,12 @@
 //! Part of the game layer (plan, section 19.2). The benches and scenes are `kn-stress`'s (`person`), built and
 //! stepped headless the same way by the forge.
 
+mod benches;
 mod look;
 mod panel;
 mod plugin;
 mod sim;
 mod view;
 
+pub use benches::benches;
 pub use plugin::PersonLabPlugin;

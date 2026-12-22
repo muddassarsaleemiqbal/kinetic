@@ -54,19 +54,15 @@ pub(super) fn spawn(mut commands: Commands) {
 }
 
 /// The lab's keys, and each bench's.
-pub(super) fn keys(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut lab: ResMut<Lab>,
-    mut camera: Query<(&mut Flyer, &mut Transform)>,
-) {
+pub(super) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, mut camera: Query<&mut Flyer>) {
     let jumps = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4];
     for (n, key) in jumps.into_iter().enumerate() {
         if keys.just_pressed(key)
-            && let (Some(b), Ok((mut flyer, mut t))) = (lab.benches.get(n), camera.single_mut())
+            && let (Some(b), Ok(mut flyer)) = (lab.benches.get(n), camera.single_mut())
         {
             let (back, up, across) = b.bench.view();
-            let c = b.centre.as_vec3() + Vec3::X * across;
-            flyer.aim(&mut t, c + Vec3::new(0.0, up, back), c + Vec3::new(0.0, 0.7, 0.0));
+            let c = b.centre + DVec3::X * across;
+            flyer.aim(c + DVec3::new(0.0, up, back), c + DVec3::new(0.0, 0.7, 0.0));
         }
     }
     if keys.just_pressed(KeyCode::KeyV) {
@@ -88,11 +84,11 @@ pub(super) fn keys(
 /// Rewrites the panel from the nearest bench, and the key list.
 pub(super) fn refresh(
     lab: Res<Lab>,
-    camera: Query<&Transform, With<Flyer>>,
+    camera: Query<&Flyer>,
     mut panel: Query<&mut Text, (With<Panel>, Without<Help>)>,
     mut help: Query<&mut Text, (With<Help>, Without<Panel>)>,
 ) {
-    let at = camera.single().map_or(DVec3::ZERO, |t| t.translation.as_dvec3());
+    let at = camera.single().map_or(DVec3::ZERO, |f| f.eye);
     let Some(n) = lab.nearest(at) else { return };
     let Some(b) = lab.benches.get(n) else { return };
     let mut out = format!("{} bench ({})   t = {:.3} s\n\n", b.bench.title(), n + 1, lab.time);

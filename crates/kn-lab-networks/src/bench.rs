@@ -26,7 +26,7 @@ pub(super) trait Bench: Send + Sync {
     fn help(&self) -> &'static str;
     /// Where the camera stands to see it: back from its centre, up, and across to the right (camera and aim
     /// together, so the panel at the top right does not cover the bench's right end), in metres.
-    fn view(&self) -> (f32, f32, f32) {
+    fn view(&self) -> (f64, f64, f64) {
         (2.6, 1.8, 0.0)
     }
     /// A key went down.

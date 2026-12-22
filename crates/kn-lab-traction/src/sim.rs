@@ -21,13 +21,9 @@ mod railway;
 mod tests;
 
 pub(crate) use cars::{Garage, lines as car_lines};
-#[cfg(test)]
-pub(crate) use farm::Work;
-pub(crate) use farm::{Farm, Yard};
+pub(crate) use farm::{Farm, Work, Yard};
 pub(crate) use monster::{Kind, Limits, Monster};
-#[cfg(test)]
-pub(crate) use railway::Station;
-pub(crate) use railway::{Railway, Setting};
+pub(crate) use railway::{Railway, Setting, Station};
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;

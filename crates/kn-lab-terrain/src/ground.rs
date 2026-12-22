@@ -6,6 +6,8 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use kn_math::DVec3;
+use kn_shell::Placed;
 use kn_shell::draw::f32_of;
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CellPos, World as Ground};
@@ -85,8 +87,8 @@ fn top_soil(ground: &Ground, cell: CellPos) -> Option<SoilKind> {
 }
 
 /// The height field over the square, shaded by `shade`; round `focus` where what the bench shows is wider than the
-/// most drawn.
-fn field(lab: &Lab, shade: Shade, focus: [f64; 2]) -> Mesh {
+/// most drawn; its points from its north-west corner, where it is placed.
+fn field(lab: &Lab, shade: Shade, focus: [f64; 2]) -> (Placed, Mesh) {
     let ground = lab.site.terrain().world();
     let (west, north, quad) = extent::square(extent::shown(&lab.site), focus);
     let n = QUADS + 1;
@@ -100,7 +102,8 @@ fn field(lab: &Lab, shade: Shade, focus: [f64; 2]) -> Mesh {
     }
     let (low, high) = cells.iter().fold((f64::MAX, f64::MIN), |(l, h), c| (l.min(c.3), h.max(c.3)));
     let span = (high - low).max(1e-3);
-    let positions: Vec<[f32; 3]> = cells.iter().map(|&(x, z, _, y)| [f32_of(x), f32_of(y), f32_of(z)]).collect();
+    let positions: Vec<[f32; 3]> =
+        cells.iter().map(|&(x, z, _, y)| [f32_of(x - west), f32_of(y), f32_of(z - north)]).collect();
     let colours: Vec<[f32; 4]> = cells
         .iter()
         .map(|&(_, _, cell, y)| {
@@ -124,7 +127,7 @@ fn field(lab: &Lab, shade: Shade, focus: [f64; 2]) -> Mesh {
         .with_inserted_indices(Indices::U32(indices));
     mesh.duplicate_vertices();
     mesh.compute_flat_normals();
-    mesh
+    (Placed::at(DVec3::new(west, 0.0, north)), mesh)
 }
 
 /// Makes the ground again every half second, or at once when the bench was built again or `V` changed its shading;
@@ -162,8 +165,9 @@ pub(crate) fn draw(
             materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, ..default() })
         })
         .clone();
-    let mesh = meshes.add(field(&lab, look.shade, look.focus));
-    commands.spawn((Drawn::other(), Field(mesh.clone()), Mesh3d(mesh), MeshMaterial3d(material)));
+    let (place, mesh) = field(&lab, look.shade, look.focus);
+    let mesh = meshes.add(mesh);
+    commands.spawn((Drawn::other(), Field(mesh.clone()), Mesh3d(mesh), MeshMaterial3d(material), place));
 }
 
 /// Draws the soil in flight, the first [`PARCELS`] parcels, as small cubes where they are.
@@ -192,13 +196,12 @@ pub(crate) fn parcels(
         })
         .clone();
     for p in lab.site.terrain().world().parcels().iter().take(PARCELS) {
-        let [x, y, z] = p.position.map(|m| f32_of(m.value()));
         commands.spawn((
             Drawn::other(),
             Flying,
             Mesh3d(mesh.clone()),
             MeshMaterial3d(material.clone()),
-            Transform::from_xyz(x, y, z),
+            Placed::at(DVec3::from_array(p.position.map(Meters::value))),
         ));
     }
 }

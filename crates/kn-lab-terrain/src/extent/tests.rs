@@ -56,14 +56,15 @@ fn t5s_ground_is_drawn_round_the_vehicle_followed() {
 #[test]
 fn a_free_camera_draws_the_ground_it_looks_at() {
     use bevy::prelude::Vec3;
+    use kn_math::DVec3;
     // Looking down at 45° from 10 m up: the ground 10 m ahead.
-    let [x, z] = ahead(Vec3::new(0.0, 10.0, 0.0), Vec3::new(0.0, -1.0, -1.0).normalize());
+    let [x, z] = ahead(DVec3::new(0.0, 10.0, 0.0), Vec3::new(0.0, -1.0, -1.0).normalize());
     assert!(x.abs() < 1e-5 && (z + 10.0).abs() < 1e-4, "{x} {z}");
     // Looking level or up, or down from high, no further than a quarter of the most drawn.
-    let [_, z] = ahead(Vec3::new(0.0, 2.0, 0.0), Vec3::X.lerp(Vec3::Y, 0.1).normalize());
+    let [_, z] = ahead(DVec3::new(0.0, 2.0, 0.0), Vec3::X.lerp(Vec3::Y, 0.1).normalize());
     assert!(z.abs() < 1e-9);
-    let [x, _] = ahead(Vec3::new(0.0, 2.0, 0.0), Vec3::X);
+    let [x, _] = ahead(DVec3::new(0.0, 2.0, 0.0), Vec3::X);
     assert!((x - 64.0).abs() < 1e-9);
-    let [_, z] = ahead(Vec3::new(0.0, 1_000.0, 0.0), Vec3::new(0.0, -0.1, -1.0).normalize());
+    let [_, z] = ahead(DVec3::new(0.0, 1_000.0, 0.0), Vec3::new(0.0, -0.1, -1.0).normalize());
     assert!((z + 64.0).abs() < 1e-4);
 }

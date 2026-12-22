@@ -34,9 +34,11 @@
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, `kn-physics`,
 //! `kn-math` and, for the states it reads, `kn-impact`, `kn-structure` and `kn-fatigue`.
 
+mod benches;
 mod look;
 mod panel;
 mod plugin;
 mod sim;
 
+pub use benches::benches;
 pub use plugin::DamageLabPlugin;

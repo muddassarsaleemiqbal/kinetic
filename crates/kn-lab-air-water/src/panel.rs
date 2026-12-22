@@ -142,8 +142,7 @@ pub(crate) fn refresh(
         6 => "[ ] scale  ",
         _ => "",
     };
-    let paused = if lab.paused { "  (paused)" } else { "" };
-    out.push((format!("1-6 bench  Tab station  {own}R again  Space pause  F3 panel{paused}"), PLAIN));
+    out.push((format!("1-6 bench  Tab station  {own}R again  Space hold  F3 panel"), PLAIN));
     for (line, mut span, mut colour) in &mut lines {
         let (text, c) = out.get(line.0).cloned().unwrap_or_default();
         span.0 = kn_shell::text::ascii(&text);

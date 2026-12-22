@@ -3,9 +3,11 @@
 //! ford and puddles. Only for looking: the craft feel the scene's own water and ground, never these meshes.
 
 use bevy::asset::RenderAssetUsages;
+use bevy::math::DVec2;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use kn_math::DVec3;
+use kn_shell::Placed;
 use kn_shell::draw::f32_of;
 use kn_stress::air_water::{AirWaterKind, COAST, Ridge, waters};
 
@@ -15,7 +17,7 @@ use crate::sim::Lab;
 /// The sea's grid: points on a side.
 pub(crate) const GRID: u32 = 80;
 /// How far the sea and the ridge reach past the bodies, m.
-const MARGIN: f32 = 300.0;
+const MARGIN: f64 = 300.0;
 /// The sea's colours, trough and crest.
 const WATER: ([f32; 3], [f32; 3]) = ([0.08, 0.2, 0.3], [0.55, 0.66, 0.7]);
 
@@ -27,17 +29,18 @@ pub(crate) struct Scenery;
 #[derive(Resource, Default)]
 pub(crate) struct Sea {
     mesh: Option<Handle<Mesh>>,
-    corner: Vec2,
-    step: Vec2,
+    corner: DVec2,
+    step: DVec2,
 }
 
-/// A grid of `GRID` points a side from `corner` by `step`, its heights `height(x, z)`: positions and indices.
-pub(crate) fn grid(corner: Vec2, step: Vec2, height: &dyn Fn(f64, f64) -> f64) -> (Vec<[f32; 3]>, Vec<u32>) {
+/// A grid of `GRID` points a side from `corner` by `step`, its heights `height(x, z)`: positions from the corner, and
+/// indices.
+pub(crate) fn grid(corner: DVec2, step: DVec2, height: &dyn Fn(f64, f64) -> f64) -> (Vec<[f32; 3]>, Vec<u32>) {
     let mut positions = Vec::new();
     for j in 0..GRID {
         for i in 0..GRID {
-            let (x, z) = (corner.x + step.x * f32_of(f64::from(i)), corner.y + step.y * f32_of(f64::from(j)));
-            positions.push([x, f32_of(height(f64::from(x), f64::from(z))), z]);
+            let (x, z) = (step.x * f64::from(i), step.y * f64::from(j));
+            positions.push([x, height(corner.x + x, corner.y + z), z].map(f32_of));
         }
     }
     let mut indices = Vec::new();
@@ -48,6 +51,11 @@ pub(crate) fn grid(corner: Vec2, step: Vec2, height: &dyn Fn(f64, f64) -> f64) -
         }
     }
     (positions, indices)
+}
+
+/// Where a mesh whose points are from `corner` is placed.
+pub(crate) fn laid(corner: DVec2) -> Placed {
+    Placed::at(DVec3::new(corner.x, 0.0, corner.y))
 }
 
 /// Each point's colour between `low` and `high` by its height over `range` (m).
@@ -61,10 +69,11 @@ pub(crate) fn shades(positions: &[[f32; 3]], (low, high): ([f32; 3], [f32; 3]), 
         .collect()
 }
 
-/// An unlit mesh of `positions`, `indices` and `colours`, laid as scenery.
+/// An unlit mesh of `positions` from `corner`, `indices` and `colours`, laid as scenery.
 pub(crate) fn spawn_mesh(
     commands: &mut Commands,
     (meshes, materials): (&mut Assets<Mesh>, &mut Assets<StandardMaterial>),
+    corner: DVec2,
     (positions, indices, colours): (Vec<[f32; 3]>, Vec<u32>, Vec<[f32; 4]>),
 ) -> Handle<Mesh> {
     let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
@@ -79,7 +88,7 @@ pub(crate) fn spawn_mesh(
         double_sided: true,
         ..default()
     });
-    commands.spawn((Scenery, Mesh3d(handle.clone()), MeshMaterial3d(material)));
+    commands.spawn((Scenery, Mesh3d(handle.clone()), MeshMaterial3d(material), laid(corner)));
     handle
 }
 
@@ -87,15 +96,15 @@ pub(crate) fn spawn_mesh(
 fn slab(
     commands: &mut Commands,
     (meshes, materials): (&mut Assets<Mesh>, &mut Assets<StandardMaterial>),
-    (lo, hi): (Vec3, Vec3),
+    (lo, hi): (DVec3, DVec3),
     colour: Color,
 ) {
-    let size = (hi - lo).max(Vec3::splat(0.01));
+    let size = (hi - lo).as_vec3().max(Vec3::splat(0.01));
     commands.spawn((
         Scenery,
         Mesh3d(meshes.add(Cuboid::new(size.x, size.y, size.z))),
         MeshMaterial3d(materials.add(StandardMaterial { base_color: colour, perceptual_roughness: 0.9, ..default() })),
-        Transform::from_translation((lo + hi) * 0.5),
+        Placed::at((lo + hi) * 0.5),
     ));
 }
 
@@ -117,32 +126,32 @@ pub(crate) fn lay(
     let coast = lab.kind == AirWaterKind::Coast;
     if let Some(ocean) = scene.sea() {
         // On the coast the sea is under the boats, the ship and the helicopters, south of the road.
-        let top = if coast { f32_of(COAST[3].z) - 50.0 } else { hi.z + MARGIN };
-        let (corner, far) = (Vec2::new(lo.x - MARGIN, lo.z - MARGIN), Vec2::new(hi.x + MARGIN, top));
-        let step = (far - corner) / f32_of(f64::from(GRID - 1));
+        let top = if coast { COAST[3].z - 50.0 } else { hi.z + MARGIN };
+        let (corner, far) = (DVec2::new(lo.x - MARGIN, lo.z - MARGIN), DVec2::new(hi.x + MARGIN, top));
+        let step = (far - corner) / f64::from(GRID - 1);
         let frame = ocean.frame();
         let (positions, indices) = grid(corner, step, &|x, z| frame.surface(x, z).height);
         let colours = shades(&positions, WATER, (-3.0, 3.0));
-        sea.mesh = Some(spawn_mesh(&mut commands, (&mut meshes, &mut materials), (positions, indices, colours)));
+        sea.mesh =
+            Some(spawn_mesh(&mut commands, (&mut meshes, &mut materials), corner, (positions, indices, colours)));
         (sea.corner, sea.step) = (corner, step);
     }
     if matches!(lab.kind, AirWaterKind::Aircraft | AirWaterKind::Coast) {
         let ridge = Ridge { origin: DVec3::ZERO, wind: DVec3::ZERO };
-        let south = if coast { f32_of(COAST[4].z) - 1_000.0 } else { lo.z - MARGIN - 600.0 };
-        let corner = Vec2::new(-3_000.0, south);
-        let step = Vec2::new(7_000.0, hi.z + MARGIN + 600.0 - south) / f32_of(f64::from(GRID - 1));
+        let south = if coast { COAST[4].z - 1_000.0 } else { lo.z - MARGIN - 600.0 };
+        let corner = DVec2::new(-3_000.0, south);
+        let step = DVec2::new(7_000.0, hi.z + MARGIN + 600.0 - south) / f64::from(GRID - 1);
         let (positions, indices) = grid(corner, step, &|x, _| ridge.ground(x));
         let colours = shades(&positions, ([0.3, 0.42, 0.25], [0.55, 0.5, 0.4]), (0.0, 150.0));
-        spawn_mesh(&mut commands, (&mut meshes, &mut materials), (positions, indices, colours));
+        spawn_mesh(&mut commands, (&mut meshes, &mut materials), corner, (positions, indices, colours));
     }
     if matches!(lab.kind, AirWaterKind::Vehicles | AirWaterKind::Coast) {
-        let origin = if coast { COAST[3].as_vec3() } else { Vec3::ZERO };
-        let (near, far) = (origin.z - 20.0, origin.z + 90.0 * f32_of(f64::from(lab.scale)) + 20.0);
-        let road = (Vec3::new(origin.x + 200.0, -0.3, near), Vec3::new(origin.x + 460.0, 0.0, far));
+        let origin = if coast { COAST[3] } else { DVec3::ZERO };
+        let (near, far) = (origin.z - 20.0, origin.z + 90.0 * f64::from(lab.scale) + 20.0);
+        let road = (DVec3::new(origin.x + 200.0, -0.3, near), DVec3::new(origin.x + 460.0, 0.0, far));
         slab(&mut commands, (&mut meshes, &mut materials), road, Color::srgb(0.32, 0.32, 0.3));
         for ([a, b], depth) in waters() {
-            let span =
-                (Vec3::new(origin.x + f32_of(a), -0.02, near), Vec3::new(origin.x + f32_of(b), f32_of(depth), far));
+            let span = (DVec3::new(origin.x + a, -0.02, near), DVec3::new(origin.x + b, depth, far));
             slab(&mut commands, (&mut meshes, &mut materials), span, Color::srgb(0.25, 0.38, 0.5));
         }
     }

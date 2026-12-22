@@ -15,9 +15,11 @@
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, `kn-physics` and
 //! `kn-math`.
 
+mod benches;
 mod look;
 mod panel;
 mod plugin;
 mod sim;
 
+pub use benches::benches;
 pub use plugin::StressLabPlugin;

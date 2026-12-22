@@ -9,25 +9,37 @@ use bevy::prelude::*;
 use kn_agent::{Command, Reply, parse_command};
 
 /// Where the agent player connects, from `--agent ADDRESS`.
-pub struct Link(String);
+pub struct Link {
+    address: String,
+    steady: bool,
+}
 
 impl Link {
-    /// The address after `--agent`, if the game was started with one.
+    /// The address after `--agent`, if the game was started with one, and whether `--steady` was given beside it.
     #[must_use]
     pub fn from_args(mut args: impl Iterator<Item = String>) -> Option<Self> {
+        let (mut address, mut steady) = (None, false);
         while let Some(arg) = args.next() {
-            if arg == "--agent" {
-                return args.next().map(Self);
+            match arg.as_str() {
+                "--agent" => address = args.next(),
+                "--steady" => steady = true,
+                _ => {}
             }
         }
-        None
+        address.map(|address| Self { address, steady })
+    }
+
+    /// Whether the run counts frames instead of seconds: its clock moves a sixtieth of a second a frame.
+    #[must_use]
+    pub const fn steady(&self) -> bool {
+        self.steady
     }
 
     /// Listens on the address on its own thread and hands its commands to the game.
     pub(crate) fn listen(&self) -> Channel {
         let (to_game, commands) = channel::<Command>();
         let (replies_tx, replies) = channel::<Reply>();
-        let address = self.0.clone();
+        let address = self.address.clone();
         std::thread::spawn(move || serve(&address, &to_game, &replies));
         Channel { commands: Mutex::new(commands), replies: replies_tx }
     }

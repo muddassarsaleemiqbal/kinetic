@@ -1,0 +1,18 @@
+[package]
+name = "kn-visual-check"
+version = "0.1.0"
+description = "Watches every lab for flicker: films each bench as the agent player and finds frames that do not belong."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-agent.workspace = true
+kn-play.workspace = true
+png.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

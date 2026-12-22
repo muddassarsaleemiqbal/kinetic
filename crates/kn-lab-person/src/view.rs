@@ -61,14 +61,11 @@ pub(crate) fn view(lab: &mut Lab, dt: f64) -> Option<View> {
 }
 
 /// Writes the first person's view to the camera, over the flying camera's.
-pub(crate) fn first_person(
-    time: Res<Time>,
-    mut lab: ResMut<LabRes>,
-    mut camera: Query<(&mut Transform, &mut Projection), With<Flyer>>,
-) {
-    let Some(v) = view(&mut lab.0, time.delta_secs_f64()) else { return };
-    let Ok((mut t, mut projection)) = camera.single_mut() else { return };
-    *t = Transform::from_translation(v.eye.as_vec3()).with_rotation(v.rotation().as_quat());
+pub(crate) fn first_person(time: Res<Time>, mut lab: ResMut<LabRes>, mut camera: Query<(&mut Flyer, &mut Projection)>) {
+    let v = view(&mut lab.0, time.delta_secs_f64());
+    let Ok((mut flyer, mut projection)) = camera.single_mut() else { return };
+    flyer.through = v.as_ref().map(|v| (v.eye, v.rotation()));
+    let Some(v) = v else { return };
     if let Projection::Perspective(p) = projection.as_mut() {
         // Bevy's field of view is vertical; the view's is horizontal, at the window's aspect.
         let aspect = f64::from(p.aspect_ratio.max(0.1));

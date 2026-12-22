@@ -4,6 +4,8 @@
 use std::time::Instant;
 
 use bevy::prelude::*;
+use kn_math::DVec3;
+use kn_shell::Held;
 use kn_shell::camera::Flyer;
 use kn_stress::weather::bench::determinism;
 use kn_stress::weather::{Scenario, Storm, StormSplit, WeatherBench, WeatherKind};
@@ -40,7 +42,6 @@ pub(crate) struct Lab {
     pub(crate) scenario: Scenario,
     /// The last frames' times, oldest first.
     pub(crate) frames: Vec<Frame>,
-    pub(crate) paused: bool,
     /// Counts the builds, so the map knows to make itself again.
     pub(crate) build: u32,
     /// The last skip: how far, and its wall time, s.
@@ -65,7 +66,6 @@ impl Lab {
             bench,
             scenario,
             frames: Vec::new(),
-            paused: false,
             build: 0,
             skipped: None,
             hashes: None,
@@ -104,9 +104,9 @@ pub(crate) fn spawn_light(mut commands: Commands) {
 }
 
 /// Puts the camera high over the map's south edge, looking at its middle.
-pub(crate) fn aim(mut camera: Query<(&mut Flyer, &mut Transform)>) {
-    for (mut flyer, mut t) in &mut camera {
-        flyer.aim(&mut t, Vec3::new(0.0, 95.0, 120.0), Vec3::ZERO);
+pub(crate) fn aim(mut camera: Query<&mut Flyer>) {
+    for mut flyer in &mut camera {
+        flyer.aim(DVec3::new(0.0, 95.0, 120.0), DVec3::ZERO);
     }
 }
 
@@ -138,8 +138,8 @@ fn monster_keys(keys: &ButtonInput<KeyCode>, (kind, k): (WeatherKind, u32)) -> (
     next
 }
 
-/// The keys: a bench by its number, its weather, bench 6's scene and scale, a skip, a pause, a hash check, the bench
-/// built again.
+/// The keys: a bench by its number, its weather, bench 6's scene and scale, a skip, a hash check, the bench built
+/// again.
 pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
     for (n, key) in (1..).zip(digits) {
@@ -167,13 +167,6 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     if keys.just_pressed(KeyCode::KeyT) {
         lab.skip(if shift { DAY } else { HOUR });
-    }
-    if keys.just_pressed(KeyCode::Space) {
-        if lab.skipping() {
-            lab.skip(DAY);
-        } else {
-            lab.paused = !lab.paused;
-        }
     }
     if keys.just_pressed(KeyCode::KeyR) {
         lab.rebuild = true;
@@ -211,7 +204,7 @@ fn aimed(targets: &[Target], n: u64) -> u64 {
     if n % 5 == 4 { pick(TargetKind::Machine, n / 5) } else { pick(TargetKind::Line, n.wrapping_mul(LIVE_STRIDE)) }
 }
 
-/// The live strikes asked for, each on the town after the frame's own (paused or not), so its bolt is drawn.
+/// The live strikes asked for, each on the town after the frame's own (held or not), so its bolt is drawn.
 fn strike_live(lab: &mut Lab) {
     while lab.asked > 0 {
         lab.asked = lab.asked.saturating_sub(1);
@@ -223,9 +216,9 @@ fn strike_live(lab: &mut Lab) {
     }
 }
 
-/// One frame's four steps, in full, and their times; nothing while paused or on W4.
-pub(crate) fn step(mut lab: ResMut<Lab>, time: Res<Time<Real>>) {
-    if lab.paused || lab.skipping() {
+/// One frame's four steps, in full, and their times; nothing while held or on W4.
+pub(crate) fn step(mut lab: ResMut<Lab>, held: Res<Held>, time: Res<Time<Real>>) {
+    if held.0 || lab.skipping() {
         strike_live(&mut lab);
         return;
     }

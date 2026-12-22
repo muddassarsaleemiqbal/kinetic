@@ -103,12 +103,22 @@ pub(crate) struct Lab {
 #[derive(Resource)]
 pub(crate) struct LabRes(pub(crate) Lab);
 
+/// The scene after `kind`, round from the last to the first.
+pub(crate) fn after(kind: PersonKind) -> PersonKind {
+    let all = PersonKind::ALL;
+    let at = all.iter().position(|&k| k == kind).map_or(0, |i| i + 1);
+    all.get(at).or_else(|| all.first()).copied().unwrap_or(kind)
+}
+
 impl Lab {
+    /// The scene bench 6 opens on.
+    pub(crate) const FIRST_SCENE: PersonKind = PersonKind::Platforms;
+
     /// The lab on bench 1, built.
     pub(crate) fn new() -> Self {
         let mut lab = Self {
             bench: 1,
-            kind: PersonKind::Platforms,
+            kind: Self::FIRST_SCENE,
             scale: 1,
             wet: false,
             site: Site::new(),
@@ -139,9 +149,7 @@ impl Lab {
                 true
             }
             Act::Next if self.bench == 6 => {
-                let all = PersonKind::ALL;
-                let at = all.iter().position(|&k| k == self.kind).map_or(0, |i| i + 1);
-                self.kind = all.get(at).or_else(|| all.first()).copied().unwrap_or(self.kind);
+                self.kind = after(self.kind);
                 true
             }
             Act::Smaller if self.bench == 6 && self.scale > 1 => {

@@ -3475,10 +3475,12 @@ name = "kinetic"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "kn-agent",
  "kn-agent-host",
  "kn-crash",
  "kn-lab-air-water",
  "kn-lab-damage",
+ "kn-lab-flicker",
  "kn-lab-machines",
  "kn-lab-networks",
  "kn-lab-person",
@@ -3488,6 +3490,7 @@ dependencies = [
  "kn-lab-traction",
  "kn-lab-weather",
  "kn-shell",
+ "serde_json",
 ]
 
 [[package]]
@@ -3988,6 +3991,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-lab-flicker"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-math",
+ "kn-shell",
+]
+
+[[package]]
 name = "kn-lab-machines"
 version = "0.1.0"
 dependencies = [
@@ -4405,7 +4417,10 @@ name = "kn-shell"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "kn-agent",
+ "kn-body",
  "kn-geom",
+ "kn-math",
  "memory-stats",
 ]
 
@@ -4607,6 +4622,17 @@ dependencies = [
  "kn-wear",
  "libm",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kn-visual-check"
+version = "0.1.0"
+dependencies = [
+ "kn-agent",
+ "kn-play",
+ "png",
+ "rayon",
  "serde_json",
 ]
 

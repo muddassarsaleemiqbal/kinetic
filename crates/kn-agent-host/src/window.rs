@@ -10,8 +10,14 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{Monitor, MonitorSelection, PrimaryMonitor, PrimaryWindow, WindowLevel, WindowPosition};
 
+use super::film::Film;
+
 /// The time a frame of an agent run takes at least: a person's display's 60 a second.
-const FRAME: Duration = Duration::from_micros(16_667);
+const FRAME: Duration = Duration::from_nanos(16_666_667);
+
+/// The run is on the steady clock throughout (`--steady`).
+#[derive(Resource)]
+pub(super) struct Steady(pub(super) bool);
 
 /// When the next frame of an agent run may start.
 #[derive(Resource, Default)]
@@ -30,7 +36,21 @@ pub(super) struct Pace(Option<Instant>);
 /// The game's clock is read here too, as each frame starts, rather than from the render thread's last frame (Bevy's
 /// default): with no display to hold the render thread to a steady beat, its instants came unevenly, and a frame
 /// after a slow one read a few milliseconds (an overlay showed 342 fps, and the physics lab took no step).
-pub(super) fn pace(mut next: ResMut<Pace>, mut clock: ResMut<TimeUpdateStrategy>) {
+///
+/// On the steady clock (`--steady`, or while a film is taken) the game's time moves exactly one sixtieth of a second a
+/// frame, whatever the frame took, and with `--steady` nothing is waited for: the same movement then gives the same
+/// frames on any machine, as fast as the machine can draw them.
+pub(super) fn pace(
+    mut next: ResMut<Pace>,
+    mut clock: ResMut<TimeUpdateStrategy>,
+    steady: Res<Steady>,
+    film: Res<Film>,
+) {
+    if steady.0 || film.rolling() {
+        *clock = TimeUpdateStrategy::ManualDuration(FRAME);
+        next.0 = None;
+        return;
+    }
     let now = Instant::now();
     let due = next.0.unwrap_or(now);
     while Instant::now() < due {

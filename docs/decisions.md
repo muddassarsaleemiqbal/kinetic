@@ -20536,3 +20536,52 @@ goes on bit for bit from a save. On a 4-core cloud machine, for shape and not fo
 terrain 25.6, air 20.9, tyres and tracks 17.3, networks 3.6, machines 3.2, weather 1.5, people 1.2, levels 1.0, damage 0.1.
 **Left, for the speed phase:** the first four are the frame. The air is 13 evaluations of 64 panels a vehicle a step, for its
 damping, as in AW4. **Left:** the gate's own numbers from the M4, and the reserve moved by them.
+
+## 532. Every bench is filmed for flicker, and every lab draws from an anchor beside the eye (`kn-visual-check`, `kn-lab-flicker`, `kn-shell` `stage.rs`) (roadmap 1.43) (2026-12-22)
+
+**Context.** The owner, 2026-12-21: "the previous game biggest thing that put me off was meshes acting weird … they flickered". The game before found its flickers by the owner's eye and
+closed them on one still picture. `docs/design/look-stability.md` §4 asks for a test that films.
+
+**Decision, the test.** `just flicker [lab] [bench]` starts each lab as the agent player does, holds each bench, and films it
+still, then as the camera slides by, then running, near the origin and with the whole lab 60 km away. It fails on a
+picture that changes when nothing did (*unsteady*), a thing there or gone for one frame (*flash*), a surface that differs
+every frame (*boil*), a change that stays (*step*), a value that is not a number (*hole*), and any difference between the
+near film and the far one (*far*). Its report is a page with each fault cut out before, at and after. `kn-agent` gains
+`record` (the next so many frames, one file each, on a clock of exactly a sixtieth a frame) and `together` (one movement on
+counted frames): inputs in and pictures out, as before.
+
+**Decision, no renderer's help.** The planned detectors reproject with the renderer's motion vectors, which do not exist yet.
+Until 2.08b each block of the picture is found again in the frame before by search, and a pixel is new only if it lies
+outside the range of the nine round the place it came from. What only comes out from behind an edge is told from what
+appears by its width, which cannot pass what any two things moved apart in the frame. A change a single pixel wide is therefore left out: a face seen
+edge on comes and goes between a pixel's four samples while the camera slides, and that is the temporal filter's to cure.
+
+**Decision, the test is tested.** `--lab flicker` has one clean bench and five with one fault planted each: tops in one plane,
+a mesh taken away a frame before its next is there, a body drawn half a metre aside for one frame, a light that is not a
+number, and a block placed in single precision. The run fails if a planted fault is missed or if anything else is seen.
+
+**Decision, one place for things (MS-1, begun).** Every lab turned the solver's `f64` positions into `f32` ones in the
+world's own frame. `kn_shell::Stage` now holds an anchor on a 256 m grid that follows the eye; a thing is given its place
+as a `Placed` in `f64`, the camera's own eye is `f64`, and `Stage` alone writes the `Transform`, narrowed last. Because the
+grid's steps are exact in both widths, a lab 60 km away draws the same picture bit for bit, so the far check allows no
+difference at all. Benches are listed by each lab (`benches.rs`) from the lists its keys step through. `Space` holds any
+bench, `F4` clears the panels, `Alt` flies slowly. On the steady
+clock the physics lab no longer drops steps when they take long (`kn_shell::Steady`): two films of a heavy bench had
+differed by how busy the machine was.
+
+**Rejected.** *A debug hook that reads the renderer's own state*: the agent player would then see what a person cannot.
+*Comparing with a stored picture*: it changes with every deliberate change, and one still picture is how the old flickers
+were closed. *Letting the far film differ by one level*: with the grid it need not, and exactness finds the smallest shake.
+*`big_space` now*: it is 2.01's, and brings nested grids no lab needs; `Placed` is where it will plug in.
+
+**Checks.** (This cloud machine draws in software; the Mac's Metal picture is the one that counts, by `just flicker` there.)
+
+| Case | Before | Now |
+|---|---|---|
+| Physics, boxes, 60 km out | 49 *far* faults, the worst over 3,785 pixels by up to 198 levels | none |
+| Physics, 50-link chain, 60 km out | 22 | none |
+| Flicker lab, clean bench | 82 | none |
+| Flicker lab, five planted faults | each found, and nothing else | the same |
+| The same held bench filmed twice over, 16 frames | | one picture |
+
+**Found on the way.** The stress lab's eleventh scene, the 10,000 vehicles, had no key and could not be shown: it is `Minus`.

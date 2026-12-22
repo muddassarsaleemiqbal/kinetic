@@ -1,7 +1,7 @@
 //! The damage lab's plugin: its scene, camera, light and panel, and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_shell::camera;
+use kn_shell::{LabPlugin, camera, hold};
 
 use crate::{look, panel, sim};
 
@@ -10,7 +10,8 @@ pub struct DamageLabPlugin;
 
 impl Plugin for DamageLabPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(sim::Lab::new())
+        app.add_plugins(LabPlugin)
+            .insert_resource(sim::Lab::new())
             .init_resource::<look::Looks>()
             .add_systems(Startup, (camera::spawn, panel::spawn, sim::spawn_light))
             .add_systems(
@@ -20,7 +21,7 @@ impl Plugin for DamageLabPlugin {
                     sim::keys,
                     sim::rebuild,
                     look::frame,
-                    sim::step,
+                    sim::step.run_if(hold::running),
                     look::add,
                     look::sync,
                     look::parts,

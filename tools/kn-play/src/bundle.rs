@@ -31,10 +31,11 @@ fn home_for(game: &Path) -> Option<PathBuf> {
     Some(if in_app { std::env::temp_dir().join("kn-play-bundle") } else { dir.join("kn-play-bundle") })
 }
 
-/// The program to start: the game's, hard-linked into a background bundle, or the game's own when that fails.
-pub(crate) fn program(game: &str) -> PathBuf {
+/// The program to start for the run on `port`: the game's, hard-linked into a background bundle, or the game's own
+/// when that fails. Each port has a bundle of its own, so two runs may start at once.
+pub(crate) fn program(game: &str, port: u16) -> PathBuf {
     let original = PathBuf::from(game);
-    match link(&original) {
+    match link(&original, port) {
         Ok(path) => path,
         Err(e) => {
             eprintln!("kn-play: the game keeps its Dock icon ({e})");
@@ -43,10 +44,10 @@ pub(crate) fn program(game: &str) -> PathBuf {
     }
 }
 
-fn link(game: &Path) -> Result<PathBuf, String> {
+fn link(game: &Path, port: u16) -> Result<PathBuf, String> {
     let game = game.canonicalize().map_err(|e| format!("cannot find {}: {e}", game.display()))?;
     let home = home_for(&game).ok_or("the game has no folder")?;
-    let contents = home.join("Kinetic agent run.app").join("Contents");
+    let contents = home.join(port.to_string()).join("Kinetic agent run.app").join("Contents");
     let macos = contents.join("MacOS");
     std::fs::create_dir_all(&macos).map_err(|e| format!("cannot make {}: {e}", macos.display()))?;
     std::fs::write(contents.join("Info.plist"), INFO).map_err(|e| format!("cannot write Info.plist: {e}"))?;

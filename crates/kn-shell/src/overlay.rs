@@ -1,8 +1,10 @@
-//! The performance overlay (plan, R9): frame rate, frame time, entities and memory, live. F3 shows and hides it.
+//! The performance overlay (plan, R9): frame rate, frame time, entities and memory, live. F3 shows and hides it, and
+//! F4 clears the picture of it and every other panel ([`crate::hide`]).
 
 use bevy::diagnostic::{DiagnosticsStore, EntityCountDiagnosticsPlugin, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
 use bevy::text::FontSize;
+use bevy::ui::UiSystems;
 
 /// Measures the frame and draws the overlay.
 pub struct OverlayPlugin;
@@ -12,7 +14,8 @@ impl Plugin for OverlayPlugin {
         app.add_plugins((FrameTimeDiagnosticsPlugin::default(), EntityCountDiagnosticsPlugin::default()))
             .init_resource::<OverlayLines>()
             .add_systems(Startup, spawn)
-            .add_systems(Update, (toggle, refresh));
+            .add_systems(Update, (toggle, refresh))
+            .add_systems(PostUpdate, crate::hide::hide.before(UiSystems::Prepare));
     }
 }
 

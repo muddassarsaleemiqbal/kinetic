@@ -14,6 +14,7 @@
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-physics`, `kn-math` and
 //! `kn-units`.
 
+mod benches;
 mod demos;
 mod gears;
 mod hud;
@@ -22,4 +23,5 @@ mod menu;
 mod plugin;
 mod sim;
 
+pub use benches::benches;
 pub use plugin::PhysicsLabPlugin;

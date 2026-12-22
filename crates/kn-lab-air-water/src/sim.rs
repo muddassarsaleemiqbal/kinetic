@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
+use kn_math::DVec3;
 use kn_stress::air_water::{AirWaterKind, AirWaterScene, FleetSplit};
 
 use crate::gpu::{self, Gap};
@@ -37,12 +38,10 @@ pub(crate) struct Lab {
     pub(crate) drawn: bool,
     /// Its scenery is laid.
     pub(crate) laid: bool,
-    /// Stepping is paused.
-    pub(crate) paused: bool,
     /// The box its bodies spanned when built (the ground and anything over 100 m left out), lowest and highest.
-    pub(crate) span: (Vec3, Vec3),
+    pub(crate) span: (DVec3, DVec3),
     /// Where the craft the camera goes along with was at the last frame.
-    pub(crate) followed: Option<Vec3>,
+    pub(crate) followed: Option<DVec3>,
 }
 
 /// Bench 1's wind to start with, its least and most, and a key's step, m/s.
@@ -64,8 +63,7 @@ impl Lab {
             rebuild: false,
             drawn: false,
             laid: false,
-            paused: false,
-            span: (Vec3::ZERO, Vec3::ZERO),
+            span: (DVec3::ZERO, DVec3::ZERO),
             followed: None,
         }
     }
@@ -89,7 +87,7 @@ const fn largest(kind: AirWaterKind) -> u32 {
     }
 }
 
-/// The keys: a bench by its number, its next station, its act, the wind or the scale, the bench built again, a pause.
+/// The keys: a bench by its number, its next station, its act, the wind or the scale, the bench built again.
 pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     let digits = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
     for (key, bench) in digits.iter().zip(1_u8..) {
@@ -131,9 +129,6 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     if keys.just_pressed(KeyCode::KeyR) {
         lab.rebuild = true;
     }
-    if keys.just_pressed(KeyCode::Space) {
-        lab.paused = !lab.paused;
-    }
 }
 
 /// What a rebuild clears: the drawn bodies and the scenery.
@@ -161,7 +156,7 @@ pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Clear
 
 /// One 60 fps frame of the bench, in full, and its times.
 pub(crate) fn step(mut lab: ResMut<Lab>) {
-    if !lab.drawn || lab.paused {
+    if !lab.drawn {
         return;
     }
     let split = if let Rig::Scene(scene) = &mut lab.rig {

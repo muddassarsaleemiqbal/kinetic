@@ -65,21 +65,24 @@ fn largest(kind: Kind) -> u32 {
     if matches!(kind, Kind::Vehicle) { 2 } else { 8 }
 }
 
-/// The keys: a scene by its number (`0` the tenth, scene I), the scale halved or doubled, the scene built again.
+/// The scenes' keys, in [`Kind::ALL`]'s order: the top row from `1` to `-`.
+pub(crate) const KEYS: [KeyCode; Kind::ALL.len()] = [
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+    KeyCode::Digit0,
+    KeyCode::Minus,
+];
+
+/// The keys: a scene by its number (`0` the tenth, the pile; `-` the last, scene I), the scale halved or doubled, the scene built again.
 pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
-    let digits = [
-        KeyCode::Digit1,
-        KeyCode::Digit2,
-        KeyCode::Digit3,
-        KeyCode::Digit4,
-        KeyCode::Digit5,
-        KeyCode::Digit6,
-        KeyCode::Digit7,
-        KeyCode::Digit8,
-        KeyCode::Digit9,
-        KeyCode::Digit0,
-    ];
-    for (key, kind) in digits.iter().zip(Kind::ALL) {
+    for (key, kind) in KEYS.iter().zip(Kind::ALL) {
         if keys.just_pressed(*key) {
             lab.kind = kind;
             lab.scale = lab.scale.min(largest(kind));

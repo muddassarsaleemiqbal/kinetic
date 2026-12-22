@@ -5,6 +5,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use kn_math::DVec3;
+use kn_shell::Placed;
 use kn_shell::camera::Flyer;
 use kn_shell::draw::f32_of;
 use kn_terrain_soil::SoilKind;
@@ -65,8 +66,8 @@ pub(crate) fn square(places: &[[f64; 2]], focus: [f64; 2]) -> (f64, f64, f64) {
     (x - 0.5 * whole, z - 0.5 * whole, quad)
 }
 
-/// A view's height field round `focus`.
-fn field(view: &View<'_>, ground: &Soil, focus: [f64; 2]) -> Mesh {
+/// A view's height field round `focus`, its points from its north-west corner, and where that is.
+fn field(view: &View<'_>, ground: &Soil, focus: [f64; 2]) -> (Placed, Mesh) {
     let world = view.world;
     let places: Vec<[f64; 2]> = world
         .bodies()
@@ -76,12 +77,11 @@ fn field(view: &View<'_>, ground: &Soil, focus: [f64; 2]) -> Mesh {
     let (west, north, quad) = square(&places, focus);
     let n = QUADS + 1;
     let (mut positions, mut colours) = (Vec::new(), Vec::new());
-    let DVec3 { x: dx, y: dy, z: dz } = view.aside;
     for i in 0..n {
         for j in 0..n {
             let (x, z) = (west + quad * f64::from(j), north + quad * f64::from(i));
             let cell = CellPos::under(Meters::new(x), Meters::new(z));
-            positions.push([f32_of(x + dx), f32_of(ground.surface(cell) + dy), f32_of(z + dz)]);
+            positions.push([x - west, ground.surface(cell), z - north].map(f32_of));
             colours.push(palette::vertex(top_soil(ground, cell).map_or(palette::ROCK, palette::soil)));
         }
     }
@@ -98,7 +98,7 @@ fn field(view: &View<'_>, ground: &Soil, focus: [f64; 2]) -> Mesh {
         .with_inserted_indices(Indices::U32(indices));
     mesh.duplicate_vertices();
     mesh.compute_flat_normals();
-    mesh
+    (Placed::at(view.aside + DVec3::new(west, 0.0, north)), mesh)
 }
 
 /// Makes the ground again every half second, or at once when the bench was built again.
@@ -108,7 +108,7 @@ pub(crate) fn draw(
     mut look: ResMut<GroundLook>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    camera: Query<&Transform, With<Flyer>>,
+    camera: Query<&Flyer>,
     fields: Query<(Entity, &Field)>,
 ) {
     if !lab.drawn {
@@ -133,11 +133,12 @@ pub(crate) fn draw(
             materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, ..default() })
         })
         .clone();
-    let eye = camera.single().map_or(DVec3::ZERO, |t| t.translation.as_dvec3());
+    let eye = camera.single().map_or(DVec3::ZERO, |f| f.eye);
     let focus = lab.rig.subject().unwrap_or(eye);
     for view in &views {
         let Some(ground) = view.soil else { continue };
-        let mesh = meshes.add(field(view, ground, [focus.x, focus.z]));
-        commands.spawn((Drawn(None), Field(mesh.clone()), Mesh3d(mesh), MeshMaterial3d(material.clone())));
+        let (place, mesh) = field(view, ground, [focus.x, focus.z]);
+        let mesh = meshes.add(mesh);
+        commands.spawn((Drawn(None), Field(mesh.clone()), Mesh3d(mesh), MeshMaterial3d(material.clone()), place));
     }
 }

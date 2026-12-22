@@ -23,6 +23,7 @@
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, `kn-physics`, the
 //! terrain's soil and world crates, `kn-units` and `kn-math`.
 
+mod benches;
 mod extent;
 mod follow;
 mod ground;
@@ -32,4 +33,5 @@ mod panel;
 mod plugin;
 mod sim;
 
+pub use benches::benches;
 pub use plugin::TerrainLabPlugin;

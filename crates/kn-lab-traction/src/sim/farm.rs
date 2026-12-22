@@ -30,6 +30,17 @@ pub(crate) enum Work {
     Plough,
 }
 
+impl Work {
+    /// The next one round.
+    pub(crate) const fn next(self) -> Self {
+        match self {
+            Self::Concrete => Self::Loam,
+            Self::Loam => Self::Plough,
+            Self::Plough => Self::Concrete,
+        }
+    }
+}
+
 /// What the bench is built with, and what its drawbar runs came to.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Yard {
@@ -59,11 +70,7 @@ impl Yard {
         let before = *self;
         match act {
             Act::Next => {
-                self.work = match self.work {
-                    Work::Concrete => Work::Loam,
-                    Work::Loam => Work::Plough,
-                    Work::Plough => Work::Concrete,
-                };
+                self.work = self.work.next();
             }
             Act::Deflate => self.down = true,
             Act::Inflate => self.down = false,

@@ -1,0 +1,117 @@
+//! Each detector on a small film made by hand: the fault it is for, and the same scene without it.
+
+#![expect(clippy::as_conversions, reason = "painting a level that was rounded within a byte")]
+
+use crate::fault::Kind;
+use crate::frame::Frame;
+use crate::moving::{Motion, faults};
+use crate::{hole, still, twin};
+
+const SIZE: (usize, usize) = (96, 64);
+const GROUND: [u8; 3] = [120, 130, 110];
+const BLOCK: [u8; 3] = [200, 90, 60];
+
+/// A box from (`x`, `y`), `w` by `h`, painted on `frame`; its left and right edges cover the fraction of a pixel they
+/// reach, as multisampling draws them.
+fn paint(frame: &mut Frame, (x, y): (f64, usize), (w, h): (f64, usize), colour: [u8; 3]) {
+    for row in y..y + h {
+        for col in 0..SIZE.0 {
+            let c = f64::from(u16::try_from(col).unwrap());
+            let cover = ((c + 1.0).min(x + w) - c.max(x)).clamp(0.0, 1.0);
+            let p = &mut frame.pixels[row * SIZE.0 + col];
+            for (p, c) in p.iter_mut().zip(colour) {
+                *p = (f64::from(*p) * (1.0 - cover) + f64::from(c) * cover).round() as u8;
+            }
+        }
+    }
+}
+
+/// Twelve frames of a camera sliding past a post before a wall: the post near, the wall far, both by fractions of a
+/// pixel.
+fn glide() -> Vec<Frame> {
+    let one = |k: u32| {
+        let mut f = Frame::plain(SIZE, GROUND);
+        paint(&mut f, (50.0 - 0.7 * f64::from(k), 10), (24.0, 30), [90, 90, 160]);
+        paint(&mut f, (60.0 - 2.3 * f64::from(k), 5), (3.0, 50), BLOCK);
+        f
+    };
+    (0..12).map(one).collect()
+}
+
+fn kinds(clip: &[Frame], motion: Motion) -> Vec<(Kind, usize)> {
+    faults(clip, motion).iter().map(|f| (f.kind, f.frame)).collect()
+}
+
+#[test]
+fn a_camera_sliding_past_a_still_scene_is_clean() {
+    assert_eq!(kinds(&glide(), Motion::Glide), []);
+}
+
+#[test]
+fn a_mesh_gone_for_a_frame_is_a_flash_moving_or_not() {
+    let mut clip = glide();
+    clip[5] = {
+        let mut f = Frame::plain(SIZE, GROUND);
+        paint(&mut f, (50.0 - 3.5, 10), (24.0, 30), [90, 90, 160]);
+        f
+    };
+    // The wall seen where the post was is nothing new; what is wrong is that the post went.
+    let mut held = vec![Frame::plain(SIZE, GROUND); 9];
+    paint(&mut held[4], (30.0, 20), (6.0, 6), BLOCK);
+    assert_eq!(kinds(&held, Motion::Running), [(Kind::Flash, 4)]);
+    assert_eq!(kinds(&held, Motion::Glide), [(Kind::Flash, 4)]);
+    assert!(kinds(&clip, Motion::Glide).iter().any(|(k, _)| matches!(k, Kind::Flash | Kind::Step)));
+}
+
+#[test]
+fn stripes_that_change_every_frame_boil_and_a_thing_that_appears_steps() {
+    let mut fight = glide();
+    for (k, f) in fight.iter_mut().enumerate() {
+        for row in (0..24).filter(|r| (r * r * 31 + k * k * 17 + r * k * 13) % 11 < 4) {
+            paint(f, (0.0, 30 + row), (28.0, 1), [20, 20, 25]);
+        }
+    }
+    assert!(kinds(&fight, Motion::Glide).iter().any(|k| k.0 == Kind::Boil));
+    let mut pop = glide();
+    for f in &mut pop[7..] {
+        paint(f, (4.0, 40), (12.0, 12), BLOCK);
+    }
+    let found = kinds(&pop, Motion::Glide);
+    assert_eq!(found, [(Kind::Step, 7)]);
+}
+
+#[test]
+fn a_held_scene_is_exact_and_a_black_speck_is_a_hole() {
+    let mut clip = vec![glide().remove(0); 6];
+    assert_eq!((still::unsteady(&clip), hole::holes(&clip[0], 0)), (vec![], vec![]));
+    clip[3].pixels[20 * SIZE.0 + 70][1] += 1;
+    let found = still::unsteady(&clip);
+    assert_eq!(
+        found.iter().map(|f| (f.kind, f.pixels, f.levels, f.frames)).collect::<Vec<_>>(),
+        [(Kind::Unsteady, 1, 1, 2)]
+    );
+    paint(&mut clip[0], (10.0, 50), (3.0, 3), [0; 3]);
+    assert_eq!(hole::holes(&clip[0], 0).iter().map(|f| (f.kind, f.pixels)).collect::<Vec<_>>(), [(Kind::Hole, 9)]);
+}
+
+#[test]
+fn a_far_twin_is_the_same_and_a_shaken_block_shows() {
+    let near = glide();
+    assert_eq!(twin::differs(&near, &near.clone()), []);
+    let shaken: Vec<Frame> = (0..12)
+        .map(|k| {
+            let mut f = near[k].clone();
+            paint(&mut f, (80.0 + if k % 2 == 1 { 0.5 } else { 0.0 }, 10), (10.0, 20), BLOCK);
+            f
+        })
+        .collect();
+    let steady: Vec<Frame> = near
+        .iter()
+        .map(|f| {
+            let mut f = f.clone();
+            paint(&mut f, (80.0, 10), (10.0, 20), BLOCK);
+            f
+        })
+        .collect();
+    assert_eq!(twin::differs(&steady, &shaken).iter().map(|f| f.kind).collect::<Vec<_>>(), [Kind::Far]);
+}

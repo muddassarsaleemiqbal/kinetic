@@ -18,6 +18,7 @@
 //! `kn-net`, `kn-physics`, `kn-math`, `kn-units` and `libm`.
 
 mod bench;
+mod benches;
 mod flow;
 mod hover;
 mod hud;
@@ -27,4 +28,5 @@ mod look;
 mod plugin;
 mod scenes;
 
+pub use benches::benches;
 pub use plugin::NetworksLabPlugin;

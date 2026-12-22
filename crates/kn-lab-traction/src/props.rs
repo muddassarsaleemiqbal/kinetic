@@ -3,6 +3,7 @@
 //! the rig), so a frame only moves them; one with no size is not seen.
 
 use bevy::prelude::*;
+use kn_shell::Placed;
 use kn_shell::draw::f32_of;
 use kn_stress::traction::bench::flat::{FlatTrack, Ground};
 
@@ -38,7 +39,7 @@ pub(crate) struct Prop {
 
 /// A drawn prop, by its place in [`props`].
 #[derive(Component)]
-pub(crate) struct Placed(usize);
+pub(crate) struct Piece(usize);
 
 fn block(rgb: [u8; 3], size: Vec3, at: Vec3) -> Prop {
     Prop { form: Form::Block, rgb, place: Transform::from_translation(at).with_scale(size) }
@@ -151,7 +152,7 @@ pub(crate) fn draw(
     for (n, p) in props(rig).into_iter().enumerate() {
         let mesh = if p.form == Form::Block { cube.clone() } else { drum.clone() };
         let material = looks.material(&mut materials, p.rgb);
-        commands.spawn((Drawn(None), Placed(n), Mesh3d(mesh), MeshMaterial3d(material), p.place));
+        commands.spawn((Drawn(None), Piece(n), Mesh3d(mesh), MeshMaterial3d(material), Placed::from(p.place)));
     }
 }
 
@@ -160,13 +161,13 @@ pub(crate) fn sync(
     lab: Res<Lab>,
     mut looks: ResMut<Looks>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut placed: Query<(&Placed, &mut Transform, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut placed: Query<(&Piece, &mut Placed, &mut MeshMaterial3d<StandardMaterial>)>,
 ) {
     let Rig::Tyre(rig) = &lab.rig else { return };
     let now = props(rig);
     for (n, mut t, mut m) in &mut placed {
         let Some(p) = now.get(n.0) else { continue };
-        *t = p.place;
+        *t = Placed::from(p.place);
         let material = looks.material(&mut materials, p.rgb);
         if m.0 != material {
             m.0 = material;

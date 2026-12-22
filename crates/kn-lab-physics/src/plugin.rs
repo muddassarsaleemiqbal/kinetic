@@ -1,7 +1,7 @@
 //! The physics lab's plugin: the lab's world, its camera, menu and HUD, and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_shell::camera;
+use kn_shell::{LabPlugin, camera, hold};
 
 use crate::{hud, look, menu, sim};
 
@@ -10,12 +10,19 @@ pub struct PhysicsLabPlugin;
 
 impl Plugin for PhysicsLabPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(sim::Lab::new())
+        app.add_plugins(LabPlugin)
+            .insert_resource(sim::Lab::new())
             .init_resource::<look::Looks>()
             .add_systems(Startup, (camera::spawn, menu::spawn, hud::spawn, sim::spawn_light))
             .add_systems(
                 Update,
-                (camera::fly, (menu::buttons, menu::keys, sim::reset).chain(), sim::draw_new, sim::step, hud::refresh)
+                (
+                    camera::fly,
+                    (menu::buttons, menu::keys, sim::reset).chain(),
+                    sim::draw_new,
+                    sim::step.run_if(hold::running),
+                    hud::refresh,
+                )
                     .chain(),
             );
     }

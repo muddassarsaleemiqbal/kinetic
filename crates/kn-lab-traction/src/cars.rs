@@ -2,6 +2,7 @@
 //! speed, the lane change's cones and the skidpad's circle.
 
 use bevy::prelude::*;
+use kn_shell::Placed;
 use kn_shell::draw::f32_of;
 use kn_stress::traction::bench::car::Cars;
 
@@ -58,7 +59,7 @@ pub(crate) fn draw(
         Drawn(None),
         Mesh3d(meshes.add(Cuboid::new(ROAD, 0.02, ROAD))),
         MeshMaterial3d(road),
-        Transform::from_translation(tilt * Vec3::new(0.0, -0.015, 0.0)).with_rotation(tilt),
+        Placed::from(Transform::from_translation(tilt * Vec3::new(0.0, -0.015, 0.0)).with_rotation(tilt)),
     ));
     let (marks, cones) = layout(cars);
     let (white, orange) =
@@ -66,11 +67,11 @@ pub(crate) fn draw(
     let mark = meshes.add(Cuboid::from_size(MARK));
     for (at, turn) in marks {
         let place = Transform::from_translation(tilt * at).with_rotation(tilt * Quat::from_rotation_y(turn));
-        commands.spawn((Drawn(None), Mesh3d(mark.clone()), MeshMaterial3d(white.clone()), place));
+        commands.spawn((Drawn(None), Mesh3d(mark.clone()), MeshMaterial3d(white.clone()), Placed::from(place)));
     }
     let cone = meshes.add(Cone { radius: CONE.1, height: CONE.0 });
     for at in cones {
         let place = Transform::from_translation(at + Vec3::Y * 0.5 * CONE.0);
-        commands.spawn((Drawn(None), Mesh3d(cone.clone()), MeshMaterial3d(orange.clone()), place));
+        commands.spawn((Drawn(None), Mesh3d(cone.clone()), MeshMaterial3d(orange.clone()), Placed::from(place)));
     }
 }

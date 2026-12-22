@@ -2,7 +2,6 @@
 //! draws of it beside its world's bodies: loose parts as boxes, a hull's own shell, the water around it and the camera's
 //! place.
 
-use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_stress::air_water::{
@@ -162,32 +161,31 @@ impl Rig {
     }
 
     /// Where the craft the camera goes along with is.
-    pub(crate) fn followed(&self) -> Option<Vec3> {
-        let place = match self {
+    pub(crate) fn followed(&self) -> Option<DVec3> {
+        match self {
             Self::Helipad(rig) => rig.place(),
             Self::Tow(rig) => rig.place(),
             Self::Plane(rig) => rig.place(),
             Self::Jet(rig) => rig.place(),
             _ => None,
-        };
-        place.map(|p| p.as_vec3())
+        }
     }
 
     /// Where the camera looks and how far back it stands, m; none on the monster scenes, framed by their bodies.
-    pub(crate) fn view(&self) -> Option<(Vec3, f32)> {
-        let at = self.followed().unwrap_or(Vec3::ZERO);
+    pub(crate) fn view(&self) -> Option<(DVec3, f64)> {
+        let at = self.followed().unwrap_or(DVec3::ZERO);
         let ([near, far], ..) = FORD;
         Some(match self {
-            Self::Tunnel(_) => (Vec3::new(1.0, 1.5, 0.0), 9.0),
+            Self::Tunnel(_) => (DVec3::new(1.0, 1.5, 0.0), 9.0),
             Self::Helipad(_) => (at, 16.0),
-            Self::Tilt(_) => (Vec3::new(0.0, 0.5, 0.0), 11.0),
+            Self::Tilt(_) => (DVec3::new(0.0, 0.5, 0.0), 11.0),
             Self::Tow(_) => (at, 30.0),
             Self::Plane(_) => (at, 13.0),
-            Self::Wakes(_) => (Vec3::new(0.0, 0.0, 6.0), 34.0),
-            Self::Screw(_) => (Vec3::new(-0.2, -0.8, 0.0), 4.0),
+            Self::Wakes(_) => (DVec3::new(0.0, 0.0, 6.0), 34.0),
+            Self::Screw(_) => (DVec3::new(-0.2, -0.8, 0.0), 4.0),
             Self::Jet(_) => (at, 18.0),
-            Self::Barges(_) => (Vec3::ZERO, 22.0),
-            Self::Ford(_) => (Vec3::new(kn_shell::draw::f32_of(0.5 * (near + far)), 0.0, 0.0), 34.0),
+            Self::Barges(_) => (DVec3::ZERO, 22.0),
+            Self::Ford(_) => (DVec3::new(0.5 * (near + far), 0.0, 0.0), 34.0),
             Self::Scene(_) => return None,
         })
     }

@@ -6,6 +6,8 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use kn_math::DVec3;
+use kn_shell::Placed;
 use kn_shell::draw::f32_of;
 
 use crate::overlay::Overlay;
@@ -37,10 +39,10 @@ pub(crate) struct MapLook {
 
 /// Where (`east`, `north`) on the map at `height` above the sea is drawn: the map's middle at the origin, north
 /// towards −z.
-pub(crate) fn place(lab: &Lab, east: f64, north: f64, height: f64) -> Vec3 {
+pub(crate) fn place(lab: &Lab, east: f64, north: f64, height: f64) -> DVec3 {
     let grid = lab.storm.weather().grid();
     let half = 0.5 * real(grid.size()) * grid.spacing().value();
-    Vec3::new(f32_of((east - half) * TO_UNITS), f32_of(height * TO_UNITS * STRETCH), f32_of(-(north - half) * TO_UNITS))
+    DVec3::new((east - half) * TO_UNITS, height * TO_UNITS * STRETCH, -(north - half) * TO_UNITS)
 }
 
 /// `n` as a real number.
@@ -73,7 +75,7 @@ fn relief(lab: &Lab) -> (Vec<[f32; 3]>, Vec<f32>, Vec<u32>) {
         let (column, row) = (i % size.max(1), i / size.max(1));
         let east = (real(column) + 0.5) * spacing;
         let north = (real(row) + 0.5) * spacing;
-        positions.push(place(lab, east, north, *h).to_array());
+        positions.push(place(lab, east, north, *h).as_vec3().to_array());
         // The slope as drawn, by the neighbours either side (one side at an edge), the height stretched.
         let side = |less: Option<f64>, more: Option<f64>| {
             let (a, b) = (less.unwrap_or(*h), more.unwrap_or(*h));
@@ -168,7 +170,7 @@ pub(crate) fn draw(
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
         .with_inserted_indices(Indices::U32(indices));
     let handle = meshes.add(mesh);
-    let entity = commands.spawn((Mesh3d(handle.clone()), MeshMaterial3d(material))).id();
+    let entity = commands.spawn((Mesh3d(handle.clone()), MeshMaterial3d(material), Placed::at(DVec3::ZERO))).id();
     look.mesh = Some((entity, handle));
     look.build = Some(lab.build);
 }

@@ -3,6 +3,8 @@
 //! drawn, their speeds and their states are plain functions of the lab ([`dials`]); the rest is Bevy.
 
 use bevy::prelude::*;
+use kn_math::{DQuat, DVec3};
+use kn_shell::Placed;
 use kn_shell::camera::Flyer;
 use kn_stress::machines::axle::Region;
 use kn_stress::machines::cold::{ColdStart, Phase};
@@ -245,7 +247,7 @@ pub(crate) fn draw(
     mut looks: ResMut<Looks>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut camera: Query<(&mut Flyer, &mut Transform)>,
+    mut camera: Query<&mut Flyer>,
 ) {
     if lab.drawn {
         return;
@@ -268,7 +270,7 @@ pub(crate) fn draw(
         Drawn,
         Mesh3d(made.bed.clone()),
         MeshMaterial3d(made.floor.clone()),
-        Transform::from_xyz(0.0, -0.05, 0.0).with_scale(Vec3::new(width, 1.0, 3.0)),
+        Placed::from(Transform::from_xyz(0.0, -0.05, 0.0).with_scale(Vec3::new(width, 1.0, 3.0))),
     ));
     for (k, d) in dials.iter().enumerate() {
         let x = place(k, n);
@@ -277,7 +279,7 @@ pub(crate) fn draw(
             Block(k),
             Mesh3d(made.block.clone()),
             MeshMaterial3d(made.tone(d.tone).clone()),
-            Transform::from_xyz(x, 0.45, -0.3),
+            Placed::from(Transform::from_xyz(x, 0.45, -0.3)),
         ));
         // The flywheel stands across the row in front of its block, turning about the row's normal (z).
         commands
@@ -286,7 +288,7 @@ pub(crate) fn draw(
                 Flywheel(k),
                 Mesh3d(made.wheel.clone()),
                 MeshMaterial3d(made.steel.clone()),
-                Transform::from_xyz(x, 0.55, 0.25).with_rotation(Quat::from_rotation_x(core::f32::consts::FRAC_PI_2)),
+                Placed::at(DVec3::new(f64::from(x), 0.55, 0.25)).turned(turned(0.0)),
             ))
             .with_child((
                 Mesh3d(made.mark.clone()),
@@ -294,42 +296,44 @@ pub(crate) fn draw(
                 Transform::from_xyz(0.0, 0.0, 0.3),
             ));
     }
-    if let Ok((mut flyer, mut t)) = camera.single_mut() {
-        let span = width.clamp(4.0, 60.0);
-        flyer.aim(&mut t, Vec3::new(0.0, 0.45 * span, 0.9 * span), Vec3::new(0.0, 0.4, 0.0));
+    if let Ok(mut flyer) = camera.single_mut() {
+        let span = f64::from(width.clamp(4.0, 60.0));
+        flyer.aim(DVec3::new(0.0, 0.45 * span, 0.9 * span), DVec3::new(0.0, 0.4, 0.0));
     }
     lab.drawn = true;
 }
 
-/// How a mounted engine's block is drawn: its turn and its shift [`MAGNIFIED`] times, seen from its front, the crank's
+/// Where a mounted engine's block is drawn: its turn and its shift [`MAGNIFIED`] times, seen from its front, the crank's
 /// axis across the row.
-fn leaning(pose: &kn_physics::Pose) -> (Vec3, Quat) {
-    let turn = kn_math::rotation_vector(pose.rotation) * MAGNIFIED;
-    let shift = pose.position * MAGNIFIED;
+fn leaning(pose: &kn_physics::Pose) -> Placed {
     // The engine's axes (x along the crank, y up, z to its left) on the row's: z out of the picture, y, x to the right.
-    let to = |v: kn_math::DVec3| bevy::math::DVec3::new(-v.z, v.y, v.x).as_vec3();
-    (Vec3::new(0.0, 0.45, -0.3) + to(shift), Quat::from_scaled_axis(to(turn)))
+    let to = |v: DVec3| DVec3::new(-v.z, v.y, v.x) * MAGNIFIED;
+    let turn = DQuat::from_scaled_axis(to(kn_math::rotation_vector(pose.rotation)));
+    Placed::at(DVec3::new(0.0, 0.45, -0.3) + to(pose.position)).turned(turn)
+}
+
+/// A flywheel turned by `angle`: its own axis is its local y, laid along the lab's z.
+fn turned(angle: f64) -> DQuat {
+    DQuat::from_rotation_x(core::f64::consts::FRAC_PI_2) * DQuat::from_rotation_y(-angle)
 }
 
 /// Turns each flywheel to its angle and colours each block by its state.
 pub(crate) fn sync(
     lab: Res<Lab>,
     looks: Res<Looks>,
-    mut wheels: Query<(&Flywheel, &mut Transform)>,
-    mut blocks: Query<(&Block, &mut MeshMaterial3d<StandardMaterial>, &mut Transform), Without<Flywheel>>,
+    mut wheels: Query<(&Flywheel, &mut Placed)>,
+    mut blocks: Query<(&Block, &mut MeshMaterial3d<StandardMaterial>, &mut Placed), Without<Flywheel>>,
 ) {
     let Some(made) = &looks.made else { return };
     let dials = dials(&lab);
     for (w, mut t) in &mut wheels {
         if let Some(a) = lab.angles.get(w.0) {
-            // The wheel's own axis is its local y, laid along the world's z; turn it about that.
-            let turn = bevy::math::DVec2::splat(*a).as_vec2().x;
-            t.rotation = Quat::from_rotation_x(core::f32::consts::FRAC_PI_2) * Quat::from_rotation_y(-turn);
+            t.rotation = turned(*a);
         }
     }
     for (b, mut m, mut t) in &mut blocks {
         if let Rig::Mounted(engine) = &lab.rig {
-            (t.translation, t.rotation) = leaning(&engine.pose());
+            *t = leaning(&engine.pose());
         }
         if let Some(d) = dials.get(b.0) {
             let want = made.tone(d.tone);

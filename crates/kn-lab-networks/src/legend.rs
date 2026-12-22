@@ -6,6 +6,7 @@ use bevy::text::FontSize;
 
 use super::bench::Lab;
 use super::look::Drawn;
+use kn_shell::Stage;
 use kn_shell::camera::Flyer;
 
 /// A gauge's legend.
@@ -39,6 +40,7 @@ pub(super) fn spawn(commands: &mut Commands, bench: usize, gauge: usize, text: &
 /// ones before it (dials close together seen from afar would print their legends over each other).
 pub(super) fn place(
     lab: Res<Lab>,
+    stage: Res<Stage>,
     camera: Query<(&Camera, &GlobalTransform), With<Flyer>>,
     mut legends: Query<(Entity, &Legend, &mut Node, &mut Visibility)>,
 ) {
@@ -47,7 +49,7 @@ pub(super) fn place(
     for (e, l, _, mut vis) in &mut legends {
         *vis = Visibility::Hidden;
         let Some(g) = lab.benches.get(l.bench).and_then(|b| b.gauges.get(l.gauge)) else { continue };
-        let below = (g.at - kn_math::DVec3::Y * (g.radius * 1.25)).as_vec3();
+        let below = stage.point(g.at - kn_math::DVec3::Y * (g.radius * 1.25));
         if at.translation().distance(below) >= 8.0 {
             continue;
         }

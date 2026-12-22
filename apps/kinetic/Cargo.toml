@@ -10,7 +10,10 @@ publish.workspace = true
 [dependencies]
 bevy.workspace = true
 kn-crash.workspace = true
+kn-agent.workspace = true
 kn-agent-host.workspace = true
+serde_json.workspace = true
+kn-lab-flicker.workspace = true
 kn-lab-networks.workspace = true
 kn-lab-stress.workspace = true
 kn-lab-terrain.workspace = true

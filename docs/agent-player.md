@@ -35,7 +35,24 @@ reply. A script is one JSON command per line; `#` starts a comment:
 {"cmd":"mouse_button","button":"left","down":false}
 {"cmd":"wheel","lines":-1}
 {"cmd":"mouse_motion","dx":40,"dy":0}
+{"cmd":"record","frames":96,"path":"scratch/play/glide","dx":-0.6}
+{"cmd":"together","steps":[{"cmd":"key","code":"KeyD","down":true},{"cmd":"wait","frames":30},{"cmd":"key","code":"KeyD","down":false}]}
 ```
+
+- **`record`** films the next so many frames in a row, one PNG each, as a person's own screen recorder would. The mouse
+  may go on moving by the same amount each frame (`dx`, `dy`), as a hand turning steadily does. While it films, the
+  game's clock moves exactly a sixtieth of a second a frame, however long saving takes.
+- **`together`** is one practised movement: each step on the frame after the last, answered once at its end, so the same
+  movement takes the same frames every time.
+- **`--steady`** (to `kn-play` and the game) keeps that exact clock for the whole run and waits for nothing: the same
+  script then gives the same frames on any machine, as fast as it can draw them. **`--far 60000`** stands the lab that
+  many metres from the world's origin. **`kinetic --benches`** prints every lab's benches and the keys that show them.
+
+In every lab `Space` holds the bench still while the camera flies, `F4` clears every panel off the picture (the build stamp
+stays), and `Alt` flies four times slower.
+
+**`just flicker`** films every bench of every lab this way and finds what flickers
+([`look-stability.md`](design/look-stability.md) §4).
 
 **The window stays out of the way** (owner, 2026-12-10):
 - The game draws into a picture of its own (an offscreen image the window's size, at its scale factor). The window

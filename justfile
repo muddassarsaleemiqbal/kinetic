@@ -73,6 +73,14 @@ play script:
     cargo build -p kinetic -p kn-play
     ./target/debug/kn-play {{script}}
 
+# The flicker test (docs/design/look-stability.md section 4): films every bench of every lab, or one lab, or one bench, at
+# the world's origin and 60 km from it, and finds what flickers: `just flicker`, `just flicker terrain`,
+# `just flicker terrain 3`, `just flicker --quick traction`. The page of what it found is target/flicker/index.html. The
+# window stays in the background. Not part of `ci`.
+flicker *args:
+    cargo build -p kinetic -p kn-visual-check
+    RUST_LOG=error ./target/debug/kn-visual-check {{args}}
+
 # The owner's build: an optimised Kinetic.app in ~/Applications, signed for this Mac, with its build stamp.
 app:
     cargo build --profile dist -p kinetic

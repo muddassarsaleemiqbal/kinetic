@@ -30,10 +30,12 @@
 //! its panel reads, `kn-storage` and `kn-couple-machines`; the lab's logic is in plain, tested functions (`sim`,
 //! `panel`, `palette`).
 
+mod benches;
 mod look;
 mod palette;
 mod panel;
 mod plugin;
 mod sim;
 
+pub use benches::benches;
 pub use plugin::MachinesLabPlugin;

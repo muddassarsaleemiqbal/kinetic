@@ -6,6 +6,7 @@ use bevy::camera::Exposure;
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, Shape};
+use kn_shell::Placed;
 use kn_shell::camera::Flyer;
 use kn_shell::draw::{f32_of, shape_mesh};
 use kn_stress::traction::train::profile::RADIUS;
@@ -16,11 +17,11 @@ use crate::sim::{Lab, Rig, Round};
 /// The largest body drawn, m³: grounds and roads are left out.
 const DRAWN: f64 = 1e5;
 /// How far a machine is framed from: back and up, m.
-const FRAME: Vec3 = Vec3::new(4.0, 7.0, 16.0);
+const FRAME: DVec3 = DVec3::new(4.0, 7.0, 16.0);
 /// How far bench 5's lone wheelset is framed from, m.
-const NEAR: Vec3 = Vec3::new(3.2, 1.6, 3.4);
+const NEAR: DVec3 = DVec3::new(3.2, 1.6, 3.4);
 /// How far bench 2's vehicle is framed from, m.
-const BESIDE: Vec3 = Vec3::new(-7.0, 4.5, 9.0);
+const BESIDE: DVec3 = DVec3::new(-7.0, 4.5, 9.0);
 /// Worn wheel steel.
 const WHEELS: [u8; 3] = [92, 88, 86];
 /// A tyre's.
@@ -97,9 +98,9 @@ impl Default for Follow {
     }
 }
 
-/// A pose, its world laid `aside`, as a transform.
-fn transform(pose: &Pose, aside: DVec3) -> Transform {
-    Transform::from_translation((pose.position + aside).as_vec3()).with_rotation(pose.rotation.as_quat())
+/// Where a body at `pose` is, its world laid `aside`.
+fn place(pose: &Pose, aside: DVec3) -> Placed {
+    Placed::at(pose.position + aside).turned(pose.rotation)
 }
 
 /// A wheelset's wheels on their axle, along its own `z`: each a tread of the rolling radius with its flange inside it,
@@ -145,7 +146,7 @@ pub(crate) fn draw(
     mut follow: ResMut<Follow>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut camera: Query<(&mut Flyer, &mut Transform)>,
+    mut camera: Query<&mut Flyer>,
 ) {
     if lab.drawn {
         return;
@@ -184,21 +185,21 @@ pub(crate) fn draw(
                 Drawn(Some((n, body))),
                 Mesh3d(mesh),
                 MeshMaterial3d(looks.material(&mut materials, rgb)),
-                transform(&pose, view.aside),
+                place(&pose, view.aside),
             ));
         }
     }
-    if let Ok((mut flyer, mut t)) = camera.single_mut() {
+    if let Ok(mut flyer) = camera.single_mut() {
         if let Rig::Tyre(rig) = &lab.rig {
-            let r = f32_of(rig.wheel().size[0]);
-            flyer.aim(&mut t, Vec3::new(3.0 + r, 1.0 + 2.0 * r, 2.2 + 3.0 * r), Vec3::new(0.0, r, 0.0));
+            let r = rig.wheel().size[0];
+            flyer.aim(DVec3::new(3.0 + r, 1.0 + 2.0 * r, 2.2 + 3.0 * r), DVec3::new(0.0, r, 0.0));
         } else if let Some(p) = lab.rig.subject() {
             let from = match lab.rig {
                 Rig::Cars(_) => BESIDE,
                 _ if alone => NEAR,
                 _ => FRAME,
             };
-            flyer.aim(&mut t, p.as_vec3() + from, p.as_vec3());
+            flyer.aim(p + from, p);
         }
     }
     follow.last = None;
@@ -206,14 +207,14 @@ pub(crate) fn draw(
 }
 
 /// Moves every drawn body to where the solver has it.
-pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Transform)>) {
+pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Placed)>) {
     let views = lab.rig.views();
     for (d, mut t) in &mut drawn {
         let Some((n, body)) = d.0 else { continue };
         if let Some(view) = views.get(n)
             && let Some(pose) = view.world.pose(body)
         {
-            *t = transform(&pose, view.aside);
+            *t = place(&pose, view.aside);
         }
     }
 }
@@ -224,16 +225,16 @@ pub(crate) fn carry(
     keys: Res<ButtonInput<KeyCode>>,
     lab: Res<Lab>,
     mut follow: ResMut<Follow>,
-    mut camera: Query<&mut Transform, With<Flyer>>,
+    mut camera: Query<&mut Flyer>,
 ) {
     if keys.just_pressed(KeyCode::KeyF) {
         follow.on = !follow.on;
     }
     let now = lab.rig.subject();
     if follow.on
-        && let (Some(from), Some(to), Ok(mut t)) = (follow.last, now, camera.single_mut())
+        && let (Some(from), Some(to), Ok(mut flyer)) = (follow.last, now, camera.single_mut())
     {
-        t.translation += (to - from).as_vec3();
+        flyer.eye += to - from;
     }
     follow.last = now;
 }

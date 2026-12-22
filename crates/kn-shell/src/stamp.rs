@@ -17,8 +17,13 @@ impl Plugin for StampPlugin {
     }
 }
 
+/// The stamp on the screen, which nothing hides.
+#[derive(Component)]
+pub(crate) struct Stamped;
+
 fn spawn(mut commands: Commands, stamp: Res<Stamp>) {
     commands.spawn((
+        Stamped,
         Text::new(format!("Kinetic {}", stamp.0)),
         TextFont { font_size: FontSize::Px(13.0), ..default() },
         TextColor(Color::srgba(1.0, 1.0, 1.0, 0.7)),

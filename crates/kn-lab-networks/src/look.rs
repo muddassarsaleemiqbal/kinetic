@@ -4,13 +4,14 @@
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use kn_math::DVec3;
+use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{Shape, World};
 
 use super::bench::Lab;
 use super::flow::FlowTube;
 use super::kit::{Gauge, Motion, Paint, Prop, colour};
 use kn_flowview::{Carrier, FlowMaterial, heat_colour, tube};
+use kn_shell::Placed;
 use kn_shell::camera::Flyer;
 use kn_shell::draw::{f32_of, shape_mesh};
 
@@ -47,11 +48,10 @@ pub(super) struct DrawnGeneration(Option<u32>);
 
 /// The camera, standing in front of the first bench.
 pub(super) fn spawn_camera(mut commands: Commands, lab: Res<Lab>) {
-    let centre = lab.benches.first().map_or(Vec3::ZERO, |b| b.centre.as_vec3());
+    let centre = lab.benches.first().map_or(DVec3::ZERO, |b| b.centre);
     let mut flyer = Flyer::default();
-    let mut t = Transform::default();
-    flyer.aim(&mut t, centre + Vec3::new(0.0, 1.8, 2.6), centre + Vec3::new(0.0, 0.9, 0.0));
-    commands.spawn((Camera3d::default(), flyer, t));
+    flyer.aim(centre + DVec3::new(0.0, 1.8, 2.6), centre + DVec3::new(0.0, 0.9, 0.0));
+    commands.spawn((Camera3d::default(), flyer));
 }
 
 /// The sun, the sky and the ground's surface.
@@ -73,6 +73,7 @@ pub(super) fn spawn_light(
             perceptual_roughness: 0.95,
             ..default()
         })),
+        Placed::at(DVec3::ZERO),
     ));
 }
 
@@ -105,7 +106,7 @@ pub(super) fn respawn(
                 }
             };
             let material = materials.add(paint(p.paint));
-            let t = transform(&lab.world, p, None);
+            let t = place(&lab.world, p, None);
             commands.spawn((
                 Drawn,
                 PropView { bench, prop, material: material.clone() },
@@ -131,6 +132,7 @@ pub(super) fn respawn(
                 SolidTube { bench, wire, path: path.clone() },
                 Mesh3d(solid),
                 MeshMaterial3d(sheath),
+                Placed::at(DVec3::ZERO),
             ));
             let glow = meshes.add(tube::mesh(&path, w.radius * 1.35));
             let material = flows.add(FlowMaterial::new(w.carrier, w.phase));
@@ -139,6 +141,7 @@ pub(super) fn respawn(
                 FlowTube { bench, wire, path, material: material.clone() },
                 Mesh3d(glow),
                 MeshMaterial3d(material),
+                Placed::at(DVec3::ZERO),
                 Visibility::Hidden,
             ));
         }
@@ -155,25 +158,15 @@ fn spawn_gauge(
 ) {
     let r = f32_of(d.radius);
     let base = face_rotation(d.facing);
-    let at = d.at.as_vec3();
-    let n = d.facing.as_vec3().normalize_or(Vec3::Z);
+    let at = d.at;
+    let n = d.facing.normalize_or(DVec3::Z);
     let bezel = meshes.add(Cylinder::new(r * 1.12, 0.012).mesh().resolution(40).build());
     let face = meshes.add(Cylinder::new(r, 0.004).mesh().resolution(40).build());
-    let up = base * Quat::from_rotation_x(core::f32::consts::FRAC_PI_2);
+    let up = base * DQuat::from_rotation_x(core::f64::consts::FRAC_PI_2);
     let dark = materials.add(StandardMaterial { base_color: Color::srgb(0.08, 0.08, 0.09), ..default() });
     let white = materials.add(StandardMaterial { base_color: Color::srgb(0.95, 0.95, 0.92), unlit: true, ..default() });
-    commands.spawn((
-        Drawn,
-        Mesh3d(bezel),
-        MeshMaterial3d(dark.clone()),
-        Transform::from_translation(at).with_rotation(up),
-    ));
-    commands.spawn((
-        Drawn,
-        Mesh3d(face),
-        MeshMaterial3d(white),
-        Transform::from_translation(at + n * 0.007).with_rotation(up),
-    ));
+    commands.spawn((Drawn, Mesh3d(bezel), MeshMaterial3d(dark.clone()), Placed::at(at).turned(up)));
+    commands.spawn((Drawn, Mesh3d(face), MeshMaterial3d(white), Placed::at(at + n * 0.007).turned(up)));
     // Ticks at every tenth of the scale, from -135° to +135°.
     let tick = meshes.add(Cuboid::new(0.004 * r / 0.09, 0.14 * r, 0.002).mesh().build().translated_by(Vec3::new(
         0.0,
@@ -182,12 +175,12 @@ fn spawn_gauge(
     )));
     for k in 0..=10u8 {
         let phi = dial(f64::from(k) / 10.0);
-        let rot = Quat::from_axis_angle(n, phi) * base;
+        let rot = DQuat::from_axis_angle(n, phi) * base;
         commands.spawn((
             Drawn,
             Mesh3d(tick.clone()),
             MeshMaterial3d(dark.clone()),
-            Transform::from_translation(at + n * 0.0095).with_rotation(rot),
+            Placed::at(at + n * 0.0095).turned(rot),
         ));
     }
     let red = materials.add(StandardMaterial { base_color: Color::srgb(0.85, 0.08, 0.05), unlit: true, ..default() });
@@ -196,24 +189,19 @@ fn spawn_gauge(
         0.38 * r,
         0.0,
     )));
-    commands.spawn((
-        Drawn,
-        needle,
-        Mesh3d(pointer),
-        MeshMaterial3d(red),
-        Transform::from_translation(at + n * 0.012).with_rotation(base),
-    ));
+    commands.spawn((Drawn, needle, Mesh3d(pointer), MeshMaterial3d(red), Placed::at(at + n * 0.012).turned(base)));
 }
 
 /// The rotation that stands a dial's face (local y up, local z out) facing `facing`.
-fn face_rotation(facing: DVec3) -> Quat {
-    let n = facing.as_vec3().normalize_or(Vec3::Z);
-    Transform::default().looking_to(-n, Vec3::Y).rotation
+fn face_rotation(facing: DVec3) -> DQuat {
+    let n = facing.normalize_or(DVec3::Z);
+    let across = DVec3::Y.cross(n).normalize_or(DVec3::X);
+    DQuat::from_mat3(&DMat3::from_cols(across, n.cross(across), n))
 }
 
 /// A needle's angle for a value of 0 to 1 of full scale: from 135° left of up to 135° right of it.
-fn dial(value: f64) -> f32 {
-    let v = f32_of(value.clamp(-0.02, 1.02));
+fn dial(value: f64) -> f64 {
+    let v = value.clamp(-0.02, 1.02);
     (135.0 - 270.0 * v).to_radians()
 }
 
@@ -250,17 +238,17 @@ fn sheath(c: Carrier) -> Color {
     }
 }
 
-/// A prop's transform: at its body's pose from the last step, turned by its lever's angle.
-fn transform(world: &World, p: &Prop, lever: Option<f64>) -> Transform {
+/// A prop's place: at its body's pose from the last step, turned by its lever's angle.
+fn place(world: &World, p: &Prop, lever: Option<f64>) -> Placed {
     let pose = match p.body.and_then(|b| world.pose(b)) {
         Some(body) => body.compose(&p.pose),
         None => p.pose,
     };
-    let mut rotation = pose.rotation.as_quat();
+    let mut rotation = pose.rotation;
     if let (Motion::Lever(_), Some(angle)) = (p.motion, lever) {
-        rotation *= Quat::from_rotation_x(f32_of(angle));
+        rotation *= DQuat::from_rotation_x(angle);
     }
-    Transform::from_translation(pose.position.as_vec3()).with_rotation(rotation)
+    Placed::at(pose.position).turned(rotation)
 }
 
 /// Moves every prop and needle to the solver's values, lights every lamp, and sets every material for the view.
@@ -268,8 +256,8 @@ pub(super) fn draw(
     mut commands: Commands,
     mut was_flow: Local<bool>,
     lab: Res<Lab>,
-    mut props: Query<(Entity, &PropView, &mut Transform), Without<Needle>>,
-    mut needles: Query<(&Needle, &mut Transform), Without<PropView>>,
+    mut props: Query<(Entity, &PropView, &mut Placed), Without<Needle>>,
+    mut needles: Query<(&Needle, &mut Placed), Without<PropView>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     // Translucent bodies cast no shadows in the flow view, so the conductors beneath them read.
@@ -290,7 +278,7 @@ pub(super) fn draw(
             Motion::Still => None,
         };
         if p.body.is_some() || lever.is_some() {
-            *t = transform(&lab.world, p, lever);
+            *t = place(&lab.world, p, lever);
         }
         if let Some(mut m) = materials.get_mut(&view.material) {
             restyle(&mut m, p, &placed.cues, lab.flow_view);
@@ -300,8 +288,8 @@ pub(super) fn draw(
         let Some(placed) = lab.benches.get(needle.bench) else { continue };
         let Some(g) = placed.gauges.get(needle.gauge) else { continue };
         let value = placed.cues.gauges.get(usize::from(g.index)).copied().unwrap_or(0.0);
-        let n = g.facing.as_vec3().normalize_or(Vec3::Z);
-        t.rotation = Quat::from_axis_angle(n, dial(value)) * face_rotation(g.facing);
+        let n = g.facing.normalize_or(DVec3::Z);
+        t.rotation = DQuat::from_axis_angle(n, dial(value)) * face_rotation(g.facing);
     }
 }
 

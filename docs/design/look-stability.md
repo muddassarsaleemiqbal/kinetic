@@ -54,8 +54,9 @@ weather, at some hour, far from the origin or with one quality setting on. Looki
 find them. A machine that looks at every frame, in every condition, can.
 
 **The same seeds are on `main` today** (checked at `4a476bb`, 2026-12-22):
-- every lab turns the solver's `f64` world positions straight into `f32` world positions (`as_vec3()` on a pose),
-  the exact cause of the cabin's flicker; the terrain lab's T5 already spreads vehicles kilometres apart;
+- every lab turned the solver's `f64` world positions straight into `f32` world positions (`as_vec3()` on a pose),
+  the exact cause of the cabin's flicker; the terrain lab's T5 already spreads vehicles kilometres apart. **Cured**
+  (`decisions.md` §532): every lab places things through `kn_shell::Placed`;
 - the terrain and traction labs delete the ground's mesh and spawn a new one, every half second in the terrain lab;
 - only the physics lab blends between two solver steps; the others draw the last whole step;
 - some scenery is laid millimetres apart (a sleeper 4 mm up, a ground plane 15 mm down).
@@ -73,7 +74,7 @@ that builds the check; the rule holds from that step on.
 
 | # | Rule | What it prevents | Check | Built in |
 | --- | --- | --- | --- | --- |
-| **MS-1** | **One function places a mesh.** `kn-shell`'s `place(pose, origin)` subtracts the camera's anchor in `f64` first and only then narrows to `f32`. No other code turns a world position into `f32`; `kn-guard` refuses `as_vec3()` on one. The anchor is `rendering.md` §1.4's, snapped to 256 m. When the anchor moves, every history (last frame's transform, temporal filter, probes, cached shadows) moves with it in the same frame | Shaking and flicker far from the origin. An `f32` metre steps by 0.015 mm up to 256 m from the anchor, 0.5 mm at 6.6 km, 4 mm at 60 km and 31 mm at 400 km | CK-1, CK-4 | 1.43, 1.44 |
+| **MS-1** | **One function places a mesh.** `kn-shell`'s `Stage` (a thing is given a `Placed` in `f64`) subtracts the camera's anchor in `f64` first and only then narrows to `f32`. No other code turns a world position into `f32`; `kn-guard` refuses `as_vec3()` on one. The anchor is `rendering.md` §1.4's, snapped to 256 m. When the anchor moves, every history (last frame's transform, temporal filter, probes, cached shadows) moves with it in the same frame | Shaking and flicker far from the origin. An `f32` metre steps by 0.015 mm up to 256 m from the anchor, 0.5 mm at 6.6 km, 4 mm at 60 km and 31 mm at 400 km | CK-1, CK-4 | 1.43, 1.44 |
 | **MS-2** | **One moment for the whole picture.** Every mesh in a frame is drawn from the same pair of solver steps, blended by the same fraction (positions straight, turns by slerp). The camera reads the same pair. No system reads "the latest" step on its own | A cab that jitters against its own seat; a wheel that lags its hub; stutter when the display's rate and the solver's do not divide | CK-4 | 1.44 |
 | **MS-3** | **Solved poses, never chains.** Each moving part is drawn from its own world pose in the solver, not from its parent's transform times an offset. A part with no body of its own (a bolt, a badge) is baked into its rigid group's mesh | Hinged pieces drifting, one frame of delay per level of parents | CK-4 | 1.44 |
 | **MS-4** | **Shapes that stretch are rebuilt from their own nodes.** Hoses, ropes, belts and cables are swept along the solver's nodes with a fixed cross-section and a frame carried along the curve without twist. Track links are rigid copies, one per solved link. A person's skin follows the 15 solved segments (`person.md`), with corrective shapes at elbow, knee, hip and shoulder. A mesh is never scaled to span two moving points | Hoses thinning, tracks turning to rubber, arms twisting like a wrapper | CK-3, CK-4 | 1.44, 2.08b |
@@ -141,29 +142,50 @@ CK-5 have a few small unit tests of their own arithmetic, which do.
 | **CK-7** | **The life check** | Break, mend, spawn, remove, and rebuild 1,000 times; count drawn meshes, bodies, GPU buffers and one-frame gaps | Counts return to the start; no gaps |
 | **CK-8** | **The culling twin** | Draw a frame normally and with all culling off | Identical |
 | **CK-9** | **Bad numbers** | Count non-finite values per pass on the GPU | 0 |
-| **CK-10** | **The far twin** | Draw the same scene at the origin and moved 60 km away | Identical to within 1 level; no pixel over 4 |
+| **CK-10** | **The far twin** | Draw the same scene at the origin and moved 60 km away, by whole steps of the anchor's grid | Identical, bit for bit |
 
 ### 4.1 The flicker test, now, on every lab (step 1.43)
 
 It needs only what is on `main`: labs, the offscreen picture and `kn-play`.
 
+**Built** (`decisions.md` §532): `tools/kn-visual-check`, `kn-lab-flicker`, `kn-agent`'s `record` and `together`.
+
 1. **`just flicker [lab] [bench]`** starts each lab in agent mode, opens each bench, lets it run two seconds, then holds
-   it. Holding is a key every lab shares (`Space`; two labs have it today), so the agent player still does only
-   what a person can.
-2. **A new command, `record {frames, path}`**, saves each of the next frames in a row. It returns only pictures, like
-   `screenshot`, so it keeps the agent player's rule. While it records, the game's clock moves exactly one sixtieth of
-   a second a frame, however long saving takes.
+   it. Holding is a key every lab shares (`Space`), and `F4` clears the panels, so the agent player still does only what a
+   person can.
+2. **The command `record {frames, path}`** saves each of the next frames in a row. It returns only pictures, like
+   `screenshot`, so it keeps the agent player's rule. The run keeps the steady clock: exactly one sixtieth of a second a
+   frame, however long saving takes, and every command on a counted frame, so a bench is held at the same moment each
+   time.
 3. **Three clips a bench:**
    - *still*, 64 frames, everything held;
    - *glide*, 96 frames, everything held, the camera moving 2 m and turning 10° (the lab's own fly keys);
    - *running*, 96 frames, the bench alive, the camera still, for the pose check and for black patches.
-4. **Two places:** at the origin, and with the whole bench moved 60 km (CK-10). A bench that cannot be moved says so.
-5. **The report** lists faults worst first, with the frame number, a crop, and a map of where. Only failing clips are
-   kept. The overlay and the build stamp are masked.
+4. **Two places:** at the origin, and with the whole lab standing 60 km away (CK-10). It is moved by whole steps of the
+   anchor's grid, so the two must be the same bit for bit, on the still clip and the glide.
+5. **The report** lists faults worst first, with the frame number and its cut-outs before, at and after. Clips are kept
+   with `--keep`. The build stamp is masked.
 6. **The bar at rest is exact.** Labs use no temporal filter and no noise, so a held scene must give identical frames.
    Any difference has a cause, and it is found before anything is built on top.
 
-Every new lab joins by being in the lab list; there is no list of benches to forget.
+Every new lab joins by being in the lab list (`apps/kinetic`), and says which keys show each of its benches (its
+`benches.rs`), read from the same lists its keys step through; `kinetic --benches` prints them.
+
+**The detectors while there is no temporal filter** (`kn-visual-check`'s own docs have the arithmetic). Each is tested on
+films made by hand, and on **the flicker lab** (`--lab flicker`), whose first bench is clean and whose other five have one
+fault planted each. `just flicker` fails if a planted fault is missed or anything else is seen there.
+
+| Name | What it is | How it is seen | Planted as |
+| --- | --- | --- | --- |
+| *unsteady* | A held scene changes | Two frames of the still clip differ in any pixel | — |
+| *flash* | There, or gone, for one frame | A pixel outside the range of the nine round the place it moved from, in the frame before and in the frame after; or the same of the two frames round it. On a running bench the picture must be as it was before | A mesh taken away a frame before its next is there; a body drawn half a metre aside for one frame |
+| *boil* | A surface that shows something else every frame | Flashes in one place on four frames; or a block that fits neither neighbour and is not on the way from the one to the other, as the view through a narrow slot is | Two boxes with their tops in one plane |
+| *step* | A change that stays, though only the camera moved | What a frame has and the one before had not, or the other way round, filling a square wider than the most any two things moved apart: a moving edge can uncover no more | — |
+| *hole* | A value that is not a number | A speck of pure black with bright pixels all round | A lamp of 2 cm whose light is not a number |
+| *far* | Placed in single precision too soon | The far clip differs from the near one in any pixel | A block placed as every lab once placed everything |
+
+A change one pixel wide is not reported: a face seen edge on comes and goes between a pixel's four samples as the camera
+slides, which is MS-19's to cure (2.08c).
 
 ### 4.2 Bars once a temporal filter is on (from step 2.08d)
 

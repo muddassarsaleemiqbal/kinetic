@@ -1,0 +1,16 @@
+[package]
+name = "kn-lab-flicker"
+version = "0.1.0"
+description = "The flicker lab: a clean bench and one planted fault each, the flicker test's own test."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+kn-math.workspace = true
+kn-shell.workspace = true
+
+[lints]
+workspace = true

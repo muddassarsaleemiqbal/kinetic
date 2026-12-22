@@ -3,6 +3,7 @@
 //! relative to the machine, so it can still be flown about it (`docs/decisions.md` §270).
 
 use bevy::prelude::*;
+use kn_math::DVec3;
 use kn_physics::BodyId;
 use kn_shell::camera::Flyer;
 
@@ -17,7 +18,7 @@ mod tests;
 /// and the vehicles' 2 t bodies, not their light parts.
 const HEAVY: f64 = 0.5;
 /// How far a subject is framed from: the camera this far back and half of it up, m.
-pub(crate) const FRAME: f32 = 16.0;
+pub(crate) const FRAME: f64 = 16.0;
 
 /// The bench's machines and the one the camera is carried with.
 #[derive(Resource, Default)]
@@ -26,7 +27,7 @@ pub(crate) struct Follow {
     /// The subject followed, by its place in `subjects`.
     on: Option<usize>,
     /// Where it was when the camera was last carried.
-    last: Option<Vec3>,
+    last: Option<DVec3>,
 }
 
 impl Follow {
@@ -68,8 +69,8 @@ pub(crate) fn next(on: Option<usize>, n: usize) -> Option<usize> {
 }
 
 /// Where the camera frames `target` from: back along z and up, as the bench's first look.
-pub(crate) fn eye(target: Vec3, size: f32) -> Vec3 {
-    target + Vec3::new(0.0, 0.5 * size, 0.9 * size)
+pub(crate) fn eye(target: DVec3, size: f64) -> DVec3 {
+    target + DVec3::new(0.0, 0.5 * size, 0.9 * size)
 }
 
 /// `F` steps the subject; the camera is carried by as far as its subject moved since the last frame, so the machine
@@ -80,30 +81,30 @@ pub(crate) fn carry(
     lab: Res<Lab>,
     mut follow: ResMut<Follow>,
     mut look: ResMut<GroundLook>,
-    mut camera: Query<(&mut Flyer, &mut Transform)>,
+    mut camera: Query<&mut Flyer>,
 ) {
     if !lab.drawn {
         return;
     }
-    let Ok((mut flyer, mut t)) = camera.single_mut() else { return };
-    let at = |b: BodyId| lab.site.world.pose(b).map(|p| p.position.as_vec3());
+    let Ok(mut flyer) = camera.single_mut() else { return };
+    let at = |b: BodyId| lab.site.world.pose(b).map(|p| p.position);
     if keys.just_pressed(KeyCode::KeyF) {
         follow.on = next(follow.on, follow.subjects.len());
         follow.last = None;
         if let Some(p) = follow.subject().and_then(at) {
-            flyer.aim(&mut t, eye(p, FRAME), p);
+            flyer.aim(eye(p, FRAME), p);
         }
     }
     let now = follow.subject().and_then(at);
-    t.translation = carried(t.translation, follow.last, now);
+    flyer.eye = carried(flyer.eye, follow.last, now);
     follow.last = now;
     let subject = follow.subject().and_then(|b| lab.site.world.pose(b)).map(|p| [p.position.x, p.position.z]);
-    look.focus = subject.unwrap_or_else(|| extent::ahead(t.translation, *t.forward()));
+    look.focus = subject.unwrap_or_else(|| extent::ahead(flyer.eye, flyer.forward()));
 }
 
 /// The camera at `camera`, carried by as far as its subject moved from `last` to `now`; left where it is when either
 /// is unknown (nothing followed, or the first frame of a subject).
-pub(crate) fn carried(camera: Vec3, last: Option<Vec3>, now: Option<Vec3>) -> Vec3 {
+pub(crate) fn carried(camera: DVec3, last: Option<DVec3>, now: Option<DVec3>) -> DVec3 {
     match (last, now) {
         (Some(last), Some(now)) => camera + (now - last),
         _ => camera,

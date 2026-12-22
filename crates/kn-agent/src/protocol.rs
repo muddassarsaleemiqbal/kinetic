@@ -62,6 +62,29 @@ pub enum Command {
         /// Where to save it.
         path: String,
     },
+    /// Save what the screen shows on each of the next `frames` frames in a row, as `0000.png`, `0001.png` and so on
+    /// in the folder `path`: a film of the screen, as a person's own recorder would take. While it runs, the mouse
+    /// goes on moving by (`dx`, `dy`) counts a frame, as a hand turning steadily would, and keys held stay held; the
+    /// game's clock moves exactly one sixtieth of a second a frame, however long saving takes.
+    Record {
+        /// How many frames to save.
+        frames: u32,
+        /// The folder to save them in, made if it is not there.
+        path: String,
+        /// The mouse's rightward motion each frame, in its own counts.
+        #[serde(default)]
+        dx: f32,
+        /// Its downward motion each frame.
+        #[serde(default)]
+        dy: f32,
+    },
+    /// Several commands as one practised movement: each is carried out on the frame after the one before it is done,
+    /// so the same movement takes the same frames every time. Answered once, when all are done, or at the first that
+    /// is refused.
+    Together {
+        /// The commands, in order.
+        steps: Vec<Command>,
+    },
     /// Close the game, as a person closing its window.
     Quit,
 }

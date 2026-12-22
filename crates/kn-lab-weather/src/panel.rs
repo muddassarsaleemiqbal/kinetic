@@ -84,9 +84,9 @@ fn budget_lines(lab: &Lab, weather: [f64; 2]) -> Vec<(String, Color)> {
         out.push(match lab.skipped {
             Some((_, s)) => {
                 let took = s * 1e3;
-                (format!("a day's skip {took:.0} ms of {average:.0} (Space skips a day)\n"), pass(took <= average))
+                (format!("a day's skip {took:.0} ms of {average:.0} (Shift+T skips a day)\n"), pass(took <= average))
             }
-            None => (format!("a day's skip: not run yet, Space skips a day (budget {average:.0} ms)\n"), PLAIN),
+            None => (format!("a day's skip: not run yet, Shift+T skips a day (budget {average:.0} ms)\n"), PLAIN),
         });
     } else if lab.frames.is_empty() {
         out.push(("weather: no frames timed yet\n".to_owned(), PLAIN));
@@ -126,14 +126,13 @@ pub(crate) fn refresh(
     let weather = avg_worst(frames.iter().map(|f| f.split.weather));
     let side = |pick: fn(&crate::sim::Frame) -> f64| avg_worst(frames.iter().map(pick))[0];
     let (physics, terrain, grid) = (side(|f| f.split.physics), side(|f| f.split.terrain), side(|f| f.split.grid));
-    let paused = if lab.paused { ", paused" } else { "" };
     let mut out: Vec<(String, Color)> = vec![
-        (format!("{}{paused}\n", title(&lab)), PLAIN),
+        (format!("{}\n", title(&lab)), PLAIN),
         (format!("{}, coloured by {}\n", readings::clock(&lab.storm), look.overlay.name()), PLAIN),
     ];
     if frames.is_empty() {
         let why = if lab.monster().is_some_and(|(kind, _)| kind == WeatherKind::Skip) {
-            "W4 stands still between skips: each Space is one day's skip"
+            "W4 stands still between skips: each Shift+T is one day's skip"
         } else {
             "no frames timed yet"
         };
@@ -158,7 +157,7 @@ pub(crate) fn refresh(
         out.push((format!("{line}\n"), PLAIN));
     }
     out.push((
-        "1-6 bench  C weather  Tab W1-W5  [ ] scale  T skip  Space pause  L strike  H hashes  V colours  R rebuild  F3"
+        "1-6 bench  C weather  Tab W1-W5  [ ] scale  T skip  Space hold  L strike  H hashes  V colours  R rebuild  F3"
             .to_owned(),
         PLAIN,
     ));

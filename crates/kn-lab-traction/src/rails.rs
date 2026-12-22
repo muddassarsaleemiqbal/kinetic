@@ -4,6 +4,7 @@
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_rail_network::{Edge, EdgeId, Network};
+use kn_shell::Placed;
 use kn_shell::draw::{f32_of, flat_mesh};
 use kn_units::Meters;
 
@@ -79,9 +80,15 @@ pub(crate) fn draw(
         h
     };
     let (steel, stone) = (both([176, 180, 186]), both([116, 110, 102]));
+    let level = Placed::at(DVec3::ZERO);
     for (rail, points, triangles) in strips(network) {
         let material = if rail { steel.clone() } else { stone.clone() };
-        commands.spawn((Drawn(None), Mesh3d(meshes.add(flat_mesh(points, triangles))), MeshMaterial3d(material)));
+        commands.spawn((
+            Drawn(None),
+            Mesh3d(meshes.add(flat_mesh(points, triangles))),
+            MeshMaterial3d(material),
+            level,
+        ));
     }
     let Rig::Railway(railway) = &lab.rig else { return };
     let land = looks.material(&mut materials, [112, 128, 84]);
@@ -89,7 +96,7 @@ pub(crate) fn draw(
         Drawn(None),
         Mesh3d(meshes.add(Cuboid::new(LAND, 0.02, LAND))),
         MeshMaterial3d(land),
-        Transform::from_xyz(0.0, -f32_of(RAIL.1) - 0.02, 0.0),
+        Placed::at(DVec3::new(0.0, -RAIL.1 - 0.02, 0.0)),
     ));
     let Some([from, to]) = railway.leaves() else { return };
     // Their track is straight along `x` from the origin.
@@ -100,7 +107,7 @@ pub(crate) fn draw(
             Drawn(None),
             Mesh3d(meshes.add(Cuboid::from_size(size))),
             MeshMaterial3d(film.clone()),
-            Transform::from_xyz(f32_of(0.5 * (from + to)), 0.004, f32_of(side)),
+            Placed::at(DVec3::new(0.5 * (from + to), 0.004, side)),
         ));
     }
 }

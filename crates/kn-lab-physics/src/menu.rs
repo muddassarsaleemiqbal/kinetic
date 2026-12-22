@@ -53,10 +53,10 @@ pub(super) fn spawn(mut commands: Commands) {
 }
 
 /// Clicking a button makes its demo in front of the camera.
-fn clicked(activate: On<Activate>, items: Query<&Item>, mut lab: ResMut<Lab>, camera: Query<&Transform, With<Flyer>>) {
-    let spot = camera.single().map(spot_ahead).unwrap_or(Vec3::ZERO);
+fn clicked(activate: On<Activate>, items: Query<&Item>, mut lab: ResMut<Lab>, camera: Query<&Flyer>) {
+    let spot = camera.single().map(spot_ahead).unwrap_or(DVec3::ZERO);
     if let Ok(item) = items.get(activate.entity) {
-        demos::spawn(&mut lab, item.0, spot.as_dvec3());
+        demos::spawn(&mut lab, item.0, spot);
     }
 }
 
@@ -77,16 +77,16 @@ pub(super) fn buttons(mut items: Query<(&Hovered, Has<Pressed>, &mut BackgroundC
 }
 
 /// The demos' keys, the throw and the reset.
-pub(super) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, camera: Query<&Transform, With<Flyer>>) {
-    let Ok(t) = camera.single() else { return };
+pub(super) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, camera: Query<&Flyer>) {
+    let Ok(flyer) = camera.single() else { return };
     for demo in Demo::ALL {
         if keys.just_pressed(demo.key()) {
-            demos::spawn(&mut lab, demo, spot_ahead(t).as_dvec3());
+            demos::spawn(&mut lab, demo, spot_ahead(flyer));
         }
     }
     if keys.just_pressed(KeyCode::KeyF) {
-        let from: DVec3 = (t.translation + *t.forward() * 1.0).as_dvec3();
-        demos::throw(&mut lab, from, t.forward().as_dvec3());
+        let ahead = flyer.forward().as_dvec3();
+        demos::throw(&mut lab, flyer.eye + ahead, ahead);
     }
     if keys.just_pressed(KeyCode::KeyR) {
         lab.reset = true;

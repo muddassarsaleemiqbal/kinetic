@@ -23,6 +23,7 @@ use crate::look::Drawn;
 use crate::palette;
 
 mod stations;
+pub(crate) use stations::{DRIVE_STATIONS, ENGINE_STATIONS, MOTOR_STATIONS, STORAGE_STATIONS};
 #[cfg(test)]
 mod tests;
 
@@ -160,7 +161,17 @@ pub(crate) struct Lab {
 /// The charges bench 1 steps round.
 const CHARGES: [f64; 4] = [1.0, 0.75, 0.5, 0.3];
 
+/// The scene after `kind`, round from the last to the first.
+pub(crate) fn after(kind: MachineKind) -> MachineKind {
+    let all = MachineKind::ALL;
+    let at = all.iter().position(|k| *k == kind).unwrap_or(0);
+    all.get(at + 1).or(all.first()).copied().unwrap_or(kind)
+}
+
 impl Lab {
+    /// The scene bench 6 opens on: the lightest.
+    pub(crate) const FIRST_SCENE: MachineKind = MachineKind::Gensets;
+
     /// The lab on bench 1, the cold start at −18 °C.
     pub(crate) fn new() -> Self {
         let mut lab = Self {
@@ -172,7 +183,7 @@ impl Lab {
             sharing: Sharing::Droop,
             farm_load: 0,
             dyno_load: 10,
-            scene: (MachineKind::Gensets, 1),
+            scene: (Self::FIRST_SCENE, 1),
             motor_station: 0,
             demand: 10,
             drive_station: 0,
@@ -279,9 +290,7 @@ impl Lab {
                 false
             }
             (Act::NextScene, Rig::Scene(_)) => {
-                let all = MachineKind::ALL;
-                let at = all.iter().position(|k| *k == self.scene.0).unwrap_or(0);
-                self.scene.0 = all.get(at + 1).or(all.first()).copied().unwrap_or(MachineKind::Gensets);
+                self.scene.0 = after(self.scene.0);
                 true
             }
             (Act::Smaller, Rig::Scene(_)) if self.scene.1 > 1 => {

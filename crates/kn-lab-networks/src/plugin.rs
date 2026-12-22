@@ -2,7 +2,7 @@
 //! systems run in.
 
 use bevy::prelude::*;
-use kn_shell::camera;
+use kn_shell::{LabPlugin, camera, hold};
 
 use crate::{bench, flow, hover, hud, legend, look};
 
@@ -11,7 +11,7 @@ pub struct NetworksLabPlugin;
 
 impl Plugin for NetworksLabPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(kn_flowview::FlowViewPlugin)
+        app.add_plugins((LabPlugin, kn_flowview::FlowViewPlugin))
             .insert_resource(bench::Lab::new())
             .add_systems(Startup, (look::spawn_camera, hud::spawn, hover::spawn, look::spawn_light))
             .add_systems(
@@ -21,7 +21,7 @@ impl Plugin for NetworksLabPlugin {
                     hud::keys,
                     bench::reset,
                     look::respawn,
-                    bench::step,
+                    bench::step.run_if(hold::running),
                     look::draw,
                     flow::draw,
                     hover::read,

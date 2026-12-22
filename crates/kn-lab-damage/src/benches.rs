@@ -1,0 +1,18 @@
+//! The lab's benches and the keys that show each, for the flicker test (`just flicker`).
+
+use kn_shell::{Bench, round};
+use kn_stress::damage::{Stand, Station};
+
+use crate::sim::{FIRST, next};
+
+/// Every bench, its stations and its scenes.
+#[must_use]
+pub fn benches() -> Vec<Bench> {
+    let mut out = Bench::stations("Digit1", round(Station::Bend, Station::next).iter().map(|s| format!("1-{s:?}")));
+    out.push(Bench::new("2-crash-rig", &["Digit2"]));
+    out.push(Bench::new("3-fatigue-rig", &["Digit3"]));
+    out.extend(Bench::stations("Digit4", round(Stand::Brakes, Stand::next).iter().map(|s| format!("4-{s:?}"))));
+    out.push(Bench::new("5-fire-bay", &["Digit5"]));
+    out.extend(Bench::stations("Digit6", round(FIRST, next).iter().map(|kind| format!("6-{kind:?}"))));
+    out
+}

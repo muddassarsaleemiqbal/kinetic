@@ -246,7 +246,7 @@ impl Bench for Ac {
         "G drive on/off\nT three-phase fault   Y line-to-earth fault\nB close the breaker   N heater bank (overload)"
     }
 
-    fn view(&self) -> (f32, f32, f32) {
+    fn view(&self) -> (f64, f64, f64) {
         (6.6, 2.8, 1.7)
     }
 

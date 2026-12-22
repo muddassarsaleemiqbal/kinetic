@@ -2,7 +2,9 @@
 //! made when the bench is built, and each strike as a yellow bolt standing where it landed for half a second.
 
 use bevy::prelude::*;
-
+use kn_math::DVec3;
+use kn_shell::Placed;
+use kn_shell::draw::f32_of;
 use kn_weather_lightning::{Target, TargetKind};
 
 use crate::map::{ground, place};
@@ -76,8 +78,8 @@ pub(crate) fn gauges(
     for (gauge, _) in lab.storm.gauges() {
         let (east, north) = (gauge.at.0.value(), gauge.at.1.value());
         let foot = place(&lab, east, north, ground(&lab, east, north));
-        let at = foot + Vec3::Y * 0.75;
-        commands.spawn((Post, Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), Transform::from_translation(at)));
+        let at = foot + DVec3::Y * 0.75;
+        commands.spawn((Post, Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), Placed::at(at)));
     }
 }
 
@@ -120,13 +122,13 @@ pub(crate) fn lines(
         let (from, to) = (west - SPAN / 2.0, east + SPAN / 2.0);
         let middle = 0.5 * (from + to);
         let at = place(&lab, middle, north, top);
-        let length = place(&lab, to, north, top).x - place(&lab, from, north, top).x;
+        let length = f32_of(place(&lab, to, north, top).x - place(&lab, from, north, top).x);
         let bar = meshes.add(Cuboid::new(length.max(LINE_WIDTH), LINE_WIDTH, LINE_WIDTH));
         commands.spawn((
             PowerLine,
             Mesh3d(bar),
             MeshMaterial3d(material.clone()),
-            Transform::from_translation(at + Vec3::Y * LINE_WIDTH),
+            Placed::at(at + DVec3::Y * f64::from(LINE_WIDTH)),
         ));
     }
 }
@@ -167,7 +169,7 @@ pub(crate) fn flashes(
             Bolt(BOLT_FRAMES),
             Mesh3d(mesh.clone()),
             MeshMaterial3d(material.clone()),
-            Transform::from_translation(foot + Vec3::Y * 2.0),
+            Placed::at(foot + DVec3::Y * 2.0),
         ));
     }
 }

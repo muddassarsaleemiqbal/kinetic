@@ -9,7 +9,10 @@ publish.workspace = true
 
 [dependencies]
 bevy.workspace = true
+kn-agent.workspace = true
+kn-body.workspace = true
 kn-geom.workspace = true
+kn-math.workspace = true
 memory-stats.workspace = true
 
 [lints]

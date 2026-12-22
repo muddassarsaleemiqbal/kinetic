@@ -24,6 +24,9 @@ const CHECKED: u32 = 120;
 /// The crash rig's speeds, km/h: from 15 to 90 in steps of 15.
 const SPEEDS: (f64, f64, f64) = (15.0, 90.0, 15.0);
 
+/// The scene the lab opens on, DW5, the fires: the lightest.
+pub(crate) const FIRST: DamageKind = DamageKind::Fire;
+
 /// The bench on the stand.
 pub(crate) enum Rig {
     /// Bench 1, the testing machine.
@@ -85,9 +88,9 @@ pub(crate) struct Lab {
 }
 
 impl Lab {
-    /// The lab on bench 6 with DW5, the fires, at ×1: the lightest scene to open on.
+    /// The lab on bench 6 with its first scene at ×1.
     pub(crate) fn new() -> Self {
-        let kind = DamageKind::Fire;
+        let kind = FIRST;
         Self {
             bench: 6,
             rig: Rig::Scene(Box::new(scene(kind, 1))),
@@ -119,7 +122,7 @@ pub(crate) fn spawn_light(mut commands: Commands) {
 }
 
 /// The scene after `kind` in the design's order, back to the first after the last.
-fn next(kind: DamageKind) -> DamageKind {
+pub(crate) fn next(kind: DamageKind) -> DamageKind {
     let all = DamageKind::ALL;
     let at = all.iter().position(|&k| k == kind).map_or(0, |i| i + 1);
     all.get(at).or_else(|| all.first()).copied().unwrap_or(kind)

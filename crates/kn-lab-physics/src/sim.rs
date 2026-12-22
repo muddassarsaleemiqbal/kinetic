@@ -9,7 +9,7 @@ use kn_physics::{BodyDesc, BodyId, Material, Pose, Shape, World};
 
 use super::demos::Readouts;
 use super::look::{Look, Looks, Visual};
-use kn_shell::OverlayLines;
+use kn_shell::{OverlayLines, Placed, Steady};
 
 /// The most steps one frame may run to catch up, a fifteenth of a second at the core's 240 Hz (four steps at its old 60
 /// Hz); past that the lab runs slower than real time rather than falling ever further behind.
@@ -119,7 +119,7 @@ pub(super) fn draw_new(
             Drawn { body: visual.body, before: pose, now: pose },
             Mesh3d(looks.mesh(&mut meshes, visual.shape, visual.look)),
             MeshMaterial3d(looks.material(&mut materials, &visual)),
-            transform(&pose, &pose, 0.0),
+            between(&pose, &pose, 0.0),
         ));
         if let Look::Gear(spec) = visual.look {
             let (mesh, paint) = looks.mark(&mut meshes, &mut materials, &spec);
@@ -141,10 +141,10 @@ pub(super) fn reset(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query<E
 
 /// Steps the solver as many times as real time asks, then draws every body between its last two steps.
 pub(super) fn step(
-    time: Res<Time>,
+    (time, steady): (Res<Time>, Res<Steady>),
     mut lab: ResMut<Lab>,
     mut lines: ResMut<OverlayLines>,
-    mut drawn: Query<(&mut Drawn, &mut Transform)>,
+    mut drawn: Query<(&mut Drawn, &mut Placed)>,
 ) {
     let dt = lab.world.settings().step.value();
     let frame_ms = f64::from(time.delta_secs()) * 1e3;
@@ -163,7 +163,7 @@ pub(super) fn step(
     let mut steps = 0;
     let mut spent = 0.0;
     while lab.accumulator >= dt && lab.since.spawn_frame_ms >= 0.0 {
-        if steps == MAX_CATCH_UP || spent >= STEP_BUDGET_MS {
+        if !steady.0 && (steps == MAX_CATCH_UP || spent >= STEP_BUDGET_MS) {
             lab.accumulator = 0.0;
             break;
         }
@@ -191,7 +191,7 @@ pub(super) fn step(
     lab.since.worst_frame_ms = kn_math::det::max(lab.since.worst_frame_ms, frame_ms);
     let alpha = lab.accumulator / dt;
     for (d, mut t) in &mut drawn {
-        *t = transform(&d.before, &d.now, alpha);
+        *t = between(&d.before, &d.now, alpha);
     }
     let (bodies, awake, contacts) = lab.world.counts();
     let since = lab.since;
@@ -212,8 +212,8 @@ pub(super) fn step(
 }
 
 /// A pose between two steps, for drawing.
-fn transform(before: &Pose, now: &Pose, alpha: f64) -> Transform {
+fn between(before: &Pose, now: &Pose, alpha: f64) -> Placed {
     let position = before.position.lerp(now.position, alpha);
     let rotation = before.rotation.slerp(now.rotation, alpha);
-    Transform::from_translation(position.as_vec3()).with_rotation(rotation.as_quat())
+    Placed::at(position).turned(rotation)
 }
