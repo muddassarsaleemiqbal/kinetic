@@ -6,8 +6,8 @@
 use std::time::Instant;
 
 use kn_couple_weather::{Conductor, LineTap, Overhead, Row, Taps};
-use kn_units::{Amps, Joules, Meters, Ohms, Seconds, Volts};
-use kn_weather_lightning::{Arrester, LightningStrikeEvent, Line, LineStrike, Target, TargetKind};
+use kn_units::{Amps, Henries, Joules, Meters, Ohms, Seconds, Volts};
+use kn_weather_lightning::{Arrester, Earth, LightningStrikeEvent, Line, LineStrike, Rod, Shield, Target, TargetKind};
 use kn_weather_synoptic::Sample;
 
 use super::scenario::real;
@@ -23,6 +23,16 @@ const CONDUCTOR: f64 = 10.0;
 /// arrester's residual voltage and energy rating (IEC 60099-4, a 10 kA class arrester of about 4.5 kJ/kV on 12 kV).
 const LINE: Line = Line { impedance: Ohms::new(400.0), insulation: Volts::new(95e3) };
 const ARRESTER: Arrester = Arrester { residual: Volts::new(30e3), rated: Joules::new(54e3) };
+
+/// The earthed wire that can be strung over the lines: the same wire as theirs, a 3 m rod at each pole in moist soil, 10 m of down
+/// conductor at a microhenry a metre.
+const WIRE: Shield = Shield {
+    rod: Rod { length: Meters::new(3.0), diameter: Meters::new(0.016) },
+    earth: Earth::Moist,
+    down: Henries::new(1.0e-6 * CONDUCTOR),
+    impedance: Ohms::new(400.0),
+    coupling: 0.3,
+};
 
 /// The cranes beside the lines at ×1.
 pub const CRANES: u32 = 10;
@@ -96,6 +106,11 @@ impl Town {
     /// ([`Lines::guard`]).
     pub fn guard(&mut self, on: bool) {
         self.lines.guard(&mut self.stage, on);
+    }
+
+    /// Strings an earthed wire over its lines, or takes it down ([`Lines::shield`]).
+    pub const fn shield(&mut self, on: bool) {
+        self.lines.shield(on);
     }
 
     /// One step of the grid: its breakers' reclosing, the networks' solve, and the arcs whose current is cut going
@@ -253,6 +268,12 @@ impl Lines {
             }
             self.taps.fit(|tap| (on && guarded(tap.target)).then_some(ARRESTER), &mut c.net);
         }
+    }
+
+    /// Strings an earthed wire over every line on rods at its poles, or takes it down: it takes the strokes, and 11 kV lines
+    /// being as lightly insulated as they are, most flash back to them all the same (IEEE Std 1410).
+    pub const fn shield(&mut self, on: bool) {
+        self.taps.under(if on { Some(WIRE) } else { None });
     }
 
     /// Before `stage`'s step: the breakers' reclosing.

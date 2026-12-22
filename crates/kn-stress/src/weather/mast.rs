@@ -1,15 +1,19 @@
 //! The weather lab's mast yard (`weather.md` §8.2, bench 5; WTH-15a): two earthed 40 m masts, each 25 m from a shed
 //! 10 m tall, one on a rod in dry soil and one on a rod in wet, with a mobile crane's 45 m boom standing between them
-//! under neither, and off to one side two petrol tanks, one roofed in 3 mm steel and one in 5. A round brings one stroke down
-//! straight over each shed, each tank, the crane and open ground, all of one current; the rolling sphere
+//! under neither, and off to one side two petrol tanks, one roofed in 3 mm steel and one in 5. Past them two small sailing boats
+//! lie, one on a lake and one on the sea, and a helicopter hovers on composite blades. A round brings one stroke down
+//! straight over each shed, each tank, the crane, each boat, the helicopter and open ground, all of one current; the rolling sphere
 //! (`kn_weather_lightning::attach`) says what each goes to, the rod what it does to the mast it goes down, and the flash's
-//! charge what it burns through (`kn_weather_lightning::harm`). Two people stand on the open ground, 5 m and 20 m from where
+//! charge what it burns through (`kn_weather_lightning::harm`), and `kn_weather_lightning::craft` what it does to the boats, to a
+//! blade and to the balls of the crane's slewing ring, whose spalling stays until the ring is renewed. Two people stand on the open ground, 5 m and 20 m from where
 //! the stroke enters it.
 
 use kn_fire::{Fuel, Source, ignites};
-use kn_units::{Amps, Coulombs, Henries, Meters, Ohms, SquareMeters, Volts};
+use kn_units::{Amps, Coulombs, Henries, Meters, Newtons, Ohms, SquareMeters, Volts};
+use kn_wear::{Bearing, Rolling};
 use kn_weather_lightning::{
-    Attachment, Earth, GroundRise, Metal, Rod, Shock, Stroke, Target, TargetKind, attach, ground_rise,
+    Attachment, Boat, Earth, Earthed, GroundRise, Metal, Rod, Shock, Strip, Stroke, Target, TargetKind, Water, attach,
+    cratered, ground_rise,
 };
 
 use super::town::BOOM;
@@ -29,6 +33,18 @@ const THIN: f64 = -130.0;
 const THICK: f64 = -190.0;
 pub const TANK: f64 = 5.0;
 const ROOFS: [f64; 2] = [3.0e-3, 5.0e-3];
+/// The boats: where they lie, and how high their masts stand over the water.
+const LAKE: f64 = -260.0;
+const SEA: f64 = -320.0;
+/// See [`LAKE`].
+pub const SAILS: f64 = 12.0;
+/// Where the helicopter hovers and how high: far enough off that no stroke let fall on the others goes to it.
+const HOVERS: (f64, f64) = (-500.0, 60.0);
+/// Its main and its tail rotor's speeds, rad/s: 27.7 and 134, a Super Puma's 265 and 1,279 rpm.
+pub const ROTORS: [f64; 2] = [27.7, 134.0];
+/// The crane's slewing ring: 1.2 m across, 200 kN and 12 kN of ratings, a third of whose hundred balls carry it.
+const RING: Bearing = Bearing::ball(Newtons::new(200.0e3), Newtons::new(12.0e3)).of(Rolling::Slewing(Meters::new(1.2)));
+const LOADED: u32 = 33;
 /// How far from the stroke on the open ground the two people stand, m.
 pub const PEOPLE: [f64; 2] = [5.0, 20.0];
 /// The air's share of oxygen.
@@ -56,13 +72,17 @@ pub enum Thing {
         /// Whether its roof is the thin one.
         thin: bool,
     },
+    /// The sailing boat on this water.
+    Boat(Water),
+    /// The helicopter.
+    Helicopter,
     /// Open ground.
     Open,
 }
 
 impl Thing {
     /// Everything a stroke can go to, in the order the targets have.
-    pub const TALL: [Self; 7] = [
+    pub const TALL: [Self; 10] = [
         Self::Mast(Earth::Dry),
         Self::Shed(Earth::Dry),
         Self::Crane,
@@ -70,16 +90,22 @@ impl Thing {
         Self::Shed(Earth::Wet),
         Self::Tank { thin: true },
         Self::Tank { thin: false },
+        Self::Boat(Water::Fresh),
+        Self::Boat(Water::Sea),
+        Self::Helicopter,
     ];
 
     /// What a round's strokes come down over.
-    const UNDER: [Self; 6] = [
+    const UNDER: [Self; 9] = [
         Self::Shed(Earth::Dry),
         Self::Crane,
         Self::Shed(Earth::Wet),
         Self::Open,
         Self::Tank { thin: true },
         Self::Tank { thin: false },
+        Self::Boat(Water::Fresh),
+        Self::Boat(Water::Sea),
+        Self::Helicopter,
     ];
 
     /// How far along the yard it stands and how tall it is, m.
@@ -93,6 +119,9 @@ impl Thing {
             Self::Crane => (CRANE, BOOM),
             Self::Tank { thin: true } => (THIN, TANK),
             Self::Tank { .. } => (THICK, TANK),
+            Self::Boat(Water::Fresh) => (LAKE, SAILS),
+            Self::Boat(Water::Sea) => (SEA, SAILS),
+            Self::Helicopter => HOVERS,
             Self::Open => (OPEN, 0.0),
         }
     }
@@ -108,6 +137,9 @@ impl Thing {
             Self::Crane => "the crane",
             Self::Tank { thin: true } => "the petrol tank under 3 mm of steel",
             Self::Tank { .. } => "the petrol tank under 5 mm",
+            Self::Boat(Water::Fresh) => "the boat on the lake",
+            Self::Boat(Water::Sea) => "the boat on the sea",
+            Self::Helicopter => "the helicopter",
             Self::Open => "open ground",
         }
     }
@@ -126,13 +158,27 @@ pub struct Struck {
     pub burnt: Option<(Option<SquareMeters>, bool)>,
     /// On the open ground, the shock to each of the people on it.
     pub shocks: Option<[Shock; 2]>,
+    /// On the crane, how deep it cratered its slewing ring's track under each ball.
+    pub cratered: Option<Meters>,
+    /// On a boat, what it did to that.
+    pub boat: Option<Boat>,
+    /// On the helicopter, whether its struck blade's strip carried it; if not, the tip is gone.
+    pub blade: Option<bool>,
 }
 
 /// The yard and its last round.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct MastYard {
     rounds: usize,
     struck: Vec<Struck>,
+    ring: Bearing,
+    turned: [f64; 2],
+}
+
+impl Default for MastYard {
+    fn default() -> Self {
+        Self { rounds: 0, struck: Vec::new(), ring: RING, turned: [0.0; 2] }
+    }
 }
 
 impl MastYard {
@@ -155,7 +201,7 @@ impl MastYard {
         let of = |(id, thing): (u32, Thing)| {
             let (east, top) = thing.stands();
             let kind = match thing {
-                Thing::Crane => TargetKind::Machine,
+                Thing::Crane | Thing::Boat(_) | Thing::Helicopter => TargetKind::Machine,
                 Thing::Mast(_) => TargetKind::Mast,
                 Thing::Shed(_) | Thing::Tank { .. } | Thing::Open => TargetKind::Building,
             };
@@ -164,7 +210,7 @@ impl MastYard {
         (0u32..).zip(Thing::TALL).map(of).collect()
     }
 
-    /// The next round: a stroke of the next current over each shed, the crane and the open ground.
+    /// The next round: a stroke of the next current over each shed, the crane, each craft and the open ground.
     pub fn round(&mut self) -> &[Struck] {
         self.rounds = self.rounds.wrapping_add(1);
         let (stroke, charge, targets) = (self.stroke(), self.charge(), Self::targets());
@@ -190,10 +236,42 @@ impl MastYard {
             };
             let shocks =
                 (went == Thing::Open).then(|| PEOPLE.map(|away| Shock::step(&stroke, Earth::Moist, Meters::new(away))));
-            Struck { over, went, rise, burnt, shocks }
+            let cratered = (went == Thing::Crane).then(|| cratered(&Metal::STEEL, charge, LOADED));
+            let boat =
+                if let Thing::Boat(water) = went { Some(Earthed::SMALL.struck(&stroke, charge, water)) } else { None };
+            let blade = (went == Thing::Helicopter).then(|| Strip::BRASS.carries(&stroke));
+            Struck { over, went, rise, burnt, shocks, cratered, boat, blade }
         };
         self.struck = Thing::UNDER.map(one).to_vec();
+        for deep in self.struck.iter().filter_map(|s| s.cratered) {
+            self.ring.crater(deep);
+        }
         &self.struck
+    }
+
+    /// One 60 fps frame passes: the helicopter's rotors turn.
+    pub fn beat(&mut self) {
+        for (turned, rate) in self.turned.iter_mut().zip(ROTORS) {
+            *turned = (*turned + rate / 60.0).rem_euclid(core::f64::consts::TAU);
+        }
+    }
+
+    /// How far the helicopter's main and tail rotor have turned, rad.
+    #[must_use]
+    pub const fn turned(&self) -> [f64; 2] {
+        self.turned
+    }
+
+    /// Whether the last round took a tip off its tail rotor.
+    #[must_use]
+    pub fn tipped(&self) -> bool {
+        self.struck.iter().any(|s| s.blade == Some(false))
+    }
+
+    /// The crane's slewing ring.
+    #[must_use]
+    pub const fn ring(&self) -> &Bearing {
+        &self.ring
     }
 
     /// How many rounds it has had.
@@ -235,7 +313,9 @@ mod tests {
             let went: Vec<Thing> = yard.round().iter().map(|s| s.went).collect();
             let [dry, wet] = [Earth::Dry, Earth::Wet].map(Thing::Mast);
             let tanks = [true, false].map(|thin| Thing::Tank { thin });
-            assert_eq!(went, [dry, Thing::Crane, wet, Thing::Open, tanks[0], tanks[1]], "{:?}", yard.stroke());
+            let [lake, sea] = [Water::Fresh, Water::Sea].map(Thing::Boat);
+            let all = [dry, Thing::Crane, wet, Thing::Open, tanks[0], tanks[1], lake, sea, Thing::Helicopter];
+            assert_eq!(went, all, "{:?}", yard.stroke());
         }
         let burnt = |yard: &MastYard| [4, 5].map(|n| yard.struck()[n].burnt.unwrap());
         let [(hole, lit), whole] = burnt(&yard);
@@ -248,5 +328,24 @@ mod tests {
         assert_eq!(yard.struck()[3].shocks.unwrap().map(|s| s.harm()), [Harm::Falls, Harm::Felt]);
         assert!((foot(2).foot.value() / 83.5e3 - 1.0).abs() < 0.005, "{:?}", foot(2));
         assert!((foot(2).top.value() - foot(2).foot.value() - 478.5e3).abs() < 1e3 && foot(2).backflash);
+    }
+    /// 7.5 C through a third of the crane's hundred balls melt 4 mm × (0.227 / 109)^⅓ = 0.51 mm into its ring's track: it spalls from
+    /// the first round on. The boat on the lake is holed by the 10 kA stroke already and the one on the sea by none; the
+    /// helicopter's blade loses its tip to the positive 100 kA one alone.
+    #[test]
+    fn the_crane_s_ring_pits_the_lake_boat_is_holed_and_a_strong_flash_takes_a_blade_s_tip() {
+        let mut yard = MastYard::default();
+        assert_eq!(yard.ring().stage(), kn_wear::BearingStage::Sound);
+        let of = |yard: &MastYard| {
+            let holes = [6, 7].map(|n: usize| yard.struck()[n].boat.unwrap().hole.is_some());
+            (holes, yard.struck()[8].blade.unwrap())
+        };
+        let _ = yard.round();
+        assert!((yard.struck()[1].cratered.unwrap().value() / 0.51e-3 - 1.0).abs() < 0.01);
+        assert_eq!((yard.ring().stage(), of(&yard)), (kn_wear::BearingStage::Spalling, ([true, false], true)));
+        let _ = yard.round();
+        assert_eq!(of(&yard), ([true, false], true));
+        let _ = yard.round();
+        assert_eq!(of(&yard), ([true, false], false));
     }
 }

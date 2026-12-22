@@ -26,7 +26,17 @@ impl Plugin for WeatherLabPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (sim::step, lanes::show, plough::show, bridge::show, bursts::show, wire::show, fitted::show).chain(),
+                (
+                    sim::step,
+                    lanes::show,
+                    plough::show,
+                    bridge::show,
+                    bursts::show,
+                    wire::show,
+                    fitted::show,
+                    mast::turn,
+                )
+                    .chain(),
             )
             .add_systems(
                 Update,

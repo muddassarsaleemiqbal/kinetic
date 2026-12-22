@@ -2,7 +2,7 @@
 //! life L₁₀ₘ = a₁ a_ISO L₁₀ with the life modification factor of each kind (ISO 281:2007 §9.3.3, its closed
 //! forms for κ from 0.1 to 4). Each revolution consumes 1 / L₁₀ₘ of the life, Palmgren–Miner style.
 //! Spalling begins at 80 % and the bearing seizes at 100 % (`damage-wear-wear-faults.md` §2.4), or at once where it is
-//! run too hot ([`Bearing::seize`]).
+//! run too hot ([`Bearing::seize`]). Craters burnt in its track start it spalling there and then ([`Bearing::crater`]).
 //!
 //! The equivalent load P: a deep-groove ball bearing's `0.56 F_r + 1.55 F_a` past `F_a = 0.28 F_r` (Table 3 at a middling axial
 //! load), a tapered roller's `0.4 F_r + 1.6 F_a` past 0.37 (Table 7 at a 14° contact), and a slewing ring's
@@ -18,6 +18,9 @@ const SPALLING: f64 = 0.8;
 /// How far a bearing whose raceways spall can be rocked, m, with its first spall and with its last
 /// (`damage-wear-wear-faults.md` §2.4's 0.1 to 0.6 mm: estimates).
 const ROCKS: [f64; 2] = [0.1e-3, 0.6e-3];
+
+/// The deepest crater rolling still smooths over, m: a few times an oil film's thickness (an estimate).
+const SMOOTHS: f64 = 5.0e-6;
 
 /// Where a bearing's life stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +89,14 @@ impl Bearing {
     /// Ends its life: run so hot that its rings have closed on its balls.
     pub fn seize(&mut self) {
         self.consumed = det::max(self.consumed, 1.0);
+    }
+
+    /// Craters `deep` burnt in its track by a current that crossed it. Each has an edge that every roller strikes, so past
+    /// what rolling smooths over it spalls from now on.
+    pub fn crater(&mut self, deep: Meters) {
+        if deep.value() > SMOOTHS {
+            self.consumed = det::max(self.consumed, SPALLING);
+        }
     }
 
     /// The dynamic equivalent load of a `radial` and an `axial` force on it and, on a slewing ring, a `moment` that tips it.

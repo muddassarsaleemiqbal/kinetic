@@ -68,6 +68,8 @@ pub(crate) struct Lab {
     /// Bench 5's mast yard, and whether the town's arresters are on.
     pub(crate) masts: Option<MastYard>,
     pub(crate) guarded: bool,
+    /// Whether an earthed wire is strung over its lines.
+    pub(crate) wired: bool,
     /// Asked to build the bench again.
     rebuild: bool,
     /// Live strikes asked for (`L`) and not yet made, and those made since the build.
@@ -97,6 +99,7 @@ impl Lab {
             bridges: Vec::new(),
             masts: None,
             guarded: true,
+            wired: false,
             rebuild: false,
             asked: 0,
             live: 0,
@@ -231,6 +234,11 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         let on = lab.guarded;
         lab.storm.guard_town(on);
     }
+    if keys.just_pressed(KeyCode::KeyO) && lab.storm.town().is_some() {
+        lab.wired = !lab.wired;
+        let on = lab.wired;
+        lab.storm.wire_town(on);
+    }
     if keys.just_pressed(KeyCode::KeyR) {
         lab.rebuild = true;
     }
@@ -264,6 +272,7 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>) {
     lab.bridges = if bench == WeatherBench::Ground { roads() } else { Vec::new() };
     lab.masts = (bench == WeatherBench::Lightning).then(MastYard::default);
     lab.guarded = true;
+    lab.wired = false;
     lab.soak();
 }
 
@@ -314,6 +323,9 @@ pub(crate) fn step(mut lab: ResMut<Lab>, time: Res<Time<Real>>) {
         plough.into_iter().for_each(Plough::beat);
         lab.bridges.iter_mut().for_each(Bridge::beat);
         return;
+    }
+    if let Some(masts) = &mut lab.masts {
+        masts.beat();
     }
     let start = Instant::now();
     let split = lab.storm.frame();

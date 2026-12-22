@@ -322,7 +322,8 @@ sphere, a line's surge against its insulation and arresters, a struck mast's gro
 `LightningStrikeEvent`. `kn-weather` runs phases C and D with phase B's rows and queues strikes for `take_strikes`.
 Since 2026-12-22 (§694, §696, §698, §699) `kn_couple_weather` also carries rain to rivers that flood (`River`), lays rain, snow
 and ice on windscreens and works their wipers (`Screen`, `Wiper`), wets and packs an engine's air filter (`WetFilter`), and
-breaks a line's poles (`Row`).
+breaks a line's poles (`Row`). A stroke holes a boat on fresh water, burns a composite blade's strip away, craters a bearing's track
+and flashes back from an earthed wire (`craft`, `Shield`, §886).
 The breaker trip, the road columns per cell, grip and the snowplough's drift come with plan 1.32.
 Since plan 1.32 (§373) `kn-couple-weather` lays the film and the snow into the terrain, puts flashovers on the AC
 network and gives tyres Svendenius's measured grip on ice (0.08 of dry) and packed snow (0.36); the road columns per

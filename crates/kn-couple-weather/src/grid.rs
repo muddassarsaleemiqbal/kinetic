@@ -4,7 +4,8 @@
 //! breaker or fuse clears like any other. Once the protection has cut the current, the arc's path deionises and the
 //! fault clears with it, so a reclosing breaker restores the line (IEEE Std 1243-1997 §4; IEC 60071-2 §5.3). An
 //! arrester within reach clamps the surge instead and takes its energy; one that takes more than its rating fails
-//! short to earth, a fault that stays until the arrester is replaced. Freezing rain ices the same lines' spans
+//! short to earth, a fault that stays until the arrester is replaced. An earthed wire over the lines ([`Taps::under`]) takes the
+//! strokes instead, and flashes back to them where its poles' earths let it rise past their insulation. Freezing rain ices the same lines' spans
 //! ([`Overhead`]); one that parts falls to earth, and so do those on a pole that breaks ([`Row`]), a fault that stays until the
 //! line is mended.
 
@@ -13,7 +14,7 @@ use kn_net::Handle;
 use kn_net::Network;
 use kn_net::ac::{Fault, FaultKind};
 use kn_units::{Amps, Meters, Seconds};
-use kn_weather_lightning::{Arrester, LightningStrikeEvent, Line, LineStrike, TargetKind, strike_line};
+use kn_weather_lightning::{Arrester, LightningStrikeEvent, Line, LineStrike, Shield, TargetKind, strike_line};
 use kn_weather_synoptic::Sample;
 
 use crate::pole::Fall;
@@ -61,6 +62,8 @@ pub struct TapsSaved {
     pub iced: Vec<(u32, Meters, bool)>,
     /// The poles that have broken: their row, their place in it, and how they fell.
     pub fallen: Vec<(u32, u32, Fall)>,
+    /// The earthed wire over them, if one is strung.
+    pub shield: Option<Shield>,
 }
 
 /// The lines lightning can strike, and the arcs burning on them.
@@ -70,19 +73,32 @@ pub struct Taps {
     arcs: Vec<Arc>,
     /// The poles they hang from, each row with the place in the list of the first span on it.
     rows: Vec<(usize, Row)>,
+    /// The earthed wire over them.
+    shield: Option<Shield>,
 }
 
 impl Taps {
     /// The lines `taps`.
     #[must_use]
     pub fn new(taps: Vec<LineTap>) -> Self {
-        Self { taps, arcs: Vec::new(), rows: Vec::new() }
+        Self { taps, arcs: Vec::new(), rows: Vec::new(), shield: None }
     }
 
     /// The same lines on poles: `rows` of them, each with the place in the list of the first span on it.
     #[must_use]
     pub fn on_poles(self, rows: Vec<(usize, Row)>) -> Self {
         Self { rows, ..self }
+    }
+
+    /// Strings an earthed wire over them, or takes it down.
+    pub const fn under(&mut self, shield: Option<Shield>) {
+        self.shield = shield;
+    }
+
+    /// The earthed wire over them, if one is strung.
+    #[must_use]
+    pub const fn shield(&self) -> Option<&Shield> {
+        self.shield.as_ref()
     }
 
     /// How many poles have broken.
@@ -114,7 +130,7 @@ impl Taps {
             .flat_map(|(r, (_, row))| row.poles.iter().enumerate().map(move |(n, pole)| (r, n, pole.down)))
             .filter_map(|(r, n, down)| down.map(|how| (index(r), index(n), how)))
             .collect();
-        TapsSaved { unguarded, arcs, iced, fallen }
+        TapsSaved { unguarded, arcs, iced, fallen, shield: self.shield }
     }
 
     /// Reads [`Taps::save`] back into taps built the same way: the arresters that had failed taken off, the arcs lit
@@ -135,6 +151,7 @@ impl Taps {
         if !saved.fallen.iter().all(stands) {
             return false;
         }
+        self.shield = saved.shield;
         for &(r, n, how) in &saved.fallen {
             if let Some(pole) = self.rows.get_mut(place(r)).and_then(|(_, row)| row.poles.get_mut(place(n))) {
                 pole.down = Some(how);
@@ -244,7 +261,10 @@ impl Taps {
             return None;
         };
         let tap = self.taps.iter_mut().find(|tap| tap.target == id)?;
-        let struck = strike_line(&event.stroke, &tap.line, tap.arrester.as_ref());
+        let struck = match &self.shield {
+            Some(wire) => wire.strike(&event.stroke, &tap.line, tap.arrester.as_ref()),
+            None => strike_line(&event.stroke, &tap.line, tap.arrester.as_ref()),
+        };
         match struck {
             LineStrike::Flashover { .. } => {
                 net.get_mut(tap.fault)?.kind = FaultKind::LineToEarth;

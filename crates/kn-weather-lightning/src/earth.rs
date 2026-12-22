@@ -10,7 +10,7 @@ use kn_units::{Amps, Meters, Ohms};
 pub(crate) const BREAKDOWN: f64 = 400.0e3;
 
 /// The ground a rod is driven into.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Earth {
     /// Wet organic soil, 10 Ω·m.
     Wet,
@@ -20,6 +20,13 @@ pub enum Earth {
     Dry,
     /// Bedrock, 10,000 Ω·m.
     Rock,
+}
+
+/// What an electrode of `still` ohms, in what has a `resistivity` of so many Ω·m, has left under a stroke of `peak`.
+pub(crate) fn broken_down(still: Ohms, resistivity: f64, peak: Amps) -> Ohms {
+    let still = still.value();
+    let limit = BREAKDOWN * resistivity / (core::f64::consts::TAU * still * still);
+    Ohms::new(still / det::sqrt(1.0 + peak.value().abs() / limit))
 }
 
 impl Earth {
@@ -35,7 +42,7 @@ impl Earth {
 }
 
 /// A rod driven its whole length into the ground.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rod {
     /// Its length.
     pub length: Meters,
@@ -54,9 +61,7 @@ impl Rod {
     /// Its resistance in `earth` to a stroke of `peak`.
     #[must_use]
     pub fn struck(&self, earth: Earth, peak: Amps) -> Ohms {
-        let still = self.resistance(earth).value();
-        let limit = BREAKDOWN * earth.resistivity() / (core::f64::consts::TAU * still * still);
-        Ohms::new(still / det::sqrt(1.0 + peak.value().abs() / limit))
+        broken_down(self.resistance(earth), earth.resistivity(), peak)
     }
 }
 

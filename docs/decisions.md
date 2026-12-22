@@ -26972,3 +26972,26 @@ Nothing in the engine was picked up by being squeezed. A person's hands take hol
 - **He knows by feel**: the jaws are on the stone when the ram has stood still for 0.4 s, and the stone is on the ground when the boom's rams carry less than a third of what they carried with it in the air. Going to a height instead left him pressing down on a stone that had settled 6 cm in the jaws.
 - **No rotator.** Its jaws open along the arm. A stone lying askew turns into them as they shut, or is held by its edges.
 - Terrain bench 8 has it beside the digger with the breaker, laying three stones in a row.
+
+## 886. Lightning on what carries it: boats, blades, bearings, and lines under an earthed wire (`weather-precip.md` §3.3) (2026-12-22)
+
+**Context.** Strikes harmed lines, tanks, tyres and (§911) people. The design's table also asks for a crane's slewing ring pitted, a
+back-flashover from an earthed pole, and the check list (W-o) for boats and aircraft.
+
+**Decision** (`kn_weather_lightning::{craft, Shield}`, `kn_wear::Bearing::crater`, `kn_couple_weather::Taps::under`).
+- **A boat** passes the stroke to the water by a plate, a disc of ρ / (4 a) less what the field breaks down. A square foot rises 10 kV under 31 kA in the
+  sea and 311 kV on a lake of 50 Ω·m, past the 96 kV its 8 mm of laminate stands, so there the stroke goes out through the hull. The
+  hole is what the arc's heat takes to gas: 10 mm² for a common flash, 107 for a positive one (the heat is an estimate). Its copper melts by IEC 60949: No. 8 AWG at
+  5.9 MA²s, No. 4 at 37, which gives NOAA's advice (No. 8 for most, No. 4 to be sure) of itself.
+- **A composite blade** has a metal strip that boils away at 1.1 MA²s, as measured on a Super Puma (AAIB Bulletin 11/99): a common stroke's 0.05
+  leaves it, a positive 100 kA one's 1.7 takes it and the tip.
+- **A bearing** is crossed by its loaded balls, each contact an arc's root that melts a crater: 0.5 mm in a crane's ring. Rolling smooths over a few µm, so past 5 µm
+  it spalls from then on (an estimate, but a hundred times under what any flash leaves).
+- **An earthed wire** over a line takes the stroke; the pole and the wire's two ways share it, and (1 − C) of the pole's top stands across the insulators. What the
+  neighbouring poles' rods take off before the crest is left out, so it errs high. A low line flashes back all the same (348 kV over 95 at 31 kA), which is why
+  11 kV lines seldom have one (IEEE Std 1410), and a high one does not. An arrester under it takes a twentieth of the energy and lives.
+
+**Effect.** The weather lab's bench 5: `M`'s round also strikes two sailing boats, a helicopter whose rotors turn and the crane's ring, and `O` strings the earthed
+wire over the town.
+
+**Left.** The boats and the helicopters of the sea scenes are not yet struck by their own storm; the metal blades of the light helicopter only pit.

@@ -276,8 +276,9 @@ fn lightning(lab: &Lab) -> Vec<String> {
     let t = town.tally();
     let (trips, arcs, guarded) = town.state();
     let (spans, feeders) = town.size();
+    let wire = if lab.wired { "an earthed wire over all" } else { "no earthed wire (O)" };
     let mut out = vec![
-        format!("town: {spans} spans on {feeders} feeders, {guarded} spans behind arresters"),
+        format!("town: {spans} spans on {feeders} feeders, {guarded} spans behind arresters, {wire}"),
         format!(
             "strikes {} (lines {}, cranes {}): {} flashovers, {} clamped, {} arresters failed; {trips} trips, \
              {arcs} arcs",
@@ -299,6 +300,9 @@ fn lightning(lab: &Lab) -> Vec<String> {
             if lab.guarded { "off" } else { "back on" },
         ));
         out.extend(yard.struck().iter().map(crate::mast::words));
+        if yard.ring().play() > Meters::ZERO {
+            out.push(format!("the crane's ring spalls and rocks by {:.1} mm", yard.ring().play().value() * 1e3));
+        }
     }
     out
 }

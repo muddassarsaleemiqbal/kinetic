@@ -32,7 +32,7 @@ pub use cabs::Driven;
 pub use fittings::{Fitted, Fittings, Powered};
 pub use laid_up::Boom;
 pub use lanes::{Laid, Lanes};
-pub use mast::{MAST, MastYard, PEOPLE, Struck, Thing};
+pub use mast::{MAST, MastYard, PEOPLE, ROTORS, SAILS, Struck, Thing};
 pub use offshore::Offshore;
 pub use parked::{Parked, Stood};
 pub use plough::{Plough, Ploughing};

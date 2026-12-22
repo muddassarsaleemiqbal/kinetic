@@ -162,3 +162,36 @@ fn a_pole_that_breaks_puts_its_line_to_earth() {
     taps.mend(&mut net);
     assert_eq!((taps.fallen(), net.get(fault).unwrap().kind), (0, FaultKind::None));
 }
+
+/// The same line under an earthed wire on 3 m rods in moist soil: the 30 kA stroke goes to the wire and still flashes back to
+/// it, at some 340 kV and not 6 MV. An arrester rated at 50 kJ, which the stroke on the bare line blew, now takes a
+/// twentieth of that and lives. The wire is in the save.
+#[test]
+fn an_earthed_wire_spares_the_arrester_and_not_the_bare_line() {
+    let wire = kn_weather_lightning::Shield {
+        rod: kn_weather_lightning::Rod { length: Meters::new(3.0), diameter: Meters::new(0.016) },
+        earth: kn_weather_lightning::Earth::Moist,
+        down: Henries::new(10e-6),
+        impedance: Ohms::new(400.0),
+        coupling: 0.3,
+    };
+    let (mut net, breaker, fault) = rig();
+    let mut taps = tap(fault, None);
+    taps.under(Some(wire));
+    net.step(DT).unwrap();
+    let back = taps.strike(&stroke_on(7), &mut net).unwrap();
+    assert!(matches!(back, LineStrike::Flashover { surge } if (300e3..380e3).contains(&surge.value())), "{back:?}");
+    net.step(DT).unwrap();
+    assert!(!net.get(breaker).unwrap().closed());
+    let mut other = tap(fault, None);
+    assert!(other.load(&taps.save()) && other.shield() == Some(&wire));
+
+    let (mut net, breaker, fault) = rig();
+    let mut taps = tap(fault, Some(Arrester { residual: Volts::new(30e3), rated: Joules::new(50e3) }));
+    taps.under(Some(wire));
+    net.step(DT).unwrap();
+    let spared = taps.strike(&stroke_on(7), &mut net).unwrap();
+    assert!(matches!(spared, LineStrike::Clamped { absorbed, survived: true } if absorbed.value() < 5e3), "{spared:?}");
+    net.step(DT).unwrap();
+    assert!(net.get(breaker).unwrap().closed());
+}

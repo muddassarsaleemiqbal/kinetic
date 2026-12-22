@@ -450,6 +450,13 @@ impl Storm {
         }
     }
 
+    /// Strings an earthed wire over the town's lines, or takes it down; nothing without a town.
+    pub const fn wire_town(&mut self, on: bool) {
+        if let Some(town) = &mut self.town {
+            town.shield(on);
+        }
+    }
+
     /// Skips the weather `by` ahead at once, its rows over every thread: the site's machines and the town's grid stand still, and the
     /// site's ground, the town's lines, the parked vehicles and the yard stand through every hour and stretch of it.
     pub fn skip_by(&mut self, by: Seconds) {
