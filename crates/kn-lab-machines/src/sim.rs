@@ -21,6 +21,7 @@ use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
 use kn_stress::machines::split::SplitAxle;
 use kn_stress::machines::splitter::Splitter;
+use kn_stress::machines::standby::Standby;
 use kn_stress::machines::starter::{Model, MotorStart};
 use kn_stress::machines::tractor::Tractor;
 use kn_stress::machines::trouble::{Trouble, TroubledEngine};
@@ -33,6 +34,7 @@ use crate::palette;
 
 mod air;
 mod hydraulics;
+mod standby;
 mod stations;
 mod truck;
 pub(crate) use stations::{DRIVE_STATIONS, ENGINE_STATIONS, MOTOR_STATIONS, STORAGE_STATIONS};
@@ -84,7 +86,7 @@ pub(crate) enum Act {
     ShiftDown,
     /// Open the hand throttle or shut it (bench 1's mounted engine), or run the troubled engine faster than time.
     Throttle,
-    /// The next station (benches 1, 3, 4 and 5).
+    /// The next station (benches 1 to 5).
     NextStation,
     /// Turn the mounted engine's key (bench 1); start the motor (bench 3); engage or brake the PTO (bench 4); the cell lab's next duty, the rig's crank (bench 5).
     Start,
@@ -126,6 +128,8 @@ pub(crate) enum Rig {
     Mower(Box<Mower>),
     /// Bench 2.
     Farm(Box<Farm>),
+    /// Bench 2's site with standby power.
+    Standby(Box<Standby>),
     /// Bench 3's motor starts.
     Motor(Box<MotorStart>),
     /// Bench 3's workshop motor.
@@ -177,6 +181,8 @@ pub(crate) struct Lab {
     pub(crate) trouble: Trouble,
     pub(crate) hurried: bool,
     pub(crate) sharing: Sharing,
+    /// Bench 2's station: the pair of sets, then the site with standby power.
+    pub(crate) power_station: usize,
     /// Bench 2's load, tenths of a set's rating; bench 4's, tenths of the plough's.
     pub(crate) farm_load: u8,
     pub(crate) dyno_load: u8,
@@ -235,6 +241,7 @@ impl Lab {
             bench: 1,
             cold: ColdSettings::default(),
             engine_station: 0,
+            power_station: 0,
             mounted: Build::FourBare,
             mounts: 1,
             trouble: Trouble::Belt,
@@ -278,6 +285,7 @@ impl Lab {
             1 if self.engine_station == 2 => TroubledEngine::new().map(|e| Rig::Troubled(Box::new(e))),
             1 if self.engine_station == 3 => Mower::new().map(|m| Rig::Mower(Box::new(m))),
             1 => ColdStart::new(self.cold).map(|c| Rig::Cold(Box::new(c))),
+            2 if self.power_station == 1 => Standby::new().map(|s| Rig::Standby(Box::new(s))),
             2 => Farm::pair().map(|mut f| {
                 f.set_sharing(self.sharing);
                 f.set_load(f64::from(self.farm_load) / 10.0);

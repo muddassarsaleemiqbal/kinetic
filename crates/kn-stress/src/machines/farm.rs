@@ -227,6 +227,15 @@ impl Farm {
         }
     }
 
+    /// The bus's frame, its angle and electrical frequency, for another source on its network. With no set on the bus nothing turns it but
+    /// what else feeds it, so it stands at 50 Hz.
+    pub(crate) fn settle_frame(&mut self) -> (f64, f64) {
+        if !(0..self.sets.len()).any(|k| self.closed(k)) {
+            self.frame.1 = NOMINAL;
+        }
+        self.frame
+    }
+
     /// Closes set `k`'s breaker by hand, whatever the synchroscope says.
     pub fn force(&mut self, k: usize) {
         self.synchronising = None;

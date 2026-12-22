@@ -62,6 +62,7 @@ kn-contact = { path = "crates/kn-contact" }
 kn-rope = { path = "crates/kn-rope" }
 kn-constraint = { path = "crates/kn-constraint" }
 kn-net-core = { path = "crates/kn-net-core" }
+kn-net-control = { path = "crates/kn-net-control" }
 kn-net-protection = { path = "crates/kn-net-protection" }
 kn-net-heat = { path = "crates/kn-net-heat" }
 kn-net-dc = { path = "crates/kn-net-dc" }

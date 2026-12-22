@@ -1,0 +1,17 @@
+[package]
+name = "kn-net-control"
+version = "0.1.0"
+description = "Control panels' logic: timers and programs of small controllers, automatic transfer between supplies, and power-factor regulators."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+kn-math.workspace = true
+kn-units.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

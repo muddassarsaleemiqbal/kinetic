@@ -66,6 +66,7 @@ kn-weather weather 13
 
 kn-net-core networks 10
 kn-net-protection networks 10
+kn-net-control networks 10
 kn-net-heat networks 11
 kn-net-dc networks 12
 kn-net-ac networks 12

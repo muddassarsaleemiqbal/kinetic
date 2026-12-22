@@ -57,6 +57,13 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
                 out.push(Dial { rpm: r.rpm, tone });
             }
         }
+        Rig::Standby(s) => {
+            let r = s.reading();
+            out.push(Dial { rpm: r.set.rpm, tone: if r.set.closed { Tone::Good } else { Tone::Plain } });
+            for rpm in r.pumps {
+                out.push(Dial { rpm, tone: if rpm > 30.0 { Tone::Busy } else { Tone::Plain } });
+            }
+        }
         Rig::Motor(m) => {
             let r = m.reading();
             let tone = match r.run {

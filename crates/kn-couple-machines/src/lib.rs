@@ -49,6 +49,8 @@ pub mod service;
 pub mod tank_air;
 mod water_jet;
 
+mod ups;
+
 pub use air_cooled::{AirCooled, AirCooledFaults, AirCooledSpec};
 pub use air_tools::{AirStarter, AirWrench};
 pub use block::EngineBlock;
@@ -70,6 +72,8 @@ pub use pto_shaft::{PtoEnd, PtoShaft, PtoShaftSpec, PtoState};
 pub use service::Service;
 pub use tank_air::{Outside, TankAir};
 pub use water_jet::{Thrown, WaterJet};
+
+pub use ups::{Ups, UpsReading, UpsSpec, UpsState};
 
 #[cfg(test)]
 mod tests;

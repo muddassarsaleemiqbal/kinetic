@@ -120,6 +120,12 @@ impl Contactor {
         self.currents.map(|c| Amps::new(c.abs()))
     }
 
+    /// Each pole's current phasor, from line to load.
+    #[must_use]
+    pub const fn phasors(&self) -> [Complex; 3] {
+        self.currents
+    }
+
     fn admittance(&self, pole: usize) -> Complex {
         if self.poles.get(pole).copied().unwrap_or(false) {
             Complex::real(1.0 / self.contact.value())

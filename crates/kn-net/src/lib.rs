@@ -5,12 +5,13 @@
 //! the root. Each flow domain is its own crate, re-exported as a module: [`dc`] (battery, resistor, switch, cable,
 //! lamp, fuse, chopper, DC motor), [`ac`] (generator, line, transformer, loads, fault, breaker), [`fluid`] (pump,
 //! tank, hose, orifice, relief, check and directional valves, cylinder, volume, burner) and [`heat`] (heat
-//! capacity, conductance, convection, source, coolant transport), with [`protection`]'s time-current laws shared
+//! capacity, conductance, convection, source, coolant transport), with what control panels decide in [`control`] and [`protection`]'s time-current laws shared
 //! by fuses and breakers. A change inside one domain rebuilds that domain, this facade and their dependants only.
 //!
 //! It depends only on the networks layer's crates. No Bevy.
 
 pub use kn_net_ac as ac;
+pub use kn_net_control as control;
 pub use kn_net_core::{
     Branch, Ctx, Domain, Element, Handle, Limit, Network, Node, Norton, NortonEquivalent, PortDrive, PortKind,
     PortMotion, Report, Scalar, Settings, SolveError, Store,

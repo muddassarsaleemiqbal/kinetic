@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 kn-net-ac.workspace = true
+kn-net-control.workspace = true
 kn-net-core.workspace = true
 kn-net-dc.workspace = true
 kn-net-fluid.workspace = true

@@ -15,6 +15,7 @@ use crate::sim::{Lab, Rig};
 
 mod air;
 mod hydraulics;
+mod standby;
 mod stations;
 #[cfg(test)]
 mod tests;
@@ -274,6 +275,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Car(c) => truck::car_lines(c),
         Rig::Air(s) => air::air_lines(s),
         Rig::Splitter(s) => hydraulics::splitter_lines(s),
+        Rig::Standby(s) => standby::standby_lines(s),
         Rig::Backhoe(b) => hydraulics::backhoe_lines(b),
         Rig::Cells(c) => stations::cell_lines(c, lab.warp()),
         Rig::Crank(c) => stations::crank_lines(c, lab.warp()),
@@ -374,8 +376,11 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         }
         Rig::Mower(_) => "Tab station  Enter cord or let go  - = grass  J mat or wipe the screen  F shroud  T faster",
         Rig::Mounted(_) => "Tab station  Enter key  T throttle  - = load  [ ] mounts  Up Down engine",
+        Rig::Standby(_) => {
+            "Tab station  Enter the mains out or back  - = what runs into the pit  U the panel off the UPS  K the set's tank dry"
+        }
         Rig::Farm(_) => {
-            "- = load  Enter synchronise  F force it on  K its fuel  X its field  N its sensing lead  O open  H sharing  U cut the line"
+            "Tab station  - = load  Enter synchronise  F force it on  K its fuel  X its field  N its sensing lead  O open  H sharing  U cut the line"
         }
         Rig::Motor(_) => {
             "Tab station  Enter start or stop  P lose a phase  J jam  K no overload trip  H slip  N another motor"

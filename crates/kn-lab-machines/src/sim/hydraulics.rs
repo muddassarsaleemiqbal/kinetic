@@ -84,8 +84,8 @@ pub(super) fn act_backhoe(act: Act, b: &mut Backhoe, note: &mut String) {
             b.tip(Function::Leg, to);
             if to > 0.0 { "the stabiliser goes down" } else { "the stabiliser is let go on its check" }
         }
-        Act::Smaller | Act::Larger => {
-            let way = if act == Act::Larger { 1.0 } else { -1.0 };
+        Act::Colder | Act::Warmer => {
+            let way = if act == Act::Warmer { 1.0 } else { -1.0 };
             b.steer(if b.wheel() * way > 0.0 { 0.0 } else { way });
             if b.wheel().abs() > 0.0 { "the wheel is turned hard" } else { "the wheel is let go" }
         }
@@ -98,7 +98,7 @@ pub(super) fn act_backhoe(act: Act, b: &mut Backhoe, note: &mut String) {
             b.throttle(true);
             "the hand throttle a step up"
         }
-        Act::Soak => {
+        Act::Sharing => {
             b.throttle(false);
             "the hand throttle a step down"
         }

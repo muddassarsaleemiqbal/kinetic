@@ -11,6 +11,14 @@ use kn_units::{Amps, Radians, RadiansPerSecond, Seconds};
 
 use crate::machines::specs::{Genset, OMEGA_50, SET_SPEED, regulator};
 
+/// Its starter's torque at the crank from rest, N·m, the speed it runs out at, rad/s, and the speed it is let go at.
+const STARTER: f64 = 420.0;
+const CRANKS: f64 = 42.0;
+const FIRES: f64 = 38.0;
+/// The field, per unit, that its iron's residual flux stands for (an estimate: some 4 % of rated voltage at rated speed), and the voltage
+/// under which it matters.
+const RESIDUAL: f64 = 0.04;
+const BUILDS: f64 = 0.2;
 /// The balance's window, s.
 const WINDOW: f64 = 1.0;
 
@@ -67,6 +75,11 @@ pub struct Set {
     relay: Protection,
     bounds: Bounds,
     fuelled: bool,
+    /// Whether its starter turns it, and whether its tank is dry.
+    #[serde(default)]
+    cranked: bool,
+    #[serde(default)]
+    dry: bool,
     /// Whether its exciter works.
     excited: bool,
     /// Whether its regulator's sensing lead is whole.
@@ -125,6 +138,8 @@ impl Set {
             relay: Protection::new(Settings::DIESEL),
             bounds: Bounds::new(Limits::DIESEL),
             fuelled: true,
+            cranked: false,
+            dry: false,
             excited: true,
             sensed: true,
             reading: SetReading::default(),
@@ -159,7 +174,10 @@ impl Set {
         let p = *self.machine.params();
         // Too high a voltage opens its field's breaker with its own: nothing else would bring it down.
         let shut = self.trip() == Some(Trip::OverVoltage);
-        let efd = if self.excited && !shut { self.avr.efd() } else { 0.0 };
+        // Its regulator feeds the field from its own terminals: on a dead machine it is the iron's residual flux that begins it.
+        let still = self.reading.volts < BUILDS;
+        let begins = if still { RESIDUAL * self.electrical() / p.rated.value() } else { 0.0 };
+        let efd = if self.excited && !shut { self.avr.efd().max(begins) } else { 0.0 };
         let h = Seconds::new(dt);
         self.terminal = self.link.after(net, &mut self.machine, efd, h);
         let (active, reactive) = self.terminal.power();
@@ -168,11 +186,15 @@ impl Set {
         self.avr.step_sensing((if self.sensed { v } else { 0.0 }, v), reactive / p.rating.value(), nu, h);
         let rate = RadiansPerSecond::new(self.omega);
         self.machine_meter.record(&self.machine, &self.terminal, rate, RadiansPerSecond::new(frame.1), h);
-        let out = self.engine.step(&Inputs { fuel_on: self.fuelled, ..Inputs::warm(self.theta, self.omega, dt, 0.0) });
+        let out = self
+            .engine
+            .step(&Inputs { fuel_on: self.fuelled && !self.dry, ..Inputs::warm(self.theta, self.omega, dt, 0.0) });
         self.engine_meter.record(&out, rate, h);
         let drive = self.machine.drive();
         let j = self.make.inertia();
-        let w = (j * self.omega + dt * (out.torque + drive.torque.value()))
+        self.cranked &= self.omega < FIRES;
+        let starter = if self.cranked { STARTER * (1.0 - self.omega / CRANKS) } else { 0.0 };
+        let w = (j * self.omega + dt * (out.torque + drive.torque.value() + starter))
             / (j + dt * (out.damping + drive.damping.value()));
         self.omega = if w.is_finite() { w.max(0.0) } else { 0.0 };
         self.theta += self.omega * dt;
@@ -219,6 +241,23 @@ impl Set {
     /// Cuts its engine's fuel, or gives it back.
     pub const fn fuel(&mut self, on: bool) {
         self.fuelled = on;
+    }
+
+    /// Stands it still, its fuel off.
+    pub(crate) const fn rest(&mut self) {
+        (self.omega, self.fuelled, self.cranked) = (0.0, false, false);
+    }
+
+    /// Runs it or lets it stop, as its own controller does: with its fuel on and its engine slower than it fires, on its starter.
+    pub(crate) fn run(&mut self, on: bool) {
+        self.cranked = on && (self.cranked || self.omega < 0.5 * FIRES);
+        self.fuelled = on;
+    }
+
+    /// Runs its tank dry, or fills it; says whether it has fuel.
+    pub(crate) const fn starve(&mut self) -> bool {
+        self.dry = !self.dry;
+        !self.dry
     }
 
     /// Fails its exciter (a blown rotating diode), or mends it.

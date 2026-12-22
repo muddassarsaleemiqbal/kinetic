@@ -22,6 +22,7 @@ use kn_stress::machines::workshop::Workshop;
 
 use super::air::act_air;
 use super::hydraulics::{act_backhoe, act_splitter};
+use super::standby::act_standby;
 use super::truck::{act_artic, act_car, act_truck};
 use super::{Act, Lab, Rig, STEPS};
 
@@ -42,6 +43,8 @@ const GRASS: f64 = 0.25;
 const HELD_MOST: f64 = 400.0;
 /// Bench 3's stations: the four starts, the workshop's single-phase motor, then the e-axle.
 pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 2;
+/// Bench 2's stations: the pair of sets, the site with standby power.
+const POWER_STATIONS: usize = 2;
 /// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO, the truck.
 pub(crate) const DRIVE_STATIONS: usize = 9;
 /// Bench 5's stations: the cell lab, the crank rig, the wagons.
@@ -392,8 +395,16 @@ impl Lab {
         }
     }
 
-    /// Does what a key asks of bench 2's second set; the bench is never built again.
+    /// Does what a key asks of bench 2's second set, or of its site; returns whether the bench must be built again.
     fn act_farm(&mut self, act: Act) -> bool {
+        if act == Act::NextStation && matches!(self.rig, Rig::Farm(_) | Rig::Standby(_)) {
+            self.power_station = (self.power_station + 1) % POWER_STATIONS;
+            return true;
+        }
+        if let Rig::Standby(s) = &mut self.rig {
+            act_standby(act, s, &mut self.note);
+            return false;
+        }
         let Rig::Farm(f) = &mut self.rig else { return false };
         match act {
             Act::Synchronise => {
@@ -600,6 +611,7 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Car(c) => c.step(),
             Rig::Air(s) => s.step(),
             Rig::Splitter(s) => s.step(),
+            Rig::Standby(s) => s.step(),
             Rig::Backhoe(b) => b.step(),
             _ => return false,
         }

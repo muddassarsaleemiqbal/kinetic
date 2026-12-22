@@ -8,6 +8,7 @@ use kn_net_core::{Domain, Network, Node, PortDrive, PortMotion};
 mod charging;
 mod faults;
 mod latency;
+mod logic_unit;
 mod machines;
 mod solar;
 

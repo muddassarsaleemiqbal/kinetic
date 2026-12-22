@@ -4276,6 +4276,7 @@ name = "kn-net"
 version = "0.1.0"
 dependencies = [
  "kn-net-ac",
+ "kn-net-control",
  "kn-net-core",
  "kn-net-dc",
  "kn-net-fluid",
@@ -4291,6 +4292,16 @@ dependencies = [
  "kn-net-core",
  "kn-net-heat",
  "kn-net-protection",
+ "kn-units",
+ "libm",
+ "serde",
+]
+
+[[package]]
+name = "kn-net-control"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
  "kn-units",
  "libm",
  "serde",
@@ -4314,6 +4325,7 @@ name = "kn-net-dc"
 version = "0.1.0"
 dependencies = [
  "kn-math",
+ "kn-net-control",
  "kn-net-core",
  "kn-net-protection",
  "kn-units",

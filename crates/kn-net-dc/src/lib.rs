@@ -2,7 +2,7 @@
 //! alternator (plan 1.15).
 //!
 //! Part of the networks layer (plan, section 19.2). It depends only on `kn-net-core`, `kn-net-protection` (the
-//! fuse's law), `kn-units`, `kn-math` and `libm`. No Bevy.
+//! fuse's law), `kn-net-control` (what a controller decides), `kn-units`, `kn-math` and `libm`. No Bevy.
 
 mod alternator;
 mod battery;
@@ -12,6 +12,7 @@ mod diode;
 mod fast_charger;
 mod fuse;
 mod lamp;
+mod logic_unit;
 mod machine;
 mod motor;
 mod panel;
@@ -29,6 +30,7 @@ pub use diode::Diode;
 pub use fast_charger::{FastCharger, Rating, Request, Stage, Trouble};
 pub use fuse::Fuse;
 pub use lamp::Lamp;
+pub use logic_unit::{LogicUnit, TimeRelay};
 pub use machine::{DcMachine, Field, Saturation};
 pub use motor::DcMotor;
 pub use panel::{Panel, PanelSpec};

@@ -218,6 +218,23 @@ fn bench_two_keys_load_synchronise_and_share() {
     assert_eq!(lab.sharing, Sharing::Line);
 }
 
+/// The next station's mains go: its set takes the board and its rack stays on, by its keys.
+#[test]
+fn bench_twos_site_rides_a_mains_failure() {
+    let mut lab = on(2);
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    run(&mut lab, 120);
+    assert!(text(&lab).contains("on the mains"), "{}", text(&lab));
+    lab.act(Act::Synchronise);
+    run(&mut lab, 120);
+    assert!(text(&lab).contains("DARK") && text(&lab).contains("ON ITS BATTERY"), "{}", text(&lab));
+    run(&mut lab, 780);
+    assert!(text(&lab).contains("on the set"), "{}", text(&lab));
+    assert!(lab.act(Act::NextStation) && lab.power_station == 0);
+}
+
 #[test]
 fn bench_four_steps_a_group_under_load() {
     let mut lab = on(4);
@@ -387,7 +404,11 @@ fn hydraulics(lab: &mut Lab) {
     assert!(lab.note.contains("HAS BURST"));
     run(lab, 60);
     assert!(text(lab).contains("ITS BURST VALVE SHUT"), "{}", text(lab));
-    lab.act(Act::Soak);
+    lab.act(Act::Sharing);
+    assert!(lab.note.contains("a step down"));
+    lab.act(Act::Warmer);
+    assert!(lab.note.contains("turned hard"));
+    lab.act(Act::Warmer);
     lab.act(Act::Pump);
     run(lab, 600);
     let Rig::Backhoe(b) = &lab.rig else { panic!("the ninth station is the backhoe") };

@@ -25562,3 +25562,32 @@ its unloading valve stuck the motor stalls and trips) and a **backhoe loader** (
 stabiliser on its check, a hose that bursts, a tank that runs low and foams, a breaker on a slab).
 
 **Left.** Combining flows (a divider run backwards), a hammer's blank blows, bars in the concrete, air carried along a hose.
+
+## 714. Control panels, transfer switches, power-factor banks and a UPS (`kn-net-control`; `kn_net_dc::{LogicUnit, TimeRelay}`; `kn_couple_machines::Ups`; `kn_stress::machines::standby`; `PLAN.md` §23.1) (2026-12-22)
+
+**Context.** §23.1 asks for automatic transfer switches, UPS units, power-factor correction, and control panels of contactors, relays, timers and
+PLC-style controllers wired in the builder. Contactors, relays, protection and synchronising were built; what decides was not.
+
+**Decision.**
+- **What decides is its own crate,** `kn-net-control`, with no network in it: IEC 61131-3's three timers, a controller's program, a transfer
+  switch's sequence, a capacitor regulator. The elements and couplings that measure and switch are thin, and the logic is tested against truth
+  tables and a stopwatch.
+- **A program is text,** IEC 61131-3's instruction list, checked as it is read: every line that cannot be, or cannot stand where it
+  does, is refused with its number and why, and a program that is read cannot fail as it runs. A ladder drawn in the builder is a
+  way of writing the same list, and the text is what a save and a script keep. The standard has since dropped the list from its languages, but
+  it is the smallest that says all a ladder says.
+- **A controller on its rail** has the voltages of IEC 61131-2: it stops under 19.2 V and forgets, takes a second and a half to start, and an input
+  between 5 and 15 V stays as it was. One scan is one step.
+- **The UPS is double conversion:** the load always hangs on the inverter. Its phase follows the mains by at most a hertz.
+- **A diesel set can stand and be started:** a starter turns it to its firing speed, and its field begins from the iron's residual flux (4 %).
+  Without that its voltage grew from whatever the last run's had decayed to, 1e-15 after a few minutes, and took a minute to come up.
+- **Two supplies on one network, never joined,** are kept in one frame, the set's: the mains' phase turns against it at their difference in speed.
+
+**Checked.** By hand and against the standards' diagrams. The site bench: the mains fail with both pumps at work; the board is dark for
+7.7 s, the rack never sees it, the bank goes out, the pumps start three seconds apart, and the board dips to 0.89; it goes back after
+twenty seconds of mains (set short for the bench).
+
+**Shown** on machines bench 2's second station (Tab).
+
+**Left.** Motors here lose their flux at once when the switch opens, so none meets the other supply on its own dying voltage. Closed transition
+(both supplies joined for a moment). Harmonics of a UPS's rectifier.
