@@ -6,17 +6,23 @@
 //! - [`snow`]: fresh snow's density, the pack settling, and melt by its energy balance.
 //! - [`runoff`]: a catchment's quick and slow flow to its river, and rut healing.
 //! - [`drift`]: the snow a wind carries along the ground.
+//! - [`lake`]: ice on a lake, as it comes, grows under its snow and thaws.
+//! - [`bearing`]: what a sheet of ice on water bears.
 //! - [`comfort`]: the wind chill, and how soon it freezes bare skin.
 
+pub mod bearing;
 pub mod comfort;
 pub mod drift;
 pub mod evaporation;
 pub mod film;
 pub mod ice;
+pub mod lake;
 pub mod runoff;
 pub mod snow;
 
+pub use bearing::{Load, Sheet};
 pub use evaporation::{Drying, penman};
 pub use film::{Film, Road};
+pub use lake::LakeIce;
 pub use runoff::{Basin, Reservoir};
 pub use snow::Snowpack;

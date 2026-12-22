@@ -2,8 +2,8 @@
 
 use bevy::prelude::Color;
 use kn_stress::air_water::{
-    Anchorage, Balance, Beach, Ford, HURRY, Helipad, Inclining, JetBoat, Lane, Phase, Rigged, Runabout, Running,
-    ScrewStand, Tow, Tunnel, Twins, Wakes,
+    Anchorage, Balance, Beach, Ford, Frozen, HURRY, Helipad, Inclining, JetBoat, Lane, Phase, Rigged, Runabout,
+    Running, ScrewStand, Tow, Tunnel, Twins, Wakes,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
@@ -27,6 +27,7 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Barges(rig) => barges(rig),
         Rig::Anchorage(rig) => anchorage(rig),
         Rig::Ford(rig) => ford(rig),
+        Rig::Frozen(rig) => frozen(rig),
         Rig::Scene(_) => return Vec::new(),
     };
     let mut out = vec![(format!("{title}\n"), PLAIN)];
@@ -341,6 +342,22 @@ fn anchorage(rig: &Anchorage) -> (String, Vec<Line>) {
         )
     });
     (title, lines.collect())
+}
+
+/// Bench 5's lines at its frozen lake.
+fn frozen(rig: &Frozen) -> (String, Vec<Line>) {
+    let lines = rig.crossings().into_iter().map(|c| {
+        let ice = format!("{:.0} cm of ice, {} nights'", 100.0 * c.ice.value(), c.nights);
+        let goes = format!("{:.0} km/h, its wave goes {:.0}", 3.6 * c.speed, 3.6 * c.wave);
+        let bears = if c.floes > 0 {
+            let engine = if c.running { "its engine still runs" } else { "its engine is drowned" };
+            format!("BROKEN into {} floes, the truck {:.1} m down, {engine}", c.floes, (1.15 - c.at[1]).max(0.0))
+        } else {
+            format!("bent to {:.0} % of what breaks it, cracked {} times", 100.0 * c.asked, c.cracks)
+        };
+        judged(format!("{ice}: {goes}, {bears}"), c.floes == 0)
+    });
+    ("Bench 5, three 4x4s over a frozen lake 3 m deep".to_owned(), lines.collect())
 }
 
 /// Bench 5's lines.

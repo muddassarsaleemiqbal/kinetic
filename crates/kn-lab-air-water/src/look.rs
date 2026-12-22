@@ -154,7 +154,9 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     let speed = clock.relative_speed_f64();
     let Seen { sweeps, plates, wheels } = lab.rig.seen();
     let white = Paint { rgb: ICE, metal: false };
-    let ice = if sweeps.iter().any(|s| seen(s.rate, speed) >= 1.0) { lab.rig.ice() } else { Vec::new() };
+    // The blades' ice is seen once they are slow enough to be; a lake's always.
+    let ice =
+        if sweeps.is_empty() || sweeps.iter().any(|s| seen(s.rate, speed) >= 1.0) { lab.rig.ice() } else { Vec::new() };
     let iced = !lab.rig.ice().is_empty();
     let rotors = sweeps.iter().enumerate().flat_map(|(n, sweep)| rotor(n, sweep, iced, speed));
     let ice = ice.into_iter().enumerate().map(|(i, (size, pose))| {

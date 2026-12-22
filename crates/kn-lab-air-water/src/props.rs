@@ -151,7 +151,7 @@ pub(crate) fn patch(rig: &Rig) -> Option<(DVec2, Mesh)> {
     let half = 0.5 * step * f64::from(GRID);
     let mut corner = DVec2::new((middle.x / step).round() * step - half, (middle.z / step).round() * step - half);
     let mut steps = DVec2::splat(step);
-    if matches!(rig, Rig::Ford(_)) {
+    if matches!(rig, Rig::Ford(_) | Rig::Frozen(_)) {
         // Only as wide as the road laid under it.
         (corner, steps) = (DVec2::new(-12.0, -14.0), DVec2::new(1.0, 0.35));
     }

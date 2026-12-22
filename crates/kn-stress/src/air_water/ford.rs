@@ -77,7 +77,7 @@ pub fn riverbed(p: DVec3) -> Underfoot {
     };
     let normal = DVec3::new(-slope, 1.0, 0.0).normalize();
     // The river runs over the deep of the ford and slackens up its banks.
-    Underfoot { level: 0.0, flow: DVec3::Z * (flow * -bed / depth), bed, normal }
+    Underfoot { level: 0.0, flow: DVec3::Z * (flow * -bed / depth), bed, normal, grip: None }
 }
 
 /// The two trucks at the ford.

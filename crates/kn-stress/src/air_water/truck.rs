@@ -70,11 +70,13 @@ pub struct Underfoot {
     pub bed: f64,
     /// The ground's upward unit normal.
     pub normal: DVec3,
+    /// Its peak friction where it is no road, wet or dry: ice's.
+    pub grip: Option<f64>,
 }
 
 impl Underfoot {
     /// Dry level ground at height 0.
-    pub const ROAD: Self = Self { level: -1.0, flow: DVec3::ZERO, bed: 0.0, normal: DVec3::Y };
+    pub const ROAD: Self = Self { level: -1.0, flow: DVec3::ZERO, bed: 0.0, normal: DVec3::Y, grip: None };
 
     /// The water's depth, m, none on dry ground.
     #[must_use]
@@ -102,6 +104,10 @@ pub struct Truck {
     pub snorkel: bool,
     lane: f64,
     drive: f64,
+    /// The speed its driver holds on the road, m/s.
+    pub cruise: f64,
+    /// Where each wheel stands on the ground and what it bears there, N, at the last step.
+    pub stands: [(DVec3, f64); 4],
 }
 
 /// A dynamic body of `shape` at `pose` with `(mass, moments)`, moving at `velocity` and turning at `spin`, in group
@@ -187,7 +193,20 @@ impl Truck {
         aero.over_road(DVec3::X, DVec3::Y);
         let wheels = MOUNTS.map(|(x, z)| Wheel::new(DVec3::new(x, MOUNT_HEIGHT, z), x > 0.0, Strut::TRUCK));
         let cooling = Cooling::new(360.0)?;
-        Some(Self { chassis, crank, aero, hull, intake, wheels, cooling, snorkel, lane: at.z, drive: 0.0 })
+        Some(Self {
+            chassis,
+            crank,
+            aero,
+            hull,
+            intake,
+            wheels,
+            cooling,
+            snorkel,
+            lane: at.z,
+            drive: 0.0,
+            cruise: CRUISE.0,
+            stands: [(DVec3::ZERO, 0.0); 4],
+        })
     }
 
     /// Whether its engine still turns: no cylinder has locked on water.
@@ -289,23 +308,24 @@ impl Truck {
         let speed = v.dot(ahead);
         let mass = CHASSIS.1;
         let deep = course(pose.position).depth() > DEEP.0 || course(pose.position + ahead * DEEP.1).depth() > DEEP.0;
-        let cruise = if deep { CRUISE.1 } else { CRUISE.0 };
+        let cruise = if deep { det::min(CRUISE.1, self.cruise) } else { self.cruise };
         self.drive = if running {
             det::clamp(mass * 1.5 * (cruise - speed), -3.0 * mass, POWER / det::max(speed, 3.0))
         } else {
             0.0
         };
         let steer = det::clamp(0.02 * (pose.position.z - self.lane) + 1.0 * ahead.z + 0.05 * v.z, -0.4, 0.4);
-        for wheel in &mut self.wheels {
+        for (wheel, stands) in self.wheels.iter_mut().zip(&mut self.stands) {
             let at = pose.position + pose.rotation * wheel.mount;
             let under = course(at);
-            let mu = if under.depth() > 0.0 { GRIP[1] } else { GRIP[0] };
-            let _ = wheel.press(
+            let mu = under.grip.unwrap_or(if under.depth() > 0.0 { GRIP[1] } else { GRIP[0] });
+            let load = wheel.press(
                 world,
                 (self.chassis, pose, (v, w)),
                 (under.bed, under.normal),
                 (steer, 0.25 * self.drive, mu),
             );
+            *stands = (DVec3::new(at.x, under.bed, at.z), load);
         }
     }
 }

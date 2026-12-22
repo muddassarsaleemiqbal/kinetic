@@ -13,6 +13,7 @@
 //! - [`hull`]: a hull's shell in the water, its hydrostatic pressure applied each step and the water it carries set
 //!   as added inertia (plan 1.23).
 //! - [`hold`]: the water in a hull's rooms, flooding, swinging and carried as the hull's payload.
+//! - [`sheet`]: ice on a lake that bears vehicles, and breaks into floes under them.
 //! - [`bilge`]: a bilge pump on its boat's battery, its float switch, hose and outlet.
 //! - [`wading`]: an engine's intake on a wading machine, the water it breathes drawn into its cylinders and a locked
 //!   cylinder stopping its crank (plan 1.23).
@@ -29,6 +30,7 @@ pub mod hull;
 pub mod icing;
 pub mod pitot;
 pub mod rotor;
+pub mod sheet;
 pub mod split;
 pub mod swash;
 pub mod wading;
@@ -45,6 +47,7 @@ pub use hull::{HullBody, Swell};
 pub use icing::{Thrown, icing};
 pub use pitot::Pitot;
 pub use rotor::{Piece, RotorMount, Strike, freewheel};
+pub use sheet::IceSheet;
 pub use split::Split;
 pub use swash::ControlRun;
 pub use wading::{EngineIntake, Lock};

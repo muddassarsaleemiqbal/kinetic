@@ -6,12 +6,12 @@ use kn_dust::Cloud;
 use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_stress::air_water::{
-    AirWaterKind, Anchorage, Beach, FORD, Ford, Helipad, Inclining, JetBoat, Lane, Model, Runabout, Scene, ScrewStand,
-    Seen, Tow, Tunnel, Twins, Wakes, riverbed,
+    AirWaterKind, Anchorage, Beach, FORD, Ford, Frozen, Helipad, Inclining, JetBoat, Lane, Model, Runabout, Scene,
+    ScrewStand, Seen, Tow, Tunnel, Twins, Wakes, riverbed,
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [5, 8, 5, 4, 1, 6];
+pub(crate) const STATIONS: [u8; 6] = [5, 8, 5, 4, 2, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -39,6 +39,8 @@ pub(crate) enum Rig {
     Anchorage(Box<Anchorage>),
     /// Bench 5, the ford.
     Ford(Box<Ford>),
+    /// Bench 5, the frozen lake.
+    Frozen(Box<Frozen>),
     /// Bench 6, a monster scene.
     Scene(Box<Scene>),
 }
@@ -76,7 +78,8 @@ impl Rig {
             (4, 1) => Self::Jet(Box::default()),
             (4, 2) => Self::Barges(Box::default()),
             (4, _) => Self::Anchorage(Box::default()),
-            (5, _) => Self::Ford(Box::default()),
+            (5, 0) => Self::Ford(Box::default()),
+            (5, _) => Self::Frozen(Box::default()),
             _ => Self::Scene(Box::new(kind.scene(scale))),
         }
     }
@@ -95,7 +98,7 @@ impl Rig {
             Self::Jet(rig) => rig.act(),
             Self::Barges(rig) => rig.vent(),
             Self::Anchorage(rig) => rig.act(),
-            Self::Ford(_) | Self::Scene(_) => {}
+            Self::Ford(_) | Self::Frozen(_) | Self::Scene(_) => {}
         }
     }
 
@@ -119,6 +122,7 @@ impl Rig {
             Self::Barges(rig) => rig.frame(),
             Self::Anchorage(rig) => rig.frame(),
             Self::Ford(rig) => rig.frame(),
+            Self::Frozen(rig) => rig.frame(),
             Self::Scene(_) => {}
         }
     }
@@ -134,6 +138,7 @@ impl Rig {
             Self::Jet(rig) => Some(rig.world()),
             Self::Anchorage(rig) => Some(rig.world()),
             Self::Ford(rig) => Some(rig.world()),
+            Self::Frozen(rig) => Some(rig.world()),
             Self::Scene(rig) => Some(rig.world()),
             Self::Tilt(_) | Self::Tow(_) | Self::Plane(_) | Self::Screw(_) | Self::Barges(_) => None,
         }
@@ -158,15 +163,17 @@ impl Rig {
             Self::Helipad(rig) => Seen { sweeps: rig.sweeps(), ..Seen::default() },
             Self::Jet(rig) => Seen { sweeps: rig.sweep().into_iter().collect(), ..Seen::default() },
             Self::Ford(rig) => Seen { wheels: rig.wheels(), ..Seen::default() },
+            Self::Frozen(rig) => Seen { wheels: rig.wheels(), ..Seen::default() },
             Self::Scene(rig) => rig.seen(),
             _ => Seen::default(),
         }
     }
 
-    /// The ice on its blades, as boxes: size, m, and place.
+    /// The ice on its blades or on its lake, as boxes: size, m, and place.
     pub(crate) fn ice(&self) -> Vec<(DVec3, Pose)> {
         match self {
             Self::Helipad(rig) => rig.ice(),
+            Self::Frozen(rig) => rig.ice(),
             _ => Vec::new(),
         }
     }
@@ -199,14 +206,21 @@ impl Rig {
                 // Under the road where the river is not, so that only the river shows.
                 Some(if under.level > under.bed { under.level } else { -0.05 })
             }
+            // The lake, and under the shores where it is not.
+            Self::Frozen(rig) => Some(if Frozen::ground(x) < 0.0 { rig.level() } else { -0.1 }),
             Self::Helipad(rig) => rig.sea(x, z),
             Self::Tunnel(_) | Self::Scene(_) => None,
         }
     }
 
-    /// The ground's height at `(x, z)`, m, where the lab draws it: the ford's road and riverbed.
+    /// The ground's height at `(x, z)`, m, where the lab draws it: the ford's road and riverbed, the lake's shores
+    /// and its bed.
     pub(crate) fn ground(&self, x: f64, z: f64) -> Option<f64> {
-        matches!(self, Self::Ford(_)).then(|| riverbed(DVec3::new(x, 0.0, z)).bed)
+        match self {
+            Self::Ford(_) => Some(riverbed(DVec3::new(x, 0.0, z)).bed),
+            Self::Frozen(_) => Some(Frozen::ground(x)),
+            _ => None,
+        }
     }
 
     /// Where the craft the camera goes along with is.
@@ -237,6 +251,7 @@ impl Rig {
             Self::Barges(_) => (DVec3::ZERO, 22.0),
             Self::Anchorage(_) => (DVec3::new(16.0, -2.0, 0.0), 52.0),
             Self::Ford(_) => (DVec3::new(0.5 * far, 0.0, 0.0), 46.0),
+            Self::Frozen(_) => (DVec3::new(34.0, 0.0, 0.0), 58.0),
             Self::Scene(_) => return None,
         })
     }

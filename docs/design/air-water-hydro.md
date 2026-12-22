@@ -100,6 +100,9 @@ desync floating boats from the drawn surface. Kinetic solves this with a **two-b
 
 - **Lakes & reservoirs:** Stored as indexed basin polygons (`LakeDef`: bounding box, exact water-surface elevation
   $y_{\text{lake}}$, optional wind-driven short-fetch Band 1 ripples, zero mean current).
+- **Ice on a lake (as built 2026-12-22, `decisions.md` §931 to §934):** `kn_weather_surface::LakeIce` grows and thaws it (Stefan, with the snow on
+  it and the slush under that); `kn_weather_surface::bearing` says what it bears as a plate on water, cracks, breaks and the speed at
+  which a vehicle's own wave breaks it; `kn_couple_air_water::IceSheet` puts it under wheels and breaks it into floes that float.
 - **Rivers & streams:** Represented as directed spline reaches from the world's hydrology pipeline (`PLAN.md` §7,
   §20.6), carrying per-station bank width $W(s)$, bed elevation $y_{\text{bed}}(s)$, surface elevation $y_w(s)$, and
   cross-section mean velocity from **Manning's open-channel equation** (Chow 1959; White 2011 §10.4):

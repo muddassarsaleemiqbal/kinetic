@@ -21,6 +21,7 @@ kn-net-heat.workspace = true
 kn-net-protection.workspace = true
 kn-physics.workspace = true
 kn-units.workspace = true
+kn-weather-surface.workspace = true
 serde.workspace = true
 
 [lints]

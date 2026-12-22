@@ -15,7 +15,8 @@
 //!   its surf (`Enter` drops the tide and brings it back).
 //! - **Bench 4, propulsion and damage** (`4`): a screw and the rudder in its wash (`Enter` clean, cavitating, drawing
 //!   air, in still water, stopping a ship, held still), a boat on a waterjet (`Enter` its bucket), and two barges holed alike.
-//! - **Bench 5, the ford** (`5`): a 4×4 with its stock intake and one with a snorkel, driven into a river.
+//! - **Bench 5, the ford** (`5`): a 4×4 with its stock intake and one with a snorkel, driven into a river; and (`Tab`) three over a frozen
+//!   lake: over thick ice, slowly over thin, and through it at the speed of the wave they raise under it.
 //! - **Bench 6, the monster scenes** (`6`, where the lab opens, on the aircraft): `Tab` the next (the boats, the ship,
 //!   the helicopters, the trucks, the aircraft, the coast); `[` and `]` halve and double its scale (1 to 8 times; the
 //!   ship, the trucks and the coast to 2).

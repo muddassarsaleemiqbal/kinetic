@@ -27483,3 +27483,40 @@ through at nine tenths of its speed.
 
 **Tests.** `a_slice_bears_on_a_face_that_curves_up`; `c4_a_tractor_pulls_its_plough_steadily_against_its_draft`, now 200 ± 5 mm deep;
 `draft_control_takes_the_plough_through_clay_that_stops_it_held`.
+## 931. Ice on a lake (`weather-precip.md` §2.4, `air-water-hydro.md` §2.1) (2026-12-22)
+
+Rivers and lakes never froze. `kn_weather_surface::LakeIce` is one lake's water, ice, snow and slush.
+
+- **Cooling first.** All the water cools to 4 °C, where it is heaviest; then its top metre alone goes on to freezing. A 5 m lake at 10 °C takes 7.7 days to its first ice under air at −5 °C. The metre is an estimate.
+- **Growth is Stefan's**, with the ice, the snow on it and the air's own film (20 W/(m²·K), Ashton 1989) one behind the other. While the air and the snow hold still that has an exact answer, so an hour's step and a day's give the same ice.
+- **Snow ice.** Without it a snowed-on lake grew 0.16 m in a month where engineers' tables have 0.3 to 0.4. Snow heavier than 83 kg/m² for each metre of ice sinks it, the water soaks the lowest snow, and the slush freezes sooner than the ice grows below.
+- **Check:** thirty days at −10 °C give 0.51 m bare, 29.6 mm for each root of a degree day, and 0.38 m under snow, 21.8. The U.S. Army's *Ice Engineering* (EM 1110-2-1612) has 27 for windy lakes without snow and 17 to 24 for lakes with.
+- **Left:** currents, ice that rots in the spring sun, and lakes as places on the weather's map: a scene has its own.
+
+## 932. What a sheet of ice bears (`air-water-hydro.md` §2.1) (2026-12-22)
+
+`kn_weather_surface::bearing` is a plate on water, and not a table of thicknesses.
+
+- **Kelvin's functions** give the sag and the bending round each load, so a lorry's wheels add up as they stand. They are summed by their power series, to six places of Abramowitz and Stegun's tables.
+- **It breaks at fresh ice's bending strength**, 1.76 MPa (Timco and O'Brien 1994), and cracks from half of it. Gold's (1971) rule for driving on ice, `P = 3.5 h²` in kilograms and centimetres, comes out at 0.28 to 0.47 of the strength between 0.1 and 0.8 m of ice: a rule for safe loads, with that margin.
+- **Beside a hole** it bends twice as much, a plate's free edge.
+- **A moving load** raises a wave in the water under the ice. At that wave's own speed the sheet bends 2.5 times as far, and that is why roads on ice have a speed limit. The speed is `2 (D g³ / 27 ρ)^⅛` and at most `√(g H)`: 39 km/h on 0.3 m of ice over deep water, 14 over 1.5 m. The shape of the peak is a damped oscillator's, an estimate.
+- **Left:** a load that stands for hours makes the ice creep; an edge by the shore, cracked by the water's rise and fall.
+
+## 933. Ice that breaks under a truck (`air-water-hydro.md` §2.1) (2026-12-22)
+
+`kn_couple_air_water::IceSheet` is a sheet in the world.
+
+- **Whole ice is a height and a friction**, with no body, sagging under what stands on it. It is asked each step what each wheel bends it to.
+- **It breaks for half its characteristic length round the wheel** into tiles a quarter of that length across, which float as bodies in the lake's water. The circle's size is an estimate: a loaded sheet cracks out from the load and then round it, at a fraction of that length.
+- **The tiles beside a hole are fixed bodies**, so a truck in the water has an edge to come up against, and they break in their turn when it tries to climb out.
+- **Rejected:** a body for every tile of the lake. A lake 100 m across would have ten thousand.
+
+## 934. The lab's frozen lake (`air-water.md` §8.2, bench 5) (2026-12-22)
+
+`Tab` on the air-water lab's ford bench. Three of its 4×4s go over a lake 3 m deep, each on ice that `LakeIce` has grown at −10 °C.
+
+- **Two weeks' ice**, 32 cm: the first crosses at 29 km/h.
+- **Five nights' ice**, 16 cm: the second creeps over at 7 km/h, the ice cracking under it and holding.
+- **The same ice at its wave's speed**, 20 km/h: the third starts at 11 km/h, hurries on from a third of the way and goes through, its engine draws the lake and it settles on the bottom.
+
