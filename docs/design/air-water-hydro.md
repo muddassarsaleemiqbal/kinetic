@@ -151,6 +151,8 @@ pub struct WaterSample {
     pub kind: WaterKind,                  // Dry | Puddle | River | Lake | Ocean
 }
 ```
+As built (decision §727): the tide's stream in an estuary or strait is `Inlet`'s, its basin's area times `ẏ_tide` over its mouth.
+
 As built (decision §260): `sample_water(&Water, &WaterQuery, now)`, with the region's lakes, reaches, tide, current
 and ocean frame borrowed in `Water` and the ground and the terrain's puddle filled by the caller in `WaterQuery`.
 Precedence is lake, river, sea (where the tide's mean level is above the ground), puddle, dry. Only the vertical

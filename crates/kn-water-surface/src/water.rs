@@ -3,10 +3,12 @@
 //! elevation and the terrain's puddle depth under the point; this crate never reads the terrain.
 
 mod flood;
+mod inlet;
 mod lake;
 mod river;
 mod tide;
 
+pub use inlet::Inlet;
 pub use lake::Lake;
 pub use river::{Plain, Reach, Station, manning};
 pub use tide::Tide;
@@ -47,6 +49,8 @@ pub struct Water<'a> {
     pub ocean: Option<&'a OceanFrame>,
     /// The regional current, m/s (horizontal).
     pub current: DVec3,
+    /// The mouths of its harbours and estuaries, the tide streaming through them.
+    pub inlets: &'a [Inlet],
     /// Lakes and reservoirs.
     pub lakes: &'a [Lake],
     /// River reaches.
@@ -132,7 +136,7 @@ pub fn sample_water(water: &Water<'_>, query: &WaterQuery, now: Seconds) -> Wate
             surface_y: Meters::new(surface),
             depth: Meters::new(kn_math::det::max(surface - ground, 0.0)),
             normal: water.ocean.map_or(DVec3::Y, |o| o.normal_over(x, z, still)),
-            velocity: wave.velocity + water.current,
+            velocity: wave.velocity + water.current + stream(water, (x, z), now),
             lift: wave.lift,
             density: KilogramsPerCubicMeter::new(SEA_WATER),
             kind: WaterKind::Ocean,
@@ -143,6 +147,16 @@ pub fn sample_water(water: &Water<'_>, query: &WaterQuery, now: Seconds) -> Wate
         return fresh(ground + query.puddle.value(), DVec3::ZERO, WaterKind::Puddle);
     }
     WaterSample { density: KilogramsPerCubicMeter::ZERO, ..fresh(ground, DVec3::ZERO, WaterKind::Dry) }
+}
+
+/// The tide's stream at (`x`, `z`): the strongest of the region's mouths there.
+fn stream(water: &Water<'_>, at: (f64, f64), now: Seconds) -> DVec3 {
+    if water.inlets.is_empty() {
+        return DVec3::ZERO;
+    }
+    let (level, rate) = (water.tide.level(now), water.tide.rate(now));
+    let through = water.inlets.iter().map(|inlet| inlet.stream(at, level, rate));
+    through.fold(DVec3::ZERO, |most, v| if v.length_squared() > most.length_squared() { v } else { most })
 }
 
 #[cfg(test)]

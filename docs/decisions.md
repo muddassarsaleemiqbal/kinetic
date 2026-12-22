@@ -25392,3 +25392,12 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
   extinction (1988), in place of the design's `(u − u_t)³ exp(−z/3)`, which has no constant. At eye height one sees 206 m in 15 m/s and 39 m in 20 m/s, a whiteout.
   Pomeroy's equation 6 is unreadable in the scan; it is integrated here from his equations 8 and 9.
 - `WeatherWorld::sight` gives it at a place and height, where dry snow lies loose. It has no fetch: as if the snow blew in from far away.
+
+## 727. The tide streams through a harbour's mouth (plan 1.23, `air-water-hydro.md` §1.2)
+
+- `kn_water_surface::Inlet` is a mouth, its width and depth, and the basin behind it. `sample_water` adds what must go through it for the basin to keep level with the tide:
+  its area times the tide's rate of rise (`Tide::rate`) over the mouth as deep as it stands then. A 2 km² harbour behind 100 m by 8 m runs 0.70 m/s on the mean
+  with a 2 m tide, slack at high and low water.
+- Across it the stream has a river's own spread, and it dies within a width past either end, an estimate.
+- **Left:** a mouth too narrow to keep its basin level, which needs the basin's own water level; and a harbour in a scene, once a scene reads its water through
+  `sample_water`.

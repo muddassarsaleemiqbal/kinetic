@@ -64,6 +64,12 @@ pub(super) fn law(radius: f64, roughness: f64, slope: f64) -> f64 {
     kn_math::det::pow(radius, 2.0 / 3.0) * kn_math::det::sqrt(kn_math::det::max(slope, 0.0)) / roughness
 }
 
+/// The surface speed `aside` of the middle of a channel `width` wide, of its mean: `1.25 (1 − (2y/W)⁴)`, nothing past its banks.
+pub(super) fn across(aside: f64, width: f64) -> f64 {
+    let y = 2.0 * aside / width.max(1e-9);
+    1.25 * kn_math::det::max(1.0 - y * y * y * y, 0.0)
+}
+
 impl Reach {
     /// The water surface and surface velocity at `(x, z)` if it lies in the channel, or on the land the river has
     /// flooded, between the first and last stations: the nearest segment's projection, its stations' values
@@ -105,8 +111,7 @@ impl Reach {
     /// where the river does not reach.
     fn speed_across(&self, width: f64, depth: f64, off: f64) -> Option<f64> {
         if off <= 0.5 * width {
-            let y = 2.0 * off / width;
-            return Some(1.25 * self.main_speed(width, depth) * (1.0 - y * y * y * y));
+            return Some(self.main_speed(width, depth) * across(off, width));
         }
         let plain = self.plain?;
         let deep = depth - plain.banks.value() - plain.rise * (off - 0.5 * width);

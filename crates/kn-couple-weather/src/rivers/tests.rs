@@ -55,7 +55,7 @@ fn a_storm_raises_the_river_and_floods_its_banks() {
         let ground = if over > 0.0 { 18.0 + 1.5 + 0.02 * over } else { 18.0 };
         let (tide, rivers) =
             (Tide { m2: (Meters::new(0.0), 0.0), s2: (Meters::new(0.0), 0.0) }, std::slice::from_ref(river.reach()));
-        let water = Water { sea_level: Meters::new(0.0), tide, ocean: None, current: DVec3::ZERO, lakes: &[], rivers };
+        let water = Water { sea_level: Meters::new(0.0), tide, ocean: None, current: DVec3::ZERO, lakes: &[], inlets: &[], rivers };
         let query =
             WaterQuery { pos: DVec3::new(500.0, ground, z), ground_y: Meters::new(ground), puddle: Meters::new(0.0) };
         sample_water(&water, &query, Seconds::new(0.0))

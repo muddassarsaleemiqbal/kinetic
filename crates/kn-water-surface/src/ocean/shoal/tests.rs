@@ -49,6 +49,7 @@ fn a_storm_sea_breaks_and_piles_up_on_a_beach() {
         ocean: Some(&frame),
         current: DVec3::ZERO,
         lakes: &[],
+        inlets: &[],
         rivers: &[],
     };
     let at = |ground: f64| {

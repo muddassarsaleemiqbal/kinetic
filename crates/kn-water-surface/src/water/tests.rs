@@ -1,9 +1,12 @@
 //! The water query's parts against hand values, and its precedence.
 
 use kn_math::DVec3;
-use kn_units::{Meters, Seconds};
+use kn_units::{Meters, Seconds, SquareMeters};
 
-use super::{FRESH_WATER, Lake, Reach, SEA_WATER, Station, Tide, Water, WaterKind, WaterQuery, manning, sample_water};
+use super::tide::M2_PERIOD;
+use super::{
+    FRESH_WATER, Inlet, Lake, Reach, SEA_WATER, Station, Tide, Water, WaterKind, WaterQuery, manning, sample_water,
+};
 
 /// Manning's equation for a rectangular channel 20 m wide and 2 m deep, `n` = 0.035, `S` = 0.001: `R_h` = 1.6667 m
 /// and `v = R_h^(2/3) S^(1/2) / n` = 1.270 080 m/s (hand calculation; Chow 1959 §5-6).
@@ -67,6 +70,7 @@ fn the_query_merges_water_by_precedence() {
         tide: Tide { m2: (Meters::new(1.0), 0.0), s2: (Meters::ZERO, 0.0) },
         ocean: None,
         current: DVec3::new(0.3, 0.0, 0.1),
+        inlets: &[],
         lakes: &lakes,
         rivers: &rivers,
     };
@@ -84,4 +88,36 @@ fn the_query_merges_water_by_precedence() {
     assert!(p.kind == WaterKind::Puddle && (p.depth.value() - 0.05).abs() < 1e-15);
     let d = ask(3000.0, 0.0, 3.0, 0.0);
     assert!(d.kind == WaterKind::Dry && d.depth.value() == 0.0 && d.surface_y.value() == 3.0);
+}
+
+/// A 2 km² harbour behind a mouth 100 m wide and 8 m deep, with a 2 m `M2` tide: at half tide on the flood it rises `2 × 1.4052e-4` = 2.810e-4 m/s, so 562 m³/s
+/// go in through 800 m²: 0.7026 m/s on the mean and 1.25 times that in midstream. The ebb runs out as fast, at high water it is slack, and a width past the end
+/// there is none.
+#[test]
+fn the_tide_streams_through_a_harbours_mouth() {
+    let inlet = Inlet {
+        middle: [Meters::ZERO; 2],
+        inward: [0.0, 1.0],
+        length: Meters::new(200.0),
+        width: Meters::new(100.0),
+        depth: Meters::new(8.0),
+        basin: SquareMeters::new(2e6),
+    };
+    let water = Water {
+        sea_level: Meters::ZERO,
+        tide: Tide { m2: (Meters::new(2.0), 0.0), s2: (Meters::ZERO, 0.0) },
+        ocean: None,
+        current: DVec3::ZERO,
+        inlets: &[inlet],
+        lakes: &[],
+        rivers: &[],
+    };
+    let at = |x: f64, z: f64, share: f64| {
+        let q = WaterQuery { pos: DVec3::new(x, 0.0, z), ground_y: Meters::new(-8.0), puddle: Meters::ZERO };
+        sample_water(&water, &q, Seconds::new(share * M2_PERIOD)).velocity
+    };
+    let (flood, ebb) = (at(0.0, 0.0, 0.75), at(0.0, 50.0, 0.25));
+    assert!((flood.z - 0.8783).abs() < 1e-3 && (ebb.z + 0.8783).abs() < 1e-3, "{flood:?} and {ebb:?}");
+    assert!(at(0.0, 0.0, 1.0).length() < 1e-9 && at(0.0, 200.0, 0.75).length() < 1e-12);
+    assert!((at(0.0, 150.0, 0.75).z - 0.5 * flood.z).abs() < 1e-9 && at(50.0, 0.0, 0.75).length() < 1e-12);
 }

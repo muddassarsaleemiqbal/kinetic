@@ -2,7 +2,7 @@
 //! 12.420 601 2 h) and the principal solar `S2` (12 h exactly), as harmonic constants (Doodson 1921; NOAA CO-OPS,
 //! "Harmonic constituents"). Time is the simulation's, from its epoch.
 
-use kn_units::{Meters, Seconds};
+use kn_units::{Meters, MetersPerSecond, Seconds};
 
 /// `M2`'s period, s.
 pub const M2_PERIOD: f64 = 12.420_601_2 * 3600.0;
@@ -26,5 +26,15 @@ impl Tide {
             a.value() * kn_math::det::cos(2.0 * core::f64::consts::PI * t.value() / period + phase)
         };
         Meters::new(wave(self.m2, M2_PERIOD) + wave(self.s2, S2_PERIOD))
+    }
+
+    /// How fast it is rising at `t`: strongest at half tide.
+    #[must_use]
+    pub fn rate(&self, t: Seconds) -> MetersPerSecond {
+        let wave = |(a, phase): (Meters, f64), period: f64| {
+            let turns = 2.0 * core::f64::consts::PI / period;
+            -a.value() * turns * kn_math::det::sin(turns * t.value() + phase)
+        };
+        MetersPerSecond::new(wave(self.m2, M2_PERIOD) + wave(self.s2, S2_PERIOD))
     }
 }
