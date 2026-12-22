@@ -172,6 +172,11 @@ Every main `LiftingSurface` computes its far-field trailing-vortex downwash angl
 surface (`tailplane`, rear spoiler) located within its wake corridor, giving authentic longitudinal static stability
 and pitch-down stall behaviour.
 
+**As built** (`decisions.md` §641): the wash is each wing's own horseshoe vortices read at the other wings' strips
+(`Wing::wash`), its wake carried off with the air, and the wings of one body are solved in turn in each other's wash until
+they settle. `f_geom` is what those vortices give at the tail's place: `2 C_L / (π e AR)` far behind and level with the
+wake, half that at the wing, less above or below it. A 11 m wing's tailplane 4.35 m behind it has `dε/dα` 0.35.
+
 ### 2.5 Wing ground effect
 
 When a wing operates within height $h < b$ above ground or water, image vortices reduce induced drag and increase

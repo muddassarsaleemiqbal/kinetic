@@ -23443,3 +23443,27 @@ is derailed there now, as at the end of an unfinished track.
 
 **Left out.** The rail's own dents from a slide or a flat; the blades' drag along the track (their push times the blade's
 slope, 2 kN at most); a rail rolling over on its base, which the 35 mm stands for.
+
+## 641. The wings of one body in each other's wash (air-water-aero.md §2.4; audit W14)
+
+A tailplane flew as if its wing were not there. The wing's lifting line already held what it does to the air: a horseshoe
+vortex a strip. `Wing::wash` reads the same vortices at any point, and an `AeroBody` solves its wings in turn, each in the
+wash of the others, until no circulation moves by 1e-10 of the largest (`kn-aero-surface` `wing/wash.rs`, `kn-couple-air-water`
+`body/wash.rs`). A body with one wing is solved once, bit for bit as before.
+
+- **The vortices, not the design's formula.** `2 C_L / (π e AR) · f_geom` needs a shape function fitted for one wing ahead
+  of one tail. The vortices give it for any two surfaces, a canard, a biplane, a V-tail or a spoiler over a tail, and give
+  the formula back far behind an elliptic wing. They also make two half wings mounted apart one wing (to 0.2 %), which each
+  used to lose its lift at the root as at a tip.
+- **The wake trails with the air** at the wing's own place, not along the chord as the wing's own legs do, since where a tail
+  stands against the wake is what a high angle changes. Its roll-up and sinking are left out, and so is its lag: a change
+  at the wing is felt at the tail at once and not a tail's arm later, which leaves out `C_mα̇`, a part of the pitch damping.
+- **A core on each leg,** or a tail strip lying on a wing strip's leg would meet an endless wind. Half the widest strip, a
+  chord behind the wing and on, growing from nothing at it: smaller cores leave the legs of a 12-strip wing to be felt one
+  by one, larger ones lower the far wash. The price is a far wash 5 % low. A sheet with a smooth circulation would need no
+  core and is the better form if a tail's trim ever has to be nearer than that.
+- **Results.** A light single's tail loses 35 % of its lift to the wash, between the wing's own `C_Lα / (π AR)`, 21 %, and
+  twice that; with the wing stalled it loses 10 %, which is what puts the nose down.
+
+Cost: a body with several wings takes a few rounds of small solves where it took one, more for a wing in halves. Left to the
+speed phase with the Jacobian's thirteen evaluations.

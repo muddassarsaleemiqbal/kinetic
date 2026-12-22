@@ -4,17 +4,21 @@
 //! Each step, at the body's motion `x₀ = (v, ω)` (its own axes, about its centre of mass, which is its origin), the
 //! wrench `F₀` is worked out with the shape's occlusion table and every wing's lifting line, and so is its velocity
 //! Jacobian `C = −∂F/∂x`, here by central differences of the same model (12 more evaluations; the analytic form of
-//! §6.1 is speed work). Its symmetric positive semidefinite part `P` ([`crate::Split`]) goes to the physics as the
+//! §6.1 is speed work). The wings sit in each other's wash (`wash.rs`). Its symmetric positive semidefinite part `P` ([`crate::Split`]) goes to the physics as the
 //! body's damping, which takes `−P x₁` at the end of the step implicitly; the explicit wrench applied is `F₀ + P x₀`,
 //! so over the step the body feels `F₀ − P (x₁ − x₀)`: the whole force at `x₀`, its stiff part backward Euler, and the
 //! rest of the Jacobian (the skew and negative parts that make galloping and stall flutter) explicit.
 
-use kn_aero_surface::{Flow, Occlusion, Shape, Wing, Wrench};
+use kn_aero_surface::{Flow, Occlusion, Shape, Wing, WingLoads, Wrench};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDamping, BodyId, World};
 use kn_units::{KilogramsPerCubicMeter, MetersPerSecond, PascalSeconds};
 
 use crate::Split;
+
+mod wash;
+
+use wash::Wash;
 
 /// The velocity step of the central differences, as a fraction of the air's speed (at least 1 mm/s).
 const PROBE: f64 = 1e-4;
@@ -199,7 +203,10 @@ impl AeroBody {
         let flow = Flow { air, spin, density: medium.density, viscosity: medium.viscosity };
         let skin = |at: DVec3| moving.skin.iter().find(|(p, _)| *p == at).map_or(DVec3::ZERO, |&(_, v)| v);
         let mut total = self.shape.loads_in(&flow, Some(&self.occlusion), &skin);
-        for (k, m) in wings.iter_mut().enumerate() {
+        // Each wing in the others' wash (`wash.rs`), as they were last solved, until all have settled.
+        let wash = Wash::new(wings, air, spin);
+        let mut loads = vec![WingLoads::default(); wings.len()];
+        wash.settle(wings, |m, k, washed| {
             let back = m.turn.inverse();
             let extra = moving.extra.get(k).map_or(&[][..], Vec::as_slice);
             let local: Vec<DVec3> = m
@@ -209,11 +216,15 @@ impl AeroBody {
                 .map(|(i, p)| {
                     let at = m.origin + m.turn * p;
                     let jet: DVec3 = moving.jets.iter().map(|j| j.at(at)).sum();
-                    let more = extra.get(i).copied().unwrap_or(DVec3::ZERO);
+                    let more = [extra, washed].iter().filter_map(|v| v.get(i)).copied().sum::<DVec3>();
                     back * (air + jet + more - spin.cross(at))
                 })
                 .collect();
-            let loads = m.wing.solve(&local, medium.density, medium.sound);
+            if let Some(l) = loads.get_mut(k) {
+                *l = m.wing.solve(&local, medium.density, medium.sound);
+            }
+        });
+        for (m, loads) in wings.iter().zip(&loads) {
             let force = m.turn * loads.force;
             total.force += force;
             total.moment += m.turn * loads.moment + m.origin.cross(force);

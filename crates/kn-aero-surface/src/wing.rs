@@ -23,6 +23,7 @@
 mod dense;
 mod ground;
 mod vortex;
+mod wash;
 
 pub use ground::wieselsberger;
 
