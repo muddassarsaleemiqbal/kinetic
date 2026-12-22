@@ -5,9 +5,8 @@
 
 use kn_terrain_soil::SoilKind;
 
-use crate::coord::{CellPos, UNITS_PER_CELL};
+use crate::coord::{CellPos, UNIT, UNITS_PER_CELL};
 use crate::press::f64_of;
-use crate::relax::loose_units;
 use crate::world::World;
 
 /// How far soil rolls from the rut's edge at most, cells: 3.2 m, the foot of a heap over 2 m high.
@@ -19,7 +18,8 @@ impl World {
     /// heap at the angle of repose, and is left on the first cell where it does not. With no direction it stays on
     /// `edge`. Every tick is left somewhere.
     pub fn heap(&mut self, edge: CellPos, out: [i64; 2], ticks: [u64; 8]) {
-        let Some(repose) = most(ticks).map(|kind| kind.params().repose.value()) else { return };
+        let Some(kind) = most(ticks) else { return };
+        let repose = self.lies(edge, kind, self.loose_deep(edge)).value();
         let steps = out[0].abs().max(out[1].abs());
         let at = |n: i32| match steps {
             0 => edge,
@@ -45,7 +45,7 @@ impl World {
 
     /// The surface at `cell`, solid and loose, in 40 µm units.
     fn top(&self, cell: CellPos) -> f64 {
-        f64_of(self.solid_units(cell)) + loose_units(self.loose_ticks(cell))
+        f64_of(self.solid_units(cell)) + self.loose_deep(cell).value() / UNIT.value()
     }
 }
 

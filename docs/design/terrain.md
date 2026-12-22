@@ -411,7 +411,8 @@ air temperature `T_air` (K), solar/evaporation flux `E` (m/s), and local water-t
        between 25% and 40% MC clay and 15% and 22% MC loam); effective `φ` drops toward undrained `4°–8°`; `c` peaks
        near `S_r ≈ 0.35` (matric suction) and falls to 15–30% at `S_r = 1.0`; soil–steel adhesion `c_a` peaks near
        `S_r ≈ 0.75` (sticky mud clumping on buckets/tyres) and drops near `S_r = 1.0` (lubricated slurry); loose angle
-       of repose drops linearly from `θ_dry` to `8°–12°` above `S_r = 0.80`.
+       of repose drops linearly from `θ_dry` to `8°–12°` above `S_r = 0.80`, for the topsoil's depth of a heap by the
+       weather's water and for its core by the ground's own (`docs/decisions.md` §728).
      - **Granular soils (`Sand`, `Gravel`):** Damp sand (`S_r ≈ 0.15–0.45`) gains modest apparent cohesion
        `c_app ≈ 1–3 kPa` from capillary suction (so damp sand castles stand steeper!), then drops back to `c = 0` when
        dry or fully submerged (`S_r = 1.0`, effective unit weight drops to buoyant `γ' = γ_sat − γ_w`!).

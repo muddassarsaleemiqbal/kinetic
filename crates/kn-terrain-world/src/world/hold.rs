@@ -1,12 +1,13 @@
 //! What the bank holds together with down a face, by the water and the frost in it (`terrain.md` §3.6, §4.3): the weather's in the topsoil, the
 //! macro ground's own moisture under it.
 
-use kn_terrain_soil::{Condition, SoilKind, TOPSOIL};
+use kn_terrain_soil::{Condition, SoilKind, TOPSOIL, repose};
 use kn_units::{Meters, Pascals, Radians};
 
 use super::World;
-use crate::coord::{CellPos, PatchKey};
+use crate::coord::{BlockKey, CellPos, PatchKey, UNIT};
 use crate::patch::Depths;
+use crate::relax::loose_units;
 
 /// How many steps of its moisture byte a cell's soil changes by before its faces are looked at again: 3 % of its pores, under 7 % of a
 /// clay's cohesion.
@@ -37,6 +38,22 @@ impl World {
         (Pascals::new(cohesion / deep), Radians::new(libm::atan(slope / deep)))
     }
 
+    /// How deep the loose soil lies on `cell`.
+    #[must_use]
+    pub fn loose_deep(&self, cell: CellPos) -> Meters {
+        Meters::new(loose_units(self.loose_ticks(cell)) * UNIT.value())
+    }
+
+    /// The angle that `deep` of loose soil, mostly of `kind`, lies at on `cell`: what the weather has wetted lies as flat as its water has it
+    /// ([`repose`]), the core under it at the ground's own moisture (`terrain.md` §3.6).
+    #[must_use]
+    pub fn lies(&self, cell: CellPos, kind: SoilKind, deep: Meters) -> Radians {
+        let part = |byte: u8| libm::tan(repose(kind, f64::from(byte) / 255.0).value());
+        let (skin, core) = (part(self.moisture(cell)), part(self.ground.base_moisture(cell)));
+        let wetted = if deep > TOPSOIL { TOPSOIL.value() / deep.value() } else { 1.0 };
+        Radians::new(libm::atan(core + (skin - core) * wetted))
+    }
+
     /// Whether neither water nor frost has changed what `kind` holds together with at `cell` from what it does in its own state.
     #[must_use]
     pub fn plain(&self, cell: CellPos, kind: SoilKind) -> bool {
@@ -49,7 +66,8 @@ impl World {
         state.frozen.value() <= 0.0 && same(state) && same(deep)
     }
 
-    /// Sets the moisture byte and the frost of `cell`, and has its patch's faces looked at where that has changed what they hold by.
+    /// Sets the moisture byte and the frost of `cell`, and has its patch's faces and its loose soil looked at where that has changed what
+    /// they hold by.
     pub fn set_ground(&mut self, cell: CellPos, moisture: u8, depths: Depths) {
         let key = PatchKey::of(cell);
         let Some(patch) = self.patches.get_mut(key) else { return };
@@ -59,6 +77,9 @@ impl World {
         let centimetres = |d: Depths| (d.frozen / 10_000_000, d.thawed / 10_000_000);
         if wetter || centimetres(was.1) != centimetres(depths) {
             self.unsettle(key);
+        }
+        if wetter {
+            self.wake(BlockKey::of(cell));
         }
     }
 }

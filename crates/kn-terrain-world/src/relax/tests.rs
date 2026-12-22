@@ -97,3 +97,42 @@ fn five_kinds_in_one_block_widen_it_and_keep_every_tick() {
         assert_eq!(w.total().ticks(k), 400_000_000);
     }
 }
+
+/// 0.8 m³ of silt lies at 30° dry and at 10° saturated (`terrain.md` §3.6: 8° to 12°). A cone's radius is `(3 V / (π tan θ))^⅓`: 1.10 m and
+/// 0.63 m high dry, 1.63 m and 0.29 m high wet, all of it topsoil. A heap over 0.3 m deep keeps a dry core under its wet skin: half and half
+/// at 0.6 m, `atan((tan 30° + tan 10°) / 2)` = 20.65°.
+#[test]
+fn a_dry_heap_slumps_to_a_slurrys_angle_once_it_is_soaked() {
+    let mut w = dump(SoilKind::Silt, 0.8);
+    let _ = settle(&mut w, 5000);
+    let (total, dry) = (w.total(), steepest(&w));
+    assert!(dry >= libm::tan(SoilKind::Silt.params().repose.value()), "{dry}");
+    assert_eq!(w.active_count(), 0);
+    for z in -40..44 {
+        for x in -40..44 {
+            w.set_ground(CellPos::new(x, z), 255, crate::patch::Depths::default());
+        }
+    }
+    let core = w.lies(CellPos::new(0, 0), SoilKind::Silt, kn_units::Meters::new(0.6)).value().to_degrees();
+    assert!((core - 20.65).abs() < 0.01, "{core}");
+    assert!(w.active_count() > 0, "the wet wakes it");
+    let _ = settle(&mut w, 20_000);
+    let wet = libm::atan(steepest(&w)).to_degrees();
+    assert!((9.0..=12.5).contains(&wet), "{wet}");
+    assert_eq!(w.total(), total);
+}
+
+/// The steepest link from any cell with loose soil, as a tangent.
+fn steepest(w: &World) -> f64 {
+    let mut most = 0.0f64;
+    for c in (-40..44).flat_map(|z| (-40..44).map(move |x| CellPos::new(x, z))) {
+        if w.loose_ticks(c).iter().any(|&n| n > 0) {
+            for d in &DIRS {
+                let run =
+                    f64::from(i32::try_from(UNITS_PER_CELL).unwrap()) * if d.diagonal { 2f64.sqrt() } else { 1.0 };
+                most = most.max((surface(w, c) - surface(w, c.step(*d))) / run);
+            }
+        }
+    }
+    most
+}

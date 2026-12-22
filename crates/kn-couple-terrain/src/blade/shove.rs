@@ -13,7 +13,7 @@
 //! The blade's resistance is one row capped at `kn_terrain_tool::blade`'s draft: Reece's cut at the edge, with the
 //! loose soil over its wedge as surcharge, plus Coulomb's sliding friction of the pile on its base, `m g tan φ + c A`,
 //! from the loose soil within reach of the face. Its reach is two mouldboard heights: a pile against the face no
-//! steeper than 26.6° stands within it, and loose soil's repose is steeper than that (§3.5). The pile's friction is its
+//! steeper than 26.6° stands within it, and loose soil's repose is steeper than that (§3.5), but for a slurry's. The pile's friction is its
 //! repose angle, the angle at which loose soil slides on itself, and its cohesion none.
 
 use kn_math::DVec3;
@@ -341,9 +341,10 @@ fn pile(ground: &Ground, [a, b]: [DVec3; 2], reach: f64, _g: f64) -> Pile {
                 continue;
             }
             cells += 1;
+            let deep = ground.loose_deep(cell);
             for (kind, n) in SoilKind::ALL.into_iter().zip(ground.loose_ticks(cell)) {
                 ticks += u64::from(n);
-                tan_sum += f64::from(n) * libm::tan(kind.params().repose.value());
+                tan_sum += f64::from(n) * libm::tan(ground.lies(cell, kind, deep).value());
             }
         }
     }

@@ -1,8 +1,9 @@
 //! A block's plan: how many ticks of which kinds leave each cell, and to which neighbour. Read only.
 
 use kn_terrain_soil::{Ledger, SoilKind};
+use kn_units::Meters;
 
-use crate::coord::{BLOCK_CELLS, BlockKey, DIRS, UNITS_PER_CELL};
+use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, DIRS, UNIT, UNITS_PER_CELL};
 use crate::loose::BLOCK_AREA;
 use crate::relax::share::{apportion, floor_u64, real};
 use crate::relax::window::{Window, loose_units};
@@ -45,14 +46,18 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
         return plan;
     };
     let window = Window::around(world, key);
+    let corner = key.origin();
     let diagonal = real(u64::try_from(UNITS_PER_CELL).unwrap_or(0)) * libm::sqrt(2.0);
     let axial = real(u64::try_from(UNITS_PER_CELL).unwrap_or(0));
     for (i, moving) in plan.moving.iter_mut().enumerate() {
         let ticks = block.cell(i);
-        let Some(repose) = dominant(ticks).map(|k| k.params().repose.value()) else {
+        let Some(kind) = dominant(ticks) else {
             continue;
         };
         let (lx, lz) = (local(i % 16), local(i / 16));
+        let loose = loose_units(ticks);
+        let cell = CellPos::new(corner.x + lx, corner.z + lz);
+        let repose = world.lies(cell, kind, Meters::new(loose * UNIT.value())).value();
         let h = window.height(lx, lz);
         let (stop, start) = (libm::tan(repose), libm::tan(repose + START_MARGIN));
         let mut excess = [0.0f64; 8];
@@ -68,7 +73,6 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
             continue;
         }
         let total: u64 = ticks.iter().map(|&n| u64::from(n)).sum();
-        let loose = loose_units(ticks);
         // Half the largest excess leaves, split among the downhill links by their excess (`terrain.md` §4.3).
         let out = (most / 2.0).min(loose);
         let leave = if out >= loose { total } else { floor_u64(real(total) * out / loose).unwrap_or(0).min(total) };

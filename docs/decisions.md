@@ -25401,3 +25401,18 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
 - Across it the stream has a river's own spread, and it dies within a width past either end, an estimate.
 - **Left:** a mouth too narrow to keep its basin level, which needs the basin's own water level; and a harbour in a scene, once a scene reads its water through
   `sample_water`.
+
+## 728. A loose heap lies as flat as the water in it has it (`terrain.md` §3.6, §3.8, §4.3)
+
+Relaxation read each kind's dry angle of repose, whatever the ground's water, so a spoil heap of clay stood at its own angle through a cloudburst and soil dug out of a
+saturated bank piled up as if it were dry. Only the bucket's mouth read the wet angle (§3.6: a cohesive soil's falls to 8° to 12° above a saturation of 0.80).
+
+- **`World::lies(cell, kind, depth)`** is the angle: `kn_terrain_soil::repose` at the weather's moisture for the topsoil's 0.3 m and at the ground's own moisture for the core under it,
+  meaned on the tangent by depth, the split §724 has for a face. So rain runs a thin spread out flat at once, takes a tall heap's toe first and leaves its core standing, and
+  soil out of a saturated bank lies as a slurry all through. Dry ground reads what it did, bit for bit.
+- **Who reads it:** relaxation, a rut's berm (`World::heap`) and the pile ahead of a dozer's blade, whose friction is that angle.
+- **What wakes it:** `World::set_ground`, at the same steps of water (3 % of its pores) that have a face looked at again.
+
+**Checks.** 0.8 m³ of silt settles at 30° dry, wakes as its ground soaks and settles again at 9° to 12.5° with every tick kept; at 0.6 m deep its angle is 20.65° by hand.
+
+**Left.** Loose sand's damp strength (it still lies at its own angle), and frost holding a loose heap as it froze.
