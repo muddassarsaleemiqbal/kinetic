@@ -212,3 +212,49 @@ fn dt_07_the_rotor_coasts_freely_when_the_pto_brakes() {
     eprintln!("stub stopped after {stopped:?} s; rotor {:.3} of its start", b.rig.rate(b.rotor) / w0);
     assert!(stopped.is_some_and(|t| t < 1.0), "the brake stops the stub");
 }
+
+/// A stub geared to a 540 rpm gear on its engine or to its wheels, three turns of the stub a metre (the rear wheels' shaft
+/// of 0.8 m radius: `3 · 2π · 0.8` = 15.08 stub turns a wheel turn). On the wheels it turns three times a metre at 1 and
+/// at 2 m/s, and backwards in reverse. Moved to the engine's gear while it turns, its dogs grind, dragging its 40 kg·m²
+/// implement round from its 18.8 rad/s backwards at 60 N·m, `(56.5 + 18.8 − 5) · 40 / 60` = 46.9 s until they drop in; and
+/// off its engine's shaft it stops when that does.
+#[test]
+fn a_stub_geared_to_the_wheels_turns_by_the_metre_and_grinds_into_a_gear_turning_unlike_it() {
+    use core::f64::consts::TAU;
+    use kn_drivetrain::pto::GearedPto;
+    let mut rig = Rig::new();
+    let (engine, wheels, stub) = (rig.shaft(3.0, RATED), rig.shaft(500.0, 0.0), rig.shaft(40.0, 0.0));
+    let radius = 0.8;
+    let turns = 1.0 / (3.0 * TAU * radius);
+    let pto = GearedPto::new(&mut rig.line, stub, &[(engine, RATIO), (wheels, turns)], NewtonMeters::new(60.0));
+    let pto = rig.line.add(pto);
+    rig.line.apply(engine, 1e5 * RATED, 1e5);
+    rig.line.get_mut(pto).unwrap().select(Some(1));
+    for speed in [1.0, 2.0, -1.0] {
+        rig.line.apply(wheels, 1e6 * speed / radius, 1e6);
+        for _ in 0..240 {
+            rig.step();
+        }
+        let per_metre = rig.rate(stub) / TAU / speed;
+        assert_eq!(rig.line.get(pto).unwrap().engaged(), Some(1));
+        assert!((per_metre - 3.0).abs() < 1e-3, "{per_metre} turns a metre at {speed} m/s");
+    }
+    let from = rig.rate(stub);
+    rig.line.get_mut(pto).unwrap().select(Some(0));
+    let mut steps = 0_u32;
+    while rig.line.get(pto).unwrap().engaged().is_none() {
+        rig.step();
+        steps += 1;
+    }
+    let took = f64::from(steps) * rig.h();
+    let want = (RATED / RATIO - from - 5.0) * 40.0 / 60.0;
+    eprintln!("in after {took:.2} s of grinding (by hand {want:.2}), {:.0} rad", rig.line.get(pto).unwrap().ground());
+    assert!((took / want - 1.0).abs() < 0.01);
+    rig.step();
+    assert!((rig.rate(stub) - RATED / RATIO).abs() < 0.02, "{} rad/s", rig.rate(stub));
+    rig.line.apply(engine, 0.0, 1e5);
+    for _ in 0..240 {
+        rig.step();
+    }
+    assert!(rig.rate(stub).abs() < 0.01, "off a shaft that stands it turns at {}", rig.rate(stub));
+}

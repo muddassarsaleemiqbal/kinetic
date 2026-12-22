@@ -128,8 +128,8 @@ impl Port {
     }
 }
 
-/// Adds a drive line to the joint's sum.
-fn add(lines: &mut Vec<Line>, line: Line) {
+/// Adds a drive line to its joint's in `lines`, or as that joint's first.
+pub fn add(lines: &mut Vec<Line>, line: Line) {
     match lines.iter_mut().find(|l| l.joint == line.joint) {
         Some(l) => {
             l.effort += line.effort;

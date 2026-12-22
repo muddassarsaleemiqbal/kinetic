@@ -23,13 +23,15 @@ pub struct HookeJoint {
     phase: f64,
     rest: Option<f64>,
     torque: f64,
+    /// Whether it drives: a joint broken, or pulled off its splines, turns nothing.
+    parted: bool,
 }
 
 impl HookeJoint {
     /// A joint at articulation `angle`, the input's yoke at `θ₁ = 0` where the shafts stand at the first step.
     pub fn new(line: &mut Driveline, input: Shaft, output: Shaft, angle: Radians) -> Self {
         let row = line.row((output, 1.0), Some((input, -1.0)), RowKind::friction(RIGID));
-        Self { input, output, row, angle: angle.value(), phase: 0.0, rest: None, torque: 0.0 }
+        Self { input, output, row, angle: angle.value(), phase: 0.0, rest: None, torque: 0.0, parted: false }
     }
 
     /// The same joint with its input yoke `phase` ahead of where it stands at the first step (a second joint on a
@@ -38,6 +40,20 @@ impl HookeJoint {
     pub const fn phased(mut self, phase: Radians) -> Self {
         self.phase = phase.value();
         self
+    }
+
+    /// Moves its input yoke's `phase`: the plane it is bent in, turning about its shaft as what it joins turns.
+    pub fn set_phase(&mut self, phase: Radians) {
+        self.phase = phase.value();
+    }
+
+    /// Parts it, so that neither shaft turns the other (a yoke broken, splines pulled apart), or joins it again as its
+    /// shafts then stand.
+    pub fn part(&mut self, parted: bool) {
+        if parted != self.parted {
+            self.parted = parted;
+            self.rest = None;
+        }
     }
 
     /// Sets the articulation (from the suspension's pose).
@@ -70,6 +86,10 @@ impl HookeJoint {
 
 impl Part for HookeJoint {
     fn prepare(&mut self, motion: &Motion<'_>, plan: &mut Plan<'_>) {
+        if self.parted {
+            plan.set(self.row, RowKind::friction(0.0));
+            return;
+        }
         let (t1, t2) = (motion.angle(self.input), motion.angle(self.output));
         let lag = self.lag(t1);
         let rest = *self.rest.get_or_insert(t2 - t1 - lag);

@@ -23,12 +23,14 @@ kn-physics.workspace = true
 kn-storage.workspace = true
 kn-units.workspace = true
 kn-wear.workspace = true
+libm.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
 # MECH-07's winch: its oil network and the ports that couple it to the world (`docs/decisions.md` §247).
 kn-couple.workspace = true
 libm.workspace = true
+kn-net-dc.workspace = true
 
 [lints]
 workspace = true

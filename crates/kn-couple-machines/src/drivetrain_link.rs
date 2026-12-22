@@ -24,7 +24,13 @@ pub struct DrivelineLink {
     couplings: Vec<CouplingId>,
     angle: Vec<f64>,
     rate: Vec<f64>,
+    /// Each row's force, rate and position and each coupling's force as last seen solved ([`Self::observe`]).
+    #[serde(skip)]
+    solved: (Vec<Solved>, Vec<f64>),
 }
+
+/// A row's force, rate and position, solved.
+type Solved = (f64, f64, Option<f64>);
 
 impl DrivelineLink {
     /// Links `line` to `world`, its shafts to `joints` (one hinge a shaft, by shaft index), adding its rows and
@@ -66,9 +72,40 @@ impl DrivelineLink {
     }
 
     /// Before the world's step: the parts set their rows and torques from the hinges' motion, and the world gets them.
+    /// [`Self::sense`], [`Self::solve`] and [`Self::set_rows`] in turn, and each shaft's drive set.
     pub fn before(&mut self, world: &mut World, line: &mut Driveline) {
-        self.read(world);
-        line.prepare(&self.angle, &self.rate, world.settings().step.value());
+        self.sense(world);
+        self.solve(line, world.settings().step.value());
+        self.set_rows(world, line);
+        for (joint, effort, damping) in self.lines(line) {
+            let drive =
+                Drive::Torque { torque: NewtonMeters::new(effort), damping: NewtonMeterSecondsPerRadian::new(damping) };
+            world.set_joint_drive(joint, drive);
+        }
+    }
+
+    /// Reads every shaft's angle and rate.
+    pub fn sense(&mut self, world: &World) {
+        self.angle.clear();
+        self.rate.clear();
+        for &j in &self.joints {
+            let (a, r) = match world.joint_motion(j) {
+                Some(JointMotion::Turning { angle, rate }) => (angle.value(), rate.value()),
+                Some(JointMotion::Sliding { travel, rate }) => (travel.value(), rate.value()),
+                None => (0.0, 0.0),
+            };
+            self.angle.push(a);
+            self.rate.push(r);
+        }
+    }
+
+    /// The parts set their rows and torques for a step of `step` seconds from the motion last read.
+    pub fn solve(&self, line: &mut Driveline, step: f64) {
+        line.prepare(&self.angle, &self.rate, step);
+    }
+
+    /// The rows the parts changed, set in the world.
+    pub fn set_rows(&self, world: &mut World, line: &mut Driveline) {
         for (row, id) in line.rows().iter().zip(&self.rows) {
             if row.moved
                 && let Ok(first) = self.side(row.first)
@@ -84,45 +121,48 @@ impl DrivelineLink {
             }
         }
         line.taken();
-        for (d, j) in line.drives().iter().zip(&self.joints) {
-            let drive = Drive::Torque {
-                torque: NewtonMeters::new(d.effort),
-                damping: NewtonMeterSecondsPerRadian::new(d.damping),
-            };
-            world.set_joint_drive(*j, drive);
-        }
     }
 
-    /// After the world's step: the parts read what was solved.
+    /// Each shaft's hinge with the torque its parts and what was applied to it give it at rest, N·m, and that torque's
+    /// fall with its rate, N·m·s/rad: for a coupling that puts other drives on the same hinges (an oil pump's on an
+    /// engine's crank) and sets them all together.
+    pub fn lines<'a>(&'a self, line: &'a Driveline) -> impl Iterator<Item = (JointId, f64, f64)> + 'a {
+        line.drives().iter().zip(&self.joints).map(|(d, &j)| (j, d.effort, d.damping))
+    }
+
+    /// After the world's step: the parts read what was solved ([`Self::observe`], [`Self::settle`]).
     pub fn after(&mut self, world: &World, line: &mut Driveline) {
-        self.read(world);
-        let step = world.settings().step.value();
-        let rows = &self.rows;
-        let couplings = &self.couplings;
-        let joints = &self.joints;
-        let row = |i: usize| {
-            rows.get(i).map_or((0.0, 0.0, None), |&id| {
-                let force = world.external_row_force(id).unwrap_or(0.0);
-                let rate = world.external_row_rate(id).unwrap_or(0.0);
-                (force, rate, world.external_row_position(id))
-            })
+        self.observe(world, line);
+        self.settle(line, world.settings().step.value());
+    }
+
+    /// Reads the shafts' motion and what the world solved for the driveline's rows and couplings, telling the parts
+    /// nothing yet: a step that may be taken again reads each try and settles on the last.
+    pub fn observe(&mut self, world: &World, line: &Driveline) {
+        self.sense(world);
+        let row = |&id: &ExternalRowId| {
+            let force = world.external_row_force(id).unwrap_or(0.0);
+            let rate = world.external_row_rate(id).unwrap_or(0.0);
+            (force, rate, world.external_row_position(id))
         };
-        let forces: Vec<f64> = line
-            .couplings()
-            .iter()
-            .zip(couplings)
-            .map(|(c, &id)| {
-                let Some(&(shaft, ratio)) = c.terms.first() else { return 0.0 };
-                match joints.get(shaft.index()).and_then(|&j| world.coupling_effort(id, j)) {
-                    Some(Effort::Torque(t)) if ratio != 0.0 => t.value() / ratio,
-                    Some(Effort::Force(f)) if ratio != 0.0 => f.value() / ratio,
-                    _ => 0.0,
-                }
-            })
-            .collect();
-        let coupling = |i: usize| forces.get(i).copied().unwrap_or(0.0);
-        let (angle, rate) = (self.angle.clone(), self.rate.clone());
-        line.settle(&angle, &rate, step, row, coupling);
+        let force = |(c, &id): (&kn_drivetrain::Coupling, &CouplingId)| {
+            let Some(&(shaft, ratio)) = c.terms.first() else { return 0.0 };
+            match self.joints.get(shaft.index()).and_then(|&j| world.coupling_effort(id, j)) {
+                Some(Effort::Torque(t)) if ratio != 0.0 => t.value() / ratio,
+                Some(Effort::Force(f)) if ratio != 0.0 => f.value() / ratio,
+                _ => 0.0,
+            }
+        };
+        let rows = self.rows.iter().map(row).collect();
+        let forces = line.couplings().iter().zip(&self.couplings).map(force).collect();
+        self.solved = (rows, forces);
+    }
+
+    /// The parts settle on what was last observed, over a step of `step` seconds.
+    pub fn settle(&self, line: &mut Driveline, step: f64) {
+        let (rows, forces) = &self.solved;
+        let row = |i: usize| rows.get(i).copied().unwrap_or((0.0, 0.0, None));
+        line.settle(&self.angle, &self.rate, step, row, |i| forces.get(i).copied().unwrap_or(0.0));
     }
 
     /// One step of the world with the driveline on it.
@@ -148,21 +188,6 @@ impl DrivelineLink {
     #[must_use]
     pub fn row_of(&self, row: kn_drivetrain::RowId) -> Option<ExternalRowId> {
         self.rows.get(row.index()).copied()
-    }
-
-    /// Reads every shaft's angle and rate.
-    fn read(&mut self, world: &World) {
-        self.angle.clear();
-        self.rate.clear();
-        for &j in &self.joints {
-            let (a, r) = match world.joint_motion(j) {
-                Some(JointMotion::Turning { angle, rate }) => (angle.value(), rate.value()),
-                Some(JointMotion::Sliding { travel, rate }) => (travel.value(), rate.value()),
-                None => (0.0, 0.0),
-            };
-            self.angle.push(a);
-            self.rate.push(r);
-        }
     }
 
     /// A shaft's hinge.

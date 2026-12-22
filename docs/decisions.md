@@ -23032,3 +23032,46 @@ with half as much again as Skarstrom's rule asks leaves 0.3 % of the water, at h
 with its parking line burst its springs bring it from 5 m/s to rest by themselves and would hold it on a 20 % grade.
 
 **Left.** The compressor turns at one speed, not its engine's. The brakes' heat and fade, and a trailer's coupling. No dryer is on the haulers.
+
+## 619. A closed oil loop drives a machine, and a tractor's split has its leg in oil (`kn-net-fluid` `swash.rs`, `hydrostat.rs`, `kn-stress` `machines/hydro.rs`; audit M10, `machines-drivetrain.md` §4.5) (2026-12-22)
+
+The design promised a hydrostatic transmission and a power split's hydraulic leg made of `kn-net-fluid`'s own pump and motor. The
+split's leg was a ratio at a set efficiency (§207), and no loader, roller or dozer could be driven by oil.
+
+- **One element is pump and motor** (`SwashUnit`): an over-centre unit moves `s D ω` less its leak and turns its shaft with `s D Δp`,
+  whichever way the power goes. `Pump` and `HydraulicMotor` stay as they are for fixed machines.
+- **Its friction is on its full displacement**, not on what its stroke leaves: `C_f D |Δp|` and `C_v μ D ω` (Wilson's model, as
+  McCandlish and Dorey 1984 give it). A loss taken as a share of the power, as the fixed units take it (§110), would make a pump at a
+  tenth stroke as good as one at full, and then a split's leg would cost nothing where it matters. Two thirds of the rated loss are
+  dry and one third sheared: this crate's choice, since data sheets give the sum.
+- **The loop is built whole** (`Hydrostat`): pump, motor, charge pump on the pump's shaft, its relief, two checks, two line reliefs to
+  the charge gallery, half of each unit's leak to its case, and a bypass for a tow. Without the charge circuit the low line empties into
+  the cases and cavitates; without the case leak nothing would need it.
+- **A driveline is a domain of the step driver's** (`kn-stress` `machines/stand.rs`, `Stand::step_with`): an engine's crank carries a
+  driveline's rows and an oil pump's drive line at once, and a step taken again for the oil's sake (§138) must not settle the
+  driveline twice. So `DrivelineLink::before` and `after` are made of `sense`, `solve`, `set_rows`, `lines`, `observe` and `settle`, and
+  the parts settle once, on the last try.
+- **The control cuts stroke, not fuel**, when the engine lugs under 95 % of its set speed, and the same when the machine drives the
+  engine over 110 %. Without the second a 6 t loader at full lever on a 30 % slope spun its engine to 3,160 rpm in 8 s.
+
+Found: a 6 t loader climbs 30 % at 4 km/h with 163 bar across its lines, as by hand; creeps down it at 0.38 km/h with its lever centred;
+stands against a bank with its reliefs blowing 138 L/min and its engine at 2,060 rpm. The split keeps 85.5 % at 65 kW with its leg
+centred and 74 % with half the power through the oil; the design's 90 to 93 % and 82 to 86 % are a larger engine's with units sized to it.
+
+Left: the loop's oil has no temperature of its own (its heat is read, `Hydrostat::heat`), and no loop-flushing valve. The dozer of C2 is
+still driven by set sprocket motors.
+
+## 620. A tractor's drive shaft is a strut, a spline and two bent joints (`kn-couple-machines` `pto_shaft.rs`, `kn-drivetrain` `pto/geared.rs`; audit M11, `machines-drivetrain.md` §5.3) (2026-12-22)
+
+- **Three shafts and two rows, not two tubes as bodies.** The design allows either; tubes of 10 kg between two crosses would add a loop of
+  four small bodies spinning at 1,000 rpm to every hitch, for a motion their geometry gives exactly. The joints' angles, and the angle
+  between the planes they are bent in, are read off the two bodies each step (`HookeJoint::{set_angle, set_phase}`), and the output follows
+  a vector model of the crosses' pins to 2 µrad, bent in one plane or not.
+- **Bottomed out it is a one-sided row between the bodies**; its force is what goes through both gearboxes' bearings.
+- **Under torque its splines hold with `2 μ T / d`**, a friction row along it whose cap follows the last step's torque.
+- **Parted, broken or whole** is its state: parted it can be put back on where it reaches, twisted off or bent past where its yokes meet
+  it cannot.
+- **A collar gears a stub to any shaft** (`GearedPto`): a truck's countershaft, a tractor's 540 or 1,000 rpm gear, or its wheels, which
+  makes a ground-speed PTO. Its dogs go in only under 5 rad/s apart (this crate's choice), and grind until then.
+
+Left: the wear of a joint run past 25°, the shaft's weight, and the bare shaft as a hazard to a person (its guard).

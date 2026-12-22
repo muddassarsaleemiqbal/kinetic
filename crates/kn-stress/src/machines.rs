@@ -29,6 +29,7 @@ pub mod crank;
 pub mod digger;
 pub mod farm;
 pub mod field;
+pub mod hydro;
 pub mod hydrostat;
 pub mod mounted;
 pub mod powertrain;

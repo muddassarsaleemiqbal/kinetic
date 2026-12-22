@@ -12,6 +12,7 @@
 //! - [`cooling`]: an engine's cooling as a placed circuit, from its walls to the air, and what overheating does.
 //! - [`fuel`]: an engine's fuel system as a placed circuit, from the tank's pick-up to the rail.
 //! - [`service`]: its air filter and its oil wearing out, and the harm that does its rings.
+//! - [`PtoShaft`]: a tractor's drive shaft to its implement, bent, telescoped and pulled apart by the hitch between them.
 //! - [`lube`]: an engine's lubrication as a placed oil circuit, its gallery's pressure what the bearings run on.
 //!
 //! It depends on `kn-drivetrain`, `kn-engine`, `kn-storage`, `kn-electric-machine`, `kn-net-ac`, `kn-net-dc`,
@@ -30,6 +31,7 @@ pub mod grid;
 mod heat;
 pub mod intake;
 pub mod lube;
+mod pto_shaft;
 pub mod service;
 
 pub use block::EngineBlock;
@@ -43,6 +45,7 @@ pub use grid::{GeneratorLink, PackLink, PackReading, Terminal};
 pub use heat::{Heats, MotorHeat};
 pub use intake::{IntakeAir, IntakeMouth, intake_air};
 pub use lube::{LubeSpec, Lubrication};
+pub use pto_shaft::{PtoEnd, PtoShaft, PtoShaftSpec, PtoState};
 pub use service::Service;
 
 #[cfg(test)]

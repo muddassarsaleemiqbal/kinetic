@@ -10,5 +10,5 @@ mod port;
 mod search;
 
 pub use group::Groups;
-pub use port::{Joints, Line, Port, apply};
+pub use port::{Joints, Line, Port, add, apply};
 pub use search::Search;

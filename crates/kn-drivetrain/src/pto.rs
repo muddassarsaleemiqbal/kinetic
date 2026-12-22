@@ -5,6 +5,10 @@
 //! 5). The ramp is straight in pressure; its time is the caller's. The implement's own driveline (its shear bolt and overrunning
 //! clutch) is built of [`ShearBolt`](crate::clutch::ShearBolt) and [`Freewheel`](crate::clutch::Freewheel).
 
+mod geared;
+
+pub use geared::GearedPto;
+
 use kn_units::{NewtonMeters, Pascals, Seconds};
 
 use crate::clutch::{WetClutch, WetSpec};

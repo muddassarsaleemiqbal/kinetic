@@ -8,6 +8,7 @@ mod elements;
 mod gas;
 mod group;
 mod hydraulic;
+mod hydrostat;
 mod invariants;
 mod latency;
 mod linear;

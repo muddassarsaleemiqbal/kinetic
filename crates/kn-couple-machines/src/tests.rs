@@ -10,6 +10,7 @@ mod gearbox;
 mod hub;
 mod park;
 mod pto;
+mod pto_shaft;
 mod retarder;
 pub(crate) mod rig;
 mod shaft;

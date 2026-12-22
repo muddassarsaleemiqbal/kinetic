@@ -2,6 +2,8 @@
 //! inertia about its axis (`machines-drivetrain.md` §1.1), and a driveline on them through `DrivelineLink`
 //! (`kn-couple-machines`' own test bench, as content for the benches and scenes).
 
+use kn_couple::Line;
+use kn_couple_lod::Domain;
 use kn_couple_machines::DrivelineLink;
 use kn_drivetrain::{Driveline, Shaft};
 use kn_math::DVec3;
@@ -9,7 +11,55 @@ use kn_physics::{BodyDesc, BodyId, JointDesc, JointId, JointKind, JointMotion, M
 use kn_physics::{Settings, Shape, World};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, Seconds};
 
+use crate::Coupled;
 use crate::save::part;
+
+/// A driveline as a domain of the step driver's, beside the networks on the same shafts.
+struct Shafts<'a> {
+    line: &'a mut Driveline,
+    link: &'a mut DrivelineLink,
+    step: f64,
+}
+
+impl Domain for Shafts<'_> {
+    fn ports(&self) -> usize {
+        self.line.shafts()
+    }
+
+    fn drives_awake(&self, world: &World) -> bool {
+        self.link.lines(self.line).all(|(j, ..)| world.drive_awake(j))
+    }
+
+    fn prepare(&mut self, world: &mut World) {
+        let _ = self.link.sync(world, self.line);
+    }
+
+    fn sense(&mut self, world: &World) {
+        self.link.sense(world);
+    }
+
+    fn solve(&mut self, dt: f64) {
+        self.link.solve(self.line, dt);
+    }
+
+    fn drive(&self, lines: &mut Vec<Line>) {
+        for (joint, effort, damping) in self.link.lines(self.line) {
+            kn_couple::add(lines, Line { joint, rotary: true, effort, damping });
+        }
+    }
+
+    fn couple(&mut self, world: &mut World, _: &mut [Line]) {
+        self.link.set_rows(world, self.line);
+    }
+
+    fn settle(&mut self, world: &World, _: f64) {
+        self.link.observe(world, self.line);
+    }
+
+    fn commit(&mut self) {
+        self.link.settle(self.line, self.step);
+    }
+}
 
 /// A stand.
 pub struct Stand {
@@ -61,6 +111,24 @@ impl Stand {
         if let Some(l) = &mut self.link {
             l.step(&mut self.world, &mut self.line);
         }
+    }
+
+    /// One step with `nets` on its shafts too (an oil pump on an engine's crank): the step driver's order
+    /// (`kn_couple_lod::step`), the driveline one more domain on the same hinges.
+    pub fn step_with(&mut self, nets: &mut [Coupled<f64>]) {
+        if self.link.is_none() {
+            self.link = DrivelineLink::new(&mut self.world, &mut self.line, &self.joints).ok();
+        }
+        let dt = self.world.settings().step.value();
+        let Some(link) = &mut self.link else { return };
+        let mut shafts = [Shafts { line: &mut self.line, link, step: dt }];
+        kn_couple_lod::step(&mut self.world, (nets, &mut shafts), &mut Vec::new(), dt);
+    }
+
+    /// A shaft's hinge.
+    #[must_use]
+    pub fn joint(&self, s: Shaft) -> Option<JointId> {
+        self.joints.get(s.index()).copied()
     }
 
     /// A shaft's angle and rate.
