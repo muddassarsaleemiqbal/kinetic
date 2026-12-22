@@ -332,7 +332,7 @@ impl Trial for CoupledTrial {
                 w.length()
             ));
         }
-        bounded(&self.stage.world, self.bodies.get(1..).unwrap_or(&[]), 1.0e3)?;
+        bounded(&self.stage.world, self.bodies.get(1..).unwrap_or(&[]), 1.0e3, 0.0)?;
         let (fails, unconverged) = self.stage.solve_faults();
         if fails + unconverged > 0 {
             let last = self.stage.nets.first().map(|c| c.last).unwrap_or_default();

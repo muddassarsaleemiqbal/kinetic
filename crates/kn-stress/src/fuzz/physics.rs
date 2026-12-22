@@ -13,7 +13,7 @@ use crate::hash::Hasher;
 use crate::rig::{along, capsule, cuboid, cylinder};
 use crate::rng::Rng;
 
-/// The fastest any body may go: this many times the fastest at the start, and at least `FLOOR` m/s.
+/// The fastest any body may go: this many times the fastest at the start, and at least `FLOOR` m/s (but see [`bounded`]).
 const SPEED_FACTOR: f64 = 10.0;
 const FLOOR: f64 = 200.0;
 /// How far above the ground a chain's lowest link starts, m.
@@ -96,7 +96,7 @@ impl WorldTrial {
 
     /// The invariants after a step.
     pub(crate) fn check(&self) -> Result<(), String> {
-        bounded(&self.world, &self.bodies, self.fastest)?;
+        bounded(&self.world, &self.bodies, self.fastest, GAIN * self.scale)?;
         let gained = self.energy() - self.e0;
         if !self.driven && gained > GAIN * self.scale {
             return Err(format!("gained {gained:.3e} J of a scale {:.3e} J", self.scale));
@@ -148,8 +148,14 @@ pub(crate) fn grafted(world: &mut World, onto: BodyId) -> Result<Option<BodyId>,
     Ok(Some(b))
 }
 
-/// Every body finite and no faster than ten times `fastest` at the start (and 200 m/s); no tree fault.
-pub(crate) fn bounded(world: &World, bodies: &[BodyId], fastest: f64) -> Result<(), String> {
+/// Every body finite and no faster than ten times `fastest` at the start (and 200 m/s), or than `energy` J would drive its
+/// ends, turning end over end (`½ I ω²` of a rod is `m v² / 6` of its ends' speed); no tree fault.
+///
+/// A chain cracks like a whip: a load that jerks its links straight can leave a fair part of its energy in a few grams of
+/// them, at any speed. Seed 200596, 2.5 kJ on links of 5 g, passes 225 m/s at four times its substeps, where it gains no
+/// energy to a part in 1e7; a limit of 200 m/s called that a fault (decisions §639). What a solver's error may put into one
+/// part is what the energy check lets the whole gain, so a part that light is held to that energy instead.
+pub(crate) fn bounded(world: &World, bodies: &[BodyId], fastest: f64, energy: f64) -> Result<(), String> {
     let limit = kn_math::det::max(SPEED_FACTOR * fastest, FLOOR);
     for &b in bodies {
         let (Some(p), Some((v, w))) = (world.pose(b), world.velocity(b)) else { continue };
@@ -157,6 +163,7 @@ pub(crate) fn bounded(world: &World, bodies: &[BodyId], fastest: f64) -> Result<
         if !finite {
             return Err(format!("body {b:?} not finite: {p:?} {v} {w}"));
         }
+        let limit = kn_math::det::max(limit, (6.0 * energy / mass(world, b)).sqrt());
         if point_speed(world, b) > limit {
             return Err(format!("body {b:?}'s fastest point at {:.1} m/s, past {limit:.1}", point_speed(world, b)));
         }

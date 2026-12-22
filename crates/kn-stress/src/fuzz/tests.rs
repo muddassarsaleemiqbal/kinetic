@@ -250,3 +250,22 @@ fn a_jammed_contact_stores_no_force() {
     let outcome = super::run(200_468, false);
     assert!(outcome.is_ok(), "{:?}", outcome.err());
 }
+
+/// Two chains closed into loops, whose loops' last forces, held through the next free motion, threw the gram bars between
+/// them (`kn-constraint`, `held/cut.rs`; #43): 100380 ended in a fault at step 31, 100484 at 317 m/s at step 76.
+#[test]
+fn looped_chains_jerked_about_hold() {
+    for seed in [100_380, 100_484] {
+        let outcome = super::run(seed, false);
+        assert!(outcome.is_ok(), "seed {seed}: {:?}", outcome.err());
+    }
+}
+
+/// Two links of one chain folded onto each other over the short third between them, wedged by its hinges: the contact's
+/// normal and friction held each other with 4 kN·s and more each substep, and gave the loose end 12 kJ (`kn-constraint`,
+/// `solve/jammed.rs`; #43). It failed at step 131.
+#[test]
+fn links_folded_onto_each_other_store_no_force() {
+    let outcome = super::run(200_328, false);
+    assert!(outcome.is_ok(), "{:?}", outcome.err());
+}

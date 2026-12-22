@@ -220,7 +220,32 @@ pub(crate) fn contact_hertz(h: f64, scale: f64) -> f64 {
 /// A joint limit row is made when the joint is this close to its limit (rad or m).
 const LIMIT_MARGIN: f64 = 0.1;
 
+/// The share of its last impulses a contact starts a substep with where its two sides are held together by their own
+/// joints ([`Scene::jointed_together`]).
+///
+/// Such a pair can be wedged (`solve/jammed.rs`): a normal and a friction that hold each other and nothing else. Nothing in
+/// the rows says how large they are, so what they once came to stays; and as the links turn through a substep the old pair
+/// no longer quite cancels, the solve answers with a larger one, and so on: 4 kN·s grew by a tenth a substep to 40 between
+/// two links folded over a short third, and threw the 48 kg behind them at 40 m/s (seed 200328, #43). The solve is run to
+/// its residual (`solve/contact.rs`, `SETTLED`), so what a contact truly bears does not hang on where it starts from; a
+/// tenth forgotten a substep, what it does not bear fades.
+const WEDGED: f64 = 0.9;
+
 impl Scene<'_> {
+    /// Whether joints hold two bodies in contact together: links of one tree, or a tree hung from the world and what is
+    /// fixed in it.
+    fn jointed_together(&self, a: usize, b: usize) -> bool {
+        let tree = |body: usize| match self.bodies.get(body).map(|b| b.place) {
+            Some(Place::Link { tree, .. }) => Some(tree),
+            _ => None,
+        };
+        match (tree(a), tree(b)) {
+            (Some(x), Some(y)) => x == y,
+            (Some(x), None) | (None, Some(x)) => self.trees.get(x).is_some_and(|t| !t.is_free()),
+            (None, None) => false,
+        }
+    }
+
     /// The side of a row on `body` for a force `f` through world point `x` (and a moment `m`).
     pub(crate) fn body_side(&self, body: usize, f: DVec3, x: DVec3, m: DVec3) -> Side {
         let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { return Side::Still };
@@ -362,7 +387,8 @@ impl Scene<'_> {
                 let sides =
                     [self.body_side(a, -n, pa, DVec3::ZERO), self.body_side(b, n, pb, DVec3::ZERO), Side::Still];
                 let owner = Owner::Contact { point, axis: 0 };
-                let lambda = p.lambda_n;
+                let kept = if self.jointed_together(a, b) { WEDGED } else { 1.0 };
+                let lambda = p.lambda_n * kept;
                 let c = s + self.fit(a, b);
                 rows.push(Row { sides, kind, owner, c, mass: 0.0, share: 1.0, fast: NO_FAST, lambda, held: 0.0 });
                 for (axis, t) in kn_contact::tangents(n).into_iter().enumerate() {
@@ -370,7 +396,7 @@ impl Scene<'_> {
                         [self.body_side(a, -t, pa, DVec3::ZERO), self.body_side(b, t, pb, DVec3::ZERO), Side::Still];
                     let c = if round == [0.0; 2] { (xb - xa).dot(t) } else { self.round_slip(&sides) };
                     let owner = Owner::Contact { point, axis: axis + 1 };
-                    let lambda = p.lambda_t.get(axis).copied().unwrap_or(0.0);
+                    let lambda = p.lambda_t.get(axis).copied().unwrap_or(0.0) * kept;
                     rows.push(Row {
                         sides,
                         kind: Kind::Friction { normal, mu: p.friction, t },

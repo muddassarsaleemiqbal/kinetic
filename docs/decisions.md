@@ -23366,3 +23366,37 @@ holds, no hold sliding more than 27 mm. With the assist off no hand passed its 5
 
 **Left.** PER-21 (a)'s mantle out of a 1 m trench. A ladder that tilts more than a little: its rungs are still taken to
 stand straight up over the lowest.
+
+## 639. A loop holds no more than keeps it closed, and wedged contacts let go (#43) (2026-12-22)
+
+**A loop's held force.** What persisted of a loop joint's force over two substeps (§98's rule, `held.rs`) is held through
+the next free motion. On gram bars that a heavy load jerks about it can be plainly wrong: they turn most of a radian in a
+substep, or the impacts on them alternate (seeds 100380, 100484). **Decided:** where the forces held on a looped tree would
+part a loop's anchors, or a joint and its stop, faster than 1,000 m/s², every loop's and stop's force on it is cut to the
+share that is needed of it, all together, from the articulated-body passes' exact responses (`kn-constraint`, `held/cut.rs`).
+One pass a substep more for a looped tree, and one a force where any is cut. Below that nothing changes, to the bit: that is
+every machine at work. A machine's loops do part in the free motion, by what comes in as a row and is not held, a tyre's push
+over its wheel carrier's own mass: 40 to 120 m/s² on a car on a road. A limit of 0.1 mm a substep, tried first, cut there too,
+and a car stepped at 60 Hz pitched 17 % less than at 240 (`a_car_rides_the_same_at_every_tiers_own_rate`).
+
+**Rejected:** loops as constraints at each stage of the free motion, as §560 has stops: three passes a loop at each of four
+stages and more, for machines with a dozen loops, where one check a substep finds the two chains in 600 that need it;
+stops cut alone (§541: scene A's steering opened 6 mm).
+
+**Wedged contacts, again.** §560 under-relaxes a contact on a tree hung from the world. Two links of one tree, folded onto
+each other over a short third, wedge the same way, hung or free (seed 200328, whose loose end of 48 kg took 12 kJ). There
+the mass that counts is the lighter side of the tree cut between them, and the share a tenth (`solve/jammed.rs`). And what a
+wedge once held stays, and grows as its links turn, because each substep starts from the last one's impulses: a pair its own
+joints hold together now starts from nine tenths of them (`rows.rs`, `WEDGED`).
+
+**The fuzzer's speed limit.** Ten times the fastest at the start, and at least 200 m/s, called whip-cracks faults: a load of
+hundreds of kilograms that jerks a chain straight can leave any speed in its lightest links. Seed 200596 passes 225 m/s when
+run at four times its substeps, and gains no energy to a part in 1e7. **Decided:** a part may also be as fast as makes its
+own energy, turning end over end, the 5 % of the case's that the energy check lets the whole gain. This loosens the check for
+parts of a few grams and less: an error that stays in one of them under that energy is no longer seen as a fault. Energy
+made, a state not finite and a tree's fault fail as before.
+
+**Effect.** Over the same 600 chains (every fourth seed from 100000 and from 200000) 2 fail against 6: seed 200976, 91 kg on
+links of a few milligrams, and seed 201020, a rod of 0.1 g squeezed after its weld broke. Of 300 drawn afresh (every
+fourth from 400000) 3 do: 400124 and 400252 throw a light link at thousands of m/s, and 400944 gains 15.5 kJ of 35.2.
+They stay open under #43.

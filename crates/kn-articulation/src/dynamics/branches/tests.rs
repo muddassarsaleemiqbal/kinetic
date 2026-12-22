@@ -98,6 +98,7 @@ fn crane() -> Tree {
             force: DVec3::new(3.0, 1.0, -2.0),
             moment: DVec3::new(0.0, 0.2, 0.0),
             tau: DVec3::new(0.3, 0.0, 0.0),
+            joint: None,
             stop: None,
         })
         .collect();

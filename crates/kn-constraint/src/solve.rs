@@ -16,7 +16,9 @@ use kn_body::Sv;
 mod chain;
 mod cluster;
 mod contact;
+
 mod disk;
+mod jammed;
 #[cfg(test)]
 mod tests;
 pub(crate) use chain::Chain;
@@ -42,10 +44,6 @@ const AGREED: f64 = 1e-6;
 /// with `r² / I`, 4e-13 of the part's own, and at 1e-12 the turntable swept the part through the stop (the round 12
 /// review, risk 8). So a hundred times rounding: 1e-14.
 pub(super) const BLOCKED: f64 = 1e-14;
-
-/// A contact row is taken to answer an impulse at least this share as much as its machine moved whole would
-/// ([`Part::jammed`]).
-const JAMMED: f64 = 1e-3;
 
 /// A soft constraint's coefficients for a substep `h` (Catto 2024, "soft step").
 #[derive(Clone, Copy, Debug)]
@@ -236,7 +234,7 @@ impl Part<'_> {
         if let Some((tree, link, j)) = self.single_link(row) {
             let (k, free) =
                 self.trees.get(tree).map_or((0.0, 0.0), |t| (j.dot(t.omega_mul(link, j)), t.free_response(link, j)));
-            let answer = kn_math::det::max(k, self.jammed(tree));
+            let answer = kn_math::det::max(k, self.jammed(row));
             let mass = if k > 0.0 && k > BLOCKED * free { 1.0 / answer } else { 0.0 };
             let share = if normal && mass > 0.0 { self.link_share(tree, link, j) } else { 1.0 };
             return (mass, share);
@@ -274,28 +272,8 @@ impl Part<'_> {
             }
         }
         let floor = free.map_or(1e-12, |f| BLOCKED * f);
-        let jammed: f64 =
-            if free.is_some() { row_trees(row).into_iter().flatten().map(|t| self.jammed(t)).sum() } else { 0.0 };
+        let jammed = if free.is_some() { self.jammed(row) } else { 0.0 };
         if k > 0.0 && k > floor { (1.0 / kn_math::det::max(k, jammed), bodies_share(springs, k)) } else { (0.0, 1.0) }
-    }
-
-    /// The least a contact row on `tree` is taken to answer an impulse, 1/kg: [`JAMMED`] of what the tree's whole mass
-    /// moved freely would.
-    ///
-    /// A tree hung from the world can be pressed where its joints all but hold it: a part on two pins against a corner
-    /// whose normal passes a hair from both pins' axes. The push that stops it there is its weight times the whole
-    /// machine's lever over that hair, and friction at the same corner holds it with its weight alone. Taken in turn,
-    /// the normal row stopped the part first, with 2e7 N on a 0.2 kg part, and the friction rows then cancelled that
-    /// push's own slip: a pair of forces that hold each other and nothing else, as a wedge's do, and that nothing takes
-    /// back. When a weld nearby broke, the pair no longer cancelled and gave 1.5 kJ to a chain worth 12 J (seed 200468,
-    /// #43). Answering less than it needs in one turn (under-relaxed; Golub and Van Loan, *Matrix Computations*, 4th
-    /// ed., section 11.2), such a row leaves the friction its share. Where a push that large is truly needed, a
-    /// toggle's, the turns still find it: the answer a row ends at is the same. A free tree always answers with at least its whole mass's share
-    /// (its rigid motion is among the motions the push may choose), so only a hung tree's rows are touched.
-    fn jammed(&self, tree: usize) -> f64 {
-        let hung = self.trees.get(tree).filter(|t| !t.is_free());
-        let mass: f64 = hung.map_or(0.0, |t| t.links.iter().map(|l| l.mass).sum());
-        if mass > 0.0 { JAMMED / mass } else { 0.0 }
     }
 
     /// The bodies' share of a contact's normal on one link of `tree` along `j` ([`Self::row_mass`]), from its response

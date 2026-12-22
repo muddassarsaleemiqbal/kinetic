@@ -45,7 +45,8 @@
 //! that the joint leans on its stop, and the free motion finds how hard at each of its stages, as a constraint; the row
 //! takes back the mean of that. In a tree an external row acts on, what that row loads a stop with is no part of the free
 //! motion, so there a stop holds at least what persisted of its push (a person's knees locked under their muscles' rows).
-//! A stop kept with a loop joint's rows is held as they are, at what persisted.
+//! A stop kept with a loop joint's rows is held as they are, at what persisted, and either is cut where that would part a
+//! loop (`held/cut.rs`).
 //!
 //! **Contacts are not held.** They once were (a chain draped over a bar, pulled into it by its tension, rocked about
 //! its contacts for a whole substep and gained 1.9 kJ in 3 s), with the last substep's impulse and then the lesser of
@@ -63,6 +64,8 @@ use crate::Scene;
 use crate::rows::Side;
 use crate::view::View;
 
+mod cut;
+
 impl Scene<'_> {
     /// Gives each tree that holds forces ([`Scene::holds`]) the loop joints' last linear impulses on its links, as
     /// forces held through this substep's free motion of `h`.
@@ -70,18 +73,19 @@ impl Scene<'_> {
         for t in self.trees.iter_mut() {
             t.held.clear();
         }
-        // (body, point in its frame, force, whether the moment turns with the link)
+        // (body, point in its frame, force, joint)
         let mut held = Vec::new();
-        for j in self.joints.iter() {
+        for (joint, j) in self.joints.iter_mut().enumerate() {
             if j.place != JointPlace::Loop || j.lambda_step <= 0.0 {
                 continue;
             }
+            j.let_go = 0.0;
             let force = Self::held_loop(j);
-            held.push((j.child, j.desc.anchor_child, force, true));
-            held.push((j.parent, j.desc.anchor_parent, -force, true));
+            held.push((j.child, j.desc.anchor_child, force, joint));
+            held.push((j.parent, j.desc.anchor_parent, -force, joint));
         }
         self.hold_joint_forces(h);
-        for (body, local, force, turns) in held {
+        for (body, local, force, joint) in held {
             if force == DVec3::ZERO || !force.is_finite() {
                 continue;
             }
@@ -93,16 +97,8 @@ impl Scene<'_> {
                 continue;
             }
             let Some(t) = self.trees.get_mut(tree) else { continue };
-            let entry = if turns {
-                Held { link, local, force, moment: DVec3::ZERO, tau: DVec3::ZERO, stop: None }
-            } else {
-                // A contact acts where the bodies touch, not at a point of the link: a thin link spinning about its
-                // own axis carried a point fixed in it off the contact, the force then turned it faster, and a
-                // rope's links over a sheave spun up and kicked it off.
-                let r = t.links.get(link).map_or(DVec3::ZERO, |l| l.pose.rotation * local);
-                Held { link, local: DVec3::ZERO, force, moment: r.cross(force), tau: DVec3::ZERO, stop: None }
-            };
-            t.held.push(entry);
+            let (moment, tau) = (DVec3::ZERO, DVec3::ZERO);
+            t.held.push(Held { link, local, force, moment, tau, joint: Some(joint), stop: None });
         }
         // A composite link's riders' applied forces, each at its own centre of mass with its moment (`Rider::torque`
         // in `kn-articulation`).
@@ -120,6 +116,7 @@ impl Scene<'_> {
                         force: r.force,
                         moment: r.torque,
                         tau: DVec3::ZERO,
+                        joint: None,
                         stop: None,
                     });
                 }
@@ -128,6 +125,7 @@ impl Scene<'_> {
         for t in self.trees.iter_mut() {
             t.held.sort_by_key(|k| k.link);
         }
+        self.cut_held(h);
     }
 
     /// Gives the trees that hold forces the joint stops' and the gear meshes' last impulses on their joints' coordinates,
@@ -158,8 +156,8 @@ impl Scene<'_> {
             };
             // Both at once (a joint with no travel) hold it from either side: neither is let go of. Nor is one solved with
             // a loop, already held only as far as it persisted, as the loop is.
-            let stop = ((lower == 0.0 || upper == 0.0) && !j.persist).then_some(HeldStop { joint, floor });
-            held.push((tree, link, DVec3::new(push, 0.0, 0.0), stop));
+            let stop = ((lower == 0.0 || upper == 0.0) && !j.persist).then_some(HeldStop { floor });
+            held.push((tree, link, DVec3::new(push, 0.0, 0.0), Some(joint), stop));
         }
         for c in self.couplings.iter() {
             let place = |joint: usize| self.joints.get(joint).and_then(crate::rows::moving);
@@ -172,7 +170,7 @@ impl Scene<'_> {
                     for (row, &lambda) in compliant.rows.iter().zip(&compliant.lambda) {
                         for &(k, coefficient) in row {
                             if let Some((tree, link)) = c.terms.get(k).and_then(|t| place(t.0)) {
-                                held.push((tree, link, DVec3::new(coefficient * lambda / h, 0.0, 0.0), None));
+                                held.push((tree, link, DVec3::new(coefficient * lambda / h, 0.0, 0.0), None, None));
                             }
                         }
                     }
@@ -180,7 +178,7 @@ impl Scene<'_> {
                 None => {
                     for &(joint, ratio) in &c.terms {
                         if let Some((tree, link)) = place(joint) {
-                            held.push((tree, link, DVec3::new(ratio * c.lambda / h, 0.0, 0.0), None));
+                            held.push((tree, link, DVec3::new(ratio * c.lambda / h, 0.0, 0.0), None, None));
                         }
                     }
                 }
@@ -195,16 +193,24 @@ impl Scene<'_> {
             }
             for side in sides {
                 if let Side::Dof { tree, link, j } = side {
-                    held.push((tree, link, j * (lambda / h), None));
+                    held.push((tree, link, j * (lambda / h), None, None));
                 }
             }
         }
-        for (tree, link, tau, stop) in held {
+        for (tree, link, tau, joint, stop) in held {
             if tau == DVec3::ZERO || !tau.is_finite() || !self.holds(tree) {
                 continue;
             }
             if let Some(t) = self.trees.get_mut(tree) {
-                t.held.push(Held { link, local: DVec3::ZERO, force: DVec3::ZERO, moment: DVec3::ZERO, tau, stop });
+                t.held.push(Held {
+                    link,
+                    local: DVec3::ZERO,
+                    force: DVec3::ZERO,
+                    moment: DVec3::ZERO,
+                    tau,
+                    joint,
+                    stop,
+                });
             }
         }
     }
@@ -235,8 +241,8 @@ impl Scene<'_> {
     /// takes back no more (`rows.rs`).
     pub(crate) fn keep_leaned(&mut self, h: f64) {
         for t in self.trees.iter() {
-            for (stop, push) in t.held.iter().filter_map(|k| Some((k.stop?, k.tau.x))) {
-                if let Some(j) = self.joints.get_mut(stop.joint) {
+            for (joint, push) in t.held.iter().filter(|k| k.stop.is_some()).filter_map(|k| Some((k.joint?, k.tau.x))) {
+                if let Some(j) = self.joints.get_mut(joint) {
                     j.held = if push >= 0.0 { [push * h, 0.0] } else { [0.0, -push * h] };
                 }
             }
@@ -244,7 +250,7 @@ impl Scene<'_> {
     }
 
     /// A loop joint's held linear force, world, N: the part of its last substep's force that the substep before also
-    /// carried (see the module documentation).
+    /// carried (see the module documentation), less what the free motion let go of (`held/cut.rs`).
     pub(crate) fn held_loop(j: &JointEntry) -> DVec3 {
         if j.lambda_step <= 0.0 {
             return DVec3::ZERO;
@@ -252,7 +258,7 @@ impl Scene<'_> {
         let [x, y, z, ..] = j.lambda;
         let force = DVec3::new(x, y, z) / j.lambda_step;
         let [bx, by, bz, ..] = j.before;
-        force * persisted(force.dot(DVec3::new(bx, by, bz)), force.length_squared())
+        force * (persisted(force.dot(DVec3::new(bx, by, bz)), force.length_squared()) * (1.0 - j.let_go))
     }
 
     /// Stop `at` (3 the lower, 4 the upper) of a tree joint: its held impulse over a substep of `h` (its kept impulse

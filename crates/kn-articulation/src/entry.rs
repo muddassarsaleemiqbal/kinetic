@@ -67,6 +67,10 @@ pub struct JointEntry {
     /// (`kn-constraint`, `turning.rs`).
     #[serde(default)]
     pub turned: kn_math::DQuat,
+    /// The share of a loop joint's held force let go of through the current substep's free motion (`kn-constraint`,
+    /// `held/cut.rs`).
+    #[serde(default)]
+    pub let_go: f64,
     /// A generalized drive force on the joint (a motor's torque), held until changed.
     pub drive: f64,
     /// The drive's fall per unit of joint rate (N·m·s/rad or N·s/m), solved implicitly.

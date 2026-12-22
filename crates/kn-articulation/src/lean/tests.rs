@@ -45,7 +45,8 @@ fn sliders(pushes: [f64; 2], floors: [f64; 2]) -> Tree {
             force: DVec3::ZERO,
             moment: DVec3::ZERO,
             tau: DVec3::new(push, 0.0, 0.0),
-            stop: Some(HeldStop { joint: link, floor }),
+            joint: Some(link),
+            stop: Some(HeldStop { floor }),
         })
         .collect();
     let mut t = Tree { links, held, ..Tree::default() };
@@ -118,9 +119,17 @@ fn a_bob_leaning_on_its_stop_swings_as_a_rigid_pendulum() {
     rigid.forward_kinematics(&statics);
     let mut most = 0.0_f64;
     for _ in 0..240 {
-        let stop = Some(HeldStop { joint: 1, floor: 0.0 });
+        let stop = Some(HeldStop { floor: 0.0 });
         let tau = DVec3::X * -1.0;
-        jointed.held = vec![Held { link: 1, local: DVec3::ZERO, force: DVec3::ZERO, moment: DVec3::ZERO, tau, stop }];
+        jointed.held = vec![Held {
+            link: 1,
+            local: DVec3::ZERO,
+            force: DVec3::ZERO,
+            moment: DVec3::ZERO,
+            tau,
+            joint: Some(1),
+            stop,
+        }];
         assert!(jointed.integrate_free(&statics, g, h) && rigid.integrate_free(&statics, g, h));
         most = most.max(-jointed.held[0].tau.x);
     }
