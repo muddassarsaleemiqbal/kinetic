@@ -1,0 +1,148 @@
+//! What strikes the body, and what puts it out (`person-body-balance.md` §4.3).
+//!
+//! A segment's normal speed as it first meets a thing is read from the step before, when nothing had stopped it yet, against the
+//! thing's own, and the pair's stiffness gives the blow's severity ([`SurfacePair`]), so it does not hang on the solver's step. A thing
+//! lighter than the segment gives before it does ([`Severity::between`]). A head blow past a HIC of 1,000 puts the person
+//! out, and so does a lightning stroke's current through the heart; one through the legs drops them ([`Person::shocked`]). Out, the
+//! body goes limp where it is and falls unbraced, and nothing in it gets up until it comes round
+//! ([`kn_person_balance::fall::Fall::fell`]).
+
+use kn_math::DVec3;
+use kn_person_balance::fall::GOOD;
+use kn_person_body::impact::REPORTED_IMPULSE;
+use kn_person_body::{ImpactEvent, Segment, SurfacePair};
+use kn_physics::{BodyId, Touch, World};
+use kn_units::{MetersPerSecond, Newtons, Pascals};
+use kn_weather_lightning::{Harm, Shock};
+
+use crate::rig::Person;
+
+/// How long legs that a stroke's current ran through will not carry, ms: a stun gun's cycle, which they answer to the same way
+/// (estimate).
+const LEGS: u64 = 5_000;
+/// Young's moduli that part hard things (steel, concrete, wood) from firm soil and rubber, and those from turf.
+const HARD: Pascals = Pascals::new(1e9);
+const FIRM: Pascals = Pascals::new(1e7);
+/// The slowest blow looked at, m/s: a tenth of a head's HIC-1000 speed on concrete.
+const SOFTEST: f64 = 0.3;
+
+/// What the body keeps from step to step to read a blow by: each segment's velocity, linear and about its middle, and whether it
+/// touched anything.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Before {
+    moved: Vec<(DVec3, DVec3)>,
+    touching: Vec<bool>,
+    /// The blows of the last step.
+    #[serde(skip)]
+    blows: Vec<ImpactEvent>,
+}
+
+/// The surface `other` meets a body with.
+fn surface(world: &World, other: BodyId) -> SurfacePair {
+    let modulus = world.material(other).map_or(HARD, |m| m.youngs_modulus);
+    if modulus >= HARD {
+        SurfacePair::SteelOrConcrete
+    } else if modulus >= FIRM {
+        SurfacePair::CompactedSoil
+    } else {
+        SurfacePair::Turf
+    }
+}
+
+impl Person {
+    /// The blows the body took in the last step the balance looked at: those over 150 N·s, and every severe one.
+    #[must_use]
+    pub fn blows(&self) -> &[ImpactEvent] {
+        &self.before.blows
+    }
+
+    /// A lightning stroke's `shock` goes through the person: their legs give way, or it stops their heart and they are out until
+    /// they are brought round ([`Self::come_round`]).
+    pub fn shocked(&mut self, shock: &Shock) {
+        match shock.harm() {
+            Harm::Felt => {}
+            Harm::Falls => self.fall.fell(LEGS),
+            Harm::Heart => self.fall.fell(GOOD),
+        }
+    }
+
+    /// Puts the person out for `ms` milliseconds, or [`GOOD`].
+    pub fn put_out(&mut self, ms: u64) {
+        self.fall.fell(ms);
+    }
+
+    /// Whether the person is out, limp.
+    #[must_use]
+    pub const fn is_out(&self) -> bool {
+        self.fall.is_out()
+    }
+
+    /// Brings the person round: they get up from where they lie.
+    pub fn come_round(&mut self) {
+        self.fall.fell(0);
+    }
+
+    /// Reads the last step's blows from the bodies, and puts the person out by a severe one to the head.
+    pub(crate) fn read_blows(&mut self, world: &World) {
+        let mut before = core::mem::take(&mut self.before);
+        before.blows.clear();
+        let mut touches = Vec::new();
+        for (i, (&b, segment)) in self.bodies.iter().zip(Segment::ALL).enumerate() {
+            world.touches(b, &mut touches);
+            touches.retain(|t| !self.bodies.contains(&t.other));
+            let new = !touches.is_empty() && before.touching.get(i).is_some_and(|t| !t);
+            if let (true, Some(&moved)) = (new, before.moved.get(i)) {
+                before.blows.extend(self.blow(world, (b, segment), moved, &touches));
+            }
+            if let Some(t) = before.touching.get_mut(i) {
+                *t = !touches.is_empty();
+            }
+        }
+        before.moved = self.bodies.iter().map(|b| world.velocity(*b).unwrap_or_default()).collect();
+        before.touching.resize(before.moved.len(), true);
+        if before.blows.iter().any(|b| b.segment == Segment::HeadNeck && b.severe()) {
+            self.fall.fell(GOOD);
+        }
+        self.before = before;
+    }
+
+    /// The blow `segment`'s body took as it met `touches`, having `moved` so before; none where it is not worth telling.
+    fn blow(
+        &self,
+        world: &World,
+        (body, segment): (BodyId, Segment),
+        (v, w): (DVec3, DVec3),
+        touches: &[Touch],
+    ) -> Option<ImpactEvent> {
+        let dt = world.settings().step;
+        let middle = world.pose(body)?.position;
+        let mass = self.layout.segments.get(segment.index())?.mass;
+        let met = |t: &Touch| {
+            let here = v + w.cross(t.at - middle);
+            let push = t.force.dot(t.normal).max(0.0);
+            let their = world
+                .pose(t.other)
+                .zip(world.velocity(t.other))
+                .map_or(DVec3::ZERO, |(p, (v, w))| v + w.cross(t.at - p.position));
+            // It had not yet been slowed by what it gave.
+            let theirs = their.dot(t.normal) + push * dt.value() / t.other_mass;
+            theirs - here.dot(t.normal)
+        };
+        let (speed, first) = touches.iter().map(|t| (met(t), t)).max_by(|a, b| a.0.total_cmp(&b.0))?;
+        if speed < SOFTEST {
+            return None;
+        }
+        let severity =
+            surface(world, first.other).severity(MetersPerSecond::new(speed)).between(mass.value(), first.other_mass);
+        let push: DVec3 = touches.iter().map(|t| t.force).sum();
+        let squeezed = 0.5 * (touches.iter().map(|t| t.force.length()).sum::<f64>() - push.length());
+        let event = ImpactEvent {
+            segment,
+            impulse_ns: push.length() * dt.value(),
+            speed: MetersPerSecond::new(speed),
+            severity,
+            crush: Newtons::new(squeezed),
+        };
+        (event.severe() || event.impulse_ns > REPORTED_IMPULSE).then_some(event)
+    }
+}

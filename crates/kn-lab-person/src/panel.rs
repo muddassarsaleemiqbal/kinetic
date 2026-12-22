@@ -171,7 +171,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     out.truncate(LINES - 1);
     out.push((
-        "keys: 1-6 bench, R reset, P push, arrows steer, I wet rungs, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
+        "keys: 1-6 bench, R reset, P push, B block on the head, L lightning, arrows steer, I wet rungs, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
          F3 panel"
             .to_owned(),
         Tone::Plain,

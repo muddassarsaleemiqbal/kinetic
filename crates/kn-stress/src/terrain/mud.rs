@@ -30,8 +30,8 @@ use super::steering::{Aim, ackermann, level, stanley};
 use super::{Machine, Site};
 use crate::Hasher;
 use crate::save::part;
-use kn_couple_dust::Wheel;
 use crate::seen::Moving;
+use kn_couple_dust::Wheel;
 use kn_couple_terrain::Shoe;
 
 /// 40 µm units in a metre.

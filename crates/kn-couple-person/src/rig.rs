@@ -12,6 +12,7 @@ use kn_physics::{
 use kn_units::{CubicMeters, Radians};
 
 pub use gains::Gain;
+pub(crate) use gains::is_arm;
 
 use crate::fall::Senses;
 use crate::step::{Gait, Landing};
@@ -76,6 +77,8 @@ pub struct Person {
     /// The fall machine ([`crate::fall`]) and what its senses keep between steps.
     pub(crate) fall: Fall,
     pub(crate) senses: Senses,
+    /// What the body reads its blows by ([`crate::blow`]).
+    pub(crate) before: crate::blow::Before,
     /// The machine's last answer.
     pub(crate) fall_mode: Mode,
     /// The support under the feet ([`crate::support`]).
@@ -218,7 +221,8 @@ impl Person {
             spawned: poses.map(|p| p.rotation),
             fall: crate::fall::machine(world),
             senses: Senses::default(),
-            fall_mode: Mode { state: State::Standing, stiffness: 1.0, damping_ratio: 1.0, stuck: false },
+            fall_mode: Mode { state: State::Standing, stiffness: 1.0, damping_ratio: 1.0, stuck: false, limp: false },
+            before: crate::blow::Before::default(),
             support: crate::support::Support::default(),
             anchors,
             stance_rows: [None; 2],

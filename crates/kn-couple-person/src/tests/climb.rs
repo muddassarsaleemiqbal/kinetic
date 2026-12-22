@@ -318,3 +318,33 @@ fn per21b_climbs_a_swaying_crane() {
         }
     });
 }
+
+/// Six seconds up the ladder a stroke stops the climber's heart: no limb holds a rung any more, and they lie at its foot.
+#[test]
+fn one_knocked_out_falls_off() {
+    let (mut world, mut person) = standing_on(DVec3::Y);
+    stand(&mut world, &mut person, 120);
+    let (length, _) = person.layout().sole();
+    let ahead = 0.6 * (length.value() - person.layout().heel_behind_ankle().value());
+    let ladder = ladder(&mut world, ahead + STAND_BACK);
+    for _ in 0..240 {
+        let mut posture = person.standing_posture(&world, DVec3::X);
+        person.reach_for_ladder(&world, &ladder, &mut posture);
+        person.hold(&mut world, &posture);
+        world.step();
+    }
+    let conditions = Conditions { weight: Newtons::new(WEIGHT), wet: 0.0, gust: Newtons::new(0.0), assist: false };
+    let mut climbing = person.grip_ladder(&mut world, ladder, conditions).expect("grip");
+    let mut hips = [0.0; 2];
+    for (high, seconds) in hips.iter_mut().zip([6, 3]) {
+        for _ in 0..240 * seconds {
+            let posture = person.climbing_posture(&mut world, &mut climbing);
+            person.hold(&mut world, &posture);
+            world.step();
+        }
+        *high = person.body(Segment::Pelvis).and_then(|b| world.pose(b)).expect("hips").position.y;
+        person.put_out(kn_person_balance::fall::GOOD);
+    }
+    println!("{hips:.2?} m, {} limbs", climbing.holding());
+    assert!(hips[0] > 1.8 && hips[1] < 0.6 && climbing.holding() == 0, "{hips:?}");
+}

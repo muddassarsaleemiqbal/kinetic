@@ -13,7 +13,7 @@
 
 mod machine;
 
-pub use machine::{Fall, Mode, Sense, Stage, State};
+pub use machine::{Fall, GOOD, Mode, Sense, Stage, State};
 
 #[cfg(test)]
 mod tests;

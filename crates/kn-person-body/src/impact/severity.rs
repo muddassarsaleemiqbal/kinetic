@@ -97,3 +97,17 @@ pub struct Severity {
     /// The pulse's length.
     pub duration: Seconds,
 }
+
+impl Severity {
+    /// The same blow where what is struck weighs `other`, not immovable, against a segment of `mass`, kg: the two stop each other
+    /// as one of the reduced mass `r m` on the same spring, so the pulse is `√r` as long and the segment's peak `√r` as high, and the HIC goes by `r^1.75`.
+    #[must_use]
+    pub fn between(self, mass: f64, other: f64) -> Self {
+        let r = if other.is_finite() { det::sqrt(det::max(other, 0.0) / (det::max(other, 0.0) + mass)) } else { 1.0 };
+        Self {
+            hic15: self.hic15 * det::pow(r, 3.5),
+            peak_g: self.peak_g * r,
+            duration: Seconds::new(self.duration.value() * r),
+        }
+    }
+}

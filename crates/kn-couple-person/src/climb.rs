@@ -169,6 +169,14 @@ impl Climbing {
         self.law.break_rung(k, &self.conditions);
     }
 
+    /// Every limb lets go: the climb is over.
+    pub fn let_go(&mut self, world: &mut World) {
+        for grasp in self.holds.iter_mut().filter_map(Option::take) {
+            grasp.release(world);
+        }
+        (self.law.holds, self.law.moving, self.moving) = ([None; 4], None, None);
+    }
+
     /// Carries the rungs' line, the moving limb's path and the hips' place along with rung 0's body, where it has moved
     /// since the last step.
     fn follow_ladder(&mut self, world: &World) {
@@ -267,8 +275,14 @@ impl Person {
 
     /// The posture of a climb, and the climb moved on by a step of the world: the reduced climber stepped, rows let go
     /// and taken as its holds change, a moving limb on its path, the legs pushing the hips toward their place over the
-    /// feet, the arms on their rungs. A rung's hold that the world refuses is left untaken.
+    /// feet, the arms on their rungs. A rung's hold that the world refuses is left untaken. A person who is out lets go and falls
+    /// ([`crate::blow`]).
     pub fn climbing_posture(&mut self, world: &mut World, climb: &mut Climbing) -> Posture {
+        if self.is_out() {
+            climb.let_go(world);
+            return self.balance_posture(world, climb.ladder.toward);
+        }
+        self.read_blows(world);
         let dt = world.settings().step.value();
         climb.follow_ladder(world);
         // A limb at the end of its move lands only once it is at its rung (or has waited [`LATEST`]): the reduced

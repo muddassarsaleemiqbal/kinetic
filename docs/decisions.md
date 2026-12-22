@@ -27013,3 +27013,17 @@ A `Site` keeps its dust where it is told to (`Works::dusty`), from the wheels it
 
 **Left.** The dust lifted is not taken from the ground (a truck's is a gram a square metre) and lands on nothing: no film on paint or leaves. A shower too short to soak the top 0.1 m stops the dust only while it falls. Snow does not blow off the ground under a rotor, nor
 spray off water. No engine runs its filter on a site yet: `Dust::at` is the `dust` of `kn_couple_machines::Surroundings` for the first that does.
+
+## 911. A blow to the head or a stroke of lightning puts a person out (`person-body-balance.md` §4.3, `weather-precip.md` §3.3, `PLAN.md` §25 Q1) (2026-12-22)
+
+**Context.** `ImpactEvent` and `Shock::harm` were laws nobody called: a person took a brick on the head, or a stroke through the ground they stood on, and walked on. Every fall was braced.
+
+**Decision.** `kn-couple-person`'s `blow.rs` reads each segment's normal speed as it first meets a thing from the step before, against the thing's own, and gives it the surface pair's severity. A thing that gives, being light, gives less: the two stop
+as one reduced mass on the pair's spring, so the HIC goes by `r^1.75`, `r` the thing's share of the two masses. A head blow past HIC 1,000 puts the person out, and so does a stroke whose current may stop the heart; one through the legs drops them for five seconds.
+Out, every joint keeps a hundredth of its standing stiffness, the arms reach for nothing, and nothing gets up until it is over or the player's story brings them round (`Person::come_round`).
+
+**What it showed.** Every person who fell on concrete from standing, as they were braced (§344), struck it with their head at 4.2 to 5.4 m/s: HIC 2,300 to 4,200. People do not: they catch themselves and hold their heads up (Hsiao & Robinovitch 1998).
+So in a braced fall the neck now keeps all its strength and tips the head from the trunk's line toward the vertical, by up to 50°, and the arms reach out with a quarter of the stiffness they hang the body on a rung by, inside their own strength. Pushed forward by up to 260 N·s, or back by
+240, nobody's head strikes; thrown back harder (3.3 m/s and more) it does, and puts them out.
+
+**Left.** Between a scratch and HIC 1,000 nothing dazes. A person at a wheel who goes out is let go of by whoever holds their hands there; one on a ladder lets go and falls. The crush force is reported and fells nobody.

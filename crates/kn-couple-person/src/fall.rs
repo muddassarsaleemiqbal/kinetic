@@ -7,7 +7,8 @@
 //! balance law ([`Person::standing_posture`]) is in charge, and a drop's landing ([`crate::land`]) from the moment
 //! the feet leave the ground until the body stands straight again. Falling and lying, every drive keeps the machine's share
 //! of its standing stiffness (15 %) at its damping ratio (0.7), and the protective reflex reaches both arms down and
-//! ahead along the fall, 45° below the horizontal, so the hands meet the ground first (Hsiao & Robinovitch 1998).
+//! ahead along the fall, 45° below the horizontal, so the hands meet the ground first (Hsiao & Robinovitch 1998), while the neck
+//! keeps its strength and holds the head up off the ground (§911).
 //! Once the body lies still the machine goes on to get up: face down, the push-up onto hands and feet
 //! ([`crate::getup`]), then a foot stepped up under the chest and the body carried up over it ([`crate::lunge`]); face up,
 //! first the roll onto the front ([`crate::roll`]).
@@ -26,6 +27,13 @@ use crate::walk::turn::between;
 
 /// How far from the way asked a person may face and still balance about it, rad (estimate, §711): a fall's twist.
 const FACES: f64 = 0.35;
+
+/// The arms' share of the stiffness they hang the body on a rung by, while they reach out to catch it: at 0.15 a head met the floor in one
+/// backward fall in five and at 0.4 the arms folded under the body (trials, §911).
+const ARMS: f64 = 0.25;
+/// How far a neck bends to keep the head off the ground, rad: 50°, inside its range forward and back (the reflex is what spares most
+/// people's heads in a fall: Hsiao & Robinovitch 1998).
+const NECK: f64 = 50.0 * core::f64::consts::PI / 180.0;
 
 /// What the senses keep from one step to the next.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -46,6 +54,7 @@ impl Person {
     /// horizontal unit vector, world.
     #[must_use]
     pub fn balance_posture(&mut self, world: &World, heading: DVec3) -> Posture {
+        self.read_blows(world);
         let heading = self.faced(world, heading);
         let sense = self.sense(world, heading);
         let mode = self.fall.step(&sense);
@@ -254,9 +263,18 @@ impl Person {
     fn braced(&mut self, world: &World, mode: &Mode) -> Posture {
         let mut posture =
             Posture { stiffness: mode.stiffness, damping_ratio: mode.damping_ratio, ..Posture::default() };
+        if mode.limp {
+            return posture;
+        }
         let (_, v) = self.centre_of_mass(world);
         let ahead = DVec3::new(v.x, 0.0, v.z).normalize_or(self.facing());
         let reach = (ahead - DVec3::Y).normalize_or(DVec3::NEG_Y);
+        posture.neck = Some((1.0, mode.damping_ratio));
+        // They reach out as hard as they will have to catch the body.
+        (posture.bearing, posture.arms) = ([true; 2], Some((ARMS, mode.damping_ratio)));
+        if let Some(offset) = self.head_up(world) {
+            posture.set(Joint::Neck, offset);
+        }
         for shoulder in [Joint::ShoulderLeft, Joint::ShoulderRight] {
             if let (Some(o), Some(q)) =
                 (posture.offsets.get_mut(shoulder.index()), self.arm_toward(world, shoulder, reach))
@@ -265,6 +283,16 @@ impl Person {
             }
         }
         posture
+    }
+
+    /// The neck's offset that holds the head up off the ground the body falls to, whichever way it falls: tipped from the trunk's line
+    /// toward the vertical as far as a neck bends.
+    fn head_up(&self, world: &World) -> Option<DQuat> {
+        let torso = world.pose(self.body(Segment::Torso)?)?.rotation;
+        let along = torso * (self.spawned.get(Segment::Torso.index())?.inverse() * DVec3::Y);
+        let tip = DQuat::from_rotation_arc(along, DVec3::Y);
+        let bent = DQuat::IDENTITY.slerp(tip, (NECK / tip.angle_between(DQuat::IDENTITY).max(NECK)).min(1.0));
+        Some(torso.inverse() * bent * torso)
     }
 
     /// The shoulder's offset that points its upper arm along `toward` (world), turned from the way it hung at the

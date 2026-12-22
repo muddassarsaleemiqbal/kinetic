@@ -71,6 +71,8 @@ pub struct Mode {
     pub damping_ratio: f64,
     /// Whether the person is stuck and asks to be helped clear (the stand-clear prompt).
     pub stuck: bool,
+    /// Whether nothing holds the body: it falls without bracing itself.
+    pub limp: bool,
 }
 
 /// The capture point's escape that makes a fall, m (§4.1).
@@ -89,6 +91,11 @@ const SPIN: f64 = 5.0;
 /// The braced fall's stiffness share, within §4.2's 10–20 %, and its damping ratio.
 const BRACED: f64 = 0.15;
 const BRACED_DAMPING: f64 = 0.7;
+/// What is left of the joints' stiffness with every muscle slack, over their standing stiffness: the tissue's own, some 10 N·m/rad at a hip in the
+/// middle of its reach (estimate).
+const LIMP: f64 = 0.01;
+/// Out for good: until someone brings the person round, ms.
+pub const GOOD: u64 = u64::MAX;
 /// Lying still: kinetic energy under 0.15 J/kg for 350 ms (§4.2).
 const STILL: f64 = 0.15;
 const STILL_TIME: u64 = 350;
@@ -128,6 +135,8 @@ pub struct Fall {
     /// Getting up: the highest height reached, over standing, and the steps since it rose.
     best: f64,
     since_progress: u64,
+    /// The steps the person is still out for.
+    out: u64,
 }
 
 impl Fall {
@@ -142,7 +151,23 @@ impl Fall {
             still: 0,
             best: 0.0,
             since_progress: 0,
+            out: 0,
         }
+    }
+
+    /// The strength goes out of the body for `ms` milliseconds, or [`GOOD`]: it falls limp from where it is, lies, and gets up only once
+    /// that is over. Nought brings it round.
+    pub fn fell(&mut self, ms: u64) {
+        self.out = if ms == GOOD { GOOD } else { self.steps(ms) };
+        if self.out > 0 && !matches!(self.state, State::Falling | State::Lying { .. }) {
+            self.enter(State::Falling);
+        }
+    }
+
+    /// Whether the person is out.
+    #[must_use]
+    pub const fn is_out(&self) -> bool {
+        self.out > 0
     }
 
     /// The state.
@@ -167,6 +192,9 @@ impl Fall {
     pub fn step(&mut self, sense: &Sense) -> Mode {
         self.held = self.held.saturating_add(1);
         let knocked = sense.knock > KNOCK || sense.spin > SPIN;
+        if self.out > 0 && self.out < GOOD {
+            self.out -= 1;
+        }
         match self.state {
             State::Standing => {
                 self.escaped = if sense.escape > ESCAPE { self.escaped + 1 } else { 0 };
@@ -194,13 +222,14 @@ impl Fall {
                 // Still at standing height on its feet, the body never went down: it stands, not lies
                 // (`docs/decisions.md` §404).
                 if self.still >= self.steps(STILL_TIME) {
-                    self.enter(if sense.height >= RISEN && sense.captured {
+                    self.enter(if self.out == 0 && sense.height >= RISEN && sense.captured {
                         State::Standing
                     } else {
                         State::Lying { supine: sense.facing_up > 0.0 }
                     });
                 }
             }
+            State::Lying { .. } if self.out > 0 => {}
             State::Lying { supine } => {
                 self.best = sense.height;
                 self.since_progress = 0;
@@ -269,9 +298,10 @@ impl Fall {
 
     fn mode(&self) -> Mode {
         let (stiffness, damping_ratio) = match self.state {
+            _ if self.out > 0 => (LIMP, BRACED_DAMPING),
             State::Falling | State::Lying { .. } => (BRACED, BRACED_DAMPING),
             _ => (1.0, 1.0),
         };
-        Mode { state: self.state, stiffness, damping_ratio, stuck: self.stuck() }
+        Mode { state: self.state, stiffness, damping_ratio, stuck: self.stuck(), limp: self.out > 0 }
     }
 }

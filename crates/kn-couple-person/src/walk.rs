@@ -168,6 +168,11 @@ impl Person {
         speed: MetersPerSecond,
         ground: &impl Ground,
     ) -> Posture {
+        if self.is_out() {
+            self.walk = None;
+            return self.balance_posture(world, heading);
+        }
+        self.read_blows(world);
         let toward = flat(heading).normalize_or(DVec3::X);
         // Standing, or in the middle of a step on the spot, the person turns on the spot ([`spot`]).
         if (speed.value() <= 0.0 || self.is_turning())

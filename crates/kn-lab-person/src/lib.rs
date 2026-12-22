@@ -2,7 +2,7 @@
 //! to watch them, to try them and to time them. Its six benches are picked with `1` to `6`.
 //!
 //! - **Bench 1, balance** (`1`, where the lab opens): a worker standing to be pushed (`P`, 60 N·s at the pelvis,
-//!   PER-02's), and walkers up 180 mm stairs, through mud and snow and up a 10° ramp, lap after lap.
+//!   PER-02's), struck on the head by a 5 kg block (`B`) or by lightning in the ground 12 m off (`L`), either of which puts them out limp, and walkers up 180 mm stairs, through mud and snow and up a 10° ramp, lap after lap.
 //! - **Bench 2, moving ground and water** (`2`): riders on truck beds braking at ±2 and ±3 m/s², a crane walkway
 //!   swaying, a boat deck heaving, a walker wading into a river 0.6 m deep (who falls: walking in water is not done
 //!   yet, `docs/decisions.md` §499) and one standing in it.

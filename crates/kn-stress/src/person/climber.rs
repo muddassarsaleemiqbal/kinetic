@@ -63,7 +63,7 @@ impl Climber {
         Ok(Self { person, ladder, climbing: None, wet, reached: 0 })
     }
 
-    /// Sets the drives for the next step: reaching for the ladder, then climbing.
+    /// Sets the drives for the next step: reaching for the ladder, then climbing. One knocked off it lies, and climbs no more.
     pub fn control(&mut self, world: &mut World) {
         if self.climbing.is_none() && self.reached >= REACH {
             let weight = Newtons::new(self.person.layout().build.mass().value() * kn_person::balance::lipm::G);

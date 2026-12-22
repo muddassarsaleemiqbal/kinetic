@@ -60,6 +60,10 @@ pub(crate) enum Act {
     Reset,
     /// Bench 1's push.
     Push,
+    /// Bench 1's block on the standing worker's head.
+    Drop,
+    /// Bench 1's lightning beside them.
+    Strike,
     /// Bench 3's wheel turned by this many rad.
     Steer(f64),
     /// Bench 4's rungs wet or dry, and the climb again.
@@ -166,6 +170,14 @@ impl Lab {
                 self.site.push(0, DVec3::X * PUSH);
                 false
             }
+            Act::Drop if self.bench == 1 => {
+                self.site.drop_on(0);
+                false
+            }
+            Act::Strike if self.bench == 1 => {
+                self.site.strike(0);
+                false
+            }
             Act::Steer(by) if self.bench == 3 => {
                 self.site.steer(by);
                 false
@@ -242,6 +254,8 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<LabRes>) {
         (KeyCode::BracketRight, Act::Larger),
         (KeyCode::KeyR, Act::Reset),
         (KeyCode::KeyP, Act::Push),
+        (KeyCode::KeyB, Act::Drop),
+        (KeyCode::KeyL, Act::Strike),
         (KeyCode::ArrowLeft, Act::Steer(Lab::STEER)),
         (KeyCode::ArrowRight, Act::Steer(-Lab::STEER)),
         (KeyCode::KeyI, Act::Wet),

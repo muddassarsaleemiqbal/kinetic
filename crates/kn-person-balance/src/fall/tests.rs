@@ -140,3 +140,22 @@ fn durations_in_steps() {
     assert_eq!(run(&mut a, &out, 77).state, State::Standing);
     assert_eq!(a.step(&out).state, State::Falling);
 }
+
+/// Out for a second, a person standing goes limp at once, lies as long as it lasts and then gets up; out for good they lie until they are
+/// brought round.
+#[test]
+fn out_is_limp_until_it_is_over() {
+    let mut f = Fall::new(RATE);
+    f.fell(1_000);
+    let lies = Sense { touching: true, height: 0.1, facing_up: 1.0, ..Sense::default() };
+    let m = run(&mut f, &lies, 1);
+    assert!(m.limp && m.state == State::Falling && m.stiffness < 0.05, "{m:?}");
+    let m = run(&mut f, &lies, 238);
+    assert!(m.limp && m.state == State::Lying { supine: true }, "{m:?}");
+    let m = run(&mut f, &lies, 2);
+    assert!(!m.limp && m.state == State::GettingUp(Stage::Roll), "{m:?}");
+    f.fell(GOOD);
+    assert!(run(&mut f, &lies, 100_000).limp);
+    f.fell(0);
+    assert_eq!(run(&mut f, &lies, 1).state, State::GettingUp(Stage::Roll));
+}

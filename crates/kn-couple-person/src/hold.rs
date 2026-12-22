@@ -15,7 +15,7 @@ use kn_math::{DQuat, DVec3, rotation_vector};
 use kn_person_body::{Joint, Segment};
 use kn_physics::{BodyId, ExternalKind, RowSide, World};
 
-use crate::rig::{Person, RowSet};
+use crate::rig::{Person, RowSet, is_arm};
 use crate::statics::Support;
 
 /// What the drives hold this step.
@@ -51,6 +51,10 @@ pub struct Posture {
     /// Each leg's drives, left then right, where it yields under forces fed forward to it ([`crate::lunge`]): its hip's
     /// and knee's share of their standing stiffness, and their damping ratio.
     pub yielding: [Option<(f64, f64)>; 2],
+    /// The neck's share of its standing stiffness and its damping ratio, where it holds the head harder than the rest is held.
+    pub neck: Option<(f64, f64)>,
+    /// The arms' the same.
+    pub arms: Option<(f64, f64)>,
     /// The drives' stiffness share of their own (1 standing; a braced fall's sixth).
     pub stiffness: f64,
     /// The drives' damping ratio.
@@ -70,6 +74,8 @@ impl Default for Posture {
             free: [false; 2],
             bearing: [false; 2],
             yielding: [None; 2],
+            neck: None,
+            arms: None,
             stiffness: 1.0,
             damping_ratio: 1.0,
         }
@@ -170,6 +176,8 @@ impl Person {
         };
         let Some(pp) = world.pose(parent) else { return };
         let own = match joint {
+            Joint::Neck => posture.neck,
+            j if is_arm(j) => posture.arms,
             Joint::HipLeft | Joint::KneeLeft => posture.yielding.first().copied().flatten(),
             Joint::HipRight | Joint::KneeRight => posture.yielding.get(1).copied().flatten(),
             _ => None,

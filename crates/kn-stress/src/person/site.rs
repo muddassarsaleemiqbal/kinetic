@@ -12,13 +12,15 @@ use std::time::Instant;
 
 use kn_couple_person::lod::Near;
 use kn_math::DVec3;
+use kn_person::body::Segment;
 use kn_person::crowd::{AgentId, Crowd, LodPolicy, Transition};
 use kn_person::physio::Activity;
 use kn_person::physio::metabolic::Surface;
 use kn_person::physio::thermal::Surroundings;
 use kn_person::{PersonId, PersonWorld};
-use kn_physics::World;
-use kn_units::{Kelvin, Kilograms, MetersPerSecond};
+use kn_physics::{BodyDesc, Material, Pose, Shape, World};
+use kn_units::{Amps, Kelvin, Kilograms, Meters, MetersPerSecond};
+use kn_weather_lightning::{Earth, Shock, Stroke};
 
 use self::heated::Heated;
 use super::cab::Cab;
@@ -94,6 +96,8 @@ pub struct Party {
     /// The cab the seated ones sit in, where it has a climate of its own.
     heated: Option<Heated>,
     push: Option<(usize, DVec3)>,
+    /// The worker a block is asked for over.
+    block: Option<usize>,
     near: Near,
     observer: Observer,
     changes: Vec<Transition>,
@@ -154,6 +158,7 @@ impl Party {
             climate: Vec::new(),
             heated: None,
             push: None,
+            block: None,
             near: Near::new(),
             observer: Observer::At(DVec3::ZERO),
             changes: Vec::new(),
@@ -244,6 +249,29 @@ impl Party {
         self.push = Some((walker, impulse));
     }
 
+    /// A 30 kA stroke of lightning goes into moist ground 12 m from worker `walker`: enough to drop their legs.
+    pub fn strike(&mut self, walker: usize) {
+        let shock = Shock::step(&Stroke { peak: Amps::new(30e3), positive: false }, Earth::Moist, Meters::new(12.0));
+        if let Some((w, _)) = self.walkers.get_mut(walker) {
+            w.person.shocked(&shock);
+        }
+    }
+
+    /// Lets a 5 kg block come down on worker `walker`'s head at 7 m/s over the next step, from 2.5 m over it.
+    pub fn drop_on(&mut self, walker: usize) {
+        self.block = Some(walker);
+    }
+
+    /// Puts the block asked for in `world`, over its worker's head.
+    fn let_go(&mut self, world: &mut World) {
+        let Some((w, _)) = self.block.take().and_then(|i| self.walkers.get(i)) else { return };
+        let Some(head) = w.person.body(Segment::HeadNeck).and_then(|h| world.pose(h)) else { return };
+        let block = Shape::cuboid(DVec3::new(0.2, 0.1, 0.1));
+        let at = Pose::at(head.position + DVec3::Y * 0.4);
+        let desc = BodyDesc { velocity: DVec3::Y * -7.0, ..BodyDesc::dynamic(block, Material::CONCRETE, at) };
+        let _ = world.add_body(&desc);
+    }
+
     /// Asks every driver's wheel to turn by `by` rad.
     pub fn steer(&mut self, by: f64) {
         for (d, _) in &mut self.drivers {
@@ -327,6 +355,7 @@ impl Party {
         for (c, _) in &mut self.climbers {
             c.control(world);
         }
+        self.let_go(world);
         if let Some((i, impulse)) = self.push.take()
             && let Some((w, _)) = self.walkers.get(i)
             && let Some(pelvis) = w.person.body(kn_person::body::Segment::Pelvis)
