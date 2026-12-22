@@ -42,11 +42,12 @@ impl Motion {
     }
 }
 
-/// What a body is read as on a step: where it is, the loads the solver read on it (its joints' first, then a load
-/// for each of its touches), a pull on it, and its turning rate and gravity (world frame).
+/// What a body is read as on a step: where it is, the loads the solver read on it (its `held` joints' first), its
+/// touches, a pull on it, and its turning rate and gravity (world frame).
 pub(super) struct Read<'a, K> {
     pub(super) pose: Pose,
     pub(super) read: &'a [BodyLoad],
+    pub(super) held: usize,
     pub(super) touches: &'a [Touch<K>],
     pub(super) pulled: Option<BodyLoad>,
     pub(super) omega: DVec3,
@@ -64,7 +65,7 @@ pub(super) fn assess<K: Copy + PartialEq>(
 ) -> Option<(Newtons, Due)> {
     let (frame, table) = frames.frame(f)?;
     let modes = frames.modes(f);
-    let (loads, impact) = check_loads(frame, body.pose, (body.read, body.touches), body.pulled, scratch);
+    let (loads, impact) = check_loads(frame, body.pose, (body.read, body.held, body.touches), body.pulled, scratch);
     // A body starts its motion (spawned, woken, or on a new frame) at rest under its loads: still, at its static
     // response, not undeformed, which would ring as if they had been dropped on it (§7.2 (3)).
     let fresh = motion.frame != Some(f);

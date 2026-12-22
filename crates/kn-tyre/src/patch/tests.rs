@@ -1,6 +1,6 @@
 use kn_units::{Meters, Newtons, Radians};
 
-use super::{Construction, Crown, half_length, rolling_radius};
+use super::{Construction, Crown, half_length, rolling_radius, seat};
 
 /// The lowest point of a torus (centre circle `rc`, tube `rb`) whose wheel plane leans `g` toward `+y`, found by
 /// nested ternary searches over the wheel angle `θ` and the tube angle `β`: `(y, z)` from the hub. Nothing of the
@@ -82,4 +82,20 @@ fn half_length_and_rolling_radius_by_hand() {
     );
     assert!((rolling_radius(r, d, Meters::new(0.2), Construction::Bias).value() - (0.316 - 0.0095)).abs() < 1e-15);
     assert_eq!(rolling_radius(r, Meters::new(0.5), Meters::new(0.2), Construction::Radial).value(), 0.2);
+}
+
+/// The load's arc on the rim: its shares sum to 1, fall off evenly either way from the patch's line as the cosine's
+/// integrals do, and stop at 40°.
+#[test]
+fn the_rim_takes_the_load_over_eighty_degrees() {
+    let arc = seat::<8>();
+    assert!((arc.iter().map(|p| p.1).sum::<f64>() - 1.0).abs() < 1e-15);
+    for k in 0..4 {
+        let (a, b) = (arc[k], arc[7 - k]);
+        assert!((a.0.value() + b.0.value()).abs() < 1e-15 && (a.1 - b.1).abs() < 1e-15);
+        assert!(k == 0 || a.1 > arc[k - 1].1);
+    }
+    // The outermost eighth, 30° to 40°: ½ (1 − sin 67.5°).
+    assert!((arc[7].1 - 0.5 * (1.0 - libm::sin(67.5_f64.to_radians()))).abs() < 1e-15);
+    assert!((arc[7].0.value() - 35_f64.to_radians()).abs() < 1e-15);
 }

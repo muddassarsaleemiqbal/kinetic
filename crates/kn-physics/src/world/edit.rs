@@ -6,9 +6,9 @@ use kn_body::Place;
 use kn_geom::Skin;
 use kn_math::DVec3;
 
-use super::{BodyId, World};
+use super::{BodyId, ExternalRowId, World};
 use crate::MassProperties;
-use kn_articulation::JointPlace;
+use kn_articulation::{ExternalEntry, ExternalSide, JointPlace};
 
 /// A load on a body, world frame: a force through a point and a moment (N, N·m).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -19,6 +19,18 @@ pub struct BodyLoad {
     pub force: DVec3,
     /// The moment besides the force's.
     pub moment: DVec3,
+}
+
+/// How many of a body's loads came from what, in the order they are read: its joints' first, then its contacts', then
+/// its external rows'.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LoadCount {
+    /// Joints' loads.
+    pub joints: usize,
+    /// Contacts' loads.
+    pub contacts: usize,
+    /// External rows' loads.
+    pub rows: usize,
 }
 
 impl World {
@@ -143,10 +155,12 @@ impl World {
     }
 
     /// Every load on `body` from the last step, world frame, into `out`: each unbroken joint's (the load it
-    /// transmits into its child, and its opposite on its parent) at its anchor, and each contact's push and
-    /// friction where it touches. A sleeping body keeps no contacts, so its contacts' loads are not read: its loads
-    /// are those it had when it fell asleep, and it has not moved since.
-    pub fn body_loads(&self, body: BodyId, out: &mut Vec<BodyLoad>) {
+    /// transmits into its child, and its opposite on its parent) at its anchor, each contact's push and friction where
+    /// it touches, and each external row's force and moment on it where it acts (a tyre's road, a belly pan's ground);
+    /// a row on a joint's coordinates is in that joint's own load. What [`World::apply_force`] put on it is the caller's to
+    /// add. A sleeping body keeps no contacts, so its contacts' loads are not read: its loads
+    /// are those it had when it fell asleep, and it has not moved since. Gives how many came from what, in that order.
+    pub fn body_loads(&self, body: BodyId, out: &mut Vec<BodyLoad>) -> LoadCount {
         let bi = self.at(body);
         out.clear();
         for (j, e) in self.joints.iter().enumerate() {
@@ -154,15 +168,21 @@ impl World {
                 self.joint_load_on(j, body, out);
             }
         }
+        let joints = out.len();
         for (k, pair) in self.contacts.pairs().iter().enumerate() {
             if pair.a == bi || pair.b == bi {
                 self.pair_loads_on(k, body, out);
             }
         }
+        let contacts = out.len() - joints;
+        for e in &self.externals {
+            self.row_loads_on(e, bi, out);
+        }
+        LoadCount { joints, contacts, rows: out.len() - joints - contacts }
     }
 
-    /// Which joints and contact pairs each body has, found once for many bodies' [`World::indexed_loads`]: a body's
-    /// loads gathered from its own, not by a pass over every joint and pair of the world for each body (scene I's
+    /// Which joints, contact pairs and external rows each body has, found once for many bodies'
+    /// [`World::indexed_loads`]: a body's loads gathered from its own, not by a pass over every joint and pair of the world for each body (scene I's
     /// weld checks read a thousand bodies' a step, each a pass over its thousand joints).
     #[must_use]
     pub fn load_index(&self) -> LoadIndex {
@@ -186,25 +206,65 @@ impl World {
                 }
             }
         }
-        LoadIndex { joints, pairs, at: (self.steps, self.edits) }
+        let mut rows = vec![Vec::new(); n];
+        for (k, e) in self.externals.iter().enumerate() {
+            for side in e.sides.iter().flatten() {
+                if let ExternalSide::Body { body, .. } = side
+                    && let Some(list) = rows.get_mut(*body)
+                    && list.last() != Some(&k)
+                {
+                    list.push(k);
+                }
+            }
+        }
+        LoadIndex { joints, pairs, rows, at: (self.steps, self.edits) }
     }
 
     /// [`World::body_loads`] through an index ([`World::load_index`]): the same loads in the same order. An index taken
     /// before a step or an edit no longer names the world's joints and pairs, so the loads are then found by passing
     /// over them all: through a stale index, a box lifted clear of the floor read the loads of another box set down
     /// in its pair's place (the round 19 review, risk 13).
-    pub fn indexed_loads(&self, index: &LoadIndex, body: BodyId, out: &mut Vec<BodyLoad>) {
+    pub fn indexed_loads(&self, index: &LoadIndex, body: BodyId, out: &mut Vec<BodyLoad>) -> LoadCount {
         let bi = self.at(body);
         if index.at != (self.steps, self.edits) {
-            self.body_loads(body, out);
-            return;
+            return self.body_loads(body, out);
         }
         out.clear();
         for &j in index.joints.get(bi).into_iter().flatten() {
             self.joint_load_on(j, body, out);
         }
+        let joints = out.len();
         for &k in index.pairs.get(bi).into_iter().flatten() {
             self.pair_loads_on(k, body, out);
+        }
+        let contacts = out.len() - joints;
+        for e in index.rows.get(bi).into_iter().flatten().filter_map(|&k| self.externals.get(k)) {
+            self.row_loads_on(e, bi, out);
+        }
+        LoadCount { joints, contacts, rows: out.len() - joints - contacts }
+    }
+
+    /// An external row's own loads on `body`, as [`World::body_loads`] reads them, added to `out`: a tyre's, to say where
+    /// on the wheel they come in.
+    pub fn row_loads(&self, row: ExternalRowId, body: BodyId, out: &mut Vec<BodyLoad>) {
+        if let (Some(e), bi) = (self.externals.get(self.row_at(row)), self.at(body)) {
+            self.row_loads_on(e, bi, out);
+        }
+    }
+
+    /// Row `e`'s loads on the body at `bi`: its force and moment by each of its sides there, none while it holds
+    /// nothing.
+    fn row_loads_on(&self, e: &ExternalEntry, bi: usize, out: &mut Vec<BodyLoad>) {
+        if e.load == 0.0 {
+            return;
+        }
+        for side in e.sides.iter().flatten() {
+            if let ExternalSide::Body { body, force, local, moment } = *side
+                && body == bi
+            {
+                let at = self.pose_of(bi).transform_point(local);
+                out.push(BodyLoad { at, force: force * e.load, moment: moment * e.load });
+            }
         }
     }
 
@@ -241,11 +301,13 @@ impl World {
     }
 }
 
-/// Each body's joints and contact pairs, by index, for gathering many bodies' loads ([`World::load_index`]).
+/// Each body's joints, contact pairs and external rows, by index, for gathering many bodies' loads
+/// ([`World::load_index`]).
 #[derive(Clone, Debug, Default)]
 pub struct LoadIndex {
     joints: Vec<Vec<usize>>,
     pairs: Vec<Vec<usize>>,
+    rows: Vec<Vec<usize>>,
     /// The world's steps and edits when it was taken.
     at: (u64, u64),
 }

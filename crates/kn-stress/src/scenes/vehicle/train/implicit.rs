@@ -116,7 +116,8 @@ impl Train {
         self.frames.take_up(step);
         let ramp = DVec3::new(PULL * kn_math::det::min(t / 2.0, 1.0), 0.0, 0.0);
         let pull = if self.tow.is_some() { DVec3::ZERO } else { ramp };
-        if self.framed {
+        // Not before the first step, as on the world (`Train::control`).
+        if self.framed && step > 0 {
             let past = self.weld_loads_implicit(solver, pull, step);
             self.past.extend(past.into_iter().flat_map(|(_, welds)| welds));
         }
@@ -220,7 +221,8 @@ impl Train {
                     let touches = implicit_touches(solver, &index, b.implicit_id, touched);
                     let pulled =
                         given((k, b.group.mass, b.chassis), &solver.body_state(b.implicit_id), leads, (pull, tow));
-                    let body = Read { pose, read, touches: &touches, pulled, omega, g };
+                    let held = read.len().saturating_sub(touches.len());
+                    let body = Read { pose, read, held, touches: &touches, pulled, omega, g };
                     let (peak, due) = assess((frames, f), &mut b.motion, &body, (&b.watch, step, h), scratch)?;
                     Some((k, peak, due))
                 },

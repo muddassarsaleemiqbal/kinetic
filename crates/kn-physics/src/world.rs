@@ -64,7 +64,7 @@ pub(crate) use breaks::BREAKS_A_STEP;
 pub use cargo::{Cargo, CargoCounts};
 pub use compliant::MOST_ROW_JOINTS;
 pub use damping::BodyDamping;
-pub use edit::{BodyLoad, LoadIndex};
+pub use edit::{BodyLoad, LoadCount, LoadIndex};
 pub use export::{BodyExport, Export, JointExport, RopeExport};
 pub use external::{ExternalRowId, RowSide};
 pub use layers::ContactLayers;

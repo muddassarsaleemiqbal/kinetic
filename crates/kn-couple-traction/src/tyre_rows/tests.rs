@@ -7,5 +7,6 @@ mod corner;
 mod heat;
 mod hold;
 mod life;
+mod seat;
 mod soil;
 mod turn;

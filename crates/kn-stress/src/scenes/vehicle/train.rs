@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use kn_math::DVec3;
-use kn_physics::{BodyDesc, BodyId, BodyLoad, JointKind, Material, Pose};
+use kn_physics::{BodyDesc, BodyId, BodyLoad, JointId, JointKind, Material, Pose};
 use kn_structure::{Common, PointLoad, Verdict, Watch};
 use kn_units::{Newtons, Seconds};
 use rayon::prelude::*;
@@ -46,6 +46,17 @@ const GROUP: u32 = 0x7EA1;
 /// Bodies solved together on one frame: eight sides make a 64-byte line of each unknown's values, and the 72
 /// chassis at scale 1 make nine batches, about one a core.
 const BATCH: usize = 8;
+
+/// A train's wheels: the radius its rim's parts' centres lie at, its collider's radius, and its axle's height above the
+/// ground (m).
+struct Wheel {
+    ring: f64,
+    radius: f64,
+    height: f64,
+}
+
+/// A wheel that stands on its own parts.
+const SOLID: Wheel = Wheel { ring: WHEEL.0 - PITCH / 2.0, radius: WHEEL.0, height: WHEEL.0 };
 
 /// Bodies a wagon is made of: its chassis and four wheels.
 const PER_WAGON: usize = 5;
@@ -112,6 +123,8 @@ pub(crate) struct Train {
     events: [bool; 2],
     /// The first wagon's chassis part deleted by the edit, and the eleventh wagon's chassis's first part.
     marks: (usize, usize),
+    /// Loads to read on each body besides the world's: where its tyre's road comes into its rim (`shod`).
+    seats: Vec<Vec<BodyLoad>>,
     /// Every body's velocity as the step about to run begins, for its impacts' closing speeds (`impact`).
     before: Before,
     /// The world's step, which its bodies' elastic modes are stepped by.
@@ -156,8 +169,8 @@ fn weld(welds: &mut Vec<Weld>, adjacent: &mut [Vec<usize>], a: usize, b: usize) 
 }
 
 impl Train {
-    /// Lays the parts of `wagons` wagons; returns the parts, welds and each part's welds.
-    fn lay(wagons: usize) -> (Vec<PartSpec>, Vec<Weld>, Vec<Vec<usize>>) {
+    /// Lays the parts of `wagons` wagons, their wheels' rims' `radius` from the axle; returns the parts, welds and each part's welds.
+    fn lay(wagons: usize, radius: f64) -> (Vec<PartSpec>, Vec<Weld>, Vec<Vec<usize>>) {
         let count = wagons * (COLUMNS * ROWS + 4 * RIM);
         let (mut specs, mut welds, mut adjacent) = (Vec::with_capacity(count), Vec::new(), vec![Vec::new(); count]);
         for _ in 0..wagons {
@@ -178,7 +191,6 @@ impl Train {
             }
             for _ in 0..4 {
                 let base = specs.len();
-                let radius = WHEEL.0 - PITCH / 2.0;
                 for k in 0..RIM {
                     let a = core::f64::consts::TAU * real(k) / real(RIM);
                     // The wheel's body frame has x along the axle.
@@ -197,22 +209,33 @@ impl Train {
     }
 
     /// [`Train::lay_down`] of `k` rows of 72 wagons with their frames.
+    #[cfg(test)]
     pub(crate) fn add(stage: &mut Stage, k: u32, origin: DVec3) -> Option<Self> {
         Self::lay_down(stage, (usize::try_from(k.max(1)).unwrap_or(1), WAGONS), origin, true)
     }
 
-    /// Builds a train of so many rows of so many wagons, with its welds' frames if `framed`, into `stage`, the first row's lead wagon at `origin` and the rest
-    /// behind it along −x, each further row `ROW_SPACING` along −z. (One row of `k` × 72 wagons ran 1,080 m at
+    /// Builds a train of so many rows of so many wagons, with its welds' frames if `framed`, into `stage`, the first
+    /// row's lead wagon at `origin` and the rest behind it along −x, each further row `ROW_SPACING` along −z. (One row of `k` × 72 wagons ran 1,080 m at
     /// `k` = 2, past the 2 km ground's edge, and its last wagons hung off it.)
     pub(crate) fn lay_down(stage: &mut Stage, size: (usize, usize), origin: DVec3, framed: bool) -> Option<Self> {
+        Self::build(stage, (size, framed), origin, &SOLID).map(|(train, _)| train)
+    }
+
+    /// [`Self::lay_down`] on wheels `wheel`, with each wheel's hub, wagon by wagon.
+    fn build(
+        stage: &mut Stage,
+        (size, framed): ((usize, usize), bool),
+        origin: DVec3,
+        wheel: &Wheel,
+    ) -> Option<(Self, Vec<JointId>)> {
         let wagons = size.0 * size.1;
-        let (specs, welds, adjacent) = Self::lay(wagons);
+        let (specs, welds, adjacent) = Self::lay(wagons, wheel.ring);
         let started = Instant::now();
         let every: Vec<usize> = (0..specs.len()).collect();
         let groups = split(&every, &specs, &welds, &adjacent);
         let grouped = started.elapsed().as_secs_f64() * 1e3;
         let mut rig = Rig::new(&mut stage.world, GROUP);
-        let mut ids = Vec::with_capacity(groups.len());
+        let (mut ids, mut hubs) = (Vec::with_capacity(groups.len()), Vec::with_capacity(4 * wagons));
         let mut previous: Option<(BodyId, f64)> = None;
         let length = real(COLUMNS) * PITCH;
         for w in 0..wagons {
@@ -222,13 +245,13 @@ impl Train {
             }
             let x0 = origin.x - real(place) * (length + GAP);
             let z = origin.z - real(row) * ROW_SPACING;
-            let at = DVec3::new(x0, origin.y + WHEEL.0 * 2.0, z);
+            let at = DVec3::new(x0, origin.y + (wheel.height + WHEEL.0), z);
             let chassis = rig.part(cuboid(length, PITCH, real(ROWS) * PITCH), Material::STEEL, at, along(DVec3::X))?;
             ids.push(chassis);
             for (dx, dz) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
-                let centre = DVec3::new(x0 + dx * (length / 2.0 - 0.7), origin.y + WHEEL.0, z + dz * 1.1);
-                let id = rig.part(cylinder(WHEEL.0, WHEEL.1), Material::STEEL, centre, along(DVec3::Z))?;
-                rig.joint(JointKind::Hinge { limits: None }, chassis, id, centre, DVec3::Z)?;
+                let centre = DVec3::new(x0 + dx * (length / 2.0 - 0.7), origin.y + wheel.height, z + dz * 1.1);
+                let id = rig.part(cylinder(wheel.radius, WHEEL.1), Material::STEEL, centre, along(DVec3::Z))?;
+                hubs.push(rig.joint(JointKind::Hinge { limits: None }, chassis, id, centre, DVec3::Z)?);
                 ids.push(id);
             }
             if let Some((front, front_x)) = previous {
@@ -256,6 +279,7 @@ impl Train {
             pieces: 0,
             events: [false; 2],
             marks: (5 * ROWS + 9, (size.1 - 1).min(10) * per_wagon),
+            seats: Vec::new(),
             before: Before::new(),
             step: stage.world.settings().step,
             gone: Vec::new(),
@@ -270,7 +294,7 @@ impl Train {
             let body = train.body(id, group, DVec3::ZERO, None, k % PER_WAGON == 0);
             train.bodies.push(body);
         }
-        Some(train)
+        Some((train, hubs))
     }
 
     /// A body of the train for world body `id` holding `group`, its origin at `origin` in the parts' frame, with its
@@ -422,7 +446,8 @@ impl Train {
         let started = Instant::now();
         let world = &stage.world;
         let g = world.settings().gravity;
-        let (frames, leads, before, h) = (&self.frames, self.leads, &self.before, self.step);
+        let (frames, leads, h) = (&self.frames, self.leads, self.step);
+        let (before, seats) = (&self.before, &self.seats);
         let side = kn_units::Meters::new(WELD_SIDE);
         let section = kn_physics::Section::Rectangle { y: side, z: side };
         // Each body's joints and contact pairs found once, not by a pass over the world's for each body.
@@ -444,11 +469,12 @@ impl Train {
                         b.motion = Motion::default();
                         return None;
                     }
-                    world.indexed_loads(&index, b.id, read);
+                    let held = world.indexed_loads(&index, b.id, read).joints;
+                    read.extend(seats.get(k).into_iter().flatten());
                     let touches = world_touches(world, before, b.id, touched);
                     let pulled =
                         is_lead(k, leads).then_some(BodyLoad { at: pose.position, force: pull, moment: DVec3::ZERO });
-                    let body = Read { pose, read, touches: &touches, pulled, omega, g };
+                    let body = Read { pose, read, held, touches: &touches, pulled, omega, g };
                     let (peak, due) = assess((frames, f), &mut b.motion, &body, (&b.watch, step, h), scratch)?;
                     Some((k, peak, due))
                 },
@@ -523,7 +549,7 @@ fn solve_direct(
 }
 
 /// A chassis's ports in its frame (its origin at `origin` in the parts' frame): its four axles, below its corners
-/// (`Train::add` hinges its wheels there), its two drawbar eyes, half the gap beyond its ends, and its centre, where
+/// (`Train::build` hinges its wheels there), its two drawbar eyes, half the gap beyond its ends, and its centre, where
 /// a lead wagon is pulled; its axles share its weight (`mass`, kg), which orders its table's beams.
 fn chassis_ports(origin: DVec3, mass: f64) -> Ports {
     let half = real(COLUMNS) * PITCH / 2.0;
@@ -542,8 +568,11 @@ fn chassis_ports(origin: DVec3, mass: f64) -> Ports {
 mod check;
 mod implicit;
 mod keep;
+mod shod;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use shod::Shod;
 
 impl Part for Train {
     fn control(&mut self, stage: &mut Stage, t: f64, step: u64) -> bool {
@@ -551,8 +580,12 @@ impl Part for Train {
         // The welds' loads are solved on the steps their watches call for, and those past steel's ultimate strength
         // counted. They break nothing yet (decisions §20, §111).
         let pull = DVec3::new(PULL * kn_math::det::min(t / 2.0, 1.0), 0.0, 0.0);
-        let past = self.weld_loads(stage, pull, step);
-        self.past.extend(past.into_iter().flat_map(|(_, welds)| welds));
+        // Before the first step no load has been read: a chassis taken as held by nothing starts its motion unbent, and
+        // its weight and its wheels then come on at a step and ring it to twice its rest (`check`).
+        if step > 0 {
+            let past = self.weld_loads(stage, pull, step);
+            self.past.extend(past.into_iter().flat_map(|(_, welds)| welds));
+        }
         let mut hit = std::collections::BTreeSet::new();
         if !self.events[0] && t >= 2.0 {
             self.events[0] = true;

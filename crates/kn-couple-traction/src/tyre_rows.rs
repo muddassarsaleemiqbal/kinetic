@@ -19,7 +19,7 @@
 //! A tyre given a life of its own ([`Life`]) stands at its own air's pressure and heats, wears and leaks (`life`).
 //!
 //! The rows act through the wheel's centre with the moment about it of the point the patch's rolling radius below it,
-//! toward the contact point (K5; `State::radius`). After the step, the series rows' forces and carried deflections and
+//! toward the contact point (K5; `State::radius`). Where on the rim they come in, for reading its stress, is `seat`. After the step, the series rows' forces and carried deflections and
 //! the slip speed are read back as the next step's state.
 
 mod finish;
@@ -28,6 +28,7 @@ mod heat;
 mod life;
 mod prepare;
 mod road;
+mod seat;
 mod soil;
 #[cfg(test)]
 mod tests;

@@ -21213,3 +21213,32 @@ craft go on bit for bit from a save taken after the sea has followed the wind. I
 helicopter, pickup and rig stays up, on a 3.9 m sea under 11.6 m/s. W1 and W5 hash the same on one thread and ten. On this
 4-thread machine a frame of W1 takes 1.4 s and of W5 1.8 s, nearly all of it the ground under the pickups, which is C1's own
 (0.5 s without rain): for the speed phase.
+
+## 552. The road train stands on tyres, and a body's loads include what its rows push with (closes #107; plan 1.14) (2026-12-22)
+
+**What was wrong.** Three things kept scene I's wheel rims from reading a true load on `World`, the first two found while
+putting the third right.
+
+1. `World::body_loads` left out external rows. A wheel on a tyre read its hub's load and nothing under it, so the check took
+   it as pushed down with nothing holding it up. **Decided:** the rows' forces and moments are read with the joints' and the
+   contacts', in the index too, and the call says how many came from each (`LoadCount`), which the impact rule needs: a
+   joint holds a struck body, a spring row does not.
+2. The first weld check ran before the first step, when no load had been read. The chassis's elastic modes started unbent, its
+   weight came on one step later, and it rang to 0.33 of steel's strength, twice its rest. **Decided:** no check before a step.
+   `kn-implicit`'s train had the same start and read 0.175 where it stands at 0.169.
+3. A rigid cylinder on a rigid plane puts its load on its tread's edges in a split statics leaves open (0.965 on one). The
+   owner left it for the tyre model (2026-12-16). **Decided:** the train of `vehicle_lifted` stands on 288 tyres of
+   315/70R22.5 at their placard pressure (26.8 kN each of 34.8 kN rated), laid at the height its weight presses them to. The rim is
+   fifteen 0.1 m cubes at the bead's radius, where they touch end to end. The scene as hashed keeps its solid wheels, so its hash and
+   its times stay comparable.
+
+**Where a tyre's load enters its rim.** The rows act at the wheel's centre, which moves the wheel rightly and loads its rim
+nowhere. `Tyre::seat` gives what to add to a wheel's loads so the road's force comes in over the bead seats within 40° of the patch's
+line, its share falling as `cos(πθ / 2θ₀)` (Stearns, Srivatsan, Gao and Lam, *Int. J. Rotating Machinery*, 2006, eq. 2, the angle
+read from strains round a loaded wheel). The loads added sum to nothing, so no equilibrium changes. The air's even pressure on the
+seats holds itself and is left out: a rim's hoop stress from it is not checked.
+
+**Measured.** On tyres the train stands with under 0.01 J in it. Its worst weld is a chassis's at 0.169 of ultimate, against
+0.169 on `kn-implicit`'s compliant contacts, and its rims' worst is 0.042 (0.70 to 0.80 when #107 was opened, 0.54 after §114).
+
+**Left for the speed phase.** The train's 1,728 rows on trees of 360 bodies cost it about ten times the solid train's step.
