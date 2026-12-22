@@ -64,6 +64,17 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
                 out.push(Dial { rpm, tone: if rpm > 30.0 { Tone::Busy } else { Tone::Plain } });
             }
         }
+        Rig::Express(e) => {
+            // Its wheels, and its pantograph, amber while it arcs and red off the wire.
+            let r = e.reading();
+            out.push(Dial { rpm: r.wheels, tone: if r.closed.0 { Tone::Good } else { Tone::Plain } });
+            let tone = match (r.closed.1, r.power.1 > 0.1) {
+                (_, true) => Tone::Busy,
+                (true, false) => Tone::Good,
+                (false, false) => Tone::Bad,
+            };
+            out.push(Dial { rpm: 0.0, tone });
+        }
         Rig::Searchlight(s) => {
             // Its turntable, red while its light is out, and its jack's motor.
             let r = s.reading();
@@ -117,7 +128,9 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
         | Rig::Splitter(_)
         | Rig::Backhoe(_)
         | Rig::Offroad(_)
-        | Rig::TailLift(_) => drive_dials(&lab.rig, &mut out),
+        | Rig::TailLift(_)
+        | Rig::Elevator(_)
+        | Rig::Scooter(_) => drive_dials(&lab.rig, &mut out),
         Rig::Scene(s) => scene_dials(s, &mut out),
         Rig::Broken => {}
     }
@@ -234,6 +247,22 @@ fn drive_dials(rig: &Rig, out: &mut Vec<Dial>) {
             for (w, slip) in o.wheels().into_iter().zip(r.spins) {
                 out.push(Dial { rpm: w, tone: if slip.abs() > 0.8 { Tone::Bad } else { Tone::Plain } });
             }
+        }
+        Rig::Scooter(s) => {
+            // Its front pulley, its back one, red where its belt slips, and its wheel.
+            let r = s.reading();
+            let tone = if r.belt.2 > 0.95 || s.parted() { Tone::Bad } else { Tone::Good };
+            out.push(Dial { rpm: r.engine.0, tone });
+            out.push(Dial { rpm: r.shoes.0, tone });
+            out.push(Dial { rpm: r.shoes.1, tone: if r.shoes.2 { Tone::Good } else { Tone::Plain } });
+        }
+        Rig::Elevator(e) => {
+            // Its motor, its head pulley, red where that rubs on its belt, and its boot's pulley, that the belt turns.
+            let r = e.reading();
+            let boot = r.belt.1 / 0.25 * 30.0 / core::f64::consts::PI;
+            out.push(Dial { rpm: r.motor.0, tone: if r.motor.3 || r.stopped { Tone::Bad } else { Tone::Good } });
+            out.push(Dial { rpm: r.belt.0, tone: if r.belt.2 > 500.0 { Tone::Bad } else { Tone::Good } });
+            out.push(Dial { rpm: boot, tone: if e.chain().harm().1 { Tone::Bad } else { Tone::Plain } });
         }
         Rig::TailLift(t) => {
             // Its pack's motor, red where its thermal switch has it off.

@@ -26417,3 +26417,64 @@ a rope is a row in the solver and no body, so no lab drew one.
   flywheel a shaft): the roadmap's steps 2.08 to 2.13 now name them, and CK-11 (`look-stability.md` §4.4) fails one left still.
 
 **Left.** What the labs still leave out, bench by bench: #159.
+
+## 827. A roller chain that stretches, jumps and snaps (`kn_drivetrain::chain`; `docs/catalogue/drivetrain.md`, `chain_drive`) (2026-12-22)
+
+**Decision.** One stiff strand between two polygons, solved at the step's end with both shafts' loads (`Loaded`, as the belt of §828): its ripple comes from the sprockets' tooth angles, and
+nothing is averaged. Wear is Archard's law on the pins' turning at each sprocket, its one constant fitted to ISO 10823's rating (3 % longer in 15,000 h at its rated pressure). Jumping is
+decided by the slack side: Binder's fall of the pull along the engaged teeth says what is left at the last one, and the slack side's sag or tensioner has to hold that. A worn chain rides up
+its teeth by `r ε`, which here takes engaged teeth away in proportion (an estimate; no published law found). It lets go for a pitch at each jump.
+
+**Checked.** The ratio and its ripple; 2.97 % after 15,000 h and, dry, after 150; it climbs off a sprocket of `N` teeth at `200/N` per cent, the workshop rule, within 5 %. A new chain holds a
+jerk of three times its rating by its own weight.
+
+**Left out.** The links' own masses, so its whip and the roar of a fast one; the chordal rise of the strand; silent and leaf chains.
+
+**Shown** on machines bench 4's twelfth station: a bucket elevator lifting 50 t/h by 22 m on 12B links. A stick in its boot stops the belt while its pulley rubs on it with 12 kW, and OSHA
+1910.272's motion switch stops the motor; bridged, the motor's overload relay takes a good minute. A chain 1.2 % longer, never taken up, jumps at its everyday work; taken up it holds
+there and jumps at a jam; a tensioner keeps it on. A cracked link snaps as it starts on a full leg, and without a backstop the leg runs back.
+
+## 828. A belt gearbox that shifts itself (`kn_drivetrain::variator`; `docs/catalogue/gearboxes.md`, `gearbox_cvt`'s small-vehicle preset) (2026-12-22)
+
+**Decision.** `gearbox::Cvt` takes its ratio and its clamping from a controller, as a car's does. A scooter has no controller: rollers, a spring and a cam decide. So this is a part of its own
+that has no ratio to set. The rollers' push is `m ω² ρ dρ/dz`, by virtual work, so their ramp is given as what they gain in radius and its shape cannot disagree with itself. The pulleys trade
+radius at one belt length, solved exactly. The driver asks up to 1.3 times the driven pulley's push under load (Worley, 1955), and the ratio creeps toward balance as fast as the belt turns
+(Shafai's law, its constant an estimate). The pull is Euler's with the groove's wedge; since the cam's push grows with the pull, the most it holds is solved with that loop shut. Slip heats
+it; past 130 °C it glazes; it wears by the work it creeps and slips away, fitted to the 20,000 km that makers give a belt, and narrower it sits deeper in front.
+
+**Checked.** Held at 10 N·m it stays in its lowest gear to 6,000 r/min and is through by 7,000; at 2 N·m by 5,000; rollers a quarter heavier shift it up sooner. It pulls 11.8 N·m new in its
+lowest gear against its engine's 10.
+
+**Shown** on machines bench 4's thirteenth station, a 150 cm³ scooter: 50 km/h in 6 s, 87 km/h flat out, which is what that class does. Heavy rollers cost it half a second in 100 m, water one,
+a tired spring one and a half.
+
+## 829. A control cable, and a clutch with air to help it (`kn_drivetrain::cable`, `kn_drivetrain::clutch::AirServo`; `docs/catalogue/joints.md`, `control_cable`; `gearboxes.md`, `clutch_actuator`) (2026-12-22)
+
+**Decision: the cable is a play between two pulls.** Its bends take a share `1 − e^{−μθ}` of what a hand gives, and grime binds it besides; between what pulling brings and what letting go leaves,
+its far end stands still. So its lag and a throttle that sticks open are one law and not two effects. It is quasi-static: a wire's own mass is a few grams. A hand can place its end (`draw`, a grip) or
+pull it with a force (`haul`, a lever). It stretches by the pull along it, and a wire cannot push.
+
+**Decision: the servo's oil moves the bearing, its air only pushes.** The pedal's travel is the oil's, so with no air the pedal still works, if a leg can hold it. A leg has 450 N (an estimate; ISO
+3789's class of limits is under half of that for every day). The valve's air follows the oil's pressure at a set gain through a port by ISO 6358.
+
+**Checked.** 75.6 % passed round 200° at 0.08; a new throttle comes back shut, a rusted one stays where it was. A 7 kN bearing asks 156 N with 8 bar and 302 with 2, by the areas to 5 N; with none it stops
+at 2.8 of 10 mm.
+
+**Shown** on bench 4: the scooter's throttle and brake are on cables (`U` rusts them, `O` freezes the brake's, `B` frays it), and the truck can have a clutch of twice the clamp on a servo (`G`), whose
+air bled away (`C`) leaves its driver in whatever gear is in.
+
+## 870. A pantograph under its contact line (`kn_rail::{overhead, pantograph}`; `docs/catalogue/rail.md`, `pantograph`; `world.md`, `overhead_line`) (2026-12-22)
+
+**Decision: the line is two strings of half-metre pieces,** written as what they move by from where they hang still, so that no sag has to be found first; droppers go slack by what they carried. The
+simpler model that many papers use, a spring that varies along the span, has no waves, and it is the waves that limit a line's speed. The pieces of time are a millisecond, four to a step, for 1,200
+pieces of wire in ten spans. The spans close on themselves: a train can run for ever, and a decay of 0.35 a second takes its waves out before they come round. The wires' own rubbing is taken on how fast
+they bend, which keeps the half-metre pieces from ringing; that and a steady arm's 0.4 kg are estimates.
+
+**Checked against EN 50318's reference case,** the parameters and the bounds as Zdziebko and Uhl's group print them (Archives of Transport 2016; Eksploatacja i Niezawodność 24, 2022; the standard itself
+is sold). They print the two wires' tensions and masses the other way round than some others do; theirs is what meets the bounds. At 250 km/h: mean 115.8 N, spread 29.4, 60.6 to 189.8 N, 53.5 mm of
+uplift, no loss. At 300: 115.8, 33.6, 49.8 to 199.9 N, no loss, and 66.4 mm of uplift against 55 to 65, the one bound missed. At 400 km/h, near the wire's 440, it is off the wire for a fifth of the time.
+
+**Decision: strips wear by three works,** rubbing, the contact's heat and arcs, fitted to plain carbon's some 100,000 km at 160 km/h. Worn through, the groove in them that holds the bellows' air opens
+and the pantograph drops by itself (the catalogue's automatic dropping device).
+
+**Shown** on machines bench 2's fifth station: a 400 t express of 8.8 MW. A new line takes 270 km/h with no arcs; an old one at 10 kN, whose waves run at 348 km/h, does not.

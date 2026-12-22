@@ -37,10 +37,12 @@ use super::stand::Stand;
 
 mod descent;
 mod driver;
+mod release;
 
 use descent::Descent;
 pub use descent::Slower;
 use driver::Driver;
+use release::{ClutchRelease, heavy};
 
 const DT: f64 = 1.0 / 240.0;
 /// The gears' ratios, reverse last.
@@ -164,6 +166,8 @@ pub struct TruckReading {
     pub output_rpm: f64,
     /// The clutch pedal, 0 up to 1 on the floor.
     pub pedal: f64,
+    /// The foot's push on it, N, the air behind its servo, bar, and whether it has one.
+    pub leg: (f64, f64, bool),
     /// The clutch's slip, rpm.
     pub slip: f64,
     /// The torque it carries, N·m, smoothed over the firing pulses.
@@ -237,6 +241,7 @@ pub struct TruckRig {
     brakes: Handle<Clutch>,
     retarder: Handle<Retarder>,
     descent: Descent,
+    release: ClutchRelease,
     driver: Driver,
     hill: f64,
     braked: bool,
@@ -315,6 +320,7 @@ impl TruckRig {
             brakes,
             retarder,
             descent,
+            release: ClutchRelease::new(),
             driver: Driver::new(),
             hill: 0.0,
             braked: true,
@@ -329,6 +335,20 @@ impl TruckRig {
     #[must_use]
     pub const fn dt() -> f64 {
         DT
+    }
+
+    /// Fits a cover of twice the clamp, for pulling a heavy trailer, and the air servo that its pedal then needs; or the old one again. Says whether it is the heavy one.
+    pub fn stiffen(&mut self) -> bool {
+        let stiff = !self.release.helped();
+        let spec = if stiff { heavy(clutch()) } else { clutch() };
+        self.dry = DryClutch::new(spec, self.clutch, self.dry.plate());
+        self.release.fit(stiff);
+        stiff
+    }
+
+    /// Bleeds the truck's air away or fills it again; says whether it has air.
+    pub fn bleed(&mut self) -> bool {
+        self.release.bleed()
     }
 
     /// Asks the driver for gear `gear` (an index into [`GEARS`]), or neutral, through the clutch and the ring.
@@ -518,7 +538,10 @@ impl TruckRig {
         let road = self.road(self.stand.motion(self.wheels).1);
         self.stand.line.apply(self.wheels, -road, 0.0);
         let pads = self.hold();
-        self.dry.press(&mut self.stand.line, Meters::new(self.driver.travel()));
+        let (travel, floor) = (self.driver.travel(), self.driver.floor());
+        let at = self.release.press(travel, floor, self.dry.cover(), self.dry.facing().thinned(), DT);
+        self.driver.stopped(at);
+        self.dry.press(&mut self.stand.line, Meters::new(at));
         self.stand.step();
         self.heat_brakes(pads);
         let housing = Kelvin::from_celsius(HOUSING).unwrap_or(Kelvin::STANDARD_AMBIENT);
@@ -557,6 +580,7 @@ impl TruckRig {
             road: rate(self.wheels) * wheel / axle * 3.6,
             output_rpm: rate(self.output) * rpm,
             pedal: self.driver.pedal(),
+            leg: (self.release.feels().0, self.release.feels().1, self.release.helped()),
             slip: (rate(self.crank) - rate(self.disc)) * rpm,
             torque: self.carried,
             clamp: self.dry.clamp().value(),

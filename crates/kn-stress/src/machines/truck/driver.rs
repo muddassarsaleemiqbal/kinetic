@@ -68,6 +68,16 @@ impl Driver {
         self.travel
     }
 
+    /// The release bearing's travel with the pedal on the floor, m.
+    pub(super) const fn floor(&self) -> f64 {
+        self.floor
+    }
+
+    /// The pedal came no further than `travel` of what the foot asked.
+    pub(super) const fn stopped(&mut self, travel: f64) {
+        self.travel = travel;
+    }
+
     /// The pedal, 0 up to 1 on the floor.
     pub(super) fn pedal(&self) -> f64 {
         self.travel / self.floor.max(1e-9)

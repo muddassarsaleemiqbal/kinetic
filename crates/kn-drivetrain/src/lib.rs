@@ -10,6 +10,8 @@
 //! Every model cites its published source in its module's doc comment; nothing is taken from any game.
 
 pub mod belt;
+pub mod cable;
+pub mod chain;
 pub mod clutch;
 pub mod converter;
 pub mod differential;
@@ -21,6 +23,7 @@ pub mod retarder;
 pub mod screw;
 pub mod shaft;
 pub mod transfer;
+pub mod variator;
 
 pub use line::{
     Coupling, CouplingId, Driveline, Handle, Motion, Part, Plan, RIGID, Row, RowId, RowKind, Shaft, ShaftDrive, Solved,

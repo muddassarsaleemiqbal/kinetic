@@ -217,3 +217,42 @@ fn an_oil_retarder_heats_the_engines_water() {
     assert!(top.water > fourth.water + 3.0 && fourth.water > 86.0 && top.brakes[0].max(fourth.brakes[0]) < 40.0);
     assert!(steep.retarded > 690.0 && steep.brakes[0] > 80.0 && steep.water > top.water + 2.0);
 }
+
+/// A plain clutch asks a leg for some hundred newtons. One of twice the clamp asks hardly more with its servo's air; with that bled away the leg cannot get its pedal to the floor, so the
+/// truck stays in its gear, and with the air back the change goes through.
+#[test]
+fn a_heavy_clutch_needs_its_air() {
+    let push = |r: &mut TruckRig, to: usize| {
+        r.change(Some(to));
+        let mut most = 0.0_f64;
+        for _ in 0..720 {
+            r.step();
+            most = most.max(r.reading().leg.0);
+        }
+        println!(
+            "{:?}, {most:.0} N at most, {:.2} bar, pedal {:.2}, holds {:.0} N·m",
+            r.reading().gear,
+            r.reading().leg.1,
+            r.reading().pedal,
+            r.reading().holds
+        );
+        most
+    };
+    let mut r = TruckRig::new().unwrap();
+    r.run(0.5);
+    let plain = push(&mut r, 0);
+    assert_eq!(r.reading().gear, Synchro::Engaged(0));
+    let held = r.reading().holds;
+    let mut r = TruckRig::new().unwrap();
+    assert!(r.stiffen());
+    r.run(0.5);
+    let helped = push(&mut r, 0);
+    assert!(r.reading().gear == Synchro::Engaged(0) && r.reading().holds > 1.8 * held);
+    assert!((100.0..300.0).contains(&plain) && helped < 1.3 * plain, "{plain} N, {helped} N");
+    assert!(!r.bleed());
+    push(&mut r, 1);
+    assert!(r.reading().gear == Synchro::Engaged(0) && r.reading().pedal < 0.8);
+    assert!(r.bleed());
+    r.run(2.0);
+    assert_eq!(r.reading().gear, Synchro::Engaged(1));
+}

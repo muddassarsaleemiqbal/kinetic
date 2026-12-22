@@ -9,7 +9,10 @@ use crate::sim::{DRIVE_STATIONS, ENGINE_STATIONS, Lab, MOTOR_STATIONS, STORAGE_S
 pub fn benches() -> Vec<Bench> {
     let numbered = |n: usize, of: usize| (0..of).map(move |k| format!("{n}-station-{}", k + 1));
     let mut out = Bench::stations("Digit1", numbered(1, ENGINE_STATIONS));
-    out.extend(Bench::stations("Digit2", ["2-gensets", "2-standby", "2-yard", "2-searchlight"].map(str::to_owned)));
+    out.extend(Bench::stations(
+        "Digit2",
+        ["2-gensets", "2-standby", "2-yard", "2-searchlight", "2-express"].map(str::to_owned),
+    ));
     out.extend(Bench::stations("Digit3", numbered(3, MOTOR_STATIONS)));
     out.extend(Bench::stations("Digit4", numbered(4, DRIVE_STATIONS)));
     out.extend(Bench::stations("Digit5", numbered(5, STORAGE_STATIONS)));

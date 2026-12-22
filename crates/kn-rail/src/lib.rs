@@ -12,6 +12,7 @@
 //! - [`flat`]: wheel flats worn by locked slides, and the dip they put in the contact.
 //! - [`worn`]: the profile a wheel wears to as it rolls, and the lathe that turns it again.
 //! - [`coupler`]: buffers, screw couplings and AAR knuckles with their draft gear, as force laws.
+//! - [`overhead`]: the contact line over an electric railway, and [`pantograph`]: what runs along it.
 //!
 //! Every model cites its published source; nothing is taken from any game. The `rail.md` §8 cases are tests beside
 //! the models they check.
@@ -21,6 +22,8 @@ pub mod creep;
 pub mod derail;
 pub mod flat;
 pub mod hertz;
+pub mod overhead;
+pub mod pantograph;
 pub mod profile;
 pub mod section;
 pub mod table;

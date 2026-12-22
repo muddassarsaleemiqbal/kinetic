@@ -133,6 +133,14 @@ pub(super) fn act_truck(act: Act, t: &mut TruckRig, note: &mut String) {
             };
             word.clone_into(note);
         }
+        Act::Glow => {
+            let word = if t.stiffen() { "a clutch of twice the clamp on an air servo" } else { "its own clutch again" };
+            word.clone_into(note);
+        }
+        Act::Charge => {
+            let word = if t.bleed() { "its air is back" } else { "its air is bled away" };
+            word.clone_into(note);
+        }
         Act::Sharing => {
             let r = t.reading();
             let to = if r.held.is_some() { None } else { Some(r.road.max(HELD)) };

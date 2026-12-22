@@ -262,6 +262,8 @@ fn bench_twos_site_rides_a_mains_failure() {
     switchyard(&mut lab);
     assert!(lab.act(Act::NextStation) && lab.power_station == 3);
     searchlight(&mut lab);
+    assert!(lab.act(Act::NextStation) && lab.power_station == 4);
+    express(&mut lab);
     assert!(lab.act(Act::NextStation) && lab.power_station == 0);
 }
 
@@ -283,6 +285,23 @@ fn searchlight(lab: &mut Lab) {
     lab.act(Act::Excite);
     run(lab, 120);
     assert!(text(lab).contains("latched, 0.1 mm") || text(lab).contains("latched, 0.0 mm"), "{}", text(lab));
+}
+
+/// The express pulls away, and rolls on without power when its pantograph is let down, by its keys.
+fn express(lab: &mut Lab) {
+    lab.build();
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    run(lab, 60);
+    (0..3).for_each(|_| assert!(!lab.act(Act::LoadUp)));
+    assert!(lab.note.contains("120 km/h"));
+    run(lab, 600);
+    let Rig::Express(e) = &lab.rig else { panic!("the fifth station is the express") };
+    assert!(e.reading().road.0 > 15.0 && e.reading().closed == (true, true), "{:?}", e.reading());
+    lab.act(Act::Synchronise);
+    run(lab, 240);
+    assert!(text(lab).contains("OFF THE WIRE") && text(lab).contains("breaker OPEN"), "{}", text(lab));
+    lab.act(Act::Sharing);
+    assert!(text(lab).contains("OLD slack"), "{}", text(lab));
 }
 
 /// The yard's transformer is switched on, a spanner falls on the board with its maintenance switch on, and its bank is changed, by its keys.
@@ -453,6 +472,8 @@ fn bench_fours_truck_goes_by_its_keys() {
     hydraulics(&mut lab);
     offroad(&mut lab);
     tail_lift(&mut lab);
+    elevator(&mut lab);
+    scooter(&mut lab);
     assert!(lab.act(Act::NextStation));
     assert_eq!(lab.drive_station, 0, "round to the dyno");
 }
@@ -541,6 +562,61 @@ fn tail_lift(lab: &mut Lab) {
     lab.act(Act::Pump);
     run(lab, 600);
     assert!(up(lab) > flat, "{flat} {}", text(lab));
+}
+
+/// Bench 4's elevator lifts its grain, stops itself on a stick, and snaps a cracked link as it starts full, by its keys.
+fn elevator(lab: &mut Lab) {
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    lab.act(Act::Start);
+    run(lab, 180);
+    (0..5).for_each(|_| assert!(!lab.act(Act::LoadUp)));
+    assert!(lab.note.contains("50 t/h"));
+    run(lab, 1_500);
+    let over = match &lab.rig {
+        Rig::Elevator(e) => e.reading().grain.0,
+        _ => panic!("the twelfth station is the elevator"),
+    };
+    assert!(over > 45.0, "{over} t/h, {}", text(lab));
+    lab.act(Act::Jam);
+    run(lab, 120);
+    assert!(text(lab).contains("STOPPED by its motion switch"), "{}", text(lab));
+    lab.act(Act::Jam);
+    lab.act(Act::Nail);
+    lab.act(Act::Weaken);
+    lab.act(Act::Start);
+    run(lab, 120);
+    assert!(text(lab).contains("HAS SNAPPED") && text(lab).contains("backstop OFF"), "{}", text(lab));
+    let Rig::Elevator(e) = &lab.rig else { panic!("the twelfth station is the elevator") };
+    assert!(e.reading().belt.1 < -0.5, "{:?}", e.reading());
+    lab.act(Act::Reset);
+    lab.act(Act::Sharing);
+    assert!(lab.note.contains("% longer"), "{}", lab.note);
+}
+
+/// Bench 4's scooter pulls away, shifts itself up, and parts a belt worn through, by its keys.
+fn scooter(lab: &mut Lab) {
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    lab.act(Act::Start);
+    run(lab, 240);
+    assert!(text(lab).contains("belt 2.51 : 1") && text(lab).contains("0 m gone"), "{}", text(lab));
+    (0..4).for_each(|_| assert!(!lab.act(Act::LoadUp)));
+    assert!(lab.note.contains("100 %"));
+    run(lab, 900);
+    let Rig::Scooter(s) = &lab.rig else { panic!("the thirteenth station is the scooter") };
+    let r = s.reading();
+    assert!(r.road.0 > 15.0 && r.belt.0 < 1.0, "{r:?}");
+    lab.act(Act::Pump);
+    run(lab, 2);
+    assert!(text(lab).contains("WET"), "{}", text(lab));
+    (0..6).for_each(|_| assert!(!lab.act(Act::Nail)));
+    assert!(text(lab).contains("HAS PARTED"), "{}", text(lab));
+    lab.act(Act::Reset);
+    lab.act(Act::Sharing);
+    assert!(lab.note.contains("15.0 g") && !text(lab).contains("PARTED"), "{}", lab.note);
 }
 
 /// Bench 4's four-wheel drive spins its rear wheels on snow, and climbs with all four, by its keys.

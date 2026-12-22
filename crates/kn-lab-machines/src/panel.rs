@@ -14,9 +14,12 @@ use crate::palette::{self, Tone};
 use crate::sim::{Lab, Rig};
 
 mod air;
+mod elevator;
+mod express;
 mod hoist;
 mod hydraulics;
 mod offroad;
+mod scooter;
 mod searchlight;
 mod standby;
 mod stations;
@@ -292,9 +295,12 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Standby(s) => standby::standby_lines(s),
         Rig::Yard(y) => yard::yard_lines(y),
         Rig::Searchlight(s) => searchlight::searchlight_lines(s),
+        Rig::Express(e) => express::express_lines(e),
         Rig::Backhoe(b) => hydraulics::backhoe_lines(b),
         Rig::Offroad(o) => offroad::lines(o),
         Rig::TailLift(t) => hydraulics::tail_lift_lines(t),
+        Rig::Elevator(e) => elevator::elevator_lines(e),
+        Rig::Scooter(s) => scooter::scooter_lines(s),
         Rig::Cells(c) => stations::cell_lines(c, lab.warp()),
         Rig::Crank(c) => stations::crank_lines(c, lab.warp()),
         Rig::Wagons(p) => stations::wagon_lines(p),
@@ -397,6 +403,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Standby(_) => {
             "Tab station  Enter the mains out or back  - = what runs into the pit  U the panel off the UPS  K the set's tank dry"
         }
+        Rig::Express(_) => {
+            "Tab station  - = speed  Enter pantograph down or up  O its breaker  H another line  N worn strips  X new strips  K leaking bellows"
+        }
         Rig::Searchlight(_) => {
             "Tab station  - = the jack  Up Down the turntable  N dirt on its rings  U its plug  H a bad road  \
              Enter another weight  J its limit switches  K ice on its rod  X mend"
@@ -422,7 +431,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Pto(_) => "Tab station  Enter engage or brake the PTO  J jam  Up Down limiter  N a winter's rust",
         Rig::Truck(_) => {
             "Tab station  Up Down gear  F ram it  - = accelerator  J brakes  K ride the clutch  [ ] hill  \
-             H hold the speed  P retarder  U brakes anew  O oil  N wear  B prop bearing  X mend  Enter starter"
+             H hold the speed  P retarder  U brakes anew  O oil  N wear  B prop bearing  G heavy clutch  C its air  X mend  Enter starter"
         }
         Rig::Car(_) => {
             "Tab station  Up Down gearbox  Enter park or drive  - = accelerator  [ ] hill  J brakes  B key  O cooler  \
@@ -442,6 +451,12 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Backhoe(_) => {
             "Tab station  - = lift  Up Down bucket  [ ] steer  J stabiliser  P breaker  X its coupling  Enter H throttle  \
              N burst a hose  U drain"
+        }
+        Rig::Scooter(_) => {
+            "Tab station  Enter engine  - = throttle  Up Down hill  J brakes  H rollers  K tired spring  P a ford  N worn belt  X new belt  U rusted cables  O frozen brake  B frayed brake"
+        }
+        Rig::Elevator(_) => {
+            "Tab station  Enter motor  - = feed  J stick in its boot  P oil  H 2,000 h on  Up take up slack  U tensioner  N crack a link  X new chain  K backstop  O motion switch"
         }
         Rig::TailLift(_) => {
             "Tab station  - = down or up  Up Down load  P hand pump  Enter flat battery  U thin cable  N dust in its tank  H a night on"
