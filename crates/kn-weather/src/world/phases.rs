@@ -7,6 +7,7 @@ use kn_units::{Meters, Seconds};
 use kn_weather_lightning::{LightningStrikeEvent, Target};
 use kn_weather_surface::Road;
 
+use super::bursts::{Burst, burst};
 use super::state::WeatherWorld;
 use super::storms::{Scene, strikes};
 use crate::ground::{Cover, Sky};
@@ -72,6 +73,7 @@ impl WeatherWorld {
                     spacing,
                     targets: &self.targets,
                 };
+                self.bursts.extend(burst(weather, &scene, Seconds::new(pass.dt.value() * self.pace)));
                 self.strikes.extend(strikes(weather, ground, &scene, Seconds::new(pass.dt.value() * self.pace)));
             }
         }
@@ -98,6 +100,17 @@ impl WeatherWorld {
         self.tick = Seconds::new(time.value().floor());
         self.row = self.grid.size();
         self.covered = Seconds::new(at.max(self.covered.value()));
+    }
+
+    /// The downbursts blowing somewhere on the map, in the order they fell.
+    #[must_use]
+    pub fn bursts(&self) -> &[Burst] {
+        &self.bursts
+    }
+
+    /// Lets `burst` fall, as a storm does its own: a lab's or a scenario's.
+    pub fn let_fall(&mut self, burst: Burst) {
+        self.bursts.push(burst);
     }
 
     /// The ground's cover in every cell, row by row from the south-west.

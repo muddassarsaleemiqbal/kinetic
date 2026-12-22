@@ -4,7 +4,7 @@
 //! the gauges' last readings and the probes'. What the game sets on the weather again after a restore (the
 //! lightning's targets, the storms' pace) is set again here from the scene, as the weather's save asks.
 
-use kn_couple_weather::Feed;
+use kn_couple_weather::{Feed, Gusts, GustsSaved};
 use kn_units::{Meters, MetersPerSecond};
 use kn_weather::{Saved, WeatherWorld};
 
@@ -14,14 +14,16 @@ use crate::shared::windage::Windage;
 use crate::weather::WeatherKind;
 
 /// A storm's save, as written: the weather, the steps, the site, the town, the craft offshore, the parked vehicles,
-/// the yard, the gauges' readings and the probes', and lightning's part.
-type Kept = (Saved, u64, Option<Site>, [Option<Vec<u8>>; 4], Vec<MetersPerSecond>, (f64, f64), Aimed);
+/// the yard, the gauges' readings and the probes', lightning's part and the
+/// gauges' gusts.
+type Kept =
+    (Saved, u64, Option<Site>, [Option<Vec<u8>>; 4], Vec<MetersPerSecond>, (f64, f64), Aimed, Option<GustsSaved>);
 
 /// Where lightning last saw the site's vehicles, east, north and up, and how many it has holed.
 type Aimed = (Vec<[Meters; 3]>, u32);
 
 /// A site's: its own, its feed's and its vehicles' panels and electrics.
-type Site = (Vec<u8>, Feed, Option<(Windage, Vec<Vec<u8>>)>);
+type Site = (Vec<u8>, Feed, GustsSaved, Option<(Windage, Vec<Vec<u8>>)>);
 
 impl Grounded {
     fn save(&self) -> Result<Site, String> {
@@ -33,12 +35,13 @@ impl Grounded {
             }
             None => None,
         };
-        Ok((self.site.save()?, self.feed.clone(), cabs))
+        Ok((self.site.save()?, self.feed.clone(), self.gusts.saved(), cabs))
     }
 
-    fn load(&mut self, (bytes, feed, cabs): Site) -> Result<(), String> {
+    fn load(&mut self, (bytes, feed, gusts, cabs): Site) -> Result<(), String> {
         self.site.load(&bytes)?;
         self.feed = feed;
+        self.gusts.restore(gusts);
         pair("vehicles", self.cabs.as_mut(), cabs, |mine, (windage, nets)| {
             mine.windage = windage;
             load_stage(&mut mine.stage, &mut nets.iter())
@@ -75,7 +78,8 @@ impl Storm {
         let moving = self.targets.iter().skip(self.still.len()).map(|t| [t.east, t.north, t.top]).collect();
         let parts = [town, craft, parked, yard];
         let aimed = (moving, self.holed);
-        let kept: Kept = (self.weather.save(), self.steps, site, parts, self.readings.clone(), self.read, aimed);
+        let blows = self.gusts.as_ref().map(Gusts::saved);
+        let kept: Kept = (self.weather.save(), self.steps, site, parts, self.readings.clone(), self.read, aimed, blows);
         kn_save::to_bytes(&kept).map_err(|e| format!("saving the storm: {e}"))
     }
 
@@ -86,7 +90,7 @@ impl Storm {
     ///
     /// Bytes that are not this scene's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (weather, steps, site, [town, craft, parked, yard], readings, read, aimed): Kept =
+        let (weather, steps, site, [town, craft, parked, yard], readings, read, aimed, blows): Kept =
             kn_save::from_bytes(bytes).map_err(|e| format!("reading the storm: {e}"))?;
         let grid = self.weather.grid();
         let (size, spacing, grounds) = (grid.size(), grid.spacing(), grid.grounds().to_vec());
@@ -97,6 +101,9 @@ impl Storm {
         }
         self.weather.set_targets(self.targets.clone());
         self.holed = holed;
+        if let (Some(gusts), Some(blows)) = (&mut self.gusts, blows) {
+            gusts.restore(blows);
+        }
         if self.town.is_some() {
             self.weather.set_storm_pace(PACE);
         }

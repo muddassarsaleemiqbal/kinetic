@@ -24,6 +24,7 @@ fn calm(weather: SurfaceWeather, humidity: f64) -> Air<'static> {
         cloud: Cloud::default(),
         shelters: &[],
         gusts: &[],
+        bursts: &[],
         field: None,
         emitters: &[],
         vortices: &[],

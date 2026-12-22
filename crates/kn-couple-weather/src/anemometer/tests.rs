@@ -11,6 +11,7 @@ fn storm(wind: f64) -> Air<'static> {
         cloud: Cloud::default(),
         shelters: &[],
         gusts: &[],
+        bursts: &[],
         field: None,
         emitters: &[],
         vortices: &[],

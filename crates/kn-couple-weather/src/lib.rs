@@ -1,6 +1,6 @@
 //! The weather's seams into the rest of the world (`weather.md` §2; plan 1.32). Each module carries one seam, and
-//! none keeps state the game must save but [`Feed`]'s, the snow it has laid and the roads under it, [`WindSea`]'s sea and
-//! [`Decks`]' water and ice:
+//! none keeps state the game must save but [`Feed`]'s, the snow it has laid and the roads under it, [`Gusts`]'s drift,
+//! [`WindSea`]'s sea and [`Decks`]' water and ice:
 //!
 //! - [`air`]: a weather sample as the sea-level offsets, humidity, 10 m wind and supercooled water `kn-atmo` samples, so
 //!   engines, wings and sensors breathe the weather.
@@ -8,6 +8,7 @@
 //!   film the terrain hands its contact queries.
 //! - [`feed`]: once a second, the snowpack's depth and the road film laid into every loaded fine patch.
 //! - [`roads`]: the roads and bridges where something drives, as warm, wet, frosted and iced as the sky makes them.
+//! - [`gusts`]: the wind's turbulence and the storms' downbursts.
 //! - [`grid`]: a lightning stroke on an overhead line, as an arc to earth on the AC network that its breakers clear.
 //! - [`anemometer`]: a cup anemometer's reading anywhere, such as a crane's boom tip.
 //! - [`rail`]: a rail head's state for its adhesion, wet under rain, dew, ice or snow, from the cover where it runs.
@@ -21,6 +22,7 @@ pub mod decks;
 pub mod drift;
 pub mod feed;
 pub mod grid;
+pub mod gusts;
 pub mod rail;
 pub mod roads;
 pub mod sea;
@@ -35,6 +37,7 @@ pub use decks::{Deck, Decks};
 pub use drift::{Blow, drift};
 pub use feed::Feed;
 pub use grid::{LineTap, Taps, TapsSaved};
+pub use gusts::{Gusts, GustsSaved};
 pub use rail::{Line, rail_head};
 pub use roads::{Roads, Stretch, Surface};
 pub use sea::{WindSea, fetch};

@@ -8,6 +8,7 @@ use kn_weather_lightning::{LightningStrikeEvent, Target};
 use kn_weather_surface::Road;
 use kn_weather_synoptic::{Grid, Ground, Sample, Settings, SynopticDriver};
 
+use super::bursts::Burst;
 use super::light::{Light, light};
 use super::phases::Pass;
 use crate::ground::Cover;
@@ -41,6 +42,8 @@ pub struct WeatherWorld {
     pub(crate) covered: Seconds,
     /// The road the films drain as.
     pub(crate) road: Road,
+    /// The downbursts blowing.
+    pub(crate) bursts: Vec<Burst>,
     /// What lightning can strike.
     pub(crate) targets: Vec<Target>,
     /// The storms' pace: their ground flashes come this many times as often (1 in play; a lab's or a bench's
@@ -85,6 +88,7 @@ impl WeatherWorld {
             road: Road::default(),
             targets: Vec::new(),
             pace: 1.0,
+            bursts: Vec::new(),
             strikes: Vec::new(),
         }
     }
@@ -113,6 +117,7 @@ impl WeatherWorld {
         let second = Seconds::new(time.value().floor());
         if second.value() > self.tick.value() {
             self.tick = second;
+            self.bursts.retain(|burst| burst.blows(second));
             self.row = 0;
         }
         let size = self.grid.size();

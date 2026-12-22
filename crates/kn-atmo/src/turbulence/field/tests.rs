@@ -6,8 +6,9 @@
 //! `ξ = r / L_vk` (Hinze 1975 §1.7; MIL-HDBK-1797 §4.7.3.2), evaluated to four places with SciPy's Bessel `K`.
 
 use kn_math::DVec3;
-use kn_units::{Meters, MetersPerSecond, Seconds};
+use kn_units::{Meters, MetersPerSecond};
 
+use super::Drifting;
 use super::{FrozenField, turbulence, von_karman, von_karman_length};
 use crate::turbulence::scales;
 
@@ -78,7 +79,7 @@ fn atmo_07_frozen_field_has_von_karman_coherence() {
 }
 
 /// The field repeats every 1 280 m across and 320 m up (both boxes' common periods), the same seed gives the same
-/// field, another seed another, and [`turbulence`] is the field carried `drift · t` downwind, scaled by MIL-F-8785C's
+/// field, another seed another, and [`turbulence`] is the field carried downwind, scaled by MIL-F-8785C's
 /// intensities (`σ_u` on both horizontal axes, `σ_w` on the vertical).
 #[test]
 fn frozen_field_is_periodic_seeded_and_advected() {
@@ -88,7 +89,7 @@ fn frozen_field_is_periodic_seeded_and_advected() {
     assert!((a - b).length() < 1e-9, "{a:?} {b:?}");
     assert!(FrozenField::new(5, Meters::new(80.0)) == field && FrozenField::new(6, Meters::new(80.0)) != field);
     let s = scales(Meters::new(20.0), MetersPerSecond::new(10.0), MetersPerSecond::new(3.0));
-    let got = turbulence(&field, p, Seconds::new(2.5), DVec3::new(8.0, 0.5, -3.0), &s);
+    let got = turbulence(&Drifting { field: &field, by: DVec3::new(20.0, 1.25, -7.5) }, p, &s);
     let base = field.sample(p - DVec3::new(20.0, 1.25, -7.5));
     let [su, _, sw] = s.sigma.map(MetersPerSecond::value);
     let want = DVec3::new(base.x * su, base.y * sw, base.z * su);

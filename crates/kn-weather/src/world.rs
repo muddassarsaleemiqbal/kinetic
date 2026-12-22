@@ -1,10 +1,12 @@
 //! The world's weather: its cadence, the light at a place, and the ground and the storms under it.
 
+pub mod bursts;
 pub mod light;
 pub mod phases;
 pub mod place;
 pub mod state;
 pub mod storms;
 
+pub use bursts::Burst;
 pub use light::{Light, light, sky_clock};
 pub use state::{Globe, WeatherWorld};

@@ -8,7 +8,7 @@ mod field;
 mod scales;
 
 pub use dryden::{DrydenState, Gusts};
-pub use field::{FrozenField, turbulence, von_karman, von_karman_length};
+pub use field::{Drifting, FrozenField, turbulence, von_karman, von_karman_length};
 pub use scales::{Scales, scales};
 
 #[cfg(test)]

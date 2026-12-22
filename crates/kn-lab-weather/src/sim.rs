@@ -211,6 +211,9 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
             lab.lanes = Some(Lanes::new(worn != other));
         }
     }
+    if keys.just_pressed(KeyCode::KeyB) && lab.stand.is_some() {
+        lab.storm.let_fall();
+    }
     if keys.just_pressed(KeyCode::KeyP) && lab.plough.is_some() {
         lab.plough = Plough::new();
     }
@@ -219,7 +222,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     {
         masts.round();
     }
-    if keys.just_pressed(KeyCode::KeyG) && !lab.storm.targets().is_empty() {
+    if keys.just_pressed(KeyCode::KeyG) && lab.storm.town().is_some() {
         lab.guarded = !lab.guarded;
         let on = lab.guarded;
         lab.storm.guard_town(on);
@@ -227,7 +230,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     if keys.just_pressed(KeyCode::KeyR) {
         lab.rebuild = true;
     }
-    if keys.just_pressed(KeyCode::KeyL) && lab.storm.town().is_some() {
+    if keys.just_pressed(KeyCode::KeyL) && !lab.storm.targets().is_empty() {
         lab.asked = lab.asked.saturating_add(1);
     }
 }

@@ -4123,6 +4123,7 @@ name = "kn-lab-weather"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "kn-atmo",
  "kn-geom",
  "kn-math",
  "kn-shell",

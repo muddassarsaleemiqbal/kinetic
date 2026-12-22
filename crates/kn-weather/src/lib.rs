@@ -13,7 +13,7 @@ pub mod world;
 
 pub use save::Saved;
 pub use snapshot::Snapshot;
-pub use world::{Globe, Light, WeatherWorld};
+pub use world::{Burst, Globe, Light, WeatherWorld};
 
 #[cfg(test)]
 mod tests;

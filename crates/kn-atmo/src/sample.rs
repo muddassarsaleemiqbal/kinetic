@@ -1,6 +1,6 @@
 //! One query for the whole air at a point (§6.1): the standard atmosphere under the day's offsets, moist air,
 //! Sutherland viscosity and the speed of sound, icing water, and the wind as the sum of the mean wind over the terrain
-//! and behind shelter, the discrete gusts, the frozen turbulence, rotor downwash and wake vortices, in that fixed order
+//! and behind shelter, the discrete gusts and downbursts, the frozen turbulence, rotor downwash and wake vortices, in that fixed order
 //! so the sum is the same on any thread. A query reads and allocates nothing; the caller fills the terrain it stands
 //! on.
 
@@ -9,9 +9,9 @@ use kn_units::{
     Kelvin, KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, Pascals, RadiansPerSecond, Seconds,
 };
 
-use crate::turbulence::{FrozenField, scales, turbulence};
+use crate::turbulence::{Drifting, scales, turbulence};
 use crate::wake::{DownwashEmitter, VortexSegment};
-use crate::wind::{GustPacket, Orography, ShelterBox, height_factor, mean_wind, shelter};
+use crate::wind::{Downburst, GustPacket, Orography, ShelterBox, height_factor, mean_wind, shelter};
 use crate::{SurfaceWeather, dynamic_viscosity, moist_air, speed_of_sound, standard};
 
 /// MIL-F-8785C's reference height for the turbulence intensities' wind `W₂₀`, 20 ft, m.
@@ -47,8 +47,10 @@ pub struct Air<'a> {
     pub shelters: &'a [ShelterBox],
     /// Discrete gusts in flight.
     pub gusts: &'a [GustPacket],
-    /// The frozen turbulence and its drift (m/s), if the region has one.
-    pub field: Option<(&'a FrozenField, DVec3)>,
+    /// Downbursts blowing.
+    pub bursts: &'a [Downburst],
+    /// The frozen turbulence as the wind has carried it, if the region has one.
+    pub field: Option<Drifting<'a>>,
     /// Rotors blowing down.
     pub emitters: &'a [DownwashEmitter],
     /// Wake vortex segments.
@@ -131,11 +133,14 @@ fn wind(air: &Air<'_>, q: &AtmoQuery, now: Seconds) -> (DVec3, [RadiansPerSecond
         v += g.at(p, now);
     }
     let mut rate = [RadiansPerSecond::new(0.0); 3];
-    if let Some((field, drift)) = air.field {
+    for burst in air.bursts {
+        v += burst.at(p, z_agl, now);
+    }
+    if let Some(field) = &air.field {
         let w20 =
             kn_math::det::hypot(air.wind10.x, air.wind10.z) * height_factor(Meters::new(W20_HEIGHT), air.roughness);
         let s = scales(z_agl, MetersPerSecond::new(w20), air.high_sigma);
-        let gust = |at: DVec3| turbulence(field, at, now, drift, &s);
+        let gust = |at: DVec3| turbulence(field, at, &s);
         v += gust(p);
         rate = curl(gust, p, q.char_span.value());
     }

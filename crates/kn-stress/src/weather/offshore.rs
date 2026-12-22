@@ -2,13 +2,13 @@
 //! raises there and in its air. The sea starts as the wind at the start has it full grown, then grows, falls and turns
 //! with the wind each second (`kn_couple_weather::WindSea`), its waves the same ones all along.
 
-use kn_couple_weather::{WindSea, air_weather, fetch};
+use kn_couple_weather::{Gusts, GustsSaved, WindSea, air_weather, fetch};
 use kn_math::DVec3;
 use kn_units::{Meters, Seconds};
 use kn_water_surface::SeaState;
 use kn_weather::WeatherWorld;
 
-use super::storm::still_air;
+use super::storm::{BLOWS, still_air};
 use crate::Hasher;
 use crate::air_water::{AirWaterScene, Scene, Sea, offshore};
 use crate::save::{Whole, part};
@@ -26,6 +26,8 @@ pub struct Offshore {
     sea: WindSea,
     /// The state the scene's waves have now.
     waves: SeaState,
+    /// The gusts the craft fly and sail in, the scene's middle at `at`.
+    gusts: Gusts,
 }
 
 /// The wind at `at` over the sea, world axes.
@@ -40,7 +42,8 @@ impl Offshore {
         let blows = wind(weather, at);
         let sea = WindSea::grown(blows, fetch(weather.grid(), at, blows));
         let waves = sea.state();
-        Self { scene: offshore(scale, Sea::of(&waves)), at, sea, waves }
+        let gusts = Gusts::new(BLOWS, Meters::new(-at.0.value()), at.1);
+        Self { scene: offshore(scale, Sea::of(&waves)), at, sea, waves, gusts }
     }
 
     /// Whole second `n` of `weather` passes over the sea.
@@ -54,12 +57,14 @@ impl Offshore {
     }
 
     /// One 240 Hz step in the air of `weather`.
-    pub(super) fn step(&mut self, weather: &WeatherWorld) {
+    pub(super) fn step(&mut self, weather: &WeatherWorld, now: Seconds) {
         let mut air = still_air();
         air.roughness = ROUGHNESS;
         if let Some(sample) = weather.weather(self.at.0, self.at.1) {
             air_weather(&sample, Meters::new(0.0)).apply(&mut air);
         }
+        self.gusts.step(weather, now, self.at);
+        self.gusts.apply(&mut air);
         let _ = self.scene.step_in(Some(&air));
     }
 
@@ -76,7 +81,7 @@ impl Offshore {
     }
 
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
-        part::write(&(Whole::save(&self.scene)?, self.sea, self.state()), "the craft offshore")
+        part::write(&(Whole::save(&self.scene)?, self.sea, self.state(), self.gusts.saved()), "the craft offshore")
     }
 
     /// The state the waves have, as numbers.
@@ -85,9 +90,10 @@ impl Offshore {
     }
 
     pub(super) fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (scene, sea, [wind, fetch, heading]): (Vec<u8>, WindSea, [f64; 3]) =
+        let (scene, sea, [wind, fetch, heading], gusts): (Vec<u8>, WindSea, [f64; 3], GustsSaved) =
             part::read(bytes, "the craft offshore")?;
         self.sea = sea;
+        self.gusts.restore(gusts);
         self.waves.wind = kn_units::MetersPerSecond::new(wind);
         self.waves.fetch = Meters::new(fetch);
         self.waves.heading = kn_units::Radians::new(heading);

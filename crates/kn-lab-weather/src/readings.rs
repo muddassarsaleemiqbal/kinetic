@@ -191,6 +191,10 @@ fn wind(storm: &Storm) -> Vec<String> {
     if out.is_empty() {
         out.push("no gauges on this bench".to_owned());
     }
+    let bursts = storm.weather().bursts();
+    if let Some(hardest) = bursts.iter().map(|b| b.peak.value()).max_by(f64::total_cmp) {
+        out.push(format!("downbursts on the map: {}, {hardest:.0} m/s outward at the hardest", bursts.len()));
+    }
     out
 }
 

@@ -157,6 +157,11 @@ is the gust gradient distance, and peak amplitude $U_{ds}$ scales with storm int
 packets guarantee **spatial variation** (plan §17.6a): a wide wing or crane boom sees a gust hit the windward tip before
 the leeward tip, creating real rolling and yawing impulses!
 
+**As built (2026-12-22, `docs/decisions.md` §574).** A storm's gusts are the frozen field of §4, carried by the wind as it
+veers, and its bursts are Oseguera and Bowles's downbursts (`kn_atmo::wind::Downburst`), which the weather's thunderstorms let
+fall (`kn_weather::Burst`); a row of them along a front is its squall. `kn_couple_weather::Gusts` lays both into a region's air.
+The packets above stay for a test's or a scenario's one gust.
+
 ### 3.3 Terrain-shaped wind and building shelter (no CFD)
 
 Plan §17.6a requires gusts and winds that vary in space with shelter by terrain and buildings, at microsecond cost per

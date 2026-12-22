@@ -3,7 +3,7 @@
 
 use kn_atmo::Air;
 use kn_couple_weather::drift::{Blow, EVERY, drift};
-use kn_couple_weather::{Feed, air_weather, terrain_weather};
+use kn_couple_weather::{Feed, Gusts, GustsSaved, air_weather, terrain_weather};
 use kn_units::{Meters, Seconds};
 use kn_weather::{Saved, WeatherWorld};
 use kn_weather_lightning::{LightningStrikeEvent, Target};
@@ -24,7 +24,7 @@ const SCENARIO: Scenario = Scenario::Thunderstorm;
 const PLACE: f64 = 0.25;
 
 /// What a save keeps of the sky.
-pub(super) type Kept = (Saved, Feed);
+pub(super) type Kept = (Saved, Feed, GustsSaved);
 
 /// The weather over the site.
 pub(super) struct Sky {
@@ -32,6 +32,7 @@ pub(super) struct Sky {
     start: Seconds,
     at: (Meters, Meters),
     feed: Feed,
+    gusts: Gusts,
     targets: Vec<Target>,
 }
 
@@ -45,6 +46,7 @@ impl Sky {
             start: SCENARIO.start(),
             at: (place, place),
             feed,
+            gusts: Gusts::new(SEED, Meters::new(-place.value()), place),
             targets: Vec::new(),
         }
     }
@@ -76,6 +78,7 @@ impl Sky {
     pub(super) fn step(&mut self, step: u64, works: &mut Works) -> Vec<LightningStrikeEvent> {
         let now = self.time(step);
         self.weather.step(now, STEPS);
+        self.gusts.step(&self.weather, now, self.at);
         if step.is_multiple_of(u64::from(STEPS)) {
             self.rain(now, works);
             self.feed.lay(&self.weather, now, works.terrain_mut());
@@ -97,26 +100,28 @@ impl Sky {
     }
 
     /// The air over the site.
-    pub(super) fn air(&self) -> Air<'static> {
+    pub(super) fn air(&self) -> Air<'_> {
         let mut air = still_air();
         if let Some(sample) = self.weather.weather(self.at.0, self.at.1) {
             air_weather(&sample, self.ground()).apply(&mut air);
         }
+        self.gusts.apply(&mut air);
         air
     }
 
     /// What a save keeps.
     pub(super) fn kept(&self) -> Kept {
-        (self.weather.save(), self.feed.clone())
+        (self.weather.save(), self.feed.clone(), self.gusts.saved())
     }
 
     /// Takes back what [`Sky::kept`] gave: the weather made afresh from its save over this map, its targets set again.
-    pub(super) fn restore(&mut self, (weather, feed): Kept) {
+    pub(super) fn restore(&mut self, (weather, feed, gusts): Kept) {
         let grid = self.weather.grid();
         let (size, spacing, grounds) = (grid.size(), grid.spacing(), grid.grounds().to_vec());
         self.weather = WeatherWorld::restore(weather, size, spacing, grounds);
         self.weather.set_targets(self.targets.clone());
         self.feed = feed;
+        self.gusts.restore(gusts);
     }
 
     /// Adds the weather's grid, driver and ground to a hash.

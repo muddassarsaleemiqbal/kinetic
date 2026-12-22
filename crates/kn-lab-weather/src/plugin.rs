@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use kn_shell::{LabPlugin, Roll, camera, tip};
 
-use crate::{lanes, map, marks, mast, panel, plot, plough, sim, sky, yard};
+use crate::{bursts, lanes, map, marks, mast, panel, plot, plough, sim, sky, yard};
 
 /// The weather lab.
 pub struct WeatherLabPlugin;
@@ -14,11 +14,12 @@ impl Plugin for WeatherLabPlugin {
             .insert_resource(sim::Lab::new())
             .init_resource::<map::MapLook>()
             .init_resource::<Roll<plough::Part>>()
+            .init_resource::<Roll<bursts::Dot>>()
             .add_systems(
                 Startup,
                 ((camera::spawn, sim::aim).chain(), panel::spawn, sim::spawn_light, sky::spawn, tip::spawn),
             )
-            .add_systems(FixedUpdate, (sim::step, lanes::show, plough::show).chain())
+            .add_systems(FixedUpdate, (sim::step, lanes::show, plough::show, bursts::show).chain())
             .add_systems(
                 Update,
                 (

@@ -13,7 +13,7 @@ use kn_weather_synoptic::{Ground, Sample};
 const THRESHOLD: f64 = 400.0;
 
 /// The area of one storm cell, m².
-const STORM_AREA: f64 = 1.0e8;
+pub(super) const STORM_AREA: f64 = 1.0e8;
 
 /// The cloud base above the ground, m.
 const BASE: f64 = 1_500.0;

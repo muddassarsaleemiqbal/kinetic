@@ -30,6 +30,7 @@
 //! facade, synoptic and lightning crates, `kn-units`, `kn-geom` and `kn-math`.
 
 mod benches;
+mod bursts;
 mod lanes;
 mod map;
 mod marks;

@@ -15,7 +15,7 @@ mod grid;
 mod spectrum;
 
 use kn_math::DVec3;
-use kn_units::{Meters, MetersPerSecond, Seconds};
+use kn_units::{Meters, MetersPerSecond};
 
 use super::Scales;
 use grid::Grid;
@@ -63,12 +63,21 @@ impl FrozenField {
     }
 }
 
-/// The turbulent velocity at world point `p` (x, y up, z) at time `t`: the field carried by `drift` (the region's
-/// mean wind at its reference height, m/s) and scaled by `scales`' intensities, along- and across-wind (equal under
+/// A field and how far the wind has carried it, m: the mean wind summed over the time it has blown, so a wind that veers or
+/// drops bends the gusts' way and does not throw them across the map.
+#[derive(Clone, Copy, Debug)]
+pub struct Drifting<'a> {
+    /// The field.
+    pub field: &'a FrozenField,
+    /// How far it has been carried, world axes.
+    pub by: DVec3,
+}
+
+/// The turbulent velocity at world point `p` (x, y up, z): the field as `drifting` carries it, scaled by `scales`' intensities, along- and across-wind (equal under
 /// MIL-F-8785C at every height) on the horizontal axes and vertical on y.
 #[must_use]
-pub fn turbulence(field: &FrozenField, p: DVec3, t: Seconds, drift: DVec3, scales: &Scales) -> DVec3 {
-    let unit = field.sample(p - drift * t.value());
+pub fn turbulence(drifting: &Drifting<'_>, p: DVec3, scales: &Scales) -> DVec3 {
+    let unit = drifting.field.sample(p - drifting.by);
     let [su, _, sw] = scales.sigma.map(MetersPerSecond::value);
     DVec3::new(unit.x * su, unit.y * sw, unit.z * su)
 }

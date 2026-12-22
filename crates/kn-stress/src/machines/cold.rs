@@ -130,6 +130,7 @@ fn day(celsius: f64) -> Air<'static> {
         cloud: Cloud::default(),
         shelters: &[],
         gusts: &[],
+        bursts: &[],
         field: None,
         emitters: &[],
         vortices: &[],

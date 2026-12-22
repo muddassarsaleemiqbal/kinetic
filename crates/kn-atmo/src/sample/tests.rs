@@ -5,9 +5,9 @@ use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Seconds};
 
 use super::{Air, AtmoQuery, Cloud, curl, sample_atmo};
 use crate::SurfaceWeather;
-use crate::turbulence::{FrozenField, scales, turbulence};
+use crate::turbulence::{Drifting, FrozenField, scales, turbulence};
 use crate::wake::{DownwashEmitter, VortexSegment};
-use crate::wind::{GustPacket, Orography, height_factor, mean_wind};
+use crate::wind::{Downburst, GustPacket, Orography, height_factor, mean_wind};
 
 fn still() -> Air<'static> {
     Air {
@@ -19,6 +19,7 @@ fn still() -> Air<'static> {
         cloud: Cloud::default(),
         shelters: &[],
         gusts: &[],
+        bursts: &[],
         field: None,
         emitters: &[],
         vortices: &[],
@@ -59,12 +60,12 @@ fn icing_water_only_between_minus_40_and_0_celsius() {
     assert!(read(0.0).water.value() == 0.0 && read(12_000.0).water.value() == 0.0);
 }
 
-/// The wind is the mean wind, every gust, the frozen turbulence, every rotor but the excluded one and every vortex
+/// The wind is the mean wind, every gust and burst, the frozen turbulence, every rotor but the excluded one and every vortex
 /// segment, added in that order: equal to the models called one by one, to the last bit.
 #[test]
 fn wind_is_the_sum_of_its_parts() {
     let field = FrozenField::new(9, Meters::new(60.0));
-    let drift = DVec3::new(6.0, 0.0, 2.0);
+    let drifting = Drifting { field: &field, by: DVec3::new(54.0, 0.0, 18.0) };
     let gusts = [GustPacket {
         front: DVec3::new(-50.0, 0.0, 0.0),
         axis: DVec3::X,
@@ -72,6 +73,12 @@ fn wind_is_the_sum_of_its_parts() {
         start: Seconds::new(0.0),
         gradient: Meters::new(30.0),
         peak: DVec3::new(4.0, 1.0, 0.0),
+    }];
+    let bursts = [Downburst {
+        middle: DVec3::new(-900.0, 0.0, 0.0),
+        born: Seconds::new(-200.0),
+        peak: MetersPerSecond::new(12.0),
+        moves: DVec3::X,
     }];
     let emitters = [DownwashEmitter {
         hub: DVec3::new(5.0, 20.0, 0.0),
@@ -89,8 +96,9 @@ fn wind_is_the_sum_of_its_parts() {
     }];
     let air = Air {
         wind10: DVec3::new(9.0, 0.0, 3.0),
-        field: Some((&field, drift)),
+        field: Some(drifting),
         gusts: &gusts,
+        bursts: &bursts,
         emitters: &emitters,
         vortices: &vortices,
         ..still()
@@ -101,7 +109,8 @@ fn wind_is_the_sum_of_its_parts() {
     let s = scales(z, MetersPerSecond::new(w20), MetersPerSecond::new(1.5));
     let mut want = mean_wind(air.wind10, z, air.roughness, &Orography::FLAT, 1.0);
     want += gusts[0].at(p, now);
-    want += turbulence(&field, p, now, drift, &s);
+    want += bursts[0].at(p, z, now);
+    want += turbulence(&drifting, p, &s);
     let own = want + vortices[0].velocity_at(p, now);
     want += emitters[0].velocity_at(p, Meters::ZERO);
     want += vortices[0].velocity_at(p, now);

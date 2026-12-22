@@ -21916,3 +21916,28 @@ yet fall by it: `Shock::harm` says when they should. The hole's 5 mm and the 100
 
 **Checked.** By hand: 80 C melt 3.61 mm of steel and leave 12.63 mm² through 3 mm; the paper's own 2 mm of aluminium to 1 %. 31 kA in
 moist ground put 16.45 kV over a pace 5 m off and 10.3 A through a person. A flash over a pickup in W1 goes to it and holes a tyre.
+
+## 574. The weather's wind gusts, and its storms let downbursts fall (2026-12-22, plan 1.32)
+
+**Context.** `kn-atmo` had a turbulence field and gust packets, and nothing in the weather's scenes used them: the wind on a pickup, a
+boom's anemometer and a helicopter offshore was as steady as a fan (`air-water-atmosphere.md` §3.2 and §4).
+
+**Decision.**
+- **Every region of the weather has turbulence** (`kn_couple_weather::Gusts`): the frozen von Kármán field, its strength near the
+  ground from the wind there (MIL-F-8785C) and aloft from how gusty the weather is.
+- **The field is carried by the wind summed over time** (`kn_atmo::turbulence::Drifting`), where a query took the wind of the moment
+  times the clock. A week into a game a veer of a hundredth of a metre a second would have thrown that field six kilometres.
+- **Downbursts** (`kn_atmo::wind::Downburst`): Oseguera and Bowles's stagnation flow (1988), sized by the JAWS storms' figures (Wilson
+  et al. 1984). It was chosen over a row of "1 − cos" packets because its air is conserved and has a downdraft in its middle, which
+  is what takes an aircraft down. One spreads for fifteen minutes and moves with its storm.
+- **A thunderstorm lets about one fall in half an hour** (`kn_weather::Burst`), drawn from counter noise like its lightning, saved with
+  the weather. More energy in the storm makes them harder.
+- **On screen**: a ring of dots marks each on the weather lab's map. On bench 4 `B` lets one fall beside the crane.
+
+**Left.** How often they fall, their spread of strength and the energy the median stands for are estimates, stated in
+`world/bursts.rs`. A burst does not cool the air it brings nor carry rain with it, and does not feel the ground's slope. Close to the ground the model's
+profile gives less wind than a log law would.
+
+**Checked.** The model's own figures: 15 m/s outward 1,550 m from the middle and 75 m up at its worst, and no divergence. A 0.64 share of
+a storm lets 128 fall in 100 hours, within the draw's scatter, at a median of 11 m/s. A step moves the gust at a mast by centimetres a
+second in any wind, four days into a game.

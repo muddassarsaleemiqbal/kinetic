@@ -11,7 +11,7 @@ use kn_weather_synoptic::driver::PressureSystem;
 use kn_weather_synoptic::{Ground, Settings, SynopticDriver};
 
 use crate::ground::Cover;
-use crate::world::{Globe, WeatherWorld};
+use crate::world::{Burst, Globe, WeatherWorld};
 
 /// The weather's saved state.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -32,6 +32,8 @@ pub struct Saved {
     pub covered: Seconds,
     /// The next row of the grid to fill this second.
     pub row: usize,
+    /// The downbursts blowing.
+    pub bursts: Vec<Burst>,
     /// The grid's cells as they stand, row by row from the south-west.
     pub cells: Vec<kn_weather_synoptic::Sample>,
 }
@@ -49,6 +51,7 @@ impl WeatherWorld {
             covers: self.covers().to_vec(),
             covered: self.covered,
             row: self.row,
+            bursts: self.bursts.clone(),
             cells: self.grid.cells().to_vec(),
         }
     }
@@ -63,6 +66,7 @@ impl WeatherWorld {
             world.covers = saved.covers;
             world.covered = saved.covered;
         }
+        world.bursts = saved.bursts;
         if world.grid.set_cells(saved.cells) {
             world.row = saved.row.min(world.grid.size());
         }

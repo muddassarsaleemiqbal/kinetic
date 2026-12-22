@@ -8,11 +8,11 @@ use std::time::Instant;
 
 use kn_atmo::{Air, Cloud, SurfaceWeather};
 use kn_couple_weather::drift::{Blow, EVERY, drift};
-use kn_couple_weather::{Feed, air_weather, cup_wind, terrain_weather};
+use kn_couple_weather::{Feed, Gusts, air_weather, cup_wind, terrain_weather};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_units::{Meters, MetersPerSecond, Seconds};
-use kn_weather::WeatherWorld;
+use kn_weather::{Burst, WeatherWorld};
 use kn_weather_lightning::{LightningStrikeEvent, Point, Source, Target, TargetKind, strike};
 
 use super::offshore::Offshore;
@@ -32,11 +32,15 @@ pub use keep::round_trip;
 /// about 20 strikes a minute, `weather.md` §5.1's accelerated storm over Scene D.
 const PACE: f64 = 16.0;
 
+/// The seed of the turbulence.
+pub(super) const BLOWS: u64 = 0x6057;
 /// The seed of the vehicles' harnesses.
 const HARNESSES: u64 = 0x61;
 /// The seed of a lab's live strikes, apart from the weather's own, and their leaders' start above the target, m.
 const LIVE_SEED: u64 = 0x5EED_1A65;
 const CLOUD_BASE: f64 = 1_500.0;
+/// And its live downburst's strongest wind.
+const LIVE_BURST: MetersPerSecond = MetersPerSecond::new(22.0);
 
 /// The first of a site's vehicles' numbers among lightning's targets, clear of the town's, and a full-size pickup's roof over
 /// the ground, m.
@@ -68,6 +72,7 @@ pub struct Grounded {
     /// The site.
     pub site: Site,
     feed: Feed,
+    gusts: Gusts,
     rain_at: (Meters, Meters),
     cabs: Option<Cabs>,
 }
@@ -87,7 +92,8 @@ impl Grounded {
     /// `rain_at` on the map.
     #[must_use]
     pub fn new(site: Site, corner: (Meters, Meters), rain_at: (Meters, Meters)) -> Self {
-        Self { site, feed: Feed::new(corner.0, corner.1, kn_weather_surface::Road::default()), rain_at, cabs: None }
+        let feed = Feed::new(corner.0, corner.1, kn_weather_surface::Road::default());
+        Self { site, feed, gusts: Gusts::new(BLOWS, corner.0, corner.1), rain_at, cabs: None }
     }
 
     /// The same, the wind on `vehicles`' panels, each its body and its outline, m, and `drivers` drivers working their own
@@ -134,6 +140,8 @@ impl Grounded {
         if let Some(sample) = weather.weather(self.rain_at.0, self.rain_at.1) {
             air_weather(&sample, ground).apply(&mut air);
         }
+        self.gusts.step(weather, now, self.rain_at);
+        self.gusts.apply(&mut air);
         cabs.windage.load(&mut self.site.world, &air, ground, now);
         let loaded = Instant::now();
         cabs.electrics.press(&mut cabs.stage, step);
@@ -162,6 +170,8 @@ pub struct Storm {
     parked: Option<Parked>,
     yard: Option<Yard>,
     gauges: Vec<Gauge>,
+    /// The gusts the gauges stand in, the map's own axes: x east and z south of its south-west corner.
+    gusts: Option<Gusts>,
     /// The gauges' last whole-second readings.
     readings: Vec<MetersPerSecond>,
     /// Places whose ground is read each second (W4's parked vehicles and rutted patches).
@@ -194,6 +204,7 @@ impl Storm {
             parked: None,
             yard: None,
             gauges: Vec::new(),
+            gusts: None,
             readings: Vec::new(),
             probes: Vec::new(),
             read: (0.0, 0.0),
@@ -285,7 +296,8 @@ impl Storm {
     #[must_use]
     pub fn with_gauges(self, gauges: Vec<Gauge>) -> Self {
         let readings = vec![MetersPerSecond::new(0.0); gauges.len()];
-        Self { gauges, readings, ..self }
+        let gusts = Some(Gusts::new(BLOWS, Meters::new(0.0), Meters::new(0.0)));
+        Self { gauges, readings, gusts, ..self }
     }
 
     /// The same, its ground read each second at `probes`.
@@ -386,6 +398,23 @@ impl Storm {
         Some(event)
     }
 
+    /// A lab's live downburst (`weather.md` §8.2, bench 4): one of [`LIVE_BURST`] m/s, twice the median, that fell three minutes
+    /// ago 1,250 m west of the first gauge and moves with the wind there, so its ring of strongest wind reaches a gauge in still
+    /// air half a minute on. Nothing without a gauge.
+    pub fn let_fall(&mut self) {
+        let Some((east, north)) = self.gauges.first().map(|gauge| gauge.at) else { return };
+        let wind = self.weather.weather(east, north).map(|s| s.wind).unwrap_or_default();
+        let (age, west) = (180.0, Meters::new(1_250.0));
+        let back = |speed: MetersPerSecond| Meters::new(speed.value() * age);
+        self.weather.let_fall(Burst {
+            east: east - west - back(wind.east),
+            north: north - back(wind.north),
+            born: Seconds::new(self.now().value() - age),
+            peak: LIVE_BURST,
+            moves: (wind.east, wind.north),
+        });
+    }
+
     /// Puts new arresters on the town's guarded feeders, or takes every arrester off; nothing without a town.
     pub fn guard_town(&mut self, on: bool) {
         if let Some(town) = &mut self.town {
@@ -466,7 +495,7 @@ impl Storm {
         }
         if let Some(craft) = &mut self.offshore {
             let started = Instant::now();
-            craft.step(&self.weather);
+            craft.step(&self.weather, now);
             split.offshore = started.elapsed().as_secs_f64() * 1e3;
         }
         split
@@ -500,7 +529,12 @@ impl Storm {
             let ground = ground_at(&self.weather, gauge.at);
             let mut air = still_air();
             air_weather(&sample, ground).apply(&mut air);
-            *reading = cup_wind(&air, DVec3::new(0.0, ground.value() + gauge.height.value(), 0.0), ground, now);
+            if let Some(gusts) = &mut self.gusts {
+                gusts.step(&self.weather, now, gauge.at);
+                gusts.apply(&mut air);
+            }
+            let up = ground.value() + gauge.height.value();
+            *reading = cup_wind(&air, DVec3::new(gauge.at.0.value(), up, -gauge.at.1.value()), ground, now);
         }
         self.probe();
     }
@@ -574,6 +608,7 @@ pub(crate) fn still_air() -> Air<'static> {
         cloud: Cloud::default(),
         shelters: &[],
         gusts: &[],
+        bursts: &[],
         field: None,
         emitters: &[],
         vortices: &[],
