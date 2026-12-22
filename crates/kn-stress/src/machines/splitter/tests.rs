@@ -1,6 +1,6 @@
 //! The splitter at work.
 
-use super::{Splitter, Wooden};
+use super::{Site, Splitter, Wooden};
 
 /// The splitter running, `wooden` on it and its ram on the way.
 fn at(wooden: Wooden) -> Splitter {
@@ -147,4 +147,52 @@ fn a_small_solenoid_valve_is_near_its_limit() {
     assert!(slow.spool.1 > 30.0 && slow.spool.1 < 38.0 && out.spool.1 < 15.0);
     assert!(slow.oil.0 > 5.0 * out.oil.0 && slow.motor.1 > 1.3 * out.motor.1);
     assert!(slower.oil.2 && !back.oil.2 && slower.ram.1.abs() < 0.8 * back.ram.1.abs());
+}
+
+/// A night in the frost: its VG 46 is some 60 times as thick as it works at. The strainer lets a third of it by, the pump drawing bubbles, most of what comes
+/// back goes round the filter, the idling motor has half again its current and the ram creeps. On VG 22, a quarter as thick, it runs all but as
+/// ever, and its own losses have it at some 20 °C in half an hour.
+#[test]
+fn a_frosty_morning_wants_winter_oil() {
+    let mut s = Splitter::new().unwrap();
+    s.leave(Site::Frost);
+    s.switch();
+    s.run(4.0);
+    let idles = s.reading();
+    s.push_lever(1.0);
+    s.run(1.0);
+    let creeps = s.reading();
+    println!("idles: {idles:.2?}\ncreeps: {creeps:.2?}");
+    assert!((1_500.0..2_500.0).contains(&idles.warm.1) && idles.gears.1 < 0.45 && idles.filter.2 > 0.5);
+    assert!(idles.motor.1 > 1.4 * 6.1 && creeps.ram.1 < 0.07);
+    s.push_lever(-1.0);
+    s.run(5.0);
+    s.service();
+    s.push_lever(1.0);
+    s.run(1.0);
+    let cold = s.reading();
+    println!("on winter oil: {cold:.2?}");
+    assert!(cold.ram.1 > 1.3 * creeps.ram.1 && cold.filter.2 > 0.3);
+    s.push_lever(0.0);
+    s.run(1_800.0);
+    let warm = s.reading();
+    println!("warm: {warm:.2?}");
+    assert!((10.0..25.0).contains(&warm.warm.0) && warm.motor.1 < 7.0 && warm.filter.2 < 0.01 && warm.settled);
+}
+
+/// A summer's afternoon in the sun: the tank stands at 50 °C before it has done anything, and a quarter of an hour with the ram held on a fork too hard for
+/// it, the small gear's 4.7 kW over the relief valve, takes its oil to 100 °C, where its life is a tenth of what it was made for.
+#[test]
+fn held_on_the_relief_valve_in_the_sun_it_cooks_its_oil() {
+    let mut s = Splitter::new().unwrap();
+    s.leave(Site::Summer);
+    let parked = s.reading().warm.0;
+    s.switch();
+    s.run(2.0);
+    assert!(s.lay(Wooden::Fork));
+    s.push_lever(1.0);
+    s.run(900.0);
+    let r = s.reading();
+    println!("in the sun {parked:.1} °C, then {r:.2?}");
+    assert!((45.0..58.0).contains(&parked) && (90.0..110.0).contains(&r.warm.0) && r.warm.1 < 9.0 && r.settled);
 }

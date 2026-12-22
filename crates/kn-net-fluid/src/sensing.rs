@@ -27,7 +27,7 @@ use super::orifice::{VALVE_TRANSITION, orifice_flow};
 use kn_net_core::stamp::{add, at};
 use kn_net_core::{Ctx, Element, Node, PortKind};
 
-use crate::shaft;
+use crate::shaft::{self, Film};
 
 /// The pressure error at which the pump's control spool is fully open, Pa (2 bar; this crate's choice).
 const BAND: f64 = 2e5;
@@ -66,6 +66,8 @@ pub struct SensingPump {
     leakage: f64,
     efficiency: f64,
     width: f64,
+    #[serde(default)]
+    film: Film,
     sensing: Sensing,
     /// The pressure at which full stroke asks the shaft for the limiter's torque, Pa; infinite with no limiter.
     knee: f64,
@@ -95,6 +97,7 @@ impl SensingPump {
             leakage: slip * displacement.value() * rated_speed / sensing.cut_off.value(),
             efficiency: shaft::efficiency(efficiency),
             width: shaft::width(sensing.cut_off, rated_speed),
+            film: Film::new(efficiency, displacement, sensing.cut_off, rated_speed),
             sensing,
             knee: f64::INFINITY,
             stroke: 0.0,
@@ -132,12 +135,14 @@ impl SensingPump {
     fn delivery(&self, dt: f64, v: &[f64]) -> (f64, [f64; 3]) {
         let full = self.displacement.value() * self.rate;
         let (stroke, by_out, by_load) = self.stroke_at(dt, at(v, 1), at(v, 2));
-        let q = full * stroke - self.leakage * (at(v, 1) - at(v, 0));
-        (q, [self.leakage, full * by_out - self.leakage, full * by_load])
+        let leakage = self.leakage * self.film.leaks();
+        let q = full * stroke - leakage * (at(v, 1) - at(v, 0));
+        (q, [leakage, full * by_out - leakage, full * by_load])
     }
 
     fn taken(&self, stroke: f64, rise: f64) -> f64 {
-        shaft::taken(self.efficiency, self.width, self.displacement.value() * stroke, rise, self.rate)
+        let oil = shaft::taken(self.efficiency, self.width, self.displacement.value() * stroke, rise, self.rate);
+        oil + self.film.drags(self.rate)
     }
 
     /// Its swash plate's share of full stroke, 0 to 1.
@@ -174,6 +179,10 @@ impl SensingPump {
 impl Element<f64> for SensingPump {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn set_viscosity(&mut self, ratio: f64) {
+        self.film.set(ratio);
     }
 
     fn nonlinear(&self) -> bool {

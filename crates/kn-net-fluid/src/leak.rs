@@ -65,6 +65,10 @@ impl Element<f64> for Leak {
         &self.terminals
     }
 
+    fn set_viscosity(&mut self, ratio: f64) {
+        self.set_viscosity_ratio(ratio);
+    }
+
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let g = self.conductance();
         between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);

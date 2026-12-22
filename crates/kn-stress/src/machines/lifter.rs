@@ -5,6 +5,8 @@
 //! Four levers slew, luff, telescope and hoist it. Its limiter ([`Limiter`]) works its load chart out from its own weights and steel, feels its load in the
 //! moment that its luffing rams hold, and stops what makes things worse past the rated load. With its key turned the crane goes over. A switch at the head stops the hook before it is drawn into it.
 //!
+//! For scrap and plate it hangs a [`magnet`](MagnetReading) on its hook, which holds its load by its pull alone and drops it a second or so after its current goes.
+//!
 //! The wind pushes its load and its boom. A steel block hardly feels it; a wall panel of the same weight has five times less wind in its chart.
 //!
 //! The masses, speeds and torques are **estimates** of a 50 t class crane's on a single-line hook.
@@ -19,6 +21,12 @@ use kn_physics::{
 use kn_units::{
     Kilograms, KilogramsPerCubicMeter, KilogramsPerMeter, Meters, MetersPerSecond, NewtonMeters, Newtons, Seconds,
 };
+
+mod magnet;
+
+pub use magnet::MagnetReading;
+
+use magnet::{MASS, Magnet, PLATE, PLATES, SIZE};
 
 const DT: f64 = 1.0 / 240.0;
 const G: f64 = 9.806_65;
@@ -68,6 +76,8 @@ pub enum Load {
     Block,
     /// An 8 t precast wall, 8 m by 3.5.
     Wall,
+    /// A 1.35 t magnet, three steel plates on the ground under it.
+    Magnet,
 }
 
 impl Load {
@@ -76,6 +86,7 @@ impl Load {
         match self {
             Self::Block => (DVec3::new(1.15, 1.15, 1.15), 12_000.0, 1.6),
             Self::Wall => (DVec3::new(8.0, 3.5, 0.12), 8_000.0, 1.4 * 28.0),
+            Self::Magnet => (SIZE, MASS, 0.4),
         }
     }
 
@@ -85,6 +96,7 @@ impl Load {
         match self {
             Self::Block => "12 t of steel",
             Self::Wall => "an 8 t wall panel, 28 m²",
+            Self::Magnet => "a 1.35 t magnet",
         }
     }
 }
@@ -133,6 +145,7 @@ pub struct Lifter {
     sections: [BodyId; 2],
     load: BodyId,
     hung: Load,
+    magnet: Option<Magnet>,
     rope: RopeId,
     /// The slewing, luffing, telescoping and hoisting drives.
     drives: [ExternalRowId; 4],
@@ -240,6 +253,15 @@ impl Lifter {
         let (size, mass, _) = hung.make();
         let hook = head + DVec3::new(HEAD + 0.5 * ROPE, -HANGS, 0.0);
         let load = part(&mut world, Shape::cuboid(size), mass, hook - DVec3::Y * (0.5 * size.y), still)?;
+        let magnet = if hung == Load::Magnet {
+            let plates = (0..PLATES).map(|n| {
+                let at = DVec3::new(hook.x, (f64::from(n) + 0.5) * PLATE.y, 0.0);
+                part(&mut world, Shape::cuboid(PLATE), 7_850.0 * PLATE.x * PLATE.y * PLATE.z, at, still)
+            });
+            Some(Magnet::new(plates.collect::<Option<_>>()?))
+        } else {
+            None
+        };
         let own = [carrier, house, counter, base, inner, drum];
         for (n, a) in own.iter().enumerate() {
             for b in own.iter().skip(n + 1).chain(&pads) {
@@ -275,6 +297,7 @@ impl Lifter {
             sections: [base, inner],
             load,
             hung,
+            magnet,
             rope,
             drives,
             rates: [0.0; 4],
@@ -308,6 +331,17 @@ impl Lifter {
     pub const fn turn_key(&mut self) -> bool {
         self.limiter.overridden = !self.limiter.overridden;
         self.limiter.overridden
+    }
+
+    /// Switches the magnet on its hook on or off, and says whether it is on. Without one, it does nothing.
+    pub fn switch(&mut self) -> bool {
+        self.magnet.as_mut().is_some_and(Magnet::switch)
+    }
+
+    /// What the magnet on its hook shows, if one hangs there.
+    #[must_use]
+    pub fn magnet(&self) -> Option<MagnetReading> {
+        self.magnet.as_ref().map(|m| m.reading(&self.world))
     }
 
     /// The world, to read.
@@ -404,6 +438,9 @@ impl Lifter {
             if let Some(p) = self.world.pose(body) {
                 self.world.apply_force(body, DVec3::Z * push * sail, p.position);
             }
+        }
+        if let Some(magnet) = &mut self.magnet {
+            magnet.pull(&mut self.world, self.load);
         }
         self.world.step();
         self.time += DT;

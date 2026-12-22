@@ -11,7 +11,7 @@ use kn_units::{CubicMetersPerRadian, CubicMetersPerSecond, NewtonMeters, Pascals
 use kn_net_core::stamp::{add, at};
 use kn_net_core::{Ctx, Element, Node, PortKind};
 
-use crate::shaft;
+use crate::shaft::{self, Film};
 
 /// A fixed-displacement motor. Terminals: A (its inlet when turning forward), B.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -23,6 +23,8 @@ pub struct HydraulicMotor {
     efficiency: f64,
     /// The width of the switch between pumping and motoring in `Δp ω`, Pa·rad/s (`shaft.rs`).
     width: f64,
+    #[serde(default)]
+    film: Film,
     rate: f64,
     angle: f64,
     flow: CubicMetersPerSecond,
@@ -52,6 +54,7 @@ impl HydraulicMotor {
             leakage,
             efficiency: shaft::efficiency(efficiency),
             width: shaft::width(rated, rated_speed),
+            film: Film::new(efficiency, displacement, rated, rated_speed),
             rate: 0.0,
             angle: 0.0,
             flow: CubicMetersPerSecond::ZERO,
@@ -59,15 +62,20 @@ impl HydraulicMotor {
         }
     }
 
+    fn leaks(&self) -> f64 {
+        self.leakage * self.film.leaks()
+    }
+
     /// The flow from A through it to B at potentials `v`.
     fn swallowed(&self, v: &[f64]) -> f64 {
-        self.displacement.value() * self.rate + self.leakage * (at(v, 0) - at(v, 1))
+        self.displacement.value() * self.rate + self.leaks() * (at(v, 0) - at(v, 1))
     }
 
     /// The torque it gives its shaft along its rotation at pressure drop `drop` (A over B) and its present rate: the
     /// pump's taken torque turned round, its pump running from A to B and raising `−drop`.
     fn given(&self, drop: f64) -> f64 {
-        -shaft::taken(self.efficiency, self.width, self.displacement.value(), -drop, self.rate)
+        let taken = shaft::taken(self.efficiency, self.width, self.displacement.value(), -drop, self.rate);
+        -(taken + self.film.drags(self.rate))
     }
 
     /// The flow through it, A to B, at the last commit.
@@ -100,14 +108,19 @@ impl Element<f64> for HydraulicMotor {
         &self.terminals
     }
 
+    fn set_viscosity(&mut self, ratio: f64) {
+        self.film.set(ratio);
+    }
+
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let q = self.swallowed(v);
         add(flows, 0, q);
         add(flows, 1, -q);
-        add(jac, 0, self.leakage);
-        add(jac, 1, -self.leakage);
-        add(jac, 2, -self.leakage);
-        add(jac, 3, self.leakage);
+        let leaks = self.leaks();
+        add(jac, 0, leaks);
+        add(jac, 1, -leaks);
+        add(jac, 2, -leaks);
+        add(jac, 3, leaks);
     }
 
     fn commit(&mut self, _: &Ctx, v: &[f64]) {

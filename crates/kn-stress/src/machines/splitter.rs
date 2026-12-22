@@ -11,12 +11,16 @@
 //! - **Its oil** (40 L) is drawn through a strainer and comes back through a 10 µm filter with a bypass valve at 1.7 bar
 //!   ([`kn_couple_damage::OilCare`]). A pinch of dust in the tank costs the pump a little if it is at work, and nothing if it idles until
 //!   the filter has it; a handful fills the filter, goes round it, and grinds the gears until they push no more. A rag over the strainer starves them, and they rattle.
+//! - **How warm that oil is** ([`super::oil_tank`]) is what the circuit's losses, the sun and the wind make it. Left out in a frost it is as thick as
+//!   honey: the strainer lets a third of it by, the filter's bypass valve stands open and the ram creeps, until it has warmed or has winter oil in it.
+//!   In the summer's sun with its ram held on a log too hard for it, it goes past 85 °C, the small gear slips and the oil ages by the hour.
 
 use core::f64::consts::PI;
 
 use kn_couple_damage::OilCare;
+use kn_couple_machines::{Grade, HydraulicOilSpec};
 use kn_impact::{Log, Wood};
-use kn_math::Complex;
+use kn_math::{Complex, DQuat, DVec3};
 use kn_net::ac::{CLASS_10, Contactor, InductionMotor, MotorPlate, Source};
 use kn_net::fluid::{
     Check, Cylinder, HYDRAULIC_OIL as OIL, Pump, Relief, SectionalValve, SpoolSolenoid, Unloader, Volume,
@@ -28,6 +32,7 @@ use kn_units::{
 };
 use kn_wear::{Dirt, Filter};
 
+use super::oil_tank::{OilTank, Site};
 use super::ram::Ram;
 use super::specs::OMEGA_50;
 
@@ -55,6 +60,10 @@ const CLEAR: f64 = 0.30;
 /// The oil in it, m³, and a pinch of dust, kg.
 const OILED: f64 = 0.040;
 const PINCH: f64 = 0.003;
+/// Its tank, m along, up and across; the oil's temperature after an hour's work in the shop, °C; and how long it is left out, h.
+const TANK: DVec3 = DVec3::new(0.50, 0.40, 0.25);
+const WORKED: f64 = 50.0;
+const NIGHT: u32 = 12;
 /// How much of the strainer a rag covers.
 const RAG: f64 = 0.985;
 
@@ -111,6 +120,8 @@ pub struct SplitterReading {
     pub filter: ([u8; 3], f64, f64, bool),
     /// The gap in the large gear's faces and the small one's, in new ones, and how full they draw.
     pub gears: ([f64; 2], f64),
+    /// The oil's temperature, °C, and viscosity, mm²/s.
+    pub warm: (f64, f64),
     /// Where the ram stands, m, its speed, m/s, and its push on the wood, kN.
     pub ram: (f64, f64, f64),
     /// How deep the wedge is in the log and how far its crack has run ahead, m.
@@ -136,6 +147,9 @@ pub struct Splitter {
     pumps: [Handle<Pump>; 2],
     ends: [Node; 2],
     care: OilCare,
+    tank: OilTank,
+    site: Site,
+    grade: Grade,
     unloader: Handle<Unloader>,
     valve: Handle<SectionalValve>,
     ram: Ram,
@@ -180,7 +194,11 @@ impl Splitter {
         let switch = Contactor::new([l1, l2, l3, a, b, c]).with_overload(Amps::new(plate.current().value()), CLASS_10);
         let switch = line.add(switch);
         let motor = line.add(InductionMotor::star([a, b, c, n], fitted.circuit));
-        let (oil, parts) = circuit();
+        let (mut oil, parts) = circuit();
+        let spec = HydraulicOilSpec::vg46(CubicMeters::new(OILED), None);
+        let site = Site::Shop;
+        let tank = OilTank::new(&spec, TANK, Kelvin::from_celsius(WORKED)?, site.day());
+        tank.oil.fill(&mut oil);
         let (pumps, care, ends, unloader, valve, cylinder) = parts;
         let ram = Ram { cylinder, mass: WEDGE, stroke: RAM[2], at: 0.0, speed: 0.0 };
         Some(Self {
@@ -190,6 +208,9 @@ impl Splitter {
             oil,
             pumps,
             care,
+            tank,
+            site,
+            grade: Grade::Vg46,
             ends,
             unloader,
             valve,
@@ -303,9 +324,32 @@ impl Splitter {
         covered > 0.0
     }
 
-    /// New oil, a new filter and a new pump.
+    /// A new filter, a new pump and new oil, as warm as the old and of the grade for where it stands: VG 22 out in the frost, else VG 46.
     pub fn service(&mut self) {
         self.care.service(&mut self.oil, Dirt::CLEAN);
+        self.grade = if self.site == Site::Frost { Grade::Vg22 } else { Grade::Vg46 };
+        self.tank.oil.oil = self.grade.oil();
+        self.tank.oil.fill(&mut self.oil);
+    }
+
+    /// Its oil's grade.
+    #[must_use]
+    pub const fn grade(&self) -> Grade {
+        self.grade
+    }
+
+    /// Leaves it standing at `site` overnight, or since the morning; its oil is as cold or as warm as that makes it.
+    pub fn leave(&mut self, site: Site) {
+        self.site = site;
+        self.tank.stand(DQuat::IDENTITY, DVec3::ZERO, site.day());
+        self.reading.settled &= self.tank.soak(&mut self.oil, NIGHT);
+        self.reading.warm = self.tank.reads();
+    }
+
+    /// Where it stands.
+    #[must_use]
+    pub const fn site(&self) -> Site {
+        self.site
     }
 
     /// One 240 Hz step.
@@ -345,6 +389,7 @@ impl Splitter {
         self.line.commit();
         self.oil.commit();
         self.care.sample(&mut self.oil, dt);
+        let settled = self.tank.step(&mut self.oil, dt) && settled;
         self.reading.time += DT;
         self.reading.settled &= settled;
         self.read(wood);
@@ -369,6 +414,7 @@ impl Splitter {
         }
         r.gears.1 = self.pumps.first().and_then(|&p| self.oil.get(p)).map_or(1.0, Pump::full);
         r.spool = self.oil.get(self.valve).map_or((0.0, 0.0), |v| (v.spool(), v.flow_force().value()));
+        r.warm = self.tank.reads();
         r.ram = (self.ram.at, self.ram.speed, 1e-3 * wood);
         r.log = (self.log.travel().value(), self.log.crack().value());
     }

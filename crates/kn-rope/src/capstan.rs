@@ -51,7 +51,11 @@ impl<B: Copy> Rope<B> {
                 let (slack, tight) = if slip > 0 { (p, i) } else { (i, p) };
                 let slid = self.segments.get(tight).map_or(0.0, |s| s.slide * s.lambda_step);
                 let pulled = self.segments.get(tight).is_some_and(|s| s.lambda > 0.0);
-                if slid > 0.0 && slid.is_finite() && pulled {
+                // Slack on the one side and stretched on the other, it runs over the rim with nothing to hold it.
+                let clear = |k: usize| self.segments.get(k).map_or(0.0, |s| s.free - s.span.length());
+                let ran = kn_math::det::min(clear(slack), -clear(tight));
+                let slid = if pulled { slid } else { ran };
+                if slid > 0.0 && slid.is_finite() {
                     // The tight span gains exactly what the slack one gave up (not below its shortest).
                     let given = -self.give(slack, -slid);
                     self.give(tight, given);

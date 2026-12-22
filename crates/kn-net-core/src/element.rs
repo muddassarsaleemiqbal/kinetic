@@ -303,6 +303,12 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + ElementSave 
         None
     }
 
+    /// Takes the liquid it carries to be `ratio` times as thick as the one it was made for ([`crate::Network::set_viscosity`]). What does not
+    /// go by its liquid's viscosity, the default, takes no notice.
+    fn set_viscosity(&mut self, ratio: f64) {
+        let _ = ratio;
+    }
+
     /// Advances its stored state to the end of the step, at the step's final potentials.
     fn commit(&mut self, ctx: &Ctx, v: &[S]) {
         let _ = (ctx, v);

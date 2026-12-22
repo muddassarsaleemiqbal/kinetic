@@ -4,7 +4,7 @@
 
 use kn_couple_weather::cab::Within;
 use kn_couple_weather::screen::Meets;
-use kn_couple_weather::{Screen, WetFilter, Wiper};
+use kn_couple_weather::{Day, Screen, WetFilter, Wiper};
 use kn_net::dc::{Panel, PanelSpec};
 use kn_units::{
     CubicMetersPerSecond, Kelvin, Meters, MetersPerSecond, NewtonMeters, Radians, Seconds, Watts, WattsPerSquareMeter,
@@ -59,6 +59,10 @@ pub struct Powered {
     pub charge: f64,
     /// Whether the inverter runs.
     pub on: bool,
+    /// How warm the battery's coldest cell and its warmest are in their box outside.
+    pub cells: [Kelvin; 2],
+    /// Whether its charge controller holds off because a cell is freezing.
+    pub cold: bool,
 }
 
 /// One pickup's.
@@ -145,7 +149,7 @@ impl Fittings {
     /// The fittings in air at `air`.
     pub(super) fn new(air: Kelvin) -> Self {
         Self {
-            shed: Shed::new(CHARGE),
+            shed: Shed::new(CHARGE).outside(air),
             light: WattsPerSquareMeter::new(0.0),
             load: Watts::ZERO,
             cars: [Car::new(air, false), Car::new(air, true)],
@@ -159,7 +163,7 @@ impl Fittings {
         weather: &WeatherWorld,
         now: Seconds,
         dt: Seconds,
-        (at, cab): ((Meters, Meters), &Within),
+        (at, cab, day): ((Meters, Meters), &Within, Option<&Day>),
     ) {
         let (Some(sample), Some(around)) = (weather.weather(at.0, at.1), weather.around(now, at.0, at.1)) else {
             return;
@@ -175,6 +179,9 @@ impl Fittings {
         let through = WattsPerSquareMeter::new(self.light.value() * self.shed.roof.passes());
         let cells = Panel::cells_at(&PanelSpec::mono_400(), through, sample.temperature);
         self.load = load(weather.driver().settings().calendar.hour(now));
+        if let Some(day) = day {
+            self.shed.stand(day);
+        }
         let mut left = dt.value();
         while left > 1e-9 {
             let step = left.min(SHED);
@@ -199,12 +206,15 @@ impl Fittings {
     /// The shed's.
     #[must_use]
     pub fn shed(&self) -> Powered {
+        let (_, cells, cold) = self.shed.cells();
         Powered {
             light: self.light,
             power: [self.shed.makes(), self.load],
             snow: self.shed.roof.snow.depth(),
             charge: self.shed.charge(),
             on: self.shed.on(),
+            cells,
+            cold,
         }
     }
 

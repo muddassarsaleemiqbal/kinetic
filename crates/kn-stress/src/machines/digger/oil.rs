@@ -3,17 +3,26 @@
 //! whatever the others ask, until the pump's flow or its torque runs out. Each ram and motor hangs on a pair of
 //! counterbalance valves on its ports, with a relief on each side and make-up from the tank past a check.
 //!
+//! Its 300 L are cooled beside the engine's radiator once they are warm ([`OilTank`]), and left out in a frost they are cold: thick in every hose and at the
+//! pump's shaft, so its arm is slow until it has worked itself warm.
+//!
 //! The figures are estimates of the 20 t class from its makers' data sheets: two 112 cm³/rev pumps (one here), 34.3
 //! MPa, a slewing torque of 62 kN m, a drawbar pull of 205 kN.
 
+use kn_couple_machines::{Cooler, HydraulicOilSpec};
+use kn_math::DVec3;
 use kn_net::fluid::{
     Check, Compensator, Counterbalance, Cylinder, HYDRAULIC_OIL, HydraulicMotor, Orifice, Relief, SectionalValve,
     Sensing, SensingPump, Tank, Volume,
 };
 use kn_net::{Domain, Handle, Network, Node, Settings, Store};
 use kn_physics::JointId;
-use kn_units::{CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Meters, NewtonMeters, Pascals, SquareMeters};
+use kn_units::{
+    CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Kelvin, Meters, NewtonMeters, Pascals, Seconds,
+    SquareMeters, WattsPerKelvin,
+};
 
+use super::super::oil_tank::{OilTank, Site};
 use super::build::Frame;
 use crate::Coupled;
 use crate::scenes::machine::{Act, Drive};
@@ -36,6 +45,12 @@ const TRAVEL: f64 = 0.5 * 205e3 * 0.35 / (HIGHEST * 1e5 * 0.9);
 /// Each section's flow at full lever, L/min.
 const FLOWS: [f64; 6] = [170.0, 400.0, 380.0, 280.0, 220.0, 220.0];
 
+/// Its tank, m, the oil in it, m³, and how warm a day's work keeps it, °C; its cooler, W/K, 35 kW at 35 K over the air, and where that begins to open, °C.
+const TANK: DVec3 = DVec3::new(0.6, 1.0, 0.7);
+const OILED: f64 = 0.3;
+const WORKED: f64 = 50.0;
+const COOLER: (f64, f64) = (1_000.0, 40.0);
+
 /// A section of the bank: its spool and the flow at full lever, m³/s.
 #[derive(Clone, Copy, Debug)]
 struct Section {
@@ -49,6 +64,8 @@ pub struct Oil {
     pub coupled: Coupled<f64>,
     sections: Vec<Section>,
     pump: Handle<SensingPump>,
+    /// Its oil, and the weather round its tank.
+    pub warm: OilTank,
     /// The boom's, the stick's and the bucket's rams.
     rams: Vec<Handle<Cylinder>>,
 }
@@ -66,7 +83,7 @@ impl Oil {
     pub fn new(frame: &Frame, sprockets: [JointId; 2]) -> Option<Self> {
         let mut c = Coupled::new(Network::<f64>::new(Settings::default()));
         // A 0.3 m³ tank at the air's pressure.
-        let tank = c.net.add_store(0.3, 1.0);
+        let tank = c.net.add_store(OILED, 1.0);
         let oil = HYDRAULIC_OIL;
         let node = |c: &mut Coupled<f64>| c.net.node(Domain::Hydraulic);
         let (inlet, gallery, sensed) = (node(&mut c), node(&mut c), node(&mut c));
@@ -84,7 +101,11 @@ impl Oil {
         c.net.add(Volume::new(gallery, CubicMeters::new(1e-3), oil));
         c.net.add(Volume::new(sensed, CubicMeters::new(5e-5), oil));
         c.net.add(Orifice::new(sensed, returns, SquareMeters::new(3e-7), oil));
-        let mut out = Self { coupled: c, sections: Vec::new(), pump, rams: Vec::new() };
+        let celsius = |t: f64| Kelvin::from_celsius(t).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        let cooler = Cooler { core: WattsPerKelvin::new(COOLER.0), opens: celsius(COOLER.1) };
+        let spec = HydraulicOilSpec::vg46(CubicMeters::new(OILED), Some(cooler));
+        let warm = OilTank::new(&spec, TANK, celsius(WORKED), Site::Shop.day());
+        let mut out = Self { coupled: c, sections: Vec::new(), pump, warm, rams: Vec::new() };
         let [ring, ..] = frame.joints;
         let boom = frame.rams.get(0..2)?;
         let (stick, bucket) = (frame.rams.get(2..3)?, frame.rams.get(3..4)?);
@@ -162,6 +183,11 @@ impl Oil {
         }
         self.sections.push(Section { spool, full: full.value() });
         Some(())
+    }
+
+    /// After the network's commit of `h` s: its losses warm the oil, and the oil as it is then goes through every part.
+    pub fn heat(&mut self, h: f64) {
+        self.warm.step(&mut self.coupled.net, Seconds::new(h));
     }
 
     /// Asks each section (the house's slewing, the boom, the stick, the bucket, the left track, the right) for a flow, m³/s,

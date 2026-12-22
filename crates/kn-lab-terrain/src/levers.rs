@@ -5,7 +5,7 @@
 //! fast as a hand moves it (`kn_stress::machines::digger`), and the oil does the rest.
 
 use bevy::prelude::*;
-use kn_stress::machines::digger::{Cabs, Hands, Reading};
+use kn_stress::machines::digger::{Cabs, Hands, Left, Reading};
 
 use crate::sim::Lab;
 
@@ -18,16 +18,21 @@ const ARM: [[KeyCode; 2]; 4] = [
 ];
 const TRACKS: [[KeyCode; 2]; 2] = [[KeyCode::KeyY, KeyCode::KeyH], [KeyCode::KeyB, KeyCode::KeyN]];
 /// The keys, for the panel.
-const HELP: &str = "arrows slew, stick  I K boom  J L bucket  Y H drive  B N turn";
+const HELP: &str =
+    "arrows slew, stick  I K boom  J L bucket  Y H drive  B N turn  U a frosty weekend (Shift: a hot one)";
 
 /// Where the held keys put a lever.
 fn over(keys: &ButtonInput<KeyCode>, [plus, minus]: [KeyCode; 2]) -> f64 {
     f64::from(i8::from(keys.pressed(plus)) - i8::from(keys.pressed(minus)))
 }
 
-/// Puts the bench's first digger's levers where the keys have them.
+/// Puts the bench's first digger's levers where the keys have them. `U` leaves it out over a frosty weekend, and with Shift over a hot one.
 pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, lab: Res<Lab>) {
     let Some(cabs) = lab.cabs() else { return };
+    if keys.just_pressed(KeyCode::KeyU) {
+        let hot = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+        cabs.leave(0, if hot { Left::Summer } else { Left::Frost });
+    }
     let taken = cabs.taken(0);
     if taken && keys.just_pressed(KeyCode::KeyG) {
         cabs.take(0, None);
@@ -50,11 +55,12 @@ pub(crate) fn lines(cabs: &Cabs) -> Vec<String> {
 fn gauges(r: &Reading) -> String {
     let push = |k: usize| r.rams.get(k).copied().unwrap_or(0.0) / 1e3;
     format!(
-        "engine {:.0} rpm, pump {:.0} bar {:.0} L/min; boom {:.0}, stick {:.0}, bucket {:.0} kN; ground under the bucket {:.0} \
+        "engine {:.0} rpm, pump {:.0} bar {:.0} L/min, its oil at {:.0} °C; boom {:.0}, stick {:.0}, bucket {:.0} kN; ground under the bucket {:.0} \
          kN; leaning {:.1} deg\n",
         r.rpm,
         r.bar,
         r.flow,
+        r.oil.0,
         push(0) + push(1),
         push(2),
         push(3),

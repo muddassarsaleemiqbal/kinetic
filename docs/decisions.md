@@ -26626,3 +26626,51 @@ Y25 bogies stability analysis", *Rail Vehicles* 3-4, 2023), the link's 30° a th
 
 **Estimates.** `μ` 0.3 at the boxes and 0.2 in the bowl, the load at which the inner coils are met (30 kN a box), 10 mm of play across. **Left.** C3's train rides
 rigidly until its solver is rebuilt (#133); side bearers' own springs; air springs, and passenger bogies' second stage.
+
+## 890. A circuit's oil is as warm as its losses, the sun and the wind make it (`kn-net-core`, `kn-net-fluid`, `kn-couple-machines` `hydraulic_oil.rs`; `weather-precip.md` §7) (2026-12-22)
+
+Every hydraulic part took VG 46 at 50 °C for granted. The design wants it stiff at −15 °C and thin past 85 °C.
+
+- **The heat** needs no list of valves: what the joints put into a circuit and do not get back (`Network::take_worked`, the ports' own power at each commit) is heat in its oil. A pump on a relief valve warms
+  40 L by its shaft's work over the oil's and the iron's heat, to 0.1 %.
+- **The oil and its tank** are one lump on a heat network, so `Soaked`'s panels put the sun and the sky on it as on a cab, and a cooler opens with its thermostat.
+- **How thick it is** goes to every part at once (`Network::set_viscosity`, an element's own answer to it): leaks, strainers and filters go as one over it, hoses and drilled holes by their Reynolds number. A
+  pump's and a motor's drag goes as its square root, since their slippers and plates ride on films that thicken with it. In proportion, a digger's pump at −3 °C asked 440 N·m of its idling engine and stalled it; so it is 190, and 390 at −15 °C, where it slews with its engine down from 2,010 to 1,280 rpm.
+- **Nothing says "cold start":** a log splitter left out in a frost on VG 46 draws two thirds bubbles through its strainer, sends most of its oil round its filter and creeps; VG 22 is the mend, as in a manual. In the sun, its ram held on a fork, its oil is past
+  100 °C in a quarter of an hour, and ages fifteen times as fast.
+
+**Left.** Valves' lands keep their fixed transition (their gaps are not in them). Cold spots: the oil in a ram that has not moved is as warm as the tank's. Seals that harden. The backhoe and the tail lift still run on oil at 50 °C.
+
+**Shown** on the machines lab's bench 4 splitter (`[ ]` a frost or a hot day, `X` new oil for it) and the terrain lab's excavator (`U` leaves it out over a weekend).
+
+## 891. A battery box out in the sun and the frost (`kn-couple-machines` `pack_box.rs`, `kn-stress` `weather/shed.rs`; `weather-radiation.md` §3.3; the audit's W-n) (2026-12-22)
+
+A pack's surroundings were a number. The solar shed's battery now stands in a black steel box on its south wall.
+
+- **`PackBox`** is the box's own heat network: the cells give it their heat, `Soaked`'s panels the sun, the sky and the wind, and the cells stand in what that makes. MKR-01's own case keeps its 25 °C.
+- **The cold:** its charge controller gives nothing while a cell is under 0 °C and until all are over 5 °C, as controllers for iron-phosphate do.
+- **The sun:** on a clear day of 21 °C the cells reach 37 °C in the afternoon, and are a degree under the air before dawn.
+
+**Shown** in the weather lab's yard, on the shed's line.
+
+## 892. A lifting magnet, and ropes that slide in machines with a stop (`kn-net-dc` `lifting_magnet.rs`, `kn-stress` `machines/lifter/magnet.rs`, `kn-constraint` `block/tie.rs`; `docs/catalogue/lifting.md`) (2026-12-22)
+
+- **`LiftingMagnet`** is a coil whose iron fills (Fröhlich's curve) with four quarters of its face, each over its own gap and steel: `Φ²/(μ₀ a)` a gap of each pole. Checked against a maker's
+  table for a 1.1 m magnet: 35 A cold and 22.8 A hot at 60 % duty. Its flux falls through a diode, so it holds on for 2 s after its switch opens.
+- **On the crane** nothing joins the plates to it. The flux that the first plate cannot carry crosses to the next: of three 25 mm plates two come up and the third, pulled with 6.6 kN of its 7.7, stays; switched off, the
+  lower drops at 0.6 s and the upper at 2.3 s. A jerk on a slack rope sheds a plate, as it does in a yard.
+- **An engine fault found by it:** in a machine whose stops or loops are projected, a rope that slides over a rim had each span's pull set apart by where the projection left it, so nothing was left to slide. The crane's drum paid out and its hook stayed where it was, taking
+  half its weight in alternate substeps. Two spans tied over a rim now keep their own equations, and a rope loose on one side and stretched on the other runs through.
+
+**Left.** Bent plates and scrap in lumps; the magnet's field on what is beside it.
+
+## 893. Airbags, their controller, and a crash sled (`kn-couple-person` `airbag.rs`, `kn-stress` `damage/sled.rs`; `docs/catalogue/cab.md`) (2026-12-22)
+
+- **The controller** takes 4 g off what it feels and adds the rest up; at 1 m/s it fires. A kerb taken at speed does not reach it, a 50 km/h stop does within some milliseconds.
+- **The bag** is a uniform-pressure control volume (SAE 880654): gas in over the inflator's time, out through its vents by compressible flow, and it pushes on what lies in it by its pressure over the patch it covers. It has gone soft within
+  a fifth of a second.
+- **What it does,** for a head at 50 km/h (HIC over 15 ms): nothing 728, a bag alone 107, a belt and a bag 31. On the sled the belted dummy meets the wheel without the bag and does not with it.
+
+**Shown** on the damage lab's bench 2 (`Tab` to the sled, `B` the belt, `G` the bag, `[ ]` the speed).
+
+**Left.** Passenger, side and curtain bags; a bag against someone sitting too near; the squib and the clock spring as parts of a car's own net.

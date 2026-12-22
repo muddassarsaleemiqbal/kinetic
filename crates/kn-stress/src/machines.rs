@@ -50,6 +50,7 @@ pub mod mower;
 pub mod plumbed;
 
 pub mod offroad;
+pub mod oil_tank;
 pub mod powertrain;
 pub mod pto;
 mod ram;

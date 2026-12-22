@@ -153,3 +153,32 @@ fn a_person_digs_with_it_and_its_operator_takes_over_again() {
     assert!(digs && pose.position.z.abs() < 0.15 && (pose.rotation * DVec3::X).z.abs() < 0.06, "{digs}, at {pose:?}");
     assert!(scene.site.balanced(), "the soil's ledger");
 }
+
+/// Left out over a frosty weekend and slewed at once: its pump churns at oil 70 times as thick, so its engine has that on top of all the limiter lets the
+/// pump ask and lugs as it never does warm, and its oil warms by what that churning loses.
+#[test]
+fn a_cold_digger_lugs_its_engine_until_it_has_worked_itself_warm() {
+    let slews = |site: Option<super::Left>| {
+        let mut scene = Scene::new(1).unwrap();
+        if let Some(site) = site {
+            scene.cabs.leave(0, site);
+        }
+        let mut hold = |arm, steps| {
+            scene.cabs.take(0, Some(Hands { arm, tracks: [0.0; 2] }));
+            for _ in 0..steps {
+                let _ = scene.site.step();
+            }
+            let r = scene.cabs.readings().remove(0);
+            println!(
+                "{site:?} {arm:?}: {:.2?} rad, {:.0} rpm, {:.0} bar, {:.0} L/min, {:.0} N m, {:.1?}, {} unsolved",
+                r.angles, r.rpm, r.bar, r.flow, r.torque, r.oil, r.unsolved
+            );
+            r
+        };
+        [hold([0.0; 4], 360), hold([1.0, 0.0, 0.0, 0.0], 480)]
+    };
+    let [[still, turns], [churns, lugs]] = [None, Some(super::Left::Frost)].map(slews);
+    assert!(still.torque < 20.0 && churns.torque > 200.0);
+    assert!(turns.rpm > 1_950.0 && lugs.rpm < turns.rpm - 200.0 && lugs.unsolved == 0);
+    assert!(lugs.oil.0 > churns.oil.0 + 0.1);
+}

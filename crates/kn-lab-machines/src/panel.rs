@@ -443,7 +443,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         }
         Rig::Splitter(_) => {
             "Tab station  Enter motor  - = the ram back or out  Up Down another log  J stick the unloading valve  \
-             N dust in the tank  U a rag on the strainer  X service it  H a solenoid valve"
+             N dust in the tank  U a rag on the strainer  X service it  H a solenoid valve  [ ] a frost, a hot day"
         }
         Rig::Offroad(_) => {
             "Tab station  - = speed  [ ] steer  P four wheels  H low range  J lock the rear  Up Down hill  N ground  U other case  Enter starter"

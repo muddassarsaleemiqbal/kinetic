@@ -62,14 +62,21 @@ pub struct Orifice {
     fluid: Fluid,
     /// What the liquid standing over the first terminal's side adds there, Pa.
     head: f64,
+    /// The liquid's viscosity over `fluid`'s.
+    #[serde(default = "same")]
+    thick: f64,
     flow: CubicMetersPerSecond,
+}
+
+const fn same() -> f64 {
+    1.0
 }
 
 impl Orifice {
     /// An orifice of `area` for `fluid`.
     #[must_use]
     pub fn new(a: Node, b: Node, area: SquareMeters, fluid: Fluid) -> Self {
-        Self { terminals: [a, b], area, fluid, head: 0.0, flow: CubicMetersPerSecond::ZERO }
+        Self { terminals: [a, b], area, fluid, head: 0.0, thick: 1.0, flow: CubicMetersPerSecond::ZERO }
     }
 
     /// Sets its area, as a leak opens or grows; zero shuts it.
@@ -98,13 +105,20 @@ impl Orifice {
     /// Its flow at pressure drop `dp` and the flow's slope.
     fn law(&self, dp: f64) -> (f64, f64) {
         let area = self.area.value();
-        orifice_flow(area, dp + self.head, self.fluid.density.value(), round_transition(area, &self.fluid))
+        let transition = self.thick * self.thick * round_transition(area, &self.fluid);
+        orifice_flow(area, dp + self.head, self.fluid.density.value(), transition)
     }
 }
 
 impl Element<f64> for Orifice {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn set_viscosity(&mut self, ratio: f64) {
+        if ratio.is_finite() && ratio > 0.0 {
+            self.thick = ratio;
+        }
     }
 
     fn nonlinear(&self) -> bool {

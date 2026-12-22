@@ -1,10 +1,11 @@
-//! PER-06 (b) in the world: a seated occupant in a 10 m/s stop at 20 g, belted and unbelted.
+//! PER-06 (b) in the world: a seated occupant in a 10 m/s stop at 20 g, belted and unbelted, and with an airbag before them.
 
 use kn_math::DVec3;
 use kn_person_body::{Build, Layout, hic15};
 use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, MassProperties, Material, Pose, Settings, Shape, World};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Seconds};
 
+use crate::airbag::{Airbag, AirbagSpec, CrashSensor, cushion};
 use crate::belt::buckle;
 
 /// A box body of `size` and mass `m`, moving at `speed` along +x.
@@ -36,7 +37,7 @@ struct Stopped {
 
 /// A 1,500 kg cab at 10 m/s, its seat, backrest and dash welded on, stopped at 20 g over 50 ms; the reference
 /// occupant as one rigid body of its mass on the seat, belted or not.
-fn stop(belted: bool) -> Stopped {
+fn stop(belted: bool, bagged: bool) -> Stopped {
     let mut world = World::new(Settings::default());
     let slick = Material { friction: 0.0, ..Material::STEEL };
     let trim = Material { friction: 0.5, ..Material::RUBBER };
@@ -78,6 +79,7 @@ fn stop(belted: bool) -> Stopped {
         )
         .expect("belt")
     });
+    let (mut bag, mut sensor, mut fast) = (Airbag::new(AirbagSpec::DRIVER), CrashSensor::default(), v);
     let dt = world.settings().step.value();
     let total = 1_400.0 + 3.0 * 30.0;
     let (mut accel, mut last, mut excursion, mut struck, mut webbing) = (Vec::new(), v, 0.0_f64, false, 0.0_f64);
@@ -88,6 +90,16 @@ fn stop(belted: bool) -> Stopped {
         if (0.1..0.15).contains(&t) {
             let at = world.pose(cab).expect("cab").position;
             world.apply_force(cab, DVec3::NEG_X * (total * 20.0 * 9.806_65), at);
+        }
+        if bagged {
+            // Its housing on the dash's face, its controller on the cab's own deceleration.
+            let now = world.velocity(cab).expect("v").0.x;
+            if sensor.feel((fast - now) / dt, Seconds::new(dt)) {
+                bag.fire();
+            }
+            fast = now;
+            let housing = DVec3::new(0.60, 0.65, 0.0);
+            cushion(&mut world, &mut bag, (cab, housing), (occupant, DVec3::X * 0.5 * size.x), Seconds::new(dt));
         }
         world.step();
         let (u, _) = world.velocity(occupant).expect("v");
@@ -109,8 +121,8 @@ fn stop(belted: bool) -> Stopped {
 /// HIC₁₅ under 300; unbelted, it slides forward into the dash.
 #[test]
 fn per06b_belted_and_unbelted() {
-    let belted = stop(true);
-    let free = stop(false);
+    let belted = stop(true, false);
+    let free = stop(false, false);
     eprintln!(
         "belted: forward {:.3} m, HIC15 {:.0}, peak {:.1} g, webbing {:.0} N, struck {}; unbelted: forward {:.3} m, HIC15 {:.0}, peak {:.1} g, struck {}",
         belted.excursion,
@@ -125,4 +137,22 @@ fn per06b_belted_and_unbelted() {
     );
     assert!(!belted.struck && belted.excursion < 0.3 && belted.hic < 300.0, "{} {}", belted.excursion, belted.hic);
     assert!(free.struck && free.excursion > belted.excursion);
+}
+
+/// The same stop with a driver's airbag on the dash, fired by its own controller: it catches the unbelted occupant before the dash, or lets them down on it
+/// at a fraction of the blow, and has less to do with a belted one.
+#[test]
+fn an_airbag_catches_who_the_belt_does_not() {
+    let show = |what: &str, s: &Stopped| {
+        eprintln!(
+            "{what}: forward {:.3} m, HIC15 {:.0}, peak {:.1} g, webbing {:.0} N, struck {}",
+            s.excursion, s.hic, s.peak, s.webbing, s.struck
+        );
+    };
+    let [bare, caught, both] = [(false, false), (false, true), (true, true)].map(|(belt, bag)| stop(belt, bag));
+    show("nothing", &bare);
+    show("airbag alone", &caught);
+    show("both", &both);
+    assert!(caught.hic < 0.4 * bare.hic && caught.peak < 0.6 * bare.peak);
+    assert!(!both.struck && both.hic < 300.0);
 }

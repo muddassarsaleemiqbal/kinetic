@@ -86,6 +86,11 @@ impl Tracker {
         self
     }
 
+    /// Sets the most current it gives: none, and it stands by with its input at the string's open circuit.
+    pub const fn set_most(&mut self, most: Amps) {
+        self.most = most;
+    }
+
     /// The power it took in, at the last commit.
     #[must_use]
     pub fn taken(&self) -> Watts {

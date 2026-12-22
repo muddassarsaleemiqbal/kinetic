@@ -1,5 +1,6 @@
 //! Bench 4's log splitter, its backhoe loader and its tail lift: their keys.
 
+use kn_couple_machines::Grade;
 use kn_stress::machines::backhoe::{Backhoe, Function};
 use kn_stress::machines::splitter::{Splitter, Wooden};
 use kn_stress::machines::tail_lift::TailLift;
@@ -58,7 +59,15 @@ pub(super) fn act_splitter(act: Act, s: &mut Splitter, note: &mut String) {
         }
         Act::Reset => {
             s.service();
-            "new oil, a new filter and a new pump"
+            if s.grade() == Grade::Vg22 {
+                "winter oil (VG 22), a new filter and a new pump"
+            } else {
+                "new oil (VG 46), a new filter and a new pump"
+            }
+        }
+        Act::Colder | Act::Warmer => {
+            s.leave(if act == Act::Warmer { s.site().warmer() } else { s.site().colder() });
+            s.site().name()
         }
         _ => return,
     };

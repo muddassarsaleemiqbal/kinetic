@@ -56,3 +56,19 @@ fn the_shed_lives_off_the_sun() {
     assert_eq!(fresh.fittings().shed(), shed);
     assert_eq!(fresh.save().unwrap(), bytes);
 }
+
+/// The shed's battery in its black box outside, through a clear day and night of 15 to 21 °C: 17 K over the air in the afternoon, a degree under it before dawn.
+#[test]
+fn the_battery_box_bakes_by_day_and_cools_by_night() {
+    let mut storm = after(Scenario::Clear, 0.0);
+    let (mut over, mut under) = (0.0_f64, 0.0_f64);
+    for _ in 0..24 {
+        storm.skip_by(Seconds::new(3_600.0));
+        let cells = storm.yard().unwrap().fittings().shed().cells;
+        let air = storm.weather().weather(Meters::new(4_000.0), Meters::new(4_000.0)).unwrap().temperature.value();
+        over = over.max(cells[1].value() - air);
+        under = under.max(air - cells[0].value());
+    }
+    println!("{over:.1} K over the air, {under:.1} K under it");
+    assert!((8.0..22.0).contains(&over) && (0.5..3.0).contains(&under));
+}

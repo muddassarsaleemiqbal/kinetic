@@ -20,6 +20,8 @@ mod tests;
 pub use build::{Bodies, Frame};
 pub use machine::{Hands, Reading};
 
+pub use super::oil_tank::Site as Left;
+
 pub(crate) use machine::{Gauge, digger};
 use std::sync::PoisonError;
 
@@ -80,6 +82,13 @@ impl Cabs {
     pub fn take(&self, k: usize, hands: Option<Hands>) {
         if let Some(g) = self.gauges.get(k) {
             g.lock().unwrap_or_else(PoisonError::into_inner).hands = hands;
+        }
+    }
+
+    /// Leaves digger `k` at `site` over a weekend: its oil is as cold or as warm as that makes it, and its engine has been started again and warmed.
+    pub fn leave(&self, k: usize, site: Left) {
+        if let Some(g) = self.gauges.get(k) {
+            g.lock().unwrap_or_else(PoisonError::into_inner).left = Some(site);
         }
     }
 

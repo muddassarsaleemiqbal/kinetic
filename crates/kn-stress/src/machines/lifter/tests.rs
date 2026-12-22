@@ -22,6 +22,22 @@ fn show(what: &str, c: &Lifter) -> LifterReading {
     r
 }
 
+/// Its hook goes as its drum turns, 1.2 rad/s of 0.366 m: 0.44 m/s down and up again, its rope running over the head's sheave.
+#[test]
+fn its_hook_goes_with_its_drum() {
+    for (load, way) in [(Load::Block, -1.0), (Load::Magnet, 1.0)] {
+        let mut c = Lifter::new(load).unwrap();
+        c.hold(Levers { hoist: way, ..Levers::default() });
+        c.run(2.0);
+        let y = |c: &Lifter| c.world().pose(c.load).unwrap().position.y;
+        let from = y(&c);
+        c.run(2.0);
+        let rate = 0.5 * (y(&c) - from);
+        eprintln!("{load:?}: {rate:.3} m/s");
+        assert!((rate / way - 0.439).abs() < 0.01);
+    }
+}
+
 /// Its load hanging still, the rams tell its limiter the 12 t to a few per cent. Slewed over its side and let down, the limiter stops the boom at its rated load with every pad on the ground,
 /// and lets it back up.
 #[test]
@@ -96,4 +112,62 @@ fn a_wall_panel_is_a_sail() {
     );
     assert!((wall.1 - 4.85).abs() < 0.01 && (steel.1 - 9.8).abs() < 1e-9);
     assert!(wall.0 > 0.25 && steel.0 < 0.05);
+}
+
+/// Its magnet let down on three 25 mm plates of 785 kg each, 7.7 kN: off, it leaves them. On, the first two come up with it and the third stays: a quarter of its face sends
+/// some 38 mWb down, each plate carries 14.9 of that, so what crosses to the second is 23 mWb and pulls it with 4 × 13 kN, and what crosses to the third 8 mWb, 4 × 1.6 = 6.6 kN. With
+/// the current gone the lower falls first and the upper after it.
+#[test]
+fn its_magnet_lifts_two_of_three_plates_and_drops_them_from_the_bottom() {
+    let mut c = Lifter::new(Load::Magnet).unwrap();
+    c.run(1.0);
+    let under = |c: &Lifter| c.world().pose(c.load).unwrap().position.y - 0.5 * SIZE.y;
+    let plates = |c: &Lifter| -> Vec<f64> {
+        c.magnet.as_ref().unwrap().plates.iter().map(|&b| c.world().pose(b).unwrap().position.y).collect()
+    };
+    // Let down as a driver would, slower near the ground, until it lies on them; a jerk on a slack rope sheds the lower plates.
+    let let_down = |c: &mut Lifter| {
+        for _ in 0..9_600 {
+            let over = under(c) - 0.076;
+            if over < 0.0 {
+                break;
+            }
+            c.hold(Levers { hoist: -(0.1 + 2.0 * over).min(1.0), ..Levers::default() });
+            c.step();
+        }
+        c.hold(Levers::default());
+        c.run(2.0);
+    };
+    let lift = |c: &mut Lifter, seconds: f64| {
+        c.hold(Levers { hoist: 0.15, ..Levers::default() });
+        c.run(seconds);
+        c.hold(Levers::default());
+        c.run(4.0);
+    };
+    let_down(&mut c);
+    lift(&mut c, 8.0);
+    eprintln!("off: {:.2} m, {:.3?}, {:?}", under(&c), plates(&c), c.magnet());
+    assert_eq!(c.magnet().unwrap().lifted, 0);
+    let_down(&mut c);
+    assert!(c.switch());
+    c.run(4.0);
+    eprintln!("on: {:.3} m, {:.3?}, {:.1?}", under(&c), plates(&c), c.magnet());
+    lift(&mut c, 12.0);
+    let r = show("lifted", &c);
+    eprintln!("{:.2} m, {:.3?}, {:.1?}", under(&c), plates(&c), c.magnet());
+    assert!(c.magnet().unwrap().lifted == 2 && r.stands.0 == 0);
+    assert!((r.load.0 - (1.35 + 2.0 * 0.785)).abs() < 0.3);
+    let held = plates(&c);
+    c.switch();
+    let mut fell = [0.0_f64; 2];
+    for n in 0..1_200_u32 {
+        c.step();
+        for ((f, now), was) in fell.iter_mut().zip(plates(&c).into_iter().skip(1)).zip(held.iter().skip(1)) {
+            if *f == 0.0 && now < was - 0.1 {
+                *f = f64::from(n) * DT;
+            }
+        }
+    }
+    eprintln!("fell after {fell:.2?} s, {:.1?}", c.magnet());
+    assert!(fell[0] > 0.1 && fell[0] < fell[1] && fell[1] < 4.0);
 }

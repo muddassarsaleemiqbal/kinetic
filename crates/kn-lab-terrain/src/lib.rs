@@ -18,7 +18,8 @@
 //! - **By hand:** bench 3's excavator is worked by its levers (`levers`): the arrows swing the house and push the stick out
 //!   and in, `I` and `K` raise and lower the boom, `J` and `L` curl and open the bucket, `Y` and `H` drive ahead and back
 //!   and `B` and `N` turn. Any of them takes the levers; `G` gives them back to the operator, who tips what is in the
-//!   bucket, drives back to the trench and digs on.
+//!   bucket, drives back to the trench and digs on. `U` leaves it out over a frosty weekend, with Shift over a hot one, and
+//!   its oil is as cold or as warm as that makes it.
 //!   Bench 2's testers go by their dials (`dials`): `I` and `K` put load on and take it off, `J` and `L` let air out of
 //!   the tyres and pump them up, `Y` and `H` raise and lower the slip they are driven at.
 //! - **Point and read:** the pointer over the ground reads that cell (soil, height, loose soil, wetness, remembered

@@ -2,8 +2,11 @@
 //! shaft drives its oil takes `T = D Δp / η_hm` from the shaft, and one whose oil drives its shaft gives it
 //! `T = η_hm D Δp` (Merritt, *Hydraulic Control Systems*, 1967, section 3.10). Between the two the switch is smooth
 //! and monotone and never a source of energy (`docs/decisions.md`, §110): see [`short`].
+//!
+//! Part of that loss is oil sheared in the gaps, and what leaks goes through the same gaps, so both change with how thick the oil is
+//! ([`Film`]): cold oil hardly leaks and drags at the shaft, hot oil slips by.
 
-use kn_units::Pascals;
+use kn_units::{CubicMetersPerRadian, Pascals};
 
 /// The width of the switch between pumping and motoring, as a share of the machine's rated pressure times its rated
 /// speed: at its rated pressure the torque goes from motor to pump over about `±(1 − η)` hundredths of its rated
@@ -13,6 +16,51 @@ const SWITCH: f64 = 0.01;
 /// The least efficiency taken: below about 0.17 the motoring side's smooth switch would make the torque fall as the
 /// pressure rises (see [`short`]); no working pump or motor comes near it.
 const LEAST_EFFICIENCY: f64 = 0.2;
+
+/// The share of a machine's rated loss that is its oil's shearing, the rest its parts' dry friction.
+pub(crate) const SHEARED: f64 = 1.0 / 3.0;
+
+/// The oil in a machine's gaps, so many times as thick as the one it was rated on.
+///
+/// Its leak goes as one over that. Its drag grows as the square root of it: the slippers, plates and bushes ride on the film they make, and a thicker oil
+/// lifts them farther, a pad's friction going as `√(μ U / W)` (Stachowiak & Batchelor, *Engineering Tribology*, 4th ed. 2014, ch. 4). Oil thinner than rated saves nothing at the shaft: the
+/// parts rub the more.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Film {
+    /// How much thicker than rated on, 0 as rated.
+    over: f64,
+    /// Its drag as rated, N·m·s/rad.
+    viscous: f64,
+}
+
+impl Film {
+    /// The film of a machine of this efficiency and displacement at its rated pressure and speed.
+    pub(crate) fn new(eta: f64, displacement: CubicMetersPerRadian, rated: Pascals, rated_speed: f64) -> Self {
+        let speed = rated_speed.abs();
+        if speed.is_nan() || speed <= 0.0 {
+            return Self::default();
+        }
+        let lost = 1.0 / efficiency(eta) - 1.0;
+        Self { over: 0.0, viscous: SHEARED * lost * displacement.value() * rated.value() / speed }
+    }
+
+    /// Makes it `ratio` times as thick as rated.
+    pub(crate) fn set(&mut self, ratio: f64) {
+        if ratio.is_finite() && ratio > 0.0 {
+            self.over = ratio - 1.0;
+        }
+    }
+
+    /// What it leaks, of what it leaks as rated.
+    pub(crate) fn leaks(&self) -> f64 {
+        1.0 / (1.0 + self.over)
+    }
+
+    /// The torque it takes at `rate` over what it takes as rated, N·m.
+    pub(crate) fn drags(&self, rate: f64) -> f64 {
+        if self.over > 0.0 { self.viscous * rate * (libm::sqrt(1.0 + self.over) - 1.0) } else { 0.0 }
+    }
+}
 
 /// The efficiency a machine takes for `efficiency`: between 0.2 ([`LEAST_EFFICIENCY`]) and 1.
 pub(crate) fn efficiency(efficiency: f64) -> f64 {

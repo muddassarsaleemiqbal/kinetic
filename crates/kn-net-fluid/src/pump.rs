@@ -20,7 +20,7 @@ use kn_units::{CubicMetersPerRadian, CubicMetersPerSecond, NewtonMeters, Pascals
 use kn_net_core::stamp::{add, at};
 use kn_net_core::{Ctx, Element, Node, PortKind};
 
-use crate::shaft;
+use crate::shaft::{self, Film};
 
 /// A standard atmosphere (ISO 2533), and the pressure where an oil's lightest parts boil off, Pa.
 const ATMOSPHERE: f64 = 101_325.0;
@@ -52,6 +52,8 @@ pub struct Pump {
     full: f64,
     /// The width of the switch between pumping and motoring in `Δp ω`, Pa·rad/s (`shaft.rs`).
     width: f64,
+    #[serde(default)]
+    film: Film,
     rate: f64,
     angle: f64,
     flow: CubicMetersPerSecond,
@@ -84,6 +86,7 @@ impl Pump {
             leakage,
             efficiency: shaft::efficiency(efficiency),
             width: shaft::width(rated, rated_speed),
+            film: Film::new(efficiency, displacement, rated, rated_speed),
             rate: 0.0,
             angle: 0.0,
             flow: CubicMetersPerSecond::ZERO,
@@ -132,7 +135,7 @@ impl Pump {
     }
 
     fn leaks(&self) -> f64 {
-        self.leakage * (1.0 + self.opened)
+        self.leakage * self.film.leaks() * (1.0 + self.opened)
     }
 
     /// How full it draws at potentials `v`, and that against its inlet's pressure.
@@ -157,7 +160,7 @@ impl Pump {
         // Over centre the rotation pushes the oil the other way, so the pressure it raises is the other way about.
         let rise = if self.stroke < 0.0 { -rise } else { rise };
         let displacement = full * self.stroke.abs() * self.displacement.value();
-        shaft::taken(self.efficiency, self.width, displacement, rise, self.rate)
+        shaft::taken(self.efficiency, self.width, displacement, rise, self.rate) + self.film.drags(self.rate)
     }
 
     /// Its delivery, inlet to outlet.
@@ -188,6 +191,10 @@ impl Pump {
 impl Element<f64> for Pump {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn set_viscosity(&mut self, ratio: f64) {
+        self.film.set(ratio);
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {

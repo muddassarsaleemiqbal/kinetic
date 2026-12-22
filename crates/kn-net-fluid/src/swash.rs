@@ -20,13 +20,10 @@ use kn_units::{CubicMetersPerRadian, CubicMetersPerSecond, NewtonMeters, Pascals
 use kn_net_core::stamp::{add, at};
 use kn_net_core::{Ctx, Element, Node, PortKind};
 
-use crate::shaft;
+use crate::shaft::{self, Film, SHEARED};
 
 /// The rate over which its dry friction turns from one way to the other, as a share of its rated speed.
 const TURNS: f64 = 1e-3;
-
-/// The share of its rated loss that is its oil's shearing, the rest its parts' dry friction.
-const SHEARED: f64 = 1.0 / 3.0;
 
 /// What a swash-plate unit is.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -56,6 +53,8 @@ pub struct SwashUnit {
     dry: f64,
     viscous: f64,
     turns: f64,
+    #[serde(default)]
+    film: Film,
     swing: f64,
     asked: f64,
     stroke: f64,
@@ -78,6 +77,7 @@ impl SwashUnit {
             leakage: per(kn_math::det::clamp(spec.slip, 0.0, 1.0) * d * w, p),
             dry: (1.0 - SHEARED) * lost,
             viscous: per(SHEARED * lost * d * p, w),
+            film: Film::new(spec.efficiency, spec.displacement, spec.rated, spec.rated_speed),
             turns: kn_math::det::max(TURNS * w, 1e-6),
             swing: spec.swing.value(),
             asked: 0.0,
@@ -110,15 +110,19 @@ impl SwashUnit {
         self.stroke
     }
 
+    fn leaks(&self) -> f64 {
+        self.leakage * self.film.leaks()
+    }
+
     /// The flow it moves from its first port to its second at port pressures `v`.
     fn moved(&self, v: &[f64]) -> f64 {
-        self.stroke * self.displacement * self.rate - self.leakage * (at(v, 1) - at(v, 0))
+        self.stroke * self.displacement * self.rate - self.leaks() * (at(v, 1) - at(v, 0))
     }
 
     /// The torque it takes from its shaft raising the oil by `rise`.
     fn taken(&self, rise: f64) -> f64 {
         let drag = self.dry * self.displacement * rise.abs() * kn_math::det::tanh(self.rate / self.turns);
-        self.stroke * self.displacement * rise + drag + self.viscous * self.rate
+        self.stroke * self.displacement * rise + drag + self.viscous * self.rate + self.film.drags(self.rate)
     }
 
     /// The flow from its first port to its second.
@@ -157,14 +161,19 @@ impl Element<f64> for SwashUnit {
         &self.terminals
     }
 
+    fn set_viscosity(&mut self, ratio: f64) {
+        self.film.set(ratio);
+    }
+
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let q = self.moved(v);
         add(flows, 0, q);
         add(flows, 1, -q);
-        add(jac, 0, self.leakage);
-        add(jac, 1, -self.leakage);
-        add(jac, 2, -self.leakage);
-        add(jac, 3, self.leakage);
+        let leaks = self.leaks();
+        add(jac, 0, leaks);
+        add(jac, 1, -leaks);
+        add(jac, 2, -leaks);
+        add(jac, 3, leaks);
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {

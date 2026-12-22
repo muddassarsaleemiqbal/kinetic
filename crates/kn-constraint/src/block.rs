@@ -301,11 +301,12 @@ impl Part<'_> {
                 );
                 kn_body::profile::count("blocks: solved rows", u64::try_from(n).unwrap_or(u64::MAX));
             }
-            let terms = kn_body::profile::phase("blk.terms", || self.block_terms(rows, block, h, relaxing));
+            let mut terms = kn_body::profile::phase("blk.terms", || self.block_terms(rows, block, h, relaxing));
             let previous: Vec<f64> = block.rows.iter().map(|&i| rows.get(i).map_or(0.0, |r| r.lambda)).collect();
             // With x the new impulses: w = r + A (x − previous) = (r − A previous) + M x, M = A regularised (not
             // needed where the reduction solves the block).
             let ties = self.ties(rows, block, &previous);
+            self.free_ties(rows, block, (&ties, &mut terms), h);
             // The full matrix, for the active-set solve where the reduction does not solve the block and for a sliding
             // pair's residual (`series::within_ellipses`) in every block.
             let mut m = block.a.clone();

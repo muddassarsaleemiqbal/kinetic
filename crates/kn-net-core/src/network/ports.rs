@@ -224,6 +224,21 @@ impl<S: Scalar> Network<S> {
         })
     }
 
+    /// The work the joints have put into the network through its ports since this was last asked, J: what they did not get back is heat in it, or
+    /// in the pressure of what it holds.
+    pub fn take_worked(&mut self) -> f64 {
+        core::mem::take(&mut self.worked)
+    }
+
+    /// At a commit: the step's work through the ports, at the motions they have over it.
+    pub(super) fn work_ports(&mut self) {
+        let power = |l: &PortLine<S>| {
+            let rate = self.elements.get(l.element).map_or(0.0, |e| e.motion().0);
+            -(l.effort + l.damping * (l.rate - rate)) * rate
+        };
+        self.worked += self.ctx.dt.value() * self.lines.iter().map(power).sum::<f64>();
+    }
+
     /// Finds each port's effort and its linearisation, with its own component's factorisation, the ports side by
     /// side ([`line_of`]); the lines are kept in the elements' order.
     pub(super) fn linearise_ports(&mut self) {

@@ -7,7 +7,7 @@ use bevy::text::FontSize;
 use kn_fatigue::Stage;
 use kn_impact::Pane;
 use kn_stress::damage::{
-    Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Hung, Instruments, Scene, Sectioned,
+    Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Hung, Instruments, Rider, Scene, Sectioned, Sled,
     TestingMachine, Tipping, Tubes, Workshop, WornYard, Wreck,
 };
 use kn_structure::Bolted;
@@ -307,7 +307,40 @@ fn crash_lines(lab: &Lab, rig: &CrashRig) -> Vec<(String, Color)> {
     }
     let [frame, _] = avg_worst(lab.frames.iter().map(|f| f.physics));
     out.push((format!("frame {frame:.3} ms\n"), PLAIN));
-    out.push(("Tab what comes after  [ ] speed  R again  1-7 benches  F3 panel".to_owned(), PLAIN));
+    out.push(("Tab a crash sled  [ ] speed  R again  1-7 benches  F3 panel".to_owned(), PLAIN));
+    out
+}
+
+/// The sled's lines.
+fn sled_lines(lab: &Lab, sled: &Sled) -> Vec<(String, Color)> {
+    let (time, stops, _) = sled.clock();
+    let mut out = vec![(
+        format!("Bench 2, a crash sled at {:.0} km/h, {:+.2} s from its stop\n", lab.speed, time - stops),
+        PLAIN,
+    )];
+    for (Rider { has: (belt, bag), forward, struck, hic, peak, webbing, bag: (over, spent) }, who) in
+        sled.riders().zip(["nearer", "farther"])
+    {
+        let has = match (belt, bag) {
+            (true, true) => "belt and airbag",
+            (true, false) => "belt alone",
+            (false, true) => "airbag alone",
+            _ => "neither belt nor airbag",
+        };
+        let hit = if *struck { ", STRUCK THE DASH" } else { "" };
+        let gas = if *spent { format!(", bag fired, {over:.0} kPa") } else { String::new() };
+        out.push((
+            format!(
+                "the {who}, {has}: thrown {:.2} m{hit}, {peak:.0} g, HIC {hic:.0} of 700, webbing {webbing:.1} kN{gas}\n",
+                forward
+            ),
+            if *hic > 700.0 { RED } else { PLAIN },
+        ));
+    }
+    out.push((
+        "Tab what comes after a crash  B belt  G airbag  [ ] speed  R again  1-7 benches  F3 panel".to_owned(),
+        PLAIN,
+    ));
     out
 }
 
@@ -537,6 +570,7 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
         Rig::Machine(machine) => machine_lines(machine),
         Rig::Crash(rig) => crash_lines(lab, rig),
         Rig::Wreck(wreck) => wreck_lines(lab, wreck),
+        Rig::Sled(sled) => sled_lines(lab, sled),
         Rig::Fatigue(rig) => fatigue_lines(rig),
         Rig::Workshop(bay) => workshop_lines(bay),
         Rig::Fire(bay) => fire_lines(lab, bay),

@@ -212,6 +212,8 @@ pub struct Network<S: Scalar> {
     pub(crate) owner: Vec<usize>,
     pub(crate) ctx: Ctx,
     pub(crate) lines: Vec<PortLine<S>>,
+    /// Work the ports have taken in, not yet asked after, J ([`Network::take_worked`]).
+    worked: f64,
     /// Each part's ports coupled through its nodes over the step just solved (`network/group.rs`).
     pub(crate) groups: Vec<PortGroup>,
     /// The groups of the last step, kept for the next step's skipped parts as `kept_lines` are.
@@ -287,6 +289,7 @@ impl<S: Scalar> Network<S> {
             owner: Vec::new(),
             ctx: Ctx { dt: Seconds::new(1.0 / 60.0), omega: RadiansPerSecond::ZERO },
             lines: Vec::new(),
+            worked: 0.0,
             groups: Vec::new(),
             kept_groups: Vec::new(),
             grouping: false,
@@ -354,6 +357,24 @@ impl<S: Scalar> Network<S> {
         }
         let e: &mut dyn core::any::Any = self.elements.get_mut(handle.index)?.as_mut();
         e.downcast_mut::<T>()
+    }
+
+    /// Has every element carry its liquid `ratio` times as thick as the one it was made for, as cold oil is and hot oil is not. A ratio that is
+    /// not finite and positive is ignored.
+    pub fn set_viscosity(&mut self, ratio: f64) {
+        if !(ratio.is_finite() && ratio > 0.0) {
+            return;
+        }
+        for g in 0..self.elements.len() {
+            self.touch(g);
+            if let Some(e) = self.elements.get_mut(g) {
+                e.set_viscosity(ratio);
+            }
+        }
+        for c in &mut self.components {
+            c.residual_here = None;
+            c.hot = true;
+        }
     }
 
     /// A store holding `contents` of at most `capacity` (SI units of its domain: m³ for a tank), for elements to share
@@ -635,6 +656,7 @@ impl<S: Scalar> Network<S> {
         // Each element's state advances from its own terminals alone, so they advance side by side; a component
         // that took short steps commits over its last one (`latency.rs`).
         kn_math::profile::phase("net: element commits", || self.commit_elements(COMMITS_PER_TASK));
+        self.work_ports();
         self.keep_lines();
         kn_math::profile::phase("net: move_stores", || self.move_stores());
         if !self.settings.linear && kn_math::profile::ENABLED {

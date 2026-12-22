@@ -39,8 +39,15 @@ pub struct Hose {
     rough: f64,
     /// `ε/d / 3.7`, Colebrook-White's, for the first guess at a turbulent flow.
     relative: f64,
+    /// The liquid's viscosity over the one it was made for: `Re` counts in that one's.
+    #[serde(default = "same")]
+    thick: f64,
     flow: CubicMetersPerSecond,
     pressure: Pascals,
+}
+
+const fn same() -> f64 {
+    1.0
 }
 
 /// The friction factor and its derivative in the Reynolds number, for Haaland's roughness term `rough`.
@@ -91,6 +98,7 @@ impl Hose {
             flow_per_re,
             rough,
             relative,
+            thick: 1.0,
             flow: CubicMetersPerSecond::ZERO,
             pressure: Pascals::ZERO,
         }
@@ -101,7 +109,9 @@ impl Hose {
         if !(self.scale > 0.0 && self.flow_per_re > 0.0) {
             return (0.0, 0.0);
         }
-        let target = dp.abs() / self.scale;
+        // `Δp = scale φ(Re)` and `Q = flow_per_re Re` go as the viscosity's square and as the viscosity.
+        let (scale, flow_per_re) = (self.scale * self.thick * self.thick, self.flow_per_re * self.thick);
+        let target = dp.abs() / scale;
         // Laminar: φ = 64 Re, solved at once.
         let mut re = target / 64.0;
         if re > TRANSITION[0] {
@@ -141,7 +151,7 @@ impl Hose {
             }
         }
         let slope = phi(re, self.rough).1;
-        (dp.signum() * self.flow_per_re * re, self.flow_per_re / (self.scale * slope))
+        (dp.signum() * flow_per_re * re, flow_per_re / (scale * slope))
     }
 
     /// The flow from its first end to its second.
@@ -179,6 +189,12 @@ impl Hose {
 impl Element<f64> for Hose {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn set_viscosity(&mut self, ratio: f64) {
+        if ratio.is_finite() && ratio > 0.0 {
+            self.thick = ratio;
+        }
     }
 
     fn nonlinear(&self) -> bool {

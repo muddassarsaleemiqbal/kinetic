@@ -8,7 +8,7 @@ use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_shell::Cast;
 use kn_stress::damage::{
-    CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Scene, Stand, Station,
+    CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Scene, Sled, Stand, Station,
     TestingMachine, Workshop, WornYard, Wreck, YEAR, YardPart, bench,
 };
 use kn_stress::machines::lifter::{Lifter, Load};
@@ -41,6 +41,8 @@ pub(crate) enum Rig {
     Crash(Box<CrashRig>),
     /// Bench 2's second station, what comes after a crash.
     Wreck(Box<Wreck>),
+    /// Bench 2's third station, a crash sled with somebody in it.
+    Sled(Box<Sled>),
     /// Bench 3, the fatigue and corrosion rig.
     Fatigue(Box<FatigueRig>),
     /// Bench 4, the workshop bay.
@@ -64,6 +66,7 @@ impl Rig {
             Self::Machine(machine) => machine.world(),
             Self::Crash(rig) => rig.world(),
             Self::Wreck(wreck) => wreck.world(),
+            Self::Sled(sled) => sled.world(),
             Self::Fatigue(rig) => rig.world(),
             Self::Workshop(bay) => bay.world(),
             Self::Fire(bay) => bay.world(),
@@ -89,6 +92,7 @@ impl Rig {
             Self::Machine(machine) => machine.parts(),
             Self::Worn(yard) => yard.parts(),
             Self::Crane(crane) => crane.ropes(),
+            Self::Sled(sled) => sled.bags(),
             _ => Vec::new(),
         }
     }
@@ -108,6 +112,9 @@ pub(crate) struct Lab {
     /// place in [`DRIVEN`].
     pub(crate) speed: f64,
     pub(crate) wreck: bool,
+    /// Its third station, the sled; and whether its first occupant has a belt, and a bag.
+    pub(crate) sled: bool,
+    pub(crate) has: (bool, bool),
     pub(crate) driven: usize,
     /// Its time runs eight times as fast.
     pub(crate) hurry: bool,
@@ -142,6 +149,8 @@ impl Lab {
             yard: false,
             speed: 60.0,
             wreck: false,
+            sled: false,
+            has: (true, true),
             driven: DRIVEN.len() - 1,
             hurry: false,
             kind,
@@ -201,7 +210,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
                 lab.rebuild = true;
             }
         }
-        Rig::Crash(_) | Rig::Wreck(_) => crash_keys(&keys, &mut lab),
+        Rig::Crash(_) | Rig::Wreck(_) | Rig::Sled(_) => crash_keys(&keys, &mut lab),
         Rig::Fatigue(rig) => {
             if keys.just_pressed(KeyCode::KeyT) {
                 rig.skip_year();
@@ -276,7 +285,22 @@ fn crash_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
         lab.rebuild = true;
     }
     if keys.just_pressed(KeyCode::Tab) {
-        (lab.wreck, lab.rebuild) = (!lab.wreck, true);
+        // The crash, the sled, what comes after a crash, and round.
+        (lab.wreck, lab.sled) = match (lab.wreck, lab.sled) {
+            (_, true) => (true, false),
+            (true, _) => (false, false),
+            _ => (false, true),
+        };
+        lab.rebuild = true;
+    }
+    if lab.sled {
+        let (belt, bag) = lab.has;
+        if keys.just_pressed(KeyCode::KeyB) {
+            (lab.has, lab.rebuild) = ((!belt, bag), true);
+        }
+        if keys.just_pressed(KeyCode::KeyG) {
+            (lab.has, lab.rebuild) = ((belt, !bag), true);
+        }
     }
     let Rig::Wreck(wreck) = &mut lab.rig else { return };
     if keys.just_pressed(KeyCode::KeyQ) {
@@ -365,6 +389,9 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
     cast.clear();
     lab.rig = match lab.bench {
         1 => Rig::Machine(Box::new(TestingMachine::new(lab.station))),
+        2 if lab.sled => {
+            Sled::new(lab.speed, lab.has).map_or_else(|| Rig::Scene(Box::default()), |s| Rig::Sled(Box::new(s)))
+        }
         2 if lab.wreck => {
             let driven = DRIVEN.get(lab.driven).copied().unwrap_or(0.0);
             Wreck::new(lab.speed, driven).map_or_else(|| Rig::Scene(Box::default()), |w| Rig::Wreck(Box::new(w)))
@@ -411,6 +438,11 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
             let started = Instant::now();
             machine.frame();
             DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0, networks: 0.0 }
+        }
+        Rig::Sled(sled) => {
+            let started = Instant::now();
+            sled.frame();
+            DamageSplit { damage: 0.0, physics: started.elapsed().as_secs_f64() * 1e3, networks: 0.0 }
         }
         Rig::Crash(rig) => {
             let started = Instant::now();

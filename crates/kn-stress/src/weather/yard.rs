@@ -260,7 +260,8 @@ impl Yard {
         self.pass(&out, dt);
         self.bake(weather, now, dt);
         self.hail(weather, now, dt);
-        self.fittings.stand(weather, now, dt, (self.at, &self.cabs[0].within()));
+        let day = day(weather, self.at, (now, dt));
+        self.fittings.stand(weather, now, dt, (self.at, &self.cabs[0].within(), day.as_ref()));
         if let Some(sample) = weather.weather(self.at.0, self.at.1) {
             for (n, span) in (0..).zip(&mut self.line) {
                 let _ = span.stand(n, &sample, Amps::ZERO, dt);

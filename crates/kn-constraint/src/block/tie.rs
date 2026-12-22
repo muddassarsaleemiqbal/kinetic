@@ -61,6 +61,23 @@ impl Part<'_> {
         }
         out
     }
+
+    /// Gives the spans of `ties` their own equations back where the projection moved them (`Part::rope_reached`'s pull, a
+    /// fixed impulse): a rope that slides carries what its two spans share, and with each one's pull fixed there was nothing
+    /// left to slide. A winch in a machine with a stop or a loop paid out all its rope before its head's sheave, and the
+    /// load stayed where it was.
+    pub(super) fn free_ties(&mut self, rows: &[Row], block: &Block, (ties, terms): (&[Tie], &mut [Terms]), h: f64) {
+        for k in ties.iter().flat_map(|t| [t.slack, t.tight]) {
+            let Some(mut row) = block.rows.get(k).and_then(|&i| rows.get(i)).copied() else { continue };
+            if let Kind::Rope { reached: reached @ Some(_), .. } = &mut row.kind {
+                *reached = None;
+                let own = self.terms(&row, h, true);
+                if let Some(t) = terms.get_mut(k) {
+                    *t = own;
+                }
+            }
+        }
+    }
 }
 
 /// Each row's root, the row its chain of ties starts from (itself when it is tight in none), and its offset from it:

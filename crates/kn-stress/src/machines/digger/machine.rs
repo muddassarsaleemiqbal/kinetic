@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use kn_couple_terrain::Shoe;
 use kn_engine::engine::Engine;
 use kn_engine::governor::Governor;
-use kn_math::DVec3;
+use kn_math::{DQuat, DVec3};
 use kn_net::fluid::DIESEL;
 use kn_physics::{BodyId, World};
 use kn_storage::tank::{Shape, TankSpec};
@@ -14,6 +14,7 @@ use kn_terrain::Commit;
 use kn_terrain_world::{MacroMap, World as Ground};
 use kn_units::{Meters, NewtonMeters};
 
+use super::super::oil_tank::Site;
 use super::build::{self, BUCKET_MASS, Frame};
 use super::oil::{Oil, RATED, slew_flow, travel_flow};
 use super::operator::{Asked, Leg, Operator, Seen, wrapped};
@@ -72,6 +73,8 @@ pub struct Reading {
     pub flow: f64,
     /// Its torque on the crank, N m.
     pub torque: f64,
+    /// Its oil's temperature, °C, and viscosity, mm²/s.
+    pub oil: (f64, f64),
     /// The angles of the slewing ring, the boom, the stick and the bucket, rad.
     pub angles: [f64; 4],
     /// The rams' forces, N: the boom's two, the stick's, the bucket's.
@@ -104,6 +107,8 @@ const TANK: TankSpec = TankSpec {
     pickup: DVec3::new(0.05, -0.42, 0.0),
 };
 const FUEL: f64 = 300.0;
+/// How long it is left out, h.
+const WEEKEND: u32 = 60;
 
 /// The parts of a digger its save keeps besides its network's.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -134,6 +139,8 @@ pub struct Digger {
 pub(crate) struct Cab {
     pub reading: Reading,
     pub hands: Option<Hands>,
+    /// Where it has just been left over a weekend, its operator not yet back.
+    pub left: Option<Site>,
 }
 
 /// [`Cab`], shared.
@@ -213,6 +220,7 @@ impl Digger {
             stroke: pump.map_or(0.0, |p| p.stroke()),
             bar: pump.map_or(0.0, |p| p.rise().value() / 1e5),
             flow: pump.map_or(0.0, |p| p.flow().value() * 6e4),
+            oil: self.oil.warm.reads(),
             torque: pump.map_or(0.0, |p| p.torque().value()),
             angles: self.angles(world),
             rams: self.oil.forces(),
@@ -331,6 +339,12 @@ impl Carrier for Digger {
         let h = world.settings().step.value();
         self.oil.coupled.settle(world, h);
         self.oil.coupled.commit();
+        self.oil.heat(h);
+        let left = self.gauge.lock().unwrap_or_else(PoisonError::into_inner).left.take();
+        if let Some(site) = left {
+            self.oil.warm.stand(DQuat::IDENTITY, DVec3::ZERO, site.day());
+            self.oil.warm.soak(&mut self.oil.coupled.net, WEEKEND);
+        }
         let reading = self.read(world);
         self.gauge.lock().unwrap_or_else(PoisonError::into_inner).reading = reading;
     }
@@ -395,14 +409,16 @@ impl Carrier for Digger {
     fn save_state(&self) -> Result<Vec<u8>, String> {
         let net = self.oil.coupled.net.save().map_err(|e| format!("saving a digger's network: {e}"))?;
         let groups = self.oil.coupled.save_groups().map_err(|e| format!("saving a digger's port groups: {e}"))?;
-        part::write(&(&self.kept, net, groups, self.room.save()?), "a digger")
+        let oil = self.oil.warm.oil.save().map_err(|e| format!("saving a digger's oil: {e}"))?;
+        part::write(&(&self.kept, net, groups, self.room.save()?, oil), "a digger")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (kept, net, groups, room): (Kept, Vec<u8>, Vec<u8>, Vec<u8>) = part::read(bytes, "a digger")?;
+        let (kept, net, groups, room, oil): (Kept, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) = part::read(bytes, "a digger")?;
         self.room.load(&room)?;
         self.oil.coupled.net.load(&net).map_err(|e| format!("reading a digger's network: {e}"))?;
         self.oil.coupled.load_groups(&groups).map_err(|e| format!("reading a digger's port groups: {e}"))?;
+        self.oil.warm.oil.load(&oil).map_err(|e| format!("reading a digger's oil: {e}"))?;
         self.kept = kept;
         Ok(())
     }

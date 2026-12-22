@@ -7,7 +7,8 @@
 //!   door's skin struck by a ball, twice as hard each time, that lies in each dent until one tears it, two steel beams pushed
 //!   down of which the one nothing holds sideways rolls over, and three aluminium tubes, two of them welded.
 //! - **Bench 2, the crash rig** (`2`): a 1500 kg car with its crush zones, glass, radiator, starter cable and bonnet
-//!   driven unbraked into a rigid wall; `[` and `]` its speed, 15 to 90 km/h, and it is driven in again. `Tab`, what comes after:
+//!   driven unbraked into a rigid wall; `[` and `]` its speed, 15 to 90 km/h, and it is driven in again. `Tab`, a crash sled
+//!   with somebody in it, their belt (`B`) and airbag (`G`) as asked, beside somebody with neither. `Tab` again, what comes after:
 //!   the car with its diesel running on, which boils dry past a holed radiator, dies past a cut fuel line and, driven hard
 //!   before (`L`), sets its own oil and diesel alight; `Q` its key, `F` foam, `T` time eight times as fast.
 //! - **Bench 3, the fatigue rig** (`3`): an excavator boom's weld toe cycled at a hundred times its duty, and three
@@ -25,7 +26,7 @@
 //!   holding two tonnes each, two flywheels running down on their bearings, two bars out over the coast; `T` skips a
 //!   year, `Q` fits new parts. `Tab`, a mobile crane on its outriggers worked by its levers (the arrows, `[` `]`, `-` `=`, held): its
 //!   limiter works its load chart out as it goes and stops it past that, unless `L` turns its key, and then it goes over; `V` the wind,
-//!   `P` a wall panel on the hook or a block of steel.
+//!   `P` a block of steel on the hook, a wall panel or a lifting magnet over three plates, which `O` switches.
 //! - `R` builds the bench again. The camera flies as in the other labs.
 //! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
 //!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so

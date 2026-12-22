@@ -114,13 +114,18 @@ pub(crate) fn power(shed: &Powered) -> String {
     let [makes, uses] = shed.power;
     let snow = shed.snow.value() * 100.0;
     let white = if snow > 0.0 { format!(" under {snow:.1} cm of snow") } else { String::new() };
-    let runs = if shed.on { "" } else { ", its inverter off for want of charge" };
+    let runs = match (shed.on, shed.cold) {
+        (false, _) => ", its inverter off for want of charge",
+        (true, true) => ", too cold to charge",
+        _ => "",
+    };
     format!(
-        "solar shed: {:.0} W/m² on its panels{white}, making {:.0} W and using {:.0}; battery {:.0} %{runs}",
+        "solar shed: {:.0} W/m² on its panels{white}, making {:.0} W and using {:.0}; battery {:.0} % at {:.0} °C in its box{runs}",
         shed.light.value(),
         makes.value(),
         uses.value(),
         shed.charge * 100.0,
+        shed.cells[0].to_celsius(),
     )
 }
 

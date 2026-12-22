@@ -22,9 +22,13 @@ pub(crate) fn keys(keys: &ButtonInput<KeyCode>, crane: &mut Lifter) -> Option<Lo
         let now = crane.reading().wind.0;
         crane.blow(if now + GUST.0 > GUST.1 { 0.0 } else { now + GUST.0 });
     }
+    if keys.just_pressed(KeyCode::KeyO) {
+        let _ = crane.switch();
+    }
     keys.just_pressed(KeyCode::KeyP).then(|| match crane.hung() {
         Load::Block => Load::Wall,
-        Load::Wall => Load::Block,
+        Load::Wall => Load::Magnet,
+        Load::Magnet => Load::Block,
     })
 }
 
@@ -47,7 +51,7 @@ pub(crate) fn lines(crane: &Lifter) -> Vec<(String, bool)> {
     };
     let (up, leans) = r.stands;
     let stands = if up == 0 { "all four pads down".to_owned() } else { format!("{up} PADS OFF THE GROUND") };
-    vec![
+    let mut out = vec![
         (format!("Bench 7, a mobile crane with {} on its hook", crane.hung().name()), false),
         (format!("boom {angle:.0} degrees, {length:.1} m out, its head {reach:.1} m from the middle"), false),
         (
@@ -64,6 +68,20 @@ pub(crate) fn lines(crane: &Lifter) -> Vec<(String, bool)> {
             r.wind.0 > r.wind.1,
         ),
         ("held: arrows slew and boom up or down  [ ] boom in or out  - = hoist down or up".to_owned(), false),
-        ("L limiter's key  V wind  P other load  Tab the worn yard  R again  1-7 benches  F3 panel".to_owned(), false),
-    ]
+        (
+            "L limiter's key  V wind  P other load  O the magnet  Tab the worn yard  R again  1-7 benches  F3 panel"
+                .to_owned(),
+            false,
+        ),
+    ];
+    if let Some(m) = crane.magnet() {
+        let (amps, warm) = m.coil;
+        let on = if m.on { "ON" } else { "off" };
+        let line = format!(
+            "magnet {on}: {amps:.0} A, its coil at {warm:.0} °C, pulls {:.0} kN, {} of 3 plates off the ground",
+            m.pulls, m.lifted
+        );
+        out.insert(4, (line, m.lifted > 0 && !m.on));
+    }
+    out
 }

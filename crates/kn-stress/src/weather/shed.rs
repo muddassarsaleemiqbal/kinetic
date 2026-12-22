@@ -1,16 +1,23 @@
 //! An off-grid shed (`validation.md` MKR-01; `weather.md` §8.2, bench 2's solar rig): two 400 W panels in series on 20 m of
 //! 6 mm² cable, a charge controller, a 24 V 200 Ah iron-phosphate battery on 2 m of 35 mm², and an inverter for the shed's
 //! fridge, lamps and kettle, all one network, the battery a real pack of cells on it.
+//!
+//! The yard's has its battery in a black steel box outside on its south wall ([`Shed::outside`], `weather-radiation.md` §3.3): the sun and the sky work
+//! on that, the cells warm in it, and in a frost its controller gives them nothing while one is under 0 °C, until all are over 5 °C, since
+//! lithium plates out on cold graphite.
 
+use kn_couple_machines::PackBox;
 use kn_couple_machines::grid::PackLink;
-use kn_couple_weather::Tilted;
+use kn_couple_weather::{Day, Panel as Side, Soaked, Tilted};
+use kn_math::{DQuat, DVec3};
 use kn_net::dc::{Inverter, Panel, PanelSpec, Resistor, Tracker};
 use kn_net::{Domain, Handle, Network, Node};
 use kn_storage::cell::Chemistry;
 use kn_storage::lithium;
 use kn_storage::pack::{Pack, Thermal};
 use kn_units::{
-    Amps, JoulesPerKelvin, Kelvin, Ohms, Radians, Seconds, Volts, Watts, WattsPerKelvin, WattsPerSquareMeter,
+    Amps, JoulesPerKelvin, Kelvin, Ohms, Radians, Seconds, SquareMeters, Volts, Watts, WattsPerKelvin,
+    WattsPerSquareMeter,
 };
 
 use crate::save::part;
@@ -35,6 +42,14 @@ const CASE: Thermal = Thermal {
     cooling: WattsPerKelvin::new(2.0),
     coolant: Kelvin::STANDARD_AMBIENT,
 };
+/// The box outside: its size, m, along the wall, up and out from it; what its steel and air take a kelvin, J/K; and its black paint's share of sunlight and
+/// longwave.
+const BOX: DVec3 = DVec3::new(0.7, 0.5, 0.3);
+const STEEL: f64 = 1.5e4;
+const PAINT: (f64, f64) = (0.90, 0.90);
+/// The controller's most current, A, and where it stops charging cold cells and starts again, °C.
+const MOST: Amps = Amps::new(40.0);
+const FROZEN: (f64, f64) = (0.0, 5.0);
 /// The shed's loads, W: what runs all day, the lamps, and the kettle.
 const ALWAYS: f64 = 60.0;
 const LAMPS: f64 = 40.0;
@@ -62,6 +77,10 @@ pub struct Shed {
     bus: Node,
     link: PackLink,
     pack: Pack,
+    /// The box its battery stands in outside, and that box's panels.
+    case: Option<(PackBox, Soaked)>,
+    /// Whether its controller holds off for cold cells.
+    cold: bool,
     /// Its panels' slope and what lies on them.
     pub roof: Tilted,
     /// What it has done so far.
@@ -85,7 +104,7 @@ impl Shed {
         let earth = Node::REFERENCE;
         let panel = net.add(Panel::new(string, earth, PanelSpec::mono_400(), 2.0));
         net.add(Resistor::new(string, input, Ohms::new(STRING)));
-        let limits = (CHARGES, Amps::new(40.0));
+        let limits = (CHARGES, MOST);
         let tracker = net.add(Tracker::new([input, earth], [bus, earth], TRACKS, limits, Volts::new(150.0)));
         let spec = lithium::cell(Chemistry::Lfp, HOURS);
         let own = 1.9 * spec.r0.value() * 8.0;
@@ -99,7 +118,46 @@ impl Shed {
         let south = |d: f64| Radians::new(d * core::f64::consts::PI / 180.0);
         let roof = Tilted::new(south(40.0), south(180.0));
         let tally = Tally { least: charge, lowest: f64::MAX, ..Tally::default() };
-        Self { net, panel, tracker, inverter, bus, link, pack, roof, tally }
+        Self { net, panel, tracker, inverter, bus, link, pack, case: None, cold: false, roof, tally }
+    }
+
+    /// The same with its battery in a black steel box outside on its south wall, all of it at `air`.
+    #[must_use]
+    pub fn outside(mut self, air: Kelvin) -> Self {
+        let mut stands = PackBox::new(JoulesPerKelvin::new(STEEL), air);
+        let node = stands.node();
+        let mut skin = Soaked::new(&mut stands.heat, None);
+        // North is −z (`kn_weather_radiation`), so the box stands out from the wall along +z.
+        let sides = [
+            (DVec3::Z, BOX.x * BOX.y),
+            (DVec3::Y, BOX.x * BOX.z),
+            (DVec3::X, BOX.y * BOX.z),
+            (-DVec3::X, BOX.y * BOX.z),
+        ];
+        for (faces, area) in sides {
+            let side = Side { faces, area: SquareMeters::new(area), takes: PAINT.0, emits: PAINT.1, passes: 0.0 };
+            skin.panel(&mut stands.heat, node, side, air);
+        }
+        self.pack.set_temperature(air.value());
+        self.pack.thermal_mut().coolant = air;
+        self.case = Some((stands, skin));
+        self
+    }
+
+    /// Sets the weather round its box, if it has one.
+    pub fn stand(&mut self, day: &Day) {
+        if let Some((stands, skin)) = &mut self.case {
+            skin.stand(&mut stands.heat, (DQuat::IDENTITY, DVec3::ZERO), day);
+        }
+    }
+
+    /// How warm its box is inside, if it has one, its cells' least and most, and whether its controller holds off for the cold.
+    #[must_use]
+    pub fn cells(&self) -> (Option<Kelvin>, [Kelvin; 2], bool) {
+        let all = self.pack.temperatures();
+        let (least, most) = all.iter().fold((f64::MAX, 0.0_f64), |(l, m), &t| (l.min(t), m.max(t)));
+        let kelvin = |t: f64| Kelvin::new(t).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        (self.case.as_ref().map(|(c, _)| c.temperature()), [kelvin(least), kelvin(most)], self.cold)
     }
 
     /// `dt` with `light` on the panels' cells, those at `cells`, and `load` on the inverter.
@@ -115,6 +173,14 @@ impl Shed {
             return;
         }
         let _ = self.link.after(&self.net, &mut self.pack, dt);
+        if let Some((stands, _)) = &mut self.case {
+            stands.step(&mut self.pack, dt);
+            let least = self.cells().1[0].to_celsius();
+            self.cold = least < FROZEN.0 || (self.cold && least < FROZEN.1);
+            if let Some(tracker) = self.net.get_mut(self.tracker) {
+                tracker.set_most(if self.cold { Amps::ZERO } else { MOST });
+            }
+        }
         let hours = dt.value() / 3_600.0;
         self.tally.made += self.makes().value() * hours;
         let volts = self.net.potential(self.bus);
@@ -149,12 +215,17 @@ impl Shed {
 
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
         let net = self.net.save().map_err(|e| format!("saving the shed's network: {e}"))?;
-        part::write(&(net, &self.pack, &self.link, self.roof, self.tally), "the shed")
+        let case = self.case.as_ref().map(|(c, _)| c.heat.save()).transpose();
+        let case = case.map_err(|e| format!("saving the shed's battery box: {e}"))?;
+        part::write(&(net, &self.pack, &self.link, self.roof, self.tally, self.cold, case), "the shed")
     }
 
     pub(super) fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let net: Vec<u8>;
-        (net, self.pack, self.link, self.roof, self.tally) = part::read(bytes, "the shed")?;
+        let (net, case): (Vec<u8>, Option<Vec<u8>>);
+        (net, self.pack, self.link, self.roof, self.tally, self.cold, case) = part::read(bytes, "the shed")?;
+        if let (Some((stands, _)), Some(case)) = (&mut self.case, &case) {
+            stands.heat.load(case).map_err(|e| format!("reading the shed's battery box: {e}"))?;
+        }
         self.net.load(&net).map_err(|e| format!("reading the shed's network: {e}"))
     }
 
@@ -208,5 +279,27 @@ mod tests {
         let lost = own - shed.charge();
         assert!((dawn - 0.388).abs() < 0.015 && (0.0..0.025).contains(&lost), "{dawn} {}, {own}", shed.charge());
         assert!((before - after - 0.97 + 0.07).abs() < 0.1 && shed.on(), "{before} V to {after} V");
+    }
+
+    /// Its battery outside at −15 °C: the sun on its panels goes nowhere, since a cell under 0 °C must not be charged. In the summer's sun its box warms, and
+    /// it charges again once the cells are over 5 °C.
+    #[test]
+    fn it_does_not_charge_a_frozen_battery() {
+        use crate::machines::oil_tank::Site;
+        let frost = Site::Frost.day();
+        let mut shed = Shed::new(0.5).outside(frost.air.0);
+        let mut hour = |site: Site, hours: u32| {
+            shed.stand(&site.day());
+            for _ in 0..3_600 * hours {
+                shed.step(WattsPerSquareMeter::new(500.0), Kelvin::STANDARD_AMBIENT, Watts::ZERO, Seconds::new(1.0));
+            }
+            let (_, [least, _], cold) = shed.cells();
+            (least.to_celsius(), cold, shed.charge())
+        };
+        let (frozen, holds, stays) = hour(Site::Frost, 2);
+        let (thawed, still, fills) = hour(Site::Summer, 4);
+        println!("{frozen:.1} °C {holds} {stays:.3}, then {thawed:.1} °C {still} {fills:.3}");
+        assert!(frozen < -8.0 && holds && stays < 0.5);
+        assert!(thawed > 10.0 && !still && fills > 0.52);
     }
 }

@@ -77,6 +77,10 @@ pub(super) fn splitter_lines(s: &Splitter) -> Vec<(String, Tone)> {
             ),
             if full < 0.9 || gaps[1] > 1.4 { Tone::Bad } else { Tone::Plain },
         ),
+        (
+            format!("{}: its oil is at {:.0} °C and {:.0} mm²/s", s.site().name(), r.warm.0, r.warm.1),
+            if r.warm.0 > 82.0 || r.warm.1 > 860.0 { Tone::Bad } else { Tone::Plain },
+        ),
         (format!("{} logs split", r.done), Tone::Plain),
     ]
 }
