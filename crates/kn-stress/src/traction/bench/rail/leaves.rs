@@ -1,22 +1,26 @@
-//! The train through the leaves (`rail.md` §3; Arias-Cuevas et al. 2010; Lewis et al. 2011).
+//! The train through the leaves (`rail.md` §3; Arias-Cuevas et al. 2010; Lewis et al. 2011), on a November morning
+//! under a storm's rain: the weather wets the whole line and has dropped a day's leaves on it from the wood beside it,
+//! the wheels scrub what lies there as they pass, and the locomotive's sanders lay sand before its bogies.
 
 use kn_align::Piece;
+use kn_couple_traction::Sander;
+use kn_couple_weather::{Rails, Wood};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Drive, Settings, World};
 use kn_rail::creep::Railhead;
-use kn_rail_network::Network;
-use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMeters};
+use kn_rail_network::{EdgeId, Film, Heading, Network};
+use kn_units::{Kilograms, KilogramsPerSecond, Meters, NewtonMeterSecondsPerRadian, NewtonMeters, Seconds};
+use kn_weather::WeatherWorld;
 
 use super::stock::{Stock, level};
 use crate::traction::train::consist::couple;
 use crate::traction::train::profile::{RADIUS, table};
 use crate::traction::train::vehicle::{LOCOMOTIVE, Laid, WAGON, add};
+use crate::weather::scenario::{SPACING, Scenario};
 
 /// The track's length, m, and where the leaves lie on it.
 const TRACK: f64 = 6_000.0;
 const LEAVES: [f64; 2] = [250.0, 850.0];
-/// How finely the head's state is kept along it, m.
-const CELL: f64 = 5.0;
 /// The locomotive's middle at the start, m, and the train's speed, m/s.
 const START: f64 = 200.0;
 const SPEED: f64 = 10.0;
@@ -27,6 +31,17 @@ const WAGONS: u32 = 4;
 const NOTCH: f64 = 40e3;
 const NOTCHES: u8 = 8;
 const POWER: f64 = 3.2e6;
+/// What a sander's nozzle blows, kg/s, the middle of `rail.md` §3.1's 0.5 to 1.5 kg a minute, and its box's sand, kg.
+const BLOWN: f64 = 1.0 / 60.0;
+const BOX: f64 = 100.0;
+/// The map's side, weather cells, and where along it the track starts, m.
+const MAP: usize = 16;
+const WEST: f64 = 1_000.0;
+/// How thick the wood sheds ([`Wood::shed`]): a day of it leaves a twentieth of the rail bare.
+const SHED: f64 = 3.0;
+/// A day, s, and the physics steps a second.
+const DAY: f64 = 86_400.0;
+const RATE: u32 = 240;
 
 /// What the train shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,35 +58,95 @@ pub struct Reading {
     pub adhesion: f64,
     /// How much faster than the train its fastest wheel's rim turns, m/s.
     pub slip: f64,
-    /// The head under its leading wheelset.
+    /// What lies on the head under its second wheelset, on all the sand its leading one had, and the state of it that has
+    /// the most say.
+    pub film: Film,
+    /// That state.
     pub head: Railhead,
     /// Whether it is sanding.
     pub sanding: bool,
 }
 
+/// The storm over the line.
+struct Sky {
+    weather: WeatherWorld,
+    rails: Rails,
+    now: f64,
+}
+
+impl Sky {
+    /// The autumn storm over a line that has stood under its leaves since yesterday.
+    fn new(network: &mut Network, edge: EdgeId) -> Option<Self> {
+        let start = Scenario::StormFront.start();
+        let weather = Scenario::StormFront.world(MAP, 1);
+        let mut rails = Rails::new();
+        let north = 0.5 * SPACING * f64::from(u32::try_from(MAP).ok()?);
+        let place = |[x, _, z]: [Meters; 3]| (x + Meters::new(WEST), Meters::new(north) - z);
+        if !rails.keep((network, edge), &weather, place) {
+            return None;
+        }
+        rails.step(network, &weather, start - Seconds::new(DAY));
+        rails.plant(Wood { edge, along: LEAVES.map(Meters::new), shed: SHED });
+        rails.step(network, &weather, start);
+        let mut sky = Self { weather, rails, now: start.value() };
+        // The minute before the train comes.
+        (0..60).for_each(|_| sky.step(network, 1.0, 1));
+        Some(sky)
+    }
+
+    /// A step of `dt`, of `rate` a second: the weather goes on, and each second it lays its rain on the line.
+    fn step(&mut self, network: &mut Network, dt: f64, rate: u32) {
+        let before = libm::floor(self.now);
+        self.now += dt;
+        self.weather.step(Seconds::new(self.now), rate);
+        let second = libm::floor(self.now);
+        if second > before {
+            self.rails.step(network, &self.weather, Seconds::new(second));
+        }
+    }
+}
+
 /// The locomotive and its wagons.
 pub struct Leaves {
     stock: Stock,
-    /// The rail head's state along the track, cell by cell.
-    head: Vec<Railhead>,
+    edge: EdgeId,
+    /// The storm, or a dry line but for its leaves.
+    sky: Option<Box<Sky>>,
     /// The driver's notch.
     notch: u8,
-    /// Whether the sanders run.
+    /// The sanders before the locomotive's two bogies.
+    sanders: [Sander; 2],
+    /// Whether they run.
     pub sanding: bool,
     asked: f64,
 }
 
-/// The cell of the head at `station`.
-#[expect(clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a cell's index")]
-fn cell(station: f64) -> usize {
-    (station.max(0.0) / CELL) as usize
+/// The state of a head that has the most say under `film`: sand's 0.25 over its share against the leaves' 0.05 or the
+/// water's 0.2 over the rest.
+fn state(film: Film) -> Railhead {
+    if film.leaves > 0.5 {
+        if film.sand > 1.0 / 6.0 { Railhead::Sanded } else { Railhead::Leaves }
+    } else if film.water > 0.5 && film.sand > 4.0 / 9.0 {
+        Railhead::Sanded
+    } else if film.water > 0.5 {
+        Railhead::Wet
+    } else {
+        Railhead::Dry
+    }
 }
 
 impl Leaves {
-    /// The train on dry track before the leaves, its driver in notch 5. `None` if it cannot be built.
+    /// The train on wet track before the leaves, its driver in notch 5. `None` if it cannot be built.
     #[must_use]
     pub fn new() -> Option<Self> {
-        Self::with(WAGONS)
+        let mut leaves = Self::with(WAGONS)?;
+        leaves.rain().then_some(leaves)
+    }
+
+    /// Sets the storm over it. False where it could not be.
+    pub(super) fn rain(&mut self) -> bool {
+        self.sky = Sky::new(&mut self.stock.network, self.edge).map(Box::new);
+        self.sky.is_some()
     }
 
     /// Where the leaves lie along the track, m.
@@ -80,7 +155,7 @@ impl Leaves {
         LEAVES
     }
 
-    /// The locomotive with `wagons` behind it.
+    /// The locomotive with `wagons` behind it, on a line that is dry but for its leaves.
     pub(super) fn with(wagons: u32) -> Option<Self> {
         let table = table()?;
         let mut network = Network::new();
@@ -99,14 +174,13 @@ impl Leaves {
         let couplers = couple(&mut world, &vehicles, &designs)?;
         let mut stock = Stock::new(world, network, table, vehicles);
         stock.couplers = couplers;
-        let head = (0..=cell(TRACK))
-            .map(|i| {
-                let at = CELL * f64::from(u32::try_from(i).unwrap_or(u32::MAX));
-                let [from, to] = LEAVES;
-                if (from..to).contains(&at) { Railhead::Leaves } else { Railhead::Dry }
-            })
-            .collect();
-        Some(Self { stock, head, notch: 5, sanding: false, asked: 0.0 })
+        stock.network.keep_heads(edge);
+        if let Some(heads) = stock.network.heads_mut(edge) {
+            // Up to the last stretch that begins before the leaves' end.
+            heads.lay(Meters::new(LEAVES[0]), Meters::new(LEAVES[1] - 1.0), |_, film| film.leaves = 1.0);
+        }
+        let sander = Sander { sand: Kilograms::new(BOX), rate: KilogramsPerSecond::new(BLOWN), open: false };
+        Some(Self { stock, edge, sky: None, notch: 5, sanders: [sander; 2], sanding: false, asked: 0.0 })
     }
 
     /// The driver's notch, 0 to 8.
@@ -120,23 +194,22 @@ impl Leaves {
         self.notch = if more { (self.notch + 1).min(NOTCHES) } else { self.notch.saturating_sub(1) };
     }
 
-    /// The head's state at `station`.
-    fn head_at(&self, station: f64) -> Railhead {
-        self.head.get(cell(station)).copied().unwrap_or(Railhead::Dry)
-    }
-
     /// One step. True at the track's end, where it must be started again.
     pub fn step(&mut self) -> bool {
         self.drive();
-        if self.sanding
-            && let Some(lead) = self.stock.sets().next().map(|s| s.cursor().station.value())
-            && let Some(state) = self.head.get_mut(cell(lead))
-            && *state != Railhead::Dry
-        {
-            *state = Railhead::Sanded;
+        let _ = self.stock.step(|_| Railhead::Dry.adhesion());
+        let dt = self.stock.world.settings().step;
+        if let Some(sky) = &mut self.sky {
+            sky.step(&mut self.stock.network, dt.value(), RATE);
         }
-        let head = &self.head;
-        let _ = self.stock.step(|c| head.get(cell(c.station.value())).copied().unwrap_or(Railhead::Dry).adhesion());
+        let Stock { network, vehicles, .. } = &mut self.stock;
+        let bogies = vehicles.first().map(|v| v.sets.chunks(v.sets.len().div_ceil(2).max(1))).into_iter().flatten();
+        for (sander, bogie) in self.sanders.iter_mut().zip(bogies) {
+            let Some(lead) = bogie.first() else { continue };
+            sander.open = self.sanding;
+            // The train runs along the track's stations.
+            sander.step(network, (lead, lead.cursor().heading == Heading::Up), dt);
+        }
         self.stock.sets().next().is_none_or(|s| s.cursor().station.value() > TRACK - START)
     }
 
@@ -173,6 +246,8 @@ impl Leaves {
             slip = slip.max(spin * RADIUS - speed);
         }
         let lead = sets.first().map_or(0.0, |s| s.cursor().station.value());
+        let next = sets.get(1).map_or(Meters::new(lead), |s| s.cursor().station);
+        let film = self.stock.network.heads(self.edge).map_or(Film::default(), |h| h.at(next));
         Reading {
             speed,
             along: lead,
@@ -180,7 +255,8 @@ impl Leaves {
             got,
             adhesion: if load > 0.0 { got / load } else { 0.0 },
             slip,
-            head: self.head_at(lead),
+            film,
+            head: state(film),
             sanding: self.sanding,
         }
     }

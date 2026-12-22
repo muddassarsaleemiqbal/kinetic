@@ -242,7 +242,8 @@ fn leaves_lines(s: &Leaves) -> Vec<(String, Tone)> {
     let r = s.reading();
     let head = match r.head {
         Railhead::Leaves => "crushed leaves",
-        Railhead::Sanded => "sanded leaves",
+        Railhead::Sanded => "sand",
+        Railhead::Wet => "wet steel",
         _ => "dry steel",
     };
     let sand = if r.sanding { "sanding" } else { "no sand" };
@@ -250,6 +251,15 @@ fn leaves_lines(s: &Leaves) -> Vec<(String, Tone)> {
     vec![
         (format!("bench 5, a locomotive and four wagons at {:.0} km/h", r.speed * 3.6), Tone::Plain),
         (format!("{:.0} m along, on {head}, {sand}", r.along), Tone::Plain),
+        (
+            format!(
+                "under it {:.0} % wet, {:.0} % leaves, {:.0} % sand",
+                r.film.water * 100.0,
+                r.film.leaves * 100.0,
+                r.film.sand * 100.0
+            ),
+            Tone::Plain,
+        ),
         (
             format!("notch {}: {:.0} kN at the motors, {:.0} kN on the rail", s.notch(), r.asked / 1e3, r.got / 1e3),
             Tone::Plain,

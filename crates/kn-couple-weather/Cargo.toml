@@ -15,7 +15,7 @@ kn-impact.workspace = true
 kn-math.workspace = true
 kn-net.workspace = true
 kn-physics.workspace = true
-kn-rail.workspace = true
+kn-rail-network.workspace = true
 kn-terrain.workspace = true
 kn-terrain-world.workspace = true
 kn-units.workspace = true
@@ -27,6 +27,8 @@ kn-weather-surface.workspace = true
 kn-weather-synoptic.workspace = true
 
 [dev-dependencies]
+kn-align.workspace = true
+kn-rail.workspace = true
 kn-terrain-soil.workspace = true
 libm.workspace = true
 

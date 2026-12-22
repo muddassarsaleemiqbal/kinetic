@@ -96,14 +96,38 @@ fn leaves_spin_the_wheels_and_sand_bites() {
         assert!(!s.step());
     }
     let spinning = s.reading();
+    // The driver sands, shuts off until the wheels bite, and asks for 80 kN, 0.06 of the weight.
     s.sanding = true;
-    while s.reading().slip > 0.5 {
+    (0..5).for_each(|_| s.set_notch(false));
+    while s.reading().slip > 0.3 {
+        assert!(!s.step());
+    }
+    (0..2).for_each(|_| s.set_notch(true));
+    for _ in 0..RATE {
         assert!(!s.step());
     }
     let sanded = s.reading();
     println!("{spinning:?}\n{sanded:?}");
-    // The film gives no more than its friction, 0.05 of the weight; the sand holds the 200 kN asked again, 0.15 of it.
+    // The film gives no more than its friction, 0.05 of the weight. The sand, over a quarter of it, holds more.
+    assert!(sanded.along < 800.0, "past the leaves");
     assert_eq!((spinning.head, sanded.head), (Railhead::Leaves, Railhead::Sanded));
     assert!(spinning.adhesion < 0.05 && spinning.slip > 5.0);
-    assert!((sanded.adhesion / 0.151 - 1.0).abs() < 0.15, "{}", sanded.adhesion);
+    assert!((sanded.adhesion / 0.0604 - 1.0).abs() < 0.1 && sanded.slip < 0.5, "{}", sanded.adhesion);
+}
+
+/// Under the storm the line is wet from end to end and a day's leaves cover 1 − e^−3 = 95 % of the wood's stretch, give or
+/// take where the fall is in the year. The black film lets go of the wheels as on a dry day, whatever the rain.
+#[test]
+fn a_storm_wets_the_line_and_its_leaves_let_go() {
+    let mut s = Leaves::with(0).unwrap();
+    assert!(s.rain());
+    let before = s.reading();
+    assert!(before.film.water > 0.9 && before.film.leaves == 0.0, "{before:?}");
+    while s.reading().along < 270.0 {
+        assert!(!s.step());
+    }
+    let r = s.reading();
+    println!("{before:?}\n{r:?}");
+    assert_eq!(r.head, Railhead::Leaves);
+    assert!((0.85..0.96).contains(&r.film.leaves) && r.adhesion < 0.07 && r.slip > 3.0, "{r:?}");
 }

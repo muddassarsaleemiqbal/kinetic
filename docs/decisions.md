@@ -25487,6 +25487,18 @@ AW5's propeller held its speed by a rule that moved the pitch 0.01 rad/s for eac
 
 **Checks,** by hand: 654 N·m on the hub is 1.391 MPa; half open it turns the blades 0.0987 rad/s coarse and 0.163 fine; without oil one hub ends on its fine stop, the other feathered.
 
+## 754. Rain, dew and leaves lie on the rails (plan 1.32, `rail.md` §3.1, `weather.md` §2)
+
+A rail network could keep what lies on its heads (§649) and the wheels scrubbed it, but nothing laid it there, and the bench with the leaves kept a list of its own.
+
+- `kn_couple_weather::Rails` steps once a second. In each weather cell the line runs through one rail has its own heat balance: a 22 mm plate of steel out of doors on both faces, a 60 kg/m rail's mass on its own skin. In high sun it stands 15 K over the air (track engineers reckon 17). On a clear night it falls below the dew point and sweats where a road stays dry.
+- A micrometre of water wets a head. What comes down covers again what the wheels took. What has dried is gone from under all of them. 10 to 20 µm cling as beads and dry off (an estimate).
+- Ice, frost and snow give the wet friction, as §477 has it.
+- **Leaves** fall from the woods the line's owner names (`Wood`), 1 October to 13 December, the most in early November. How thick is the owner's number: no source gives how many leaves reach a railhead and stay.
+- `rail_head`, which gave a whole cell's rails one state for a caller nobody was, is gone.
+- The traction lab's leaves (bench 5) lie on the network's own heads under the autumn storm. The locomotive's two sanders lay real sand, about half of what covers a head at 36 km/h, so its wheels bite again later than when one touch of sand made the head whole.
+- **Left:** no roof or tunnel keeps the rain off; a leaf blown in lies as thick as one crushed.
+
 ## 755. A downpour fills the crack behind a trench's edge (plan 1.08, `terrain.md` §4.3)
 
 - Soil behind a cut's edge cracks as deep as half the face (Terzaghi), and the depth of that crack was built with nothing reading it. Once rain runs off the crest, its topsoil's pores 97 % full and not frozen, the crack stands full and its water pushes the wedge out: `kn_terrain_soil::flooded_crack`.

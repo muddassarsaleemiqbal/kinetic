@@ -24,7 +24,7 @@ use crate::terrain::road_film;
 
 /// The longest step a column is given, s: the weather's own stretch of a skip. Weather that jumps further has skipped,
 /// and the roads start again from the ground it kept.
-const STRETCH: f64 = 600.0;
+pub(crate) const STRETCH: f64 = 600.0;
 
 /// How deep a road's column goes: 5 cm of asphalt, 25 cm of base and 1.2 m of subgrade ([`Column::road`]).
 const SUBGRADE: Meters = Meters::new(1.5);
@@ -86,7 +86,7 @@ impl Surface {
 
     /// Two days pass over it under the weather at (`east`, `north`) as it is, dry, up to `now`; then `film` lies on it
     /// where that holds more than the dew the two days left.
-    fn soak(
+    pub(crate) fn soak(
         &mut self,
         weather: &WeatherWorld,
         now: Seconds,

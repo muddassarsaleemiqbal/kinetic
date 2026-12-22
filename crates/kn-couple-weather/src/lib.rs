@@ -1,6 +1,6 @@
 //! The weather's seams into the rest of the world (`weather.md` §2; plan 1.32). Each module carries one seam, and
 //! none keeps state the game must save but [`Feed`]'s, the snow it has laid and the roads under it, [`Gusts`]'s drift,
-//! [`WindSea`]'s sea, [`River`]'s water, [`Decks`]' water and ice and [`Taps`]' arcs, arresters and iced spans:
+//! [`WindSea`]'s sea, [`River`]'s water, [`Rails`]' warmth and wet, [`Decks`]' water and ice and [`Taps`]' arcs, arresters and iced spans:
 //!
 //! - [`air`]: a weather sample as the sea-level offsets, humidity, 10 m wind and supercooled water `kn-atmo` samples, so
 //!   engines, wings and sensors breathe the weather.
@@ -16,7 +16,7 @@
 //! - [`boards`]: rain driven into an electrical box, and what its wet terminals leak to earth.
 //! - [`hail`]: the stones that land on something while hail falls, the dents they leave and the glass they break.
 //! - [`anemometer`]: a cup anemometer's reading anywhere, such as a crane's boom tip.
-//! - [`rail`]: a rail head's state for its adhesion, wet under rain, dew, ice or snow, from the cover where it runs.
+//! - [`rail`]: rain, dew, frost, snow and autumn leaves on the rail heads of the lines that keep them.
 //! - [`drift`]: the wind drifting that snow into the lee of what stands over it, minute by minute.
 //! - [`rusting`]: the air a part left out rusts in, the salt the sea's wind and the road's spray lay on it, and the rain
 //!   and sun on its dirt and paint.
@@ -72,7 +72,7 @@ pub use hail::Battered;
 pub use lie::{Lie, lie};
 pub use overhead::{Conductor, Overhead};
 pub use pole::{Fall, Pole, Row};
-pub use rail::{Line, rail_head};
+pub use rail::{Rails, Wood};
 pub use rivers::{Catchment, River};
 pub use roads::{Roads, Stretch, Surface};
 pub use rusting::{open_air, road_spray, sea_salt, weathered};

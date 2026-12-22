@@ -50,4 +50,14 @@ impl Column {
         let layers = [asphalt(), layer(0.2, 1.4, 2_300.0 * 880.0, 8)];
         Self::new(&layers, Skin { albedo: 0.14, emissivity: 0.93 }, Base::Open { emissivity: 0.9 }, start)
     }
+
+    /// A rail: a plate of steel (k 45 W/(m·K), ρc 7,850 kg/m³ × 490 J/(kg·K)) with both its faces out of doors, which has
+    /// a 60 kg/m rail's mass on that rail's 0.69 m² of skin a metre: 22 mm of it. Rust takes in and gives out 0.8 of its
+    /// radiation (oxidised steel's; Incropera & DeWitt 2011, Table A.11), and as a rail stops 0.25 m² of high sun a metre
+    /// where the plate's face is 0.34 m², its face takes 0.6 of the sunlight. It starts at `start`.
+    #[must_use]
+    pub fn rail(start: Kelvin) -> Self {
+        let steel = [layer(0.022, 45.0, 7_850.0 * 490.0, 1)];
+        Self::new(&steel, Skin { albedo: 0.4, emissivity: 0.8 }, Base::Open { emissivity: 0.8 }, start)
+    }
 }

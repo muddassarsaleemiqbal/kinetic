@@ -3847,6 +3847,7 @@ dependencies = [
 name = "kn-couple-weather"
 version = "0.1.0"
 dependencies = [
+ "kn-align",
  "kn-atmo",
  "kn-corrosion",
  "kn-impact",
@@ -3854,6 +3855,7 @@ dependencies = [
  "kn-net",
  "kn-physics",
  "kn-rail",
+ "kn-rail-network",
  "kn-terrain",
  "kn-terrain-soil",
  "kn-terrain-world",

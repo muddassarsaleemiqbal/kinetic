@@ -162,3 +162,22 @@ fn a_time_skip_step_keeps_parity() {
         assert!((fine.value() - coarse.value()).abs() < 0.3, "{} against {}", fine.value(), coarse.value());
     }
 }
+
+/// A rail in high summer: 900 W/m² of sun, a 350 W/m² sky, 30 °C air at 2 m/s (h = 8.8 W/(m²·K)). Its two faces settle
+/// where 540 + 280 + 383 (the ground's glow on its underside) = 2 · 0.8 σ T⁴ + 17.6 (T − 303.15): T = 318.5 K, 15.3 K over
+/// the air. Track engineers reckon a rail in the sun 30 °F, 17 K, over it.
+#[test]
+fn a_rail_in_the_sun_stands_fifteen_degrees_over_the_air() {
+    let air = celsius(30.0);
+    let mut rail = Column::rail(air);
+    let around = Surroundings {
+        sunlight: WattsPerSquareMeter::new(900.0),
+        longwave: WattsPerSquareMeter::new(350.0),
+        ..still(air, Pascals::new(0.0), 2.0)
+    };
+    for _ in 0..600 {
+        rail.step(Seconds::new(60.0), &around);
+    }
+    let over = (rail.surface() - air).value();
+    assert!((over - 15.3).abs() < 0.2, "{over} K over the air");
+}

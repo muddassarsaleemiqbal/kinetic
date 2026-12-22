@@ -86,9 +86,8 @@ Every physical weather effect in `PLAN.md` §17.6a and §23 flows through one do
    - `kn-couple-terrain` composes `PatchSample`'s `water_depth` (Gallaway $h_w$ on paved cells, terrain's own puddles on
      soil, `Submerged` where `WaterSample` shows open water), `snow_depth` (terrain's own layer, fed by the flux above),
      `surface_temp` ($T_{\text{road}}$/$T_{\text{ground}}$) and black-ice/glaze `rigid_mu_wet` ([`consistency.md`](consistency.md) §2) into `kn-tyre` (Horne hydroplaning, ADAC wet grip, Grosch rubber window) and into
-     `kn-rail` (wet/dew/autumn-leaf Polach adhesion). **As built** (`decisions.md` §477, #149):
-     `kn_couple_weather::rail_head` reads a cell's cover as the head's state: water, ice or snow over a micrometre is the
-     wet set, the line's leaves (which the weather does not keep) and fresh sand as the caller says.
+     `kn-rail` (wet/dew/autumn-leaf Polach adhesion). **As built** (`decisions.md` §754):
+     `kn_couple_weather::Rails` lays water and the autumn's leaves on the heads a rail network keeps.
 3. **Machines, Networks & Solar PV (`kn-engine`, `kn-storage`, `kn-net-*`):**
    - Ambient `(T_air, p, RH)` drives cold-start oil viscosity, glow plugs (`starting_aid`), diesel waxing, DEF freeze,
      battery Arrhenius sag & cold-charge cutoff, wet/snow-packed `air_filter` restriction, pneumatic receiver condensate

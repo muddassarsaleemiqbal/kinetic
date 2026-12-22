@@ -166,7 +166,8 @@ Per-segment rail-head surface condition (updated by weather & seasonal leaf-fall
   nozzle) and deposits a short-lived sand strip along the rail edge that raises `μ_0` for that wheelset and immediately
   following axles.
 - **As built** (`decisions.md` §649): `Network::keep_heads` keeps water, leaves and sand every 2 m of an edge,
-  `Wheelset::wear_track` scrubs them and `Sander` sands.
+  `Wheelset::wear_track` scrubs them and `Sander` sands. `kn_couple_weather::Rails` (§754) wets them with rain, dew,
+  frost and snow from a rail's own heat balance, and drops leaves on them from the woods beside the line in autumn.
 
 ### 3.2 Wheel flats from locked slides
 
