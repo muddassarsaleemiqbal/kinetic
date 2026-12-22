@@ -96,10 +96,26 @@ impl World {
         kn_math::det::max(turn_a, turn_b)
     }
 
+    /// The mass `body` shows to a blow along `along` (unit) at the world point `at`: `1 / (1/m + (r × n) · I⁻¹ (r × n))`
+    /// (Meriam and Kraige, *Dynamics*, section 6/8), with all that is welded to it and without what only its joints
+    /// would bring. `None` for a fixed or removed body: no blow moves it.
+    #[must_use]
+    pub fn struck_mass(&self, body: super::BodyId, at: DVec3, along: DVec3) -> Option<kn_units::Kilograms> {
+        let bi = self.at(body);
+        let Place::Link { tree, link } = self.bodies.get(bi)?.place else { return None };
+        let side = self.side_on(bi, self.trees.get(tree)?, link, at)?;
+        Some(kn_units::Kilograms::new(1.0 / side.inv_mass_along(along)))
+    }
+
     /// Body `body`'s side of a contact at world point `at`, if it is a moving link of an awake tree.
     fn side(&self, body: usize, at: DVec3) -> Option<Side> {
         let Place::Link { tree, link } = self.bodies.get(body)?.place else { return None };
         let t = self.trees.get(tree).filter(|t| !t.asleep)?;
+        self.side_on(body, t, link, at)
+    }
+
+    /// Body `body`'s side, on link `link` of `t`, awake or not.
+    fn side_on(&self, body: usize, t: &kn_articulation::Tree, link: usize, at: DVec3) -> Option<Side> {
         let l = t.links.get(link).filter(|l| l.mass > 0.0)?;
         let inv = |i: f64| if i > 0.0 { 1.0 / i } else { 0.0 };
         let rot = kn_math::DMat3::from_quat(l.pose.rotation);

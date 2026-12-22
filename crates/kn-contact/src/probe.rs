@@ -5,8 +5,8 @@
 use kn_body::{BodyEntry, Pose};
 use kn_math::DVec3;
 use parry3d_f64::math::Pose as PPose;
-use parry3d_f64::query::{Ray, ShapeCastOptions};
-use parry3d_f64::shape::{Ball, SharedShape};
+use parry3d_f64::query::{ClosestPoints, Ray, ShapeCastOptions, closest_points, intersection_test};
+use parry3d_f64::shape::{Ball, Segment, SharedShape, Triangle};
 
 /// A pose as parry's.
 fn parry(p: Pose) -> PPose {
@@ -49,6 +49,48 @@ pub fn struck(body: &BodyEntry, pose: Pose, (from, to): (DVec3, DVec3), radius: 
         .ok()
         .flatten()
         .map(|hit| hit.time_of_impact)
+}
+
+/// The part of a sweep the halving stops at: a tip's millimetre in the metre it moves in a step.
+const FINE: f64 = 1.0 / 1024.0;
+
+/// Where a straight rod, given by its two ends (world), first touches `body` at `pose` as it sweeps from lying at `from`
+/// to lying at `to`: the share of the sweep done and the point. What it sweeps is taken as two flat triangles, so a rod
+/// no thicker than a wire still meets one across its way. `None` if it passes clear.
+#[must_use]
+pub fn swept(body: &BodyEntry, pose: Pose, from: [DVec3; 2], to: [DVec3; 2]) -> Option<(f64, DVec3)> {
+    let shape = body.collider.as_ref();
+    let bounds = shape.compute_bounding_sphere(&parry(pose));
+    let middle = (from[0] + from[1] + to[0] + to[1]) * 0.25;
+    let reach =
+        [from[0], from[1], to[0], to[1]].iter().fold(0.0, |most, p| kn_math::det::max(most, (*p - middle).length()));
+    if (bounds.center() - middle).length() > bounds.radius() + reach {
+        return None;
+    }
+    let at = |share: f64| (from[0].lerp(to[0], share), from[1].lerp(to[1], share));
+    let touched = |start: f64, end: f64| {
+        let ((a, b), (c, d)) = (at(start), at(end));
+        [Triangle::new(a, b, d), Triangle::new(a, d, c)]
+            .iter()
+            .any(|t| intersection_test(&PPose::IDENTITY, t, &parry(pose), shape).is_ok_and(|hit| hit.intersecting))
+    };
+    if !touched(0.0, 1.0) {
+        return None;
+    }
+    let (mut clear, mut width) = (0.0, 1.0);
+    while width > FINE {
+        width *= 0.5;
+        if !touched(clear, clear + width) {
+            clear += width;
+        }
+    }
+    let (a, b) = at(clear);
+    let point = match closest_points(&PPose::IDENTITY, &Segment::new(a, b), &parry(pose), shape, reach) {
+        Ok(ClosestPoints::WithinMargin(on_rod, _)) => on_rod,
+        // Lying in it already: where it goes in from its first end.
+        _ => shape.cast_ray(&parry(pose), &Ray::new(a, b - a), 1.0, true).map_or(a, |share| a + (b - a) * share),
+    };
+    Some((clear, point))
 }
 
 /// How far the world point `point` lies outside `body` at `pose`, m (0 on or inside it).

@@ -40,6 +40,33 @@ impl World {
         first.map(|(i, share)| (self.body_id(i), share))
     }
 
+    /// The first body that a straight rod on `mover`, given by its two ends (world), meets as it sweeps from lying at
+    /// `from` to lying at `to`: a rotor's blade over a step (`air-water-aero.md` §4.1). Of the bodies `mover` collides
+    /// with and that are not in `except`; the share of the sweep done and the point (world) with it. `None` if it passes
+    /// clear.
+    #[must_use]
+    pub fn first_swept(
+        &self,
+        mover: BodyId,
+        from: [DVec3; 2],
+        to: [DVec3; 2],
+        except: &[BodyId],
+    ) -> Option<(BodyId, f64, DVec3)> {
+        let mover = self.at(mover);
+        self.bodies.get(mover)?;
+        let mut first: Option<(usize, f64, DVec3)> = None;
+        for (i, body) in self.bodies.iter().enumerate() {
+            if i == mover || matches!(body.place, Place::Removed) || except.contains(&self.body_id(i)) {
+                continue;
+            }
+            let Some((share, at)) = kn_contact::probe::swept(body, self.pose_of(i), from, to) else { continue };
+            if first.is_none_or(|(_, s, _)| share < s) && self.collidable((mover.min(i), mover.max(i))) {
+                first = Some((i, share, at));
+            }
+        }
+        first.map(|(i, share, at)| (self.body_id(i), share, at))
+    }
+
     /// A body's surface as it stands now ([`Face::met`]), whatever it collides with; `None` for a body not in this world.
     #[must_use]
     pub fn face(&self, body: BodyId) -> Option<Face> {

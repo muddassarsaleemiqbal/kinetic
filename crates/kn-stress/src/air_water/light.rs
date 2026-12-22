@@ -11,17 +11,18 @@
 //! its tail rotor AERO-11's, and its rotor's profile drag Bailey's polar for NACA 0012 (NACA Report 716, 1941:
 //! `0.0087 − 0.0216 α + 0.4 α²`, kept to its even part).
 
+mod failing;
 mod pilot;
 #[cfg(test)]
 mod tests;
 
 use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_SLOPE, Rotor, Twist, tip_factor};
 use kn_aero_surface::{Section, Shape as AeroShape};
-use kn_couple_air_water::{AeroBody, Medium, RotorMount, Wash, freewheel};
+use kn_couple_air_water::{AeroBody, Medium, RotorMount, Strike, Wash, freewheel};
 use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{
-    BodyDesc, BodyId, Drive, ExternalKind, JointId, JointMotion, MassProperties, Material, Pose, RowSide, Settings,
-    Shape, World,
+    BodyDesc, BodyId, Drive, ExternalKind, JointDesc, JointId, JointMotion, MassProperties, Material, Pose, RowSide,
+    Settings, Shape, World,
 };
 use kn_units::{
     KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian,
@@ -32,7 +33,7 @@ pub use pilot::{Phase, Pilot};
 
 use super::aero::blow_through;
 use super::boat::GRAVITY;
-use super::heli::hinge;
+use super::heli::{hinge, hinge_of};
 
 /// The rotor's nominal speed, rad/s (AERO-04).
 pub const NOMINAL: f64 = 55.5;
@@ -41,6 +42,8 @@ pub const SPEED: f64 = 32.0;
 /// The fuselage: its skin's box (length, height, width), m, its mass, kg, and its moments about x, y and z with the
 /// tail boom, kg·m².
 const FUSELAGE: (DVec3, f64, [f64; 3]) = (DVec3::new(2.4, 1.3, 1.2), 526.0, [230.0, 700.0, 700.0]);
+/// How far its blades teeter before they meet the mast, rad: 10°.
+const STOP: f64 = 0.174_532_9;
 /// The skids' depth under the fuselage's centre, m.
 const SKIDS: f64 = 1.3;
 /// The ground's box, m.
@@ -83,6 +86,8 @@ pub struct Reading {
     pub power: f64,
     /// How deep the main rotor sits in the vortex ring state, 0 to 1 (`kn_aero_rotor::wake::depth`).
     pub ring: f64,
+    /// The moment its blades put on the hub by driving onto their teeter stops, N·m (`State::bump`).
+    pub bump: f64,
 }
 
 /// The helicopter in its own world.
@@ -99,6 +104,8 @@ pub struct LightHelicopter {
     pub pilot: Pilot,
     /// Loose boxes on the ground about it, in the air it moves.
     pub loose: Vec<AeroBody>,
+    struck: Vec<Strike>,
+    flown: usize,
     wash: Wash,
     skin: AeroShape,
     medium: Medium,
@@ -138,7 +145,7 @@ fn rotor((radius, chord): (f64, f64), twist: f64, inertia: f64, tip: f64) -> Rot
         spring: NewtonMetersPerRadian::new(0.0),
         precone: Radians::new(0.0),
         pitch_flap: 0.0,
-        stop: Radians::new(0.2),
+        stop: Radians::new(STOP),
         tip: tip_factor(2, tip),
     }
 }
@@ -165,19 +172,24 @@ fn body(
 }
 
 /// A leaf of `(mass, polar moment)` spinning at `spin` about `axis` (world) through `at`, hinged to `carrier` and moving
-/// with it.
+/// with it; on a mast ([`failing::mast`]) down to its bearing, if it has one.
 fn leaf(
     world: &mut World,
     carrier: BodyId,
     (at, axis): (DVec3, DVec3),
     (mass, polar): (f64, f64),
     spin: f64,
+    masted: bool,
 ) -> Option<(BodyId, JointId)> {
     let shape = Shape::Cylinder { half_length: Meters::new(0.02), radius: Meters::new(0.2) };
     let pose = Pose::new(at, DQuat::from_rotation_arc(DVec3::X, axis));
     let velocity = world.velocity(carrier)?.0;
     let id = body(world, (shape, pose), (mass, [polar, polar / 2.0, polar / 2.0]), (velocity, axis * spin))?;
-    Some((id, hinge(world, (carrier, id), at, axis)?))
+    if !masted {
+        return Some((id, hinge(world, (carrier, id), at, axis)?));
+    }
+    let desc = hinge_of(world, (carrier, id), at - axis * failing::BEARING, axis)?;
+    Some((id, world.add_joint(carrier, id, &JointDesc { member: Some(failing::mast()), ..desc }).ok()?))
 }
 
 /// The torque `torque` on a shaft, with `damping` taken implicitly.
@@ -199,20 +211,21 @@ impl LightHelicopter {
         let ahead = (DVec3::X * speed, DVec3::ZERO);
         let fuselage = body(&mut world, (Shape::cuboid(size), Pose::at(at)), (mass, moments), ahead)?;
         let (place, mass, inertia) = MAIN;
-        let (disc, shaft) = leaf(&mut world, fuselage, (at + place, DVec3::Y), (mass, 2.0 * inertia), NOMINAL)?;
+        let (disc, shaft) = leaf(&mut world, fuselage, (at + place, DVec3::Y), (mass, 2.0 * inertia), NOMINAL, true)?;
         // Hub axes: x aft (the fuselage's −x), z up the mast (its +y).
         let up = DQuat::from_mat3(&DMat3::from_cols(-DVec3::X, DVec3::Z, DVec3::Y));
         let blades = rotor((3.85, 0.18), -8.0, inertia, 0.002_4);
         let main = RotorMount::new(blades, fuselage, disc, shaft, Pose::new(place, up), Radians::new(0.0));
         let (place, mass, polar) = ENGINE;
-        let (_, engine) = leaf(&mut world, fuselage, (at + place, DVec3::Y), (mass, polar), NOMINAL)?;
+        let (_, engine) = leaf(&mut world, fuselage, (at + place, DVec3::Y), (mass, polar), NOMINAL, false)?;
         freewheel(&mut world, engine, shaft).ok()?;
         let (place, mass, ratio) = TAIL;
         let mut blades = Rotor { pitch_flap: 1.0, ..rotor((0.535, 0.101), 0.0, 1.0, 0.01) };
         // Lock number 4 (AERO-11).
         blades.inertia = KilogramMetersSquared::new(blades.lock(KilogramsPerCubicMeter::new(1.225)) / 4.0);
         let polar = 2.0 * blades.inertia.value();
-        let (disc, tail_shaft) = leaf(&mut world, fuselage, (at + place, DVec3::Z), (mass, polar), ratio * NOMINAL)?;
+        let (disc, tail_shaft) =
+            leaf(&mut world, fuselage, (at + place, DVec3::Z), (mass, polar), ratio * NOMINAL, false)?;
         // The gears: the tail rotor's rate held at `ratio` of the main rotor's.
         let sides =
             [RowSide::Joint { joint: shaft, j: DVec3::X * ratio }, RowSide::Joint { joint: tail_shaft, j: -DVec3::X }];
@@ -228,7 +241,7 @@ impl LightHelicopter {
         };
         let skin = AeroShape::cuboid(size, Meters::new(0.3));
         let (pilot, loose, wash) = (Pilot::holding(height, speed), Vec::new(), Wash::default());
-        Some(Self { world, main, tail, engine, pilot, loose, wash, skin, medium })
+        Some(Self { world, main, tail, engine, pilot, loose, struck: Vec::new(), flown: 0, wash, skin, medium })
     }
 
     /// Stands a box of `size` weighing `mass`, kg, on the ground at `(x, z)`, loose in the wind.
@@ -266,6 +279,7 @@ impl LightHelicopter {
             engine: self.turning(self.engine),
             power: -self.main.last().moment.z * rotor * NOMINAL,
             ring: self.main.ring(),
+            bump: self.main.state.bump(),
         })
     }
 
@@ -288,6 +302,7 @@ impl LightHelicopter {
         let _ = self.main.load(&mut self.world, &self.medium, &main, near);
         let pedal = Controls { collective: pedal, ..Controls::default() };
         let _ = self.tail.load(&mut self.world, &self.medium, &pedal, None);
+        self.sweep();
         let rotors = [&self.main, &self.tail].map(|r| (r, self.medium));
         self.wash.read(&self.world, rotors);
         let (wash, pad) = (&self.wash, Meters::new(PAD));

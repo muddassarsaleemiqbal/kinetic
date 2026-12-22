@@ -28,6 +28,10 @@ const DROOP: f64 = 0.985;
 /// The most it climbs or sinks at to reach a height, m/s.
 const CLIMB: f64 = 2.0;
 
+/// The cyclic's reach either way, rad, and how long a push-over's shove lasts, s.
+const STICK: f64 = 0.17;
+const SHOVE: f64 = 1.0;
+
 /// What the pilot is doing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Phase {
@@ -49,6 +53,12 @@ pub enum Phase {
     Flare,
     /// Skids level near the ground, the collective coming up.
     Cushion,
+    /// Pushing the nose over with the collective down, weight off the rotor, and then fighting the roll that follows with
+    /// the cyclic: what a two-bladed helicopter's handbook forbids. Seconds since it began.
+    PushOver {
+        /// The time, s.
+        since: f64,
+    },
 }
 
 /// The pilot and what its hands and feet hold.
@@ -95,7 +105,7 @@ impl Pilot {
     /// Whether its engine runs.
     #[must_use]
     pub const fn powered(&self) -> bool {
-        matches!(self.phase, Phase::Hold { .. } | Phase::Sink { .. })
+        matches!(self.phase, Phase::Hold { .. } | Phase::Sink { .. } | Phase::PushOver { .. })
     }
 
     /// Flies on under power: hold `height` at `speed` ahead.
@@ -109,6 +119,13 @@ impl Pilot {
     pub const fn sink(&mut self, rate: f64) {
         if self.powered() {
             self.phase = Phase::Sink { rate };
+        }
+    }
+
+    /// Pushes over from the cruise, rotor unloaded, and catches the roll with full cyclic.
+    pub const fn push_over(&mut self) {
+        if self.powered() {
+            self.phase = Phase::PushOver { since: 0.0 };
         }
     }
 
@@ -131,6 +148,11 @@ impl Pilot {
         }
         let back = pose.rotation.inverse();
         let (body_v, body_w) = (back * v, back * w);
+        if let Phase::PushOver { since } = &mut self.phase {
+            *since += dt;
+            let since = *since;
+            return self.shove(since, (pose.rotation * DVec3::Z).y, dt);
+        }
         let wanted = self.collective(now, dt);
         let held = self.set.collective.value();
         let collective = held + det::clamp(wanted - held, -HAND * dt, HAND * dt);
@@ -142,8 +164,8 @@ impl Pilot {
         self.trim[1] = det::clamp(self.trim[1] + 0.5 * pitch_off * dt, -0.12, 0.12);
         self.trim[2] = det::clamp(self.trim[2] + 0.5 * roll_off * dt, -0.12, 0.12);
         // The signs are `heli`'s: positive sine lifts the nose, positive cosine rolls to port.
-        let sine = det::clamp(self.trim[1] + 0.6 * pitch_off - 0.3 * body_w.z, -0.17, 0.17);
-        let cosine = det::clamp(self.trim[2] + 0.6 * roll_off + 0.3 * body_w.x, -0.17, 0.17);
+        let sine = det::clamp(self.trim[1] + 0.6 * pitch_off - 0.3 * body_w.z, -STICK, STICK);
+        let cosine = det::clamp(self.trim[2] + 0.6 * roll_off + 0.3 * body_w.x, -STICK, STICK);
         let forward = pose.rotation * DVec3::X;
         let off = det::atan2(-forward.z, forward.x);
         self.trim[3] = det::clamp(self.trim[3] - 0.5 * off * dt, -0.2, 0.4);
@@ -151,6 +173,17 @@ impl Pilot {
         self.set =
             Controls { collective: Radians::new(collective), cosine: Radians::new(cosine), sine: Radians::new(sine) };
         (self.set, Radians::new(pedal))
+    }
+
+    /// A push-over's hands, `since` s into it: the nose shoved down and the weight taken off the rotor, then full cyclic
+    /// against the roll, which the starboard side's `rise` shows. The feet stay where they were.
+    fn shove(&mut self, since: f64, rise: f64, dt: f64) -> (Controls, Radians) {
+        let collective = det::max(self.set.collective.value() - HAND * dt, LOWERED);
+        let (sine, cosine) =
+            if since < SHOVE { (-STICK, self.set.cosine.value()) } else { (0.0, -STICK * rise.signum()) };
+        self.set =
+            Controls { collective: Radians::new(collective), cosine: Radians::new(cosine), sine: Radians::new(sine) };
+        (self.set, Radians::new(self.trim[3]))
     }
 
     /// The nose's angle above the horizon it wants, rad: up to slow, down to gather speed.
@@ -163,7 +196,7 @@ impl Pilot {
             Phase::Flare => {
                 return det::clamp(0.03 * (now.speed - 8.0), 0.05, 0.25) - 1.5 * det::max(now.rotor - 1.06, 0.0);
             }
-            Phase::Cushion => return 0.05,
+            Phase::Cushion | Phase::PushOver { .. } => return 0.05,
         };
         let fast = now.speed - speed;
         self.trim[4] = det::clamp(self.trim[4] + 0.004 * det::clamp(fast, -5.0, 5.0) * dt, -0.15, 0.15);
@@ -181,7 +214,9 @@ impl Pilot {
             Phase::Sink { rate } => (-rate - now.climb, 0.02, 0.02),
             Phase::Glide => (now.rotor - 1.0 + 0.8 * rising, 0.08, 0.4),
             // A sink that eases with the height left.
-            Phase::Flare | Phase::Cushion => (-(0.6 + 0.45 * now.height) - now.climb, 0.05, 0.04),
+            Phase::Flare | Phase::Cushion | Phase::PushOver { .. } => {
+                (-(0.6 + 0.45 * now.height) - now.climb, 0.05, 0.04)
+            }
         };
         // Under power it never pulls the rotor down past what the engine can hold.
         let droop = if self.powered() { det::max(DROOP - now.rotor, 0.0) } else { 0.0 };

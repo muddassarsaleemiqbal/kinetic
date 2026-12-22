@@ -35,6 +35,17 @@ pub struct LoadCount {
 }
 
 impl World {
+    /// A moving body's own mass, and its principal inertia along its local axes: `None` for a fixed or removed body.
+    #[must_use]
+    pub fn mass(&self, body: BodyId) -> Option<MassProperties> {
+        let own = self.body_export(self.at(body));
+        (!own.fixed).then(|| MassProperties {
+            mass: kn_units::Kilograms::new(own.mass),
+            inertia: own.inertia.to_array().map(kn_units::KilogramMetersSquared::new),
+            volume: own.shape.volume(),
+        })
+    }
+
     /// Gives a dynamic body a new mass and principal inertia along its local axes, keeping its pose and motion,
     /// and wakes it (its equilibrium has changed): a rigid group that lost a part, a bucket being filled. A sleeping
     /// body's slow, small change (under 1 % of its mass a second, `reload.rs`) leaves it asleep, its group checked

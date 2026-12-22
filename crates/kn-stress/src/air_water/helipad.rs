@@ -1,8 +1,10 @@
-//! The helicopter bench (`air-water.md` §8.2, bench 2): [`super::light`]'s helicopter down four lanes, a hover near
-//! the ground and one clear of it, a straight descent into its own wake and the way out, and an engine failure.
+//! The helicopter bench (`air-water.md` §8.2, bench 2): [`super::light`]'s helicopter down its lanes, a hover near
+//! the ground and one clear of it, a straight descent into its own wake and the way out, an engine failure, a push-over
+//! that bumps its mast off, and a post its blades break on.
 //!
 //! A hand does one thing on each lane ([`Helipad::act`]): on the hovers it moves the helicopter between near the ground
-//! and clear of it, on the descent it flies ahead out of the ring, on the last it stops the engine.
+//! and clear of it, on the descent it flies ahead out of the ring, on the next it stops the engine, and on the last two it pushes over
+//! and flies on into the post.
 
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Pose, World};
@@ -20,6 +22,10 @@ pub enum Lane {
     Descent,
     /// Cruising at 150 m until its engine stops.
     EngineOut,
+    /// Cruising at 150 m until its pilot pushes over.
+    PushOver,
+    /// Hovering short of a post.
+    Post,
 }
 
 impl Lane {
@@ -29,7 +35,9 @@ impl Lane {
         match self {
             Self::Hover => Self::Descent,
             Self::Descent => Self::EngineOut,
-            Self::EngineOut => Self::Hover,
+            Self::EngineOut => Self::PushOver,
+            Self::PushOver => Self::Post,
+            Self::Post => Self::Hover,
         }
     }
 }
@@ -38,6 +46,9 @@ impl Lane {
 const HOVERS: [f64; 2] = [1.0, 30.0];
 /// The rate the descent sinks at and the speed ahead it flies out at, m/s.
 const SINK: (f64, f64) = (7.0, 12.0);
+
+/// The post's place on the last lane, m ahead and to starboard, and the height, m, and speed, m/s, it is flown into at.
+const POST: ((f64, f64), (f64, f64)) = ((8.0, 1.0), (6.0, 3.0));
 
 /// The helicopter on its lane.
 pub struct Helipad {
@@ -63,6 +74,8 @@ pub struct Instruments {
     pub swashplate: [f64; 3],
     /// What the pilot is doing.
     pub phase: Phase,
+    /// How many blows its blades have struck, and whether its mast has broken.
+    pub damage: (usize, bool),
 }
 
 impl Helipad {
@@ -72,13 +85,16 @@ impl Helipad {
         let craft = match lane {
             Lane::Hover => LightHelicopter::new(HOVERS[0], 0.0),
             Lane::Descent => LightHelicopter::new(300.0, 0.0),
-            Lane::EngineOut => LightHelicopter::new(150.0, SPEED),
+            Lane::EngineOut | Lane::PushOver => LightHelicopter::new(150.0, SPEED),
+            Lane::Post => LightHelicopter::new(POST.1.0, 0.0),
         };
         let mut out = Self { lane, craft, acted: false };
-        if lane == Lane::Descent
-            && let Some(craft) = &mut out.craft
-        {
-            craft.pilot.sink(SINK.0);
+        match (lane, &mut out.craft) {
+            (Lane::Descent, Some(craft)) => craft.pilot.sink(SINK.0),
+            (Lane::Post, Some(craft)) => {
+                let _ = craft.post(POST.0);
+            }
+            _ => {}
         }
         out
     }
@@ -89,7 +105,8 @@ impl Helipad {
         self.craft.as_ref().map(|c| &c.world)
     }
 
-    /// The lane's one act: between the hovers, out of the ring (and back into it), the engine stopped.
+    /// The lane's one act: between the hovers, out of the ring (and back into it), the engine stopped, the nose
+    /// pushed over, on into the post.
     pub fn act(&mut self) {
         let Some(craft) = &mut self.craft else { return };
         self.acted = !self.acted;
@@ -101,6 +118,8 @@ impl Helipad {
             }
             Lane::Descent => craft.pilot.sink(SINK.0),
             Lane::EngineOut => craft.pilot.cut(),
+            Lane::PushOver => craft.pilot.push_over(),
+            Lane::Post => craft.pilot.hold(POST.1.0, POST.1.1),
         }
     }
 
@@ -125,6 +144,7 @@ impl Helipad {
             flap: state.flap(&craft.main.rotor, 0),
             swashplate: [set.collective.value(), set.sine.value(), set.cosine.value()],
             phase: craft.pilot.phase(),
+            damage: (craft.struck().len(), craft.beheaded()),
         })
     }
 
@@ -136,7 +156,7 @@ impl Helipad {
     }
 
     /// What the world's bodies do not show, as boxes (size, m, and place): the main and tail rotors' blades at their
-    /// flap, and the swashplate under the main rotor, raised by the collective and tilted by the cyclic.
+    /// flap, as long as they are left, and the swashplate under the main rotor, raised by the collective and tilted by the cyclic.
     #[must_use]
     pub fn parts(&self) -> Vec<(DVec3, Pose)> {
         let Some(craft) = &self.craft else { return Vec::new() };
@@ -146,7 +166,11 @@ impl Helipad {
             let hub = carrier.compose(&mount.hub);
             let blade = &mount.rotor.blade;
             let (radius, chord) = (blade.radius.value(), blade.chord.value());
+            if craft.world.is_broken(mount.shaft) {
+                continue;
+            }
             for b in 0..blade.count {
+                let radius = radius * mount.state.left(b);
                 let psi =
                     mount.state.azimuth.value() + core::f64::consts::TAU * f64::from(b) / f64::from(blade.count.max(1));
                 let flap = mount.state.flap(&mount.rotor, b);

@@ -6,8 +6,9 @@
 //!   bonnet), a wing (`Enter` its flap, then down over the floor) and a radiator with its fan (`Enter` works the engine
 //!   harder); `[` and `]` the wind, 5 to 60 m/s.
 //! - **Bench 2, the helicopter** (`2`): the light two-bladed helicopter in the hover (`Enter` near the ground and up),
-//!   sinking into its own wake (`Enter` flies out of it), and cruising (`Enter` stops its engine), its blades drawn at
-//!   their flap over the swashplate the pilot tilts.
+//!   sinking into its own wake (`Enter` flies out of it), cruising (`Enter` stops its engine), cruising until its nose
+//!   is pushed over and its blades knock its mast off (`Enter`), and short of a post its blades break on (`Enter`), its
+//!   blades drawn at their flap over the swashplate the pilot tilts.
 //! - **Bench 3, the towing tank** (`3`): a barge's tilt test (`Enter` moves the weight), a hull on the tow line
 //!   (`Enter` the next speed), a planing boat (`Enter` head waves) and a boat rocked by another's wake (`Enter` again).
 //! - **Bench 4, propulsion and damage** (`4`): a screw and the rudder in its wash (`Enter` clean, cavitating, drawing

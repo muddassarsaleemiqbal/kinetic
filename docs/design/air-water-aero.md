@@ -428,8 +428,14 @@ is momentum's own. AERO-06's time constant is checked against the model's own `�
 rigid rod hinged on the shaft in a hub turning at `ω_h`, `I (β̈ + ω̇_h · a + ω_h · ((ω_h + Ω z) × a) + (ω · s)(ω · n))
 = M_a − K (β − β_p)`, which reduces to the form above for small angles and a hinge at the shaft (`ν_β = 1`; no offset
 yet). Its linear part is stepped exactly by `Propagator`, the rest held at the midpoint, so `Ω h` is not limited by
-stability. Teetering is one beam state, `β̈_t = (β̈₁ − β̈₂)/2`. Tip loss is the factor `B`. A stop clamps the angle;
-mast bumping's loads come with the rig. The hub's wrench is the air's, less each hinge's moment about its own axis.
+stability. Teetering is one beam state, `β̈_t = (β̈₁ − β̈₂)/2`. Tip loss is the factor `B`. The hub's wrench is the
+air's, less each hinge's moment about its own axis.
+
+**Mast bumping as built (decision §588).** A stop holds the flap and hands the hub the momentum it took, `I Δβ̇` (`2 I`
+for a teetering beam), as a moment over the sub-interval (`State::bump`). The rig's mast is a `kn-structure` member on
+the shaft's hinge with its bearing 0.3 m under the hub, so the hub's moment and its side force both bend it. The light
+helicopter (stops at 10°) cruises clear of them; pushed over to no thrust and then given full cyclic it bumps with over
+40 kN·m and breaks its 10 kN·m mast.
 
 ### 4.5 Vortex Ring State (VRS) and Autorotation
 
@@ -655,6 +661,12 @@ from dying to growing at Den Hartog's wind within 0.1 %.
 - **Broken blade / asymmetric rotor:** If one blade strikes an obstacle and breaks off (`kn-structure`), the remaining
   blade(s) keep computing real BEMT forces and centrifugal imbalance $m_b r_{\text{cg}} \Omega^2$ — violently shaking
   the mast and tearing the hub off if not shut down!
+
+  As built (decision §588): `State::cut` ends a blade short. What is left lifts out to its end, flaps with `l³` of the
+  inertia and pulls the hub by `1.5 I l² Ω² / R`; whole blades cancel. `RotorMount::strike` sweeps the blades over each
+  step against the world's bodies and the ground (`World::first_swept`), trades the blow as a hinged rod and a free
+  body, and breaks a blade that must take more than its section can bend through; the broken length flies off as a body
+  (`Piece`). `RotorMount::cut` breaks one outright.
 - **Supersonic tip speeds ($M_{\text{tip}} \to 1.0$):** Prandtl–Glauert clamps at $M = 0.82$ while Korn wave-drag rises
   sharply, naturally absorbing engine power and limiting runaway tip speed; the builder warns players if rated tip speed
   exceeds $M = 0.85$ (`docs/catalogue/aero.md`).

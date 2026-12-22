@@ -29,7 +29,7 @@ fn naca_0012() -> Section {
 }
 
 /// AERO-04's rotor: two blades of R 3.85 m and c 0.18 m, −8° twist, with a Lock number of 8.
-fn light(hub: Hub) -> Rotor {
+pub(super) fn light(hub: Hub) -> Rotor {
     let blade = Blade {
         radius: Meters::new(3.85),
         chord: Meters::new(0.18),
@@ -53,7 +53,7 @@ fn light(hub: Hub) -> Rotor {
     rotor
 }
 
-fn hover(spin: f64) -> Motion {
+pub(super) fn hover(spin: f64) -> Motion {
     Motion {
         air: DVec3::ZERO,
         rate: DVec3::ZERO,

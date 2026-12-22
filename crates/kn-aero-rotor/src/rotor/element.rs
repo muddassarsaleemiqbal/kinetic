@@ -40,8 +40,9 @@ pub(super) struct Loads {
 }
 
 impl Air<'_> {
-    /// The loads on a blade at azimuth `psi` flapped `beta` from the shaft's normal plane at rate `rate`.
-    pub fn blade(&self, psi: f64, beta: f64, rate: f64) -> Loads {
+    /// The loads on a blade at azimuth `psi` flapped `beta` from the shaft's normal plane at rate `rate`, `left` of its
+    /// length still on the hub: a broken blade ends there, its tip loss with it.
+    pub fn blade(&self, psi: f64, beta: f64, rate: f64, left: f64) -> Loads {
         let blade = &self.rotor.blade;
         let (sin_psi, cos_psi) = det::sin_cos(psi);
         let radial = DVec3::new(cos_psi, sin_psi, 0.0);
@@ -53,11 +54,14 @@ impl Air<'_> {
         let pitch = c.collective.value() + c.cosine.value() * cos_psi + c.sine.value() * sin_psi
             - self.rotor.pitch_flap * (beta - self.rotor.precone.value());
         let (sin_wind, cos_wind) = det::sin_cos(psi - self.wind);
-        let tip = det::clamp(self.rotor.tip, blade.root, 1.0);
-        let lifting = span(GAUSS_8, blade.root, tip).map(|(r, w)| (r, w, true));
-        let dragging = span(&GAUSS_2, tip, 1.0).map(|(r, w)| (r, w, false));
-        let radius = blade.radius.value();
         let mut loads = Loads::default();
+        if left <= blade.root {
+            return loads;
+        }
+        let tip = det::clamp(self.rotor.tip * left, blade.root, left);
+        let lifting = span(GAUSS_8, blade.root, tip).map(|(r, w)| (r, w, true));
+        let dragging = span(&GAUSS_2, tip, left).map(|(r, w)| (r, w, false));
+        let radius = blade.radius.value();
         for (r, weight, lifts) in lifting.chain(dragging) {
             let at = along * (r * radius);
             let induced = self.inflow.at(r, psi - self.wind) * self.scale;

@@ -124,7 +124,13 @@ fn body(
 }
 
 /// A hinge from `parent` to `child` about `axis` through `at`, world axes.
-pub(super) fn hinge(world: &mut World, (parent, child): (BodyId, BodyId), at: DVec3, axis: DVec3) -> Option<JointId> {
+pub(super) fn hinge(world: &mut World, bodies: (BodyId, BodyId), at: DVec3, axis: DVec3) -> Option<JointId> {
+    let desc = hinge_of(world, bodies, at, axis)?;
+    world.add_joint(bodies.0, bodies.1, &desc).ok()
+}
+
+/// [`hinge`]'s joint, not yet made.
+pub(super) fn hinge_of(world: &World, (parent, child): (BodyId, BodyId), at: DVec3, axis: DVec3) -> Option<JointDesc> {
     let (pp, pc) = (world.pose(parent)?, world.pose(child)?);
     let frame = DQuat::from_rotation_arc(DVec3::X, axis);
     let mut desc = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::X);
@@ -132,7 +138,7 @@ pub(super) fn hinge(world: &mut World, (parent, child): (BodyId, BodyId), at: DV
     desc.frame_parent = pp.rotation.inverse() * frame;
     desc.anchor_child = pc.inverse().transform_point(at);
     desc.frame_child = pc.rotation.inverse() * frame;
-    world.add_joint(parent, child, &desc).ok()
+    Some(desc)
 }
 
 /// A rotor's leaf of `(mass, polar moment)` spinning at `spin` about `axis` (world) through `at`, hinged to `carrier`.

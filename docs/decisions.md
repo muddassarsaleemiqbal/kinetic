@@ -22265,3 +22265,34 @@ inside the band and one at 85.9 %; one does not come to stand before the seat.
 
 **Left.** The person sits up to 7 cm off the seat's middle. The cab has no roof to duck under, and no catalogue door, seat or
 floor exists yet to stand in.
+
+## 588. Rotors that fail: bumped masts, broken blades and what they strike (plan 1.22, `air-water-aero.md` §4.1, §4.4, §7.2) (2026-12-22)
+
+**Context.** The designs promise three failures of a rotor and nothing built them. A teetering rotor's blades stopped at their
+stop and the momentum they had vanished; a blade could not end short of its tip; and a rotor turned through a wall, since its
+blades are no bodies (§279).
+
+**Decision.**
+- *The stops' blow.* What the stop takes from the flap goes to the hub as a moment over the sub-interval. No spring at the stop: its
+  stiffness would set a time far under a step, and only the blow's impulse reaches the world at the step's rate. Through one step it
+  is already four times what breaks a light helicopter's mast.
+- *The mast* is a member on the shaft's hinge like any other (`kn-structure`), its anchor at the bearing under the hub. At the hub's
+  centre a side force had no arm and an unbalanced rotor could never bend its mast.
+- *A broken blade* is a length, not a flag: elements, tip loss, inertia and mass all follow from it, and one number says how the
+  hub shakes. A rotor with every blade whole runs the same sums as before.
+- *A strike is a blow, not a contact.* The rod's sweep over the step finds the first thing in its way even if it is thinner than the
+  blade moves in a step (0.9 m at the tip). The two trade momentum as a hinged rod and a free body meeting without rebound. A blade
+  holds if that spends less than the work of bending it through, and otherwise parts having spent just that. An explicit contact on
+  a blade body would have needed the step split 5 to 16 times (§4.1).
+- *The leaf stays round.* It loses the broken length's mass and inertia, half of the latter across the shaft, so its spin keeps
+  its place outside the step's split (AERO-12); the lopsided pull is a force.
+
+**Effect.** `State::{bump, cut, left, knock, inertia}`, `Rotor::blade_mass`, `RotorMount::{strike, cut}` with `Strike` and `Piece`,
+`World::{first_swept, struck_mass, mass}`. The light helicopter has a mast and its blades meet what is in their way: a push-over with
+full cyclic after it takes its rotor off in under two seconds, a blade lost at the root does so within a turn, and flown into a post
+it chops its blades down and falls. All three are stations on the air-water lab's bench 2. No rotor in the other scenes meets
+anything, so their runs are unchanged.
+
+**Left.** A strike on the carrier's own tail boom (the light helicopter's fuselage is one box and in the leaf's group). The dent or
+wound a blow leaves is for the caller to make of `Strike::energy`. The rotor that has left flies as a bare hub, its blades' air loads
+gone with the shaft. A blade does not bend before it breaks, and a scraping blade does not wear.

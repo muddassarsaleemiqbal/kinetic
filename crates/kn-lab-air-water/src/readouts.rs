@@ -101,6 +101,8 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
         Lane::Hover => "hover (Enter: near the ground, up again)",
         Lane::Descent => "straight down into its own wake (Enter: fly out, sink again)",
         Lane::EngineOut => "cruise at 150 m (Enter stops the engine)",
+        Lane::PushOver => "cruise at 150 m (Enter pushes the nose over until the blades hit the mast)",
+        Lane::Post => "hover short of a post (Enter flies its blades into it)",
     };
     let title = format!("Bench 2, 1.1 t two-bladed helicopter: {title}");
     let Some(i) = rig.instruments() else { return (title, Vec::new()) };
@@ -111,8 +113,10 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
         Phase::Glide => "gliding, engine dead".to_owned(),
         Phase::Flare => "flaring".to_owned(),
         Phase::Cushion => "cushioning the touchdown".to_owned(),
+        Phase::PushOver { .. } => "pushing over, weight off the rotor".to_owned(),
     };
     let [collective, sine, cosine] = i.swashplate.map(f64::to_degrees);
+    let (blows, gone) = i.damage;
     let ring = 100.0 * r.ring;
     let warning = if r.ring > 0.1 { "  VORTEX RING STATE" } else { "" };
     (
@@ -135,6 +139,10 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
                 i.flap.to_degrees()
             )),
             judged(format!("in its own wake {ring:.0} %{warning}"), r.ring <= 0.1),
+            judged(
+                format!("blades struck {blows} times, mast {}", if gone { "BROKEN" } else { "whole" }),
+                blows == 0 && !gone,
+            ),
         ],
     )
 }

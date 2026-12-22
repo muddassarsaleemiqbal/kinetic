@@ -21,6 +21,10 @@
 //! the air's, read at the coming step's middle, where the core reads the leaf's own; a rigid rotor's blades stay a
 //! gyroscope.
 //!
+//! The blades are no bodies, so nothing in the world touches them: [`RotorMount::strike`] sweeps them over the step and
+//! trades the blow with what stands in their way, breaking a blade that meets more than it can bend through
+//! ([`strike`]).
+//!
 //! A freewheel ([`freewheel`]) joins an engine's shaft to the rotor's as one row on the two hinges' rates, which
 //! reads neither's angle: the engine drives the rotor, and the rotor overruns it once the engine slows or stops.
 
@@ -107,7 +111,7 @@ impl RotorMount {
         let wrench = self.state.step(&self.rotor, &motion, controls, dt);
         let hinged = match self.rotor.hub {
             Hub::Rigid => 0.0,
-            Hub::Articulated | Hub::Teetering => f64::from(self.rotor.blade.count) * self.rotor.inertia.value(),
+            Hub::Articulated | Hub::Teetering => self.state.inertia(&self.rotor).value(),
         };
         let middle = turning + acceleration * (0.5 * dt.value());
         let precession = middle.cross(DVec3::Z * (hinged * rate.value()));
@@ -130,5 +134,8 @@ pub fn freewheel(world: &mut World, engine: JointId, rotor: JointId) -> Result<E
     world.add_external_row(&sides, ExternalKind::OneWay { rate: 0.0 })
 }
 
+mod strike;
 #[cfg(test)]
 mod tests;
+
+pub use strike::{Piece, Strike};

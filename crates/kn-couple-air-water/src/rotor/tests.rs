@@ -107,7 +107,7 @@ fn hinge(w: &mut World, parent: BodyId, child: BodyId, at: DVec3, axis: DVec3) -
 /// A light helicopter's drive: a 400 kg box at `at` (y up, its aft +z), its main rotor (R 3.85 m, c 0.18 m, −8°
 /// twist, articulated) on a mast 1 m up, and an engine's flywheel on the same axis 0.3 m up, joined to the rotor by a
 /// freewheel; both turning at `spin`. Returns the world, the rotor's mount and the engine's shaft.
-fn helicopter(settings: Settings, at: DVec3, spin: f64) -> (World, RotorMount, JointId) {
+pub(super) fn helicopter(settings: Settings, at: DVec3, spin: f64) -> (World, RotorMount, JointId) {
     let mut w = World::new(settings);
     let shape = Shape::cuboid(DVec3::new(1.0, 1.0, 2.0));
     let box_i = |a: f64, b: f64| CARRIER * (a * a + b * b) / 12.0;
@@ -136,7 +136,7 @@ fn torque(torque: f64, damping: f64) -> Drive {
 }
 
 /// The shaft's rate relative to the carrier, rad/s.
-fn rate(w: &World, joint: JointId) -> f64 {
+pub(super) fn rate(w: &World, joint: JointId) -> f64 {
     match w.joint_motion(joint) {
         Some(kn_physics::JointMotion::Turning { rate, .. }) => rate.value(),
         _ => f64::NAN,

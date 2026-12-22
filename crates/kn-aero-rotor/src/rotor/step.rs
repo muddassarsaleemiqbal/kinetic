@@ -6,6 +6,7 @@ use kn_aero_surface::Wrench;
 use kn_math::{DVec3, det};
 use kn_units::Seconds;
 
+use super::broken::cube;
 use super::element::{Air, Loads};
 use super::{Controls, Flap, Hub, Motion, Rotor, State, rough};
 use crate::{Propagator, ground};
@@ -29,7 +30,8 @@ struct Flapping {
 impl Flapping {
     /// The flap's acceleration from the loads, less the hub's inertial terms and the spring, then the part the
     /// propagator does not take exactly: `g = β̈ + c β̇ + ω² β`.
-    fn forcing(&self, loads: &Loads, psi: f64, beta: f64, flap: Flap) -> f64 {
+    /// `share` is what is left of the blade's inertia, over the whole blade's.
+    fn forcing(&self, loads: &Loads, psi: f64, beta: f64, (flap, share): (Flap, f64)) -> f64 {
         let (sin_psi, cos_psi) = det::sin_cos(psi);
         let radial = DVec3::new(cos_psi, sin_psi, 0.0);
         let axis = DVec3::new(sin_psi, -cos_psi, 0.0);
@@ -39,20 +41,21 @@ impl Flapping {
         let total = self.rate + DVec3::Z * self.spin;
         let inertial =
             self.acceleration.dot(axis) + self.rate.dot(total.cross(axis)) + total.dot(along) * total.dot(normal);
-        let accel = loads.hinge / self.inertia - inertial - self.spring * flap.angle;
+        let accel = loads.hinge / (self.inertia * share) - inertial - self.spring * flap.angle / share;
         accel + self.damping * flap.rate + self.stiffness * flap.angle
     }
 
-    /// One flap degree of freedom over the sub-interval, held at its stops.
-    fn advance(&self, flap: Flap, forcing: f64) -> Flap {
+    /// One flap degree of freedom over the sub-interval, held at its stops, and the rate the stop took from it.
+    fn advance(&self, flap: Flap, forcing: f64) -> (Flap, f64) {
         let (angle, rate) = self.propagator.apply(flap.angle, flap.rate, forcing);
-        if angle > self.stop {
+        let held = if angle > self.stop {
             Flap { angle: self.stop, rate: det::min(rate, 0.0) }
         } else if angle < -self.stop {
             Flap { angle: -self.stop, rate: det::max(rate, 0.0) }
         } else {
             Flap { angle, rate }
-        }
+        };
+        (held, rate - held.rate)
     }
 }
 
@@ -70,6 +73,7 @@ impl State {
         let h = dt.value() / pieces;
         let flapping = flapping(rotor, motion, h);
         let mut total = Wrench::default();
+        self.bump = 0.0;
         let mut done = 0.0;
         while done < pieces - 0.5 {
             let wrench = self.piece(rotor, motion, controls, &flapping, h);
@@ -77,6 +81,7 @@ impl State {
             total.moment += wrench.moment / pieces;
             done += 1.0;
         }
+        self.bump /= pieces;
         self.azimuth = kn_units::Radians::new(self.azimuth.value().rem_euclid(TAU));
         let (force, moment) = self.rough(rotor, motion, total.force.z, dt.value());
         total.force += force;
@@ -130,6 +135,8 @@ impl State {
         let spacing = TAU / f64::from(count.max(1));
         let mut sum = Loads::default();
         let spring = rotor.spring.value();
+        let lefts = &self.left;
+        let left = |b: usize| lefts.get(b).copied().unwrap_or(1.0);
         // `flap` is a hinged blade's angle from its spring's rest: the hinge passes on the spring's moment alone.
         let mut add = |loads: &Loads, psi: f64, flap: Option<f64>| {
             let axis = DVec3::new(det::sin(psi), -det::cos(psi), 0.0);
@@ -142,38 +149,61 @@ impl State {
             sum.sine += loads.sine;
             sum.cosine += loads.cosine;
         };
+        // The momentum a stop takes from what flaps goes to the hub, as a moment over the sub-interval.
+        let mut struck = DVec3::ZERO;
+        let stop =
+            |psi: f64, taken: f64| DVec3::new(det::sin(psi), -det::cos(psi), 0.0) * (flapping.inertia * taken / h);
         match rotor.hub {
             Hub::Rigid => {
-                for b in 0..count {
-                    let psi = mid + spacing * f64::from(b);
-                    add(&air.blade(psi, precone, 0.0), psi, None);
+                let mut at = 0.0;
+                for b in 0..usize::try_from(count).unwrap_or(0) {
+                    let psi = mid + spacing * at;
+                    add(&air.blade(psi, precone, 0.0, left(b)), psi, None);
+                    at += 1.0;
                 }
             }
             Hub::Articulated => {
-                let mut b = 0.0;
-                for flap in &mut self.flaps {
-                    let psi = mid + spacing * b;
-                    let half = Flap { angle: flap.angle + 0.5 * h * flap.rate, rate: flap.rate };
-                    let loads = air.blade(psi, precone + half.angle, half.rate);
-                    let forcing = flapping.forcing(&loads, psi, precone + half.angle, half);
-                    *flap = flapping.advance(*flap, forcing);
-                    add(&loads, psi, Some(half.angle));
-                    b += 1.0;
+                let mut at = 0.0;
+                for (b, flap) in self.flaps.iter_mut().enumerate() {
+                    let (psi, share) = (mid + spacing * at, cube(left(b)));
+                    if share > 0.0 {
+                        let half = Flap { angle: flap.angle + 0.5 * h * flap.rate, rate: flap.rate };
+                        let loads = air.blade(psi, precone + half.angle, half.rate, left(b));
+                        let forcing = flapping.forcing(&loads, psi, precone + half.angle, (half, share));
+                        let (held, taken) = flapping.advance(*flap, forcing);
+                        *flap = held;
+                        add(&loads, psi, Some(half.angle));
+                        struck += stop(psi, share * taken);
+                    }
+                    at += 1.0;
                 }
             }
             Hub::Teetering => {
-                if let Some(flap) = self.flaps.first_mut() {
+                let shares = [cube(left(0)), cube(left(1))];
+                let whole = shares[0] + shares[1];
+                if let Some(flap) = self.flaps.first_mut().filter(|_| whole > 0.0) {
                     let half = Flap { angle: flap.angle + 0.5 * h * flap.rate, rate: flap.rate };
                     let mirror = Flap { angle: -half.angle, rate: -half.rate };
-                    let one = air.blade(mid, precone + half.angle, half.rate);
-                    let two = air.blade(mid + PI, precone + mirror.angle, mirror.rate);
-                    let g1 = flapping.forcing(&one, mid, precone + half.angle, half);
-                    let g2 = flapping.forcing(&two, mid + PI, precone + mirror.angle, mirror);
-                    *flap = flapping.advance(*flap, 0.5 * (g1 - g2));
-                    add(&one, mid, Some(half.angle));
-                    add(&two, mid + PI, Some(mirror.angle));
+                    let mut pull = 0.0;
+                    for (b, (psi, flap, way)) in [(mid, half, 1.0), (mid + PI, mirror, -1.0)].into_iter().enumerate() {
+                        let share = shares.get(b).copied().unwrap_or(0.0);
+                        if share <= 0.0 {
+                            continue;
+                        }
+                        let loads = air.blade(psi, precone + flap.angle, flap.rate, left(b));
+                        pull += way * share * flapping.forcing(&loads, psi, precone + flap.angle, (flap, share));
+                        add(&loads, psi, Some(flap.angle));
+                    }
+                    let (held, taken) = flapping.advance(*flap, pull / whole);
+                    *flap = held;
+                    struck += stop(mid, whole * taken);
                 }
             }
+        }
+        self.bump += struck.length();
+        sum.moment += struck;
+        if self.is_broken() {
+            sum.force += self.imbalance(rotor, flapping.spin, mid, spacing);
         }
         self.advance_inflow(rotor, motion, &sum, inflow.states[0], h);
         self.azimuth = kn_units::Radians::new(self.azimuth.value() + flapping.spin * h);

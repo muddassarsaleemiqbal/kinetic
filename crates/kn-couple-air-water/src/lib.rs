@@ -23,7 +23,7 @@ pub mod wash;
 pub use body::{AeroBody, Jet, Medium, Mounted};
 pub use cooling::CoolingPath;
 pub use hull::{HullBody, Swell};
-pub use rotor::{RotorMount, freewheel};
+pub use rotor::{Piece, RotorMount, Strike, freewheel};
 pub use split::Split;
 pub use wading::{EngineIntake, Lock};
 pub use wash::Wash;

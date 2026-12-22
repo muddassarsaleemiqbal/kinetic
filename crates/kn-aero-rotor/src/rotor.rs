@@ -19,6 +19,10 @@
 //!   part of the blades' moment does not reach the hub; a flap spring's `K (β − β_p) a` does.
 //! - **Tip loss:** inside `B R` the elements lift and drag; outside it they only drag (Leishman 2006 §3.3.3).
 //! - **The vortex ring's roughness:** deep in the ring the thrust and the hub's moments shake at 1–3 Hz ([`rough`]).
+//! - **The stops:** a blade that meets its stop is held there, and the momentum it had goes into the hub
+//!   ([`State::bump`]): mast bumping, on a teetering hub.
+//! - **Broken blades:** a blade may end short of the tip ([`State::cut`]). What is left lifts out to its end, flaps
+//!   with the inertia left to it, and no longer balances the blades across the hub ([`broken`]).
 //! - **Sub-intervals:** a step is cut into `⌈Ω h / 0.25⌉` pieces, each read at its midpoint: the azimuth, each flap
 //!   carried half a piece at its rate, and the inflow carried half a piece under the last piece's forcing. The blades'
 //!   loads there force the whole piece.
@@ -26,6 +30,7 @@
 #[cfg(test)]
 mod tests;
 
+mod broken;
 mod element;
 mod rough;
 mod step;
@@ -139,6 +144,12 @@ pub struct State {
     forcing: [f64; 3],
     /// The time stepped since the rotor was made, s: the vortex ring's roughness is read at it.
     clock: f64,
+    /// How much of each blade is left on the hub, over the radius; empty while every blade is whole.
+    #[serde(default)]
+    left: Vec<f64>,
+    /// The hardest moment the blades' stops put on the hub over the last step, N·m.
+    #[serde(default)]
+    bump: f64,
 }
 
 impl State {
@@ -157,7 +168,16 @@ impl State {
             scale: 1.0,
             forcing: [0.0; 3],
             clock: 0.0,
+            left: Vec::new(),
+            bump: 0.0,
         }
+    }
+
+    /// The moment the blades put on the hub over the last step by driving onto their stops, N·m: 0 while they flap
+    /// clear of them. It is in the wrench [`State::step`] returned.
+    #[must_use]
+    pub const fn bump(&self) -> f64 {
+        self.bump
     }
 
     /// The speed the inflow states are over, m/s.
