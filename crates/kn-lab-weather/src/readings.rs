@@ -4,6 +4,7 @@
 use kn_stress::machines::cold::Phase;
 use kn_stress::weather::{Item, Lanes, Stand, Storm, WeatherBench};
 use kn_units::{Kelvin, Meters, MetersPerSecond};
+use kn_weather::Deck;
 use kn_weather_lightning::{LightningStrikeEvent, TargetKind, thunder_delay};
 use kn_weather_surface::comfort::{frostbite, wind_chill};
 use kn_weather_synoptic::PrecipKind;
@@ -151,17 +152,25 @@ fn reached(storm: &Storm) -> Vec<String> {
     out
 }
 
+/// The clouds overhead, in words.
+fn clouded(decks: [Option<Deck>; 3]) -> String {
+    let names = ["low", "middle", "high"].into_iter().zip(decks).filter_map(|(name, deck)| deck.map(|_| name));
+    let all: Vec<&str> = names.collect();
+    if all.is_empty() { "clear overhead".to_owned() } else { format!("{} cloud overhead", all.join(" and ")) }
+}
+
 /// The sun and the light over the map's centre.
 fn sky(storm: &Storm) -> Vec<String> {
     let (east, north) = middle(storm);
-    let Some(light) = storm.weather().light(storm.now(), east, north, Meters::new(0.0)) else {
+    let Some(light) = storm.weather().sunlit(storm.now(), east, north, Meters::new(0.0)) else {
         return vec!["no light at the centre".to_owned()];
     };
     let height = 90.0 - light.sun.zenith.value().to_degrees();
     let mut out = vec![
         format!("sun {height:.1}° up, {:.0}° from north", light.sun.azimuth.value().to_degrees()),
         format!(
-            "sunlight {:.0} W/m² ({:.0} direct, {:.0} diffuse), the sky's longwave {:.0} W/m²",
+            "{}: sunlight {:.0} W/m² ({:.0} direct, {:.0} diffuse), the sky's longwave {:.0} W/m²",
+            clouded(storm.weather().overhead(east, north)),
             light.sunlight.global.value(),
             light.sunlight.direct.value(),
             light.sunlight.diffuse.value(),

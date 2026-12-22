@@ -31,7 +31,7 @@ use kn_weather_radiation::ground::{Base, Column, Layer, Skin, Surroundings};
 use kn_weather_radiation::sky::black_body;
 use kn_weather_surface::Road;
 
-use super::fittings::Fittings;
+use super::fittings::{Fittings, seen};
 use super::posts::Post;
 use super::scenario::whole;
 use crate::Hasher;
@@ -202,10 +202,10 @@ fn cab((absorbs, emits): (f64, f64), start: Kelvin) -> Cab {
     Cab::new(CabSpec { roof: [area, absorbs, emits], ..CabSpec::PICKUP }, start)
 }
 
-/// The day at `at` on the map under `weather` at `now`, over ground about as warm as its air.
-fn day(weather: &WeatherWorld, at: (Meters, Meters), now: Seconds) -> Option<Day> {
+/// The day at `at` on the map under `weather` over `dt` up to `now`, over ground about as warm as its air.
+fn day(weather: &WeatherWorld, at: (Meters, Meters), (now, dt): (Seconds, Seconds)) -> Option<Day> {
     let sample = weather.weather(at.0, at.1)?;
-    let light = weather.light(now, at.0, at.1, weather.height(at.0, at.1)?)?;
+    let light = seen(weather, now, dt, at, weather.height(at.0, at.1)?)?;
     let wind = MetersPerSecond::new(sample.wind.speed().value() * TWO_METRE);
     let vapour = weather.around(now, at.0, at.1)?.vapour;
     Some(Day::of(&light, (sample.temperature, DVec3::X * wind.value()), vapour, (sample.temperature, GROUND)))
@@ -273,7 +273,7 @@ impl Yard {
 
     /// The sun and the sky of `now` on the two cabs over `dt`.
     fn bake(&mut self, weather: &WeatherWorld, now: Seconds, dt: Seconds) {
-        if let Some(day) = day(weather, self.at, now) {
+        if let Some(day) = day(weather, self.at, (now, dt)) {
             self.cabs.iter_mut().for_each(|cab| cab.stand(&day, (DQuat::IDENTITY, DVec3::ZERO), dt));
         }
     }

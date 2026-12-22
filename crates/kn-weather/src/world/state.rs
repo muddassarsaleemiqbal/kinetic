@@ -44,6 +44,8 @@ pub struct WeatherWorld {
     pub(crate) road: Road,
     /// The downbursts blowing.
     pub(crate) bursts: Vec<Burst>,
+    /// How far the wind over the map's middle has blown since the weather began, m east and north ([`super::broken`]).
+    pub(crate) drifted: [f64; 2],
     /// What lightning can strike.
     pub(crate) targets: Vec<Target>,
     /// The storms' pace: their ground flashes come this many times as often (1 in play; a lab's or a bench's
@@ -89,6 +91,7 @@ impl WeatherWorld {
             targets: Vec::new(),
             pace: 1.0,
             bursts: Vec::new(),
+            drifted: [0.0; 2],
             strikes: Vec::new(),
         }
     }
@@ -119,6 +122,7 @@ impl WeatherWorld {
             self.tick = second;
             self.bursts.retain(|burst| burst.blows(second));
             self.row = 0;
+            self.drift(Seconds::new(1.0));
         }
         let size = self.grid.size();
         let share = size.div_ceil(usize::try_from(steps.max(1)).unwrap_or(1));

@@ -26027,3 +26027,14 @@ tread alone.
 - **Left:** the wedge in front of the tread. Bekker's compaction resistance alone gives the rolling resistance the tests hold tyres to (TY-06), and no measurement we have
   splits the two for a pneumatic tyre; a locked wheel ploughs up nothing either.
 
+## 803. Clouds have places: the sun comes and goes, and what flies into one ices up (`weather-synoptic.md` §2.2, §3.2, `weather-radiation.md` §2.3) (2026-12-22)
+
+A deck was a share of the sky and nothing more. Half cloud meant half the beam, all day, everywhere; and no cloud held any water a wing could meet, only falling rain did.
+
+- **Where they are** (`kn-weather` world/broken.rs): each deck is a sum of twelve cosines, near enough a normal variable at any place, and cloud stands where its rank is under the cover. So the grid's
+  cover is kept, over 400 km to 3 %, and the clumps are 2 to 6 km across in the low deck and wider above it. They drift with their deck's wind; how far they have gone is saved.
+- **The sun** (`WeatherWorld::sunlit`): the diffuse light and the mean stay the grid's (Kasten and Czeplak), and the beam goes through each deck's gap whole or through its cloud by its own depth, looked for where
+  the sun's line meets the deck. The weather lab's solar roof and the two shut cabs stand in it while time runs, and under the mean in a skip. Ground, roads and rust keep the mean: a cloud's minutes are nothing to them.
+- **Water aloft** (`kn_atmo::CloudDeck`, `under_decks`): the low and the middle deck's path over their depth, 0.17 g/m³ in a low deck 1.2 km thick, liquid by `(T + 40) / 40` down to −40 °C, in 20 µm drops. W5's helicopters fly in it.
+- **Left:** a deck is one depth from its base to its top, with no towers; drops do not grow toward the top; nothing draws the clouds where they are yet (the look plan's clouds are to use `overhead`).
+

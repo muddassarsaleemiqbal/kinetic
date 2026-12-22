@@ -10,6 +10,7 @@ fn air(weather: &AirWeather) -> Air<'static> {
         wind10: DVec3::ZERO,
         roughness: Meters::new(0.03),
         high_sigma: MetersPerSecond::new(0.0),
+        decks: Default::default(),
         cloud: Cloud::default(),
         shelters: &[],
         gusts: &[],
@@ -55,4 +56,47 @@ fn the_wind_turns_and_rain_carries_water() {
     assert!((drop - 1.2551e-3).abs() < 1.2551e-3 * 1e-3, "{drop} m");
     let snow = air_weather(&sample(-2.0, PrecipKind::DrySnow, 5.0), Meters::new(100.0));
     assert_eq!(snow.cloud, Cloud::default());
+}
+
+/// Low cloud somewhere on the map over 300 m of land, on a day of −3 °C there: flown into, 1.9 km up at −15 °C, it holds supercooled water, its path of 0.2 kg/m² over
+/// the deck's depth and `(T + 40) / 40` of that still liquid; under it there is none.
+#[test]
+fn a_winter_cloud_ices_what_flies_into_it() {
+    use kn_weather::Globe;
+    use kn_weather_synoptic::{Ground, Settings};
+    let land = Ground { height: Meters::new(300.0), coast: Meters::new(60_000.0) };
+    let mut weather =
+        WeatherWorld::new(Settings::default(), Globe::default(), 32, Meters::new(4_000.0), vec![land; 1_024]);
+    let mut found = None;
+    for hours in 0..48 {
+        weather.skip(Seconds::new(3_600.0 * f64::from(hours)), 1);
+        for step in 1..30 {
+            let at = (Meters::new(4_000.0 * f64::from(step)), Meters::new(60_000.0));
+            if let [Some(low), ..] = weather.overhead(at.0, at.1) {
+                found = Some((at, low));
+            }
+        }
+        if found.is_some() {
+            break;
+        }
+    }
+    let (at, low) = found.unwrap();
+    let mut day = weather.weather(at.0, at.1).unwrap();
+    (day.temperature, day.kind) = (kn_units::Kelvin::new(270.15).unwrap(), PrecipKind::None);
+    let laid = under_decks(air_weather(&day, land.height), &weather, at, land.height);
+    let over = |up: f64| {
+        let query = AtmoQuery {
+            pos: DVec3::Y * (land.height.value() + up),
+            terrain_y: land.height,
+            orography: kn_atmo::wind::Orography::FLAT,
+            char_span: Meters::ZERO,
+            exclude_emitter: None,
+        };
+        sample_atmo(&air(&laid), &query, Seconds::new(0.0))
+    };
+    let (inside, under) = (over(1_900.0), over(low.base.value() - 20.0));
+    let liquid = (inside.temperature.value() - 233.15) / 40.0;
+    let hand = 0.2 / (2_000.0 - low.base.value()) * liquid;
+    assert!((inside.water.value() / hand - 1.0).abs() < 1e-9 && hand > 5e-5, "{inside:?} {hand}");
+    assert_eq!((under.water.value(), inside.droplet.value()), (0.0, 20e-6));
 }

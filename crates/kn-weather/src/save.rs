@@ -34,6 +34,8 @@ pub struct Saved {
     pub row: usize,
     /// The downbursts blowing.
     pub bursts: Vec<Burst>,
+    /// How far the clouds have drifted, m east and north.
+    pub drifted: [f64; 2],
     /// The grid's cells as they stand, row by row from the south-west.
     pub cells: Vec<kn_weather_synoptic::Sample>,
 }
@@ -52,6 +54,7 @@ impl WeatherWorld {
             covered: self.covered,
             row: self.row,
             bursts: self.bursts.clone(),
+            drifted: self.drifted,
             cells: self.grid.cells().to_vec(),
         }
     }
@@ -66,7 +69,7 @@ impl WeatherWorld {
             world.covers = saved.covers;
             world.covered = saved.covered;
         }
-        world.bursts = saved.bursts;
+        (world.bursts, world.drifted) = (saved.bursts, saved.drifted);
         if world.grid.set_cells(saved.cells) {
             world.row = saved.row.min(world.grid.size());
         }

@@ -43,7 +43,7 @@ pub fn sky_clock(calendar: &Calendar, time: Seconds) -> Seconds {
 }
 
 /// The cloud decks in `weather`, each holding its deck's water path in the share it covers.
-fn decks(weather: &Sample) -> [CloudLayer; 3] {
+pub(super) fn decks(weather: &Sample) -> [CloudLayer; 3] {
     let layer = |k: usize| CloudLayer {
         cover: weather.cloud.get(k).copied().unwrap_or(0.0),
         water: KilogramsPerSquareMeter::new(DECK_WATER.get(k).copied().unwrap_or(0.0)),

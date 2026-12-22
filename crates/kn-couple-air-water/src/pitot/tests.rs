@@ -15,6 +15,7 @@ fn at(height: f64, cloudy: bool) -> AtmoSample {
         wind10: DVec3::ZERO,
         roughness: Meters::new(0.03),
         high_sigma: MetersPerSecond::new(0.0),
+        decks: Default::default(),
         cloud: Cloud { water, droplet: Meters::new(20e-6) },
         shelters: &[],
         gusts: &[],

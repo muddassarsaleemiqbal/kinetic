@@ -266,19 +266,17 @@ impl GroundTyre {
         };
         let resist = resist + self.cover(ground, (ahead, right), (found.water_depth, v.dot(forward)));
         self.stood = onto.is_some().then_some(depth);
-        let over = trodden(&points);
-        self.found = Some(Found { sample: found, query, plane, datum, over, cap, ledge: ledge.is_some() });
+        let (over, ledge) = (trodden(&points), ledge.is_some());
+        self.found = Some(Found { sample: found, query, plane, datum, over, cap, ledge });
         // The compaction resists along the ground.
         let along = (forward - normal * normal.dot(forward)).normalize_or(forward);
         let side = [RowSide::Body { body: wheel, force: along, point: centre, moment: DVec3::ZERO }];
         let touching = self.tyre.prepare_held(world, &plane, cap);
-        let resist = if self.tyre.state.touching { resist } else { 0.0 };
         self.muddied(world, on_soil.then_some((ground, centre)), w.dot(axle));
-        let sunk = if onto.is_some() { depth } else { 0.0 };
         touching
-            && self.walled(world, &found, right, sunk)
+            && self.walled(world, &found, right, if onto.is_some() { depth } else { 0.0 })
             && world.set_external_row_sides(self.resist, &side)
-            && world.set_external_row(self.resist, hold(resist))
+            && world.set_external_row(self.resist, hold(if self.tyre.state.touching { resist } else { 0.0 }))
     }
 
     /// The plane it rides on where it is on a ledge of `ground`, by a point and its normal, and the row of any wall it is

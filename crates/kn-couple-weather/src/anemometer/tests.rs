@@ -8,6 +8,7 @@ fn storm(wind: f64) -> Air<'static> {
         wind10: DVec3::new(0.6 * wind, 0.0, -0.8 * wind),
         roughness: Meters::new(0.03),
         high_sigma: MetersPerSecond::new(0.0),
+        decks: Default::default(),
         cloud: Cloud::default(),
         shelters: &[],
         gusts: &[],

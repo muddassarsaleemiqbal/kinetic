@@ -28,6 +28,16 @@ pub struct Cloud {
     pub droplet: Meters,
 }
 
+/// A deck of cloud over a region (§2.2): its water between two heights.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CloudDeck {
+    /// The heights of its base and its top above the sea.
+    pub span: [Meters; 2],
+    /// Its water, liquid and ice; the liquid's share of it falls from all at 0 °C to none at −40 °C, where drops freeze of themselves
+    /// (14 CFR Part 25, Appendix C's range).
+    pub cloud: Cloud,
+}
+
 /// A region's air: the weather and everything moving in it, read by every query.
 #[derive(Clone, Copy, Debug)]
 pub struct Air<'a> {
@@ -41,8 +51,10 @@ pub struct Air<'a> {
     pub roughness: Meters,
     /// The weather's turbulence intensity aloft.
     pub high_sigma: MetersPerSecond,
-    /// The cloud's water where the query stands.
+    /// The water of what falls through the air.
     pub cloud: Cloud,
+    /// The decks of cloud over the region.
+    pub decks: [CloudDeck; 2],
     /// Walls and buildings that shelter the wind.
     pub shelters: &'a [ShelterBox],
     /// Discrete gusts in flight.
@@ -106,7 +118,8 @@ pub fn sample_atmo(air: &Air<'_>, query: &AtmoQuery, now: Seconds) -> AtmoSample
     let rh = kn_math::det::clamp(air.humidity, 0.0, 1.0);
     let moist = moist_air(isa.temperature, isa.pressure, rh);
     let t = isa.temperature.value();
-    let icing = (ICING.0..=ICING.1).contains(&t) && air.cloud.water.value() > 0.0;
+    let cloud = within(air, query.pos.y, t);
+    let icing = (ICING.0..=ICING.1).contains(&t) && cloud.water.value() > 0.0;
     let (wind_vel, wind_ang_rate) = wind(air, query, now);
     AtmoSample {
         temperature: isa.temperature,
@@ -116,11 +129,21 @@ pub fn sample_atmo(air: &Air<'_>, query: &AtmoQuery, now: Seconds) -> AtmoSample
         dynamic_viscosity: dynamic_viscosity(isa.temperature),
         relative_humidity: rh,
         dew_point: moist.dew_point,
-        water: if icing { air.cloud.water } else { KilogramsPerCubicMeter::ZERO },
-        droplet: if icing { air.cloud.droplet } else { Meters::ZERO },
+        water: if icing { cloud.water } else { KilogramsPerCubicMeter::ZERO },
+        droplet: if icing { cloud.droplet } else { Meters::ZERO },
         wind_vel,
         wind_ang_rate,
     }
+}
+
+/// The water in the air at height `y` and `t` kelvin: the wettest of what falls and the decks it stands in.
+fn within(air: &Air<'_>, y: f64, t: f64) -> Cloud {
+    let liquid = kn_math::det::clamp((t - ICING.0) / (ICING.1 - ICING.0), 0.0, 1.0);
+    let stands = |d: &&CloudDeck| (d.span[0].value()..d.span[1].value()).contains(&y);
+    air.decks.iter().filter(stands).fold(air.cloud, |most, deck| {
+        let water = KilogramsPerCubicMeter::new(deck.cloud.water.value() * liquid);
+        if water.value() > most.water.value() { Cloud { water, droplet: deck.cloud.droplet } } else { most }
+    })
 }
 
 /// The wind at the query and the turbulence's rotation rate.

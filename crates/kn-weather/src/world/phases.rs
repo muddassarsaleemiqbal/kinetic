@@ -91,6 +91,7 @@ impl WeatherWorld {
             self.grid.evaluate(&self.driver, end, threads);
             if next > at {
                 self.ground_pass(end, &Pass { rows, dt: Seconds::new(next - at), strike: false });
+                self.drift(Seconds::new(next - at));
             }
             at = next;
             if at >= time.value() {

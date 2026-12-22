@@ -17,5 +17,5 @@ pub mod wind;
 
 pub use isa::{Isa, SurfaceWeather, density_altitude, geopotential, standard};
 pub use moist::{MoistAir, dew_point, moist_air, saturation_pressure};
-pub use sample::{Air, AtmoQuery, AtmoSample, Cloud, sample_atmo};
+pub use sample::{Air, AtmoQuery, AtmoSample, Cloud, CloudDeck, sample_atmo};
 pub use transport::{dynamic_viscosity, speed_of_sound};

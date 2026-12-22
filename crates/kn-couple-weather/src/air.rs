@@ -7,11 +7,15 @@
 //! (Best 1950, *Q. J. R. Meteorol. Soc.* 76; Marshall & Palmer 1948, *J. Meteorol.* 5). `kn-atmo` lets it ice only
 //! between −40 and 0 °C, so it is handed on whatever the temperature.
 
-use kn_atmo::{Air, Cloud, SurfaceWeather, geopotential};
+use kn_atmo::{Air, Cloud, CloudDeck, SurfaceWeather, geopotential};
 use kn_math::DVec3;
 use kn_math::det;
 use kn_units::{DeltaKelvin, KilogramsPerCubicMeter, Meters, Pascals};
+use kn_weather::{Deck, WeatherWorld};
 use kn_weather_synoptic::{PrecipKind, Sample};
+
+/// A layer cloud's median droplet.
+const DROPLET: Meters = Meters::new(20e-6);
 
 /// The standard atmosphere's sea-level temperature and pressure (ISO 2533).
 const T0: f64 = 288.15;
@@ -35,6 +39,8 @@ pub struct AirWeather {
     pub wind10: DVec3,
     /// The liquid water the air carries, and its drops' size.
     pub cloud: Cloud,
+    /// The decks of cloud over it ([`under_decks`]); none from a sample alone.
+    pub decks: [CloudDeck; 2],
 }
 
 impl AirWeather {
@@ -44,6 +50,7 @@ impl AirWeather {
         air.humidity = self.humidity;
         air.wind10 = self.wind10;
         air.cloud = self.cloud;
+        air.decks = self.decks;
     }
 }
 
@@ -61,7 +68,31 @@ pub fn air_weather(sample: &Sample, ground: Meters) -> AirWeather {
         humidity: det::clamp(sample.humidity, 0.0, 1.0),
         wind10: DVec3::new(sample.wind.east.value(), 0.0, -sample.wind.north.value()),
         cloud: rain_water(sample),
+        decks: [CloudDeck::default(); 2],
     }
+}
+
+/// `air` over ground at `ground` above the sea, with the low and the middle deck's clouds that stand over (`east`, `north`) on the
+/// map now ([`WeatherWorld::overhead`]): their water path over their depth, in the 20 µm droplets of layer cloud (14 CFR Part 25, Appendix C, whose
+/// icing clouds run from 15 to 40). What flies into one freezing ices up.
+#[must_use]
+pub fn under_decks(
+    air: AirWeather,
+    weather: &WeatherWorld,
+    (east, north): (Meters, Meters),
+    ground: Meters,
+) -> AirWeather {
+    let [low, middle, _] = weather.overhead(east, north);
+    let deck = |deck: Option<Deck>| {
+        deck.map_or_else(CloudDeck::default, |d| CloudDeck {
+            span: [d.base + ground, d.top + ground],
+            cloud: Cloud {
+                water: KilogramsPerCubicMeter::new(d.path / (d.top - d.base).value().max(1.0)),
+                droplet: DROPLET,
+            },
+        })
+    };
+    AirWeather { decks: [deck(low), deck(middle)], ..air }
 }
 
 /// The liquid water of rain or drizzle falling at the sample's rate, by Best and Marshall–Palmer.

@@ -3,7 +3,7 @@
 use kn_math::DVec3;
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Seconds};
 
-use super::{Air, AtmoQuery, Cloud, curl, sample_atmo};
+use super::{Air, AtmoQuery, Cloud, CloudDeck, curl, sample_atmo};
 use crate::SurfaceWeather;
 use crate::turbulence::{Drifting, FrozenField, scales, turbulence};
 use crate::wake::{DownwashEmitter, VortexSegment};
@@ -16,6 +16,7 @@ fn still() -> Air<'static> {
         wind10: DVec3::ZERO,
         roughness: Meters::new(0.03),
         high_sigma: MetersPerSecond::new(1.5),
+        decks: Default::default(),
         cloud: Cloud::default(),
         shelters: &[],
         gusts: &[],
@@ -127,4 +128,22 @@ fn rotation_rate_of_a_solid_body_spin() {
     let rate = curl(|r| omega.cross(r), DVec3::new(3.0, -1.0, 7.0), 2.0);
     let got = DVec3::new(rate[0].value(), rate[1].value(), rate[2].value());
     assert!((got - omega).length() < 1e-15, "{got:?}");
+}
+
+/// A deck of 0.2 g/m³ from 1 km to 2 km, on a day whose air falls below freezing under it: in it at 1.5 km water ices, a little less of it than its whole as some is
+/// ice already, `(T + 40) / 40`; under it and over it there is none.
+#[test]
+fn a_deck_ices_what_is_in_it() {
+    let water = KilogramsPerCubicMeter::new(2e-4);
+    let deck = CloudDeck {
+        span: [Meters::new(1_000.0), Meters::new(2_000.0)],
+        cloud: Cloud { water, droplet: Meters::new(20e-6) },
+    };
+    let mut air = Air { decks: [deck, CloudDeck::default()], ..still() };
+    air.weather.temperature_offset = kn_units::DeltaKelvin::new(-10.0);
+    let at = |y: f64| sample_atmo(&air, &at(DVec3::Y * y), Seconds::new(0.0));
+    let inside = at(1_500.0);
+    let liquid = (inside.temperature.value() - 233.15) / 40.0;
+    assert!((inside.water.value() - 2e-4 * liquid).abs() < 1e-12 && liquid > 0.8 && liquid < 1.0, "{liquid}");
+    assert_eq!((at(900.0).water.value(), at(2_100.0).water.value()), (0.0, 0.0));
 }

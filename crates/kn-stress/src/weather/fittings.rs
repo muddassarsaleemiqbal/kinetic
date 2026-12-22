@@ -9,7 +9,7 @@ use kn_net::dc::{Panel, PanelSpec};
 use kn_units::{
     CubicMetersPerSecond, Kelvin, Meters, MetersPerSecond, NewtonMeters, Radians, Seconds, Watts, WattsPerSquareMeter,
 };
-use kn_weather::WeatherWorld;
+use kn_weather::{Light, WeatherWorld};
 use kn_weather_synoptic::Sample;
 
 use super::shed::{Shed, load};
@@ -121,6 +121,24 @@ impl Car {
     }
 }
 
+/// The longest stretch the sun is taken to shine or not as it does at its end, s: a cloud takes minutes to pass.
+const COMES_AND_GOES: f64 = 60.0;
+
+/// The light at `at` and `height` over a `dt` up to `now`: as the clouds let the sun through at that moment, or for a longer stretch of a skip its mean.
+pub(super) fn seen(
+    weather: &WeatherWorld,
+    now: Seconds,
+    dt: Seconds,
+    at: (Meters, Meters),
+    height: Meters,
+) -> Option<Light> {
+    if dt.value() > COMES_AND_GOES {
+        weather.light(now, at.0, at.1, height)
+    } else {
+        weather.sunlit(now, at.0, at.1, height)
+    }
+}
+
 impl Fittings {
     /// The fittings in air at `air`.
     pub(super) fn new(air: Kelvin) -> Self {
@@ -147,7 +165,7 @@ impl Fittings {
             car.stand(&Meets { around, falls: (sample.kind, sample.rate), speed }, &sample, cab, dt);
         }
         let snowy = weather.cover(at.0, at.1).is_some_and(|c| c.snow.water.value() > 0.0);
-        let light = weather.light(now, at.0, at.1, Meters::new(0.0));
+        let light = seen(weather, now, dt, at, Meters::new(0.0));
         self.light = light.map_or(WattsPerSquareMeter::new(0.0), |l| self.shed.roof.falls(&l, snowy));
         self.shed.roof.stand(&sample, self.light, dt);
         let through = WattsPerSquareMeter::new(self.light.value() * self.shed.roof.passes());

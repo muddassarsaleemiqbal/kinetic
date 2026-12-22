@@ -59,7 +59,7 @@ pub mod wiper;
 #[cfg(test)]
 mod testing;
 
-pub use air::{AirWeather, air_weather};
+pub use air::{AirWeather, air_weather, under_decks};
 pub use anemometer::cup_wind;
 pub use boards::Board;
 pub use cab::cooler::{Cooler, Cooling};
