@@ -25,7 +25,7 @@ const SUBLIMATION: f64 = 2.834e6;
 const FUSION: f64 = 3.34e5;
 
 /// The water on a surface, per area.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Wetness {
     /// Liquid water: dew, melt or rain.
     pub water: KilogramsPerSquareMeter,

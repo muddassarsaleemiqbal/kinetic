@@ -6,7 +6,7 @@
 //! The skin's balance (Oke 1987, ch. 2; Incropera & DeWitt 2011, §1.3) is sunlight absorbed, the sky's longwave
 //! absorbed, its own emission (εσT⁴, linearised at the step's start as 4εσT³), convection to the air, and the latent
 //! heat of dew or frost forming or drying ([`super::wet`]). The base is either deep ground held at the subsoil's
-//! temperature, or open to the air, as under a bridge, where it trades heat with the air and the ground below.
+//! temperature, shut to heat, as behind a lined panel, or open to the air, as under a bridge, where it trades heat with the air and the ground below.
 
 use kn_units::{
     JoulesPerCubicMeterKelvin, Kelvin, Meters, MetersPerSecond, Pascals, Seconds, WattsPerMeterKelvin,
@@ -30,10 +30,12 @@ pub struct Layer {
 }
 
 /// What lies under the column.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Base {
     /// Deep ground: the bottom face is held at this temperature, the season's subsoil.
     Deep(Kelvin),
+    /// Nothing: no heat passes the bottom face, as behind a vehicle's lined roof panel.
+    Shut,
     /// Open air, as under a bridge: the underside convects to the air and trades longwave with the ground below, taken
     /// at the air's temperature, with this emissivity.
     Open {
@@ -43,7 +45,7 @@ pub enum Base {
 }
 
 /// The top face's optical properties.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Skin {
     /// The share of sunlight it reflects.
     pub albedo: f64,
@@ -75,7 +77,7 @@ pub fn convection(wind: MetersPerSecond) -> WattsPerSquareMeterKelvin {
     WattsPerSquareMeterKelvin::new(2.8 + 3.0 * wind.value().max(0.0))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Cell {
     thickness: f64,
     conductivity: f64,
@@ -97,13 +99,14 @@ fn between(upper: &Cell, lower: &Cell) -> f64 {
 }
 
 /// A column of ground, road or deck under the weather, with the water on top of it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Column {
     cells: Vec<Cell>,
     skin: Skin,
     base: Base,
     /// The dew, ice and frost on the top face.
     pub wet: Wetness,
+    #[serde(skip)]
     sweep: Vec<(f64, f64)>,
 }
 
@@ -194,6 +197,7 @@ impl Column {
                 let g = 2.0 * bottom.conductivity / bottom.thickness.max(f64::MIN_POSITIVE);
                 (g, g * deep.value())
             }
+            Base::Shut => (0.0, 0.0),
             Base::Open { emissivity } => {
                 let (t, air) = (bottom.temperature, around.air.value());
                 let emitted = emissivity * STEFAN_BOLTZMANN * t * t * t * t;

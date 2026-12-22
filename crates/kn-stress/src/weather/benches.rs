@@ -22,7 +22,7 @@ pub enum WeatherBench {
     /// 1: the island's weather, its lows and highs moving, skipped ahead by the hour, the day or the month.
     Map,
     /// 2: the sun and the sky over the map's centre: the sun's height, the light reaching the ground, the sky's
-    /// longwave.
+    /// longwave; and the yard: parked pickups' roofs, a road and a bridge.
     Sky,
     /// 3: T2's mud site under the weather at the map's centre, its puddles fed and its patches laid each second.
     Ground,
@@ -67,7 +67,7 @@ impl WeatherBench {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Map => "map and time skip",
-            Self::Sky => "sun and sky",
+            Self::Sky => "sun, sky and yard",
             Self::Ground => "mud under the weather",
             Self::Wind => "boom tip and mast",
             Self::Lightning => "town under lightning",
@@ -102,7 +102,8 @@ impl WeatherBench {
                 Gauge { at: middle, height: Meters::new(MAST) },
             ]),
             Self::Lightning => storm.with_town(town(1, middle)).with_gauges(cranes(1, middle, town_width(1))),
-            Self::Map | Self::Sky | Self::Monster(..) => storm,
+            Self::Sky => storm.with_yard(middle),
+            Self::Map | Self::Monster(..) => storm,
         }
     }
 }

@@ -3,14 +3,14 @@
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
-use kn_stress::weather::WeatherKind;
+use kn_stress::weather::{WeatherBench, WeatherKind};
 
 use crate::map::MapLook;
 use crate::readings;
 use crate::sim::Lab;
 
 /// Lines the panel holds.
-const LINES: usize = 18;
+const LINES: usize = 22;
 const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
 const RED: Color = Color::srgb(1.0, 0.4, 0.35);
 const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
@@ -64,6 +64,17 @@ fn title(lab: &Lab) -> String {
     match lab.monster() {
         Some((kind, k)) => format!("bench {n}, {} ×{k}", kind.name()),
         None => format!("bench {n}, {}, under {}", lab.bench.name(), lab.scenario.name()),
+    }
+}
+
+/// The keys only `bench` has.
+const fn own_keys(bench: WeatherBench) -> &'static str {
+    match bench {
+        WeatherBench::Map | WeatherBench::Sky => "C weather  ",
+        WeatherBench::Ground => "C weather  B brake  N treads  ",
+        WeatherBench::Wind => "C weather  K crank  ",
+        WeatherBench::Lightning => "C weather  L strike  G arresters  M masts  ",
+        WeatherBench::Monster(..) => "Tab W1-W5  [ ] scale  L strike  H hashes  ",
     }
 }
 
@@ -126,6 +137,7 @@ pub(crate) fn refresh(
     let weather = avg_worst(frames.iter().map(|f| f.split.weather));
     let side = |pick: fn(&crate::sim::Frame) -> f64| avg_worst(frames.iter().map(pick))[0];
     let (physics, terrain, grid) = (side(|f| f.split.physics), side(|f| f.split.terrain), side(|f| f.split.grid));
+    let offshore = side(|f| f.split.offshore);
     let mut out: Vec<(String, Color)> = vec![
         (format!("{}\n", title(&lab)), PLAIN),
         (format!("{}, coloured by {}\n", readings::clock(&lab.storm), look.overlay.name()), PLAIN),
@@ -141,7 +153,7 @@ pub(crate) fn refresh(
         out.push((format!("frame {:.2} ms, worst {:.2} ({} frames)\n", total[0], total[1], frames.len()), PLAIN));
         out.push((
             format!(
-                "by side: weather {:.3}, site physics {physics:.2}, terrain {terrain:.2}, town grid {grid:.2} ms\n",
+                "by side: weather {:.3}, site physics {physics:.2}, terrain {terrain:.2}, networks {grid:.2}, offshore {offshore:.2} ms\n",
                 weather[0]
             ),
             PLAIN,
@@ -153,14 +165,10 @@ pub(crate) fn refresh(
         out.push((format!("skipped {:.0} h in {took:.1} s\n", by / 3_600.0), PLAIN));
     }
     out.push((format!("{}\n", readings::centre(&lab.storm)), PLAIN));
-    for line in readings::bench(&lab.storm, lab.bench, lab.last.as_ref()) {
+    for line in readings::bench(&lab) {
         out.push((format!("{line}\n"), PLAIN));
     }
-    out.push((
-        "1-6 bench  C weather  Tab W1-W5  [ ] scale  T skip  Space hold  L strike  H hashes  V colours  R rebuild  F3"
-            .to_owned(),
-        PLAIN,
-    ));
+    out.push((format!("1-6 bench  {}T skip  Space hold  V colours  R rebuild  F3", own_keys(lab.bench)), PLAIN));
     for (line, mut span, mut colour) in &mut lines {
         let (text, c) = out.get(line.0).cloned().unwrap_or_default();
         span.0 = kn_shell::text::ascii(&text);

@@ -140,7 +140,7 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
             let tone = if r.over { Tone::Bad } else { Tone::Plain };
             (format!("{:.1} m off its circle; {k}", r.off), tone)
         }
-        Test::Brake { .. } => {
+        Test::Brake { .. } | Test::Stop(_) => {
             let tone = if r.over { Tone::Good } else { Tone::Plain };
             (format!("{:.1} m in {:.1} s, {:.2} m off its line", r.distance, r.time, r.off.abs()), tone)
         }
@@ -172,6 +172,7 @@ fn title(test: Test) -> String {
             if worn { "1.6 mm" } else { "new" },
             if abs { "ABS" } else { "wheels locked" }
         ),
+        Test::Stop(stop) => format!("stop from {:.0} km/h", stop.from.value() * 3.6),
         Test::Park => "braked on a 20° slope".to_owned(),
         Test::Free => "yours to drive".to_owned(),
     }

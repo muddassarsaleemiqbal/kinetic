@@ -1,0 +1,187 @@
+//! The weather lab's mast yard (`weather.md` §8.2, bench 5; WTH-15a): two earthed 40 m masts, each 25 m from a shed
+//! 10 m tall, one on a rod in dry soil and one on a rod in wet, with a mobile crane's 45 m boom standing between them
+//! under neither. A round brings one stroke down straight over each shed, over the crane and over open ground, all of
+//! one current; the rolling sphere (`kn_weather_lightning::attach`) says what each goes to, and the rod what it does
+//! to the mast it goes down.
+
+use kn_units::{Amps, Henries, Meters, Ohms, Volts};
+use kn_weather_lightning::{Attachment, Earth, GroundRise, Rod, Stroke, Target, TargetKind, attach, ground_rise};
+
+use super::town::BOOM;
+
+/// A mast's height and its shed's, and how far the shed stands from it, m (WTH-15a).
+pub const MAST: f64 = 40.0;
+pub const SHED: f64 = 10.0;
+pub const BESIDE: f64 = 25.0;
+/// Where the dry mast, the crane and the wet mast stand along the yard, m, and the open ground a stroke is let fall on:
+/// so far off that even a 100 kA stroke reaches the ground before a mast.
+const DRY: f64 = 0.0;
+const CRANE: f64 = 150.0;
+const WET: f64 = 300.0;
+const OPEN: f64 = 430.0;
+/// The rounds' currents, A (WTH-15a).
+const PEAKS: [f64; 3] = [10.0e3, 31.0e3, 100.0e3];
+/// Each mast's rod: 3 m of 16 mm.
+const ROD: Rod = Rod { length: Meters::new(3.0), diameter: Meters::new(0.016) };
+/// Its down conductor's inductance, about a microhenry a metre (an estimate for one round wire).
+const DOWN: Henries = Henries::new(1.0e-6 * MAST);
+/// What an 11 kV service beside the mast stands (IEC 60071-1, table 2: 95 kV).
+const SERVICE: Volts = Volts::new(95.0e3);
+
+/// What stands in the yard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Thing {
+    /// The mast on dry soil, or on wet.
+    Mast(Earth),
+    /// The shed beside it.
+    Shed(Earth),
+    /// The crane.
+    Crane,
+    /// Open ground.
+    Open,
+}
+
+impl Thing {
+    /// Everything a stroke can go to, in the order the targets have.
+    pub const TALL: [Self; 5] =
+        [Self::Mast(Earth::Dry), Self::Shed(Earth::Dry), Self::Crane, Self::Mast(Earth::Wet), Self::Shed(Earth::Wet)];
+
+    /// What a round's strokes come down over.
+    const UNDER: [Self; 4] = [Self::Shed(Earth::Dry), Self::Crane, Self::Shed(Earth::Wet), Self::Open];
+
+    /// How far along the yard it stands and how tall it is, m.
+    #[must_use]
+    pub const fn stands(self) -> (f64, f64) {
+        match self {
+            Self::Mast(Earth::Dry) => (DRY, MAST),
+            Self::Mast(_) => (WET, MAST),
+            Self::Shed(Earth::Dry) => (DRY + BESIDE, SHED),
+            Self::Shed(_) => (WET + BESIDE, SHED),
+            Self::Crane => (CRANE, BOOM),
+            Self::Open => (OPEN, 0.0),
+        }
+    }
+
+    /// Its name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Mast(Earth::Dry) => "the mast on dry soil",
+            Self::Mast(_) => "the mast on wet soil",
+            Self::Shed(Earth::Dry) => "the dry mast's shed",
+            Self::Shed(_) => "the wet mast's shed",
+            Self::Crane => "the crane",
+            Self::Open => "open ground",
+        }
+    }
+}
+
+/// What one stroke of a round did.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Struck {
+    /// What it came down over.
+    pub over: Thing,
+    /// What it went to.
+    pub went: Thing,
+    /// On a mast, its rod's resistance under the stroke and how far the mast rose.
+    pub rise: Option<(Ohms, GroundRise)>,
+}
+
+/// The yard and its last round.
+#[derive(Clone, Debug, Default)]
+pub struct MastYard {
+    rounds: usize,
+    struck: Vec<Struck>,
+}
+
+impl MastYard {
+    /// The stroke the last round had, or the first round will.
+    #[must_use]
+    pub fn stroke(&self) -> Stroke {
+        let n = self.rounds.saturating_sub(1) % PEAKS.len();
+        Stroke { peak: Amps::new(PEAKS.get(n).copied().unwrap_or(0.0)), positive: false }
+    }
+
+    /// The yard's things as the rolling sphere sees them, the ground at nought.
+    fn targets() -> Vec<Target> {
+        let of = |(id, thing): (u32, Thing)| {
+            let (east, top) = thing.stands();
+            let kind = match thing {
+                Thing::Crane => TargetKind::Machine,
+                Thing::Mast(_) => TargetKind::Mast,
+                Thing::Shed(_) | Thing::Open => TargetKind::Building,
+            };
+            Target { id, kind, east: Meters::new(east), north: Meters::new(0.0), top: Meters::new(top) }
+        };
+        (0u32..).zip(Thing::TALL).map(of).collect()
+    }
+
+    /// The next round: a stroke of the next current over each shed, the crane and the open ground.
+    pub fn round(&mut self) -> &[Struck] {
+        self.rounds = self.rounds.wrapping_add(1);
+        let (stroke, targets) = (self.stroke(), Self::targets());
+        let one = |over: Thing| {
+            let (east, _) = over.stands();
+            let zero = Meters::new(0.0);
+            let went = match attach(stroke.striking_distance(), Meters::new(east), zero, zero, &targets) {
+                Attachment::Target(n) => Thing::TALL.get(n).copied().unwrap_or(Thing::Open),
+                Attachment::Ground => Thing::Open,
+            };
+            let rise = if let Thing::Mast(earth) = went {
+                let rod = ROD.struck(earth, stroke.peak);
+                Some((rod, ground_rise(&stroke, rod, DOWN, SERVICE)))
+            } else {
+                None
+            };
+            Struck { over, went, rise }
+        };
+        self.struck = Thing::UNDER.map(one).to_vec();
+        &self.struck
+    }
+
+    /// How many rounds it has had.
+    #[must_use]
+    pub const fn rounds(&self) -> usize {
+        self.rounds
+    }
+
+    /// The last round's strokes; none before the first.
+    #[must_use]
+    pub fn struck(&self) -> &[Struck] {
+        &self.struck
+    }
+
+    /// How far from a mast's foot the ground lies in its shelter from the stroke's sphere, √(2 r H − H²), or r under a
+    /// mast taller than r (IEC 62305-3).
+    #[must_use]
+    pub fn shelter(&self) -> Meters {
+        let r = self.stroke().striking_distance().value();
+        let h = MAST.min(r);
+        Meters::new(kn_math::det::sqrt(2.0 * r * h - h * h))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WTH-15a's geometry with the earths beside it: at 10, 31 and 100 kA each mast takes the stroke over its shed and
+    /// the crane its own. By hand 31 kA over 3 m of rod in dry soil has 44.91 Ω (`Rod`'s test) and lifts the foot
+    /// 1.392 MV; in wet soil 3.3493 Ω / √(1 + 31,000 / 56,750) = 2.694 Ω and 83.5 kV, and the conductor's
+    /// 40 µH × 11.96 kA/µs = 478 kV rides on both.
+    #[test]
+    fn a_mast_shields_its_shed_and_its_earth_says_how_far_it_rises() {
+        let mut yard = MastYard::default();
+        for _ in PEAKS {
+            let went: Vec<Thing> = yard.round().iter().map(|s| s.went).collect();
+            let [dry, wet] = [Earth::Dry, Earth::Wet].map(Thing::Mast);
+            assert_eq!(went, [dry, Thing::Crane, wet, Thing::Open], "{:?}", yard.stroke());
+        }
+        yard.round();
+        yard.round();
+        let foot = |n: usize| yard.struck()[n].rise.unwrap().1;
+        assert!((foot(0).foot.value() / 1.392e6 - 1.0).abs() < 0.005, "{:?}", foot(0));
+        assert!((foot(2).foot.value() / 83.5e3 - 1.0).abs() < 0.005, "{:?}", foot(2));
+        assert!((foot(2).top.value() - foot(2).foot.value() - 478.5e3).abs() < 1e3 && foot(2).backflash);
+    }
+}

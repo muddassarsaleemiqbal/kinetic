@@ -99,6 +99,19 @@ impl Taps {
         true
     }
 
+    /// Fits each line with the arrester `each` gives for it, or takes its arrester off. A line whose arrester had failed
+    /// short loses its fault with it: the failed one is taken down either way.
+    pub fn fit(&mut self, each: impl Fn(&LineTap) -> Option<Arrester>, net: &mut Network<Complex>) {
+        for tap in &mut self.taps {
+            tap.arrester = each(tap);
+            if !self.arcs.iter().any(|arc| arc.fault == tap.fault)
+                && let Some(fault) = net.get_mut(tap.fault)
+            {
+                fault.kind = FaultKind::None;
+            }
+        }
+    }
+
     /// The number of arcs burning.
     #[must_use]
     pub fn arcs(&self) -> usize {

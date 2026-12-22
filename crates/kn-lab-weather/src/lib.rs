@@ -2,12 +2,13 @@
 //! the island's weather and to time it.
 //!
 //! - **Benches** (`1` to `6`): the 128 km island's weather as a map, skipped ahead by the hour or the day; the sun
-//!   and the sky over the map's centre; T2's mud site under the weather; a 45 m boom tip's and a 10 m mast's wind;
+//!   and the sky over the map's centre, with parked pickups, a road and a bridge deck under them; T2's mud site under the weather; a 45 m boom tip's and a 10 m mast's wind beside a cold-start stand;
 //!   Scene D's town under lightning; and one of the monster scenes W1–W5.
 //! - **Keys:** `C` steps benches 1 to 5 through clear weather, a storm front, a blizzard, freezing rain and a
 //!   thunderstorm (the design's `W` flies the camera); `Tab` steps bench 6 through W1–W5 and `[` and `]` halve and
 //!   double its scale (1 to 8 times, W1 and W5 to 2, as they carry T5); `T` skips an hour and `Shift+T` a day; `Space`
-//!   pauses, and on W4 skips its day; `L` sends a live strike down on the town (benches 5 and 6); `H` runs bench 6 on
+//!   pauses, and on W4 skips its day; `L` sends a live strike down on the town (benches 5 and 6);
+//!   `K` cranks bench 4's cold-soaked diesels; `H` runs bench 6 on
 //!   one thread and on ten and compares their hashes; `V` colours the map by pressure, by temperature under the cloud,
 //!   by the ground's water, ice and snow, or by the rain and the storms; `R` builds the bench again. The camera flies
 //!   as in the other labs (WASD, the right mouse button held to look, Q and E, Shift).
@@ -21,14 +22,18 @@
 //!   limit, what lightning did to the town and the thunder's delay. What a bench is still to carry is named there.
 //! - **Drawing:** the map's 500 m cells as a relief a thousandth of its size (a lab unit is a kilometre), its height
 //!   four times over, each cell coloured by the overlay and made again each second; the cranes' gauges as red posts;
-//!   and each strike as a yellow bolt for half a second.
+//!   and each strike as a yellow bolt for half a second. South of the map's centre, larger than life, stand bench 2's
+//!   yard, each roof, road and deck coloured by its temperature and frost, bench 3's braking lanes and bench 5's masts,
+//!   each read by pointing at it.
 //!
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, the weather's
-//! facade, synoptic and lightning crates, `kn-units` and `kn-math`.
+//! facade, synoptic and lightning crates, `kn-units`, `kn-geom` and `kn-math`.
 
 mod benches;
+mod lanes;
 mod map;
 mod marks;
+mod mast;
 mod overlay;
 mod panel;
 mod plot;
@@ -36,6 +41,7 @@ mod plugin;
 mod readings;
 mod sim;
 mod sky;
+mod yard;
 
 pub use benches::benches;
 pub use plugin::WeatherLabPlugin;

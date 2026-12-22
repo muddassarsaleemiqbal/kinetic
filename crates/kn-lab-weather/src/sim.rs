@@ -7,8 +7,8 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_shell::camera::Flyer;
 use kn_stress::weather::bench::determinism;
-use kn_stress::weather::{Scenario, Storm, StormSplit, WeatherBench, WeatherKind};
-use kn_units::Seconds;
+use kn_stress::weather::{Lanes, MastYard, Scenario, Stand, Storm, StormSplit, WeatherBench, WeatherKind};
+use kn_units::{Meters, Seconds};
 use kn_weather_lightning::{LightningStrikeEvent, Target, TargetKind};
 
 /// Frames the panel's averages and worsts run over.
@@ -49,6 +49,16 @@ pub(crate) struct Lab {
     pub(crate) hashes: Option<[Option<u64>; 2]>,
     /// The last strike seen.
     pub(crate) last: Option<LightningStrikeEvent>,
+    /// The weather's clock when it landed, s.
+    pub(crate) landed: f64,
+    /// Bench 4's cold-start stand, and whether its engines have been told to start.
+    pub(crate) stand: Option<Stand>,
+    pub(crate) cranked: bool,
+    /// Bench 3's braking lanes.
+    pub(crate) lanes: Option<Lanes>,
+    /// Bench 5's mast yard, and whether the town's arresters are on.
+    pub(crate) masts: Option<MastYard>,
+    pub(crate) guarded: bool,
     /// Asked to build the bench again.
     rebuild: bool,
     /// Live strikes asked for (`L`) and not yet made, and those made since the build.
@@ -69,6 +79,12 @@ impl Lab {
             skipped: None,
             hashes: None,
             last: None,
+            landed: 0.0,
+            stand: None,
+            cranked: false,
+            lanes: None,
+            masts: None,
+            guarded: true,
             rebuild: false,
             asked: 0,
             live: 0,
@@ -88,11 +104,21 @@ impl Lab {
         matches!(self.monster(), Some((WeatherKind::Skip, _)))
     }
 
+    /// Puts bench 4's engines on the stand, soaked at the air's temperature over the map's centre; none on another bench.
+    fn soak(&mut self) {
+        let grid = self.storm.weather().grid();
+        let half = Meters::new(0.5 * crate::map::real(grid.size()) * grid.spacing().value());
+        let air = self.storm.weather().weather(half, half).map(|s| s.temperature);
+        self.stand = air.filter(|_| self.bench == WeatherBench::Wind).map(Stand::new);
+        self.cranked = false;
+    }
+
     /// Skips the weather `by` seconds ahead, timing it.
     fn skip(&mut self, by: f64) {
         let started = Instant::now();
         self.storm.skip_by(Seconds::new(by));
         self.skipped = Some((by, started.elapsed().as_secs_f64()));
+        self.soak();
     }
 }
 
@@ -167,6 +193,29 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     if keys.just_pressed(KeyCode::KeyT) {
         lab.skip(if shift { DAY } else { HOUR });
     }
+    if keys.just_pressed(KeyCode::KeyK) && lab.stand.is_some() {
+        if lab.cranked {
+            lab.soak();
+        }
+        lab.cranked = true;
+    }
+    if let Some(worn) = lab.lanes.as_ref().map(Lanes::worn) {
+        // B brakes them again, N on the other treads.
+        let other = keys.just_pressed(KeyCode::KeyN);
+        if other || keys.just_pressed(KeyCode::KeyB) {
+            lab.lanes = Some(Lanes::new(worn != other));
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyM)
+        && let Some(masts) = &mut lab.masts
+    {
+        masts.round();
+    }
+    if keys.just_pressed(KeyCode::KeyG) && lab.storm.town().is_some() {
+        lab.guarded = !lab.guarded;
+        let on = lab.guarded;
+        lab.storm.guard_town(on);
+    }
     if keys.just_pressed(KeyCode::KeyR) {
         lab.rebuild = true;
     }
@@ -190,6 +239,10 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>) {
     lab.rebuild = false;
     lab.asked = 0;
     lab.live = 0;
+    lab.lanes = (bench == WeatherBench::Ground).then(|| Lanes::new(false));
+    lab.masts = (bench == WeatherBench::Lightning).then(MastYard::default);
+    lab.guarded = true;
+    lab.soak();
 }
 
 /// The target live strike `n` aims at: every fifth a crane, the rest spans spread over the feeders by a stride, so
@@ -212,6 +265,7 @@ pub(crate) fn strike(mut lab: ResMut<Lab>) {
         lab.live = lab.live.wrapping_add(1);
         if let Some(strike) = lab.storm.strike_town(aimed(lab.storm.targets(), n)) {
             lab.last = Some(strike);
+            lab.landed = lab.storm.now().value();
         }
     }
 }
@@ -221,12 +275,23 @@ pub(crate) fn step(mut lab: ResMut<Lab>, time: Res<Time<Real>>) {
     if lab.skipping() {
         return;
     }
+    // The mud site's beat costs many times a pickup's stop: the weather and the site wait while the pickups stop.
+    if let Some(lanes) = lab.lanes.as_mut().filter(|lanes| lanes.busy()) {
+        lanes.beat();
+        return;
+    }
     let start = Instant::now();
     let split = lab.storm.frame();
+    if lab.cranked
+        && let Some(stand) = &mut lab.stand
+    {
+        stand.beat();
+    }
     let total = start.elapsed().as_secs_f64() * 1e3;
     lab.frames.push(Frame { total, split, real: time.delta_secs_f64() * 1e3 });
     if let Some(strike) = lab.storm.struck().last().copied() {
         lab.last = Some(strike);
+        lab.landed = lab.storm.now().value();
     }
     if lab.frames.len() > WINDOW {
         lab.frames.remove(0);

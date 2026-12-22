@@ -3,6 +3,7 @@
 use kn_couple_traction::{Plane, Tyre};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, World};
+use kn_tyre::road::road_grip;
 use kn_tyre::thermal::{LEGAL_DEPTH, Tread};
 use kn_tyre::wet;
 use kn_units::{Meters, MetersPerSecond, NewtonMeters, Pascals, Radians};
@@ -22,7 +23,7 @@ const LINEAR: [f64; 2] = [0.1, 0.4];
 /// How long after its test is over a vehicle is left before it must be started again, s.
 const AFTER: f64 = 3.0;
 /// The water on a wet road, m.
-const WATER: f64 = 0.001;
+const WATER: Meters = Meters::new(0.001);
 /// Each brake's torque at a full pedal: this many times what would lock its wheel at rest.
 const STRONG: f64 = 1.6;
 /// A held speed's pull, N a kg for each m/s off it.
@@ -49,10 +50,41 @@ pub enum Test {
         /// With ABS, or its wheels left to lock.
         abs: bool,
     },
+    /// A full stop, ABS working, from any speed on any film.
+    Stop(Stop),
     /// Standing braked on 20°.
     Park,
     /// Driven by hand.
     Free,
+}
+
+/// A stop's start and its road.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stop {
+    /// The speed the brakes go on at.
+    pub from: MetersPerSecond,
+    /// The water over the road's texture.
+    pub water: Meters,
+    /// The ice in it.
+    pub ice: Meters,
+    /// On treads at the legal limit, or new ones.
+    pub worn: bool,
+}
+
+impl Test {
+    /// The stop this test is, if it is one.
+    fn stop(self) -> Option<Stop> {
+        match self {
+            Self::Brake { wet, worn, .. } => Some(Stop {
+                from: MetersPerSecond::new(if wet { 80.0 } else { 100.0 } / 3.6),
+                water: if wet { WATER } else { Meters::new(0.0) },
+                ice: Meters::new(0.0),
+                worn,
+            }),
+            Self::Stop(stop) => Some(stop),
+            Self::LaneChange(_) | Self::Skidpad | Self::Park | Self::Free => None,
+        }
+    }
 }
 
 /// The driver's hands and feet in free driving, each 0 to 1, and the wheel −1 (right) to 1 (left).
@@ -132,13 +164,7 @@ impl Cars {
         let speed = match test {
             Test::LaneChange(v) => v,
             Test::Skidpad => PAD.0,
-            Test::Brake { wet, .. } => {
-                if wet {
-                    80.0 / 3.6
-                } else {
-                    100.0 / 3.6
-                }
-            }
+            Test::Brake { .. } | Test::Stop(_) => test.stop().map_or(0.0, |s| s.from.value()),
             Test::Park | Test::Free => 0.0,
         };
         let design = kind.design();
@@ -169,10 +195,13 @@ impl Cars {
         (self.kind, self.test)
     }
 
-    /// The vehicle's middle where the lane change's `x` is nought: it rolls up to it while it settles.
-    fn run_up(&self) -> f64 {
+    /// How far along `x` its test begins, m: a vehicle rolls up to its lanes, or to where its brakes go on, while it
+    /// settles.
+    #[must_use]
+    pub fn run_up(&self) -> f64 {
         match self.test {
             Test::LaneChange(v) => v * SETTLE,
+            Test::Brake { .. } | Test::Stop(_) => self.test.stop().map_or(0.0, |s| s.from.value() * SETTLE),
             _ => 0.0,
         }
     }
@@ -191,12 +220,9 @@ impl Cars {
         let speed = v.dot(pose.rotation * DVec3::X);
         self.steer(&pose, speed, dt);
         self.pedals(speed, begun, dt);
-        let (wet, worn) = match self.test {
-            Test::Brake { wet, worn, .. } => (wet, worn),
-            _ => (false, false),
-        };
+        let stop = self.test.stop();
         let slope = if self.test == Test::Park { SLOPE } else { 0.0 };
-        let _ = self.car.step(|t| road(t, (wet, worn), speed, slope));
+        let _ = self.car.step(|t| road(t, stop, speed, slope));
         self.read(begun, dt);
         self.ended.is_some_and(|at| self.clock - at > AFTER)
     }
@@ -206,7 +232,7 @@ impl Cars {
         let asked = match self.test {
             Test::Free => self.hands.wheel * LOCK,
             Test::Park => 0.0,
-            Test::LaneChange(_) | Test::Skidpad | Test::Brake { .. } => self.preview(pose, speed),
+            Test::LaneChange(_) | Test::Skidpad | Test::Brake { .. } | Test::Stop(_) => self.preview(pose, speed),
         };
         self.steer = turned(self.steer, asked, dt);
         self.car.steer(self.steer);
@@ -247,14 +273,10 @@ impl Cars {
             Test::LaneChange(v) => (if begun { 0.0 } else { hold(v) }, 0.0),
             Test::Skidpad if self.ended.is_some() => (0.0, 0.0),
             Test::Skidpad => (hold(PAD.0 + PAD.1 * (self.clock - SETTLE).max(0.0)), 0.0),
-            Test::Brake { wet, .. } => {
-                if begun {
-                    (0.0, 1.0)
-                } else {
-                    (hold(if wet { 80.0 / 3.6 } else { 100.0 / 3.6 }), 0.0)
-                }
+            Test::Brake { .. } | Test::Stop(_) if !begun => {
+                (hold(self.test.stop().map_or(0.0, |s| s.from.value())), 0.0)
             }
-            Test::Park => (0.0, 1.0),
+            Test::Brake { .. } | Test::Stop(_) | Test::Park => (0.0, 1.0),
             Test::Free => {
                 let way = if self.hands.back { -0.3 } else { 1.0 };
                 (self.hands.throttle * way * mass * G, self.hands.brake)
@@ -330,7 +352,7 @@ impl Cars {
                 self.gradient(speed);
                 self.reading.off.abs() > PAD.2 && self.reading.time > 2.0
             }
-            Test::Brake { .. } => {
+            Test::Brake { .. } | Test::Stop(_) => {
                 self.reading.distance = gone.length();
                 self.reading.off = pose.position.z;
                 speed < 0.05
@@ -453,17 +475,19 @@ fn across(tyre: &Tyre, world: &World, left: DVec3) -> f64 {
     (ahead * fx + ahead.cross(DVec3::Y) * fy).dot(left)
 }
 
-/// The road under a tyre at `speed`: dry asphalt, or wet, as its tread and pressure leave it.
-fn road(tyre: &Tyre, (wet, worn): (bool, bool), speed: f64, slope: f64) -> Plane {
+/// The road under a tyre at `speed`: dry asphalt, or a stop's, its water as the tread and the pressure leave it and its
+/// ice in the reference road's texture.
+fn road(tyre: &Tyre, stop: Option<Stop>, speed: f64, slope: f64) -> Plane {
     let mut plane = Plane::slope(Radians::new(slope));
-    if wet {
+    if let Some(stop) = stop {
         let size = tyre.size();
         let mut tread = Tread::new(size.tread_depth, 0.0);
-        if worn {
+        if stop.worn {
             tread.depth = LEGAL_DEPTH;
         }
         let gauge = Pascals::new(size.placard.value());
-        plane.road.grip = wet::grip(&tread, Meters::new(WATER), gauge, MetersPerSecond::new(speed));
+        plane.road.grip = wet::grip(&tread, stop.water, gauge, MetersPerSecond::new(speed))
+            * road_grip(stop.ice, Meters::new(0.0), Meters::new(0.0));
     }
     plane
 }

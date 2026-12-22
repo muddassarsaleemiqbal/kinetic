@@ -84,7 +84,7 @@ fn pressure(hpa: f64) -> [f32; 3] {
 }
 
 /// `celsius` from −20 (deep blue) through 0 (pale cyan) and 15 (green-yellow) to 35 (red).
-fn temperature(celsius: f64) -> [f32; 3] {
+pub(crate) fn temperature(celsius: f64) -> [f32; 3] {
     let stops =
         [(-20.0, [0.1, 0.15, 0.6]), (0.0, [0.7, 0.9, 0.95]), (15.0, [0.75, 0.85, 0.3]), (35.0, [0.85, 0.15, 0.1])];
     ramp(&stops, celsius)
@@ -125,7 +125,7 @@ fn ramp(stops: &[(f64, [f32; 3])], x: f64) -> [f32; 3] {
 }
 
 /// `a` to `b` by `t`.
-fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+pub(crate) fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     let [a0, a1, a2] = a;
     let [b0, b1, b2] = b;
     let t = t.clamp(0.0, 1.0);

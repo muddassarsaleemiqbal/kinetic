@@ -14,8 +14,8 @@ use crate::shared::windage::Windage;
 use crate::weather::WeatherKind;
 
 /// A storm's save, as written: the weather, the steps, the site, the town, the craft offshore, the parked vehicles,
-/// the gauges' readings and the probes'.
-type Kept = (Saved, u64, Option<Site>, [Option<Vec<u8>>; 3], Vec<MetersPerSecond>, (f64, f64));
+/// the yard, the gauges' readings and the probes'.
+type Kept = (Saved, u64, Option<Site>, [Option<Vec<u8>>; 4], Vec<MetersPerSecond>, (f64, f64));
 
 /// A site's: its own, its feed's and its vehicles' panels and electrics.
 type Site = (Vec<u8>, Feed, Option<(Windage, Vec<Vec<u8>>)>);
@@ -68,8 +68,9 @@ impl Storm {
         let town = self.town.as_ref().map(super::Town::save).transpose()?;
         let craft = self.offshore.as_ref().map(super::Offshore::save).transpose()?;
         let parked = self.parked.as_ref().map(super::Parked::save).transpose()?;
+        let yard = self.yard.as_ref().map(super::Yard::save).transpose()?;
         let kept: Kept =
-            (self.weather.save(), self.steps, site, [town, craft, parked], self.readings.clone(), self.read);
+            (self.weather.save(), self.steps, site, [town, craft, parked, yard], self.readings.clone(), self.read);
         kn_save::to_bytes(&kept).map_err(|e| format!("saving the storm: {e}"))
     }
 
@@ -80,7 +81,7 @@ impl Storm {
     ///
     /// Bytes that are not this scene's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (weather, steps, site, [town, craft, parked], readings, read): Kept =
+        let (weather, steps, site, [town, craft, parked, yard], readings, read): Kept =
             kn_save::from_bytes(bytes).map_err(|e| format!("reading the storm: {e}"))?;
         let grid = self.weather.grid();
         let (size, spacing, grounds) = (grid.size(), grid.spacing(), grid.grounds().to_vec());
@@ -93,6 +94,7 @@ impl Storm {
         pair("a town", self.town.as_mut(), town, |t, bytes| t.load(&bytes))?;
         pair("craft offshore", self.offshore.as_mut(), craft, |c, bytes| c.load(&bytes))?;
         pair("parked vehicles", self.parked.as_mut(), parked, |p, bytes| p.load(&bytes))?;
+        pair("a yard", self.yard.as_mut(), yard, |y, bytes| y.load(&bytes))?;
         if readings.len() != self.readings.len() {
             return Err("the storm's save has another number of gauges".to_owned());
         }

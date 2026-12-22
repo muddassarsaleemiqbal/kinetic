@@ -1,0 +1,48 @@
+use super::*;
+use kn_units::Pascals;
+
+fn celsius(t: f64) -> Kelvin {
+    Kelvin::from_celsius(t).unwrap()
+}
+
+/// A yard of roofs and sheds under `out` for six hours.
+fn after(out: &Surroundings) -> [f64; 4] {
+    let air = out.air;
+    let roof = |paint| sheet(PANEL, paint, Base::Shut, air);
+    let mut yard = Yard {
+        at: (Meters::new(0.0), Meters::new(0.0)),
+        columns: vec![roof(BLACK), roof((0.85, 0.90)), roof(BLACK), roof(BLACK)],
+        sheet: sheet(ROOFING, SHEET, Base::Open { emissivity: SHEET.1 }, air),
+        slab: Column::road(air),
+    };
+    for _ in 0..360 {
+        yard.pass(out, Seconds::new(60.0));
+    }
+    let mut t = yard.columns.iter().map(|c| c.surface().to_celsius());
+    [(); 4].map(|()| t.next().unwrap())
+}
+
+/// WTH-10's roof (α 0.85, ε 0.90, h 10 W/(m²·K), 900 W/m² of sun, 350 W/m² of sky, 30 °C air) stands at 68.48 °C here
+/// too; a black one is hotter, and one in a shed cooler than both, the hotter with the doors shut.
+#[test]
+fn roofs_in_the_sun_stand_where_their_heat_balances() {
+    let out = Surroundings {
+        sunlight: WattsPerSquareMeter::new(900.0),
+        longwave: WattsPerSquareMeter::new(350.0),
+        air: celsius(30.0),
+        vapour: Pascals::new(0.0),
+        pressure: Pascals::new(101_325.0),
+        wind: MetersPerSecond::new(2.4),
+    };
+    let [black, wth10, open, shut] = after(&out);
+    assert!((wth10 - 68.48).abs() < 0.1, "{wth10} °C");
+    assert!(black > wth10 && open > 30.0 && shut > open && wth10 > shut + 20.0, "{black} {wth10} {open} {shut}");
+}
+
+/// The shut shed's air, by hand: a 60 °C sheet and 20 °C slab and walls. Heat goes down at both flats (0.17) and across
+/// at the walls (0.13): (1764.7 · 60 + 1764.7 · 20 + 2692.3 · 20) / 6221.7 = 31.35 °C.
+#[test]
+fn a_shut_sheds_air_is_where_its_faces_hold_it() {
+    let air = shut_air(333.15, 293.15, 293.15) - 273.15;
+    assert!((air - 31.35).abs() < 0.01, "{air} °C");
+}

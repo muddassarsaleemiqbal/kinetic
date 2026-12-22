@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 bevy.workspace = true
+kn-geom.workspace = true
 kn-math.workspace = true
 kn-shell.workspace = true
 kn-stress.workspace = true

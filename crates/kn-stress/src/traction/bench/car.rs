@@ -3,7 +3,8 @@
 //!
 //! - **Lane change** (VH-01, ISO 3888-2): in at speed, foot off, through three coned lanes.
 //! - **Skidpad** (VH-02, ISO 4138): round 50 m, ever faster, until it no longer holds the circle.
-//! - **Braking** (VH-03): from 100 km/h dry or 80 km/h on wet asphalt, on new or worn treads, with ABS or locked.
+//! - **Braking** (VH-03): from 100 km/h dry or 80 km/h on wet asphalt, on new or worn treads, with ABS or locked;
+//!   or from any speed on any film of water and ice ([`Stop`]).
 //! - **Park** (VH-05): braked on a 20° slope.
 //! - **Free driving**: the pedals and the wheel are whoever's holding the keys.
 
@@ -17,4 +18,4 @@ mod tests;
 
 pub use course::{Lane, lanes};
 pub use design::Kind;
-pub use run::{Cars, Hands, Reading, Test};
+pub use run::{Cars, Hands, Reading, Stop, Test};

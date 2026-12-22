@@ -85,7 +85,7 @@ fn a_flashover_trips_the_breaker_and_the_arc_goes_out() {
 }
 
 /// An arrester at 30 kV residual takes 30 kV × 30 kA × 50 µs / ln 2 = 64.9 kJ: rated 100 kJ it survives and the
-/// line stays in service; rated 50 kJ it fails short to earth, a fault that stays, and the line has no arrester left.
+/// line stays in service; rated 50 kJ it fails short to earth, a fault that stays until another is fitted.
 #[test]
 fn an_arrester_clamps_or_fails_short() {
     let arrester = |kj: f64| Arrester { residual: Volts::new(30e3), rated: Joules::new(kj * 1e3) };
@@ -109,4 +109,6 @@ fn an_arrester_clamps_or_fails_short() {
     assert!(!net.get(breaker).unwrap().closed());
     assert_eq!(net.get(fault).unwrap().kind, FaultKind::LineToEarth);
     assert_eq!(taps.taps()[0].arrester, None);
+    taps.fit(|_| Some(arrester(100.0)), &mut net);
+    assert!(net.get(fault).unwrap().kind == FaultKind::None && taps.taps()[0].arrester.is_some());
 }

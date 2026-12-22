@@ -29,6 +29,9 @@ pub const CRANES: u32 = 10;
 /// A crane's boom tip's height, m (WTH-18's 45 m crane).
 pub const BOOM: f64 = 45.0;
 
+/// The spans of a feeder, one a bus.
+const FEEDER: u32 = 50;
+
 /// The numbers lightning targets start at: spans, then cranes.
 const CRANE_IDS: u32 = 1_000_000;
 
@@ -77,6 +80,12 @@ impl Town {
     /// The weather's `strikes`: each one on a span put on the grid, and counted.
     pub fn strike(&mut self, strikes: &[LightningStrikeEvent]) {
         self.lines.strike(&mut self.stage, strikes);
+    }
+
+    /// Puts new arresters on the feeders the town was built with them on, or takes every arrester off
+    /// ([`Lines::guard`]).
+    pub fn guard(&mut self, on: bool) {
+        self.lines.guard(&mut self.stage, on);
     }
 
     /// One step of the grid: its breakers' reclosing, the networks' solve, and the arcs whose current is cut going
@@ -132,6 +141,11 @@ impl core::ops::Deref for Town {
     }
 }
 
+/// Whether span `id`'s feeder is built with arresters: every other one is.
+const fn guarded(id: u32) -> bool {
+    (id / FEEDER).is_multiple_of(2)
+}
+
 impl Lines {
     /// Scene D at scale `k` from `seed` put on `stage`, its feeders laid west to east in rows over a square `across` m wide centred
     /// on (`east`, `north`), with the lightning targets of its spans and of [`CRANES`] `k` cranes, their tops given
@@ -156,8 +170,8 @@ impl Lines {
             let (column, row) = (f % rows, f / rows);
             let start = west + (real(column) + 0.5) * pitch - length / 2.0;
             let north = south + (real(row) + 0.5) * pitch;
-            let arrester = (f % 2 == 0).then_some(ARRESTER);
             for span in 0..BUSES {
+                let arrester = guarded(id).then_some(ARRESTER);
                 let east = start + (real(span) + 0.5) * SPAN;
                 let (east, north, top) = (Meters::new(east), Meters::new(north), Meters::new(CONDUCTOR));
                 targets.push(Target { id, kind: TargetKind::Line, east, north, top });
@@ -191,6 +205,13 @@ impl Lines {
                 Some(LineStrike::Clamped { survived: false, .. }) => self.tally.failed += 1,
                 _ => {}
             }
+        }
+    }
+
+    /// Puts new arresters on every other feeder, as the lines were built, or takes every arrester off.
+    pub fn guard(&mut self, stage: &mut Stage, on: bool) {
+        if let Some(c) = stage.ac.get_mut(self.grid.net) {
+            self.taps.fit(|tap| (on && guarded(tap.target)).then_some(ARRESTER), &mut c.net);
         }
     }
 

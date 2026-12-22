@@ -21470,3 +21470,33 @@ the aircraft.
 
 **Left.** Astern thrust burns nothing yet. Currents and wind along a route, and junctions between routes, come with the
 world's own networks (Phase 2). No turbine is built, so no airliner. LOD-18's 0.15 ms a frame is for the speed phase.
+
+## 559. The weather lab's benches 2 to 5 carry what the plan gives them (plan 1.32) (2026-12-22)
+
+**Context.** `weather.md` §8.2 asks for parked pickups in the sun and in sheds, a road beside a bridge, braking lanes, a
+cold-start stand, earthed masts and arresters switched by hand. §383 left them out, as their parts had no crates.
+
+**Decision.** Each is a small rig of parts that exist, in `kn-stress`'s `weather/`, and the lab draws it larger than life over
+the map and reads it under the pointer.
+- **The yard (bench 2, `yard.rs`).** Four pickup roofs, black and white in the open and black in a shed with its doors open
+  and shut, a road and a bridge deck, each a `kn_weather_radiation` column with its own dew and frost. The shut shed's air stands
+  where its sheet roof, its walls and its slab balance it (ISO 6946, table 7). A column may now have a shut bottom face
+  (`Base::Shut`), and it saves.
+- **The braking lanes (bench 3, `lanes.rs`).** Four of the traction lab's pickups stop from 80 km/h on a dry road, under 2 mm of
+  rain, on black ice and on the same road salted. The two frosts are the weather's own film cooled to −3 °C, as WTH-14 has it.
+  `B` brakes them again and `N` puts them on treads at the legal limit. The traction bench gains `Test::Stop`, a stop from any
+  speed on any film.
+- **The cold-start stand (bench 4, `stand.rs`).** Three of the machines lab's diesels, soaked at the weather's own temperature:
+  without aid, on glow plugs, and on glow plugs with a jacket heater that holds coolant, block and oil films at 40 °C (an
+  estimate). `K` cranks them.
+- **The mast yard (bench 5, `mast.rs`).** Two 40 m masts with their sheds and an unshielded crane, WTH-15a's geometry. `M` brings a
+  round of strokes down at 10, 31 and 100 kA in turn. One mast's rod stands in dry soil and the other's in wet: Dwight's
+  resistance in IEEE Std 80's soils, falling under the stroke as CIGRE's law for broken-down soil has it
+  (`kn_weather_lightning::Rod`). `G` takes the town's arresters off or fits new ones, and a failed one's earth fault goes with it.
+
+**Left.** The solar rig (MKR-01), the snowplough (next), the 72 h forecast, the thunder's sound. The cold engine lights
+without plugs on colder days than a real one (#115).
+
+**Checked.** WTH-10's 68.5 °C roof. The stops take 28.1 m dry, 40.7 in rain (60.7 on worn treads), 333.7 on ice and 28.1 salted:
+within 5 % of the dry stop over each film's grip, 6 % on ice. At −30 °C only the engine with the warm jacket starts. A 31 kA stroke
+lifts the mast's foot 1.39 MV on dry soil and 84 kV on wet.

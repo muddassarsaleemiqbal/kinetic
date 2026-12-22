@@ -41,6 +41,9 @@ pub struct ColdSettings {
     pub glow: bool,
     /// The pre-glow's length, s.
     pub pre_glow: f64,
+    /// The block's and the coolant's temperature with a jacket heater on it, °C; `None` without one, soaked at the day's. Its
+    /// oil films, on that metal, are as warm.
+    pub jacket: Option<f64>,
     /// Starting batteries in parallel (a diesel of this size in a cold climate carries two).
     pub batteries: usize,
 }
@@ -48,7 +51,7 @@ pub struct ColdSettings {
 impl Default for ColdSettings {
     /// −18 °C (SAE J537's cranking temperature), two full batteries, 5 s of pre-glow.
     fn default() -> Self {
-        Self { celsius: -18.0, charge: 1.0, glow: true, pre_glow: 5.0, batteries: 2 }
+        Self { celsius: -18.0, charge: 1.0, glow: true, pre_glow: 5.0, jacket: None, batteries: 2 }
     }
 }
 
@@ -140,7 +143,8 @@ impl ColdStart {
         // The ENG-02 governor: 800 rpm idle, isochronous, placed on the crank's inertia.
         let spec = four_five(Some(Governor::placed(800.0 * PI / 30.0, 0.0, 1.6, 600.0, 6.0)))?;
         let theta = 0.3;
-        let engine = Engine::new(spec, theta, sampled.pressure.value(), t, t).ok()?;
+        let block = settings.jacket.map_or(t, |c| c + 273.15);
+        let engine = Engine::new(spec, theta, sampled.pressure.value(), t, block).ok()?;
         let mut net = Network::<f64>::default();
         let battery = net.node(Domain::Electric);
         let motor = net.node(Domain::Electric);
@@ -254,7 +258,9 @@ impl ColdStart {
         let mut inputs = Inputs::warm(self.theta, self.omega, DT, 0.0);
         air.apply(&mut inputs);
         let soak = self.settings.celsius + 273.15;
-        (inputs.t_coolant, inputs.t_oil, inputs.glow) = (soak, soak, glowing);
+        let jacket = self.settings.jacket.map_or(soak, |c| c + 273.15);
+        // The films at the rings and the bearings stand on the block's metal, so they are as warm as it is.
+        (inputs.t_coolant, inputs.t_oil, inputs.glow) = (jacket, jacket, glowing);
         let out = self.engine.step(&inputs);
         let j = self.engine.spec.inertia + if engaged { n * n * STARTER_INERTIA } else { 0.0 };
         let w0 = self.omega;

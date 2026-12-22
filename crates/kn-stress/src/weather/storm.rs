@@ -18,6 +18,7 @@ use super::offshore::Offshore;
 use super::parked::{HOUR, Parked};
 use super::scenario::{real, whole};
 use super::town::Town;
+use super::yard::{STRETCH, Yard};
 use crate::shared::electrics::Electrics;
 use crate::shared::windage::Windage;
 use crate::terrain::Site;
@@ -129,6 +130,7 @@ pub struct Storm {
     town: Option<Town>,
     offshore: Option<Offshore>,
     parked: Option<Parked>,
+    yard: Option<Yard>,
     gauges: Vec<Gauge>,
     /// The gauges' last whole-second readings.
     readings: Vec<MetersPerSecond>,
@@ -156,6 +158,7 @@ impl Storm {
             town: None,
             offshore: None,
             parked: None,
+            yard: None,
             gauges: Vec::new(),
             readings: Vec::new(),
             probes: Vec::new(),
@@ -201,6 +204,13 @@ impl Storm {
     #[must_use]
     pub fn with_parked(self, places: &[(Meters, Meters)]) -> Self {
         Self { parked: Some(Parked::new(places)), ..self }
+    }
+
+    /// The same, the lab's yard of parked pickups, a road and a bridge at `at`.
+    #[must_use]
+    pub fn with_yard(self, at: (Meters, Meters)) -> Self {
+        let yard = Yard::new(&self.weather, at, self.now());
+        Self { yard: Some(yard), ..self }
     }
 
     /// The same, read by `gauges`.
@@ -258,6 +268,12 @@ impl Storm {
         self.parked.as_ref()
     }
 
+    /// The yard, if it has one.
+    #[must_use]
+    pub const fn yard(&self) -> Option<&Yard> {
+        self.yard.as_ref()
+    }
+
     /// The gauges and their last readings.
     pub fn gauges(&self) -> impl Iterator<Item = (&Gauge, MetersPerSecond)> {
         self.gauges.iter().zip(self.readings.iter().copied())
@@ -304,17 +320,32 @@ impl Storm {
         Some(event)
     }
 
+    /// Puts new arresters on the town's guarded feeders, or takes every arrester off; nothing without a town.
+    pub fn guard_town(&mut self, on: bool) {
+        if let Some(town) = &mut self.town {
+            town.guard(on);
+        }
+    }
+
     /// Skips the weather `by` ahead at once, its rows over every thread: the site and the town stand still, and the
-    /// parked vehicles stand through every hour of it.
+    /// parked vehicles and the yard stand through every hour and stretch of it.
     pub fn skip_by(&mut self, by: Seconds) {
         let from = self.now().value();
         let to = from + by.value();
         let mut at = from;
         while at < to {
-            let next = if self.parked.is_some() { to.min(((at / HOUR).floor() + 1.0) * HOUR) } else { to };
+            let each = |s: f64| to.min(((at / s).floor() + 1.0) * s);
+            let next = match (&self.yard, &self.parked) {
+                (Some(_), _) => each(STRETCH),
+                (None, Some(_)) => each(HOUR),
+                (None, None) => to,
+            };
             self.weather.skip(Seconds::new(next), rayon::current_num_threads());
             if let Some(parked) = &mut self.parked {
                 parked.stand(&self.weather, Seconds::new(next), Seconds::new(next - at));
+            }
+            if let Some(yard) = &mut self.yard {
+                yard.stand(&self.weather, Seconds::new(next), Seconds::new(next - at));
             }
             at = next;
         }
@@ -388,6 +419,9 @@ impl Storm {
             }
             g.feed.lay(&self.weather, g.site.terrain_mut());
         }
+        if let Some(yard) = &mut self.yard {
+            yard.stand(&self.weather, now, Seconds::new(1.0));
+        }
         for (gauge, reading) in self.gauges.iter().zip(self.readings.iter_mut()) {
             let Some(sample) = self.weather.weather(gauge.at.0, gauge.at.1) else { continue };
             let ground = ground_at(&self.weather, gauge.at);
@@ -435,6 +469,9 @@ impl Storm {
         }
         if let Some(parked) = &self.parked {
             parked.mix(&mut h);
+        }
+        if let Some(yard) = &self.yard {
+            yard.mix(&mut h);
         }
         for r in &self.readings {
             h.f64(r.value());
