@@ -9,16 +9,16 @@
 //!
 //! Each bogie's cylinder works its own rigging: a 254 mm piston against a 1.5 kN spring, levers putting 17.8 kN on
 //! each of four cast-iron blocks a wheelset at 3.8 bar (`kn-couple-traction`'s rigging case, a lever ratio of four
-//! for each wheelset it brakes), the blocks' friction falling with speed by Karwatzki's formula.
+//! for each wheelset it brakes), the blocks' friction falling with speed by Karwatzki's formula
+//! and their work heating the wheels' rims.
 
 use core::f64::consts::PI;
 
-use kn_couple_traction::{Coupler, Hose, Lining, Rigging, Wheelset};
+use kn_couple_traction::{Coupler, Hose, Lining, Rigging, Rubbed, Wheelset};
 use kn_net::fluid::{AIR, Distributor, Graduation, Pipe, Receiver, Valve, Walls};
 use kn_net::{Domain, Handle, Network, Node, Settings};
 use kn_units::{
-    CubicMeters, CubicMetersPerSecondPascal, Kelvin, Meters, MetersPerSecond, NewtonMeters, Newtons, Pascals, Seconds,
-    SquareMeters,
+    CubicMeters, CubicMetersPerSecondPascal, Kelvin, Meters, MetersPerSecond, Newtons, Pascals, Seconds, SquareMeters,
 };
 
 use super::profile::RADIUS;
@@ -65,10 +65,21 @@ fn rigging(wheelsets: u32) -> Rigging {
 
 /// One vehicle's brake.
 struct Brake {
+    /// The rims of each of its wheelsets, its bogies' in turn.
+    rims: Vec<Rubbed>,
     pipe: Node,
     pipe_volume: Handle<Receiver>,
     cylinder: Handle<Receiver>,
     rigging: Rigging,
+}
+
+/// An air brake's save: its network's, its hoses and every wheelset's rims, by vehicle. The rest is its design, the same
+/// in every train of these vehicles.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct Kept {
+    net: Vec<u8>,
+    hoses: Vec<Hose>,
+    rims: Vec<Vec<Rubbed>>,
 }
 
 /// The train's air brake.
@@ -99,7 +110,9 @@ impl Air {
             let (control, _) = tank(0.009, CHARGE);
             let (cylinder_node, cylinder) = tank(0.016, 0.0);
             net.add(Distributor::new(pipe, auxiliary, cylinder_node, control, graduation()));
-            brakes.push(Brake { pipe, pipe_volume, cylinder, rigging: rigging(d.axles) });
+            let rigging = rigging(d.axles);
+            let rims = (0..2 * d.axles).map(|_| Rubbed::rims(rigging.lining, rigging.radius, ambient)).collect();
+            brakes.push(Brake { rims, pipe, pipe_volume, cylinder, rigging });
         }
         let mut hoses = Vec::new();
         for (pair, lengths) in brakes.windows(2).zip(designs.windows(2)) {
@@ -132,27 +145,39 @@ impl Air {
         fine && self.net.step(Seconds::new(self.dt)).is_ok()
     }
 
-    /// Sets the brakes of every wheelset of a vehicle (`sets`, its bogies' in turn) from its cylinder, vehicle `k`.
-    pub fn apply(&self, k: usize, sets: &mut [Wheelset]) {
-        let Some(b) = self.brakes.get(k) else { return };
+    /// Sets the brakes of every wheelset of a vehicle (`sets`, its bogies' in turn) from its cylinder, vehicle `k`, and
+    /// heats its rims by their last step's work.
+    pub fn apply(&mut self, k: usize, sets: &mut [Wheelset]) {
+        let Some(b) = self.brakes.get_mut(k) else { return };
         let pressure = self.net.get(b.cylinder).map_or(Pascals::new(0.0), Receiver::pressure);
-        for set in sets {
+        let time = Seconds::new(self.dt);
+        for (set, rims) in sets.iter_mut().zip(&mut b.rims) {
             let speed = MetersPerSecond::new(set.speed().value().abs());
-            let torque = b.rigging.torque(pressure, speed);
-            set.set_brake(NewtonMeters::new(torque.value()));
+            rims.step(set.brake_heat(), (speed, Kelvin::STANDARD_AMBIENT), time);
+            set.set_brake(b.rigging.torque(pressure, speed, rims.temperature));
         }
     }
 
-    /// Its state: the network's save, and the hoses. The rest is its design, the same in every train of these vehicles.
-    pub(crate) fn save(&self) -> Result<(Vec<u8>, &[Hose]), String> {
-        Ok((self.net.save().map_err(|e| format!("saving the brake network: {e}"))?, &self.hoses))
+    /// Its state, to be read back into the brake of a train of the same vehicles.
+    pub(crate) fn save(&self) -> Result<Kept, String> {
+        Ok(Kept {
+            net: self.net.save().map_err(|e| format!("saving the brake network: {e}"))?,
+            hoses: self.hoses.clone(),
+            rims: self.brakes.iter().map(|b| b.rims.clone()).collect(),
+        })
     }
 
     /// Reads [`Air::save`]'s back into the brake of a train of the same vehicles.
-    pub(crate) fn load(&mut self, net: &[u8], hoses: Vec<Hose>) -> Result<(), String> {
+    pub(crate) fn load(&mut self, kept: Kept) -> Result<(), String> {
+        let Kept { net, hoses, rims } = kept;
         part::same("the hoses", hoses.len(), self.hoses.len())?;
-        self.net.load(net).map_err(|e| format!("reading the brake network: {e}"))?;
+        part::same("the braked vehicles", rims.len(), self.brakes.len())?;
+        self.net.load(&net).map_err(|e| format!("reading the brake network: {e}"))?;
         self.hoses = hoses;
+        for (brake, rims) in self.brakes.iter_mut().zip(rims) {
+            part::same("the braked wheelsets", rims.len(), brake.rims.len())?;
+            brake.rims = rims;
+        }
         Ok(())
     }
 

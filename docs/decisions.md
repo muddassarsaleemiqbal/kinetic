@@ -24322,3 +24322,28 @@ their fit through them all levels off at 2.78 times the static sinkage, `z₀`, 
 **Test.** Held on the spot with its tread at 2 m/s, a light truck's tyre on loam goes from 33 mm to 3.78 times
 Bekker's rigid wheel. A 20 t crawler run at 0.5 m/s stands 46 mm deep on its link chain and 50 on its analytic belt after
 two seconds.
+
+## 741. Train brakes heat their wheels, fade, and ease off an empty wagon (`rail.md` §7) (2026-12-22)
+
+**Context.** `Rigging` turned a cylinder's pressure into torque at any temperature and any load. A train could brake for an
+hour down a mountain on the grip it started with, and an empty wagon braked as a full one.
+
+**Decision.**
+
+- **Heat** (`Rubbed`): a wheelset's two rims are one lump each step heated by its brake's own work
+  (`Wheelset::brake_heat`), torque by turn, so a locked wheel's brake makes none. Of a tread brake's heat an organic
+  block's wheel keeps 95 % and a cast-iron one's 82, and the rail takes a quarter of that, the middles of what the ring
+  and bench tests that Bracciali and others review measured (*Machines* 13, 2025). Air past a flat plate as long as the
+  wheel is wide cools it (Incropera and DeWitt, §7.2), and it radiates. The web behind the rim is left cold.
+- **Fade** (`Lining::fade`): a composite lining loses a quarter of its friction from 300 to 450 °C, as `kn-wear`'s organic
+  pad does. No curve for railway blocks could be read, only that their binder gives way at 400 to 500 °C. Cast iron keeps
+  its own: its loss at speed is in Karwatzki's formula already.
+- **Empty and loaded** (`Rigging::weighed`): under its valve's weight a wagon's levers give half.
+
+The freight train and the tank wagons of the stress scenes brake through it. Not built: what the heat does to the wheel
+(residual stress, hot spots, cracks) and to the block (wear).
+
+**Test.** 50 kW a wheel at 60 km/h for half an hour takes an organic block's wheel to 468 °C, where the Velim ring
+measured about 500 on the tread and benches 380 in the middle of the rim, and a cast-iron one's to 413, cooler in the
+ratio the benches found. The empty wagon on a wet rail, levered as if full, locks and grinds 79 mm flats; changed over it
+stops as short on round wheels, its brakes taking 99 % of its energy.

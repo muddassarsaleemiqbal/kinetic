@@ -12,6 +12,7 @@ impl Wheelset {
         let read = |row| world.external_row_force(row).unwrap_or(0.0);
         let bend = |row| world.external_row_position(row).unwrap_or(0.0);
         let motion = world.velocity(self.axle.body);
+        self.heat = (read(self.hinge) * world.external_row_rate(self.hinge).unwrap_or(0.0)).abs();
         for patch in self.wheels.iter_mut().flat_map(|w| w.patches.iter_mut()) {
             let [normal, along, across] = patch.rows;
             patch.state.load = read(normal);

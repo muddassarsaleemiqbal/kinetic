@@ -6,7 +6,7 @@ use kn_rail::creep::Adhesion;
 use kn_rail::table::ContactTable;
 use kn_rail::worn::Worn;
 use kn_rail_network::{Cursor, Event, Network, SwitchId};
-use kn_units::{Meters, MetersPerSecond, NewtonMeters, Newtons};
+use kn_units::{Meters, MetersPerSecond, NewtonMeters, Newtons, Watts};
 
 use super::flats::{Ground, Tread};
 
@@ -94,6 +94,9 @@ pub struct Wheelset {
     pub(super) hinge: ExternalRowId,
     /// The brake's torque.
     pub(super) brake: f64,
+    /// The heat the brake made over the last step, slipping, W.
+    #[serde(default)]
+    pub(super) heat: f64,
     /// The rolling speed over the last step.
     pub(super) speed: f64,
     /// How far it rolled over the last step, m.
@@ -159,6 +162,7 @@ impl Wheelset {
             wheels,
             hinge,
             brake: 0.0,
+            heat: 0.0,
             speed: 0.0,
             ran: 0.0,
             event: None,
@@ -179,6 +183,12 @@ impl Wheelset {
         if !self.brake.is_finite() {
             self.brake = 0.0;
         }
+    }
+
+    /// The heat its brake made over the last step: its torque by the wheelset's turn against it ([`crate::Rubbed`]).
+    #[must_use]
+    pub const fn brake_heat(&self) -> Watts {
+        Watts::new(self.heat)
     }
 
     /// Sets its back-to-back distance, the inside faces of its two wheels apart: 1,360 mm as built for standard

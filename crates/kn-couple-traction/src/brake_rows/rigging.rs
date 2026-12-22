@@ -8,19 +8,28 @@
 //!   the speed in km/h (Wende, *Fahrdynamik des Schienenverkehrs*, Teubner 2003, on block brakes): about 0.3 at a
 //!   standstill and 0.1 at 100 km/h for a 2 t block, as `rail.md` §7 has it.
 //! - **Steady:** composite blocks and disc pads, nearly the same at every speed (`rail.md` §7: K-blocks 0.25,
-//!   LL-blocks 0.15, discs 0.35).
+//!   LL-blocks 0.15, discs 0.35), until their binder gives way in the heat ([`Lining::fade`]).
+//!
+//! An empty wagon braked as a loaded one locks its wheels, so its levers change over by its weight
+//! ([`Rigging::weighed`]).
 
-use kn_units::{Meters, MetersPerSecond, NewtonMeters, Newtons, Pascals, SquareMeters};
+use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeters, Newtons, Pascals, SquareMeters};
 
 /// One tonne-force, N (standard gravity, 9.806 65 m/s², on 1,000 kg).
 const TONNE_FORCE: f64 = 9_806.65;
+
+/// Where a composite lining begins to fade, K, over how many kelvin it does, and what is left of its friction: an organic
+/// pad's, as `kn-wear` has them (`Pad::organic`, SAE J866's codes F and E).
+const FADES: f64 = 573.15;
+const FADE_SPAN: f64 = 150.0;
+const FADED: f64 = 0.75;
 
 /// A brake block's or pad's lining.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Lining {
     /// Cast iron, by Karwatzki's formula.
     CastIron,
-    /// A lining whose friction is this at every speed and force.
+    /// A composite whose friction is this at every speed and force while it is not hot.
     Steady(f64),
 }
 
@@ -35,6 +44,25 @@ impl Lining {
                 0.6 * (16.0 * k + 100.0) / (80.0 * k + 100.0) * (v + 100.0) / (5.0 * v + 100.0)
             }
             Self::Steady(mu) => mu.max(0.0),
+        }
+    }
+
+    /// The share of its cold friction it has on a face at `temperature`. A cast-iron block has nothing in it to burn, and
+    /// what its face's heat costs it at speed is in Karwatzki's formula.
+    #[must_use]
+    pub fn fade(self, temperature: Kelvin) -> f64 {
+        match self {
+            Self::CastIron => 1.0,
+            Self::Steady(_) => 1.0 - (1.0 - FADED) * ((temperature.value() - FADES) / FADE_SPAN).clamp(0.0, 1.0),
+        }
+    }
+
+    /// The share of a tread brake's heat it leaves in the wheel ([`super::Rubbed`]).
+    #[must_use]
+    pub const fn leaves(self) -> f64 {
+        match self {
+            Self::CastIron => 0.82,
+            Self::Steady(_) => 0.95,
         }
     }
 }
@@ -67,11 +95,19 @@ impl Rigging {
         Newtons::new(net * self.leverage / blocks)
     }
 
-    /// The brake torque on each wheelset at gauge pressure `cylinder`, its tread moving at `speed`.
+    /// The brake torque on each wheelset at gauge pressure `cylinder`, its tread moving at `speed` and at `temperature`.
     #[must_use]
-    pub fn torque(&self, cylinder: Pascals, speed: MetersPerSecond) -> NewtonMeters {
+    pub fn torque(&self, cylinder: Pascals, speed: MetersPerSecond, temperature: Kelvin) -> NewtonMeters {
         let force = self.block_force(cylinder);
-        let mu = self.lining.friction(force, speed);
+        let mu = self.lining.friction(force, speed) * self.lining.fade(temperature);
         NewtonMeters::new(f64::from(self.blocks) * mu * force.value() * self.radius.value())
+    }
+
+    /// The same rigging as the weight on its wheelsets sets it: its levers at `empty` of their ratio where they bear
+    /// `borne`, less than `over`, the weight its empty-load valve changes at (`rail.md` §7, a half).
+    #[must_use]
+    pub fn weighed(self, borne: Newtons, (over, empty): (Newtons, f64)) -> Self {
+        let leverage = if borne.value() < over.value() { self.leverage * empty } else { self.leverage };
+        Self { leverage, ..self }
     }
 }

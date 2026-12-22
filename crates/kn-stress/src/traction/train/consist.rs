@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use kn_couple_traction::{Coupler, Hitch, Hose, Rails, Wheelset};
+use kn_couple_traction::{Coupler, Hitch, Rails, Wheelset};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_rail::coupler::{Draft, Knuckle, TYPE_E};
@@ -228,9 +228,9 @@ impl Train {
     }
 }
 
-/// A train's save as read back: its world's bytes, its vehicles and couplers, its brake network's bytes and hoses, its
+/// A train's save as read back: its world's bytes, its vehicles and couplers, its brake, its
 /// reading and its track.
-type Kept = (Vec<u8>, Vec<Vehicle>, Vec<Coupler>, (Vec<u8>, Vec<Hose>), Reading, Network);
+type Kept = (Vec<u8>, Vec<Vehicle>, Vec<Coupler>, super::brake::Kept, Reading, Network);
 
 impl Whole for Train {
     fn frame(&mut self) {
@@ -252,11 +252,11 @@ impl Whole for Train {
     }
 
     fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (world, vehicles, couplers, (net, hoses), reading, network): Kept = part::read(bytes, "the train")?;
+        let (world, vehicles, couplers, air, reading, network): Kept = part::read(bytes, "the train")?;
         part::same("the vehicles", vehicles.len(), self.vehicles.len())?;
         part::same("the couplers", couplers.len(), self.couplers.len())?;
         self.world = World::restore(&world).map_err(|e| format!("reading the world: {e}"))?;
-        self.air.load(&net, hoses)?;
+        self.air.load(air)?;
         (self.vehicles, self.couplers, self.reading) = (vehicles, couplers, reading);
         self.yard.network = network;
         Ok(())

@@ -370,6 +370,8 @@ Carbody (root rigid body, 6 DOF)
     freight-train low-speed grab!);
   - **Composite K-blocks / LL-blocks:** nearly speed-independent (`μ ≈ 0.25` / `0.15`), quiet smooth tread;
   - **Axle-mounted disc brakes:** steady `μ ≈ 0.35–0.38` with rotor thermal fade.
+  - **As built** (`decisions.md` §741): the brake's work heats the wheels' rims (`Rubbed`), composite linings fade in
+    the heat (`Lining::fade`), and `Rigging::weighed` is the empty-load changeover.
 - **Hunting & curving:** Because both wheels are rigidly connected on one solid `wheelset` body with real rolling radius
   difference `Δr(y)` and Polach longitudinal/lateral creepage, **self-steering on curves** and **Klingel hunting above
   `v_crit`** emerge 100% physically from the multibody equations!

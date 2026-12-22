@@ -15,7 +15,7 @@
 use std::time::Instant;
 
 use kn_align::{Piece, Plan, Pose};
-use kn_couple_traction::{Hose, Rails, Wheelset};
+use kn_couple_traction::{Rails, Wheelset};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_rail::creep::{Adhesion, Railhead};
@@ -25,7 +25,7 @@ use kn_storage::tank::{Tank, TankSpec};
 use kn_units::{CubicMeters, Meters, Radians};
 
 use crate::save::part;
-use crate::traction::train::brake::Air;
+use crate::traction::train::brake::{self, Air};
 use crate::traction::train::profile::table;
 use crate::traction::train::vehicle::{Design, Laid, WAGON, add};
 
@@ -95,9 +95,9 @@ pub struct TankerReading {
     pub cylinder: f64,
 }
 
-/// A tank wagon's save as read back: its wheelsets and barrel, its brake's network and hoses, its motion and the push
+/// A tank wagon's save as read back: its wheelsets and barrel, its brake, its motion and the push
 /// on it, its brake's times and its readings.
-type Kept = (Vec<Wheelset>, Tank, (Vec<u8>, Vec<Hose>), (DVec3, (DVec3, DVec3)), [Option<f64>; 2], [f64; 4]);
+type Kept = (Vec<Wheelset>, Tank, brake::Kept, (DVec3, (DVec3, DVec3)), [Option<f64>; 2], [f64; 4]);
 
 impl Tanker {
     fn save(&self) -> Result<Vec<u8>, String> {
@@ -111,9 +111,9 @@ impl Tanker {
     }
 
     fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (sets, tank, (net, hoses), (velocity, push), [braked, stopped], [acceleration, surge, held, from]): Kept =
+        let (sets, tank, air, (velocity, push), [braked, stopped], [acceleration, surge, held, from]): Kept =
             part::read(bytes, "a tank wagon")?;
-        self.air.load(&net, hoses)?;
+        self.air.load(air)?;
         (self.sets, self.tank, self.velocity, self.push) = (sets, tank, velocity, push);
         (self.braked, self.stopped) = (braked, stopped);
         (self.acceleration, self.surge, self.held, self.from) = (acceleration, surge, held, from);
