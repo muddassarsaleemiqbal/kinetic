@@ -31,7 +31,7 @@ pub use boulders::{Boulders, Stone, StoneKey, Stones};
 pub use bucket::Bucket;
 pub use cutter::Cutter;
 pub use drainage::{Drainage, DrainageSaved, erodible};
-pub use load::Load;
+pub use load::{BedLoad, Floor, Load};
 pub use pad::{Ground, Pad};
 pub use rest::Rest;
 pub use shoe::Shoe;

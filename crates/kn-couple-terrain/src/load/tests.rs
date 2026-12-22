@@ -6,6 +6,8 @@ use kn_physics::{BodyDesc, ExternalKind, Material, Pose, RowSide, Settings, Shap
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_units::Meters;
 
+mod bed;
+
 use super::Load;
 
 /// About a tonne of clay: 1.2 m³ of bank would be 2,000 kg (`terrain.md` §4.2), this is half of it.

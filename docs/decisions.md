@@ -23075,3 +23075,22 @@ still driven by set sprocket motors.
   makes a ground-speed PTO. Its dogs go in only under 5 rad/s apart (this crate's choice), and grind until then.
 
 Left: the wear of a joint run past 25°, the shaft's weight, and the bare shaft as a hazard to a person (its guard).
+
+## 621. A tipping body's load slides out as a body of its own (`kn-couple-terrain` `load/bed.rs`; audit D10, `terrain.md` §6.5) (2026-12-22)
+
+The design has a tipping body's load slide as one mass past its friction on steel and asks for "a body payload moving along the body
+floor". T6's truck still let its load run out of a round hole by Beverloo's law, which the design rules out for a tipping body.
+
+- **At rest it is the bed's payload; sliding it is a body on a slider.** A payload moved along its bed each step would need its own
+  inertia fed back as a force found a step late, and a load of 22 t on a frame of 6 t is past the ratio of one at which that grows
+  from step to step. As a body its start, run and end are solved with the bed.
+- **It lets go when what it feels along the floor passes `N tan δ + c_a A`**, what it feels being gravity less the bed's own acceleration.
+  So a truck pulling away with its gate open can shed sand on the level, and 15 t of clay hangs on to 40.6° where sand goes at 20°.
+- **Adhesion breaks at the soil's shear displacement `K`** and is back once the load has stood for a quarter of a second.
+- **Its own mass is a hundredth of the load**, the rest its payload, so what has left is counted in ticks and the end of it goes whole.
+- **What passes the tail breaks off each step** as parcels at the block's speed; the block keeps its height and grows shorter.
+
+Tested: the two angles to 0.1°, the run at `g (sin θ − cos θ tan δ)` to 1 %, momentum kept by bed, load and parcels in free space, every
+tick accounted for, and half a load that stops on a bed let down and goes again.
+
+Left: T6's trucks are being rebuilt on engines, and take it then. The load does not shear within itself or heap against the front wall.

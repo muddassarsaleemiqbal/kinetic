@@ -107,7 +107,7 @@ impl Load {
 }
 
 /// The loose volume of `soil`, m³: each kind's mass over its loose density.
-fn volume(soil: &Ledger) -> f64 {
+pub(super) fn volume(soil: &Ledger) -> f64 {
     SoilKind::ALL.iter().fold(0.0, |sum, &k| {
         let mut one = Ledger::new();
         let mass = if one.add(k, soil.ticks(k)) { one.mass().value() } else { 0.0 };
