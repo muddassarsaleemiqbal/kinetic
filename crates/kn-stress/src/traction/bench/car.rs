@@ -10,13 +10,14 @@
 //! - **Free driving**: the pedals and the wheel are whoever's holding the keys.
 
 mod build;
-mod cockpit;
+mod corner;
 mod course;
 mod design;
 mod driver;
 mod ferry;
 mod nuts;
 mod run;
+mod steered;
 #[cfg(test)]
 mod tests;
 

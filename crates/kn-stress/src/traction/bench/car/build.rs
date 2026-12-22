@@ -1,36 +1,37 @@
-//! A vehicle built from its design: a body on four sprung corners. Each corner's carrier slides up and down on its
-//! spring and damper; a front corner's knuckle turns in it about a kingpin, held to the angle the driver steers by the
-//! steering's stiffness; and the wheel turns on its hub.
+//! A vehicle built from its design: a body on four sprung corners. Each corner's carrier slides up and down, its spring,
+//! damper and stops between it and the body (`corner.rs`); a front corner's knuckle turns in it about a kingpin, held by a
+//! tie rod to the rack the driver's hands turn (`steered.rs`); and the wheel turns on its hub.
 
-use kn_couple_traction::{Road, Tyre};
+use kn_couple_traction::{Hitch, Road, Rolled, Sprung, Tyre};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
-    BodyDesc, BodyId, Compliance, Drive, JointDesc, JointId, JointKind, JointMotion, MassProperties, Material, Pose,
-    Settings, Shape, World,
+    BodyDesc, BodyId, Drive, JointId, JointMotion, MassProperties, Material, Pose, Settings, Shape, World,
 };
+use kn_suspension::spring::{AntiRoll, Bar};
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{
-    KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters, NewtonMetersPerRadian,
-    NewtonSecondsPerMeter, Newtons, NewtonsPerMeter, Pascals,
+    Kelvin, KilogramMetersSquared, Kilograms, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters,
+    Newtons, Pascals,
 };
 
+use super::corner::corner;
 use super::design::Design;
 use super::driver::Bicycle;
+use super::steered::Steered;
 
-/// The dampers' share of critical (Gillespie 1992, ch. 5: 0.2–0.4).
-const DAMPED: f64 = 0.3;
-/// A corner's travel either way from where it stands, m.
-const TRAVEL: f64 = 0.12;
 /// The air's density at 15 °C and sea level, kg/m³ (ISO 2533).
 const AIR: f64 = 1.225;
 
 /// One corner.
 pub(super) struct Corner {
     pub tyre: Tyre,
-    /// The hub the wheel turns on, the slide its carrier rides and, at the front, the kingpin.
+    /// The hub the wheel turns on.
     pub hub: JointId,
-    pub slide: JointId,
-    pub kingpin: Option<JointId>,
+    /// Its spring, damper and stops, from the body to its carrier.
+    pub sprung: Sprung,
+    /// Its carrier, and at the front the knuckle that turns in it.
+    pub carrier: BodyId,
+    pub knuckle: Option<BodyId>,
 }
 
 /// The vehicle: its corners front left, front right, rear left, rear right.
@@ -39,22 +40,25 @@ pub(super) struct Car {
     pub body: BodyId,
     pub corners: Vec<Corner>,
     pub design: Design,
+    pub steered: Steered,
+    /// Its anti-roll bars.
+    bars: Vec<Rolled>,
     /// Where the whole vehicle's centre is in its body's frame, on its centre line under the body's centre.
     drop: DVec3,
 }
 
-struct Place {
-    tilt: DQuat,
-    speed: f64,
+pub(super) struct Place {
+    pub tilt: DQuat,
+    pub speed: f64,
 }
 
 impl Place {
-    fn pose(&self, local: DVec3) -> Pose {
+    pub fn pose(&self, local: DVec3) -> Pose {
         Pose { position: self.tilt * local, rotation: self.tilt }
     }
 }
 
-fn body(
+pub(super) fn body(
     w: &mut World,
     (mass, size): (f64, DVec3),
     inertia: [f64; 3],
@@ -83,7 +87,7 @@ fn ground(world: &mut World, place: &Place, edge: Option<f64>) -> Option<()> {
 }
 
 /// A cube whose steel would weigh `mass`, its side at least 40 mm.
-fn lump(mass: f64) -> DVec3 {
+pub(super) fn lump(mass: f64) -> DVec3 {
     DVec3::splat(libm::cbrt(mass / 7_850.0).max(0.04))
 }
 
@@ -116,42 +120,14 @@ impl Car {
             let size = sizes.get(axle)?;
             corners.push(corner(&mut world, (chassis, centre), (&d, size), (axle == 0, side), &place)?);
         }
+        let bars = corners
+            .chunks(2)
+            .zip(d.bars)
+            .map(|(pair, bar)| barred(&mut world, chassis, pair, (d.track, bar)))
+            .collect::<Option<Vec<_>>>()?;
+        let steered = Steered::new(&mut world, (chassis, centre), &corners, &d, &place)?;
         let drop = DVec3::new((d.front - 0.5) * d.wheelbase - forward, d.height - height, 0.0);
-        Some(Self { world, body: chassis, corners, design, drop })
-    }
-
-    /// The angle Ackermann's linkage turns the front wheel on `side` to, the left (−1) or the right (1), at `steer`.
-    fn linkage(&self, steer: f64, side: f64) -> f64 {
-        let (l, half) = (self.design.wheelbase, 0.5 * self.design.track);
-        // Left wheels stand at −z, and a left turn's centre lies that way.
-        if steer.abs() < 1e-9 { 0.0 } else { libm::atan(l / (l / libm::tan(steer) + side * half)) }
-    }
-
-    /// What the front wheels put on the steering held at `steer`, N·m to the left at their kingpins, and its stiffness
-    /// there, N·m/rad: how far they stand off where it holds them.
-    pub fn felt(&self, steer: f64) -> (f64, f64) {
-        let [stiffness, _] = self.design.steering;
-        self.corners.iter().zip([-1.0, 1.0]).fold((0.0, 0.0), |(moment, stiff), (c, side)| {
-            match c.kingpin.and_then(|pin| self.world.joint_motion(pin)) {
-                Some(JointMotion::Turning { angle, .. }) => {
-                    (moment + stiffness * (angle.value() - self.linkage(steer, side)), stiff + stiffness)
-                }
-                _ => (moment, stiff),
-            }
-        })
-    }
-
-    /// Holds the front wheels at `steer` radians to the left, the inner one more, as Ackermann's linkage does, against
-    /// the steering's stiffness.
-    pub fn steer(&mut self, steer: f64) {
-        let [stiffness, _] = self.design.steering;
-        for (c, side) in self.corners.iter().zip([-1.0, 1.0]) {
-            let Some(pin) = c.kingpin else { continue };
-            let angle = self.linkage(steer, side);
-            let torque = NewtonMeters::new(stiffness * angle);
-            let drive = Drive::Torque { torque, damping: NewtonMeterSecondsPerRadian::new(0.0) };
-            self.world.set_joint_drive(pin, drive);
-        }
+        Some(Self { world, body: chassis, corners, design, steered, bars, drop })
     }
 
     /// The driven axles turned with `torque` between them, N·m, each wheel with half its axle's: open differentials.
@@ -175,36 +151,22 @@ impl Car {
 
     /// One step on the road each wheel stands on. False where a row could not be set.
     pub fn step<R: Road>(&mut self, road: impl Fn(&Tyre) -> R) -> bool {
-        self.bars();
         self.drag();
-        let mut fine = true;
+        let speed = self.motion()[0].length();
+        let mut fine = self.steered.prepare(&mut self.world, MetersPerSecond::new(speed));
+        for bar in &mut self.bars {
+            fine &= bar.prepare(&mut self.world);
+        }
         for c in &mut self.corners {
             let under = road(&c.tyre);
             fine &= c.tyre.prepare(&mut self.world, &under);
+            fine &= c.sprung.prepare(&mut self.world, (Kelvin::STANDARD_AMBIENT, MetersPerSecond::new(speed)));
         }
         self.world.step();
         for c in &mut self.corners {
             c.tyre.finish(&self.world);
         }
         fine
-    }
-
-    /// Each axle's anti-roll bar: a couple on its two slides against the difference of their travels.
-    fn bars(&mut self) {
-        let track = self.design.track;
-        for (pair, bar) in self.corners.chunks(2).zip(self.design.bars) {
-            let [left, right] = pair else { continue };
-            let travel = |c: &Corner| match self.world.joint_motion(c.slide) {
-                Some(JointMotion::Sliding { travel, .. }) => travel.value(),
-                _ => 0.0,
-            };
-            // A roll of `φ` parts the slides by `φ t`, and the bar's couple `K φ` is a force `K φ / t` at each.
-            let force = bar * (travel(left) - travel(right)) / (track * track);
-            for (joint, force) in [(left.slide, -force), (right.slide, force)] {
-                let drive = Drive::Force { force: Newtons::new(force), damping: NewtonSecondsPerMeter::new(0.0) };
-                self.world.set_joint_drive(joint, drive);
-            }
-        }
     }
 
     /// It as its driver has learnt it: each axle's tyres at the load they stand under.
@@ -253,58 +215,10 @@ impl Car {
     }
 }
 
-/// One corner under the body, whose centre is `centre` from the vehicle's middle on the road.
-fn corner(
-    world: &mut World,
-    (chassis, centre): (BodyId, DVec3),
-    (d, size): (&Design, &Generated),
-    (front, side): (bool, f64),
-    place: &Place,
-) -> Option<Corner> {
-    let (share, x) = if front { (d.front, 0.5) } else { (1.0 - d.front, -0.5) };
-    let r0 = size.free.value();
-    let hub = DVec3::new(x * d.wheelbase, r0, side * 0.5 * d.track);
-    let ahead = place.tilt * DVec3::X * place.speed;
-    let (on, omega) = (0.5 * d.mass * share, core::f64::consts::TAU * d.ride);
-    let k = on * omega * omega;
-    let [knuckle, wheel] = d.corner;
-    let still = |m: f64| [m * 0.01; 3];
-    let weight = if front { 0.5 * knuckle } else { knuckle };
-    let carrier = body(world, (weight, lump(weight)), still(weight), place.pose(hub), [ahead, DVec3::ZERO])?;
-    // The spring carries its share of the weight where the vehicle stands: free, it is that much longer.
-    let sag = 9.806_65 * (on - knuckle - wheel) / k;
-    let slide = JointKind::Slider { limits: Some([Meters::new(sag - TRAVEL), Meters::new(sag + TRAVEL)]) };
-    let spring = Compliance {
-        linear_stiffness: NewtonsPerMeter::new(k),
-        linear_damping: NewtonSecondsPerMeter::new(2.0 * DAMPED * libm::sqrt(k * on)),
-        ..Compliance::default()
-    };
-    let joint = JointDesc::new(slide, hub - centre - DVec3::Y * sag, DVec3::ZERO, DVec3::Y).with_compliance(spring);
-    let slide = world.add_joint(chassis, carrier, &joint).ok()?;
-    let hinge = |axis| JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, axis);
-    let (kingpin, holder) = if front {
-        let [stiffness, trail] = d.steering;
-        let held = body(world, (weight, lump(weight)), still(weight), place.pose(hub), [ahead, DVec3::ZERO])?;
-        // Damped at three tenths of critical for the wheel, the tyre and the steering it turns with.
-        let turned = wheel * r0 * r0 / 2.0 + weight * 0.02;
-        let steering = Compliance {
-            angular_stiffness: NewtonMetersPerRadian::new(stiffness),
-            angular_damping: NewtonMeterSecondsPerRadian::new(2.0 * DAMPED * libm::sqrt(stiffness * turned)),
-            ..Compliance::default()
-        };
-        let ahead_of = DVec3::X * trail;
-        let mut pin = hinge(DVec3::Y).with_compliance(steering);
-        (pin.anchor_parent, pin.anchor_child) = (ahead_of, ahead_of);
-        (Some(world.add_joint(carrier, held, &pin).ok()?), held)
-    } else {
-        (None, carrier)
-    };
-    let (rim, wide) = (0.5 * r0, size.width.value());
-    let turn = [wheel * r0 * r0 / 2.0, wheel * r0 * r0 / 2.0, wheel * r0 * r0 * 0.8];
-    let rolling = [ahead, place.tilt * DVec3::Z * (-place.speed / r0)];
-    let shape = DVec3::new(2.0 * rim, 2.0 * rim, wide);
-    let turning = body(world, (wheel, shape), turn, place.pose(hub), rolling)?;
-    let hub = world.add_joint(holder, turning, &hinge(DVec3::Z)).ok()?;
-    let tyre = Tyre::new(world, (turning, hub), DVec3::Z, *size, size.placard).ok()?;
-    Some(Corner { tyre, hub, slide, kingpin })
+/// An anti-roll bar of a diameter between the carriers of a `pair` of corners `track` apart.
+fn barred(world: &mut World, chassis: BodyId, pair: &[Corner], (track, bar): (f64, f64)) -> Option<Rolled> {
+    let [left, right] = pair else { return None };
+    let bar = AntiRoll { bar: Bar::solid(Meters::new(bar)), span: Meters::new(track - 0.45), arm: Meters::new(0.25) };
+    let ends = [left, right].map(|c| Hitch { body: c.carrier, point: DVec3::ZERO });
+    Rolled::bar(world, (chassis, DVec3::Y), ends, (bar, 40.0)).ok()
 }

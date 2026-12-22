@@ -52,6 +52,7 @@ kn-person.workspace = true
 kn-physics.workspace = true
 kn-rail.workspace = true
 kn-rail-network.workspace = true
+kn-suspension.workspace = true
 kn-storage.workspace = true
 kn-structure.workspace = true
 kn-terrain.workspace = true

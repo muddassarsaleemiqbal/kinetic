@@ -3,13 +3,13 @@
 use kn_couple_traction::{Laid, Plane, Tread as Shoe, Tyre};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, World};
+use kn_suspension::hands::{Ask, Foot};
 use kn_tyre::road::road_grip;
 use kn_tyre::thermal::{LEGAL_DEPTH, Tread};
 use kn_tyre::wet;
-use kn_units::{Meters, MetersPerSecond, NewtonMeters, Pascals, Radians};
+use kn_units::{Meters, MetersPerSecond, NewtonMeters, Pascals, Radians, Seconds};
 
 use super::build::Car;
-use super::cockpit::{Cockpit, column};
 use super::course::{Lane, RADIUS, lanes, line};
 use super::design::Kind;
 use super::driver::{Bicycle, Channel, turned};
@@ -98,7 +98,7 @@ impl Test {
     }
 }
 
-/// What the keys ask of the driver's hands and feet in free driving ([`super::cockpit`]): the pedals 0 to 1, and the wheel −1
+/// What the keys ask of the driver's hands and feet in free driving ([`kn_suspension::hands`]): the pedals 0 to 1, and the wheel −1
 /// (right) to 1 (left) of its lock.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hands {
@@ -119,8 +119,10 @@ pub struct Reading {
     pub time: f64,
     /// Its speed, m/s.
     pub speed: f64,
-    /// The front wheels' steer asked, rad to the left.
+    /// The front wheels' steer as the steering wheel stands, rad to the left.
     pub steer: f64,
+    /// What the driver feels at it, N·m to the left.
+    pub torque: f64,
     /// Its side acceleration, g, to the left.
     pub lateral: f64,
     /// The most so far, whichever way.
@@ -169,7 +171,8 @@ pub struct Cars {
     struck: Vec<usize>,
     /// The driver's hands in free driving.
     pub hands: Hands,
-    cockpit: Cockpit,
+    /// Their feet on the throttle and the brake.
+    feet: [Foot; 2],
     start: DVec3,
     /// The circle's sums for its gradient's line: count, a, δ, a², aδ.
     sums: [f64; 5],
@@ -211,7 +214,7 @@ impl Cars {
             lanes: lanes(design.size[2], kind == Kind::Truck),
             struck: Vec::new(),
             hands: Hands::default(),
-            cockpit: Cockpit::default(),
+            feet: [Foot::default(); 2],
             sums: [0.0; 5],
             ended: None,
             reading: Reading::default(),
@@ -264,12 +267,14 @@ impl Cars {
         self.ended.is_some_and(|at| self.clock - at > AFTER)
     }
 
-    /// Turns the wheel: a driver's towards the line of the test, or the hands' that hold it.
+    /// Turns the wheel: a driver's towards the line of the test, or the hands' that hold it, a key's or none.
     fn steer(&mut self, pose: &Pose, speed: f64, dt: f64) {
         let asked = match self.test {
             Test::Free => {
-                self.steer = column(self.steer, self.hands.wheel, speed, self.car.felt(self.steer), dt);
-                self.car.steer(self.steer);
+                let key = self.hands.wheel;
+                self.car.steered.ask =
+                    if key == 0.0 { Ask::Loose } else { Ask::Hold(self.car.steered.lock() * key.clamp(-1.0, 1.0)) };
+                self.car.steered.calm = None;
                 return;
             }
             Test::Park => 0.0,
@@ -278,7 +283,9 @@ impl Cars {
             }
         };
         self.steer = turned(self.steer, asked, dt);
-        self.car.steer(self.steer);
+        // A driver who knows the course is as quick at speed as parked.
+        self.car.steered.calm = Some(MetersPerSecond::new(0.0));
+        self.car.steered.ask = Ask::Hold(self.car.steered.wheel(self.steer));
     }
 
     /// The steer that follows the test's line.
@@ -329,8 +336,10 @@ impl Cars {
             Test::Brake { .. } | Test::Stop(_) | Test::Park => (0.0, 1.0),
             Test::Free => {
                 let way = if self.hands.back { -0.3 } else { 1.0 };
-                self.cockpit.press([self.hands.throttle, self.hands.brake], dt);
-                let [throttle, brake] = self.cockpit.pedals;
+                for (foot, asked) in self.feet.iter_mut().zip([self.hands.throttle, self.hands.brake]) {
+                    foot.press(asked, Seconds::new(dt));
+                }
+                let [Foot(throttle), Foot(brake)] = self.feet;
                 (throttle * way * mass * G, brake)
             }
         };
@@ -366,7 +375,9 @@ impl Cars {
         let r = &mut self.reading;
         r.time = (self.clock - SETTLE).max(0.0);
         r.speed = speed;
-        r.steer = self.steer;
+        let felt = self.car.steered.steering.felt;
+        r.steer = self.car.steered.steers(felt.angle);
+        r.torque = felt.torque;
         r.lateral += (lateral - r.lateral) * (dt / 0.1);
         if begun {
             r.most = r.most.max(r.lateral.abs());

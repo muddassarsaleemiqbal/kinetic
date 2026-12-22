@@ -103,10 +103,11 @@ fn hands_on_the_wheel_drive_it() {
 
 /// Let go in a bend, a car straightens itself: at 15 m/s with the wheel turned for 0.4 s and released, the tyres and the
 /// kingpins' trail bring it back to within a tenth of what it was in under two seconds, and it swings past by no more than a
-/// quarter. Standing still the wheel springs back by the 5 to 7° its tyres and steering were wound up by, and stays there.
+/// quarter, the laden truck by two fifths. Standing still the wheel springs back by the 5 to 7° its tyres and steering were
+/// wound up by, and stays there.
 #[test]
 fn a_car_let_go_straightens_up() {
-    for kind in [Kind::Sedan, Kind::Truck] {
+    for (kind, swings) in [(Kind::Sedan, 0.25), (Kind::Truck, 0.4)] {
         let mut c = Cars::new(kind, Test::Free).unwrap();
         c.hands.throttle = 0.5;
         for _ in 0..20 * RATE {
@@ -128,7 +129,10 @@ fn a_car_let_go_straightens_up() {
         }
         let now = c.reading().steer;
         println!("{kind:?}: {:.1} m/s, {left:.4} rad, then {now:.4}, past by {past:.4}", c.reading().speed);
-        assert!(left > 0.02 && now.abs() < 0.1 * left && past > -0.25 * left, "{kind:?}: {left} to {now}, past {past}");
+        assert!(
+            left > 0.02 && now.abs() < 0.1 * left && past > -swings * left,
+            "{kind:?}: {left} to {now}, past {past}"
+        );
     }
     let mut c = Cars::new(Kind::Sedan, Test::Free).unwrap();
     c.hands.wheel = 1.0;

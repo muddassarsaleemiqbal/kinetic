@@ -25655,6 +25655,60 @@ runs away to the floor.
 
 **Left.** A resistor that heats, a load limiter, a drive that proves its torque before it lets the brake off.
 
+## 772. Suspension and steering from their parts (`kn-suspension`, `kn_couple_traction::suspension_rows`, PLAN §5.4, §22.3, `tyres-tracks-rail.md` §5.2) (2026-12-22)
+
+**Context.** PLAN §22.3 asks for real suspension and a steering rack's real rate, and §5.4 lists springs, dampers, racks and
+boxes among the parts whose behaviour the core gives. Nothing gave it: the lab's cars stood on a constant rate and 0.3 of
+critical damping, and their front wheels were held to an angle through a stiffness.
+
+**Decision.** `kn-suspension`, a crate with no bodies in it (`traction`, rank 10):
+
+- **Springs** have the rate their steel and sizes give: coils (with their coils bound), torsion bars, anti-roll bars with
+  their arms' bend, and leaves.
+- **Leaves rub.** Each stepped leaf carries the end's load at its tip and slides there on the next as the stack bends; the
+  work of that is a friction of `μ F t (n − 1) / l` at the middle, my own sum: 8 % of the load for ten 12 mm leaves. It turns
+  over a short travel (Dahl). Fancher's measured truck springs (SAE 800905) would check it, but I could read only the
+  abstract; it does say that the friction does not depend on how fast the spring is worked, as here.
+- **Dampers** are a piston with a bleed, shims that lift past a crack pressure, and a gap round it (Schickhofer and
+  Antonopoulos, arXiv 2208.06343). So they rise steeply while slow and give way when fast, cavitate where their gas or their foot
+  valve cannot keep up, warm by their work, thin and fade, and weaken as they lose oil.
+- **Bump stops** are foam: its walls' stiffness and Boyle's law for the gas in its cells. **Gas struts** stand on an
+  accumulator through an orifice and can be locked.
+- **Steering:** the driver turns a column that a torsion bar joins to the pinion. How far the bar twists is all that a
+  rotary valve or a motor goes by. The valve's bridge solved with the rack moving gives, from the same sum, a light middle, help
+  that rises steeply, a wheel that goes heavy when it is spun faster than its pump follows, and one with only its own oil to
+  push round when the pump stops.
+- **Hands and feet** (`tyres-tracks-rail.md` §5.2) take §734's speeds and pedal times, and never more than two hands' 38 N·m.
+  This replaces §734's `cockpit.rs`, which worked a free column out by itself from a friction, a damping and a stiffness it was
+  given: a key let go now leaves the real wheel to run back by the tyres' moment through the rods, the rack and the help.
+
+In the world each is a compliant row at its law's own slope (`Sprung`, `Rolled`, `TieRod`, `Steering`).
+
+- **A stop has a row of its own,** since it only pushes: summed with a damper's, it pulled as it let go.
+- **The driver's hands are a row too.** A drive on the column's joint is not solved with the rows, and stood 5 % off.
+- **A helper's row gives way as the rack follows the twist,** and leads it by 8 ms. Taken as a force it rang at every step.
+
+The traction lab's four vehicles stand on these now, their wire chosen for the rates they had, the truck on leaves with a
+hydraulic rack. A carrier that slides would be steered by a tie rod's own swing, so the rods there act along the rack.
+
+Left out: wishbones as bodies (the vehicles are Phase 2's), a rack's variable ratio, a recirculating ball's own friction,
+a column's universal joints, a strut's bending friction, and stops that tear.
+
+**Effect** (was §511's, its tyres since mended):
+
+| | understeer, ° a g | most to the side, g | dry stop, m (locked) | wet stop, m (1.6 mm) | parked on 20°, mm a minute |
+| --- | --- | --- | --- | --- | --- |
+| Sedan | 3.20 | 0.71 | 42.4 (50.7) | 39.7 (58.7) | 0.0005 |
+| Coupe | 1.04 | 0.93 | 36.1 (43.8) | 34.3 (50.7) | 0.0001 |
+| Pickup | 2.57 | 0.76 | 43.5 (51.8) | 39.9 (59.2) | 0.0000 |
+| Truck | | | 56.3 (64.8) | 49.0 (72.9) | 0.0029 |
+
+All four take their lane changes at §511's speeds.
+
+**Tests.** A quarter car falling onto its bump stop follows the same law run at 48 kHz within 4 mm. A leaf-sprung corner stops
+within its friction of its rest and sleeps. A 24 mm bar parts two wheels' hop as by hand. 4 N·m at the wheel holds a rack
+against 80 kN/m with a motor, with oil and alone, without a tremor.
+
 ## 773. What the dense solve takes for rounding (`kn-constraint` `dense.rs`) (2026-12-22)
 
 **Context.** A car on §772's dampers, parked on a slope, moved up and down by millimetres for ever. Every few steps one

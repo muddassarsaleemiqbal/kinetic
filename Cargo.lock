@@ -3832,6 +3832,7 @@ dependencies = [
  "kn-physics",
  "kn-rail",
  "kn-rail-network",
+ "kn-suspension",
  "kn-terrain",
  "kn-terrain-contact",
  "kn-terrain-soil",
@@ -4594,6 +4595,7 @@ dependencies = [
  "kn-save",
  "kn-storage",
  "kn-structure",
+ "kn-suspension",
  "kn-terrain",
  "kn-terrain-contact",
  "kn-terrain-soil",
@@ -4623,6 +4625,15 @@ dependencies = [
  "kn-body",
  "kn-math",
  "kn-sparse",
+ "kn-units",
+ "libm",
+ "serde",
+]
+
+[[package]]
+name = "kn-suspension"
+version = "0.1.0"
+dependencies = [
  "kn-units",
  "libm",
  "serde",

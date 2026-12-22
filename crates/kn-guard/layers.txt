@@ -80,6 +80,7 @@ kn-terrain-world terrain 12
 kn-terrain terrain 13
 
 kn-rail-network traction 10
+kn-suspension traction 10
 kn-tyre traction 12
 kn-track traction 12
 kn-rail traction 12

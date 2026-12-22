@@ -1,0 +1,16 @@
+[package]
+name = "kn-suspension"
+version = "0.1.0"
+description = "Suspension and steering: coil, leaf, torsion and anti-roll bar springs from their geometry, dampers from their pistons, valves and oil, bump stops, hydropneumatic struts, racks and columns with hydraulic or electric assist, and the hands and feet that work them."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+libm.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

@@ -5,7 +5,7 @@ use kn_couple_traction::Plane;
 use kn_units::{NewtonMeters, Radians};
 
 use super::super::build::Car;
-use super::super::design::Design;
+use super::super::design::{Design, Spring, Steers};
 use super::super::driver::Channel;
 use super::{Cars, Kind, RATE, Test};
 
@@ -25,9 +25,18 @@ const PICKUP: Design = Design {
     size: [5.4, 1.1, 1.9],
     tyres: ["255/70R17 112H", "255/70R17 112H"],
     corner: [30.0, 55.0],
-    ride: 1.3,
-    bars: [35e3, 8e3],
-    steering: [12e3, 0.03],
+    springs: [Spring::Coil([0.015, 0.115, 7.9]), Spring::Coil([0.014, 0.115, 7.0])],
+    dampers: [[0.046, 4.0e5, 1.8e5], [0.040, 4.0e5, 1.8e5]],
+    bars: [0.019, 0.013],
+    steering: Steers {
+        rack: [0.05, 0.075],
+        arm: 0.14,
+        trail: 0.03,
+        rods: 610e3,
+        friction: 200.0,
+        oil: false,
+        most: 12e3,
+    },
     brakes: 0.68,
     filling: 0.0,
     driven: [0.5, 0.5],

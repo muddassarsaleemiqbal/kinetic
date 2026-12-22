@@ -15,6 +15,7 @@ kn-net-heat.workspace = true
 kn-physics.workspace = true
 kn-rail.workspace = true
 kn-rail-network.workspace = true
+kn-suspension.workspace = true
 kn-terrain.workspace = true
 kn-terrain-contact.workspace = true
 kn-terrain-soil.workspace = true

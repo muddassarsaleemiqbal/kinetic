@@ -1,5 +1,8 @@
 //! The four vehicles, each what its axles, springs and tyres are.
 //!
+//! Its springs, dampers, bars and steering are parts with sizes (`kn-suspension`), whose rates follow from their wire, chosen
+//! for those figures.
+//!
 //! The tyres are the ones `tyres-tracks-rail.md` §5.1 names and make their own grip; masses, lengths and springs are
 //! typical figures of each class (Gillespie, *Fundamentals of Vehicle Dynamics*, SAE, 1992: passenger cars ride at
 //! 1–1.5 Hz, ch. 5, and roll 4–7° a g, ch. 6), estimates for vehicles of their kind and not one vehicle's.
@@ -34,13 +37,14 @@ pub(super) struct Design {
     pub tyres: [&'static str; 2],
     /// A knuckle's mass and a wheel's.
     pub corner: [f64; 2],
-    /// Its ride rate, Hz.
-    pub ride: f64,
-    /// Its anti-roll bars, front and rear: N·m a radian of the body's roll.
+    /// Each axle's springs, a wheel's own.
+    pub springs: [Spring; 2],
+    /// Each axle's dampers: bore, m, and the pressures its valves crack at, pulled out and pushed in, Pa.
+    pub dampers: [[f64; 3]; 2],
+    /// Its anti-roll bars' diameters, front and rear, m, across its track less 0.45 m on arms of 0.25.
     pub bars: [f64; 2],
-    /// A steered wheel's steering stiffness about its kingpin, N·m/rad, and the kingpin's trail ahead of the wheel's
-    /// centre, m: the rack, column and bushes a tyre's side force and aligning moment wind up (Gillespie, §6).
-    pub steering: [f64; 2],
+    /// Its steering.
+    pub steering: Steers,
     /// The front brakes' share of the braking.
     pub brakes: f64,
     /// The time constant its brakes come on with, s: air has to fill a truck's chambers, 0.6 s to three quarters of
@@ -54,6 +58,38 @@ pub(super) struct Design {
     /// on 2.2 m² for a saloon, 0.34 on 2.0 for a coupe, 0.40 on 3.2 for a pickup, 0.65 on 8.0 for a rigid truck).
     pub drag: f64,
 }
+
+/// A wheel's spring.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Spring {
+    /// A coil: its wire, its coils' mean diameter, m, and how many are active.
+    Coil([f64; 3]),
+    /// Leaves: length, width and thickness, m, and how many are full and stepped.
+    Leaf([f64; 5]),
+}
+
+/// A steering.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Steers {
+    /// How far a turn of the wheel moves the rack, m, and how far it goes each way.
+    pub rack: [f64; 2],
+    /// Its steering arms' length, m.
+    pub arm: f64,
+    /// The kingpin's trail ahead of the wheel's centre, m.
+    pub trail: f64,
+    /// What a tie rod gives with its balls, the rack's mounts and the arm it pulls, N/m.
+    pub rods: f64,
+    /// Its rack's friction, N.
+    pub friction: f64,
+    /// Whether oil helps it rather than a motor, and the most it is helped by, N.
+    pub oil: bool,
+    /// The most it is helped by, N.
+    pub most: f64,
+}
+
+/// A car's steering: a motor on a rack of 50 mm a turn with 140 mm arms, 17.6 to 1.
+const CAR: Steers =
+    Steers { rack: [0.05, 0.075], arm: 0.14, trail: 0.025, rods: 410e3, friction: 200.0, oil: false, most: 9e3 };
 
 impl Kind {
     /// The next one round.
@@ -99,9 +135,10 @@ impl Kind {
                 size: [4.6, 0.9, 1.8],
                 tyres: ["205/55R16 91V", "205/55R16 91V"],
                 corner: [20.0, 20.0],
-                ride: 1.2,
-                bars: [30e3, 12e3],
-                steering: [8e3, 0.025],
+                springs: [Spring::Coil([0.013, 0.12, 6.3]), Spring::Coil([0.012, 0.11, 8.9])],
+                dampers: [[0.036, 3.5e5, 1.5e5], [0.032, 3.0e5, 1.3e5]],
+                bars: [0.019, 0.015],
+                steering: CAR,
                 brakes: 0.72,
                 filling: 0.0,
                 driven: [1.0, 0.0],
@@ -117,9 +154,10 @@ impl Kind {
                 size: [4.5, 0.65, 1.95],
                 tyres: ["245/35R20 95Y", "305/30R21 104Y"],
                 corner: [22.0, 26.0],
-                ride: 1.6,
-                bars: [50e3, 12e3],
-                steering: [16e3, 0.025],
+                springs: [Spring::Coil([0.013, 0.10, 8.5]), Spring::Coil([0.014, 0.10, 8.3])],
+                dampers: [[0.040, 3.8e5, 1.8e5], [0.046, 3.8e5, 1.8e5]],
+                bars: [0.021, 0.0145],
+                steering: Steers { rack: [0.055, 0.075], rods: 820e3, ..CAR },
                 brakes: 0.62,
                 filling: 0.0,
                 driven: [0.0, 1.0],
@@ -135,9 +173,10 @@ impl Kind {
                 size: [5.9, 1.2, 2.03],
                 tyres: ["LT275/65R18 123S", "LT275/65R18 123S"],
                 corner: [35.0, 40.0],
-                ride: 1.3,
-                bars: [40e3, 8e3],
-                steering: [14e3, 0.03],
+                springs: [Spring::Coil([0.015, 0.115, 6.9]), Spring::Leaf([1.4, 0.06, 0.0075, 0.0, 7.0])],
+                dampers: [[0.046, 4.0e5, 1.8e5], [0.040, 4.0e5, 1.8e5]],
+                bars: [0.019, 0.013],
+                steering: Steers { trail: 0.03, rods: 710e3, most: 12e3, ..CAR },
                 brakes: 0.68,
                 filling: 0.0,
                 driven: [0.0, 1.0],
@@ -153,9 +192,18 @@ impl Kind {
                 size: [9.0, 2.6, 2.5],
                 tyres: ["385/65R22.5 160K", "385/65R22.5 160K"],
                 corner: [200.0, 110.0],
-                ride: 1.7,
-                bars: [500e3, 900e3],
-                steering: [120e3, 0.05],
+                springs: [Spring::Leaf([1.6, 0.09, 0.018, 1.0, 5.0]), Spring::Leaf([1.6, 0.09, 0.018, 2.0, 5.0])],
+                dampers: [[0.075, 1.2e6, 6e5], [0.075, 1.2e6, 6e5]],
+                bars: [0.036, 0.0415],
+                steering: Steers {
+                    rack: [0.078, 0.14],
+                    arm: 0.25,
+                    trail: 0.05,
+                    rods: 1.9e6,
+                    friction: 800.0,
+                    oil: true,
+                    most: 26e3,
+                },
                 brakes: 0.55,
                 filling: 0.433,
                 driven: [0.0, 1.0],

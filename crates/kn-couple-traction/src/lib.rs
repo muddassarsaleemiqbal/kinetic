@@ -18,6 +18,7 @@ pub mod coupler_rows;
 mod decks;
 mod dig;
 pub mod rail_rows;
+pub mod suspension_rows;
 pub mod track_rows;
 pub mod tyre_rows;
 
@@ -25,6 +26,7 @@ pub use brake_rows::{Hose, Lining, Rigging, Rubbed, SCam};
 pub use coupler_rows::{BufferStop, Buffered, Buffers, Coupler, Hitch};
 pub use decks::{Decks, Laid, Over, Tread};
 pub use rail_rows::{Axle, Motored, PointMachine, Rails, Sander, SlipControl, Wheelset};
+pub use suspension_rows::{Felt, Parts, Rolled, Shock, Sprung, Steering, Supply, TieRod};
 pub use track_rows::{
     Chain, Drum, End, Gear, GroundTrack, Guides, Held, Link, LinkTrack, Mount, Roller, Run, Track, Wearing, pin_drag,
 };
