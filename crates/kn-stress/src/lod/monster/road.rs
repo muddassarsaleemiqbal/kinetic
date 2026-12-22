@@ -5,7 +5,7 @@
 //! tier but who moves.
 
 use kn_couple_lod::{EngineSweep, engine_map};
-use kn_lod_systems::{Archetype, Driver, EngineMap, Ring, StatAgent, StatWorld, Stranded};
+use kn_lod_systems::{Against, Archetype, Drive, Driver, EngineMap, Ring, StatAgent, StatWorld, Stranded};
 use kn_units::{
     Amps, Coulombs, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
     KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Radians,
@@ -105,6 +105,9 @@ impl Road {
         let rim = WHEEL.0 - 0.05;
         let inertia = wheels * rim * rim;
         let kind = Archetype {
+            tank: None,
+            against: Against::Road,
+            drive: Drive::Gears,
             mass: Kilograms::new(mass),
             wheels: KilogramMetersSquared::new(inertia),
             flywheel: KilogramMetersSquared::new(ENGINES),

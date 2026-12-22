@@ -7,13 +7,20 @@ use kn_units::{
     MetersPerSecondSquared, SquareMeters, Volts, WattsPerKelvin,
 };
 
-use super::{Driver, EngineMap};
+use super::{Against, Drive, Driver, EngineMap};
 
 /// What a statistical vehicle is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Archetype {
     /// Its whole mass, load and fuel included.
     pub mass: Kilograms,
+    /// The fuel that mass counts, for a vehicle whose burnt fuel is a weight worth following, an aircraft's: it is
+    /// lighter by what it has burnt of it. `None` where its mass is taken as it is.
+    pub tank: Option<Kilograms>,
+    /// What holds it back beside `rolling` and `drag_area`.
+    pub against: Against,
+    /// How its engine drives it.
+    pub drive: Drive,
     /// Its road wheels' polar inertia, all of them.
     pub wheels: KilogramMetersSquared,
     /// Its engine's rotating inertia, flywheel included.
@@ -24,7 +31,7 @@ pub struct Archetype {
     pub drag_area: SquareMeters,
     /// Its driven wheels' rolling radius.
     pub radius: Meters,
-    /// Its overall ratios, engine to wheel, lowest gear first.
+    /// Its overall ratios, engine to wheel, lowest gear first, where it drives through gears.
     pub gears: Vec<f64>,
     /// Its driveline's mechanical efficiency.
     pub efficiency: f64,
@@ -58,4 +65,11 @@ pub struct Archetype {
     pub thermostat: Kelvin,
     /// Its driver.
     pub driver: Driver,
+}
+
+impl Archetype {
+    /// Its mass with `fuel` aboard, kg.
+    pub(super) fn weighs(&self, fuel: Kilograms) -> f64 {
+        self.mass.value() - self.tank.map_or(0.0, |full| full.value() - fuel.value())
+    }
 }

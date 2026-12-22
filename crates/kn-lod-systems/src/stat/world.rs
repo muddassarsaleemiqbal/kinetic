@@ -1,6 +1,6 @@
-//! The statistical world (`lod-systems.md` §3): every far driven vehicle on its route, stepped at 10 Hz with its
-//! phase among the 240 Hz clock's 24 ticks set by its id, so a tick carries a twenty-fourth of them, or skipped through
-//! time in long steps. Lanes keep their order (no overtaking yet), so each vehicle's leader is fixed. A tick's steps
+//! The statistical world (`lod-systems.md` §3): every far driven vehicle on its route (a road, a railway, a shipping
+//! lane, an airway), stepped at 10 Hz with its phase among the 240 Hz clock's 24 ticks set by its id, so a tick carries
+//! a twenty-fourth of them, or skipped through time in long steps. Lanes keep their order (no overtaking yet), so each vehicle's leader is fixed. A tick's steps
 //! all read the state before it and are written after, so its result does not depend on the order or the threads it
 //! is computed on.
 
@@ -8,7 +8,7 @@ use kn_units::{Kelvin, KilogramsPerCubicMeter};
 
 use super::ring::count;
 use super::step::{Around, advance};
-use super::{Archetype, Ring, StatAgent};
+use super::{Archetype, Ring, Route, StatAgent, Stranded};
 
 /// The master clock's ticks in a statistical step (240 Hz to 10 Hz).
 const GROUPS: u64 = 24;
@@ -17,20 +17,22 @@ pub(super) const RATE: f64 = 240.0;
 /// The longest step a skipped vehicle's own dynamics take, s.
 const SKIP_INNER: f64 = 0.5;
 
-/// The far vehicles of a route.
+/// The far vehicles of the world's routes.
 #[derive(Clone, Debug)]
 pub struct StatWorld {
-    ring: Ring,
+    first: Route,
+    /// Its other routes ([`StatWorld::lay`]).
+    others: Vec<Route>,
     kinds: Vec<Archetype>,
     agents: Vec<StatAgent>,
+    /// Which route each lane is on, 0 the first, where a lane not laid on another is.
+    on: Vec<usize>,
     /// Each lane's vehicles, by their index, in order along the route.
     lanes: Vec<Vec<usize>>,
     /// Each vehicle's place in its lane.
     place: Vec<usize>,
     /// Which vehicles are near: simulated as whole vehicles by the caller, each keeping its place in its lane.
     near: Vec<bool>,
-    air: f64,
-    ambient: f64,
     next: Vec<(usize, StatAgent)>,
 }
 
@@ -38,18 +40,46 @@ impl StatWorld {
     /// An empty world on `ring` with these vehicle archetypes, in air of `air` density at `ambient`.
     #[must_use]
     pub fn new(ring: Ring, kinds: Vec<Archetype>, air: KilogramsPerCubicMeter, ambient: Kelvin) -> Self {
-        let (air, ambient) = (air.value(), ambient.value());
         Self {
-            ring,
+            first: Route { ring, medium: air, ambient, block: None },
+            others: Vec::new(),
             kinds,
             agents: Vec::new(),
+            on: Vec::new(),
             lanes: Vec::new(),
             place: Vec::new(),
             near: Vec::new(),
-            air,
-            ambient,
             next: Vec::new(),
         }
+    }
+
+    /// Lays another route with `lanes` of its own: a railway, a shipping lane, an airway. False, and nothing laid, if one
+    /// of them is on another route already or holds vehicles.
+    pub fn lay(&mut self, route: Route, lanes: core::ops::Range<u32>) -> bool {
+        let Ok(end) = usize::try_from(lanes.end) else { return false };
+        let of = |lane: u32| usize::try_from(lane).ok();
+        let taken = |lane: usize| {
+            self.on.get(lane).is_some_and(|r| *r != 0) || self.lanes.get(lane).is_some_and(|l| !l.is_empty())
+        };
+        if lanes.clone().filter_map(of).any(taken) {
+            return false;
+        }
+        self.on.resize(self.on.len().max(end), 0);
+        self.others.push(route);
+        let index = self.others.len();
+        for lane in lanes.filter_map(of) {
+            if let Some(on) = self.on.get_mut(lane) {
+                *on = index;
+            }
+        }
+        true
+    }
+
+    /// The route lane `lane` is on.
+    #[must_use]
+    pub fn route(&self, lane: u32) -> &Route {
+        let on = usize::try_from(lane).ok().and_then(|lane| self.on.get(lane)).copied().unwrap_or(0);
+        on.checked_sub(1).and_then(|k| self.others.get(k)).unwrap_or(&self.first)
     }
 
     /// Adds a vehicle, placed in its lane by where it is. `None` if its archetype is unknown.
@@ -60,7 +90,8 @@ impl StatWorld {
             self.lanes.resize(lane + 1, Vec::new());
         }
         let index = self.agents.len();
-        self.agents.push(StatAgent { at: kn_units::Meters::new(self.ring.wrap(agent.at.value())), ..agent });
+        let at = kn_units::Meters::new(self.route(agent.lane).ring.wrap(agent.at.value()));
+        self.agents.push(StatAgent { at, ..agent });
         let agents = &self.agents;
         let at = |k: usize| agents.get(k).map_or(0.0, |a| a.at.value());
         let order = self.lanes.get_mut(lane)?;
@@ -92,7 +123,7 @@ impl StatWorld {
     /// Puts vehicle `k` where and as `agent` has it, in its own lane, as a finer tier that carries it hands it back.
     /// `false` if there is no such vehicle, or it is of another archetype or lane.
     pub fn put(&mut self, k: usize, agent: StatAgent) -> bool {
-        let at = kn_units::Meters::new(self.ring.wrap(agent.at.value()));
+        let at = kn_units::Meters::new(self.route(agent.lane).ring.wrap(agent.at.value()));
         match self.agents.get_mut(k) {
             Some(a) if a.archetype == agent.archetype && a.lane == agent.lane => {
                 *a = StatAgent { at, ..agent };
@@ -102,10 +133,10 @@ impl StatWorld {
         }
     }
 
-    /// Its route.
+    /// Its first route's way.
     #[must_use]
     pub fn ring(&self) -> &Ring {
-        &self.ring
+        &self.first.ring
     }
 
     /// Steps the vehicles whose phase falls on master tick `now`, each over the ticks since it last stepped.
@@ -158,7 +189,7 @@ impl StatWorld {
             let Some(&k) = order.get((front + len - j) % len) else { continue };
             let (Some(start), Some(ahead)) = (self.agents.get(k).copied(), Some(self.ahead(k))) else { continue };
             let Some(kind) = self.kinds.get(usize::try_from(start.archetype).unwrap_or(usize::MAX)) else { continue };
-            let around = self.around();
+            let Some(around) = self.around(k) else { continue };
             let (mut a, mut moved) = (start, 0.0);
             path.clear();
             for i in 0..steps {
@@ -195,7 +226,7 @@ impl StatWorld {
     /// Vehicle `k` after a step of `h` seconds, from the state before the step.
     pub(super) fn stepped(&self, k: usize, h: f64) -> Option<StatAgent> {
         let a = self.agents.get(k)?;
-        Some(advance(a, self.kind(a)?, self.around(), self.ahead(k), h))
+        Some(advance(a, self.kind(a)?, self.around(k)?, self.ahead(k), h))
     }
 
     /// What vehicle `a` is.
@@ -203,9 +234,9 @@ impl StatWorld {
         self.kinds.get(usize::try_from(a.archetype).ok()?)
     }
 
-    /// The world around its vehicles.
-    pub(super) fn around(&self) -> Around<'_> {
-        Around { ring: &self.ring, air: self.air, ambient: self.ambient }
+    /// The world around vehicle `k`.
+    pub(super) fn around(&self, k: usize) -> Option<Around<'_>> {
+        Some(self.route(self.agents.get(k)?.lane).around())
     }
 
     /// Whether vehicle `k` is near ([`StatWorld::bring_near`]).
@@ -230,11 +261,14 @@ impl StatWorld {
         }
         let leader = self.agents.get(*lane.get((self.place.get(k)? + 1) % lane.len())?)?;
         let kind = self.kinds.get(usize::try_from(leader.archetype).ok()?)?;
+        if leader.stranded == Stranded::Aloft {
+            return None;
+        }
         // The leader where it is at the follower's time: they step on different ticks.
         let ticks = |t: u64| count(usize::try_from(t).unwrap_or(usize::MAX));
         let lag = (ticks(a.last) - ticks(leader.last)) / RATE;
         let u = leader.speed.value();
-        let gap = self.ring.wrap(leader.at.value() + u * lag - a.at.value()) - kind.length.value();
+        let gap = self.route(a.lane).ring.wrap(leader.at.value() + u * lag - a.at.value()) - kind.length.value();
         Some((gap, u))
     }
 

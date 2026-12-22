@@ -31,4 +31,17 @@ impl Driver {
         let s = gap.max(0.1);
         a * (free - (wanted / s) * (wanted / s))
     }
+
+    /// The acceleration it asks for at speed `v` on a signalled way, the signal that must stop it (if any) `clear`
+    /// metres on, over a step of `h` seconds: free as above, held to the speed from which its comfortable braking `b`
+    /// still stops it at its standstill gap short of the signal once the step is gone, `v₁² / 2b = d − (v + v₁) h / 2`.
+    #[must_use]
+    pub fn signalled(&self, v: f64, clear: Option<f64>, h: f64) -> f64 {
+        let free = self.wants(v, None);
+        let Some(clear) = clear else { return free };
+        let (b, d) = (self.brake.value(), (clear - self.standstill.value()).max(0.0));
+        let half = 0.5 * b * h;
+        let held = libm::sqrt((half * half + 2.0 * b * d - b * h * v).max(0.0)) - half;
+        free.min((held.max(0.0) - v) / h)
+    }
 }

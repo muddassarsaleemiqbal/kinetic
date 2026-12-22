@@ -11,6 +11,9 @@ pub enum Stranded {
     No,
     /// It ran out of fuel and coasted to a stop.
     NoFuel,
+    /// It ran out of fuel in the air. A point on an airway cannot glide down, so it waits as it was at that moment to be
+    /// brought near and flown.
+    Aloft,
 }
 
 /// A statistical vehicle.

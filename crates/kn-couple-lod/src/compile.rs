@@ -2,9 +2,11 @@
 //! read in place of the full models, swept from them, never typed in.
 
 mod engine;
+mod screw;
 mod shape;
 
 pub use engine::{EngineSweep, Running, engine_at, engine_map};
+pub use screw::{hull_drag, marine_screw, propeller};
 pub use shape::{aero_polar, hull_table};
 
 #[cfg(test)]

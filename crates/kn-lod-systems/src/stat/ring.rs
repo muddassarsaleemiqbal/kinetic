@@ -8,6 +8,8 @@ use kn_units::Meters;
 pub struct Ring {
     spacing: f64,
     heights: Vec<f64>,
+    /// The height summed along the road up to each sample, m², and round to the start again.
+    summed: Vec<f64>,
 }
 
 impl Ring {
@@ -18,7 +20,17 @@ impl Ring {
         let spacing = spacing.value();
         let heights: Vec<f64> = heights.iter().map(|h| h.value()).collect();
         let steep = heights.iter().zip(heights.iter().cycle().skip(1)).any(|(a, b)| (b - a).abs() >= spacing);
-        (spacing > 0.0 && heights.len() >= 2 && !steep).then_some(Self { spacing, heights })
+        if spacing <= 0.0 || heights.len() < 2 || steep {
+            return None;
+        }
+        let mut summed = Vec::with_capacity(heights.len() + 1);
+        let mut total = 0.0;
+        summed.push(total);
+        for (a, b) in heights.iter().zip(heights.iter().cycle().skip(1)) {
+            total += 0.5 * (a + b) * spacing;
+            summed.push(total);
+        }
+        Some(Self { spacing, heights, summed })
     }
 
     /// Its length round.
@@ -55,12 +67,35 @@ impl Ring {
         a + (b - a) * t
     }
 
-    /// The height gained from arc length `from` to `from + run` along the road (`run` may pass round the ring).
-    pub(crate) fn climb(&self, from: f64, run: f64) -> f64 {
+    /// The height that a weight spread evenly over `length` behind `from` gains going on by `run` along the road (`run`
+    /// may pass round the ring).
+    pub(crate) fn climb(&self, from: f64, run: f64, length: f64) -> f64 {
         // Whole laps climb nothing.
         let span = self.span();
         let part = run - span * libm::trunc(run / span);
-        self.height_at(from + part) - self.height_at(from)
+        if length <= 0.0 {
+            return self.height_at(from + part) - self.height_at(from);
+        }
+        self.mean_height(from + part, length) - self.mean_height(from, length)
+    }
+
+    /// The mean height over the `length` of road behind `s`.
+    fn mean_height(&self, s: f64, length: f64) -> f64 {
+        (self.area(s) - self.area(s - length)) / length
+    }
+
+    /// The road's height summed along it from the ring's start to `s` (any side of it, laps counted), m²: exactly, its
+    /// height being straight between samples.
+    fn area(&self, s: f64) -> f64 {
+        let span = self.span();
+        let laps = libm::floor(s / span);
+        let on = self.wrap(s);
+        let k = libm::floor(on / self.spacing);
+        let part = on - k * self.spacing;
+        let i = index(k).unwrap_or(0).min(self.heights.len() - 1);
+        let start = self.heights.get(i).copied().unwrap_or(0.0);
+        let before = self.summed.get(i).copied().unwrap_or(0.0);
+        laps * self.summed.last().copied().unwrap_or(0.0) + before + 0.5 * (start + self.height_at(on)) * part
     }
 }
 

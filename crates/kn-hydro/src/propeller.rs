@@ -15,7 +15,7 @@ pub mod table;
 pub mod ventilation;
 
 pub use cavitation::{Immersion, back_cavitation, cavitation_number, thrust_kept};
-pub use series::{BSeries, Loads};
+pub use series::{BSeries, Loads, MOST_ADVANCE};
 pub use slipstream::{Slipstream, slipstream};
 pub use ventilation::submerged_share;
 

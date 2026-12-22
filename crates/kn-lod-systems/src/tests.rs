@@ -1,6 +1,7 @@
 //! The statistical tier against hand calculations, and its long time-skip against its live 10 Hz run.
 
 mod view;
+mod ways;
 
 use kn_units::{
     Amps, Coulombs, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
@@ -8,7 +9,7 @@ use kn_units::{
     RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
 };
 
-use crate::{Archetype, Driver, EngineMap, Ring, StatAgent, StatWorld, Stranded};
+use crate::{Against, Archetype, Drive, Driver, EngineMap, Ring, StatAgent, StatWorld, Stranded};
 
 const G: f64 = 9.806_65;
 const AIR: f64 = 1.225;
@@ -40,6 +41,9 @@ fn vehicle(heavy: bool) -> Archetype {
     let axle = if heavy { 4.1 } else { 3.73 };
     Archetype {
         mass: Kilograms::new(if heavy { 15_000.0 } else { 2_500.0 }),
+        tank: None,
+        against: Against::Road,
+        drive: Drive::Gears,
         wheels: KilogramMetersSquared::new(if heavy { 60.0 } else { 6.0 }),
         flywheel: KilogramMetersSquared::new(if heavy { 3.0 } else { 0.4 }),
         rolling: if heavy { 0.007 } else { 0.012 },

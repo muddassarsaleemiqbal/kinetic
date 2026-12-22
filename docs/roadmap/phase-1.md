@@ -404,7 +404,7 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
 
 - **Builds:** `kn-lod-mech` and four hooks in `kn-articulation` and `kn-physics` (island rates, joint lock and unlock,
   atomic swap, warm sleep cache). **Done when:** LOD-01 to 06 green; no contact-rate spikes.
-- **Status:** LOD-01 to 05 done (`decisions.md` §523, §541, §542, §545); LOD-06 with L2; rates within one world with #40.
+- **Status:** LOD-01 to 05 done (`decisions.md` §523, §553, §554, §557); LOD-06 with L2; rates within one world with #40.
 - **Size:** M, **2–4 agent-days**. **Owner can try:** nothing new on screen yet.
 
 ### 1.39 [1j.3] Network LOD
@@ -419,6 +419,7 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
   rainflow, dormant cages, crowds, the 10,000-agent statistical tier, visual and audio snapshots).
 - **Done when:** LOD-13 to 18 green; no visual pop between LOD0 and LOD2; the statistical tier under 0.15 ms a frame.
 - **Size:** M, **2–4 agent-days**. **Owner can try:** nothing new on screen until 1.41.
+- **Status:** LOD-13 to 17 done, LOD-18's parity too (`decisions.md` §555, §558); its 0.15 ms waits for the speed phase.
 
 ### 1.41 [1j.5] The LOD lab, scenes L1–L5, and the whole-core gate
 
@@ -431,7 +432,7 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
   15 ms between them against 8 (`consistency.md` §3.1).
 - **Owner can try:** `--lab lod`: fly from a town of 1,000 vehicles out to the statistical world and back; approach and
   board the 100,000-part vehicle.
-- **Status:** L1 and L4 built (`decisions.md` §544, §530); G1 built and measured (§531, `just forge run g1`); budgets wait for the
+- **Status:** L1 and L4 built (`decisions.md` §556, §530); G1 built and measured (§531, `just forge run g1`); budgets wait for the
   speed phase.
 
 ### 1.42 Phase 1 exit: the forge, contained faults and the contract

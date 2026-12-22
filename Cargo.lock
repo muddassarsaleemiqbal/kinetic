@@ -3704,6 +3704,7 @@ dependencies = [
 name = "kn-couple-lod"
 version = "0.1.0"
 dependencies = [
+ "kn-aero-rotor",
  "kn-aero-surface",
  "kn-couple",
  "kn-engine",

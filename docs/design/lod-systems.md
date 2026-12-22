@@ -171,6 +171,10 @@ across 24 ticks of the 240 Hz clock, `~417` agents per tick = **`< 0.08 ms/frame
    - If a player-owned vehicle or AI truck runs out of fuel, overheats, or drains its battery at LOD3, it **really
      coasts to a stop on the shoulder** with hazards on — creating emergent recovery/roadside contracts!
 
+As built (decisions §558): `Against` says what holds a vehicle back (road, track, water, air), `Drive` how its engine
+drives it (gears, motors, a screw), and each `Route` has its own way, surroundings and signals. An aircraft out of fuel
+waits where it is to be brought near.
+
 ### 3.2 Exact materialisation (LOD3 ↔ LOD2) without teleporting or popping
 
 - **LOD3 → LOD2 (materialisation):** Occurs at `~1,400–1,600 m` (or outside visible horizon / behind fog, well beyond

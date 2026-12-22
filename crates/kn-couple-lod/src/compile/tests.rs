@@ -1,5 +1,6 @@
 //! LOD-13 (`lod-systems.md` §6), on a dynamometer: the far engine's compiled map against the engine's own model.
 
+mod screw;
 mod shape;
 
 use core::f64::consts::PI;

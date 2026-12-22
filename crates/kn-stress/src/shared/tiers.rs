@@ -8,7 +8,7 @@
 
 use kn_lod_core::{PinMask, SIM_BUDGET_WU, SimEntityId, SimLod, TierCosts, WorkUnits};
 use kn_lod_manager::{Inputs, Kept, Manager, Seen};
-use kn_lod_systems::{Archetype, Driver, EngineMap, Ring, StatAgent, StatWorld, Stranded};
+use kn_lod_systems::{Against, Archetype, Drive, Driver, EngineMap, Ring, StatAgent, StatWorld, Stranded};
 use kn_math::{DVec3, det};
 use kn_physics::World;
 use kn_units::{
@@ -76,11 +76,14 @@ fn engine(most: f64) -> Option<EngineMap> {
 
 /// A 2.5 t pickup, or a 15 t truck: typical figures of each class (rolling resistance and drag area as Gillespie,
 /// *Fundamentals of Vehicle Dynamics*, ch. 4, gives them for light trucks and tractor-trailers).
-fn kind(heavy: bool) -> Option<Archetype> {
+pub(crate) fn kind(heavy: bool) -> Option<Archetype> {
     let pick = |light: f64, truck: f64| if heavy { truck } else { light };
     let axle = pick(3.73, 4.1);
     Some(Archetype {
         mass: Kilograms::new(pick(2_500.0, 15_000.0)),
+        tank: None,
+        against: Against::Road,
+        drive: Drive::Gears,
         wheels: KilogramMetersSquared::new(pick(6.0, 60.0)),
         flywheel: KilogramMetersSquared::new(pick(0.4, 3.0)),
         rolling: pick(0.012, 0.007),

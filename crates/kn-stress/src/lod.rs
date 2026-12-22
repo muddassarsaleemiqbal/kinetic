@@ -9,9 +9,11 @@
 //!
 //! And the whole machine the mechanical and subsystem cases run on (`lod-mechanical.md` §9, `lod-systems.md` §6; plans
 //! 1.38, 1.40): a four-wheel-drive car on double wishbones ([`Car`]), driven as itself and as its reduced tree
-//! ([`kn_lod_mech::ReducedTree`]) over the same road, and set down from the statistical world ([`Standing`]). L3 is
-//! still to build on it.
+//! ([`kn_lod_mech::ReducedTree`]) over the same road, and set down from the statistical world ([`Standing`]); and that
+//! world with trains, ships and aircraft in it as well ([`abroad()`]). L3
+//! is still to build on it.
 
+mod abroad;
 pub mod bench;
 mod car;
 mod ev;
@@ -24,6 +26,7 @@ mod street;
 mod town;
 mod traffic;
 
+pub use abroad::abroad;
 pub use car::{Car, Waves};
 pub use living::{Jump, LivingReading, LivingSize, LivingTown};
 pub use power::{Power, run_up};

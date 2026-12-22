@@ -13,7 +13,9 @@ use super::{StatAgent, StatWorld};
 pub struct Drawn {
     /// The torque on its driven wheels, all of them, ahead: its engine's through its gears, or its brakes' (negative).
     pub torque: NewtonMeters,
-    /// Its air drag, against its way.
+    /// Its drive's push along its way, whatever gives it; its brakes' hold where negative.
+    pub push: Newtons,
+    /// The drag of its shape, and of its lift or hull, against its way.
     pub drag: Newtons,
     /// The torque its driver asks of its engine at the crank, its alternator's share in it, and the overall ratio of the
     /// gear that takes it to the wheels: for a vehicle whose own engine runs in place of its map
@@ -53,13 +55,14 @@ impl StatWorld {
             return Some(Drawn::default());
         }
         let h = seconds(now - a.last);
-        let (kind, around) = (self.kind(&a)?, self.around());
+        let (kind, around) = (self.kind(&a)?, self.around(k)?);
         let asked = asks(&a, kind, around, self.ahead(k), h);
         let drawn = Drawn {
             torque: NewtonMeters::new(asked.at_wheels(kind)),
+            push: Newtons::new(asked.force),
             drag: Newtons::new(asked.drag),
-            engine: NewtonMeters::new(asked.at_crank(kind)),
-            ratio: asked.ratio,
+            engine: NewtonMeters::new(asked.at_crank()),
+            ratio: asked.ratio(),
             alternator: NewtonMeters::new(asked.shaft),
         };
         let b = StatAgent { last: now, ..booked(&a, kind, around.ambient, &asked, h) };
@@ -71,8 +74,9 @@ impl StatWorld {
     /// Says nothing for one that is not near.
     pub fn follow(&mut self, k: usize, run: Meters, speed: MetersPerSecond) {
         let Some(a) = self.agents().get(k).copied().filter(|_| self.is_near(k)) else { return };
-        let Some(radius) = self.kind(&a).map(|kind| kind.radius.value()) else { return };
-        let b = moved(&a, self.ring(), radius, (run.value(), speed.value()));
+        let (Some(kind), Some(around)) = (self.kind(&a), self.around(k)) else { return };
+        let (radius, ring) = (kind.radius.value(), around.ring);
+        let b = moved(&a, ring, radius, (run.value(), speed.value()));
         self.set(k, b, true);
     }
 

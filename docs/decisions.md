@@ -21351,12 +21351,12 @@ a far pickup's coolant fell 5 K behind a near one's in 90 s. That same share, me
 | Speed's move as its engine is fitted again | | 0.005 m/s | no spike |
 | Crank | | 197 rad/s and up | no stall |
 
-**Left.** The whole engine drives through one gear (§544 gives it a clutch and a box). The far engine gives its coolant
+**Left.** The whole engine drives through one gear (§556 gives it a clutch and a box). The far engine gives its coolant
 one share at every load. LOD-16's ten freight trains: the statistical world has road vehicles only. The haul is 90 s
 where the design says 300 s, since both are steady after 40 s. Building the vehicle on another thread is for the game's
 streaming.
 
-## 544. L1, the living town (plan 1.41, `lod.md` §5.1) (2026-12-22)
+## 556. L1, the living town (plan 1.41, `lod.md` §5.1) (2026-12-22)
 
 **Context.** L1 asks for a thousand vehicles in a town of 4 km by 4 km, ten thousand on the roads beyond it and a player
 driving through at 40 m/s, every tier changing all the time with no hitch. It gives 20 cars at LOD0, 180 at LOD1 and 800
@@ -21376,7 +21376,7 @@ rule the game does not have.
 same behind its engine's map; LOD2 its reduced tree. Each is a world of its own stepped as a task, as the fleet's islands
 are; its driver keeps it clear of the car ahead through its twin in the lane, near or far. Cars are built, and engines run
 up, off the simulation's threads and taken up 12 ticks after they were asked for; a promotion then only sets the car down
-or fits the engine, brought to the wheels' speed in half a second of running. LOD1 steps at 60 Hz and LOD2 at 30 (§545).
+or fits the engine, brought to the wheels' speed in half a second of running. LOD1 steps at 60 Hz and LOD2 at 30 (§557).
 
 **Decision, its clutch and gears.** The near engine now drives through a dry clutch and a synchromesh box. Its driver takes the
 gear the statistical one picks, keeps each at least 1.5 s, and gives the torque asked at its own ratio: the clutch opens,
@@ -21394,11 +21394,11 @@ between 60 and 251 rad/s and loses 0.3 to 0.5 m/s at each change, as a real one 
 Trains and ships: the statistical world has road vehicles only. The town's grid is L4's; L5 joins them. Cars keep their
 lanes and do not turn off.
 
-## 545. A far machine is stepped at 60 or 30 Hz in a world of its own (plan 1.38 part 3, `lod-mechanical.md` §7, LOD-04) (2026-12-22)
+## 557. A far machine is stepped at 60 or 30 Hz in a world of its own (plan 1.38 part 3, `lod-mechanical.md` §7, LOD-04) (2026-12-22)
 
 **Context.** The design steps LOD1 at 60 Hz and LOD2 at 30, islands of one world each at their own rate, which waits for
 #40. But a machine apart is a world of its own already, as the fleet's islands are (§57) and the living town's cars
-(§544), and a world has one step.
+(§556), and a world has one step.
 
 **Decision, the rate.** `World::set_step` changes a world's step between steps, its kept impulses scaled as the forces
 they were. `kn_lod_mech::Pace` is a machine's clock: its steps fall on every fourth or eighth tick by its id, so a
@@ -21433,3 +21433,40 @@ itself. The living town's cars change tiers with nothing moved, as before, and i
 **Left.** LOD-06 is L2's. A whole car at 60 Hz stands 1.5 mm low for the same reason, its springs in its struts.
 Machines in one world still step together (#40). Nothing draws a car between its steps yet (`view/track.rs` is ready
 to).
+
+## 558. Trains, ships and aircraft in the statistical world (plan 1.40 part 7, `lod-systems.md` §3.1, LOD-16, LOD-18) (2026-12-22)
+
+**Context.** The statistical world held road vehicles alone: an engine, gears and wheels on one ring road. The design's
+10,000 are road, rail, water and air, LOD-16 asks for ten freight trains among the traffic and LOD-18 for a mix.
+
+**Decision.** One step for all of them, the same books, and two things a vehicle is told by: what holds it back beside
+rolling and drag (`Against`), and how its engine drives it (`Drive`). A route (`Route`) has its own way, the density and
+temperature of what is around it, and signals or none; `StatWorld::lay` gives it lanes, and lanes not laid stay on the
+road, so nothing that used the world changes.
+
+- **A train** has the Davis equation's rise with speed, and its weight lies along its length: its grade is the mean of
+  its cars' (exactly, from the way's height summed along it), so an 800 m train does not feel a hillock as a car does. Its
+  engines turn at a governor's notch whatever the road speed, the driver on the lowest that gives the pull, up to the
+  wheels' grip. It keeps apart by signals, not by a driver's gap: it may run at any speed from which its comfortable
+  braking still stops it short of the block another stands in, solved for the step so it rides that curve exactly.
+- **A ship** has its hull's own resistance at even speeds, its added mass, and its screw's own `K_T` and `K_Q` at even
+  advance ratios, with wake and thrust deduction. The turns that a thrust needs come out in closed form on the interval
+  that holds them; where the engine cannot keep them, the most turns it can are found by halving.
+- **An aircraft** has induced drag, a propeller compiled from its own blade elements, and a weight that falls with its
+  fuel. A point on an airway cannot glide down it, so one out of fuel (`Stranded::Aloft`) waits as it was to be brought
+  near and flown. It never slows under its slowest speed.
+
+The compiling (`marine_screw`, `propeller`, `hull_drag`) reads the near models, so nothing is typed in twice. A parabola
+through each coefficient was tried first: it was 1.3 % off a B-series screw and 3.4 % off the propeller, and the kept
+table is 0.03 % and 0.1 %.
+
+**Effect.** By hand: a 5,000 t train at 20 m/s on the level burns what its 105.8 kN asks, a 150 m ship what its screw
+asks at 89.7 rpm, each to 1e-6, and an aircraft half an hour of falling weight to 1e-4. A train at 20 m/s stops 5 m short
+of an occupied block's signal within 0.2 m, braking at its 0.300 m/s², live or skipped. With half the torque the ship
+slows to where its screw takes just that. LOD-18 at a tenth of its size and a third of its hour (`kn_stress::lod::abroad`:
+890 road vehicles, 10 trains, 50 ships, 50 aircraft): fuel, distance and charge skipped are within 0.02 % of lived, kind
+by kind, against 0.5 %. What they burn is ordinary: 11 kg a km for the train, 14 t a day for the ship, 20 kg an hour for
+the aircraft.
+
+**Left.** Astern thrust burns nothing yet. Currents and wind along a route, and junctions between routes, come with the
+world's own networks (Phase 2). No turbine is built, so no airliner. LOD-18's 0.15 ms a frame is for the speed phase.

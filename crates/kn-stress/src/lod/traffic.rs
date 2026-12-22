@@ -3,7 +3,7 @@
 
 use kn_couple_lod::{EngineSweep, arrive, engine_map};
 use kn_couple_traction::{Road, RoadPoint};
-use kn_lod_systems::{Archetype, Driver, Ring};
+use kn_lod_systems::{Against, Archetype, Drive, Driver, Ring};
 use kn_math::DVec3;
 use kn_physics::Pose;
 use kn_tyre::size::{Designation, Generated};
@@ -54,6 +54,9 @@ impl Car {
         let sweep = EngineSweep { speeds: (speed(800.0), speed(2_400.0)), at: 6, racks: 6, loads: 8, hold: (3.0, 1.0) };
         Some(Archetype {
             mass: Kilograms::new(mass),
+            tank: None,
+            against: Against::Road,
+            drive: Drive::Gears,
             wheels: KilogramMetersSquared::new(wheels),
             flywheel: KilogramMetersSquared::new(1.0),
             rolling,

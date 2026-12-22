@@ -253,7 +253,7 @@ at exact static equilibrium. On wake, `sleep_pose` matches `wake_pose` to `0.0 m
 
 ## 7. Multi-rate island stepping (240 Hz / 60 Hz / 30 Hz)
 
-**As built (decision §545).** For machines in worlds of their own: `World::set_step`, `kn_lod_mech::{Pace, guards_meet}` and
+**As built (decision §557).** For machines in worlds of their own: `World::set_step`, `kn_lod_mech::{Pace, guards_meet}` and
 `World::{recount, absorb}`. A reduced tree's springs are rows of the solver. Islands of one world still step together (#40).
 
 Running far vehicles at `60 Hz` (LOD1) or `30 Hz` (LOD2) cuts their CPU cost by **`4×` to `8×`** on top of tree
