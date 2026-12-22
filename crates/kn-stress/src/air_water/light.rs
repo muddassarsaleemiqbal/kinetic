@@ -17,7 +17,7 @@ mod tests;
 
 use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_SLOPE, Rotor, Twist, tip_factor};
 use kn_aero_surface::{Section, Shape as AeroShape};
-use kn_couple_air_water::{Medium, RotorMount, freewheel};
+use kn_couple_air_water::{AeroBody, Medium, RotorMount, Wash, freewheel};
 use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{
     BodyDesc, BodyId, Drive, ExternalKind, JointId, JointMotion, MassProperties, Material, Pose, RowSide, Settings,
@@ -30,7 +30,7 @@ use kn_units::{
 
 pub use pilot::{Phase, Pilot};
 
-use super::aero::blow_in;
+use super::aero::blow_through;
 use super::boat::GRAVITY;
 use super::heli::hinge;
 
@@ -57,6 +57,8 @@ const TAIL: (DVec3, f64, f64) = (DVec3::new(-4.4, 0.5, 0.0), 4.0, 267.0 / NOMINA
 const GOVERNOR: f64 = 1_000.0;
 const MOST: f64 = 92_000.0 / NOMINAL;
 const DRAG: f64 = 0.3;
+/// The ground's height, m: it meets the fuselage's box when the skids would meet y 0.
+const PAD: f64 = SKIDS - FUSELAGE.0.y / 2.0;
 /// The speed the governor droops from, over the nominal, so that it holds near the nominal in cruise.
 const SET: f64 = 1.02;
 /// The most torque the tail rotor's gears pass, N·m: more than the tail rotor ever takes.
@@ -95,6 +97,9 @@ pub struct LightHelicopter {
     pub engine: JointId,
     /// Its pilot.
     pub pilot: Pilot,
+    /// Loose boxes on the ground about it, in the air it moves.
+    pub loose: Vec<AeroBody>,
+    wash: Wash,
     skin: AeroShape,
     medium: Medium,
 }
@@ -187,7 +192,7 @@ impl LightHelicopter {
     pub fn new(height: f64, speed: f64) -> Option<Self> {
         let mut world = World::new(Settings { gravity: DVec3::Y * -GRAVITY, ..Settings::default() });
         // The ground meets the fuselage's box when the skids would meet y 0.
-        let ground = Pose::at(DVec3::new(GROUND.x / 2.0 - 100.0, SKIDS - FUSELAGE.0.y / 2.0 - GROUND.y / 2.0, 0.0));
+        let ground = Pose::at(DVec3::new(GROUND.x / 2.0 - 100.0, PAD - GROUND.y / 2.0, 0.0));
         world.add_body(&BodyDesc::fixed(Shape::cuboid(GROUND), Material::CONCRETE, ground)).ok()?;
         let (size, mass, moments) = FUSELAGE;
         let at = DVec3::Y * (height + SKIDS);
@@ -222,7 +227,19 @@ impl LightHelicopter {
             sound: MetersPerSecond::new(340.3),
         };
         let skin = AeroShape::cuboid(size, Meters::new(0.3));
-        Some(Self { world, main, tail, engine, pilot: Pilot::holding(height, speed), skin, medium })
+        let (pilot, loose, wash) = (Pilot::holding(height, speed), Vec::new(), Wash::default());
+        Some(Self { world, main, tail, engine, pilot, loose, wash, skin, medium })
+    }
+
+    /// Stands a box of `size` weighing `mass`, kg, on the ground at `(x, z)`, loose in the wind.
+    pub fn stand(&mut self, size: DVec3, mass: f64, (x, z): (f64, f64)) -> Option<BodyId> {
+        let shape = Shape::cuboid(size);
+        let density = KilogramsPerCubicMeter::new(mass / shape.volume().value());
+        let at = Pose::at(DVec3::new(x, PAD + 0.5 * size.y, z));
+        let desc = BodyDesc::dynamic(shape, Material { density, ..Material::WOOD }, at);
+        let id = self.world.add_body(&desc).ok()?;
+        self.loose.push(AeroBody::new(id, AeroShape::cuboid(size, Meters::new(0.0)), Vec::new()));
+        Some(id)
     }
 
     /// A shaft's speed relative to the fuselage, over the nominal.
@@ -271,8 +288,15 @@ impl LightHelicopter {
         let _ = self.main.load(&mut self.world, &self.medium, &main, near);
         let pedal = Controls { collective: pedal, ..Controls::default() };
         let _ = self.tail.load(&mut self.world, &self.medium, &pedal, None);
+        let rotors = [&self.main, &self.tail].map(|r| (r, self.medium));
+        self.wash.read(&self.world, rotors);
+        let (wash, pad) = (&self.wash, Meters::new(PAD));
+        let field = |at: DVec3| wash.at(at, pad);
         let air = (self.medium.wind, self.medium.density, self.medium.viscosity);
-        blow_in(&mut self.world, self.main.carrier, &self.skin, air);
+        blow_through(&mut self.world, self.main.carrier, &self.skin, air, &field);
+        for loose in &mut self.loose {
+            let _ = loose.load_with(&mut self.world, &self.medium, &[], &field);
+        }
         self.world.step();
         self.reading()
     }

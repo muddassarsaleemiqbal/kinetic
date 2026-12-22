@@ -1,6 +1,8 @@
 //! The light helicopter against published figures: hover power in and out of ground effect, the vortex ring entered and
 //! left, and AERO-08.
 
+use kn_math::DVec3;
+
 use super::{LightHelicopter, NOMINAL, Phase, Reading, SPEED};
 
 /// Flies `craft` for `seconds` and returns the mean of what `read` takes from the last `mean` of them.
@@ -80,4 +82,30 @@ fn aero_08_an_engine_failure_glides_and_flares() {
     assert!((7.5..10.5).contains(&mean), "sinks at {mean} m/s");
     assert!(last.height <= 0.0 && last.climb > -2.0, "touchdown {last:?}");
     assert_eq!(most, 1, "split to {most} substeps");
+}
+
+/// Hovering with its skids 2 m up, its wash (7.3 m/s through the disc, 10.6 m/s at most along the ground, §5.1) slides a
+/// 1 kg box of 0.5 m that stands 4.6 m out straight away from it, and leaves a 40 kg one there. Clear of the ground its
+/// fuselage hangs in its own slipstream, 9 m/s over its 2.9 m² roof: the rotor lifts the weight and 1 to 2 % more, the low
+/// end of the few per cent a fuselage costs (Leishman 2006, §5.7), as a small rounded cabin's should be.
+#[test]
+fn its_wash_drives_what_is_loose_away_and_presses_on_its_own_fuselage() {
+    let mut craft = LightHelicopter::new(2.0, 0.0).unwrap();
+    let light = craft.stand(DVec3::splat(0.5), 1.0, (0.0, 4.6)).unwrap();
+    let heavy = craft.stand(DVec3::splat(0.5), 40.0, (0.0, -4.6)).unwrap();
+    let _ = fly(&mut craft, 6, 1, |r| r.power);
+    let at = |id| craft.world.pose(id).unwrap().position;
+    println!("light {:.2}, heavy {:.3}", at(light), at(heavy));
+    assert!(at(light).z > 6.0 && (at(heavy) - DVec3::new(0.0, at(heavy).y, -4.6)).length() < 0.01);
+    let mut craft = LightHelicopter::new(40.0, 0.0).unwrap();
+    let mut thrust = 0.0;
+    for i in 0..240 * 20 {
+        craft.step().unwrap();
+        if i >= 240 * 15 {
+            thrust += craft.main.last().force.z / (240.0 * 5.0);
+        }
+    }
+    let download = thrust / (620.0 * 9.806_65) - 1.0;
+    println!("download {download:.4}");
+    assert!((0.01..0.02).contains(&download), "{download}");
 }

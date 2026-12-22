@@ -21970,9 +21970,7 @@ smoothly. Rain that fell on the windward side is not taken from the vapour of th
 **Checked.** WTH-05's ridge: over twice the rain before the crest, under half of it behind, 1.5 K of föhn. Queney's bell of a mountain, a
 quarter faster and slower at 10 m/s and a half at 2 m/s, to 2 %. A summer afternoon's breeze, 3.64 m/s by hand.
 
-## 563. A torn side, a broken window and an open door let the water in (plan 1.23, 1.26) (2026-12-22)
-
-## 572. A torn side, a broken window and an open door let the water in (plan 1.23, 1.26) (2026-12-22)
+## 576. A torn side, a broken window and an open door let the water in (plan 1.23, 1.26) (2026-12-22)
 
 **Context.** The flooding law and the plates that tear were both built, and the designs say the one feeds the other
 (`air-water-hydro.md` §6.1, `damage-wear-impacts.md` §4.2). Nothing joined them: a hull flooded only through a round hole
@@ -21998,7 +21996,7 @@ bulkheads floats on with one room flooded.
 **Left.** Wind and rain through a broken window into a cab. A hatch lying flat in a deck: an opening's height is taken
 upright, so such a one floods as a slot. A tear's edge is the cage's triangles', so its area comes in steps of one of them.
 
-## 573. A free hull is dragged, planes and slams by its own shape (plan 1.23) (2026-12-22)
+## 577. A free hull is dragged, planes and slams by its own shape (plan 1.23) (2026-12-22)
 
 **Context.** A floating body had its pressure and its added mass, and nothing took its way off: a crate drifted for ever, a
 barge's roll was damped by a number typed in, and every boat scene added a resistance of its own along its keel. Savitsky's
@@ -22038,3 +22036,30 @@ first. Limiting the slam by its pressure alone: a flat bottom's was enough to sp
 **Left.** The whisker spray's formula is from memory of the 2007 paper. Squat in shallow water (§4.2 item 3). A bench in the lab for the
 dropped boat. A slam's work is not taken back out of the hull's fall. Savitsky's lift is an upright bottom's, moved to the low side as the
 buoyancy goes. A hull with no fin yaws about its course under way, as one does.
+
+## 578. A rotor's wash blows on what stands in it (plan 1.22, `air-water-atmosphere.md` §5.1) (2026-12-22)
+
+**Context.** The slipstream and its jet along the ground were a law with no rotor behind it and nothing in front (§254). A
+helicopter hovered over a light box and the box stood still, and its own fuselage hung in still air.
+
+**Decision.**
+
+- `RotorMount::slipstream` publishes a rotor's wash from the inflow its blades have now, leaving the disc with the air that
+  comes through it, so it is swept back by the machine's way and by the wind. `Wash::read` takes every rotor's before any
+  body's loads: all of a step's bodies are in the same air whatever order they come in.
+- A body feels it panel by panel. `Shape::loads_in` adds a field to the wind at each panel's, rod's and bar's own middle, and
+  `AeroBody::load_with` now reads its field there as well as along its wings, so a wing's trailing vortices reach a fuselage
+  too. Which faces are upstream goes by the field's mean over the skin.
+- A rotor flies in every other rotor's wash and not in its own (`Wash::at_rotor`), which its inflow already is; its fuselage hangs
+  in both.
+- `Wash::dimple` is how far the wash presses water down, for the renderer.
+
+The light helicopter and AW3's fifty fly so.
+
+**Effect.** At a hover the induced speed is momentum's `√(T/2ρA)` within 1 %, and a wind of that speed sweeps the wash 45°. Hovering
+2 m up, the light helicopter drives a 1 kg box of half a metre from 4.6 m out to 8.6 in six seconds and leaves a 40 kg one. Clear
+of the ground it lifts 1.3 % more than its weight.
+
+**Left.** Dust, grass and spray raised by the wash (`Wash::at` is what they would ask). The slipstream's core still runs down to the
+ground under its jet, where a real one spreads above it. Propellers' slipstreams stay the jets their own aircraft's wings feel
+(`Jet`).

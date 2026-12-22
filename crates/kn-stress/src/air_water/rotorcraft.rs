@@ -9,7 +9,7 @@ use std::time::Instant;
 use kn_atmo::turbulence::{DrydenState, scales};
 use kn_atmo::wind::Orography;
 use kn_atmo::{Air, AtmoQuery, sample_atmo};
-use kn_couple_air_water::Medium;
+use kn_couple_air_water::{Medium, Wash};
 use kn_math::DVec3;
 use kn_physics::World;
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, Seconds};
@@ -102,6 +102,9 @@ impl Crew for Rotorcraft {
         }
         let started = Instant::now();
         let dt = world.settings().step;
+        // Every rotor's wash as the step finds it: each machine flies in all the others' and hangs in its own.
+        let mut wash = Wash::default();
+        wash.read(world, self.craft.iter().flat_map(|(h, _)| [(&h.main, self.medium), (&h.tail, self.medium)]));
         for (index, (h, dryden)) in self.craft.iter_mut().enumerate() {
             let Some((pose, (v, _))) = world.pose(h.fuselage()).zip(world.velocity(h.fuselage())) else {
                 continue;
@@ -116,7 +119,7 @@ impl Crew for Rotorcraft {
             let key = (SEED, u64::try_from(index).unwrap_or(u64::MAX), step.number);
             let g = dryden.step(key, &scale, speed, Meters::new(10.0), dt).linear;
             let [u, side, up] = g;
-            h.fly(world, &medium, along * u + across * side + DVec3::Y * up, 0.0);
+            h.fly(world, &medium, along * u + across * side + DVec3::Y * up, (0.0, (&wash, 2 * index)));
         }
         FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() }
     }

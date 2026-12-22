@@ -11,7 +11,7 @@ use kn_units::{KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters,
 use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters, NewtonMetersPerRadian, PascalSeconds, Radians};
 
 use super::{RotorMount, freewheel};
-use crate::Medium;
+use crate::{Medium, Wash};
 
 /// The carrier's mass, kg.
 const CARRIER: f64 = 400.0;
@@ -271,4 +271,46 @@ fn aero_12_a_rotor_and_a_propeller_keep_one_substep_a_step() {
     let (r, p) = (rate(&w, mount.shaft), rate(&w, shaft));
     assert!(r > 25.0 && p > 125.0, "rotor {r} rad/s, propeller {p} rad/s");
     assert!(propeller.last().force.z > 0.0, "propeller thrust {}", propeller.last().force.z);
+}
+
+/// Its slipstream, by momentum: held at 50 rad/s and 8° for 2 s in still air, it draws the air through its disc at
+/// `√(T/2ρA)` and blows it straight down the mast; the wash a radius under the hub is 1.71 times that, `e^{−1/8}` of
+/// `1 + 1/√2`'s, and a wind of the same speed sweeps the slipstream 45° aside. 4 m over water it presses a dimple of
+/// `½ ρ v²/ρ_w g` in it, a few millimetres.
+#[test]
+fn its_slipstream_is_the_one_its_thrust_makes() {
+    let settings = Settings { gravity: DVec3::ZERO, ..Settings::default() };
+    let (mut w, mut mount, engine) = helicopter(settings, DVec3::ZERO, 50.0);
+    for _ in 0..480 {
+        w.set_joint_drive(engine, torque(2e5 * 50.0, 2e5));
+        // The air goes up with it as it climbs away in no gravity: a hover.
+        let with = Medium { wind: w.velocity(mount.carrier).unwrap().0, ..air() };
+        assert!(mount.load(&mut w, &with, &collective(8.0), None));
+        w.step();
+    }
+    let lift = mount.last().force.z;
+    let still = Medium { wind: w.velocity(mount.carrier).unwrap().0, ..air() };
+    let blown = mount.slipstream(&w, &still).unwrap();
+    let by_hand = (lift / (2.0 * 1.225 * core::f64::consts::PI * 3.85 * 3.85)).sqrt();
+    println!("{} against {by_hand}, {}", blown.induced, blown.wake);
+    assert!((blown.induced.value() / by_hand - 1.0).abs() < 0.1, "{} against {by_hand}", blown.induced);
+    let down = w.pose(mount.carrier).unwrap().rotation * -DVec3::Y;
+    assert!(blown.wake.dot(down) > 0.999_9, "{}", blown.wake);
+    let v = blown.induced.value();
+    let aside = Medium { wind: still.wind + DVec3::X * v, ..still };
+    assert!((mount.slipstream(&w, &aside).unwrap().wake.dot(down) - 0.5_f64.sqrt()).abs() < 1e-2);
+    let mut wash = Wash::default();
+    wash.read(&w, [(&mount, still)]);
+    let under = blown.hub + blown.wake * 3.85;
+    let along = v * (1.0 + 0.5_f64.sqrt()) * (-0.125_f64).exp();
+    let far = Meters::new(-100.0);
+    assert!(
+        (wash.at(under, far).length() / along - 1.0).abs() < 1e-9 && wash.at_rotor(Some(0), under, far) == DVec3::ZERO
+    );
+    let level = Meters::new(blown.hub.y - 4.0);
+    let water = (KilogramsPerCubicMeter::new(1.225), KilogramsPerCubicMeter::new(1_025.0));
+    let dimple = wash.dimple(blown.hub, level, water, 9.806_65).value();
+    let speed = blown.axial_speed(Meters::new(4.0)).value();
+    println!("{:.1} mm under {speed:.1} m/s", dimple * 1e3);
+    assert!((dimple / (0.5 * 1.225 * speed * speed / (1_025.0 * 9.806_65)) - 1.0).abs() < 0.01);
 }

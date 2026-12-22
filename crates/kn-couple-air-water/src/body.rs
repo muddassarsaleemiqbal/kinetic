@@ -125,8 +125,9 @@ impl AeroBody {
         self.load_with(world, medium, jets, &|_| DVec3::ZERO)
     }
 
-    /// [`AeroBody::load_in`] with `field` added to the air at each wing's control points: a velocity (world axes,
-    /// m/s) at a point (world), such as another aircraft's trailing vortices. It is read once a step, at the body's
+    /// [`AeroBody::load_in`] with `field` added to the air at each wing's control points and each of the skin's panels, rods and
+    /// bars: a velocity (world axes, m/s) at a point (world), such as another aircraft's trailing vortices or a rotor's
+    /// wash ([`crate::wash`]). It is read once a step, at the body's
     /// pose, and held through the Jacobian's probes, which move the body's velocity and not its place.
     pub fn load_with(
         &mut self,
@@ -148,7 +149,14 @@ impl AeroBody {
                 points.map(|at| back * field(pose.transform_point(at))).collect()
             })
             .collect();
-        let medium = &Moving { medium, jets: &jets, extra: &extra };
+        // The shape's middles, each beside what the field adds there: it is read once.
+        let skin: Vec<(DVec3, DVec3)> = self
+            .shape
+            .middles()
+            .map(|at| (at, back * field(pose.transform_point(at))))
+            .filter(|(_, v)| *v != DVec3::ZERO)
+            .collect();
+        let medium = &Moving { medium, jets: &jets, extra: &extra, skin: &skin };
         let mut wings = self.wings.clone();
         let applied = self.wrench(&mut wings, medium, wind - v, w);
         let dv = PROBE * kn_math::det::max((wind - v).length(), 10.0);
@@ -186,7 +194,8 @@ impl AeroBody {
     fn wrench(&self, wings: &mut [Mounted], moving: &Moving<'_>, air: DVec3, spin: DVec3) -> Wrench {
         let medium = moving.medium;
         let flow = Flow { air, spin, density: medium.density, viscosity: medium.viscosity };
-        let mut total = self.shape.loads(&flow, Some(&self.occlusion));
+        let skin = |at: DVec3| moving.skin.iter().find(|(p, _)| *p == at).map_or(DVec3::ZERO, |&(_, v)| v);
+        let mut total = self.shape.loads_in(&flow, Some(&self.occlusion), &skin);
         for (k, m) in wings.iter_mut().enumerate() {
             let back = m.turn.inverse();
             let extra = moving.extra.get(k).map_or(&[][..], Vec::as_slice);
@@ -210,11 +219,12 @@ impl AeroBody {
     }
 }
 
-/// The medium, the jets in it and the field at each wing's control points, the body's axes.
+/// The medium, the jets in it and the field at each wing's control points and the skin's middles, the body's axes.
 struct Moving<'a> {
     medium: &'a Medium,
     jets: &'a [Jet],
     extra: &'a [Vec<DVec3>],
+    skin: &'a [(DVec3, DVec3)],
 }
 
 /// The unit vector along axis `k`.

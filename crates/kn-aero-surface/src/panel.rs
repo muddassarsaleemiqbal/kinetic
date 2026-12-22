@@ -123,19 +123,32 @@ impl Shape {
 
     /// The air's force and moment on the shape, each panel's area scaled by its exposure in `occlusion` (all exposed
     /// without one).
+    #[must_use]
     pub fn loads(&self, flow: &Flow, occlusion: Option<&Occlusion>) -> Wrench {
+        self.loads_in(flow, occlusion, &|_| DVec3::ZERO)
+    }
+
+    /// [`Shape::loads`] in air that also moves from place to place: `field` gives what it adds at a point (both the body's
+    /// axes), a rotor's wash or a wing's wake. Each panel, rod and bar feels it at its own middle; which faces are seen from
+    /// upstream goes by the mean of it over the skin.
+    #[must_use]
+    pub fn loads_in(&self, flow: &Flow, occlusion: Option<&Occlusion>, field: &dyn Fn(DVec3) -> DVec3) -> Wrench {
+        let mut total = self.rod_loads(flow, field);
+        let local: Vec<DVec3> = self.panels.iter().map(|p| field(p.centroid)).collect();
+        let area: f64 = self.panels.iter().map(|p| p.area().value()).sum();
+        let mean: DVec3 = self.panels.iter().zip(&local).map(|(p, &v)| v * p.area().value()).sum();
+        let flow = &Flow { air: flow.air + mean / area.max(1e-12), ..*flow };
         let speed2 = flow.air.length_squared();
         if speed2 <= STILL {
-            return self.rod_loads(flow);
+            return total;
         }
         let along = flow.air / det::sqrt(speed2);
         let (length, width) = self.extent(along, occlusion);
         let base = base_pressure(length / width.max(1e-9));
         let reynolds = flow.density.value() * det::sqrt(speed2) * length / flow.viscosity.value().max(1e-12);
         let friction = skin_friction(reynolds);
-        let mut total = self.rod_loads(flow);
-        for (i, p) in self.panels.iter().enumerate() {
-            let v = flow.air - flow.spin.cross(p.centroid);
+        for (i, (p, extra)) in self.panels.iter().zip(&local).enumerate() {
+            let v = flow.air + (*extra - mean / area) - flow.spin.cross(p.centroid);
             let v2 = v.length_squared();
             if v2 <= STILL {
                 continue;
@@ -153,6 +166,12 @@ impl Shape {
             total.moment += p.centroid.cross(force);
         }
         total
+    }
+
+    /// The middles its air is read at: every panel's, rod's and bar's.
+    pub fn middles(&self) -> impl Iterator<Item = DVec3> + '_ {
+        let bars = self.cylinders.iter().map(|c| c.centre).chain(self.prisms.iter().map(|p| p.centre));
+        self.panels.iter().map(|p| p.centroid).chain(bars)
     }
 
     /// The shape's length along `along` (corner to corner) and its frontal width, the square root of the windward
@@ -177,9 +196,10 @@ impl Shape {
     }
 
     /// The rods' and square bars' share.
-    fn rod_loads(&self, flow: &Flow) -> Wrench {
-        let rods = self.cylinders.iter().map(|c| c.loads(flow));
-        rods.chain(self.prisms.iter().map(|p| p.loads(flow)))
+    fn rod_loads(&self, flow: &Flow, field: &dyn Fn(DVec3) -> DVec3) -> Wrench {
+        let at = |centre: DVec3| Flow { air: flow.air + field(centre), ..*flow };
+        let rods = self.cylinders.iter().map(|c| c.loads(&at(c.centre)));
+        rods.chain(self.prisms.iter().map(|p| p.loads(&at(p.centre))))
             .fold(Wrench::default(), |sum, w| Wrench { force: sum.force + w.force, moment: sum.moment + w.moment })
     }
 }

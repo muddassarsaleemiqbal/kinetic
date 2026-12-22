@@ -3645,6 +3645,7 @@ dependencies = [
  "kn-aero-duct",
  "kn-aero-rotor",
  "kn-aero-surface",
+ "kn-atmo",
  "kn-flood",
  "kn-hydro",
  "kn-math",

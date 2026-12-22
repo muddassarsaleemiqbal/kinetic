@@ -55,16 +55,23 @@ pub fn blow(world: &mut World, body: BodyId, shape: &Shape, wind: DVec3) {
 }
 
 /// [`blow`] in air of the given density and viscosity.
-pub fn blow_in(
+pub fn blow_in(world: &mut World, body: BodyId, shape: &Shape, air: (DVec3, KilogramsPerCubicMeter, PascalSeconds)) {
+    blow_through(world, body, shape, air, &|_| DVec3::ZERO);
+}
+
+/// [`blow_in`] with `field` added to the wind at each of the shape's panels: a velocity, m/s, at a point, both the world's
+/// axes, a rotor's wash.
+pub fn blow_through(
     world: &mut World,
     body: BodyId,
     shape: &Shape,
     (wind, density, viscosity): (DVec3, KilogramsPerCubicMeter, PascalSeconds),
+    field: &dyn Fn(DVec3) -> DVec3,
 ) {
     let (Some(pose), Some((v, w))) = (world.pose(body), world.velocity(body)) else { return };
     let back = pose.rotation.inverse();
     let flow = Flow { air: back * (wind - v), spin: back * w, density, viscosity };
-    let load = shape.loads(&flow, None);
+    let load = shape.loads_in(&flow, None, &|at| back * field(pose.transform_point(at)));
     apply(world, body, (pose.position, pose.rotation), load);
 }
 

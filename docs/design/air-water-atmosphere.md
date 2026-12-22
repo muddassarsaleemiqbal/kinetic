@@ -303,6 +303,9 @@ Every active rotor (`kn-aero-rotor`) publishes a compact `DownwashEmitter` (`64 
   over water depresses the surface and raises a circular spray ring; hovering near loose crates or another light
   aircraft pushes them radially outward!
 
+> **As built (`decisions.md` §578).** `RotorMount::slipstream` publishes it and `kn_couple_air_water::Wash` sums it at every
+> panel of a body, every wing and every other rotor. Dust and spray do not ask it yet.
+
 ### 5.2 Fixed-wing wake turbulence (trailing vortex pair)
 
 Each fixed-wing aircraft with circulation $\Gamma_0 = L / (\rho V b_{\text{eff}})$ (where $b_{\text{eff}} = (\pi/4) b$

@@ -9,7 +9,7 @@
 
 use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_SLOPE, Rotor, Twist, tip_factor};
 use kn_aero_surface::{Section, Shape as AeroShape};
-use kn_couple_air_water::{Medium, RotorMount};
+use kn_couple_air_water::{Medium, RotorMount, Wash};
 use kn_math::{DMat3, DQuat, DVec3, det};
 use kn_physics::{
     BodyDesc, BodyId, Drive, JointDesc, JointId, JointKind, MassProperties, Material, Pose, Shape, World,
@@ -19,7 +19,7 @@ use kn_units::{
     NewtonMetersPerRadian, Radians,
 };
 
-use super::aero::blow_in;
+use super::aero::blow_through;
 
 /// The fuselage: its box (length x, height y, width z), m, and its mass, kg.
 const FUSELAGE: (DVec3, f64) = (DVec3::new(8.0, 2.0, 2.0), 1_700.0);
@@ -192,8 +192,15 @@ impl Helicopter {
 
     /// Flies the coming step in `medium` with its own `gust` (world axes, m/s) added to the wind: the autopilot's
     /// controls, the governors' torques, both rotors' loads and the wind on the fuselage. `ground` is the height of
-    /// the ground or sea under it.
-    pub fn fly(&mut self, world: &mut World, medium: &Medium, gust: DVec3, ground: f64) {
+    /// the ground or sea under it, and `wash` every rotor's, with its own main rotor's place there; its tail rotor's
+    /// is the next.
+    pub fn fly(
+        &mut self,
+        world: &mut World,
+        medium: &Medium,
+        gust: DVec3,
+        (ground, (wash, place)): (f64, (&Wash, usize)),
+    ) {
         let (Some(pose), Some((v, w))) = (world.pose(self.fuselage()), world.velocity(self.fuselage())) else { return };
         let air = Medium { wind: medium.wind + gust, ..*medium };
         let (main, pedal) = self.autopilot(pose, (v, w));
@@ -209,9 +216,15 @@ impl Helicopter {
         }
         let hub = pose.position.y + MAIN.4.y - ground;
         let near = (hub < 2.0 * MAIN.0).then_some(Meters::new(hub.max(0.5)));
-        let _ = self.main.load(world, &air, &main, near);
-        let _ = self.tail.load(world, &air, &pedal, None);
-        blow_in(world, self.fuselage(), &self.body, (air.wind, air.density, air.viscosity));
+        let level = Meters::new(ground);
+        let through = |own: usize, hub: DVec3| {
+            let wind = air.wind + wash.at_rotor(Some(own), pose.transform_point(hub), level);
+            Medium { wind, ..air }
+        };
+        let _ = self.main.load(world, &through(place, MAIN.4), &main, near);
+        let _ = self.tail.load(world, &through(place + 1, TAIL.4), &pedal, None);
+        let skin = (air.wind, air.density, air.viscosity);
+        blow_through(world, self.fuselage(), &self.body, skin, &|at| wash.at(at, level));
     }
 
     /// The swashplate's and the pedals' settings for its role from its pose and motion `(v, w)`: collective on its
