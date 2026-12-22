@@ -94,11 +94,12 @@ impl Rig {
         }
     }
 
-    /// The fire yard's or the wreck's parts that its world does not hold.
+    /// The fire yard's, the wreck's or the crash's parts that its world does not hold.
     pub(crate) fn burning(&self) -> Vec<YardPart> {
         match self {
             Self::Yard(yard) => yard.parts(),
             Self::Wreck(wreck) => wreck.parts(),
+            Self::Crash(rig) => rig.parts(),
             _ => Vec::new(),
         }
     }

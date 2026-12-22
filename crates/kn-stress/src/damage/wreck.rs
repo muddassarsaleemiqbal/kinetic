@@ -31,6 +31,7 @@ pub const DRIVEN: [f64; 3] = [100.0, 250.0, 400.0];
 const RAN: f64 = 12.0;
 /// The road under the car, m: the crash rig's car hangs on its slider at 2 m, its floor at 1.2 m.
 const ROAD: f64 = 0.92;
+const SLIDER: f64 = 2.0;
 /// Where the turbocharger, the wheels and the bumper stand from the car's middle, m.
 const TURBO: DVec3 = DVec3::new(1.45, 0.0, 0.3);
 const WHEELS: [[f64; 2]; 4] = [[1.35, -0.72], [1.35, 0.72], [-1.35, -0.72], [-1.35, 0.72]];
@@ -80,6 +81,35 @@ pub struct Wreck {
     pub settled: bool,
     /// Whether foam lies on the puddles.
     pub foamed: bool,
+}
+
+/// The wall `wall` m along the car's way and the road it stands on: which, of what, size and middle, m.
+fn stage(wall: f64) -> [(usize, Part, DVec3, DVec3); 2] {
+    [
+        (WALL_ID, Part::Wall, DVec3::new(0.4, 2.6, 4.0), DVec3::new(wall + 0.2, ROAD + 1.3, 0.0)),
+        (WALL_ID + 1, Part::Road, DVec3::new(24.0, 0.2, 14.0), DVec3::new(0.0, ROAD - 0.1, 0.0)),
+    ]
+}
+
+impl CrashRig {
+    /// What stands round the crash that its world does not hold, to draw: the wall, the road and the car's wheels.
+    #[must_use]
+    pub fn parts(&self) -> Vec<YardPart> {
+        let mut out: Vec<YardPart> = stage(self.wall())
+            .into_iter()
+            .map(|(id, part, size, at)| YardPart { id, part, round: false, size, pose: Pose::at(at) })
+            .collect();
+        if let Some(car) = self.car() {
+            let across = car.rotation * DQuat::from_rotation_y(0.5 * PI);
+            for (k, [x, z]) in WHEELS.into_iter().enumerate() {
+                let hub = DVec3::new(x, ROAD + 0.5 * WHEEL - SLIDER, z);
+                let pose = Pose::new(car.position + car.rotation * hub, across);
+                let size = DVec3::new(0.2, WHEEL, WHEEL);
+                out.push(YardPart { id: WHEEL_ID + k, part: Part::Rubber, round: true, size, pose });
+            }
+        }
+        out
+    }
 }
 
 impl Wreck {
@@ -197,9 +227,9 @@ impl Wreck {
         let at = self.middle();
         let mut out = Vec::new();
         let mut put = |id, part, round, size, pose| out.push(YardPart { id, part, round, size, pose });
-        let wall = self.rig.wall();
-        put(WALL_ID, Part::Wall, false, DVec3::new(0.4, 2.6, 4.0), Pose::at(DVec3::new(wall + 0.2, ROAD + 1.3, 0.0)));
-        put(WALL_ID + 1, Part::Road, false, DVec3::new(24.0, 0.2, 14.0), Pose::at(DVec3::new(0.0, ROAD - 0.1, 0.0)));
+        for (id, part, size, at) in stage(self.rig.wall()) {
+            put(id, part, false, size, Pose::at(at));
+        }
         let across = DQuat::from_rotation_y(0.5 * PI);
         for (k, t) in self.blaze.things.iter().enumerate() {
             let burnt = t.solid.mass.value() <= 0.0;

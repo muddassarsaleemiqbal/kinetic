@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::{BodyId, Material, Shape};
+use kn_physics::{BodyId, Material, Pose, Shape, World};
 use kn_shell::camera::Flyer;
 use kn_shell::draw::flat_mesh;
 use kn_shell::{Cast, Paint, Placed};
@@ -29,6 +29,8 @@ pub(crate) enum Thing {
     Part(usize),
     /// A part of the fire yard, by its id.
     Fire(usize),
+    /// The floor under a bench that has none of its own.
+    Floor,
 }
 
 /// A part of the fire yard's colour.
@@ -48,14 +50,49 @@ const fn colour(part: Part) -> [u8; 3] {
     }
 }
 
+/// The floor under a bench whose world has none: its size and place.
+#[derive(Resource, Default)]
+pub(crate) struct Floor(Option<(DVec3, Pose)>);
+
+impl Floor {
+    /// The one `world`'s things stand on; none where one of them is as wide as all of them together. What hangs or is held 20 m and more under
+    /// the rest is a scene's own fixing.
+    fn under(world: &World) -> Option<(DVec3, Pose)> {
+        let (mut lo, mut hi, mut widest) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN), 0.0_f64);
+        for (shape, pose) in world.bodies().filter_map(|b| Some((world.shape(b)?, world.pose(b)?))) {
+            if pose.position.y < -20.0 {
+                continue;
+            }
+            let Shape::Box { half_extents: h } = shape else { continue };
+            let reach = (pose.rotation * (DVec3::X * h.x)).abs()
+                + (pose.rotation * (DVec3::Y * h.y)).abs()
+                + (pose.rotation * (DVec3::Z * h.z)).abs();
+            (lo, hi) = (lo.min(pose.position - reach), hi.max(pose.position + reach));
+            widest = widest.max(reach.x.min(reach.z));
+        }
+        let (span, middle) = (hi - lo, 0.5 * (lo + hi));
+        if span.x < 0.0 || widest > 0.3 * span.x.max(span.z) {
+            return None;
+        }
+        let size = (3.0 * span.x.max(span.z)).max(30.0);
+        let at = DVec3::new(middle.x, lo.y - 0.05, middle.z);
+        Some((DVec3::new(size, 0.1, size), Pose::at(at)))
+    }
+}
+
 /// The dented surfaces as last drawn, a body each.
 #[derive(Resource, Default)]
 pub(crate) struct Skins(Vec<(BodyId, Vec<[DVec3; 3]>)>);
 
 /// Frames a scene just built: the camera back and above the box its moving bodies and
 /// loose parts span (all of its bodies if none moves; the grounds and roads left out), looking at its middle.
-pub(crate) fn frame(mut lab: ResMut<Lab>, mut skins: ResMut<Skins>, mut camera: Query<&mut Flyer>) {
+pub(crate) fn frame(
+    mut lab: ResMut<Lab>,
+    (mut skins, mut floor): (ResMut<Skins>, ResMut<Floor>),
+    mut camera: Query<&mut Flyer>,
+) {
     let world = lab.rig.world();
+    floor.0 = if lab.rig.burning().is_empty() { Floor::under(world) } else { None };
     let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
     let small = world.bodies().filter(|&b| world.shape(b).is_some_and(|s| s.volume().value() < FRAMED));
     let moves = world.bodies().any(|b| world.mass(b).is_some());
@@ -78,7 +115,7 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut skins: ResMut<Skins>, mut camera: 
 /// Draws the bench's bodies where the solver has them, those that came in since too and none it no longer holds, and its
 /// loose parts as unit cubes stretched to their sizes, as many as there are now (members kink in two); and puts a dented
 /// body's new face on it as it changes.
-pub(crate) fn show(lab: Res<Lab>, mut skins: ResMut<Skins>, mut cast: Cast<Thing>) {
+pub(crate) fn show(lab: Res<Lab>, floor: Res<Floor>, mut skins: ResMut<Skins>, mut cast: Cast<Thing>) {
     let world = lab.rig.world();
     let bodies = world.bodies().filter_map(|b| {
         let look = (world.shape(b)?, Paint::of(&world.material(b)?));
@@ -98,7 +135,13 @@ pub(crate) fn show(lab: Res<Lab>, mut skins: ResMut<Skins>, mut cast: Cast<Thing
         let paint = Paint { rgb: colour(p.part), metal: false };
         (Thing::Fire(p.id), Placed::of(&p.pose).scaled(p.size.as_vec3()), (shape, paint))
     });
-    cast.show(bodies.chain(parts).chain(burning), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
+    let floor = floor.0.map(|(size, pose)| {
+        let look = (Shape::cuboid(DVec3::ONE), Paint { rgb: [150, 148, 142], metal: false });
+        (Thing::Floor, Placed::of(&pose).scaled(size.as_vec3()), look)
+    });
+    cast.show(bodies.chain(parts).chain(burning).chain(floor), |(shape, paint), wardrobe| {
+        Some(wardrobe.plain(shape, paint))
+    });
     let worn = core::mem::take(&mut skins.0);
     for body in world.bodies() {
         let Some(skin) = world.skin(body) else { continue };
