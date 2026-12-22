@@ -9,7 +9,7 @@
 //! - **Climb** ([`Climb`]): the leading wheelset of a loaded wagon hauled round a 150 m curve while it is pushed
 //!   outward. Past Nadal's limit its outer wheel climbs its flange and drops off its rail onto the sleepers.
 //! - **Turnout** ([`Turnout`]): a wagon through a 1:9 turnout at 40 km/h, whose blades can be thrown under it: its
-//!   bogies part, one on each route.
+//!   bogies part, one on each route. Its frog's check rails can be taken up, and a wheel then picks the nose.
 
 mod climb;
 mod leaves;

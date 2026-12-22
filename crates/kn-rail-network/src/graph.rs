@@ -6,6 +6,7 @@
 
 mod bed;
 mod edge;
+mod frog;
 mod heads;
 mod joints;
 mod network;

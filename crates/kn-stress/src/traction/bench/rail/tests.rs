@@ -131,3 +131,24 @@ fn a_storm_wets_the_line_and_its_leaves_let_go() {
     assert_eq!(r.head, Railhead::Leaves);
     assert!((0.85..0.96).contains(&r.film.leaves) && r.adhesion < 0.07 && r.slip > 3.0, "{r:?}");
 }
+
+/// The curve leads the wagon's outer flanges along the very rail the frog breaks. Its check rails hold the inner wheels
+/// by their backs and it runs through on either route; taken up, the first wheel over the gap picks the nose.
+#[test]
+fn the_check_rails_lead_the_wagon_past_the_frogs_nose() {
+    for (diverging, checked) in [(true, true), (false, true), (true, false)] {
+        let mut s = Turnout::new(diverging).unwrap();
+        if !checked {
+            s.lift_checks();
+        }
+        while !s.step() {}
+        let r = s.reading();
+        println!("diverging {diverging}, checked {checked}: {r:?}");
+        assert_eq!(r.checked, checked);
+        if checked {
+            assert!(r.picked == 0 && r.derailed == 0, "{r:?}");
+        } else {
+            assert!(r.picked > 0 && r.derailed >= r.picked, "{r:?}");
+        }
+    }
+}

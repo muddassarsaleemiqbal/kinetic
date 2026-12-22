@@ -44,7 +44,7 @@ impl Station {
             Self::Sway => "[ ] speed  L tread",
             Self::Leaves => "[ ] notch  G sand",
             Self::Climb => "[ ] push  G grease",
-            Self::Turnout => "T throw the blades",
+            Self::Turnout => "T throw the blades  G take up the check rails",
         }
     }
 }
@@ -126,6 +126,10 @@ impl Railway {
             }
             (Act::Sweep, Run::Turnout(s)) => {
                 s.throw();
+                false
+            }
+            (Act::Ground, Run::Turnout(s)) => {
+                s.lift_checks();
                 false
             }
             _ => false,
@@ -294,7 +298,10 @@ fn turnout_lines(s: &Turnout) -> Vec<(String, Tone)> {
     let r = s.reading();
     let [straight, aside] = r.routes;
     let blades = if r.diverging { "diverging" } else { "straight" };
-    let state = if r.derailed > 0 {
+    let checks = if r.checked { "its frog's check rails laid" } else { "no check rails at its frog" };
+    let state = if r.picked > 0 {
+        (format!("a wheel took the wrong side of the nose: {} of its 4 wheelsets derailed", r.derailed), Tone::Bad)
+    } else if r.derailed > 0 {
         (format!("{} of its 4 wheelsets derailed", r.derailed), Tone::Bad)
     } else if r.split() {
         ("split: its bogies are on two routes".to_owned(), Tone::Bad)
@@ -303,7 +310,10 @@ fn turnout_lines(s: &Turnout) -> Vec<(String, Tone)> {
     };
     vec![
         (format!("bench 5, a wagon through a 1:9 turnout at {:.0} km/h", r.speed * 3.6), Tone::Plain),
-        (format!("blades set {blades}; past them {straight} wheelsets straight, {aside} diverging"), Tone::Plain),
+        (
+            format!("blades set {blades}, {checks}; past them {straight} wheelsets straight, {aside} diverging"),
+            Tone::Plain,
+        ),
         state,
     ]
 }

@@ -24,10 +24,17 @@ fn across(checked: bool, back_to_back: f64) -> (bool, f64) {
     let plan = Plan::new(origin, &[Piece::Line { length: Meters::new(2_000.0) }]).unwrap();
     let edge = network.add(Edge::level(plan, Meters::new(0.0), 0.0, Meters::new(1.435)).unwrap());
     let at = |s: f64| Meters::new(START + s);
-    network.crossing(Crossing { edge, from: at(8.0), to: at(12.0), side: Side::Inner });
+    network.crossing(Crossing { edge, from: at(8.0), to: at(12.0), side: Side::Inner, dip: Meters::new(0.0) });
     if checked {
         let gap = Meters::new(FLANGEWAY);
-        network.check_rail(CheckRail { edge, from: at(-10.0), to: at(30.0), side: Side::Outer, gap });
+        network.check_rail(CheckRail {
+            edge,
+            from: at(-10.0),
+            to: at(30.0),
+            side: Side::Outer,
+            gap,
+            flare: Meters::new(0.0),
+        });
     }
     let mut w = placed(table(), (network, edge), (0.0, 0.0), SPEED, Railhead::Dry);
     for s in &mut w.sets {

@@ -13,6 +13,8 @@ use kn_align::{Grade, Piece, Plan, Pose, Profile};
 use kn_rail_network::{Edge, EdgeEnd, EdgeId, End, Network};
 use kn_units::{Meters, Radians, RadiansPerMeter};
 
+use super::profile::FLANGEWAY;
+
 /// The approach's length for a train it holds; a longer one's is as long as it, and its run-out longer by as much.
 pub const APPROACH: f64 = 700.0;
 /// How far a train stands clear of the approach's ends.
@@ -72,7 +74,10 @@ impl Yard {
             let main = level(&mut network, (x, 0.0), &[line(BETWEEN)])?;
             let lead = Piece::Arc { length: m(30.0), curvature: RadiansPerMeter::new(1.0 / 190.0) };
             let siding = level(&mut network, (x, 0.0), &[lead, line(70.0)])?;
-            network.turnout(at(before, End::Finish), at(main, End::Start), at(siding, End::Start));
+            let switch = network.turnout(at(before, End::Finish), at(main, End::Start), at(siding, End::Start));
+            if !network.frog(switch, m(FLANGEWAY)) {
+                return None;
+            }
             network.buffer(at(siding, End::Finish));
             ladder.push(main);
             (before, x) = (main, x + BETWEEN);

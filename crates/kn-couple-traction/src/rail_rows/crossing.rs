@@ -5,7 +5,8 @@
 //! - **The nose:** the nose's gauge line is the broken rail's. A wheel shifted towards it so far that its flange
 //!   passes that line picks the nose: as built that is the shift at which the contact table puts the wheel on its
 //!   flange, less half of any back-to-back distance over the 1,360 mm it was built to (a wider wheelset carries each
-//!   flange further out). It is reported ([`Wheelset::picked_nose`]); what the wheel does after it is the derailment's.
+//!   flange further out). It is reported ([`Wheelset::picked_nose`]), and the wheel, on the nose's wrong side, runs up over
+//!   it and off: the wheelset has derailed.
 //! - **The check rail:** beside the other running rail, its face `c` (the flangeway) inside that rail's gauge face,
 //!   it meets the back of that rail's wheel's flange, `B_b / 2` from the wheelset's centre, so the wheelset can shift
 //!   towards the broken rail by at most `c − (G − B_b) / 2` (`G` the gauge). It is a one-sided rigid row on the
@@ -97,7 +98,7 @@ impl Wheelset {
         let s = sign(check.side);
         let shift = (centre - track.point).dot(track.lateral);
         // The most the wheelset may shift away from the check rail's side, and what it has left of that.
-        let most = check.gap.value() - (track.gauge - self.back_to_back) / 2.0;
+        let most = check.gap_at(self.cursor.station).value() - (track.gauge - self.back_to_back) / 2.0;
         let gap = most + s * shift;
         let push = track.lateral * s;
         let back = track.lateral * (s * self.back_to_back / 2.0) - track.up * radius;

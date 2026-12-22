@@ -137,3 +137,40 @@ fn a_flange_takes_half_the_grease_it_rolls_over() {
     assert!(held < 2.0 && held > 1.98, "{held}");
     assert_eq!(heads.grease(Side::Inner, m(5.0)), 0.0);
 }
+
+/// A 190 m curve leaves its straight by a gauge where `1 − cos θ = G / R`: the nose lies `R θ` = 23.36 m along the curve and
+/// `R sin θ` = 23.31 m along the straight. A 41 mm flangeway crosses it there in `c / tan θ` = 0.33 m. The straight breaks its
+/// rail on the curve's side and the curve its outer one, and each route's check rail lies beside its other rail.
+#[test]
+fn a_frog_lies_where_its_routes_stand_a_gauge_apart() {
+    let mut net = Network::new();
+    let approach = net.add(straight((0.0, 0.0), 0.0, 50.0));
+    let normal = net.add(straight((50.0, 0.0), 0.0, 80.0));
+    let pose = Pose { x: m(50.0), z: m(0.0), heading: Radians::new(0.0) };
+    let lead = Piece::Arc { length: m(30.0), curvature: RadiansPerMeter::new(1.0 / 190.0) };
+    let plan = Plan::new(pose, &[lead, Piece::Line { length: m(40.0) }]).unwrap();
+    let reverse = net.add(Edge::level(plan, m(0.0), 0.0, m(1.435)).unwrap());
+    let at = |edge, end| EdgeEnd { edge, end };
+    let switch = net.turnout(at(approach, End::Finish), at(normal, End::Start), at(reverse, End::Start));
+    assert!(net.frog(switch, m(0.041)));
+    let theta = libm::acos(1.0 - 1.435 / 190.0);
+    let throat = 0.041 / libm::tan(theta);
+    let want = [(normal, 190.0 * libm::sin(theta), Side::Inner), (reverse, 190.0 * theta, Side::Outer)];
+    for ((edge, nose, broken), (gap, check)) in want.into_iter().zip(net.crossings().iter().zip(net.checks())) {
+        assert!(
+            gap.edge == edge && gap.side == broken && check.edge == edge && check.side != broken,
+            "{gap:?} {check:?}"
+        );
+        assert!((gap.to.value() - nose).abs() < 1e-6 && (gap.from.value() - nose + throat).abs() < 1e-6, "{gap:?}");
+        // The wheel sinks 41 mm on a 1:40 tread midway, 1.0 mm, and is bent up by four times that over the gap.
+        assert!((gap.sag(gap.middle()).value() - 0.041 / 40.0).abs() < 1e-12 && gap.sag(gap.to).value().abs() < 1e-12);
+        assert!((gap.angle() - 0.1 * libm::tan(theta)).abs() < 1e-9);
+        assert!(check.from < gap.from && check.to > gap.to);
+        assert_eq!(check.gap_at(gap.to), m(0.041));
+        assert_eq!(check.gap_at(check.from), m(0.041) + CheckRail::FLARED);
+    }
+    // Two routes that part too late to stand a gauge apart have no frog.
+    let long = net.add(straight((50.0, 0.0), 0.001, 80.0));
+    let close = net.turnout(at(approach, End::Finish), at(normal, End::Start), at(long, End::Start));
+    assert!(!net.frog(close, m(0.041)) && net.crossings().len() == 2);
+}

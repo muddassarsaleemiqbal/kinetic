@@ -19,6 +19,8 @@ use libm::{asin, atan, sqrt};
 pub const RADIUS: f64 = 0.46;
 /// How far either taping line is from the track's centre.
 const TAPING: f64 = 0.75;
+/// A frog's flangeways and its check rails', m (EN 13232-3 gives 41 mm for standard gauge).
+pub const FLANGEWAY: f64 = 0.041;
 /// The track's gauge.
 const GAUGE: f64 = 1.435;
 /// The profiles' sampling.

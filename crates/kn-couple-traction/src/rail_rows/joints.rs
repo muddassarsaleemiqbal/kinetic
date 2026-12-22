@@ -5,7 +5,8 @@
 //! rail where it lies at the step's end: at 30 m/s a wheel covers an eighth of a metre in a step, over which a rail
 //! climbs out of a joint by a millimetre, ten times what the contact is pressed in by. The blow in the joint's own
 //! corner is read by [`Wheelset::blows`]. Track that has settled out of true (`kn_rail_network::Roughness`) takes each
-//! rail down and aside with it the same way.
+//! rail down and aside with it the same way. Across a crossing's gap the wheel on the broken rail sinks and is thrown up
+//! by the nose (`kn_rail_network::Crossing::sag`).
 
 use kn_rail_network::Side;
 use kn_units::Meters;
@@ -39,7 +40,8 @@ impl Wheelset {
         // A rail's height down and its lie aside at a station.
         let lies = |side, at| {
             let lie = network.lie(edge, side, at).unwrap_or_default();
-            (joints.map_or(0.0, |j| j.sag(side, at).value()) + lie.down.value(), lie.aside.value())
+            let gap = network.crossings_at(edge, at).find(|c| c.side == side).map_or(0.0, |c| c.sag(at).value());
+            (joints.map_or(0.0, |j| j.sag(side, at).value()) + lie.down.value() + gap, lie.aside.value())
         };
         [Side::Inner, Side::Outer].map(|side| {
             let (sag, aside) = lies(side, from);
@@ -49,8 +51,12 @@ impl Wheelset {
             } else {
                 (0.0, 0.0)
             };
-            let struck = joints.filter(|j| moves && dt > 0.0 && j.between(side, from, to));
-            Dip { sag, slope, aside, bend, blow: struck.map_or(0.0, |j| j.angle() * travel.abs() / dt) }
+            let struck = joints.filter(|j| j.between(side, from, to)).map_or(0.0, kn_rail_network::Joints::angle);
+            let (low, high) = (from.min(to), from.max(to));
+            let nose = network.crossings().iter().filter(|c| c.edge == edge && c.side == side);
+            let nose = nose.filter(|c| low < c.middle() && c.middle() <= high).map(kn_rail_network::Crossing::angle);
+            let bent = struck + nose.sum::<f64>();
+            Dip { sag, slope, aside, bend, blow: if moves && dt > 0.0 { bent * travel.abs() / dt } else { 0.0 } }
         })
     }
 }

@@ -26569,3 +26569,20 @@ A flange was dry or lubricated by its caller's word, the same everywhere. An edg
 - **How it spreads:** two films that meet in a rolling contact leave it split in half between the two surfaces, the even split between equal rollers. So a wheel comes toward the rail it runs along and the rail toward the wheel, by their lengths (a wheel's 2.9 m round, the rail's 2 m cell), and nothing is made or lost but a hundredth a pass, squeezed out and burnt (a choice: a greased curve then stays so for some hundred axles). How far grease carries down the line is then an outcome.
 - **What it does:** the flange slides at the lubricated face's 0.12 on what is covered by either film and at 0.35 on the rest (`Adhesion::greased`), which lowers the drag of a sharp curve and raises Nadal's limit there.
 
+## 857. Every laid turnout has its frog and check rails (`kn_rail_network::Network::frog`, `rail.md` §6.2) (2026-12-22)
+
+**Context.** §472's crossing gaps and check rails were laid by one test. The labs' turnouts let each route run through the other's rail.
+
+**Decision.** `Network::frog` lays a turnout's crossing from the two routes alone: the nose where their centrelines stand a gauge apart, each near rail
+broken before it for `c / tan α` (0.33 m on a 190 m curve and a 41 mm flangeway), and a check rail by each other rail, a metre past the gap either way.
+`CheckRail` gains a flare: its last 1.5 m open by 25 mm, so that a flange's back meets a slant of 1 in 60 and not a step, which the rigid row would
+throw it off. A wheel that picks the nose now derails its wheelset, as it would running up over the nose's wrong side. The turnout bench and the freight train's
+yard have them; the traction lab draws the broken rail and the check rails, and G takes the bench's up.
+
+**Effect.** A wagon at 40 km/h runs through on either route; without check rails its outer flange, which the curve leads along the very rail that breaks,
+picks the nose on the first wheelset.
+
+**The knock.** The wing rail carries the wheel out on its tread by a flangeway, so it sinks 41 mm / 40 = 1.0 mm and the nose throws it up through
+`4 d / l = 0.1 tan α`, 12 mrad on a 190 m curve: 0.14 m/s at 40 km/h, through the rows and `Wheelset::blows` as a joint's.
+
+**Estimates.** The check rail's lengths and flare; the dip even on both sides of the gap's middle. **Left.** Diamond crossings, a nose worn or battered.

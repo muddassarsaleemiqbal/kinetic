@@ -133,8 +133,9 @@ fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
 fn the_trains_rails_lie_under_its_wheels() {
     let Some(Monster::Train(train)) = Monster::new(Kind::Train, 0) else { unreachable!() };
     let strips = rails::strips(train.network());
-    // An approach, six turnouts of two routes and a run-out, each two rails and a bed.
-    assert_eq!(strips.len(), 14 * 3);
+    // An approach, six turnouts of two routes and a run-out, each two rails and a bed; on each route the frog breaks a rail
+    // in two and a check rail lies by the other.
+    assert_eq!(strips.len(), 14 * 3 + 12 * 2);
     // Standard gauge between the rail heads' inner faces, at the track's height.
     let (_, points, triangles) = strips.first().unwrap();
     assert!((f64::from(points[0][2]).abs() - 0.7175).abs() < 1e-6 && points[0][1].abs() < 1e-6);

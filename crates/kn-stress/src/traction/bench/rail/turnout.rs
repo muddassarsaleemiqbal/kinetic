@@ -1,4 +1,4 @@
-//! The wagon through a 1:9 turnout, and the split switch (`rail.md` §6.2).
+//! The wagon through a 1:9 turnout, its frog and check rails, and the split switch (`rail.md` §6.2).
 
 use kn_align::Piece;
 use kn_math::DVec3;
@@ -8,7 +8,7 @@ use kn_rail_network::{EdgeEnd, EdgeId, End, Network, SwitchId, SwitchState};
 use kn_units::{Meters, RadiansPerMeter};
 
 use super::stock::{Stock, level};
-use crate::traction::train::profile::table;
+use crate::traction::train::profile::{FLANGEWAY, table};
 use crate::traction::train::vehicle::{Laid, WAGON, add};
 
 /// The straight before the turnout's toe, its diverging curve and the straight after it, m; the curve's radius.
@@ -30,8 +30,11 @@ pub struct Reading {
     pub diverging: bool,
     /// How many of its wheelsets are on the straight route and on the diverging one, past the toe.
     pub routes: [usize; 2],
-    /// How many have derailed.
+    /// How many have derailed, and how many of them at the frog, a wheel on the wrong side of its nose.
     pub derailed: usize,
+    pub picked: usize,
+    /// Whether its check rails are laid.
+    pub checked: bool,
 }
 
 impl Reading {
@@ -64,6 +67,9 @@ impl Turnout {
         let siding = level(&mut network, (APPROACH, 0.0, 0.0), &[arc, line(AFTER)])?;
         let at = |edge, end| EdgeEnd { edge, end };
         let switch = network.turnout(at(approach, End::Finish), at(main, End::Start), at(siding, End::Start));
+        if !network.frog(switch, Meters::new(FLANGEWAY)) {
+            return None;
+        }
         network.buffer(at(main, End::Finish));
         network.buffer(at(siding, End::Finish));
         let mut world = World::new(Settings::default());
@@ -81,6 +87,11 @@ impl Turnout {
         self.diverging = !self.diverging;
         let state = if self.diverging { SwitchState::Reverse } else { SwitchState::Normal };
         self.stock.network.throw(self.switch, state);
+    }
+
+    /// Takes the check rails up.
+    pub fn lift_checks(&mut self) {
+        self.stock.network.lift_checks();
     }
 
     /// One step. True once its run is over: near a route's end, or stopped.
@@ -104,6 +115,8 @@ impl Turnout {
             diverging: self.diverging,
             routes: self.routes.map(on),
             derailed: self.stock.derailed(),
+            picked: self.stock.sets().filter(|s| s.picked_nose()).count(),
+            checked: !self.stock.network.checks().is_empty(),
         }
     }
 

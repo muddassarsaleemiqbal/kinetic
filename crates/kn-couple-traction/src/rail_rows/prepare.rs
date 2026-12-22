@@ -211,6 +211,7 @@ impl Wheelset {
             }
             if self.past_nose(rails.table, side, (pose.position - track.point).dot(track.lateral)) {
                 self.picked = true;
+                self.derailed = true;
             }
         }
         let radius = rails.table.seat(Meters::new(0.0)).contact.radius.value();

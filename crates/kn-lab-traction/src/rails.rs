@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_rail_network::{Edge, EdgeId, Network};
+use kn_rail_network::{Edge, EdgeId, Network, Side};
 use kn_shell::draw::{f32_of, flat_mesh};
 use kn_shell::{Placed, Wardrobe};
 use kn_units::Meters;
@@ -16,18 +16,26 @@ const PITCH: f64 = 4.0;
 /// A rail head's width and height, and half the bed's width, m.
 const RAIL: (f64, f64) = (0.07, 0.16);
 const BED: f64 = 1.6;
+/// A check rail's width, and between two cross-sections along it, m.
+const CHECK: f64 = 0.04;
+const CHECKED: f64 = 0.25;
 /// The level land's side, m.
 const LAND: f32 = 14e3;
 
-/// A strip's points: at each cross-section, `from` and `to` across the track and `height` over the rails' top.
-fn strip(edge: &Edge, (from, to): (f64, f64), height: f64) -> (Vec<[f32; 3]>, Vec<u32>) {
-    let length = edge.length().value();
-    let (mut points, mut triangles, mut at, mut n) = (Vec::new(), Vec::new(), 0.0, 0u32);
+/// A strip's points between two stations of `edge`: at each cross-section, a `pitch` apart, the pair of sides across the
+/// track that `sides` gives there, `height` over the rails' top.
+fn strip(
+    edge: &Edge,
+    ([from, to], pitch): ([f64; 2], f64),
+    height: f64,
+    sides: impl Fn(f64) -> [f64; 2],
+) -> (Vec<[f32; 3]>, Vec<u32>) {
+    let (mut points, mut triangles, mut at, mut n) = (Vec::new(), Vec::new(), from, 0u32);
     loop {
         let f = edge.frame(Meters::new(at));
         let origin = DVec3::from(f.position.map(Meters::value));
         let (across, up) = (DVec3::from(f.lateral), DVec3::from(f.up));
-        for side in [from, to] {
+        for side in sides(at) {
             points.push((origin + across * side + up * height).as_vec3().to_array());
         }
         if n > 0 {
@@ -35,24 +43,49 @@ fn strip(edge: &Edge, (from, to): (f64, f64), height: f64) -> (Vec<[f32; 3]>, Ve
             triangles.extend([a, a + 1, a + 2, a + 1, a + 3, a + 2]);
         }
         n += 1;
-        if at >= length {
+        if at >= to {
             break;
         }
-        at = (at + PITCH).min(length);
+        at = (at + pitch).min(to);
     }
     (points, triangles)
 }
 
-/// Every strip of `network`: whether it is a rail (or the bed), its points and its triangles.
+/// A rail's side as a sign across the track.
+const fn sign(side: Side) -> f64 {
+    match side {
+        Side::Inner => 1.0,
+        Side::Outer => -1.0,
+    }
+}
+
+/// Every strip of `network`: whether it is a rail (or the bed), its points and its triangles. A rail breaks across a
+/// frog's gap, and the check rails lie inside theirs.
 pub(crate) fn strips(network: &Network) -> Vec<(bool, Vec<[f32; 3]>, Vec<u32>)> {
     let mut out = Vec::new();
-    for edge in (0..).map_while(|n| network.edge(EdgeId(n))) {
-        let half = 0.5 * edge.frame(Meters::new(0.0)).gauge.value();
-        for side in [1.0, -1.0] {
-            let (p, t) = strip(edge, (side * half, side * (half + RAIL.0)), 0.0);
+    for (id, edge) in (0..).map_while(|n| Some((EdgeId(n), network.edge(EdgeId(n))?))) {
+        let (length, half) = (edge.length().value(), 0.5 * edge.frame(Meters::new(0.0)).gauge.value());
+        for side in [Side::Inner, Side::Outer] {
+            let mut from = 0.0;
+            let gaps = network.crossings().iter().filter(|c| c.edge == id && c.side == side);
+            for to in gaps.flat_map(|c| [c.from, c.to]).map(Meters::value).chain([length]).collect::<Vec<_>>().chunks(2)
+            {
+                let [until, ..] = to else { continue };
+                let (p, t) =
+                    strip(edge, ([from, *until], PITCH), 0.0, |_| [sign(side) * half, sign(side) * (half + RAIL.0)]);
+                out.push((true, p, t));
+                from = to.get(1).copied().unwrap_or(length);
+            }
+        }
+        for check in network.checks().iter().filter(|c| c.edge == id) {
+            let sides = |at: f64| {
+                let face = half - check.gap_at(Meters::new(at)).value();
+                [sign(check.side) * face, sign(check.side) * (face - CHECK)]
+            };
+            let (p, t) = strip(edge, ([check.from.value(), check.to.value()], CHECKED), 0.0, sides);
             out.push((true, p, t));
         }
-        let (p, t) = strip(edge, (-BED, BED), -RAIL.1);
+        let (p, t) = strip(edge, ([0.0, length], PITCH), -RAIL.1, |_| [-BED, BED]);
         out.push((false, p, t));
     }
     out

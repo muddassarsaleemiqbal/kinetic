@@ -120,6 +120,24 @@ pub struct CheckRail {
     pub side: Side,
     /// The gap between its face and that running rail's gauge face (the flangeway).
     pub gap: Meters,
+    /// How much of its length at either end flares away from the rail, wider by [`CheckRail::FLARED`] at its tip.
+    #[serde(default)]
+    pub flare: Meters,
+}
+
+impl CheckRail {
+    /// How much wider its flangeway is at its flared tips than between them: 25 mm, 1 in 60 over a 1.5 m flare. A choice of
+    /// this design.
+    pub const FLARED: Meters = Meters::new(0.025);
+
+    /// The flangeway at `station`.
+    #[must_use]
+    pub fn gap_at(&self, station: Meters) -> Meters {
+        let end = (station - self.from).min(self.to - station).value().max(0.0);
+        let flare = self.flare.value();
+        let share = if end < flare { 1.0 - end / flare } else { 0.0 };
+        self.gap + Self::FLARED * share
+    }
 }
 
 /// A crossing's gap: where a running rail breaks over a frog's throat, before the nose beyond it (`rail.md` §6.2).
@@ -136,6 +154,32 @@ pub struct Crossing {
     pub to: Meters,
     /// The running rail that breaks.
     pub side: Side,
+    /// How far a wheel sinks midway across, from the wing rail that leaves it to the nose that takes it.
+    #[serde(default)]
+    pub dip: Meters,
+}
+
+impl Crossing {
+    /// How far below its rail a wheel runs at `station`: down in a straight line to the middle and up again.
+    #[must_use]
+    pub fn sag(&self, station: Meters) -> Meters {
+        let half = 0.5 * (self.to - self.from).value();
+        let off = (station - self.middle()).value().abs();
+        if half > 0.0 && off < half { self.dip * (1.0 - off / half) } else { Meters::new(0.0) }
+    }
+
+    /// Its middle, where the nose takes the wheel.
+    #[must_use]
+    pub fn middle(&self) -> Meters {
+        (self.from + self.to) * 0.5
+    }
+
+    /// The angle the wheel's path is bent up by there.
+    #[must_use]
+    pub fn angle(&self) -> f64 {
+        let long = (self.to - self.from).value();
+        if long > 0.0 { 4.0 * self.dip.value() / long } else { 0.0 }
+    }
 }
 
 /// A fault the network's check finds.
@@ -262,6 +306,23 @@ impl Network {
     /// The check rails along edge `edge` at station `station`.
     pub fn checks_at(&self, edge: EdgeId, station: Meters) -> impl Iterator<Item = &CheckRail> {
         self.checks.iter().filter(move |c| c.edge == edge && c.from <= station && station <= c.to)
+    }
+
+    /// The check rails, all of them.
+    #[must_use]
+    pub fn checks(&self) -> &[CheckRail] {
+        &self.checks
+    }
+
+    /// Takes every check rail up.
+    pub fn lift_checks(&mut self) {
+        self.checks.clear();
+    }
+
+    /// The crossings' gaps, all of them.
+    #[must_use]
+    pub fn crossings(&self) -> &[Crossing] {
+        &self.crossings
     }
 
     /// Adds a crossing's gap.
