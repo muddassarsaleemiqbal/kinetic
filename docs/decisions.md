@@ -20962,3 +20962,46 @@ threads. On this VM (4 cores, not the gate machine) a visit averages 2.3 ms a fr
 **Left, for the speed phase:** the frame after an edit or a break waits for the new weld frame (§99), 0.36 s here against 14.5 ms.
 **Left:** on `kn-physics`'s own path (scene I lifted, the tests) a broken wagon still keeps its whole box; a body's shape cannot be
 off its centre there.
+
+## 544. Rain that runs over dug ground and carves it (`kn-water-surface` `runoff/`, `kn-couple-terrain` `Drainage`; `air-water-hydro.md` §2.4, RO-1 to RO-8) (2026-12-22)
+
+**Problem.** §2.4 designs run-time surface water and erosion, gives it eight cases and a row of the shared frame, and no
+step of the roadmap names it, so nothing was built: rain stood where it fell, a pit never filled from its sides and a
+spoil heap never washed.
+
+**Decided.**
+- **The full shallow-water equations, not the local-inertial ones with a Froude limit.** §2.4 item 3 chose the cheaper
+  form and left the other for "if supercritical fidelity matters later". A rill down a spoil heap is supercritical nearly
+  everywhere, its shear is what cuts, and the limiter would set that shear; so the limiter's number would be the erosion.
+  The solver is a finite-volume one: HLL fluxes on Chen & Noelle's (2017) reconstruction, which keeps still water still
+  over any bed and is right for a sheet thinner than the bed's steps, minmod slopes, Heun's step and implicit Manning
+  friction. Water that does not reach 1 mm does not run (§2.4 item 2). `Fr ≤ 1` of RO-4 went with the limiter: a sheet on
+  the 30 % chute stands at Manning's normal depth instead, over its Froude number of 1 where Manning says so.
+- **Heun and not one Euler step:** with one, a pit's slow slosh grew by itself.
+- **No level pools.** Item 4 took ponds over 0.3 m out of the solver to save steps. The solver holds a pit level by itself
+  (RO-7: filled, spilling, no oscillation, exact volume), so a second model with its own hand-over would only add a seam.
+  What it would save is time, for the speed phase to weigh.
+- **A pit holds what stands in it.** The terrain's standing water stopped at 255 mm a cell; it now counts to 4.29 m, the end
+  of its own `u32` of nanometres. What would stand over that is counted as gone, not lost.
+- **The water and the soil stay the terrain's.** `Drainage` is a site of 13 × 13 patches (52 m) round the player, following
+  them once they are two patches off its middle. Thirty times a second it reads the patches' standing water, moves it, and
+  writes it back; what it cuts comes off the cell's top through `Terrain::wash` (its loose soil, then its bank, a whole 40 µm
+  unit turned up at a time and the rest of it left lying loose), and what settles goes down as loose soil. So the weather
+  tick, the tyres and the diggers see one state, caving and relaxation follow a cut by themselves, and §2.4's
+  `PatchCommit` path is not needed: the calls are made in the window's own order, after the terrain's step.
+- **Each kind's erodibility from WEPP's own field soils** (Elliot & Flanagan 2023, Table 1): sand Bonifay, loam Williams, clay
+  Heiden, silt Portneuf. Peat, gravel, crushed rock and snow have no measurement there and do not wash. What is cut hangs in
+  the water as the class WEPP puts most of that soil's sediment in (Foster, Young & Neibling 1985). Frozen ground does not
+  wash.
+- **Transport capacity** `T_c = 0.092 τ^1.5` kg/(m s), fitted by Bjorneberg et al. to WEPP's rills on Portneuf silt loam.
+
+**Measured.** RO-1: an hour's storm on a heap beside a pit, 0 units of water or soil lost. RO-2: the front, taken where a
+hundredth of the dam's depth stands, runs at 1.65 `√(g h₀)` against Ritter's 1.7, and the depth is 0.19 % off his on average. RO-3 and RO-4: 1 %. RO-5: WEPP's 35 L/min rill within 30 % of Bjorneberg's fit to Elliot et al.'s runs, and nothing
+cut under the critical shear. RO-7: level and exact. RO-6 holds by construction, since the solver runs on one thread, and G1's
+hash is the same on one and ten. On the terrain, 2 L/s let out on a loam spoil heap for 12 s cuts a 5 cm gully and washes the
+mud into the pit beside it. RO-8 is G1's row now; its time waits for the speed phase.
+
+**Left.** Raindrops loosen no soil yet (WEPP's interrill part), so rain alone cuts only slopes long enough to gather a
+millimetre of it. Seepage through a pit's walls, run-on from the island's catchments, rivers that reroute through a dug
+channel and a pump's suction in a pool wait for the macro routing they hand over to. Erodibility does not follow moisture or
+compaction, which have no cited factor here.

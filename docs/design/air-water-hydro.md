@@ -198,6 +198,13 @@ bit-identical between repeats.
    depends only on its two cells, and each cell sums its four faces in a fixed order, so row bands are
    thread-invariant. The Rust test still runs 1 against 10 threads (RO-6).
 
+**As built (decision §544).** `kn_water_surface::runoff::Runoff` on arrays, driven by `kn_couple_terrain::Drainage` over a
+52 m site that follows the player. It departs from the items above in four ways: item 3's water is the full
+shallow-water equations (HLL, Chen & Noelle 2017, Heun), since a rill is supercritical and the Froude limit would set the
+shear that cuts it; item 4's level pools are not needed, since the solver holds a pit level; item 1's transfers are calls on
+the terrain between two steps, not `PatchCommit`s; and `K_r` and `τ_c` are not yet scaled by moisture or compaction. Item 6's
+run-on and item 4's seepage and pump port wait for the macro routing. Raindrops' own (interrill) erosion is not modelled.
+
 ---
 
 ## 3. Buoyancy, hydrostatics and Froude–Krylov forces
@@ -690,7 +697,7 @@ hinge's drive; buoyancy on the tyres and the wading run are 1.24's lab.
 | **HYDW-08c** | **Equalisation through a door** | Two compartments joined by a door | Flow sign after equalising; equalisation time | Exact square-root law | No sign reversal; time within 2 % | **CI** |
 | **HYDW-11** | **Light plate entering water** | 1 kg, 0.5 m² plate dropped flat at 5 m/s | Stability, energy | — | Stable; no energy gain | **CI** |
 | **HYDW-12** | **Ocean FFT determinism and cost** | Two-band 64 × 64 ocean at 60 Hz | Hash at 1 and 10 threads; wall time | — | Bit-identical; measured before the budget is set | **CI** |
-| **RO-1 … RO-8** | **Run-off and erosion** (§2.4) | RO-1 ledgers exact over a 1 h storm (water and every soil kind, 0 units); RO-2 dam break on a dry bed against Ritter's solution (front speed `2√(g h₀)`); RO-3 Manning normal depth on a 2 % plane; RO-4 a 30 % chute with no negative depth and `Fr ≤ 1`; RO-5 incision rate against a published rill-flume measurement for one soil (e.g. Elliot et al. 1989 WEPP data); RO-6 1 against 10 threads; RO-7 a pit filling to a level pool and spilling; RO-8 a 50 × 50 m site in a cloudburst | Ritter (1892); Manning; WEPP | RO-1 exact; RO-2 5 %; RO-3 1 %; RO-4 held; RO-5 ±30 %; RO-6 bit-identical; RO-7 no oscillation, volume exact; RO-8 ≤ 0.16 ms wall | **CI** |
+| **RO-1 … RO-8** | **Run-off and erosion** (§2.4) | RO-1 ledgers exact over a 1 h storm (water and every soil kind, 0 units); RO-2 dam break on a dry bed against Ritter's solution (front speed `2√(g h₀)`); RO-3 Manning normal depth on a 2 % plane; RO-4 a 30 % chute with no negative depth and Manning's normal depth (`Fr ≤ 1` went with the limiter, §544); RO-5 incision rate against a published rill-flume measurement for one soil (e.g. Elliot et al. 1989 WEPP data); RO-6 1 against 10 threads; RO-7 a pit filling to a level pool and spilling; RO-8 a 50 × 50 m site in a cloudburst | Ritter (1892); Manning; WEPP | RO-1 exact; RO-2 5 %; RO-3 1 %; RO-4 held; RO-5 ±30 %; RO-6 bit-identical; RO-7 no oscillation, volume exact; RO-8 ≤ 0.16 ms wall | **CI** |
 | **HYDW-09** | **Kelvin wake interaction between two boats** | Fast boat ($10\text{ m/s}$) passing $15\text{ m}$ abeam of stationary $5\text{ m}$ skiff | Wake arrives at exact cusp angle $19.47^\circ$ and excites measurable roll/heave on skiff with zero self-wake force | Newman (1977) §6.19 | `±2°` cusp; non-zero roll | **CI** |
 | **HYDW-10** | **Wading river & engine hydrolock** | 4×4 pickup fording $1.2\text{ m}$ deep river ($2\text{ m/s}$ current): stock intake ($0.9\text{ m}$) vs snorkel ($2.1\text{ m}$) | Stock intake ingests water and hydrolocks engine within $1\text{ s}$; snorkel pickup crosses cleanly with buoyancy-reduced tyre grip | Torricelli + engine clearance-volume buckling | Exact pass/fail + load drop | **Gate** |
 

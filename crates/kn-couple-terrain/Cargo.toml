@@ -16,6 +16,7 @@ kn-terrain-contact.workspace = true
 kn-terrain-tool.workspace = true
 kn-terrain-world.workspace = true
 kn-units.workspace = true
+kn-water-surface.workspace = true
 libm.workspace = true
 serde.workspace = true
 

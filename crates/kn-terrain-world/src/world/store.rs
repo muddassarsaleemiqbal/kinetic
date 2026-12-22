@@ -272,16 +272,39 @@ impl World {
         let _ = self.overflow.add(kind, if stored { ticks - fits } else { ticks });
     }
 
+    /// Takes up to `ticks` of loose `kind` off `cell` and returns how many, waking the soil round it.
+    pub fn take_loose(&mut self, cell: CellPos, kind: SoilKind, ticks: u32) -> u32 {
+        let key = BlockKey::of(cell);
+        let Some(block) = self.loose.get_mut(key) else { return 0 };
+        let i = cell.in_block();
+        let mut held = block.cell(i);
+        let Some(slot) = held.get_mut(kind.index()) else { return 0 };
+        let taken = ticks.min(*slot);
+        if taken > 0 {
+            *slot -= taken;
+            block.set_cell(i, held);
+            self.wake(key);
+        }
+        taken
+    }
+
+    /// Makes the fine patch `key`, where it is not.
+    pub fn make(&mut self, key: PatchKey) {
+        if self.patches.contains(key) {
+            return;
+        }
+        if !self.stowed.is_empty() {
+            self.fetch(key);
+        }
+        let ground = &self.ground;
+        let _ = self.patches.get_or_insert_with(key, || FinePatch::from_macro(key, ground));
+    }
+
     /// Makes the fine patches within the seam distance of `cell`.
     pub(crate) fn make_near(&mut self, cell: CellPos) {
         for dz in [-SEAM, 0, SEAM] {
             for dx in [-SEAM, 0, SEAM] {
-                let key = PatchKey::of(CellPos::new(cell.x + dx, cell.z + dz));
-                if !self.stowed.is_empty() {
-                    self.fetch(key);
-                }
-                let ground = &self.ground;
-                let _ = self.patches.get_or_insert_with(key, || FinePatch::from_macro(key, ground));
+                self.make(PatchKey::of(CellPos::new(cell.x + dx, cell.z + dz)));
             }
         }
     }

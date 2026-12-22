@@ -11,12 +11,12 @@
 //! - **the player and six workers** walking their lanes in full bodies, and a town's crowd at its coarser levels;
 //! - **the town's grid** of 5,000 buses, and **the weather** over the whole island: its rain on the ground, its
 //!   lightning on the lines, its wind on the vehicles ([`sky`]);
+//! - **running water**: the storm's, standing round the dig at the start and running into the cut ([`runoff`]);
 //! - **damage and wear**: ten working vehicles wearing, a crane and an excavator fatiguing, a fire under a steel frame;
 //! - **the level-of-detail manager** over all of it and a thousand statistical vehicles on a ring road ([`tiers`]).
 //!
 //! The domains' crews are the ones their own scenes are made of, stepped round one world ([`Shared::step`]).
-//! Surface water's run-off, computers, the flow view and the career have rows in the budget and nothing built yet:
-//! [`Row::built`] says which, so a reader sees what the frame still has to make room for.
+//! Computers, the flow view and the career have rows in the budget and nothing built yet: [`Row::built`] says which, so a reader sees what the frame still has to make room for.
 
 mod bench;
 mod electrics;
@@ -24,6 +24,7 @@ mod frame;
 mod keep;
 mod people;
 mod rows;
+mod runoff;
 mod sky;
 mod tiers;
 mod vehicles;

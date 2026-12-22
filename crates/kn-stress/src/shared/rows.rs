@@ -100,7 +100,7 @@ impl Row {
     /// Whether the system is built, so that the scene runs it and its row is a measurement.
     #[must_use]
     pub const fn built(self) -> bool {
-        !matches!(self, Self::RunOff | Self::Computers | Self::FlowView | Self::Career)
+        !matches!(self, Self::Computers | Self::FlowView | Self::Career)
     }
 
     /// Its place in [`Row::ALL`].

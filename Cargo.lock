@@ -3775,6 +3775,7 @@ dependencies = [
  "kn-terrain-tool",
  "kn-terrain-world",
  "kn-units",
+ "kn-water-surface",
  "libm",
  "serde",
 ]
@@ -4663,6 +4664,7 @@ dependencies = [
  "kn-math",
  "kn-units",
  "libm",
+ "serde",
 ]
 
 [[package]]

@@ -8,6 +8,7 @@ use kn_units::Seconds;
 
 use super::electrics::Electrics;
 use super::people::{PLAYER, party};
+use super::runoff::{DIG, flood};
 use super::sky::Sky;
 use super::tiers::{Held, Tiers};
 use super::vehicles::{Clocks, Fleet, Vehicle};
@@ -73,7 +74,8 @@ impl Shared {
         let across = kn_units::Meters::new(town_width(1));
         let (lines, targets) = Lines::add(&mut stage, (1, SEED), sky.place(), across);
         sky.aim(targets);
-        let mut works = Works::new(terrain, Weather::default(), machines);
+        let mut works = Works::new(terrain, Weather::default(), machines).draining(DIG.0, DIG.1);
+        flood(works.terrain_mut());
         sky.rain(sky.time(0), &mut works);
         let (windage, tiers) = (Windage::new(&vehicles), Tiers::new(vehicles.len())?);
         Some(Self { stage, works, party, crews, lines, sky, windage, tiers, steps: 0, electrics, vehicles, clocks })
@@ -121,6 +123,7 @@ impl Shared {
         let start = Instant::now();
         let _ = works.after(&mut stage.world);
         clocks.split(start.elapsed().as_secs_f64() * 1e3, rows);
+        timed(rows, Row::RunOff, || works.drain());
         timed(rows, Row::People, || party.after(&mut stage.world));
         timed(rows, Row::Damage, || {
             for c in crews.iter_mut() {

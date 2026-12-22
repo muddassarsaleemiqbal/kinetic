@@ -2,6 +2,7 @@
 
 mod run;
 mod stream;
+mod water;
 
 #[cfg(test)]
 mod tests;

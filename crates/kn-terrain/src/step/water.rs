@@ -1,0 +1,76 @@
+//! What running water does to the ground between two steps (`air-water-hydro.md` §2.4): it stands on the cells, lifts soil
+//! off their tops and lets it down again. `kn-couple-terrain`'s drainage calls these in its own fixed order.
+
+use kn_terrain_soil::SoilKind;
+use kn_terrain_world::{CellPos, PatchKey};
+
+use super::run::Terrain;
+use crate::weather::surface_kind;
+
+/// How much bank running water may turn up in one go, in 40 µm units: 1 mm.
+const TURNED: i64 = 25;
+
+impl Terrain {
+    /// Makes the fine patch `key`, where it is not: water stands only on made ground, and rain falls only there.
+    pub fn make(&mut self, key: PatchKey) {
+        self.world.make(key);
+    }
+
+    /// Sets the water standing on `cell`, nm; false, and nothing set, where its patch is not made.
+    pub fn set_water(&mut self, cell: CellPos, nm: u32) -> bool {
+        let patch = self.world.patch_mut(PatchKey::of(cell));
+        patch.map(|p| p.set_puddle_nm(cell, nm)).is_some()
+    }
+
+    /// The soil on top of `cell` and how many ticks of it [`Self::wash`] can take at once; `None` on bedrock and on frozen
+    /// ground.
+    #[must_use]
+    pub fn washable(&self, cell: CellPos) -> Option<(SoilKind, u32)> {
+        let frozen = |(_, frost): (u8, u8)| frost > 0;
+        if self.world.patch(PatchKey::of(cell)).and_then(|p| p.moisture_frost(cell)).is_some_and(frozen) {
+            return None;
+        }
+        let kind = surface_kind(&self.world, cell)?;
+        let loose = self.world.loose_ticks(cell);
+        let lying = loose.get(kind.index()).copied().unwrap_or(0);
+        // The bank gives where nothing of another kind lies on it.
+        let bare = loose.iter().map(|&n| u64::from(n)).sum::<u64>() == u64::from(lying);
+        let under = self.world.cut_ticks(cell, TURNED).filter(|_| bare);
+        let bank = under.and_then(|(_, ticks)| ticks.get(kind.index()).copied()).unwrap_or(0);
+        Some((kind, u32::try_from(u64::from(lying) + bank).unwrap_or(u32::MAX))).filter(|(_, n)| *n > 0)
+    }
+
+    /// Takes up to `ticks` of `kind` off the top of `cell` and returns how many: its loose soil first, then its bank, which
+    /// comes up a whole 40 µm unit at a time, what is not taken of it left lying loose.
+    pub fn wash(&mut self, cell: CellPos, kind: SoilKind, ticks: u32) -> u32 {
+        let lying = self.world.loose_ticks(cell).get(kind.index()).copied().unwrap_or(0);
+        if ticks > lying {
+            self.turn_up(cell, kind, ticks);
+        }
+        self.world.take_loose(cell, kind, ticks)
+    }
+
+    /// Lets `ticks` of `kind` down on `cell`.
+    pub fn settle(&mut self, cell: CellPos, kind: SoilKind, ticks: u32) {
+        self.world.deposit_wide(cell, kind, u64::from(ticks));
+    }
+
+    /// Turns `cell`'s bank into loose soil lying on it until `ticks` of `kind` lie there, or [`TURNED`] is up.
+    fn turn_up(&mut self, cell: CellPos, kind: SoilKind, ticks: u32) {
+        let mut left = TURNED;
+        while left > 0 {
+            let lying = self.world.loose_ticks(cell).get(kind.index()).copied().unwrap_or(0);
+            let short = u64::from(ticks.saturating_sub(lying));
+            // As many units as that takes at the top one's density; a boundary between strata takes another turn.
+            let unit = self.world.cut_ticks(cell, 1).and_then(|(_, out)| out.get(kind.index()).copied());
+            let units = unit.map_or(0, |n| i64::try_from(short.div_ceil(n.max(1))).unwrap_or(left)).min(left);
+            let Some((lower, out)) = self.world.cut_ticks(cell, units) else { return };
+            let Ok(bank) = i32::try_from(self.world.solid_units(cell) - lower) else { return };
+            self.world.set_bank(cell, bank);
+            for (k, n) in SoilKind::ALL.into_iter().zip(out) {
+                self.world.deposit_wide(cell, k, n);
+            }
+            left -= lower;
+        }
+    }
+}

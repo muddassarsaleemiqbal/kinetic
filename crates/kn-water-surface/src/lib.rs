@@ -7,11 +7,13 @@
 //!   surface's motion from linear wave theory.
 //! - [`water`]: one query for the water at a point: lakes, rivers by Manning's equation, the sea with its tide and
 //!   current, and the terrain's puddles.
+//! - [`runoff`]: rain water running over worked ground at run time, and the soil it cuts and lays down.
 //!
 //! Every model cites its published source in its module's doc comment; nothing is taken from any game.
 
 pub mod dispersion;
 pub mod ocean;
+pub mod runoff;
 pub mod spectrum;
 pub mod water;
 

@@ -111,7 +111,8 @@ Option D meets every performance, memory, persistence and realism constraint:
   - `fill: [FillCell; 1024]` — 3–11 KiB, allocated only where material has been placed (kind, plus top and base in
     40 µm units). Placed and compacted material keeps its kind: a compacted gravel road over clay stays gravel, rather
     than taking the strata palette's kind by depth.
-  - `puddle_depth_mm: [u8; 1024]` — 1 KiB (thin standing water, 0–255 mm; `consistency.md` §2, §10.2 Q3).
+  - `puddle_depth_mm: [u8; 1024]` — 1 KiB (thin standing water, 0–255 mm; `consistency.md` §2, §10.2 Q3). As built,
+    nanometres in a `u32`, to 4.29 m (`decisions.md` §130, §544), so run-off reads and writes it and a pit fills in it.
   - `compaction: [u16; 1024]` — 2 KiB (pre-consolidation rut/compaction state; encodes prior max stress `p_u` on a
     log scale from 0 to 10 MPa plus fractional void-ratio compression).
   - `moisture_frost: [u16; 1024]` — 2 KiB (high byte: volumetric moisture fraction `0..255` → `0.0..1.0`; low byte:

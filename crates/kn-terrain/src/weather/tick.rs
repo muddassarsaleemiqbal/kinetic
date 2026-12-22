@@ -53,7 +53,7 @@ const fn conductivity(kind: SoilKind) -> Option<f64> {
 }
 
 /// The soil at the surface of `cell`: the loose kind with the most ticks there, or the ground's own kind at its top.
-fn surface_kind(world: &World, cell: CellPos) -> Option<SoilKind> {
+pub(crate) fn surface_kind(world: &World, cell: CellPos) -> Option<SoilKind> {
     let loose = world.loose_ticks(cell);
     let top = SoilKind::ALL
         .iter()
@@ -72,7 +72,7 @@ fn nanometres(rate: MetersPerSecond, dt: Seconds) -> u32 {
     let nm = (rate.value() * dt.value() * 1e9).clamp(0.0, f64::from(PUDDLE_MAX_NM));
     let mut out = 0u32;
     let mut left = libm::round(nm);
-    for bit in (0..28).rev() {
+    for bit in (0..32).rev() {
         let w = f64::from(1u32 << bit);
         if left >= w {
             left -= w;

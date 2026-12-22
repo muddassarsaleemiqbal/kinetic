@@ -3,10 +3,11 @@
 
 use std::time::Instant;
 
+use kn_couple_terrain::{Drainage, DrainageSaved};
 use kn_physics::World;
 use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
-use kn_terrain_soil::Ledger;
+use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::World as Ground;
 use kn_units::{Meters, Seconds};
 
@@ -14,8 +15,8 @@ use crate::Hasher;
 use crate::save::part;
 
 /// Works' save as read back: the terrain's bytes, each machine's, the weather, the soil no machine took and the soil
-/// laid when they were built, and what streaming has done.
-type Kept = (Vec<u8>, Vec<Vec<u8>>, Weather, [Ledger; 2], Streamed);
+/// laid when they were built, what streaming has done, and the water running over it.
+type Kept = (Vec<u8>, Vec<Vec<u8>>, Weather, [Ledger; 2], Streamed, Option<DrainageSaved>);
 
 /// A measured curve beside the one its law draws by hand: a Bevameter's pressure against its sinkage, its shear against
 /// its travel.
@@ -99,6 +100,8 @@ pub struct Works {
     drift: f64,
     /// What streaming has done so far.
     streamed: Streamed,
+    /// The water running over its ground, where it does.
+    drainage: Option<Drainage>,
 }
 
 /// A terrain scene: a multibody world and the works in it.
@@ -122,7 +125,27 @@ impl Works {
             streams: false,
             drift: 0.0,
             streamed: Streamed::default(),
+            drainage: None,
         }
+    }
+
+    /// The same works, the water standing round the point `x` east and `z` south running over the ground.
+    #[must_use]
+    pub fn draining(self, x: Meters, z: Meters) -> Self {
+        Self { drainage: Some(Drainage::new(x, z)), ..self }
+    }
+
+    /// Moves the water on its ground for a step, where it runs, after [`Works::after`].
+    pub fn drain(&mut self) {
+        if let Some(d) = &mut self.drainage {
+            let _ = d.step(&mut self.terrain);
+        }
+    }
+
+    /// The water running over its ground, where it does.
+    #[must_use]
+    pub const fn drainage(&self) -> Option<&Drainage> {
+        self.drainage.as_ref()
     }
 
     /// The same works keeping only the ground near their machines made (`Terrain::stream`), its weather's front moving
@@ -217,7 +240,8 @@ impl Works {
     }
 
     /// Whether every tick is where it should be: the loose soil on the ground and in the air, the soil cut and not
-    /// yet taken, what no machine took and what every machine carries, together, are exactly what the bank has lost
+    /// yet taken, what no machine took, what every machine carries and what its running water holds or took away,
+    /// together, are exactly what the bank has lost
     /// (`World::dug`, worked out from the ground itself) and what was laid on the ground when the scene was built.
     #[must_use]
     pub fn balanced(&self) -> bool {
@@ -228,6 +252,9 @@ impl Works {
         }
         for m in &self.machines {
             ok &= sum.absorb(&mut m.carried());
+        }
+        for ticks in self.drainage.iter().flat_map(|d| [d.carried(), d.left().soil]) {
+            ok &= SoilKind::ALL.into_iter().zip(ticks).all(|(kind, n)| sum.add(kind, n));
         }
         let Some(mut want) = self.terrain.world().dug() else { return false };
         ok &= want.absorb(&mut self.placed.clone());
@@ -262,7 +289,9 @@ impl Works {
     pub fn save(&self) -> Result<Vec<u8>, String> {
         let terrain = self.terrain.save().map_err(|e| format!("saving the terrain: {e:?}"))?;
         let machines = self.machines.iter().map(|m| m.save_state()).collect::<Result<Vec<_>, _>>()?;
-        part::write(&(&terrain, &machines, &self.weather, [&self.held, &self.placed], &self.streamed), "the works")
+        let laid = [&self.held, &self.placed];
+        let water = self.drainage.as_ref().map(Drainage::save);
+        part::write(&(&terrain, &machines, &self.weather, laid, &self.streamed, water), "the works")
     }
 
     /// Reads [`Works::save`]'s bytes back into works built the same way: the terrain made afresh from them over its own
@@ -272,13 +301,17 @@ impl Works {
     ///
     /// Bytes that are not such works' save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (terrain, machines, weather, [held, placed], streamed): Kept = part::read(bytes, "the works")?;
+        let (terrain, machines, weather, [held, placed], streamed, water): Kept = part::read(bytes, "the works")?;
         part::same("the machines", machines.len(), self.machines.len())?;
         let ground = self.terrain.world().ground().clone();
         self.terrain = Terrain::restore(ground, &terrain).map_err(|e| format!("reading the terrain: {e:?}"))?;
         for (machine, bytes) in self.machines.iter_mut().zip(&machines) {
             machine.load_state(bytes)?;
         }
+        self.drainage = match water {
+            Some(saved) => Some(Drainage::restore(&saved).ok_or("the save's running water is not this site's")?),
+            None => None,
+        };
         (self.weather, self.held, self.placed, self.streamed) = (weather, held, placed, streamed);
         Ok(())
     }
@@ -291,6 +324,12 @@ impl Works {
         }
         for m in &self.machines {
             m.hash(h);
+        }
+        if let Some(d) = &self.drainage {
+            match part::write(&d.save(), "the running water") {
+                Ok(bytes) => h.bytes(&bytes),
+                Err(_) => h.text("unsaved"),
+            }
         }
     }
 }
@@ -343,6 +382,7 @@ impl Site {
         self.world.step();
         let solved = Instant::now();
         let ground = self.works.after(&mut self.world);
+        self.works.drain();
         SiteSplit { physics: ms(solve, solved), terrain: ms(start, solve) + ms(solved, Instant::now()), ground }
     }
 

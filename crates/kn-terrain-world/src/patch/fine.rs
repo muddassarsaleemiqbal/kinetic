@@ -5,8 +5,8 @@ use crate::coord::{CellPos, PATCH_CELLS, PatchKey};
 use crate::fill::Fill;
 use crate::macro_tile::MacroMap;
 
-/// The deepest standing water a cell holds: 255 mm (`terrain.md` §2.4's range), in nanometres.
-pub const PUDDLE_MAX_NM: u32 = 255_000_000;
+/// The deepest standing water a cell holds, in nanometres: 4.29 m, so a flooded pit is a pit full of puddles.
+pub const PUDDLE_MAX_NM: u32 = u32::MAX;
 
 /// Cells in a patch: 32 × 32.
 pub const PATCH_AREA: usize = 1024;
@@ -166,10 +166,16 @@ impl FinePatch {
         self.puddle_nm.get(cell.in_patch()).copied()
     }
 
-    /// Sets the standing water at `cell`, in nanometres, up to [`PUDDLE_MAX_NM`].
+    /// The standing water on every cell, row by row, in nanometres.
+    #[must_use]
+    pub fn puddles(&self) -> &[u32] {
+        &self.puddle_nm
+    }
+
+    /// Sets the standing water at `cell`, in nanometres.
     pub fn set_puddle_nm(&mut self, cell: CellPos, nm: u32) {
         if let Some(v) = self.puddle_nm.get_mut(cell.in_patch()) {
-            *v = nm.min(PUDDLE_MAX_NM);
+            *v = nm;
         }
     }
 
