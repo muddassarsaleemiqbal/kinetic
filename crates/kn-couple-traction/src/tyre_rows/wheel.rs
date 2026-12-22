@@ -4,6 +4,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
 use kn_tyre::relax::{CarcassStiffness, Transport};
 use kn_tyre::size::Generated;
+use kn_tyre::soft::Mud;
 use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeters, Newtons, Pascals, Watts};
 
 use super::life::Life;
@@ -83,6 +84,9 @@ pub struct Tyre {
     /// Its rim's dents (`super::rim`).
     #[serde(default)]
     pub(super) rim: Rim,
+    /// The mud packed between its lugs; a [`super::GroundTyre`] packs it.
+    #[serde(default)]
+    pub(super) mud: Mud,
     /// Its air, heat and tread, where it has its own ([`Tyre::live`]).
     pub(super) life: Option<Life>,
 }
@@ -152,6 +156,7 @@ impl Tyre {
             carcass: Kelvin::new(WARM).unwrap_or(Kelvin::STANDARD_AMBIENT),
             state: State::default(),
             rim: Rim::default(),
+            mud: Mud::default(),
             life: None,
         })
     }
@@ -205,6 +210,12 @@ impl Tyre {
     #[must_use]
     pub const fn wheel(&self) -> BodyId {
         self.wheel
+    }
+
+    /// The mud packed between its lugs.
+    #[must_use]
+    pub const fn mud(&self) -> &Mud {
+        &self.mud
     }
 
     /// Its size.

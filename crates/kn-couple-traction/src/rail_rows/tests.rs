@@ -7,6 +7,7 @@ mod crossing;
 mod flats;
 mod hold;
 mod hunt;
+mod joints;
 mod spread;
 mod switch;
 mod train;

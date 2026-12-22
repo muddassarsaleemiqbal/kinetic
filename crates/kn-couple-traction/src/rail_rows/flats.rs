@@ -47,11 +47,14 @@ pub(super) struct Spot {
     pub flat: Flat,
 }
 
-/// A wheel's tread: its flats, and the last blow one of them struck its rail.
+/// A wheel's tread: its flats, and the last blow it struck its rail.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Tread {
     pub spots: [Spot; SPOTS],
     pub blow: f64,
+    /// How fast it strikes a rail joint in the step (`joints.rs`).
+    #[serde(default)]
+    pub joint: f64,
     /// The load the wheel bears, meaned over [`BORNE`]: what presses it down across a flat it flies over, bearing
     /// nothing.
     pub borne: f64,
@@ -144,7 +147,7 @@ impl Wheelset {
             let [up, along, _] = state.frame;
             let low = self.lowest(pose.rotation, up);
             let Some(tread) = self.treads.get_mut(k) else { continue };
-            tread.blow = 0.0;
+            tread.blow = tread.joint;
             // A wheel with no contact this step, lifted clear off its rail, has no frame there either.
             if state.ground.radius <= 0.0 {
                 continue;
@@ -156,7 +159,7 @@ impl Wheelset {
                 let volume = archard(Newtons::new(state.load), slid, WEAR, Pascals::new(HARDNESS));
                 tread.grind(low, volume, &state.ground);
             } else if half > 0.0 {
-                tread.blow = tread.strike(low, turning * dt, speed, tread.borne / half);
+                tread.blow = tread.joint.max(tread.strike(low, turning * dt, speed, tread.borne / half));
             }
         }
     }
@@ -183,8 +186,8 @@ impl Wheelset {
         })
     }
 
-    /// How fast each wheel's flat struck its rail over the last step, zero in a step none came round: what the
-    /// wheel-flat beat is sounded from, and what a rail or a bearing is struck by.
+    /// How fast each wheel struck its rail over the last step, by a flat or in a rail joint, zero in a step with
+    /// neither: what the wheel-flat's and the joints' beat is sounded from, and what a rail or a bearing is struck by.
     #[must_use]
     pub fn blows(&self) -> [MetersPerSecond; 2] {
         self.treads.map(|t| MetersPerSecond::new(t.blow))

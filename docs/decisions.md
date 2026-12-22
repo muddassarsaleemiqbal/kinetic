@@ -23562,3 +23562,39 @@ of the gain in the first four; a 1.5 m lift stays at 89 % on the mean; dry loam 
 it packs nothing and a rut in it goes to the berms. A light truck's tyre driven onto a loose lift 0.25 m thick, which it
 fell through before, carries its load, sinks 3.4 cm as in ploughed loam and leaves 1,620 kg/m³ under it for 1,400.
 Twelve lifts rolled one on the other are one layer of fill.
+
+## 645. Sticky clay packs a tyre's tread until it turns fast enough to throw it out (`tyres.md` §5.2 item 2) (2026-12-22)
+
+**Context.** The design has mud pack the grooves between a tyre's lugs in clay with 65 to 85 % of its pores full, below
+1.5 m/s, and take up to 70 % of the lugs' height. Lugs were always clean.
+
+**Decision.** `kn_tyre::soft::Mud` keeps how full a tread is (`Tyre::mud`). In that clay a turning tread fills by `1 − e^(−n
+/ 4)` in `n` turns, and the lugs' side shear reads what still stands out of the mud. The mud leaves when the wheel's own
+turning flings it: the plug in a groove `h` deep is held by the clay's adhesion on its floor and walls and pulled out by
+`ρ ω² r`, so it goes at `ω² r > 1.5 c_a / (ρ h)` for a groove four times as wide as deep. That is 29 km/h for a tractor's
+rear tyre and 48 for a light truck's, which is when tyres are seen to throw mud on a road; the design's 1.5 m/s has no
+source and would clean a tractor's tyre at a fast walk. A tyre carries its mud onto the road until then.
+
+Choices of this design: four turns to fill, one to clear, and the groove's shape. Not built: the mud's weight and
+unbalance, the mud left on the road, and mud rubbed out by hard ground. Only the terrain's own tyres (`GroundTyre`) pack.
+
+**Test.** `clay_packs_a_slow_tread_and_a_fast_one_throws_it` against the hand numbers;
+`a_slow_tyre_in_sticky_clay_packs_its_tread`: 1.18 turns in clay pack 25.6 %, and none in loam as wet.
+
+## 646. Rails sag at their joints, and wheels clatter over them (`rail.md` §6.1) (2026-12-22)
+
+**Decision.** `kn_rail_network::Joints` gives an edge's rails joints: a rail length, a stagger between the two rails, and a
+sag at each joint, FRA's cusp `D e^(−|x| / R)` for jointed track (Hamid et al., FRA/ORD-83/03.1, 1983). Each wheel follows
+its own rail. Its contact leans with the slope the rail has on the mean over what the wheel covers in the step, so that
+the row meets the rail where it lies at the step's end; read at the step's start, a rail climbing out of a joint at 30 m/s
+would stand a millimetre into the wheel, ten times Hertz's approach. `Wheelset::blows` gives the speed a wheel strikes a
+joint with, `2 D V / R` (Jenkins et al. 1974), beside its flats'.
+
+A joint turns the wheel's fall into its rise within one step, so the load spikes to what the mass that turns round takes
+in 1/240 s. The track is rigid straight down, as it was, so no `P₂` force of the wheel riding on the ballast is given;
+real track spreads the blow over 5 to 10 ms, about as long. The low ballast spots and the random irregularities of the
+same paragraph are not built.
+
+**Test.** A wagon at 20 m/s on 18 m rails that sag 5 mm: each wheel strikes each joint once at 0.222 m/s, the peak load is
+the quarter wagon's mass turned round in a step within 25 % (the axles are pinned to the deck), the mean load is its
+weight's to 0.01 %, and it keeps its speed. Joints staggered by half a rail knock the two sides in turn and rock it.

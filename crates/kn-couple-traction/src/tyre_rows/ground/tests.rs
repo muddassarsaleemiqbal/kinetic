@@ -256,3 +256,21 @@ fn a_tyre_packs_the_loose_lift_it_drives_onto() {
     assert!(density(4).unwrap() > 1.08 * 1_400.0, "{:?}", density(4));
     assert_eq!(density(8), None);
 }
+
+/// A slow tyre rolling through sticky clay, 0.75 of its pores full, packs its tread as it turns, `1 − e^(−n / 4)` in `n`
+/// turns, and one in loam as wet stays clean (`tyres.md` §5.2 item 2).
+#[test]
+fn a_slow_tyre_in_sticky_clay_packs_its_tread() {
+    let rolled = |kind: SoilKind| {
+        let ground = MacroMap::flat(0, Strata::new(&[(kind, 125_000)])).with_moisture(191);
+        let (_, _, tyre, ..) = laid_over(3.5, 720, (&mut Terrain::new(ground), Vec::new()));
+        (tyre.tyre().mud().packed(), tyre.tyre().size().free.value())
+    };
+    let (packed, free) = rolled(SoilKind::Clay);
+    // Some 3 m at 1 m/s, less what its first second took to come down and turn.
+    let turns = -4.0 * libm::log(1.0 - packed);
+    let whole = 3.0 / (core::f64::consts::TAU * free);
+    eprintln!("packed {packed} in {turns} turns of {whole}");
+    assert!(turns > 0.7 * whole && turns < 1.1 * whole, "{turns} of {whole}");
+    assert_eq!(rolled(SoilKind::Loam).0, 0.0);
+}

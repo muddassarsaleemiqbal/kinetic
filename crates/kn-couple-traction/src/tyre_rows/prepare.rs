@@ -6,6 +6,7 @@ use kn_terrain_contact::SurfaceClass;
 use kn_tyre::load::Camber;
 use kn_tyre::patch::{half_length, rolling_radius};
 use kn_tyre::relax::transport;
+use kn_tyre::size::Generated;
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, Radians, Seconds};
 
 use super::life::FLAT_ROLLING;
@@ -142,6 +143,8 @@ impl Tyre {
         // On soil the tread shears the soil by Janosi's law in place of the brush's friction (`super::soil`).
         let soil = c.road.soil.filter(|s| s.class != SurfaceClass::Rigid).map(|soil| {
             let ground = speed.value() + self.state.ahead;
+            // The lugs stand out of the mud packed between them by less.
+            let size = Generated { lugs: Meters::new(size.lugs.value() * self.mud.open()), ..size };
             sheared(&size, &soil, half, load, (speed.value().abs().max(ground.abs()), self.state.slip))
         });
         if let Some(shear) = soil {

@@ -448,7 +448,8 @@ When `PatchSample.surface_class` is `Deformable`, `SnowOverSoil`, or `Submerged`
    - Agricultural lugs (`grouser_height = 0.035–0.065 m`) and mud-terrain blocks (`0.015–0.022 m`) add Bekker side-wall
      shear `2 h_g · (2 a) · (c + K_0 p_g tan φ)` (`K_0 ≈ 0.5`) — unless mud packs the grooves at high stickiness
      (`S_r ∈ [0.65, 0.85]` clay, low rotational speed `< 1.5 m/s` self-cleaning threshold), which reduces effective
-     `h_g` by up to 70% until cleared by higher wheel speed!
+     `h_g` by up to 70% until cleared by higher wheel speed! *As built* (`decisions.md` §645): the wheel throws the mud
+     where its turning beats the clay's adhesion, near 30 km/h on a tractor's tyre and 50 on a light truck's.
 3. **Motion resistance & rut tramlining:**
    - Compaction drag `R_c = b_eff ∫[0..z_0] p(z) dz`, longitudinal bulldozing `R_b` from `PatchSample.ahead_step`
      (Hegedus 1960), mud/water viscous drag from `PatchSample.viscous_drag`, and lateral rut-wall passive resistance from

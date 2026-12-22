@@ -110,6 +110,7 @@ impl Wheelset {
         // or behind its centre, where its spin moves its tread along the rail and not into it.
         let level = (toward_left - u.up * toward_left.dot(u.up)).try_normalize().unwrap_or(u.lateral);
         let (low, turning) = (self.lowest(pose.rotation, u.up), spin.dot(axle));
+        let [left_dip, right_dip] = laid.dips;
         let [left_stand, right_stand] = [0, 1].map(|k: usize| self.stand(k, low, turning, dt));
         // The way a flat ahead of the lowest steel lies.
         let ahead = u.up.cross(axle).try_normalize().unwrap_or(u.tangent);
@@ -126,10 +127,13 @@ impl Wheelset {
             } else {
                 right_stand
             };
-            let above = height + arm * side * roll - (on - sink);
-            let normal = u.up * cos(angle) - u.lateral * (side * sin(angle));
-            let along = u.tangent;
-            let across = normal.cross(along).try_normalize().unwrap_or(u.lateral);
+            let dip = if side > 0.0 { left_dip } else { right_dip };
+            let above = height + arm * side * roll - (on - sink) + dip.sag;
+            let level_normal = u.up * cos(angle) - u.lateral * (side * sin(angle));
+            let across = level_normal.cross(u.tangent).try_normalize().unwrap_or(u.lateral);
+            // The rail runs down into its joint and up out of it, and the contact leans with it.
+            let along = (u.tangent - u.up * dip.slope).try_normalize().unwrap_or(u.tangent);
+            let normal = along.cross(across).try_normalize().unwrap_or(level_normal);
             // Where the wheel truly touches: the point of its surface whose own normal is the rail's, so that its spin
             // slides it along its surface and not off the rail, `n · (a × r) = 0` with `a` its axle. Yawed `ψ`, a
             // place leaning at `δ` touches `r tan δ tan ψ` from the point below its own centre, ahead of it on the
@@ -188,7 +192,11 @@ impl Wheelset {
         let Some(pose) = world.pose(self.axle.body) else { return false };
         let Some(under) = self.under(rails, pose.position) else { return false };
         let motion = world.velocity(self.axle.body).unwrap_or((DVec3::ZERO, DVec3::ZERO));
-        let (laid, dt) = (self.laid(rails), world.settings().step.value());
+        let dt = world.settings().step.value();
+        let laid = Laid { dips: self.dips(rails, motion.0.dot(under.tangent) * dt, dt), ..self.laid(rails) };
+        for (tread, dip) in self.treads.iter_mut().zip(laid.dips) {
+            tread.joint = dip.blow;
+        }
         let touches = if self.derailed { None } else { self.touches(&pose, &under, (rails, &laid), (motion.1, dt)) };
         let Some(mut touches) = touches else {
             self.derailed = true;

@@ -20,6 +20,7 @@ use kn_rail_network::{Network, Side};
 use kn_units::{Meters, NewtonsPerMeter};
 use libm::pow;
 
+use super::joints::Dip;
 use super::wheelset::{Rails, Wheelset};
 
 /// Newton steps for a contact's load on a rail that gives. The approach is concave in the load, so from a load below
@@ -32,6 +33,8 @@ const STEPS: u32 = 6;
 pub(super) struct Laid {
     pub out: [f64; 2],
     pub gives: f64,
+    /// How each sags at its joints (`joints.rs`).
+    pub dips: [Dip; 2],
     /// Whether the fastenings have let the gauge go so wide that a wheel falls in.
     pub gone: bool,
 }
@@ -49,6 +52,7 @@ impl Wheelset {
         Laid {
             out: set.map(|s| half + s),
             gives: if k > 0.0 { 1.0 / k } else { 0.0 },
+            dips: [Dip::default(); 2],
             gone: set.iter().sum::<f64>() >= DROP.value(),
         }
     }

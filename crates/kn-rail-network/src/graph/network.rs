@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::bed::Bed;
 use super::edge::{Edge, Frame};
+use super::joints::{Jointed, Joints};
 
 /// An edge's number in its network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -157,6 +158,8 @@ pub struct Network {
     crossings: Vec<Crossing>,
     #[serde(default)]
     beds: Vec<Bed>,
+    #[serde(default)]
+    joints: Vec<Jointed>,
 }
 
 fn slot(end: End) -> usize {
@@ -283,6 +286,23 @@ impl Network {
     /// Edge `edge`'s fastenings, to spread.
     pub fn bed_mut(&mut self, edge: EdgeId) -> Option<&mut Bed> {
         self.beds.iter_mut().find(|b| b.edge == edge)
+    }
+
+    /// Gives edge `edge`'s rails joints, in place of any they had. An edge with none is welded. False where there is no
+    /// such edge.
+    pub fn joint(&mut self, edge: EdgeId, joints: Joints) -> bool {
+        self.joints.retain(|j| j.edge != edge);
+        let known = self.edge(edge).is_some();
+        if known {
+            self.joints.push(Jointed { edge, joints });
+        }
+        known
+    }
+
+    /// Edge `edge`'s rail joints.
+    #[must_use]
+    pub fn joints(&self, edge: EdgeId) -> Option<&Joints> {
+        self.joints.iter().find(|j| j.edge == edge).map(|j| &j.joints)
     }
 
     /// The frame at an edge end, its tangent pointing out of the edge.

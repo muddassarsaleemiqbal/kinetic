@@ -31,6 +31,7 @@ mod crossing;
 mod derail;
 mod finish;
 mod flats;
+mod joints;
 mod prepare;
 mod spread;
 #[cfg(test)]

@@ -5,6 +5,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
 use kn_terrain::{cell_middle, compaction_ahead, crossed, ground_ahead, ground_points, plane_height, sample, virgin};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
+use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
 use kn_tyre::patch::half_length;
@@ -240,6 +241,10 @@ impl GroundTyre {
         let side = [RowSide::Body { body: wheel, force: along, point: centre, moment: DVec3::ZERO }];
         let touching = self.tyre.prepare_held(world, &plane, cap);
         let resist = if self.tyre.state.touching { resist } else { 0.0 };
+        let cell = CellPos::under(Meters::new(centre.x), Meters::new(centre.z));
+        let kind = (on_soil && self.tyre.state.touching).then(|| ground.kind_at(cell, ground.solid_units(cell)));
+        let on = kind.flatten().map(|kind| (kind, f64::from(ground.moisture(cell)) / 255.0));
+        self.muddied(world, on, w.dot(axle));
         touching
             && world.set_external_row_sides(self.resist, &side)
             && world.set_external_row(self.resist, hold(resist))
@@ -251,8 +256,18 @@ impl GroundTyre {
         let Some(pose) = world.pose(self.tyre.wheel) else { return false };
         let Some(road) = decks.above(ground, pose.position, Shoe::Rubber) else { return self.prepare(world, ground) };
         (self.found, self.stood) = (None, None);
+        if let (Some(pose), Some((_, w))) = (world.pose(self.tyre.wheel), world.velocity(self.tyre.wheel)) {
+            self.muddied(world, None, w.dot(pose.rotation * self.tyre.axle));
+        }
         let free = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
         world.set_external_row(self.resist, free) && self.tyre.prepare(world, &Plane { road })
+    }
+
+    /// Its lugs over the coming step, turning at `spin` rad/s on soil of a kind at a saturation, or on none: they pack
+    /// with mud or throw it out ([`kn_tyre::soft::Mud`]).
+    fn muddied(&mut self, world: &World, on: Option<(SoilKind, f64)>, spin: f64) {
+        let size = self.tyre.size;
+        self.tyre.mud.turn((size.lugs, size.free), on, (spin, world.settings().step.value()));
     }
 
     /// Whether soil is left between `floor` and the bedrock under the patch `found` answered for: more than a 40 µm
