@@ -9,6 +9,7 @@ mod heads;
 mod hold;
 mod hunt;
 mod joints;
+mod motored;
 mod points;
 mod spread;
 mod switch;

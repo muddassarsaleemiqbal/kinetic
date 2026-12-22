@@ -24379,3 +24379,26 @@ it stands fast. The stop's own few tonnes, which a train has to set moving first
 
 **Test.** 20 t at 5 m/s against shoes of 200 kN push it 1.2447 m, `(½ m v² − 2 E_b) / F` to four figures at 240 and 960
 Hz. A stop built fast takes the same blow at 9.6 MN, its buffers solid.
+
+## 744. Electric motors on a train's axles, and what keeps its wheels from running away (`rail.md` §3.1, §7) (2026-12-22)
+
+**Context.** A train was pushed along by a force on its body. Nothing turned a wheelset but its rail, so no wheel could
+slip under power, and the electrical networks' motors drove everything but trains.
+
+**Decision.** `Motored` gears any motor of a network with a shaft to a wheelset's own hinge, as a nose-hung one is, and
+puts its rotor's turning, times the ratio squared, on the axle. Its torque goes on with its fall in speed, so the world
+solves it in its substeps. The reaction on the bogie is the hinge's.
+
+A locomotive's `SlipControl` keeps each axle's share of what the driver asks for. It steers the rim's slip over its radar's
+ground speed to 0.3 m/s and 5 % of the speed, about where dry and wet rails give the most (RL-02), by the slip and its
+growth. The two rates are set by hand from how fast a wheelset spins up. Cutting an axle by a fixed amount when it slipped
+and giving back by another, the first way tried, held the wheels as well and pulled worse than no control at all: it
+spent its time giving back. With no radar it goes by the slowest axle, and by a rim that gathers speed faster than a train
+can. All axles slipping together at a steady speed it then can't see, as the real ones can't.
+
+Not built: motors hung in the bogie with their own spring to it, regenerative braking's blending with the shoes, and a
+control that searches for the rail's best creep instead of being told it.
+
+**Test.** A 22.6 t wagon with a series motor on each of two axles, 300 A from 530 V of cells, gathers 1.1249 m/s² on a dry
+rail, by hand 1.1254. On leaves its wheels run away to 9.3 m/s over its speed and it gains 3.5 m/s in ten seconds; with
+its control they stay within 1 m/s and it gains 4.8.

@@ -26,6 +26,8 @@
 //!   ([`Wheelset::wear_profile`], [`Wheelset::profile`], `profile.rs`; `rail.md` §1.1).
 //! - **The film on its rails:** where the network keeps its rail heads' water, leaves and sand, a wheelset grips by what
 //!   lies under it and scrubs it, and a [`Sander`] lays sand before it (`heads.rs`; `rail.md` §3.1).
+//! - **What drives it:** a [`Motored`] wheelset turns on an electrical network's motor through a gear, and a locomotive's
+//!   [`SlipControl`] keeps its axles from running away (`motored.rs`; `rail.md` §3.1, §7).
 //! - **What throws its switches:** a [`PointMachine`], by an electrical network's motor (`points.rs`; `rail.md` §6.2).
 //! - **What it does to the track:** a rail pushed past what its fastenings hold stays pushed out, and a switch run
 //!   through against its blades is bent; [`Wheelset::wear_track`], called after [`Wheelset::finish`], leaves both on
@@ -38,6 +40,7 @@ mod finish;
 mod flats;
 mod heads;
 mod joints;
+mod motored;
 mod points;
 mod prepare;
 mod profile;
@@ -47,5 +50,6 @@ mod tests;
 mod wheelset;
 
 pub use heads::Sander;
+pub use motored::{Motored, SlipControl};
 pub use points::PointMachine;
 pub use wheelset::{Axle, Rails, Wheelset};

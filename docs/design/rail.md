@@ -341,6 +341,9 @@ record at a `TrackNode` linking one trunk edge (`Toe`) to two diverging edges (`
 Every rail vehicle is built strictly from catalogue parts (`rail.md`) as a standard `kn-physics` articulated tree — zero
 special-case "rail vehicle" physics mode:
 
+*As built* (`decisions.md` §744): `Motored` gears an electrical network's motor to a wheelset's hinge, and `SlipControl`
+keeps a locomotive's axles near the slip where the rail gives the most.
+
 ```text
 Carbody (root rigid body, 6 DOF)
  ├── Front Bogie Frame (Yaw revolute + Secondary suspension: coil/air-spring, lateral/yaw dampers, anti-roll, traction rod)
