@@ -22778,3 +22778,38 @@ and fuel in one network, against a brake, and ten things to make go wrong, up to
 of every trouble settles.
 
 **Left.** The machines that drive and dig do not carry these circuits yet. Water in the fuel, a carburettor, and petrol thinning the oil are not built.
+
+## 610. Fire that is fed and that spreads, and battery packs that vent and burn (audit D1, D2; design damage-wear-impacts.md §7) (2026-12-22)
+
+**Before (§413).** A fire was a pool of a set area with fuel for ever, under a flame that stood upright; it lit nothing beside
+it. A pack's cells ran away and got hot, and nothing burnt.
+
+**Built.**
+- **Spills (`kn_fire::Spill`).** Fuel runs out until it is 0.48 mm deep, or fills the hollow it lies in (Zhao, Huang, Jomaas,
+  Zhong and Li, *Fire Safety Journal* 91, 2017), burns at 0.89 of a deep pool's rate (the same), soaks into the ground and
+  is used up. A burning leak therefore stands at the area that burns what it brings: 0.6 m² for 20 g/s of diesel.
+- **Solids (`Solid`).** A tyre, a plastic tank, a plank warms as a thick solid under what falls on it less what it loses, lights
+  at its ignition temperature with a flame at it or 200 K hotter without, and burns over a growing face until it is gone.
+  Rubber's critical flux comes out at 16 kW/m²; tests on rubbers have 20 to 30 (Alvares, Hasegawa and Staggs, *Fire
+  Technology* 52, 2016). Its ignition temperature and inertia, and the plastic's and the wood's, are from the thermal
+  properties database of the University of Central Florida.
+- **Cells (`Venting`).** A cell that runs away vents 47 kJ of gas for each watt-hour it holds full, at a peak set by its charge,
+  with 60 mg of hydrogen fluoride: between the seven makes of cell that Larsson, Andersson, Blomqvist and Mellander burnt
+  (*Scientific Reports* 7, 2017, 10018). Unlit, the gas goes off as smoke; without oxygen the flame goes out and the cells
+  go on.
+- **Flames in the wind (`kn_couple_fire::Flame`).** They lean by the American Gas Association's correlation, their plume keeps
+  Heskestad's temperatures along its axis, and a thing takes what the gas, the flame it stands in and the flame's middle put
+  on it.
+- **All of it together (`Blaze`).** Puddles, solids and packs light each other. `Pack::set_outside` takes a fire's heat into a
+  pack's cells, the nearest first.
+
+**To watch.** The damage lab, bench 5, second station: a lorry over a cut diesel line with a car's pack beside it. In 3 m/s the
+tank downwind lights and lets its fuel go, the puddle grows from 0.4 to 11.6 m² and 20 MW, the two tyres downwind burn and
+the two upwind do not, and after two minutes the pack goes, cell by cell. The wind the other way, the tank and the car stand.
+
+**Estimates,** all named in the code: how fast a spill's edge and a flame over a solid run, the flame's own heat on what burns, how
+far a flame reaches vapour and vented gas, what a pack's case lets through, the vented gas's heat a kilogram, and the burning
+rates of plastic and wood. The leaning flame's law is from memory of the SFPE Handbook.
+
+**Left.** The scenes' fires (DW5) and the fire bay still use the upright plume, which indoors is right. A tyre does not burst in a
+fire yet, and hoses and tanks in the world do not feed a `Blaze` by themselves: whoever owns the machine does that.

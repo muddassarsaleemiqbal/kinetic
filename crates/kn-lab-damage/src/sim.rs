@@ -8,8 +8,8 @@ use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_shell::Cast;
 use kn_stress::damage::{
-    CrashRig, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, Scene, Stand, Station, TestingMachine, Workshop,
-    YEAR, bench,
+    CrashRig, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Scene, Stand, Station, TestingMachine,
+    Workshop, YEAR, YardPart, bench,
 };
 use kn_units::Seconds;
 
@@ -40,6 +40,8 @@ pub(crate) enum Rig {
     Workshop(Box<Workshop>),
     /// Bench 5, the fire bay.
     Fire(Box<FireBay>),
+    /// Bench 5's second station, the fire yard.
+    Yard(Box<FireYard>),
     /// Bench 6, a monster scene.
     Scene(Box<Scene>),
 }
@@ -53,8 +55,14 @@ impl Rig {
             Self::Fatigue(rig) => rig.world(),
             Self::Workshop(bay) => bay.world(),
             Self::Fire(bay) => bay.world(),
+            Self::Yard(yard) => yard.world(),
             Self::Scene(scene) => scene.world(),
         }
+    }
+
+    /// The fire yard's parts that its world does not hold.
+    pub(crate) fn burning(&self) -> Vec<YardPart> {
+        if let Self::Yard(yard) = self { yard.parts() } else { Vec::new() }
     }
 
     /// What its world does not show, as boxes: size, m, and place.
@@ -71,6 +79,8 @@ pub(crate) struct Lab {
     pub(crate) rig: Rig,
     /// Bench 1's station.
     pub(crate) station: Station,
+    /// Bench 5's station: the fire yard, or the bay.
+    pub(crate) yard: bool,
     /// Bench 2's speed, km/h.
     pub(crate) speed: f64,
     /// Bench 6's scene and scale.
@@ -96,6 +106,7 @@ impl Lab {
             bench: 6,
             rig: Rig::Scene(Box::new(scene(kind, 1))),
             station: Station::Bend,
+            yard: false,
             speed: 50.0,
             kind,
             scale: 1,
@@ -172,7 +183,18 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
                 bay.dunk();
             }
         }
-        Rig::Fire(bay) => fire_keys(&keys, bay),
+        Rig::Fire(bay) => {
+            fire_keys(&keys, bay);
+            if keys.just_pressed(KeyCode::Tab) {
+                (lab.yard, lab.rebuild) = (true, true);
+            }
+        }
+        Rig::Yard(yard) => {
+            yard_keys(&keys, yard);
+            if keys.just_pressed(KeyCode::Tab) {
+                (lab.yard, lab.rebuild) = (false, true);
+            }
+        }
         Rig::Scene(_) => scene_keys(&keys, &mut lab),
     }
 }
@@ -204,6 +226,24 @@ fn fire_keys(keys: &ButtonInput<KeyCode>, bay: &mut FireBay) {
         bay.fighting = Fighting::Powder;
     } else if bay.fighting == Fighting::Powder {
         bay.fighting = Fighting::None;
+    }
+}
+
+/// The fire yard's keys: light the leak, the wind, the leak stopped or not, foam on or off.
+fn yard_keys(keys: &ButtonInput<KeyCode>, yard: &mut FireYard) {
+    if keys.just_pressed(KeyCode::KeyL) {
+        yard.light();
+    }
+    if keys.just_pressed(KeyCode::KeyQ) {
+        yard.leaking = !yard.leaking;
+    }
+    if keys.just_pressed(KeyCode::KeyF) {
+        yard.foamed = !yard.foamed;
+    }
+    for (key, stronger) in [(KeyCode::BracketLeft, false), (KeyCode::BracketRight, true)] {
+        if keys.just_pressed(key) {
+            yard.blow(stronger);
+        }
     }
 }
 
@@ -246,6 +286,7 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
         2 => Rig::Crash(Box::new(CrashRig::new(lab.speed))),
         3 => FatigueRig::new().map_or_else(|| Rig::Scene(Box::default()), |rig| Rig::Fatigue(Box::new(rig))),
         4 => Rig::Workshop(Box::new(Workshop::new(Stand::Brakes))),
+        5 if lab.yard => Rig::Yard(Box::new(FireYard::new())),
         5 => Rig::Fire(Box::new(FireBay::new())),
         _ => Rig::Scene(Box::new(scene(lab.kind, lab.scale))),
     };
@@ -285,6 +326,11 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
         Rig::Workshop(bay) => {
             let started = Instant::now();
             bay.frame();
+            DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0, networks: 0.0 }
+        }
+        Rig::Yard(yard) => {
+            let started = Instant::now();
+            yard.frame();
             DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0, networks: 0.0 }
         }
         Rig::Fire(bay) => {

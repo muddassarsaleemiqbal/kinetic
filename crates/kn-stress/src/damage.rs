@@ -33,6 +33,7 @@ mod machine;
 mod pileup;
 mod supply;
 mod workshop;
+mod yard;
 
 pub use bay::{Fighting, FireBay, Reading};
 pub use budget::{DamageBudget, DamageKind};
@@ -51,3 +52,4 @@ pub use machine::{Gauge, Station, TestingMachine};
 pub use pileup::{PileUp, dw2};
 pub use supply::Supply;
 pub use workshop::{Instruments, Stand, Workshop};
+pub use yard::{FireYard, Part, YardPart, YardReading};

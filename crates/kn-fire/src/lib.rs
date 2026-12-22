@@ -2,6 +2,9 @@
 //! burning and where, and this says how hard, what it uses up, what puts it out and what it does to steel.
 //!
 //! - [`ignition`]: when a fuel lights: oxygen, and a hot surface, a spark into its vapour or lightning.
+//! - [`spill`]: fuel spilt on the ground, fed by a leak, running out thin, burning off and soaking in.
+//! - [`solid`]: a tyre, a tank or a plank that the heat falling on it lights, and that burns over a growing face.
+//! - [`cells`]: a battery's cells that run away: the gas they vent, and how it burns.
 //! - [`pool`]: a burning pool's mass rate and heat release by Babrauskas's law.
 //! - [`room`]: the room it burns in, well mixed: the oxygen the fire consumes (Huggett's constant), the burning rate
 //!   falling as the oxygen does, and a CO₂ discharge that floods the room and puts the fire out below its limiting
@@ -10,12 +13,18 @@
 //!
 //! It depends only on `kn-units` and `kn-math`.
 
+pub mod cells;
 pub mod ignition;
 pub mod pool;
 pub mod room;
+pub mod solid;
+pub mod spill;
 pub mod steel;
 
+pub use cells::Venting;
 pub use ignition::{Source, ignites};
 pub use pool::{Fuel, Pool};
 pub use room::Room;
+pub use solid::{Solid, Stuff};
+pub use spill::Spill;
 pub use steel::{Exposure, Member, modulus_reduction, specific_heat, yield_reduction};

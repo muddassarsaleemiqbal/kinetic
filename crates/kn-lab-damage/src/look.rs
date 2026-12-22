@@ -8,6 +8,9 @@ use kn_shell::camera::Flyer;
 use kn_shell::draw::flat_mesh;
 use kn_shell::{Cast, Paint, Placed};
 
+use kn_stress::damage::Part;
+use kn_units::Meters;
+
 use crate::sim::Lab;
 
 /// The largest body framed when a scene opens, m³: the grounds and roads are left out.
@@ -23,6 +26,21 @@ pub(crate) enum Thing {
     Body(BodyId),
     /// A loose part, by its place in the bench's list.
     Part(usize),
+    /// A part of the fire yard, by its id.
+    Fire(usize),
+}
+
+/// A part of the fire yard's colour.
+const fn colour(part: Part) -> [u8; 3] {
+    match part {
+        Part::Diesel => [92, 74, 40],
+        Part::Foam => [236, 238, 240],
+        Part::Flame => [250, 138, 26],
+        Part::Rubber => [40, 40, 44],
+        Part::Plastic => [214, 206, 180],
+        Part::Char => [18, 17, 16],
+        Part::Case => [70, 104, 150],
+    }
 }
 
 /// The dented surfaces as last drawn, a body each.
@@ -62,7 +80,16 @@ pub(crate) fn show(lab: Res<Lab>, mut skins: ResMut<Skins>, mut cast: Cast<Thing
     let cube = (Shape::cuboid(DVec3::ONE), Paint::of(&Material::ALUMINIUM));
     let parts = lab.rig.parts().into_iter().enumerate();
     let parts = parts.map(|(i, (size, pose))| (Thing::Part(i), Placed::of(&pose).scaled(size.as_vec3()), cube));
-    cast.show(bodies.chain(parts), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
+    let burning = lab.rig.burning().into_iter().map(|p| {
+        let shape = if p.round {
+            Shape::Cylinder { radius: Meters::new(0.5), half_length: Meters::new(0.5) }
+        } else {
+            Shape::cuboid(DVec3::ONE)
+        };
+        let paint = Paint { rgb: colour(p.part), metal: false };
+        (Thing::Fire(p.id), Placed::of(&p.pose).scaled(p.size.as_vec3()), (shape, paint))
+    });
+    cast.show(bodies.chain(parts).chain(burning), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
     let worn = core::mem::take(&mut skins.0);
     for body in world.bodies() {
         let Some(skin) = world.skin(body) else { continue };

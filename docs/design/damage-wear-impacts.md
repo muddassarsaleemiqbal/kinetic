@@ -277,6 +277,10 @@ real transmitted force from the crushed zone:
 Plan §17.6a requires **fire with a heat-release and spread model**, and `docs/catalogue/safety.md` defines real fire
 detectors and extinguishers (powder, CO₂, foam, water mist).
 
+**As built** (decisions §413, §610): pools, rooms and steel in `kn_fire::{Pool, Room, Member}`; what a leak feeds, what
+lights and burns out in `kn_fire::{Spill, Solid, Venting}`; flames leaning in the wind and lighting each other in
+`kn_couple_fire::{Flame, Blaze}`.
+
 ### 7.1 Ignition conditions (physical, deterministic)
 
 A fire cell (attached to a part or a leaked fuel/oil pool on the ground) ignites **only** when all three legs of the

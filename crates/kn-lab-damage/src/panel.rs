@@ -7,7 +7,7 @@ use bevy::text::FontSize;
 use kn_fatigue::Stage;
 use kn_impact::Pane;
 use kn_stress::damage::{
-    Count, CrashRig, FatigueRig, Fighting, FireBay, Gauge, Instruments, Scene, TestingMachine, Workshop,
+    Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Instruments, Scene, TestingMachine, Workshop,
 };
 use kn_structure::Bolted;
 
@@ -319,7 +319,52 @@ fn fire_lines(lab: &Lab, bay: &FireBay) -> Vec<(String, Color)> {
         (format!("hottest steel holding {:.0} C, keeps {:.0} % of its yield\n", r.steel, r.strength * 100.0), PLAIN),
         (format!("welds broken {}, block dropped {:.0} mm, hose split {}\n", r.broken, r.sag, r.leaking), PLAIN),
         (format!("frame {frame:.3} ms, worst {worst:.3} ms\n"), PLAIN),
-        ("L light  P powder (hold)  C CO2  F foam  R rebuild  1-6 benches  F3 panel".to_owned(), PLAIN),
+        ("Tab yard  L light  P powder (hold)  C CO2  F foam  R rebuild  1-6 benches  F3 panel".to_owned(), PLAIN),
+    ]
+}
+
+/// The fire yard's lines.
+fn yard_lines(lab: &Lab, yard: &FireYard) -> Vec<(String, Color)> {
+    let r = yard.reading();
+    let [frame, worst] = avg_worst(lab.frames.iter().map(|f| f.damage));
+    let word = |on: bool| if on { "burning" } else { "not alight" };
+    let (cells, hottest, own) = r.pack;
+    vec![
+        (
+            format!("Bench 5, fire yard: a lorry over a cut diesel line, {:.0} s, wind {:+.0} m/s\n", r.time, r.wind),
+            PLAIN,
+        ),
+        (
+            format!(
+                "leak {}, puddle {:.1} m2 {}{}; all of it gives {:.2} MW\n",
+                if yard.leaking { "runs" } else { "stopped" },
+                r.puddle.0,
+                word(r.puddle.1),
+                if yard.foamed { " under foam" } else { "" },
+                r.heat
+            ),
+            PLAIN,
+        ),
+        (
+            format!(
+                "tyres {} burning, {} burnt out; tank {}, {:.0} kg of fuel in it\n",
+                r.tyres.0,
+                r.tyres.1,
+                word(r.tank.0),
+                r.tank.1
+            ),
+            PLAIN,
+        ),
+        (
+            format!(
+                "car's pack: {cells} of 96 cells gone, hottest {hottest:.0} C, its flame {own:.2} MW, {:.0} g of HF\n",
+                r.fluoride
+            ),
+            PLAIN,
+        ),
+        (format!("a person 4 m upwind takes {:.1} kW/m2 (2.5 is pain, 10 burns in seconds)\n", r.person), PLAIN),
+        (format!("frame {frame:.3} ms, worst {worst:.3} ms\n"), PLAIN),
+        ("Tab bay  L light  [ ] wind  Q leak  F foam  R rebuild  1-6 benches  F3 panel".to_owned(), PLAIN),
     ]
 }
 
@@ -331,6 +376,7 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
         Rig::Fatigue(rig) => fatigue_lines(rig),
         Rig::Workshop(bay) => workshop_lines(bay),
         Rig::Fire(bay) => fire_lines(lab, bay),
+        Rig::Yard(yard) => yard_lines(lab, yard),
         Rig::Scene(scene) => scene_lines(lab, scene),
     }
 }

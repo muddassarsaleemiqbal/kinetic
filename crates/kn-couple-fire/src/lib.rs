@@ -4,15 +4,21 @@
 //!   again by a surface still past the fuel's autoignition), smothered by foam, starved by a room's oxygen.
 //! - [`plume`]: the gas over it, by Heskestad's flame height and plume, and the radiant heat on a part near it by
 //!   Modak's point source, put into that part's heat network as a real heat source.
+//! - [`flame`]: that gas leaning in the wind, and what falls on a thing anywhere round it.
+//! - [`blaze`]: spills, tyres, plastic and battery packs that light each other, fed by leaks, in the wind.
 //! - [`steel`]: a welded steel joint over a fire, its steel heating in the plume's gas and its weld's strength falling
 //!   by EN 1993-1-2 until the world breaks it.
 //!
 //! No Bevy.
 
+pub mod blaze;
 pub mod fire;
+pub mod flame;
 pub mod plume;
 pub mod steel;
 
+pub use blaze::{Blaze, Burning, PackFire, Puddle};
 pub use fire::{Agent, Fire};
+pub use flame::Flame;
 pub use plume::{Exposed, Plume, radiant_flux};
 pub use steel::SteelJoint;

@@ -23,6 +23,9 @@ use kn_units::{Amps, Ohms, Seconds, Volts, Watts};
 use crate::cell::{Cell, CellSpec, Chemistry};
 use crate::lithium::{Aged, Ageing, GRAPHITE, Reactants, ageing, stress};
 
+/// How much more than the mean of a fire's heat a pack's nearest cell takes (estimate).
+const NEAREST: f64 = 1.5;
+
 /// A series string of cells.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Pack {
@@ -40,6 +43,9 @@ pub struct Pack {
     bms: Option<Bms>,
     current: f64,
     to_coolant: f64,
+    /// Heat falling on it from outside, W.
+    #[serde(default)]
+    outside: f64,
     #[serde(default)]
     power: Power,
     #[serde(skip)]
@@ -66,6 +72,7 @@ impl Pack {
             bms: None,
             current: 0.0,
             to_coolant: 0.0,
+            outside: 0.0,
             power: Power::default(),
             scratch: Vec::with_capacity(count),
             spec,
@@ -128,6 +135,8 @@ impl Pack {
             self.bms.as_ref().map_or(0.0, |b| if b.contactors == Contactors::Precharge { b.precharge } else { 0.0 });
         let lithium = self.spec.chemistry != Chemistry::LeadAcid;
         let ah = self.spec.capacity.to_amp_hours();
+        let count = f64::from(u32::try_from(self.cells.len().max(1)).unwrap_or(u32::MAX));
+        let (each, mut place) = (self.outside / count, 0.5);
         let mut total = 0.0;
         let mut power = Power::default();
         for (((((cell, v), q), r), &bleeding), aged) in self
@@ -159,6 +168,8 @@ impl Pack {
             power.side += step.equilibrium * (step.drained - step.current);
             power.gas += step.gas;
             power.heat += *q;
+            *q += each * (NEAREST - 2.0 * (NEAREST - 1.0) * place / count);
+            place += 1.0;
             power.reversible += step.reversible;
             power.bleed += step.terminal * b;
         }
@@ -243,6 +254,11 @@ impl Pack {
     #[must_use]
     pub const fn to_coolant(&self) -> Watts {
         Watts::new(self.to_coolant)
+    }
+
+    /// The heat a fire beside it puts into it from now on: the most into its first cells, the least into its last.
+    pub const fn set_outside(&mut self, heat: Watts) {
+        self.outside = heat.value();
     }
 
     /// Its heat and coolant settings, to change (a fire barrier, a cooling failure, the coolant's temperature).

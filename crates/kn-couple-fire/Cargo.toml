@@ -13,6 +13,7 @@ kn-math.workspace = true
 kn-net-core.workspace = true
 kn-net-heat.workspace = true
 kn-physics.workspace = true
+kn-storage.workspace = true
 kn-units.workspace = true
 serde.workspace = true
 

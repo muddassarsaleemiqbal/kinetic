@@ -29,6 +29,8 @@ pub struct Fuel {
     pub autoignition: Kelvin,
     /// Its flash point: below it the liquid gives off too little vapour for a spark to light.
     pub flash_point: Kelvin,
+    /// Its density, kg/m³.
+    pub density: f64,
 }
 
 /// A temperature in °C, for the constants.
@@ -49,6 +51,7 @@ impl Fuel {
         efficiency: 0.80,
         autoignition: celsius(210.0),
         flash_point: celsius(55.0),
+        density: 835.0,
     };
     /// Petrol: ṁ″_∞ 0.055, kβ 2.1, ΔH_c 43.7 MJ/kg, χ 0.85; autoignition 280 °C, flash point −43 °C.
     pub const PETROL: Self = Self {
@@ -58,6 +61,18 @@ impl Fuel {
         efficiency: 0.85,
         autoignition: celsius(280.0),
         flash_point: celsius(-43.0),
+        density: 745.0,
+    };
+    /// Mineral hydraulic oil, and near enough engine oil: ṁ″_∞ 0.035, ΔH_c 40.0 MJ/kg and an autoignition of 340 °C (the
+    /// design's §7.1–7.2), kβ 0.7 1/m (Babrauskas's for transformer oil), χ 0.80 and a flash point of 220 °C (typical).
+    pub const HYDRAULIC_OIL: Self = Self {
+        rate: 0.035,
+        k_beta: 0.7,
+        heat: 40.0e6,
+        efficiency: 0.80,
+        autoignition: celsius(340.0),
+        flash_point: celsius(220.0),
+        density: 870.0,
     };
 }
 
