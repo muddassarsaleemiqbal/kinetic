@@ -95,15 +95,17 @@ fn a_held_scene_is_exact_and_a_black_speck_is_a_hole() {
 }
 
 #[test]
-fn the_culling_twin_may_be_a_level_off_and_leave_nothing_out() {
+fn a_stray_pixel_of_the_culling_twin_is_not_something_left_out() {
     let clip = glide();
-    let twin = |by: u8| {
+    let twin = |wide: usize| {
         let mut twin = clip.clone();
-        twin[2].pixels[20 * SIZE.0 + 70][1] += by;
+        for p in &mut twin[2].pixels[20 * SIZE.0 + 70..20 * SIZE.0 + 70 + wide] {
+            p[1] = p[1].wrapping_add(9);
+        }
         twin
     };
-    let kinds = |by, kind| twin::differs(&clip, &twin(by), kind).iter().map(|f| f.kind).collect::<Vec<_>>();
-    assert_eq!((kinds(1, Kind::Culled), kinds(2, Kind::Culled)), (vec![], vec![Kind::Culled]));
+    let kinds = |wide, kind| twin::differs(&clip, &twin(wide), kind).iter().map(|f| f.kind).collect::<Vec<_>>();
+    assert_eq!((kinds(1, Kind::Culled), kinds(4, Kind::Culled)), (vec![], vec![Kind::Culled]));
     assert_eq!(kinds(1, Kind::Far), [Kind::Far]);
 }
 

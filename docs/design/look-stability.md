@@ -141,7 +141,7 @@ CK-5 have a few small unit tests of their own arithmetic, which do.
 | **CK-5** | **The coplanar search** | Over all pairs of meshes in a scene, find triangles within 1° of parallel that overlap and lie closer than MS-6 allows. Run at bake time for the world | None, or a gap written down with its reason |
 | **CK-6** | **The pop test** | A dolly from 5 to 400 m and back past each family, on the glide's detectors, plus each level drawn against the next at its switch distance | `rendering.md` §3.7 check 5 |
 | **CK-7** | **The life check** | Break, mend, spawn, remove, and rebuild 1,000 times; count drawn meshes, bodies, GPU buffers and one-frame gaps | Counts return to the start; no gaps |
-| **CK-8** | **The culling twin** | Draw a frame normally and with all culling off | Identical, but for a level in 255 where two surfaces meet: they are drawn in another order |
+| **CK-8** | **The culling twin** | Draw a frame normally and with all culling off | Identical, but for a stray pixel where two surfaces cross: they are drawn in another order |
 | **CK-9** | **Bad numbers** | Count non-finite values per pass on the GPU | 0 |
 | **CK-10** | **The far twin** | Draw the same scene at the origin and moved 60 km away, by whole steps of the anchor's grid | Identical, bit for bit |
 

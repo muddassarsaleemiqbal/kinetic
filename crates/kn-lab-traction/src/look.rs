@@ -38,8 +38,6 @@ pub(crate) enum Thing {
     Body(usize, BodyId),
     /// One of the bench's props, by its place in their list.
     Piece(usize),
-    /// The ground of one of its worlds.
-    Ground(usize),
 }
 
 /// What something is dressed by.

@@ -28,8 +28,6 @@ pub(crate) enum Thing {
     Body(BodyId),
     /// A parcel of soil in flight.
     Parcel(ParcelId),
-    /// The ground.
-    Ground,
 }
 
 /// A material's paint: steel in a machine's yellow, and anything lighter than rubber (a bench's light rigs) in grey.

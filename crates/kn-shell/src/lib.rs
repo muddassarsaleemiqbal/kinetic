@@ -24,6 +24,7 @@ pub mod draw;
 mod hide;
 mod hold;
 mod lab;
+pub mod land;
 mod overlay;
 mod scene;
 mod stage;

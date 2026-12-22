@@ -1,25 +1,22 @@
 //! The ground as a height field read from the terrain's own surface (solid and loose, `World::surface`) over the
-//! square round the bench's bodies and the ground it has made (`extent`), made again every half second as the
-//! machines press and cut it; coloured by the soil at its top, its wetness, its height or the pressure it remembers
+//! square round the bench's bodies and the ground it has made (`extent`), as the machines press and cut it
+//! ([`kn_shell::land`]); coloured by the soil at its top, its wetness, its height or the pressure it remembers
 //! (`V`).
 
-use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_shell::draw::f32_of;
-use kn_shell::{Cast, Placed};
+use kn_shell::land::{Land, Look, Point, Window};
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CellPos, World as Ground};
 use kn_units::Meters;
 
 use crate::extent::{self, QUADS};
-use crate::look::Thing;
 use crate::palette;
 use crate::sim::Lab;
 
-/// Time between two height fields, s.
-const EVERY: f64 = 0.5;
+/// How far round a body or a parcel in flight the ground it works moves, m.
+const BESIDE: f64 = 0.75;
 
 /// What the ground is coloured by.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,7 +53,7 @@ impl Shade {
     }
 }
 
-/// The ground's look: its shading, the point it is drawn round, and when it was last made.
+/// The ground's look: its shading, and the point it is drawn round.
 #[derive(Resource, Default)]
 pub(crate) struct GroundLook {
     pub(crate) shade: Shade,
@@ -65,8 +62,8 @@ pub(crate) struct GroundLook {
     pub(crate) focus: [f64; 2],
     /// `V` was pressed since.
     turned: bool,
-    /// When it was made, s.
-    made: f64,
+    /// The least and the greatest height drawn, that [`Shade::Height`] colours it between, since `V` was pressed.
+    range: Option<(f64, f64)>,
 }
 
 /// The soil at the top of `cell`: the loose kind with the most ticks lying on it, or the bank's layer at the depth
@@ -80,63 +77,57 @@ pub(crate) fn top_soil(ground: &Ground, cell: CellPos) -> Option<SoilKind> {
     ground.kind_at(cell, ground.solid_units(cell))
 }
 
-/// The height field over the square, shaded by `shade`; round `focus` where what the bench shows is wider than the
-/// most drawn; its points from its north-west corner, where it is placed.
-fn field(lab: &Lab, shade: Shade, focus: [f64; 2]) -> (Placed, Mesh) {
-    let ground = lab.site.terrain().world();
-    let (west, north, quad) = extent::square(extent::shown(&lab.site), focus);
-    let n = QUADS + 1;
-    let mut cells = Vec::new();
-    for i in 0..n {
-        for j in 0..n {
-            let (x, z) = (west + quad * f64::from(j), north + quad * f64::from(i));
-            let cell = CellPos::under(Meters::new(x), Meters::new(z));
-            cells.push((x, z, cell, ground.surface(cell)));
-        }
-    }
-    let (low, high) = cells.iter().fold((f64::MAX, f64::MIN), |(l, h), c| (l.min(c.3), h.max(c.3)));
-    let span = (high - low).max(1e-3);
-    let positions: Vec<[f32; 3]> =
-        cells.iter().map(|&(x, z, _, y)| [f32_of(x - west), f32_of(y), f32_of(z - north)]).collect();
-    let colours: Vec<[f32; 4]> = cells
-        .iter()
-        .map(|&(_, _, cell, y)| {
-            palette::vertex(match shade {
-                Shade::Soil => top_soil(ground, cell).map_or(palette::ROCK, palette::soil),
-                Shade::Wetness => palette::wetness(ground.moisture(cell)),
-                Shade::Height => palette::height(f32_of((y - low) / span)),
-                Shade::Pressed => palette::pressed(ground.preconsolidation(cell).value()),
-            })
-        })
-        .collect();
-    let mut indices = Vec::new();
-    for i in 0..QUADS {
-        for j in 0..QUADS {
-            let (a, b) = (i * n + j, (i + 1) * n + j);
-            indices.extend([a, b, a + 1, a + 1, b, b + 1]);
-        }
-    }
-    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
-        .with_inserted_indices(Indices::U32(indices));
-    mesh.duplicate_vertices();
-    mesh.compute_flat_normals();
-    (Placed::at(DVec3::new(west, 0.0, north)), mesh)
+/// Brings the ground up to date after a beat.
+pub(crate) fn follow(lab: Res<Lab>, look: ResMut<GroundLook>, land: Land) {
+    show(&lab, look, land, Look::Beat);
 }
 
-/// Makes the ground again every half second, or at once when the bench was built again or `V` changed its shading;
-/// where the bench spans more than is drawn (T5's vehicles, kilometres apart), round the machine the camera follows,
-/// or else the ground ahead of the camera.
-pub(crate) fn draw(time: Res<Time<Real>>, lab: Res<Lab>, mut look: ResMut<GroundLook>, mut cast: Cast<Thing>) {
-    let due = time.elapsed_secs_f64() - look.made >= EVERY;
-    if !lab.drawn || !(due || look.turned || !cast.has(Thing::Ground)) {
+/// Draws what of the ground is not drawn yet, or all of it when `V` changed its shading.
+pub(crate) fn draw(lab: Res<Lab>, mut look: ResMut<GroundLook>, land: Land) {
+    let all = core::mem::take(&mut look.turned);
+    show(&lab, look, land, if all { Look::All } else { Look::Missing });
+}
+
+fn show(lab: &Lab, mut look: ResMut<GroundLook>, mut land: Land, what: Look) {
+    if !lab.drawn {
         return;
     }
-    (look.made, look.turned) = (time.elapsed_secs_f64(), false);
-    let (place, mesh) = field(&lab, look.shade, look.focus);
-    cast.lay(Thing::Ground, place, mesh, |wardrobe| {
-        wardrobe.materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, ..default() })
+    let world = &lab.site.world;
+    let ground = lab.site.terrain().world();
+    let (west, north, quad) = extent::square(extent::shown(&lab.site), look.focus);
+    let half = 0.5 * quad * f64::from(QUADS);
+    let window = Window { middle: [west + half, north + half], side: 2.0 * half, quad };
+    let bodies = world.bodies().filter_map(|b| {
+        let shape = world.shape(b).filter(|s| s.volume().value() < 1e6)?;
+        let p = world.pose(b)?.position;
+        Some(([p.x, p.z], shape.local_half_extents().length() + BESIDE))
+    });
+    let flying = ground.parcels().iter().map(|p| {
+        let [x, _, z] = p.position.map(Meters::value);
+        ([x, z], BESIDE)
+    });
+    let near: Vec<([f64; 2], f64)> = bodies.chain(flying).collect();
+    let cell = |x: f64, z: f64| CellPos::under(Meters::new(x), Meters::new(z));
+    if look.shade != Shade::Height || what == Look::All {
+        look.range = None;
+    }
+    if look.shade == Shade::Height && look.range.is_none() {
+        let lattice = (0..=QUADS).flat_map(|i| (0..=QUADS).map(move |j| [i, j].map(|k| quad * f64::from(k))));
+        let heights = lattice.map(|[x, z]| ground.surface(cell(west + x, north + z)));
+        look.range = Some(heights.fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(y), h.max(y))));
+    }
+    let (low, high) = look.range.unwrap_or_default();
+    let shade = look.shade;
+    land.show(0, (window, DVec3::ZERO), &near, what, |x, z| {
+        let cell = cell(x, z);
+        let y = ground.surface(cell);
+        let colour = palette::vertex(match shade {
+            Shade::Soil => top_soil(ground, cell).map_or(palette::ROCK, palette::soil),
+            Shade::Wetness => palette::wetness(ground.moisture(cell)),
+            Shade::Height => palette::height(f32_of(((y - low) / (high - low).max(1e-3)).clamp(0.0, 1.0))),
+            Shade::Pressed => palette::pressed(ground.preconsolidation(cell).value()),
+        });
+        Point { high: y, colour }
     });
 }
 

@@ -4,28 +4,27 @@
 //!
 //! And the culling twin (CK-8): once as ever and once with everything drawn, in view or not. Where they are not the same,
 //! something in view was left out. Drawing more also draws what is in view in another order, and a pixel where two
-//! surfaces meet can then come out one level off: that is not something left out.
+//! surfaces cross can then come out as the other's: a stray pixel is not something left out.
 
 use crate::cluster::patches;
 use crate::fault::{Fault, Kind};
 use crate::frame::{Frame, apart};
 use crate::still::gather;
 
-/// What another order may change a pixel of the culling twin by, levels.
-const ORDER: u8 = 1;
+/// The fewest pixels in one place that something the culling left out shows as.
+const LEFT_OUT: usize = 4;
 
 /// The places where `twin` differs from `clip`, frame by frame, as faults of `kind`.
 #[must_use]
 pub fn differs(clip: &[Frame], twin: &[Frame], kind: Kind) -> Vec<Fault> {
     let mut found = Vec::new();
-    let least = if kind == Kind::Culled { ORDER } else { 0 };
+    let least = if kind == Kind::Culled { LEFT_OUT } else { 1 };
     for (k, (a, b)) in clip.iter().zip(twin).enumerate() {
         if a.pixels == b.pixels {
             continue;
         }
-        let off = |(p, q): (&_, &_)| Some(apart(*p, *q)).filter(|d| *d > least).unwrap_or_default();
-        let marks: Vec<u8> = a.pixels.iter().zip(&b.pixels).map(off).collect();
-        for p in patches(&marks, a.size) {
+        let marks: Vec<u8> = a.pixels.iter().zip(&b.pixels).map(|(p, q)| apart(*p, *q)).collect();
+        for p in patches(&marks, a.size).into_iter().filter(|p| p.pixels >= least) {
             gather(&mut found, Fault::new(kind, k, p));
         }
     }

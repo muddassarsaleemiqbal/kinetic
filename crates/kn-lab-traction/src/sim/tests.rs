@@ -140,8 +140,8 @@ fn the_trains_rails_lie_under_its_wheels() {
 
 #[test]
 fn the_ground_is_drawn_round_the_machines_or_round_the_camera_when_they_spread() {
-    let (west, north, quad) = ground::square(&[[10.0, 0.0], [20.0, 4.0]], [0.0, 0.0]);
-    assert!((west + 80.0 * quad - 15.0).abs() < 1e-9 && (north + 80.0 * quad - 2.0).abs() < 1e-9);
-    let (west, _, quad) = ground::square(&[[0.0, 0.0], [900.0, 0.0]], [400.0, 0.0]);
-    assert!((west + 80.0 * quad - 400.0).abs() < 1e-9 && (160.0 * quad - 160.0).abs() < 1e-9);
+    let near = ground::window(&[[10.0, 0.0], [20.0, 4.0]], [0.0, 0.0]);
+    assert_eq!((near.middle, near.side), ([15.0, 2.0], 40.0));
+    let spread = ground::window(&[[0.0, 0.0], [900.0, 0.0]], [400.0, 0.0]);
+    assert_eq!((spread.middle, spread.side, spread.quad), ([400.0, 0.0], 160.0, 1.0));
 }

@@ -1,7 +1,7 @@
 //! The terrain lab's plugin: its bench, camera, light and panel, and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_shell::{LabPlugin, Roll, camera, tip};
+use kn_shell::{LabPlugin, Roll, camera, land, tip};
 
 use crate::{arrows, chart, follow, ground, hover, look, panel, sim};
 
@@ -28,14 +28,14 @@ impl Plugin for TerrainLabPlugin {
                     sim::spawn_light,
                 ),
             )
-            .add_systems(FixedUpdate, (sim::step, look::show, follow::carry).chain())
+            .add_systems(FixedUpdate, (sim::step, look::show, ground::follow, follow::carry).chain())
             .add_systems(
                 Update,
                 (
                     camera::fly,
                     sim::keys,
                     sim::rebuild,
-                    (look::frame, look::show).chain().run_if(sim::fresh),
+                    (land::clear, look::frame, look::show).chain().run_if(sim::fresh),
                     follow::pick,
                     follow::focus,
                     ground::shade,
