@@ -4,7 +4,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_rail::creep::Railhead;
 use kn_rail_network::Network;
-use kn_stress::traction::bench::rail::{Climb, Leaves, Sway, Turnout};
+use kn_stress::traction::bench::rail::{Climb, Leaves, Sway, Tread, Turnout};
 
 use super::{Act, View};
 use crate::palette::Tone;
@@ -41,7 +41,7 @@ impl Station {
     /// Its keys.
     pub(crate) const fn keys(self) -> &'static str {
         match self {
-            Self::Sway => "[ ] speed  L tread",
+            Self::Sway => "[ ] speed  L tread  T lathe",
             Self::Leaves => "[ ] notch  G sand",
             Self::Climb => "[ ] push  G grease",
             Self::Turnout => "T throw the blades  G take up the check rails",
@@ -53,15 +53,15 @@ impl Station {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Setting {
     pub(crate) station: Station,
-    /// The lone wheelset's speed, m/s, and whether its treads are worn.
-    pub(crate) sway: (f64, bool),
+    /// The lone wheelset's speed, m/s, and its treads.
+    pub(crate) sway: (f64, Tread),
     /// Whether the turnout starts set for its diverging route.
     pub(crate) diverging: bool,
 }
 
 impl Default for Setting {
     fn default() -> Self {
-        Self { station: Station::Sway, sway: (20.0, false), diverging: true }
+        Self { station: Station::Sway, sway: (20.0, Tread::New), diverging: true }
     }
 }
 
@@ -105,7 +105,7 @@ impl Railway {
                 changed
             }
             (Act::Wear, Run::Sway(_)) => {
-                setting.sway.1 = !setting.sway.1;
+                setting.sway.1 = setting.sway.1.next();
                 true
             }
             (_, Run::Leaves(s)) => {
@@ -122,6 +122,10 @@ impl Railway {
                     Act::Ground => s.grease(),
                     _ => {}
                 }
+                false
+            }
+            (Act::Sweep, Run::Sway(s)) => {
+                let _ = s.turn();
                 false
             }
             (Act::Sweep, Run::Turnout(s)) => {
@@ -224,8 +228,12 @@ impl Railway {
 
 fn sway_lines(s: &Sway) -> Vec<(String, Tone)> {
     let r = s.reading();
-    let (asked, worn) = s.setting();
-    let tread = if worn { "worn 1:10" } else { "new 1:40" };
+    let (asked, tread) = s.setting();
+    let tread = match tread {
+        Tread::New => "new 1:40",
+        Tread::Hollow => "worn 1:10",
+        Tread::Wearing => "S1002",
+    };
     let m = |x: Option<f64>| x.map_or_else(|| "no".to_owned(), |x| format!("{x:.1} m"));
     let state = if r.derailed {
         ("derailed, running on the sleepers", Tone::Bad)
@@ -234,12 +242,20 @@ fn sway_lines(s: &Sway) -> Vec<(String, Tone)> {
     } else {
         ("on its treads", Tone::Good)
     };
-    vec![
+    let mut out = vec![
         (format!("bench 5, a lone wheelset, 5 t on it, at {:.0} km/h on {tread} treads", asked * 3.6), Tone::Plain),
         (format!("{:+.1} mm off the centre, swinging {:.1} mm", r.shift * 1e3, r.swing * 1e3), Tone::Plain),
         (format!("{} wavelength, Klingel's {}", m(r.wave), m(r.klingel)), Tone::Plain),
         (state.0.to_owned(), state.1),
-    ]
+    ];
+    if let Some(w) = r.wear {
+        let cut = if w.turned > 0.0 { format!(", {:.2} mm turned off", w.turned * 1e3) } else { String::new() };
+        out.push((
+            format!("worn {:.2} mm hollow in {:.0} km{cut}; conicity {:.3}", w.hollow * 1e3, w.run / 1e3, r.conicity),
+            Tone::Plain,
+        ));
+    }
+    out
 }
 
 fn leaves_lines(s: &Leaves) -> Vec<(String, Tone)> {

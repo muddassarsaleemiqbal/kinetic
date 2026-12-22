@@ -67,12 +67,18 @@ fn crowned() -> Option<Section> {
     section((-at.x.value(), -at.z.value(), face), &pieces)
 }
 
+/// The new S1002 and the 60E1 as they lie in the track. `None` if a profile cannot be drawn.
+#[must_use]
+pub fn pair() -> Option<Pair> {
+    let (rail, incline) = (rail_60e1()?, Radians::new(atan(1.0 / 40.0)));
+    let rail_at = rail_at(&rail, m(GAUGE), incline)?;
+    Some(Pair { wheel: s1002(m(RADIUS))?, rail, taping: m(TAPING), rail_at, incline })
+}
+
 /// The pair's contact table. `None` if a profile or the table cannot be built.
 #[must_use]
 pub fn table() -> Option<ContactTable> {
-    let (rail, incline) = (rail_60e1()?, Radians::new(atan(1.0 / 40.0)));
-    let rail_at = rail_at(&rail, m(GAUGE), incline)?;
-    ContactTable::new(&Pair { wheel: s1002(m(RADIUS))?, rail, taping: m(TAPING), rail_at, incline })
+    ContactTable::new(&pair()?)
 }
 
 /// The contact table of wheels whose treads are cones of `cone`, on the same rails: more than the new 1:40, a worn

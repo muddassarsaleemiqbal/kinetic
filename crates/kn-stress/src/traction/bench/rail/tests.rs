@@ -1,7 +1,7 @@
 //! The four stations against hand figures: Klingel's wavelength, the films' friction, Nadal's limit and the parted
 //! bogies.
 
-use super::{Climb, Leaves, Sway, Turnout};
+use super::{Climb, Leaves, Sway, Tread, Turnout};
 use crate::traction::train::profile::RADIUS;
 use kn_rail::creep::Railhead;
 
@@ -11,20 +11,20 @@ const RATE: u32 = 240;
 #[test]
 fn a_wheelset_sways_at_klingels_wavelength() {
     // 2π √(0.46 × 0.75 / 0.025) = 23.34 m on the new 1:40 tread, and 11.67 m on the worn 1:10.
-    for (worn, hand) in [(false, 23.34), (true, 11.67)] {
-        let mut s = Sway::new(5.0, worn).unwrap();
+    for (tread, hand) in [(Tread::New, 23.34), (Tread::Hollow, 11.67)] {
+        let mut s = Sway::new(5.0, tread).unwrap();
         while s.reading().wave.is_none() {
             assert!(!s.step());
         }
         let wave = s.reading().wave.unwrap();
-        println!("worn {worn}: {wave:.2} m against {hand} m");
+        println!("{tread:?}: {wave:.2} m against {hand} m");
         assert!((wave / hand - 1.0).abs() < 0.03, "{wave} against {hand}");
     }
 }
 
 #[test]
 fn a_worn_wheelset_derails_at_speed_and_runs_on_the_bed() {
-    let mut s = Sway::new(40.0, true).unwrap();
+    let mut s = Sway::new(40.0, Tread::Hollow).unwrap();
     let mut left = 0;
     let (mut low, mut high) = (f64::MAX, 0.0_f64);
     while left < 2 * RATE {
@@ -151,4 +151,27 @@ fn the_check_rails_lead_the_wagon_past_the_frogs_nose() {
             assert!(r.picked > 0 && r.derailed >= r.picked, "{r:?}");
         }
     }
+
+/// An S1002 was drawn from worn wheels, to keep its shape as it wears. Rolled at 36 km/h, too fast for a lone wheelset, it
+/// sways out to its flange's root and wears there most; near half a millimetre gone, it steers as it did within a
+/// quarter, where a cone goes hollow. Turned on the lathe by its hollow it has its own profile again, smaller.
+#[test]
+fn an_s1002_keeps_its_conicity_as_it_wears_and_the_lathe_gives_it_back() {
+    let mut s = Sway::new(10.0, Tread::Wearing).unwrap();
+    let new = s.reading();
+    assert!((0.10..0.18).contains(&new.conicity) && new.wear.is_some_and(|w| w.hollow == 0.0), "{new:?}");
+    (0..16 * RATE).for_each(|_| assert!(!s.step()));
+    let r = s.reading();
+    let worn = r.wear.unwrap();
+    println!("{new:?}\n{r:?}");
+    assert!(worn.hollow > 3e-4 && worn.hollow < 3e-3 && worn.turned == 0.0 && !r.derailed, "{r:?}");
+    assert!((r.conicity / new.conicity - 1.0).abs() < 0.25 && r.swing > 0.005, "{r:?}");
+    assert!(s.turn());
+    let turned = s.reading();
+    let cut = turned.wear.unwrap();
+    assert!(cut.hollow == 0.0 && cut.turned >= worn.hollow, "{turned:?}");
+    assert!((turned.conicity / new.conicity - 1.0).abs() < 0.01, "{turned:?}");
+    (0..RATE).for_each(|_| assert!(!s.step()));
+    assert!(!s.reading().derailed);
+    assert!(!Sway::new(10.0, Tread::New).unwrap().turn(), "a cone is not turned here");
 }

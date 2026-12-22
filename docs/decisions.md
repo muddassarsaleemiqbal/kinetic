@@ -26586,3 +26586,25 @@ picks the nose on the first wheelset.
 `4 d / l = 0.1 tan α`, 12 mrad on a 190 m curve: 0.14 m/s at 40 km/h, through the rows and `Wheelset::blows` as a joint's.
 
 **Estimates.** The check rail's lengths and flare; the dip even on both sides of the gap's middle. **Left.** Diamond crossings, a nose worn or battered.
+
+## 855. Rail wheels wear on the bench, and a lathe turns them (`kn-stress` `traction/bench/rail/sway.rs`, `kn-lab-traction`) (2026-12-22)
+
+**Context.** `Wheelset::wear_profile` and `turn_wheels` (§653) were tested on a cone and called by nothing.
+
+**Decision.** Bench 5's lone wheelset has a third tread, an S1002 on the 60E1 dragging its brake blocks lightly. Each metre wears it as up to 1,000 km
+do, its contact table made again every 0.05 mm, and T turns it by its hollow. A step takes off no more than 0.05 mm² of its sections, so a flange that
+strikes, which grinds off in a metre what a tread loses in a journey, stands for fewer metres; the readout's kilometres count what each step stood for.
+
+**Effect.** At 18 km/h its sway dies and the tread goes hollow under its rail; at 36 km/h it sways out to its flange's root and wears that. Its
+conicity, 0.18 new, stays between 0.13 and 0.19 through half a millimetre, as a profile drawn from worn wheels should, where a cone's climbs by a third in
+the first tenths (`rail_rows/tests/hunt.rs`).
+
+**Left.** The rail's own wear. Two wheels of one axle share one table, made of their mean wear.
+
+## 856. A titanate cell's heat, held against a measured peak (`kn_storage::lithium::runaway`, issue #113) (2026-12-22)
+
+§779 had no measurement for LTO. A 1.28 Ah titanate cell of 38.6 g heated from outside fails at 150 °C and peaks at 419 °C (Tang, Tam, Yuan, Dubaniewicz,
+Thomas and Soles, *Applied Thermal Engineering* 179, 2020, 115665, CDC Stacks 215350), which its own heat capacity makes 7.3 to 8.9 kJ an amp-hour.
+The engine's 7.0 stands: that cell's cathode is a manganese oxide, not NMC, and the heat it lost is unknown either way. **Looked for and not found:** LTO's
+loss on the shelf in numbers (its papers' storage tables are behind a paywall or an empty page), and a truck turbocharger's rotor inertia and bearing loss (the
+open papers print ratios). Both stay estimates.

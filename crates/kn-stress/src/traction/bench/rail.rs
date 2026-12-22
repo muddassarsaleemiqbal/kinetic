@@ -3,7 +3,8 @@
 //!
 //! - **Sway** ([`Sway`]): a lone wheelset under its axle boxes, set rolling 3 mm off its centre on straight track. Its
 //!   cones steer it from side to side at Klingel's wavelength; nothing damps it, so the sway grows, sooner the faster
-//!   it rolls, until its flanges strike.
+//!   it rolls, until its flanges strike. An S1002 wears as
+//!   it goes, each metre standing for up to a thousand kilometres, and a lathe turns it to its own profile again.
 //! - **Leaves** ([`Leaves`]): a six-axle locomotive and four wagons, the driver holding a tractive effort, through 600 m
 //!   of crushed leaves in a storm's rain. Asked for more than the black film gives, its wheels spin; sanded, they bite again.
 //! - **Climb** ([`Climb`]): the leading wheelset of a loaded wagon hauled round a 150 m curve while it is pushed
@@ -22,5 +23,5 @@ mod turnout;
 
 pub use climb::Climb;
 pub use leaves::Leaves;
-pub use sway::Sway;
+pub use sway::{Sway, Tread};
 pub use turnout::Turnout;

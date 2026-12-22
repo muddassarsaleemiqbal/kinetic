@@ -1,6 +1,7 @@
 //! What the keys do to the bench, that a frame steps it, and that what is drawn stands where it should.
 
 use kn_stress::traction::bench::flat::Specimen;
+use kn_stress::traction::bench::rail::Tread;
 
 use super::{Act, Kind, Lab, Monster, Rig, Station, Work};
 use crate::{cars, ground, props, rails};
@@ -118,7 +119,7 @@ fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
         assert!(lab.act(Act::Next));
     }
     // Worn and at 90 km/h or more, it derails; five seconds on the sleepers and it starts again.
-    lab.railway.sway = (40.0, true);
+    lab.railway.sway = (40.0, Tread::Hollow);
     lab.build();
     let mut frames = 0;
     while !lab.rebuild {

@@ -51,7 +51,9 @@ const fn three(graphite: f64, cathode: f64) -> [Reaction; 3] {
 static NMC: [Reaction; 3] = three(3.26, 24_900.0 / 2.2 - 3.26 * (SEI + ANODE));
 /// LFP: 4.40 g an amp-hour (4.84 g in 1.1 Ah) and 7.3 kJ from 1.1 Ah, from the same two. Its cathode hardly reacts.
 static LFP: [Reaction; 3] = three(4.40, 7_300.0 / 1.1 - 4.40 * (SEI + ANODE));
-/// LTO: no graphite, and no measured total found. Its cathode is NMC's, which leaves it 0.62 of NMC's heat for 0.62 of its voltage.
+/// LTO: no graphite, and no measured total found. Its cathode is NMC's, which leaves it 0.62 of NMC's heat, 7.0 kJ an amp-hour, for 0.62 of its
+/// voltage. A 1.28 Ah titanate cell of 38.6 g, heated slowly till it failed at 150 °C, went on to 419 °C (Tang and others, *Applied Thermal
+/// Engineering* 179, 2020, 115665): 7.3 to 8.9 kJ an amp-hour at 0.9 to 1.1 J/(g K), what it lost on the way left out.
 static LTO: [Reaction; 3] = three(0.0, 24_900.0 / 2.2 - 3.26 * (SEI + ANODE));
 /// Lead-acid has none of them.
 static NONE: [Reaction; 3] = three(0.0, 0.0);
