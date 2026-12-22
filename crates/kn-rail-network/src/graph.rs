@@ -6,6 +6,7 @@
 
 mod bed;
 mod edge;
+mod heads;
 mod joints;
 mod network;
 #[cfg(test)]
@@ -13,6 +14,7 @@ pub(crate) mod tests;
 
 pub use bed::Bed;
 pub use edge::{Edge, Frame};
+pub use heads::{Film, Heads};
 pub use joints::Joints;
 pub use network::{
     CheckRail, Crossing, EdgeEnd, EdgeId, End, Fault, Leg, Link, Network, Side, Switch, SwitchId, SwitchState,

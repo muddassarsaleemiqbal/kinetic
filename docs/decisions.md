@@ -23633,3 +23633,23 @@ edges between the shoes, which carry nothing. A frozen bog is not told from a th
 
 **Test.** `a_tyre_goes_through_a_torn_peat_mat`: a light truck's tyre at 0.8 bar sinks 0.11 m on the mat, and 0.36 m in a
 trench cut 0.25 m deep through it.
+
+## 649. A rail head keeps its water, leaves and sand, and axles scrub it (`rail.md` §3.1) (2026-12-22)
+
+**Context.** The design has every passing axle clean the head a little and a sander help the axles behind it. A wheelset's
+friction was one state its caller gave for all of its rails, so neither could happen.
+
+**Decision.** A network keeps an edge's rail heads where asked (`Network::keep_heads`): the shares of the head under water,
+under crushed leaves and sanded (`Film`), every 2 m, so that a sander's strip of some 15 m shows (the design keeps 10 m).
+On such an edge a tread grips by the film under its wheelset, each of Polach's parameters in proportion to what covers
+the head (`Adhesion::over`); a wholly covered head is exactly the published set. `Wheelset::wear_track` scrubs what the
+wheelset rolled over. `Sander` blows its kilogram or so a minute before each wheel of a wheelset from a box that empties;
+2 g on a metre covers it but for `1/e`. The caller lays rain, dew and leaves (`Heads::lay`), by
+`kn_couple_weather::rail_head`'s rule or its own. An edge that keeps no heads is as before.
+
+Choices of this design: an axle takes 5 % of the water, 1 % of the leaves and 40 % of the sand. Published tests measure
+the adhesion under repeated passes and not the film, so no number is cited. Not built: one film for each rail of the
+track, sliding wheels that clean more than rolling ones, and sand that dries or blows off by itself.
+
+**Test.** A 23 t wagon locked at 10 m/s runs 22 m on dry rail, 131 m on wet leaves and 57 m with a sander open before its
+first axle, for 0.31 kg of sand. Over a wet head its second axle finds 95.0 % of the water and leaves 90.25 %, `0.95²`.

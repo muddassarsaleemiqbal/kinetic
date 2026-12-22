@@ -162,6 +162,8 @@ Per-segment rail-head surface condition (updated by weather & seasonal leaf-fall
 - **Sander (`catalogue/rail.md`):** Actuating the locomotive air-blown sander consumes sand mass (`~0.5–1.5 kg/min` per
   nozzle) and deposits a short-lived sand strip along the rail edge that raises `μ_0` for that wheelset and immediately
   following axles.
+- **As built** (`decisions.md` §649): `Network::keep_heads` keeps water, leaves and sand every 2 m of an edge,
+  `Wheelset::wear_track` scrubs them and `Sander` sands.
 
 ### 3.2 Wheel flats from locked slides
 

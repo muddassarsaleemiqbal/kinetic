@@ -30,6 +30,7 @@ impl Wheelset {
         if let (Some((v, _)), Some(tread)) = (motion, self.wheels.first().and_then(|w| w.patches.first())) {
             let [_, tangent, _] = tread.state.frame;
             self.speed = v.dot(tangent).abs();
+            self.ran = self.speed * world.settings().step.value();
         }
         if !self.derailed {
             self.wear_treads(world);

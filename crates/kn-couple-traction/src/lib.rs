@@ -23,7 +23,7 @@ pub mod tyre_rows;
 pub use brake_rows::{Hose, Lining, Rigging, SCam};
 pub use coupler_rows::{Buffered, Buffers, Coupler, Hitch};
 pub use decks::{Decks, Laid, Over, Tread};
-pub use rail_rows::{Axle, Rails, Wheelset};
+pub use rail_rows::{Axle, Rails, Sander, Wheelset};
 pub use track_rows::{
     Chain, End, Gear, GroundTrack, Guides, Held, Link, LinkTrack, Mount, Roller, Run, Track, pin_drag,
 };

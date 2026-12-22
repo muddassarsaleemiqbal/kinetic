@@ -219,10 +219,11 @@ impl Wheelset {
         }
         self.wedge(world, rails.network, &pose, &under, radius);
         let speed = self.speed.abs();
+        let head = self.head(rails);
         let mut ok = true;
         for (wheel, places) in self.wheels.iter_mut().zip(touches) {
             // The tread runs on the head's friction, the flange on the gauge face's.
-            for ((patch, touch), head) in wheel.patches.iter_mut().zip(places).zip([rails.head, rails.flange]) {
+            for ((patch, touch), head) in wheel.patches.iter_mut().zip(places).zip([head, rails.flange]) {
                 ok &= match touch {
                     Some(touch) => {
                         set(world, patch, &touch, (self.axle.body, pose.position, motion), (speed, laid.gives), head)

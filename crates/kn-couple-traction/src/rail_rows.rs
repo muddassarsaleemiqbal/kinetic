@@ -22,6 +22,8 @@
 //!
 //! - **Flats:** a wheel locked while its train slides grinds a flat on its tread, which then lets its axle down and
 //!   strikes the rail once a turn ([`Wheelset::flats`], [`Wheelset::blows`], `flats.rs`; `rail.md` §3.2).
+//! - **The film on its rails:** where the network keeps its rail heads' water, leaves and sand, a wheelset grips by what
+//!   lies under it and scrubs it, and a [`Sander`] lays sand before it (`heads.rs`; `rail.md` §3.1).
 //! - **What it does to the track:** a rail pushed past what its fastenings hold stays pushed out, and a switch run
 //!   through against its blades is bent; [`Wheelset::wear_track`], called after [`Wheelset::finish`], leaves both on
 //!   the network (`spread.rs`, `blades.rs`; `rail.md` §4.2, §6.2). Without that call the track takes no harm.
@@ -31,6 +33,7 @@ mod crossing;
 mod derail;
 mod finish;
 mod flats;
+mod heads;
 mod joints;
 mod prepare;
 mod spread;
@@ -38,4 +41,5 @@ mod spread;
 mod tests;
 mod wheelset;
 
+pub use heads::Sander;
 pub use wheelset::{Axle, Rails, Wheelset};

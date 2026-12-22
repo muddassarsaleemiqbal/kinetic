@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::bed::Bed;
 use super::edge::{Edge, Frame};
+use super::heads::Heads;
 use super::joints::{Jointed, Joints};
 
 /// An edge's number in its network.
@@ -160,6 +161,8 @@ pub struct Network {
     beds: Vec<Bed>,
     #[serde(default)]
     joints: Vec<Jointed>,
+    #[serde(default)]
+    heads: Vec<Heads>,
 }
 
 fn slot(end: End) -> usize {
@@ -303,6 +306,26 @@ impl Network {
     #[must_use]
     pub fn joints(&self, edge: EdgeId) -> Option<&Joints> {
         self.joints.iter().find(|j| j.edge == edge).map(|j| &j.joints)
+    }
+
+    /// Keeps what lies on edge `edge`'s rail heads from now on, clean and dry, in place of what lay there. The heads of an
+    /// edge that keeps none are as the wheelset's caller says. False where there is no such edge.
+    pub fn keep_heads(&mut self, edge: EdgeId) -> bool {
+        let Some(length) = self.edge(edge).map(Edge::length) else { return false };
+        self.heads.retain(|h| h.edge != edge);
+        self.heads.push(Heads::new(edge, length));
+        true
+    }
+
+    /// Edge `edge`'s rail heads.
+    #[must_use]
+    pub fn heads(&self, edge: EdgeId) -> Option<&Heads> {
+        self.heads.iter().find(|h| h.edge == edge)
+    }
+
+    /// Edge `edge`'s rail heads, to lay a film or sand on.
+    pub fn heads_mut(&mut self, edge: EdgeId) -> Option<&mut Heads> {
+        self.heads.iter_mut().find(|h| h.edge == edge)
     }
 
     /// The frame at an edge end, its tangent pointing out of the edge.

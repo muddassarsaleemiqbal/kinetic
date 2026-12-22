@@ -67,6 +67,34 @@ impl Railhead {
     }
 }
 
+impl Adhesion {
+    /// The friction of a dry head covered for a share `water` with water, over which a share `leaves` with crushed
+    /// leaves, and of what is covered a share `sand` sanded: each parameter in proportion to what the contact, longer
+    /// than a film's patches are fine, meets of each. Sand on dry rail changes nothing.
+    #[must_use]
+    pub fn over(water: f64, leaves: f64, sand: f64) -> Self {
+        let share = |s: f64| if s.is_finite() { s.clamp(0.0, 1.0) } else { 0.0 };
+        let (water, leaves, sand) = (share(water), share(leaves), share(sand));
+        let bare = (1.0 - water) * (1.0 - leaves);
+        Railhead::Sanded.adhesion().mixed(
+            Railhead::Leaves.adhesion().mixed(Railhead::Wet.adhesion().mixed(Railhead::Dry.adhesion(), water), leaves),
+            sand * (1.0 - bare),
+        )
+    }
+
+    /// `share` of this surface and the rest of `other`.
+    fn mixed(self, other: Self, share: f64) -> Self {
+        let mix = |a: f64, b: f64| b * (1.0 - share) + a * share;
+        Self {
+            friction: mix(self.friction, other.friction),
+            floor: mix(self.floor, other.floor),
+            fall: mix(self.fall, other.fall),
+            stick: mix(self.stick, other.stick),
+            slip: mix(self.slip, other.slip),
+        }
+    }
+}
+
 /// `μ₀` on leaves, identified as [`Railhead::adhesion`] says.
 pub(super) const LEAVES: f64 = 0.054_43;
 /// `μ₀` freshly sanded.

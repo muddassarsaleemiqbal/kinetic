@@ -5,6 +5,7 @@ mod brake;
 mod climb;
 mod crossing;
 mod flats;
+mod heads;
 mod hold;
 mod hunt;
 mod joints;

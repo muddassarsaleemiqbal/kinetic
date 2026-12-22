@@ -17,7 +17,8 @@ pub struct Rails<'a> {
     pub network: &'a Network,
     /// The rigid contact geometry of the wheel and rail profiles (`kn_rail::table`).
     pub table: &'a ContactTable,
-    /// The rail head's friction under the tread (`kn_rail::creep::Railhead::adhesion`).
+    /// The rail head's friction under the tread (`kn_rail::creep::Railhead::adhesion`), on an edge whose heads the network
+    /// keeps no film for.
     pub head: Adhesion,
     /// The friction between the flange and the rail's gauge face (`Railhead::FlangeDry` or `FlangeLubricated`).
     pub flange: Adhesion,
@@ -91,6 +92,9 @@ pub struct Wheelset {
     pub(super) brake: f64,
     /// The rolling speed over the last step.
     pub(super) speed: f64,
+    /// How far it rolled over the last step, m.
+    #[serde(default)]
+    pub(super) ran: f64,
     /// The last event its cursor met.
     pub(super) event: Option<Event>,
     /// The row of a check rail on the back of one wheel's flange (`crossing.rs`).
@@ -149,6 +153,7 @@ impl Wheelset {
             hinge,
             brake: 0.0,
             speed: 0.0,
+            ran: 0.0,
             event: None,
             check,
             back_to_back: super::crossing::BACK_TO_BACK,

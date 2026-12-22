@@ -66,6 +66,7 @@ impl Wheelset {
         if self.derailed {
             return;
         }
+        self.scrub(network);
         let station = self.cursor.station;
         let Some(lateral) = network.edge(self.cursor.edge).map(|e| DVec3::from(e.frame(station).lateral)) else {
             return;
