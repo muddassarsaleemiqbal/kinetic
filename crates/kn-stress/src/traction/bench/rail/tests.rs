@@ -1,7 +1,7 @@
 //! The four stations against hand figures: Klingel's wavelength, the films' friction, Nadal's limit and the parted
 //! bogies.
 
-use super::{Climb, Leaves, Ride, Riding, Rode, Sway, Tread, Turnout};
+use super::{Climb, Leaves, Load, Ride, Riding, Rode, Sway, Tread, Turnout};
 use crate::traction::train::profile::RADIUS;
 use kn_rail::creep::Railhead;
 
@@ -30,12 +30,13 @@ fn a_worn_wheelset_derails_at_speed_and_runs_on_the_bed() {
     while left < 2 * RATE {
         assert!(!s.step());
         left += u32::from(s.reading().derailed);
-        if left > RATE / 4 {
+        if left > RATE {
             (low, high) = (low.min(s.front().y), high.max(s.front().y));
         }
     }
     // Its axle stands 0.46 + 0.028 − 0.172 = 0.316 m high on the sleepers, a flange's tip and a rail's height lower than
-    // on the rails. It cuts into their edges as it strikes them and hops from one to another, never back up to the rails.
+    // on the rails. A second after it is thrown off, it cuts into their edges as it strikes them and hops from one to
+    // another, never back up to the rails.
     let speed = s.reading().speed;
     println!("on the sleepers at {low:.3} to {high:.3} m, down to {speed:.1} m/s");
     assert!(low > 0.27 && low < 0.33 && high < RADIUS, "{low} to {high}");
@@ -153,12 +154,12 @@ fn the_check_rails_lead_the_wagon_past_the_frogs_nose() {
     }
 }
 
-/// An S1002 was drawn from worn wheels, to keep its shape as it wears. Rolled at 36 km/h, too fast for a lone wheelset, it
-/// sways out to its flange's root and wears there most; near half a millimetre gone, it steers as it did within a
-/// quarter, where a cone goes hollow. Turned on the lathe by its hollow it has its own profile again, smaller.
+/// An S1002 was drawn from worn wheels, to keep its shape as it wears. Rolled at 47 km/h, too fast for a lone wheelset, it
+/// sways out to its flange's root and wears there most; near half a millimetre gone, it steers no harder than it did, by a
+/// third less, where a cone goes hollow and steers harder. Turned on the lathe by its hollow it has its own profile again, smaller.
 #[test]
 fn an_s1002_keeps_its_conicity_as_it_wears_and_the_lathe_gives_it_back() {
-    let mut s = Sway::new(10.0, Tread::Wearing).unwrap();
+    let mut s = Sway::new(13.0, Tread::Wearing).unwrap();
     let new = s.reading();
     assert!((0.10..0.18).contains(&new.conicity) && new.wear.is_some_and(|w| w.hollow == 0.0), "{new:?}");
     (0..16 * RATE).for_each(|_| assert!(!s.step()));
@@ -166,7 +167,7 @@ fn an_s1002_keeps_its_conicity_as_it_wears_and_the_lathe_gives_it_back() {
     let worn = r.wear.unwrap();
     println!("{new:?}\n{r:?}");
     assert!(worn.hollow > 3e-4 && worn.hollow < 3e-3 && worn.turned == 0.0 && !r.derailed, "{r:?}");
-    assert!((r.conicity / new.conicity - 1.0).abs() < 0.25 && r.swing > 0.005, "{r:?}");
+    assert!((0.55..1.1).contains(&(r.conicity / new.conicity)) && r.swing > 0.005, "{r:?}");
     assert!(s.turn());
     let turned = s.reading();
     let cut = turned.wear.unwrap();
@@ -190,9 +191,9 @@ fn ridden(setting: Riding, seconds: u32) -> Rode {
 /// 111 full; Europe runs them at 100 to 120.
 #[test]
 fn an_empty_wagon_hunts_past_its_critical_speed() {
-    let at = |kmh: f64, full: bool| Riding { speed: kmh / 3.6, full, class: None };
-    let steady = [ridden(at(90.0, false), 6), ridden(at(100.0, true), 6)];
-    let hunting = ridden(at(130.0, false), 6);
+    let at = |kmh: f64, load: Load| Riding { speed: kmh / 3.6, load, class: None };
+    let steady = [ridden(at(110.0, Load::Empty), 6), ridden(at(110.0, Load::Full), 6)];
+    let hunting = ridden(at(150.0, Load::Empty), 6);
     for r in steady {
         assert!(r.sway < 1e-3 && r.shakes[1] < 0.1 && r.lightest > 0.85, "{r:?}");
     }
@@ -202,10 +203,24 @@ fn an_empty_wagon_hunts_past_its_critical_speed() {
     assert!((pressed[0] - 18.8).abs() < 1.0 && (pressed[1] - 61.0).abs() < 2.0, "{pressed:?}");
 }
 
+/// A coach's bogies hunt at 200 km/h and more unless oil between them and the body holds them from yawing: Dusza's coach,
+/// whose springs and dampers these are, at 222 km/h without and past 388 with. Ours hunts from about 240 without. With them
+/// it runs steady at 300.
+#[test]
+fn a_coachs_yaw_dampers_hold_it_past_the_speed_it_hunts_at() {
+    let at = |kmh: f64, load: Load| Riding { speed: kmh / 3.6, load, class: None };
+    let steady = [ridden(at(200.0, Load::Coach), 8), ridden(at(300.0, Load::Damped), 8)];
+    let hunting = ridden(at(260.0, Load::Coach), 8);
+    for r in steady {
+        assert!(r.sway < 1e-3 && r.shakes[1] < 0.1 && r.lightest > 0.85, "{r:?}");
+    }
+    assert!(hunting.sway > 4e-3 && hunting.derailed == 0, "{hunting:?}");
+}
+
 /// At 80 km/h FRA's class 2, good for 40, shakes an empty wagon harder than class 6 does, and its springs keep it on.
 #[test]
 fn rough_track_shakes_a_wagon_by_its_class() {
-    let at = |class: u8| ridden(Riding { speed: 80.0 / 3.6, full: false, class: Some(class) }, 5);
+    let at = |class: u8| ridden(Riding { speed: 80.0 / 3.6, load: Load::Empty, class: Some(class) }, 5);
     let (good, poor) = (at(6), at(2));
     assert!(poor.shakes[0] > 1.5 * good.shakes[0] && good.shakes[0] > 0.05, "{poor:?} {good:?}");
     assert!(good.derailed == 0 && poor.derailed == 0);

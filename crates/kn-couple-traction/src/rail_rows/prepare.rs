@@ -4,13 +4,14 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, Pose, RowSide, World};
 use kn_rail::creep::{Adhesion, Creepage, Rolling, STEEL_SHEAR, force, kalker};
 use kn_rail::hertz::{contact_modulus, patch};
+use kn_rail::table::ContactTable;
 use kn_rail_network::Heading;
-use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, RadiansPerMeter};
+use kn_units::{Kilograms, Meters, MetersPerSecond, Newtons, Pascals, RadiansPerMeter};
 use libm::{asin, cos, pow, sin, sqrt};
 
 use super::crossing::FLANGE;
 use super::flats::Ground;
-use super::spread::{Laid, load_at};
+use super::spread::{Laid, load_at, struck};
 use super::wheelset::{IDLE_NORMAL, IDLE_SERIES, Patch, Rails, State, Wheelset};
 
 /// Wheel and rail steel: Young's modulus and Poisson's ratio (`rail.md` §2.3).
@@ -40,6 +41,9 @@ struct Touch {
     angle: f64,
     /// The wheel's rolling radius there.
     radius: f64,
+    /// The speed along the normal the solve reads in the wheel's spin there as its axle turns through the step, which
+    /// brings the wheel no nearer.
+    swung: f64,
 }
 
 /// The track's frame under the wheelset: the centreline point, tangent, lateral and up.
@@ -48,6 +52,8 @@ pub(super) struct Under {
     pub tangent: DVec3,
     pub lateral: DVec3,
     pub up: DVec3,
+    /// How fast the track's own direction turns, rad for each metre along it.
+    pub turns: DVec3,
 }
 
 fn dvec(v: [f64; 3]) -> DVec3 {
@@ -81,6 +87,7 @@ impl Wheelset {
             tangent: dvec(f.tangent),
             lateral: dvec(f.lateral),
             up: dvec(f.up),
+            turns: dvec(f.up) * -f.curvature.value(),
         })
     }
 
@@ -98,7 +105,7 @@ impl Wheelset {
         pose: &Pose,
         u: &Under,
         (rails, laid): (&Rails<'_>, &Laid),
-        (spin, dt): (DVec3, f64),
+        ((velocity, spin), dt): ((DVec3, DVec3), f64),
     ) -> Option<[[Option<Touch>; 2]; 2]> {
         let centre = pose.position;
         let axle = pose.rotation * self.axle.axis;
@@ -114,10 +121,16 @@ impl Wheelset {
         let [left_stand, right_stand] = [0, 1].map(|k: usize| self.stand(k, low, turning, dt));
         // The way a flat ahead of the lowest steel lies.
         let ahead = u.up.cross(axle).try_normalize().unwrap_or(u.tangent);
+        // The free motion turns the axle, and the wheel's spin with it, before the solve reads the rows. The place it touches
+        // at stays where it was, under the disc, so what the turned spin adds along the normal there is no approach: at 260 km/h
+        // an axle yawing at 0.1 rad/s would seem to drop a wheel on its rail at 0.05 m/s, and the wheels chattered.
+        let turn = spin - axle * turning - u.turns * velocity.dot(u.tangent);
+        let swing = turn.cross(axle) * (turning * dt);
         // One place of a wheel seated at `offset`: out `across` from the track's centre at `angle`, rolling radius
         // `radius`, its axle height on that place alone `on`. The wheel rolled `φ` (positive raising it) lifts the
         // place by its arm from the axle times `φ`.
-        let touch = |side: f64, offset: f64, on: f64, (across, angle, radius, curvature): (f64, f64, f64, f64)| {
+        let touch = |side: f64, offset: f64, place: Place, radius: f64| {
+            let Place { on, across, angle, curvature } = place;
             let arm = across - offset;
             // The flange is ground by no locked slide: only the tread stands on a flat.
             let (sink, bears) = if angle > FLANGE {
@@ -142,8 +155,10 @@ impl Wheelset {
             let below = below - along * below.dot(along);
             let turn = normal.cross(toward_left);
             let lead = if turn.dot(along).abs() > 1e-9 { -below.dot(turn) / turn.dot(along) } else { 0.0 };
+            let lever = below + along * lead + ahead * bears;
             Touch {
-                point: centre + below + along * lead + ahead * bears,
+                swung: swing.cross(lever).dot(normal),
+                point: centre + lever,
                 frame: [normal, along, across],
                 approach: -above * cos(angle),
                 curvature: (if radius > 0.0 { 1.0 / radius } else { 0.0 }, curvature),
@@ -157,26 +172,26 @@ impl Wheelset {
         // approach out of step with the rows' own motion along their normals, and the flange would gain energy at
         // each touch.
         let [out_left, out_right] = laid.out;
+        let near = rails.table.seat(Meters::new(0.0)).contact.radius.value();
         let offset = |side: f64, out: f64| {
-            let near = rails.table.seat(Meters::new(side * shift - out));
-            side * (shift + near.contact.radius.value() * roll) - out
+            let under = rails.table.seat(Meters::new(side * shift - out)).contact.radius.value();
+            side * (shift + under * roll) - out
         };
         let offsets = [offset(1.0, out_left), offset(-1.0, out_right)];
         if laid.gone || Self::past_crest(rails, offsets) {
             return None;
         }
+        // The radius each place rolls on is read where the wheelset will be as the step ends, as its slip is. It steers by the
+        // difference of its wheels' radii, and read where it was, a step late, that would swing it wider the faster it
+        // rolled: a coach's sway at 200 km/h turns a sixth of a radian a step.
+        let (going, rolling) = (velocity.dot(u.lateral) * dt, spin.cross(toward_left).dot(u.up) * dt);
         let wheel = |side: f64, offset: f64| {
-            let seat = rails.table.seat(Meters::new(offset));
-            let (lift, c) = (seat.lift.value(), seat.contact);
-            let first = touch(side, offset, lift, (c.across.value(), c.angle.value(), c.radius.value(), c.curvature));
-            let second = c.second.map(|s| {
-                let place = (s.across.value(), s.angle.value(), s.radius.value(), s.curvature);
-                touch(side, offset, lift - s.gap.value(), place)
-            });
-            match second {
-                Some(second) if second.angle < first.angle => [Some(second), Some(first)],
-                _ => [Some(first), second],
-            }
+            let [now, soon] = [offset, offset + side * (going + near * rolling)].map(|o| places(rails.table, o));
+            [0, 1].map(|k: usize| {
+                let (place, own) = now.get(k).copied().flatten()?;
+                let radius = soon.get(k).copied().flatten().map_or(own, |(_, radius)| radius);
+                Some(touch(side, offset, place, radius))
+            })
         };
         let [left, right] = offsets;
         Some([wheel(1.0, left), wheel(-1.0, right)])
@@ -197,7 +212,7 @@ impl Wheelset {
         for (tread, dip) in self.treads.iter_mut().zip(laid.dips) {
             tread.joint = dip.blow;
         }
-        let touches = if self.derailed { None } else { self.touches(&pose, &under, (rails, &laid), (motion.1, dt)) };
+        let touches = if self.derailed { None } else { self.touches(&pose, &under, (rails, &laid), (motion, dt)) };
         let Some(mut touches) = touches else {
             self.derailed = true;
             return world.set_external_row(self.check, IDLE_NORMAL) && self.prepare_derailed(world, rails, &under);
@@ -237,6 +252,31 @@ impl Wheelset {
     }
 }
 
+/// One of a wheel's places: how high it stands the axle, how far out it is, at what angle, and its curvature.
+#[derive(Clone, Copy)]
+struct Place {
+    on: f64,
+    across: f64,
+    angle: f64,
+    curvature: f64,
+}
+
+/// A wheel's places seated at `offset`, each with the radius it rolls on, the shallower first: its tread's, then its flange's.
+fn places(table: &ContactTable, offset: f64) -> [Option<(Place, f64)>; 2] {
+    let seat = table.seat(Meters::new(offset));
+    let (lift, c) = (seat.lift.value(), seat.contact);
+    let first = Place { on: lift, across: c.across.value(), angle: c.angle.value(), curvature: c.curvature };
+    let first = (first, c.radius.value());
+    let second = c.second.map(|s| {
+        let on = lift - s.gap.value();
+        (Place { on, across: s.across.value(), angle: s.angle.value(), curvature: s.curvature }, s.radius.value())
+    });
+    match second {
+        Some(second) if second.0.angle < first.0.angle => [Some(second), Some(first)],
+        _ => [Some(first), second],
+    }
+}
+
 /// One patch's rows: a Hertz normal, and two creep rows through the contact's tangential stiffness, paired at `μ N`.
 fn set(
     world: &mut World,
@@ -253,13 +293,20 @@ fn set(
     // a wheel clear of its rail by a gap is held off until the gap closes, at the stiffness of a light touch.
     let gives = gives * sin(touch.angle) * sin(touch.angle);
     let light = scale * pow(LIGHT / REFERENCE, 2.0 / 3.0);
+    let ([n, ..], point) = (touch.frame, touch.point);
+    let closing = -(velocity + spin.cross(point - centre)).dot(n);
+    // A wheel clear of its rail that this step won't bring to it strikes nothing yet.
+    let strikes = closing > 0.0 && touch.approach + closing * world.settings().step.value() > 0.0;
+    let mass = if strikes { world.struck_mass(body, point, n).map_or(0.0, Kilograms::value) } else { 0.0 };
+    let brings = 0.5 * mass * closing * closing;
     let (stiffness, position, load) = if touch.approach > light {
         let (load, k) = load_at(touch.approach, (REFERENCE, scale), gives);
-        let k = k.value();
+        let k = struck((REFERENCE, scale), (load, brings), gives).max(k.value());
         (k, -load / k, load)
     } else {
-        (1.5 * LIGHT / light, -touch.approach, 0.0)
+        (struck((REFERENCE, scale), (0.0, brings), gives).max(1.5 * LIGHT / light), -touch.approach, 0.0)
     };
+    let position = position - touch.swung * world.settings().step.value();
     let normal = ExternalKind::Compliant { stiffness, damping: 0.0, position, least: 0.0, most: f64::INFINITY };
     let Some(contact) = patch(Newtons::new(load.max(LIGHT)), touch.curvature, modulus) else {
         return idle(world, wheel);
@@ -290,7 +337,7 @@ fn set(
     // the across row carries it as its tread's own slip, `drift = −√(ab) (C₂₃ / C₂₂) (ω · n)` along `s`, at which it
     // pushes with the wheel's material still over the rail. It leans each tread's force outward, the coned wheelset's
     // camber thrust (Pacejka 2012, §3.2.4; Wickens 2003, §2.4).
-    let [n, t, s] = touch.frame;
+    let [_, t, s] = touch.frame;
     let way = if velocity.dot(t) < 0.0 { -1.0 } else { 1.0 };
     let turning = spin.dot(n);
     let drift = -way * sqrt(a * b) * (c.c23 / c.c22) * turning;

@@ -36,11 +36,12 @@ pub struct Boxed {
 }
 
 /// Where a box is from its place with its springs free, in the frame's own axes, how fast it goes there, and those axes.
-struct Stands {
-    at: DVec3,
-    rate: DVec3,
-    axes: [DVec3; 3],
-    point: DVec3,
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Stands {
+    pub at: DVec3,
+    pub rate: DVec3,
+    pub axes: [DVec3; 3],
+    pub point: DVec3,
 }
 
 impl Boxed {
@@ -125,14 +126,15 @@ const fn rub(slid: f64, cap: f64) -> ExternalKind {
 }
 
 /// A push of the frame along `axis` and of the box back, at one point.
-fn sides([frame, centre]: [BodyId; 2], axis: DVec3, point: DVec3) -> [RowSide; 2] {
+pub(super) fn sides([frame, centre]: [BodyId; 2], axis: DVec3, point: DVec3) -> [RowSide; 2] {
     [
         RowSide::Body { body: frame, force: axis, point, moment: DVec3::ZERO },
         RowSide::Body { body: centre, force: -axis, point, moment: DVec3::ZERO },
     ]
 }
 
-fn stands(world: &World, frame: Hitch, centre: Hitch) -> Option<Stands> {
+/// Where `centre` stands under `frame`.
+pub(super) fn stands(world: &World, frame: Hitch, centre: Hitch) -> Option<Stands> {
     let pose = world.pose(frame.body)?;
     let (at, v) = point(world, centre)?;
     let (velocity, spin) = world.velocity(frame.body)?;

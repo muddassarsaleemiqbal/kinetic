@@ -26889,3 +26889,30 @@ construction site's, the wheels of T2's, T4's, T5's and T6's machines, and the s
 
 **Left.** The ship's bow thrusters are inside their tunnels and the trucks' radiator fans behind their bonnets: they wait for bodies one can see
 into (Phase 2). The nozzle round a trawler's screw is not drawn. The rest is on #159.
+
+## 859. A coach on two sets of springs, and wheels that chattered at speed (`kn_couple_traction::{Slung, Wheelset}`, `rail.md` §2, §7) (2026-12-22)
+
+**Context.** §858's wagon hunted from 110 km/h, a coach derailed itself at 240 at the normal step and only hunted at a quarter of it: the step made a train
+unsteady. Traced, wheels left their rails for steps on end while the axle swayed under 1 mm.
+
+**Cause.** The solver reads the rows' speeds at the end of a step's free motion, where the axle has turned and the wheel's spin with it (`rk4.rs`), against lever
+arms set at the step's start. An axle yawing at `ψ̇` with its wheels spinning at `Ω` read `Ω h ψ̇` of roll it does not have: 0.05 m/s down on the rail at 260 km/h and
+0.1 rad/s, more than Hertz's contact gives in a step.
+
+**Decisions.**
+
+- The normal row takes that reading, `h (ψ̇ × a) Ω × r · n`, out of its approach. At 0.8 or 1.2 of it a coach hunts earlier or chatters, so it is the whole of it.
+- Each place's rolling radius is read where the wheelset will stand at the step's end, as its slip is. Read at the start, the coach hunts 20 km/h earlier.
+- A wheel that strikes is stopped by the spring that takes what it brings, `m v²/2`, over the depth Hertz's work `2/5 N δ` takes it in (`spread.rs`, `struck`), in place of the
+  tangent at the depth it had, which let it a millimetre in and threw it back.
+- `Slung` joins two bodies at a point by three springs, each with an oil damper on its rubber. `COACH` is a 45 t coach on Dusza's springs and dampers ("Passenger vehicle
+  suspension parameters influence on vehicle-track model solutions", *Rail Vehicles* 3-4, 2022, table A2), and `COACH_DAMPED` the same with yaw dampers.
+- Bench 5's Ride takes both (L), up to 320 km/h.
+
+**Effect.** At the normal step, shoved aside with a tenth of its weight: the coach hunts from about 240 km/h (Dusza: 222), the empty wagon from between 130 and 150 (134), and the
+full one is steady at 130 (111). With yaw dampers the coach runs steady at 330 (388 and more). §855's wheelset now sways out from about 45 km/h, not 36, and its conicity falls by
+a third in half a millimetre.
+
+**Short of the mark.** At half and a quarter of the step the damped coach hunts gently at 300, so its critical speed there is under Dusza's; the yaw dampers' 200 kN·s/m
+and their mounts are what the model hangs on, and only that paper gives them. At 350 km/h the normal step still throws it off, where half a step holds it: a train past 320 wants the
+finer step.

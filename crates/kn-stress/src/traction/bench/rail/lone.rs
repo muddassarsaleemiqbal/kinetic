@@ -64,5 +64,5 @@ pub(super) fn lone(
     let cursor = Cursor { edge: at.edge, station, heading: Heading::Up };
     let axle = Axle { body: set, hinge: joint, axis: DVec3::Z };
     let wheelset = Wheelset::new(world, axle, cursor).ok()?;
-    Some(Vehicle { body: load, sets: vec![wheelset], boxes: Vec::new() })
+    Some(Vehicle { body: load, sets: vec![wheelset], boxes: Vec::new(), slung: Vec::new() })
 }

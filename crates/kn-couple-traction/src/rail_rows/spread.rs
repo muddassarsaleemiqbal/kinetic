@@ -96,6 +96,23 @@ impl Wheelset {
     }
 }
 
+/// The stiffness of a row that stops a wheel striking its rail with energy `brings` as deep as Hertz's contact stops it,
+/// `reference` the load at Hertz's `scale`, already pressed on it with `load`, on a rail that moves `gives` per newton. The
+/// contact's work from nothing to an approach is `2/5 N δ`, so the wheel goes in until that has grown by what it brings;
+/// the row is the spring that starts at `load` and takes the same work over the same way. At the tangent of where it
+/// was, a flange at speed would go a millimetre deep in one step and be thrown back in the next with meganewtons.
+pub(super) fn struck((reference, scale): (f64, f64), (load, brings): (f64, f64), gives: f64) -> f64 {
+    let from = scale * pow(load / reference, 2.0 / 3.0);
+    let to = scale * pow(2.5 * (0.4 * load * from + brings) / (reference * scale), 0.4);
+    let deeper = to - from;
+    // Too light a blow to tell the spring from the tangent.
+    if deeper < 1e-3 * from.max(1e-3 * scale) {
+        return 0.0;
+    }
+    let stiffness = 2.0 * (brings - load * deeper) / (deeper * deeper);
+    stiffness / (1.0 + gives * stiffness.max(0.0))
+}
+
 /// The load `N` at an approach of `approach`, `reference` the load at Hertz's `scale`, on a rail that moves `gives` per
 /// newton along the contact's normal: with it the row's tangent stiffness, both compliances in series.
 pub(super) fn load_at(approach: f64, (reference, scale): (f64, f64), gives: f64) -> (f64, NewtonsPerMeter) {
@@ -112,4 +129,31 @@ pub(super) fn load_at(approach: f64, (reference, scale): (f64, f64), gives: f64)
         load += (approach - delta - gives * load) / (2.0 * delta / (3.0 * load) + gives);
     }
     (load, NewtonsPerMeter::new(1.0 / (2.0 * into(load) / (3.0 * load) + gives)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 700 kg wheel at 0.3 m/s brings 31.5 J: from clear of its rail Hertz's contact stops it at 0.18 mm, where
+    /// `2/5 N δ` is that, and the row's spring at the same depth. Pressed already, it goes in less far for as much.
+    #[test]
+    fn a_struck_wheel_is_stopped_where_hertz_stops_it() {
+        let (reference, scale) = (1.0e5, 7.0e-5);
+        let brings = 0.5 * 700.0 * 0.3 * 0.3;
+        let into = |k: f64, load: f64| (libm::sqrt(load * load + 2.0 * k * brings) - load) / k;
+        let deep = |load: f64| {
+            let k = struck((reference, scale), (load, brings), 0.0);
+            let d = scale * pow(load / reference, 2.0 / 3.0) + into(k, load);
+            (0.4 * reference * pow(d / scale, 1.5) * d, d)
+        };
+        let (work, clear) = deep(0.0);
+        assert!((work / brings - 1.0).abs() < 1e-9, "{work} against {brings}");
+        let held = 0.4 * 5.0e4 * scale * pow(0.5, 2.0 / 3.0);
+        let (work, pressed) = deep(5.0e4);
+        assert!((work / (brings + held) - 1.0).abs() < 1e-9 && pressed > clear);
+        // Too light a blow to tell from the tangent, and a rail that gives is softer.
+        assert!(struck((reference, scale), (5.0e4, 1e-9), 0.0) == 0.0);
+        assert!(struck((reference, scale), (0.0, brings), 1e-9) < struck((reference, scale), (0.0, brings), 0.0));
+    }
 }

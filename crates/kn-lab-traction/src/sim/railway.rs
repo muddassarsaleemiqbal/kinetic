@@ -4,7 +4,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_rail::creep::Railhead;
 use kn_rail_network::Network;
-use kn_stress::traction::bench::rail::{Climb, Leaves, Ride, Riding, Sway, Tread, Turnout};
+use kn_stress::traction::bench::rail::{Climb, Leaves, Load, Ride, Riding, Sway, Tread, Turnout};
 
 use super::{Act, View};
 use crate::palette::Tone;
@@ -144,7 +144,7 @@ impl Railway {
                 let asked = setting.ride;
                 setting.ride = match act {
                     Act::Less | Act::More => asked.faster(act == Act::More),
-                    Act::Wear => Riding { full: !asked.full, ..asked },
+                    Act::Wear => Riding { load: asked.load.next(), ..asked },
                     Act::Ground => asked.next_track(),
                     _ => asked,
                 };
@@ -361,7 +361,12 @@ fn turnout_lines(s: &Turnout) -> Vec<(String, Tone)> {
 
 fn ride_lines(s: &Ride) -> Vec<(String, Tone)> {
     let (r, asked) = (s.reading(), s.setting());
-    let load = if asked.full { "full, 90 t," } else { "empty, 22 t," };
+    let what = match asked.load {
+        Load::Empty => "a wagon on Y25 bogies, empty, 22 t,",
+        Load::Full => "a wagon on Y25 bogies, full, 90 t,",
+        Load::Coach => "a coach of 45 t without yaw dampers",
+        Load::Damped => "a coach of 45 t with yaw dampers",
+    };
     let track = asked.class.map_or_else(|| "true track".to_owned(), |c| format!("class {c} track"));
     let state = if r.derailed > 0 {
         (format!("{} of its 4 wheelsets derailed", r.derailed), Tone::Bad)
@@ -373,7 +378,7 @@ fn ride_lines(s: &Ride) -> Vec<(String, Tone)> {
     let [up, across] = r.shakes;
     let [least, most] = r.pressed.map(|p| p * 1e3);
     vec![
-        (format!("bench 5, a wagon on Y25 bogies, {load} at {:.0} km/h over {track}", r.speed * 3.6), Tone::Plain),
+        (format!("bench 5, {what} at {:.0} km/h over {track}", r.speed * 3.6), Tone::Plain),
         (format!("its body shakes {up:.2} m/s² up and down, {across:.2} from side to side"), Tone::Plain),
         (
             format!(

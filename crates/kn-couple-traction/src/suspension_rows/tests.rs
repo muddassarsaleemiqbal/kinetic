@@ -420,3 +420,42 @@ fn a_bogie_sticks_across_until_its_friction_gives() {
     assert!(little < 2e-4 && much > 3.0e-3 && much < 5.1e-3, "{little} {much}");
     assert!(after.abs() < 0.85e-3 && after.abs() > 1e-5, "{after}");
 }
+
+/// 8 t on one spring of 430 kN/m and a damper of 20 kN·s/m through a rubber of 6 MN/m bounces at `√(k / m) / 2π` = 1.17 Hz
+/// and keeps `e^(−c t / 2m)` of a swing over the next half one of 0.43 s: 0.58.
+#[test]
+fn a_body_slung_on_springs_bounces_and_settles() {
+    let (mass, k, c) = (8_000.0, 4.3e5, 2.0e4);
+    let mut w = World::new(Settings::default());
+    let hung = mass * G / k;
+    let lift = 0.02;
+    let carried = body(&mut w, mass, mass, DVec3::new(0.0, 1.0 + lift, 0.0));
+    let ground = body(&mut w, 0.0, 0.0, DVec3::ZERO);
+    // Its seat is where the ground's point stands with the spring free.
+    let ends =
+        [Hitch { body: carried, point: DVec3::new(0.0, -1.0 - hung, 0.0) }, Hitch { body: ground, point: DVec3::ZERO }];
+    let rates = Rates { springs: [1.6e5, k, 1.6e5], dampers: [0.0, c, 0.0], mounts: [0.0, 6.0e6, 0.0] };
+    let mut slung = Slung::new(&mut w, ends[0], ends[1], rates).unwrap();
+    let (mut last, mut peaks, mut before) = (lift, Vec::new(), 0.0);
+    for k in 0..720 {
+        assert!(slung.prepare(&mut w));
+        w.step();
+        let y = w.pose(carried).unwrap().position.y - 1.0;
+        if (y - last) * before < 0.0 {
+            peaks.push((f64::from(k) / 240.0, last));
+        }
+        before = y - last;
+        last = y;
+    }
+    let (first, next) = (peaks[0], peaks[1]);
+    let hertz = libm::sqrt(k / mass) / core::f64::consts::TAU;
+    let left = libm::exp(-c / (2.0 * mass) * 0.5 / hertz);
+    eprintln!(
+        "peaks {peaks:?}: {:.3} s a half swing by hand {:.3}, left {:.3} by hand {left:.3}",
+        next.0 - first.0,
+        0.5 / hertz,
+        -next.1 / first.1
+    );
+    assert!((next.0 - first.0 - 0.5 / hertz).abs() < 0.02 && (-next.1 / first.1 - left).abs() < 0.05);
+    assert!((slung.load(&w).value() / (mass * G) - 1.0).abs() < 0.01);
+}

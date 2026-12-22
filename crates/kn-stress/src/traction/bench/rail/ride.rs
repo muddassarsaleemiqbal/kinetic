@@ -1,4 +1,4 @@
-//! A wagon on its springs over track as rough as its class lets it be (`rail.md` §6.1, §7).
+//! A wagon or a coach on its springs over track as rough as its class lets it be (`rail.md` §6.1, §7).
 
 use kn_align::Piece;
 use kn_math::DVec3;
@@ -9,16 +9,16 @@ use kn_units::Meters;
 
 use super::stock::{Stock, level};
 use crate::traction::train::profile::table;
-use crate::traction::train::vehicle::{Design, Laid, Y25, Y25_EMPTY, add};
+use crate::traction::train::vehicle::{COACH, COACH_DAMPED, Design, Laid, Vehicle, Y25, Y25_EMPTY, add};
 
 /// The track's length, the true track before it and where on that the wagon starts, m.
 const TRACK: f64 = 8_000.0;
 const BEFORE: f64 = 50.0;
-const START: f64 = 20.0;
+const START: f64 = 25.0;
 /// What shoves it aside as it starts, a share of its weight, and for how many steps: a gust, to set it swaying.
 const SHOVE: (f64, usize) = (0.1, 60);
 /// Its speeds, m/s: least, most and a key's step of 10 km/h.
-const SPEEDS: (f64, f64, f64) = (10.0 / 3.6, 160.0 / 3.6, 10.0 / 3.6);
+const SPEEDS: (f64, f64, f64) = (10.0 / 3.6, 320.0 / 3.6, 10.0 / 3.6);
 /// How hard it is hauled to hold its speed, N per m/s.
 const HAUL: f64 = 1.0e5;
 /// The track classes a key steps through: 1 the roughest that carries traffic, 6 the best; and one that lies true.
@@ -28,26 +28,58 @@ const OVER: f64 = 2.0;
 /// Which of the many tracks of its class it is.
 const SEED: u64 = 7;
 
+/// What rides.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Load {
+    /// A wagon on Y25 bogies, empty, of 22 t.
+    #[default]
+    Empty,
+    /// The same, of 90 t.
+    Full,
+    /// A coach of 45 t on two sets of springs.
+    Coach,
+    /// The coach with yaw dampers between its body and its bogies.
+    Damped,
+}
+
+impl Load {
+    /// The next one round.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Empty => Self::Full,
+            Self::Full => Self::Coach,
+            Self::Coach => Self::Damped,
+            Self::Damped => Self::Empty,
+        }
+    }
+}
+
 /// What it is built with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Setting {
     /// Its speed, m/s.
     pub speed: f64,
-    /// Whether it is loaded.
-    pub full: bool,
+    /// What it is.
+    pub load: Load,
     /// The track's class (FRA's); none for track that lies true.
     pub class: Option<u8>,
 }
 
 impl Default for Setting {
     fn default() -> Self {
-        Self { speed: 80.0 / 3.6, full: false, class: Some(4) }
+        Self { speed: 80.0 / 3.6, load: Load::Empty, class: Some(4) }
     }
 }
 
 impl Setting {
     const fn design(&self) -> Design {
-        if self.full { Y25 } else { Y25_EMPTY }
+        match self.load {
+            Load::Empty => Y25_EMPTY,
+            Load::Full => Y25,
+            Load::Coach => COACH,
+            Load::Damped => COACH_DAMPED,
+        }
     }
 
     /// A key's step faster or slower.
@@ -162,9 +194,9 @@ impl Ride {
                 now.lightest = now.lightest.min((wheel.load / rest).max(0.0));
             }
         }
-        for b in self.stock.vehicles.iter().flat_map(|v| &v.boxes) {
+        for pressed in self.stock.vehicles.iter().flat_map(Vehicle::pressed) {
             let [least, most] = now.pressed;
-            now.pressed = [least.min(b.pressed().value()), most.max(b.pressed().value())];
+            now.pressed = [least.min(pressed), most.max(pressed)];
         }
         now.sway = self.stock.sets().next().and_then(|s| self.stock.shift(s)).map_or(0.0, f64::abs);
         self.past.push(now);

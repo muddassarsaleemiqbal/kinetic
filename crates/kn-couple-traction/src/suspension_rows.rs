@@ -4,12 +4,14 @@
 //! - [`Sprung`]: what stands between two points on two bodies: coils, leaves, a damper, its stops, a gas strut
 //!   (`sprung.rs`).
 //! - [`Boxed`]: a freight bogie's frame on an axle box (`boxed.rs`).
+//! - [`Slung`]: a coach's bogie on its boxes, and its body on its bogies (`slung.rs`).
 //! - [`Rolled`]: two bodies held together along a third one's axis: an anti-roll bar's wheels (`rolled.rs`).
 //! - [`TieRod`]: a rod with a ball at each end (`rolled.rs`).
 //! - [`Steering`]: a rack and its column, and what helps them (`steering.rs`).
 
 mod boxed;
 mod rolled;
+mod slung;
 mod sprung;
 mod steering;
 #[cfg(test)]
@@ -17,6 +19,7 @@ mod tests;
 
 pub use boxed::Boxed;
 pub use rolled::{Rolled, TieRod};
+pub use slung::{Rates, Slung};
 pub use sprung::{Parts, Shock, Sprung};
 pub use steering::{Felt, Steering, Supply};
 
