@@ -105,6 +105,14 @@ impl Yard {
         self.reading
     }
 
+    /// Each wagon: how fast its first axle turns, rad/s, and whether it still rolls and is being braked.
+    pub fn wagons(&self) -> impl Iterator<Item = (f64, bool, bool)> {
+        self.brakes.iter().enumerate().map(|(k, &at)| {
+            let rolls = self.wagons.reading(k).is_some_and(|w| w.stopped.is_none());
+            (self.wagons.axle(k).unwrap_or(0.0), rolls, self.time >= at)
+        })
+    }
+
     /// One 240 Hz step; the models' share of its time and its whole, s.
     pub fn step(&mut self) -> (f64, f64) {
         let start = Instant::now();

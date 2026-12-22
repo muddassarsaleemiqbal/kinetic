@@ -308,6 +308,13 @@ impl Siding {
         self.fault
     }
 
+    /// How fast wagon `k`'s first axle turns as it rolls, rad/s.
+    #[must_use]
+    pub fn axle(&self, k: usize) -> Option<f64> {
+        let set = self.wagons.get(k)?.sets.first()?;
+        self.world.velocity(set.axle().body).map(|(_, spin)| -spin.z)
+    }
+
     /// Wagon `k`'s barrel, to read.
     #[must_use]
     pub fn tank(&self, k: usize) -> Option<&Tank> {

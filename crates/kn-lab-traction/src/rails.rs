@@ -1,5 +1,5 @@
 //! The rails a scene runs on, drawn along the network's own centrelines: two rail heads and a ballast bed under them,
-//! laid once when the bench is built; and on bench 5 the level land about them, and the leaves on their heads.
+//! laid once when the bench is built, with the level land about them, and on bench 5 the leaves on their heads.
 
 use bevy::prelude::*;
 use kn_math::DVec3;
@@ -114,7 +114,6 @@ pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe
             level,
         ));
     }
-    let Rig::Railway(railway) = &lab.rig else { return };
     let land = wardrobe.paint(matt([112, 128, 84]));
     commands.spawn((
         Laid,
@@ -122,6 +121,7 @@ pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe
         MeshMaterial3d(land),
         Placed::at(DVec3::new(0.0, -RAIL.1 - 0.02, 0.0)),
     ));
+    let Rig::Railway(railway) = &lab.rig else { return };
     let Some([from, to]) = railway.leaves() else { return };
     // Their track is straight along `x` from the origin.
     let (film, half) = (wardrobe.paint(matt([58, 40, 26])), 0.5 * 1.435 + 0.5 * RAIL.0);

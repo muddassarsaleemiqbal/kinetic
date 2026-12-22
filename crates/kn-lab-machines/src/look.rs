@@ -365,7 +365,17 @@ fn scene_dials(scene: &MachineScene, out: &mut Vec<Dial>) {
                 out.push(Dial { rpm: r.rpm, tone: if r.closed { Tone::Good } else { Tone::Plain } });
             }
         }
-        MachineScene::Yard(_) => {}
+        // Its tank wagons, each with an axle for a flywheel: rolling, braked, stopped.
+        MachineScene::Yard(y) => {
+            for (rate, rolls, braked) in y.wagons().take(MOST) {
+                let tone = match (rolls, braked) {
+                    (true, false) => Tone::Good,
+                    (true, true) => Tone::Busy,
+                    (false, _) => Tone::Plain,
+                };
+                out.push(Dial { rpm: rate * 30.0 / core::f64::consts::PI, tone });
+            }
+        }
     }
 }
 
