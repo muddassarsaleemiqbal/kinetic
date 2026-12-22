@@ -153,6 +153,9 @@ pub(crate) fn paint(
 pub(crate) fn words(s: &Stands) -> String {
     let [water, ice, frost] = s.wet;
     let mut out = format!("{}: {:.1} °C", s.item.name(), s.surface.to_celsius());
+    if let Some(cab) = s.cab {
+        out.push_str(&format!(", {:.0} °C in its shut cab", cab.to_celsius()));
+    }
     for (mass, what) in [(water, "dew"), (ice, "ice"), (frost, "hoarfrost")] {
         if mass >= 1.0 {
             out.push_str(&format!(", {mass:.0} g/m² of {what}"));

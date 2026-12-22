@@ -25351,3 +25351,9 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
 - **Where a bench had dry clay's numbers in its hand calculation** it now reads the cell's.
 - **A belly dragged full adhesion with nothing on it.** Under wet clay's true strength §537's bogged bulldozer stuck fast: the plates under its hull held by the clay's adhesion over their whole area even where they carried nothing. They now hold over the share the soil has yielded under to carry them (Bowden and Tabor 1950), and the bulldozer drags itself on at 0.6 m/s.
 - **Left:** trench walls by their water and frost; the soil's lowest layers; and the cost, a whole patch ticked each second, for the speed phase.
+
+## 722. The sun and the night sky on a machine (plan 1.32, `weather-radiation.md` §3.3)
+
+- `kn_net_heat::Outside` is a surface out of doors on a heat network: sunlight in, `ε σ T⁴` out, longwave in, and the wind's `h A`. It is solved with the network, not lagged a step behind.
+- `kn_couple_weather::Soaked` gives each panel its sunlight by the way it faces (`Plane::hdkr`), its share of sky and ground, and the wind past the machine as it drives. Glass passes light to what is behind it. WTH-10's roof settles at 68.48 °C by day and −4.36 °C by night through it.
+- Its panels do not shade each other, and the light bounced inside a cab is not followed: an estimate good to the glass's own share.

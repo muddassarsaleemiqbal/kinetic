@@ -1,6 +1,9 @@
 //! The heat elements.
 
-use kn_units::{JoulesPerKelvin, JoulesPerKilogramKelvin, Kelvin, KilogramsPerSecond, Watts, WattsPerKelvin};
+use kn_units::{
+    JoulesPerKelvin, JoulesPerKilogramKelvin, Kelvin, KilogramsPerSecond, SquareMeters, Watts, WattsPerKelvin,
+    WattsPerSquareMeter,
+};
 
 use kn_net_core::stamp::{add, at, between, shunt};
 use kn_net_core::{Branch, Ctx, Element, Node};
@@ -149,6 +152,96 @@ impl Element<f64> for Convection {
     }
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
         self.flow = Watts::new(self.ua.value() * (at(v, 0) - self.air.value()));
+    }
+}
+
+/// The Stefan–Boltzmann constant, W/(m²·K⁴) (CODATA 2018).
+const STEFAN: f64 = 5.670_374_419e-8;
+
+/// What stands around a surface out of doors.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Sky {
+    /// The air's temperature.
+    pub air: Kelvin,
+    /// How freely it gives its heat to that air, `h A`.
+    pub ua: WattsPerKelvin,
+    /// The sunlight it takes in.
+    pub sunlight: Watts,
+    /// The longwave radiation down onto it from the sky and the ground it sees.
+    pub longwave: WattsPerSquareMeter,
+}
+
+/// A surface out of doors, painted steel or glass or bare ground: it takes in sunlight and the sky's longwave, glows by its own temperature,
+/// `ε σ A T⁴`, and gives its heat to the wind (Incropera & DeWitt §1.3; Oke, *Boundary Layer Climates*, 1987, ch. 1). In the sun it runs hot, and under a
+/// clear night colder than the air.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Outside {
+    terminals: [Node; 1],
+    area: SquareMeters,
+    emissivity: f64,
+    sky: Sky,
+    flow: Watts,
+}
+
+impl Outside {
+    /// `area` of surface of `emissivity` at `node`, under `sky`.
+    #[must_use]
+    pub fn new(node: Node, area: SquareMeters, emissivity: f64, sky: Sky) -> Self {
+        Self { terminals: [node], area, emissivity, sky, flow: Watts::ZERO }
+    }
+
+    /// Its area.
+    #[must_use]
+    pub const fn area(&self) -> SquareMeters {
+        self.area
+    }
+
+    /// Sets what stands around it.
+    pub fn set(&mut self, sky: Sky) {
+        self.sky = sky;
+    }
+
+    /// The heat it loses to the sky and the air, less what it takes in.
+    #[must_use]
+    pub fn flow(&self) -> Watts {
+        self.flow
+    }
+
+    /// What it loses at `t` kelvin, W, and how much more for each kelvin.
+    fn loses(&self, t: f64) -> (f64, f64) {
+        let (Sky { air, ua, sunlight, longwave }, glows) = (self.sky, self.emissivity * self.area.value());
+        let radiated = glows * (STEFAN * t * t * t * t - longwave.value());
+        (
+            radiated + ua.value() * (t - air.value()) - sunlight.value(),
+            ua.value() + 4.0 * glows * STEFAN * t * t * t.abs(),
+        )
+    }
+}
+
+impl Element<f64> for Outside {
+    fn terminals(&self) -> &[Node] {
+        &self.terminals
+    }
+
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Shunt(0)]
+    }
+
+    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        let (q, g) = self.loses(at(v, 0));
+        shunt(flows, jac, 1, 0, q, g);
+    }
+
+    fn nonlinear(&self) -> bool {
+        true
+    }
+
+    // Its commit is a function of its potential alone (exact latency).
+    fn steady(&self) -> bool {
+        true
+    }
+    fn commit(&mut self, _: &Ctx, v: &[f64]) {
+        self.flow = Watts::new(self.loses(at(v, 0)).0);
     }
 }
 

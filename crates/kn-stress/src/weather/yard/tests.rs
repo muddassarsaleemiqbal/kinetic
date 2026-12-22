@@ -22,6 +22,7 @@ fn after(out: &Surroundings) -> [f64; 4] {
         row: Row::default(),
         post: Post::new(),
         tops: [Battered::new((SKIN, TOP), SCREEN); 2],
+        cabs: [BLACK, WHITE].map(|paint| Cabin::new(paint, air)),
         air: (air, out.wind),
         fittings: Fittings::new(air),
     };

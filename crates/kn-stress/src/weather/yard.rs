@@ -9,6 +9,8 @@
 //! Behind them a power line's three 100 m spans hang from four wood poles ([`Yard::line`]), iced by freezing rain and brought down
 //! by it and the wind.
 //!
+//! The two in the open have their cabs shut, and bake in the sun ([`cabin`]).
+//!
 //! A shed is a weathered galvanised sheet roof over a concrete slab, 20 m by 15 m and 5 m to its eaves, its walls at the
 //! air's temperature outside. A roof under it sees no sun and no sky, but the sheet, whose heat it takes, and the slab's
 //! reflected in it. With the doors open the air inside is the air outside; shut, and taken to be tight, it stands where
@@ -26,11 +28,14 @@ use kn_weather_radiation::ground::{Base, Column, Layer, Skin, Surroundings};
 use kn_weather_radiation::sky::black_body;
 use kn_weather_surface::Road;
 
+use self::cabin::Cabin;
 use super::fittings::Fittings;
 use super::posts::Post;
 use super::scenario::whole;
 use crate::Hasher;
 use crate::save::part;
+
+mod cabin;
 
 /// The longest step the yard takes, s: the weather's own stretch of a skip, which a column stands (its time-skip test).
 pub(super) const STRETCH: f64 = 600.0;
@@ -134,6 +139,8 @@ pub struct Stands {
     pub item: Item,
     /// Its top face's temperature.
     pub surface: Kelvin,
+    /// The air's inside a shut cab, for a pickup in the open.
+    pub cab: Option<Kelvin>,
     /// The dew or melt, the ice and the hoarfrost on it, g/m².
     pub wet: [f64; 3],
 }
@@ -152,6 +159,8 @@ pub struct Yard {
     post: Post,
     /// The black pickup's and the white one's tops in the open, under the hail.
     tops: [Battered; 2],
+    /// The same two's cabs, shut.
+    cabs: [Cabin; 2],
     /// The air's temperature and wind at the line.
     air: (Kelvin, MetersPerSecond),
     fittings: Fittings,
@@ -207,14 +216,17 @@ impl Yard {
             row: Row::new(1, SPANS, 0),
             post: Post::new(),
             tops: [Battered::new((SKIN, TOP), SCREEN); 2],
+            cabs: [BLACK, WHITE].map(|paint| Cabin::new(paint, air)),
             air: (air, MetersPerSecond::new(0.0)),
             fittings: Fittings::new(air),
         };
         let mut before = SOAKED;
         while before > 0.0 {
             before -= STRETCH;
-            if let Some(out) = weather.around(Seconds::new(now.value() - before), at.0, at.1) {
+            let then = Seconds::new(now.value() - before);
+            if let Some(out) = weather.around(then, at.0, at.1) {
                 yard.pass(&out, Seconds::new(STRETCH));
+                yard.bake(weather, then, Seconds::new(STRETCH));
             }
         }
         yard
@@ -225,6 +237,7 @@ impl Yard {
         let Some(out) = weather.around(now, self.at.0, self.at.1) else { return };
         self.ways.step(weather, now, dt, self.at, &Road::default());
         self.pass(&out, dt);
+        self.bake(weather, now, dt);
         self.hail(weather, now, dt);
         self.fittings.stand(weather, now, dt, self.at);
         if let Some(sample) = weather.weather(self.at.0, self.at.1) {
@@ -234,6 +247,13 @@ impl Yard {
             let _ = self.row.stand(&mut self.line, &sample);
             self.post.stand(&sample, &weather.sky(now), dt);
             self.air = (sample.temperature, sample.wind.speed());
+        }
+    }
+
+    /// The sun and the sky of `now` on the two cabs over `dt`.
+    fn bake(&mut self, weather: &WeatherWorld, now: Seconds, dt: Seconds) {
+        if let Some(day) = cabin::day(weather, self.at, now) {
+            self.cabs.iter_mut().for_each(|cab| cab.stand(&day, dt));
         }
     }
 
@@ -322,6 +342,11 @@ impl Yard {
         Item::ALL.iter().zip(read).map(|(&item, (surface, wet))| Stands {
             item,
             surface,
+            cab: match item {
+                Item::BlackOut => self.cabs[0].air(),
+                Item::WhiteOut => self.cabs[1].air(),
+                _ => None,
+            },
             wet: wet.map(|m| m.value() * 1e3),
         })
     }
@@ -329,7 +354,9 @@ impl Yard {
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
         let spans: Vec<(Meters, bool)> = self.line.iter().map(|s| (s.glaze, s.down)).collect();
         let poles: Vec<Option<Fall>> = self.row.poles.iter().map(|p| p.down).collect();
-        let line = (spans, poles, self.air, self.tops, self.fittings.save()?, self.post.save()?);
+        let [black, white] = &self.cabs;
+        let cabs = [black.save()?, white.save()?];
+        let line = (spans, poles, self.air, self.tops, self.fittings.save()?, self.post.save()?, cabs);
         part::write(&(&self.roofs, &self.ways, &self.sheet, &self.slab, line), "the yard")
     }
 
@@ -338,12 +365,16 @@ impl Yard {
         (self.roofs, self.ways, self.sheet, self.slab, line) = part::read(bytes, "the yard")?;
         let post: Vec<u8>;
         let fittings: Vec<u8>;
+        let cabs: [Vec<u8>; 2];
         let (spans, poles): (Vec<(Meters, bool)>, Vec<Option<Fall>>);
-        (spans, poles, self.air, self.tops, fittings, post) = line;
+        (spans, poles, self.air, self.tops, fittings, post, cabs) = line;
         part::same("the yard's spans and poles", spans.len() + poles.len(), self.line.len() + self.row.poles.len())?;
         self.line.iter_mut().zip(spans).for_each(|(span, saved)| (span.glaze, span.down) = saved);
         self.row.poles.iter_mut().zip(poles).for_each(|(pole, saved)| pole.down = saved);
         self.post.load(&post)?;
+        for (cab, bytes) in self.cabs.iter_mut().zip(&cabs) {
+            cab.load(bytes)?;
+        }
         self.fittings.load(&fittings)
     }
 
@@ -359,6 +390,7 @@ impl Yard {
         self.post.readings().for_each(|r| h.f64(r.leaked.value()));
         for stands in self.readings() {
             h.f64(stands.surface.value());
+            stands.cab.iter().for_each(|t| h.f64(t.value()));
             stands.wet.iter().for_each(|&w| h.f64(w));
         }
     }

@@ -25,6 +25,7 @@
 //! - [`wiper`]: the wipers that sweep it, their motor's load, and blades frozen to the glass.
 //! - [`solar`]: the light a solar panel gets on its slope, past the snow on it, and how warm its cells run.
 //! - [`filter`]: rain and snow drawn into an engine's air filter, and what they do to its breathing.
+//! - [`soak`]: the sun and the night sky on a machine's own heat network, panel by panel.
 //! - [`decks`]: rain and black ice on truck beds and plates, as the film a load on them slides by.
 
 pub mod air;
@@ -45,6 +46,7 @@ pub mod roads;
 pub mod rusting;
 pub mod screen;
 pub mod sea;
+pub mod soak;
 pub mod solar;
 pub mod terrain;
 pub mod wiper;
@@ -70,6 +72,7 @@ pub use roads::{Roads, Stretch, Surface};
 pub use rusting::{open_air, road_spray, sea_salt, weathered};
 pub use screen::Screen;
 pub use sea::{WindSea, fetch};
+pub use soak::{Day, Panel, Soaked};
 pub use solar::Tilted;
 pub use terrain::{road_film, terrain_weather};
 pub use wiper::{Wash, Wiper};
