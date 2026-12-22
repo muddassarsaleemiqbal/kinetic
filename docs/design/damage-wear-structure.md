@@ -186,6 +186,7 @@ Compressive loads (`N < 0`) check buckling before material yield:
    Uses exact stepped-column Euler–Hoblit formula (two moments of inertia: barrel $I_b$ over length $L_b$ and rod $I_r$
    over extended length $L_r$, pinned–pinned $K = 1.0$, ISO 3320) updated whenever rod extension changes by $> 2\%$.
    Buckling a rod bends it permanently and jams the cylinder seal inside the gland!
+   **As built (`decisions.md` §622):** `Stepped` and `kn_couple_damage::RodColumn`, checked anew every 0.5 %.
 
 **As built (plan 1.26, `decisions.md` §516).** `Lattice` builds a jib of tubes as a `Frame` and its members as `Struts`.
 A strut past its resistance kinks at its middle, bows and carries `M_p / w`; its shortening `2 w² / L` is one more load

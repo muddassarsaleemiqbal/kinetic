@@ -23094,3 +23094,47 @@ Tested: the two angles to 0.1°, the run at `g (sin θ − cos θ tan δ)` to 1 
 tick accounted for, and half a load that stops on a bed let down and goes again.
 
 Left: T6's trucks are being rebuilt on engines, and take it then. The load does not shear within itself or heap against the front wall.
+
+## 622. A hydraulic rod buckles at its reach (`kn-structure` `buckling/stepped.rs`, `kn-couple-damage` `rod.rs`; `damage-wear-structure.md` §3.2) (2026-12-22)
+
+- **The column is exact, its resistance the Eurocode's.** Barrel and rod are two sines meeting at the gland; the least load that lets
+  them is searched up from the thinner section's Euler load in tenths, so no root is passed, then halved. Curve c on the rod's own
+  squash load gives what it stands, since a real rod is never quite straight. It is worked out again every half per cent of reach, not
+  the design's two: two were 4 % of its load.
+- **Buckled, the oil lets go.** The bent rod jams in its gland (`Cylinder::seize`), so the oil pushes the barrel alone and no room in the
+  cylinder changes. The slider then carries the fold's plastic hinge, `M_p / √(w₀² + s L / 2)`, starting from the load it buckled at, so
+  a load that eases as it folds is held by a bent rod and one that stays comes down.
+
+Tested: two tonnes lifted on a 28 mm rod fold it 1.002 m out against 0.997 by hand, and fall 0.3 m at the speed the hinge's work leaves,
+to 3 %.
+
+## 623. A window breaks when its frame is wrenched, and a rail struck off square bends (`kn-impact` `glazing/racking.rs`, `crush/hinge.rs`, `kn-couple-impact` `racked.rs`, `zone.rs`; `damage-wear-impacts.md` §3.1, §5) (2026-12-22)
+
+- **A pane turns in its rebate first**, ASCE 7's drift limit after Bouwkamp and Meehan, then takes the frame's shear. That shear is an
+  upper bound (the frame meets it at two corners, not all round), which moves the break by a millimetre in fifteen.
+- **A frame is four corners on four bodies**, not a part: a cab's posts and header rack it however they came to lean.
+- **A bonded windscreen's bead is left out**: it passes on a tenth of what the glass bears before the flange itself meets it.
+- **Which way a tube goes is found by the push**: folding needs `P / cos θ`, bending `M / (l sin θ)`, and the lesser goes. It gives the
+  design's 15° to 25° without a table, and changes as the tube folds shorter. Once it bends it does not fold again.
+- **Bent, a box bears what Kecman's fold lines take.** His web angle is printed with a sign that would have that line give work back, so
+  it is taken the way that takes work. Wall friction and the push's own share of the bending section are left out.
+
+Tested: panes break within a step and a half of the lean by hand; a sled at 10° folds its crash box as square on, to 1 %, and at 20° bends
+it with its whole energy in the hinge, to 2 %.
+
+Left: two crush zones struck together still meet square.
+
+## 624. Brake discs crack and judder, and the parts of a lot last their own time (`kn-wear` `disc.rs`, `lot.rs`, `kn-couple-damage` `judder.rs`; `damage-wear-wear-faults.md` §2.2, §2.4) (2026-12-22)
+
+- **A splash cracks a disc by its stress, not at a set 500 °C**: Manson's share of a plate's shock at water's boiling film. A new 22 mm
+  disc of grey iron stands it to 500 °C all the same; a worn one stands a little more, and holds less heat.
+- **The strain past its strength is its thickness variation**, once round, one puddle being on one side. That share is an estimate.
+- **Judder is not a number of ours**: the thick place pushes the caliper's piston and the fluid and line say what pressure that makes, so
+  the pedal and the torque pulse together at the wheel's speed.
+- **A part's life in its lot comes from the lot's seed and the part's number alone**, so nothing depends on when it is asked. No seed, all
+  last as rated, which is what benches and checks run. Bearings follow Weibull at 1.5 from the life 90 % outlast, welds a log spread of
+  0.2 with their curve two of them under the mean; what insulation, hoses and contacts spread by is an estimate, 0.15.
+
+Tested: the pulse against the oil's squeeze by hand to 2 %; shares of 20,000 parts to 1 %; an axle's twin bearings going at different turns.
+
+Left: career turns lots on; scenes that age parts already draw their own.

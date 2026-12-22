@@ -23,7 +23,7 @@ mod plastic;
 mod profile;
 mod warping;
 
-pub use buckling::{Column, Curve};
+pub use buckling::{Column, Curve, Stepped};
 pub use check::{SIXTY_HERTZ, Schedule, Watch};
 pub use fastening::{
     Across, Along, Bearing, Bolt, Bolted, Bond, Clamp, Fillet, Lug, LugStrength, Outline, Rivet, Seam, SpotWeld, Throat,

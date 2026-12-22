@@ -1,6 +1,7 @@
 //! Wear of built parts from the work they do (plan 1.28; `damage-wear-wear-faults.md` §2).
 //!
 //! - [`brake`]: brake pads by Archard's law, faster and slipperier past their fade onset.
+//! - [`disc`]: brake discs worn thin, and cracked and warped by water on them while they are hot.
 //! - [`bearing`]: rolling bearings by ISO 281's modified rating life, consumed revolution by revolution.
 //! - [`bush`]: plain pins and bushes by Archard's pressure-times-sliding law, their clearance growing.
 //! - [`edge`]: cutting edges and teeth by Rabinowicz's abrasion, their tips rounding.
@@ -11,6 +12,7 @@
 //! - [`seal`]: a cylinder's seals wearing through their squeeze until oil passes them.
 //! - [`contact`]: switching contacts eroding by Holm's arc law and welding on inrush.
 //! - [`clutch`]: dry clutches wearing from slip energy, their bite point moving.
+//! - [`lot`]: how the parts of a lot spread about their rated lives, each by its own number.
 //! - [`oil`]: sump oil oxidising, shearing thin and carrying soot.
 
 mod ageing;
@@ -20,10 +22,12 @@ pub mod brake_fluid;
 pub mod bush;
 pub mod clutch;
 pub mod contact;
+pub mod disc;
 pub mod edge;
 pub mod filter;
 pub mod hose;
 pub mod insulation;
+pub mod lot;
 pub mod oil;
 pub mod seal;
 
@@ -33,10 +37,12 @@ pub use brake_fluid::{BrakeFluid, Grade};
 pub use bush::Bush;
 pub use clutch::{Clutch, Cover};
 pub use contact::{Contact, Load};
+pub use disc::Disc;
 pub use edge::Edge;
 pub use filter::{Filter, Pass};
 pub use hose::{Elastomer, Hose};
 pub use insulation::Insulation;
+pub use lot::Lot;
 pub use oil::Oil;
 pub use seal::Seal;
 

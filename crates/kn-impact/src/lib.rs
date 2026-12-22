@@ -9,9 +9,9 @@
 //! - [`cage`]: a panel's coarse deform cage that its dents, tears and holes are laid onto, which the render mesh
 //!   hangs on and the collider follows.
 //! - [`glazing`]: toughened glass that dices whole and laminated glass that cracks and holds until its interlayer
-//!   tears (UN ECE R43).
+//!   tears (UN ECE R43), and either broken by its frame wrenched out of square.
 //!
-//! It depends only on `kn-units` and `kn-math`.
+//! It depends only on `kn-units`, `kn-math` and `libm`.
 
 pub mod bay;
 pub mod cage;
@@ -22,4 +22,4 @@ pub mod glazing;
 pub use cage::{Binding, Cage};
 pub use crush::{RateLaw, Tube};
 pub use dent::{Character, Dent, Panel, Punch};
-pub use glazing::{Glazing, Kind, Pane};
+pub use glazing::{Glazing, Kind, Pane, Rebate};

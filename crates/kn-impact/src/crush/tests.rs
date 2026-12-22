@@ -25,3 +25,22 @@ fn imp_01_a_square_tube_folds_at_its_mean_force() {
     let solid = tube.work(flow, Meters::new(1.0), length).value();
     assert!(near(solid, tube.mean_force(flow).value() * 0.73 * 0.4, 1e-12), "stroke");
 }
+
+/// Kecman's most moment for 50 × 50 mm tubes of 451 MPa steel, 1 and 2 mm thick, as the open paper that prints his
+/// formulas has them (its table 3): 1,412 N·m with the flange buckled first and 3,112 N·m fully plastic, within 0.5 %. Bent
+/// on, his 38.4 × 38.4 × 1.6 mm tube bears half its most after twenty degrees, and less the farther.
+#[test]
+fn a_box_tube_bends_at_kecmans_moment_and_bears_less_as_it_folds() {
+    let (steel, flow) = (Pascals::new(200e9), Pascals::new(451e6));
+    let tube = |side: f64, wall: f64| Tube::Box { a: Meters::new(side), b: Meters::new(side), wall: Meters::new(wall) };
+    for (wall, most) in [(0.001, 1412.0), (0.002, 3112.0)] {
+        let m = tube(0.05, wall).most_moment(flow, steel).value();
+        assert!((m / most - 1.0).abs() < 5e-3, "{m} N·m against {most}");
+    }
+    let his = tube(0.0384, 0.0016);
+    let most = his.most_moment(flow, steel).value();
+    let at = |deg: f64| his.folded_moment(flow, steel, kn_units::Radians::new(deg.to_radians())).value() / most;
+    let falls = [0.0, 10.0, 20.0, 30.0].map(at);
+    assert!(falls.is_sorted_by(|a, b| a >= b), "{falls:?}");
+    assert!((falls[0] - 1.0).abs() < 1e-12 && (0.4..0.55).contains(&falls[2]), "{falls:?}");
+}

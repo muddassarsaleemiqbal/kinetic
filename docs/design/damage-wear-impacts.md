@@ -132,6 +132,9 @@ $\sigma_0 = \sqrt{f_y f_u / (1 + n_h)}$; Jones, *Structural Impact*, 2nd ed., ch
   global **plastic hinge** in `kn-structure` (§3.1 of [`damage-wear-structure.md`](damage-wear-structure.md)), bending
   the rail sideways instead of accordion-folding!
 
+> **As built (`decisions.md` §623).** `Zone::along` gives a zone its tubes' line: it folds or bends by whichever takes the lesser push,
+> and bends by Kecman's collapse (`Tube::most_moment`, `Tube::folded_moment`).
+
 ---
 
 ## 4. Body panels and plates: denting, creasing, tearing and co-deformation
@@ -233,6 +236,9 @@ Every window drawn on a body surface (`docs/catalogue/body.md`) simulates its ex
 | **Toughened / tempered glass** (side, rear, cab doors; 3.15–6 mm) | Tensile surface stress $\sigma_1 > \sigma_{\text{temp}}$ (`120–150 MPa`, including `80–100 MPa` thermal pre-compression) from frame racking ($\Delta\gamma_{\text{frame}}$) or point impact energy $E_{\text{imp}} > E_{\text{dice}}$ (`~2–6 J` sharp stone, `~15–30 J` blunt) | **Instant total dicing shatter** (Griffith supercritical release of stored temper energy): glass pane removes its collider & mesh and emits cubic glass-dice visual particles + shatter audio | Window opening becomes physically open: `kn-aero` cab wind rush & noise jump; rain/water enters cab; `kn-flood` compartment opening area becomes full frame aperture! |
 | **Laminated glass** (windscreens, 4.5–6.8 mm, 0.76 mm PVB interlayer; UN ECE R43) | Outer/inner soda-lime ply fractures at $\sigma_1 > 55\text{ MPa}$ (`~3–8 J` stone chip or frame twist); PVB interlayer tears only past $E_{\text{PVB}} \approx 180\text{–}350\text{ J}$ per 10 cm breach | **Staged cracking & retention:** (1) stone chip bullseye/star; (2) radial & concentric spiderweb cracks anchored at exact impact UV `(u, v)` + crack density from energy; (3) inward sagging / bulging; (4) tear-through hole only past $E_{\text{PVB}}$ | Visibility occluded through cracked regions (driver/camera view); wiper blade wears $5\times$ faster over cracked glass; remains airtight/watertight until PVB tears or urethane `M-BOND` peels! |
 | **Polycarbonate / stretched acrylic** (aircraft canopies, forestry/heavy cabs; 3–8 mm) | Impact energy $10\times$ glass (polycarbonate); flexural cracking in acrylic | Scratches, crazing haze, ductile bending (PC) or brittle crack line (acrylic) without dicing | Optical haze reduces clarity; structural cabin pressure/water seal holds until crack opens |
+
+> **As built (`decisions.md` §623).** `kn_couple_impact::Racked` reads a frame's lean and winding from the bodies its corners are on and
+> breaks its pane by them (`Glazing::rack`).
 
 *Heated glazing:* A crack crossing a printed heating element severs traces proportionally to crack length, raising the
 element's resistance (or opening the circuit) in `kn-net-dc` — visible in cold weather as an un-defrosted band on the

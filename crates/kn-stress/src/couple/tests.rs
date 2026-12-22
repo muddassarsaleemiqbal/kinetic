@@ -15,6 +15,7 @@ mod lift;
 mod motor;
 mod pump;
 mod relief;
+mod rod;
 mod seal;
 
 /// A strut's bore, rod and stroke, m.

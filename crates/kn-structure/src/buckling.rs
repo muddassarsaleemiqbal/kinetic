@@ -5,12 +5,16 @@
 //! kinked middle is a plastic hinge, and `P δ = M_p` falls as it bows (the collapse mechanism of Horne, *Plastic
 //! Theory of Structures*, 1971, ch. 7).
 
+mod stepped;
+
 use core::f64::consts::PI;
 
 use kn_math::det;
 use kn_units::{Meters, NewtonMeters, Newtons, Pascals};
 
 use crate::profile::Properties;
+
+pub use stepped::Stepped;
 
 /// EN 1993-1-1 table 6.1's imperfection factors for the buckling curves a0, a, b, c and d.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -39,6 +43,16 @@ impl Curve {
             Self::D => 0.76,
         }
     }
+}
+
+/// EN 1993-1-1 §6.3.1.2's `χ` for a column of squash load `squash` and critical load `critical`.
+fn reduction(squash: f64, critical: f64, curve: Curve) -> f64 {
+    if critical <= 0.0 {
+        return 0.0;
+    }
+    let bar = det::sqrt(squash / critical);
+    let phi = 0.5 * (1.0 + curve.alpha() * (bar - 0.2) + bar * bar);
+    det::min(1.0 / (phi + det::sqrt(det::max(phi * phi - bar * bar, 0.0))), 1.0)
 }
 
 /// A pin-ended (or `K`-factored) column of one profile and steel.
@@ -106,14 +120,7 @@ impl Column {
     /// √(φ² − λ̄²))`, at most 1, with `λ̄ = √(A f_y / N_cr)`.
     #[must_use]
     pub fn reduction(&self, curve: Curve) -> f64 {
-        let squash = self.section.area.value() * self.yield_strength.value();
-        let critical = self.euler().value();
-        if critical <= 0.0 {
-            return 0.0;
-        }
-        let bar = det::sqrt(squash / critical);
-        let phi = 0.5 * (1.0 + curve.alpha() * (bar - 0.2) + bar * bar);
-        det::min(1.0 / (phi + det::sqrt(det::max(phi * phi - bar * bar, 0.0))), 1.0)
+        reduction(self.section.area.value() * self.yield_strength.value(), self.euler().value(), curve)
     }
 
     /// EN 1993-1-1's buckling resistance `χ A f_y` (material factor 1).

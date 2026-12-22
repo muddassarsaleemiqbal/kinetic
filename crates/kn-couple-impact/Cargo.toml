@@ -16,6 +16,7 @@ kn-net-dc.workspace = true
 kn-net-fluid.workspace = true
 kn-physics.workspace = true
 kn-units.workspace = true
+libm.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

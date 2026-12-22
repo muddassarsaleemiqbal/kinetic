@@ -11,13 +11,19 @@
 //! The folded depth is that travel under the cap, so the cap times the depth is the crush work at any step: a body's place
 //! goes by its speed at each step's end, which left a car stopped from 10 km/h half a step's travel, 4 of 36 mm, short at
 //! 240 Hz (IMP-08). The row reads the tip where the body has it, and once it leaves the barrier it is as short as it is
-//! folded. The barrier is a plane, so the zone strikes it
-//! square; an oblique strike, and a crush between two bodies, wait for the contact's own crush cap.
+//! folded.
+//!
+//! **Struck at an angle** (§3.1, [`Zone::along`]). A zone given its tubes' line meets a barrier `θ` off square with its tip
+//! sliding along it, so by the work it does the barrier's push `N` folds the tubes at `N = P / cos θ`, `δ / cos θ` of tube
+//! for `δ` of the barrier's normal; and it bends them at each stage's root, `l` behind the tip, by `N l sin θ`. Whichever
+//! comes at the lesser push goes first. A tube that bends does not fold again: it turns about its hinge by `φ` with the
+//! moment its fold lines still bear ([`Tube::folded_moment`]), `N = M(φ) / (l sin (θ + φ))`, until it lies along the
+//! barrier. What the wall rubs off, and what the push takes of the bending section, are left out.
 
 use kn_impact::{RateLaw, Tube};
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_units::{Meters, MetersPerSecond, Pascals};
+use kn_units::{Meters, MetersPerSecond, Pascals, Radians};
 
 /// A rigid barrier: a plane through `point`, its `normal` pointing out of it, towards what strikes it.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -47,6 +53,29 @@ impl Stage {
     }
 }
 
+/// A zone's tubes bent over at a stage's root.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Bend {
+    /// The stage it bends at the root of, and the length ahead of it, m.
+    stage: usize,
+    arm: f64,
+    /// Its angle off the barrier's normal as it began, and how far it has turned since, rad.
+    from: f64,
+    turn: f64,
+}
+
+impl Bend {
+    /// How far its tip has gone back along the barrier's normal, m.
+    fn given(&self) -> f64 {
+        self.arm * (libm::cos(self.from) - libm::cos(self.from + self.turn))
+    }
+
+    /// How much farther it can, m: until it lies along the barrier.
+    fn left(&self) -> f64 {
+        (self.arm * libm::cos(self.from + self.turn)).max(0.0)
+    }
+}
+
 /// A crush zone on a body.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Zone {
@@ -58,6 +87,13 @@ pub struct Zone {
     pub stages: Vec<Stage>,
     /// The tubes' rate law.
     pub rate: RateLaw,
+    /// The line they run forward along, in the body's own frame, unit, and their metal's Young's modulus; `None` for a zone
+    /// that strikes square whatever its angle.
+    line: Option<(DVec3, Pascals)>,
+    /// How they have bent.
+    bend: Option<Bend>,
+    /// The cosine of the angle they stand at off the barrier's normal.
+    square: f64,
     /// The depth folded so far, m.
     pub crushed: f64,
     /// How far its tip has been pressed past where it began, as its body's place has it, m.
@@ -87,6 +123,9 @@ impl Zone {
             tip,
             stages,
             rate,
+            line: None,
+            bend: None,
+            square: 1.0,
             crushed: 0.0,
             pressed: 0.0,
             crush_work: 0.0,
@@ -97,6 +136,64 @@ impl Zone {
             cap: 0.0,
             share: 1.0,
         }
+    }
+
+    /// The zone with its tubes running forward along `line`, in the body's frame, so that it meets a barrier at its angle; of
+    /// a metal of Young's modulus `modulus`.
+    #[must_use]
+    pub fn along(self, line: DVec3, modulus: Pascals) -> Self {
+        Self { line: Some((line.normalize_or_zero(), modulus)), ..self }
+    }
+
+    /// How far its tubes have bent over, or `None` while they stand.
+    #[must_use]
+    pub fn bent(&self) -> Option<Radians> {
+        self.bend.map(|b| Radians::new(b.turn))
+    }
+
+    /// Sets the angle it meets `normal` at, and bends it where that takes less than folding it at closing speed `speed`.
+    fn lean(&mut self, world: &World, normal: DVec3, speed: f64) {
+        let (Some((line, modulus)), Some(pose)) = (self.line, world.pose(self.body)) else { return };
+        if self.bend.is_some() {
+            return;
+        }
+        self.square = (-(pose.rotation * line).dot(normal)).clamp(1e-3, 1.0);
+        let from = libm::acos(self.square);
+        let (mut push, sine) = (self.force(speed) / self.square, libm::sin(from));
+        if sine <= 0.0 || push <= 0.0 {
+            return;
+        }
+        let mut arm = -self.crushed;
+        for (stage, s) in self.stages.iter().enumerate() {
+            arm += s.length.value();
+            let bends = s.tube.most_moment(s.flow, modulus).value() * self.hastened(s, speed) / (arm.max(1e-6) * sine);
+            if bends < push {
+                push = bends;
+                self.bend = Some(Bend { stage, arm, from, turn: 0.0 });
+            }
+        }
+    }
+
+    /// How much more `stage` bears for being folded at `speed`.
+    fn hastened(&self, stage: &Stage, speed: f64) -> f64 {
+        let s = MetersPerSecond::new(speed.max(0.0));
+        stage.tube.dynamic_force(stage.flow, s, self.rate).value() / stage.tube.mean_force(stage.flow).value()
+    }
+
+    /// The barrier's push that gives it way at closing speed `speed`, and how far it can yet go back along its normal, m.
+    fn gives(&self, speed: f64) -> (f64, f64) {
+        let bent = self.bend.and_then(|b| Some((b, self.stages.get(b.stage)?, self.line?.1)));
+        let Some((bend, stage, modulus)) = bent else {
+            return (self.force(speed) / self.square, (self.stroke() - self.crushed).max(0.0) * self.square);
+        };
+        let moment = stage.tube.folded_moment(stage.flow, modulus, Radians::new(bend.turn)).value();
+        let arm = bend.arm * libm::sin(bend.from + bend.turn);
+        (if bend.left() > 0.0 { moment * self.hastened(stage, speed) / arm } else { 0.0 }, bend.left())
+    }
+
+    /// How far it has gone back along the barrier's normal by what it has folded and bent, m.
+    fn given(&self) -> f64 {
+        self.crushed * self.square + self.bend.map_or(0.0, |b| b.given())
     }
 
     /// The stroke all its stages fold, m.
@@ -137,19 +234,21 @@ impl Zone {
     pub fn prepare(&mut self, world: &mut World, barrier: &Barrier) -> Result<(), JointError> {
         let (tip, velocity) = self.tip_motion(world).ok_or(JointError::NoSuchBody)?;
         let height = (tip - barrier.point).dot(barrier.normal);
-        if height > -self.pressed && self.last_force(world) == 0.0 {
-            self.pressed = self.crushed;
-        }
-        self.pressed = self.pressed.max(-height);
-        self.crushed = self.crushed.max(self.pressed);
-        let left = (self.stroke() - self.crushed).max(0.0);
         let closing = -velocity.dot(barrier.normal);
         self.before = closing;
-        (self.left, self.cap) = (left, self.force(closing));
+        self.lean(world, barrier.normal, closing);
+        if height > -self.pressed && self.last_force(world) == 0.0 {
+            self.pressed = self.given();
+        }
+        self.pressed = self.pressed.max(-height);
+        if self.bend.is_none() {
+            self.crushed = self.crushed.max(self.pressed / self.square);
+        }
+        (self.cap, self.left) = self.gives(closing);
         // In the step it arrives in, the tubes push only from when it touches.
         let (gap, run) = (height + self.pressed, closing * world.settings().step.value());
         self.share = if gap > 0.0 && gap < run { 1.0 - gap / run } else { 1.0 };
-        let kind = ExternalKind::Crush { gap, cap: self.cap * self.share, stroke: left };
+        let kind = ExternalKind::Crush { gap, cap: self.cap * self.share, stroke: self.left };
         match self.row {
             Some(row) => {
                 let side = RowSide::Body { body: self.body, force: barrier.normal, point: tip, moment: DVec3::ZERO };
@@ -177,7 +276,13 @@ impl Zone {
         let folded = ((self.cap * self.share).min(force) * travel.clamp(0.0, self.left)).min(work.max(0.0));
         self.crush_work += folded;
         if self.cap > 0.0 {
-            self.crushed = (self.crushed + folded / self.cap).min(self.stroke());
+            let back = folded / self.cap;
+            if let Some(b) = &mut self.bend {
+                let cos = (libm::cos(b.from + b.turn) - back / b.arm).max(0.0);
+                b.turn = libm::acos(cos) - b.from;
+            } else {
+                self.crushed = (self.crushed + back / self.square).min(self.stroke());
+            }
         }
         self.stop_work += work - folded;
     }

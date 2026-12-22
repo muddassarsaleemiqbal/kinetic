@@ -2,7 +2,7 @@
 
 use kn_impact::{RateLaw, Tube};
 use kn_math::DVec3;
-use kn_physics::{BodyDesc, MassProperties, Material, Pose, Settings, Shape, World};
+use kn_physics::{BodyDesc, JointDesc, JointKind, MassProperties, Material, Pose, Settings, Shape, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, Seconds};
 
 use super::{Barrier, Stage, Zone};
@@ -144,4 +144,58 @@ fn imp_08_a_low_speed_crush_is_in_campbells_band_at_any_rate() {
     };
     let (coarse, fine) = (run(240.0), run(2_400.0));
     assert!((coarse / fine - 1.0).abs() < 0.05, "{coarse} m against {fine}");
+}
+
+/// A 1,000 kg sled on a rail, one 80 × 80 × 2 mm crash box 0.4 m long ahead of it, run at `speed` into a barrier `degrees`
+/// off square, its metal minding no speed: how far the tube folds and bends, rad, and how far the sled still runs, m.
+fn glancing(degrees: f64, speed: f64) -> (f64, Option<f64>, f64) {
+    let step = Seconds::new(1.0 / 960.0);
+    let mut world = World::new(Settings { gravity: DVec3::ZERO, step, ..Settings::default() });
+    let shape = Shape::cuboid(DVec3::new(1.0, 1.0, 1.0));
+    let ground = BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Y * 5.0));
+    let ground = world.add_body(&ground).expect("the ground");
+    let material = Material { density: KilogramsPerCubicMeter::new(1000.0), ..Material::STEEL };
+    let mut desc = BodyDesc::dynamic(shape, material, Pose::at(DVec3::ZERO));
+    desc.velocity = DVec3::X * speed;
+    let sled = world.add_body(&desc).expect("the sled");
+    let rail = JointDesc::new(JointKind::Slider { limits: None }, DVec3::Y * -5.0, DVec3::ZERO, DVec3::X);
+    world.add_joint(ground, sled, &rail).expect("its rail");
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let barrier = Barrier { point: DVec3::X * 1.0, normal: DVec3::new(-cos, sin, 0.0) };
+    let none = RateLaw { d: 0.0, q: 0.0 };
+    let mut zone = Zone::new(sled, DVec3::X * 0.9, vec![stage((80.0, 2.0), 0.4, 297.5)], none)
+        .along(DVec3::X, Pascals::new(210e9));
+    for _ in 0..960 {
+        zone.prepare(&mut world, &barrier).expect("the zone's row");
+        world.step();
+        zone.account(&world, &barrier);
+    }
+    let run = world.pose(sled).expect("the sled").position.x - 0.1;
+    assert!(zone.stop_work.abs() < 1e-3 * zone.crush_work, "it stopped dead: {} J", zone.stop_work);
+    let kept = 0.5 * 1000.0 * world.velocity(sled).expect("the sled").0.length_squared();
+    assert!(((zone.crush_work + kept) / (500.0 * speed * speed) - 1.0).abs() < 0.01, "{} J", zone.crush_work);
+    (zone.crushed, zone.bent().map(kn_units::Radians::value), run)
+}
+
+/// A crash box 0.4 m long folds along itself up to 14.3° off square, where its bending moment over the arm, 5.43 kN·m,
+/// comes to the push that folds it, 53.2 kN: `tan θ = M / (P l)`. At 10° and 5 m/s it takes the sled's 12.5 kJ in the
+/// 235 mm it would square on, to 1 %; at 20° it bends, and the work its fold lines take, `∫ M dφ`, is the sled's, to 2 %.
+#[test]
+fn a_crash_box_struck_well_off_square_bends_instead_of_folding() {
+    let tube = Tube::Box { a: Meters::new(0.08), b: Meters::new(0.08), wall: Meters::new(0.002) };
+    let (flow, steel) = (Pascals::new(297.5e6), Pascals::new(210e9));
+    let folds = tube.mean_force(flow).value();
+    let turns = (tube.most_moment(flow, steel).value() / (folds * 0.4)).atan().to_degrees();
+    assert!((turns - 14.3).abs() < 0.1, "{turns} degrees");
+
+    let (folded, bent, run) = glancing(10.0, 5.0);
+    assert!(bent.is_none() && (folded / (12_500.0 / folds) - 1.0).abs() < 0.01, "{folded} m, {bent:?}");
+    assert!((run / folded - 1.0).abs() < 0.01, "{run} m");
+
+    let (folded, bent, _) = glancing(20.0, 1.5);
+    let turn = bent.expect("bent");
+    let n = 2000_u32;
+    let at = |k: u32| kn_units::Radians::new(turn * (f64::from(k) + 0.5) / f64::from(n));
+    let took: f64 = (0..n).map(|k| tube.folded_moment(flow, steel, at(k)).value() * turn / f64::from(n)).sum();
+    assert!(folded == 0.0 && (took / 1_125.0 - 1.0).abs() < 0.02, "{folded} m, {turn} rad, {took} J");
 }

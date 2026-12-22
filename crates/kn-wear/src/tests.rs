@@ -161,4 +161,5 @@ fn wr_09_gravel_wears_a_tooth_six_times_faster_than_loam() {
 }
 
 mod fluids;
+mod lots;
 mod parts;

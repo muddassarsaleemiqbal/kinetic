@@ -80,6 +80,8 @@ inspection, service-insert, and save ledger via read/write trait adapters:
      thickness variation DTV $\Delta t_{\text{DTV}}$ causing real brake-pedal pulsation and steering judder!).
    - Parking outdoors in rain forms a thin rust film (`0–15 µm`, visual orange tint on iron rotors) that scrapes off
      with higher initial friction noise over the first 2–3 stops.
+   > **As built (`decisions.md` §624).** `kn_wear::Disc` cracks by its thermal stress when splashed and
+   > `kn_couple_damage::DiscBrake` pulses its caliper; per-part life is `kn_wear::Lot`.
 4. **Brake fluid hygroscopic ageing & boiling / vapour lock (`PLAN.md` §17.6a, `wheels-brakes.md`):**
    Glycol brake fluid (DOT 3 / DOT 4 / DOT 5.1) absorbs ambient atmospheric moisture through rubber hoses over months
    ($w_{\text{H}_2\text{O}}(t)$ approaching `3.5–4.0%` over 2–3 years per FMVSS 116), lowering its boiling point linearly

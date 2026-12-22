@@ -5,6 +5,10 @@
 //! design gives 2–6 J sharp and 15–30 J blunt to dice a toughened pane, 3–8 J to crack a laminated ply and 180–350 J
 //! for the interlayer to tear through.
 
+mod racking;
+
+pub use racking::Rebate;
+
 /// The breach an interlayer tears for each tearing energy, m²: the design's 10 cm.
 const BREACH: f64 = 0.01;
 

@@ -58,3 +58,13 @@ fn mean_stress_corrections_count_the_hand_ranges() {
     let welded = Detail::welded(mpa(80.0));
     assert!(close(welded.damage(mpa(120.0), mpa(-300.0)), 1.0 / 592_592.593, 1e-9));
 }
+
+/// A detail twice as lasting takes twice the cycles at any range over its knee.
+#[test]
+fn a_detail_of_a_good_lot_lasts_its_share_longer() {
+    let curve = Curve::steel(Pascals::new(71e6));
+    let good = curve.lasting(2.0);
+    let range = Pascals::new(120e6);
+    let ratio = good.cycles(range).unwrap() / curve.cycles(range).unwrap();
+    assert!((ratio - 2.0).abs() < 1e-9, "{ratio}");
+}

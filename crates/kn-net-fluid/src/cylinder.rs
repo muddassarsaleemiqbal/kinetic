@@ -35,6 +35,8 @@ pub struct Cylinder {
     primed: bool,
     previous: [f64; 2],
     force: Newtons,
+    /// Whether its rod is jammed in its gland ([`Cylinder::seize`]).
+    seized: bool,
 }
 
 impl Cylinder {
@@ -58,7 +60,28 @@ impl Cylinder {
             primed: false,
             previous: [0.0; 2],
             force: Newtons::ZERO,
+            seized: false,
         }
+    }
+
+    /// Jams its piston where it stands, its rod bent and wedged in the gland: its oil pushes the barrel alone, and
+    /// neither chamber's room changes again.
+    pub fn seize(&mut self) {
+        self.seized = true;
+        self.rate = 0.0;
+        self.travel = self.start;
+        self.force = Newtons::ZERO;
+    }
+
+    /// Whether it is jammed.
+    #[must_use]
+    pub const fn is_seized(&self) -> bool {
+        self.seized
+    }
+
+    /// The push of pressures `v` on its rod, N.
+    fn push(&self, v: &[f64]) -> f64 {
+        if self.seized { 0.0 } else { at(v, 0) * self.cap_area - at(v, 1) * self.rod_area }
     }
 
     /// The chambers' volumes at travel `x`: linear in it, past the stroke's ends too (the rod is held at its ends by
@@ -146,7 +169,7 @@ impl Element<f64> for Cylinder {
         self.previous = [at(v, 0), at(v, 1)];
         self.oil = self.held_by_each(self.previous, volumes);
         self.start = self.travel;
-        self.force = Newtons::new(at(v, 0) * self.cap_area - at(v, 1) * self.rod_area);
+        self.force = Newtons::new(self.push(v));
     }
 
     fn commit_linear(&mut self, ctx: &Ctx, from: &[f64], v: &[f64]) {
@@ -160,7 +183,7 @@ impl Element<f64> for Cylinder {
         self.oil = [linear(0, va), linear(1, vb)];
         self.previous = [at(v, 0), at(v, 1)];
         self.start = self.travel;
-        self.force = Newtons::new(at(v, 0) * self.cap_area - at(v, 1) * self.rod_area);
+        self.force = Newtons::new(self.push(v));
     }
 
     fn port(&self) -> Option<PortKind> {
@@ -168,6 +191,9 @@ impl Element<f64> for Cylinder {
     }
 
     fn set_motion(&mut self, rate: f64, position: f64) {
+        if self.seized {
+            return;
+        }
         self.rate = rate;
         self.travel = position;
         if !self.primed {
@@ -182,6 +208,6 @@ impl Element<f64> for Cylinder {
     }
 
     fn effort(&self, _: &Ctx, v: &[f64]) -> f64 {
-        at(v, 0) * self.cap_area - at(v, 1) * self.rod_area
+        self.push(v)
     }
 }

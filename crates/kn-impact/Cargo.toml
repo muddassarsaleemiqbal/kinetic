@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 kn-units.workspace = true
+libm.workspace = true
 kn-math.workspace = true
 serde.workspace = true
 

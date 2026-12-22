@@ -13,6 +13,8 @@
 //! and strain-rate effects in the impact loading of cantilever beams*, Brown Univ. report 28, 1957; Jones, *Structural
 //! Impact*, 2nd ed. 2012, ch. 8): `P_dyn / P_m = 1 + (ε̇ / D)^(1/q)`.
 
+mod hinge;
+
 use kn_math::det;
 use kn_units::{Joules, Meters, MetersPerSecond, Newtons, Pascals};
 

@@ -53,6 +53,13 @@ impl Curve {
         Self { category, upper_slope: slope, lower_slope: slope + 2.0, knee_cycles: KNEE_CYCLES }
     }
 
+    /// The curve of a detail that lasts `share` times as many cycles above the knee as this one's: it stands that far up in
+    /// stress, `share^(1/m₁)`, its cut-off with it.
+    #[must_use]
+    pub fn lasting(self, share: f64) -> Self {
+        Self { category: self.category * det::pow(det::max(share, 0.0), 1.0 / self.upper_slope), ..self }
+    }
+
     /// The stress range at the knee, Δσ_D.
     #[must_use]
     pub fn knee(&self) -> Pascals {

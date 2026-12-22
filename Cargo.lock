@@ -3703,6 +3703,7 @@ dependencies = [
  "kn-net-fluid",
  "kn-physics",
  "kn-units",
+ "libm",
  "serde",
 ]
 
@@ -3963,6 +3964,7 @@ version = "0.1.0"
 dependencies = [
  "kn-math",
  "kn-units",
+ "libm",
  "serde",
 ]
 
