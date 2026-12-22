@@ -5,12 +5,13 @@ use core::f64::consts::PI;
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, RowSide, World};
 use kn_track::running::bekker_internal;
+use kn_track::shoe::Plate;
 use kn_units::{MetersPerSecond, Newtons};
 
 use kn_terrain_contact::SurfaceClass;
 use kn_terrain_soil::Elastic;
 
-use super::crawler::{IDLE_NORMAL, IDLE_SERIES, Station, Track};
+use super::crawler::{IDLE_NORMAL, IDLE_SERIES, State, Station, Track};
 use super::soil::{Shear, sheared};
 use crate::{Road, RoadPoint};
 
@@ -30,6 +31,12 @@ pub(super) fn punch(road: &RoadPoint, area: f64) -> [f64; 2] {
 /// A station footprint's normal stiffness on soil of elasticity `e`, N/m: [`punch`]'s, at the soil's modulus.
 pub(super) fn soil_punch(road: &RoadPoint, e: Elastic, area: f64) -> f64 {
     punch(&RoadPoint { young: e.young, poisson: e.poisson, ..*road }, area)[0]
+}
+
+/// A flat punch of `area`'s normal stiffness on soil of elasticity `e`, N/m ([`punch`]).
+pub(super) fn flat_punch(e: Elastic, area: f64) -> f64 {
+    let nu = e.poisson;
+    2.0 * libm::sqrt(area.max(0.0) / PI) * e.young.value() / (1.0 - nu * nu)
 }
 
 /// Standard gravity (CGPM 1901), to read a soil's density from its unit weight.
@@ -69,6 +76,76 @@ pub(super) struct Yield {
     pub stroke: f64,
     pub sunk: f64,
     pub elastic: Option<Elastic>,
+}
+
+/// The waves' damping at a footprint of `area` on `footing`, normal and tangential ([`radiation`]): on the terrain's
+/// soil they go into the soil, at its own elasticity, where it is cited.
+fn waves(footing: &Footing, area: f64) -> [f64; 2] {
+    let g = footing.road;
+    match footing.soil {
+        Some(y) => {
+            y.elastic.map_or([0.0; 2], |e| radiation(&RoadPoint { young: e.young, poisson: e.poisson, ..g }, area))
+        }
+        None => radiation(&g, area),
+    }
+}
+
+/// The normal row of shoes of `area` standing `gap` over their `footing`, or of a `share` of them. On the terrain's
+/// soil the shoes press it elastically, at its own elasticity, until it yields; where its elasticity is not cited they
+/// stand rigid until it yields (`super::ground`). Elsewhere they press the surface elastically.
+pub(super) fn normal_law(footing: &Footing, area: f64, gap: f64, share: f64) -> ExternalKind {
+    let g = footing.road;
+    let damping = waves(footing, area)[0] * share;
+    let pressed = |stiffness: f64, most: f64| ExternalKind::Compliant {
+        stiffness: stiffness * share,
+        damping,
+        position: gap,
+        least: 0.0,
+        most,
+    };
+    match footing.soil {
+        None => pressed(punch(&g, area)[0], f64::INFINITY),
+        Some(y) => match y.elastic {
+            Some(e) => pressed(soil_punch(&g, e, area), y.cap.max(0.0) * share),
+            None => ExternalKind::Crush { gap, cap: y.cap.max(0.0) * share, stroke: y.stroke.max(0.0) },
+        },
+    }
+}
+
+/// The along and across rows of shoes of `plate` over `cell` metres, their state `state`, standing `gap` over their
+/// `footing`. On soil the shoes shear it (`soil`); on a rigid surface they hold by its elasticity up to the shoes'
+/// Coulomb coefficient on the reference surface, scaled as a tyre's by the surface's grip.
+///
+/// Shoes clear of their ground touch nothing to shear: the soil's cohesion grips only the face it touches
+/// (Mohr–Coulomb over the contact area, Janosi & Hanamoto 1961). Held at its cohesion with no load on it, a station
+/// hanging over its ground slid at its cap and crept its whole frame down a slope with it.
+pub(super) fn shear_laws(plate: &Plate, cell: f64, state: &State, footing: &Footing, gap: f64) -> [ExternalKind; 2] {
+    let g = footing.road;
+    let area = cell * plate.width.value();
+    // The shoes' shear spring is the soil's, so the waves its motion sends into the ground damp it.
+    let damping = waves(footing, area)[1];
+    let sunk = footing.soil.map_or_else(|| (-gap).max(0.0), |y| y.sunk.max(0.0));
+    let shear = if gap > 0.0 {
+        [IDLE_SHEAR; 2]
+    } else {
+        g.soil.filter(|s| s.class != SurfaceClass::Rigid).map_or_else(
+            || {
+                let cap = plate.rigid_friction.max(0.0) * g.grip.max(0.0) * state.load;
+                [Shear { stiffness: punch(&g, area)[1], tread: 0.0, cap }; 2]
+            },
+            |s| sheared(plate, cell, &s, state, (state.load, plate.grouser.value() + sunk)),
+        )
+    };
+    let [along, across] = shear;
+    let series = |Shear { stiffness, tread, cap }: Shear, deflection: f64| ExternalKind::Series {
+        stiffness,
+        damping,
+        deflection,
+        tread,
+        drift: 0.0,
+        cap,
+    };
+    [series(along, state.bend[0]), series(across, state.bend[1])]
 }
 
 impl Track {
@@ -129,75 +206,17 @@ impl Track {
         footing: &Footing,
         (belt, spin): (RowSide, DVec3),
     ) -> bool {
-        let g = footing.road;
-        let area = self.cell * self.plate.width.value();
-        let friction = self.plate.rigid_friction.max(0.0);
-        let [normal_k, tangent_k] = punch(&g, area);
-        // On the terrain's soil the waves go into the soil, at its own elasticity, where it is cited.
-        let [normal_c, tangent_c] = match footing.soil {
-            Some(y) => {
-                y.elastic.map_or([0.0; 2], |e| radiation(&RoadPoint { young: e.young, poisson: e.poisson, ..g }, area))
-            }
-            None => radiation(&g, area),
-        };
         let at = |force: DVec3, moment: DVec3| RowSide::Body { body: self.gear.frame, force, point, moment };
-        let gap = (point - g.point).dot(n);
-        // On the terrain's soil the shoes press it elastically, at its own elasticity, until it yields; where its
-        // elasticity is not cited they stand rigid until it yields (`super::ground`). Elsewhere they press the surface
-        // elastically.
-        let pressed = |stiffness: f64, most: f64| ExternalKind::Compliant {
-            stiffness,
-            damping: normal_c,
-            position: gap,
-            least: 0.0,
-            most,
-        };
-        let normal = match footing.soil {
-            None => pressed(normal_k, f64::INFINITY),
-            Some(y) => match y.elastic {
-                Some(e) => pressed(soil_punch(&g, e, area), y.cap.max(0.0)),
-                None => ExternalKind::Crush { gap, cap: y.cap.max(0.0), stroke: y.stroke.max(0.0) },
-            },
-        };
-        // On soil the shoes shear it (`soil`); on a rigid surface they hold by its elasticity up to the shoes'
-        // Coulomb coefficient on the reference surface, scaled as a tyre's by the surface's grip.
-        let sunk = footing.soil.map_or_else(|| (-gap).max(0.0), |y| y.sunk.max(0.0));
-        // A station clear of its ground touches nothing to shear: the soil's cohesion grips only the face it touches
-        // (Mohr–Coulomb over the contact area, Janosi & Hanamoto 1961). Held at its cohesion with no load on it, a
-        // station hanging over its ground slid at its cap and crept its whole frame down a slope with it.
-        let shear = if gap > 0.0 {
-            [IDLE_SHEAR; 2]
-        } else {
-            g.soil.filter(|s| s.class != SurfaceClass::Rigid).map_or_else(
-                || {
-                    let cap = friction * g.grip.max(0.0) * station.state.load;
-                    [Shear { stiffness: tangent_k, tread: 0.0, cap }; 2]
-                },
-                |s| {
-                    let edge = self.plate.grouser.value() + sunk;
-                    sheared(&self.plate, self.cell, &s, &station.state, (station.state.load, edge))
-                },
-            )
-        };
-        let series = |i: usize| {
-            let Shear { stiffness, tread, cap } = shear.get(i).copied().unwrap_or(IDLE_SHEAR);
-            // The shoes' shear spring is the soil's, so the waves its motion sends into the ground damp it.
-            ExternalKind::Series {
-                stiffness,
-                damping: tangent_c,
-                deflection: station.state.bend.get(i).copied().unwrap_or(0.0),
-                tread,
-                drift: 0.0,
-                cap,
-            }
-        };
+        let gap = (point - footing.road.point).dot(n);
+        let area = self.cell * self.plate.width.value();
+        let [along, sideways] = shear_laws(&self.plate, self.cell, &station.state, footing, gap);
         let [r_normal, r_along, r_across] = station.rows;
         world.set_external_row_sides(r_normal, &[at(n, DVec3::ZERO)])
             && world.set_external_row_sides(r_along, &[at(forward, -spin), belt])
             && world.set_external_row_sides(r_across, &[at(across, DVec3::ZERO)])
-            && world.set_external_row(r_normal, normal)
-            && world.set_external_row(r_along, series(0))
-            && world.set_external_row(r_across, series(1))
+            && world.set_external_row(r_normal, normal_law(footing, area, gap, 1.0))
+            && world.set_external_row(r_along, along)
+            && world.set_external_row(r_across, sideways)
     }
 }
 
@@ -218,6 +237,8 @@ impl Track {
         // From the run's tail to its head, so each cell takes its upwind neighbour's shear from before the step.
         for at in (0..order.len()).rev() {
             let ahead = at.checked_sub(1).and_then(|a| order.get(a)).and_then(|&k| self.stations.get(k));
+            // On links the soil is let go between two rollers and sheared afresh under the next.
+            let ahead = ahead.filter(|_| self.links.is_none());
             let fresh = ahead.map_or(([0.0; 2], 0.0), |s| (s.state.bend, s.state.travel));
             if let Some(station) = order.get(at).and_then(|&k| self.stations.get_mut(k)) {
                 let state = &mut station.state;

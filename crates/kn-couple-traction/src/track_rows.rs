@@ -29,9 +29,10 @@
 //! On the terrain's ground ([`GroundTrack`]) the stations stand on the soil's plastic support instead, sink into it,
 //! leave their rut and pay to compact the ground ahead (`ground`).
 //!
-//! The belt's own mass is the sprocket body's to carry (its reflected inertia, `tracks.md` §3.2); the full-detail link
-//! chain is a later part of plan 1.14.
+//! The belt's own mass is the sprocket body's to carry (its reflected inertia, `tracks.md` §3.2). At full detail the belt
+//! is its real links ([`LinkTrack`], `chain`), and [`Track::on_links`] is this tier as their reduced model.
 
+mod chain;
 mod crawler;
 mod finish;
 mod ground;
@@ -41,6 +42,7 @@ mod soil;
 #[cfg(test)]
 mod tests;
 
+pub use chain::{Chain, Link, LinkTrack, Mount, Roller, pin_drag};
 pub use crawler::{Gear, Run, Track};
 pub use ground::GroundTrack;
 pub use guides::{End, Guides, Held};

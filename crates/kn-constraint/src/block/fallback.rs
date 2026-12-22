@@ -1,5 +1,5 @@
 //! What a block's active set answers when it does not settle (`active_set`): the tried answer with the least of the
-//! problem's own objective, taken further down it by projected Gauss-Seidel.
+//! problem's own objective, taken down to its minimum by gradient projection and subspace steps.
 //!
 //! A block's rows ask for `w = base + M x = 0` on each free row and an impulse pushing outward at each bound, `x`
 //! within its bounds: the optimality conditions of the convex problem `min f(x) = ½ xᵀ M x + baseᵀ x` over that box,
@@ -21,14 +21,29 @@
 //! its bounds, which never raises `f` (Cottle, Pang and Stone, §5.2, projected SOR at `ω = 1`). So it leaves no more
 //! unasked motion than the impulses the block started from, and on that rig every unsettled solve ended at the
 //! problem's minimum, its rows met to 6e-12 m/s (decisions §304).
+//!
+//! A large block is another matter: a crawler's two chains of 49 links on their rollers, teeth and shoes are one block
+//! of 280 to 440 one-sided rows, near half of whose solves do not settle, and Gauss-Seidel carries an impulse one link
+//! a sweep, so 64 sweeps left it far from the minimum and the machine bounced on its own tracks (decisions §547).
+//! So the sweeps only find which rows are at their bounds, and between them the rows that are not are solved together,
+//! exactly, and the step to that answer is cut back by halves, within the bounds, until `f` falls: gradient projection
+//! with subspace minimisation (Moré and Toraldo, "On the solution of large quadratic programming problems with bound
+//! constraints", *SIAM Journal on Optimization* 1 (1), 1991, which ends at the minimum in a finite number of steps
+//! where no bound is met by accident). Every step lowers `f`, so what holds of the sweeps' answer holds of this one.
 
 use super::Terms;
-use crate::dense::at;
+use crate::dense::{at, solve_symmetric};
 
-/// The most projected Gauss-Seidel sweeps over an unsettled block.
-const SWEEPS: usize = 64;
+/// The most rounds of sweeps and a subspace step over an unsettled block.
+const ROUNDS: usize = 64;
 
-/// A sweep that moves no impulse by more than this fraction of the block's largest settles it.
+/// The projected Gauss-Seidel sweeps a round starts with.
+const SWEEPS: usize = 2;
+
+/// The most times a subspace step is halved.
+const HALVINGS: usize = 12;
+
+/// A round that moves no impulse by more than this fraction of the block's largest settles it.
 const SETTLED: f64 = 1e-12;
 
 /// The block's objective `f(x) = ½ xᵀ M x + baseᵀ x` (see the module's documentation).
@@ -64,8 +79,9 @@ impl Tried {
     }
 
     /// The tried answer with the least `f` (the earliest of equals; one whose `f` is not a number, never over one whose
-    /// is), swept by projected Gauss-Seidel until it settles or `SWEEPS` have run.
-    pub(super) fn best(self, m: &[f64], base: &[f64], terms: &[Terms], n: usize) -> Vec<f64> {
+    /// is), taken down `f` by rounds of sweeps and subspace steps until it settles or `ROUNDS` have run (`alone`: each
+    /// row's diagonal with its bodies free, for finding dependent rows).
+    pub(super) fn best(self, (m, base): (&[f64], &[f64]), (terms, alone): (&[Terms], &[f64]), n: usize) -> Vec<f64> {
         let mut least: Option<(f64, Vec<f64>)> = None;
         for x in self.answers {
             let f = objective(m, base, &x, n);
@@ -73,37 +89,71 @@ impl Tried {
                 least = Some((f, x));
             }
         }
-        let x = least.map_or_else(|| vec![0.0; n], |(_, x)| x);
-        descend(m, base, terms, x, n)
+        let mut x = least.map_or_else(|| vec![0.0; n], |(_, x)| x);
+        for _ in 0..ROUNDS {
+            let start = x.clone();
+            for _ in 0..SWEEPS {
+                sweep(m, base, terms, &mut x, n);
+            }
+            subspace((m, base), (terms, alone), &mut x, n);
+            let size = x.iter().fold(0.0, |s, v| kn_math::det::max(s, v.abs()));
+            let moved = x.iter().zip(&start).fold(0.0, |s, (a, b)| kn_math::det::max(s, (a - b).abs()));
+            if moved <= SETTLED * size {
+                break;
+            }
+        }
+        x
     }
 }
 
-/// `x` swept by projected Gauss-Seidel, each row in turn moved to the least `f` along it within its bounds, until a
-/// sweep moves no impulse by more than `SETTLED` of the largest or `SWEEPS` have run.
-fn descend(m: &[f64], base: &[f64], terms: &[Terms], mut x: Vec<f64>, n: usize) -> Vec<f64> {
-    for _ in 0..SWEEPS {
-        let (mut moved, mut size) = (0.0_f64, 0.0_f64);
-        for i in 0..n {
-            let (Some(t), Some(xi)) = (terms.get(i), x.get(i).copied()) else { continue };
-            let d = at(m, n, i, i);
-            if d <= 0.0 {
-                continue;
-            }
-            let w = base.get(i).copied().unwrap_or(0.0)
-                + (0..n).map(|k| at(m, n, i, k) * x.get(k).copied().unwrap_or(0.0)).sum::<f64>();
-            let new = kn_math::det::clamp(xi - w / d, t.lo, t.hi);
-            if !new.is_finite() {
-                continue;
-            }
-            moved = kn_math::det::max(moved, (new - xi).abs());
-            size = kn_math::det::max(size, new.abs());
-            if let Some(slot) = x.get_mut(i) {
-                *slot = new;
-            }
+/// Row `i`'s `w = base + M x`.
+fn residual((m, base): (&[f64], &[f64]), x: &[f64], i: usize, n: usize) -> f64 {
+    base.get(i).copied().unwrap_or(0.0) + (0..n).map(|k| at(m, n, i, k) * x.get(k).copied().unwrap_or(0.0)).sum::<f64>()
+}
+
+/// One projected Gauss-Seidel sweep of `x`: each row in turn moved to the least `f` along it within its bounds.
+fn sweep(m: &[f64], base: &[f64], terms: &[Terms], x: &mut [f64], n: usize) {
+    for i in 0..n {
+        let (Some(t), Some(xi)) = (terms.get(i), x.get(i).copied()) else { continue };
+        let d = at(m, n, i, i);
+        if d <= 0.0 {
+            continue;
         }
-        if moved <= SETTLED * size {
-            break;
+        let new = kn_math::det::clamp(xi - residual((m, base), x, i, n) / d, t.lo, t.hi);
+        if let Some(slot) = x.get_mut(i).filter(|_| new.is_finite()) {
+            *slot = new;
         }
     }
-    x
+}
+
+/// Moves `x` toward the least `f` over the rows not held at a bound they push against, solved together, as far as
+/// lowers `f` within the bounds: whole, or cut by halves. Leaves `x` where no part of the step does.
+fn subspace((m, base): (&[f64], &[f64]), (terms, alone): (&[Terms], &[f64]), x: &mut Vec<f64>, n: usize) {
+    let w: Vec<f64> = (0..n).map(|i| residual((m, base), x, i, n)).collect();
+    let loose =
+        |((t, xi), wi): ((&Terms, &f64), &f64)| t.lo < t.hi && (*xi > t.lo || *wi < 0.0) && (*xi < t.hi || *wi > 0.0);
+    let free: Vec<usize> =
+        terms.iter().zip(x.iter()).zip(&w).enumerate().filter(|(_, r)| loose(*r)).map(|(i, _)| i).collect();
+    let f = free.len();
+    let mut sub: Vec<f64> = free.iter().flat_map(|&i| free.iter().map(move |&k| at(m, n, i, k))).collect();
+    let mut step: Vec<f64> = free.iter().map(|&i| -w.get(i).copied().unwrap_or(0.0)).collect();
+    let reference: Vec<f64> = free.iter().map(|&i| alone.get(i).copied().unwrap_or(0.0)).collect();
+    if f == 0 || !solve_symmetric(&mut sub, &mut step, &reference, f) {
+        return;
+    }
+    let was = objective(m, base, x, n);
+    let mut share = 1.0;
+    for _ in 0..HALVINGS {
+        let mut to = x.clone();
+        for (&i, d) in free.iter().zip(&step) {
+            if let (Some(slot), Some(t)) = (to.get_mut(i), terms.get(i)) {
+                *slot = kn_math::det::clamp(*slot + share * d, t.lo, t.hi);
+            }
+        }
+        if objective(m, base, &to, n) < was {
+            *x = to;
+            return;
+        }
+        share *= 0.5;
+    }
 }

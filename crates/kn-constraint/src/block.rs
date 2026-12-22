@@ -23,8 +23,13 @@ mod tie;
 pub use reduce::Reduced;
 
 /// The most active-set changes per solve; a solve that has not settled by then takes the best answer it tried, taken
-/// further by projected Gauss-Seidel (`fallback.rs`).
+/// down to the least of the problem's objective (`fallback.rs`).
 const MAX_CHANGES: usize = 32;
+
+/// The rows from which a block solved again, for its friction pairs' directions or its Coulomb caps, starts from its
+/// last answer in place of the impulses the substep began with. The problem has one answer either way; a small block
+/// finds it at once from both, and keeps the rounding it always had.
+const LARGE: usize = 64;
 /// Added to each diagonal, relative to it, so redundant rows (a closed loop of gears) stay solvable.
 pub(super) const REGULARISE: f64 = 1e-10;
 
@@ -326,6 +331,9 @@ impl Part<'_> {
             let pairs = crate::series::pairs(rows, &block.rows);
             let diag: Vec<f64> = (0..n).map(|i| m.get(i * n + i).copied().unwrap_or(0.0)).collect();
             let couples = coulomb::couples(rows, &block.rows, relaxing);
+            // A large block is solved again from the answer it last had, a change or two away as its pairs' forces and
+            // its caps move, where the substep's start can be thirty (`LARGE`).
+            let mut last = previous.clone();
             let x = kn_body::profile::phase("blk.dense", || {
                 coulomb::solve(&terms, &couples, (&previous, h), |terms| {
                     crate::series::within_ellipses(
@@ -335,7 +343,11 @@ impl Part<'_> {
                             if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
                                 r.solve(&block.a, &base, (terms, &alone), &previous)
                             } else if ties.is_empty() {
-                                active_set(&m, &base, (terms, &alone), &previous, n)
+                                let x = active_set(&m, &base, (terms, &alone), &last, n);
+                                if n >= LARGE {
+                                    last.clone_from(&x);
+                                }
+                                x
                             } else {
                                 let tied = tie::tied(&m, &base, (terms, &alone), &previous, n, &ties);
                                 tie::record_slides(rows, block, (&m, &base), &tied, &ties);
@@ -448,11 +460,11 @@ fn count_blocks(blocks: &[Block], contacts: usize) {
 /// Finds impulses `x` within their bounds with `w = base + M x` zero on free rows and pushing outward at bounds
 /// (`alone`: each row's diagonal with its bodies free, for finding dependent rows). One that does not settle within
 /// `MAX_CHANGES` (a set of rows that repeat one another can cycle) answers with the tried answer that leaves the least
-/// unasked motion, the warm start `start` among them, taken further by projected Gauss-Seidel (`fallback.rs`): its last
+/// unasked motion, the warm start `start` among them, taken down to the least there is (`fallback.rs`): its last
 /// answer could be anything the cycle passed through, a row capped at `1e8` at its cap among them (issue #126).
 fn active_set(m: &[f64], base: &[f64], (terms, alone): (&[Terms], &[f64]), start: &[f64], n: usize) -> Vec<f64> {
     let (x, settled, tried) = pivot(m, base, (terms, alone), start, n);
-    if settled { x } else { tried.best(m, base, terms, n) }
+    if settled { x } else { tried.best((m, base), (terms, alone), n) }
 }
 
 /// The active set's changes from `start`: its last answer within the bounds, whether it settled, and the best answer

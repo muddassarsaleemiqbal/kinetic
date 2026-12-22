@@ -21024,3 +21024,67 @@ is taken again where a commit departs from its line (§138), so only the lab's b
 **Decided:** the bench does the same behind its drive, with the same search (`kn_couple::Search`), until the shaft's law holds at
 the speed the step ends at. The ramp starts at 0.5 Hz: the motor reaches 90 % of the field's 15 rpm in one step, comes up to it
 without passing it, and is up in 4.75 s as before, its largest current 30.3 A (1.4 times full load, drawn at the boost's 20 V).
+
+## 547. A crawler track as its real links, and the belt that stands in for it (plan 1.14, TR-07, TR-08) (2026-12-22)
+
+**Context.** `tracks.md` §2 has a track at full detail as real links on real running gear, and the analytic belt only as
+its stand-in further away. Only the belt existed.
+
+**Decision.**
+
+- **`LinkTrack`** (`kn-couple-traction` `track_rows/chain/`): 49 links on pins round a toothed sprocket, a sprung idler,
+  flanged rollers and the terrain. The links hang on their pins as one tree; the pin that closes the loop is two rows in
+  the track's plane, since a hinge there would hold its side and its tilts a second time and any force could sit between
+  the two. Nothing of the belt is imposed: tension, sag, roller loads and pressure peaks come out of the contacts.
+- **Rollers are not bodies.** Their rims move with the chain; their bearings' drag is a row on the rail. A departure from
+  the design's "rollers on revolute joints", for ten bodies a track that would carry no information.
+- **Steel rows are damped over the step.** Steel is far stiffer than `m / h²`; undamped, such a row hands the closing
+  speed back whole every step. With `c = 2.5 h k` it gives back a sixth and holds the same load at rest.
+- **A shoe carries its own soil.** The ground's cells are 0.125 m and a link is 0.19 m, so a tilted link pressed its
+  neighbour's cells and the next link landed in a print that was not its own: the chain folded into a zigzag. Each
+  quarter of a shoe now keeps the depth it pressed from touchdown to lift-off, gives for good only at its soil's yield,
+  and the print goes into the cells as the shoe leaves.
+- **Shoes stop a back-bend.** On soft soil a chain of free pins still folds. Real shoes meet: "grouser portion" against
+  "overlap portion" (US patent 4,036,538, which cushions the knock). No published angle was found; `Link::back` is the
+  machine's, 0.15 rad on the test crawler (10 mm between edges 0.07 m from the pin). A chain that could only be laid
+  folded further is refused.
+- **`Track::on_links(tension)`** makes the belt the links' reduced model. A roller presses through one shoe and
+  `√(T / b k)` of belt each side of it, a cable on the soil's springs, since the roller ahead left the soil flat; and
+  each roller shears the soil afresh, as Wong has it on reloading. Off by default: C2's machines keep Wong's even
+  pressure until bench 3's owner turns it on.
+- **Switching** (`LinkTrack::into_belt`, `from_belt`): the sprocket stays and carries phase and speed; stations take the
+  mean of their links' shear, links take their station's.
+- **Large blocks in the solver.** A chain is one block of 140 to 440 one-sided rows. Where its active set cycled, 64
+  Gauss-Seidel sweeps left the machine bouncing on its tracks; the fallback now ends with exact subspace steps (Moré and
+  Toraldo 1991). A block of 64 rows or more is solved again, for its friction's directions, from its last answer: 30
+  pivots became one or two. Smaller blocks go as before, bit for bit, where they settle.
+
+**Effect** (half the 20 t test crawler, one track, on a test bed that sets its speed, on the soil table's soils).
+
+| | links | belt on links | |
+| --- | --- | --- | --- |
+| Standing on loam: sinkage | 13.1 mm | 13.2 mm (Garber and Wong's belt, `kn_track::pressure`) | 1 % |
+| Standing: top run's bend | 0.181 1/m | 0.179 1/m (`w / T`) | 1 % |
+| Loam, 10 % slip: pull | 51.6 kN | 52.7 kN | 2 % |
+| Loam, 30 % slip | 55.5 kN | 49.8 kN | 10 % |
+| Loam, 3 % slip | 26.5 kN | 47.1 kN | **78 %** |
+| Loam, 10 % slip: sinkage | 36 mm | 22 mm | **39 %** |
+| Sand, 10 % and 30 % slip | 47.7, 58.1 kN | 43.6, 55.0 kN | 9 %, 5 % |
+| Clay, 10 % and 30 % slip | 89.7, 85.0 kN | 75.2, 77.4 kN | 16 %, 9 % |
+| Turning on the spot: moment, loam | 63.5 kN m | 63.1 kN m | 1 % |
+| the same on sand, set down and turned | 79.5 kN m | 104.6 kN m | **32 %** |
+
+(The sand, clay, 3 % and 30 % figures were taken before the back-bend was set to 0.15 rad and before §537 was merged in.)
+So TR-07 as written, 5 % on thrust and 10 % on sinkage, is met only in part. At low slip the links pull far less: their
+soles rock fore and aft as the rollers pass, some millimetres each way, which undoes the shear a small slip builds. They
+sink deeper on the move because a rigid frame loads two or three rollers at a time on an uneven floor. The belt has
+neither. Tests: `agree.rs`, the standing chain against its published laws, the pull at 10 % and a switch each way under
+way, and the pivot. After a switch to links the pull dips by up to a quarter for a tenth of a second.
+
+**TR-08.** About 10 ms a step a track driving and 120–150 ms turning on the spot, against 0.2–0.5 estimated: the full
+tier is not for scenes before the speed phase (`tracks.md` §7).
+
+**Not built.** TR-05 at full detail in its second half: a chain at 45 mm of sag stays on its wheels under 0.42 and 0.9 of
+the machine's weight sideways while it turns, but one at about 120 mm stayed on too, where the design and `Guides` have
+it come off. Why is not settled; the likely reason is that the machine's weight holds the rails between the rollers'
+flanges, which the belt's end-by-end balance leaves out. No scene uses `LinkTrack` yet.

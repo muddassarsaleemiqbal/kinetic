@@ -75,6 +75,9 @@ pub struct Track {
     pub(super) brake: f64,
     /// The belt's speed over the frame over the last step, forward positive.
     pub(super) speed: f64,
+    /// The ground run's tension, where the belt is links between its rollers ([`Track::on_links`]); `None` for a belt
+    /// too stiff to bow.
+    pub(super) links: Option<f64>,
     /// `1` where the sprocket's axle points to the track's left over its ground, `−1` where to its right.
     pub(super) turn: f64,
 }
@@ -137,8 +140,22 @@ impl Track {
             hub,
             brake: 0.0,
             speed: 0.0,
+            links: None,
             turn: 1.0,
         })
+    }
+
+    /// The same track on links: `tension` is its ground run's static tension (`tracks.md` §3.2), and between two rollers
+    /// that is all that carries it, as the full-detail chain's (`super::chain`) and the NTVPM's (Wong 2008, §4.3). Each
+    /// roller then presses the soil through the shoe under it and the little the tension spreads beside it
+    /// (`super::ground`), and the soil under a shoe is let go between one roller and the next, so that each roller
+    /// shears it afresh (Wong 2008, ch. 2, repetitive shear loading: on reloading the shear displacement that
+    /// mobilises the strength is as on fresh soil). Without it the run bears evenly, Wong's track under uniform
+    /// pressure (2008, §4.1).
+    #[must_use]
+    pub fn on_links(mut self, tension: Newtons) -> Self {
+        self.links = Some(tension.value().max(0.0)).filter(|t| t.is_finite());
+        self
     }
 
     /// Sets the travel brake's torque on the sprocket from the next step on: it holds the sprocket on its hinge up to

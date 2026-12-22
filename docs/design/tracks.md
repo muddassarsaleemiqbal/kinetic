@@ -44,10 +44,17 @@ pre-validation (`prevalidate-tyres-tracks.md` §2.7) found that this breaks the 
 | Criterion | **Full detail (LOD0): articulated link chain on running gear** | **LOD tier: analytic discretised-shoe belt** |
 | --- | --- | --- |
 | Bodies & rows per 20 t excavator (49 links × 2 sides) | 98 link bodies on pin joints closing 2 loops, track frames, 2 sprockets, 2 idlers (prismatic recoil), bottom and carrier rollers on revolute joints; link–roller, link–tooth, link–idler and link–ground contacts | Track frames, sprockets and idlers as bodies; rollers as `kn-track` spin states (a seized roller becomes a bounded drag row on the frame); 20–24 shoe slots on the ground run + analytical catenary top run |
-| Cost at 240 Hz | **Estimate ~0.4–1.0 ms a step, ~1.6–4 ms a frame a machine** (this file's estimate, not the report's): ~120 bodies at Spike R's measured ~2.8 µs a body a step, plus ~300 contact rows at its measured 318 ns a row a step, plus microsteps on light links under heavy tension (Spike R's geometric-stiffness bound, ~6 microsteps on such chains). The legacy measurement (5.6 ms a step for one 50-link chain, `decisions.md` #10; 48–72 ms a frame for two closed chains) was the row-by-row core; Spike R's Ω batching ran its 50-link whipping chain at 0.11 ms a step. **Measure in the stress bench (C2) before building.** | Estimate **35–64 µs a step** a machine lean (sprocket and idler as bodies, rollers as spin states, 26 rows: one normal row a station and three lumped tangential rows a track, §4.3), against the first figure of 29–32 µs, which left out the rows and running gear (`prevalidate-tyres-tracks.md` §1.2) |
+| Cost at 240 Hz | **Measured on the cloud machine (§7): about 10 ms a step a track driving, 25 times the estimate.** Estimate ~0.4–1.0 ms a step, ~1.6–4 ms a frame a machine** (this file's estimate, not the report's): ~120 bodies at Spike R's measured ~2.8 µs a body a step, plus ~300 contact rows at its measured 318 ns a row a step, plus microsteps on light links under heavy tension (Spike R's geometric-stiffness bound, ~6 microsteps on such chains). The legacy measurement (5.6 ms a step for one 50-link chain, `decisions.md` #10; 48–72 ms a frame for two closed chains) was the row-by-row core; Spike R's Ω batching ran its 50-link whipping chain at 0.11 ms a step. **Measure in the stress bench (C2) before building.** | Estimate **35–64 µs a step** a machine lean (sprocket and idler as bodies, rollers as spin states, 26 rows: one normal row a station and three lumped tangential rows a track, §4.3), against the first figure of 29–32 µs, which left out the rows and running gear (`prevalidate-tyres-tracks.md` §1.2) |
 | Where used | The player's tracked machine, counted in the traction row of the shared frame (`consistency.md` §3.1); a second or third near the camera only when the budget manager has room (`lod.md` §2's LOD0 count, §7) | Every other tracked machine (LOD1) |
 | Physical fidelity | Ground pressure, catenary sag, polygonal action, tooth mesh, roller loads and de-tracking **emerge** from links on rollers; per-link Dahl–Janosi–Wong shear at each link's ground contact | NTVPM road-wheel pressure, per-shoe Dahl–Janosi–Wong shear, analytical catenary and grease-adjuster tension, flange-climb de-tracking criterion (§3–§6) |
 | Visual fidelity (plan 14.2) | Rigid mesh per link body | Instanced link meshes at exact chain phase along rollers, sprocket teeth, idler recoil pose and catenary sag; a 10–14 link loose drape chain on de-tracking |
+
+**As built (decisions §547).** `kn_couple_traction::LinkTrack`: 49 link bodies a side on pin joints, one tree, the loop
+closed by two rows in the track's plane; the idler a body on its slider and recoil spring; the sprocket's gullets, the
+idler's and rollers' treads and flanges one-sided steel rows (`kn_track::running::{Sprocket, Tread}`); the rollers
+themselves no bodies: a 30 kg roller's rim moves with the chain, and what its bearing takes is a drag row. A shoe bends
+back on the next no further than their edges let it (`Link::back`). Each shoe carries the soil under it from touchdown to
+lift-off and leaves its print in the ground's cells then.
 
 **Agreement between the tiers.** The analytic tier is the full tier's reduced model, so "far away is simpler, never
 different" (fidelity contract): the same machine on the same ground must give the same thrust, sinkage and turning
@@ -202,6 +209,9 @@ row is static friction by itself and a parked machine holds on 30° (TR-06).
   one plate `b` wide), presses its rut with the pressure it carried, and pays the compaction of the ground ahead through
   one bounded row; the shear rows' radiation damping takes the soil's own elasticity where Das gives it. TR-01 on sandy
   loam: sinkage within 3.5 % of Wong's uniform-pressure `z₀`, compaction within 1.4 % of the rut's.
+- **On links (decisions §547):** `Track::on_links(tension)` makes the belt the full tier's reduced model: a roller
+  presses through the shoe under it and `√(T / b k)` of belt either side, not evenly over its cell, and the soil is let
+  go between two rollers and sheared afresh by the next. Without it the run bears evenly, Wong's uniform track (TR-01).
 - **On the terrain's slope (decisions §358):** where Das gives the soil's elasticity a station stands on its elastic
   punch under the yield, Bekker's pressure read at the whole depth it reached, and the rut it leaves is what yielded;
   the ground's heights, ruts and memory lie along the slope. TR-06 on 30° of the terrain's loam: drift under 0.05 µm
@@ -337,6 +347,12 @@ model's arithmetic and left out the solver rows and the running-gear bodies.
 | **40 t Bulldozer** (`42` links, `0.66 m` shoes, `3.5 m` run, equalizer bar) | similar, scaled by link count | similar | similar |
 | **Compact Rubber-Track Loader** (`450 mm` rubber track, `1.5 m` run) | not estimated | not estimated | not estimated |
 
+**Measured at full detail (TR-08, 2026-12-22, decisions §547).** One track of 49 links under half the 20 t crawler, one
+core of a cloud machine, release build: 8–11 ms a step standing and driving at 1 m/s at 0–10 % slip, 20–30 ms at 30 %
+slip, 120–150 ms turning on the spot, where some twenty shoes slide on their friction ellipses at once. The estimate above
+counted bodies and rows; the time goes into one block of 140–220 one-sided rows solved exactly, `n³` a pivot, 50 to 250
+times a step. Until the speed phase brings it down the full tier is for tests, labs and slow motion, not for a scene.
+
 **Fleets** (a 60 fps frame, wall time on `consistency.md` §3.1's one divisor, 4.0 P-units; it was written at `kernels-and-fleets.md`'s idle-bench ~5.1 effective P-cores):
 - 20 crawler machines, all in the lean LOD tier: ~5.1 P-core ms of work, **~1.3 ms wall**, about twice the shared
   0.60 ms row for tyres, tracks and rail (`consistency.md` §3.1, rebalanced 2026-12-12);
@@ -359,7 +375,7 @@ The budget is met only with LOD (`tyres-tracks-rail.md` §6.2).
 | **TR-04** | **Grease adjuster, catenary sag & reverse idler load** | Meriam & Kraige (2012) §5/8; Wong (2010) ch. 9; ISO 606 | Pitch radius `r_s`, static tension `T(V_grease)`, top-run sag `δ = w l² / (8 T)`, idler load jump in reverse (`+F_thrust`) | `≤ 1e-6` vs closed form |
 | **TR-05** | **De-tracking threshold vs tension** | Undercarriage lateral flange geometry & tension balance | Properly tensioned track (`δ = 45 mm`) holds 25° side-slope turn; slack track (`δ = 130 mm`) derails cleanly within 1 m travel | Exact state transition; zero NaN/explosion |
 | **TR-06** | **Standstill on 30° slope** | Static equilibrium (`W sin 30° ≤ F_max`) | 20 t excavator parked with travel brakes engaged on 30° firm loam holds for 60 s, undisturbed; then kept awake and rocked by the house slewing | Undisturbed: `< 0.5 mm` total drift; rocked: as `tyres.md` L3 (creep ≤ 0.05 mm/min after 10 s, ≤ 1 mm after the first settle) |
-| **TR-07** | **Tier agreement** | The full-detail link model | Thrust–slip, sinkage, pivot-turn moment and derailment case (TR-05) for the same machine and ground in both tiers; switching tiers and back | Thrust and moment within 5 %; sinkage within 10 %; same derailment outcome; belt phase, speed, tension and shoe shear state conserved across a switch |
+| **TR-07** | **Tier agreement** (as built: §547's table) | The full-detail link model | Thrust–slip, sinkage, pivot-turn moment and derailment case (TR-05) for the same machine and ground in both tiers; switching tiers and back | Thrust and moment within 5 %; sinkage within 10 %; same derailment outcome; belt phase, speed, tension and shoe shear state conserved across a switch |
 | **TR-08** | **Full-detail cost** | Stress bench C2 on the Ω core | Link-chain machine at 240 Hz | Measured before `kn-track`'s full tier is built; the fleet plan in §7 is re-set from it |
 
 ---

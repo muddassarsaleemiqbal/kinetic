@@ -22,7 +22,9 @@ pub mod tyre_rows;
 pub use brake_rows::{Hose, Lining, Rigging};
 pub use coupler_rows::{Buffered, Buffers, Coupler, Hitch};
 pub use rail_rows::{Axle, Rails, Wheelset};
-pub use track_rows::{End, Gear, GroundTrack, Guides, Held, Run, Track};
+pub use track_rows::{
+    Chain, End, Gear, GroundTrack, Guides, Held, Link, LinkTrack, Mount, Roller, Run, Track, pin_drag,
+};
 pub use tyre_rows::{
     ASPHALT_MODULUS, ASPHALT_POISSON, Around, BrakeHeat, GroundTyre, Life, Plane, Road, RoadPoint, Soil, Tyre,
 };

@@ -3,16 +3,17 @@
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, ExternalRowId, JointError, RowSide, World};
 use kn_terrain::{
-    Springing, cell_middle, compaction_ahead, compaction_springing, ground_ahead, ground_points, plane_height, sample,
-    virgin, virgin_pressure,
+    GroundPoint, Springing, Virgin, cell_middle, compaction_ahead, compaction_springing, ground_ahead, ground_points,
+    plane_height, sample, virgin, virgin_pressure,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_world::{CELL, UNIT, World as Ground};
+use kn_track::shoe::Plate;
 use kn_tyre::brush::Savkoor;
 use kn_units::{Meters, Newtons};
 
 use super::super::Track;
-use super::super::prepare::{Footing, Yield, soil_punch};
+use super::super::prepare::{Footing, Yield, flat_punch, soil_punch};
 use super::rest::{bear, covered, resting};
 use crate::{ASPHALT_MODULUS, ASPHALT_POISSON, RoadPoint, Soil};
 
@@ -25,7 +26,7 @@ const STEEP: f64 = core::f64::consts::FRAC_1_SQRT_2;
 
 /// What the ground answered one station for the coming step.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(super) struct Found {
+pub(in crate::track_rows) struct Found {
     /// The sample under the station's cell.
     pub sample: PatchSample,
     /// The query it answered.
@@ -71,6 +72,13 @@ impl GroundTrack {
         let resist = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
         let found = vec![None; track.stations.len()];
         Ok(Self { track, id, sub: 0, resist, way: 1.0, found })
+    }
+
+    /// Takes the track's rows out of `world`, its last step in it.
+    pub fn remove(&self, world: &mut World) {
+        for row in self.track.stations.iter().flat_map(|s| s.rows).chain([self.track.hub, self.resist]) {
+            world.remove_external_row(row);
+        }
     }
 
     /// The track.
@@ -126,48 +134,16 @@ impl GroundTrack {
         let flat = face.filter(|f| f.y >= STEEP);
         // A track past [`STEEP`] stands on its shoes' ends: only their share seen from above is over ground.
         let over = if flat.is_none() { face.map_or(1.0, |f| f.y) } else { 1.0 };
+        let borne = self.track.links.map(|tension| Borne { pitch: self.track.plate.pitch.value(), tension });
         let mut grounds = Vec::with_capacity(self.track.stations.len());
         let (mut drag, mut moment) = (0.0, DVec3::ZERO);
         for (k, station) in self.track.stations.iter().enumerate() {
             let point = pose.transform_point(station.local);
-            let query = self.query(k, point, (forward, right));
-            let found = sample(ground, &query);
-            let ground_is = virgin(ground, &query, &found, width);
-            let points = ground_points(ground, &query, &found, width);
-            let n = flat.unwrap_or_else(|| DVec3::from_array(ground_is.normal));
-            // Soil that stands rigid until it yields holds the face at the ground it presses: at the higher ground its
-            // front has only begun to come under, the ground it already stands in would carry nothing.
-            let under = found
-                .bearing
-                .elastic
-                .is_none()
-                .then(|| covered(&points, (forward, right), [0.5 * cell, 0.5 * width.value()]));
-            let highest =
-                resting(under.as_deref().unwrap_or(&points), (point, n)).unwrap_or(ground_is.floor.value() - point.y);
-            let floor = point.y + highest / n.y.max(1e-6);
-            let road = road_on(&found, DVec3::new(point.x, floor, point.z), n.to_array());
-            let rock = found.surface_height.value() - found.bedrock_clearance.value();
-            let area = cell * width.value() * over;
-            let bearing = (road.soil.is_some() && floor - rock > UNIT.value()).then(|| {
-                let give = found.bearing.elastic.map(|e| area / soil_punch(&road, e, area));
-                let most = found.bearing.embedded.value();
-                bear(&points, (point, n, highest), give, |cell, datum, low| {
-                    virgin_pressure(ground, cell, (datum, low), width).value().min(most)
-                })
-            });
-            let share = bearing.map_or(1.0, |b| b.share);
-            // The virgin ground over the station: as deep over its face as the ground it presses stands, on the mean.
-            let datum = bearing.map_or(ground_is.datum.value(), |b| point.y + b.depth);
-            let stiffness = found.bearing.elastic.map_or(f64::INFINITY, |e| soil_punch(&road, e, area * share));
-            let soil = bearing.map(|b| Yield {
-                cap: area * b.pressure,
-                stroke: floor - rock,
-                sunk: b.sunk,
-                elastic: found.bearing.elastic,
-            });
-            let back = if stiffness.is_finite() { station.state.load.max(0.0) / stiffness } else { 0.0 };
-            let rut = bearing.map_or(datum - (point.y + back).min(floor), |b| b.sunk - back).max(0.0);
-            if soil.is_some() && station.state.load > 0.0 {
+            let query = shoe_query((self.id, k), (cell, &self.track.plate), point, (forward, right));
+            let Probed { found, footing, ground_is, pressed, .. } =
+                probe(ground, &query, (point, flat), (station.state.load, (over, borne)));
+            let stiffness = found.stiffness;
+            if footing.soil.is_some() && station.state.load > 0.0 {
                 // The rut's floor, the lowest ground under the virgin plane, runs on along the ground's slope to the
                 // ground ahead. The station pays for the ground it presses for good, to that floor, by the work it took
                 // to press it there and the soil's coming back; what it presses its leader's rut in it is given back.
@@ -176,8 +152,8 @@ impl GroundTrack {
                 let low = |cell, _| plane_height((under, ground_is.normal), cell_middle(cell));
                 let onto = ground_ahead(ground, (ahead, right), width);
                 let r = if stiffness.is_finite() {
-                    let give = area * share / stiffness;
-                    let soil = Springing { give, most: found.bearing.embedded };
+                    let give = pressed / stiffness;
+                    let soil = Springing { give, most: found.sample.bearing.embedded };
                     compaction_springing(ground, &onto, (width, low), soil).value()
                 } else {
                     compaction_ahead(ground, &onto, width, low).value()
@@ -185,9 +161,9 @@ impl GroundTrack {
                 drag += r;
                 moment += point * r;
             }
-            grounds.push(Some(Footing { road, soil }));
+            grounds.push(Some(footing));
             if let Some(slot) = self.found.get_mut(k) {
-                *slot = Some(Found { sample: found, query, road, datum, rut, stiffness });
+                *slot = Some(found);
             }
         }
         // The drag acts where the stations that pay it stand, weighted by their shares.
@@ -210,30 +186,120 @@ impl GroundTrack {
         let face = heading.cross(axle).try_normalize()?;
         Some(if face.y < 0.0 { -face } else { face })
     }
+}
 
-    /// The query for station `k`'s cell centred under `point` along `forward`: sixteen points on a 4 × 4 grid at the
-    /// centres of its quarters, across the shoes.
-    fn query(&self, k: usize, point: DVec3, (forward, right): (DVec3, DVec3)) -> PatchQuery {
-        let (length, width) = (self.track.cell, self.track.plate.width.value());
-        let mut sample_offsets = [(Meters::new(0.0), Meters::new(0.0)); MAX_SAMPLES];
-        let quarters = [-0.375, -0.125, 0.125, 0.375];
-        let grid = quarters.iter().flat_map(|&f| quarters.iter().map(move |&r| (f, r)));
-        for (o, (f, r)) in sample_offsets.iter_mut().zip(grid) {
-            *o = (Meters::new(f * length), Meters::new(r * width));
-        }
-        PatchQuery {
-            owner: ContactOwner(u64::from(self.id)),
-            sub_id: u16::try_from(k).unwrap_or(u16::MAX),
-            centre: point.to_array().map(Meters::new),
-            forward: forward.to_array(),
-            right: right.to_array(),
-            length: Meters::new(length),
-            width: Meters::new(width),
-            grouser_height: self.track.plate.grouser,
-            sample_offsets,
-            sample_count: u8::try_from(MAX_SAMPLES).unwrap_or(u8::MAX),
-        }
+/// The query of a patch `length` long of the shoes `plate` centred under `point` along `forward`, sub-contact `k` of
+/// contact `id`: sixteen points on a 4 × 4 grid at the centres of its quarters, across the shoes.
+pub(in crate::track_rows) fn shoe_query(
+    (id, k): (u32, usize),
+    (length, plate): (f64, &Plate),
+    point: DVec3,
+    (forward, right): (DVec3, DVec3),
+) -> PatchQuery {
+    let width = plate.width.value();
+    let mut sample_offsets = [(Meters::new(0.0), Meters::new(0.0)); MAX_SAMPLES];
+    let quarters = [-0.375, -0.125, 0.125, 0.375];
+    let grid = quarters.iter().flat_map(|&f| quarters.iter().map(move |&r| (f, r)));
+    for (o, (f, r)) in sample_offsets.iter_mut().zip(grid) {
+        *o = (Meters::new(f * length), Meters::new(r * width));
     }
+    PatchQuery {
+        owner: ContactOwner(u64::from(id)),
+        sub_id: u16::try_from(k).unwrap_or(u16::MAX),
+        centre: point.to_array().map(Meters::new),
+        forward: forward.to_array(),
+        right: right.to_array(),
+        length: Meters::new(length),
+        width: Meters::new(width),
+        grouser_height: plate.grouser,
+        sample_offsets,
+        sample_count: u8::try_from(MAX_SAMPLES).unwrap_or(u8::MAX),
+    }
+}
+
+/// The part of a station's cell that bears on the soil under a roller of a track on links ([`Track::on_links`]).
+#[derive(Clone, Copy, Debug)]
+pub(in crate::track_rows) struct Borne {
+    /// The links' pitch, m.
+    pitch: f64,
+    /// The ground run's tension, N.
+    tension: f64,
+}
+
+impl Borne {
+    /// The share of the cell of `query` that bears where the ground answered `found`. The shoe under the roller stands
+    /// flat, a pitch long. The roller ahead has pressed the soil beside it as flat, so the belt leaves the shoe on soil
+    /// that only springs back: a cable of tension `T` on a bed of `k` pascals a metre and `b` wide, `T z'' = b k z`,
+    /// which bears on `√(T / b k)` of it each side, `k` the
+    /// shoe's own punch over its area.
+    fn share(&self, found: &PatchSample, query: &PatchQuery) -> f64 {
+        let (cell, width) = (query.length.value(), query.width.value());
+        let beside = found.bearing.elastic.map_or(0.0, |e| {
+            let area = self.pitch * width;
+            let bed = flat_punch(e, area) / area;
+            2.0 * libm::sqrt(self.tension / (width * bed))
+        });
+        let share = (self.pitch + if beside.is_finite() { beside } else { 0.0 }) / cell;
+        if share.is_finite() { share.clamp(0.0, 1.0) } else { 1.0 }
+    }
+}
+
+/// What the ground answers a rigid patch of shoes: what it found, the footing its rows stand on and the virgin ground.
+pub(in crate::track_rows) struct Probed {
+    pub found: Found,
+    pub footing: Footing,
+    pub ground_is: Virgin,
+    pub points: Vec<GroundPoint>,
+    /// The area of the shoes' face that presses the ground, m².
+    pub pressed: f64,
+}
+
+/// Asks `ground` what lies under the shoes of `query`'s patch, their bottom through `point` square to their `face`
+/// (the ground's own normal where there is none), which last carried `load`, `over` of the patch over
+/// ground as seen from above and, on links, `borne` on it.
+pub(in crate::track_rows) fn probe(
+    ground: &Ground,
+    query: &PatchQuery,
+    (point, face): (DVec3, Option<DVec3>),
+    (load, (over, borne)): (f64, (f64, Option<Borne>)),
+) -> Probed {
+    let width = query.width;
+    let found = sample(ground, query);
+    let run = borne.map_or(1.0, |b| b.share(&found, query));
+    let area = query.length.value() * width.value() * over * run;
+    let ground_is = virgin(ground, query, &found, width);
+    let points = ground_points(ground, query, &found, width);
+    let n = face.unwrap_or_else(|| DVec3::from_array(ground_is.normal));
+    // Soil that stands rigid until it yields holds the face at the ground it presses: at the higher ground its front has
+    // only begun to come under, the ground it already stands in would carry nothing.
+    let half = [0.5 * query.length.value(), 0.5 * width.value()];
+    let ways = (DVec3::from_array(query.forward), DVec3::from_array(query.right));
+    let under = found.bearing.elastic.is_none().then(|| covered(&points, ways, half));
+    let highest = resting(under.as_deref().unwrap_or(&points), (point, n)).unwrap_or(ground_is.floor.value() - point.y);
+    let floor = point.y + highest / n.y.max(1e-6);
+    let road = road_on(&found, DVec3::new(point.x, floor, point.z), n.to_array());
+    let rock = found.surface_height.value() - found.bedrock_clearance.value();
+    let bearing = (road.soil.is_some() && floor - rock > UNIT.value()).then(|| {
+        let give = found.bearing.elastic.map(|e| area / soil_punch(&road, e, area));
+        let most = found.bearing.embedded.value();
+        bear(&points, (point, n, highest), give, |cell, datum, low| {
+            virgin_pressure(ground, cell, (datum, low), width).value().min(most)
+        })
+    });
+    let share = bearing.map_or(1.0, |b| b.share);
+    // The virgin ground over the shoes: as deep over their face as the ground it presses stands, on the mean.
+    let datum = bearing.map_or(ground_is.datum.value(), |b| point.y + b.depth);
+    let stiffness = found.bearing.elastic.map_or(f64::INFINITY, |e| soil_punch(&road, e, area * share));
+    let soil = bearing.map(|b| Yield {
+        cap: area * b.pressure,
+        stroke: floor - rock,
+        sunk: b.sunk,
+        elastic: found.bearing.elastic,
+    });
+    let back = if stiffness.is_finite() { load.max(0.0) / stiffness } else { 0.0 };
+    let rut = bearing.map_or(datum - (point.y + back).min(floor), |b| b.sunk - back).max(0.0);
+    let found = Found { sample: found, query: *query, road, datum, rut, stiffness };
+    Probed { found, footing: Footing { road, soil }, ground_is, points, pressed: area * share }
 }
 
 /// The road a station's rows meet at `point` on its floor, along the virgin ground's `normal`: soil where the sample is

@@ -27,7 +27,7 @@ pub struct Crawler {
     pub hubs: Vec<JointId>,
 }
 
-fn body(w: &mut World, (mass, size): (f64, DVec3), inertia: [f64; 3], pose: Pose) -> BodyId {
+pub fn body(w: &mut World, (mass, size): (f64, DVec3), inertia: [f64; 3], pose: Pose) -> BodyId {
     let shape = Shape::cuboid(size);
     let props = MassProperties {
         mass: Kilograms::new(mass),

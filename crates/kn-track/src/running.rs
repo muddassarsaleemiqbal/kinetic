@@ -3,6 +3,8 @@
 
 mod adjuster;
 mod gear;
+mod mesh;
+mod path;
 mod resistance;
 mod spans;
 #[cfg(test)]
@@ -10,5 +12,7 @@ mod tests;
 
 pub use adjuster::{Recoil, Settled, Undercarriage, catenary_tension, sag};
 pub use gear::{chordal_speed, open_belt_length, pitch_radius, worn_pitch};
+pub use mesh::{Meeting, Sprocket, Tread};
+pub use path::{Circle, link_pins};
 pub use resistance::{bekker_internal, pin_articulation, roller_bearing};
 pub use spans::{Spans, spans};

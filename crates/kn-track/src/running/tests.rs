@@ -124,3 +124,62 @@ fn internal_resistance_by_hand() {
     let roller = roller_bearing(Newtons::new(40_000.0), Meters::new(0.08), Meters::new(0.22), 0.35).value();
     assert!(close(roller, 0.35 * 40_000.0 * 0.08 / 0.22, 1e-15));
 }
+
+/// Fifty links of 0.19 m round a 20 t excavator's sprocket, two carrier rollers, idler and seven bottom rollers:
+/// every link is its pitch long, the loop closes, no pin stands inside a circle, and the top run hangs by the
+/// parabola that holds the chain's slack, `s = Σ 8 δ² / (3 l)` (Meriam & Kraige, 2012, §5/8).
+#[test]
+fn links_laid_round_their_running_gear_close_and_hang_by_their_slack() {
+    let circle = |x: f64, y: f64, radius: f64| Circle { centre: [x, y], radius };
+    let mut round = vec![circle(-1.8, 0.45, 0.35), circle(-0.6, 0.67, 0.13), circle(0.6, 0.67, 0.13)];
+    round.push(circle(1.85, 0.45, 0.35));
+    round.extend((0..7).map(|i| circle(1.35 - 0.45 * f64::from(i), 0.13, 0.13)));
+    let pins = link_pins(&round, 3, (0.19, 50), [0.3, 0.6]).unwrap();
+    assert_eq!(pins.len(), 50);
+    let far = |a: &[f64; 2], b: &[f64; 2]| libm::hypot(a[0] - b[0], a[1] - b[1]);
+    for (a, b) in pins.iter().zip(pins.iter().cycle().skip(1)) {
+        assert!((far(a, b) - 0.19).abs() < 1e-9, "a link {} m long", far(a, b));
+    }
+    for c in &round {
+        assert!(pins.iter().all(|p| far(p, &c.centre) > c.radius - 1e-9), "{pins:?}");
+    }
+    let low = pins.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+    assert!(low.abs() < 1e-9, "the ground run at {low}");
+}
+
+/// A chain of 0.19 m on 21 teeth met by every second one: its pitch circle is that of 10.5 pitches, a bush at a
+/// gullet's middle stands `0.005 d₁` clear of both sides (ISO 606's seat, `1.01 d₁` across), one drawn in is held by
+/// both, one pulled along by the side ahead of it alone, and one lifted over the teeth by neither.
+#[test]
+fn a_bush_seats_between_its_teeth_and_leaves_over_their_tips() {
+    let s = Sprocket::new(21, 2, 0.19, 0.06).unwrap();
+    assert!((s.radius - 0.19 / (2.0 * libm::sin(2.0 * PI / 21.0))).abs() < 1e-12);
+    let turn = 2.0 * PI / 21.0;
+    let at = |out: f64, ahead: f64| {
+        let (r, a) = (s.radius + out, 4.0 * turn);
+        s.sides([r * libm::cos(a) - ahead * libm::sin(a), r * libm::sin(a) + ahead * libm::cos(a)])
+    };
+    let gaps = |out: f64, ahead: f64| at(out, ahead).map(|m| m.unwrap().gap);
+    for g in gaps(0.0, 0.0) {
+        assert!((g - 0.005 * 0.06).abs() < 1e-12, "{g}");
+    }
+    assert!(gaps(-0.002, 0.0).iter().all(|g| *g < 0.0));
+    let pulled = gaps(0.0, 0.002);
+    assert!(pulled[0] > 0.0 && pulled[1] < 0.0, "{pulled:?}");
+    // Over the teeth it is clear of the tooth ahead, whichever way it goes.
+    let over = s.tip() - s.radius + 0.5 * 0.06;
+    assert!(at(over, 0.04).iter().flatten().all(|m| m.gap > 0.0), "{:?}", at(over, 0.04));
+}
+
+/// A rail over a roller touches it at its nearest place, and pressed aside meets the flange square to its face, which
+/// holds it by Nadal's limit without friction, `Y / Q = tan δ`, until it stands over the flange's top.
+#[test]
+fn a_rail_rolls_on_its_tread_and_is_guided_by_its_flanges() {
+    let t = Tread { radius: 0.08, angle: PI / 3.0, height: 0.02, clearance: 0.005 };
+    let m = t.rolls([[-0.05, 0.079], [0.14, 0.079]]).unwrap();
+    assert!((m.gap + 0.001).abs() < 1e-12 && m.normal[0].abs() < 1e-12);
+    let (n, gap) = t.guides(0.0, 0.005, 1.0).unwrap();
+    assert!(gap.abs() < 1e-12 && (-n[1] / n[0] - libm::tan(PI / 3.0)).abs() < 1e-12);
+    assert!(t.guides(0.0, 0.0, -1.0).unwrap().1 > 0.0);
+    assert_eq!(t.guides(0.021, 0.005, 1.0), None);
+}
