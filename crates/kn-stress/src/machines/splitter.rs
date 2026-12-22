@@ -8,6 +8,8 @@
 //!   its rated load either way. With its unloading valve stuck shut both push on, and at a hard log the motor stalls.
 //! - **The logs** are `kn_impact`'s: clear beech, spruce, and logs with knots that need three and eight times the push. The last stops the
 //!   ram on the relief valve.
+//! - **Its working hose** from the pump's line to the valve perishes in the sun and rubs on the frame, until it splits at the relief valve's pressure and the
+//!   oil goes to the tank instead of the ram ([`kn_net_fluid::Hose`]).
 //! - **Its oil** (40 L) is drawn through a strainer and comes back through a 10 µm filter with a bypass valve at 1.7 bar
 //!   ([`kn_couple_damage::OilCare`]). A pinch of dust in the tank costs the pump a little if it is at work, and nothing if it idles until
 //!   the filter has it; a handful fills the filter, goes round it, and grinds the gears until they push no more. A rag over the strainer starves them, and they rattle.
@@ -23,7 +25,7 @@ use kn_impact::{Log, Wood};
 use kn_math::{Complex, DQuat, DVec3};
 use kn_net::ac::{CLASS_10, Contactor, InductionMotor, MotorPlate, Source};
 use kn_net::fluid::{
-    Check, Cylinder, HYDRAULIC_OIL as OIL, Pump, Relief, SectionalValve, SpoolSolenoid, Unloader, Volume,
+    Check, Cylinder, HYDRAULIC_OIL as OIL, Hose, Pump, Relief, SectionalValve, SpoolSolenoid, Unloader, Volume,
 };
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
 use kn_units::{
@@ -128,6 +130,11 @@ pub struct SplitterReading {
     pub log: (f64, f64),
     /// How far its valve's spool stands open, −1 to 1, and the oil's pull on it toward shut, N.
     pub spool: (f64, f64),
+    /// Its working hose: what it would burst at now, bar, how far its rubber has perished, how much of its cover is worn through, and what
+    /// its split loses, L/min.
+    pub hose: (f64, f64, f64, f64),
+    /// Whether that hose has split.
+    pub burst: bool,
     /// The most push the log has taken, kN, and whether it is split.
     pub most: f64,
     /// Whether the log is in two.
@@ -152,6 +159,7 @@ pub struct Splitter {
     grade: Grade,
     unloader: Handle<Unloader>,
     valve: Handle<SectionalValve>,
+    hose: Handle<Hose>,
     ram: Ram,
     speed: f64,
     drag: f64,
@@ -199,7 +207,7 @@ impl Splitter {
         let site = Site::Shop;
         let tank = OilTank::new(&spec, TANK, Kelvin::from_celsius(WORKED)?, site.day());
         tank.oil.fill(&mut oil);
-        let (pumps, care, ends, unloader, valve, cylinder) = parts;
+        let (pumps, care, ends, unloader, valve, cylinder, hose) = parts;
         let ram = Ram { cylinder, mass: WEDGE, stroke: RAM[2], at: 0.0, speed: 0.0 };
         Some(Self {
             line,
@@ -214,6 +222,7 @@ impl Splitter {
             ends,
             unloader,
             valve,
+            hose,
             ram,
             speed: 0.0,
             drag: fitted.drag.value(),
@@ -317,6 +326,20 @@ impl Splitter {
         self.button
     }
 
+    /// A summer of work: a year goes by at 70 °C in the sun, its hose rubbing on the frame; gives how far its rubber has perished.
+    pub fn season(&mut self) -> f64 {
+        let Some(h) = self.oil.get_mut(self.hose) else { return 0.0 };
+        let sun = Kelvin::from_celsius(70.0).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        h.age(sun, 0.03, (0.18, 0.08), Seconds::new(365.25 * 24.0 * 3_600.0))
+    }
+
+    /// Fits a new hose.
+    pub fn rehose(&mut self) {
+        if let Some(h) = self.oil.get_mut(self.hose) {
+            h.renew();
+        }
+    }
+
     /// Lays a rag over the strainer, or takes it off; says whether one lies there.
     pub fn rag(&mut self) -> bool {
         let covered = if self.care.covered() > 0.0 { 0.0 } else { RAG };
@@ -415,6 +438,11 @@ impl Splitter {
         r.gears.1 = self.pumps.first().and_then(|&p| self.oil.get(p)).map_or(1.0, Pump::full);
         r.spool = self.oil.get(self.valve).map_or((0.0, 0.0), |v| (v.spool(), v.flow_force().value()));
         r.warm = self.tank.reads();
+        if let Some(h) = self.oil.get(self.hose) {
+            let (age, chafe, _) = h.life();
+            r.hose = (1e-5 * h.strength().value(), age, chafe, 6e4 * h.lost().value());
+            r.burst = h.split();
+        }
         r.ram = (self.ram.at, self.ram.speed, 1e-3 * wood);
         r.log = (self.log.travel().value(), self.log.crack().value());
     }
@@ -428,14 +456,15 @@ impl Splitter {
     }
 }
 
-type Parts = ([Handle<Pump>; 2], OilCare, [Node; 2], Handle<Unloader>, Handle<SectionalValve>, Handle<Cylinder>);
+type Parts =
+    ([Handle<Pump>; 2], OilCare, [Node; 2], Handle<Unloader>, Handle<SectionalValve>, Handle<Cylinder>, Handle<Hose>);
 
 /// The oil's circuit, its tank the reference.
 fn circuit() -> (Network<f64>, Parts) {
     let mut oil = Network::<f64>::default();
     let t = Node::REFERENCE;
-    let [large, line, cap, rod, suction, back] = [(); 6].map(|()| oil.node(Domain::Hydraulic));
-    for (n, litres) in [(large, 0.2), (line, 0.5), (cap, 0.3), (rod, 0.3), (suction, 0.3), (back, 0.3)] {
+    let [large, line, feed, cap, rod, suction, back] = [(); 7].map(|()| oil.node(Domain::Hydraulic));
+    for (n, litres) in [(large, 0.2), (line, 0.5), (feed, 0.15), (cap, 0.3), (rod, 0.3), (suction, 0.3), (back, 0.3)] {
         oil.add(Volume::new(n, CubicMeters::new(1e-3 * litres), OIL));
     }
     let mut pump = |to: Node, lpm: f64| {
@@ -449,7 +478,10 @@ fn circuit() -> (Network<f64>, Parts) {
     let mm2 = |a: f64| SquareMeters::new(1e-6 * a);
     let [opens, shuts] = UNLOADS.map(Pascals::from_bar);
     let unloader = oil.add(Unloader::new([large, back, line], opens, shuts, mm2(60.0), OIL));
-    let valve = oil.add(SectionalValve::new([line, back, line, back, cap, rod], mm2(PORTS.0), mm2(90.0), OIL));
+    // Its working hose, 3/4 in and 1.2 m from the pump's line to the valve, rated to work at 100 bar.
+    let hose = Hose::new(line, feed, Meters::new(0.019), Meters::new(1.2), OIL).rated(Pascals::from_bar(100.0), t);
+    let hose = oil.add(hose);
+    let valve = oil.add(SectionalValve::new([feed, back, feed, back, cap, rod], mm2(PORTS.0), mm2(90.0), OIL));
     let [bore, d, stroke] = RAM.map(Meters::new);
     let ram = oil.add(Cylinder::new(cap, rod, bore, d, stroke, OIL));
     // A spin-on element of its class: β10 = 200, 12 g to 3.5 bar, 0.35 bar clean.
@@ -464,7 +496,7 @@ fn circuit() -> (Network<f64>, Parts) {
     for (pump, lpm) in pumps.into_iter().zip(GEARS) {
         care.watch(pump, CubicMeters::new(lpm * LPM / SPEED / 0.95 * 2.0 * PI));
     }
-    (oil, (pumps, care, [large, line], unloader, valve, ram))
+    (oil, (pumps, care, [large, line], unloader, valve, ram, hose))
 }
 
 #[cfg(test)]

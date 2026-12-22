@@ -1,11 +1,14 @@
 //! A cylinder's cushioned end, a quick coupling's two halves, and a section's load check.
 
 use kn_net_core::{Network, Node, PortDrive, PortMotion};
-use kn_units::{CubicMetersPerSecond, Meters, MetersPerSecond, Newtons, Radians, RadiansPerSecond, SquareMeters};
+use kn_units::{
+    CubicMetersPerSecond, Kelvin, Meters, MetersPerSecond, Newtons, Pascals, Radians, RadiansPerSecond, Seconds,
+    SquareMeters,
+};
 
 use super::super::actuate::slopes_hold;
 use super::{DT, LPM, OIL, area, nodes, pump, run};
-use crate::{Cushion, Cylinder, Orifice, QuickCoupling, SectionalValve, SpoolSolenoid};
+use crate::{Cushion, Cylinder, Hose, Orifice, QuickCoupling, SectionalValve, SpoolSolenoid};
 
 const BAR: f64 = 1e5;
 
@@ -146,4 +149,38 @@ fn its_oil_shuts_its_spool() {
     v.command = 0.0;
     (0..120).for_each(|_| super::Element::commit(&mut v, &ctx, &rest));
     assert_eq!(v.spool(), 0.0);
+}
+
+/// A hose's life (`decisions §871`): in an engine bay's heat it perishes in some seven years and bursts under a relief valve's pressure that it held when new;
+/// a chafed cover takes it sooner; a crept crimp weeps a trickle; and a split one loses most of what the pump sends.
+#[test]
+fn a_hose_perishes_and_then_bursts() {
+    let working = Pascals::from_bar(250.0);
+    let hose = || {
+        Hose::new(Node::REFERENCE, Node::REFERENCE, Meters::new(0.016), Meters::new(1.2), OIL)
+            .rated(working, Node::REFERENCE)
+    };
+    let year = Seconds::new(365.25 * 24.0 * 3_600.0);
+    let bay = Kelvin::from_celsius(90.0).expect("a warm engine bay");
+    let (mut h, mut years) = (hose(), 0.0);
+    while h.life().0 < 1.0 && years < 30.0 {
+        h.age(bay, 0.02, (0.0, 0.0), year);
+        years += 1.0;
+    }
+    println!(
+        "{years} years at 90 °C: perished {:.2}, {:.0} bar left of {:.0}",
+        h.life().0,
+        1e-5 * h.strength().value(),
+        1e-5 * 4.0 * working.value()
+    );
+    assert!((5.0..10.0).contains(&years));
+    let mut rubbed = hose();
+    rubbed.age(bay, 0.02, (0.25, 0.0), year);
+    println!("a year rubbing: {:?}, {:.0} bar", rubbed.life(), 1e-5 * rubbed.strength().value());
+    assert!(rubbed.strength().value() < 0.8 * hose().strength().value() && rubbed.life().1 > 0.2);
+    // A new one holds a relief valve's 250 bar; one worn to a third of its rating splits at it.
+    let mut new = hose();
+    assert!(new.strength().value() > working.value() && !new.split());
+    new.cut();
+    assert!(new.split());
 }

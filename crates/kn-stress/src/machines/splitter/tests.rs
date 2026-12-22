@@ -127,7 +127,7 @@ fn a_rag_over_its_strainer_starves_it() {
 }
 
 /// With a small solenoid valve in place of its lever's it still goes, its oil taking most of what the solenoid has over its spring, but both ways cost ten
-/// times the pressure and the motor half as much again; and on the way back that is enough to let the large gear go, so the ram is slower.
+/// times the pressure and the motor half as much again; and on the way back it holds three times the pressure of its lever's valve and the ram is slower.
 #[test]
 fn a_small_solenoid_valve_is_near_its_limit() {
     let does = |button: bool| {
@@ -146,7 +146,37 @@ fn a_small_solenoid_valve_is_near_its_limit() {
     let ((out, back), (slow, slower)) = (does(false), does(true));
     assert!(slow.spool.1 > 30.0 && slow.spool.1 < 38.0 && out.spool.1 < 15.0);
     assert!(slow.oil.0 > 5.0 * out.oil.0 && slow.motor.1 > 1.3 * out.motor.1);
-    assert!(slower.oil.2 && !back.oil.2 && slower.ram.1.abs() < 0.8 * back.ram.1.abs());
+    assert!(slower.oil.0 > 3.0 * back.oil.0 && slower.ram.1.abs() < 0.8 * back.ram.1.abs());
+}
+
+/// Its working hose (§871): new, it holds the relief valve's 200 bar on a hard log. After some seasons in the sun, rubbing on the frame, it splits there, the oil
+/// goes to the tank instead of the ram, and the ram stands. A new hose and it splits again.
+#[test]
+fn a_perished_hose_splits_at_the_relief_valves_pressure() {
+    let mut s = Splitter::new().expect("a circuit for its motor");
+    s.switch();
+    s.run(2.0);
+    s.lay(Wooden::Fork);
+    s.push_lever(1.0);
+    s.run(4.0);
+    let hard = s.reading();
+    println!("new: {:?} {:.0} bar, hose {:?}", hard.burst, hard.oil.0, hard.hose);
+    assert!(hard.oil.0 > 150.0 && !hard.burst && hard.hose.0 > 200.0);
+    let mut seasons = 0;
+    while !s.reading().burst && seasons < 12 {
+        s.season();
+        s.run(1.0);
+        seasons += 1;
+    }
+    let gone = s.reading();
+    println!("{seasons} seasons: hose {:?}, ram at {:.3} m, {:.0} bar", gone.hose, gone.ram.0, gone.oil.0);
+    assert!((3..10).contains(&seasons) && gone.burst && gone.hose.3 > 10.0);
+    assert!(gone.ram.1 < 0.1 * hard.ram.1.max(1e-3) && gone.oil.0 < 0.7 * hard.oil.0);
+    s.rehose();
+    s.run(1.0);
+    let mended = s.reading();
+    println!("mended: {:?}", mended.hose);
+    assert!(!mended.burst && mended.hose.0 > 200.0 && mended.ram.1 > 0.0);
 }
 
 /// A night in the frost: its VG 46 is some 60 times as thick as it works at. The strainer lets a third of it by, the pump drawing bubbles, most of what comes

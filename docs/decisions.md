@@ -26779,3 +26779,20 @@ a tenth gone where its broken wires would have it taken off). A span past what i
 speed that turns a spring's work into its own motion. Nylon gives back half its work, which has it at the 800 km/h seafarers are warned of.
 
 **Left out:** kinks, birdcages and drum crush; the whip's sideways lash, which the straight flight stands in for.
+
+## 871. What a hose's life does to it (`kn_net_fluid::Hose`; `docs/catalogue/fluids.md`, `hose`) (2026-12-22)
+
+**Decision.** A hose was a pressure drop and nothing more. Now it also has a life: its rubber perishes with heat and ozone, its cover wears through where it rubs,
+and its crimp creeps. What it bursts at falls from four times its working pressure (SAE J517's test) as those go, and past that it splits; the split is an orifice
+from its far end to the node it drains to, so the oil leaves instead of going on, and a crept crimp weeps by the cube of its gap, as any narrow gap passes. The
+hose keeps a third terminal for that drain, the reference node by default, so every hose already built is unchanged.
+
+**The rates are estimates,** fitted to what makers advise: a hose in an engine bay's heat is changed at six to eight years. Ageing doubles every 15 K, as rubber's
+does. At 90 °C and a part of ozone in fifty million the model gives seven years to perish, and then 350 bar left of a 1,000 bar rating; a year of rubbing takes
+a tenth of it. A hose's swelling is given too, 0.6 % of its volume a hundred bar, for whoever wants the softness it puts in a brake pedal; nothing asks for it yet.
+
+**Shown** on machines bench 4's log splitter: a 3/4 in hose rated to work at 100 bar carries its pump's 50 L/min to the valve. New, it holds the relief valve's
+200 bar on a fork of beech. Three seasons in the sun, rubbing on the frame, and it splits there: 53 L/min go to the tank and the ram stands.
+
+**One test moved.** That hose's own volume put the splitter's return pressure with a small solenoid valve just under its unloading valve's 45 bar, where it stood
+just over. The test now asks what the small valve plainly shows: three times the pressure of its lever's valve on the way back, and a slower ram.
