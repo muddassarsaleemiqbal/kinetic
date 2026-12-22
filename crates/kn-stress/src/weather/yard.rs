@@ -5,8 +5,9 @@
 //! stand on (`kn_couple_weather::roads`), rained and snowed on, draining and salted.
 //!
 //! Beside them stands what the yard has fitted ([`Fittings`]): a shed under solar panels, and the glass and the air filters of the
-//! pickups in the open. Behind them a power line's three 100 m spans hang from four wood poles ([`Yard::line`]), iced by freezing
-//! rain and brought down by it and the wind.
+//! pickups in the open; and a post feeds five distribution boards, four with their doors off ([`Post`]), which driving rain trips.
+//! Behind them a power line's three 100 m spans hang from four wood poles ([`Yard::line`]), iced by freezing rain and brought down
+//! by it and the wind.
 //!
 //! A shed is a weathered galvanised sheet roof over a concrete slab, 20 m by 15 m and 5 m to its eaves, its walls at the
 //! air's temperature outside. A roof under it sees no sun and no sky, but the sheet, whose heat it takes, and the slab's
@@ -26,6 +27,7 @@ use kn_weather_radiation::sky::black_body;
 use kn_weather_surface::Road;
 
 use super::fittings::Fittings;
+use super::posts::Post;
 use super::scenario::whole;
 use crate::Hasher;
 use crate::save::part;
@@ -147,6 +149,7 @@ pub struct Yard {
     /// The power line and its poles.
     line: Vec<Overhead>,
     row: Row,
+    post: Post,
     /// The black pickup's and the white one's tops in the open, under the hail.
     tops: [Battered; 2],
     /// The air's temperature and wind at the line.
@@ -202,6 +205,7 @@ impl Yard {
             slab: Column::new(&[concrete, soil], slab, Base::Deep(deep), deep),
             line: (0..SPANS).map(|_| Overhead::new(Conductor::RABBIT, SPAN)).collect(),
             row: Row::new(1, SPANS, 0),
+            post: Post::new(),
             tops: [Battered::new((SKIN, TOP), SCREEN); 2],
             air: (air, MetersPerSecond::new(0.0)),
             fittings: Fittings::new(air),
@@ -228,6 +232,7 @@ impl Yard {
                 let _ = span.stand(n, &sample, Amps::ZERO, dt);
             }
             let _ = self.row.stand(&mut self.line, &sample);
+            self.post.stand(&sample, &weather.sky(now), dt);
             self.air = (sample.temperature, sample.wind.speed());
         }
     }
@@ -258,6 +263,12 @@ impl Yard {
     #[must_use]
     pub const fn fittings(&self) -> &Fittings {
         &self.fittings
+    }
+
+    /// Its power's boards.
+    #[must_use]
+    pub const fn post(&self) -> &Post {
+        &self.post
     }
 
     /// Where it stands on the map, east and north.
@@ -318,19 +329,21 @@ impl Yard {
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
         let spans: Vec<(Meters, bool)> = self.line.iter().map(|s| (s.glaze, s.down)).collect();
         let poles: Vec<Option<Fall>> = self.row.poles.iter().map(|p| p.down).collect();
-        let line = (spans, poles, self.air, self.tops, self.fittings.save()?);
+        let line = (spans, poles, self.air, self.tops, self.fittings.save()?, self.post.save()?);
         part::write(&(&self.roofs, &self.ways, &self.sheet, &self.slab, line), "the yard")
     }
 
     pub(super) fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
         let line;
         (self.roofs, self.ways, self.sheet, self.slab, line) = part::read(bytes, "the yard")?;
+        let post: Vec<u8>;
         let fittings: Vec<u8>;
         let (spans, poles): (Vec<(Meters, bool)>, Vec<Option<Fall>>);
-        (spans, poles, self.air, self.tops, fittings) = line;
+        (spans, poles, self.air, self.tops, fittings, post) = line;
         part::same("the yard's spans and poles", spans.len() + poles.len(), self.line.len() + self.row.poles.len())?;
         self.line.iter_mut().zip(spans).for_each(|(span, saved)| (span.glaze, span.down) = saved);
         self.row.poles.iter_mut().zip(poles).for_each(|(pole, saved)| pole.down = saved);
+        self.post.load(&post)?;
         self.fittings.load(&fittings)
     }
 
@@ -343,6 +356,7 @@ impl Yard {
         h.f64(f64::from(u32::try_from(self.row.fallen()).unwrap_or(u32::MAX)));
         self.tops.iter().for_each(|top| h.f64(top.deepest.value()));
         self.fittings.reads().iter().for_each(|&r| h.f64(r));
+        self.post.readings().for_each(|r| h.f64(r.leaked.value()));
         for stands in self.readings() {
             h.f64(stands.surface.value());
             stands.wet.iter().for_each(|&w| h.f64(w));

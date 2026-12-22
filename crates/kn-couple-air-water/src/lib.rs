@@ -15,6 +15,7 @@
 //! - [`bilge`]: a bilge pump on its boat's battery, its float switch, hose and outlet.
 //! - [`wading`]: an engine's intake on a wading machine, the water it breathes drawn into its cylinders and a locked
 //!   cylinder stopping its crank (plan 1.23).
+//! - [`wiring`]: a wading machine's battery, fuse box and connectors, and the current the water takes from them.
 //! - [`cooling`]: a cooling path's air fed through its stacked radiator cores in the heat network.
 
 pub mod bilge;
@@ -29,6 +30,7 @@ pub mod split;
 pub mod swash;
 pub mod wading;
 pub mod wash;
+pub mod wiring;
 
 pub use bilge::BilgePump;
 pub use body::{AeroBody, Jet, Medium, Mounted};
@@ -42,3 +44,4 @@ pub use split::Split;
 pub use swash::ControlRun;
 pub use wading::{EngineIntake, Lock};
 pub use wash::Wash;
+pub use wiring::Wiring;

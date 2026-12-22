@@ -24777,3 +24777,26 @@ full and caves when it is emptied. Ground soaked by rain caves sooner, so scenes
 
 **Left.** Seepage, so a pit beside a river stays dry; the run-off does not know the sea and runs over it as over land; no scene has a
 shore with diggers on it yet.
+
+## 602. Water in electrical boxes (`weather-precip.md` §4, `air-water-hydro.md` §7, audit W12) (2026-12-22)
+
+**Context.** The designs have rain in an open box and a river over a battery leak current to earth. Every box was dry whatever stood
+over it, though residual-current devices, insulation monitors and wet hands were there to feel it.
+
+**Decision.**
+- *An IP code is the test it passed.* A box lets in nothing its second numeral's test covers (IEC 60529: rain to 0°, 15° or 60° from
+  upright, any splash, 1 m of water) and, past it, what comes through its gaps. So the rain's slant matters: it is the wind over the
+  fall speed of the median drop, and a doorway in the lee, or in still rain, stays dry.
+- *A film's conductance is its thickness times the water's conductivity*, by the sum of the widths over the lengths of the paths to
+  earth. Nusselt's film for the rain that runs in, Jeffreys's as it drains, then the drying rate. No table of polluted insulators: the
+  dirt is in the conductivity (0.005 S/m for clean rain, 0.05 for a river or a site's dirt, 5 for the sea).
+- *Under water a live part passes `σ √(4π A)`*, a sphere's exact answer for any compact shape of that area, to a chassis far off. A
+  case close round the part would take more, and electrolysis's 1 to 2 V before any current flows is left out: both are small against
+  the hundred between a river and the sea.
+
+**Effect.** `kn_net_protection::{Enclosure, Proof, Live, Wet}`, `kn_net_ac::Leak`, `kn_couple_weather::Board`, `kn_couple_air_water::Wiring`.
+A site board with its door off in 36 mm/h and 10 m/s leaks 62 mA and trips its 30 mA device; a battery's posts lose 10 A to the sea and
+0.1 A to a river. The weather lab's yard has five boards on a post, and the ford's trucks each a battery in an open tray.
+
+**Left.** Spark leads that misfire when wet; corrosion in a connector that has been wet; condensation in a box without a heater; a drowned
+alternator. The film and the immersion formulas are used from their textbooks' statements, Jeffreys's paper not reached.

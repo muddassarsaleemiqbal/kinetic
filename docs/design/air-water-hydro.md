@@ -656,6 +656,8 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
 3. **Electrical IP-rating ingress:** Submerged unsealed connectors (`E-CONN` below IP67), open alternators and low
    battery terminals leak conductance to chassis earth through `kn-net-dc` (proportional to water conductivity —
    seawater $\approx 5\text{ S/m}$ shorts far harder than freshwater $\approx 0.05\text{ S/m}$!).
+   *As built (`decisions.md` §602):* `kn_net_protection::Enclosure` fills past its IP rating by its gaps, and
+   `kn_couple_air_water::Wiring` puts what its drowned live parts leak on the machine's network.
 4. **Air-intake submersion → engine hydrolock (`docs/catalogue/fluids.md` `duct`):**
    - `kn-couple-air-water` samples `WaterSample` for every combustion engine at the world position of its real placed air-intake mouth (grille
      snorkel, airbox horn, or raised roof snorkel `duct`).

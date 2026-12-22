@@ -23,14 +23,18 @@
 //!   C 5-10, D 10-20 In), here the band's middle ([`Curve::magnetic`]).
 //! - [`Residual`]: a residual-current device's operating band and break times (IEC 61008-1, Table 1), general type
 //!   and type S.
+//! - [`Enclosure`]: the water an electrical box lets in past its IP rating (IEC 60529), in rain or standing in a flood, and
+//!   the current it leaks from its live parts to earth.
 //!
-//! These laws and constants are carried over from the first game's validated protection models.
+//! The time-current laws and constants are carried over from the first game's validated protection models.
 //!
 //! Part of the networks layer (plan, section 19.2). It depends only on `kn-units`, `kn-math` and `libm`; the DC
 //! fuse (`kn-net-dc`) and the AC breaker and residual-current device (`kn-net-ac`) use it. No Bevy.
 
+mod ingress;
 mod law;
 mod residual;
 
+pub use ingress::{Enclosure, Live, Proof, RAIN, RIVER, SEA, Wet};
 pub use law::{BLADE_FUSE, Curve, GG_FUSE, InverseTime, MCB_THERMAL, MCCB_THERMAL};
 pub use residual::{Delay, PICKUP, Residual};

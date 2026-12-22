@@ -12,6 +12,7 @@
 //! - [`grid`]: a lightning stroke on an overhead line, as an arc to earth on the AC network that its breakers clear.
 //! - [`overhead`]: freezing rain's ice on an overhead line's spans, their tension and sag under it, and their parting.
 //! - [`pole`]: the wood poles those lines hang from, and how they come down one after another.
+//! - [`boards`]: rain driven into an electrical box, and what its wet terminals leak to earth.
 //! - [`hail`]: the stones that land on something while hail falls, the dents they leave and the glass they break.
 //! - [`anemometer`]: a cup anemometer's reading anywhere, such as a crane's boom tip.
 //! - [`rail`]: a rail head's state for its adhesion, wet under rain, dew, ice or snow, from the cover where it runs.
@@ -26,6 +27,7 @@
 
 pub mod air;
 pub mod anemometer;
+pub mod boards;
 pub mod decks;
 pub mod drift;
 pub mod feed;
@@ -49,6 +51,7 @@ mod testing;
 
 pub use air::{AirWeather, air_weather};
 pub use anemometer::cup_wind;
+pub use boards::Board;
 pub use decks::{Deck, Decks};
 pub use drift::{Blow, drift};
 pub use feed::Feed;

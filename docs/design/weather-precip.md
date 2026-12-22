@@ -229,6 +229,10 @@ Weather **drives** existing domain solvers through clean typed inputs — never 
 
 ---
 
+*Electrical insulation, as built (`decisions.md` §602):* `kn_couple_weather::Board`: rain slanted by the wind over its drops' fall
+speed gets into a `kn_net_protection::Enclosure` whose lid is off or whose IP rating is under it; the film it leaves on the terminals'
+insulation leaks to earth through `kn_net_ac::Leak`, where a residual-current device sees it.
+
 ## 5. Data layout, solver interface and update rates
 
 ```rust

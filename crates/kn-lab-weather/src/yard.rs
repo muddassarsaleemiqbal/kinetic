@@ -11,7 +11,7 @@ use kn_math::{DQuat, DVec3};
 use kn_shell::Placed;
 use kn_shell::draw::f32_of;
 use kn_shell::tip::hit_shape;
-use kn_stress::weather::{Item, Stands};
+use kn_stress::weather::{Item, Post, Reads, Stands};
 
 use crate::map::{ground, place, real};
 use crate::overlay::{mix, temperature};
@@ -169,6 +169,15 @@ pub(crate) fn battered(top: &Battered) -> String {
         Pane::Diced | Pane::Torn { .. } => "windscreen gone",
     };
     format!("{} dents, the deepest {:.1} mm, {glass}", top.dents, top.deepest.value() * 1e3)
+}
+
+/// The yard's distribution boards, in words.
+pub(crate) fn boards(post: &Post) -> String {
+    let one = |r: Reads| {
+        let (door, state) = (if r.open { "" } else { ", door on" }, if r.on { "on" } else { "TRIPPED" });
+        format!("{}{door} {state} ({:.0} mA)", r.way, r.leaked.value() * 1e3)
+    };
+    format!("site boards with their doors off, looking {}", post.readings().map(one).collect::<Vec<_>>().join("; "))
 }
 
 /// The reading of the thing under `ray`, on bench 2.

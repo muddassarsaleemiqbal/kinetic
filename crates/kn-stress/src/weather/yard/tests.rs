@@ -20,6 +20,7 @@ fn after(out: &Surroundings) -> [f64; 4] {
         slab: Column::road(air),
         line: Vec::new(),
         row: Row::default(),
+        post: Post::new(),
         tops: [Battered::new((SKIN, TOP), SCREEN); 2],
         air: (air, out.wind),
         fittings: Fittings::new(air),

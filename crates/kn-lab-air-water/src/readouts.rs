@@ -319,12 +319,13 @@ fn ford(rig: &Ford) -> (String, Vec<Line>) {
         let engine = if t.running { "engine running".to_owned() } else { format!("HYDROLOCKED on {:.0} cm3", t.drawn) };
         judged(
             format!(
-                "{}: {:.1} m in {:.2} m of water at {:.1} m/s, {:.0} % afloat, {engine}",
+                "{}: {:.1} m in {:.2} m of water at {:.1} m/s, {:.0} % afloat, {engine}, {:.0} mA off its battery",
                 if t.snorkel { "snorkel" } else { "stock intake" },
                 t.at,
                 t.depth,
                 t.speed,
-                100.0 * t.floating
+                100.0 * t.floating,
+                1e3 * t.leak
             ),
             t.running,
         )

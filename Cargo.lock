@@ -3652,6 +3652,7 @@ dependencies = [
  "kn-net-core",
  "kn-net-dc",
  "kn-net-heat",
+ "kn-net-protection",
  "kn-physics",
  "kn-units",
  "serde",
