@@ -70,7 +70,7 @@ pub struct Helipad {
 pub struct Sweep {
     /// The blades, as boxes (size, m, and place), at their flap and as long as they are left.
     pub blades: Vec<(DVec3, Pose)>,
-    /// How fast they turn, rad/s.
+    /// How fast they turn about the disc's normal, rad/s.
     pub rate: f64,
     /// The disc's middle and radius, m; its normal is its own `x`.
     pub disc: Pose,
@@ -234,7 +234,7 @@ impl Helipad {
                 let turned = before.map_or(0.0, |b| across.length().atan2(b.dot(out)));
                 Some(Sweep {
                     blades,
-                    rate: turned * f64::from(STEPS),
+                    rate: turned * f64::from(STEPS) * across.dot(normal).signum(),
                     disc: Pose::new(middle, DQuat::from_rotation_arc(DVec3::X, normal)),
                     radius: out.length(),
                     covers: f64::from(blade.count) * chord / (core::f64::consts::TAU * 0.7 * radius),

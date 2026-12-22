@@ -6,7 +6,7 @@
 //!   clears every panel off the picture.
 //! - [`ScenePlugin`]: phase 0's default scene.
 //! - [`LabPlugin`]: what every lab has: the [`Stage`] its things are [`Placed`] on, the beats its world goes on in and
-//!   the blending between them ([`beat`]), and `Space` to hold it.
+//!   the blending between them ([`beat`]), and `Space` to hold it, `,` and `.` to slow it.
 //! - [`cast`]: the one owner of the bodies a lab draws ([`Cast`]).
 //! - [`crawler`]: a crawler's tracks going round, which have no bodies of their own.
 //! - [`camera`]: the free-flying camera the labs use.

@@ -27,8 +27,8 @@
 //! - **Panel** (F3): what the bench shows (speeds, volts, amps, frequency, the synchroscope, the box's gear), the
 //!   frame's time, and on bench 6 the machines' share and the whole against the scene's budget, green or red, and the
 //!   process's resident memory beside the scene's own budget for it.
-//! - **Drawing:** each engine as a block coloured by its state and its flywheel turning at the crank's speed (scaled
-//!   down to be seen), the box's output beside a tractor's; colours picked in sRGB and the camera exposed for the sun
+//! - **Drawing:** each engine as a block coloured by its state and its flywheel turning with the crank (at speed
+//!   its bar is a blur; `,` slows the lab until it can be followed), the box's output beside a tractor's; colours picked in sRGB and the camera exposed for the sun
 //!   (`palette`, `docs/decisions.md` §267).
 //!
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress` and, for the types

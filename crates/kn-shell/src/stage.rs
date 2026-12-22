@@ -69,27 +69,56 @@ pub struct Placed {
     pub position: DVec3,
     /// Its orientation.
     pub rotation: DQuat,
+    /// How it turns, where it may turn more than half a turn in a beat.
+    pub whirl: Whirl,
     /// Its mesh's stretch along its own axes.
     pub scale: Vec3,
+}
+
+/// How fast a drawn thing turns and what of it goes straight meanwhile, so that between two beats it is drawn on the way
+/// it went ([`Moment::whirled`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Whirl {
+    /// rad/s, about each of the lab's axes.
+    pub rate: DVec3,
+    /// The point it turns about, in its own axes, m: a blade's hub. Its own origin unless said.
+    pub pivot: DVec3,
+}
+
+impl Whirl {
+    /// Still.
+    pub const NONE: Self = Self { rate: DVec3::ZERO, pivot: DVec3::ZERO };
 }
 
 impl Placed {
     /// At a body's pose.
     #[must_use]
     pub const fn of(pose: &Pose) -> Self {
-        Self { position: pose.position, rotation: pose.rotation, scale: Vec3::ONE }
+        Self { position: pose.position, rotation: pose.rotation, whirl: Whirl::NONE, scale: Vec3::ONE }
     }
 
     /// At `position`, unturned.
     #[must_use]
     pub const fn at(position: DVec3) -> Self {
-        Self { position, rotation: DQuat::IDENTITY, scale: Vec3::ONE }
+        Self { position, rotation: DQuat::IDENTITY, whirl: Whirl::NONE, scale: Vec3::ONE }
     }
 
     /// Turned by `rotation`.
     #[must_use]
     pub const fn turned(self, rotation: DQuat) -> Self {
         Self { rotation, ..self }
+    }
+
+    /// Turning at `rate`, rad/s, about each of the lab's axes.
+    #[must_use]
+    pub const fn whirling(self, rate: DVec3) -> Self {
+        Self { whirl: Whirl { rate, pivot: DVec3::ZERO }, ..self }
+    }
+
+    /// Turning at `rate` about the lab's point `hub`, m.
+    #[must_use]
+    pub fn whirling_about(self, rate: DVec3, hub: DVec3) -> Self {
+        Self { whirl: Whirl { rate, pivot: self.rotation.inverse() * (hub - self.position) }, ..self }
     }
 
     /// Stretched by `scale`.
@@ -102,7 +131,7 @@ impl Placed {
 impl From<Transform> for Placed {
     /// A bench's own small part, laid out in single precision near the lab's origin.
     fn from(t: Transform) -> Self {
-        Self { position: t.translation.as_dvec3(), rotation: t.rotation.as_dquat().normalize(), scale: t.scale }
+        Self { scale: t.scale, ..Self::at(t.translation.as_dvec3()).turned(t.rotation.as_dquat().normalize()) }
     }
 }
 

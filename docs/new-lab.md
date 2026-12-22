@@ -20,7 +20,7 @@ in `apps/kinetic/src/main.rs`. Its physics lives in `kn-stress` or lower, never 
 
 They come from [`design/look-stability.md`](design/look-stability.md) §3; `kn-shell` does the work.
 
-- **Add `LabPlugin`.** It gives the stage, the beats, `Space` (hold), and, with the shell's overlay, `F3` and `F4`.
+- **Add `LabPlugin`.** It gives the stage, the beats, `Space` (hold), `,` and `.` (slower, faster), and, with the shell's overlay, `F3` and `F4`.
 - **The world steps in `FixedUpdate`**, one beat of a sixtieth of a second a run, four solver steps; what moves drawn things or
   carries the camera runs after it, in the same chain. Keys, building a bench, panels and the free camera are in `Update`.
   Nothing counts pictures to tell the time.

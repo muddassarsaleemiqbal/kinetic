@@ -125,6 +125,7 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
             Tone::Plain,
         ),
         stacked(&r.stack),
+        reddened(&r.stack),
         (
             format!(
                 "water on a piston {pool:.0} cm³, in the oil {:.1} %; rod bent {:.1} mm",
@@ -157,6 +158,14 @@ fn stacked(s: &StackReading) -> (String, Tone) {
         s.cap
     );
     (line, Tone::Plain)
+}
+
+/// What the exhaust heats and blackens.
+fn reddened(s: &StackReading) -> (String, Tone) {
+    let (celsius, glows) = s.manifold;
+    let red = if glows { ", red in the dark" } else { "" };
+    let line = format!("manifold {celsius:.0} °C{red}; the panel past the stack {:.0} % black", 100.0 * s.blackened);
+    (line, if glows { Tone::Busy } else { Tone::Plain })
 }
 
 /// Bench 3's motor start.

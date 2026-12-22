@@ -19,13 +19,17 @@ use crate::stage::Placed;
 /// A beat: four of the solver's steps at 240 Hz. The agent player's steady clock counts pictures of this very length.
 pub const BEAT: Duration = Duration::from_nanos(16_666_667);
 
-/// How much of a bar across a thing that turns `rate` rad/s is seen, 0 to 1. One that turns most of the way to the next
-/// place it looks the same in a beat seems to jump about, or to turn backwards, where an eye sees a blur: past a
-/// quarter of a radian a beat it goes, and by half a radian it is gone.
+/// How much of a bar across a thing that turns `rate` rad/s is seen, 0 to 1, when the lab's clock goes at `speed` of
+/// real time ([`Time<Virtual>`]'s relative speed). One that turns most of the way to the next place it looks the same
+/// between two pictures seems to jump about, or to turn backwards, where an eye sees a blur: past a quarter of a radian
+/// a sixtieth of a second it goes, and by half a radian it is gone. Slowed, it can be followed.
 #[must_use]
-pub fn seen(rate: f64) -> f32 {
-    (2.0 - crate::draw::f32_of(rate.abs() * BEAT.as_secs_f64()) / 0.25).clamp(0.0, 1.0)
+pub fn seen(rate: f64, speed: f64) -> f32 {
+    (2.0 - crate::draw::f32_of(rate.abs() * speed * BEAT.as_secs_f64()) / 0.25).clamp(0.0, 1.0)
 }
+/// How far something turns in a beat before its `whirl` is asked which way it went, rad: short of it the shorter way
+/// between its two places is the way it took.
+const PLAIN: f64 = 1.5;
 /// The most beats one picture may wait for, a fifteenth of a second; past that the lab goes slower than real time
 /// rather than falling ever further behind.
 const MOST: u32 = 4;
@@ -66,15 +70,43 @@ impl Moment {
         before.slerp(now, self.0)
     }
 
+    /// Between a turn and the one a beat later of a thing that turned at `whirl` rad/s then: more than half a turn a
+    /// beat, the shorter way between them is not the way it went, and slowed it would seem to turn backwards. So the turn
+    /// about its own axis is the measured one and the whole turns that bring it nearest its rate, and what is left over
+    /// (the axis itself moving) goes the short way.
+    #[must_use]
+    pub fn whirled(self, before: DQuat, now: DQuat, whirl: DVec3) -> DQuat {
+        let Some(axis) = whirl.try_normalize().filter(|_| whirl.length() * BEAT.as_secs_f64() > PLAIN) else {
+            return self.turned(before, now);
+        };
+        let went = now * before.inverse();
+        let about = 2.0 * kn_math::det::atan2(DVec3::new(went.x, went.y, went.z).dot(axis), went.w);
+        let whole = ((whirl.length() * BEAT.as_secs_f64() - about) / core::f64::consts::TAU).round();
+        let about = about + whole * core::f64::consts::TAU;
+        let rest = now * (DQuat::from_axis_angle(axis, about) * before).inverse();
+        self.turned(DQuat::IDENTITY, rest) * DQuat::from_axis_angle(axis, about * self.0) * before
+    }
+
     /// Where a thing is in the picture.
     #[must_use]
     pub fn of(self, before: Option<Placed>, now: Placed, leap: Leap) -> Placed {
         let Some(before) = before.filter(|b| *b != now && (now.position - b.position).length() < leap.0) else {
             return now;
         };
-        let position = self.between(before.position, now.position);
-        let rotation = self.turned(before.rotation, now.rotation);
-        Placed { position, rotation, scale: before.scale.lerp(now.scale, crate::draw::f32_of(self.0)) }
+        let rotation = self.whirled(before.rotation, now.rotation, now.whirl.rate);
+        let pivot = now.whirl.pivot;
+        let position = if pivot == DVec3::ZERO {
+            self.between(before.position, now.position)
+        } else {
+            let [was, is] = [before, now].map(|p| p.position + p.rotation * pivot);
+            self.between(was, is) - rotation * pivot
+        };
+        Placed {
+            position,
+            rotation,
+            whirl: now.whirl,
+            scale: before.scale.lerp(now.scale, crate::draw::f32_of(self.0)),
+        }
     }
 }
 

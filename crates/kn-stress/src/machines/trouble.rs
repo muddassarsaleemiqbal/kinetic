@@ -7,12 +7,13 @@
 
 use core::f64::consts::PI;
 
+use kn_corrosion::Grime;
 use kn_couple_machines::{
     Cooling, CoolingInputs, CoolingSpec, ExhaustLine, FuelInputs, FuelSpec, FuelSystem, LubeSpec, Lubrication, Outside,
     Service, TankAir,
 };
 use kn_engine::engine::{Engine, Inputs};
-use kn_engine::exhaust::{Emissions, Mouth, Outside as Morning, RainCap};
+use kn_engine::exhaust::{Emissions, Mouth, Outside as Morning, RainCap, Runner};
 use kn_engine::governor::Governor;
 use kn_math::DVec3;
 use kn_net::fluid::{DIESEL, HYDRAULIC_OIL};
@@ -20,7 +21,8 @@ use kn_net::{Network, Settings};
 use kn_storage::tank::{Shape, Tank, TankSpec};
 use kn_units::{
     CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Kelvin, Kilograms, KilogramsPerCubicMeter,
-    KilogramsPerSecond, Meters, Pascals, RadiansPerSecond, Seconds, SquareMeters, SquareMetersPerSecond, Watts,
+    KilogramsPerSecond, KilogramsPerSquareMeter, Meters, Pascals, RadiansPerSecond, Seconds, SquareMeters,
+    SquareMetersPerSecond, Watts,
 };
 
 use super::specs::four_five;
@@ -60,6 +62,8 @@ const EATS: f64 = 50e-6;
 /// Its exhaust at its rating, m³/s at 700 K, and the soot a full filter holds, g/L.
 const EXHAUST: f64 = 0.6;
 const FULL: f64 = 16.0;
+/// The panel in its stack's way: how far on from the rim and how far off the jet's axis, m.
+const PANEL: [f64; 2] = [0.4, 0.05];
 
 /// What a crash has broken of an engine's circuits; as built, nothing.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -133,6 +137,10 @@ pub struct StackReading {
     pub steam: Option<[f64; 2]>,
     /// How far its rain cap stands open, degrees.
     pub cap: f64,
+    /// Its manifold's temperature, °C, and whether it shows red in the dark.
+    pub manifold: (f64, bool),
+    /// How black the exhaust has made the panel in its way, 0 to 1.
+    pub blackened: f64,
 }
 
 /// The engine, its circuits and its tank.
@@ -144,6 +152,9 @@ pub struct TroubledEngine {
     fuel: FuelSystem,
     service: Service,
     exhaust: ExhaustLine,
+    /// Its manifold, and the panel in its stack's jet.
+    manifold: Runner,
+    panel: Grime,
     tank: Tank,
     tank_air: TankAir,
     trouble: Trouble,
@@ -217,6 +228,8 @@ impl TroubledEngine {
             tank,
             tank_air,
             exhaust: ExhaustLine::diesel(CubicMetersPerSecond::new(EXHAUST), warm),
+            manifold: Runner::manifold(4.5, RATED, warm.value()),
+            panel: Grime::default(),
             trouble: Trouble::None,
             shaft: (0.3, 0.0),
             t_oil: warm.value() + 5.0,
@@ -449,6 +462,9 @@ impl TroubledEngine {
         let clean = Emissions { temperature: line.t_dpf, black: self.exhaust.past() * e.black, ..*e };
         let breath = self.cap.mouth.breathe(&clean, fires, &morning);
         self.cap.step(&breath, 9.806_65, DT);
+        self.manifold.step(e.flow, self.engine.t_exhaust, (self.air, 0.0), DT);
+        let lays = self.cap.mouth.plume(&clean, &breath, &morning).at(PANEL[0], PANEL[1]).blackens(self.air);
+        self.panel.settle(KilogramsPerSquareMeter::ZERO, KilogramsPerSquareMeter::new(lays * DT));
         let litres = |v: CubicMeters| 1e3 * v.value();
         self.reading = TroubleReading {
             time: self.time,
@@ -474,6 +490,8 @@ impl TroubledEngine {
                 dark: 1.0 - breath.smoke.iter().map(|s| 1.0 - s).product::<f64>(),
                 steam: breath.steam.map(|s| s.reach),
                 cap: self.cap.swing.0.to_degrees(),
+                manifold: (celsius(self.manifold.metal), self.manifold.glows()),
+                blackened: self.panel.looks().soot,
             },
             harm,
             filter: [self.exhaust.load().value(), celsius(line.t_dpf), line.back_pressure / 1e5],

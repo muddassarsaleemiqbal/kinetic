@@ -1,5 +1,5 @@
 //! What every lab has: a stage its things are placed on, beats its world goes on in, the flying camera's transform, and
-//! `Space` to hold it.
+//! `Space`, `,` and `.` to hold and slow it.
 
 use bevy::input::InputSystems;
 use bevy::prelude::*;

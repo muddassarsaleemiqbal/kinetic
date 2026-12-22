@@ -78,13 +78,18 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut cast: Cast<Thing>, mut camera: Que
 
 /// A rotor as an eye sees it: its blades while they turn slowly, narrower as they go faster, and in their place the disc they
 /// sweep, which would otherwise be blades that jump a third of a circle from one picture to the next.
-fn rotor(n: usize, sweep: &Sweep, iced: bool) -> Vec<(Thing, Placed, Look)> {
-    let share = seen(sweep.rate);
+fn rotor(n: usize, sweep: &Sweep, iced: bool, speed: f64) -> Vec<(Thing, Placed, Look)> {
+    let share = seen(sweep.rate, speed);
+    let rate = sweep.disc.rotation * DVec3::X * sweep.rate;
     let mut out = Vec::new();
     if share > 0.0 {
         out.extend(sweep.blades.iter().enumerate().map(|(b, (size, pose))| {
             let size = size.as_vec3() * Vec3::new(1.0, share, 1.0);
-            (Thing::Blade(n, b), Placed::of(pose).scaled(size), Look::Solid(Shape::cuboid(DVec3::ONE), RED))
+            (
+                Thing::Blade(n, b),
+                Placed::of(pose).whirling_about(rate, sweep.disc.position).scaled(size),
+                Look::Solid(Shape::cuboid(DVec3::ONE), RED),
+            )
         }));
     }
     if share < 1.0 {
@@ -97,7 +102,7 @@ fn rotor(n: usize, sweep: &Sweep, iced: bool) -> Vec<(Thing, Placed, Look)> {
 }
 
 /// Draws the bench's bodies, its loose parts as boxes, its hull and its water, where it has them.
-pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
+pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thing>) {
     let bodies = lab.rig.world().into_iter().flat_map(|world| {
         world.bodies().filter_map(move |b| {
             let material = world.material(b)?;
@@ -106,18 +111,23 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
             let paint = if material.friction < 0.2 { paint.coloured(ICE) } else { paint };
             // Aluminium, the craft's, in a red that shows against the water.
             let paint = if paint.rgb == Paint::ALUMINIUM { paint.coloured([214, 92, 64]) } else { paint };
-            Some((Thing::Body(b), Placed::of(&world.pose(b)?), Look::Solid(world.shape(b)?, paint)))
+            Some((
+                Thing::Body(b),
+                Placed::of(&world.pose(b)?).whirling(world.velocity(b)?.1),
+                Look::Solid(world.shape(b)?, paint),
+            ))
         })
     });
     let parts = lab.rig.parts().into_iter().enumerate().map(|(i, (size, pose))| {
         let cube = Shape::cuboid(DVec3::ONE);
         (Thing::Part(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, RED))
     });
+    let speed = clock.relative_speed_f64();
     let sweeps = lab.rig.sweeps();
     let white = Paint { rgb: ICE, metal: false };
-    let ice = if sweeps.iter().any(|s| seen(s.rate) >= 1.0) { lab.rig.ice() } else { Vec::new() };
+    let ice = if sweeps.iter().any(|s| seen(s.rate, speed) >= 1.0) { lab.rig.ice() } else { Vec::new() };
     let iced = !lab.rig.ice().is_empty();
-    let rotors = sweeps.iter().enumerate().flat_map(|(n, sweep)| rotor(n, sweep, iced));
+    let rotors = sweeps.iter().enumerate().flat_map(|(n, sweep)| rotor(n, sweep, iced, speed));
     let ice = ice.into_iter().enumerate().map(|(i, (size, pose))| {
         let cube = Shape::cuboid(DVec3::ONE);
         (Thing::Ice(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, white))

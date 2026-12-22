@@ -86,7 +86,7 @@ const fn belt(ground: Ground) -> [u8; 3] {
 }
 
 /// Bench 1's props. The wheel's heading is `+x` and its left `−z`.
-fn tyre(rig: &FlatTrack) -> Vec<Prop> {
+fn tyre(rig: &FlatTrack, speed: f64) -> Vec<Prop> {
     let (w, r) = (rig.wheel(), rig.reading());
     let [length, width] = BELT;
     let mut out = vec![block(belt(rig.setting().1), Vec3::new(length, 0.1, width), Vec3::new(0.0, -0.05, 0.0))];
@@ -94,7 +94,7 @@ fn tyre(rig: &FlatTrack) -> Vec<Prop> {
     let on = |x: f32| x.clamp(-0.5 * SEEN * length, 0.5 * SEEN * length);
     // A mark is as long as the way it goes in a beat, and as much fainter, as an eye or a shutter has it. Drawn sharp, the
     // four of them a metre apart flashed back and forth at the speeds that carry one half way to the next in a beat.
-    let went = f32_of(r.speed.abs() * BEAT.as_secs_f64());
+    let went = f32_of(r.speed.abs() * speed * BEAT.as_secs_f64());
     let mark = faint([206, 206, 196], belt(rig.setting().1), MARK / (MARK + went));
     for k in 0..MARKS {
         let x = (f32::from(k) - run).rem_euclid(length) - 0.5 * length;
@@ -126,7 +126,7 @@ fn tyre(rig: &FlatTrack) -> Vec<Prop> {
     out.push(drum(rubber, free, wide));
     out.push(drum([188, 192, 200], rim, wide * 1.02));
     // A spoke, so its turning shows (inside the wheel once it turns too fast to be followed), and the fork.
-    let share = seen(r.speed / w.size[0].max(0.1));
+    let share = seen(r.speed / w.size[0].max(0.1), speed);
     let spoke = if share > LEFT { [0.12 * rim * share, wide * 1.05] } else { [0.12 * rim * LEFT, wide * 0.9] };
     out.push(Prop {
         form: Form::Block,
@@ -148,9 +148,9 @@ fn tyre(rig: &FlatTrack) -> Vec<Prop> {
 }
 
 /// Everything drawn for `rig` beside its bodies, always as many and in the same order.
-pub(crate) fn props(rig: &Rig) -> Vec<Prop> {
+pub(crate) fn props(rig: &Rig, speed: f64) -> Vec<Prop> {
     match rig {
-        Rig::Tyre(rig) => tyre(rig),
+        Rig::Tyre(rig) => tyre(rig, speed),
         Rig::Crawl(rig) => tracks::props(rig),
         _ => Vec::new(),
     }

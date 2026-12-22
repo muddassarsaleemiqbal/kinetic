@@ -174,7 +174,8 @@ pub(super) fn step(time: Res<Time>, mut lab: ResMut<Lab>, mut drawn: Query<(&mut
             }
         }
         if let Some(pose) = lab.world.pose(d.0) {
-            place.set_if_neq(Placed::of(&pose.compose(&d.1)));
+            let rate = lab.world.velocity(d.0).map_or(DVec3::ZERO, |v| v.1);
+            place.set_if_neq(Placed::of(&pose.compose(&d.1)).whirling_about(rate, pose.position));
         }
     }
 }

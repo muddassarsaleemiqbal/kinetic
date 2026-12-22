@@ -148,6 +148,9 @@ fn drawn(world: &World, body: BodyId) -> Vec<(Thing, Placed, (Shape, Paint))> {
     let (Some(shape), Some(pose), Some(material)) = (world.shape(body), world.pose(body), world.material(body)) else {
         return Vec::new();
     };
+    let rate = world.velocity(body).map_or(DVec3::ZERO, |v| v.1);
+    let whole = Placed::of(&pose).whirling(rate);
+    let part = |at: DVec3, turn| Placed::of(&pose.compose(&Pose::new(at, turn))).whirling_about(rate, pose.position);
     let paint = paint(&material);
     match world.parts(body) {
         _ if shape.volume().value() >= 1e6 => Vec::new(),
@@ -155,9 +158,9 @@ fn drawn(world: &World, body: BodyId) -> Vec<(Thing, Placed, (Shape, Paint))> {
             .list()
             .iter()
             .enumerate()
-            .map(|(i, p)| (Thing::Part(body, i), Placed::of(&pose.compose(&Pose::new(p.at, p.turn))), (p.shape, paint)))
+            .map(|(i, p)| (Thing::Part(body, i), part(p.at, p.turn), (p.shape, paint)))
             .collect(),
-        None => vec![(Thing::Body(body), Placed::of(&pose), (shape, paint))],
+        None => vec![(Thing::Body(body), whole, (shape, paint))],
     }
 }
 

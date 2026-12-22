@@ -5,7 +5,7 @@ use core::time::Duration;
 use bevy::input::InputPlugin;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use kn_math::DVec3;
+use kn_math::{DQuat, DVec3};
 
 use super::{BEAT, Leap, MOST, Pace};
 use crate::camera::Flyer;
@@ -98,4 +98,87 @@ fn held_nothing_moves_and_a_thing_put_elsewhere_is_there_at_once() {
     app.world_mut().get_mut::<Placed>(truck).unwrap().position = DVec3::X * 200.0;
     let [at, _] = picture(&mut app, (truck, camera), 11.0);
     assert!(at >= 200.0, "{at}");
+}
+
+/// A shaft at 2,100 rpm on a thing that moves, and a blade on it.
+#[derive(Component)]
+struct Shaft(f64);
+
+const RATE: f64 = 2100.0 * core::f64::consts::TAU / 60.0;
+
+fn spin(mut shafts: Query<(&mut Shaft, &mut Placed)>) {
+    for (mut s, mut p) in &mut shafts {
+        s.0 += RATE * BEAT.as_secs_f64();
+        let hub = DVec3::X * SPEED * s.0 / RATE;
+        let turn = DQuat::from_rotation_z(s.0);
+        *p = Placed::at(hub + turn * DVec3::X).turned(turn).whirling_about(DVec3::Z * RATE, hub);
+    }
+}
+
+fn press(app: &mut App, key: KeyCode) {
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.release(key);
+    keys.clear();
+    keys.press(key);
+}
+
+/// Slowed 32 times, a shaft at 2,100 rpm turns its true way by the 6.6° a picture that its speed gives, though it goes
+/// 210° between two beats, 150° back by the shorter way, and a blade's middle goes round its hub, not across it.
+#[test]
+fn slowed_a_fast_shaft_turns_the_way_it_turns() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, LabPlugin)).init_resource::<OverlayLines>().add_systems(FixedUpdate, spin);
+    app.init_resource::<ButtonInput<KeyCode>>().insert_resource(Steady(true));
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(BEAT));
+    let shaft = app.world_mut().spawn((Shaft(0.0), Placed::at(DVec3::X))).id();
+    app.world_mut().spawn((Flyer::default(), Transform::default()));
+    for _ in 0..7 {
+        press(&mut app, KeyCode::Comma);
+        app.update();
+    }
+    let speed = app.world().resource::<Time<Virtual>>().relative_speed_f64();
+    assert!((speed - 1.0 / 32.0).abs() < 1e-12, "{speed}");
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+    let mut last: Option<(Vec3, Quat)> = None;
+    for k in 0..300 {
+        app.update();
+        let t = *app.world().get::<Transform>(shaft).unwrap();
+        let hub = t.translation - t.rotation * Vec3::X;
+        if let Some((was, turn)) = last.filter(|_| k > 70) {
+            let (axis, angle) = (t.rotation * turn.inverse()).to_axis_angle();
+            let want = RATE * BEAT.as_secs_f64() / 32.0;
+            let angle = f64::from(angle * axis.z.signum());
+            assert!((angle - want).abs() < 1e-3, "picture {k}: {angle} rad, not {want}");
+            let went = f64::from(hub.x - was.x);
+            assert!((went - SPEED * BEAT.as_secs_f64() / 32.0).abs() < 1e-3 && hub.y.abs() < 1e-3, "{k}: {hub}");
+        }
+        last = Some((hub, t.rotation));
+    }
+}
+
+/// Held, `.` lets one beat go by and no more; running, it brings the clock back to real time and no faster.
+#[test]
+fn held_the_world_goes_on_a_beat_at_a_time() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, LabPlugin)).init_resource::<OverlayLines>().add_systems(FixedUpdate, spin);
+    app.init_resource::<ButtonInput<KeyCode>>().insert_resource(Steady(true));
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(BEAT));
+    let shaft = app.world_mut().spawn((Shaft(0.0), Placed::at(DVec3::X))).id();
+    let beats = |app: &App| app.world().get::<Shaft>(shaft).unwrap().0 / (RATE * BEAT.as_secs_f64());
+    app.update();
+    press(&mut app, KeyCode::Space);
+    app.update();
+    let held = beats(&app);
+    for n in 1..4 {
+        press(&mut app, KeyCode::Period);
+        app.update();
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+        app.update();
+        assert!((beats(&app) - held - f64::from(n)).abs() < 1e-9, "{} beats after {n}", beats(&app) - held);
+    }
+    press(&mut app, KeyCode::Space);
+    app.update();
+    press(&mut app, KeyCode::Period);
+    app.update();
+    assert_eq!(app.world().resource::<Time<Virtual>>().relative_speed_f64(), 1.0);
 }

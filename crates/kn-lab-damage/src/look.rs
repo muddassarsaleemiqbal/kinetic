@@ -82,7 +82,7 @@ pub(crate) fn show(lab: Res<Lab>, mut skins: ResMut<Skins>, mut cast: Cast<Thing
     let world = lab.rig.world();
     let bodies = world.bodies().filter_map(|b| {
         let look = (world.shape(b)?, Paint::of(&world.material(b)?));
-        Some((Thing::Body(b), Placed::of(&world.pose(b)?), look))
+        Some((Thing::Body(b), Placed::of(&world.pose(b)?).whirling(world.velocity(b)?.1), look))
     });
     let cube = (Shape::cuboid(DVec3::ONE), Paint::of(&Material::ALUMINIUM));
     let parts = lab.rig.parts().into_iter().enumerate();

@@ -167,5 +167,8 @@ fn its_stack_shows_how_it_works() {
     let (frost, _) = after(Trouble::Frost, 0.0, 240.0);
     assert!(loaded.stack.gas.0 > 25.0 && loaded.stack.cap > 60.0 && loaded.stack.steam.is_none(), "{:?}", loaded.stack);
     assert!(idle.stack.gas.0 < 0.5 * loaded.stack.gas.0 && idle.stack.cap < 0.6 * loaded.stack.cap, "{:?}", idle.stack);
+    // A working diesel's manifold is far short of red, and its filter leaves a panel clean.
+    let (iron, black) = (loaded.stack.manifold, loaded.stack.blackened);
+    assert!((330.0..450.0).contains(&iron.0) && !iron.1 && black > 0.0 && black < 1e-3, "{iron:?} {black}");
     assert!(idle.stack.steam.is_none() && frost.stack.steam.is_some(), "{:?}", frost.stack);
 }

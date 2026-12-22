@@ -8,7 +8,7 @@ use crate::{cars, ground, props, rails};
 #[test]
 fn bench_one_takes_its_keys_and_draws_the_same_things_whatever_it_shows() {
     let mut lab = Lab::new();
-    let count = |lab: &Lab| props::props(&lab.rig).len();
+    let count = |lab: &Lab| props::props(&lab.rig, 1.0).len();
     let drawn = count(&lab);
     assert!(drawn > 0);
     for act in [Act::Ground, Act::Sweep, Act::More, Act::Deflate, Act::Wear, Act::Puncture, Act::Ground, Act::Ground] {
@@ -75,10 +75,10 @@ fn bench_three_drives_its_crawlers_and_puts_a_track_back() {
     for _ in 0..3 {
         lab.build();
         // Drawn before its first frame, then moved.
-        let drawn = props::props(&lab.rig);
+        let drawn = props::props(&lab.rig, 1.0);
         lab.frame();
         assert!(lab.rig.views().iter().all(|v| v.soil.is_some()) && lab.rig.round().len() == 2);
-        assert_eq!(props::props(&lab.rig).len(), drawn.len());
+        assert_eq!(props::props(&lab.rig, 1.0).len(), drawn.len());
         // Its hull; each wheel's shoes, roller and bar; on either track an idler and three spans of six pieces.
         let Rig::Crawl(rig) = &lab.rig else { unreachable!() };
         assert_eq!(drawn.len(), 1 + 3 * rig.reading().loads.len() + 2 * (1 + 18));

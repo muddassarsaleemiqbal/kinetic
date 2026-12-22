@@ -25117,3 +25117,45 @@ seconds; idling at 1,800 rpm, 8 m/s with the cap at 21°. A diesel shows
 steam only well below freezing, as its exhaust is dry; a petrol engine at 5 °C.
 **Left.** Wind that tears the steam up; the pipe's own warming from cold; soot that blackens
 the pipe and the body behind it. Drops' size, the silencer's size and losses, the cap's hinge and gap are estimates.
+
+## 760. Every lab can be slowed, and gone through a beat at a time (`PLAN.md` §14.2) (2026-12-22)
+
+**Context.** §14.2 asks for a slow-motion inspection that "slows the simulation's clock, never fakes the motion". `Space` held a
+lab still and nothing slowed one. Drawing between two beats took the shorter way between a thing's two places, so a shaft past
+1,800 rpm, which turns more than half a turn a beat, would have turned backwards once slowed; and the machines lab hid that by
+drawing its flywheels at a fiftieth of their speed, which §14.1 forbids.
+
+**Decision.** `,` halves the lab's clock, to 1/32 at least, `.` brings it back, and while it is held `.` lets one beat go by:
+fewer of the same beats a second, so the solver's steps are the very ones it takes at full speed. A `Placed` may say how it turns
+(`Whirl`: its rate, and the point it turns about): `Moment::whirled` adds the whole turns that bring its measured turn nearest its
+rate, and a blade goes round its hub instead of across it. `beat::seen`, which fades a bar too fast to follow, reads the clock's
+speed, so what was a blur at full speed can be followed slowed. The flywheels turn with their cranks.
+
+**Rejected.** Smaller beats while slowed: every lab steps four solver steps a beat, and a lab slowed must do what it does at full
+speed. A strobe: slowed, a shaft can be seen turning, which says more than one that seems to stand.
+
+**Effect.** At 1/32, a shaft at 2,100 rpm turns 6.6° a picture, its true way, by the test. **Left.** What is drawn from a lab's
+own lines (ropes, flows) goes from beat to beat unblended, as before.
+
+## 761. The manifold and the pipe before the catalysts, and soot on what stands in the jet (`PLAN.md` §21.2a, `machines-engines.md` §4; plan 1.18) (2026-12-22)
+
+**Context.** §739 left the exhaust's own warming and the soot it lays on the body behind it. §21.2a wants a manifold that glows
+under sustained load; only the turbocharger's housing had a temperature.
+
+**Decision.**
+- `kn_engine::exhaust::Runner` is a run of metal the gas goes through: heat from it by Depcik and Assanis' `Nu = 0.07 Re^(3/4)`,
+  heat lost to the air by its glow and by Jürges' law. It is red in the dark past Draper's 798 K. An `ExhaustLine` has one before
+  its catalysts, so a cold engine's light later.
+- `Plume` is the jet past the mouth by the round jet's laws (Chen and Rodi 1980), and `Whiff::blackens` the soot it lays on a
+  panel: heat drives the soot there (Waldmann's drift down a slope of temperature), so a cold panel blackens and a hot one does
+  not.
+- Bench 1's troubled engine has a manifold, and a panel 0.4 m past its stack that takes its soot as `kn_corrosion::Grime`, which
+  rain washes.
+
+**Rejected.** A fixed deposition velocity: it blackens a hot panel as fast as a cold one.
+
+**Effect.** The 4.5 L diesel's manifold stands at 386 °C at three quarters of its load, far short of red; a two-litre petrol
+engine's goes red at full load, near 730 °C (the test's sums by hand). Behind a sound filter the panel stays clean, and without
+one it would blacken by some 4 % an hour. **Left.** The turbine still reads the gas as it leaves the cylinders, since its maps
+were fitted with the manifold's loss in them. Drawing the glow is the renderer's (`look-light-camera.md`). The manifold's size and
+its surfaces are estimates.

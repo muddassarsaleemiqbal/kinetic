@@ -109,8 +109,8 @@ impl Default for Follow {
 }
 
 /// Where a body at `pose` is, its world laid `aside`.
-fn place(pose: &Pose, aside: DVec3) -> Placed {
-    Placed::at(pose.position + aside).turned(pose.rotation)
+fn place(pose: &Pose, aside: DVec3, rate: DVec3) -> Placed {
+    Placed::at(pose.position + aside).turned(pose.rotation).whirling(rate)
 }
 
 /// The bars across a wheel's two faces, `[long, high]`, their middles `out` from the wheel's own along its axle, so that
@@ -181,12 +181,13 @@ fn alone(round: &[(BodyId, Round)]) -> bool {
 }
 
 /// Draws the bench's bodies and props where it has them.
-pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
+pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thing>) {
+    let speed = clock.relative_speed_f64();
     let round = lab.rig.round();
     // A lone wheelset is seen without the load on its boxes, and a bench's crawler without the box round its tracks
     // (`props::tracks` draws its hull): they would hide them. Bench 1's wheel is drawn whole by its props.
     let bare = alone(&round) || matches!(lab.rig, Rig::Crawl(_) | Rig::Tyre(_));
-    let props = props::props(&lab.rig);
+    let props = props::props(&lab.rig, speed);
     let views = lab.rig.views();
     let bodies = views.iter().enumerate().flat_map(|(n, view)| {
         let round = &round;
@@ -196,14 +197,15 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
             if shape.volume().value() > DRAWN || (bare && kind.is_none()) {
                 return None;
             }
-            let place = place(&view.world.pose(body)?, view.aside);
+            let place = place(&view.world.pose(body)?, view.aside, view.world.velocity(body)?.1);
             Some((Thing::Body(n, body), place, What::Body(kind, shape, material)))
         })
     });
     let bars = views.iter().enumerate().flat_map(|(n, view)| {
         round.iter().filter_map(move |&(body, kind)| {
-            let rate = view.world.velocity(body)?.1.length();
-            let place = place(&view.world.pose(body)?, view.aside).scaled(stands(kind, seen(rate)));
+            let rate = view.world.velocity(body)?.1;
+            let share = seen(rate.length(), speed);
+            let place = place(&view.world.pose(body)?, view.aside, rate).scaled(stands(kind, share));
             Some((Thing::Bars(n, body), place, What::Bars(kind, view.world.shape(body)?)))
         })
     });

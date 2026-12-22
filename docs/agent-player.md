@@ -48,7 +48,8 @@ reply. A script is one JSON command per line; `#` starts a comment:
   script then gives the same frames on any machine, as fast as it can draw them. **`--far 60000`** stands the lab that
   many metres from the world's origin. **`kinetic --benches`** prints every lab's benches and the keys that show them.
 
-In every lab `Space` holds the bench still while the camera flies, `F4` clears every panel off the picture (the build stamp
+In every lab `Space` holds the bench still while the camera flies (`.` then lets one beat go by), `,` slows its clock by
+half, down to 1/32, and `.` brings it back, `F4` clears every panel off the picture (the build stamp
 stays), and `Alt` flies four times slower.
 
 **`just flicker`** films every bench of every lab this way and finds what flickers

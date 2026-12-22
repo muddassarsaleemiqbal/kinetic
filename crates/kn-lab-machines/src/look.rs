@@ -1,11 +1,12 @@
 //! How the bench is drawn: each engine (or alternator, motor, box output, battery or wagon) as a block coloured by its state with a
-//! flywheel beside it turning at its shaft's speed scaled down fifty times, in a row on a bed. Which machines are
+//! flywheel beside it turning with its shaft, in a row on a bed. Which machines are
 //! drawn, their speeds and their states are plain functions of the lab ([`dials`]); the rest is Bevy.
 
 use bevy::prelude::*;
 use kn_couple_machines::ClutchState;
 use kn_math::{DQuat, DVec3};
 use kn_shell::Placed;
+use kn_shell::beat::seen;
 use kn_shell::camera::Flyer;
 use kn_stress::machines::axle::Region;
 use kn_stress::machines::cold::{ColdStart, Phase};
@@ -266,6 +267,10 @@ pub(crate) struct Block(usize);
 #[derive(Component)]
 pub(crate) struct Flywheel(usize);
 
+/// The bar across a drawn flywheel, its place in the row.
+#[derive(Component)]
+pub(crate) struct Mark(usize);
+
 /// Something drawn for the bench, cleared with it.
 #[derive(Component)]
 pub(crate) struct Drawn;
@@ -357,19 +362,15 @@ pub(crate) fn draw(
             Placed::from(Transform::from_xyz(x, 0.45, -0.3)),
         ));
         // The flywheel stands across the row in front of its block, turning about the row's normal (z).
-        commands
-            .spawn((
-                Drawn,
-                Flywheel(k),
-                Mesh3d(made.wheel.clone()),
-                MeshMaterial3d(made.steel.clone()),
-                Placed::at(DVec3::new(f64::from(x), 0.55, 0.25)).turned(turned(0.0)),
-            ))
-            .with_child((
-                Mesh3d(made.mark.clone()),
-                MeshMaterial3d(made.dark.clone()),
-                Transform::from_xyz(0.0, 0.0, 0.3),
-            ));
+        commands.spawn((
+            Drawn,
+            Flywheel(k),
+            Mesh3d(made.wheel.clone()),
+            MeshMaterial3d(made.steel.clone()),
+            wheel(x, 0.0),
+        ));
+        let bar = (Mesh3d(made.mark.clone()), MeshMaterial3d(made.dark.clone()));
+        commands.spawn((Drawn, Mark(k), bar, mark(&wheel(x, 0.0), 1.0)));
     }
     if let Ok(mut flyer) = camera.single_mut() {
         let span = f64::from(width.clamp(4.0, 60.0));
@@ -387,23 +388,50 @@ fn leaning(pose: &kn_physics::Pose) -> Placed {
     Placed::at(DVec3::new(0.0, 0.45, -0.3) + to(pose.position)).turned(turn)
 }
 
+/// The flywheel of the machine at `x` along the row, turned by `angle`.
+fn wheel(x: f32, angle: f64) -> Placed {
+    Placed::at(DVec3::new(f64::from(x), 0.55, 0.25)).turned(turned(angle))
+}
+
+/// The bar across a flywheel, `share` of it seen: it turns with the crank, and at speed it goes, as an eye loses it;
+/// what is left of it then is inside the wheel. The lab's clock slowed (`,`), it is there to follow.
+fn mark(wheel: &Placed, share: f32) -> Placed {
+    let there = Placed::at(wheel.position + wheel.rotation * (DVec3::Z * 0.3)).turned(wheel.rotation);
+    let size = if share > 0.05 { Vec3::new(share, 1.0, 1.0) } else { Vec3::new(0.05, 0.3, 0.6) };
+    there.whirling_about(wheel.whirl.rate, wheel.position).scaled(size)
+}
+
 /// A flywheel turned by `angle`: its own axis is its local y, laid along the lab's z.
 fn turned(angle: f64) -> DQuat {
     DQuat::from_rotation_x(core::f64::consts::FRAC_PI_2) * DQuat::from_rotation_y(-angle)
 }
 
+/// A block, its colour and its place.
+type Blocks = (&'static Block, &'static mut MeshMaterial3d<StandardMaterial>, &'static mut Placed);
+
 /// Turns each flywheel to its angle and colours each block by its state.
 pub(crate) fn sync(
     lab: Res<Lab>,
     looks: Res<Looks>,
-    mut wheels: Query<(&Flywheel, &mut Placed)>,
-    mut blocks: Query<(&Block, &mut MeshMaterial3d<StandardMaterial>, &mut Placed), Without<Flywheel>>,
+    clock: Res<Time<Virtual>>,
+    mut wheels: Query<(&Flywheel, &mut Placed), Without<Mark>>,
+    mut marks: Query<(&Mark, &mut Placed), Without<Flywheel>>,
+    mut blocks: Query<Blocks, (Without<Flywheel>, Without<Mark>)>,
 ) {
     let Some(made) = &looks.made else { return };
     let dials = dials(&lab);
+    let at = |k: usize| {
+        let rate = dials.get(k)?.rpm * core::f64::consts::TAU / 60.0;
+        Some((wheel(place(k, dials.len().max(1)), *lab.angles.get(k)?).whirling(DVec3::NEG_Z * rate), rate))
+    };
     for (w, mut t) in &mut wheels {
-        if let Some(a) = lab.angles.get(w.0) {
-            t.rotation = turned(*a);
+        if let Some((there, _)) = at(w.0) {
+            t.set_if_neq(there);
+        }
+    }
+    for (m, mut t) in &mut marks {
+        if let Some((there, rate)) = at(m.0) {
+            t.set_if_neq(mark(&there, seen(rate, clock.relative_speed_f64())));
         }
     }
     for (b, mut m, mut t) in &mut blocks {
