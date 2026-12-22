@@ -119,6 +119,7 @@ kn-couple-weather couple 21
 kn-couple-impact couple 21
 kn-couple-fire couple 21
 kn-couple-rigging couple 21
+kn-couple-sensors couple 21
 kn-couple-lod couple 22
 
 kn-stress stress 27

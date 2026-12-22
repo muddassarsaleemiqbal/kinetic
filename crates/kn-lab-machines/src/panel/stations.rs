@@ -3,7 +3,7 @@
 use kn_couple_machines::{Loss, PowerBalance};
 use kn_storage::pack::Contactors;
 use kn_stress::machines::axle::{Axle, Gates, Region};
-use kn_stress::machines::cells::CellLab;
+use kn_stress::machines::cells::{CellLab, Duty, Stage};
 use kn_stress::machines::crank::{CRANK_SECONDS, CrankRig, Lid, Load};
 use kn_stress::machines::mounted::MountedEngine;
 use kn_stress::machines::mower::Mower;
@@ -394,12 +394,23 @@ pub(super) fn cell_lines(c: &CellLab, warp: f64) -> Vec<(String, Tone)> {
     }
     faults.push(if s.pump { "pump running" } else { "pump stopped" });
     let (contactors, fault) = c.bms();
+    let fast = c.fast().filter(|_| c.duty() == Duty::Fast).map(|f| {
+        let (volts, amps) = f.gives();
+        let told = match f.stage() {
+            Stage::Tries(_) => "trying the insulation".to_owned(),
+            Stage::Failed(why) => format!("stopped: {why:?}"),
+            Stage::Charges => format!("{:.0} kW from the mains", f.draws().value() / 1e3),
+            other => format!("{other:?}").to_lowercase(),
+        };
+        let pin = f.hottest_pin().to_celsius();
+        (format!("fast charger {:.0} V, {:.0} A, pins {pin:.0} °C; {told}", volts.value(), amps.value()), Tone::Busy)
+    });
     let bms = match (contactors, fault) {
         (_, Some(f)) => (format!("BMS open: {f:?}"), Tone::Bad),
         (Contactors::Closed, None) => ("BMS closed".to_owned(), Tone::Good),
         (k, None) => (format!("BMS {k:?}"), Tone::Busy),
     };
-    vec![
+    [
         (
             format!("bench 5, cell lab: {}, {}; ×{warp:.0}, {:.0} s", c.duty().name(), faults.join(", "), r.time),
             Tone::Plain,
@@ -430,6 +441,9 @@ pub(super) fn cell_lines(c: &CellLab, warp: f64) -> Vec<(String, Tone)> {
         ),
         (books(&c.balance()), Tone::Plain),
     ]
+    .into_iter()
+    .chain(fast)
+    .collect()
 }
 
 /// Bench 5's crank rig.

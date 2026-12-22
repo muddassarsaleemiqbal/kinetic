@@ -215,7 +215,8 @@ impl Lab {
                 c.set_duty(match c.duty() {
                     Duty::Rest => Duty::Discharge,
                     Duty::Discharge => Duty::Charge,
-                    Duty::Charge => Duty::Rest,
+                    Duty::Charge => Duty::Fast,
+                    Duty::Fast => Duty::Rest,
                 });
                 false
             }

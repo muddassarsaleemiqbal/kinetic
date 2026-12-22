@@ -25284,3 +25284,49 @@ is the rule's for the trailer's weight `G` (71/320/EEC, Annex VIII, 9.2.3 and 9.
 within 2 %.
 
 **Seen** in the physics lab, key `J`: a tug backs onto its trailer, locks, draws it, lets go, and does it again.
+
+## 796. Sensors read where they are bolted (`kn-couple-sensors`) (2026-12-22)
+
+**Context.** `PLAN.md` §17.6a: "the IMU, GPS and speed sensors read at their mounting point, with real noise, bias and lag". The
+computers that will read them are Phase 2; what they read is physics, and nothing had it.
+
+**Choice.** A `Mount` is a pose on a body. An accelerometer feels how its own point's velocity changed since its last sample, less
+gravity, so the turn's own accelerations and its bracket's shake are in it. Each channel lags, is off by a scale and a bias drawn
+once, wanders, is noisy by its datasheet's density, clips and steps. A satellite receiver's error is mostly slow, grows as the sky
+closes, and by corrections comes to centimetres after 20 s, which it loses with its satellites. A pickup counts
+teeth: blind at a crawl, silent on a locked wheel, and once a turn half as fast with a tooth gone. Every draw is by the sensor's
+seed and its sample's number, so a save goes on bit for bit.
+
+**Left.** Terrain hides no satellite unless its caller says so; laser receivers and the guidance chain (CMP-09) wait for the
+computers. **Estimates:** the small silicon unit's figures (typical of the class), 24 satellites in an open sky, 20 s to settle.
+
+**Test.** 0.4 m off the middle of a body at 3 rad/s it reads 3.6 m/s² inward. A 0.005 °/s/√Hz gyroscope summed for 200 s is 0.05° off
+over 400 units. A receiver alone is 2.4 m off, and its fixes a second apart differ by 1.5; corrected, under 5 cm.
+
+## 797. Salt on a wet board (`kn_net_protection::Enclosure::salt`) (2026-12-22)
+
+**Context.** PLAN §17.6a asks for rain on insulation. §602 landed the wet box meanwhile, with the dirt in one fixed conductivity. A
+second model of the same film, with its own drying by the leak's heat, was built for this and is thrown away: two laws for
+one film would answer differently.
+
+**Choice.** What it had that §602 left out goes into §602's box: salt lying on the insulation dissolves in the film by IEC 60507's
+`S = (5.7 σ)^1.03`, dries out with it and stays, and leaves with what runs off, a share `e^(−q t / δ)` of it.
+
+**What came of it.** A drizzle that leaks 12 mA over a clean board leaks 0.9 A over a winter's road salt and trips its 30 mA device; a
+minute's downpour washes it off. The weather yard's boards start salted.
+
+**Left out:** the leak's own heat drying the film, which matters only where no device cuts the current off.
+
+## 798. A DC fast charger (`kn_net_dc::FastCharger`) (2026-12-22)
+
+One nonlinear element with the least of three laws: the current the car asks for, its power at the voltage it finds, and the voltage not
+to pass. It locks, tries the insulation for 5 s, brings its side within 20 V of the battery's, climbs at 20 A/s, and is let go of only
+under 60 V (IEC 61851-23's order; the times are typical). The plug's pins heat by `I² R` and it turns down to keep them under 90 °C, so a worn plug charges slowly.
+In the cell lab (bench 5) the EV pack goes from a tenth to four fifths full at 3 C in under 16 minutes and then tapers. **Estimates:** the
+pins' heat capacity and loss. **Left:** its mains side is a figure in watts, not yet a load on a grid.
+
+## 799. A jet pushes at both its ends (`kn_couple_machines::WaterJet`) (2026-12-22)
+
+A nozzle's body is pushed back by `ρ Q v`, and what the jet lands on takes what it still carries. It falls on its way and slows
+as the air tears it, by an **estimated** 1,600 diameters to a natural log, which puts a 38 mm monitor's jet down some 50 m off. A 2,000 L/min
+one pushes its cart with 980 N. A burst hose is this jet on the hose's last body. **Left:** no scene has a monitor yet.

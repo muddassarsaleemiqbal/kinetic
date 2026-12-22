@@ -45,6 +45,7 @@ kn-fire = { path = "crates/kn-fire" }
 kn-couple-impact = { path = "crates/kn-couple-impact" }
 kn-couple-fire = { path = "crates/kn-couple-fire" }
 kn-couple-rigging = { path = "crates/kn-couple-rigging" }
+kn-couple-sensors = { path = "crates/kn-couple-sensors" }
 kn-corrosion = { path = "crates/kn-corrosion" }
 kn-wear = { path = "crates/kn-wear" }
 kn-fault = { path = "crates/kn-fault" }

@@ -3792,6 +3792,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-couple-sensors"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-physics",
+ "kn-units",
+ "serde",
+]
+
+[[package]]
 name = "kn-couple-terrain"
 version = "0.1.0"
 dependencies = [

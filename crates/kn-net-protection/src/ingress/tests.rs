@@ -1,4 +1,4 @@
-use kn_units::{Meters, MetersPerSecond, Radians, Seconds, SquareMeters};
+use kn_units::{KilogramsPerSquareMeter, Meters, MetersPerSecond, Radians, Seconds, SquareMeters};
 
 use super::{Enclosure, Live, Proof, RIVER, SEA, Wet};
 
@@ -40,6 +40,26 @@ fn a_board_with_its_door_off_leaks_in_driving_rain() {
         shut.step(&rain(slant), second);
         assert_eq!(shut.film().value() > 0.0, wet, "IPx{proof} at {slant}°");
     }
+}
+
+/// A winter's road salt, 0.05 mg/cm², under a driven drizzle of 0.36 mm/h: a film of 20.9 µm holds 23.9 kg/m³, 3.82 S/m, and
+/// leaks 0.90 A at 230 V where a clean board leaks 12 mA, a third of what its device trips at. The drizzle changes that film
+/// every 209 s; 36 mm/h, whose film is 97.2 µm, every 9.7 s, so a minute of it leaves two thousandths of the salt.
+#[test]
+fn a_drizzle_over_road_salt_leaks_and_a_downpour_washes_it_off() {
+    let salt = KilogramsPerSquareMeter::new(5e-4);
+    let drizzle = Wet { rain: MetersPerSecond::new(1e-7), ..rain(45.0) };
+    let amps = |b: &Enclosure| 230.0 * b.leak(RIVER).value();
+    let mut clean = Enclosure { open: true, ..board(Proof::Spray) };
+    let mut salted = Enclosure { salt, ..clean };
+    let second = Seconds::new(1.0);
+    clean.step(&drizzle, second);
+    salted.step(&drizzle, second);
+    assert!((amps(&clean) - 11.6e-3).abs() < 0.1e-3 && (amps(&salted) - 0.89).abs() < 0.01, "{}", amps(&salted));
+    for _ in 0..60 {
+        salted.step(&rain(45.0), second);
+    }
+    assert!((amps(&salted) - 53.6e-3).abs() < 5e-3, "{} A, {:?}", amps(&salted), salted.salt);
 }
 
 /// Stood in 0.2 m of water it fills by its gaps in `2 F √h / (C_d A √(2g))` = 67.3 s, half way up its square root in half of

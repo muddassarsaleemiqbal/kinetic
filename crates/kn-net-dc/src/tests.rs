@@ -5,6 +5,7 @@ use kn_units::{Amps, Coulombs, Henries, Ohms, Radians, RadiansPerSecond, Seconds
 use crate::{Battery, DcMotor, Diode, Fuse, Lamp, Relay, Resistor, Switch};
 use kn_net_core::{Domain, Network, Node, PortDrive, PortMotion};
 
+mod charging;
 mod faults;
 mod latency;
 mod machines;

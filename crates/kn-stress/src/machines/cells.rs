@@ -9,11 +9,12 @@
 //! hours of balancing in minutes.
 
 use kn_couple_machines::{PackLink, PackMeter, PowerBalance};
-use kn_net::dc::{Resistor, Switch};
+pub use kn_net::dc::Stage;
+use kn_net::dc::{FastCharger, Rating, Request, Resistor, Switch};
 use kn_net::{Domain, Handle, Network, Node, Norton, NortonEquivalent};
 use kn_storage::lithium::GRAPHITE;
 use kn_storage::pack::{Contactors, Fault, Pack};
-use kn_units::{Ohms, Seconds, WattsPerKelvin};
+use kn_units::{Amps, Ohms, Seconds, Volts, WattsPerKelvin};
 
 use super::specs::{EV_AMP_HOURS, EV_SERIES, ev_pack};
 
@@ -26,6 +27,9 @@ const LOAD: f64 = 3.7 * 96.0 / EV_AMP_HOURS;
 /// The charger: 4.2 V a cell behind 2 Ω, about 0.4 C into the half-charged pack (an estimate of a simple
 /// constant-voltage charger).
 const CHARGER: (f64, f64) = (4.2 * 96.0, 2.0);
+/// The most the pack is let ask of a fast charger, C, and to what voltage a cell: a little under the BMS's own limit.
+const FAST: f64 = 3.0;
+const FULL: f64 = 4.18;
 /// A nail's short, Ω (ST-04's).
 const NAIL: f64 = 0.005;
 /// The conductance between neighbouring cells, W/K, bare and through a fire barrier (estimates for 50 Ah prismatic
@@ -49,6 +53,8 @@ pub enum Duty {
     Discharge,
     /// From its charger.
     Charge,
+    /// From a motorway's fast charger, plugged in and asked for what the BMS allows, up to 3 C.
+    Fast,
 }
 
 impl Duty {
@@ -59,6 +65,7 @@ impl Duty {
             Self::Rest => "resting",
             Self::Discharge => "discharging at 1 C",
             Self::Charge => "charging to 4.2 V a cell",
+            Self::Fast => "on a fast charger",
         }
     }
 }
@@ -107,6 +114,9 @@ pub struct CellLab {
     link: PackLink,
     load: Handle<Switch>,
     charger: Handle<Norton<f64>>,
+    /// The fast charger and the contactors its plug's pins feed, once it has been brought.
+    fast: Option<(Handle<FastCharger>, Handle<Switch>)>,
+    supply: Node,
     duty: Duty,
     setup: Setup,
     meter: PackMeter,
@@ -138,6 +148,8 @@ impl CellLab {
             link,
             load,
             charger,
+            fast: None,
+            supply: pos,
             duty: Duty::Rest,
             setup: Setup { pump: true, ..Setup::default() },
             meter: PackMeter::new(),
@@ -148,8 +160,49 @@ impl CellLab {
     }
 
     /// Sets what the pack does.
-    pub const fn set_duty(&mut self, duty: Duty) {
+    pub fn set_duty(&mut self, duty: Duty) {
+        if duty == Duty::Fast {
+            let (net, supply) = (&mut self.net, self.supply);
+            let (charger, _) = *self.fast.get_or_insert_with(|| {
+                let plug = net.node(Domain::Electric);
+                let charger = net.add(FastCharger::new([plug, Node::REFERENCE], Rating::MOTORWAY));
+                (charger, net.add(Switch::new(plug, supply)))
+            });
+            if let Some(c) = net.get_mut(charger) {
+                c.unplug();
+                c.plug();
+            }
+        } else if let Some(c) = self.fast.and_then(|(c, _)| self.net.get_mut(c)) {
+            c.stop();
+        }
         self.duty = duty;
+    }
+
+    /// The fast charger, once it has been brought.
+    #[must_use]
+    pub fn fast(&self) -> Option<&FastCharger> {
+        self.fast.and_then(|(c, _)| self.net.get(c))
+    }
+
+    /// Tells the fast charger what the BMS asks for and works the charge contactors as it says.
+    fn talk(&mut self) {
+        let Some((charger, contactors)) = self.fast else { return };
+        let volts: f64 = self.pack.volts().iter().sum();
+        let allowed = self.pack.bms().map_or(0.0, |b| b.limits(self.pack.volts(), self.pack.temperatures()).1);
+        let request = Request {
+            volts: Volts::new(FULL * 96.0),
+            amps: Amps::new(allowed.min(FAST * EV_AMP_HOURS)),
+            battery: Volts::new(volts),
+            insulation: Ohms::new(1e7),
+        };
+        let mut closes = false;
+        if let Some(c) = self.net.get_mut(charger) {
+            c.hears(Some(request));
+            closes = c.closes();
+        }
+        if let Some(s) = self.net.get_mut(contactors) {
+            s.closed = closes;
+        }
     }
 
     /// What the pack does.
@@ -238,6 +291,7 @@ impl CellLab {
         if let Some(c) = self.net.get_mut(self.charger) {
             c.set(charger);
         }
+        self.talk();
         self.link.before(&mut self.net, &self.pack, dt);
         if self.net.solve(dt).is_ok() {
             self.net.commit();

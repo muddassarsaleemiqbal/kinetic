@@ -15,6 +15,7 @@
 //! - [`fuel`]: an engine's fuel system as a placed circuit, from the tank's pick-up to the rail.
 //! - [`service`]: its air filter and its oil wearing out, and the harm that does its rings.
 //! - [`PtoShaft`]: a tractor's drive shaft to its implement, bent, telescoped and pulled apart by the hitch between them.
+//! - [`WaterJet`]: a jet's push back on its nozzle's body, and on what it lands on.
 //! - [`TankAir`]: the air over a tank's fuel, how it breathes, and the water it leaves.
 //! - [`GearOil`]: a transmission's oil, heated by what its parts lose, thinning until its pump cannot hold its pressure.
 //! - [`ExhaustLine`]: a diesel's catalysts and soot filter on its machine, burnt clean on fuel from its own tank.
@@ -46,6 +47,7 @@ pub mod lube;
 mod pto_shaft;
 pub mod service;
 pub mod tank_air;
+mod water_jet;
 
 pub use air_cooled::{AirCooled, AirCooledFaults, AirCooledSpec};
 pub use air_tools::{AirStarter, AirWrench};
@@ -67,6 +69,7 @@ pub use lube::{LubeSpec, Lubrication};
 pub use pto_shaft::{PtoEnd, PtoShaft, PtoShaftSpec, PtoState};
 pub use service::Service;
 pub use tank_air::{Outside, TankAir};
+pub use water_jet::{Thrown, WaterJet};
 
 #[cfg(test)]
 mod tests;

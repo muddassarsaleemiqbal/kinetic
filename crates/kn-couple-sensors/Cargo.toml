@@ -1,0 +1,17 @@
+[package]
+name = "kn-couple-sensors"
+version = "0.1.0"
+description = "Sensors bolted to bodies in the world: inertial units, satellite receivers and wheel-speed pickups, each reading the motion of its own mounting point with its real rate, lag, noise and bias."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-physics.workspace = true
+kn-units.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

@@ -7,7 +7,9 @@ use kn_math::Complex;
 use kn_net::ac::{Leak, Line, ResidualCurrentDevice, Source};
 use kn_net::protection::{Enclosure, Live, Proof, RIVER, Residual};
 use kn_net::{Domain, Handle, Network, Node};
-use kn_units::{Amps, Henries, Meters, Ohms, Radians, RadiansPerSecond, Seconds, SquareMeters, Volts};
+use kn_units::{
+    Amps, Henries, KilogramsPerSquareMeter, Meters, Ohms, Radians, RadiansPerSecond, Seconds, SquareMeters, Volts,
+};
 use kn_weather::ground::Sky;
 use kn_weather_synoptic::Sample;
 
@@ -16,6 +18,9 @@ use crate::save::part;
 /// The ways the boards look: the four with their doors off, then the shut one's.
 const WAYS: [(&str, f64, bool); 5] =
     [("north", 0.0, true), ("east", 90.0, true), ("south", 180.0, true), ("west", 270.0, true), ("west", 270.0, false)];
+
+/// What a winter by a salted road left on the open ones' insulation; the first rain that drives in washes it off.
+const SALT: KilogramsPerSquareMeter = KilogramsPerSquareMeter::new(5e-4);
 
 /// One board and its device.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -71,6 +76,7 @@ impl Post {
             let door = Radians::new(core::f64::consts::FRAC_PI_2);
             let mut enclosure = Enclosure::new(Proof::numeral(4), size, SquareMeters::new(1e-4), door, live);
             enclosure.open = open;
+            enclosure.salt = SALT;
             let board = Board { enclosure, leak, faces: Radians::new(bearing.to_radians()), conductivity: RIVER };
             Fed { board, device, leaked: 0.0 }
         });

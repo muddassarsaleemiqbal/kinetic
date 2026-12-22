@@ -126,3 +126,35 @@ fn the_books_close_on_the_bench() {
         );
     }
 }
+
+/// Plugged into a motorway's fast charger at a tenth full, the pack takes 3 C once its insulation is tried and its side
+/// brought up: seven tenths of 50 Ah at 150 A is 14 min, and it is there within 16, no cell past its limit. Then the
+/// current falls away as its cells come to the voltage asked, and unplugged, the contactors open on no current.
+#[test]
+fn a_fast_charge_fills_to_four_fifths_and_tapers() {
+    let mut l = lab();
+    let spec = l.pack.spec().clone();
+    for c in l.pack.cells_mut() {
+        c.set_state_of_charge(&spec, 0.1);
+    }
+    l.run(2.0, DT);
+    l.set_duty(Duty::Fast);
+    l.run(5.0, DT);
+    assert!(l.reading().amps.abs() < 0.1, "{} A while it tries the insulation", l.reading().amps);
+    let mut minutes = 0.0;
+    while l.reading().charge.0 < 0.8 && minutes < 30.0 {
+        l.run(15.0, 1.0 / 24.0);
+        minutes += 0.25;
+    }
+    let r = l.reading();
+    assert!((13.5..16.0).contains(&minutes) && l.bms().1.is_none(), "{minutes} min, {:?} {r:?}", l.bms());
+    l.run(900.0, 1.0 / 24.0);
+    let late = l.reading();
+    assert!(late.amps > -30.0 && late.charge.0 > 0.95 && late.cells.1 < 4.2, "{late:?}");
+    let drawn = l.fast().unwrap().draws().value();
+    assert!(drawn > -late.volts * late.amps);
+    l.set_duty(Duty::Rest);
+    l.run(3.0, DT);
+    let gone = l.fast().unwrap();
+    assert!(!gone.closes() && gone.gives().0.value() < 60.0 && l.reading().amps.abs() < 0.1);
+}
