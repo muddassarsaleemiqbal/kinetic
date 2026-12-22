@@ -36,6 +36,9 @@ pub struct World {
     pub(crate) stowed: Directory<crate::save::RegionKey, crate::stow::Stowed>,
     /// Regions brought back because a change reached into them while away, for the caller's weather catch-up.
     pub(crate) strays: Vec<(crate::save::RegionKey, u64)>,
+    /// The plates standing in the ground, as what holds them set them for the coming pass: not part of a save.
+    #[serde(skip)]
+    pub(crate) shores: Vec<crate::cave::Shore>,
 }
 
 impl World {
@@ -54,6 +57,7 @@ impl World {
             overflow: Ledger::new(),
             stowed: Directory::new(),
             strays: Vec::new(),
+            shores: Vec::new(),
         }
     }
 
@@ -190,18 +194,22 @@ impl World {
         sum.absorb(&mut away).then_some(sum)
     }
 
+    /// Marks patch `key`, if it is made, for a caving check.
+    pub(crate) fn unsettle(&mut self, key: PatchKey) {
+        if self.patches.contains(key)
+            && let Err(at) = self.unstable.binary_search(&key)
+        {
+            self.unstable.insert(at, key);
+        }
+    }
+
     /// Marks the patches whose faces `cell` can reach for a caving check, and wakes the loose soil around it.
     pub(crate) fn shaken(&mut self, cell: CellPos) {
         let key = PatchKey::of(cell);
         let (px, pz) = key.coords();
         for dz in -1..=1 {
             for dx in -1..=1 {
-                let k = PatchKey::at(px + dx, pz + dz);
-                if self.patches.contains(k)
-                    && let Err(at) = self.unstable.binary_search(&k)
-                {
-                    self.unstable.insert(at, k);
-                }
+                self.unsettle(PatchKey::at(px + dx, pz + dz));
             }
         }
         self.wake(BlockKey::of(cell));

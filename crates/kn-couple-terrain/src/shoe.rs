@@ -3,6 +3,8 @@
 //! Bekker test wheel (plan 1.10) until the brush tyre of 1d.
 
 #[cfg(test)]
+mod edge;
+#[cfg(test)]
 mod hill;
 mod lie;
 mod press;

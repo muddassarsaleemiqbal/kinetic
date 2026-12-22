@@ -7,7 +7,7 @@ use kn_terrain_contact::SurfaceClass;
 use kn_terrain_world::{CELL, UNIT, World as Ground};
 use kn_units::{Meters, Newtons};
 
-use super::super::ground::{Found, commits, left};
+use super::super::ground::{Found, borne, commits, left};
 use super::mesh::SETTLING;
 use super::shoes::Shoe;
 use super::{Floor, LinkTrack, Print, Rail, Row};
@@ -79,8 +79,9 @@ impl LinkTrack {
         }
     }
 
-    /// After the step ([`Self::finish`]): the ruts of the shoes that lifted off `ground`, as the terrain's commits. A
-    /// shoe carries the soil under it itself until then (`Floor`).
+    /// After the step ([`Self::finish`]): the ruts of the shoes that lifted off `ground`, as the terrain's commits, and
+    /// what those on it bear down with, for the faces near them. A shoe carries the soil under it itself until it lifts
+    /// off (`Floor`).
     #[must_use]
     pub fn commits(&mut self, ground: &Ground) -> Vec<Commit> {
         let mut edits = Vec::new();
@@ -92,6 +93,8 @@ impl LinkTrack {
                 edits.extend(left(ground, &found, (at.to_array(), floor, give), normal.to_array()));
             }
         }
+        let standing = self.ground.iter().filter(|g| g.link.is_some());
+        edits.extend(standing.filter_map(|g| borne(g.found.as_ref()?, g.state.load)));
         commits(edits, self.id, &mut self.sub)
     }
 

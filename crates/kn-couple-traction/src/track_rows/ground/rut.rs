@@ -25,10 +25,18 @@ impl GroundTrack {
         for (station, found) in self.track.stations.iter().zip(&self.found) {
             if let Some(found) = found {
                 edits.extend(pressed(ground, found, pose.transform_point(station.local), station.state.load));
+                edits.extend(borne(found, station.state.load));
             }
         }
         commits(edits, self.id, &mut self.sub)
     }
+}
+
+/// What a cell of a track that the ground answered `found` bears down with under `load`, for the faces near it.
+pub(in crate::track_rows) fn borne(found: &Found, load: f64) -> Option<Edit> {
+    let q = &found.query;
+    let soft = found.sample.surface_class != SurfaceClass::Rigid;
+    soft.then(|| Edit::bears(q.centre, load * found.road.normal.y, q.length.value() * q.width.value())).flatten()
 }
 
 /// `edits` as commits of contact `id`, numbered on from `sub`.

@@ -23491,3 +23491,37 @@ agrees with it wherever it can be read.
 **Left out:** wind along the boom, as in the code; ice on the tubes; and re-cutting a boom that has lost a member, which is
 the caller's to do when it sees the weld break. No scene's crane stands in a wind yet: the machine scene's jib is one of the
 timed gates, and takes this with the weather when the site scene has a crane.
+
+## 643. A face with a load behind it, and shoring (terrain.md §4.3; audit D4)
+
+A face caved only by its own weight, so a lorry could stand on the lip of a trench, and nothing could hold a face up.
+
+**One law for the loaded face.** The design has Culmann's wedge with a surcharge under 2 m and Bishop's slices over it. Asked
+only whether a slip holds, Bishop's simplified method needs no iteration, since its factor of safety is one, and on a slip of
+no curvature it is the sliding wedge's own balance. So one sum serves both (`kn_terrain_soil::Slip`): on planes it gives
+Culmann's height, and `2 q / γ` less under a surcharge, to 0.1 %; on arcs a 45° slope stands to 8.94 m where Taylor's chart
+(1937) has 8.96.
+
+**Which slips, and how wide.** Every contact on soft ground gives its load in every step (`Edit::Bear`, from tyres, both
+tiers of track and the shoes under pads and rigid wheels). On the caving tick eight lines go from each load to the toes within
+4 m, and through each toe planes and arcs that come up behind the load. A slip under a wheel is no endless trench's: the load
+is carried by the width it spreads to at the toe, one across to two down, `b + H`, and the drag on the block's ends is left
+out. A wheel 0.3 m broad at the edge of a clay face breaks it at 131 kN for 2 m and 258 kN for 3 m, the hand's wedge to 1 %.
+The worst slip's block turns loose where it stands and the relaxation runs it out. A 24 t machine on four pads, 0.15 m from a
+1 m trench in loam, leans 30° into it within three seconds, and 2.5 m back, or behind sheet piles, it stands.
+
+**Rejected:** a surcharge on the caving pass's own table of heights (it looks 1 m out and one cell wide, and knows no
+spreading: every wheel would have broken every edge); the load's pressure kept on the cells it lay on, as the ruts' memory is
+(a machine that has driven off would go on pressing).
+
+**Shoring.** For the ground a plate is a line in plan with a top and a foot: a crest behind it sees the plate's top as its
+toe, unless the ground in front lies more than 0.61 m under its foot, OSHA's two feet. For the body that holds the plates
+(`Shoring`: sheet piles, a trench box, a wall) each point of each side takes a pressure between Rankine's active and passive,
+at rest where it was set, active 0.1 % of its depth away from the soil and passive 2 % into it, with what stands behind
+spread through the soil onto it. So a box between two faces is squeezed by both, a wall let go moves out until the soil
+goes active, and a strut's load is what its structure finds. The springs are explicit: damped for the step's own lag, and no
+stiffer than a quarter of the body's mass over a step squared, so a light sheet moves further to the same pressures.
+
+**Left out.** Soil strength lost to water (the caving pass has the same one strength a kind, §129); the rest rows' carriers
+(`Rest`), which stand on the ground's columns without a contact patch; loose soil, which still flows through a plate's line;
+friction and bending of the plates.

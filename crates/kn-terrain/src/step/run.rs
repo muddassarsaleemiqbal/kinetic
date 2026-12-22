@@ -2,9 +2,10 @@
 
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{
-    CellPos, FinePatch, MacroMap, PatchKey, SaveError, World, advance_parcels, cave_pass, relax_pass,
+    Bearing, CellPos, FinePatch, MacroMap, PatchKey, SaveError, Shore, World, advance_parcels, bear_pass, cave_pass,
+    relax_pass,
 };
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, Seconds};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
 
 use crate::weather::{Weather, weather_tick};
 
@@ -99,6 +100,16 @@ pub enum Edit {
         /// The density it is left at, unless it is denser already.
         density: KilogramsPerCubicMeter,
     },
+    /// Bears down on `cell` with `load` over a contact `breadth` broad through this step: what a face near it has to hold
+    /// besides itself (`terrain.md` §4.3, edge failure under load). It changes nothing by itself.
+    Bear {
+        /// The cell under its middle.
+        cell: CellPos,
+        /// How hard it presses down.
+        load: Newtons,
+        /// The side of a square of its contact's area.
+        breadth: Meters,
+    },
     /// Throws loose soil into the air.
     Launch {
         /// Its soil.
@@ -112,7 +123,19 @@ pub enum Edit {
     },
 }
 
+/// The least a contact's load has to be for a face to ask after it, N: ten kilograms.
+const FELT: f64 = 98.0;
+
 impl Edit {
+    /// What a contact with its middle at `centre` and `area` m² of ground under it bears down with, `load` newtons:
+    /// nothing worth a face's notice under ten kilograms.
+    #[must_use]
+    pub fn bears(centre: [Meters; 3], load: f64, area: f64) -> Option<Self> {
+        let [x, _, z] = centre;
+        let breadth = Meters::new(libm::sqrt(area.max(0.0)));
+        (load > FELT).then(|| Self::Bear { cell: CellPos::under(x, z), load: Newtons::new(load), breadth })
+    }
+
     /// The cell the edit is about: a launch's is the cell under its start.
     fn cell(&self) -> CellPos {
         match self {
@@ -124,6 +147,7 @@ impl Edit {
             | Self::Till { cell }
             | Self::Clear { cell, .. }
             | Self::Pack { cell, .. }
+            | Self::Bear { cell, .. }
             | Self::Deposit { cell, .. } => *cell,
             Self::Launch { position: [x, _, z], .. } => CellPos::under(*x, *z),
         }
@@ -148,7 +172,7 @@ type Saved = (u64, Vec<u8>, Vec<(u32, Ledger)>, u64, Vec<(Weather, Seconds)>, u6
 /// What one step did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StepReport {
-    /// Ticks of bank that caved off faces.
+    /// Ticks of bank that caved off faces, of themselves or under a load.
     pub caved: u64,
     /// Loose blocks still settling after the step.
     pub settling: usize,
@@ -197,6 +221,12 @@ impl Terrain {
         }
     }
 
+    /// Sets the plates that shore up faces from now on ([`World::set_shores`]): whoever holds them sets them before a
+    /// step whenever they have moved.
+    pub fn set_shores(&mut self, shores: Vec<Shore>) {
+        self.world.set_shores(shores);
+    }
+
     /// Steps run so far.
     #[must_use]
     pub const fn steps(&self) -> u64 {
@@ -215,12 +245,18 @@ impl Terrain {
         commits.sort_by(|a, b| {
             (PatchKey::of(a.edit.cell()), a.body, a.sub).cmp(&(PatchKey::of(b.edit.cell()), b.body, b.sub))
         });
+        // What bears on the ground is asked for in the steps that check its faces, so a contact gives its load in every step.
+        let bears = |c: &Commit| match c.edit {
+            Edit::Bear { cell, load, breadth } => Some(Bearing { cell, load, breadth }),
+            _ => None,
+        };
+        let loads: Vec<Bearing> = commits.iter().filter_map(bears).collect();
         for c in commits {
             self.apply(c);
         }
         let mut report = StepReport::default();
         if self.step.is_multiple_of(RELAX_EVERY) {
-            report.caved = cave_pass(&mut self.world);
+            report.caved = cave_pass(&mut self.world).saturating_add(bear_pass(&mut self.world, &loads));
             for _ in 0..RELAX_PASSES {
                 report.settling = relax_pass(&mut self.world);
             }
@@ -281,6 +317,8 @@ impl Terrain {
             Edit::Clear { cell, leave, to } => self.world.clear_snow(cell, leave, to),
             Edit::Pack { cell, density } => self.world.pack_snow(cell, density),
             Edit::Deposit { cell, kind, ticks } => self.world.deposit_wide(cell, kind, u64::from(ticks)),
+            // The step hands the loads to the faces' check.
+            Edit::Bear { .. } => {}
             Edit::Launch { kind, ticks, position, velocity } => {
                 let _ = self.world.launch(kind, ticks, position, velocity);
             }

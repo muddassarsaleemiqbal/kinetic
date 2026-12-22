@@ -24,7 +24,7 @@ pub use ledger::{Ledger, TICK, ticks_in};
 pub use shear::{brittle, ductile, strength};
 pub use sinkage::{Bekker, REFERENCE_WIDTH, Reload, Rut, compaction_resistance};
 pub use soil::{Elastic, Reference, RigidSurface, SoilKind, SoilParams, TABLE_2_3};
-pub use stability::{culmann_height, tension_crack_depth};
+pub use stability::{Slice, Slip, culmann_height, tension_crack_depth};
 pub use state::{
     LATENT_HEAT_OF_FUSION, MELTING_POINT, WATER_DENSITY, cling, frost_advance, mat_capacity, repose, wetted,
 };

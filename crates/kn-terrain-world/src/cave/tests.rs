@@ -9,7 +9,7 @@ use crate::strata::Strata;
 use crate::world::World;
 
 /// Units in a metre: 1 m / 40 µm.
-const PER_METER: i64 = 25_000;
+pub(super) const PER_METER: i64 = 25_000;
 
 fn gamma(kind: SoilKind) -> PascalsPerMeter {
     PascalsPerMeter::new(kind.params().bank_density.value() * GRAVITY)
@@ -41,7 +41,7 @@ fn a_cohesive_face_stands_at_culmanns_height_for_its_own_slope() {
 }
 
 /// Ground of `kind` 5 m deep with a trench `depth` metres deep, 1 m wide, 5 m long, dug by a tool.
-fn trench(kind: SoilKind, depth: i64) -> World {
+pub(super) fn trench(kind: SoilKind, depth: i64) -> World {
     let mut w = World::new(MacroMap::flat(0, Strata::new(&[(kind, 5 * PER_METER)])));
     for z in -20..20 {
         for x in 0..8 {
@@ -53,7 +53,7 @@ fn trench(kind: SoilKind, depth: i64) -> World {
 }
 
 /// Caves and settles until quiet; returns the ticks caved.
-fn settle(w: &mut World) -> u64 {
+pub(super) fn settle(w: &mut World) -> u64 {
     let mut caved = 0;
     for _ in 0..3000 {
         let c = cave_pass(w);

@@ -46,4 +46,4 @@ mod tests;
 
 pub use press::GroundTrack;
 pub(super) use press::{Found, Probed, probe, shoe_query};
-pub(super) use rut::{commits, left};
+pub(super) use rut::{borne, commits, left};

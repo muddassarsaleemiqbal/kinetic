@@ -19,7 +19,7 @@ mod strata;
 mod world;
 
 pub use bake::{BAKE_THRESHOLD_MM, BakedLayer};
-pub use cave::{GRAVITY, MARCH, cave_pass, stable_height};
+pub use cave::{Bearing, GRAVITY, MARCH, Shore, bear_pass, cave_pass, stable_height};
 pub use coord::{
     BLOCK_CELLS, BlockKey, CELL, CellPos, DIRS, Dir, PATCH_CELLS, PatchKey, TileKey, UNIT, UNITS_PER_CELL,
 };

@@ -7,6 +7,7 @@ use kn_terrain_soil::SoilKind;
 use kn_units::{Meters, PascalsPerMeter};
 
 use crate::cave::face::{GRAVITY, stable_height};
+use crate::cave::shore::{Shore, toe_height};
 use crate::coord::{CELL, CellPos, DIRS, PATCH_CELLS, PatchKey, UNIT};
 use crate::relax::{SETTLE, floor_u64, loose_units};
 use crate::world::World;
@@ -68,9 +69,10 @@ fn holds() -> Holds {
 fn plan_patch(world: &World, key: PatchKey, holds: &Holds) -> Vec<Cave> {
     let mut out = Vec::new();
     let o = key.origin();
+    let shores = world.shores_near(key, 1.5);
     for z in 0..PATCH_CELLS {
         for x in 0..PATCH_CELLS {
-            if let Some(c) = plan_cell(world, CellPos::new(o.x + x, o.z + z), holds) {
+            if let Some(c) = plan_cell(world, CellPos::new(o.x + x, o.z + z), holds, &shores) {
                 out.push(c);
             }
         }
@@ -79,7 +81,7 @@ fn plan_patch(world: &World, key: PatchKey, holds: &Holds) -> Vec<Cave> {
 }
 
 /// Whether the crest at `cell` fails, and by how much.
-fn plan_cell(world: &World, cell: CellPos, holds: &Holds) -> Option<Cave> {
+fn plan_cell(world: &World, cell: CellPos, holds: &Holds, shores: &[Shore]) -> Option<Cave> {
     let bank = world.solid_units(cell);
     let kind = world.kind_at(cell, bank)?;
     let table = holds.get(kind.index())?;
@@ -91,6 +93,7 @@ fn plan_cell(world: &World, cell: CellPos, holds: &Holds) -> Option<Cave> {
         for &hold in runs {
             toe = toe.step(*d);
             let surface = exact(world.solid_units(toe))? + loose_units(world.loose_ticks(toe));
+            let surface = if shores.is_empty() { surface } else { toe_height(shores, cell, toe, surface) };
             let need = top - surface - hold;
             if need > SETTLE {
                 drop = drop.max(need);

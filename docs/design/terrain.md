@@ -704,6 +704,10 @@ rakes), so the tests cover edge minima.
   surcharge, and in Bishop's simplified method of slices (Bishop, "The use of the slip circle in the stability
   analysis of slopes", *Géotechnique* 5(1), 1955) for faces taller than 2 m, where curved slips govern. When the face
   fails, the failed soil becomes loose and the ground row under the wheel loses its support, so the truck tips.
+  *As built* (`decisions.md` §643): every wheel, track shoe and pad tells the terrain step what it bears down with
+  (`Edit::Bear`), and `bear_pass` asks the slips through each toe within 4 m of it, by Bishop's method at a factor of one,
+  whose plane is Culmann's wedge, for faces of every height. Supports are `kn_terrain_world::Shore` for the ground and
+  `kn_couple_terrain::Shoring` for the body that holds them.
 
 ### 4.4 Design surfaces and machine guidance
 

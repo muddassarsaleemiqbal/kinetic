@@ -37,8 +37,8 @@
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
 use kn_terrain::{
-    Commit, compaction_ahead, firm_beside, ground_ahead, plane_rut_edits, remembered_on, rim_rut_edits, rut_floor,
-    sample, snow_ahead,
+    Commit, Edit, compaction_ahead, firm_beside, ground_ahead, plane_rut_edits, remembered_on, rim_rut_edits,
+    rut_floor, sample, snow_ahead,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
@@ -501,8 +501,11 @@ impl Shoe {
             plane_rut_edits(&commit, normal)
         };
         let on = DVec3::new(low.x, datum, low.z);
+        // And what it bears down with, for the faces near it.
+        let borne = Edit::bears(patch.centre.to_array().map(Meters::new), force.value(), patch.length * self.width);
         remembered_on(ground, edits, (on, normal), width, Pascals::new(most))
             .into_iter()
+            .chain(borne)
             .map(|edit| {
                 self.sub = self.sub.wrapping_add(1);
                 Commit { body: self.id, sub: self.sub, edit }

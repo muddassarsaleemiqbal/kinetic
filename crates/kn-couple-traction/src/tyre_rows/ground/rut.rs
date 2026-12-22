@@ -15,8 +15,8 @@ const YIELDED: f64 = 1e-3;
 
 impl GroundTyre {
     /// After the step ([`Self::finish`]): the rut its patch leaves on `ground` where the soil yielded, as the terrain's
-    /// commits, and nothing where it held; and
-    /// the snow cover under it packed.
+    /// commits, and nothing where it held; the snow cover under it packed; and what it bears down with, for the faces
+    /// near it.
     ///
     /// The tyre stands `δ` past the floor of the step's road, its geometric deflection; its carcass's spring carries
     /// the part `F` of the load the solve found that its damper does not, with `δ_c(F)` of it
@@ -41,6 +41,11 @@ impl GroundTyre {
             _ => Vec::new(),
         };
         edits.extend(self.rut(world, ground));
+        if let Some(found) = self.found.as_ref().filter(|f| f.sample.surface_class != SurfaceClass::Rigid) {
+            let q = &found.query;
+            let down = if self.tyre.state.touching { self.tyre.state.load * found.plane.road.normal.y } else { 0.0 };
+            edits.extend(Edit::bears(q.centre, down, q.length.value() * q.width.value()));
+        }
         edits
             .into_iter()
             .map(|edit| {
