@@ -92,7 +92,7 @@ departure listed here as accepted stands until then; a gap is a bug, fixed befor
 
 Not built in Phase 1, by the plan: Computers (Phase 2–3), Sound (Phase 2–4), Parts and Bodies and hulls (the
 builder, Phase 2), Moving parts drawn at tooth phase (Phase 2), the world's traffic and utilities (Phase 2–4),
-mechanical LOD (1.38, after the speed work) and the rest of subsystem LOD (1.40).
+mechanical LOD's reduced trees and slower rates (1.38; its joint locking is built) and the rest of subsystem LOD (1.40).
 
 ### Gaps against "Never faked" or the two rules
 

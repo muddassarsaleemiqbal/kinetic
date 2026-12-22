@@ -144,6 +144,9 @@ pub struct World {
     pub(crate) added: std::collections::BTreeMap<usize, kn_body::Si>,
     /// Each body's damping, in its own axes about its centre of mass (`world/damping.rs`).
     pub(crate) damping: std::collections::BTreeMap<usize, kn_body::Si>,
+    /// The locked joints (`world/lock.rs`).
+    #[serde(default)]
+    pub(crate) locks: super::lock::Locks,
     /// Whether any link may have riders (set when a composite is merged, never cleared): a world with none skips the
     /// composites' passes.
     pub(crate) has_riders: bool,
@@ -219,7 +222,8 @@ impl World {
             self.escape_pending
         )?;
         write!(out, " {:?} {}", self.pushes, self.sleep_unsearched)?;
-        write!(out, " {:?} {}", self.deferred_breaks, self.sleep_steps)
+        write!(out, " {:?} {}", self.deferred_breaks, self.sleep_steps)?;
+        if self.locks.is_empty() { Ok(()) } else { write!(out, " {:?}", self.locks) }
     }
 
     /// The world as the constraint solvers see it, lent for one pass.

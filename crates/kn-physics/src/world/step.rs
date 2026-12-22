@@ -95,6 +95,7 @@ impl World {
 
     /// The step up to its substeps' end (its contacts already found if `detected`); `false` if nothing moved.
     fn advance(&mut self, detected: bool) -> bool {
+        self.release_locks();
         phase("merge", || self.merge_marked());
         phase("reload", || self.reload_step(self.settings.detect_steps.max(1)));
         // A world with nothing awake and nothing changed through its interface since its last step moves nothing in

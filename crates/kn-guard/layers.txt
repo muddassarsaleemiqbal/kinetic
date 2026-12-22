@@ -104,6 +104,7 @@ kn-person-crowd person 13
 kn-person person 14
 
 kn-lod-core lod 15
+kn-lod-mech lod 16
 kn-lod-net lod 16
 kn-lod-systems lod 16
 kn-lod-manager lod 17

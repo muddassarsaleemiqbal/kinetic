@@ -285,6 +285,7 @@ impl World {
         }
         let Some(j) = self.joints.get(joint) else { return };
         let (place, pair) = (j.place, (j.parent.min(j.child), j.parent.max(j.child)));
+        self.drop_lock(joint);
         if let Ok(at) = self.jointed.binary_search(&pair) {
             self.jointed.remove(at);
         }

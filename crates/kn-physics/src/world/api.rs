@@ -133,6 +133,7 @@ impl World {
             payloads: std::collections::BTreeMap::new(),
             added: std::collections::BTreeMap::new(),
             damping: std::collections::BTreeMap::new(),
+            locks: std::collections::BTreeMap::new(),
             has_riders: false,
             since_detect: 0,
             escape_pending: false,
@@ -262,6 +263,7 @@ impl World {
     /// new drive wakes the joint's tree; the same drive set again changes nothing, and wakes nothing.
     pub fn set_joint_drive(&mut self, joint: JointId, drive: Drive) {
         let ji = self.joint_at(joint);
+        self.free_for_drive(ji, drive);
         let Some(j) = self.joints.get_mut(ji) else { return };
         let (effort, damping) = match (drive, j.desc.kind) {
             (Drive::Torque { torque, damping }, crate::JointKind::Hinge { .. }) => (torque.value(), damping.value()),
@@ -501,14 +503,20 @@ impl World {
     #[must_use]
     pub fn joint_motion(&self, joint: JointId) -> Option<JointMotion> {
         let ji = self.joint_at(joint);
-        let JointPlace::Tree { tree, link } = self.joints.get(ji)?.place else { return None };
-        let l = self.trees.get(tree)?.links.get(link)?;
-        match l.q {
+        let (q, rate) = match (self.locks.get(&ji), self.joints.get(ji)?.place) {
+            (Some(lock), _) => (lock.position(), 0.0),
+            (None, JointPlace::Tree { tree, link }) => {
+                let l = self.trees.get(tree)?.links.get(link)?;
+                (l.q, l.qd.x)
+            }
+            _ => return None,
+        };
+        match q {
             JointPos::Angle(a) => {
-                Some(JointMotion::Turning { angle: Radians::new(a), rate: RadiansPerSecond::new(l.qd.x) })
+                Some(JointMotion::Turning { angle: Radians::new(a), rate: RadiansPerSecond::new(rate) })
             }
             JointPos::Travel(d) => {
-                Some(JointMotion::Sliding { travel: Meters::new(d), rate: MetersPerSecond::new(l.qd.x) })
+                Some(JointMotion::Sliding { travel: Meters::new(d), rate: MetersPerSecond::new(rate) })
             }
             _ => None,
         }

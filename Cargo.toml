@@ -103,6 +103,7 @@ kn-lab-traction = { path = "crates/kn-lab-traction" }
 kn-lab-person = { path = "crates/kn-lab-person" }
 kn-lod-core = { path = "crates/kn-lod-core" }
 kn-lod-manager = { path = "crates/kn-lod-manager" }
+kn-lod-mech = { path = "crates/kn-lod-mech" }
 kn-lod-net = { path = "crates/kn-lod-net" }
 kn-lod-systems = { path = "crates/kn-lod-systems" }
 kn-lab-machines = { path = "crates/kn-lab-machines" }

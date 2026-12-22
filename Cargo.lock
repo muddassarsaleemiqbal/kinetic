@@ -4127,6 +4127,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-lod-mech"
+version = "0.1.0"
+dependencies = [
+ "kn-lod-core",
+ "kn-math",
+ "kn-physics",
+ "kn-units",
+]
+
+[[package]]
 name = "kn-lod-net"
 version = "0.1.0"
 dependencies = [

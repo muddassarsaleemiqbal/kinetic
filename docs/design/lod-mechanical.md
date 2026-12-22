@@ -81,6 +81,10 @@ exact products of inertia and zero rotational-momentum jump on merge or split.
 
 ## 4. Joint locking for idle joints (LOD1)
 
+**As built (decision §523, plan 1.38).** `World::lock_joint` makes the joint a weld where it stands, merged as every weld
+is; the hold is given by the caller and watched each step; `kn_lod_mech::Locker` decides when. A joint on a closed loop's
+path, in a coupling or under an external row is refused.
+
 On a typical crane, excavator, truck or 100,000-part road train, **70–90% of articulated joints are stationary** at any
 given instant: cab doors, bonnets, outriggers stowed, telescopic boom sections held by counterbalance valves, unused
 PTO shafts, parked crane jibs, or control levers at rest.

@@ -33,6 +33,7 @@ mod landing;
 mod layers;
 mod light_root;
 mod limits;
+mod lock;
 mod loop_shares;
 mod momentum;
 mod parting;

@@ -20276,3 +20276,30 @@ sound's steps in parts, six more beauty shots. Phase totals updated; the calenda
 
 **Not measured.** Every GPU figure is an estimate until 2.02 and 2.02a run on the M4. Older papers are cited from memory
 where no link is given, and are opened by the step that builds on them.
+
+## 523. Joints lock while nothing moves them (plan 1.38 part 1, `lod-mechanical.md` §4) (2026-12-22)
+
+**Context.** §451 and §453 held all of plan 1.38 back for the speed work, since its slower island rates need contacts and
+drives whose answer does not change with the step (#40). Only the rates do: locking joints, the reduced tree and its swap
+change what a machine is, not how often it is stepped, so they are built now and the rates (LOD-04, LOD-06) stay with #40.
+
+**Decision.**
+
+- **A lock is a weld in the pose the joint stands in** (`World::lock_joint`). The welded links merge into one composite
+  as they always have, exactly, so the solver needs no new kind of link. Whatever rate is left goes as an inelastic
+  impact through the joint, by the same momentum solve that joins two trees.
+- **The caller says what holds it, the world watches that.** The effort the weld carries along the joint's freedom, less
+  the joint's own drive and spring, is read each step; past 95 % of the hold the joint is let go as the next step starts,
+  and a stop it stands on holds it whichever way it pushes. A new drive frees a joint at once, and its motion can still be
+  read while it is locked, so a network or an instrument on it does not notice.
+- **When to lock is `kn-lod-mech`'s** (`Locker`): below 1e-4 rad/s or m/s for half a second, with less than 80 % of its hold
+  in use, and never at full detail, as the design has it.
+- **A joint on a closed loop is refused**, and so is one a coupling or an external row uses. A boom held by its cylinder
+  is such a loop; locking all of it at once needs the load along the loop's one freedom instead of one joint's.
+
+**Effect.** LOD-01: a 40 t crane struck and tumbling keeps its linear and angular momentum to 1e-12 as its nine joints lock
+and unlock. Struck by 50 kN with its joints locked, its slew ring carries the hand calculation's 4,518 N and 45,955 N·m
+within 0.1 %, and the unlocked twin's load within 0.5 % at every step after that twin's first (5 % high, its friction
+starting from nothing). An arm pushed to 1.4 of the 1.5 times its weight it is held for stays; past that it is free one step
+later and falls with a twin that was never locked. **Left:** locking a loop as a group; a blow past the hold moves nothing
+in the one step it finds the joint locked, which contact proximity's full-detail pin keeps from mattering.
