@@ -61,23 +61,28 @@ pub fn ground_ahead(world: &World, (ahead, right): (DVec3, DVec3), width: Meters
 /// bank the contact's lowest point `low` presses it down through ([`crossed`]): `z` the depth it presses of the layer
 /// and `s` the depth of it that point's ground has already yielded ([`pressed_depth`]). With rigid unloading (issue
 /// #109), the ground above `s` reloads without work and only what passes it yields along the virgin curve, so a
-/// contact in its leader's rut pays for nothing it does not press deeper.
+/// contact in its leader's rut pays for nothing it does not press deeper. Soil that springs back is
+/// [`super::compaction_springing`]'s.
 #[must_use]
 pub fn compaction_ahead(world: &World, ahead: &[(CellPos, Meters); 4], width: Meters, low: Meters) -> Newtons {
     let sum: f64 = ahead
         .iter()
         .map(|&(cell, datum)| {
             let yielded = pressed_depth(world, cell, width).value();
-            let work = |c: Crossed| {
-                let (k, n1) = (c.law.modulus(width), c.law.n + 1.0);
-                let z = c.bottom - c.top;
-                let s = (yielded - c.top).clamp(0.0, z);
-                k * (libm::pow(z, n1) - libm::pow(s, n1)) / n1
-            };
-            crossed(world, cell, datum.value(), low.value()).map(work).sum::<f64>()
+            crossed(world, cell, datum.value(), low.value()).map(|c| work_between(&c, width, yielded)).sum::<f64>()
         })
         .sum();
     Newtons::new(width.value() * sum / 4.0)
+}
+
+/// The work an area takes to press the layer `c` a contact of `width` has come down through from where it stood when
+/// the contact was `from` deep, J/m²: `k (z^(n+1) − s^(n+1)) / (n + 1)`, `z` what it has pressed of the layer now and
+/// `s` then.
+pub(super) fn work_between(c: &Crossed, width: Meters, from: f64) -> f64 {
+    let (k, n1) = (c.law.modulus(width), c.law.n + 1.0);
+    let z = c.bottom - c.top;
+    let s = (from - c.top).clamp(0.0, z);
+    k * (libm::pow(z, n1) - libm::pow(s, n1)) / n1
 }
 
 /// The virgin ground under a patch, its ruts taken out.

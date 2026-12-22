@@ -7,6 +7,7 @@ mod law;
 mod memory;
 mod rut;
 mod sample;
+mod springing;
 
 #[cfg(test)]
 mod tests;
@@ -19,3 +20,4 @@ pub use memory::{
 };
 pub use rut::{plane_height, plane_rut_edits, rim_rut_edits, rut_edits, rut_floor, rut_height};
 pub use sample::{SURFACE_TEMPERATURE, sample};
+pub use springing::{Springing, compaction_springing};

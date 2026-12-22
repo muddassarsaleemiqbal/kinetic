@@ -6,8 +6,9 @@ use kn_units::{Meters, Pascals, Seconds};
 use kn_math::DVec3;
 
 use crate::{
-    Commit, Edit, Terrain, Weather, compaction_ahead, crossed, ground_ahead, plane_rut_edits, pressed_depth,
-    remembered_each, remembered_on, rut_edits, sample, virgin, virgin_pressure, within_capacity, yields_to,
+    Commit, Edit, Springing, Terrain, Weather, compaction_ahead, compaction_springing, crossed, ground_ahead,
+    plane_rut_edits, pressed_depth, remembered_each, remembered_on, rut_edits, sample, virgin, virgin_pressure,
+    within_capacity, yields_to,
 };
 
 /// Units in a metre: 1 m / 40 µm.
@@ -382,4 +383,50 @@ fn ploughed_ground_is_met_as_its_fill_and_then_the_bank_under_it() {
         assert_eq!(got.law, wetted(kind, 0.0));
         assert!((got.top - top).abs() < 1e-9 && (got.bottom - bottom).abs() < 1e-9, "{met:?}");
     }
+}
+
+/// Loam that gives 25 nm/Pa under a 0.5 m track, pressed to a rut and let spring back: the drag is the area inside its
+/// loading loop, up its elastic line to Bekker's curve, down that and back up the line, added up by hand here; a rut
+/// pressed in two goes costs what it costs in one; a contact in a rut that leaves it no deeper pays nothing; and soil
+/// that hardly gives is Bekker's own (issue #134).
+#[test]
+fn soil_that_springs_back_costs_its_loading_loop() {
+    let width = Meters::new(0.5);
+    let law = wetted(SoilKind::Loam, 0.0);
+    let close = |got: f64, want: f64, within: f64| {
+        assert!((got - want).abs() <= within * want.abs(), "{got} for {want}");
+    };
+    let soil = Springing { give: 25e-9, most: Pascals::new(1e9) };
+    let (cell, ahead) = (CellPos::new(3, 3), (DVec3::new(0.4375, 0.0, 0.4375), DVec3::Z));
+    let drag = |t: &Terrain, rut: f64, soil: Springing| {
+        let onto = ground_ahead(t.world(), ahead, width);
+        compaction_springing(t.world(), &onto, (width, Meters::new(-rut)), soil).value()
+    };
+    let mut terrain = Terrain::new(loam());
+    // The loop, walked: the soil is pressed a micrometre at a time against the lower of its line and the curve.
+    let (mut z, mut work, mut p) = (0.0_f64, 0.0_f64, 0.0_f64);
+    while z - soil.give * p < 0.01 {
+        let next = law.pressure(width, Meters::new(z + 1e-6)).value().min((z + 1e-6) / soil.give);
+        work += 0.5 * (p + next) * 1e-6;
+        (z, p) = (z + 1e-6, next);
+    }
+    let loop_area = 0.5 * (work - 0.5 * soil.give * p * p);
+    let whole = drag(&terrain, 0.01, soil);
+    close(whole, loop_area, 1e-3);
+    // Between the work to the rut and to the depth it was pressed to.
+    let bekker = |to: f64| {
+        let onto = ground_ahead(terrain.world(), ahead, width);
+        compaction_ahead(terrain.world(), &onto, width, Meters::new(-to)).value()
+    };
+    assert!(bekker(0.01) < whole && whole < bekker(z), "{whole} N outside {} to {}", bekker(0.01), bekker(z));
+    close(drag(&terrain, 0.01, Springing { give: 1e-14, ..soil }), bekker(0.01), 1e-3);
+    // Half of it first: that rut remembered, the rest costs the rest, and no more than it leaves is asked of it.
+    let first = drag(&terrain, 0.005, soil);
+    let edits = remembered_each(terrain.world(), rut_edits(&commit(-0.005, 0.0)), width, Pascals::new(1e9));
+    let commits = edits.into_iter().zip(0u32..).map(|(edit, sub)| Commit { body: 1, sub, edit }).collect();
+    let _ = terrain.step(commits, &Weather::default(), DT);
+    // To the steps a cell remembers its pressure in, 0.8 % of this depth.
+    close(pressed_depth(terrain.world(), cell, width).value(), 0.005, 1e-2);
+    close(first + drag(&terrain, 0.01, soil), whole, 1e-2);
+    assert!(drag(&terrain, 0.005, soil) < 1e-2 * whole);
 }

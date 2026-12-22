@@ -20459,3 +20459,20 @@ Times on a 4-core cloud machine, for shape and not for the gate, average and wor
 the one matrix; and E at 16 takes 19 s a frame, all of it in the joint solve: 0.006, 0.3 and 6 s at ×1, ×4 and ×8, about the
 fourth power of its size. Two rotors turn every pump, so every cylinder is in one of two blocks, and `block/path.rs`
 assembles a coupling's rows side by side by side.
+
+## 529. Soil that springs back costs its loading loop (`kn-terrain` `contact/springing.rs`; #134, closes §358's Open) (2026-12-22)
+
+**Context.** Under §358 a track's station stands on the soil's elasticity below its yield, and paid compaction only for the
+rut left once the soil had come back: 174 N on TR-01's loam. Bekker's work to the depth it was pressed to is 267 N. The truth
+is between them, and the issue took it that the ground's memory would have to carry the springback.
+
+**Decision.** The memory stays the rut's. The soil is pressed up its elastic line `p = δ / c` to Bekker's curve, down the
+curve, and comes back `c p`; pressed again it climbs the same line and yields where it stopped. So a rut `r` was pressed to
+the one depth with `z − c p(z) = r`, found from the rut whenever it is needed, and deepening a rut `s` to `r` costs the
+curve's work between their two depths less what more the soil gives back, `½ c p²` at each. `c` is the station's area over
+its punch stiffness (`Springing`). Tyres and rigid shoes, whose soil does not give, keep `compaction_ahead`.
+
+**Effect.** TR-01's crawler is held back by 194.4 N where the loop's area for the rut it leaves is 193.6. A rut pressed in
+two goes costs what it costs in one, and a station in its leader's rut still pays nothing. Tracks on the four soils with Das's
+constants drag a tenth more, so their scenes' hashes move. **Left:** a contact of another size than the one that left a rut
+reads the springback by its own stiffness, as it reads the depth by its own width.

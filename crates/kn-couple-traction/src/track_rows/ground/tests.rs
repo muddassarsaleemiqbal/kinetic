@@ -78,23 +78,32 @@ fn drawn(lower: u32, draw: u32, speed: f64) -> (f64, f64, f64) {
             sunk -= bottoms.iter().sum::<f64>() / f64::from(u32::try_from(bottoms.len()).unwrap());
             drag += tracks.iter().map(|t| t.compaction(&c.world).unwrap().value().abs()).sum::<f64>();
             let rut = |t: &GroundTrack| t.sinkage().into_iter().map(|z| z.value()).fold(0.0, f64::max);
-            wong += tracks.iter().map(|t| compaction(width, rut(t))).sum::<f64>();
+            let give = |t: &GroundTrack| t.track().cell * width / t.found[0].unwrap().stiffness;
+            wong += tracks.iter().map(|t| compaction(width, rut(t), give(t))).sum::<f64>();
             n += 1.0;
         }
     }
     (sunk / n, drag / n, wong / n)
 }
 
-/// Bekker's compaction resistance of a track `b` wide leaving a rut `z` deep in dry loam: the work of pressing the
-/// ground to the rut's depth, `b k z^(n+1) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49 and ch. 4).
-fn compaction(b: f64, z: f64) -> f64 {
+/// The compaction resistance of a track `b` wide leaving a rut `rut` deep in dry loam that gives `give` m/Pa: the work
+/// down Bekker's curve `p = k z^n` (Bekker 1956; Wong 2008, eq. 2.49 and ch. 4) from where the soil's elastic line meets
+/// it, `z* = (c k)^(1 / (1 − n))`, to the depth the rut was pressed to, `z₀ − c p(z₀) = rut`, less what the soil gives
+/// back, `½ c p²`, more at `z₀` than at `z*`.
+fn compaction(b: f64, rut: f64, give: f64) -> f64 {
     let law = wetted(SoilKind::Loam, 0.0);
-    b * law.modulus(Meters::new(b)) * libm::pow(z, law.n + 1.0) / (law.n + 1.0)
+    let (k, n) = (law.modulus(Meters::new(b)), law.n);
+    let pressure = |z: f64| k * libm::pow(z, n);
+    // From below the curve's root the step overshoots and comes back: a contraction, its slope `c p′` under 1 past `z*`.
+    let pressed = (0..200).fold(rut + give * pressure(rut), |z, _| rut + give * pressure(z));
+    let kept = |z: f64| k * libm::pow(z, n + 1.0) / (n + 1.0) - 0.5 * give * pressure(z) * pressure(z);
+    b * (kept(pressed) - kept(libm::pow(give * k, 1.0 / (1.0 - n))))
 }
 
 /// TR-01 on sandy loam: under uniform pressure `p = W / (2 b L)` the tracks sink `z₀ = (p / k)^(1 / n)`,
 /// `k = k_c / b + k_φ` (Wong 2008, §4.1, Bekker's law over the track as one plate), within TR-01's 5 %, and drawn on
-/// they meet the compaction resistance of the ruts they leave (Wong 2008, eq. 2.49 and ch. 4), within 5 %: the front
+/// they meet the compaction resistance of the ruts they leave (Wong 2008, eq. 2.49 and ch. 4; less what the soil gives
+/// back, [`compaction`]), within 5 %: the front
 /// stations press virgin ground and the ones behind run in their rut and press it only deeper. The machine's sprockets
 /// sit at its rear, so its rear stations carry a little more and sink a little deeper than its front ones, and the rut
 /// is their depth.

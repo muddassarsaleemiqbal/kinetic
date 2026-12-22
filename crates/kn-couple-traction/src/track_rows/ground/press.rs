@@ -2,7 +2,10 @@
 
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_terrain::{compaction_ahead, ground_ahead, ground_points, plane_height, sample, virgin, virgin_pressure};
+use kn_terrain::{
+    Springing, compaction_ahead, compaction_springing, ground_ahead, ground_points, plane_height, sample, virgin,
+    virgin_pressure,
+};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_world::{CELL, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
@@ -148,13 +151,19 @@ impl GroundTrack {
             let rut = bearing.map_or(datum - (point.y + back).min(floor), |b| b.sunk - back).max(0.0);
             if soil.is_some() && station.state.load > 0.0 {
                 // The rut's floor, the lowest ground under the virgin plane, runs on along the ground's slope to the
-                // ground ahead. The station pays for the ground it presses for good, to that floor: what its elastic
-                // press adds the soil gives back behind it.
+                // ground ahead. The station pays for the ground it presses for good, to that floor, by the work it took
+                // to press it there and the soil's coming back; what it presses its leader's rut in it is given back.
                 let under = DVec3::new(point.x, ground_is.floor.value(), point.z);
                 let ahead = under + forward * (self.way * 0.5 * (cell + CELL.value()));
                 let low = plane_height((under, ground_is.normal), ahead);
                 let onto = ground_ahead(ground, (ahead, right), width);
-                let r = compaction_ahead(ground, &onto, width, low).value();
+                let r = if stiffness.is_finite() {
+                    let give = area * share / stiffness;
+                    let soil = Springing { give, most: found.bearing.embedded };
+                    compaction_springing(ground, &onto, (width, low), soil).value()
+                } else {
+                    compaction_ahead(ground, &onto, width, low).value()
+                };
                 drag += r;
                 moment += point * r;
             }
