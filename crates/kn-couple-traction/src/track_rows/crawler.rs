@@ -98,6 +98,9 @@ pub struct Track {
     pub(super) hub: ExternalRowId,
     /// The travel brake's torque.
     pub(super) brake: f64,
+    /// What its worn running gear drags on the belt over a sound one, N.
+    #[serde(default)]
+    pub(super) drag: f64,
     /// The belt's speed over the frame over the last step, forward positive.
     pub(super) speed: f64,
     /// The ground run's tension, where the belt is links between its rollers ([`Track::on_links`]); `None` for a belt
@@ -151,6 +154,7 @@ impl Track {
             plate: run.plate,
             hub,
             brake: 0.0,
+            drag: 0.0,
             speed: 0.0,
             links: None,
             turn: 1.0,
@@ -212,6 +216,12 @@ impl Track {
         if !self.brake.is_finite() {
             self.brake = 0.0;
         }
+    }
+
+    /// Sets what its worn running gear drags on the belt from the next step on ([`super::Guides::drag`]), over the sound
+    /// one's internal resistance.
+    pub fn set_drag(&mut self, drag: Newtons) {
+        self.drag = if drag.value().is_finite() { drag.value().max(0.0) } else { 0.0 };
     }
 
     /// The gear.

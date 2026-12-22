@@ -215,3 +215,37 @@ fn a_stone_drives_the_idler_back_on_its_spring() {
     // More than the whole stroke gives back does not go over.
     assert!(side.settle_over(set, Meters::new(0.3)).is_none());
 }
+
+/// An excavator's greased chain (0.19 m links, 36 mm pins in 120 mm bushes) at 100 kN is 3 % longer after 775 km: a joint
+/// folds by `2 (p / r₁ + p / r₂) = 2.056` rad a turn of the chain and slides 37 mm on its pin, and wears `2 k T / (d l)`
+/// of that. Dry it lasts a third as long, and drags.
+#[test]
+fn a_chain_wears_longer_in_its_pins() {
+    let m = Meters::new;
+    let joint = Joint { pitch: m(0.19), pin: m(0.036), bush: m(0.12) };
+    let side = side();
+    let wheels = [side.sprocket, side.idler];
+    let run = (side.chain, wheels);
+    let pull = Newtons::new(100e3);
+    let km = joint.stretch(run, (pull, m(1_000.0)), Seal::Greased);
+    let slid = 0.018 * 2.0 * 0.19 * (1.0 / 0.38 + 1.0 / 0.36) * 1_000.0 / (49.0 * 0.19);
+    let hand = 2.0 * 4e-14 * 100e3 / (0.036 * 0.12) * slid / 0.19;
+    assert!(close(km, hand, 1e-12), "{km} against {hand}");
+    let life = WORN_OUT / km;
+    assert!((700.0..850.0).contains(&life), "{life} km");
+    let dry = joint.stretch(run, (pull, m(1_000.0)), Seal::Dry);
+    assert!(close(dry, 3.0 * km, 1e-12));
+    // Worn 3 %, it hangs far slacker on the same grease.
+    let worn = Undercarriage { chain: m(1.03 * side.chain.value()), ..side.clone() };
+    let grease = CubicMeters::new(2e-4);
+    let (new, old) = (side.settle(grease).unwrap(), worn.settle(grease).unwrap());
+    assert!(old.tension.value() < 0.6 * new.tension.value(), "{old:?} {new:?}");
+    // 2π (0.18 − 0.09) T d over the wheels' 13 and 12 links.
+    let drag = joint.drag(wheels, pull, Seal::Dry).value();
+    let hand = 2.0 * PI * 0.09 * 100e3 * 0.036 / 0.19 * (1.0 / 13.0 + 1.0 / 12.0);
+    assert!(close(drag, hand, 1e-12), "{drag} against {hand}");
+    assert_eq!(joint.drag(wheels, pull, Seal::Greased).value(), 0.0);
+    // A seventh of 200 kN on a roller 0.18 m across on a 70 mm shaft: 0.35 × 14 kN × 0.07 / 0.18.
+    let stuck = seized_roller(Newtons::new(14e3), m(0.07), m(0.18)).value();
+    assert!(close(stuck, 0.35 * 14e3 * 0.07 / 0.18, 1e-12));
+}

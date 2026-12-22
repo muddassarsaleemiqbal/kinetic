@@ -173,7 +173,8 @@ impl Track {
         let r = self.gear.radius.value();
         let h = world.settings().step.value();
         let carried = self.stations.iter().map(|s| s.state.load).sum::<f64>();
-        let resist = bekker_internal(Newtons::new(carried), MetersPerSecond::new(self.speed)).value() * r;
+        let sound = bekker_internal(Newtons::new(carried), MetersPerSecond::new(self.speed)).value();
+        let resist = (sound + self.drag) * r;
         let held = ExternalKind::Bounded { cap: self.brake + resist, slope: 0.0, rate: 0.0 };
         let mut ok = world.set_external_row(self.hub, held);
         self.renew(h);

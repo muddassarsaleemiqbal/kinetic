@@ -23653,3 +23653,23 @@ track, sliding wheels that clean more than rolling ones, and sand that dries or 
 
 **Test.** A 23 t wagon locked at 10 m/s runs 22 m on dry rail, 131 m on wet leaves and 57 m with a sander open before its
 first axle, for 0.31 kg of sand. Over a wet head its second axle finds 95.0 % of the water and leaves 90.25 %, `0.95²`.
+
+## 650. A track's chain wears long in its joints, and dry joints and seized rollers drag (`tracks.md` §3.1, §3.3) (2026-12-22)
+
+**Context.** `kn-track` had the closed forms for a pin's and a roller's friction and for a worn pitch, and nothing used
+them: a track was new for ever.
+
+**Decision.** `Guides::wearing` gives a track its joints (`Joint`), their seal and its bottom rollers.
+- **Wear.** A joint folds by `p / r` onto a wheel and off it, its bush sliding on its pin under the chain's mean tension,
+  and Archard's law takes `k T s / (d l)` off both; the chain is that much longer (`Guides::stretch`), so its top run hangs
+  slacker and its flanges hold less, until grease is pumped in. At 3 % it is worn out (`WORN_OUT`).
+- **Drag.** The analytic belt keeps Bekker's empirical resistance for a sound track. On top come the friction of dry
+  joints over greased ones' and each seized roller's bearing at 0.35 (`Guides::drag`, given to `Track::set_drag` each step).
+
+Choices of this design: `k` such that a greased chain lasts some 4,000 hours of an excavator's work, a tenth of it oiled
+and three times dry. Not built: the worn chain that climbs its sprocket's teeth and skips, the flat worn on a roller that
+does not turn, the sprocket's own wear, and the same at full detail, whose joints carry their own friction already.
+
+**Test.** The test crawler coasts to a stop at 0.2334 m/s² by Bekker's law and by hand alike; with dry joints and three of
+seven rollers a side seized it slows at 0.818, by the 11.9 kN of drag they add. A chain worn 3 % hangs its top run a third
+and more slacker until half the growth is pumped out at the idler.

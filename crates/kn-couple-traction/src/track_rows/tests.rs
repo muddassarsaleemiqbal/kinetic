@@ -6,3 +6,4 @@ mod deck;
 mod pivot;
 mod slope;
 mod soil;
+mod worn;

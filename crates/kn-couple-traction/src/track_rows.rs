@@ -45,4 +45,4 @@ mod tests;
 pub use chain::{Chain, Link, LinkTrack, Mount, Roller, pin_drag};
 pub use crawler::{Gear, Run, Track};
 pub use ground::GroundTrack;
-pub use guides::{End, Guides, Held};
+pub use guides::{End, Guides, Held, Wearing};
