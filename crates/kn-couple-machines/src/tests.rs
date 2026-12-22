@@ -7,6 +7,7 @@ mod cvt;
 mod diff;
 mod gear;
 mod gearbox;
+mod hub;
 mod park;
 mod pto;
 mod retarder;

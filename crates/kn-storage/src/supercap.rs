@@ -10,9 +10,26 @@
 //! constant current; with it, steps longer than a thousandth of the leakage time constant are cut, so a day's time
 //! skip agrees with a day of seconds. The terminal reads `V' − R_esr I`.
 //!
-//! The design's slow redistribution branch and over-voltage ESR growth are not modelled (`docs/decisions.md` §188).
+//! It ages with its voltage and its warmth, twice as fast for each 0.1 V and each 10 K more (the makers' rule; Bohlen,
+//! Kowal and Sauer, "Ageing behaviour of electrochemical double layer capacitors", *J. Power Sources* 172, 2007), to its end
+//! of life: a fifth of its capacitance gone and its resistance doubled, after 1,500 h at its rated voltage and 65 °C. So a
+//! string held at 2.95 V a cell goes nearly six times as fast. Twice that far on, its electrolyte has gassed off
+//! through its vent and it is open.
+//!
+//! The design's slow redistribution branch is not modelled (`docs/decisions.md` §188).
 
-use kn_units::{Amps, Farads, Joules, Ohms, Seconds, Volts};
+use kn_units::{Amps, Farads, Joules, Kelvin, Ohms, Seconds, Volts};
+
+/// The hours to its end of life at its rated voltage and 65 °C, and that temperature, K.
+const LIFE: (f64, f64) = (1_500.0, 338.15);
+/// What takes twice off its life: volts a cell, and kelvins.
+const TWICE: (f64, f64) = (0.1, 10.0);
+/// What a life costs: the share of its capacitance lost, and the share its resistance grows by.
+const COST: (f64, f64) = (0.2, 1.0);
+/// A vented cell's resistance, Ω.
+const OPEN: f64 = 1e9;
+/// The lives at which it vents.
+const VENTS: f64 = 2.0;
 
 /// One cell's parameters and the string's length.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -71,19 +88,24 @@ fn solve(c0: f64, kv: f64, r: f64) -> f64 {
 /// A supercapacitor string.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Supercap {
+    /// As new.
+    new: SupercapSpec,
+    /// As aged.
     spec: SupercapSpec,
     /// Each cell's capacitor voltage, V.
     volts: f64,
+    /// Lives spent.
+    aged: f64,
 }
 
 impl Supercap {
     /// A string of `spec` with each cell charged to `volts`.
     #[must_use]
     pub const fn new(spec: SupercapSpec, volts: Volts) -> Self {
-        Self { spec, volts: volts.value() }
+        Self { new: spec, spec, volts: volts.value(), aged: 0.0 }
     }
 
-    /// Its spec.
+    /// Its spec, as it has aged.
     #[must_use]
     pub const fn spec(&self) -> &SupercapSpec {
         &self.spec
@@ -133,6 +155,31 @@ impl Supercap {
     #[must_use]
     pub fn energy(&self) -> Joules {
         Joules::new(f64::from(self.spec.series) * self.spec.energy(self.volts))
+    }
+
+    /// Ages it `dt` at its voltage and `temperature`, its charge kept: a step of a drive or a year on a shelf.
+    pub fn age(&mut self, temperature: Kelvin, dt: Seconds) {
+        let over = (self.volts - self.new.rated.value()) / TWICE.0 + (temperature.value() - LIFE.1) / TWICE.1;
+        self.aged += dt.value() / 3600.0 / LIFE.0 * kn_math::det::pow(2.0, over);
+        let kept = kn_math::det::max(1.0 - COST.0 * self.aged, 0.1);
+        let charge = self.spec.charge(self.volts);
+        self.spec.c0 = Farads::new(self.new.c0.value() * kept);
+        self.spec.kv = self.new.kv * kept;
+        let grown = 1.0 + COST.1 * self.aged;
+        self.spec.esr = Ohms::new(if self.vented() { OPEN } else { self.new.esr.value() * grown });
+        self.volts = self.spec.volts(charge);
+    }
+
+    /// How much of its life it has spent: 1 with a fifth of its capacitance gone and its resistance doubled.
+    #[must_use]
+    pub const fn aged(&self) -> f64 {
+        self.aged
+    }
+
+    /// Whether it has gassed off its electrolyte through its vent, and is open.
+    #[must_use]
+    pub const fn vented(&self) -> bool {
+        self.aged >= VENTS
     }
 
     /// Whether a cell stands above its rating.

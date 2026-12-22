@@ -1,8 +1,8 @@
 //! Bench 4's truck (plan 1.19): MECH-05's 4.5 L diesel on its all-speed governor drives a 7.5 t truck through a dry
 //! clutch ([`kn_couple_machines::DryClutch`]) and a five-speed synchromesh box with teeth that break, up a hill.
 //!
-//! The driveline is the crank (3 kg·m²) → a 330 mm organic clutch → the box's input (0.06 kg·m², its disc and gears) →
-//! the box → its output, the truck's mass at its driven wheels seen through a 4.1 axle, 71 kg·m². The hill's pull, the
+//! The driveline is the crank (3 kg·m²) → a 330 mm organic clutch → its disc (0.03 kg·m²) and two-stage hub damper → the
+//! box's input and gears (0.035 kg·m²) → the box → its output, the truck's mass at its driven wheels seen through a 4.1 axle, 71 kg·m². The hill's pull, the
 //! rolling resistance and the air's drag act there, and the brakes hold it. The truck, its box's ratios and its teeth are
 //! **estimates** of the class.
 //!
@@ -14,6 +14,7 @@ use core::f64::consts::PI;
 use kn_couple_machines::{ClutchState, DryClutch, DryClutchSpec};
 use kn_drivetrain::clutch::{Clutch, ClutchSpec, Cover, Cushion, Diaphragm, Release, Stribeck};
 use kn_drivetrain::gearbox::{BoxStrength, GearTeeth, Synchro, SynchroBox, SynchroSpec, Tooth};
+use kn_drivetrain::shaft::{HubDamper, HubStage};
 use kn_drivetrain::{Handle, Shaft};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
@@ -90,9 +91,22 @@ fn strength() -> BoxStrength {
         ],
         input: NewtonMetersPerRadian::new(6.0e4),
         output: NewtonMetersPerRadian::new(2.0e4),
-        inertia: KilogramMetersSquared::new(0.06),
+        inertia: KilogramMetersSquared::new(0.035),
         ring: Joules::new(2e6),
     }
+}
+
+/// Its disc's inertia, kg·m².
+const DISC: f64 = 0.03;
+
+/// Its disc's hub damper (**estimates** of the class): 30 N·m/rad for 10° either way, 2,500 N·m/rad on to its stop at 33°.
+fn hub() -> [HubStage; 2] {
+    let stage = |stiffness: f64, until: f64, friction: f64| HubStage {
+        stiffness: NewtonMetersPerRadian::new(stiffness),
+        until: Radians::new(until),
+        friction: NewtonMeters::new(friction),
+    };
+    [stage(30.0, 0.17, 1.0), stage(2_500.0, 0.58, 20.0)]
 }
 
 /// What the station shows.
@@ -132,6 +146,8 @@ pub struct TruckReading {
     pub clash: f64,
     /// Whether the driver is riding the clutch.
     pub riding: bool,
+    /// The twist in the disc's hub damper, rad.
+    pub hub: f64,
     /// The hill, a fraction.
     pub hill: f64,
     /// Whether the brakes are on.
@@ -145,8 +161,9 @@ pub struct TruckRig {
     stand: Stand,
     engine: Engine,
     crank: Shaft,
-    input: Shaft,
+    disc: Shaft,
     output: Shaft,
+    hub: Handle<HubDamper>,
     clutch: Handle<Clutch>,
     dry: DryClutch,
     gears: Handle<SynchroBox>,
@@ -170,7 +187,7 @@ impl TruckRig {
         let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
         let (mass, wheel, axle) = TRUCK;
         let crank = stand.shaft(3.0, idle)?;
-        let input = stand.shaft(strength().inertia.value(), 0.0)?;
+        let (disc, input) = (stand.shaft(DISC, 0.0)?, stand.shaft(strength().inertia.value(), 0.0)?);
         let output = stand.shaft(mass * wheel * wheel / (axle * axle), 0.0)?;
         let spec = clutch();
         let make = ClutchSpec {
@@ -178,10 +195,12 @@ impl TruckRig {
             outer: spec.facing.outer,
             inner: spec.facing.inner,
             friction: Stribeck::organic(spec.facing.friction, 0.93 * spec.facing.friction),
-            runaway: strength().inertia,
+            runaway: KilogramMetersSquared::new(DISC),
         };
-        let c = Clutch::new(&mut stand.line, crank, Some(input), make);
+        let c = Clutch::new(&mut stand.line, crank, Some(disc), make);
         let clutch = stand.line.add(c);
+        let damper = HubDamper::new(&mut stand.line, (disc, input), hub());
+        let hub = stand.line.add(damper);
         let housing = Kelvin::from_celsius(HOUSING)?;
         let dry = DryClutch::new(spec, clutch, housing);
         let cone = SynchroSpec {
@@ -206,8 +225,9 @@ impl TruckRig {
             stand,
             engine,
             crank,
-            input,
+            disc,
             output,
+            hub,
             clutch,
             dry,
             gears,
@@ -373,7 +393,7 @@ impl TruckRig {
             road: rate(self.output) * wheel / axle * 3.6,
             output_rpm: rate(self.output) * rpm,
             pedal: self.driver.pedal(),
-            slip: (rate(self.crank) - rate(self.input)) * rpm,
+            slip: (rate(self.crank) - rate(self.disc)) * rpm,
             torque: self.carried,
             clamp: self.dry.clamp().value(),
             holds: self.dry.holds(&self.stand.line).value(),
@@ -384,6 +404,7 @@ impl TruckRig {
             broken,
             clash: b.map_or(0.0, |b| b.clash().value()),
             riding: self.driver.riding(),
+            hub: self.stand.line.get(self.hub).map_or(0.0, |h| h.twist().value()),
             hill: self.hill,
             braked: self.braked,
             stalled: rate(self.crank) < 0.3 * SPEEDS.0 / rpm,

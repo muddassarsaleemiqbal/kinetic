@@ -22857,3 +22857,16 @@ burnt resistor's does at once, and closing onto an empty inverter cost nothing.
 
 **Left.** Contactors that break too much current do not arc or weld, and there is no pack fuse: a pack welded on both poles can only be mended. Nothing wets a
 pack by itself yet (audit W12's leaks can call `set_insulation`).
+
+## 613. Four small gaps: a disc's hub damper, a soft starter's kick and stop, a drive's slip, a supercapacitor's age (2026-12-22)
+
+- **Hub damper** (`shaft::HubDamper`, `machines-drivetrain.md` §2.2): `Torsion`s side by side, soft for the first degrees and stiff past them, with a stop
+  and each stage's rubbing washers. A gearbox in neutral on an idling four takes 6.7 % of its shaking where the closed form says 6.5, and all of it
+  on a solid hub. The bench's truck has one. What meets the gears in a clash is now the input alone, since the disc hangs on a soft spring.
+- **Soft starter** (`SoftStarter::{with_kick, with_soft_stop}`, `machines-electric.md` §3.2): a kick is not held under the current limit, which would undo it.
+  `Enter` on bench 3 now stops a running motor too, however it was started.
+- **Slip compensation** (`drive::vf::SlipCompensation`): the output frequency goes up by the rated slip times the torque's share, known from the power across the
+  gap, filtered over 0.1 s since it feeds back on itself. The fan's motor comes from 1,458 to 1,500 rpm. `H` on bench 3's drive. It is the scalar
+  drive's own way; the flux-vector mode of the design stays unbuilt.
+- **Supercapacitor** (`Supercap::age`): twice as fast for each 0.1 V and each 10 K, the makers' rule; the end of life at 1,500 h, rated voltage and 65 °C is a common
+  data sheet's. At twice its life it vents and is open.

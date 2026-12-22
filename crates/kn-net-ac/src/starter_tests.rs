@@ -193,3 +193,44 @@ fn ac07_vfd_at_25_hz_and_200_v() {
     assert!(close(tau, 77.708, 0.01), "{tau} N·m");
     assert!(close(tau * shaft, 5_761.4, 0.01), "{} W", tau * shaft);
 }
+
+/// A soft starter's kick and its soft stop. A load that takes 45 N·m to break away holds AC-04's motor still on the 22.4 N·m
+/// of half voltage, and until the ramp from there reaches `√(45 / 89.5)` = 0.709 of the line, 2.1 s; four tenths of a second at
+/// 0.9 of it, 72.5 N·m, breaks it away at once. Stopped soft, the motor's voltage comes down over 3 s, not in a step.
+#[test]
+fn a_kick_breaks_a_stuck_load_away_and_a_soft_stop_lets_it_down() {
+    let run = |kick: bool| {
+        let mut b = bus(PHASE, OMEGA);
+        let [l1, l2, l3] = b.lines;
+        let [a, bb, c, n] = [0; 4].map(|_| b.net.node(Domain::Electric));
+        let m = b.net.add(InductionMotor::star([a, bb, c, n], AC04));
+        let made = SoftStarter::new([l1, l2, l3, a, bb, c], 0.5, Seconds::new(5.0)).with_soft_stop(Seconds::new(3.0));
+        let s = b.net.add(if kick { made.with_kick(0.9, Seconds::new(0.4)) } else { made });
+        b.net.get_mut(s).unwrap().start();
+        let mut omega = 0.0;
+        let mut moved = None;
+        for k in 0..(12 * 240) {
+            let torque = b.net.get(m).unwrap().torque().value();
+            if moved.is_none() && torque <= 45.0 {
+                b.net.set_motion(m, PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::ZERO });
+                b.net.step(DT).unwrap();
+            } else {
+                moved.get_or_insert(f64::from(k) / 240.0);
+                spin(&mut b.net, m, &mut omega, fan);
+            }
+        }
+        assert!(b.net.get(s).unwrap().bypassed());
+        b.net.get_mut(s).unwrap().stop();
+        let mut ratios = Vec::new();
+        for _ in 0..(4 * 240) {
+            spin(&mut b.net, m, &mut omega, fan);
+            ratios.push(b.net.get(s).unwrap().ratio());
+        }
+        (moved.unwrap(), ratios, b.net.get(s).unwrap().running())
+    };
+    let ((with, ratios, on), (without, ..)) = (run(true), run(false));
+    println!("moves after {with:.3} s with a kick, {without:.3} s without");
+    assert!(with < 0.05 && (2.0..2.2).contains(&without));
+    assert!((ratios[360] - 0.75).abs() < 0.02 && !on, "half way down: {}", ratios[360]);
+    assert!(ratios[..718].windows(2).all(|w| (w[1] - w[0]).abs() < 0.02), "no step on the way down");
+}

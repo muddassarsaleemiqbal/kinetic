@@ -2,7 +2,7 @@
 
 #![expect(clippy::as_conversions, reason = "test arithmetic on step counts and times")]
 
-use kn_units::{Amps, Farads, Ohms, Seconds, Volts};
+use kn_units::{Amps, Farads, Kelvin, Ohms, Seconds, Volts};
 
 use super::{Supercap, SupercapSpec};
 
@@ -106,4 +106,27 @@ fn the_companion_is_the_step_linearised() {
     assert!((at(0.0) - e.value()).abs() < 1e-12);
     let slope = (at(-1.0) - at(1.0)) / 2.0;
     assert!((slope - r.value()).abs() < 1e-6 * r.value(), "{slope} vs {}", r.value());
+}
+
+/// At its rated 2.7 V and 65 °C it is at the end of its life after 1,500 h: four fifths of its capacitance, twice its
+/// resistance. At 25 °C it takes sixteen times as long, and at 2.95 V a cell `2^2.5` = 5.7 times less. Held on it vents.
+#[test]
+fn it_ages_by_its_voltage_and_its_warmth() {
+    let s = spec(f64::INFINITY);
+    let hold = |volts: f64, celsius: f64, hours: f64| {
+        let mut cap = Supercap::new(s, Volts::new(volts));
+        for _ in 0..1000 {
+            // A charger holds it: its charge topped up as its capacitance goes.
+            cap.age(Kelvin::from_celsius(celsius).unwrap(), Seconds::new(3.6 * hours));
+            cap.volts = volts;
+        }
+        cap
+    };
+    let old = hold(2.7, 65.0, 1_500.0);
+    assert!((old.aged() - 1.0).abs() < 1e-9);
+    assert!((old.spec().c0.value() - 1600.0).abs() < 1e-6 && (old.spec().esr.value() - 0.6e-3).abs() < 1e-9);
+    assert!((hold(2.7, 25.0, 1_500.0).aged() - 1.0 / 16.0).abs() < 1e-9);
+    assert!((hold(2.95, 65.0, 100.0).aged() - 5.657 / 15.0).abs() < 1e-4);
+    let gone = hold(2.7, 65.0, 3_100.0);
+    assert!(gone.vented() && gone.companion(Seconds::new(DT)).1.value() > 1e9);
 }

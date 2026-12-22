@@ -152,3 +152,41 @@ fn a_jammed_motor_is_saved_by_its_relay_and_burns_out_without_it() {
     burnt.run(1.0);
     assert!(burnt.reading().run == Run::Burnt && burnt.reading().amps < 1e-3, "{:?}", burnt.reading());
 }
+
+/// Behind the VFD at 50 Hz the fan's motor turns its slip under 1,500 rpm; with its slip made up it turns at 1,500 within a
+/// few rpm, and the fan takes the more for it.
+#[test]
+fn a_drive_makes_up_the_motors_slip() {
+    let speed = |made_up: bool| {
+        let mut b = MotorStart::new(Method::Drive);
+        assert!(!made_up || b.compensate() == Some(true));
+        b.start();
+        b.run(15.0);
+        (b.reading().rpm, b.reading().hertz)
+    };
+    let ((bare, _), (up, hertz)) = (speed(false), speed(true));
+    println!("{bare:.1} rpm, made up {up:.1} rpm at {hertz:.2} Hz");
+    assert!((1_450.0..1_465.0).contains(&bare) && (up - 1_500.0).abs() < 4.0 && (51.2..51.8).contains(&hertz));
+    assert!(MotorStart::new(Method::Direct).compensate().is_none());
+}
+
+/// Each start stops and starts again. Off the line the motor's current is gone at once; the soft starter's comes down its ramp,
+/// so the fan is let down more slowly than it coasts.
+#[test]
+fn a_motor_stops_and_starts_again() {
+    for method in Method::ALL {
+        let mut b = MotorStart::new(method);
+        b.start();
+        b.run(12.0);
+        assert_eq!(b.reading().run, Run::Running, "{}", method.name());
+        b.stop();
+        b.run(1.0);
+        let r = b.reading();
+        assert_eq!((r.run, r.amps > 1.0), (Run::Stopped, method == Method::Soft), "{}: {} A", method.name(), r.amps);
+        b.run(6.0);
+        assert!(b.reading().amps < 1e-2, "{}: {} A", method.name(), b.reading().amps);
+        b.start();
+        b.run(12.0);
+        assert_eq!(b.reading().run, Run::Running, "{} again", method.name());
+    }
+}

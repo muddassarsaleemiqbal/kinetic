@@ -11,8 +11,9 @@
 //! `V_T0` times its mean current, is reported, not stamped). Harmonics are not modelled.
 //!
 //! Its controller ramps `α` linearly from a starting fraction to 1 over a ramp time, holds it down to keep the line
-//! current under a limit if one is set, and closes the bypass at the ramp's top. Kick start and soft stop are not
-//! built.
+//! current under a limit if one is set, and closes the bypass at the ramp's top. A kick start first holds a high fraction
+//! for a few tenths of a second, to break a stuck load away; it is not held under the limit. A soft stop opens the bypass
+//! and ramps back down to the starting fraction before it blocks, so a pump's column of water comes to rest with it.
 
 use kn_math::Complex;
 use kn_units::{Amps, Seconds, Volts, Watts};
@@ -37,6 +38,12 @@ pub struct SoftStarter {
     start: f64,
     /// The ramp's length.
     ramp: Seconds,
+    /// The kick before the ramp: its voltage fraction and its length, s.
+    kick: Option<(f64, f64)>,
+    /// The soft stop's length, s.
+    down: f64,
+    /// How long it has been ramping down, s.
+    stopping: Option<f64>,
     /// The line current it holds the start under, if any.
     limit: Option<Amps>,
     running: bool,
@@ -59,6 +66,9 @@ impl SoftStarter {
             terminals,
             start: kn_math::det::clamp(start, 0.05, 1.0),
             ramp,
+            kick: None,
+            down: 0.0,
+            stopping: None,
             limit: None,
             running: false,
             elapsed: Seconds::ZERO,
@@ -78,20 +88,45 @@ impl SoftStarter {
         self
     }
 
-    /// Starts its ramp.
+    /// The same, kicking the motor off with `share` of the line's voltage for `length` before the ramp.
+    #[must_use]
+    pub fn with_kick(mut self, share: f64, length: Seconds) -> Self {
+        self.kick = Some((kn_math::det::clamp(share, self.start, 0.99), length.value()));
+        self
+    }
+
+    /// The same, ramping down over `length` when it is stopped.
+    #[must_use]
+    pub const fn with_soft_stop(mut self, length: Seconds) -> Self {
+        self.down = length.value();
+        self
+    }
+
+    /// Starts its ramp, after its kick if it has one.
     pub fn start(&mut self) {
         self.running = true;
+        self.stopping = None;
         self.elapsed = Seconds::ZERO;
-        self.alpha = self.start;
+        self.alpha = self.kick.map_or(self.start, |(share, _)| share);
         self.bypassed = false;
         // Not yet fired: the first step reads the motor through a near-blocking reactance.
         self.reactance = [BLOCKING; 3];
     }
 
-    /// Stops: the thyristors block and the bypass opens.
+    /// Stops: the bypass opens and the thyristors block, at once or, with a soft stop, at the end of its ramp down.
     pub fn stop(&mut self) {
-        self.running = false;
+        if self.down > 0.0 && self.running {
+            self.stopping.get_or_insert(0.0);
+        } else {
+            self.running = false;
+        }
         self.bypassed = false;
+    }
+
+    /// Whether its thyristors fire or its bypass is closed.
+    #[must_use]
+    pub const fn running(&self) -> bool {
+        self.running
     }
 
     /// Whether its bypass has closed.
@@ -143,7 +178,17 @@ impl SoftStarter {
 
     /// The fraction the ramp asks for after `elapsed`, held under the current limit.
     fn command(&self, line_current: f64) -> f64 {
-        let t = self.elapsed.value() / kn_math::det::max(self.ramp.value(), 1e-9);
+        if let Some(t) = self.stopping {
+            return 1.0 - (1.0 - self.start) * t / kn_math::det::max(self.down, 1e-9);
+        }
+        let mut t = self.elapsed.value();
+        if let Some((share, length)) = self.kick {
+            if t < length {
+                return share;
+            }
+            t -= length;
+        }
+        let t = t / kn_math::det::max(self.ramp.value(), 1e-9);
         let ramp = kn_math::det::min(self.start + (1.0 - self.start) * t, 1.0);
         match self.limit {
             Some(limit) if line_current > 0.0 => {
@@ -193,8 +238,16 @@ impl Element<Complex> for SoftStarter {
             return;
         }
         self.elapsed = Seconds::new(self.elapsed.value() + ctx.dt.value());
+        if let Some(t) = &mut self.stopping {
+            *t += ctx.dt.value();
+            if *t >= self.down {
+                self.running = false;
+                self.stopping = None;
+                return;
+            }
+        }
         self.alpha = self.command(worst);
-        if self.alpha >= 1.0 {
+        if self.alpha >= 1.0 && self.stopping.is_none() {
             self.bypassed = true;
             return;
         }

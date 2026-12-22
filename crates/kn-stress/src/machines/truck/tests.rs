@@ -32,6 +32,7 @@ fn a_truck_driven_well_goes_up_through_its_gears() {
     eprintln!("{r:?}");
     assert_eq!(r.gear, Synchro::Engaged(4));
     assert!(r.road > 55.0 && r.slip.abs() < 5.0 && !r.stalled);
+    assert!((0.17..0.58).contains(&r.hub.abs()), "the hub drives on its main springs: {} rad", r.hub);
     assert_eq!(r.state, ClutchState::Sound);
     assert!(r.face < 150.0 && !r.broken && r.clash <= 0.0);
 }

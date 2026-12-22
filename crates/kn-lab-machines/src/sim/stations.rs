@@ -107,7 +107,20 @@ impl Lab {
                 true
             }
             (Act::Start, Rig::Motor(m)) => {
-                m.start();
+                if m.started() {
+                    m.stop();
+                } else {
+                    m.start();
+                }
+                false
+            }
+            (Act::Soak, Rig::Motor(m)) => {
+                let word = match m.compensate() {
+                    Some(true) => "the drive makes up the motor's slip",
+                    Some(false) => "the drive leaves the motor its slip",
+                    None => "only a drive can make up a motor's slip",
+                };
+                word.clone_into(&mut self.note);
                 false
             }
             (Act::Jam, Rig::Motor(m)) => {

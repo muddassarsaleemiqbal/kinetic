@@ -55,12 +55,13 @@ pub(super) fn truck_lines(t: &TruckRig) -> Vec<(String, Tone)> {
         ),
         (
             format!(
-                "pedal {:.0} % down{}, clamp {:.1} kN, slipping {:.0} rpm, carrying {:.0} N·m",
+                "pedal {:.0} % down{}, clamp {:.1} kN, slipping {:.0} rpm, carrying {:.0} N·m, hub twisted {:.0}°",
                 100.0 * r.pedal,
                 if r.riding { ", ridden" } else { "" },
                 r.clamp / 1e3,
                 r.slip.abs(),
-                r.torque
+                r.torque,
+                r.hub.to_degrees()
             ),
             Tone::Plain,
         ),
