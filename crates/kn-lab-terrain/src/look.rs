@@ -193,22 +193,8 @@ fn drawn(world: &World, body: BodyId) -> Vec<(Thing, Placed, (Shape, Paint))> {
             .enumerate()
             .map(|(i, p)| (Thing::Part(body, i), part(p.at, p.turn), (p.shape, paint)))
             .collect(),
-        None => {
-            let mut parts = vec![(Thing::Body(body), whole, (shape, paint))];
-            parts.extend(spoke(shape, &material).map(|s| (Thing::Part(body, 0), whole, s)));
-            parts
-        }
+        None => vec![(Thing::Body(body), whole, (shape, paint))],
     }
-}
-
-/// The bar across a big rubber wheel's two faces: a plain cylinder looks the same however it is turned, and a test wheel
-/// that slips has to be seen turning.
-fn spoke(shape: Shape, material: &Material) -> Option<(Shape, Paint)> {
-    let Shape::Cylinder { half_length, radius } = shape else { return None };
-    let (half, r) = (half_length.value(), radius.value());
-    let rubber = material.density == Material::RUBBER.density;
-    let bar = Shape::cuboid(DVec3::new(2.0 * half + 0.02, 1.7 * r, 0.16 * r));
-    (rubber && r > 0.5).then_some((bar, Paint { rgb: [214, 168, 46], metal: false }))
 }
 
 /// Loam's colour.

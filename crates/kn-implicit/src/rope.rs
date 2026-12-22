@@ -212,6 +212,38 @@ impl Rope {
         out
     }
 
+    /// The points of the line it lies on, from its start to its end: each span's ends and, round each interior rim, points
+    /// along the arc between them no further than 15° apart, the way the rope runs (as `kn_rope::Rope::curve`).
+    pub(crate) fn curve(&self, bodies: &[Body]) -> Vec<DVec3> {
+        const STEP: f64 = core::f64::consts::PI / 12.0;
+        let mut out = Vec::new();
+        let mut last: Option<Span> = None;
+        for (node, span) in self.nodes.iter().zip(&self.spans) {
+            if let (Some(before), RopePlace::Rim { centre, axis, .. }, Some(b)) =
+                (last, node.place, bodies.get(node.body))
+            {
+                let (centre, axis) = (b.x + b.q * centre, b.q * axis);
+                let radial = |p: DVec3| {
+                    let d = p - centre;
+                    d - axis * d.dot(axis)
+                };
+                let (from, to) = (radial(before.b), radial(span.a));
+                let axis = if axis.cross(from).dot(before.b - before.a) < 0.0 { -axis } else { axis };
+                let turn = kn_math::det::atan2(axis.dot(from.cross(to)), from.dot(to));
+                // A hair back is a rope that grazes the rim, not one a whole turn round it.
+                let turn = if turn < -0.01 { turn + core::f64::consts::TAU } else { turn };
+                let mut at = STEP;
+                while at < turn {
+                    out.push(before.b - from + DQuat::from_axis_angle(axis, at) * from);
+                    at += STEP;
+                }
+            }
+            out.extend([span.a, span.b]);
+            last = Some(*span);
+        }
+        out
+    }
+
     /// Wrap angle (rad) at interior rim `i`.
     pub(crate) fn wrap(&self, i: usize) -> f64 {
         let (Some(prev), Some(curr)) = (self.spans.get(i.saturating_sub(1)), self.spans.get(i)) else {

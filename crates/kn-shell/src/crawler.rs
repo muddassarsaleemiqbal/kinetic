@@ -66,16 +66,18 @@ impl Crawler {
             for (at, about) in self.shoes(turned) {
                 put(at, about, (Shape::cuboid(DVec3::new(SHOE * self.pitch(), THICK, wide)), CHAIN));
             }
+            // Every wheel the track runs on, round or over turns with it, the small ones faster.
+            let rolled = |radius: f64| turned * self.radius / radius;
             for k in 0..self.wheels {
                 let x = rear + (f64::from(k) + 0.5) * self.run / f64::from(self.wheels.max(1));
-                put([x, THICK + WHEEL], 0.0, (drum(WHEEL, 0.5), STEEL));
+                put([x, THICK + WHEEL], rolled(WHEEL), (drum(WHEEL, 0.5), STEEL));
             }
             for x in [-0.17, 0.17] {
-                put([x * self.run, 2.0 * self.radius - THICK - CARRIER], 0.0, (drum(CARRIER, 0.4), STEEL));
+                put([x * self.run, 2.0 * self.radius - THICK - CARRIER], rolled(CARRIER), (drum(CARRIER, 0.4), STEEL));
             }
-            put([-rear, self.radius], 0.0, (drum(inner, 0.44), STEEL));
+            put([-rear, self.radius], turned, (drum(inner, 0.44), STEEL));
             // The sprocket's hub, and three bars across it, whose ends are its teeth.
-            put([rear, self.radius], 0.0, (drum(0.8 * inner, 0.42), STEEL));
+            put([rear, self.radius], turned, (drum(0.8 * inner, 0.42), STEEL));
             for k in 0..3 {
                 let bar = Shape::cuboid(DVec3::new(2.0 * inner, 0.12 * inner, 0.46 * wide));
                 put([rear, self.radius], turned + f64::from(k) * PI / 3.0, (bar, FRAME));

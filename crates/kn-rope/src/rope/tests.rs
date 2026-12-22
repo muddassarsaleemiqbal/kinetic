@@ -423,3 +423,17 @@ fn a_clamped_rope_moved_from_outside_moves_no_rope() {
         assert!((s.free - f).abs() < 1e-12, "a span went from {f} to {} m", s.free);
     }
 }
+
+/// A rope drawn from a point down one side of a sheave of 0.5 m, half round under it and up the other side: its line goes
+/// round the rim, never across it, and is as long as the two spans and the half turn.
+#[test]
+fn a_ropes_line_goes_round_its_sheave() {
+    let rim = Sheave { sense: Sense::Positive, ..sheave(0.5, Grip::Turns) };
+    let d = desc(Anchor::Point(DVec3::new(-0.5, 3.0, 0.0)), vec![(1, rim)], DVec3::new(0.5, 3.0, 0.0));
+    let still = |_| Pose::at(DVec3::ZERO);
+    let line = Rope::new(&d, still).curve(still);
+    let long: f64 = line.array_windows().map(|[a, b]| (b - a).length()).sum();
+    assert!((long - (6.0 + 0.5 * core::f64::consts::PI)).abs() < 0.01, "{long}: {line:?}");
+    assert!(line.iter().all(|p| p.length() > 0.499), "{line:?}");
+    assert!(line.iter().any(|p| (p - DVec3::new(0.0, -0.5, 0.0)).length() < 0.07), "{line:?}");
+}

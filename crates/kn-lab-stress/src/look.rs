@@ -4,12 +4,19 @@
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_shell::camera::Flyer;
-use kn_shell::{Cast, Paint, Placed};
+use kn_shell::{Cast, Paint, Placed, line};
 
 use crate::sim::Lab;
 
-/// A body, by its island and its place there.
-pub(crate) type Body = (usize, usize);
+/// What a scene draws: a body, by its island and its place there, or a piece of a rope, by the rope and its own place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Thing {
+    Body(usize, usize),
+    Rope(usize, usize),
+}
+
+/// How thick a rope is drawn, m: a crane's hoist rope.
+const ROPE: f64 = 0.03;
 
 /// Frames a scene just built: the camera back and above the box its bodies span (the ground and anything over 100 m
 /// left out), looking at its middle. The camera once opened inside the pile.
@@ -29,11 +36,14 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut camera: Query<&mut Flyer>) {
     lab.drawn = true;
 }
 
-/// Draws the scene's bodies where the solver has them.
-pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Body>) {
-    let bodies = lab.scene.visuals().into_iter();
-    cast.show(
-        bodies.map(|(island, body, shape, material, pose)| ((island, body), Placed::of(&pose), (shape, material))),
-        |(shape, material), wardrobe| Some(wardrobe.plain(shape, Paint::of(&material))),
-    );
+/// Draws the scene's bodies and its ropes where the solver has them.
+pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
+    let bodies = lab.scene.visuals().into_iter().map(|(island, body, shape, material, pose)| {
+        (Thing::Body(island, body), Placed::of(&pose), (shape, Paint::of(&material)))
+    });
+    let ropes = lab.scene.ropes().into_iter().enumerate().flat_map(|(n, points)| {
+        let pieces = line::pieces(&points, ROPE).into_iter().enumerate();
+        pieces.map(move |(k, (at, shape))| (Thing::Rope(n, k), at, (shape, line::WIRE)))
+    });
+    cast.show(bodies.chain(ropes), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
 }

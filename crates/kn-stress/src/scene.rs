@@ -290,6 +290,11 @@ pub trait Scene: Send + Sync {
         }
         out
     }
+    /// The lines its ropes lie on, for drawing them.
+    fn ropes(&self) -> Vec<Vec<kn_math::DVec3>> {
+        let each = |stage: &Stage| stage.world.ropes().map(|r| stage.world.rope_curve(r)).collect::<Vec<_>>();
+        self.stages().into_iter().flat_map(each).collect()
+    }
     /// Current pose of `(island, body_index)` for visual syncing.
     fn body_pose(&self, island: usize, body: usize) -> Option<kn_physics::Pose> {
         let stages = self.stages();

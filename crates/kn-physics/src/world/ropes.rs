@@ -135,6 +135,13 @@ impl World {
         }
     }
 
+    /// The line a rope lies on as last read, round its rims too, for drawing it (`kn_rope::Rope::curve`); empty once it
+    /// is cut.
+    #[must_use]
+    pub fn rope_curve(&self, rope: RopeId) -> Vec<DVec3> {
+        self.ropes.get(rope.0).map_or_else(Vec::new, |r| r.curve(|b| self.pose_of(b)))
+    }
+
     /// The number of mass nodes a rope hangs on now (`rope_nodes.rs`).
     #[must_use]
     pub fn rope_mass_nodes(&self, rope: RopeId) -> usize {

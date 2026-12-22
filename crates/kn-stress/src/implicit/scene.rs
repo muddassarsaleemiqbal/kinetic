@@ -579,6 +579,14 @@ impl Scene for ImplicitScene {
         out
     }
 
+    fn ropes(&self) -> Vec<Vec<kn_math::DVec3>> {
+        let each = |island: &FleetIsland| match island {
+            FleetIsland::Implicit(imp) => imp.solver.rope_curves(),
+            FleetIsland::Stage(s) => s.stage.world.ropes().map(|r| s.stage.world.rope_curve(r)).collect(),
+        };
+        self.islands.iter().flat_map(each).collect()
+    }
+
     fn body_pose(&self, island: usize, body: usize) -> Option<Pose> {
         match self.islands.get(island)? {
             FleetIsland::Implicit(imp) => {

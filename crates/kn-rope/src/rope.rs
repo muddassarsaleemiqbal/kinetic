@@ -22,6 +22,7 @@ use crate::spool::Spool;
 use crate::tangent::{Circle, common, signed_angle};
 
 mod clamp;
+mod curve;
 mod leave;
 mod nodes;
 mod weight;

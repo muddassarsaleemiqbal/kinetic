@@ -23,7 +23,7 @@ pub fn cone([radius, height]: [f32; 2]) -> Mesh {
     mesh
 }
 
-/// A shape's own mesh. Bevy's capsule and cylinder stand along y; the solver's lie along x.
+/// A shape's own mesh, a cylinder's without its mark. Bevy's capsule stands along y; the solver's lie along x.
 #[must_use]
 pub fn shape_mesh(shape: Shape) -> Mesh {
     let lie = Quat::from_rotation_z(-core::f32::consts::FRAC_PI_2);
@@ -34,14 +34,49 @@ pub fn shape_mesh(shape: Shape) -> Mesh {
         Shape::Capsule { half_length, radius } => {
             Capsule3d::new(f32_of(radius.value()), f32_of(2.0 * half_length.value())).mesh().build().rotated_by(lie)
         }
-        Shape::Cylinder { half_length, radius } => {
-            Cylinder::new(f32_of(radius.value()), f32_of(2.0 * half_length.value()))
-                .mesh()
-                .resolution(48)
-                .build()
-                .rotated_by(lie)
-        }
+        Shape::Cylinder { half_length, radius } => drum([f32_of(half_length.value()), f32_of(radius.value())], 1.0),
     }
+}
+
+/// Sides a drum is drawn with, and how many of them its mark takes.
+const SIDES: u16 = 48;
+const MARKED: u16 = 3;
+
+/// A cylinder along `x` by its half length and its radius, m, with a mark by which its turning shows (`PLAN.md` §14.2): one
+/// wedge of its two faces, and the strip of its side between them, in its paint's colour times `mark`. A plain cylinder
+/// looks the same however it is turned.
+#[must_use]
+pub fn drum([half, radius]: [f32; 2], mark: f32) -> Mesh {
+    let (mut at, mut normals, mut colours, mut triangles) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let round = |k: u16| {
+        let (sin, cos) = (core::f32::consts::TAU * f32::from(k % SIDES) / f32::from(SIDES)).sin_cos();
+        Vec3::new(0.0, cos, sin)
+    };
+    for k in 0..SIDES {
+        let shade = if k < MARKED { mark } else { 1.0 };
+        let (from, to) = (round(k), round(k + 1));
+        let (near, far) = (Vec3::X * -half, Vec3::X * half);
+        // Each side its own points, so that the mark's edge is sharp: the strip, then a wedge of each face.
+        let mut put = |points: &[(Vec3, Vec3)], corners: &[u32]| {
+            let base = u32::try_from(at.len()).unwrap_or(0);
+            for (p, n) in points {
+                at.push(p.to_array());
+                normals.push(n.to_array());
+                colours.push([shade, shade, shade, 1.0]);
+            }
+            triangles.extend(corners.iter().map(|c| base + c));
+        };
+        let strip = [(near + from * radius, from), (far + from * radius, from)];
+        let next = [(far + to * radius, to), (near + to * radius, to)];
+        put(&[strip, next].concat(), &[0, 2, 1, 0, 3, 2]);
+        put(&[(far, Vec3::X), (far + from * radius, Vec3::X), (far + to * radius, Vec3::X)], &[0, 1, 2]);
+        put(&[(near, -Vec3::X), (near + from * radius, -Vec3::X), (near + to * radius, -Vec3::X)], &[0, 2, 1]);
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
+        .with_inserted_indices(Indices::U32(triangles))
 }
 
 /// A box of half extents `core` grown by `r` all round, smooth: on each face a net whose lines lie on the inner box's edges
@@ -100,7 +135,32 @@ pub fn flat_mesh(positions: Vec<[f32; 3]>, triangles: Vec<u32>) -> Mesh {
 
 #[cfg(test)]
 mod tests {
-    use super::flat_mesh;
+    use bevy::mesh::VertexAttributeValues;
+
+    use super::*;
+
+    /// A drum's triangles face out, as its normals do, and its mark is on one side of it only: turned by any part of a turn,
+    /// it looks different.
+    #[test]
+    fn a_drum_faces_out_and_carries_a_mark() {
+        let mesh = drum([0.4, 1.0], 0.5);
+        let read = |of| match mesh.attribute(of) {
+            Some(VertexAttributeValues::Float32x3(v)) => v.iter().map(|p| Vec3::from(*p)).collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        let (at, normals) = (read(Mesh::ATTRIBUTE_POSITION), read(Mesh::ATTRIBUTE_NORMAL));
+        let corners: Vec<usize> = mesh.indices().unwrap().iter().collect();
+        assert_eq!(corners.len(), 3 * 4 * usize::from(SIDES));
+        for t in corners.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|k| at[k]);
+            let out = (b - a).cross(c - a);
+            assert!(out.length() > 1e-4 && t.iter().all(|k| out.dot(normals[*k]) > 0.9 * out.length()), "{a} {b} {c}");
+        }
+        let Some(VertexAttributeValues::Float32x4(colours)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else { panic!() };
+        let marked: Vec<Vec3> = colours.iter().zip(&at).filter(|(c, _)| c[0] < 1.0).map(|(_, p)| *p).collect();
+        assert_eq!(marked.len(), 10 * usize::from(MARKED));
+        assert!(marked.iter().all(|p| p.z >= 0.0 && p.y >= 0.0));
+    }
 
     #[test]
     fn a_triangle_without_area_is_not_drawn() {

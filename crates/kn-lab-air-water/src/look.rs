@@ -7,7 +7,7 @@ use kn_physics::{BodyId, Shape};
 use kn_shell::beat::seen;
 use kn_shell::camera::Flyer;
 use kn_shell::draw::f32_of;
-use kn_shell::{Cast, Paint, Placed};
+use kn_shell::{Cast, Paint, Placed, line};
 use kn_stress::air_water::Sweep;
 
 use crate::props;
@@ -21,6 +21,8 @@ pub(crate) enum Thing {
     Body(BodyId),
     /// A loose part, by its place in the bench's list.
     Part(usize),
+    /// A piece of a rope, by the rope and its own place along it.
+    Rope(usize, usize),
     /// The ice on a blade, by its place in the bench's list.
     Ice(usize),
     /// A blade of a rotor.
@@ -38,6 +40,8 @@ const ICE: [u8; 3] = [236, 244, 250];
 
 /// The craft's, which shows against the water.
 const RED: Paint = Paint { rgb: [214, 92, 64], metal: false };
+/// How thick a rope is drawn, m: a deck crane's hoist rope.
+const ROPE: f64 = 0.03;
 /// How many times more a rotor's disc covers of what is behind it than its blades do, so that it shows.
 const SHOWS: f32 = 6.0;
 
@@ -122,6 +126,11 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
         let cube = Shape::cuboid(DVec3::ONE);
         (Thing::Part(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, RED))
     });
+    let ropes = lab.rig.world().into_iter().flat_map(|world| world.ropes().map(|r| world.rope_curve(r)));
+    let ropes = ropes.enumerate().flat_map(|(n, points)| {
+        let pieces = line::pieces(&points, ROPE).into_iter().enumerate();
+        pieces.map(move |(k, (at, shape))| (Thing::Rope(n, k), at, Look::Solid(shape, line::WIRE)))
+    });
     let speed = clock.relative_speed_f64();
     let sweeps = lab.rig.sweeps();
     let white = Paint { rgb: ICE, metal: false };
@@ -135,7 +144,7 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     let hull = lab.rig.hull();
     let afloat = !hull.is_empty();
     let hull = afloat.then(|| (Thing::Hull, props::stand(&lab.rig), Look::Shell));
-    cast.show(bodies.chain(parts).chain(rotors).chain(ice).chain(hull), |look, wardrobe| {
+    cast.show(bodies.chain(parts).chain(ropes).chain(rotors).chain(ice).chain(hull), |look, wardrobe| {
         Some(match look {
             Look::Solid(shape, paint) => wardrobe.plain(shape, paint),
             Look::Disc(covers, rgb) => props::disc(wardrobe, covers, rgb),

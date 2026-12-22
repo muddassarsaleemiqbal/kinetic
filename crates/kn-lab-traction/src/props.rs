@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::Shape;
 use kn_shell::beat::seen;
-use kn_shell::draw::f32_of;
+use kn_shell::draw::{drum, f32_of};
 use kn_shell::{BEAT, Dress, Leap, Placed, Wardrobe};
 use kn_stress::traction::bench::flat::{FlatTrack, Ground};
 
@@ -30,6 +30,9 @@ const LIFT: f32 = 0.012;
 /// How far a prop goes in one beat at most: the belt at its fastest runs 0.93 m, and a mark come round again goes back
 /// its length.
 const LEAP: Leap = Leap(1.0);
+
+/// How much darker than a drum its mark is, by which it is seen turning.
+const DARKER: f32 = 0.25;
 
 /// What a prop is made from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,9 +58,9 @@ impl Prop {
         match self.form {
             Form::Block => cube,
             Form::Drum => {
-                let lie = Quat::from_rotation_x(core::f32::consts::FRAC_PI_2);
-                let drum = Cylinder::new(1.0, 1.0).mesh().resolution(48).build().rotated_by(lie);
-                Dress { mesh: wardrobe.meshes.add(drum), ..cube }
+                let lie = Quat::from_rotation_y(core::f32::consts::FRAC_PI_2);
+                let mesh = wardrobe.meshes.add(drum([0.5, 1.0], DARKER).rotated_by(lie));
+                Dress { mesh, ..cube }
             }
         }
     }

@@ -138,6 +138,8 @@ pub struct Frame {
     pub radius: f64,
     /// The shoes' width, m.
     pub width: f64,
+    /// How far each track's sprocket has turned about the hull's `z`, rad, the left one's first.
+    pub turned: [f64; 2],
 }
 
 /// The bench.
@@ -365,7 +367,8 @@ impl Crawl {
         let bottom = self.tracks.feet().first()?.y;
         let hull = 2.0 * self.world.shape(self.hull)?.local_half_extents();
         let pose = self.world.pose(self.hull)?;
-        Some(Frame { pose, hull, gauge, bottom, run, radius, width: plate.width.value() })
+        let turned = self.tracks.turned(&self.world);
+        Some(Frame { pose, hull, gauge, bottom, run, radius, width: plate.width.value(), turned })
     }
 
     /// Its bodies' world, to draw.

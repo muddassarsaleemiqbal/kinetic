@@ -28,6 +28,7 @@ mod hide;
 mod hold;
 mod lab;
 pub mod land;
+pub mod line;
 mod overlay;
 mod scene;
 mod slim;

@@ -14,7 +14,7 @@ use kn_body::Material;
 use kn_geom::Shape;
 
 use crate::beat::{Before, Leap};
-use crate::draw::shape_mesh;
+use crate::draw::{drum, f32_of, shape_mesh};
 use crate::slim::Slim;
 use crate::stage::Placed;
 
@@ -73,10 +73,17 @@ impl Paint {
     }
 }
 
+/// How much lighter than a dark paint a cylinder's mark is, and how much darker than a light one, in linear light.
+const LIGHTER: f32 = 6.0;
+const DARKER: f32 = 0.3;
+
+/// A mesh wanted: its shape, and for a marked cylinder whether its mark is lighter than its paint.
+type Cut = (Shape, Option<bool>);
+
 /// The meshes and paints made so far, each shared by every body that wears it, so that Bevy draws them together.
 #[derive(Resource, Default)]
 pub(crate) struct Made {
-    shapes: Vec<(Shape, Handle<Mesh>)>,
+    shapes: Vec<(Cut, Handle<Mesh>)>,
     paints: Vec<(Paint, Handle<StandardMaterial>)>,
 }
 
@@ -91,24 +98,38 @@ pub struct Wardrobe<'w> {
 }
 
 impl Wardrobe<'_> {
-    /// A solver's shape, painted.
+    /// A solver's shape, painted. A cylinder has a mark by which its turning shows ([`drum`]), lighter on a dark paint.
     pub fn plain(&mut self, shape: Shape, paint: Paint) -> Dress {
-        Dress { mesh: self.shape(shape), paint: self.paint(paint), mark: None, leap: Leap::default() }
+        let round = matches!(shape, Shape::Cylinder { .. });
+        let dark = paint.rgb.iter().all(|c| *c < 90);
+        let mesh = self.made((shape, round.then_some(dark)));
+        Dress { mesh, paint: self.paint(paint), mark: None, leap: Leap::default() }
     }
 
-    /// The mesh of a solver's shape.
+    /// The mesh of a solver's shape, unmarked.
     pub fn shape(&mut self, shape: Shape) -> Handle<Mesh> {
-        if let Some((_, h)) = self.made.shapes.iter().find(|(s, _)| *s == shape) {
+        self.made((shape, None))
+    }
+
+    /// The mesh of a shape, marked lighter or darker than its paint if it is a marked cylinder, made once.
+    fn made(&mut self, wanted: Cut) -> Handle<Mesh> {
+        if let Some((_, h)) = self.made.shapes.iter().find(|(s, _)| *s == wanted) {
             return h.clone();
         }
-        let h = self.meshes.add(shape_mesh(shape));
-        self.made.shapes.push((shape, h.clone()));
+        let mesh = match wanted {
+            (Shape::Cylinder { half_length, radius }, Some(dark)) => {
+                drum([f32_of(half_length.value()), f32_of(radius.value())], if dark { LIGHTER } else { DARKER })
+            }
+            (shape, _) => shape_mesh(shape),
+        };
+        let h = self.meshes.add(mesh);
+        self.made.shapes.push((wanted, h.clone()));
         h
     }
 
     /// How slim the shape that `mesh` is of is, if it is one of the solver's and slim.
     fn slim(&self, mesh: &Handle<Mesh>) -> Option<Slim> {
-        self.made.shapes.iter().find(|(_, h)| h == mesh).and_then(|(s, _)| Slim::of(s))
+        self.made.shapes.iter().find(|(_, h)| h == mesh).and_then(|((s, _), _)| Slim::of(s))
     }
 
     /// A paint.

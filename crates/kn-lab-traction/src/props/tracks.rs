@@ -1,5 +1,5 @@
-//! Bench 3's tracks, which the solver has as rows and no bodies: each road wheel on its shoes, coloured by its load; the
-//! top run hanging over its two carrier rollers by its sag, red and swung out from the end it came off; the idler; and
+//! Bench 3's tracks, which the solver has as rows and no bodies: each road wheel on its shoes, coloured by its load, the
+//! shoes' grousers running back under it as its sprocket turns; the top run running forward, hanging over its two carrier rollers by its sag, red and swung out from the end it came off; the idler; and
 //! over each wheel a bar as tall as its load, [`BAR`] for the mean of them. Its hull is drawn between them, where its belly
 //! is: the solver's shape stands over the tracks as the whole machine does, and would hide them.
 
@@ -16,6 +16,11 @@ const BAR: f64 = 0.4;
 /// Pieces a span of the top run is drawn in, and the spans its carrier rollers part it into.
 const PIECES: u8 = 6;
 const SPANS: u8 = 3;
+/// The grousers of a track's run on the ground, each a bar this long, m.
+const GROUSERS: u8 = 24;
+const GROUSER: f64 = 0.04;
+/// The share of a top run's piece that is shoe: the gap between it and the next shows it running.
+const SHOE: f64 = 0.86;
 /// A track's shoes, a road wheel's radius, and how far a track that is off lies beside its wheel, m.
 const THICK: f64 = 0.05;
 const ROLLER: f64 = 0.16;
@@ -35,26 +40,34 @@ pub(super) fn props(rig: &Crawl) -> Vec<Prop> {
     let inside = 2.0 * (frame.gauge - 0.5 * frame.width - GAP);
     let mut out = vec![frame.block(HULL, [frame.hull.x, frame.hull.y, inside], [0.0, -frame.bottom, 0.0], 0.0)];
     let each = r.loads.len().div_ceil(2).max(1);
-    for ((side, loads), z) in r.sides.iter().zip(r.loads.chunks(each)).zip([-frame.gauge, frame.gauge]) {
+    let sides = r.sides.iter().zip(frame.turned).zip(r.loads.chunks(each)).zip([-frame.gauge, frame.gauge]);
+    for (((side, turned), loads), z) in sides {
+        // A track that is off its wheels, or snapped, does not go round with its sprocket.
+        let ran = if side.off.is_some() || side.snapped { 0.0 } else { turned * frame.radius };
+        for k in (0..GROUSERS).map(f64::from) {
+            let x = (k * frame.run / f64::from(GROUSERS) + ran).rem_euclid(frame.run) - 0.5 * frame.run;
+            // A little deeper than the shoes and over them, and narrower: no two faces in one plane.
+            out.push(frame.block(CHAIN, [GROUSER, 1.4 * THICK, 0.96 * frame.width], [x, 0.5 * THICK, z], 0.0));
+        }
         let cell = frame.run / f64::from(u32::try_from(each).unwrap_or(1));
         for (k, &load) in (0u32..).zip(loads) {
             let x = (f64::from(k) + 0.5) * cell - 0.5 * frame.run;
             let share = if mean > 0.0 { load / mean } else { 0.0 };
             out.push(frame.block(heat(share), [0.92 * cell, THICK, frame.width], [x, 0.5 * THICK, z], 0.0));
             // Narrower than the sprocket and the idler, which the end wheels reach into: their faces are not in one plane.
-            out.push(frame.drum([ROLLER, 0.44 * frame.width], [x, THICK + ROLLER, z]));
+            out.push(frame.drum([ROLLER, 0.44 * frame.width], [x, THICK + ROLLER, z], ran / ROLLER));
             let high = BAR * share;
             let foot = 2.0 * frame.radius + 0.15 + 0.5 * high;
             out.push(frame.block(heat(share), [0.1, high, 0.1], [x, foot, z], 0.0));
         }
-        out.push(frame.drum([frame.radius, 0.5 * frame.width], [0.5 * frame.run, frame.radius, z]));
-        top(&mut out, &frame, side, z);
+        out.push(frame.drum([frame.radius, 0.5 * frame.width], [0.5 * frame.run, frame.radius, z], ran / frame.radius));
+        top(&mut out, &frame, side, (z, ran));
     }
     out
 }
 
-/// The top run at `z`, from its sprocket to its idler.
-fn top(out: &mut Vec<Prop>, frame: &Frame, side: &Side, z: f64) {
+/// The top run at `z`, from its sprocket to its idler, its track run `ran` m round.
+fn top(out: &mut Vec<Prop>, frame: &Frame, side: &Side, (z, ran): (f64, f64)) {
     let pieces = f64::from(SPANS) * f64::from(PIECES);
     let out_by = |s: f64| match side.off {
         None => 0.0,
@@ -68,8 +81,10 @@ fn top(out: &mut Vec<Prop>, frame: &Frame, side: &Side, z: f64) {
         [frame.run * (s - 0.5), 2.0 * frame.radius - 4.0 * side.sag * along * (1.0 - along), z + out_by(s)]
     };
     let rgb = if side.off.is_some() { OFF } else { CHAIN };
-    for k in (0..SPANS * PIECES).map(f64::from) {
-        let ([x0, y0, z0], [x1, y1, z1]) = (at(k), at(k + 1.0));
+    // It runs the other way than the ground run: the last piece goes in at one end as it comes out at the other.
+    let gone = -ran * pieces / frame.run;
+    for k in (0..SPANS * PIECES).map(|k| (f64::from(k) + gone).rem_euclid(pieces)) {
+        let ([x0, y0, z0], [x1, y1, z1]) = (at(k), at((k + SHOE).min(pieces - 1e-3)));
         let (dx, dy) = (x1 - x0, y1 - y0);
         let middle = [0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1)];
         out.push(frame.block(rgb, [libm::hypot(dx, dy), THICK, frame.width], middle, libm::atan2(dy, dx)));
@@ -80,8 +95,8 @@ fn top(out: &mut Vec<Prop>, frame: &Frame, side: &Side, z: f64) {
 trait Placing {
     /// A box of `size`, its nose raised by `pitch`.
     fn block(&self, rgb: [u8; 3], size: [f64; 3], at: [f64; 3], pitch: f64) -> Prop;
-    /// A steel drum of a radius and a width, across the hull.
-    fn drum(&self, size: [f64; 2], at: [f64; 3]) -> Prop;
+    /// A steel drum of a radius and a width, across the hull, `turned` about it, rad.
+    fn drum(&self, size: [f64; 2], at: [f64; 3], turned: f64) -> Prop;
 }
 
 impl Placing for Frame {
@@ -90,8 +105,9 @@ impl Placing for Frame {
         Prop { form: Form::Block, rgb, place: place(self, size, at, turn) }
     }
 
-    fn drum(&self, [radius, wide]: [f64; 2], at: [f64; 3]) -> Prop {
-        Prop { form: Form::Drum, rgb: STEEL, place: place(self, [radius, radius, wide], at, Quat::IDENTITY) }
+    fn drum(&self, [radius, wide]: [f64; 2], at: [f64; 3], turned: f64) -> Prop {
+        let turn = Quat::from_rotation_z(f32_of(turned.rem_euclid(core::f64::consts::TAU)));
+        Prop { form: Form::Drum, rgb: STEEL, place: place(self, [radius, radius, wide], at, turn) }
     }
 }
 

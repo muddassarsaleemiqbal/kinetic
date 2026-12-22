@@ -12,7 +12,7 @@ impl Plugin for StressLabPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(LabPlugin)
             .insert_resource(sim::Lab::new())
-            .init_resource::<Roll<look::Body>>()
+            .init_resource::<Roll<look::Thing>>()
             .add_systems(Startup, (camera::spawn, panel::spawn, kn_shell::daylight::day))
             .add_systems(FixedUpdate, (sim::step, look::show).chain())
             .add_systems(

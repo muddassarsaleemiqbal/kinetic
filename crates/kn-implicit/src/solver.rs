@@ -422,6 +422,12 @@ impl Solver {
         self.ropes.get(rope).map_or(0.0, crate::rope::Rope::length)
     }
 
+    /// The line each rope lies on, round its rims too, for drawing it.
+    #[must_use]
+    pub fn rope_curves(&self) -> Vec<Vec<DVec3>> {
+        self.ropes.iter().map(|r| r.curve(&self.bodies)).collect()
+    }
+
     /// Whether rope `rope` lies on its node `node` (as made: start, rims, end): false for a rim it has left.
     #[must_use]
     pub fn rope_on(&self, rope: usize, node: usize) -> bool {

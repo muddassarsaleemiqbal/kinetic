@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use kn_shell::Cast;
 use kn_stress::{Kind, Scene, Split, build};
 
-use crate::look::Body;
+use crate::look::Thing;
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;
@@ -95,7 +95,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
 }
 
 /// Builds the scene again when asked, clearing what was drawn.
-pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Body>) {
+pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
     if !lab.rebuild {
         return;
     }

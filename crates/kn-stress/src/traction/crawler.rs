@@ -7,8 +7,8 @@ use kn_couple_terrain::Shoe;
 use kn_couple_traction::{Drum, Gear, GroundTrack, Run, Track};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
-    BodyDesc, BodyId, Drive, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, MassProperties, Material,
-    Pose, RowSide, Shape, World,
+    BodyDesc, BodyId, Drive, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, MassProperties,
+    Material, Pose, RowSide, Shape, World,
 };
 use kn_terrain::Commit;
 use kn_terrain_world::{CellPos, MacroMap, UNIT, World as Ground};
@@ -138,6 +138,16 @@ impl Undercarriage {
     #[must_use]
     pub fn rates(&self, speed: f64, yaw: f64) -> [f64; 2] {
         [-self.spec.gauge, self.spec.gauge].map(|z| -(speed + yaw * z) / self.spec.radius)
+    }
+
+    /// How far each sprocket has turned about the hull's `z`, rad, the left (−z) one's first.
+    #[must_use]
+    pub fn turned(&self, world: &World) -> [f64; 2] {
+        let angle = |k: usize| match self.hubs.get(k).and_then(|h| world.joint_motion(*h)) {
+            Some(JointMotion::Turning { angle, .. }) => angle.value(),
+            _ => 0.0,
+        };
+        [angle(0), angle(1)]
     }
 
     /// The tracks, left (−z) then right.

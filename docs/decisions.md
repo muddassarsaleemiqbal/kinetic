@@ -26396,3 +26396,24 @@ same numbers are compared in the same order, so the answer is the same to the la
 
 **Left.** The compaction resistance's bisection works out each layer's wet law forty times over (`contact/springing.rs`), the next of
 these for the speed phase.
+
+## 826. A part that turns is seen turning (`PLAN.md` §14.2; owner, 2026-12-22) (2026-12-22)
+
+**Context.** The owner asked that every engine, motor and torque-carrying part a player sees really works in the picture: shafts, belts,
+everything. Most labs draw each body from its own pose, so what is a body already moves as the physics has it. A look through
+all eleven labs found two causes behind most of what seemed to stand still: a cylinder is the same however it is turned, and
+a rope is a row in the solver and no body, so no lab drew one.
+
+**Decision.**
+- **A cylinder carries a mark** (`kn_shell::draw::drum`, worn by `Wardrobe::plain`): one wedge of each face and the strip of its side
+  between them, darker than its paint, or lighter on a dark one. It is in the mesh's own colours, so it costs no second mesh,
+  lies in no other surface's plane and comes to every lab at once.
+- **Ropes are drawn** (`kn_rope::Rope::curve`, `World::rope_curve`, `kn_shell::line`): along their spans and round their sheaves' rims, a
+  point every 15°, their pieces one shape stretched, so that a rope paid out makes no new mesh. In the stress lab and the
+  air and water lab; 30 mm thick whatever the rope, as the solver keeps no thickness once a rope is laid (an estimate).
+- **A crawler's wheels, idlers and carrier rollers roll** with its track, and bench 3's of the traction lab runs its grousers and its
+  upper run by its sprocket's angle; a track that is off or snapped does not.
+- **What is a whole model stays for Phase 2** (engines, motors, pumps, cylinders, gearboxes, belts of the machines lab, which draws a
+  flywheel a shaft): the roadmap's steps 2.08 to 2.13 now name them, and CK-11 (`look-stability.md` §4.4) fails one left still.
+
+**Left.** What the labs still leave out, bench by bench: #159.
