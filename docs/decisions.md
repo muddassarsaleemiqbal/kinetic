@@ -25351,6 +25351,10 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
 - **Where a bench had dry clay's numbers in its hand calculation** it now reads the cell's.
 - **A belly dragged full adhesion with nothing on it.** Under wet clay's true strength §537's bogged bulldozer stuck fast: the plates under its hull held by the clay's adhesion over their whole area even where they carried nothing. They now hold over the share the soil has yielded under to carry them (Bowden and Tabor 1950), and the bulldozer drags itself on at 0.6 m/s.
 - **Left:** the soil under the topsoil keeps the map's own moisture, whatever the season; and the cost, a whole patch ticked each second, for the speed phase.
+- The working site's clay (T6 on real machines) is two thirds full of water, not T6's 88 %. With the clay's strength now
+  falling with its water (Wong's 40 % row, 20.7 kPa and 6°) and a spinning tyre digging (§740), all twenty pickups dug
+  themselves 0.4 m down in 88 % clay and stood, as a road pickup does. At 170 of 255 ten of them hold 4.3 to 5.1 m/s for
+  half a minute in ruts 1 to 6 cm deep. The rest of the site keeps T6's water.
 
 ## 722. The sun and the night sky on a machine (plan 1.32, `weather-radiation.md` §3.3)
 

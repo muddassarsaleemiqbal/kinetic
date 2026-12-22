@@ -36,8 +36,7 @@ fn an_excavator_tips_its_first_bucketful_into_its_truck() {
 
 /// Every machine of the site sets off on its own engine: in 5 s the excavators have their teeth in the bank, the dozers
 /// have met their heaps, stalled on their grousers' shear as C2's does and backed off to go round, the tractors go
-/// forward, every pickup drives on, crawling where the wet clay lets its wheels spin (Wong's at 40 % water holds 20.7 kPa and 6°, so a tyre
-/// 13 cm down in it pushes little harder than it drags) and at its speed on the firm turns, and no soil is lost.
+/// forward, every pickup holds its loop's 5 m/s in ruts a few centimetres deep, and no soil is lost.
 #[test]
 fn every_machine_of_the_site_sets_off_on_its_engine() {
     let mut scene = Scene::new(1).unwrap();
@@ -53,6 +52,6 @@ fn every_machine_of_the_site_sets_off_on_its_engine() {
         r.dozers
     );
     assert!(r.tractors.iter().all(|t| t.speed > 0.5 && t.power.is_some()), "{:?}", r.tractors);
-    assert!(r.pickups.iter().all(|p| (1.0..5.6).contains(&p.speed) && p.power.is_some()), "{:?}", r.pickups);
+    assert!(r.pickups.iter().all(|p| (4.0..5.6).contains(&p.speed) && p.power.is_some()), "{:?}", r.pickups);
     assert!(scene.site.balanced(), "the soil's ledger");
 }

@@ -4,14 +4,16 @@
 //!   whose engine drives it through a converter, a powershift box and two differentials to its tip and back;
 //! - four dozers with hydrostatic transmissions (`hydrostat`) each pushing T3's heap 40 m and back;
 //! - four tractors ploughing T4's strips through their drivelines (`powertrain`);
-//! - twenty of C1's pickups on their own engines round T6's two loops in mud, without C1's stop, from which a pickup bogs.
+//! - twenty of C1's pickups on their own engines round T6's two loops in wet clay, without C1's stop, from which a
+//!   pickup bogs.
 //!
 //! The ground differs from T6's where real tyres need it to, as a site is made ready:
 //! - Each dump truck has a rolled gravel road along its lane (`hauler::road`).
-//! - The pickups' loops are stripped of their topsoil: 0.5 m of the clay under it stands in its place, as wet. T6's test
-//!   wheels were flotation tyres; a pickup's tyre sinks past its axle in that wet loam (`docs/decisions.md` §161), and no
-//!   soil law here holds there. The loops turn on paving at the ends of the field, with 10 m of loose gravel before it, as
-//!   C1's do: wet clay does not hold a pickup round 8 m at 5 m/s, though T6's rigs were held to their heading.
+//! - The pickups' loops are stripped of their topsoil: 0.5 m of the clay under it stands in its place, two thirds full
+//!   of water where T6's mud is at 88 %. T6's test wheels were flotation tyres; a pickup's tyre sinks past its axle in
+//!   that wet loam (`docs/decisions.md` §161), and in clay as wet as the loam it digs itself down to its sills (§721).
+//!   The loops turn on paving at the ends of the field, with 10 m of loose gravel before it, as C1's do: wet clay does
+//!   not hold a pickup round 8 m at 5 m/s, though T6's rigs were held to their heading.
 
 use std::sync::{Arc, PoisonError};
 
@@ -24,7 +26,7 @@ use super::digger::{self, digger};
 use super::dumper::Dumper;
 use crate::terrain::everything::{DRIFT, FIELD, LANES, LOOPS, SITE, TRACTORS, TRENCHES, WET, WET_X, rain};
 use crate::terrain::hauler::{Crew, ROLLED, TIP, crew_on, road};
-use crate::terrain::mud::{ENDS, Lane, MUD, PER_LANE, RADIUS};
+use crate::terrain::mud::{ENDS, Lane, PER_LANE, RADIUS};
 use crate::terrain::tillage::{STRIP, press_fields, press_grounds};
 use crate::terrain::{Machine, Site, dozer::heap, trench};
 use crate::traction::{dozer, mixed, plough};
@@ -47,6 +49,9 @@ const VERGE: [f64; 2] = [-8.0, -2.0];
 const PAVED: f64 = 20.0;
 const LOOSE: f64 = 30.0;
 const GRAVEL: i64 = 3 * PER_METER / 10;
+/// The loops' clay: two thirds of its pores full, as wet as road pickups were tried through for half a minute without one
+/// slowing below 4 m/s; at T6's 88 % every one of them bogs (`docs/decisions.md` §721).
+const CLAY: u8 = 170;
 
 /// What each of the site's machines shows after a step, by kind.
 #[derive(Clone, Debug, Default)]
@@ -213,7 +218,7 @@ fn ground(sites: u32) -> MacroMap {
                 (c.strata, c.base_moisture) = match end {
                     e if e < PAVED => (paved, c.base_moisture),
                     e if e < LOOSE => (loose, c.base_moisture),
-                    _ => (clay, MUD),
+                    _ => (clay, CLAY),
                 };
             }
         }
