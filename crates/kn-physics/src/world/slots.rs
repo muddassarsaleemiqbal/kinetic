@@ -221,6 +221,7 @@ impl World {
             *n = kn_contact::Now::default();
         }
         self.payloads.remove(&i);
+        self.shifted.remove(&i);
         self.added.remove(&i);
         self.damping.remove(&i);
         for pairs in [&mut self.jointed, &mut self.ignored, &mut self.parting] {

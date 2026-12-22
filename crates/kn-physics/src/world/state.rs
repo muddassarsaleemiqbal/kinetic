@@ -140,6 +140,9 @@ pub struct World {
     pub(crate) unmerged: Vec<usize>,
     /// What each body carries, by body (`world/payload.rs`).
     pub(crate) payloads: std::collections::BTreeMap<usize, kn_articulation::Load>,
+    /// Where a body's own mass is not centred on its origin or its axes are not principal, what it has beside the share
+    /// kept there, by body (`world/reshape.rs`).
+    pub(crate) shifted: std::collections::BTreeMap<usize, kn_articulation::Load>,
     /// Each body's added inertia, in its own axes about its centre of mass (`world/added.rs`).
     pub(crate) added: std::collections::BTreeMap<usize, kn_body::Si>,
     /// Each body's damping, in its own axes about its centre of mass (`world/damping.rs`).
@@ -228,6 +231,9 @@ impl World {
         write!(out, " {:?} {}", self.deferred_breaks, self.sleep_steps)?;
         if !self.locks.is_empty() {
             write!(out, " {:?}", self.locks)?;
+        }
+        if !self.shifted.is_empty() {
+            write!(out, " {:?}", self.shifted)?;
         }
         if self.yielding.is_empty() { Ok(()) } else { write!(out, " {:?}", self.yielding) }
     }

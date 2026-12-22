@@ -39,14 +39,15 @@ impl World {
     /// A moving body's mass, kg (none for a static or removed body).
     pub(crate) fn link_mass(&self, body: usize) -> Option<f64> {
         let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { return None };
-        self.trees.get(tree)?.links.get(link).map(|l| l.mass)
+        let off = self.shifted.get(&body).map_or(0.0, |l| l.mass);
+        self.trees.get(tree)?.links.get(link).map(|l| l.mass + off)
     }
 
     pub(crate) fn join(&mut self, parent: usize, child: usize, desc: &JointDesc) -> Result<usize, JointError> {
         // The trees as links a body, merged again before the next step (`composite.rs`).
         self.explode_of(parent);
         self.explode_of(child);
-        let joined = self.join_links(parent, child, desc);
+        let joined = self.join_links(parent, child, desc, None);
         for body in [parent, child] {
             if let Some(t) = self.tree_of(body) {
                 self.mark_unmerged(t);
@@ -55,7 +56,32 @@ impl World {
         joined
     }
 
-    fn join_links(&mut self, parent: usize, child: usize, desc: &JointDesc) -> Result<usize, JointError> {
+    /// Makes joint `ji`, broken, again, between `bodies` as `desc` has it.
+    pub(super) fn rejoin(
+        &mut self,
+        ji: usize,
+        (parent, child): (usize, usize),
+        desc: &JointDesc,
+    ) -> Result<usize, JointError> {
+        self.explode_of(parent);
+        self.explode_of(child);
+        let joined = self.join_links(parent, child, desc, Some(ji));
+        for body in [parent, child] {
+            if let Some(t) = self.tree_of(body) {
+                self.mark_unmerged(t);
+            }
+        }
+        joined
+    }
+
+    /// Joins two bodies on links of their own, as a new joint or as joint `again`, broken, made anew.
+    fn join_links(
+        &mut self,
+        parent: usize,
+        child: usize,
+        desc: &JointDesc,
+        again: Option<usize>,
+    ) -> Result<usize, JointError> {
         let (Some(pp), Some(cp)) = (self.bodies.get(parent).map(|b| b.place), self.bodies.get(child).map(|b| b.place))
         else {
             return Err(JointError::NoSuchBody);
@@ -79,7 +105,7 @@ impl World {
         {
             return Err(JointError::MassRatio);
         }
-        let id = self.next_joint();
+        let id = again.unwrap_or_else(|| self.next_joint());
         let graft = match self.bodies.get(child).map(|b| b.place) {
             // A joint with play is held by rows of its own, never in the tree (`loose.rs`).
             _ if desc.kind.clearance().is_some() => None,
@@ -113,7 +139,13 @@ impl World {
             drive: 0.0,
             drive_damping: 0.0,
         };
-        let id = self.put_joint(entry);
+        let id = match again.and_then(|j| self.joints.get_mut(j)) {
+            Some(j) => {
+                *j = entry;
+                id
+            }
+            None => self.put_joint(entry),
+        };
         let pair = (parent.min(child), parent.max(child));
         if let Err(at) = self.jointed.binary_search(&pair) {
             self.jointed.insert(at, pair);

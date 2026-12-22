@@ -21128,3 +21128,34 @@ the hill's slope, 13 % shallow at 30°. Told apart, the ground would need to kno
 
 **Rejected.** *The normal of the plane fitted under the patch*: beside a pit it is a steep hill (§374), and it moves as the rut does.
 *A cosine passed in by each contact*: two contacts of one cell would read its memory two ways.
+
+## 549. A body may be several shapes, and be reshaped or split while the world runs (`consistency.md` §2, `person.md` §2.2, `damage-wear-structure.md` §3) (2026-12-22)
+
+**Context.** A body collided as one box, ball, capsule or cylinder centred on its centre of mass. A welded group that lost a
+part kept the box of the whole, so in scene I a wagon's end was thrown out of the wagon it had just left (§543), and a
+wheelbarrow, a table or a boot with a heel could not be made at all. The design had it as "new" and no step had built it.
+
+**Decision.**
+
+- **`kn_geom::Parts`**: a body's shapes at their own places, collided as parry's compound of convex parts, each point with
+  its own part's flat face, roundness and centre of curvature. `kn_body::Assembly` weighs them (mass, centre, inertia tensor).
+- **The box round them stays the body's one shape**, so its bounds, its reach and every reader of `World::shape` need no change
+  and err on the large side. A reader that must be exact asks `World::parts`.
+- **Faces between two parts touch nothing** (`Parts::outward`). A point against such a face is dropped, and one on its edge is
+  turned onto the open face beside it: no crate catches on a joint between two slabs. A crack under 1 mm counts as closed.
+- **Points of different parts on one plane are kept as one face's**, by the hull a whole box's are, so a body cut into nine
+  boxes stands on the same corners as the box.
+- **A reshaped body keeps its origin and axes** (`World::reshape`): joints, ropes, tyres and hands hold on to it by points of its
+  own. Its centre of mass moves off its origin, and what lies there rides its link as a payload does, exactly. Moving
+  the origin instead would have broken every holder outside the world.
+- **`World::split_body`** gives each piece a body with the motion its parts had, in the same group and layers, and the joints named
+  with it. They keep their ids, their drives and their whole turns.
+
+**Effect.** STR-09 holds for one body losing a plate in flight: momentum, angular momentum and energy to 1e-12. A beam cut short
+as it hangs swings as a short one made so, to 1 µm over 2 s. A cart's rear breaks off with its driven wheel turning. A ball rolls
+between a table's legs. A block on a floor of 25 boxes has the points it has on one box, to 1e-9. Hashes of A, F, H, DW2, T1 and
+P4 are unchanged.
+
+**Left:** one friction a body, not a part's own; the contacts of a piece start afresh, without their last impulses; external rows and
+ropes on a piece are their owners' to move; `kn-implicit` reads a body of parts as the box round it (its own bodies have
+pieces already).

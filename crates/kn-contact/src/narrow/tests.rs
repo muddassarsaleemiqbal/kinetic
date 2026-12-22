@@ -1,5 +1,5 @@
 use kn_body::{BodyEntry, Material, Place, Pose};
-use kn_geom::{Shape, Skin, collider};
+use kn_geom::{Part, Parts, Shape, Skin, collider};
 use kn_math::{DQuat, DVec3};
 use kn_units::Meters;
 
@@ -8,6 +8,7 @@ use crate::{ContactSet, Now, narrow_phase};
 fn body(shape: Shape) -> BodyEntry {
     BodyEntry {
         skin: None,
+        parts: None,
         collider: collider(&shape),
         shape,
         material: Material::STEEL,
@@ -395,4 +396,65 @@ fn a_ball_in_a_dent_touches_its_walls() {
     }
     let sum: DVec3 = points.iter().map(|p| p.normal).sum();
     assert!(sum.x.abs() + sum.z.abs() < 1e-6, "{sum}");
+}
+
+/// `size` cut into `cells` × `cells` boxes across x and z.
+fn cut(size: DVec3, cells: u32) -> BodyEntry {
+    let n = f64::from(cells);
+    let cell = DVec3::new(size.x / n, size.y, size.z / n);
+    let place = |i: u32, along: f64| (f64::from(i) + 0.5) / n * along - along / 2.0;
+    let across = (0..cells).flat_map(|i| (0..cells).map(move |j| (i, j)));
+    let list = across.map(|(i, j)| Part::new(Shape::cuboid(cell), DVec3::new(place(i, size.x), 0.0, place(j, size.z))));
+    let mut body = body(Shape::cuboid(size));
+    body.set_parts(Parts::new(list.collect()).unwrap());
+    body
+}
+
+/// A block standing on a floor of 25 boxes, across their seams, turned, a hair over it or sunk a hair into it, or over
+/// its edge, stands on the same corners with the same normal as on a plain box; so does a block of nine boxes on
+/// either floor.
+#[test]
+fn a_body_of_parts_filling_a_box_is_that_box() {
+    let (floor, size) = (DVec3::new(2.0, 1.0, 2.0), DVec3::new(0.7, 0.4, 0.5));
+    let floors = [body(Shape::cuboid(floor)), cut(floor, 5)];
+    let blocks = [body(Shape::cuboid(size)), cut(size, 3)];
+    for (k, (x, z)) in [(0.0, 0.0), (0.21, -0.13), (-0.55, 0.4), (0.95, 0.1), (0.4, 0.2)].into_iter().enumerate() {
+        for gap in [-2e-3, -1e-5, 0.0, 1e-3] {
+            let turn = DQuat::from_rotation_y(0.37 * f64::from(u32::try_from(k).unwrap()));
+            let pose = Pose::new(DVec3::new(x, 0.7 + gap, z), turn);
+            let want = on(&floors[0], &blocks[0], pose);
+            for (f, b) in [(1, 0), (0, 1), (1, 1)] {
+                let got = on(&floors[f], &blocks[b], pose);
+                assert_eq!(want.len(), got.len(), "{f}{b} at {x}, {z}, {gap}: {want:#?} {got:#?}");
+                for p in &want {
+                    let same = got.iter().find(|q| (q.local_b - p.local_b).length() < 1e-6);
+                    let q = same.unwrap_or_else(|| panic!("no point at {} for {x}, {z}, {gap}", p.local_b));
+                    assert!((q.normal - p.normal).length() < 1e-9 && (q.local_a - p.local_a).length() < 1e-6);
+                }
+            }
+        }
+    }
+}
+
+/// A round part keeps its roundness and the centre it turns about, wherever it sits in its body.
+#[test]
+fn a_round_part_is_round_about_its_own_centre() {
+    let floor = body(Shape::cuboid(DVec3::new(4.0, 1.0, 4.0)));
+    let r = Meters::new(0.3);
+    let along_z = DQuat::from_rotation_y(-core::f64::consts::FRAC_PI_2);
+    let wheel = |x: f64| {
+        Part::new(Shape::Cylinder { half_length: Meters::new(0.1), radius: r }, DVec3::new(x, -0.2, 0.0))
+            .turned(along_z)
+    };
+    let mut cart = body(Shape::cuboid(DVec3::ONE));
+    let tray = Part::new(Shape::cuboid(DVec3::new(1.6, 0.2, 0.4)), DVec3::Y * 0.3);
+    cart.set_parts(Parts::new(vec![tray, wheel(-0.6), wheel(0.6)]).unwrap());
+    let points = on(&floor, &cart, Pose::at(DVec3::Y * 0.9999));
+    assert_eq!(points.len(), 4, "{points:#?}");
+    for p in &points {
+        assert!((p.round[1] - 0.3).abs() < 1e-9 && p.round[0] == 0.0, "{p:?}");
+        let off = p.centre_b.abs() - DVec3::new(0.6, 0.2, p.centre_b.z.abs());
+        assert!(off.length() < 1e-9, "{p:?}");
+        assert!((p.normal - DVec3::Y).length() < 1e-12);
+    }
 }

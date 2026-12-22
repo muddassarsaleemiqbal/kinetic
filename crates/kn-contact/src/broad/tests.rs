@@ -11,6 +11,7 @@ fn crate_box() -> (Shape, BodyEntry) {
     let shape = Shape::cuboid(DVec3::splat(0.2));
     let entry = BodyEntry {
         skin: None,
+        parts: None,
         collider: collider(&shape),
         shape,
         material: Material::WOOD,

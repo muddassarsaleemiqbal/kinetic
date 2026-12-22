@@ -131,6 +131,7 @@ impl World {
             composites: true,
             unmerged: Vec::new(),
             payloads: std::collections::BTreeMap::new(),
+            shifted: std::collections::BTreeMap::new(),
             added: std::collections::BTreeMap::new(),
             damping: std::collections::BTreeMap::new(),
             locks: std::collections::BTreeMap::new(),
@@ -170,6 +171,11 @@ impl World {
     /// materials'. It is not added.
     pub fn add_body(&mut self, desc: &BodyDesc) -> Result<BodyId, crate::limits::BodyError> {
         crate::limits::check_body(desc)?;
+        Ok(self.put_new(desc, None))
+    }
+
+    /// Adds a body already checked, colliding as `parts` where it has several.
+    pub(super) fn put_new(&mut self, desc: &BodyDesc, parts: Option<kn_geom::Parts>) -> BodyId {
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         self.edits += 1;
@@ -183,15 +189,19 @@ impl World {
                 Place::Link { tree: self.put_tree(tree), link: 0 }
             }
         };
-        let entry = BodyEntry {
+        let mut entry = BodyEntry {
             shape: desc.shape,
             material: desc.material,
             collider: kn_geom::collider(&desc.shape),
             skin: None,
+            parts: None,
             place,
             rider: None,
         };
-        Ok(self.put_body(entry))
+        if let Some(parts) = parts {
+            entry.set_parts(parts);
+        }
+        self.put_body(entry)
     }
 
     /// Joins `parent` and `child` with a joint. A child that is a free body becomes a link of the parent's tree;

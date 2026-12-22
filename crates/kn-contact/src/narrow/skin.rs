@@ -10,13 +10,13 @@ use kn_body::{BodyEntry, Pose};
 use kn_math::DVec3;
 use parry3d_f64::query::ContactManifold;
 
-use super::{box_face, flat, known, pruned, sub_feature};
+use super::{Side, known, pruned, sub_feature};
 
 /// How near two points are one, or a point a line, m: a seam cuts one side's edge into points this near one another by
 /// rounding alone.
-const SAME: f64 = 1e-6;
+pub(super) const SAME: f64 = 1e-6;
 /// How near two unit normals are one.
-const SAME_NORMAL: f64 = 1e-9;
+pub(super) const SAME_NORMAL: f64 = 1e-9;
 /// The cosine within which the other side's flat face is what the contact lies along: 8°, as [`flat`] takes a
 /// cylinder's end.
 const ALONG: f64 = 0.99;
@@ -27,37 +27,46 @@ pub(super) struct Met {
     pub local_a: DVec3,
     pub local_b: DVec3,
     pub features: (u32, u32),
-    known: bool,
+    pub known: bool,
     /// The bodies' separation there.
-    dist: f64,
+    pub dist: f64,
 }
 
-/// The points on one plane, and its normal in a's axes from a to b.
-pub(super) struct Face {
-    pub normal: DVec3,
-    pub met: Vec<Met>,
-}
-
-/// The faces a pair touches on, from its manifolds; `relative` is b's pose in a's axes.
-pub(super) fn faces(
-    manifolds: &[ContactManifold<(), ()>],
-    (a, b): (&BodyEntry, &BodyEntry),
-    relative: Pose,
-) -> Vec<Face> {
-    let mut faces: Vec<Face> = Vec::new();
-    for m in manifolds {
+impl Met {
+    /// The points of one manifold, in the bodies' axes.
+    pub(super) fn all(m: &ContactManifold<(), ()>) -> Vec<Self> {
         let (into_a, into_b) = (m.subshape_pos1().copied(), m.subshape_pos2().copied());
-        let found = into_a.map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
-        let points = m.points.iter().map(|p| Met {
+        let points = m.points.iter().map(|p| Self {
             local_a: into_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1)),
             local_b: into_b.map_or(p.local_p2, |s| s.transform_point(p.local_p2)),
             features: (sub_feature(p.fid1.0, m.subshape1), sub_feature(p.fid2.0, m.subshape2)),
             known: known(p.fid1.0, p.fid2.0),
             dist: p.dist,
         });
-        let mut met: Vec<Met> = points.collect();
+        points.collect()
+    }
+}
+
+/// The points on one plane, and its normal in a's axes from a to b.
+pub(super) struct Face<'a> {
+    /// The shape each body touches with there.
+    pub sides: (Side<'a>, Side<'a>),
+    pub normal: DVec3,
+    pub met: Vec<Met>,
+}
+
+/// The faces a pair touches on, from its manifolds; `relative` is b's pose in a's axes.
+pub(super) fn faces<'a>(
+    manifolds: &[ContactManifold<(), ()>],
+    (a, b): (&'a BodyEntry, &'a BodyEntry),
+    relative: Pose,
+) -> Vec<Face<'a>> {
+    let mut faces: Vec<Face<'_>> = Vec::new();
+    for m in manifolds {
+        let found = m.subshape_pos1().map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
+        let mut met = Met::all(m);
         let normal = settled((m.subshape1, m.subshape2), (a, b), relative, found, &mut met);
-        let level = |f: &Face| {
+        let level = |f: &Face<'_>| {
             let offset = met.first().zip(f.met.first()).map_or(0.0, |(p, q)| (p.local_a - q.local_a).dot(normal));
             (f.normal - normal).length() < SAME_NORMAL && offset.abs() < SAME
         };
@@ -70,7 +79,7 @@ pub(super) fn faces(
                 }
             }
             None if met.is_empty() => {}
-            None => faces.push(Face { normal, met }),
+            None => faces.push(Face { sides: (Side::of(a, m.subshape1), Side::of(b, m.subshape2)), normal, met }),
         }
     }
     for f in &mut faces {
@@ -121,19 +130,18 @@ fn settled(
         return n;
     }
     // Off the skin's own faces, along the other side's flat one where the points lie on it.
-    let along_a =
-        a.skin.is_none().then(|| box_face(&a.shape, met.iter().map(|p| p.local_a)).or_else(|| flat(&a.shape, n)));
-    let along_b = b
-        .skin
-        .is_none()
-        .then(|| box_face(&b.shape, met.iter().map(|p| p.local_b)).or_else(|| flat(&b.shape, into_b(n))));
-    let along_b = along_b.flatten().map(|f| -(turn * f));
-    [along_a.flatten(), along_b].into_iter().flatten().find(|f| f.dot(n) > ALONG).unwrap_or(n)
+    let along = |e: &BodyEntry, side: Side<'_>, mut points: std::vec::IntoIter<DVec3>, n: DVec3| {
+        e.skin.is_none().then(|| side.face(&mut points).or_else(|| side.flat(n))).flatten()
+    };
+    let on = |f: fn(&Met) -> DVec3| met.iter().map(f).collect::<Vec<_>>().into_iter();
+    let along_a = along(a, Side::of(a, ka), on(|p| p.local_a), n);
+    let along_b = along(b, Side::of(b, kb), on(|p| p.local_b), into_b(n)).map(|f| -(turn * f));
+    [along_a, along_b].into_iter().flatten().find(|f| f.dot(n) > ALONG).unwrap_or(n)
 }
 
 /// Keeps of a face's points the corners of their hull ([`pruned`]), less any that stands on the line between its
 /// neighbours but for rounding.
-fn thin(f: &mut Face) {
+pub(super) fn thin(f: &mut Face<'_>) {
     let all: Vec<usize> = (0..f.met.len()).collect();
     let mut kept = pruned(&all, |i| f.met.get(i).map(|p| (p.local_a, p.dist, p.known)), f.normal);
     while kept.len() > 2 {

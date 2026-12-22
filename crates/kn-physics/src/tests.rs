@@ -44,6 +44,7 @@ mod payload;
 mod pour;
 mod pushed_foot;
 mod repeated;
+mod reshape;
 mod rest;
 mod rolling;
 mod rope_damping;

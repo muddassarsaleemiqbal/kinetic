@@ -32,6 +32,13 @@ impl World {
             return true;
         }
         self.explode_of(bi);
+        // The mass given is centred on the body's origin again (`reshape.rs`).
+        self.shifted.remove(&bi);
+        self.put_mass(bi, &mass)
+    }
+
+    /// Gives body `bi`, on a link of its own, its mass there.
+    pub(super) fn put_mass(&mut self, bi: usize, mass: &MassProperties) -> bool {
         let Some(Place::Link { tree, link }) = self.bodies.get(bi).map(|b| b.place) else { return false };
         let Some(t) = self.trees.get_mut(tree) else { return false };
         t.asleep = false;
@@ -71,7 +78,7 @@ impl World {
     }
 
     /// Wakes `body`'s tree and every one it touches.
-    fn wake_touching(&mut self, body: usize) {
+    pub(super) fn wake_touching(&mut self, body: usize) {
         let touched: Vec<usize> = self
             .contacts
             .pairs()

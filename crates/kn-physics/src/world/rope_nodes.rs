@@ -213,6 +213,7 @@ impl World {
         let place = Place::Link { tree: self.trees.len() - 1, link: 0 };
         let entry = BodyEntry {
             skin: None,
+            parts: None,
             shape,
             material: Material::STEEL,
             collider: kn_geom::collider(&shape),

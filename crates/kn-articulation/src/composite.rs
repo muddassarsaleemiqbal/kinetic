@@ -59,6 +59,13 @@ pub struct Load {
 }
 
 impl Load {
+    /// This load and `other`, carried by the same body, as one.
+    #[must_use]
+    pub fn and(&self, other: &Self) -> Self {
+        let each = [self, other].map(|l| (l.mass, l.centre, l.inertia));
+        kn_body::combined(each.into_iter()).map_or(*self, |(mass, centre, inertia)| Self { mass, centre, inertia })
+    }
+
     /// Its spatial inertia about the point `at`, for a body at `pose`: a rigid body's (Featherstone, *Rigid Body
     /// Dynamics Algorithms*, Springer 2008, eq. 2.63).
     #[must_use]
