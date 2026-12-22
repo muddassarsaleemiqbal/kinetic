@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::{BodyId, Shape};
+use kn_physics::{BodyId, Part, Pose, Shape, World};
 use kn_shell::beat::seen;
 use kn_shell::camera::Flyer;
 use kn_shell::draw::f32_of;
@@ -19,6 +19,8 @@ use crate::sim::Lab;
 pub(crate) enum Thing {
     /// A solver's body.
     Body(BodyId),
+    /// One of the shapes a body is made of.
+    Piece(BodyId, usize),
     /// A loose part, by its place in the bench's list.
     Part(usize),
     /// A piece of a rope, by the rope and its own place along it.
@@ -105,6 +107,21 @@ fn rotor(n: usize, sweep: &Sweep, iced: bool, speed: f64) -> Vec<(Thing, Placed,
     out
 }
 
+/// A body in `paint`: its shape, or each of those it is made of.
+fn solid(world: &World, body: BodyId, paint: Paint) -> Vec<(Thing, Placed, Look)> {
+    let (Some(pose), Some(shape), Some((_, rate))) = (world.pose(body), world.shape(body), world.velocity(body)) else {
+        return Vec::new();
+    };
+    let Some(parts) = world.parts(body) else {
+        return vec![(Thing::Body(body), Placed::of(&pose).whirling(rate), Look::Solid(shape, paint))];
+    };
+    let piece = |(i, p): (usize, &Part)| {
+        let placed = Placed::of(&pose.compose(&Pose::new(p.at, p.turn))).whirling_about(rate, pose.position);
+        (Thing::Piece(body, i), placed, Look::Solid(p.shape, paint))
+    };
+    parts.list().iter().enumerate().map(piece).collect()
+}
+
 /// Draws the bench's bodies, its loose parts as boxes, its hull and its water, where it has them.
 pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thing>) {
     let bodies = lab.rig.world().into_iter().flat_map(|world| {
@@ -115,13 +132,10 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
             let paint = if material.friction < 0.2 { paint.coloured(ICE) } else { paint };
             // Aluminium, the craft's, in a red that shows against the water.
             let paint = if paint.rgb == Paint::ALUMINIUM { paint.coloured([214, 92, 64]) } else { paint };
-            Some((
-                Thing::Body(b),
-                Placed::of(&world.pose(b)?).whirling(world.velocity(b)?.1),
-                Look::Solid(world.shape(b)?, paint),
-            ))
+            Some(solid(world, b, paint))
         })
     });
+    let bodies = bodies.flatten();
     let parts = lab.rig.parts().into_iter().enumerate().map(|(i, (size, pose))| {
         let cube = Shape::cuboid(DVec3::ONE);
         (Thing::Part(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, RED))

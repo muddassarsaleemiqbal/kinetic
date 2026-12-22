@@ -6,6 +6,9 @@
 //!   glide at 62 kt on the cyclic and hold the rotor's speed on the collective; flare at 15 m, nose up to trade the
 //!   airspeed for sink; then level the skids and raise the collective, spending the rotor's stored energy to cushion
 //!   the touchdown (Leishman 2006 ch. 5; Prouty 1995).
+//! - **On to a deck** ([`Pilot::settle`]): it stays over the spot by eye, going with the ship, and comes down at a rate it sees
+//!   against the deck and not against the horizon; and once the skids are down it lowers the collective, so that the deck's next
+//!   heave does not throw it off.
 
 use kn_aero_rotor::Controls;
 use kn_math::{DVec3, det};
@@ -28,6 +31,12 @@ const DROOP: f64 = 0.985;
 /// The most it climbs or sinks at to reach a height, m/s.
 const CLIMB: f64 = 2.0;
 
+/// How fast it closes on its spot, 1/s, and at the most, m/s; and the skids' height it takes for down, m.
+const NEARS: (f64, f64) = (0.3, 2.0);
+const TOUCHED: f64 = 0.03;
+/// How fast it finds the bank that holds it there, rad/s for each m/s it slides at.
+const LEANS: f64 = 0.01;
+
 /// The cyclic's reach either way, rad, and how long a push-over's shove lasts, s.
 const STICK: f64 = 0.17;
 const SHOVE: f64 = 1.0;
@@ -47,6 +56,13 @@ pub enum Phase {
         /// The rate.
         rate: f64,
     },
+    /// The engine running, coming down on the deck under it at a rate over the deck's own, m/s, and staying there.
+    Settle {
+        /// The rate.
+        rate: f64,
+    },
+    /// Standing on it, the collective down.
+    Down,
     /// The engine dead, gliding at 62 kt on the air alone.
     Glide,
     /// Below 15 m, nose up.
@@ -73,6 +89,10 @@ pub struct Pilot {
     trim: [f64; 5],
     /// The rotor's speed over the nominal a step ago, for the pilot to hear it rise or fall.
     heard: f64,
+    /// The spot it stays over and how that moves, world axes, if it has one.
+    spot: Option<(DVec3, DVec3)>,
+    /// The bank that holds it over that against its tail rotor's push, rad.
+    lean: f64,
 }
 
 impl Pilot {
@@ -87,6 +107,8 @@ impl Pilot {
             set: Controls { collective: Radians::new(collective), ..Controls::default() },
             trim: [collective, mix(0.0, -0.07), 0.014, mix(0.26, 0.175), mix(0.0, -0.07)],
             heard: 1.0,
+            spot: None,
+            lean: 0.0,
         }
     }
 
@@ -105,7 +127,7 @@ impl Pilot {
     /// Whether its engine runs.
     #[must_use]
     pub const fn powered(&self) -> bool {
-        matches!(self.phase, Phase::Hold { .. } | Phase::Sink { .. } | Phase::PushOver { .. })
+        !matches!(self.phase, Phase::Glide | Phase::Flare | Phase::Cushion)
     }
 
     /// Flies on under power: hold `height` at `speed` ahead.
@@ -120,6 +142,18 @@ impl Pilot {
         if self.powered() {
             self.phase = Phase::Sink { rate };
         }
+    }
+
+    /// Comes down on the deck under it at `rate` m/s over the deck's own rise, and stays there.
+    pub const fn settle(&mut self, rate: f64) {
+        if self.powered() {
+            self.phase = Phase::Settle { rate };
+        }
+    }
+
+    /// Keeps it over a spot that moves, as `(place, velocity)`, world axes; or lets it go where it goes.
+    pub const fn aim(&mut self, spot: Option<(DVec3, DVec3)>) {
+        self.spot = spot;
     }
 
     /// Pushes over from the cruise, rotor unloaded, and catches the roll with full cyclic.
@@ -146,7 +180,16 @@ impl Pilot {
         if self.phase == Phase::Flare && now.height < LEVEL {
             self.phase = Phase::Cushion;
         }
+        if matches!(self.phase, Phase::Settle { .. }) && now.height < TOUCHED {
+            self.phase = Phase::Down;
+        }
         let back = pose.rotation.inverse();
+        // How fast it is to go to stay over its spot, along its nose and to starboard.
+        let [toward, aside] = self.spot.map_or([0.0; 2], |(at, drift)| {
+            let off = at - pose.position;
+            let go = drift + DVec3::new(off.x, 0.0, off.z).clamp_length_max(NEARS.1 / NEARS.0) * NEARS.0;
+            [go.dot(pose.rotation * DVec3::X), go.dot(pose.rotation * DVec3::Z)]
+        });
         let (body_v, body_w) = (back * v, back * w);
         if let Phase::PushOver { since } = &mut self.phase {
             *since += dt;
@@ -155,12 +198,22 @@ impl Pilot {
         }
         let wanted = self.collective(now, dt);
         let held = self.set.collective.value();
+        if self.phase == Phase::Down {
+            // The stick in the middle, the feet where they were.
+            let collective = det::max(held - HAND * dt, LOWERED);
+            self.set = Controls { collective: Radians::new(collective), ..Controls::default() };
+            return (self.set, Radians::new(self.trim[3] * collective / self.trim[0]));
+        }
         let collective = held + det::clamp(wanted - held, -HAND * dt, HAND * dt);
-        let pitch = self.nose(now, dt);
+        let pitch = self.nose(now, toward, dt);
         let starboard = pose.rotation * DVec3::Z;
         let roll = -starboard.y;
         let pitch_off = pitch - now.pitch;
-        let roll_off = roll - det::clamp(-0.05 * body_v.z, -0.2, 0.2);
+        let slides = body_v.z - aside;
+        if self.spot.is_some() {
+            self.lean = det::clamp(self.lean - LEANS * slides * dt, -0.1, 0.1);
+        }
+        let roll_off = roll - det::clamp(self.lean - 0.05 * slides, -0.2, 0.2);
         self.trim[1] = det::clamp(self.trim[1] + 0.5 * pitch_off * dt, -0.12, 0.12);
         self.trim[2] = det::clamp(self.trim[2] + 0.5 * roll_off * dt, -0.12, 0.12);
         // The signs are `heli`'s: positive sine lifts the nose, positive cosine rolls to port.
@@ -187,16 +240,17 @@ impl Pilot {
     }
 
     /// The nose's angle above the horizon it wants, rad: up to slow, down to gather speed.
-    fn nose(&mut self, now: &Reading, dt: f64) -> f64 {
+    fn nose(&mut self, now: &Reading, toward: f64, dt: f64) -> f64 {
         let speed = match self.phase {
-            Phase::Hold { speed, .. } => speed,
+            Phase::Hold { speed, .. } => speed + toward,
+            Phase::Settle { .. } => toward,
             Phase::Sink { .. } => 0.0,
             Phase::Glide => SPEED,
             // Nose up while there is speed to lose, eased when the rotor runs fast.
             Phase::Flare => {
                 return det::clamp(0.03 * (now.speed - 8.0), 0.05, 0.25) - 1.5 * det::max(now.rotor - 1.06, 0.0);
             }
-            Phase::Cushion | Phase::PushOver { .. } => return 0.05,
+            Phase::Cushion | Phase::PushOver { .. } | Phase::Down => return 0.05,
         };
         let fast = now.speed - speed;
         self.trim[4] = det::clamp(self.trim[4] + 0.004 * det::clamp(fast, -5.0, 5.0) * dt, -0.15, 0.15);
@@ -212,9 +266,10 @@ impl Pilot {
                 (det::clamp(0.3 * (height - now.height), -CLIMB, CLIMB) - now.climb, 0.02, 0.02)
             }
             Phase::Sink { rate } => (-rate - now.climb, 0.02, 0.02),
+            Phase::Settle { rate } => (now.rise - rate - now.climb, 0.02, 0.04),
             Phase::Glide => (now.rotor - 1.0 + 0.8 * rising, 0.08, 0.4),
             // A sink that eases with the height left.
-            Phase::Flare | Phase::Cushion | Phase::PushOver { .. } => {
+            Phase::Flare | Phase::Cushion | Phase::PushOver { .. } | Phase::Down => {
                 (-(0.6 + 0.45 * now.height) - now.climb, 0.05, 0.04)
             }
         };

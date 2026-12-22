@@ -79,6 +79,9 @@ pub struct HullBody {
     set: AddedInertia,
     /// The share of its added inertia it carries, unknown until it is first loaded: one put down afloat has not struck.
     share: Option<f64>,
+    /// The velocity of the water round it at the last step, unknown until it is first loaded.
+    #[serde(default)]
+    flow: Option<DVec3>,
     heave: Memory,
     pitch: Memory,
     /// How much it planed at the last step, and on how long a bottom.
@@ -100,6 +103,7 @@ impl HullBody {
             last: Wetted::default(),
             set: AddedInertia::NONE,
             share: None,
+            flow: None,
             heave: Memory::default(),
             pitch: Memory::default(),
             planed: (0.0, 0.0),
@@ -128,7 +132,7 @@ impl HullBody {
     pub fn forget(&mut self) {
         self.heave.clear();
         self.pitch.clear();
-        self.share = None;
+        (self.share, self.flow) = (None, None);
     }
 
     /// The least and the greatest corners of its shell, body axes about its centre of mass.
@@ -206,7 +210,7 @@ impl HullBody {
         let (position, rotation) = (pose.position + v * half, DQuat::from_scaled_axis(w * half) * pose.rotation);
         let gravity = MetersPerSecondSquared::new(world.settings().gravity.length());
         let mut wetted = wet(&self.shell, (position, rotation), (density, gravity), surface, position);
-        let (push, sway) = swell.push(&wetted, density, surface);
+        let push = swell.push(&wetted, density, surface);
         wetted.force += push;
         wetted.moment += (wetted.centre - position).cross(push);
         let share =
@@ -244,6 +248,9 @@ impl HullBody {
         let drag = DVec3::new(0.0, -end.heave * (by.y + turn.z * end.at), -end.sway * (by.z - turn.y * end.at))
             * left
             * afloat;
+        // How fast the water round it gathers speed, followed along the hull's own way.
+        let sway = self.flow.map_or(DVec3::ZERO, |was| (flow - was) / step);
+        self.flow = Some(flow);
         let (carried, turned) = swept::swept(&added, pose.rotation, (v, w), (flow, sway));
         wetted.force += pose.rotation * drag + carried * afloat;
         wetted.moment += pose.rotation * (DVec3::X * end.at).cross(drag) + turned * afloat;

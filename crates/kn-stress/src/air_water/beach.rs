@@ -184,8 +184,9 @@ impl Beach {
 mod tests {
     use super::{ADRIFT, Beach};
 
-    /// Crates adrift 35 m out, just outside the break, are carried in through the surf: a minute on each is over 10 m nearer
-    /// the shore, where every wave has broken. On a calm day they lie where they were.
+    /// Crates adrift 35 m out, just outside the break, go in with the water: a minute and a half on each is over 10 m nearer the shore,
+    /// where every wave has broken, and within 7 m of a cork let go beside it, which goes just as the surface does. On a calm day they
+    /// lie where they were.
     #[test]
     fn the_surf_brings_crates_in() {
         let mut calm = Beach::new(0.0);
@@ -198,13 +199,19 @@ mod tests {
             calm.surf()
         );
         let mut beach = Beach::default();
-        for _ in 0..60 * 60 {
+        let mut corks = ADRIFT;
+        for _ in 0..60 * 90 {
             beach.frame();
+            for (x, z) in &mut corks {
+                let v = beach.shore.over(*x, *z).velocity;
+                (*x, *z) = (*x + v.x / 60.0, *z + v.z / 60.0);
+            }
         }
         let surf = beach.surf();
         println!("{surf:?}");
         let [open, most] = surf.height;
         assert!((1.2..1.7).contains(&surf.breaking) && most < open * 1.05 && surf.setup > 0.2);
         assert!(surf.crates.iter().zip(ADRIFT).all(|(x, (from, _))| x - from > 10.0 && *x < 0.0), "{surf:?}");
+        assert!(surf.crates.iter().zip(corks).all(|(x, (cork, _))| (x - cork).abs() < 7.0), "{surf:?} {corks:?}");
     }
 }

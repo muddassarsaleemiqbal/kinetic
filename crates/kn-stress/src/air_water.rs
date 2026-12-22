@@ -59,7 +59,7 @@ pub use heli::{Helicopter, Role};
 pub use helipad::{Helipad, Instruments, Lane, Sweep};
 pub use jetboat::{JetBoat, Underway};
 pub use keep::round_trip;
-pub use light::{LightHelicopter, PAD, Phase, Reading};
+pub use light::{LightHelicopter, Phase, Reading};
 pub use ridge::Ridge;
 pub use rotorcraft::{Rotorcraft, aw3};
 pub use runabout::{Runabout, Running as Planed};

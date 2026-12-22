@@ -22,7 +22,7 @@ const CLEAR: f32 = 0.55;
 const STAKES: (f64, u32, f64) = (10.0, 300, 12.0);
 
 /// The fields' height: 5 cm over the ground the helicopter's world has.
-const HIGH: f32 = 0.7;
+const HIGH: f32 = 0.05;
 
 /// Lays the ground and the stakes of a bench just built.
 pub(crate) fn lay(
@@ -40,7 +40,7 @@ pub(crate) fn lay(
         let colours = shades(&positions, ([0.36, 0.31, 0.24], [0.45, 0.45, 0.43]), (-1.2, 0.0));
         spawn_mesh(&mut commands, (&mut meshes, &mut materials), corner, (positions, indices, colours));
     }
-    if matches!(lab.rig, Rig::Helipad(_)) {
+    if matches!(lab.rig, Rig::Helipad(_)) && lab.rig.water(0.0, 0.0).is_none() {
         spawn_mesh(&mut commands, (&mut meshes, &mut materials), DVec2::ZERO, fields());
     }
     if lab.rig.followed().is_some() {

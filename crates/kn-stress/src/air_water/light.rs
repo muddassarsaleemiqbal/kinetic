@@ -12,6 +12,7 @@
 //! `0.0087 − 0.0216 α + 0.4 α²`, kept to its even part).
 
 mod cloud;
+mod deck;
 mod failing;
 mod pilot;
 #[cfg(test)]
@@ -22,7 +23,8 @@ use kn_aero_surface::{Section, Shape as AeroShape};
 use kn_couple_air_water::{AeroBody, ControlRun, Medium, RotorMount, Strike, Wash, freewheel};
 use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{
-    BodyDesc, BodyId, Drive, JointDesc, JointId, JointMotion, MassProperties, Material, Pose, Settings, Shape, World,
+    Assembly, BodyDesc, BodyId, Drive, JointDesc, JointId, JointMotion, MassProperties, Material, Part, Parts, Pose,
+    Settings, Shape, World,
 };
 use kn_units::{
     KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian,
@@ -30,6 +32,7 @@ use kn_units::{
 };
 
 pub use cloud::Cloud;
+pub use deck::Deck;
 pub use pilot::{Phase, Pilot};
 
 use super::aero::blow_through;
@@ -45,8 +48,10 @@ pub const SPEED: f64 = 32.0;
 const FUSELAGE: (DVec3, f64, [f64; 3]) = (DVec3::new(2.4, 1.3, 1.2), 526.0, [230.0, 700.0, 700.0]);
 /// How far its blades teeter before they meet the mast, rad: 10°.
 const STOP: f64 = 0.174_532_9;
-/// The skids' depth under the fuselage's centre, m.
+/// The skids' depth under the fuselage's centre, m; and each one's length, thickness and place to its side, m, a tenth of a metre
+/// ahead of it.
 const SKIDS: f64 = 1.3;
+const SKID: (f64, f64, f64) = (2.6, 0.06, 0.75);
 /// The ground's box, m.
 const GROUND: DVec3 = DVec3::new(4_000.0, 1.0, 4_000.0);
 /// The main rotor's hub on the fuselage, its spinning leaf's mass, kg, and one blade's inertia about the hub, kg·m².
@@ -64,8 +69,6 @@ const HANDS: (Meters, Meters) = (Meters::new(0.9), Meters::new(0.86));
 const GOVERNOR: f64 = 1_000.0;
 const MOST: f64 = 92_000.0 / NOMINAL;
 const DRAG: f64 = 0.3;
-/// The ground's height, m: it meets the fuselage's box when the skids would meet y 0.
-pub const PAD: f64 = SKIDS - FUSELAGE.0.y / 2.0;
 /// The speed the governor droops from, over the nominal, so that it holds near the nominal in cruise.
 const SET: f64 = 1.02;
 
@@ -76,6 +79,8 @@ pub struct Reading {
     pub height: f64,
     /// Its climb rate, m/s (sinking is negative).
     pub climb: f64,
+    /// How fast what is under it rises, m/s: a ship's deck in a swell.
+    pub rise: f64,
     /// Its speed ahead over the ground (the air is still), m/s.
     pub speed: f64,
     /// Its nose's angle above the horizon, rad.
@@ -113,6 +118,8 @@ pub struct LightHelicopter {
     wash: Wash,
     /// The icing cloud it flies in, if it does.
     pub cloud: Option<Cloud>,
+    /// The barge under it, if it flies over one.
+    pub deck: Option<Deck>,
     skin: AeroShape,
     medium: Medium,
 }
@@ -206,7 +213,7 @@ const fn drive(torque: f64, damping: f64) -> Drive {
 }
 
 /// What the fuselage's skin box leaves out of the airframe, as boxes (size, m, and place on the fuselage): the tail boom, the
-/// mast, and the skids on their legs.
+/// mast, and its skids' legs.
 #[must_use]
 pub fn airframe() -> Vec<(DVec3, Pose)> {
     let (size, main, tail) = (FUSELAGE.0, MAIN.0, TAIL.0);
@@ -219,8 +226,7 @@ pub fn airframe() -> Vec<(DVec3, Pose)> {
         ),
         (DVec3::new(0.12, main.y - 0.5 * size.y, 0.12), Pose::at(DVec3::Y * (0.5 * main.y + 0.25 * size.y))),
     ];
-    for side in [-0.75, 0.75] {
-        out.push((DVec3::new(2.6, 0.06, 0.06), Pose::at(DVec3::new(0.1, 0.03 - SKIDS, side))));
+    for side in [-SKID.2, SKID.2] {
         for x in [-0.6, 0.8] {
             let leg = [DVec3::new(x, -0.5 * size.y, 0.6 * side), DVec3::new(x, 0.03 - SKIDS, side)];
             let down = leg[1] - leg[0];
@@ -231,19 +237,55 @@ pub fn airframe() -> Vec<(DVec3, Pose)> {
     out
 }
 
+/// A world with nothing in it but gravity.
+fn open() -> World {
+    World::new(Settings { gravity: DVec3::Y * -GRAVITY, ..Settings::default() })
+}
+
+/// The fuselage on its skids, weighing what it did.
+fn skidded() -> Option<Assembly> {
+    let (size, mass, moments) = FUSELAGE;
+    let (long, thick, aside) = SKID;
+    let skid = |side: f64| {
+        Part::new(Shape::cuboid(DVec3::new(long, thick, thick)), DVec3::new(0.1, 0.5 * thick - SKIDS, side * aside))
+    };
+    let parts = Parts::new(vec![Part::new(Shape::cuboid(size), DVec3::ZERO), skid(-1.0), skid(1.0)])?;
+    let inertia = DMat3::from_diagonal(DVec3::from_array(moments));
+    Some(Assembly { parts, mass: Kilograms::new(mass), centre: DVec3::ZERO, inertia })
+}
+
 impl LightHelicopter {
     /// The helicopter flying ahead (+x) at `speed` in still air at sea level's density, its skids `height` m above flat
     /// ground at y 0, its engine running and its rotors at speed. `None` only if the world refuses a part.
     #[must_use]
     pub fn new(height: f64, speed: f64) -> Option<Self> {
-        let mut world = World::new(Settings { gravity: DVec3::Y * -GRAVITY, ..Settings::default() });
-        // The ground meets the fuselage's box when the skids would meet y 0.
-        let ground = Pose::at(DVec3::new(GROUND.x / 2.0 - 100.0, PAD - GROUND.y / 2.0, 0.0));
+        let mut world = open();
+        let ground = Pose::at(DVec3::new(GROUND.x / 2.0 - 100.0, -GROUND.y / 2.0, 0.0));
         world.add_body(&BodyDesc::fixed(Shape::cuboid(GROUND), Material::CONCRETE, ground)).ok()?;
+        Self::raise(world, height, speed)
+    }
+
+    /// The helicopter hovering `height` m over the deck of a barge that lies in a swell ([`Deck`]).
+    #[must_use]
+    pub fn over_deck(height: f64) -> Option<Self> {
+        let mut world = open();
+        let deck = Deck::launch(&mut world)?;
+        let floor = deck.beneath(&world, DVec3::ZERO)?.0;
+        let mut out = Self::raise(world, floor + height, 0.0)?;
+        out.deck = Some(deck);
+        out.pilot.hold(height, 0.0);
+        Some(out)
+    }
+
+    /// The helicopter in `world`, its skids `height` m up, flying ahead at `speed`.
+    fn raise(mut world: World, height: f64, speed: f64) -> Option<Self> {
         let (size, mass, moments) = FUSELAGE;
         let at = DVec3::Y * (height + SKIDS);
         let ahead = (DVec3::X * speed, DVec3::ZERO);
         let fuselage = body(&mut world, (Shape::cuboid(size), Pose::at(at)), (mass, moments), ahead)?;
+        if !world.reshape(fuselage, &skidded()?) {
+            return None;
+        }
         let (place, mass, inertia) = MAIN;
         let (disc, shaft) = leaf(&mut world, fuselage, (at + place, DVec3::Y), (mass, 2.0 * inertia), NOMINAL, true)?;
         // Hub axes: x aft (the fuselage's −x), z up the mast (its +y).
@@ -276,14 +318,29 @@ impl LightHelicopter {
         let (pilot, loose, wash) = (Pilot::holding(height, speed), Vec::new(), Wash::default());
         let struck = Vec::new();
         let run = ControlRun::new(&main.rotor, RadiansPerSecond::new(NOMINAL), HANDS, &pilot.controls());
-        Some(Self { world, main, tail, engine, pilot, run, loose, struck, flown: 0, wash, cloud: None, skin, medium })
+        Some(Self {
+            world,
+            main,
+            tail,
+            engine,
+            pilot,
+            run,
+            loose,
+            struck,
+            flown: 0,
+            wash,
+            cloud: None,
+            deck: None,
+            skin,
+            medium,
+        })
     }
 
     /// Stands a box of `size` weighing `mass`, kg, on the ground at `(x, z)`, loose in the wind.
     pub fn stand(&mut self, size: DVec3, mass: f64, (x, z): (f64, f64)) -> Option<BodyId> {
         let shape = Shape::cuboid(size);
         let density = KilogramsPerCubicMeter::new(mass / shape.volume().value());
-        let at = Pose::at(DVec3::new(x, PAD + 0.5 * size.y, z));
+        let at = Pose::at(DVec3::new(x, 0.5 * size.y, z));
         let desc = BodyDesc::dynamic(shape, Material { density, ..Material::WOOD }, at);
         let id = self.world.add_body(&desc).ok()?;
         self.loose.push(AeroBody::new(id, AeroShape::cuboid(size, Meters::new(0.0)), Vec::new()));
@@ -296,6 +353,11 @@ impl LightHelicopter {
         if let Some(cloud) = &self.cloud {
             self.medium = Medium { wind: self.medium.wind, ..cloud.medium() };
         }
+    }
+
+    /// The height of what is under `at`, m, and how fast it rises, m/s.
+    fn under(&self, at: DVec3) -> (f64, f64) {
+        self.deck.as_ref().and_then(|d| d.beneath(&self.world, at)).unwrap_or((0.0, 0.0))
     }
 
     /// A shaft's speed relative to the fuselage, over the nominal.
@@ -313,9 +375,11 @@ impl LightHelicopter {
         let (v, _) = self.world.velocity(self.main.carrier)?;
         let ahead = pose.rotation * DVec3::X;
         let rotor = self.turning(self.main.shaft);
+        let (floor, rise) = self.under(pose.position);
         Some(Reading {
-            height: pose.position.y - SKIDS,
+            height: pose.position.y - SKIDS - floor,
             climb: v.y,
+            rise,
             speed: v.dot((ahead - DVec3::Y * ahead.y).normalize_or_zero()),
             pitch: kn_math::det::asin(ahead.y.clamp(-1.0, 1.0)),
             rotor,
@@ -331,6 +395,10 @@ impl LightHelicopter {
         let now = self.reading()?;
         let pose = self.world.pose(self.main.carrier)?;
         let motion = self.world.velocity(self.main.carrier)?;
+        if let Some(deck) = &mut self.deck {
+            deck.float(&mut self.world);
+            self.pilot.aim(deck.spot(&self.world));
+        }
         let (main, pedal) = self.pilot.fly(&now, pose, motion, self.world.settings().step.value());
         let main = self.run.step(&main, &self.main.state.links(), self.world.settings().step);
         let engine = if !self.pilot.powered() {
@@ -349,7 +417,7 @@ impl LightHelicopter {
         self.sweep();
         let rotors = [&self.main, &self.tail].map(|r| (r, self.medium));
         self.wash.read(&self.world, rotors);
-        let (wash, pad) = (&self.wash, Meters::new(PAD));
+        let (wash, pad) = (&self.wash, Meters::new(self.under(pose.position).0));
         let field = |at: DVec3| wash.at(at, pad);
         if let Some(cloud) = &mut self.cloud {
             cloud.step(&mut self.world, &self.medium, [&mut self.main, &mut self.tail]);

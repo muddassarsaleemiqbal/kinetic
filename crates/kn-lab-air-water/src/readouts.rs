@@ -105,6 +105,7 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
         Lane::PushOver => "cruise at 150 m (Enter pushes the nose over until the blades hit the mast)",
         Lane::Post => "hover short of a post (Enter flies its blades into it)",
         Lane::Icing => "cruise in a cloud at -15 C (Enter switches the blades' heaters)",
+        Lane::Deck => "over a barge in a 1.5 m swell (Enter lands on her deck, lifts off again)",
     };
     let title = format!("Bench 2, 1.1 t two-bladed helicopter: {title}");
     let Some(i) = rig.instruments() else { return (title, Vec::new()) };
@@ -112,6 +113,8 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
     let pilot = match i.phase {
         Phase::Hold { height, speed } => format!("holding {height:.0} m at {speed:.0} m/s"),
         Phase::Sink { rate } => format!("sinking at {rate:.0} m/s"),
+        Phase::Settle { rate } => format!("coming down on the deck at {rate:.1} m/s"),
+        Phase::Down => "down, the collective lowered".to_owned(),
         Phase::Glide => "gliding, engine dead".to_owned(),
         Phase::Flare => "flaring".to_owned(),
         Phase::Cushion => "cushioning the touchdown".to_owned(),

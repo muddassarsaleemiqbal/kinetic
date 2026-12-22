@@ -26510,3 +26510,19 @@ Running water cut a bank that has stood for years as fast as the heap dug out of
 - **Thawed over frost** and wet to within 10 kPa, up to 1.87 times as fast (`soil.for`). Frozen to the top it did not wash already.
 - A unit of bank turned up by a tick's cut is still the bank: else the first tick's cut would loosen it for the rest.
 - **Left:** fill rolled denser than its bank stands no better than the bank (Hanson and Hunt measured far better, but their numbers are for a jet's `k_d`); raindrops loosen a crusted bank as fast as a tilled one.
+
+## 843. A bucket's sides rub along its trench (`terrain.md` §4.2) (2026-12-22)
+
+- Its two side plates stand on the raked face, so what of them is under the ground beside is a triangle at the lip, cut off where the face ends. The bank clings to all of it by its adhesion, and leans on it by Rankine's active
+  pressure under the height it stands by itself: a cut's walls have already given a little, so the at-rest pressure would be too much.
+- In clay at 0.4 m it adds 0.5 kN to a metre's 37.6 kN of draft; in loose sand its friction is all there is of it. One side in the open rubs nothing, and the other then twists the bucket.
+- **Left:** the back's heel on the trench floor is the lip's own bearing (§758), not a plate's.
+
+## 844. A helicopter lands on a barge in a swell (`air-water.md` §5.1, AW6) (2026-12-22)
+
+Every craft of the air-and-water scenes stayed in its own domain. `Lane::Deck` of the helicopter bench hovers over an 820 t barge in a 1.5 m swell, comes down on her deck, rides on her and lifts off again.
+
+- The barge floats on her own shell (§841) and heaves 0.95 m and tilts 3.4°. The rotor's ground effect and its wash take the deck under it, or the sea past its edge.
+- The pilot keeps over the spot by its own place and way, finds the bank that holds it against the tail rotor's push, and sinks at a rate against the deck, not the horizon. Down, it lowers the collective.
+- The light helicopter stands on two skids of its own 1.5 m apart, where its fuselage's box used to meet a ground raised to it.
+- It touches at 0.2 m/s and does not slide in 20 s: the tilt is far inside the skids' friction on steel. **Left:** no lashing, and no wind over the deck, whose burble a real pilot fights.

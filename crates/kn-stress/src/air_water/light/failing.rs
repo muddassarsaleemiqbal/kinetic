@@ -15,7 +15,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, Material, Member, Pose, Section, Shape};
 use kn_units::{Joules, KilogramsPerCubicMeter, Meters, Pascals};
 
-use super::{AeroShape, LightHelicopter, PAD};
+use super::{AeroShape, LightHelicopter};
 
 /// The mast's bearing under the hub, m.
 pub(super) const BEARING: f64 = 0.3;
@@ -76,7 +76,7 @@ impl LightHelicopter {
     pub fn post(&mut self, (x, z): (f64, f64)) -> Option<BodyId> {
         let (thick, tall) = POST;
         let shape = Shape::cuboid(DVec3::new(thick, tall, thick));
-        let at = Pose::at(DVec3::new(x, PAD + 0.5 * tall, z));
+        let at = Pose::at(DVec3::new(x, 0.5 * tall, z));
         let steel = Material { density: KilogramsPerCubicMeter::new(7_850.0), ..Material::STEEL };
         self.world.add_body(&BodyDesc::fixed(shape, steel, at)).ok()
     }

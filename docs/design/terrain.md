@@ -614,7 +614,7 @@ rakes), so the tests cover edge minima.
     excavator forward, and reads directly on the hydraulic pressure gauges.
   - Excess past `V_heaped` spills immediately off the lip edges as `SoilParcel`s.
   - **Built (decision §758):** loose soil over the lip's path, the wedge under what the bucket holds, the lip's own bearing and the
-    heaped capacity (`Bucket::of`). The lip is read strip by strip, a cell to a strip.
+    heaped capacity (`Bucket::of`). The lip is read strip by strip, a cell to a strip. Its sides rub along the trench (§843).
 - **Pouring & sticky clay:**
   - When bucket floor tilt exceeds `θ_repose_eff = θ_repose + Δθ_stick(c_a, S_r)`, Beverloo rectangular orifice flow
     (Beverloo, Leniger & van de Velde, *Chem. Eng. Sci.* 15:260–269, 1961, DOI `10.1016/0009-2509(61)85030-6`; Nedderman

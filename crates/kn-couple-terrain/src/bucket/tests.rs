@@ -159,7 +159,9 @@ fn a_blunt_bucket_pulls_harder_and_blunts_on() {
         density: clay.bank_density,
         speed: MetersPerSecond::new(0.5),
     };
-    let own = cut(&cut_at).unwrap().draft.value();
+    // Its two sides, triangles 0.4 m deep and `0.4 / tan 60°` long, rub by the clay's adhesion; it stands by itself 3 m down.
+    let sides = clay.adhesion.value() * 0.4 * 0.4 / 60f64.to_radians().tan();
+    let own = cut(&cut_at).unwrap().draft.value() + sides;
     let more = tip(&cut_at, Meters::new(20e-3), Meters::new(0.5))[0].value() / own;
     // Over the metre it goes, the bank holds it with the whole of Reece's draft, not with a sawtooth's half.
     assert!((plain / own - 1.0).abs() < 2e-3, "{plain} J over a metre against {own} N");

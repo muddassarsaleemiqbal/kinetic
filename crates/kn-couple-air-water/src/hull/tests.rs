@@ -429,7 +429,7 @@ fn a_body_as_heavy_as_water_goes_just_as_the_water_does() {
     hull.radiation = kn_hydro::Radiation::NONE;
     let dt = world.settings().step.value();
     let mut t = 0.0;
-    while t < 8.0 {
+    while t < core::f64::consts::PI / omega {
         // `y = a (1 − cos ωt)/ω²`, from rest.
         let phase = omega * (t + 0.5 * dt);
         let orbit = DVec3::Y * (accel / omega * phase.sin());

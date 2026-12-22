@@ -295,7 +295,8 @@ holds the sun and the sky as pure functions with no grid yet: `Sun::at(clock, &P
 `hdkr`, `moist` (Alduchov–Eskridge saturation over water and ice), `sky` (Brutsaert clear-sky emissivity raised by
 the three layers weighted 1, 0.7 and 0.3) and `Exposure::equilibrium` for a surface in sun, sky and air. WTH-07 to 10
 and WTH-11b pass; WTH-11b checks the daily top-of-air total against Duffie and Beckman's closed form (eq. 1.10.3).
-Not yet built: the moon and the wind-dependent outside film of §3.3.
+The moon (`Moon::at`) and the wind-dependent outside film of §3.3
+(`convection`) came later.
 
 **As built (2026-12-18, plan 1.30 part 2; `docs/decisions.md` §359).** The surfaces of §3.2 are `ground::Column`: a
 stack of layered cells stepped by backward Euler as one tridiagonal solve, not Deardorff's two-layer force-restore. A

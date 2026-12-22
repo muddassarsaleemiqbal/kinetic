@@ -78,8 +78,8 @@ impl Swell {
         if self.orbit == DVec3::ZERO { self.current } else { self.current + self.orbit * self.left(wetted, surface) }
     }
 
-    /// Froude–Krylov's push on the wetted volume `wetted` beyond the hydrostatic sum under the local surface, and the water's own
-    /// acceleration there (Newman, *Marine Hydrodynamics*, 1977; Fossen 2011).
+    /// Froude–Krylov's push on the wetted volume `wetted` beyond the hydrostatic sum under the local surface (Newman, *Marine
+    /// Hydrodynamics*, 1977; Fossen 2011).
     ///
     /// Upward, that sum already holds the waves' height; what it leaves out is the pressure's fall with depth, the Smith effect,
     /// `ρ V a e^{−k d}` at the centre of buoyancy's depth `d`, so a wall-sided hull of draft `T` under a crest `η` feels
@@ -91,15 +91,14 @@ impl Swell {
         wetted: &Wetted,
         density: KilogramsPerCubicMeter,
         surface: &impl Fn(DVec3) -> Meters,
-    ) -> (DVec3, DVec3) {
+    ) -> DVec3 {
         let mass = density.value() * wetted.volume.value();
         if mass <= 0.0 || self.wavenumber <= 0.0 && self.lift == 0.0 {
-            return (DVec3::ZERO, DVec3::ZERO);
+            return DVec3::ZERO;
         }
         let left = self.left(wetted, surface);
         let level = DVec3::new(wetted.force.x, 0.0, wetted.force.z);
-        let lift = DVec3::Y * (self.lift * left);
-        (lift * mass + level * (left - 1.0), lift + level * (left / mass))
+        DVec3::Y * (self.lift * left * mass) + level * (left - 1.0)
     }
 }
 

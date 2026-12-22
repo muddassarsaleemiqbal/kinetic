@@ -152,3 +152,52 @@ fn its_pilot_holds_the_blades_against_their_flattening() {
     println!("{hand:.1} N at {:.1} degrees, stick {:.1} N", pitch.to_degrees(), craft.run.hands()[1].value());
     assert!((15.0..30.0).contains(&hand), "{hand} N at {pitch} rad");
 }
+
+/// It hovers over a barge that heaves, pitches and rolls in a 1.5 m swell, comes down on the middle of her deck no harder than its skids
+/// take (2 m/s over the deck's own rise, half the reserve energy drop of FAR 27.725's rule), rides on her for twenty seconds without
+/// sliding, and lifts off again.
+#[test]
+fn it_lands_on_a_barges_deck_in_a_swell_and_rides_on_it() {
+    let mut craft = LightHelicopter::over_deck(5.0).unwrap();
+    let place = |craft: &LightHelicopter| {
+        let barge = craft.world.pose(craft.deck.as_ref().unwrap().body()).unwrap();
+        (barge.inverse().transform_point(craft.world.pose(craft.main.carrier).unwrap().position), barge)
+    };
+    let (mut heave, mut tilt) = ([f64::MAX, f64::MIN], 0.0_f64);
+    for _ in 0..240 * 20 {
+        let now = craft.step().unwrap();
+        let (at, barge) = place(&craft);
+        heave = [heave[0].min(barge.position.y), heave[1].max(barge.position.y)];
+        tilt = tilt.max((barge.rotation * DVec3::Y).y.clamp(-1.0, 1.0).acos());
+        assert!((now.height - 5.0).abs() < 1.0 && at.x.hypot(at.z) < 3.0, "{at} {now:?}");
+    }
+    println!("heave {heave:?}, tilt {:.2} degrees", tilt.to_degrees());
+    assert!(heave[1] - heave[0] > 0.6 && tilt > 0.03);
+    craft.pilot.settle(0.6);
+    let (mut hit, mut down) = (0.0_f64, None);
+    for n in 0..240 * 20 {
+        let now = craft.step().unwrap();
+        if craft.pilot.phase() == Phase::Down {
+            down = Some(n);
+            break;
+        }
+        hit = now.rise - now.climb;
+    }
+    println!("down after {:?} s at {hit:.2} m/s, {}", down.map(|n| f64::from(n) / 240.0), place(&craft).0);
+    assert!(down.is_some() && (0.2..2.0).contains(&hit), "{down:?} {hit}");
+    for _ in 0..240 * 2 {
+        let _ = craft.step().unwrap();
+    }
+    let was = place(&craft).0;
+    for _ in 0..240 * 20 {
+        let _ = craft.step().unwrap();
+    }
+    let slid = (place(&craft).0 - was).length();
+    println!("slid {slid:.3} m, at {}", place(&craft).0);
+    assert!(slid < 0.05 && was.x.hypot(was.z) < 1.0, "{slid} {was}");
+    craft.pilot.hold(5.0, 0.0);
+    for _ in 0..240 * 15 {
+        let _ = craft.step().unwrap();
+    }
+    assert!((craft.reading().unwrap().height - 5.0).abs() < 1.5, "{:?}", craft.reading());
+}

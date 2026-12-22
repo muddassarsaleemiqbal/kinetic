@@ -4,7 +4,7 @@
 //!
 //! A hand does one thing on each lane ([`Helipad::act`]): on the hovers it moves the helicopter between near the ground
 //! and clear of it, on the descent it flies ahead out of the ring, on the next it stops the engine, then it pushes over,
-//! flies on into the post, and in the cloud it switches the blades' heaters.
+//! flies on into the post, in the cloud it switches the blades' heaters, and over the barge it lands on her deck and lifts off again.
 
 use kn_couple_air_water::RotorMount;
 use kn_math::{DQuat, DVec3, det};
@@ -29,6 +29,8 @@ pub enum Lane {
     Post,
     /// Cruising at 150 m in an icing cloud, its blades' heaters off.
     Icing,
+    /// Hovering over the deck of a barge that lies in a swell.
+    Deck,
 }
 
 impl Lane {
@@ -41,7 +43,8 @@ impl Lane {
             Self::EngineOut => Self::PushOver,
             Self::PushOver => Self::Post,
             Self::Post => Self::Icing,
-            Self::Icing => Self::Hover,
+            Self::Icing => Self::Deck,
+            Self::Deck => Self::Hover,
         }
     }
 }
@@ -50,6 +53,9 @@ impl Lane {
 const HOVERS: [f64; 2] = [1.0, 30.0];
 /// The rate the descent sinks at and the speed ahead it flies out at, m/s.
 const SINK: (f64, f64) = (7.0, 12.0);
+
+/// The height it waits over the deck at, m, and how fast it comes down on it, m/s.
+const DECK: (f64, f64) = (5.0, 0.6);
 
 /// The post's place on the last lane, m ahead and to starboard, and the height, m, and speed, m/s, it is flown into at.
 const POST: ((f64, f64), (f64, f64)) = ((8.0, 1.0), (6.0, 3.0));
@@ -113,6 +119,7 @@ impl Helipad {
             Lane::Descent => LightHelicopter::new(300.0, 0.0),
             Lane::EngineOut | Lane::PushOver | Lane::Icing => LightHelicopter::new(150.0, SPEED),
             Lane::Post => LightHelicopter::new(POST.1.0, 0.0),
+            Lane::Deck => LightHelicopter::over_deck(DECK.0),
         };
         let mut out = Self { lane, craft, acted: false, swept: [None; 2] };
         match (lane, &mut out.craft) {
@@ -147,6 +154,8 @@ impl Helipad {
             Lane::EngineOut => craft.pilot.cut(),
             Lane::PushOver => craft.pilot.push_over(),
             Lane::Post => craft.pilot.hold(POST.1.0, POST.1.1),
+            Lane::Deck if self.acted => craft.pilot.settle(DECK.1),
+            Lane::Deck => craft.pilot.hold(DECK.0, 0.0),
             Lane::Icing => {
                 if let Some(cloud) = &mut craft.cloud {
                     cloud.heated = self.acted;
@@ -191,6 +200,12 @@ impl Helipad {
     pub fn place(&self) -> Option<DVec3> {
         let craft = self.craft.as_ref()?;
         Some(craft.world.pose(craft.main.carrier)?.position)
+    }
+
+    /// The sea's height at `(x, z)`, m, where there is one under it.
+    #[must_use]
+    pub fn sea(&self, x: f64, z: f64) -> Option<f64> {
+        Some(self.craft.as_ref()?.deck.as_ref()?.sea(DVec3::new(x, 0.0, z)))
     }
 
     /// The ice on the blades' leading edges, as boxes (size, m, and place), ten times as thick as it is.

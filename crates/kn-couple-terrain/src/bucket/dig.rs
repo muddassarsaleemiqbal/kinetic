@@ -7,6 +7,9 @@
 //! - **What the bucket has in it** stands on the wedge of what comes in and has to go up with it: the heaped weight `Q` of the
 //!   earthmoving equation. The last of a bucketful is what stalls a machine. (Vortex, a trainers' simulator, is run with a tenth of the
 //!   term, Haeri and others 2020, as arXiv:2309.02575 has it, to fit its own soil; the equation's whole one is kept here.)
+//! - **Its sides** go through the ground beside it as it digs, and rub along what stands there: by the soil's adhesion all over what is
+//!   under, and by its friction where it leans on them, at Rankine's active pressure `K_a γ z − 2 c √K_a`, which a bank that holds
+//!   together has none of near its top (Terzaghi, *Theoretical Soil Mechanics*, 1943; a cut's walls have already given a little).
 //! - **Pressed down,** the lip's own thickness bears on the bank under it at Terzaghi's capacity at its depth.
 
 use kn_math::DVec3;
@@ -84,9 +87,31 @@ fn mostly(ground: &Ground, cell: CellPos) -> Option<SoilKind> {
     SoilKind::ALL.into_iter().max_by_key(|k| lies.get(k.index()).copied().unwrap_or(0))
 }
 
+/// What the ground beside the lip's end at `end`, the bank `out` of it, rubs one side of the bucket with, N. Its sides stand on its face:
+/// they are `depth` in the ground at the lip and less behind it, as the face rises.
+fn flank(ground: &Ground, way: &Way, (end, out): (DVec3, DVec3), stood: &impl Fn(CellPos) -> f64) -> f64 {
+    let at = end + out * CELL.value();
+    let cell = CellPos::under(Meters::new(at.x), Meters::new(at.z));
+    let depth = stood(cell) - end.y;
+    let Some(kind) = ground.kind_at(cell, whole(end.y / UNIT.value())).filter(|_| depth > 0.0) else { return 0.0 };
+    let soil = ground.condition(cell).soil(kind, Meters::new(depth));
+    let weight = soil.bank_density.value() * way.gravity;
+    let (sin, cos) = libm::sincos(way.rake.value());
+    let along = if way.face * sin > depth { depth * cos / sin } else { way.face * cos };
+    let behind = (depth - way.face * sin).max(0.0);
+    let active = libm::pow(libm::tan(0.25 * core::f64::consts::PI - 0.5 * soil.friction.value()), 2.0);
+    // The bank stands by itself to `stands` down, and leans on the plate under that: `∫ (h − stands)²/2` along it.
+    let stands = 2.0 * soil.cohesion.value() / (weight * libm::sqrt(active)).max(1e-9);
+    let [d, b] = [depth, behind].map(|h| (h - stands).max(0.0));
+    let leaning = if depth > behind { (d * d * d - b * b * b) / (6.0 * (depth - behind)) } else { 0.5 * d * d };
+    along
+        * (soil.adhesion.value() * 0.5 * (depth + behind)
+            + active * weight * leaning * libm::tan(soil.steel_friction.value()))
+}
+
 /// What the ground holds the lip with on its `way`; none where it is out of it, or not advancing.
 pub(super) fn dig(ground: &Ground, way: &Way, stood: impl Fn(CellPos) -> f64) -> Option<Dig> {
-    let found = along(ground, way, stood);
+    let found = along(ground, way, &stood);
     let long = (way.ends[1] - way.ends[0]).length();
     let count = f64::from(u32::try_from(strips(long).count()).unwrap_or(1));
     let (wide, met) = (long / count, f64::from(u32::try_from(found.len()).unwrap_or(0)));
@@ -144,7 +169,9 @@ pub(super) fn dig(ground: &Ground, way: &Way, stood: impl Fn(CellPos) -> f64) ->
         }
     }
     let cut = whole_cut?;
-    let [draft, vertical, turn] = sum;
+    let out = (way.ends[1] - way.ends[0]) / long.max(1e-9);
+    let [near, far] = [(way.ends[0], -out), (way.ends[1], out)].map(|side| flank(ground, way, side, &stood));
+    let [draft, vertical, turn] = [sum[0] + near + far, sum[1], sum[2] + far];
     let share = buried / count;
     let bank = deepest.map(|(t, kind)| {
         (Tool { depth: Meters::new(deep / buried), width: Meters::new(long * share), ..t }, kind, share)
