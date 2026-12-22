@@ -50,6 +50,7 @@ kn-math.workspace = true
 kn-net.workspace = true
 kn-person.workspace = true
 kn-physics.workspace = true
+kn-refrigeration.workspace = true
 kn-rail.workspace = true
 kn-rail-network.workspace = true
 kn-suspension.workspace = true

@@ -61,6 +61,7 @@ mod testing;
 pub use air::{AirWeather, air_weather};
 pub use anemometer::cup_wind;
 pub use boards::Board;
+pub use cab::cooler::{Cooler, Cooling};
 pub use cab::{Cab, CabSpec, Controls, Within};
 pub use decks::{Deck, Decks};
 pub use drift::{Blow, drift};

@@ -4,7 +4,7 @@ use kn_couple_machines::ClutchState;
 use kn_drivetrain::gearbox::Synchro;
 use kn_drivetrain::shaft::Whirling;
 use kn_stress::machines::artic::{Artic, Phase, place};
-use kn_stress::machines::car::{CarRig, Lever};
+use kn_stress::machines::car::{CarRig, ClimateReading, Lever};
 use kn_stress::machines::truck::{NAMES, Slower, TruckReading, TruckRig};
 
 use crate::palette::Tone;
@@ -139,7 +139,34 @@ pub(super) fn car_lines(c: &CarRig) -> Vec<(String, Tone)> {
             format!("pushed with {:.0} N, tyres {:.0} % faster than the road", r.push, 100.0 * r.spin.max(0.0)),
             if r.spin > 0.2 { Tone::Bad } else { Tone::Plain },
         ),
+        (
+            format!(
+                "brakes: foot {:.0} N, vacuum {:.2} bar adds {:.1} kN, line {:.0} bar, holds {:.1} kN",
+                r.brakes.foot,
+                r.brakes.vacuum / 1e5,
+                r.brakes.air / 1e3,
+                r.brakes.line / 1e5,
+                r.brakes.holds / 1e3
+            ),
+            if r.brakes.foot > 0.0 && r.brakes.holds < 6e3 { Tone::Bad } else { Tone::Plain },
+        ),
+        cab_line(&r.climate),
     ]
+}
+
+/// The car's cab, and what cools it.
+fn cab_line(r: &ClimateReading) -> (String, Tone) {
+    let cab = format!("cab {:.0} °C, {:.0} % damp", r.within.air.to_celsius(), 100.0 * r.within.humidity);
+    let Some(c) = r.cooler else { return (cab, Tone::Plain) };
+    let [low, high] = c.pressures.map(|p| p.value() / 1e5);
+    let clutch = if c.engaged { "in" } else { "out" };
+    let glass = if c.clear < 0.95 { ", bubbles in its sight glass" } else { "" };
+    let line = format!(
+        "{cab}; compressor {clutch}, {low:.1} and {high:.1} bar, takes {:.1} kW for {:.0} N·m{glass}",
+        c.heat[0].value() / 1e3,
+        c.torque.value(),
+    );
+    (line, if c.clear < 0.95 { Tone::Bad } else { Tone::Plain })
 }
 
 /// Bench 4's articulated truck: its box and what its controller does.
@@ -198,12 +225,12 @@ fn brake_line(r: &TruckReading) -> (String, Tone) {
     let [discs, fluid, rotors] = r.brakes;
     let held =
         r.held.map_or_else(String::new, |v| format!("held to {v:.0} km/h with {:.0} % of them; ", 100.0 * r.foot));
-    let boiled = if r.boiled { "BOILED, no pedal" } else { "" };
+    let boiled = if r.boiled { " BOILED, no pedal" } else { "" };
     let retarder = match r.slower {
         Some(Slower::Oil) => format!("oil retarder {:.0} N·m, engine water {:.0} °C", r.retarded, r.water),
         _ => format!("retarder {:.0} N·m, {rotors:.0} °C; engine water {:.0} °C", r.retarded, r.water),
     };
-    let line = format!("brakes {held}discs {discs:.0} °C, fluid {fluid:.0} °C {boiled}; {retarder}");
+    let line = format!("brakes {held}discs {discs:.0} °C, fluid {fluid:.0} °C{boiled}; {retarder}");
     let tone = if r.boiled || r.water > 108.0 {
         Tone::Bad
     } else if discs > 300.0 {

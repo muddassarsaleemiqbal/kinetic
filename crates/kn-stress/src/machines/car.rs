@@ -8,7 +8,9 @@
 //!   accelerator asks for while the car catches up.
 //!
 //! Its tyres hold by friction, so a floored accelerator in first can spin them, and the engine is held back when they do.
-//! In park a pawl drops into the output of the two with a converter.
+//! In park a pawl drops into the output of the two with a converter. Its brakes are a foot on a pedal, helped by a booster on the engine's own
+//! vacuum ([`BrakeReading`]): the key off, it helps a few times more and goes hard. Its cab has stood an hour in the sun, and its engine turns the
+//! compressor that cools it ([`ClimateReading`]).
 
 use core::f64::consts::PI;
 
@@ -23,7 +25,14 @@ use kn_units::{NewtonMeters, Newtons, RadiansPerSecond};
 
 use super::stand::Stand;
 
+mod brakes;
+mod climate;
 pub(super) mod make;
+
+pub use brakes::BrakeReading;
+use brakes::Brakes;
+use climate::Climate;
+pub use climate::ClimateReading;
 
 const DT: f64 = 1.0 / 240.0;
 const RPM: f64 = PI / 30.0;
@@ -31,10 +40,14 @@ const RPM: f64 = PI / 30.0;
 const CAR: (f64, f64, f64, f64) = (1_450.0, 0.31, 0.65, 0.011);
 /// What its driven tyres hold, N: nine tenths of the 55 % of its weight on them.
 const GRIP: f64 = 0.9 * 0.55 * 1_450.0 * 9.806_65;
-/// Its brakes, N at the road.
-const BRAKES: f64 = 12_000.0;
+/// The driver's foot on its brake pedal, N, a firm stop's.
+const STOPS: f64 = 150.0;
+/// The air outside, Pa.
+const OUTSIDE: f64 = 101_325.0;
 /// The engine's idle, rad/s.
 const IDLE: f64 = 800.0 * RPM;
+/// What its starter turns the crank with from rest, N·m, and the speed it fades out at and lets go, rad/s.
+const STARTER: (f64, f64) = (140.0, 350.0 * RPM);
 /// How fast the belt's ratio is let change, a share a second.
 const SWEEPS: f64 = 0.9;
 
@@ -117,6 +130,10 @@ pub struct CarReading {
     pub parked: bool,
     /// Whether its timing belt has parted, and whether its valves are bent.
     pub timing: (bool, bool),
+    /// Its foot brake.
+    pub brakes: BrakeReading,
+    /// Its cab.
+    pub climate: ClimateReading,
 }
 
 /// The car.
@@ -132,6 +149,9 @@ pub struct CarRig {
     fitted: Fitted,
     tyres: Handle<Clutch>,
     brakes: Handle<Clutch>,
+    pedal: Brakes,
+    climate: Climate,
+    key: bool,
     pawl: Handle<ParkingPawl>,
     lever: Lever,
     foot: f64,
@@ -155,7 +175,7 @@ impl CarRig {
     #[must_use]
     pub fn new(gearing: Gearing) -> Option<Self> {
         let mut stand = Stand::new(DT)?;
-        let mut engine = Engine::new(make::engine()?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        let mut engine = Engine::new(make::engine()?, 0.0, OUTSIDE, 293.15, 363.15).ok()?;
         engine.cams = Some(CamBelt::car(true));
         let (mass, wheel, ..) = CAR;
         let arm = wheel / gearing.axle();
@@ -182,6 +202,9 @@ impl CarRig {
             fitted,
             tyres,
             brakes,
+            pedal: Brakes::new(),
+            climate: Climate::new(),
+            key: true,
             pawl,
             lever: Lever::Park,
             foot: 0.0,
@@ -265,7 +288,24 @@ impl CarRig {
     /// Puts the brakes on or lets them go; and says which.
     pub const fn brake(&mut self) -> bool {
         self.braked = !self.braked;
+        self.pedal.press(if self.braked { STOPS } else { 0.0 });
         self.braked
+    }
+
+    /// Turns its key off, or on, when its starter turns the engine until it runs; and says which.
+    pub const fn turn_key(&mut self) -> bool {
+        self.key = !self.key;
+        self.key
+    }
+
+    /// Switches its air conditioning on or off; and says which.
+    pub const fn cool(&mut self) -> bool {
+        self.climate.switch()
+    }
+
+    /// Puts a stone through its air conditioning's condenser, or mends it and charges it afresh; and says which.
+    pub fn hole(&mut self) -> bool {
+        self.climate.hole()
     }
 
     fn arm(&self) -> f64 {
@@ -382,22 +422,26 @@ impl CarRig {
             }
         };
         hold(&mut self.stand, self.tyres, GRIP * arm);
-        let drags = rolls * mass * 9.806_65 + if self.braked { BRAKES } else { 0.0 };
+        let drags = rolls * mass * 9.806_65 + self.pedal.step(self.engine.air.p_intake, DT);
         hold(&mut self.stand, self.brakes, drags * arm);
         // The driver's foot, less what the spinning tyres have taken off it, over the idle's own.
         let spin = (output - car).max(0.0) / car.abs().max(8.0);
         let foot = if self.braked { 0.0 } else { self.foot * (1.0 - 8.0 * (spin - 0.05)).clamp(0.0, 1.0) };
-        let demand = self.idle.update(engine, DT).max(foot);
+        // Its key off, its throttle falls shut, and the wheels that turn it still suck its manifold empty.
+        let idles = self.idle.update(engine, DT);
+        let demand = if self.key { idles.max(foot) } else { 0.0 };
         let mut i = Inputs::warm(theta, engine, DT, demand);
-        i.fuel_on = engine < 6_300.0 * RPM && (demand > 0.0 || engine < 1.4 * IDLE);
+        i.fuel_on = self.key && engine < 6_300.0 * RPM && (demand > 0.0 || engine < 1.4 * IDLE);
         let out = self.engine.step(&i);
-        self.stand.line.apply(self.crank, out.torque, out.damping);
+        let starts = if self.key && engine < STARTER.1 { STARTER.0 } else { 0.0 };
         let speed = car * arm;
+        let belt = self.climate.step(engine, speed, DT);
+        self.stand.line.apply(self.crank, out.torque + starts - belt, out.damping + starts / STARTER.1);
         let resists = mass * 9.806_65 * self.hill + 0.5 * 1.2 * area * speed * speed.abs();
         self.stand.line.apply(self.car, -resists * arm, 0.0);
         self.stand.step();
         self.time += DT;
-        self.torque += (out.torque - out.damping * engine - self.torque) * DT / 0.05;
+        self.torque += (out.torque - belt - out.damping * engine - self.torque) * DT / 0.05;
         let sped = (self.stand.motion(self.car).1 - car) / DT * arm * mass + resists + drags;
         self.push += (sped - self.push) * DT / 0.1;
     }
@@ -439,6 +483,8 @@ impl CarRig {
                 self.engine.cams.is_some_and(|b| b.parted()),
                 self.engine.condition(0).is_some_and(|c| c.valves > 0.0),
             ),
+            brakes: self.pedal.reading(),
+            climate: self.climate.reading(),
         }
     }
 

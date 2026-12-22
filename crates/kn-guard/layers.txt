@@ -84,6 +84,7 @@ kn-suspension traction 10
 kn-tyre traction 12
 kn-track traction 12
 kn-rail traction 12
+kn-refrigeration machines 12
 kn-storage machines 12
 kn-electric-machine machines 12
 kn-drivetrain machines 12

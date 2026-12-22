@@ -157,7 +157,7 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
                 100.0 * share,
                 100.0 * gas
             ),
-            bad(share < 0.9),
+            bad(share < 0.9 && r.key),
         ),
         (
             format!(
@@ -324,7 +324,7 @@ pub(super) fn axle_lines(a: &Axle) -> Vec<(String, Tone)> {
         Region::Tripped | Region::Rectifying | Region::Shorted => Tone::Bad,
     };
     vec![
-        (format!("bench 3, e-axle off the EV pack: {}, accelerator {:+.0} %", r.region.name(), 100.0 * r.demand), tone),
+        (format!("bench 3, e-axle off the EV pack: {}, asked for {:+.0} N·m", r.region.name(), r.demand), tone),
         (
             format!(
                 "{:.0} rpm, {:.1} km/h, {:.0} N·m; i_d {:.0} A, i_q {:.0} A",

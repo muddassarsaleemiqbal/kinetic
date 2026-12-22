@@ -83,6 +83,7 @@ kn-align = { path = "crates/kn-align" }
 kn-rail-network = { path = "crates/kn-rail-network" }
 kn-rail = { path = "crates/kn-rail" }
 kn-suspension = { path = "crates/kn-suspension" }
+kn-refrigeration = { path = "crates/kn-refrigeration" }
 kn-storage = { path = "crates/kn-storage" }
 kn-electric-machine = { path = "crates/kn-electric-machine" }
 kn-drivetrain = { path = "crates/kn-drivetrain" }

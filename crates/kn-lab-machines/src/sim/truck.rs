@@ -57,6 +57,12 @@ pub(super) fn act_car(act: Act, c: &mut CarRig, note: &mut String) {
             c.new_belt(true);
             "a new cylinder head"
         }
+        Act::Batteries if c.turn_key() => "the key is on",
+        Act::Batteries => "the key is off: J on and off a few times uses up the brakes' vacuum",
+        Act::Open if c.cool() => "the air conditioning is on, the cab's own air going round",
+        Act::Open => "the air conditioning is off",
+        Act::Glow if c.hole() => "a stone has holed its condenser",
+        Act::Glow => "a new condenser and a fresh charge",
         _ => return,
     };
     word.clone_into(note);

@@ -115,3 +115,72 @@ fn a_car_whose_timing_belt_parts_rolls_to_a_halt() {
     assert!(fast.road > 40.0 && cut.road < fast.road && cut.push < 0.0 && cut.timing == (true, true));
     assert!(belted.road < cut.road && belted.push < 0.2 * fast.push && belted.timing == (false, true));
 }
+
+/// At 100 km/h, 150 N on the pedal stop it at 0.8 g while its engine runs. Parked with the key off, the first push has all but the same help, each after it
+/// less, and from the fourth the foot is alone; hold it there, start the engine, and the pedal sinks: a garage's own check of a booster.
+#[test]
+fn with_the_engine_off_the_pedal_goes_hard() {
+    let mut c = car(Gearing::Twin);
+    c.shift(Lever::Drive);
+    c.accelerate(1.0);
+    while c.reading().road < 100.0 {
+        c.run(0.1);
+    }
+    c.accelerate(0.0);
+    c.run(1.0);
+    c.brake();
+    c.run(0.5);
+    let helped = c.reading();
+    c.run(0.5);
+    let stops = (helped.road - c.reading().road) / 3.6 / 0.5;
+    println!("{helped:.3?}, {stops:.2} m/s²");
+    assert!((7.0..9.5).contains(&stops), "{stops}");
+    c.run(5.0);
+    c.shift(Lever::Park);
+    c.brake();
+    c.run(2.0);
+    c.turn_key();
+    c.run(2.0);
+    assert!(c.reading().rpm.0.abs() < 30.0, "{:?}", c.reading());
+    let mut help = Vec::new();
+    for _ in 0..5 {
+        c.brake();
+        c.run(0.4);
+        help.push(c.reading().brakes.air);
+        c.brake();
+        c.run(0.4);
+    }
+    println!("{help:.0?} N");
+    assert!(help[0] > 0.8 * helped.brakes.air && help[4] < 0.3 * help[0], "{help:?}");
+    assert!(help.windows(2).all(|w| w[1] <= w[0]), "{help:?}");
+    c.brake();
+    c.run(0.4);
+    c.turn_key();
+    c.run(3.0);
+    let r = c.reading();
+    assert!(r.rpm.0 > 600.0 && r.brakes.air > 0.95 * helped.brakes.air, "{r:?}");
+}
+
+/// Its cab stands past 55 °C after its hour in the sun at 35. Driven at half throttle with its cooler on it is under 26 °C in ten minutes, for a load the engine
+/// feels; with a stone through its condenser its charge goes in the next hour and it warms again.
+#[test]
+fn its_cooler_works_until_its_gas_is_gone() {
+    let mut c = car(Gearing::Belt);
+    let baked = c.reading().climate.within.air.to_celsius();
+    c.shift(Lever::Drive);
+    c.accelerate(0.3);
+    c.run(60.0);
+    c.cool();
+    c.run(600.0);
+    let cooled = c.reading().climate;
+    println!("{baked} °C\n{cooled:.2?}");
+    let cooler = cooled.cooler.unwrap();
+    assert!(baked > 55.0 && cooled.within.air.to_celsius() < 26.0, "{baked} °C, then {cooled:?}");
+    c.hole();
+    c.run(1_800.0);
+    let holed = c.reading().climate;
+    println!("{holed:.2?}");
+    let left = holed.cooler.unwrap();
+    assert!(!left.engaged && left.charge < cooler.charge * 0.3, "{left:?}");
+    assert!(holed.within.air.to_celsius() > cooled.within.air.to_celsius() + 10.0, "{holed:?}");
+}

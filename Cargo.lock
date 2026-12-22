@@ -3857,6 +3857,8 @@ dependencies = [
  "kn-physics",
  "kn-rail",
  "kn-rail-network",
+ "kn-refrigeration",
+ "kn-save",
  "kn-terrain",
  "kn-terrain-soil",
  "kn-terrain-world",
@@ -4498,6 +4500,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-refrigeration"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
+ "serde",
+]
+
+[[package]]
 name = "kn-rope"
 version = "0.1.0"
 dependencies = [
@@ -4592,6 +4603,7 @@ dependencies = [
  "kn-physics",
  "kn-rail",
  "kn-rail-network",
+ "kn-refrigeration",
  "kn-save",
  "kn-storage",
  "kn-structure",

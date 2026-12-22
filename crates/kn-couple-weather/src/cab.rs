@@ -8,7 +8,8 @@
 //! - **Its vents,** shut, with what its doors and floor pass through in the shade.
 //! - **What stands open.** One side of a room open `A` m² changes `0.025 A V` m³/s with a wind `V` past it, or by the warmth inside alone
 //!   `(C_d A / 3) √(g H ΔT / T)` with `C_d` 0.61, whichever is more (BS 5925:1991, tables 9 and 10).
-//! - **The blower,** through the heater's core: a cross-flow exchanger (`kn_net::heat::effectiveness`) between the coolant and the day's air.
+//! - **The blower,** through the cooler's evaporator ([`cooler`]) and the heater's core: a cross-flow exchanger (`kn_net::heat::effectiveness`) between
+//!   the coolant and what comes at it, the day's air or, its flap turned, the cab's own.
 //!
 //! What its people breathe and sweat out, and the day's own damp, it holds until that air is changed or its glass falls under its dew point and mists over
 //! ([`mist`]). The sun through its glass falls on them too ([`Cab::sunned`]).
@@ -22,19 +23,23 @@ use core::f64::consts::FRAC_PI_2;
 use kn_math::{DQuat, DVec3, det};
 use kn_net::heat::{Conductance, HeatCapacity, HeatSource, Outside, Sky, effectiveness};
 use kn_net::{Domain, Handle, Network, Node};
+use kn_refrigeration::CircuitSpec;
 use kn_units::{
-    CubicMetersPerSecond, JoulesPerKelvin, Kelvin, KilogramsPerSquareMeter, MetersPerSecond, Pascals, Seconds,
-    SquareMeters, Watts, WattsPerKelvin, WattsPerSquareMeter,
+    CubicMetersPerSecond, JoulesPerKelvin, Kelvin, KilogramsPerSquareMeter, MetersPerSecond, Seconds, SquareMeters,
+    Watts, WattsPerKelvin, WattsPerSquareMeter,
 };
+use kn_weather_radiation::moist::specific;
 
 use crate::soak::{Day, Panel, Soaked};
 
+pub mod cooler;
 mod mist;
 
+use cooler::{Cooler, Cooling};
 use mist::Damp;
 
-/// The longest step of its network, s.
-const STEP: f64 = 10.0;
+/// The longest step of its network, s, and that with its cooler or its own air going round.
+const STEP: [f64; 2] = [10.0, 1.0];
 /// Air's heat, J/(m³·K), and the gravity that lifts it, m/s².
 const AIR: f64 = 1.2 * 1_005.0;
 const GRAVITY: f64 = 9.806_65;
@@ -93,6 +98,10 @@ pub struct Controls {
     pub blower: CubicMetersPerSecond,
     /// The coolant at its heater's tap, and what the flow through the core carries for each kelvin; none with the tap shut.
     pub coolant: Option<(Kelvin, WattsPerKelvin)>,
+    /// How its cooler is run; none with it switched off.
+    pub cooling: Option<Cooling>,
+    /// Whether its blower takes the cab's own air round again.
+    pub recirculates: bool,
     /// How many sit in it.
     pub people: u8,
 }
@@ -126,6 +135,7 @@ pub struct Cab {
     set: Controls,
     drawn: Watts,
     damp: Damp,
+    cooler: Option<Cooler>,
     /// The heat its mist gives the glass as it settles, or takes as it goes.
     settles: Handle<HeatSource>,
     /// What the sun on someone in it is worth in the warmth of the walls round them, K.
@@ -166,7 +176,7 @@ impl Cab {
         let top = Panel { faces: DVec3::Y, area: SquareMeters::new(area), takes, emits, passes: 0.0 };
         outside.panel(&mut net, roof, top, start);
         let (set, drawn, damp) = (Controls::default(), Watts::new(0.0), Damp::default());
-        Self { spec, net, outside, parts, ways, people, set, drawn, damp, settles, sunned: 0.0 }
+        Self { spec, net, outside, parts, ways, people, set, drawn, damp, cooler: None, settles, sunned: 0.0 }
     }
 
     /// How it is set.
@@ -178,6 +188,22 @@ impl Cab {
     /// Sets it.
     pub fn adjust(&mut self, set: Controls) {
         self.set = set;
+    }
+
+    /// Fits it with a cooler, as warm as `at`.
+    pub fn fit(&mut self, spec: CircuitSpec, at: Kelvin) {
+        self.cooler = Some(Cooler::new(spec, at));
+    }
+
+    /// What its cooler does, if it has one.
+    #[must_use]
+    pub fn cooler(&self) -> Option<&Cooler> {
+        self.cooler.as_ref()
+    }
+
+    /// Its cooler, for what goes wrong with it.
+    pub const fn cooler_mut(&mut self) -> Option<&mut Cooler> {
+        self.cooler.as_mut()
     }
 
     /// Whether it stands under a roof.
@@ -192,35 +218,54 @@ impl Cab {
         let open = self.set.open.value().max(0.0);
         let lifted = DISCHARGE / 3.0 * det::sqrt(GRAVITY * TALL * still.abs() / outside.value());
         let changed = open * lifted.max(0.025 * (wind - v).length());
-        let blown = self.set.blower.value().max(0.0) * AIR;
-        let warmed = self.set.coolant.map_or(0.0, |(coolant, carries)| {
-            let (low, high) = (blown.min(carries.value()), blown.max(carries.value()));
-            effectiveness(low, high, self.spec.core) * low * (coolant.value() - outside.value())
-        });
-        self.drawn = Watts::new(warmed);
-        let supply =
-            if blown > 0.0 { Kelvin::new(outside.value() + warmed / blown).unwrap_or(outside) } else { outside };
         let [_, vents] = self.spec.gives;
-        for (way, sky) in self.ways.into_iter().zip([through(outside, vents + changed * AIR), through(supply, blown)]) {
-            if let Some(way) = self.net.get_mut(way) {
-                way.set(sky);
-            }
-        }
+        self.way(0, through(outside, vents + changed * AIR));
         if let Some(people) = self.net.get_mut(self.people) {
             people.power = Watts::new(PERSON * f64::from(self.set.people));
         }
         self.outside.stand(&mut self.net, (rotation, v), day);
-        let steps = (dt.value() / STEP).ceil().max(1.0);
+        let [long, short] = STEP;
+        let most = if self.cooler.is_some() || self.set.recirculates { short } else { long };
+        let steps = (dt.value() / most).ceil().max(1.0);
         let step = Seconds::new(dt.value() / steps);
-        let leaks = mist::leaks((wind - v).length()) * self.volume();
-        let fresh = (changed + leaks + blown / AIR, day.vapour);
+        let came = changed + mist::leaks((wind - v).length()) * self.volume();
+        let damp = specific(day.vapour, mist::PRESSURE);
         let mut left = steps;
         while left > 0.0 {
             left -= 1.0;
+            let (flow, blown) = self.blow((outside, damp), step);
             let _ = self.net.step(step);
-            self.breathe(fresh, step);
+            let whole = came + flow;
+            self.breathe((whole, (came * damp + flow * blown) / whole.max(1e-12)), step);
         }
         self.sunned = if self.outside.indoors { 0.0 } else { self.sun(day, rotation) };
+    }
+
+    fn way(&mut self, which: usize, sky: Sky) {
+        if let Some(way) = self.ways.get(which).and_then(|way| self.net.get_mut(*way)) {
+            way.set(sky);
+        }
+    }
+
+    /// `dt` of its blower, in the day's air and the vapour in that: through its cooler, if it has one, and its heater's core, into it. How much comes, m³/s, and the
+    /// vapour in it, a share of its mass.
+    fn blow(&mut self, (outside, damp): (Kelvin, f64), dt: Seconds) -> (f64, f64) {
+        let own = (self.set.recirculates && self.damp.held > 0.0).then(|| (self.within().air, self.damp.held));
+        let from = own.unwrap_or((outside, damp));
+        let flow = self.set.blower.value().max(0.0);
+        let (flow, at, damp) = match &mut self.cooler {
+            Some(cooler) => cooler.blow(self.set.cooling, flow, from, outside, dt),
+            None => (flow, from.0, from.1),
+        };
+        let blown = flow * AIR;
+        let warmed = self.set.coolant.map_or(0.0, |(coolant, carries)| {
+            let (low, high) = (blown.min(carries.value()), blown.max(carries.value()));
+            effectiveness(low, high, self.spec.core) * low * (coolant.value() - at.value())
+        });
+        self.drawn = Watts::new(warmed);
+        let supply = if blown > 0.0 { Kelvin::new(at.value() + warmed / blown).unwrap_or(at) } else { at };
+        self.way(1, through(supply, blown));
+        (flow, damp)
     }
 
     /// The air it holds, m³.
@@ -230,7 +275,7 @@ impl Cab {
     }
 
     /// `dt` of `fresh` air through it, m³/s with its vapour, and of its people's breath, on glass as warm as it is now.
-    fn breathe(&mut self, (fresh, vapour): (f64, Pascals), dt: Seconds) {
+    fn breathe(&mut self, (fresh, vapour): (f64, f64), dt: Seconds) {
         let [glass, ..] = self.parts;
         let glass = self.net.get(glass).map_or(Kelvin::STANDARD_AMBIENT, HeatCapacity::temperature);
         let [film, ..] = self.spec.takes;
@@ -299,6 +344,9 @@ impl Cab {
     /// Where its network cannot be written.
     pub fn save(&self) -> Result<Vec<u8>, String> {
         let mut bytes = self.net.save().map_err(|e| format!("saving a cab's heat: {e}"))?;
+        if let Some(cooler) = &self.cooler {
+            bytes.extend_from_slice(&cooler.save()?);
+        }
         for value in [self.damp.held, self.damp.mist, self.sunned] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
@@ -316,6 +364,10 @@ impl Cab {
         let mut next = || own.next().ok_or_else(short);
         (self.damp.held, self.damp.mist, self.sunned) = (next()?, next()?, next()?);
         self.set = set;
+        let mut net = net;
+        if let Some(cooler) = &mut self.cooler {
+            net = cooler.load(net)?;
+        }
         self.net.load(net).map_err(|e| format!("loading a cab's heat: {e}"))
     }
 }

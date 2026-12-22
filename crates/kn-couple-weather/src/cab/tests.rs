@@ -1,9 +1,13 @@
 use kn_math::{DQuat, DVec3};
-use kn_units::{CubicMetersPerSecond, Kelvin, Seconds, SquareMeters, WattsPerKelvin, WattsPerSquareMeter};
+use kn_refrigeration::CircuitSpec;
+use kn_units::{
+    CubicMetersPerSecond, Kelvin, KilogramsPerSecond, RadiansPerSecond, Seconds, SquareMeters, WattsPerKelvin,
+    WattsPerSquareMeter,
+};
 use kn_weather_radiation::Irradiance;
 use kn_weather_radiation::moist::vapour;
 
-use super::{Cab, CabSpec, Controls};
+use super::{Cab, CabSpec, Controls, Cooling};
 use crate::soak::Day;
 
 fn celsius(t: f64) -> Kelvin {
@@ -108,4 +112,65 @@ fn the_sun_through_the_glass_warms_its_driver() {
     let cab = Cab::new(CabSpec::PICKUP, sunny.air.0);
     let worth = cab.sun(&sunny, DQuat::IDENTITY);
     assert!((worth - 5.7).abs() < 0.05, "{worth} K");
+}
+
+/// Its cooler, the engine at 2,000 rpm and driven, the blower as hard as it goes.
+fn cooled(recirculates: bool) -> Controls {
+    let cooling = Cooling { speed: RadiansPerSecond::new(209.4), draught: KilogramsPerSecond::new(0.7) };
+    let blower = CubicMetersPerSecond::new(0.12);
+    Controls { cooling: Some(cooling), blower, recirculates, people: 1, ..Controls::default() }
+}
+
+/// McLaren's hour at 30 °C bakes it past 50 °C. Driven off with its cooler on and its own air going round it is under 25 °C and dry in a quarter of an
+/// hour, and damper with the day's air blown in than with its own. What it takes out of that air drips on the road.
+#[test]
+fn a_cooler_brings_a_baked_cab_down() {
+    let sunny = day(30.0, 1.5, [870.0, 110.0, 850.0], 370.0);
+    let sunny = Day { vapour: vapour(sunny.air.0, 0.5), ..sunny };
+    let mut cab = Cab::new(CabSpec::PICKUP, sunny.air.0);
+    cab.fit(CircuitSpec::PICKUP, sunny.air.0);
+    cab.stand(&sunny, PARKED, Seconds::new(3_600.0));
+    let baked = cab.within();
+    let driven = (DQuat::IDENTITY, DVec3::Z * 15.0);
+    let runs = |cab: &mut Cab, set: Controls| {
+        cab.adjust(set);
+        cab.stand(&sunny, driven, Seconds::new(900.0));
+        cab.within()
+    };
+    let round = runs(&mut cab, cooled(true));
+    let reading = cab.cooler().unwrap().reading();
+    println!("{baked:?}\n{round:?}\n{reading:?}, {:?}", cab.cooler().unwrap().dripped());
+    let saved = cab.save().unwrap();
+    let fresh = runs(&mut cab, cooled(false));
+    println!("{fresh:?}");
+    assert!(baked.air.value() > celsius(45.0).value(), "{baked:?}");
+    assert!(round.air.value() < celsius(25.0).value() && round.humidity < 0.5, "{round:?}");
+    assert!(fresh.humidity > 1.3 * round.humidity && cab.cooler().unwrap().dripped().value() > 0.1, "{fresh:?}");
+    let mut again = Cab::new(CabSpec::PICKUP, sunny.air.0);
+    again.fit(CircuitSpec::PICKUP, sunny.air.0);
+    again.load(&saved, cooled(true)).unwrap();
+    assert_eq!(runs(&mut again, cooled(false)), fresh);
+}
+
+/// On a mild wet day at 16 °C a misted cab clears sooner with its cooler drying the air ahead of the heater than by the heater alone.
+#[test]
+fn a_cooler_dries_a_misted_screen() {
+    let wet = day(16.0, 0.0, [0.0; 3], 380.0);
+    let clears = |cooling: Option<Cooling>| {
+        let mut cab = Cab::new(CabSpec::PICKUP, wet.air.0);
+        cab.fit(CircuitSpec::PICKUP, wet.air.0);
+        cab.adjust(Controls { people: 3, ..Controls::default() });
+        cab.stand(&wet, PARKED, Seconds::new(1_800.0));
+        let coolant = Some((celsius(85.0), WattsPerKelvin::new(20.0)));
+        cab.adjust(Controls { cooling, coolant, blower: CubicMetersPerSecond::new(0.06), people: 3, ..cooled(false) });
+        let mut minutes = 0.0;
+        while cab.within().mist.1 < 0.95 && minutes < 60.0 {
+            cab.stand(&wet, PARKED, Seconds::new(15.0));
+            minutes += 0.25;
+        }
+        minutes
+    };
+    let (dried, warmed) = (clears(cooled(false).cooling), clears(None));
+    println!("{dried} min with it, {warmed} without");
+    assert!(dried < 0.85 * warmed, "{dried} min with it, {warmed} without");
 }

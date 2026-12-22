@@ -18,6 +18,7 @@
 //! - [`WaterJet`]: a jet's push back on its nozzle's body, and on what it lands on.
 //! - [`TankAir`]: the air over a tank's fuel, how it breathes, and the water it leaves.
 //! - [`GearOil`]: a transmission's oil, heated by what its parts lose, thinning until its pump cannot hold its pressure.
+//! - [`Booster`]: a brake booster on the engine's vacuum, which goes hard once the engine has stopped.
 //! - [`ExhaustLine`]: a diesel's catalysts and soot filter on its machine, burnt clean on fuel from its own tank.
 //! - [`EngineRoom`]: a diesel's cooling, oil, fuel, air filter and exhaust line together, carried by its machine.
 //! - [`lube`]: an engine's lubrication as a placed oil circuit, its gallery's pressure what the bearings run on.
@@ -30,6 +31,7 @@
 mod air_cooled;
 pub mod air_tools;
 mod block;
+mod booster;
 pub mod carburettor;
 mod carried_tank;
 mod clutch;
@@ -54,6 +56,7 @@ mod ups;
 pub use air_cooled::{AirCooled, AirCooledFaults, AirCooledSpec};
 pub use air_tools::{AirStarter, AirWrench};
 pub use block::EngineBlock;
+pub use booster::{Booster, BoosterSpec, Push};
 pub use carburettor::Carburettor;
 pub use carried_tank::CarriedTank;
 pub use clutch::{ClutchState, DryClutch, DryClutchSpec};

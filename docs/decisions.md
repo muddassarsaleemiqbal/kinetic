@@ -25876,3 +25876,39 @@ own colour behind. A lab adds `daylight::day` to its start-up and nothing else.
 **Effect.** 260 lines of lighting gone.
 
 **Left.** The labs' things are still boxes and discs: their looks are the look-and-sound plan's.
+
+## 763. A vacuum booster helps the foot until its air is used up (`docs/catalogue/wheels-brakes.md`, `brake_booster`) (2026-12-22)
+
+**Context.** Trucks had air brakes by the valve and the bottle; a car's brakes were a number of newtons.
+
+**Decision.** `kn_couple_machines::Booster`: a diaphragm between two weighed chambers of air. The engine's manifold empties the front through a check valve, the pedal's valve lets the air into the rear
+until the reaction disc has its share, and when the pedal comes up that air goes to the front. Everything a driver knows of it follows:
+
+- 150 N on the pedal stops the bench's car at 0.8 g;
+- the key off, the first push has 2.2 kN of help, the second 1.2, the third 0.3 and the fourth none;
+- the foot held on a hard pedal, the engine started, the pedal sinks: the garage's check of one.
+
+Machines bench 4's car has it, its pedal's lever 4 to 1, a 23.8 mm master cylinder and a line that takes up 8 cm³ at 100 bar (estimates of usual practice). `B` turns its key. The key back on, a starter turns the crank.
+
+**Rejected.** Counting strokes, "three pushes left": it is wrong at full throttle, in the mountains and behind a turbocharger, which the weighed air gets right by itself.
+
+**Left.** A vacuum pump for a diesel, and an electric booster. The bench's brakes do not heat; the truck's beside it do.
+
+## 764. A cab is cooled by a refrigerant's circuit (`docs/catalogue/thermal.md`, `ac_compressor`, `refrigerant_component`) (2026-12-22)
+
+**Context.** A cab baked in the sun and its heater warmed it (§729's neighbours), and nothing cooled it.
+
+**Decision.** A new crate, `kn-refrigeration` (machines, rank 12, foundation only): R-134a by closed forms fitted to Çengel and Boles's table A-11, and a circuit of two lumps of liquid and
+vapour with a compressor, a condenser and receiver, a valve on its bulb, and an evaporator. An ideal cycle is their example 11-1 to 1 %. On a 35 °C day at 2,000 rpm it takes in 5.1 kW for 3.0 at the shaft
+at 2.6 and 17.9 bar, and blows at 10 °C.
+
+- **What goes wrong follows from where the charge is:** a quarter left, bubbles in the sight glass, vapour 28 K past boiling and half the cooling with its clutch in and out; none left, its low
+  switch keeps it still. No air through the condenser, its high switch trips at 32 bar, over and over. In frost it stays off. Its fins' switch bridged, it freezes itself shut and thaws in an hour.
+- **In a cab** (`Cab::fit`, `Controls::cooling`, `recirculates`): ahead of the heater's core, so cooled air can be warmed again and clears a misted screen in 11 minutes where the heater alone takes 17. Baked to
+  55 °C, a cab is at 18 °C in a quarter of an hour. The water drips under it.
+- **On an engine:** machines bench 4's car has stood an hour in the sun; `O` puts its compressor on the crank, `N` puts a stone through its condenser.
+
+**Rejected.** A fixed coefficient of performance: it cools as well in a sandstorm as in a breeze, and has nothing to break.
+
+**Left.** R-1234yf (its table differs by a few per cent), variable displacement, liquid drawn into the compressor, oil lost with the gas, the clutch's slip on a low battery, and a heat pump. The coach's roof unit
+and the cold box can use the same crate.

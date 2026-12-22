@@ -12,7 +12,7 @@ use kn_weather_radiation::moist::{saturation, saturation_ice, specific};
 /// Air's density, kg/m³, heat, J/(kg·K), and pressure, Pa.
 const DENSITY: f64 = 1.2;
 const HEAT: f64 = 1_005.0;
-const PRESSURE: Pascals = Pascals::new(101_325.0);
+pub(super) const PRESSURE: Pascals = Pascals::new(101_325.0);
 /// `Le^⅔` of vapour in air: `(2.25 / 2.56)^⅔`.
 const LEWIS: f64 = 0.92;
 /// What a seated driver breathes and sweats out, W of latent heat (ASHRAE Handbook, *Fundamentals*, ch. 18: seated, very light work), and what a
@@ -52,14 +52,13 @@ pub(super) struct Damp {
 }
 
 impl Damp {
-    /// `dt` with `fresh` m³/s of air coming in with its vapour, and `people` breathing. Gives the heat the mist leaves on the glass.
-    pub fn step(&mut self, room: &Room, (fresh, vapour): (f64, Pascals), people: u8, dt: Seconds) -> Watts {
+    /// `dt` with `fresh` m³/s of air coming in with its vapour, a share of its mass, and `people` breathing. Gives the heat the mist leaves on the glass.
+    pub fn step(&mut self, room: &Room, (fresh, outside): (f64, f64), people: u8, dt: Seconds) -> Watts {
         let dt = dt.value();
         if dt <= 0.0 {
             return Watts::new(0.0);
         }
         let holds = DENSITY * room.volume;
-        let outside = specific(vapour, PRESSURE);
         let start = if self.held > 0.0 { self.held } else { outside };
         let breath = BREATH * f64::from(people) / LATENT;
         let ice = room.glass.value() < FREEZING;

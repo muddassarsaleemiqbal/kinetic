@@ -24,7 +24,7 @@ mod tests;
 mod truck;
 
 /// Lines the panel holds.
-const LINES: usize = 14;
+const LINES: usize = 16;
 
 /// The panel.
 #[derive(Component)]
@@ -47,6 +47,7 @@ pub(crate) fn spawn(mut commands: Commands) {
                 position_type: PositionType::Absolute,
                 top: px(8.0),
                 right: px(8.0),
+                max_width: percent(82.0),
                 padding: UiRect::all(px(6.0)),
                 ..default()
             },
@@ -106,8 +107,16 @@ fn cold_lines(c: &ColdStart) -> Vec<(String, Tone)> {
         (format!("{word} at {:.1} s: {:.0} rpm, rack {:.2}", r.time, r.rpm, r.rack), tone),
         (
             format!(
-                "battery {:.2} V (least {:.2} V cranking), {:.0} A; starter {:.0} A, {:.0} N·m on the crank",
-                r.volts, r.least_volts, r.amps, r.starter_amps, r.starter_torque
+                "battery {:.2} V{}, {:.0} A; starter {:.0} A, {:.0} N·m on the crank",
+                r.volts,
+                if r.least_volts.is_finite() {
+                    format!(" (least {:.2} V cranking)", r.least_volts)
+                } else {
+                    String::new()
+                },
+                r.amps,
+                r.starter_amps,
+                r.starter_torque
             ),
             Tone::Plain,
         ),
@@ -403,7 +412,8 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
              H hold the speed  P retarder  U brakes anew  O oil  N wear  B prop bearing  X mend  Enter starter"
         }
         Rig::Car(_) => {
-            "Tab station  Up Down gearbox  Enter park or drive  - = accelerator  [ ] hill  J brakes  N part its timing belt  X mend"
+            "Tab station  Up Down gearbox  Enter park or drive  - = accelerator  [ ] hill  J brakes  B key  O cooler  \
+             G hole its condenser  N part its timing belt  X mend"
         }
         Rig::Air(_) => {
             "Tab station  Enter start or stop  - = breakers  P do the nut up  J undo it  U the wrench's other hose"

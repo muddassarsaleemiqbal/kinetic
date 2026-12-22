@@ -1,0 +1,16 @@
+[package]
+name = "kn-refrigeration"
+version = "0.1.0"
+description = "Vapour-compression refrigeration: R-134a, and the circuit of compressor, condenser, expansion valve and evaporator that cools a cab."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+kn-math.workspace = true
+kn-units.workspace = true
+
+[lints]
+workspace = true
