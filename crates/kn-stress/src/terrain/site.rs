@@ -13,9 +13,9 @@ use kn_units::{Meters, Seconds};
 use crate::Hasher;
 use crate::save::part;
 
-/// A site's save as read back: its world's bytes, its terrain's, each machine's, its weather, the soil no machine took
-/// and the soil laid when it was built, and what streaming has done.
-type Kept = (Vec<u8>, Vec<u8>, Vec<Vec<u8>>, Weather, [Ledger; 2], Streamed);
+/// Works' save as read back: the terrain's bytes, each machine's, the weather, the soil no machine took and the soil
+/// laid when they were built, and what streaming has done.
+type Kept = (Vec<u8>, Vec<Vec<u8>>, Weather, [Ledger; 2], Streamed);
 
 /// A machine working the ground: a rig's bodies, rows and controls. Shared between threads (`Sync`) so a site can be
 /// a resource of the terrain lab (`kn-lab-terrain`).
@@ -64,10 +64,10 @@ pub struct SiteSplit {
     pub ground: f64,
 }
 
-/// A terrain scene.
-pub struct Site {
-    /// The multibody world.
-    pub world: World,
+/// The works on a site: the terrain, the weather over it and the machines working it, everything a terrain scene
+/// holds but its multibody world. Stepped round the world's own step ([`Works::before`], [`Works::after`]), so other
+/// systems can share the world (`crate::shared`).
+pub struct Works {
     terrain: Terrain,
     weather: Weather,
     machines: Vec<Box<dyn Machine>>,
@@ -83,12 +83,18 @@ pub struct Site {
     streamed: Streamed,
 }
 
-impl Site {
-    /// A site of `world` and `terrain` under `weather`, worked by `machines`.
+/// A terrain scene: a multibody world and the works in it.
+pub struct Site {
+    /// The multibody world.
+    pub world: World,
+    works: Works,
+}
+
+impl Works {
+    /// Works on `terrain` under `weather` by `machines`.
     #[must_use]
-    pub fn new(world: World, terrain: Terrain, weather: Weather, machines: Vec<Box<dyn Machine>>) -> Self {
+    pub fn new(terrain: Terrain, weather: Weather, machines: Vec<Box<dyn Machine>>) -> Self {
         Self {
-            world,
             terrain,
             weather,
             machines,
@@ -101,14 +107,14 @@ impl Site {
         }
     }
 
-    /// The same site keeping only the ground near its machines made (`Terrain::stream`), its weather's front moving
+    /// The same works keeping only the ground near their machines made (`Terrain::stream`), its weather's front moving
     /// east at `drift` m/s.
     #[must_use]
     pub fn streaming(self, drift: f64) -> Self {
         Self { streams: true, drift, ..self }
     }
 
-    /// The same site, its weather's front moving east at `drift` m/s.
+    /// The same works, its weather's front moving east at `drift` m/s.
     #[must_use]
     pub fn drifting(self, drift: f64) -> Self {
         Self { drift, ..self }
@@ -120,7 +126,7 @@ impl Site {
         self.streamed
     }
 
-    /// The same site, `placed` loose soil having been laid on its ground from no bank when it was built.
+    /// The same works, `placed` loose soil having been laid on its ground from no bank when it was built.
     #[must_use]
     pub fn with_placed(self, placed: Ledger) -> Self {
         Self { placed, ..self }
@@ -149,64 +155,47 @@ impl Site {
         self.machines.len()
     }
 
-    /// One 240 Hz step: the machines read the ground and set their rows, the multibody world steps, the machines
-    /// commit their changes, the terrain steps, and the cut soil goes to its machines.
-    pub fn step(&mut self) -> SiteSplit {
-        let start = Instant::now();
+    /// Phase 1, before the world's step: the ground near the machines brought in, where the works stream it, and every
+    /// machine's controls and rows set from the ground.
+    pub fn before(&mut self, world: &mut World) {
         if self.streams {
-            let near: Vec<(Meters, Meters)> = self.machines.iter().filter_map(|m| m.place(&self.world)).collect();
+            let near: Vec<(Meters, Meters)> = self.machines.iter().filter_map(|m| m.place(world)).collect();
             if let Ok(done) = self.terrain.stream(&near) {
                 self.streamed.brought += done.brought;
                 self.streamed.stowed += done.stowed;
             }
         }
         for m in &mut self.machines {
-            m.prepare(&mut self.world, self.terrain.world());
+            m.prepare(world, self.terrain.world());
         }
-        let solve = Instant::now();
-        self.world.step();
-        let solved = Instant::now();
+    }
+
+    /// Phases 3 and 4, after the world's step: the machines commit their changes, the terrain steps, and the cut soil
+    /// goes to its machines. The terrain's own step's time, ms.
+    pub fn after(&mut self, world: &mut World) -> f64 {
         let mut commits = core::mem::take(&mut self.commits);
         commits.clear();
         for m in &mut self.machines {
-            m.commits(&mut self.world, self.terrain.world(), &mut commits);
+            m.commits(world, self.terrain.world(), &mut commits);
         }
-        let dt = Seconds::new(self.world.settings().step.value());
+        let dt = Seconds::new(world.settings().step.value());
         let stepping = Instant::now();
         let _ = self.terrain.step(core::mem::take(&mut commits), &self.weather, dt);
         if let Some(front) = &mut self.weather.front {
             front.lead = Meters::new(front.lead.value() + self.drift * dt.value());
         }
-        let stepped = Instant::now();
+        let ground = ms(stepping, Instant::now());
         self.commits = commits;
         for (id, mut soil) in self.terrain.take_cut() {
             for m in &mut self.machines {
                 if soil.total() == 0 {
                     break;
                 }
-                let _ = m.fill(&mut self.world, id, &mut soil);
+                let _ = m.fill(world, id, &mut soil);
             }
             let _ = self.held.absorb(&mut soil);
         }
-        let end = Instant::now();
-        let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1e3;
-        SiteSplit {
-            physics: ms(solve, solved),
-            terrain: ms(start, solve) + ms(solved, end),
-            ground: ms(stepping, stepped),
-        }
-    }
-
-    /// One 60 fps frame: four steps.
-    pub fn frame(&mut self) -> SiteSplit {
-        let mut sum = SiteSplit::default();
-        for _ in 0..4 {
-            let s = self.step();
-            sum.physics += s.physics;
-            sum.terrain += s.terrain;
-            sum.ground += s.ground;
-        }
-        sum
+        ground
     }
 
     /// Whether every tick is where it should be: the loose soil on the ground and in the air, the soil cut and not
@@ -239,33 +228,28 @@ impl Site {
         self.terrain.world().dug().map_or(0, |l| l.total())
     }
 
-    /// The site's save: its multibody world's, its terrain's (the ground, the soil in flight, the cut not yet taken,
-    /// the regions put away and the weather they missed), its weather, the soil no machine took and
-    /// each machine's state (`terrain.md` §8 test 13).
+    /// The works' save: the terrain (the ground, the soil in flight, the cut not yet taken, the regions put away and
+    /// the weather they missed), the weather, the soil no machine took and each machine's state (`terrain.md` §8
+    /// test 13).
     ///
     /// # Errors
     ///
     /// A part that cannot be written.
     pub fn save(&self) -> Result<Vec<u8>, String> {
-        let world = self.world.save().map_err(|e| format!("saving the world: {e}"))?;
         let terrain = self.terrain.save().map_err(|e| format!("saving the terrain: {e:?}"))?;
         let machines = self.machines.iter().map(|m| m.save_state()).collect::<Result<Vec<_>, _>>()?;
-        part::write(
-            &(&world, &terrain, &machines, &self.weather, [&self.held, &self.placed], &self.streamed),
-            "the site",
-        )
+        part::write(&(&terrain, &machines, &self.weather, [&self.held, &self.placed], &self.streamed), "the works")
     }
 
-    /// Reads [`Site::save`]'s bytes back into a site built the same way: its world and terrain made afresh from them,
-    /// the terrain over its own macro ground.
+    /// Reads [`Works::save`]'s bytes back into works built the same way: the terrain made afresh from them over its own
+    /// macro ground.
     ///
     /// # Errors
     ///
-    /// Bytes that are not a site's save.
+    /// Bytes that are not such works' save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (world, terrain, machines, weather, [held, placed], streamed): Kept = part::read(bytes, "the site")?;
+        let (terrain, machines, weather, [held, placed], streamed): Kept = part::read(bytes, "the works")?;
         part::same("the machines", machines.len(), self.machines.len())?;
-        self.world = World::restore(&world).map_err(|e| format!("reading the world: {e}"))?;
         let ground = self.terrain.world().ground().clone();
         self.terrain = Terrain::restore(ground, &terrain).map_err(|e| format!("reading the terrain: {e:?}"))?;
         for (machine, bytes) in self.machines.iter_mut().zip(&machines) {
@@ -275,18 +259,113 @@ impl Site {
         Ok(())
     }
 
-    /// The site's state hash: the multibody world's, the terrain's save, and each machine's own.
-    #[must_use]
-    pub fn hash(&self) -> u64 {
-        let mut h = Hasher::default();
-        h.world(&self.world);
+    /// Adds the terrain's save and each machine's own state to a hash.
+    pub fn mix(&self, h: &mut Hasher) {
         match self.terrain.save() {
             Ok(bytes) => h.bytes(&bytes),
             Err(_) => h.text("unsaved"),
         }
         for m in &self.machines {
-            m.hash(&mut h);
+            m.hash(h);
         }
+    }
+}
+
+impl core::ops::Deref for Site {
+    type Target = Works;
+
+    fn deref(&self) -> &Works {
+        &self.works
+    }
+}
+
+impl core::ops::DerefMut for Site {
+    fn deref_mut(&mut self) -> &mut Works {
+        &mut self.works
+    }
+}
+
+impl Site {
+    /// A site of `world` and `terrain` under `weather`, worked by `machines`.
+    #[must_use]
+    pub fn new(world: World, terrain: Terrain, weather: Weather, machines: Vec<Box<dyn Machine>>) -> Self {
+        Self { world, works: Works::new(terrain, weather, machines) }
+    }
+
+    /// The same site keeping only the ground near its machines made ([`Works::streaming`]).
+    #[must_use]
+    pub fn streaming(self, drift: f64) -> Self {
+        Self { works: self.works.streaming(drift), ..self }
+    }
+
+    /// The same site, its weather's front moving east at `drift` m/s.
+    #[must_use]
+    pub fn drifting(self, drift: f64) -> Self {
+        Self { works: self.works.drifting(drift), ..self }
+    }
+
+    /// The same site, `placed` loose soil having been laid on its ground from no bank when it was built.
+    #[must_use]
+    pub fn with_placed(self, placed: Ledger) -> Self {
+        Self { works: self.works.with_placed(placed), ..self }
+    }
+
+    /// One 240 Hz step: the machines read the ground and set their rows, the multibody world steps, the machines
+    /// commit their changes, the terrain steps, and the cut soil goes to its machines.
+    pub fn step(&mut self) -> SiteSplit {
+        let start = Instant::now();
+        self.works.before(&mut self.world);
+        let solve = Instant::now();
+        self.world.step();
+        let solved = Instant::now();
+        let ground = self.works.after(&mut self.world);
+        SiteSplit { physics: ms(solve, solved), terrain: ms(start, solve) + ms(solved, Instant::now()), ground }
+    }
+
+    /// One 60 fps frame: four steps.
+    pub fn frame(&mut self) -> SiteSplit {
+        let mut sum = SiteSplit::default();
+        for _ in 0..4 {
+            let s = self.step();
+            sum.physics += s.physics;
+            sum.terrain += s.terrain;
+            sum.ground += s.ground;
+        }
+        sum
+    }
+
+    /// The site's save: its multibody world's and its works' ([`Works::save`]).
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let world = self.world.save().map_err(|e| format!("saving the world: {e}"))?;
+        part::write(&(&world, &self.works.save()?), "the site")
+    }
+
+    /// Reads [`Site::save`]'s bytes back into a site built the same way.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not a site's save.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (world, works): (Vec<u8>, Vec<u8>) = part::read(bytes, "the site")?;
+        self.world = World::restore(&world).map_err(|e| format!("reading the world: {e}"))?;
+        self.works.load(&works)
+    }
+
+    /// The site's state hash: the multibody world's, the terrain's save, and each machine's own.
+    #[must_use]
+    pub fn hash(&self) -> u64 {
+        let mut h = Hasher::default();
+        h.world(&self.world);
+        self.works.mix(&mut h);
         h.finish()
     }
+}
+
+/// The time from `a` to `b`, ms.
+fn ms(a: Instant, b: Instant) -> f64 {
+    b.duration_since(a).as_secs_f64() * 1e3
 }

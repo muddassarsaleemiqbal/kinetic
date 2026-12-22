@@ -124,7 +124,7 @@ pub(super) fn size() -> Option<Generated> {
 impl Pickup {
     /// The pickup numbered `id` `s` metres round `lane`, rolling at its speed on its tyres' free radius, unloaded, over
     /// level ground at height zero, its readings on `gauge`.
-    pub(super) fn new(world: &mut World, id: u32, (lane, s): (Lane, f64), gauge: Arc<Gauge>) -> Option<Self> {
+    pub(crate) fn new(world: &mut World, id: u32, (lane, s): (Lane, f64), gauge: Arc<Gauge>) -> Option<Self> {
         let tyre = size()?;
         let r = tyre.free.value();
         let (x, z, heading, _) = lane.at(s);
@@ -196,6 +196,11 @@ impl Pickup {
             phase: Phase::default(),
             gauge,
         })
+    }
+
+    /// Its body.
+    pub(crate) const fn chassis(&self) -> BodyId {
+        self.body
     }
 
     /// Each arm's angle up from where it was built, rad.

@@ -2,6 +2,7 @@
 //! terrain, stepped by its field.
 
 use core::f64::consts::PI;
+use std::time::{Duration, Instant};
 
 use kn_couple_machines::DrivelineLink;
 use kn_couple_traction::GroundTyre;
@@ -79,6 +80,9 @@ pub struct Machine {
     rear_radius: f64,
     known: f64,
     draft: f64,
+    /// Its tyres' own time since it was last asked for ([`Machine::take_tyres`]).
+    #[serde(skip)]
+    treading: Duration,
 }
 
 impl Machine {
@@ -150,6 +154,7 @@ impl Machine {
             rear_radius: r0,
             known: 0.0,
             draft: 0.0,
+            treading: Duration::ZERO,
         })
     }
 
@@ -239,9 +244,11 @@ impl Machine {
         if let Some(pose) = world.pose(self.frame.plough) {
             world.apply_force(self.frame.plough, pose.rotation * DVec3::X * -self.draft, pose.position);
         }
+        let treading = Instant::now();
         for t in &mut self.tyres {
             t.prepare(world, ground);
         }
+        self.treading += treading.elapsed();
         if let Some(l) = &mut self.link {
             l.before(world, &mut self.line);
         }
@@ -252,12 +259,19 @@ impl Machine {
         if let Some(l) = &mut self.link {
             l.after(world, &mut self.line);
         }
+        let treading = Instant::now();
         let mut commits = Vec::new();
         for t in &mut self.tyres {
             t.finish(world);
             commits.extend(t.commits(world, ground));
         }
+        self.treading += treading.elapsed();
         commits
+    }
+
+    /// Its tyres' own time since this was last called: the part of its steps that is not its engine and driveline.
+    pub(crate) fn take_tyres(&mut self) -> Duration {
+        core::mem::take(&mut self.treading)
     }
 
     /// Its whole weight, N, under `g` m/s².

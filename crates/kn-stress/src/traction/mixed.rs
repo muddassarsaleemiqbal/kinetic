@@ -14,7 +14,7 @@
 //! it there on its brakes and pulls away again.
 
 mod drive;
-mod ground;
+pub(crate) mod ground;
 pub mod scene;
 mod vehicle;
 

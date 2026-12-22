@@ -338,7 +338,7 @@ impl Storm {
 }
 
 /// The ground's height in the weather's cell holding `at`.
-fn ground_at(weather: &WeatherWorld, at: (Meters, Meters)) -> Meters {
+pub(crate) fn ground_at(weather: &WeatherWorld, at: (Meters, Meters)) -> Meters {
     let grid = weather.grid();
     let size = grid.size();
     let last = real(size.saturating_sub(1));
@@ -348,7 +348,7 @@ fn ground_at(weather: &WeatherWorld, at: (Meters, Meters)) -> Meters {
 }
 
 /// Still standard air over open country, for the weather to be laid on.
-fn still_air() -> Air<'static> {
+pub(crate) fn still_air() -> Air<'static> {
     Air {
         weather: SurfaceWeather::STANDARD,
         humidity: 0.5,

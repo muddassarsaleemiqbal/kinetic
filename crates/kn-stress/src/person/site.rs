@@ -74,6 +74,13 @@ pub struct Tally {
 #[expect(missing_debug_implementations, reason = "the world has no `Debug`")]
 pub struct Site {
     world: World,
+    party: Party,
+}
+
+/// The people on a site and what they do: everything a person scene holds but its multibody world. Stepped round the
+/// world's own step ([`Party::before`], [`Party::after`]), so other systems can share the world (`crate::shared`).
+#[expect(missing_debug_implementations, reason = "the person world has no `Debug`")]
+pub struct Party {
     people: PersonWorld,
     walkers: Vec<(Walker, PersonId)>,
     decks: Vec<Deck>,
@@ -127,13 +134,12 @@ fn level(_: f64, _: f64) -> f64 {
     0.0
 }
 
-impl Site {
-    /// An empty site: a world of default settings and no crowd.
+impl Party {
+    /// No one, and no crowd.
     #[must_use]
     pub fn new() -> Self {
         let crowd = Crowd::new(Vec::new(), &[], LodPolicy::DESIGN);
         Self {
-            world: World::new(kn_physics::Settings::default()),
             people: PersonWorld::new(crowd),
             walkers: Vec::new(),
             decks: Vec::new(),
@@ -168,17 +174,6 @@ impl Site {
     #[must_use]
     pub fn observer(&self) -> DVec3 {
         self.observer.at(crate::time_of(self.steps, crate::DT_COUPLED))
-    }
-
-    /// The world, to build in.
-    pub fn world_mut(&mut self) -> &mut World {
-        &mut self.world
-    }
-
-    /// The world.
-    #[must_use]
-    pub fn world(&self) -> &World {
-        &self.world
     }
 
     /// Adds a worker.
@@ -289,49 +284,50 @@ impl Site {
         self.steps
     }
 
-    /// One 240 Hz step, its parts' times added to `split`, ms.
-    pub fn step(&mut self, split: &mut SiteSplit) {
+    /// Before the world's 240 Hz step: every controller sets its person's, deck's or cab's drives.
+    pub fn before(&mut self, world: &mut World) {
         let t = crate::time_of(self.steps, crate::DT_COUPLED);
-        let t0 = Instant::now();
         for d in &self.decks {
-            d.drive(&mut self.world, t);
+            d.drive(world, t);
         }
         for (c, _) in &mut self.cabs {
-            c.control(&mut self.world, t, self.steps);
+            c.control(world, t, self.steps);
         }
         for (w, _) in &mut self.walkers {
-            w.control(&mut self.world);
+            w.control(world);
         }
         for (r, _) in &mut self.riders {
-            r.control(&mut self.world);
+            r.control(world);
         }
         for (d, _) in &mut self.drivers {
-            d.control(&mut self.world);
+            d.control(world);
         }
         for (c, _) in &mut self.climbers {
-            c.control(&mut self.world);
+            c.control(world);
         }
         if let Some((i, impulse)) = self.push.take()
             && let Some((w, _)) = self.walkers.get(i)
             && let Some(pelvis) = w.person.body(kn_person::body::Segment::Pelvis)
-            && let Some(at) = self.world.pose(pelvis).map(|p| p.position)
+            && let Some(at) = world.pose(pelvis).map(|p| p.position)
         {
-            let dt = self.world.settings().step.value();
-            self.world.apply_force(pelvis, impulse / dt, at);
+            let dt = world.settings().step.value();
+            world.apply_force(pelvis, impulse / dt, at);
         }
-        self.near.control(&mut self.world, &level);
-        let t1 = Instant::now();
-        self.world.step();
-        let t2 = Instant::now();
+        self.near.control(world, &level);
+    }
+
+    /// After the world's step: the tasks move on and the person world counts the step (the crowd at 30 Hz, physiology
+    /// at 1 Hz). The crowd's share of its time, ms.
+    pub fn after(&mut self, world: &mut World) -> f64 {
         // A replacement the world refuses leaves the worker where they lie.
         for (w, _) in &mut self.walkers {
-            let _ = w.advance(&mut self.world);
+            let _ = w.advance(world);
         }
         for (r, _) in &mut self.riders {
-            let _ = r.advance(&mut self.world);
+            let _ = r.advance(world);
         }
         for (c, id) in &mut self.cabs {
-            let a = c.seat_acceleration(&self.world);
+            let a = c.seat_acceleration(world);
             let seat = kn_person::physio::vibration::SeatAcceleration {
                 fore_aft: kn_units::MetersPerSecondSquared::new(a.x),
                 lateral: kn_units::MetersPerSecondSquared::new(a.z),
@@ -343,30 +339,18 @@ impl Site {
         if self.steps.is_multiple_of(SECOND) {
             self.expose();
         }
-        let t3 = Instant::now();
+        let crowd = Instant::now();
         // The bodies report to the crowd before its tick, which comes on every eighth step.
         if (self.people.step_index() + 1).is_multiple_of(8) {
-            self.near.report(&self.world, &level, self.people.crowd_mut());
+            self.near.report(world, &level, self.people.crowd_mut());
         }
         self.changes.clear();
         let observer = self.observer.at(crate::time_of(self.steps, crate::DT_COUPLED));
         self.people.step(observer, &level, &mut self.changes);
         self.changed += self.changes.len();
         // A body the world refuses leaves that person without one until their next change.
-        let _ = self.near.apply(&mut self.world, &self.changes, &level, crowd_group);
-        let t4 = Instant::now();
-        split.control += ms(t1 - t0) + ms(t3 - t2);
-        split.physics += ms(t2 - t1);
-        split.crowd += ms(t4 - t3);
-    }
-
-    /// One 60 fps frame: [`STEPS_PER_FRAME`] steps.
-    pub fn frame(&mut self) -> SiteSplit {
-        let mut split = SiteSplit::default();
-        for _ in 0..STEPS_PER_FRAME {
-            self.step(&mut split);
-        }
-        split
+        let _ = self.near.apply(world, &self.changes, &level, crowd_group);
+        ms(crowd.elapsed())
     }
 
     /// What each worker did over the last second, for their physiology.
@@ -426,7 +410,7 @@ impl Site {
 
     /// Each lane kind's workers walking, standing and down, as a line of text.
     #[must_use]
-    pub fn status(&self) -> String {
+    pub fn status_in(&self, world: &World) -> String {
         let mut out = String::new();
         let riding = self.riders().filter(|r| !r.is_down()).count();
         if !self.riders.is_empty() {
@@ -435,8 +419,8 @@ impl Site {
         if !self.cabs.is_empty() {
             let (mut belt, mut slide, mut arms) = (0.0_f64, 0.0_f64, 0);
             for c in self.cabs() {
-                belt = belt.max(-c.belt_forces(&self.world).iter().sum::<f64>());
-                slide = slide.max(c.slide(&self.world).abs());
+                belt = belt.max(-c.belt_forces(world).iter().sum::<f64>());
+                slide = slide.max(c.slide(world).abs());
                 arms += c.arms.iter().flatten().count();
             }
             out.push_str(&format!("cabs: belts to {belt:.0} N, slid to {:.0} mm, {arms} hands on rims; ", 1e3 * slide));
@@ -470,12 +454,9 @@ impl Site {
         out
     }
 
-    /// The scene's hash: every body's state and everything the world carries, the person world's (physiology and
-    /// crowd), and the workers' laps and falls.
-    #[must_use]
-    pub fn hash(&self) -> u64 {
-        let mut h = Hasher::default();
-        h.world(&self.world);
+    /// Adds the person world's state (physiology and crowd), the workers' laps and falls and the crowd's seam to a
+    /// hash.
+    pub fn mix(&self, h: &mut Hasher) {
         h.u64(self.people.hash());
         for w in self.walkers() {
             h.u64(u64::from(w.laps));
@@ -489,6 +470,82 @@ impl Site {
         h.f64(seam.position);
         h.f64(seam.velocity);
         h.f64(seam.phase);
+    }
+}
+
+impl Default for Party {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl core::ops::Deref for Site {
+    type Target = Party;
+
+    fn deref(&self) -> &Party {
+        &self.party
+    }
+}
+
+impl core::ops::DerefMut for Site {
+    fn deref_mut(&mut self) -> &mut Party {
+        &mut self.party
+    }
+}
+
+impl Site {
+    /// An empty site: a world of default settings and no crowd.
+    #[must_use]
+    pub fn new() -> Self {
+        Self { world: World::new(kn_physics::Settings::default()), party: Party::new() }
+    }
+
+    /// The world, to build in.
+    pub fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+
+    /// The world.
+    #[must_use]
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// One 240 Hz step, its parts' times added to `split`, ms.
+    pub fn step(&mut self, split: &mut SiteSplit) {
+        let start = Instant::now();
+        self.party.before(&mut self.world);
+        split.control += ms(start.elapsed());
+        let solving = Instant::now();
+        self.world.step();
+        split.physics += ms(solving.elapsed());
+        let after = Instant::now();
+        let crowd = self.party.after(&mut self.world);
+        split.control += ms(after.elapsed()) - crowd;
+        split.crowd += crowd;
+    }
+
+    /// One 60 fps frame: [`STEPS_PER_FRAME`] steps.
+    pub fn frame(&mut self) -> SiteSplit {
+        let mut split = SiteSplit::default();
+        for _ in 0..STEPS_PER_FRAME {
+            self.step(&mut split);
+        }
+        split
+    }
+
+    /// Each lane kind's workers walking, standing and down, as a line of text.
+    #[must_use]
+    pub fn status(&self) -> String {
+        self.party.status_in(&self.world)
+    }
+
+    /// The scene's hash: every body's state and everything the world carries, and the people's ([`Party::mix`]).
+    #[must_use]
+    pub fn hash(&self) -> u64 {
+        let mut h = Hasher::default();
+        h.world(&self.world);
+        self.party.mix(&mut h);
         h.finish()
     }
 

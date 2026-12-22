@@ -156,3 +156,33 @@ fn a_promotion_waits_for_its_build_and_fills_only_ninety_per_cent() {
     let _ = m.evaluate(12, [0; 3], &[(id, at(20_000)), (other, at(21_000))]);
     assert_eq!(m.tier(other), Some(SimLod::Lumped));
 }
+
+/// A manager restored from what another kept, with the same entities registered, answers every later evaluation as that
+/// one does: the dwell it was part way through runs on. One with other entities is refused.
+#[test]
+fn a_restored_manager_goes_on_as_the_one_it_was_kept_from() {
+    let fresh = || {
+        let mut m = Manager::new(WorkUnits(100_000));
+        m.add(SimEntityId(1), costs(1000), SimLod::Full);
+        m.add(SimEntityId(2), costs(1000), SimLod::Lumped);
+        m
+    };
+    let inputs = [(SimEntityId(1), at(40_000)), (SimEntityId(2), at(50_000))];
+    let mut kept_from = fresh();
+    for tick in (0..400).step_by(4) {
+        let _ = kept_from.evaluate(tick, [0; 3], &inputs);
+    }
+    let mut restored = fresh();
+    assert!(restored.restore(&kept_from.kept()));
+    let mut changes = 0;
+    for tick in (400..2_000).step_by(4) {
+        let went = kept_from.evaluate(tick, [0; 3], &inputs);
+        assert_eq!(went, restored.evaluate(tick, [0; 3], &inputs), "tick {tick}");
+        changes += went.taken.len();
+    }
+    assert!(changes > 0, "nothing changed after the save, so it shows nothing");
+    assert_eq!(kept_from.kept(), restored.kept());
+    let mut other = Manager::new(WorkUnits(100_000));
+    other.add(SimEntityId(3), costs(1000), SimLod::Full);
+    assert!(!other.restore(&kept_from.kept()));
+}

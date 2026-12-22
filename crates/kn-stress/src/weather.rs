@@ -5,13 +5,13 @@
 
 pub mod bench;
 mod benches;
-mod budget;
+pub(crate) mod budget;
 pub mod scenario;
-mod storm;
+pub(crate) mod storm;
 mod town;
 
 pub use benches::WeatherBench;
 pub use budget::{WeatherBudget, WeatherKind};
 pub use scenario::Scenario;
 pub use storm::{Gauge, Grounded, Storm, StormSplit, round_trip};
-pub use town::{Tally, Town};
+pub use town::{Lines, Tally, Town};

@@ -629,7 +629,8 @@ Several designs call their internal stages "Phase N" as well; read those as stag
 
 ## 5. Open items that need measurement when the code exists
 
-1. The G1 split (§3.1): measure each row on the M4 in the shared frame; move the reserve where it is needed.
+1. The G1 split (§3.1): measure each row on the M4 in the shared frame (`just forge run g1`, `decisions.md` §531);
+   move the reserve where it is needed.
 2. Island-parallel constraint solving (`person.md` P1, `decisions.md` §18): the person and LOD budgets assume it,
    **with the thread plan of `docs/research/prevalidate-frame-budget.md` §1.3** (`rendering.md` §3.5).
 3. `kn-couple-lod`'s schedule cost and order: the domain couples' ordering has to be proved deterministic and fast.

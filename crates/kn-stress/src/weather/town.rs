@@ -49,9 +49,16 @@ pub struct Tally {
     pub failed: u64,
 }
 
-/// A town's grid under lightning.
+/// A town's grid under lightning, on a stage of its own.
 pub struct Town {
     stage: Stage,
+    lines: Lines,
+}
+
+/// A town's lines on some stage: its grid there, the lightning's taps on its spans, and what lightning has done.
+/// Stepped round the stage's own step ([`Lines::before`], [`Lines::after`]), so other systems can share the stage
+/// (`crate::shared`).
+pub struct Lines {
     grid: Grid,
     taps: Taps,
     steps: u64,
@@ -59,13 +66,84 @@ pub struct Town {
 }
 
 impl Town {
-    /// Scene D at scale `k` from `seed`, its feeders laid west to east in rows over a square `across` m wide centred
-    /// on (`east`, `north`), with the lightning targets of its spans and of [`CRANES`] `k` cranes, their tops given
-    /// above the ground.
+    /// [`Lines::add`] on a stage of its own.
     #[must_use]
     pub fn new(k: u32, seed: u64, centre: (Meters, Meters), across: Meters) -> (Self, Vec<Target>) {
         let mut stage = Stage::new(coupled_world());
-        let grid = Grid::add(&mut stage, k, seed).quiet();
+        let (lines, targets) = Lines::add(&mut stage, (k, seed), centre, across);
+        (Self { stage, lines }, targets)
+    }
+
+    /// The weather's `strikes`: each one on a span put on the grid, and counted.
+    pub fn strike(&mut self, strikes: &[LightningStrikeEvent]) {
+        self.lines.strike(&mut self.stage, strikes);
+    }
+
+    /// One step of the grid: its breakers' reclosing, the networks' solve, and the arcs whose current is cut going
+    /// out. The time it took, ms.
+    pub fn step(&mut self) -> f64 {
+        let started = Instant::now();
+        self.lines.before(&mut self.stage);
+        let _ = self.stage.step();
+        self.lines.after(&mut self.stage);
+        started.elapsed().as_secs_f64() * 1e3
+    }
+
+    /// The town's save: its stage's world and networks (as the stress scenes save theirs, `crate::save`) and its
+    /// lines' ([`Lines::save`]).
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let mut stage = Vec::new();
+        crate::save::save_stage(&self.stage, &mut stage)?;
+        kn_save::to_bytes(&(stage, self.lines.save()?)).map_err(|e| format!("saving the town: {e}"))
+    }
+
+    /// Reads [`Town::save`]'s bytes back into a town built the same way.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not a town's save, or a save of another town.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (stage, lines): (Vec<Vec<u8>>, Vec<u8>) =
+            kn_save::from_bytes(bytes).map_err(|e| format!("reading the town: {e}"))?;
+        let mut reader = stage.iter();
+        crate::save::load_stage(&mut self.stage, &mut reader)?;
+        self.lines.load(&lines)
+    }
+
+    /// Its state, for the scene's hash: its stage's world, its grid's network and what lightning did.
+    pub fn mix(&self, h: &mut crate::Hasher) {
+        h.world(&self.stage.world);
+        for c in &self.stage.ac {
+            h.network(&c.net);
+        }
+        self.lines.mix(h);
+    }
+}
+
+impl core::ops::Deref for Town {
+    type Target = Lines;
+
+    fn deref(&self) -> &Lines {
+        &self.lines
+    }
+}
+
+impl Lines {
+    /// Scene D at scale `k` from `seed` put on `stage`, its feeders laid west to east in rows over a square `across` m wide centred
+    /// on (`east`, `north`), with the lightning targets of its spans and of [`CRANES`] `k` cranes, their tops given
+    /// above the ground.
+    #[must_use]
+    pub fn add(
+        stage: &mut Stage,
+        (k, seed): (u32, u64),
+        centre: (Meters, Meters),
+        across: Meters,
+    ) -> (Self, Vec<Target>) {
+        let grid = Grid::add(stage, k, seed).quiet();
         let feeders = grid.faults().len();
         let rows = crate::weather::scenario::whole(kn_math::det::sqrt(real(feeders)).ceil()).max(1);
         let rows = usize::try_from(rows).unwrap_or(1);
@@ -94,12 +172,12 @@ impl Town {
             let id = CRANE_IDS.saturating_add(c);
             targets.push(Target { id, kind: TargetKind::Machine, east, north, top: Meters::new(BOOM) });
         }
-        (Self { stage, grid, taps: Taps::new(taps), steps: 0, tally: Tally::default() }, targets)
+        (Self { grid, taps: Taps::new(taps), steps: 0, tally: Tally::default() }, targets)
     }
 
-    /// The weather's `strikes`: each one on a span put on the grid, and counted.
-    pub fn strike(&mut self, strikes: &[LightningStrikeEvent]) {
-        let Some(c) = self.stage.ac.get_mut(self.grid.net) else { return };
+    /// The weather's `strikes`: each one on a span put on the grid on `stage`, and counted.
+    pub fn strike(&mut self, stage: &mut Stage, strikes: &[LightningStrikeEvent]) {
+        let Some(c) = stage.ac.get_mut(self.grid.net) else { return };
         for event in strikes {
             self.tally.strikes += 1;
             match event.target {
@@ -116,44 +194,39 @@ impl Town {
         }
     }
 
-    /// One step of the grid: its breakers' reclosing, the networks' solve, and the arcs whose current is cut going
-    /// out. The time it took, ms.
-    pub fn step(&mut self) -> f64 {
-        let started = Instant::now();
-        let t = crate::time_of(self.steps, self.stage.dt);
-        let _ = self.grid.control(&mut self.stage, t, self.steps);
+    /// Before `stage`'s step: the breakers' reclosing.
+    pub fn before(&mut self, stage: &mut Stage) {
+        let t = crate::time_of(self.steps, stage.dt);
+        let _ = self.grid.control(stage, t, self.steps);
         self.steps += 1;
-        let _ = self.stage.step();
-        if let Some(c) = self.stage.ac.get_mut(self.grid.net) {
-            self.taps.quench(&mut c.net);
-        }
-        started.elapsed().as_secs_f64() * 1e3
     }
 
-    /// The town's save: its stage's world and networks (as the stress scenes save theirs, `crate::save`), its lines'
-    /// arresters and arcs, its steps and its tally, and its grid's controls: a breaker waiting to be closed again
-    /// is closed when it would have been.
+    /// After `stage`'s step: the arcs whose current is cut going out.
+    pub fn after(&mut self, stage: &mut Stage) {
+        if let Some(c) = stage.ac.get_mut(self.grid.net) {
+            self.taps.quench(&mut c.net);
+        }
+    }
+
+    /// The lines' save: their arresters and arcs, the steps, the tally, and the grid's controls: a breaker waiting
+    /// to be closed again is closed when it would have been. The grid's network is its stage's to save.
     ///
     /// # Errors
     ///
     /// A part that cannot be written.
     pub fn save(&self) -> Result<Vec<u8>, String> {
-        let mut stage = Vec::new();
-        crate::save::save_stage(&self.stage, &mut stage)?;
-        kn_save::to_bytes(&(stage, self.taps.save(), self.steps, self.tally, self.grid.controls()))
-            .map_err(|e| format!("saving the town: {e}"))
+        kn_save::to_bytes(&(self.taps.save(), self.steps, self.tally, self.grid.controls()))
+            .map_err(|e| format!("saving the lines: {e}"))
     }
 
-    /// Reads [`Town::save`]'s bytes back into a town built the same way.
+    /// Reads [`Lines::save`]'s bytes back into lines built the same way.
     ///
     /// # Errors
     ///
-    /// Bytes that are not a town's save, or a save of another town.
+    /// Bytes that are not such lines' save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (stage, taps, steps, tally, controls): (Vec<Vec<u8>>, kn_couple_weather::TapsSaved, u64, Tally, Controls) =
-            kn_save::from_bytes(bytes).map_err(|e| format!("reading the town: {e}"))?;
-        let mut reader = stage.iter();
-        crate::save::load_stage(&mut self.stage, &mut reader)?;
+        let (taps, steps, tally, controls): (kn_couple_weather::TapsSaved, u64, Tally, Controls) =
+            kn_save::from_bytes(bytes).map_err(|e| format!("reading the lines: {e}"))?;
         if !self.taps.load(&taps) {
             return Err("the town's save names a line this town does not have".to_owned());
         }
@@ -183,12 +256,8 @@ impl Town {
         (self.taps.taps().len(), self.grid.faults().len())
     }
 
-    /// Its state, for the scene's hash: its stage's world, its grid's network and what lightning did.
+    /// What lightning did, for a scene's hash.
     pub fn mix(&self, h: &mut crate::Hasher) {
-        h.world(&self.stage.world);
-        for c in &self.stage.ac {
-            h.network(&c.net);
-        }
         let (trips, arcs, standing) = self.state();
         for n in [trips, arcs, standing] {
             h.u64(u64::try_from(n).unwrap_or(u64::MAX));

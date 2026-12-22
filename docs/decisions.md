@@ -20509,3 +20509,30 @@ against 2.8 and its worst, on a strike, is 12.8 ms against 8.5; ×8 averages 38.
 and waking take 0.02 ms.
 
 **Left.** A wake finds every part of the network again, not only its own, the worst frame's cost (speed phase).
+
+## 531. G1, every system in one world, each row measured (plan 1.41, `consistency.md` §3.1) (2026-12-22)
+
+**Context.** Every design's scenes load one system and may spend the whole frame. The frame the game must hold has all of them
+at once, split into rows, and nothing ran it: the designs' "everything" scenes keep each side in a world of its own.
+
+**Decision.** `kn-stress` `shared` is that frame, at §3.1's counts, in one multibody world with one set of networks: ten
+vehicles at full detail (five of C1's pickups, two ploughing tractors, two loaders, C2's excavator), the player and six
+workers among a town's crowd, D's grid of 5,000 buses and a harness a vehicle, the island's weather on the ground, the lines
+and the vehicles, ten working vehicles wearing, a crane and an excavator fatiguing, a fire, and the level-of-detail manager
+over them and a thousand statistical vehicles. `just forge run g1` holds each row and the whole to their budgets.
+
+- **The crews are the domains' own.** A terrain site, a person site and a town each owned its world and its step. Each is now
+  its world and the crew round it (`terrain::Works`, `person::Party`, `weather::Lines`), stepped `before` the world and
+  `after` it; their own scenes step them so too, and G1 steps all of them round one.
+- **All ten are stepped in full**, whatever the manager answers, since that is the frame §3.1 budgets. What it would hold them
+  at is reported beside it: seen from the player among the walkers, one full and nine reduced.
+- **A tractor's tyres are traction's**, its engine, gearbox and shafts the machines'; an excavator's tracks are traction's and its
+  bucket and soil the terrain's. Networks' ports to the world count as networks.
+- **Four rows are not built yet** (surface water, computers, the flow view, the career; 0.75 ms) and say so. The scene is L1's
+  start: its thousand town vehicles at the reduced and lumped levels join when those levels run on a vehicle.
+
+**Effect.** It runs with no fault, no failed solve, every tick of soil where it should be, the same on one thread and ten, and
+goes on bit for bit from a save. On a 4-core cloud machine, for shape and not for the gate, 109 ms a frame: physics 34.6,
+terrain 25.6, air 20.9, tyres and tracks 17.3, networks 3.6, machines 3.2, weather 1.5, people 1.2, levels 1.0, damage 0.1.
+**Left, for the speed phase:** the first four are the frame. The air is 13 evaluations of 64 panels a vehicle a step, for its
+damping, as in AW4. **Left:** the gate's own numbers from the M4, and the reserve moved by them.

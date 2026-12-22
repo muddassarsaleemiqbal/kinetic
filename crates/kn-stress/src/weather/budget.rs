@@ -122,7 +122,7 @@ fn roads(k: u32, width: f64, middle: (Meters, Meters)) -> Grounded {
 
 /// The town's width at scale `k`: 16 km at ×1, so its 1.5 km feeders keep a gap between them, as far apart at every
 /// scale.
-pub(super) fn town_width(k: u32) -> f64 {
+pub(crate) fn town_width(k: u32) -> f64 {
     16_000.0 * kn_math::det::sqrt(f64::from(k))
 }
 

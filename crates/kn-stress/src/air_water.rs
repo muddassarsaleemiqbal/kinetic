@@ -63,6 +63,7 @@ pub use screwstand::{Dynamometer, Running, ScrewStand};
 pub use shell::{compartments, compartments_at, shell, shell_cut};
 pub use ship::{Ships, aw2};
 pub use tank::{Resistance, Rocked, Tow, Wakes};
+pub(crate) use truck::skin;
 pub use truck::{Truck, Underfoot};
 pub use tunnel::{Balance, Model, Rigged, Tunnel};
 pub use vessel::Ship;

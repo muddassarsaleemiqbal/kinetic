@@ -126,6 +126,13 @@ impl Kind {
     }
 }
 
+/// At `time` from the start under gravity `g`, the weight still held off a machine's tyres, N, and the share of its
+/// depth its plough is at.
+pub(crate) fn eased(time: f64, g: f64) -> (f64, f64) {
+    let ramp = |t: f64| 0.5 - 0.5 * libm::cos(PI * t.clamp(0.0, 1.0));
+    (Machine::weight(g) * (1.0 - ramp(time / SET_DOWN)), ramp(time / LOWER))
+}
+
 /// Machines on flat loam.
 pub struct Field {
     world: World,
@@ -212,10 +219,7 @@ impl Field {
     /// world's step) and the whole step with the world's and the terrain's, s.
     pub fn step_timed(&mut self) -> (f64, f64) {
         let start = Instant::now();
-        let ramp = |t: f64| 0.5 - 0.5 * libm::cos(PI * t.clamp(0.0, 1.0));
-        let g = -self.world.settings().gravity.y;
-        let held = Machine::weight(g) * (1.0 - ramp(self.time / SET_DOWN));
-        let lowered = ramp(self.time / LOWER);
+        let (held, lowered) = eased(self.time, -self.world.settings().gravity.y);
         for m in &mut self.machines {
             m.before(&mut self.world, self.terrain.world(), (held, lowered), DT);
         }

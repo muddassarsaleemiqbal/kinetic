@@ -24,7 +24,7 @@ const MASS: f64 = 20_000.0;
 const BUCKET: f64 = 800.0;
 const SPROCKET: f64 = 300.0;
 /// The carrier's box: 4.5 m long, 1.2 m tall, 2.9 m wide.
-const HULL: DVec3 = DVec3::new(4.5, 1.2, 2.9);
+pub(crate) const HULL: DVec3 = DVec3::new(4.5, 1.2, 2.9);
 /// Each track: nine road-wheel stations over 3.65 m on the ground, 1.2 m either side of the middle, 0.6 m shoes with
 /// triple grousers 26 mm tall at 0.19 m pitch: about 45 kPa under the 20 t, as a 20 t excavator on 600 mm shoes
 /// carries 40-50 kPa (Wong, *Theory of Ground Vehicles*, 4th ed., 2008, ch. 5). Its sprocket of 0.35 m pitch radius
@@ -85,7 +85,7 @@ pub struct Stand {
 
 /// What a carrier shows the scene: its tracks' time, ns, summed, and where it stood after its last step.
 #[derive(Debug, Default)]
-struct Gauge {
+pub(crate) struct Gauge {
     clock: AtomicU64,
     stand: Mutex<Stand>,
 }
@@ -94,6 +94,11 @@ impl Gauge {
     fn add(&self, start: Instant) {
         let ns = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
         self.clock.fetch_add(ns, Ordering::Relaxed);
+    }
+
+    /// Its tracks' time so far, ns.
+    pub(crate) fn nanos(&self) -> u64 {
+        self.clock.load(Ordering::Relaxed)
     }
 
     fn stand(&self) -> Stand {
@@ -207,19 +212,25 @@ impl Carrier for Tracked {
 }
 
 /// One excavator on the trench along `line` of `map`, numbered `id`, its carrier set down ahead of the first
-/// segment's face; and its gauge.
-fn excavator(world: &mut World, map: &MacroMap, id: u32, line: f64) -> Option<(Box<dyn Machine>, Arc<Gauge>)> {
+/// segment's face; its gauge, and its hull.
+pub(crate) fn excavator(
+    world: &mut World,
+    map: &MacroMap,
+    (id, line): (u32, f64),
+) -> Option<(Box<dyn Machine>, Arc<Gauge>, BodyId)> {
     let gauge = Arc::new(Gauge::default());
     let shared = Arc::clone(&gauge);
-    let build = move |world: &mut World| -> Option<Box<dyn Carrier>> {
+    let mut stands_on = None;
+    let build = |world: &mut World| -> Option<Box<dyn Carrier>> {
         let pose = set_down(map, (STAND, line), &SPEC.feet(HULL.y))?;
         let m = MASS - BUCKET - 2.0 * SPROCKET;
         let hull = body(world, (m, HULL), box_inertia(m, HULL), pose, id)?;
+        stands_on = Some(hull);
         let tracks = Undercarriage::new(world, (hull, pose, HULL.y), (SPEC, weight(world)), id)?;
         Some(Box::new(Tracked { hull, tracks, gauge: shared, lip: DVec3::ZERO, bucket: None, drive: None }))
     };
     let dig = carried(world, (id, line, BUCKET), build)?;
-    Some((Box::new(dig), gauge))
+    Some((Box::new(dig), gauge, stands_on?))
 }
 
 /// C2's excavators at scale `k` on T1's ground, each behind its starting pit, as a terrain site, with the gauges they
@@ -241,7 +252,7 @@ impl Scene {
         pit(&mut terrain, &lines);
         let (mut machines, mut gauges) = (Vec::new(), Vec::new());
         for (id, line) in (1u32..).zip(&lines) {
-            let (m, g) = excavator(&mut world, &map, id, *line)?;
+            let (m, g, _) = excavator(&mut world, &map, (id, *line))?;
             machines.push(m);
             gauges.push(g);
         }

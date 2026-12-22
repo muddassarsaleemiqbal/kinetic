@@ -81,7 +81,7 @@ fn body(rig: &mut Rig<'_>, o: DVec3) -> Option<Vec<kn_physics::JointId>> {
 }
 
 /// The rig's harness, its motors linked to `wheels`.
-fn harness(
+pub(crate) fn harness(
     rng: &mut Rng,
     wheels: &[kn_physics::JointId],
     settings: Settings,

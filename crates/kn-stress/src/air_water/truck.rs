@@ -124,7 +124,7 @@ fn dynamic(
 }
 
 /// A box of `size` as panels, `counts` cells along x, y and z on each face: `[7, 2, 2]` gives 64.
-fn skin(size: DVec3, counts: [u32; 3]) -> AeroShape {
+pub(crate) fn skin(size: DVec3, counts: [u32; 3]) -> AeroShape {
     let h = size / 2.0;
     let [nx, ny, nz] = counts;
     let faces = [

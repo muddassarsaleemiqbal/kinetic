@@ -33,8 +33,14 @@ pub(super) const KERB: i64 = PER_METER / 10;
 
 /// The ground for `fields` fields side by side along z, each 200 m square, laid in bands along x.
 pub(super) fn ground(fields: u32) -> MacroMap {
+    let mut map = MacroMap::flat(0, Strata::new(&[]));
+    bands(&mut map, 100 * i64::from(fields));
+    map
+}
+
+/// Lays the bands on `map` over its first `rows` rows of macro nodes along z and a field's length along x.
+pub(crate) fn bands(map: &mut MacroMap, rows: i64) {
     let asphalt = Strata::new(&[]);
-    let mut map = MacroMap::flat(0, asphalt.clone());
     let paved = map.add_strata(asphalt);
     let gravel = map.add_strata(Strata::new(&[(SoilKind::Gravel, GRAVEL), (SoilKind::Loam, 5 * PER_METER)]));
     let clay = map.add_strata(Strata::new(&[(SoilKind::Clay, 5 * PER_METER)]));
@@ -44,7 +50,6 @@ pub(super) fn ground(fields: u32) -> MacroMap {
     let feather = FEATHER.map(|(x, depth)| (x, snowy(depth)));
     // Macro nodes are 2 m apart, 128 to a tile; a field is 100 nodes square.
     let node = |x: f64| x / 2.0;
-    let rows = 100 * i64::from(fields);
     for tz in 0..=rows / 128 {
         let mut tile = MacroTile::filled(MacroCell::default());
         for j in 0i64..128 {
@@ -67,7 +72,6 @@ pub(super) fn ground(fields: u32) -> MacroMap {
         }
         map.set_tile(0, tz, tile);
     }
-    map
 }
 
 /// Raises the crossings on every lane's straights in `fields` fields: the bank of each cell under a table set

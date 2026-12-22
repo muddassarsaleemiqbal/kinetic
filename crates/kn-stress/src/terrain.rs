@@ -19,4 +19,4 @@ pub(crate) mod tillage;
 pub(crate) mod trench;
 
 pub use budget::{TerrainBudget, TerrainKind};
-pub use site::{Machine, Site, SiteSplit};
+pub use site::{Machine, Site, SiteSplit, Works};

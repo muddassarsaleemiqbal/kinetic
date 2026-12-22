@@ -20,7 +20,7 @@ mod prep;
 mod queue;
 mod score;
 
-pub use manager::{Evaluation, Inputs, Manager};
+pub use manager::{Evaluation, Inputs, Kept, Manager};
 pub use prep::{Job, PrepKind, PrepPool};
 pub use queue::{Change, DEMOTION_WU, Urgency, take};
 pub use score::{Seen, distance, isqrt, priority, weights};
