@@ -65,13 +65,14 @@ fn laid_over(bar: f64, steps: u32, (terrain, edits): (&mut Terrain, Vec<Commit>)
 
 /// [`rolled_out`] over `terrain`, flat at height 0.
 pub(super) fn rolled_over(bar: f64, steps: u32, terrain: &mut Terrain) -> (f64, f64, GroundTyre, f64, u64) {
-    drawn(bar, (SPEED, None), steps, terrain)
+    drawn(bar, (SPEED, None, false), steps, terrain)
 }
 
-/// [`rolled_over`], drawn at `speed`, its wheel turned by an engine at `turning` rad/s forward from when its load is on.
-fn drawn(
+/// [`rolled_over`], drawn at `speed`, its wheel turned by an engine at `turning` rad/s forward from when its load is on, and read
+/// from afar (`super::far`) where `far`.
+pub(super) fn drawn(
     bar: f64,
-    (speed, turning): (f64, Option<f64>),
+    (speed, turning, far): (f64, Option<f64>, bool),
     steps: u32,
     terrain: &mut Terrain,
 ) -> (f64, f64, GroundTyre, f64, u64) {
@@ -111,7 +112,9 @@ fn drawn(
         if let Some(rate) = turning.filter(|_| k == 240) {
             assert!(w.set_external_row(engine, ExternalKind::Bounded { cap: 1e5, slope: 0.0, rate: -rate }));
         }
-        assert!(tyre.prepare(&mut w, terrain.world()));
+        let stands =
+            if far { tyre.prepare_far(&mut w, terrain.world()) } else { tyre.prepare(&mut w, terrain.world()) };
+        assert!(stands);
         w.step();
         tyre.finish(&w);
         let commits = tyre.commits(&w, terrain.world());
@@ -315,13 +318,13 @@ fn a_tyre_goes_through_a_torn_peat_mat() {
 fn a_spinning_tyre_digs_itself_in() {
     let loam = || Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
     let radius = 0.4;
-    let (stands, ..) = drawn(3.5, (0.0, None), 480, &mut loam());
-    let (soon, ..) = drawn(3.5, (0.0, Some(2.0 / radius)), 240 + 60, &mut loam());
-    let (deep, _, tyre, ..) = drawn(3.5, (0.0, Some(2.0 / radius)), 1_680, &mut loam());
+    let (stands, ..) = drawn(3.5, (0.0, None, false), 480, &mut loam());
+    let (soon, ..) = drawn(3.5, (0.0, Some(2.0 / radius), false), 240 + 60, &mut loam());
+    let (deep, _, tyre, ..) = drawn(3.5, (0.0, Some(2.0 / radius), false), 1_680, &mut loam());
     let size = *tyre.tyre().size();
     let hand = 3.78 * rigid(tyre.tyre().load().value(), size.tread.value(), size.free.value());
-    let (rolls, ..) = drawn(3.5, (1.0, None), 720, &mut loam());
-    let (pulls, ..) = drawn(3.5, (1.0, Some(1.25 / radius)), 720, &mut loam());
+    let (rolls, ..) = drawn(3.5, (1.0, None, false), 720, &mut loam());
+    let (pulls, ..) = drawn(3.5, (1.0, Some(1.25 / radius), false), 720, &mut loam());
     println!("stands {stands:.4} m deep, spinning {soon:.4} and then {deep:.4}; rolls {rolls:.4}, pulling {pulls:.4}");
     assert!((deep / hand - 1.0).abs() < 0.07, "{deep} m for {hand}");
     assert!(soon - stands < 0.115 * 2.0 * 0.25 && soon > 1.1 * stands, "{soon}");

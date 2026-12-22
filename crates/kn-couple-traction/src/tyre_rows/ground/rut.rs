@@ -39,6 +39,9 @@ impl GroundTyre {
     /// deeper as it rolled.
     #[must_use]
     pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
+        if self.far.is_some() {
+            return Vec::new();
+        }
         let mut edits = match &self.found {
             Some(found) if self.tyre.state.touching => super::snow::pack(ground, &found.query),
             _ => Vec::new(),

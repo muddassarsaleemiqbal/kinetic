@@ -25,6 +25,8 @@ pub(crate) use vehicle::BODY as OUTLINE;
 pub use vehicle::Pickup;
 
 #[cfg(test)]
+mod bogs;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod trip;

@@ -26526,3 +26526,18 @@ Every craft of the air-and-water scenes stayed in its own domain. `Lane::Deck` o
 - The pilot keeps over the spot by its own place and way, finds the bank that holds it against the tail rotor's push, and sinks at a rate against the deck, not the horizon. Down, it lowers the collective.
 - The light helicopter stands on two skids of its own 1.5 m apart, where its fuselage's box used to meet a ground raised to it.
 - It touches at 0.2 m/s and does not slide in 20 s: the tilt is far inside the skids' friction on steel. **Left:** no lashing, and no wind over the deck, whose burble a real pilot fights.
+
+## 845. A tyre far from the player sinks, slips and bogs as a near one does (`lod-systems.md` §1) (2026-12-22)
+
+`lod-systems.md` §1 asks for one lumped Bekker sample a wheel on the macro soil far away, so that a far truck in a muddy field still sinks
+and slips; every tyre on soil read its sixteen points and pressed fine patches wherever it was, or rode a hard road.
+
+**Decided:** the same tyre with the same rows is set from one sample under its middle and commits nothing. It stands where the laws the near one
+follows step by step end up: as deep as its load sinks it (`SoftTyre::sink`), further where a layered or weak soil does not hold there
+(`carried`, its capacity with the depth it stands at as the surcharge), and as deep again as its slip digs it (`crate::dig`), coming up out of what it dug as it rolls its patch's
+length on. The soil follows its load over a tenth of a second: at once, a stiff carcass on a soft soil rang; over a second, as the digging's load is read,
+a pickup rolled 6 m further into wet clay before it bogged. Compaction, the rut's walls and the cover's drag are the near tyre's own functions;
+kerbs and walls are for near tyres. On loam, sand and clay it sinks and drags within 0.2 % of the near one, spun on the spot it digs within 6 %, and a whole pickup drives
+as far over loam (1 %) and stops in the same clay, 2.6 m in for 1.7. **Not taken:** a tyre model of its own for the far tier, which would be a second truth to keep in step;
+the statistical tier's trucks, which bog by `StatWorld` (§767).
+

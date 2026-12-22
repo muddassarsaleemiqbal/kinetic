@@ -67,7 +67,7 @@ pub struct GroundTyre {
     pub(super) id: u32,
     pub(super) sub: u32,
     /// The compaction resistance's row.
-    resist: ExternalRowId,
+    pub(super) resist: ExternalRowId,
     /// Which way along its heading it rolls: `1` or `-1`.
     way: f64,
     pub(super) found: Option<Found>,
@@ -82,10 +82,14 @@ pub struct GroundTyre {
     /// The row of the walls of the rut it stands in (`super::walls`), once it has sunk into one.
     #[serde(default)]
     pub(super) walls: Option<ExternalRowId>,
+    /// Where its ground was last read from afar (`super::far`), which presses nothing into it, its load there over the last tenth
+    /// of a second, N.
+    #[serde(default)]
+    pub(super) far: Option<f64>,
 }
 
 /// A road that is nowhere: the tyre's rows idle on it.
-struct Clear;
+pub(super) struct Clear;
 
 impl Road for Clear {
     fn under(&self, _: DVec3) -> Option<RoadPoint> {
@@ -113,7 +117,7 @@ impl GroundTyre {
         let side = RowSide::Body { body: wheel, force: DVec3::X, point: pose.position, moment: DVec3::ZERO };
         let resist = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
         let (way, upright) = (1.0, [None; 2]);
-        Ok(Self { tyre, id, sub: 0, resist, way, found: None, stood: None, bore: 0.0, upright, walls: None })
+        Ok(Self { tyre, id, sub: 0, resist, way, found: None, stood: None, bore: 0.0, upright, walls: None, far: None })
     }
 
     /// The tyre.
@@ -161,7 +165,7 @@ impl GroundTyre {
 
     /// The drag of what lies on the ground: the snow at `at`, its lanes laid along `right` ([`super::snow::drag`]), and
     /// water `depth` deep at `speed` ([`kn_tyre::wet::drag`]).
-    fn cover(&self, ground: &Ground, (at, right): (DVec3, DVec3), (depth, speed): (Meters, f64)) -> f64 {
+    pub(super) fn cover(&self, ground: &Ground, (at, right): (DVec3, DVec3), (depth, speed): (Meters, f64)) -> f64 {
         let width = self.tyre.size.tread;
         let tread = self.tyre.life().map_or(&NEW_TREAD, Life::tread);
         let onset = hydroplaning_speed(Pascals::new(self.tyre.pressure), depth, drainage(tread));
@@ -172,6 +176,7 @@ impl GroundTyre {
     /// Sets the rows for the coming step from what lies under the patch on `ground`. False where the wheel is gone or
     /// the world refused a row.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
+        self.far = None;
         let wheel = self.tyre.wheel;
         let (Some(pose), Some((v, w))) = (world.pose(wheel), world.velocity(wheel)) else { return false };
         let centre = pose.position;
@@ -320,7 +325,13 @@ impl GroundTyre {
 
     /// Sets the wheel's row `k` against something upright, made where it first meets one: pushed along `way` at `low` from its
     /// centre with a stiffness and by a load, or not at all.
-    fn leans(&mut self, world: &mut World, k: usize, (way, low): (DVec3, DVec3), push: Option<(f64, f64)>) -> bool {
+    pub(super) fn leans(
+        &mut self,
+        world: &mut World,
+        k: usize,
+        (way, low): (DVec3, DVec3),
+        push: Option<(f64, f64)>,
+    ) -> bool {
         let Some(slot) = self.upright.get_mut(k) else { return false };
         if push.is_none() && slot.is_none() {
             return true;
@@ -345,7 +356,7 @@ impl GroundTyre {
     /// The share of the reference road's grip rock and paving hold under the weather's film, the wheel's middle going at
     /// `rolling`, m/s: its water by the tread's wet grip and hydroplaning (its own tread's, as worn as it is, where it has one),
     /// its ice and snow by `kn_tyre::road` (`terrain.md` §5.1, the tyre owns μ; `docs/decisions.md` §348 and §372).
-    fn on_rock(&self, found: &PatchSample, rolling: f64) -> f64 {
+    pub(super) fn on_rock(&self, found: &PatchSample, rolling: f64) -> f64 {
         let tread = self.tyre.life().map_or(&NEW_TREAD, Life::tread);
         let pressure = Pascals::new(self.tyre.pressure);
         grip(tread, found.water_depth, pressure, MetersPerSecond::new(rolling))
@@ -391,7 +402,7 @@ impl GroundTyre {
 
     /// The query for a patch `length` long centred under `low` along `forward`: sixteen points on a 4 × 4 grid,
     /// four lanes across the tread and four rows along it.
-    fn query(&self, low: DVec3, (forward, right): (DVec3, DVec3), length: f64) -> PatchQuery {
+    pub(super) fn query(&self, low: DVec3, (forward, right): (DVec3, DVec3), length: f64) -> PatchQuery {
         let width = self.tyre.size.tread.value();
         // The lanes across stand where the rut the tread presses will reach: the terrain presses a cell whose centre
         // lies under the tread (`kn_terrain::plane_rut_edits`), so a lane at most half a cell inside the tread's edge
@@ -434,11 +445,18 @@ fn trodden(points: &[GroundPoint]) -> f64 {
 
 /// The field's own slope along the level direction `toward` at `at`: the ground as it lay before any tool or wheel cut
 /// or pressed it, read a cell either side, so it spans two cells.
-fn field(ground: &Ground, at: DVec3, toward: DVec3) -> f64 {
+pub(super) fn field(ground: &Ground, at: DVec3, toward: DVec3) -> f64 {
     let height = |p: DVec3| {
         let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
         i32::try_from(ground.original_units(cell)).map_or(0.0, f64::from) * UNIT.value()
     };
     let step = toward * CELL.value();
     (height(at + step) - height(at - step)) / (2.0 * CELL.value())
+}
+
+/// The height of the ground's top under `at`, m: its cell's, carried from the cell's middle along the field's own slope.
+pub(super) fn height(ground: &Ground, at: DVec3, forward: DVec3, right: DVec3) -> f64 {
+    let cell = CellPos::under(Meters::new(at.x), Meters::new(at.z));
+    let off = at - cell_middle(cell);
+    ground.surface(cell) + field(ground, at, forward) * off.dot(forward) + field(ground, at, right) * off.dot(right)
 }

@@ -152,6 +152,10 @@ pub struct Rolling {
     pub knuckles: [(JointId, ExternalRowId); 2],
     /// Where the whole machine's mass centre stands in its body as built, m.
     pub balance: DVec3,
+    /// Whether it is far from the player, its tyres reading the ground once a wheel and pressing nothing into it
+    /// (`GroundTyre::prepare_far`; `docs/design/lod-systems.md` §1).
+    #[serde(default)]
+    pub far: bool,
 }
 
 impl Rolling {
@@ -211,7 +215,7 @@ impl Rolling {
             wheels.push(Wheel { body: rim, hub, place, radius: r });
         }
         let knuckles = [*knuckles.first()?, *knuckles.get(1)?];
-        Some(Self { body, arms, tyres, wheels, knuckles, balance: moment / make.mass })
+        Some(Self { body, arms, tyres, wheels, knuckles, balance: moment / make.mass, far: false })
     }
 
     /// The hubs, rear left, rear right, front left, front right.
@@ -254,7 +258,7 @@ impl Rolling {
     /// Phase 1: the tyres' rows set from the ground.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) {
         for tyre in &mut self.tyres {
-            let _ = tyre.prepare(world, ground);
+            let _ = if self.far { tyre.prepare_far(world, ground) } else { tyre.prepare(world, ground) };
         }
     }
 

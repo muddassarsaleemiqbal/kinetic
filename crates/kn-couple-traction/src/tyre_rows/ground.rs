@@ -23,6 +23,8 @@
 //! - **A rut's walls**: the one it is pushed towards holds it by the wedge of bank it would have to shove up (`walls`).
 //! - **Snow**: the weather's cover ahead adds the work of packing it to that row (`snow`), and lies packed behind.
 //!
+//! - **Far away** it looks at the soil once and presses nothing into it (`far`).
+//!
 //! After the step, where the soil yielded under it, the tyre commits its rut: its patch is pressed to the tyre's
 //! deflected bottom, the depth past its carcass's own deflection under the load the soil carried, and each cell
 //! remembers the virgin pressure at the depth reached ([`kn_terrain::remembered`]). So the sinkage lives in the ground:
@@ -32,6 +34,7 @@
 mod climb;
 #[cfg(test)]
 mod damped;
+mod far;
 #[cfg(test)]
 mod kerb;
 mod lanes;
