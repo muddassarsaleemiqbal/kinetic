@@ -2,6 +2,7 @@
 //! (`traction` group, rank 12), as `kn-tyre` is the tyre's and `kn-track` the crawler's.
 //!
 //! - [`section`]: a wheel's or a rail's cross-section, drawn as `kn-align` lines and arcs and sampled finely.
+//! - [`profile`]: the S1002 wheel and the 60E1 rail, and where a gauge puts the rails.
 //! - [`table`]: the rigid contact geometry of a wheelset on its rails against its lateral shift, computed once per
 //!   pair of profiles: where each wheel touches, at what angle, on what rolling radius, and whether a second point
 //!   touches at the flange; and the equivalent conicity from it.
@@ -20,6 +21,7 @@ pub mod creep;
 pub mod derail;
 pub mod flat;
 pub mod hertz;
+pub mod profile;
 pub mod section;
 pub mod table;
 pub mod worn;

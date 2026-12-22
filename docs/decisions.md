@@ -25723,3 +25723,21 @@ m/s could do the same.
 which no compliance is in. A row's dependence on the others was already measured so.
 
 **Tests.** A sprung wheel beside such a row moves by its speed to 1e-12 m/s; before, it strayed by 0.2 m/s.
+
+## 774. The S1002 wheel and the 60E1 rail (`kn_rail::profile`, RL-01, issue #117) (2026-12-22)
+
+**Context.** RL-01's second half asks for the conicity of a new S1002 on a 60E1. Their standards are sold, so neither profile was
+here, and every train ran on a cone with a flange.
+
+**Sources, all free to read.** The rail: the GENSYS vehicle program's manual, "Creation of a rail profile from a drawing"
+(gensys.se), which gives its three radii and where they meet. The wheel: appendix B of a thesis at the Technical University of
+Denmark (orbit.dtu.dk, file 126118469), which defines it piece by piece; its appendix A has the same rail. The conicity to meet:
+0.180 at 3 mm, Table 1 of *MATEC Web of Conferences* 254, 01014 (2019).
+
+**Decision.** The rail and the flange are drawn with those radii. The tread is defined there by two polynomials; the crate has
+instead eight arcs of its own, fitted to within 6 µm of them, because a section here is a drawing of lines and arcs. One joint
+printed in the thesis is wrong by a digit (39.376 mm for 39.764): the arc and the line it names meet only at the second, where
+every other joint is smooth to a micrometre.
+
+**Effect.** 0.1787 leaning 1:40 at 1,435 mm, 0.7 % under the published figure and inside the design's 0.10 to 0.18. Leaning 1:20 it is
+0.009, and at 1,437 mm 0.148. **Left.** The labs' trains still run on the cone; the worn S1002; AAR's 1B, which waits for a source.
