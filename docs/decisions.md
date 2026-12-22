@@ -26038,3 +26038,14 @@ A deck was a share of the sky and nothing more. Half cloud meant half the beam, 
 - **Water aloft** (`kn_atmo::CloudDeck`, `under_decks`): the low and the middle deck's path over their depth, 0.17 g/m³ in a low deck 1.2 km thick, liquid by `(T + 40) / 40` down to −40 °C, in 20 µm drops. W5's helicopters fly in it.
 - **Left:** a deck is one depth from its base to its top, with no towers; drops do not grow toward the top; nothing draws the clouds where they are yet (the look plan's clouds are to use `overhead`).
 
+## 804. Cold air and fog gather in valleys (`weather-synoptic.md` §4 item 3) (2026-12-22)
+
+Fog formed by a cell's own damp and calm, so a valley and the ridge over it had it or not together.
+
+- **A valley** is ground lower than the land on both sides of it, 2 or 4 km off, by the lower of the two (`Relief::under`, `Lie::sunk`): not a slope, nor a plain at a mountain's foot. Found once for the map.
+- **Its air** (`pool.rs`): Whiteman's sounded valleys (1982) have potential temperature rising 0.026 K/m up through the night's inversion, so a floor 100 m down is 2.3 K colder than its height would have
+  it. It fills from six in the evening to eleven and is broken up by eleven in the morning, as he saw. Cloud, or 6 m/s of wind over the land about, leaves none; its own wind is down to a fifth (estimates).
+- **Its fog** is the vapour the cooled air can no longer hold, up to radiation fog's 0.2 g/m³; the rest is dew.
+- Everything that reads the grid has it: roads freeze and take hoarfrost in the valley first, engines breathe it, drivers see less.
+- **Left:** the fog has no top in the grid (`visibility` is the ground's); the hours are fixed, not the sun's own.
+

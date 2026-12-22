@@ -71,3 +71,52 @@ fn sea_fog_hangs_in_air_cooled_over_the_water() {
     );
     assert!(fog(14.7, 5.0, 0.0) == 0.0);
 }
+
+/// A vale 120 m deep and 3 km across runs north through a plateau 300 m up. Its floor lies under both sides of it, the
+/// plateau and the slope to the sea under neither.
+#[test]
+fn a_vale_lies_under_both_its_sides() {
+    let size = 64_usize;
+    let ground = |index: usize| {
+        let east = 500.0 * f64::from(u32::try_from(index % size).unwrap());
+        let height =
+            if (15_000.0..18_000.0).contains(&east) { 180.0 } else { 300.0 - (east - 25_000.0).max(0.0) * 0.05 };
+        Ground { height: Meters::new(height), coast: Meters::new(40_000.0) }
+    };
+    let grounds: Vec<Ground> = (0..size * size).map(ground).collect();
+    let relief = super::relief::Relief::new(size, Meters::new(500.0), &grounds);
+    let sunk = |column: usize| relief.at(column, 32).sunk.value();
+    assert!((90.0..=120.0).contains(&sunk(32)), "{}", sunk(32));
+    assert!(sunk(8) == 0.0 && sunk(58) == 0.0, "{} {}", sunk(8), sunk(58));
+}
+
+/// Over a season's nights the vale is colder than the land about for its height, stiller, and foggy more often; at noon it is the same.
+#[test]
+fn fog_gathers_in_a_vale() {
+    let mut driver = SynopticDriver::new(Settings::default());
+    let ground = Ground { height: Meters::new(180.0), coast: Meters::new(40_000.0) };
+    let vale = Lie { sunk: Meters::new(120.0), ..Lie::default() };
+    let at = (Meters::new(16_000.0), Meters::new(16_000.0));
+    let (mut fogs, mut coldest) = ([0; 2], 0.0_f64);
+    for day in 0..120_u32 {
+        for hour in [5.0, 13.0] {
+            let time = Seconds::new((f64::from(day) * 24.0 + hour) * 3_600.0);
+            driver.advance_to(time);
+            let [open, low] = [Lie::default(), vale].map(|lie| sample(&driver, time, at, ground, &lie));
+            if hour > 12.0 {
+                assert_eq!(open, low);
+                continue;
+            }
+            assert!(
+                low.temperature.value() <= open.temperature.value()
+                    && low.wind.speed().value() <= open.wind.speed().value()
+            );
+            coldest = coldest.max(open.temperature.value() - low.temperature.value());
+            for (count, s) in fogs.iter_mut().zip([open, low]) {
+                *count += i32::from(s.visibility.value() < 1_000.0);
+            }
+        }
+    }
+    assert!((1.5..2.8).contains(&coldest), "{coldest} K");
+    assert!(fogs[1] > fogs[0] + 5, "{fogs:?}");
+}

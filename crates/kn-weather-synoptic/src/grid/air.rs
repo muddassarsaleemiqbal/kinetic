@@ -14,6 +14,7 @@ use crate::breeze::{blown, onshore};
 use crate::climate::LAPSE;
 use crate::driver::{FrontWeights, SynopticDriver, fronts};
 use crate::phase::{Level, PrecipKind, classify};
+use crate::pool::pool;
 use crate::visibility::{CLEAN_AIR, fog, haze, rain, range, snow};
 use crate::wind::{Wind, geostrophic, gradient_wind, surface};
 
@@ -139,8 +140,6 @@ pub fn sample(
     let cover = cloud[0].max(0.8 * cloud[1]).max(0.3 * cloud[2]);
     let dew = dew_point(vapour(mean, humid)).value().min(mean.value());
     let temperature = mean + climate.daily(hour, cover, season, inland) + lie.foehn;
-    let dew_point = Kelvin::new(dew.min(temperature.value())).unwrap_or(temperature);
-    let humidity = (saturation(dew_point).value() / saturation(temperature).value().max(1e-9)).clamp(0.0, 1.0);
     let (pressure, slope) = driver.pressure(time, east, north);
     let latitude = Radians::new(50.0_f64.to_radians());
     let density = KilogramsPerCubicMeter::new(pressure.value() / (DRY_GAS * temperature.value().max(150.0)));
@@ -151,6 +150,11 @@ pub fn sample(
     let open = surface(aloft.turned(Radians::new(0.0), scale), 1.0 - inland, latitude);
     let shore = onshore(&climate, &settings.calendar, time, cover);
     let wind = blown(open.turned(Radians::new(0.0), lie.flow), shore, lie.inward, ground.coast);
+    let pool = pool(lie.sunk, hour, cover, wind.speed().value());
+    let damp = Kelvin::new(dew.min(temperature.value())).unwrap_or(temperature);
+    let (temperature, wind) = (temperature + pool.colder, wind.turned(Radians::new(0.0), pool.wind));
+    let dew_point = Kelvin::new(dew.min(temperature.value())).unwrap_or(temperature);
+    let humidity = (saturation(dew_point).value() / saturation(temperature).value().max(1e-9)).clamp(0.0, 1.0);
     let storms = 1.5 * showers;
     let total = WARM_RAIN * weights.warm_rain + COLD_RAIN * weights.cold_rain + CENTRE_RAIN * weights.centre + storms;
     let convective = COLD_RAIN * weights.cold_rain * (0.3 + 0.7 * summer) + storms;
@@ -159,7 +163,8 @@ pub fn sample(
     let kind = precipitation(rate, convective, energy, temperature, NOSE * weights.nose, humidity);
     let speed = wind.speed().value();
     let drifted = sea_fog((temperature, dew_point), climate.sea(&settings.calendar, time), speed, ground.coast);
-    let visibility = seen(rate, kind, humidity, fog_water(humidity, speed).max(drifted));
+    let gathers = crate::pool::fog((temperature, damp), &pool);
+    let visibility = seen(rate, kind, humidity, fog_water(humidity, speed).max(drifted).max(gathers));
     let gust = (wind.speed().value() / 25.0 + 0.5 * weights.cold_rain).clamp(0.0, 1.0);
     Sample {
         pressure,

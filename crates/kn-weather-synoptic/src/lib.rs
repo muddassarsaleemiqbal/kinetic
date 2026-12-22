@@ -7,6 +7,7 @@
 //! - [`phase`]: what falls, from Bourgouin's areas and the wet-bulb temperature.
 //! - [`orographic`]: rain forced up slopes and the föhn beyond (Smith & Barstad 2004), and the wind down the lee.
 //! - [`breeze`]: the sea breeze by day and the land breeze by night (Simpson 1994).
+//! - [`pool`]: the cold air and the fog that gather in valleys on clear still nights.
 //! - [`climate`]: the career's short year and the coast's seasons.
 //! - [`driver`]: the seeded lows, highs and fronts, stepped in exact 600 s sub-steps.
 //! - [`grid`]: the weather at a place and over the map.
@@ -20,6 +21,7 @@ pub mod grid;
 pub mod moisture;
 pub mod orographic;
 pub mod phase;
+pub mod pool;
 pub mod visibility;
 pub mod wind;
 
