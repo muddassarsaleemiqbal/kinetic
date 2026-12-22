@@ -3,6 +3,7 @@
 //! - [`DrivelineLink`]: a driveline's rows, ratio couplings and shaft drives put to a world's hinges (plan 1.17).
 //! - [`EngineBlock`]: an engine's block on its mounts, shaken and rocked by its pistons (plan 1.18).
 //! - [`intake`]: the air an engine breathes, sampled from `kn-atmo` at its intake's mouth, with the ram it meets.
+//! - [`carburettor`]: the ice that petrol's chill grows round a throttle from the air's moisture, and how it chokes it.
 //! - [`grid`]: a pack and a synchronous machine on a network by the Norton handoff, the machine's sensitivity to its own
 //!   EMF from the network's factorisation.
 //! - [`flow`]: each machine's power balance for the flow view, from the terms its own model computes.
@@ -15,6 +16,7 @@
 //! No Bevy.
 
 mod block;
+pub mod carburettor;
 mod clutch;
 mod drivetrain_link;
 pub mod flow;
@@ -24,6 +26,7 @@ pub mod intake;
 pub mod lube;
 
 pub use block::EngineBlock;
+pub use carburettor::Carburettor;
 pub use clutch::{ClutchState, DryClutch, DryClutchSpec};
 pub use drivetrain_link::DrivelineLink;
 pub use flow::{EngineMeter, Loss, MachineMeter, PackMeter, PowerBalance};

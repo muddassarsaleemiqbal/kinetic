@@ -23,6 +23,7 @@
 //!   ([`State::bump`]): mast bumping, on a teetering hub.
 //! - **Broken blades:** a blade may end short of the tip ([`State::cut`]). What is left lifts out to its end, flaps
 //!   with the inertia left to it, and no longer balances the blades across the hub ([`broken`]).
+//! - **Ice:** what grows on the blades, spoils their sections and is thrown off ([`State::accrete`]).
 //! - **Sub-intervals:** a step is cut into `⌈Ω h / 0.25⌉` pieces, each read at its midpoint: the azimuth, each flap
 //!   carried half a piece at its rate, and the inflow carried half a piece under the last piece's forcing. The blades'
 //!   loads there force the whole piece.
@@ -32,15 +33,19 @@ mod tests;
 
 mod broken;
 mod element;
+mod ice;
 mod rough;
 mod step;
 
+use kn_aero_surface::Ice;
 use kn_math::DVec3;
 use kn_math::det;
 use kn_units::{KilogramMetersSquared, KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMetersPerRadian};
 use kn_units::{Radians, RadiansPerSecond};
 
 use crate::{Blade, Inflow};
+
+pub use ice::{Shed, bond};
 
 /// How the blades are held on the shaft.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -150,6 +155,8 @@ pub struct State {
     /// The hardest moment the blades' stops put on the hub over the last step, N·m.
     #[serde(default)]
     bump: f64,
+    /// The ice on each blade's lifting stations; empty while the blades are clean.
+    ice: Vec<[Ice; ice::STATIONS]>,
 }
 
 impl State {
@@ -170,6 +177,7 @@ impl State {
             clock: 0.0,
             left: Vec::new(),
             bump: 0.0,
+            ice: Vec::new(),
         }
     }
 

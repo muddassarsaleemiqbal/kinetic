@@ -103,6 +103,7 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
         Lane::EngineOut => "cruise at 150 m (Enter stops the engine)",
         Lane::PushOver => "cruise at 150 m (Enter pushes the nose over until the blades hit the mast)",
         Lane::Post => "hover short of a post (Enter flies its blades into it)",
+        Lane::Icing => "cruise in a cloud at -15 C (Enter switches the blades' heaters)",
     };
     let title = format!("Bench 2, 1.1 t two-bladed helicopter: {title}");
     let Some(i) = rig.instruments() else { return (title, Vec::new()) };
@@ -119,32 +120,30 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
     let (blows, gone) = i.damage;
     let ring = 100.0 * r.ring;
     let warning = if r.ring > 0.1 { "  VORTEX RING STATE" } else { "" };
-    (
-        title,
-        vec![
-            plain(format!("pilot: {pilot}")),
-            plain(format!("height {:.1} m, climb {:.1} m/s, ahead {:.1} m/s", r.height, r.climb, r.speed)),
-            judged(
-                format!(
-                    "rotor {:.0} %, engine {:.0} %, power {:.0} kW",
-                    100.0 * r.rotor,
-                    100.0 * r.engine,
-                    r.power / 1e3
-                ),
-                r.rotor > 0.9,
-            ),
-            plain(format!("thrust {:.1} kN, inflow {:.1} m/s", i.thrust / 1e3, i.inflow)),
-            plain(format!(
-                "collective {collective:.1}, cyclic {cosine:.1} / {sine:.1}, blade flap {:.1} degrees",
-                i.flap.to_degrees()
-            )),
-            judged(format!("in its own wake {ring:.0} %{warning}"), r.ring <= 0.1),
-            judged(
-                format!("blades struck {blows} times, mast {}", if gone { "BROKEN" } else { "whole" }),
-                blows == 0 && !gone,
-            ),
-        ],
-    )
+    let mut lines = vec![
+        plain(format!("pilot: {pilot}")),
+        plain(format!("height {:.1} m, climb {:.1} m/s, ahead {:.1} m/s", r.height, r.climb, r.speed)),
+        judged(
+            format!("rotor {:.0} %, engine {:.0} %, power {:.0} kW", 100.0 * r.rotor, 100.0 * r.engine, r.power / 1e3),
+            r.rotor > 0.9,
+        ),
+        plain(format!("thrust {:.1} kN, inflow {:.1} m/s", i.thrust / 1e3, i.inflow)),
+        plain(format!(
+            "collective {collective:.1}, cyclic {cosine:.1} / {sine:.1}, blade flap {:.1} degrees",
+            i.flap.to_degrees()
+        )),
+        judged(format!("in its own wake {ring:.0} %{warning}"), r.ring <= 0.1),
+    ];
+    if blows > 0 || gone {
+        let mast = if gone { "BROKEN" } else { "whole" };
+        lines.push(judged(format!("blades struck {blows} times, mast {mast}"), false));
+    }
+    if let Some((on, thrown, pull, heated)) = i.ice {
+        let heaters = if heated { "on" } else { "off" };
+        lines.push(plain(format!("ice on the blades {on:.1} kg, thrown off {thrown:.1} kg, heaters {heaters}")));
+        lines.push(judged(format!("sideways pull on the hub {pull:.0} N"), pull < 250.0));
+    }
+    (title, lines)
 }
 
 /// Bench 3's tilt test.

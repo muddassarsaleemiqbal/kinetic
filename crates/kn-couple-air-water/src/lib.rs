@@ -6,6 +6,7 @@
 //! - [`split`]: that split, a 6 × 6 symmetric eigendecomposition by Jacobi rotations.
 //! - [`rotor`]: a rotor on a body, stepped at its carrier's motion and loading its spinning leaf, and a freewheel
 //!   from an engine's shaft (plan 1.22).
+//! - [`icing`]: the air's supercooled water grown as ice on wings and blades, its weight, and what the blades throw off.
 //! - [`hull`]: a hull's shell in the water, its hydrostatic pressure applied each step and the water it carries set
 //!   as added inertia (plan 1.23).
 //! - [`wading`]: an engine's intake on a wading machine, the water it breathes drawn into its cylinders and a locked
@@ -15,6 +16,7 @@
 pub mod body;
 pub mod cooling;
 pub mod hull;
+pub mod icing;
 pub mod rotor;
 pub mod split;
 pub mod wading;
@@ -23,6 +25,7 @@ pub mod wash;
 pub use body::{AeroBody, Jet, Medium, Mounted};
 pub use cooling::CoolingPath;
 pub use hull::{HullBody, Swell};
+pub use icing::{Thrown, icing};
 pub use rotor::{Piece, RotorMount, Strike, freewheel};
 pub use split::Split;
 pub use wading::{EngineIntake, Lock};

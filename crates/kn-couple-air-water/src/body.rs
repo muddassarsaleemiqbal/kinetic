@@ -114,7 +114,8 @@ impl AeroBody {
         self.last
     }
 
-    /// Works out the air's wrench and its damping and puts both on the body for the coming step. Returns `false`,
+    /// Works out the air's wrench and its damping and puts both on the body for the coming step, with the weight of the
+    /// ice on its wings. Returns `false`,
     /// doing nothing, for a body the world does not move.
     pub fn load(&mut self, world: &mut World, medium: &Medium) -> bool {
         self.load_in(world, medium, &[])
@@ -185,6 +186,7 @@ impl AeroBody {
             (applied.force, applied.moment)
         };
         apply(world, self.body, pose.position, pose.rotation * force, pose.rotation * moment);
+        self.weigh(world);
         self.last = applied;
         true
     }

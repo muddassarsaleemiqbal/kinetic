@@ -109,3 +109,28 @@ fn its_wash_drives_what_is_loose_away_and_presses_on_its_own_fuselage() {
     println!("download {download:.4}");
     assert!((0.01..0.02).contains(&download), "{download}");
 }
+
+/// Ice on the blades (`air-water-aero.md` §2.6): in cruise through a cloud at −15 °C the iced sections' drag takes at least
+/// a tenth more power within 50 s, a blade then throws ice before the other and the hub is pulled sideways by the
+/// uneven rest (`m r Ω²`: 0.05 kg left 2 m out on one blade pulls 310 N at 55.5 rad/s), and with the heaters on the
+/// blades come clean and the power is what it was.
+#[test]
+fn ice_costs_power_and_shakes_until_the_heaters_clear_it() {
+    let mut craft = LightHelicopter::new(150.0, SPEED).unwrap();
+    craft.enter_cloud();
+    let clean = fly(&mut craft, 5, 1, |r| r.power);
+    let iced = fly(&mut craft, 50, 5, |r| r.power);
+    assert!(iced > 1.10 * clean, "{clean} W clean, {iced} W iced");
+    let mut shaken = 0.0;
+    for _ in 0..10 * 240 {
+        craft.step().unwrap();
+        shaken = f64::max(shaken, craft.main.last().force.truncate().length());
+    }
+    assert!(shaken > 300.0 && craft.cloud.as_ref().is_some_and(|c| c.thrown > 0.1), "{shaken} N");
+    if let Some(cloud) = &mut craft.cloud {
+        cloud.heated = true;
+    }
+    let after = fly(&mut craft, 25, 5, |r| r.power);
+    let left = craft.main.state.ice(&craft.main.rotor).value();
+    assert!(left == 0.0 && (after / clean - 1.0).abs() < 0.03, "{left} kg left, {after} W of {clean} W");
+}

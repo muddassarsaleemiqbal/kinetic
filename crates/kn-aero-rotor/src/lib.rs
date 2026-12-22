@@ -9,7 +9,7 @@
 //! - [`Propagator`]: the exact step of the blade's flap as a damped oscillator.
 //! - [`Inflow`]: Pitt and Peters's three-state dynamic inflow.
 //! - [`Rotor`] and [`State`]: a whole rotor stepped in time in the hub's axes, its blades flapping, and the wrench
-//!   the air puts on the hub.
+//!   the air puts on the hub; [`State::accrete`] ices its blades and [`Shed`] is the ice they throw off.
 //! - [`wake`]: the induced velocity through the vortex ring state, and how deep a rotor sits in it.
 
 mod blade;
@@ -24,4 +24,4 @@ pub use blade::{Blade, MEASURED_SLOPE, Twist};
 pub use flap::Propagator;
 pub use hover::{Axial, Hover};
 pub use inflow::{Inflow, MASS_HARMONIC, MASS_MEAN};
-pub use rotor::{Controls, Flap, Hub, Motion, Rotor, State, tip_factor};
+pub use rotor::{Controls, Flap, Hub, Motion, Rotor, Shed, State, bond, tip_factor};

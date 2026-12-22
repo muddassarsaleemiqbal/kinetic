@@ -10,7 +10,7 @@ use kn_stress::air_water::{
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [5, 5, 4, 3, 1, 6];
+pub(crate) const STATIONS: [u8; 6] = [5, 6, 4, 3, 1, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -58,7 +58,8 @@ impl Rig {
             (2, 1) => Self::Helipad(Box::new(Helipad::new(Lane::Descent))),
             (2, 2) => Self::Helipad(Box::new(Helipad::new(Lane::EngineOut))),
             (2, 3) => Self::Helipad(Box::new(Helipad::new(Lane::PushOver))),
-            (2, _) => Self::Helipad(Box::new(Helipad::new(Lane::Post))),
+            (2, 4) => Self::Helipad(Box::new(Helipad::new(Lane::Post))),
+            (2, _) => Self::Helipad(Box::new(Helipad::new(Lane::Icing))),
             (3, 0) => Self::Tilt(Box::default()),
             (3, 1) => Self::Tow(Box::default()),
             (3, 2) => Self::Plane(Box::default()),

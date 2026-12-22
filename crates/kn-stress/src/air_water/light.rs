@@ -11,6 +11,7 @@
 //! its tail rotor AERO-11's, and its rotor's profile drag Bailey's polar for NACA 0012 (NACA Report 716, 1941:
 //! `0.0087 − 0.0216 α + 0.4 α²`, kept to its even part).
 
+mod cloud;
 mod failing;
 mod pilot;
 #[cfg(test)]
@@ -29,6 +30,7 @@ use kn_units::{
     NewtonMeters, NewtonMetersPerRadian, PascalSeconds, Radians,
 };
 
+pub use cloud::Cloud;
 pub use pilot::{Phase, Pilot};
 
 use super::aero::blow_through;
@@ -107,6 +109,8 @@ pub struct LightHelicopter {
     struck: Vec<Strike>,
     flown: usize,
     wash: Wash,
+    /// The icing cloud it flies in, if it does.
+    pub cloud: Option<Cloud>,
     skin: AeroShape,
     medium: Medium,
 }
@@ -241,7 +245,8 @@ impl LightHelicopter {
         };
         let skin = AeroShape::cuboid(size, Meters::new(0.3));
         let (pilot, loose, wash) = (Pilot::holding(height, speed), Vec::new(), Wash::default());
-        Some(Self { world, main, tail, engine, pilot, loose, struck: Vec::new(), flown: 0, wash, skin, medium })
+        let struck = Vec::new();
+        Some(Self { world, main, tail, engine, pilot, loose, struck, flown: 0, wash, cloud: None, skin, medium })
     }
 
     /// Stands a box of `size` weighing `mass`, kg, on the ground at `(x, z)`, loose in the wind.
@@ -253,6 +258,14 @@ impl LightHelicopter {
         let id = self.world.add_body(&desc).ok()?;
         self.loose.push(AeroBody::new(id, AeroShape::cuboid(size, Meters::new(0.0)), Vec::new()));
         Some(id)
+    }
+
+    /// Puts it in an icing cloud ([`Cloud`]), in the cloud's own colder, denser air.
+    pub fn enter_cloud(&mut self) {
+        self.cloud = Cloud::new();
+        if let Some(cloud) = &self.cloud {
+            self.medium = Medium { wind: self.medium.wind, ..cloud.medium() };
+        }
     }
 
     /// A shaft's speed relative to the fuselage, over the nominal.
@@ -307,6 +320,9 @@ impl LightHelicopter {
         self.wash.read(&self.world, rotors);
         let (wash, pad) = (&self.wash, Meters::new(PAD));
         let field = |at: DVec3| wash.at(at, pad);
+        if let Some(cloud) = &mut self.cloud {
+            cloud.step(&mut self.world, &self.medium, [&mut self.main, &mut self.tail]);
+        }
         let air = (self.medium.wind, self.medium.density, self.medium.viscosity);
         blow_through(&mut self.world, self.main.carrier, &self.skin, air, &field);
         for loose in &mut self.loose {

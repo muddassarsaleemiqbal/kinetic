@@ -314,3 +314,29 @@ fn its_slipstream_is_the_one_its_thrust_makes() {
     println!("{:.1} mm under {speed:.1} m/s", dimple * 1e3);
     assert!((dimple / (0.5 * 1.225 * speed * speed / (1_025.0 * 9.806_65)) - 1.0).abs() < 0.01);
 }
+
+/// Ice a blade throws off leaves as fast as the blade was moving there: with the carrier still and the shaft at 50 rad/s,
+/// `50 r` m/s square to the blade at `r` from the mast, in the hub's plane 1 m above the carrier's centre.
+#[test]
+fn ice_leaves_the_blade_at_the_blades_speed() {
+    let settings = Settings { gravity: DVec3::ZERO, ..Settings::default() };
+    let (w, mut mount, _) = helicopter(settings, DVec3::ZERO, 50.0);
+    let cloud = kn_aero_surface::Icing {
+        water: KilogramsPerCubicMeter::new(0.5e-3),
+        droplet: Meters::new(20e-6),
+        temperature: kn_units::Kelvin::new(258.15).unwrap(),
+        viscosity: PascalSeconds::new(1.64e-5),
+        density: KilogramsPerCubicMeter::new(1.36),
+    };
+    let mut thrown = Vec::new();
+    for _ in 0..600 {
+        let dt = kn_units::Seconds::new(1.0);
+        thrown.extend(mount.ice(&w, &air(), &cloud, MetersPerSecond::new(0.0), dt));
+    }
+    assert!(thrown.len() > 2, "{thrown:?}");
+    for piece in thrown {
+        let arm = piece.at - DVec3::Y;
+        assert!(arm.y.abs() < 1e-9 && arm.dot(piece.velocity).abs() < 1e-6 && piece.mass.value() > 0.0, "{piece:?}");
+        assert!((piece.velocity - (DVec3::Y * 50.0).cross(arm)).length() < 1e-6, "{piece:?}");
+    }
+}

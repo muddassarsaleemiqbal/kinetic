@@ -22522,3 +22522,35 @@ the axles', where Zoz and Grisso (2003) have 50 to 75 %. Each machine saved goes
 
 **Left.** T6 with all of them and its dump trucks on engines. The figures are estimates from makers' data sheets, not one
 machine's. The dozer's blade is still fixed to its hull. Their speed is the speed phase's.
+
+## 598. Ice on rotors, propellers and carburettors (2026-12-22, `air-water-aero.md` §2.6, plan 1.22 and 1.32)
+
+**Context.** The design grows ice on wings and rotors alike and in carburettors; only wings had it, by a scene's own code, and nothing ever
+melted.
+
+**Decision.**
+- **Blades ice station by station** (`kn_aero_rotor::State::accrete`), at the speed each lifting station moves at and on its own recovery
+  temperature, so a fast tip stays clear in air just below freezing. Each station's section is spoiled by a wing's law.
+- **They throw it off** where the turning's shear on the bond passes its strength: Soltis and others' line for impact ice on steel blades,
+  −14.358 T − 62.652 kPa, brought evenly to zero from −5 °C to 0 °C since ice does stay on blades nearer to freezing than the line's
+  own zero at −4.4 °C. The ice's hold on its neighbours along the blade is left out.
+- **No two blades hold alike.** Each blade's bond lacks its own fixed share of up to a fifth, so one sheds first and the uneven rest pulls
+  the hub round with the shaft, `Σ m r Ω²`. That is the shake pilots report.
+- **Melting:** over a surface warmer than freezing the ice melts by the heat the air brings to a cylinder's stagnation line. Wings kept
+  theirs for ever before.
+- **One coupling for all** (`kn_couple_air_water::icing`): the conditions read off an air sample, grown on a body's wings and a rotor's blades,
+  their weight put on the body, and the pieces thrown given to the caller with their place and velocity.
+- **A carburettor** (`kn_couple_machines::Carburettor`) chills its throttle by the fuel's heat of evaporation and the gap's speed, freezes
+  the air's moisture on it at Reynolds's analogy's rate, and lets the pedal's opening up by what the ice has closed. It changes no engine code.
+  The fuel is taken to evaporate wholly at the throttle and the condensing vapour's heat is left out; the two errors oppose
+  each other, and the limits fall where flight tests found them (EGAST GA5): 20 °C in cruise, above 25 °C at descent power.
+
+**To see.** Air-water lab, bench 2, station 4: the light helicopter cruises in a cloud at −15 °C. In a minute its rotor takes a tenth to a quarter
+more power, one blade throws its ice first and the hub shakes with 300 to 500 N, and Enter switches the blades' heaters on.
+
+**Left.** The bond's scatter, the ice's neighbours and the ice's inertia about the hinge. An engine whose governor works the throttle does
+not feel its carburettor's ice. No game vehicle has a carburettor yet. Pitot tubes do not ice.
+
+**Checked.** By hand: where a blade at −5 °C stops icing (2.41 m out at 44 rad/s), the first piece's mass at its bond's strength, 7.2 kN of
+pull from 0.5 kg/m on one blade, 14.73 kg on AERO-10's wing after ten minutes, a throttle 23.9 K colder than its air. EGAST's cruise and
+descent limits. An engine at a quarter throttle in damp 15 °C air loses over a third of its torque in four minutes, and heat gives it back.

@@ -1,10 +1,10 @@
 //! One blade's air loads in hub axes, summed over its elements.
 
-use kn_aero_surface::Section;
+use kn_aero_surface::{Ice, Section};
 use kn_math::{DVec3, det};
 use kn_units::Radians;
 
-use super::{Controls, Rotor};
+use super::{Controls, Rotor, ice};
 use crate::Inflow;
 use crate::blade::{GAUSS_2, GAUSS_8, span};
 
@@ -13,6 +13,8 @@ pub(super) struct Air<'a> {
     pub rotor: &'a Rotor,
     pub controls: &'a Controls,
     pub section: Section,
+    /// The ice on each blade; empty while they are clean.
+    pub ice: &'a [[Ice; ice::STATIONS]],
     /// The hub's air and angular velocity, and the shaft's speed.
     pub air: DVec3,
     pub rate: DVec3,
@@ -40,9 +42,9 @@ pub(super) struct Loads {
 }
 
 impl Air<'_> {
-    /// The loads on a blade at azimuth `psi` flapped `beta` from the shaft's normal plane at rate `rate`, `left` of its
-    /// length still on the hub: a broken blade ends there, its tip loss with it.
-    pub fn blade(&self, psi: f64, beta: f64, rate: f64, left: f64) -> Loads {
+    /// The loads on blade `index` at azimuth `psi` flapped `beta` from the shaft's normal plane at rate `rate`, `left` of
+    /// its length still on the hub: a broken blade ends there, its tip loss with it.
+    pub fn blade(&self, (index, left): (usize, f64), psi: f64, beta: f64, rate: f64) -> Loads {
         let blade = &self.rotor.blade;
         let (sin_psi, cos_psi) = det::sin_cos(psi);
         let radial = DVec3::new(cos_psi, sin_psi, 0.0);
@@ -59,10 +61,12 @@ impl Air<'_> {
             return loads;
         }
         let tip = det::clamp(self.rotor.tip * left, blade.root, left);
-        let lifting = span(GAUSS_8, blade.root, tip).map(|(r, w)| (r, w, true));
-        let dragging = span(&GAUSS_2, tip, left).map(|(r, w)| (r, w, false));
+        let sections = ice::sections(self.section, self.ice.get(index), blade.chord);
+        let outer = sections.last().copied().unwrap_or(self.section);
+        let lifting = span(GAUSS_8, blade.root, tip).zip(sections).map(|((r, w), s)| (r, w, s, true));
+        let dragging = span(&GAUSS_2, tip, left).map(|(r, w)| (r, w, outer, false));
         let radius = blade.radius.value();
-        for (r, weight, lifts) in lifting.chain(dragging) {
+        for (r, weight, section, lifts) in lifting.chain(dragging) {
             let at = along * (r * radius);
             let induced = self.inflow.at(r, psi - self.wind) * self.scale;
             let air = self.air
@@ -77,7 +81,7 @@ impl Air<'_> {
             }
             let speed = det::sqrt(speed2);
             let alpha = blade.pitch(Radians::new(pitch), r) - det::atan2(up, ut);
-            let coefficients = self.section.coefficients(Radians::new(alpha), speed / self.sound);
+            let coefficients = section.coefficients(Radians::new(alpha), speed / self.sound);
             let q = 0.5 * self.density * speed * blade.chord.value() * radius * weight;
             let lift = if lifts { coefficients.lift } else { 0.0 };
             let force =

@@ -1,10 +1,10 @@
 //! The helicopter bench (`air-water.md` §8.2, bench 2): [`super::light`]'s helicopter down its lanes, a hover near
 //! the ground and one clear of it, a straight descent into its own wake and the way out, an engine failure, a push-over
-//! that bumps its mast off, and a post its blades break on.
+//! that bumps its mast off, a post its blades break on, and a cruise in an icing cloud.
 //!
 //! A hand does one thing on each lane ([`Helipad::act`]): on the hovers it moves the helicopter between near the ground
-//! and clear of it, on the descent it flies ahead out of the ring, on the next it stops the engine, and on the last two it pushes over
-//! and flies on into the post.
+//! and clear of it, on the descent it flies ahead out of the ring, on the next it stops the engine, then it pushes over,
+//! flies on into the post, and in the cloud it switches the blades' heaters.
 
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Pose, World};
@@ -26,6 +26,8 @@ pub enum Lane {
     PushOver,
     /// Hovering short of a post.
     Post,
+    /// Cruising at 150 m in an icing cloud, its blades' heaters off.
+    Icing,
 }
 
 impl Lane {
@@ -37,7 +39,8 @@ impl Lane {
             Self::Descent => Self::EngineOut,
             Self::EngineOut => Self::PushOver,
             Self::PushOver => Self::Post,
-            Self::Post => Self::Hover,
+            Self::Post => Self::Icing,
+            Self::Icing => Self::Hover,
         }
     }
 }
@@ -76,6 +79,9 @@ pub struct Instruments {
     pub phase: Phase,
     /// How many blows its blades have struck, and whether its mast has broken.
     pub damage: (usize, bool),
+    /// In the icing cloud: the ice on the main rotor's blades, kg, what the rotors have thrown off, kg, the sideways
+    /// pull on the hub, N, and whether the heaters are on.
+    pub ice: Option<(f64, f64, f64, bool)>,
 }
 
 impl Helipad {
@@ -85,7 +91,7 @@ impl Helipad {
         let craft = match lane {
             Lane::Hover => LightHelicopter::new(HOVERS[0], 0.0),
             Lane::Descent => LightHelicopter::new(300.0, 0.0),
-            Lane::EngineOut | Lane::PushOver => LightHelicopter::new(150.0, SPEED),
+            Lane::EngineOut | Lane::PushOver | Lane::Icing => LightHelicopter::new(150.0, SPEED),
             Lane::Post => LightHelicopter::new(POST.1.0, 0.0),
         };
         let mut out = Self { lane, craft, acted: false };
@@ -94,6 +100,7 @@ impl Helipad {
             (Lane::Post, Some(craft)) => {
                 let _ = craft.post(POST.0);
             }
+            (Lane::Icing, Some(craft)) => craft.enter_cloud(),
             _ => {}
         }
         out
@@ -120,6 +127,11 @@ impl Helipad {
             Lane::EngineOut => craft.pilot.cut(),
             Lane::PushOver => craft.pilot.push_over(),
             Lane::Post => craft.pilot.hold(POST.1.0, POST.1.1),
+            Lane::Icing => {
+                if let Some(cloud) = &mut craft.cloud {
+                    cloud.heated = self.acted;
+                }
+            }
         }
     }
 
@@ -145,6 +157,10 @@ impl Helipad {
             swashplate: [set.collective.value(), set.sine.value(), set.cosine.value()],
             phase: craft.pilot.phase(),
             damage: (craft.struck().len(), craft.beheaded()),
+            ice: craft.cloud.as_ref().map(|cloud| {
+                let pull = craft.main.last().force;
+                (state.ice(&craft.main.rotor).value(), cloud.thrown, det::hypot(pull.x, pull.y), cloud.heated)
+            }),
         })
     }
 

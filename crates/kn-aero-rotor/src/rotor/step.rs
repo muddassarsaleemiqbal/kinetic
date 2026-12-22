@@ -72,6 +72,7 @@ impl State {
         let pieces = det::max(1.0, (spin * dt.value() / PIECE).ceil());
         let h = dt.value() / pieces;
         let flapping = flapping(rotor, motion, h);
+        let unbalance = self.unbalance(rotor, spin, self.azimuth.value(), dt.value());
         let mut total = Wrench::default();
         self.bump = 0.0;
         let mut done = 0.0;
@@ -84,7 +85,7 @@ impl State {
         self.bump /= pieces;
         self.azimuth = kn_units::Radians::new(self.azimuth.value().rem_euclid(TAU));
         let (force, moment) = self.rough(rotor, motion, total.force.z, dt.value());
-        total.force += force;
+        total.force += force + unbalance;
         total.moment += moment;
         self.clock += dt.value();
         total
@@ -121,6 +122,7 @@ impl State {
             rotor,
             controls,
             section: rotor.blade.effective(),
+            ice: &self.ice,
             air: motion.air,
             rate: motion.rate,
             spin: flapping.spin,
@@ -158,7 +160,7 @@ impl State {
                 let mut at = 0.0;
                 for b in 0..usize::try_from(count).unwrap_or(0) {
                     let psi = mid + spacing * at;
-                    add(&air.blade(psi, precone, 0.0, left(b)), psi, None);
+                    add(&air.blade((b, left(b)), psi, precone, 0.0), psi, None);
                     at += 1.0;
                 }
             }
@@ -168,7 +170,7 @@ impl State {
                     let (psi, share) = (mid + spacing * at, cube(left(b)));
                     if share > 0.0 {
                         let half = Flap { angle: flap.angle + 0.5 * h * flap.rate, rate: flap.rate };
-                        let loads = air.blade(psi, precone + half.angle, half.rate, left(b));
+                        let loads = air.blade((b, left(b)), psi, precone + half.angle, half.rate);
                         let forcing = flapping.forcing(&loads, psi, precone + half.angle, (half, share));
                         let (held, taken) = flapping.advance(*flap, forcing);
                         *flap = held;
@@ -190,7 +192,7 @@ impl State {
                         if share <= 0.0 {
                             continue;
                         }
-                        let loads = air.blade(psi, precone + flap.angle, flap.rate, left(b));
+                        let loads = air.blade((b, left(b)), psi, precone + flap.angle, flap.rate);
                         pull += way * share * flapping.forcing(&loads, psi, precone + flap.angle, (flap, share));
                         add(&loads, psi, Some(flap.angle));
                     }

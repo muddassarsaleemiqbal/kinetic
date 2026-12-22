@@ -198,6 +198,11 @@ anti-ice elements. Ice mass adds to the body payload, while horn-ice roughness d
 $\Delta C_{d0} \propto (t_{\text{ice}} / c)^{0.8}$ (up to $+250\,\%$) and $C_{l,\max}$ drops by up to $-35\,\%$ while
 stall angle drops $3^\circ\text{–}6^\circ$.
 
+Built (decisions §598): blades ice at each station's own speed and recovery temperature and throw the ice off where its
+turning's shear passes the bond's strength, one blade before another (`kn_aero_rotor::State::accrete`); ice melts over
+surfaces above freezing; `kn_couple_air_water::icing` grows it on bodies and rotors from an air sample and puts its weight
+on them; `kn_couple_machines::Carburettor` is the throttle's. Left: pitot tubes.
+
 ---
 
 ## 3. Fast inter-part occlusion without full CFD

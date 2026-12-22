@@ -116,7 +116,7 @@ impl Airfield {
             let air = ridge.wind(at);
             let ground_velocity = along * pilot.speed() + air;
             let Some(parts) = Parts::add(world, pose, ground_velocity, i + 1) else { continue };
-            let mut aircraft = Aircraft::new(parts, pilot);
+            let mut aircraft = Aircraft::new(world, parts, pilot);
             if matches!(sortie, Sortie::Lead { .. }) {
                 let wing = pose.transform_point(WING.3);
                 let from = shedding(MASS * GRAVITY, pilot.speed(), air);

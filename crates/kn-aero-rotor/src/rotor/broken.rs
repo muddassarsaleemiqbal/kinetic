@@ -59,6 +59,10 @@ impl State {
         if let Some(left) = usize::try_from(index).ok().and_then(|i| self.left.get_mut(i)) {
             *left = at;
         }
+        // The blow that breaks a blade knocks its ice off.
+        if let Some(ice) = usize::try_from(index).ok().and_then(|i| self.ice.get_mut(i)) {
+            *ice = Default::default();
+        }
         Some(before)
     }
 

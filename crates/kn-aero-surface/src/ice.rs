@@ -7,6 +7,9 @@
 //! - **Growth:** `dt/dt = β₀ LWC V / ρ_ice − r_deice` while the surface's recovery temperature `T (1 + 0.175 M²)` is
 //!   below freezing and there is liquid water (Bragg, NASA CR-165599, 1982; FAA AC 20-73A); glaze ice
 //!   (917 kg/m³) above −10 °C, rime (600 kg/m³) below.
+//! - **Melting:** over a surface whose recovery temperature is above freezing, the ice melts by the heat the air brings
+//!   to the leading edge's stagnation line, `h (T_rec − 273.15) / (ρ_ice L_f)`, with `h` a cylinder's of the edge's
+//!   diameter, `Nu_D = 1.14 Re_D^½ Pr^0.4` (Incropera & DeWitt, *Fundamentals of Heat and Mass Transfer*, ch. 7).
 //! - **What it does:** `ΔC_d0 / C_d0 = 2.5 s` and `Δc_l,max / c_l,max = −0.35 s` (so the stall comes sooner too),
 //!   with `s = min(1, (t/c ÷ 0.035)^0.8)`: §2.6's `(t/c)^0.8` growth, its +250 % and −35 % limits, and a saturation
 //!   thickness of 3.5 % of the chord chosen so ten minutes of glaze at AERO-10's conditions lands in the bands of
@@ -28,6 +31,10 @@ const RIME: f64 = 600.0;
 const RIME_BELOW: f64 = 263.15;
 /// Water freezes below this, K.
 const FREEZING: f64 = 273.15;
+/// Ice's latent heat of fusion, J/kg.
+const FUSION: f64 = 334_000.0;
+/// Air's conductivity, W/(m·K), and Prandtl number, just above freezing.
+const AIR: (f64, f64) = (0.0243, 0.71);
 /// The thickness over chord at which the ice's effect on the section stops growing.
 const SATURATION: f64 = 0.035;
 /// The largest rise in profile drag, as a fraction of the clean value (+250 %).
@@ -46,6 +53,16 @@ pub struct Icing {
     pub temperature: Kelvin,
     /// The air's dynamic viscosity.
     pub viscosity: PascalSeconds,
+    /// The air's density.
+    pub density: KilogramsPerCubicMeter,
+}
+
+impl Icing {
+    /// A surface's temperature in it at Mach `mach`, by the air's recovery: `T (1 + 0.175 M²)`.
+    #[must_use]
+    pub fn recovery(&self, mach: f64) -> Kelvin {
+        self.temperature + kn_units::DeltaKelvin::new(self.temperature.value() * 0.175 * mach * mach)
+    }
 }
 
 /// A leading edge's shape as the ice sees it.
@@ -55,6 +72,14 @@ pub struct LeadingEdge {
     pub radius: Meters,
     /// Its frontal height, the section's thickness, over which the ice's mass spreads.
     pub height: Meters,
+}
+
+impl LeadingEdge {
+    /// The leading edge of a section `thickness` thick over its `chord`.
+    #[must_use]
+    pub fn of(thickness: f64, chord: Meters) -> Self {
+        Self { radius: chord * (1.1019 * thickness * thickness), height: chord * thickness }
+    }
 }
 
 /// The ice on one strip's leading edge.
@@ -79,9 +104,11 @@ impl Ice {
         dt: Seconds,
     ) {
         let t = icing.temperature.value();
-        let recovery = t * (1.0 + 0.175 * mach * mach);
+        let recovery = icing.recovery(mach).value();
         let water = icing.water.value();
-        let rate = if water > 0.0 && recovery < FREEZING {
+        let rate = if recovery >= FREEZING {
+            -melting(icing, speed.value(), edge.radius.value()) * (recovery - FREEZING)
+        } else if water > 0.0 {
             let beta = collection(icing, speed.value(), edge.radius.value());
             let density = if t < RIME_BELOW { RIME } else { GLAZE };
             beta * water * speed.value() / density
@@ -91,7 +118,11 @@ impl Ice {
         let before = self.thickness.value();
         let after = det::max(before + (rate - deice.value()) * dt.value(), 0.0);
         let density = if t < RIME_BELOW { RIME } else { GLAZE };
-        self.mass = det::max(self.mass + (after - before) * edge.height.value() * density, 0.0);
+        self.mass = if after < before {
+            self.mass * after / before
+        } else {
+            self.mass + (after - before) * edge.height.value() * density
+        };
         self.thickness = Meters::new(after);
     }
 
@@ -119,6 +150,14 @@ fn collection(icing: &Icing, speed: f64, edge: f64) -> f64 {
     let x = det::max(k - 0.125, 0.0);
     let p = 1.40 * det::pow(x, 0.84);
     p / (1.0 + p)
+}
+
+/// How fast the ice's front melts back for each kelvin its surface is over freezing, m/(s·K).
+fn melting(icing: &Icing, speed: f64, edge: f64) -> f64 {
+    let across = det::max(2.0 * edge, 1e-6);
+    let reynolds = icing.density.value() * speed * across / icing.viscosity.value().max(1e-9);
+    let nusselt = 1.14 * det::sqrt(reynolds) * det::pow(AIR.1, 0.4);
+    nusselt * AIR.0 / across / (GLAZE * FUSION)
 }
 
 #[cfg(test)]

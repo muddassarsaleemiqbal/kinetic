@@ -80,42 +80,49 @@ impl RotorMount {
         self.ring
     }
 
-    /// Steps the rotor over the world's coming step at the carrier's motion, with `controls` and the hub `height` above
-    /// the ground or water if near it, and puts its wrench on the leaf. Returns `false`, doing nothing, if the
-    /// carrier, the leaf or the shaft is not in the world or the shaft is not a hinge in a tree.
-    pub fn load(&mut self, world: &mut World, medium: &Medium, controls: &Controls, height: Option<Meters>) -> bool {
-        let dt = world.settings().step;
-        let (Some(carrier), Some((v, w))) = (world.pose(self.carrier), world.velocity(self.carrier)) else {
-            return false;
-        };
-        let Some(JointMotion::Turning { angle, rate }) = world.joint_motion(self.shaft) else { return false };
-        if world.pose(self.leaf).is_none() {
-            return false;
-        }
+    /// The rotor's motion in `medium`, its hub in the world and its first blade's azimuth, rad; `None` if the carrier or
+    /// the shaft is not in the world or the shaft is not a hinge in a tree. The hub's angular acceleration is left 0.
+    pub(crate) fn motion(&self, world: &World, medium: &Medium, height: Option<Meters>) -> Option<(Motion, Pose, f64)> {
+        let (carrier, (v, w)) = (world.pose(self.carrier)?, world.velocity(self.carrier)?);
+        let Some(JointMotion::Turning { angle, rate }) = world.joint_motion(self.shaft) else { return None };
         let hub = carrier.compose(&self.hub);
         let back = hub.rotation.inverse();
         let moving = v + w.cross(hub.position - carrier.position);
-        let turning = back * w;
-        let acceleration = self.last_rate.map_or(DVec3::ZERO, |before| (turning - before) / dt.value());
-        self.last_rate = Some(turning);
         let motion = Motion {
             air: back * (medium.wind - moving),
-            rate: turning,
-            acceleration,
+            rate: back * w,
+            acceleration: DVec3::ZERO,
             spin: rate,
             density: medium.density,
             sound: medium.sound,
             height,
         };
-        self.state.azimuth = Radians::new((angle.value() + self.phase.value()).rem_euclid(core::f64::consts::TAU));
+        Some((motion, hub, angle.value() + self.phase.value()))
+    }
+
+    /// Steps the rotor over the world's coming step at the carrier's motion, with `controls` and the hub `height` above
+    /// the ground or water if near it, and puts its wrench and its ice's weight on the leaf. Returns `false`, doing
+    /// nothing, if the carrier, the leaf or the shaft is not in the world or the shaft is not a hinge in a tree.
+    pub fn load(&mut self, world: &mut World, medium: &Medium, controls: &Controls, height: Option<Meters>) -> bool {
+        let Some((mut motion, hub, azimuth)) = self.motion(world, medium, height) else { return false };
+        if world.pose(self.leaf).is_none() {
+            return false;
+        }
+        let dt = world.settings().step;
+        let turning = motion.rate;
+        motion.acceleration = self.last_rate.map_or(DVec3::ZERO, |before| (turning - before) / dt.value());
+        self.last_rate = Some(turning);
+        self.state.azimuth = Radians::new(azimuth.rem_euclid(core::f64::consts::TAU));
         let wrench = self.state.step(&self.rotor, &motion, controls, dt);
         let hinged = match self.rotor.hub {
             Hub::Rigid => 0.0,
             Hub::Articulated | Hub::Teetering => self.state.inertia(&self.rotor).value(),
         };
-        let middle = turning + acceleration * (0.5 * dt.value());
-        let precession = middle.cross(DVec3::Z * (hinged * rate.value()));
-        apply(world, self.leaf, hub.position, hub.rotation * wrench.force, hub.rotation * (wrench.moment + precession));
+        let middle = turning + motion.acceleration * (0.5 * dt.value());
+        let precession = middle.cross(DVec3::Z * (hinged * motion.spin.value()));
+        let weight = world.settings().gravity * self.state.ice(&self.rotor).value();
+        let force = hub.rotation * wrench.force + weight;
+        apply(world, self.leaf, hub.position, force, hub.rotation * (wrench.moment + precession));
         self.last = wrench;
         self.ring = self.state.ring(&motion);
         true

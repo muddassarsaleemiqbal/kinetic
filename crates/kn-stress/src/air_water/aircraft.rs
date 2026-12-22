@@ -3,10 +3,10 @@
 //! surface feels it and the airframe the rest of the wing's load); a constant-speed propeller whose governor turns
 //! the blades' pitch to hold the shaft's speed while the engine's torque follows the throttle; Wieselsberger's ground
 //! effect on the wing and tailplane; the ridge's wind, the propeller's slipstream over the tail and other aircraft's
-//! wakes on every strip; rime ice on the leading edges in the icing cloud; and its own wake shed behind it.
+//! wakes on every strip; ice on the wings and the propeller in the icing cloud; and its own wake shed behind it.
 
 use kn_aero_rotor::Controls;
-use kn_aero_surface::{Icing, LeadingEdge};
+use kn_aero_surface::Icing;
 use kn_atmo::wake::VortexSegment;
 use kn_couple_air_water::{AeroBody, Jet, Medium, RotorMount};
 use kn_math::{DVec3, det};
@@ -17,7 +17,6 @@ use kn_units::{
 };
 
 use super::airframe::{FUSELAGE, PROPELLER, Parts, WING};
-use super::boat::GRAVITY;
 use super::pilot::{Pilot, Reading, Sortie};
 use super::ridge::Ridge;
 use super::wake::{Shedding, Wake, induced, tips};
@@ -32,7 +31,19 @@ const GOVERNOR: (f64, (f64, f64)) = (0.01, (0.05, 0.9));
 /// (a stratus of FAR 25 Appendix C's continuous maximum).
 const CLOUD: (f64, f64, f64, f64, f64) = (700.0, 1_100.0, 5.0e-4, 20.0e-6, 265.15);
 /// How long the icing aircraft have flown in the cloud before the run, s.
-const ICED: f64 = 600.0;
+const ICED: u32 = 600;
+
+/// The icing cloud's air.
+fn cloud() -> Option<Icing> {
+    let (.., water, droplet, temperature) = CLOUD;
+    Some(Icing {
+        water: KilogramsPerCubicMeter::new(water),
+        droplet: Meters::new(droplet),
+        temperature: Kelvin::new(temperature)?,
+        viscosity: PascalSeconds::new(1.7e-5),
+        density: KilogramsPerCubicMeter::new(1.225),
+    })
+}
 
 /// Sea-level air.
 const fn air(wind: DVec3) -> Medium {
@@ -66,7 +77,7 @@ impl Aircraft {
     /// An aircraft built by `parts`, flying `pilot`'s sortie; in the icing sortie it has been in the cloud for
     /// [`ICED`].
     #[must_use]
-    pub fn new(parts: Parts, pilot: Pilot) -> Self {
+    pub fn new(world: &World, parts: Parts, pilot: Pilot) -> Self {
         let Parts { body, wings, surfaces, links, propeller } = parts;
         let mut out = Self {
             aero: AeroBody::new(body, kn_aero_surface::Shape::cuboid(FUSELAGE.0, Meters::new(0.3)), wings),
@@ -79,7 +90,9 @@ impl Aircraft {
             hinge: [0.0; 5],
         };
         if matches!(pilot.sortie, Sortie::Icing { .. }) {
-            out.ice(pilot.speed(), ICED);
+            for _ in 0..ICED {
+                out.ice(world, 1.0);
+            }
         }
         out
     }
@@ -90,32 +103,12 @@ impl Aircraft {
         self.aero.body
     }
 
-    /// Grows ice on the main wing's and the tailplane's leading edges for `dt` at airspeed `speed`.
-    fn ice(&mut self, speed: f64, dt: f64) {
-        let (.., water, droplet, temperature) = CLOUD;
-        let Some(temperature) = Kelvin::new(temperature) else { return };
-        let icing = Icing {
-            water: KilogramsPerCubicMeter::new(water),
-            droplet: Meters::new(droplet),
-            temperature,
-            viscosity: PascalSeconds::new(1.7e-5),
-        };
-        for m in self.aero.wings.iter_mut().take(2) {
-            let chords: Vec<f64> = m.wing.strips().iter().map(|s| s.chord.value()).collect();
-            for (i, chord) in chords.into_iter().enumerate() {
-                let edge = LeadingEdge { radius: Meters::new(0.016 * chord), height: Meters::new(0.12 * chord) };
-                if let Some(ice) = m.wing.ice_mut(i) {
-                    let mach = speed / 340.3;
-                    ice.grow(&icing, edge, MetersPerSecond::new(speed), mach, MetersPerSecond::ZERO, Seconds::new(dt));
-                }
-            }
-        }
-    }
-
-    /// The ice's weight on the wings, N.
-    fn ice_weight(&self) -> f64 {
-        let strips = self.aero.wings.iter().flat_map(|m| m.wing.strips());
-        strips.map(|s| s.ice.mass * (s.end - s.start).length()).sum::<f64>() * GRAVITY
+    /// Grows ice on the wings and the propeller for `dt` s at the speed it flies.
+    fn ice(&mut self, world: &World, dt: f64) {
+        let Some(cloud) = cloud() else { return };
+        let (still, dt) = (air(DVec3::ZERO), Seconds::new(dt));
+        let _ = self.aero.ice(world, &still, &cloud, MetersPerSecond::ZERO, dt);
+        let _ = self.propeller.ice(world, &still, &cloud, MetersPerSecond::ZERO, dt);
     }
 
     /// Flies the coming step at time `now`, s, over `ridge` and through `wakes` (other aircraft's segments near it),
@@ -158,14 +151,10 @@ impl Aircraft {
         let field = |at: DVec3| induced(wakes, at, now);
         let jets: Vec<Jet> = jet.into_iter().collect();
         let _ = self.aero.load_with(world, &medium, &jets, &field);
-        let weight = self.ice_weight();
-        if weight > 0.0 {
-            world.apply_force(body, DVec3::Y * -weight, pose.transform_point(WING.3));
-        }
         self.read_hinges();
         let speed = (wind - velocity).length();
         if matches!(self.pilot.sortie, Sortie::Icing { .. }) && pose.position.y > CLOUD.0 && pose.position.y < CLOUD.1 {
-            self.ice(speed, dt);
+            self.ice(world, dt);
         }
         if shed {
             self.shed(now, pose.position + pose.rotation * WING.3, pose.rotation * DVec3::Z, (speed, wind));
