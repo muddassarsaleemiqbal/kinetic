@@ -111,6 +111,7 @@ impl Scene<'_> {
     /// passes run island by island on the thread pool (`part.rs`), and its per-tree work tree by tree.
     pub fn substep_once(&mut self, h: f64, first: bool, last: bool) {
         let flights = self.flights();
+        self.keep_turned();
         // Each tree's free motion and then its operational-space inertia, in one pass (`integrate_trees`).
         phase("sub.free", || self.integrate_trees(h));
         self.lone_free(h);

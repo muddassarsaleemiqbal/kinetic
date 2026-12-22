@@ -210,11 +210,13 @@ impl World {
     }
 
     /// Joins `parent` and `child` with a joint. A child that is a free body becomes a link of the parent's tree;
-    /// otherwise the joint closes a loop and is held by constraint rows.
+    /// otherwise the joint closes a loop, and is held by constraint rows, or, where it needs its coordinate (a slider,
+    /// stops, a spring), goes into the tree in place of a plain hinge or ball of the loop, which those rows then hold.
     ///
     /// # Errors
     ///
-    /// A missing body, two static bodies, a loop joint of a kind loops do not support (sliders), or two moving bodies
+    /// A missing body, two static bodies, a joint that needs its coordinate closing a
+    /// loop with no plain hinge or ball to cut in its place, or two moving bodies
     /// whose masses differ by more than [`crate::limits::LARGEST_MASS_RATIO`] times.
     pub fn add_joint(&mut self, parent: BodyId, child: BodyId, desc: &JointDesc) -> Result<JointId, JointError> {
         let parenti = self.at(parent);
@@ -290,6 +292,13 @@ impl World {
     pub fn set_joint_drive(&mut self, joint: JointId, drive: Drive) {
         let ji = self.joint_at(joint);
         self.free_for_drive(ji, drive);
+        // A hinge that closes a loop has a rate to drive once it is in the tree (`closing.rs`).
+        let still =
+            matches!(drive, Drive::Torque { torque, damping } if torque.value() == 0.0 && damping.value() == 0.0);
+        if self.is_loop(joint) && !still && !self.seat(ji) {
+            self.refused += 1;
+            return;
+        }
         let locked = self.locks.get(&ji).map(super::lock::Lock::kind);
         let Some(j) = self.joints.get_mut(ji) else { return };
         let (effort, damping) = match (drive, locked.unwrap_or(j.desc.kind)) {

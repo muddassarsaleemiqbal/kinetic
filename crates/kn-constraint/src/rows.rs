@@ -471,7 +471,7 @@ impl Scene<'_> {
     }
 
     /// The rows holding loop-closing joint `ji`: three for the anchors to meet, plus two (hinge) or three (fixed) to
-    /// hold the frames' orientations.
+    /// hold the frames' orientations, and its dry friction's.
     fn loop_rows(&self, ji: usize, rows: &mut Vec<Row>) {
         let h = self.substep();
         if let Some(j) = self.joints.get(ji) {
@@ -540,6 +540,7 @@ impl Scene<'_> {
                     held: 0.0,
                 });
             }
+            self.turning_rows(ji, (fa, fb), rows);
         }
     }
 

@@ -47,7 +47,8 @@ pub struct JointEntry {
     pub load: JointLoad,
     /// Its member's stresses over the last step, if it holds a member.
     pub stress: Option<Stress>,
-    /// A loop joint's accumulated row impulses (3 linear, then up to 3 angular), kept across substeps.
+    /// A loop joint's accumulated row impulses (3 linear, then up to 3 angular, those its dry friction's where the joint
+    /// turns), kept across substeps.
     pub lambda: [f64; 6],
     /// The substep's length those impulses were gathered over, in seconds (0 before any).
     pub lambda_step: f64,
@@ -62,6 +63,10 @@ pub struct JointEntry {
     /// `held.rs`): their rows start from these.
     #[serde(default)]
     pub held: [f64; 2],
+    /// How a loop joint with dry friction stood turned at the substep's start, its child's frame in its parent's
+    /// (`kn-constraint`, `turning.rs`).
+    #[serde(default)]
+    pub turned: kn_math::DQuat,
     /// A generalized drive force on the joint (a motor's torque), held until changed.
     pub drive: f64,
     /// The drive's fall per unit of joint rate (N·m·s/rad or N·s/m), solved implicitly.

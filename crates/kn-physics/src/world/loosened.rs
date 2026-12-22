@@ -1,7 +1,7 @@
 //! Joints with play (plan 1.25): a hinge or ball worn loose in its bush ([`World::set_joint_clearance`]), as a dry pin
 //! wears (`kn-wear`, `Bush`). Its rows are `kn-constraint`'s `loose.rs`.
 
-use kn_articulation::{ExternalSide, JointPlace};
+use kn_articulation::JointPlace;
 use kn_math::DVec3;
 use kn_units::{Meters, Radians, RadiansPerSecond};
 
@@ -12,7 +12,7 @@ impl World {
     /// Gives a hinge or a ball radial play: its pin's centre moves freely within `clearance` of its bush's, and strikes
     /// the wall past it. Zero leaves it none. A hinge inside a tree becomes a joint the solver closes a loop with, its
     /// two sides trees of their own, so a machine is given play where it is worn, not everywhere. The joint keeps its
-    /// id, its loads ([`World::joint_load`]) and a pin its angle ([`World::joint_motion`]); its own dry friction goes.
+    /// id, its loads ([`World::joint_load`]) and a pin its angle ([`World::joint_motion`]); and its own dry friction.
     ///
     /// Returns `false`, changing nothing, for a joint that is not in this world, is broken, is not a hinge or a ball, or
     /// has stops, a spring, a drive, or a coupling or external row on it, and for a clearance that is not finite or is
@@ -39,17 +39,8 @@ impl World {
     /// The kind joint `ji` is with play `clearance`, if it may have any.
     fn loose_kind(&self, ji: usize, clearance: Meters) -> Option<JointKind> {
         let j = self.joints.get(ji).filter(|j| j.place != JointPlace::Broken)?;
-        let driven = j.drive != 0.0
-            || j.drive_damping != 0.0
-            || j.desc.compliance != kn_articulation::Compliance::default()
-            || self.couplings.iter().any(|c| c.terms.iter().any(|&(k, _)| k == ji))
-            || self
-                .externals
-                .iter()
-                .flat_map(|e| e.sides.iter().flatten())
-                .any(|s| matches!(s, ExternalSide::Dof { joint, .. } if *joint == ji));
         match j.desc.kind {
-            _ if driven => None,
+            _ if self.is_driven(ji) => None,
             JointKind::Hinge { limits: None } | JointKind::Pin { .. } => Some(JointKind::Pin { clearance }),
             JointKind::Ball | JointKind::Socket { .. } => Some(JointKind::Socket { clearance }),
             _ => None,
@@ -57,7 +48,7 @@ impl World {
     }
 
     /// Cuts the tree at joint `ji` and leaves the joint holding its two sides as a loop joint does.
-    fn cut_to_loop(&mut self, ji: usize) {
+    pub(super) fn cut_to_loop(&mut self, ji: usize) {
         let Some(child) = self.joints.get(ji).map(|j| j.child) else { return };
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;

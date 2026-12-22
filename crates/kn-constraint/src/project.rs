@@ -74,7 +74,7 @@ impl Part<'_> {
             // rows are.
             (Kind::Bounded { .. }, Owner::JointFriction { joint, dof }) => {
                 let j = self.joints.get(joint)?;
-                let JointPlace::Tree { tree, link } = j.place else { return None };
+                let JointPlace::Tree { tree, link } = j.place else { return self.turned(j, row) };
                 let l = self.trees.get(tree)?.links.get(link)?;
                 match (l.q, l.rk.start?) {
                     (JointPos::Angle(q), JointPos::Angle(s)) | (JointPos::Travel(q), JointPos::Travel(s))

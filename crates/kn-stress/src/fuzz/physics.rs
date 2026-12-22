@@ -391,15 +391,23 @@ fn close_loop(
     for &c in order {
         let p = world.pose(c).map_or(DVec3::ZERO, |p| p.position);
         if reaches(world, a, p) {
-            let _ = world.add_joint(a, c, &joined_at(d, world, a, c, p));
+            join(world, a, c, joined_at(d, world, a, c, p));
             return Ok(None);
         }
         if let Some(bar) = closing_bar(world, links, a, c)? {
-            let _ = world.add_joint(bar, c, &joined_at(d, world, bar, c, p));
+            join(world, bar, c, joined_at(d, world, bar, c, p));
             return Ok(Some((bar, a, c)));
         }
     }
     Ok(None)
+}
+
+/// Joins `a` to `b` by `d`, or by the plain joint without its spring where the loop it closes has no plain one the solver
+/// can hold by rows in its place (`kn_physics::JointError::LoopKindUnsupported`).
+fn join(world: &mut World, a: BodyId, b: BodyId, d: JointDesc) {
+    if world.add_joint(a, b, &d).is_err() {
+        let _ = world.add_joint(a, b, &JointDesc { compliance: kn_physics::Compliance::default(), ..d });
+    }
 }
 
 /// `d` anchored at the world point `p` on `parent` and `child`, its frame the world's axes.

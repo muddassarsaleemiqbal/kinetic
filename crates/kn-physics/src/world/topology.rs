@@ -139,10 +139,13 @@ impl World {
             }
             _ => None,
         };
+        // One that works through its coordinate has a plain joint of its loop cut in its place (`closing.rs`).
+        let graft = graft.or_else(|| Self::needs_coordinate(&desc).then(|| self.make_root(parent, child)).flatten());
         let place = match graft {
             Some(tree) => self.graft(parent, tree, id, &desc),
-            // A bushing closing a loop would be six soft rows, the loop its joint is made to replace (`slide.rs`).
-            None if matches!(desc.kind, JointKind::Slider { .. } | JointKind::Bushing(_)) => {
+            // Nor has a row its stops or its spring; a bushing's would be six soft rows, the loop its joint is made to
+            // replace (`slide.rs`).
+            None if Self::needs_coordinate(&desc) => {
                 return Err(JointError::LoopKindUnsupported);
             }
             None => JointPlace::Loop,
@@ -159,6 +162,7 @@ impl World {
             before: [0.0; 6],
             persist: false,
             held: [0.0; 2],
+            turned: kn_math::DQuat::IDENTITY,
             drive: 0.0,
             drive_damping: 0.0,
         };
@@ -289,6 +293,7 @@ impl World {
         let mut rest = 0.0;
         let mut terms = Vec::new();
         for &(joint, ratio) in &desc.terms {
+            self.seat(self.joint_at(joint));
             let j = self.joints.get(self.joint_at(joint)).ok_or(JointError::NotCouplable)?;
             let JointPlace::Tree { tree, link } = j.place else { return Err(JointError::NotCouplable) };
             let q = match self.trees.get(tree).and_then(|t| t.links.get(link)).map(|l| l.q) {

@@ -68,6 +68,12 @@ impl World {
     /// direction or a kind that is not finite, a compliant row that is neither spring nor damper or whose bounds are
     /// crossed, or a negative cap or stroke.
     pub fn add_external_row(&mut self, sides: &[RowSide], kind: ExternalKind) -> Result<ExternalRowId, JointError> {
+        // One that closes a loop has a coordinate once it is in the tree (`closing.rs`).
+        for side in sides {
+            if let RowSide::Joint { joint, .. } = *side {
+                self.seat(self.joint_at(joint));
+            }
+        }
         let sides = self.external_sides(sides)?;
         if !valid(kind) {
             return Err(JointError::BadExternalRow);

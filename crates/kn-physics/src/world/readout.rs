@@ -112,8 +112,10 @@ fn loop_joint_load(
         JointKind::Hinge { .. } | JointKind::Pin { .. } => {
             let ax = fa.rotation * DVec3::X;
             let p1 = ax.any_orthonormal_vector();
-            (p1 * l3 + ax.cross(p1) * l4) / h
+            (p1 * l3 + ax.cross(p1) * l4 + ax * l5) / h
         }
+        // Its dry friction's.
+        JointKind::Ball | JointKind::Socket { .. } => (DVec3::X * l3 + DVec3::Y * l4 + DVec3::Z * l5) / h,
         _ => DVec3::ZERO,
     };
     let inv = fb.rotation.inverse();

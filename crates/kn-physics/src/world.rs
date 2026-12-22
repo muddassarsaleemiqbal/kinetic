@@ -16,6 +16,7 @@ mod api;
 mod brake;
 mod breaks;
 mod cargo;
+mod closing;
 mod compliant;
 mod composite;
 mod damping;

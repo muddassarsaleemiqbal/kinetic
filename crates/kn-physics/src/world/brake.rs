@@ -1,6 +1,6 @@
 //! A joint's dry friction changed as it runs: a brake put on its shaft or let off it, a clamp on its slide.
 
-use kn_articulation::JointFriction;
+use kn_articulation::{JointFriction, JointKind, JointPlace};
 
 use super::{JointId, World};
 
@@ -28,6 +28,16 @@ impl World {
             lock.set_friction(friction);
         } else if let Some(j) = self.joints.get_mut(ji) {
             j.desc.friction = friction;
+            // A loop joint's kept impulses past its rows across its axis are its friction's (`turning.rs`); a pin that
+            // turns freely has no row to write them again.
+            if j.place == JointPlace::Loop && friction.torque.value() == 0.0 {
+                let first = match j.desc.kind {
+                    JointKind::Fixed => 6,
+                    JointKind::Hinge { .. } | JointKind::Pin { .. } => 5,
+                    _ => 3,
+                };
+                j.lambda.iter_mut().skip(first).for_each(|l| *l = 0.0);
+            }
         }
         self.edits += 1;
         self.wake_joint(ji);

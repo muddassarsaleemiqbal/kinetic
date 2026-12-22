@@ -2,10 +2,10 @@
 //! pin free within its clearance and stopped, without rebound, at its bush's wall.
 
 use kn_math::DVec3;
-use kn_units::{Meters, Newtons};
+use kn_units::{Meters, NewtonMeters, Newtons};
 
 use super::joint_here;
-use crate::{BodyDesc, BodyId, JointId, JointKind, JointMotion, Material, Pose, Settings, Shape, World};
+use crate::{BodyDesc, BodyId, JointFriction, JointId, JointKind, JointMotion, Material, Pose, Settings, Shape, World};
 
 const G: f64 = 9.806_65;
 
@@ -163,4 +163,34 @@ fn a_hinge_worn_loose_goes_on_swinging() {
     let desc = joint_here(&w, stops, post, b, DVec3::new(4.0, 0.0, 0.0), DVec3::Z);
     let stopped = w.add_joint(post, b, &desc).unwrap();
     assert!(!w.set_joint_clearance(stopped, Meters::new(1e-3)) && w.refused() == 1);
+}
+
+/// A worn pin or ball rubs: 20 N·m of dry friction holds its lump against a couple of 15 for ten seconds without a creep,
+/// and leaves 5 of a couple of 25 to turn it, `I α = 5`.
+#[test]
+fn a_loose_joint_rubs() {
+    for kind in [JointKind::Hinge { limits: None }, JointKind::Ball] {
+        for (couple, steps) in [(15.0, 2400), (25.0, 240)] {
+            let (mut w, lump, pin, mass) = hung(DVec3::ZERO, kind);
+            let torque = NewtonMeters::new(20.0);
+            assert!(w.set_joint_friction(pin, JointFriction { torque, ..JointFriction::default() }));
+            for _ in 0..steps {
+                let at = w.pose(lump).unwrap().position;
+                for s in [1.0, -1.0] {
+                    w.apply_force(lump, DVec3::Y * (s * couple / 0.2), at + DVec3::X * (s * 0.1));
+                }
+                w.step();
+            }
+            let turning = w.velocity(lump).unwrap().1;
+            if couple < 20.0 {
+                let turned = kn_math::rotation_vector(w.pose(lump).unwrap().rotation).length();
+                assert!(turning.length() < 1e-9 && turned < 1e-6, "{kind:?}: crept {turned} rad");
+                let read = w.joint_load(pin).unwrap().moment.length();
+                assert!((read / couple - 1.0).abs() < 1e-6, "{kind:?}: {read} N·m");
+            } else {
+                let rate = 5.0 / (mass * 0.04 / 6.0);
+                assert!((turning.z / rate - 1.0).abs() < 1e-3, "{kind:?}: {turning} rad/s of {rate}");
+            }
+        }
+    }
 }

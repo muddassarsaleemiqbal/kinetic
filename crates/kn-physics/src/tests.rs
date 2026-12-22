@@ -15,6 +15,7 @@ mod breaks;
 mod bushing;
 mod cargo;
 mod closed_line;
+mod closing;
 mod compliant;
 mod composite;
 mod coulomb;

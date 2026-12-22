@@ -10,7 +10,7 @@ use super::rows::{CONTACT_DAMPING, Kind, NO_FAST, Owner, Row, Side, contact_hert
 use crate::Scene;
 use crate::part::Part;
 use crate::view::View;
-use kn_articulation::{Source, Tree};
+use kn_articulation::{JointPlace, Source, Tree};
 use kn_body::Sv;
 
 mod chain;
@@ -552,7 +552,14 @@ impl Scene<'_> {
                     j.persist = looped;
                 }
             }
-            Owner::JointFriction { .. } => {}
+            // A tree joint's is not kept: its slots are its stops'.
+            Owner::JointFriction { joint, dof } => {
+                if let Some(j) = self.joints.get_mut(joint).filter(|j| j.place == JointPlace::Loop)
+                    && let Some(slot) = j.lambda.get_mut(crate::turning::slot(j.desc.kind, dof))
+                {
+                    *slot = row.lambda;
+                }
+            }
             Owner::Rope { rope, segment } => {
                 if let Some(s) = self.ropes.get_mut(rope).and_then(|r| r.segments.get_mut(segment)) {
                     s.lambda = row.lambda;

@@ -22969,3 +22969,35 @@ one, Walker and Ni, 2011: the secant along the one way that is wrong), up to eig
 **Left, for the speed phase:** nearly all of the frame is the cranes at work and their oil. **Left:** no machine has a reduced
 model at LOD1 or LOD2 (`lod-mechanical.md` §5), so the manager's tiers are asked for and not yet used here; haulers carry a load
 that stays on, neither filled by the excavators nor tipped.
+
+## 617. Any joint of a loop may be joined last, and the pin that closes it rubs (`kn-physics` `closing.rs`, `kn-constraint` `turning.rs`; §534's Left) (2026-12-22)
+
+**Context.** A loop is a tree and one joint more, held by rows. That joint had no coordinate, and with it went what works
+through one: a slider was refused, and a hinge's stops, spring, drive, gear and dry friction were dropped without a word. The
+last joint added is the one, so a linkage depended on the order it was built in: the same boom rose or not by whether its
+cylinder's slide or its rod's eye was joined last.
+
+**Decision.**
+
+- **A joint that needs its coordinate goes into the tree**, and a plain joint of its loop is cut to rows in its place, as a pin
+  given play is (§534): the one above its child, and, where its parent hangs from its child, one between the two. Plain is a
+  hinge or ball with no stops, spring, drive, gear, row, member or bend of its own. It goes in when it is added (a slider, stops,
+  a spring) or when it is first driven, geared or given a row.
+- **No joint is turned about.** Making another body a tree's root would reverse the joints between, and with them the signs of
+  angles and drives a machine already reads. Where the joint above the child is not plain the new one is refused
+  (`LoopKindUnsupported`), stops and springs now too; joining the other way round may do.
+- **Dry friction in a loop joint is a row of its own**: a pin's about its axis, a ball's about each world axis, bounded by the
+  breakaway torque, solved with the loop. Sticking, the projection holds the turn between the two bodies from the substep's
+  start, kept with the joint (`JointEntry::turned`), as a tree joint's stick is held on its coordinate. A worn pin rubs the
+  same way, and the joint's load has the torque in it.
+
+**Rejected:** rows for a loop joint's stops, spring, drive and gear: a second way of doing each, softer than the tree's, and a
+slider would still need five rows and its own drive.
+
+**Effect.** A boom, its barrel, slide and rod joined in all 24 orders rises on the same path to a part in 10⁴ and stops at its
+slide's stop to a micrometre. A parallelogram's weight, 42.9 N·m on its crank, is held for ten seconds by 45 N·m of friction in
+the pin that closes it with less than a microradian of creep, and comes down against 30 N·m as it does with the same friction
+in the crank's own pin, to 1 %: by virtual work they are one torque. A loose ball or pin under a couple 5 N·m past its friction turns up
+at `5 / I`.
+
+**Left.** A bushing's stops and a worn pin's own stops. A pin's friction does not follow its load (`μ r N`), in a tree either.

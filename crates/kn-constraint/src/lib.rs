@@ -25,6 +25,7 @@ mod series;
 mod settings;
 mod solve;
 mod substep;
+mod turning;
 mod view;
 
 pub use block::Block;
