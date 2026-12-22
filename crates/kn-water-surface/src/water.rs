@@ -2,12 +2,13 @@
 //! current, and the terrain's puddles, merged in that order of precedence. The caller's coupler fills the ground
 //! elevation and the terrain's puddle depth under the point; this crate never reads the terrain.
 
+mod flood;
 mod lake;
 mod river;
 mod tide;
 
 pub use lake::Lake;
-pub use river::{Reach, Station, manning};
+pub use river::{Plain, Reach, Station, manning};
 pub use tide::Tide;
 
 use kn_math::DVec3;

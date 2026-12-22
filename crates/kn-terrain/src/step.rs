@@ -1,5 +1,6 @@
 //! The 240 Hz step.
 
+mod heal;
 mod run;
 mod stream;
 mod water;

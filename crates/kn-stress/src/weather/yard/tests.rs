@@ -18,9 +18,11 @@ fn after(out: &Surroundings) -> [f64; 4] {
         },
         sheet: sheet(ROOFING, SHEET, Base::Open { emissivity: SHEET.1 }, air),
         slab: Column::road(air),
-        line: Overhead::new(Conductor::RABBIT, SPAN),
+        line: Vec::new(),
+        row: Row::default(),
         tops: [Battered::new((SKIN, TOP), SCREEN); 2],
         air: (air, out.wind),
+        fittings: Fittings::new(air),
     };
     for _ in 0..360 {
         yard.pass(out, Seconds::new(60.0));
@@ -61,13 +63,19 @@ fn a_shut_sheds_air_is_where_its_faces_hold_it() {
 fn freezing_rain_ices_the_line_and_the_road() {
     let bench = crate::weather::WeatherBench::Sky;
     let mut storm = bench.build(crate::weather::Scenario::FreezingRain);
-    let before = storm.yard().unwrap().line();
+    let (pull, sag) = (storm.yard().unwrap().line().pull, storm.yard().unwrap().line().sag);
     storm.skip_by(Seconds::new(3_600.0));
     let yard = storm.yard().unwrap();
     let after = yard.line();
-    let (glaze, road) = (after.span.glaze.value(), yard.readings().find(|s| s.item == Item::Bridge).unwrap().wet[1]);
-    assert!((1.0e-3..6.0e-3).contains(&glaze) && !after.span.down, "{glaze} m");
-    assert!(after.pull > before.pull && after.sag > 1.1 * before.sag && road > 100.0, "{after:?} {road}");
+    let (glaze, road) =
+        (after.spans[1].glaze.value(), yard.readings().find(|s| s.item == Item::Bridge).unwrap().wet[1]);
+    assert!(
+        (1.0e-3..6.0e-3).contains(&glaze)
+            && after.spans.iter().all(|s| !s.down)
+            && after.poles.iter().all(|p| p.down.is_none()),
+        "{glaze} m"
+    );
+    assert!(after.pull > pull && after.sag > 1.1 * sag && road > 100.0, "{after:?} {road}");
 }
 
 /// A hailstorm let fall over the yard goes over in five minutes: its stones of up to 50 mm dent both pickups in the open, a few

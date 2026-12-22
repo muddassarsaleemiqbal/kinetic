@@ -2,7 +2,7 @@
 //! bench is still to carry named.
 
 use kn_stress::machines::cold::Phase;
-use kn_stress::weather::{Lanes, Stand, Storm, WeatherBench};
+use kn_stress::weather::{Item, Lanes, Stand, Storm, WeatherBench};
 use kn_units::Meters;
 use kn_weather_lightning::{LightningStrikeEvent, TargetKind, thunder_delay};
 use kn_weather_synoptic::PrecipKind;
@@ -79,7 +79,12 @@ const fn falling(kind: PrecipKind) -> &'static str {
 pub(crate) fn bench(lab: &Lab) -> Vec<String> {
     let storm = &lab.storm;
     match lab.bench {
-        WeatherBench::Map => vec!["T +1 h, Shift+T +24 h; +30 d waits for the speed pass".to_owned()],
+        WeatherBench::Map => {
+            let mut out = vec!["T +1 h, Shift+T +24 h; +30 d waits for the speed pass".to_owned()];
+            out.extend(storm.river().map(crate::river::words));
+            out.extend(lab.forecast.iter().flat_map(|f| crate::outlook::lines(storm, f)));
+            out
+        }
         WeatherBench::Sky => sky(storm),
         WeatherBench::Ground => {
             let mut out = ground(storm);
@@ -152,10 +157,12 @@ fn sky(storm: &Storm) -> Vec<String> {
     out.extend(storm.yard().into_iter().flat_map(kn_stress::weather::Yard::readings).map(|s| crate::yard::words(&s)));
     if let Some(yard) = storm.yard() {
         out.push(crate::wire::words(&yard.line()));
+        out.push(crate::fitted::power(&yard.fittings().shed()));
+        let cars = [Item::BlackOut, Item::WhiteOut].into_iter().zip(yard.fittings().cars());
+        out.extend(cars.map(|(item, car)| crate::fitted::glass(item, &car)));
         let [black, white] = yard.tops().map(|top| crate::yard::battered(&top));
         out.push(format!("B lets hail fall; black pickup {black}; white {white}"));
     }
-    out.push("not built yet: the solar rig".to_owned());
     out
 }
 
@@ -244,8 +251,9 @@ fn lightning(lab: &Lab) -> Vec<String> {
         ),
     ];
     let (ice, down) = town.iced();
-    if ice.value() > 0.0 || down > 0 {
-        out.push(format!("{:.0} mm of ice on its lines, {down} spans down", ice.value() * 1e3));
+    if ice.value() > 0.0 || down > 0 || town.fallen() > 0 {
+        let poles = town.fallen();
+        out.push(format!("{:.0} mm of ice on its lines, {down} spans and {poles} poles down", ice.value() * 1e3));
     }
     out.extend(lab.last.as_ref().and_then(|last| thunder(storm, last, lab.landed)));
     out.push("L strikes the town: storms strike anywhere under them, and the town is a 64th of the map".to_owned());

@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use kn_shell::{LabPlugin, Roll, camera, tip};
 
-use crate::{bursts, lanes, map, marks, mast, panel, plot, plough, sim, sky, wire, yard};
+use crate::{bursts, fitted, lanes, map, marks, mast, outlook, panel, plot, plough, river, sim, sky, wire, yard};
 
 /// The weather lab.
 pub struct WeatherLabPlugin;
@@ -16,11 +16,15 @@ impl Plugin for WeatherLabPlugin {
             .init_resource::<Roll<plough::Part>>()
             .init_resource::<Roll<bursts::Dot>>()
             .init_resource::<Roll<wire::Part>>()
+            .init_resource::<Roll<fitted::Part>>()
             .add_systems(
                 Startup,
                 ((camera::spawn, sim::aim).chain(), panel::spawn, sim::spawn_light, sky::spawn, tip::spawn),
             )
-            .add_systems(FixedUpdate, (sim::step, lanes::show, plough::show, bursts::show, wire::show).chain())
+            .add_systems(
+                FixedUpdate,
+                (sim::step, lanes::show, plough::show, bursts::show, wire::show, fitted::show).chain(),
+            )
             .add_systems(
                 Update,
                 (
@@ -31,10 +35,12 @@ impl Plugin for WeatherLabPlugin {
                     map::draw,
                     marks::gauges,
                     marks::lines,
+                    (river::build, river::rise).chain(),
                     plot::draw,
                     (yard::build, yard::paint, lanes::build, mast::draw, point).chain(),
                     sky::follow,
                     marks::flashes,
+                    outlook::issue,
                     panel::refresh,
                 )
                     .chain(),
@@ -42,10 +48,11 @@ impl Plugin for WeatherLabPlugin {
     }
 }
 
-/// Reads whatever stands under the pointer: a thing in bench 2's yard or its power line, one of bench 3's lanes or its ploughed field, or a thing in bench 5's mast yard.
+/// Reads whatever stands under the pointer: a thing in bench 2's yard, its solar shed or its power line, one of bench 3's lanes or its ploughed field, or a thing in bench 5's mast yard.
 fn point(lab: Res<sim::Lab>, mut pointer: tip::Pointer) {
     let said = pointer.ray().and_then(|ray| {
         yard::said(&lab, ray)
+            .or_else(|| fitted::said(&lab, ray))
             .or_else(|| wire::said(&lab, ray))
             .or_else(|| lanes::said(&lab, ray))
             .or_else(|| plough::said(&lab, ray))

@@ -10,7 +10,7 @@ use crate::readings;
 use crate::sim::Lab;
 
 /// Lines the panel holds.
-const LINES: usize = 22;
+const LINES: usize = 32;
 const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
 const RED: Color = Color::srgb(1.0, 0.4, 0.35);
 const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);

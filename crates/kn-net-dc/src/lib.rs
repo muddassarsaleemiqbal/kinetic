@@ -13,10 +13,12 @@ mod fuse;
 mod lamp;
 mod machine;
 mod motor;
+mod panel;
 mod reactive;
 mod relay;
 mod resistor;
 mod solenoid;
+mod tracker;
 
 pub use alternator::{Alternator, DiodeFault, Ripple};
 pub use battery::Battery;
@@ -27,10 +29,12 @@ pub use fuse::Fuse;
 pub use lamp::Lamp;
 pub use machine::{DcMachine, Field, Saturation};
 pub use motor::DcMotor;
+pub use panel::{Panel, PanelSpec};
 pub use reactive::{Capacitor, Inductor};
 pub use relay::Relay;
 pub use resistor::{Resistor, Switch};
 pub use solenoid::{Solenoid, SolenoidSpec};
+pub use tracker::{Inverter, Tracker};
 
 #[cfg(test)]
 mod tests;

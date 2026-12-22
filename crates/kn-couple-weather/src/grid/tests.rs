@@ -140,3 +140,25 @@ fn a_span_that_parts_under_ice_is_a_fault_until_it_is_mended() {
     assert_eq!(net.get(fault).unwrap().kind, FaultKind::None);
     assert!(!taps.taps[0].span.down && taps.save().iced.is_empty());
 }
+
+/// A pole rotted 90 mm deep is blown over under 10 mm of ice in 25 m/s: no wire parts, but its line lies to earth, in the save too,
+/// until a new pole is set.
+#[test]
+fn a_pole_that_breaks_puts_its_line_to_earth() {
+    let (mut net, _, fault) = rig();
+    let stand = || {
+        let mut row = crate::Row::new(1, 1, 0);
+        row.poles[1].rot = Meters::new(0.09);
+        tap(fault, None).on_poles(vec![(0, row)])
+    };
+    let mut taps = stand();
+    taps.taps[0].span.glaze = Meters::new(0.010);
+    let wind = kn_weather_synoptic::Wind { north: kn_units::MetersPerSecond::new(25.0), ..Default::default() };
+    let gale = Sample { wind, ..crate::testing::sample(-2.0, kn_weather_synoptic::PrecipKind::None, 0.0) };
+    assert_eq!(taps.weigh(|_| Some(gale), Amps::ZERO, Seconds::new(1.0), &mut net), 0);
+    assert_eq!((taps.fallen(), net.get(fault).unwrap().kind), (1, FaultKind::LineToEarth));
+    let mut other = stand();
+    assert!(other.load(&taps.save()) && other.rows == taps.rows);
+    taps.mend(&mut net);
+    assert_eq!((taps.fallen(), net.get(fault).unwrap().kind), (0, FaultKind::None));
+}

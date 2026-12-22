@@ -20,7 +20,7 @@ fn reach() -> Reach {
         bed: Meters::new(surface - 2.0),
         surface: Meters::new(surface),
     };
-    Reach { stations: vec![station(0.0, 10.0), station(1000.0, 9.0)], roughness: 0.035, slope: 0.001 }
+    Reach { stations: vec![station(0.0, 10.0), station(1000.0, 9.0)], roughness: 0.035, slope: 0.001, plain: None }
 }
 
 /// Down the reach the surface falls between its stations, the water runs downstream at `1.25 v (1 − (2y/W)⁴)`: 1.5876

@@ -19,7 +19,8 @@ const MAST: f64 = 10.0;
 /// The weather lab's benches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WeatherBench {
-    /// 1: the island's weather, its lows and highs moving, skipped ahead by the hour, the day or the month.
+    /// 1: the island's weather, its lows and highs moving, skipped ahead by the hour, the day or the month,
+    /// and a river off the mountain that rises with them.
     Map,
     /// 2: the sun and the sky over the map's centre: the sun's height, the light reaching the ground, the sky's
     /// longwave; and the yard: parked pickups' roofs, a road and a bridge.
@@ -104,7 +105,11 @@ impl WeatherBench {
             Self::Lightning => storm.with_town(town(1, middle)).with_gauges(cranes(1, middle, town_width(1))),
             // On the plain south-west of the mountain, some 100 m up, not on its top.
             Self::Sky => storm.with_yard((Meters::new(0.3 * width), Meters::new(0.3 * width))),
-            Self::Map | Self::Monster(..) => storm,
+            Self::Map => {
+                let river = super::river::west(storm.weather());
+                storm.with_river(river)
+            }
+            Self::Monster(..) => storm,
         }
     }
 }

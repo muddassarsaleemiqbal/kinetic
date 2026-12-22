@@ -24199,3 +24199,69 @@ the clutch brake worn out each takes three. Up 6 % it settles in a middle gear.
 
 **Left.** The wheels do not slip, and the clutch neither heats nor wears here (the 7.5 t truck's does). The inertias, the clutch,
 the brake and the controller's thresholds are estimates.
+
+## 694. Rivers that rise after rain, and the land they flood (`kn_water_surface::{Reach, Plain}`, `kn_couple_weather::{Catchment, River}`; `weather-precip.md` §1.2, `air-water-hydro.md` §2.1) (2026-12-22)
+
+**Context.** The design has rivers fed by the weather; every river stood at the depth it was built with. This and §695 to §699 come from a line-by-line reading of
+the weather design against the code.
+
+- **The land above** a river is found once on the weather's own map: water leaves a cell for its lowest neighbour by slope, and a catchment is every cell whose water
+  comes to the river's mouth. The rain and melt on it, less what dries, go through `Basin`'s two stores.
+- **Down the reach** each stretch between two stations is a store that lets go what its lower station carries, solved for the depth at the step's end. No water is made
+  or lost and any step is steady, so an hour's skip needs no small steps.
+- **Over the banks** (`Plain`, a new field of `Reach`, none by default) the section is divided at them: the channel carries Manning's flow, and the land each side the
+  flow of its own depth, added up in closed form to the water's edge. `sample_water` reads the same depths, so a ford deepens, a low road goes under and a hull floats off.
+- **To watch it:** the weather lab's bench 1 has a river on its west plain, drawn as wide as it lies; `C` to rain and `T` for an hour at a time.
+
+**Left.** Bridges that hold a flood back, and a river that carves its banks.
+
+## 695. Shallow ruts the weather smooths out (`Terrain::heal`; `terrain.md` §10.2 Q5) (2026-12-22)
+
+- **WEPP's law** for ground a machine left uneven, its height falling as `exp(−(R / b)^0.6)` in the rain since, `b` from the soil's clay and organic matter. The ground
+  keeps no account of a rut's age, so its fall is `exp(−R / b)`: the same at `R = b`. Kept so rather than age every cell, which would cost a byte a cell for a curve's shape.
+- **Only what is under 5 cm deep** heals, as the owner's answer to Q5 says; deeper ruts stay until graded. Gravel and rock keep theirs, and frozen ground its own till it thaws.
+- **Soil moves from cell to cell**, whole ticks at a time, so none is lost; a hillside does not creep, for a cell stands out only against the ring round it. 13 mm of rain leaves 0.83
+  of a fresh 2 cm rut.
+- `Feed` lays it on with the rain, once 2 mm has fallen since the last time, sixteen patches at a go.
+
+## 696. What a windscreen lets through, and the wipers on it (`kn_couple_weather::{Screen, Wiper, Wash}`; `weather-precip.md` §4) (2026-12-22)
+
+- **The glass is a column** of `kn_weather_radiation::ground` with the cab's air on its inside (`Base::Room`), so dew, hoarfrost, freezing water and thawing ice come from the same
+  law as a road's. A fast car meets several times the rain that falls on level ground.
+- **What is seen** is the share of the glass between the beads, and through frost and snow what their grains leave. It is one number, 0 to 1, for the picture to blur by later.
+- **The wipers' motor is on the vehicle's own harness.** The drag is least on wet glass, more on dry and most as it dries, so a motor draws more and runs slower then. Blades frozen in
+  hold until the motor stalls and blows its fuse. The friction figures are estimates and say so.
+- In a time skip the blades pass every four seconds rather than turn, and only the last seconds are run in full.
+
+## 697. Solar panels under the real sky, and an off-grid shed (`kn_net::dc::{Panel, Tracker, Inverter}`, `kn_couple_weather::Tilted`; `weather-radiation.md` §2.4, `validation.md` MKR-01) (2026-12-22)
+
+- **The panel** is the four-parameter diode model fitted to a data sheet; **the controller** hunts for its best point by perturb and observe, with the sky's own drift taken off each
+  step, for without that a rising sun led it away from the best point; **the inverter** draws its load's power and cuts off on a low battery.
+- **`Tilted`** gives a panel the sky's beam, diffuse and reflected light on its own slope, less the snow on it, which slides off a steep one in a thaw.
+- **MKR-01** runs a shed for a whole day, second by second, on a real pack of cells. The loads and the dawn's charge are the case's (2,849 Wh, 39.1 % against 38.8). The panels make
+  3,486 Wh against the case's 3,600, for the case takes no loss in dim light and a real module has one, and the day ends at 57.4 % against 61.5. The test holds the case's own arithmetic to what the panels made, within 2.5 % of charge, and says so.
+- **It charges to 27.6 V**, 3.45 V a cell, where the cells' curve ends. At 28.4 the model's cells, whose curve stops there, took current for ever.
+- **To watch it:** bench 2 of the weather lab has the shed west of the pickups, and the glass of the two in the open.
+
+## 698. A wet or snowed-up air filter, and the 72-hour forecast (`kn_couple_weather::WetFilter`, `kn_weather_synoptic::Forecast`; `machines-engines.md` §3.1, `weather-synoptic.md` §5.2) (2026-12-22)
+
+- **The filter** draws in what hangs in the air: the rate over the speed it falls at, so snow is six times as thick in it as rain, and light enough to pass the pre-cleaner. The air drawn
+  through dries it to its wet-bulb temperature. Heavy snow on a motorway packs a pickup's in some two hours, to the design's twelve times the pull; ordinary rain hardly wets it. Its figure goes to
+  `kn_engine`'s `Inputs::filter`, over what dust does. The box's sizes are estimates.
+- **The forecast** runs a copy of the driver and of the hills' marks ahead and reads the station's own cell, so with no error it is to the bit the weather that then comes. The design's error is
+  added after: 0.5 K, 1.2 m/s and 1 h for each day ahead, one draw an issue, so that a forecast is a smooth story and not a scatter. The timing is one draw for the whole map, since a late front is late for all.
+- **In plain words** first ("Gale and heavy rain from 14:00 tomorrow"), and as a METAR, a TAF and the barometer's trend. Bench 1 of the weather lab issues one each hour.
+- **Cost.** An issue finds the hills' rain anew for each lead, more than the design's 0.25 ms for sixteen stations; the speed phase can share it between stations. The `+30 d` skip waits there too.
+
+## 699. Poles that break under ice and wind (`kn_couple_weather::{Pole, Row}`; `weather-precip.md` §2.4) (2026-12-22)
+
+**Context.** §599 iced the lines and let them part; their poles stood through anything.
+
+- **Across the line** the wind on the iced wires and on the pole bends it at the ground, against the wood's strength and what rot has left of it. A pole that breaks so hangs in its wires,
+  as they do in life, and its neighbours take its share of the wind, up to as much wire as hangs clear of the ground.
+- **Along the line** a lost neighbour pulls next to nothing, for a few centimetres of lean evens the wires out: the first version had poles fall for want of the next one, and a bare line went down whole in
+  one gust over one rotten pole. Only a parted span pulls the next pole alone, against its stiffness. Bare, the wires go slack at once. Under 20 mm of ice they do not, and pole after pole goes until a stayed one.
+- **On the grid** a broken pole is an earth fault like a parted span, saved and mended with it. The town's 10,000 spans stand on these poles, every tenth stayed; bare lines under 20 m/s are not looked at.
+- **To watch it:** bench 2's line is three spans on four poles now; `C` to freezing rain and `T`. Bench 5 counts the town's.
+
+**Left.** Trees that fall on lines, transformers on poles, and crews that go out to mend them.

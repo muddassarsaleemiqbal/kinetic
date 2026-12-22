@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use kn_couple_weather::{Conductor, LineTap, Overhead, Taps};
+use kn_couple_weather::{Conductor, LineTap, Overhead, Row, Taps};
 use kn_units::{Amps, Joules, Meters, Ohms, Seconds, Volts};
 use kn_weather_lightning::{Arrester, LightningStrikeEvent, Line, LineStrike, Target, TargetKind};
 use kn_weather_synoptic::Sample;
@@ -32,6 +32,8 @@ pub const BOOM: f64 = 45.0;
 
 /// The spans of a feeder, one a bus.
 const FEEDER: u32 = 50;
+/// Every tenth pole is stayed along the line.
+const STAYED: u32 = 10;
 
 /// The numbers lightning targets start at: spans, then cranes.
 const CRANE_IDS: u32 = 1_000_000;
@@ -172,13 +174,14 @@ impl Lines {
         let pitch = across.value() / real(rows);
         let length = SPAN * real(BUSES);
         let (west, south) = (centre.0.value() - across.value() / 2.0, centre.1.value() - across.value() / 2.0);
-        let (mut taps, mut targets) = (Vec::new(), Vec::new());
+        let (mut taps, mut targets, mut poles) = (Vec::new(), Vec::new(), Vec::new());
         let mut id = 0u32;
         for (f, &fault) in grid.faults().iter().enumerate() {
             let (column, row) = (f % rows, f / rows);
             let start = west + (real(column) + 0.5) * pitch - length / 2.0;
             let north = south + (real(row) + 0.5) * pitch;
             let span = Overhead::new(Conductor::RABBIT, Meters::new(SPAN));
+            poles.push((taps.len(), Row::new(id, FEEDER, STAYED)));
             for k in 0..BUSES {
                 let arrester = guarded(id).then_some(ARRESTER);
                 let east = start + (real(k) + 0.5) * SPAN;
@@ -195,7 +198,7 @@ impl Lines {
             let id = CRANE_IDS.saturating_add(c);
             targets.push(Target { id, kind: TargetKind::Machine, east, north, top: Meters::new(BOOM) });
         }
-        (Self { grid, taps: Taps::new(taps), steps: 0, tally: Tally::default() }, targets)
+        (Self { grid, taps: Taps::new(taps).on_poles(poles), steps: 0, tally: Tally::default() }, targets)
     }
 
     /// The weather's `strikes`: each one on a span put on the grid on `stage`, and counted.
@@ -233,6 +236,12 @@ impl Lines {
         let spans = || self.taps.taps().iter().map(|t| &t.span);
         let most = spans().map(|s| s.glaze.value()).fold(0.0, f64::max);
         (Meters::new(most), spans().filter(|s| s.down).count())
+    }
+
+    /// How many of the lines' poles have broken.
+    #[must_use]
+    pub fn fallen(&self) -> usize {
+        self.taps.fallen()
     }
 
     /// Puts new arresters on every other feeder, as the lines were built, and strings anew the spans that are down, or

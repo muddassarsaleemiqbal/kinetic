@@ -12,6 +12,7 @@ use kn_stress::weather::{
 };
 use kn_units::{Meters, Seconds};
 use kn_weather_lightning::{LightningStrikeEvent, Target, TargetKind};
+use kn_weather_synoptic::Forecast;
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;
@@ -53,6 +54,8 @@ pub(crate) struct Lab {
     pub(crate) last: Option<LightningStrikeEvent>,
     /// The weather's clock when it landed, s.
     pub(crate) landed: f64,
+    /// Bench 1's forecast, once issued.
+    pub(crate) forecast: Option<Forecast>,
     /// Bench 4's cold-start stand, and whether its engines have been told to start.
     pub(crate) stand: Option<Stand>,
     pub(crate) cranked: bool,
@@ -84,6 +87,7 @@ impl Lab {
             hashes: None,
             last: None,
             landed: 0.0,
+            forecast: None,
             stand: None,
             cranked: false,
             lanes: None,

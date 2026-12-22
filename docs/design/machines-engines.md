@@ -97,7 +97,7 @@ optional cooled EGR) → cylinder intake valves.
    ```text
    Δp_filt = (k_clean + k_dust · (m_dust / m_dust,cap)²) · (ρ_0 / ρ_amb) · (ṁ_a / A_media)^1.75
    ```
-   A wet or snow-packed element multiplies `k_clean` by `3–12×`. Dust ingress past a torn/missing filter (`1 − η_filt`)
+   A wet or snow-packed element multiplies `k_clean` by `3–12×` (built: `kn_couple_weather::WetFilter`, `docs/decisions.md` §698). Dust ingress past a torn/missing filter (`1 − η_filt`)
    accumulates abrasive wear on cylinder rings and turbo compressor blades.
 
 2. **Throttle body & compressible orifice flow (Heywood 2018, Appendix C):**

@@ -1,0 +1,58 @@
+//! The yard's glass, filters and solar shed under the lab's weathers.
+
+use super::*;
+use crate::weather::{Scenario, Storm};
+
+fn after(scenario: Scenario, hours: f64) -> Storm {
+    let at = (Meters::new(4_000.0), Meters::new(4_000.0));
+    let mut storm = Storm::new(scenario.world(32, 7), scenario.start()).with_yard(at);
+    storm.skip_by(Seconds::new(hours * 3_600.0));
+    storm
+}
+
+/// An hour of freezing rain shuts the parked pickup's windscreen under ice, while the demister and the wipers keep the other's
+/// clear. An hour of blizzard buries the first and starts to pack the second's air filter;
+/// at a degree over freezing its wet snow slides off the shed's steep panels.
+#[test]
+fn ice_and_snow_shut_what_stands_and_not_what_is_kept_clear() {
+    let ice = after(Scenario::FreezingRain, 1.0);
+    let [parked, runs] = ice.yard().unwrap().fittings().cars();
+    println!("freezing rain: {parked:?}\n{runs:?}");
+    assert!(parked.clear < 0.3 && parked.bears[1] > 200.0 && parked.wipes.is_none(), "{parked:?}");
+    assert!(runs.clear > 0.7 && runs.wipes.is_some_and(|(a, held)| a > 20.0 && !held), "{runs:?}");
+    let snow = after(Scenario::Blizzard, 1.0);
+    let fittings = snow.yard().unwrap().fittings();
+    let ([parked, runs], shed) = (fittings.cars(), fittings.shed());
+    let air = snow.weather().weather(Meters::new(4_000.0), Meters::new(4_000.0)).unwrap();
+    println!("blizzard: {:.1} °C {:?} {parked:?}\n{runs:?}\n{shed:?}", air.temperature.to_celsius(), air.kind);
+    assert!(parked.clear < 0.1 && runs.clear > 0.5 && runs.filter > 1.2 && parked.filter == 1.0, "{parked:?} {runs:?}");
+    assert!(shed.snow.value() == 0.0 && shed.on, "{shed:?}");
+}
+
+/// Over a clear day and night the shed's panels make many times what it uses and its battery fills; full, they make no more than it uses.
+/// Saved and read back over the same storm it is bit for bit what it was.
+#[test]
+fn the_shed_lives_off_the_sun() {
+    let mut storm = after(Scenario::Clear, 0.0);
+    let hour = |storm: &Storm| storm.now().value().rem_euclid(86_400.0) / 3_600.0;
+    let mut hours = Vec::new();
+    for _ in 0..26 {
+        storm.skip_by(Seconds::new(3_600.0));
+        hours.push((hour(&storm), storm.yard().unwrap().fittings().shed()));
+    }
+    for (h, shed) in &hours {
+        println!("{h:.1}: {shed:?}");
+    }
+    let most = hours.iter().map(|(_, s)| s.power[0].value()).fold(0.0, f64::max);
+    let shed = hours.last().unwrap().1;
+    let [makes, uses] = shed.power;
+    assert!(most > 5.0 * uses.value() && shed.on && shed.light.value() > 200.0, "{most} {shed:?}");
+    assert!(shed.charge > 0.95 && shed.charge < 1.0 && makes.value() < 0.5 * most, "{shed:?}");
+    let yard = storm.yard().unwrap();
+    let bytes = yard.save().unwrap();
+    let world = Scenario::Clear.world(32, 7);
+    let mut fresh = super::super::Yard::new(&world, yard.place(), Scenario::Clear.start());
+    fresh.load(&bytes).unwrap();
+    assert_eq!(fresh.fittings().shed(), shed);
+    assert_eq!(fresh.save().unwrap(), bytes);
+}

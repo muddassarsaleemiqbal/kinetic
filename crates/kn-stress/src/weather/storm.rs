@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use kn_atmo::{Air, Cloud, SurfaceWeather};
 use kn_couple_weather::drift::{Blow, EVERY, drift};
-use kn_couple_weather::{Feed, Gusts, air_weather, cup_wind, terrain_weather};
+use kn_couple_weather::{Feed, Gusts, River, air_weather, cup_wind, terrain_weather};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_units::{Meters, MetersPerSecond, Seconds};
@@ -171,6 +171,7 @@ pub struct Storm {
     offshore: Option<Offshore>,
     parked: Option<Parked>,
     yard: Option<Yard>,
+    river: Option<River>,
     gauges: Vec<Gauge>,
     /// The gusts the gauges stand in, the map's own axes: x east and z south of its south-west corner.
     gusts: Option<Gusts>,
@@ -205,6 +206,7 @@ impl Storm {
             offshore: None,
             parked: None,
             yard: None,
+            river: None,
             gauges: Vec::new(),
             gusts: None,
             readings: Vec::new(),
@@ -294,6 +296,12 @@ impl Storm {
         Self { yard: Some(yard), ..self }
     }
 
+    /// The same, `river` running off its land.
+    #[must_use]
+    pub fn with_river(self, river: River) -> Self {
+        Self { river: Some(river), ..self }
+    }
+
     /// The same, read by `gauges`.
     #[must_use]
     pub fn with_gauges(self, gauges: Vec<Gauge>) -> Self {
@@ -354,6 +362,12 @@ impl Storm {
     #[must_use]
     pub const fn yard(&self) -> Option<&Yard> {
         self.yard.as_ref()
+    }
+
+    /// The river, if it has one.
+    #[must_use]
+    pub const fn river(&self) -> Option<&River> {
+        self.river.as_ref()
     }
 
     /// The gauges and their last readings.
@@ -440,9 +454,9 @@ impl Storm {
         let mut at = from;
         while at < to {
             let each = |s: f64| to.min(((at / s).floor() + 1.0) * s);
-            let next = match (&self.yard, &self.parked, &self.town) {
-                (Some(_), ..) => each(STRETCH),
-                (None, None, None) => to,
+            let next = match (&self.yard, &self.river, &self.parked, &self.town) {
+                (Some(_), ..) | (None, Some(_), ..) => each(STRETCH),
+                (None, None, None, None) => to,
                 _ => each(HOUR),
             };
             self.weather.skip(Seconds::new(next), rayon::current_num_threads());
@@ -451,6 +465,9 @@ impl Storm {
             }
             if let Some(yard) = &mut self.yard {
                 yard.stand(&self.weather, Seconds::new(next), Seconds::new(next - at));
+            }
+            if let Some(river) = &mut self.river {
+                river.step(&self.weather, Seconds::new(next), Seconds::new(next - at));
             }
             self.weigh(Seconds::new(next - at));
             at = next;
@@ -535,6 +552,11 @@ impl Storm {
         if let Some(yard) = &mut self.yard {
             yard.stand(&self.weather, now, Seconds::new(1.0));
         }
+        if let Some(river) = &mut self.river
+            && self.steps.is_multiple_of(u64::from(STEPS) * 60)
+        {
+            river.step(&self.weather, now, Seconds::new(60.0));
+        }
         self.weigh(Seconds::new(1.0));
         for (gauge, reading) in self.gauges.iter().zip(self.readings.iter_mut()) {
             let Some(sample) = self.weather.weather(gauge.at.0, gauge.at.1) else { continue };
@@ -602,6 +624,12 @@ impl Storm {
         }
         if let Some(yard) = &self.yard {
             yard.mix(&mut h);
+        }
+        if let Some(river) = &self.river {
+            h.f64(river.leaves().value());
+            for station in &river.reach().stations {
+                h.f64(station.surface.value());
+            }
         }
         for r in &self.readings {
             h.f64(r.value());

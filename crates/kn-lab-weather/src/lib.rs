@@ -1,8 +1,10 @@
 //! The weather lab (`--lab weather`, `weather.md` §8.2; plan 1.32): the weather's six benches in the game, to watch
 //! the island's weather and to time it.
 //!
-//! - **Benches** (`1` to `6`): the 128 km island's weather as a map, skipped ahead by the hour or the day; the sun
-//!   and the sky over the map's centre, with parked pickups, a road and a bridge deck under them; T2's mud site under the weather; a 45 m boom tip's and a 10 m mast's wind beside a cold-start stand;
+//! - **Benches** (`1` to `6`): the 128 km island's weather as a map, skipped ahead by the hour or the day, with a
+//!   river on its west plain that rises over its banks after rain and a 72-hour forecast for its ford; the sun
+//!   and the sky over the map's centre, with parked pickups, their windscreens and air
+//!   filters, a shed under solar panels, a road and a bridge deck under them; T2's mud site under the weather; a 45 m boom tip's and a 10 m mast's wind beside a cold-start stand;
 //!   Scene D's town under lightning; and one of the monster scenes W1–W5.
 //! - **Keys:** `C` steps benches 1 to 5 through clear weather, a storm front, a blizzard, freezing rain and a
 //!   thunderstorm (the design's `W` flies the camera); `Tab` steps bench 6 through W1–W5 and `[` and `]` halve and
@@ -31,16 +33,19 @@
 
 mod benches;
 mod bursts;
+mod fitted;
 mod lanes;
 mod map;
 mod marks;
 mod mast;
+mod outlook;
 mod overlay;
 mod panel;
 mod plot;
 mod plough;
 mod plugin;
 mod readings;
+mod river;
 mod sim;
 mod sky;
 mod wire;

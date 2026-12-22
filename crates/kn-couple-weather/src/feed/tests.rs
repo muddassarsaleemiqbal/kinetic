@@ -85,3 +85,41 @@ fn a_ploughed_bank_melts_by_the_degree_day() {
     println!("{:.3} g melted, {:.3} g by hand", melted * 1e3, want * 1e3);
     assert!(want > 0.0 && (melted / want - 1.0).abs() < 0.01, "{melted} kg against {want}");
 }
+
+/// Over ten days of the seed's weather a wheel's 3 cm rut loses what the rain that beat its cell comes to by the soil's own
+/// law, and a patch made on the last of them keeps its rut: it missed no rain of its own.
+#[test]
+fn a_rut_fades_under_the_weathers_own_rain() {
+    use kn_terrain::{Commit, Edit, Weather};
+    use kn_weather::Globe;
+    use kn_weather_synoptic::{Ground, Settings};
+    let ground = Ground { height: Meters::new(20.0), coast: Meters::new(30_000.0) };
+    let mut weather =
+        WeatherWorld::new(Settings::default(), Globe::default(), 8, Meters::new(16_000.0), vec![ground; 64]);
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Sand, 125_000)])));
+    let rut = |terrain: &mut Terrain, first: i64| {
+        let cells = (-8..41).flat_map(|z| [15, 16].map(|x| CellPos::new(first + x, z)));
+        let cut = |(n, cell): (u32, CellPos)| Commit { body: 1, sub: n, edit: Edit::Bank { cell, units: -750 } };
+        let _ = terrain.step((0..).zip(cells).map(cut).collect(), &Weather::default(), Seconds::new(1.0 / 240.0));
+    };
+    let deep = |t: &Terrain, first: i64| {
+        let at = |x: i64| t.world().surface(CellPos::new(first + x, 16));
+        0.5 * (at(11) + at(20)) - 0.5 * (at(15) + at(16))
+    };
+    let mut feed = Feed::new(Meters::new(-60_000.0), Meters::new(60_000.0), Road::default());
+    rut(&mut terrain, 0);
+    for hour in 0..240_u32 {
+        let now = Seconds::new(3600.0 * f64::from(hour));
+        weather.skip(now, 1);
+        feed.lay(&weather, now, &mut terrain);
+    }
+    rut(&mut terrain, 320);
+    let now = Seconds::new(3600.0 * 240.0);
+    weather.skip(now, 1);
+    feed.lay(&weather, now, &mut terrain);
+    let (east, north) = feed.place(Meters::new(2.0), Meters::new(2.0));
+    let beaten = weather.cover(east, north).unwrap().beaten;
+    let (old, new) = (deep(&terrain, 0) / 0.03, deep(&terrain, 320) / 0.03);
+    println!("{beaten:.1} mm of beating rain: {old:.3} of the rut left; the new one {new:.3}");
+    assert!(beaten > 10.0 && old < 0.95 && (new - 1.0).abs() < 1e-6, "{beaten} mm, {old}, {new}");
+}

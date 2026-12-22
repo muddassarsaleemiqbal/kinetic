@@ -139,7 +139,8 @@ Meltwater drains into `kn-terrain` moisture (trapped above still-frozen subsoil 
      Jones's (1998) simple ice-load equation $\Delta R_{\text{ice}} = \frac{1}{\pi \rho_{\text{glaze}}} \sqrt{(R \rho_w)^2 + (3.6\,u\,W)^2}\,\Delta t$,
      adding real gravity sag and doubling wind drag area — causing real conductor sag/clearance faults or pole collapse
      in severe ice storms!
-     Built (decisions §599): `kn_couple_weather::Overhead`; poles do not break yet.
+     Built (decisions §599): `kn_couple_weather::Overhead`, and the poles they hang from
+     (§699): `kn_couple_weather::{Pole, Row}`.
    - **Parts:** Exterior `air_damper` louvres, unheated `wiper_system` blades and unheated `lamp` lenses freeze when
      glaze exceeds $1.5\text{ mm}$ until warmed by `heater_electric` / engine heat!
 
@@ -308,6 +309,9 @@ freezing point (0.66 K per percent, at most 10 K), the film's freeze and thaw on
 `kn-weather-lightning` (rank 10) holds Price & Rind's rates from counter noise, CIGRE's stroke currents, the rolling
 sphere, a line's surge against its insulation and arresters, a struck mast's ground rise, thunder's delay and
 `LightningStrikeEvent`. `kn-weather` runs phases C and D with phase B's rows and queues strikes for `take_strikes`.
+Since 2026-12-22 (§694, §696, §698, §699) `kn_couple_weather` also carries rain to rivers that flood (`River`), lays rain, snow
+and ice on windscreens and works their wipers (`Screen`, `Wiper`), wets and packs an engine's air filter (`WetFilter`), and
+breaks a line's poles (`Row`).
 The breaker trip, the road columns per cell, grip and the snowplough's drift come with plan 1.32.
 Since plan 1.32 (§373) `kn-couple-weather` lays the film and the snow into the terrain, puts flashovers on the AC
 network and gives tyres Svendenius's measured grip on ice (0.08 of dry) and packed snow (0.36); the road columns per

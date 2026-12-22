@@ -46,6 +46,13 @@ pub enum Base {
         /// The underside's longwave emissivity.
         emissivity: f64,
     },
+    /// A room's air, as behind a window: the inner face trades heat with it through this film.
+    Room {
+        /// The room's air at the glass.
+        air: Kelvin,
+        /// The film's conductance, convection and longwave together.
+        film: WattsPerSquareMeterKelvin,
+    },
 }
 
 /// The top face's optical properties.
@@ -162,6 +169,11 @@ impl Column {
         self.base
     }
 
+    /// Changes what lies under it: a cab warmed, a demister blowing on its glass.
+    pub fn set_base(&mut self, base: Base) {
+        self.base = base;
+    }
+
     /// Steps the column over `dt` under `around`: the heat balance as one implicit solve, then the dew or frost that
     /// formed or dried, then the film freezing or melting with the skin's own heat.
     pub fn step(&mut self, dt: Seconds, around: &Surroundings) {
@@ -223,6 +235,7 @@ impl Column {
                 (g, g * deep.value())
             }
             Base::Shut => (0.0, 0.0),
+            Base::Room { air, film } => (film.value(), film.value() * air.value()),
             Base::Open { emissivity } => {
                 let (t, air) = (bottom.temperature, around.air.value());
                 let emitted = emissivity * STEFAN_BOLTZMANN * t * t * t * t;

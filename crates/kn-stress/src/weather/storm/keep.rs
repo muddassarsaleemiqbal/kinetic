@@ -4,7 +4,7 @@
 //! the gauges' last readings and the probes'. What the game sets on the weather again after a restore (the
 //! lightning's targets, the storms' pace) is set again here from the scene, as the weather's save asks.
 
-use kn_couple_weather::{Feed, Gusts, GustsSaved};
+use kn_couple_weather::{Feed, Gusts, GustsSaved, River};
 use kn_units::{Meters, MetersPerSecond};
 use kn_weather::{Saved, WeatherWorld};
 
@@ -14,10 +14,11 @@ use crate::shared::windage::Windage;
 use crate::weather::WeatherKind;
 
 /// A storm's save, as written: the weather, the steps, the site, the town, the craft offshore, the parked vehicles,
-/// the yard, the gauges' readings and the probes', lightning's part and the
-/// gauges' gusts.
-type Kept =
-    (Saved, u64, Option<Site>, [Option<Vec<u8>>; 4], Vec<MetersPerSecond>, (f64, f64), Aimed, Option<GustsSaved>);
+/// the yard, the gauges' readings and the probes', lightning's part, and the gauges' gusts and the river.
+type Kept = (Saved, u64, Option<Site>, [Option<Vec<u8>>; 4], Vec<MetersPerSecond>, (f64, f64), Aimed, Moving);
+
+/// The gauges' gusts and the river.
+type Moving = (Option<GustsSaved>, Option<River>);
 
 /// Where lightning last saw the site's vehicles, east, north and up, and how many it has holed.
 type Aimed = (Vec<[Meters; 3]>, u32);
@@ -78,7 +79,7 @@ impl Storm {
         let moving = self.targets.iter().skip(self.still.len()).map(|t| [t.east, t.north, t.top]).collect();
         let parts = [town, craft, parked, yard];
         let aimed = (moving, self.holed);
-        let blows = self.gusts.as_ref().map(Gusts::saved);
+        let blows = (self.gusts.as_ref().map(Gusts::saved), self.river.clone());
         let kept: Kept = (self.weather.save(), self.steps, site, parts, self.readings.clone(), self.read, aimed, blows);
         kn_save::to_bytes(&kept).map_err(|e| format!("saving the storm: {e}"))
     }
@@ -90,7 +91,7 @@ impl Storm {
     ///
     /// Bytes that are not this scene's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (weather, steps, site, [town, craft, parked, yard], readings, read, aimed, blows): Kept =
+        let (weather, steps, site, [town, craft, parked, yard], readings, read, aimed, (blows, river)): Kept =
             kn_save::from_bytes(bytes).map_err(|e| format!("reading the storm: {e}"))?;
         let grid = self.weather.grid();
         let (size, spacing, grounds) = (grid.size(), grid.spacing(), grid.grounds().to_vec());
@@ -112,6 +113,10 @@ impl Storm {
         pair("craft offshore", self.offshore.as_mut(), craft, |c, bytes| c.load(&bytes))?;
         pair("parked vehicles", self.parked.as_mut(), parked, |p, bytes| p.load(&bytes))?;
         pair("a yard", self.yard.as_mut(), yard, |y, bytes| y.load(&bytes))?;
+        pair("a river", self.river.as_mut(), river, |mine, kept| {
+            *mine = kept;
+            Ok(())
+        })?;
         if readings.len() != self.readings.len() {
             return Err("the storm's save has another number of gauges".to_owned());
         }

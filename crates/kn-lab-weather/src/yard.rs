@@ -46,7 +46,7 @@ fn middle(lab: &Lab) -> DVec3 {
 }
 
 /// Where thing `n` stands: a row west to east.
-fn at(lab: &Lab, n: usize) -> DVec3 {
+pub(crate) fn at(lab: &Lab, n: usize) -> DVec3 {
     middle(lab) + DVec3::new((real(n) - 0.5 * (real(Item::ALL.len()) - 1.0)) * APART, 0.0, SOUTH)
 }
 

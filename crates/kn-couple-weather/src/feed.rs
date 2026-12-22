@@ -26,6 +26,11 @@ const DEGREE_DAY: f64 = 4.0 / 86_400.0;
 /// Water's freezing point, K.
 const FREEZING: f64 = 273.15;
 
+/// The least rain a patch's ruts are smoothed by, kg/m²: a hundredth of what takes a loam's to 1/e.
+const WORTH: f64 = 2.0;
+/// The most patches smoothed each time the weather is laid.
+const SMOOTHED: usize = 16;
+
 /// Lays the weather's snow and road film into the terrain.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Feed {
@@ -38,13 +43,17 @@ pub struct Feed {
     /// When it last laid the weather.
     #[serde(default)]
     clock: Option<Seconds>,
+    /// The rain each patch has been smoothed by, out of its weather cell's count of it, kg/m². A patch put away keeps its
+    /// own, and catches up when it is back.
+    #[serde(default)]
+    smoothed: BTreeMap<PatchKey, f64>,
 }
 
 impl Feed {
     /// A feed for a weather map whose south-west corner lies at the terrain's (`x`, `z`), its roads `road`.
     #[must_use]
     pub fn new(x: Meters, z: Meters, road: Road) -> Self {
-        Self { corner: (x, z), roads: Roads::new(road), laid: BTreeMap::new(), clock: None }
+        Self { corner: (x, z), roads: Roads::new(road), laid: BTreeMap::new(), clock: None, smoothed: BTreeMap::new() }
     }
 
     /// The weather map's (east, north) of the terrain's (`x`, `z`).
@@ -59,6 +68,7 @@ impl Feed {
         let dt = self.clock.map_or(0.0, |before| (now.value() - before.value()).max(0.0));
         self.clock = Some(now);
         let mut thaws = Vec::new();
+        let mut beaten = Vec::new();
         terrain.lay_weather(|key, patch| {
             let centre = key.origin();
             let half = 0.5 * f64::from(u32::try_from(PATCH_CELLS).unwrap_or(32));
@@ -69,6 +79,8 @@ impl Feed {
                 let cover = weather.cover(east, north).unwrap_or_default();
                 let melting = cover.melting.value().max(0.0) * dt;
                 wet(key, patch, melting);
+                let done = *self.smoothed.entry(key).or_insert(cover.beaten);
+                beaten.push((key, cover.beaten - done));
                 self.lay_snow(key, patch, &cover, sample.temperature);
                 let warm = (sample.temperature.value() - FREEZING).max(0.0);
                 let bank = melting.max(DEGREE_DAY * warm * dt);
@@ -82,6 +94,20 @@ impl Feed {
         });
         for (key, melt) in thaws {
             terrain.thaw(key, melt);
+        }
+        self.smooth(beaten, terrain);
+    }
+
+    /// Smooths the ruts of the patches the most rain has beaten since they last were, each given with that rain: no more
+    /// than [`SMOOTHED`] at a time, and none by less than [`WORTH`].
+    fn smooth(&mut self, mut beaten: Vec<(PatchKey, f64)>, terrain: &mut Terrain) {
+        beaten.retain(|(_, rain)| *rain >= WORTH);
+        beaten.sort_by(|(a, x), (b, y)| y.total_cmp(x).then(a.cmp(b)));
+        for (key, rain) in beaten.into_iter().take(SMOOTHED) {
+            terrain.heal(key, KilogramsPerSquareMeter::new(rain));
+            if let Some(done) = self.smoothed.get_mut(&key) {
+                *done += rain;
+            }
         }
     }
 

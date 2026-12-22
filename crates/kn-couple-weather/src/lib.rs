@@ -1,6 +1,6 @@
 //! The weather's seams into the rest of the world (`weather.md` §2; plan 1.32). Each module carries one seam, and
 //! none keeps state the game must save but [`Feed`]'s, the snow it has laid and the roads under it, [`Gusts`]'s drift,
-//! [`WindSea`]'s sea, [`Decks`]' water and ice and [`Taps`]' arcs, arresters and iced spans:
+//! [`WindSea`]'s sea, [`River`]'s water, [`Decks`]' water and ice and [`Taps`]' arcs, arresters and iced spans:
 //!
 //! - [`air`]: a weather sample as the sea-level offsets, humidity, 10 m wind and supercooled water `kn-atmo` samples, so
 //!   engines, wings and sensors breathe the weather.
@@ -11,11 +11,17 @@
 //! - [`gusts`]: the wind's turbulence and the storms' downbursts.
 //! - [`grid`]: a lightning stroke on an overhead line, as an arc to earth on the AC network that its breakers clear.
 //! - [`overhead`]: freezing rain's ice on an overhead line's spans, their tension and sag under it, and their parting.
+//! - [`pole`]: the wood poles those lines hang from, and how they come down one after another.
 //! - [`hail`]: the stones that land on something while hail falls, the dents they leave and the glass they break.
 //! - [`anemometer`]: a cup anemometer's reading anywhere, such as a crane's boom tip.
 //! - [`rail`]: a rail head's state for its adhesion, wet under rain, dew, ice or snow, from the cover where it runs.
 //! - [`drift`]: the wind drifting that snow into the lee of what stands over it, minute by minute.
 //! - [`sea`]: the sea the wind has raised off a coast, by how long it has blown and over how much water.
+//! - [`rivers`]: rain and melt off the land above a river, the river it raises and the land that river floods.
+//! - [`screen`]: rain, snow, frost and ice on a windscreen, how much is seen through it, and a demister.
+//! - [`wiper`]: the wipers that sweep it, their motor's load, and blades frozen to the glass.
+//! - [`solar`]: the light a solar panel gets on its slope, past the snow on it, and how warm its cells run.
+//! - [`filter`]: rain and snow drawn into an engine's air filter, and what they do to its breathing.
 //! - [`decks`]: rain and black ice on truck beds and plates, as the film a load on them slides by.
 
 pub mod air;
@@ -23,14 +29,20 @@ pub mod anemometer;
 pub mod decks;
 pub mod drift;
 pub mod feed;
+pub mod filter;
 pub mod grid;
 pub mod gusts;
 pub mod hail;
 pub mod overhead;
+pub mod pole;
 pub mod rail;
+pub mod rivers;
 pub mod roads;
+pub mod screen;
 pub mod sea;
+pub mod solar;
 pub mod terrain;
+pub mod wiper;
 
 #[cfg(test)]
 mod testing;
@@ -40,11 +52,17 @@ pub use anemometer::cup_wind;
 pub use decks::{Deck, Decks};
 pub use drift::{Blow, drift};
 pub use feed::Feed;
+pub use filter::WetFilter;
 pub use grid::{LineTap, Taps, TapsSaved};
 pub use gusts::{Gusts, GustsSaved};
 pub use hail::Battered;
 pub use overhead::{Conductor, Overhead};
+pub use pole::{Fall, Pole, Row};
 pub use rail::{Line, rail_head};
+pub use rivers::{Catchment, River};
 pub use roads::{Roads, Stretch, Surface};
+pub use screen::Screen;
 pub use sea::{WindSea, fetch};
+pub use solar::Tilted;
 pub use terrain::{road_film, terrain_weather};
+pub use wiper::{Wash, Wiper};

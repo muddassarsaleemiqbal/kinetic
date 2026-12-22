@@ -10,10 +10,12 @@
 //! - [`climate`]: the career's short year and the coast's seasons.
 //! - [`driver`]: the seeded lows, highs and fronts, stepped in exact 600 s sub-steps.
 //! - [`grid`]: the weather at a place and over the map.
+//! - [`forecast`]: the same for the next 72 h, as unsure as a real forecast.
 
 pub mod breeze;
 pub mod climate;
 pub mod driver;
+pub mod forecast;
 pub mod grid;
 pub mod moisture;
 pub mod orographic;
@@ -23,6 +25,7 @@ pub mod wind;
 
 pub use climate::{Calendar, Climate};
 pub use driver::{Settings, SynopticDriver};
+pub use forecast::Forecast;
 pub use grid::{Grid, Ground, Lie, Sample};
 pub use orographic::{Inflow, Land, Orographic};
 pub use phase::{Level, PrecipKind};

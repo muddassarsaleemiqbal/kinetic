@@ -8,6 +8,7 @@ use kn_net_core::{Domain, Network, Node, PortDrive, PortMotion};
 mod faults;
 mod latency;
 mod machines;
+mod solar;
 
 /// `true` if `got` is within `tolerance` (a fraction) of `want`.
 fn close(got: f64, want: f64, tolerance: f64) -> bool {

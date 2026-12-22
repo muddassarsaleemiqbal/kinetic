@@ -355,6 +355,10 @@ accumulated totals, the forecast and the packed cell; WTH-19, WTH-20 and the gri
 (`orographic::rain`, two carried delays solved upwind), once a driver's sub-step on 2 km cells (`grid::relief`), with the lee
 wind of a hydrostatic mountain wave (`orographic::flow`; Queney 1948, Smith 1979) and the sea and land breezes (`breeze`).
 
+**As built (2026-12-22, plan 1.32; `docs/decisions.md` §698).** `forecast::Forecast::issue` runs a copy of the driver and of the
+hills' marks ahead (`Grid::ahead`) and adds §5.2's error after, so without it the forecast is to the bit the weather that comes;
+`forecast::words` gives it in plain words and `forecast::report` as a METAR, a TAF and the barometer's trend.
+
 The warm nose aloft is 10 K at the front's full weight (§382), not 6: WTH-04's own sounding, +3 °C at 800 m over
 −2 °C, is 10.2 K above the standard lapse, and at 6 K the grid never made freezing rain.
 

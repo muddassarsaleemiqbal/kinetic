@@ -137,6 +137,23 @@ impl Grid {
         }
     }
 
+    /// The weather the cell under `place`, east and north, will have at each of `times` (rising, none before the driver's last
+    /// sub-step), to the bit as the grid will fill it then: a copy of the driver and of the relief's marks run on ahead, the
+    /// cells left alone. `None` off the map.
+    #[must_use]
+    pub fn ahead(&self, driver: &SynopticDriver, times: &[Seconds], place: (Meters, Meters)) -> Option<Vec<Sample>> {
+        let ground = self.ground(place.0, place.1)?;
+        let cell = |v: Meters| whole((v.value() / self.spacing.value()).floor());
+        let (column, row) = (cell(place.0)?, cell(place.1)?);
+        let (mut driver, mut relief) = (driver.clone(), self.relief.clone());
+        let look = |time: &Seconds| {
+            driver.advance_to(*time);
+            relief.follow(&driver);
+            sample(&driver, *time, self.centre(column, row), ground, &relief.at(column, row))
+        };
+        Some(times.iter().map(look).collect())
+    }
+
     /// The weather at (`east`, `north`), blended from the four nearest cell centres (the kind from the nearest),
     /// clamped to the grid's edge.
     #[must_use]

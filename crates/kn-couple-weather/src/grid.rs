@@ -5,7 +5,8 @@
 //! fault clears with it, so a reclosing breaker restores the line (IEEE Std 1243-1997 §4; IEC 60071-2 §5.3). An
 //! arrester within reach clamps the surge instead and takes its energy; one that takes more than its rating fails
 //! short to earth, a fault that stays until the arrester is replaced. Freezing rain ices the same lines' spans
-//! ([`Overhead`]); one that parts falls to earth, a fault that stays until the line is mended.
+//! ([`Overhead`]); one that parts falls to earth, and so do those on a pole that breaks ([`Row`]), a fault that stays until the
+//! line is mended.
 
 use kn_math::Complex;
 use kn_net::Handle;
@@ -15,10 +16,13 @@ use kn_units::{Amps, Meters, Seconds};
 use kn_weather_lightning::{Arrester, LightningStrikeEvent, Line, LineStrike, TargetKind, strike_line};
 use kn_weather_synoptic::Sample;
 
-use crate::Overhead;
+use crate::pole::Fall;
+use crate::{Overhead, Row};
 
 /// The current under which an arc's path is taken to have deionised, A: far below any power-follow current.
 const QUENCHED: f64 = 1.0;
+/// The wind under which bare lines' poles are taken to stand, m/s.
+const BLOWS: f64 = 20.0;
 
 /// An overhead line lightning can strike: the lightning target it is, its fault point on the network, and its
 /// arrester, if any.
@@ -55,6 +59,8 @@ pub struct TapsSaved {
     pub arcs: Vec<(u32, bool)>,
     /// The spans with ice on them or down: their tap, the ice's thickness, and whether they are down.
     pub iced: Vec<(u32, Meters, bool)>,
+    /// The poles that have broken: their row, their place in it, and how they fell.
+    pub fallen: Vec<(u32, u32, Fall)>,
 }
 
 /// The lines lightning can strike, and the arcs burning on them.
@@ -62,13 +68,27 @@ pub struct TapsSaved {
 pub struct Taps {
     taps: Vec<LineTap>,
     arcs: Vec<Arc>,
+    /// The poles they hang from, each row with the place in the list of the first span on it.
+    rows: Vec<(usize, Row)>,
 }
 
 impl Taps {
     /// The lines `taps`.
     #[must_use]
     pub fn new(taps: Vec<LineTap>) -> Self {
-        Self { taps, arcs: Vec::new() }
+        Self { taps, arcs: Vec::new(), rows: Vec::new() }
+    }
+
+    /// The same lines on poles: `rows` of them, each with the place in the list of the first span on it.
+    #[must_use]
+    pub fn on_poles(self, rows: Vec<(usize, Row)>) -> Self {
+        Self { rows, ..self }
+    }
+
+    /// How many poles have broken.
+    #[must_use]
+    pub fn fallen(&self) -> usize {
+        self.rows.iter().map(|(_, row)| row.fallen()).sum()
     }
 
     /// The lines, their arresters as they now stand.
@@ -90,7 +110,11 @@ impl Taps {
             .filter(|(_, t)| t.span.down || t.span.glaze.value() > 0.0)
             .map(|(i, t)| (index(i), t.span.glaze, t.span.down))
             .collect();
-        TapsSaved { unguarded, arcs, iced }
+        let fallen = (self.rows.iter().enumerate())
+            .flat_map(|(r, (_, row))| row.poles.iter().enumerate().map(move |(n, pole)| (r, n, pole.down)))
+            .filter_map(|(r, n, down)| down.map(|how| (index(r), index(n), how)))
+            .collect();
+        TapsSaved { unguarded, arcs, iced, fallen }
     }
 
     /// Reads [`Taps::save`] back into taps built the same way: the arresters that had failed taken off, the arcs lit
@@ -103,6 +127,18 @@ impl Taps {
             saved.unguarded.iter().chain(saved.arcs.iter().map(|(i, _)| i)).chain(saved.iced.iter().map(|(i, ..)| i));
         if named.into_iter().any(|&i| tap(i).is_none()) {
             return false;
+        }
+        let place = |i: u32| usize::try_from(i).unwrap_or(usize::MAX);
+        let stands = |&(r, n, _): &(u32, u32, Fall)| {
+            self.rows.get(place(r)).is_some_and(|(_, row)| row.poles.get(place(n)).is_some())
+        };
+        if !saved.fallen.iter().all(stands) {
+            return false;
+        }
+        for &(r, n, how) in &saved.fallen {
+            if let Some(pole) = self.rows.get_mut(place(r)).and_then(|(_, row)| row.poles.get_mut(place(n))) {
+                pole.down = Some(how);
+            }
         }
         for &(i, glaze, down) in &saved.iced {
             if let Some(t) = tap(i).and_then(|i| self.taps.get_mut(i)) {
@@ -136,7 +172,7 @@ impl Taps {
     }
 
     /// `dt` passes over the spans in the weather `air` gives for each line's target, with `load` through them: the wires of
-    /// one that parts under its ice fall to earth, a fault that stays on `net`. How many parted.
+    /// one that parts under its ice fall to earth, and those of one that breaks under them, a fault that stays on `net`. How many spans came down.
     pub fn weigh(
         &mut self,
         air: impl Fn(u32) -> Option<Sample>,
@@ -144,32 +180,55 @@ impl Taps {
         dt: Seconds,
         net: &mut Network<Complex>,
     ) -> usize {
-        let mut parted = 0;
+        let whole = self.taps.iter().filter(|t| !t.span.down).count();
         for tap in &mut self.taps {
             let Some(sample) = air(tap.target) else { continue };
-            if tap.span.stand(tap.target, &sample, load, dt) {
-                parted += 1;
-                if let Some(fault) = net.get_mut(tap.fault) {
-                    fault.kind = FaultKind::LineToEarth;
-                }
+            let _ = tap.span.stand(tap.target, &sample, load, dt);
+        }
+        for (first, row) in &mut self.rows {
+            let on = *first..first.saturating_add(row.poles.len().saturating_sub(1));
+            let Some(taps) = self.taps.get_mut(on) else { continue };
+            let Some(sample) = taps.get(taps.len() / 2).and_then(|t| air(t.target)) else { continue };
+            // Bare lines in an ordinary wind stand.
+            if sample.wind.speed().value() < BLOWS && taps.iter().all(|t| t.span.glaze.value() <= 0.0 && !t.span.down) {
+                continue;
+            }
+            let mut spans: Vec<Overhead> = taps.iter().map(|t| t.span).collect();
+            if row.stand(&mut spans, &sample) > 0 {
+                taps.iter_mut().zip(spans).for_each(|(tap, span)| tap.span = span);
             }
         }
-        parted
+        for fault in self.earthed() {
+            if let Some(fault) = net.get_mut(fault) {
+                fault.kind = FaultKind::LineToEarth;
+            }
+        }
+        whole.saturating_sub(self.taps.iter().filter(|t| !t.span.down).count())
     }
 
-    /// Strings every span that is down anew, bare, and clears its fault.
+    /// Sets up new poles for the broken ones, strings every span that is down anew, bare, and clears their faults.
     pub fn mend(&mut self, net: &mut Network<Complex>) {
-        for tap in self.taps.iter_mut().filter(|t| t.span.down) {
-            (tap.span.glaze, tap.span.down) = (Meters::ZERO, false);
-            if let Some(fault) = net.get_mut(tap.fault) {
+        for fault in self.earthed() {
+            if let Some(fault) = net.get_mut(fault) {
                 fault.kind = FaultKind::None;
             }
         }
+        self.rows.iter_mut().for_each(|(_, row)| row.mend());
+        for tap in self.taps.iter_mut().filter(|t| t.span.down) {
+            (tap.span.glaze, tap.span.down) = (Meters::ZERO, false);
+        }
     }
 
-    /// The faults of the lines with a span down.
+    /// The faults of the lines with a span down or a pole broken.
     fn earthed(&self) -> Vec<Handle<Fault>> {
-        self.taps.iter().filter(|t| t.span.down).map(|t| t.fault).collect()
+        let parted = self.taps.iter().filter(|t| t.span.down).map(|t| t.fault);
+        let hangs = self.rows.iter().flat_map(|(first, row)| {
+            let broken = row.poles.iter().enumerate().filter(|(_, p)| p.down.is_some());
+            // The last pole holds the last span.
+            let on = move |n: usize| first.saturating_add(n.min(row.poles.len().saturating_sub(2)));
+            broken.filter_map(move |(n, _)| self.taps.get(on(n)).map(|t| t.fault))
+        });
+        parted.chain(hangs).collect()
     }
 
     /// The number of arcs burning.

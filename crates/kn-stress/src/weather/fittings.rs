@@ -1,0 +1,203 @@
+//! What the weather lab's yard has fitted (`weather.md` §8.2, bench 2): the off-grid [`Shed`] under solar panels, and the glass and
+//! the air filters of its two pickups in the open. The black one stands parked and cold; the white one has its engine running, its
+//! demister on, its wipers going and its filter drawing what a motorway drive draws, driven into the weather at that speed.
+
+use kn_couple_weather::screen::Meets;
+use kn_couple_weather::{Screen, WetFilter, Wiper};
+use kn_net::dc::{Panel, PanelSpec};
+use kn_units::{
+    CubicMetersPerSecond, Kelvin, Meters, MetersPerSecond, NewtonMeters, Radians, Seconds, Watts, WattsPerSquareMeter,
+};
+use kn_weather::WeatherWorld;
+use kn_weather_synoptic::Sample;
+
+use super::shed::{Shed, load};
+use crate::save::part;
+
+/// How steep a pickup's windscreen is, rad from level (55°).
+const RAKE: Radians = Radians::new(0.96);
+/// The demister's air, and the drive the white pickup is on: its speed and its engine's air.
+const DEMISTS: f64 = 35.0;
+const DRIVES: (MetersPerSecond, CubicMetersPerSecond) = (MetersPerSecond::new(28.0), CubicMetersPerSecond::new(0.06));
+/// The wipers' motor on a 13.8 V harness: V·s/rad and Ω (a pickup's, as the wiper's own tests have it).
+const MOTOR: (f64, f64, f64) = (13.8, 0.028, 0.35);
+/// The wipers' step, s, and the longest they are run for at the end of a stretch: some strokes there and back.
+const FINE: f64 = 1.0 / 240.0;
+const STROKES: f64 = 4.0;
+/// How often the blades pass in the rest of a stretch, s: about a third as often as they go.
+const PASSES: f64 = 4.0;
+/// The shed's longest step, s: its controller hunts for the panels' best point step by step, and must keep up with the sun.
+const SHED: f64 = 1.0;
+/// The shed's battery at the start, 0 to 1.
+const CHARGE: f64 = 0.6;
+
+/// What one pickup's glass and filter read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fitted {
+    /// The share of the view through its windscreen that is clear, 0 to 1.
+    pub clear: f64,
+    /// The water, the ice with the frost, and the snow on the glass, g/m².
+    pub bears: [f64; 3],
+    /// Its wipers' strokes a minute, none while they are off, and whether ice holds them.
+    pub wipes: Option<(f64, bool)>,
+    /// How many times as hard its engine pulls its air through the filter as through a dry one.
+    pub filter: f64,
+}
+
+/// What the shed and its panels read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Powered {
+    /// The light on the panels' glass.
+    pub light: WattsPerSquareMeter,
+    /// The panels' power, and the load on the sockets.
+    pub power: [Watts; 2],
+    /// The snow lying on the panels, m.
+    pub snow: Meters,
+    /// The battery's charge, 0 to 1, and whether the inverter runs.
+    pub charge: f64,
+    /// Whether the inverter runs.
+    pub on: bool,
+}
+
+/// One pickup's.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct Car {
+    glass: Screen,
+    filter: WetFilter,
+    wiper: Option<Wiper>,
+}
+
+/// The yard's fittings.
+pub struct Fittings {
+    shed: Shed,
+    light: WattsPerSquareMeter,
+    load: Watts,
+    cars: [Car; 2],
+}
+
+impl Car {
+    fn new(air: Kelvin, runs: bool) -> Self {
+        Self { glass: Screen::new(RAKE, air), filter: WetFilter::pickup(), wiper: runs.then(Wiper::pickup) }
+    }
+
+    /// `dt` in the weather it `meets`.
+    fn stand(&mut self, meets: &Meets, weather: &Sample, dt: Seconds) {
+        let Some(wiper) = &mut self.wiper else {
+            self.glass.set_cab(meets.around.air, false);
+            self.glass.step(meets, dt);
+            return;
+        };
+        let warm = Kelvin::from_celsius(DEMISTS).unwrap_or(meets.around.air);
+        self.glass.set_cab(warm, true);
+        let _ = self.filter.step(weather, DRIVES.1, DRIVES.0, dt);
+        let wiped = dt.value().min(STROKES);
+        let mut skipped = dt.value() - wiped;
+        while skipped > 1e-9 {
+            let step = skipped.min(PASSES);
+            skipped -= step;
+            self.glass.step(meets, Seconds::new(step));
+            wiper.sweep(&mut self.glass);
+        }
+        let (volts, k, ohms) = MOTOR;
+        let mut left = wiped;
+        while left > 1e-9 {
+            let step = left.min(FINE);
+            left -= step;
+            self.glass.step(meets, Seconds::new(step));
+            let torque = NewtonMeters::new(k * (volts - k * wiper.motor().value()) / ohms);
+            wiper.turn((torque, k * k / ohms), &mut self.glass, Seconds::new(step));
+        }
+    }
+
+    fn reads(&self) -> Fitted {
+        let [water, ice, frost, snow] = self.glass.bears().map(|m| m.value() * 1e3);
+        Fitted {
+            clear: self.glass.clear(),
+            bears: [water, ice + frost, snow],
+            wipes: self.wiper.map(|w| (w.a_minute(), w.held())),
+            filter: self.filter.restricts(),
+        }
+    }
+}
+
+impl Fittings {
+    /// The fittings in air at `air`.
+    pub(super) fn new(air: Kelvin) -> Self {
+        Self {
+            shed: Shed::new(CHARGE),
+            light: WattsPerSquareMeter::new(0.0),
+            load: Watts::ZERO,
+            cars: [Car::new(air, false), Car::new(air, true)],
+        }
+    }
+
+    /// `dt` up to `now` under `weather` at `at` on the map.
+    pub(super) fn stand(&mut self, weather: &WeatherWorld, now: Seconds, dt: Seconds, at: (Meters, Meters)) {
+        let (Some(sample), Some(around)) = (weather.weather(at.0, at.1), weather.around(now, at.0, at.1)) else {
+            return;
+        };
+        for (car, speed) in self.cars.iter_mut().zip([MetersPerSecond::new(0.0), DRIVES.0]) {
+            car.stand(&Meets { around, falls: (sample.kind, sample.rate), speed }, &sample, dt);
+        }
+        let snowy = weather.cover(at.0, at.1).is_some_and(|c| c.snow.water.value() > 0.0);
+        let light = weather.light(now, at.0, at.1, Meters::new(0.0));
+        self.light = light.map_or(WattsPerSquareMeter::new(0.0), |l| self.shed.roof.falls(&l, snowy));
+        self.shed.roof.stand(&sample, self.light, dt);
+        let through = WattsPerSquareMeter::new(self.light.value() * self.shed.roof.passes());
+        let cells = Panel::cells_at(&PanelSpec::mono_400(), through, sample.temperature);
+        self.load = load(weather.driver().settings().calendar.hour(now));
+        let mut left = dt.value();
+        while left > 1e-9 {
+            let step = left.min(SHED);
+            left -= step;
+            self.shed.step(through, cells, self.load, Seconds::new(step));
+        }
+    }
+
+    /// The parked pickup's and the running one's.
+    #[must_use]
+    pub fn cars(&self) -> [Fitted; 2] {
+        let [parked, runs] = &self.cars;
+        [parked.reads(), runs.reads()]
+    }
+
+    /// The shed's.
+    #[must_use]
+    pub fn shed(&self) -> Powered {
+        Powered {
+            light: self.light,
+            power: [self.shed.makes(), self.load],
+            snow: self.shed.roof.snow.depth(),
+            charge: self.shed.charge(),
+            on: self.shed.on(),
+        }
+    }
+
+    pub(super) fn save(&self) -> Result<Vec<u8>, String> {
+        part::write(&(self.shed.save()?, self.light, self.load, &self.cars), "the yard's fittings")
+    }
+
+    pub(super) fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let shed: Vec<u8>;
+        (shed, self.light, self.load, self.cars) = part::read(bytes, "the yard's fittings")?;
+        self.shed.load(&shed)
+    }
+
+    /// What it reads, for the scene's hash.
+    pub(super) fn reads(&self) -> [f64; 8] {
+        let ([a, b], shed) = (self.cars(), self.shed());
+        [
+            a.clear,
+            a.bears[1],
+            b.clear,
+            b.filter,
+            shed.light.value(),
+            shed.power[0].value(),
+            shed.snow.value(),
+            shed.charge,
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests;

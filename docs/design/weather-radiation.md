@@ -155,6 +155,7 @@ skies.
 - **Snow cover on panels:** When `snow_depth` on a tilted `pv_module` exceeds $10\text{ mm}$ (before sliding off past
   tilt $> 35^\circ$ and $T > 0\,^\circ\text{C}$), snow optical transmittance attenuates $G_{\text{POA}}$ exponentially
   ($\exp(-0.08\,d_{\text{snow,mm}})$), matching `docs/catalogue/power-electronics.md` (`pv_module`: "dirt and snow cover").
+  **Built** (`docs/decisions.md` §697): `kn_couple_weather::Tilted` on `kn_net::dc::Panel`.
 
 ---
 

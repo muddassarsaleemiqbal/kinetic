@@ -9,6 +9,8 @@
 use kn_units::WattsPerSquareMeter;
 use kn_units::{JoulesPerSquareMeterKelvin, KilogramsPerSquareMeterSecond, MetersPerSecond, Seconds};
 use kn_weather_radiation::ground::convection;
+use kn_weather_surface::ice::FREEZING;
+use kn_weather_surface::runoff::smooths;
 use kn_weather_surface::snow::rain_heat;
 use kn_weather_surface::{Drying, Film, Road, Snowpack, penman};
 use kn_weather_synoptic::{PrecipKind, Sample};
@@ -54,6 +56,11 @@ pub struct Cover {
     pub snow: Snowpack,
     /// How fast that snow melts and runs off over the ground.
     pub melting: KilogramsPerSquareMeterSecond,
+    /// The rain that has beaten its bare soil since the weather began, its thaws counted as rain, kg/m²
+    /// (`kn_weather_surface::runoff::smooths`): what smooths shallow ruts.
+    pub beaten: f64,
+    /// Whether its surface was frozen when it was last stepped.
+    pub frozen: bool,
 }
 
 /// What the sky gives a surface at `temperature` taking in `takes` of the sunlight and emitting `emits`.
@@ -101,6 +108,11 @@ impl Cover {
             self.melting = KilogramsPerSquareMeterSecond::new(0.0);
         }
         let falling = KilogramsPerSquareMeterSecond::new(rain);
+        let frozen = air.value() < FREEZING;
+        if self.snow.water.value() <= 0.0 {
+            self.beaten += smooths(falling, (self.frozen, frozen), dt);
+        }
+        self.frozen = frozen;
         self.film.step(road, dt, falling, drying(weather, sky));
         self.film.settle(air, JoulesPerSquareMeterKelvin::new(ASPHALT));
     }

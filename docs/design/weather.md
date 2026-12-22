@@ -395,7 +395,10 @@ own readings: the sun and the light on bench 2, the road film, ice and snow on a
 their alarm above 9.8 m/s at 20 m and higher on bench 4, the strikes, flashovers, arresters, trips and the last strike's
 thunder delay over Scene D's town and its cranes on bench 5, and on bench 6 the budgets against §5.2 and the hash check.
 `C` steps benches 1 to 5 through the five kinds of weather, as `W` flies the camera; `T` and `Shift+T` skip an hour and
-a day. Not built yet, each named on its bench: the 72 h forecast and the +30 d skip, the PV rig and the RAM readout.
+a day. Not built yet, each named on its bench: the +30 d skip, which
+waits for the speed pass, and the RAM readout. Since 2026-12-22 (§694, §696 to §699) bench 1 has a river that rises over its banks and
+the 72 h forecast for its ford, and bench 2 the off-grid shed under solar panels, the pickups' windscreens, one parked and one on
+the move, and a line of three spans whose poles break.
 
 **As built (2026-12-22, plan 1.32; `docs/decisions.md` §559).** Four benches gained the rigs the plan gives them, drawn
 larger than life over the map, the pointer on one reading it. Bench 2 has the yard: pickups black and white in the open,

@@ -6,12 +6,13 @@
 //!   cylinder across the wind (Incropera & DeWitt 2011, eq. 7.53).
 //! - **The span** hangs as a parabola under its weight and the wind across it, `F = ½ ρ v² (d + 2t)` with a drag
 //!   coefficient of 1.0 (EN 50341-1, 4.4.1.1). Its tension follows from the one it was strung at by the elastic and thermal
-//!   change of length, `H² (H − H₀ + E A w₀² L² / (24 H₀²) + E A α ΔT) = E A w² L² / 24` (Kiessling, Nefzger, Nolasco &
+//!   change of length and any slack `s`, `H² (H − H₀ + E A w₀² L² / (24 H₀²) + E A (α ΔT + s / L)) = E A w² L² / 24` (Kiessling, Nefzger, Nolasco &
 //!   Kaintzyk, *Overhead Power Lines*, Springer 2003, ch. 14), and its sag is `w L² / (8 H)`.
 //! - **It parts** where the tension passes the conductor's rated strength less what the span's joints and years have taken off
 //!   it, a share of up to a fifth that is each span's own (an estimate).
 //!
-//! Left out: ice that slides off as it melts, conductors that gallop, poles that break and creep in the aluminium.
+//! The poles it hangs from break too ([`crate::pole`]). Left out: ice that slides off as it melts, conductors that gallop and creep
+//! in the aluminium.
 
 use kn_math::det;
 use kn_units::{
@@ -101,21 +102,34 @@ impl Overhead {
     }
 
     /// The load on a metre of it in `wind` across it, N/m: its weight and its ice's, and the wind.
-    fn load(&self, wind: MetersPerSecond) -> f64 {
+    pub(crate) fn load(&self, wind: MetersPerSecond) -> f64 {
         let across = self.conductor.diameter.value() + 2.0 * self.glaze.value();
         let blown = 0.5 * AIR.0 * wind.value() * wind.value() * across;
         det::hypot((self.conductor.mass + self.ice()).value() * G, blown)
     }
 
+    /// How wide the wind finds it, ice and all.
+    #[must_use]
+    pub fn width(&self) -> Meters {
+        Meters::new(self.conductor.diameter.value() + 2.0 * self.glaze.value())
+    }
+
     /// Its tension at `temperature` in `wind` across it.
     #[must_use]
     pub fn tension(&self, temperature: Kelvin, wind: MetersPerSecond) -> Newtons {
+        self.pull(temperature, wind, Meters::ZERO)
+    }
+
+    /// Its tension with its ends `slack` nearer each other than it was strung, or further apart below zero.
+    #[must_use]
+    pub fn pull(&self, temperature: Kelvin, wind: MetersPerSecond, slack: Meters) -> Newtons {
         let c = &self.conductor;
         let stiff = c.modulus.value() * c.area.value();
         let strung = det::max(self.strung.value(), 1.0);
         let reach = |w: f64| stiff * w * w * self.length.value() * self.length.value() / 24.0;
         let k = reach(c.mass.value() * G) / (strung * strung) - strung
-            + stiff * c.expansion * (temperature.value() - STRUNG);
+            + stiff
+                * (c.expansion * (temperature.value() - STRUNG) + slack.value() / det::max(self.length.value(), 1.0));
         let pull = reach(self.load(wind));
         // H³ + k H² = pull has one positive root; Newton's steps from above it fall to it.
         let mut h = det::max(-k, 0.0) + det::pow(pull, 1.0 / 3.0);

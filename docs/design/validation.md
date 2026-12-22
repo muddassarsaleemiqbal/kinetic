@@ -246,6 +246,7 @@ Hobbyists and makers are Kinetic's first real-work audience (`PLAN.md` §24). Ea
   - Net 24-hour energy surplus: $+588\text{ Wh}$ ($\text{SoC}$ rises from $50.0\,\%$ to $\approx 61.5\,\%$ at 24:00, after a 07:00 pre-dawn trough at $38.8\,\%$).
   - Peak evening load ($1300\text{ W}$ AC $\Rightarrow 1459\text{ W}$ DC, $I_{\text{DC}} = 57.0\text{ A}$): total battery + $35\text{ mm}^2$ cable resistance $= 17.0\text{ m}\Omega \Rightarrow$ inverter input voltage sags by $0.97\text{ V}$ (to $24.63\text{ V}$, safely above a $21\text{ V}$ low-voltage cutoff).
 - **Sources:** IEC 61724-1 (PV yield); IEC 60228; Linden & Reddy, ch. 35; ngspice/SciPy energy-balance reference.
+- **As built** (`docs/decisions.md` §697): real modules lose 3 % in dim light, which the case leaves out, so they make 3,486 Wh and the day ends at 57 %.
 - **Tolerance:** 2 % on daily Wh harvest & consumption; $\pm 1.5\,\%$ SoC; 1 % on peak voltage sag.
 
 ### `MKR-02` — Workshop Sub-Panel Wiring with RCDs and MCBs

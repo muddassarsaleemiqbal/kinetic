@@ -1169,7 +1169,8 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
    diffusion driven by rain and frost cycles), so the mass ledger stays exact; deeper ruts and dug ground stay until
    graded. **Healing applies everywhere** (pre-validation 2026-12-12): a patch that was not resident catches up on load
    from its region's last-update step and the weather history integral (§2.5), so ruts do not heal only near the
-   player.
+   player. **Built** (`decisions.md` §695): `Terrain::heal` by WEPP's law for the rain on bare soil, laid on by the weather's
+   feed, which keeps what rain a patch has yet to be given.
 6. **Tyre contact sample budget (`docs/design/tyres-tracks-rail.md`):** Confirm whether the fixed 16-sample stack array
    in `PatchQuery` covers all planned tyre brush models (including wide agricultural/flotation tyres and duals) and
    multi-link crawler shoes without needing dynamic allocation.
