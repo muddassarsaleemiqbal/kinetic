@@ -20476,3 +20476,36 @@ its punch stiffness (`Springing`). Tyres and rigid shoes, whose soil does not gi
 two goes costs what it costs in one, and a station in its leader's rut still pays nothing. Tracks on the four soils with Das's
 constants drag a tenth more, so their scenes' hashes move. **Left:** a contact of another size than the one that left a rut
 reads the springback by its own stiffness, as it reads the depth by its own width.
+
+## 530. L4, the town's grid that wakes on a fault; reductions that come and go (plan 1.41, `lod.md` §5.1; LOD-08 at a town's size) (2026-12-22)
+
+**Decision** (`kn_stress::lod`, `kn-forge run L4`).
+- **The scene.** Scene D's layout, a hundred feeders of fifty buses, in rows across 4 km. Every half feeder (a street,
+  from one breaker to the next) is reduced to its exact equivalent unless the player is within 120 m or something is
+  wrong on it. A strike every 2 s flashes over the nearest of a thousand flash points, a third of them across all three
+  phases; its street is back in the solve before that step is solved, and is reduced again a second after its breakers
+  are shut. Ninety cars charge at 11 kW, their packs cell by cell, stepped every tick near the player and at 60 or
+  10 Hz away from it; ten of the farm's gensets synchronise with the grid and carry 60 % of their rating, their breakers
+  tripped with their feeder's.
+- **Loads.** 50 to 350 W a phase a bus, a street's homes after diversity (an estimate): with its cars a feeder draws
+  about 40 kVA, so twenty-five fill a 1 MVA station. Scene D's own loads come to eight times its stations' rating; its
+  buses sag to where no charger would run. Scene D stays as it is.
+- **A street is taken whole.** Eliminating nodes only while they have four neighbours or fewer (§453) took 42 % of a
+  street's: each bus's neutral joins three phases and two spans. The reduced town was then slower than the whole one,
+  a dense block in the place of a sparse line. A street has about fifteen nodes on its edge however long it is, so its
+  whole interior goes: 94.5 % of the bus nodes. `Reduction::attach` and `KronBlock::new` take the bound.
+- **One equivalent for good.** Each re-taking of a reduction added a Norton element to the network, for ever.
+  `Reduction::release` and `renew` reuse the one it was given; the Ward equivalent (§456) does too.
+- **Bare nodes make no part.** A node no element joins was a part of its own, solved every step: a reduced town had
+  19,000. They are left out and keep their potentials. No other scene has any that move (the hashes of A, C, D, E, I, M3,
+  M5, W3, DW4, AW6 and T6 are unchanged).
+- **W3's save** left out when each open breaker was to be shut again, so a restored town shut it late. It is in now.
+
+**Effect.** In CI a 500-bus town runs beside its whole twin for 15 s and seven strikes. Breakers trip and the genset
+joins on the same steps; every bus stands within 0.13 µV of the twin's until cars charge, and within 13 mV of 230 V
+after (their currents are held between their steps); the packs take the same charge. L4 saves and goes on bit for bit,
+and hashes the same on 1 and 10 threads. On this VM (dev profile, not the gate machine) ×1 averages 7.1 ms a frame
+against 2.8 and its worst, on a strike, is 12.8 ms against 8.5; ×8 averages 38.4 against 22.5, 5.4 times ×1. Reducing
+and waking take 0.02 ms.
+
+**Left.** A wake finds every part of the network again, not only its own, the worst frame's cost (speed phase).

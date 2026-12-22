@@ -4148,6 +4148,7 @@ dependencies = [
  "kn-net-fluid",
  "kn-sparse",
  "kn-units",
+ "serde",
 ]
 
 [[package]]
@@ -4456,6 +4457,7 @@ dependencies = [
  "kn-hydro",
  "kn-impact",
  "kn-implicit",
+ "kn-lod-net",
  "kn-math",
  "kn-net",
  "kn-net-core",

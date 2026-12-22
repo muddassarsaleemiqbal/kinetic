@@ -7,7 +7,7 @@ mod ward;
 use kn_math::Complex;
 use kn_sparse::{Lu, Scalar};
 
-use crate::KronBlock;
+use crate::{KronBlock, MOST_DEGREE};
 
 /// A deterministic sequence for the test networks (a 64-bit linear congruential generator, Knuth's MMIX constants).
 struct Lcg(u64);
@@ -95,7 +95,7 @@ fn power<S: Scalar>(entries: &[(usize, usize, S)], x: &[S]) -> S {
 fn check<S: Scalar>(n: usize, entries: &[(usize, usize, S)], injections: &[S], fed: &[usize]) -> (f64, f64, f64) {
     let full = solve(n, entries, injections);
     let candidates: Vec<usize> = (0..n).filter(|k| !fed.contains(k)).collect();
-    let block = KronBlock::new(n, entries, &candidates).unwrap();
+    let block = KronBlock::new(n, entries, &candidates, MOST_DEGREE).unwrap();
     let m = block.boundary().len();
     let reduced = solve(m, block.reduced(), &block.injection(injections));
     let restored = block.restore(&reduced, injections);

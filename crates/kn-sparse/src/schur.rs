@@ -7,7 +7,7 @@
 use crate::{Lu, Scalar, SolveError};
 
 /// A matrix's interior eliminated.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Schur<S: Scalar> {
     /// The interior's own matrix, factorised, in the interior's local order.
     lu_ii: Lu<S>,

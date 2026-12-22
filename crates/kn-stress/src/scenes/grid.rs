@@ -30,12 +30,41 @@ const FAULT_EVERY: u64 = 120;
 const FAULT_STEPS: u64 = 3;
 const RECLOSE_AFTER: u64 = 240;
 
+/// One feeder's layout: its two breakers, its fault point, and each bus's nodes with the indices of the line that
+/// reaches it and of its load.
+pub(crate) struct Feeder {
+    pub(crate) breakers: [Handle<Breaker>; 2],
+    pub(crate) fault: Handle<Fault>,
+    pub(crate) buses: Vec<Bus>,
+}
+
+/// A grid's size: its stations, the feeders each has, and what stands along each.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Size {
+    pub(crate) stations: usize,
+    pub(crate) feeders: usize,
+    pub(crate) street: Street,
+}
+
+/// One bus on a feeder.
+#[derive(Clone, Copy)]
+pub(crate) struct Bus {
+    pub(crate) nodes: [Node; 4],
+    pub(crate) line: usize,
+    pub(crate) load: usize,
+}
+
+/// The grid's controls as saved: when each breaker opened, the fault schedule's draws, the fault on, and the trips.
+pub(crate) type Controls = (Vec<Option<u64>>, Rng, Option<(usize, u64)>, usize);
+
 /// The grid as a part.
 pub(crate) struct Grid {
     pub(crate) net: usize,
     generators: Vec<Handle<Generator>>,
     pub(crate) breakers: Vec<Handle<Breaker>>,
     faults: Vec<Handle<Fault>>,
+    /// Each feeder's layout.
+    pub(crate) feeders: Vec<Feeder>,
     /// When each breaker was last seen open (step), for reclosing.
     opened: Vec<Option<u64>>,
     rng: Rng,
@@ -51,7 +80,7 @@ pub(crate) fn nodes<const N: usize>(net: &mut Network<Complex>) -> [Node; N] {
 }
 
 /// What stands along a feeder: its buses, and the least and most each phase of a bus takes, W.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Street {
     pub(crate) buses: usize,
     pub(crate) load: (f64, f64),
@@ -69,33 +98,39 @@ pub(crate) fn feeder(
     lv: [Node; 3],
     street: Street,
     breakers: &mut Vec<Handle<Breaker>>,
-) -> Handle<Fault> {
+) -> Feeder {
     let (r, l) = (Ohms::new(0.193e-3 * 30.0), Henries::new(0.080e-3 * 30.0 / OMEGA));
     let phase = Volts::new(400.0 / libm::sqrt(3.0));
     let head: [Node; 3] = nodes(net);
     let [a, b, c] = lv;
     let [ha, hb, hc] = head;
     // Instantaneous releases at 7.5 In, inside a thermal-magnetic MCCB's 5 to 10 In.
-    breakers.push(net.add(Breaker::moulded_case([a, b, c, ha, hb, hc], Amps::new(250.0), Amps::new(1875.0))));
+    let first = net.add(Breaker::moulded_case([a, b, c, ha, hb, hc], Amps::new(250.0), Amps::new(1875.0)));
+    breakers.push(first);
+    let mut second = first;
     let mut at = [ha, hb, hc, Node::REFERENCE];
     let mut fault = None;
+    let mut buses = Vec::with_capacity(street.buses);
     for k in 0..street.buses {
         if k == street.buses / 2 {
             let [pa, pb, pc, pn] = at;
             let [qa, qb, qc] = nodes(net);
-            breakers.push(net.add(Breaker::moulded_case([pa, pb, pc, qa, qb, qc], Amps::new(125.0), Amps::new(937.5))));
+            second = net.add(Breaker::moulded_case([pa, pb, pc, qa, qb, qc], Amps::new(125.0), Amps::new(937.5)));
+            breakers.push(second);
             at = [qa, qb, qc, pn];
         }
         let next: [Node; 4] = nodes(net);
-        net.add(Line::new(&at, &next, r, l));
+        let line = net.add(Line::new(&at, &next, r, l)).index();
         let power = [(); 3].map(|()| Watts::new(rng.range(street.load.0, street.load.1)));
-        net.add(Load::star(next, power, rng.range(0.85, 0.98), phase, OMEGA));
+        let load = net.add(Load::star(next, power, rng.range(0.85, 0.98), phase, OMEGA)).index();
+        buses.push(Bus { nodes: next, line, load });
         if k == 2 {
             fault = Some(net.add(Fault::new(next)));
         }
         at = next;
     }
-    fault.unwrap_or_else(|| net.add(Fault::new(at)))
+    let fault = fault.unwrap_or_else(|| net.add(Fault::new(at)));
+    Feeder { breakers: [first, second], fault, buses }
 }
 
 impl Grid {
@@ -115,11 +150,17 @@ impl Grid {
 
     /// The grid, its network solved with `settings` (the gates solve it with exact latency and without).
     pub(crate) fn add_with(stage: &mut Stage, k: u32, seed: u64, settings: kn_net::Settings) -> Self {
+        let stations = GENERATORS * usize::try_from(k.max(1)).unwrap_or(1);
+        Self::add_sized(stage, Size { stations, feeders: FEEDERS, street: STREET }, seed, settings)
+    }
+
+    /// The grid of `size`.
+    pub(crate) fn add_sized(stage: &mut Stage, size: Size, seed: u64, settings: kn_net::Settings) -> Self {
         let mut rng = Rng::new(seed ^ 0xD0D0);
         let mut c = Coupled::new(Network::<Complex>::new(settings));
         c.net.set_frequency(RadiansPerSecond::new(OMEGA));
-        let (mut generators, mut breakers, mut faults) = (Vec::new(), Vec::new(), Vec::new());
-        for _ in 0..GENERATORS * usize::try_from(k.max(1)).unwrap_or(1) {
+        let (mut generators, mut breakers, mut feeders) = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..size.stations {
             let net = &mut c.net;
             let hv: [Node; 4] = nodes(net);
             let lv: [Node; 3] = nodes(net);
@@ -131,25 +172,40 @@ impl Grid {
             let [la, lb, lc] = lv;
             let t = [ha, hb, hc, la, lb, lc, Node::REFERENCE];
             net.add(Transformer::dyn11(t, rating, Volts::new(690.0), Volts::new(400.0), 0.06, 0.01, OMEGA));
-            for _ in 0..FEEDERS {
-                faults.push(feeder(net, &mut rng, lv, STREET, &mut breakers));
+            for _ in 0..size.feeders {
+                feeders.push(feeder(net, &mut rng, lv, size.street, &mut breakers));
             }
         }
         stage.ac.push(c);
-        Self::of(stage.ac.len() - 1, generators, breakers, faults, rng)
+        Self::of(stage.ac.len() - 1, generators, breakers, feeders, rng)
     }
 
-    /// The controls of the grid at `stage.ac[net]`: its generators turned, a fault put on one of `faults` every half
+    /// The controls of the grid at `stage.ac[net]`: its generators turned, a fault put on one of `feeders` every half
     /// second (drawn from `rng`), and the `breakers` it trips closed again.
     pub(crate) fn of(
         net: usize,
         generators: Vec<Handle<Generator>>,
         breakers: Vec<Handle<Breaker>>,
-        faults: Vec<Handle<Fault>>,
+        feeders: Vec<Feeder>,
         rng: Rng,
     ) -> Self {
         let opened = vec![None; breakers.len()];
-        Self { net, generators, breakers, faults, opened, rng, applied: None, trips: 0, own_faults: true }
+        let faults = feeders.iter().map(|f| f.fault).collect();
+        Self { net, generators, breakers, faults, feeders, opened, rng, applied: None, trips: 0, own_faults: true }
+    }
+
+    /// Its controls' state, for a scene that saves them (its network is saved with its stage).
+    pub(crate) fn controls(&self) -> Controls {
+        (self.opened.clone(), self.rng.clone(), self.applied, self.trips)
+    }
+
+    /// Reads [`Grid::controls`]' state back; false, changing nothing, if it is another grid's.
+    pub(crate) fn set_controls(&mut self, (opened, rng, applied, trips): Controls) -> bool {
+        let same = opened.len() == self.opened.len();
+        if same {
+            (self.opened, self.rng, self.applied, self.trips) = (opened, rng, applied, trips);
+        }
+        same
     }
 }
 

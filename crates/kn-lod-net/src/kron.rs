@@ -4,17 +4,18 @@
 //! the elimination goes (Tinney and Walker, *Direct solutions of sparse network equations by optimally ordered
 //! triangular factorization*, Proc. IEEE 55(11), 1967): a node is taken, fewest neighbours first, only while it has at
 //! most [`MOST_DEGREE`], so series chains, tees and four-way manifolds go and busbars stay, and the reduced matrix never
-//! grows denser than the network it replaces by more than six new couplings a node.
+//! grows denser than the network it replaces by more than six new couplings a node. An interior with few boundary nodes
+//! (a street between two breakers) is better taken whole, however its nodes join: the caller gives the bound.
 
 use std::collections::BTreeSet;
 
 use kn_sparse::{Scalar, Schur, SolveError};
 
-/// The most neighbours a node may have, as the elimination goes, to be eliminated.
+/// The most neighbours a node may have, as the elimination goes, to be eliminated from an interior of any shape.
 pub const MOST_DEGREE: usize = 4;
 
 /// A network's linear interior eliminated.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct KronBlock<S: Scalar> {
     interior: Vec<usize>,
     boundary: Vec<usize>,
@@ -22,9 +23,15 @@ pub struct KronBlock<S: Scalar> {
 }
 
 /// The nodes to eliminate from `candidates` in the `n`-node network whose matrix has entries at `pairs`: repeatedly
-/// the candidate with the fewest neighbours (the lowest index on a tie), while it has at most [`MOST_DEGREE`], its
+/// the candidate with the fewest neighbours (the lowest index on a tie), while it has at most `most`, its
 /// neighbours then joined to each other as its elimination joins them. Ascending.
-fn chosen(n: usize, pairs: &[(usize, usize)], candidates: &[usize]) -> Vec<usize> {
+fn chosen(n: usize, pairs: &[(usize, usize)], candidates: &[usize], most: usize) -> Vec<usize> {
+    if most >= n {
+        let mut all: Vec<usize> = candidates.iter().copied().filter(|&c| c < n).collect();
+        all.sort_unstable();
+        all.dedup();
+        return all;
+    }
     let mut near: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); n];
     for &(a, b) in pairs {
         if a != b {
@@ -40,7 +47,7 @@ fn chosen(n: usize, pairs: &[(usize, usize)], candidates: &[usize]) -> Vec<usize
     let mut out = Vec::new();
     loop {
         let next = open.iter().map(|&c| (near.get(c).map_or(0, BTreeSet::len), c)).min();
-        let Some((_, k)) = next.filter(|(d, _)| *d <= MOST_DEGREE) else { break };
+        let Some((_, k)) = next.filter(|(d, _)| *d <= most) else { break };
         open.remove(&k);
         out.push(k);
         let around: Vec<usize> = near.get(k).map(|s| s.iter().copied().collect()).unwrap_or_default();
@@ -60,18 +67,29 @@ fn chosen(n: usize, pairs: &[(usize, usize)], candidates: &[usize]) -> Vec<usize
 
 impl<S: Scalar> KronBlock<S> {
     /// Reduces the `n`-node network whose matrix is `entries` (row, column, value; repeated entries add), eliminating
-    /// what [`MOST_DEGREE`] allows of `candidates`: the nodes touched only by linear, time-invariant elements, with no
+    /// of `candidates` every node with at most `most` neighbours as the elimination goes ([`MOST_DEGREE`]; `usize::MAX` takes them all): the nodes touched only by linear, time-invariant elements, with no
     /// port, switch, protection near its trip or probe on them (§3.1).
     ///
     /// # Errors
     ///
     /// [`SolveError::Singular`] if the interior cannot be factorised (a node no conductance reaches).
-    pub fn new(n: usize, entries: &[(usize, usize, S)], candidates: &[usize]) -> Result<Self, SolveError> {
+    pub fn new(n: usize, entries: &[(usize, usize, S)], candidates: &[usize], most: usize) -> Result<Self, SolveError> {
         let pairs: Vec<(usize, usize)> = entries.iter().map(|&(r, c, _)| (r, c)).collect();
-        let interior = chosen(n, &pairs, candidates);
+        let interior = chosen(n, &pairs, candidates, most);
         let boundary: Vec<usize> = (0..n).filter(|k| interior.binary_search(k).is_err()).collect();
         let schur = Schur::eliminate(n, entries, (&interior, &boundary))?;
         Ok(Self { interior, boundary, schur })
+    }
+
+    /// Reduces the same network again, its matrix now `entries`: the same nodes eliminated and kept.
+    ///
+    /// # Errors
+    ///
+    /// [`SolveError::Singular`] if the interior cannot be factorised now; the block is then as it was.
+    pub fn again(&mut self, entries: &[(usize, usize, S)]) -> Result<(), SolveError> {
+        let n = self.interior.len() + self.boundary.len();
+        self.schur = Schur::eliminate(n, entries, (&self.interior, &self.boundary))?;
+        Ok(())
     }
 
     /// The eliminated nodes, ascending.

@@ -47,12 +47,12 @@ pub struct Set {
     pub(super) machine: SyncMachine,
     pub(super) avr: Avr,
     pub(super) link: GeneratorLink,
-    pub(super) breaker: Handle<Breaker>,
+    pub(crate) breaker: Handle<Breaker>,
     /// Its shaft.
     pub(super) theta: f64,
     pub(super) omega: f64,
     /// Its own frame, while its breaker is open: angle and electrical frequency.
-    pub(super) own: (f64, f64),
+    pub(crate) own: (f64, f64),
     pub(super) terminal: Terminal,
     engine_meter: EngineMeter,
     machine_meter: MachineMeter,
@@ -63,7 +63,7 @@ pub struct Set {
 impl Set {
     /// A set at `rpm` on `bus` through its own breaker, its governor's droop `droop`; `None` if its engine cannot be
     /// built.
-    pub(super) fn new(net: &mut Network<Complex>, bus: [Node; 3], rpm: f64, droop: f64, closed: bool) -> Option<Self> {
+    pub(crate) fn new(net: &mut Network<Complex>, bus: [Node; 3], rpm: f64, droop: f64, closed: bool) -> Option<Self> {
         let mut spec = genset_engine(droop)?;
         let omega = rpm * core::f64::consts::PI / 30.0;
         if let Some(g) = spec.governor.as_mut() {
@@ -104,13 +104,20 @@ impl Set {
         })
     }
 
+    /// Turns its shaft and its own frame so that its phase A stands at `angle` (electrical, rad): an engine already
+    /// running when it is first looked at stands at any angle.
+    pub(crate) fn turn(&mut self, angle: f64) {
+        self.theta = angle / (f64::from(self.machine.params().poles) / 2.0);
+        self.own.0 = angle;
+    }
+
     /// Its electrical speed, rad/s.
-    pub(super) fn electrical(&self) -> f64 {
+    pub(crate) fn electrical(&self) -> f64 {
         f64::from(self.machine.params().poles) / 2.0 * self.omega
     }
 
     /// Sets its motion against `frame` (angle, electrical frequency) and stamps it.
-    pub(super) fn stamp(&mut self, net: &mut Network<Complex>, frame: (f64, f64)) {
+    pub(crate) fn stamp(&mut self, net: &mut Network<Complex>, frame: (f64, f64)) {
         self.machine.set_motion(
             Radians::new(self.theta),
             RadiansPerSecond::new(self.omega),
@@ -121,7 +128,7 @@ impl Set {
     }
 
     /// After the network's step: the machine, the AVR, the engine and the shaft over `dt`, against `frame`.
-    pub(super) fn advance(&mut self, net: &Network<Complex>, frame: (f64, f64), dt: f64) {
+    pub(crate) fn advance(&mut self, net: &Network<Complex>, frame: (f64, f64), dt: f64) {
         let p = *self.machine.params();
         let efd = self.avr.efd();
         let h = Seconds::new(dt);
@@ -190,6 +197,12 @@ impl Set {
     /// Its AVR's voltage set point, per unit.
     pub fn set_voltage(&mut self, set: f64) {
         self.avr.settings_mut().set = set;
+    }
+
+    /// Moves its AVR's voltage set point by `by`, per unit, within 10 % of rated.
+    pub(crate) fn nudge_voltage(&mut self, by: f64) {
+        let settings = self.avr.settings_mut();
+        settings.set = kn_math::det::clamp(settings.set + by, 0.9, 1.1);
     }
 
     /// Its phase A terminal voltage phasor in its frame.

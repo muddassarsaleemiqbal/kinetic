@@ -10,7 +10,7 @@ use kn_units::{Joules, Meters, Ohms, Volts};
 use kn_weather_lightning::{Arrester, LightningStrikeEvent, Line, LineStrike, Target, TargetKind};
 
 use super::scenario::real;
-use crate::scenes::grid::{BUSES, Grid};
+use crate::scenes::grid::{BUSES, Controls, Grid};
 use crate::scenes::machine::coupled_world;
 use crate::{Part, Stage};
 
@@ -131,8 +131,8 @@ impl Town {
     }
 
     /// The town's save: its stage's world and networks (as the stress scenes save theirs, `crate::save`), its lines'
-    /// arresters and arcs, its steps and its tally. Its grid's controls are a rig built in code, as every stress
-    /// scene's.
+    /// arresters and arcs, its steps and its tally, and its grid's controls: a breaker waiting to be closed again
+    /// is closed when it would have been.
     ///
     /// # Errors
     ///
@@ -140,7 +140,7 @@ impl Town {
     pub fn save(&self) -> Result<Vec<u8>, String> {
         let mut stage = Vec::new();
         crate::save::save_stage(&self.stage, &mut stage)?;
-        kn_save::to_bytes(&(stage, self.taps.save(), self.steps, self.tally))
+        kn_save::to_bytes(&(stage, self.taps.save(), self.steps, self.tally, self.grid.controls()))
             .map_err(|e| format!("saving the town: {e}"))
     }
 
@@ -150,12 +150,15 @@ impl Town {
     ///
     /// Bytes that are not a town's save, or a save of another town.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (stage, taps, steps, tally): (Vec<Vec<u8>>, kn_couple_weather::TapsSaved, u64, Tally) =
+        let (stage, taps, steps, tally, controls): (Vec<Vec<u8>>, kn_couple_weather::TapsSaved, u64, Tally, Controls) =
             kn_save::from_bytes(bytes).map_err(|e| format!("reading the town: {e}"))?;
         let mut reader = stage.iter();
         crate::save::load_stage(&mut self.stage, &mut reader)?;
         if !self.taps.load(&taps) {
             return Err("the town's save names a line this town does not have".to_owned());
+        }
+        if !self.grid.set_controls(controls) {
+            return Err("the town's save has other breakers than this town".to_owned());
         }
         (self.steps, self.tally) = (steps, tally);
         Ok(())

@@ -5,7 +5,7 @@ use kn_net_core::{Domain, Handle, Network, Node, PortMotion};
 use kn_net_dc::{Alternator, Battery, DcMotor, Fuse, Lamp, Resistor, Saturation};
 use kn_units::{Amps, Coulombs, Henries, Ohms, Radians, RadiansPerSecond, Seconds, VoltSecondsPerRadian, Volts, Watts};
 
-use crate::{Reduction, Ward};
+use crate::{MOST_DEGREE, Reduction, Ward};
 
 const DT: Seconds = Seconds::new(1.0 / 240.0);
 
@@ -92,7 +92,7 @@ fn a_vehicle_round_the_tiers_keeps_its_battery() {
                 if let Some(w) = ward.take() {
                     w.promote(&mut car.net, tick, DT).unwrap();
                 }
-                reduced = Some(Reduction::attach(&mut car.net, &car.cables).unwrap());
+                reduced = Some(Reduction::attach(&mut car.net, &car.cables, MOST_DEGREE).unwrap());
             }
             t if t == lod2 => {
                 if let Some(r) = reduced.take() {

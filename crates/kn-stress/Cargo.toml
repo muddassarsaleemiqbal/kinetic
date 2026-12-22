@@ -40,6 +40,7 @@ kn-net-dc.workspace = true
 kn-net-fluid.workspace = true
 kn-net-heat.workspace = true
 kn-implicit.workspace = true
+kn-lod-net.workspace = true
 kn-math.workspace = true
 kn-net.workspace = true
 kn-person.workspace = true

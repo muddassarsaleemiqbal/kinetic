@@ -2,7 +2,7 @@
 //! generators", OOPSLA 2014): the same seed gives the same scene and the same fuzz case on every machine.
 
 /// SplitMix64.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Rng(u64);
 
 impl Rng {

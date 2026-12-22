@@ -67,7 +67,15 @@ impl<S: Scalar> Network<S> {
         let count = self.domains.len();
         let mut sets = kn_math::UnionFind::new(count);
         let parked = |g: usize| self.parked.get(g).copied().unwrap_or(false);
+        // A node no element joins has no equation: it keeps its potential, and no part is made for it (a reduced
+        // street's interior is nineteen nodes in twenty of a town's grid).
+        let mut joined = vec![false; count];
         for (_, e) in self.elements.iter().enumerate().filter(|(g, _)| !parked(*g)) {
+            for t in e.terminals() {
+                if let Some(j) = joined.get_mut(t.0) {
+                    *j = true;
+                }
+            }
             let mut terminals = e.terminals().iter().filter(|t| t.0 != 0);
             if let Some(first) = terminals.next() {
                 for t in terminals {
@@ -79,7 +87,7 @@ impl<S: Scalar> Network<S> {
         let mut index = vec![usize::MAX; count];
         let mut nodes: Vec<Vec<usize>> = Vec::new();
         let mut local = vec![0; count];
-        for n in 1..count {
+        for n in (1..count).filter(|&n| joined.get(n).copied().unwrap_or(false)) {
             let r = sets.find(n);
             let Some(&known) = index.get(r) else { continue };
             let c = if known == usize::MAX {

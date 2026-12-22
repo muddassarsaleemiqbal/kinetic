@@ -13,12 +13,12 @@ use kn_net_core::{Element, Network, Norton, Scalar};
 use kn_sparse::SolveError;
 use kn_units::Seconds;
 
-use crate::{Cadence, Reduction};
+use crate::{Cadence, MOST_DEGREE, Reduction};
 
 /// A network's far circuit at LOD2.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Ward<S: Scalar> {
-    elements: Vec<usize>,
-    reduction: Option<Reduction<S>>,
+    reduction: Reduction<S>,
     cadence: Cadence,
     key: u64,
     band: f64,
@@ -42,9 +42,9 @@ where
         (divisor, key, now): (u64, u64, u64),
         band: f64,
     ) -> Result<Self, SolveError> {
-        let reduction = Reduction::attach(net, elements)?;
+        let reduction = Reduction::attach(net, elements, MOST_DEGREE)?;
         let cadence = Cadence::new(divisor, key, now);
-        Ok(Self { elements: elements.to_vec(), reduction: Some(reduction), cadence, key, band, taken: 1 })
+        Ok(Self { reduction, cadence, key, band, taken: 1 })
     }
 
     /// Steps `net` at master tick `now` if its cadence is due, covering the ticks (each `tick` long) since its last
@@ -58,11 +58,9 @@ where
         let Some(ticks) = self.cadence.due(now) else { return Ok(false) };
         net.step(span(tick, ticks))?;
         self.cadence.stepped(now);
-        if self.reduction.as_ref().is_some_and(|r| !r.holds(net, self.band)) {
-            if let Some(old) = self.reduction.take() {
-                old.detach(net);
-            }
-            self.reduction = Some(Reduction::attach(net, &self.elements)?);
+        if !self.reduction.holds(net, self.band) {
+            self.reduction.release(net);
+            self.reduction.renew(net)?;
             self.taken += 1;
         }
         Ok(true)
@@ -79,9 +77,7 @@ where
         if let Some(ticks) = self.cadence.set_divisor(1, self.key, now) {
             net.step(span(tick, ticks))?;
         }
-        if let Some(r) = self.reduction.take() {
-            r.detach(net);
-        }
+        self.reduction.release(net);
         Ok(())
     }
 

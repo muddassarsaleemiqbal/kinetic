@@ -6,6 +6,7 @@ mod air_water;
 mod budget;
 mod core;
 mod damage;
+mod lod;
 mod machines;
 mod person;
 mod terrain;
@@ -55,7 +56,7 @@ pub struct Family {
 pub type Saved = Option<Result<Trip, String>>;
 
 /// Every design's scenes, in the order the plan built them.
-pub const FAMILIES: [Family; 8] = [
+pub const FAMILIES: [Family; 9] = [
     core::FAMILY,
     terrain::FAMILY,
     traction::FAMILY,
@@ -64,6 +65,7 @@ pub const FAMILIES: [Family; 8] = [
     damage::FAMILY,
     weather::FAMILY,
     person::FAMILY,
+    lod::FAMILY,
 ];
 
 /// A design by its short name.

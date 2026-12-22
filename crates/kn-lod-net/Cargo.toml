@@ -11,6 +11,7 @@ publish.workspace = true
 kn-net-core.workspace = true
 kn-sparse.workspace = true
 kn-units.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 kn-math.workspace = true

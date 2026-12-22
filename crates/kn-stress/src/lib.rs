@@ -28,6 +28,7 @@ mod hash;
 pub mod implicit;
 pub mod islands;
 pub mod lattice;
+pub mod lod;
 pub mod machines;
 pub mod person;
 pub mod rig;

@@ -40,7 +40,7 @@ pub(crate) fn add(stage: &mut Stage, k: u32, seed: u64) -> Grid {
     let mut c = Coupled::new(Network::<Complex>::new(kn_net::Settings::default()));
     c.net.set_frequency(RadiansPerSecond::new(OMEGA));
     let net = &mut c.net;
-    let (mut breakers, mut faults) = (Vec::new(), Vec::new());
+    let (mut breakers, mut feeders) = (Vec::new(), Vec::new());
     let bus: [Node; 3] = nodes(net);
     // `Z = U² / S`, its angle's tangent 10.
     let z = HIGH * HIGH / 250e6;
@@ -61,13 +61,13 @@ pub(crate) fn add(stage: &mut Stage, k: u32, seed: u64) -> Grid {
             let rating = VoltAmperes::new(630e3);
             net.add(Transformer::dyn11(terminals, rating, Volts::new(HIGH), Volts::new(400.0), 0.04, 0.011, OMEGA));
             for _ in 0..FEEDERS {
-                faults.push(feeder(net, &mut rng, lv, STREET, &mut breakers));
+                feeders.push(feeder(net, &mut rng, lv, STREET, &mut breakers));
             }
         }
         main_cable(net, at, bus);
     }
     stage.ac.push(c);
-    Grid::of(stage.ac.len() - 1, Vec::new(), breakers, faults, rng)
+    Grid::of(stage.ac.len() - 1, Vec::new(), breakers, feeders, rng)
 }
 
 /// Scene J at scale `k`.

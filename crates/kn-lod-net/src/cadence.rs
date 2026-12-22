@@ -7,7 +7,7 @@
 //! component-level hook in `kn-net-core`.
 
 /// When a network steps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Cadence {
     divisor: u64,
     phase: u64,
