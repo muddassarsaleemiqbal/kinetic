@@ -23598,3 +23598,22 @@ same paragraph are not built.
 **Test.** A wagon at 20 m/s on 18 m rails that sag 5 mm: each wheel strikes each joint once at 0.222 m/s, the peak load is
 the quarter wagon's mass turned round in a step within 25 % (the axles are pinned to the deck), the mean load is its
 weight's to 0.01 %, and it keeps its speed. Joints staggered by half a rail knock the two sides in turn and rock it.
+
+## 647. Stones and packed clay take a track's slack and drive its idler back (`tracks.md` §3.2) (2026-12-22)
+
+**Decision.** What lies between a chain and its wheels makes the chain's way round longer: a stone `d` thick on a wheel
+of radius `r` by the two tangents from its top less the arc they leave (`kn_track::running::bridged`), clay caked `t`
+thick by `π t` on each wheel (`caked`). `Undercarriage::settle_over` takes that from the slack, so the top run draws up
+first and then, past the recoil spring's preload, the idler goes back on it (`2 T = F₀ + k x`), as the design asks.
+
+`Guides::catch` puts a stone in at an end; it rides round between a link and the wheel for half a turn and drops out.
+One the chain cannot go over with its spring solid is crushed or spat out. `Guides::stand_in` gives the soil the chain
+runs in: sticky clay (`kn_terrain_soil::sticks`, the tyres' band too, §645) cakes on both wheels to 5 mm over some ten
+runs of the chain, and stays until `Guides::clean`: a chain at walking pace never throws it. A 20 t machine's track
+caked so runs at over five times its set tension, which is why crews dig tracks out and set the sag with the mud in.
+
+Choices of this design: 5 mm and ten runs. Not built: which stones on the ground get in (whoever drives the machine says
+so), the wear the tension adds, and the same at full detail, where the links would have to meet the stone as a body.
+
+**Test.** `a_stone_drives_the_idler_back_on_its_spring` (kn-track) against the geometry and the balance by hand;
+`a_stone_rides_round_the_sprocket_and_drops_out`, `clay_cakes_on_the_wheels_and_tightens_the_chain`.

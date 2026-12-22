@@ -5,7 +5,6 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
 use kn_terrain::{cell_middle, compaction_ahead, crossed, ground_ahead, ground_points, plane_height, sample, virgin};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
-use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
 use kn_tyre::patch::half_length;
@@ -151,9 +150,7 @@ impl GroundTyre {
         // It turns about only when its centre moves at least a 40 µm unit back the other way in a step, as a rolling
         // rigid wheel does (`kn-couple-terrain`'s shoe): slower than that the ground cannot tell it moved.
         let moved = (v + w.cross(centre - pose.position)).dot(forward) * world.settings().step.value();
-        if moved * self.way <= -UNIT.value() {
-            self.way = -self.way;
-        }
+        self.way *= if moved * self.way <= -UNIT.value() { -1.0 } else { 1.0 };
         let size = self.tyre.size;
         let pressure = Pascals::new(self.tyre.pressure);
         let deflection = size.spring.deflection(Newtons::new(self.tyre.state.spring), pressure);
@@ -241,10 +238,7 @@ impl GroundTyre {
         let side = [RowSide::Body { body: wheel, force: along, point: centre, moment: DVec3::ZERO }];
         let touching = self.tyre.prepare_held(world, &plane, cap);
         let resist = if self.tyre.state.touching { resist } else { 0.0 };
-        let cell = CellPos::under(Meters::new(centre.x), Meters::new(centre.z));
-        let kind = (on_soil && self.tyre.state.touching).then(|| ground.kind_at(cell, ground.solid_units(cell)));
-        let on = kind.flatten().map(|kind| (kind, f64::from(ground.moisture(cell)) / 255.0));
-        self.muddied(world, on, w.dot(axle));
+        self.muddied(world, on_soil.then_some((ground, centre)), w.dot(axle));
         touching
             && world.set_external_row_sides(self.resist, &side)
             && world.set_external_row(self.resist, hold(resist))
@@ -263,9 +257,14 @@ impl GroundTyre {
         world.set_external_row(self.resist, free) && self.tyre.prepare(world, &Plane { road })
     }
 
-    /// Its lugs over the coming step, turning at `spin` rad/s on soil of a kind at a saturation, or on none: they pack
-    /// with mud or throw it out ([`kn_tyre::soft::Mud`]).
-    fn muddied(&mut self, world: &World, on: Option<(SoilKind, f64)>, spin: f64) {
+    /// Its lugs over the coming step, turning at `spin` rad/s on the soil of a ground under a point, or on none: they
+    /// pack with mud or throw it out ([`kn_tyre::soft::Mud`]).
+    fn muddied(&mut self, world: &World, on: Option<(&Ground, DVec3)>, spin: f64) {
+        let on = on.filter(|_| self.tyre.state.touching).and_then(|(ground, at)| {
+            let cell = CellPos::under(Meters::new(at.x), Meters::new(at.z));
+            let kind = ground.kind_at(cell, ground.solid_units(cell))?;
+            Some((kind, f64::from(ground.moisture(cell)) / 255.0))
+        });
         let size = self.tyre.size;
         self.tyre.mud.turn((size.lugs, size.free), on, (spin, world.settings().step.value()));
     }

@@ -202,6 +202,9 @@ impl Crawl {
         }
         if self.tracks.down() {
             for (g, t) in self.guides.iter_mut().zip(self.tracks.tracks()) {
+                if let Some((kind, wet)) = t.soil(self.terrain.world()) {
+                    g.stand_in(kind, wet);
+                }
                 let _ = g.step(&self.world, t.track());
             }
         }

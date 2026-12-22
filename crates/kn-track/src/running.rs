@@ -3,6 +3,7 @@
 
 mod adjuster;
 mod gear;
+mod jam;
 mod mesh;
 mod path;
 mod resistance;
@@ -12,6 +13,7 @@ mod tests;
 
 pub use adjuster::{Recoil, Settled, Undercarriage, catenary_tension, sag};
 pub use gear::{chordal_speed, open_belt_length, pitch_radius, worn_pitch};
+pub use jam::{bridged, caked};
 pub use mesh::{Meeting, Sprocket, Tread};
 pub use path::{Circle, link_pins};
 pub use resistance::{bekker_internal, pin_articulation, roller_bearing};

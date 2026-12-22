@@ -112,7 +112,8 @@ Carried over and extended from legacy `kn-tracks/src/gear.rs` & `chain.rs` (Meri
     wear and compresses the recoil spring, reducing ground-run slack control.)
 - **Dynamic stone-jam / mud-packing recoil:** Packed clay or rocks caught between sprocket/idler and chain transiently
   reduce effective slack `Δs_jam`, driving the idler's prismatic joint back against `(F_0, k_rec)` so the player sees the
-  idler recoil visibly instead of snapping the chain.
+  idler recoil visibly instead of snapping the chain. *As built* (`decisions.md` §647): on the belt's tier, by
+  `Guides::catch` for a stone and `Guides::stand_in` for clay.
 - **Reflected inertia at sprocket (LOD tier only):** `J_ref = m_chain r_s² + Σ J_roller (r_s / r_roller)²` is added
   directly to the sprocket body's spin inertia in `kn-physics`. At full detail the links and rollers carry their own
   inertia.

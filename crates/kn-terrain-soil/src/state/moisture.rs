@@ -33,6 +33,16 @@ fn between(a: f64, b: f64, t: f64) -> f64 {
     if a > 0.0 && b > 0.0 { a * libm::pow(b / a, t) } else { a + (b - a) * t }
 }
 
+/// The saturations between which clay sticks to what presses it harder than to itself: drier it crumbles off, wetter it
+/// flows (`tyres.md` §5.2, after Bekker 1969).
+const STICKY: core::ops::RangeInclusive<f64> = 0.65..=0.85;
+
+/// Whether `kind` at `saturation` sticks to a tread, a chain or a wheel and packs there.
+#[must_use]
+pub fn sticks(kind: SoilKind, saturation: f64) -> bool {
+    kind == SoilKind::Clay && STICKY.contains(&saturation)
+}
+
 /// The sinkage law of `kind` at saturation `saturation` (`S_r`, 0 dry to 1 saturated).
 #[must_use]
 pub fn wetted(kind: SoilKind, saturation: f64) -> Bekker {

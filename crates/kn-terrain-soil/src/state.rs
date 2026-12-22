@@ -9,6 +9,6 @@ mod stick;
 mod tests;
 
 pub use frost::{LATENT_HEAT_OF_FUSION, MELTING_POINT, WATER_DENSITY, frost_advance, mat_capacity};
-pub use moisture::wetted;
+pub use moisture::{sticks, wetted};
 pub use proctor::{Proctor, compacted, packed_strength};
 pub use stick::{cling, repose};

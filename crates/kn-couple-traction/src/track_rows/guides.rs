@@ -7,11 +7,17 @@
 //! (`kn_track::detrack`), and climbs by as far as the end slides across the ground. Over the flange's height the track
 //! is off: its sprocket drives nothing, and the chain lies wedged under the rollers, so that side drags until it is put
 //! back ([`Guides::seat`]).
+//!
+//! What gets between the chain and its wheels takes its slack (`tracks.md` §3.2). A stone caught at an end
+//! ([`Guides::catch`]) rides round it between a link and the wheel for half a turn and drops out behind; sticky clay
+//! cakes on both wheels as the chain runs through it ([`Guides::stand_in`]) and stays until it is dug out
+//! ([`Guides::clean`]). The chain tightens over them, and past the recoil spring's preload drives the idler back.
 
 use kn_math::DVec3;
 use kn_physics::World;
+use kn_terrain_soil::{SoilKind, sticks};
 use kn_track::detrack::{Climb, Guide, held_on, wrap_load};
-use kn_track::running::{Settled, Undercarriage, sag, spans};
+use kn_track::running::{Settled, Undercarriage, bridged, caked, sag, spans};
 use kn_units::{CubicMeters, Meters, MetersPerSecond, NewtonMeters, Newtons, Radians};
 
 use super::Track;
@@ -21,6 +27,10 @@ const SHOES: f64 = 3.0;
 /// The friction a wedged chain drags on the rollers with: dry steel on steel, 0.6 (Meriam & Kraige, *Statics*, 7th ed.,
 /// 2012, Table D/1, static).
 const WEDGED: f64 = 0.6;
+/// How thick clay cakes on the sprocket and the idler, m, and the runs of the whole chain in which all but `1/e` of it
+/// does: choices of this design, half a centimetre in a day's few runs to and fro.
+const CAKED: f64 = 0.005;
+const CAKING: f64 = 10.0;
 /// Halvings of the grease when it is filled to a sag.
 const HALVINGS: u32 = 60;
 
@@ -44,6 +54,15 @@ pub struct Held {
     pub climbed: f64,
 }
 
+/// A stone riding round between the chain and a wheel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Stone {
+    end: End,
+    thick: Meters,
+    /// How much chain has gone round since it was caught.
+    ridden: f64,
+}
+
 /// A track's guides.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Guides {
@@ -56,6 +75,10 @@ pub struct Guides {
     held: [Held; 2],
     off: Option<End>,
     thrust: f64,
+    stone: Option<Stone>,
+    /// How thick the clay is on the wheels, and whether the chain runs in more of it.
+    mud: f64,
+    sticky: bool,
 }
 
 impl Guides {
@@ -84,15 +107,91 @@ impl Guides {
             held: [Held::default(); 2],
             off: None,
             thrust: 0.0,
+            stone: None,
+            mud: 0.0,
+            sticky: false,
         })
     }
 
     /// Lets `volume` of grease out of the adjuster (in, where negative), as far as the chain still fits.
     pub fn bleed(&mut self, volume: CubicMeters) {
         let grease = (self.grease - volume.value()).max(0.0);
-        if let Some(settled) = self.gear.settle(CubicMeters::new(grease)) {
+        if let Some(settled) = self.gear.settle_over(CubicMeters::new(grease), self.taken()) {
             self.grease = grease;
             self.settled = settled;
+        }
+    }
+
+    /// The chain's slack that the stone and the mud on its wheels take.
+    fn taken(&self) -> Meters {
+        let stone = self.stone.map_or(Meters::new(0.0), |s| {
+            let radius = if s.end == End::Idler { self.gear.idler } else { self.gear.sprocket };
+            bridged(s.thick, radius)
+        });
+        let mud = caked(Meters::new(self.mud));
+        stone + mud + mud
+    }
+
+    /// Sets the adjuster to what is on its wheels now. False where the chain cannot go over it with its spring solid.
+    fn resettle(&mut self) -> bool {
+        let settled = self.gear.settle_over(CubicMeters::new(self.grease), self.taken());
+        if let Some(settled) = settled {
+            self.settled = settled;
+        }
+        settled.is_some()
+    }
+
+    /// A stone `thick` metres thick is caught between the chain and the wheel at `end`, in place of any there. False
+    /// where the chain cannot go over it: it is crushed or spat out.
+    pub fn catch(&mut self, end: End, thick: Meters) -> bool {
+        self.stone = (thick.value() > 0.0).then_some(Stone { end, thick, ridden: 0.0 });
+        let held = self.resettle();
+        if !held {
+            self.stone = None;
+            let _ = self.resettle();
+        }
+        held
+    }
+
+    /// The soil the chain runs through from now on: `kind`, its pores filled to `saturation`.
+    pub fn stand_in(&mut self, kind: SoilKind, saturation: f64) {
+        self.sticky = sticks(kind, saturation);
+    }
+
+    /// Digs the clay off its wheels, as a crew does at the end of a day.
+    pub fn clean(&mut self) {
+        self.mud = 0.0;
+        let _ = self.resettle();
+    }
+
+    /// How thick the clay on its sprocket and idler is.
+    #[must_use]
+    pub const fn mud(&self) -> Meters {
+        Meters::new(self.mud)
+    }
+
+    /// The chain runs `travel` metres on: the stone rides round and drops out, and clay cakes on.
+    fn ride(&mut self, travel: f64) {
+        let mut changed = false;
+        if let Some(stone) = &mut self.stone {
+            stone.ridden += travel;
+            let radius = if stone.end == End::Idler { self.gear.idler } else { self.gear.sprocket };
+            if stone.ridden.abs() > core::f64::consts::PI * radius.value() {
+                self.stone = None;
+                changed = true;
+            }
+        }
+        let runs = travel.abs() / self.gear.chain.value().max(1e-9);
+        if self.sticky && runs > 0.0 {
+            let mud = self.mud + (CAKED - self.mud) * (1.0 - libm::exp(-runs / CAKING));
+            let before = core::mem::replace(&mut self.mud, mud);
+            if !self.resettle() {
+                // No more goes on than the chain runs over.
+                self.mud = before;
+            }
+        }
+        if changed {
+            let _ = self.resettle();
         }
     }
 
@@ -105,6 +204,7 @@ impl Guides {
         if self.off.is_some() {
             return None;
         }
+        self.ride(track.belt_speed().value() * h.value());
         let run = spans(self.settled.tension, Newtons::new(self.thrust));
         let wrap = Radians::new(core::f64::consts::PI);
         // The runs either side of the sprocket differ by the thrust: it presses its links with their mean.
@@ -216,5 +316,71 @@ impl Track {
         let r = pose.rotation * local;
         let across = (pose.rotation * self.gear.heading).cross(DVec3::Y).normalize_or_zero();
         MetersPerSecond::new((v + w.cross(r)).dot(across))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kn_track::running::Recoil;
+    use kn_units::{NewtonsPerMeter, SquareMeters};
+
+    use super::*;
+
+    /// A 20 t excavator's side, as `kn_track::running`'s tests', its top run set to hang 45 mm.
+    fn guides() -> Guides {
+        let m = Meters::new;
+        let gear = Undercarriage {
+            chain: m(49.0 * 0.19),
+            sprocket: m(0.38),
+            idler: m(0.36),
+            centres: m(3.45),
+            weight: NewtonsPerMeter::new(2450.0),
+            spans: vec![m(1.2), m(1.1), m(1.2)],
+            cylinder: SquareMeters::new(core::f64::consts::PI * 0.05 * 0.05),
+            recoil: Recoil { preload: Newtons::new(120e3), stiffness: NewtonsPerMeter::new(4.0e6), stroke: m(0.12) },
+        };
+        let guide = Guide { angle: Radians::new(core::f64::consts::FRAC_PI_3), height: m(0.04), friction: 0.3 };
+        Guides::new(gear, guide, m(0.045)).unwrap()
+    }
+
+    /// A stone caught at the sprocket kicks the idler back, rides round for half a turn of the sprocket, `π r = 1.19 m`
+    /// of chain, and lets it out again; one no spring gives way for never goes in.
+    #[test]
+    fn a_stone_rides_round_the_sprocket_and_drops_out() {
+        let mut g = guides();
+        let set = *g.settled();
+        assert!(g.catch(End::Sprocket, Meters::new(0.06)));
+        assert!(g.settled().recoil.value() > 0.01, "{:?}", g.settled());
+        assert!(g.settled().tension.value() > 80e3);
+        let mut rode = 0.0;
+        while g.stone.is_some() {
+            g.ride(0.01);
+            rode += 0.01;
+        }
+        assert!((rode - core::f64::consts::PI * 0.38).abs() < 0.02, "{rode}");
+        assert_eq!(*g.settled(), set);
+        assert!(!g.catch(End::Idler, Meters::new(0.5)));
+        assert_eq!(*g.settled(), set);
+    }
+
+    /// Run through sticky clay the chain tightens as it cakes on, though not in sand, until it is dug clean.
+    #[test]
+    fn clay_cakes_on_the_wheels_and_tightens_the_chain() {
+        let mut g = guides();
+        let set = *g.settled();
+        g.stand_in(SoilKind::Sand, 0.75);
+        g.ride(100.0);
+        assert_eq!(*g.settled(), set);
+        g.stand_in(SoilKind::Clay, 0.75);
+        let mut last = set.tension.value();
+        for _ in 0..200 {
+            g.ride(2.0);
+            assert!(g.settled().tension.value() >= last);
+            last = g.settled().tension.value();
+        }
+        assert!((g.mud().value() - 0.005).abs() < 1e-4, "{:?}", g.mud());
+        assert!(last > 5.0 * set.tension.value(), "{last} from {}", set.tension.value());
+        g.clean();
+        assert_eq!(*g.settled(), set);
     }
 }

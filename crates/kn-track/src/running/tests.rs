@@ -183,3 +183,35 @@ fn a_rail_rolls_on_its_tread_and_is_guided_by_its_flanges() {
     assert!(t.guides(0.0, 0.0, -1.0).unwrap().1 > 0.0);
     assert_eq!(t.guides(0.021, 0.005, 1.0), None);
 }
+
+/// A stone 40 mm thick under a link on a 0.38 m sprocket takes 23.4 mm of the chain (by hand: `cos⁻¹(0.38 / 0.42) =
+/// 0.439,95`, `2 (√(0.42² − 0.38²) − 0.38 × 0.439,95) = 0.023,42`), and clay 5 mm thick 15.7. Slack enough goes under
+/// the top run's sag; past it the chain pulls as hard as drives the idler back on its spring, `2 T = F₀ + k x`.
+#[test]
+fn a_stone_drives_the_idler_back_on_its_spring() {
+    let way = bridged(Meters::new(0.04), Meters::new(0.38)).value();
+    let angle = libm::acos(0.38 / 0.42);
+    assert!(close(way, 2.0 * (libm::sqrt(0.42 * 0.42 - 0.38 * 0.38) - 0.38 * angle), 1e-12));
+    assert!((way - 0.023).abs() < 0.001, "{way}");
+    assert!(close(caked(Meters::new(0.005)).value(), 0.005 * PI, 1e-15));
+    let side = side();
+    // Filled until 5 mm of slack is left.
+    let grease = |slack: f64| {
+        let (mut low, mut high) = (0.0, 1e-3);
+        for _ in 0..60 {
+            let mid = 0.5 * (low + high);
+            let left = side.settle(CubicMeters::new(mid)).map_or(0.0, |s| s.slack.value());
+            if left > slack { low = mid } else { high = mid }
+        }
+        CubicMeters::new(low)
+    };
+    let set = grease(0.005);
+    let clear = side.settle(set).unwrap();
+    assert_eq!(clear.recoil.value(), 0.0);
+    let jammed = side.settle_over(set, Meters::new(way)).unwrap();
+    let x = jammed.recoil.value();
+    assert!(x > 0.005 && close(2.0 * jammed.tension.value(), 120e3 + 4e6 * x, 1e-9), "{jammed:?}");
+    assert!(jammed.tension.value() > 4.0 * clear.tension.value());
+    // More than the whole stroke gives back does not go over.
+    assert!(side.settle_over(set, Meters::new(0.3)).is_none());
+}

@@ -92,9 +92,10 @@ pub fn sag(weight: NewtonsPerMeter, span: Meters, tension: Newtons) -> Meters {
 }
 
 impl Undercarriage {
-    /// The slack at centre distance `centres`; `None` where the belt does not close.
-    fn slack(&self, centres: Meters) -> Option<Meters> {
-        open_belt_length(self.sprocket, self.idler, centres).map(|taut| self.chain - taut)
+    /// The slack at centre distance `centres`, `taken` of it by what lies between the chain and its wheels; `None` where
+    /// the belt does not close.
+    fn slack(&self, centres: Meters, taken: Meters) -> Option<Meters> {
+        open_belt_length(self.sprocket, self.idler, centres).map(|taut| self.chain - taut - taken)
     }
 
     /// The spring's compression past its preload under a load `idler` on the idler.
@@ -112,11 +113,18 @@ impl Undercarriage {
     /// spring solid, or the geometry does not close.
     #[must_use]
     pub fn settle(&self, grease: CubicMeters) -> Option<Settled> {
+        self.settle_over(grease, Meters::new(0.0))
+    }
+
+    /// [`Self::settle`] with `taken` of the chain's slack taken by stones and mud between it and its wheels
+    /// ([`super::bridged`], [`super::caked`]): the chain tightens, and past the spring's preload drives the idler back.
+    #[must_use]
+    pub fn settle_over(&self, grease: CubicMeters, taken: Meters) -> Option<Settled> {
         let area = self.cylinder.value();
         let extension = if area > 0.0 { (grease.value() / area).max(0.0) } else { 0.0 };
         let at = |x: f64| -> Option<(Meters, Newtons)> {
             let centres = self.centres + Meters::new(extension - x);
-            let slack = self.slack(centres)?;
+            let slack = self.slack(centres, taken)?;
             Some((slack, catenary_tension(self.weight, &self.spans, slack)))
         };
         // The balance's residual: positive while the chain pulls harder than the spring holds.

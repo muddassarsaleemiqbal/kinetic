@@ -7,7 +7,8 @@ use kn_terrain::{
     plane_height, sample, virgin, virgin_pressure,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
-use kn_terrain_world::{CELL, UNIT, World as Ground};
+use kn_terrain_soil::SoilKind;
+use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_track::shoe::Plate;
 use kn_tyre::brush::Savkoor;
 use kn_units::{Meters, Newtons};
@@ -109,6 +110,15 @@ impl GroundTrack {
     #[must_use]
     pub fn compaction(&self, world: &World) -> Option<Newtons> {
         world.external_row_force(self.resist).map(|f| Newtons::new(f * self.way))
+    }
+
+    /// The soil under its middle and how full of water its pores are, for its chain ([`super::super::Guides::stand_in`]).
+    #[must_use]
+    pub fn soil(&self, ground: &Ground) -> Option<(SoilKind, f64)> {
+        let found = self.found.get(self.found.len() / 2)?.as_ref()?;
+        let [x, _, z] = found.query.centre;
+        let cell = CellPos::under(x, z);
+        Some((ground.kind_at(cell, ground.solid_units(cell))?, f64::from(ground.moisture(cell)) / 255.0))
     }
 
     /// Sets the rows for the coming step from what lies under each station on `ground`. False where the frame is gone

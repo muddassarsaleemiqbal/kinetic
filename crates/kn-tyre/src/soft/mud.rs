@@ -10,11 +10,9 @@
 //! lug tread four times as wide as deep that is `ω² r > 1.5 c_a / (ρ h)`: a tractor's rear tyre in clay clears itself
 //! at 29 km/h, a light truck's at 48.
 
-use kn_terrain_soil::SoilKind;
+use kn_terrain_soil::{SoilKind, sticks};
 use kn_units::Meters;
 
-/// The saturations between which clay sticks.
-const STICKY: core::ops::RangeInclusive<f64> = 0.65..=0.85;
 /// A groove's width over its depth.
 const WIDE: f64 = 4.0;
 /// The most of the lugs' height that packed grooves take from them (`tyres.md` §5.2: up to 70 %).
@@ -61,7 +59,7 @@ impl Mud {
         }
         if spin * spin * radius.value() > Self::thrown_at(lugs) {
             self.packed *= libm::exp(-turns / CLEARING);
-        } else if on.is_some_and(|(kind, wet)| kind == SoilKind::Clay && STICKY.contains(&wet)) {
+        } else if on.is_some_and(|(kind, wet)| sticks(kind, wet)) {
             self.packed += (1.0 - self.packed) * (1.0 - libm::exp(-turns / PACKING));
         }
     }
