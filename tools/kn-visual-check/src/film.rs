@@ -58,6 +58,9 @@ pub fn movement(bench: &Bench, folder: &Path, lengths: Lengths) -> Command {
         // A key goes down once its last one is up, and the bench is drawn before the next.
         steps.push(wait(2));
     }
+    // A bench the lab opens on has run since the game started, for as many frames as this machine took to say so: it
+    // is built again, so that it starts from its first beat here like every other.
+    steps.extend(press("KeyR"));
     steps.push(wait(lengths.settle));
     steps.extend(press("F4"));
     steps.extend(press("Space"));

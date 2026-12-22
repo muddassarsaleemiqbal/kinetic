@@ -21615,3 +21615,31 @@ the start within 9 %, the battery's lowest within 0.05 V, the speed cranked at w
 **Left.** STR-15, WTH-16 and LV-2, 3, 4 and 9 are covered by tests under other names. LV-5 to LV-8 are times, for the speed
 phase. MKR-01, MKR-05 and MECH-08 are Phase 3's. A hand in the world does not set `Touch::touching` yet, nor let go at
 10 mA. A stalled engine near by has no starter to turn it again.
+
+## 563. Soil pushed out of a rut is heaped at its angle of repose in the step that pushed it (1.43)
+
+**Found by** the flicker test, traction lab 3-mud: beside the bulldozer's rut a heap jumped 0.4 m up in one sixtieth of
+a second and sank again over the next few.
+
+**Cause.** All the soil a contact pushes out of a row across its rut went to one cell on each side
+(`Edit::Press`, terrain.md §3.3). Under a track half a metre wide that is a wall one cell wide and as high as the rut
+is wide in cells times the soil pushed out of each. Repose relaxation brings it down, but it runs every fourth step, two
+passes at a time, and one pass moves half of the steepest link's excess one cell on.
+
+**Decision.** `World::heap` puts pushed soil where it would come to rest: from the rut's edge outwards, across the rut,
+for as long as the next cell lies lower than the soil's angle of repose allows. The heap then has the right side at every
+step, for a few height reads a cell pressed, and the ledger is as exact as before. Relaxation still does the rest: the
+side towards the rut, along it, and whatever the ground under the heap does later.
+
+**Weighed against it.** More relaxation passes near ruts: the cost of every step of every moving block for what one
+walk outwards settles. Smoothing the drawn height only: the wall also stood in the way of the next track along it, so
+the solver would have kept a fault the picture hid. Spreading the soil evenly over a fixed band: wrong for a shallow
+rut (too wide) and for a deep one (too steep).
+
+**Also.** The film of a bench now begins with a rebuild (`R`). The bench a lab opens on had already run for as many
+frames as the machine took to answer, so its three filmings differed by some beats and read as culling faults.
+Patches under four pixels that differ between a filming and its twin are no fault: they come from the order two
+surfaces are drawn in, or from 7 pm of rounding at 60 km. The bars of a wheel that turns faster than a quarter of a radian a beat are
+drawn ever thinner (gone by half a radian): between two pictures they could be taken for turning either way, which is what
+boiled in 5-sway.
+

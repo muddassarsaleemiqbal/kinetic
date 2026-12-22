@@ -9,7 +9,7 @@ use kn_shell::draw::f32_of;
 use kn_shell::{BEAT, Dress, Leap, Placed, Wardrobe};
 use kn_stress::traction::bench::flat::{FlatTrack, Ground};
 
-use crate::look::matt;
+use crate::look::{LEFT, matt, seen};
 use crate::sim::Rig;
 
 mod tracks;
@@ -124,16 +124,14 @@ fn tyre(rig: &FlatTrack) -> Vec<Prop> {
     let rubber = if r.unseated { [150, 40, 34] } else { [38, 38, 42] };
     out.push(drum(rubber, free, wide));
     out.push(drum([188, 192, 200], rim, wide * 1.02));
-    // A spoke, so its turning shows, and the fork that holds it.
+    // A spoke, so its turning shows (inside the wheel once it turns too fast to be followed), and the fork.
+    let share = seen(r.speed / w.size[0].max(0.1));
+    let spoke = if share > LEFT { [0.12 * rim * share, wide * 1.05] } else { [0.12 * rim * LEFT, wide * 0.9] };
     out.push(Prop {
         form: Form::Block,
         rgb: [70, 72, 78],
-        place: Transform {
-            translation: centre,
-            rotation: turned,
-            scale: Vec3::new(1.8 * rim, 0.12 * rim, wide * 1.05),
-        }
-        .into(),
+        place: Transform { translation: centre, rotation: turned, scale: Vec3::new(1.8 * rim, spoke[0], spoke[1]) }
+            .into(),
     });
     for side in [-1.0, 1.0] {
         let arm = centre + steer * Vec3::new(0.0, 0.7 * free, side * (0.5 * wide + 0.06));

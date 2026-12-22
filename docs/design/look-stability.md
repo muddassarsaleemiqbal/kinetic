@@ -143,7 +143,7 @@ CK-5 have a few small unit tests of their own arithmetic, which do.
 | **CK-7** | **The life check** | Break, mend, spawn, remove, and rebuild 1,000 times; count drawn meshes, bodies, GPU buffers and one-frame gaps | Counts return to the start; no gaps |
 | **CK-8** | **The culling twin** | Draw a frame normally and with all culling off | Identical, but for a stray pixel where two surfaces cross: they are drawn in another order |
 | **CK-9** | **Bad numbers** | Count non-finite values per pass on the GPU | 0 |
-| **CK-10** | **The far twin** | Draw the same scene at the origin and moved 60 km away, by whole steps of the anchor's grid | Identical, bit for bit |
+| **CK-10** | **The far twin** | Draw the same scene at the origin and moved 60 km away, by whole steps of the anchor's grid | Identical, but for a stray pixel: 60 km out a place is rounded at 7 pm |
 
 ### 4.1 The flicker test, now, on every lab (step 1.43)
 
@@ -163,7 +163,7 @@ It needs only what is on `main`: labs, the offscreen picture and `kn-play`.
    - *glide*, 96 frames, everything held, the camera moving 2 m and turning 10° (the lab's own fly keys);
    - *running*, 96 frames, the bench alive, the camera still, for the pose check and for black patches.
 4. **Two places:** at the origin, and with the whole lab standing 60 km away (CK-10). It is moved by whole steps of the
-   anchor's grid, so the two must be the same bit for bit, on the still clip and the glide.
+   anchor's grid, so the two must be the same, on the still clip and the glide.
 5. **The report** lists faults worst first, with the frame number and its cut-outs before, at and after. Clips are kept
    with `--keep`. The build stamp is masked.
 6. **The bar at rest is exact.** Labs use no temporal filter and no noise, so a held scene must give identical frames.

@@ -46,8 +46,9 @@ pub enum Edit {
         to: CellPos,
     },
     /// Presses `cell` down to `floor` (40 µm units) under `pressure` (a wheel's, track shoe's, pad's or foot's rut,
-    /// `terrain.md` §3.3): what stands above the floor goes to the two berm cells, `right` of 65,535 parts to the
-    /// second and the rest to the first, and the cell remembers the pressure. The snow cover on it is trodden with it.
+    /// `terrain.md` §3.3): what stands above the floor is heaped beside it, `right` of 65,535 parts from the second
+    /// berm cell outwards and the rest from the first ([`World::heap`]), and the cell remembers the pressure. The
+    /// snow cover on it is trodden with it.
     Press {
         /// The cell.
         cell: CellPos,
@@ -55,7 +56,7 @@ pub enum Edit {
         floor: i64,
         /// The pressure on it.
         pressure: Pascals,
-        /// The berm cells: left, then right.
+        /// The cells the heaps start from, on the line across the rut: left, then right.
         berms: [CellPos; 2],
         /// The right berm's share, of 65,535.
         right: u16,
@@ -263,11 +264,15 @@ impl Terrain {
             Edit::Press { cell, floor, pressure, berms: [left, right], right: share } => {
                 self.world.pack_snow(cell, TRODDEN);
                 let out = self.world.press(cell, floor, pressure);
-                for (kind, ticks) in SoilKind::ALL.into_iter().zip(out) {
-                    let to_right = u64::try_from(u128::from(ticks) * u128::from(share) / 65_535).unwrap_or(ticks);
-                    self.world.deposit_wide(right, kind, to_right.min(ticks));
-                    self.world.deposit_wide(left, kind, ticks - to_right.min(ticks));
+                let to_right =
+                    out.map(|n| u64::try_from(u128::from(n) * u128::from(share) / 65_535).unwrap_or(n).min(n));
+                let mut to_left = out;
+                for (left, right) in to_left.iter_mut().zip(to_right) {
+                    *left -= right;
                 }
+                let across = [right.x - left.x, right.z - left.z];
+                self.world.heap(right, across, to_right);
+                self.world.heap(left, across.map(|n| -n), to_left);
             }
             Edit::Loosen { cell } => self.world.forget(cell),
             Edit::Till { cell } => self.world.till(cell),

@@ -316,6 +316,8 @@ dz_s/dt ≤ α_exc · |v_slip|     (excavation rate bounded by lug/tread sweep, 
   - When a wheel or track depresses a cell by `Δz`, the compactable fraction reduces cell void volume (increasing
     compaction `κ` and bank density toward `ρ_comp_max`); **all remaining displaced mass (`(1 − f_comp) · Δz · A · ρ`)
     is pushed sideways into the left and right adjacent cells as loose soil berms** in the exact integer ledger.
+    Beyond the rut's edge the soil rolls on out to where the berm's side stands no steeper than its angle of repose,
+    in the step that pushed it (`World::heap`), so no berm ever stands as a wall one cell wide.
   - Result: driving through fresh snow leaves crisp sunken tracks with small ridges; driving through saturated clay mud
     squeezes deep parallel berms along both sides of every rut!
 

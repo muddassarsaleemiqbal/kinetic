@@ -11,6 +11,7 @@ use kn_terrain_soil::SoilKind;
 use kn_units::Pascals;
 
 use crate::coord::CellPos;
+use crate::press::f64_of;
 use crate::relax::{floor_u64, loose_units};
 use crate::world::World;
 
@@ -50,9 +51,4 @@ impl World {
         self.remember(cell, pressure);
         out
     }
-}
-
-/// `n` as an `f64` (exact below 2⁵³; the ground's heights are far inside it).
-fn f64_of(n: i64) -> f64 {
-    i32::try_from(n).map_or_else(|_| if n < 0 { f64::from(i32::MIN) } else { f64::from(i32::MAX) }, f64::from)
 }
