@@ -26687,3 +26687,14 @@ A pack's surroundings were a number. The solar shed's battery now stands in a bl
 **Left.** Clods and how fine they come out (the ground has no clod size yet); tines that wear short; a packer that clogs in wet clay.
 
 **Shown** on the terrain lab's bench 4, the fourth lane.
+
+## 895. A forklift, and loads that lie across two of a machine's parts (`kn-stress` `machines/forklift.rs`, `kn-physics` `world/cargo/scan.rs`; `docs/catalogue/lifting.md`, `forks`) (2026-12-22)
+
+- **The truck** is a see-saw on its front axle, all of it bodies on the solver's contacts: past some 4.3 t at 0.62 m its back wheels come up instead of its load. Each fork is a member welded to the carriage, 285 MPa at its heel with what
+  it is rated for, `W a / 2 S`. Nothing holds the pallet but friction: braked at 4.5 m/s² it goes on off level forks, and stays with the mast tilted back by 9.7°.
+- **An engine fault found by it:** a load at rest on a machine is welded to what it rests on, so that it costs nothing. One across two forks was welded to the one that pushed it the more; its weight then stood beside that fork's patch,
+  the weld was cut a few steps later, and every 1.3 s the load jolted and one fork felt all of it. A body is now welded to a part only where its middle stands over their patch.
+
+**Left.** Steering and its rear axle's swing; a mast that bends; forks worn thin at the heel.
+
+**Shown** on the damage lab's bench 7, its third stand.

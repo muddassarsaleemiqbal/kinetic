@@ -13,6 +13,7 @@ use kn_stress::damage::{
 use kn_structure::Bolted;
 
 use crate::crane;
+use crate::forklift;
 use crate::sim::{Lab, Rig};
 
 /// Lines the panel holds.
@@ -580,6 +581,10 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
         Rig::Crane(crane) => {
             let bad = |(line, bad)| (line + "\n", if bad { RED } else { PLAIN });
             crane::lines(crane).into_iter().map(bad).collect()
+        }
+        Rig::Truck(truck) => {
+            let bad = |(line, bad)| (line + "\n", if bad { RED } else { PLAIN });
+            forklift::lines(truck, lab.freight).into_iter().map(bad).collect()
         }
     }
 }

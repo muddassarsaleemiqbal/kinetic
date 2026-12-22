@@ -26,7 +26,8 @@
 //!   holding two tonnes each, two flywheels running down on their bearings, two bars out over the coast; `T` skips a
 //!   year, `Q` fits new parts. `Tab`, a mobile crane on its outriggers worked by its levers (the arrows, `[` `]`, `-` `=`, held): its
 //!   limiter works its load chart out as it goes and stops it past that, unless `L` turns its key, and then it goes over; `V` the wind,
-//!   `P` a block of steel on the hook, a wall panel or a lifting magnet over three plates, which `O` switches.
+//!   `P` a block of steel on the hook, a wall panel or a lifting magnet over three plates, which `O` switches. `Tab` again, a forklift with a crate on its forks (the arrows drive it, `[` `]` tilt its mast,
+//!   `-` `=` lift, `B` brakes, all held): its load slides off if it brakes with its forks level, and too much of one lifts its back wheels; `P` another load.
 //! - `R` builds the bench again. The camera flies as in the other labs.
 //! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
 //!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so
@@ -49,6 +50,7 @@
 
 mod benches;
 mod crane;
+mod forklift;
 mod look;
 mod panel;
 mod plugin;

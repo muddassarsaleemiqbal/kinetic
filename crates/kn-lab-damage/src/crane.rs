@@ -69,7 +69,7 @@ pub(crate) fn lines(crane: &Lifter) -> Vec<(String, bool)> {
         ),
         ("held: arrows slew and boom up or down  [ ] boom in or out  - = hoist down or up".to_owned(), false),
         (
-            "L limiter's key  V wind  P other load  O the magnet  Tab the worn yard  R again  1-7 benches  F3 panel"
+            "L limiter's key  V wind  P other load  O the magnet  Tab the forklift  R again  1-7 benches  F3 panel"
                 .to_owned(),
             false,
         ),

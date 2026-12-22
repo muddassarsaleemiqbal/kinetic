@@ -88,3 +88,37 @@ fn a_merged_box_on_a_bed_pushed_ever_harder_slides_when_full_detail_does() {
     let c = w.cargo_counts();
     assert_eq!((c.merges, c.splits), (1, 1));
 }
+
+/// A box across the two rails of a machine stands on neither alone, its middle 0.3 m from either rail's: it is not welded to one, whose 0.1 m patch could not hold it up, and each
+/// rail goes on carrying half of it. Welded, it was cut loose and jolted again and again.
+#[test]
+fn a_box_across_two_rails_stands_on_both() {
+    let mut w = World::default();
+    ground(&mut w);
+    let rail = |w: &mut World, z: f64| {
+        let shape = Shape::cuboid(DVec3::new(1.0, 0.1, 0.1));
+        w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 0.05, z)))).unwrap()
+    };
+    let (a, b) = (rail(&mut w, -0.3), rail(&mut w, 0.3));
+    let hinge = JointDesc::new(
+        JointKind::Hinge { limits: None },
+        DVec3::new(0.0, 0.0, 0.3),
+        DVec3::new(0.0, 0.0, -0.3),
+        DVec3::Z,
+    );
+    w.add_joint(a, b, &hinge).unwrap();
+    let across = Shape::cuboid(DVec3::new(0.8, 0.4, 0.8));
+    let id = w.add_body(&BodyDesc::dynamic(across, Material::WOOD, Pose::at(DVec3::new(0.0, 0.3, 0.0)))).unwrap();
+    w.set_cargo(Some(Cargo::default()));
+    let mut fastest = 0.0_f64;
+    for n in 0..180 {
+        sixtieth(&mut w);
+        // Kept awake: it is the merging that is looked at, not its sleep.
+        w.apply_force(id, DVec3::Y * -1e-3 * f64::from(n % 2), DVec3::new(0.0, 0.3, 0.0));
+        if n > 60 {
+            fastest = fastest.max(w.velocity(id).unwrap().0.length());
+        }
+    }
+    println!("{} merges, {fastest:.1e} m/s at most", w.cargo_counts().merges);
+    assert!(w.cargo_counts().merges == 0 && fastest < 1e-3);
+}

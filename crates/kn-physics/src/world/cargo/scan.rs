@@ -144,7 +144,7 @@ impl World {
     }
 
     /// The weld `body` would be merged by onto its support `f`: at the middle of the patch, its x axis the mean
-    /// normal into the body; `None` for a patch narrower than [`NARROWEST`].
+    /// normal into the body; `None` for a patch narrower than [`NARROWEST`], or one its weight does not stand over.
     fn plan(&self, body: usize, f: Found) -> Option<Plan> {
         let entry = self.contacts.pairs().get(f.pair)?;
         let points = self.contacts.points_of(entry);
@@ -161,6 +161,12 @@ impl World {
         let flat: Vec<[f64; 2]> = at.iter().map(|&p| [(p - centre).dot(t1), (p - centre).dot(t2)]).collect();
         let reach = patch_reach(&flat);
         if reach < NARROWEST {
+            return None;
+        }
+        // What it weighs must stand over the patch, or something else holds it up too: a load across a truck's two forks was
+        // welded to one of them, which its weight then tipped off, cut a few steps later, and jolted, once a second.
+        let over = pose.position - centre;
+        if kn_math::det::hypot(over.dot(t1), over.dot(t2)) > reach {
             return None;
         }
         let mu = points.iter().map(|p| p.friction).sum::<f64>() / count;

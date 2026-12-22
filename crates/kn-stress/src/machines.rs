@@ -41,6 +41,7 @@ pub mod elevator;
 pub mod express;
 pub mod farm;
 pub mod field;
+pub mod forklift;
 pub mod hoist;
 pub mod hydro;
 pub mod hydrostat;

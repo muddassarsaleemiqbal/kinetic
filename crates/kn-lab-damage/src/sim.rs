@@ -11,10 +11,12 @@ use kn_stress::damage::{
     CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Scene, Sled, Stand, Station,
     TestingMachine, Workshop, WornYard, Wreck, YEAR, YardPart, bench,
 };
+use kn_stress::machines::forklift::Forklift;
 use kn_stress::machines::lifter::{Lifter, Load};
 use kn_units::Seconds;
 
 use crate::crane;
+use crate::forklift;
 use crate::look::Thing;
 
 /// Frames the panel's averages and worsts run over.
@@ -57,6 +59,20 @@ pub(crate) enum Rig {
     Worn(Box<WornYard>),
     /// Bench 7's second stand, a mobile crane.
     Crane(Box<Lifter>),
+    /// Bench 7's third stand, a forklift.
+    Truck(Box<Forklift>),
+}
+
+/// Bench 7's stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Seventh {
+    /// Worn parts beside sound ones.
+    #[default]
+    Worn,
+    /// A mobile crane.
+    Crane,
+    /// A forklift.
+    Truck,
 }
 
 impl Rig {
@@ -74,6 +90,7 @@ impl Rig {
             Self::Scene(scene) => scene.world(),
             Self::Worn(yard) => yard.world(),
             Self::Crane(crane) => crane.world(),
+            Self::Truck(truck) => truck.world(),
         }
     }
 
@@ -131,9 +148,10 @@ pub(crate) struct Lab {
     rebuild: bool,
     /// With new parts, on bench 7.
     serviced: bool,
-    /// Bench 7's stand: the crane, or the yard; and what hangs on the crane's hook.
-    lifting: bool,
+    /// Bench 7's stand; what hangs on the crane's hook, and which load lies on the forklift.
+    seventh: Seventh,
     hung: Load,
+    pub(crate) freight: usize,
     /// Its bodies are drawn.
     pub(crate) drawn: bool,
 }
@@ -160,8 +178,9 @@ impl Lab {
             checked: None,
             rebuild: false,
             serviced: false,
-            lifting: false,
+            seventh: Seventh::default(),
             hung: Load::default(),
+            freight: 0,
             drawn: false,
         }
     }
@@ -258,7 +277,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
                 lab.rebuild = true;
             }
             if keys.just_pressed(KeyCode::Tab) {
-                (lab.lifting, lab.rebuild) = (true, true);
+                (lab.seventh, lab.rebuild) = (Seventh::Crane, true);
             }
         }
         Rig::Crane(lifter) => {
@@ -266,7 +285,16 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
                 (lab.hung, lab.rebuild) = (hung, true);
             }
             if keys.just_pressed(KeyCode::Tab) {
-                (lab.lifting, lab.rebuild) = (false, true);
+                (lab.seventh, lab.rebuild) = (Seventh::Truck, true);
+            }
+        }
+        Rig::Truck(truck) => {
+            if forklift::keys(&keys, truck) {
+                lab.freight = (lab.freight + 1) % forklift::FREIGHTS.len();
+                lab.rebuild = true;
+            }
+            if keys.just_pressed(KeyCode::Tab) {
+                (lab.seventh, lab.rebuild) = (Seventh::Worn, true);
             }
         }
     }
@@ -401,10 +429,16 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
         4 => Rig::Workshop(Box::new(Workshop::new(Stand::Brakes))),
         5 if lab.yard => Rig::Yard(Box::new(FireYard::new())),
         5 => Rig::Fire(Box::new(FireBay::new())),
-        7 if lab.lifting => {
-            Lifter::new(lab.hung).map_or_else(|| Rig::Scene(Box::default()), |crane| Rig::Crane(Box::new(crane)))
-        }
-        7 => worn(lab.serviced),
+        7 => match lab.seventh {
+            Seventh::Worn => worn(lab.serviced),
+            Seventh::Crane => {
+                Lifter::new(lab.hung).map_or_else(|| Rig::Scene(Box::default()), |crane| Rig::Crane(Box::new(crane)))
+            }
+            Seventh::Truck => {
+                let freight = forklift::FREIGHTS.get(lab.freight).map(|f| f.1).unwrap_or_default();
+                Forklift::new(freight).map_or_else(|| Rig::Scene(Box::default()), |t| Rig::Truck(Box::new(t)))
+            }
+        },
         _ => Rig::Scene(Box::new(scene(lab.kind, lab.scale))),
     };
     lab.frames.clear();
@@ -477,6 +511,11 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
         Rig::Crane(crane) => {
             let started = Instant::now();
             crane.frame();
+            DamageSplit { damage: 0.0, physics: started.elapsed().as_secs_f64() * 1e3, networks: 0.0 }
+        }
+        Rig::Truck(truck) => {
+            let started = Instant::now();
+            truck.frame();
             DamageSplit { damage: 0.0, physics: started.elapsed().as_secs_f64() * 1e3, networks: 0.0 }
         }
     };
