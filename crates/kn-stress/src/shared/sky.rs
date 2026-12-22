@@ -2,8 +2,10 @@
 //! second, the lightning on the town's lines, and the air the vehicles stand in (`weather.md` §6).
 
 use kn_atmo::Air;
+use kn_couple_machines::{IntakeAir, IntakeMouth, intake_air};
 use kn_couple_weather::drift::{Blow, EVERY, drift};
 use kn_couple_weather::{Feed, Gusts, GustsSaved, air_weather, terrain_weather};
+use kn_math::DVec3;
 use kn_units::{Meters, Seconds};
 use kn_weather::{Saved, WeatherWorld};
 use kn_weather_lightning::{LightningStrikeEvent, Target};
@@ -23,6 +25,8 @@ const SCENARIO: Scenario = Scenario::Thunderstorm;
 /// Where the site stands on the map, as a share of its width east and north: inland on the island's south-west
 /// lowland, its ground 26 m up, 45 km from the mountain's top.
 const PLACE: f64 = 0.25;
+/// An engine's intake over the ground, m.
+const MOUTH: f64 = 2.0;
 
 /// What a save keeps of the sky.
 pub(super) type Kept = (Saved, Feed, GustsSaved);
@@ -113,6 +117,13 @@ impl Sky {
         }
         self.gusts.apply(&mut air);
         air
+    }
+
+    /// The air the site's engines take in at step `step`, 2 m over its ground and out of the wind's push.
+    pub(super) fn intake(&self, step: u64) -> IntakeAir {
+        let ground = self.ground();
+        let mouth = IntakeMouth::still(DVec3::Y * (ground.value() + MOUTH), DVec3::Y, ground);
+        intake_air(&self.air(), &mouth, self.time(step))
     }
 
     /// What a save keeps.

@@ -25020,3 +25020,37 @@ wakes had 30 s whatever the air.
 
 **Effect.** With its engine cut at 1 s a helicopter autorotates at 39 rad/s, its tail at five times that, and its nose stays on its
 course. A light aircraft's wake falls by e in 430 s of still air and in 35 s at 100 m in a 12 m/s wind.
+
+## 734. A steering wheel and pedals that keys move as hands and feet do (`tyres-tracks-rail.md` §5.2, plan 1.14) (2026-12-22)
+
+**Context.** The traction lab's free driving turned the front wheels at one rate whatever the speed, straightened them at that rate as
+soon as the key was let go, and put the pedals on the floor in one step. §5.2 asks for none of these.
+
+**Decision** (`bench/car/cockpit.rs`). A held key turns the column at 540° a second standing still and 160° at 100 km/h, up to the
+rack's own lock at any speed. Let go, the column is free: what the tyres and the kingpins' trail put on it, read from how far
+the front wheels stand off where the steering holds them, turns it back against its friction (0.8 N·m) and damping
+(0.5 N·m·s/rad). A pedal goes through its first third in 0.07 s and the rest in 0.09, and springs up in 0.12.
+
+**Rejected.** A return at a fixed rate, which is what it had: it straightens a parked car and fights a slide. A yaw aid, which §5.2 bars.
+
+**Effect.** At 15 m/s a car let go in a bend is straight within 2 % in two seconds, having swung past by 7 %, and a loaded truck by
+18 %. Parked, the front wheels spring back by the 5 to 7° the tyres and the steering were wound up by, and stay there. **Left.** Steering by the mouse and rebinding, with the game's controls.
+
+## 735. The site's engines breathe the site's air (`weather.md` §2, plan 1.21, 1.32) (2026-12-22)
+
+**Decision.** The one-world scene's field machines take the air over their own ground from its weather each second
+(`Works::breathe`, `intake_air` 2 m up): thinner under a low, damper and warmer before the storm. A machine that has been told
+nothing breathes a standard day's.
+
+## 736. A tyre's twist at a standstill is its belt's on its side walls and its tread's (`tyres.md` §2.4, replaces §168's `k_t`) (2026-12-22)
+
+**Found by** §734's wheel: let go after a turn at a standstill it wound itself back 12°.
+
+**Why.** §168 spread the two carcass springs over the patch and got 0.8 to 1.5 kN·m/rad, an estimate it said was one. But the walls
+hold the belt all the way round, not at the patch.
+
+**Decision.** Two springs in line. The belt is a stiff ring, as Pacejka's rigid-ring model has it, so its walls resist a turn with
+`k_cy r₀² / 2`; and the tread's bristles twist with their shear stiffness `C_κ / a` over the patch.
+
+**Effect.** 2.8 kN·m/rad for the 205/55R16 at 4 kN, its bore torque reached at 5° for §168's 7 to 8°. The bore torque itself is unchanged.
+**Left.** Measured torque against angle for a parked tyre: the papers found print it as curves with no figures.

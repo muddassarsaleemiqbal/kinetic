@@ -120,15 +120,34 @@ impl Car {
         Some(Self { world, body: chassis, corners, design, drop })
     }
 
+    /// The angle Ackermann's linkage turns the front wheel on `side` to, the left (−1) or the right (1), at `steer`.
+    fn linkage(&self, steer: f64, side: f64) -> f64 {
+        let (l, half) = (self.design.wheelbase, 0.5 * self.design.track);
+        // Left wheels stand at −z, and a left turn's centre lies that way.
+        if steer.abs() < 1e-9 { 0.0 } else { libm::atan(l / (l / libm::tan(steer) + side * half)) }
+    }
+
+    /// What the front wheels put on the steering held at `steer`, N·m to the left at their kingpins, and its stiffness
+    /// there, N·m/rad: how far they stand off where it holds them.
+    pub fn felt(&self, steer: f64) -> (f64, f64) {
+        let [stiffness, _] = self.design.steering;
+        self.corners.iter().zip([-1.0, 1.0]).fold((0.0, 0.0), |(moment, stiff), (c, side)| {
+            match c.kingpin.and_then(|pin| self.world.joint_motion(pin)) {
+                Some(JointMotion::Turning { angle, .. }) => {
+                    (moment + stiffness * (angle.value() - self.linkage(steer, side)), stiff + stiffness)
+                }
+                _ => (moment, stiff),
+            }
+        })
+    }
+
     /// Holds the front wheels at `steer` radians to the left, the inner one more, as Ackermann's linkage does, against
     /// the steering's stiffness.
     pub fn steer(&mut self, steer: f64) {
         let [stiffness, _] = self.design.steering;
-        let (l, half) = (self.design.wheelbase, 0.5 * self.design.track);
-        // Left wheels stand at −z, and a left turn's centre lies that way.
         for (c, side) in self.corners.iter().zip([-1.0, 1.0]) {
             let Some(pin) = c.kingpin else { continue };
-            let angle = if steer.abs() < 1e-9 { 0.0 } else { libm::atan(l / (l / libm::tan(steer) + side * half)) };
+            let angle = self.linkage(steer, side);
             let torque = NewtonMeters::new(stiffness * angle);
             let drive = Drive::Torque { torque, damping: NewtonMeterSecondsPerRadian::new(0.0) };
             self.world.set_joint_drive(pin, drive);

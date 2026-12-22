@@ -49,7 +49,7 @@ impl IntakeMouth {
 }
 
 /// The air at the mouth, as the engine takes it in.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct IntakeAir {
     /// Static pressure there.
     pub static_pressure: Pascals,

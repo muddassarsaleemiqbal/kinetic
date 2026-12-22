@@ -4,7 +4,7 @@
 use core::f64::consts::PI;
 use std::time::{Duration, Instant};
 
-use kn_couple_machines::DrivelineLink;
+use kn_couple_machines::{DrivelineLink, IntakeAir};
 use kn_couple_traction::GroundTyre;
 use kn_drivetrain::converter::{Converter, ConverterLaw};
 use kn_drivetrain::differential::{Bias, Differential};
@@ -80,6 +80,8 @@ pub struct Machine {
     rear_radius: f64,
     known: f64,
     draft: f64,
+    /// The air its engine breathes, once it has been told ([`Machine::breathe`]): a standard day's until then.
+    air: Option<IntakeAir>,
     /// Its tyres' own time since it was last asked for ([`Machine::take_tyres`]).
     #[serde(skip)]
     treading: Duration,
@@ -154,6 +156,7 @@ impl Machine {
             rear_radius: r0,
             known: 0.0,
             draft: 0.0,
+            air: None,
             treading: Duration::ZERO,
         })
     }
@@ -204,6 +207,11 @@ impl Machine {
         self.plough = plough;
     }
 
+    /// Its engine breathes `air` from now on.
+    pub const fn breathe(&mut self, air: IntakeAir) {
+        self.air = Some(air);
+    }
+
     /// A shaft's angle and rate.
     fn motion(&self, world: &World, s: Shaft) -> (f64, f64) {
         match self.joints.get(s.index()).and_then(|&j| world.joint_motion(j)) {
@@ -225,7 +233,11 @@ impl Machine {
             self.link = DrivelineLink::new(world, &mut self.line, &self.joints).ok();
         }
         let (theta, omega) = self.motion(world, self.crank);
-        let out = self.engine.step(&Inputs::warm(theta, omega, dt, 1.0));
+        let mut inputs = Inputs::warm(theta, omega, dt, 1.0);
+        if let Some(air) = &self.air {
+            air.apply(&mut inputs);
+        }
+        let out = self.engine.step(&inputs);
         let at_input = match self.converter.and_then(|c| self.line.get(c)) {
             Some(c) => c.turbine_torque().value().abs(),
             None => out.torque - out.damping * omega,

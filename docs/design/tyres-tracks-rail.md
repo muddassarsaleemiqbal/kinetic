@@ -292,6 +292,8 @@ yaw!):
 - **Pedal travel rates:** Throttle and brake pedals ramp over real foot travel times (`0.12–0.20 s` full throw, with a
   light-tap modulation zone in the first 30% for smooth braking and mud/snow throttle feathering).
 
+*As built (`decisions.md` §734):* the traction lab's bench 2 drives so on its arrow keys; the mouse and rebinding come with the game.
+
 ---
 
 ## 6. Monster scenes and budgets

@@ -10,6 +10,7 @@
 //! - **Free driving**: the pedals and the wheel are whoever's holding the keys.
 
 mod build;
+mod cockpit;
 mod course;
 mod design;
 mod driver;

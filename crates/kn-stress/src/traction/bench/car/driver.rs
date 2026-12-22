@@ -3,7 +3,7 @@
 /// The fastest the front wheels are turned, rad/s: 540° a second of a steering wheel geared 16 to 1
 /// (`tyres-tracks-rail.md` §5.2).
 const RATE: f64 = 0.59;
-/// The most they turn, rad.
+/// The most they turn, rad: the rack's lock.
 pub(super) const LOCK: f64 = 0.6;
 
 /// How far ahead in time a driver looks, s, and in how many steps.

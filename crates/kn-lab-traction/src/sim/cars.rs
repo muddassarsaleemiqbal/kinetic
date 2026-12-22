@@ -115,8 +115,8 @@ pub(super) fn frame(cars: &mut Cars) -> bool {
 /// The hands on the keys: the wheel, the pedals and whether it backs.
 pub(super) fn hands([left, right, up, down, back]: [bool; 5]) -> Hands {
     let on = |b: bool| f64::from(u8::from(b));
-    // Half a lock is as much as a held key asks; the driver's own rate brings it there.
-    Hands { wheel: 0.5 * (on(left) - on(right)), throttle: 0.5 * on(up), brake: on(down), back }
+    // The cockpit moves the wheel and the pedals as hands and feet can (`kn_stress::traction::bench`).
+    Hands { wheel: on(left) - on(right), throttle: 0.5 * on(up), brake: on(down), back }
 }
 
 /// What the vehicle is doing.

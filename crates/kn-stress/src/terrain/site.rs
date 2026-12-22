@@ -3,6 +3,7 @@
 
 use std::time::Instant;
 
+use kn_couple_machines::IntakeAir;
 use kn_couple_terrain::{Boulders, Drainage, DrainageSaved};
 use kn_physics::World;
 use kn_terrain::Streamed;
@@ -44,6 +45,8 @@ pub trait Machine: Send + Sync {
     /// Phase 4: takes in the soil the terrain cut for its tool numbered `id`; false, and nothing taken, where it has
     /// no such tool or cannot carry it.
     fn fill(&mut self, world: &mut World, id: u32, soil: &mut Ledger) -> bool;
+    /// The air its engine breathes from now on, where it has one.
+    fn breathe(&mut self, _: &IntakeAir) {}
     /// The soil it carries.
     fn carried(&self) -> Ledger;
     /// Where it is in its work, for a person reading the bench.
@@ -240,6 +243,13 @@ impl Works {
     /// over the site.
     pub fn set_weather(&mut self, weather: Weather) {
         self.weather = weather;
+    }
+
+    /// The air its machines' engines breathe from now on.
+    pub fn breathe(&mut self, air: &IntakeAir) {
+        for machine in &mut self.machines {
+            machine.breathe(air);
+        }
     }
 
     /// The machines.

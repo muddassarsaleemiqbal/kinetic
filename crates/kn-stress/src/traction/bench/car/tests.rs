@@ -101,6 +101,50 @@ fn hands_on_the_wheel_drive_it() {
     assert!(fast.speed > 15.0 && turning.yaw > 0.1 && c.reading().speed < 0.05);
 }
 
+/// Let go in a bend, a car straightens itself: at 15 m/s with the wheel turned for 0.4 s and released, the tyres and the
+/// kingpins' trail bring it back to within a tenth of what it was in under two seconds, and it swings past by no more than a
+/// quarter. Standing still the wheel springs back by the 5 to 7° its tyres and steering were wound up by, and stays there.
+#[test]
+fn a_car_let_go_straightens_up() {
+    for kind in [Kind::Sedan, Kind::Truck] {
+        let mut c = Cars::new(kind, Test::Free).unwrap();
+        c.hands.throttle = 0.5;
+        for _ in 0..20 * RATE {
+            c.step();
+            if c.reading().speed > 15.0 {
+                break;
+            }
+        }
+        (c.hands.throttle, c.hands.wheel) = (0.0, 1.0);
+        for _ in 0..RATE * 2 / 5 {
+            c.step();
+        }
+        let left = c.reading().steer;
+        c.hands.wheel = 0.0;
+        let mut past = 0.0_f64;
+        for _ in 0..2 * RATE {
+            c.step();
+            past = past.min(c.reading().steer);
+        }
+        let now = c.reading().steer;
+        println!("{kind:?}: {:.1} m/s, {left:.4} rad, then {now:.4}, past by {past:.4}", c.reading().speed);
+        assert!(left > 0.02 && now.abs() < 0.1 * left && past > -0.25 * left, "{kind:?}: {left} to {now}, past {past}");
+    }
+    let mut c = Cars::new(Kind::Sedan, Test::Free).unwrap();
+    c.hands.wheel = 1.0;
+    for _ in 0..RATE / 2 {
+        c.step();
+    }
+    let left = c.reading().steer;
+    c.hands.wheel = 0.0;
+    for _ in 0..2 * RATE {
+        c.step();
+    }
+    println!("standing: {left} to {}", c.reading().steer);
+    let back = left - c.reading().steer;
+    assert!(left > 0.2 && (0.04..0.14).contains(&back), "sprang back by {back}");
+}
+
 /// Each vehicle drives over the ramp onto the pontoon and stops there, all four tyres on its deck, which stands lower by
 /// its weight (Archimedes) and goes off its moorings as it is braked on.
 #[test]

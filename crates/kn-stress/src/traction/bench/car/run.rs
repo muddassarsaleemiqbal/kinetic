@@ -9,9 +9,10 @@ use kn_tyre::wet;
 use kn_units::{Meters, MetersPerSecond, NewtonMeters, Pascals, Radians};
 
 use super::build::Car;
+use super::cockpit::{Cockpit, column};
 use super::course::{Lane, RADIUS, lanes, line};
 use super::design::Kind;
-use super::driver::{Bicycle, Channel, LOCK, turned};
+use super::driver::{Bicycle, Channel, turned};
 use super::ferry::{EDGE, Ferry, Quay};
 use super::nuts::{Loose, Nuts};
 
@@ -97,10 +98,11 @@ impl Test {
     }
 }
 
-/// The driver's hands and feet in free driving, each 0 to 1, and the wheel −1 (right) to 1 (left).
+/// What the keys ask of the driver's hands and feet in free driving ([`super::cockpit`]): the pedals 0 to 1, and the wheel −1
+/// (right) to 1 (left) of its lock.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hands {
-    /// The wheel.
+    /// The wheel: 0 lets go of it.
     pub wheel: f64,
     /// The throttle.
     pub throttle: f64,
@@ -167,6 +169,7 @@ pub struct Cars {
     struck: Vec<usize>,
     /// The driver's hands in free driving.
     pub hands: Hands,
+    cockpit: Cockpit,
     start: DVec3,
     /// The circle's sums for its gradient's line: count, a, δ, a², aδ.
     sums: [f64; 5],
@@ -208,6 +211,7 @@ impl Cars {
             lanes: lanes(design.size[2], kind == Kind::Truck),
             struck: Vec::new(),
             hands: Hands::default(),
+            cockpit: Cockpit::default(),
             sums: [0.0; 5],
             ended: None,
             reading: Reading::default(),
@@ -263,7 +267,11 @@ impl Cars {
     /// Turns the wheel: a driver's towards the line of the test, or the hands' that hold it.
     fn steer(&mut self, pose: &Pose, speed: f64, dt: f64) {
         let asked = match self.test {
-            Test::Free => self.hands.wheel * LOCK,
+            Test::Free => {
+                self.steer = column(self.steer, self.hands.wheel, speed, self.car.felt(self.steer), dt);
+                self.car.steer(self.steer);
+                return;
+            }
             Test::Park => 0.0,
             Test::LaneChange(_) | Test::Skidpad | Test::Brake { .. } | Test::Stop(_) | Test::Ferry | Test::Loose => {
                 self.preview(pose, speed)
@@ -321,7 +329,9 @@ impl Cars {
             Test::Brake { .. } | Test::Stop(_) | Test::Park => (0.0, 1.0),
             Test::Free => {
                 let way = if self.hands.back { -0.3 } else { 1.0 };
-                (self.hands.throttle * way * mass * G, self.hands.brake)
+                self.cockpit.press([self.hands.throttle, self.hands.brake], dt);
+                let [throttle, brake] = self.cockpit.pedals;
+                (throttle * way * mass * G, brake)
             }
         };
         let filling = self.car.design.filling;

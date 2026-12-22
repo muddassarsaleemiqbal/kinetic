@@ -7,8 +7,8 @@ use bevy::text::FontSize;
 use kn_fatigue::Stage;
 use kn_impact::Pane;
 use kn_stress::damage::{
-    Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Instruments, Scene, TestingMachine, Workshop,
-    WornYard, Wreck,
+    Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Hung, Instruments, Scene, TestingMachine, Tipping,
+    Tubes, Workshop, WornYard, Wreck,
 };
 use kn_structure::Bolted;
 
@@ -139,6 +139,58 @@ fn scene_lines(lab: &Lab, scene: &Scene) -> Vec<(String, Color)> {
     out
 }
 
+/// The beams that tip: the push on them and how they stand.
+fn tipped(tip: &Tipping) -> (&'static str, Vec<String>) {
+    let state = if tip.roll > 0.0 {
+        format!("the far one has rolled over by {:.0} degrees", tip.roll.to_degrees())
+    } else {
+        "both stand".to_owned()
+    };
+    let lines = vec![
+        format!(
+            "push {:.1} kN; held sideways it takes {:.0} kN, free {:.1}\n",
+            tip.push / 1e3,
+            tip.held_takes / 1e3,
+            tip.free_takes / 1e3
+        ),
+        format!("{state}\n"),
+    ];
+    ("tip: two 6 m IPE 200 beams, the near one held every metre", lines)
+}
+
+/// The aluminium tubes: their load and how each takes it.
+fn alloyed(tubes: &Tubes) -> (&'static str, Vec<String>) {
+    let how = |n: usize| match (tubes.off.get(n), tubes.bent_at.get(n)) {
+        (Some(true), _) => "torn off".to_owned(),
+        (_, Some(Some(at))) => format!("bending since {:.1} kN", at / 1e3),
+        _ => "straight".to_owned(),
+    };
+    let lines = vec![
+        format!("{:.1} kN at each end; 6082-T6 clamped: {}\n", tubes.load / 1e3, how(0)),
+        format!("6082-T6 welded: {}; 5083 welded: {}\n", how(1), how(2)),
+    ];
+    ("alloy: three 80x5 aluminium tubes, a metre out from the wall", lines)
+}
+
+/// The car door: its frame's racking, its room in it and what opens it.
+fn racked(door: &Hung) -> (&'static str, Vec<String>) {
+    let state = match door.pried {
+        Some(bar) => format!("jammed, pried out at {:.0} N", bar),
+        None if door.room < 0.0 => "jammed".to_owned(),
+        None => "swings".to_owned(),
+    };
+    let lines = vec![
+        format!("frame racked {:.0} mm, {:.1} mm of room on its diagonal\n", door.racked * 1e3, door.room * 1e3),
+        format!(
+            "pinched by {:.2} kN, pulled by {:.0} N, open {:.0} degrees: {state}\n",
+            door.pinch / 1e3,
+            door.pull,
+            door.open.to_degrees()
+        ),
+    ];
+    ("door: a car door in a frame racked 5 mm at a time", lines)
+}
+
 /// Bench 1's lines.
 fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
     let (title, lines): (&str, Vec<String>) = match machine.gauge() {
@@ -204,56 +256,9 @@ fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
             ];
             ("skin: 0.7 mm door steel, a 7 kg ball twice as hard each time", lines)
         }
-        Gauge::Tip(tip) => {
-            let state = if tip.roll > 0.0 {
-                format!("the far one has rolled over by {:.0} degrees", tip.roll.to_degrees())
-            } else {
-                "both stand".to_owned()
-            };
-            let lines = vec![
-                format!(
-                    "push {:.1} kN; held sideways it takes {:.0} kN, free {:.1}\n",
-                    tip.push / 1e3,
-                    tip.held_takes / 1e3,
-                    tip.free_takes / 1e3
-                ),
-                format!("{state}\n"),
-            ];
-            ("tip: two 6 m IPE 200 beams, the near one held every metre", lines)
-        }
-        Gauge::Alloy(tubes) => {
-            let how = |n: usize| match (tubes.off.get(n), tubes.bent_at.get(n)) {
-                (Some(true), _) => "torn off".to_owned(),
-                (_, Some(Some(at))) => format!("bending since {:.1} kN", at / 1e3),
-                _ => "straight".to_owned(),
-            };
-            let lines = vec![
-                format!("{:.1} kN at each end; 6082-T6 clamped: {}\n", tubes.load / 1e3, how(0)),
-                format!("6082-T6 welded: {}; 5083 welded: {}\n", how(1), how(2)),
-            ];
-            ("alloy: three 80x5 aluminium tubes, a metre out from the wall", lines)
-        }
-        Gauge::Door(door) => {
-            let state = match door.pried {
-                Some(bar) => format!("jammed, pried out at {:.0} N", bar),
-                None if door.room < 0.0 => "jammed".to_owned(),
-                None => "swings".to_owned(),
-            };
-            let lines = vec![
-                format!(
-                    "frame racked {:.0} mm, {:.1} mm of room on its diagonal\n",
-                    door.racked * 1e3,
-                    door.room * 1e3
-                ),
-                format!(
-                    "pinched by {:.2} kN, pulled by {:.0} N, open {:.0} degrees: {state}\n",
-                    door.pinch / 1e3,
-                    door.pull,
-                    door.open.to_degrees()
-                ),
-            ];
-            ("door: a car door in a frame racked 5 mm at a time", lines)
-        }
+        Gauge::Tip(tip) => tipped(&tip),
+        Gauge::Alloy(tubes) => alloyed(&tubes),
+        Gauge::Door(door) => racked(&door),
     };
     let mut out = vec![(format!("Bench 1, testing machine; {title}\n"), PLAIN)];
     out.extend(lines.into_iter().map(|l| (l, PLAIN)));

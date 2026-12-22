@@ -114,8 +114,13 @@ fn a_tyre_steered_at_a_standstill_slips_at_its_bore_torque() {
     let mut r = rig();
     r.steer(0.0, 3.0, &road);
     assert!((r.tyre.load().value() - MASS * 9.806_65).abs() < 0.01 * MASS * 9.806_65, "{:?}", r.tyre.load());
-    // 11.5° one way, past the twist's 7–8° (`docs/decisions.md` §168).
-    r.steer(RATE, 1.0, &road);
+    // 2° of steer twist the tyre and no more: by hand 2.9 kN·m a radian (`docs/decisions.md` §736).
+    r.steer(RATE, 0.174_5, &road);
+    let soft = r.tyre.turn_torque().value().abs() / 0.034_9;
+    eprintln!("L6: {soft:.0} N·m a radian");
+    assert!((soft / 2_900.0 - 1.0).abs() < 0.1, "{soft} N·m a radian");
+    // 11.5° one way in all, past the twist's 4°.
+    r.steer(RATE, 0.825_5, &road);
     let (one, hand) = (r.tyre.turn_torque().value(), r.bore());
     r.steer(0.0, 1.0, &road);
     let held = r.tyre.turn_torque().value();

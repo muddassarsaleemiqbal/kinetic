@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use kn_couple_machines::IntakeAir;
 use kn_drivetrain::differential::Bias;
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
@@ -70,6 +71,10 @@ impl Machine for Clocked {
         self.inner.fill(world, id, soil)
     }
 
+    fn breathe(&mut self, air: &IntakeAir) {
+        self.inner.breathe(air);
+    }
+
     fn carried(&self) -> Ledger {
         self.inner.carried()
     }
@@ -114,6 +119,10 @@ impl Machine for Ploughing {
 
     fn fill(&mut self, _: &mut World, _: u32, _: &mut Ledger) -> bool {
         false
+    }
+
+    fn breathe(&mut self, air: &IntakeAir) {
+        self.machine.breathe(*air);
     }
 
     fn carried(&self) -> Ledger {
