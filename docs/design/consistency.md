@@ -639,7 +639,7 @@ Several designs call their internal stages "Phase N" as well; read those as stag
 6. Builder memory with the world loaded (≈ 5.4 GB typical, ≈ 5.6 GB worst with the mitigations, §3.5): measure on a
    100,000-part vehicle, with and without the distant rings unloaded.
 7. World streaming at 4 MB a frame of upload: confirm hitch-free at highway speed.
-8. Hail damage: whether `kn-impact` takes hail, and at what rate.
+8. ~~Hail damage: whether `kn-impact` takes hail, and at what rate.~~ It does, stone by stone (decisions §599).
 9. `PatchSample.water_depth` composition cost in `kn-couple-terrain`.
 10. Computers' static cost model: instruction counts to work units, calibrated once from C0's bench (the builder warns
     above 2,000 WU a frame a vehicle).

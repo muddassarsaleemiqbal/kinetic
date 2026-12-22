@@ -16,6 +16,9 @@ const YEAR: f64 = 112.0;
 
 /// The map's middle, m east and north.
 fn middle(storm: &Storm) -> (Meters, Meters) {
+    if let Some(yard) = storm.yard() {
+        return yard.place();
+    }
     let grid = storm.weather().grid();
     let half = Meters::new(0.5 * crate::map::real(grid.size()) * grid.spacing().value());
     (half, half)
@@ -147,6 +150,11 @@ fn sky(storm: &Storm) -> Vec<String> {
         ),
     ];
     out.extend(storm.yard().into_iter().flat_map(kn_stress::weather::Yard::readings).map(|s| crate::yard::words(&s)));
+    if let Some(yard) = storm.yard() {
+        out.push(crate::wire::words(&yard.line()));
+        let [black, white] = yard.tops().map(|top| crate::yard::battered(&top));
+        out.push(format!("B lets hail fall; black pickup {black}; white {white}"));
+    }
     out.push("not built yet: the solar rig".to_owned());
     out
 }
@@ -235,6 +243,10 @@ fn lightning(lab: &Lab) -> Vec<String> {
             t.strikes, t.on_lines, t.on_cranes, t.flashovers, t.clamped, t.failed
         ),
     ];
+    let (ice, down) = town.iced();
+    if ice.value() > 0.0 || down > 0 {
+        out.push(format!("{:.0} mm of ice on its lines, {down} spans down", ice.value() * 1e3));
+    }
     out.extend(lab.last.as_ref().and_then(|last| thunder(storm, last, lab.landed)));
     out.push("L strikes the town: storms strike anywhere under them, and the town is a 64th of the map".to_owned());
     if let Some(yard) = &lab.masts {

@@ -29,7 +29,7 @@ pub use scenario::Scenario;
 pub use stand::{Aid, Stand};
 pub use storm::{Gauge, Grounded, Storm, StormSplit, round_trip};
 pub use town::{Lines, Tally, Town};
-pub use yard::{Item, Stands, Yard};
+pub use yard::{Hangs, Item, Stands, Yard};
 
 #[cfg(test)]
 mod tests;

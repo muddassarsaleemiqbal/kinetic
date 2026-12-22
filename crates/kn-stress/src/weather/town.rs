@@ -5,9 +5,10 @@
 
 use std::time::Instant;
 
-use kn_couple_weather::{LineTap, Taps};
-use kn_units::{Joules, Meters, Ohms, Volts};
+use kn_couple_weather::{Conductor, LineTap, Overhead, Taps};
+use kn_units::{Amps, Joules, Meters, Ohms, Seconds, Volts};
 use kn_weather_lightning::{Arrester, LightningStrikeEvent, Line, LineStrike, Target, TargetKind};
+use kn_weather_synoptic::Sample;
 
 use super::scenario::real;
 use crate::scenes::grid::{BUSES, Controls, Grid};
@@ -50,6 +51,8 @@ pub struct Tally {
     pub clamped: u64,
     /// Arresters that failed short.
     pub failed: u64,
+    /// Spans that parted under their ice.
+    pub parted: u64,
 }
 
 /// A town's grid under lightning, on a stage of its own.
@@ -80,6 +83,11 @@ impl Town {
     /// The weather's `strikes`: each one on a span put on the grid, and counted.
     pub fn strike(&mut self, strikes: &[LightningStrikeEvent]) {
         self.lines.strike(&mut self.stage, strikes);
+    }
+
+    /// `dt` passes over its lines in `sample`'s weather ([`Lines::weigh`]).
+    pub fn weigh(&mut self, sample: &Sample, dt: Seconds) {
+        self.lines.weigh(&mut self.stage, sample, dt);
     }
 
     /// Puts new arresters on the feeders the town was built with them on, or takes every arrester off
@@ -170,12 +178,13 @@ impl Lines {
             let (column, row) = (f % rows, f / rows);
             let start = west + (real(column) + 0.5) * pitch - length / 2.0;
             let north = south + (real(row) + 0.5) * pitch;
-            for span in 0..BUSES {
+            let span = Overhead::new(Conductor::RABBIT, Meters::new(SPAN));
+            for k in 0..BUSES {
                 let arrester = guarded(id).then_some(ARRESTER);
-                let east = start + (real(span) + 0.5) * SPAN;
+                let east = start + (real(k) + 0.5) * SPAN;
                 let (east, north, top) = (Meters::new(east), Meters::new(north), Meters::new(CONDUCTOR));
                 targets.push(Target { id, kind: TargetKind::Line, east, north, top });
-                taps.push(LineTap { target: id, fault, line: LINE, arrester });
+                taps.push(LineTap { target: id, fault, line: LINE, arrester, span });
                 id = id.saturating_add(1);
             }
         }
@@ -208,9 +217,31 @@ impl Lines {
         }
     }
 
-    /// Puts new arresters on every other feeder, as the lines were built, or takes every arrester off.
+    /// `dt` passes over the lines in `sample`'s weather, freezing rain icing their spans, and one that parts is a fault on
+    /// its feeder until the linesmen come ([`Lines::guard`]). The load's heat, which keeps ice off only near its rating, is
+    /// left out.
+    pub fn weigh(&mut self, stage: &mut Stage, sample: &Sample, dt: Seconds) {
+        if let Some(c) = stage.ac.get_mut(self.grid.net) {
+            let parted = self.taps.weigh(|_| Some(*sample), Amps::ZERO, dt, &mut c.net);
+            self.tally.parted += u64::try_from(parted).unwrap_or(u64::MAX);
+        }
+    }
+
+    /// The thickest ice on a span and how many lie on the ground.
+    #[must_use]
+    pub fn iced(&self) -> (Meters, usize) {
+        let spans = || self.taps.taps().iter().map(|t| &t.span);
+        let most = spans().map(|s| s.glaze.value()).fold(0.0, f64::max);
+        (Meters::new(most), spans().filter(|s| s.down).count())
+    }
+
+    /// Puts new arresters on every other feeder, as the lines were built, and strings anew the spans that are down, or
+    /// takes every arrester off.
     pub fn guard(&mut self, stage: &mut Stage, on: bool) {
         if let Some(c) = stage.ac.get_mut(self.grid.net) {
+            if on {
+                self.taps.mend(&mut c.net);
+            }
             self.taps.fit(|tap| (on && guarded(tap.target)).then_some(ARRESTER), &mut c.net);
         }
     }
@@ -284,7 +315,7 @@ impl Lines {
             h.u64(u64::try_from(n).unwrap_or(u64::MAX));
         }
         let t = self.tally;
-        for n in [t.strikes, t.on_lines, t.on_cranes, t.flashovers, t.clamped, t.failed] {
+        for n in [t.strikes, t.on_lines, t.on_cranes, t.flashovers, t.clamped, t.failed, t.parted] {
             h.u64(n);
         }
     }

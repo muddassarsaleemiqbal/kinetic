@@ -188,6 +188,9 @@ temperature $T_w$, and elevated warm-nose energy $E_{\text{warm}}$ across a warm
 | **WetSnow** / **DrySnow** | $T_w \le 1.2\,^\circ\text{C}$ and no deep melting nose aloft (wet snow $T_w \in [-0.5, +1.2]\,^\circ\text{C}$; dry snow $T_w < -0.5\,^\circ\text{C}$) | Snowflakes ($v_t \approx 1.0\text{–}1.6\text{ m/s}$), density from Hedstrom & Pomeroy (1998) |
 | **Hail** | Deep convective storm core ($\text{CAPE}_{\text{proxy}} > 1\,200\text{ J/kg}$, $R_{\text{conv}} > 35\text{ mm/h}$) | Solid ice stones ($D = 8\text{–}25\text{ mm}$, $v_t = 12\text{–}22\text{ m/s}$), impacts glass & soft panels (`damage-wear`) |
 
+The grid's cells never rain so hard; as built (decisions §599) hail falls in the shaft of a storm's downburst
+(`WeatherWorld::hail`), up to the size the storm's updraft carries.
+
 ---
 
 ## 4. Visibility, fog and mist

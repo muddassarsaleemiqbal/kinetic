@@ -134,6 +134,14 @@ impl Rig {
         }
     }
 
+    /// The ice on its blades, as boxes: size, m, and place.
+    pub(crate) fn ice(&self) -> Vec<(DVec3, Pose)> {
+        match self {
+            Self::Helipad(rig) => rig.ice(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Its hull's own shell where it is, as triangles.
     pub(crate) fn hull(&self) -> Vec<[DVec3; 3]> {
         match self {

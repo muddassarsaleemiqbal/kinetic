@@ -139,6 +139,7 @@ Meltwater drains into `kn-terrain` moisture (trapped above still-frozen subsoil 
      Jones's (1998) simple ice-load equation $\Delta R_{\text{ice}} = \frac{1}{\pi \rho_{\text{glaze}}} \sqrt{(R \rho_w)^2 + (3.6\,u\,W)^2}\,\Delta t$,
      adding real gravity sag and doubling wind drag area — causing real conductor sag/clearance faults or pole collapse
      in severe ice storms!
+     Built (decisions §599): `kn_couple_weather::Overhead`; poles do not break yet.
    - **Parts:** Exterior `air_damper` louvres, unheated `wiper_system` blades and unheated `lamp` lenses freeze when
      glaze exceeds $1.5\text{ mm}$ until warmed by `heater_electric` / engine heat!
 

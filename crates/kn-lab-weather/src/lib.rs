@@ -43,6 +43,7 @@ mod plugin;
 mod readings;
 mod sim;
 mod sky;
+mod wire;
 mod yard;
 
 pub use benches::benches;

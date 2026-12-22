@@ -6,6 +6,7 @@
 //! and clear of it, on the descent it flies ahead out of the ring, on the next it stops the engine, then it pushes over,
 //! flies on into the post, and in the cloud it switches the blades' heaters.
 
+use kn_couple_air_water::RotorMount;
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Pose, World};
 
@@ -171,15 +172,32 @@ impl Helipad {
         Some(craft.world.pose(craft.main.carrier)?.position)
     }
 
+    /// The ice on the blades' leading edges, as boxes (size, m, and place), ten times as thick as it is.
+    #[must_use]
+    pub fn ice(&self) -> Vec<(DVec3, Pose)> {
+        let Some(craft) = &self.craft else { return Vec::new() };
+        let mounts = [&craft.main, &craft.tail].into_iter().filter(|m| !craft.world.is_broken(m.shaft));
+        mounts
+            .flat_map(|mount| {
+                let edge = 0.5 * mount.rotor.blade.chord.value();
+                mount.state.iced(&mount.rotor).filter_map(move |(b, r, width, thick)| {
+                    let thick = 10.0 * thick.value();
+                    // The rotor turns toward +e_T, which is the blade's +y.
+                    let place = along(craft, mount, b, DVec3::new(r.value(), edge + 0.5 * thick, 0.0))?;
+                    Some((DVec3::new(width.value(), thick, 0.03), place))
+                })
+            })
+            .collect()
+    }
+
     /// What the world's bodies do not show, as boxes (size, m, and place): the main and tail rotors' blades at their
-    /// flap, as long as they are left, and the swashplate under the main rotor, raised by the collective and tilted by the cyclic.
+    /// flap, as long as they are left, and the swashplate under the main rotor, raised by the collective and tilted by
+    /// the cyclic.
     #[must_use]
     pub fn parts(&self) -> Vec<(DVec3, Pose)> {
         let Some(craft) = &self.craft else { return Vec::new() };
         let mut out = Vec::new();
         for mount in [&craft.main, &craft.tail] {
-            let Some(carrier) = craft.world.pose(mount.carrier) else { continue };
-            let hub = carrier.compose(&mount.hub);
             let blade = &mount.rotor.blade;
             let (radius, chord) = (blade.radius.value(), blade.chord.value());
             if craft.world.is_broken(mount.shaft) {
@@ -187,13 +205,9 @@ impl Helipad {
             }
             for b in 0..blade.count {
                 let radius = radius * mount.state.left(b);
-                let psi =
-                    mount.state.azimuth.value() + core::f64::consts::TAU * f64::from(b) / f64::from(blade.count.max(1));
-                let flap = mount.state.flap(&mount.rotor, b);
-                // Out along the blade, up by its flap about the axis −e_T.
-                let turn = DQuat::from_rotation_z(psi) * DQuat::from_rotation_y(-flap);
-                let place = Pose::new(turn * (DVec3::X * (radius / 2.0)), turn);
-                out.push((DVec3::new(radius, chord, 0.02), hub.compose(&place)));
+                if let Some(blade) = along(craft, mount, b, DVec3::X * (radius / 2.0)) {
+                    out.push((DVec3::new(radius, chord, 0.02), blade));
+                }
             }
         }
         if let Some(carrier) = craft.world.pose(craft.main.carrier) {
@@ -207,4 +221,15 @@ impl Helipad {
         }
         out
     }
+}
+
+/// The place `at` on blade `b` of `mount`, in the blade's own axes: `x` out along it, `y` toward its leading edge and `z`
+/// up its normal, at its azimuth and flap now.
+fn along(craft: &LightHelicopter, mount: &RotorMount, b: u32, at: DVec3) -> Option<Pose> {
+    let hub = craft.world.pose(mount.carrier)?.compose(&mount.hub);
+    let share = f64::from(b) / f64::from(mount.rotor.blade.count.max(1));
+    let psi = mount.state.azimuth.value() + core::f64::consts::TAU * share;
+    // Out along the blade, up by its flap about the axis −e_T.
+    let turn = DQuat::from_rotation_z(psi) * DQuat::from_rotation_y(-mount.state.flap(&mount.rotor, b));
+    Some(hub.compose(&Pose::new(turn * at, turn)))
 }

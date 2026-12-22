@@ -7,7 +7,7 @@ use kn_units::{Meters, Seconds};
 use kn_weather_lightning::{LightningStrikeEvent, Target};
 use kn_weather_surface::Road;
 
-use super::bursts::{Burst, burst};
+use super::bursts::{Burst, Hailfall, burst};
 use super::state::WeatherWorld;
 use super::storms::{Scene, strikes};
 use crate::ground::{Cover, Sky};
@@ -100,6 +100,13 @@ impl WeatherWorld {
         self.tick = Seconds::new(time.value().floor());
         self.row = self.grid.size();
         self.covered = Seconds::new(at.max(self.covered.value()));
+    }
+
+    /// The hail falling at (`east`, `north`) at `now`, the heaviest shaft's over it.
+    #[must_use]
+    pub fn hail(&self, (east, north): (Meters, Meters), now: Seconds) -> Option<Hailfall> {
+        let falls = self.bursts.iter().filter_map(|burst| burst.hails((east, north), now));
+        falls.max_by(|a, b| a.rate.value().total_cmp(&b.rate.value()))
     }
 
     /// The downbursts blowing somewhere on the map, in the order they fell.

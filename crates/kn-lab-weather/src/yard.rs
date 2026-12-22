@@ -4,7 +4,9 @@
 //! frost on it; the pointer on one reads it.
 
 use bevy::prelude::*;
+use kn_couple_weather::Battered;
 use kn_geom::Shape;
+use kn_impact::Pane;
 use kn_math::{DQuat, DVec3};
 use kn_shell::Placed;
 use kn_shell::draw::f32_of;
@@ -157,6 +159,16 @@ pub(crate) fn words(s: &Stands) -> String {
         }
     }
     out
+}
+
+/// What hail has done to a pickup's top, in words.
+pub(crate) fn battered(top: &Battered) -> String {
+    let glass = match top.glass.pane {
+        Pane::Intact => "windscreen whole",
+        Pane::Cracked { .. } => "windscreen cracked",
+        Pane::Diced | Pane::Torn { .. } => "windscreen gone",
+    };
+    format!("{} dents, the deepest {:.1} mm, {glass}", top.dents, top.deepest.value() * 1e3)
 }
 
 /// The reading of the thing under `ray`, on bench 2.

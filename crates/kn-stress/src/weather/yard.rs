@@ -4,21 +4,26 @@
 //! to them (WTH-11a) shows here as it does on every road: the road and the bridge are the very ones the terrain's roads
 //! stand on (`kn_couple_weather::roads`), rained and snowed on, draining and salted.
 //!
+//! Behind them a power line's 100 m span hangs between two poles ([`Yard::line`]), iced by freezing rain.
+//!
 //! A shed is a weathered galvanised sheet roof over a concrete slab, 20 m by 15 m and 5 m to its eaves, its walls at the
 //! air's temperature outside. A roof under it sees no sun and no sky, but the sheet, whose heat it takes, and the slab's
 //! reflected in it. With the doors open the air inside is the air outside; shut, and taken to be tight, it stands where
 //! the sheet, the walls and the slab hold it, by the surface resistances of ISO 6946:2017, table 7.
 
-use kn_couple_weather::{Stretch, Surface};
+use kn_couple_weather::{Battered, Conductor, Overhead, Stretch, Surface};
+use kn_impact::glazing::{Glazing, Kind};
+use kn_impact::{Character, Panel};
 use kn_units::{
-    JoulesPerCubicMeterKelvin, Kelvin, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, Seconds,
-    WattsPerMeterKelvin, WattsPerSquareMeter,
+    Amps, JoulesPerCubicMeterKelvin, Kelvin, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, Pascals, Seconds,
+    SquareMeters, WattsPerMeterKelvin, WattsPerSquareMeter,
 };
 use kn_weather::WeatherWorld;
 use kn_weather_radiation::ground::{Base, Column, Layer, Skin, Surroundings};
 use kn_weather_radiation::sky::black_body;
 use kn_weather_surface::Road;
 
+use super::scenario::whole;
 use crate::Hasher;
 use crate::save::part;
 
@@ -47,6 +52,36 @@ const ACROSS: f64 = 0.13;
 const DOWN: f64 = 0.17;
 /// How deep the ground is held at the season's temperature under a shed's slab, m.
 const DEEP: Meters = Meters::new(1.4);
+
+/// A pickup's roof and bonnet, 0.7 mm of DC04-like sheet, 0.3 m to its stiffeners (the pile-up's), and their area; and its
+/// laminated windscreen (`damage-wear-impacts.md` §5) and its area seen from above.
+const SKIN: Panel = Panel {
+    thickness: Meters::new(0.7e-3),
+    yield_strength: Pascals::new(210e6),
+    ultimate: Pascals::new(330e6),
+    ductility: 0.25,
+    crease: 0.0,
+    reach: Meters::new(0.3),
+    character: Character::Ductile,
+};
+const TOP: SquareMeters = SquareMeters::new(4.5);
+const SCREEN: (Glazing, SquareMeters) =
+    (Glazing::new(Kind::Laminated { crack: 5.0, tear: 250.0 }), SquareMeters::new(0.8));
+/// The seed of the hail that lands on them.
+const HAIL: u64 = 0x4A11;
+/// The power line's span, m.
+const SPAN: Meters = Meters::new(100.0);
+
+/// The yard's power line as it hangs now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hangs {
+    /// The span and its ice.
+    pub span: Overhead,
+    /// Its tension over its strength.
+    pub pull: f64,
+    /// How far its middle hangs under its ends.
+    pub sag: Meters,
+}
 
 /// What stands in the yard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +139,11 @@ pub struct Yard {
     ways: Stretch,
     sheet: Column,
     slab: Column,
+    line: Overhead,
+    /// The black pickup's and the white one's tops in the open, under the hail.
+    tops: [Battered; 2],
+    /// The air's temperature and wind at the line.
+    air: (Kelvin, MetersPerSecond),
 }
 
 /// A column of one thin steel sheet of `thickness`, painted `skin`, over `base`.
@@ -152,6 +192,9 @@ impl Yard {
             ways: Stretch::new(weather, now, at, &Road::default()),
             sheet: sheet(ROOFING, SHEET, Base::Open { emissivity: SHEET.1 }, air),
             slab: Column::new(&[concrete, soil], slab, Base::Deep(deep), deep),
+            line: Overhead::new(Conductor::RABBIT, SPAN),
+            tops: [Battered::new((SKIN, TOP), SCREEN); 2],
+            air: (air, MetersPerSecond::new(0.0)),
         };
         let mut before = SOAKED;
         while before > 0.0 {
@@ -168,6 +211,47 @@ impl Yard {
         let Some(out) = weather.around(now, self.at.0, self.at.1) else { return };
         self.ways.step(weather, now, dt, self.at, &Road::default());
         self.pass(&out, dt);
+        self.hail(weather, now, dt);
+        if let Some(sample) = weather.weather(self.at.0, self.at.1) {
+            let _ = self.line.stand(0, &sample, Amps::ZERO, dt);
+            self.air = (sample.temperature, sample.wind.speed());
+        }
+    }
+
+    /// The hail of `dt` up to `now` on the pickups in the open, second by second.
+    fn hail(&mut self, weather: &WeatherWorld, now: Seconds, dt: Seconds) {
+        if weather.bursts().is_empty() {
+            return;
+        }
+        let mut left = dt.value();
+        while left > 0.0 {
+            left -= 1.0;
+            let at = Seconds::new(now.value() - left.max(0.0));
+            let Some(fall) = weather.hail(self.at, at) else { continue };
+            for (body, top) in (0..).zip(&mut self.tops) {
+                top.stand(&fall, Seconds::new(1.0), (HAIL, body, whole(at.value())));
+            }
+        }
+    }
+
+    /// The black pickup's and the white one's tops in the open.
+    #[must_use]
+    pub const fn tops(&self) -> &[Battered; 2] {
+        &self.tops
+    }
+
+    /// Where it stands on the map, east and north.
+    #[must_use]
+    pub const fn place(&self) -> (Meters, Meters) {
+        self.at
+    }
+
+    /// How the power line hangs.
+    #[must_use]
+    pub fn line(&self) -> Hangs {
+        let (temperature, wind) = self.air;
+        let pull = self.line.tension(temperature, wind).value() / self.line.conductor.strength.value();
+        Hangs { span: self.line, pull, sag: self.line.sag(temperature, wind) }
     }
 
     /// `dt` passes over the roofs and the sheds under `out`.
@@ -210,11 +294,14 @@ impl Yard {
     }
 
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
-        part::write(&(&self.roofs, &self.ways, &self.sheet, &self.slab), "the yard")
+        let line = (self.line.glaze, self.line.down, self.air, self.tops);
+        part::write(&(&self.roofs, &self.ways, &self.sheet, &self.slab, line), "the yard")
     }
 
     pub(super) fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        (self.roofs, self.ways, self.sheet, self.slab) = part::read(bytes, "the yard")?;
+        let line;
+        (self.roofs, self.ways, self.sheet, self.slab, line) = part::read(bytes, "the yard")?;
+        (self.line.glaze, self.line.down, self.air, self.tops) = line;
         Ok(())
     }
 
@@ -223,6 +310,8 @@ impl Yard {
             c.temperatures().for_each(|t| h.f64(t.value()));
             h.f64(c.wet.total().value());
         }
+        h.f64(self.line.glaze.value());
+        self.tops.iter().for_each(|top| h.f64(top.deepest.value()));
         for stands in self.readings() {
             h.f64(stands.surface.value());
             stands.wet.iter().for_each(|&w| h.f64(w));

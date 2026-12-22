@@ -33,7 +33,8 @@ pub enum Scenario {
     StormFront,
     /// A midwinter low's cold side: snow on a gale.
     Blizzard,
-    /// A winter warm front, its warm air riding over frozen ground.
+    /// A slow warm front in midwinter, its rain falling through the cold air a high to the north-east holds over the low
+    /// ground: freezing rain below 200 m for half a day, snow on the mountain.
     FreezingRain,
     /// A low's warm sector on a summer afternoon: thunderstorms.
     Thunderstorm,
@@ -74,7 +75,7 @@ impl Scenario {
             Self::Clear => (66.0, 12.0),
             Self::StormFront => (95.0, 9.0),
             Self::Blizzard => (9.0, 6.0),
-            Self::FreezingRain => (24.0, 20.0),
+            Self::FreezingRain => (9.0, 18.0),
             Self::Thunderstorm => (66.0, 14.0),
         }
     }
@@ -86,14 +87,33 @@ impl Scenario {
         Seconds::new(day * DAY + hour * 3_600.0)
     }
 
-    /// Its pressure system on a map `world` wide at `start`, placed so its weather lies over the map's centre.
+    /// Its pressure systems on a map `world` wide at `start`: the one whose weather lies over the map, and for freezing
+    /// rain the high whose cold air it rides over.
+    fn systems(self, world: f64, start: f64) -> Vec<PressureSystem> {
+        let own = self.system(world, start);
+        if self != Self::FreezingRain {
+            return vec![own];
+        }
+        let still = MetersPerSecond::new(0.0);
+        let high = PressureSystem {
+            east: Meters::new(world / 2.0 + 150_000.0),
+            north: Meters::new(world / 2.0 + 300_000.0),
+            peak: Pascals::new(2_600.0),
+            radius: Meters::new(600_000.0),
+            speed_east: still,
+            ..own
+        };
+        vec![high, own]
+    }
+
+    /// Its own pressure system, placed so its weather lies over the map's centre.
     fn system(self, world: f64, start: f64) -> PressureSystem {
         // (offset of the centre from the map's centre east and north, peak Pa, radius, speed east, speed north)
         let (east, north, peak, radius, speed) = match self {
             Self::Clear => (0.0, 0.0, 2_000.0, 500_000.0, 3.0),
             Self::StormFront => (-60_000.0, 90_000.0, -4_100.0, 250_000.0, 12.0),
             Self::Blizzard => (40_000.0, 100_000.0, -4_200.0, 200_000.0, 8.0),
-            Self::FreezingRain => (-150_000.0, 70_000.0, -2_600.0, 250_000.0, 9.0),
+            Self::FreezingRain => (-200_000.0, -40_000.0, -3_000.0, 250_000.0, 2.0),
             Self::Thunderstorm => (-80_000.0, 110_000.0, -2_400.0, 260_000.0, 8.0),
         };
         let life = 4.0 * DAY;
@@ -124,7 +144,7 @@ impl Scenario {
         // The driver as it would stand at the start with only this system alive: no births before it.
         let spun = SynopticDriver::with_systems(settings, Vec::new()).steps();
         let steps = spun.saturating_add(whole(start.value().max(0.0) / STEP));
-        let driver = SynopticDriver::from_parts(settings, steps, vec![self.system(world, start.value())]);
+        let driver = SynopticDriver::from_parts(settings, steps, self.systems(world, start.value()));
         let grounds = island(side);
         WeatherWorld::from_driver(driver, Globe::default(), start, (side, Meters::new(SPACING), grounds))
     }

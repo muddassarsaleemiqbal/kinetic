@@ -3817,6 +3817,7 @@ name = "kn-couple-weather"
 version = "0.1.0"
 dependencies = [
  "kn-atmo",
+ "kn-impact",
  "kn-math",
  "kn-net",
  "kn-physics",
@@ -4131,7 +4132,9 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "kn-atmo",
+ "kn-couple-weather",
  "kn-geom",
+ "kn-impact",
  "kn-math",
  "kn-shell",
  "kn-stress",

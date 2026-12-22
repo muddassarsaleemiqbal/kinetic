@@ -59,7 +59,8 @@ fn stroke_on(target: u32) -> LightningStrikeEvent {
 
 fn tap(fault: Handle<Fault>, arrester: Option<Arrester>) -> Taps {
     let line = Line { impedance: Ohms::new(400.0), insulation: Volts::new(95e3) };
-    Taps::new(vec![LineTap { target: 7, fault, line, arrester }])
+    let span = Overhead::new(crate::Conductor::RABBIT, Meters::new(100.0));
+    Taps::new(vec![LineTap { target: 7, fault, line, arrester, span }])
 }
 
 /// A 30 kA stroke on a 400 Ω line surges at ½ Z₀ I = 6 MV, far past the 95 kV insulators: the insulator flashes over,
@@ -112,4 +113,30 @@ fn an_arrester_clamps_or_fails_short() {
     assert_eq!(taps.taps()[0].arrester, None);
     taps.fit(|_| Some(arrester(100.0)), &mut net);
     assert!(net.get(fault).unwrap().kind == FaultKind::None && taps.taps()[0].arrester.is_some());
+}
+
+/// A span that parts under 40 mm of glaze falls to earth: the breaker trips, the fault stays through the arcs' quenching
+/// and through new arresters, and is in the save; mending the line clears it.
+#[test]
+fn a_span_that_parts_under_ice_is_a_fault_until_it_is_mended() {
+    let (mut net, breaker, fault) = rig();
+    let mut taps = tap(fault, None);
+    net.step(DT).unwrap();
+    taps.taps[0].span.glaze = Meters::new(0.040);
+    let storm = crate::testing::sample(-2.0, kn_weather_synoptic::PrecipKind::FreezingRain, 5.0);
+    assert_eq!(taps.weigh(|id| (id == 7).then_some(storm), Amps::ZERO, Seconds::new(60.0), &mut net), 1);
+    net.step(DT).unwrap();
+    assert!(net.get(breaker).unwrap().trip().is_some());
+    let _ = taps.strike(&stroke_on(7), &mut net);
+    for _ in 0..3 {
+        net.step(DT).unwrap();
+        taps.quench(&mut net);
+    }
+    taps.fit(|_| None, &mut net);
+    assert_eq!(net.get(fault).unwrap().kind, FaultKind::LineToEarth);
+    let mut other = tap(fault, None);
+    assert!(other.load(&taps.save()) && other.taps[0].span == taps.taps[0].span);
+    taps.mend(&mut net);
+    assert_eq!(net.get(fault).unwrap().kind, FaultKind::None);
+    assert!(!taps.taps[0].span.down && taps.save().iced.is_empty());
 }

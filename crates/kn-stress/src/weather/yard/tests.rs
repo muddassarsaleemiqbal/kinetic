@@ -1,5 +1,4 @@
 use super::*;
-use kn_units::Pascals;
 use kn_weather_surface::Film;
 
 fn celsius(t: f64) -> Kelvin {
@@ -19,6 +18,9 @@ fn after(out: &Surroundings) -> [f64; 4] {
         },
         sheet: sheet(ROOFING, SHEET, Base::Open { emissivity: SHEET.1 }, air),
         slab: Column::road(air),
+        line: Overhead::new(Conductor::RABBIT, SPAN),
+        tops: [Battered::new((SKIN, TOP), SCREEN); 2],
+        air: (air, out.wind),
     };
     for _ in 0..360 {
         yard.pass(out, Seconds::new(60.0));
@@ -51,4 +53,33 @@ fn roofs_in_the_sun_stand_where_their_heat_balances() {
 fn a_shut_sheds_air_is_where_its_faces_hold_it() {
     let air = shut_air(333.15, 293.15, 293.15) - 273.15;
     assert!((air - 31.35).abs() < 0.01, "{air} °C");
+}
+
+/// The lab's freezing rain comes down on its yard: in an hour glaze grows on the power line, whose span pulls harder and hangs
+/// lower for it, and lies on the road.
+#[test]
+fn freezing_rain_ices_the_line_and_the_road() {
+    let bench = crate::weather::WeatherBench::Sky;
+    let mut storm = bench.build(crate::weather::Scenario::FreezingRain);
+    let before = storm.yard().unwrap().line();
+    storm.skip_by(Seconds::new(3_600.0));
+    let yard = storm.yard().unwrap();
+    let after = yard.line();
+    let (glaze, road) = (after.span.glaze.value(), yard.readings().find(|s| s.item == Item::Bridge).unwrap().wet[1]);
+    assert!((1.0e-3..6.0e-3).contains(&glaze) && !after.span.down, "{glaze} m");
+    assert!(after.pull > before.pull && after.sag > 1.1 * before.sag && road > 100.0, "{after:?} {road}");
+}
+
+/// A hailstorm let fall over the yard goes over in five minutes: its stones of up to 50 mm dent both pickups in the open, a few
+/// of them past a millimetre; the wind that comes with it dents nothing.
+#[test]
+fn a_hailstorm_dents_the_pickups_in_the_open() {
+    let weather = crate::weather::Scenario::Thunderstorm.world(32, 7);
+    let at = (Meters::new(4_000.0), Meters::new(4_000.0));
+    let mut storm = crate::weather::Storm::new(weather, crate::weather::Scenario::Thunderstorm.start()).with_yard(at);
+    storm.let_fall();
+    storm.skip_by(Seconds::new(600.0));
+    let tops = storm.yard().unwrap().tops();
+    assert!(tops.iter().all(|t| t.dents > 20 && t.deepest.value() > 1.0e-3), "{tops:?}");
+    assert!(tops[0] != tops[1], "each its own stones");
 }

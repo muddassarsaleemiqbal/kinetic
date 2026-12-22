@@ -7,6 +7,7 @@ use kn_couple_weather::{Feed, Gusts, GustsSaved, air_weather, terrain_weather};
 use kn_units::{Meters, Seconds};
 use kn_weather::{Saved, WeatherWorld};
 use kn_weather_lightning::{LightningStrikeEvent, Target};
+use kn_weather_synoptic::Sample;
 
 use crate::terrain::Works;
 use crate::weather::Scenario;
@@ -90,6 +91,11 @@ impl Sky {
             drift(works.terrain_mut(), &blow, EVERY, step / minute);
         }
         self.weather.take_strikes()
+    }
+
+    /// The weather over the site, once each whole second.
+    pub(super) fn sample(&self, step: u64) -> Option<Sample> {
+        step.is_multiple_of(u64::from(STEPS)).then(|| self.weather.weather(self.at.0, self.at.1)).flatten()
     }
 
     /// Sets `works` under the weather at `now`.

@@ -124,6 +124,15 @@ impl State {
         Kilograms::new(self.ice.iter().map(on).sum())
     }
 
+    /// The ice on each blade's stations, to draw: the blade, the station's distance from the shaft, its length along the
+    /// blade and the ice's thickness on its leading edge.
+    pub fn iced(&self, rotor: &Rotor) -> impl Iterator<Item = (u32, Meters, Meters, Meters)> {
+        (0_u32..).zip(&self.ice).flat_map(move |(blade, ice)| {
+            let on = ice.iter().zip(stations(rotor)).filter(|(i, _)| i.mass > 0.0);
+            on.map(move |(i, (r, w))| (blade, Meters::new(r), Meters::new(w), i.thickness))
+        })
+    }
+
     /// The hub's pull from blades iced unevenly, turning at `spin`, rad/s: its mean over a step of `dt` seconds that
     /// starts at the azimuth `from`, hub axes, N.
     pub(super) fn unbalance(&self, rotor: &Rotor, spin: f64, from: f64, dt: f64) -> DVec3 {

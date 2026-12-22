@@ -18,11 +18,16 @@ pub(crate) enum Thing {
     Body(BodyId),
     /// A loose part, by its place in the bench's list.
     Part(usize),
+    /// The ice on a blade, by its place in the bench's list.
+    Ice(usize),
     /// The bench's hull, drawn from its own shell.
     Hull,
     /// The bench's water.
     Water,
 }
+
+/// Ice's colour.
+const ICE: [u8; 3] = [236, 244, 250];
 
 /// What a thing is drawn from.
 enum Look {
@@ -61,7 +66,10 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut cast: Cast<Thing>, mut camera: Que
 pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
     let bodies = lab.rig.world().into_iter().flat_map(|world| {
         world.bodies().filter_map(move |b| {
-            let paint = Paint::of(&world.material(b)?);
+            let material = world.material(b)?;
+            let paint = Paint::of(&material);
+            // Ice thrown off a blade, the one thing here so slippery.
+            let paint = if material.friction < 0.2 { paint.coloured(ICE) } else { paint };
             // Aluminium, the craft's, in a red that shows against the water.
             let paint = if paint.rgb == Paint::ALUMINIUM { paint.coloured([214, 92, 64]) } else { paint };
             Some((Thing::Body(b), Placed::of(&world.pose(b)?), Look::Solid(world.shape(b)?, paint)))
@@ -72,10 +80,15 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
         let cube = Shape::cuboid(DVec3::ONE);
         (Thing::Part(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, red))
     });
+    let white = Paint { rgb: ICE, metal: false };
+    let ice = lab.rig.ice().into_iter().enumerate().map(|(i, (size, pose))| {
+        let cube = Shape::cuboid(DVec3::ONE);
+        (Thing::Ice(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, white))
+    });
     let hull = lab.rig.hull();
     let afloat = !hull.is_empty();
     let hull = afloat.then(|| (Thing::Hull, props::stand(&lab.rig), Look::Shell));
-    cast.show(bodies.chain(parts).chain(hull), |look, wardrobe| {
+    cast.show(bodies.chain(parts).chain(ice).chain(hull), |look, wardrobe| {
         Some(match look {
             Look::Solid(shape, paint) => wardrobe.plain(shape, paint),
             Look::Shell => props::hull(wardrobe),

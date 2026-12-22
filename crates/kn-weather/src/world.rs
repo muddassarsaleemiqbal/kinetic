@@ -7,6 +7,6 @@ pub mod place;
 pub mod state;
 pub mod storms;
 
-pub use bursts::Burst;
+pub use bursts::{Burst, Hailfall};
 pub use light::{Light, light, sky_clock};
 pub use state::{Globe, WeatherWorld};

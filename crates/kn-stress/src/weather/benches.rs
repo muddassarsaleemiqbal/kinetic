@@ -102,7 +102,8 @@ impl WeatherBench {
                 Gauge { at: middle, height: Meters::new(MAST) },
             ]),
             Self::Lightning => storm.with_town(town(1, middle)).with_gauges(cranes(1, middle, town_width(1))),
-            Self::Sky => storm.with_yard(middle),
+            // On the plain south-west of the mountain, some 100 m up, not on its top.
+            Self::Sky => storm.with_yard((Meters::new(0.3 * width), Meters::new(0.3 * width))),
             Self::Map | Self::Monster(..) => storm,
         }
     }

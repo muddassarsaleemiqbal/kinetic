@@ -41,6 +41,8 @@ const LIVE_SEED: u64 = 0x5EED_1A65;
 const CLOUD_BASE: f64 = 1_500.0;
 /// And its live downburst's strongest wind.
 const LIVE_BURST: MetersPerSecond = MetersPerSecond::new(22.0);
+/// The largest stones a lab's live hailstorm brings: a severe one's.
+const LIVE_HAIL: Meters = Meters::new(0.050);
 
 /// The first of a site's vehicles' numbers among lightning's targets, clear of the town's, and a full-size pickup's roof over
 /// the ground, m.
@@ -400,18 +402,26 @@ impl Storm {
 
     /// A lab's live downburst (`weather.md` §8.2, bench 4): one of [`LIVE_BURST`] m/s, twice the median, that fell three minutes
     /// ago 1,250 m west of the first gauge and moves with the wind there, so its ring of strongest wind reaches a gauge in still
-    /// air half a minute on. Nothing without a gauge.
+    /// air half a minute on. Over a yard (bench 2) it falls now and there, with hail of up to [`LIVE_HAIL`]. Nothing without
+    /// a gauge or a yard.
     pub fn let_fall(&mut self) {
-        let Some((east, north)) = self.gauges.first().map(|gauge| gauge.at) else { return };
+        let (place, age, west, hail) = match (self.gauges.first(), &self.yard) {
+            (Some(gauge), _) => (gauge.at, 180.0, Meters::new(1_250.0), Meters::ZERO),
+            (None, Some(yard)) => (yard.place(), 0.0, Meters::ZERO, LIVE_HAIL),
+            (None, None) => return,
+        };
+        let (east, north) = place;
         let wind = self.weather.weather(east, north).map(|s| s.wind).unwrap_or_default();
-        let (age, west) = (180.0, Meters::new(1_250.0));
-        let back = |speed: MetersPerSecond| Meters::new(speed.value() * age);
+        // The hail's shaft passes over the yard as it is worst.
+        let ahead = if hail.value() > 0.0 { 150.0 } else { age };
+        let back = |speed: MetersPerSecond| Meters::new(speed.value() * ahead);
         self.weather.let_fall(Burst {
             east: east - west - back(wind.east),
             north: north - back(wind.north),
             born: Seconds::new(self.now().value() - age),
             peak: LIVE_BURST,
             moves: (wind.east, wind.north),
+            hail,
         });
     }
 
@@ -422,18 +432,18 @@ impl Storm {
         }
     }
 
-    /// Skips the weather `by` ahead at once, its rows over every thread: the site and the town stand still, and the
-    /// parked vehicles and the yard stand through every hour and stretch of it.
+    /// Skips the weather `by` ahead at once, its rows over every thread: the site and the town's grid stand still, and the
+    /// town's lines, the parked vehicles and the yard stand through every hour and stretch of it.
     pub fn skip_by(&mut self, by: Seconds) {
         let from = self.now().value();
         let to = from + by.value();
         let mut at = from;
         while at < to {
             let each = |s: f64| to.min(((at / s).floor() + 1.0) * s);
-            let next = match (&self.yard, &self.parked) {
-                (Some(_), _) => each(STRETCH),
-                (None, Some(_)) => each(HOUR),
-                (None, None) => to,
+            let next = match (&self.yard, &self.parked, &self.town) {
+                (Some(_), ..) => each(STRETCH),
+                (None, None, None) => to,
+                _ => each(HOUR),
             };
             self.weather.skip(Seconds::new(next), rayon::current_num_threads());
             if let Some(parked) = &mut self.parked {
@@ -442,6 +452,7 @@ impl Storm {
             if let Some(yard) = &mut self.yard {
                 yard.stand(&self.weather, Seconds::new(next), Seconds::new(next - at));
             }
+            self.weigh(Seconds::new(next - at));
             at = next;
         }
         self.steps = self.steps.saturating_add(whole(by.value() * f64::from(STEPS)));
@@ -524,6 +535,7 @@ impl Storm {
         if let Some(yard) = &mut self.yard {
             yard.stand(&self.weather, now, Seconds::new(1.0));
         }
+        self.weigh(Seconds::new(1.0));
         for (gauge, reading) in self.gauges.iter().zip(self.readings.iter_mut()) {
             let Some(sample) = self.weather.weather(gauge.at.0, gauge.at.1) else { continue };
             let ground = ground_at(&self.weather, gauge.at);
@@ -537,6 +549,17 @@ impl Storm {
             *reading = cup_wind(&air, DVec3::new(gauge.at.0.value(), up, -gauge.at.1.value()), ground, now);
         }
         self.probe();
+    }
+
+    /// `dt` of the weather over the map's middle passes over the town's lines.
+    fn weigh(&mut self, dt: Seconds) {
+        let grid = self.weather.grid();
+        let middle = Meters::new(0.5 * real(grid.size()) * grid.spacing().value());
+        if let Some(town) = &mut self.town
+            && let Some(sample) = self.weather.weather(middle, middle)
+        {
+            town.weigh(&sample, dt);
+        }
     }
 
     /// Reads the ground at every probe.

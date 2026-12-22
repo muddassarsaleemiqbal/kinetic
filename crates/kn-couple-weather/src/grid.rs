@@ -4,13 +4,18 @@
 //! breaker or fuse clears like any other. Once the protection has cut the current, the arc's path deionises and the
 //! fault clears with it, so a reclosing breaker restores the line (IEEE Std 1243-1997 §4; IEC 60071-2 §5.3). An
 //! arrester within reach clamps the surge instead and takes its energy; one that takes more than its rating fails
-//! short to earth, a fault that stays until the arrester is replaced.
+//! short to earth, a fault that stays until the arrester is replaced. Freezing rain ices the same lines' spans
+//! ([`Overhead`]); one that parts falls to earth, a fault that stays until the line is mended.
 
 use kn_math::Complex;
 use kn_net::Handle;
 use kn_net::Network;
 use kn_net::ac::{Fault, FaultKind};
+use kn_units::{Amps, Meters, Seconds};
 use kn_weather_lightning::{Arrester, LightningStrikeEvent, Line, LineStrike, TargetKind, strike_line};
+use kn_weather_synoptic::Sample;
+
+use crate::Overhead;
 
 /// The current under which an arc's path is taken to have deionised, A: far below any power-follow current.
 const QUENCHED: f64 = 1.0;
@@ -27,6 +32,8 @@ pub struct LineTap {
     pub line: Line,
     /// The arrester that protects it, until one fails.
     pub arrester: Option<Arrester>,
+    /// The span, with the ice on it.
+    pub span: Overhead,
 }
 
 /// An arc to earth burning at a fault point.
@@ -38,13 +45,16 @@ struct Arc {
 }
 
 /// What of a [`Taps`] changes in play, to save: the taps (by their place in the list) with no arrester standing
-/// (never fitted, or failed), and the arcs burning, by the tap they burn on and whether the network has stepped since.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// (never fitted, or failed), the arcs burning, by the tap they burn on and whether the network has stepped since, and the
+/// spans iced or down.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TapsSaved {
     /// The taps with no arrester standing.
     pub unguarded: Vec<u32>,
     /// The arcs burning: their tap, and whether the network has stepped since it struck.
     pub arcs: Vec<(u32, bool)>,
+    /// The spans with ice on them or down: their tap, the ice's thickness, and whether they are down.
+    pub iced: Vec<(u32, Meters, bool)>,
 }
 
 /// The lines lightning can strike, and the arcs burning on them.
@@ -76,7 +86,11 @@ impl Taps {
         let arcs = (self.arcs.iter())
             .filter_map(|arc| self.taps.iter().position(|t| t.fault == arc.fault).map(|i| (index(i), arc.stepped)))
             .collect();
-        TapsSaved { unguarded, arcs }
+        let iced = (self.taps.iter().enumerate())
+            .filter(|(_, t)| t.span.down || t.span.glaze.value() > 0.0)
+            .map(|(i, t)| (index(i), t.span.glaze, t.span.down))
+            .collect();
+        TapsSaved { unguarded, arcs, iced }
     }
 
     /// Reads [`Taps::save`] back into taps built the same way: the arresters that had failed taken off, the arcs lit
@@ -85,8 +99,15 @@ impl Taps {
     pub fn load(&mut self, saved: &TapsSaved) -> bool {
         let count = self.taps.len();
         let tap = move |i: u32| usize::try_from(i).ok().filter(|&i| i < count);
-        if saved.unguarded.iter().chain(saved.arcs.iter().map(|(i, _)| i)).any(|&i| tap(i).is_none()) {
+        let named =
+            saved.unguarded.iter().chain(saved.arcs.iter().map(|(i, _)| i)).chain(saved.iced.iter().map(|(i, ..)| i));
+        if named.into_iter().any(|&i| tap(i).is_none()) {
             return false;
+        }
+        for &(i, glaze, down) in &saved.iced {
+            if let Some(t) = tap(i).and_then(|i| self.taps.get_mut(i)) {
+                (t.span.glaze, t.span.down) = (glaze, down);
+            }
         }
         for &i in &saved.unguarded {
             if let Some(t) = tap(i).and_then(|i| self.taps.get_mut(i)) {
@@ -102,14 +123,53 @@ impl Taps {
     /// Fits each line with the arrester `each` gives for it, or takes its arrester off. A line whose arrester had failed
     /// short loses its fault with it: the failed one is taken down either way.
     pub fn fit(&mut self, each: impl Fn(&LineTap) -> Option<Arrester>, net: &mut Network<Complex>) {
+        let down = self.earthed();
         for tap in &mut self.taps {
             tap.arrester = each(tap);
-            if !self.arcs.iter().any(|arc| arc.fault == tap.fault)
+            if !down.contains(&tap.fault)
+                && !self.arcs.iter().any(|arc| arc.fault == tap.fault)
                 && let Some(fault) = net.get_mut(tap.fault)
             {
                 fault.kind = FaultKind::None;
             }
         }
+    }
+
+    /// `dt` passes over the spans in the weather `air` gives for each line's target, with `load` through them: the wires of
+    /// one that parts under its ice fall to earth, a fault that stays on `net`. How many parted.
+    pub fn weigh(
+        &mut self,
+        air: impl Fn(u32) -> Option<Sample>,
+        load: Amps,
+        dt: Seconds,
+        net: &mut Network<Complex>,
+    ) -> usize {
+        let mut parted = 0;
+        for tap in &mut self.taps {
+            let Some(sample) = air(tap.target) else { continue };
+            if tap.span.stand(tap.target, &sample, load, dt) {
+                parted += 1;
+                if let Some(fault) = net.get_mut(tap.fault) {
+                    fault.kind = FaultKind::LineToEarth;
+                }
+            }
+        }
+        parted
+    }
+
+    /// Strings every span that is down anew, bare, and clears its fault.
+    pub fn mend(&mut self, net: &mut Network<Complex>) {
+        for tap in self.taps.iter_mut().filter(|t| t.span.down) {
+            (tap.span.glaze, tap.span.down) = (Meters::ZERO, false);
+            if let Some(fault) = net.get_mut(tap.fault) {
+                fault.kind = FaultKind::None;
+            }
+        }
+    }
+
+    /// The faults of the lines with a span down.
+    fn earthed(&self) -> Vec<Handle<Fault>> {
+        self.taps.iter().filter(|t| t.span.down).map(|t| t.fault).collect()
     }
 
     /// The number of arcs burning.
@@ -142,6 +202,10 @@ impl Taps {
 
     /// After each step of `net`: every arc the protection has cut to almost no current goes out, its fault cleared.
     pub fn quench(&mut self, net: &mut Network<Complex>) {
+        if self.arcs.is_empty() {
+            return;
+        }
+        let down = self.earthed();
         self.arcs.retain_mut(|arc| {
             if !arc.stepped {
                 arc.stepped = true;
@@ -151,7 +215,9 @@ impl Taps {
                 return false;
             };
             if fault.currents().iter().all(|current| current.value() < QUENCHED) {
-                fault.kind = FaultKind::None;
+                if !down.contains(&arc.fault) {
+                    fault.kind = FaultKind::None;
+                }
                 return false;
             }
             true

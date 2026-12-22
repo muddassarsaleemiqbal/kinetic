@@ -211,7 +211,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
             lab.lanes = Some(Lanes::new(worn != other));
         }
     }
-    if keys.just_pressed(KeyCode::KeyB) && lab.stand.is_some() {
+    if keys.just_pressed(KeyCode::KeyB) && (lab.stand.is_some() || lab.storm.yard().is_some()) {
         lab.storm.let_fall();
     }
     if keys.just_pressed(KeyCode::KeyP) && lab.plough.is_some() {

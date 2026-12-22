@@ -22554,3 +22554,33 @@ not feel its carburettor's ice. No game vehicle has a carburettor yet. Pitot tub
 **Checked.** By hand: where a blade at −5 °C stops icing (2.41 m out at 44 rad/s), the first piece's mass at its bond's strength, 7.2 kN of
 pull from 0.5 kg/m on one blade, 14.73 kg on AERO-10's wing after ten minutes, a throttle 23.9 K colder than its air. EGAST's cruise and
 descent limits. An engine at a quarter throttle in damp 15 °C air loses over a third of its torque in four minutes, and heat gives it back.
+
+## 599. Ice brings power lines down, and hail dents and cracks (2026-12-22, `weather-precip.md` §2.4, `weather-synoptic.md` §3.4, plan 1.32)
+
+**Context.** Jones's glaze on a wire was built and nothing called it. The grid's cells are half a kilometre and more across, so their
+convective rain never reached the 35 mm/h the phase law asks of hail: hail could not fall anywhere. And the lab's "freezing rain" weather
+gave plain rain on the plain and dry snow on the mountain, whose top is where its yard stood.
+
+**Decision.**
+- **Every span of an overhead line carries its ice** (`kn_couple_weather::Overhead`, in each `LineTap`): it grows by Jones, melts by the
+  conductor's I²R and the air's heat, and pulls the span by the change-of-state equation of a parabola. Past its strength, less a fixed share
+  of up to a fifth that is each span's own, it parts: a fault to earth on its feeder that no reclosing clears, until the line is mended. One
+  conductor stands for the three. Poles do not break and conductors do not gallop.
+- **Hail falls in the shaft of a downburst** (`Burst::hails`, `WeatherWorld::hail`), out of storms of over 1,200 J/kg, for five minutes. Its largest
+  stone is the one half a parcel's updraft can carry, 49 mm at 1,600 J/kg. The grid's own phase law stays as it was.
+- **The stones are drawn one by one** (`hail::stones`) from Field and others' size law, whose slope follows from the rate, by counter noise, so a
+  shower repeats bit for bit. Only stones of a centimetre and over are drawn.
+- **A stone puts a fifth of its energy into the sheet** by `kn-impact`'s dent law, less the 0.2 J a door skin springs back from. The fifth is fitted
+  to one published test (25 J, 4.84 mm). Cars are then first marked at 23 mm. Glass takes each stone whole.
+- **The lab's freezing rain** is now a slow warm front against a high that holds cold air over the island in midwinter: twelve hours of it on the
+  low ground. Bench 2's yard moved from the mountain's top to the plain, 100 m up.
+
+**To see.** Weather lab, bench 2: C to freezing rain and T a few times, and the line behind the pickups whitens and sags; after ten hours it has 20 mm
+of ice and 59 % of its strength. B lets a hailstorm fall on the pickups.
+
+**Left.** Hail on moving vehicles, wings, rotors, people and crops. A dent's place on the panel's cage is drawn (`Stone::at`) and not yet laid
+on it. Ice on masts and cranes. The load's own heat on the town's lines.
+
+**Checked.** By hand: a 100 m span under 30 mm of glaze at −2 °C pulls 15.4 kN and sags 2.87 m; 3.545 g/m melt in a minute at 2 °C and 100 A;
+a 25 mm stone's 1.50 J; the share of a 60 mm/h fall that stones of 10 to 50 mm bring, 74.3 %, drawn within 3 %. A parted span trips its breaker,
+stays a fault and is in the save.
