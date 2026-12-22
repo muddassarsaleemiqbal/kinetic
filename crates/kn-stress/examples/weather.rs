@@ -34,7 +34,7 @@ fn main() {
             let t = m.tally;
             println!(
                 "{} x{scale}: weather avg {:.3} ms (allowed {allowed:.2}), worst {:.3} ms{worst}; physics {:.3}, \
-                 terrain {:.3}, grid {:.3} ms avg; worst frame {:.2} ms; strikes {} (lines {}, cranes {}): \
+                 terrain {:.3}, networks {:.3}, offshore {:.3} ms avg; worst frame {:.2} ms; strikes {} (lines {}, cranes {}): \
                  {} flashovers, {} clamped, {} arresters failed, {} trips; boom tip up to {:.1} m/s; hash {:016x}; {}",
                 kind.name(),
                 m.average,
@@ -42,6 +42,7 @@ fn main() {
                 m.physics,
                 m.terrain,
                 m.grid,
+                m.offshore,
                 m.total_worst,
                 t.strikes,
                 t.on_lines,

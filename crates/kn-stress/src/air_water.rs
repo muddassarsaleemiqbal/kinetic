@@ -44,7 +44,7 @@ pub use airfield::{Airfield, aw5};
 pub use barge::{Afloat, BARGE, Barge, HURRY, Inclining, Twins};
 pub use boat::{Boat, Class};
 pub use budget::{AirWaterBudget, AirWaterKind};
-pub use coast::{COAST, aw6};
+pub use coast::{COAST, aw6, offshore};
 pub use convoy::{Convoy, aw4, waters};
 pub use cooling::Cooling;
 pub use crew::{Count, Crew, Scene, Sea, Step};

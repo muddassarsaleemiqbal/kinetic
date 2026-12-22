@@ -21176,3 +21176,40 @@ pieces already).
 
 **Effect.** A round box all radius rolls beside a ball to 1 mm over 4 m; one thrown down comes to rest on a face. The formula agrees
 with a box, a ball and a capsule at its ends to 1e-12 and with a count of cells between them.
+
+## 551. The weather scenes as the plan has them: the sea the wind raises, a hundred vehicles, parked cars (plan 1.32) (2026-12-22)
+
+**Context.** §382 built W1 to W5 without W1's hundred vehicles, W5's boats and helicopters and W4's parked vehicles, as
+the crates they needed did not exist. They do now (1.14, 1.15, 1.23, 1.24, 1.37).
+
+**Decision.**
+- **`kn_couple_weather::WindSea`** is the seam from the weather to the ocean that `air-water-hydro.md` §1.1 asks for:
+  the fetch from the coast, the wind and how long it has blown, as the JONSWAP sea of that wind and fetch. It grows by
+  the Coastal Engineering Manual's duration law, no further than the water upwind or a fully developed sea. A change of
+  wind goes on from the sea that is there, at the new wind's fetch of the same energy, so no wave jumps. A wind that
+  drops leaves its waves to run out of the fetch at their group speed. The ocean's waves keep their phases from state to
+  state (`Scene::follow`), so a sea that grows is the same waves, higher.
+- **W5 gains AW6's 25 boats and 10 helicopters** (`weather/offshore.rs`) 3 km off the west coast, on that sea and in that
+  air: each craft reads the wind and the density at its own place, over the open sea's roughness (EN 1991-1-4, category 0).
+- **W1 and W5 carry a hundred vehicles** (`weather/traffic.rs`): T5's ten at 40 m/s, and ninety of C1's 4×4 pickups lapping
+  C1's asphalt, gravel, mud and snow at the map's middle, in one world on one terrain. The wind blows on the pickups'
+  panels, and all hundred have a pickup's harness whose driver works lamps and wipers. T5's own rigs are held to their
+  lanes by ideal drives (§137), so wind on them would show nothing.
+- **W4 parks a hundred electric pickups** (`weather/parked.rs`), every other one in an unheated shed, and reads them each
+  hour of a skip: calendar fade by Schmalstieg's law at the air's temperature, a chipped panel's rust by ISO 9224 in dry,
+  wet or salted air, and the roof's heat balance (WTH-10's roof).
+
+**Left.** The solar arrays are a Phase 5 part (MKR-01). Ruts heal with rain and frost at a rate no source we have gives
+(#109), so W4 reads its rutted patches' water and snow and changes nothing there. W5's day is a summer thunderstorm's, on
+which it does not snow at 1,400 m; W2 holds the blizzard. A site still reads its rain at one point.
+
+**Found and fixed.** A terrain save left out the weather's film on the hard ground, as the weather lays it again, but only
+at the next whole second: a world saved in the rain came back with dry roads for up to a second, and W1's wheels read
+another road than the scene they were saved from. The whole terrain's save now keeps it (`kn-terrain-world`
+`save/state.rs`); a region's own delta still leaves it out.
+
+**Checked.** Five days in a shed cost a chipped panel 1.59 µm, ISO 9224's own figure for C2's 15 µm a year, within 0.2 %. The
+craft go on bit for bit from a save taken after the sea has followed the wind. In the first 6 s of W5 every boat,
+helicopter, pickup and rig stays up, on a 3.9 m sea under 11.6 m/s. W1 and W5 hash the same on one thread and ten. On this
+4-thread machine a frame of W1 takes 1.4 s and of W5 1.8 s, nearly all of it the ground under the pickups, which is C1's own
+(0.5 s without rain): for the speed phase.

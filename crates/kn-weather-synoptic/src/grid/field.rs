@@ -59,6 +59,13 @@ impl Grid {
         &self.grounds
     }
 
+    /// The ground of the cell (`east`, `north`) lies in; none past the map's edge.
+    #[must_use]
+    pub fn ground(&self, east: Meters, north: Meters) -> Option<Ground> {
+        let cell = |v: Meters| whole((v.value() / self.spacing.value()).floor()).filter(|c| *c < self.size);
+        self.grounds.get(cell(north)?.checked_mul(self.size)?.checked_add(cell(east)?)?).copied()
+    }
+
     /// The distance between cell centres.
     #[must_use]
     pub fn spacing(&self) -> Meters {

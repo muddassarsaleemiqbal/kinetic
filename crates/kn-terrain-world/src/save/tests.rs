@@ -2,9 +2,10 @@ use kn_terrain_soil::SoilKind;
 use kn_units::{Meters, MetersPerSecond, Seconds};
 
 use crate::cave::cave_pass;
-use crate::coord::CellPos;
+use crate::coord::{CellPos, PatchKey};
 use crate::macro_tile::MacroMap;
 use crate::parcel::advance_parcels;
+use crate::patch::RoadFilm;
 use crate::relax::relax_pass;
 use crate::save::RegionKey;
 use crate::strata::Strata;
@@ -45,9 +46,14 @@ fn run(w: &mut World, steps: usize) {
 #[test]
 fn a_restored_terrain_is_the_saved_one_bit_for_bit_and_goes_on_the_same() {
     let mut a = site();
+    // Wet hard ground: the weather lays it once a second, and a world saved in between must not come back dry.
+    let film = RoadFilm { water_nm: 400_000, ice_nm: 0, temperature_ck: 28_015 };
+    let key = PatchKey::of(CellPos::new(8190, 0));
+    a.patch_mut(key).unwrap().set_road(film);
     let bytes = a.save().unwrap();
     let mut b = World::restore(ground(), &bytes).unwrap();
     assert_eq!(a, b);
+    assert_eq!(b.patch(key).unwrap().road(), film);
     run(&mut a, 400);
     run(&mut b, 400);
     assert_eq!(a, b);

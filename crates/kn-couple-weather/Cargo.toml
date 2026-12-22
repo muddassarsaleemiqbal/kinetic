@@ -16,6 +16,7 @@ kn-rail.workspace = true
 kn-terrain.workspace = true
 kn-terrain-world.workspace = true
 kn-units.workspace = true
+kn-water-surface.workspace = true
 kn-weather.workspace = true
 kn-weather-lightning.workspace = true
 kn-weather-surface.workspace = true

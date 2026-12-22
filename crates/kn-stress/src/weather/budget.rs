@@ -5,6 +5,7 @@ use kn_units::{Meters, Seconds};
 use super::scenario::{SPACING, Scenario, real, side};
 use super::storm::{Gauge, Grounded, Storm};
 use super::town::{BOOM, CRANES, Town};
+use super::traffic::traffic;
 use crate::terrain::TerrainKind;
 
 /// A weather scene's weather-only budget: per 60 fps frame at ×1, and the scaling targets (`weather.md` §5.2).
@@ -23,16 +24,18 @@ pub struct WeatherBudget {
 /// The weather scenes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum WeatherKind {
-    /// W1: a 972 hPa cyclone and its fronts crossing the 128 km island, over T5's vehicles and rutted roads.
+    /// W1: a 972 hPa cyclone and its fronts crossing the 128 km island, over a hundred vehicles on its rutted roads and
+    /// its mixed ground.
     Front,
     /// W2: a blizzard over T6's construction site, ten cranes' boom-tip anemometers reading its wind.
     Blizzard,
     /// W3: a thunderstorm over Scene D's town grid, its spans struck, its arresters clamping, its breakers tripping,
     /// beside ten cranes.
     Lightning,
-    /// W4: the year skipped a day a frame, the ground read at 100 parked vehicles and 1,000 rutted patches.
+    /// W4: the year skipped a day a frame under 100 parked vehicles, the ground read at 1,000 rutted patches.
     Skip,
-    /// W5: a summer storm's fronts and thunderstorms at once over T5's roads, the town's grid and the cranes.
+    /// W5: a summer storm's fronts and thunderstorms at once over the hundred vehicles, the town's grid, the cranes and
+    /// the boats and helicopters off the coast.
     Everything,
 }
 
@@ -98,7 +101,7 @@ impl WeatherKind {
         let storm = Storm::new(scenario.world(cells, 0x5EED), scenario.start());
         match self {
             // T5's world runs east and south from its corner at the map's south-west corner.
-            Self::Front => storm.with_site(roads(k, width, middle)),
+            Self::Front => storm.with_site(traffic(k, width, middle)),
             // T6's site at the map's centre.
             Self::Blizzard => {
                 let site = TerrainKind::Everything.build(k);
@@ -106,18 +109,23 @@ impl WeatherKind {
                 storm.with_site(Grounded::new(site, corner, middle)).with_gauges(cranes(k, middle, 300.0))
             }
             Self::Lightning => storm.with_town(town(k, middle)).with_gauges(cranes(k, middle, town_width(k))),
-            Self::Skip => storm.skipping(Seconds::new(86_400.0)).with_probes(probes(k, width)),
+            Self::Skip => storm
+                .skipping(Seconds::new(86_400.0))
+                .with_parked(&lattice(PARKED.saturating_mul(k), width))
+                .with_probes(lattice(PATCHES.saturating_mul(k), width)),
             Self::Everything => storm
-                .with_site(roads(k, width, middle))
+                .with_site(traffic(k, width, middle))
+                .with_offshore(offing(width), k)
                 .with_town(town(k, middle))
                 .with_gauges(cranes(k, middle, town_width(k))),
         }
     }
 }
 
-/// T5 at scale `k` on a map `width` wide, its rain read at `middle`.
-fn roads(k: u32, width: f64, middle: (Meters, Meters)) -> Grounded {
-    Grounded::new(TerrainKind::Streaming.build(k), (Meters::new(0.0), Meters::new(width)), middle)
+/// Off the island's west coast halfway up a map `width` wide, 3 km out at sea: the coast lies 6 km in from the edge
+/// ([`super::scenario::island`]).
+const fn offing(width: f64) -> (Meters, Meters) {
+    (Meters::new(3_000.0), Meters::new(width / 2.0))
 }
 
 /// The town's width at scale `k`: 16 km at ×1, so its 1.5 km feeders keep a gap between them, as far apart at every
@@ -143,9 +151,12 @@ pub(super) fn cranes(k: u32, middle: (Meters, Meters), across: f64) -> Vec<Gauge
         .collect()
 }
 
-/// W4's places: 100 `k` parked vehicles and 1,000 `k` rutted patches, spread over a map `width` wide.
-fn probes(k: u32, width: f64) -> Vec<(Meters, Meters)> {
-    let n = 1_100 * k;
+/// W4's parked vehicles and rutted patches at ×1.
+const PARKED: u32 = 100;
+const PATCHES: u32 = 1_000;
+
+/// `n` places spread over a map `width` wide.
+fn lattice(n: u32, width: f64) -> Vec<(Meters, Meters)> {
     // A Fibonacci lattice: evenly spread and the same every run.
     let golden = 0.618_033_988_749_895;
     (0..n)

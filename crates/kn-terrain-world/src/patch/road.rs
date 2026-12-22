@@ -1,9 +1,9 @@
 //! The weather's film on a patch's hard ground (`weather.md` §2, item 2): the road water, the ice over it and the
 //! surface's temperature, as `kn-couple-weather` writes them each second from the weather grid. It is the weather's
-//! state, not the ground's, so it is never saved; a patch the weather has not reached reads as dry at 15 °C.
+//! state, not the ground's, so a region's delta leaves it out (the whole world's state keeps it); a patch the weather has not reached reads as dry at 15 °C.
 
 /// The weather's film on a patch's hard ground, in the patch's integer units.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct RoadFilm {
     /// The water above the texture's floor, in nanometres.
     pub water_nm: u32,

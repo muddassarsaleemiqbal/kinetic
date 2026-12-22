@@ -243,13 +243,20 @@ up; W3 a summer thunderstorm over Scene D's town (its 100 feeders laid as 5,000 
 feeder guarded by an arrester, 10 cranes beside them) with the storms' pace at 16, so the town takes about 20 strikes a
 minute; W4 a 24 h skip read at 1,100 points (100 parked vehicles and 1,000 rutted patches); W5 W1's roads, W3's town and
 W2's gauges at once. `cargo run --release -p kn-stress --example weather` times each against the table above and checks
-the hash on one thread and ten. Differences from the text: W1 and W5 carry T5's 10 vehicles, not 100, and W5 has no
-boats, helicopters or mountain blizzard, as those crates do not exist yet; W2's blizzard peaks at 8 mm/h and −11 °C, not
+the hash on one thread and ten. Differences from the text: W2's blizzard peaks at 8 mm/h and −11 °C, not
 15 mm/h and −14 °C, the deepest this driver makes; the terrain's rain is read at one point per site; Scene D's 400 V
-network carries 11 kV line insulation; W4 has no parked vehicles, PV or ruts yet. First timings here (4 threads, not the
+network carries 11 kV line insulation; W4 has no PV, and its ruts do
+not heal. First timings here (4 threads, not the
 owner's Mac): every scene repeats bit for bit; the weather takes 1.0 to 1.5 ms a frame in W2, W3 and W5; a 24 h skip
 takes 216 s, by count most of it the road film's 5 s sub-steps in every cell; the terrain's own cost is unchanged by the
 weather. All wait for the speed pass, as does the 4 h W5 soak.
+
+**As built (2026-12-22, plan 1.32; `docs/decisions.md` §551).** W1 and W5 now carry a hundred vehicles: T5's ten and ninety
+of C1's pickups on C1's bands of asphalt, gravel, mud and snow at the map's middle, the wind on their panels and a harness
+of lamps and wipers for every driver. W5 also has AW6's 25 boats and 10 helicopters 3 km off the west coast, on the sea its
+wind has raised (`kn_couple_weather::WindSea`). W4 parks a hundred electric pickups, half in sheds, whose packs fade, whose
+chipped panels rust and whose roofs heat and cool each hour of a skip. The mountain blizzard stays W2's, as W5's day is a
+summer one.
 
 ---
 

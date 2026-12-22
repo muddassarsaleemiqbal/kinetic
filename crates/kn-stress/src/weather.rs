@@ -6,12 +6,20 @@
 pub mod bench;
 mod benches;
 pub(crate) mod budget;
+mod offshore;
+mod parked;
 pub mod scenario;
 pub(crate) mod storm;
 mod town;
+mod traffic;
 
 pub use benches::WeatherBench;
 pub use budget::{WeatherBudget, WeatherKind};
+pub use offshore::Offshore;
+pub use parked::{Parked, Stood};
 pub use scenario::Scenario;
 pub use storm::{Gauge, Grounded, Storm, StormSplit, round_trip};
 pub use town::{Lines, Tally, Town};
+
+#[cfg(test)]
+mod tests;

@@ -13,7 +13,7 @@ use kn_terrain::Commit;
 use kn_terrain_soil::Ledger;
 use kn_terrain_world::{GRAVITY, World as Ground};
 use kn_tyre::size::{Designation, Generated};
-use kn_units::{NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Pascals};
+use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Pascals};
 
 use super::drive::Phase;
 use super::scene::{Gauge, Reading};
@@ -30,7 +30,7 @@ pub(super) const MASS: f64 = 2_200.0;
 pub(super) const AXLES: [f64; 2] = [-1.55, 1.55];
 pub(super) const TRACK: f64 = 0.8;
 /// The body: its size, m (a pickup's, less its wheels), and how far below its centre the arms' pivots stand, m.
-const BODY: DVec3 = DVec3::new(4.6, 0.9, 1.8);
+pub(crate) const BODY: DVec3 = DVec3::new(4.6, 0.9, 1.8);
 const PIVOT: f64 = -0.3;
 /// The tyre, a light truck's on a full-size pickup.
 const SIZE: &str = "LT265/75R16 123S";
@@ -285,5 +285,9 @@ impl Machine for Pickup {
         h.f64(self.s);
         h.f64(self.time);
         h.u64(self.phase.code());
+    }
+
+    fn place(&self, world: &World) -> Option<(Meters, Meters)> {
+        world.pose(self.body).map(|p| (Meters::new(p.position.x), Meters::new(p.position.z)))
     }
 }

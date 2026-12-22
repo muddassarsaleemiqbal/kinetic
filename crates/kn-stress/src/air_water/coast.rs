@@ -22,6 +22,23 @@ pub const COAST: [DVec3; 5] = [
     DVec3::new(0.0, 0.0, 2_500.0),
 ];
 
+/// AW6's boats and helicopters alone at `scale`, 25 and 10 a scale, on `sea`: the storm coast's craft for a weather to
+/// blow on (W5).
+#[must_use]
+pub fn offshore(scale: u32, sea: Sea) -> Scene {
+    let n = scale.max(1);
+    let wind = sea.wind();
+    let mut scene = Scene::new(Some(sea));
+    let [boats, _, helicopters, ..] = COAST;
+    let world = scene.world_mut();
+    let crews: [Box<dyn Crew>; 2] =
+        [Box::new(Fleet::launch(world, 25 * n, boats)), Box::new(Rotorcraft::add(world, 10 * n, helicopters, wind))];
+    for crew in crews {
+        scene.add(crew);
+    }
+    scene
+}
+
 /// AW6 at `scale`: 25 boats, a ship, 10 helicopters, 25 trucks and 5 aircraft a scale.
 #[must_use]
 pub fn aw6(scale: u32) -> Scene {

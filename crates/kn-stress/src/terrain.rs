@@ -12,7 +12,7 @@ mod everything;
 mod hauler;
 pub mod keep;
 pub(crate) mod mud;
-mod roads;
+pub(crate) mod roads;
 mod site;
 pub(crate) mod steering;
 pub(crate) mod tillage;

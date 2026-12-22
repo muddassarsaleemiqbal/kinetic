@@ -35,7 +35,8 @@ fn run(name: &str, o: &Opts) -> Option<Report> {
         notes: vec![
             ("physics average".to_owned(), format!("{:.3} ms", m.physics)),
             ("terrain average".to_owned(), format!("{:.3} ms", m.terrain)),
-            ("grid average".to_owned(), format!("{:.3} ms", m.grid)),
+            ("networks average".to_owned(), format!("{:.3} ms", m.grid)),
+            ("offshore average".to_owned(), format!("{:.3} ms", m.offshore)),
             ("whole worst".to_owned(), format!("{:.3} ms", m.total_worst)),
             ("breaker trips".to_owned(), m.trips.to_string()),
             ("highest boom-tip wind".to_owned(), format!("{:.2} m/s", m.gust)),

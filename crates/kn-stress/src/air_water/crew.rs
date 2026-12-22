@@ -7,10 +7,11 @@
 
 use std::time::Instant;
 
+use kn_atmo::Air;
 use kn_math::{DVec3, det};
 use kn_physics::{Settings, World};
 use kn_units::{Meters, Seconds};
-use kn_water_surface::{Ocean, OceanFrame};
+use kn_water_surface::{Ocean, OceanFrame, SeaState};
 
 use super::boat::GRAVITY;
 use super::fleet::{PER_FRAME, SEED, STEPS, storm};
@@ -30,8 +31,14 @@ impl Sea {
     /// The Force 8 storm of §5.1 ([`storm`]).
     #[must_use]
     pub fn storm() -> Self {
-        let sea = storm();
-        let ocean = Ocean::new(SEED, &sea, None);
+        Self::of(&storm())
+    }
+
+    /// The deep sea in the state `sea`. Two states' seas are of the same waves, each as high as its state has it, so a sea
+    /// followed from one state to the next ([`Scene::follow`]) goes on without a jump.
+    #[must_use]
+    pub fn of(sea: &SeaState) -> Self {
+        let ocean = Ocean::new(SEED, sea, None);
         let frame = ocean.frame(Seconds::new(0.0));
         let peak = sea.peak().value();
         let (heading, speed) = (sea.heading.value(), sea.wind.value());
@@ -78,6 +85,9 @@ pub struct Step<'a> {
     pub now: Seconds,
     /// The sea, if the scene has one.
     pub sea: Option<&'a Sea>,
+    /// The air over the scene, if a weather blows on it: each craft reads its own place's. Without one the crews keep
+    /// the wind they were made in.
+    pub air: Option<&'a Air<'a>>,
 }
 
 /// The time at step `steps`.
@@ -165,8 +175,20 @@ impl Scene {
         time(self.steps)
     }
 
+    /// Goes on with the sea in the state `sea`, its waves the same ones.
+    pub fn follow(&mut self, sea: &SeaState) {
+        let mut next = Sea::of(sea);
+        next.frame = next.ocean.frame(self.now());
+        self.sea = Some(next);
+    }
+
     /// One 240 Hz step.
     pub fn step(&mut self) -> FleetSplit {
+        self.step_in(None)
+    }
+
+    /// One 240 Hz step in `air`, if a weather blows on the scene.
+    pub fn step_in(&mut self, air: Option<&Air<'_>>) -> FleetSplit {
         let now = self.now();
         let started = Instant::now();
         if self.steps.is_multiple_of(u64::from(PER_FRAME))
@@ -175,7 +197,7 @@ impl Scene {
             sea.frame = sea.ocean.frame(now);
         }
         let mut split = FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() };
-        let step = Step { number: self.steps, now, sea: self.sea.as_ref() };
+        let step = Step { number: self.steps, now, sea: self.sea.as_ref(), air };
         for crew in &mut self.crews {
             split.add(crew.load(&mut self.world, &step));
         }

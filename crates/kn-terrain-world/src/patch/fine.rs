@@ -34,7 +34,7 @@ pub struct FinePatch {
     /// The strata profile of each cell, in the macro map's palette (a `u16` rather than the design's `u8` into a
     /// per-tile palette: one palette for the map, 1 KiB more a patch).
     pub(crate) strata: Vec<u16>,
-    /// The weather's film on its hard ground: the weather's state, so never saved.
+    /// The weather's film on its hard ground: the weather's state, so not in a region's delta.
     #[serde(skip)]
     pub(crate) road: RoadFilm,
 }

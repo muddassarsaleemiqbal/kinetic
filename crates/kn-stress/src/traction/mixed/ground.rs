@@ -40,6 +40,11 @@ pub(super) fn ground(fields: u32) -> MacroMap {
 
 /// Lays the bands on `map` over its first `rows` rows of macro nodes along z and a field's length along x.
 pub(crate) fn bands(map: &mut MacroMap, rows: i64) {
+    bands_from(map, rows, [0, 0]);
+}
+
+/// As [`bands`], from the corner of the macro tile `from`, east and south.
+pub(crate) fn bands_from(map: &mut MacroMap, rows: i64, from: [i64; 2]) {
     let asphalt = Strata::new(&[]);
     let paved = map.add_strata(asphalt);
     let gravel = map.add_strata(Strata::new(&[(SoilKind::Gravel, GRAVEL), (SoilKind::Loam, 5 * PER_METER)]));
@@ -70,22 +75,22 @@ pub(crate) fn bands(map: &mut MacroMap, rows: i64) {
                 }
             }
         }
-        map.set_tile(0, tz, tile);
+        map.set_tile(from[0], from[1] + tz, tile);
     }
 }
 
 /// Raises the crossings on every lane's straights in `fields` fields: the bank of each cell under a table set
-/// `KERB` above the asphalt, its ends square, as a kerb's face is.
-pub(super) fn crossings(terrain: &mut Terrain, fields: u32) {
+/// `KERB` above the asphalt, its ends square, as a kerb's face is; the first field's corner at `from`, m east and south.
+pub(crate) fn crossings(terrain: &mut Terrain, fields: u32, from: [f64; 2]) {
     let cells = |metres: f64| CellPos::under(Meters::new(metres), Meters::new(0.0)).x;
     let mut commits = Vec::new();
     for field in 0..fields {
         for l in 0..LANES {
-            let z = FIELD * f64::from(field) + FIELD / f64::from(LANES) * (f64::from(l) + 0.5);
+            let z = from[1] + FIELD * f64::from(field) + FIELD / f64::from(LANES) * (f64::from(l) + 0.5);
             for side in [z - RADIUS, z + RADIUS] {
                 for [a, b] in TABLES {
                     for zc in cells(side - HALF)..cells(side + HALF) {
-                        for xc in cells(a)..cells(b) {
+                        for xc in cells(from[0] + a)..cells(from[0] + b) {
                             let cell = CellPos::new(xc, zc);
                             let top = terrain.world().solid_units(cell) + KERB;
                             let Ok(units) = i32::try_from(top) else { continue };

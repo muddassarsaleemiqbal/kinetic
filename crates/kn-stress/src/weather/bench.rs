@@ -17,8 +17,10 @@ pub struct WeatherMeasure {
     pub physics: f64,
     /// The terrain site's terrain phases' average frame, ms.
     pub terrain: f64,
-    /// The town's grid's average frame, ms.
+    /// The networks' average frame, ms.
     pub grid: f64,
+    /// The offshore craft's average frame, ms.
+    pub offshore: f64,
     /// The worst frame of everything together, ms.
     pub total_worst: f64,
     /// What lightning did, over the warm-up and the frames.
@@ -39,18 +41,18 @@ pub fn measure(kind: WeatherKind, scale: u32, warm: u32, frames: u32) -> Weather
     for _ in 0..warm {
         let _ = storm.frame();
     }
-    let mut sum = [0.0; 4];
+    let mut sum = [0.0; 5];
     for _ in 0..frames {
         let s = storm.frame();
-        for (total, part) in sum.iter_mut().zip([s.weather, s.physics, s.terrain, s.grid]) {
+        for (total, part) in sum.iter_mut().zip([s.weather, s.physics, s.terrain, s.grid, s.offshore]) {
             *total += part;
         }
         out.worst = out.worst.max(s.weather);
-        out.total_worst = out.total_worst.max(s.weather + s.physics + s.terrain + s.grid);
+        out.total_worst = out.total_worst.max(s.weather + s.physics + s.terrain + s.grid + s.offshore);
         out.gust = storm.gauges().map(|(_, r)| r.value()).fold(out.gust, f64::max);
     }
     let n = f64::from(frames.max(1));
-    [out.average, out.physics, out.terrain, out.grid] = sum.map(|x| x / n);
+    [out.average, out.physics, out.terrain, out.grid, out.offshore] = sum.map(|x| x / n);
     if let Some(town) = storm.town() {
         out.tally = town.tally();
         out.trips = town.state().0;

@@ -82,9 +82,40 @@ pub(crate) fn bench(storm: &Storm, bench: WeatherBench, last: Option<&LightningS
         WeatherBench::Monster(..) => {
             let mut out = lightning(storm, last);
             out.extend(wind(storm).into_iter().take(1));
+            out.extend(reached(storm));
             out
         }
     }
+}
+
+/// What else a monster scene's weather reaches: its vehicles, its craft offshore and the sea under them, and its parked
+/// vehicles.
+fn reached(storm: &Storm) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(site) = storm.site() {
+        out.push(format!("{} machines on the site under the rain and the wind", site.machines()));
+    }
+    if let Some(craft) = storm.offshore() {
+        out.push(format!(
+            "boats and helicopters off the west coast, on a sea {:.1} m high",
+            craft.sea().height().value()
+        ));
+    }
+    if let Some(parked) = storm.parked() {
+        let stood = parked.stood();
+        let (open, all) = stood.cars;
+        out.push(format!(
+            "{all} parked, {open} in the open: packs down {:.2} % at most; chipped panels lost {:.1} µm, {:.1} µm in \
+             a shed",
+            stood.fade * 100.0,
+            stood.rust.0.value() * 1e6,
+            stood.rust.1.value() * 1e6,
+        ));
+        if let Some((cold, hot)) = stood.roof {
+            out.push(format!("roofs from {:.0} to {:.0} °C", cold.to_celsius(), hot.to_celsius()));
+        }
+    }
+    out
 }
 
 /// The sun and the light over the map's centre.

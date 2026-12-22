@@ -1,5 +1,7 @@
 //! The whole terrain state: every region's delta, the regions put away, and what is in motion (the awake blocks, the faces to check, the
-//! parcels in the air), so a restored world goes on exactly as the saved one would have.
+//! parcels in the air), so a restored world goes on exactly as the saved one would have. A region's delta leaves out the
+//! weather's film on its hard ground, which the weather lays again each second; the whole state keeps it, or a world
+//! restored in the rain would have dry roads until that second came round.
 
 use kn_terrain_soil::Ledger;
 
@@ -7,6 +9,7 @@ use crate::bake::BakedLayer;
 use crate::coord::{BlockKey, PatchKey};
 use crate::macro_tile::MacroMap;
 use crate::parcel::Parcel;
+use crate::patch::RoadFilm;
 use crate::save::{RegionKey, SaveError};
 use crate::stow::Stowed;
 use crate::world::World;
@@ -22,6 +25,7 @@ struct Saved {
     overflow: Ledger,
     baked: BakedLayer,
     stowed: Vec<(RegionKey, Stowed)>,
+    films: Vec<(PatchKey, RoadFilm)>,
 }
 
 impl World {
@@ -34,6 +38,8 @@ impl World {
         for r in self.regions() {
             regions.push((r, self.save_region(r)?));
         }
+        let film = |key: PatchKey| Some((key, self.patch(key)?.road()));
+        let films = self.patch_keys().into_iter().filter_map(film).filter(|(_, f)| *f != RoadFilm::default()).collect();
         let saved = Saved {
             regions,
             active: self.active.clone(),
@@ -43,6 +49,7 @@ impl World {
             overflow: self.overflow,
             baked: self.baked.clone(),
             stowed: self.stowed.iter().map(|(k, s)| (k, s.clone())).collect(),
+            films,
         };
         kn_save::to_bytes(&saved).map_err(SaveError::Form)
     }
@@ -65,6 +72,11 @@ impl World {
         world.baked = saved.baked;
         for (k, s) in saved.stowed {
             let _ = world.stowed.get_or_insert_with(k, || s);
+        }
+        for (k, film) in saved.films {
+            if let Some(patch) = world.patch_mut(k) {
+                patch.set_road(film);
+            }
         }
         Ok(world)
     }

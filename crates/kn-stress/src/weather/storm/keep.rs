@@ -1,5 +1,6 @@
 //! A weather scene saved part way through and read back goes on bit for bit (`weather.md` §8.1, plan 1.32): the
-//! weather's own save (its driver, tick and ground cover, `kn_weather::Saved`), the site's, its feed's, the town's,
+//! weather's own save (its driver, tick and ground cover, `kn_weather::Saved`), the site's, its feed's and its
+//! vehicles', the town's, the offshore craft's, the parked vehicles',
 //! the gauges' last readings and the probes'. What the game sets on the weather again after a restore (the
 //! lightning's targets, the storms' pace) is set again here from the scene, as the weather's save asks.
 
@@ -7,13 +8,54 @@ use kn_couple_weather::Feed;
 use kn_units::MetersPerSecond;
 use kn_weather::{Saved, WeatherWorld};
 
-use super::{PACE, Storm};
-use crate::save::{RoundTrip, Whole, go_on};
+use super::{Grounded, PACE, Storm};
+use crate::save::{RoundTrip, Whole, go_on, load_stage, save_stage};
+use crate::shared::windage::Windage;
 use crate::weather::WeatherKind;
 
-/// A storm's save, as written: the weather, the steps, the site and its feed, the town, the gauges' readings and the
-/// probes'.
-type Kept = (Saved, u64, Option<(Vec<u8>, Feed)>, Option<Vec<u8>>, Vec<MetersPerSecond>, (f64, f64));
+/// A storm's save, as written: the weather, the steps, the site, the town, the craft offshore, the parked vehicles,
+/// the gauges' readings and the probes'.
+type Kept = (Saved, u64, Option<Site>, [Option<Vec<u8>>; 3], Vec<MetersPerSecond>, (f64, f64));
+
+/// A site's: its own, its feed's and its vehicles' panels and electrics.
+type Site = (Vec<u8>, Feed, Option<(Windage, Vec<Vec<u8>>)>);
+
+impl Grounded {
+    fn save(&self) -> Result<Site, String> {
+        let cabs = match &self.cabs {
+            Some(cabs) => {
+                let mut nets = Vec::new();
+                save_stage(&cabs.stage, &mut nets)?;
+                Some((cabs.windage.clone(), nets))
+            }
+            None => None,
+        };
+        Ok((self.site.save()?, self.feed.clone(), cabs))
+    }
+
+    fn load(&mut self, (bytes, feed, cabs): Site) -> Result<(), String> {
+        self.site.load(&bytes)?;
+        self.feed = feed;
+        pair("vehicles", self.cabs.as_mut(), cabs, |mine, (windage, nets)| {
+            mine.windage = windage;
+            load_stage(&mut mine.stage, &mut nets.iter())
+        })
+    }
+}
+
+/// Reads `kept` into `mine` by `load`, both there or neither.
+fn pair<A, B>(
+    what: &str,
+    mine: Option<A>,
+    kept: Option<B>,
+    load: impl FnOnce(A, B) -> Result<(), String>,
+) -> Result<(), String> {
+    match (mine, kept) {
+        (Some(a), Some(b)) => load(a, b),
+        (None, None) => Ok(()),
+        _ => Err(format!("the storm's save and this scene do not both have {what}")),
+    }
+}
 
 impl Storm {
     /// The scene's save.
@@ -22,12 +64,12 @@ impl Storm {
     ///
     /// A part that cannot be written.
     pub fn save(&self) -> Result<Vec<u8>, String> {
-        let site = match &self.site {
-            Some(g) => Some((g.site.save()?, g.feed.clone())),
-            None => None,
-        };
+        let site = self.site.as_ref().map(Grounded::save).transpose()?;
         let town = self.town.as_ref().map(super::Town::save).transpose()?;
-        let kept: Kept = (self.weather.save(), self.steps, site, town, self.readings.clone(), self.read);
+        let craft = self.offshore.as_ref().map(super::Offshore::save).transpose()?;
+        let parked = self.parked.as_ref().map(super::Parked::save).transpose()?;
+        let kept: Kept =
+            (self.weather.save(), self.steps, site, [town, craft, parked], self.readings.clone(), self.read);
         kn_save::to_bytes(&kept).map_err(|e| format!("saving the storm: {e}"))
     }
 
@@ -38,7 +80,7 @@ impl Storm {
     ///
     /// Bytes that are not this scene's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (weather, steps, site, town, readings, read): Kept =
+        let (weather, steps, site, [town, craft, parked], readings, read): Kept =
             kn_save::from_bytes(bytes).map_err(|e| format!("reading the storm: {e}"))?;
         let grid = self.weather.grid();
         let (size, spacing, grounds) = (grid.size(), grid.spacing(), grid.grounds().to_vec());
@@ -47,27 +89,10 @@ impl Storm {
             self.weather.set_targets(self.targets.clone());
             self.weather.set_storm_pace(PACE);
         }
-        match (&mut self.site, site) {
-            (Some(g), Some((bytes, feed))) => {
-                g.site.load(&bytes)?;
-                g.feed = feed;
-            }
-            (None, None) => {}
-            _ => {
-                return Err(
-                    "the storm's save has a site where this scene has none, or none where it has one".to_owned()
-                );
-            }
-        }
-        match (&mut self.town, town) {
-            (Some(t), Some(bytes)) => t.load(&bytes)?,
-            (None, None) => {}
-            _ => {
-                return Err(
-                    "the storm's save has a town where this scene has none, or none where it has one".to_owned()
-                );
-            }
-        }
+        pair("a site", self.site.as_mut(), site, Grounded::load)?;
+        pair("a town", self.town.as_mut(), town, |t, bytes| t.load(&bytes))?;
+        pair("craft offshore", self.offshore.as_mut(), craft, |c, bytes| c.load(&bytes))?;
+        pair("parked vehicles", self.parked.as_mut(), parked, |p, bytes| p.load(&bytes))?;
         if readings.len() != self.readings.len() {
             return Err("the storm's save has another number of gauges".to_owned());
         }

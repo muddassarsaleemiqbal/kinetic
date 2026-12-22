@@ -19,7 +19,7 @@
 //! Computers, the flow view and the career have rows in the budget and nothing built yet: [`Row::built`] says which, so a reader sees what the frame still has to make room for.
 
 mod bench;
-mod electrics;
+pub(crate) mod electrics;
 mod frame;
 mod keep;
 mod people;
@@ -28,7 +28,7 @@ mod runoff;
 mod sky;
 mod tiers;
 mod vehicles;
-mod windage;
+pub(crate) mod windage;
 
 pub use bench::{Measured, determinism, measure};
 pub use frame::Shared;

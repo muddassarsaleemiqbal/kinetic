@@ -17,11 +17,11 @@ const APART: u64 = 24;
 const STRIDE: u64 = 7;
 
 /// The vehicles' harnesses on a stage: each one's network and its circuits' switches.
-pub(super) struct Electrics(Vec<(usize, Vec<Handle<Switch>>)>);
+pub(crate) struct Electrics(Vec<(usize, Vec<Handle<Switch>>)>);
 
 impl Electrics {
     /// `n` vehicles' harnesses on `stage`, each its own network, their circuits drawn from `seed`.
-    pub(super) fn add(stage: &mut Stage, n: usize, seed: u64) -> Self {
+    pub(crate) fn add(stage: &mut Stage, n: usize, seed: u64) -> Self {
         let mut rng = Rng::new(seed);
         Self(
             (0..n)
@@ -35,7 +35,7 @@ impl Electrics {
     }
 
     /// The switches pressed at step `step`: which one follows from the step alone, so there is nothing to save.
-    pub(super) fn press(&self, stage: &mut Stage, step: u64) {
+    pub(crate) fn press(&self, stage: &mut Stage, step: u64) {
         for ((net, switches), k) in self.0.iter().zip(0u64..) {
             let since = step + APART * k;
             if !since.is_multiple_of(PRESS) {

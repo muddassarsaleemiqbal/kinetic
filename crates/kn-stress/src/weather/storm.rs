@@ -9,14 +9,19 @@ use std::time::Instant;
 use kn_atmo::{Air, Cloud, SurfaceWeather};
 use kn_couple_weather::{Feed, air_weather, cup_wind, terrain_weather};
 use kn_math::DVec3;
+use kn_physics::{BodyId, Settings, World};
 use kn_units::{Meters, MetersPerSecond, Seconds};
 use kn_weather::WeatherWorld;
 use kn_weather_lightning::{LightningStrikeEvent, Point, Source, Target, strike};
 
+use super::offshore::Offshore;
+use super::parked::{HOUR, Parked};
 use super::scenario::{real, whole};
 use super::town::Town;
-use crate::Hasher;
+use crate::shared::electrics::Electrics;
+use crate::shared::windage::Windage;
 use crate::terrain::Site;
+use crate::{Hasher, Stage};
 
 mod keep;
 pub use keep::round_trip;
@@ -25,6 +30,8 @@ pub use keep::round_trip;
 /// about 20 strikes a minute, `weather.md` §5.1's accelerated storm over Scene D.
 const PACE: f64 = 16.0;
 
+/// The seed of the vehicles' harnesses.
+const HARNESSES: u64 = 0x61;
 /// The seed of a lab's live strikes, apart from the weather's own, and their leaders' start above the target, m.
 const LIVE_SEED: u64 = 0x5EED_1A65;
 const CLOUD_BASE: f64 = 1_500.0;
@@ -41,10 +48,12 @@ pub struct StormSplit {
     pub weather: f64,
     /// The terrain site's multibody solve.
     pub physics: f64,
-    /// The terrain site's terrain phases.
+    /// The terrain site's terrain phases, and its vehicles' wind loads.
     pub terrain: f64,
-    /// The town's grid, its networks' solve.
+    /// The town's grid and the vehicles' electrics, their networks' solves.
     pub grid: f64,
+    /// The boats and helicopters offshore, their loads and their world's solve.
+    pub offshore: f64,
 }
 
 /// A terrain site under the weather: the site, its feed, and where its rain is read on the map.
@@ -53,6 +62,15 @@ pub struct Grounded {
     pub site: Site,
     feed: Feed,
     rain_at: (Meters, Meters),
+    cabs: Option<Cabs>,
+}
+
+/// What of a site's vehicles the weather reaches besides their ground: the wind on their panels, and their drivers' lamps
+/// and wipers on their own harnesses.
+struct Cabs {
+    windage: Windage,
+    electrics: Electrics,
+    stage: Stage,
 }
 
 impl Grounded {
@@ -60,7 +78,36 @@ impl Grounded {
     /// `rain_at` on the map.
     #[must_use]
     pub fn new(site: Site, corner: (Meters, Meters), rain_at: (Meters, Meters)) -> Self {
-        Self { site, feed: Feed::new(corner.0, corner.1, kn_weather_surface::Road::default()), rain_at }
+        Self { site, feed: Feed::new(corner.0, corner.1, kn_weather_surface::Road::default()), rain_at, cabs: None }
+    }
+
+    /// The same, the wind on `vehicles`' panels, each its body and its outline, m, and `drivers` drivers working their own
+    /// pickups' lamps and wipers.
+    #[must_use]
+    pub fn with_vehicles(self, vehicles: &[(BodyId, DVec3)], drivers: usize) -> Self {
+        let mut stage = Stage::new(World::new(Settings::default()));
+        let electrics = Electrics::add(&mut stage, drivers, HARNESSES);
+        let windage = Windage::new(vehicles.iter().copied());
+        Self { cabs: Some(Cabs { windage, electrics, stage }), ..self }
+    }
+}
+
+impl Grounded {
+    /// The wind on its vehicles and their drivers' switches for step `step` at `now`, and their networks' step: the two's
+    /// wall times, ms.
+    fn drive(&mut self, weather: &WeatherWorld, step: u64, now: Seconds) -> (f64, f64) {
+        let Some(cabs) = &mut self.cabs else { return (0.0, 0.0) };
+        let started = Instant::now();
+        let ground = ground_at(weather, self.rain_at);
+        let mut air = still_air();
+        if let Some(sample) = weather.weather(self.rain_at.0, self.rain_at.1) {
+            air_weather(&sample, ground).apply(&mut air);
+        }
+        cabs.windage.load(&mut self.site.world, &air, ground, now);
+        let loaded = Instant::now();
+        cabs.electrics.press(&mut cabs.stage, step);
+        let _ = cabs.stage.step();
+        (loaded.duration_since(started).as_secs_f64() * 1e3, loaded.elapsed().as_secs_f64() * 1e3)
     }
 }
 
@@ -80,6 +127,8 @@ pub struct Storm {
     steps: u64,
     site: Option<Grounded>,
     town: Option<Town>,
+    offshore: Option<Offshore>,
+    parked: Option<Parked>,
     gauges: Vec<Gauge>,
     /// The gauges' last whole-second readings.
     readings: Vec<MetersPerSecond>,
@@ -105,6 +154,8 @@ impl Storm {
             steps: 0,
             site: None,
             town: None,
+            offshore: None,
+            parked: None,
             gauges: Vec::new(),
             readings: Vec::new(),
             probes: Vec::new(),
@@ -137,6 +188,19 @@ impl Storm {
         self.weather.set_targets(targets.clone());
         self.weather.set_storm_pace(PACE);
         Self { town: Some(town), targets, ..self }
+    }
+
+    /// The same, blowing on `scale` times AW6's boats and helicopters off the coast at `at` on the map.
+    #[must_use]
+    pub fn with_offshore(self, at: (Meters, Meters), scale: u32) -> Self {
+        let offshore = Offshore::new(&self.weather, at, scale);
+        Self { offshore: Some(offshore), ..self }
+    }
+
+    /// The same, a vehicle parked at each of `places`.
+    #[must_use]
+    pub fn with_parked(self, places: &[(Meters, Meters)]) -> Self {
+        Self { parked: Some(Parked::new(places)), ..self }
     }
 
     /// The same, read by `gauges`.
@@ -180,6 +244,18 @@ impl Storm {
     #[must_use]
     pub const fn town(&self) -> Option<&Town> {
         self.town.as_ref()
+    }
+
+    /// The boats and helicopters offshore, if it has them.
+    #[must_use]
+    pub const fn offshore(&self) -> Option<&Offshore> {
+        self.offshore.as_ref()
+    }
+
+    /// The parked vehicles, if it has them.
+    #[must_use]
+    pub const fn parked(&self) -> Option<&Parked> {
+        self.parked.as_ref()
     }
 
     /// The gauges and their last readings.
@@ -228,10 +304,20 @@ impl Storm {
         Some(event)
     }
 
-    /// Skips the weather `by` ahead at once, its rows over every thread: the site and the town stand still.
+    /// Skips the weather `by` ahead at once, its rows over every thread: the site and the town stand still, and the
+    /// parked vehicles stand through every hour of it.
     pub fn skip_by(&mut self, by: Seconds) {
-        let to = Seconds::new(self.now().value() + by.value());
-        self.weather.skip(to, rayon::current_num_threads());
+        let from = self.now().value();
+        let to = from + by.value();
+        let mut at = from;
+        while at < to {
+            let next = if self.parked.is_some() { to.min(((at / HOUR).floor() + 1.0) * HOUR) } else { to };
+            self.weather.skip(Seconds::new(next), rayon::current_num_threads());
+            if let Some(parked) = &mut self.parked {
+                parked.stand(&self.weather, Seconds::new(next), Seconds::new(next - at));
+            }
+            at = next;
+        }
         self.steps = self.steps.saturating_add(whole(by.value() * f64::from(STEPS)));
         self.probe();
     }
@@ -252,6 +338,7 @@ impl Storm {
             sum.physics += s.physics;
             sum.terrain += s.terrain;
             sum.grid += s.grid;
+            sum.offshore += s.offshore;
         }
         sum
     }
@@ -273,18 +360,28 @@ impl Storm {
         self.struck.extend(strikes);
         let mut split = StormSplit { weather: started.elapsed().as_secs_f64() * 1e3, ..StormSplit::default() };
         if let Some(g) = &mut self.site {
+            let (wind, networks) = g.drive(&self.weather, self.steps, now);
             let s = g.site.step();
             split.physics = s.physics;
-            split.terrain = s.terrain;
+            split.terrain = s.terrain + wind;
+            split.grid = networks;
         }
         if let Some(town) = &mut self.town {
-            split.grid = town.step();
+            split.grid += town.step();
+        }
+        if let Some(craft) = &mut self.offshore {
+            let started = Instant::now();
+            craft.step(&self.weather);
+            split.offshore = started.elapsed().as_secs_f64() * 1e3;
         }
         split
     }
 
-    /// Each whole second: the site's rain and drying and its patches' films and snow, the gauges, the probes.
+    /// Each whole second: the site's rain and drying and its patches' films and snow, the sea, the gauges, the probes.
     fn second(&mut self, now: Seconds) {
+        if let Some(craft) = &mut self.offshore {
+            craft.second(&self.weather, self.steps / u64::from(STEPS));
+        }
         if let Some(g) = &mut self.site {
             if let Some(sample) = self.weather.weather(g.rain_at.0, g.rain_at.1) {
                 g.site.set_weather(terrain_weather(&sample, &self.weather.sky(now)));
@@ -326,9 +423,18 @@ impl Storm {
         }
         if let Some(g) = &self.site {
             h.u64(g.site.hash());
+            if let Some(cabs) = &g.cabs {
+                cabs.stage.hash_into(&mut h);
+            }
         }
         if let Some(town) = &self.town {
             town.mix(&mut h);
+        }
+        if let Some(craft) = &self.offshore {
+            craft.mix(&mut h);
+        }
+        if let Some(parked) = &self.parked {
+            parked.mix(&mut h);
         }
         for r in &self.readings {
             h.f64(r.value());

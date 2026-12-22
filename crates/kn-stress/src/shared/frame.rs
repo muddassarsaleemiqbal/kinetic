@@ -77,7 +77,7 @@ impl Shared {
         let mut works = Works::new(terrain, Weather::default(), machines).draining(DIG.0, DIG.1);
         flood(works.terrain_mut());
         sky.rain(sky.time(0), &mut works);
-        let (windage, tiers) = (Windage::new(&vehicles), Tiers::new(vehicles.len())?);
+        let (windage, tiers) = (Windage::new(vehicles.iter().map(|v| (v.body, v.size))), Tiers::new(vehicles.len())?);
         Some(Self { stage, works, party, crews, lines, sky, windage, tiers, steps: 0, electrics, vehicles, clocks })
     }
 

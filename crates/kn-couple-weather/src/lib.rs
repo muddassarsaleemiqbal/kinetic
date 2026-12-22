@@ -1,5 +1,6 @@
 //! The weather's seams into the rest of the world (`weather.md` §2; plan 1.32). Each module carries one seam, and
-//! none keeps state the game must save but [`Feed`]'s record of the snow it has laid:
+//! none keeps state the game must save but [`Feed`]'s record of the snow it has laid and
+//! [`WindSea`]'s sea:
 //!
 //! 1. [`air`]: a weather sample as the sea-level offsets, humidity, 10 m wind and supercooled water `kn-atmo` samples,
 //!    so engines, wings and sensors breathe the weather.
@@ -9,12 +10,14 @@
 //! 4. [`grid`]: a lightning stroke on an overhead line, as an arc to earth on the AC network that its breakers clear.
 //! 5. [`anemometer`]: a cup anemometer's reading anywhere, such as a crane's boom tip.
 //! 6. [`rail`]: a rail head's state for its adhesion, wet under rain, dew, ice or snow, from the cover where it runs.
+//! 7. [`sea`]: the sea the wind has raised off a coast, by how long it has blown and over how much water.
 
 pub mod air;
 pub mod anemometer;
 pub mod feed;
 pub mod grid;
 pub mod rail;
+pub mod sea;
 pub mod terrain;
 
 #[cfg(test)]
@@ -25,4 +28,5 @@ pub use anemometer::cup_wind;
 pub use feed::Feed;
 pub use grid::{LineTap, Taps, TapsSaved};
 pub use rail::{Line, rail_head};
+pub use sea::{WindSea, fetch};
 pub use terrain::{road_film, terrain_weather};

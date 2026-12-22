@@ -205,9 +205,20 @@ fn ruts(x: f64, z: f64, out: &mut Vec<Commit>) {
 /// Scene T5 at scale `k`: `10 k` vehicles and `200 k` rutted regions.
 #[must_use]
 pub fn scene(k: u32) -> Site {
+    joined(k, |_| {}, |_, _| Vec::new())
+}
+
+/// Scene T5 at scale `k` with more on it: `lay` lays more ground on its map, then `join` puts more machines in its world
+/// and on its ground.
+pub(crate) fn joined(
+    k: u32,
+    lay: impl FnOnce(&mut MacroMap),
+    join: impl FnOnce(&mut World, &mut Terrain) -> Vec<Box<dyn Machine>>,
+) -> Site {
     let mut world = World::new(Settings::default());
     let ground = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, PER_METER / 2), (SoilKind::Clay, 5 * PER_METER)]));
-    let ground = ground.with_moisture(DRY);
+    let mut ground = ground.with_moisture(DRY);
+    lay(&mut ground);
     let mut terrain = Terrain::new(ground);
     let mut machines: Vec<Box<dyn Machine>> = Vec::new();
     let mut commits = Vec::new();
@@ -226,6 +237,9 @@ pub fn scene(k: u32) -> Site {
             machines.push(Box::new(v));
         }
     }
+    let joined = join(&mut world, &mut terrain);
+    places.extend(joined.iter().filter_map(|m| m.place(&world)));
+    machines.extend(joined);
     // The ruts pressed and their berms settled, then everything far from the vehicles put away.
     let none = Weather::default();
     let dt = kn_units::Seconds::new(world.settings().step.value());

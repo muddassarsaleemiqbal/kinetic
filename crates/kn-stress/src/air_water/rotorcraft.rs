@@ -7,10 +7,12 @@
 use std::time::Instant;
 
 use kn_atmo::turbulence::{DrydenState, scales};
+use kn_atmo::wind::Orography;
+use kn_atmo::{Air, AtmoQuery, sample_atmo};
 use kn_couple_air_water::Medium;
 use kn_math::DVec3;
 use kn_physics::World;
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, Seconds};
 
 use super::crew::{Count, Crew, Scene, Step};
 use super::fleet::SEED;
@@ -76,6 +78,19 @@ impl Rotorcraft {
     }
 }
 
+/// The mean air of `air` at `at` over the sea.
+fn medium(air: &Air<'_>, at: DVec3, now: Seconds) -> Medium {
+    let query = AtmoQuery {
+        pos: at,
+        terrain_y: Meters::new(0.0),
+        orography: Orography::default(),
+        char_span: Meters::new(0.0),
+        exclude_emitter: None,
+    };
+    let here = sample_atmo(air, &query, now);
+    Medium { wind: here.wind_vel, density: here.density, viscosity: here.dynamic_viscosity, sound: here.speed_of_sound }
+}
+
 impl Crew for Rotorcraft {
     fn load(&mut self, world: &mut World, step: &Step<'_>) -> FleetSplit {
         if step.number == CUT {
@@ -87,20 +102,21 @@ impl Crew for Rotorcraft {
         }
         let started = Instant::now();
         let dt = world.settings().step;
-        let along = self.medium.wind.normalize_or_zero();
-        let across = DVec3::Y.cross(along);
-        let mean = MetersPerSecond::new(self.medium.wind.length());
         for (index, (h, dryden)) in self.craft.iter_mut().enumerate() {
             let Some((pose, (v, _))) = world.pose(h.fuselage()).zip(world.velocity(h.fuselage())) else {
                 continue;
             };
+            let medium = step.air.map_or(self.medium, |air| medium(air, pose.position, step.now));
+            let along = medium.wind.normalize_or_zero();
+            let across = DVec3::Y.cross(along);
+            let mean = MetersPerSecond::new(medium.wind.length());
             let height = Meters::new(pose.position.y.max(0.0));
             let scale = scales(height, mean, MetersPerSecond::new(ALOFT));
-            let speed = MetersPerSecond::new((self.medium.wind - v).length());
+            let speed = MetersPerSecond::new((medium.wind - v).length());
             let key = (SEED, u64::try_from(index).unwrap_or(u64::MAX), step.number);
             let g = dryden.step(key, &scale, speed, Meters::new(10.0), dt).linear;
             let [u, side, up] = g;
-            h.fly(world, &self.medium, along * u + across * side + DVec3::Y * up, 0.0);
+            h.fly(world, &medium, along * u + across * side + DVec3::Y * up, 0.0);
         }
         FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() }
     }

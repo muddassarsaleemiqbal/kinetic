@@ -73,6 +73,30 @@ impl Gauge {
     }
 }
 
+/// `fields` fields' pickups, `per_lane` spaced evenly round each of the lanes `lanes`, numbered from `first`, the first
+/// field's corner at `from`, m east and south; and each one's gauge. `None` where one cannot be built.
+pub(crate) fn pickups(
+    world: &mut World,
+    (fields, lanes, per_lane): (u32, &[u32], u32),
+    (first, from): (u32, [f64; 2]),
+) -> Option<Vec<(Pickup, Arc<Gauge>)>> {
+    let mut out = Vec::new();
+    let mut id = first;
+    for field in 0..fields {
+        for l in lanes.iter().filter(|l| **l < LANES) {
+            let z = from[1] + FIELD * f64::from(field) + FIELD / f64::from(LANES) * (f64::from(*l) + 0.5);
+            let lane = Lane { z, ends: ENDS.map(|x| from[0] + x), radius: RADIUS };
+            for v in 0..per_lane {
+                let s = lane.length() * f64::from(v) / f64::from(per_lane.max(1));
+                let gauge = Arc::new(Gauge::default());
+                out.push((Pickup::new(world, id, (lane, s), Arc::clone(&gauge))?, gauge));
+                id += 1;
+            }
+        }
+    }
+    Some(out)
+}
+
 /// C1 at scale `k`: `k` fields, each with its hundred pickups.
 pub struct Scene {
     /// The site: the world, the terrain and the pickups.
@@ -93,23 +117,14 @@ impl Scene {
     pub fn with(k: u32, lanes: &[u32], per_lane: u32) -> Option<Self> {
         let fields = k.max(1);
         let mut world = World::new(Settings::default());
+        let pickups = pickups(&mut world, (fields, lanes, per_lane), (1, [0.0, 0.0]))?;
         let (mut machines, mut gauges): (Vec<Box<dyn Machine>>, _) = (Vec::new(), Vec::new());
-        let mut id = 1u32;
-        for field in 0..fields {
-            for l in lanes.iter().filter(|l| **l < LANES) {
-                let z = FIELD * f64::from(field) + FIELD / f64::from(LANES) * (f64::from(*l) + 0.5);
-                let lane = Lane { z, ends: ENDS, radius: RADIUS };
-                for v in 0..per_lane {
-                    let s = lane.length() * f64::from(v) / f64::from(per_lane.max(1));
-                    let gauge = Arc::new(Gauge::default());
-                    machines.push(Box::new(Pickup::new(&mut world, id, (lane, s), Arc::clone(&gauge))?));
-                    gauges.push(gauge);
-                    id += 1;
-                }
-            }
+        for (pickup, gauge) in pickups {
+            machines.push(Box::new(pickup));
+            gauges.push(gauge);
         }
         let mut terrain = Terrain::new(ground(fields));
-        crossings(&mut terrain, fields);
+        crossings(&mut terrain, fields, [0.0, 0.0]);
         Some(Self { site: Site::new(world, terrain, Weather::default(), machines), gauges })
     }
 
