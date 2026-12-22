@@ -3,6 +3,7 @@
 //!
 //! - [`body`]: a body's built shape and wings in the air, their wrench applied each step, the symmetric positive part
 //!   of its velocity Jacobian handed to the physics as implicit damping and the rest left explicit.
+//! - [`boom`]: a lattice boom of welded members in the wind, by the crane codes' solidity and shielding.
 //! - [`split`]: that split, a 6 × 6 symmetric eigendecomposition by Jacobi rotations.
 //! - [`rotor`]: a rotor on a body, stepped at its carrier's motion and loading its spinning leaf, and a freewheel
 //!   from an engine's shaft (plan 1.22).
@@ -18,6 +19,7 @@
 
 pub mod bilge;
 pub mod body;
+pub mod boom;
 pub mod cooling;
 pub mod hold;
 pub mod hull;
@@ -30,6 +32,7 @@ pub mod wash;
 
 pub use bilge::BilgePump;
 pub use body::{AeroBody, Jet, Medium, Mounted};
+pub use boom::{Cut, LatticeBoom, Member};
 pub use cooling::CoolingPath;
 pub use hold::Hold;
 pub use hull::{HullBody, Swell};

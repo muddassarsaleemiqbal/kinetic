@@ -147,7 +147,7 @@ pub(crate) fn skin(size: DVec3, counts: [u32; 3]) -> AeroShape {
             }
         }
     }
-    AeroShape { panels, cylinders: Vec::new(), prisms: Vec::new() }
+    AeroShape { panels, ..AeroShape::default() }
 }
 
 /// The hydrolock case's cylinder: 80 mm bore and stroke, a 140 mm rod, 10:1; and its rod's Euler load.

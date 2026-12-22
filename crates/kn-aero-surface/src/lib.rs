@@ -25,6 +25,6 @@ pub mod wing;
 pub use flap::Flap;
 pub use ice::{Ice, Icing, LeadingEdge};
 pub use occlusion::Occlusion;
-pub use panel::{Cylinder, Flow, Panel, Prism, Shape, Wrench};
+pub use panel::{Cylinder, Flow, Lattice, Panel, Prism, Shape, Wrench};
 pub use section::{Coefficients, Section};
 pub use wing::{Strip, Wing, WingLoads};

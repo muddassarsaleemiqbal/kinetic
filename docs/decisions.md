@@ -23467,3 +23467,27 @@ wash of the others, until no circulation moves by 1e-10 of the largest (`kn-aero
 
 Cost: a body with several wings takes a few rounds of small solves where it took one, more for a wing in halves. Left to the
 speed phase with the Jacobian's thirteen evaluations.
+
+## 642. Wind on a lattice boom by the crane codes' sections (air-water-aero.md §1.1; audit W8)
+
+A lattice boom was so many cylinders, each in the open wind. A section of it is now loaded as one, as cranes are designed
+(ISO 4302:1981 §5.2; FEM 1.001; EN 13001-2:2014 in the same form): `q A 1.7 (1 + η)` for angle bars, 1.2 in place of 1.7 for
+tubes, 1.4 in all for tubes past the drag crisis, with `η` the shielding table read by solidity and spacing
+(`kn-aero-surface` `panel/lattice.rs`). The table is FEM's; the scan of ISO 4302 that is free to read is damaged in places and
+agrees with it wherever it can be read.
+
+- **The crisis is not a step.** The code changes coefficients at `D V` = 6 m²/s. A boom in a steady wind near that speed would
+  have its load jump by a third with each breath of air, so it follows the lone cylinder's curve over a doubling of speed.
+- **Between the faces** the load goes from one pair to the other by `cos²` and `sin²` of the wind's angle and up by the code's
+  1.2 into the corner, in EN 1993-3-1's form `1 + 0.2 sin² 2β`; the code gives the two ends alone.
+- **On a boom of welded members** (`LatticeBoom`), each a body, the sections are cut from the members as they stand. A
+  section reads the wind once, at its steel's centre, less its own speed, and shares its load over its members by the steel
+  each shows, the leeward face `η` of the windward: the welds feel what the code says they do, which one force on the
+  boom's middle would not give them. A member that spans several sections is cut with them, so a boom that is one rigid
+  body works the same way.
+- **Against the tubes one by one** a thin boom, solidity 0.16, is loaded 16 % less, by the shielding and by the lacing of the
+  faces along the wind, which the code leaves out. Its cost is a section's and not a tube's: 5 to 12 wind reads a boom.
+
+**Left out:** wind along the boom, as in the code; ice on the tubes; and re-cutting a boom that has lost a member, which is
+the caller's to do when it sees the weld break. No scene's crane stands in a wind yet: the machine scene's jib is one of the
+timed gates, and takes this with the weather when the site scene has a crane.

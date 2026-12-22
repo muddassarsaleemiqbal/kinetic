@@ -40,7 +40,7 @@ fn aero_02_the_cube() {
 #[test]
 fn aero_02_the_cylinders_drag_crisis() {
     let rod = Cylinder { centre: DVec3::ZERO, axis: DVec3::Y, length: Meters::new(4.0), diameter: Meters::new(0.2) };
-    let shape = Shape { panels: Vec::new(), cylinders: vec![rod], prisms: Vec::new() };
+    let shape = Shape { cylinders: vec![rod], ..Shape::default() };
     for (re, expected) in [(1.0e5, 1.17), (5.0e5, 0.35)] {
         let speed = re * 1.789e-5 / (1.225 * 0.2);
         let w = shape.loads(&air(DVec3::new(speed, 0.0, 0.0)), None);
@@ -76,7 +76,7 @@ fn aero_02_the_box_truck_head_on_and_in_a_crosswind() {
 fn bar() -> Shape {
     let prism =
         Prism { centre: DVec3::ZERO, axis: DVec3::Z, face: DVec3::X, length: Meters::new(2.0), side: Meters::new(0.1) };
-    Shape { panels: Vec::new(), cylinders: Vec::new(), prisms: vec![prism] }
+    Shape { prisms: vec![prism], ..Shape::default() }
 }
 
 /// The square bar (AERO-14's section): face-on its drag on the side is 2.0 with no cross force, and the same turned

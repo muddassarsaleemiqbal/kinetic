@@ -21,6 +21,7 @@
 //! one from downstream; 1 when there is no table. The frontal width counts only what the air reaches.
 
 mod bluff;
+pub mod lattice;
 mod prism;
 
 use kn_math::{DVec3, det};
@@ -29,6 +30,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, PascalSeconds, SquareMeters};
 use crate::Occlusion;
 
 pub use bluff::Cylinder;
+pub use lattice::Lattice;
 pub use prism::Prism;
 
 /// The face-averaged windward pressure of a sharp-edged face.
@@ -111,6 +113,9 @@ pub struct Shape {
     pub cylinders: Vec<Cylinder>,
     /// The long square bars: booms, posts and masts that can gallop.
     pub prisms: Vec<Prism>,
+    /// The lattice booms and masts, a length at a time.
+    #[serde(default)]
+    pub lattices: Vec<Lattice>,
 }
 
 impl Shape {
@@ -118,7 +123,7 @@ impl Shape {
     #[must_use]
     pub fn cuboid(size: DVec3, edge: Meters) -> Self {
         let half = size / 2.0;
-        Self { panels: box_panels(DVec3::ZERO, half, edge), cylinders: Vec::new(), prisms: Vec::new() }
+        Self { panels: box_panels(DVec3::ZERO, half, edge), ..Self::default() }
     }
 
     /// The air's force and moment on the shape, each panel's area scaled by its exposure in `occlusion` (all exposed
@@ -171,6 +176,7 @@ impl Shape {
     /// The middles its air is read at: every panel's, rod's and bar's.
     pub fn middles(&self) -> impl Iterator<Item = DVec3> + '_ {
         let bars = self.cylinders.iter().map(|c| c.centre).chain(self.prisms.iter().map(|p| p.centre));
+        let bars = bars.chain(self.lattices.iter().map(|l| l.centre));
         self.panels.iter().map(|p| p.centroid).chain(bars)
     }
 
@@ -195,11 +201,12 @@ impl Shape {
         (hi - lo, det::sqrt(frontal))
     }
 
-    /// The rods' and square bars' share.
+    /// The rods', square bars' and lattices' share.
     fn rod_loads(&self, flow: &Flow, field: &dyn Fn(DVec3) -> DVec3) -> Wrench {
         let at = |centre: DVec3| Flow { air: flow.air + field(centre), ..*flow };
         let rods = self.cylinders.iter().map(|c| c.loads(&at(c.centre)));
         rods.chain(self.prisms.iter().map(|p| p.loads(&at(p.centre))))
+            .chain(self.lattices.iter().map(|l| l.loads(&at(l.centre))))
             .fold(Wrench::default(), |sum, w| Wrench { force: sum.force + w.force, moment: sum.moment + w.moment })
     }
 }

@@ -108,7 +108,8 @@ impl AeroBody {
         let panels = shape.panels.iter().map(|p| p.centroid.length());
         let rods = shape.cylinders.iter().map(|c| c.centre.length() + c.length.value() / 2.0);
         let bars = shape.prisms.iter().map(|p| p.centre.length() + p.length.value() / 2.0);
-        let reach = panels.chain(rods).chain(bars).fold(0.0, f64::max);
+        let booms = shape.lattices.iter().map(|l| l.centre.length() + l.length.value() / 2.0);
+        let reach = panels.chain(rods).chain(bars).chain(booms).fold(0.0, f64::max);
         self.length = kn_math::det::max(reach * 2.0, 0.1);
         self.shape = shape;
     }

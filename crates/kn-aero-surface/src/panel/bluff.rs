@@ -35,10 +35,14 @@ impl Cylinder {
     /// The drag coefficient across the axis at Reynolds number `re` (on the diameter).
     #[must_use]
     pub fn cross_drag(re: f64) -> f64 {
+        DRAG.0 + (DRAG.1 - DRAG.0) * Self::crisis(re)
+    }
+
+    /// How far through the drag crisis a cylinder at Reynolds number `re` is, 0 before it and 1 past it.
+    pub(super) fn crisis(re: f64) -> f64 {
         let (lo, hi) = (det::ln(CRISIS.0), det::ln(CRISIS.1));
         let t = det::clamp((det::ln(re.max(1.0)) - lo) / (hi - lo), 0.0, 1.0);
-        let s = t * t * (3.0 - 2.0 * t);
-        DRAG.0 + (DRAG.1 - DRAG.0) * s
+        t * t * (3.0 - 2.0 * t)
     }
 
     /// The air's force and moment on the cylinder.

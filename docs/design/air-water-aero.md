@@ -31,6 +31,9 @@ and body-designer lofted shells (`PLAN.md` §16):
   wind stations, not one bluff primitive per member. Each section still applies its load as a distributed load on its
   members for the structure's stresses. Estimated cost: per-member wind queries on a 60 m boom of 440 members are
   110–260 µs a step (0.09–0.21 ms of wall time **per crane**); the section form is 4–10 µs, about 20× cheaper.
+  **As built** (`decisions.md` §642): `kn_aero_surface::Lattice` is a section by ISO 4302's coefficients and shielding
+  table, and `kn_couple_air_water::LatticeBoom` cuts a boom of welded members into such sections and shares each one's
+  load over its members, windward and leeward.
 - **Wings, tails, spoilers & hydrofoils:** Excluded from bluff-panel drag and compiled into dedicated `LiftingSurface`
   strip assemblies (§2) so they are never double-counted.
 

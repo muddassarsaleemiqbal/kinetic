@@ -44,7 +44,7 @@ pub fn superstructure(centre: DVec3, size: DVec3) -> Shape {
             }
         }
     }
-    Shape { panels, cylinders: Vec::new(), prisms: Vec::new() }
+    Shape { panels, ..Shape::default() }
 }
 
 /// Puts `wind` (world frame, m/s) on `shape`, carried by `body` with its centre of mass at its origin: the air
