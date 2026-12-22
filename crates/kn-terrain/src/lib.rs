@@ -16,4 +16,4 @@ pub use kn_terrain_world as world;
 pub use step::{
     BRING, Commit, Edit, RELAX_EVERY, RELAX_PASSES, STOW, StepReport, Streamed, TRODDEN, Terrain, WEATHER_EVERY,
 };
-pub use weather::{Front, Weather};
+pub use weather::{Front, Shade, Shades, Weather};

@@ -220,3 +220,28 @@ fn it_ticks_at_the_runoffs_rate() {
     assert_eq!(EVERY * u64::from(TICK_RATE), 240);
     assert!((CELL.value() - 0.125).abs() < f64::EPSILON);
 }
+
+/// A ditch lets 60 L out on the heap's side towards the pit in half a minute, on a drowned site, which takes nothing in, and they have another half to run: the pit holds
+/// as much of them, to a tenth, as when they are waited through at once.
+#[test]
+fn a_wait_leaves_the_water_where_it_would_have_run() {
+    let calm = Weather { water_table: Some(Meters::new(10.0)), ..Weather::default() };
+    let ditch = CellPos::new(HEAP.x + 6, HEAP.z);
+    let in_pit = |s: &Site| -> f64 {
+        let cells = (0..PIT_SIZE.1).flat_map(|z| (0..PIT_SIZE.0).map(move |x| CellPos::new(PIT.0 + x, PIT.1 + z)));
+        cells.map(|c| f64::from(s.water(c)) / f64::from(LITRE)).sum()
+    };
+    let (mut ran, mut waited) = (Site::dug(), Site::dug());
+    assert!(waited.terrain.set_water(ditch, 60 * LITRE));
+    waited.drainage.wait(&mut waited.terrain, &calm, Seconds::new(60.0));
+    for step in 0..60 * 240 {
+        let _ = ran.terrain.step(Vec::new(), &calm, DT);
+        if step < 30 * 240 {
+            let stands = ran.water(ditch);
+            assert!(ran.terrain.set_water(ditch, stands + 2 * LITRE / 240));
+        }
+        let _ = ran.drainage.step(&mut ran.terrain, &calm);
+    }
+    let (a, b) = (in_pit(&ran), in_pit(&waited));
+    assert!(b > 50.0 && (a / b - 1.0).abs() < 0.1, "{a} {b}");
+}

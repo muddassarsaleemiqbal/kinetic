@@ -123,3 +123,62 @@ fn a_rut_fades_under_the_weathers_own_rain() {
     println!("{beaten:.1} mm of beating rain: {old:.3} of the rut left; the new one {new:.3}");
     assert!(beaten > 10.0 && old < 0.95 && (new - 1.0).abs() < 1e-6, "{beaten} mm, {old}, {new}");
 }
+
+/// A hard winter's days by the hour on a site of ours.
+fn winter() -> (WeatherWorld, Feed, Terrain) {
+    use kn_weather::Globe;
+    use kn_weather_synoptic::{Calendar, Ground, Settings};
+    let ground = Ground { height: Meters::new(300.0), coast: Meters::new(60_000.0) };
+    let settings = Settings { calendar: Calendar { season_days: 20.0 }, ..Settings::default() };
+    let weather = WeatherWorld::new(settings, Globe::default(), 16, Meters::new(8_000.0), vec![ground; 256]);
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    for x in 0..8 {
+        terrain.make(PatchKey::of(CellPos::new(x * PATCH_CELLS, 0)));
+    }
+    (weather, Feed::new(Meters::new(-60_000.0), Meters::new(60_000.0), Road::default()), terrain)
+}
+
+/// A thaw, then a frosty night under a clearing sky, ten minutes at a time. The wet road freezes and takes hoarfrost; the road
+/// under a canopy, where no rain fell and no sky draws its heat, stays bare; and a patch the gritter has been over, 20 g/m² at
+/// dusk, has a brine of 5 % that freezes at −3 °C, and stronger as ice leaves it: it is still wet at dawn, at −5 °C.
+#[test]
+fn a_winters_night_ices_the_road_but_not_under_a_canopy_or_where_salt_lies() {
+    use kn_terrain_world::Roof;
+    let (mut weather, mut feed, mut terrain) = winter();
+    terrain.set_roofs(vec![Roof::new([10.0, 2.0], [4.0, 4.0], 0.0, Meters::new(4.0))]);
+    let gritted = (Meters::new(26.0), Meters::new(2.0));
+    for tens in 0..=144_u32 {
+        let now = Seconds::new(3_600.0 * 150.0 + 600.0 * f64::from(tens));
+        weather.skip(now, 1);
+        if tens == 72 {
+            feed.salt(&weather, gritted, KilogramsPerSquareMeter::new(0.02));
+        }
+        feed.lay(&weather, now, &mut terrain);
+    }
+    let film =
+        |x: f64| terrain.world().patch(PatchKey::of(CellPos::under(Meters::new(x), Meters::new(2.0)))).unwrap().road();
+    let [open, roofed, salted] = [2.0, 10.0, 26.0].map(film);
+    assert!(open.ice_nm > 300_000 && open.temperature_ck < 27_000, "{open:?}");
+    assert_eq!((roofed.ice_nm, roofed.water_nm), (0, 0));
+    let brine = feed.salted(gritted.0, gritted.1).unwrap().film();
+    assert!(brine.water.value() > 0.25 && salted.ice_nm < open.ice_nm / 2, "{brine:?} {salted:?}");
+}
+
+/// Snow falls past a canopy and not under it, but for its windward edge; where it has blown in it melts with the rest.
+#[test]
+fn a_roof_keeps_the_snow_off() {
+    use kn_terrain_world::Roof;
+    let mut world = World::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 25_000)])));
+    let key = PatchKey::of(CellPos::new(0, 0));
+    world.set_bank(CellPos::new(3, 4), 0);
+    // Over x of 1 m to 3 m, 1.2 m up; the wind of 0.6 m/s toward x blows the flakes in by 0.6 m.
+    let roofs = [Roof::new([2.0, 2.0], [1.0, 9.0], 0.0, Meters::new(1.2))];
+    let mut feed = Feed::new(Meters::new(-500.0), Meters::new(500.0), Road::default());
+    let mut lay = |cover: &Cover| {
+        let patch = world.patch_mut(key).unwrap();
+        feed.lay_under(key, patch, (cover, Kelvin::new(268.15).unwrap()), |p, c| kept(&roofs, p, c, [0.5, 0.0]));
+        [4, 10, 13, 23, 26, 30].map(|x| patch.snow_mm(CellPos::new(x, 9)).unwrap())
+    };
+    assert_eq!(lay(&snow(50.0, 150.0)), [50, 50, 0, 0, 0, 50]);
+    assert_eq!(lay(&snow(0.0, 150.0)), [0; 6]);
+}

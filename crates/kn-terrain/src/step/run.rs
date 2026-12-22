@@ -2,7 +2,7 @@
 
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{
-    Bearing, CELL, CellPos, FinePatch, MacroMap, PatchKey, SaveError, Shore, World, advance_parcels, bear_pass,
+    Bearing, CELL, CellPos, FinePatch, MacroMap, PatchKey, Roof, SaveError, Shore, World, advance_parcels, bear_pass,
     cave_pass, relax_pass,
 };
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
@@ -17,6 +17,9 @@ pub const RELAX_PASSES: usize = 2;
 
 /// Physics steps between two weather ticks: 240 Hz to 1 Hz (`terrain.md` §3.6).
 pub const WEATHER_EVERY: u64 = 240;
+
+/// The longest tick of weather in a wait, s.
+const MINUTE: f64 = 60.0;
 
 /// The density a wheel, a shoe or a foot treads a snow cover to (`terrain.md` §3.6: 550 to 700 kg/m³ under traffic).
 pub const TRODDEN: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(550.0);
@@ -271,6 +274,11 @@ impl Terrain {
         self.world.set_shores(shores);
     }
 
+    /// Sets what stands over the ground and keeps the weather off it from now on ([`World::set_roofs`]).
+    pub fn set_roofs(&mut self, roofs: Vec<Roof>) {
+        self.world.set_roofs(roofs);
+    }
+
     /// Sets the height of the water table under each patch from now on ([`World::set_tables`]).
     pub fn set_tables(&mut self, tables: Vec<(PatchKey, Meters)>) {
         self.world.set_tables(tables);
@@ -324,6 +332,21 @@ impl Terrain {
         }
         self.step = self.step.wrapping_add(1);
         report
+    }
+
+    /// Lets `dt` pass under `weather` and nothing else happen: its ground soaks, drains, dries, freezes and thaws, a minute at a
+    /// time. What stands on it stays where it is (`kn_couple_terrain::Drainage::wait` lets it run off).
+    pub fn wait(&mut self, weather: &Weather, dt: Seconds) {
+        let mut left = dt.value();
+        while left > 0.0 {
+            let tick = Seconds::new(left.min(MINUTE));
+            left -= MINUTE;
+            weather_tick(&mut self.world, weather, tick);
+            self.remember(*weather, tick);
+        }
+        for key in self.world.patch_keys() {
+            self.world.bake(key);
+        }
     }
 
     /// The soil cut so far for each body and not yet taken, by body: what a step's [`Edit::Cut`]s took from the bank,

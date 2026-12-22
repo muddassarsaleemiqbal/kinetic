@@ -5,6 +5,7 @@ use super::flow::G;
 use super::*;
 
 mod erosion;
+mod pond;
 mod water;
 
 const CELL: f64 = 0.125;

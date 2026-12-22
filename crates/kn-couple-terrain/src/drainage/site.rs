@@ -3,7 +3,7 @@
 use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::{SoilKind, TICK};
 use kn_terrain_world::{CELL, CellPos, PATCH_CELLS, PatchKey};
-use kn_units::Meters;
+use kn_units::{Meters, Seconds};
 use kn_water_surface::runoff::{Erodible, FILM, Ground, KINDS, Left, Moved, OPEN, Runoff, RunoffSaved};
 
 use super::soils::every;
@@ -17,6 +17,8 @@ pub(super) const EVERY: u64 = 8;
 /// Bare ground's roughness, s/m^(1/3): the top of Chow's 0.020 to 0.040 for ground worked and without a crop (*Open-Channel
 /// Hydraulics*, 1959, Table 5-6 D-2b), which gives a rill the shear Elliot et al. measured in WEPP's (RO-5).
 const ROUGH: f64 = 0.04;
+/// How long the rain of a wait falls between two looks at where it has run to, s.
+const MINUTE: f64 = 60.0;
 
 /// Rain running over the site round the player: it reads and writes the terrain's own standing water and soil.
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +109,24 @@ impl Drainage {
         self.write(terrain);
         self.settle(terrain, &moved);
         true
+    }
+
+    /// Lets `dt` pass over `terrain` under `weather`, in place of its own steps and these: each minute's rain soaks in where
+    /// it falls, and what stands runs off to where it comes to rest ([`Runoff::rest`]). It washes no soil away.
+    pub fn wait(&mut self, terrain: &mut Terrain, weather: &Weather, dt: Seconds) {
+        let [nx, nz] = self.run.size();
+        let mut left = dt.value();
+        while left > 0.0 {
+            terrain.wait(weather, Seconds::new(left.min(MINUTE)));
+            left -= MINUTE;
+            if self.read(terrain).iter().any(|&w| w) {
+                let ground = terrain.world();
+                let heights: Vec<f64> =
+                    (0..nx * nz).map(|i| self.cell(i).map_or(0.0, |cell| ground.surface(cell))).collect();
+                self.run.rest(&heights);
+                self.write(terrain);
+            }
+        }
     }
 
     /// Its state.

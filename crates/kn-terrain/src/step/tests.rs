@@ -1,8 +1,8 @@
 use kn_terrain_soil::{SoilKind, ticks_in};
-use kn_terrain_world::{CellPos, MacroMap, PatchKey, Strata};
+use kn_terrain_world::{CellPos, MacroMap, PatchKey, Roof, Strata};
 use kn_units::{Kilograms, KilogramsPerSquareMeter, Meters, MetersPerSecond, Seconds};
 
-use crate::{Commit, Edit, Front, Terrain, Weather};
+use crate::{Commit, Edit, Front, Shades, Terrain, Weather};
 
 /// Units in a metre: 1 m / 40 µm.
 const PER_METER: i64 = 25_000;
@@ -268,4 +268,59 @@ fn a_bank_of_snow_melts_into_water_where_it_lies() {
     assert_eq!(before - snow(&terrain), 125_000);
     let water = |c| terrain.world().patch(key).unwrap().puddle_nm(c).unwrap();
     assert_eq!((water(cell), water(CellPos::new(4, 5))), (5_000_000, 0));
+}
+
+/// Under a roof 1 m wide and 1 m up, drowned clay, which takes nothing in, in 36 mm/h of rain that drives in 0.5 m for each metre it falls: the cell under its lee half stays dry
+/// and the one under its windward half does not; and with the rain over, what stands there dries at the roof's own rate and not the sun's.
+#[test]
+fn a_roof_keeps_the_rain_and_the_sun_off() {
+    let mut terrain = Terrain::new(ground(SoilKind::Clay));
+    terrain.make(PatchKey::of(CellPos::new(5, 5)));
+    terrain.set_roofs(vec![Roof::new([1.5, 1.0], [0.5, 0.5], 0.0, Meters::new(1.0))]);
+    let [open, windward, lee] = [2, 9, 14].map(|x| CellPos::new(x, 8));
+    let stands =
+        |t: &Terrain| [open, windward, lee].map(|c| t.world().patch(PatchKey::of(c)).unwrap().puddle_nm(c).unwrap());
+    let shades = Shades { rain: [0.5, 0.0], ..Shades::default() };
+    let drowned = Weather { water_table: Some(Meters::new(1.0)), shades, ..Weather::default() };
+    let rain = Weather { rain: MetersPerSecond::new(1e-5), ..drowned };
+    for _ in 0..240 {
+        let _ = terrain.step(Vec::new(), &rain, DT);
+    }
+    let [a, b, c] = stands(&terrain);
+    assert!(a > 0 && a == b && c == 0, "{a} {b} {c}");
+    let drying = Weather { evaporation: MetersPerSecond::new(1e-6), ..drowned };
+    for _ in 0..240 {
+        let _ = terrain.step(Vec::new(), &drying, DT);
+    }
+    let [a, b, c] = stands(&terrain);
+    assert!(a < b && c == 0, "{a} {b} {c}");
+}
+
+/// An hour's wait in 9 mm/h of rain and an hour's drying after it, a minute at a time, against the same hours second by second: what soaked in, to one part in a hundred
+/// of what the ground holds, and what stands, to 0.1 mm.
+#[test]
+fn a_wait_does_what_the_seconds_would_have() {
+    let cell = CellPos::new(5, 5);
+    for kind in [SoilKind::Sand, SoilKind::Loam, SoilKind::Clay] {
+        let make = || {
+            let mut t = Terrain::new(ground(kind));
+            t.make(PatchKey::of(cell));
+            t
+        };
+        let (mut waited, mut lived) = (make(), make());
+        let rain = Weather { rain: MetersPerSecond::new(2.5e-6), ..Weather::default() };
+        let sun = Weather { evaporation: MetersPerSecond::new(1.5e-7), ..Weather::default() };
+        for weather in [rain, sun] {
+            waited.wait(&weather, Seconds::new(3_600.0));
+            for _ in 0..3_600 {
+                lived.wait(&weather, Seconds::new(1.0));
+            }
+        }
+        let holds = |t: &Terrain| {
+            let p = t.world().patch(PatchKey::of(cell)).unwrap();
+            (f64::from(p.moisture_frost(cell).unwrap().0) / 255.0, f64::from(p.puddle_nm(cell).unwrap()) * 1e-9)
+        };
+        let ((a, stands), (b, stood)) = (holds(&waited), holds(&lived));
+        assert!((a - b).abs() < 0.01 && (stands - stood).abs() < 1e-4, "{kind:?}: {a} {b}, {stands} {stood}");
+    }
 }

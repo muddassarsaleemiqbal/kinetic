@@ -4,12 +4,18 @@
 //!
 //! A deck's water or ice counts whole at half its texture's depth, where its peaks no longer stand through it: the depth
 //! `kn-tyre` reads ice on a road by. What a load covers is taken to be as wet as the rest: water creeps under it.
+//!
+//! A bridge's deck is a road over open air ([`Spans`]): the bridge surface of the weather cell it stands in
+//! ([`crate::roads`]), which freezes before the road that leads to it.
 
 use kn_physics::{BodyId, Film, World};
-use kn_units::Seconds;
+use kn_units::{KilogramsPerSquareMeter, Meters, Seconds};
+use kn_weather::WeatherWorld;
 use kn_weather::ground::{Cover, Sky};
-use kn_weather_surface::Road;
+use kn_weather_surface::{Film as WeatherFilm, Road};
 use kn_weather_synoptic::Sample;
+
+use crate::Feed;
 
 /// How far a share of a film changes before the world is told, so that a load standing in the rain is not woken by every
 /// drop.
@@ -36,6 +42,27 @@ pub struct Decks {
     pub list: Vec<Deck>,
 }
 
+/// The bridge decks that wheels run on, by body.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Spans {
+    /// Each deck's body.
+    pub list: Vec<BodyId>,
+}
+
+/// The shares under water and under ice of a surface whose texture is `texture`, `film` and `frost` lying on it.
+fn shares(texture: Meters, film: &WeatherFilm, frost: KilogramsPerSquareMeter) -> [f64; 2] {
+    let half = 0.5 * kn_math::det::max(texture.value(), 1e-5);
+    [film.water.value() / WATER, (film.ice + frost).value() / ICE].map(|depth| smooth(depth / half))
+}
+
+/// Tells `world` that `body` is `wet` and `iced`, if either has changed enough to matter.
+fn tell(world: &mut World, body: BodyId, was: Film, [wet, iced]: [f64; 2]) {
+    let far = |a: f64, b: f64| (a - b).abs() > TOLD || (a != b && (b == 0.0 || b == 1.0));
+    if far(was.wet, wet) || far(was.iced, iced) {
+        world.set_film(body, Film { wet, iced, ..was });
+    }
+}
+
 /// A smooth step from 0 at `x ≤ 0` to 1 at `x ≥ 1`.
 fn smooth(x: f64) -> f64 {
     let x = kn_math::det::clamp(x, 0.0, 1.0);
@@ -52,9 +79,23 @@ impl Deck {
     /// The shares of its surface under water and under ice.
     #[must_use]
     pub fn shares(&self) -> [f64; 2] {
-        let half = 0.5 * kn_math::det::max(self.surface.texture.value(), 1e-5);
-        let film = &self.cover.film;
-        [film.water.value() / WATER, film.ice.value() / ICE].map(|depth| smooth(depth / half))
+        shares(self.surface.texture, &self.cover.film, KilogramsPerSquareMeter::new(0.0))
+    }
+}
+
+impl Spans {
+    /// Lays the bridge surface of `feed`'s roads under `weather`, as they were last stepped, on every deck in `world`, whose
+    /// terrain the feed lays its weather on. A deck whose body is gone is dropped.
+    pub fn lay(&mut self, weather: &WeatherWorld, feed: &mut Feed, world: &mut World) {
+        self.list.retain(|&body| {
+            let (Some(was), Some(pose)) = (world.film(body), world.pose(body)) else { return false };
+            let (east, north) = feed.place(Meters::new(pose.position.x), Meters::new(pose.position.z));
+            let texture = feed.roads().road().texture;
+            if let Some(stretch) = feed.roads().at(weather, east, north) {
+                tell(world, body, was, shares(texture, stretch.bridge.film(), stretch.bridge.frost()));
+            }
+            true
+        });
     }
 }
 
@@ -65,11 +106,7 @@ impl Decks {
         self.list.retain_mut(|d| {
             let Some(was) = world.film(d.body) else { return false };
             d.cover.step(weather, sky, &d.surface, dt);
-            let [wet, iced] = d.shares();
-            let far = |a: f64, b: f64| (a - b).abs() > TOLD || (a != b && (b == 0.0 || b == 1.0));
-            if far(was.wet, wet) || far(was.iced, iced) {
-                world.set_film(d.body, Film { wet, iced, ..was });
-            }
+            tell(world, d.body, was, d.shares());
             true
         });
     }
@@ -79,7 +116,7 @@ impl Decks {
 mod tests {
     use kn_math::{DQuat, DVec3};
     use kn_physics::{BodyDesc, Material, Pose, Settings, Shape};
-    use kn_units::{Meters, WattsPerSquareMeter};
+    use kn_units::WattsPerSquareMeter;
     use kn_weather_synoptic::PrecipKind;
 
     use super::*;

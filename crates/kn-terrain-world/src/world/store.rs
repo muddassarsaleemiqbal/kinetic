@@ -43,6 +43,8 @@ pub struct World {
     pub(crate) shores: Vec<crate::cave::Shore>,
     /// The height of the water table under each patch that has one, in key order, as what keeps the ground water sets it.
     pub(crate) tables: Vec<(PatchKey, Meters)>,
+    /// What stands over the ground and keeps the weather off it, as what built it sets it.
+    pub(crate) roofs: Vec<super::Roof>,
 }
 
 impl World {
@@ -63,6 +65,7 @@ impl World {
             strays: Vec::new(),
             shores: Vec::new(),
             tables: Vec::new(),
+            roofs: Vec::new(),
         }
     }
 

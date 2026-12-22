@@ -9,18 +9,21 @@
 //! brings the asphalt and its base to the day's cycle; the film is then the one the map's own ground kept
 //! ([`kn_weather::ground`]), and never less than the dew or frost the two days left. A cell nothing stands in is forgotten.
 //!
+//! A road under a roof ([`kn_terrain_world::Roof`]) is a third column in the same air, under a roof as warm as that air: dry, cool
+//! by day, and free of frost on a clear night.
+//!
 //! The road is a bared one: snow lying on it is the terrain's, cell by cell, as a plough may have cleared it; the snow's
 //! melt runs over the road, where it freezes again at night.
 
 use std::collections::BTreeMap;
 
 use kn_terrain_world::RoadFilm;
-use kn_units::{Kelvin, KilogramsPerSquareMeter, KilogramsPerSquareMeterSecond, Meters, Seconds};
+use kn_units::{Kelvin, KilogramsPerSquareMeter, KilogramsPerSquareMeterSecond, Meters, Seconds, WattsPerSquareMeter};
 use kn_weather::WeatherWorld;
 use kn_weather_radiation::ground::{Column, Surroundings};
 use kn_weather_surface::{Film, Road};
 
-use crate::terrain::road_film;
+use crate::terrain::{road_film, roofed};
 
 /// The longest step a column is given, s: the weather's own stretch of a skip. Weather that jumps further has skipped,
 /// and the roads start again from the ground it kept.
@@ -60,6 +63,11 @@ impl Surface {
         &self.film
     }
 
+    /// Strews `salt` on it.
+    pub fn strew(&mut self, salt: KilogramsPerSquareMeter) {
+        self.film.salt += KilogramsPerSquareMeter::new(salt.value().max(0.0));
+    }
+
     /// The hoarfrost on it.
     #[must_use]
     pub fn frost(&self) -> KilogramsPerSquareMeter {
@@ -93,19 +101,28 @@ impl Surface {
         (east, north): (Meters, Meters),
         film: &Film,
         road: &Road,
+        stands: impl Fn(Surroundings) -> Surroundings,
     ) {
         let none = KilogramsPerSquareMeterSecond::new(0.0);
         let mut before = SOAKED;
         while before > 0.0 {
             before -= STRETCH;
             if let Some(around) = weather.around(Seconds::new(now.value() - before), east, north) {
-                self.step(road, Seconds::new(STRETCH), &Surroundings { rain: none, ..around }, none);
+                let around = stands(Surroundings { rain: none, ..around });
+                self.step(road, Seconds::new(STRETCH), &around, none);
             }
         }
         if film.water.value() + film.ice.value() > self.film.water.value() + self.film.ice.value() {
             self.film = *film;
         }
     }
+}
+
+/// What a surface under a roof stands in, `around` being the open's: its air and wind, and a roof as warm as that air for
+/// sun, sky and rain.
+fn under(around: Surroundings) -> Surroundings {
+    let none = KilogramsPerSquareMeterSecond::new(0.0);
+    Surroundings { sunlight: WattsPerSquareMeter::new(0.0), longwave: roofed(around.air), rain: none, ..around }
 }
 
 /// The roads of one weather cell.
@@ -115,6 +132,8 @@ pub struct Stretch {
     pub road: Surface,
     /// A bridge deck.
     pub bridge: Surface,
+    /// The road under a roof, that neither sun nor rain nor the night sky gets at.
+    pub roofed: Surface,
 }
 
 impl Stretch {
@@ -128,10 +147,12 @@ impl Stretch {
         let mut stretch = Self {
             road: Surface::new(Column::road(deep), Film::default()),
             bridge: Surface::new(Column::bridge(air), Film::default()),
+            roofed: Surface::new(Column::road(deep), Film::default()),
         };
         for surface in [&mut stretch.road, &mut stretch.bridge] {
-            surface.soak(weather, now, (east, north), &film, road);
+            surface.soak(weather, now, (east, north), &film, road, |around| around);
         }
+        stretch.roofed.soak(weather, now, (east, north), &Film::default(), road, under);
         stretch
     }
 
@@ -149,6 +170,7 @@ impl Stretch {
         for surface in [&mut self.road, &mut self.bridge] {
             surface.step(road, dt, &around, melting);
         }
+        self.roofed.step(road, dt, &under(around), KilogramsPerSquareMeterSecond::new(0.0));
     }
 }
 
@@ -195,10 +217,21 @@ impl Roads {
         Some(stretch)
     }
 
-    /// The film on the ground's road at (`east`, `north`), as the terrain keeps it.
-    pub fn film(&mut self, weather: &WeatherWorld, east: Meters, north: Meters) -> Option<RoadFilm> {
+    /// The film on the ground's road at (`east`, `north`), as the terrain keeps it: `under_roof` for one a roof stands over.
+    pub fn film(
+        &mut self,
+        weather: &WeatherWorld,
+        (east, north): (Meters, Meters),
+        under_roof: bool,
+    ) -> Option<RoadFilm> {
         let road = self.road;
-        self.at(weather, east, north).map(|stretch| road_film(&stretch.road, &road))
+        self.at(weather, east, north).map(|s| road_film(if under_roof { &s.roofed } else { &s.road }, &road))
+    }
+
+    /// How its roads drain.
+    #[must_use]
+    pub const fn road(&self) -> &Road {
+        &self.road
     }
 }
 

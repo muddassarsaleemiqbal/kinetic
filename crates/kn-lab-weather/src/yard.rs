@@ -1,5 +1,5 @@
 //! Bench 2's yard, drawn south of the map's centre far larger than life so it shows from the camera's height: four
-//! pickups, two of them under a shed's sheet roof with its walls open or shut, a stretch of road and a bridge deck. Each
+//! pickups, two of them under a shed's sheet roof with its walls open or shut, a stretch of road, a bridge deck and a road under a canopy. Each
 //! top face is coloured by its temperature, as the temperature overlay colours the ground's air, and whitened by the
 //! frost on it; the pointer on one reads it.
 
@@ -53,7 +53,7 @@ pub(crate) fn at(lab: &Lab, n: usize) -> DVec3 {
 /// A thing's faces: the size and the place over its pad of what its temperature colours.
 const fn face(item: Item) -> (DVec3, DVec3) {
     match item {
-        Item::Road | Item::Bridge => (DVec3::new(PAD[0], 0.4, PAD[1]), DVec3::new(0.0, 0.4, 0.0)),
+        Item::Road | Item::Bridge | Item::Canopied => (DVec3::new(PAD[0], 0.4, PAD[1]), DVec3::new(0.0, 0.4, 0.0)),
         _ => (DVec3::new(2.4, 0.2, 2.6), DVec3::new(0.0, 2.7, -0.2)),
     }
 }
@@ -70,6 +70,12 @@ fn parts(item: Item) -> Vec<(DVec3, DVec3, [f32; 4])> {
     ];
     let mut out = match item {
         Item::Road => vec![pad],
+        Item::Canopied => vec![
+            pad,
+            (DVec3::new(PAD[0], 0.2, PAD[1]), DVec3::new(0.0, 4.6, 0.0), steel),
+            (DVec3::new(0.3, 4.4, 0.3), DVec3::new(-2.6, 2.4, -4.5), [0.6, 0.63, 0.66, 1.0]),
+            (DVec3::new(0.3, 4.4, 0.3), DVec3::new(2.6, 2.4, 4.5), [0.6, 0.63, 0.66, 1.0]),
+        ],
         Item::Bridge => [-1.0, 1.0]
             .map(|s| (DVec3::new(PAD[0], 2.0, 0.8), DVec3::new(0.0, -0.8, 3.6 * s), [0.5, 0.5, 0.48, 1.0]))
             .to_vec(),

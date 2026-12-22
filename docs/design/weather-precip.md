@@ -303,6 +303,8 @@ Total `kn-weather-surface` + `kn-weather-lightning` RAM: **`≤ 3.3 MB`**.
 - **Rapid warm rain on sub-zero pavement:** When freezing rain warms above $0\,^\circ\text{C}$, liquid water film sits
   **on top** of remaining glaze ice ($h_{\text{ice}} > 0$) — the slipperiest real-world road surface ($\mu \approx 0.05\text{–}0.08$,
   wet ice!) until $h_{\text{ice}}$ melts completely to zero.
+  Built (decisions §759): the ice takes the texture's place under the water (`Road::iced`), and `road_grip` falls to
+  0.054 under it.
 
 ---
 

@@ -1,5 +1,5 @@
-//! Bench 3's braking lanes, drawn beside the mud plot at a fifth of a map unit a metre so a stop on black ice shows
-//! whole from the camera's height: four strips of road side by side, each the colour of what lies on it, a white bar
+//! Bench 3's braking lanes, drawn beside the mud plot at a seventh of a map unit a metre so a stop on wet ice shows
+//! whole from the camera's height: five strips of road side by side, each the colour of what lies on it, a white bar
 //! across them where the brakes go on, and the pickup on each, three times its size to be seen. The pointer on a lane
 //! reads its stop.
 
@@ -14,9 +14,9 @@ use kn_stress::weather::Laid;
 use crate::map::{ground, place, real};
 use crate::sim::Lab;
 
-/// Lab units a metre along a lane, and how long a lane is, m: the run up and a stop on black ice.
-const SCALE: f64 = 0.2;
-const LONG: f64 = 400.0;
+/// Lab units a metre along a lane, and how long a lane is, m: the run up and a stop on wet ice.
+const SCALE: f64 = 0.14;
+const LONG: f64 = 640.0;
 /// A lane's width and how far apart they lie, lab units; how far the first is south of the map's centre, and how far
 /// over the relief.
 const WIDE: f64 = 3.0;
@@ -53,6 +53,7 @@ const fn colour(laid: Laid) -> [f32; 3] {
         Laid::Rain => [0.16, 0.22, 0.33],
         Laid::Ice => [0.62, 0.76, 0.88],
         Laid::Salted => [0.52, 0.5, 0.46],
+        Laid::Thaw => [0.44, 0.6, 0.78],
     }
 }
 

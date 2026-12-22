@@ -6,6 +6,10 @@
 //! Within the texture the outflow falls linearly to nothing at half its depth (the sand-patch texture depth is the
 //! texture's void volume per area, ASTM E965), so a road stays damp until it dries. Salt rides in the water and leaves
 //! with what drains.
+//!
+//! Ice fills the texture from its floor up, so what is left of the texture over it holds less water: ice as deep as the
+//! texture is a smooth sheet that all its water stands on, down to the 0.05 mm that a smooth face keeps (an estimate:
+//! the texture depth of a polished one).
 
 use kn_math::det;
 use kn_units::{KilogramsPerSquareMeter, KilogramsPerSquareMeterSecond, Meters, Seconds};
@@ -15,6 +19,12 @@ const GALLAWAY: f64 = 0.01487;
 
 /// The shallowest cross-slope Gallaway's law is read at (`weather-precip.md` §6.2).
 const FLATTEST: f64 = 0.001;
+
+/// The density of ice, kg/m³ (Hobbs, *Ice Physics*, 1974).
+const ICE_DENSITY: f64 = 917.0;
+
+/// The texture ice leaves at the least, m.
+const SMOOTH: f64 = 0.000_05;
 
 /// The longest step the film is integrated over, s; the kinematic time constant is 20 s or more below 100 mm/h.
 const SUB_STEP: f64 = 5.0;
@@ -44,6 +54,13 @@ impl Road {
             * det::pow(texture, 0.11)
             * det::pow(self.drain_length.value().max(0.1), 0.43)
             * det::pow(self.slope.max(FLATTEST), -0.42)
+    }
+
+    /// This road with `ice` frozen into its texture.
+    #[must_use]
+    pub fn iced(&self, ice: KilogramsPerSquareMeter) -> Self {
+        let left = self.texture.value() - ice.value().max(0.0) / ICE_DENSITY;
+        Self { texture: Meters::new(left.max(SMOOTH.min(self.texture.value()))), ..*self }
     }
 
     /// The steady film depth above the texture under `rate` of rain (Gallaway et al. 1979).
@@ -82,10 +99,10 @@ pub struct Film {
 }
 
 impl Film {
-    /// The film's depth above `road`'s texture: what tyres must push aside.
+    /// The film's depth above what `road`'s texture its ice leaves: what tyres must push aside.
     #[must_use]
     pub fn above(&self, road: &Road) -> Meters {
-        Meters::new((self.water.value() / 1000.0 - road.texture.value()).max(0.0))
+        Meters::new((self.water.value() / 1000.0 - road.iced(self.ice).texture.value()).max(0.0))
     }
 
     /// Rain of `rate` falling for `dt` while the film drains down `road` and dries at `drying`; returns what ran off.
@@ -96,6 +113,7 @@ impl Film {
         rate: KilogramsPerSquareMeterSecond,
         drying: KilogramsPerSquareMeterSecond,
     ) -> KilogramsPerSquareMeter {
+        let road = road.iced(self.ice);
         let mut left = dt.value().max(0.0);
         let mut runoff = 0.0;
         while left > 0.0 {

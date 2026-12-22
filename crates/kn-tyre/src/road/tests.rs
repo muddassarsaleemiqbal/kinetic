@@ -5,19 +5,31 @@ use kn_units::Meters;
 
 use super::road_grip;
 
+const DRY: Meters = Meters::new(0.0);
 const TEXTURE: Meters = Meters::new(0.001);
 
 #[test]
 fn ice_and_snow_take_the_measured_grip() {
-    let bare = road_grip(Meters::new(0.0), Meters::new(0.0), TEXTURE);
+    let bare = road_grip(DRY, Meters::new(0.0), Meters::new(0.0), TEXTURE);
     assert!((bare - 1.0).abs() < 1e-12);
-    let iced = road_grip(Meters::new(0.0005), Meters::new(0.0), TEXTURE);
+    let iced = road_grip(DRY, Meters::new(0.0005), Meters::new(0.0), TEXTURE);
     assert!((iced - 0.08).abs() < 0.005 * 0.08, "{iced}");
     assert!(iced * 1.10 <= 0.15, "black ice is under the design's 0.15");
-    let snowed = road_grip(Meters::new(0.0), Meters::new(0.02), TEXTURE);
+    let snowed = road_grip(DRY, Meters::new(0.0), Meters::new(0.02), TEXTURE);
     assert!((snowed - 0.363_636).abs() < 0.005 * 0.3636, "{snowed}");
-    let both = road_grip(Meters::new(0.001), Meters::new(0.02), TEXTURE);
+    let both = road_grip(DRY, Meters::new(0.001), Meters::new(0.02), TEXTURE);
     assert!((both - iced).abs() < 1e-12);
-    let thin = road_grip(Meters::new(0.000_25), Meters::new(0.0), TEXTURE);
+    let thin = road_grip(DRY, Meters::new(0.000_25), Meters::new(0.0), TEXTURE);
     assert!(thin < 1.0 && thin > iced, "a film thinner than the texture leaves its peaks: {thin}");
+}
+
+/// Water on ice: 0.054 / 1.10 = 0.0491, 0.054 / 0.088 = 0.614 of dry ice's; water on a road without ice changes nothing here.
+#[test]
+fn wet_ice_is_worse_than_ice() {
+    let (ice, none) = (Meters::new(0.001), Meters::new(0.0));
+    let wet = road_grip(Meters::new(0.0002), ice, none, TEXTURE);
+    assert!((wet - 0.049_09).abs() < 0.005 * 0.0491, "{wet}");
+    let half = road_grip(Meters::new(0.000_025), ice, none, TEXTURE);
+    assert!(wet < half && half < road_grip(DRY, ice, none, TEXTURE), "{half}");
+    assert!((road_grip(Meters::new(0.0002), none, none, TEXTURE) - 1.0).abs() < 1e-12);
 }

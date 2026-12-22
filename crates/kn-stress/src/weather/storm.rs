@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use kn_atmo::{Air, Cloud, SurfaceWeather};
 use kn_couple_weather::drift::{Blow, EVERY, drift};
-use kn_couple_weather::{Feed, Gusts, Lie, River, air_weather, cup_wind, terrain_weather};
+use kn_couple_weather::{Feed, Gusts, Lie, River, air_weather, cup_wind, ground_weather};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_units::{Meters, MetersPerSecond, Seconds};
@@ -121,6 +121,15 @@ impl Grounded {
         })
     }
 
+    /// `dt` up to `now` of `weather` on its ground, its vehicles standing still.
+    fn wait(&mut self, weather: &WeatherWorld, now: Seconds, dt: Seconds) {
+        if let Some(over) = ground_weather(weather, now, self.rain_at) {
+            self.site.set_weather(over);
+        }
+        self.site.wait(dt);
+        self.feed.lay(weather, now, self.site.terrain_mut());
+    }
+
     /// The flash of `event`, if it went to one of its vehicles: whether it harmed one.
     fn strike(&mut self, event: &LightningStrikeEvent) -> bool {
         let Some((TargetKind::Machine, id)) = event.target else { return false };
@@ -224,9 +233,8 @@ impl Storm {
     /// The same, its weather reaching the ground of `site`.
     #[must_use]
     pub fn with_site(mut self, mut site: Grounded) -> Self {
-        let sample = self.weather.weather(site.rain_at.0, site.rain_at.1);
-        if let Some(sample) = sample {
-            site.site.set_weather(terrain_weather(&sample, &self.weather.sky(self.start)));
+        if let Some(weather) = ground_weather(&self.weather, self.start, site.rain_at) {
+            site.site.set_weather(weather);
         }
         self.site = Some(site);
         self.aim();
@@ -447,8 +455,8 @@ impl Storm {
         }
     }
 
-    /// Skips the weather `by` ahead at once, its rows over every thread: the site and the town's grid stand still, and the
-    /// town's lines, the parked vehicles and the yard stand through every hour and stretch of it.
+    /// Skips the weather `by` ahead at once, its rows over every thread: the site's machines and the town's grid stand still, and the
+    /// site's ground, the town's lines, the parked vehicles and the yard stand through every hour and stretch of it.
     pub fn skip_by(&mut self, by: Seconds) {
         let from = self.now().value();
         let to = from + by.value();
@@ -456,6 +464,7 @@ impl Storm {
         while at < to {
             let each = |s: f64| to.min(((at / s).floor() + 1.0) * s);
             let next = match (&self.yard, &self.river, &self.parked, &self.town) {
+                _ if self.site.is_some() => each(STRETCH),
                 (Some(_), ..) | (None, Some(_), ..) => each(STRETCH),
                 (None, None, None, None) => to,
                 _ => each(HOUR),
@@ -469,6 +478,9 @@ impl Storm {
             }
             if let Some(river) = &mut self.river {
                 river.step(&self.weather, Seconds::new(next), Seconds::new(next - at));
+            }
+            if let Some(site) = &mut self.site {
+                site.wait(&self.weather, Seconds::new(next), Seconds::new(next - at));
             }
             self.weigh(Seconds::new(next - at));
             at = next;
@@ -536,8 +548,8 @@ impl Storm {
             craft.second(&self.weather, self.steps / u64::from(STEPS));
         }
         if let Some(g) = &mut self.site {
-            if let Some(sample) = self.weather.weather(g.rain_at.0, g.rain_at.1) {
-                g.site.set_weather(terrain_weather(&sample, &self.weather.sky(now)));
+            if let Some(weather) = ground_weather(&self.weather, now, g.rain_at) {
+                g.site.set_weather(weather);
             }
             g.feed.lay(&self.weather, now, g.site.terrain_mut());
             let minute = u64::from(STEPS) * 60;

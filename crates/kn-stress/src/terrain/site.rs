@@ -209,6 +209,17 @@ impl Works {
         }
     }
 
+    /// Lets `dt` pass over its ground under its weather while its machines stand still: a time skip.
+    pub fn wait(&mut self, dt: Seconds) {
+        match &mut self.drainage {
+            Some(d) => d.wait(&mut self.terrain, &self.weather, dt),
+            None => self.terrain.wait(&self.weather, dt),
+        }
+        if let Some(w) = &mut self.wells {
+            w.step(&mut self.terrain, dt);
+        }
+    }
+
     /// How much water stands and runs on its ground, m³, and how much soil hangs in it, kg, where water runs.
     #[must_use]
     pub fn water(&self) -> Option<(f64, f64)> {

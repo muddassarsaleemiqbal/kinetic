@@ -3,5 +3,5 @@
 mod ground;
 mod tick;
 
-pub use tick::{Front, Weather};
+pub use tick::{Front, Shade, Shades, Weather};
 pub(crate) use tick::{nanometres, surface_kind, weather_over, weather_tick};

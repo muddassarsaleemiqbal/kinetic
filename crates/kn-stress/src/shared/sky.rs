@@ -4,7 +4,7 @@
 use kn_atmo::Air;
 use kn_couple_machines::{IntakeAir, IntakeMouth, intake_air};
 use kn_couple_weather::drift::{Blow, EVERY, drift};
-use kn_couple_weather::{Feed, Gusts, GustsSaved, air_weather, terrain_weather};
+use kn_couple_weather::{Feed, Gusts, GustsSaved, air_weather, ground_weather};
 use kn_math::DVec3;
 use kn_units::{Meters, Seconds};
 use kn_weather::{Saved, WeatherWorld};
@@ -104,8 +104,8 @@ impl Sky {
 
     /// Sets `works` under the weather at `now`.
     pub(super) fn rain(&self, now: Seconds, works: &mut Works) {
-        if let Some(sample) = self.weather.weather(self.at.0, self.at.1) {
-            works.set_weather(terrain_weather(&sample, &self.weather.sky(now)));
+        if let Some(weather) = ground_weather(&self.weather, now, self.at) {
+            works.set_weather(weather);
         }
     }
 

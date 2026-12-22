@@ -10,21 +10,24 @@
 use std::collections::BTreeMap;
 
 use kn_terrain::Terrain;
-use kn_terrain_world::{CELL, CellPos, FinePatch, PATCH_CELLS, PatchKey, SnowCover};
+use kn_terrain_world::{CELL, CellPos, FinePatch, PATCH_CELLS, PatchKey, Roof, SnowCover, UNIT};
 use kn_units::{Kelvin, KilogramsPerCubicMeter, KilogramsPerSquareMeter, Meters, Seconds};
 use kn_weather::WeatherWorld;
 use kn_weather::ground::Cover;
 use kn_weather_surface::Road;
 use kn_weather_surface::snow::fresh_density;
 
-use crate::roads::Roads;
-use crate::terrain::whole;
+use crate::roads::{Roads, STRETCH, Surface};
+use crate::terrain::{SNOW_FALLS, drift, road_film, whole};
 
 /// How fast snow melts for each kelvin the air is over freezing, kg/(m²·s·K): 4 mm a day, amid the 2.5 to 5.5 measured on
 /// seasonal snow (R. Hock, "Temperature index melt modelling in mountain areas", *J. Hydrology* 282, 2003, table 1).
 const DEGREE_DAY: f64 = 4.0 / 86_400.0;
 /// Water's freezing point, K.
 const FREEZING: f64 = 273.15;
+
+/// The salt under which a patch is unsalted road again, kg/m²: a hundredth of a gritter's 10 g/m².
+const WASHED: f64 = 1e-4;
 
 /// The least rain a patch's ruts are smoothed by, kg/m²: a hundredth of what takes a loam's to 1/e.
 const WORTH: f64 = 2.0;
@@ -47,13 +50,16 @@ pub struct Feed {
     /// own, and catches up when it is back.
     #[serde(default)]
     smoothed: BTreeMap<PatchKey, f64>,
+    /// The road on the patches that salt has been spread on, which go their own way until it is washed off.
+    #[serde(default)]
+    salted: BTreeMap<PatchKey, Surface>,
 }
 
 impl Feed {
     /// A feed for a weather map whose south-west corner lies at the terrain's (`x`, `z`), its roads `road`.
     #[must_use]
     pub fn new(x: Meters, z: Meters, road: Road) -> Self {
-        Self { corner: (x, z), roads: Roads::new(road), laid: BTreeMap::new(), clock: None, smoothed: BTreeMap::new() }
+        Self { corner: (x, z), roads: Roads::new(road), ..Self::default() }
     }
 
     /// The weather map's (east, north) of the terrain's (`x`, `z`).
@@ -67,28 +73,31 @@ impl Feed {
         self.roads.step(weather, now);
         let dt = self.clock.map_or(0.0, |before| (now.value() - before.value()).max(0.0));
         self.clock = Some(now);
+        self.step_salted(weather, now, Seconds::new(dt));
+        let roofs = terrain.world().roofs().to_vec();
         let mut thaws = Vec::new();
         let mut beaten = Vec::new();
         terrain.lay_weather(|key, patch| {
-            let centre = key.origin();
-            let half = 0.5 * f64::from(u32::try_from(PATCH_CELLS).unwrap_or(32));
-            let x = Meters::new((real(centre.x) + half) * CELL.value());
-            let z = Meters::new((real(centre.z) + half) * CELL.value());
-            let (east, north) = self.place(x, z);
+            let (east, north) = self.middle(key);
             if let Some(sample) = weather.weather(east, north) {
                 let cover = weather.cover(east, north).unwrap_or_default();
                 let melting = cover.melting.value().max(0.0) * dt;
                 wet(key, patch, melting);
                 let done = *self.smoothed.entry(key).or_insert(cover.beaten);
                 beaten.push((key, cover.beaten - done));
-                self.lay_snow(key, patch, &cover, sample.temperature);
+                let falls = drift(&sample, SNOW_FALLS);
+                self.lay_under(key, patch, (&cover, sample.temperature), |patch, cell| {
+                    kept(&roofs, patch, cell, falls)
+                });
                 let warm = (sample.temperature.value() - FREEZING).max(0.0);
                 let bank = melting.max(DEGREE_DAY * warm * dt);
                 if bank > 0.0 {
                     thaws.push((key, KilogramsPerSquareMeter::new(bank)));
                 }
             }
-            if let Some(film) = self.roads.film(weather, east, north) {
+            if let Some(surface) = self.salted.get(&key) {
+                patch.set_road(road_film(surface, self.roads.road()));
+            } else if let Some(film) = self.roads.film(weather, (east, north), under(&roofs, key, patch)) {
                 patch.set_road(film);
             }
         });
@@ -96,6 +105,44 @@ impl Feed {
             terrain.thaw(key, melt);
         }
         self.smooth(beaten, terrain);
+    }
+
+    /// The weather map's (east, north) of the middle of the patch at `key`.
+    fn middle(&self, key: PatchKey) -> (Meters, Meters) {
+        let (origin, half) = (key.origin(), 0.5 * f64::from(u32::try_from(PATCH_CELLS).unwrap_or(32)));
+        let at = |k: i64| Meters::new((real(k) + half) * CELL.value());
+        self.place(at(origin.x), at(origin.z))
+    }
+
+    /// Spreads `salt` on the road round the terrain's (`x`, `z`), on the patch of a few metres that holds it, as a gritter
+    /// does going over it: it melts what ice its brine can, and the rain washes it off again.
+    pub fn salt(&mut self, weather: &WeatherWorld, (x, z): (Meters, Meters), salt: KilogramsPerSquareMeter) {
+        let key = PatchKey::of(CellPos::under(x, z));
+        let (east, north) = self.middle(key);
+        let Some(stretch) = self.roads.at(weather, east, north) else { return };
+        self.salted.entry(key).or_insert_with(|| stretch.road.clone()).strew(salt);
+    }
+
+    /// The road on the patch round the terrain's (`x`, `z`), where salt still lies on it.
+    #[must_use]
+    pub fn salted(&self, x: Meters, z: Meters) -> Option<&Surface> {
+        self.salted.get(&PatchKey::of(CellPos::under(x, z)))
+    }
+
+    /// `dt` to `now` of `weather` on the salted patches; one whose salt is gone is the road's again.
+    fn step_salted(&mut self, weather: &WeatherWorld, now: Seconds, dt: Seconds) {
+        if !(0.0..=STRETCH).contains(&dt.value()) {
+            self.salted.clear();
+        }
+        let mut salted = core::mem::take(&mut self.salted);
+        salted.retain(|&key, surface| {
+            let (east, north) = self.middle(key);
+            let Some(around) = weather.around(now, east, north) else { return false };
+            let melting = weather.cover(east, north).unwrap_or_default().melting;
+            surface.step(self.roads.road(), dt, &around, melting);
+            surface.film().salt.value() > WASHED
+        });
+        self.salted = salted;
     }
 
     /// Smooths the ruts of the patches the most rain has beaten since they last were, each given with that rain: no more
@@ -113,6 +160,17 @@ impl Feed {
 
     /// Lays one weather cell's snow in `cover`, under air at `air`, into the patch at `key`.
     pub fn lay_snow(&mut self, key: PatchKey, patch: &mut FinePatch, cover: &Cover, air: Kelvin) {
+        self.lay_under(key, patch, (cover, air), |_, _| false);
+    }
+
+    /// [`Self::lay_snow`] on what is not `kept` off by a roof: a kept cell takes no snow, and only melts.
+    fn lay_under(
+        &mut self,
+        key: PatchKey,
+        patch: &mut FinePatch,
+        (cover, air): (&Cover, Kelvin),
+        kept: impl Fn(&FinePatch, CellPos) -> bool,
+    ) {
         let pack = SnowCover::new(cover.snow.water, cover.snow.density);
         let before = self.laid.insert(key, pack).unwrap_or_default();
         if pack != before {
@@ -122,7 +180,15 @@ impl Feed {
                 for dx in 0..PATCH_CELLS {
                     let cell = CellPos::new(origin.x + dx, origin.z + dz);
                     let was = patch.snow(cell).unwrap_or_default();
-                    patch.set_snow(cell, if was == before { pack } else { weathered(was, (before, pack), fresh) });
+                    let now = if kept(patch, cell) {
+                        let melted = if pack.mass() < before.mass() { (before, pack) } else { (pack, pack) };
+                        weathered(was, melted, fresh)
+                    } else if was == before {
+                        pack
+                    } else {
+                        weathered(was, (before, pack), fresh)
+                    };
+                    patch.set_snow(cell, now);
                 }
             }
         }
@@ -143,6 +209,22 @@ impl Feed {
     pub fn restore(&mut self, laid: BTreeMap<PatchKey, SnowCover>) {
         self.laid = laid;
     }
+}
+
+/// Whether one of `roofs` keeps what falls drifting `lean` off `cell` of `patch`.
+fn kept(roofs: &[Roof], patch: &FinePatch, cell: CellPos, lean: [f64; 2]) -> bool {
+    if roofs.is_empty() {
+        return false;
+    }
+    let ground = patch.bank(cell).map_or(0.0, f64::from) * UNIT.value();
+    let middle = |k: i64| (real(k) + 0.5) * CELL.value();
+    roofs.iter().any(|r| r.over([middle(cell.x), ground, middle(cell.z)], lean))
+}
+
+/// Whether one of `roofs` stands over the middle of `patch` at `key`.
+fn under(roofs: &[Roof], key: PatchKey, patch: &FinePatch) -> bool {
+    let (origin, half) = (key.origin(), PATCH_CELLS / 2);
+    kept(roofs, patch, CellPos::new(origin.x + half, origin.z + half), [0.0; 2])
 }
 
 /// Stands what `melted`, kg/m², of the snow in `patch` on the ground under it, no more than lay on each cell.

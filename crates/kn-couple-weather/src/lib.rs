@@ -28,7 +28,8 @@
 //! - [`filter`]: rain and snow drawn into an engine's air filter, and what they do to its breathing.
 //! - [`cab`]: a cab's own climate, its sun, its open door and its heater off the engine's coolant.
 //! - [`soak`]: the sun and the night sky on a machine's own heat network, panel by panel.
-//! - [`decks`]: rain and black ice on truck beds and plates, as the film a load on them slides by.
+//! - [`decks`]: rain and black ice on truck beds and plates, as the film a load on them slides by, and
+//!   bridges as the roads' bridge surface ices them.
 
 pub mod air;
 pub mod anemometer;
@@ -63,7 +64,7 @@ pub use anemometer::cup_wind;
 pub use boards::Board;
 pub use cab::cooler::{Cooler, Cooling};
 pub use cab::{Cab, CabSpec, Controls, Within};
-pub use decks::{Deck, Decks};
+pub use decks::{Deck, Decks, Spans};
 pub use drift::{Blow, drift};
 pub use feed::Feed;
 pub use filter::WetFilter;
@@ -81,5 +82,5 @@ pub use screen::Screen;
 pub use sea::{WindSea, fetch};
 pub use soak::{Day, Panel, Soaked};
 pub use solar::Tilted;
-pub use terrain::{road_film, terrain_weather};
+pub use terrain::{ground_weather, road_film, terrain_weather};
 pub use wiper::{Wash, Wiper};

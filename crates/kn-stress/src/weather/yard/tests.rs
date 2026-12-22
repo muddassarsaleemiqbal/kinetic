@@ -15,6 +15,7 @@ fn after(out: &Surroundings) -> [f64; 4] {
         ways: Stretch {
             road: Surface::new(Column::road(air), Film::default()),
             bridge: Surface::new(Column::bridge(air), Film::default()),
+            roofed: Surface::new(Column::road(air), Film::default()),
         },
         sheet: sheet(ROOFING, SHEET, Base::Open { emissivity: SHEET.1 }, air),
         slab: Column::road(air),

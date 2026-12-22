@@ -3,8 +3,10 @@
 
 mod cover;
 mod hold;
+mod roof;
 mod store;
 mod table;
 
 pub(crate) use hold::Held;
+pub use roof::Roof;
 pub use store::World;

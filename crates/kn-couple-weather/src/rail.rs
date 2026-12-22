@@ -217,7 +217,7 @@ fn stood(weather: &WeatherWorld, now: Seconds, cell: (usize, usize)) -> Rail {
     let (east, north) = weather.middle(cell);
     let air = weather.weather(east, north).map_or(Kelvin::STANDARD_AMBIENT, |sample| sample.temperature);
     let mut surface = Surface::new(Column::rail(air), Film::default());
-    surface.soak(weather, now, (east, north), &Film::default(), &HEAD);
+    surface.soak(weather, now, (east, north), &Film::default(), &HEAD, |around| around);
     let mut rail = Rail { surface, came: 0.0, wet: 0.0 };
     // What the two days left lies there whole.
     rail.came = rail.lying() / WET;

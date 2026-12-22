@@ -203,7 +203,7 @@ fn stops(lanes: &Lanes) -> Vec<String> {
     let treads = if lanes.worn() { "1.6 mm" } else { "new" };
     let held = if lanes.busy() { " (the weather waits for them)" } else { "" };
     let mut out =
-        vec![format!("four pickups stop from 80 km/h on {treads} treads{held}; B again, N on the other treads")];
+        vec![format!("five pickups stop from 80 km/h on {treads} treads{held}; B again, N on the other treads")];
     out.extend(lanes.rows().map(|(laid, grip, cars)| crate::lanes::words(laid, grip, cars.reading())));
     out
 }

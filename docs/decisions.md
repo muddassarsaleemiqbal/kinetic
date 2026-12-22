@@ -25975,3 +25975,42 @@ height, so an excavator filled a 0.6 m³ bucket with a cubic metre and a half.
 - **The digging cycle** stops a pass when the bucket is full, tips it, and goes back half a metre behind where it left off, as an operator does. T1's passes of 0.9 m³ take two goes.
 - **Left:** tines still take no loose soil with them, the side plates do not rub the trench, and a bucket's load is still a level block and not a heap.
 
+## 759. Water on ice stands on it, and is slipperier than ice (`weather-precip.md` §2.4 item 1, §6) (2026-12-22)
+
+A road's ice filled its texture and the film's depth over it was still taken off the whole texture, so rain or melt on black ice read as no water at all until it was a
+millimetre deep, and `road_grip` gave a wet sheet the grip of a dry one. The design asks for 0.05 to 0.08 there.
+
+- `Road::iced`: ice takes the texture's place from its floor up. What is left of it holds water and drains by Gallaway's law; a smooth sheet keeps 0.05 mm (an estimate, a
+  polished face's texture).
+- `road_grip` takes the water: 0.054 under a film, the lowest measured on smooth ice (Sokolovskij 2007, 0.054 to 0.19), against 0.088 dry. The film that does it whole is 0.05 mm, an estimate.
+- **Left:** cold ice grips better than ice near melting (Hodgkinson 1973); no table of a tyre's friction by the ice's temperature could be read, so dry ice has one value.
+
+## 805. Roofs keep the rain, the snow, the frost and the sun off the ground; salt is spread where a gritter goes; bridges ice under wheels (`weather-precip.md` §2.4, `weather-radiation.md` §3.2, `world-roads.md`) (2026-12-22)
+
+All of a site lay under one open sky: it rained under canopies and bridges, the road under them took frost, a road's salt was only ever a number set by hand, and a bridge's
+own ice (`Stretch::bridge`) reached nothing that drives.
+
+- **A roof** (`kn_terrain_world::Roof`, `World::set_roofs`) is a four-sided outline in plan and the height of its underside. One question answers for all of it: does a roof
+  stand between a cell and what comes down to it, drifting so far for each metre it falls (`Roof::over`)? For rain that drift is the wind's speed over a 2 mm drop's 6.5 m/s, for
+  snow over a flake's 1.2 m/s, and for sunlight the sun's own slope; straight down it says who sees the roof for a sky. So wind blows rain in under the windward edge, further
+  for a higher roof, and the shadow goes round with the sun.
+- **Under it** the ground gets no rain and no snow, and dries and freezes by a roof as warm as the air instead of the sun and the sky (`Weather::shades`, `ground_weather`). In its shadow outside it the
+  ground has the sky's own light and longwave, and not the sun's.
+- **A road under it** is a third column (`Stretch::roofed`), as the road and the bridge are: dry, cool by day, bare of frost on a clear night. A patch of 4 m is roofed or open whole, by its middle.
+- **Salt:** `Feed::salt` strews it on the patch under a gritter, which then has a road surface of its own until the rain has washed the salt off. A gritter's 20 g/m² keeps half a millimetre of water from
+  freezing whole at −5 °C.
+- **Bridges** (`Spans`): a deck wheels run on takes the ice and water of its weather cell's bridge surface, as its body's film.
+- The weather lab's yard has a road under a canopy beside its road and bridge.
+- **Left:** no scene drives a gritter or a bridge in the frost yet; roofs do not drip at their eaves; a roof is as warm as the air, not as its own sheet in the sun; trees shade nothing.
+
+## 806. The ground lives through a time skip (`weather.md` §2, `terrain.md` §3.6, `air-water-hydro.md` §2.4) (2026-12-22)
+
+`Storm::skip_by` moved the weather, the yard, the river and the parked cars on and left the site's ground as it was: eight hours of rain slept through made no mud.
+
+- `Terrain::wait` runs the same weather tick a minute at a time: soaking, draining, drying, frost and thaw. Against 3,600 one-second ticks it ends within a hundredth of what the topsoil holds.
+- **Water that would have run off** cannot be stepped at 30 ticks a second for hours. `Runoff::rest` puts it where it comes to rest: the ground is flooded from its open edges inward,
+  lowest first (Barnes and others 2014), and the water goes down that tree, fills each hollow from its lowest cell and spills over its rim into the next (Callaghan and Wickert 2019). Counted by hand on two pits in a slope to the
+  nanometre, and the same pits run for five minutes agree to 2 %.
+- `Drainage::wait` does both, minute by minute; `Works::wait` adds the wells; `Skip` in the weather lab now passes over its site.
+- **Left:** a skip washes no soil and digs no rills; water in the higher of two pits that share one rim moves to the lower first; snow does not drift in it.
+

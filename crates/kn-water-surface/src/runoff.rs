@@ -10,6 +10,7 @@
 //! and lets down soil by WEPP's rill detachment, transport capacity and settling (`soil.rs`).
 
 mod flow;
+mod pond;
 mod pour;
 mod sheet;
 mod soil;

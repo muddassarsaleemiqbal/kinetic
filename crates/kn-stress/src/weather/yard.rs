@@ -1,5 +1,5 @@
 //! The weather lab's yard (`weather.md` §8.2, bench 2): steel roofs of parked pickups, black and white in the open and
-//! black in a shed with its doors open and in one shut, and a road beside a bridge deck, all under one place's sun, sky
+//! black in a shed with its doors open and in one shut, and a road beside a bridge deck and one under a canopy, all under one place's sun, sky
 //! and air. Each is a column of `kn_weather_radiation::ground` with its own dew and frost, so what a clear night does
 //! to them (WTH-11a) shows here as it does on every road: the road and the bridge are the very ones the terrain's roads
 //! stand on (`kn_couple_weather::roads`), rained and snowed on, draining and salted.
@@ -114,12 +114,14 @@ pub enum Item {
     Road,
     /// A bridge deck.
     Bridge,
+    /// The road where a canopy stands over it.
+    Canopied,
 }
 
 impl Item {
     /// Everything in the yard, in the order it stands.
-    pub const ALL: [Self; 6] =
-        [Self::BlackOut, Self::WhiteOut, Self::OpenShed, Self::ShutShed, Self::Road, Self::Bridge];
+    pub const ALL: [Self; 7] =
+        [Self::BlackOut, Self::WhiteOut, Self::OpenShed, Self::ShutShed, Self::Road, Self::Bridge, Self::Canopied];
 
     /// Its name.
     #[must_use]
@@ -131,6 +133,7 @@ impl Item {
             Self::ShutShed => "black pickup, shed doors shut",
             Self::Road => "road",
             Self::Bridge => "bridge deck",
+            Self::Canopied => "road under a canopy",
         }
     }
 }
@@ -151,7 +154,7 @@ pub struct Stands {
 /// The yard.
 pub struct Yard {
     at: (Meters, Meters),
-    /// The four pickups' roofs, in [`Item`]'s order, and the road and the bridge; and the sheds' sheet roof and slab.
+    /// The four pickups' roofs, in [`Item`]'s order, and the road, the bridge and the road under a canopy; and the sheds' sheet roof and slab.
     roofs: Vec<Column>,
     ways: Stretch,
     sheet: Column,
@@ -347,7 +350,9 @@ impl Yard {
             match item {
                 Item::OpenShed => column.step(dt, &inside(out.air)),
                 Item::ShutShed => column.step(dt, &shut),
-                Item::BlackOut | Item::WhiteOut | Item::Road | Item::Bridge => column.step(dt, out),
+                Item::BlackOut | Item::WhiteOut | Item::Road | Item::Bridge | Item::Canopied => {
+                    column.step(dt, out);
+                }
             }
         }
     }
@@ -356,7 +361,7 @@ impl Yard {
     pub fn readings(&self) -> impl Iterator<Item = Stands> + '_ {
         let roof = |c: &Column| (c.surface(), [c.wet.water, c.wet.ice, c.wet.frost]);
         let way = |s: &Surface| (s.temperature(), [s.film().water, s.film().ice, s.frost()]);
-        let read = self.roofs.iter().map(roof).chain([&self.ways.road, &self.ways.bridge].map(way));
+        let read = self.roofs.iter().map(roof).chain([&self.ways.road, &self.ways.bridge, &self.ways.roofed].map(way));
         Item::ALL.iter().zip(read).map(|(&item, (surface, wet))| Stands {
             item,
             surface,

@@ -24,6 +24,30 @@ pub struct Weather {
     pub front: Option<Front>,
     /// The temperature the bare ground's surface is at, which its frost goes by: none leaves what frost there is as it is.
     pub skin: Option<Kelvin>,
+    /// What it does to ground that a roof keeps the rain, the sky or the sun off ([`World::set_roofs`]).
+    pub shades: Shades,
+}
+
+/// How ground dries and what its surface is at, out of the sight of the sun or the whole sky.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Shade {
+    /// Water evaporating from standing water, as a depth per second.
+    pub evaporation: MetersPerSecond,
+    /// The bare ground's temperature, as [`Weather::skin`].
+    pub skin: Option<Kelvin>,
+}
+
+/// The weather under and beside a roof (`weather-precip.md` §2.4, `weather-radiation.md` §3.2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Shades {
+    /// How far the wind drives the rain in x and z for each metre it falls.
+    pub rain: [f64; 2],
+    /// How far the sun's light goes in x and z for each metre down; none at night.
+    pub light: Option<[f64; 2]>,
+    /// Ground a roof stands straight over, which sees the roof for a sky.
+    pub roofed: Shade,
+    /// Ground in a roof's shadow under the open sky.
+    pub shaded: Shade,
 }
 
 /// A band of rain moving east, as a front passes (`terrain.md` §7.1, T5): its rain falls on every cell whose centre
@@ -100,7 +124,11 @@ pub(crate) fn weather_over(world: &mut World, weather: &Weather, dt: Seconds, ke
             for x in 0..PATCH_CELLS {
                 let cell = CellPos::new(origin.x + x, origin.z + z);
                 let rain = if weather.front.is_some_and(|f| f.covers(cell)) { under } else { base };
-                cells.extend(weathered(world, weather, cell, &Falls { rain, evaporation, skin: weather.skin, dt }));
+                let mut falls = Falls { rain, evaporation, skin: weather.skin, dt };
+                if !world.roofs().is_empty() {
+                    falls = kept_off(world, &weather.shades, cell, falls);
+                }
+                cells.extend(weathered(world, weather, cell, &falls));
             }
         }
         for (cell, now, standing) in cells {
@@ -110,6 +138,21 @@ pub(crate) fn weather_over(world: &mut World, weather: &Weather, dt: Seconds, ke
             }
         }
     }
+}
+
+/// `falls` on `cell` as the roofs over the world let it through.
+fn kept_off(world: &World, shades: &Shades, cell: CellPos, mut falls: Falls) -> Falls {
+    if world.sheltered(cell, shades.rain) {
+        falls.rain = 0;
+    }
+    let shade = if world.sheltered(cell, [0.0; 2]) {
+        shades.roofed
+    } else if shades.light.is_some_and(|l| world.sheltered(cell, l)) {
+        shades.shaded
+    } else {
+        return falls;
+    };
+    Falls { evaporation: nanometres(shade.evaporation, falls.dt), skin: shade.skin, ..falls }
 }
 
 /// The ground of `cell` after `falls`, its moisture byte and the rest of it, and the water standing on it; none where nothing soaks, on bare rock.

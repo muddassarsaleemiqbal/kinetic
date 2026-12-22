@@ -33,6 +33,8 @@ struct Saved {
     floods: Vec<(PatchKey, Vec<(u16, u16)>)>,
     /// The water tables its faces were last looked at over.
     tables: Vec<(PatchKey, Meters)>,
+    /// What stands over the ground.
+    roofs: Vec<crate::world::Roof>,
 }
 
 impl World {
@@ -61,6 +63,7 @@ impl World {
             films,
             floods,
             tables: self.tables.clone(),
+            roofs: self.roofs.clone(),
         };
         kn_save::to_bytes(&saved).map_err(SaveError::Form)
     }
@@ -82,6 +85,7 @@ impl World {
         world.overflow = saved.overflow;
         world.baked = saved.baked;
         world.tables = saved.tables;
+        world.roofs = saved.roofs;
         for (k, s) in saved.stowed {
             let _ = world.stowed.get_or_insert_with(k, || s);
         }
