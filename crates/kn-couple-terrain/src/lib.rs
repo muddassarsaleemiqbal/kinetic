@@ -33,7 +33,7 @@ mod teeth;
 mod tine;
 
 pub use blade::Blade;
-pub use boulders::{Boulders, Stone, StoneKey, Stones};
+pub use boulders::{Boulders, Stone, StoneKey, Stones, fragments, halving};
 pub use bucket::Bucket;
 pub use cutter::Cutter;
 pub use drainage::{Drainage, DrainageSaved, erodible};

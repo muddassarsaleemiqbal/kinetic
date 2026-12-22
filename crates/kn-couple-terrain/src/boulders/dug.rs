@@ -24,7 +24,7 @@ use crate::cutter::{centre, f64_of, share, whole};
 
 /// Rock: granite's 2,650 kg/m³ and steel's friction on it (Barton, "The shear strength of rock and rock joints", 1976:
 /// a basic friction angle of 30 to 35° for most rocks, `tan 31° = 0.6`).
-const ROCK: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(2_650.0);
+pub(super) const ROCK: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(2_650.0);
 const FRICTION: f64 = 0.6;
 /// The soil left over a stone at the least, m: less, and it would stand out of ground nobody dug.
 const COVER: f64 = 0.05;
@@ -35,15 +35,28 @@ const ROCK_WALL: f64 = 1e9;
 
 /// One dug up.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-struct Dug {
-    body: BodyId,
-    rest: Rest,
-    half: DVec3,
+pub(super) struct Dug {
+    pub(super) body: BodyId,
+    pub(super) rest: Rest,
+    pub(super) half: DVec3,
     /// The bottom of the pit it lay in, m: where it is shoved through the ground, it digs no deeper.
-    floor: f64,
+    pub(super) floor: f64,
+    /// What blows have put into it since it was last whole, J (`super::broken`).
+    #[serde(default)]
+    pub(super) struck: f64,
+}
+
+/// What a stone is made of.
+pub(super) fn rock() -> Material {
+    Material { density: ROCK, friction: FRICTION, ..Material::CONCRETE }
 }
 
 impl Dug {
+    /// Its size: the side of the cube it would make, m.
+    pub(super) fn size(&self) -> f64 {
+        2.0 * libm::cbrt(self.half.x * self.half.y * self.half.z)
+    }
+
     /// It as it lies now, squared up about the vertical: the box its corners reach, for its footprint and its span.
     fn lying(&self, world: &World) -> Option<Stone> {
         let pose = world.pose(self.body)?;
@@ -80,16 +93,19 @@ struct Spoil {
 pub struct Boulders {
     /// Its number in the terrain's commits.
     id: u32,
-    seed: u64,
+    pub(super) seed: u64,
     /// The kinds of ground that hold stones, and what they hold.
     beds: Vec<(SoilKind, Stones)>,
     met: BTreeSet<(usize, StoneKey)>,
     /// The cells tools cut in the last step.
     cut: Vec<CellPos>,
-    dug: Vec<Dug>,
+    pub(super) dug: Vec<Dug>,
     spoil: Spoil,
     never: Ledger,
     sub: u32,
+    /// How many have broken in two.
+    #[serde(default)]
+    pub(super) breaks: u64,
 }
 
 impl Boulders {
@@ -106,6 +122,7 @@ impl Boulders {
             spoil: Spoil { soil: Ledger::new(), round: Vec::new(), rock: 0.0, taken: 0.0 },
             never: Ledger::new(),
             sub: 0,
+            breaks: 0,
         }
     }
 
@@ -223,10 +240,15 @@ impl Boulders {
     /// `stone` as a body, and the cuts that open its pit.
     fn dig_up(&mut self, world: &mut World, ground: &Ground, stone: &Stone) -> Vec<Edit> {
         let shape = Shape::cuboid(stone.half * 2.0);
-        let rock = Material { density: ROCK, friction: FRICTION, ..Material::CONCRETE };
-        let Ok(body) = world.add_body(&BodyDesc::dynamic(shape, rock, stone.pose)) else { return Vec::new() };
+        let Ok(body) = world.add_body(&BodyDesc::dynamic(shape, rock(), stone.pose)) else { return Vec::new() };
         if let Some(rest) = Rest::new(body, shape, FRICTION) {
-            self.dug.push(Dug { body, rest: rest.through_loose(), half: stone.half, floor: stone.span()[0] });
+            self.dug.push(Dug {
+                body,
+                rest: rest.through_loose(),
+                half: stone.half,
+                floor: stone.span()[0],
+                struck: 0.0,
+            });
         }
         let (out, taken) = self.open(ground, stone, 0.0, stone.span()[0]);
         self.spoil.rock += stone.volume().min(taken);

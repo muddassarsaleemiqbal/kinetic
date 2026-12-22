@@ -26541,3 +26541,11 @@ kerbs and walls are for near tyres. On loam, sand and clay it sinks and drags wi
 as far over loam (1 %) and stops in the same clay, 2.6 m in for 1.7. **Not taken:** a tyre model of its own for the far tier, which would be a second truth to keep in step;
 the statistical tier's trucks, which bog by `StatWorld` (§767).
 
+## 846. Boulders break under a breaker's blows and a charge (`terrain.md` §3.9) (2026-12-22)
+
+A stone dug up stayed whole whatever struck it, so one too big for the bucket could only be shoved about.
+
+- **Blows** (`Boulders::strike`) add up on a stone until they come to what Bond's law asks to halve it, with granite's work index of 14.39 kWh a short ton (Bond 1961): 185 kJ for a cubic metre. It then splits across its longest side, off its middle by up to a tenth. Bond's law is a crusher's; no published energy for a single chisel on a single block was found, and at a kilojoule a blow it gives some three minutes at one blow a second and twenty seconds at ten, which is a breaker's pace.
+- **A charge** (`Boulders::blast`) leaves pieces of Kuznetsov's mean size (1973; Cunningham 1983, the Kuz-Ram model) with its factor for hard rock of few fissures: a tenth of a kilogram of TNT leaves a cubic metre in pieces of 56 cm. The stone is halved until its pieces are that size, so all come out near the mean: the model's spread is for a bench of many holes, and one block's is not published. How far they fly is not modelled.
+- Nothing breaks smaller than 0.1 m, which is gravel. Each piece is a body of its own that weighs what it did, goes on as that part of the stone went, and stands on the ground and is shoved as whole stones are.
+

@@ -5,7 +5,7 @@ use kn_physics::{BodyDesc, ExternalKind, Material, Pose, RowSide, Settings, Shap
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{CellPos, MacroMap, Strata, UNIT, World as Ground};
-use kn_units::{Meters, Radians};
+use kn_units::{Joules, Kilograms, Meters, Radians};
 
 use super::{Boulders, Stone, Stones};
 use crate::Bucket;
@@ -147,4 +147,63 @@ fn a_bucket_meets_a_stone_and_shoves_it_out() {
         assert!(all.absorb(&mut part));
     }
     assert_eq!(Some(all), ground.dug());
+}
+
+/// Bond's law halves a metre of granite for `10 × 14.39 × (1/√793,701 − 1/√1,000,000)` = 17.62 Wh a short ton, 185 kJ for its 2,650 kg; and
+/// Kuznetsov's leaves a 1 m³ stone shot with 0.1 kg of TNT in pieces of `13 × 10^0.8 × 0.1^(1/6)` = 55.9 cm on the mean.
+#[test]
+fn rock_breaks_by_bonds_law_and_kuznetsovs() {
+    let whole = super::halving(Meters::new(1.0)).value();
+    assert!((whole - 185.3e3).abs() < 0.5e3, "{whole} J");
+    let mean = super::fragments(1.0, Kilograms::new(0.1), 115.0).value();
+    assert!((mean - 0.559).abs() < 0.001, "{mean} m");
+}
+
+/// A stone dug up and struck a kilojoule at a time holds until it has had what halving it takes, then is two that weigh what it did and
+/// lie where it lay; a charge breaks one of them down to the size Kuznetsov gives; and they come to rest in the pit.
+#[test]
+fn a_stone_breaks_under_blows_and_a_charge() {
+    let mut site = Site::new();
+    let p = site.stone.pose.position;
+    let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
+    let units = crate::cutter::whole((site.terrain.world().surface(cell) - site.stone.span()[1]) / UNIT.value()) + 1;
+    site.step(None, vec![Commit { body: 1, sub: 0, edit: Edit::Cut { cell, units } }]);
+    site.step(None, Vec::new());
+    let body = site.boulders.bodies().next().unwrap();
+    let mass = |site: &Site| site.boulders.bodies().map(|b| site.world.mass(b).unwrap().mass.value()).sum::<f64>();
+    let whole = mass(&site);
+    let size = site.stone.volume().cbrt();
+    let blows = libm::ceil(super::halving(Meters::new(size)).value() / 1e3);
+    let mut struck = 0.0;
+    let halves = loop {
+        struck += 1.0;
+        let out = site.boulders.strike(&mut site.world, body, Joules::new(1e3));
+        if !out.is_empty() {
+            break out;
+        }
+        assert!(struck < 1e4);
+    };
+    println!("a stone of {size:.2} m broke at blow {struck} for {blows}");
+    assert!(struck == blows && halves.len() == 2 && site.world.pose(body).is_none());
+    assert!((mass(&site) - whole).abs() < 1e-9 * whole);
+    let volume = site.world.mass(halves[0]).unwrap().mass.value() / 2_650.0;
+    let mean = super::fragments(volume, Kilograms::new(0.03), 115.0).value();
+    let pieces = site.boulders.blast(&mut site.world, halves[0], Kilograms::new(0.03), 115.0);
+    let sizes: Vec<f64> = pieces.iter().map(|&b| (site.world.mass(b).unwrap().mass.value() / 2_650.0).cbrt()).collect();
+    println!(
+        "then one of its halves, {:.2} m, in {} for a mean of {mean:.2} m: {sizes:.2?}",
+        volume.cbrt(),
+        pieces.len()
+    );
+    let average = sizes.iter().sum::<f64>() / f64::from(u32::try_from(sizes.len()).unwrap());
+    assert!(pieces.len() > 1 && (average / mean - 1.0).abs() < 0.2, "{average} m for {mean}");
+    assert!((mass(&site) - whole).abs() < 1e-9 * whole);
+    for _ in 0..1_440 {
+        site.step(None, Vec::new());
+    }
+    for b in site.boulders.bodies() {
+        let (v, _) = site.world.velocity(b).unwrap();
+        assert!(v.length() < 0.02, "a piece still goes at {v}");
+    }
+    assert_eq!(site.world.faults(), 0);
 }
