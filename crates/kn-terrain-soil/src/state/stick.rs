@@ -20,13 +20,31 @@ const RUNNING: f64 = 10.0 * core::f64::consts::PI / 180.0;
 /// How hard loose `kind` at `saturation` (0 to 1) clings to steel. Nothing without cohesion clings.
 #[must_use]
 pub fn cling(kind: SoilKind, saturation: f64) -> Pascals {
+    Pascals::new(kind.params().adhesion.value() * TOUCHING * stickiness(saturation))
+}
+
+/// The share of its greatest adhesion a soil has at `saturation`: none in dry clods, all of it where it is stickiest, and little
+/// in a slurry.
+///
+/// R. A. Birch, E. I. Ekwue and C. J. Phillip ("Soil-metal sliding resistance forces of some Trinidadian soils at high water
+/// contents", *West Indian J. Engineering* 38(2):52–58, 2016, table 2) slid
+/// a clay on metal at 15, 20, 25 and 30 % water: 0.22, 1.8, 3.1 and 5.7 kPa, 4 to 100 % of the last. In the 51 % pores of so
+/// lightly tamped a clay those are saturations of 0.38 to 0.76, where this gives 8, 41, 71 and 100 %.
+fn stickiness(saturation: f64) -> f64 {
     let s = if saturation.is_finite() { saturation.clamp(0.0, 1.0) } else { 0.0 };
-    let wet = if s <= STICKIEST {
+    if s <= STICKIEST {
         ((s - STARTS) / (STICKIEST - STARTS)).max(0.0)
     } else {
         1.0 - (1.0 - SLURRY) * (s - STICKIEST) / (1.0 - STICKIEST)
-    };
-    Pascals::new(kind.params().adhesion.value() * TOUCHING * wet)
+    }
+}
+
+/// The adhesion of bank soil of `kind` at `saturation` to the steel cutting or gripping it: its own, which is that of its
+/// stickiest state, by [`stickiness`]. Ground that keeps no count of its water (a saturation of nothing) is as its table's row has it.
+#[must_use]
+pub fn adhesion(kind: SoilKind, saturation: f64) -> Pascals {
+    let own = kind.params().adhesion;
+    if saturation > 0.0 { own * stickiness(saturation) } else { own }
 }
 
 /// The angle loose `kind` lies at, at `saturation`: its own, falling toward a slurry's as a cohesive one soaks.

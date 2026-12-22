@@ -5,8 +5,7 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use kn_shell::Cast;
-use kn_stress::machines::digger::Cabs;
-use kn_stress::terrain::benches::{Bench, Dials, Hold, Wetness};
+use kn_stress::terrain::benches::{Bench, Cabs, Dials, Hold, Wetness};
 use kn_stress::terrain::{Site, TerrainKind};
 use kn_terrain_world::CellPos;
 
@@ -35,7 +34,8 @@ enum Spade {
 #[derive(Resource)]
 pub(crate) struct Lab {
     pub(crate) site: Site,
-    /// What the keys take of it: the levers of its diggers (`levers`) or the dials of its wheel testers (`dials`).
+    /// What the keys take of it: the levers of its diggers or dozers (`levers`) or the dials of its wheel testers
+    /// (`dials`).
     pub(crate) hold: Option<Hold>,
     /// Which of its diggers the levers are.
     pub(crate) cab: usize,
@@ -60,7 +60,7 @@ impl Lab {
         Self { site, hold, cab: 0, bench, wet, frames: Vec::new(), rebuild: false, at: None, spade: None, drawn: false }
     }
 
-    /// The cabs of the diggers on it.
+    /// The cabs of the diggers or the dozers on it.
     pub(crate) const fn cabs(&self) -> Option<&Cabs> {
         if let Some(Hold::Cabs(cabs)) = &self.hold { Some(cabs) } else { None }
     }

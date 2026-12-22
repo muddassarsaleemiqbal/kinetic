@@ -35,7 +35,7 @@ fn a_disturbed_cell_takes_what_the_weathers_pack_does() {
     lay(&mut world, &snow(50.0, 150.0), &mut feed);
     assert_eq!(depths(&world), [50, 50, 50]);
     world.patch_mut(key).unwrap().set_snow(ploughed, SnowCover::default());
-    world.pack_snow(packed, KilogramsPerCubicMeter::new(550.0));
+    world.pack_snow(packed, KilogramsPerCubicMeter::new(550.0), 0);
     lay(&mut world, &snow(66.5, 9.5 / 0.0665), &mut feed);
     assert_eq!(depths(&world), [66, 26, 40]);
     lay(&mut world, &snow(0.0, 150.0), &mut feed);

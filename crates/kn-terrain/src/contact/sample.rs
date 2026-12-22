@@ -7,10 +7,13 @@ use kn_terrain_contact::{
     slip_sinkage_k,
 };
 use kn_terrain_soil::{
-    Footing, MAT_DEPTH, SoilKind, SoilParams, TORN_MAT, buoyant_density, capacity, packed_strength, wet_strength,
+    Footing, MAT_DEPTH, SoilKind, SoilParams, TORN_MAT, buoyant_density, capacity, footing_strength, packed_strength,
+    wet_strength,
 };
-use kn_terrain_world::{CELL, CellPos, FinePatch, GRAVITY, PatchKey, UNIT, World};
+use kn_terrain_world::{CELL, CellPos, FinePatch, GRAVITY, Layer, PatchKey, UNIT, World};
 use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
+
+use super::law::{laid_law, unfrozen};
 
 /// The surface's temperature until the weather carries one: the ISA's sea-level 15 °C (ISO 2533:1975).
 pub const SURFACE_TEMPERATURE: Kelvin = match Kelvin::new(288.15) {
@@ -56,7 +59,16 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let width = q.width.min(q.length);
     // What shears and gives way under a footing reaches about its width down.
     let soil = packed(world, middle, kind, world.condition(middle).soil(kind, width));
-    let (law, cohesion, friction) = (soil.sinkage, soil.cohesion, soil.friction);
+    let (cohesion, friction) = (soil.cohesion, soil.friction);
+    let state = world.condition(middle);
+    let laid = world.fill(middle).last().filter(|l| l.kind == kind).map(Layer::density);
+    let law = laid_law(&state, (kind, state.hard()), laid);
+    // The memory is the unfrozen ground's: under frost the same depth stands for more.
+    let deepest = laid_law(&unfrozen(world, middle), (kind, false), laid).sinkage(width, preconsolidation);
+    let preconsolidation = if state.hard() { law.pressure(width, deepest) } else { preconsolidation };
+    let (held, slides) = laid
+        .filter(|_| !state.hard())
+        .map_or((cohesion, friction), |density| footing_strength(kind, density, (cohesion, friction)));
     // Under open water it bears by what is left of its weight.
     let flood = world.flooded(middle);
     let density = if flood > 0.0 { buoyant_density(kind) } else { soil.bank_density };
@@ -64,7 +76,8 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let footing = Footing::new(q.width, q.length);
     let clearance = soil_units(world, middle);
     let water = patch.and_then(|p| p.puddle_nm(middle)).map_or(0.0, |nm| f64::from(nm) * 1e-9);
-    let snow = patch.and_then(|p| p.snow_mm(middle)).map_or(0.0, |mm| f64::from(mm) * 1e-3);
+    let cover = world.snow(middle);
+    let snow = cover.depth().value();
     let class = if clearance <= 0 {
         SurfaceClass::Rigid
     } else if snow > 0.0 {
@@ -86,17 +99,13 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
         bedrock_clearance: Meters::new(units_m(clearance.max(0))),
         water_depth: Meters::new(water + road_water + flood),
         snow_depth: Meters::new(snow),
+        snow_glaze: cover.polished(),
         surface_temp,
         deck_velocity: [MetersPerSecond::new(0.0); 3],
         surface_class: class,
         texture: SurfaceTexture::default(),
         ice_film: Meters::new(ice),
-        bekker: BekkerLocal {
-            law,
-            reload: soil.reload,
-            deepest: law.sinkage(width, preconsolidation),
-            preconsolidation,
-        },
+        bekker: BekkerLocal { law, reload: soil.reload, deepest, preconsolidation },
         shear: ShearLocal {
             cohesion,
             friction,
@@ -105,8 +114,10 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
             adhesion: soil.adhesion,
         },
         bearing: BearingLocal {
-            ultimate: capacity(&footing, Meters::new(0.0), cohesion, friction, unit_weight),
-            embedded: capacity(&footing, embedment(&footing, left, right_wall), cohesion, friction, unit_weight),
+            ultimate: capacity(&footing, Meters::new(0.0), held, slides, unit_weight),
+            embedded: capacity(&footing, embedment(&footing, left, right_wall), held, slides, unit_weight),
+            cohesion: held,
+            friction: slides,
             unit_weight,
             elastic: soil.elastic,
         },

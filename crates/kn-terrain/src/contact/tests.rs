@@ -1,9 +1,9 @@
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery};
-use kn_terrain_soil::{SoilKind, wetted};
+use kn_terrain_soil::{Bekker, SoilKind, wetted};
 use kn_terrain_world::{
-    CellPos, GRAVITY, MACRO_CELLS_PER_TILE, MacroCell, MacroMap, MacroTile, RegionKey, Strata, World,
+    CellPos, Depths, GRAVITY, MACRO_CELLS_PER_TILE, MacroCell, MacroMap, MacroTile, RegionKey, RoadFilm, Strata, World,
 };
-use kn_units::{Meters, Pascals, Seconds};
+use kn_units::{Meters, MetersPerSecond, Pascals, Seconds};
 
 use kn_math::DVec3;
 
@@ -142,7 +142,7 @@ fn a_rut_pushes_its_soil_to_the_berms_to_the_tick_and_remembers_the_load() {
             let cell = CellPos::new(x, z);
             assert_eq!(world.solid_units(cell), -1250);
             let p = world.preconsolidation(cell).value();
-            assert!(p >= pressure && p < pressure * 1.000_25, "{p}");
+            assert!((p / pressure - 1.0).abs() < 1e-6, "{p}");
         }
     }
     // The next pass reads that memory as the depth the ground has settled to under the virgin law (Bekker 1969).
@@ -150,7 +150,7 @@ fn a_rut_pushes_its_soil_to_the_berms_to_the_tick_and_remembers_the_load() {
     let law = wetted(SoilKind::Loam, 0.0);
     let want = libm::pow(pressure / (law.k_c / 0.5 + law.k_phi), 1.0 / law.n);
     let got = s.bekker.deepest.value();
-    assert!(got >= want && got < want * (1.0 + 0.000_25 / law.n), "{got} {want}");
+    assert!((got / want - 1.0).abs() < 1e-6 / law.n, "{got} {want}");
 }
 
 #[test]
@@ -393,7 +393,7 @@ fn paving_has_no_depth_whatever_pressed_it() {
 }
 
 /// Loam dug 10 cm deep to the clay under it and laid back tilled, `1 / 0.8` as thick: a contact meets the tilled loam
-/// from its own top, and the clay under it from the cut's floor.
+/// from its own top, a quarter as stiff as its bank (Terzaghi's loose ground), and the clay under it from the cut's floor.
 #[test]
 fn ploughed_ground_is_met_as_its_fill_and_then_the_bank_under_it() {
     let map = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 2_500), (SoilKind::Clay, 5 * PER_METER)]));
@@ -411,7 +411,9 @@ fn ploughed_ground_is_met_as_its_fill_and_then_the_bank_under_it() {
     let want = [(SoilKind::Loam, 0.0, 0.125), (SoilKind::Clay, 0.125, 0.175)];
     assert_eq!(met.len(), want.len());
     for (got, (kind, top, bottom)) in met.iter().zip(want) {
-        assert_eq!(got.law, wetted(kind, 0.0));
+        let bank = wetted(kind, 0.0);
+        let part = if kind == SoilKind::Loam { 0.25 } else { 1.0 };
+        assert_eq!(got.law, Bekker { k_c: bank.k_c * part, k_phi: bank.k_phi * part, ..bank });
         assert!((got.top - top).abs() < 1e-9 && (got.bottom - bottom).abs() < 1e-9, "{met:?}");
     }
 }
@@ -541,4 +543,91 @@ fn a_hillside_is_pressed_square_to_its_ground() {
         let again = point(terrain.world())[0].1.value();
         assert!((again - datum).abs() < 1e-3 * sunk, "the hill at {datum} reads {again}");
     }
+}
+
+/// A rut pressed 8 cm into wet loam stays 8 cm deep to whatever reads it as the frost goes 40 cm down, cools and comes out
+/// again, and one pressed 1 cm further into the frozen ground is 9 cm deep after the thaw.
+#[test]
+fn frost_leaves_a_ruts_depth_as_it_was() {
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 5 * PER_METER)])));
+    let (cell, width) = (CellPos::new(3, 3), Meters::new(0.3));
+    let press = |terrain: &mut Terrain, floor: i64| {
+        let edit = Edit::Press { cell, floor, pressure: Pascals::new(0.0), berms: [CellPos::new(9, 9); 2], right: 0 };
+        let edits = remembered_on(
+            terrain.world(),
+            vec![edit],
+            (DVec3::ZERO, [0.0, 1.0, 0.0]),
+            width,
+            Pascals::new(f64::INFINITY),
+        );
+        let commits = edits.into_iter().map(|edit| Commit { body: 1, sub: 0, edit }).collect();
+        let _ = terrain.step(commits, &Weather::default(), DT);
+    };
+    let freeze = |terrain: &mut Terrain, cm: u32, skin: u16| {
+        terrain.lay_weather(|_, patch| {
+            patch.set_ground(cell, 200, Depths { frozen: cm * 10_000_000, ..Depths::default() });
+            patch.set_road(RoadFilm { temperature_ck: skin, ..RoadFilm::default() });
+        });
+    };
+    let deep = |terrain: &Terrain, want: f64| {
+        let got = pressed_depth(terrain.world(), cell, width).value();
+        assert!((got - want).abs() < 1e-4, "{got} m, not {want}");
+    };
+    press(&mut terrain, 0);
+    freeze(&mut terrain, 0, 28_315);
+    press(&mut terrain, -2_000);
+    deep(&terrain, 0.08);
+    for (cm, skin) in [(10, 27_215), (40, 25_315)] {
+        freeze(&mut terrain, cm, skin);
+        deep(&terrain, 0.08);
+    }
+    press(&mut terrain, -2_250);
+    freeze(&mut terrain, 0, 28_315);
+    deep(&terrain, 0.09);
+}
+
+/// Soaked clay pressed 40 cm down a 40 µm unit at a time, each press reading its ground back from the last one's memory, was
+/// 40 cm deep to start with to the last press as to the first: rounding by rounding it does not creep.
+#[test]
+fn a_rut_pressed_by_the_hairbreadth_keeps_its_ground() {
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Clay, 5 * PER_METER)])));
+    let (cell, width) = (CellPos::new(3, 3), Meters::new(0.5));
+    let made = Edit::Bank { cell, units: 0 };
+    let _ = terrain.step(vec![Commit { body: 1, sub: 0, edit: made }], &Weather::default(), DT);
+    terrain.lay_weather(|_, patch| patch.set_ground(cell, 255, Depths::default()));
+    for floor in 1..=10_000 {
+        let edit =
+            Edit::Press { cell, floor: -floor, pressure: Pascals::new(0.0), berms: [CellPos::new(9, 9); 2], right: 0 };
+        let edits = remembered_each(terrain.world(), vec![edit], width, Pascals::new(f64::INFINITY));
+        let commits = edits.into_iter().map(|edit| Commit { body: 1, sub: 0, edit }).collect();
+        let _ = terrain.step(commits, &Weather { rain: MetersPerSecond::new(1e-6), ..Weather::default() }, DT);
+    }
+    let deep = pressed_depth(terrain.world(), cell, width).value();
+    println!("{deep} m");
+    assert!((deep - 0.4).abs() < 0.01, "{deep} m");
+}
+
+/// Loam with 6 cm lying loose on it that a shoe comes onto and presses 300 kPa through, 5 cm into the ground: the pressure is the
+/// loam's, which Bekker's law has 0.3 m wide steel sink into it by `(p / k)^(1 / n)`, 0.10 m. Made over as if the loose
+/// soil had only packed, it stood for 0.6 m, and a dozer's tracks paid for ground that never was.
+#[test]
+fn a_press_through_a_thin_loose_layer_is_the_grounds_under_it() {
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 5 * PER_METER)])));
+    let (cell, width, pressure) = (CellPos::new(3, 3), Meters::new(0.3), Pascals::new(3e5));
+    // 1,500 units of 40 µm, each as many ticks as loose loam's 1,400 kg/m³.
+    let ticks = 1_500 * 1_400;
+    let berms = [CellPos::new(9, 9); 2];
+    let edits = [
+        Edit::Deposit { cell, kind: SoilKind::Loam, ticks },
+        Edit::Till { cell },
+        Edit::Press { cell, floor: -PER_METER / 20, pressure, berms, right: 0 },
+    ];
+    for edit in edits {
+        let _ = terrain.step(vec![Commit { body: 1, sub: 0, edit }], &Weather::default(), DT);
+    }
+    assert!(terrain.world().fill(cell).is_empty());
+    let deep = pressed_depth(terrain.world(), cell, width).value();
+    let hand = SoilKind::Loam.params().sinkage.sinkage(width, pressure).value();
+    println!("{deep} m, by hand {hand}");
+    assert!((deep - hand).abs() < 1e-3 * hand && hand < 0.11, "{deep} m against {hand}");
 }

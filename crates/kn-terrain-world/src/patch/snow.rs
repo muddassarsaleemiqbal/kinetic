@@ -15,6 +15,8 @@ pub struct SnowCover {
     pub mm: u16,
     /// Its density, 0 to 255 for 50 to 900 kg/m³.
     pub packing: u8,
+    /// How far sliding tyres have polished its top to ice, 0 to 255 for none to all of it.
+    pub glaze: u8,
 }
 
 impl SnowCover {
@@ -23,9 +25,9 @@ impl SnowCover {
     pub fn new(mass: KilogramsPerSquareMeter, density: KilogramsPerCubicMeter) -> Self {
         let share = (density.value() - LIGHTEST) / (DENSEST - LIGHTEST);
         let packing = u8::try_from(whole(share * 255.0).min(255)).unwrap_or(u8::MAX);
-        let flat = Self { mm: 0, packing };
+        let flat = Self { mm: 0, packing, glaze: 0 };
         let mm = whole(mass.value() / flat.density().value() * 1e3);
-        Self { mm: u16::try_from(mm).unwrap_or(u16::MAX), packing }.settled()
+        Self { mm: u16::try_from(mm).unwrap_or(u16::MAX), packing, glaze: 0 }.settled()
     }
 
     /// Its depth.
@@ -46,15 +48,31 @@ impl SnowCover {
         KilogramsPerSquareMeter::new(self.depth().value() * self.density().value())
     }
 
-    /// The same mass packed to `density`, or as it is where it is denser already.
+    /// The same mass packed to `density`, its top as polished, or as it is where it is denser already.
     #[must_use]
     pub fn packed(self, density: KilogramsPerCubicMeter) -> Self {
-        if density.value() > self.density().value() { Self::new(self.mass(), density) } else { self }
+        if density.value() > self.density().value() {
+            Self { glaze: self.glaze, ..Self::new(self.mass(), density) }.settled()
+        } else {
+            self
+        }
+    }
+
+    /// The share of its top that is polished to ice.
+    #[must_use]
+    pub fn polished(self) -> f64 {
+        f64::from(self.glaze) / 255.0
+    }
+
+    /// Its top polished by `more` steps of 255.
+    #[must_use]
+    pub const fn polish(self, more: u8) -> Self {
+        Self { glaze: self.glaze.saturating_add(more), ..self }.settled()
     }
 
     /// No snow has no density.
     const fn settled(self) -> Self {
-        if self.mm == 0 { Self { mm: 0, packing: 0 } } else { self }
+        if self.mm == 0 { Self { mm: 0, packing: 0, glaze: 0 } } else { self }
     }
 }
 

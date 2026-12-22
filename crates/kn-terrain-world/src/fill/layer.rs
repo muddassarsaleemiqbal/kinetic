@@ -123,15 +123,22 @@ impl World {
     /// ground does not count.
     #[must_use]
     pub fn kind_at(&self, cell: CellPos, height: i64) -> Option<SoilKind> {
-        let mut top = self.solid_units(cell);
-        for layer in self.fill(cell).iter().rev() {
-            let under = top - i64::from(layer.units);
-            if height > under {
-                return Some(layer.kind);
-            }
-            top = under;
+        if let Some(layer) = self.fill_at(cell, height) {
+            return Some(layer.kind);
         }
-        self.strata(cell)?.kind_at(self.original_units(cell) - height.min(top))
+        let native = self.solid_units(cell) - self.fill_units(cell);
+        self.strata(cell)?.kind_at(self.original_units(cell) - height.min(native))
+    }
+
+    /// The layer of the fill at `cell` just under `height` (40 µm units), its top where `height` is over it: `None` in the
+    /// native ground.
+    #[must_use]
+    pub fn fill_at(&self, cell: CellPos, height: i64) -> Option<&Layer> {
+        let mut top = self.solid_units(cell);
+        self.fill(cell).iter().rev().find(|layer| {
+            top -= i64::from(layer.units);
+            height > top
+        })
     }
 
     /// What the fill at `cell` gives up when its top `units` are cut: its ticks by kind, and what is left of it.

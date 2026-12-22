@@ -34,12 +34,13 @@ impl World {
         }
     }
 
-    /// Packs the snow cover at `cell` to `density` under a wheel; a cover denser than that stays as it is.
-    pub fn pack_snow(&mut self, cell: CellPos, density: KilogramsPerCubicMeter) {
+    /// Packs the snow cover at `cell` to `density` under a wheel, a cover denser than that staying as it is, and polishes its
+    /// top by `glaze` steps of 255 ([`SnowCover::polish`]).
+    pub fn pack_snow(&mut self, cell: CellPos, density: KilogramsPerCubicMeter, glaze: u8) {
         if let Some(patch) = self.patches.get_mut(PatchKey::of(cell))
             && let Some(cover) = patch.snow(cell)
         {
-            patch.set_snow(cell, cover.packed(density));
+            patch.set_snow(cell, cover.packed(density).polish(glaze));
         }
     }
 }

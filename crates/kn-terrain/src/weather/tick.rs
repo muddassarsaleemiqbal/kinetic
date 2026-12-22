@@ -2,15 +2,16 @@
 //!
 //! Rain stands on the ground, soaks into it, drains and dries, and frost goes into it and out again, each cell by its own soil and its own water
 //! ([`super::ground`]); ground under the water table is saturated. What a wheel pressed into a cell stays as deep as it was when the weather
-//! hardens or softens the soil: the pressure the cell remembers it by changes with its law.
+//! wets or dries the soil: the pressure the cell remembers it by changes with its law.
 
 use kn_terrain_soil::{REFERENCE_WIDTH, SoilKind};
 use kn_terrain_world::{CELL, CellPos, Depths, PATCH_CELLS, PUDDLE_MAX_NM, PatchKey, World};
 use kn_units::{Kelvin, Meters, MetersPerSecond, Seconds};
 
 use super::ground::{Cell, Falls};
+use super::heave::{Heave, heave};
 use super::paved::{Lay, standing};
-use crate::contact::bank_kind;
+use crate::contact::bank_law;
 
 /// The weather over the terrain, as the weather systems (plan 1.30, 1.31) will pass it; for now the caller's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -105,21 +106,30 @@ pub(crate) fn nanometres(rate: MetersPerSecond, dt: Seconds) -> u32 {
     out
 }
 
-/// Runs the weather over every made patch, in patch order, for a tick of `dt`.
-pub(crate) fn weather_tick(world: &mut World, weather: &Weather, dt: Seconds) {
+/// Runs the weather over every made patch, in patch order, for a tick of `dt`; what [`weather_over`] gives back.
+pub(crate) fn weather_tick(world: &mut World, weather: &Weather, dt: Seconds) -> Vec<(PatchKey, f64)> {
     let keys = world.patch_keys();
-    weather_over(world, weather, dt, &keys);
+    weather_over(world, weather, dt, &keys)
 }
 
 /// Runs the weather over the patches `keys`, in their order, for a tick of `dt`. Each cell's tick reads only that
 /// cell, so a patch ticked alone, later, gets what it would have got with the rest (streaming's catch-up, §2.5).
-pub(crate) fn weather_over(world: &mut World, weather: &Weather, dt: Seconds, keys: &[PatchKey]) {
+///
+/// Gives back the patches a thaw has slumped the ruts of and how far, as the exponent of the ground at their middle ([`heave`]).
+pub(crate) fn weather_over(
+    world: &mut World,
+    weather: &Weather,
+    dt: Seconds,
+    keys: &[PatchKey],
+) -> Vec<(PatchKey, f64)> {
+    let mut slumped = Vec::new();
     let base = nanometres(weather.rain, dt);
     let under =
         weather.front.map_or(base, |f| nanometres(MetersPerSecond::new(weather.rain.value() + f.rain.value()), dt));
     let evaporation = nanometres(weather.evaporation, dt);
     for &key in keys {
         let origin = key.origin();
+        let middle = CellPos::new(origin.x + PATCH_CELLS / 2, origin.z + PATCH_CELLS / 2);
         let mut cells = Vec::with_capacity(1024);
         let mut lay = None;
         for z in 0..PATCH_CELLS {
@@ -138,12 +148,29 @@ pub(crate) fn weather_over(world: &mut World, weather: &Weather, dt: Seconds, ke
             }
         }
         for (cell, now, standing) in cells {
+            if let Some(thaw) = thawed(world, cell, now) {
+                // The ground forgets the loads that packed it as it loosens.
+                world.remould(cell, |p| p * kn_math::det::exp(-thaw.strength));
+                if cell == middle && thaw.shape > 0.0 {
+                    slumped.push((key, thaw.shape));
+                }
+            }
             set_ground(world, cell, now);
             if let Some(patch) = world.patch_mut(key) {
                 patch.set_puddle_nm(cell, standing);
             }
         }
     }
+    slumped
+}
+
+/// What a thaw does to `cell` as its ground goes to `now`.
+fn thawed(world: &World, cell: CellPos, (moisture, now): (u8, Depths)) -> Option<Heave> {
+    let was = world.patch(PatchKey::of(cell))?.depths(cell);
+    if was.frozen == 0 {
+        return None;
+    }
+    heave(surface_kind(world, cell)?, f64::from(moisture) / 255.0, (was, now))
 }
 
 /// `falls` on `cell` as the roofs over the world let it through.
@@ -207,13 +234,13 @@ fn on_paving(
 fn set_ground(world: &mut World, cell: CellPos, (moisture, depths): (u8, Depths)) {
     let key = PatchKey::of(cell);
     let Some(patch) = world.patch(key) else { return };
-    let was = (patch.moisture_frost(cell), patch.compaction(cell).unwrap_or(0));
-    let pressed = was.1 > 0 && was.0 != Some((moisture, depths.frost_cm()));
-    let before = pressed.then(|| world.condition(cell));
+    let changed = patch.moisture_frost(cell).is_some_and(|(was, _)| was != moisture);
+    let pressed = changed && patch.compaction(cell).is_some_and(|c| c > 0);
+    let solid = world.solid_units(cell);
+    let before = pressed.then(|| bank_law(world, cell, solid));
     world.set_ground(cell, moisture, depths);
-    let Some(before) = before else { return };
-    let (after, kind) = (world.condition(cell), bank_kind(world, cell, world.solid_units(cell)));
-    let (old, new) = (before.law(kind, before.hard()), after.law(kind, after.hard()));
+    let Some(old) = before else { return };
+    let new = bank_law(world, cell, solid);
     if old != new {
         world.remould(cell, |p| new.pressure(REFERENCE_WIDTH, old.sinkage(REFERENCE_WIDTH, p)));
     }

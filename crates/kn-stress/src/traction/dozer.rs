@@ -7,13 +7,15 @@
 //! T3's 50 m³ heap of loam and gravel 40 m across T3's rolling ground, then the dozer backs off, goes round the heap
 //! and pushes it back; `k` dozers in lanes 24 m apart at scale `k`.
 
+mod cab;
 mod lift;
 pub mod machine;
 pub mod measure;
 pub mod route;
 
+pub use cab::{Cabs, Gauge, Hands};
 pub(crate) use machine::dozer;
-pub use machine::{Dozer, Gauge, Reading, Scene, scene};
+pub use machine::{Dozer, Reading, Scene, scene};
 
 #[cfg(test)]
 mod tests;

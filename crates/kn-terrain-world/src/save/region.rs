@@ -42,11 +42,12 @@ struct PatchDelta {
     bank: Vec<(u16, i32)>,
     fill: Fill,
     dug: Vec<(u16, i32)>,
-    compaction: Vec<(u16, u16)>,
+    compaction: Vec<(u16, u32)>,
     moisture_frost: Vec<(u16, u16)>,
     depths: Vec<(u16, Depths)>,
     snow_mm: Vec<(u16, u16)>,
     snow_density: Vec<(u16, u8)>,
+    snow_glaze: Vec<(u16, u8)>,
     puddle_nm: Vec<(u16, u32)>,
     strata: Vec<(u16, u16)>,
     soaked_mm: Vec<(u16, u16)>,
@@ -104,6 +105,7 @@ impl World {
                     depths: encode(&patch.depths),
                     snow_mm: encode(&patch.snow_mm),
                     snow_density: encode(&patch.snow_density),
+                    snow_glaze: encode(&patch.snow_glaze),
                     puddle_nm: encode(&patch.puddle_nm),
                     strata: encode(&patch.strata),
                     soaked_mm: encode(&patch.soaked_mm),
@@ -146,6 +148,9 @@ impl World {
             p.dug = d.dug;
             p.compaction = decode(&d.compaction, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.moisture_frost = decode(&d.moisture_frost, PATCH_AREA).ok_or(SaveError::Patch)?;
+            if !d.snow_glaze.is_empty() {
+                p.snow_glaze = decode(&d.snow_glaze, PATCH_AREA).ok_or(SaveError::Patch)?;
+            }
             if !d.depths.is_empty() {
                 p.depths = decode(&d.depths, PATCH_AREA).ok_or(SaveError::Patch)?;
             }

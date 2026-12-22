@@ -9,9 +9,10 @@
 use kn_math::DVec3;
 use kn_terrain_soil::SoilKind;
 
-use super::Scene;
 use super::measure::determinism;
 use super::route::{Route, Seen};
+use super::{Hands, Scene};
+use crate::terrain::benches::{Bench, Cabs, Hold, Wetness};
 
 /// The most the grousers can shear, N.
 fn shear() -> f64 {
@@ -37,7 +38,9 @@ fn c2_dozer_takes_a_slice_of_its_heap_within_its_grousers_shear() {
     let shear = shear();
     assert!(held > 0.35 * shear && held < shear, "pushed {held} N against the grousers' {shear} N");
     assert!(r.at.x > 9.0 && r.at.y > 1.0 && r.at.y < 1.9, "{r:?}");
-    assert!(sunk > 1e-2 && sunk < 0.2, "{sunk} m");
+    // Its inner track goes over the loose toe of the heap beside its slice and presses that down by up to 0.6 m; its outer one runs
+    // on loam, 0.1 m deep.
+    assert!(sunk > 1e-2 && sunk < 0.3, "{sunk} m");
     let (wide, one) = determinism(1, 8);
     assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
 }
@@ -82,4 +85,37 @@ fn a_dozer_that_stalls_comes_back_for_half_the_slice() {
         (route.slice - 0.5 * slice).abs() < 1e-12 && (route.aside - first - route.slice).abs() < 1e-12,
         "{route:?}"
     );
+}
+
+/// The terrain lab's dozer in a person's hands: it stands while they rest, lifts its blade, backs off at up to T3's 2 m/s and turns left on
+/// its tracks as they ask, and its operator, given his levers back, drives on to his heap.
+#[test]
+fn a_person_drives_it_and_its_operator_takes_over_again() {
+    let (mut site, cabs) = Bench::Blades.open(Wetness::Moist);
+    let Some(Hold::Cabs(Cabs::Dozers(cabs))) = cabs else { panic!("no dozer") };
+    let hull = cabs.hulls()[0];
+    let mut held = |hands: Option<Hands>, seconds: u32| {
+        cabs.take(0, hands);
+        for _ in 0..60 * seconds {
+            let _ = site.frame();
+        }
+        let pose = site.world.pose(hull).unwrap();
+        let ahead = pose.rotation * DVec3::X;
+        (cabs.readings()[0], libm::atan2(-ahead.z, ahead.x))
+    };
+    let rest = Hands::default();
+    let (stood, _) = held(Some(rest), 2);
+    assert!(stood.at.x.abs() < 0.05 && stood.leg == 0, "{stood:?}");
+    let (lifted, _) = held(Some(Hands { blade: 1.0, ..rest }), 2);
+    assert!((0.4..0.8).contains(&(lifted.blade - stood.blade)), "{} to {}", stood.blade, lifted.blade);
+    let (back, straight) = held(Some(Hands { drive: -1.0, ..rest }), 4);
+    // Slewing at 1 m/s² he covers 6 m in the 4 s, less what the drive lags and the tracks slip.
+    println!("{:.2} m back, heading {straight:.3}", back.at.x);
+    assert!((-6.0..-4.0).contains(&back.at.x) && straight.abs() < 0.05, "{back:?} {straight}");
+    let (_, turned) = held(Some(Hands { turn: 1.0, ..rest }), 4);
+    println!("turned {turned:.2} rad");
+    assert!((0.6..1.7).contains(&turned), "{turned}");
+    let (on, _) = held(None, 12);
+    println!("his operator at {:.2} m, leg {}", on.at.x, on.leg);
+    assert!(on.at.x > back.at.x + 1.0 && !cabs.taken(0), "{on:?}");
 }

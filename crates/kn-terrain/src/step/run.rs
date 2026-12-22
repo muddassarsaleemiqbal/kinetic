@@ -1,12 +1,13 @@
 //! The five phases of a terrain step (`terrain.md` §6.5).
 
-use kn_terrain_soil::{Ledger, SoilKind};
+use kn_terrain_soil::{Ledger, REFERENCE_WIDTH, SoilKind};
 use kn_terrain_world::{
     Bearing, CELL, CellPos, FinePatch, MacroMap, PatchKey, Roof, SaveError, Shore, World, advance_parcels, bear_pass,
     cave_pass, relax_pass,
 };
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
 
+use crate::contact::bank_law;
 use crate::weather::{Weather, weather_tick};
 
 /// Physics steps between two relaxation and caving ticks: 240 Hz to 60 Hz (`terrain.md` §4.3).
@@ -139,12 +140,14 @@ pub enum Edit {
         /// The cell it goes to.
         to: CellPos,
     },
-    /// Packs the snow cover at `cell` to `density` ([`World::pack_snow`]): a wheel's.
+    /// Packs the snow cover at `cell` to `density` and polishes its top ([`World::pack_snow`]): a wheel's.
     Pack {
         /// The cell.
         cell: CellPos,
         /// The density it is left at, unless it is denser already.
         density: KilogramsPerCubicMeter,
+        /// How much more of its top is polished to ice, of 255.
+        glaze: u8,
     },
     /// Bears down on `cell` with `load` over a contact `breadth` broad through this step: what a face near it has to hold
     /// besides itself (`terrain.md` §4.3, edge failure under load). It changes nothing by itself.
@@ -326,7 +329,8 @@ impl Terrain {
         if self.step.is_multiple_of(WEATHER_EVERY) {
             // The weather tick stands for every step since the last one.
             let tick = Seconds::new(dt.value() * 240.0);
-            weather_tick(&mut self.world, weather, tick);
+            let slumped = weather_tick(&mut self.world, weather, tick);
+            self.slump(&slumped);
             self.remember(*weather, tick);
             for key in self.world.patch_keys() {
                 self.world.bake(key);
@@ -344,7 +348,8 @@ impl Terrain {
         while left > 0.0 {
             let tick = Seconds::new(left.min(MINUTE));
             left -= MINUTE;
-            weather_tick(&mut self.world, weather, tick);
+            let slumped = weather_tick(&mut self.world, weather, tick);
+            self.slump(&slumped);
             self.remember(*weather, tick);
         }
         for key in self.world.patch_keys() {
@@ -383,11 +388,11 @@ impl Terrain {
                 }
             }
             Edit::Press { cell, floor, pressure, berms: [left, right], right: share } => {
-                self.world.pack_snow(cell, TRODDEN);
+                self.world.pack_snow(cell, TRODDEN, 0);
                 // The berms lie a cell's middle out from either edge of the contact.
                 let [x, z] = [right.x - left.x, right.z - left.z].map(|n| i32::try_from(n).map_or(0.0, f64::from));
                 let breadth = Meters::new((x.hypot(z) - 1.0).max(1.0) * CELL.value());
-                let out = self.world.press(cell, floor, (pressure, breadth));
+                let out = self.packing(cell, |world| world.press(cell, floor, (pressure, breadth)));
                 let to_right =
                     out.map(|n| u64::try_from(u128::from(n) * u128::from(share) / 65_535).unwrap_or(n).min(n));
                 let mut to_left = out;
@@ -399,15 +404,17 @@ impl Terrain {
                 self.world.heap(left, across.map(|n| -n), to_left);
             }
             Edit::Dig { cell, floor, pressure, to } => {
-                let out = self.world.press(cell, floor, (pressure, CELL));
+                let out = self.packing(cell, |world| world.press(cell, floor, (pressure, CELL)));
                 self.world.heap(to, [to.x - cell.x, to.z - cell.z], out);
             }
             Edit::Loosen { cell } => self.world.forget(cell),
             Edit::Till { cell } => self.world.till(cell),
             Edit::TreadIn { cell, breadth } => self.world.tread_in(cell, breadth),
-            Edit::Knead { cell, pressure, breadth } => self.world.knead(cell, (pressure, breadth), dt),
+            Edit::Knead { cell, pressure, breadth } => {
+                self.packing(cell, |world| world.knead(cell, (pressure, breadth), dt));
+            }
             Edit::Clear { cell, leave, to } => self.world.clear_snow(cell, leave, to),
-            Edit::Pack { cell, density } => self.world.pack_snow(cell, density),
+            Edit::Pack { cell, density, glaze } => self.world.pack_snow(cell, density, glaze),
             Edit::Deposit { cell, kind, ticks } => self.world.deposit_wide(cell, kind, u64::from(ticks)),
             // The step hands the loads to the faces' check.
             Edit::Bear { .. } => {}
@@ -415,6 +422,28 @@ impl Terrain {
                 let _ = self.world.launch(kind, ticks, position, velocity);
             }
         }
+    }
+
+    /// Does `press` to `cell`'s ground. Fill it packs is stiffer after, so the pressure the cell remembers is made over to stand for
+    /// the depth it stood for: read through the denser fill's law as it was, each packing had the ground's memory shallower and
+    /// what stood on it on fresh ground again, and a tyre fell through a ploughed field. Where the press goes through a layer, all of
+    /// it pushed out, what the ground stands in is another soil, not the same one denser, and its memory stays the pressure it is.
+    fn packing<T>(&mut self, cell: CellPos, press: impl FnOnce(&mut World) -> T) -> T {
+        let law = |world: &World| bank_law(world, cell, world.solid_units(cell));
+        let fill = |world: &World| {
+            let layers = world.fill(cell);
+            (layers.len(), layers.iter().map(|l| u64::from(l.ticks)).sum::<u64>())
+        };
+        let ((layers, ticks), old) = (fill(&self.world), law(&self.world));
+        let done = press(&mut self.world);
+        let (left, still) = fill(&self.world);
+        if left > 0 && (left == layers || still == ticks) {
+            let new = law(&self.world);
+            if new != old {
+                self.world.remould(cell, |p| new.pressure(REFERENCE_WIDTH, old.sinkage(REFERENCE_WIDTH, p)));
+            }
+        }
+        done
     }
 
     /// Lowers `cell` by up to `units` into `body`'s cut soil; a cell whose count would not fit the ledger is left as

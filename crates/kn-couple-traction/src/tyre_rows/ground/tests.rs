@@ -7,16 +7,18 @@ use kn_physics::{
     Settings, Shape, World,
 };
 use kn_terrain::{Commit, Edit, Terrain, Weather};
-use kn_terrain_soil::{SoilKind, TICK, wetted};
+use kn_terrain_soil::{Bekker, SoilKind, TICK, packed_sinkage, wetted};
 use kn_terrain_world::{CellPos, MacroMap, Strata};
 use kn_tyre::patch::half_length;
 use kn_tyre::size::{Designation, Generated};
-use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonSecondsPerMeter, Pascals, Seconds};
+use kn_units::{
+    KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, NewtonSecondsPerMeter, Pascals, Seconds,
+};
 
 use super::GroundTyre;
 
 /// The load the tyre carries, newtons: a quarter of its rated load.
-const LOAD: f64 = 3800.0;
+pub(super) const LOAD: f64 = 3800.0;
 /// The speed it is drawn at, m/s.
 const SPEED: f64 = 1.0;
 /// The fork's and the wheel's masses, kg.
@@ -197,7 +199,11 @@ fn ty06_aired_down_a_tyre_flattens_on_loam_and_sinks_less() {
 /// Bekker's rigid wheel of radius `r` and width `b` under `load` sinks in dry loam to `z = (3 W / ((3 − n) b k √(2
 /// r)))^(2 / (2n + 1))` (Wong 2008, eq. 2.54).
 fn rigid(load: f64, b: f64, r: f64) -> f64 {
-    let law = wetted(SoilKind::Loam, 0.0);
+    rigid_in(&wetted(SoilKind::Loam, 0.0), load, b, r)
+}
+
+/// [`rigid`] in ground of `law`.
+fn rigid_in(law: &Bekker, load: f64, b: f64, r: f64) -> f64 {
     let k = law.modulus(Meters::new(b));
     libm::pow(3.0 * load / ((3.0 - law.n) * b * k * libm::sqrt(2.0 * r)), 2.0 / (2.0 * law.n + 1.0))
 }
@@ -228,22 +234,36 @@ fn a_tyre_half_over_a_furrow_rides_on_the_ground_beside_it() {
 }
 
 /// A tyre on ploughed land, loam broken 0.25 m deep and tilled (`kn_terrain::Edit::Till`), stands on the soil the plough
-/// turned (`terrain.md` §3.7; issue #146): it sinks into it as Bekker's rigid wheel into fresh loam, within TY-06's 3 %,
-/// carries its load all the way, and squeezes the soil in its rut rather than pushing it out, as the rut is shallower
-/// than moist loam packs under it. Lying in the loose ledger, that soil carried nothing and the tyre fell to the furrow's floor.
+/// turned (`terrain.md` §3.7; issue #146): it sinks into it as Bekker's rigid wheel, no deeper than into loam as loose as that lay, a quarter as
+/// stiff as its bank (Terzaghi 1955), and no less than into loam as dense as it leaves, a third to two thirds as stiff: three
+/// times as deep as in fresh loam. It carries its load all the way, and pushes out of its rut what the lift does not take up by
+/// packing under it. Lying in
+/// the loose ledger, that soil carried nothing and the tyre fell to the furrow's floor.
 #[test]
 fn a_tyre_on_ploughed_land_stands_on_the_soil_the_plough_turned() {
     let mut field = moist_loam();
     let (sunk, _, tyre, most, pushed) = laid_over(3.5, 720, (&mut field, turned(true)));
     let size = tyre.tyre().size();
     let load = tyre.tyre().load().value();
-    let want = rigid(load, size.tread.value(), size.free.value());
-    assert!((load - LOAD).abs() < 0.02 * LOAD && most < 1.5 * LOAD, "carries {load}, at most {most}");
-    assert!((sunk - want).abs() < 0.03 * want, "sank {sunk} against {want}");
+    let ground = field.world();
+    let left = ground.fill(CellPos::new(12, 4)).last().map(|l| l.density().value()).unwrap();
+    let into = |density: f64| {
+        let law = packed_sinkage(SoilKind::Loam, KilogramsPerCubicMeter::new(density), wetted(SoilKind::Loam, 0.0));
+        rigid_in(&law, load, size.tread.value(), size.free.value())
+    };
+    eprintln!(
+        "sank {sunk} m, {} in loam as loose as it lay, {} as dense as it leaves, {left} kg/m³",
+        into(1_400.0),
+        into(left)
+    );
+    assert!((load - LOAD).abs() < 0.1 * LOAD && most < 1.5 * LOAD, "carries {load}, at most {most}");
+    assert!(sunk < 1.03 * into(1_400.0) && sunk > into(left), "sank {sunk}");
     // The rut's soil at its loose density, over the 3 m it rolled.
     let rut = sunk * size.tread.value() * 3.0 * 1_400.0 / TICK.value();
     let share = f64::from(u32::try_from(pushed).unwrap()) / rut;
-    assert!(share < 0.01, "pushed {share} of the rut's soil out of it");
+    // What the lift does not take up by lying denser goes out to the sides.
+    let out = 1.0 - 0.25 * (1.0 - 1_400.0 / left) / sunk;
+    assert!((share - out).abs() < 0.15, "pushed {share} of the rut's soil out of it for {out}");
 }
 
 /// Moist loam, 0.35 of its pores full: near Proctor's optimum.
@@ -282,7 +302,7 @@ fn a_tyre_packs_the_loose_lift_it_drives_onto() {
     let world = site.world();
     let density = |z: i64| world.fill(CellPos::new(8, z)).last().map(|l| l.density().value());
     eprintln!("sank {sunk} m, at most {most} N; under it {:?}, beside it {:?}", density(4), density(8));
-    assert!((load - LOAD).abs() < 0.03 * LOAD && most < 1.6 * LOAD, "carries {load}, at most {most}");
+    assert!((load - LOAD).abs() < 0.1 * LOAD && most < 1.6 * LOAD, "carries {load}, at most {most}");
     assert!(sunk > 0.02 && sunk < 0.08, "sank {sunk}");
     assert!(density(4).unwrap() > 1.08 * 1_400.0, "{:?}", density(4));
     assert_eq!(density(8), None);

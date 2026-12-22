@@ -1,7 +1,6 @@
 //! The dozer: its hull, its tracks and its blade, as a machine of the terrain's site.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Instant;
 
 use kn_couple_terrain::{Blade, Shoe};
@@ -13,6 +12,7 @@ use kn_terrain_world::{CellPos, MacroMap, UNIT, World as Ground};
 use kn_track::shoe::Plate;
 use kn_units::{Meters, Radians};
 
+use super::cab::Gauge;
 use super::lift::{self, Lift};
 use super::route::{ASIDE, DOWN, OVER, Route, Seen};
 use crate::Hasher;
@@ -49,12 +49,12 @@ pub(in crate::traction) const SPEC: Spec = Spec {
     plate: PLATE,
     motor: MOTOR,
 };
-/// The stations' bottom in the hull's frame, m, and the blade's edge there as it is built, 0.6 m ahead of the hull with
-/// the blade down.
 /// How much of the soil that tracks have packed over the lane's ground he takes off at a pass, m.
 const SHAVE: f64 = 0.1;
 /// How long ahead its operator works the blade for, s: about what the rams take to follow his hand.
 const AHEAD: f64 = 0.35;
+/// The stations' bottom in the hull's frame, m, and the blade's edge there as it is built, 0.6 m ahead of the hull with
+/// the blade down.
 pub(super) const BASE: f64 = -0.5 * HULL.y - DROP;
 pub(super) const EDGE: DVec3 = DVec3::new(3.1, BASE + DOWN, 0.0);
 
@@ -76,33 +76,6 @@ pub struct Dozer {
     /// What it shows the scene's reader.
     #[serde(skip)]
     gauge: Arc<Gauge>,
-}
-
-/// What a dozer shows the scene that reads it: the time its tracks' rows and ruts took, ns, summed, and its reading
-/// after its last step.
-#[derive(Debug, Default)]
-pub struct Gauge {
-    clock: AtomicU64,
-    reading: Mutex<Reading>,
-}
-
-impl Gauge {
-    /// The tracks' time so far, ns.
-    #[must_use]
-    pub fn nanos(&self) -> u64 {
-        self.clock.load(Ordering::Relaxed)
-    }
-
-    /// The dozer's reading after its last step.
-    #[must_use]
-    pub fn reading(&self) -> Reading {
-        *self.reading.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn add(&self, start: Instant) {
-        let ns = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        self.clock.fetch_add(ns, Ordering::Relaxed);
-    }
 }
 
 /// What a dozer is doing.
@@ -135,11 +108,14 @@ impl Dozer {
         }
     }
 
-    /// Sets each sprocket's motor toward the speed and yaw rate its operator asks for.
+    /// Sets each sprocket's motor toward the speed and yaw rate its operator asks for, or the person who has his levers.
     fn steer(&mut self, world: &mut World, ground: &Ground) {
         let Some(seen) = self.seen(world, ground) else { return };
         let h = world.settings().step.value();
-        let ask = self.route.ask(&seen, h);
+        let ask = match self.gauge.hands() {
+            Some(hands) => hands.ask(&mut self.route, seen.blade, h),
+            None => self.route.ask(&seen, h),
+        };
         let oil = self.lift.work(world, self.route.blade);
         match &mut self.power {
             Some(p) => p.before(world, (self.tracks.rates(ask.speed, ask.yaw), oil), h),
@@ -190,8 +166,7 @@ impl Machine for Dozer {
         if let Some(p) = &mut self.power {
             p.after(world, h);
         }
-        let reading = self.reading(world);
-        *self.gauge.reading.lock().unwrap_or_else(PoisonError::into_inner) = reading;
+        self.gauge.show(self.reading(world));
     }
 
     fn fill(&mut self, _world: &mut World, id: u32, soil: &mut Ledger) -> bool {

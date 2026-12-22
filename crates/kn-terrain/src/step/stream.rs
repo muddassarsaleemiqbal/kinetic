@@ -67,7 +67,8 @@ impl Terrain {
         let skip = usize::try_from(since.saturating_sub(first)).unwrap_or(usize::MAX);
         let missed: Vec<_> = self.history.iter().skip(skip).copied().collect();
         for (weather, dt) in missed {
-            weather_over(&mut self.world, &weather, dt, &keys);
+            let slumped = weather_over(&mut self.world, &weather, dt, &keys);
+            self.slump(&slumped);
         }
         for key in keys {
             self.world.bake(key);

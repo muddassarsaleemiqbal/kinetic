@@ -27234,5 +27234,101 @@ stalled, the soil's ledger balanced. On his own engine and oil the first goes to
 at the loose soil he left: it costs his tracks as much to press as firm ground would, 120 kN of the 210 they pull. T6-engines' four
 dozers no longer give their heaps up.
 
-**Left.** Loose soil's softness under a track (G10 of the ground's list, next). The heap of 50 m³ to its end: about 15 min of the
+**In the terrain lab.** Bench 4's dozer is this one, on its own engine and oil, in place of the rig on ideal drives. A person takes its levers
+with `Y` and `H` (tracks ahead and back), `B` and `N` (turning) and `I` and `K` (the blade up and down, which stays where it is let go), and `G`
+gives them back; its operator goes on from there. Its tracks are drawn as the excavator's are, and the panel reads its engine, its
+tracks' oil, the blade's push and height (`a_person_drives_it_and_its_operator_takes_over_again`).
+
+**Left.** Loose soil's softness under a track is §880. The heap of 50 m³ to its end: about 15 min of the
 machine's time.
+
+## 880. Ground is as stiff, and as strong under a footing, as it is packed (`kn_terrain_soil::packed_sinkage`, `footing_strength`; `terrain.md` §3.1, §3.7) (2026-12-22)
+
+**Context.** Soil laid as fill had the cohesion and friction its density gives it (§644) and its bank's moduli of sinkage. A
+ploughed field was as hard to press as a meadow, a rolled road no harder, and a dozer paid 120 kN of its tracks' 210 to press
+the loose soil it had just spilt.
+
+**Decision.**
+
+- **Stiffness.** A fill's `k_c` and `k_φ` are its bank's times 0.25 as loose as it falls, 1 at its bank's density and 3.9 at Proctor's
+  greatest, in proportion to the logarithm between them. The three are the middles of Terzaghi's ranges for a 0.3 m plate on loose,
+  medium and dense sand, 8 to 25, 25 to 125 and 125 to 375 MN/m³ ("Evaluation of coefficients of subgrade reaction", *Géotechnique* 5, 1955, as Das,
+  *Principles of Foundation Engineering*, gives them), and 3.9 is inside the design's 2 to 4. That loam and clay go as far
+  as sand is an estimate. Frozen, the ice bears and not the packing. As a wheel packs the fill under it, the pressure the cell remembers is made
+  over to the stiffer law, so that it stands for the depth it stood for (`Terrain::packing`); left as it was, each packing had the
+  wheel on fresh ground again, and a tyre fell through a ploughed field.
+- **Local shear.** What a footing may carry is reckoned with two thirds of the soil's cohesion and of its friction's tangent where
+  it is as loose as it falls, as it squashes before a wedge of it slides (Terzaghi 1943), and with all of both from the bank's density up. What the soil holds along the ground is left whole.
+
+**Effect.** On engine and oil the dozer now takes slice after slice of the heap to the lane's end without a stall. A light truck's tyre rides 7 cm deep
+over 25 cm of ploughed loam and leaves it 13 % denser, where it sank 2 cm.
+
+Where a press goes through a layer and pushes all of it out, the memory is the next soil's and stays the pressure it is: made over as if the
+loose soil had only packed, 290 kPa through 6 cm of it stood for a rut 0.66 m deep, and the dozer's inner track stalled on it.
+
+**Tests.** `rolled_fill_bears_a_plate_stiffer_and_loose_fill_softer`, `loose_soil_fails_under_a_footing_at_two_thirds_of_its_strength`,
+`ploughed_ground_is_met_as_its_fill_and_then_the_bank_under_it`.
+
+## 881. A rut keeps its depth through rounding and through frost (`kn_terrain_world::World::preconsolidation`; `terrain.md` §2.4) (2026-12-22)
+
+**Context.** A cell remembers how deep it was pressed as the pressure that did it (§161). Two things changed the depth that no
+wheel had pressed.
+
+- **Rounding.** The design's 16 bits over six decades are 0.021 % of the pressure a step. In wet clay, with Wong's `n = 0.11`, that is
+  0.19 % of the depth, 0.8 mm of a rut 0.4 m deep, while a rut is pressed a few hundredths of a millimetre at a time and each
+  press rounded up. A 40 t dozer in mud read the clay under it 0.2 m higher than it had ever stood.
+- **Frost.** Frozen ground is up to a hundred times as stiff, so the pressure was made over when frost came and went (§721), by the
+  centimetre of its depth. What it gained inside a centimetre, or as it cooled, or as its top thawed was missed: three frosts and thaws
+  left a rut twenty times the pressure it had. And 10 MPa, the scale's end, is less than a rut 10 cm deep in frozen loam stands for.
+
+**Decision.** The memory has 2²⁴ steps (32 bits a cell, 2 KB more a patch). It is kept by the law of the ground without its frost: what
+presses frozen ground still meets frozen ground, and what it leaves is remembered as the depth it is. Only a change in the soil's water makes it over.
+
+**Effect.** The dozer in mud, which stuck, now sinks to its belly and wallows on: its clay holds 117 kN of thrust and pressing its
+rut takes 40.
+
+**Tests.** `a_rut_pressed_by_the_hairbreadth_keeps_its_ground` (0.4 m in 10,000 presses, to 4 mm), `frost_leaves_a_ruts_depth_as_it_was`,
+`a_dozer_sinks_to_its_belly_in_mud_and_wallows_on`.
+
+## 882. Soil sticks to steel by its water (`kn_terrain_soil`'s `stick`; `terrain.md` §3.6) (2026-12-22)
+
+**Decision.** The adhesion of the bank to a blade, a share, a bucket or a belly is its table's value where it is stickiest, at a
+saturation of 0.75; it falls to nothing at 0.35 and to 0.3 of it in a slurry, the law loose soil in a bucket already had (`cling`).
+The clay of R. A. Birch, E. I. Ekwue and C. J. Phillip (*West Indian J. Engineering* 38(2):52–58, 2016, table 2) at 15 to 30 % of water sticks with 0.22, 1.8, 3.1 and 5.7 kPa; the law
+is within 0.18 of the greatest at each, and our clay's 6 kPa is their greatest. The slurry's 0.3 is an estimate. Ground whose water nobody counts keeps its
+table's value. Steel never holds a soil by more friction than the soil has in itself.
+
+**Torn peat** (the ground list's G17) needs nothing more. The design lowers peat's `k_c` and `k_φ` by 60 to 80 % under a torn mat. With the
+30 % of its cohesion that §648 leaves it, a 0.5 m footing in a rut 0.3 m deep may put down some 34 kPa, and the lowered moduli would bear 29:
+the capacity already stops it where they would. `mat_capacity` keeps no caller, for §648's reason.
+
+**Test.** `clay_sticks_to_steel_as_its_water_has_it`.
+
+## 883. A winter slumps shallow ruts and loosens their floors (`kn-terrain`'s `weather::heave`; `terrain.md` §10.2 Q5) (2026-12-22)
+
+**Context.** The owner's decision has shallow ruts heal by rain and by freeze and thaw. Rain was built (§695).
+
+**Decision.** L. W. Gatto froze and thawed ruts and a rill in clayey silt ("Freeze-thaw effects on vehicular ruts and natural rills", IAHS Publ. 249:71–79, 1998). Three cycles at 23 % of water by volume
+took 9 % off the ruts' hydraulic radius and 35 % off their strength; two at 35 % took 33 % off a rill's; ruts at 34 % lost 81 % of
+their strength in, as we take it, three. By the cycle, as exponents: 0.031 and 0.20 for the shape, 0.144 and 0.55 for the strength, straight lines in the
+water between and past them. A thaw of 5 cm is a cycle, and a shallower one does its share by the centimetre. The shape's part goes through the
+same smoothing as the rain's, so what is deeper than 5 cm stays; the strength's comes off the pressure the ground remembers, at any depth.
+Loam, silt, clay and peat do this; sand and stones grow no ice lenses.
+
+**Left.** Fill thawed loose keeps its density.
+
+**Tests.** `it_does_what_gattos_ruts_did`, `a_winter_slumps_a_rut_and_loosens_its_floor`.
+
+## 884. Sliding tyres polish trodden snow to ice (`SnowCover::glaze`; `terrain.md` §3.6) (2026-12-22)
+
+**Decision.** A cell of snow keeps how much of its top is ice, and a tyre on it holds between 0.40 and the design's glaze, 0.14 (0.10 to
+0.18), in proportion. The tyre's friction makes it: 80 kJ of sliding work on a square metre leaves `1/e` of the snow as snow. A locked wheel does
+that in some eleven passes, one spinning on the spot in about a second, and one that rolls freely needs over a thousand. The number is an estimate, 0.26 mm of
+snow melted, checked against a track at 0 °C where 642 cars without studs left packed snow 22 to 23 % less grip than cars with them (M. Malmivuo and J. Luoma, *Eur. Transp. Res. Rev.* 9:2, 2017): ours
+lose 18 % at a guessed 1 % of slip. A centimetre of new snow, once packed, hides the ice. A tyre carries what is less than a step
+of the cell's 255 on to the next cells, so slow polishing is not lost.
+
+**Left.** Cold snow polishes as fast as snow at 0 °C. The grip is the tyre's on hard ground under snow; a tyre in snow over soil still
+goes by the soil, and shoes and soles by theirs.
+
+**Test.** `a_spinning_tyre_polishes_the_snow`.

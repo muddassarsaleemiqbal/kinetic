@@ -7,7 +7,8 @@
 //! fraction `c` and organic fraction `m` (E. E. Alberts et al., "Soil component", WEPP hillslope profile model
 //! documentation, NSERL report 10, 1995, eqs 7.5.2, 7.5.4 and 7.6.1). The ground keeps no account of how old each rut is,
 //! so its fall is taken as `exp(−R / b)`: the same at `R = b`, slower in the first rain and faster in the last. Stones
-//! do not wash, so gravel and crushed rock keep their ruts, and frozen ground keeps its own till it thaws.
+//! do not wash, so gravel and crushed rock keep their ruts, and frozen ground keeps its own till it thaws. A thaw slumps them
+//! too, by its own law (`crate::weather`'s `heave`).
 //!
 //! **Where to.** A cell's soil goes to its four neighbours by how much more it stands out of the ground round it than
 //! they do, which is how splash moves it. Its standing out is reckoned from the eight cells half a metre round it, so a
@@ -50,6 +51,26 @@ fn washes(kind: SoilKind) -> Option<f64> {
         SoilKind::Gravel | SoilKind::Snow | SoilKind::CrushedRock => return None,
     };
     Some(63.0 + 62.7 * kn_math::det::ln(50.0 * organic) + 1570.0 * clay - 2500.0 * clay * clay)
+}
+
+/// What smooths the ground, and how much of it in one pass.
+#[derive(Clone, Copy)]
+enum Wear {
+    /// Rain, mm.
+    Rain(f64),
+    /// A thaw, the same exponent for whatever soil it moves (`crate::weather`'s `heave`).
+    Thaw(f64),
+}
+
+impl Wear {
+    /// The exponent a rut in `kind` falls by: none for ground this leaves alone.
+    fn exponent(self, kind: SoilKind) -> Option<f64> {
+        let washed = washes(kind)?;
+        Some(match self {
+            Self::Rain(mm) => mm / washed,
+            Self::Thaw(by) => by,
+        })
+    }
 }
 
 /// A patch's surface and the ring round it, m.
@@ -96,10 +117,17 @@ impl Terrain {
         let mut left = rain.value().max(0.0);
         for _ in 0..PASSES {
             let now = left.min(PASS * quickest);
-            if now <= 0.0 || !self.smooth(key, now) {
+            if now <= 0.0 || !self.smooth(key, Wear::Rain(now)) {
                 return;
             }
             left -= now;
+        }
+    }
+
+    /// Smooths the ruts of the patches a thaw has slumped, each by its exponent.
+    pub(super) fn slump(&mut self, slumped: &[(PatchKey, f64)]) {
+        for &(key, by) in slumped {
+            let _ = self.smooth(key, Wear::Thaw(by));
         }
     }
 
@@ -111,8 +139,8 @@ impl Terrain {
         Window { origin, heights }
     }
 
-    /// One pass of `rain` mm over patch `key`: whether anything moved.
-    fn smooth(&mut self, key: PatchKey, rain: f64) -> bool {
+    /// One pass of `wear` over patch `key`: whether anything moved.
+    fn smooth(&mut self, key: PatchKey, wear: Wear) -> bool {
         let window = self.window(key);
         let mut moves = Vec::new();
         for dz in 0..PATCH_CELLS {
@@ -134,10 +162,10 @@ impl Terrain {
         let mut moved = false;
         for Move { from, to, height } in moves {
             let Some((kind, most)) = self.washable(from) else { continue };
-            let Some(b) = washes(kind) else { continue };
+            let Some(by) = wear.exponent(kind) else { continue };
             // A rut two cells wide takes a share from one side, and of its eight cells round two lie in it: it stands out
             // by three quarters of its depth.
-            let share = (1.0 - kn_math::det::exp(-rain / b)) / 0.75;
+            let share = (1.0 - kn_math::det::exp(-by)) / 0.75;
             let volume = share * height * CELL.value() * CELL.value();
             let mass = Kilograms::new(volume * kind.params().loose_density.value());
             let Some((ticks, _)) = ticks_in(mass) else { continue };

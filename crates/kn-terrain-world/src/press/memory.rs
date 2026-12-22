@@ -11,7 +11,11 @@ use crate::relax::floor_u64;
 use crate::world::World;
 
 /// The scale's low end: the pressure of the least word above zero. The scale runs six decades to
-/// [`PRESSURE_HIGH`] (`terrain.md` §2.4) in 65,535 steps, 0.021 % a step.
+/// [`PRESSURE_HIGH`] (`terrain.md` §2.4) in 2²⁴ steps, 8·10⁻⁷ of the pressure a step.
+///
+/// The design's 16 bits are 0.021 % a step, which in wet clay (Wong's `n = 0.11`) is 0.19 % of the depth the pressure stands
+/// for: 0.8 mm of a rut 0.4 m deep. A rut is pressed a few hundredths of a millimetre a step, each press rounding its
+/// memory up, and a dozer that dug itself into mud so read its ground 0.2 m higher than it had ever stood.
 pub const PRESSURE_LOW: Pascals = Pascals::new(10.0);
 /// The scale's high end, 10 MPa (`terrain.md` §2.4): a greater pressure is remembered as this.
 pub const PRESSURE_HIGH: Pascals = Pascals::new(10e6);
@@ -20,16 +24,18 @@ pub const PRESSURE_HIGH: Pascals = Pascals::new(10e6);
 const STRIP: Meters = Meters::new(0.5);
 
 /// Steps in the scale.
-const STEPS: f64 = 65_535.0;
+const STEPS: f64 = 16_777_215.0;
+/// The scale's last word.
+const HIGHEST: u32 = 16_777_215;
 /// Decades in the scale.
 const DECADES: f64 = 6.0;
 /// The share of a step by which a pressure may sit over its word and still be read as it: 2·10⁻⁷ of the pressure,
-/// far under the scale's step and over both the logarithm's rounding and the pressure a contact reads back from its
+/// over both the logarithm's rounding and the pressure a contact reads back from its
 /// memory through the virgin curve and its own position (a picometre in depth is 10⁻⁹ of the pressure).
-const ROUNDING: f64 = 1e-3;
+const ROUNDING: f64 = 0.25;
 
 /// The pressure a word stands for: none for zero.
-fn decode(word: u16) -> Pascals {
+fn decode(word: u32) -> Pascals {
     if word == 0 {
         return Pascals::new(0.0);
     }
@@ -38,7 +44,7 @@ fn decode(word: u16) -> Pascals {
 
 /// The least word whose pressure is at or above `p` (so a recorded pressure is never under the one applied, to within
 /// [`ROUNDING`]), within the scale's ends; zero for no pressure.
-fn encode(p: Pascals) -> u16 {
+fn encode(p: Pascals) -> u32 {
     let v = p.value();
     if v.is_nan() || v <= 0.0 {
         return 0;
@@ -47,7 +53,7 @@ fn encode(p: Pascals) -> u16 {
     // lifts it a step, and a load held on its own memory would ratchet the memory up step by step.
     let exact = libm::log10(v / PRESSURE_LOW.value()) * (STEPS - 1.0) / DECADES;
     let step = libm::ceil(exact - ROUNDING).clamp(0.0, STEPS - 1.0);
-    floor_u64(step).and_then(|s| u16::try_from(s + 1).ok()).unwrap_or(u16::MAX)
+    floor_u64(step).and_then(|s| u32::try_from(s + 1).ok()).unwrap_or(HIGHEST)
 }
 
 impl World {
@@ -90,7 +96,7 @@ impl World {
         let left = depth.map_or(0, |units| {
             let gone = f64_of(units) * UNIT.value() / STRIP.value() * core::f64::consts::LOG10_E;
             let steps = libm::round(gone * (STEPS - 1.0) / DECADES);
-            floor_u64(steps).and_then(|n| u16::try_from(n).ok()).map_or(0, |n| word.saturating_sub(n))
+            floor_u64(steps).and_then(|n| u32::try_from(n).ok()).map_or(0, |n| word.saturating_sub(n))
         });
         if let Some(p) = self.patches.get_mut(PatchKey::of(cell)) {
             p.set_compaction(cell, left);

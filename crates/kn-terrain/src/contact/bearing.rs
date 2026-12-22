@@ -41,5 +41,6 @@ pub fn firm_beside(world: &World, q: &PatchQuery) -> Meters {
 pub fn capacity_at(found: &PatchSample, [width, length]: [Meters; 2], depth: Meters) -> Pascals {
     let footing = Footing::new(width, length);
     let shallow = Meters::new(depth.value().clamp(0.0, footing.width.value().max(0.0)));
-    capacity(&footing, shallow, found.shear.cohesion, found.shear.friction, found.bearing.unit_weight)
+    let b = &found.bearing;
+    capacity(&footing, shallow, b.cohesion, b.friction, b.unit_weight)
 }

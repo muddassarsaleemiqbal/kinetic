@@ -96,6 +96,11 @@ pub struct BearingLocal {
     /// it, the walls of its rut: the soil beside a footing is a surcharge its failure wedges must lift (Terzaghi
     /// 1943; Vesić 1973; Das 2010, ch. 3).
     pub embedded: Pascals,
+    /// The cohesion and the friction angle the soil fails with under a footing: its shear strength's, but less in soil so loose
+    /// that it squashes before it slides (`kn_terrain_soil::local_shear`).
+    pub cohesion: Pascals,
+    /// That friction angle.
+    pub friction: Radians,
     /// The soil's unit weight `γ`.
     pub unit_weight: PascalsPerMeter,
     /// The soil's elastic constants under a footing, where cited (`kn_terrain_soil::SoilParams::elastic`).
@@ -125,6 +130,8 @@ pub struct PatchSample {
     pub water_depth: Meters,
     /// The snowpack's depth.
     pub snow_depth: Meters,
+    /// The share of the snow's top that sliding tyres have polished to ice.
+    pub snow_glaze: f64,
     /// The surface's temperature.
     pub surface_temp: Kelvin,
     /// The velocity of a moving deck under the patch: zero on the ground.

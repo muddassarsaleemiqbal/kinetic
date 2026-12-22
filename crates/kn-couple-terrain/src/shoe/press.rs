@@ -457,7 +457,9 @@ impl Shoe {
         }
         let cell = CellPos::under(Meters::new(low.x), Meters::new(low.z));
         let steel = ground.kind_at(cell, ground.solid_units(cell)).map(|kind| kind.params().steel_friction);
-        (libm::tan(steel.unwrap_or(shear.friction).value()), area * shear.adhesion.value())
+        // Where the soil shears more easily than it slips on the steel, a slurry, it shears.
+        let friction = steel.map_or(shear.friction, |s| s.min(shear.friction));
+        (libm::tan(friction.value()), area * shear.adhesion.value())
     }
 
     /// Lifts the contact clear of the ground for the coming step, as a plough body's heel is when its share leaves

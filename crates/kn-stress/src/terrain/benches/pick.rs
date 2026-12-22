@@ -3,7 +3,8 @@
 use super::super::{Site, TerrainKind};
 use super::tester::Dials;
 use super::{blades, plates, rain, shovel, slopes, stony, tester, tipped};
-use crate::machines::digger::{self, Cabs};
+use crate::machines::digger;
+use crate::traction::dozer;
 
 /// How wet a bench's own ground is (`terrain.md` §9.2, the lab's `M` key): its saturation before weather.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -52,7 +53,7 @@ impl Wetness {
 /// What a person works on a bench by hand.
 #[derive(Clone)]
 pub enum Hold {
-    /// The cabs of its diggers.
+    /// The cabs of its diggers or its dozers.
     Cabs(Cabs),
     /// The dials of its wheel testers.
     Dials(Dials),
@@ -70,7 +71,7 @@ pub enum Bench {
     /// Bench 3: a crawler excavator digging T1's trench through loam, clay and sand to bedrock on its own engine and oil,
     /// its operator's levers or a person's opening its valves.
     Trench,
-    /// Bench 4: a dozer pushing T3's heap, a tractor ploughing, a dozer ripping and a power harrow, side by side.
+    /// Bench 4: a dozer on its own engine and oil pushing T3's heap, a tractor ploughing, a dozer ripping and a power harrow, side by side.
     Blades,
     /// Bench 5: a narrow outrigger and a wide mat under one load on soft clay, and cut faces in sand and clay.
     Slopes,
@@ -84,6 +85,15 @@ pub enum Bench {
     Shovel,
     /// Bench 10: buckets of sand, loam, sticky clay and slurry tipped side by side.
     Tipped,
+}
+
+/// The cabs of a bench's machines whose levers a person can take.
+#[derive(Clone)]
+pub enum Cabs {
+    /// Crawler excavators'.
+    Diggers(digger::Cabs),
+    /// Bulldozers'.
+    Dozers(dozer::Cabs),
 }
 
 impl Bench {
@@ -133,7 +143,7 @@ impl Bench {
     }
 
     /// Its site as [`Self::build`] has it, and what a person can work on it by hand: the levers of bench 3's digger, of bench 8's
-    /// with the breaker and the grapple and of the monster scene's, and the dials of bench 2's testers.
+    /// with the breaker and the grapple, of the monster scene's and of bench 4's dozer, and the dials of bench 2's testers.
     #[must_use]
     pub fn open(self, wet: Wetness) -> (Site, Option<Hold>) {
         let k = match self {
@@ -143,13 +153,18 @@ impl Bench {
             }
             Self::Stony => {
                 let (site, cabs) = stony::bench();
-                return (site, cabs.map(Hold::Cabs));
+                return (site, cabs.map(|c| Hold::Cabs(Cabs::Diggers(c))));
+            }
+            Self::Blades => {
+                let (site, cabs) = blades::bench();
+                return (site, Some(Hold::Cabs(Cabs::Dozers(cabs))));
             }
             Self::Trench => 1,
             Self::Monster(TerrainKind::Digger, k) => k,
             _ => return (self.build(wet), None),
         };
-        digger::Scene::new(k).map_or_else(|| (self.build(wet), None), |s| (s.site, Some(Hold::Cabs(s.cabs))))
+        let diggers = digger::Scene::new(k).map(|s| (s.site, Some(Hold::Cabs(Cabs::Diggers(s.cabs)))));
+        diggers.unwrap_or_else(|| (self.build(wet), None))
     }
 
     /// Its site, its own ground as wet as `wet` where it has its own.
@@ -159,7 +174,7 @@ impl Bench {
             Self::Plates => plates::bench(wet),
             Self::Wheels => tester::bench(wet).0,
             Self::Trench => digger::scene(1),
-            Self::Blades => blades::bench(),
+            Self::Blades => blades::bench().0,
             Self::Slopes => slopes::bench(wet),
             Self::Monster(kind, k) => kind.build(k),
             Self::Rain => rain::bench(wet),

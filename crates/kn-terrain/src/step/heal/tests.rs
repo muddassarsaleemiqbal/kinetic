@@ -1,8 +1,8 @@
 //! Ruts of the same shape on several soils under the same rain, and what does not heal.
 
 use kn_terrain_soil::SoilKind;
-use kn_terrain_world::{CellPos, MacroMap, PatchKey, Strata};
-use kn_units::KilogramsPerSquareMeter;
+use kn_terrain_world::{CellPos, Depths, MacroMap, PatchKey, Strata};
+use kn_units::{Kelvin, KilogramsPerSquareMeter, Pascals, Seconds};
 
 use crate::{Commit, Edit, Terrain, Weather};
 
@@ -83,4 +83,44 @@ fn deep_ruts_and_hillsides_stay() {
     let total = hill.world().total();
     rain(&mut hill, 500.0);
     assert_eq!(hill.world().total(), total);
+}
+
+/// Three hard freezes and thaws of a wet sandy loam against three spells of the same weather without frost: the rut is a
+/// quarter shallower or more and its floor remembers less than half the pressure; gravel's rut stays, and so does one under
+/// frost that has not thawed.
+#[test]
+fn a_winter_slumps_a_rut_and_loosens_its_floor() {
+    let winter = |kind: SoilKind, spells: &[f64]| {
+        let mut ground = rutted(kind, 750);
+        let cell = CellPos::new(15, 16);
+        let press = Edit::Press { cell, floor: -751, pressure: Pascals::new(1e5), berms: [cell; 2], right: 0 };
+        let dt = Seconds::new(1.0 / 240.0);
+        let _ = ground.step(vec![Commit { body: 1, sub: 0, edit: press }], &Weather::default(), dt);
+        ground.lay_weather(|key, patch| {
+            for cell in cells(key) {
+                patch.set_ground(cell, 191, Depths::default());
+            }
+        });
+        let start = depth(&ground);
+        for &skin in spells {
+            let weather = Weather { skin: Kelvin::new(skin), ..Weather::default() };
+            // A tick, one step in 240, stands for 240 steps of 90 s: six hours, and each spell is two of them.
+            for _ in 0..480 {
+                let _ = ground.step(Vec::new(), &weather, Seconds::new(90.0));
+            }
+        }
+        (depth(&ground) / start, ground.world().preconsolidation(cell).value())
+    };
+    let (frosts, mild) = ([263.15, 283.15].repeat(3), [283.15; 6]);
+    let (left, holds) = winter(SoilKind::Loam, &frosts);
+    let (same, held) = winter(SoilKind::Loam, &mild);
+    println!("{left} {holds} {same} {held}");
+    assert!((0.45..0.75).contains(&left) && holds < 0.5 * held && same == 1.0, "{left} {holds} {same} {held}");
+    assert_eq!(winter(SoilKind::Gravel, &frosts).0, 1.0);
+    assert_eq!(winter(SoilKind::Loam, &[263.15]).0, 1.0);
+}
+
+fn cells(key: PatchKey) -> impl Iterator<Item = CellPos> {
+    let o = key.origin();
+    (0..32).flat_map(move |z| (0..32).map(move |x| CellPos::new(o.x + x, o.z + z)))
 }

@@ -28,6 +28,8 @@ const FREEZING: f64 = 273.15;
 
 /// The least rain a patch's ruts are smoothed by, kg/m²: a hundredth of what takes a loam's to 1/e.
 const WORTH: f64 = 2.0;
+/// The new snow that hides a polished one's ice, kg/m²: 1 cm of it once tyres have packed it.
+const HIDES: f64 = 5.5;
 /// The most patches smoothed each time the weather is laid.
 const SMOOTHED: usize = 16;
 
@@ -254,7 +256,11 @@ fn weathered(was: SnowCover, (before, pack): (SnowCover, SnowCover), fresh: Kilo
     let gained = mass(pack) - mass(before);
     let cover = |m: f64, depth: f64| {
         let density = if depth > 0.0 { m / depth } else { fresh.value() };
-        SnowCover::new(KilogramsPerSquareMeter::new(m), KilogramsPerCubicMeter::new(density))
+        let new = SnowCover::new(KilogramsPerSquareMeter::new(m), KilogramsPerCubicMeter::new(density));
+        // A centimetre of new snow, packed, hides the ice that tyres have made of the old.
+        let hidden = (gained / HIDES).clamp(0.0, 1.0);
+        let glaze = whole(f64::from(was.glaze) * (1.0 - hidden)).min(255);
+        new.polish(u8::try_from(glaze).unwrap_or(0))
     };
     if gained < 0.0 {
         let left = (mass(was) + gained).max(0.0);

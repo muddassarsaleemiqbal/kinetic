@@ -113,7 +113,7 @@ impl Lanes {
             let film = laid.film(&road);
             let ice = Meters::new(film.ice.value() / ICE);
             let stop = Stop { from: MetersPerSecond::new(FROM), water: film.above(&road), ice, worn };
-            let grip = road_grip(stop.water, ice, Meters::new(0.0), road.texture);
+            let grip = road_grip(stop.water, ice, (Meters::new(0.0), 0.0), road.texture);
             Some(Row { laid, grip, car: Cars::new(Kind::Pickup, Test::Stop(stop))?, done: false })
         };
         Self { rows: Laid::ALL.into_iter().filter_map(row).collect(), worn }

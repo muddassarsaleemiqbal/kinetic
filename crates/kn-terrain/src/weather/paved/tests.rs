@@ -29,9 +29,9 @@ fn water_stands_in_a_worn_roads_ruts() {
         };
         let rain = Weather { rain: MetersPerSecond::new(30e-3 / 3_600.0), ..Weather::default() };
         let dry = Weather { evaporation: MetersPerSecond::new(0.5e-3 / 3_600.0), ..Weather::default() };
-        (0..180).for_each(|_| weather_tick(&mut world, &rain, Seconds::new(10.0)));
+        (0..180).for_each(|_| drop(weather_tick(&mut world, &rain, Seconds::new(10.0))));
         let wet = [stood(&world, 16), stood(&world, 25)];
-        (0..360).for_each(|_| weather_tick(&mut world, &dry, Seconds::new(10.0)));
+        (0..360).for_each(|_| drop(weather_tick(&mut world, &dry, Seconds::new(10.0))));
         println!("{slope}: {wet:?} mm, then {} mm", stood(&world, 16));
         assert!((wet[0] - raining).abs() < 0.1 && wet[1] == 0.0, "{wet:?}");
         assert!((stood(&world, 16) - after).abs() < 0.05, "{}", stood(&world, 16));

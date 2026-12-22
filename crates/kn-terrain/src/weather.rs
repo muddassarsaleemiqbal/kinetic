@@ -1,6 +1,7 @@
 //! The 1 Hz weather tick (`terrain.md` §3.6).
 
 mod ground;
+mod heave;
 mod paved;
 mod tick;
 

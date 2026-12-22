@@ -8,13 +8,13 @@ use kn_terrain_contact::{MAX_SAMPLES, PatchQuery, PatchSample};
 use kn_terrain_world::{CELL, CellPos, UNIT, World};
 use kn_units::{Meters, Newtons, Pascals};
 
-use super::law::{Crossed, crossed, virgin_pressure, yields_to};
+use super::law::{Crossed, crossed, crossed_in, kept, unfrozen, yields_to};
 use super::rut::{f64_of, floor_units, plane_height, rise, rut_height};
 use super::sample::slopes;
 use crate::Edit;
 
 /// The depth `cell`'s bank was pressed by, straight down: Bekker's sinkage, at `width`, under the pressure it remembers, through the
-/// law of its bank soil ([`super::bank_law`]), square to the ground ([`super::lean`]).
+/// law of its bank soil ([`super::bank_law`]), square to the ground ([`super::lean`]). Frost in it changes nothing.
 ///
 /// Where the bank stands in a layer under the top one, and stood over that layer when it was last cut or laid
 /// ([`World::dug_units`]), the contact pressed down through the layers over it, and the depth is the whole way from there;
@@ -32,7 +32,9 @@ pub fn pressed_depth(world: &World, cell: CellPos, width: Meters) -> Meters {
     }
     let solid = units_m(solid);
     let from = units_m(original).max(solid);
-    let Some(bank) = crossed(world, cell, from, solid).last() else { return Meters::new(0.0) };
+    let Some(bank) = crossed_in(world, (cell, unfrozen(world, cell)), from, solid).last() else {
+        return Meters::new(0.0);
+    };
     let z = bank.sinkage(width, pressure);
     let dug = units_m(world.dug_units(cell));
     if pressure.value() <= 0.0 || bank.top <= dug {
@@ -212,7 +214,7 @@ pub fn cell_middle(cell: CellPos) -> DVec3 {
 
 /// `edits` of a rut pressed from the virgin datum `datum`, each cell's press remembering the pressure the soil carried
 /// where it yielded to: Bekker's virgin pressure at `width` at the depth of the cell's own floor under the datum, read
-/// through the law of the soil left at that floor ([`virgin_pressure`], the law it is read back through), no more than the
+/// through the law of the soil left at that floor ([`super::virgin_pressure`], the law it is read back through), no more than the
 /// soil's bearing capacity `most` (Bekker 1969; Wong 2008, §2.2; Holm 1969, multi-pass). The soil carried that pressure
 /// where the contact stopped, not the step's mean force, which met the soil at the step's start and would leave the
 /// memory a step's travel behind the rut. Other edits pass through. A level datum: [`remembered_on`] for a sloped one.
@@ -238,8 +240,7 @@ pub fn remembered_on(
         .map(|edit| match edit {
             Edit::Press { cell, floor, berms, right, .. } => {
                 let over = plane_height(datum, cell_middle(cell)).value();
-                let virgin = virgin_pressure(world, cell, (over, rut_height(floor).value()), width);
-                let pressure = Pascals::new(virgin.value().min(most.value()).max(0.0));
+                let pressure = kept(world, cell, (over, rut_height(floor).value()), (width, most));
                 Edit::Press { cell, floor, pressure, berms, right }
             }
             other => other,
@@ -260,8 +261,7 @@ pub fn remembered_each(world: &World, edits: Vec<Edit>, width: Meters, most: Pas
         .map(|edit| match edit {
             Edit::Press { cell, floor, berms, right, .. } => {
                 let datum = units_m(world.solid_units(cell)) + pressed_depth(world, cell, width).value();
-                let virgin = virgin_pressure(world, cell, (datum, rut_height(floor).value()), width);
-                let pressure = Pascals::new(virgin.value().min(most.value()).max(0.0));
+                let pressure = kept(world, cell, (datum, rut_height(floor).value()), (width, most));
                 Edit::Press { cell, floor, pressure, berms, right }
             }
             other => other,

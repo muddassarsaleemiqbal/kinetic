@@ -1,8 +1,12 @@
 //! `terrain.md` §8, case 12 (the mud states at Wong's rows) and the frost step against Stefan's exact solution.
 
-use kn_units::{Kelvin, KilogramsPerCubicMeter, Meters, NewtonsPerMeter, Pascals, Seconds, SquareMeters};
+use super::condition::Condition;
+use kn_units::{Kelvin, KilogramsPerCubicMeter, Meters, NewtonsPerMeter, Pascals, Radians, Seconds, SquareMeters};
 
-use super::{compacted, frost_advance, mat_capacity, packed_strength, wet_strength, wetted};
+use super::{
+    Proctor, compacted, footing_strength, frost_advance, mat_capacity, packed_sinkage, packed_strength, wet_strength,
+    wetted,
+};
 use crate::{SoilKind, TABLE_2_3};
 
 fn row(name: &str, moisture: &str) -> crate::Bekker {
@@ -99,4 +103,59 @@ fn rolled_fill_is_stronger_than_its_bank() {
     assert!((cohesion.value() - 65e3).abs() < 1e-6 && (friction.value() - 32.0f64.to_radians()).abs() < 1e-12);
     let half = strength(0.5 * (1_750.0 + 1_760.0 * 1.17)).0.value();
     assert!((half - 0.5 * (loam.cohesion.value() + 65e3)).abs() < 1e-6);
+}
+
+/// A plate finds fill as loose as it falls a quarter as stiff as the bank, fill at its bank's density as stiff, and fill
+/// rolled to Proctor's greatest 3.9 times as stiff (Terzaghi 1955's plates on loose, medium and dense sand), so under one
+/// pressure on sand (`n` = 1.1, Wong's dry sand) it sinks 3.5 times as far on the loose and 0.29 on the rolled.
+#[test]
+fn rolled_fill_bears_a_plate_stiffer_and_loose_fill_softer() {
+    let soil = SoilKind::Sand.params();
+    let bank = wetted(SoilKind::Sand, 0.0);
+    let greatest = Proctor::of(SoilKind::Sand).unwrap().greatest();
+    let sinks = |rho| {
+        let law = packed_sinkage(SoilKind::Sand, rho, bank);
+        let (b, p) = (Meters::new(0.3), Pascals::new(1e5));
+        law.sinkage(b, p).value() / bank.sinkage(b, p).value()
+    };
+    let by = |factor: f64| libm::pow(1.0 / factor, 1.0 / bank.n);
+    assert!((sinks(soil.loose_density) - by(0.25)).abs() < 1e-9, "{}", sinks(soil.loose_density));
+    assert!((sinks(soil.bank_density) - 1.0).abs() < 1e-9);
+    assert!((sinks(greatest) - by(3.9)).abs() < 1e-9, "{}", sinks(greatest));
+}
+
+/// Sand as loose as it falls fails under a footing with two thirds of its strength (Terzaghi 1943, local shear): 38° counts
+/// as 27.5°, and its `N_γ`, 78 by hand, as 16, so it carries a fifth of what the same sand in its bank does.
+#[test]
+fn loose_soil_fails_under_a_footing_at_two_thirds_of_its_strength() {
+    let soil = SoilKind::Sand.params();
+    let phi = Radians::new(38.0_f64.to_radians());
+    let own = (Pascals::new(3e3), phi);
+    let (c, loose) = footing_strength(SoilKind::Sand, soil.loose_density, own);
+    assert!((c.value() - 2e3).abs() < 1e-9 && (loose.value().to_degrees() - 27.51).abs() < 0.01, "{loose:?}");
+    let bank = footing_strength(SoilKind::Sand, soil.bank_density, own);
+    assert!((bank.1.value() - phi.value()).abs() < 1e-12 && bank.0 == own.0);
+    let n = |phi: f64| {
+        let q = libm::exp(core::f64::consts::PI * phi.tan()) * (core::f64::consts::FRAC_PI_4 + 0.5 * phi).tan().powi(2);
+        2.0 * (q + 1.0) * phi.tan()
+    };
+    assert!((n(phi.value()) - 78.0).abs() < 0.5 && (n(loose.value()) - 15.6).abs() < 0.5, "{}", n(loose.value()));
+}
+
+/// Birch (2016, table 2) slid a clay on metal at 15, 20, 25 and 30 % water: 4, 32, 55 and 100 % of the last one's adhesion, at
+/// saturations of 0.38, 0.51, 0.64 and 0.76. Steel sticks to the bank as it sticks to that clay, and slips on the slurry's
+/// own friction once the clay under it is weaker than its skin.
+#[test]
+fn clay_sticks_to_steel_as_its_water_has_it() {
+    let own = SoilKind::Clay.params();
+    let measured = [(0.38, 0.04), (0.51, 0.32), (0.64, 0.55), (0.76, 1.0)];
+    for (s, share) in measured {
+        let soil = Condition::wet(s).soil(SoilKind::Clay, Meters::new(0.1));
+        let got = soil.adhesion.value() / own.adhesion.value();
+        assert!((got - share).abs() < 0.18, "{s}: {got} against {share}");
+    }
+    let slurry = Condition::wet(1.0).soil(SoilKind::Clay, Meters::new(0.1));
+    assert!((slurry.adhesion.value() - 0.3 * own.adhesion.value()).abs() < 1e-6);
+    assert_eq!(slurry.steel_friction, slurry.friction.min(own.steel_friction));
+    assert_eq!(Condition::default().soil(SoilKind::Clay, Meters::new(0.1)).adhesion, own.adhesion);
 }

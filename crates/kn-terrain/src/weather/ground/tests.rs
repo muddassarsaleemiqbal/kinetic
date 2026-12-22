@@ -76,7 +76,7 @@ fn frost_follows_stefan_through_the_soil_and_the_snow() {
     let thawed = left(cold, 1.0, 5.0);
     let top = f64::from(thawed.depths.thawed) * 1e-9;
     assert!((top - 0.126).abs() < 0.001 && thawed.depths.frozen == cold.depths.frozen, "{top} m");
-    let snow = SnowCover { mm: 200, packing: 45 };
+    let snow = SnowCover { mm: 200, packing: 45, glaze: 0 };
     let under = left(Cell { snow, ..half(SoilKind::Loam) }, 10.0, -10.0);
     let frost = f64::from(under.depths.frozen) * 1e-9;
     assert!((frost - 0.0604).abs() < 0.002, "{frost} m");

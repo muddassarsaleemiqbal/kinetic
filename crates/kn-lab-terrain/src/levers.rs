@@ -4,11 +4,14 @@
 //! or closes a grapple, which `Shift` with it opens; and `O` goes to the bench's next digger. The first of them pressed takes the levers from its operator, whose digging
 //! cycle waits until `G` gives them back. A key held puts its lever over as far as it goes; the valve behind it opens as
 //! fast as a hand moves it (`kn_stress::machines::digger`), and the oil does the rest.
+//!
+//! The dozer's are the same two hands: `Y` and `H` its tracks ahead and back, `B` and `N` its turning, `I` and `K` its blade up and
+//! down, and `G` gives them back.
 
 use bevy::prelude::*;
-use kn_stress::machines::digger::{Cabs, Hands, Left, Reading};
-
-use kn_stress::terrain::benches::Hold;
+use kn_stress::machines::digger;
+use kn_stress::terrain::benches::{Cabs, Hold};
+use kn_stress::traction::dozer;
 
 use crate::sim::Lab;
 
@@ -22,61 +25,98 @@ const ARM: [[KeyCode; 2]; 4] = [
 const TRACKS: [[KeyCode; 2]; 2] = [[KeyCode::KeyY, KeyCode::KeyH], [KeyCode::KeyB, KeyCode::KeyN]];
 /// The pedal that works a breaker, where the digger has one.
 const PEDAL: KeyCode = KeyCode::KeyZ;
+const BLADE: [KeyCode; 2] = [KeyCode::KeyI, KeyCode::KeyK];
 /// The keys, for the panel.
 const HELP: &str =
     "arrows slew, stick  I K boom  J L bucket  Y H drive  B N turn  U a frosty weekend (Shift: a hot one)";
+const BLADE_HELP: &str = "Y H drive  B N turn  I K blade up, down";
 
 /// Where the held keys put a lever.
 fn over(keys: &ButtonInput<KeyCode>, [plus, minus]: [KeyCode; 2]) -> f64 {
     f64::from(i8::from(keys.pressed(plus)) - i8::from(keys.pressed(minus)))
 }
 
-/// Puts the levers of the digger in hand, the bench's first until `O` goes to the next, where the keys have them. `U` leaves it out over a frosty weekend, and with Shift over a hot one.
+/// Puts the levers of the bench's dozer, or of the digger in hand, the bench's first until `O` goes to the next, where the keys have them.
+/// `U` leaves a digger out over a frosty weekend, and with Shift over a hot one.
 pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
-    let Lab { hold: Some(Hold::Cabs(cabs)), cab, .. } = &mut *lab else { return };
-    let count = cabs.frames().len().max(1);
-    *cab %= count;
-    if keys.just_pressed(KeyCode::KeyO) {
-        cabs.take(*cab, None);
-        *cab = (*cab + 1) % count;
-    }
-    let cab = *cab;
-    if keys.just_pressed(KeyCode::KeyU) {
-        let hot = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-        cabs.leave(cab, if hot { Left::Summer } else { Left::Frost });
-    }
-    let taken = cabs.taken(cab);
-    if taken && keys.just_pressed(KeyCode::KeyG) {
-        cabs.take(cab, None);
-    } else if taken || keys.any_pressed(ARM.into_iter().chain(TRACKS).flatten()) || keys.pressed(PEDAL) {
-        let back = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-        let hands = Hands {
-            arm: ARM.map(|k| over(&keys, k)),
-            tracks: TRACKS.map(|k| over(&keys, k)),
-            pedal: f64::from(i8::from(keys.pressed(PEDAL))) * if back { -1.0 } else { 1.0 },
-        };
-        cabs.take(cab, Some(hands));
+    let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    match &mut *lab {
+        Lab { hold: Some(Hold::Cabs(Cabs::Diggers(cabs))), cab, .. } => {
+            let count = cabs.frames().len().max(1);
+            *cab %= count;
+            if keys.just_pressed(KeyCode::KeyO) {
+                cabs.take(*cab, None);
+                *cab = (*cab + 1) % count;
+            }
+            if keys.just_pressed(KeyCode::KeyU) {
+                cabs.leave(*cab, if shift { digger::Left::Summer } else { digger::Left::Frost });
+            }
+            if let Some(held) = grip(&keys, cabs.taken(*cab), ARM.into_iter().chain(TRACKS).chain([[PEDAL; 2]])) {
+                let hands = || digger::Hands {
+                    arm: ARM.map(|k| over(&keys, k)),
+                    tracks: TRACKS.map(|k| over(&keys, k)),
+                    pedal: f64::from(i8::from(keys.pressed(PEDAL))) * if shift { -1.0 } else { 1.0 },
+                };
+                cabs.take(*cab, held.then(hands));
+            }
+        }
+        Lab { hold: Some(Hold::Cabs(Cabs::Dozers(cabs))), .. } => {
+            if let Some(held) = grip(&keys, cabs.taken(0), TRACKS.into_iter().chain([BLADE])) {
+                let [drive, turn] = TRACKS.map(|k| over(&keys, k));
+                let hands = dozer::Hands { drive, turn, blade: over(&keys, BLADE) };
+                cabs.take(0, held.then_some(hands));
+            }
+        }
+        _ => {}
     }
 }
 
-/// The panel's lines: whose hands the levers are in, and the instruments of the digger in hand, `cab`.
+/// Whether a person has levers that these `pairs` of keys work, `taken` before: the first of them pressed takes them and `G` gives them back.
+/// None where nothing changes.
+fn grip(keys: &ButtonInput<KeyCode>, taken: bool, pairs: impl Iterator<Item = [KeyCode; 2]>) -> Option<bool> {
+    if taken && keys.just_pressed(KeyCode::KeyG) {
+        return Some(false);
+    }
+    (taken || keys.any_pressed(pairs.flatten())).then_some(true)
+}
+
+/// The panel's lines: whose hands the levers are in, and the instruments of the bench's dozer or of the digger in hand, `cab`.
 pub(crate) fn lines(cabs: &Cabs, cab: usize) -> Vec<String> {
-    let whose =
-        if cabs.taken(cab) { "in your hands (G gives them back)" } else { "in its operator's (any key takes them)" };
-    let readings = cabs.readings();
-    let own = readings.get(cab % readings.len().max(1));
-    let breaker = own.and_then(|r| r.breaker);
-    let more = if readings.len() > 1 { "  Z breaker or grapple (Shift opens)  O next digger" } else { "" };
-    let mut out = vec![format!("levers {whose}: {HELP}{more}\n")];
-    out.extend(own.map(gauges));
-    out.extend(breaker.map(|(rate, energy, blows)| {
-        format!("breaker {:.0} blows a minute of {:.1} kJ, {blows} so far\n", 60.0 * rate, 1e-3 * energy)
-    }));
+    let (taken, help, gauges) = match cabs {
+        Cabs::Diggers(c) => {
+            let readings = c.readings();
+            let own = readings.get(cab % readings.len().max(1));
+            let breaker = own.and_then(|r| r.breaker).map(|(rate, energy, blows)| {
+                format!("breaker {:.0} blows a minute of {:.1} kJ, {blows} so far\n", 60.0 * rate, 1e-3 * energy)
+            });
+            let more = if readings.len() > 1 { "  Z breaker or grapple (Shift opens)  O next digger" } else { "" };
+            (c.taken(cab), format!("{HELP}{more}"), own.map(gauges).into_iter().chain(breaker).collect::<Vec<_>>())
+        }
+        Cabs::Dozers(c) => (c.taken(0), BLADE_HELP.to_owned(), c.readings().first().map(dials).into_iter().collect()),
+    };
+    let whose = if taken { "in your hands (G gives them back)" } else { "in its operator's (any key takes them)" };
+    let mut out = vec![format!("levers {whose}: {help}\n")];
+    out.extend(gauges);
     out
 }
 
+/// A dozer's instruments: its engine, its tracks' oil, and what its blade pushes and where its edge is.
+fn dials(r: &dozer::Reading) -> String {
+    let power = r.power.unwrap_or_default();
+    let [left, right] = power.bar;
+    format!(
+        "engine {:.0} rpm {:.0} N m; tracks {left:.0} and {right:.0} bar; blade pushes {:.0} kN, its edge {:+.2} m over the tracks; \
+         sunk {:.0} mm\n",
+        power.engine.0 * 30.0 / core::f64::consts::PI,
+        power.engine.1,
+        r.push / 1e3,
+        r.blade,
+        r.sinkage * 1e3
+    )
+}
+
 /// A digger's instruments: its engine and its pump, what its rams push and what stands on its bucket.
-fn gauges(r: &Reading) -> String {
+fn gauges(r: &digger::Reading) -> String {
     let push = |k: usize| r.rams.get(k).copied().unwrap_or(0.0) / 1e3;
     format!(
         "engine {:.0} rpm, pump {:.0} bar {:.0} L/min, its oil at {:.0} °C; boom {:.0}, stick {:.0}, bucket {:.0} kN; ground under the bucket {:.0} \

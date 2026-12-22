@@ -16,5 +16,5 @@ mod stony;
 mod tester;
 mod tipped;
 
-pub use pick::{Bench, Hold, Wetness};
+pub use pick::{Bench, Cabs, Hold, Wetness};
 pub use tester::{Dials, Setting};

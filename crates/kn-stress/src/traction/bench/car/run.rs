@@ -568,7 +568,7 @@ fn road(tyre: &Tyre, stop: Option<Stop>, speed: f64, slope: f64) -> Plane {
         }
         let gauge = Pascals::new(size.placard.value());
         plane.road.grip = wet::grip(&tread, stop.water, gauge, MetersPerSecond::new(speed))
-            * road_grip(stop.water, stop.ice, Meters::new(0.0), Meters::new(0.0));
+            * road_grip(stop.water, stop.ice, (Meters::new(0.0), 0.0), Meters::new(0.0));
     }
     plane
 }

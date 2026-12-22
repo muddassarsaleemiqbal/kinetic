@@ -21,7 +21,7 @@
 use kn_units::{KilogramsPerCubicMeter, Pascals, Radians};
 
 use super::frost::WATER_DENSITY;
-use crate::SoilKind;
+use crate::{Bekker, SoilKind, local_shear};
 
 /// The pressure under which loosened soil lies as loose as it fell: its own weight's under half a metre of it.
 const RESTING: Pascals = Pascals::new(10e3);
@@ -48,6 +48,13 @@ pub struct Proctor {
     /// Its angle of internal friction as compacted.
     pub friction: Radians,
 }
+
+/// How stiff a plate finds loose soil and dense soil against the same soil as it lies in its bank, medium dense: a plate
+/// 0.3 m square sinks a metre for 8 to 25 MN/m² on loose sand, 25 to 125 on medium and 125 to 375 on dense (Terzaghi,
+/// "Evaluation of coefficients of subgrade reaction", *Géotechnique* 5, 1955; the ranges as Das, *Principles of Foundation
+/// Engineering*, gives them), by the ranges' geometric middles.
+const LOOSER: f64 = 0.25;
+const DENSER: f64 = 3.9;
 
 const fn proctor(dry: f64, water: f64, cohesion: f64, friction: f64) -> Option<Proctor> {
     Some(Proctor {
@@ -132,4 +139,41 @@ pub fn packed_strength(kind: SoilKind, density: KilogramsPerCubicMeter) -> (Pasc
         Pascals::new(to(soil.cohesion.value(), p.cohesion.value())),
         Radians::new(to(soil.friction.value(), p.friction.value())),
     )
+}
+
+/// The sinkage law of `kind` standing at `density`, whose bank sinks by `bank`: its moduli fall to a quarter in soil as
+/// loose as it falls and rise nearly four times to Proctor's greatest density ([`LOOSER`], [`DENSER`]), in a straight line on
+/// their logarithm. The plates were pressed into sand; that loam and clay go as far is this design's estimate. A kind with no
+/// Proctor data keeps its bank's.
+#[must_use]
+pub fn packed_sinkage(kind: SoilKind, density: KilogramsPerCubicMeter, bank: Bekker) -> Bekker {
+    let Some(p) = Proctor::of(kind) else { return bank };
+    let soil = kind.params();
+    let (loose, own, most) = (soil.loose_density.value(), soil.bank_density.value(), p.greatest().value());
+    let at = density.value();
+    let part = |from: f64, to: f64| if to > from { ((at - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 };
+    let factor = if at < own { libm::pow(LOOSER, 1.0 - part(loose, own)) } else { libm::pow(DENSER, part(own, most)) };
+    Bekker { n: bank.n, k_c: bank.k_c * factor, k_phi: bank.k_phi * factor }
+}
+
+/// The strength (cohesion and friction angle) that `kind` standing at `density` fails with under a footing, of the `strength` it
+/// shears with: Terzaghi's two thirds of it in soil as loose as it falls, which squashes under the footing before a wedge
+/// of it slides ([`local_shear`]), all of it at its bank's density and over, and in a straight line between.
+#[must_use]
+pub fn footing_strength(
+    kind: SoilKind,
+    density: KilogramsPerCubicMeter,
+    (cohesion, friction): (Pascals, Radians),
+) -> (Pascals, Radians) {
+    let soil = kind.params();
+    let t = part(density.value(), soil.loose_density.value(), soil.bank_density.value());
+    let (c, phi) = local_shear(cohesion, friction);
+    let to = |from: f64, to: f64| from + (to - from) * t;
+    let tan = to(libm::tan(phi.value()), libm::tan(friction.value()));
+    (Pascals::new(to(c.value(), cohesion.value())), Radians::new(libm::atan(tan)))
+}
+
+/// How far `at` is from `from` to `to`, 0 to 1; nothing where they are not in that order.
+fn part(at: f64, from: f64, to: f64) -> f64 {
+    if to > from { ((at - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 }
 }

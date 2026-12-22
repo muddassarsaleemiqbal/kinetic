@@ -113,7 +113,7 @@ Option D meets every performance, memory, persistence and realism constraint:
     than taking the strata palette's kind by depth.
   - `puddle_depth_mm: [u8; 1024]` — 1 KiB (thin standing water, 0–255 mm; `consistency.md` §2, §10.2 Q3). As built,
     nanometres in a `u32`, to 4.29 m (`decisions.md` §130, §544), so run-off reads and writes it and a pit fills in it.
-  - `compaction: [u16; 1024]` — 2 KiB (pre-consolidation rut/compaction state; encodes prior max stress `p_u` on a
+  - `compaction: [u16; 1024]` — 2 KiB; as built 24 bits in a `u32` (`decisions.md` §881) (pre-consolidation rut/compaction state; encodes prior max stress `p_u` on a
     log scale from 0 to 10 MPa plus fractional void-ratio compression).
   - `moisture_frost: [u16; 1024]` — 2 KiB (high byte: volumetric moisture fraction `0..255` → `0.0..1.0`; low byte:
     frozen depth from surface `0..255` in 1 cm steps, `0..2.55 m`, or frost index).
@@ -233,7 +233,8 @@ s_c = 1 + (b/l)(N_q/N_c),   s_q = 1 + (b/l) tan φ,   s_γ = 1 − 0.4 (b/l)    
 ```
 
 For loose/soft saturated soils (local shear), Terzaghi's reduced parameters `c' = (2/3) c`,
-`tan φ' = (2/3) tan φ` are blended smoothly by compaction index `κ`.
+`tan φ' = (2/3) tan φ` are blended smoothly by compaction index `κ`. *As built* (`decisions.md` §880): by the density of the
+fill it stands on, two thirds as loose as it falls and all of it from its bank's density up.
 
 #### Unloading–reloading hysteresis (elasto-plastic ruts)
 
@@ -449,18 +450,21 @@ air temperature `T_air` (K), solar/evaporation flux `E` (m/s), and local water-t
    - Accumulates in `snow_mm` at fresh density `100–180 kg/m³` (cold dry vs wet snow).
    - Wheel/track passage compacts snow via Bekker–Reece up to `550–700 kg/m³` (packed snow road) and eventually icy
      glaze (`μ → 0.10–0.18`).
-   - Dozer/snowplough blades clear `snow_mm` first (low cutting resistance, high volume) into roadside snowbanks that
+   - *As built* (`decisions.md` §884): the glaze is made by tyres' sliding work, 80 kJ/m² to leave `1/e` of the snow's top as
+    snow, and holds 0.14.
+  - Dozer/snowplough blades clear `snow_mm` first (low cutting resistance, high volume) into roadside snowbanks that
      relax to `38°–42°` repose and melt back into cell moisture when `T_air > 273.15 K`.
 
 **As built** (`decisions.md` §721): one 0.3 m layer a cell (`kn_terrain_soil::SoilWater`), soaked by Green and Ampt with Rawls's
 numbers and drained by Clapp and Hornberger's `K S^(2b+3)` in place of `K S³`; strength by Wong's wet rows
 (`wet_strength`); frost by Stefan in Johansen's conductivity, as strong as Sayles's frozen sand, silt and clay in place of the
-Ladanyi fit; a layer of its own to whatever presses through it (`kn_terrain::contact::crossed`).
+Ladanyi fit; a layer of its own to whatever presses through it (`kn_terrain::contact::crossed`). Adhesion to steel follows the water, highest at 0.75 (§882). What a rut remembers is kept
+by the unfrozen soil's law, so frost neither deepens nor fills it (§881).
 
 ### 3.7 Compaction
 
 - Each fine cell tracks compaction state `κ ∈ [0, 1]` (derived from its stored pre-consolidation stress `p_u` in
-  `compaction: u16`):
+  `compaction`):
   - `κ = 0.0`: freshly dumped/tilled/ripped loose soil (loose density `ρ_loose`, low `k_c, k_φ`, zero cohesion).
   - `κ = 0.5`: natural undisturbed bank soil.
   - `κ = 1.0`: roller-compacted subgrade / heavy haul-road hardpan (`ρ` up to 1.05–1.12× bank, `k_c, k_φ` 2–4× bank,
@@ -477,7 +481,8 @@ Ladanyi fit; a layer of its own to whatever presses through it (`kn_terrain::con
   200 kPa threshold ignored moisture).
   *As built (decisions §644):* a contact makes fill of the loose soil it drives onto and packs it by its pressure, its
   depth and the soil's moisture; the threshold is the pressure at which that density passes the one it has. Packed
-  fill takes the cited cohesion and friction of compacted soils; its moduli stay its bank's until they are cited.
+  fill takes the cited cohesion and friction of compacted soils, and moduli from 0.25 of its bank's as loose as it falls to 3.9 times
+  at Proctor's greatest density (§880, Terzaghi's plates).
 - **Loosening by rippers & ploughs:** A ripper shank or plough share resets `κ → 0.0` along its swept furrow. The
   fractured soil **stays bank** at `κ = 0` with its swelled height, rather than moving into the loose ledger: storing
   every furrow slice as loose soil costs 2.9 GiB/km² (a 50 ha farm ≈ 1.5 GB resident), against ~1.16 GiB/km² or less
@@ -1122,7 +1127,7 @@ point-and-read on every cell/tool):
    `kn-terrain`) with manual controls (its levers on keys, `G` back to the scripted dig cycle) excavating layered loam/clay/sand
    to bedrock, pouring ballistic streams onto a repose-angle spoil heap, and demonstrating sand caving vs vertical clay
    walls.
-4. **Bench 4 — Dozer, Ripper & Tractor Plough:** Three parallel test lanes: a 40 t dozer pushing a 50 m³ pile with
+4. **Bench 4 — Dozer, Ripper & Tractor Plough:** Three parallel test lanes: a 40 t dozer (its levers on keys, `G` gives them back) pushing a 50 m³ pile with
    windrows, a ripper fracturing frozen/compacted clay ahead of a blade, and a tractor with 3-point hitch draft control
    pulling a 4-furrow mouldboard plough.
 5. **Bench 5 — Outrigger Bearing & Rain-Induced Slope Failure:** Narrow crane outrigger punching through wet clay
@@ -1199,7 +1204,8 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
    graded. **Healing applies everywhere** (pre-validation 2026-12-12): a patch that was not resident catches up on load
    from its region's last-update step and the weather history integral (§2.5), so ruts do not heal only near the
    player. **Built** (`decisions.md` §695): `Terrain::heal` by WEPP's law for the rain on bare soil, laid on by the weather's
-   feed, which keeps what rain a patch has yet to be given.
+   feed, which keeps what rain a patch has yet to be given. Each thaw slumps them too, by Gatto's frozen ruts, and
+   loosens their floors (§883).
 6. **Tyre contact sample budget (`docs/design/tyres-tracks-rail.md`):** Confirm whether the fixed 16-sample stack array
    in `PatchQuery` covers all planned tyre brush models (including wide agricultural/flotation tyres and duals) and
    multi-link crawler shoes without needing dynamic allocation.

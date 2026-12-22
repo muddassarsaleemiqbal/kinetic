@@ -4,6 +4,7 @@ use kn_units::{Meters, Pascals, Radians};
 
 use super::freeze::frozen_cohesion;
 use super::moisture::{wet_strength, wetted};
+use super::stick::adhesion;
 use super::water::damp_hold;
 use crate::{Bekker, SoilKind, SoilParams};
 
@@ -67,7 +68,8 @@ impl Condition {
             sinkage: self.law(kind, self.hard()),
             cohesion: Pascals::new(cohesion.value() + held.value() + frost),
             friction,
-            adhesion: own.adhesion * (1.0 - share),
+            adhesion: adhesion(kind, self.saturation) * (1.0 - share),
+            steel_friction: own.steel_friction.min(friction),
             ..*own
         }
     }

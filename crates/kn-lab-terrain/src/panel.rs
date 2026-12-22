@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_stress::terrain::TerrainKind;
-use kn_stress::terrain::benches::{Bench, Wetness};
+use kn_stress::terrain::benches::{Bench, Cabs, Wetness};
 
 use crate::arrows::Arrows;
 use crate::follow::Follow;
@@ -170,6 +170,9 @@ pub(crate) fn refresh(
     }
     if let Some(cabs) = lab.cabs() {
         out.extend(levers::lines(cabs, lab.cab).into_iter().map(|line| (line, PLAIN)));
+        // The dozer's bench has a plough and a ripper beside it.
+        let others = if matches!(cabs, Cabs::Dozers(_)) { MACHINES } else { 0 };
+        out.extend(lab.site.describe().into_iter().skip(1).take(others).map(|line| (format!("{line}\n"), PLAIN)));
     } else {
         out.extend(lab.dials().map(|d| (dials::line(d), PLAIN)));
         out.extend(lab.site.describe().into_iter().take(MACHINES).map(|line| (format!("{line}\n"), PLAIN)));

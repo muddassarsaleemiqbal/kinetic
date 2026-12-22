@@ -44,10 +44,15 @@ impl GroundTyre {
         if self.far.is_some() {
             return Vec::new();
         }
-        let mut edits = match &self.found {
-            Some(found) if self.tyre.state.touching => super::snow::pack(ground, &found.query),
-            _ => Vec::new(),
-        };
+        let mut edits =
+            match self.found.as_ref().filter(|_| self.tyre.state.touching).map(|f| (f.query, f.sample.snow_glaze)) {
+                Some((query, glazed)) => {
+                    self.polish += super::snow::polished(&self.tyre.state, &query, world.settings().step);
+                    let glaze = super::snow::due(&mut self.polish, glazed);
+                    super::snow::pack(ground, &query, glaze)
+                }
+                _ => Vec::new(),
+            };
         edits.extend(self.rut(world, ground));
         if let Some(found) = self.found.as_ref() {
             let q = &found.query;

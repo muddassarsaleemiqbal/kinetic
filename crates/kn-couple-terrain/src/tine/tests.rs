@@ -121,7 +121,7 @@ fn check_ground(r: &Run, side: f64) {
     assert!((middle - (LINE + side)).abs() < 0.5 * CELL.value(), "laid about z = {middle}");
     for x in 7..13 {
         assert_eq!(ground.preconsolidation(CellPos::new(x, 8)).value(), 0.0, "cell {x} remembers");
-        assert!(ground.preconsolidation(CellPos::new(x, 3)).value() >= PRESSED, "the strip forgot");
+        assert!(ground.preconsolidation(CellPos::new(x, 3)).value() > PRESSED * (1.0 - 1e-6), "the strip forgot");
     }
 }
 

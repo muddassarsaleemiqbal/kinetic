@@ -29,7 +29,7 @@ pub struct FinePatch {
     /// the cell's place, where it stood under it: what lies lower was pressed there (`docs/decisions.md` §663).
     pub(crate) dug: Vec<(u16, i32)>,
     /// Pre-consolidation state, on the log scale of `terrain.md` §2.4.
-    pub(crate) compaction: Vec<u16>,
+    pub(crate) compaction: Vec<u32>,
     /// Moisture in the high byte, frozen depth in centimetres in the low byte.
     pub(crate) moisture_frost: Vec<u16>,
     /// What those are too coarse to keep, empty until the weather first wets, dries or freezes the patch.
@@ -38,6 +38,8 @@ pub struct FinePatch {
     pub(crate) snow_mm: Vec<u16>,
     /// Snow density, `0..=255` for 50..=900 kg/m³.
     pub(crate) snow_density: Vec<u8>,
+    /// How polished each cell's snow is: empty until a tyre has polished any.
+    pub(crate) snow_glaze: Vec<u8>,
     /// Standing water, in nanometres, up to [`PUDDLE_MAX_NM`] (the design's `u8` millimetres cannot hold the
     /// 28 nm that a second of drizzle at 0.1 mm/h adds, so light rain would never pool; `decisions.md` §130).
     pub(crate) puddle_nm: Vec<u32>,
@@ -83,6 +85,7 @@ impl FinePatch {
             depths: Vec::new(),
             snow_mm: vec![0; PATCH_AREA],
             snow_density: vec![0; PATCH_AREA],
+            snow_glaze: Vec::new(),
             puddle_nm: vec![0; PATCH_AREA],
             strata,
             road: RoadFilm::default(),
@@ -151,8 +154,9 @@ impl FinePatch {
             && self.strata == made.strata
             && self.moisture_frost == made.moisture_frost
             && self.depths.iter().all(|&d| d == Depths::default())
-            && [&self.compaction, &self.snow_mm].iter().all(|v| v.iter().all(|&x| x == 0))
-            && self.snow_density.iter().all(|&x| x == 0)
+            && self.compaction.iter().all(|&x| x == 0)
+            && self.snow_mm.iter().all(|&x| x == 0)
+            && [&self.snow_density, &self.snow_glaze].iter().all(|v| v.iter().all(|&x| x == 0))
             && self.puddle_nm.iter().all(|&x| x == 0)
             && self.soaked_mm.iter().all(|&x| x == 0)
     }
@@ -206,7 +210,8 @@ impl FinePatch {
     #[must_use]
     pub fn snow(&self, cell: CellPos) -> Option<SnowCover> {
         let packing = self.snow_density.get(cell.in_patch()).copied()?;
-        Some(SnowCover { mm: self.snow_mm(cell)?, packing })
+        let glaze = self.snow_glaze.get(cell.in_patch()).copied().unwrap_or(0);
+        Some(SnowCover { mm: self.snow_mm(cell)?, packing, glaze })
     }
 
     /// Lays `cover` at `cell` in place of what is there.
@@ -214,6 +219,12 @@ impl FinePatch {
         let i = cell.in_patch();
         if let (Some(mm), Some(packing)) = (self.snow_mm.get_mut(i), self.snow_density.get_mut(i)) {
             (*mm, *packing) = (cover.mm, cover.packing);
+        }
+        if self.snow_glaze.is_empty() && cover.glaze > 0 {
+            self.snow_glaze = vec![0; PATCH_AREA];
+        }
+        if let Some(glaze) = self.snow_glaze.get_mut(i) {
+            *glaze = cover.glaze;
         }
     }
 
@@ -230,12 +241,12 @@ impl FinePatch {
 
     /// The compaction word at `cell`: its pre-consolidation pressure on the log scale of `terrain.md` §2.4.
     #[must_use]
-    pub fn compaction(&self, cell: CellPos) -> Option<u16> {
+    pub fn compaction(&self, cell: CellPos) -> Option<u32> {
         self.compaction.get(cell.in_patch()).copied()
     }
 
     /// Sets the compaction word at `cell`.
-    pub fn set_compaction(&mut self, cell: CellPos, word: u16) {
+    pub fn set_compaction(&mut self, cell: CellPos, word: u32) {
         if let Some(v) = self.compaction.get_mut(cell.in_patch()) {
             *v = word;
         }

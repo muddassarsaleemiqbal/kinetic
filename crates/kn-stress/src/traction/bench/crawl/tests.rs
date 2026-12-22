@@ -64,11 +64,14 @@ fn tr05_a_slack_track_comes_off_in_a_turn_on_a_hillside() {
     assert!(slack.at().is_finite() && slack.reading().speed.abs() < 2.0, "{:?}", slack.reading());
 }
 
-/// The 40 t dozer, at 100 kPa on its tracks, sinks into wet clay up to its belly, which carries what they cannot, and sticks:
-/// Wong's 20.7 kPa and 6° under its 3.9 m² of track hold 81 + 36 = 117 kN at most, and its tracks slip on that and dig. It
-/// fell on past its belly once, stood on end in its rut and was thrown out of it.
+/// The 40 t dozer, at 100 kPa on its tracks, sinks into wet clay up to its belly, which carries the last of its weight, and
+/// wallows on at its operator's 0.6 m/s. Wong's clay (`n = 0.11`, `k = 1.84/b + 103`) would let its 0.61 m tracks down 0.41 m, and
+/// its belly is 0.376 m up. Pressing that rut takes `2 b p z / (n + 1)`, 40 kN, and the clay holds its 3.9 m² of track with
+/// 20.7 kPa and 6°, 117 kN at most: it pulls between the two, its belly dragging. It fell on past its belly once, stood on
+/// end in its rut and was thrown out of it; and once the rounding of its ruts' memory had it read the clay as 0.2 m deeper
+/// than it was, and stuck fast.
 #[test]
-fn a_dozer_bogs_to_its_belly_in_mud_and_sticks() {
+fn a_dozer_sinks_to_its_belly_in_mud_and_wallows_on() {
     let mut c = Crawl::new(Machine::Dozer, Lie::Mud, Move::Straight).unwrap();
     run(&mut c, 5);
     let (r, belly) = (c.reading(), c.belly());
@@ -80,9 +83,9 @@ fn a_dozer_bogs_to_its_belly_in_mud_and_sticks() {
         r.speed,
         thrust * 1e-3
     );
-    assert!((0.4..0.5).contains(&r.sinkage), "{r:?}");
-    assert!(belly > 10e3 && (70e3..117e3).contains(&thrust), "{belly}, {thrust}");
-    assert!(r.speed.abs() < 0.02, "{r:?}");
+    assert!((0.37..0.41).contains(&r.sinkage), "{r:?}");
+    assert!(belly > 10e3 && (40e3..117e3).contains(&thrust), "{belly}, {thrust}");
+    assert!((r.speed - 0.6).abs() < 0.03, "{r:?}");
 }
 
 /// The rubber-belted tractor turns under way as it is asked on loam, its belts holding on their dry drums. In mud, a run

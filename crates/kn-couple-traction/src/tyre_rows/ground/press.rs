@@ -76,6 +76,9 @@ pub struct GroundTyre {
     /// The load it has stood under over the last second or so, N (`crate::dig`).
     #[serde(default)]
     pub(super) bore: f64,
+    /// How far it has polished the snow since it last laid any of that on the ground, as an exponent (`super::snow`).
+    #[serde(default)]
+    pub(super) polish: f64,
     /// The rows of a wall it is driven into and of a kerb against its side (`super::ledge`), once it has met one.
     #[serde(default)]
     upright: [Option<ExternalRowId>; 2],
@@ -117,7 +120,20 @@ impl GroundTyre {
         let side = RowSide::Body { body: wheel, force: DVec3::X, point: pose.position, moment: DVec3::ZERO };
         let resist = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
         let (way, upright) = (1.0, [None; 2]);
-        Ok(Self { tyre, id, sub: 0, resist, way, found: None, stood: None, bore: 0.0, upright, walls: None, far: None })
+        Ok(Self {
+            tyre,
+            id,
+            sub: 0,
+            resist,
+            way,
+            found: None,
+            stood: None,
+            bore: 0.0,
+            polish: 0.0,
+            upright,
+            walls: None,
+            far: None,
+        })
     }
 
     /// The tyre.
@@ -359,7 +375,12 @@ impl GroundTyre {
         let tread = self.tyre.life().map_or(&NEW_TREAD, Life::tread);
         let pressure = Pascals::new(self.tyre.pressure);
         grip(tread, found.water_depth, pressure, MetersPerSecond::new(rolling))
-            * road_grip(found.water_depth, found.ice_film, found.snow_depth, found.texture.macro_depth)
+            * road_grip(
+                found.water_depth,
+                found.ice_film,
+                (found.snow_depth, found.snow_glaze),
+                found.texture.macro_depth,
+            )
     }
 
     /// [`Self::prepare`] with decks over the ground (`crate::Decks`): over one that lies higher than the ground under its
