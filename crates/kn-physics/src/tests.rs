@@ -26,6 +26,7 @@ mod external;
 mod external_coupled;
 mod external_looped;
 mod external_sprung;
+mod external_stop;
 mod films;
 mod found;
 mod fourbar;
