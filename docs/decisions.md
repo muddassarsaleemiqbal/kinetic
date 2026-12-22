@@ -26269,3 +26269,29 @@ backhoe's breaker, uncoupled at work, holds 130 bar in its hose and takes 2.4 kN
 **Shown** on machines bench 4: the eleventh station, and `X` on the backhoe's.
 
 **Left.** A hose in the sun that swells its oil, a coupling worn to weeping, a platform that tilts to the road.
+
+## 719. A switchyard: inrush, arc flash and a bank that resonates (`kn_net_ac::{Magnetising, CurrentTransformer, Arc, Injection}`; `kn_net_protection::Relay`; `kn_stress::machines::yard`; `PLAN.md` §17.6a) (2026-12-22)
+
+**Context.** §17.6a asks for inrush, and the catalogue's lines on transformers, switchboards, current transformers and capacitors for saturation, arc flash and
+resonance. The transformer had no core, a fault was bolted or nothing, and a drive's harmonics were one number beside its current.
+
+**Decision.** The network stays phasors at one frequency. What phasors cannot say is kept beside them, each by its own continuity:
+- **A core's flux is continuous,** so at every change of voltage its constant part takes up the difference at that moment of the wave. Switching on, switching off
+  onto a remanence, and a sag that comes back are then one law, and no inrush is like the last. Over the knee the current is a clipped cosine with closed
+  harmonics; the fundamental goes into the network and the mean takes the constant away.
+- **A line's current is continuous** by the same argument, which gives a short circuit its mean; a current transformer's core is followed along that wave in
+  sixteenths of a step, and its relay reads two half turns. A closed form for the saturated half wave was tried and was wrong by a half in the second turn.
+- **The relay** is IEC 60255-151's three curves, an instantaneous stage, and a second-harmonic restraint.
+- **An arc** is Stokes and Oppenlander's voltage over its gap and 48 mm more, blown off its bars; what it leaves on skin is Wilkins' box formula times 0.33. The two
+  numbers are each fitted at one point of IEEE 1584-2002.
+- **Harmonics** run on a network each, at its own frequency, with the drive as a current source. Nothing in it knows of resonance.
+
+**Checked.** The core against its own differential equation integrated in time, at eight moments of the wave on three remanences: the first peak to 5 %, the flux's constant after a
+hundred turns to 0.02. A first peak of 10.7 times rated that halves in 0.25 s, where makers state 10 to 12 and 0.2 to 0.35 s for this size. The current transformer against its equation, straight to 1 % past its knee
+and turn by turn to an eighth with a mean. The arc from 10 to 35 kA bolted: its current to 8 %, its heat at 610 mm to 5 %. The bridge's harmonics sum to its block.
+
+**Shown** on machines bench 2's third station. Eight switchings draw 0.5 to 11.9 times rated and trip a relay set low three times, and never once its restraint is on. A spanner on the bars
+burns for 0.9 s and leaves 112 J/cm² at arm's length by the usual settings, 9 with the relay set low, 1 with the breaker's maintenance switch on. Bare
+cans beside a 300 kW drive carry 1.5 times their current and five of six are lost in five minutes; behind reactors none.
+
+**Left.** The harmonics' own drop in the supply, inrush in a neighbour (sympathetic), an open current transformer's voltage, the arc's pressure, tap changing.

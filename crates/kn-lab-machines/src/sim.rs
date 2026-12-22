@@ -30,6 +30,7 @@ use kn_stress::machines::trouble::{Trouble, TroubledEngine};
 use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::Workshop;
+use kn_stress::machines::yard::Yard;
 
 use crate::look::Drawn;
 
@@ -40,6 +41,7 @@ mod offroad;
 mod standby;
 mod stations;
 mod truck;
+mod yard;
 pub(crate) use stations::{DRIVE_STATIONS, ENGINE_STATIONS, MOTOR_STATIONS, STORAGE_STATIONS};
 #[cfg(test)]
 mod tests;
@@ -133,6 +135,8 @@ pub(crate) enum Rig {
     Farm(Box<Farm>),
     /// Bench 2's site with standby power.
     Standby(Box<Standby>),
+    /// Bench 2's switchyard.
+    Yard(Box<Yard>),
     /// Bench 3's motor starts.
     Motor(Box<MotorStart>),
     /// Bench 3's workshop motor.
@@ -190,7 +194,7 @@ pub(crate) struct Lab {
     pub(crate) trouble: Trouble,
     pub(crate) hurried: bool,
     pub(crate) sharing: Sharing,
-    /// Bench 2's station: the pair of sets, then the site with standby power.
+    /// Bench 2's station: the pair of sets, the site with standby power, then the switchyard.
     pub(crate) power_station: usize,
     /// Bench 2's load, tenths of a set's rating; bench 4's, tenths of the plough's.
     pub(crate) farm_load: u8,
@@ -295,6 +299,7 @@ impl Lab {
             1 if self.engine_station == 3 => Mower::new().map(|m| Rig::Mower(Box::new(m))),
             1 => ColdStart::new(self.cold).map(|c| Rig::Cold(Box::new(c))),
             2 if self.power_station == 1 => Standby::new().map(|s| Rig::Standby(Box::new(s))),
+            2 if self.power_station == 2 => Some(Rig::Yard(Box::new(Yard::new(false)))),
             2 => Farm::pair().map(|mut f| {
                 f.set_sharing(self.sharing);
                 f.set_load(f64::from(self.farm_load) / 10.0);

@@ -433,6 +433,10 @@ quantity!(
     WattsPerSquareMeter, "W/m²"
 );
 quantity!(
+    /// Heat or energy put on a surface in joules per square metre (J/m²): what a flash leaves on skin, a day's sun.
+    JoulesPerSquareMeter, "J/m²"
+);
+quantity!(
     /// A heat transfer coefficient in watts per square metre kelvin (W/(m²·K)): the convective flux per kelvin of
     /// difference between a surface and its air.
     WattsPerSquareMeterKelvin, "W/(m²·K)"

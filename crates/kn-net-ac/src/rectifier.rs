@@ -104,6 +104,20 @@ impl Rectifier {
         self.distortion
     }
 
+    /// The `n`th harmonic it draws in each line (phasor, RMS, at `n` times the frequency): a six-pulse bridge's square blocks have `1/n` of the
+    /// fundamental at 5, 7, 11, 13 and on, and none else (Mohan et al. §5.6). A drive with no choke draws more, in proportion to its distortion.
+    #[must_use]
+    pub fn harmonic(&self, n: u32) -> [Complex; 3] {
+        if n < 2 || (n % 6 != 1 && n % 6 != 5) {
+            return [Complex::ZERO; 3];
+        }
+        let times = f64::from(n);
+        let share = self.distortion / CHOKED / times;
+        // A block's 5th, 11th and so on stand on their heads over its middle.
+        let sign = if n % 6 == 5 { -share } else { share };
+        self.currents.map(|i| Complex::polar(sign * i.abs(), times * i.arg()))
+    }
+
     /// The largest line current with its harmonics (RMS): what heats the cable.
     #[must_use]
     pub fn line_current(&self) -> Amps {
@@ -145,6 +159,24 @@ mod tests {
     use crate::Source;
     use crate::motor_tests::{DT, OMEGA, PHASE, close};
     use kn_net_core::{Domain, Network, Node};
+
+    /// Its fundamental and its harmonics to the 49th make a block of 120°, flat to within their ripple and nothing for the last third.
+    #[test]
+    fn its_harmonics_make_a_block() {
+        let mut r = Rectifier::new([Node::REFERENCE; 3], Volts::new(400.0));
+        r.currents[0] = Complex::polar(1.0, 0.3);
+        let wave = |turn: f64| {
+            let (base, all) = (0.3 + turn, 2..50_u32);
+            all.map(|n| (r.harmonic(n)[0], f64::from(n)))
+                .fold(base.cos(), |s, (i, n)| s + i.abs() * (n * turn + i.arg()).cos())
+        };
+        // The block's height over its fundamental's peak: π/(2√3).
+        let height = core::f64::consts::PI / (2.0 * 3.0_f64.sqrt());
+        assert!((wave(-0.3) / height - 1.0).abs() < 0.06, "{}", wave(-0.3));
+        assert!(
+            (wave(-0.3 + 0.8) / height - 1.0).abs() < 0.06 && wave(-0.3 + core::f64::consts::FRAC_PI_2).abs() < 0.06
+        );
+    }
 
     /// A 30 kW drive on a weak supply (400 V behind 0.4 Ω of reactance a phase): the settled voltage is the two-bus
     /// constant-power solution `V⁴ + (2 Q X − E²) V² + X² |S|² = 0` (0.01 %), the source gives the 30 kW at 0.95 at the

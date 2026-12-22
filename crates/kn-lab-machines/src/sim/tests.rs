@@ -258,7 +258,36 @@ fn bench_twos_site_rides_a_mains_failure() {
     assert!(text(&lab).contains("DARK") && text(&lab).contains("ON ITS BATTERY"), "{}", text(&lab));
     run(&mut lab, 780);
     assert!(text(&lab).contains("on the set"), "{}", text(&lab));
+    assert!(lab.act(Act::NextStation) && lab.power_station == 2);
+    switchyard(&mut lab);
     assert!(lab.act(Act::NextStation) && lab.power_station == 0);
+}
+
+/// The yard's transformer is switched on, a spanner falls on the board with its maintenance switch on, and its bank is changed, by its keys.
+fn switchyard(lab: &mut Lab) {
+    lab.build();
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    run(lab, 120);
+    lab.act(Act::Synchronise);
+    assert!(lab.note.contains("open"));
+    run(lab, 60);
+    lab.act(Act::Jam);
+    lab.act(Act::Jam);
+    assert!(lab.note.contains("inrush"));
+    lab.act(Act::Synchronise);
+    run(lab, 6);
+    assert!(text(lab).contains("held by an inrush"), "{}", text(lab));
+    run(lab, 300);
+    lab.act(Act::Sharing);
+    lab.act(Act::Nail);
+    run(lab, 30);
+    assert!(text(lab).contains("the board's OPEN") && text(lab).contains("the arc burnt 0.0"), "{}", text(lab));
+    lab.act(Act::Open);
+    lab.act(Act::LoadUp);
+    assert!(lab.note.contains("180 kW"), "{}", lab.note);
+    lab.act(Act::Excite);
+    lab.act(Act::Unplug);
+    assert!(lab.note.contains("reactor"));
 }
 
 #[test]

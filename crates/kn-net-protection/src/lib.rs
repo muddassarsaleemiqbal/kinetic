@@ -26,6 +26,8 @@
 //! - [`Enclosure`]: the water an electrical box lets in past its IP rating (IEC 60529), in rain or standing in a flood, and
 //!   the current it leaks from its live parts to earth.
 //!
+//! - [`Relay`]: an overcurrent relay with a dependent time (IEC 60255-151) and a second-harmonic restraint.
+//!
 //! The time-current laws and constants are carried over from the first game's validated protection models.
 //!
 //! Part of the networks layer (plan, section 19.2). It depends only on `kn-units`, `kn-math` and `libm`; the DC
@@ -33,8 +35,10 @@
 
 mod ingress;
 mod law;
+mod relay;
 mod residual;
 
 pub use ingress::{Enclosure, Live, Proof, RAIN, RIVER, SEA, Wet};
 pub use law::{BLADE_FUSE, Curve, GG_FUSE, InverseTime, MCB_THERMAL, MCCB_THERMAL};
+pub use relay::{Dependence, Relay};
 pub use residual::{Delay, PICKUP, Residual};

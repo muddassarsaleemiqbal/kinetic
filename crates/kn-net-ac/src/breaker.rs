@@ -103,6 +103,11 @@ impl Breaker {
         self.instantaneous
     }
 
+    /// Sets where its instantaneous release trips, on its dial or by the maintenance switch some have beside their door.
+    pub const fn set_magnetic(&mut self, instantaneous: Amps) {
+        self.instantaneous = instantaneous;
+    }
+
     /// What tripped it, and how long the current had been past its thermal pickup when it did.
     #[must_use]
     pub fn trip(&self) -> Option<(Trip, Seconds)> {

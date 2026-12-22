@@ -7,14 +7,18 @@
 //! Part of the networks layer (plan, section 19.2). It depends only on `kn-net-core`, `kn-net-protection` (the
 //! breakers' and the residual-current device's laws), `kn-units`, `kn-math` and `libm`. No Bevy.
 
+mod arc;
 mod breaker;
 mod capacitor;
 mod contactor;
+mod current_transformer;
 mod fault;
 mod generator;
+mod injection;
 mod leak;
 mod line;
 mod load;
+mod magnetising;
 mod monitor;
 mod motor;
 mod phase;
@@ -26,14 +30,18 @@ mod source;
 mod touch;
 mod transformer;
 
+pub use arc::{Arc, BURNS, Cabinet};
 pub use breaker::{Breaker, Trip};
 pub use capacitor::CapacitorStar;
 pub use contactor::{CLASS_10, Contactor};
+pub use current_transformer::CurrentTransformer;
 pub use fault::{Fault, FaultKind};
 pub use generator::Generator;
+pub use injection::Injection;
 pub use leak::Leak;
 pub use line::Line;
 pub use load::Load;
+pub use magnetising::{Core, Magnetising};
 pub use monitor::InsulationMonitor;
 pub use motor::{Cage, FittedMotor, InductionMotor, MotorCircuit, MotorPlate};
 use phase::phase;

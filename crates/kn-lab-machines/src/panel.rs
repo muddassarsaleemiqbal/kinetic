@@ -22,6 +22,7 @@ mod stations;
 #[cfg(test)]
 mod tests;
 mod truck;
+mod yard;
 
 /// Lines the panel holds.
 const LINES: usize = 16;
@@ -288,6 +289,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Air(s) => air::air_lines(s),
         Rig::Splitter(s) => hydraulics::splitter_lines(s),
         Rig::Standby(s) => standby::standby_lines(s),
+        Rig::Yard(y) => yard::yard_lines(y),
         Rig::Backhoe(b) => hydraulics::backhoe_lines(b),
         Rig::Offroad(o) => offroad::lines(o),
         Rig::TailLift(t) => hydraulics::tail_lift_lines(t),
@@ -392,6 +394,10 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Mounted(_) => "Tab station  Enter key  T throttle  - = load  [ ] mounts  Up Down engine",
         Rig::Standby(_) => {
             "Tab station  Enter the mains out or back  - = what runs into the pit  U the panel off the UPS  K the set's tank dry"
+        }
+        Rig::Yard(_) => {
+            "Tab station  Enter the yard's breaker  O the board's  - = the drive  N drop a spanner  J the relay's setting  \
+             H maintenance switch  U the other bank  X new cans"
         }
         Rig::Farm(_) => {
             "Tab station  - = load  Enter synchronise  F force it on  K its fuel  X its field  N its sensing lead  O open  H sharing  U cut the line"

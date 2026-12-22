@@ -10,7 +10,7 @@
 //!   plugs, `F` a winter more on its earth strap, and past it (`Tab`) an engine on its mounts, one with its circuits and their
 //!   troubles, and a mower on an air-cooled engine, with keys of their own on the panel; on bench 2, `-` and `=` a load block off or on, `Enter` synchronise the second set, `O` open its breaker,
 //!   `F` force it shut out of step, `K` cut its fuel, `X` fail its
-//!   exciter, `H` droop or the load-share line, `Tab` a site whose mains fail (`Enter`), its set, its transfer switch, its UPS and its pumps' controller; on bench 3, `Tab` the next station (direct on line, star–delta, soft starter,
+//!   exciter, `H` droop or the load-share line, `Tab` a site whose mains fail (`Enter`), its set, its transfer switch, its UPS and its pumps' controller, and a switchyard with an inrush, an arc and a resonance to try, its keys on the panel; on bench 3, `Tab` the next station (direct on line, star–delta, soft starter,
 //!   VFD, a workshop's single-phase motor, e-axle), `Enter` start the motor, `P` lose a phase, `J` jam its shaft, `K` take
 //!   its overload relay away (it burns out), `N` put a catalogue's motor in its place, `-` and `=` the e-axle's accelerator, `U` unplug its
 //!   pack, `G` its inverter off or shorting its machine, `T` a tow, `H` its coolant hotter; on bench 4, `Tab` the next station (dyno, split-μ axle, PTO), `-` and `=` the dyno's load, the up and down
