@@ -379,10 +379,12 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Pto(_) => "Tab station  Enter engage or brake the PTO  J jam  Up Down limiter  N a winter's rust",
         Rig::Truck(_) => {
             "Tab station  Up Down gear  F ram it  - = accelerator  J brakes  K ride the clutch  [ ] hill  \
-             O oil  N wear  B prop bearing  X mend  Enter starter"
+             H hold the speed  P retarder  U brakes anew  O oil  N wear  B prop bearing  X mend  Enter starter"
         }
         Rig::Cells(_) => "Tab station  Enter duty  K weak  N nail  F barriers  P pump  X reset  T warp",
-        Rig::Crank(_) => "Tab station  Enter crank  - = rate  C charger  N a month on  P water  [ ] bath  T warp",
+        Rig::Crank(_) => {
+            "Tab station  Enter crank  - = rate  C charger  N a month on  P water  F box  J spark  [ ] bath  T warp"
+        }
         Rig::Wagons(_) => "Tab station  - = braking",
         Rig::Scene(_) | Rig::Broken => "Tab scene  [ ] scale",
     };

@@ -8,6 +8,14 @@
 //! and the pre-charge resistor's. The books keep each; `kn-couple-machines` meters them against the network's own
 //! terminal reading.
 
+use kn_units::{CubicMetersPerSecond, Kelvin};
+
+/// Hydrogen's heat of burning with the water left liquid, J/mol: what splitting that water took in, at its thermoneutral 1.48 V.
+const HYDROGEN: f64 = 285.8e3;
+/// The gas constant, J/(mol·K), and the air's pressure, Pa.
+const R: f64 = 8.314;
+const AIR: f64 = 101_325.0;
+
 /// What a pack did over its last step, W; discharge positive.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Power {
@@ -38,5 +46,12 @@ impl Power {
     #[must_use]
     pub fn stored(&self) -> f64 {
         -(self.chemical + self.side + self.reversible + self.reactions)
+    }
+
+    /// The hydrogen its lead-acid cells give off, measured at `t`: the gas carries its energy as what it would burn for.
+    /// 0.42 L for each ampere-hour in each cell, at 0 °C.
+    #[must_use]
+    pub fn hydrogen(&self, t: Kelvin) -> CubicMetersPerSecond {
+        CubicMetersPerSecond::new(self.gas / HYDROGEN * R * t.value() / AIR)
     }
 }

@@ -9,6 +9,8 @@ const LEVER: [Option<usize>; 7] = [Some(5), None, Some(0), Some(1), Some(2), Som
 /// The hill's step under the truck, and what a press wears its clutch by, launches.
 const HILL: f64 = 0.04;
 const LAUNCHES: f64 = 10_000.0;
+/// The speed the driver holds it to down a hill when it stands or crawls, km/h.
+const HELD: f64 = 20.0;
 
 /// The place on the truck's lever one up or down from `at`, no further than its ends.
 fn next_gear(at: Option<usize>, up: bool) -> Option<usize> {
@@ -57,6 +59,19 @@ pub(super) fn act_truck(act: Act, t: &mut TruckRig, note: &mut String) {
                 "the prop shaft's centre bearing is torn out"
             };
             word.clone_into(note);
+        }
+        Act::Sharing => {
+            let r = t.reading();
+            let to = if r.held.is_some() { None } else { Some(r.road.max(HELD)) };
+            t.hold_to(to);
+            *note = to.map_or_else(|| "off the brakes".to_owned(), |v| format!("held to {v:.0} km/h"));
+        }
+        Act::Pump => {
+            if t.retard() { "the retarder is on" } else { "the retarder is off" }.clone_into(note);
+        }
+        Act::Unplug => {
+            t.service_brakes();
+            "new brake pads and fluid".clone_into(note);
         }
         Act::Reset => {
             t.mend();

@@ -7,7 +7,12 @@
 //! It also ill-uses the battery (`kn_storage::lead_acid::Condition`): a charger at an alternator's voltage or a stuck regulator's,
 //! and a month at a time ([`CrankRig::month`]) on it, or left standing: flat it sulphates, overcharged it boils dry, and flat in the
 //! cold bath it freezes and cracks its case.
+//!
+//! And it can stand in a box ([`Lid`]): what hydrogen it gives off gathers under the lid until a spark finds it.
 
+mod housing;
+
+pub use housing::{Housing, Lid};
 use kn_storage::lead_acid::Condition;
 use kn_storage::pack::Pack;
 use kn_units::{Amps, Kelvin, Seconds, WattsPerKelvin};
@@ -71,6 +76,7 @@ pub struct CrankRig {
     celsius: f64,
     load: Load,
     reading: CrankReading,
+    housing: Housing,
 }
 
 impl CrankRig {
@@ -80,7 +86,8 @@ impl CrankRig {
         let mut battery = starting_battery(celsius)?;
         battery.thermal_mut().cooling = WattsPerKelvin::new(BATH);
         let volts = battery.volts().iter().sum();
-        Some(Self { battery, celsius, load: Load::Rest, reading: CrankReading { volts, ..CrankReading::default() } })
+        let reading = CrankReading { volts, ..CrankReading::default() };
+        Some(Self { battery, celsius, load: Load::Rest, reading, housing: Housing::new()? })
     }
 
     /// Its temperature, °C.
@@ -143,6 +150,7 @@ impl CrankRig {
         }
         r.volts = self.battery.advance(Amps::new(amps), Seconds::new(dt)).value();
         r.amps = amps;
+        self.housing.step(&self.battery, dt);
         r.delivered += amps * dt / 3600.0;
         r.time += dt;
         if self.load == Load::Crank && r.at_thirty.is_none() && r.time >= CRANK_SECONDS - 0.5 * dt {
@@ -183,6 +191,22 @@ impl CrankRig {
         for c in self.battery.cells_mut() {
             c.top_up();
         }
+    }
+
+    /// The box it stands in.
+    #[must_use]
+    pub const fn housing(&self) -> &Housing {
+        &self.housing
+    }
+
+    /// Puts the box's lid on or takes it off, a burst box replaced.
+    pub const fn cover(&mut self, lid: Lid) {
+        self.housing.cover(lid);
+    }
+
+    /// A spark in the box, as a clamp pulled off a terminal makes: whether anything lit.
+    pub fn spark(&mut self) -> bool {
+        self.housing.spark(&mut self.battery)
     }
 
     /// A month goes by with its load as it is.

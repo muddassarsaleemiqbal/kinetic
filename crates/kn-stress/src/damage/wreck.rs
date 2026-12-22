@@ -5,7 +5,7 @@
 //! - The radiator's lets the coolant out, and an engine left running boils what is left, then its pistons grip.
 //! - The fuel line's sprays what the electric lift pump gives for as long as the key is on, and the engine dies for want of it.
 //! - The oil line's drips on the turbine's housing, as hot as the engine was driven hard: past [`Fuel::dripping`] it lights,
-//!   and lights the diesel beside it, the plastics round it and the front tyres. Turning the key off stops the pump and
+//!   and lights the diesel beside it, the plastics round it and a front tyre. Turning the key off stops the pump and
 //!   starves the fire.
 
 use core::f64::consts::PI;

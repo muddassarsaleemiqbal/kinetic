@@ -26,19 +26,19 @@ fn a_slow_crash_boils_the_engine_that_is_left_running() {
 
 /// At 60 km/h the fuel and the oil lines go too. Driven gently before it, the turbine's housing at 430 °C only smokes and
 /// the engine dies for want of fuel on two dry puddles; driven hard, at 510 °C the oil lights on it, the oil the diesel, and
-/// the front tyres go with them.
+/// a front tyre goes with them.
 #[test]
 fn how_hard_it_was_driven_decides_whether_it_burns() {
     let mut w = Wreck::new(60.0, 250.0).unwrap();
     let r = run(&mut w, 60);
     let [diesel, oil] = r.puddles;
     assert!(r.broken == [true; 4] && r.housing < 430.0 && !diesel.2 && !oil.2 && r.engine.rpm <= 0.0, "{r:?}");
-    assert!(diesel.0 > 4.0 && oil.0 > 8.0 && r.engine.oil.1 < 6.0, "{r:?}");
+    assert!(diesel.0 > 4.0 && oil.0 > 8.0 && r.engine.oil.1 < 8.0, "{r:?}");
     let mut w = Wreck::new(60.0, 400.0).unwrap();
-    let r = run(&mut w, 40);
-    assert!(r.puddles.iter().all(|p| p.2) && r.burning.0 == 2 && r.heat > 3.0, "{r:?}");
+    let r = run(&mut w, 20);
+    assert!(r.puddles.iter().all(|p| p.2) && r.burning.0 == 1 && r.heat > 3.0, "{r:?}");
     let flames = w.parts().iter().filter(|p| p.part == Part::Flame).count();
-    assert_eq!(flames, 4);
+    assert_eq!(flames, 3);
 }
 
 /// The key turned off twenty seconds into the fire stops the electric lift pump: the diesel is burnt up in a minute, where

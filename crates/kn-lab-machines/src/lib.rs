@@ -17,7 +17,8 @@
 //!   baler; on bench 5, `Tab`
 //!   the next station (cells, crank rig, wagons), `Enter` the cells' next duty or the rig's crank, `K` a weak cell, `N`
 //!   a nail, `F` fire barriers, `P` the coolant pump, `X` reset the BMS, `-` and `=` the rig's rate or the wagons'
-//!   braking, `C` its charger, `N` a month on, `P` water for its battery, `[` and `]` its bath, `T` the time warp; on bench 6, `Tab` the next scene and `[` and `]` its
+//!   braking, `C` its charger, `N` a month on, `P` water for its battery, `F` its box and
+//!   `J` a spark in it, `[` and `]` its bath, `T` the time warp; on bench 6, `Tab` the next scene and `[` and `]` its
 //!   scale. `R` starts the bench again. The camera flies as in the other labs.
 //! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
 //!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so

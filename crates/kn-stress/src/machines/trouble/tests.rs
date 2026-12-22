@@ -84,3 +84,23 @@ fn dust_wears_it() {
     let (r, _) = after(Trouble::Dust, 350.0, 60.0);
     assert!((1.1..1.3).contains(&r.harm[2]), "{r:?}");
 }
+
+/// Filled to the brim with its cap blocked, it runs until the 0.6 L of air over its fuel is stretched to some half an atmosphere's
+/// vacuum, and stops with a full tank. Water in its tank is through the filter's bowl in seconds and stalls it,
+/// and what went through the injectors has eaten some of them for good.
+#[test]
+fn a_blocked_cap_and_water_reach_it_through_its_tank() {
+    let (r, mut e) = after(Trouble::Cap, 350.0, 10.0);
+    assert!(r.fuel.0 > 0.99 && r.tank.0 > 0.02, "{r:?}");
+    let mut most = 0.0_f64;
+    while e.reading().rpm > 900.0 && e.reading().time < 400.0 {
+        e.run(5.0);
+        most = most.max(e.reading().tank.0);
+    }
+    let r = e.reading();
+    println!("cap: stopped at {:.0} s, {most:.2} bar of vacuum, {:.1} L left", r.time, r.fuel.2);
+    assert!((30.0..300.0).contains(&r.time) && (0.35..0.65).contains(&most) && r.fuel.2 > 223.0, "{r:?}");
+    let (r, _) = after(Trouble::Water, 200.0, 60.0);
+    println!("water: bowl {:.2}, injectors {:.2}, {:.0} rpm", r.tank.1, r.tank.2, r.rpm);
+    assert!(r.rpm < 1.0 && r.tank.1 > 0.99 && r.tank.2 < 0.99, "{r:?}");
+}

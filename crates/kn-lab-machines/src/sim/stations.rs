@@ -4,7 +4,7 @@
 
 use kn_stress::machines::axle::{Axle, Gates};
 use kn_stress::machines::cells::{self, CellLab, Duty};
-use kn_stress::machines::crank::{CHARGERS, CrankRig, Load, RATES};
+use kn_stress::machines::crank::{CHARGERS, CrankRig, Lid, Load, RATES};
 use kn_stress::machines::farm::Sharing;
 use kn_stress::machines::mounted::{Build, MountedEngine};
 use kn_stress::machines::pto::{Limiter, PtoRig};
@@ -145,7 +145,7 @@ impl Lab {
                 false
             }
             (Act::Unplug, Rig::Axle(a)) => {
-                a.disconnect();
+                a.unplug();
                 false
             }
             (Act::Start | Act::Weaken | Act::Jam | Act::Reset, Rig::Axle(a)) => {
@@ -247,6 +247,19 @@ impl Lab {
             (Act::Nail, Rig::Crank(r)) => {
                 r.month();
                 "a month on".clone_into(&mut self.note);
+                false
+            }
+            (Act::Barrier, Rig::Crank(r)) => {
+                r.cover(match r.housing().lid() {
+                    Lid::Off => Lid::Vented,
+                    Lid::Vented => Lid::Shut,
+                    Lid::Shut => Lid::Off,
+                });
+                false
+            }
+            (Act::Jam, Rig::Crank(r)) => {
+                let lit = r.spark();
+                if lit { "the gas went off" } else { "a spark, and nothing lit" }.clone_into(&mut self.note);
                 false
             }
             (Act::Pump, Rig::Crank(r)) => {

@@ -240,6 +240,11 @@ impl Cell {
         }
     }
 
+    /// Cracks its case, as a blast in it does: its acid runs out.
+    pub const fn crack(&mut self) {
+        self.condition.cracked = true;
+    }
+
     /// Its temperature, K.
     #[must_use]
     pub const fn temperature(&self) -> f64 {

@@ -12,13 +12,17 @@
 //!   is in it. Gas in the injection pump is squeezed, not moved: past [`LOCKED`] it moves nothing, and the engine stops
 //!   some time after the tank ran dry. Fuel in the tank does not start it again until the air has been driven out through
 //!   the bleed, by an electric lift pump with the key on or a hand on the primer.
+//! - **Water:** what the pick-up draws of it stays in the filter's bowl until that is full (the driver has a light for it), and
+//!   then goes on to the injectors, which have so much less to burn and are eaten by it. Below freezing the bowl's water shuts
+//!   the filter as it fills it.
+//! - **The tank's air:** a vacuum over the fuel is so much less for the lift pump to give (`crate::TankAir`).
 //! - **Cold:** diesel below its filter-plugging point leaves its wax in the filter (EN 116).
 //!
 //! The spec's numbers are estimates (`docs/decisions.md` §609).
 
 use kn_math::det;
 use kn_net_core::{Domain, Handle, Network, Node};
-use kn_net_fluid::{Fluid, Impeller, Leak, Orifice, Volume};
+use kn_net_fluid::{Fluid, Impeller, Leak, Orifice, Reservoir, Volume};
 use kn_units::{
     CubicMeters, CubicMetersPerSecond, Kelvin, KilogramsPerSecond, Meters, Pascals, RadiansPerSecond, Seconds,
     SquareMeters,
@@ -32,6 +36,10 @@ const FILLS: f64 = 0.15e5;
 const LOCKED: f64 = 0.10;
 /// How far below its plugging point the wax shuts the filter, K, and what it leaves open (estimates).
 const WAX: (f64, f64) = (6.0, 0.02);
+/// The share of its filter's housing that the bowl under it is (estimate).
+const BOWL: f64 = 0.3;
+/// Water's freezing point, K.
+const FREEZES: f64 = 273.15;
 /// The share of its lift pump's pressure that a petrol engine's injectors are sized at, by its regulator (estimate).
 const SETTING: f64 = 0.7;
 /// How much more than the most it burns an engine's injection pump can move at its rated speed.
@@ -138,6 +146,10 @@ pub struct FuelInputs {
     pub primer: f64,
     /// True while the tank's pick-up draws air (`kn_storage::tank::Tank::starved`), or the tank is empty.
     pub starved: bool,
+    /// True while it draws the water under the fuel (`crate::TankAir::drawn`).
+    pub water: bool,
+    /// The pressure of the air over the fuel, gauge.
+    pub tank: Pascals,
     /// The fuel's temperature.
     pub fuel: Kelvin,
 }
@@ -150,6 +162,7 @@ pub struct FuelSystem {
     /// What is wrong with it.
     pub faults: FuelFaults,
     fluid: Fluid,
+    tank: Handle<Reservoir>,
     strainer: Handle<Orifice>,
     pump: Handle<Impeller>,
     hole: Handle<Orifice>,
@@ -161,19 +174,26 @@ pub struct FuelSystem {
     rail: f64,
     /// The share of gas in the line and in the filter.
     air: [f64; 2],
+    /// The share of water in the line and in what leaves the filter, what lies in the filter's bowl, m³, and what the last step drew
+    /// from the tank.
+    water: [f64; 2],
+    bowl: f64,
+    wet: f64,
 }
 
 impl FuelSystem {
     /// The system of `spec` laid in `net`, full of `fluid`, its rail without pressure.
     pub fn lay(net: &mut Network<f64>, spec: &FuelSpec, fluid: Fluid) -> Self {
         let (suction, feed, fine) = (net.node(Domain::Fuel), net.node(Domain::Fuel), net.node(Domain::Fuel));
-        let strainer = net.add(Orifice::new(Node::REFERENCE, suction, spec.strainer, fluid));
+        let mouth = net.node(Domain::Fuel);
+        let tank = net.add(Reservoir::new(mouth));
+        let strainer = net.add(Orifice::new(mouth, suction, spec.strainer, fluid));
         let (head, free) = spec.lift;
         let pump =
             net.add(Impeller::stroked((suction, feed), head, free, RadiansPerSecond::new(1.0), spec.line, fluid));
         let hole = net.add(Orifice::new(feed, Node::REFERENCE, SquareMeters::ZERO, fluid));
         let filter = net.add(Leak::new(feed, fine, spec.most, spec.filter.0));
-        let bleed = net.add(Orifice::new(fine, Node::REFERENCE, spec.bleed, fluid));
+        let bleed = net.add(Orifice::new(fine, mouth, spec.bleed, fluid));
         let most = CubicMetersPerSecond::new(SPARE * spec.most.value());
         let injection = net.add(Leak::new(fine, Node::REFERENCE, most, Pascals::new(FILLS)));
         for (node, volume) in [(feed, 0.2), (fine, 1.0)] {
@@ -184,6 +204,7 @@ impl FuelSystem {
             spec: *spec,
             faults,
             fluid,
+            tank,
             strainer,
             pump,
             hole,
@@ -193,6 +214,9 @@ impl FuelSystem {
             fine,
             rail: 0.0,
             air: [0.0; 2],
+            water: [0.0; 2],
+            bowl: 0.0,
+            wet: 0.0,
         }
     }
 
@@ -211,7 +235,11 @@ impl FuelSystem {
         let [before, _] = self.air;
         self.air[0] = mixes(before, if i.starved { 1.0 } else { 0.0 }, drawn, line);
         self.air[1] = mixes(self.air[1], self.air[0], passed, self.spec.filter.1.value());
+        self.settle_water(i, (drawn, passed), line, dt);
         let wants = self.inject(i, arrived, dt);
+        if let Some(tank) = net.get_mut(self.tank) {
+            tank.set_pressure(i.tank);
+        }
 
         let turns = match (f.lift, self.spec.electric) {
             (true, true) if i.key => 1.0,
@@ -230,7 +258,8 @@ impl FuelSystem {
         let (falls, least) = WAX;
         let waxed = self.spec.plugs.map_or(1.0, |t| ((i.fuel.value() - t.value()) / falls + 1.0).clamp(least, 1.0));
         if let Some(filter) = net.get_mut(self.filter) {
-            filter.set_open(waxed * (1.0 - f.clogged.clamp(0.0, 1.0)));
+            let iced = if i.fuel.value() < FREEZES { 1.0 - (1.0 - least) * self.bowl_filled() } else { 1.0 };
+            filter.set_open(waxed * iced * (1.0 - f.clogged.clamp(0.0, 1.0)));
         }
         // It takes what it wants at any pressure that fills it, and what comes below that.
         let pressure = net.potential(self.fine).max(FILLS);
@@ -238,7 +267,23 @@ impl FuelSystem {
             injection.set_open(wants / (SPARE * self.spec.most.value()) * FILLS / pressure);
         }
         // The bleed gives back fuel; what it carries of gas was never the tank's.
-        CubicMeters::new((drawn * if i.starved { 0.0 } else { 1.0 } - back.max(0.0) * (1.0 - self.air[1])) * dt)
+        let fuel = if i.starved || i.water { 0.0 } else { drawn };
+        CubicMeters::new((fuel - back.max(0.0) * (1.0 - self.air[1]) * (1.0 - self.water[1])) * dt)
+    }
+
+    /// Moves the water on over `dt`, `drawn` through the line of volume `line` and `passed` through the filter: it stays in the bowl
+    /// until that is full.
+    fn settle_water(&mut self, i: &FuelInputs, (drawn, passed): (f64, f64), line: f64, dt: f64) {
+        let water = i.water && !i.starved;
+        self.wet = if water { drawn * dt } else { 0.0 };
+        let [held, _] = self.water;
+        let now = held + (if water { 1.0 } else { 0.0 } - held) * drawn * dt / (line + drawn * dt);
+        let bowl = BOWL * self.spec.filter.1.value();
+        let comes = held * passed * dt;
+        let stays = comes.min((bowl - self.bowl).max(0.0));
+        self.bowl += stays;
+        let on = if comes > 0.0 { held * (1.0 - stays / comes) } else { 0.0 };
+        self.water = [now, on];
     }
 
     /// Fills the rail with what `arrived` over the last step and lets the injectors draw on it: what the injection pump
@@ -246,6 +291,7 @@ impl FuelSystem {
     fn inject(&mut self, i: &FuelInputs, arrived: f64, dt: f64) -> f64 {
         let asked = i.asked.max(0.0) / self.fluid.density.value();
         let fill = (1.0 - self.air[1] / LOCKED).max(0.0);
+        // The rail holds water as well as it does fuel, so its pressure stands and only the burning is short.
         let Some((setting, volume)) = self.spec.rail else {
             return asked * self.supply_at(0.0);
         };
@@ -269,12 +315,30 @@ impl FuelSystem {
     /// The share of what the engine asks for that it gets: the engine's `fuel_supply`.
     #[must_use]
     pub fn supply(&self, net: &Network<f64>) -> f64 {
+        let fuel = 1.0 - self.water[1];
         if self.spec.rail.is_some() {
-            return self.supply_at(self.rail);
+            return self.supply_at(self.rail) * fuel;
         }
         // Port injectors deliver as the root of the pressure over them, and only fuel burns.
         let setting = SETTING * self.spec.lift.0.value();
-        det::sqrt((net.potential(self.fine) / setting).clamp(0.0, 1.0)) * (1.0 - self.air[1])
+        det::sqrt((net.potential(self.fine) / setting).clamp(0.0, 1.0)) * (1.0 - self.air[1]) * fuel
+    }
+
+    /// How full of water the filter's bowl is, 0 to 1; at half the driver's light comes on.
+    #[must_use]
+    pub fn bowl_filled(&self) -> f64 {
+        (self.bowl / (BOWL * self.spec.filter.1.value())).clamp(0.0, 1.0)
+    }
+
+    /// Opens the bowl's drain until fuel runs clear.
+    pub const fn drain(&mut self) {
+        self.bowl = 0.0;
+    }
+
+    /// The water it took out of the tank over the last step, and the share of water in what its injectors get.
+    #[must_use]
+    pub const fn water(&self) -> (CubicMeters, f64) {
+        (CubicMeters::new(self.wet), self.water[1])
     }
 
     /// The feed pressure after the filter, Pa gauge, and the rail's, Pa.

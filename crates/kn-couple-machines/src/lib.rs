@@ -13,6 +13,7 @@
 //! - [`fuel`]: an engine's fuel system as a placed circuit, from the tank's pick-up to the rail.
 //! - [`service`]: its air filter and its oil wearing out, and the harm that does its rings.
 //! - [`PtoShaft`]: a tractor's drive shaft to its implement, bent, telescoped and pulled apart by the hitch between them.
+//! - [`TankAir`]: the air over a tank's fuel, how it breathes, and the water it leaves.
 //! - [`GearOil`]: a transmission's oil, heated by what its parts lose, thinning until its pump cannot hold its pressure.
 //! - [`lube`]: an engine's lubrication as a placed oil circuit, its gallery's pressure what the bearings run on.
 //!
@@ -28,7 +29,6 @@ pub mod cooling;
 mod drivetrain_link;
 pub mod flow;
 pub mod fuel;
-
 mod gear_oil;
 pub mod grid;
 mod heat;
@@ -36,6 +36,7 @@ pub mod intake;
 pub mod lube;
 mod pto_shaft;
 pub mod service;
+pub mod tank_air;
 
 pub use block::EngineBlock;
 pub use carburettor::Carburettor;
@@ -51,6 +52,7 @@ pub use intake::{IntakeAir, IntakeMouth, intake_air};
 pub use lube::{LubeSpec, Lubrication};
 pub use pto_shaft::{PtoEnd, PtoShaft, PtoShaftSpec, PtoState};
 pub use service::Service;
+pub use tank_air::{Outside, TankAir};
 
 #[cfg(test)]
 mod tests;

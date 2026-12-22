@@ -95,7 +95,8 @@ dq_2/dt = −k_d(T) · (q_2 / (1 − c) − q_1 / c)
   - *Electrolyte freezing:* Acid specific gravity drops linearly from `1.28` (`T_freeze ≈ −65 °C`) at `z = 1.0` to
     `1.10` (`T_freeze ≈ −7 °C`) at `z = 0.0` (Linden & Reddy §23.3) — a flat battery left outside in winter freezes
     solid and cracks its case!
-  - Built in `kn-storage`'s `lead_acid/abuse.rs`, with a charge law of its own so a full battery takes only its gassing (`docs/decisions.md` §591).
+  - Built in `kn-storage`'s `lead_acid/abuse.rs`, with a charge law of its own so a full battery takes only its gassing (`docs/decisions.md` §591);
+    its hydrogen gathers in a closed box and a spark bursts it (`kn_fire::blast`, §705).
 
 ### 2.2 Lithium-ion chemistries and ageing (NMC, NCA, LFP, LTO)
 
@@ -138,7 +139,7 @@ Lives inside `battery_lithium` as a real supervisory controller wired via `E-CON
   (`R_pre ≈ 20–50 Ω` charging inverter `C_dc` over `~200–500 ms` before closing main contactor; skipping pre-charge
   welds contactor tips!). Opens contactors immediately on: any cell `V_i > V_ov` or `V_i < V_uv`, over-current `|I| > I_oc`,
   cell over-temp `T_i > T_ot`, cold charge `T_i < 0 °C` (LFP/NMC), HVIL interlock open, or insulation fault (`< 500 Ω/V`
-  to chassis per UN ECE R100). Built: the welds, the watched pre-charge and the insulation (`decisions.md` §612).
+  to chassis per UN ECE R100). Built: the welds, the watched pre-charge and the insulation (`decisions.md` §612), the interlock (§705).
 - **Dynamic current limits:** Publishes `I_chg_max(T, z_max)` and `I_dis_max(T, z_min)` over `D-CAN` to
   `charger_onboard`, `inverter_traction` and `dcdc_converter` so CC/CV charging tapers smoothly as the highest cell
   approaches `V_max`.
@@ -194,7 +195,8 @@ steep slopes or low fill (`energy-storage.md` — especially critical on a part-
 - **Vapour pressure, vents & freezing:** Sealed tanks (pressurised coolant expansion tanks with `1.1 bar` relief cap,
   or fuel tanks with rollover vent valve) track headspace gas pressure via ideal gas law; diesel tanks condense
   atmospheric moisture over diurnal thermal cycles (caught by the fuel water separator); water and 32.5% urea DEF
-  freeze below `0 °C` / `−11 °C` until thawed by tank heaters.
+  freeze below `0 °C` / `−11 °C` until thawed by tank heaters. Built: the air, its cap's valves, the rollover ball, and the water in a
+  diesel's tank, line, filter bowl and injectors (`docs/decisions.md` §706).
 
 ### 5.2 Equivalent mechanical slosh model & `kn-physics` hand-off (Abramson / NASA SP-106; Dodge 2000)
 

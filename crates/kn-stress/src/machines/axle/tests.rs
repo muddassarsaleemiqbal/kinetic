@@ -174,4 +174,17 @@ fn a_pack_plugged_in_without_its_pre_charge_welds_a_contactor() {
     a.run(0.1);
     assert_eq!(a.pack().bms().unwrap().fault(), Some(Fault::Insulation));
     assert!(!a.reading().connected && (a.leak().1.value() - 0.018).abs() < 0.002, "{:?}", a.leak());
+    a.mend();
+    a.unplug();
+    a.connect();
+    a.run(0.1);
+    let state = |a: &Axle| (a.reading().connected, a.pack().bms().unwrap().fault());
+    assert_eq!(state(&a), (false, Some(Fault::Interlock)), "it will not close with a plug out");
+    a.unplug();
+    a.connect();
+    a.run(1.0);
+    assert_eq!(state(&a), (true, None));
+    a.unplug();
+    a.run(0.02);
+    assert_eq!(state(&a), (false, Some(Fault::Interlock)), "and opens as one is pulled");
 }

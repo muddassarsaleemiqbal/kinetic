@@ -149,8 +149,9 @@ pub struct Axle {
     heat: MachineHeat,
     gates: Gates,
     towed: bool,
-    /// Whether the pack's insulation is wet.
+    /// Whether the pack's insulation is wet, and whether the inverter's high-voltage plug is out.
     wet: bool,
+    unplugged: bool,
     /// Whether the inverter is enabled: once the pack's contactors have closed (the link pre-charged).
     ready: bool,
     omega: f64,
@@ -213,6 +214,7 @@ impl Axle {
             gates: Gates::Driven,
             towed: false,
             wet: false,
+            unplugged: false,
             ready: false,
             omega: 0.0,
             time: 0.0,
@@ -236,6 +238,21 @@ impl Axle {
         if let Some(b) = self.pack.bms_mut() {
             b.open();
         }
+    }
+
+    /// Pulls the inverter's high-voltage plug, or pushes it home: the pack opens on its interlock, and stays open until it is asked
+    /// to close.
+    pub const fn unplug(&mut self) {
+        self.unplugged = !self.unplugged;
+        if let Some(b) = self.pack.bms_mut() {
+            b.unplug(self.unplugged);
+        }
+    }
+
+    /// Whether the high-voltage plug is out.
+    #[must_use]
+    pub const fn unplugged(&self) -> bool {
+        self.unplugged
     }
 
     /// Clears the pack's fault and asks it to close again.

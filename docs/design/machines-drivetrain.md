@@ -185,7 +185,7 @@ Stator reaction:   τ_st   = −(τ_p + τ_t)                           (absorbe
   overheats (`coverage-machines.md` ADT swap 2).
 - **Eddy-current retarder:** Torque `τ_ret = −u_exc² · τ_max · (2 (ω/ω_k) / (1 + (ω/ω_k)²))` (Schieber/Wouterse
   induction-brake peak curve), drawing real excitation current from the 24 V `kn-net-dc` bus and rejecting heat to air
-  (rotor glows red on sustained descents).
+  (rotor glows red on sustained descents). Built on the bench's truck, its rotor's heat moving its peak (`docs/decisions.md` §707).
 
 ---
 

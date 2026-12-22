@@ -24114,3 +24114,71 @@ shaft's centre bearing, and it goes at 82 km/h.
 
 **Left.** The torn shaft does not flail or hit anything (the bench has no bodies there). Gears' own churning is not
 modelled: the packs' drag is most of a powershift's loss in cold oil.
+
+## 705. A gassing battery's hydrogen fills its box, and a spark bursts it (`kn_fire::blast`, `pack::Power::hydrogen`, bench 5's crank rig), and a pack's interlock (2026-12-22)
+
+**Context.** The design has overcharge give off hydrogen. The gas took its water and its energy with it and then was
+nowhere, and nothing in Kinetic modelled a flammable gas shut in a space.
+
+**Choice.**
+- `kn_fire::blast::Headspace` is any closed space, well mixed, with an exact step. It lights between its gas's limits,
+  burns in part below the 9 % at which hydrogen's flame goes downwards (Bureau of Mines Bulletin 503), and its pressure comes from
+  the heat burnt, with a heat capacity set so that the best mixture gives NFPA 68's 6.8 bar. Past its walls' strength it
+  bursts and lets go of `P V / (γ − 1)`. `draught` is EN 62485-2's natural ventilation.
+- The hydrogen is read from the pack's own books: gassing carries off 1.48 V a cell, which is hydrogen's higher heating
+  value, so no second rate can disagree with it.
+- The rig's battery has plain vent caps, so a blast in the box runs down them into a battery that is gassing hard and cracks
+  its case. The rate at which its cells hold enough gas for that, the box's volume, its strength and its rim's leak are
+  estimates.
+
+- With it, the pack's last unbuilt guard: a high-voltage plug's interlock loop (`Bms::unplug`). The contactors open as the
+  plug is pulled and will not close till it is home. Bench 3's `U` pulls the inverter's plug instead of opening the
+  contactors by hand, and the pack then waits to be asked.
+
+**Why.** A room law in `kn-fire` serves any gas in any space, where one written for the battery would be written again for the
+next. The full flame speed law (NFPA 68's K_G against a vent's area) was left out: a box this small and weak bursts
+whatever its vents.
+
+## 706. A fuel tank breathes, and what is wrong in it reaches the engine (`kn_couple_machines::TankAir`, `kn_net_fluid::Reservoir`, `FuelSystem`, `machines-storage.md` §5.1) (2026-12-22)
+
+**Context.** A tank's liquid sloshed and could leave its pick-up dry, but the air over it was at the atmosphere's pressure
+for ever, and no water could be in it. The design asks for the headspace, its valves and the water.
+
+**Choice.**
+- `TankAir` holds the air as `p V = n R T` behind a cap with two valves, 0.03 bar inwards and 0.1 bar outwards. It relaxes to where
+  they shut by an exact exponential, so any step serves. A blocked cap, or a tank past 60° over (its ball valve), shuts it in.
+- Its water is `kn_net_fluid::Moisture`'s: what each breath brings and the night condenses. That is small, and the test says
+  so: a few grams in a hundred nights, against the common belief. Water in earnest is put in (`wet`): rain past a cap, bad
+  fuel.
+- The pick-up draws it when the water stands over its mouth on the tank's own tilted plane. The filter's bowl keeps it until it
+  is full, then it goes to the injectors; under 0 °C the bowl's ice shuts the filter.
+- `Reservoir` holds a node at a pressure set from outside, so the lift pump draws against the vacuum with no rule of its own.
+
+**Why.** The engine then starves by the pump's own curve: no threshold for "vacuum stalls it" was written.
+
+**Shown** on bench 1's engine and its circuits: two more troubles, a full tank with a blocked cap (gone in some minutes) and
+water in the fuel (its injectors do not come back).
+
+The crashed car's engine (§660) runs on its rail for a shorter time with the line cut: the spilt fuel leaves a vacuum behind its
+cap, so less reaches the filter. Some 4 L of its oil are out by then and not 6, and one front tyre catches fire and not two;
+that test's bounds moved with it.
+
+**Left.** Petrol's vapour pressure, a tank sucked in by its vacuum, and water stirred up by the slosh. The valves' pressures, the bowl
+and the water an injector stands are estimates.
+
+## 707. A truck's brakes down a long hill, and its retarder (`kn_stress::machines::truck` `descent`, `Retarder::set_law`, `machines-drivetrain.md` §3.2) (2026-12-22)
+
+**Context.** The eddy-current retarder had passed its tests and stood on no machine, and bench 4's truck braked with a fixed
+torque that nothing could wear out, so nothing showed why trucks have retarders.
+
+**Choice.** The truck's pads (`kn_wear::Pad`) heat its discs, which warm the pistons and the fluid (`BrakeFluid`, three years
+old). The fluid's vapour takes the pedal's stroke within half a kelvin of boiling, which is WR-02's 41 mL a kelvin against
+a master cylinder's 20 mL. A driver holds a speed with the pedal, and with the retarder first if it is on. The retarder's rotors
+heat, their iron resists more, and the brake's peak moves up in speed by as much.
+
+**Shown** on bench 4's truck: `H` holds the speed, `P` is the retarder, `U` changes the pads and fluid. Down 8 %
+at 60 km/h in top gear the fluid boils after some eight minutes and the truck runs away; in second gear at 22 km/h, or with the
+retarder on, it does not.
+
+**Left.** The four wheels brake as one, and the retarder's current is not drawn from the truck's batteries. The discs' and pistons' heat
+capacities and coolings are estimates.

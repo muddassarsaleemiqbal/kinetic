@@ -1,0 +1,146 @@
+//! The truck's brakes on a long hill down (`damage-wear-wear-faults.md` §2.2, `machines-drivetrain.md` §3.2): its driver holds a
+//! speed with the pedal, or with a retarder first.
+//!
+//! - **The discs** take what the pads' slip gives them and lose it to the wind of the road and by radiation. Past their
+//!   fade the pads give less for the same pedal.
+//! - **The fluid** behind the pistons warms after them. Once it boils, its vapour takes the whole of the pedal's stroke
+//!   and the truck has no brakes. Fluid three years old boils 75 K sooner than new.
+//! - **The retarder** is an eddy-current one on the box's output, before the prop shaft. Its rotor heats too, and hot iron
+//!   resists more, which moves its peak to a higher speed.
+
+use kn_drivetrain::retarder::RetarderLaw;
+use kn_units::{Joules, Kelvin, Meters, Seconds, SquareMeters};
+use kn_wear::{BrakeFluid, Grade, Pad};
+
+/// All four discs' iron, J/K, and what the air takes from them standing and for each m/s, W/K; their faces, m², that radiate at
+/// 0.8 (estimates of a 7.5 t truck's).
+const DISCS: (f64, [f64; 2], f64) = (44e3, [20.0, 5.0], 0.6);
+const RADIATES: f64 = 0.8 * 5.670_374e-8;
+/// The pistons and the fluid behind them, J/K, and their hold on the pads and on the air, W/K (estimates).
+const PISTONS: (f64, [f64; 2]) = (4e3, [13.0, 12.0]);
+/// How long the truck's fluid has been in it, s: three years.
+const AGED: f64 = 3.0 * 31_557_600.0;
+/// The superheat whose vapour takes a whole stroke of the pedal, K: WR-02's fluid makes 41 mL of it a kelvin, twice what
+/// a master cylinder moves.
+const STROKE: f64 = 0.5;
+/// The retarder's peak torque, N·m, and its speed cold, rad/s, its rotors' iron, J/K, and what its vanes throw off for each rad/s, W/K
+/// (estimates of the class).
+const RETARDER: (f64, f64, f64, f64) = (700.0, 90.0, 18e3, 1.2);
+/// Iron's resistivity's rise, 1/K.
+const RESISTS: f64 = 6e-3;
+/// How hard the driver goes for the speed wanted: the share of the brakes for each m/s over it, and its build-up, 1/s.
+const FOOT: (f64, f64) = (0.12, 0.25);
+/// The air's temperature, K.
+const AIR: f64 = 293.15;
+
+/// The brakes and the retarder.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Descent {
+    pads: Pad,
+    pub(super) fluid: BrakeFluid,
+    /// The discs', the pistons' and the retarder's rotors' temperatures, K.
+    discs: f64,
+    pistons: f64,
+    rotors: f64,
+    /// The speed the driver holds down a hill, m/s, if any.
+    pub(super) held: Option<f64>,
+    /// Whether the retarder is switched on.
+    pub(super) retarder: bool,
+    /// What the driver has built up, and asks of the brakes in all, 0 to 1, and how much of it the retarder has.
+    built: f64,
+    foot: f64,
+    share: f64,
+}
+
+fn kelvin(t: f64) -> Kelvin {
+    Kelvin::new(t).unwrap_or(Kelvin::STANDARD_AMBIENT)
+}
+
+impl Descent {
+    /// Cold, on fluid three years old.
+    pub(super) fn new() -> Self {
+        let mut fluid = BrakeFluid::fresh(Grade::Dot4);
+        fluid.soak(Seconds::new(AGED));
+        Self {
+            pads: Pad::organic(SquareMeters::new(0.064), Meters::new(0.015)),
+            fluid,
+            discs: AIR,
+            pistons: AIR,
+            rotors: AIR,
+            held: None,
+            retarder: false,
+            built: 0.0,
+            foot: 0.0,
+            share: 0.0,
+        }
+    }
+
+    /// The retarder's law, its rotors as hot as they are.
+    pub(super) fn law(&self) -> RetarderLaw {
+        let (peak, critical, ..) = RETARDER;
+        RetarderLaw::EddyCurrent { peak, critical: critical * (1.0 + RESISTS * (self.rotors - AIR)) }
+    }
+
+    /// The share of the brakes' torque that a pedal on the floor gives now: the pads' fade and the fluid's vapour.
+    pub(super) fn grip(&self) -> f64 {
+        let vapour = (self.fluid.superheat(kelvin(self.pistons)).value() / STROKE).min(1.0);
+        self.pads.friction_at(kelvin(self.discs)) / self.pads.friction * (1.0 - vapour)
+    }
+
+    /// What the driver asks for at `speed`, m/s, over a step of `dt`, `floored` with the pedal on the floor whatever the
+    /// speed: the pedal and the retarder's control. The brakes' full torque is `most` N·m.
+    pub(super) fn drive(&mut self, speed: f64, floored: bool, most: f64, dt: f64) -> (f64, f64) {
+        let (hard, builds) = FOOT;
+        if let Some(held) = self.held {
+            let over = speed - held;
+            self.built = (self.built + builds * hard * over * dt).clamp(0.0, 1.0);
+            self.foot = if speed > 0.1 { (self.built + hard * over).clamp(0.0, 1.0) } else { 0.0 };
+        } else {
+            (self.built, self.foot) = (0.0, 0.0);
+        }
+        // The retarder has the first of it, up to its peak.
+        let (peak, ..) = RETARDER;
+        self.share = if self.retarder { (self.foot * most / peak).min(1.0) } else { 0.0 };
+        let rest = if self.share < 1.0 && self.retarder { 0.0 } else { self.foot - self.share * peak / most };
+        // Its torque goes as the square of its excitation.
+        (if floored { 1.0 } else { rest.max(0.0) }, kn_math::det::sqrt(self.share))
+    }
+
+    /// Heats and cools it all over a step of `dt`: the pads gave the discs `brakes` watts and the retarder made `eddies`, at
+    /// `speed` m/s with the rotors turning at `turning` rad/s.
+    pub(super) fn settle(&mut self, (brakes, eddies): (f64, f64), (speed, turning): (f64, f64), dt: f64) {
+        let (iron, [still, wind], face) = DISCS;
+        let lost = |t: f64, by: f64| by * (t - AIR);
+        let four = |t: f64| t * t * t * t;
+        let radiated = RADIATES * face * (four(self.discs) - four(AIR));
+        let (mass, [pads, air]) = PISTONS;
+        let through = pads * (self.discs - self.pistons);
+        self.pads.absorb(Joules::new(brakes * dt), kelvin(self.discs));
+        self.discs += dt * (brakes - lost(self.discs, still + wind * speed.abs()) - radiated - through) / iron;
+        self.pistons += dt * (through - lost(self.pistons, air)) / mass;
+        let (.., rotor, vanes) = RETARDER;
+        self.rotors += dt * (eddies - lost(self.rotors, vanes * turning.abs())) / rotor;
+    }
+
+    /// Whether the pedal goes to the floor: the fluid has boiled.
+    pub(super) fn boiled(&self) -> bool {
+        self.fluid.boils(kelvin(self.pistons))
+    }
+
+    /// The discs', the fluid's and the retarder's temperatures, °C.
+    pub(super) fn celsius(&self) -> [f64; 3] {
+        [self.discs, self.pistons, self.rotors].map(|t| t - 273.15)
+    }
+
+    /// What the driver asks of the brakes in all, 0 to 1.
+    pub(super) const fn foot(&self) -> f64 {
+        self.foot
+    }
+
+    /// New pads, new fluid, all of it cold.
+    pub(super) fn renew(&mut self) {
+        self.pads.renew();
+        self.fluid = BrakeFluid::fresh(Grade::Dot4);
+        (self.discs, self.pistons, self.rotors) = (AIR, AIR, AIR);
+    }
+}

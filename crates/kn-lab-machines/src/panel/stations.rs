@@ -4,7 +4,7 @@ use kn_couple_machines::{Loss, PowerBalance};
 use kn_storage::pack::Contactors;
 use kn_stress::machines::axle::{Axle, Gates, Region};
 use kn_stress::machines::cells::CellLab;
-use kn_stress::machines::crank::{CRANK_SECONDS, CrankRig, Load};
+use kn_stress::machines::crank::{CRANK_SECONDS, CrankRig, Lid, Load};
 use kn_stress::machines::mounted::MountedEngine;
 use kn_stress::machines::pto::{PtoReading, PtoRig};
 use kn_stress::machines::split::{self, MU, SPUN, SplitAxle};
@@ -72,6 +72,7 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
     let [gasket, grip, rings] = r.harm;
     let [black, white, blue] = r.smoke;
     let (share, gas, tank) = r.fuel;
+    let (vacuum, bowl, injector) = r.tank;
     vec![
         (format!("bench 1, engine and its circuits: {}; next {}", e.trouble().name(), next.name()), Tone::Plain),
         (
@@ -99,6 +100,14 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
                 100.0 * gas
             ),
             bad(share < 0.9),
+        ),
+        (
+            format!(
+                "tank {vacuum:.2} bar under the air; water light {}; injectors give {:.0} %",
+                if bowl > 0.5 { "ON" } else { "off" },
+                100.0 * injector
+            ),
+            bad(vacuum > 0.05 || bowl > 0.5 || injector < 0.95),
         ),
         (
             format!("boost {:.2} bar; smoke {black:.2} black, {white:.2} white, {blue:.2} blue g/s", r.boost),
@@ -270,12 +279,13 @@ fn contactor_line(a: &Axle) -> (String, Tone) {
     let (wet, through) = a.leak();
     let bad = b.fault().is_some() || b.welded() != [false; 2];
     let line = format!(
-        "contactors {:?}{}, {welded}, inrush {:.0} A; pack {}, a hand on it takes {:.1} mA",
+        "contactors {:?}{}, {welded}, inrush {:.0} A; pack {}, a hand on it takes {:.1} mA{}",
         b.contactors(),
         b.fault().map_or_else(String::new, |f| format!(" on a fault ({f:?})")),
         b.inrush().value(),
         if wet { "wet" } else { "dry" },
-        through.value() * 1e3
+        through.value() * 1e3,
+        if a.unplugged() { "; its plug is out" } else { "" }
     );
     (line, if bad { Tone::Bad } else { Tone::Plain })
 }
@@ -358,6 +368,7 @@ pub(super) fn crank_lines(c: &CrankRig, warp: f64) -> Vec<(String, Tone)> {
             if ill.cracked || ill.active() < 0.9 { Tone::Bad } else { Tone::Plain },
         ),
     ];
+    out.push(housing_line(c));
     if let Some(v) = r.at_thirty {
         out.push((format!("30 s: {v:.3} V (SAE J537 asks 7.2 V)"), if v >= 7.2 { Tone::Good } else { Tone::Bad }));
     }
@@ -370,6 +381,26 @@ pub(super) fn crank_lines(c: &CrankRig, warp: f64) -> Vec<(String, Tone)> {
         out.push((line, if r.spent.is_some() { Tone::Good } else { Tone::Plain }));
     }
     out
+}
+
+/// The box the crank rig's battery stands in and the hydrogen in it.
+fn housing_line(c: &CrankRig) -> (String, Tone) {
+    let h = c.housing();
+    if let Some(b) = h.blast() {
+        let how = if b.burst { "burst" } else { "held" };
+        let (bar, kj) = (b.pressure.value() / 1e5, b.energy.value() / 1e3);
+        return (format!("the box went off and {how}: {bar:.2} bar, {kj:.1} kJ let go"), Tone::Bad);
+    }
+    let (share, lights) = h.hydrogen();
+    let gives = format!("{:.2} L/h of hydrogen", h.gassing());
+    match h.lid() {
+        Lid::Off => (format!("in the open: {gives}"), Tone::Plain),
+        lid => {
+            let how = if lid == Lid::Shut { "a taped box" } else { "a vented box" };
+            let tone = if lights { Tone::Bad } else { Tone::Plain };
+            (format!("in {how}: {gives}, {:.1} % in its air (lights at 4 %)", 100.0 * share), tone)
+        }
+    }
 }
 
 /// Bench 5's tank wagons.

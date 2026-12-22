@@ -3,7 +3,7 @@
 use kn_couple_machines::ClutchState;
 use kn_drivetrain::gearbox::Synchro;
 use kn_drivetrain::shaft::Whirling;
-use kn_stress::machines::truck::{NAMES, TruckRig};
+use kn_stress::machines::truck::{NAMES, TruckReading, TruckRig};
 
 use crate::palette::Tone;
 
@@ -84,5 +84,26 @@ pub(super) fn truck_lines(t: &TruckRig) -> Vec<(String, Tone)> {
                 Whirling::Bent | Whirling::Gone => Tone::Bad,
             },
         ),
+        brake_line(&r),
     ]
+}
+
+/// The brakes, their fluid and the retarder.
+fn brake_line(r: &TruckReading) -> (String, Tone) {
+    let [discs, fluid, rotors] = r.brakes;
+    let held =
+        r.held.map_or_else(String::new, |v| format!("held to {v:.0} km/h with {:.0} % of them; ", 100.0 * r.foot));
+    let boiled = if r.boiled { "BOILED, no pedal" } else { "" };
+    let line = format!(
+        "brakes {held}discs {discs:.0} °C, fluid {fluid:.0} °C {boiled}; retarder {:.0} N·m, {rotors:.0} °C",
+        r.retarded
+    );
+    let tone = if r.boiled {
+        Tone::Bad
+    } else if discs > 300.0 {
+        Tone::Busy
+    } else {
+        Tone::Plain
+    };
+    (line, tone)
 }

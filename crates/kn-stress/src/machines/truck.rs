@@ -9,6 +9,9 @@
 //! The prop shaft is in two halves on a centre bearing. With the bearing torn out it is one long shaft with a loose joint
 //! in its middle, whose critical speed the truck meets at some 80 km/h: it shakes, and then it tears itself off.
 //!
+//! Down a hill its driver can hold a speed on the brakes, which heat, fade and boil their fluid (`descent`), or leave
+//! that to an eddy-current retarder.
+//!
 //! A driver works it: a gear change is the pedal down, the lever through neutral, the ring's work, and the pedal up
 //! again, slow through the bite. Asked to, the same driver rides the clutch on the hill, or rams a gear in past its ring.
 
@@ -17,6 +20,7 @@ use core::f64::consts::PI;
 use kn_couple_machines::{ClutchState, DryClutch, DryClutchSpec};
 use kn_drivetrain::clutch::{Clutch, ClutchSpec, Cover, Cushion, Diaphragm, Release, ShearBolt, Stribeck};
 use kn_drivetrain::gearbox::{BoxStrength, GearTeeth, Synchro, SynchroBox, SynchroSpec, Tooth};
+use kn_drivetrain::retarder::Retarder;
 use kn_drivetrain::shaft::{HubDamper, HubStage, ShaftTube, Whirl, Whirling};
 use kn_drivetrain::{Handle, Shaft};
 use kn_engine::engine::{Engine, Inputs};
@@ -28,8 +32,10 @@ use kn_wear::Clutch as Facing;
 use super::specs::four_five;
 use super::stand::Stand;
 
+mod descent;
 mod driver;
 
+use descent::Descent;
 use driver::Driver;
 
 const DT: f64 = 1.0 / 240.0;
@@ -170,6 +176,16 @@ pub struct TruckReading {
     pub bow: f64,
     /// Its state.
     pub prop: Whirling,
+    /// The speed its driver holds down the hill, km/h, and how much of the brakes that asks for, 0 to 1.
+    pub held: Option<f64>,
+    /// What it asks for.
+    pub foot: f64,
+    /// Its discs', its brake fluid's and its retarder's temperatures, °C, and whether the fluid has boiled.
+    pub brakes: [f64; 3],
+    /// The fluid's vapour has the pedal on the floor.
+    pub boiled: bool,
+    /// Its retarder's torque, N·m.
+    pub retarded: f64,
 }
 
 /// The truck station.
@@ -190,6 +206,8 @@ pub struct TruckRig {
     dry: DryClutch,
     gears: Handle<SynchroBox>,
     brakes: Handle<Clutch>,
+    retarder: Handle<Retarder>,
+    descent: Descent,
     driver: Driver,
     hill: f64,
     braked: bool,
@@ -246,6 +264,8 @@ impl TruckRig {
         };
         let b = Clutch::new(&mut stand.line, wheels, None, shoe);
         let brakes = stand.line.add(b);
+        let descent = Descent::new();
+        let retarder = stand.line.add(Retarder::new(output, descent.law()));
         Some(Self {
             stand,
             engine,
@@ -262,6 +282,8 @@ impl TruckRig {
             dry,
             gears,
             brakes,
+            retarder,
+            descent,
             driver: Driver::new(),
             hill: 0.0,
             braked: true,
@@ -320,6 +342,22 @@ impl TruckRig {
         self.hill = hill.clamp(-0.3, 0.3);
     }
 
+    /// Has the driver hold the truck to `kmh` down a hill, or leave the brakes alone.
+    pub fn hold_to(&mut self, kmh: Option<f64>) {
+        self.descent.held = kmh.map(|v| v / 3.6);
+    }
+
+    /// Switches the retarder on, or off; and says which.
+    pub const fn retard(&mut self) -> bool {
+        self.descent.retarder = !self.descent.retarder;
+        self.descent.retarder
+    }
+
+    /// Changes the brakes' pads and fluid, and lets them cool.
+    pub fn service_brakes(&mut self) {
+        self.descent.renew();
+    }
+
     /// Spills oil on the clutch's facings (a leaking crankshaft seal), or cleans them.
     pub fn oil(&mut self) {
         let facing = self.dry.facing_mut();
@@ -376,15 +414,35 @@ impl TruckRig {
         force * wheel / axle
     }
 
-    /// The step's brakes: the shoes' torque if they are on, and the rolling resistance always.
-    fn hold(&mut self) {
+    /// The step's brakes: the pads' torque as far as they are on, the retarder's, and the rolling resistance always. Gives the
+    /// share of what holds the wheels that is the pads'.
+    fn hold(&mut self) -> f64 {
         let (mass, wheel, axle) = TRUCK;
         let rolling = DRAG.1 * mass * 9.81 * wheel / axle;
-        let want = NewtonMeters::new(rolling + if self.braked { BRAKES } else { 0.0 });
+        let speed = self.stand.motion(self.wheels).1 * wheel / axle;
+        let (pedal, excited) = self.descent.drive(speed, self.braked, BRAKES, DT);
+        // The hand brake's springs work on the pads with no fluid between.
+        let grip = if self.braked && speed.abs() < 0.1 { 1.0 } else { self.descent.grip() };
+        let pads = pedal * grip * BRAKES;
         if let Some(b) = self.stand.line.get_mut(self.brakes) {
-            let clamp = b.clamp_for(want);
+            let clamp = b.clamp_for(NewtonMeters::new(rolling + pads));
             b.set_clamp(clamp);
         }
+        let law = self.descent.law();
+        if let Some(r) = self.stand.line.get_mut(self.retarder) {
+            r.set_law(law);
+            r.set(excited);
+        }
+        pads / (rolling + pads)
+    }
+
+    /// The heat the step's braking made, into the discs and the retarder's rotors.
+    fn heat_brakes(&mut self, pads: f64) {
+        let (_, wheel, axle) = TRUCK;
+        let (turning, rotors) = (self.stand.motion(self.wheels).1, self.stand.motion(self.output).1);
+        let held = self.stand.line.get(self.brakes).map_or(0.0, |b| b.torque().value().abs());
+        let eddies = self.stand.line.get(self.retarder).map_or(0.0, |r| r.heat_rate().value());
+        self.descent.settle((pads * held * turning.abs(), eddies), (turning * wheel / axle, rotors), DT);
     }
 
     /// One 240 Hz step.
@@ -403,9 +461,10 @@ impl TruckRig {
         self.stand.line.apply(self.crank, out.torque + stall, out.damping + slope);
         let road = self.road(self.stand.motion(self.wheels).1);
         self.stand.line.apply(self.wheels, -road, 0.0);
-        self.hold();
+        let pads = self.hold();
         self.dry.press(&mut self.stand.line, Meters::new(self.driver.travel()));
         self.stand.step();
+        self.heat_brakes(pads);
         let housing = Kelvin::from_celsius(HOUSING).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let speed = RadiansPerSecond::new(self.stand.motion(self.crank).1);
         self.dry.settle(&self.stand.line, speed, housing, Seconds::new(DT));
@@ -460,6 +519,11 @@ impl TruckRig {
             bearing: self.bearing,
             bow: self.whirl.bow().value(),
             prop: self.prop,
+            held: self.descent.held.map(|v| 3.6 * v),
+            foot: self.descent.foot(),
+            brakes: self.descent.celsius(),
+            boiled: self.descent.boiled(),
+            retarded: self.stand.line.get(self.retarder).map_or(0.0, |r| r.torque().value().abs()),
         }
     }
 

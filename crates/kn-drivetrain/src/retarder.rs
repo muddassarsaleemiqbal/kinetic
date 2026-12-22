@@ -97,6 +97,12 @@ impl Retarder {
         self.control = if control.is_nan() { 0.0 } else { control.clamp(0.0, 1.0) };
     }
 
+    /// Gives it another law from the next step: an eddy-current brake's peak moves up in speed as its rotor's iron heats
+    /// and resists more.
+    pub const fn set_law(&mut self, law: RetarderLaw) {
+        self.law = law;
+    }
+
     /// Its control.
     #[must_use]
     pub const fn control(&self) -> f64 {

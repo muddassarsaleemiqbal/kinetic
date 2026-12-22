@@ -1,7 +1,7 @@
 //! Bench 5's crank rig against ST-02, DC-06 and DC-07: SAE J537's crank at −18 °C, and the run-down times at
 //! constant current against Peukert's law, warm and cold, at the lab's time-warped steps.
 
-use super::{CCA, CHARGERS, CRANK_SECONDS, CrankRig, Load, RATES};
+use super::{CCA, CHARGERS, CRANK_SECONDS, CrankRig, Lid, Load, RATES};
 
 /// ST-02 on the rig: a full battery at −18 °C holds SAE J537's 7.2 V, short of it by 0.1 V at most, after 30 s at 760 A, having delivered 760 × 30
 /// s and warmed some kelvins by its own heat, as the rated battery does (the rig's bath takes some of that heat, which leaves it that
@@ -107,4 +107,48 @@ fn a_battery_is_ruined_three_ways() {
     rig.set_load(Load::Crank);
     rig.run(1.0, 0.1);
     assert!(!rig.state().1 && rig.reading().volts < 1.0, "{:?}", rig.reading());
+}
+
+/// Hydrogen in a battery box. On a stuck regulator's 16 V a full battery gasses litres an hour: under a taped lid the air lights
+/// within the hour, and a clamp pulled off bursts the box and, down its vent caps, the battery. Vents keep it well under
+/// 4 %, and so does no lid. On an alternator's 14.4 V each cell gives `0.42 L/Ah × 0.12 A`, 0.3 L/h in all, and the taped box's
+/// 12 L still light in an hour and a half.
+#[test]
+fn a_gassing_battery_bursts_its_shut_box() {
+    let [right, stuck] = CHARGERS;
+    let on = |lid: Lid, volts: f64| {
+        let mut rig = CrankRig::new(25.0).unwrap();
+        rig.cover(lid);
+        rig.set_load(Load::Charge(volts));
+        rig
+    };
+    let fills = |rig: &mut CrankRig| {
+        let mut t = 0.0;
+        while !rig.housing().hydrogen().1 && t < 48.0 * 3_600.0 {
+            rig.run(60.0, 1.0);
+            t += 60.0;
+        }
+        t / 3_600.0
+    };
+    let mut rig = on(Lid::Shut, stuck);
+    assert!(!rig.spark(), "clean air does not light");
+    let hours = fills(&mut rig);
+    println!("16 V, taped: 4 % in {hours:.2} h at {:.1} L/h", rig.housing().gassing());
+    assert!((0.05..1.0).contains(&hours));
+    rig.run(3_600.0, 1.0);
+    let share = rig.housing().hydrogen().0;
+    assert!(rig.spark());
+    let blast = rig.housing().blast().unwrap();
+    println!("lit at {:.0} %: {blast:?}", 100.0 * share);
+    assert!(blast.burst && rig.housing().lid() == Lid::Off && rig.condition().cracked);
+    let slow = fills(&mut on(Lid::Shut, right));
+    println!("14.4 V, taped: 4 % in {slow:.1} h");
+    assert!((1.0..3.0).contains(&slow));
+    for lid in [Lid::Vented, Lid::Off] {
+        let mut rig = on(lid, stuck);
+        rig.run(6.0 * 3_600.0, 1.0);
+        let share = rig.housing().hydrogen().0;
+        println!("16 V, {lid:?}: {:.2} %", 100.0 * share);
+        assert!(share < 0.02 && !rig.spark() && !rig.condition().cracked);
+    }
 }

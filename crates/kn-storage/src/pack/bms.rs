@@ -6,7 +6,8 @@
 //! past its limit, a cell past its over-temperature, or a charge into a cell below its cold-charge limit (lithium
 //! plates on graphite below about 0 °C), and latches the fault until it is reset. It opens too on insulation under
 //! 500 Ω a volt (Regulation 100's for a circuit joined to alternating current), and on a pre-charge that does not
-//! finish; and it will not close on a contactor it finds welded. One that does not watch its load goes by the current
+//! finish, and on an open interlock loop: a thin wire through every high-voltage plug whose pins part before the
+//! plug's own, so the current is off before they do; and it will not close on a contactor it finds welded. One that does not watch its load goes by the current
 //! alone, and takes a burnt pre-charge resistor for a load that is up.
 
 use kn_units::{Amps, Ohms, Volts};
@@ -54,6 +55,8 @@ pub enum Fault {
     Precharge,
     /// It was asked to close with a contactor welded.
     Welded,
+    /// A high-voltage plug is out: its interlock loop is open.
+    Interlock,
 }
 
 /// The BMS's settings and state.
@@ -84,6 +87,8 @@ pub struct Bms {
     pub(crate) poles: Poles,
     /// How long it has been pre-charging, s.
     charging: f64,
+    /// Whether a high-voltage plug is out.
+    unplugged: bool,
 }
 
 impl Bms {
@@ -106,6 +111,7 @@ impl Bms {
             fault: None,
             poles: Poles::SOUND,
             charging: 0.0,
+            unplugged: false,
         }
     }
 
@@ -116,7 +122,9 @@ impl Bms {
             return;
         }
         let [positive, negative] = self.poles.welded;
-        if self.watches && (positive || negative) {
+        if self.unplugged {
+            self.fault = Some(Fault::Interlock);
+        } else if self.watches && (positive || negative) {
             self.fault = Some(Fault::Welded);
         } else {
             self.contactors = Contactors::Precharge;
@@ -159,6 +167,11 @@ impl Bms {
         self.poles.burnt = true;
     }
 
+    /// Pulls a high-voltage plug, or pushes it home: the contactors open on the loop at the next step.
+    pub const fn unplug(&mut self, out: bool) {
+        self.unplugged = out;
+    }
+
     /// Sets the resistance of its insulation from the chassis (infinite when sound).
     pub const fn set_insulation(&mut self, to_chassis: Ohms) {
         self.poles.insulation = to_chassis.value();
@@ -193,6 +206,8 @@ impl Bms {
         }
         let fault = if matches!(self.contactors, Contactors::Open) {
             None
+        } else if self.unplugged {
+            Some(Fault::Interlock)
         } else if self.poles.insulation < INSULATION * volts {
             Some(Fault::Insulation)
         } else if self.charging > PRECHARGE.0 && matches!(self.contactors, Contactors::Precharge) {

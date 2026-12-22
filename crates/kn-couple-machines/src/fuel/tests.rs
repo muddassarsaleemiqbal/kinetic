@@ -8,6 +8,7 @@ use kn_net_fluid::DIESEL;
 use kn_storage::tank::{Tank, TankSpec};
 
 use super::*;
+use crate::tank_air::{Outside, TankAir};
 
 const DT: f64 = 1.0 / 240.0;
 /// Steps in a second.
@@ -30,7 +31,16 @@ impl Bench {
             FuelSpec::diesel(KilogramsPerSecond::new(MOST), RadiansPerSecond::new(RATED), DIESEL, electric, false);
         let fuel = FuelSystem::lay(&mut net, &spec, DIESEL);
         let warm = Kelvin::from_celsius(30.0).unwrap();
-        let inputs = FuelInputs { omega: RATED, asked: MOST, key: true, primer: 0.0, starved: false, fuel: warm };
+        let inputs = FuelInputs {
+            omega: RATED,
+            asked: MOST,
+            key: true,
+            primer: 0.0,
+            starved: false,
+            water: false,
+            tank: Pascals::ZERO,
+            fuel: warm,
+        };
         Self { net, fuel, inputs, taken: 0.0 }
     }
 
@@ -158,4 +168,83 @@ fn port_injectors_live_on_the_pump() {
     let (sound, choked) = (run(|_| ()), run(|b| b.fuel.faults.clogged = 0.95));
     let (dead, dry) = (run(|b| b.fuel.faults.lift = false), run(|b| b.inputs.starved = true));
     assert!(sound > 0.99 && (0.3..0.95).contains(&choked) && dead < 0.05 && dry < 0.2, "{sound} {choked} {dead} {dry}");
+}
+
+/// A tank whose cap has blocked: 60 L drawn from 160 L of a 200 L tank leave the 40 L of air at 0.4 of an atmosphere, and the lift
+/// pump's 0.6 bar with nothing to spare; the engine fades. Its cap opened, it has its fuel again. With a sound cap the vacuum
+/// never passes the valve's 0.03 bar.
+#[test]
+fn a_blocked_cap_starves_the_engine() {
+    let size = DVec3::new(0.8, 0.5, 0.5);
+    let spec = TankSpec { size, density: 835.0, baffles: 1, pickup: DVec3::new(0.0, -0.24, 0.0) };
+    let warm = Kelvin::from_celsius(20.0).unwrap();
+    let outside = Outside { pressure: Pascals::new(101_325.0), temperature: warm, humidity: 0.6 };
+    let run = |blocked: bool| {
+        let mut tank = Tank::new(spec, CubicMeters::new(0.160));
+        let mut air = TankAir::new(&tank, &outside);
+        air.blocked = blocked;
+        let mut b = Bench::new(true);
+        let mut lost = None;
+        // Drawn down by the engine at ten times its rate, so that hours go by in minutes.
+        for s in 0..900 {
+            let before = b.taken;
+            let supply = b.run(SECOND);
+            tank.set_liquid(CubicMeters::new(tank.liquid().value() - 10.0 * (b.taken - before)));
+            air.step(&tank, &outside, warm, Seconds::new(10.0));
+            b.inputs.tank = air.gauge();
+            if supply < 0.7 && lost.is_none() {
+                lost = Some((s, tank.liquid().value(), air.gauge().value()));
+            }
+        }
+        (lost, b, air, tank)
+    };
+    let (sound, _, air, tank) = run(false);
+    assert!(sound.is_none() && (air.gauge().value() + 3e3).abs() < 1e-6, "{sound:?} {air:?}");
+    assert!(tank.liquid().value() < 0.10);
+    let (lost, mut b, mut air, tank) = run(true);
+    println!("blocked: {lost:?}");
+    let (_, left, vacuum) = lost.unwrap();
+    assert!((0.09..0.14).contains(&left) && (-65e3..-35e3).contains(&vacuum), "{left} {vacuum}");
+    // The vacuum is the drawn-down air's: p V holds.
+    let kept = (101_325.0 + air.gauge().value()) * (0.2 - tank.liquid().value());
+    assert!((kept / (101_325.0 * 0.04) - 1.0).abs() < 1e-3, "{kept}");
+    air.open(&tank, &outside);
+    b.inputs.tank = air.gauge();
+    assert!(b.run(5 * SECOND) > 0.99);
+}
+
+/// Half a litre of water under the fuel: the pick-up draws it, the bowl holds what it can and the light comes on, then it goes through
+/// and the engine stumbles. Every drop is in the tank, the line, the bowl or burnt past. Frozen, a bowl of it shuts the filter.
+#[test]
+fn water_fills_the_bowl_and_then_goes_through() {
+    let run = |litres: f64, celsius: f64, drains: bool| {
+        let mut b = Bench::new(true);
+        let mut left = 1e-3 * litres;
+        let mut worst: f64 = 1.0;
+        for step in 0..60 * SECOND {
+            b.inputs.water = left > 0.0;
+            let supply = b.run(1);
+            left -= b.fuel.water().0.value();
+            if step > 3 * SECOND {
+                worst = worst.min(supply);
+            }
+            if drains && b.fuel.bowl_filled() > 0.5 {
+                b.fuel.drain();
+            }
+        }
+        b.inputs.fuel = Kelvin::from_celsius(celsius).unwrap();
+        let after = b.run(20 * SECOND);
+        (worst, b.fuel.bowl_filled(), after)
+    };
+    let (little, half, after) = run(0.08, 30.0, false);
+    println!("80 mL: least supply {little:.2}, bowl {half:.2}, after {after:.2}");
+    assert!(little > 0.99 && (0.4..0.7).contains(&half) && after > 0.99);
+    let (stumbles, full, after) = run(0.5, 30.0, false);
+    println!("500 mL: least supply {stumbles:.2}, bowl {full:.2}, after {after:.2}");
+    assert!(stumbles < 0.3 && full > 0.99 && after > 0.99);
+    let (tended, ..) = run(0.5, 30.0, true);
+    assert!(tended > 0.99, "{tended}");
+    let (_, _, iced) = run(0.5, -3.0, false);
+    println!("iced: {iced:.2}");
+    assert!(iced < 0.6);
 }

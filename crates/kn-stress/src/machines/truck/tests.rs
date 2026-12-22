@@ -154,3 +154,40 @@ fn a_prop_shaft_without_its_bearing_tears_itself_off() {
     torn.mend();
     assert_eq!(torn.reading().prop, Whirling::Straight);
 }
+
+/// Down 8 % at 60 km/h in top, the engine holds back little of the 75 kW and the brakes take the rest: the discs pass their
+/// fade in some minutes, then the old fluid boils, the pedal goes to the floor and the truck runs away. In second at 22 km/h the
+/// engine holds most of it, and with the retarder on nearly none is left for the pads: it stays at its speed.
+#[test]
+fn a_long_hill_down_boils_old_fluid_and_a_retarder_saves_it() {
+    let down = |gear: usize, kmh: f64, seconds: u32, ready: fn(&mut TruckRig)| {
+        let mut t = moving(gear, 0.0, 0.0);
+        t.slope(-0.08);
+        t.hold_to(Some(kmh));
+        ready(&mut t);
+        let mut lost = None;
+        for _ in 0..seconds / 10 {
+            t.run(10.0);
+            let r = t.reading();
+            if r.road > 1.3 * kmh {
+                lost = Some((r.time, r));
+                break;
+            }
+        }
+        (lost, t)
+    };
+    let (lost, t) = down(4, 60.0, 600, |_| {});
+    let (at, r) = lost.expect("it keeps its brakes");
+    eprintln!("top gear: away after {at:.0} s at {:.0} km/h, {:.0?} °C", r.road, r.brakes);
+    assert!((120.0..600.0).contains(&at) && r.boiled && r.brakes[0] > 350.0, "{r:?}");
+    drop(t);
+    let plain: fn(&mut TruckRig) = |_| {};
+    for (name, gear, kmh, ready) in
+        [("second gear", 1, 22.0, plain), ("retarder", 4, 60.0, |t: &mut TruckRig| assert!(t.retard()))]
+    {
+        let (lost, t) = down(gear, kmh, 200, ready);
+        let r = t.reading();
+        eprintln!("{name}: {:.0} km/h, {:.0?} °C, retarder {:.0} N·m", r.road, r.brakes, r.retarded);
+        assert!(lost.is_none() && (r.road - kmh).abs() < 3.0 && !r.boiled, "{name}: {r:?}");
+    }
+}
