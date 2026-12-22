@@ -32,7 +32,7 @@ mod stamp;
 pub mod text;
 pub mod tip;
 
-pub use beat::{Before, Leap, Moment};
+pub use beat::{BEAT, Before, Leap, Moment};
 pub use boot::Steady;
 pub use cast::{Actor, Cast, Dress, Paint, Roll, Wardrobe};
 pub use kn_agent::{Bench, round};

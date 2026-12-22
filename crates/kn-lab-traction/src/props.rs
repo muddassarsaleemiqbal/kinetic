@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::Shape;
 use kn_shell::draw::f32_of;
-use kn_shell::{Dress, Leap, Placed, Wardrobe};
+use kn_shell::{BEAT, Dress, Leap, Placed, Wardrobe};
 use kn_stress::traction::bench::flat::{FlatTrack, Ground};
 
 use crate::look::matt;
@@ -17,6 +17,9 @@ mod tracks;
 /// The belt's length and width, m, and a mark's.
 const BELT: [f32; 2] = [4.0, 1.4];
 const MARKS: u8 = 4;
+const MARK: f32 = 0.06;
+/// What lies on the belt stops short of its sides: flush with them, two paints would lie in one plane.
+const SEEN: f32 = 0.98;
 /// Points round the ellipse.
 const ROUND: u8 = 24;
 /// An arrow's length for the wheel's whole load, m.
@@ -63,6 +66,15 @@ fn block(rgb: [u8; 3], size: Vec3, at: Vec3) -> Prop {
     Prop { form: Form::Block, rgb, place: Transform::from_translation(at).with_scale(size).into() }
 }
 
+/// A `mark` on a `ground`, `share` of it seen.
+fn faint(mark: [u8; 3], ground: [u8; 3], share: f32) -> [u8; 3] {
+    // Weighed as light is, not as its bytes are.
+    let of = |[r, g, b]: [u8; 3]| Color::srgb_u8(r, g, b).to_linear();
+    let seen = Color::LinearRgba(of(ground).mix(&of(mark), share)).to_srgba().to_u8_array();
+    let [r, g, b, _] = seen;
+    [r, g, b]
+}
+
 /// The belt's colour under each ground.
 const fn belt(ground: Ground) -> [u8; 3] {
     match ground {
@@ -78,16 +90,22 @@ fn tyre(rig: &FlatTrack) -> Vec<Prop> {
     let [length, width] = BELT;
     let mut out = vec![block(belt(rig.setting().1), Vec3::new(length, 0.1, width), Vec3::new(0.0, -0.05, 0.0))];
     let run = f32_of(w.belt);
+    let on = |x: f32| x.clamp(-0.5 * SEEN * length, 0.5 * SEEN * length);
+    // A mark is as long as the way it goes in a beat, and as much fainter, as an eye or a shutter has it. Drawn sharp, the
+    // four of them a metre apart flashed back and forth at the speeds that carry one half way to the next in a beat.
+    let went = f32_of(r.speed.abs() * BEAT.as_secs_f64());
+    let mark = faint([206, 206, 196], belt(rig.setting().1), MARK / (MARK + went));
     for k in 0..MARKS {
         let x = (f32::from(k) - run).rem_euclid(length) - 0.5 * length;
-        out.push(block([206, 206, 196], Vec3::new(0.06, 0.006, width), Vec3::new(x, 0.0, 0.0)));
+        let [a, b] = [x - 0.5 * MARK, x + 0.5 * MARK + went].map(on);
+        out.push(block(mark, Vec3::new(b - a, 0.006, SEEN * width), Vec3::new(0.5 * (a + b), 0.0, 0.0)));
     }
     // The kerb, and the next one round the belt, cut off at the belt's ends.
     for next in [0.0, length] {
         let (rise, [from, to]) = rig.kerb_at().map_or((0.0, [0.0; 2]), |(h, e)| (f32_of(h), e.map(f32_of)));
-        let ends = [from + next, to + next].map(|x| x.clamp(-0.5 * length, 0.5 * length));
+        let ends = [from + next, to + next].map(on);
         let [a, b] = ends;
-        let size = Vec3::new((b - a).max(0.0), rise, width);
+        let size = Vec3::new((b - a).max(0.0), rise, SEEN * width);
         out.push(block(
             [168, 164, 154],
             if size.x > 0.0 { size } else { Vec3::ZERO },
@@ -149,15 +167,16 @@ fn force(out: &mut Vec<Prop>, (force, most, load): ([f64; 2], [f64; 2], f64), st
         out.push(block([240, 240, 236], Vec3::splat(0.025), on(mx * libm::cosf(a), my * libm::sinf(a))));
     }
     // Along (blue), across (green) and the whole (red).
-    for (rgb, x, y, lift) in
+    // Each a little larger every way than the last: a force that is all along or all across has two of them in one place.
+    for (rgb, x, y, more) in
         [([60, 120, 230], fx, 0.0, 0.0), ([60, 190, 90], 0.0, fy, 0.004), ([224, 60, 48], fx, fy, 0.008)]
     {
-        let size = Vec3::new(libm::hypotf(x, y), 0.012, 0.03);
+        let size = Vec3::new(libm::hypotf(x, y), 0.012, 0.03) + Vec3::splat(more);
         let turn = steer * Quat::from_rotation_y(libm::atan2f(y, x));
         out.push(Prop {
             form: Form::Block,
             rgb,
-            place: Transform { translation: on(0.5 * x, 0.5 * y) + Vec3::Y * lift, rotation: turn, scale: size }.into(),
+            place: Transform { translation: on(0.5 * x, 0.5 * y) + Vec3::Y * more, rotation: turn, scale: size }.into(),
         });
     }
 }

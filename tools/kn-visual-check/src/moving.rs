@@ -36,8 +36,10 @@ const LEVEL: i32 = 2;
 const NEW: u8 = 25;
 /// How far two frames may be apart and still show the same thing, levels.
 const SAME: u8 = 8;
-/// The least pixels of a flash, and of a step.
+/// The least pixels of a flash over a held scene, of one on a bench that runs, where a thing that shakes by a pixel as
+/// another passes behind it shows as much for a frame, and of a step.
 const FLASH: usize = 5;
+const BRIEF: usize = 16;
 const STEP: usize = 16;
 /// The least side of a square a step fills, pixels, and how much more than the most two things move apart it is.
 const SIDE: usize = 6;
@@ -94,6 +96,7 @@ pub fn faults(clip: &[Frame], motion: Motion) -> Vec<Fault> {
             }
         }
     };
+    let flash = if motion == Motion::Glide { FLASH } else { BRIEF };
     let mut found = Vec::new();
     // What was there for the frame before alone.
     let mut flashed: Vec<u8> = Vec::new();
@@ -101,10 +104,10 @@ pub fn faults(clip: &[Frame], motion: Motion) -> Vec<Fault> {
         let (Some(frame), [Some(before), Some(after)]) = (clip.get(k), news) else { continue };
         let mut marks: Vec<u8> = before.marks.iter().zip(&after.marks).map(|(a, b)| *a.min(b)).collect();
         settle(k, &mut marks);
-        add(&mut found, Kind::Flash, k, &solid(&marks, frame.size.0, 2), frame.size, FLASH);
+        add(&mut found, Kind::Flash, k, &solid(&marks, frame.size.0, 2), frame.size, flash);
         if let Some(mut gone) = returned.get(k + 1).cloned().flatten() {
             settle(k, &mut gone);
-            add(&mut found, Kind::Flash, k, &solid(&gone, frame.size.0, 2), frame.size, FLASH);
+            add(&mut found, Kind::Flash, k, &solid(&gone, frame.size.0, 2), frame.size, flash);
         }
         if motion == Motion::Glide {
             // What came with this frame, and what the frame before had last.

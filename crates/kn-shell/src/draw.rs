@@ -13,6 +13,16 @@ pub fn f32_of(x: f64) -> f32 {
     x as f32
 }
 
+/// A cone of a radius and a height, standing on its base with its middle at the origin, each side flat. Bevy's own has a
+/// normal of no length at its tip.
+#[must_use]
+pub fn cone([radius, height]: [f32; 2]) -> Mesh {
+    let mut mesh = Cone { radius, height }.mesh().resolution(24).build();
+    mesh.duplicate_vertices();
+    mesh.compute_flat_normals();
+    mesh
+}
+
 /// A shape's own mesh. Bevy's capsule and cylinder stand along y; the solver's lie along x.
 #[must_use]
 pub fn shape_mesh(shape: Shape) -> Mesh {
