@@ -6,7 +6,7 @@ use bevy::math::DVec2;
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::Shape;
-use kn_shell::draw::flat_mesh;
+use kn_shell::draw::{f32_of, flat_mesh};
 use kn_shell::{Dress, Leap, Placed, Wardrobe};
 use kn_units::Meters;
 
@@ -20,6 +20,9 @@ const WATER: ([f32; 3], [f32; 3], f32) = ([0.07, 0.26, 0.36], [0.45, 0.68, 0.74]
 const CLEAR: f32 = 0.55;
 /// The stakes: how far apart along the course, m, how many, and how far to its side, m.
 const STAKES: (f64, u32, f64) = (10.0, 300, 12.0);
+
+/// Half the dry field's side, m.
+const FIELD: f64 = 24.0;
 
 /// The fields' height: 5 cm over the ground the helicopter's world has.
 const HIGH: f32 = 0.05;
@@ -40,8 +43,13 @@ pub(crate) fn lay(
         let colours = shades(&positions, ([0.36, 0.31, 0.24], [0.45, 0.45, 0.43]), (-1.2, 0.0));
         spawn_mesh(&mut commands, (&mut meshes, &mut materials), corner, (positions, indices, colours));
     }
-    if matches!(lab.rig, Rig::Helipad(_)) && lab.rig.water(0.0, 0.0).is_none() {
+    if let Rig::Helipad(rig) = &lab.rig
+        && lab.rig.water(0.0, 0.0).is_none()
+    {
         spawn_mesh(&mut commands, (&mut meshes, &mut materials), DVec2::ZERO, fields());
+        if rig.dust().is_some() {
+            spawn_mesh(&mut commands, (&mut meshes, &mut materials), DVec2::splat(-FIELD), silt());
+        }
     }
     if lab.rig.followed().is_some() {
         let (apart, count, aside) = STAKES;
@@ -52,6 +60,13 @@ pub(crate) fn lay(
             commands.spawn((Scenery, Mesh3d(stake.clone()), MeshMaterial3d(white.clone()), place));
         }
     }
+}
+
+/// The dry field the helicopter settles over, of silt.
+fn silt() -> (Vec<[f32; 3]>, Vec<u32>, Vec<[f32; 4]>) {
+    let wide = f32_of(2.0 * FIELD);
+    let at = [[0.0, 0.0], [0.0, wide], [wide, wide], [wide, 0.0]].map(|[x, z]| [x, HIGH, z]);
+    (at.to_vec(), vec![0, 1, 2, 0, 2, 3], vec![[0.62, 0.53, 0.4, 1.0]; 4])
 }
 
 /// The country round the helicopter's strip as its pilot sees it from 150 m, by which it is seen to fly on and to sink: fields a

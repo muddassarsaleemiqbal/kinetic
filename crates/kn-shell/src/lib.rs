@@ -11,10 +11,11 @@
 //! - [`crawler`]: a crawler's tracks going round, which have no bodies of their own.
 //! - [`camera`]: the free-flying camera the labs use.
 //! - [`draw`]: a solver shape as a mesh, flat meshes, metres as the renderer's single precision.
+//! - [`haze`]: dust, smoke and spray hanging in the air ([`Haze`]).
 //! - [`text`]: readings spelt in the characters the interface's font has.
 //! - [`tip`]: point and read: the ray under the pointer and a reading beside it.
 //!
-//! It depends only on Bevy, `kn-math`, `kn-units`, `kn-geom` and `kn-body` (the shapes it draws and where), `libm`, `kn-agent` (the labs'
+//! It depends only on Bevy, `kn-math`, `kn-units`, `kn-geom`, `kn-body` and `kn-dust` (the shapes and the dust it draws and where), `libm`, `kn-agent` (the labs'
 //! list, [`Bench`]) and `memory-stats`.
 
 pub mod beat;
@@ -24,6 +25,7 @@ pub mod cast;
 pub mod crawler;
 pub mod daylight;
 pub mod draw;
+pub mod haze;
 mod hide;
 mod hold;
 mod lab;
@@ -40,6 +42,7 @@ pub mod tip;
 pub use beat::{BEAT, Before, Leap, Moment};
 pub use boot::Steady;
 pub use cast::{Actor, Cast, Dress, Paint, Roll, Wardrobe};
+pub use haze::{Haze, Wisp};
 pub use kn_agent::{Bench, round};
 pub use lab::LabPlugin;
 pub use overlay::{OverlayLines, OverlayPlugin};

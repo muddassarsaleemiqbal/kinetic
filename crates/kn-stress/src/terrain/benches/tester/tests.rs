@@ -90,3 +90,16 @@ fn the_dials_stop_at_their_ends() {
     let there = Setting::FIRST.stepped([1.0, 1.0, 1.0]).stepped([-1.0, -1.0, -1.0]);
     assert!((there.slip - Setting::FIRST.slip).abs() < 1e-12 && there.load == Setting::FIRST.load);
 }
+
+/// Three seconds over dry loam hang dust in the air; over loam after rain none.
+#[test]
+fn dry_ground_raises_dust() {
+    for (wet, some) in [(Wetness::Dry, true), (Wetness::Moist, false)] {
+        let loam = grounds(wet).into_iter().filter(|g| g.0 == "loam").collect::<Vec<_>>();
+        let (mut site, _) = over(&loam);
+        run(&mut site, 3);
+        let hangs = site.dust().map_or(0.0, |c| c.hangs().value());
+        println!("{wet:?}: {:.3} g", 1e3 * hangs);
+        assert_eq!(hangs > 0.0, some, "{wet:?}");
+    }
+}

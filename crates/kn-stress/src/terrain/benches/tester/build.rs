@@ -25,6 +25,8 @@ use crate::traction::excavator::machine::SPEC;
 const PER_METER: i64 = 25_000;
 /// A strip's width, m.
 const STRIP: f64 = 16.0;
+/// The breeze that carries their dust off, m/s.
+const BREEZE: DVec3 = DVec3::new(0.7, 0.0, 1.8);
 /// The lanes of the tyre and of the tracks: the first one's middle in its strip, each one's step to the next, and how many.
 const LANES: [(f64, f64, u32); 2] = [(1.0, 1.25, 4), (8.4, 4.4, 2)];
 /// The tyre: a 120 kW tractor's rear one, its wheel's mass with its liquid, kg, and its carriage's, m and kg.
@@ -159,5 +161,5 @@ pub(super) fn over(grounds: &[Strip]) -> (Site, Dials) {
     }
     let firm = Strata::new(&[(SoilKind::Loam, 3 * PER_METER)]);
     let map = banded(firm, damp(Wetness::Moist), bands);
-    (Site::new(world, Terrain::new(map), Weather::default(), machines), dials)
+    (Site::new(world, Terrain::new(map), Weather::default(), machines).dusty(BREEZE), dials)
 }

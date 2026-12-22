@@ -107,6 +107,7 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
         Lane::Post => "hover short of a post (Enter flies its blades into it)",
         Lane::Icing => "cruise in a cloud at -15 C (Enter switches the blades' heaters)",
         Lane::Deck => "over a barge in a 1.5 m swell (Enter lands on her deck, lifts off again)",
+        Lane::Dusty => "hover over a dry field (Enter: up out of the dust, down again)",
     };
     let title = format!("Bench 2, 1.1 t two-bladed helicopter: {title}");
     let Some(i) = rig.instruments() else { return (title, Vec::new()) };
@@ -148,6 +149,10 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
         let heaters = if heated { "on" } else { "off" };
         lines.push(plain(format!("ice on the blades {on:.1} kg, thrown off {thrown:.1} kg, heaters {heaters}")));
         lines.push(judged(format!("sideways pull on the hub {pull:.0} N"), pull < 250.0));
+    }
+    if let Some([seen, breathed]) = rig.browned(30.0) {
+        let what = format!("sees {:.0} % of the ground 30 m ahead, breathes {breathed:.2} g/m3 of dust", 100.0 * seen);
+        lines.push(judged(what, seen > 0.02));
     }
     (title, lines)
 }

@@ -1,0 +1,23 @@
+[package]
+name = "kn-couple-dust"
+version = "0.1.0"
+description = "Dust off the terrain: what the wind, a rotor's wash and wheels raise from its own soils, and the cloud over it."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+kn-atmo.workspace = true
+kn-dust.workspace = true
+kn-math.workspace = true
+kn-terrain-soil.workspace = true
+kn-terrain-world.workspace = true
+kn-units.workspace = true
+
+[dev-dependencies]
+libm.workspace = true
+
+[lints]
+workspace = true

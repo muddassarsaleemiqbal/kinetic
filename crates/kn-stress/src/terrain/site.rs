@@ -3,8 +3,11 @@
 
 use std::time::Instant;
 
+use kn_couple_dust::Wheel;
 use kn_couple_machines::IntakeAir;
 use kn_couple_terrain::{Boulders, Bucket, Drainage, DrainageSaved};
+use kn_dust::Cloud;
+use kn_math::DVec3;
 use kn_physics::World;
 use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
@@ -17,13 +20,15 @@ use crate::Hasher;
 use crate::save::part;
 use crate::seen::Moving;
 
+use super::dusty::Dusty;
 use super::spade;
 use super::wells::{Pump, Wells};
 
 /// Works' save as read back: the terrain's bytes, each machine's, the weather, the soil no machine took and the soil
-/// laid when they were built, what streaming has done, the water running over it, its boulders, and the water under it.
-type Kept =
-    (Vec<u8>, Vec<Vec<u8>>, Weather, [Ledger; 2], Streamed, Option<DrainageSaved>, Option<Boulders>, Option<Wells>);
+/// laid when they were built, what streaming has done, the water running over it, and the [`Rest`].
+type Kept = (Vec<u8>, Vec<Vec<u8>>, Weather, [Ledger; 2], Streamed, Option<DrainageSaved>, Rest);
+/// What only some works have: boulders, water under them, dust over them.
+type Rest = (Option<Boulders>, Option<Wells>, Option<Dusty>);
 
 /// A measured curve beside the one its law draws by hand: a Bevameter's pressure against its sinkage, its shear against
 /// its travel.
@@ -89,6 +94,10 @@ pub trait Machine: Send + Sync {
     }
     /// Adds what it moves that is no body of the world's to `out`, for a drawing.
     fn show(&self, _world: &World, _out: &mut Moving) {}
+    /// Its wheels or tracks rolling on the ground now, whose dust the site raises where it is dry; none unless said.
+    fn rolling(&self, _world: &World) -> Vec<Wheel> {
+        Vec::new()
+    }
     /// Where it is on the ground (east, south), for a site that streams its ground (`terrain.md` §2.5); `None` for a
     /// machine that never leaves its site.
     fn place(&self, _world: &World) -> Option<(Meters, Meters)> {
@@ -132,6 +141,8 @@ pub struct Works {
     boulders: Option<Boulders>,
     /// The water under its ground and its pumps, where it has them.
     wells: Option<Wells>,
+    /// The dust its machines and the wind raise, where it is kept.
+    dusty: Option<Dusty>,
 }
 
 /// A terrain scene: a multibody world and the works in it.
@@ -159,7 +170,20 @@ impl Works {
             springs: Vec::new(),
             boulders: None,
             wells: None,
+            dusty: None,
         }
+    }
+
+    /// The same works in a wind of `wind`, 10 m up, which with their machines raises dust off their dry ground.
+    #[must_use]
+    pub fn dusty(self, wind: DVec3) -> Self {
+        Self { dusty: Some(Dusty::new(wind)), ..self }
+    }
+
+    /// The dust over them, where it is kept.
+    #[must_use]
+    pub fn dust(&self) -> Option<&Cloud> {
+        self.dusty.as_ref().map(Dusty::cloud)
     }
 
     /// The same works, the water standing round the point `x` east and `z` south running over the ground.
@@ -418,6 +442,9 @@ impl Works {
                 m.breaks(world, b);
             }
         }
+        if let Some(d) = &mut self.dusty {
+            d.step(&self.terrain, &self.machines, world, (self.weather.rain, dt));
+        }
         ground
     }
 
@@ -489,7 +516,15 @@ impl Works {
         let machines = self.machines.iter().map(|m| m.save_state()).collect::<Result<Vec<_>, _>>()?;
         let laid = [&self.held, &self.placed];
         let water = self.drainage.as_ref().map(Drainage::save);
-        let whole = (&terrain, &machines, &self.weather, laid, &self.streamed, water, &self.boulders, &self.wells);
+        let whole = (
+            &terrain,
+            &machines,
+            &self.weather,
+            laid,
+            &self.streamed,
+            water,
+            (&self.boulders, &self.wells, &self.dusty),
+        );
         part::write(&whole, "the works")
     }
 
@@ -500,7 +535,7 @@ impl Works {
     ///
     /// Bytes that are not such works' save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (terrain, machines, weather, [held, placed], streamed, water, boulders, wells): Kept =
+        let (terrain, machines, weather, [held, placed], streamed, water, (boulders, wells, dusty)): Kept =
             part::read(bytes, "the works")?;
         part::same("the machines", machines.len(), self.machines.len())?;
         let ground = self.terrain.world().ground().clone();
@@ -513,7 +548,7 @@ impl Works {
             None => None,
         };
         (self.weather, self.held, self.placed, self.streamed) = (weather, held, placed, streamed);
-        (self.boulders, self.wells) = (boulders, wells);
+        (self.boulders, self.wells, self.dusty) = (boulders, wells, dusty);
         Ok(())
     }
 
@@ -588,6 +623,12 @@ impl Site {
     #[must_use]
     pub fn drifting(self, drift: f64) -> Self {
         Self { works: self.works.drifting(drift), ..self }
+    }
+
+    /// The same site with dust in its air ([`Works::dusty`]).
+    #[must_use]
+    pub fn dusty(self, wind: DVec3) -> Self {
+        Self { works: self.works.dusty(wind), ..self }
     }
 
     /// The same site, `placed` loose soil having been laid on its ground from no bank when it was built.

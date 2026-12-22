@@ -7,7 +7,7 @@ use kn_physics::{BodyId, Material, Part, Pose, Shape, World};
 use kn_shell::beat::seen;
 use kn_shell::camera::Flyer;
 use kn_shell::draw::f32_of;
-use kn_shell::{Cast, Paint, Placed, line};
+use kn_shell::{Cast, Haze, Paint, Placed, line};
 use kn_stress::air_water::{Seen, Sweep};
 use kn_stress::seen::Roll;
 use kn_units::Meters;
@@ -186,6 +186,11 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     if let Some((corner, water)) = props::patch(&lab.rig) {
         cast.lay(Thing::Water, laid(corner), water, props::clear);
     }
+}
+
+/// Draws the dust in the bench's air.
+pub(crate) fn dust(lab: Res<Lab>, mut haze: ResMut<Haze>) {
+    haze.show(lab.rig.dust());
 }
 
 /// Moves the camera along with the craft its bench follows, as far as it went in the beat.

@@ -305,7 +305,8 @@ Every active rotor (`kn-aero-rotor`) publishes a compact `DownwashEmitter` (`64 
   aircraft pushes them radially outward!
 
 > **As built (`decisions.md` §578).** `RotorMount::slipstream` publishes it and `kn_couple_air_water::Wash` sums it at every
-> panel of a body, every wing and every other rotor. Dust and spray do not ask it yet.
+> panel of a body, every wing and every other rotor. Dry ground asks it for its dust (`kn_couple_dust::Dust`, §910); spray off
+> water and powder snow do not yet.
 
 ### 5.2 Fixed-wing wake turbulence (trailing vortex pair)
 

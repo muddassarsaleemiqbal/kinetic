@@ -11,6 +11,7 @@ publish.workspace = true
 bevy.workspace = true
 kn-agent.workspace = true
 kn-body.workspace = true
+kn-dust.workspace = true
 kn-geom.workspace = true
 kn-math.workspace = true
 kn-units.workspace = true

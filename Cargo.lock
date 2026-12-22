@@ -3680,6 +3680,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-couple-dust"
+version = "0.1.0"
+dependencies = [
+ "kn-atmo",
+ "kn-dust",
+ "kn-math",
+ "kn-terrain-soil",
+ "kn-terrain-world",
+ "kn-units",
+ "libm",
+ "serde",
+]
+
+[[package]]
 name = "kn-couple-fire"
 version = "0.1.0"
 dependencies = [
@@ -3891,6 +3905,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-dust"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
+ "libm",
+ "serde",
+]
+
+[[package]]
 name = "kn-electric-machine"
 version = "0.1.0"
 dependencies = [
@@ -4025,6 +4049,7 @@ name = "kn-lab-air-water"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "kn-dust",
  "kn-math",
  "kn-physics",
  "kn-shell",
@@ -4536,6 +4561,7 @@ dependencies = [
  "bevy",
  "kn-agent",
  "kn-body",
+ "kn-dust",
  "kn-geom",
  "kn-math",
  "kn-units",
@@ -4574,6 +4600,7 @@ dependencies = [
  "kn-couple",
  "kn-couple-air-water",
  "kn-couple-damage",
+ "kn-couple-dust",
  "kn-couple-fire",
  "kn-couple-impact",
  "kn-couple-lod",
@@ -4584,6 +4611,7 @@ dependencies = [
  "kn-couple-traction",
  "kn-couple-weather",
  "kn-drivetrain",
+ "kn-dust",
  "kn-electric-machine",
  "kn-engine",
  "kn-fatigue",

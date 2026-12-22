@@ -1,7 +1,8 @@
 //! Bench 2 (`terrain.md` §9.2): a tractor's driven tyre and a crawler's two tracks, each on a carriage of its own that
 //! runs them over a strip of each of five grounds at one speed, under a load, a tyre pressure and a slip that a person
 //! sets while they run. Each goes four times over the same ruts, there and back, then lifts and moves over to fresh
-//! ground, so that how each soil hardens under one pass after another shows pass by pass.
+//! ground, so that how each soil hardens under one pass after another shows pass by pass. Off dry ground they raise dust,
+//! which a light breeze carries off.
 //!
 //! The grounds lie in strips 16 m wide across z: sand, loam, heavy clay at 40 % moisture (Wong 2008, Table 2.3, the
 //! mud of T2, `mud::MUD`, whatever the bench's wetness), peat over clay and snow over loam, the others as wet as the
@@ -20,13 +21,14 @@ mod tests;
 pub(super) use build::bench;
 pub use setting::{Dials, Setting};
 
+use kn_couple_dust::Wheel;
 use kn_couple_traction::GroundTyre;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Drive, ExternalKind, ExternalRowId, JointId, JointMotion, RowSide, World};
 use kn_terrain::Commit;
 use kn_terrain_soil::Ledger;
-use kn_terrain_world::World as Ground;
-use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters, Pascals};
+use kn_terrain_world::{GRAVITY, World as Ground};
+use kn_units::{Kilograms, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, Pascals};
 
 use super::super::Machine;
 use crate::Hasher;
@@ -305,6 +307,18 @@ impl Machine for Tester {
 
     fn fill(&mut self, _world: &mut World, _id: u32, _soil: &mut Ledger) -> bool {
         false
+    }
+
+    fn rolling(&self, world: &World) -> Vec<Wheel> {
+        let (Stage::Run, Some(pose)) = (self.stage, world.pose(self.carriage)) else { return Vec::new() };
+        let (aside, width) = match &self.foot {
+            Foot::Tyre(tyre, ..) => (vec![0.0], tyre.tyre().size().tread),
+            Foot::Tracks(_) => (vec![-SPEC.gauge, SPEC.gauge], SPEC.plate.width),
+        };
+        let at = pose.position - DVec3::Y * self.height;
+        let vehicle = (Kilograms::new(self.load() / GRAVITY), if aside.len() > 1 { 0.5 } else { 1.0 });
+        let speed = MetersPerSecond::new(self.speed);
+        aside.into_iter().map(|z| Wheel { at: at + DVec3::Z * z, speed, vehicle, width }).collect()
     }
 
     fn carried(&self) -> Ledger {

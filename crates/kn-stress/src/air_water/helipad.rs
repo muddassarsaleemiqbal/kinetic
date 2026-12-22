@@ -2,14 +2,22 @@
 //! the ground and one clear of it, a straight descent into its own wake and the way out, an engine failure, a push-over
 //! that bumps its mast off, a post its blades break on, and a cruise in an icing cloud.
 //!
+//! The last lane is a field of dry, loose silt ([`field`]): the helicopter settles into the dust its own wash raises.
+//!
 //! A hand does one thing on each lane ([`Helipad::act`]): on the hovers it moves the helicopter between near the ground
 //! and clear of it, on the descent it flies ahead out of the ring, on the next it stops the engine, then it pushes over,
-//! flies on into the post, in the cloud it switches the blades' heaters, and over the barge it lands on her deck and lifts off again.
+//! flies on into the post, in the cloud it switches the blades' heaters, over the barge it lands on her deck and lifts off again,
+//! and over the dry field it climbs out of its dust.
 
+mod field;
+
+use kn_dust::Cloud;
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Pose, World};
 
 use super::fleet::{PER_FRAME, STEPS};
+use field::DryField;
+
 use super::light::{LightHelicopter, Phase, Reading, SPEED, airframe};
 use super::seen::{Sweep, along, tips, whole};
 
@@ -31,6 +39,8 @@ pub enum Lane {
     Icing,
     /// Hovering over the deck of a barge that lies in a swell.
     Deck,
+    /// Hovering over a field of dry, loose silt, whose dust its wash raises.
+    Dusty,
 }
 
 impl Lane {
@@ -44,13 +54,16 @@ impl Lane {
             Self::PushOver => Self::Post,
             Self::Post => Self::Icing,
             Self::Icing => Self::Deck,
-            Self::Deck => Self::Hover,
+            Self::Deck => Self::Dusty,
+            Self::Dusty => Self::Hover,
         }
     }
 }
 
 /// The heights the hover lane holds, m: the skids 1 m up, the hub 0.94 radii above the ground, and clear of it.
 const HOVERS: [f64; 2] = [1.0, 30.0];
+/// The heights it holds over the dry field, m: just off it, and up out of its dust.
+const DUSTY: [f64; 2] = [1.0, 12.0];
 /// The rate the descent sinks at and the speed ahead it flies out at, m/s.
 const SINK: (f64, f64) = (7.0, 12.0);
 
@@ -69,6 +82,7 @@ pub struct Helipad {
     acted: bool,
     /// Where each rotor's first blade pointed a step before now ([`tips`]).
     swept: [Option<DVec3>; 2],
+    field: Option<DryField>,
 }
 
 /// What the bench's readouts show.
@@ -105,14 +119,17 @@ impl Helipad {
             Lane::EngineOut | Lane::PushOver | Lane::Icing => LightHelicopter::new(150.0, SPEED),
             Lane::Post => LightHelicopter::new(POST.1.0, 0.0),
             Lane::Deck => LightHelicopter::over_deck(DECK.0),
+            Lane::Dusty => LightHelicopter::new(DUSTY[1], 0.0),
         };
-        let mut out = Self { lane, craft, acted: false, swept: [None; 2] };
+        let field = matches!(lane, Lane::Dusty).then(DryField::new);
+        let mut out = Self { lane, craft, acted: false, swept: [None; 2], field };
         match (lane, &mut out.craft) {
             (Lane::Descent, Some(craft)) => craft.pilot.sink(SINK.0),
             (Lane::Post, Some(craft)) => {
                 let _ = craft.post(POST.0);
             }
             (Lane::Icing, Some(craft)) => craft.enter_cloud(),
+            (Lane::Dusty, Some(craft)) => craft.pilot.hold(DUSTY[0], 0.0),
             _ => {}
         }
         out
@@ -131,6 +148,7 @@ impl Helipad {
         self.acted = !self.acted;
         match self.lane {
             Lane::Hover => craft.pilot.hold(if self.acted { HOVERS[1] } else { HOVERS[0] }, 0.0),
+            Lane::Dusty => craft.pilot.hold(if self.acted { DUSTY[1] } else { DUSTY[0] }, 0.0),
             Lane::Descent if self.acted => {
                 let height = craft.reading().map_or(0.0, |r| r.height);
                 craft.pilot.hold(height, SINK.1);
@@ -156,6 +174,9 @@ impl Helipad {
             self.swept = [&craft.main, &craft.tail].map(|m| tips(&craft.world, m).map(|(_, out)| out));
             let _ = craft.step();
         }
+        if let Some(field) = &mut self.field {
+            field.frame(craft);
+        }
     }
 
     /// What the readouts show.
@@ -178,6 +199,19 @@ impl Helipad {
                 (state.ice(&craft.main.rotor).value(), cloud.thrown, det::hypot(pull.x, pull.y), cloud.heated)
             }),
         })
+    }
+
+    /// The dust in the air over the dry field.
+    #[must_use]
+    pub fn dust(&self) -> Option<&Cloud> {
+        self.field.as_ref().map(DryField::cloud)
+    }
+
+    /// How much of the light from the ground `off` metres ahead reaches the pilot's eyes, and the dust they breathe, g/m³, over
+    /// the dry field.
+    #[must_use]
+    pub fn browned(&self, off: f64) -> Option<[f64; 2]> {
+        self.field.as_ref()?.browned(self.place()?, off)
     }
 
     /// Where the helicopter is, for the camera to follow.
@@ -262,6 +296,20 @@ impl Helipad {
 #[cfg(test)]
 mod tests {
     use super::{Helipad, Lane};
+
+    /// Let down onto the dry field, the helicopter raises dust round itself: ten seconds on its pilot sees less of the ground 30 m
+    /// ahead and breathes some. Its loose silt lies at the height its skids come to. Climbing back up it leaves the dust under it.
+    #[test]
+    fn it_settles_into_its_own_dust() {
+        let mut pad = Helipad::new(Lane::Dusty);
+        let browned = |pad: &Helipad| pad.browned(30.0).unwrap_or_default();
+        assert!(browned(&pad)[0] > 0.999, "clear air before it comes down");
+        (0..900).for_each(|_| pad.frame());
+        let low = browned(&pad);
+        let height = pad.instruments().map_or(0.0, |i| i.reading.height);
+        println!("at {height:.2} m sees {:.2} breathes {:.3} g/m³", low[0], low[1]);
+        assert!(low[0] < 0.8 && low[1] > 0.001, "{low:?} at {height}");
+    }
 
     /// In the hover the two-bladed rotor turns 0.9 of a radian a picture; its disc lies in the plane its tips go round in, so it
     /// does not wobble with where the blades happen to be, is as wide as they reach and stands on the mast's top.

@@ -21,7 +21,7 @@ impl Plugin for TerrainLabPlugin {
                 Startup,
                 (camera::spawn, panel::spawn, chart::spawn, tip::spawn, arrows::over, kn_shell::daylight::day),
             )
-            .add_systems(FixedUpdate, (sim::step, look::show, ground::follow, follow::carry).chain())
+            .add_systems(FixedUpdate, (sim::step, look::show, look::dust, ground::follow, follow::carry).chain())
             .add_systems(
                 Update,
                 (
@@ -30,7 +30,7 @@ impl Plugin for TerrainLabPlugin {
                     levers::pull,
                     dials::turn,
                     sim::rebuild,
-                    (land::clear, look::frame, look::show).chain().run_if(sim::fresh),
+                    (land::clear, look::frame, look::show, look::dust).chain().run_if(sim::fresh),
                     follow::pick,
                     follow::focus,
                     ground::shade,

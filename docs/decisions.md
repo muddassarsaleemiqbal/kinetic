@@ -26995,3 +26995,21 @@ back-flashover from an earthed pole, and the check list (W-o) for boats and airc
 wire over the town.
 
 **Left.** The boats and the helicopters of the sea scenes are not yet struck by their own storm; the metal blades of the light helicopter only pit.
+## 910. Dry ground raises dust, and any lab can draw what hangs in the air (`air-water.md` §3.1, `air-water-atmosphere.md` §5.1) (2026-12-22)
+
+**Context.** The design has a helicopter over dry dirt kick up its own brownout and wheels raise the plume that loads an engine's air filter. Nothing lifted a grain, and nothing could draw a cloud.
+
+**Decision.** `kn-dust` holds the laws and the cloud, `kn-couple-dust` reads the terrain. A bed's grains hop at Shao and Lu's friction velocity, more where water (Fécan) or a crust holds them; what they knock loose is White's
+flux by Marticorena and Bergametti's share; a wheel lifts AP-42's pounds a mile by the vehicle's weight and the road's silt. A rotor's wall jet is asked for its own speed at the ground, 1.5 times its mean as the tip vortices sweep out along it, in rings
+from 0.7 to 5.6 radii. What rises is at most 512 Gaussian puffs that go with the wind and the wash, spread by Briggs, settle by Stokes and are washed out by rain; `Dust::at` is what an intake or a lung draws in and `Dust::lets_through` what an eye
+sees through. Three helicopters measured over Yuma's lanes (Cowherd 2007) come within a factor of two: 0.43 g/m³ for 0.31, 0.66 for 1.16, 1.06 for 1.96.
+
+The ground's one layer of water is 0.3 m deep and the sun draws on its top 0.1 m first (FAO 56), so loam smokes some two days after it has drained. No dust rises while rain falls.
+
+A `Site` keeps its dust where it is told to (`Works::dusty`), from the wheels its machines name (`Machine::rolling`): terrain bench 2 on dry ground. The light helicopter's seventh lane settles over a dry field.
+`kn_shell::Haze` draws the puffs as soft squares facing the eye, each as opaque as its depth of dust makes it.
+
+**Rejected.** A grid of concentrations: a plume a metre wide over a kilometre of road needs a hundred thousand cells and still has square edges.
+
+**Left.** The dust lifted is not taken from the ground (a truck's is a gram a square metre) and lands on nothing: no film on paint or leaves. A shower too short to soak the top 0.1 m stops the dust only while it falls. Snow does not blow off the ground under a rotor, nor
+spray off water. No engine runs its filter on a site yet: `Dust::at` is the `dust` of `kn_couple_machines::Surroundings` for the first that does.

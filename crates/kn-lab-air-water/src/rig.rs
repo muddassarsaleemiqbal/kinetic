@@ -2,6 +2,7 @@
 //! draws of it beside its world's bodies: loose parts as boxes, a hull's own shell, the water around it and the camera's
 //! place.
 
+use kn_dust::Cloud;
 use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_stress::air_water::{
@@ -10,7 +11,7 @@ use kn_stress::air_water::{
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [5, 7, 5, 4, 1, 6];
+pub(crate) const STATIONS: [u8; 6] = [5, 8, 5, 4, 1, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -64,7 +65,8 @@ impl Rig {
             (2, 3) => Self::Helipad(Box::new(Helipad::new(Lane::PushOver))),
             (2, 4) => Self::Helipad(Box::new(Helipad::new(Lane::Post))),
             (2, 5) => Self::Helipad(Box::new(Helipad::new(Lane::Icing))),
-            (2, _) => Self::Helipad(Box::new(Helipad::new(Lane::Deck))),
+            (2, 6) => Self::Helipad(Box::new(Helipad::new(Lane::Deck))),
+            (2, _) => Self::Helipad(Box::new(Helipad::new(Lane::Dusty))),
             (3, 0) => Self::Tilt(Box::default()),
             (3, 1) => Self::Tow(Box::default()),
             (3, 2) => Self::Plane(Box::default()),
@@ -167,6 +169,11 @@ impl Rig {
             Self::Helipad(rig) => rig.ice(),
             _ => Vec::new(),
         }
+    }
+
+    /// The dust in its air.
+    pub(crate) fn dust(&self) -> Option<&Cloud> {
+        if let Self::Helipad(rig) = self { rig.dust() } else { None }
     }
 
     /// Its hull's own shell where it is, as triangles.

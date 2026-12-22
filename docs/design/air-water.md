@@ -130,7 +130,8 @@ AW3). Test: AERO-12.
   - **Terrain → Air (240 Hz read-only):** `kn-atmo` samples Macro LOD 1/2 terrain elevations upwind/downwind for
     Jackson–Hunt orographic ridge lift/speedup and lee-side wind sheltering.
   - **Air → Terrain (60 Hz):** Helicopter rotor ground wall-jet downwash triggers dry-soil dust emission flags and
-    flattens soft snow; storm wind drives snow drift and rain slant angle.
+    flattens soft snow; storm wind drives snow drift and rain slant angle. As built (`decisions.md` §910): `kn-couple-dust`
+    keeps the dust that rotors, wheels and the wind lift; snow does not blow off the ground under a rotor yet.
 
 ### 3.2 Weather and networks seams
 

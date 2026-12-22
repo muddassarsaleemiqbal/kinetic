@@ -15,7 +15,7 @@ impl Plugin for AirWaterLabPlugin {
             .init_resource::<Roll<look::Thing>>()
             .init_resource::<scenery::Sea>()
             .add_systems(Startup, (camera::spawn, panel::spawn, (daylight::day, sim::storm).chain()))
-            .add_systems(FixedUpdate, (sim::step, look::show, look::follow, scenery::waves).chain())
+            .add_systems(FixedUpdate, (sim::step, look::show, look::dust, look::follow, scenery::waves).chain())
             .add_systems(
                 Update,
                 (
@@ -23,7 +23,7 @@ impl Plugin for AirWaterLabPlugin {
                     sim::keys,
                     sim::check_sea,
                     sim::rebuild,
-                    (look::frame, look::show).chain().run_if(sim::fresh),
+                    (look::frame, look::show, look::dust).chain().run_if(sim::fresh),
                     props::lay,
                     scenery::lay,
                     panel::refresh,

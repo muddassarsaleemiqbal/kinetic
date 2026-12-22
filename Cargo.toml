@@ -56,6 +56,7 @@ kn-weather-radiation = { path = "crates/kn-weather-radiation" }
 kn-weather-synoptic = { path = "crates/kn-weather-synoptic" }
 kn-couple-damage = { path = "crates/kn-couple-damage" }
 kn-couple-weather = { path = "crates/kn-couple-weather" }
+kn-couple-dust = { path = "crates/kn-couple-dust" }
 kn-articulation = { path = "crates/kn-articulation" }
 kn-implicit = { path = "crates/kn-implicit" }
 kn-contact = { path = "crates/kn-contact" }
@@ -90,6 +91,7 @@ kn-drivetrain = { path = "crates/kn-drivetrain" }
 kn-couple-machines = { path = "crates/kn-couple-machines" }
 kn-engine = { path = "crates/kn-engine" }
 kn-atmo = { path = "crates/kn-atmo" }
+kn-dust = { path = "crates/kn-dust" }
 kn-water-surface = { path = "crates/kn-water-surface" }
 kn-aero-surface = { path = "crates/kn-aero-surface" }
 kn-hydro = { path = "crates/kn-hydro" }

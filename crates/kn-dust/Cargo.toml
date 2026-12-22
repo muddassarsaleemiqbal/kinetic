@@ -1,0 +1,17 @@
+[package]
+name = "kn-dust"
+version = "0.1.0"
+description = "Dust: what the wind, a rotor's wash and wheels lift off dry ground, and the clouds that carry it off, hide the view and settle."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libm.workspace = true
+serde.workspace = true
+kn-math.workspace = true
+kn-units.workspace = true
+
+[lints]
+workspace = true

@@ -20,6 +20,7 @@ mod tests;
 
 use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_INDUCED, Rotor, Twist, measured_slope, tip_factor};
 use kn_aero_surface::{Section, Shape as AeroShape};
+use kn_atmo::wake::DownwashEmitter;
 use kn_couple_air_water::{AeroBody, ControlRun, Medium, RotorMount, Strike, Wash, freewheel};
 use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{
@@ -358,6 +359,11 @@ impl LightHelicopter {
     /// The height of what is under `at`, m, and how fast it rises, m/s.
     fn under(&self, at: DVec3) -> (f64, f64) {
         self.deck.as_ref().and_then(|d| d.beneath(&self.world, at)).unwrap_or((0.0, 0.0))
+    }
+
+    /// The slipstreams its rotors sent out in the last step, and the air they are in.
+    pub fn blowing(&self) -> (impl Iterator<Item = DownwashEmitter> + '_, Medium) {
+        (self.wash.emitters(), self.medium)
     }
 
     /// A shaft's speed relative to the fuselage, over the nominal.

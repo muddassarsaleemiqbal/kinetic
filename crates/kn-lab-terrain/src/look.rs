@@ -7,7 +7,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, Material, Pose, Shape, World};
 use kn_shell::camera::Flyer;
 use kn_shell::crawler::{Crawler, Part};
-use kn_shell::{Cast, Paint, Placed};
+use kn_shell::{Cast, Haze, Paint, Placed};
 use kn_stress::seen::{Crawling, Moving, Roll};
 use kn_stress::terrain::benches::Bench;
 use kn_terrain_soil::SoilKind;
@@ -136,6 +136,11 @@ fn slim(shape: Shape, wide: f64) -> Shape {
         Shape::Box { half_extents: h } => Shape::cuboid(DVec3::new(2.0 * h.x, 2.0 * h.y, wide)),
         other => other,
     }
+}
+
+/// Draws the dust in the bench's air.
+pub(crate) fn dust(lab: Res<Lab>, mut haze: ResMut<Haze>) {
+    haze.show(lab.site.dust());
 }
 
 /// The parts of a machine's tracks.

@@ -24,12 +24,13 @@ use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, 
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{GRAVITY, MacroCell, MacroMap, MacroTile, Strata, World as Ground};
-use kn_units::{KilogramsPerCubicMeter, Meters, Radians};
+use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians};
 
 use super::steering::{Aim, ackermann, level, stanley};
 use super::{Machine, Site};
 use crate::Hasher;
 use crate::save::part;
+use kn_couple_dust::Wheel;
 use crate::seen::Moving;
 use kn_couple_terrain::Shoe;
 
@@ -190,6 +191,14 @@ impl Machine for Vehicle {
 
     fn fill(&mut self, _world: &mut World, _id: u32, _soil: &mut Ledger) -> bool {
         false
+    }
+
+    fn rolling(&self, world: &World) -> Vec<Wheel> {
+        let (Some(pose), Some((v, _))) = (world.pose(self.body), world.velocity(self.body)) else { return Vec::new() };
+        let speed = MetersPerSecond::new(libm::hypot(v.x, v.z));
+        let down = |w: &Shoe| pose.transform_point(w.local()) - DVec3::Y * WHEEL[0];
+        let one = |w| Wheel { at: down(w), speed, vehicle: (Kilograms::new(MASS), 0.25), width: Meters::new(WHEEL[1]) };
+        self.wheels.iter().map(one).collect()
     }
 
     fn carried(&self) -> Ledger {
