@@ -5,7 +5,7 @@ mod gears;
 mod motors;
 mod screw;
 
-use kn_units::{Newtons, RadiansPerSecond};
+use kn_units::{KilogramsPerCubicMeter, Newtons, RadiansPerSecond};
 
 use super::Archetype;
 pub use screw::Screw;
@@ -34,10 +34,19 @@ pub(super) struct Need {
     /// Its speed, m/s, and the density it moves through, kg/m³.
     pub(super) v: f64,
     pub(super) density: f64,
+    /// The density of the air its engine breathes, kg/m³.
+    pub(super) air: f64,
     /// The power its alternator takes off its engine's shaft, W.
     pub(super) alternator: f64,
     /// Whether its engine runs.
     pub(super) running: bool,
+}
+
+impl Need {
+    /// The most torque `kind`'s engine has at `w` rad/s in the air it breathes, N·m.
+    fn most(&self, kind: &Archetype, w: f64) -> f64 {
+        kind.engine.most_in(RadiansPerSecond::new(w), KilogramsPerCubicMeter::new(self.air)).value()
+    }
 }
 
 /// What a vehicle's engine can give.

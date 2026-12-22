@@ -33,6 +33,10 @@ const C1: f64 = 2.28;
 /// Woschni's combustion term, m/(s·K).
 const C2: f64 = 3.24e-3;
 
+/// How long a full load's spray lasts, s (Heywood 2018, §10.5: some 20 to 25° of crank at a truck diesel's 2,000 rpm). A
+/// lighter load's is shorter, but cools its charge the less anyway.
+pub const SPRAY: f64 = 6.0e-3;
+
 /// Reads `v[i]`, or 0 past the end.
 fn at(v: &[f64], i: usize) -> f64 {
     v.get(i).copied().unwrap_or(0.0)
@@ -241,7 +245,11 @@ impl Closed {
             }
             let share = if th0 < soi { (th1 - soi) / (th1 - th0) } else { 1.0 };
             let before = self.delay;
-            self.delay += share * dt / diesel_delay(p, t - cooling + aid);
+            // What of the spray has gone in by now, and so cools what it is to light: all of it in a slow, cold crank's long
+            // delay, and little of it in a running engine's short one.
+            let since = 0.5 * (th0.max(soi) + th1) - soi;
+            let sprayed = since / (th1 - th0) * dt / SPRAY;
+            self.delay += share * dt / diesel_delay(p, t - cooling * sprayed.min(1.0) + aid);
             if self.delay >= 1.0 {
                 // Where in the step the integral reached one.
                 let f = (1.0 - before) / (self.delay - before).max(1e-12);

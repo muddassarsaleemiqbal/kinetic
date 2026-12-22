@@ -148,7 +148,8 @@ fn ship() -> Option<Archetype> {
 }
 
 /// A 1,100 kg light aircraft, 0.5 m² of drag area and wings of 11 m at 0.8 of an ellipse's efficiency, at 55 m/s through
-/// air of `density`: its two-bladed propeller's 1.9 m by its blade elements at 2,500 rpm, straight on its engine.
+/// air of `density`: its two-bladed propeller's 1.9 m by its blade elements at 2,500 rpm, straight on its engine, which draws
+/// its own air and loses its power with height by Gagg and Ferrar's `1.132 σ − 0.132` (*SAE Journal* 34, 1934).
 fn aircraft(density: KilogramsPerCubicMeter) -> Option<Archetype> {
     let blade = Blade {
         radius: Meters::new(0.95),
@@ -158,6 +159,7 @@ fn aircraft(density: KilogramsPerCubicMeter) -> Option<Archetype> {
         twist: Twist::Linear(Radians::new(-0.35)),
         section: Section::thin(0.008),
         slope: 1.0,
+        induced: 1.0,
     };
     let flight = Axial {
         density,
@@ -168,12 +170,16 @@ fn aircraft(density: KilogramsPerCubicMeter) -> Option<Archetype> {
     };
     let against = Against::Air { span: SquareMeters::new(0.8 * 11.0 * 11.0), slowest: MetersPerSecond::new(32.0) };
     let ways = (against, Drive::Screw(propeller(&blade, &flight)?));
+    let (sea, high, most) = (1.225, 0.9093, 450.0);
+    let thin = [NewtonMeters::new(most * (1.132 * high / sea - 0.132)); 2];
+    let densities = (KilogramsPerCubicMeter::new(sea), KilogramsPerCubicMeter::new(high));
+    let engine = engine((60.0, 290.0), most, 0.32)?.breathing(densities, &thin)?;
     Some(Archetype {
         tank: Some(Kilograms::new(AIRCRAFT.fuel)),
         drag_area: SquareMeters::new(0.5),
         // Air rushes through its cowl: its engine at full power stays 60 K over it.
         cooling: (WattsPerKelvin::new(25.0), WattsPerKelvin::new(2_000.0)),
-        ..craft(1_100.0, 0.5, engine((60.0, 290.0), 450.0, 0.32)?, driver(55.0, (0.5, 0.3), (60.0, 1_000.0)), ways)?
+        ..craft(1_100.0, 0.5, engine, driver(55.0, (0.5, 0.3), (60.0, 1_000.0)), ways)?
     })
 }
 

@@ -35,7 +35,7 @@ pub(super) struct Loads {
     /// Force on the blade and its moment about the hub centre, hub axes.
     pub force: DVec3,
     pub moment: DVec3,
-    /// The moment about the flap hinge's axis `a = −e_T`.
+    /// The moment about the flap hinge, along its axis `a = −e_T`.
     pub hinge: f64,
     /// The moment its pitch link holds it with, toward more pitch ([`super::links`]).
     pub link: f64,
@@ -74,16 +74,18 @@ impl Air<'_> {
         let outer = sections.last().copied().unwrap_or(self.section);
         let lifting = span(GAUSS_8, blade.root, tip).zip(sections).map(|((r, w), s)| (r, w, s, true));
         let dragging = span(&GAUSS_2, tip, left).map(|(r, w)| (r, w, outer, false));
-        let radius = blade.radius.value();
+        let (radius, out) = (blade.radius.value(), self.rotor.out());
         let (mut flattening, mut twist) = (0.0, 0.0);
         for (r, weight, section, lifts) in lifting.chain(dragging) {
-            let at = along * (r * radius);
-            let induced = self.inflow.at(r, psi - self.wind) * self.scale;
+            // Out along the hub to the hinge, and along the blade past it.
+            let past = r * radius - out;
+            let at = radial * det::min(r * radius, out) + along * det::max(past, 0.0);
+            let induced = self.inflow.at(r, psi - self.wind) * self.scale * blade.induced;
             let air = self.air
                 - DVec3::Z * induced
                 - self.rate.cross(at)
                 - (DVec3::Z * self.spin).cross(at)
-                - normal * (r * radius * rate);
+                - normal * (det::max(past, 0.0) * rate);
             let (ut, up) = (-air.dot(tangent), -air.dot(normal));
             let (sin_theta, cos_theta) = det::sin_cos(blade.pitch(Radians::new(pitch), r));
             flattening += weight * sin_theta * cos_theta;
@@ -104,7 +106,7 @@ impl Air<'_> {
             let thrust = force.z;
             loads.force += force;
             loads.moment += moment;
-            loads.hinge -= moment.dot(tangent);
+            loads.hinge += det::max(past, 0.0) * force.dot(normal);
             loads.thrust += thrust;
             loads.sine += thrust * r * sin_wind;
             loads.cosine += thrust * r * cos_wind;

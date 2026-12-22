@@ -15,7 +15,7 @@ pub(super) fn given(
     wanted: f64,
 ) -> Given {
     let pull = |w: f64| {
-        let engine = (kind.engine.most(RadiansPerSecond::new(w)).value() * w - need.alternator).max(0.0);
+        let engine = (need.most(kind, w) * w - need.alternator).max(0.0);
         (engine * kind.efficiency / need.v.abs().max(1e-3)).min(grip)
     };
     let at = |(k, w): (usize, f64)| {

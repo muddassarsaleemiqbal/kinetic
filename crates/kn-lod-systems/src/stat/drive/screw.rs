@@ -4,7 +4,7 @@
 //! ch. 6). Behind a hull it meets the wake's slower water, `v_a = v (1 − w)`, and its suction on the hull takes a share
 //! of its thrust, `R = T (1 − t)` (ch. 5, 12).
 
-use kn_units::{Meters, RadiansPerSecond};
+use kn_units::Meters;
 
 use super::{Given, Need};
 use crate::stat::Archetype;
@@ -116,7 +116,7 @@ impl Screw {
         let keeps = |n: f64| {
             let w = speed(n).max(idle);
             let shaft = self.loads(need.v, need.density, n).1 / (self.ratio * kind.efficiency) + need.alternator / w;
-            speed(n) <= top && shaft <= kind.engine.most(RadiansPerSecond::new(w)).value()
+            speed(n) <= top && shaft <= need.most(kind, w)
         };
         let n = self.turns(need.v, need.density, wanted);
         if keeps(n) {

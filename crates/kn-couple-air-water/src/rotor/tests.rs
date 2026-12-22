@@ -1,7 +1,7 @@
 //! A rotor on a body against hand calculations: the momentum its wrench gives the whole body, a freewheel that drives
 //! and then lets go, and AERO-12's one substep a step with a main rotor and a propeller turning.
 
-use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_SLOPE, Rotor, Twist, tip_factor};
+use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_INDUCED, Rotor, Twist, measured_slope, tip_factor};
 use kn_aero_surface::Section;
 use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{
@@ -54,12 +54,14 @@ fn rotor(radius: f64, chord: f64, twist: f64, hub: Hub) -> Rotor {
         root: 0.15,
         twist: Twist::Linear(Radians::new(twist.to_radians())),
         section: naca_0012(),
-        slope: MEASURED_SLOPE,
+        slope: measured_slope(Meters::new(radius), Meters::new(chord)),
+        induced: MEASURED_INDUCED,
     };
     let mut out = Rotor {
         blade,
         hub,
         inertia: KilogramMetersSquared::new(1.0),
+        hinge: Meters::ZERO,
         spring: NewtonMetersPerRadian::new(0.0),
         precone: Radians::new(0.0),
         pitch_flap: 0.0,

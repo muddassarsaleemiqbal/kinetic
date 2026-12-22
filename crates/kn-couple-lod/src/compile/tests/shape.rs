@@ -12,15 +12,15 @@ const AIR: f64 = 1.225;
 /// Sea-level air's viscosity (ISO 2533).
 const MU: f64 = 1.789e-5;
 
-/// A 6 × 2.6 × 2.4 m box van (rounded 50 mm edges) compiled over 36 yaws at pitches every 0.1 rad to ±0.3 at 25 m/s:
-/// driving at 25 m/s in a 20 m/s crosswind from the right (the air from 38.7° off the bow, between two yaws), and
+/// A 6 × 2.6 × 2.4 m box van (rounded 50 mm edges) compiled over 72 yaws at pitches every 0.1 rad to ±0.3 at 25 m/s:
+/// driving at 25 m/s in a 20 m/s crosswind from the right (the air from 38.7° off the bow, between two yaws, just past where its lee side lets go), and
 /// at three other winds between the samples, its force from the polar is its panels' within LOD-14's 3 %.
 #[test]
 fn a_box_vans_polar_gives_its_panels_force() {
     let shape = Shape::cuboid(DVec3::new(6.0, 2.6, 2.4), Meters::new(0.05));
     let (density, viscosity) = (KilogramsPerCubicMeter::new(AIR), PascalSeconds::new(MU));
     let pitches = [-0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3];
-    let polar = aero_polar(&shape, (36, &pitches), (MetersPerSecond::new(25.0), density, viscosity)).unwrap();
+    let polar = aero_polar(&shape, (72, &pitches), (MetersPerSecond::new(25.0), density, viscosity)).unwrap();
     let occlusion = Occlusion::build(&shape);
     for air in [
         DVec3::new(-25.0, 0.0, -20.0),

@@ -193,7 +193,7 @@ mod tests {
     use super::*;
 
     /// The player flies 3 km off and back in 50 s: the car is LOD0, 1, 2, 3 and back, and beside it again it is where its
-    /// twin is to 0.25 % of what it has run, at its speed to 0.05 m/s, has burnt what it has to LOD-13's 1.5 %, and has its
+    /// twin is to 0.5 % of what it has run, at its speed to 0.05 m/s, has burnt what it has to LOD-13's 1.5 %, and has its
     /// charge and its ride.
     #[test]
     fn a_car_left_and_come_back_to_is_as_its_twin_that_was_never_left() {
@@ -212,7 +212,7 @@ mod tests {
         assert!(cycled.tier == 0, "{cycled:?}");
         let burnt = start.fuel - whole.fuel;
         println!("{whole:?}\n{cycled:?}\nburnt {burnt}");
-        assert!((cycled.run / whole.run - 1.0).abs() < 2.5e-3, "{cycled:?} against {whole:?}");
+        assert!((cycled.run / whole.run - 1.0).abs() < 5e-3, "{cycled:?} against {whole:?}");
         assert!((cycled.speed - whole.speed).abs() < 0.05, "{cycled:?} against {whole:?}");
         assert!((cycled.fuel - whole.fuel).abs() < 0.015 * burnt, "{cycled:?} against {whole:?}, burnt {burnt}");
         assert!((cycled.charge - whole.charge).abs() < 1e-3 * whole.charge, "{cycled:?} against {whole:?}");

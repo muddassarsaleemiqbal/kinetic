@@ -96,6 +96,30 @@ pub fn at_geopotential(big_h: f64, weather: SurfaceWeather) -> Isa {
     state(t, p)
 }
 
+/// The density altitude of air of `density`: the geopotential height where the standard atmosphere is as thin (§1.2). What a
+/// wing, a propeller and an engine without a turbocharger feel of a height, a hot day and damp air at once.
+///
+/// In a layer whose temperature changes `ρ/ρ_b = (T/T_b)^(−g₀/(R L) − 1)`; in an isothermal one `ρ/ρ_b = exp(−g₀ ΔH/(R T))`.
+#[must_use]
+pub fn density_altitude(density: KilogramsPerCubicMeter) -> Meters {
+    let rho = kn_math::det::max(density.value(), DENSITY_FLOOR);
+    let (mut h_b, mut l) = (0.0, TROPOSPHERE_LAPSE);
+    for (base, next) in LAYERS {
+        if rho > at_geopotential(base, SurfaceWeather::STANDARD).density.value() {
+            break;
+        }
+        (h_b, l) = (base, next);
+    }
+    let below = at_geopotential(h_b, SurfaceWeather::STANDARD);
+    let (t, share) = (below.temperature.value(), rho / below.density.value());
+    let dh = if l == 0.0 {
+        -kn_math::det::ln(share) * R_DRY * t / G0
+    } else {
+        t / l * (kn_math::det::pow(share, -1.0 / (G0 / (R_DRY * l) + 1.0)) - 1.0)
+    };
+    Meters::new(h_b + dh)
+}
+
 /// A layer's temperature and pressure `dh` above its base at `t_b`, `p_b`, lapse rate `l` (ISO 2533 eq. 12, 13).
 fn layer(t_b: f64, p_b: f64, l: f64, dh: f64) -> (f64, f64) {
     if l == 0.0 {

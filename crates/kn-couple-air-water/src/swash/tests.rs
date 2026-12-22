@@ -1,6 +1,8 @@
 //! The control run by hand, and a boosted rotor that takes its collective back.
 
-use kn_aero_rotor::{Blade, Controls, Hub, Links, MEASURED_SLOPE, Motion, Rotor, State, Twist, tip_factor};
+use kn_aero_rotor::{
+    Blade, Controls, Hub, Links, MEASURED_INDUCED, Motion, Rotor, State, Twist, measured_slope, tip_factor,
+};
 use kn_aero_surface::Section;
 use kn_math::DVec3;
 use kn_units::{
@@ -34,10 +36,12 @@ fn three_blades() -> Rotor {
             root: 0.15,
             twist: Twist::Linear(Radians::new(-8.0_f64.to_radians())),
             section,
-            slope: MEASURED_SLOPE,
+            slope: measured_slope(Meters::new(5.0), Meters::new(0.3)),
+            induced: MEASURED_INDUCED,
         },
         hub: Hub::Articulated,
         inertia: KilogramMetersSquared::new(100.0),
+        hinge: Meters::ZERO,
         spring: NewtonMetersPerRadian::new(0.0),
         precone: Radians::new(0.0),
         pitch_flap: 0.0,

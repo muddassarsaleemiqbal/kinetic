@@ -41,6 +41,7 @@ fn a_far_aircrafts_propeller_is_its_near_ones() {
         twist: Twist::Linear(Radians::new(-20.0_f64.to_radians())),
         section: Section::thin(0.008),
         slope: 1.0,
+        induced: 1.0,
     };
     let flight = |rpm: f64, climb: f64| Axial {
         density: KilogramsPerCubicMeter::new(1.0),

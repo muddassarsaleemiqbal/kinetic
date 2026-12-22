@@ -13,6 +13,7 @@ fn the_stations_integrate_the_span_exactly() {
         twist: Twist::Linear(Radians::new(-0.14)),
         section: Section::thin(0.01),
         slope: 1.0,
+        induced: 1.0,
     };
     // ∫ r³ dr from 0.15 to 1 by hand: (1 − 0.15⁴)/4; eight Gauss points are exact to degree 15.
     let cubic: f64 = blade.stations().map(|(r, w)| w * r * r * r).sum();

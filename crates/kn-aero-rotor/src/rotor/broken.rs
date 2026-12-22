@@ -1,6 +1,6 @@
 //! Blades broken short: what is left of each, and what it does to the hub (`air-water-aero.md` §7.2).
 //!
-//! A blade is a uniform rod hinged at the shaft, so its inertia `I` about the hinge gives its mass, `3 I / R²`. Broken
+//! A blade is a uniform rod hinged at the shaft (or, for its mass, at its hinge out from it), so its inertia `I` about the hinge gives its mass, `3 I / R²`. Broken
 //! off at `l R` it keeps `l` of its mass and `l³` of its inertia. A blade turning at `Ω` pulls the hub out along itself
 //! by its mass times `Ω²` times its middle's distance out, `½ (3 I / R²) l · l R · Ω² = 1.5 I l² Ω² / R`; whole blades
 //! evenly spaced cancel, so the pull is only added up once one is broken. It turns with the rotor: the hub shakes once a
@@ -23,8 +23,7 @@ impl Rotor {
     /// One whole blade's mass: that of the uniform rod whose inertia about the hinge is the blade's.
     #[must_use]
     pub fn blade_mass(&self) -> Kilograms {
-        let radius = self.blade.radius.value();
-        Kilograms::new(3.0 * self.inertia.value() / det::max(radius * radius, 1.0e-9))
+        Kilograms::new(3.0 * self.inertia.value() / (self.arm() * self.arm()))
     }
 
     /// The pull on the hub of a blade `left` long, over the radius, turning at `spin`, N.

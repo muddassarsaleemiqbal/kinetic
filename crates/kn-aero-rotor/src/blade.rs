@@ -8,14 +8,22 @@ use core::f64::consts::PI;
 use kn_aero_surface::Section;
 use kn_units::{Meters, Radians};
 
-/// The 3-D correction to the section's lift slope (§4.2, AERO-04b).
+/// How much more inflow the blades meet than momentum's ideal, one factor for the wake's unevenness, swirl and contraction:
+/// Leishman's (2006, §2.12) measured average. With it the loaded points of Knight and Hefner's four rotors take the power
+/// they were measured to within 5 %; without, 10 to 14 % less (AERO-04c, decision §673).
+pub const MEASURED_INDUCED: f64 = 1.15;
+
+/// The 3-D correction to a section's lift slope (§4.2, AERO-04b, AERO-04c) on a blade of `radius` and `chord`: `A / (A + 1)`,
+/// `A` its aspect ratio.
 ///
-/// Plain blade-element momentum over-predicts the thrust Caradonna and Tung measured on a two-bladed model rotor
-/// (NASA TM-81232, 1981) by about a quarter at a fixed collective: the close tip vortex of a high-solidity rotor, which
-/// the method leaves out. One factor on the lift slope, fitted once to their 8° and 12° cases with the section's
-/// compressibility on, brings both within 4 % (decision §275). The fit is this project's, not a published constant;
-/// their 5° case stays 16 % high, where a collective offset of about 1° would serve better than a slope.
-pub const MEASURED_SLOPE: f64 = 0.70;
+/// Plain blade-element momentum over-predicts a stubby blade's thrust at a fixed collective, for its tip vortices pass close
+/// under it. One constant fits Caradonna and Tung's blades (NASA TM-81232, 1981, `A` = 6), Knight and Hefner's (NACA TN-626,
+/// 1937, 15) and Landgrebe's (USAAMRDL TR-71-24, 1971, 18); it is this project's fit in lifting-line theory's form.
+#[must_use]
+pub fn measured_slope(radius: Meters, chord: Meters) -> f64 {
+    let aspect = radius.value() / kn_math::det::max(chord.value(), 1.0e-9);
+    aspect / (aspect + 1.0)
+}
 
 /// The blades' built-in twist, as pitch along the span.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -41,8 +49,10 @@ pub struct Blade {
     pub twist: Twist,
     /// The airfoil, before [`Blade::slope`] is applied.
     pub section: Section,
-    /// The factor on the section's lift slope; [`MEASURED_SLOPE`] for a rotor, 1 for the inviscid check.
+    /// The factor on the section's lift slope; [`measured_slope`] for a rotor, 1 for the inviscid check.
     pub slope: f64,
+    /// The inflow the blades meet over momentum's; [`MEASURED_INDUCED`] for a rotor, 1 for the ideal wake.
+    pub induced: f64,
 }
 
 /// Eight-point Gauss–Legendre nodes and weights on `[−1, 1]` (Abramowitz and Stegun 1964, table 25.4).

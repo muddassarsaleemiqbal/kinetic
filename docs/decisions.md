@@ -24727,7 +24727,7 @@ sideways on paving at 7 m/s leans 10.6° and stays up. Against a 15 cm kerb a st
 turn over its tyres' edge, by hand; the pickup leans 27° and comes back at 0.8 of that, and rolls over at it and at 1.2.
 ## 600. The sea on a shore, squat, and seas that ran against their wind (plan 1.20, 1.23, `air-water-hydro.md` §1.2, §4.2) (2026-12-22)
 
-## 640. The sea on a shore, squat, and seas that ran against their wind (plan 1.20, 1.23, `air-water-hydro.md` §1.2, §4.2) (2026-12-22)
+## 665. The sea on a shore, squat, and seas that ran against their wind (plan 1.20, 1.23, `air-water-hydro.md` §1.2, §4.2) (2026-12-22)
 
 **Context.** The ocean had one depth everywhere, so waves ran up a beach unchanged, and a hull went as well over a sandbank as in
 the deep. Putting crates in the surf to test it showed an old fault besides: they were carried out to sea.
@@ -24753,7 +24753,7 @@ beach in a blow. Every scene on a sea has new waves, so new hashes.
 open shallows; the critical speed's own solitary waves. Lackenby's formula is used from memory of ISO 15016's text, its source not
 reached.
 
-## 641. Open water soaks the ground (`air-water.md` §3.1, `air-water-hydro.md` §2.2, `terrain.md` §3.6, audit W11) (2026-12-22)
+## 666. Open water soaks the ground (`air-water.md` §3.1, `air-water-hydro.md` §2.2, `terrain.md` §3.6, audit W11) (2026-12-22)
 
 **Context.** The designs have the sea, lakes and rivers saturate the ground they cover, take its buoyant weight and cave flooded cuts.
 Only the weather's water table could wet the ground; under a metre of sea a beach was as firm as above it, and a wheel there was dry.
@@ -24778,7 +24778,7 @@ full and caves when it is emptied. Ground soaked by rain caves sooner, so scenes
 **Left.** Seepage, so a pit beside a river stays dry; the run-off does not know the sea and runs over it as over land; no scene has a
 shore with diggers on it yet.
 
-## 642. Water in electrical boxes (`weather-precip.md` §4, `air-water-hydro.md` §7, audit W12) (2026-12-22)
+## 667. Water in electrical boxes (`weather-precip.md` §4, `air-water-hydro.md` §7, audit W12) (2026-12-22)
 
 **Context.** The designs have rain in an open box and a river over a battery leak current to earth. Every box was dry whatever stood
 over it, though residual-current devices, insulation monitors and wet hands were there to feel it.
@@ -24801,7 +24801,7 @@ A site board with its door off in 36 mm/h and 10 m/s leaks 62 mA and trips its 3
 **Left.** Spark leads that misfire when wet; corrosion in a connector that has been wet; condensation in a box without a heater; a drowned
 alternator. The film and the immersion formulas are used from their textbooks' statements, Jeffreys's paper not reached.
 
-## 643. Doors that jam and latches that burst (`damage-wear-impacts.md` §6, audit D7) (2026-12-22)
+## 668. Doors that jam and latches that burst (`damage-wear-impacts.md` §6, audit D7) (2026-12-22)
 
 **Context.** The design has a car's door jam once its opening's diagonals rack by more than 6 mm, and its latch pop past the
 regulation's 11 and 9 kN. Doors were plain hinges.
@@ -24826,7 +24826,7 @@ by 0.4 kN at 10, and is pried out.
 **Left.** Hinges that tear out, though they are proved to the same loads; a door bent by the crash itself; frames racked by a crash,
 which wait for a vehicle whose cabin deforms (Phase 2 places latches).
 
-## 644. Everything at once under one player and one budget (L5, plan 1.41) (2026-12-22)
+## 669. Everything at once under one player and one budget (L5, plan 1.41) (2026-12-22)
 
 **Context.** `lod.md` §5.1's L5 puts L1's town, L2's road train, L4's grid, twenty working machines and a stream of vehicles
 made and taken away into one scene. Each of the built three has its own player and its own budget, and the design does not say
@@ -24848,7 +24848,7 @@ boundaries both ways, the work held never passes the budget, and nothing fails; 
 back into a scene never stepped, it goes on bit for bit. `just forge run L5` runs the whole one and `--lab lod` shows it (`7`).
 **Left:** its frame times and the 4-hour soak, with the speed phase.
 
-## 645. A far engine burns what the near one does at a light load too (found by the LOD lab's bench 1, plan 1.41) (2026-12-22)
+## 670. A far engine burns what the near one does at a light load too (found by the LOD lab's bench 1, plan 1.41) (2026-12-22)
 
 **Context.** Bench 1 of `lod.md` §7.2 is two of a kind on one road, one never less than whole and one simplified as the player
 flies 3 km off and made whole as they come back, with what differs between them on the panel (`kn_stress::lod::FarAndBack`,
@@ -24872,7 +24872,7 @@ and LOD-13's haul stays within 0.2 %. Away and back in 55 s and 893 m, the
 bench's car has burnt 0.4 % more than its twin, is 1.6 m behind it, at its speed to 0.02 m/s, with its coolant 0.7 K warmer and
 its ride to 0.02 mm. The 1.6 m is the far car's rolling resistance, which is read at one speed.
 
-## 646. A car's floor over the road, and a tail the air follows (`air-water-aero.md` §1.2 items 2 and 5, plan 1.21) (2026-12-22)
+## 671. A car's floor over the road, and a tail the air follows (`air-water-aero.md` §1.2 items 2 and 5, plan 1.21) (2026-12-22)
 
 **Context.** §264 left two of the design's own items out of a built shape's drag: the ground effect under a vehicle's floor,
 and a base pressure that follows the taper of its tail. So a splitter, a diffuser, a low ride and a nose-down pitch did
@@ -24900,3 +24900,67 @@ whole of it; the edges' two vortices are the rest. Its 16.3° diffuser makes mos
 drag against 0.210 of tail alone, 0.30 of lift against 0.28, its most drag at 30° and its least near 12.5°. The box truck
 and the cube, whose sides are square, are as they were. **Left:** the edges' vortices, the wheels in the channel, the
 boundary layers of a gap under 2 cm, and how the drag peak at 30° depends on a slant's width over its length.
+
+## 672. Engines breathe the air where they are (`air-water-atmosphere.md` §1.2, §2.1, plan 1.21) (2026-12-22)
+
+**Context.** The design has a hot, humid afternoon at a mountain strip take a piston engine's power. The intake's air reached
+an engine (`IntakeAir`), but damp air burnt as dry air does, a hot day took too much, nothing gave a density altitude, and a far
+engine gave its sea-level torque on every pass and at every height. No test held an engine to a published figure for any of it.
+
+**Decision.**
+- **Vapour** (`Inputs::vapour`) is a share of the pressure that burns nothing: the charge's air is the rest.
+- **Hot ports.** A specification's volumetric efficiency is a warm engine's on a 293 K day. The ports heat a charge 0.45 of the
+  way to the coolant, so on a hotter day they heat it less, and power goes about as the root of the air's temperature (Taylor),
+  not as its density. An engine still cold keeps its specification's.
+- **The boost controller watches the wheel.** Holding 2.6 bar in 0.6 bar of air spins a turbocharger past what bursts it. Past
+  520 m/s at its rim (an estimate) the actuator opens.
+- **A spray cools a charge as it mixes, over 6 ms** (an estimate), not all at once. Counted whole from its first drop, which §221
+  called an upper bound, it stopped a warm diesel with no boost from lighting its fuel at 2,200 rpm at 2,500 m, and a turbocharged
+  one started up there. A cold crank's delay is longer than that, so cold starts are as they were.
+- **Density altitude** (`kn_atmo::density_altitude`) undoes the standard atmosphere in closed form.
+- **Far engines** (`EngineMap::breathing`, `most_in`): the map's most torque is swept in the standard air of 3,000 m too, and goes
+  evenly with density between. A ship's engine breathes sea-level air. A torque burns the same fuel at any height, to a hundredth or two.
+
+**Rejected.** The published correction factors laid over the engine: they would hold for one kind of engine, and a player's
+smaller turbocharger or lower compression would lose no more than the standard one.
+
+**Effect.** The garden engine keeps 0.81, 0.64, 0.95 and 0.88 of its power at 1,500 m, at 3,000 m, at 38 °C and at 38 °C saturated;
+ISO 1585's correction says 0.82, 0.67, 0.96 and 0.88. The pickup's turbocharged diesel keeps 0.98 or more in all four. At 1,500 m
+the 4.5 L with its turbocharger off loses 16 %, and its far map is within 1 % of it. MECH-05 and ENG-01 move by under 0.4 %. A hot,
+damp day at Denver has a density altitude of 2,563 m where the US National Weather Service's formula has 2,568 m.
+**Left.** A large diesel with no turbocharger at its rated speed still burns late over 2,500 m and loses more than it should.
+Machines in scenes without weather breathe a warm day at sea level.
+
+## 673. Flap hinges off the shaft, and rotors that take the power measured ones do (`air-water-aero.md` §4.2, §4.4, AERO-04c, plan 1.22) (2026-12-22)
+
+**Context.** Every flapping blade was hinged on the shaft, so an articulated or hingeless helicopter could be steered only by
+tilting its thrust, as a teetering one is. And AERO-04c, a rotor's power against measured power, was never written.
+
+**Decision, the hinge** (`Rotor::hinge`). A blade is a rod hinged `e` out: its flap gains `S n · a_e`, the hinge's own acceleration
+on the blade's first moment, which is the design's `ν_β`, and the hub gets `e` times the lift on the blade less what its middle's
+acceleration takes. A hingeless hub is a hinge with a spring (`Rotor::flap_frequency` gives the `ν_β` of any).
+
+**Decision, the power.** The numbers are Knight and Hefner's and Landgrebe's as Harris tabulates them (NASA CR-20205001147, 2020). Against
+them the solver took 10 to 14 % too little power and gave 13 to 24 % too little thrust at a pitch. Its lift slope's factor of 0.70
+was fitted to blades six chords long. Two constants now stand for what momentum leaves out: the blades meet 1.15 times the
+ideal induced inflow (Leishman's measured average), and the slope is `A/(A + 1)` of the blade's own aspect ratio.
+
+**Rejected.** A factor on power alone, which would leave the collective and the control gains wrong. A wake of trailed vortices, whose
+cost is a rotor's whole budget many times over.
+
+**Effect.** At 8° to 12° the figure of merit of six rotors of two to five blades is within 2.5 % of measured; Caradonna and Tung's
+thrust stays within 4 %. Four blades hinged 5 % out flap 1.0387 times a turn in no air, as the formula has it, and a disc
+tilted 3° turns their hub with 955 N m, 11 % over `N/2 · I Ω² (ν² − 1) β`, the lift's own part of the shear and the tilted
+torque. Rotors are cut into pieces of 0.22 rad, not 0.25, to hold AERO-11's 2 %.
+The light helicopter needs 15 % more induced power to hover, so with a tenth of a blade gone it now sinks; with a twentieth it flies on.
+**Left.** At 4° and less, where a small model's laminar drag rules, power is up to 13 % off. Lead and lag hinges.
+
+## 674. A pitot tube that ices over (`air-water-aero.md` §2.6, plan 1.21) (2026-12-22)
+
+**Decision.** `kn_couple_air_water::Pitot` is a tube, a static port and the lines behind them. Its lip grows ice as a leading edge does,
+and once that is as thick as its mouth is wide the mouth is shut: the drain lets the indicated speed fall to nothing, or with the
+drain shut too the speed reads height. Its heater melts the lip. A blocked static port holds the altimeter still.
+
+**Effect.** At 100 m/s in half a gram of supercooled water a cubic metre at −4.5 °C a 4 mm mouth shuts in 80 s; a 100 W heater keeps it
+open. Shut at 3,000 m with its drain blocked and climbed to 4,000 m, it reads 143 m/s at any speed. **Left.** An aircraft scene's
+panel reading it.

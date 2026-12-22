@@ -1,10 +1,10 @@
 //! Blade-element momentum in hover and axial climb (§4.2), annulus by annulus.
 //!
-//! At each station the inflow ratio `λ = λ_c + λ_i` is what makes the annulus's momentum thrust equal its blades'
+//! At each station the inflow ratio `λ`, momentum's `λ_c + λ_i` with its induced part `κ` ([`Blade::induced`]) times, is what makes the annulus's momentum thrust equal its blades'
 //! (Leishman 2006 §3.3, with Prandtl's tip loss `F` in the momentum balance, §3.3.3 and eq. 3.83):
 //!
 //! ```text
-//! 4 F r λ_i |λ_c + λ_i| dr = ½ σ U² (c_l cos φ − c_d sin φ) dr,   U² = r² + λ²,  φ = atan2(λ, r)
+//! 4 F r λ_i |λ_c + λ_i| dr = ½ σ U² (c_l cos φ − c_d sin φ) dr,   U² = r² + λ²,  φ = atan2(λ, r),  λ = λ_c + κ λ_i
 //! F = (2/π) arccos(exp(−f)),   f = (N_b / 2) (1 − r) / (r |φ|)
 //! ```
 //!
@@ -92,7 +92,7 @@ impl Blade {
         let (mut thrust, mut power) = (0.0, 0.0);
         for (r, weight) in self.stations() {
             let pitch = self.pitch(flight.collective, r);
-            let (t, p) = annulus(&section, sigma, self.count, r, pitch, climb, mach);
+            let (t, p) = annulus(&section, (sigma, self.count, self.induced), r, pitch, climb, mach);
             thrust += weight * t;
             power += weight * p;
         }
@@ -130,9 +130,16 @@ impl Blade {
 }
 
 /// One annulus at radius fraction `r`: `(dC_T/dr, dC_P/dr)` with the inflow that balances its momentum.
-fn annulus(section: &Section, sigma: f64, blades: u32, r: f64, pitch: f64, climb: f64, mach: f64) -> (f64, f64) {
+fn annulus(
+    section: &Section,
+    (sigma, blades, kappa): (f64, u32, f64),
+    r: f64,
+    pitch: f64,
+    climb: f64,
+    mach: f64,
+) -> (f64, f64) {
     let elements = |induced: f64| {
-        let inflow = climb + induced;
+        let inflow = climb + kappa * induced;
         let phi = det::atan2(inflow, r);
         let speed2 = r * r + inflow * inflow;
         let c = section.coefficients(Radians::new(pitch - phi), mach * det::sqrt(speed2));

@@ -11,8 +11,9 @@ use kn_engine::combustion::Timing;
 use kn_engine::engine::{Boost, Engine, EngineSpec, Injection, Inputs, Spark, Thermal};
 use kn_engine::friction::{ChenFlynn, OilGrade, OilPump};
 use kn_engine::spec::{Cycle, Fuel, Geometry, Layout};
-use kn_units::{Meters, NewtonMeters, RadiansPerSecond, Seconds};
+use kn_units::{KilogramsPerCubicMeter, Meters, NewtonMeters, RadiansPerSecond, Seconds};
 
+use super::engine::full_rack;
 use super::{EngineSweep, engine_at, engine_map};
 
 const DT: f64 = 1.0 / 240.0;
@@ -138,5 +139,28 @@ fn a_far_engines_map_burns_what_the_engine_burns() {
         let read = map.fuel(w, NewtonMeters::new(gave)).value();
         println!("{n} rpm, {gave:.1} N·m: {:.4} g/s, off by {:+.2} %", burnt * 1e3, 100.0 * (read / burnt - 1.0));
         assert!((read / burnt - 1.0).abs() < 5e-3, "{read} kg/s against {burnt} at {n} rpm");
+    }
+}
+
+/// The most torque a map gives at 1,500 m, halfway to the thin air it was swept in, is the engine's own there within 2 %:
+/// MECH-05's engine, whose turbocharger makes up the height at 1,600 rpm and not at 1,100, and the same engine with its
+/// turbocharger off, which loses an eighth of its power or more.
+#[test]
+fn a_far_engine_loses_in_thin_air_what_the_near_one_does() {
+    let mut bare = four_five();
+    (bare.air.turbo, bare.boost, bare.air.tailpipe) = (None, None, 3e-3);
+    let (low, high) = (RadiansPerSecond::new(rpm(1_100.0)), RadiansPerSecond::new(rpm(1_600.0)));
+    let sweep = EngineSweep { speeds: (low, high), at: 2, racks: 5, loads: 5, hold: (3.0, 2.0) };
+    let pass = (84_556.0, 278.4);
+    let air = KilogramsPerCubicMeter::new(pass.0 / (287.053 * pass.1));
+    for (spec, own) in [(four_five(), false), (bare, true)] {
+        let map = engine_map(&spec, &sweep).unwrap();
+        for w in [low, high] {
+            let near = full_rack(&spec, w.value(), &sweep, pass).unwrap();
+            let (far, sea) = (map.most_in(w, air).value(), map.most(w).value());
+            println!("{:.0} rad/s: near {near:.1}, far {far:.1}, at sea level {sea:.1} N·m", w.value());
+            assert!((far / near - 1.0).abs() < 0.02, "{far} against {near}");
+            assert!(!own || near < 0.88 * sea, "{near} of {sea}");
+        }
     }
 }

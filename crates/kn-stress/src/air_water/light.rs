@@ -17,7 +17,7 @@ mod pilot;
 #[cfg(test)]
 mod tests;
 
-use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_SLOPE, Rotor, Twist, tip_factor};
+use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_INDUCED, Rotor, Twist, measured_slope, tip_factor};
 use kn_aero_surface::{Section, Shape as AeroShape};
 use kn_couple_air_water::{AeroBody, ControlRun, Medium, RotorMount, Strike, Wash, freewheel};
 use kn_math::{DMat3, DQuat, DVec3};
@@ -145,12 +145,14 @@ fn rotor((radius, chord): (f64, f64), twist: f64, inertia: f64, tip: f64) -> Rot
         root: 0.15,
         twist: Twist::Linear(Radians::new(twist.to_radians())),
         section: naca_0012(),
-        slope: MEASURED_SLOPE,
+        slope: measured_slope(Meters::new(radius), Meters::new(chord)),
+        induced: MEASURED_INDUCED,
     };
     Rotor {
         blade,
         hub: Hub::Teetering,
         inertia: KilogramMetersSquared::new(inertia),
+        hinge: Meters::ZERO,
         spring: NewtonMetersPerRadian::new(0.0),
         precone: Radians::new(0.0),
         pitch_flap: 0.0,

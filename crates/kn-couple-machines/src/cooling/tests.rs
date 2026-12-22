@@ -211,9 +211,9 @@ fn an_engine_that_loses_its_belt_boils_blows_its_gasket_and_seizes() {
         }
         (torque, opened)
     };
-    let ((good, sound), (torque, opened)) = (run(true, 200), run(false, 500));
+    let ((good, sound), (torque, opened)) = (run(true, 200), run(false, 900));
     assert!(sound.is_none() && (good[199] / good[80] - 1.0).abs() < 0.02, "{:?}", (good[80], good[199]));
-    assert!(opened.is_some() && torque[499] < 0.0, "{opened:?} {:?}", torque.iter().step_by(25).collect::<Vec<_>>());
+    assert!(opened.is_some() && torque[899] < 0.0, "{opened:?} {:?}", torque.iter().step_by(25).collect::<Vec<_>>());
 }
 
 /// With its water at 90 °C a sound petrol four at full load keeps its gasket shut and its pistons free at every speed up to

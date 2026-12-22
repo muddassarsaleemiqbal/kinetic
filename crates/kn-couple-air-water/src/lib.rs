@@ -9,6 +9,7 @@
 //!   from an engine's shaft (plan 1.22).
 //! - [`swash`]: the rods from a pilot's hands to the swashplate, which the blades' own moments bend and overpower.
 //! - [`icing`]: the air's supercooled water grown as ice on wings and blades, its weight, and what the blades throw off.
+//! - [`pitot`]: a pitot tube that ices over, and what the speed and height on its lines then read.
 //! - [`hull`]: a hull's shell in the water, its hydrostatic pressure applied each step and the water it carries set
 //!   as added inertia (plan 1.23).
 //! - [`hold`]: the water in a hull's rooms, flooding, swinging and carried as the hull's payload.
@@ -25,6 +26,7 @@ pub mod cooling;
 pub mod hold;
 pub mod hull;
 pub mod icing;
+pub mod pitot;
 pub mod rotor;
 pub mod split;
 pub mod swash;
@@ -39,6 +41,7 @@ pub use cooling::CoolingPath;
 pub use hold::Hold;
 pub use hull::{HullBody, Swell};
 pub use icing::{Thrown, icing};
+pub use pitot::Pitot;
 pub use rotor::{Piece, RotorMount, Strike, freewheel};
 pub use split::Split;
 pub use swash::ControlRun;

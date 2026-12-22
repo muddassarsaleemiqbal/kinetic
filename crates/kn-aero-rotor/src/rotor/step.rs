@@ -12,7 +12,7 @@ use super::{Controls, Flap, Hub, Motion, Rotor, State, rough};
 use crate::{Propagator, ground};
 
 /// The most azimuth a sub-interval may cover, rad.
-const PIECE: f64 = 0.25;
+const PIECE: f64 = 0.22;
 
 /// The flap's linear part and what the rest of its equation needs.
 struct Flapping {
@@ -25,6 +25,16 @@ struct Flapping {
     rate: DVec3,
     acceleration: DVec3,
     spin: f64,
+    /// The hinge's distance out, `S e / I` ([`Rotor::lead`]), and a blade's mass and its middle's distance from the hinge.
+    out: f64,
+    lead: f64,
+    mass: f64,
+    middle: f64,
+}
+
+/// The share of its length a blade keeps that keeps `share` of its inertia.
+fn length(share: f64) -> f64 {
+    if share < 1.0 { det::pow(det::max(share, 1.0e-9), 1.0 / 3.0) } else { 1.0 }
 }
 
 impl Flapping {
@@ -41,8 +51,41 @@ impl Flapping {
         let total = self.rate + DVec3::Z * self.spin;
         let inertial =
             self.acceleration.dot(axis) + self.rate.dot(total.cross(axis)) + total.dot(along) * total.dot(normal);
-        let accel = loads.hinge / (self.inertia * share) - inertial - self.spring * flap.angle / share;
+        // The hinge, a metre out, is flung round with the hub; a blade broken to `l` keeps `l²` of its first moment.
+        let flung = self.lead * self.flung(radial, DVec3::ZERO).dot(normal) / length(share);
+        let accel = loads.hinge / (self.inertia * share) - inertial - flung - self.spring * flap.angle / share;
         accel + self.damping * flap.rate + self.stiffness * flap.angle
+    }
+
+    /// The acceleration of a point at `at` from the hub's centre that goes round with the shaft and moves by `velocity` over
+    /// that.
+    fn flung(&self, at: DVec3, velocity: DVec3) -> DVec3 {
+        let shaft = DVec3::Z * self.spin;
+        let round = shaft.cross(at);
+        self.acceleration.cross(at)
+            + self.rate.cross(self.rate.cross(at))
+            + self.rate.cross(round + velocity) * 2.0
+            + shaft.cross(round + velocity * 2.0)
+    }
+
+    /// The moment about the flap's axis that a blade's pull on its hinge out from the shaft gives the hub, N·m: the hinge's
+    /// distance times the lift on the blade less what its middle's acceleration takes ([`Self::forcing`]'s arguments, and
+    /// the `forcing` it gave).
+    fn shear(&self, loads: &Loads, psi: f64, beta: f64, (flap, share): (Flap, f64), forcing: f64) -> f64 {
+        if self.out <= 0.0 {
+            return 0.0;
+        }
+        let (sin_psi, cos_psi) = det::sin_cos(psi);
+        let radial = DVec3::new(cos_psi, sin_psi, 0.0);
+        let (sin_beta, cos_beta) = det::sin_cos(beta);
+        let along = radial * cos_beta + DVec3::Z * sin_beta;
+        let normal = DVec3::Z * cos_beta - radial * sin_beta;
+        let accel = forcing - self.damping * flap.rate - self.stiffness * flap.angle;
+        let left = length(share);
+        let middle = self.middle * left;
+        let flung = self.flung(radial * self.out + along * middle, normal * (middle * flap.rate))
+            + (normal * accel - along * (flap.rate * flap.rate)) * middle;
+        self.out * (loads.force.z - self.mass * left * flung.z)
     }
 
     /// One flap degree of freedom over the sub-interval, held at its stops, and the rate the stop took from it.
@@ -142,14 +185,14 @@ impl State {
         let lefts = &self.left;
         let left = |b: usize| lefts.get(b).copied().unwrap_or(1.0);
         let mut held = DVec3::ZERO;
-        // `flap` is a hinged blade's angle from its spring's rest: the hinge passes on the spring's moment alone.
-        let mut add = |loads: &Loads, psi: f64, flap: Option<f64>| {
+        // `passed` is what a hinge passes on about its own axis: its spring's moment and the blade's pull on it.
+        let mut add = |loads: &Loads, psi: f64, passed: Option<f64>| {
             let axis = DVec3::new(det::sin(psi), -det::cos(psi), 0.0);
             held += DVec3::new(1.0, -axis.y, axis.x) * loads.link;
             sum.force += loads.force;
             sum.moment += loads.moment;
-            if let Some(angle) = flap {
-                sum.moment += axis * (spring * angle - loads.moment.dot(axis));
+            if let Some(about) = passed {
+                sum.moment += axis * (about - loads.moment.dot(axis));
             }
             sum.thrust += loads.thrust;
             sum.sine += loads.sine;
@@ -176,9 +219,10 @@ impl State {
                         let half = Flap { angle: flap.angle + 0.5 * h * flap.rate, rate: flap.rate };
                         let loads = air.blade((b, left(b)), psi, precone + half.angle, half.rate);
                         let forcing = flapping.forcing(&loads, psi, precone + half.angle, (half, share));
+                        let pull = flapping.shear(&loads, psi, precone + half.angle, (half, share), forcing);
                         let (held, taken) = flapping.advance(*flap, forcing);
                         *flap = held;
-                        add(&loads, psi, Some(half.angle));
+                        add(&loads, psi, Some(spring * half.angle + pull));
                         struck += stop(psi, share * taken);
                     }
                     at += 1.0;
@@ -198,7 +242,7 @@ impl State {
                         }
                         let loads = air.blade((b, left(b)), psi, precone + flap.angle, flap.rate);
                         pull += way * share * flapping.forcing(&loads, psi, precone + flap.angle, (flap, share));
-                        add(&loads, psi, Some(flap.angle));
+                        add(&loads, psi, Some(spring * flap.angle));
                     }
                     let (held, taken) = flapping.advance(*flap, pull / whole);
                     *flap = held;
@@ -248,7 +292,7 @@ fn flapping(rotor: &Rotor, motion: &Motion, h: f64) -> Flapping {
     let inertia = det::max(rotor.inertia.value(), 1.0e-9);
     let spring = rotor.spring.value() / inertia;
     let damping = lock * spin / 8.0;
-    let stiffness = spin * spin * (1.0 + lock * rotor.pitch_flap / 8.0) + spring;
+    let stiffness = spin * spin * (1.0 + rotor.lead() + lock * rotor.pitch_flap / 8.0) + spring;
     Flapping {
         propagator: Propagator::new(damping, stiffness, h),
         damping,
@@ -259,5 +303,9 @@ fn flapping(rotor: &Rotor, motion: &Motion, h: f64) -> Flapping {
         rate: motion.rate,
         acceleration: motion.acceleration,
         spin,
+        out: rotor.out(),
+        lead: rotor.lead(),
+        mass: rotor.blade_mass().value(),
+        middle: 0.5 * rotor.arm(),
     }
 }

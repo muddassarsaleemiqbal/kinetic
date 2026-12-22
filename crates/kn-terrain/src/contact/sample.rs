@@ -52,7 +52,6 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let half = 0.5 * CELL.value();
     let kind = kind_under(world, middle);
     let soil = kind.params();
-    let (cohesion, friction) = packed(world, middle, kind);
     let patch = world.patch(PatchKey::of(middle));
     let saturation = f64::from(world.moisture(middle)) / 255.0;
     let law = wetted(kind, saturation);
@@ -61,14 +60,7 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     // Under open water the ground bears by what is left of its weight, soaked through.
     let flood = world.flooded(middle);
     let density = if flood > 0.0 { buoyant_density(kind) } else { soil.bank_density };
-    let (cohesion, friction) = if flood > 0.0 {
-        // The water takes the same from ground packed denser, or from a torn bog, as from its bank.
-        let (soaked, turned) = saturated_strength(kind);
-        let kept = soaked.value() / soil.cohesion.value().max(1.0);
-        (cohesion * kept, friction + (turned - soil.friction))
-    } else {
-        (cohesion, friction)
-    };
+    let (cohesion, friction) = held(world, middle, kind, flood > 0.0);
     let unit_weight = PascalsPerMeter::new(density.value() * GRAVITY);
     let footing = Footing::new(q.width, q.length);
     let clearance = soil_units(world, middle);
@@ -157,6 +149,18 @@ fn weather_film(patch: Option<&FinePatch>, class: SurfaceClass) -> (f64, f64, Ke
 /// shallow footing, `D` no more than its width `B` (Das 2010, §3.2), so the depth is held to that.
 fn embedment(footing: &Footing, left: Meters, right: Meters) -> Meters {
     Meters::new(left.value().min(right.value()).clamp(0.0, footing.width.value()))
+}
+
+/// [`packed`]'s strength, with open water over it: that takes the same from ground packed denser, or from a torn bog, as from
+/// its bank.
+fn held(world: &World, cell: CellPos, kind: SoilKind, flooded: bool) -> (Pascals, Radians) {
+    let (cohesion, friction) = packed(world, cell, kind);
+    if !flooded {
+        return (cohesion, friction);
+    }
+    let (soaked, turned) = saturated_strength(kind);
+    let soil = kind.params();
+    (cohesion * (soaked.value() / soil.cohesion.value().max(1.0)), friction + (turned - soil.friction))
 }
 
 /// What `kind`, the soil a contact meets at `cell`, holds together with: more than its bank's where it is fill rolled

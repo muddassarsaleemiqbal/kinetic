@@ -1,9 +1,12 @@
 //! An engine's compiled quasi-steady map (`lod-systems.md` §2.1, LOD2 and LOD3): its most torque at each speed and
 //! its fuel flow over speed and load, swept from the engine's own model at load time and read here bilinearly.
 
-use kn_units::{KilogramsPerSecond, NewtonMeters, RadiansPerSecond};
+use kn_units::{KilogramsPerCubicMeter, KilogramsPerSecond, NewtonMeters, RadiansPerSecond};
 
 use super::ring::{count, index};
+
+/// The most torque over the map's own that dense cold air can lend an engine.
+const DENSEST: f64 = 1.3;
 
 /// An engine's quasi-steady map.
 #[derive(Clone, Debug, PartialEq)]
@@ -13,6 +16,17 @@ pub struct EngineMap {
     /// Fuel flow, kg/s, row by speed, column by load from none to the most at that speed, evenly.
     fuel: Vec<f64>,
     loads: usize,
+    /// What thinner air leaves of its most torque, where that was swept.
+    thin: Option<Thin>,
+}
+
+/// An engine's most torque in thinner air than its map's.
+#[derive(Clone, Debug, PartialEq)]
+struct Thin {
+    /// The air its map was swept in, and the thinner air, kg/m³.
+    air: [f64; 2],
+    /// The most torque there at each of the map's speeds.
+    most: Vec<f64>,
 }
 
 impl EngineMap {
@@ -34,7 +48,30 @@ impl EngineMap {
             most: most.iter().map(|t| t.value()).collect(),
             fuel: fuel.iter().map(|f| f.value()).collect(),
             loads,
+            thin: None,
         })
+    }
+
+    /// It, swept in air of density `air`, giving only `most` at its speeds in thinner air of density `thinner`: between and
+    /// beyond the two its most torque goes evenly with density, as an engine that draws its own air loses it (Gagg &
+    /// Ferrar, *SAE Journal* 34, 1934) and a turbocharged one hardly does. `None` if the sizes or densities do not fit.
+    #[must_use]
+    pub fn breathing(
+        self,
+        (air, thinner): (KilogramsPerCubicMeter, KilogramsPerCubicMeter),
+        most: &[NewtonMeters],
+    ) -> Option<Self> {
+        let fits = most.len() == self.speeds.len() && thinner.value() > 0.0 && air.value() > thinner.value();
+        let most = most.iter().map(|t| t.value()).collect();
+        fits.then(|| Self { thin: Some(Thin { air: [air.value(), thinner.value()], most }), ..self })
+    }
+
+    /// `count` of this engine on one shaft.
+    #[must_use]
+    pub fn ganged(&self, count: f64) -> Self {
+        let times = |of: &[f64]| of.iter().map(|x| x * count).collect();
+        let thin = self.thin.as_ref().map(|t| Thin { air: t.air, most: times(&t.most) });
+        Self { speeds: self.speeds.clone(), most: times(&self.most), fuel: times(&self.fuel), loads: self.loads, thin }
     }
 
     /// Its idle speed, the map's lowest.
@@ -57,7 +94,20 @@ impl EngineMap {
         NewtonMeters::new(a + (self.most.get(i + 1).copied().unwrap_or(a) - a) * t)
     }
 
-    /// The fuel flow at speed `w` and torque `torque` (load held between none and the most).
+    /// The most torque at speed `w` breathing air of density `air`: the map's own where no thinner air was swept.
+    #[must_use]
+    pub fn most_in(&self, w: RadiansPerSecond, air: KilogramsPerCubicMeter) -> NewtonMeters {
+        let most = self.most(w);
+        let Some(Thin { air: [swept, thinner], most: there }) = &self.thin else { return most };
+        let (i, t) = self.place(w.value());
+        let a = there.get(i).copied().unwrap_or(0.0);
+        let thin = a + (there.get(i + 1).copied().unwrap_or(a) - a) * t;
+        let most = most.value();
+        NewtonMeters::new((most + (thin - most) * (swept - air.value()) / (swept - thinner)).max(0.0))
+    }
+
+    /// The fuel flow at speed `w` and torque `torque` (none less than its flow at no load). Thin air does not change what a
+    /// torque burns by more than a hundredth or two, so the one map serves every height.
     #[must_use]
     pub fn fuel(&self, w: RadiansPerSecond, torque: NewtonMeters) -> KilogramsPerSecond {
         KilogramsPerSecond::new(self.read(&self.fuel, w, torque))
@@ -72,7 +122,7 @@ impl EngineMap {
     pub(super) fn read(&self, table: &[f64], w: RadiansPerSecond, torque: NewtonMeters) -> f64 {
         let (i, t) = self.place(w.value());
         let most = self.most(w).value();
-        let load = if most > 0.0 { kn_math::det::clamp(torque.value() / most, 0.0, 1.0) } else { 0.0 };
+        let load = if most > 0.0 { kn_math::det::clamp(torque.value() / most, 0.0, DENSEST) } else { 0.0 };
         let steps = count(self.loads - 1);
         let k = libm::floor(load * steps);
         let j = index(k).unwrap_or(0).min(self.loads - 2);

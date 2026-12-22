@@ -4,19 +4,22 @@
 //! - **Hub axes:** `x` aft, `y` to starboard, `z` up the shaft; the rotor turns anticlockwise seen from above, and the
 //!   azimuth `ψ` is measured from `x`, so `ψ = 0` points downstream in forward flight and the advancing blade is at
 //!   `ψ = 90°`. A rotor that turns the other way is the same rotor in a mirrored frame.
-//! - **The blade:** a rigid rod hinged on the shaft (no hinge offset), flapping by `β` about `a = −e_T`; its element
-//!   at `r R` sits at `p = r R s` with `s = cos β e_R + sin β z`, and its normal is `n = −sin β e_R + cos β z`. The
-//!   air at the element is the hub's air, less the induced inflow, `ω_h × p`, `Ω z × p` and the flap's `r R β̇ n`
+//! - **The blade:** a rigid rod hinged `e` out from the shaft, flapping by `β` about `a = −e_T`; its element at `r R`
+//!   sits at `p = e e_R + (r R − e) s` with `s = cos β e_R + sin β z`, and its normal is `n = −sin β e_R + cos β z`. The
+//!   air at the element is the hub's air, less the induced inflow, `ω_h × p`, `Ω z × p` and the flap's `(r R − e) β̇ n`
 //!   (Johnson 2013 ch. 5's kinematics, taken whole rather than to small angles).
 //! - **The flap equation,** a rod's exact rotation about its hinge in a hub turning at `ω_h`:
 //!   `I (β̈ + ω̇_h · a + ω_h · ((ω_h + Ω z) × a) + (ω · s)(ω · n)) = M_a − K (β − β_p)`, `ω = ω_h + Ω z`. With the hub
 //!   at rest the last term is the centrifugal stiffness `Ω² sin β cos β`; with it pitching it holds the gyroscopic
-//!   moments that tilt the disc. It is stepped by [`crate::Propagator`] with the aerodynamic damping `γ Ω / 8` and the
-//!   stiffness `Ω² (1 + γ K_p / 8) + K / I` taken exactly and the rest held at the sub-interval's midpoint.
+//!   moments that tilt the disc. A hinge off the shaft is itself flung round, by `a_e`, and the blade's first moment
+//!   `S = 3 I / 2 (R − e)` about it adds `S n · a_e`, a stiffness of `Ω² · 3e / 2(R − e)`. It is stepped by [`crate::Propagator`] with the aerodynamic damping `γ Ω / 8` and the
+//!   stiffness `Ω² (ν² + γ K_p / 8)`, `ν² = 1 + 3e / 2(R − e) + K / I Ω²`, taken exactly and the rest held at the sub-interval's midpoint.
 //! - **The hub:** [`Hub::Rigid`] holds every blade at the precone; [`Hub::Articulated`] flaps each on its own;
 //!   [`Hub::Teetering`] is two blades on one beam, `β₁ = β_p + β_t` and `β₂ = β_p − β_t`, with `β̈_t` the mean of the
 //!   two blades' own accelerations taken with opposite signs. A hinge carries no moment about its own axis, so that
-//!   part of the blades' moment does not reach the hub; a flap spring's `K (β − β_p) a` does.
+//!   part of the blades' moment does not reach the hub; a flap spring's `K (β − β_p) a` does, and so does the pull of a
+//!   blade on a hinge off the shaft, `e` times the lift on it less what its middle's acceleration takes. That is what lets
+//!   an articulated or a hingeless rotor turn a helicopter with no thrust on it, where a teetering one cannot.
 //! - **Tip loss:** inside `B R` the elements lift and drag; outside it they only drag (Leishman 2006 §3.3.3).
 //! - **The vortex ring's roughness:** deep in the ring the thrust and the hub's moments shake at 1–3 Hz ([`rough`]).
 //! - **The stops:** a blade that meets its stop is held there, and the momentum it had goes into the hub
@@ -25,7 +28,7 @@
 //!   with the inertia left to it, and no longer balances the blades across the hub ([`broken`]).
 //! - **The pitch links:** the moments that twist the blades, which the controls hold ([`State::links`], [`links`]).
 //! - **Ice:** what grows on the blades, spoils their sections and is thrown off ([`State::accrete`]).
-//! - **Sub-intervals:** a step is cut into `⌈Ω h / 0.25⌉` pieces, each read at its midpoint: the azimuth, each flap
+//! - **Sub-intervals:** a step is cut into `⌈Ω h / 0.22⌉` pieces, each read at its midpoint: the azimuth, each flap
 //!   carried half a piece at its rate, and the inflow carried half a piece under the last piece's forcing. The blades'
 //!   loads there force the whole piece.
 
@@ -55,7 +58,8 @@ pub use links::Links;
 pub enum Hub {
     /// No flapping: every blade stays at the precone (a propeller, a stiff tail rotor).
     Rigid,
-    /// Each blade flaps on its own hinge at the shaft.
+    /// Each blade flaps on its own hinge, [`Rotor::hinge`] out from the shaft. A hingeless hub is one of these to its
+    /// blades: a hinge about a tenth of the radius out, or nearer in with a spring ([`Rotor::flap_frequency`]).
     Articulated,
     /// Two blades on one beam, teetering about the shaft.
     Teetering,
@@ -70,6 +74,9 @@ pub struct Rotor {
     pub hub: Hub,
     /// One blade's moment of inertia about its flap hinge.
     pub inertia: KilogramMetersSquared,
+    /// How far from the shaft an articulated blade's flap hinge is.
+    #[serde(default)]
+    pub hinge: Meters,
     /// Each blade's flap spring (zero for a free hinge).
     pub spring: NewtonMetersPerRadian,
     /// The angle the blades are set up at, and the spring's rest angle.
@@ -95,6 +102,33 @@ impl Rotor {
         let slope = self.blade.effective().lift_slope;
         let r = self.blade.radius.value();
         density.value() * slope * self.blade.chord.value() * r * r * r * r / det::max(self.inertia.value(), 1.0e-9)
+    }
+
+    /// How often a blade flaps in a turn with no air on it, `ν_β` (§4.4): 1 hinged at the shaft, about 1.03 articulated
+    /// and 1.1 to 1.15 on a hingeless hub.
+    #[must_use]
+    pub fn flap_frequency(&self, spin: RadiansPerSecond) -> f64 {
+        let w = det::max(spin.value().abs(), 1.0e-3);
+        det::sqrt(1.0 + self.lead() + self.spring.value() / (det::max(self.inertia.value(), 1.0e-9) * w * w))
+    }
+
+    /// How far out its flap hinges are, m: none off the shaft but an articulated hub's.
+    pub(crate) fn out(&self) -> f64 {
+        if self.hub == Hub::Articulated {
+            det::clamp(self.hinge.value(), 0.0, 0.5 * self.blade.radius.value())
+        } else {
+            0.0
+        }
+    }
+
+    /// The length of the rod beyond the hinge, m.
+    pub(crate) fn arm(&self) -> f64 {
+        det::max(self.blade.radius.value() - self.out(), 1.0e-9)
+    }
+
+    /// `S e / I`: what a hinge out from the shaft adds to the flap's stiffness, over `Ω²`.
+    pub(crate) fn lead(&self) -> f64 {
+        1.5 * self.out() / self.arm()
     }
 }
 

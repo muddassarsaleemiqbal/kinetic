@@ -10,7 +10,7 @@ mod table;
 #[cfg(test)]
 mod tests;
 
-pub use closed::{Burn, Closed, Surroundings};
+pub use closed::{Burn, Closed, SPRAY, Surroundings};
 pub use exchange::exchange;
 pub use ignition::{Wiebe, diesel_delay, end_gas_delay};
 pub use table::{COMPRESSION, EVO, EXCHANGE, POINTS, TDC, Table, Timing};

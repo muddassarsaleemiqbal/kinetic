@@ -272,7 +272,7 @@ real transmitted force from the crushed zone:
    If a door opening's frame diagonals rack by `> 6 mm`, the door's `M-LATCH` / `M-HINGE` joint friction ramps up
    (door jams shut and requires pry-bar force in workshop!). If crash load on the striker exceeds the latch's real
    UN ECE R11 rating (`11 kN` longitudinal / `9 kN` transverse for car doors), the latch pops open in the crash.
-   *As built (`decisions.md` §643):* `kn_impact::{Latch, Opening}` and `kn_couple_impact::Closure`. The 6 mm is what a gap of 2 mm
+   *As built (`decisions.md` §668):* `kn_impact::{Latch, Opening}` and `kn_couple_impact::Closure`. The 6 mm is what a gap of 2 mm
    round a car's door leaves its diagonal; past it the frame pinches the door, which drags until its edge is out.
 4. **Wheel rim bend & suspension alignment shift:**
    A kerb impact exceeding `wheel_rim` flange yield (`wheels-brakes.md`) stores a permanent radial & axial runout vector

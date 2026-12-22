@@ -92,7 +92,7 @@ pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: O
     let room = room(ahead, h);
     let capped = |eff: f64| (eff * ((2.0 * room / h - v).max(0.0) - v) / h + resist).max(-m * kind.braking.value());
     let (into, alternator) = electrics(a, kind, running, h);
-    let need = Need { v, density: around.air, alternator, running };
+    let need = Need { v, density: around.air, air: kind.against.breathes(around.air), alternator, running };
     let given = drive::given(kind, (need, m), |eff| eff * wants + resist, capped);
     let force =
         kn_math::det::clamp(given.eff * wants + resist, -m * kind.braking.value(), given.most).min(capped(given.eff));

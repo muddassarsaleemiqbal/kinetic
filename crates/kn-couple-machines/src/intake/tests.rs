@@ -164,21 +164,16 @@ fn full_throttle(air: &Air<'_>, h: f64) -> (f64, f64) {
 }
 
 #[test]
-fn an_engine_breathing_the_mouth_at_2000_m_makes_its_work_in_proportion_to_the_air_it_traps() {
-    // The model traps `η_v p_m V / (R T_m)` (decisions §222), so at the same speed and throttle its indicated work at
-    // λ 1 goes with the ambient density; friction does not, so the brake work falls further. SAE J1349's correction
-    // (`(p/p₀)(T₀/T)^0.5`, which carries the real engines' heat transfer in the intake) is printed beside it.
+fn an_engine_breathing_the_mouth_at_2000_m_makes_its_work_as_sae_j1349_has_it() {
+    // SAE J1349's correction of indicated work is `(p/p₀)(T₀/T)^0.5`: the air's pressure, and the root of its temperature,
+    // since hot ports heat cold air more (decisions §672). Friction does not thin with the air, so the brake work falls
+    // further.
     let air = calm(SurfaceWeather::STANDARD, 0.0);
     let (i0, b0) = full_throttle(&air, 0.0);
     let (i2, b2) = full_throttle(&air, 2000.0);
     let (p, t) = by_hand(2000.0);
-    let sigma = (p / t) / (101_325.0 / 288.15);
     let sae = p / 101_325.0 * libm::sqrt(288.15 / t);
-    println!(
-        "2,000 m against sea level: indicated {:.4}, brake {:.4}; density ratio {sigma:.4}, SAE J1349 {sae:.4}",
-        i2 / i0,
-        b2 / b0
-    );
-    assert!(((i2 / i0) / sigma - 1.0).abs() < 0.02, "indicated {} against σ {sigma}", i2 / i0);
+    println!("2,000 m against sea level: indicated {:.4}, brake {:.4}; SAE J1349 {sae:.4}", i2 / i0, b2 / b0);
+    assert!(((i2 / i0) / sae - 1.0).abs() < 0.01, "indicated {} against SAE's {sae}", i2 / i0);
     assert!(b2 / b0 < i2 / i0, "friction does not thin with the air");
 }

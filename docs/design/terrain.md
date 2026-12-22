@@ -415,7 +415,7 @@ air temperature `T_air` (K), solar/evaporation flux `E` (m/s), and local water-t
      - **Granular soils (`Sand`, `Gravel`):** Damp sand (`S_r ≈ 0.15–0.45`) gains modest apparent cohesion
        `c_app ≈ 1–3 kPa` from capillary suction (so damp sand castles stand steeper!), then drops back to `c = 0` when
        dry or fully submerged (`S_r = 1.0`, effective unit weight drops to buoyant `γ' = γ_sat − γ_w`!).
-   - **Under open water, as built (decision §641):** `γ_sat` and `γ'` from the soil's pores between quartz grains
+   - **Under open water, as built (decision §666):** `γ_sat` and `γ'` from the soil's pores between quartz grains
      (`saturated_density`, `buoyant_density`); clay's and loam's strength by Wong's two moistures of each, sand and gravel
      without cohesion (`saturated_strength`).
 2. **Freezing and thaw (Andersland & Ladanyi, *Frozen Ground Engineering*, 2nd ed., Wiley, 2004, ISBN 978-0-471-61549-1):**
@@ -704,7 +704,7 @@ rakes), so the tests cover edge minima.
   above a softening threshold, or which carry a new surcharge (below). Looks up to `MARCH = 8` cells (1.0 m horizontal
   run; extended to `16` for tall >2 m faces via two-stage coarse check) across patch halos, lowers unstable bank to
   `H*(L)`, and converts the collapsed bank into swelled loose soil at exact integer mass.
-  - **Water, as built (decision §641):** a face whose crest or toe is saturated holds the height its wet strength gives, by its
+  - **Water, as built (decision §666):** a face whose crest or toe is saturated holds the height its wet strength gives, by its
     buoyant weight for the share of it under water and its saturated weight above. A flooded trench stands and caves as it is
     drained.
   - **Supports stop it.** A trench box, sheet piles or shoring placed against a face is a rigid support: caving does

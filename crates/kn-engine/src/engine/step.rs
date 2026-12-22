@@ -27,6 +27,13 @@ pub(super) const EARLIEST: f64 = 40.0 * PI / 180.0;
 const GRIPPED: f64 = 40e5;
 /// The share of its charge an engine still gets past the shut flap in its intake (estimate).
 const SHUT: f64 = 0.03;
+/// How far the hot ports and valves bring a charge from its own temperature to the coolant's: 0.45, which makes a warm
+/// engine's power go as the root of its air's temperature about 293 K.
+const PORTS: f64 = 0.45;
+/// How far over the air its coolant stands before all of that counts, K: a cold engine breathes as its specification says.
+const HOT_PORTS: f64 = 50.0;
+/// The day an engine's volumetric efficiency is given for, K.
+const T_RATED: f64 = 293.15;
 /// Below this speed friction is a stiff ramp through zero, rad/s; the hold covers rest.
 const STICK: f64 = 2.0;
 /// Below this crank speed the bearings count as filmed while the oil is supplied, rad/s (about 500 rpm).
@@ -170,9 +177,16 @@ impl Engine {
         }
     }
 
-    /// `k_cyl`, so the cylinders draw `k ω p_m / T_m`, kg·K/(Pa·rad).
-    fn breathing(&self) -> f64 {
-        self.spec.breathing * self.spec.geometry.swept() * self.spec.geometry.count() / (R * self.table.period)
+    /// `k_cyl`, so the cylinders draw `k ω p_m / T_m`, kg·K/(Pa·rad). Its specification's volumetric efficiency is that of a
+    /// warm engine at 293 K, its charge heated by the ports on the way in; on a hotter day they heat it less, so an engine
+    /// loses about the root of the temperature and not the whole of its air's density (Taylor, *The Internal-Combustion
+    /// Engine in Theory and Practice* 1, 2nd ed., ch. 6).
+    fn breathing(&self, i: &Inputs) -> f64 {
+        let heated = |air: f64, walls: f64| 1.0 + PORTS * (walls / air.max(1.0) - 1.0);
+        let ports = heated(T_RATED, WARM) / heated(i.t_ambient, i.t_coolant);
+        let warm = ((i.t_coolant - i.t_ambient) / HOT_PORTS).clamp(0.0, 1.0);
+        (1.0 + warm * (ports - 1.0)) * self.spec.breathing * self.spec.geometry.swept() * self.spec.geometry.count()
+            / (R * self.table.period)
     }
 
     /// Puts every cylinder's walls where the coolant and the oil, at `t_coolant` and `t_oil` (K), carry off as much as
@@ -345,7 +359,9 @@ impl Engine {
         let path = self.spec.air;
         let (vanes, wastegate) = match (self.spec.boost, path.turbo) {
             (Some(b), Some(t)) => {
-                let open = b.command(&mut self.boost_integral, self.air.p_boost, self.air.p_exhaust, i.dt);
+                let rim = 0.5 * self.air.omega_tc * t.compressor.diameter;
+                let at = (self.air.p_boost, self.air.p_exhaust);
+                let open = b.command(&mut self.boost_integral, at, rim, i.dt);
                 self.actuator += (open - self.actuator) * i.dt / (b.lag + i.dt);
                 if t.turbine.variable { (self.actuator, 0.0) } else { (1.0, self.actuator) }
             }
@@ -355,7 +371,7 @@ impl Engine {
             p_ambient: i.p_ambient,
             t_ambient: i.t_ambient,
             omega: i.omega,
-            breathing: self.breathing() * if i.shut { SHUT } else { 1.0 },
+            breathing: self.breathing(i) * if i.shut { SHUT } else { 1.0 },
             exhaust_flow: self.air.flow_cylinders.max(0.0) + self.fuel_rate,
             t_exhaust: self.t_exhaust,
             p_after: i.p_ambient + i.back_pressure,
@@ -398,7 +414,7 @@ impl Engine {
                 match c.due(&self.table, ahead, self.decide_angle) {
                     Some(Event::Trap) => {
                         let env = self.surroundings(i.omega, (c.wall, &c.condition), i.p_ambient);
-                        let mass = self.breathing() * self.table.period / self.spec.geometry.count()
+                        let mass = self.breathing(i) * self.table.period / self.spec.geometry.count()
                             * self.air.p_intake
                             / self.air.t_intake
                             * closing(i.omega, self.spec.float_speed())

@@ -1,7 +1,5 @@
 //! Gears between the engine and the driven wheels, and the driver's pick among them.
 
-use kn_units::RadiansPerSecond;
-
 use super::{Given, Need};
 use crate::stat::Archetype;
 
@@ -9,10 +7,10 @@ use crate::stat::Archetype;
 pub(super) fn given(kind: &Archetype, (need, still): (Need, f64), wanted: impl Fn(f64) -> f64) -> Given {
     let r = kind.radius.value();
     let mass = |ratio: f64| still + (kind.wheels.value() + kind.flywheel.value() * ratio * ratio) / (r * r);
-    let (gear, ratio) = choose(kind, need.v, need.running, |ratio| wanted(mass(ratio)));
+    let (gear, ratio) = choose(kind, need, |ratio| wanted(mass(ratio)));
     let w = engine_speed(kind, need.v, ratio);
     let shaft = if w > 0.0 { need.alternator / w } else { 0.0 };
-    let most = if need.running { (kind.engine.most(RadiansPerSecond::new(w)).value() - shaft).max(0.0) } else { 0.0 };
+    let most = if need.running { (need.most(kind, w) - shaft).max(0.0) } else { 0.0 };
     Given { gear, ratio, eff: mass(ratio), w, most: most * ratio * kind.efficiency / r }
 }
 
@@ -23,12 +21,11 @@ fn engine_speed(kind: &Archetype, v: f64, ratio: f64) -> f64 {
 
 /// The gear a driver picks: the highest whose engine speed is above idle (or the lowest) and below the top, that
 /// gives the force it needs (`need(ratio)`); failing that, the one that gives most.
-fn choose(kind: &Archetype, v: f64, running: bool, need: impl Fn(f64) -> f64) -> (u8, f64) {
-    let r = kind.radius.value();
+fn choose(kind: &Archetype, asked: Need, need: impl Fn(f64) -> f64) -> (u8, f64) {
+    let (r, v) = (kind.radius.value(), asked.v);
     let (idle, top) = (kind.engine.idle().value(), kind.engine.top().value());
     let force = |ratio: f64| {
-        let w = RadiansPerSecond::new(engine_speed(kind, v, ratio));
-        if running { kind.engine.most(w).value() * ratio * kind.efficiency / r } else { 0.0 }
+        if asked.running { asked.most(kind, engine_speed(kind, v, ratio)) * ratio * kind.efficiency / r } else { 0.0 }
     };
     let usable = |k: usize, ratio: f64| {
         let w = v * ratio / r;

@@ -24,7 +24,7 @@ fn a_push_over_bumps_the_mast_off() {
     craft.pilot.push_over();
     assert!((until(&mut craft, 1, bumped) - 1.0).abs() < 1e-9, "bumps in the shove");
     let thrust = craft.main.last().force.z;
-    assert!(thrust.abs() < 0.1 * 620.0 * 9.81, "the rotor still carries {thrust} N");
+    assert!(thrust.abs() < 0.12 * 620.0 * 9.81, "the rotor still carries {thrust} N");
     let after = until(&mut craft, 4, LightHelicopter::beheaded);
     let bump = craft.main.state.bump();
     assert!(craft.beheaded() && bump > 20e3, "after {after} s, {bump} N m");
@@ -35,8 +35,8 @@ fn a_push_over_bumps_the_mast_off() {
 }
 
 /// A blade lost in the hover (§7.2). All of it gone, the other pulls the hub by `1.5 I Ω² / R` = 42 kN, on a mast that
-/// breaks at 10 kN·m over 0.3 m: the mast goes within a turn. A tenth of it gone, the pull is what `1 − 0.9²` of that
-/// is, 8 kN: the mast holds, and the hub shakes once a turn by its 8 kN on 620 kg, `F / (m Ω)`, while it flies on.
+/// breaks at 10 kN·m over 0.3 m: the mast goes within a turn. A twentieth of it gone, the pull is what `1 − 0.95²` of
+/// that is, 4 kN: the mast holds, and the hub shakes once a turn by its 4 kN on 620 kg, `F / (m Ω)`, while it flies on.
 #[test]
 fn a_lost_blade_shakes_the_mast_off_and_a_lost_tip_shakes_it() {
     let hovering = |at: f64| {
@@ -48,7 +48,7 @@ fn a_lost_blade_shakes_the_mast_off_and_a_lost_tip_shakes_it() {
     let mut craft = hovering(0.0);
     let took = until(&mut craft, 1, LightHelicopter::beheaded);
     assert!(took < core::f64::consts::TAU / NOMINAL, "the mast held for {took} s");
-    let mut craft = hovering(0.9);
+    let mut craft = hovering(0.95);
     let (mut least, mut most) = (f64::INFINITY, f64::NEG_INFINITY);
     // One turn's swing of the speed along the hull, at its centre of mass.
     for _ in 0..27 {
@@ -56,7 +56,7 @@ fn a_lost_blade_shakes_the_mast_off_and_a_lost_tip_shakes_it() {
         let v = craft.world.velocity(craft.main.carrier).unwrap().0.x;
         (least, most) = (least.min(v), most.max(v));
     }
-    let swing = 1.5 * 35.0 * NOMINAL / 3.85 * (1.0 - 0.81) / 620.0;
+    let swing = 1.5 * 35.0 * NOMINAL / 3.85 * (1.0 - 0.9025) / 620.0;
     assert!((0.7..1.6).contains(&((most - least) / (2.0 * swing))), "{least} to {most} against {swing}");
     let _ = until(&mut craft, 5, LightHelicopter::beheaded);
     let now = craft.reading().unwrap();

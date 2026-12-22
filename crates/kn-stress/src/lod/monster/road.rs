@@ -10,8 +10,8 @@ use kn_lod_systems::{
 };
 use kn_units::{
     Amps, Coulombs, CubicMeters, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
-    KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Radians,
-    RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
+    KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, Radians, RadiansPerSecond, Seconds,
+    SquareMeters, Volts, WattsPerKelvin,
 };
 
 use crate::machines::specs::four_five;
@@ -67,23 +67,8 @@ pub(super) struct Road {
     phase: u64,
 }
 
-/// [`ENGINES`] of `one` on one shaft.
-fn ganged(one: &EngineMap, speeds: &[f64], loads: u32) -> Option<EngineMap> {
-    let speeds: Vec<RadiansPerSecond> = speeds.iter().map(|&w| RadiansPerSecond::new(w)).collect();
-    let most: Vec<NewtonMeters> = speeds.iter().map(|&w| NewtonMeters::new(ENGINES * one.most(w).value())).collect();
-    let mut fuel = Vec::new();
-    for &w in &speeds {
-        for j in 0..loads {
-            let torque = one.most(w).value() * f64::from(j) / f64::from(loads - 1);
-            fuel.push(KilogramsPerSecond::new(ENGINES * one.fuel(w, NewtonMeters::new(torque)).value()));
-        }
-    }
-    EngineMap::new(&speeds, &most, usize::try_from(loads).ok()?, &fuel)
-}
-
 /// The tractor's engine map, swept from its engine's own model (a few hundred milliseconds, at load).
 fn engine() -> Option<EngineMap> {
-    let speeds = [90.0, 130.0, 170.0, 210.0];
     let sweep = EngineSweep {
         speeds: (RadiansPerSecond::new(90.0), RadiansPerSecond::new(210.0)),
         at: 4,
@@ -91,7 +76,7 @@ fn engine() -> Option<EngineMap> {
         loads: 8,
         hold: (2.0, 1.0),
     };
-    ganged(&engine_map(&four_five(None)?, &sweep)?, &speeds, 8)
+    Some(engine_map(&four_five(None)?, &sweep)?.ganged(ENGINES))
 }
 
 impl Road {

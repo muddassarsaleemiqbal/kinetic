@@ -7,6 +7,9 @@ use kn_units::{Kilograms, Meters, MetersPerSecond, Newtons, SquareMeters};
 use super::Stranded;
 use super::ring::{count, index};
 
+/// Standard air at sea level, kg/m³ (ISO 2533).
+const SEA_AIR: f64 = 1.225;
+
 /// What holds a vehicle back beside its rolling resistance and its drag area.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub enum Against {
@@ -75,6 +78,11 @@ impl Against {
             Self::Water { hull, .. } => hull.at(MetersPerSecond::new(v)).value(),
             Self::Air { span, .. } => weight * weight / (q.max(1.0) * core::f64::consts::PI * span.value()),
         }
+    }
+
+    /// The density of the air its engine breathes in a `medium` it moves through, kg/m³: a hull's is sea-level air.
+    pub(crate) fn breathes(&self, medium: f64) -> f64 {
+        if let Self::Water { .. } = self { SEA_AIR } else { medium }
     }
 
     /// The mass that moves with it, kg.

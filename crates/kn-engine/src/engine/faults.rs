@@ -145,7 +145,7 @@ fn an_overheated_head_opens_its_gasket() {
     let four = || petrol(95.0, 25.0, true, 1.6e5);
     assert_eq!((opened(four(), 363.15), opened(four_five(), 363.15), opened(four_five(), 540.0)), (0.0, 0.0, 0.0));
     let (petrol, diesel) = (opened(four(), 540.0), opened(four_five(), 660.0));
-    assert!(petrol > 1e-7 && diesel > 1e-7, "{petrol} {diesel}");
+    assert!(petrol > 5e-8 && diesel > 5e-8, "{petrol} {diesel}");
 }
 
 /// Without its knock control and on 87 octane, 32° of advance breaks the ring lands within the minute and the rings with

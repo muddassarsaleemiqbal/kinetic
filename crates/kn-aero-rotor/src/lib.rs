@@ -20,7 +20,7 @@ mod inflow;
 mod rotor;
 pub mod wake;
 
-pub use blade::{Blade, MEASURED_SLOPE, Twist};
+pub use blade::{Blade, MEASURED_INDUCED, Twist, measured_slope};
 pub use flap::Propagator;
 pub use hover::{Axial, Hover};
 pub use inflow::{Inflow, MASS_HARMONIC, MASS_MEAN};

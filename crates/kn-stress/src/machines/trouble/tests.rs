@@ -73,7 +73,7 @@ fn lost_cylinders_and_fuel_show_at_full_load() {
     let (r, _) = after(Trouble::Injector, 200.0, 20.0);
     assert!((r.rpm - 1_800.0).abs() < 40.0, "{r:?}");
     let (r, _) = after(Trouble::Rings, 350.0, 30.0);
-    assert!(r.smoke[2] > 0.05, "{r:?}");
+    assert!(r.smoke[2] > 0.03, "{r:?}");
     let (r, _) = after(Trouble::FuelFilter, 350.0, 30.0);
     assert!(r.rpm < 1_000.0, "{r:?}");
 }

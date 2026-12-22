@@ -135,14 +135,24 @@ pub struct Point {
     pub law: f64,
 }
 
-/// Runs the point.
+/// Runs the point on a warm day at sea level.
 pub fn point(spec: EngineSpec, sp: f64) -> Point {
+    point_in(spec, sp, (101_325.0, 293.15, 0.0))
+}
+
+/// Runs the point in air of this pressure (Pa) and temperature (K), and this share of the pressure water vapour's.
+pub fn point_in(spec: EngineSpec, sp: f64, (p_ambient, t_ambient, vapour): (f64, f64, f64)) -> Point {
     let target = sp * PI / spec.geometry.stroke;
     let mut e = Engine::new(spec, 0.0, 101_325.0, 293.15, 363.15).unwrap();
     let (mut theta, mut work, mut total, mut start) = (0.0, 0.0, 0.0, Books::default());
     for k in 0..240_u32 * 30 {
         let omega = target * (0.75 + 0.25 * (f64::from(k) / 2400.0).min(1.0));
-        let out = e.step(&Inputs::warm(theta, omega, DT, 1.0));
+        // It is brought up to its place with its boost on, as a machine climbs there.
+        let up = (f64::from(k) / 2400.0).min(1.0);
+        let to = |from: f64, there: f64| from + (there - from) * up;
+        let air = (to(101_325.0, p_ambient), to(293.15, t_ambient));
+        let warm = Inputs::warm(theta, omega, DT, 1.0);
+        let out = e.step(&Inputs { p_ambient: air.0, t_ambient: air.1, vapour, ..warm });
         theta += omega * DT;
         let w = (out.torque - out.damping * omega) * omega * DT;
         total += w;
@@ -195,5 +205,30 @@ fn eng_01_efficiency_rises_with_bore_from_a_garden_single_to_a_genset_v12() {
             );
             last = p.efficiency;
         }
+    }
+}
+
+/// What thin, hot and damp air take (`air-water-atmosphere.md` §1.2, §2.1). The garden engine, which draws its own air,
+/// loses what ISO 1585's correction for a spark engine says it does, `P ∝ p_dry^1.2 T^−0.6`, within 3 % of its power up to
+/// 3,000 m and on a hot, damp day. The pickup's turbocharger makes up the height: it keeps its power to 3,000 m, its
+/// wheel held under the speed it would burst at.
+#[test]
+fn thin_hot_and_damp_air_takes_power_as_iso_1585_has_it() {
+    let sea = (101_325.0, 288.15, 0.0);
+    let garden_at = |air| point_in(garden(), 8.0, air).bmep;
+    let pickup_at = |air| point_in(pickup(), 8.0, air).bmep;
+    let (g0, p0) = (garden_at(sea), pickup_at(sea));
+    for (what, air) in [
+        ("1,500 m", (84_556.0, 278.4, 0.0)),
+        ("3,000 m", (70_121.0, 268.66, 0.0)),
+        ("38 °C", (101_325.0, 311.15, 0.0)),
+        ("38 °C and saturated", (101_325.0, 311.15, 0.0655)),
+    ] {
+        let (p, t, vapour): (f64, f64, f64) = air;
+        let iso = det::pow(p * (1.0 - vapour) / sea.0, 1.2) * det::pow(sea.1 / t, 0.6);
+        let (g, d) = (garden_at(air) / g0, pickup_at(air) / p0);
+        println!("{what}: garden {g:.3} (ISO 1585 {iso:.3}), pickup {d:.3}");
+        assert!((g - iso).abs() < 0.03, "{what}: {g} against {iso}");
+        assert!((0.97..1.02).contains(&d), "{what}: the pickup keeps {d}");
     }
 }

@@ -4,12 +4,12 @@
 use core::f64::consts::{PI, TAU};
 
 use kn_aero_surface::Section;
-use kn_math::DVec3;
+use kn_math::{DVec3, det};
 use kn_units::{KilogramMetersSquared, KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMetersPerRadian};
 use kn_units::{Radians, RadiansPerSecond, Seconds};
 
 use super::{Controls, Hub, Motion, Rotor, State};
-use crate::{Blade, MASS_MEAN, MEASURED_SLOPE, Twist};
+use crate::{Blade, MASS_MEAN, MEASURED_INDUCED, Twist, measured_slope};
 
 const RATE: f64 = 1.0 / 240.0;
 
@@ -37,12 +37,14 @@ pub(super) fn light(hub: Hub) -> Rotor {
         root: 0.1,
         twist: Twist::Linear(Radians::new(-8.0_f64.to_radians())),
         section: naca_0012(),
-        slope: MEASURED_SLOPE,
+        slope: measured_slope(Meters::new(3.85), Meters::new(0.18)),
+        induced: MEASURED_INDUCED,
     };
     let mut rotor = Rotor {
         blade,
         hub,
         inertia: KilogramMetersSquared::new(1.0),
+        hinge: Meters::ZERO,
         spring: NewtonMetersPerRadian::new(0.0),
         precone: Radians::new(0.0),
         pitch_flap: 0.0,
@@ -136,6 +138,7 @@ fn hover_by_hand() {
         twist: Twist::Ideal,
         section: Section { lift_max: 9.0, lift_min: -9.0, ..Section::thin(0.01) },
         slope: 1.0,
+        induced: 1.0,
     };
     let rotor = Rotor { blade, tip: 1.0, ..light(Hub::Rigid) };
     let motion = Motion { sound: MetersPerSecond::new(1.0e9), ..hover(10.0) };
@@ -248,6 +251,7 @@ fn a_propeller_climbing_by_hand() {
         twist: Twist::Ideal,
         section: Section { lift_max: 9.0, lift_min: -9.0, ..Section::thin(0.01) },
         slope: 1.0,
+        induced: 1.0,
     };
     let rotor = Rotor { blade, tip: 1.0, ..light(Hub::Rigid) };
     let climb = 0.02;
@@ -276,7 +280,8 @@ fn aero_11_tail_rotor_in_edgewise_flow() {
         root: 0.15,
         twist: Twist::Linear(Radians::new(0.0)),
         section: naca_0012(),
-        slope: MEASURED_SLOPE,
+        slope: measured_slope(Meters::new(0.535), Meters::new(0.101)),
+        induced: MEASURED_INDUCED,
     };
     let base = light(Hub::Teetering);
     let mut rotor = Rotor { blade, pitch_flap: 1.0, stop: Radians::new(0.15), tip: super::tip_factor(2, 0.01), ..base };
@@ -317,6 +322,7 @@ fn steady_vertical_autorotation_by_hand() {
         twist: Twist::Ideal,
         section: Section { lift_max: 9.0, lift_min: -9.0, ..Section::thin(0.01) },
         slope: 1.0,
+        induced: 1.0,
     };
     let rotor = Rotor { blade, tip: 1.0, ..light(Hub::Rigid) };
     let (theta, spin, r0) = (0.05, 100.0, 0.15_f64);
@@ -369,6 +375,7 @@ fn the_vortex_ring_shakes_the_thrust_and_only_there() {
         twist: Twist::Ideal,
         section: Section { lift_max: 9.0, lift_min: -9.0, ..Section::thin(0.01) },
         slope: 1.0,
+        induced: 1.0,
     };
     let rotor = Rotor { blade, tip: 1.0, ..light(Hub::Rigid) };
     let spin = 100.0;
@@ -406,4 +413,67 @@ fn a_flap_spring_pushes_on_the_hub() {
     let motion = Motion { density: KilogramsPerCubicMeter::new(1e-12), ..hover(0.0) };
     let moment = state.step(&rotor, &motion, &collective(0.0), Seconds::new(1e-4)).moment;
     assert!((moment - DVec3::NEG_Y * 200.0).length() < 0.2, "{moment}");
+}
+
+/// Four blades hinged 5 % of the radius out flap `√(1 + 3e / 2(1 − e))` = 1.0387 times a turn in no air (§4.4), and four on
+/// a hingeless hub's spring as its own formula has it, 1.12.
+#[test]
+fn a_hinge_off_the_shaft_stiffens_the_flap() {
+    let turning = Motion { density: KilogramsPerCubicMeter::new(1e-9), ..hover(55.5) };
+    let hinged = Rotor { hinge: Meters::new(0.05 * 3.85), ..light(Hub::Articulated) };
+    let sprung = 0.175_4 * hinged.inertia.value() * 55.5 * 55.5;
+    let hingeless = Rotor { spring: NewtonMetersPerRadian::new(sprung), ..hinged };
+    for (rotor, want) in [(hinged, 1.0387), (hingeless, 1.12)] {
+        assert!((rotor.flap_frequency(turning.spin) - want).abs() < 2e-4, "{}", rotor.flap_frequency(turning.spin));
+        let mut state = State::new(&rotor);
+        state.flaps[0].angle = 0.02;
+        // Ten falls through nothing, each found between two steps.
+        let (mut last, mut falls) = (0.02, Vec::new());
+        run(&mut state, &rotor, &turning, &collective(0.0), 1.5, |t, s, _| {
+            let now = s.flaps[0].angle;
+            if last > 0.0 && now <= 0.0 {
+                falls.push(t - RATE * now / (now - last));
+            }
+            last = now;
+        });
+        let turns = (falls[10] - falls[0]) * 55.5 / core::f64::consts::TAU / 10.0;
+        println!("flaps {:.4} times a turn, {want}", 1.0 / turns);
+        assert!((1.0 / turns - want).abs() < 2e-3, "{} against {want}", 1.0 / turns);
+    }
+}
+
+/// What a hinge off the shaft gives the hub: with cyclic pitch in the hover the disc tilts by `β₁`, and its blades' pull
+/// turns the hub by `N_b/2 · I Ω² (ν² − 1) β₁` (Johnson 2013, §5.4: from the hinge's own shear less the lift's `e` part of
+/// it, some `e/0.7 R` more). Hinged on the shaft the same disc gives it only its own drag's torque, tilted.
+#[test]
+fn a_tilted_disc_turns_a_hub_whose_hinges_are_off_the_shaft() {
+    let motion = hover(55.5);
+    let base = light(Hub::Articulated);
+    let blade = Blade { count: 4, ..base.blade };
+    let tilted = |hinge: f64| {
+        let rotor = Rotor { blade, hinge: Meters::new(hinge * 3.85), ..base };
+        let mut state = State::new(&rotor);
+        let controls = Controls { sine: Radians::new(0.05), ..collective(0.12) };
+        run(&mut state, &rotor, &motion, &controls, 4.0, |_, _, _| {});
+        // A whole number of turns' means: the hub's moment across its axes and the flap's first harmonics.
+        let (mut moment, mut sine, mut cosine, mut n) = (DVec3::ZERO, 0.0, 0.0, 0.0);
+        for _ in 0..272 {
+            moment += state.step(&rotor, &motion, &controls, Seconds::new(RATE)).moment;
+            let (s, c) = det::sin_cos(state.azimuth.value());
+            sine += 2.0 * s * state.flaps[0].angle;
+            cosine += 2.0 * c * state.flaps[0].angle;
+            n += 1.0;
+        }
+        let (moment, tilt) = (moment / n, det::hypot(sine, cosine) / n);
+        let formula = 2.0 * rotor.inertia.value() * 55.5 * 55.5 * rotor.lead() * tilt;
+        println!(
+            "hinge {hinge}: tilt {tilt:.4}, moment {:.1} N·m, the formula's {formula:.1}",
+            det::hypot(moment.x, moment.y)
+        );
+        (tilt, det::hypot(moment.x, moment.y), formula)
+    };
+    let (tilt, moment, _) = tilted(0.0);
+    assert!((tilt - 0.05).abs() < 2e-3 && moment < 80.0, "{tilt} {moment}");
+    let (tilt, moment, formula) = tilted(0.05);
+    assert!(tilt > 0.03 && (1.0..1.12).contains(&(moment / formula)), "{tilt}: {moment} against {formula}");
 }

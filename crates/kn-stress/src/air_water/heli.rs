@@ -7,7 +7,7 @@
 //! (*Principles of Helicopter Aerodynamics*, 2nd ed., 2006: `R` 5 m, three blades, NACA 0012, −8° twist, Lock number
 //! 8, tip speed 210 m/s), and its autopilot only keeps it flying long enough to be timed.
 
-use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_SLOPE, Rotor, Twist, tip_factor};
+use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_INDUCED, Rotor, Twist, measured_slope, tip_factor};
 use kn_aero_surface::{Section, Shape as AeroShape};
 use kn_couple_air_water::{Medium, RotorMount, Wash};
 use kn_math::{DMat3, DQuat, DVec3, det};
@@ -85,12 +85,14 @@ fn rotor((radius, chord, count): (f64, f64, u32), twist: f64, hub: Hub) -> Rotor
         root: 0.15,
         twist: Twist::Linear(Radians::new(twist)),
         section: naca_0012(),
-        slope: MEASURED_SLOPE,
+        slope: measured_slope(Meters::new(radius), Meters::new(chord)),
+        induced: MEASURED_INDUCED,
     };
     let mut out = Rotor {
         blade,
         hub,
         inertia: KilogramMetersSquared::new(1.0),
+        hinge: Meters::ZERO,
         spring: NewtonMetersPerRadian::new(0.0),
         precone: Radians::new(0.0),
         pitch_flap: 0.0,
@@ -166,7 +168,9 @@ impl Helicopter {
         let moments = [i(size.y, size.z), i(size.x, size.z), i(size.x, size.y)];
         let fuselage = body(world, (Shape::cuboid(size), Pose::at(at)), (mass, moments), DVec3::ZERO, group)?;
         let (radius, chord, count, speed, place) = MAIN;
-        let main_rotor = rotor((radius, chord, count), -8f64.to_radians(), Hub::Articulated);
+        let mut main_rotor = rotor((radius, chord, count), -8f64.to_radians(), Hub::Articulated);
+        // Its flap hinges are a twenty-fifth of the radius out, as articulated heads have them.
+        main_rotor.hinge = Meters::new(0.04 * radius);
         let polar = f64::from(count) * main_rotor.inertia.value();
         let (main_leaf, main_shaft) = leaf(world, fuselage, (at + place, DVec3::Y), (90.0, polar), (speed, group))?;
         // Hub axes: x aft (the fuselage's −x), z up the mast (its +y).

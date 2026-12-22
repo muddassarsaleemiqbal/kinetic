@@ -17,6 +17,8 @@ pub struct Inputs {
     pub p_ambient: f64,
     /// Ambient temperature, K.
     pub t_ambient: f64,
+    /// The share of the ambient pressure that is water vapour's, `[0, 1]`: vapour takes the place of the air that would burn.
+    pub vapour: f64,
     /// Coolant at the block, K.
     pub t_coolant: f64,
     /// Oil in the sump, K.
@@ -61,6 +63,7 @@ impl Inputs {
             dt,
             p_ambient: 101_325.0,
             t_ambient: 293.15,
+            vapour: 0.0,
             t_coolant: WARM,
             t_oil: WARM,
             oil_supply: 1.0,

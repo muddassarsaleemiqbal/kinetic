@@ -85,7 +85,7 @@ $q = \frac{1}{2} \rho V^2$, incidence cosine $c_n = -\hat{\mathbf{u}} \cdot \hat
 0.30 at `r/D = 0.10` (no linear deflection term); base `q A C_base |c_n|^1.5` with `C_base` −0.37, −0.25, −0.20 at
 `L/D` 0, 1 and 3 and past, length corner to corner and width from the windward area the air reaches; these are fits to
 Hoerner's plate, cube and box-truck values. A porous panel is loaded on its solid fraction. **Items 2 and 5 as built
-(decision §646):** a tail the flow follows, fitted to Ahmed's body, and a floor over the road as a thin channel open at its
+(decision §671):** a tail the flow follows, fitted to Ahmed's body, and a floor over the road as a thin channel open at its
 sides, not a closed Venturi, which gives ten times the measured downforce.
 
 ---
@@ -210,7 +210,8 @@ stall angle drops $3^\circ\text{–}6^\circ$.
 Built (decisions §598): blades ice at each station's own speed and recovery temperature and throw the ice off where its
 turning's shear passes the bond's strength, one blade before another (`kn_aero_rotor::State::accrete`); ice melts over
 surfaces above freezing; `kn_couple_air_water::icing` grows it on bodies and rotors from an air sample and puts its weight
-on them; `kn_couple_machines::Carburettor` is the throttle's. Left: pitot tubes.
+on them; `kn_couple_machines::Carburettor` is the throttle's, and
+`kn_couple_air_water::Pitot` a pitot tube whose mouth closes (decision §674).
 
 ---
 
@@ -348,9 +349,11 @@ Gauss–Legendre stations on the lifting span, the inflow at each found by bisec
 equals the blades' thrust, Prandtl's tip loss only (the root cut-out stands for the root loss), and `kn-aero-surface`'s
 section with its compressibility. The 3-D factor on the lift slope is 0.70, fitted to Caradonna and Tung's 8° and 12°
 cases with compressibility on (+3.6 %, +1.6 %; their 5° case stays +16 %). `Blade::trim` bisects the collective.
+Since decision §673 the factor is `A/(A + 1)` of the blade's aspect ratio, and the blades meet 1.15 times momentum's induced
+inflow, which stands for the wake's unevenness and swirl (§4.7's `a'`): AERO-04c's measured power is met within 2.5 %.
 
 **As built (decision §277, plan 1.22).** There is no multiblade form. Every rotor, main, tail or propeller, is read
-blade by blade in `⌈Ω h / 0.25⌉` sub-intervals, each at its midpoint azimuth: a tail rotor at 240 Hz takes five.
+blade by blade in `⌈Ω h / 0.22⌉` sub-intervals, each at its midpoint azimuth: a tail rotor at 240 Hz takes six.
 AERO-11's mean thrust is 1.4 % above the 48 kHz reference; the error is second order in the sub-interval.
 
 ### 4.3 Pitt–Peters 3-state dynamic inflow
@@ -441,9 +444,9 @@ is momentum's own. AERO-06's time constant is checked against the model's own `�
 
 **As built (decision §276, plan 1.22).** `kn-aero-rotor::Rotor` and `State`. The flap equation is the exact one for a
 rigid rod hinged on the shaft in a hub turning at `ω_h`, `I (β̈ + ω̇_h · a + ω_h · ((ω_h + Ω z) × a) + (ω · s)(ω · n))
-= M_a − K (β − β_p)`, which reduces to the form above for small angles and a hinge at the shaft (`ν_β = 1`; no offset
-yet). Its linear part is stepped exactly by `Propagator`, the rest held at the midpoint, so `Ω h` is not limited by
-stability. Teetering is one beam state, `β̈_t = (β̈₁ − β̈₂)/2`. Tip loss is the factor `B`. The hub's wrench is the
+= M_a − K (β − β_p)`, which reduces to the form above for small angles and a hinge at the shaft (`ν_β = 1`). Its linear part is stepped exactly by `Propagator`, the rest held at the midpoint, so `Ω h` is not limited by
+stability. A hinge off the shaft (`Rotor::hinge`, decision §673) adds §4.4's `ν_β` and hands the hub the blade's pull
+on it. Teetering is one beam state, `β̈_t = (β̈₁ − β̈₂)/2`. Tip loss is the factor `B`. The hub's wrench is the
 air's, less each hinge's moment about its own axis.
 
 **Mast bumping as built (decision §588).** A stop holds the flap and hands the hub the momentum it took, `I Δβ̇` (`2 I`
@@ -654,7 +657,7 @@ from dying to growing at Den Hartog's wind within 0.1 %.
 | **AERO-03** | **26-direction internal occlusion** | Closed cube shell containing 10 internal sub-boxes vs open face | Closed shell: internal sub-boxes contribute `< 1%` of total drag; opening front face raises internal drag immediately | Geometric view-factor invariant | `< 1%` closed; monotonic open | **CI** |
 | **AERO-04** | **Light helicopter hover (BEMT + Pitt–Peters)** | $m = 620\text{ kg}$ ($W = 6\,080\text{ N}$), 2-blade $R = 3.85\text{ m}, c = 0.18\text{ m}$, NACA 0012, $\Omega = 55.5\text{ rad/s}$ | Ideal $v_h = 7.30\text{ m/s}$, $P_i = 44.38\text{ kW}$; BEMT hover power $P \in [66, 78]\text{ kW}$, Figure of Merit $\text{FM} \in [0.58, 0.68]$ (prototype with −8° twist, assumed: 66.9 kW, FM 0.664) | Leishman (2006) chs. 2–3 | `≤ 3%` vs BEMT analytical; FM in band. This only checks the code against itself: the hover-power accuracy is proven by AERO-04b and AERO-04c | **CI** |
 | **AERO-04b** | **Measured model-rotor thrust** | Caradonna & Tung model rotor, 1,250 rpm, collective 5°, 8°, 12° | `C_T` = 0.0021, 0.00459, 0.00796 (checked against the scanned original) | Caradonna & Tung (1980/1981) | `±10 %` after the cited 3-D correction | **CI** |
-| **AERO-04c** | **Measured hover power** | A published `C_P`–`C_T` hover set (Knight & Hefner 1937, NACA TN-626, or Harrington 1951, NACA TN-2318; to be verified) | FM against `C_T` | as named | FM `±5 %` | **CI** |
+| **AERO-04c** | **Measured hover power** | Knight & Hefner's four rotors (1937, NACA TN-626) and Landgrebe's two (1971, USAAMRDL TR-71-24), as Harris tabulates them (2020, NASA CR-20205001147) | FM against `C_T` | as named | FM `±5 %` | **CI** |
 | **AERO-05** | **Rotor & wing ground effect** | Rotor at $z/R = 0.5, 1.0, 2.0$; wing at $h/b = 0.15, 0.50$ | Rotor $T_{\text{IGE}}/T_{\text{OGE}}$ at $z/R = 1.0$: $1.067$, at $0.5$: $1.333$; wing $C_{Di}$ drops per Wieselsberger; at $z/R = 0.25$ and below, finite and continuous (Hayden fit) | Cheeseman & Bennett (1955); Hayden (1976); Wieselsberger (1921) | `≤ 1%` vs closed form; no singularity | **CI** |
 | **AERO-06** | **Pitt–Peters dynamic inflow step & gyroscopic precession** | Step collective $\Delta \theta_0 = +2^\circ$; step cyclic $\Delta \theta_{1s} = +2^\circ$ | Inflow time constant **including the blades' own feedback**, $\tau_\lambda = \frac{128}{75\pi} / ((4 \lambda_0 + \sigma a / 4) \Omega)$ = 47.8 ms for AERO-04's rotor (the first form, without $\sigma a/4$, gave 60.4 ms; the prototype reproduces 47.8 ms exactly, with an 8 % thrust overshoot decaying at it); tip-path plane tilts $90^\circ$ lagging pitch input | Pitt & Peters (1981); Leishman §10.4 | `≤ 3%` time constant; `±3°` phase at 240 Hz (mid-step azimuth) | **CI** |
 | **AERO-07** | **Vortex Ring State descent** | Helicopter rotor descending at $V_c / v_h \in [-2.0, 0.0]$, $V_{\text{horiz}} = 0$ vs $V_{\text{horiz}} = 1.0\,v_h$ | Vertical descent enters VRS thrust-loss trough near $V_c/v_h \approx -1.0$ with roughness $> 0$; forward speed $V_{\text{horiz}} = v_h$ exits VRS cleanly | Leishman (2006) §2.10; Johnson (2013) §3.1 | `≤ 5%` vs empirical curve | **CI** |

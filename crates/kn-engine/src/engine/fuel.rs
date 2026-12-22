@@ -7,7 +7,7 @@ use kn_math::det;
 use super::cylinder::{Cylinder, Finished};
 use super::io::Inputs;
 use super::step::{EARLIEST, Engine};
-use crate::combustion::{Burn, TDC, diesel_delay};
+use crate::combustion::{Burn, SPRAY, TDC, diesel_delay};
 use crate::exhaust::formation::OIL_MIST;
 use crate::exhaust::{nox_index, soot_index};
 use crate::gas::{self, CP_AIR, CP_EXHAUST};
@@ -35,7 +35,8 @@ impl Engine {
     /// The fuel decision for cylinder `c`: the charge's fuel and burn, then the cycle's integration.
     pub(super) fn fuel(&mut self, c: &mut Cylinder, i: &Inputs) -> Finished {
         let s = &self.spec;
-        let air = c.closed.m_ivc * (1.0 - self.air.x_egr);
+        // The dry air in the charge: water vapour displaces its own share of the pressure and burns nothing.
+        let air = c.closed.m_ivc * (1.0 - self.air.x_egr) * (1.0 - i.vapour.clamp(0.0, 1.0));
         let spray = c.condition.spray.clamp(0.0, 1.0);
         let (injector, supply) = (c.condition.injector.max(0.0), i.fuel_supply.clamp(0.0, 1.0));
         // The oil mist one cylinder draws in a cycle.
@@ -53,7 +54,7 @@ impl Engine {
                 let heat = LATENT + LIQUID * (BOILING - i.t_ambient).max(0.0);
                 let cooling = m * heat / (c.closed.m_ivc * gas::cv(800.0)).max(1e-12);
                 let aid = if i.glow { s.injection.glow } else { 0.0 };
-                let soi = self.injection_timing(c, aid - cooling, i.omega);
+                let soi = self.injection_timing(c, (aid, cooling), i.omega);
                 let lit = m > 0.0 && c.condition.lights(&s.geometry);
                 (asked, m, if lit { Burn::Diesel { soi, duration, aid, cooling } } else { Burn::None })
             }
@@ -82,13 +83,15 @@ impl Engine {
     }
 
     /// The ECU's start of injection: its aimed start of combustion less the delay it estimates at the motored TDC
-    /// state (Wolfer's correlation, `combustion::diesel_delay`), with `lift` (K) the glow aid less the spray's cooling.
-    fn injection_timing(&self, c: &Cylinder, lift: f64, omega: f64) -> f64 {
+    /// state (Wolfer's correlation, `combustion::diesel_delay`), with the glow `aid` (K) and the `cooling` (K) of what of the
+    /// spray goes in over that delay, half of it on the mean.
+    fn injection_timing(&self, c: &Cylinder, (aid, cooling): (f64, f64), omega: f64) -> f64 {
         let ratio =
             self.table.volume.first().copied().unwrap_or(1.0) / self.table.volume.get(TDC).copied().unwrap_or(1.0);
         let p = c.closed.p_ivc * det::pow(ratio, 1.35);
-        let t = c.closed.t_ivc * det::pow(ratio, 0.35) + lift;
-        let delay = diesel_delay(p, t.max(300.0));
+        let t = c.closed.t_ivc * det::pow(ratio, 0.35) + aid;
+        let delay = |sprayed: f64| diesel_delay(p, (t - cooling * sprayed.min(1.0)).max(300.0));
+        let delay = delay(0.5 * delay(1.0) / SPRAY);
         (self.spec.injection.soc - omega.max(0.0) * delay).max(-EARLIEST)
     }
 

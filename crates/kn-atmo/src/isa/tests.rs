@@ -1,8 +1,8 @@
 //! ATMO-01 (ISO 2533:1975 Table 5) and the profile's edges (`air-water-atmosphere.md` §7.2).
 
-use kn_units::{DeltaKelvin, Meters, Pascals};
+use kn_units::{DeltaKelvin, Kelvin, Meters, Pascals};
 
-use super::{EARTH_RADIUS, SurfaceWeather, at_geopotential, geopotential, standard};
+use super::{EARTH_RADIUS, R_DRY, SurfaceWeather, at_geopotential, density_altitude, geopotential, standard};
 
 /// ATMO-01: the standard atmosphere at geopotential 0, 5 000, 11 000 and 15 000 m against ISO 2533's Table 5
 /// (temperature, pressure, density; the speed of sound at sea level), within 0.01 %.
@@ -64,4 +64,22 @@ fn the_profile_extends_below_sea_level_and_thins_to_a_floor() {
     let space = standard(Meters::new(400_000.0), SurfaceWeather::STANDARD);
     assert!((space.density.value() - super::DENSITY_FLOOR).abs() < 1e-18, "{:?}", space);
     assert!(space.pressure.value().is_finite() && space.speed_of_sound.value().is_finite());
+}
+
+/// Density altitude (§1.2) undoes the standard atmosphere in each of its layers, and on a hot, damp afternoon at Denver
+/// (84.0 kPa, 32 °C, 40 %) stands where the US National Weather Service's formula has it, `145,442 ft (1 − (17.326
+/// P/T_v)^0.235)` with `P` in inches of mercury and `T_v` in degrees Rankine: 2,600 m against the field's 1,600 m.
+#[test]
+fn density_altitude_is_where_standard_air_is_as_thin() {
+    for h in [-300.0, 0.0, 1_500.0, 9_000.0, 14_000.0, 25_000.0] {
+        let back = density_altitude(at_geopotential(h, SurfaceWeather::STANDARD).density).value();
+        assert!((back - h).abs() < 1e-6 * h.abs().max(1.0), "{h} m comes back as {back}");
+    }
+    let (t, p) = (305.15, 84_000.0);
+    let air = crate::moist_air(Kelvin::new(t).unwrap(), Pascals::new(p), 0.4);
+    let virtual_t = t * air.gas_constant / R_DRY;
+    let nws = 145_442.16 * (1.0 - kn_math::det::pow(17.326 * (p / 3_386.39) / (virtual_t * 1.8), 0.235)) * 0.3048;
+    let found = density_altitude(air.density).value();
+    println!("density altitude {found:.0} m, the NWS's {nws:.0} m");
+    assert!((found - nws).abs() < 15.0 && (2_500.0..2_700.0).contains(&nws), "{found} against {nws}");
 }

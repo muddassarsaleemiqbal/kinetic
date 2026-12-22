@@ -8,7 +8,7 @@
 //! to starboard. A wing's own axes are x downstream, y along the span and z its lift's side, so the main wing and the
 //! tailplane turn by `(−x, z, y)` and the fin by `(−x, y, −z)`.
 
-use kn_aero_rotor::{Blade, Hub, MEASURED_SLOPE, Rotor, Twist, tip_factor};
+use kn_aero_rotor::{Blade, Hub, MEASURED_INDUCED, Rotor, Twist, measured_slope, tip_factor};
 use kn_aero_surface::{Flap, Section, Strip, Wing};
 use kn_couple_air_water::{Mounted, RotorMount};
 use kn_math::{DMat3, DQuat, DVec3};
@@ -192,12 +192,14 @@ fn propeller() -> Rotor {
         root: 0.2,
         twist: Twist::Linear(Radians::new(-0.6)),
         section,
-        slope: MEASURED_SLOPE,
+        slope: measured_slope(Meters::new(radius), Meters::new(chord)),
+        induced: MEASURED_INDUCED,
     };
     Rotor {
         blade,
         hub: Hub::Rigid,
         inertia: KilogramMetersSquared::new(1.0),
+        hinge: Meters::ZERO,
         spring: NewtonMetersPerRadian::new(0.0),
         precone: Radians::new(0.0),
         pitch_flap: 0.0,

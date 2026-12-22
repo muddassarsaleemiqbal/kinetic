@@ -3,10 +3,11 @@
 //! has settled, its mean brake torque and fuel flow measured there. Each speed's most torque is its full-rack torque,
 //! and its fuel flow at even shares of that torque is read off the rack sweep, on the curve through its settings, so a
 //! player's bore, stroke, turbocharger or clogged filter gives the far engine exactly what it gives the near one.
+//! Its most torque is taken in thin air too, so that a far truck on a pass and a far aircraft lose what the near one does.
 
 use kn_engine::engine::{Engine, EngineSpec, Inputs};
 use kn_lod_systems::EngineMap;
-use kn_units::{KilogramsPerSecond, NewtonMeters, RadiansPerSecond, Seconds};
+use kn_units::{KilogramsPerCubicMeter, KilogramsPerSecond, NewtonMeters, RadiansPerSecond, Seconds};
 
 /// The dynamometer's step, s (the master clock's).
 const DT: f64 = 1.0 / 240.0;
@@ -14,6 +15,13 @@ const DT: f64 = 1.0 / 240.0;
 const GAIN: f64 = 0.1;
 /// The least torque its governor takes a miss as a share of, N·m.
 const LEAST: f64 = 100.0;
+
+/// The air it is swept in, Pa and K: a warm day at sea level.
+const SEA: (f64, f64) = (101_325.0, 293.15);
+/// The thin air its most torque is swept in too, the standard atmosphere's at 3,000 m (ISO 2533).
+const THIN: (f64, f64) = (70_121.0, 268.66);
+/// Dry air's gas constant, J/(kg·K) (ISO 2533).
+const R_DRY: f64 = 287.053;
 
 /// Torques nearer than this are one, N·m.
 const SAME: f64 = 1e-3;
@@ -42,23 +50,41 @@ pub fn engine_map(spec: &EngineSpec, sweep: &EngineSweep) -> Option<EngineMap> {
     }
     let (low, high) = (sweep.speeds.0.value(), sweep.speeds.1.value());
     let share = |k: usize, n: usize| Some(f64::from(u32::try_from(k).ok()?) / f64::from(u32::try_from(n - 1).ok()?));
-    let (mut speeds, mut most, mut fuel) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut speeds, mut most, mut fuel, mut aloft) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for i in 0..sweep.at {
         let w = low + (high - low) * share(i, sweep.at)?;
-        let points = rack_sweep(spec, w, sweep)?;
+        let (points, run) = rack_sweep(spec, w, sweep)?;
         let top = points.iter().map(|p| p.0).fold(f64::MIN, f64::max).max(0.0);
         speeds.push(RadiansPerSecond::new(w));
         most.push(NewtonMeters::new(top));
+        aloft.push(NewtonMeters::new(up_there(run, w, sweep.hold, THIN).max(0.0)));
         for j in 0..sweep.loads {
             fuel.push(KilogramsPerSecond::new(fuel_at(&points, top * share(j, sweep.loads)?)));
         }
     }
-    EngineMap::new(&speeds, &most, sweep.loads, &fuel)
+    let density = |(p, t): (f64, f64)| KilogramsPerCubicMeter::new(p / (R_DRY * t));
+    EngineMap::new(&speeds, &most, sweep.loads, &fuel)?.breathing((density(SEA), density(THIN)), &aloft)
 }
 
-/// The mean brake torque (N·m) and fuel flow (kg/s) at each rack setting, shut to full, at speed `w`.
-fn rack_sweep(spec: &EngineSpec, w: f64, sweep: &EngineSweep) -> Option<Vec<(f64, f64)>> {
-    let mut run = Running::new(spec)?;
+/// The mean brake torque at full rack of `run`, which runs so at sea level, once it has been brought up into `air` and its
+/// turbocharger has settled there, N·m. An engine started cold of boost up there might not light its fuel at all.
+fn up_there(mut run: Running, w: f64, hold: (f64, f64), air: (f64, f64)) -> f64 {
+    let cycles = |s: f64| libm::ceil(s.max(cycle(w)) / cycle(w));
+    run.air = air;
+    let _ = run.hold(w, cycles(hold.0));
+    run.hold(w, cycles(hold.1)).0
+}
+
+/// The mean brake torque of the engine of `spec` at full rack at speed `w` in `air`, N·m.
+#[cfg(test)]
+pub(super) fn full_rack(spec: &EngineSpec, w: f64, sweep: &EngineSweep, air: (f64, f64)) -> Option<f64> {
+    Some(up_there(rack_sweep(spec, w, sweep)?.1, w, sweep.hold, air))
+}
+
+/// The mean brake torque (N·m) and fuel flow (kg/s) at each rack setting, shut to full, at speed `w`, and the engine as it
+/// runs at the last.
+fn rack_sweep(spec: &EngineSpec, w: f64, sweep: &EngineSweep) -> Option<(Vec<(f64, f64)>, Running)> {
+    let mut run = Running::new(spec, SEA)?;
     // Whole cycles, so that no half of one is measured.
     let cycles = |s: f64| libm::ceil(s / cycle(w));
     let mut points = Vec::with_capacity(sweep.racks);
@@ -69,7 +95,7 @@ fn rack_sweep(spec: &EngineSpec, w: f64, sweep: &EngineSweep) -> Option<Vec<(f64
         let (torque, fuel) = if sweep.hold.1 > 0.0 { run.hold(w, cycles(sweep.hold.1)) } else { (torque, fuel) };
         points.push((torque, fuel));
     }
-    Some(points)
+    Some((points, run))
 }
 
 /// How long a four-stroke's cycle takes at `w` rad/s, two crank turns, s.
@@ -127,23 +153,25 @@ pub struct Running {
     pub to_coolant: f64,
     /// What its cylinders give its walls, W.
     walls: f64,
+    /// The air it breathes, Pa and K.
+    air: (f64, f64),
 }
 
 /// The engine of `spec` run up at `speed` until it gives `torque` steadily, over `settle` seconds
 /// ([`Running::brought`]). `None` if it cannot be built, or gives less than that at its full rack.
 #[must_use]
 pub fn engine_at(spec: &EngineSpec, speed: RadiansPerSecond, torque: NewtonMeters, settle: Seconds) -> Option<Running> {
-    let mut run = Running::new(spec)?;
+    let mut run = Running::new(spec, SEA)?;
     run.rack = 0.5;
     let gave = run.brought(speed, torque, settle);
     (gave.value() > torque.value() - 0.1 * torque.value().abs().max(LEAST)).then_some(run)
 }
 
 impl Running {
-    /// The engine of `spec` warm at sea level, its rack shut. `None` if it cannot be built.
-    fn new(spec: &EngineSpec) -> Option<Self> {
-        let engine = Engine::new(spec.clone(), 0.0, 101_325.0, 293.15, 363.15).ok()?;
-        Some(Self { engine, angle: 0.0, rack: 0.0, to_coolant: 0.0, walls: 0.0 })
+    /// The engine of `spec` warm in `air` (Pa, K), its rack shut. `None` if it cannot be built.
+    fn new(spec: &EngineSpec, air: (f64, f64)) -> Option<Self> {
+        let engine = Engine::new(spec.clone(), 0.0, air.0, air.1, 363.15).ok()?;
+        Some(Self { engine, angle: 0.0, rack: 0.0, to_coolant: 0.0, walls: 0.0, air })
     }
 
     /// Runs it on a dynamometer at `w` rad/s with its rack where it is for `cycles` cycles (at least one), its walls kept
@@ -158,7 +186,9 @@ impl Running {
             let mut n = 0.0;
             // To the step past the cycle's end, so that over many the fraction over is one step's, not one in each.
             while n < 1.0 || self.angle - from < (done + 1.0) * w * cycle(w) {
-                let out = self.engine.step(&Inputs::warm(self.angle, w, DT, self.rack));
+                let (p_ambient, t_ambient) = self.air;
+                let warm = Inputs::warm(self.angle, w, DT, self.rack);
+                let out = self.engine.step(&Inputs { p_ambient, t_ambient, ..warm });
                 self.angle += w * DT;
                 torque += out.torque - out.damping * w;
                 heat += out.q_coolant * DT;

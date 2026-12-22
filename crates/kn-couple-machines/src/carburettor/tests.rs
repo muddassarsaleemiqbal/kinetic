@@ -19,6 +19,7 @@ fn day(celsius: f64, humidity: f64) -> IntakeAir {
         temperature: Kelvin::new(273.15 + celsius).unwrap(),
         density: KilogramsPerCubicMeter::new(1.2),
         humidity,
+        vapour: 0.0,
         inflow: 0.0,
         water: KilogramsPerCubicMeter::ZERO,
     }

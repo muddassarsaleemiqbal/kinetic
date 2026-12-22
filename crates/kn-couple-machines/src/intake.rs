@@ -14,7 +14,7 @@
 //! It reads and allocates nothing beyond the query.
 
 use kn_atmo::wind::Orography;
-use kn_atmo::{Air, AtmoQuery, sample_atmo};
+use kn_atmo::{Air, AtmoQuery, sample_atmo, saturation_pressure};
 use kn_engine::engine::Inputs;
 use kn_math::DVec3;
 use kn_units::{DeltaKelvin, Kelvin, KilogramsPerCubicMeter, Meters, Pascals, Seconds};
@@ -61,6 +61,8 @@ pub struct IntakeAir {
     pub density: KilogramsPerCubicMeter,
     /// Relative humidity, 0 to 1.
     pub humidity: f64,
+    /// The share of the pressure that is water vapour's: air that cannot burn.
+    pub vapour: f64,
     /// The speed of the air flowing into the mouth, m/s (zero when it flows past or away).
     pub inflow: f64,
     /// Supercooled water in the air there (icing), kg/m³.
@@ -72,6 +74,7 @@ impl IntakeAir {
     pub fn apply(&self, inputs: &mut Inputs) {
         inputs.p_ambient = self.pressure.value();
         inputs.t_ambient = self.temperature.value();
+        inputs.vapour = self.vapour;
     }
 }
 
@@ -100,6 +103,7 @@ pub fn intake_air(air: &Air<'_>, mouth: &IntakeMouth, now: Seconds) -> IntakeAir
         temperature: s.temperature + DeltaKelvin::new(rise),
         density: s.density,
         humidity: s.relative_humidity,
+        vapour: s.relative_humidity * saturation_pressure(s.temperature).value() / s.pressure.value().max(1.0),
         inflow,
         water: s.water,
     }
